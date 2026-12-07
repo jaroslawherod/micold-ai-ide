@@ -184,7 +184,10 @@ async fn no_value_in_any_reply_and_every_change_is_audited() {
 #[tokio::test]
 async fn only_an_owner_changes_upstream_credentials() {
     for role in [Role::Viewer, Role::Operator] {
-        let api = Api::start_with_tokens(ApiOptions { role, ..fast() }, |_, _| {}).await;
+        let api = Api::start_with_tokens(ApiOptions {
+            authenticator: Some(micold_daemon::orchestrator::authn::StaticAuthenticator::new(role)),
+            ..fast()
+        }, |_, _| {}).await;
         let mut ws = api.client().await;
         for request in [
             add(1, "metrics", V1),

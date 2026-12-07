@@ -612,6 +612,72 @@ pub(super) fn a_reused_refresh_token_revokes_its_family_and_no_other(
     );
 }
 
+pub(super) fn a_family_is_revoked_alone(backend: &mut impl FullBackend) {
+    let t = with_refresh_token(backend);
+    let auth = backend.auth(&t);
+    auth.put_refresh(&refresh_token("other", "u1", "fam-2", T + 100))
+        .unwrap();
+    assert_eq!(auth.revoke_family("fam", T + 1).unwrap(), 1);
+    assert_eq!(auth.revoke_family("fam", T + 2).unwrap(), 0);
+    assert_eq!(
+        auth.refresh(&hash("a")).unwrap().unwrap().revoked_at,
+        Some(T + 1)
+    );
+    assert_eq!(
+        auth.refresh(&hash("other")).unwrap().unwrap().revoked_at,
+        None
+    );
+}
+
+pub(super) fn a_local_link_on_a_fresh_store_creates_the_local_owner_once(
+    backend: &mut impl FullBackend,
+) {
+    let t = tenant("default");
+    let auth = backend.auth(&t);
+    auth.create_local_link(&hash("link"), T, T + 600).unwrap();
+    refused(auth.create_local_link(&hash("link"), T, T + 600));
+    let owner = auth
+        .redeem_local_link(&hash("link"), T + 1, &new_user("local", Role::Viewer))
+        .unwrap();
+    assert_eq!(auth.user(&owner).unwrap().unwrap().role, Role::Owner);
+    refused(auth.redeem_local_link(&hash("link"), T + 2, &new_user("again", Role::Viewer)));
+    assert_eq!(auth.users().unwrap().len(), 1);
+    drop(auth);
+    backend.reopen();
+    let auth = backend.auth(&t);
+    refused(auth.redeem_local_link(&hash("link"), T + 3, &new_user("again", Role::Viewer)));
+}
+
+pub(super) fn a_local_link_with_an_owner_returns_the_earliest_owner_and_creates_nobody(
+    backend: &mut impl FullBackend,
+) {
+    let t = tenant("default");
+    let auth = backend.auth(&t);
+    let mut late = new_user("late", Role::Owner);
+    late.created_at = T + 20;
+    let mut early = new_user("early", Role::Owner);
+    early.created_at = T + 10;
+    auth.create_user(&late).unwrap();
+    auth.create_user(&early).unwrap();
+    auth.create_local_link(&hash("link"), T, T + 600).unwrap();
+    let owner = auth
+        .redeem_local_link(&hash("link"), T + 1, &new_user("new", Role::Viewer))
+        .unwrap();
+    assert_eq!(owner, uid("early"));
+    assert_eq!(auth.users().unwrap().len(), 2);
+}
+
+pub(super) fn an_expired_or_unknown_local_link_is_refused_and_creates_nobody(
+    backend: &mut impl FullBackend,
+) {
+    let t = tenant("default");
+    let auth = backend.auth(&t);
+    auth.create_local_link(&hash("link"), T, T + 600).unwrap();
+    refused(auth.redeem_local_link(&hash("link"), T + 600, &new_user("local", Role::Owner)));
+    refused(auth.redeem_local_link(&hash("nope"), T + 1, &new_user("local", Role::Owner)));
+    assert!(auth.users().unwrap().is_empty());
+}
+
 pub(super) fn an_expired_refresh_token_is_refused_and_stays_as_it_was(
     backend: &mut impl FullBackend,
 ) {
@@ -794,6 +860,10 @@ macro_rules! auth_tests {
             a_refresh_token_is_refused_twice_and_for_an_unknown_user,
             a_rotation_revokes_the_old_token_and_stores_the_new,
             a_reused_refresh_token_revokes_its_family_and_no_other,
+            a_family_is_revoked_alone,
+            a_local_link_on_a_fresh_store_creates_the_local_owner_once,
+            a_local_link_with_an_owner_returns_the_earliest_owner_and_creates_nobody,
+            an_expired_or_unknown_local_link_is_refused_and_creates_nobody,
             an_expired_refresh_token_is_refused_and_stays_as_it_was,
             revoking_a_users_refresh_tokens_counts_live_ones_and_survives_reopen,
             a_serial_is_recorded_once_and_unrevoked,

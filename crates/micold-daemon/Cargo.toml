@@ -29,6 +29,9 @@ ssh-real-runtime = ["micold-core/ssh-real-runtime"]
 # this feature, which the daemon's own tests turn on (a dev-dependency on itself), so a release
 # build ignores them and warns.
 test-env = ["micold-core/test-env"]
+# #1733 (T016): the e2e hook that changes a user's role or removes a user through a loopback
+# endpoint (`MICOLD_AUTH_TEST_CONTROL`). Built into the `:dev` image only, never the release image.
+auth-test-control = []
 
 [dependencies]
 micold-core = { workspace = true }
@@ -76,6 +79,8 @@ tokio-rustls = { workspace = true }
 rcgen = { workspace = true }
 x509-parser = { workspace = true }
 getrandom = { workspace = true }
+# #1733: Ed25519 and RSA verification for the sign-in code (the token itself is in micold-core).
+ring = { workspace = true }
 time = { workspace = true }
 sha2 = { workspace = true }
 

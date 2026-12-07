@@ -572,6 +572,102 @@ impl AuthStore for SqlAuthStore {
         })
     }
 
+    fn revoke_family(&self, family: &str, at: u64) -> Result<u64, StoreError> {
+        self.run(async {
+            let done = sqlx::query(
+                "UPDATE refresh_tokens SET revoked_at = $1 \
+                 WHERE tenant_id = $2 AND family = $3 AND revoked_at IS NULL",
+            )
+            .bind(to_i64(at))
+            .bind(self.t())
+            .bind(family.to_owned())
+            .execute(self.db.pool())
+            .await?;
+            Ok(Ok(done.rows_affected()))
+        })
+    }
+
+    fn create_local_link(
+        &self,
+        hash: &TokenHash,
+        created_at: u64,
+        expires_at: u64,
+    ) -> Result<(), StoreError> {
+        self.run(async {
+            sqlx::query(
+                "INSERT INTO local_links (tenant_id, token_hash, created_at, expires_at) \
+                 VALUES ($1, $2, $3, $4)",
+            )
+            .bind(self.t())
+            .bind(hash.as_str().to_owned())
+            .bind(to_i64(created_at))
+            .bind(to_i64(expires_at))
+            .execute(self.db.pool())
+            .await?;
+            Ok(Ok(()))
+        })
+    }
+
+    fn redeem_local_link(
+        &self,
+        hash: &TokenHash,
+        at: u64,
+        new_owner: &NewUser,
+    ) -> Result<UserId, StoreError> {
+        self.run(async {
+            let mut tx = self.db.begin_write().await?;
+            let done = sqlx::query(
+                "UPDATE local_links SET redeemed_at = $1 \
+                 WHERE tenant_id = $2 AND token_hash = $3 AND redeemed_at IS NULL \
+                 AND expires_at > $1",
+            )
+            .bind(to_i64(at))
+            .bind(self.t())
+            .bind(hash.as_str().to_owned())
+            .execute(&mut *tx)
+            .await?;
+            if done.rows_affected() == 0 {
+                return why_not_redeemable(
+                    &mut tx,
+                    "local_links",
+                    "token_hash",
+                    self.t(),
+                    hash,
+                    "local link",
+                )
+                .await;
+            }
+            let owner = sqlx::query(
+                "SELECT id FROM users WHERE tenant_id = $1 AND role = 'owner' \
+                 AND removed_at IS NULL ORDER BY created_at, id LIMIT 1",
+            )
+            .bind(self.t())
+            .fetch_optional(&mut *tx)
+            .await?;
+            let id = match owner {
+                Some(row) => match text(&row, "id").and_then(|id| user_id(&id)) {
+                    Ok(id) => id,
+                    Err(fail) => return Ok(Err(fail)),
+                },
+                None => {
+                    sqlx::query(
+                        "INSERT INTO users (tenant_id, id, display_name, role, created_at) \
+                         VALUES ($1, $2, $3, 'owner', $4)",
+                    )
+                    .bind(self.t())
+                    .bind(new_owner.id.as_str().to_owned())
+                    .bind(new_owner.display_name.clone())
+                    .bind(to_i64(new_owner.created_at))
+                    .execute(&mut *tx)
+                    .await?;
+                    new_owner.id.clone()
+                }
+            };
+            tx.commit().await?;
+            Ok(Ok(id))
+        })
+    }
+
     fn refresh(&self, hash: &TokenHash) -> Result<Option<RefreshToken>, StoreError> {
         self.run(async {
             let row = sqlx::query(&format!(

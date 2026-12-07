@@ -1412,7 +1412,7 @@ mod project_token {
             let handed = token.map(|v| HandedToken::new("probe", SecretToken::new(v)));
             let cwd = location_cwd(self.project.path(), dir);
             self.state
-                .begin_location_task(99, &task, project, handed.as_ref(), &[], &[], &cwd)
+                .begin_location_task(99, &task, project, handed.as_ref(), &[], &[], None, &cwd)
                 .unwrap();
             task
         }

@@ -485,8 +485,27 @@ pub trait AuthStore: Send + Sync {
     ) -> Result<(), StoreError>;
     /// Revoke every active refresh token of a user; how many were revoked.
     fn revoke_refresh_for(&self, user: &UserId, at: u64) -> Result<u64, StoreError>;
+    /// Revoke every active refresh token of one sign-in chain; how many were revoked.
+    fn revoke_family(&self, family: &str, at: u64) -> Result<u64, StoreError>;
     /// The refresh token with this hash.
     fn refresh(&self, hash: &TokenHash) -> Result<Option<RefreshToken>, StoreError>;
+    /// Store a one-time local access link by its hash; refused when the hash exists.
+    fn create_local_link(
+        &self,
+        hash: &TokenHash,
+        created_at: u64,
+        expires_at: u64,
+    ) -> Result<(), StoreError>;
+    /// Redeem a local link once, atomically, and return the owner it signs in: the earliest
+    /// created active owner, or, when there is none, a local owner made from `new_owner` (forced
+    /// to the owner role, no identity) in the same transaction. Refused, and nothing created,
+    /// when the link is unknown, spent or expired.
+    fn redeem_local_link(
+        &self,
+        hash: &TokenHash,
+        at: u64,
+        new_owner: &NewUser,
+    ) -> Result<UserId, StoreError>;
     /// Record an issued certificate; refused when the serial exists.
     fn record_serial(
         &self,
@@ -574,6 +593,19 @@ impl Enrollment {
     }
 }
 
+/// A one-time local access link as stored (#1733, FR-015): its hash, never the token.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LocalLink {
+    /// The hash of the link token.
+    pub token_hash: TokenHash,
+    /// Unix seconds.
+    pub created_at: u64,
+    /// Unix seconds after which it cannot be redeemed.
+    pub expires_at: u64,
+    /// Unix seconds it was redeemed.
+    pub redeemed_at: Option<u64>,
+}
+
 /// An issued certificate as the memory store keeps it.
 #[derive(Debug, Clone)]
 struct IssuedSerial {
@@ -593,6 +625,7 @@ struct TenantRows {
     daemons: BTreeMap<WireDaemonId, EnrolledDaemon>,
     revocations: BTreeMap<CertSerial, Revocation>,
     enrollments: BTreeMap<TokenHash, Enrollment>,
+    local_links: BTreeMap<TokenHash, LocalLink>,
 }
 
 /// The in-memory [`AuthStore`]. Stores built with [`for_tenant`](Self::for_tenant) share one
@@ -880,8 +913,82 @@ impl AuthStore for MemoryAuthStore {
         self.with(|rows| Ok(rows.revoke_where(at, |token| &token.user == user)))
     }
 
+    fn revoke_family(&self, family: &str, at: u64) -> Result<u64, StoreError> {
+        self.with(|rows| Ok(rows.revoke_where(at, |token| token.family == family)))
+    }
+
     fn refresh(&self, hash: &TokenHash) -> Result<Option<RefreshToken>, StoreError> {
         self.with(|rows| Ok(rows.refresh.get(hash).cloned()))
+    }
+
+    fn create_local_link(
+        &self,
+        hash: &TokenHash,
+        created_at: u64,
+        expires_at: u64,
+    ) -> Result<(), StoreError> {
+        self.with(|rows| {
+            if rows.local_links.contains_key(hash) {
+                return refused("the local link exists");
+            }
+            rows.local_links.insert(
+                hash.clone(),
+                LocalLink {
+                    token_hash: hash.clone(),
+                    created_at,
+                    expires_at,
+                    redeemed_at: None,
+                },
+            );
+            Ok(())
+        })
+    }
+
+    fn redeem_local_link(
+        &self,
+        hash: &TokenHash,
+        at: u64,
+        new_owner: &NewUser,
+    ) -> Result<UserId, StoreError> {
+        self.with(|rows| {
+            match rows.local_links.get(hash) {
+                None => return refused("the local link is unknown"),
+                Some(link) if link.redeemed_at.is_some() => {
+                    return refused("the local link was already used")
+                }
+                Some(link) if at >= link.expires_at => {
+                    return refused("the local link has expired")
+                }
+                Some(_) => {}
+            }
+            let existing = rows
+                .users
+                .values()
+                .filter(|user| user.role == Role::Owner && user.removed_at.is_none())
+                .min_by(|a, b| (a.created_at, &a.id).cmp(&(b.created_at, &b.id)))
+                .map(|user| user.id.clone());
+            let owner = match existing {
+                Some(id) => id,
+                None => {
+                    if rows.users.contains_key(&new_owner.id) {
+                        return refused(format!("user {} exists", new_owner.id));
+                    }
+                    let created = User {
+                        id: new_owner.id.clone(),
+                        display_name: new_owner.display_name.clone(),
+                        role: Role::Owner,
+                        created_at: new_owner.created_at,
+                        removed_at: None,
+                    };
+                    rows.users.insert(created.id.clone(), created);
+                    new_owner.id.clone()
+                }
+            };
+            if let Some(link) = rows.local_links.get_mut(hash) {
+                link.redeemed_at = Some(at);
+            }
+            Ok(owner)
+        })
     }
 
     fn record_serial(
@@ -1271,6 +1378,65 @@ mod tests {
 
     fn memory() -> MemoryAuthStore {
         MemoryAuthStore::new(TenantId::new(None))
+    }
+
+    fn owner_candidate(id: &str, at: u64) -> NewUser {
+        NewUser {
+            id: UserId::new(id).unwrap(),
+            display_name: "owner".to_owned(),
+            role: Role::Viewer,
+            created_at: at,
+        }
+    }
+
+    #[test]
+    fn a_local_link_on_a_fresh_store_creates_the_local_owner_once() {
+        let store = memory();
+        let hash = TokenHash::hash_of("link-1");
+        store.create_local_link(&hash, 100, 700).unwrap();
+        let owner = store
+            .redeem_local_link(&hash, 200, &owner_candidate("local", 200))
+            .unwrap();
+        let user = store.user(&owner).unwrap().unwrap();
+        assert_eq!((user.role, user.display_name.as_str()), (Role::Owner, "owner"));
+        assert!(store
+            .redeem_local_link(&hash, 201, &owner_candidate("other", 201))
+            .is_err());
+        assert_eq!(store.users().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_local_link_with_an_owner_returns_the_earliest_owner_and_creates_nobody() {
+        let store = memory();
+        for (id, at) in [("late", 20), ("early", 10)] {
+            store
+                .create_user(&NewUser {
+                    role: Role::Owner,
+                    ..owner_candidate(id, at)
+                })
+                .unwrap();
+        }
+        let hash = TokenHash::hash_of("link-2");
+        store.create_local_link(&hash, 100, 700).unwrap();
+        let owner = store
+            .redeem_local_link(&hash, 200, &owner_candidate("new", 200))
+            .unwrap();
+        assert_eq!(owner.as_str(), "early");
+        assert_eq!(store.users().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn an_expired_unknown_or_used_local_link_is_refused_and_creates_nobody() {
+        let store = memory();
+        let hash = TokenHash::hash_of("link-3");
+        store.create_local_link(&hash, 100, 700).unwrap();
+        assert!(store.create_local_link(&hash, 100, 700).is_err());
+        let candidate = owner_candidate("local", 700);
+        assert!(store.redeem_local_link(&hash, 700, &candidate).is_err());
+        assert!(store
+            .redeem_local_link(&TokenHash::hash_of("nope"), 200, &candidate)
+            .is_err());
+        assert!(store.users().unwrap().is_empty());
     }
 
     #[test]

@@ -82,6 +82,13 @@ export interface RealOptions extends ConnectionOptions {
   pingMs: number;
   /** Silence after which the connection is dead; 40 s (R7). */
   deadMs: number;
+  /**
+   * The access token of the signed-in session (#1733, FR-002). When given, the socket is opened
+   * only once it returns a token, and its first frame, before anything else, is
+   * `{type:"auth", token}`; it is read again at every reconnect, so a refreshed token is used.
+   * Without it no `auth` frame is sent (a test double of the server).
+   */
+  accessToken?: () => string | undefined;
 }
 
 export const REAL_DEFAULTS: Omit<RealOptions, "random"> = {
@@ -147,6 +154,8 @@ function setupRun(run: Wire.SetupRunView | null | undefined): SetupRun | null {
 export class RealOrchestratorApi implements OrchestratorApi {
   private state: ConnectionState = { kind: "connecting" };
   private started = false;
+  /** Started, but no access token yet: the socket opens when `authenticated()` is called. */
+  private awaitingToken = false;
   private stateListeners = new Set<(s: ConnectionState) => void>();
   private batchListeners = new Set<{ since: number; cb: (changes: Change[]) => void }>();
   private snapshotListeners = new Set<(s: Snapshot) => void>();
@@ -199,6 +208,22 @@ export class RealOrchestratorApi implements OrchestratorApi {
     if (this.started) return;
     this.started = true;
     this.setState({ kind: "connecting" });
+    this.openTransport();
+  }
+
+  /** The sign-in produced a token: a connection that waited for it opens now. */
+  authenticated(): void {
+    if (!this.started || !this.awaitingToken) return;
+    this.openTransport();
+  }
+
+  /** Opens the socket, or waits for the access token it must send first (FR-002). */
+  private openTransport(): void {
+    if (this.options.accessToken && this.options.accessToken() === undefined) {
+      this.awaitingToken = true;
+      return;
+    }
+    this.awaitingToken = false;
     this.transport.open();
   }
 
@@ -836,6 +861,9 @@ export class RealOrchestratorApi implements OrchestratorApi {
 
   private handleOpen(): void {
     this.lastRx = this.clock.now();
+    // The first frame signs the socket in; nothing is sent before it (FR-002).
+    const token = this.options.accessToken?.();
+    if (token !== undefined) this.transport.send(JSON.stringify({ type: "auth", token }));
     const since = this.epoch === null ? undefined : { epoch: this.epoch, seq: this.lastSeq };
     this.send(since ? { type: "subscribe", since } : { type: "subscribe" });
     this.schedulePing();

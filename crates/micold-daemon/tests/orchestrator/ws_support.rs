@@ -15,6 +15,8 @@ use micold_core::client_api::origin::OriginAllowList;
 use micold_core::orchestrator::JsonRegistryStore;
 use micold_daemon::catalog::Catalog;
 use micold_daemon::orchestrator::directory::{ApiError, LinkDirectory};
+use micold_core::orchestrator::Role;
+use micold_daemon::orchestrator::authn::{StaticAuthenticator, STATIC_TOKEN};
 use micold_daemon::orchestrator::ws::{self, ApiOptions};
 use micold_daemon::orchestrator::{ApiListener, Clock};
 use micold_daemon::state::DaemonState;
@@ -35,7 +37,26 @@ pub const ALLOWED: &str = "http://127.0.0.1:8731";
 pub fn fast() -> ApiOptions {
     ApiOptions {
         poll: Duration::from_millis(50),
+        ..authed(Role::Owner)
+    }
+}
+
+/// Default timings, with sockets that sign in as `role` by sending [`STATIC_TOKEN`] (#1733).
+pub fn authed(role: Role) -> ApiOptions {
+    ApiOptions {
+        authenticator: Some(StaticAuthenticator::new(role)),
         ..ApiOptions::default()
+    }
+}
+
+/// `options`, with sockets signing in as the owner with [`STATIC_TOKEN`] unless it says otherwise.
+fn signed_in_by_default(options: ApiOptions) -> ApiOptions {
+    ApiOptions {
+        authenticator: options
+            .authenticator
+            .clone()
+            .or_else(|| authed(Role::Owner).authenticator),
+        ..options
     }
 }
 
@@ -54,6 +75,7 @@ pub struct Api {
 impl Api {
     /// An orchestrator allowing [`ALLOWED`], with `options`.
     pub async fn start_with(options: ApiOptions) -> Self {
+        let options = signed_in_by_default(options);
         let dir = Arc::new(tempfile::tempdir().expect("temp dir"));
         let socket = dir.path().join("orchestrator.sock");
         let clock = TestClock::new(1_700_000_000);
@@ -99,6 +121,7 @@ impl Api {
         options: ApiOptions,
         seed: impl FnOnce(&std::path::Path, Arc<dyn Clock>) + Send,
     ) -> Self {
+        let options = signed_in_by_default(options);
         let socket = dir.path().join("orchestrator.sock");
         let clock = TestClock::new(1_700_000_000);
         // The store blocks: seed it off the runtime's thread.
@@ -266,8 +289,25 @@ pub async fn serve(directory: Arc<dyn LinkDirectory>, options: ApiOptions) -> So
 pub struct Ws(pub WebSocketStream<TcpStream>);
 
 impl Ws {
-    /// Open `path` on `addr` with `origin`; the error is the refused upgrade.
+    /// Open `path` on `addr` with `origin`; the error is the refused upgrade. On `/api/ws` the
+    /// first frame signs in with [`STATIC_TOKEN`] and its `auth_ok` is read (#1733).
     pub async fn connect_path(
+        addr: SocketAddr,
+        path: &str,
+        origin: Option<&str>,
+    ) -> Result<Self, tungstenite::Error> {
+        let mut ws = Self::connect_unauthenticated(addr, path, origin).await?;
+        if path == "/api/ws" {
+            ws.send(serde_json::json!({"type": "auth", "token": STATIC_TOKEN}))
+                .await;
+            let ok = ws.next().await;
+            assert_eq!(ok["type"], "auth_ok", "the socket signs in: {ok}");
+        }
+        Ok(ws)
+    }
+
+    /// [`Ws::connect_path`] without the first frame: the socket is not signed in.
+    pub async fn connect_unauthenticated(
         addr: SocketAddr,
         path: &str,
         origin: Option<&str>,
@@ -290,6 +330,36 @@ impl Ws {
         origin: Option<&str>,
     ) -> Result<Self, tungstenite::Error> {
         Self::connect_path(addr, "/api/ws", origin).await
+    }
+
+    /// [`Ws::connect`], signing in with `token` as the first frame (a real access token).
+    pub async fn connect_with_token(
+        addr: SocketAddr,
+        origin: Option<&str>,
+        token: &str,
+    ) -> Result<Self, tungstenite::Error> {
+        let mut ws = Self::connect_unauthenticated(addr, "/api/ws", origin).await?;
+        ws.send(serde_json::json!({"type": "auth", "token": token}))
+            .await;
+        let ok = ws.next().await;
+        assert_eq!(ok["type"], "auth_ok", "the socket signs in: {ok}");
+        Ok(ws)
+    }
+
+    /// Wait for the server to close this socket: its close code. Panics when a data frame comes
+    /// first (a refused socket is sent nothing, #1733 FR-001) or nothing comes within 5 s.
+    pub async fn closed_code(&mut self) -> Option<u16> {
+        loop {
+            match tokio::time::timeout(Duration::from_secs(5), self.0.next())
+                .await
+                .expect("the server closes the socket")
+            {
+                Some(Ok(Message::Close(frame))) => return frame.map(|f| u16::from(f.code)),
+                Some(Ok(Message::Ping(_) | Message::Pong(_))) => {}
+                None | Some(Err(_)) => return None,
+                Some(Ok(other)) => panic!("data reached a socket that must be refused: {other:?}"),
+            }
+        }
     }
 
     pub async fn send(&mut self, value: Value) {
@@ -386,4 +456,51 @@ pub fn refused_status(result: Result<Ws, tungstenite::Error>) -> u16 {
         Err(other) => panic!("expected an HTTP refusal, got {other:?}"),
         Ok(_) => panic!("the upgrade was accepted"),
     }
+}
+
+/// `POST path` with a JSON `body` to `addr` over plain HTTP/1.1 from `origin`: the status line's
+/// code, the raw head and the body.
+pub async fn http_post(
+    addr: SocketAddr,
+    path: &str,
+    origin: Option<&str>,
+    body: &str,
+) -> (u16, String, String) {
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+    let mut stream = TcpStream::connect(addr).await.expect("the listener accepts");
+    let origin = origin.map(|o| format!("Origin: {o}\r\n")).unwrap_or_default();
+    let request = format!(
+        "POST {path} HTTP/1.1\r\nHost: h\r\n{origin}Content-Length: {}\r\n\r\n{body}",
+        body.len()
+    );
+    stream.write_all(request.as_bytes()).await.unwrap();
+    let mut reply = String::new();
+    within("the HTTP reply", stream.read_to_string(&mut reply))
+        .await
+        .unwrap();
+    let (head, body) = reply.split_once("\r\n\r\n").unwrap_or((&reply, ""));
+    let status = head.split(' ').nth(1).and_then(|s| s.parse().ok()).unwrap();
+    (status, head.to_owned(), body.to_owned())
+}
+
+/// Redeem a fresh local access link made in `data_dir`'s store at `/auth/local` of `addr`: the
+/// access token (#1733).
+pub async fn local_sign_in(addr: SocketAddr, data_dir: &std::path::Path, origin: &str) -> String {
+    let dir = data_dir.to_path_buf();
+    let link = tokio::task::spawn_blocking(move || {
+        micold_daemon::orchestrator::auth_cli::create_link_in(None, &dir)
+    })
+    .await
+    .unwrap()
+    .expect("a local link");
+    let (status, _, body) = http_post(
+        addr,
+        "/auth/local",
+        Some(origin),
+        &serde_json::json!({ "token": link }).to_string(),
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    let reply: Value = serde_json::from_str(&body).unwrap();
+    reply["access_token"].as_str().unwrap().to_owned()
 }

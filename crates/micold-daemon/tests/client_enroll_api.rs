@@ -19,6 +19,7 @@ use micold_core::orchestrator::ca::{BuiltinCa, CertLifetime};
 use micold_core::orchestrator::enroll::{CreateToken, Endpoints, EnrollmentService};
 use micold_core::orchestrator::{MemoryAuthStore, Role, TenantId};
 use micold_daemon::orchestrator::enroll_api::with_certs;
+use micold_daemon::orchestrator::authn::{StaticAuthenticator, STATIC_TOKEN};
 use micold_daemon::orchestrator::ws::{self, ApiOptions};
 use serde_json::{json, Value};
 use support::{enroll, now, orchestrator, owner, Ca};
@@ -61,7 +62,7 @@ async fn rig(role: Role) -> Rig {
         OriginAllowList::new([ORIGIN]).unwrap(),
         directory,
         ApiOptions {
-            role,
+            authenticator: Some(StaticAuthenticator::new(role)),
             ..ApiOptions::default()
         },
     ));
@@ -77,12 +78,21 @@ impl Client {
             .headers_mut()
             .insert("origin", ORIGIN.parse().unwrap());
         let stream = TcpStream::connect(addr).await.unwrap();
-        Self(
+        let mut client = Self(
             tokio_tungstenite::client_async(request, stream)
                 .await
                 .unwrap()
                 .0,
-        )
+        );
+        client
+            .0
+            .send(Message::text(
+                json!({"type": "auth", "token": STATIC_TOKEN}).to_string(),
+            ))
+            .await
+            .unwrap();
+        client.0.next().await.unwrap().unwrap();
+        client
     }
 
     async fn ask(&mut self, request: Value) -> Value {

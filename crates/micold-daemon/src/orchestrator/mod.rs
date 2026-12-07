@@ -23,6 +23,9 @@ use micold_core::orchestrator::{
 /// How often a replica reads the revocations other replicas made (#1729 FR-014: within 5 s).
 const REVOCATION_POLL: std::time::Duration = std::time::Duration::from_secs(2);
 
+pub mod auth_cli;
+pub mod auth_http;
+pub mod authn;
 pub mod authz;
 pub mod ca_files;
 pub mod client;
@@ -34,6 +37,7 @@ pub mod enroll_http;
 pub mod feed;
 pub mod github_api;
 pub mod handovers;
+pub mod http_min;
 pub mod hub;
 pub mod link;
 pub mod link_listener;
@@ -323,8 +327,12 @@ pub async fn run(
         Some(settings) => Some(link_listener::LinkListener::bind(settings).await?),
         None => None,
     };
+    let auth = AuthParts {
+        settings: config.auth,
+        data_dir: config.data_dir.clone(),
+    };
     let opened = open_store(database, config.data_dir, Arc::new(SystemClock));
-    run_ops_first(config.endpoint, ops, api, enroll, link, opened).await
+    run_ops_first(config.endpoint, ops, api, enroll, link, auth, opened).await
 }
 
 /// The client API's listener (#1732), bound, and who may use it.
@@ -365,10 +373,18 @@ async fn run_ops_first(
     api: Option<ApiListener>,
     enroll: Option<enroll_http::EnrollListener>,
     link: Option<link_listener::LinkListener>,
+    auth: AuthParts,
     opened: impl std::future::Future<Output = io::Result<Opened>>,
 ) -> io::Result<()> {
     let running = ops.map(Ops::start);
     let opened = opened.await?;
+    let mut api = api;
+    let _test_control = match api.as_mut() {
+        Some(api) if api.options.authenticator.is_none() => {
+            start_authn(api, &opened, &auth).await?
+        }
+        _ => None,
+    };
     let enrollment = match enroll {
         Some(enroll) => Some(
             enroll
@@ -390,10 +406,72 @@ async fn run_ops_first(
     .await
 }
 
+/// What [`run_ops_first`] needs to build the sign-in services once the store is open.
+struct AuthParts {
+    settings: config::AuthSettings,
+    data_dir: PathBuf,
+}
+
+/// Give `api` the production authenticator and the `/auth/*` service over `opened`'s store
+/// (#1733): every socket then needs a token signed by this orchestrator. Returns what must stay
+/// alive for the e2e hook, when it is enabled.
+async fn start_authn(
+    api: &mut ApiListener,
+    opened: &Opened,
+    auth: &AuthParts,
+) -> io::Result<Option<tokio::task::JoinHandle<()>>> {
+    use micold_core::orchestrator::signin::TokenIssuer;
+    use micold_core::orchestrator::AuditStore;
+
+    let keys = auth.settings.signing_keys(&auth.data_dir)?;
+    let issuer = Arc::new(TokenIssuer::new(
+        keys,
+        auth.settings.access_ttl,
+        auth.settings.refresh_ttl,
+    ));
+    let store: Arc<dyn micold_core::orchestrator::AuthStore> = Arc::new(db::SqlAuthStore::new(
+        Arc::clone(&opened.handle),
+        TenantId::default(),
+    ));
+    let audit: Arc<dyn AuditStore> = Arc::new(db::SqlAuditStore::new(
+        Arc::clone(&opened.handle),
+        TenantId::default(),
+    ));
+    let clock: Arc<dyn Fn() -> u64 + Send + Sync> = Arc::new(authn::unix_now);
+    let authenticator = Arc::new(authn::TokenAuthenticator::new(
+        Arc::clone(&issuer),
+        Arc::clone(&store),
+        Arc::clone(&clock),
+    ));
+    let loopback = api
+        .listener
+        .local_addr()
+        .map(|addr| addr.ip().is_loopback())?;
+    api.options.auth_http = Some(Arc::new(auth_http::AuthHttp::new(
+        issuer,
+        Arc::clone(&store),
+        audit,
+        api.allow.clone(),
+        loopback,
+        clock,
+    )));
+    api.options.auth_timeout = auth.settings.socket_auth_timeout;
+    api.options.authenticator = Some(Arc::clone(&authenticator) as Arc<dyn authn::Authenticator>);
+    #[cfg(feature = "auth-test-control")]
+    {
+        return auth_cli::test_control::start(store, authenticator).await;
+    }
+    #[cfg(not(feature = "auth-test-control"))]
+    {
+        let _ = (store, authenticator);
+        Ok(None)
+    }
+}
+
 /// The implicit configuration file: the user's `<data_dir>/daemon.toml`, unless a data directory
 /// is given by `--data-dir` (`flag`) or its variable (`env`, empty meaning unset), so that a
 /// container given its paths never reads `$HOME` (FR-024 of #1732).
-fn implicit_config(
+pub(crate) fn implicit_config(
     flag: Option<&std::ffi::OsStr>,
     env: Option<&std::ffi::OsStr>,
     user_data_dir: Option<PathBuf>,
@@ -407,7 +485,7 @@ fn implicit_config(
 
 /// The configuration file's `[database]` table and data directory: the file `--config` names,
 /// else `default` (see [`implicit_config`]) when it exists, else none.
-fn configured(file: Option<PathBuf>, default: Option<PathBuf>) -> io::Result<FileSettings> {
+pub(crate) fn configured(file: Option<PathBuf>, default: Option<PathBuf>) -> io::Result<FileSettings> {
     let path = file.or_else(|| default.filter(|path| path.is_file()));
     let Some(path) = path else {
         return Ok(FileSettings::default());
@@ -420,15 +498,17 @@ fn configured(file: Option<PathBuf>, default: Option<PathBuf>) -> io::Result<Fil
         database: config.database,
         data_dir,
         link_listener: config.link_listener,
+        auth: config.auth,
     })
 }
 
 /// What the orchestrator reads of its configuration file.
 #[derive(Default)]
-struct FileSettings {
-    database: Option<DatabaseConfig>,
-    data_dir: Option<PathBuf>,
+pub(crate) struct FileSettings {
+    pub(crate) database: Option<DatabaseConfig>,
+    pub(crate) data_dir: Option<PathBuf>,
     link_listener: Option<micold_core::daemon_config::LinkListenerConfig>,
+    auth: Option<micold_core::daemon_config::Auth>,
 }
 
 /// The defaults when neither a flag nor a variable gives a value: the configuration file's data
@@ -520,6 +600,10 @@ pub async fn run_configured_with_api(
 /// (`--data-dir`, `--socket`, each also settable by environment, and `--config`). Settings, a
 /// runtime, then [`run`]. Returns only on an error.
 pub fn main(args: &[OsString]) -> io::Result<()> {
+    // `auth <command>`: offline commands on the store (#1733).
+    if args.first().is_some_and(|arg| arg == "auth") {
+        return auth_cli::main(&args[1..]);
+    }
     let mut args = config::OrchestratorArgs::parse(args)?;
     let env_data_dir = std::env::var_os(config::DATA_DIR_ENV);
     let default = implicit_config(
@@ -529,6 +613,7 @@ pub fn main(args: &[OsString]) -> io::Result<()> {
     );
     let file = configured(args.config.clone(), default)?;
     args.link_listener_file = file.link_listener;
+    args.auth_file = file.auth;
     let (database, file_data_dir) = (file.database, file.data_dir);
     let config = config::OrchestratorConfig::resolve(
         args,
@@ -1088,7 +1173,7 @@ mod tests {
         let (ops, addr) = ops_on_loopback().await;
         let endpoint = config::endpoint_at(dir.path().join("o.sock"));
         let never = std::future::pending::<io::Result<Opened>>();
-        let task = tokio::spawn(run_ops_first(endpoint, Some(ops), None, None, None, never));
+        let task = tokio::spawn(run_ops_first(endpoint, Some(ops), None, None, None, AuthParts { settings: config::AuthSettings::default(), data_dir: PathBuf::new() }, never));
         assert!(ops::tests::get(addr, "/healthz")
             .await
             .starts_with("HTTP/1.1 200 "));

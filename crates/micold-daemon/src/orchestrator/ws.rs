@@ -50,6 +50,11 @@ use micold_core::client_api::messages::{GithubTokenRow, RegistryProject, Upstrea
 use micold_core::orchestrator::Role;
 use micold_core::session::SessionId;
 
+use super::auth_http::{self, AuthHttp};
+use super::authn::{
+    AuthEvent, Authenticator, DenyAll, Principal, CLOSE_AUTH_TIMEOUT, CLOSE_UNAUTHENTICATED,
+};
+
 /// The only path served.
 pub const PATH: &str = "/api/ws";
 /// A client with no message for this long is released (two 20 s heartbeat intervals, FR-005).
@@ -58,6 +63,8 @@ pub const IDLE: Duration = Duration::from_secs(40);
 pub const MALFORMED_LIMIT: u32 = 5;
 /// How long a connection may take to finish its upgrade before it is dropped.
 pub const HANDSHAKE: Duration = Duration::from_secs(10);
+/// How long a socket may take to send its first frame (FR-002).
+pub const AUTH_TIMEOUT: Duration = Duration::from_secs(10);
 /// Sockets served at once, upgrading or open; a connection beyond them is dropped at accept.
 pub const MAX_SOCKETS: usize = 256;
 
@@ -74,10 +81,14 @@ pub struct ApiOptions {
     pub max_sockets: usize,
     /// Batches a subscriber may fall behind before it reads the feed's log instead.
     pub backlog: usize,
-    /// The role every connection acts as (#2126, FR-004). The API has no sign-in yet and listens
-    /// on loopback only, so whoever connects is the orchestrator's owner; tests serve as another
-    /// role to check the settings-write rule.
-    pub role: Role,
+    /// Who may open a socket (#1733, FR-001): checks the access token of the first frame. None
+    /// means the production authenticator, which the orchestrator builds from its store when it
+    /// starts; a listener served without one refuses every socket.
+    pub authenticator: Option<Arc<dyn Authenticator>>,
+    /// The `/auth/*` service on this listener (#1733); without one every `/auth/*` path is 404.
+    pub auth_http: Option<Arc<AuthHttp>>,
+    /// How long a socket may take to send its first frame (FR-002), then it is closed 4408.
+    pub auth_timeout: Duration,
     /// Where the orchestrator reads GitHub for the web client (#2126, FR-018):
     /// `MICOLD_GITHUB_API_URL`, else `https://api.github.com`; tests serve a loopback fake.
     pub github_api: String,
@@ -91,7 +102,9 @@ impl Default for ApiOptions {
             handshake: HANDSHAKE,
             max_sockets: MAX_SOCKETS,
             backlog: BACKLOG,
-            role: Role::Owner,
+            authenticator: None,
+            auth_http: None,
+            auth_timeout: AUTH_TIMEOUT,
             github_api: super::github_api::base_url(),
         }
     }
@@ -106,6 +119,10 @@ pub async fn serve(
     options: ApiOptions,
 ) -> io::Result<()> {
     let allow = Arc::new(allow);
+    let authenticator: Arc<dyn Authenticator> = options
+        .authenticator
+        .clone()
+        .unwrap_or_else(|| Arc::new(DenyAll::default()));
     let feed = Feed::new(Arc::clone(&directory), options.poll, options.backlog);
     let slots = Arc::new(tokio::sync::Semaphore::new(options.max_sockets));
     let mut sockets = tokio::task::JoinSet::new();
@@ -127,18 +144,59 @@ pub async fn serve(
             directory: Arc::clone(&directory),
             feed: Arc::clone(&feed),
             idle: options.idle,
-            role: options.role,
+            role: std::sync::Mutex::new(Role::Viewer),
+            authenticator: Arc::clone(&authenticator),
+            auth_timeout: options.auth_timeout,
         };
         let allow = Arc::clone(&allow);
         let handshake = options.handshake;
+        let auth_http = options.auth_http.clone();
         sockets.spawn(async move {
             let _slot = slot;
+            let target = tokio::time::timeout(handshake, peek_path(&stream)).await;
+            if let Ok(Some(path)) = &target {
+                if auth_http::is_auth_path(path) {
+                    match auth_http {
+                        Some(http) => http.serve(stream).await,
+                        None => {
+                            let mut stream = stream;
+                            let _ = super::http_min::write_reply(
+                                &mut stream,
+                                &super::http_min::Reply::error(404, "not_found"),
+                            )
+                            .await;
+                        }
+                    }
+                    return;
+                }
+            }
             match tokio::time::timeout(handshake, upgrade(stream, peer, &allow)).await {
                 Ok(Some(socket)) => connection.run(socket).await,
                 Ok(None) => {}
                 Err(_) => tracing::debug!(peer = %peer, "client API upgrade timed out"),
             }
         });
+    }
+}
+
+/// The request target of the request waiting on `stream`, read without consuming a byte: the
+/// listener routes `/auth/*` to HTTP and everything else to the upgrade.
+async fn peek_path(stream: &TcpStream) -> Option<String> {
+    let mut buffer = [0_u8; 1024];
+    loop {
+        let read = stream.peek(&mut buffer).await.ok()?;
+        if read == 0 {
+            return None;
+        }
+        if let Some(end) = buffer[..read].windows(2).position(|w| w == b"\r\n") {
+            let line = String::from_utf8_lossy(&buffer[..end]).into_owned();
+            let target = line.split(' ').nth(1)?;
+            return Some(target.split('?').next().unwrap_or(target).to_owned());
+        }
+        if read == buffer.len() {
+            return None;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
     }
 }
 
@@ -186,7 +244,10 @@ struct Connection {
     directory: Arc<dyn LinkDirectory>,
     feed: Arc<Feed>,
     idle: Duration,
-    role: Role,
+    /// The role of the user now, refreshed before every request (#1733, FR-003).
+    role: std::sync::Mutex<Role>,
+    authenticator: Arc<dyn Authenticator>,
+    auth_timeout: Duration,
 }
 
 /// Why a connection ends.
@@ -238,7 +299,98 @@ impl Connection {
         }
     }
 
+    /// The role of the connection's user as of the last check.
+    fn role(&self) -> Role {
+        *self.role.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// The first frame (FR-002): `{"type":"auth","token":...}` within the timeout, else the socket
+    /// closes (4401, or 4408 on silence) and nothing is sent.
+    async fn authenticate(
+        &self,
+        socket: &mut WebSocketStream<TcpStream>,
+    ) -> Result<Principal, End> {
+        let unauthenticated = End::Close(CloseCode::Library(CLOSE_UNAUTHENTICATED), "unauthenticated");
+        let first = tokio::time::timeout(self.auth_timeout, async {
+            loop {
+                match socket.next().await {
+                    Some(Ok(Message::Ping(_) | Message::Pong(_))) => {}
+                    other => break other,
+                }
+            }
+        })
+        .await;
+        let frame = match first {
+            Err(_) => {
+                return Err(End::Close(
+                    CloseCode::Library(CLOSE_AUTH_TIMEOUT),
+                    "authentication timed out",
+                ))
+            }
+            Ok(Some(Ok(frame))) => frame,
+            Ok(_) => return Err(End::Gone),
+        };
+        let Message::Text(text) = frame else {
+            return Err(unauthenticated);
+        };
+        #[derive(serde::Deserialize)]
+        struct AuthFrame {
+            #[serde(rename = "type")]
+            kind: String,
+            token: String,
+        }
+        let Ok(AuthFrame { kind, token }) = serde_json::from_str(text.as_str()) else {
+            return Err(unauthenticated);
+        };
+        if kind != "auth" {
+            return Err(unauthenticated);
+        }
+        match self.authenticator.authenticate(&token).await {
+            Some(principal) => Ok(principal),
+            None => Err(unauthenticated),
+        }
+    }
+
+    /// Whether `principal` may still use the socket, and its role now (FR-003, SC-006).
+    async fn revalidate(&self, principal: &Principal) -> Result<(), End> {
+        if self.authenticator.now() >= principal.token_exp {
+            return Err(End::Close(
+                CloseCode::Library(CLOSE_UNAUTHENTICATED),
+                "token expired",
+            ));
+        }
+        match self.authenticator.current(&principal.user).await {
+            Some(snapshot) => {
+                *self.role.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = snapshot.role;
+                Ok(())
+            }
+            None => Err(End::Close(
+                CloseCode::Library(CLOSE_UNAUTHENTICATED),
+                "unauthenticated",
+            )),
+        }
+    }
+
     async fn serve(&self, socket: &mut WebSocketStream<TcpStream>) -> End {
+        let principal = match self.authenticate(socket).await {
+            Ok(principal) => principal,
+            Err(end) => return end,
+        };
+        *self.role.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = principal.role;
+        let hello = serde_json::json!({
+            "type": "auth_ok",
+            "user": {
+                "id": principal.user.as_str(),
+                "name": principal.name,
+                "role": principal.role.as_str(),
+            },
+        });
+        if socket.send(Message::text(hello.to_string())).await.is_err() {
+            return End::Gone;
+        }
+        let mut events = Some(self.authenticator.subscribe());
+        let mut ticker = tokio::time::interval(Duration::from_secs(1));
+        ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         let mut deadline = Instant::now() + self.idle;
         let mut malformed = 0u32;
         let mut feeding: Option<Feeding> = None;
@@ -258,10 +410,44 @@ impl Connection {
                     None => std::future::pending().await,
                 }
             };
+            let event = async {
+                match events.as_mut() {
+                    Some(events) => events.recv().await,
+                    None => std::future::pending().await,
+                }
+            };
             tokio::select! {
+                _ = ticker.tick() => {
+                    if let Err(end) = self.revalidate(&principal).await {
+                        return end;
+                    }
+                }
+                event = event => match event {
+                    Ok(AuthEvent::Removed(user)) if user == principal.user => {
+                        return End::Close(CloseCode::Library(CLOSE_UNAUTHENTICATED), "unauthenticated");
+                    }
+                    Ok(AuthEvent::Changed(user)) if user == principal.user => {
+                        if let Err(end) = self.revalidate(&principal).await {
+                            return end;
+                        }
+                    }
+                    Err(RecvError::Lagged(_)) => {
+                        if let Err(end) = self.revalidate(&principal).await {
+                            return end;
+                        }
+                    }
+                    Err(RecvError::Closed) => events = None,
+                    Ok(_) => {}
+                },
                 frame = socket.next() => {
                     let Some(Ok(frame)) = frame else { return End::Gone };
                     deadline = Instant::now() + self.idle;
+                    if matches!(frame, Message::Text(_) | Message::Binary(_)) {
+                        // The next message is authorized under the role of this moment (SC-006).
+                        if let Err(end) = self.revalidate(&principal).await {
+                            return end;
+                        }
+                    }
                     let reply = match frame {
                         Message::Text(text) => {
                             self.request(text.as_str(), &mut feeding, &mut terminals).await
@@ -375,7 +561,7 @@ impl Connection {
                 }
             }
             Access::SettingsWrite => {
-                if !authz::may_write_settings(self.role) {
+                if !authz::may_write_settings(self.role()) {
                     return Err(Box::new(ServerMessage::error(
                         Some(id),
                         ErrorCode::Forbidden,
@@ -1347,7 +1533,7 @@ impl Connection {
         &self,
         id: u64,
     ) -> Result<Arc<micold_core::orchestrator::enroll::EnrollmentService>, Box<ServerMessage>> {
-        if !authz::may_manage_enrollment(self.role) {
+        if !authz::may_manage_enrollment(self.role()) {
             return Err(Box::new(ServerMessage::error(
                 Some(id),
                 ErrorCode::Forbidden,
@@ -1366,7 +1552,7 @@ impl Connection {
     /// Who the audit trail names for this connection's changes: its role, until sign-in names a
     /// user (#2126, FR-016).
     fn actor(&self) -> String {
-        format!("client:{}", self.role.as_str())
+        format!("client:{}", self.role().as_str())
     }
 
     /// Run `call` on the GitHub token store on a blocking thread (#2126): the token list, or the

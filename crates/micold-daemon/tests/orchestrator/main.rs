@@ -60,6 +60,7 @@ mod ws_projects;
 mod ws_prompt_prefill;
 mod ws_protocol;
 mod ws_read_session;
+mod ws_auth;
 mod ws_resume;
 mod ws_review;
 mod ws_review_pr;

@@ -13,7 +13,10 @@ use crate::ws_support::{fast, Api};
 
 async fn as_role(role: Role) -> (Api, String) {
     let mut id = String::new();
-    let api = Api::start_with_tokens(ApiOptions { role, ..fast() }, |dir, clock| {
+    let api = Api::start_with_tokens(ApiOptions {
+            authenticator: Some(micold_daemon::orchestrator::authn::StaticAuthenticator::new(role)),
+            ..fast()
+        }, |dir, clock| {
         let service =
             TokenService::open(StoreHandle::open_sqlite(dir).unwrap(), dir, clock).unwrap();
         let rows = service
