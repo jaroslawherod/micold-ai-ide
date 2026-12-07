@@ -20,7 +20,7 @@ The daemon image (`Dockerfile.orchestrator`, `daemon` stage) installs only `git`
 
 ### User Story 1 - A session can commit (Priority: P1)
 
-A user starts a session in a project's worktree, from the app, from the MCP `create_session` tool, or because a work order started it. The session's `git commit` works and the commit is authored and committed by the project's configured git identity.
+A user starts a session in a project's worktree, from the app, from the MCP `create_session` tool, or because a work order started it (or resumes one after a daemon restart). The session's `git commit` works and the commit is authored and committed by the project's configured git identity.
 
 **Why this priority**: Without it no session can save work; every other fix is moot.
 
@@ -28,9 +28,9 @@ A user starts a session in a project's worktree, from the app, from the MCP `cre
 
 **Acceptance Scenarios**:
 
-1. **Given** a project with git identity "Ada <ada@example.org>", **When** a session is started in a new worktree by any of the three routes (app, MCP, work order) and runs `git commit`, **Then** the commit's author and committer are both Ada.
+1. **Given** a project with git identity "Ada <ada@example.org>", **When** a session is started in a new worktree by any route (app, MCP, work order, resume) and runs `git commit`, **Then** the commit's author and committer are both Ada.
 2. **Given** a project with no git identity, **When** a session starts, **Then** no identity is invented: the session's `git commit` fails with git's own message, and the daemon logs and returns one line naming the project and how to set the identity (FR-003).
-3. **Given** the host or image has its own global identity, **When** the project has an identity, **Then** the project's identity wins for the session; **When** the project has none, **Then** the global one is left alone.
+3. **Given** the host or image has its own global identity, **When** the project has an identity, **Then** the project's identity wins for the session; **When** the project has none, **Then** the global one is left alone. **Given** the worktree's repository has its own `user.name`/`user.email`, **When** the project has an identity, **Then** the project's identity still wins in the session (all four of author and committer name and email come from the project, never a mix), and the repository's config file is unchanged.
 4. **Given** two sessions of two projects with different identities running at once on one daemon, **When** each commits, **Then** each commit carries its own project's identity.
 
 ---
@@ -47,7 +47,8 @@ A session in the daemon image can run the autopilot's own scripts: the tools the
 
 1. **Given** the daemon image, **When** the smoke test runs, **Then** `jq`, `python3`, `mise`, `uptime` (procps) and `gh` all run, and a missing one fails the test naming it.
 2. **Given** a session in the daemon image, **When** it runs `scripts/autopilot/preflight.sh`, **Then** no problem is about a missing tool except those FR-007 allows.
-3. **Given** a tool is added to the preflight list, **When** it is not in the image list, **Then** a test fails (the two lists cannot drift).
+3. **Given** a session started with a project identity in its environment and no `user.email` configured, **When** `preflight.sh` runs, **Then** it reports no identity problem (FR-009).
+4. **Given** a tool is added to the preflight list, **When** it is not in the image list, **Then** a test fails (the two lists cannot drift).
 
 ---
 
@@ -57,12 +58,12 @@ When a tool is still missing (an image that is not the daemon image, a host sess
 
 **Why this priority**: The image cannot cover every host (a user's own machine); a clear message turns a mystery stop into a one-step fix.
 
-**Independent Test**: Run `preflight.sh` with a `PATH` that lacks several tools; the output has one `PREFLIGHT-FAILED` block with one line per category and an install hint for each.
+**Independent Test**: Run `preflight.sh` with a `PATH` that lacks several tools; the output has one `PREFLIGHT-FAILED` block with one line per missing tool and an install hint for each.
 
 **Acceptance Scenarios**:
 
 1. **Given** `jq` and `uptime` are missing, **When** the preflight runs, **Then** it prints each missing tool once with how to get it (the package name), and exits non-zero.
-2. **Given** `mise` is missing but `cargo` is present, **When** the preflight runs, **Then** it says what `mise` is needed for and does not also report the problems that follow from it.
+2. **Given** `mise` is missing but `cargo` is present, **When** the preflight runs, **Then** it says what `mise` is needed for (running the repository's `mise run` tasks) and does not also report the problem that follows from it, the untrusted or uninstalled `mise.toml` check, nor a missing `cargo` that `mise` would install.
 3. **Given** nothing is missing, **When** the preflight runs, **Then** it prints `PREFLIGHT-OK`.
 
 ---
@@ -86,10 +87,10 @@ A session's `gh` is authenticated with its project's token, and `create_worktree
 
 - Identity with an empty name or email: treated as no identity (FR-003); never half applied.
 - Identity containing quotes, newlines or a leading `-`: passed as environment values, never through a shell string, so it cannot inject a command or option.
-- Worktree already has its own repository-level `user.name`/`user.email`: the repository's setting is the user's explicit choice and is kept; the project identity fills only what is unset (FR-002).
+- Worktree already has its own repository-level `user.name`/`user.email`: the project identity wins in the session (environment values override config), as a whole, never half applied; the repository's config is not written or changed (FR-002). Reason: one testable rule, and a registry identity is the project's explicit choice for sessions; a per-field fill-in would give mixed authors.
 - A session resumed after a daemon restart: the identity is applied again from the registry, not lost with the old process.
 - Concurrent sessions of different projects on one daemon (Principle II): identity is per session, not per daemon or per user HOME.
-- Remote and sandboxed hosts: a session on an SSH host or in a sandbox gets the same identity through the environment it is started with.
+- Remote hosts: a session on an SSH host gets the same identity through the environment it is started with. Sandboxed sessions are out of scope here (see *Out of Scope*): the sandbox's `io.micold.git-identity=none` label (#1002) concerns credentials, not the commit author, and is untouched.
 - Image on a non-amd64 architecture: the added tools install for it or the image build fails, never a silent gap (FR-006).
 - Browser differences (Principle VI): none; this feature has no web client surface, and the registry's identity field is edited by the existing project settings of #2126.
 
@@ -98,12 +99,13 @@ A session's `gh` is authenticated with its project's token, and `create_worktree
 ### Functional Requirements
 
 - **FR-001**: Every session the daemon starts for a project (from the app, the MCP `create_session` tool, a work order, or a resume) MUST run with that project's git identity as author and committer, so a `git commit` in the session's worktree succeeds and records it.
-- **FR-002**: The identity MUST be applied per session, without changing the user's global git configuration or the repository's own `user.name`/`user.email` when set.
+- **FR-002**: The identity MUST be applied per session, without writing any git configuration (global, repository or worktree). When the project has an identity it always wins in the session over any configured `user.name`/`user.email`, as a whole: name and email for both author and committer. When the project has none, git's own configuration is left to apply.
 - **FR-003**: A project with no usable identity (unset, or empty name or email) MUST get no invented one; starting the session MUST still succeed, and the session start MUST report once, by name, that the project has no git identity and where to set it.
-- **FR-004**: Identity values MUST reach git as data (environment values), never interpolated into a shell command.
+- **FR-004**: Identity values MUST reach git as data (the four `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME`, `GIT_COMMITTER_EMAIL` environment values), never interpolated into a shell command.
+- **FR-009**: `scripts/autopilot/preflight.sh` MUST decide whether a git identity exists the way git does, so an identity supplied through the environment counts: it uses `git var GIT_AUTHOR_IDENT` (or accepts `GIT_AUTHOR_EMAIL` with `GIT_COMMITTER_EMAIL`) instead of `git config user.email`, which ignores them. A session with a project identity and no configured one MUST get no identity problem from the preflight.
 - **FR-005**: The daemon image MUST contain every tool that `scripts/autopilot/preflight.sh` and `scripts/autopilot/*.sh` call by name and that a session can reasonably have: `git`, `gh`, `jq`, `python3`, `uptime` and `mise`. `cargo` MUST be available through `mise` (a Rust toolchain the first `mise run` installs) or in the image; which is decided in planning, with the reason recorded.
-- **FR-006**: The list of tools the image must carry MUST be one file the image smoke test, the preflight and a drift test all read, so adding a tool to the preflight without the image fails a test.
-- **FR-007**: When a tool is missing, the preflight MUST print one line per missing tool naming the tool, what needs it and how to get it, in a single `PREFLIGHT-FAILED` block, and MUST NOT report problems that only follow from the missing tool.
+- **FR-006**: The list of tools the image must carry MUST be the existing `scripts/image-binaries.list`, extended, not a second file. Its rows today are "executables the daemon starts by name"; its header is reworded to "executables the daemon or a session starts by name", and a row gets an optional third field `session` for tools the preflight and `scripts/autopilot/*.sh` need (`jq`, `python3`, `mise`, `uptime`, `cargo` as decided under FR-005). The preflight selects its required tools from the rows tagged `session` (plus `git` and `gh`, already listed), the image smoke test (`scripts/image-smoke.sh`) runs every `daemon` row, and `crates/micold-daemon/tests/image_binaries.rs` plus a new shell drift test fail when the preflight names a tool the list lacks. Existing readers must keep working with the extra field.
+- **FR-007**: When a tool is missing, the preflight MUST print one line per missing tool (not today's single joined "missing tools: a b c" line) naming the tool, what needs it and how to get it, in a single `PREFLIGHT-FAILED` block, and MUST NOT report problems that only follow from the missing tool.
 - **FR-008**: The `gh` token and issue-read behaviour is NOT changed by this feature; see *Out of Scope* and User Story 4.
 
 ### Key Entities
@@ -116,7 +118,7 @@ A session's `gh` is authenticated with its project's token, and `create_worktree
 
 ### Measurable Outcomes
 
-- **SC-001**: In the kind end-to-end stack, a session started by each of the three routes commits and the commit's author and committer equal the project's identity in 100% of runs.
+- **SC-001**: In the kind end-to-end stack, a session started by each of four routes (app, MCP `create_session`, work order, and resume after a daemon restart) commits and the commit's author and committer equal the project's identity in 100% of runs.
 - **SC-002**: The image smoke test of the daemon image passes with every listed tool and fails, naming the tool, when one is removed.
 - **SC-003**: The preflight in the daemon image reports no missing-tool problem; with three tools removed it reports exactly those three, once each, with an install hint.
 - **SC-004**: No change to the global git configuration of the daemon's HOME is observable after any number of sessions.
@@ -125,16 +127,16 @@ A session's `gh` is authenticated with its project's token, and `create_worktree
 
 | Requirement | Acceptance that would have caught #2247 |
 |---|---|
-| FR-001..FR-004 | `scripts/local-stack-session-probe.sh` (kind): per route, a scripted session commits; the probe reads `git log --format=%an,%ae,%cn,%ce` and compares to the project's identity; a no-identity project fails with the named message |
+| FR-001..FR-004 | `scripts/local-stack-session-probe.sh` (kind): per route (app, MCP, work order, and resume: the probe restarts `daemon-0`, as for BUG-2216), a scripted session commits, including in a worktree whose repository config has a different identity; the probe reads `git log --format=%an,%ae,%cn,%ce` and compares to the project's identity; a no-identity project fails with the named message |
 | FR-005, FR-006 | `scripts/image-smoke.sh` on the `daemon` target runs every tool of the shared list; a drift test compares the list to the preflight |
-| FR-007 | A shell test under `scripts/tests/` runs `preflight.sh` with a restricted `PATH` and asserts the output |
+| FR-007, FR-009 | A shell test under `scripts/tests/` runs `preflight.sh` with a restricted `PATH` and asserts the output, and runs it with only `GIT_AUTHOR_EMAIL`/`GIT_COMMITTER_EMAIL` set to assert no identity problem (FR-009) |
 
 ## Out of Scope
 
 - Per-project GitHub tokens, the `gh` shim, `gh` authentication in sessions, and moving GitHub issue reads to the orchestrator: epic #2126 (`specs/2126-orchestrator-github-tokens`). This feature depends on it for the token half of #2247 and ships none of it. Until it lands a project with no mapped token has no `gh` credentials, by design.
 - The stateless daemon and retiring `projects.json` (#2126 M9).
 - Editing the identity in the web client (existing project settings, #2126 M4).
-- Changing `packaging/sandbox/Containerfile` unless planning finds sessions run there for this flow.
+- Sandboxed sessions' author identity and the `io.micold.git-identity` label semantics (#1002); changing `packaging/sandbox/Containerfile` unless planning finds sessions run there for this flow.
 
 ## Assumptions
 

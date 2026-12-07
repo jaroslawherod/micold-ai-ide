@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-sdbhwh
 - **Started**: 2026-12-07
 - **Phase**: spec
-- **Next step**: review spec.md (round 1, opus), then the clarify unit
+- **Next step**: spec review round 2 (sonnet, prompt /tmp/scratch-2247/spec-r2-prompt.txt), then the clarify unit
 
 ## Pull requests
 
@@ -27,7 +27,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | # | Phase | Question | Answer | By | Evidence |
 |---|---|---|---|---|---|
-| D1 | spec | Scope of #2247 | Git identity and toolchain here; token and issue reads stay with #2126 (US4 deferred P3) | recommended in unit prompt, pending jaro's card | spec.md#Out of Scope |
+| D1 | spec | Scope of #2247 | "Git identity + tools only"; token and issue reads stay with #2126 (US4 deferred P3) | jaro, confirmed on a decision card 2026-12-07 17:23Z | spec.md#Out of Scope |
+| D2 | spec | Repo-level user.name/email vs project identity | Project identity always wins in the session (env overrides config), all four values, no config writes; no half-applied mix | unit (review F2, option a) | spec.md FR-002, Edge Cases |
 
 ## Review rounds
 
