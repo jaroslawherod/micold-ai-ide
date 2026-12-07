@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/1951_triage-local-mode
 - **Started**: 2026-12-07
 - **Phase**: spec
-- **Next step**: review spec.md (round 1), then commit and push; next unit clarify.
+- **Next step**: clarify unit: resolve FR-008's marker (link output under the systemd user journal). Implementation waits for #1733 to merge (FR-012 builds on its credentials).
 
 ## Pull requests
 
@@ -34,6 +34,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review | Round | Scope | Head | Snapshot | Verdict |
 | --- | --- | --- | --- | --- | --- |
 | Spec | 1 | design | 176efcd998968e6b956d90dccbce6efdc80e22d9 | 403dc26b1a9ff79ad774bef80ed7187a496a3e93:0ca13089368ed9ab80c5d19953e5ee51ccc3956a | CHANGES: 6 MAJOR 2 MINOR, all fixed |
+| Spec | 2 | design | c126e01906b604dd06a64335c57303e9200ceb89 | 7f5506eea1c5c41326c0400da62f2abb8992e7bc:176efcd998968e6b956d90dccbce6efdc80e22d9 | MINOR-ONLY: 2 MINOR fixed, prose only |
 
 ## Declined review findings
 
@@ -50,4 +51,4 @@ None.
 
 ## Follow-ups not done
 
-- #1733 (always-authenticated access) is still open; FR-012's marker decides whether #1951 waits for it.
+- #1733 (always-authenticated access) is still open; the spec builds on its credentials (issue N9: Depends on #1733), so plan/implementation must wait for it to merge.
