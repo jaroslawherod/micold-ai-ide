@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-b73l5q
 - **Started**: 2026-12-07
 - **Phase**: tasks
-- **Next step**: tasks review round 3 (scoped, orchestrator runs it), then gate, design PR
+- **Next step**: tasks review round 4 (scoped, orchestrator runs it), then gate, design PR
 
 ## Pull requests
 
@@ -23,8 +23,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T018, T046–T048 | full | sockets need a token; local access link; refresh | #… | pending |
-| M2 | T019–T028, T049 | full | provider sign-in, invites, bootstrap | #… | pending |
+| M1 | T001–T018, T046–T048a | full | sockets need a token; local access link; refresh | #… | pending |
+| M2 | T019–T028, T048b, T049 | full | provider sign-in, invites, bootstrap | #… | pending |
 | M3 | T029–T035 | full | web client sign-in | #… | pending |
 | M4 | T036–T045 | full | operations, config check, secret scan | #… | pending |
 
@@ -43,6 +43,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Plan | 1 | plan.md research.md data-model.md contracts/ | ac7c14db7 | 7f428e1a60fe215abb788e485e9c6e76b9f94169:ac7c14db798af71510c73214c527c9595e72f582 | CHANGES (opus, run by orchestrator): F1-F5 MAJOR (redeem-before-check, local link without owner, M1 client frame, last-owner race, bootstrap log vs scan), F6-F8 MINOR. All fixed in plan unit part 2; scoped round 2 pending |
 | Plan | 2 | design | 35f2671207d6797f862cd2b735703b7bc718fac0 | round 2 (sonnet, scoped) 8902129f26f59b82d92c6ba36e567b94468f1b23:35f2671207d6797f862cd2b735703b7bc718fac0 | CLEAN (two MINORs fixed in spec.md: FR-020 exception, FR-015 fresh-install owner) |
 | Tasks | 2 | design | ac7238462abc7c676aac6e5eb1013f44a083c8bb | round 2 (sonnet, scoped) 6e261a80df7d76b72b1cac1d42e50384ef05dfd9:ac7238462abc7c676aac6e5eb1013f44a083c8bb | CHANGES: F1 MAJOR T048 split into M1 loopback release (T008) and M2 non-loopback release with provider (T019/T036), fixed; F2 MINOR quickstart/plan CLI form `micold-daemon orchestrator`, fixed. Scoped round 3 pending |
+| Tasks | 3 | design | d99a7854c4d2781b1fbccfa75f1e0dcaf97feebc | round 3 (sonnet, scoped) 6d21d06fa53396ad6eed6c10c1f477f5ac5b9ffb:d99a7854c4d2781b1fbccfa75f1e0dcaf97feebc | CHANGES: F1 MAJOR T048 split into separate lines T048a (M1) and T048b (M2, after T021), ranges updated; F2 MINOR T044 and refs resolve; F3 MINOR T048a loopback/ops-addr/exec+port-forward detail. All fixed; scoped round 4 pending |
 
 
 ## Declined review findings

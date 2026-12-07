@@ -17,7 +17,7 @@
 - [ ] T046 [P] [US1] Config tests in `crates/micold-daemon/src/orchestrator/config.rs` tests (written before T007, red): non-loopback `--api-addr` without a provider is refused and the error names the key; loopback `--api-addr` and a non-loopback `--ops-addr` start; a signing key is generated `0600` under the data dir when none is configured and reused on restart.
 - [ ] T010 [P] [US1] Daemon adapter tests (in-process sockets) in `crates/micold-daemon/src/orchestrator/authn.rs` tests: first frame accepted/refused/timeout, token in URL refused, expiry close, role change on next message, removal close under 2 s, every route returns 401 without a token enumerated from the router table (SC-001), HTTP parser limits, cookie attributes, Origin check on refresh, CORS (allowed Origin gets `Access-Control-Allow-Origin` echo, `Allow-Credentials: true`, `Vary: Origin`; preflight answered 204 with methods/headers/max-age; foreign Origin gets no CORS header), and `/auth/local` is 404 when a non-loopback bind is injected into the router (the e2e cannot cover this: a non-loopback bind without a provider refuses to start, T007).
 - [ ] T011 [P] [US1] jest in `packages/protocol`: `RealOrchestratorApi` sends the `auth` frame first and nothing before; `createLocalAuth` returns the redeemed token; reconnect after refresh resumes by sequence.
-- [ ] T048 [US6] Fresh-install releases for the owner-less cases, each in its own namespace with an empty data dir and reinstalled empty per case, wired in `deploy/helm/micold/ci/auth.yaml` and `scripts/e2e-kind.sh`. (a) M1: a loopback-bound release (no provider) that T008 mints a link against, so the first `/auth/local` creates the local owner (T006). (b) M2: a release with `--api-addr 0.0.0.0` and a provider from `fake-idp.yaml`, against which no suite mints a link (`/auth/local` is 404 there, T015) and which T019 (404, bootstrap) and T036 (`BOOTSTRAP-CODE-ONCE`) use. Kind suites that need a logged-in browser or socket use the shared release, whose first link redemption creates its local owner (T006). The shared release is never used for the owner-creation, bootstrap or `BOOTSTRAP-CODE-ONCE` cases.
+- [ ] T048a [US6] M1 fresh-install release for the owner-creation case: a loopback-bound release (no provider), in its own namespace with an empty data dir and reinstalled empty per case, wired in `deploy/helm/micold/ci/auth.yaml` and `scripts/e2e-kind.sh`. It runs with `--api-addr 127.0.0.1` and `--ops-addr` unchanged, so it starts under T007; the link is minted by `kubectl exec` and redeemed through `kubectl port-forward`. T008 mints a link against it, so the first `/auth/local` creates the local owner (T006). Kind suites that need a logged-in browser or socket use the shared release, whose first link redemption creates its local owner (T006); the shared release is never used for the owner-creation case.
 
 ## Phase 2: Foundations and implementation, US1 + US5 (refresh) + US6 (local link) — M1 🎯 MVP
 
@@ -41,6 +41,7 @@
 ## Phase 3: US2 + US3 + US4 — M2
 
 - [ ] T049 [US3] Invite seeding for M2/M3 tests: `AuthStore::create_invite` (hash only, role, optional email; the same function T039 exposes over the socket) and an `invite` operation on the `AUTH_TEST_CONTROL` hook (T016) that returns the token; used by T019, T034 and the T029 stack fixture before the owner operations of M4 exist.
+- [ ] T048b [US6] M2 fresh-install release for the bootstrap cases (after T021, which supplies `fake-idp.yaml`): a release with `--api-addr 0.0.0.0` and a provider from `fake-idp.yaml`, in its own namespace with an empty data dir and reinstalled empty per case, wired in `deploy/helm/micold/ci/auth.yaml` and `scripts/e2e-kind.sh`. No suite mints a link against it (`/auth/local` is 404 there, T015); T019 (404, bootstrap) and T036 (`BOOTSTRAP-CODE-ONCE`) use it. The shared release is never used for the bootstrap or `BOOTSTRAP-CODE-ONCE` cases.
 - [ ] T019 [US2] `crates/micold-e2e/tests/auth/signin.rs` against the cluster plus `fake-idp.yaml`, HTTP client playing the browser: invites seeded through T049; invited GitHub and invited Google identity (email rule both ways) sign in end to end; uninvited leaves zero rows and one refusal audit entry; tampered state, replayed code, wrong verifier, unlisted redirect URI refuse; provider timeout and malformed JSON refuse with nothing stored; 20 concurrent invite redeems and 20 bootstrap attempts give one success; `/auth/local` is 404 on the non-loopback fresh-install release with a provider configured (T048b); an unlinked identity whose verified email equals an existing user's email is refused and not linked (FR-018); burst throttled with `Retry-After` while another key is not; bootstrap from a mounted Secret and generated (each on the T048b release, reinstalled empty per case) (one `BOOTSTRAP-CODE-ONCE` line, none once an owner exists). Fails pre-M2: `/auth/start` does not exist.
 - [ ] T020 [P] [US3] Core unit tests: `decide` truth table (existing, invite with/without email, `email_verified` false, uninvited leaves no rows, invite email mismatch leaves invite pending), concurrent invite and bootstrap redeem x20, bootstrap expiry and second use; an unlinked identity whose verified email equals an existing user's email is refused by `decide` and no rows are written (FR-018).
 - [ ] T021 [P] [US2] `crates/micold-e2e/src/fake_idp.rs`, `src/bin/micold-fake-idp.rs`, Dockerfile target, `deploy/e2e/fake-idp.yaml`: GitHub-shaped and Google-shaped fake with RS256 fixture key, `/_control/identity`, `/_control/next-error`, request log (FR-024).
@@ -76,14 +77,14 @@
 - [ ] T041 [US4] `auth_cli.rs`: `bootstrap-code --reset` (offline, refused with an owner).
 - [ ] T042 [US7] `auth_cli.rs` + `config.rs`: `config check` validating provider ids, client-secret files, redirect URIs (absolute, allowed scheme, https unless loopback), signing key file, bind rule; each problem as `key: reason`, never a secret; same validator at start-up (FR-019).
 - [ ] T043 [P] [US3] jest in `packages/protocol` for the new generated message types and mock handlers (FR-023) and any client surface that exposes them, with en/pl keys if a screen is touched.
-- [ ] T044 [US7] Secret-scan helper in `crates/micold-e2e` used by T036; extends the `ci/auth.yaml` wiring of T048.
+- [ ] T044 [US7] Secret-scan helper in `crates/micold-e2e` used by T036; extends the `ci/auth.yaml` wiring of T048a and T048b.
 - [ ] T045 [US3] Docs: `docs/user-guide/orchestrator-mode.md` (invites, roles, removal, linking, `bootstrap-code --reset`, `config check`) and `docs/development/auth.md` complete.
 
 **Checkpoint M4**: T036 green, SC-005, SC-007, SC-008 verified.
 
 ## Dependencies
 
-Inside M1 the tests (T008–T011, T046, T048) come before T002–T007 and T012–T018. M1 before M2 (token issuer, `http_min`, `auth_http`). M2 before M3 (client talks to `/auth/start`/`/auth/token`). M4 after M2 (operations use the fake IdP and `decide`); M3 and M4 are independent, ordered M3 first. Inside a milestone: e2e and unit tests first, then implementation, then docs.
+Inside M1 the tests (T008–T011, T046, T048a) come before T002–T007 and T012–T018. T048b comes after T021, inside M2 before T019. M1 before M2 (token issuer, `http_min`, `auth_http`). M2 before M3 (client talks to `/auth/start`/`/auth/token`). M4 after M2 (operations use the fake IdP and `decide`); M3 and M4 are independent, ordered M3 first. Inside a milestone: e2e and unit tests first, then implementation, then docs.
 
 ## Implementation Strategy
 
@@ -95,7 +96,7 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 
 ### M1 — Authenticated sockets and local access link 🎯 MVP
 
-- **Tasks**: T001–T018, T046–T048
+- **Tasks**: T001–T018, T046–T048a
 - **Deliverable**: every WebSocket and `/auth/*` call needs a valid token; a local access link redeemed at `/auth/local` yields the owner's tokens; refresh, rotation and logout work; existing stacks run through a minted link.
 - **Satisfies**: US1 acceptance scenarios 1–4; US5 scenarios 1–5; US6 scenarios 1–3; FR-001, FR-002, FR-003, FR-006, FR-007, FR-008, FR-014, FR-015, FR-016, FR-020 (Secret type); SC-001, SC-005, SC-006
 - **Verify**: `scripts/e2e-kind.sh` suite `auth` (T008), `mise run test-core`, `cargo test -p micold-daemon authn`
@@ -104,7 +105,7 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 
 ### M2 — Provider sign-in, invites, bootstrap
 
-- **Tasks**: T019–T028, T049
+- **Tasks**: T019–T028, T048b, T049
 - **Deliverable**: an invited GitHub or Google identity signs in against the fake IdP and receives tokens; uninvited identities are refused with no rows; the first owner is bound by the bootstrap code; `/auth/*` is rate limited.
 - **Satisfies**: US2 scenarios 2–5 (server side); US3 scenarios 1–5; US4 scenarios 1–4; FR-004, FR-005, FR-009, FR-010, FR-011, FR-013, FR-017, FR-021, FR-024; SC-003, SC-004
 - **Verify**: `scripts/e2e-kind.sh` suite `auth` signin tests (T019)
