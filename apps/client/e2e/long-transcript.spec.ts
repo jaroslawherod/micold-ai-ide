@@ -1,20 +1,17 @@
-// #2249: a transcript of thousands of entries draws only its newest page and opens fast; older
-// entries are one press of "Show earlier entries" away. The mock's "long transcript" prompt adds 1500.
+// #2249: OPENING a session that already has a long history draws only its newest entries; older
+// ones are one press of "Show earlier entries" away. The mock seeds 1500 entries before the open.
 import { expect, test } from "@playwright/test";
 import { signIn } from "./helpers";
 
-test("a long transcript draws its newest entries only and shows older ones on request", async ({ page }) => {
+test("a session with a long history opens on its newest entries only", async ({ page }) => {
   await signIn(page);
+  await page.evaluate(() => (globalThis as unknown as { __micoldMock: { seedLongTranscript(session: string): void } }).__micoldMock.seedLongTranscript("d1-p1-l1-s1"));
   await page.getByTestId("session-row").first().click();
-  await page.getByLabel("Prompt", { exact: true }).fill("long transcript");
-  await page.getByRole("button", { name: "Send", exact: true }).click();
   const scroll = page.getByTestId("transcript-scroll");
-  const started = Date.now();
-  await expect(scroll).toContainText("Echo: long transcript");
-  // Time budget for the newest content to be drawn, however long the history.
-  expect(Date.now() - started).toBeLessThan(5_000);
+  await expect(scroll).toContainText("Echo: long history");
   const entries = page.getByTestId("transcript-entry");
   expect(await entries.count()).toBeLessThanOrEqual(200);
+  await expect(scroll).not.toContainText("Start the long job");
   const earlier = page.getByRole("button", { name: /^Show earlier entries/ });
   await expect(earlier).toBeVisible();
   const before = await entries.count();

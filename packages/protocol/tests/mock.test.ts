@@ -168,13 +168,14 @@ describe("mock echo agent", () => {
 
   const ref = { daemon: daemonIdOf("d1"), project: projectIdOf("d1-p1"), session: sessionId("d1-p1-l1-s1") };
 
-  it("adds a long history for a long transcript prompt (#2249)", async () => {
-    const { api } = createMockApi();
-    await api.orchestrator.sendPrompt(ref, "a long transcript please");
+  it("seeds a long finished history on request (#2249)", async () => {
+    const { api, control } = createMockApi();
+    control.seedLongTranscript(ref.session);
     const opened = await new Promise<TranscriptEvent>((resolve) => api.orchestrator.openTranscript(ref).onEvent(resolve));
     const entries = opened.type === "opened" ? opened.entries : [];
     expect(entries.length).toBeGreaterThan(LONG_TRANSCRIPT_ENTRIES);
-    expect(entries.at(-1)?.text).toBe("Echo: long transcript");
+    expect(entries.at(-2)?.text).toBe("Echo: long history");
+    expect(entries.at(-1)).toMatchObject({ kind: "status", turn_end: true, usage: { input_tokens: 1200 } });
     expect(new Set(entries.map((e) => e.seq)).size).toBe(entries.length);
   });
 

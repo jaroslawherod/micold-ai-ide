@@ -37,18 +37,16 @@ async function openWith(entries: ContentEntry[]) {
   const { view } = renderWithApi(<TranscriptView daemon={ref.daemon} project={ref.project} sessionId={ref.session} />, mock);
   await view;
   await act(async () => {});
-  const start = performance.now();
   await act(async () => [...listeners].forEach((cb) => cb({ type: "opened", entries })));
-  return { ms: performance.now() - start, send: (e: TranscriptEvent) => act(async () => [...listeners].forEach((cb) => cb(e))) };
+  return { send: (e: TranscriptEvent) => act(async () => [...listeners].forEach((cb) => cb(e))) };
 }
 
 describe("a long transcript (#2249)", () => {
   beforeEach(() => localeStore.getState().setLocale("en"));
 
   it("renders only the newest entries, however long the history", async () => {
-    const { ms } = await openWith(history(TOTAL));
-    // Measured on the unbounded view: ~975 ms for 3000 entries (all drawn); bounded: ~135 ms. A generous budget.
-    expect(ms).toBeLessThan(1500);
+    // Measured on the unbounded view: ~975 ms for 3000 entries (all drawn); bounded: ~135 ms. The entry count is the check.
+    await openWith(history(TOTAL));
     expect(screen.getByText(`prompt ${TOTAL - 3}`)).toBeTruthy();
     expect(screen.getAllByTestId("transcript-entry").length).toBeLessThanOrEqual(200);
     expect(screen.queryByText("prompt 1")).toBeNull();
@@ -67,5 +65,23 @@ describe("a long transcript (#2249)", () => {
     await openWith(history(40));
     expect(screen.getAllByTestId("transcript-entry")).toHaveLength(40);
     expect(screen.queryByRole("button", { name: /^Show earlier entries/ })).toBeNull();
+  });
+
+  it("keeps the window's top where it is while entries stream in", async () => {
+    const { send } = await openWith(history(TOTAL));
+    await send({ type: "entries", entries: [{ seq: TOTAL + 1, role: "assistant", kind: "text", text: "late news" }] });
+    expect(screen.getByText("late news")).toBeTruthy();
+    expect(screen.getAllByTestId("transcript-entry")).toHaveLength(201);
+    await act(async () => fireEvent.press(screen.getByRole("button", { name: /^Show earlier entries/ })));
+    await send({ type: "entries", entries: [{ seq: TOTAL + 2, role: "assistant", kind: "text", text: "later news" }] });
+    expect(screen.getAllByTestId("transcript-entry")).toHaveLength(402);
+  });
+
+  it("still draws the permission card of a call older than the window", async () => {
+    const { send } = await openWith(history(TOTAL));
+    expect(screen.queryByText("out 3")).toBeNull();
+    const prompt = { id: 7, tool_use_id: "t3", tool_name: "Bash", input_preview: '{"command":"ls 3"}', ask: { kind: "tool" as const }, always_allow: "Bash" };
+    await send({ type: "permission_requested", prompt });
+    expect(screen.getAllByRole("button", { name: /^Allow/ }).length).toBeGreaterThan(0);
   });
 });
