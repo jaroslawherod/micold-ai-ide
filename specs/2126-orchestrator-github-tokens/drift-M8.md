@@ -33,7 +33,7 @@
   entities now name the Jira settings only, with a note; for the owner to confirm.
 - **No `get_project` request.** `list_project_registry` rows carry every FR-026 field (`jira` added),
   so the client page reads the list.
-- **The daemon applies an order's Jira settings** to its own settings for the project before the work
+- **The daemon applies an order's Jira settings** to its own settings for the project before the work, once the order passed its own checks and its task is held (see the F4 bullet below)
   (`DaemonState::apply_project_jira`), so its Jira reads use them; M9 makes this per task.
 - **Protocol 108 → 109** for `WorkOrder.jira` and `MigrationStart.format`.
 

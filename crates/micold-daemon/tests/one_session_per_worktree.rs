@@ -737,6 +737,115 @@ async fn a_refused_work_order_applies_no_jira_settings() {
     }
 }
 
+/// #2126 M8 (round 2, review A2 F1, F2): Jira settings are applied only once the order is held, for
+/// a worktree order and for a location order alike. An order refused for a missing location or for
+/// a task already running in its directory applies none; one that is held applies them.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_order_applies_jira_only_once_it_is_held() {
+    use micold_core::project_identity::ProjectIdentity;
+    use micold_core::project_registry::{JiraLink, ProjectEntry, ProjectJira, ProjectTokenChoice};
+    use micold_core::work_order::{build_location_order, build_work_order, OrderRequest, TaskId};
+
+    let project = tempfile::tempdir().unwrap();
+    let store = tempfile::tempdir().unwrap();
+    init_repo(project.path());
+    github_origin(project.path());
+    let state = state_with(project.path(), store.path(), vec![], &[]);
+    let mut client = connect(&state).await;
+    let mut entry = ProjectEntry::new(ProjectIdentity::new("remote:github.com/acme/app").unwrap());
+    let bare = entry.clone();
+    entry.jira = Some(ProjectJira {
+        connection: Some(JiraLink {
+            site: "https://acme.atlassian.net".into(),
+            project_key: "APP".into(),
+            email: "dev@acme.test".into(),
+        }),
+        base_url: None,
+    });
+    let location = |entry: &ProjectEntry, dir: &str| {
+        build_location_order(entry, &ProjectTokenChoice::None, TaskId::generate(), dir)
+            .unwrap()
+            .order
+    };
+    let worktree = |entry: &ProjectEntry| {
+        build_work_order(
+            entry,
+            &ProjectTokenChoice::None,
+            OrderRequest {
+                task_id: TaskId::generate(),
+                branch: "42-fix-login".into(),
+                mode: micold_core::worktree::CreateMode::NewBranch,
+                issue: None,
+                session: None,
+            },
+        )
+        .unwrap()
+        .order
+    };
+    let send = |req: u64, order: micold_core::work_order::WorkOrder| {
+        Frame::Control(ClientMsg::WorkOrder {
+            req,
+            project: project.path().to_path_buf(),
+            order: Box::new(order),
+        })
+    };
+    // A location the daemon does not have: refused, nothing applied.
+    client
+        .send(send(1, location(&entry, "nowhere")))
+        .await
+        .unwrap();
+    assert!(matches!(
+        answer(&mut client, 1).await,
+        DaemonMsg::OperationError { .. }
+    ));
+    assert_eq!(state.jira_connection(project.path()), None, "no location");
+    // A task already running in the checkout: a second location order is refused, nothing applied.
+    client.send(send(2, location(&bare, ""))).await.unwrap();
+    assert!(matches!(
+        answer(&mut client, 2).await,
+        DaemonMsg::OperationOk { .. }
+    ));
+    client.send(send(3, location(&entry, ""))).await.unwrap();
+    assert!(matches!(
+        answer(&mut client, 3).await,
+        DaemonMsg::OperationError { .. }
+    ));
+    assert_eq!(state.jira_connection(project.path()), None, "location held");
+    // The same for a worktree order whose directory a location order holds.
+    std::fs::create_dir_all(project.path().join(".claude/worktrees/42-fix-login")).unwrap();
+    client
+        .send(send(4, location(&bare, "42-fix-login")))
+        .await
+        .unwrap();
+    assert!(matches!(
+        answer(&mut client, 4).await,
+        DaemonMsg::OperationOk { .. }
+    ));
+    let mut held = worktree(&entry);
+    held.token = Some(micold_core::work_order::HandedToken::new(
+        "t",
+        micold_core::scoped_credential::SecretToken::new("v"),
+    ));
+    client.send(send(5, held)).await.unwrap();
+    assert!(matches!(
+        answer(&mut client, 5).await,
+        DaemonMsg::OperationError { .. }
+    ));
+    assert_eq!(state.jira_connection(project.path()), None, "worktree held");
+    // A location order that is held applies them.
+    std::fs::create_dir_all(project.path().join(".claude/worktrees/free")).unwrap();
+    client
+        .send(send(6, location(&entry, "free")))
+        .await
+        .unwrap();
+    assert!(matches!(
+        answer(&mut client, 6).await,
+        DaemonMsg::OperationOk { .. }
+    ));
+    assert!(state.jira_connection(project.path()).is_some(), "applied");
+}
+
 /// #2126 M5b (drift-M5a.md, T042): an order for another project than the one at its path is
 /// refused `project_mismatch` and creates nothing: a token held for one project is never used in
 /// another's directory.

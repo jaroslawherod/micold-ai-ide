@@ -89,7 +89,7 @@ pub async fn accept(
     // The project's author, for the sessions it starts with no order of their own (#2248).
     state.remember_project_identity(project, order.git_identity.as_ref());
     if order.kind == WorkOrderKind::Location {
-        hold_location(state, id, req, project, &order).await;
+        hold_location(state, id, req, project, &order, listed).await;
         return None;
     }
     let create = match order.worktree_create(req, project.to_path_buf()) {
@@ -99,51 +99,51 @@ pub async fn accept(
             return None;
         }
     };
-    if listed {
-        if let Err(message) = apply_jira(state, project, &order).await {
-            refuse(state, id, req, message);
-            return None;
-        }
-    }
     // The create's git, and a session's after it, ask this task's socket (FR-011); a worktree order
     // holds the token for the create alone (FR-009). A project with no token holds none, so git
     // names the missing token instead of reaching for another. A worktree order with no token
-    // changes nothing: the daemon's own credentials apply, as before M5b.
+    // changes nothing: the daemon's own credentials apply, as before M5b. The task is held before
+    // the Jira settings are applied, so an order refused for either leaves neither behind.
+    let mut end = TaskEnd::default();
     if order.kind == WorkOrderKind::Session || order.token.is_some() || !order.upstreams.is_empty()
     {
-        let Some((repo, true)) = state.project_repo(project) else {
-            return Some((create, TaskEnd::default()));
-        };
-        let cwd = repo.join(".claude/worktrees").join(&order.dir_name);
-        // The identity probe runs git: off the async worker (#2248).
-        let held = {
-            let (state, order) = (Arc::clone(state), order.clone());
-            tokio::task::spawn_blocking(move || {
-                state.begin_session_task(
-                    &order.task_id,
-                    &order.project_identity,
-                    order.token.as_ref(),
-                    &order.env_allowlist,
-                    &order.upstreams,
-                    order.git_identity.as_ref(),
-                    &cwd,
-                )
-            })
-            .await
-            .unwrap_or_else(|e| Err(std::io::Error::other(e)))
-        };
-        if let Err(e) = held {
-            refuse(
-                state,
-                id,
-                req,
-                format!("could not hold the task's token: {e}"),
-            );
-            return None;
+        if let Some((repo, true)) = state.project_repo(project) {
+            let cwd = repo.join(".claude/worktrees").join(&order.dir_name);
+            // The identity probe runs git: off the async worker (#2248).
+            let held = {
+                let (state, order) = (Arc::clone(state), order.clone());
+                tokio::task::spawn_blocking(move || {
+                    state.begin_session_task(
+                        &order.task_id,
+                        &order.project_identity,
+                        order.token.as_ref(),
+                        &order.env_allowlist,
+                        &order.upstreams,
+                        order.git_identity.as_ref(),
+                        &cwd,
+                    )
+                })
+                .await
+                .unwrap_or_else(|e| Err(std::io::Error::other(e)))
+            };
+            if let Err(e) = held {
+                refuse(
+                    state,
+                    id,
+                    req,
+                    format!("could not hold the task's token: {e}"),
+                );
+                return None;
+            }
+            end = TaskEnd::of(state, &order.task_id);
         }
-        return Some((create, TaskEnd::of(state, &order.task_id)));
     }
-    Some((create, TaskEnd::default()))
+    // A refusal here drops `end`, which ends the task just held.
+    if let Err(message) = apply_jira(state, project, &order, listed).await {
+        refuse(state, id, req, message);
+        return None;
+    }
+    Some((create, end))
 }
 
 /// Hold a location order's token for the sessions there (#2126 M6, FR-008, FR-011): their AI CLI
@@ -157,6 +157,7 @@ async fn hold_location(
     req: u64,
     project: &Path,
     order: &WorkOrder,
+    listed: bool,
 ) {
     let dir = match order.location_dir() {
         Ok(dir) => dir,
@@ -179,11 +180,11 @@ async fn hold_location(
             format!("work order refused: no location {}", cwd.display()),
         );
     }
-    if let Err(message) = apply_jira(state, project, order).await {
-        return refuse(state, id, req, message);
-    }
     if !git {
-        return ack(state, id, req);
+        return match apply_jira(state, project, order, listed).await {
+            Ok(()) => ack(state, id, req),
+            Err(message) => refuse(state, id, req, message),
+        };
     }
     let held = {
         let (state, order) = (Arc::clone(state), order.clone());
@@ -210,7 +211,13 @@ async fn hold_location(
             format!("could not hold the task's token: {e}"),
         );
     }
-    ack(state, id, req);
+    match apply_jira(state, project, order, listed).await {
+        Ok(()) => ack(state, id, req),
+        Err(message) => {
+            state.end_task(&order.task_id);
+            refuse(state, id, req, message);
+        }
+    }
 }
 
 fn ack(state: &DaemonState, id: ClientId, req: u64) {
@@ -234,14 +241,15 @@ pub fn location_cwd(project: &Path, dir: &str) -> std::path::PathBuf {
 }
 
 /// #2126 M8 (FR-023): the registry's Jira settings for the project, applied once the order passed
-/// its own checks and only for a project the daemon lists, so a refused order leaves none behind
-/// (review A F4); an order without them leaves the daemon's own.
+/// its own checks and its task is held, and only for a project the daemon `listed`, so a refused
+/// order leaves none behind (review A F4, A2 F1); an order without them leaves the daemon's own.
 async fn apply_jira(
     state: &Arc<DaemonState>,
     project: &Path,
     order: &WorkOrder,
+    listed: bool,
 ) -> Result<(), String> {
-    let Some(jira) = order.jira.clone() else {
+    let Some(jira) = order.jira.clone().filter(|_| listed) else {
         return Ok(());
     };
     let (applying, path) = (Arc::clone(state), project.to_path_buf());

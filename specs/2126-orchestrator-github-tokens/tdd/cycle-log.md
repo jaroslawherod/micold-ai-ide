@@ -416,3 +416,13 @@ New behaviours for review A's findings, each test written first and red for the 
   `work_order` filter: 4 passed.
 - A F5, daemon refuses an unknown migration format: `migration_files::tests::an_unknown_format_is_refused_and_starts_no_step`
   red (`Ok(MigrationUpload { format: 1, ... })` for format 3). Green: `start_step`; 4 passed.
+
+## M8 review round 2
+
+- A2 F1, F2, Jira applies only once the order is held, location orders use the `listed` flag:
+  `one_session_per_worktree::an_order_applies_jira_only_once_it_is_held` red (`left: Some(JiraConnection
+  { site: "https://acme.atlassian.net", ... }), right: None`, message `location held`: a location
+  order refused for `a task is already running` had applied Jira). Green: `apply_jira` runs after
+  `begin_session_task`/`begin_location_task` succeed (a refusal after the hold ends the task) and
+  takes `listed` from `accept`; 33 passed in `one_session_per_worktree`.
+- B2 F1, F2: prose only (drift-M8.md, ws_project_settings.rs comments, migration.md re-wrap).

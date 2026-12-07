@@ -17,10 +17,10 @@ still needs (the daemon runs stateless only from M9):
   path on that daemon takes its Jira settings, and each part (connection, base URL) only when the
   entry lacks it (a part an earlier import, another daemon or a user's edit stored wins; review A
   F2, F3). A step 1 upload carrying Jira settings, a step 2 upload carrying a token and an unknown
-  format are refused. `projects.json` and the per-project
-  settings are deleted when step 2 is recorded confirmed (persisted with the marker's removal) and the
-  daemon runs stateless (M9), checked at startup and on each confirmation, so a daemon that confirmed
-  under M8 and is upgraded to M9 deletes them at its first start.
+  format are refused. `projects.json` and the per-project settings are deleted when step 2 is
+  recorded confirmed (persisted with the marker's removal) and the daemon runs stateless (M9),
+  checked at startup and on each confirmation, so a daemon that confirmed under M8 and is upgraded
+  to M9 deletes them at its first start.
 
 Each step runs on the first connection where the daemon announces `work-order/1`, `task-token/1`
 and `migration/N` and the orchestrator has its token store (a daemon that cannot hold a task token

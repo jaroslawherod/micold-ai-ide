@@ -1,6 +1,6 @@
 //! #2126 M8 T062, T066 (US8, FR-023, FR-026): over `/api/ws`, an edit of a project's Jira
 //! settings is stored in the registry, rides the next work order for the project, and the daemon
-//! applies it before the work; settings the daemon would refuse are refused and nothing changes.
+//! applies it once the order is held; settings the daemon would refuse are refused and nothing changes.
 // unix-only: the fixtures run `git` on temporary repositories.
 #![cfg(unix)]
 
@@ -73,7 +73,7 @@ async fn a_jira_edit_reaches_the_next_work_order_and_the_daemon_applies_it() {
         "nothing reaches the daemon before an order"
     );
 
-    // The next order carries it and the daemon applies it before the work (US8-2).
+    // The next order carries it and the daemon applies it once the order is held (US8-2).
     let made = ws.ask(create(3, &project, "fix-1")).await;
     assert_eq!(made["type"], "worktree_created", "{made}");
     let expected =
