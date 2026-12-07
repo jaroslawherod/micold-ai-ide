@@ -10,22 +10,24 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2247
 - **Worktree branch**: claude/project-thread-sdbhwh
 - **Started**: 2026-12-07
-- **Phase**: review M2 (A minor-only fixed; B round 2 pending)
-- **Next step**: run B round 2 (sonnet) from /tmp/scratch-2247/m2-B-r2-prompt.txt; then CI full gate; orchestrator brings M2 commits onto the branch after M1 merges and opens the PR
+- **Phase**: done (close PR pending)
+- **Next step**: re-review the close fix diff (round 2, sonnet), then open the close PR `docs(2247): close the spec (#2247)` and merge it; nothing else remains
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
 | #2252 | design | merged | b9095932459b6d17af44322194ef0b0dc8569650 |
-| #2254 | M1 | open | |
+| #2254 | M1 | merged | d8361354e2aabc33e79fc37c689c463ec5e60ffa |
+| #2257 | M2 | merged | 8c1e8411cde82471e72e4fa77c11741503cf5a9a |
+| #2258 | close | open | |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T006, T006a, T007, T008 | full | daemon image carries jq python3 mise uptime; shared session tool list smoke- and drift-tested | #2254 | open (CI running); A clean, B clean |
-| M2 | T009, T009a, T009b, T010–T012 | full | preflight names every missing tool once | | implemented (stacked on M1 #2254, local commits, not pushed); A minor-only (fixed), B round 2 pending |
+| M1 | T001–T006, T006a, T007, T008 | full | daemon image carries jq python3 mise uptime; shared session tool list smoke- and drift-tested | #2254 | merged; A clean, B clean |
+| M2 | T009, T009a, T009b, T010–T012 | full | preflight names every missing tool once | #2257 | merged (kind e2e green); A minor-only (fixed), B CLEAN (round 2) |
 
 ## Decisions
 
@@ -55,6 +57,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | A (code-review high) | 1 | M2 | 3d0e1f88976dd93091aacc20584c4279b3731b3e | fda1a896be3fa21491f352355c36413d27e17785:5b6e670c0c97438128d1d9ad2faa87f2c1df5314 | MINOR-ONLY (A-F1, A-F2 fixed in 3d0e1f88976dd93091aacc20584c4279b3731b3e) |
 | B (conformance) | 1 | M2 | 5b6e670c0c97438128d1d9ad2faa87f2c1df5314 | fda1a896be3fa21491f352355c36413d27e17785:5b6e670c0c97438128d1d9ad2faa87f2c1df5314 | CHANGES (B-F1 drift-M2.md, B-F2 parser, B-F3 ticks: fixed in 3d0e1f88976dd93091aacc20584c4279b3731b3e) |
 | B (conformance) | 2 | M2 | 3d0e1f88976dd93091aacc20584c4279b3731b3e | ab5853c355f2dacf30c845ef4dd447d9b4265e0a:3d0e1f88976dd93091aacc20584c4279b3731b3e | CLEAN |
+| Close (diff) | 1 | tdd/verification.md, spec.md Status, ledger | 0d72a49af9826aff8b3cbb6fb35f637481a04368 | 59a70ed58501b6087aabb1edc690c68d5369fce7:ce293d17b105e4110409bb00dfe2131e36f72c04 (base ce293d17b) | CHANGES (F1 MAJOR #2257 status and e2e claim: now true, #2257 merged with kind e2e green; F2 MINOR row values filled; F3 MINOR red-on-base wording: fixed, prose only) |
+| Close (diff) | 2 | fix diff 0d72a49af..00801bbe3 | 00801bbe33e3fa5aa90b2fa1a54a3785e6f8c4e2 | 0d72a49af..00801bbe3 | MINOR-ONLY (F1 #2254 SHA typo in ledger, fixed) |
 
 ## Declined review findings
 
@@ -76,4 +80,4 @@ None.
 
 ## Follow-ups not done
 
-Token and issue-read part of #2247: epic #2126. Git identity part: #2248.
+Token and issue-read part of #2247: epic #2126. Git identity part: #2248. Both stay open and are out of scope here; nothing else deferred.
