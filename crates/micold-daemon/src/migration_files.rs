@@ -130,6 +130,25 @@ pub fn start(dir: &Path, projects: &[ProjectSnapshot]) -> Result<OperationResult
     bounded(upload)
 }
 
+/// The answer to `MigrationStart { format }`: step 1 for an absent format or format 1, step 2 for
+/// format 2, and a refusal for any other, so a later orchestrator's step never runs as step 1
+/// (review A F5).
+pub fn start_step(
+    dir: &Path,
+    format: Option<u32>,
+    projects: &[ProjectSnapshot],
+    settings: &DaemonSettings,
+) -> Result<OperationResult, Refusal> {
+    match format {
+        None | Some(FORMAT_1) => start(dir, projects),
+        Some(FORMAT_2) => start_settings(dir, projects, settings),
+        Some(other) => Err((
+            "unsupported",
+            format!("migration format {other} is not known to this daemon"),
+        )),
+    }
+}
+
 /// The answer to `MigrationStart` with format 2 (#2126 M8): the upload of `projects` with the Jira
 /// settings `settings` keeps for each, and no token, under the step 2 marker's id;
 /// `MigrationDone` once step 2 is confirmed. Bounded as step 1 is; nothing is deleted.
@@ -369,5 +388,24 @@ mod tests {
             start_settings(dir.path(), &projects, &settings),
             Ok(OperationResult::MigrationDone)
         );
+    }
+
+    /// Review A F5: an unknown format is refused and writes no marker; an absent format and
+    /// format 1 are step 1, format 2 is step 2.
+    #[test]
+    fn an_unknown_format_is_refused_and_starts_no_step() {
+        let dir = tempfile::tempdir().unwrap();
+        let settings = connected("/w/app", "APP");
+        let refused = start_step(dir.path(), Some(3), &[], &settings);
+        assert!(matches!(&refused, Err(("unsupported", _))), "{refused:?}");
+        assert_eq!((pending(dir.path()), pending_2(dir.path())), (None, None));
+        for (format, expected) in [
+            (None, FORMAT_1),
+            (Some(FORMAT_1), FORMAT_1),
+            (Some(FORMAT_2), FORMAT_2),
+        ] {
+            let upload = upload_of(start_step(dir.path(), format, &[], &settings).unwrap());
+            assert_eq!(upload.format, expected);
+        }
     }
 }

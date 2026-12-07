@@ -33,8 +33,8 @@ impl TokenService {
             .importing
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if upload.format != migration::FORMAT_1 && upload.format != migration::FORMAT_2 {
-            return Err(TokenFailure::Invalid("an unknown migration format"));
+        if let Some(reason) = migration::refusal(upload) {
+            return Err(TokenFailure::Invalid(reason));
         }
         if let Some(row) = self.migrations.get(&upload.migration_id)? {
             if row.daemon_id != daemon {
@@ -56,7 +56,7 @@ impl TokenService {
                         path: path.clone(),
                     })
                     .collect(),
-                has_jira: row.jira.is_some(),
+                jira: row.jira.clone(),
             })
             .collect();
         let tokens = self.rows.list()?;

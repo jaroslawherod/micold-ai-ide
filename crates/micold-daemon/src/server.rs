@@ -2624,15 +2624,12 @@ where
                     let answer = state.migration_dir().and_then(|dir| {
                         let (catalog, settings) = state.welcome_payload();
                         // #2126 M8: format 2 is step 2, the projects' Jira settings.
-                        if format == Some(micold_core::migration::FORMAT_2) {
-                            crate::migration_files::start_settings(
-                                &dir,
-                                &catalog.projects,
-                                &settings,
-                            )
-                        } else {
-                            crate::migration_files::start(&dir, &catalog.projects)
-                        }
+                        crate::migration_files::start_step(
+                            &dir,
+                            format,
+                            &catalog.projects,
+                            &settings,
+                        )
                     });
                     send_refusable_answer(&state, id, req, answer);
                 });

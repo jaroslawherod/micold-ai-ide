@@ -398,16 +398,28 @@ async fn a_cut_in_step_two_resumes_with_no_duplicate() {
             let Some(confirmed) = recorded else { return };
             let service =
                 TokenService::open(StoreHandle::open_sqlite(dir).unwrap(), dir, clock).unwrap();
+            let project = UploadedProject {
+                path,
+                name: "app".to_owned(),
+                remote_url: None,
+                identity: APP.to_owned(),
+                default_branch: None,
+                jira: None,
+            };
+            // Step 1 placed the project before the cut (step 2 adds no entry, review A F2).
+            let step_one = MigrationUpload {
+                format: micold_core::migration::FORMAT_1,
+                migration_id: "step-1".to_owned(),
+                projects: vec![project.clone()],
+                token: None,
+            };
+            service.import_migration("d1", &step_one).unwrap();
             let upload = MigrationUpload {
                 format: FORMAT_2,
                 migration_id: MIGRATION.to_owned(),
                 projects: vec![UploadedProject {
-                    path,
-                    name: "app".to_owned(),
-                    remote_url: None,
-                    identity: APP.to_owned(),
-                    default_branch: None,
                     jira: Some(app_jira()),
+                    ..project
                 }],
                 token: None,
             };
@@ -432,7 +444,8 @@ async fn a_cut_in_step_two_resumes_with_no_duplicate() {
     }
 }
 
-/// US8 (FR-026): a project whose Jira settings the user already edited keeps them through step 2.
+/// US8 (FR-026): a project whose Jira settings the user already edited keeps every part it holds
+/// through step 2; a part it lacks is filled from the daemon's (review A F3).
 #[tokio::test(flavor = "multi_thread")]
 async fn step_two_never_replaces_settings_the_registry_holds() {
     let b = Box::new();
@@ -446,5 +459,9 @@ async fn step_two_never_replaces_settings_the_registry_holds() {
     let _daemon = link_with_jira(&api, "d1", &b).await;
     step_two_confirmed(&b.github()).await;
     let app = app_of(&registry(&mut ws).await);
-    assert_eq!(app["jira"], edited, "{app}");
+    let kept_and_filled = ProjectJira {
+        base_url: Some("https://edited.example.org".to_owned()),
+        ..app_jira()
+    };
+    assert_eq!(app["jira"], json!(kept_and_filled), "{app}");
 }
