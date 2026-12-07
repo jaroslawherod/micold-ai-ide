@@ -2,7 +2,7 @@
 
 **Feature Branch**: `claude/project-thread-qhnep7`
 **Created**: 2026-12-06
-**Status**: Draft
+**Status**: Closed 2026-12-07 — shipped in PRs #2228, #2229, #2230
 **Input**: Issue #2225 — "every sessions should start in structured mode" / "also the one that are started by mcp".
 **Supersedes**: `specs/938-structured-session-mode` FR-001 (terminal as the default kind for new sessions).
 

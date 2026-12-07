@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2225
 - **Worktree branch**: claude/project-thread-5od7mr
 - **Started**: 2026-12-06
-- **Phase**: milestone (M2 PR open)
-- **Next step**: orchestrator: CI and review of the M2 draft PR, merge; then the close unit (T021 quickstart)
+- **Phase**: done
+- **Next step**: handoff
 
 ## Pull requests
 
@@ -19,14 +19,15 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|
 | #2228 | design | merged | bacdd38 |
 | #2229 | M1 | merged | bea1c25 |
-| #2230 | M2 | open (draft) | — |
+| #2230 | M2 | merged | a226590 |
+| (close) | close | open (draft) | — |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
 | M1 | T001–T013, T009a, T020 | full | web and client-API Claude sessions start structured (Auto); no dialog checkbox | #2229 | merged |
-| M2 | T014–T019, T021 | full | MCP and work-order sessions start structured; restore keeps kind | (pending) | implemented |
+| M2 | T014–T019, T021 | full | MCP and work-order sessions start structured; restore keeps kind | #2230 | merged |
 
 ## Decisions
 
@@ -73,6 +74,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M2 diff B | — | M2 D23 | — | — | not run: this unit has no Agent tool for a fresh-context reviewer; orchestrator reviews before merge |
 | M1 diff | — | M1 | — | — | not run: unit has no Agent tool; gate (cloud): fmt, clippy -D warnings, cargo test --workspace (nextest missing) green except root/env-only tests (5 root_only list + session_extras signed commit) and shell suites container-runtime, local-stack-kind (no container runtime); stack Playwright structured*.spec.ts chromium green, red on pre-change daemon |
 | M2 D23 diff | 1 | be3e305 | be3e305 | n/a | review found 4; all fixed: interrupt_session checks for an open turn (read-only) before asking and binds the asked process and turn; tests for stopped-session Conflicts, no-turn interrupt without asking, saved transcript read; interrupt test waits for the stand-in to see the user line; plain tail byte cap (2000 x 200) |
+| close diff | — | specs-only | — | — | not run: close unit has no Agent tool; orchestrator reviews before merge |
+| tdd-verify | 1 | a59c24a5d..a2265901 | 15f003c | n/a | FAIL (process only; 5/5 manual mutants caught, 19/19 AC tested) |
 
 ## Declined review findings
 
@@ -89,7 +92,9 @@ None.
 
 ## Follow-ups not done
 
-None.
+- Work-order sessions have no e2e (daemon test only, `one_session_per_worktree.rs`); no own test, and restarting a saved Terminal session is untested (tdd T023).
+- `interrupt_session` e2e (`tokens::mcp_structured`) reaches only its confirmation, not a real interrupt.
+- tdd-verify FAIL (process): no test-list/cycle-log, M1 reds unrecorded, squashed history (T022). Also T026 daemon-level restore test, T027 issue-worktree on real stack, T028 `KindRefusal::PlainShell` without caller. See tdd/verification.md.
 
 M1 diff review (fresh, round 1): CLEAN. Its MED (catalog.rs `new_session_kind` fallback) handled in M2 per D22; its LOW (messages.rs doc describes M2 behaviour) is true now that M2 lands.
 
