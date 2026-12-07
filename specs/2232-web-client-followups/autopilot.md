@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2232
 - **Worktree branch**: claude/2232-m1-handover-1796650139
 - **Started**: 2026-12-07
-- **Phase**: M1 review
-- **Next step**: orchestrator dispatches Review B (prompt /tmp/scratch/review-m1-prompt.md) and opens the M1 PR from /tmp/scratch/pr-title.txt, pr-body.md
+- **Phase**: milestones (M1 merged)
+- **Next step**: dispatch M2 (T012-T021) milestone unit
 
 ## Pull requests
 
@@ -24,7 +24,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T011 | full | Background subagent ends exited/error | | implemented; review round 1 fixed, round 2 pending |
+| M1 | T001–T011 | full | Background subagent ends exited/error | #2241 | merged |
 | M2 | T012–T021 | full | Terminal opening input, phone pick, Settings drawer | | pending |
 | M3 | T022–T028 | full | Alt+N/xterm/RTL pins | | pending |
 | M4 | T029–T036 | full | Test debt, #2206 SC-002 steps | | pending |
