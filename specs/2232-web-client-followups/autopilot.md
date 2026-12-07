@@ -8,24 +8,25 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: low
 - **Supervised**: no
 - **Issue**: #2232
-- **Worktree branch**: claude/project-thread-iif936
+- **Worktree branch**: claude/project-thread-flcm6f (M1 handover branch claude/2232-m1-handover-1796650139 merged in)
 - **Started**: 2026-12-07
-- **Phase**: M1 review
-- **Next step**: orchestrator dispatches Review B (prompt /tmp/scratch/review-m1-prompt.md) and opens the M1 PR from /tmp/scratch/pr-title.txt, pr-body.md
+- **Phase**: milestones (M2 PR open)
+- **Next step**: review M2 PR, merge, then dispatch M3 (T022-T028)
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
 | #2233 | design (spec, plan, tasks) | merged 2026-12-07 | a601815 |
-| #2241 | M1 | open | |
+| #2241 | M1 | merged 2026-12-07 | f82e71f |
+| #2242 | M2 | draft, in review | |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T011 | full | Background subagent ends exited/error | | implemented; review round 1 fixed, round 2 pending |
-| M2 | T012–T021 | full | Terminal opening input, phone pick, Settings drawer | | pending |
+| M1 | T001–T011 | full | Background subagent ends exited/error | #2241 | merged |
+| M2 | T012–T021 | full | Terminal opening input, phone pick, Settings drawer | #2242 | in review |
 | M3 | T022–T028 | full | Alt+N/xterm/RTL pins | | pending |
 | M4 | T029–T036 | full | Test debt, #2206 SC-002 steps | | pending |
 
@@ -53,12 +54,14 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|
 | M1-M4 | analyze | F3 (T014 pin allowed) | Plan R4 decision: if the 390 px e2e passes, FR-004 closes as a pin and is recorded; spec FR-009 covers fixes that exist |
 
-## Handover
+P26-12-07: M1 PR #2241 squash-merged (f82e71f) after Opus r1 + Sonnet r2 diff reviews and a diff-coverage fix (mock cases jest-tested). Next: M2 (T012-T021) in a fresh thread via `/speckit-autopilot resume` on this branch. Merge-on-green approval still stands.
 
 2026-12-07 M1 unit (claude/project-thread-iif936, base a601815 #2233): T001-T011 done and ticked; local gate (scripts/gate.sh) fmt+clippy green, nextest missing: cargo test core+daemon green except 5 env-only (root permission tests, no ssh-keygen); e2e/background-subagent.spec.ts red before the client fix (3/4; scenario 3 is a pin) and green after, on system Chrome (PW_CHROMIUM_CHANNEL=chrome; playwright CDN blocked). Code-review A and Review B not run in the unit (no Agent tool): REVIEW-NEEDED. Next: reviews, then PR.
 
 2026-12-07 M1 round-1 fixes: drift-M1.md (plan-drift clean vs a601815), tdd/cycle-log.md (red at a601815), shutdown-kill test, spawnTree foreground-exit fix + jest. Next: diff review round 2 (Sonnet), then PR.
 2026-12-07 M1 round-2 fix: spawnTree closedFirst skips detached runs; jest transcript 109/109, eslint+tsc clean. Next: PR.
+
+2026-12-07 M2 unit (claude/project-thread-flcm6f, base f82e71f #2241): T012-T021 done. US2: mock `holdTerminalOpen`/`releaseTerminalOpen`, pending-input queue (stream.ts `queueInput`/`settleInput`, 64 KiB cap) and `terminal.inputUnsent` (en, pl); e2e terminal-opening red before, green after. US3 (T014/T018): PIN, not a bug: the 390 px e2e (Escape, scrim, Back) passes on main; the pick already lives in `usePickedWorktree` (2198 FR-003), so FR-004 closes as a pin per plan R4 and no src change was made. US5: `useShellDrawer` extracted from index.tsx, Settings passes it to AppShell (modal state local, New session dialog local); e2e settings-drawer, jest SettingsDrawer(+Narrow). Gate (cloud, no mise): client jest 1313/1313, eslint, tsc clean; e2e terminal-opening, phone, drawer, settings, settings-drawer, terminal, sidebar, navigation, worktree-session, shortcuts green on chromium. Reviews (code-review A, Review B) not run in the unit (no Agent tool): REVIEW-NEEDED. M2 review (fresh-context Opus): DONE-WITH-FIXES: refused open now disconnects and drops the held input (typing shows inputRefused); hide and effect cleanup settle pending input with a note; Settings modal drawer uses useSessionHistory("/settings") so Back closes it; e2e Back at 390 px and New session on the picked worktree added.
 
 ## Open escalation
 

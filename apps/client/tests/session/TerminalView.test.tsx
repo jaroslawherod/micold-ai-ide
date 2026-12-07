@@ -71,6 +71,7 @@ describe("TerminalView (web)", () => {
 
   it("sends typed data with a rising serial once live, and the fitted size", async () => {
     const { send, sent, resized } = await mount();
+    // Typed while opening: held, then sent first (#2232 FR-003).
     await act(async () => mockTerm.dataCb("x"));
     expect(sent).toEqual([]);
     await send({ type: "opened", epoch: 1, start: 0, pos: 0 });
@@ -78,8 +79,9 @@ describe("TerminalView (web)", () => {
     await act(async () => mockTerm.dataCb("ls\r"));
     await act(async () => mockTerm.dataCb("y"));
     expect(sent).toEqual([
-      { data: "ls\r", serial: 1 },
-      { data: "y", serial: 2 },
+      { data: "x", serial: 1 },
+      { data: "ls\r", serial: 2 },
+      { data: "y", serial: 3 },
     ]);
   });
 
@@ -311,5 +313,91 @@ describe("pasteBytes", () => {
   it("strips nested paste markers too: no ESC or CSI survives", () => {
     const sent = new TextDecoder().decode(pasteBytes("a\x1b[20\x1b[201~1~b\x9b201~", true));
     expect(sent).toBe("\x1b[200~a[20[201~1~b201~\x1b[201~");
+  });
+
+  // #2232 FR-003: keys typed while the stream opens are sent once it is live, or reported as unsent.
+  describe("input typed while opening", () => {
+    const opened: TerminalEvent = { type: "opened", epoch: 1, start: 0, pos: 0 };
+    beforeEach(() => localeStore.getState().setLocale("en"));
+
+    it("sends them in order once the terminal opens, with no note", async () => {
+      const { sent, send } = await mount();
+      await act(async () => mockTerm.dataCb("a"));
+      await act(async () => mockTerm.dataCb("b"));
+      expect(sent).toEqual([]);
+      await send(opened);
+      expect(sent).toEqual([
+        { data: "a", serial: 1 },
+        { data: "b", serial: 2 },
+      ]);
+      expect(screen.queryByTestId("terminal-input-unsent")).toBeNull();
+    });
+
+    it("says it was not sent when the open is refused, beside the failure", async () => {
+      const { sent, send } = await mount();
+      await act(async () => mockTerm.dataCb("lost"));
+      await send({ type: "refused", reason: "busy" });
+      expect(sent).toEqual([]);
+      expect(screen.getByTestId("terminal-input-unsent")).toHaveTextContent("Input typed while the terminal was opening was not sent.");
+    });
+
+    it("says it was not sent when the connection drops before the terminal opens", async () => {
+      const { sent, send } = await mount();
+      await act(async () => mockTerm.dataCb("lost"));
+      await send({ type: "disconnected" });
+      expect(sent).toEqual([]);
+      expect(screen.getByTestId("terminal-input-unsent")).toBeTruthy();
+    });
+
+    it("clears the note when the terminal opens", async () => {
+      const { send } = await mount();
+      await act(async () => mockTerm.dataCb("lost"));
+      await send({ type: "disconnected" });
+      await send(opened);
+      expect(screen.queryByTestId("terminal-input-unsent")).toBeNull();
+    });
+
+    it("reports input over the cap that was dropped, after sending the rest", async () => {
+      const { sent, send } = await mount();
+      await act(async () => mockTerm.dataCb("x".repeat(70_000)));
+      await act(async () => mockTerm.dataCb("ok"));
+      await send(opened);
+      expect(sent.map((s) => s.data)).toEqual(["ok"]);
+      expect(screen.getByTestId("terminal-input-unsent")).toBeTruthy();
+    });
+
+    it("takes no more input after a refused open: typing then says it is not sent", async () => {
+      const { sent, send } = await mount();
+      await send({ type: "refused", reason: "busy" });
+      await act(async () => mockTerm.dataCb("x"));
+      expect(sent).toEqual([]);
+      expect(screen.getByTestId("terminal-input-refused")).toBeTruthy();
+    });
+
+    it("drops input held for an open that was hidden: showing it again sends none of it", async () => {
+      mockTerm.written = [];
+      const mock = createMockApi();
+      let emit: (e: TerminalEvent) => void = () => undefined;
+      const sent: string[] = [];
+      mock.api.orchestrator.openTerminal = () => ({
+        write: (data) => sent.push(String.fromCharCode(...data)),
+        resize: jest.fn(),
+        close: jest.fn(),
+        onOutput: (cb) => {
+          emit = cb;
+          return () => undefined;
+        },
+      });
+      const view = (active: boolean) => <TerminalView daemon={daemonId("d1")} sessionId={"s9" as never} active={active} />;
+      const rendered = renderWithApi(view(true), mock);
+      await rendered.view;
+      await act(async () => mockTerm.dataCb("old"));
+      await act(async () => rendered.rerender(view(false)));
+      expect(screen.getByTestId("terminal-input-unsent", { includeHiddenElements: true })).toBeTruthy();
+      await act(async () => rendered.rerender(view(true)));
+      await act(async () => emit(opened));
+      expect(sent).toEqual([]);
+      expect(screen.queryByTestId("terminal-input-unsent")).toBeNull();
+    });
   });
 });

@@ -138,6 +138,7 @@
   "terminal.pasteRefused": "Przeglądarka nie pozwoliła odczytać schowka. Zezwól na to dla tej strony albo naciśnij Ctrl+V.",
   "terminal.busy": "Terminal nie nadążał i został zamknięty. Pokaż sesję ponownie, aby go otworzyć.",
   "terminal.inputRefused": "Brak połączenia: to, co piszesz, nie jest wysyłane.",
+  "terminal.inputUnsent": "Tekst wpisany podczas otwierania terminala nie został wysłany.",
   "terminal.split.open": "Obok siebie",
   "terminal.split.title": "Pokaż obok tej sesji",
   "terminal.split.close": "Jeden panel",

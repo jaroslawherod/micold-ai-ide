@@ -152,3 +152,27 @@ test("F4: a file the Changes list does not hold shows the list, not an empty dif
   await expect(page.getByTestId("changes-list")).toBeVisible();
   await expect.poll(() => new URL(page.url()).searchParams.get("file")).toBeNull();
 });
+
+// #2232 US3 (FR-004, SC-003): a worktree picked in the modal drawer stays picked after the drawer
+// closes by Escape, the scrim or Back: its row stays highlighted and New session opens on it.
+for (const how of ["Escape", "the scrim", "browser Back"] as const) {
+  test(`a worktree picked in the modal drawer is kept when ${how} closes it`, async ({ page }) => {
+    const drawer = page.getByTestId("modal-drawer");
+    await page.getByTestId("nav-toggle").click();
+    // The last worktree is never the dialog's default choice.
+    const row = drawer.getByTestId("location-row").last();
+    const name = ((await row.getAttribute("aria-label")) ?? "").split(",")[0]!;
+    await row.click();
+    await expect(row).toHaveAttribute("aria-selected", "true");
+    if (how === "Escape") await page.keyboard.press("Escape");
+    else if (how === "browser Back") await page.goBack();
+    else await page.mouse.click(380, 400);
+    await expect(drawer).toHaveCount(0);
+    await page.getByTestId("new-session-fab").click();
+    const dialog = page.getByTestId("new-session-dialog");
+    await expect(dialog.getByRole("radio", { name: ` / ${name}`, checked: true })).toBeVisible();
+    await dialog.getByTestId("new-session-cancel").click();
+    await page.getByTestId("nav-toggle").click();
+    await expect(drawer.getByTestId("location-row").last()).toHaveAttribute("aria-selected", "true");
+  });
+}

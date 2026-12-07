@@ -83,7 +83,8 @@ export const trail = {
   },
 };
 
-export function useSessionHistory(): SessionHistory {
+/** `pathname` is the page the entries belong to: the home screen, or Settings for its modal drawer. */
+export function useSessionHistory(pathname = "/"): SessionHistory {
   const router = useRouter();
   const params = useGlobalSearchParams<Record<string, string | string[]>>();
   const one = (k: string) => {
@@ -149,9 +150,9 @@ export function useSessionHistory(): SessionHistory {
       if (target.changes) next.changes = target.changes;
       if (target.file !== undefined && target.changes) next.file = target.file;
       if (target.drawer) next.drawer = "1";
-      router[how]({ pathname: "/", params: next } as never);
+      router[how]({ pathname, params: next } as never);
     },
-    [router],
+    [router, pathname],
   );
   // From an open drawer, a destination replaces the drawer's entry: Back then skips the drawer.
   const open = useCallback((target: HomeView) => navigate(target, seen.current?.view.drawer ? "replace" : "push"), [navigate]);
