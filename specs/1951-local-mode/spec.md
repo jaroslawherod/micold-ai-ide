@@ -46,6 +46,19 @@ access/refresh token mechanics themselves (#1733); the network-mode bind rule (#
 Kubernetes static image that serves the bundle there; any change to how daemons dial the
 orchestrator.
 
+## Clarifications
+
+### Session 2026-12-07
+
+- Q: Under the systemd user unit, standard output goes to the user's journal, which keeps the link
+  after it is spent. May the link be printed there, or must it go only to an owner-only file plus
+  the link command? → A: Neither the journal nor a file. The link is printed at start only when
+  standard output is a terminal; otherwise the orchestrator prints a line naming the link command
+  and the user gets a link from that command (FR-008). _(agent-resolved:
+  specs/1951-local-mode/spec.md#FR-009 and #SC-004: no secret in any log line or stored record; the
+  journal is a kept log and a file is a stored secret, and under the unit nobody watches stdout, so
+  printing there buys no usability over the link command)_
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Open Micold in the browser on my own machine (Priority: P1)
@@ -141,6 +154,8 @@ command, then reset and confirm the browser is signed out.
    longer works.
 5. **Given** a signed-in browser with the client open, **When** the user resets local access,
    **Then** within 5 seconds its API connection closes, and on reload it shows the local-access page.
+6. **Given** the orchestrator started by the unit, **When** the user reads its journal, **Then** it
+   holds no access link, only a line naming the link command.
 
 ---
 
@@ -170,8 +185,9 @@ command, then reset and confirm the browser is signed out.
   (one entry per refusal reason and minute, with a count), not one row per request.
 - Two orchestrators started for the same data directory: the second refuses to start (existing
   single-instance rule).
-- The link appears in output that others may read (a shared terminal, a captured log): it is single
-  use and short-lived, so a link that was already exchanged or has expired is worthless.
+- The link appears in output that others may read (a shared terminal): it is single use and
+  short-lived, so a link that was already exchanged or has expired is worthless. Output that is kept
+  (the journal under the unit, a redirect to a file) never receives a link at start (FR-008).
 
 ## Requirements *(mandatory)*
 
@@ -204,13 +220,12 @@ command, then reset and confirm the browser is signed out.
 
 **The one-time access link**
 
-- **FR-008**: At each start in local mode the orchestrator MUST create one access link containing an
-  unguessable secret (at least 128 bits of randomness) and print it once to its standard output.
-  [NEEDS CLARIFICATION: Under the systemd user unit, standard output goes to the user's journal,
-  which keeps the link after it is spent. Is printing there acceptable (the link is single use and
-  short-lived, and the user journal is readable only by that user and administrators), or must the
-  link under the unit go only to an owner-only file in the data directory plus the link command
-  (FR-011)?]
+- **FR-008**: At each start in local mode whose standard output is a terminal, the orchestrator
+  MUST create one access link containing an unguessable secret (at least 128 bits of randomness) and
+  print it once to that terminal. When standard output is not a terminal (the systemd user unit,
+  whose output goes to the user's journal, or any redirect to a file or pipe), it MUST NOT create or
+  print a link at start; it MUST instead print one line saying that local mode is ready and naming
+  the link command (FR-011) that issues one. The link is never written to a file.
 - **FR-009**: The orchestrator MUST store only a hash of the link's secret, never the secret itself,
   and MUST NOT write the secret to any log line, error text or audit entry other than the one print
   of FR-008 or the link command's own output.
