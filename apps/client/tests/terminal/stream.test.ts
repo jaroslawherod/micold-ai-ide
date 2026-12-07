@@ -1,6 +1,6 @@
 // #2061 T018: the terminal stream's resume, dedupe and state machine (data-model *TerminalStreamState*).
 import type { TerminalEvent } from "@micold/protocol";
-import { initialStream, onEvent, reopen, takeSerial, type StreamState } from "../../src/features/terminal/stream";
+import { initialStream, noPending, onEvent, PENDING_INPUT_LIMIT, queueInput, reopen, settleInput, takeSerial, type StreamState } from "../../src/features/terminal/stream";
 
 // ASCII only: jsdom has no TextEncoder.
 const bytes = (s: string) => Uint8Array.from(s, (c) => c.charCodeAt(0));
@@ -83,5 +83,50 @@ describe("terminal stream", () => {
 
   it("ignores output of another epoch than the current one", () => {
     expect(onEvent(live(0, 3), out(0, "x", 2)).actions).toEqual([]);
+  });
+});
+
+describe("input typed while opening (#2232 FR-003)", () => {
+  const held = (...parts: string[]) => parts.reduce((p, s) => queueInput(p, bytes(s)), noPending);
+  const text = (chunks: readonly Uint8Array[]) => chunks.map((c) => String.fromCharCode(...c));
+
+  it("holds input in order while opening, and says nothing yet", () => {
+    const outcome = settleInput(initialStream(), held("a", "bc"));
+    expect(outcome.send).toEqual([]);
+    expect(text(outcome.pending.chunks)).toEqual(["a", "bc"]);
+    expect(outcome.unsent).toBe(false);
+  });
+
+  it("sends the held input in order once live, and empties the hold", () => {
+    const outcome = settleInput(live(), held("a", "bc"));
+    expect(text(outcome.send)).toEqual(["a", "bc"]);
+    expect(outcome.pending).toBe(noPending);
+    expect(outcome.unsent).toBe(false);
+  });
+
+  it("drops input over the 64 KiB cap whole, keeps what fits, and reports it once sent", () => {
+    const big = new Uint8Array(PENDING_INPUT_LIMIT - 1);
+    const pending = queueInput(queueInput(queueInput(noPending, big), bytes("ab")), bytes("c"));
+    expect(pending.bytes).toBe(PENDING_INPUT_LIMIT);
+    expect(pending.overflowed).toBe(true);
+    const outcome = settleInput(live(), pending);
+    expect(outcome.send).toHaveLength(2);
+    expect(outcome.unsent).toBe(true);
+  });
+
+  it.each(["disconnected", "ended"] as const)("discards held input with the note when the stream is %s", (connection) => {
+    const outcome = settleInput({ ...initialStream(), connection }, held("a"));
+    expect(outcome.send).toEqual([]);
+    expect(outcome.pending).toBe(noPending);
+    expect(outcome.unsent).toBe(true);
+  });
+
+  it("discards held input with the note when the open was refused", () => {
+    const outcome = settleInput(initialStream(), held("a"), true);
+    expect(outcome).toMatchObject({ send: [], unsent: true });
+  });
+
+  it("has nothing to report when nothing was held", () => {
+    expect(settleInput({ ...initialStream(), connection: "ended" }, noPending).unsent).toBe(false);
   });
 });

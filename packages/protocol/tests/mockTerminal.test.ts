@@ -59,4 +59,34 @@ describe("mock terminal (#2061)", () => {
     await api.orchestrator.endSession({ daemon: where.daemon, session });
     expect(events.at(-1)).toEqual({ type: "ended", exitStatus: 0 });
   });
+
+  it("holds a terminal in opening until released, then opens it (#2232)", async () => {
+    const { api, control, where } = await mockWithLocation();
+    const session = await api.orchestrator.createSession(where, "terminal");
+    control.holdTerminalOpen();
+    const events: TerminalEvent[] = [];
+    api.orchestrator.openTerminal({ daemon: where.daemon, session }).onOutput((e) => events.push(e));
+    await Promise.resolve();
+    expect(events).toEqual([]);
+    control.releaseTerminalOpen("open");
+    expect(events[0]).toMatchObject({ type: "opened" });
+    // The hold ends with the release: the next open is not held.
+    api.orchestrator.openTerminal({ daemon: where.daemon, session }).onOutput((e) => events.push(e));
+    await Promise.resolve();
+    expect(events).toHaveLength(2);
+  });
+
+  it("refuses a held terminal on release, and not one that was closed meanwhile (#2232)", async () => {
+    const { api, control, where } = await mockWithLocation();
+    const session = await api.orchestrator.createSession(where, "terminal");
+    control.holdTerminalOpen();
+    const events: TerminalEvent[] = [];
+    const kept = api.orchestrator.openTerminal({ daemon: where.daemon, session });
+    kept.onOutput((e) => events.push(e));
+    const closed = api.orchestrator.openTerminal({ daemon: where.daemon, session });
+    closed.onOutput((e) => events.push({ type: "ended", exitStatus: 99 }));
+    closed.close();
+    control.releaseTerminalOpen("refused");
+    expect(events).toEqual([{ type: "refused", reason: "not_found" }]);
+  });
 });

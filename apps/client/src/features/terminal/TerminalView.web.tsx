@@ -22,7 +22,7 @@ import { spacing } from "../../theme/tokens.generated";
 import { isSessionStepKey } from "../navigation/shortcuts";
 import { refusalMessage } from "../session/errors";
 import { registerPaste } from "./paste";
-import { onEvent, reopen, takeSerial, type StreamAction, type StreamState } from "./stream";
+import { noPending, onEvent, queueInput, reopen, settleInput, takeSerial, type PendingInput, type StreamAction, type StreamState } from "./stream";
 import { acquireTerminal, peekTerminal, type TerminalScreen } from "./terminalRegistry";
 import type { TerminalViewProps } from "./TerminalView";
 
@@ -81,6 +81,8 @@ export function TerminalView({ daemon, sessionId, active = true, daemonStatus = 
   const [pasteRefused, setPasteRefused] = useState(false);
   // Typing while the connection is down is not sent (FR-009); say so until the stream is live again.
   const [inputRefused, setInputRefused] = useState(false);
+  // Keys typed while the stream opens are held and sent once it is live; dropped ones are reported (#2232 FR-003).
+  const [inputUnsent, setInputUnsent] = useState(false);
   // Switching sessions closes a hidden terminal's stream and reopens it from `next` when shown again.
   const activeRef = useRef(active);
   const focusRef = useRef(focus);
@@ -131,7 +133,15 @@ export function TerminalView({ daemon, sessionId, active = true, daemonStatus = 
     let handle: TerminalHandle | null = null;
     let off: () => void = () => undefined;
     let disposed = false;
+    let pending: PendingInput = noPending;
 
+    // Sends the held input once live, drops it with a note when the open failed or the stream went away.
+    const settle = (failed = false) => {
+      const outcome = settleInput(state, pending, failed);
+      pending = outcome.pending;
+      for (const data of outcome.send) send(data);
+      if (outcome.unsent) setInputUnsent(true);
+    };
     const sendSize = () => {
       if (entry.disposed) return;
       fit.fit();
@@ -161,6 +171,7 @@ export function TerminalView({ daemon, sessionId, active = true, daemonStatus = 
         if (event.type === "refused") {
           // A closed terminal is not a busy daemon: say what happened and how to get it back.
           setRefusal(event.reason === "busy" ? "terminal.busy" : refusalMessage(event.reason));
+          if (state.connection === "opening") settle(true);
           // The orchestrator closed a terminal whose input it could not pass on (M3e): take no
           // more input, so none reaches the process past the lost one; showing it again reopens
           // it from where it was.
@@ -182,11 +193,13 @@ export function TerminalView({ daemon, sessionId, active = true, daemonStatus = 
           setStatus({ kind: "open" });
           setRefusal(null);
           setInputRefused(false);
+          setInputUnsent(false);
           if (!wasLive) sendSize();
         }
         if (event.type === "disconnected" && state.connection === "disconnected") setStatus({ kind: "reconnecting" });
         if (event.type === "ended") setStatus({ kind: "ended", exitStatus: event.exitStatus });
         run(step.actions);
+        settle();
       });
     };
     // Back from another session: resume from where this terminal stopped (a new one starts at the beginning).
@@ -212,7 +225,11 @@ export function TerminalView({ daemon, sessionId, active = true, daemonStatus = 
       open(again.from);
     };
 
-    const send = (data: Uint8Array) => {
+    function send(data: Uint8Array) {
+      if (state.connection === "opening" && handle) {
+        pending = queueInput(pending, data);
+        return;
+      }
       const next = takeSerial(state);
       if (!next || !handle) {
         if (state.connection === "disconnected" && activeRef.current) setInputRefused(true);
@@ -220,7 +237,7 @@ export function TerminalView({ daemon, sessionId, active = true, daemonStatus = 
       }
       state = next.state;
       handle.write(data, next.serial);
-    };
+    }
     // The browser's own paste (Ctrl+V, the context menu) reaches xterm, which sends it through
     // onData as one write. "Paste" and Ctrl+Shift+V read the clipboard here, which may be refused.
     const paste = () => {
@@ -323,6 +340,11 @@ export function TerminalView({ daemon, sessionId, active = true, daemonStatus = 
       {inputRefused && status.kind === "reconnecting" ? (
         <Text testID="terminal-input-refused" accessibilityRole="alert" variant="bodySmall" style={{ color: theme.colors.error }}>
           {t("terminal.inputRefused")}
+        </Text>
+      ) : null}
+      {inputUnsent ? (
+        <Text testID="terminal-input-unsent" accessibilityRole="alert" variant="bodySmall" style={{ color: theme.colors.error }}>
+          {t("terminal.inputUnsent")}
         </Text>
       ) : null}
       {pasteRefused ? (

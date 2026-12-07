@@ -329,6 +329,10 @@ report their own session.
   down is not sent: the client says so instead. Once it is back, the terminal resumes where it left
   off, or shows how many bytes were dropped if the daemon no longer holds them. The same happens
   while the session's daemon is offline.
+- **Typing while the terminal opens**: keys typed in a terminal that is still opening (for example
+  right after you switch back to it) are held and sent, in order, once it opens. If it fails to open,
+  or the connection drops first, or more than 64 KiB was typed, the terminal says the input was not
+  sent. It is never dropped silently.
 - **Process restarted**: when a session's process crashes and the daemon restarts it, the terminal
   clears and shows the new process; it does not end.
 - **Busy**: if the daemon stops taking a session's input, the terminal says the daemon is busy and
@@ -396,7 +400,7 @@ In the sidebar, in the Overview and in the New session dialog a project's own (f
 started, is expanded with that session selected; the other worktrees keep how you left them, and a
 worktree you close by hand stays closed until you open a session elsewhere. On a phone, the worktree
 you pick in the navigation drawer is still the one **New session** opens on after the drawer closes,
-until you open a session in another worktree or reload. A link `?session=…` to a session the sidebar
+until you open a session in another worktree or reload; closing the drawer with Escape, a tap outside it or the browser's Back keeps the pick. A link `?session=…` to a session the sidebar
 has not listed yet is kept, and the session opens once it appears.
 
 When you choose an agent there (not **Terminal**), a **First prompt** field shows the daemon's
@@ -700,7 +704,10 @@ go to the terminal, not to the page.
 
 ## Settings
 
-**Settings** in the top app bar opens the Settings page. It has its own address (`/settings`, with the
+**Settings** in the top app bar opens the Settings page. It shows the same navigation drawer as the
+Overview, beside the page from 600 px and as the modal drawer below, so a session or project in it
+opens on the home screen. On a phone the page has two menu buttons: **Open navigation** (the
+drawer) and **Open the settings sections**. It has its own address (`/settings`, with the
 section in `?section=`, for example `/settings?section=tokens`), so you can bookmark a section, and
 the browser's **Back** returns to where you were. The page has five sections, listed beside the
 content on a wide window; below 600 px the list is a page of its own, a section opens over it, and

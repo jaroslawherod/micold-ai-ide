@@ -31,6 +31,10 @@ export interface MockControl {
   setHeldTokens(daemon: DaemonId, tokens: HeldTokenEntry[] | null): void;
   /** Makes the mock daemon refuse to save settings and the label mapping (`io_failed`), or stop (#2061 M5d). */
   failSettingsSave(fail: boolean): void;
+  /** Holds every terminal opened from now on in `opening` (no `opened` event) until `releaseTerminalOpen` (#2232 FR-003). */
+  holdTerminalOpen(): void;
+  /** Ends the hold: each held terminal opens, or is `refused` (a failed open). */
+  releaseTerminalOpen(outcome: "open" | "refused"): void;
   /** Stores a prompt template as written on the daemon's machine, past the orchestrator's parse check: a bad one renders nothing (1161 FR-013). */
   storePromptTemplate(daemon: DaemonId, text: string): void;
   /** Sets the plan usage the mock daemon holds (`null`: none), as the status bar reads it (#2061 M6c2). */
@@ -217,6 +221,8 @@ export function createMockApi(): { api: Api; control: MockControl } {
   // The echo terminal: every session's output so far, and its open streams' listeners.
   const output = new Map<SessionId, Uint8Array[]>();
   const terminals = new Map<SessionId, Set<(e: TerminalEvent) => void>>();
+  // Terminals held in `opening` by `control.holdTerminalOpen`; null when none is held.
+  let heldOpens: { open(): void; refuse(): void }[] | null = null;
   const emit = (id: SessionId, e: TerminalEvent) => {
     for (const cb of [...(terminals.get(id) ?? [])]) cb(e);
   };
@@ -304,7 +310,9 @@ export function createMockApi(): { api: Api; control: MockControl } {
           for (const cb of [...listeners]) cb(e);
         };
         terminals.set(ref.session, new Set([stream]));
-        queueMicrotask(() => {
+        let closed = false;
+        const begin = () => {
+          if (closed) return;
           const startAt = from?.epoch === 1 ? from.pos : 0;
           stream({ type: "opened", epoch: 1, start: 0, pos: startAt });
           let pos = 0;
@@ -312,11 +320,14 @@ export function createMockApi(): { api: Api; control: MockControl } {
             if (pos + data.length > startAt) stream({ type: "output", epoch: 1, pos: Math.max(pos, startAt), data: data.subarray(Math.max(0, startAt - pos)) });
             pos += data.length;
           }
-        });
+        };
+        if (heldOpens) heldOpens.push({ open: begin, refuse: () => !closed && stream({ type: "refused", reason: "not_found" }) });
+        else queueMicrotask(begin);
         return {
           write: (data) => append(ref.session, echo(data)),
           resize: () => undefined,
           close: () => {
+            closed = true;
             if (terminals.get(ref.session)?.has(stream)) terminals.delete(ref.session);
           },
           onOutput: (cb) => listen(listeners, cb),
@@ -1010,6 +1021,14 @@ export function createMockApi(): { api: Api; control: MockControl } {
     },
     failSettingsSave: (fail) => {
       settingsFailure = fail;
+    },
+    holdTerminalOpen: () => {
+      heldOpens ??= [];
+    },
+    releaseTerminalOpen: (outcome) => {
+      const held = heldOpens ?? [];
+      heldOpens = null;
+      for (const h of held) (outcome === "open" ? h.open : h.refuse)();
     },
     storePromptTemplate: (daemon, text) => {
       settings.set(daemon, { ...settingsOf(daemon), defaultPromptTemplate: text });

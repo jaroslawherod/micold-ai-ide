@@ -78,3 +78,33 @@ export function reopen(state: StreamState): { state: StreamState; from?: Termina
   const opening = { ...state, connection: "opening" as const };
   return state.epoch === null ? { state: opening } : { state: opening, from: { epoch: state.epoch, pos: state.next } };
 }
+
+/** Input typed while the stream is `opening`, held until it opens (#2232 FR-003). */
+export interface PendingInput {
+  chunks: readonly Uint8Array[];
+  bytes: number;
+  /** Some input was over the cap and dropped. */
+  overflowed: boolean;
+}
+
+/** The most input held while a terminal opens: 64 KiB, as much as is ever typed or pasted at once. */
+export const PENDING_INPUT_LIMIT = 64 * 1024;
+
+export const noPending: PendingInput = { chunks: [], bytes: 0, overflowed: false };
+
+/** Holds `data` after what is held; over the cap it is dropped whole and `overflowed` says so. */
+export function queueInput(pending: PendingInput, data: Uint8Array): PendingInput {
+  if (pending.bytes + data.length > PENDING_INPUT_LIMIT) return { ...pending, overflowed: true };
+  return { chunks: [...pending.chunks, data], bytes: pending.bytes + data.length, overflowed: pending.overflowed };
+}
+
+/**
+ * What to do with held input once the stream's state is known: `live` sends it in order, a stream
+ * that is `disconnected` or `ended` (or `failed`: the open was refused) discards it, `opening` keeps
+ * waiting. `unsent` is true when any input was dropped, so the view says so (never silent: SC-002).
+ */
+export function settleInput(state: StreamState, pending: PendingInput, failed = false): { send: readonly Uint8Array[]; pending: PendingInput; unsent: boolean } {
+  if (state.connection === "live") return { send: pending.chunks, pending: noPending, unsent: pending.overflowed };
+  if (failed || state.connection === "disconnected" || state.connection === "ended") return { send: [], pending: noPending, unsent: pending.chunks.length > 0 || pending.overflowed };
+  return { send: [], pending, unsent: false };
+}

@@ -138,6 +138,7 @@
   "terminal.pasteRefused": "The browser did not allow reading the clipboard. Allow it for this site, or press Ctrl+V.",
   "terminal.busy": "The terminal fell behind and was closed. Show the session again to reopen it.",
   "terminal.inputRefused": "Not connected: what you type is not sent.",
+  "terminal.inputUnsent": "Input typed while the terminal was opening was not sent.",
   "terminal.split.open": "Side by side",
   "terminal.split.title": "Show beside this session",
   "terminal.split.close": "One pane",

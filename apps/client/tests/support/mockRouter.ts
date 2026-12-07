@@ -66,6 +66,7 @@ export const entryCount = () => entries.length;
 
 export const expoRouter = {
   useGlobalSearchParams: () => useSyncExternalStore(subscribe, () => entries[at]!),
+  useLocalSearchParams: () => useSyncExternalStore(subscribe, () => entries[at]!),
   usePathname: () => useSyncExternalStore(subscribe, () => paths[at]!),
   useRouter: () => routerCalls,
 };

@@ -1,0 +1,73 @@
+// The navigation drawer's contents for a page that shows it (2174 FR-021, #2232 FR-005): the New session
+// FAB, the Overview destination with the tree's filter, and the sidebar. The home page and Settings build
+// it here, so the drawer behaves the same on both.
+import React, { useState } from "react";
+import type { SessionId } from "@micold/protocol";
+import { View } from "react-native";
+import { Drawer } from "react-native-paper";
+import { NewSessionFab } from "../../components/NewSessionFab";
+import { useT } from "../../i18n/IntlProvider";
+import type { LocationRowModel } from "../sidebar/store";
+import { Sidebar, SidebarFilter } from "../sidebar/Sidebar";
+import type { ShellDrawer } from "./AppShell";
+
+export interface ShellDrawerInput {
+  /** The Overview destination is the page's view (it is not on Settings). */
+  onList: boolean;
+  /** The open session, marked in the tree. */
+  open: SessionId | undefined;
+  /** What the content pane shows (`ShellDrawer.view`). */
+  view: string;
+  /** A daemon is online: New session is available. */
+  online: boolean;
+  onNewSession(): void;
+  onOverview(): void;
+  onOpenSession(id: SessionId): void;
+  onOpenChanges(row: LocationRowModel): void;
+  /** The phone's modal drawer: whether it is open, and its controls. */
+  modalOpen: boolean;
+  onModalOpen(): void;
+  onModalClose(): void;
+}
+
+export function useShellDrawer(input: ShellDrawerInput): ShellDrawer {
+  const t = useT();
+  // The sidebar tree's filter (2174 FR-020): its box is in the drawer's header, which stays while the tree scrolls.
+  const [filter, setFilter] = useState("");
+  const fab = (variant: "extended" | "icon") => (
+    <NewSessionFab
+      variant={variant}
+      label={t("session.new.action")}
+      onPress={input.onNewSession}
+      {...(input.online ? {} : { disabledReason: t("session.new.noDaemon") })}
+    />
+  );
+  return {
+    fab: fab("extended"),
+    railFab: fab("icon"),
+    destinations: [{ id: "overview", icon: "view-dashboard-outline", label: t("overview.title"), selected: input.onList, onPress: input.onOverview }],
+    header: (
+      <>
+        <Drawer.Item
+          testID="overview-destination"
+          icon="view-dashboard-outline"
+          label={t("overview.title")}
+          accessibilityLabel={t("overview.title")}
+          active={input.onList}
+          onPress={input.onOverview}
+          style={{ marginHorizontal: 0 }}
+        />
+        <SidebarFilter value={filter} onChange={setFilter} />
+      </>
+    ),
+    body: (
+      <View testID="sidebar-pane">
+        <Sidebar onOpenSession={input.onOpenSession} open={input.open} onOpenChanges={input.onOpenChanges} filter={filter} />
+      </View>
+    ),
+    modalOpen: input.modalOpen,
+    onModalOpen: input.onModalOpen,
+    onModalClose: input.onModalClose,
+    view: input.view,
+  };
+}

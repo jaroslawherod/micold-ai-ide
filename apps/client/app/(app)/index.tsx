@@ -6,7 +6,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import type { SessionId } from "@micold/protocol";
 import { ScrollView, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
-import { Drawer, Snackbar } from "react-native-paper";
+import { Snackbar } from "react-native-paper";
 import { RAIL_WIDTH } from "../../src/components/NavigationRail";
 import { FAB_RESERVE, NewSessionFab } from "../../src/components/NewSessionFab";
 import { useSessionHistory } from "../../src/features/navigation/history";
@@ -19,8 +19,9 @@ import { NewSessionDialog } from "../../src/features/session/NewSessionDialog";
 import { Overview } from "../../src/features/overview/Overview";
 import { SessionContent } from "../../src/features/session/SessionContent";
 import { AppShell } from "../../src/features/shell/AppShell";
+import { useShellDrawer } from "../../src/features/shell/useShellDrawer";
 import type { LocationRowModel } from "../../src/features/sidebar/store";
-import { Notice, Sidebar, SidebarFilter } from "../../src/features/sidebar/Sidebar";
+import { Notice } from "../../src/features/sidebar/Sidebar";
 import { SnapshotProvider, useSnapshot } from "../../src/features/sidebar/SnapshotProvider";
 import { seenSessions, usePickedWorktree } from "../../src/features/sidebar/sidebarState";
 import { useT } from "../../src/i18n/IntlProvider";
@@ -103,8 +104,6 @@ function Home() {
   const closeOverviewDialog = useCallback(() => setOverviewDialog(null), []);
   // The FAB's New session opens on the worktree picked in the tree (2174 FR-010), kept after the modal drawer closes (2198 FR-003).
   const selectedLocation = usePickedWorktree((s) => s.location);
-  // The sidebar tree's filter (2174 FR-020): its box is in the drawer's header, which stays while the tree scrolls.
-  const [filter, setFilter] = useState("");
   const showSwitcher = useCallback(() => setSwitcher(true), []);
   // Collapsed to the rail, or narrowed below 600 px, the tree and its selection are out of sight: New
   // session falls back to the open session's worktree (FR-010). Runs on that change only, not at mount (a
@@ -180,7 +179,7 @@ function Home() {
   const [noDaemonToast, setNoDaemonToast] = useState(false);
   // Before the first snapshot nothing is known: no toast then.
   const newSessionShortcut = online ? newSession : () => snapshot && setNoDaemonToast(true);
-  const fab = (variant: "extended" | "icon" | "floating") => (
+  const fab = (variant: "floating") => (
     <NewSessionFab
       variant={variant}
       label={t("session.new.action")}
@@ -188,34 +187,19 @@ function Home() {
       {...(online ? {} : { disabledReason: t("session.new.noDaemon") })}
     />
   );
-  const drawer = {
-    fab: fab("extended"),
-    railFab: fab("icon"),
-    destinations: [{ id: "overview", icon: "view-dashboard-outline", label: t("overview.title"), selected: onList, onPress: showOverview }],
-    header: (
-      <>
-        <Drawer.Item
-          testID="overview-destination"
-          icon="view-dashboard-outline"
-          label={t("overview.title")}
-          accessibilityLabel={t("overview.title")}
-          active={onList}
-          onPress={showOverview}
-          style={{ marginHorizontal: 0 }}
-        />
-        <SidebarFilter value={filter} onChange={setFilter} />
-      </>
-    ),
-    body: (
-      <View testID="sidebar-pane">
-        <Sidebar onOpenSession={openSession} open={open} onOpenChanges={openChanges} filter={filter} />
-      </View>
-    ),
+  const drawer = useShellDrawer({
+    onList,
+    open,
+    view: level,
+    online,
+    onNewSession: newSession,
+    onOverview: showOverview,
+    onOpenSession: openSession,
+    onOpenChanges: openChanges,
     modalOpen: history.drawer && !wide,
     onModalOpen: history.openDrawer,
     onModalClose: history.closeDrawer,
-    view: level,
-  };
+  });
   const pad = spacing.lg;
   const estimatedWidth = width - 2 * pad;
   const content = changesOf ? (

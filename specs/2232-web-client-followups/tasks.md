@@ -37,19 +37,19 @@ Format: `[ID] [P?] [Story] Description`. `[P]` = disjoint files.
 
 ### Tests first
 
-- [ ] T012 [US2] `e2e/terminal-opening.spec.ts` (new, fails before): type in a returning terminal held in `opening`; keys delivered in order after open, or the `terminal.inputUnsent` note; failed open shows both the failure and the note (SC-002)
-- [ ] T013 [P] [US2] Jest `tests/terminal/stream.test.ts`: queue while `opening`, flush in order, cap 64 KiB drops with note, discard with note on `disconnected` or `ended`
-- [ ] T014 [US3] Extend `e2e/phone.spec.ts` at 390 px (fails before, or recorded as a pin if it passes, R4): pick a worktree, close by pick, Escape and backdrop; row stays highlighted and the New session dialog shows the picked worktree; above 600 px unchanged (SC-003)
-- [ ] T015 [US5] `e2e/settings-drawer.spec.ts` (new, fails before): drawer shown on Settings at desktop and 390 px, a session click opens it home with `?session=`; both menu affordances on a phone (`shell.nav.open`, `settings.sections.open`)
-- [ ] T016 [P] [US5] Jest `tests/shell/useShellDrawer.test.tsx` (new): builder output for home and Settings inputs
+- [x] T012 [US2] `e2e/terminal-opening.spec.ts` (new, fails before): type in a returning terminal held in `opening`; keys delivered in order after open, or the `terminal.inputUnsent` note; failed open shows both the failure and the note (SC-002)
+- [x] T013 [P] [US2] Jest `tests/terminal/stream.test.ts`: queue while `opening`, flush in order, cap 64 KiB drops with note, discard with note on `disconnected` or `ended`
+- [x] T014 [US3] Extend `e2e/phone.spec.ts` at 390 px (fails before, or recorded as a pin if it passes, R4): pick a worktree, close by pick, Escape and backdrop; row stays highlighted and the New session dialog shows the picked worktree; above 600 px unchanged (SC-003)
+- [x] T015 [US5] `e2e/settings-drawer.spec.ts` (new, fails before): drawer shown on Settings at desktop and 390 px, a session click opens it home with `?session=`; both menu affordances on a phone (`shell.nav.open`, `settings.sections.open`)
+- [x] T016 [P] [US5] Jest `tests/shell/useShellDrawer.test.tsx` (new): builder output for home and Settings inputs
 
 ### Implementation
 
-- [ ] T017 [US2] `src/features/terminal/TerminalView.web.tsx` `send` and `src/features/terminal/stream.ts`: pending-input queue (the existing open-failure text is reused; only the unsent note is new) in a ref, flush through `takeSerial`/`handle.write`, discard with note; add `terminal.inputUnsent` to en and pl
-- [ ] T018 [US3] Find the root cause with T014 and reuse the existing failure UI for FR-003 (T017 adds only the note). Fix in place in `src/features/sidebar/Sidebar.tsx` `onActivate`, `src/features/sidebar/sidebarState.ts` or `app/(app)/index.tsx`; the pick stays in the module store; record the cause in the ledger's milestone notes
-- [ ] T019 [US5] Extract the drawer builder from `app/(app)/index.tsx` (~191-217) into `src/features/shell/useShellDrawer.tsx`; `index.tsx` uses it unchanged in behaviour; `app/(app)/settings.tsx` passes the drawer to `AppShell`
-- [ ] T020 [US2,US3,US5] User guide: `docs/user-guide/web-client.md` (unsent input note, phone pick, Settings drawer)
-- [ ] T021 Run T012-T016 green; `pnpm --filter @micold/client e2e e2e/terminal-opening.spec.ts e2e/phone.spec.ts e2e/settings-drawer.spec.ts e2e/drawer.spec.ts`
+- [x] T017 [US2] `src/features/terminal/TerminalView.web.tsx` `send` and `src/features/terminal/stream.ts`: pending-input queue (the existing open-failure text is reused; only the unsent note is new) in a ref, flush through `takeSerial`/`handle.write`, discard with note; add `terminal.inputUnsent` to en and pl
+- [x] T018 [US3] Find the root cause with T014 and reuse the existing failure UI for FR-003 (T017 adds only the note). Fix in place in `src/features/sidebar/Sidebar.tsx` `onActivate`, `src/features/sidebar/sidebarState.ts` or `app/(app)/index.tsx`; the pick stays in the module store; record the cause in the ledger's milestone notes
+- [x] T019 [US5] Extract the drawer builder from `app/(app)/index.tsx` (~191-217) into `src/features/shell/useShellDrawer.tsx`; `index.tsx` uses it unchanged in behaviour; `app/(app)/settings.tsx` passes the drawer to `AppShell`
+- [x] T020 [US2,US3,US5] User guide: `docs/user-guide/web-client.md` (unsent input note, phone pick, Settings drawer)
+- [x] T021 Run T012-T016 green; `pnpm --filter @micold/client e2e e2e/terminal-opening.spec.ts e2e/phone.spec.ts e2e/settings-drawer.spec.ts e2e/drawer.spec.ts`
 
 **Checkpoint**: M2 ships.
 
