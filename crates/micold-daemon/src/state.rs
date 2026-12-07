@@ -12114,7 +12114,7 @@ mod location_wait_tests {
         state.share_location_task(&from, &cwd);
         let own = TaskId::for_location("p#agents");
         state
-            .begin_location_task(8, &own, "github.com/o/r", None, &[], &[], &cwd)
+            .begin_location_task(8, &own, "github.com/o/r", None, &[], &[], None, &cwd)
             .unwrap();
         assert_eq!(state.task_at(&cwd), Some(own));
         assert_eq!(state.task_at(&from), Some(task));
@@ -12130,7 +12130,7 @@ mod location_wait_tests {
         state.share_location_task(&from, &cwd);
         let own = TaskId::for_location("p#agents");
         state
-            .begin_location_task(8, &own, "github.com/o/r", None, &[], &[], &cwd)
+            .begin_location_task(8, &own, "github.com/o/r", None, &[], &[], None, &cwd)
             .unwrap();
         state.location_create_settled(7, &from);
         assert!(
@@ -12150,7 +12150,8 @@ mod location_wait_tests {
         let store = tempfile::tempdir().unwrap();
         let (state, cwd, task) = waiting(store.path(), 7);
         let other = TaskId::for_location("p#other");
-        let begun = state.begin_location_task(8, &other, "github.com/o/r", None, &[], &[], &cwd);
+        let begun =
+            state.begin_location_task(8, &other, "github.com/o/r", None, &[], &[], None, &cwd);
         assert_eq!(
             begun.map_err(|e| e.kind()),
             Err(std::io::ErrorKind::AlreadyExists)

@@ -173,7 +173,10 @@ What it does not prove: the stand-in, not Claude Code, makes the commit and push
 Code needs an account), and the rewrite of `https://github.com/` to the fake is added by the stand-in
 to its own git: a session's git environment is the daemon's (`GIT_CONFIG_*` is not inherited), so the
 rewrite the daemon's own git has through `ci/local-fakes.yaml` does not reach it. The helper, the
-token handed per task and the push itself are the product's. `crates/micold-daemon`'s
+token handed per task and the push itself are the product's. #2255: the project's git author is set first, and the session an agent starts over MCP
+(`create_worktree`) must, with its own environment, pass `gh auth status`, give the author, commit and
+push to the fake GitHub with the project's token; the resumed session must pass `gh auth status` and
+give the author too. `crates/micold-daemon`'s
 `task_tokens_git` test runs the same push with a task's environment on any machine. Without a
 cluster, `scripts/tests/local-stack-session-probe.test.sh` runs the probe against a stub `kubectl`
 and a stub `/api/ws`.
