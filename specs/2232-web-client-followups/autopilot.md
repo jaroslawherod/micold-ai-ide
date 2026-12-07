@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/2232-m2-handover-1796654938
 - **Started**: 2026-12-07
 - **Phase**: milestones (M2 merged)
-- **Next step**: M3 reviews (Opus diff review, REVIEW-NEEDED), then the orchestrator opens the PR and merges
+- **Next step**: dispatch M4 milestone unit (fresh thread, `/speckit-autopilot resume` on this branch)
 
 ## Pull requests
 
@@ -74,3 +74,5 @@ None.
 None yet.
 
 P26-12-07: M2 PR #2242 squash-merged (d9fe098) after Opus diff review (4 findings fixed) and CI re-run of two unrelated timing flakes (sidebar latency jest, orchestrator_resume two_clients_each_resume::tls). Next: M3 (T022-T028) in a fresh thread via `/speckit-autopilot resume` on this branch.
+
+P26-12-07: M3 PR #2243 squash-merged (3a0f280) after Opus diff review APPROVE; web e2e hit its 20 min timeout once with no failing test, passed on re-run. Follow-ups: RTL read during render is not reactive (useIsRtl hook), rtl.spec session-back check conditional, tree-key test one direction.
