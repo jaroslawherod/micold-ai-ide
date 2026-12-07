@@ -745,6 +745,7 @@
   "shell.goTo": "Przejdź do… {mod}+K",
   "shell.nav.hide": "Ukryj nawigację",
   "shell.nav.show": "Pokaż nawigację",
+  "shell.home": "Micold, strona główna",
   "shell.account": "Konto",
   "shell.signOut": "Wyloguj się",
   "settings.sections": "Sekcje ustawień",

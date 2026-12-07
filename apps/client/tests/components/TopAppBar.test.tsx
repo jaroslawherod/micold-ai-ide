@@ -7,10 +7,13 @@ import { TopAppBar } from "../../src/components/TopAppBar";
 import { buildTheme } from "../../src/theme/buildTheme";
 import { renderWithApi } from "../support/renderWithApi";
 
+const onHome = jest.fn();
+
 async function show(scrolled?: boolean) {
   const onNav = jest.fn();
+  onHome.mockClear();
   const { view } = renderWithApi(
-    <TopAppBar navigation={{ label: "Hide navigation", onPress: onNav, expanded: true }} title="Micold" scrolled={scrolled}>
+    <TopAppBar navigation={{ label: "Hide navigation", onPress: onNav, expanded: true }} title="Micold" home={{ label: "Micold home", onPress: onHome }} scrolled={scrolled}>
       <Text testID="trailing">x</Text>
     </TopAppBar>,
   );
@@ -21,14 +24,23 @@ async function show(scrolled?: boolean) {
 const bg = () => StyleSheet.flatten(screen.getByTestId("top-app-bar").props.style).backgroundColor;
 
 describe("TopAppBar", () => {
-  it("holds the navigation icon, the title as a header, then the trailing actions", async () => {
+  it("holds the navigation icon, the home link, then the trailing actions", async () => {
     const onNav = await show();
     const nav = screen.getByTestId("nav-toggle");
     expect(nav.props.accessibilityLabel).toBe("Hide navigation");
     await act(async () => fireEvent.press(nav));
     expect(onNav).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole("header", { name: "Micold" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Micold home" })).toBeTruthy();
     expect(screen.getByTestId("trailing")).toBeTruthy();
+  });
+
+  it("presses the mark and name as one link home, 48 px tall", async () => {
+    await show();
+    const link = screen.getByTestId("home-link");
+    expect(link).toHaveTextContent("Micold");
+    expect(StyleSheet.flatten(link.props.style).height).toBe(48);
+    await act(async () => fireEvent.press(link));
+    expect(onHome).toHaveBeenCalledTimes(1);
   });
 
   it("marks whether the navigation it toggles is expanded", async () => {

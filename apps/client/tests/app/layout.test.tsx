@@ -68,7 +68,7 @@ describe("root layout and index", () => {
     jest.spyOn(AccessibilityInfo, "isReduceMotionEnabled").mockResolvedValue(true);
     await renderWithApi(<Index />).view;
     await act(async () => {});
-    expect(screen.getByRole("header", { name: "Micold" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Micold home" })).toBeTruthy();
     expect(screen.queryByRole("radiogroup")).toBeNull();
   });
 

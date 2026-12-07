@@ -5,6 +5,7 @@ import { useSyncExternalStore } from "react";
 
 type Params = Record<string, string>;
 let entries: Params[] = [{}];
+let paths: string[] = ["/"];
 let at = 0;
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());
@@ -13,12 +14,17 @@ const subscribe = (l: () => void) => {
   return () => listeners.delete(l);
 };
 
-function to(href: { params?: Params }, how: "push" | "replace") {
-  const params = { ...(href.params ?? {}) };
+function to(href: string | { pathname?: string; params?: Params }, how: "push" | "replace") {
+  const params = typeof href === "string" ? {} : { ...(href.params ?? {}) };
+  const path = typeof href === "string" ? href : ((href as { pathname?: string }).pathname ?? "/");
   if (how === "push") {
     entries = [...entries.slice(0, at + 1), params];
+    paths = [...paths.slice(0, at + 1), path];
     at += 1;
-  } else entries[at] = params;
+  } else {
+    entries[at] = params;
+    paths[at] = path;
+  }
   emit();
 }
 
@@ -29,8 +35,9 @@ export const routerCalls: { push: jest.Mock; replace: jest.Mock; back: jest.Mock
 };
 
 /** Resets to one entry with `params`, as a page loaded with that URL. */
-export function loadPage(params: Params = {}) {
+export function loadPage(params: Params = {}, path = "/") {
   entries = [params];
+  paths = [path];
   at = 0;
   routerCalls.push.mockClear();
   routerCalls.replace.mockClear();
@@ -59,5 +66,6 @@ export const entryCount = () => entries.length;
 
 export const expoRouter = {
   useGlobalSearchParams: () => useSyncExternalStore(subscribe, () => entries[at]!),
+  usePathname: () => useSyncExternalStore(subscribe, () => paths[at]!),
   useRouter: () => routerCalls,
 };
