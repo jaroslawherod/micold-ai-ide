@@ -27,7 +27,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|---|---|
 | M1 | T001–T011 | full | Background subagent ends exited/error | #2241 | merged |
 | M2 | T012–T021 | full | Terminal opening input, phone pick, Settings drawer | #2242 | merged |
-| M3 | T022–T028 | full | Alt+N/xterm/RTL pins | | PR pending (branch pushed) |
+| M3 | T022–T028 | full | Alt+N/xterm/RTL pins | | merged #2243 (3a0f280) |
 | M4 | T029–T036 | full | Test debt, #2206 SC-002 steps | | pending |
 
 ## Decisions
