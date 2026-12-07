@@ -11,10 +11,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Sub-epics**: A #2128 (M1-M3), B #2129 (M4-M7, M5 cut into M5a and M5b), C #2130 (M8-M10)
 - **Sub-epic D**: remote daemons with resource limits (M11-M14), issue #2142, design PR #2141 (branch claude/project-thread-9hn06y)
 - **Sub-epic E**: MCP credential relay and session env allowlist, issue #2175, ledger autopilot-2175.md (branch claude/project-thread-j6nphh)
-- **Worktree branch**: claude/project-thread-wvpeky
+- **Worktree branch**: claude/project-thread-rahxas
 - **Started**: 2026-12-04
 - **Phase**: implement (M7 merged; M8 next)
-- **Next step**: M8 (T062–T066, Jira and review settings) in a fresh thread with `/speckit-autopilot resume` on branch claude/project-thread-wvpeky
+- **Next step**: M8 (T062–T066, Jira and review settings) in a fresh thread with `/speckit-autopilot resume` on branch claude/project-thread-rahxas
 
 ## Pull requests
 
