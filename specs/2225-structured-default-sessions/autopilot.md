@@ -20,7 +20,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2228 | design | merged | bacdd38 |
 | #2229 | M1 | merged | bea1c25 |
 | #2230 | M2 | merged | a226590 |
-| (close) | close | open (draft) | — |
+| #2234 | close | open | — |
 
 ## Milestones
 
