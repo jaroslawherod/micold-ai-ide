@@ -8,7 +8,7 @@ import { useFocusRing } from "../platform/focusRing";
 import type { AppTheme } from "../theme/buildTheme";
 import { spacing } from "../theme/tokens.generated";
 import { IconAction } from "./IconAction";
-import { isRtl } from "../platform/direction";
+import { useIsRtl } from "../platform/direction";
 
 /** The rail's width, in px (MD3: 80). */
 export const RAIL_WIDTH = 80;
@@ -34,6 +34,7 @@ export interface NavigationRailProps {
 
 export function NavigationRail({ label, expandLabel, fab, destinations, onExpand }: NavigationRailProps) {
   const theme = useTheme() as AppTheme;
+  const rtl = useIsRtl();
   return (
     <View
       testID="rail"
@@ -55,7 +56,7 @@ export function NavigationRail({ label, expandLabel, fab, destinations, onExpand
         <Destination key={d.id} destination={d} />
       ))}
       <View style={{ marginTop: "auto" }}>
-        <IconAction icon={isRtl() ? "chevron-double-left" : "chevron-double-right"} label={expandLabel} onPress={onExpand} expanded={false} testID="rail-expand" />
+        <IconAction icon={rtl ? "chevron-double-left" : "chevron-double-right"} label={expandLabel} onPress={onExpand} expanded={false} testID="rail-expand" />
       </View>
     </View>
   );

@@ -9,7 +9,7 @@ import { IconButton, useTheme } from "react-native-paper";
 import { withShortcut, type ShortcutId } from "../features/navigation/shortcuts";
 import { useFocusRing } from "../platform/focusRing";
 import { Tooltip } from "./Tooltip";
-import { isRtl } from "../platform/direction";
+import { useIsRtl } from "../platform/direction";
 
 export interface IconActionProps {
   /** A MaterialCommunityIcons name. */
@@ -43,13 +43,14 @@ export const IconAction = forwardRef<React.ComponentRef<typeof View>, IconAction
   ref,
 ) {
   const theme = useTheme();
+  const rtl = useIsRtl();
   const ring = useFocusRing(theme.colors.primary);
   // No translator here: an IconAction may render in a portal outside the IntlProvider (a menu in a dialog).
   const tip = disabled && disabledReason ? `${label} — ${disabledReason}` : withShortcut(label, shortcut);
   const button = (
     <IconButton
       ref={ref as never}
-      icon={mirrored ? { source: icon, direction: isRtl() ? "rtl" : "ltr" } : icon}
+      icon={mirrored ? { source: icon, direction: rtl ? "rtl" : "ltr" } : icon}
       size={24}
       selected={selected}
       disabled={disabled}

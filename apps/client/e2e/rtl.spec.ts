@@ -82,7 +82,8 @@ test("the breadcrumb reads right to left: project, worktree, then the session ti
   const title = await box(page, "session-title");
   expect(centre(project)).toBeGreaterThan(centre(title));
   const back = page.getByTestId("session-back");
-  if (await back.count()) expect(centre((await back.boundingBox())!)).toBeGreaterThan(centre(project));
+  await expect(back).toBeVisible();
+  expect(centre(await box(page, "session-back"))).toBeGreaterThan(centre(project));
 });
 
 test("a tree row opens with Left and closes with Right", async ({ page }) => {
@@ -92,8 +93,22 @@ test("a tree row opens with Left and closes with Right", async ({ page }) => {
   const first = rows.first();
   await first.focus();
   const expanded = (await first.getAttribute("aria-expanded")) === "true";
+  // Both directions, whichever state the row starts in: Left opens, Right closes.
   await page.keyboard.press(expanded ? "ArrowRight" : "ArrowLeft");
   await expect(first).toHaveAttribute("aria-expanded", expanded ? "false" : "true");
+  await page.keyboard.press(expanded ? "ArrowLeft" : "ArrowRight");
+  await expect(first).toHaveAttribute("aria-expanded", expanded ? "true" : "false");
+});
+
+test("a direction set after the app has rendered mirrors the rail's expand chevron without a re-render", async ({ page }) => {
+  await signIn(page);
+  await page.getByTestId("nav-toggle").click();
+  const glyph = () => page.getByTestId("rail-expand").evaluate((el) => el.textContent ?? "");
+  const plain = await glyph();
+  await page.evaluate(() => document.documentElement.setAttribute("dir", "rtl"));
+  await expect.poll(glyph).not.toBe(plain);
+  await page.evaluate(() => document.documentElement.setAttribute("dir", "ltr"));
+  await expect.poll(glyph).toBe(plain);
 });
 
 test("on a phone the modal drawer opens on the right", async ({ page }) => {

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo } from "react";
 import { Slot } from "expo-router";
 import { View } from "react-native";
 import { PaperProvider } from "react-native-paper";
@@ -7,7 +7,7 @@ import { SessionProvider } from "../src/auth/SessionProvider";
 import { paperSettings } from "../src/components/AppIcon";
 import { ConnectionBanner } from "../src/components/ConnectionBanner";
 import { IntlProvider } from "../src/i18n/IntlProvider";
-import { isRtl } from "../src/platform/direction";
+import { useIsRtl } from "../src/platform/direction";
 import { loadBundledFonts } from "../src/platform/fonts";
 import { usePreferences } from "../src/platform/preferences";
 import { buildTheme } from "../src/theme/buildTheme";
@@ -19,9 +19,8 @@ export default function RootLayout() {
   const chosen = usePreferences((s) => s.theme);
   const scheme = chosen === "system" ? system : chosen;
   const theme = useMemo(() => buildTheme(scheme), [scheme]);
-  // Read after mount: the static export renders without a document, and hydration keeps what it rendered.
-  const [rtl, setRtl] = useState(false);
-  useEffect(() => setRtl(isRtl()), []);
+  // Live: false while the static export renders and hydrates (no document), then follows `dir`/`lang`.
+  const rtl = useIsRtl();
   useEffect(() => {
     void loadBundledFonts();
   }, []);

@@ -1,6 +1,7 @@
 // 2232 T025 (FR-008): the page direction `isRtl()` reads: `dir` on the root first, an RTL `lang` when
 // there is none, and false where there is no document.
-import { isRtl } from "../../src/platform/direction";
+import { act, renderHook } from "@testing-library/react-native";
+import { isRtl, useIsRtl } from "../../src/platform/direction";
 
 describe("isRtl", () => {
   const root = document.documentElement;
@@ -36,5 +37,24 @@ describe("isRtl", () => {
       throw new Error("blocked");
     });
     expect(isRtl()).toBe(false);
+  });
+});
+
+describe("useIsRtl", () => {
+  const root = document.documentElement;
+  afterEach(() => {
+    root.removeAttribute("dir");
+    root.removeAttribute("lang");
+  });
+
+  it("re-renders when dir or lang changes after the first render", async () => {
+    const { result } = await renderHook(() => useIsRtl());
+    expect(result.current).toBe(false);
+    await act(async () => root.setAttribute("dir", "rtl"));
+    expect(result.current).toBe(true);
+    await act(async () => root.removeAttribute("dir"));
+    expect(result.current).toBe(false);
+    await act(async () => root.setAttribute("lang", "he"));
+    expect(result.current).toBe(true);
   });
 });

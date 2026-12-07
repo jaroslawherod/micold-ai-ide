@@ -8,7 +8,7 @@ import { Animated, Pressable, ScrollView, StyleSheet, View } from "react-native"
 import { useTheme } from "react-native-paper";
 import { isTop, push } from "../platform/dialogStack";
 import type { AppTheme } from "../theme/buildTheme";
-import { isRtl } from "../platform/direction";
+import { useIsRtl } from "../platform/direction";
 
 /** The drawer's width, in px (MD3 modal drawer: 360 at most, short of the window's width). */
 const MODAL_DRAWER_WIDTH = 320;
@@ -43,6 +43,7 @@ function focusOf(target: unknown): Focusable | null {
 
 export function ModalDrawer({ open, onClose, returnFocusTo, label, children }: ModalDrawerProps) {
   const theme = useTheme() as AppTheme;
+  const rtl = useIsRtl();
   const panel = useRef<React.ComponentRef<typeof View>>(null);
   const close = useRef(onClose);
   close.current = onClose;
@@ -86,7 +87,7 @@ export function ModalDrawer({ open, onClose, returnFocusTo, label, children }: M
     return () => run.stop();
   }, [open, slide]);
   if (!open) return null;
-  const from = (isRtl() ? 1 : -1) * MODAL_DRAWER_WIDTH;
+  const from = (rtl ? 1 : -1) * MODAL_DRAWER_WIDTH;
   return (
     <View style={[StyleSheet.absoluteFill, { zIndex: 1 }]}>
       <Pressable

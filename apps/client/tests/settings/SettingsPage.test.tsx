@@ -60,7 +60,7 @@ describe("Settings page", () => {
 
   it("lists the five sections in order and marks the shown one", async () => {
     await open("appearance");
-    expect(screen.getByTestId("settings-page")).toBeTruthy();
+    expect(screen.getByTestId("settings-page")).toBeOnTheScreen();
     expect(SETTINGS_SECTIONS).toEqual(["account", "appearance", "daemons", "integrations", "tokens"]);
     const names = SETTINGS_SECTIONS.map((id) => screen.getByTestId(`settings-section-${id}`).props.accessibilityLabel);
     expect(names).toEqual(["Account", "Appearance", "Daemons", "Integrations", "Tokens"]);
@@ -100,7 +100,7 @@ describe("Settings page", () => {
 
   it("puts the connections, provider, prompt template, environment include and startup script under Daemons", async () => {
     await open("daemons");
-    expect(content().getByTestId("daemon-row-d1")).toBeTruthy();
+    expect(content().getByTestId("daemon-row-d1")).toBeOnTheScreen();
     expect(content().getAllByText(/unless you choose another/).length).toBeGreaterThan(0);
     expect(content().getAllByLabelText(PROMPT_LABEL).length).toBeGreaterThan(0);
     expect(content().getAllByText("Environment include").length).toBeGreaterThan(0);
@@ -114,24 +114,24 @@ describe("Settings page", () => {
     await mock.api.orchestrator.updateSettings(daemonId("d1"), { jira: true, pullRequests: false });
     await open("integrations", mock);
     const d1 = within(screen.getByTestId("settings-integrations-d1"));
-    expect(d1.getByText("Branch type from issue label")).toBeTruthy();
-    expect(d1.getByText("Jira tokens")).toBeTruthy();
-    expect(d1.getByTestId("settings-pr-off")).toBeTruthy();
+    expect(d1.getByText("Branch type from issue label")).toBeOnTheScreen();
+    expect(d1.getByText("Jira tokens")).toBeOnTheScreen();
+    expect(d1.getByTestId("settings-pr-off")).toBeOnTheScreen();
     expect(content().queryByText("Start script")).toBeNull();
   });
 
   it("puts the orchestrator's and each daemon's GitHub tokens under Tokens", async () => {
     const mock = createMockApi();
     await open("tokens", mock);
-    expect(content().getByTestId("settings-orchestrator-tokens")).toBeTruthy();
+    expect(content().getByTestId("settings-orchestrator-tokens")).toBeOnTheScreen();
     for (const d of await onlineDaemons(mock)) expect(within(content().getByTestId(`settings-tokens-${d.id}`)).getAllByText("GitHub token").length).toBeGreaterThan(0);
   });
 
   it("holds the language and the theme under Appearance", async () => {
     await open("appearance");
-    expect(content().getByRole("radiogroup", { name: "Language" })).toBeTruthy();
+    expect(content().getByRole("radiogroup", { name: "Language" })).toBeOnTheScreen();
     const theme = content().getByTestId("theme-choice");
-    for (const name of ["System", "Light", "Dark"]) expect(within(theme).getByRole("radio", { name })).toBeTruthy();
+    for (const name of ["System", "Light", "Dark"]) expect(within(theme).getByRole("radio", { name })).toBeOnTheScreen();
     expect(within(theme).getByRole("radio", { name: "System" })).toBeChecked();
     await act(async () => fireEvent.press(within(theme).getByRole("radio", { name: "Dark" })));
     expect(preferences.getState().theme).toBe("dark");
@@ -153,6 +153,6 @@ describe("Settings page", () => {
     localeStore.getState().setLocale("pl");
     await open("appearance");
     expect(screen.getByTestId("settings-section-appearance").props.accessibilityLabel).toBe("Wygląd");
-    expect(within(content().getByTestId("theme-choice")).getByRole("radio", { name: "Ciemny" })).toBeTruthy();
+    expect(within(content().getByTestId("theme-choice")).getByRole("radio", { name: "Ciemny" })).toBeOnTheScreen();
   });
 });

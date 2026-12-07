@@ -1,4 +1,6 @@
 // A state change from the feed reaches the rendered indicator within 100 ms (SC-002), and no row moves.
+// No wall-clock bound (2174 T128): the indicator must show the new state as soon as the pushed change
+// is flushed, with no timer run, so any debounce or delayed render fails it on every machine.
 import React from "react";
 import { AccessibilityInfo } from "react-native";
 import { act, screen, within } from "@testing-library/react-native";
@@ -13,9 +15,12 @@ describe("feed to indicator latency", () => {
     localeStore.getState().setLocale("en");
     jest.spyOn(AccessibilityInfo, "isReduceMotionEnabled").mockResolvedValue(true);
   });
-  afterEach(() => jest.restoreAllMocks());
+  afterEach(() => {
+    jest.useRealTimers();
+    jest.restoreAllMocks();
+  });
 
-  it("shows each change within 100 ms with every row index unchanged", async () => {
+  it("shows each change once flushed, with no timer run and every row index unchanged", async () => {
     const { mock, view } = renderWithApi(
       <SnapshotProvider>
         <Sidebar />
@@ -30,14 +35,14 @@ describe("feed to indicator latency", () => {
     const rows = () => tree().map((r) => within(r).getByText(/^session \d+$/).props.children as string);
     const before = rows();
     const target = 7;
+    jest.useFakeTimers({ doNotFake: ["nextTick", "setImmediate", "queueMicrotask"] });
     for (const state of ["working", "waiting", "idle"] as const) {
-      const start = performance.now();
       await act(async () => mock.control.pushChange({ kind: "session-state", sessionId: snap.sessions[target]!.id, state }));
       const text = within(tree()[target]!).getByTestId("state-text");
-      const elapsed = performance.now() - start;
       expect(text).toHaveTextContent(state === "waiting" ? "Waiting for you" : state[0]!.toUpperCase() + state.slice(1));
-      expect(elapsed).toBeLessThan(100);
       expect(rows()).toEqual(before);
+      // Nothing is waiting on a timer: the change rendered on flush, not on a delayed callback.
+      expect(jest.getTimerCount()).toBe(0);
     }
   });
 });

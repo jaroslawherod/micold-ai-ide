@@ -8,10 +8,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: low
 - **Supervised**: no
 - **Issue**: #2232
-- **Worktree branch**: claude/2232-m2-handover-1796654938
+- **Worktree branch**: claude/project-thread-npl3k7
 - **Started**: 2026-12-07
-- **Phase**: milestones (M2 merged)
-- **Next step**: M3 reviews (Opus diff review, REVIEW-NEEDED), then the orchestrator opens the PR and merges
+- **Phase**: milestones (M4 PR open)
+- **Next step**: dispatch M4 milestone unit (fresh thread, `/speckit-autopilot resume` on this branch)
 
 ## Pull requests
 
@@ -27,7 +27,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|---|---|
 | M1 | T001–T011 | full | Background subagent ends exited/error | #2241 | merged |
 | M2 | T012–T021 | full | Terminal opening input, phone pick, Settings drawer | #2242 | merged |
-| M3 | T022–T028 | full | Alt+N/xterm/RTL pins | | PR pending (branch pushed) |
+| M3 | T022–T028 | full | Alt+N/xterm/RTL pins | | merged #2243 (3a0f280) |
 | M4 | T029–T036 | full | Test debt, #2206 SC-002 steps | | pending |
 
 ## Decisions
@@ -65,6 +65,8 @@ P26-12-07: M1 PR #2241 squash-merged (f82e71f) after Opus r1 + Sonnet r2 diff re
 
 2026-12-07 M3 unit (claude/project-thread-o61dfo, base d9fe098 #2242): T022-T028 done. T022 (Alt+N, no daemon) and T023 (`?`/Alt+N in xterm) are pins moved from settings-shortcuts.spec.ts into shortcuts.spec.ts / terminal.spec.ts (pass at base; T022 mutation `newSessionShortcut = newSession` fails it). T024 rtl.spec.ts (7 tests) red at base for 6 of 7 (breadcrumb order is a CSS pin). Product bugs found and fixed with tests: react-native-web resolves `start`/`end` from its locale context, so under `dir=rtl` the resize handle sat on the outer edge: `app/_layout.tsx` wraps the tree in `View dir="rtl"` (set after mount); the four `I18nManager.isRTL` defaults now read `src/platform/direction.ts` `isRtl()`; `IconAction` `mirrored` never flipped on web (Paper `direction: "auto"` reads I18nManager): now `isRtl()`. Jest: direction.test.ts, Direction.test.tsx, layout.test.tsx; client jest 1328/1328, eslint, tsc clean; full chromium e2e 197/198: `worktree-session.spec.ts:51` (session ended while its entry was behind) fails identically at base (not M3). Firefox/WebKit not run (cloud). Docs: web-client.md Right-to-left section. Code-review A / Review B not run in the unit (no Agent tool): REVIEW-NEEDED. PR title/body in /tmp/scratchpad/pr-title.md, pr-body.md.
 
+2026-12-07 M4 unit (claude/project-thread-npl3k7, base 3a0f280 #2243): T030 md3.spec waits on each view's root (3x repeat green, 72/72); T031 toBeTruthy -> toBeOnTheScreen in AppShell/sessionHeader/SettingsPage (renamed testIDs settings-page, session-title, sidebar-pane: 4 tests fail); T032 latency.test without wall bound: fake timers, change shown once flushed with 0 timers pending. T035: contracts/e2e.md had no hand-over case; added daemon test `in_auto_routine_calls_raise_no_card_and_a_handed_over_call_raises_one` (stand-in CLI, no account, runs in cargo test). T036: quickstart B step 6 numbered SC-002 steps. M3 follow-ups folded: `useIsRtl` (useSyncExternalStore over dir/lang) replaces render-time isRtl() in TreeView, ResizeHandle, ModalDrawer, NavigationRail, IconAction, _layout; rtl.spec session-back unconditional, tree-key both directions, new e2e "a direction set after the app has rendered mirrors the rail's expand chevron" (red at base, green after). Not done: T029 (old-commit worktree runs, needs two full exports), T033 (fresh reviewer, no Agent tool in unit), T034 (needs CI links). Gate (cloud, no mise): client jest 1330 green, tsc, eslint clean; cargo fmt; clippy/nextest not run. Reviews not run: REVIEW-NEEDED.
+
 ## Open escalation
 
 None.
@@ -74,3 +76,5 @@ None.
 None yet.
 
 P26-12-07: M2 PR #2242 squash-merged (d9fe098) after Opus diff review (4 findings fixed) and CI re-run of two unrelated timing flakes (sidebar latency jest, orchestrator_resume two_clients_each_resume::tls). Next: M3 (T022-T028) in a fresh thread via `/speckit-autopilot resume` on this branch.
+
+P26-12-07: M3 PR #2243 squash-merged (3a0f280) after Opus diff review APPROVE; web e2e hit its 20 min timeout once with no failing test, passed on re-run. Follow-ups: RTL read during render is not reactive (useIsRtl hook), rtl.spec session-back check conditional, tree-key test one direction.

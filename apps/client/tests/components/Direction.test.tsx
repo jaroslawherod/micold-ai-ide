@@ -11,7 +11,10 @@ import { ResizeHandle } from "../../src/components/ResizeHandle";
 import { isRtl } from "../../src/platform/direction";
 import { renderWithApi } from "../support/renderWithApi";
 
-jest.mock("../../src/platform/direction", () => ({ isRtl: jest.fn(() => false) }));
+jest.mock("../../src/platform/direction", () => {
+  const isRtl = jest.fn(() => false);
+  return { isRtl, useIsRtl: () => isRtl() };
+});
 const setRtl = (v: boolean) => (isRtl as jest.Mock).mockReturnValue(v);
 afterEach(() => setRtl(false));
 

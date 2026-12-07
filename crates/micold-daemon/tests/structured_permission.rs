@@ -1599,9 +1599,23 @@ async fn a_request_the_auto_classifier_hands_over_is_asked_once_and_the_decision
     daemon.set_mode(0, PermissionMode::Auto).await;
     let mut a = window(&daemon.state).await;
     let dir = daemon.dir(0);
+    // Routine calls the classifier allows run with no card. "0 routine cards" is observed CLI
+    // behaviour (tool_use lines never raise PermissionRequested), not a daemon guarantee; the stand-in
+    // plays them first so the first card raised is the handed-over call's (#2232 T035).
+    let routine = |id: &str, command: &str| {
+        format!(
+            "{}\n{}",
+            json!({"type": "assistant", "message": {"role": "assistant", "content": [
+                {"type": "tool_use", "id": id, "name": "Bash", "input": {"command": command}}]}}),
+            json!({"type": "user", "message": {"role": "user", "content": [
+                {"type": "tool_result", "tool_use_id": id, "content": "ok"}]}})
+        )
+    };
     let script = format!(
-        "{}\n{}",
+        "{}\n{}\n{}\n{}",
         json!({"type": "system", "subtype": "status", "permissionMode": "auto"}),
+        routine("t1", "ls"),
+        routine("t2", "cargo check"),
         prompt(dir, "p1", "Bash", bash("make"))
     );
     daemon.start(0, &script).await;
@@ -1620,6 +1634,10 @@ async fn a_request_the_auto_classifier_hands_over_is_asked_once_and_the_decision
         "the prompt tool stays on an Auto launch: {launch:#?}"
     );
     let request = requested(&mut a).await;
+    assert!(
+        request.input_preview.contains("make"),
+        "the first card is the handed-over call: {request:#?}"
+    );
     tokio::time::sleep(Duration::from_secs(1)).await;
     assert_eq!(daemon.mode(0), PermissionMode::Auto);
     assert_eq!(prompt_answer_count(dir), 0, "held for the user");

@@ -28,11 +28,12 @@ async function textButtonsIn(page: Page, testId: string): Promise<number> {
   );
 }
 
-const views: { name: string; open: (page: Page) => Promise<void> }[] = [
-  { name: "Overview", open: async () => {} },
-  { name: "session", open: async (page) => void (await page.getByTestId("session-row").first().click()) },
-  { name: "Changes", open: async (page) => void (await page.getByTestId("sidebar-tree").getByRole("button", { name: "Show changes of feature-2" }).first().click()) },
-  { name: "Settings", open: async (page) => void (await page.getByTestId("settings-open").click()) },
+// `ready` is the view's rendered root: the checks wait on it, not on a fixed delay (2174 T126).
+const views: { name: string; ready: string; open: (page: Page) => Promise<void> }[] = [
+  { name: "Overview", ready: "overview-grid", open: async () => {} },
+  { name: "session", ready: "session-content", open: async (page) => void (await page.getByTestId("session-row").first().click()) },
+  { name: "Changes", ready: "changes-view", open: async (page) => void (await page.getByTestId("sidebar-tree").getByRole("button", { name: "Show changes of feature-2" }).first().click()) },
+  { name: "Settings", ready: "settings-page", open: async (page) => void (await page.getByTestId("settings-open").click()) },
 ];
 
 for (const scheme of ["light", "dark"] as const) {
@@ -41,7 +42,7 @@ for (const scheme of ["light", "dark"] as const) {
       await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
       await signIn(page);
       await view.open(page);
-      await page.waitForTimeout(300);
+      await expect(page.getByTestId(view.ready).first()).toBeVisible();
       expect(await filledButtons(page)).toBeLessThanOrEqual(1);
       const result = await new AxeBuilder({ page }).withRules(["color-contrast", "button-name", "aria-allowed-attr", "aria-required-attr", "aria-valid-attr-value", "aria-valid-attr"]).analyze();
       expect(result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([]);
