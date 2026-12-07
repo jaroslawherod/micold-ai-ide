@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2261
 - **Worktree branch**: claude/project-thread-ue8aem
 - **Started**: 2026-12-07
-- **Phase**: plan
-- **Next step**: review plan (orchestrator, opus round 1), then tasks unit
+- **Phase**: tasks
+- **Next step**: orchestrator reviews tasks.md and the design PR, then milestone M1
 
 ## Pull requests
 
@@ -23,7 +23,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T018 | full | … | #… | pending / in-progress / in-review / ci / merged |
+| M1 | T001–T013 | full | Git author form in Settings and a kind e2e proving sessions commit as it | #… | pending |
 
 ## Decisions
 
@@ -39,7 +39,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Spec | 2 | spec.md | (see commit) | n/a | orchestrator opus round 1 (fresh context): CHANGES, F1,F2 MAJOR, F3-F5 MINOR, all fixed in spec.md (F1 via e2e MISSING assertion in US3/FR-008). Sonnet re-review not run: no Agent tool in this unit; orchestrator to run it |
 | Spec | 3 | spec.md | 2f1330d | n/a | orchestrator sonnet re-review of round-1 fixes: CLEAN |
 | Clarify | 1 | spec.md | n/a | n/a | CLEAN: coverage scan found no question the repo leaves open; remaining choices (inline vs dialog form, how e2e reads the commit) are plan matters already deferred in Assumptions |
-| Plan | 1 | plan.md, research.md, data-model.md, quickstart.md, contracts/ | n/a | n/a | not run: unit has no Agent tool; orchestrator reviews with rubrics/plan.md (opus round 1) |
+| Plan | 1 | plan.md, research.md, data-model.md, quickstart.md, contracts/ | n/a | n/a | orchestrator opus round 1: CHANGES (M1 MAJOR stale /tmp files, m2 drop guard shape, m3 IDENTITY key, m4 git -C precondition, m5 status-line task and draft-reset effect), all applied to plan.md and contracts/e2e-git-author.md; Sonnet re-review left to the orchestrator |
+| Tasks | 1 | tasks.md | n/a | n/a | not run: unit has no Agent tool; orchestrator reviews tasks.md |
 
 ## Declined review findings
 

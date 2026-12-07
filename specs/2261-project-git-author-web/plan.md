@@ -87,8 +87,8 @@ Complexity Tracking: none.
   `error: {field, message} | null`. Buttons: *Save* (`validateGitAuthor`; on a field error set it and do
   not call `onSave`), *Clear* (disabled when `author === null`; calls `onSave(null, reset)`). Both empty
   on Save is the clear path (spec edge case). After a successful save `after` re-seeds the drafts from
-  the reply via a `key` on `author` (an effect keyed on the stored value), so a save that fails leaves
-  the typed text.
+  the reply by an effect on `author?.name` and `author?.email` (not a React `key` remount), so a save
+  that fails leaves the typed text.
 - **Row wiring** in `OrchestratorProjects.tsx`: the status line shows the author; the editor sits
   after `EnvAllowlistEditor`; `busy` is the shared `useRequest` flag, so all controls disable during a
   save (spec edge case).
@@ -106,10 +106,11 @@ Complexity Tracking: none.
    (`deployment.yaml:180`) and no `[git] config_file`; `ci/tokens.yaml` sets no `GIT_CONFIG_*`
    (only `local-fakes.yaml` does, and it is not used by the suite); `seed-catalog.sh:21` commits with
    `git -c user.name=...` and writes no config. So `git_identity::probe` finds neither key and
-   `missing_for` is true: US3 scenario 2 holds. The test still asserts the precondition (`git config
-   --get user.name` and `user.email` empty in `daemon-0`, with the container's `HOME`) so an image
+   `missing_for` is true: US3 scenario 2 holds. The test still asserts the precondition
+   (`git -C <the default location's path> config --get user.name` and `user.email` print nothing in `daemon-0`;
+   this is what `missing_for` probes) so an image
    change that adds an identity fails loudly instead of silently voiding the assertion.
-2. **Setting the author**: `ws.ask({"type":"update_project","project":<identity>,"patch":{"git_identity":{"name","email"}}})`
+2. **Setting the author**: `ws.ask({"type":"update_project","project":support::IDENTITY (`support.rs:227`),"patch":{"git_identity":{"name","email"}}})`
    on `/api/ws`, the call the form makes (pattern: `relay.rs:498`, `update_project` with a patch). Clear
    is `"git_identity": null`.
 3. **Running the session and committing**: `create_session` with `"kind":"terminal"` in the project's
@@ -117,9 +118,10 @@ Complexity Tracking: none.
    `open_terminal` and `terminal_input` (base64) typing one `sh` line (`b_flow.rs:130-141`). The
    `mcp_structured.rs` pattern (MCP tools, structured Claude session) is not used: it cannot commit
    without a model call, and Claude Code is not signed in in CI.
-4. **Reading the commit**: the typed line writes its findings to a file in the daemon container's
-   `/tmp`, and the test reads it with `in_daemon` (`relay.rs:34`, `kubectl exec daemon-0`), polling
-   with `api.until`. Set case: `git commit --allow-empty -qm <tag>; git log -1 --format='%an|%ae|%cn|%ce'`.
+4. **Reading the commit**: the typed line writes its findings to a temp file and `mv`s it into
+   `/tmp/git-author-<n>`, and the test reads it with `in_daemon` (`relay.rs:34`, `kubectl exec daemon-0`),
+   polling with `api.until`. Before typing, the test `rm -f`s both files with `in_daemon`, so a rerun on a
+   reused cluster cannot pass on old content. Set case: `git commit --allow-empty -qm <tag>; git log -1 --format='%an|%ae|%cn|%ce'`.
    Clear case: `git commit ... ; echo rc=$?` and `[ -n "$MICOLD_GIT_IDENTITY_MISSING" ] && echo missing`,
    then `git log -1 --format=%an` unchanged (no new commit). The daemon sets `MICOLD_GIT_IDENTITY_MISSING`
    in the session's environment (`state.rs:3080`).
@@ -127,7 +129,9 @@ Complexity Tracking: none.
    release (daemon image with git, fake GitHub clone), which `ci/tokens.yaml` already installs. No
    change to `scripts/e2e-kind.sh` (it runs every `--test tokens` test), to the chart or to CI.
    `MICOLD_E2E_REQUIRED` already makes `cluster_or_skip` fail rather than skip.
-6. **Hygiene**: the test ends its sessions and a drop guard clears the author, since `tokens` tests share
+6. **Hygiene**: the test ends its sessions and a drop guard shaped like `mcp_structured.rs:87-103` (`Ending`: its own `api.connect()`,
+   `update_project` with `git_identity: null`, then `end_session`, replies expected only when
+   `!std::thread::panicking()`) clears the author, since `tokens` tests share
    daemon-0 and the project `remote:github.com/octo/repo` (`cloned_project`).
 
 ## Test strategy
