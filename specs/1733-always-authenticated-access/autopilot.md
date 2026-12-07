@@ -46,6 +46,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Tasks | 3 | design | d99a7854c4d2781b1fbccfa75f1e0dcaf97feebc | round 3 (sonnet, scoped) 6d21d06fa53396ad6eed6c10c1f477f5ac5b9ffb:d99a7854c4d2781b1fbccfa75f1e0dcaf97feebc | CHANGES: F1 MAJOR T048 split into separate lines T048a (M1) and T048b (M2, after T021), ranges updated; F2 MINOR T044 and refs resolve; F3 MINOR T048a loopback/ops-addr/exec+port-forward detail. All fixed; scoped round 4 pending |
 | tasks | 4 | design | 84ecb3eceb9636f2e36b6cc4b015a3db9ca1a311 | 068baef21427fb3c670b9b55d712d78312e098cd:84ecb3eceb9636f2e36b6cc4b015a3db9ca1a311 | CLEAN (sonnet, scoped) |
 | M1 diff | A | code-review skill (high), run in-unit | e1a4e19f71db13e105f8b27eb624b5c9781057d3:256c01ad1b8c33c1175b24570d966fb5995d4023 | – | CHANGES applied: renewal frame on open sockets, TS reconnect and sign-out handling, refresh retry, atomic signing-key creation, local-link purge. Declined: link spent before refresh row stored (nit); unbounded first frame (pre-existing) |
+| B | 1 | M1 | 4abdaef0135897f2076c7e0f397a060622b6c620 | e1a4e19f71db13e105f8b27eb624b5c9781057d3:256c01ad1b8c33c1175b24570d966fb5995d4023 | CHANGES (sonnet, conformance): F1 MAJOR missing tdd cycle-log/test-list, F2 MAJOR 40 UNPLANNED paths, F3 MAJOR authz.rs/contracts MISSING, F4 MINOR verify not observed in cloud. Fixed, records only (tdd/, drift-M1.md); no new B round. session_extras signed-commit test fails only for missing ssh-keygen (branch does not touch it) |
 
 ## Declined review findings
 
