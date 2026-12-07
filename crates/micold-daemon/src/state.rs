@@ -181,6 +181,9 @@ pub struct DaemonState {
     /// Where `create_worktree`'s `github_issue` reads the issue (550): `None` outside tests, which
     /// locates the user's `gh` per call.
     issue_lookup: Mutex<Option<IssueLookupFactory>>,
+    /// The GitHub API a task's token reads issues from (BUG-2222): `None` outside tests, which is
+    /// `MICOLD_GITHUB_API_URL`, else GitHub's, as for the orchestrator's reads.
+    github_api: Mutex<Option<String>>,
     /// Where the web's issue list and review status read GitHub (#2061 M4c1): `None` outside
     /// tests, which locates this machine's `gh` per call (decision D7).
     github_source: Mutex<Option<GithubSourceFactory>>,
@@ -1408,6 +1411,7 @@ impl DaemonState {
             details_bound: Mutex::new(micold_core::issue_details::DETAILS_BOUND),
             prompt_lookup_bound: Mutex::new(PROMPT_LOOKUP_BOUND),
             issue_lookup: Mutex::new(None),
+            github_api: Mutex::new(None),
             github_source: Mutex::new(None),
             jira_reads: Mutex::new(None),
             github_tokens_dir: Mutex::new(None),
@@ -1783,6 +1787,11 @@ impl DaemonState {
             + 'static,
     ) {
         *self.issue_lookup.lock().expect("issue lookup poisoned") = Some(Arc::new(factory));
+    }
+
+    /// Point the issue reads made with a task's token at another GitHub API (tests).
+    pub fn set_github_api(&self, base: String) {
+        *self.github_api.lock().expect("github api poisoned") = Some(base);
     }
 
     /// What reads an issue for a call in `project` (550 FR-008): the injected lookup, else the

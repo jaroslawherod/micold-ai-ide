@@ -1390,3 +1390,142 @@ async fn a_no_parent_create_with_a_session_survives_a_failed_link_write() {
     .await
     .unwrap_or_else(|e| panic!("create failed: {e:?}"));
 }
+
+/// BUG-2222: the project token a work order holds for a location's sessions (#2126 M6).
+mod project_token {
+    use super::*;
+    use micold_core::scoped_credential::SecretToken;
+    use micold_core::work_order::{HandedToken, TaskId};
+    use micold_daemon::task_tokens::TASK_SOCK_ENV;
+    use micold_daemon::work_orders::location_cwd;
+
+    impl Sandbox {
+        /// The orchestrator's `location` order for worktree `dir`: the project's token (`None`: the
+        /// project has none mapped), as a create or a prompt from the web client holds it.
+        fn hold_token(&self, dir: &str, token: Option<&str>) -> TaskId {
+            let task = TaskId::for_location(&format!("p#{dir}"));
+            let handed = token.map(|v| HandedToken::new("probe", SecretToken::new(v)));
+            let cwd = location_cwd(self.project.path(), dir);
+            self.state
+                .begin_location_task(99, &task, "github.com/o/r", handed.as_ref(), &[], &[], &cwd)
+                .unwrap();
+            task
+        }
+
+        /// The token a session in worktree `dir` gets: what the task socket in its environment
+        /// serves (its `gh` shim and git credential helper ask it), `None` with no socket.
+        fn token_in(&self, dir: &str) -> Option<String> {
+            let env = self
+                .state
+                .shell_env_for(&location_cwd(self.project.path(), dir));
+            let sock = env.into_iter().find(|(k, _)| k == TASK_SOCK_ENV)?.1;
+            Some(match micold_daemon::task_tokens::ask(Path::new(&sock)) {
+                Ok(token) => token.expose().to_owned(),
+                Err(why) => format!("refused: {why}"),
+            })
+        }
+    }
+
+    /// The fake GitHub serving the project's issues, with the project's remote pointing at it.
+    fn on_fake_github(s: &Sandbox) -> (tempfile::TempDir, micold_e2e::fake_github::Running) {
+        git(
+            s.project.path(),
+            &[
+                "remote",
+                "add",
+                "origin",
+                "https://github.com/octo/repo.git",
+            ],
+        );
+        let repos = tempfile::tempdir().unwrap();
+        let fake = micold_e2e::fake_github::start(repos.path(), false);
+        s.state.set_github_api(fake.base.clone());
+        (repos, fake)
+    }
+
+    /// A session an agent starts with `create_session`, or with `create_worktree` together with
+    /// its worktree, gets the project's token its own location holds: before the fix it got
+    /// none, so its `gh` was signed out and its git had no credential.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_session_an_agent_starts_gets_the_project_token_of_the_agents_location() {
+        let _guard = ENV.lock().await;
+        let s = Sandbox::new().await;
+        s.hold_token("caller", Some("fake-good-agent"));
+        s.ok(json!({"worktree": "b", "ai_cli": "claude_code"}))
+            .await;
+        assert_eq!(s.token_in("b").as_deref(), Some("fake-good-agent"));
+        let row = s
+            .call(
+                "create_worktree",
+                json!({"branch": "feat-t", "ai_cli": "claude_code"}),
+            )
+            .await;
+        assert_eq!(row["isError"], json!(false), "{row}");
+        assert_eq!(s.token_in("feat-t").as_deref(), Some("fake-good-agent"));
+    }
+
+    /// The token is the caller's own location's, never one held for another location.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_token_held_only_for_another_location_does_not_reach_an_agents_session() {
+        let _guard = ENV.lock().await;
+        let s = Sandbox::new().await;
+        s.hold_token("seeded", Some("fake-good-other"));
+        s.ok(json!({"worktree": "b", "ai_cli": "claude_code"}))
+            .await;
+        assert_eq!(s.token_in("b"), None);
+    }
+
+    /// `create_worktree` with `github_issue` reads the issue with the caller's project token,
+    /// not with the daemon's own `gh` (signed out on an orchestrator's daemon).
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn the_github_issue_read_uses_the_project_token_of_the_agents_location() {
+        let _guard = ENV.lock().await;
+        let s = Sandbox::new().await;
+        let (_repos, fake) = on_fake_github(&s);
+        s.hold_token("caller", Some("fake-good-issue"));
+        let row = s
+            .call("create_worktree", json!({"github_issue": 7, "type": "fix"}))
+            .await;
+        assert_eq!(row["isError"], json!(false), "{row}");
+        assert_eq!(
+            row["structuredContent"]["branch"], "fix/7_slow-start",
+            "{row}"
+        );
+        let reads: Vec<String> = fake
+            .requests()
+            .into_iter()
+            .filter(|r| r.path == "/graphql")
+            .map(|r| r.authorization)
+            .collect();
+        assert!(!reads.is_empty(), "the issue was not read from GitHub");
+        assert!(
+            reads.iter().all(|a| a == "Bearer fake-good-issue"),
+            "read with another credential: {reads:?}"
+        );
+    }
+
+    /// A project with no token mapped is refused with a message that names it and says to map
+    /// one, not with `gh`'s "not signed in".
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn an_issue_read_for_a_project_with_no_token_names_the_project() {
+        let _guard = ENV.lock().await;
+        let s = Sandbox::new().await;
+        let (_repos, fake) = on_fake_github(&s);
+        s.hold_token("caller", None);
+        let row = s
+            .call("create_worktree", json!({"github_issue": 7, "type": "fix"}))
+            .await;
+        assert_eq!(row["isError"], json!(true), "{row}");
+        let message = row["structuredContent"]["error"]["message"]
+            .as_str()
+            .unwrap_or_default();
+        assert!(
+            message.contains("no GitHub token is mapped to project github.com/o/r"),
+            "{row}"
+        );
+        assert!(
+            fake.requests().is_empty(),
+            "GitHub was asked without a token"
+        );
+    }
+}
