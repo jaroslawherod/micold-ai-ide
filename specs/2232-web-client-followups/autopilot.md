@@ -19,13 +19,14 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|
 | #2233 | design (spec, plan, tasks) | merged 2026-12-07 | a601815 |
 | #2241 | M1 | merged 2026-12-07 | f82e71f |
+| #2242 | M2 | draft, in review | |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
 | M1 | T001–T011 | full | Background subagent ends exited/error | #2241 | merged |
-| M2 | T012–T021 | full | Terminal opening input, phone pick, Settings drawer | #PR | in review |
+| M2 | T012–T021 | full | Terminal opening input, phone pick, Settings drawer | #2242 | in review |
 | M3 | T022–T028 | full | Alt+N/xterm/RTL pins | | pending |
 | M4 | T029–T036 | full | Test debt, #2206 SC-002 steps | | pending |
 
