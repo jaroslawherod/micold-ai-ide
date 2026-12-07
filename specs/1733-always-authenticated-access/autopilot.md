@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-b73l5q
 - **Started**: 2026-12-07
 - **Phase**: tasks
-- **Next step**: tasks review round 1 (orchestrator runs it), then fixes, gate, design PR
+- **Next step**: tasks review round 2 (orchestrator runs it), then gate, design PR
 
 ## Pull requests
 
@@ -23,8 +23,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T018 | full | sockets need a token; local access link; refresh | #… | pending |
-| M2 | T019–T028 | full | provider sign-in, invites, bootstrap | #… | pending |
+| M1 | T001–T018, T046–T048 | full | sockets need a token; local access link; refresh | #… | pending |
+| M2 | T019–T028, T049 | full | provider sign-in, invites, bootstrap | #… | pending |
 | M3 | T029–T035 | full | web client sign-in | #… | pending |
 | M4 | T036–T045 | full | operations, config check, secret scan | #… | pending |
 
@@ -59,3 +59,4 @@ None.
 ## Follow-ups not done
 
 None yet.
+| Tasks | 1 | tasks.md milestones | c1c16c795 | 8f8e2bc7f5efe1c30122d0f2df704b02490902ca:c1c16c7955c557709dc02143864e4d4f644ff56e | CHANGES (opus, run by orchestrator): F1-F6 MAJOR (test-first order, browser token and CORS, invite seeding before M4, fresh-store conflict, non-loopback e2e vs bind rule, FR-018 refusals untested), F7-F8 MINOR. All fixed in tasks unit part 2 (new T046-T049); round 2 pending |
