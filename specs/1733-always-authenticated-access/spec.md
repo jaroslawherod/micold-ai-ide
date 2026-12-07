@@ -57,7 +57,7 @@ An invited person opens the web client, picks GitHub or Google, approves at the 
 
 ### User Story 3 - Invites and refusal of strangers (Priority: P1)
 
-The owner invites people by provider identity or email with a role. A person who was not invited cannot sign in and leaves no trace beyond an audit entry.
+The owner creates invites with a role, addressed to an email or left open, and the invited person redeems one by its token. A person who was not invited cannot sign in and leaves no trace beyond an audit entry.
 
 **Why this priority**: "only invited identities sign in" is the access policy; without it provider sign-in would admit anyone with a GitHub account.
 
@@ -112,7 +112,7 @@ A signed-in person stays signed in for 30 days without re-authenticating; a remo
 
 ### User Story 6 - Loopback orchestrator: one-time local access link (Priority: P2)
 
-A person running the orchestrator on their own machine opens the link it printed and is signed in as owner, with no provider.
+A person running the orchestrator on their own machine opens the link created for local mode and is signed in as owner, with no provider.
 
 **Why this priority**: keeps the local, single-user mode usable without weakening "every request is authenticated".
 
@@ -151,6 +151,12 @@ A person running the orchestrator on their own machine opens the link it printed
 - Rate limiting: bursts against `/auth/*` are throttled per client address and per account key (see FR-017), without locking out other users.
 - Secrets: provider client secrets, bootstrap code, refresh tokens, authorization codes and signing keys never appear in logs, errors, `Debug` output, audit entries or the database in clear text.
 
+## Clarifications
+
+### Session 2026-12-07
+
+- Q: A second provider signs in with a verified email matching an existing user: auto-link, explicit link, or new uninvited identity? → A: explicit link by a signed-in user; otherwise the identity is uninvited and refused. Auto-linking on email would let anyone controlling a matching address at a lax provider take over an account, and the access policy is invite-only (User Story 3). _(agent-resolved: specs/1733-always-authenticated-access/spec.md#User Story 3 - Invites and refusal of strangers)_
+
 ## Requirements *(mandatory)*
 
 ### Functional Requirements
@@ -172,7 +178,7 @@ A person running the orchestrator on their own machine opens the link it printed
 - **FR-015** (FR-033R): A loopback-only orchestrator MUST grant access only through a one-time local access link (expiring after 10 minutes, stored only as a hash). This feature provides creating it and redeeming it once for the owner's tokens through the same cookie and token shape as provider sign-in. Printing it at `--serve-web` start, serving the page and the client-side exchange are #1951.
 - **FR-016** (FR-033R): An orchestrator bound to any non-loopback address MUST refuse to start when no sign-in provider is configured.
 - **FR-017**: `/auth/*` MUST be rate limited per client address and per account key (the provider and subject, or the email being tried, of the request), defaulting to 10 attempts per minute per key, returning a retry-after indication, and MUST NOT let one abuser block other users.
-- **FR-018**: [NEEDS CLARIFICATION: when a person signs in with a second provider whose email matches an existing user (e.g. GitHub first, later Google with the same verified email), do we auto-link the second identity, require an explicit link from the signed-in user, or treat it as a new uninvited identity?]
+- **FR-018**: A sign-in with a provider identity that is not linked to any user MUST NOT be linked automatically, even when the provider reports a verified email equal to an existing user's email; it is an uninvited identity and is refused as in FR-009 (invite-only). A signed-in user MAY link an additional identity to their own user through an explicit, authenticated link flow (the user starts it while signed in, completes the second provider's sign-in, and that identity is then linked to the same user); a linked identity MUST NOT already belong to another user. Linking and unlinking write audit entries, and a user MUST keep at least one linked identity.
 - **FR-019**: `config check` MUST validate the providers, redirect URIs, key files and bind rule (User Story 7), exiting non-zero with the offending key named, and MUST NOT print a secret.
 - **FR-020**: No secret (provider client secret, bootstrap code, refresh token, authorization code, signing key, code verifier) MAY appear in logs, error text, `Debug` output, the audit log or the database in clear text.
 - **FR-021** (FR-020 of the epic): Every sign-in, refusal, refresh replay, invite, role change, removal and bootstrap use MUST add an entry to the audit log; entries MUST NOT contain secrets.
@@ -206,7 +212,7 @@ A person running the orchestrator on their own machine opens the link it printed
 
 ## Assumptions
 
-- Storage, roles (`Role`), the audit table and the client API socket exist (#1948, #1732, #1734's check); this feature wires sign-in into them. The only store changes are: invites redeemed by token hash keep working as is; the redeeming identity is linked on redeem; the bootstrap reset path (FR-013) may re-arm over a consumed code; family revocation is unchanged.
+- Storage, roles (`Role`), the audit table and the client API socket exist (#1948, #1732, #1734's check); this feature wires sign-in into them. The only store changes are: invites redeemed by token hash keep working as is; the redeeming identity is linked on redeem; a signed-in user can link a further identity to their own user (FR-018); the local access link token store (hash, expiry, redeemed flag; FR-015); the bootstrap reset path (FR-013) may re-arm over a consumed code; family revocation is unchanged.
 - TLS termination and `Secure` cookies behave as in the epic's deployment plan; on loopback HTTP, browsers treat `localhost` as secure.
 - The access token lifetime (15 min), refresh lifetime (30 days), bootstrap lifetime (24 h) and rate limits are configurable defaults.
 - Provider setup (a GitHub OAuth App, a Google client) is done by the owner; either may be absent.
