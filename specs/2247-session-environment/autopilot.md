@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2247
 - **Worktree branch**: claude/project-thread-sdbhwh
 - **Started**: 2026-12-07
-- **Phase**: plan
-- **Next step**: plan review round 4 (re-review of the r3 fix diff, sonnet; prompt /tmp/scratch-2247/plan-r4-prompt.txt), then tasks unit
+- **Phase**: tasks
+- **Next step**: tasks review round 1 (opus; prompt /tmp/scratch-2247/tasks-r1-prompt.txt), fix, close checklists (done), scripts/check-criteria-observables.sh + scripts/tests gate, write pr-title.txt/pr-body.md, push
 
 ## Pull requests
 
@@ -22,6 +22,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
+| M1 | T001–T008 | full | daemon image carries jq python3 mise uptime; shared session tool list smoke- and drift-tested | | pending |
+| M2 | T009–T012 | full | preflight names every missing tool once | | pending |
 
 ## Decisions
 
@@ -41,6 +43,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Spec + Plan | 2 | spec.md, plan.md, research.md, contracts/, quickstart.md | 167544e6869594238f94e9061fd6d957aa52f499 | 96c5f2376eb85051157b83fb965530100b0aa0ee:167544e6869594238f94e9061fd6d957aa52f499 | CHANGES (5: F1, F2 MAJOR fixed; F3-F5 MINOR fixed) |
 | Spec + Plan | 3 | r2 fix diff (spec.md, research.md R5, contracts/tool-list.md, checklists) | 9353142399811f8e570745dcab3a83cc99197262 | 35caf67493f9d8c036ca77288d4c76309acff61a:9353142399811f8e570745dcab3a83cc99197262 | CHANGES (3: F1 MAJOR fixed (grep -w, no regex); F2, F3 MINOR fixed) |
 | Spec + Plan | 4 | r3 fix diff (research.md R5, contracts/tool-list.md, spec.md edge case, plan.md M1 tests) | 3651acdec90c0c48ef9876e93452f41660fa8996 | d1dc8160d26e56b8805177ad69375a4d1f06d9a0:3651acdec90c0c48ef9876e93452f41660fa8996 | CHANGES (1 MINOR: plan.md malformed-row claim fixed; FR-006 wording aligned; no round 5, single MINOR) |
+| Tasks | 1 | tasks.md, Milestones | dce4feeab1b22efbf9fbaa300a945ee5cae139ec | e451c472a5de62e8ad647f5ed7c9a75a57f9be7a:dce4feeab1b22efbf9fbaa300a945ee5cae139ec | pending (REVIEW-NEEDED, orchestrator) |
 
 ## Declined review findings
 
