@@ -87,7 +87,7 @@ Each milestone is one PR; a milestone's test is written first and is red on `mai
 
 ### M1: image tools (US2; FR-005, FR-006)
 
-- Test first: `scripts/tests/session-tool-list.test.sh` (drift, red on `main` because `jq`, `uptime` and others are not `session` rows); `scripts/tests/image-smoke.test.sh` gains a case where the stub image lacks `jq` and the smoke test must fail naming it; `image_binaries.rs` gets a case that a three-field row still parses.
+- Test first: `scripts/tests/session-tool-list.test.sh` (drift, red on `main` because `jq`, `uptime` and others are not `session` rows); `scripts/tests/image-smoke.test.sh` gains a case where the stub image lacks `jq` and the smoke test must fail naming it; `image_binaries.rs` gets a case that a three-field row still parses; one more test line across the readers (`session-tool-list.test.sh`, `image_binaries.rs`, `preflight.test.sh`) feeds a blank row, a comment-only row and a malformed `session` field (misspelt, or in the wrong position) and expects each to be skipped or rejected, never read as a tool.
 - Change: `image-binaries.list` rows `jq daemon session`, `python3 daemon session`, `mise daemon session`, `uptime daemon session`, `cargo host session # through mise`, and `git`/`gh` gain `session`; header reworded (spec FR-006). `Dockerfile.orchestrator` installs `jq python3 procps` and the C toolchain mise's Rust needs, and `mise` from the shared pin.
 - E2E: `scripts/image-smoke.sh` on the built `daemon` target (CI's existing image job), and the probe's existing `kx` block gains `kx uptime`, `kx jq --version`, `kx mise --version` so the kind stack proves the same.
 - Docs: `docs/user-guide/kubernetes-daemons.md`.

@@ -86,7 +86,7 @@ A session's `gh` is authenticated with its project's token, and `create_worktree
 - Identity edge cases (empty values, quotes, repository config, resume, concurrency, remote hosts): moved to #2248.
 - Image on a non-amd64 architecture: the added tools install for it or the image build fails, never a silent gap (FR-006).
 - Blank or comment-only row in `scripts/image-binaries.list`: skipped by every reader (smoke test, `image_binaries.rs`, preflight, drift test); a malformed `session` field fails the drift test.
-- Tool on `PATH` but not executable (or failing `--version`): the preflight reports it missing like an absent tool; the smoke test fails the image build.
+- Tool on `PATH` but not executable: the preflight reports it missing like an absent tool (it uses `command -v` only); the smoke test also fails the image build on a failing `--version`.
 - Concurrent sessions in one image: the installed tools are read-only image content shared by all of them, no per-session state (Principle II).
 - Browser differences (Principle VI): none; this feature has no web client surface.
 
