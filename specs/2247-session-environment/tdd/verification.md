@@ -8,7 +8,7 @@ mutation: deliberate mutants only (3 sampled, 3 killed); cargo-mutants not insta
 
 # TDD verification: #2247 session-environment
 
-**Verdict: PASS_WITH_GAPS.** Every test the tasks name exists, runs green and was red on its base; the gaps are that the audit ran inline in the session that owns the unit (not forked, `claude -p` is not signed in), there is no `tdd/test-list.md` or cycle log, and mutation testing covered only a sample.
+**Verdict: PASS_WITH_GAPS.** Every test the tasks name exists and runs green, and the tasks mark them red on their base (LIKELY, no cycle log); the gaps are that the audit ran inline in the session that owns the unit (not forked, `claude -p` is not signed in), there is no `tdd/test-list.md` or cycle log, and mutation testing covered only a sample.
 
 ## Evidence
 
@@ -36,7 +36,7 @@ None HIGH or MEDIUM. LOW: no `tdd/test-list.md`; behaviours are traced by tasks.
 
 ## Traceability
 
-FR for the image toolchain (US2): T001-T003, T006a, T008 (kind e2e image smoke and probe `kx` checks, green on CI for #2254). FR for the missing-tool message (US3): T009-T009b, T011 (daemon-0 preflight probe step, kind CI on #2257). Is it covered by e2e? Yes: M1 by the kind e2e (`image-smoke.sh` on the daemon target, probe `kx uptime/jq/mise` checks); M2 by the daemon-0 `preflight.sh` step in `local-stack-session-probe.sh`. Moved or out of scope: git identity is #2248; `gh` token and issue reads are epic #2126.
+FR for the image toolchain (US2): T001-T003, T006a, T008 (kind e2e image smoke and probe `kx` checks, green on CI for #2254). FR for the missing-tool message (US3): T009-T009b, T011 (daemon-0 preflight probe step, green on CI for #2257). Is it covered by e2e? Yes: M1 by the kind e2e (`image-smoke.sh` on the daemon target, probe `kx uptime/jq/mise` checks), green on #2254; M2 by the daemon-0 `preflight.sh` step in `local-stack-session-probe.sh`, kind e2e green on #2257. Moved or out of scope: git identity is #2248; `gh` token and issue reads are epic #2126.
 
 ## What was not audited
 
