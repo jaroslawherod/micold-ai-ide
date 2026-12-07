@@ -1,0 +1,52 @@
+# Autopilot ledger — #1951 local-mode
+
+Kept by the `speckit-autopilot` skill. Records what this flow owns and how far it got. `resume`
+finds this file by its **Worktree branch** line. Keep it true.
+
+- **Input**: `/speckit-autopilot #1951` — feat: local mode. `micold-daemon orchestrator --serve-web` binds 127.0.0.1, serves the web bundle from the API's origin, prints a one-time access link, and exchanges it for an owner session cookie. A systemd user unit starts it on login. Stores on SQLite through #1948's traits. labels: flow:feature, effort:low
+- **Kind**: feature
+- **Effort**: low
+- **Supervised**: no
+- **Issue**: #1951
+- **Worktree branch**: feat/1951_triage-local-mode
+- **Started**: 2026-12-07
+- **Phase**: spec
+- **Next step**: review spec.md (round 1), then commit and push; next unit clarify.
+
+## Pull requests
+
+| PR | Purpose | Status | Merge SHA |
+|---|---|---|---|
+
+## Milestones
+
+| ID | Tasks | Tier | Deliverable | PR | Status |
+|---|---|---|---|---|---|
+
+## Decisions
+
+| # | Phase | Question | Answer | By | Evidence |
+|---|---|---|---|---|---|
+| D1 | spec | What does #1951 own vs #1733 (open)? | #1951: --serve-web, loopback bind, same-origin bundle, one-time link, owner session, unit, SQLite. #1733: providers, invites, bootstrap code, token model, network bind rule. | agent-resolved | spec.md#context-and-ownership; #1733 body "local access link (#1951 serves it)" |
+
+## Review rounds
+
+| Review | Round | Scope | Head | Snapshot | Verdict |
+|---|---|---|---|---|---|
+
+## Declined review findings
+
+| Milestone | Review | Finding | Why declined |
+|---|---|---|---|
+
+## Handover
+
+None.
+
+## Open escalation
+
+None.
+
+## Follow-ups not done
+
+- #1733 (always-authenticated access) is still open; FR-012's marker decides whether #1951 waits for it.
