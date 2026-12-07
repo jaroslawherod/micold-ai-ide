@@ -1,11 +1,8 @@
 # Research: #2247 session environment
 
-## R1: Where the identity is applied
+## R1: Identity (moved)
 
-- **Decision**: store the four environment pairs in `DaemonState::task_session_env` (`begin_task`), beside the git credential environment. `passed_env_for` is documented as "the one place" a shell, structured session and setup script take it from, so no spawn site changes.
-- **Why**: the `WorkOrder` already carries `git_identity` (`work_order.rs:195`, built at 388 and 448) and the orchestrator re-hands the order on a resume (`directory.rs` ~1595), so restart and resume reuse the same path with no persistence.
-- **Rejected**: (a) `git config --local user.*` in the worktree: writes config, loses to a repo-level value only by ordering, breaks FR-002 and SC-004. (b) `GIT_CONFIG_COUNT`/`GIT_CONFIG_KEY_*`: config-level, so a repo-level value could still win and a mix is possible. (c) a global `~/.gitconfig` in a per-session HOME: the image HOME is shared by concurrent sessions (Principle II).
-- **To confirm in the first task**: that app `SessionCreate`, MCP `create_session` and work-order sessions all reach `begin_task` in orchestrator mode; a daemon that does not take work orders (`takes_work_orders` false, the "older daemon" branch) gets no identity. If the audit shows a route that does not, the plan adds the identity to that route; an older daemon is documented as out of scope.
+The identity routes research moved to #2248 (D3).
 
 ## R2: `cargo`: image or `mise`
 
@@ -25,11 +22,12 @@
 - **Decision**: third field `session` on `scripts/image-binaries.list`; readers take fields by position and ignore extras (`image-smoke.sh` reads `binary image _`, `image_binaries.rs` the first word), so no reader breaks. The preflight selects `session` rows.
 - **Rejected**: a new `scripts/session-tools.list` (spec FR-006 forbids a second file).
 
-## R5: Identity check in the preflight
+## R5: Drift test extraction
 
-- **Decision**: `git -c user.useConfigOnly=true var GIT_AUTHOR_IDENT`: honours `GIT_AUTHOR_*`, `user.*` and refuses the auto-detected `user@host`. Exits non-zero with no identity, so no parsing.
-- **Rejected**: `git config user.email` (ignores the environment, today's bug); checking the variables by hand (misses `user.name` plus `EMAIL` combinations git accepts).
+- **Decision**: `scripts/tests/session-tool-list.test.sh` checks, for every `scripts/autopilot/*.sh`, each name of a fixed set (`git gh jq python3 mise cargo uptime timeout shellcheck rust-analyzer`) with `grep -qwE` on non-comment lines; a name a script calls must be a `session` row or on the test's allow-list. The allow-list holds `timeout` (coreutils, base image) and `shellcheck` (one script, optional lint), each with its reason on the line. Coreutils and POSIX tools the scripts also call (`awk sed grep tr paste wc sort nproc`) and host-only `sysctl vm_stat` are not in the fixed set, so they are excused by construction; the test header says so. Reverse direction: every `session` row appears in at least one script or in `preflight.sh`'s own set (`git`, `gh`).
+- **Why**: the survey found `supervisor.sh` calling `awk sed grep tr paste wc sort nproc sysctl vm_stat` as well, `jq` in 12 scripts, `timeout` in 3 and `shellcheck` in 1; a list of "every command word" would be noise, a fixed set of tools an image must add is the real drift risk.
+- **Rejected**: parsing every command word of every script (false positives, no signal).
 
-## R6: Where "no identity" is reported (clarification Q1)
+## R6: Preflight missing-tool message
 
-- **Decision**: one `tracing::warn!` naming the project plus the same line in the order's acknowledgement, once per order. The ack text field is confirmed in the first M1 task; if `OperationResult::Ack` carries none, the existing daemon notice message pattern (`env_notice.rs`) is used instead and the plan records it in the task.
+- **Decision**: `preflight.sh` takes `session` rows from the list, keeps a hint table (needed-by text and install hint) keyed by tool name, and prints one `  - missing tool <t>: ...` line each. A row without a hint-table entry gets a generic hint, and the drift test fails when one lacks an entry.

@@ -6,5 +6,6 @@
 
 - `image`: `daemon` (installed in `Dockerfile.orchestrator --target daemon`, run with `--version` by `image-smoke.sh`) or `host` (not in an image).
 - `session`: the preflight requires it and `scripts/autopilot/*.sh` call it.
-- Readers: `image-smoke.sh` (`binary image _`), `image_binaries.rs` (first word), `preflight.sh` (the `session` rows), `preflight-tool-list.test.sh` (drift: every tool name in `preflight.sh` and `supervisor.sh` calls is a `session` row, and the reverse).
+- Readers: `image-smoke.sh` (`binary image _`), `image_binaries.rs` (first word), `preflight.sh` (the `session` rows), `session-tool-list.test.sh` (drift).
+- Drift extraction (research R5): fixed set `git gh jq python3 mise cargo uptime timeout shellcheck rust-analyzer`; each one a `scripts/autopilot/*.sh` calls (`grep -wE` on non-comment lines) is a `session` row or on the test's allow-list with a reason (`timeout`, `shellcheck`); coreutils/POSIX tools and `sysctl vm_stat` are outside the set, stated in the test header; the reverse direction checks every `session` row is called somewhere.
 - New rows: `jq`, `python3`, `mise`, `uptime` as `daemon session`; `cargo` as `host session` (through `mise`); `git`, `gh` gain `session`.
