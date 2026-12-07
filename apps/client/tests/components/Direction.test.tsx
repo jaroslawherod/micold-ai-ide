@@ -1,7 +1,7 @@
 // 2232 T025 (FR-008): the components that mirror for a right-to-left page read `isRtl()` at render,
 // since react-native-web leaves `I18nManager.isRTL` false.
 import React from "react";
-import { StyleSheet } from "react-native";
+import { Animated, StyleSheet } from "react-native";
 import { Text } from "react-native-paper";
 import { act, fireEvent, screen } from "@testing-library/react-native";
 import { IconAction } from "../../src/components/IconAction";
@@ -35,6 +35,9 @@ describe("direction-aware components", () => {
 
   const drawer = async (rtl: boolean) => {
     setRtl(rtl);
+    // Hold the slide at its first frame: the value otherwise moves with the animation's frames,
+    // which made this test depend on the runner's speed (seen red in #2249's CI).
+    const timing = jest.spyOn(Animated, "timing").mockReturnValue({ start: jest.fn(), stop: jest.fn(), reset: jest.fn() });
     const { view } = renderWithApi(
       <ModalDrawer open onClose={jest.fn()} returnFocusTo={{ current: null }} label="Navigation">
         <Text>inside</Text>
@@ -42,13 +45,14 @@ describe("direction-aware components", () => {
     );
     await view;
     const t = (flat(screen.getByTestId("modal-drawer"))!.transform as Array<{ translateX: unknown }>)[0]!;
-    return JSON.stringify(t.translateX);
+    timing.mockRestore();
+    return t.translateX as number;
   };
   it("ModalDrawer slides in from the right under RTL", async () => {
-    expect(await drawer(true)).toContain("1");
+    expect(await drawer(true)).toBeGreaterThan(0);
   });
   it("ModalDrawer slides in from the left otherwise", async () => {
-    expect(await drawer(false)).toContain("-");
+    expect(await drawer(false)).toBeLessThan(0);
   });
 
   const rail = async (rtl: boolean) => {
