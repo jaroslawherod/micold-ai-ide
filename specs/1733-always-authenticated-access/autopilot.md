@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1733
 - **Worktree branch**: claude/project-thread-b73l5q
 - **Started**: 2026-12-07
-- **Phase**: clarify
-- **Next step**: plan unit
+- **Phase**: plan
+- **Next step**: plan review round 1 (orchestrator runs it), then tasks unit
 
 ## Pull requests
 
