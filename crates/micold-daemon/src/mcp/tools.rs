@@ -1252,7 +1252,8 @@ async fn create_derived_worktree(
     };
     check_policy(&who, &Operation::CreateWorktree(request.clone()))?;
 
-    let (naming, details) = resolve_naming(state, &project.path, &repo, &request).await?;
+    let from = caller_cwd(&project, caller);
+    let (naming, details) = resolve_naming(state, &project, &from, &repo, &request).await?;
     let names = naming::derive(&naming).map_err(|e| OpError::invalid_input(e.to_string()))?;
     let checked = names.branch.clone();
     let probe_repo = repo.clone();
@@ -1303,6 +1304,7 @@ async fn create_derived_worktree(
         &who,
         &scope,
         &project.path,
+        &from,
         names.clone(),
         CreateMode::NewBranch,
         request.start(),
@@ -1398,7 +1400,8 @@ impl PendingDetails {
 /// check.
 async fn resolve_naming(
     state: &Arc<DaemonState>,
-    project: &Path,
+    project: &ProjectSnapshot,
+    from: &Path,
     repo: &Path,
     request: &CreateWorktreeRequest,
 ) -> Result<(naming::WorktreeNaming, Option<PendingDetails>), OpError> {
@@ -1436,9 +1439,18 @@ async fn resolve_naming(
     })
     .await?;
 
-    let (st, project) = (Arc::clone(state), project.to_path_buf());
-    let (lookup, mapping) =
-        blocking(move || Ok((st.issue_lookup(&project), st.label_mapping()))).await?;
+    // BUG-2222: read with the project token of the caller's location, when it holds one.
+    let identity = project.identity.as_str().to_owned();
+    let (st, project, from) = (Arc::clone(state), project.path.clone(), from.to_path_buf());
+    let (lookup, mapping, tasked) = blocking(move || {
+        let tasked = st.task_at(&from).is_some();
+        Ok((
+            st.issue_lookup_at(&project, &from),
+            st.label_mapping(),
+            tasked,
+        ))
+    })
+    .await?;
     // The details are read beside the lookup and the create, and awaited last (837 FR-011).
     let details = lookup.as_ref().map(|lookup| {
         PendingDetails::start(
@@ -1458,6 +1470,20 @@ async fn resolve_naming(
     .await?;
     let issue = result.map_err(|e| {
         let message = e.message(&github, number);
+        // An orchestrator's daemon has no GitHub sign-in of its own: the project's token is
+        // handed to the task of its caller's location, and none reached it (BUG-2222). A caller
+        // with no task was handed nothing, and gets `gh`'s own words (review A nit 10).
+        if tasked
+            && matches!(
+                e,
+                IssueLookupError::Load(IssueLoadError::NotSignedIn | IssueLoadError::ToolMissing)
+            )
+        {
+            return OpError::service_error(format!(
+                "Couldn't read issues: no GitHub token reached this session for project \
+                 {identity}; map a token to the project in the orchestrator's settings"
+            ));
+        }
         match e {
             IssueLookupError::NotOpenIssue { .. } => OpError::invalid_input(message),
             IssueLookupError::Load(_) => OpError::service_error(message),
@@ -1559,6 +1585,7 @@ async fn create_literal_worktree(
         &who,
         &scope,
         &project.path,
+        &caller_cwd(&project, caller),
         names,
         mode,
         start.as_ref(),
@@ -1583,12 +1610,18 @@ async fn create_with_optional_session(
     who: &Caller,
     scope: &Scope,
     project: &Path,
+    from: &Path,
     names: DerivedNames,
     mode: CreateMode,
     start: Option<&StartSession>,
     parent: Option<&ParentChoice>,
     asked: tokio::time::Instant,
 ) -> Result<Option<Value>, OpError> {
+    let _shared = SharedTask::new(
+        state,
+        from,
+        crate::work_orders::location_cwd(project, &names.dir_name),
+    );
     let Some(start) = start else {
         let dir_name = names.dir_name.clone();
         let setup = ops::create_worktree(state, project.to_path_buf(), names, mode, None)
@@ -1884,7 +1917,7 @@ async fn start_session(
 ) -> Result<Value, OpError> {
     let session = SessionId::from_uuid(target.0);
     let st = Arc::clone(state);
-    let (who, lifecycle) = blocking(move || {
+    let (who, lifecycle, (from, cwd)) = blocking(move || {
         let (who, project) = resolve_caller(&st, caller)?;
         let summary = project
             .sessions
@@ -1894,7 +1927,13 @@ async fn start_session(
                 OpError::not_found(format!("no session {} in this project", session.0))
             })?;
         scope_of(&st, &project, caller).session(summary)?;
-        Ok((who, summary.lifecycle.clone()))
+        let dir = summary.worktree_dir.as_deref().unwrap_or("");
+        let cwd = crate::work_orders::location_cwd(&project.path, dir);
+        Ok((
+            who,
+            summary.lifecycle.clone(),
+            (caller_cwd(&project, caller), cwd),
+        ))
     })
     .await?;
     check_policy(
@@ -1918,6 +1957,7 @@ async fn start_session(
         // window sees it `Starting` while the start runs.
         state.begin_start(session);
         state.broadcast_catalog();
+        let _shared = SharedTask::new(state, &from, cwd);
         let started = ops::start_session(state, session, LaunchMode::Resume, additional)
             .await
             .unwrap_or(false);
@@ -2357,6 +2397,7 @@ async fn create_session(
         .find(|wt| wt.dir_name == dir)
         .and_then(|wt| wt.branch.clone())
         .unwrap_or_default();
+    let _shared = SharedTask::new(state, &caller_cwd(&project, caller), cwd.clone());
     let prompt = first_prompt_for(state, &project.path, &dir, &branch, prompt).await;
     let prompt_given = prompt.is_some();
     let first = prompt.as_deref().map(|text| ops::FirstPrompt {
@@ -2549,6 +2590,44 @@ fn create_failure(scope: &Scope, failure: ops::CreateFailure) -> OpError {
         }
         ops::CreateFailure::Task(e) => {
             OpError::service_error(format!("the worktree create failed: {e}"))
+        }
+    }
+}
+
+/// The working directory of `caller`, a session of `project`, or the project's root if it is gone.
+fn caller_cwd(project: &ProjectSnapshot, caller: SessionId) -> PathBuf {
+    project
+        .sessions
+        .iter()
+        .find(|s| s.id == caller)
+        .map_or_else(
+            || project.path.clone(),
+            |s| {
+                crate::work_orders::location_cwd(
+                    &project.path,
+                    s.worktree_dir.as_deref().unwrap_or(""),
+                )
+            },
+        )
+}
+
+/// BUG-2222: the caller's location task, shared with `cwd` for the session a call starts there
+/// ([`DaemonState::share_location_task`]); dropped once the start is done, which ends the wait it
+/// set, and only one it set (review A F3).
+struct SharedTask(Arc<DaemonState>, Option<PathBuf>);
+
+impl SharedTask {
+    fn new(state: &Arc<DaemonState>, from: &Path, cwd: PathBuf) -> Self {
+        let waits = state.share_location_task(from, &cwd);
+        Self(Arc::clone(state), waits.then_some(cwd))
+    }
+}
+
+impl Drop for SharedTask {
+    fn drop(&mut self) {
+        if let Some(cwd) = &self.1 {
+            self.0
+                .location_create_settled(crate::state::AGENT_CLIENT, cwd);
         }
     }
 }

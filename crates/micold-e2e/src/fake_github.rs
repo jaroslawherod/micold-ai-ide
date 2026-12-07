@@ -578,6 +578,10 @@ fn graphql(body: &[u8]) -> Reply {
         json!({"repository":{"issues":{"totalCount":2,
             "pageInfo":{"hasNextPage":false,"endCursor":null},
             "nodes":[issue(12, "Login fails"), issue(7, "Slow start")]}}})
+    } else if text.contains("issue(number") && query["variables"]["n"] == 7 {
+        // Open, so a worktree can be created from it (BUG-2222); any other number is #12, closed.
+        json!({"repository":{"issue":{"number":7,"title":"Slow start","state":"OPEN",
+            "labels":{"nodes":[{"name":"bug"}]},"bodyText":""}}})
     } else if text.contains("issue(number") {
         json!({"repository":{"issue":{"number":12,"title":"Login fails","state":"CLOSED",
             "labels":{"nodes":[]},"bodyText":""}}})

@@ -8,7 +8,8 @@
 # the same worktree that pushes, and the assertions on the fake GitHub's record of the push (branch,
 # commit, token) and on the worktree (clean, ahead 0). BUG-2216: daemon-0 is restarted and the structured
 # session prompted again; a refused prompt fails the probe. BUG-2222: the resumed session's own gh and
-# git must still get the project's token. The probe stops there (MICOLD_PROBE_STOP_AFTER).
+# git must still get the project's token, and so must a session an agent starts over the daemon's MCP
+# tools, whose issue read must carry it. The probe stops there (MICOLD_PROBE_STOP_AFTER).
 
 set -uo pipefail
 ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
@@ -24,11 +25,22 @@ cat >"$tmp/bin/kubectl" <<'STUB'
 #!/usr/bin/env bash
 echo "$*" >>"$STUB_LOG"
 T=fake-good-probe-push-token
+MCP_REPLY='{"jsonrpc":"2.0","id":1,"result":{"isError":false,"structuredContent":{"branch":"fix/7_slow-start","directory":"fix-7_slow-start","session":"m1"}}}'
+MCP_REQUESTS='[{"method":"POST","path":"/graphql","authorization":"Bearer '"$T"'"}]'
 case "$*" in
   # BUG-2222: the structured session's own gh and git credential, before the restart ("no" = no) and
   # from the resumed CLI ("yes" = no); STUB_RESUMED_GH / STUB_RESUMED_GIT replace the resumed ones.
   *"-- bash -c"*stream-json*'"yes" = no'*) printf 'gh=%s\ngit=%s\n' "${STUB_RESUMED_GH-$T}" "${STUB_RESUMED_GIT-$T}" ;;
   *"-- bash -c"*stream-json*) printf 'gh=%s\ngit=%s\n' "$T" "$T" ;;
+  # BUG-2222: the agent's MCP create_worktree from issue #7 and the session it started (s2 is the
+  # agent); STUB_MCP_* replace the tool's reply, the fake GitHub's log and the session's credentials.
+  *"grep -h -F 's2.json'"*) echo /data/mcp/s2.json ;;
+  *"-- node -e"*) printf '%s' "${STUB_MCP_REPLY-$MCP_REPLY}" ;;
+  # The fake GitHub's log before the MCP call (STUB_MCP_REQUESTS_BEFORE, none by default), then after.
+  *"get --raw"*"/__requests")
+    if [ -e "$STUB_LOG.requests" ]; then printf '%s\n' "${STUB_MCP_REQUESTS-$MCP_REQUESTS}"
+    else : >"$STUB_LOG.requests"; printf '%s\n' "${STUB_MCP_REQUESTS_BEFORE-[]}"; fi ;;
+  *"-- bash -c"*MICOLD_*) printf 'gh=%s\ngit=%s\n' "${STUB_MCP_GH-$T}" "${STUB_MCP_GIT-$T}" ;;
   *" claude --version"*) [ -z "${STUB_NO_CLAUDE:-}" ] && echo "2.1.337 (Claude Code)" || { echo 'exec: "claude": executable file not found in $PATH' >&2; exit 1; } ;;
   # #2247: the session tools of the image; STUB_NO_UPTIME / STUB_NO_JQ / STUB_NO_MISE make one fail.
   *"-- uptime") [ -z "${STUB_NO_UPTIME:-}" ] && echo " 10:00:00 up 1 day, load average: 0.00" || { echo 'exec: "uptime": executable file not found in $PATH' >&2; exit 1; } ;;
@@ -141,14 +153,14 @@ flow() {
   p="$(port)"
   local scenario=(STUB_HEAD="$GOOD_HEAD" STUB_PUSHES="$GOOD_PUSH" STUB_REAL_TEXT="$REAL" "$@")
   env "${scenario[@]}" node "$tmp/api.mjs" "$p" >/dev/null 2>&1 & pids+=($!); sleep 0.5
-  : >"$tmp/log"
+  : >"$tmp/log"; rm -f "$tmp/log.requests"
   if env PATH="$tmp/bin:$PATH" STUB_LOG="$tmp/log" "${scenario[@]}" \
       MICOLD_LOCAL_API_PORT="$p" MICOLD_PROBE_TIMEOUT=3 MICOLD_PROBE_STOP_AFTER=push "$PROBE" >"$tmp/o" 2>&1; then
     [ "$want" = ok ] && pass "$name" || fail "$name: passed, wanted: $want"
   elif [ "$want" != ok ] && grep -qF -- "$want" "$tmp/o"; then pass "$name"
   else fail "$name: $(tail -n 3 "$tmp/o")"; fi
 }
-run() { env PATH="$tmp/bin:$PATH" STUB_LOG="$tmp/log" "$@" "$PROBE" >"$tmp/o" 2>&1; }
+run() { rm -f "$tmp/log.requests"; env PATH="$tmp/bin:$PATH" STUB_LOG="$tmp/log" "$@" "$PROBE" >"$tmp/o" 2>&1; }
 
 : >"$tmp/log"
 if run STUB_NO_CLAUDE=1; then fail "passed without Claude Code"
@@ -193,6 +205,12 @@ flow "fails when a failed start carries no reason (#2205)" "a failed start carri
 flow "fails when a prompt after the daemon restart is refused (BUG-2216)" "a prompt to a session from before the daemon restart was refused" STUB_PROMPT_REFUSED=1
 flow "fails when the resumed session's gh is not authenticated (BUG-2222)" "after the daemon restart, the session's gh is not authenticated" STUB_RESUMED_GH="no oauth token found for github.com"
 flow "fails when the resumed session's git gets no credential (BUG-2222)" "after the daemon restart, the session's git credential is not the project's token" STUB_RESUMED_GIT=
+flow "fails when an agent's MCP create_worktree fails (BUG-2222)" "the MCP create_worktree failed" STUB_MCP_REPLY='{"jsonrpc":"2.0","id":1,"result":{"isError":true,"structuredContent":{"error":{"message":"Couldn'"'"'t read issues: you'"'"'re not signed in to GitHub"}}}}'
+flow "fails when the worktree is not named from issue #7 (BUG-2222)" "the worktree from issue #7 is on" STUB_MCP_REPLY='{"jsonrpc":"2.0","id":1,"result":{"isError":false,"structuredContent":{"branch":"fix/7","directory":"fix-7"}}}'
+flow "fails when the issue was not read with the project's token (BUG-2222)" "the issue was not read from GitHub with the project's token" STUB_MCP_REQUESTS='[{"method":"POST","path":"/graphql","authorization":""}]'
+flow "fails when only a read before the MCP call carried the token (BUG-2222)" "the issue was not read from GitHub with the project's token" STUB_MCP_REQUESTS_BEFORE='[{"method":"POST","path":"/graphql","authorization":"Bearer fake-good-probe-push-token"}]' STUB_MCP_REQUESTS='[{"method":"POST","path":"/graphql","authorization":"Bearer fake-good-probe-push-token"}]'
+flow "fails when an agent-made session's gh is not authenticated (BUG-2222)" "in a session an agent started over MCP, the session's gh is not authenticated" STUB_MCP_GH="no oauth token found for github.com"
+flow "fails when an agent-made session's git gets no credential (BUG-2222)" "in a session an agent started over MCP, the session's git credential is not the project's token" STUB_MCP_GIT=
 grep -q "daemon-0 -- sh -eu -c kill 1" "$tmp/log" && pass "restarts daemon-0 before prompting again (BUG-2216)" || fail "restart: $(cat "$tmp/log")"
 flow "fails when the real claude does not start" "the session did not start claude" STUB_REAL_TEXT=$'bash: claude: command not found\r\n'
 flow "fails when the real claude never draws its own screen" "Claude Code's own screen in the terminal did not happen" STUB_REAL_TEXT=$'loading\r\n'

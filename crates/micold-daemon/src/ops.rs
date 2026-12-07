@@ -634,13 +634,17 @@ pub async fn prompt_facts(
         return facts;
     }
     let (st, project) = (Arc::clone(state), project.to_path_buf());
+    let cwd = crate::work_orders::location_cwd(&project, dir_name);
     let read = tokio::task::spawn_blocking(move || {
         let raw = GitCli::new().remote_list(&project).ok()?;
         let repo = match choose_remote(&st.resolve_ssh_aliases(parse_remote_list(&raw))) {
             RemoteChoice::Github { repo, .. } => repo,
             RemoteChoice::NoGithubRemote => return None,
         };
-        st.issue_lookup(&project)?.read_issue(&repo, number).ok()
+        // With the project token of the worktree's task, when one is held there (BUG-2222).
+        st.issue_lookup_at(&project, &cwd)?
+            .read_issue(&repo, number)
+            .ok()
     });
     if let Ok(Ok(Some(snapshot))) = tokio::time::timeout(state.prompt_lookup_bound(), read).await {
         facts.issue_title = snapshot.title;

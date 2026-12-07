@@ -2,7 +2,8 @@
 # #2115, #2126): the daemon finds a stand-in `claude` first on PATH (/tmp/fake-bin, an emptyDir the
 # black-box probe fills), git clones `https://github.com/<owner>/<repo>` from the fake GitHub
 # (deploy/e2e/fake-github.yaml, Service fake-github:8080) over HTTP, so the credential helper runs and the
-# fake logs which token each clone used, and the orchestrator reads GitHub's API from it too. The
+# fake logs which token each clone used, and the orchestrator (and a daemon reading an issue with a
+# project's token) reads GitHub's API from it too. The
 # daemon isolates its clones from git's config files, so the rewrite is set through
 # GIT_CONFIG_COUNT, which it leaves alone.
 orchestrator:
@@ -11,6 +12,10 @@ orchestrator:
       value: http://fake-github:8080
 daemons:
   env:
+    # BUG-2222: an agent's `create_worktree` from an issue reads it with the project's token, as the
+    # orchestrator reads GitHub.
+    - name: MICOLD_GITHUB_API_URL
+      value: http://fake-github:8080
     - name: PATH
       value: /tmp/fake-bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
     - name: GIT_CONFIG_COUNT

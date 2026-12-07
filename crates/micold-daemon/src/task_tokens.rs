@@ -309,6 +309,11 @@ impl TaskTokens {
         rows
     }
 
+    /// The project `task` holds a token for (or holds none for), when it is held.
+    pub fn project_of(&self, task: &TaskId) -> Option<String> {
+        locked(&self.holdings).get(task).map(|h| h.project.clone())
+    }
+
     /// The environment of `task`'s holding, when it has one.
     pub fn env_of(&self, task: &TaskId) -> Option<TaskEnv> {
         locked(&self.holdings).get(task).map(|h| TaskEnv {

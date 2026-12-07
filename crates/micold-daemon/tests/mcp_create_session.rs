@@ -1390,3 +1390,239 @@ async fn a_no_parent_create_with_a_session_survives_a_failed_link_write() {
     .await
     .unwrap_or_else(|e| panic!("create failed: {e:?}"));
 }
+
+/// BUG-2222: the project token a work order holds for a location's sessions (#2126 M6).
+mod project_token {
+    use super::*;
+    use micold_core::scoped_credential::SecretToken;
+    use micold_core::work_order::{HandedToken, TaskId};
+    use micold_daemon::task_tokens::TASK_SOCK_ENV;
+    use micold_daemon::work_orders::location_cwd;
+
+    impl Sandbox {
+        /// The orchestrator's `location` order for worktree `dir`: the project's token (`None`: the
+        /// project has none mapped), as a create or a prompt from the web client holds it.
+        fn hold_token(&self, dir: &str, token: Option<&str>) -> TaskId {
+            self.hold_token_of(dir, "remote:github.com/o/r", token)
+        }
+
+        /// [`Self::hold_token`] for a task of `project`.
+        fn hold_token_of(&self, dir: &str, project: &str, token: Option<&str>) -> TaskId {
+            let task = TaskId::for_location(&format!("p#{dir}"));
+            let handed = token.map(|v| HandedToken::new("probe", SecretToken::new(v)));
+            let cwd = location_cwd(self.project.path(), dir);
+            self.state
+                .begin_location_task(99, &task, project, handed.as_ref(), &[], &[], &cwd)
+                .unwrap();
+            task
+        }
+
+        /// The token a session in worktree `dir` gets: what the task socket in its environment
+        /// serves (its `gh` shim and git credential helper ask it), `None` with no socket.
+        fn token_in(&self, dir: &str) -> Option<String> {
+            let env = self
+                .state
+                .shell_env_for(&location_cwd(self.project.path(), dir));
+            let sock = env.into_iter().find(|(k, _)| k == TASK_SOCK_ENV)?.1;
+            Some(match micold_daemon::task_tokens::ask(Path::new(&sock)) {
+                Ok(token) => token.expose().to_owned(),
+                Err(why) => format!("refused: {why}"),
+            })
+        }
+    }
+
+    /// The fake GitHub serving the project's issues, with the project's remote pointing at it.
+    fn on_fake_github(s: &Sandbox) -> (tempfile::TempDir, micold_e2e::fake_github::Running) {
+        git(
+            s.project.path(),
+            &[
+                "remote",
+                "add",
+                "origin",
+                "https://github.com/octo/repo.git",
+            ],
+        );
+        let repos = tempfile::tempdir().unwrap();
+        let fake = micold_e2e::fake_github::start(repos.path(), false);
+        s.state.set_github_api(fake.base.clone());
+        (repos, fake)
+    }
+
+    /// A session an agent starts with `create_session`, or with `create_worktree` together with
+    /// its worktree, gets the project's token its own location holds: before the fix it got
+    /// none, so its `gh` was signed out and its git had no credential.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_session_an_agent_starts_gets_the_project_token_of_the_agents_location() {
+        let _guard = ENV.lock().await;
+        let s = Sandbox::new().await;
+        s.hold_token("caller", Some("fake-good-agent"));
+        s.ok(json!({"worktree": "b", "ai_cli": "claude_code"}))
+            .await;
+        assert_eq!(s.token_in("b").as_deref(), Some("fake-good-agent"));
+        let row = s
+            .call(
+                "create_worktree",
+                json!({"branch": "feat-t", "ai_cli": "claude_code"}),
+            )
+            .await;
+        assert_eq!(row["isError"], json!(false), "{row}");
+        assert_eq!(s.token_in("feat-t").as_deref(), Some("fake-good-agent"));
+    }
+
+    /// The token is the caller's own location's, never one held for another location.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_token_held_only_for_another_location_does_not_reach_an_agents_session() {
+        let _guard = ENV.lock().await;
+        let s = Sandbox::new().await;
+        s.hold_token("seeded", Some("fake-good-other"));
+        s.ok(json!({"worktree": "b", "ai_cli": "claude_code"}))
+            .await;
+        assert_eq!(s.token_in("b"), None);
+    }
+
+    /// `create_worktree` with `github_issue` reads the issue with the caller's project token,
+    /// not with the daemon's own `gh` (signed out on an orchestrator's daemon).
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn the_github_issue_read_uses_the_project_token_of_the_agents_location() {
+        let _guard = ENV.lock().await;
+        let s = Sandbox::new().await;
+        let (_repos, fake) = on_fake_github(&s);
+        s.hold_token("caller", Some("fake-good-issue"));
+        let row = s
+            .call("create_worktree", json!({"github_issue": 7, "type": "fix"}))
+            .await;
+        assert_eq!(row["isError"], json!(false), "{row}");
+        assert_eq!(
+            row["structuredContent"]["branch"], "fix/7_slow-start",
+            "{row}"
+        );
+        let reads: Vec<String> = fake
+            .requests()
+            .into_iter()
+            .filter(|r| r.path == "/graphql")
+            .map(|r| r.authorization)
+            .collect();
+        assert!(!reads.is_empty(), "the issue was not read from GitHub");
+        assert!(
+            reads.iter().all(|a| a == "Bearer fake-good-issue"),
+            "read with another credential: {reads:?}"
+        );
+    }
+
+    /// Review A F4: a location whose project has no token mapped reads with the daemon's own
+    /// `gh`, as before the fix; signed out, as on an orchestrator's daemon, the message names the
+    /// project and says to map a token.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn an_issue_read_with_no_project_token_falls_back_to_the_daemons_gh() {
+        let _guard = ENV.lock().await;
+        let s = Sandbox::new().await;
+        let (_repos, fake) = on_fake_github(&s);
+        let asked = signed_out_gh(&s);
+        s.hold_token("caller", None);
+        let row = s
+            .call("create_worktree", json!({"github_issue": 7, "type": "fix"}))
+            .await;
+        assert_eq!(row["isError"], json!(true), "{row}");
+        assert!(asked.exists(), "the daemon's own gh was not asked: {row}");
+        assert!(
+            error_message(&row).contains(&format!("for project {}; map a token", identity(&s))),
+            "{row}"
+        );
+        assert!(
+            fake.requests().is_empty(),
+            "GitHub was asked without a token"
+        );
+    }
+
+    /// Review A F6: the token of a project that is not on github.com never goes to GitHub's API.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn the_token_of_a_project_off_github_com_is_not_sent_to_github() {
+        let _guard = ENV.lock().await;
+        let s = Sandbox::new().await;
+        let (_repos, fake) = on_fake_github(&s);
+        let _asked = signed_out_gh(&s);
+        s.hold_token_of(
+            "caller",
+            "remote:ghe.example.com/o/r",
+            Some("fake-good-ghe"),
+        );
+        let row = s
+            .call("create_worktree", json!({"github_issue": 7, "type": "fix"}))
+            .await;
+        assert!(
+            fake.requests()
+                .iter()
+                .all(|r| r.authorization != "Bearer fake-good-ghe"),
+            "the GHE token went to GitHub: {row}"
+        );
+    }
+}
+
+/// A signed-out `gh` as the daemon's own, as on an orchestrator's daemon since #2126 M6; the path
+/// returned exists once it was run.
+fn signed_out_gh(s: &Sandbox) -> PathBuf {
+    let asked = s.bin.path().join("gh.asked");
+    let gh = s.bin.path().join("gh");
+    std::fs::write(
+        &gh,
+        format!(
+            "#!/bin/sh\ntouch '{}'\necho 'To get started with GitHub CLI, please run:  gh auth login' >&2\nexit 4\n",
+            asked.display()
+        ),
+    )
+    .unwrap();
+    let mut mode = std::fs::metadata(&gh).unwrap().permissions();
+    std::os::unix::fs::PermissionsExt::set_mode(&mut mode, 0o755);
+    std::fs::set_permissions(&gh, mode).unwrap();
+    asked
+}
+
+/// The error message of a tool call's reply, empty when it has none.
+fn error_message(row: &serde_json::Value) -> &str {
+    row["structuredContent"]["error"]["message"]
+        .as_str()
+        .unwrap_or_default()
+}
+
+/// The identity of the sandbox's project.
+fn identity(s: &Sandbox) -> String {
+    s.state.catalog_snapshot().projects[0]
+        .identity
+        .as_str()
+        .to_owned()
+}
+
+/// Review A F10 (BUG-2222): a caller whose location holds no task was handed no token to miss, so
+/// even on an orchestrator's daemon it gets `gh`'s own words.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_linked_daemon_keeps_gh_s_own_message_for_a_caller_with_no_task() {
+    let _guard = ENV.lock().await;
+    let s = Sandbox::new().await;
+    git(
+        s.project.path(),
+        &[
+            "remote",
+            "add",
+            "origin",
+            "https://github.com/octo/repo.git",
+        ],
+    );
+    signed_out_gh(&s);
+    let text = "schema = 1\n[daemon]\nname = \"d\"\nkind = \"host\"\n\n[orchestrator_link]\nenabled = true\n";
+    let config = micold_core::daemon_config::parse(text, "test.toml").expect("a valid config");
+    s.state
+        .set_config(Arc::new(micold_daemon::config_watch::ConfigRuntime::new(
+            micold_daemon::config_load::LoadedFile {
+                path: PathBuf::from("test.toml"),
+                config,
+                hash: "x".to_string(),
+                warnings: Vec::new(),
+            },
+        )));
+    let row = s
+        .call("create_worktree", json!({"github_issue": 7, "type": "fix"}))
+        .await;
+    let message = error_message(&row);
+    assert!(message.contains("gh auth login"), "{row}");
+    assert!(!message.contains("no GitHub token reached"), "{row}");
+}
