@@ -79,7 +79,11 @@ if have git; then
     esac
     add "$msg"
   fi
-  [ -n "$(git config user.email 2>/dev/null)" ] || add "git config user.email is not set"
+  # user.useConfigOnly needs both; the daemon names where the identity comes from (#2248).
+  hint=""
+  [ -z "${MICOLD_GIT_IDENTITY_MISSING:-}" ] || hint=": ${MICOLD_GIT_IDENTITY_MISSING}"
+  [ -n "$(git config user.name 2>/dev/null)" ] || add "git config user.name is not set${hint}"
+  [ -n "$(git config user.email 2>/dev/null)" ] || add "git config user.email is not set${hint}"
 fi
 
 if have gh; then

@@ -219,6 +219,8 @@ pub trait EnvTarget {
     /// The command's own value of `key`, if it carries one.
     #[cfg_attr(not(windows), allow(dead_code))]
     fn own_var(&self, key: &str) -> Option<std::ffi::OsString>;
+    /// The directory the child starts in, when already set.
+    fn own_cwd(&self) -> Option<std::path::PathBuf>;
     /// Set `key` to `value` for the child.
     fn set_var(&mut self, key: std::ffi::OsString, value: std::ffi::OsString);
     /// Leave `key` out of the child's environment.
@@ -235,6 +237,9 @@ impl EnvTarget for CommandBuilder {
     }
     fn own_var(&self, key: &str) -> Option<std::ffi::OsString> {
         self.get_env(key).map(ToOwned::to_owned)
+    }
+    fn own_cwd(&self) -> Option<std::path::PathBuf> {
+        self.get_cwd().map(std::path::PathBuf::from)
     }
     fn set_var(&mut self, key: std::ffi::OsString, value: std::ffi::OsString) {
         self.env(key, value);
@@ -259,6 +264,9 @@ impl EnvTarget for std::process::Command {
         self.get_envs()
             .find(|(name, _)| *name == std::ffi::OsStr::new(key))
             .and_then(|(_, value)| value.map(ToOwned::to_owned))
+    }
+    fn own_cwd(&self) -> Option<std::path::PathBuf> {
+        self.get_current_dir().map(std::path::Path::to_path_buf)
     }
     fn set_var(&mut self, key: std::ffi::OsString, value: std::ffi::OsString) {
         self.env(key, value);
@@ -310,7 +318,7 @@ pub(crate) fn env_hygiene(target: &impl EnvTarget) -> Vec<EnvEdit> {
         },
         lang_inherited,
     );
-    let config = config_git_edits(&settings, exe.as_deref());
+    let config = config_git_edits(&settings, exe.as_deref(), target.own_cwd().as_deref());
     config_extra_edits(edits.into_iter().chain(config).collect(), &settings)
 }
 
@@ -347,6 +355,7 @@ fn config_extra_edits(
 pub(crate) fn config_git_edits(
     settings: &crate::settings::DaemonSettings,
     exe: Option<&std::path::Path>,
+    cwd: Option<&std::path::Path>,
 ) -> Vec<EnvEdit> {
     use micold_core::daemon_config::Kind;
     use micold_core::scoped_credential::git_env::{session_git_env, SessionGit};
@@ -393,10 +402,21 @@ pub(crate) fn config_git_edits(
         ssh_to_https: config.git.ssh_to_https.unwrap_or(true),
         fallback: &fallback,
     };
-    session_git_env(&git)
+    let mut edits: Vec<EnvEdit> = session_git_env(&git)
         .into_iter()
         .map(|(k, v)| EnvEdit::Set(k.into(), v.into()))
-        .collect()
+        .collect();
+    // A session with no work order: its identity is the shared copy or the user's own, and when
+    // neither resolves it is told where it fails (#2248). A work order's own env decides again.
+    // Only where the daemon already shapes the session's git (a sandbox, or a token configured):
+    // a host session with no tokens keeps the user's own git untouched.
+    if !edits.is_empty() && crate::git_identity::missing_for(settings, None, cwd) {
+        edits.push(EnvEdit::Set(
+            crate::git_identity::MISSING_ENV.into(),
+            crate::git_identity::MISSING_MESSAGE.into(),
+        ));
+    }
+    edits
 }
 
 /// The credential helpers git names before our reset: those for each forge, then the general ones.
@@ -654,8 +674,8 @@ impl PtySession {
     ) -> io::Result<Self> {
         ensure_cwd_exists(&spec.cwd)?;
         let mut cmd = CommandBuilder::new(spec.provider.provider().command());
-        apply_session_base(&mut cmd);
         cmd.cwd(&spec.cwd);
+        apply_session_base(&mut cmd);
         for (k, v) in &spec.env {
             cmd.env(k, v);
         }
@@ -696,8 +716,8 @@ impl PtySession {
         let shell = std::env::var("SHELL").ok();
         let command = default_shell_command(shell.as_deref());
         let mut cmd = CommandBuilder::new(command);
-        apply_session_base(&mut cmd);
         cmd.cwd(cwd);
+        apply_session_base(&mut cmd);
         for (k, v) in env {
             cmd.env(k, v);
         }
@@ -1392,6 +1412,16 @@ mod config_git_tests {
 
     /// The edits of a daemon whose file has kind `kind` and `tokens` tokens, plus `git` lines.
     fn edits(kind: &str, tokens: usize, git: &str) -> (tempfile::TempDir, Vec<EnvEdit>) {
+        edits_with(kind, tokens, git, |_| {})
+    }
+
+    /// [`edits`] with `patch` applied to the daemon settings first.
+    fn edits_with(
+        kind: &str,
+        tokens: usize,
+        git: &str,
+        patch: impl FnOnce(&mut crate::settings::DaemonSettings),
+    ) -> (tempfile::TempDir, Vec<EnvEdit>) {
         let dir = tempfile::tempdir().unwrap();
         let mut text = format!("schema = 1\n[daemon]\nname = \"t\"\nkind = \"{kind}\"\n");
         if kind == "container" || kind == "kubernetes" {
@@ -1415,12 +1445,46 @@ mod config_git_tests {
         }
         let file = dir.path().join("daemon.toml");
         std::fs::write(&file, text).unwrap();
-        let settings = crate::settings::DaemonSettings {
+        let mut settings = crate::settings::DaemonSettings {
             config_path: Some(file),
             ..Default::default()
         };
-        let edits = config_git_edits(&settings, Some(Path::new(EXE)));
+        patch(&mut settings);
+        let edits = config_git_edits(&settings, Some(Path::new(EXE)), None);
         (dir, edits)
+    }
+
+    /// #2248: a session with no work order in a sandbox never invents an author, and is told where
+    /// it fails when no identity resolves (pod path 2); a shared copy resolves one.
+    #[test]
+    fn a_sandbox_session_without_an_identity_is_told_and_one_with_a_shared_copy_is_not() {
+        let home = tempfile::tempdir().unwrap();
+        let (_dir, bare) = edits_with("container", 0, "", |s| {
+            s.kind = Some(micold_core::daemon_config::Kind::Container);
+            s.home = Some(home.path().to_path_buf());
+        });
+        let env = set(&bare);
+        assert!(env.values().any(|v| v == "user.useConfigOnly"), "{env:?}");
+        assert_eq!(
+            env.get(crate::git_identity::MISSING_ENV)
+                .map(String::as_str),
+            Some(crate::git_identity::MISSING_MESSAGE)
+        );
+        let copy = home.path().join("shared.gitconfig");
+        std::fs::write(&copy, "[user]\n\tname = S\n\temail = s@e.test\n").unwrap();
+        let (_dir, shared) = edits_with("container", 0, "", |s| {
+            s.kind = Some(micold_core::daemon_config::Kind::Container);
+            s.home = Some(home.path().to_path_buf());
+            s.git_config_file = Some(copy.clone());
+        });
+        assert!(!set(&shared).contains_key(crate::git_identity::MISSING_ENV));
+    }
+
+    /// #2248: a host daemon with no token leaves the user's git alone, notice included.
+    #[test]
+    fn a_host_session_with_no_token_gets_no_identity_notice() {
+        let (_dir, host) = edits("host", 0, "");
+        assert!(host.is_empty(), "{host:?}");
     }
 
     /// #2061 M5d2: a host daemon with no `[[github.tokens]]` gets the git helper for github.com in
@@ -1443,10 +1507,10 @@ mod config_git_tests {
         };
         let tokens = micold_core::github_tokens::dir_in(dir.path());
         micold_core::github_tokens::save_token(&tokens, Some("github_pat_x")).unwrap();
-        assert!(config_git_edits(&settings, Some(Path::new(EXE))).is_empty());
+        assert!(config_git_edits(&settings, Some(Path::new(EXE)), None).is_empty());
 
         micold_core::github_tokens::set_enabled(&tokens, true).unwrap();
-        let env = set(&config_git_edits(&settings, Some(Path::new(EXE))));
+        let env = set(&config_git_edits(&settings, Some(Path::new(EXE)), None));
         let values: Vec<&String> = env
             .iter()
             .filter(|(k, _)| k.starts_with("GIT_CONFIG_VALUE_"))
@@ -1599,6 +1663,6 @@ mod config_git_tests {
     #[test]
     fn a_daemon_without_a_file_adds_nothing() {
         let settings = crate::settings::DaemonSettings::default();
-        assert!(config_git_edits(&settings, Some(Path::new(EXE))).is_empty());
+        assert!(config_git_edits(&settings, Some(Path::new(EXE)), None).is_empty());
     }
 }

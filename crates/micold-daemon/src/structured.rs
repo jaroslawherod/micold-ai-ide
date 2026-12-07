@@ -595,9 +595,9 @@ impl StructuredSession {
         // ends (FR-036).
         #[cfg(unix)]
         std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
+        cmd.current_dir(&spec.cwd);
         apply_session_base(&mut cmd);
-        cmd.current_dir(&spec.cwd)
-            .envs(provider.structured_env().iter().copied())
+        cmd.envs(provider.structured_env().iter().copied())
             .envs(spec.env.iter().map(|(k, v)| (k, v)))
             .args(structured)
             .args(launch_args(spec))

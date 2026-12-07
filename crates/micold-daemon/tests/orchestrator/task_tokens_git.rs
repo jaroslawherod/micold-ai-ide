@@ -58,6 +58,7 @@ impl Stand {
                 Path::new(env!("CARGO_BIN_EXE_micold-daemon")),
                 &env,
                 false,
+                None,
             ))
             .env("HOME", &self.home)
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
@@ -121,6 +122,7 @@ impl Stand {
                     Path::new(env!("CARGO_BIN_EXE_micold-daemon")),
                     &env,
                     false,
+                    None,
                 ))
                 .env("HOME", &self.home)
                 .env("GIT_CONFIG_GLOBAL", "/dev/null")
@@ -155,6 +157,7 @@ impl Stand {
                 Path::new(env!("CARGO_BIN_EXE_micold-daemon")),
                 &env,
                 false,
+                None,
             ))
             .env("HOME", &self.home)
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
@@ -259,6 +262,7 @@ fn no_process_environment_or_argument_list_holds_a_token_value() {
             Path::new(env!("CARGO_BIN_EXE_micold-daemon")),
             &env,
             false,
+            None,
         ))
         .spawn()
         .unwrap();

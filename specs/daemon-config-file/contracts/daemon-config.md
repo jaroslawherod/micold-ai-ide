@@ -105,6 +105,15 @@ Projects added at runtime through `ProjectAdd` are served at once and appear in 
 Sessions in container and pod daemons get the helper, the rewrite and `GIT_CONFIG_GLOBAL` because of
 `daemon.kind`, on every start path — never because of a start-up variable (research D15 row 2).
 
+**Git author (#2248).** Precedence, first that resolves: the work order's `git_identity` (the
+project's author, emitted as `GIT_AUTHOR_*`/`GIT_COMMITTER_*` variables that beat every file and
+never touch a `GIT_CONFIG_*` block; a session with no order of its own gets the author of the
+project's last order, remembered by the daemon in memory only), then `config_file`
+(`GIT_CONFIG_GLOBAL`), then on H/S the user's own configuration. Isolated sessions carry
+`user.useConfigOnly=true`. When none resolves the session environment sets
+`MICOLD_GIT_IDENTITY_MISSING=<message>` (empty when one resolves);
+`scripts/autopilot/preflight.sh` prints it. No new key: the identity comes from the registry and `config_file`.
+
 ### `[[github.tokens]]`
 
 | Key | Type | Default | Kinds | Meaning |

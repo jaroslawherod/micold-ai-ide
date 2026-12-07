@@ -277,12 +277,18 @@ pub fn task_env(
     daemon: &Path,
     task: &crate::task_tokens::TaskEnv,
     rewrite_ssh: bool,
+    identity: Option<&micold_core::project_registry::GitIdentity>,
 ) -> Vec<(String, String)> {
     let word = shell_quote(&daemon.to_string_lossy());
-    let mut env: Vec<(String, String)> =
-        micold_core::scoped_credential::git_env::git_env_for_task(base, &word, rewrite_ssh)
-            .into_iter()
-            .collect();
+    let identity = identity.map(|i| (i.name.as_str(), i.email.as_str()));
+    let mut env: Vec<(String, String)> = micold_core::scoped_credential::git_env::git_env_for_task(
+        base,
+        &word,
+        rewrite_ssh,
+        identity,
+    )
+    .into_iter()
+    .collect();
     env.push((crate::task_tokens::TASK_ID_ENV.to_owned(), task.id.clone()));
     env.push((
         crate::task_tokens::TASK_HOST_ENV.to_owned(),
@@ -312,7 +318,7 @@ pub fn task_git_child(
         base.trim_end_matches('/'),
         shell_quote(&daemon.to_string_lossy())
     ));
-    let env = task_env(base, daemon, task, false)
+    let env = task_env(base, daemon, task, false, None)
         .into_iter()
         .filter(|(k, _)| k.starts_with("MICOLD_TASK_"))
         .collect();
@@ -379,7 +385,13 @@ mod tests {
             id: "t".to_owned(),
             sock: "/run/t/sock".into(),
         };
-        let env = task_env("https://github.com", Path::new("/bin/d"), &task, false);
+        let env = task_env(
+            "https://github.com",
+            Path::new("/bin/d"),
+            &task,
+            false,
+            None,
+        );
         let rewriting: Vec<_> = env
             .iter()
             .filter(|(k, v)| {
@@ -398,7 +410,7 @@ mod tests {
             id: "t".to_owned(),
             sock: "/run/t/sock".into(),
         };
-        let env = task_env("https://github.com", Path::new("/bin/d"), &task, true);
+        let env = task_env("https://github.com", Path::new("/bin/d"), &task, true, None);
         let repo = tempfile::tempdir().unwrap();
         let git = |args: &[&str]| {
             let out = std::process::Command::new("git")

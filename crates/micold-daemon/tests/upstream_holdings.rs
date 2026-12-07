@@ -28,7 +28,7 @@ fn grant(name: &str) -> UpstreamGrant {
 
 fn begin(state: &DaemonState, task: &TaskId, dir: &std::path::Path, grants: &[UpstreamGrant]) {
     state
-        .begin_session_task(task, "remote:github.com/a/b", None, &[], grants, dir)
+        .begin_session_task(task, "remote:github.com/a/b", None, &[], grants, None, dir)
         .unwrap();
 }
 

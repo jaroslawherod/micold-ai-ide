@@ -127,6 +127,11 @@ path = "tests/orchestrator_store_enroll.rs"
 name = "session_env"
 path = "tests/session_env.rs"
 
+# #2248: sets HOME and PATH in the process environment, so it is a target of its own.
+[[test]]
+name = "git_identity"
+path = "tests/git_identity.rs"
+
 [[test]]
 name = "enroll_race"
 path = "tests/enroll_race.rs"

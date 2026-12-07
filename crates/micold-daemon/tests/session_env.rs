@@ -47,6 +47,7 @@ fn the_daemons_variables_reach_a_setup_run_only_when_allowlisted() {
             None,
             &[PROBE.into(), "ABSENT_2175".into()],
             &[],
+            None,
             dir.path(),
         )
         .unwrap();
