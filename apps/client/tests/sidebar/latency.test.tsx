@@ -15,7 +15,10 @@ describe("feed to indicator latency", () => {
     localeStore.getState().setLocale("en");
     jest.spyOn(AccessibilityInfo, "isReduceMotionEnabled").mockResolvedValue(true);
   });
-  afterEach(() => jest.restoreAllMocks());
+  afterEach(() => {
+    jest.useRealTimers();
+    jest.restoreAllMocks();
+  });
 
   it("shows each change once flushed, with no timer run and every row index unchanged", async () => {
     const { mock, view } = renderWithApi(
@@ -38,8 +41,8 @@ describe("feed to indicator latency", () => {
       const text = within(tree()[target]!).getByTestId("state-text");
       expect(text).toHaveTextContent(state === "waiting" ? "Waiting for you" : state[0]!.toUpperCase() + state.slice(1));
       expect(rows()).toEqual(before);
+      // Nothing is waiting on a timer: the change rendered on flush, not on a delayed callback.
+      expect(jest.getTimerCount()).toBe(0);
     }
-    expect(jest.getTimerCount()).toBe(0);
-    jest.useRealTimers();
   });
 });

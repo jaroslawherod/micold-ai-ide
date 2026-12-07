@@ -1599,9 +1599,23 @@ async fn a_request_the_auto_classifier_hands_over_is_asked_once_and_the_decision
     daemon.set_mode(0, PermissionMode::Auto).await;
     let mut a = window(&daemon.state).await;
     let dir = daemon.dir(0);
+    // Routine calls the classifier allows run with no card. "0 routine cards" is observed CLI
+    // behaviour (tool_use lines never raise PermissionRequested), not a daemon guarantee; the stand-in
+    // plays them first so the first card raised is the handed-over call's (#2232 T035).
+    let routine = |id: &str, command: &str| {
+        format!(
+            "{}\n{}",
+            json!({"type": "assistant", "message": {"role": "assistant", "content": [
+                {"type": "tool_use", "id": id, "name": "Bash", "input": {"command": command}}]}}),
+            json!({"type": "user", "message": {"role": "user", "content": [
+                {"type": "tool_result", "tool_use_id": id, "content": "ok"}]}})
+        )
+    };
     let script = format!(
-        "{}\n{}",
+        "{}\n{}\n{}\n{}",
         json!({"type": "system", "subtype": "status", "permissionMode": "auto"}),
+        routine("t1", "ls"),
+        routine("t2", "cargo check"),
         prompt(dir, "p1", "Bash", bash("make"))
     );
     daemon.start(0, &script).await;
@@ -1620,6 +1634,10 @@ async fn a_request_the_auto_classifier_hands_over_is_asked_once_and_the_decision
         "the prompt tool stays on an Auto launch: {launch:#?}"
     );
     let request = requested(&mut a).await;
+    assert!(
+        request.input_preview.contains("make"),
+        "the first card is the handed-over call: {request:#?}"
+    );
     tokio::time::sleep(Duration::from_secs(1)).await;
     assert_eq!(daemon.mode(0), PermissionMode::Auto);
     assert_eq!(prompt_answer_count(dir), 0, "held for the user");
@@ -1630,49 +1648,5 @@ async fn a_request_the_auto_classifier_hands_over_is_asked_once_and_the_decision
         more.iter()
             .all(|m| !matches!(m, DaemonMsg::PermissionRequested { .. })),
         "exactly one request was raised: {more:#?}"
-    );
-}
-
-/// #2232 T035 (#2206 SC-002, automated part): in Auto, the routine calls the classifier allows run
-/// with no permission card, and the one call it hands over raises exactly one. The stand-in CLI
-/// plays both, so this needs no account; the real classifier is the manual part (quickstart B).
-#[tokio::test(flavor = "multi_thread")]
-async fn in_auto_routine_calls_raise_no_card_and_a_handed_over_call_raises_one() {
-    let daemon = Daemon::new(1).await;
-    daemon.set_mode(0, PermissionMode::Auto).await;
-    let mut a = window(&daemon.state).await;
-    let dir = daemon.dir(0);
-    let routine = |id: &str, command: &str| {
-        format!(
-            "{}\n{}",
-            json!({"type": "assistant", "message": {"role": "assistant", "content": [
-                {"type": "tool_use", "id": id, "name": "Bash", "input": {"command": command}}]}}),
-            json!({"type": "user", "message": {"role": "user", "content": [
-                {"type": "tool_result", "tool_use_id": id, "content": "ok"}]}})
-        )
-    };
-    // The stand-in plays the routine calls first, then the handed-over one: the first card raised
-    // must be the handed-over call's, so the routine ones raised none.
-    let script = format!(
-        "{}\n{}\n{}\n{}",
-        json!({"type": "system", "subtype": "status", "permissionMode": "auto"}),
-        routine("t1", "ls"),
-        routine("t2", "cargo check"),
-        prompt(dir, "p1", "Bash", bash("rm -rf build")),
-    );
-    daemon.start(0, &script).await;
-    let request = requested(&mut a).await;
-    assert_eq!(request.tool_name, "Bash");
-    assert!(
-        request.input_preview.contains("rm -rf build"),
-        "the first card is the handed-over call: {request:#?}"
-    );
-    assert_ok(&decide(&mut a, 1, request.session, request.id, PromptChoice::Allow).await);
-    assert_eq!(prompt_answers(dir, 1), [allow(bash("rm -rf build"))]);
-    let more = permission_messages_within(&mut a, Duration::from_millis(500)).await;
-    assert!(
-        more.iter()
-            .all(|m| !matches!(m, DaemonMsg::PermissionRequested { .. })),
-        "exactly one card for the handed-over call: {more:#?}"
     );
 }
