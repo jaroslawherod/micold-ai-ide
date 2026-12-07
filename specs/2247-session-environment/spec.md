@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-07
 
-**Status**: Draft
+**Status**: Closed 2026-12-07 — shipped in PRs #2252, #2254, #2257
 
 **Input**: Issue #2247, "Sessions started in worktrees have no gh credentials, git identity, or autopilot tools". Sessions made with `create_worktree` and `create_session` on the project orchestrator host cannot work: `gh` is not authenticated, the daemon is not signed in to GitHub (`create_worktree` with `github_issue` fails "Couldn't read issues: you're not signed in to GitHub"), `git user.name` and `user.email` are unset (commit fails "Author identity unknown"), and `mise`, `cargo`, `python3`, `jq` and `uptime` are missing, so the `/speckit-autopilot` preflight stops and `scripts/tests/supervisor*.test.sh` fail. Expected: `gh` authenticated in sessions and for the daemon's issue reads; a git identity in session worktrees; the toolchain the autopilot preflight checks for present in the session environment, or one clear actionable message.
 
