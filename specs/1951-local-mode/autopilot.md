@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1951
 - **Worktree branch**: feat/1951_triage-local-mode
 - **Started**: 2026-12-07
-- **Phase**: spec
-- **Next step**: clarify unit: resolve FR-008's marker (link output under the systemd user journal). Implementation waits for #1733 to merge (FR-012 builds on its credentials).
+- **Phase**: clarify
+- **Next step**: plan unit. Implementation waits for #1733 to merge (FR-012 builds on its credentials).
 
 ## Pull requests
 
@@ -28,6 +28,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | # | Phase | Question | Answer | By | Evidence |
 |---|---|---|---|---|---|
 | D1 | spec | What does #1951 own vs #1733 (open)? | #1951: --serve-web, loopback bind, same-origin bundle, one-time link, owner session, unit, SQLite. #1733: providers, invites, bootstrap code, token model, network bind rule. | agent-resolved | spec.md#context-and-ownership; #1733 body "local access link (#1951 serves it)" |
+| D2 | clarify | FR-008: may the link go to the systemd user journal, or an owner-only file? | Neither: print the link at start only when stdout is a terminal; otherwise print a line naming the link command (no link created at start, never written to a file). Round 2: no critical ambiguities. | agent-resolved | spec.md#FR-009, #SC-004 (no secret in logs or stored records) |
 
 ## Review rounds
 
