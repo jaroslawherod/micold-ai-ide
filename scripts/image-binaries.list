@@ -1,13 +1,22 @@
-# The executables the daemon starts by name (#2126, FR-020): one `<binary> <image>` per line.
+# The executables the daemon or a session starts by name (#2126, FR-020; #2247, FR-006): one
+# `<binary> <image> [session]` per line.
 #
 # <image> is `daemon` (installed in the daemon image of Dockerfile.orchestrator, `--target daemon`;
 # scripts/image-smoke.sh runs `<binary> --version` there and fails naming it when it is absent) or
 # `host` (not shipped in an image: documented exception, why after the `#`).
+# The optional third field `session` marks a tool the autopilot preflight requires and
+# `scripts/autopilot/*.sh` call; scripts/tests/session-tool-list.test.sh fails when a script calls a
+# tool of its fixed set that has no such row (or the row has no script).
 # crates/micold-daemon/tests/image_binaries.rs fails when a `Command::new("<literal>")` in the daemon
-# or core sources names a binary that is not listed here. `gh` and the agent CLIs are started from a
-# variable, so they are listed by hand.
-git daemon
-gh daemon
+# or core sources names a binary that is not listed here (it reads the first field only). `gh` and the
+# agent CLIs are started from a variable, so they are listed by hand.
+git daemon session
+gh daemon session
+jq daemon session # the autopilot scripts parse JSON with it
+python3 daemon session # preflight.sh and the autopilot's helper scripts
+mise daemon session # task runner; installs the Rust toolchain on first use (cargo)
+uptime daemon session # procps: supervisor.sh reads the load average
+cargo host session # not in the image: provided through mise on the first `mise run`
 claude daemon # Claude Code (#2190): sessions start it by name; the chart's daemon sidecars run this image
 ssh host # reaching a remote host: the user's own machine, never an image
 ssh-keygen host # same

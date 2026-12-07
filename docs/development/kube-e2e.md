@@ -238,6 +238,14 @@ image lacks (`scripts/tests/image-smoke.test.sh` removes `gh` and expects that),
 or core sources names a program that list does not. The `tokens` suite reads the issue list
 against the fake.
 
+**The same gap for a session's autopilot tools (#2247).** The daemon image had `git` and `gh` but no
+`jq`, `python3`, `mise` or `uptime`, which `scripts/autopilot/preflight.sh` and the other autopilot
+scripts call, so every unit test passed and the preflight stopped the first session. The list's
+`session` rows (`<binary> daemon session`) are those tools: `image-smoke.sh` smokes them like every
+`daemon` row, `scripts/tests/session-tool-list.test.sh` fails when a script uses a tool of its fixed set
+that is no `session` row (or a row no script uses), and the probe's `kx uptime`, `kx jq --version` and
+`kx mise --version` prove them in daemon-0. arm64 is checked at release only.
+
 ## The `tokens` suite, sub-epic B (#2126 M7, T058 to T060, FR-015, FR-021, FR-025, SC-012)
 
 `ci/tokens.yaml` runs three daemon sidecars (`local-0`, `local-1`, `local-2`; containers `daemon-0` to `daemon-2`; `local-2` announces only `sessions` through `MICOLD_LINK_CAPABILITIES`, set per daemon by the chart's `daemons.envByIndex`, so the orchestrator meets a daemon of an older release;

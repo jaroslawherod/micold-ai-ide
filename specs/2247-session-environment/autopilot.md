@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-sdbhwh
 - **Started**: 2026-12-07
 - **Phase**: implement M1 (local branch wt-2247-m1, not pushed)
-- **Next step**: M1 tests written red (T001 T002 T006a; T003 green); implement T004 T005 T006 T007, then gate and reviews
+- **Next step**: M1 implemented (T001-T008 except the kind e2e, which cloud cannot run); reviews A and B pending (prompts in /tmp/scratch-2247/m1-*-r1-prompt.txt), then PR
 
 ## Pull requests
 
