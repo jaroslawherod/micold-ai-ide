@@ -13,8 +13,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Sub-epic E**: MCP credential relay and session env allowlist, issue #2175, ledger autopilot-2175.md (branch claude/project-thread-j6nphh)
 - **Worktree branch**: claude/project-thread-rahxas
 - **Started**: 2026-12-04
-- **Phase**: review (M8 round 1 fixed on claude/project-thread-rahxas; round 2 of A and B owed)
-- **Next step**: M8 round 2 of reviews A and B on the fix diff (prompts /tmp/scratch-2126-M8/review-A2-prompt.txt, review-B2-prompt.txt, run by the orchestrator), then the PR (pr-title.txt, pr-body.md there); M9 after the M8 merge
+- **Phase**: pr (M8 round 2 CLEAN, fixes pushed; PR #2266 open, awaiting CI and merge)
+- **Next step**: the orchestrator waits on CI and merges #2266; M9 after the merge
 
 ## Pull requests
 
@@ -29,7 +29,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2180 | M5b | merged | 0791789 (recorded by M6 part 3) |
 | #2184 | M6 | merged | 270285475 |
 | #2196 | M7 | merged | 81e822179 |
-| (M8) | M8 | branch pushed, PR to open | |
+| #2266 | M8 | open | |
 
 ## Milestones
 
@@ -43,7 +43,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M5b | T042–T048i | full | per-task token hand-over, clone order and worktree create with the orchestrator's token (private submodules) | #2180 | merged 0791789 |
 | M6 | T049–T057c | full | migration, per-daemon retirement, session orders | #2184 | merged 270285475 |
 | M7 | T058–T061 | full | e2e of B on kind | #2196 | merged 81e822179 |
-| M8 | T062–T066 | full | Jira settings in the registry and the order; migration step 2; project configuration page | | round 1 fixed, round 2 pending |
+| M8 | T062–T066 | full | Jira settings in the registry and the order; migration step 2; project configuration page | | round 2 clean, PR #2266 |
 | M9 | T067–T073 | full | stateless daemon | | pending |
 | M10 | T074–T077 | full | final e2e, release smoke | | pending |
 | M11 | T078–T083 | full | pairing link, installer | | pending (after #1729, #1730) |
@@ -120,6 +120,8 @@ Plan: rounds 1 and 2 done (round 2 CLEAN, table below). Tasks review rounds 1 an
 | B | 3 | 2196 | 92bb007e66080c1f013d3e74aeaa261544ab718f | 2e13e700759948ec78d0e77beae3b3e1db00e8e5..92bb007e6 | CLEAN (scoped round 3, sonnet: plan-drift clean) |
 | A code-review | 1 | M8 | 8462a50354afd2f59b6f2505df27f1e88edae267 | 5225eb73a5cc579430a6fe2b7f94468eef73aa85:8da94cf853aa56d36fb803f44f00353bbe93eef4 | CHANGES: 4 MAJOR 5 MINOR; F1-F7, F9 fixed in 38675823b..8462a5035 (red first), F8 MINOR declined |
 | B conformance | 1 | M8 | 8462a50354afd2f59b6f2505df27f1e88edae267 | 5225eb73a5cc579430a6fe2b7f94468eef73aa85:8da94cf853aa56d36fb803f44f00353bbe93eef4 | CHANGES: 1 MAJOR 2 MINOR; F1 red runs recorded (cycle-log), F2 spec.md Jira-only (owner to confirm), F3 docs fixed |
+| A code-review | 2 | M8 | 469b44d08bbff7026d115bb21b725eb45dff1ad0 | 7ae87ee865baed6be333203d5a9372e043ca9013:983e98cf219a2c39e8241f338149213f9131ba73 | CLEAN: 2 MINOR fixed in 469b44d08bbff7026d115bb21b725eb45dff1ad0 (F1 Jira applied after the token hold, F2 location orders use the listed flag, red test first) |
+| B conformance | 2 | M8 | 469b44d08bbff7026d115bb21b725eb45dff1ad0 | 7ae87ee865baed6be333203d5a9372e043ca9013:983e98cf219a2c39e8241f338149213f9131ba73 | CLEAN: 2 MINOR fixed, prose only (wording, re-wrap) |
 
 - M4 reviews (run by the orchestrator on 4a4ed19e8..0eedceaca): A (code-review, opus) CLEAN with minors, B (conformance, sonnet) CHANGES. All fixed in part 2: A-F1 token-exists check moved inside `SqlProjectStore::update`'s write transaction (`RowUpdate::UnknownToken`), used by `map` and `update_project`; A-F3 `token.mapped` audited only when the mapping changes; B-F1 MAJOR `repository_url` (https/ssh/git/`git@host:path` only, no credentials, control chars, whitespace, leading `-`, `ext::`) and `default_branch` (no leading `-`, whitespace, control chars) validated, `refused`, integration cases added incl. a URL with credentials; B-F2 `project.updated` audit row (identity, field names only); A-F2/B-F3 doc comments in RealOrchestratorApi.ts restored; B-F4 placements capped (64, daemon 128, path 1024 chars), empty path kept and documented in contracts/client-api.md.
 - M4 part 3: merged origin/main into PR #2144 (main shipped #1729's migration 0003 enrollment CA). M4 migration renumbered to 0004 (both dialects); v0003.sql fixtures are main's, M4 seed moved to new v0004.sql on top of them; M4 backfill test now seeds at version 3; both migration tests kept; ledger/contract conflicts kept both sides; T063 future migration now 0005. Scoped gate: fmt, clippy -D warnings (core, daemon), daemon + core tests.
