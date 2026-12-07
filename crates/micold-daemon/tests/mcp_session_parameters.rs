@@ -425,10 +425,11 @@ async fn refusals_create_nothing() {
     assert_eq!(s.starts(), starts);
 }
 
-/// US4, FR-011, FR-012, SC-004: no parameter changes nothing, and `confirm_bypass` alone is no
-/// parameter: the kind, the mode and the launch are those of a call without it.
+/// US4, FR-011, FR-012, SC-004: `confirm_bypass` alone is no parameter: the kind, the mode and
+/// the launch are those of a call without it. #2225 T014 (FR-002 (6), FR-008): that call is a
+/// structured session in Auto, launched with `--permission-mode auto` and no model or effort.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn no_parameter_and_confirm_bypass_alone_change_nothing() {
+async fn no_parameter_and_confirm_bypass_alone_start_structured_in_auto() {
     let _guard = ENV.lock().await;
     let s = Sandbox::new().await;
     for (dir, extra) in [
@@ -444,20 +445,151 @@ async fn no_parameter_and_confirm_bypass_alone_change_nothing() {
             assert!(out.get(field).is_none(), "{dir}: {field} in {out}");
         }
         let args = argv(&cwd);
-        for flag in ["--model", "--effort", "--permission-mode"] {
+        for flag in ["--model", "--effort"] {
             assert_eq!(count(&args, flag), 0, "{dir}: {flag} in {args:?}");
         }
         assert_eq!(
-            s.state.session_picks(id).unwrap().0,
-            PermissionMode::Default
+            value_of(&args, "--permission-mode").as_deref(),
+            Some("auto"),
+            "{dir}: {args:?}"
         );
-        // Today's kind for a call without parameters (#2225 owns changing it, FR-012).
+        assert_eq!(s.state.session_picks(id).unwrap().0, PermissionMode::Auto);
         assert_eq!(
             s.state.session_kind(id),
-            Some(SessionKind::Terminal),
+            Some(SessionKind::Structured),
             "{dir}"
         );
     }
+}
+
+/// #2225 T014 (FR-002 (6)(7), FR-007): `structured: false` gives a terminal session in Default from
+/// `create_session` and `create_worktree`; `create_worktree` with `structured` omitted (a lone
+/// `ai_cli`) starts a structured one in Auto.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn structured_false_is_terminal_and_omitted_is_structured_for_both_tools() {
+    let _guard = ENV.lock().await;
+    let s = Sandbox::new().await;
+    s.worktree("term");
+    let out = s
+        .call(
+            "create_session",
+            Sandbox::session_args("term", json!({"structured": false})),
+        )
+        .await;
+    let id = session_id(&out);
+    assert_eq!(s.state.session_kind(id), Some(SessionKind::Terminal));
+    assert_eq!(
+        s.state.session_picks(id).unwrap().0,
+        PermissionMode::Default
+    );
+
+    for (branch, extra, kind, mode) in [
+        (
+            "feat-omitted",
+            json!({}),
+            SessionKind::Structured,
+            PermissionMode::Auto,
+        ),
+        (
+            "feat-term",
+            json!({"structured": false}),
+            SessionKind::Terminal,
+            PermissionMode::Default,
+        ),
+    ] {
+        let mut args = json!({"branch": branch, "ai_cli": "claude_code"});
+        args.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        let id = session_id(&s.call("create_worktree", args).await);
+        assert_eq!(s.state.session_kind(id), Some(kind), "{branch}");
+        assert_eq!(s.state.session_picks(id).unwrap().0, mode, "{branch}");
+    }
+}
+
+/// #2225 T014 (FR-007): a non-boolean `structured`, or `false` beside a structured pick, is refused
+/// as invalid input with the reason, and nothing is created.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_bad_structured_is_refused_and_creates_nothing() {
+    let _guard = ENV.lock().await;
+    let s = Sandbox::new().await;
+    s.worktree("free");
+    let (sessions, dirs) = (s.sessions(), s.worktree_dirs());
+    for (extra, word) in [
+        (json!({"structured": "yes"}), "structured must be a boolean"),
+        (
+            json!({"structured": false, "model": "haiku"}),
+            "structured: false",
+        ),
+    ] {
+        let err = s
+            .refused(
+                "create_session",
+                Sandbox::session_args("free", extra.clone()),
+            )
+            .await;
+        assert_eq!(err["category"], json!("invalid_input"), "{extra}: {err}");
+        assert!(err["message"].as_str().unwrap().contains(word), "{err}");
+        let mut args = extra.clone();
+        args["branch"] = json!("feat-bad");
+        let err = s.refused("create_worktree", args).await;
+        assert_eq!(err["category"], json!("invalid_input"), "{extra}: {err}");
+    }
+    let err = s
+        .refused(
+            "create_session",
+            json!({"worktree": "free", "ai_cli": "copilot", "structured": true}),
+        )
+        .await;
+    assert!(
+        err["message"].as_str().unwrap().contains("structured"),
+        "{err}"
+    );
+    assert_eq!(s.sessions(), sessions);
+    assert_eq!(s.worktree_dirs(), dirs);
+}
+
+/// #2225 (M1 review): Auto is picked before the CLI says whether it has it; a CLI whose `init`
+/// reports `default` makes the MCP-created session Default with the #2206 notice flag.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_mcp_session_whose_cli_lacks_auto_falls_back_with_the_notice() {
+    let _guard = ENV.lock().await;
+    let s = Sandbox::new().await;
+    // The daemon's server runs this; the test's tool server alone does not.
+    micold_daemon::server::spawn_mode_reports(Arc::clone(&s.state));
+    let cwd = add_worktree(s.project.path(), "fallback");
+    s.state.refresh_worktrees(s.project.path());
+    structured::stream_script(
+        &cwd,
+        "{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"s-2225\",\"permissionMode\":\"default\"}\non-message\n",
+    );
+    let id = session_id(
+        &s.call(
+            "create_session",
+            Sandbox::session_args("fallback", json!({})),
+        )
+        .await,
+    );
+    let flagged = || {
+        s.state
+            .catalog_snapshot()
+            .projects
+            .iter()
+            .flat_map(|p| p.sessions.iter())
+            .any(|row| row.id == id && row.auto_unavailable)
+    };
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while !flagged() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the fallback was never flagged"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert_eq!(
+        s.state.session_picks(id).unwrap().0,
+        PermissionMode::Default
+    );
 }
 
 /// FR-013: the audit line names the parameters and values, marks Bypass, and never holds the prompt.
@@ -562,4 +694,237 @@ async fn a_pick_on_a_never_started_session_sends_no_control_request() {
     assert_eq!((kept_model, kept_effort), (model, effort));
     assert_eq!(structured::starts(&cwd), 0, "nothing was launched");
     assert!(s.state.live_session(id).is_none());
+}
+
+/// #2225 D23: the session tools reach a structured session. `send_session_input` delivers the text
+/// as one user message, and `read_session_output` gives the transcript's last lines as plain
+/// text: the message and the answer the CLI streamed.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn send_and_read_drive_a_structured_session() {
+    let _guard = ENV.lock().await;
+    let s = Sandbox::new().await;
+    s.state
+        .set_cross_session_access(micold_core::mcp::policy::CrossSessionAccess::Auto)
+        .unwrap();
+    let cwd = s.worktree("driven");
+    structured::stream_script(
+        &cwd,
+        &format!(
+            "on-message {}\n",
+            structured::fixture("text-turn.jsonl").display()
+        ),
+    );
+    let id = session_id(
+        &s.call("create_session", Sandbox::session_args("driven", json!({})))
+            .await,
+    );
+    assert_eq!(s.state.session_kind(id), Some(SessionKind::Structured));
+    let target = id.0.to_string();
+    s.call(
+        "send_session_input",
+        json!({"session": target, "text": "What colour is the sky?"}),
+    )
+    .await;
+    assert!(
+        wait_until(std::time::Duration::from_secs(10), || {
+            structured::stdin_lines(&cwd)
+                .iter()
+                .any(|l| l.contains("\"type\":\"user\"") && l.contains("What colour is the sky?"))
+        })
+        .await,
+        "the stand-in never got the message: {:?}",
+        structured::stdin_lines(&cwd)
+    );
+    let mut lines = Vec::new();
+    for _ in 0..200 {
+        let out = s
+            .call(
+                "read_session_output",
+                json!({"session": target, "lines": 50}),
+            )
+            .await;
+        lines = out["lines"]
+            .as_array()
+            .unwrap_or_else(|| panic!("no `lines` in {out}"))
+            .iter()
+            .map(|l| l.as_str().unwrap().to_owned())
+            .collect::<Vec<_>>();
+        if lines
+            .iter()
+            .any(|l| l.contains("A clear daytime sky is blue."))
+        {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    let all = lines.join("\n");
+    assert!(all.contains("What colour is the sky?"), "{all}");
+    assert!(all.contains("A clear daytime sky is blue."), "{all}");
+    let _ = s.state.stop_session(id);
+}
+
+/// #2225 D23: `interrupt_session` on a structured session in a turn, once allowed in a window,
+/// writes the CLI's `interrupt` control request, not a Ctrl-C byte, and the session keeps running.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn interrupt_reaches_a_structured_session_in_a_turn() {
+    let _guard = ENV.lock().await;
+    let s = Sandbox::new().await;
+    s.state
+        .set_cross_session_access(micold_core::mcp::policy::CrossSessionAccess::Auto)
+        .unwrap();
+    let cwd = s.worktree("busy");
+    structured::stream_script(
+        &cwd,
+        &format!(
+            "on-interrupt {}\n",
+            structured::fixture("interrupt-turn.jsonl").display()
+        ),
+    );
+    let id = session_id(
+        &s.call("create_session", Sandbox::session_args("busy", json!({})))
+            .await,
+    );
+    let target = id.0.to_string();
+    s.call(
+        "send_session_input",
+        json!({"session": target, "text": "count to a million"}),
+    )
+    .await;
+    assert!(
+        wait_until(std::time::Duration::from_secs(10), || {
+            structured::stdin_lines(&cwd)
+                .iter()
+                .any(|l| l.contains("\"type\":\"user\"") && l.contains("count to a million"))
+        })
+        .await,
+        "the stand-in never got the message: {:?}",
+        structured::stdin_lines(&cwd)
+    );
+    let mut rx = fake_window(&s.state);
+    let st = Arc::clone(&s.state);
+    tokio::spawn(async move {
+        while let Some(frame) = rx.recv().await {
+            if let micold_core::protocol::codec::Frame::Control(
+                micold_core::protocol::messages::DaemonMsg::ConfirmationRequested { id, .. },
+            ) = frame
+            {
+                st.answer_confirmation(id, true);
+            }
+        }
+    });
+    s.call("interrupt_session", json!({"session": target}))
+        .await;
+    assert!(
+        wait_until(std::time::Duration::from_secs(10), || {
+            structured::stdin_lines(&cwd)
+                .iter()
+                .any(|l| l.contains("\"control_request\"") && l.contains("\"interrupt\""))
+        })
+        .await,
+        "no interrupt request: {:?}",
+        structured::stdin_lines(&cwd)
+    );
+    assert!(s.state.is_hosted(id), "the session keeps running");
+    let _ = s.state.stop_session(id);
+}
+
+/// A structured session created and then stopped: no process, the transcript of one turn kept.
+async fn stopped_structured(s: &Sandbox, dir: &str) -> (SessionId, String) {
+    let cwd = s.worktree(dir);
+    structured::stream_script(
+        &cwd,
+        &format!(
+            "on-message {}\n",
+            structured::fixture("text-turn.jsonl").display()
+        ),
+    );
+    let id = session_id(
+        &s.call("create_session", Sandbox::session_args(dir, json!({})))
+            .await,
+    );
+    let target = id.0.to_string();
+    s.call(
+        "send_session_input",
+        json!({"session": target, "text": "What colour is the sky?"}),
+    )
+    .await;
+    let mut seen = false;
+    for _ in 0..200 {
+        let out = s
+            .call("read_session_output", json!({"session": target}))
+            .await;
+        seen = out.to_string().contains("A clear daytime sky is blue.");
+        if seen {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert!(seen, "the answer never reached the transcript");
+    let _ = s.state.stop_session(id);
+    (id, target)
+}
+
+/// #2225 D23: a structured session with no process is the not-running Conflict for a send and an
+/// interrupt, and its saved transcript is still readable.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_stopped_structured_session_conflicts_but_reads() {
+    let _guard = ENV.lock().await;
+    let s = Sandbox::new().await;
+    s.state
+        .set_cross_session_access(micold_core::mcp::policy::CrossSessionAccess::Auto)
+        .unwrap();
+    let (_, target) = stopped_structured(&s, "stopped").await;
+    for (tool, args) in [
+        (
+            "send_session_input",
+            json!({"session": target, "text": "again"}),
+        ),
+        ("interrupt_session", json!({"session": target})),
+    ] {
+        let err = s.refused(tool, args).await;
+        assert_eq!(err["category"], json!("conflict"), "{tool}: {err}");
+    }
+    let out = s
+        .call("read_session_output", json!({"session": target}))
+        .await;
+    let text = out.to_string();
+    assert!(text.contains("What colour is the sky?"), "{out}");
+    assert!(text.contains("A clear daytime sky is blue."), "{out}");
+}
+
+/// #2225 D23: interrupting a running structured session with no open turn is a Conflict, and
+/// nobody is asked.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn interrupt_with_no_open_turn_conflicts_without_asking() {
+    let _guard = ENV.lock().await;
+    let s = Sandbox::new().await;
+    s.state
+        .set_cross_session_access(micold_core::mcp::policy::CrossSessionAccess::Auto)
+        .unwrap();
+    let (id, target) = {
+        let cwd = s.worktree("quiet");
+        structured::stream_script(&cwd, "on-message\n");
+        let id = session_id(
+            &s.call("create_session", Sandbox::session_args("quiet", json!({})))
+                .await,
+        );
+        (id, id.0.to_string())
+    };
+    let mut rx = fake_window(&s.state);
+    let err = s
+        .refused("interrupt_session", json!({"session": target}))
+        .await;
+    assert_eq!(err["category"], json!("conflict"), "{err}");
+    while let Ok(frame) = rx.try_recv() {
+        assert!(
+            !matches!(
+                frame,
+                micold_core::protocol::codec::Frame::Control(
+                    micold_core::protocol::messages::DaemonMsg::ConfirmationRequested { .. }
+                )
+            ),
+            "the user was asked about a refused interrupt"
+        );
+    }
+    let _ = s.state.stop_session(id);
 }

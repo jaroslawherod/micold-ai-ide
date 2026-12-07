@@ -114,7 +114,7 @@ impl Sandbox {
     }
 
     async fn call(&self, tool: &str, args: Value) -> Value {
-        call_ok(
+        call_ok_terminal(
             self.addr,
             &full_view_credential(&self.state, sid(3)),
             tool,

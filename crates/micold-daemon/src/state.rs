@@ -4711,8 +4711,8 @@ impl DaemonState {
                     worktree_dir,
                     cwd: &cwd,
                     cli,
-                    // #2225: terminal until M2 resolves this entry point's kind; M1 moves only the web
-                    // and client-API creates.
+                    // #2225 D19: a review send is not one of FR-002's entry points; it
+                    // keeps the terminal session the review flow types into.
                     structured: Some(false),
                     additional: micold_core::occupancy::Additional::No,
                     parameters: None,
@@ -10371,6 +10371,40 @@ impl DaemonState {
             ask,
         };
         Some(PendingInterrupt { child, asked })
+    }
+
+    /// The running process ([`StructuredSession::serial`]) and open turn of structured session
+    /// `session`: what an interrupt asks about. `None` when its process is not running or no turn
+    /// is open. Read-only.
+    pub fn open_turn(&self, session: SessionId) -> Option<(u64, micold_core::structured::TurnId)> {
+        let inner = self.lock();
+        let child = Self::structured_primary(&inner, session)?;
+        if !child.is_running() {
+            return None;
+        }
+        let micold_core::structured::Turn::InTurn { turn, .. } = child.turn().now() else {
+            return None;
+        };
+        Some((child.serial(), turn))
+    }
+
+    /// Interrupt `turn` of process `process` of structured session `session`, as a window's
+    /// interrupt does ([`Self::ask_interrupt`]), when that is still the process and turn the
+    /// caller was shown by [`Self::open_turn`]: `None` for a restart or a later turn.
+    pub fn ask_open_turn_interrupt(
+        &self,
+        session: SessionId,
+        (process, turn): (u64, micold_core::structured::TurnId),
+    ) -> Option<PendingInterrupt> {
+        if self.open_turn(session) != Some((process, turn)) {
+            return None;
+        }
+        self.ask_interrupt(session, turn)
+    }
+
+    /// Whether structured session `session`'s primary process runs.
+    pub fn structured_running(&self, session: SessionId) -> bool {
+        Self::structured_primary(&self.lock(), session).is_some_and(|child| child.is_running())
     }
 
     /// The overdue bound of `asked` passed (#941 FR-015): when the same process's turn is still on

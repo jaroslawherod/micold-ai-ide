@@ -17,6 +17,7 @@ mod lines;
 pub mod model;
 mod parse;
 pub mod permission;
+pub mod plain;
 mod saved;
 mod saved_queue;
 pub mod selection;

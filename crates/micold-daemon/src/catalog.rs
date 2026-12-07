@@ -90,8 +90,10 @@ fn mark_conversation_archived(project: &Path, session: &Session, conversation: u
 }
 
 /// The kind and permission mode of a new session of `provider` asked with `structured` (#2225):
-/// a structured Claude Code session starts in Auto (FR-008, never Bypass), falling back as #2206
-/// does when the CLI reports Auto unavailable; every other session in Default.
+/// a structured Claude Code session is recorded in Auto (FR-008, never Bypass); every other
+/// session in Default. Whether Auto is available is known only once the CLI starts: an `init` that
+/// reports `default` makes it Default with `auto_unavailable` set, the #2206 notice
+/// ([`crate::state::DaemonState::follow_reported_mode`]).
 pub fn new_session_kind(
     provider: AiCli,
     structured: Option<bool>,

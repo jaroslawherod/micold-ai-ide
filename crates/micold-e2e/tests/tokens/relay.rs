@@ -15,7 +15,7 @@ use micold_e2e::env::cluster_or_skip;
 use micold_e2e::ws::Ws;
 use serde_json::{json, Value};
 
-use crate::support::{cloned_project, ok, Api, DAEMONS, IDENTITY};
+use crate::support::{claude_sessions_lock, cloned_project, ok, Api, DAEMONS, IDENTITY};
 
 const PROBE_NAME: &str = "SECRET_PROBE";
 /// What `ci/tokens.yaml` puts in the daemon's environment.
@@ -31,7 +31,7 @@ const LANG_VALUE: &str = "C.UTF-8";
 const FIRST_TEST_ID: u64 = 1000;
 
 /// Runs `script` in the daemon's container and returns its standard output.
-fn in_daemon(cluster: &Cluster, script: &str) -> String {
+pub(crate) fn in_daemon(cluster: &Cluster, script: &str) -> String {
     let pod = cluster.orchestrator_pod().expect("the orchestrator pod");
     let out = cluster
         .exec(&pod, DAEMON, &["sh", "-c", script])
@@ -45,7 +45,7 @@ const EACH_SESSION_CLI: &str = "for p in /proc/[0-9]*; do \
     if tr '\\0' '\\n' <$p/cmdline 2>/dev/null | grep -qx -e '--mcp-config'; then ";
 
 /// The binding file paths the AI CLIs in the daemon's container were given.
-fn binding_files(cluster: &Cluster) -> Vec<String> {
+pub(crate) fn binding_files(cluster: &Cluster) -> Vec<String> {
     let script = format!(
         "{EACH_SESSION_CLI}tr '\\0' '\\n' <$p/cmdline | grep -x -A1 -e '--mcp-config' | tail -n1; fi; done"
     );
@@ -139,17 +139,24 @@ fn env_received(ws: &mut Ws, session: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// What a session's binding file says about the upstream `name`: the relay's port, path and token.
-struct Entry {
-    port: u16,
-    path: String,
-    token: String,
+/// What a session's binding file says about one MCP server: its loopback port, path and token.
+pub(crate) struct Entry {
+    pub(crate) port: u16,
+    pub(crate) path: String,
+    pub(crate) token: String,
 }
 
+/// The upstream `name`'s entry: the relay's.
 fn entry_of(binding: &str, name: &str) -> Entry {
+    server_entry(binding, &format!("micold-{name}"))
+}
+
+/// The entry of the server listed as `key` (`micold` is the daemon's own tool server).
+pub(crate) fn server_entry(binding: &str, key: &str) -> Entry {
+    let name = key;
     let document: Value = serde_json::from_str(binding)
         .unwrap_or_else(|e| panic!("the binding file is JSON: {e}: {binding}"));
-    let server = &document["mcpServers"][format!("micold-{name}")];
+    let server = &document["mcpServers"][key];
     let url = server["url"]
         .as_str()
         .unwrap_or_else(|| panic!("the binding lists no server for {name}: {document}"));
@@ -239,6 +246,7 @@ fn a_real_session_reaches_the_upstream_through_the_relay_and_sees_only_its_envir
     let Some(cluster) = cluster_or_skip("tokens::relay") else {
         return;
     };
+    let _alone = claude_sessions_lock();
     cluster
         .wait_ready(Duration::from_secs(180))
         .expect("the orchestrator pod is Ready");

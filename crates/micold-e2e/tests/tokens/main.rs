@@ -10,6 +10,7 @@
 
 mod b_flow;
 mod flow;
+mod mcp_structured;
 mod migration;
 mod pairs;
 mod relay;
