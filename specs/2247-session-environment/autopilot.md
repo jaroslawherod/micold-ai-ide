@@ -10,20 +10,20 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2247
 - **Worktree branch**: claude/project-thread-sdbhwh
 - **Started**: 2026-12-07
-- **Phase**: implement M1 (local branch wt-2247-m1, not pushed)
-- **Next step**: M1 implemented (T001-T008 except the kind e2e, which cloud cannot run); reviews A and B pending (prompts in /tmp/scratch-2247/m1-*-r1-prompt.txt), then PR
+- **Phase**: review M1 (round 1 fixes committed, B round 2 pending)
+- **Next step**: B round 2 (sonnet, prompt /tmp/scratch-2247/m1-B-r2-prompt.txt, also covers the install-mise.sh refactor), then open the M1 PR (body /tmp/scratch-2247/m1-pr-body.md)
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
-| #2252 | design | open (not merged; M1 stacked locally on 4e15a8d59) | |
+| #2252 | design | merged | b9095932459b6d17af44322194ef0b0dc8569650 |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T006, T006a, T007, T008 | full | daemon image carries jq python3 mise uptime; shared session tool list smoke- and drift-tested | | implemented locally (cfd4e378c), reviews A/B pending |
+| M1 | T001–T006, T006a, T007, T008 | full | daemon image carries jq python3 mise uptime; shared session tool list smoke- and drift-tested | | implemented; A clean, B round 2 pending |
 | M2 | T009, T009a, T009b, T010–T012 | full | preflight names every missing tool once | | pending |
 
 ## Decisions
@@ -46,6 +46,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Spec + Plan | 4 | r3 fix diff (research.md R5, contracts/tool-list.md, spec.md edge case, plan.md M1 tests) | 3651acdec90c0c48ef9876e93452f41660fa8996 | d1dc8160d26e56b8805177ad69375a4d1f06d9a0:3651acdec90c0c48ef9876e93452f41660fa8996 | CHANGES (1 MINOR: plan.md malformed-row claim fixed; FR-006 wording aligned; no round 5, single MINOR) |
 | Tasks | 1 | tasks.md | e0f9426b7881ba7ab73672a15d003a1d6dd8473a | e451c472a5de62e8ad647f5ed7c9a75a57f9be7a:dce4feeab1b22efbf9fbaa300a945ee5cae139ec | CHANGES (7: F1-F4 MAJOR fixed; F5-F7 MINOR fixed) |
 | Tasks | 2 | tasks.md | e0f9426b7881ba7ab73672a15d003a1d6dd8473a | c46887f2ac6c124de42fe1744bfca56175bca58e:e0f9426b7881ba7ab73672a15d003a1d6dd8473a | CLEAN |
+| A (code-review high) | 1 | M1 | b44e0be601bee2322f33b4114df243c43cd5d7c4 | 4e15a8d59..b44e0be60 | CLEAN (2 MINOR: A-F1 verify target named, A-F2 shared install-mise.sh; both fixed) |
+| B (conformance) | 1 | M1 | b44e0be601bee2322f33b4114df243c43cd5d7c4 | 4e15a8d59..b44e0be60 | CHANGES (B-F1 MAJOR kube-e2e.md named on T007 + drift-M1.md; B-F2..F4 MINOR fixed) |
 
 ## Declined review findings
 

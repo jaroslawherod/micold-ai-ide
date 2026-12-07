@@ -192,34 +192,44 @@ RUN wget -qO- https://example.invalid/install.sh | bash
 LINES
 
 # --- the pinned mise release (1439, FR-002, FR-013, contract B3/B4) ------------------------------
-# The image downloads mise and checks it against `mise.sha256`, in the same RUN, so a download that
-# does not match the pin fails the build. `mise.sha256` is exactly two `sha256sum` lines of one
+# The image runs `install-mise.sh`, which downloads mise and checks it against `mise.sha256` in the
+# same script run, so a download that does not match the pin fails the build. `mise.sha256` is exactly two `sha256sum` lines of one
 # version, and the README names that version.
 
 # mise_problems <dir>: what is wrong with the mise pin in a copy of packaging/basic. Prints nothing
 # when nothing is.
 mise_problems() {
   local dir="$1" runs downloads unchecked lines versions version
-  # One logical instruction per line: comments dropped, `\` continuations joined.
-  runs="$(grep -v '^[[:space:]]*#' "$dir/Containerfile" | sed -e ':a' -e '/\\$/N; s/\\\n/ /; ta')"
-  downloads="$(printf '%s\n' "$runs" | grep -E 'github\.com/jdx/mise/releases/download' || true)"
-  if [ -z "$downloads" ]; then
-    echo "Containerfile does not download mise from github.com/jdx/mise/releases"
+  # The Containerfile runs the install script on `mise.sha256`.
+  if ! grep -v '^[[:space:]]*#' "$dir/Containerfile" | grep -Eq 'install-mise\.sh[[:space:]]+/tmp/mise\.sha256'; then
+    echo "Containerfile does not run install-mise.sh on mise.sha256"
     return
   fi
-  # The check comes after the download in the same RUN, and nothing (`|| true`, `|| :`) excuses it.
-  unchecked="$(printf '%s\n' "$downloads" | grep -Ev 'jdx/mise/releases/download.*;[[:space:]]*sha256sum[[:space:]]+-c[^;]*mise\.sha256' || true)"
+  if [ ! -f "$dir/install-mise.sh" ]; then
+    echo "install-mise.sh does not exist"
+    return
+  fi
+  # One logical instruction per line: comments dropped, `\` continuations joined, and the script's
+  # lines joined with `;`, so "the check comes after the download" reads as in a single `RUN`.
+  runs="$(grep -v '^[[:space:]]*#' "$dir/install-mise.sh" | sed -e ':a' -e '/\\$/N; s/\\\n/ /; ta' | paste -sd ';' - | sed 's/;/; /g')"
+  downloads="$(printf '%s\n' "$runs" | grep -E 'github\.com/jdx/mise/releases/download' || true)"
+  if [ -z "$downloads" ]; then
+    echo "install-mise.sh does not download mise from github.com/jdx/mise/releases"
+    return
+  fi
+  # The check (of the file passed in) comes after the download, and nothing (`|| true`, `|| :`) excuses it.
+  unchecked="$(printf '%s\n' "$downloads" | grep -Ev 'jdx/mise/releases/download.*;[[:space:]]*sha256sum[[:space:]]+-c[^;]*"\$sums"' || true)"
   if [ -n "$unchecked" ]; then
-    echo "a RUN downloads mise without 'sha256sum -c' of mise.sha256 after it: $unchecked"
+    echo "install-mise.sh downloads mise without 'sha256sum -c' of the pin file after it"
     return
   fi
   excused="$(printf '%s\n' "$downloads" | grep -E 'sha256sum[[:space:]]+-c[^;]*\|\|' || true)"
   if [ -n "$excused" ]; then
-    echo "a RUN lets the mise checksum check fail ('||' after 'sha256sum -c'): $excused"
+    echo "install-mise.sh lets the mise checksum check fail ('||' after 'sha256sum -c')"
     return
   fi
   if ! printf '%s\n' "$downloads" | grep -Eq 'install[[:space:]][^;]*/usr/local/bin/mise'; then
-    echo "the RUN that downloads mise does not install it at /usr/local/bin/mise"
+    echo "install-mise.sh does not install mise at /usr/local/bin/mise"
     return
   fi
   if [ ! -f "$dir/mise.sha256" ]; then
@@ -271,22 +281,26 @@ mise_refuses() {
 
 # The first hex digit of every line, upper-cased; a third line; the arm64 line at another version.
 bad="$(copy_basic)"
-sed -i.bak -e '/sha256sum/s/sha256sum[[:space:]]*-c/true/' "$bad/Containerfile" && rm -f "$bad/Containerfile.bak"
+sed -i.bak -e '/sha256sum/s/sha256sum[[:space:]]*-c/true/' "$bad/install-mise.sh" && rm -f "$bad/install-mise.sh.bak"
 mise_refuses "a download without the checksum check" "$bad"
 
 bad="$(copy_basic)"
-sed -i.bak -e 's/\(sha256sum[[:space:]]*-c[^;]*\);/\1 || true;/' "$bad/Containerfile" && rm -f "$bad/Containerfile.bak"
+sed -i.bak -e '/sha256sum[[:space:]]*-c/s/$/ || true/' "$bad/install-mise.sh" && rm -f "$bad/install-mise.sh.bak"
 mise_refuses "a checksum check excused by '|| true'" "$bad"
 
 bad="$(copy_basic)"
 # The checksum line moved before the download: the check runs on a file not yet there.
-awk '/sha256sum[[:space:]]*-c/ { next } /curl .*-fsSLo/ { print "    sha256sum -c --ignore-missing /tmp/mise.sha256; \\" } { print }' \
-  "$bad/Containerfile" >"$bad/c" && mv "$bad/c" "$bad/Containerfile"
+awk '/sha256sum[[:space:]]*-c/ { next } /curl .*-fsSLo/ { print "sha256sum -c --ignore-missing \"$sums\"" } { print }' \
+  "$bad/install-mise.sh" >"$bad/c" && mv "$bad/c" "$bad/install-mise.sh"
 mise_refuses "a checksum check before the download" "$bad"
 
 bad="$(copy_basic)"
-sed -i.bak -e 's#/usr/local/bin/mise#/opt/mise#' "$bad/Containerfile" && rm -f "$bad/Containerfile.bak"
+sed -i.bak -e 's#/usr/local/bin/mise#/opt/mise#' "$bad/install-mise.sh" && rm -f "$bad/install-mise.sh.bak"
 mise_refuses "mise installed somewhere other than /usr/local/bin/mise" "$bad"
+
+bad="$(copy_basic)"
+sed -i.bak -e 's#install-mise\.sh /tmp/mise\.sha256#install-mise.sh /tmp/other.sha256#' "$bad/Containerfile" && rm -f "$bad/Containerfile.bak"
+mise_refuses "a Containerfile that does not run the install script on mise.sha256" "$bad"
 
 bad="$(copy_basic)"
 cat "$bad/mise.sha256" <(head -n1 "$bad/mise.sha256") >"$bad/m" && mv "$bad/m" "$bad/mise.sha256"

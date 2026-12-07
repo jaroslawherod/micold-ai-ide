@@ -243,8 +243,8 @@ against the fake.
 scripts call, so every unit test passed and the preflight stopped the first session. The list's
 `session` rows (`<binary> daemon session`) are those tools: `image-smoke.sh` smokes them like every
 `daemon` row, `scripts/tests/session-tool-list.test.sh` fails when a script uses a tool of its fixed set
-that is no `session` row (or a row no script uses), and the probe's `kx uptime`, `kx jq --version` and
-`kx mise --version` prove them in daemon-0. arm64 is checked at release only.
+that is no `session` row (or a row no script uses), and the probe's `kx uptime`, `kx jq --version`
+and `kx mise --version` prove them in daemon-0. arm64 is checked at release only.
 
 ## The `tokens` suite, sub-epic B (#2126 M7, T058 to T060, FR-015, FR-021, FR-025, SC-012)
 

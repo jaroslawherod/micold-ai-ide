@@ -96,7 +96,8 @@ never from the build that checks them:
 Then write the two lines to `mise.sha256`, put the version in this README, and follow "Hash,
 publish, pin" below. `scripts/tests/basic-image-hash.test.sh` fails while `mise.sha256` is not two
 such lines of one version, while this README does not name that version, or while the
-`Containerfile` downloads mise without checking it against `mise.sha256`.
+`install-mise.sh` downloads mise without checking it against `mise.sha256`. `Dockerfile.orchestrator`
+(its `daemon` stage) runs the same `install-mise.sh` on the same `mise.sha256`, so one update moves both images.
 
 ## Hash, publish, pin
 
