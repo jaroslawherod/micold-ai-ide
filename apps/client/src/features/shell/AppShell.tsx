@@ -59,10 +59,12 @@ export interface AppShellProps {
   /** Content scrolls under the bar: it takes the surface-container tone. */
   scrolled?: boolean;
   drawer?: ShellDrawer;
+  /** The home link's action where the page keeps a session history (the Overview); else the shell pushes `/`. */
+  onHome?(): void;
   children: ReactNode;
 }
 
-export function AppShell({ onGoTo, onNewSession, onStep, scrolled = false, drawer, children }: AppShellProps) {
+export function AppShell({ onGoTo, onNewSession, onStep, scrolled = false, drawer, onHome, children }: AppShellProps) {
   const t = useT();
   const theme = useTheme();
   const router = useRouter();
@@ -84,7 +86,7 @@ export function AppShell({ onGoTo, onNewSession, onStep, scrolled = false, drawe
   });
   // On the bare Overview (no session, changes or file) the home link leaves the screen as it is (BUG-2231).
   const onBareOverview = pathname === "/" && !params.session && !params.changes && !params.file;
-  const home = { label: t("shell.home"), onPress: () => (onBareOverview ? undefined : router.push({ pathname: "/", params: {} } as never)) };
+  const home = { label: t("shell.home"), onPress: () => (onBareOverview ? undefined : onHome ? onHome() : router.push({ pathname: "/", params: {} } as never)) };
   const navIcon = useRef<React.ComponentRef<typeof View>>(null);
   const goTo = t("shell.goTo", { mod: modKeyLabel() });
   const modal = drawer && !wide;

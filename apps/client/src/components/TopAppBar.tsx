@@ -49,7 +49,11 @@ export function TopAppBar({ navigation, title, home, children, scrolled = false 
           onPress={home.onPress}
           onFocus={ring.onFocus}
           onBlur={ring.onBlur}
-          style={[{ height: TOP_APP_BAR_HEIGHT, minWidth: 0, flexShrink: 1, flexDirection: "row", alignItems: "center", gap: spacing.sm, paddingHorizontal: spacing.xs }, ring.style]}
+          style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
+            { height: TOP_APP_BAR_HEIGHT, minWidth: 0, flexShrink: 1, flexDirection: "row", alignItems: "center", gap: spacing.sm, paddingHorizontal: spacing.xs, borderRadius: 8 },
+            pressed || hovered ? { backgroundColor: theme.colors.surfaceVariant } : null,
+            ring.style,
+          ]}
         >
           <MicoldMark />
           <Text variant="titleLarge" numberOfLines={1} style={{ flexShrink: 1, color: theme.colors.onSurface }}>
