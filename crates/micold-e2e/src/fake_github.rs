@@ -10,6 +10,8 @@
 //! A bearer token starting with `fake-good` is accepted; any other gets 401, and one named
 //! `fake-<status>` (for example `fake-403`) gets that status. A request with no `Authorization`
 //! header is accepted only for git, which GitHub serves anonymously for a public repository.
+//! A token named `fake-good-only-<owner>.<repo>` is scoped to that one repository, as a
+//! fine-grained token selecting it is (#1147): git on any other repository gets 401 with it.
 //! The repository `octo/repo` exists, with a `main` branch and one commit.
 //! Git pushes (`git-receive-pack`) always need a `fake-good*` token, public repository or not, as
 //! GitHub's do (#2199): an authorised one is served by `git http-backend` with `REMOTE_USER` set
@@ -419,7 +421,7 @@ fn git_http(
             .join(format!("{repo}.git/{PRIVATE_MARKER}"))
             .exists();
     let receive = is_receive_pack(request) || request.query().contains("service=git-receive-pack");
-    if (private || receive) && !git_authorised(authorization) {
+    if (private || receive) && !git_authorised(authorization, owner, repo) {
         return Some(Reply {
             status: 401,
             headers: vec![(
@@ -617,19 +619,25 @@ fn pull_request() -> Value {
         "mergeable":"MERGEABLE","commits":{"nodes":[]}})
 }
 
-/// Whether a git request's `Authorization` carries a token the fake accepts: `fake-good*` as a
-/// bearer token or as the password of a Basic header (what git sends from a credential helper).
-fn git_authorised(authorization: &str) -> bool {
-    if let Some(token) = authorization.strip_prefix("Bearer ") {
-        return token.starts_with("fake-good");
+/// The prefix of a token scoped to one repository: `fake-good-only-<owner>.<repo>` (an owner has
+/// no dot, so the first one splits it), the fake's model of a fine-grained token that selects one
+/// repository (#1147).
+const SCOPED_PREFIX: &str = "fake-good-only-";
+
+/// Whether `token` opens `owner/repo` for git: any `fake-good*` token, except that a scoped one
+/// opens its own repository only.
+fn token_opens(token: &str, owner: &str, repo: &str) -> bool {
+    match token.strip_prefix(SCOPED_PREFIX) {
+        Some(scope) => scope.split_once('.') == Some((owner, repo)),
+        None => token.starts_with("fake-good"),
     }
-    let Some(encoded) = authorization.strip_prefix("Basic ") else {
-        return false;
-    };
-    let decoded = base64_decode(encoded.trim());
-    String::from_utf8_lossy(&decoded)
-        .split_once(':')
-        .is_some_and(|(_, password)| password.starts_with("fake-good"))
+}
+
+/// Whether a git request's `Authorization` carries a token that opens `owner/repo`: `fake-good*`
+/// (scoped ones: see [`token_opens`]) as a bearer token or as the password of a Basic header (what
+/// git sends from a credential helper).
+fn git_authorised(authorization: &str, owner: &str, repo: &str) -> bool {
+    git_token(authorization).is_some_and(|token| token_opens(&token, owner, repo))
 }
 
 fn base64_decode(text: &str) -> Vec<u8> {
@@ -798,6 +806,41 @@ mod tests {
             assert!(!pushed.status.success(), "{url}: {pushed:?}");
         }
         assert!(forge.pushes().is_empty());
+    }
+
+    #[test]
+    fn a_scoped_token_opens_its_own_repository_only() {
+        let scoped = "fake-good-only-acme.lib";
+        assert!(token_opens(scoped, "acme", "lib"));
+        assert!(!token_opens(scoped, "acme", "other"));
+        assert!(!token_opens(scoped, "globex", "lib"));
+        assert!(!token_opens("fake-good-only-acme", "acme", "lib"));
+        assert!(token_opens("fake-good-acme-1", "acme", "other"));
+        assert!(!token_opens("fake-403", "acme", "lib"));
+        let bearer = |t: &str| format!("Bearer {t}");
+        assert!(git_authorised(&bearer(scoped), "acme", "lib"));
+        assert!(!git_authorised(&bearer(scoped), "acme", "other"));
+        assert!(!git_authorised("", "acme", "lib"));
+    }
+
+    #[test]
+    fn a_scoped_token_pushes_to_its_repository_and_is_refused_on_another() {
+        let (dir, forge, work) = stand();
+        seed_private(&dir.path().join("repos"), "acme/other");
+        let url = |repo: &str| {
+            format!(
+                "{}/{repo}.git",
+                forge
+                    .base
+                    .replace("http://", "http://x-access-token:fake-good-only-octo.repo@")
+            )
+        };
+        let own = run_git(&work, &["push", &url("octo/repo"), "HEAD:refs/heads/mine"]);
+        assert!(own.status.success(), "{own:?}");
+        let other = run_git(&work, &["ls-remote", &url("acme/other")]);
+        assert!(!other.status.success(), "{other:?}");
+        let tokens: Vec<_> = forge.pushes().into_iter().map(|p| p.3).collect();
+        assert_eq!(tokens, ["fake-good-only-octo.repo"]);
     }
 
     #[test]

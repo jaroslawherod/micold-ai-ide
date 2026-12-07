@@ -252,7 +252,8 @@ and `kx mise --version` prove them in daemon-0. arm64 is checked at release only
 data dir `/var/lib/micold-daemons/daemon-<i>`, each with its own `/tmp`) in the real daemon image. The suite never starts a fake `claude`:
 sessions are terminals, started through `create_session`, so only GitHub is faked. The fake takes
 `--seed owner/repo` (public) and `--seed-private owner/repo` (git answers only a `fake-good*` token;
-`deploy/e2e/fake-github.yaml` seeds `acme/lib`, `globex/app`, `initech/core`), and the suite reads
+`deploy/e2e/fake-github.yaml` seeds `acme/lib`, `globex/app`, `initech/core`, `scoped/mine`, `scoped/other`;
+a token named `fake-good-only-<owner>.<repo>` opens that one repository only, #1147), and the suite reads
 which token each git request carried from `GET /__requests` (`micold_e2e::fake_github::git_token`).
 
 - `tests/tokens/flow.rs` (A, M3): tokens, mapping, reads through the orchestrator, on `local-0`.
@@ -264,6 +265,11 @@ which token each git request carried from `GET /__requests` (`micold_e2e::fake_g
   repository's token only; `get_held_tokens` lists three tasks with their project and token name and
   no value; no reply, log, argv or environment holds a value (SC-003); ending the sessions empties
   the list and leaves no `micold-tasks-*` directory (SC-004).
+- `tests/tokens/scoped.rs` (#1147): `scoped-token` (`fake-good-only-scoped.mine`) maps to `scoped/mine`
+  by owner; a terminal commits, pushes and pulls over HTTPS (the fake's `/__pushes` records the push
+  with that token), `git ls-remote` of the private `scoped/other` is refused, and after
+  `remove_github_token` the same terminal's push fails with the helper's reason
+  (`micold: no GitHub token for this task: the GitHub token scoped-token was removed; ...`).
 - `tests/tokens/migration.rs` (T059): the same private repository on both daemons; each daemon's
   `github/token` is seeded by `exec` and the daemon restarted (`kill -TERM 1`; the emptyDir
   survives), then the suite waits for the token file to go. The token list grows by `daemon-local-N`,
