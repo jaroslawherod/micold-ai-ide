@@ -125,7 +125,7 @@ The open TDD items T125-T129 and the missing conformance check (M4a Review B) ar
 - Empty input: a background spawn with no result at all stays running until the CLI exit or its own end.
 - Failure: CLI exit during a turn keeps its existing handling; exit while idle is the new path.
 - Concurrency (Principle II): two sessions, one exited, one live; state is per session.
-- Reload or `?session=` remount: end state and picked worktree survive via module stores.
+- Reload or `?session=` remount: end state (derived from the transcript) and picked worktree (module store) survive.
 - Browsers (Principle VI): the new e2e run on Chromium, Firefox and WebKit; the xterm case is the one most likely to differ.
 - i18n: any new string (no-daemon note, unsent-input note, error end state) exists in en and pl.
 
@@ -169,9 +169,9 @@ The open TDD items T125-T129 and the missing conformance check (M4a Review B) ar
 - The daemon keeps no exit marker outside a turn; the client derives the exit from session state it already sends, or the plan adds a small daemon idle-exit signal if that is not enough (resolved in plan).
 - RTL e2e is feasible by setting the locale direction in the page; if react-native-web cannot mirror, the case is pinned at the style level and the reason recorded. FR-006 to FR-008 describe existing behaviour: there is no fix to revert, the test fails when the behaviour is removed.
 - The real classifier cannot run in CI; the automated part is the stand-in CLI.
-- Work proceeds in 3 to 4 milestones: M1 FR-001 to FR-003; M2 FR-004 to FR-008; M3 FR-010 and FR-011 with the M4a check.
+- Work proceeds in 4 milestones (see plan.md): M1 FR-001, FR-002; M2 FR-003 to FR-005; M3 FR-006 to FR-008; M4 FR-010, FR-011 with the M4a check.
 
 ## Out of Scope
 
-- New client features beyond the listed gaps; Rust changes beyond carrying `is_error` and, only if the plan needs it, a small daemon idle-exit signal.
+- New client features beyond the listed gaps; Rust changes beyond carrying `is_error` and, only if the plan needs it, a small daemon idle-exit signal (the plan resolves it as a daemon note, with the insights count and requested-stop handling that needs: research R1; a client-only derivation was rejected there).
 - Replacing the mock e2e harness; running a real classifier in CI.
