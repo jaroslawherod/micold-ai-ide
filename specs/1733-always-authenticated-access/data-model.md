@@ -4,7 +4,7 @@ Existing (#1948, `micold-core::orchestrator::auth`): `User`, `Identity`, `Invite
 
 | Entity | Change | Fields / rules |
 |---|---|---|
-| `AuthStore` | add `create_local_link(hash, created_at, expires_at)`, `redeem_local_link(hash, at) -> UserId` (the owner), `reset_bootstrap(hash, at)`, `owners() -> u64`, `unlink_identity(provider, subject, user)` | redeem is atomic and once; expiry by server clock; `reset_bootstrap` fails with `OwnerExists`; `unlink_identity` fails if it is the user's last identity |
+| `AuthStore` | add `create_local_link(hash, created_at, expires_at)`, `redeem_local_link(hash, at, NewUser) -> UserId` (the owner; creates a local owner in the same transaction when none exists), `invite_by_hash(hash) -> Option<Invite>` (read-only), `redeem_invite_creating(hash, NewUser, Identity, at)` (one transaction: mark redeemed, insert user, link identity; `AlreadyRedeemed` for a loser), `consume_bootstrap_creating_owner(hash, NewUser, Identity, at)` (one transaction; refuses if an owner exists), `set_role_keeping_owner(user, role)` and `remove_user_keeping_owner(user)` (`LastOwner` error, conditional UPDATE/DELETE in SQL, lock in memory), `reset_bootstrap(hash, at)`, `owners() -> u64`, `unlink_identity(provider, subject, user)` | redeem is atomic and once; expiry by server clock; `reset_bootstrap` fails with `OwnerExists`; `unlink_identity` fails if it is the user's last identity |
 | `LocalLink` | new (SQL table `local_links`) | `token_hash PK`, `created_at`, `expires_at` (10 min), `redeemed_at?`; hash only |
 | `Identity` | `link_identity` checks | refused when `(provider, subject)` already belongs to another user |
 | `Bootstrap` | none | `expires_at` derived `created_at + 24 h` at use |

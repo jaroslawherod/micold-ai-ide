@@ -5,3 +5,8 @@ Local (loopback, no provider): `micold-orchestrator auth local-link --data-dir D
 Network: put the client secrets in files, set `[auth]` in the config, run `micold-orchestrator config check`, start; on a fresh deployment read the bootstrap code from the log once (or mount a Secret), sign in with GitHub or Google and enter it.
 
 Verification per milestone: `scripts/e2e-kind.sh` suite `auth` (M1, M2, M4); `mise run client-e2e-stack` runs `signin.spec.ts` (M3); `mise run test-core`; `pnpm --filter client test`.
+
+## §B Visual pass (M3, once)
+
+1. `mise run client-e2e-stack` leaves the stack up; open the sign-in screen with the fake IdP configured.
+2. Check the provider buttons, then trigger each refusal (`uninvited`, `rateLimited`, `expired`, `removed`, `invalidInvite`) via the fake IdP controls and confirm the translated text, en and pl, fits the card without changing its geometry.

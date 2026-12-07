@@ -23,7 +23,7 @@ Versions checked against the crates.io API on 2026-12-07.
 **Rejected**: SQL table (extra migration and cleanup for data that lives minutes); signed stateless state (replay protection needs a store anyway).
 
 ## R6 Per-message authorization
-**Decision**: role is not in the token; each message reads the user snapshot (cached ≤1 s, invalidated by `AuthEvents`), so a role change applies to the next message (SC-006) and removal closes sockets via the broadcast, with the ticker as the offline-CLI fallback (SC-005).
+**Decision**: role is not in the token; each message reads the user snapshot (cached ≤1 s, invalidated by `AuthEvents`), so a role change applies to the next message (SC-006) and removal closes sockets via the broadcast, with the ticker as the offline-CLI fallback (SC-005). SC-006 holds for changes made through a path that publishes `AuthEvents` (service operations, and the M1 test hook); a change written straight to the store by another process is seen within the 1 s cache.
 **Rejected**: role claim in the token (stale up to 15 min); store read on every message (a SQL round trip per keystroke-sized frame).
 
 ## R7 Rate limiting
