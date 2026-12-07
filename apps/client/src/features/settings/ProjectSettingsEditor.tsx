@@ -48,20 +48,25 @@ export function fieldsOf(project: RegistryProjectEntry): Fields {
   };
 }
 
-/** The patch that stores `f`: a blank author or Jira connection is cleared, a blank base URL unset. */
-export function patchOf(f: Fields): RegistryPatch {
+const JIRA_FIELDS = ["jiraSite", "jiraKey", "jiraEmail", "jiraBaseUrl"] as const;
+
+/**
+ * The patch that stores `f` over `stored`: a blank author or Jira connection is cleared, a blank
+ * base URL unset. The Jira settings go only when the user changed them: stored Jira settings make
+ * every placement daemon replace its own on the next order, so saving another field must not
+ * store them (review A F1).
+ */
+export function patchOf(f: Fields, stored: Fields): RegistryPatch {
   const v = (s: string) => s.trim();
   const author = v(f.authorName) === "" && v(f.authorEmail) === "" ? null : { name: v(f.authorName), email: v(f.authorEmail) };
+  const patch: RegistryPatch = { repositoryUrl: v(f.repositoryUrl), defaultBranch: v(f.defaultBranch), gitIdentity: author };
+  if (JIRA_FIELDS.every((key) => v(f[key]) === v(stored[key]))) return patch;
   const connected = [f.jiraSite, f.jiraKey, f.jiraEmail].some((s) => v(s) !== "");
-  return {
-    repositoryUrl: v(f.repositoryUrl),
-    defaultBranch: v(f.defaultBranch),
-    gitIdentity: author,
-    jira: {
-      connection: connected ? { site: v(f.jiraSite), projectKey: v(f.jiraKey), email: v(f.jiraEmail) } : null,
-      baseUrl: v(f.jiraBaseUrl) === "" ? null : v(f.jiraBaseUrl),
-    },
+  patch.jira = {
+    connection: connected ? { site: v(f.jiraSite), projectKey: v(f.jiraKey), email: v(f.jiraEmail) } : null,
+    baseUrl: v(f.jiraBaseUrl) === "" ? null : v(f.jiraBaseUrl),
   };
+  return patch;
 }
 
 type Props = {
@@ -111,7 +116,7 @@ export function ProjectSettingsEditor({ project, busy, onSave }: Props) {
         <Button
           compact
           disabled={busy || !changed}
-          onPress={() => onSave(patchOf(fields))}
+          onPress={() => onSave(patchOf(fields, stored))}
           accessibilityLabel={t("settings.orchestratorProjects.config.save", { project: project.name })}
         >
           {t("settings.orchestratorProjects.config.save", { project: project.name })}

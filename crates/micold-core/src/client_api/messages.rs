@@ -2134,8 +2134,10 @@ pub struct ProjectPatch {
     /// `env_reserved` or `env_name_invalid` and nothing is saved (#2175, FR-045).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub env_allowlist: Option<Vec<String>>,
-    /// The Jira settings, replacing the old ones (#2126 M8, FR-026); `{}` unsets both parts. A
-    /// part the daemon would refuse is refused `refused` and nothing is saved.
+    /// The Jira settings, replacing the old ones (#2126 M8, FR-026). Once stored, every placement
+    /// daemon applies them on its next order, so `{}` (both parts unset) makes each remove its own
+    /// Jira settings for the project; leave the field out to keep what is stored (review A F1, F6).
+    /// A part the daemon would refuse is refused `refused` and nothing is saved.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub jira: Option<crate::project_registry::ProjectJira>,
 }

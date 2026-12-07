@@ -78,9 +78,24 @@ describe("project configuration (#2126 M8)", () => {
     expect(value("Default branch of app")).toBe("develop");
   });
 
-  it("clears a blank author and Jira connection, and reads back what it writes", () => {
-    const blank = fieldsOf({ identity: APP, name: "app", repositoryUrl: null, defaultBranch: null, gitIdentity: null, token: null, tokenChoice: "none", envAllowlist: [], jira: null, placements: [] });
-    expect(patchOf(blank)).toEqual({ repositoryUrl: "", defaultBranch: "", gitIdentity: null, jira: { connection: null, baseUrl: null } });
+  it("saves no Jira settings when only other fields changed, so the daemons keep their own (review A F1)", async () => {
+    const mock = createMockApi();
+    await openSettings(mock);
+    const update = jest.spyOn(mock.api.orchestrator, "updateProject");
+    await type("Default branch of app", "develop");
+    await press(screen.getByRole("button", { name: "Save configuration of app" }));
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(update.mock.calls[0]?.[1]).not.toHaveProperty("jira");
+    const [stored] = await mock.api.orchestrator.listProjectRegistry();
+    expect(stored?.jira).toBeNull();
+  });
+
+  it("clears a blank author, and Jira settings only when the user cleared them", () => {
+    const row = { identity: APP, name: "app", repositoryUrl: null, defaultBranch: null, gitIdentity: null, token: null, tokenChoice: "none" as const, envAllowlist: [], jira: null, placements: [] };
+    const blank = fieldsOf(row);
+    expect(patchOf(blank, blank)).toEqual({ repositoryUrl: "", defaultBranch: "", gitIdentity: null });
+    const held = fieldsOf({ ...row, jira: { connection: null, baseUrl: "https://jira.acme.test" } });
+    expect(patchOf(blank, held)).toEqual({ repositoryUrl: "", defaultBranch: "", gitIdentity: null, jira: { connection: null, baseUrl: null } });
   });
 
   it("speaks Polish", async () => {
