@@ -1,6 +1,6 @@
 // The app's frame (2174 FR-007, US5, US11): the 48 px top app bar above the page, then, from 600 px,
 // the MD3 navigation drawer beside the content pane (FR-021, FR-025), in that DOM order, so Tab runs
-// bar, drawer, content (FR-043). The bar holds the navigation icon, the app name, "Go to… Ctrl+K",
+// bar, drawer, content (FR-043). The bar holds the navigation icon, the Micold mark and name as one home link, "Go to… Ctrl+K",
 // the Settings icon button and the account menu with Sign out. From 600 px the navigation icon shows
 // collapses the drawer to the navigation rail and back, remembered as `drawerCollapsed`, and the
 // drawer's end edge resizes it, remembered as `drawerWidth` (FR-026); below 600 px it opens the
@@ -9,7 +9,7 @@
 import React, { useEffect, useRef, useState, type ReactNode } from "react";
 import { View } from "react-native";
 import { Button, useTheme } from "react-native-paper";
-import { useRouter } from "expo-router";
+import { useGlobalSearchParams, usePathname, useRouter } from "expo-router";
 import { IconAction } from "../../components/IconAction";
 import { ModalDrawer } from "../../components/ModalDrawer";
 import { NavigationDrawer } from "../../components/NavigationDrawer";
@@ -59,13 +59,17 @@ export interface AppShellProps {
   /** Content scrolls under the bar: it takes the surface-container tone. */
   scrolled?: boolean;
   drawer?: ShellDrawer;
+  /** The home link's action where the page keeps a session history (the Overview); else the shell pushes `/`. */
+  onHome?(): void;
   children: ReactNode;
 }
 
-export function AppShell({ onGoTo, onNewSession, onStep, scrolled = false, drawer, children }: AppShellProps) {
+export function AppShell({ onGoTo, onNewSession, onStep, scrolled = false, drawer, onHome, children }: AppShellProps) {
   const t = useT();
   const theme = useTheme();
   const router = useRouter();
+  const pathname = usePathname();
+  const params = useGlobalSearchParams<Record<string, string | string[]>>();
   const signOut = useSignOut();
   const { wide } = useLayout();
   const collapsed = usePreferences((s) => s.drawerCollapsed);
@@ -80,6 +84,9 @@ export function AppShell({ onGoTo, onNewSession, onStep, scrolled = false, drawe
     next: onStep && (() => onStep(1)),
     previous: onStep && (() => onStep(-1)),
   });
+  // On the bare Overview (no session, changes or file) the home link leaves the screen as it is (BUG-2231).
+  const onBareOverview = pathname === "/" && !params.session && !params.changes && !params.file;
+  const home = { label: t("shell.home"), onPress: () => (onBareOverview ? undefined : onHome ? onHome() : router.push({ pathname: "/", params: {} } as never)) };
   const navIcon = useRef<React.ComponentRef<typeof View>>(null);
   const goTo = t("shell.goTo", { mod: modKeyLabel() });
   const modal = drawer && !wide;
@@ -103,7 +110,7 @@ export function AppShell({ onGoTo, onNewSession, onStep, scrolled = false, drawe
     : { label: t(collapsed ? "shell.nav.show" : "shell.nav.hide"), onPress: () => setCollapsed(!collapsed), expanded: !collapsed, ref: navIcon };
   return (
     <View style={{ flex: 1, backgroundColor: theme.colors.surface }}>
-      <TopAppBar title={t("app.title")} scrolled={scrolled} navigation={navigation}>
+      <TopAppBar title={t("app.title")} home={home} scrolled={scrolled} navigation={navigation}>
         <Button mode="text" compact testID="quick-switcher-open" onPress={onGoTo} accessibilityLabel={goTo}>
           {goTo}
         </Button>

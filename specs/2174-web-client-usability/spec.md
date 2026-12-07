@@ -458,8 +458,12 @@ collapsing the drawer to the rail widens the content pane by the difference.
 - **FR-006**: The session header MUST show a back arrow in place of the "Overview" text button and a
   breadcrumb whose project and worktree parts are links. (Q8)
 - **FR-007**: The top bar MUST be an MD3 top app bar at most 48 px tall containing exactly the
-  navigation icon (FR-005, FR-026), the app name, a "Go to… Ctrl+K" control, a
+  navigation icon (FR-005, FR-026), the Micold mark and the app name as one home link, a "Go to… Ctrl+K" control, a
   Settings icon button and an account icon button whose menu offers Sign out. (Q7, MD3)
+  The mark precedes the name, and the two are one link named "Micold home" (localized) that opens
+  the Overview (`/`, no `?session`, no `?changes`) from every screen, Settings, an open session and
+  the Changes view included; on the bare Overview (no session, changes or file) it leaves the screen
+  as it is. (BUG-2231)
 - **FR-008**: The sign-in page MUST show its content in one card centred horizontally, at most
   400 px wide, with no language picker. (Q7, Q12)
 

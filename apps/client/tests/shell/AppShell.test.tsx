@@ -6,6 +6,8 @@ import { AccessibilityInfo, StyleSheet } from "react-native";
 import { act, fireEvent, screen, within } from "@testing-library/react-native";
 import { createMockApi } from "@micold/protocol/mock";
 import { buildTheme } from "../../src/theme/buildTheme";
+import { Text } from "react-native";
+import { AppShell } from "../../src/features/shell/AppShell";
 import Index from "../../app/(app)/index";
 import { localeStore } from "../../src/i18n/localeStore";
 import { preferences } from "../../src/platform/preferences";
@@ -40,7 +42,7 @@ describe("app shell", () => {
     await home();
     const bar = within(screen.getByTestId("top-app-bar"));
     expect(bar.getAllByRole("button").map((b) => b.props.testID)).toEqual(["nav-toggle", "quick-switcher-open", "settings-open", "account-menu"]);
-    expect(bar.getByRole("header", { name: "Micold" })).toBeTruthy();
+    expect(bar.getByRole("link", { name: "Micold home" })).toBeTruthy();
     expect(bar.getByTestId("quick-switcher-open")).toHaveTextContent(/^Go to… Ctrl\+K$/);
     expect(bar.getByRole("button", { name: "Settings" })).toBeTruthy();
     expect(bar.getByRole("button", { name: "Account" })).toBeTruthy();
@@ -61,6 +63,35 @@ describe("app shell", () => {
     await home();
     await act(async () => fireEvent.press(screen.getByTestId("settings-open")));
     expect(routerCalls.push).toHaveBeenCalledWith("/settings");
+  });
+
+  it("opens the Overview from the Micold home link, unless already on the bare Overview (BUG-2231)", async () => {
+    loadPage({ session: "s1" });
+    await home();
+    await act(async () => fireEvent.press(screen.getByTestId("home-link")));
+    expect(routerCalls.push).toHaveBeenCalledWith({ pathname: "/", params: {} });
+    routerCalls.push.mockClear();
+    await act(async () => fireEvent.press(screen.getByTestId("home-link")));
+    expect(routerCalls.push).not.toHaveBeenCalled();
+  });
+
+  it("opens the Overview from the home link on the Settings page (BUG-2231)", async () => {
+    loadPage({}, "/settings");
+    const rendered = renderWithApi(
+      <AppShell onGoTo={() => undefined}>
+        <Text>Settings</Text>
+      </AppShell>,
+    );
+    await rendered.view;
+    await act(async () => {});
+    await act(async () => fireEvent.press(screen.getByTestId("home-link")));
+    expect(routerCalls.push).toHaveBeenCalledWith({ pathname: "/", params: {} });
+  });
+
+  it("names the home link in Polish (BUG-2231)", async () => {
+    localeStore.getState().setLocale("pl");
+    await home();
+    expect(screen.getByRole("link", { name: "Micold, strona główna" })).toBeTruthy();
   });
 
   it("signs out from the account menu and lands on sign-in", async () => {

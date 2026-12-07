@@ -543,7 +543,8 @@ edge it holds:
   narrow rail and expands it again; the client remembers your choice in this browser, so the rail
   stays after a reload until you expand it. Its tooltip says what it will do (**Hide navigation** or
   **Show navigation**). Narrower, it opens the drawer over the page (see *On a phone*).
-- **Micold**, the app's name.
+- **Micold**, the app's mark and name, one link (**Micold home**) that opens the Overview from anywhere:
+  Settings, an open session or a worktree's Changes. On the Overview itself it changes nothing.
 - **Go to… Ctrl+K** (**Cmd+K** on a Mac), which opens the quick switcher (see below).
 - **Settings** (the gear icon), which opens the Settings page.
 - **Account** (the person icon), whose menu offers **Sign out**. Signing out ends the session and

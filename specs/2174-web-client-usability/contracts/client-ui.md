@@ -11,7 +11,7 @@ theme from Paper's context, and every user-visible string comes from the i18n ca
 | `AppDialog` | **`visible`**, **`onDismiss()`**, `busy?`, `title?`, `children`, `actions?`, `testID?` | Paper `Dialog`; Escape calls `onDismiss` when topmost and not `busy` (R4). |
 | `IconAction` | **`icon`**, **`label`** (accessible name and tooltip), **`onPress()`**, `shortcut?: ShortcutId`, `disabled?`, `disabledReason?`, `selected?`, `testID?` | Paper `IconButton` in a `Tooltip`; 48 px target; tooltip shows on hover, focus and long press; appends the shortcut's keys. |
 | `OverflowMenu` | **`label`**, **`items: { id; label; icon?; onPress(); destructive?; disabled? }[]`** | `IconAction` "dots-vertical" opening a Paper `Menu`; stays on screen; Escape/outside press closes and refocuses the button. |
-| `TopAppBar` | **`navigation: { label; onPress(); expanded? }`**, **`title`**, `children` (trailing actions), `scrolled?` | Paper `Appbar.Header`, height 48 px; `scrolled` switches to the surface-container tone (FR-041). |
+| `TopAppBar` | **`navigation: { label; onPress(); expanded? }`**, **`title`**, **`home: { label; onPress() }`** (BUG-2231), `children` (trailing actions), `scrolled?` | Paper `Appbar.Header`, height 48 px; `scrolled` switches to the surface-container tone (FR-041). `home` wraps `MicoldMark` and the title in one `accessibilityRole="link"` (`testID="home-link"`, 48 px tall); the title is its text, no longer a heading. |
 | `NewSessionFab` | **`variant: "extended" \| "icon" \| "floating"`**, **`onPress()`**, `disabledReason?` | Paper `FAB`; extended shows "New session"; `floating` sits at the bottom end corner and reserves list padding so it never covers the last row; tooltip names Alt+N. |
 | `NavigationDrawer` | **`width`**, **`onResize(width)`**, **`header`** (FAB, Overview destination, filter), **`children`** (tree) , `footer?` | Standard drawer on `surfaceContainerLow`, divider at its end edge, `ResizeHandle` on that edge; header stays fixed while the body scrolls. |
 | `NavigationRail` | **`fab`**, **`destinations: { id; icon; label; selected?; onPress() }[]`**, **`onExpand()`** | ≤ 80 px column; order FAB, destinations, expand control. |
@@ -31,7 +31,7 @@ from a fixed endonym table, never through `t()`, FR-015), `StateIndicator`, `Cho
 
 | Address | Shows |
 |---|---|
-| `/` | Overview (list level) |
+| `/` | Overview (list level); the top bar's Micold mark and name (`home-link`) go here from anywhere (BUG-2231) |
 | `/?session=<id>` | session (detail level below 600 px) — existing |
 | `/?changes=<locationId>` | Changes view of a location (new) |
 | `/?changes=<locationId>&file=<path>` | below 600 px: that file's diff as its own level (new) |

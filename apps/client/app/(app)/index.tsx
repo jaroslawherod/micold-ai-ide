@@ -258,7 +258,7 @@ function Home() {
   );
   return (
     <>
-      <AppShell onGoTo={showSwitcher} onStep={step} onNewSession={newSessionShortcut} scrolled={scrolled} drawer={drawer}>
+      <AppShell onGoTo={showSwitcher} onStep={step} onNewSession={newSessionShortcut} scrolled={scrolled} drawer={drawer} onHome={() => setOpen(undefined)}>
         <View testID="home-body" style={{ flex: 1, minHeight: 0 }}>
           {open ? (
             // Below MIN_SESSION_HEIGHT (a short window) the session pane scrolls as a whole, so a

@@ -1,17 +1,21 @@
 // The MD3 small top app bar (2174 FR-007, FR-041, contracts/client-ui.md TopAppBar): the navigation
-// icon, the title, then the trailing actions, 48 px tall. When content scrolls under it, it takes the
+// icon, the Micold mark and title as one home link (BUG-2231), then the trailing actions, 48 px tall. When content scrolls under it, it takes the
 // surface-container tone. A plain row, not Paper's Appbar.Header: that one sizes itself to MD3's
 // 64 px and rewrites its children's colours and spacing, which the 48 px bar and IconAction do not want.
 import React, { type ReactNode, type Ref } from "react";
-import { View } from "react-native";
+import { Pressable, View } from "react-native";
 import { Text, useTheme } from "react-native-paper";
 import type { AppTheme } from "../theme/buildTheme";
 import { spacing } from "../theme/tokens.generated";
+import { useFocusRing } from "../platform/focusRing";
 import { IconAction } from "./IconAction";
+import { MicoldMark } from "./MicoldMark";
 
 export interface TopAppBarProps {
   navigation: { label: string; onPress(): void; expanded?: boolean; ref?: Ref<React.ComponentRef<typeof View>> };
   title: string;
+  /** The Micold mark and the title as one link home (BUG-2231); `label` is its accessible name. */
+  home: { label: string; onPress(): void };
   /** The trailing actions. */
   children?: ReactNode;
   scrolled?: boolean;
@@ -19,8 +23,9 @@ export interface TopAppBarProps {
 
 export const TOP_APP_BAR_HEIGHT = 48;
 
-export function TopAppBar({ navigation, title, children, scrolled = false }: TopAppBarProps) {
+export function TopAppBar({ navigation, title, home, children, scrolled = false }: TopAppBarProps) {
   const theme = useTheme() as AppTheme;
+  const ring = useFocusRing(theme.colors.primary);
   return (
     <View
       testID="top-app-bar"
@@ -36,10 +41,25 @@ export function TopAppBar({ navigation, title, children, scrolled = false }: Top
       }}
     >
       <IconAction ref={navigation.ref} icon="menu" label={navigation.label} onPress={navigation.onPress} expanded={navigation.expanded} testID="nav-toggle" />
-      <View style={{ flex: 1, minWidth: 0, paddingHorizontal: spacing.xs }}>
-        <Text variant="titleLarge" numberOfLines={1} accessibilityRole="header" style={{ color: theme.colors.onSurface }}>
-          {title}
-        </Text>
+      <View style={{ flex: 1, minWidth: 0, flexDirection: "row" }}>
+        <Pressable
+          testID="home-link"
+          accessibilityRole="link"
+          accessibilityLabel={home.label}
+          onPress={home.onPress}
+          onFocus={ring.onFocus}
+          onBlur={ring.onBlur}
+          style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
+            { height: TOP_APP_BAR_HEIGHT, minWidth: 0, flexShrink: 1, flexDirection: "row", alignItems: "center", gap: spacing.sm, paddingHorizontal: spacing.xs, borderRadius: 8 },
+            pressed || hovered ? { backgroundColor: theme.colors.surfaceVariant } : null,
+            ring.style,
+          ]}
+        >
+          <MicoldMark />
+          <Text variant="titleLarge" numberOfLines={1} style={{ flexShrink: 1, color: theme.colors.onSurface }}>
+            {title}
+          </Text>
+        </Pressable>
       </View>
       {children}
     </View>
