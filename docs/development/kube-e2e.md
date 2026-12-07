@@ -39,7 +39,7 @@ The script:
    real header arrived, the agent's own did not, a token for another upstream, an invented one and an
    ended session's are refused `403` with nothing forwarded, and that `SECRET_PROBE` (in the daemon's
    environment by `ci/tokens.yaml`) is absent from the session and the setup script until the project
-   allowlists it;
+   allowlists it; its `git_author` test (#2261) sets a project's git author through `update_project`, has a terminal session commit and reads the commit's author and committer, then clears the author and checks that a new session's commit is refused with `MICOLD_GIT_IDENTITY_MISSING` set;
 6. runs `refusal`: it reinstalls the chart with `ci/corrupt-registry.yaml` (an init container
    plants an invalid `orchestrator/registry.json`) and expects the pod never Ready and its log to
    name the file;

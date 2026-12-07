@@ -8,20 +8,20 @@ Format: `[ID] [P?] [Story] description with file path`. `[P]` = different file, 
 
 ## Phase 1: Setup
 
-- [ ] T001 [P] Add the 12 catalog keys `settings.orchestratorProjects.git.{title,hint,current,none,name,email,save,clear,nameRequired,nameInvalid,emailRequired,emailInvalid}` to `apps/client/src/i18n/en.json` and `apps/client/src/i18n/pl.json` (texts per `contracts/git-author-form.md`; `catalog.test.ts` proves parity, SC-004, FR-006)
+- [x] T001 [P] Add the 12 catalog keys `settings.orchestratorProjects.git.{title,hint,current,none,name,email,save,clear,nameRequired,nameInvalid,emailRequired,emailInvalid}` to `apps/client/src/i18n/en.json` and `apps/client/src/i18n/pl.json` (texts per `contracts/git-author-form.md`; `catalog.test.ts` proves parity, SC-004, FR-006)
 
 ## Phase 2: Foundational
 
-- [ ] T002 [P] Write red unit tests for `validateGitAuthor` (first describe of `apps/client/tests/settings/gitAuthor.test.tsx`): both empty = clear, name required, name control character, email required, email invalid forms, trimming, name checked before email (FR-003, FR-004)
-- [ ] T003 Implement `validateGitAuthor` and `formatGitAuthor` in `apps/client/src/features/settings/gitAuthor.ts` per `contracts/git-author-form.md` until T002 is green
+- [x] T002 [P] Write red unit tests for `validateGitAuthor` (in `apps/client/tests/settings/gitAuthor.unit.test.ts`): both empty = clear, name required, name control character, email required, email invalid forms, trimming, name checked before email (FR-003, FR-004)
+- [x] T003 Implement `validateGitAuthor` (no `formatGitAuthor`: the status line uses the catalog's `current` key) in `apps/client/src/features/settings/gitAuthor.ts` per `contracts/git-author-form.md` until T002 is green
 
 ## Phase 3: User Story 1 - Set a project's git author (P1) 🎯 MVP
 
-- [ ] T004 [P] [US1] Write red jest component tests in `apps/client/tests/settings/gitAuthor.test.tsx` (`openSettings` + mock, pattern `orchestratorProjects.test.tsx`): row with and without author, set, change, clear (button and both-empty Save), the update patch is exactly `{ gitIdentity }`, failure keeps typed text and shows the translated alert, labels name the project, Polish render, drafts re-seed after a successful save, zero `updateProject` calls on each refusal (FR-001, 002, 004, 005, 006, 007, 009; SC-003)
-- [ ] T005 [P] [US1] Add a jest case proving the mock's `updateProject` sets, clears (`null`) and keeps (absent) `gitIdentity`; change `packages/protocol/src/mock/index.ts:934` only if it fails (FR-010)
-- [ ] T006 [US1] Create `apps/client/src/features/settings/GitAuthorEditor.tsx` per plan *Design*: name and email `TextInput`s, Save and Clear buttons, field error `Text accessibilityRole="alert"`, drafts re-seeded by an effect on `author?.name` and `author?.email` (not a `key` remount) (FR-002, FR-003, FR-004, FR-007)
-- [ ] T007 [US1] Wire it into `apps/client/src/features/settings/OrchestratorProjects.tsx`: render `GitAuthorEditor` after `EnvAllowlistEditor` with `onSave={(author, after) => update(p.identity, { gitIdentity: author }, after)}`, and add the status line showing `settings.orchestratorProjects.git.current` or `.none` from `p.gitIdentity` (FR-001, FR-005, FR-007)
-- [ ] T008 [US1] Run `cd apps/client && npm test -- gitAuthor catalog orchestratorProjects`: T002, T004, T005 green
+- [x] T004 [P] [US1] Write red jest component tests in `apps/client/tests/settings/gitAuthor.test.tsx` (`openSettings` + mock, pattern `orchestratorProjects.test.tsx`): row with and without author, set, change, clear (button and both-empty Save), the update patch is exactly `{ gitIdentity }`, failure keeps typed text and shows the translated alert, labels name the project, Polish render, drafts re-seed after a successful save, zero `updateProject` calls on each refusal (FR-001, 002, 004, 005, 006, 007, 009; SC-003)
+- [x] T005 [P] [US1] Add a jest case in `apps/client/tests/settings/gitAuthor.mock.test.ts` proving the mock's `updateProject` sets, clears (`null`) and keeps (absent) `gitIdentity`; change `packages/protocol/src/mock/index.ts:934` only if it fails (FR-010)
+- [x] T006 [US1] Create `apps/client/src/features/settings/GitAuthorEditor.tsx` per plan *Design*: name and email `TextInput`s, Save and Clear buttons, field error `Text accessibilityRole="alert"`, drafts re-seeded by an effect on `author?.name` and `author?.email` (not a `key` remount) (FR-002, FR-003, FR-004, FR-007)
+- [x] T007 [US1] Wire it into `apps/client/src/features/settings/OrchestratorProjects.tsx`: render `GitAuthorEditor` after `EnvAllowlistEditor` with `onSave={(author, after) => update(p.identity, { gitIdentity: author }, after)}`, and add the status line showing `settings.orchestratorProjects.git.current` or `.none` from `p.gitIdentity` (FR-001, FR-005, FR-007)
+- [x] T008 [US1] Run `cd apps/client && npm test -- gitAuthor catalog orchestratorProjects`: T002, T004, T005 green
 
 ## Phase 4: User Story 2 - Refuse an invalid author before saving (P2)
 
@@ -29,13 +29,13 @@ Delivered by T002-T008: the refusals live in `validateGitAuthor` and the editor,
 
 ## Phase 5: User Story 3 - Sessions commit as the configured author (P1)
 
-- [ ] T009 [US3] Write the kind e2e `crates/micold-e2e/tests/tokens/git_author.rs` per `contracts/e2e-git-author.md` (precondition via `git -C <location path> config --get`, `rm -f` of both result files, set author via `update_project` keyed `support::IDENTITY`, terminal session commit, poll `/tmp/git-author-1`, clear, second session refused with `MICOLD_GIT_IDENTITY_MISSING`, typed lines write a temp file then `mv`, drop guard in the `mcp_structured.rs:87-103` `Ending` shape) (FR-008, SC-002)
-- [ ] T010 [US3] Register `mod git_author;` in `crates/micold-e2e/tests/tokens/main.rs` and compile it with `mise run check` (the kind run itself happens in CI's `kube-e2e` job; `scripts/e2e-kind.sh` needs no change)
+- [x] T009 [US3] Write the kind e2e `crates/micold-e2e/tests/tokens/git_author.rs` per `contracts/e2e-git-author.md` (precondition via `git -C <location path> config --get`, `rm -f` of both result files, set author via `update_project` keyed `support::IDENTITY`, terminal session commit, poll `/tmp/git-author-1`, clear, second session refused with `MICOLD_GIT_IDENTITY_MISSING`, typed lines write a temp file then `mv`, drop guard in the `mcp_structured.rs:87-103` `Ending` shape) (assert per contract steps 2–4) (FR-008, SC-002)
+- [x] T010 [US3] Register `mod git_author;` in `crates/micold-e2e/tests/tokens/main.rs` and compile it with `mise run check` (the kind run itself happens in CI's `kube-e2e` job; `scripts/e2e-kind.sh` needs no change)
 
 ## Phase 6: Polish and cross-cutting
 
-- [ ] T011 [P] Add the *Git author* bullet to *Projects* in `docs/user-guide/orchestrator-mode.md` (Constitution VII, CI user-guide gate)
-- [ ] T012 [P] Name `tokens::git_author` in `docs/development/kube-e2e.md`
+- [x] T011 [P] Add the *Git author* bullet to *Projects* in `docs/user-guide/orchestrator-mode.md` (Constitution VII, CI user-guide gate)
+- [x] T012 [P] Name `tokens::git_author` in `docs/development/kube-e2e.md`
 - [ ] T013 Run `mise run gate`; walk quickstart §B in the web client and record the result (SC-001, SC-005)
 
 ## Dependencies and order
@@ -54,7 +54,7 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 
 - **Tasks**: T001–T013
 - **Deliverable**: Settings > Projects shows each project's git author and lets the operator set, change and clear it with field-level validation, and a kind e2e proves a session commits as that author and refuses to commit once it is cleared.
-- **Satisfies**: US1 acceptance scenarios 1–3; US2 acceptance scenarios 1–3; US3 acceptance scenarios 1–2; FR-001–FR-010; SC-001–SC-005
+- **Satisfies**: US1 acceptance scenarios 1–3; US2 acceptance scenarios 1–4; US3 acceptance scenarios 1–2; FR-001–FR-010; SC-001–SC-005
 - **Verify**: `cd apps/client && npm test -- gitAuthor`; `MICOLD_E2E_SUITES=tokens scripts/e2e-kind.sh` (CI job `kube-e2e`); quickstart §B
 - **Depends on**: —
 - **Tier**: full

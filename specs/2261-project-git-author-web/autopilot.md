@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2261
 - **Worktree branch**: claude/project-thread-ue8aem
 - **Started**: 2026-12-07
-- **Phase**: tasks
-- **Next step**: orchestrator reviews tasks.md and the design PR, then milestone M1
+- **Phase**: implement
+- **Next step**: orchestrator reviews the M1 diff on PR #2263 (T013 gate and quickstart §B left to CI / orchestrator)
 
 ## Pull requests
 
@@ -23,13 +23,15 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T013 | full | Git author form in Settings and a kind e2e proving sessions commit as it | #… | pending |
+| M1 | T001–T013 | full | Git author form in Settings and a kind e2e proving sessions commit as it | #2263 | implemented (T001–T012 done; T013 pending: cloud has no mise, kind e2e runs in CI `kube-e2e`) |
 
 ## Decisions
 
 | # | Phase | Question | Answer | By | Evidence |
 |---|---|---|---|---|---|
 | D1 | clarify | … | … | agent-resolved / user | <path#section, or "AskUserQuestion YYYY-MM-DD"> |
+| D2 | implement | One PR or two? | Cloud run: M1 is built on the same branch and PR #2263 as the design (one PR) | orchestrator | prompt of this unit |
+| D3 | implement | `formatGitAuthor` (T003)? | Dropped: the status line uses the catalog `current` key; only `validateGitAuthor` exists | agent-resolved | tasks.md T003 |
 
 ## Review rounds
 
