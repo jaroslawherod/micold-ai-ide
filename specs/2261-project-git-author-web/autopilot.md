@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2261
 - **Worktree branch**: claude/project-thread-ue8aem
 - **Started**: 2026-12-07
-- **Phase**: spec
-- **Next step**: plan
+- **Phase**: plan
+- **Next step**: review plan (orchestrator, opus round 1), then tasks unit
 
 ## Pull requests
 
@@ -39,6 +39,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Spec | 2 | spec.md | (see commit) | n/a | orchestrator opus round 1 (fresh context): CHANGES, F1,F2 MAJOR, F3-F5 MINOR, all fixed in spec.md (F1 via e2e MISSING assertion in US3/FR-008). Sonnet re-review not run: no Agent tool in this unit; orchestrator to run it |
 | Spec | 3 | spec.md | 2f1330d | n/a | orchestrator sonnet re-review of round-1 fixes: CLEAN |
 | Clarify | 1 | spec.md | n/a | n/a | CLEAN: coverage scan found no question the repo leaves open; remaining choices (inline vs dialog form, how e2e reads the commit) are plan matters already deferred in Assumptions |
+| Plan | 1 | plan.md, research.md, data-model.md, quickstart.md, contracts/ | n/a | n/a | not run: unit has no Agent tool; orchestrator reviews with rubrics/plan.md (opus round 1) |
 
 ## Declined review findings
 
