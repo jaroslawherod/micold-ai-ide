@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-sdbhwh
 - **Started**: 2026-12-07
 - **Phase**: review M1 (round 1 fixes committed, B round 2 pending)
-- **Next step**: B round 2 (sonnet, prompt /tmp/scratch-2247/m1-B-r2-prompt.txt, also covers the install-mise.sh refactor), then open the M1 PR (body /tmp/scratch-2247/m1-pr-body.md)
+- **Next step**: B round 2 (sonnet, prompt /tmp/scratch-2247/m1-B-r2-prompt.txt, checks the fix diff b44e0be60..HEAD: B-F1..F4 fixes and the A-F2 decline), then open the M1 PR (body /tmp/scratch-2247/m1-pr-body.md)
 
 ## Pull requests
 
@@ -46,7 +46,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Spec + Plan | 4 | r3 fix diff (research.md R5, contracts/tool-list.md, spec.md edge case, plan.md M1 tests) | 3651acdec90c0c48ef9876e93452f41660fa8996 | d1dc8160d26e56b8805177ad69375a4d1f06d9a0:3651acdec90c0c48ef9876e93452f41660fa8996 | CHANGES (1 MINOR: plan.md malformed-row claim fixed; FR-006 wording aligned; no round 5, single MINOR) |
 | Tasks | 1 | tasks.md | e0f9426b7881ba7ab73672a15d003a1d6dd8473a | e451c472a5de62e8ad647f5ed7c9a75a57f9be7a:dce4feeab1b22efbf9fbaa300a945ee5cae139ec | CHANGES (7: F1-F4 MAJOR fixed; F5-F7 MINOR fixed) |
 | Tasks | 2 | tasks.md | e0f9426b7881ba7ab73672a15d003a1d6dd8473a | c46887f2ac6c124de42fe1744bfca56175bca58e:e0f9426b7881ba7ab73672a15d003a1d6dd8473a | CLEAN |
-| A (code-review high) | 1 | M1 | b44e0be601bee2322f33b4114df243c43cd5d7c4 | 4e15a8d59..b44e0be60 | CLEAN (2 MINOR: A-F1 verify target named, A-F2 shared install-mise.sh; both fixed) |
+| A (code-review high) | 1 | M1 | b44e0be601bee2322f33b4114df243c43cd5d7c4 | 4e15a8d59..b44e0be60 | CLEAN (2 MINOR: A-F1 verify target named, A-F2 shared install-mise.sh; A-F1 fixed, A-F2 declined) |
 | B (conformance) | 1 | M1 | b44e0be601bee2322f33b4114df243c43cd5d7c4 | 4e15a8d59..b44e0be60 | CHANGES (B-F1 MAJOR kube-e2e.md named on T007 + drift-M1.md; B-F2..F4 MINOR fixed) |
 
 ## Declined review findings
@@ -57,6 +57,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Plan | Plan r1 | F2 BLOCKER: MCP create_session / local daemon never reach identity | moved to #2248 (D3) |
 | Plan | Plan r1 | F3 MAJOR: no-identity message surface missing | moved to #2248 (D3) |
 | Plan | Plan r1 | F4 MAJOR: route-audit test not red-first | moved to #2248 (D3) |
+| M1 | A r1 | A-F2 MINOR: mise install block near-copied from packaging/basic/Containerfile; share one install-mise.sh | Any file change under packaging/basic/ changes BASIC_IMAGE_CONTENT_HASH, forcing a basic-image republish and a second pin PR (project rule: packaging/basic changes ship in two PRs); out of proportion for a MINOR dedup and outside #2247. Dockerfile.orchestrator keeps an inline block that mirrors the Containerfile and reads the same mise.sha256 pin. |
 
 ## Handover
 

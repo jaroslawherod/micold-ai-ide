@@ -39,11 +39,27 @@ RUN apt-get update \
     && npm cache clean --force
 # `mise` (#2247): the autopilot's scripts run `mise run <task>`, and `cargo` comes through mise (a Rust
 # toolchain its first run installs, linking with the gcc/libc6-dev/make/pkgconf above). The same pinned
-# release and per-architecture SHA-256 as the basic image: packaging/basic/mise.sha256 is the one pin
-# and packaging/basic/install-mise.sh the one install script (it needs the `curl` installed above).
+# release and per-architecture SHA-256 as the basic image: this block mirrors packaging/basic/Containerfile and reads
+# the same packaging/basic/mise.sha256 pin (its version is read from the file; a download that does not match fails
+# the build). Not shared as a script: any file under packaging/basic changes BASIC_IMAGE_CONTENT_HASH.
 ARG TARGETARCH
-COPY packaging/basic/mise.sha256 packaging/basic/install-mise.sh /tmp/
-RUN sh /tmp/install-mise.sh /tmp/mise.sha256 && rm -f /tmp/install-mise.sh
+COPY packaging/basic/mise.sha256 /tmp/mise.sha256
+RUN set -eu; \
+    arch_name="${TARGETARCH:-$(dpkg --print-architecture)}"; \
+    case "$arch_name" in \
+      amd64) arch=x64 ;; \
+      arm64) arch=arm64 ;; \
+      *) echo "mise: no release for architecture '$arch_name'" >&2; exit 1 ;; \
+    esac; \
+    version="$(sed -n 's/^[0-9a-f]\{64\}  mise-v\(.*\)-linux-x64$/\1/p' /tmp/mise.sha256)"; \
+    test -n "$version"; \
+    file="mise-v${version}-linux-${arch}"; \
+    cd /tmp; \
+    curl --retry 5 --retry-all-errors --retry-delay 2 -fsSLo "$file" "https://github.com/jdx/mise/releases/download/v${version}/${file}"; \
+    sha256sum -c --ignore-missing /tmp/mise.sha256; \
+    test -f "$file"; \
+    install -m 0755 "$file" /usr/local/bin/mise; \
+    rm -f "$file" /tmp/mise.sha256
 # The root is read-only and the version pinned above: Claude Code's own updater must not try.
 ENV DISABLE_AUTOUPDATER=1
 COPY --from=builder /micold-daemon /micold-daemon
