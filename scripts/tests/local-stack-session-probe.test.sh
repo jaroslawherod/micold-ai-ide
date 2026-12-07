@@ -30,6 +30,10 @@ case "$*" in
   *"-- bash -c"*stream-json*'"yes" = no'*) printf 'gh=%s\ngit=%s\n' "${STUB_RESUMED_GH-$T}" "${STUB_RESUMED_GIT-$T}" ;;
   *"-- bash -c"*stream-json*) printf 'gh=%s\ngit=%s\n' "$T" "$T" ;;
   *" claude --version"*) [ -z "${STUB_NO_CLAUDE:-}" ] && echo "2.1.337 (Claude Code)" || { echo 'exec: "claude": executable file not found in $PATH' >&2; exit 1; } ;;
+  # #2247: the session tools of the image; STUB_NO_UPTIME / STUB_NO_JQ / STUB_NO_MISE make one fail.
+  *"-- uptime") [ -z "${STUB_NO_UPTIME:-}" ] && echo " 10:00:00 up 1 day, load average: 0.00" || { echo 'exec: "uptime": executable file not found in $PATH' >&2; exit 1; } ;;
+  *"-- jq --version") [ -z "${STUB_NO_JQ:-}" ] && echo "jq-1.6" || { echo 'exec: "jq": executable file not found in $PATH' >&2; exit 1; } ;;
+  *"-- mise --version") [ -z "${STUB_NO_MISE:-}" ] && echo "2026.10.19 linux-x64" || { echo 'exec: "mise": executable file not found in $PATH' >&2; exit 1; } ;;
   *'HOME is not set'*) [ -z "${STUB_RO_HOME:-}" ] || { echo "touch: Read-only file system" >&2; exit 1; } ;;
   *"get --raw"*"/__pushes") printf '%s\n' "${STUB_PUSHES:-[]}" ;;
   *"cat >/tmp/fake-bin/claude"*) echo planted >>"$STUB_LOG" ;;
@@ -144,10 +148,21 @@ elif grep -q "Claude Code (claude) is not installed in the daemon image" "$tmp/o
 if run STUB_RO_HOME=1; then fail "passed with a read-only HOME"
 elif grep -q "HOME is not writable in daemon-0" "$tmp/o"; then pass "names the unwritable HOME"; else fail "ro home: $(cat "$tmp/o")"; fi
 
+# #2247: the session tools of the autopilot are in daemon-0's image: uptime, jq and mise each run, and a
+# missing one fails the probe naming it.
+for pair in uptime:UPTIME jq:JQ mise:MISE; do
+  tool="${pair%%:*}"; var="STUB_NO_${pair##*:}"
+  : >"$tmp/log"
+  if run "$var=1"; then fail "passed without $tool"
+  elif grep -q "$tool is not usable in the daemon image of daemon-0" "$tmp/o"; then pass "names the missing $tool (#2247)"; else fail "no $tool: $(cat "$tmp/o")"; fi
+done
+
 : >"$tmp/log"
 flow "a worktree, the real claude's screen, then a commit and a push the fake GitHub received" ok
 if grep -q "env PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin claude --version" "$tmp/log" && ! grep "claude --version" "$tmp/log" | grep -q fake-bin; then
   pass "runs the real claude on the image's PATH"; else fail "version check: $(cat "$tmp/log")"; fi
+if grep -q -- "-- uptime$" "$tmp/log" && grep -q -- "-- jq --version$" "$tmp/log" && grep -q -- "-- mise --version$" "$tmp/log"; then
+  pass "runs uptime, jq --version and mise --version in daemon-0 (#2247)"; else fail "session tools: $(cat "$tmp/log")"; fi
 rm_at="$(grep -n 'rm -f /tmp/fake-bin/claude' "$tmp/log" | head -n 1 | cut -d: -f1)"; plant_at="$(grep -n '^planted$' "$tmp/log" | head -n 1 | cut -d: -f1)"
 if [ -n "$rm_at" ] && [ -n "$plant_at" ] && [ "$rm_at" -lt "$plant_at" ]; then
   pass "clears a leftover stand-in first and plants the stand-in only after the real claude's session"

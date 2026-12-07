@@ -10,13 +10,14 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2247
 - **Worktree branch**: claude/project-thread-sdbhwh
 - **Started**: 2026-12-07
-- **Phase**: pr (design PR)
-- **Next step**: tasks review round 2 (sonnet; prompt /tmp/scratch-2247/tasks-r2-prompt.txt) by orchestrator, then push done, open design PR (title/body in /tmp/scratch-2247)
+- **Phase**: implement M1 (local branch wt-2247-m1, not pushed)
+- **Next step**: M1 tests written red (T001 T002 T006a; T003 green); implement T004 T005 T006 T007, then gate and reviews
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
+| #2252 | design | open (not merged; M1 stacked locally on 4e15a8d59) | |
 
 ## Milestones
 
