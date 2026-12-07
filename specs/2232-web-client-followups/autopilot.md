@@ -8,10 +8,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: low
 - **Supervised**: no
 - **Issue**: #2232
-- **Worktree branch**: claude/project-thread-flcm6f (M1 handover branch claude/2232-m1-handover-1796650139 merged in)
+- **Worktree branch**: claude/2232-m2-handover-1796654938
 - **Started**: 2026-12-07
-- **Phase**: milestones (M2 PR open)
-- **Next step**: review M2 PR, merge, then dispatch M3 (T022-T028)
+- **Phase**: milestones (M2 merged)
+- **Next step**: dispatch M3 (T022-T028) milestone unit
 
 ## Pull requests
 
@@ -70,3 +70,5 @@ None.
 ## Follow-ups not done
 
 None yet.
+
+P26-12-07: M2 PR #2242 squash-merged (d9fe098) after Opus diff review (4 findings fixed) and CI re-run of two unrelated timing flakes (sidebar latency jest, orchestrator_resume two_clients_each_resume::tls). Next: M3 (T022-T028) in a fresh thread via `/speckit-autopilot resume` on this branch.
