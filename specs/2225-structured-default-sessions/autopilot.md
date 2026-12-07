@@ -19,6 +19,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|
 | #2228 | design | merged | bacdd38 |
 | #2229 | M1 | merged | bea1c25 |
+| #2230 | M2 | open (draft) | — |
 
 ## Milestones
 
