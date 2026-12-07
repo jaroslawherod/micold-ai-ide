@@ -570,7 +570,7 @@ async fn a_work_order_creates_the_worktree_for_its_issue_and_branch_with_a_sessi
         .send(Frame::Control(ClientMsg::WorkOrder {
             req: 1,
             project: project.path().to_path_buf(),
-            order: built.order,
+            order: Box::new(built.order),
         }))
         .await
         .unwrap();
@@ -654,7 +654,7 @@ async fn a_work_order_naming_a_traversal_directory_is_refused_and_creates_nothin
         .send(Frame::Control(ClientMsg::WorkOrder {
             req: 1,
             project: project.path().to_path_buf(),
-            order,
+            order: Box::new(order),
         }))
         .await
         .unwrap();
@@ -704,7 +704,7 @@ async fn a_work_order_for_another_project_than_the_one_at_its_path_is_refused() 
         .send(Frame::Control(ClientMsg::WorkOrder {
             req: 1,
             project: project.path().to_path_buf(),
-            order,
+            order: Box::new(order),
         }))
         .await
         .unwrap();
@@ -807,7 +807,7 @@ async fn sessions_for_two_projects_hold_two_tokens_then_release_and_sweep() {
             .send(Frame::Control(ClientMsg::WorkOrder {
                 req,
                 project: dir.path().to_path_buf(),
-                order,
+                order: Box::new(order),
             }))
             .await
             .unwrap();
@@ -976,7 +976,7 @@ async fn send_order(
         .send(Frame::Control(ClientMsg::WorkOrder {
             req,
             project: project.to_path_buf(),
-            order,
+            order: Box::new(order),
         }))
         .await
         .unwrap();

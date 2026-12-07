@@ -13,8 +13,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Sub-epic E**: MCP credential relay and session env allowlist, issue #2175, ledger autopilot-2175.md (branch claude/project-thread-j6nphh)
 - **Worktree branch**: claude/project-thread-rahxas
 - **Started**: 2026-12-04
-- **Phase**: implement (M7 merged; M8 next)
-- **Next step**: M8 (T062–T066, Jira and review settings) in a fresh thread with `/speckit-autopilot resume` on branch claude/project-thread-rahxas
+- **Phase**: implement (M8 implemented on claude/project-thread-rahxas; reviews A and B owed)
+- **Next step**: M8 reviews A and B (prompts in /tmp/scratch-2126-M8, run by the orchestrator), then the PR; M9 after the M8 merge
 
 ## Pull requests
 
@@ -29,6 +29,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2180 | M5b | merged | 0791789 (recorded by M6 part 3) |
 | #2184 | M6 | merged | 270285475 |
 | #2196 | M7 | merged | 81e822179 |
+| (M8) | M8 | branch pushed, PR to open | |
 
 ## Milestones
 
@@ -42,7 +43,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M5b | T042–T048i | full | per-task token hand-over, clone order and worktree create with the orchestrator's token (private submodules) | #2180 | merged 0791789 |
 | M6 | T049–T057c | full | migration, per-daemon retirement, session orders | #2184 | merged 270285475 |
 | M7 | T058–T061 | full | e2e of B on kind | #2196 | merged 81e822179 |
-| M8 | T062–T066 | full | Jira and review settings | | pending |
+| M8 | T062–T066 | full | Jira settings in the registry and the order; migration step 2; project configuration page | | implemented, review pending |
 | M9 | T067–T073 | full | stateless daemon | | pending |
 | M10 | T074–T077 | full | final e2e, release smoke | | pending |
 | M11 | T078–T083 | full | pairing link, installer | | pending (after #1729, #1730) |
@@ -76,6 +77,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 - M4: registry tables are new (`project_registry`, `project_placements`, migration 0004; 0003 is #1729's enrollment CA), not columns on the existing `projects` table, which holds each daemon's reported projects keyed by daemon (`daemon_id NOT NULL`); the mapping stays in `project_tokens` (0002) and 0004 adds a registry row for every mapped identity, so the M1 mapping moves in without loss and the shipped-version chain test (no table loses rows) holds. A stored empty name is derived from the identity. Requests are `list_project_registry` and `update_project {project, patch}` (reply `project_registry`): `list_projects`/`projects` exist per daemon, and `id` is the envelope's. An invalid git identity or placement is `refused` (no new error code). Placements are entered by daemon id and path in the client; `pick_daemon` is pure in core and used from M5a. contracts/client-api.md updated.
 - M6 part 2 (unit, 2026-12-05): held tokens are gated by their own capability `held-tokens/1`, not `work-order/1` (an M5a/M5b daemon takes work orders but cannot answer); the answer rides the conversation as an `OperationResult` like the other per-daemon reads, not a new `DaemonMsg`; the client reads no capability: it asks `get_held_tokens` and falls back to the per-daemon block on `unsupported` (drift-M6.md).
 - M5a part 3 (unit, 2026-12-05): merged origin/main into the PR branch. #1729 took PROTOCOL_VERSION 99 (cert renewal), so #2126 work orders move to 100 (MIN_COMPATIBLE stays 97); docs of both kept in version.rs and schema_hash.rs. `worktree` keeps the registry lookup and sends #2061's setup first; dial.rs keeps main's challenge check on `Accepted { .. }`. CI's ws_terminal gap timeout passes locally and M5a does not touch terminal code: flaky, not ours.
+
+- M8 (unit, 2026-12-07): no per-project review settings exist on the daemon (settings.json keeps `jira_connections`, `jira_base_urls`, `setup_commands`; setup commands are the orchestrator's since #2061 M6a2b; review comments are data, review options client-wide), so M8 moves the Jira settings only (drift-M8.md). Registry column `jira_settings` (migration 0010, both dialects; 0005-0009 taken), NULL until step 2 or an edit; `WorkOrder.jira` on every order kind; the daemon applies it to its settings before the work (`apply_project_jira`). Step 2 runs right after step 1 with a daemon announcing `migration/2`, request `MigrationStart { format: Some(2) }`, own marker `migration-2.pending` and record `migration-2.confirmed`, no token, deletes nothing; the import stores Jira only for entries holding none. `ClientMsg::WorkOrder.order` boxed (clippy large_enum_variant). Protocol 108 -> 109. No `get_project`: the registry list carries `jira`.
+- M8: origin/main b04efed2b does not compile the daemon's tests (#2248 added `begin_location_task`'s git identity argument; #2222's `mcp_create_session.rs` call and three `state.rs` test calls pass seven arguments). Fixed with `None` in this branch (drift-M8.md); main's own CI will need the same fix if M8 is not merged first.
 
 ## Review rounds
 

@@ -24,6 +24,16 @@ All carry `SecretToken` where a value appears; formatting any message prints `<r
 `PROTOCOL_VERSION` is bumped with the first of these (M5a); the compatible range (D13) is already in place from M1;
 `SCHEMA_HASH` follows from the types.
 
+## Jira settings in the order (#2126 M8, FR-023)
+
+`WorkOrder.jira: Option<ProjectJira>` (`{connection?: {site, project_key, email}, base_url?}`, never a
+token), set on every order kind from the registry once migration step 2 or an edit stored it. The
+daemon checks it by its own rules and makes it the project's Jira connection and base URL in its
+settings before the work (each part written only when it differs); settings it would refuse refuse
+the order. Absent (`serde(default)`, an older orchestrator or a project never set), the daemon keeps
+its own. The orchestrator's verdict carries `migration/2` beside `migration/1`; the daemon announces
+`migration/2`. Protocol 108 → 109.
+
 ## Daemon-side use (FR-011)
 
 Task environment: `MICOLD_TASK_ID`, `MICOLD_TASK_SOCK` (neither secret). The git credential helper

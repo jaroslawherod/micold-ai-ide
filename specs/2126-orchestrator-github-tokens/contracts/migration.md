@@ -6,8 +6,15 @@ still needs (the daemon runs stateless only from M9):
 - **Step 1, `migration/1` (M6)**: projects (identity, URL, branch, no Jira or review settings) and the
   token. On `MigrationConfirmed` the daemon deletes only the token file and the marker; `projects.json`
   and the per-project settings stay.
-- **Step 2, `migration/2` (M8)**: the same exchange with `format: 2`, carrying the Jira and review
-  settings of each project already imported. It deletes no project data. `projects.json` and the per-project
+- **Step 2, `migration/2` (M8)**: the same exchange with `format: 2`, carrying the Jira settings of
+  each project (its connection and its Jira link base URL; the daemon keeps no per-project review
+  settings, drift-M8.md) and no token. It deletes no project data. As built: the orchestrator runs it
+  right after step 1 (or step 1's `MigrationDone`) with a daemon that announced `migration/2`, by
+  `ClientMsg::MigrationStart { format: Some(2) }` (absent `format` is step 1, so an M6/M7
+  orchestrator is unchanged); the daemon keeps its own marker `migration-2.pending` and record
+  `migration-2.confirmed` beside step 1's, so neither step's retry is answered from the other's
+  record. The orchestrator stores a project's Jira settings only when the registry holds none for it
+  (an earlier import, another daemon or a user's edit wins). `projects.json` and the per-project
   settings are deleted when step 2 is recorded confirmed (persisted with the marker's removal) and the
   daemon runs stateless (M9), checked at startup and on each confirmation, so a daemon that confirmed
   under M8 and is upgraded to M9 deletes them at its first start.

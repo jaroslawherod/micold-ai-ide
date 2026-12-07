@@ -144,7 +144,7 @@ async fn commit_in_order_session(identity: Option<GitIdentity>, shared_copy: Opt
         .send(Frame::Control(ClientMsg::WorkOrder {
             req: 1,
             project: project.path().to_path_buf(),
-            order: built.order,
+            order: Box::new(built.order),
         }))
         .await
         .unwrap();
@@ -333,7 +333,7 @@ async fn send_location_order(fx: &Fixture, identity: Option<GitIdentity>) -> Tas
         .send(Frame::Control(ClientMsg::WorkOrder {
             req: 1,
             project: fx.project.path().to_path_buf(),
-            order: built.order,
+            order: Box::new(built.order),
         }))
         .await
         .unwrap();

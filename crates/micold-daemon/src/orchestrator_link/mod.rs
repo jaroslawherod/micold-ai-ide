@@ -36,7 +36,8 @@ use dial::Handshake;
 /// `work-order/1` (#2126 M5a): this daemon executes `ClientMsg::WorkOrder`.
 /// `task-token/1` (#2126 M5b): it holds a token per task and clones by order.
 /// `migration/1` (#2126 M6): it answers `ClientMsg::{MigrationStart, MigrationAck,
-/// MigrationConfirmed, MigrationFailed}`.
+/// MigrationConfirmed, MigrationFailed}`; `migration/2` (#2126 M8): also `MigrationStart` with
+/// format 2.
 /// `startup-edit/1` (#2061 M6a3b): it answers `ClientMsg::{StartupScriptGet, StartupScriptSet}`.
 const CAPABILITIES: &[&str] = &[
     "sessions",
@@ -48,6 +49,8 @@ const CAPABILITIES: &[&str] = &[
     micold_core::work_order::CAP_HELD_TOKENS,
     // Step 1 of the migration of its projects and per-daemon token (#2126 M6, FR-024).
     micold_core::migration::CAP_MIGRATION_1,
+    // Step 2: its projects' Jira settings (#2126 M8, FR-023).
+    micold_core::migration::CAP_MIGRATION_2,
     crate::startup_edit::CAPABILITY,
     micold_core::work_order::CAP_SESSION_ENV,
     micold_core::work_order::CAP_MCP_RELAY,

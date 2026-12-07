@@ -172,6 +172,8 @@ impl Api {
                 .remove(micold_daemon::startup_edit::CAPABILITY);
             a.capabilities
                 .remove(micold_core::migration::CAP_MIGRATION_1);
+            a.capabilities
+                .remove(micold_core::migration::CAP_MIGRATION_2);
             a.boot_id = None;
         });
         daemon.listed_online(&self.orchestrator).await;

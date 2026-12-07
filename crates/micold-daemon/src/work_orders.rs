@@ -85,6 +85,19 @@ pub async fn accept(
     }
     // The project's author, for the sessions it starts with no order of their own (#2248).
     state.remember_project_identity(project, order.git_identity.as_ref());
+    // #2126 M8 (FR-023): the registry's Jira settings for the project, before the work; an order
+    // without them leaves the daemon's own.
+    if let Some(jira) = order.jira.clone() {
+        let (applying, path) = (Arc::clone(state), project.to_path_buf());
+        let applied =
+            tokio::task::spawn_blocking(move || applying.apply_project_jira(&path, &jira))
+                .await
+                .unwrap_or_else(|e| Err(e.to_string()));
+        if let Err(message) = applied {
+            refuse(state, id, req, message);
+            return None;
+        }
+    }
     if order.kind == WorkOrderKind::Location {
         hold_location(state, id, req, project, &order).await;
         return None;

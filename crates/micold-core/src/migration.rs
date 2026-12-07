@@ -1,6 +1,7 @@
 //! Migration of a daemon's projects and per-daemon GitHub token into its orchestrator (#2126 M6,
-//! FR-012, FR-024, contracts/migration.md step 1, `migration/1`): the wire types and the pure
-//! merge rules the orchestrator imports by.
+//! FR-012, FR-024, contracts/migration.md step 1, `migration/1`), and of its projects' Jira
+//! settings (#2126 M8, step 2, `migration/2`, format 2): the wire types and the pure merge rules
+//! the orchestrator imports by.
 //!
 //! The rules: two projects are the same when their identity matches, so two daemons serving one
 //! repository give one entry with both as placements, and one daemon with two paths of it gives
@@ -8,11 +9,13 @@
 //! once; the token is named `daemon-<daemon>`, kept when a token of that name holds the same value,
 //! and imported under `<name>-<daemon>` (then `-2`, `-3`, ...) when the name holds another. Applying
 //! a plan and planning the same upload again changes nothing (a retry never duplicates, SC-010).
+//! A project's Jira settings are imported only into an entry that has none, so neither a retry
+//! nor a second daemon replaces what an import or a user already stored.
 
 use serde::{Deserialize, Serialize};
 
 use crate::github_token_store::NAME_MAX;
-use crate::project_registry::Placement;
+use crate::project_registry::{Placement, ProjectJira};
 use crate::scoped_credential::SecretToken;
 
 /// The orchestrator's and the daemon's capability for step 1.
@@ -20,6 +23,12 @@ pub const CAP_MIGRATION_1: &str = crate::work_order::CAP_MIGRATION;
 
 /// The format of step 1: projects and the token.
 pub const FORMAT_1: u32 = 1;
+
+/// The orchestrator's and the daemon's capability for step 2 (#2126 M8).
+pub const CAP_MIGRATION_2: &str = crate::work_order::CAP_MIGRATION_2;
+
+/// The format of step 2: projects with their Jira settings, and no token.
+pub const FORMAT_2: u32 = 2;
 
 /// The largest upload a daemon sends; a larger one fails `too_large` and the daemon keeps its
 /// files.
@@ -40,12 +49,15 @@ pub struct UploadedProject {
     /// Its default branch, when known.
     #[serde(default)]
     pub default_branch: Option<String>,
+    /// Its Jira settings, in format 2 only, when it has any (#2126 M8).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub jira: Option<ProjectJira>,
 }
 
 /// The daemon's one upload (contracts/migration.md step 1).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MigrationUpload {
-    /// [`FORMAT_1`].
+    /// [`FORMAT_1`] or [`FORMAT_2`].
     pub format: u32,
     /// The daemon's id for this migration, kept in its marker until the confirmation: a retry
     /// sends the same id.
@@ -79,6 +91,8 @@ pub struct KnownProject {
     pub identity: String,
     /// Where it is placed.
     pub placements: Vec<Placement>,
+    /// Whether it holds Jira settings already.
+    pub has_jira: bool,
 }
 
 /// One project after the import.
@@ -96,7 +110,11 @@ pub struct ProjectImport {
     pub new: bool,
     /// Every placement it has after the import: the known ones first, then the new ones.
     pub placements: Vec<Placement>,
-    /// Whether the import adds a placement (or the entry): nothing to write otherwise.
+    /// The Jira settings to store, from the first path that has valid ones, only for an entry that
+    /// holds none yet.
+    pub jira: Option<ProjectJira>,
+    /// Whether the import adds a placement, the entry or its Jira settings: nothing to write
+    /// otherwise.
     pub changed: bool,
 }
 
@@ -155,6 +173,8 @@ pub fn plan(
     token_named: impl Fn(&str) -> Option<bool>,
 ) -> MigrationPlan {
     let mut projects: Vec<ProjectImport> = Vec::new();
+    // Per entry in `projects`: whether it holds Jira settings (known, or set by an earlier path).
+    let mut jira_held: Vec<bool> = Vec::new();
     for uploaded in &upload.projects {
         let identity = uploaded.identity.trim();
         if identity.is_empty() {
@@ -171,11 +191,25 @@ pub fn plan(
                     default_branch: None,
                     new: before.is_none(),
                     placements: before.map(|k| k.placements.clone()).unwrap_or_default(),
+                    jira: None,
                     changed: before.is_none(),
                 });
+                jira_held.push(before.is_some_and(|k| k.has_jira));
                 projects.len() - 1
             }
         };
+        if !jira_held[index] {
+            let jira = uploaded
+                .jira
+                .as_ref()
+                .and_then(|j| j.normalized().ok())
+                .filter(|j| *j != ProjectJira::default());
+            if jira.is_some() {
+                projects[index].jira = jira;
+                projects[index].changed = true;
+                jira_held[index] = true;
+            }
+        }
         let entry = &mut projects[index];
         let fill = |slot: &mut Option<String>, value: &Option<String>| {
             if slot.is_none() {
@@ -245,6 +279,7 @@ mod tests {
             )),
             identity: identity.into(),
             default_branch: Some("main".into()),
+            jira: None,
         }
     }
 
@@ -289,6 +324,7 @@ mod tests {
                 daemon: "d1".into(),
                 path: "/w/app".into(),
             }],
+            has_jira: false,
         }];
         let plan = plan(
             "d2",
@@ -300,6 +336,84 @@ mod tests {
         assert!(!entry.new && entry.changed);
         let daemons: Vec<&str> = entry.placements.iter().map(|p| p.daemon.as_str()).collect();
         assert_eq!(daemons, ["d1", "d2"]);
+    }
+
+    fn jira(key: &str) -> ProjectJira {
+        ProjectJira {
+            connection: Some(crate::project_registry::JiraLink {
+                site: "https://acme.atlassian.net".into(),
+                project_key: key.into(),
+                email: "dev@acme.test".into(),
+            }),
+            base_url: None,
+        }
+    }
+
+    fn with_jira(mut p: UploadedProject, key: &str) -> UploadedProject {
+        p.jira = Some(jira(key));
+        p
+    }
+
+    /// #2126 M8 (SC-010): step 2 brings each project's Jira settings in unchanged, from the first
+    /// path that has valid ones; a project without any gets none.
+    #[test]
+    fn step_two_imports_each_projects_jira_settings_once() {
+        let mut broken = project("/w/lib-bad", B);
+        broken.jira = Some(ProjectJira {
+            connection: None,
+            base_url: Some("http://not-https".into()),
+        });
+        let up = upload(
+            vec![
+                project("/w/app", A),
+                with_jira(project("/w/app-2", A), "APP"),
+                with_jira(project("/w/app-3", A), "OTHER"),
+                broken,
+                with_jira(project("/w/lib", B), "LIB"),
+            ],
+            None,
+        );
+        let fresh = plan("d1", &up, &[], |_| None);
+        let jiras: Vec<_> = fresh.projects.iter().map(|p| p.jira.clone()).collect();
+        assert_eq!(jiras, [Some(jira("APP")), Some(jira("LIB"))]);
+        let known: Vec<KnownProject> = fresh
+            .projects
+            .iter()
+            .map(|p| KnownProject {
+                identity: p.identity.clone(),
+                placements: p.placements.clone(),
+                has_jira: p.jira.is_some(),
+            })
+            .collect();
+        let again = plan("d1", &up, &known, |_| None);
+        assert!(
+            again
+                .projects
+                .iter()
+                .all(|p| !p.changed && p.jira.is_none()),
+            "a retry changes nothing: {again:?}"
+        );
+    }
+
+    /// #2126 M8: an entry that holds Jira settings (an earlier import or a user's edit) keeps them;
+    /// a known entry without any gets the upload's, and only that is written.
+    #[test]
+    fn jira_settings_never_replace_what_the_registry_holds() {
+        let placed = vec![Placement {
+            daemon: "d1".into(),
+            path: "/w/app".into(),
+        }];
+        let up = upload(vec![with_jira(project("/w/app", A), "APP")], None);
+        for (has_jira, expected) in [(true, None), (false, Some(jira("APP")))] {
+            let known = [KnownProject {
+                identity: A.into(),
+                placements: placed.clone(),
+                has_jira,
+            }];
+            let entry = plan("d1", &up, &known, |_| None).projects.remove(0);
+            assert_eq!(entry.jira, expected);
+            assert_eq!(entry.changed, !has_jira);
+        }
     }
 
     #[test]
@@ -405,6 +519,7 @@ mod tests {
                     .map(|(identity, placements)| KnownProject {
                         identity: identity.clone(),
                         placements: placements.clone(),
+                        has_jira: false,
                     })
                     .collect()
             };

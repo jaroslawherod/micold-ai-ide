@@ -1,0 +1,92 @@
+// #2126 M8 T062, T064 (US8, FR-023, FR-026, FR-004): a project's configuration in Settings: its
+// repository URL, default branch, git author and Jira settings are shown as the registry stores
+// them, edited and saved in one patch; a refused save (settings the daemon would not store, or a
+// user without settings-write) changes nothing and says why. Every string in en and pl.
+import { act, fireEvent, screen } from "@testing-library/react-native";
+import { ApiError } from "@micold/protocol";
+import { createMockApi } from "@micold/protocol/mock";
+import { localeStore } from "../../src/i18n/localeStore";
+import { openSettings } from "../support/settings";
+import { fieldsOf, patchOf } from "../../src/features/settings/ProjectSettingsEditor";
+
+jest.setTimeout(20_000);
+const press = (el: Parameters<typeof fireEvent.press>[0]) => act(async () => fireEvent.press(el));
+const type = (label: string, text: string) => act(async () => fireEvent.changeText(screen.getByLabelText(label), text));
+const value = (label: string) => screen.getByLabelText(label).props.value as string;
+const APP = "remote:github.com/acme-org/app";
+
+describe("project configuration (#2126 M8)", () => {
+  beforeEach(() => localeStore.getState().setLocale("en"));
+
+  it("shows what the registry holds, including migrated Jira settings", async () => {
+    const mock = createMockApi();
+    await mock.api.orchestrator.updateProject(APP, {
+      defaultBranch: "main",
+      gitIdentity: { name: "Ada", email: "ada@example.org" },
+      jira: { connection: { site: "https://acme.atlassian.net", projectKey: "APP", email: "ada@example.org" }, baseUrl: "https://jira.acme.test" },
+    });
+    await openSettings(mock);
+    expect(value("Default branch of app")).toBe("main");
+    expect(value("Git author name for app")).toBe("Ada");
+    expect(value("Jira site of app")).toBe("https://acme.atlassian.net");
+    expect(value("Jira project key of app")).toBe("APP");
+    expect(value("Jira link base URL of app")).toBe("https://jira.acme.test");
+  });
+
+  it("saves an edit of the branch, the author and Jira in one patch", async () => {
+    const mock = createMockApi();
+    await openSettings(mock);
+    const update = jest.spyOn(mock.api.orchestrator, "updateProject");
+    const save = () => screen.getByRole("button", { name: "Save configuration of app" });
+    expect(save()).toBeDisabled();
+    await type("Default branch of app", " develop ");
+    await type("Git author name for app", "Ada");
+    await type("Git author email for app", "ada@example.org");
+    await type("Jira site of app", "https://acme.atlassian.net/");
+    await type("Jira project key of app", "APP");
+    await type("Jira account email for app", "ada@example.org");
+    await press(save());
+    expect(update).toHaveBeenLastCalledWith(APP, {
+      repositoryUrl: "",
+      defaultBranch: "develop",
+      gitIdentity: { name: "Ada", email: "ada@example.org" },
+      jira: { connection: { site: "https://acme.atlassian.net/", projectKey: "APP", email: "ada@example.org" }, baseUrl: null },
+    });
+    const [stored] = await mock.api.orchestrator.listProjectRegistry();
+    expect(stored?.jira).toEqual({ connection: { site: "https://acme.atlassian.net", projectKey: "APP", email: "ada@example.org" }, baseUrl: null });
+    expect(value("Jira site of app")).toBe("https://acme.atlassian.net");
+    expect(save()).toBeDisabled();
+  });
+
+  it("says why a save is refused and keeps the stored values", async () => {
+    const mock = createMockApi();
+    await openSettings(mock);
+    await type("Jira link base URL of app", "http://jira.acme.test");
+    await press(screen.getByRole("button", { name: "Save configuration of app" }));
+    expect(screen.getByRole("alert")).toBeTruthy();
+    const [stored] = await mock.api.orchestrator.listProjectRegistry();
+    expect(stored?.jira).toBeNull();
+  });
+
+  it("tells a user without settings-write that the edit is forbidden (FR-004)", async () => {
+    const mock = createMockApi();
+    jest.spyOn(mock.api.orchestrator, "updateProject").mockRejectedValue(new ApiError("forbidden"));
+    await openSettings(mock);
+    await type("Default branch of app", "develop");
+    await press(screen.getByRole("button", { name: "Save configuration of app" }));
+    expect(screen.getByRole("alert")).toBeTruthy();
+    expect(value("Default branch of app")).toBe("develop");
+  });
+
+  it("clears a blank author and Jira connection, and reads back what it writes", () => {
+    const blank = fieldsOf({ identity: APP, name: "app", repositoryUrl: null, defaultBranch: null, gitIdentity: null, token: null, tokenChoice: "none", envAllowlist: [], jira: null, placements: [] });
+    expect(patchOf(blank)).toEqual({ repositoryUrl: "", defaultBranch: "", gitIdentity: null, jira: { connection: null, baseUrl: null } });
+  });
+
+  it("speaks Polish", async () => {
+    localeStore.getState().setLocale("pl");
+    await openSettings(createMockApi());
+    expect(screen.getByLabelText("Witryna Jira app")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Zapisz konfigurację app" })).toBeTruthy();
+  });
+});

@@ -121,6 +121,83 @@ pub struct Placement {
     pub path: String,
 }
 
+/// A project's Jira connection as the registry and the wire carry it (#2126 M8): the three parts of
+/// a [`JiraConnection`](crate::jira::JiraConnection), never a token.
+#[derive(
+    Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
+pub struct JiraLink {
+    /// The Jira site, `https://<name>.atlassian.net`.
+    pub site: String,
+    /// The Jira project whose issues are listed.
+    pub project_key: String,
+    /// The account the Jira token belongs to.
+    pub email: String,
+}
+
+/// A project's Jira settings (#2126 M8, FR-023, FR-026): what the daemon keeps per project in its
+/// `settings.json` today, its connection and its issue-link base URL. Absent parts are unset; the
+/// empty value unsets both.
+#[derive(
+    Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
+pub struct ProjectJira {
+    /// The connection, when the project is connected.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection: Option<JiraLink>,
+    /// The base URL its issue links are built on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_url: Option<String>,
+}
+
+/// The parsed parts of a [`ProjectJira`].
+pub type CheckedJira = (
+    Option<crate::jira::JiraConnection>,
+    Option<crate::jira::JiraBaseUrl>,
+);
+
+impl ProjectJira {
+    /// The settings of a daemon's project, from its stored connection and base URL; `None` when it
+    /// has neither.
+    pub fn from_daemon(
+        connection: Option<&crate::jira::JiraConnection>,
+        base_url: Option<&crate::jira::JiraBaseUrl>,
+    ) -> Option<Self> {
+        let jira = Self {
+            connection: connection.map(|c| JiraLink {
+                site: c.site.as_str().to_owned(),
+                project_key: c.project_key.as_str().to_owned(),
+                email: c.email.as_str().to_owned(),
+            }),
+            base_url: base_url.map(|u| u.as_str().to_owned()),
+        };
+        (jira != Self::default()).then_some(jira)
+    }
+
+    /// The parts parsed by the rules the daemon stores them by, or the first refused part's reason.
+    pub fn check(&self) -> Result<CheckedJira, &'static str> {
+        let connection = match &self.connection {
+            Some(link) => Some(
+                crate::jira::JiraConnection::parse(&link.site, &link.project_key, &link.email)
+                    .map_err(|problems| problems.first().map_or("", |p| p.reason))?,
+            ),
+            None => None,
+        };
+        let base_url = match &self.base_url {
+            Some(url) => Some(crate::jira::JiraBaseUrl::parse(url).map_err(|p| p.reason)?),
+            None => None,
+        };
+        Ok((connection, base_url))
+    }
+
+    /// These settings with every part in the form [`Self::check`] stores it (trimmed, the site's
+    /// origin), or the first refused part's reason.
+    pub fn normalized(&self) -> Result<Self, &'static str> {
+        let (connection, base_url) = self.check()?;
+        Ok(Self::from_daemon(connection.as_ref(), base_url.as_ref()).unwrap_or_default())
+    }
+}
+
 /// One project in the orchestrator's registry (FR-023), keyed by its identity.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProjectEntry {
@@ -144,6 +221,9 @@ pub struct ProjectEntry {
     pub token: Option<TokenId>,
     /// The names of the daemon variables its sessions and setup scripts also get (#2175).
     pub env_allowlist: Vec<String>,
+    /// Its Jira settings, once the registry holds them (#2126 M8): `None` until migration step 2
+    /// or an edit set them, so an order then leaves the daemon's own as they are.
+    pub jira: Option<ProjectJira>,
     /// The daemons that may run it, in daemon order.
     pub placements: Vec<Placement>,
 }
@@ -187,6 +267,7 @@ impl ProjectEntry {
             git_identity: None,
             token: None,
             env_allowlist: Vec::new(),
+            jira: None,
             placements: Vec::new(),
         }
     }
@@ -248,6 +329,46 @@ pub fn pick_daemon(
 #[cfg(test)]
 mod registry_tests {
     use super::*;
+
+    fn acme_jira() -> ProjectJira {
+        ProjectJira {
+            connection: Some(JiraLink {
+                site: " https://acme.atlassian.net/ ".to_owned(),
+                project_key: "APP".to_owned(),
+                email: "dev@acme.test".to_owned(),
+            }),
+            base_url: Some("https://jira.acme.test/".to_owned()),
+        }
+    }
+
+    /// #2126 M8 (FR-026): Jira settings are checked by the daemon's own rules and kept in its form.
+    #[test]
+    fn jira_settings_are_checked_and_normalized_by_the_daemons_rules() {
+        let normalized = acme_jira().normalized().expect("valid");
+        let link = normalized.connection.as_ref().expect("connection");
+        assert_eq!(link.site, "https://acme.atlassian.net");
+        assert_eq!(link.project_key, "APP");
+        assert_eq!(normalized.normalized(), Ok(normalized.clone()), "stable");
+        let mut bad_site = acme_jira();
+        bad_site.connection.as_mut().unwrap().site = "http://acme.atlassian.net".to_owned();
+        assert!(bad_site.check().is_err());
+        let mut bad_url = acme_jira();
+        bad_url.base_url = Some("ftp://jira.acme.test".to_owned());
+        assert!(bad_url.check().is_err());
+        assert_eq!(
+            ProjectJira::default().normalized(),
+            Ok(ProjectJira::default())
+        );
+    }
+
+    /// #2126 M8: a daemon's project with neither part has no Jira settings to carry.
+    #[test]
+    fn a_daemon_project_without_jira_has_no_settings() {
+        assert_eq!(ProjectJira::from_daemon(None, None), None);
+        let (connection, base_url) = acme_jira().check().unwrap();
+        let carried = ProjectJira::from_daemon(connection.as_ref(), base_url.as_ref()).unwrap();
+        assert_eq!(carried.check().unwrap(), (connection, base_url));
+    }
 
     #[test]
     fn a_remote_identity_derives_forge_owner_repository_and_name() {

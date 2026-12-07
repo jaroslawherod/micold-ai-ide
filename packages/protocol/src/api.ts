@@ -239,7 +239,15 @@ export interface RegistryProjectEntry {
   tokenChoice: "mapped" | "by_owner" | "ambiguous" | "none";
   /** The names of the daemon variables its sessions and setup scripts also get (#2175); names only. */
   envAllowlist: string[];
+  /** Its Jira settings (#2126 M8, FR-026); null until migration or an edit stored them. */
+  jira: ProjectJiraSettings | null;
   placements: RegistryPlacement[];
+}
+
+/** A project's Jira settings in the registry (#2126 M8): its connection (never a token) and its issue-link base URL. */
+export interface ProjectJiraSettings {
+  connection: { site: string; projectKey: string; email: string } | null;
+  baseUrl: string | null;
 }
 
 /** A change to one registry project: an absent field is kept. */
@@ -251,6 +259,8 @@ export interface RegistryPatch {
   placements?: RegistryPlacement[];
   /** Replaces the allowlist; a reserved name is refused `env_reserved`, a malformed one `env_name_invalid`, and nothing is saved. */
   envAllowlist?: string[];
+  /** Replaces the Jira settings (#2126 M8); a part the daemon would not store is refused and nothing is saved. */
+  jira?: ProjectJiraSettings;
 }
 
 export type GithubTokenRemoval = { kind: "removed"; tokens: GithubTokenEntry[] } | { kind: "confirm"; projects: string[] };

@@ -30,7 +30,7 @@ A row without its file, or a file without its row, is repaired at start: row wit
 | `forge`, `repo_owner`, `repo_name` | derived from the identity |
 | `git_author_name`, `git_author_email` | `Option<text>` (git identity) |
 | `token_id` | `Option<TokenId>`; `ON DELETE SET NULL` is **not** used: removal of a token clears the mapping in the same transaction and returns the affected project names for the confirm text (US1-3) |
-| `jira_settings`, `review_settings` | JSON text, schema = the daemon's per-project settings (M8) |
+| `jira_settings` | JSON text `{connection?: {site, project_key, email}, base_url?}` (M8, migration 0010), NULL until migration step 2 or an edit; no `review_settings`: the daemon keeps no per-project review settings (drift-M8.md) |
 
 `project_placements(tenant_id, project_id, daemon_id, path)`: which daemons may run it, and the
 daemon-side path for a local-mode-origin project (one daemon, two paths: two rows).
@@ -44,7 +44,7 @@ hand-over.
 
 `TaskId` is the session id, or a generated id for a non-session task (clone). `WorkOrder` fields:
 `task_id`, `kind` (`session`, `clone`, `worktree`), `project_identity`, `repository_url`,
-`base_branch`, `branch`, `issue: Option<IssueDetails>`, `git_identity`, `jira`, `review`,
+`base_branch`, `branch`, `issue: Option<IssueDetails>`, `git_identity`, `jira` (M8; no `review`, drift-M8.md),
 `token: Option<HandedToken>`, where `HandedToken = { name: TokenName, value: SecretToken, lease_secs }`.
 Not stored by the orchestrator beyond the task row: a re-send rebuilds it from the registry.
 

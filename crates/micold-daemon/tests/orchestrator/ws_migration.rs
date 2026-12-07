@@ -4,6 +4,10 @@
 //! file is deleted only after the confirmation while `projects.json` stays. A link cut at any step
 //! is resumed by the next link under the same migration id and duplicates nothing; two daemons on
 //! one repository give one entry with both placements; an older daemon migrates nothing.
+//!
+//! #2126 M8 T062 (US8, FR-023, SC-010; step 2, `migration/2`): after step 1 the daemon's projects'
+//! Jira settings move into the registry unchanged, a retry duplicates nothing, and the daemon keeps
+//! its files (M9 deletes them).
 // unix-only: the fixtures run `git`.
 #![cfg(unix)]
 
@@ -11,7 +15,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use micold_core::github_tokens;
-use micold_core::migration::{MigrationUpload, FORMAT_1};
+use micold_core::migration::{MigrationUpload, UploadedProject, FORMAT_1, FORMAT_2};
+use micold_core::project_registry::{JiraLink, ProjectJira};
 use micold_core::scoped_credential::SecretToken;
 use micold_core::session::ShellInstanceId;
 use micold_daemon::migration_files;
@@ -303,4 +308,143 @@ async fn an_older_daemon_keeps_its_token_file() {
     assert!(github_tokens::token_saved(&b.github()));
     let mut ws = api.client().await;
     assert!(tokens(&mut ws).await.is_empty());
+}
+
+/// The Jira settings the daemon keeps for `acme/app` in the step 2 tests.
+fn app_jira() -> ProjectJira {
+    ProjectJira {
+        connection: Some(JiraLink {
+            site: "https://acme.atlassian.net".to_owned(),
+            project_key: "APP".to_owned(),
+            email: "dev@acme.test".to_owned(),
+        }),
+        base_url: Some("https://jira.acme.test".to_owned()),
+    }
+}
+
+/// Daemon `id` on `b`, with [`app_jira`] in its settings for its project.
+async fn link_with_jira(api: &Api, id: &str, b: &Box) -> crate::linked_daemon::Daemon {
+    let github = b.github();
+    let setup = move |state: &DaemonState| {
+        state.set_github_tokens_dir(github);
+        let path = state.welcome_payload().0.projects[0].path.clone();
+        let (connection, base_url) = app_jira().check().unwrap();
+        let key = micold_core::jira::connection_key(&path);
+        state
+            .set_jira_connection(&micold_core::settings::JiraConnectionChange {
+                project: key.clone(),
+                change: micold_core::settings::JiraChange::Upsert(connection.unwrap()),
+            })
+            .unwrap();
+        state
+            .set_jira_base_url(&micold_core::settings::JiraBaseUrlChange {
+                project: key,
+                url: base_url,
+            })
+            .unwrap();
+    };
+    api.daemon_with(id, catalog(b.repo.path(), vec![]), setup)
+        .await
+}
+
+/// Waits until the daemon recorded step 2 confirmed and removed its marker.
+async fn step_two_confirmed(github: &Path) {
+    within("step 2 is recorded confirmed", async {
+        while !github.join(migration_files::CONFIRMED_2).exists()
+            || migration_files::pending_2(github).is_some()
+        {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    })
+    .await;
+}
+
+fn app_of(projects: &[Value]) -> Value {
+    let apps: Vec<&Value> = projects.iter().filter(|p| p["identity"] == APP).collect();
+    assert_eq!(apps.len(), 1, "one {APP}: {projects:?}");
+    apps[0].clone()
+}
+
+/// T062, SC-010: step 2 brings the project's Jira settings into the registry unchanged; the daemon
+/// keeps its settings and `projects.json` (only step 1's token file goes).
+#[tokio::test(flavor = "multi_thread")]
+async fn step_two_brings_the_jira_settings_and_the_daemon_keeps_its_files() {
+    let b = Box::new();
+    let api = Api::start_with_tokens(fast(), |_, _| {}).await;
+    let daemon = link_with_jira(&api, "d1", &b).await;
+    token_file_gone(&b.github()).await;
+    step_two_confirmed(&b.github()).await;
+    let mut ws = api.client().await;
+    let app = app_of(&registry(&mut ws).await);
+    assert_eq!(app["jira"], json!(app_jira()), "{app}");
+    let (catalog, settings) = daemon.state.welcome_payload();
+    assert_eq!(catalog.projects.len(), 1, "the daemon keeps its project");
+    let key = micold_core::jira::connection_key(&catalog.projects[0].path);
+    assert!(
+        settings.jira_connections.contains_key(&key) && settings.jira_base_urls.contains_key(&key),
+        "the daemon keeps its Jira settings"
+    );
+}
+
+/// T062, SC-010: step 2 cut before the upload arrived, after the import and after the
+/// confirmation was recorded resumes under the same id: one entry, settings unchanged.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cut_in_step_two_resumes_with_no_duplicate() {
+    for recorded in [None, Some(false), Some(true)] {
+        let b = Box::new();
+        std::fs::write(b.github().join(migration_files::MARKER_2), MIGRATION).unwrap();
+        let path = b.repo.path().to_string_lossy().into_owned();
+        let api = Api::start_with_tokens(fast(), move |dir, clock: Arc<dyn Clock>| {
+            let Some(confirmed) = recorded else { return };
+            let service =
+                TokenService::open(StoreHandle::open_sqlite(dir).unwrap(), dir, clock).unwrap();
+            let upload = MigrationUpload {
+                format: FORMAT_2,
+                migration_id: MIGRATION.to_owned(),
+                projects: vec![UploadedProject {
+                    path,
+                    name: "app".to_owned(),
+                    remote_url: None,
+                    identity: APP.to_owned(),
+                    default_branch: None,
+                    jira: Some(app_jira()),
+                }],
+                token: None,
+            };
+            service.import_migration("d1", &upload).unwrap();
+            if confirmed {
+                service.confirm_migration("d1", MIGRATION).unwrap();
+            }
+        })
+        .await;
+        let _daemon = link_with_jira(&api, "d1", &b).await;
+        step_two_confirmed(&b.github()).await;
+        assert_eq!(
+            std::fs::read_to_string(b.github().join(migration_files::CONFIRMED_2)).unwrap(),
+            MIGRATION,
+            "{recorded:?}: the same id"
+        );
+        let mut ws = api.client().await;
+        let projects = registry(&mut ws).await;
+        let app = app_of(&projects);
+        assert_eq!(app["jira"], json!(app_jira()), "{recorded:?}: {app}");
+        assert_eq!(app["placements"].as_array().map(Vec::len), Some(1), "{app}");
+    }
+}
+
+/// US8 (FR-026): a project whose Jira settings the user already edited keeps them through step 2.
+#[tokio::test(flavor = "multi_thread")]
+async fn step_two_never_replaces_settings_the_registry_holds() {
+    let b = Box::new();
+    let api = Api::start_with_tokens(fast(), |_, _| {}).await;
+    let mut ws = api.client().await;
+    let edited = json!({"base_url":"https://edited.example.org"});
+    let saved = ws
+        .ask(json!({"id":1,"type":"update_project","project":APP,"patch":{"jira":edited}}))
+        .await;
+    assert_eq!(saved["type"], "project_registry", "{saved}");
+    let _daemon = link_with_jira(&api, "d1", &b).await;
+    step_two_confirmed(&b.github()).await;
+    let app = app_of(&registry(&mut ws).await);
+    assert_eq!(app["jira"], edited, "{app}");
 }

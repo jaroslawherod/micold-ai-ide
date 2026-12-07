@@ -355,3 +355,30 @@ part 1 (94e158c1a). CI's kind job is the first run; failures print `Api::diagnos
 
 - Worktree order ordering: `ws_upstreams::a_refused_worktree_order_hands_over_no_token_first`. Red: a `token.handed` audit row existed after the refusal. Green: `require_relay` first in `work_order`.
 - Test strength (verification-E E-3, E-4, E-5), each seen red against a deliberate mutant, green restored: structured base env now read from a real `env` run (mutant without `env_clear` fails); redirect fake points at the same upstream, so `max_redirects(5)` fails `an_upstream_401_names_the_credential_and_a_redirect_is_refused`; `a_lapsed_lease_fails_naming_it_until_the_orchestrator_is_heard_from` fails with the lease arm removed.
+
+## M8 — Jira settings in the registry (T062–T066)
+
+Written behaviour by behaviour with the code in one pass (the Rust compile-red exception of M1: a
+test that names a field or variant not yet there cannot compile), then each integration test proved
+red against the build with the behaviour switched off:
+
+- `ws_project_settings::a_jira_edit_reaches_the_next_work_order_and_the_daemon_applies_it` (T062,
+  T066): red with the daemon's apply in `work_orders::accept` skipped (panicked at
+  `ws_project_settings.rs:76`, the daemon held no connection after the order), green with it.
+- `ws_migration::step_two_brings_the_jira_settings_and_the_daemon_keeps_its_files`,
+  `a_cut_in_step_two_resumes_with_no_duplicate`, `step_two_never_replaces_settings_the_registry_holds`
+  (T062, SC-010): red with `migration/2` left out of the daemon's announcement (each timed out
+  waiting for "step 2 is recorded confirmed"), green with it. Log: 0 passed, 4 failed (all four
+  tests above), then `--test orchestrator` 47 passed for `ws_migration`, `ws_project_settings`,
+  `github_tokens_authz`, `store_migrations`, `project_registry`.
+- Core unit tests (`project_registry::registry_tests` Jira checks, `migration` step 2 import rules,
+  `work_order::every_order_carries_the_projects_jira_settings`), `migration_files` step 2 and
+  `db::projects::jira_of`: written with the code, green on first run (37 core tests passed); no red
+  run recorded.
+- Client: `tests/settings/projectSettings.test.tsx` (jest, 6 tests) written with the editor, green on
+  first run; `e2e/settings-project-config.spec.ts` (Playwright) not run here: the cloud proxy blocks
+  the browser download, CI runs it.
+- Kind: `tokens::settings::a_jira_edit_reaches_the_daemon_with_the_next_work_order` (T066) is
+  kind-only; it fails where the order carries no Jira settings (`not_connected` stays) and CI's kind
+  job is its first run.
+
