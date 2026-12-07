@@ -152,7 +152,7 @@ Plan: rounds 1 and 2 done (round 2 CLEAN, table below). Tasks review rounds 1 an
 
 ## Handover
 
-M7 merged as #2196 (squash 81e822179, jaro tapped the merge card: the classifier blocks REST merges). Next: M8 (T062–T066). Branch claude/project-thread-wvpeky holds this ledger; merge origin/main in first. Kind tokens suite runs 3 daemons (local-2 announces only `sessions` via `MICOLD_LINK_CAPABILITIES`); daemon clones use `MICOLD_GITHUB_GIT_URL` on kind.
+None.
 
 ## Follow-ups not done
 
