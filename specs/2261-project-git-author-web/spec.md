@@ -22,7 +22,7 @@ An operator opens Settings, finds a project in the orchestrator's project list a
 
 1. **Given** a project with no author, **When** the operator enters a valid name and email and saves, **Then** the project lists that name and email, and a reload shows the same.
 2. **Given** a project with an author, **When** the operator changes the email and saves, **Then** the project lists the new email and the unchanged name.
-3. **Given** a project with an author, **When** the operator clears the author, **Then** the project lists no author and sessions fall back to the machine's own identity.
+3. **Given** a project with an author, **When** the operator clears the author, **Then** the project lists no author, and a reload shows none. (What sessions then do is User Story 3.)
 
 ---
 
@@ -37,8 +37,9 @@ An operator who leaves the name empty or types something that is not an email is
 **Acceptance Scenarios**:
 
 1. **Given** the form, **When** the name is empty or blank and the email is filled, **Then** save is refused with a name error and no request is sent.
-2. **Given** the form, **When** the email has no `@`, nothing before or after it, or contains whitespace, **Then** save is refused with an email error and no request is sent.
-3. **Given** the orchestrator refuses the author anyway, **When** the operator saves, **Then** the form shows the refusal in the user's language and keeps what was typed.
+2. **Given** the form, **When** the name is filled and the email is empty, **Then** save is refused with an email error and no request is sent.
+3. **Given** the form, **When** the email has no `@`, nothing before or after it, or contains whitespace, **Then** save is refused with an email error and no request is sent.
+4. **Given** the orchestrator refuses the author anyway or is unreachable, **When** the operator saves, **Then** the form shows a catalog message in the user's language (not the server's text) and keeps what was typed.
 
 ---
 
@@ -53,14 +54,14 @@ After the author is set through the web client or the API, a session started in 
 **Acceptance Scenarios**:
 
 1. **Given** a kind stack with a project whose author was set, **When** a session commits a file, **Then** `git log` shows the configured name and email as author and committer.
-2. **Given** the same project after the author is cleared, **When** a new session commits, **Then** the commit's author and committer are not the cleared name and email.
+2. **Given** the same project after the author is cleared, **When** a new session commits, **Then** no commit carries the cleared name and email: where no machine identity resolves, as in the kind stack, the commit is refused and the session's `MICOLD_GIT_IDENTITY_MISSING` is set (`git_identity.rs`); the e2e asserts that.
 
 ---
 
 ### Edge Cases
 
 - Empty input: both fields empty means "no author" (clear); exactly one filled is a validation error naming the empty field.
-- Surrounding whitespace in either field is trimmed before validation and before sending; control characters in the name are refused.
+- Surrounding whitespace in either field is trimmed before validation and before sending; control characters in the name or the email are refused.
 - Failure: the orchestrator is unreachable or refuses the update (HTTP error, `Invalid`): the typed values stay, an alert shows the translated reason, the project's saved author is unchanged.
 - Concurrency (Principle II): two operators or tabs edit the same project; the last save wins and the list refreshed from the orchestrator's reply shows the stored value. Other projects' fields are not touched.
 - A save in flight: the project list's controls are disabled until it returns, as for the existing token and placement controls.
@@ -73,12 +74,12 @@ After the author is set through the web client or the API, a session started in 
 
 - **FR-001**: Each project in the Settings orchestrator project list MUST show its git author (name and email), or say none is set.
 - **FR-002**: The operator MUST be able to set, change and clear a project's git author from that list, and the saved value MUST survive a reload.
-- **FR-003**: The form MUST refuse, before sending, an empty name, an empty email when the name is filled, and an email that is not `local@domain` without whitespace, naming the faulty field; nothing is sent.
+- **FR-003**: The form MUST refuse, before sending, an empty name, an empty email when the name is filled, and an email that is not `local@domain` without whitespace, and control characters in either field, naming the faulty field; nothing is sent.
 - **FR-004**: The form MUST trim both fields, and MUST send only the author; the project's token, placements and allowlist are left as they were.
-- **FR-005**: A refusal or failure from the orchestrator MUST be shown as a translated message and MUST keep the typed values.
+- **FR-005**: A refusal (`Invalid`) or network failure from the orchestrator MUST be shown as a translated catalog message, never the server's text, and MUST keep the typed values.
 - **FR-006**: Every new visible string, label and error MUST come from the i18n catalog in every shipped language, and no hard-coded user-visible text is added.
 - **FR-007**: The fields MUST carry accessibility labels naming the project, as the neighbouring controls do.
-- **FR-008**: A kind e2e MUST set a project's author through the orchestrator API (the call the form makes), start a session, have it commit, and assert the commit's author and committer name and email equal the configured ones. It runs with the other kind suites and fails the run when skipped under `MICOLD_E2E_REQUIRED`.
+- **FR-008**: A kind e2e MUST set a project's author through the orchestrator API (the call the form makes), start a session, have it commit, and assert the commit's author and committer name and email equal the configured ones; it then clears the author, starts a new session, and asserts its commit is refused with `MICOLD_GIT_IDENTITY_MISSING` set. It runs with the other kind suites and fails the run when skipped under `MICOLD_E2E_REQUIRED`.
 - **FR-009**: A jest test MUST cover the form: render with and without an author, set, change, clear, each validation refusal, and the failure path.
 - **FR-010**: The mock orchestrator API used by the web client's own tests and previews MUST behave as the real one for the author (set, clear, keep when absent).
 

@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-ue8aem
 - **Started**: 2026-12-07
 - **Phase**: spec
-- **Next step**: clarify unit (no markers open), then plan; the orchestrator should run a fresh-context spec review (rubrics/spec.md, opus) since none ran here
+- **Next step**: orchestrator runs sonnet re-review of the round-1 fix diff, then clarify unit, then plan
 
 ## Pull requests
 
@@ -36,6 +36,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review | Round | Scope | Head | Snapshot | Verdict |
 |---|---|---|---|---|---|
 | Spec | 1 | spec.md | 0ca13089368ed9ab80c5d19953e5ee51ccc3956a | 2f9081527d7606867f9dd7acef28fe6b4c4abbc9:0ca13089368ed9ab80c5d19953e5ee51ccc3956a | self-review only: no Agent tool and no autopilot-reviewer type available to this unit, so no fresh-context review ran; 2 MINOR fixed (vague scenario, confusing edge case), prose only |
+| Spec | 2 | spec.md | (see commit) | n/a | orchestrator opus round 1 (fresh context): CHANGES, F1,F2 MAJOR, F3-F5 MINOR, all fixed in spec.md (F1 via e2e MISSING assertion in US3/FR-008). Sonnet re-review not run: no Agent tool in this unit; orchestrator to run it |
 
 ## Declined review findings
 
