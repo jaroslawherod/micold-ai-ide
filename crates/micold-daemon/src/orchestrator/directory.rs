@@ -1338,8 +1338,8 @@ impl InProcess {
     /// daemon that takes task tokens holds it for the location's task, the same for every session
     /// there; the hand-over is noted so a change of the token reaches it (FR-010). `None` for an
     /// older daemon, an orchestrator with no token store or a project with neither a token nor an
-    /// upstream credential mapped and no git author (review A F4): no order is sent, so the session's git keeps the
-    /// user's own credentials. A project with upstream credentials only gets an order without a
+    /// upstream credential mapped and no git author (review A F4): no order is sent, so the
+    /// session's git keeps the user's own credentials. A project with upstream credentials only gets an order without a
     /// token, which the daemon holds without pointing git at its socket (review A F1, M17).
     async fn hold_location(
         &self,

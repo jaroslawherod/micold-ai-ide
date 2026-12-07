@@ -1,8 +1,8 @@
 //! The git author of a session (#2248, 2126 FR-023, `daemon-config-file` FR-030).
 //!
 //! The identity comes from, in order: the work order's `git_identity` (the project's author,
-//! carried as `GIT_AUTHOR_*`/`GIT_COMMITTER_*` variables), the shared copy `[git] config_file` (`GIT_CONFIG_GLOBAL`),
-//! the user's own git configuration (host and SSH). A session with no order of its own (MCP
+//! carried as `GIT_AUTHOR_*`/`GIT_COMMITTER_*` variables), the shared copy `[git] config_file`
+//! (`GIT_CONFIG_GLOBAL`), the user's own git configuration (host and SSH). A session with no order of its own (MCP
 //! `create_session`, the sidebar) gets the author of the project's last order
 //! (`DaemonState::remember_project_identity`). When none resolves the session is told, in
 //! [`MISSING_ENV`], where it fails; `user.useConfigOnly` keeps git from inventing an author.
