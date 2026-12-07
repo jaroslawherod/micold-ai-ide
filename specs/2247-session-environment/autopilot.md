@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2247
 - **Worktree branch**: claude/project-thread-sdbhwh
 - **Started**: 2026-12-07
-- **Phase**: review M2 (implemented, reviews A and B pending)
-- **Next step**: run reviews A (high, opus) and B (sonnet) on M2 from /tmp/scratch-2247/m2-A-r1-prompt.txt and m2-B-r1-prompt.txt (diff 882640ee2..HEAD), fix findings, full gate where mise exists, then the orchestrator brings the commits onto claude/project-thread-sdbhwh after M1 merges and opens the PR (/tmp/scratch-2247/m2-pr-title.txt, m2-pr-body.md)
+- **Phase**: review M2 (A minor-only fixed; B round 2 pending)
+- **Next step**: run B round 2 (sonnet) from /tmp/scratch-2247/m2-B-r2-prompt.txt; then CI full gate; orchestrator brings M2 commits onto the branch after M1 merges and opens the PR
 
 ## Pull requests
 
@@ -25,7 +25,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
 | M1 | T001–T006, T006a, T007, T008 | full | daemon image carries jq python3 mise uptime; shared session tool list smoke- and drift-tested | #2254 | open (CI running); A clean, B clean |
-| M2 | T009, T009a, T009b, T010–T012 | full | preflight names every missing tool once | | implemented (stacked on M1 #2254, local commits, not pushed); A and B pending (prompts in /tmp/scratch-2247/m2-*-r1-prompt.txt) |
+| M2 | T009, T009a, T009b, T010–T012 | full | preflight names every missing tool once | | implemented (stacked on M1 #2254, local commits, not pushed); A minor-only (fixed), B round 2 pending |
 
 ## Decisions
 
@@ -52,6 +52,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 | B (conformance) | 2 | M1 | 882640ee273e35796745cfc9fb189c5ace114c2e | b44e0be60..882640ee2 | CLEAN (1 MINOR: Dockerfile.orchestrator:42 comment line ~120 cols; left as is) |
 | A (code-review high) | 1 | M2 | pending | fda1a896be3fa21491f352355c36413d27e17785:5b6e670c0c97438128d1d9ad2faa87f2c1df5314 (snapshot before review; base 882640ee2) | pending |
 | B (conformance) | 1 | M2 | pending | fda1a896be3fa21491f352355c36413d27e17785:5b6e670c0c97438128d1d9ad2faa87f2c1df5314 | pending |
+| A (code-review high) | 1 | M2 | 3d0e1f88976dd93091aacc20584c4279b3731b3e | fda1a896be3fa21491f352355c36413d27e17785:5b6e670c0c97438128d1d9ad2faa87f2c1df5314 | MINOR-ONLY (A-F1, A-F2 fixed in 3d0e1f88976dd93091aacc20584c4279b3731b3e) |
+| B (conformance) | 1 | M2 | 5b6e670c0c97438128d1d9ad2faa87f2c1df5314 | fda1a896be3fa21491f352355c36413d27e17785:5b6e670c0c97438128d1d9ad2faa87f2c1df5314 | CHANGES (B-F1 drift-M2.md, B-F2 parser, B-F3 ticks: fixed in 3d0e1f88976dd93091aacc20584c4279b3731b3e) |
+| B (conformance) | 2 | M2 | 3d0e1f88976dd93091aacc20584c4279b3731b3e | ab5853c355f2dacf30c845ef4dd447d9b4265e0a:3d0e1f88976dd93091aacc20584c4279b3731b3e | pending |
 
 ## Declined review findings
 
