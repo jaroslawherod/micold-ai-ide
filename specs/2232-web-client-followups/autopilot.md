@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-sfgq18
 - **Started**: 2026-12-07
 - **Phase**: tasks
-- **Next step**: tasks review (REVIEW-NEEDED, /tmp/scratch/tasks-2232-review-r1-prompt.txt); then gate, push, PR text
+- **Next step**: tasks re-review round 2 (REVIEW-NEEDED, /tmp/scratch/tasks-2232-review-r2-prompt.txt); then gate, push, PR text
 
 ## Pull requests
 

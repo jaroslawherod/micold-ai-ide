@@ -16,7 +16,7 @@ Format: `[ID] [P?] [Story] Description`. `[P]` = disjoint files.
 
 - [ ] T001 [US1] Rust unit tests (fail before): `crates/micold-core/src/structured/turn.rs` (idle exit returns `TurnEndedWithoutResult`; replace the pinned `an_exit_mid_turn_ends_it_with_a_note_and_an_idle_exit_adds_none` at ~321-330 deliberately), `crates/micold-core/src/client_api/content.rs` (`ContentEntry.is_error` set from a `ToolResult` error, false otherwise, `task_ended` false), `crates/micold-core/src/structured/insights/usage.rs` (`ended_without_result` counts only an open turn, no phantom left-out turn after an idle note)
 - [ ] T002 [US1] Daemon integration tests in `crates/micold-daemon/tests/structured_session.rs` (fail before): CLI exit while idle appends the `cli_exited` note; a daemon-requested stop or shutdown kill appends none; a turn-end for a turn never opened is a no-op for `state.rs` `turn_ends.end` (R1 d)
-- [ ] T003 [P] [US1] Jest `tests/transcript/spawnTree.test.ts`: background call with an error result ends `error`; idle `cli_exited` ends running runs as `exited`; successful result still running; a second session's tree unaffected
+- [ ] T003 [P] [US1] Jest `tests/transcript/spawnTree.test.tsx` (extend): background call with an error result ends `error`; idle `cli_exited` ends running runs as `exited`; successful result still running; a second session's tree unaffected
 - [ ] T004 [US1] Mock case for the idle CLI exit in `packages/protocol/src/mock/index.ts` (the refused-call case with `is_error` is added in T008, once the generated type has the field) and `e2e/background-subagent.spec.ts` (new, fails before): scenarios 1-4, SC-001
 
 ### Implementation
@@ -25,7 +25,7 @@ Format: `[ID] [P?] [Story] Description`. `[P]` = disjoint files.
 - [ ] T006 [US1] `crates/micold-core/src/structured/insights/usage.rs`: track an open turn since the last `Result`; `ended_without_result` counts only then
 - [ ] T007 [US1] `crates/micold-daemon/src/structured.rs` `read_events` and `crates/micold-daemon/src/state.rs`: mark requested stops and shutdown kills so no idle note is emitted for them; keep the `turn_ends` withdraw a no-op for a turn never opened
 - [ ] T008 [US1] `crates/micold-core/src/client_api/content.rs` + `messages.rs`: add `is_error` (serde default, skip if false) to `ContentEntry`, carried from `block()` to the `ToolResult` push; regenerate `packages/protocol/src/generated/client-api.ts` (never hand-edit); then add the refused-background-call mock case that carries `is_error` to `packages/protocol/src/mock/index.ts` and run its e2e
-- [ ] T009 [US1] `src/features/transcript/spawnTree.ts` and `TranscriptView.tsx`: error result ends a background run `error`; `cli_exited` while idle ends running runs `exited`; labels `transcript.spawn.error` and `transcript.spawn.exited` in `src/i18n/en.json` and `pl.json`
+- [ ] T009 [US1] `src/features/transcript/spawnTree.ts` and `TranscriptView.tsx`: error result ends a background run `error`; `cli_exited` while idle ends running runs `exited`; labels `spawn.error` and `spawn.exited` (beside `spawn.show`/`spawn.hide`) in `src/i18n/en.json` and `pl.json`
 - [ ] T010 [US1] User guide: `docs/user-guide/web-client.md` (subagent end states, error and exited)
 - [ ] T011 [US1] Run T001-T004 green; `pnpm --filter @micold/client e2e e2e/background-subagent.spec.ts` (chromium; Firefox/WebKit from CI)
 
@@ -103,7 +103,7 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 
 - **Tasks**: T001–T011
 - **Deliverable**: a background subagent ends as `exited` on an idle CLI exit (not on a requested stop) and as `error` on an error result; a successful one stays running.
-- **Satisfies**: US1 acceptance scenarios 1–4; FR-001, FR-002, FR-009, FR-012; SC-001
+- **Satisfies**: US1 acceptance scenarios 1–4; FR-001, FR-002, FR-009, FR-012; SC-001, SC-004
 - **Verify**: `cargo test -p micold-core`, daemon `structured_session` tests, `e2e/background-subagent.spec.ts`
 - **Depends on**: —
 - **Tier**: full
@@ -112,16 +112,16 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 
 - **Tasks**: T012–T021
 - **Deliverable**: typed keys in an opening terminal are delivered or reported unsent; the phone drawer pick survives close; Settings shows the navigation drawer.
-- **Satisfies**: US2 scenarios 1–2, US3 scenarios 1–3, US5 scenarios 1–2; FR-003, FR-004, FR-005, FR-009, FR-012; SC-002, SC-003
+- **Satisfies**: US2 scenarios 1–2, US3 scenarios 1–3, US5 scenarios 1–2; FR-003, FR-004, FR-005, FR-009, FR-012; SC-002, SC-003, SC-004
 - **Verify**: `e2e/terminal-opening.spec.ts`, `e2e/phone.spec.ts`, `e2e/settings-drawer.spec.ts`
-- **Depends on**: M1
+- **Depends on**: —
 - **Tier**: full
 
 ### M3 — Shortcut and RTL pins
 
 - **Tasks**: T022–T028
 - **Deliverable**: e2e pins Alt+N with no daemon and `?`/Alt+N in xterm; the layout mirrors under `dir=rtl` through `direction.ts`.
-- **Satisfies**: US4 scenarios 1–3; FR-006, FR-007, FR-008, FR-009
+- **Satisfies**: US4 scenarios 1–3; FR-006, FR-007, FR-008, FR-009; SC-004
 - **Verify**: `e2e/shortcuts.spec.ts`, `e2e/terminal.spec.ts`, `e2e/rtl.spec.ts`
 - **Depends on**: M2
 - **Tier**: full
@@ -131,6 +131,6 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 - **Tasks**: T029–T036
 - **Deliverable**: #2174 T125-T129 closed with evidence, md3 and latency tests deterministic, #2206 SC-002 manual steps in its quickstart section B.
 - **Satisfies**: US6 scenarios 1–5, US7 scenarios 1–2; FR-010, FR-011; SC-005, SC-006
-- **Verify**: md3 spec 3 runs; latency test 10 runs `--runInBand`; `grep -n "SC-002" specs/2206-structured-auto-permission-mode/quickstart.md`
+- **Verify**: md3 spec 3 runs; latency test 10 runs `--runInBand`; `specs/2206-structured-auto-permission-mode/quickstart.md` section B has a numbered SC-002 step list expecting "0 cards" (routine task) and "1 card" (handed-over task); `specs/2174-web-client-usability/tdd/cycle-log.md` has a T125 entry; `specs/2174-web-client-usability/autopilot.md` has an M4a conformance verdict row
 - **Depends on**: —
 - **Tier**: full
