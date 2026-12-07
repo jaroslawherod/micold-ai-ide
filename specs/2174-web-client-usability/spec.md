@@ -460,6 +460,9 @@ collapsing the drawer to the rail widens the content pane by the difference.
 - **FR-007**: The top bar MUST be an MD3 top app bar at most 48 px tall containing exactly the
   navigation icon (FR-005, FR-026), the app name, a "Go to… Ctrl+K" control, a
   Settings icon button and an account icon button whose menu offers Sign out. (Q7, MD3)
+  The app name is preceded by the Micold mark, and the mark and the name are one link named "Micold
+  home" (localized) that opens the Overview (`/`, no `?session`) from every screen, Settings and an
+  open session included; on the Overview itself it leaves the screen as it is. (BUG-2231)
 - **FR-008**: The sign-in page MUST show its content in one card centred horizontally, at most
   400 px wide, with no language picker. (Q7, Q12)
 
