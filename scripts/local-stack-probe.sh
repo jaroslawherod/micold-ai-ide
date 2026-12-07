@@ -4,16 +4,25 @@
 # http://127.0.0.1:<web>/ answers 200. Retries until MICOLD_PROBE_TIMEOUT seconds (120) pass, then
 # fails naming what is missing. CI's local-stack-kind job runs it; so can you, beside a stack.
 #
+# Every request needs a token (#1733): each attempt signs in first (scripts/local-stack-signin.mjs: a
+# one-time local access link from MICOLD_LOCAL_LINK_CMD, redeemed at POST /auth/local) and sends the
+# auth frame before list_sessions.
+#
 #   MICOLD_LOCAL_API_PORT (8730)  MICOLD_LOCAL_WEB_PORT (8731)  MICOLD_PROBE_TIMEOUT (120)
+#   MICOLD_LOCAL_LINK_CMD (scripts/local-stack-link.sh)  MICOLD_LOCAL_CONTEXT, _NAMESPACE, _RELEASE (for that script)
 
 set -euo pipefail
-exec node - "${MICOLD_LOCAL_API_PORT:-8730}" "${MICOLD_LOCAL_WEB_PORT:-8731}" "${MICOLD_PROBE_TIMEOUT:-120}" <<'JS'
-const [api, web, timeout] = process.argv.slice(2);
+SIGNIN="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/local-stack-signin.mjs"
+exec node - "$SIGNIN" "${MICOLD_LOCAL_API_PORT:-8730}" "${MICOLD_LOCAL_WEB_PORT:-8731}" "${MICOLD_PROBE_TIMEOUT:-120}" <<'JS'
+const [signin, api, web, timeout] = process.argv.slice(2);
+const { signIn, authFrame } = await import(signin);
 const SEEDED = "6f1c2a54-0000-4000-8000-000000000001";
 const deadline = Date.now() + Number(timeout) * 1000;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-function listed() {
+async function listed() {
+  let token;
+  try { token = await signIn(api); } catch (e) { return e.message; }
   return new Promise((resolve) => {
     let ws;
     let settled = false;
@@ -21,8 +30,8 @@ function listed() {
     const done = (v) => { if (settled) return; settled = true; try { ws?.close(); } catch {} resolve(v); };
     const timer = setTimeout(() => done("no answer to list_sessions"), 5000);
     try { ws = new WebSocket(`ws://127.0.0.1:${api}/api/ws`); } catch (e) { clearTimeout(timer); return resolve(String(e)); }
-    // Every request carries a client-chosen `id` (client_api::messages::ClientRequest).
-    ws.onopen = () => ws.send(JSON.stringify({ id: 1, type: "list_sessions" }));
+    // The first frame is the sign-in (#1733); every request carries a client-chosen `id` (client_api::messages::ClientRequest).
+    ws.onopen = () => { ws.send(authFrame(token)); ws.send(JSON.stringify({ id: 1, type: "list_sessions" })); };
     ws.onerror = () => { clearTimeout(timer); done(`cannot connect to ws://127.0.0.1:${api}/api/ws`); };
     ws.onmessage = (m) => {
       const msg = JSON.parse(m.data);

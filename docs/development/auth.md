@@ -48,3 +48,13 @@ image has neither.
 `scripts/local-stack.sh` exports `MICOLD_STACK_DATA_DIR`; the Playwright stack specs import
 `test` from `apps/client/e2e/stack/fixtures.ts`, which mints a link for each page (links are single
 use). The kind suites mint one per socket with `Cluster::sign_in`.
+
+## The kind-mode local stack
+
+`mise run local-stack` (kind) runs the orchestrator with Postgres state, so a link is made inside the
+pod: `scripts/local-stack-link.sh` runs `micold-daemon orchestrator auth local-link --data-dir
+/var/lib/micold --config /etc/micold/daemon.toml` there and prints the token. `scripts/local-stack.sh` prints a
+one-time web URL (`http://127.0.0.1:8731/?link=<token>`) once the forwards are up; rerun it for
+another link. `scripts/local-stack-probe.sh`, `local-stack-session-probe.sh` and
+`local-stack-doctor.sh` sign in through `scripts/local-stack-signin.mjs` (mint a link with
+`MICOLD_LOCAL_LINK_CMD`, redeem it at `POST /auth/local`, send the `auth` frame first).

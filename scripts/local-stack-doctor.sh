@@ -95,8 +95,9 @@ if ! command -v node >/dev/null 2>&1; then
   echo "doctor: $problems problem(s)"
   exit 1
 fi
-node - "$api" "${MICOLD_DOCTOR_SESSION:-}" <<'JS'
-const [api, session] = process.argv.slice(2);
+node - "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/local-stack-signin.mjs" "$api" "${MICOLD_DOCTOR_SESSION:-}" <<'JS'
+const [signin, api, session] = process.argv.slice(2);
+const { signIn, authFrame } = await import(signin);
 let problems = 0;
 const ok = (m) => console.log(`OK       ${m}`);
 const bad = (m) => { console.log(`PROBLEM  ${m}`); problems++; };
@@ -104,7 +105,9 @@ const info = (m) => console.log(`         ${m}`);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const why = (r) => `${r.code}${r.reason ? ` (${r.reason})` : ""}: ${r.message}`;
 
-function connect() {
+async function connect() {
+  // Every request needs a token (#1733): sign in with a one-time local access link first.
+  const token = await signIn(api).catch((e) => { throw new Error(`cannot sign in to ws://127.0.0.1:${api}/api/ws: ${e.message}`); });
   return new Promise((resolve, reject) => {
     const ws = new WebSocket(`ws://127.0.0.1:${api}/api/ws`);
     const waiting = new Map();
@@ -122,7 +125,7 @@ function connect() {
       waiting.set(id, (msg) => { clearTimeout(timer); res(msg); });
       ws.send(JSON.stringify({ id, ...body }));
     });
-    ws.onopen = () => resolve(conn);
+    ws.onopen = () => { ws.send(authFrame(token)); resolve(conn); };
   });
 }
 

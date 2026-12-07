@@ -80,7 +80,17 @@ const HEAD = process.env.STUB_HEAD;
 const text = [process.env.STUB_REAL_TEXT, "fake-claude: ready in /data/octo/repo\r\nfake-claude: readme: # hello from the fake GitHub\r\n",
   process.env.STUB_PUSH_TEXT ?? `fake-claude: pushed ${HEAD}\r\n`];
 const frame = (s) => { const b = Buffer.from(s); const h = b.length < 126 ? Buffer.from([0x81, b.length]) : Buffer.from([0x81, 126, b.length >> 8, b.length & 255]); return Buffer.concat([h, b]); };
-const srv = createServer((req, res) => res.end("x"));
+// #1733: POST /auth/local redeems the link the probe minted (MICOLD_LOCAL_LINK_CMD prints "stub-link").
+const srv = createServer((req, res) => {
+  let body = "";
+  req.on("data", (c) => { body += c; });
+  req.on("end", () => {
+    const good = req.method === "POST" && req.url === "/auth/local" && !process.env.STUB_LINK_REFUSED && JSON.parse(body || "{}").token === "stub-link";
+    res.writeHead(good ? 200 : 401, { "content-type": "application/json" });
+    res.end(good ? JSON.stringify({ access_token: "stub-access" }) : "{}");
+  });
+});
+let sessions = 0;
 srv.on("upgrade", (req, sock) => {
   const key = createHash("sha1").update(req.headers["sec-websocket-key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest("base64");
   sock.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${key}\r\n\r\n`);
@@ -95,11 +105,19 @@ srv.on("upgrade", (req, sock) => {
       const mask = buf.subarray(at, at + 4), op = buf[0] & 0x0f;
       const body = Buffer.from(buf.subarray(at + 4, at + 4 + len).map((x, i) => x ^ mask[i % 4])).toString();
       buf = buf.subarray(at + 4 + len);
-      if (op === 1) answer(JSON.parse(body));
+      if (op !== 1) continue;
+      const r = JSON.parse(body);
+      // Like the orchestrator: the first frame is the sign-in; anything else closes the socket.
+      if (!authed) {
+        if (r.type !== "auth" || r.token !== "stub-access") return sock.destroy();
+        authed = true;
+        send({ type: "auth_ok", user: { id: "u1", name: "owner", role: "owner" } });
+      } else if (r.type === "auth") send({ type: "auth_ok", user: { id: "u1", name: "owner", role: "owner" } });
+      else answer(r);
     }
   });
   sock.on("error", () => {});
-  let sessions = 0;
+  let authed = false;
   const send = (o) => sock.write(frame(JSON.stringify(o)));
   function answer(r) {
     const reply = (o) => send({ id: r.id, ...o });
@@ -145,6 +163,7 @@ port() { node -e 'const s=require("net").createServer().listen(0,"127.0.0.1",()=
 GOOD_HEAD=0123456789abcdef0123456789abcdef01234567
 GOOD_PUSH="[{\"repo\":\"octo/repo\",\"ref\":\"refs/heads/probe-pushed\",\"commit\":\"$GOOD_HEAD\",\"token\":\"fake-good-probe-push-token\"}]"
 REAL=$'\e[1mWelcome to Claude\e[1C Code v2.1.337\e[0m\r\nLet\'s get started.\r\n'
+export MICOLD_LOCAL_LINK_CMD='echo stub-link'
 pids=()
 trap 'kill "${pids[@]}" 2>/dev/null; rm -rf "$tmp"' EXIT
 # flow <name> <expected stderr text, or "ok"> VAR=value...: one probe run against a fresh stub API.
@@ -200,6 +219,7 @@ else fail "order: $(cat "$tmp/log")"; fi
 grep -q "worktree .* created on probe-work" "$tmp/o" && grep -q 'the real claude drew its own screen ("Claude Code")' "$tmp/o" \
   && pass "reports the worktree and the real claude's screen" || fail "report: $(cat "$tmp/o")"
 
+flow "fails naming the refused sign-in when the link is not redeemed (#1733)" "sign-in refused: POST http://127.0.0.1:" STUB_LINK_REFUSED=1
 flow "fails when a signed-out answer lacks sign_in_needed (#2205)" "the signed-out answer lacks sign_in_needed" STUB_NO_SIGN_IN=1
 flow "fails when a failed start carries no reason (#2205)" "a failed start carries no reason naming Codex" STUB_NO_START_FAILURE=1
 flow "fails when a prompt after the daemon restart is refused (BUG-2216)" "a prompt to a session from before the daemon restart was refused" STUB_PROMPT_REFUSED=1

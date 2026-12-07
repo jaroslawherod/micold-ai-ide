@@ -10,7 +10,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1733
 - **Worktree branch**: claude/project-thread-b73l5q
 - **Started**: 2026-12-07
-- **Phase**: M1 reviews done, gate and PR
+- **Phase**: M1 reviews done, gate and PR (CI red fix: kind local stack signs in, probes mint a link and send the auth frame)
 - **Next step**: wait for CI and merge #2265, then M2
 
 ## Pull requests
