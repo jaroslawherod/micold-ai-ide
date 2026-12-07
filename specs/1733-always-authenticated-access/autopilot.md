@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1733
 - **Worktree branch**: claude/project-thread-b73l5q
 - **Started**: 2026-12-07
-- **Phase**: plan
-- **Next step**: plan review round 2 (orchestrator runs it, scoped), then tasks unit
+- **Phase**: tasks
+- **Next step**: tasks review round 1 (orchestrator runs it), then fixes, gate, design PR
 
 ## Pull requests
 
@@ -23,7 +23,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T018 | full | … | #… | pending / in-progress / in-review / ci / merged |
+| M1 | T001–T018 | full | sockets need a token; local access link; refresh | #… | pending |
+| M2 | T019–T028 | full | provider sign-in, invites, bootstrap | #… | pending |
+| M3 | T029–T035 | full | web client sign-in | #… | pending |
+| M4 | T036–T045 | full | operations, config check, secret scan | #… | pending |
 
 ## Decisions
 
@@ -38,6 +41,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Spec | 1 | spec.md | 3a0178ecd | ea3ed8cf6580da2f153107faa9f3e955e387ca39:3a0178ecd0da18731a3dcb14bd90db3aebe05cf9 | CHANGES (opus, run by orchestrator): F1 MAJOR invite model vs store, F2 MAJOR replay revocation scope/grace, F3 MAJOR bootstrap reset contradiction, F4 MINOR unnumbered limits, F5 MINOR #1951 split/SC-007/checklist. All fixed (F1 option a, family-only no grace, offline reset only while no owner); round 2 scoped re-review pending |
 | spec | 2 | design | da07954cbac75dc5fd05c8a5fbf7504313bf6bc5 | round 2 (sonnet, scoped) 283b7d9e8dcb26bf07d6709689e7682745359eb1:da07954cbac75dc5fd05c8a5fbf7504313bf6bc5 | CLEAN (two MINORs fixed in the clarify unit) |
 | Plan | 1 | plan.md research.md data-model.md contracts/ | ac7c14db7 | 7f428e1a60fe215abb788e485e9c6e76b9f94169:ac7c14db798af71510c73214c527c9595e72f582 | CHANGES (opus, run by orchestrator): F1-F5 MAJOR (redeem-before-check, local link without owner, M1 client frame, last-owner race, bootstrap log vs scan), F6-F8 MINOR. All fixed in plan unit part 2; scoped round 2 pending |
+| Plan | 2 | design | 35f2671207d6797f862cd2b735703b7bc718fac0 | round 2 (sonnet, scoped) 8902129f26f59b82d92c6ba36e567b94468f1b23:35f2671207d6797f862cd2b735703b7bc718fac0 | CLEAN (two MINORs fixed in spec.md: FR-020 exception, FR-015 fresh-install owner) |
 
 ## Declined review findings
 
