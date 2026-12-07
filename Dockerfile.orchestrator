@@ -23,17 +23,41 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
 # bookworm, glibc 2.36 like the builder) with git, gh, ca-certificates and Claude Code, because the daemon
 # clones GitHub projects by running `git` (crates/micold-daemon/src/repo_clone.rs), reads GitHub through
 # `gh` (crates/micold-core/src/github.rs) and starts sessions with `claude` (#2190), none of which
-# distroless has. Claude Code declares `engines: node >=22`, so Debian's own Node would not do.
+# distroless has. It also holds the tools the autopilot scripts of a session call (jq, python3, uptime
+# from procps, mise; #2247, the `session` rows of scripts/image-binaries.list). Claude Code declares `engines: node >=22`, so Debian's own Node would not do.
 # scripts/image-smoke.sh checks every binary of scripts/image-binaries.list is in it (#2126, FR-020).
 # Placed before the orchestrator stage so a plain build still produces the orchestrator image.
 FROM docker.io/library/node:24-bookworm-slim@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f AS daemon
 # Pinned, like packaging/sandbox/Containerfile: an upgrade is a deliberate edit.
 ARG CLAUDE_CODE_VERSION=2.1.337
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends git ca-certificates gh \
+    && apt-get install -y --no-install-recommends git ca-certificates gh curl jq python3 procps \
+       gcc libc6-dev make pkgconf \
     && rm -rf /var/lib/apt/lists/* \
     && npm install -g --omit=dev "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" \
     && npm cache clean --force
+# `mise` (#2247): the autopilot's scripts run `mise run <task>`, and `cargo` comes through mise (a Rust
+# toolchain its first run installs, linking with the gcc/libc6-dev/make/pkgconf above). The same pinned
+# release and per-architecture SHA-256 as the basic image: packaging/basic/mise.sha256 is the one pin,
+# its version is read from the file, and a download that does not match fails the build.
+ARG TARGETARCH
+COPY packaging/basic/mise.sha256 /tmp/mise.sha256
+RUN set -eu; \
+    arch_name="${TARGETARCH:-$(dpkg --print-architecture)}"; \
+    case "$arch_name" in \
+      amd64) arch=x64 ;; \
+      arm64) arch=arm64 ;; \
+      *) echo "mise: no release for architecture '$arch_name'" >&2; exit 1 ;; \
+    esac; \
+    version="$(sed -n 's/^[0-9a-f]\{64\}  mise-v\(.*\)-linux-x64$/\1/p' /tmp/mise.sha256)"; \
+    test -n "$version"; \
+    file="mise-v${version}-linux-${arch}"; \
+    cd /tmp; \
+    curl --retry 5 --retry-all-errors --retry-delay 2 -fsSLo "$file" "https://github.com/jdx/mise/releases/download/v${version}/${file}"; \
+    sha256sum -c --ignore-missing /tmp/mise.sha256; \
+    test -f "$file"; \
+    install -m 0755 "$file" /usr/local/bin/mise; \
+    rm -f "$file" /tmp/mise.sha256
 # The root is read-only and the version pinned above: Claude Code's own updater must not try.
 ENV DISABLE_AUTOUPDATER=1
 COPY --from=builder /micold-daemon /micold-daemon

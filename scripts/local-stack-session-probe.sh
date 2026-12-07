@@ -48,6 +48,17 @@ if ! out="$(kx sh -c 'd="${HOME:?HOME is not set}/.claude" && mkdir -p "$d" && t
   exit 1
 fi
 
+# #2247: the autopilot's scripts run in the session, so the image's own tools for them must run too
+# (`cargo` comes through mise on its first `mise run`, so it is not probed). The failing tool is named.
+for tool in "uptime" "jq --version" "mise --version"; do
+  # shellcheck disable=SC2086 # the tool and its flag are separate words
+  if ! out="$(kx $tool 2>&1)"; then
+    echo "local-stack-session-probe: ${tool%% *} is not usable in the daemon image of daemon-0: $(printf '%s' "$out" | tail -n 1)" >&2
+    exit 1
+  fi
+done
+echo "local-stack-session-probe: uptime, jq and mise run in daemon-0"
+
 # A leftover stand-in from an earlier run would lead the PATH and hide the real claude: the real
 # session runs first, and the stand-in is planted by the probe itself afterwards.
 kx rm -f /tmp/fake-bin/claude

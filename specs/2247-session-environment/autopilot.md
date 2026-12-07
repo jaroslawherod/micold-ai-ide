@@ -10,19 +10,20 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2247
 - **Worktree branch**: claude/project-thread-sdbhwh
 - **Started**: 2026-12-07
-- **Phase**: pr (design PR)
-- **Next step**: tasks review round 2 (sonnet; prompt /tmp/scratch-2247/tasks-r2-prompt.txt) by orchestrator, then push done, open design PR (title/body in /tmp/scratch-2247)
+- **Phase**: implement M1 (local branch wt-2247-m1, not pushed)
+- **Next step**: M1 implemented (T001-T008 except the kind e2e, which cloud cannot run); reviews A and B pending (prompts in /tmp/scratch-2247/m1-*-r1-prompt.txt), then PR
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
+| #2252 | design | open (not merged; M1 stacked locally on 4e15a8d59) | |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T006, T006a, T007, T008 | full | daemon image carries jq python3 mise uptime; shared session tool list smoke- and drift-tested | | pending |
+| M1 | T001–T006, T006a, T007, T008 | full | daemon image carries jq python3 mise uptime; shared session tool list smoke- and drift-tested | | implemented locally (cfd4e378c), reviews A/B pending |
 | M2 | T009, T009a, T009b, T010–T012 | full | preflight names every missing tool once | | pending |
 
 ## Decisions
