@@ -301,7 +301,11 @@ mod tests {
 
     use super::*;
 
-    fn real() -> (Arc<TokenAuthenticator>, Arc<MemoryAuthStore>, Arc<TokenIssuer>) {
+    fn real() -> (
+        Arc<TokenAuthenticator>,
+        Arc<MemoryAuthStore>,
+        Arc<TokenIssuer>,
+    ) {
         let store = Arc::new(MemoryAuthStore::new(TenantId::default()));
         let issuer = Arc::new(TokenIssuer::new(KeySet::generate().unwrap().1, 900, 3600));
         let auth = Arc::new(TokenAuthenticator::new(
@@ -312,7 +316,10 @@ mod tests {
         (auth, store, issuer)
     }
 
-    fn sign_in(store: &MemoryAuthStore, issuer: &TokenIssuer) -> micold_core::orchestrator::signin::Issued {
+    fn sign_in(
+        store: &MemoryAuthStore,
+        issuer: &TokenIssuer,
+    ) -> micold_core::orchestrator::signin::Issued {
         let link = create_local_link(store, unix_now()).unwrap();
         issuer
             .redeem_local_link(store, link.expose(), unix_now())
@@ -351,7 +358,10 @@ mod tests {
         let mut events = auth.subscribe();
         auth.publish(AuthEvent::Changed(issued.user.clone()));
         assert_eq!(auth.current(&issued.user).await.unwrap().role, Role::Viewer);
-        assert_eq!(events.recv().await.unwrap(), AuthEvent::Changed(issued.user));
+        assert_eq!(
+            events.recv().await.unwrap(),
+            AuthEvent::Changed(issued.user)
+        );
     }
 
     #[tokio::test]
@@ -370,9 +380,15 @@ mod tests {
         assert!(auth.authenticate("other").await.is_none());
         let principal = auth.authenticate(STATIC_TOKEN).await.unwrap();
         auth.set_role(Role::Viewer);
-        assert_eq!(auth.current(&principal.user).await.unwrap().role, Role::Viewer);
+        assert_eq!(
+            auth.current(&principal.user).await.unwrap().role,
+            Role::Viewer
+        );
         auth.remove();
         assert!(auth.current(&principal.user).await.is_none());
-        assert!(DenyAll::default().authenticate(STATIC_TOKEN).await.is_none());
+        assert!(DenyAll::default()
+            .authenticate(STATIC_TOKEN)
+            .await
+            .is_none());
     }
 }

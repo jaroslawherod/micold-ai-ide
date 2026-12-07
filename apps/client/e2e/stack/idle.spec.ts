@@ -4,7 +4,8 @@
 // attaches again after a growing pause and the open page shows the daemon's data again with no
 // reload. The attaches are the `client attached to daemon` lines of the daemon's log. Chromium,
 // Firefox and WebKit (playwright.stack.config.ts).
-import { expect, test, type Page } from "@playwright/test";
+import { type Page } from "@playwright/test";
+import { expect, test } from "./fixtures";
 import { STACK_WEB_PORT, startStack, type Stack } from "./stackProcess";
 
 let stack: Stack;

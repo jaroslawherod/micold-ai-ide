@@ -18,6 +18,9 @@ orchestrator:
   env:
     - name: MICOLD_GITHUB_API_URL
       value: http://fake-github:8080
+    # #1733: a list replaces ci/e2e.yaml's, so the hook is named here too.
+    - name: MICOLD_AUTH_TEST_CONTROL
+      value: 127.0.0.1:9199
 daemons:
   count: 3
   image: micold-daemon:e2e

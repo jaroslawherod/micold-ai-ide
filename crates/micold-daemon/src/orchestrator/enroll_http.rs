@@ -24,8 +24,8 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio_rustls::TlsAcceptor;
 
 use super::ca_files::{load_or_create, CaMaterial};
-use super::http_min;
 use super::db::{SqlAuditStore, SqlAuthStore, StoreHandle};
+use super::http_min;
 
 /// The longest request body accepted.
 pub const MAX_BODY: usize = 16 * 1024;

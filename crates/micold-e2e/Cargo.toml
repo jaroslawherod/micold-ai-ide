@@ -35,6 +35,10 @@ name = "link"
 path = "tests/link/main.rs"
 
 [[test]]
+name = "auth"
+path = "tests/auth/main.rs"
+
+[[test]]
 name = "restart"
 path = "tests/restart/main.rs"
 

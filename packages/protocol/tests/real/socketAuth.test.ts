@@ -71,6 +71,32 @@ describe("RealOrchestratorApi socket sign-in", () => {
     ]);
   });
 
+  it("sends a renewal frame on an open socket instead of reconnecting", () => {
+    const { transport, api, setToken } = socketSetup("tok-1");
+    api.start();
+    transport.accept();
+    transport.deliver({ type: "auth_ok", user: { id: "u1", name: "owner", role: "owner" } });
+    transport.deliver({ id: 1, type: "subscribed", epoch: 7, seq: 10, snapshot: wireSnapshot(10) });
+    transport.sent.length = 0;
+    setToken("tok-2");
+    api.authenticated();
+    expect(transport.sent).toEqual([{ type: "auth", token: "tok-2" }]);
+    expect(transport.opens).toBe(1);
+  });
+
+  it("closes on deauthenticated and opens again with the next sign-in", () => {
+    const { transport, api, setToken } = socketSetup("tok-1");
+    api.start();
+    transport.accept();
+    setToken(undefined);
+    api.deauthenticated();
+    expect(transport.closes).toBe(1);
+    expect(api.connection.get()).toEqual({ kind: "connecting" });
+    setToken("tok-3");
+    api.authenticated();
+    expect(transport.opens).toBe(2);
+  });
+
   it("sends no auth frame when it was given no token source", () => {
     const transport = new FakeTransport();
     const api = new RealOrchestratorApi(transport, new FakeClock(), { random: () => 1 });
@@ -85,7 +111,7 @@ interface Call {
   init: { method: string; credentials: string; headers?: Record<string, string>; body?: string };
 }
 
-function authSetup(href: string | undefined, answers: { ok: boolean; json?: unknown }[]) {
+function authSetup(href: string | undefined, answers: { ok: boolean; status?: number; json?: unknown }[]) {
   const calls: Call[] = [];
   const replaced: string[] = [];
   const timers: { fn: () => void; ms: number }[] = [];
@@ -95,7 +121,7 @@ function authSetup(href: string | undefined, answers: { ok: boolean; json?: unkn
       calls.push({ url, init });
       const answer = queue.shift();
       if (!answer) throw new Error("network down");
-      return { ok: answer.ok, json: async () => answer.json };
+      return { ok: answer.ok, status: answer.status, json: async () => answer.json };
     },
     pageUrl: () => href,
     replaceUrl: (url) => replaced.push(url),
@@ -103,8 +129,9 @@ function authSetup(href: string | undefined, answers: { ok: boolean; json?: unkn
     clearTimeout: () => undefined,
   };
   const sessions: AuthSession[] = [];
-  const auth = createLocalAuth({ apiBase: "http://127.0.0.1:8730", env, onSession: (s) => sessions.push(s) });
-  return { auth, calls, replaced, timers, sessions };
+  const signedOut: number[] = [];
+  const auth = createLocalAuth({ apiBase: "http://127.0.0.1:8730", env, onSession: (s) => sessions.push(s), onSignedOut: () => signedOut.push(1) });
+  return { signedOut, auth, calls, replaced, timers, sessions };
 }
 
 const issued = (token: string) => ({ ok: true, json: { access_token: token, expires_in: 900 } });
@@ -126,6 +153,26 @@ describe("createLocalAuth", () => {
     expect(auth.currentSession()).toBe(session);
     // The token is not enumerable: no serialisation reveals it (FR-007).
     expect(JSON.stringify(session)).not.toContain("access-1");
+  });
+
+  it("retries a renewal the server could not answer, and keeps the session", async () => {
+    const { auth, timers, sessions, signedOut } = authSetup("http://x/?link=a", [issued("access-1"), { ok: false, status: 503 }, issued("access-2")]);
+    await auth.signIn("local");
+    timers[0]?.fn();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(timers[1]?.ms).toBe(5_000);
+    expect(auth.currentSession()?.accessToken).toBe("access-1");
+    timers[1]?.fn();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(sessions.map((s) => s.accessToken)).toEqual(["access-1", "access-2"]);
+    expect(signedOut).toEqual([]);
+  });
+
+  it("tells the app it is signed out when the user signs out", async () => {
+    const { auth, signedOut } = authSetup("http://x/?link=a", [issued("access-1"), { ok: true }]);
+    await auth.signIn("local");
+    await auth.signOut();
+    expect(signedOut).toEqual([1]);
   });
 
   it("is refused when the orchestrator refuses the link, and still drops it from the URL", async () => {

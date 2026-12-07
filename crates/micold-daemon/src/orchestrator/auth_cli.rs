@@ -18,7 +18,8 @@ use super::authn::unix_now;
 use super::config::{self, Defaults as _};
 use super::db::{self, SqlAuthStore};
 
-const USAGE: &str = "usage: micold-daemon orchestrator auth local-link [--data-dir DIR] [--config FILE]";
+const USAGE: &str =
+    "usage: micold-daemon orchestrator auth local-link [--data-dir DIR] [--config FILE]";
 
 fn invalid(message: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, message.to_owned())

@@ -594,6 +594,15 @@ impl AuthStore for SqlAuthStore {
         expires_at: u64,
     ) -> Result<(), StoreError> {
         self.run(async {
+            // Spent and expired links are of no use any more: the table stays small.
+            sqlx::query(
+                "DELETE FROM local_links WHERE tenant_id = $1 \
+                 AND (redeemed_at IS NOT NULL OR expires_at <= $2)",
+            )
+            .bind(self.t())
+            .bind(to_i64(created_at))
+            .execute(self.db.pool())
+            .await?;
             sqlx::query(
                 "INSERT INTO local_links (tenant_id, token_hash, created_at, expires_at) \
                  VALUES ($1, $2, $3, $4)",

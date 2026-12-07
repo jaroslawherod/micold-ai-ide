@@ -1,0 +1,15 @@
+# Added to ci/e2e.yaml by scripts/e2e-kind.sh for the `auth` suite (#1733 M1, T016, T048a): the
+# client API on the pod's loopback (a port-forward reaches it) and the AUTH_TEST_CONTROL hook of the
+# `auth-test-control` build of the orchestrator image, which changes a user's role or removes a user
+# the way the owner operations of M4 will. The release image has neither the feature nor this
+# variable. The same values install the shared release and the loopback fresh-install release (its
+# own namespace, an empty data dir, reinstalled empty per case by scripts/e2e-fresh-release.sh): both
+# bind the API to 127.0.0.1 with no provider, so they start under the bind rule (FR-016).
+orchestrator:
+  api:
+    enabled: true
+  allowOrigins:
+    - http://127.0.0.1:8081
+  env:
+    - name: MICOLD_AUTH_TEST_CONTROL
+      value: 127.0.0.1:9199

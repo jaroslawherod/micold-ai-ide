@@ -72,9 +72,9 @@ pub struct AuthSettings {
     pub refresh_ttl: u64,
     /// How long a socket may take to send its first frame (FR-002).
     pub socket_auth_timeout: std::time::Duration,
-    /// Sign-in attempts per key per minute (FR-017).
+    /// Sign-in attempts per key per minute (FR-017). Read and checked; enforced from #1733 M2.
     pub rate_limit_per_minute: u32,
-    /// The client URLs a sign-in may return to.
+    /// The client URLs a sign-in may return to. Read; used by the provider sign-in of #1733 M2.
     pub redirect_uris: Vec<String>,
     /// The configured sign-in providers' ids. None can be configured before #1733 M2.
     pub providers: Vec<String>,
@@ -112,7 +112,10 @@ impl AuthSettings {
                 },
             }
         };
-        settings.signing_key_file = file.signing_key_file.as_ref().map(|p| p.path().to_path_buf());
+        settings.signing_key_file = file
+            .signing_key_file
+            .as_ref()
+            .map(|p| p.path().to_path_buf());
         if let Some(secs) = duration("access_ttl", &file.access_ttl)? {
             settings.access_ttl = secs;
         }
@@ -124,7 +127,9 @@ impl AuthSettings {
         }
         if let Some(limit) = file.rate_limit_per_minute {
             if limit == 0 {
-                return Err(invalid("auth.rate_limit_per_minute must be at least 1".to_owned()));
+                return Err(invalid(
+                    "auth.rate_limit_per_minute must be at least 1".to_owned(),
+                ));
             }
             settings.rate_limit_per_minute = limit;
         }
@@ -149,9 +154,14 @@ impl AuthSettings {
                 .map_err(|e| invalid(format!("auth.signing_key_file {}: {e}", path.display()))),
             Err(e) if e.kind() == io::ErrorKind::NotFound && self.signing_key_file.is_none() => {
                 let (pem, keys) = KeySet::generate().map_err(io::Error::other)?;
-                write_private(&path, &pem)?;
-                tracing::info!(key_ids = ?keys.key_ids(), "generated the orchestrator signing key");
-                Ok(keys)
+                if write_private(&path, &pem)? {
+                    tracing::info!(key_ids = ?keys.key_ids(), "generated the orchestrator signing key");
+                    return Ok(keys);
+                }
+                // Another start-up made it first: use its key.
+                let text = std::fs::read_to_string(&path)?;
+                KeySet::from_pem(&text)
+                    .map_err(|e| invalid(format!("auth.signing_key_file {}: {e}", path.display())))
             }
             Err(e) => Err(invalid(format!(
                 "auth.signing_key_file {}: {e}",
@@ -161,13 +171,15 @@ impl AuthSettings {
     }
 }
 
-/// Write `text` to `path` (created with mode 0600, parent directories too), refusing to replace a
-/// file.
-fn write_private(path: &std::path::Path, text: &str) -> io::Result<()> {
+/// Write `text` to `path`, whole or not at all: it is written to a private temporary file (mode
+/// 0600, parent directories made) and linked into place, so a crash leaves no partial key and a
+/// concurrent start-up cannot overwrite the winner's. `false` when `path` already exists.
+fn write_private(path: &std::path::Path, text: &str) -> io::Result<bool> {
     use std::io::Write as _;
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
+    let temporary = path.with_extension(format!("tmp{}", std::process::id()));
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
@@ -175,7 +187,16 @@ fn write_private(path: &std::path::Path, text: &str) -> io::Result<()> {
         use std::os::unix::fs::OpenOptionsExt as _;
         options.mode(0o600);
     }
-    options.open(path)?.write_all(text.as_bytes())
+    let mut file = options.open(&temporary)?;
+    file.write_all(text.as_bytes())?;
+    file.sync_all()?;
+    let linked = std::fs::hard_link(&temporary, path);
+    let _ = std::fs::remove_file(&temporary);
+    match linked {
+        Ok(()) => Ok(true),
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Ok(false),
+        Err(e) => Err(e),
+    }
 }
 
 /// Where the daemon-link listener binds and the files it serves with (#1730): `[link_listener]`,
@@ -813,7 +834,11 @@ mod tests {
 
     #[test]
     fn a_loopback_api_address_and_a_non_loopback_ops_address_start() {
-        let config = resolve(&["--api-addr=127.0.0.1:8730", "--ops-addr=0.0.0.0:9090"], &[]).unwrap();
+        let config = resolve(
+            &["--api-addr=127.0.0.1:8730", "--ops-addr=0.0.0.0:9090"],
+            &[],
+        )
+        .unwrap();
         assert_eq!(config.api_addr, Some("127.0.0.1:8730".parse().unwrap()));
         assert_eq!(config.ops_addr, Some("0.0.0.0:9090".parse().unwrap()));
     }
@@ -832,17 +857,27 @@ mod tests {
         };
         let settings = AuthSettings::from_file(Some(&file)).unwrap();
         assert_eq!(
-            (settings.access_ttl, settings.refresh_ttl, settings.rate_limit_per_minute),
+            (
+                settings.access_ttl,
+                settings.refresh_ttl,
+                settings.rate_limit_per_minute
+            ),
             (300, 86_400, 4)
         );
-        assert_eq!(settings.socket_auth_timeout, std::time::Duration::from_secs(3));
+        assert_eq!(
+            settings.socket_auth_timeout,
+            std::time::Duration::from_secs(3)
+        );
         let bad = Auth {
             access_ttl: Some("soon".to_owned()),
             ..file
         };
         let error = AuthSettings::from_file(Some(&bad)).unwrap_err();
         assert!(error.to_string().contains("auth.access_ttl"), "{error}");
-        assert_eq!(AuthSettings::from_file(None).unwrap(), AuthSettings::default());
+        assert_eq!(
+            AuthSettings::from_file(None).unwrap(),
+            AuthSettings::default()
+        );
     }
 
     #[cfg(unix)]
@@ -853,7 +888,10 @@ mod tests {
         let settings = AuthSettings::default();
         let first = settings.signing_keys(dir.path()).unwrap();
         let path = dir.path().join("auth").join("signing-key.pem");
-        assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(
+            std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
         let again = settings.signing_keys(dir.path()).unwrap();
         assert_eq!(first.key_ids(), again.key_ids());
     }
@@ -866,7 +904,10 @@ mod tests {
             ..AuthSettings::default()
         };
         let error = settings.signing_keys(dir.path()).unwrap_err();
-        assert!(error.to_string().contains("auth.signing_key_file"), "{error}");
+        assert!(
+            error.to_string().contains("auth.signing_key_file"),
+            "{error}"
+        );
     }
 
     #[test]

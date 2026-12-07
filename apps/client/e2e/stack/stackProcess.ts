@@ -89,6 +89,8 @@ export async function startStack(dir = mkdtempSync(join(tmpdir(), "micold-e2e-st
       MICOLD_LOCAL_WEB_DIR: need("MICOLD_LOCAL_WEB_DIR"),
     },
   });
+  // The fixtures mint a local access link against this store (#1733 T047).
+  process.env.MICOLD_STACK_DATA_DIR = join(dir, "orchestrator");
   child.stdout?.on("data", (d) => (out += d));
   child.stderr?.on("data", (d) => (out += d));
   const exited = new Promise<void>((r) => child.once("exit", () => r()));

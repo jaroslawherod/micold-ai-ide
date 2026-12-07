@@ -485,7 +485,10 @@ pub(crate) fn implicit_config(
 
 /// The configuration file's `[database]` table and data directory: the file `--config` names,
 /// else `default` (see [`implicit_config`]) when it exists, else none.
-pub(crate) fn configured(file: Option<PathBuf>, default: Option<PathBuf>) -> io::Result<FileSettings> {
+pub(crate) fn configured(
+    file: Option<PathBuf>,
+    default: Option<PathBuf>,
+) -> io::Result<FileSettings> {
     let path = file.or_else(|| default.filter(|path| path.is_file()));
     let Some(path) = path else {
         return Ok(FileSettings::default());
@@ -1173,7 +1176,18 @@ mod tests {
         let (ops, addr) = ops_on_loopback().await;
         let endpoint = config::endpoint_at(dir.path().join("o.sock"));
         let never = std::future::pending::<io::Result<Opened>>();
-        let task = tokio::spawn(run_ops_first(endpoint, Some(ops), None, None, None, AuthParts { settings: config::AuthSettings::default(), data_dir: PathBuf::new() }, never));
+        let task = tokio::spawn(run_ops_first(
+            endpoint,
+            Some(ops),
+            None,
+            None,
+            None,
+            AuthParts {
+                settings: config::AuthSettings::default(),
+                data_dir: PathBuf::new(),
+            },
+            never,
+        ));
         assert!(ops::tests::get(addr, "/healthz")
             .await
             .starts_with("HTTP/1.1 200 "));

@@ -931,6 +931,9 @@ impl AuthStore for MemoryAuthStore {
             if rows.local_links.contains_key(hash) {
                 return refused("the local link exists");
             }
+            // Spent and expired links are of no use any more: the table stays small.
+            rows.local_links
+                .retain(|_, link| link.redeemed_at.is_none() && link.expires_at > created_at);
             rows.local_links.insert(
                 hash.clone(),
                 LocalLink {
@@ -1398,7 +1401,10 @@ mod tests {
             .redeem_local_link(&hash, 200, &owner_candidate("local", 200))
             .unwrap();
         let user = store.user(&owner).unwrap().unwrap();
-        assert_eq!((user.role, user.display_name.as_str()), (Role::Owner, "owner"));
+        assert_eq!(
+            (user.role, user.display_name.as_str()),
+            (Role::Owner, "owner")
+        );
         assert!(store
             .redeem_local_link(&hash, 201, &owner_candidate("other", 201))
             .is_err());

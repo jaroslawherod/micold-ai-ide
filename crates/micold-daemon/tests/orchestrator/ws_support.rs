@@ -13,10 +13,10 @@ use futures_util::{SinkExt, StreamExt};
 use micold_core::client_api::messages::{ContentEntry, Daemon, DaemonStatus, Snapshot};
 use micold_core::client_api::origin::OriginAllowList;
 use micold_core::orchestrator::JsonRegistryStore;
-use micold_daemon::catalog::Catalog;
-use micold_daemon::orchestrator::directory::{ApiError, LinkDirectory};
 use micold_core::orchestrator::Role;
+use micold_daemon::catalog::Catalog;
 use micold_daemon::orchestrator::authn::{StaticAuthenticator, STATIC_TOKEN};
+use micold_daemon::orchestrator::directory::{ApiError, LinkDirectory};
 use micold_daemon::orchestrator::ws::{self, ApiOptions};
 use micold_daemon::orchestrator::{ApiListener, Clock};
 use micold_daemon::state::DaemonState;
@@ -467,8 +467,12 @@ pub async fn http_post(
     body: &str,
 ) -> (u16, String, String) {
     use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
-    let mut stream = TcpStream::connect(addr).await.expect("the listener accepts");
-    let origin = origin.map(|o| format!("Origin: {o}\r\n")).unwrap_or_default();
+    let mut stream = TcpStream::connect(addr)
+        .await
+        .expect("the listener accepts");
+    let origin = origin
+        .map(|o| format!("Origin: {o}\r\n"))
+        .unwrap_or_default();
     let request = format!(
         "POST {path} HTTP/1.1\r\nHost: h\r\n{origin}Content-Length: {}\r\n\r\n{body}",
         body.len()

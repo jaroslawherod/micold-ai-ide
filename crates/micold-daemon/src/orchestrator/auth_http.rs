@@ -278,14 +278,20 @@ impl AuthHttp {
             return Reply::error(400, "malformed_request");
         };
         let Some(result) = self
-            .blocking(move |issuer, store, now| issuer.redeem_local_link(store, &request.token, now))
+            .blocking(move |issuer, store, now| {
+                issuer.redeem_local_link(store, &request.token, now)
+            })
             .await
         else {
             return Reply::error(503, "unavailable");
         };
         match result {
             Ok(issued) => {
-                self.audit("local_link_redeem", issued.user.as_str(), "local access link");
+                self.audit(
+                    "local_link_redeem",
+                    issued.user.as_str(),
+                    "local access link",
+                );
                 issued_reply(&issued)
             }
             Err(Refusal::Store(e)) => {
@@ -385,7 +391,10 @@ mod tests {
     }
 
     fn cookie_of(reply: &str) -> String {
-        let line = reply.lines().find(|l| l.starts_with("Set-Cookie:")).unwrap();
+        let line = reply
+            .lines()
+            .find(|l| l.starts_with("Set-Cookie:"))
+            .unwrap();
         line["Set-Cookie: micold_refresh=".len()..]
             .split(';')
             .next()
@@ -397,7 +406,11 @@ mod tests {
         let link = create_local_link(fx.store.as_ref(), super::super::authn::unix_now()).unwrap();
         call(
             fx,
-            &post("/auth/local", "", &format!("{{\"token\":\"{}\"}}", link.expose())),
+            &post(
+                "/auth/local",
+                "",
+                &format!("{{\"token\":\"{}\"}}", link.expose()),
+            ),
         )
         .await
     }
@@ -409,14 +422,17 @@ mod tests {
         let body = format!("{{\"token\":\"{}\"}}", link.expose());
         let reply = call(&fx, &post("/auth/local", "", &body)).await;
         assert_eq!(status(&reply), "200");
-        assert!(json(&reply)["access_token"].as_str().is_some_and(|t| t.matches('.').count() == 2));
+        assert!(json(&reply)["access_token"]
+            .as_str()
+            .is_some_and(|t| t.matches('.').count() == 2));
         assert_eq!(json(&reply)["expires_in"], 900);
-        assert!(reply.contains(
-            "HttpOnly; Secure; SameSite=Strict; Path=/auth; Max-Age=3600\r\n"
-        ));
+        assert!(reply.contains("HttpOnly; Secure; SameSite=Strict; Path=/auth; Max-Age=3600\r\n"));
         assert!(reply.contains("Cache-Control: no-store\r\n"));
         let again = call(&fx, &post("/auth/local", "", &body)).await;
-        assert_eq!((status(&again), json(&again)), ("401", serde_json::json!({"error":"refused"})));
+        assert_eq!(
+            (status(&again), json(&again)),
+            ("401", serde_json::json!({"error":"refused"}))
+        );
     }
 
     #[tokio::test]
@@ -430,7 +446,8 @@ mod tests {
     async fn refresh_rotates_and_a_replay_revokes_the_family_and_is_audited() {
         let fx = fixture(true);
         let first = cookie_of(&sign_in(&fx).await);
-        let headers = |cookie: &str| format!("Origin: {ORIGIN}\r\nCookie: micold_refresh={cookie}\r\n");
+        let headers =
+            |cookie: &str| format!("Origin: {ORIGIN}\r\nCookie: micold_refresh={cookie}\r\n");
         let second = call(&fx, &post("/auth/refresh", &headers(&first), "")).await;
         assert_eq!(status(&second), "200");
         let rotated = cookie_of(&second);
@@ -455,14 +472,25 @@ mod tests {
                 with("Origin: http://evil.example\r\n"),
                 with("Origin: null\r\n"),
             ] {
-                assert_eq!(status(&call(&fx, &post(path, &headers, "")).await), "403", "{path} {headers}");
+                assert_eq!(
+                    status(&call(&fx, &post(path, &headers, "")).await),
+                    "403",
+                    "{path} {headers}"
+                );
             }
             let none = format!("Origin: {ORIGIN}\r\n");
-            assert_eq!(status(&call(&fx, &post(path, &none, "")).await), "401", "{path}");
+            assert_eq!(
+                status(&call(&fx, &post(path, &none, "")).await),
+                "401",
+                "{path}"
+            );
         }
         // Neither refused call spent the cookie.
         let good = format!("Origin: {ORIGIN}\r\nCookie: micold_refresh={cookie}\r\n");
-        assert_eq!(status(&call(&fx, &post("/auth/refresh", &good, "")).await), "200");
+        assert_eq!(
+            status(&call(&fx, &post("/auth/refresh", &good, "")).await),
+            "200"
+        );
     }
 
     #[tokio::test]
@@ -473,7 +501,10 @@ mod tests {
         let out = call(&fx, &post("/auth/logout", &headers, "")).await;
         assert_eq!(status(&out), "204");
         assert!(out.contains("Max-Age=0"));
-        assert_eq!(status(&call(&fx, &post("/auth/refresh", &headers, "")).await), "401");
+        assert_eq!(
+            status(&call(&fx, &post("/auth/refresh", &headers, "")).await),
+            "401"
+        );
     }
 
     #[tokio::test]
@@ -518,7 +549,15 @@ mod tests {
         let fx = fixture(true);
         let mut checked = 0;
         for route in ROUTES.iter().filter(|r| r.needs != Needs::Nothing) {
-            let reply = call(&fx, &post(route.path, &format!("Origin: {ORIGIN}\r\n"), "{\"token\":\"nope\"}")).await;
+            let reply = call(
+                &fx,
+                &post(
+                    route.path,
+                    &format!("Origin: {ORIGIN}\r\n"),
+                    "{\"token\":\"nope\"}",
+                ),
+            )
+            .await;
             assert_eq!(status(&reply), "401", "{} {}", route.method, route.path);
             assert_eq!(json(&reply), serde_json::json!({"error":"refused"}));
             checked += 1;
@@ -535,8 +574,14 @@ mod tests {
         let fx = fixture(true);
         let huge = post("/auth/local", "", &"x".repeat(MAX_BODY + 1));
         assert_eq!(status(&call(&fx, &huge).await), "413");
-        let long = format!("GET /auth/providers HTTP/1.1\r\nX: {}", "a".repeat(http_min::MAX_HEAD + 5));
+        let long = format!(
+            "GET /auth/providers HTTP/1.1\r\nX: {}",
+            "a".repeat(http_min::MAX_HEAD + 5)
+        );
         assert_eq!(status(&call(&fx, &long).await), "400");
-        assert_eq!(status(&call(&fx, &post("/auth/local", "", "not json")).await), "400");
+        assert_eq!(
+            status(&call(&fx, &post("/auth/local", "", "not json")).await),
+            "400"
+        );
     }
 }

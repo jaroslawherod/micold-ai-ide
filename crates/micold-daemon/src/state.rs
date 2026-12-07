@@ -12150,7 +12150,8 @@ mod location_wait_tests {
         let store = tempfile::tempdir().unwrap();
         let (state, cwd, task) = waiting(store.path(), 7);
         let other = TaskId::for_location("p#other");
-        let begun = state.begin_location_task(8, &other, "github.com/o/r", None, &[], &[], None, &cwd);
+        let begun =
+            state.begin_location_task(8, &other, "github.com/o/r", None, &[], &[], None, &cwd);
         assert_eq!(
             begun.map_err(|e| e.kind()),
             Err(std::io::ErrorKind::AlreadyExists)

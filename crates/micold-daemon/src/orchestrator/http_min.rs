@@ -234,7 +234,10 @@ mod tests {
         )
         .await
         .unwrap();
-        assert_eq!((head.method.as_str(), head.path(), head.query()), ("POST", "/auth/refresh", "x=1"));
+        assert_eq!(
+            (head.method.as_str(), head.path(), head.query()),
+            ("POST", "/auth/refresh", "x=1")
+        );
         assert_eq!(head.header("origin"), Some("http://o"));
         assert_eq!(head.cookie("micold_refresh"), Some("tok"));
         assert_eq!(head.cookie("missing"), None);
@@ -244,26 +247,45 @@ mod tests {
     async fn a_head_over_the_limit_or_cut_short_is_malformed() {
         let long = format!("GET / HTTP/1.1\r\nX: {}", "a".repeat(MAX_HEAD + 10));
         assert_eq!(head_of(&long).await.unwrap_err(), Refused::Malformed);
-        assert_eq!(head_of("GET / HTTP/1.1\r\n").await.unwrap_err(), Refused::Malformed);
+        assert_eq!(
+            head_of("GET / HTTP/1.1\r\n").await.unwrap_err(),
+            Refused::Malformed
+        );
     }
 
     #[tokio::test]
     async fn a_body_needs_a_length_within_the_limit_and_all_its_bytes() {
         let mut stream = "POST / HTTP/1.1\r\nContent-Length: 4\r\n\r\nabcdEXTRA".as_bytes();
         let head = read_head(&mut stream).await.unwrap().unwrap();
-        assert_eq!(read_body(&mut stream, &head, 10).await.unwrap().unwrap(), b"abcd");
-        let head = head_of("POST / HTTP/1.1\r\nContent-Length: 50\r\n\r\n").await.unwrap();
-        assert_eq!(read_body(&mut &b""[..], &head, 10).await.unwrap(), Err(Refused::TooLarge));
+        assert_eq!(
+            read_body(&mut stream, &head, 10).await.unwrap().unwrap(),
+            b"abcd"
+        );
+        let head = head_of("POST / HTTP/1.1\r\nContent-Length: 50\r\n\r\n")
+            .await
+            .unwrap();
+        assert_eq!(
+            read_body(&mut &b""[..], &head, 10).await.unwrap(),
+            Err(Refused::TooLarge)
+        );
         let head = head_of("POST / HTTP/1.1\r\n\r\n").await.unwrap();
-        assert_eq!(read_body(&mut &b""[..], &head, 10).await.unwrap(), Err(Refused::Malformed));
-        let head = head_of("POST / HTTP/1.1\r\nContent-Length: 9\r\n\r\nab").await.unwrap();
-        assert_eq!(read_body(&mut &b""[..], &head, 10).await.unwrap(), Err(Refused::Malformed));
+        assert_eq!(
+            read_body(&mut &b""[..], &head, 10).await.unwrap(),
+            Err(Refused::Malformed)
+        );
+        let head = head_of("POST / HTTP/1.1\r\nContent-Length: 9\r\n\r\nab")
+            .await
+            .unwrap();
+        assert_eq!(
+            read_body(&mut &b""[..], &head, 10).await.unwrap(),
+            Err(Refused::Malformed)
+        );
     }
 
     #[test]
     fn a_reply_renders_status_headers_and_the_cookie_attributes() {
-        let reply = Reply::json(200, "{}".to_owned())
-            .with(set_cookie("micold_refresh", "t", "/auth", 60));
+        let reply =
+            Reply::json(200, "{}".to_owned()).with(set_cookie("micold_refresh", "t", "/auth", 60));
         let text = reply.render();
         assert!(text.starts_with("HTTP/1.1 200 OK\r\n"));
         assert!(text.contains("Cache-Control: no-store\r\n"));
@@ -271,6 +293,8 @@ mod tests {
             "Set-Cookie: micold_refresh=t; HttpOnly; Secure; SameSite=Strict; Path=/auth; Max-Age=60\r\n"
         ));
         assert!(text.ends_with("\r\n\r\n{}"));
-        assert!(!Reply::json(204, String::new()).render().contains("Content-Type"));
+        assert!(!Reply::json(204, String::new())
+            .render()
+            .contains("Content-Type"));
     }
 }

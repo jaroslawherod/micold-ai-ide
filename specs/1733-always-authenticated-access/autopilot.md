@@ -10,20 +10,20 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1733
 - **Worktree branch**: claude/project-thread-b73l5q
 - **Started**: 2026-12-07
-- **Phase**: tasks done
-- **Next step**: wait for design PR merge, then Milestone M1
+- **Phase**: M1 implemented, review B pending
+- **Next step**: review B M1 (orchestrator)
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
-| #2262 | Design | open | – |
+| #2262 | Design | merged | 0b1bd121c |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T018, T046–T048a | full | sockets need a token; local access link; refresh | #… | pending |
+| M1 | T001–T018, T046–T048a | full | sockets need a token; local access link; refresh | #… | implemented, review B pending |
 | M2 | T019–T028, T048b, T049 | full | provider sign-in, invites, bootstrap | #… | pending |
 | M3 | T029–T035 | full | web client sign-in | #… | pending |
 | M4 | T036–T045 | full | operations, config check, secret scan | #… | pending |
@@ -45,7 +45,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Tasks | 2 | design | ac7238462abc7c676aac6e5eb1013f44a083c8bb | round 2 (sonnet, scoped) 6e261a80df7d76b72b1cac1d42e50384ef05dfd9:ac7238462abc7c676aac6e5eb1013f44a083c8bb | CHANGES: F1 MAJOR T048 split into M1 loopback release (T008) and M2 non-loopback release with provider (T019/T036), fixed; F2 MINOR quickstart/plan CLI form `micold-daemon orchestrator`, fixed. Scoped round 3 pending |
 | Tasks | 3 | design | d99a7854c4d2781b1fbccfa75f1e0dcaf97feebc | round 3 (sonnet, scoped) 6d21d06fa53396ad6eed6c10c1f477f5ac5b9ffb:d99a7854c4d2781b1fbccfa75f1e0dcaf97feebc | CHANGES: F1 MAJOR T048 split into separate lines T048a (M1) and T048b (M2, after T021), ranges updated; F2 MINOR T044 and refs resolve; F3 MINOR T048a loopback/ops-addr/exec+port-forward detail. All fixed; scoped round 4 pending |
 | tasks | 4 | design | 84ecb3eceb9636f2e36b6cc4b015a3db9ca1a311 | 068baef21427fb3c670b9b55d712d78312e098cd:84ecb3eceb9636f2e36b6cc4b015a3db9ca1a311 | CLEAN (sonnet, scoped) |
-
+| M1 diff | A | code-review skill (high), run in-unit | see snapshot row | – | CHANGES applied: renewal frame on open sockets, TS reconnect and sign-out handling, refresh retry, atomic signing-key creation, local-link purge. Declined: link spent before refresh row stored (nit); unbounded first frame (pre-existing) |
 
 ## Declined review findings
 

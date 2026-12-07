@@ -13,6 +13,13 @@ use serde_json::{json, Value};
 const KEY: &str = "dGhlIHNhbXBsZSBub25jZQ==";
 const MASK: [u8; 4] = [0x37, 0xfa, 0x21, 0x3d];
 
+/// What a socket delivered.
+enum Event {
+    Text(String),
+    /// A close frame, with its code when it had one.
+    Closed(Option<u16>),
+}
+
 /// One connection.
 pub struct Ws {
     stream: BufReader<TcpStream>,
@@ -21,8 +28,26 @@ pub struct Ws {
 }
 
 impl Ws {
-    /// Connects to `ws://<addr>/api/ws` from `origin`, which the orchestrator must allow.
-    pub fn connect(addr: SocketAddr, origin: &str) -> std::io::Result<Self> {
+    /// Connects to `ws://<addr>/api/ws` from `origin`, which the orchestrator must allow, and
+    /// signs the socket in: the first frame carries `token`, an access token from
+    /// [`crate::cluster::Cluster::sign_in`] (#1733, FR-002). Fails when the server does not answer
+    /// `auth_ok`.
+    pub fn connect(addr: SocketAddr, origin: &str, token: &str) -> std::io::Result<Self> {
+        let mut ws = Self::connect_unauthenticated(addr, origin)?;
+        ws.send_text(&json!({"type": "auth", "token": token}).to_string())?;
+        let reply = ws.read_text()?;
+        let value: Value = serde_json::from_str(&reply)
+            .map_err(|e| std::io::Error::other(format!("not JSON: {e}: {reply}")))?;
+        if value["type"] != "auth_ok" {
+            return Err(std::io::Error::other(format!(
+                "the sign-in was not accepted: {reply}"
+            )));
+        }
+        Ok(ws)
+    }
+
+    /// [`Ws::connect`] without the first frame: the socket is open but not signed in.
+    pub fn connect_unauthenticated(addr: SocketAddr, origin: &str) -> std::io::Result<Self> {
         let mut stream = TcpStream::connect_timeout(&addr, Duration::from_secs(10))?;
         stream.set_read_timeout(Some(Duration::from_secs(60)))?;
         write!(
@@ -82,14 +107,45 @@ impl Ws {
         &self.replies
     }
 
-    fn send_text(&mut self, text: &str) -> std::io::Result<()> {
+    /// Sends the raw text frame `text`, whatever it is (a malformed first frame).
+    pub fn send_text(&mut self, text: &str) -> std::io::Result<()> {
         self.stream
             .get_mut()
             .write_all(&encode(0x1, text.as_bytes()))
     }
 
+    /// Waits for the server to close the socket and returns its close code (`None` when it ended
+    /// without one). A data frame before the close is an error: a refused socket is sent nothing
+    /// (#1733, FR-001).
+    pub fn await_close(&mut self) -> std::io::Result<Option<u16>> {
+        match self.read_event() {
+            Ok(Event::Closed(code)) => Ok(code),
+            Ok(Event::Text(text)) => Err(std::io::Error::other(format!(
+                "data reached a socket that must be refused: {text}"
+            ))),
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::UnexpectedEof | std::io::ErrorKind::ConnectionReset
+                ) =>
+            {
+                Ok(None)
+            }
+            Err(e) => Err(e),
+        }
+    }
+
     /// The next text message, answering pings on the way; an error on a close.
     fn read_text(&mut self) -> std::io::Result<String> {
+        match self.read_event()? {
+            Event::Text(text) => Ok(text),
+            Event::Closed(code) => Err(std::io::Error::other(format!(
+                "the server closed the connection (code {code:?})"
+            ))),
+        }
+    }
+
+    fn read_event(&mut self) -> std::io::Result<Event> {
         let mut message = Vec::new();
         loop {
             let (opcode, fin, payload) = read_frame(&mut self.stream)?;
@@ -98,10 +154,14 @@ impl Ws {
                     message.extend_from_slice(&payload);
                     if fin {
                         return String::from_utf8(message)
+                            .map(Event::Text)
                             .map_err(|e| std::io::Error::other(e.to_string()));
                     }
                 }
-                0x8 => return Err(std::io::Error::other("the server closed the connection")),
+                0x8 => {
+                    let code = payload.get(..2).map(|b| u16::from_be_bytes([b[0], b[1]]));
+                    return Ok(Event::Closed(code));
+                }
                 0x9 => self.stream.get_mut().write_all(&encode(0xA, &payload))?,
                 _ => {}
             }

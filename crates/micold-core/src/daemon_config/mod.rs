@@ -261,9 +261,9 @@ pub struct Auth {
     pub refresh_ttl: Option<String>,
     /// How long a socket may take to send its first frame, like `10s`.
     pub socket_auth_timeout: Option<String>,
-    /// Sign-in attempts per key per minute (default 10).
+    /// Sign-in attempts per key per minute (default 10); enforced from #1733 M2.
     pub rate_limit_per_minute: Option<u32>,
-    /// The client URLs a sign-in may return to.
+    /// The client URLs a sign-in may return to; used by the provider sign-in of #1733 M2.
     #[serde(default)]
     pub redirect_uris: Vec<String>,
 }

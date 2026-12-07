@@ -301,7 +301,10 @@ impl Connection {
 
     /// The role of the connection's user as of the last check.
     fn role(&self) -> Role {
-        *self.role.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+        *self
+            .role
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// The first frame (FR-002): `{"type":"auth","token":...}` within the timeout, else the socket
@@ -310,7 +313,8 @@ impl Connection {
         &self,
         socket: &mut WebSocketStream<TcpStream>,
     ) -> Result<Principal, End> {
-        let unauthenticated = End::Close(CloseCode::Library(CLOSE_UNAUTHENTICATED), "unauthenticated");
+        let unauthenticated =
+            End::Close(CloseCode::Library(CLOSE_UNAUTHENTICATED), "unauthenticated");
         let first = tokio::time::timeout(self.auth_timeout, async {
             loop {
                 match socket.next().await {
@@ -361,7 +365,10 @@ impl Connection {
         }
         match self.authenticator.current(&principal.user).await {
             Some(snapshot) => {
-                *self.role.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = snapshot.role;
+                *self
+                    .role
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = snapshot.role;
                 Ok(())
             }
             None => Err(End::Close(
@@ -371,12 +378,43 @@ impl Connection {
         }
     }
 
+    /// A renewal `{"type":"auth","token":...}` sent on a signed-in socket (the client refreshed its
+    /// access token): the same user's new token moves the expiry the socket closes at, so a
+    /// healthy session is not cut every 15 minutes. Anything else is not a renewal.
+    async fn renew(&self, text: &str, principal: &mut Principal) -> Option<Result<(), End>> {
+        #[derive(serde::Deserialize)]
+        struct Renewal {
+            #[serde(rename = "type")]
+            kind: String,
+            token: String,
+        }
+        let renewal: Renewal = serde_json::from_str(text).ok()?;
+        if renewal.kind != "auth" {
+            return None;
+        }
+        Some(
+            match self.authenticator.authenticate(&renewal.token).await {
+                Some(renewed) if renewed.user == principal.user => {
+                    principal.token_exp = renewed.token_exp;
+                    Ok(())
+                }
+                _ => Err(End::Close(
+                    CloseCode::Library(CLOSE_UNAUTHENTICATED),
+                    "unauthenticated",
+                )),
+            },
+        )
+    }
+
     async fn serve(&self, socket: &mut WebSocketStream<TcpStream>) -> End {
-        let principal = match self.authenticate(socket).await {
+        let mut principal = match self.authenticate(socket).await {
             Ok(principal) => principal,
             Err(end) => return end,
         };
-        *self.role.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = principal.role;
+        *self
+            .role
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = principal.role;
         let hello = serde_json::json!({
             "type": "auth_ok",
             "user": {
@@ -442,6 +480,13 @@ impl Connection {
                 frame = socket.next() => {
                     let Some(Ok(frame)) = frame else { return End::Gone };
                     deadline = Instant::now() + self.idle;
+                    if let Message::Text(text) = &frame {
+                        match self.renew(text.as_str(), &mut principal).await {
+                            Some(Ok(())) => continue,
+                            Some(Err(end)) => return end,
+                            None => {}
+                        }
+                    }
                     if matches!(frame, Message::Text(_) | Message::Binary(_)) {
                         // The next message is authorized under the role of this moment (SC-006).
                         if let Err(end) = self.revalidate(&principal).await {

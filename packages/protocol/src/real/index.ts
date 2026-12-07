@@ -22,7 +22,12 @@ export function createRealApi(url: string = DEFAULT_ORCHESTRATOR_URL): Api {
     },
     { accessToken: () => auth?.currentSession()?.accessToken },
   );
-  auth = createLocalAuth({ apiBase: httpBase(url), onSession: () => orchestrator.authenticated() });
+  auth = createLocalAuth({
+    apiBase: httpBase(url),
+    onSession: () => orchestrator.authenticated(),
+    onSignedOut: () => orchestrator.deauthenticated(),
+  });
+  auth.onSessionLost(() => orchestrator.deauthenticated());
   // The socket opens once the sign-in has a token to send first (FR-002).
   orchestrator.start();
   return { orchestrator, auth };

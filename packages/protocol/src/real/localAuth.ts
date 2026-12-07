@@ -11,11 +11,15 @@ import { createAuthSession, type AuthService, type AuthSession, type Unsubscribe
 export const LOCAL_PROVIDER_ID = "local";
 /** The query parameter that carries the local access link. */
 export const LINK_PARAM = "link";
+/** Tries of a token renewal that gets no answer, and the wait between them. */
+const RENEW_ATTEMPTS = 3;
+const RENEW_RETRY_MS = 5_000;
 
 /** What `createLocalAuth` needs from the page; tests pass their own. */
 export interface LocalAuthEnv {
   fetch: (url: string, init: { method: string; credentials: "include"; headers?: Record<string, string>; body?: string }) => Promise<{
     ok: boolean;
+    status?: number;
     json(): Promise<unknown>;
   }>;
   /** The page's current URL, or none outside a page. */
@@ -43,6 +47,8 @@ export interface LocalAuthOptions {
   apiBase: string;
   /** Called with each new session, so the socket can open or use the refreshed token. */
   onSession?: (session: AuthSession) => void;
+  /** Called after `signOut`, so the socket closes. */
+  onSignedOut?: () => void;
   env?: LocalAuthEnv;
 }
 
@@ -85,25 +91,33 @@ export function createLocalAuth(options: LocalAuthOptions): AuthService {
     for (const cb of [...lost]) cb();
   };
 
-  const post = async (path: string, body?: unknown): Promise<Issued | null> => {
+  /** The issued token, or why there is none: `refused` (the server said no) or `unavailable` (no answer, or a server error: worth retrying). */
+  const post = async (path: string, body?: unknown): Promise<Issued | "refused" | "unavailable"> => {
     try {
       const reply = await env.fetch(`${options.apiBase}${path}`, {
         method: "POST",
         credentials: "include",
         ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
       });
-      if (!reply.ok) return null;
+      if (!reply.ok) return (reply.status ?? 0) >= 500 ? "unavailable" : "refused";
       const json = await reply.json();
-      return isIssued(json) ? json : null;
+      return isIssued(json) ? json : "refused";
     } catch {
-      return null;
+      return "unavailable";
     }
   };
 
-  async function refresh(): Promise<void> {
+  // A renewal that gets no answer (a network blip, the store briefly down) is tried again; only the
+  // server's refusal, or the retries running out, ends the session.
+  async function refresh(attempt = 1): Promise<void> {
     const issued = await post("/auth/refresh");
-    if (issued) adopt(issued);
-    else loseSession();
+    if (typeof issued === "object") {
+      adopt(issued);
+    } else if (issued === "unavailable" && attempt < RENEW_ATTEMPTS) {
+      timer = env.setTimeout(() => void refresh(attempt + 1), RENEW_RETRY_MS);
+    } else {
+      loseSession();
+    }
   }
 
   return {
@@ -116,17 +130,18 @@ export function createLocalAuth(options: LocalAuthOptions): AuthService {
         // A link is single use: drop it from the URL whatever the answer.
         env.replaceUrl(link.url);
         const issued = await post("/auth/local", { token: link.token });
-        return issued ? adopt(issued) : { failure: "refused" };
+        return typeof issued === "object" ? adopt(issued) : { failure: "refused" };
       }
       // No link: the refresh cookie of an earlier sign-in may still be good.
       const issued = await post("/auth/refresh");
-      return issued ? adopt(issued) : { failure: "refused" };
+      return typeof issued === "object" ? adopt(issued) : { failure: "refused" };
     },
     currentSession: () => session,
     signOut: async () => {
       if (timer !== undefined) env.clearTimeout(timer);
       timer = undefined;
       session = null;
+      options.onSignedOut?.();
       await post("/auth/logout");
     },
     onSessionLost: (cb): Unsubscribe => {

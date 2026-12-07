@@ -84,7 +84,10 @@ async fn a_valid_first_frame_signs_in_and_names_the_user_and_role() {
     let ok = ws.next().await;
     assert_eq!(ok["type"], "auth_ok");
     assert_eq!(ok["user"]["role"], "operator");
-    assert_eq!(ws.ask(json!({"id": 1, "type": "ping"})).await["type"], "pong");
+    assert_eq!(
+        ws.ask(json!({"id": 1, "type": "ping"})).await["type"],
+        "pong"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -92,7 +95,8 @@ async fn a_role_change_applies_to_the_next_message_with_no_reconnect() {
     let auth = StaticAuthenticator::new(Role::Owner);
     let api = Api::start_with(short_timeout(Arc::clone(&auth))).await;
     let mut ws = api.client().await;
-    let request = |id: u64| json!({"id": id, "type": "create_enrollment_token", "ttl_seconds": 600});
+    let request =
+        |id: u64| json!({"id": id, "type": "create_enrollment_token", "ttl_seconds": 600});
     let before = ws.ask(request(1)).await;
     assert_ne!(before["code"], "forbidden", "{before}");
     auth.set_role(Role::Viewer);
@@ -112,7 +116,11 @@ async fn a_removed_user_loses_every_open_socket_within_two_seconds() {
     auth.remove();
     assert_eq!(first.closed_code().await, Some(4401));
     assert_eq!(second.closed_code().await, Some(4401));
-    assert!(removed.elapsed() < Duration::from_secs(2), "{:?}", removed.elapsed());
+    assert!(
+        removed.elapsed() < Duration::from_secs(2),
+        "{:?}",
+        removed.elapsed()
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -124,6 +132,31 @@ async fn a_socket_closes_when_its_token_expires() {
     let started = Instant::now();
     assert_eq!(ws.closed_code().await, Some(4401));
     assert!(started.elapsed() < Duration::from_secs(3));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_renewal_frame_keeps_an_open_socket_past_its_old_expiry() {
+    let auth = StaticAuthenticator::new(Role::Owner);
+    auth.expire_at(unix_now() + 2);
+    let api = Api::start_with(short_timeout(Arc::clone(&auth))).await;
+    let mut ws = api.client().await;
+    auth.expire_at(u64::MAX);
+    ws.send(json!({"type": "auth", "token": "test"})).await;
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    assert_ne!(
+        ws.ask(json!({"id": 9, "type": "create_enrollment_token", "ttl_seconds": 600}))
+            .await["code"],
+        "forbidden"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_renewal_frame_with_a_bad_token_closes_4401() {
+    let auth = StaticAuthenticator::new(Role::Owner);
+    let api = Api::start_with(short_timeout(auth)).await;
+    let mut ws = api.client().await;
+    ws.send(json!({"type": "auth", "token": "wrong"})).await;
+    assert_eq!(ws.closed_code().await, Some(4401));
 }
 
 /// The real authenticator over a memory store, with `/auth/*` on the listener.
@@ -191,12 +224,17 @@ async fn a_redeemed_link_gives_a_token_the_socket_accepts_and_a_second_use_is_re
     let mut ws = Ws::connect_with_token(real.api.addr, Some(ALLOWED), token)
         .await
         .unwrap();
-    assert_eq!(ws.ask(json!({"id": 1, "type": "ping"})).await["type"], "pong");
+    assert_eq!(
+        ws.ask(json!({"id": 1, "type": "ping"})).await["type"],
+        "pong"
+    );
     // Another key's token is not this orchestrator's.
     let mut stranger = Ws::connect_unauthenticated(real.api.addr, "/api/ws", Some(ALLOWED))
         .await
         .unwrap();
-    stranger.send(json!({"type": "auth", "token": "a.b.c"})).await;
+    stranger
+        .send(json!({"type": "auth", "token": "a.b.c"}))
+        .await;
     assert_eq!(stranger.closed_code().await, Some(4401));
     let (status, _, _) = http_post(
         real.api.addr,
@@ -248,7 +286,8 @@ async fn refresh(addr: std::net::SocketAddr, cookie: &str) -> (u16, String, Stri
 async fn refresh_over_the_listener_rotates_and_the_old_cookie_is_a_replay() {
     let real = real(true).await;
     let (_, first) = redeem(&real).await;
-    let (status, head, body) = refresh(real.api.addr, &format!("Cookie: micold_refresh={first}")).await;
+    let (status, head, body) =
+        refresh(real.api.addr, &format!("Cookie: micold_refresh={first}")).await;
     assert_eq!(status, 200, "{body}");
     let second = head
         .lines()
@@ -283,5 +322,7 @@ async fn auth_paths_without_a_service_and_other_paths_are_404() {
     let api = Api::start().await;
     let (status, _, _) = http_post(api.addr, "/auth/local", None, "{}").await;
     assert_eq!(status, 404);
-    assert!(Ws::connect_path(api.addr, "/other", Some(ALLOWED)).await.is_err());
+    assert!(Ws::connect_path(api.addr, "/other", Some(ALLOWED))
+        .await
+        .is_err());
 }

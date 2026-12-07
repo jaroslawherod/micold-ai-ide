@@ -330,7 +330,9 @@ mod tests {
         let (pem, keys) = KeySet::generate().unwrap();
         assert_eq!(KeySet::from_pem(&pem).unwrap().key_ids(), keys.key_ids());
         assert!(KeySet::from_pem("").is_err());
-        assert!(KeySet::from_pem("-----BEGIN PRIVATE KEY-----\n!!\n-----END PRIVATE KEY-----").is_err());
+        assert!(
+            KeySet::from_pem("-----BEGIN PRIVATE KEY-----\n!!\n-----END PRIVATE KEY-----").is_err()
+        );
     }
 
     #[test]
