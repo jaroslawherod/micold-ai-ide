@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-ue8aem
 - **Started**: 2026-12-07
 - **Phase**: spec
-- **Next step**: orchestrator runs sonnet re-review of the round-1 fix diff, then clarify unit, then plan
+- **Next step**: plan
 
 ## Pull requests
 
@@ -37,6 +37,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|---|---|
 | Spec | 1 | spec.md | 0ca13089368ed9ab80c5d19953e5ee51ccc3956a | 2f9081527d7606867f9dd7acef28fe6b4c4abbc9:0ca13089368ed9ab80c5d19953e5ee51ccc3956a | self-review only: no Agent tool and no autopilot-reviewer type available to this unit, so no fresh-context review ran; 2 MINOR fixed (vague scenario, confusing edge case), prose only |
 | Spec | 2 | spec.md | (see commit) | n/a | orchestrator opus round 1 (fresh context): CHANGES, F1,F2 MAJOR, F3-F5 MINOR, all fixed in spec.md (F1 via e2e MISSING assertion in US3/FR-008). Sonnet re-review not run: no Agent tool in this unit; orchestrator to run it |
+| Spec | 3 | spec.md | 2f1330d | n/a | orchestrator sonnet re-review of round-1 fixes: CLEAN |
+| Clarify | 1 | spec.md | n/a | n/a | CLEAN: coverage scan found no question the repo leaves open; remaining choices (inline vs dialog form, how e2e reads the commit) are plan matters already deferred in Assumptions |
 
 ## Declined review findings
 
