@@ -13,8 +13,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Sub-epic E**: MCP credential relay and session env allowlist, issue #2175, ledger autopilot-2175.md (branch claude/project-thread-j6nphh)
 - **Worktree branch**: claude/project-thread-rahxas
 - **Started**: 2026-12-04
-- **Phase**: implement (M8 implemented on claude/project-thread-rahxas; reviews A and B owed)
-- **Next step**: M8 reviews A and B (prompts in /tmp/scratch-2126-M8, run by the orchestrator), then the PR; M9 after the M8 merge
+- **Phase**: review (M8 round 1 fixed on claude/project-thread-rahxas; round 2 of A and B owed)
+- **Next step**: M8 round 2 of reviews A and B on the fix diff (prompts /tmp/scratch-2126-M8/review-A2-prompt.txt, review-B2-prompt.txt, run by the orchestrator), then the PR (pr-title.txt, pr-body.md there); M9 after the M8 merge
 
 ## Pull requests
 
@@ -43,7 +43,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M5b | T042–T048i | full | per-task token hand-over, clone order and worktree create with the orchestrator's token (private submodules) | #2180 | merged 0791789 |
 | M6 | T049–T057c | full | migration, per-daemon retirement, session orders | #2184 | merged 270285475 |
 | M7 | T058–T061 | full | e2e of B on kind | #2196 | merged 81e822179 |
-| M8 | T062–T066 | full | Jira settings in the registry and the order; migration step 2; project configuration page | | implemented, review pending |
+| M8 | T062–T066 | full | Jira settings in the registry and the order; migration step 2; project configuration page | | round 1 fixed, round 2 pending |
 | M9 | T067–T073 | full | stateless daemon | | pending |
 | M10 | T074–T077 | full | final e2e, release smoke | | pending |
 | M11 | T078–T083 | full | pairing link, installer | | pending (after #1729, #1730) |
@@ -118,6 +118,8 @@ Plan: rounds 1 and 2 done (round 2 CLEAN, table below). Tasks review rounds 1 an
 | A code-review | 3 | 2184 | 7e605fb84bb2737cecead157e6c6b56f3f653d36 | 45e44abcd713c7793b2297a1f82c4094cf71af76:7e605fb84bb2737cecead157e6c6b56f3f653d36 | CLEAN: atomic end, waits settle, merge to protocol 105 consistent |
 | A | 3 | 2196 | 92bb007e66080c1f013d3e74aeaa261544ab718f | 2e13e700759948ec78d0e77beae3b3e1db00e8e5..92bb007e6 | CLEAN (scoped round 3, sonnet: rounds 1-2 fixed) |
 | B | 3 | 2196 | 92bb007e66080c1f013d3e74aeaa261544ab718f | 2e13e700759948ec78d0e77beae3b3e1db00e8e5..92bb007e6 | CLEAN (scoped round 3, sonnet: plan-drift clean) |
+| A code-review | 1 | M8 | 8462a50354afd2f59b6f2505df27f1e88edae267 | 5225eb73a5cc579430a6fe2b7f94468eef73aa85:8da94cf853aa56d36fb803f44f00353bbe93eef4 | CHANGES: 4 MAJOR 5 MINOR; F1-F7, F9 fixed in 38675823b..8462a5035 (red first), F8 MINOR declined |
+| B conformance | 1 | M8 | 8462a50354afd2f59b6f2505df27f1e88edae267 | 5225eb73a5cc579430a6fe2b7f94468eef73aa85:8da94cf853aa56d36fb803f44f00353bbe93eef4 | CHANGES: 1 MAJOR 2 MINOR; F1 red runs recorded (cycle-log), F2 spec.md Jira-only (owner to confirm), F3 docs fixed |
 
 - M4 reviews (run by the orchestrator on 4a4ed19e8..0eedceaca): A (code-review, opus) CLEAN with minors, B (conformance, sonnet) CHANGES. All fixed in part 2: A-F1 token-exists check moved inside `SqlProjectStore::update`'s write transaction (`RowUpdate::UnknownToken`), used by `map` and `update_project`; A-F3 `token.mapped` audited only when the mapping changes; B-F1 MAJOR `repository_url` (https/ssh/git/`git@host:path` only, no credentials, control chars, whitespace, leading `-`, `ext::`) and `default_branch` (no leading `-`, whitespace, control chars) validated, `refused`, integration cases added incl. a URL with credentials; B-F2 `project.updated` audit row (identity, field names only); A-F2/B-F3 doc comments in RealOrchestratorApi.ts restored; B-F4 placements capped (64, daemon 128, path 1024 chars), empty path kept and documented in contracts/client-api.md.
 - M4 part 3: merged origin/main into PR #2144 (main shipped #1729's migration 0003 enrollment CA). M4 migration renumbered to 0004 (both dialects); v0003.sql fixtures are main's, M4 seed moved to new v0004.sql on top of them; M4 backfill test now seeds at version 3; both migration tests kept; ledger/contract conflicts kept both sides; T063 future migration now 0005. Scoped gate: fmt, clippy -D warnings (core, daemon), daemon + core tests.
@@ -143,12 +145,15 @@ Plan: rounds 1 and 2 done (round 2 CLEAN, table below). Tasks review rounds 1 an
 
 - M8 (unit, 2026-12-07): reviews A and B not run here (no reviewer in this cloud unit). Snapshot for round 1: 5225eb73a5cc579430a6fe2b7f94468eef73aa85:8da94cf853aa56d36fb803f44f00353bbe93eef4; prompts in /tmp/scratch-2126-M8/review-A-prompt.txt and review-B-prompt.txt. The orchestrator must dispatch both.
 - M8 gate (scripts/gate.sh with `cargo test` for nextest, on 8da94cf85): fmt and clippy `-D warnings` (core, workspace) green; doctests green; `cargo test --workspace --no-fail-fast` green but the known container-only failures: `session_extras::tests::a_signed_commit_succeeds_with_the_delivered_key` (no `ssh-keygen`), the root-only permission tests (`settings_refuses_save_over_failed_read`, `settings_write_is_logged::a_refused_write…`, `worktree_leftovers` x2, `mutation_semantics::worktree_delete_blocked_by_an_unremovable_path…`, `settings_service_write_refuses_failed_read`: uid 0 reads anything), and `mcp_lifecycle_tools::a_hangup_after_the_accept_still_runs_the_removal` (a 2 s timing test, red under the parallel workspace load, green alone; untouched here). `api-types.sh --check` current; `scripts/tests/*.test.sh` green but `container-runtime` and `local-stack-kind` (container tooling); client jest 1341 passed, tsc and eslint clean. No green full gate recorded a tree: CI validates.
+- M8 review round 1 (part 3 of the unit, findings in /tmp/scratch-2126-M8/review-A-findings.md, review-B-findings.md): A CHANGES (4 MAJOR, 5 MINOR), B CHANGES (1 MAJOR, 2 MINOR). All verified against the code and held but A F8 (declined, see *Declined review findings*). Fixed, each behaviour with a red test first (tdd/cycle-log.md, *M8 review round 1*): A F1 client saves `jira` only when a Jira field changed (bb97cfbc2); A F2, F3, F9, F5 step 2 imports Jira only into entries placing the path, per part, `migration::refusal` and daemon `start_step` (38675823b); A F4 order applies Jira after its own checks, listed projects only (eef45704e); A F6, F7 doc comments; B F1 red runs for each client, core and daemon behaviour switched off; B F2 spec.md FR-023/FR-026/US8/SC-010 Jira-only, flagged for the owner in the PR body; B F3 user guide list and wrap (8462a5035). Round 2 snapshot 7ae87ee865baed6be333203d5a9372e043ca9013:983e98cf219a2c39e8241f338149213f9131ba73; prompts /tmp/scratch-2126-M8/review-A2-prompt.txt, review-B2-prompt.txt (sonnet, fix diff c8557d45b..983e98cf2).
+- M8 gate after round 1 (by hand, CARGO_INCREMENTAL=0, on the fix tree before its commits): fmt, clippy `-D warnings` (core, workspace) green; doctests green; `cargo test --workspace --no-fail-fast` green but the known container-only failures (ssh-keygen, the six root-only permission tests) and `client_api_schema::the_checked_in_schema_equals_the_generated_one` with `api-types.sh --check` (the `ProjectPatch.jira` doc comment is in the schema): regenerated (983e98cf2), schema test and `--check` then green, client tsc clean. `scripts/tests/*.test.sh` green but container-runtime and local-stack-kind (container tooling) and autopilot.test.sh, green when rerun alone. Client jest `projectSettings.test.tsx` 7 passed, tsc and eslint clean. No green full gate recorded a tree: CI validates.
 
 ## Declined review findings
 
 | Milestone | Review | Finding | Why declined |
 |---|---|---|---|
 | M6 | A round 1 | F2, the "session exits" route | A stopped session (its process exited) keeps its catalog row and can be started again in the same location, where it needs the task's token; the task ends when the row leaves the catalog (delete, worktree delete, project forgotten, dead-session removal), which every other route in F2 does. |
+| M8 | A round 1 | F8 MINOR, a clone order drops its Jira settings | The clone's project path is chosen inside `server::add_project_url`, which answers the order itself; the project's next worktree or session order (the first that can read Jira for it) carries and applies the settings before any Jira use. MINOR, not worth plumbing the path back for. |
 
 ## Handover
 
