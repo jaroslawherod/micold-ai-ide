@@ -17,6 +17,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
+| #2233 | design (spec, plan, tasks) | merged 2026-12-07 | a601815 |
 
 ## Milestones
 
@@ -51,7 +52,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-None.
+2026-12-07: design PR #2233 squash-merged (a601815), main merged back into claude/project-thread-sfgq18. Next: M1 (T001-T011) in a fresh thread via `/speckit-autopilot resume`. jaro approved on a card "merge each on green" for the design PR and every #2232 milestone and close PR. Cloud orchestration: autopilot-unit/autopilot-reviewer agents available; units return REVIEW-NEEDED with a prompt file in /tmp/scratch, orchestrator dispatches reviewer (Opus r1, Sonnet re-rounds) and continues with a fresh part; orchestrator opens PRs via `gh api` REST, merges via `ccr/ready_for_review` + PUT squash; check PR body starts with the attribution lines and title is `#2232: ...`.
 
 ## Open escalation
 
