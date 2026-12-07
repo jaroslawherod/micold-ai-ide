@@ -190,6 +190,7 @@ mem_mib() {
 }
 load1() {
   [ -n "${AUTOPILOT_SUP_LOAD:-}" ] && { echo "$AUTOPILOT_SUP_LOAD"; return; }
+  if [ -r /proc/loadavg ]; then awk '{ print $1 }' /proc/loadavg; return; fi
   uptime | sed -E 's/.*load averages?: *//' | awk '{ gsub(/,/, "", $1); print $1 }'
 }
 cores() {
