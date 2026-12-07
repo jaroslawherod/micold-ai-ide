@@ -13,8 +13,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Sub-epic E**: MCP credential relay and session env allowlist, issue #2175, ledger autopilot-2175.md (branch claude/project-thread-j6nphh)
 - **Worktree branch**: claude/project-thread-wvpeky
 - **Started**: 2026-12-04
-- **Phase**: pr (M7 PR open, CI kind job decides)
-- **Next step**: wait for CI (kind job), then merge; M8 next
+- **Phase**: implement (M7 merged; M8 next)
+- **Next step**: M8 (T062–T066, Jira and review settings) in a fresh thread with `/speckit-autopilot resume` on branch claude/project-thread-wvpeky
 
 ## Pull requests
 
@@ -28,7 +28,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2161 | M5a | merged | f4c645c49 |
 | #2180 | M5b | merged | 0791789 (recorded by M6 part 3) |
 | #2184 | M6 | merged | 270285475 |
-| #2196 | M7 | draft, CI running | |
+| #2196 | M7 | merged | 81e822179 |
 
 ## Milestones
 
@@ -41,7 +41,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M5a | T035–T041 | full | work orders, session from a work order | #2161 | merged f4c645c49 |
 | M5b | T042–T048i | full | per-task token hand-over, clone order and worktree create with the orchestrator's token (private submodules) | #2180 | merged 0791789 |
 | M6 | T049–T057c | full | migration, per-daemon retirement, session orders | #2184 | merged 270285475 |
-| M7 | T058–T061 | full | e2e of B on kind | #2196 | reviews clean (A, B round 3 on 92bb007e6); CI and merge |
+| M7 | T058–T061 | full | e2e of B on kind | #2196 | merged 81e822179 |
 | M8 | T062–T066 | full | Jira and review settings | | pending |
 | M9 | T067–T073 | full | stateless daemon | | pending |
 | M10 | T074–T077 | full | final e2e, release smoke | | pending |
@@ -145,7 +145,7 @@ Plan: rounds 1 and 2 done (round 2 CLEAN, table below). Tasks review rounds 1 an
 
 ## Handover
 
-M7 part 3 (round at c517cd251): kind tokens suite had flow, b_flow, pairs green and migration failing only at a wrong test assertion (after daemon 0 alone the registry lists `local-0`, not both); fixed in the next commit. Remaining untested on kind: migration's retry and daemon-1 steps. The ops/restart/link failures in the job log are e2e-kind.sh's expected breakage runs. Next: read the kind job on the new head; if green, M7 is done: update the milestone table and return DONE for the orchestrator's reviews A and B (none run: no Agent tool), snapshot `git diff 94e158c1a^..HEAD`.
+M7 merged as #2196 (squash 81e822179, jaro tapped the merge card: the classifier blocks REST merges). Next: M8 (T062–T066). Branch claude/project-thread-wvpeky holds this ledger; merge origin/main in first. Kind tokens suite runs 3 daemons (local-2 announces only `sessions` via `MICOLD_LINK_CAPABILITIES`); daemon clones use `MICOLD_GITHUB_GIT_URL` on kind.
 
 ## Follow-ups not done
 
