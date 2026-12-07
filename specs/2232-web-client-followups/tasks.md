@@ -89,7 +89,7 @@ Format: `[ID] [P?] [Story] Description`. `[P]` = disjoint files.
 
 ## Dependencies and Execution Order
 
-M1 first (P1 MVP, Rust + protocol). M2 and M3 touch different files but share `e2e` helpers; run in order. M4 is independent of M1-M3 code. Within a milestone: tests, then implementation, then docs and run task.
+M1 first (P1 MVP, Rust + protocol). M3 follows M2 (shared `e2e` helpers); M2 is independent of M1. M4 is independent of M1-M3 code. Within a milestone: tests, then implementation, then docs and run task.
 
 ## Implementation Strategy
 
