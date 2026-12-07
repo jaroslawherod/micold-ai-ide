@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-sdbhwh
 - **Started**: 2026-12-07
 - **Phase**: plan
-- **Next step**: plan review round 2 over spec.md and the plan together (prompt /tmp/scratch-2247/plan-r2-prompt.txt, sonnet), then tasks unit
+- **Next step**: plan review round 3 (re-review of the r2 fix diff, sonnet; prompt /tmp/scratch-2247/plan-r3-prompt.txt), then tasks unit
 
 ## Pull requests
 
@@ -38,7 +38,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Spec | 1 | spec.md | f278c0954e624b7d732bfb804e2267bc0064d947 | 6d3bc21b927c411ad1a1bb171ac929f77ab7a01f:471a1837de14edc0de2bca1cd993d527585c7975 | CHANGES (5 findings: 2 MAJOR fixed, 3 MINOR fixed) |
 | Spec | 2 | spec.md | 5a6b572da7f2d3f757193466e29a40f2c6fd9f8e | 6e7a2c6dff8d96bf65b8955f36e1a20029d3c08b:f278c0954e624b7d732bfb804e2267bc0064d947 | CLEAN (2 MINOR fixed) |
 | Plan | 1 | plan.md, research.md, contracts/, quickstart.md | 167544e6869594238f94e9061fd6d957aa52f499 | 576d0ab934456c9a59650730eca882342f0ea374:2e55c2fb908108325dfde41bfe7b662d75ec9229 | CHANGES (5: F1-F4 moved to #2248 (D3), F5 fixed) |
-| Spec + Plan | 2 | spec.md, plan.md, research.md, contracts/, quickstart.md | 167544e6869594238f94e9061fd6d957aa52f499 | 96c5f2376eb85051157b83fb965530100b0aa0ee:167544e6869594238f94e9061fd6d957aa52f499 | pending |
+| Spec + Plan | 2 | spec.md, plan.md, research.md, contracts/, quickstart.md | 167544e6869594238f94e9061fd6d957aa52f499 | 96c5f2376eb85051157b83fb965530100b0aa0ee:167544e6869594238f94e9061fd6d957aa52f499 | CHANGES (5: F1, F2 MAJOR fixed; F3-F5 MINOR fixed) |
 
 ## Declined review findings
 

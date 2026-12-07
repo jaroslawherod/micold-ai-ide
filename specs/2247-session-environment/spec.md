@@ -44,7 +44,7 @@ A session in the daemon image can run the autopilot's own scripts: the tools the
 **Acceptance Scenarios**:
 
 1. **Given** the daemon image, **When** the smoke test runs, **Then** `jq`, `python3`, `mise`, `uptime` (procps) and `gh` all run, and a missing one fails the test naming it.
-2. **Given** a session in the daemon image, **When** it runs `scripts/autopilot/preflight.sh`, **Then** no problem is about a missing tool except those FR-007 allows.
+2. **Given** a session in the daemon image, **When** it runs `scripts/autopilot/preflight.sh`, **Then** no problem is about a missing tool, `cargo` being provided through `mise` (FR-005).
 3. _(identity scenario moved to #2248, D3; number kept.)_
 4. **Given** a script under `scripts/autopilot/` calls a tool that is neither a `session` row of the list nor on the drift test's reviewed allow-list, **When** the drift test runs, **Then** it fails naming the tool and script (the list and the scripts cannot drift).
 
@@ -85,6 +85,9 @@ A session's `gh` is authenticated with its project's token, and `create_worktree
 
 - Identity edge cases (empty values, quotes, repository config, resume, concurrency, remote hosts): moved to #2248.
 - Image on a non-amd64 architecture: the added tools install for it or the image build fails, never a silent gap (FR-006).
+- Blank or comment-only row in `scripts/image-binaries.list`: skipped by every reader (smoke test, `image_binaries.rs`, preflight, drift test); a malformed `session` field fails the drift test.
+- Tool on `PATH` but not executable (or failing `--version`): the preflight reports it missing like an absent tool; the smoke test fails the image build.
+- Concurrent sessions in one image: the installed tools are read-only image content shared by all of them, no per-session state (Principle II).
 - Browser differences (Principle VI): none; this feature has no web client surface.
 
 ## Requirements *(mandatory)*
@@ -97,7 +100,7 @@ A session's `gh` is authenticated with its project's token, and `create_worktree
 - **FR-004**: _moved to #2248 (D3)._
 - **FR-009**: _moved to #2248 (D3)._
 - **FR-005**: The daemon image MUST contain every tool that `scripts/autopilot/preflight.sh` and `scripts/autopilot/*.sh` call by name and that a session can reasonably have: `git`, `gh`, `jq`, `python3`, `uptime` and `mise`. The preflight's required tool set is the list's `session` rows. `cargo` MUST be available through `mise` (a Rust toolchain the first `mise run` installs) or in the image; which is decided in planning, with the reason recorded.
-- **FR-006**: The list of tools the image must carry MUST be the existing `scripts/image-binaries.list`, extended, not a second file. Its rows today are "executables the daemon starts by name"; its header is reworded to "executables the daemon or a session starts by name", and a row gets an optional third field `session` for tools the preflight and `scripts/autopilot/*.sh` need (`jq`, `python3`, `mise`, `uptime`, `cargo` as decided under FR-005). The preflight selects its required tools from the rows tagged `session` (plus `git` and `gh`, already listed), the image smoke test (`scripts/image-smoke.sh`) runs every `daemon` row, and `crates/micold-daemon/tests/image_binaries.rs` keeps working with the extra field. A new shell drift test fails when a script under `scripts/autopilot/` calls a tool (from a fixed set of non-coreutils tools: `git gh jq python3 mise cargo uptime timeout shellcheck rust-analyzer`) that is neither a `session` row nor on the test's reviewed allow-list (coreutils/POSIX tools of the base image such as `awk sed grep tr paste wc sort nproc`, host-only `sysctl vm_stat`, and the optional `timeout` and `shellcheck`, each with its reason). The plan fixes the extraction.
+- **FR-006**: The list of tools the image must carry MUST be the existing `scripts/image-binaries.list`, extended, not a second file. Its rows today are "executables the daemon starts by name"; its header is reworded to "executables the daemon or a session starts by name", and a row gets an optional third field `session` for tools the preflight and `scripts/autopilot/*.sh` need (`jq`, `python3`, `mise`, `uptime`, `cargo` as decided under FR-005). The preflight selects its required tools from the rows tagged `session` (the `git` and `gh` rows gain `session`), the image smoke test (`scripts/image-smoke.sh`) runs every `daemon` row, and `crates/micold-daemon/tests/image_binaries.rs` keeps working with the extra field. A new shell drift test fails when a script under `scripts/autopilot/` calls a tool at command position (from a fixed set of non-coreutils tools: `git gh jq python3 mise cargo uptime`; also the names in the preflight's own tool list) that is neither a `session` row nor on the test's reviewed allow-list (coreutils/POSIX tools of the base image such as `awk sed grep tr paste wc sort nproc`, host-only `sysctl vm_stat`, and `rust-analyzer`, optional: the preflight requires it only with `PREFLIGHT_NEED_LSP=1`, so it is no `session` row; each with its reason). The plan fixes the extraction.
 - **FR-007**: When a tool is missing, the preflight MUST print one line per missing tool (not today's single joined "missing tools: a b c" line) naming the tool, what needs it and how to get it, in a single `PREFLIGHT-FAILED` block, and MUST NOT report problems that only follow from the missing tool.
 - **FR-008**: The `gh` token and issue-read behaviour is NOT changed by this feature; see *Out of Scope* and User Story 4.
 
