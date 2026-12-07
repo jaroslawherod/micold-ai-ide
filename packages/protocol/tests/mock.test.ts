@@ -1,5 +1,5 @@
 import { isAuthFailure } from "../src/api";
-import { createMockApi, MOCK_SENTINEL } from "../src/mock";
+import { createMockApi, LONG_TRANSCRIPT_ENTRIES, MOCK_SENTINEL } from "../src/mock";
 import type { Change, ConnectionState } from "../src/types";
 import type { TranscriptEvent } from "../src/api";
 import { daemonId as daemonIdOf, projectId as projectIdOf, sessionId } from "../src/types";
@@ -167,6 +167,16 @@ describe("mock echo agent", () => {
   });
 
   const ref = { daemon: daemonIdOf("d1"), project: projectIdOf("d1-p1"), session: sessionId("d1-p1-l1-s1") };
+
+  it("adds a long history for a long transcript prompt (#2249)", async () => {
+    const { api } = createMockApi();
+    await api.orchestrator.sendPrompt(ref, "a long transcript please");
+    const opened = await new Promise<TranscriptEvent>((resolve) => api.orchestrator.openTranscript(ref).onEvent(resolve));
+    const entries = opened.type === "opened" ? opened.entries : [];
+    expect(entries.length).toBeGreaterThan(LONG_TRANSCRIPT_ENTRIES);
+    expect(entries.at(-1)?.text).toBe("Echo: long transcript");
+    expect(new Set(entries.map((e) => e.seq)).size).toBe(entries.length);
+  });
 
   it("ends a CLI crash prompt with a cli_exited turn and no result for the subagent (#2198 M4)", async () => {
     const { api } = createMockApi();

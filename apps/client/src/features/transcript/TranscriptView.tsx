@@ -153,6 +153,10 @@ export interface TranscriptViewProps {
 
 const NO_AGENTS: readonly AgentRow[] = [];
 
+/** How many of the newest main-flow entries are drawn, and how many more one press of "Show earlier
+ * entries" adds (#2249): drawing the whole history made opening a long transcript take seconds. */
+export const ENTRY_PAGE = 200;
+
 /** The transcript's least height above a tall composer, in px. */
 const TRANSCRIPT_MIN_HEIGHT = 96;
 
@@ -162,6 +166,7 @@ export function TranscriptView({ daemon, project, sessionId, effort, permissionM
   const [state, setState] = useState<TranscriptState>(initialTranscript);
   const [connected, setConnected] = useState(() => orchestrator.connection.get().kind === "connected");
   const [showRaw, setShowRaw] = useState(false);
+  const [pages, setPages] = useState(1);
   const bottom = useFollowBottom<React.ComponentRef<typeof ScrollView>>();
 
   useEffect(() => {
@@ -185,6 +190,7 @@ export function TranscriptView({ daemon, project, sessionId, effort, permissionM
       });
     };
     apply(initialTranscript());
+    setPages(1);
     open();
     const offConnection = orchestrator.connection.subscribe((c) => {
       setConnected(c.kind === "connected");
@@ -220,6 +226,8 @@ export function TranscriptView({ daemon, project, sessionId, effort, permissionM
       return id ? [...promptsOf(id), ...(tree.isRun(e) ? promptsIn(id) : [])] : [];
     });
   // A run's prompts are drawn once, under the fold of the run the main flow holds.
+  const hidden = Math.max(0, tree.main.length - pages * ENTRY_PAGE);
+  const shownMain = hidden > 0 ? tree.main.slice(hidden) : tree.main;
   const flow = (list: readonly ContentEntry[], nested: boolean): React.ReactNode =>
     list.map((e) => {
       const id = callId(e);
@@ -249,7 +257,8 @@ export function TranscriptView({ daemon, project, sessionId, effort, permissionM
           <Text variant="labelSmall">{t("transcript.showRaw")}</Text>
         </View>
         <TranscriptHeader usage={usageOf(state.entries)} agents={agents} runs={tree.roots} />
-        {flow(tree.main, false)}
+        {hidden > 0 ? <FoldToggle open={false} label={t("transcript.earlier", { count: hidden })} onToggle={() => setPages((p) => p + 1)} /> : null}
+        {flow(shownMain, false)}
         {loose.map(card)}
         {state.connection === "live" && state.entries.length === 0 ? <Text>{t("session.content.empty")}</Text> : null}
         {notice ? (

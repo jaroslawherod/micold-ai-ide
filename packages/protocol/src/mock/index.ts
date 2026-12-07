@@ -116,6 +116,9 @@ const MOCK_PULL_REQUESTS: Omit<PullRequestBadge, "number" | "url">[] = [
   { title: "Shipped", state: "merged", checks: "none", review: "approved", conflict: false },
 ];
 
+/** How many entries the mock's "long transcript" prompt adds. */
+export const LONG_TRANSCRIPT_ENTRIES = 1500;
+
 export function createMockApi(): { api: Api; control: MockControl } {
   // Used at runtime, so no minifier can drop the string the bundle check looks for.
   (globalThis as Record<string, unknown>)[MOCK_SENTINEL] = true;
@@ -417,6 +420,18 @@ export function createMockApi(): { api: Api; control: MockControl } {
             tell(ref.session, { type: "entries", entries: [said, call] });
             tell(ref.session, { type: "permission_requested", prompt });
           });
+          return;
+        }
+        // #2249: "long transcript" adds a history of 1500 entries (prompts, replies, tool calls and
+        // results) and ends with the reply "Echo: long transcript", for the view's bound on what it draws.
+        if (/\blong transcript\b/i.test(text)) {
+          const added = [said];
+          for (let i = 1; i <= LONG_TRANSCRIPT_ENTRIES / 3; i++) {
+            const id = `toolu_mock_long_${i}`;
+            added.push(addEntry(ref.session, "assistant", "text", `Step ${i}`), addEntry(ref.session, "assistant", "tool_call", `Bash {"command":"echo ${i}"}`, id), addEntry(ref.session, "user", "tool_result", `${i}`, id));
+          }
+          added.push(addEntry(ref.session, "assistant", "text", "Echo: long transcript"));
+          queueMicrotask(() => tell(ref.session, { type: "entries", entries: added }));
           return;
         }
         // 2198 M4 (FR-010) triggers, checked before "subagent":

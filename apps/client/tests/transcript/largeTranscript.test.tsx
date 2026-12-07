@@ -1,0 +1,71 @@
+// #2249: opening a long transcript renders only its tail, so open-to-first-content does not grow with
+// the history; older entries are one "Show earlier" press away.
+import React from "react";
+import { act, fireEvent, screen } from "@testing-library/react-native";
+import { daemonId, projectId, sessionId, type ContentEntry, type TranscriptEvent } from "@micold/protocol";
+import { createMockApi } from "@micold/protocol/mock";
+import { TranscriptView } from "../../src/features/transcript/TranscriptView";
+import { localeStore } from "../../src/i18n/localeStore";
+import { renderWithApi } from "../support/renderWithApi";
+
+jest.mock("../../src/platform/composerKeys", () => ({ enterSends: jest.fn(() => true) }));
+
+const ref = { daemon: daemonId("d1"), project: projectId("p1"), session: sessionId("s9") };
+const TOTAL = 3000;
+
+/** A long history of alternating prompts, replies and tool calls with their results. */
+function history(total: number): ContentEntry[] {
+  return Array.from({ length: total }, (_, i): ContentEntry => {
+    const seq = i + 1;
+    switch (i % 4) {
+      case 0:
+        return { seq, role: "user", kind: "text", text: `prompt ${seq}` };
+      case 1:
+        return { seq, role: "assistant", kind: "text", text: `reply **${seq}**` };
+      case 2:
+        return { seq, role: "assistant", kind: "tool_call", text: `Bash {"command":"ls ${seq}"}`, tool_use_id: `t${seq}` };
+      default:
+        return { seq, role: "user", kind: "tool_result", text: `out ${seq}`, tool_use_id: `t${seq - 1}` };
+    }
+  });
+}
+
+async function openWith(entries: ContentEntry[]) {
+  const mock = createMockApi();
+  const listeners = new Set<(e: TranscriptEvent) => void>();
+  mock.api.orchestrator.openTranscript = () => ({ close: () => {}, onEvent: (cb) => (listeners.add(cb), () => listeners.delete(cb)) });
+  const { view } = renderWithApi(<TranscriptView daemon={ref.daemon} project={ref.project} sessionId={ref.session} />, mock);
+  await view;
+  await act(async () => {});
+  const start = performance.now();
+  await act(async () => [...listeners].forEach((cb) => cb({ type: "opened", entries })));
+  return { ms: performance.now() - start, send: (e: TranscriptEvent) => act(async () => [...listeners].forEach((cb) => cb(e))) };
+}
+
+describe("a long transcript (#2249)", () => {
+  beforeEach(() => localeStore.getState().setLocale("en"));
+
+  it("renders only the newest entries, however long the history", async () => {
+    const { ms } = await openWith(history(TOTAL));
+    // Measured on the unbounded view: ~975 ms for 3000 entries (all drawn); bounded: ~135 ms. A generous budget.
+    expect(ms).toBeLessThan(1500);
+    expect(screen.getByText(`prompt ${TOTAL - 3}`)).toBeTruthy();
+    expect(screen.getAllByTestId("transcript-entry").length).toBeLessThanOrEqual(200);
+    expect(screen.queryByText("prompt 1")).toBeNull();
+  });
+
+  it("shows older entries a page at a time on request", async () => {
+    await openWith(history(TOTAL));
+    const before = screen.getAllByTestId("transcript-entry").length;
+    await act(async () => fireEvent.press(screen.getByRole("button", { name: /^Show earlier entries/ })));
+    const after = screen.getAllByTestId("transcript-entry").length;
+    expect(after).toBeGreaterThan(before);
+    expect(after).toBeLessThanOrEqual(2 * 200);
+  });
+
+  it("shows a short transcript whole, with no button", async () => {
+    await openWith(history(40));
+    expect(screen.getAllByTestId("transcript-entry")).toHaveLength(40);
+    expect(screen.queryByRole("button", { name: /^Show earlier entries/ })).toBeNull();
+  });
+});
