@@ -73,6 +73,16 @@ fn a_comment_or_a_blank_line_names_no_binary() {
     );
 }
 
+/// #2247: a row may carry a third field `session`; only the first field names the binary, and blank
+/// and comment-only rows (a commented-out `session` row too) still name nothing.
+#[test]
+fn a_three_field_row_names_its_first_field_only() {
+    assert_eq!(
+        listed("# c\n\njq daemon session\ncargo host session # through mise\n  # mise daemon session\ngit daemon\n"),
+        ["cargo", "git", "jq"].map(str::to_owned).into()
+    );
+}
+
 #[test]
 fn every_literal_command_in_the_daemon_and_core_sources_is_in_the_image_list() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");

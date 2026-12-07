@@ -37,10 +37,27 @@ start](#when-it-does-not-start)). A private image needs **the registry credentia
 
 The daemon image of the orchestrator's chart (`Dockerfile.orchestrator`, `--target daemon`) is not the
 basic image: it runs the daemon itself and holds the programs the daemon starts by name, `git` and
-`gh`. A smoke test checks that: `scripts/image-smoke.sh` runs `--version` for every program listed in
+`gh`, and the tools the autopilot's scripts call in a session: `jq`, `python3`, `uptime` and `mise`.
+`cargo` is not in the image: `mise` installs the Rust toolchain the first time a session runs
+`mise run` (that needs network access).
+
+A smoke test checks the image: `scripts/image-smoke.sh` runs `--version` for every program listed in
 `scripts/image-binaries.list` inside the image and fails naming the one that is missing, so an image
 without `gh` is caught when it is built and not when someone lists issues. If you build your own
 daemon image, run the same script against it.
+
+A session that runs the autopilot (`scripts/autopilot/preflight.sh`) needs `git`, `gh`, `jq`, `python3`,
+`uptime` and `mise` on its `PATH` (`cargo` comes through `mise`); the daemon image has them all. Where a
+tool is missing, for example in an image of your own or on a host, the preflight stops with one line per
+missing tool, each saying what needs it and how to install it, and nothing else that follows from it:
+
+```
+PREFLIGHT-FAILED this environment cannot run the flow, because:
+  - missing tool jq: needed by scripts/autopilot/supervisor.sh to read PR state; install: apt-get install jq
+  - missing tool uptime: needed by supervisor.sh for the load check; install: apt-get install procps
+```
+
+Install the tools it names and run it again; it prints `PREFLIGHT-OK` when nothing is missing.
 
 ## What happens when it starts
 

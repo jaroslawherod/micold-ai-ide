@@ -153,6 +153,7 @@
   "transcript.expand": "Show details",
   "transcript.collapse": "Hide details",
   "transcript.showRaw": "Show raw events",
+  "transcript.earlier": "Show earlier entries ({count, plural, one {# older entry} other {# older entries}})",
   "composer.label": "Prompt",
   "composer.placeholder": "Write a prompt.",
   "composer.send": "Send",
