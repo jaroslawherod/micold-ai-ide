@@ -70,7 +70,7 @@ sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio",
 sha1 = { workspace = true }
 # #1732 (research R1): the orchestrator's `/api/ws` listener. Already in `Cargo.lock` through
 # kube's `ws` feature; the handshake only, no TLS (loopback until #1733).
-tokio-tungstenite = { version = "0.29", default-features = false, features = ["handshake"] }
+tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 
 # #1729: the enrollment endpoint (rustls server), the `enroll` subcommand (rustls client, CSR) and
 # the CA files (`orchestrator::ca_files`).
