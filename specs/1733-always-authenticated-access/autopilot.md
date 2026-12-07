@@ -11,19 +11,20 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-b73l5q
 - **Started**: 2026-12-07
 - **Phase**: M1 reviews done, gate and PR
-- **Next step**: open M1 PR
+- **Next step**: wait for CI and merge #2265, then M2
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
 | #2262 | Design | merged | 0b1bd121c |
+| #2265 | M1 | open | – |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T018, T046–T048a | full | sockets need a token; local access link; refresh | #… | implemented, review B pending |
+| M1 | T001–T018, T046–T048a | full | sockets need a token; local access link; refresh | #2265 | PR open |
 | M2 | T019–T028, T048b, T049 | full | provider sign-in, invites, bootstrap | #… | pending |
 | M3 | T029–T035 | full | web client sign-in | #… | pending |
 | M4 | T036–T045 | full | operations, config check, secret scan | #… | pending |
