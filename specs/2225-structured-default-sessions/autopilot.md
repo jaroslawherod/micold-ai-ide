@@ -72,6 +72,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M2 gate (D23) | — | M2 | — | — | scripts/gate.sh: fmt, clippy (core, workspace, -D warnings) green; stopped at tests (cargo-nextest missing). Targeted cargo test green: daemon mcp (275), mcp_cross_session, mcp_session_parameters, mcp_create_session, mcp_audit_log, structured_input, mcp_binding_spawn; core --all-targets green but 2 root-only settings tests (unreadable file as root) |
 | M2 diff B | — | M2 D23 | — | — | not run: this unit has no Agent tool for a fresh-context reviewer; orchestrator reviews before merge |
 | M1 diff | — | M1 | — | — | not run: unit has no Agent tool; gate (cloud): fmt, clippy -D warnings, cargo test --workspace (nextest missing) green except root/env-only tests (5 root_only list + session_extras signed commit) and shell suites container-runtime, local-stack-kind (no container runtime); stack Playwright structured*.spec.ts chromium green, red on pre-change daemon |
+| M2 D23 diff | 1 | be3e305 | be3e305 | n/a | review found 4; all fixed: interrupt_session checks for an open turn (read-only) before asking and binds the asked process and turn; tests for stopped-session Conflicts, no-turn interrupt without asking, saved transcript read; interrupt test waits for the stand-in to see the user line; plain tail byte cap (2000 x 200) |
 
 ## Declined review findings
 

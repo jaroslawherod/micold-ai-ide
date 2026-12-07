@@ -790,6 +790,16 @@ async fn interrupt_reaches_a_structured_session_in_a_turn() {
         json!({"session": target, "text": "count to a million"}),
     )
     .await;
+    assert!(
+        wait_until(std::time::Duration::from_secs(10), || {
+            structured::stdin_lines(&cwd)
+                .iter()
+                .any(|l| l.contains("\"type\":\"user\"") && l.contains("count to a million"))
+        })
+        .await,
+        "the stand-in never got the message: {:?}",
+        structured::stdin_lines(&cwd)
+    );
     let mut rx = fake_window(&s.state);
     let st = Arc::clone(&s.state);
     tokio::spawn(async move {
@@ -815,5 +825,106 @@ async fn interrupt_reaches_a_structured_session_in_a_turn() {
         structured::stdin_lines(&cwd)
     );
     assert!(s.state.is_hosted(id), "the session keeps running");
+    let _ = s.state.stop_session(id);
+}
+
+/// A structured session created and then stopped: no process, the transcript of one turn kept.
+async fn stopped_structured(s: &Sandbox, dir: &str) -> (SessionId, String) {
+    let cwd = s.worktree(dir);
+    structured::stream_script(
+        &cwd,
+        &format!(
+            "on-message {}\n",
+            structured::fixture("text-turn.jsonl").display()
+        ),
+    );
+    let id = session_id(
+        &s.call("create_session", Sandbox::session_args(dir, json!({})))
+            .await,
+    );
+    let target = id.0.to_string();
+    s.call(
+        "send_session_input",
+        json!({"session": target, "text": "What colour is the sky?"}),
+    )
+    .await;
+    let mut seen = false;
+    for _ in 0..200 {
+        let out = s
+            .call("read_session_output", json!({"session": target}))
+            .await;
+        seen = out.to_string().contains("A clear daytime sky is blue.");
+        if seen {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert!(seen, "the answer never reached the transcript");
+    let _ = s.state.stop_session(id);
+    (id, target)
+}
+
+/// #2225 D23: a structured session with no process is the not-running Conflict for a send and an
+/// interrupt, and its saved transcript is still readable.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_stopped_structured_session_conflicts_but_reads() {
+    let _guard = ENV.lock().await;
+    let s = Sandbox::new().await;
+    s.state
+        .set_cross_session_access(micold_core::mcp::policy::CrossSessionAccess::Auto)
+        .unwrap();
+    let (_, target) = stopped_structured(&s, "stopped").await;
+    for (tool, args) in [
+        (
+            "send_session_input",
+            json!({"session": target, "text": "again"}),
+        ),
+        ("interrupt_session", json!({"session": target})),
+    ] {
+        let err = s.refused(tool, args).await;
+        assert_eq!(err["category"], json!("conflict"), "{tool}: {err}");
+    }
+    let out = s
+        .call("read_session_output", json!({"session": target}))
+        .await;
+    let text = out.to_string();
+    assert!(text.contains("What colour is the sky?"), "{out}");
+    assert!(text.contains("A clear daytime sky is blue."), "{out}");
+}
+
+/// #2225 D23: interrupting a running structured session with no open turn is a Conflict, and
+/// nobody is asked.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn interrupt_with_no_open_turn_conflicts_without_asking() {
+    let _guard = ENV.lock().await;
+    let s = Sandbox::new().await;
+    s.state
+        .set_cross_session_access(micold_core::mcp::policy::CrossSessionAccess::Auto)
+        .unwrap();
+    let (id, target) = {
+        let cwd = s.worktree("quiet");
+        structured::stream_script(&cwd, "on-message\n");
+        let id = session_id(
+            &s.call("create_session", Sandbox::session_args("quiet", json!({})))
+                .await,
+        );
+        (id, id.0.to_string())
+    };
+    let mut rx = fake_window(&s.state);
+    let err = s
+        .refused("interrupt_session", json!({"session": target}))
+        .await;
+    assert_eq!(err["category"], json!("conflict"), "{err}");
+    while let Ok(frame) = rx.try_recv() {
+        assert!(
+            !matches!(
+                frame,
+                micold_core::protocol::codec::Frame::Control(
+                    micold_core::protocol::messages::DaemonMsg::ConfirmationRequested { .. }
+                )
+            ),
+            "the user was asked about a refused interrupt"
+        );
+    }
     let _ = s.state.stop_session(id);
 }

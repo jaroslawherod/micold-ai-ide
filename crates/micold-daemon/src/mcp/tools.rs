@@ -975,8 +975,7 @@ async fn interrupt_session(
         if !state.structured_running(session) {
             return Err(not_running());
         }
-        confirm_session_op(state, &who, &project, &summary, confirm, hangup).await?;
-        let pending = state.ask_open_turn_interrupt(session).ok_or_else(|| {
+        let no_turn = || {
             OpError::new(
                 ErrorCategory::Conflict,
                 format!(
@@ -984,7 +983,14 @@ async fn interrupt_session(
                     session.0
                 ),
             )
-        })?;
+        };
+        // Refused before anyone is asked; the process and turn the user is asked about are the
+        // ones interrupted, as the terminal path binds its process.
+        let asked_about = state.open_turn(session).ok_or_else(no_turn)?;
+        confirm_session_op(state, &who, &project, &summary, confirm, hangup).await?;
+        let pending = state
+            .ask_open_turn_interrupt(session, asked_about)
+            .ok_or_else(no_turn)?;
         tokio::spawn(crate::input_driver::interrupt(Arc::clone(state), pending));
         return Ok(json!({}));
     }

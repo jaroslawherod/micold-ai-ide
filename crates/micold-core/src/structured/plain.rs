@@ -31,9 +31,24 @@ pub fn plain_lines(events: &[SequencedEvent]) -> Vec<String> {
     lines
 }
 
-/// The last `n` of `lines`, and whether any were left out.
+/// The most bytes of text [`tail`] returns: the most a terminal tail can hold, 2000 lines
+/// ([`crate::mcp::tools::LineCount::MAX`]) of a 200-column terminal. A transcript line has no
+/// column bound, so the cap is what keeps one long message from filling the reply.
+pub const MAX_TAIL_BYTES: usize = 2000 * 200;
+
+/// The last `n` of `lines` that fit in [`MAX_TAIL_BYTES`], and whether any were left out.
 pub fn tail(mut lines: Vec<String>, n: usize) -> (Vec<String>, bool) {
-    let cut = lines.len().saturating_sub(n);
+    let mut cut = lines.len().saturating_sub(n);
+    let mut bytes = 0usize;
+    let mut keep_from = lines.len();
+    for (i, line) in lines.iter().enumerate().skip(cut).rev() {
+        bytes = bytes.saturating_add(line.len());
+        if bytes > MAX_TAIL_BYTES {
+            break;
+        }
+        keep_from = i;
+    }
+    cut = keep_from;
     (lines.split_off(cut), cut > 0)
 }
 
@@ -92,5 +107,12 @@ mod tests {
         let lines: Vec<String> = ["a", "b", "c"].map(String::from).to_vec();
         assert_eq!(tail(lines.clone(), 2), (vec!["b".into(), "c".into()], true));
         assert_eq!(tail(lines.clone(), 5), (lines, false));
+    }
+
+    #[test]
+    fn tail_drops_the_oldest_lines_past_the_byte_cap() {
+        let big = "x".repeat(MAX_TAIL_BYTES / 2 + 1);
+        let lines = vec!["old".to_owned(), big.clone(), big.clone()];
+        assert_eq!(tail(lines, 10), (vec![big], true));
     }
 }

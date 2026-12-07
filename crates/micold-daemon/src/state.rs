@@ -10373,20 +10373,32 @@ impl DaemonState {
         Some(PendingInterrupt { child, asked })
     }
 
-    /// Interrupt the open turn of structured session `session`, as a window's interrupt does
-    /// ([`Self::ask_interrupt`]): `None` when its process is not running or no turn is open.
-    pub fn ask_open_turn_interrupt(&self, session: SessionId) -> Option<PendingInterrupt> {
-        let turn = {
-            let inner = self.lock();
-            let child = Self::structured_primary(&inner, session)?;
-            if !child.is_running() {
-                return None;
-            }
-            let micold_core::structured::Turn::InTurn { turn, .. } = child.turn().now() else {
-                return None;
-            };
-            turn
+    /// The running process ([`StructuredSession::serial`]) and open turn of structured session
+    /// `session`: what an interrupt asks about. `None` when its process is not running or no turn
+    /// is open. Read-only.
+    pub fn open_turn(&self, session: SessionId) -> Option<(u64, micold_core::structured::TurnId)> {
+        let inner = self.lock();
+        let child = Self::structured_primary(&inner, session)?;
+        if !child.is_running() {
+            return None;
+        }
+        let micold_core::structured::Turn::InTurn { turn, .. } = child.turn().now() else {
+            return None;
         };
+        Some((child.serial(), turn))
+    }
+
+    /// Interrupt `turn` of process `process` of structured session `session`, as a window's
+    /// interrupt does ([`Self::ask_interrupt`]), when that is still the process and turn the
+    /// caller was shown by [`Self::open_turn`]: `None` for a restart or a later turn.
+    pub fn ask_open_turn_interrupt(
+        &self,
+        session: SessionId,
+        (process, turn): (u64, micold_core::structured::TurnId),
+    ) -> Option<PendingInterrupt> {
+        if self.open_turn(session) != Some((process, turn)) {
+            return None;
+        }
         self.ask_interrupt(session, turn)
     }
 
