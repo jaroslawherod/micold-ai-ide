@@ -358,11 +358,13 @@ const clonePath = /fake-claude: ready in (\S*\/octo\/repo)\b/.exec(output)[1];
     if (!result || result.isError) fail(`the MCP ${tool} failed: ${out.replaceAll(TOKEN, "<token>")}`);
     return result.structuredContent;
   };
+  // The fake GitHub's request log so far: only the reads after it are the tool's (review A nit 9).
+  const requests = () => JSON.parse(execFileSync("kubectl", ["--context", process.env.ctx, "-n", process.env.ns, "get", "--raw",
+    `/api/v1/namespaces/${process.env.ns}/services/fake-github:8080/proxy/__requests`], { encoding: "utf8" }));
+  const before = requests().length;
   const row = mcp("create_worktree", { github_issue: 7, type: "fix", ai_cli: "claude_code", structured: false });
   if (row.branch !== "fix/7_slow-start") fail(`the worktree from issue #7 is on ${JSON.stringify(row.branch)}, not fix/7_slow-start`);
-  const reads = JSON.parse(execFileSync("kubectl", ["--context", process.env.ctx, "-n", process.env.ns, "get", "--raw",
-    `/api/v1/namespaces/${process.env.ns}/services/fake-github:8080/proxy/__requests`], { encoding: "utf8" }))
-    .filter((r) => r.method === "POST" && r.path === "/graphql");
+  const reads = requests().slice(before).filter((r) => r.method === "POST" && r.path === "/graphql");
   if (!reads.some((r) => r.authorization === `Bearer ${TOKEN}`)) fail("the issue was not read from GitHub with the project's token");
   say("an agent's create_worktree read issue #7 with the project's token");
   const dir = row.directory.startsWith("/") ? row.directory : `${clonePath}/.claude/worktrees/${row.directory}`;

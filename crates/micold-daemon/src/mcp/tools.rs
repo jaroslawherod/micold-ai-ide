@@ -1442,11 +1442,13 @@ async fn resolve_naming(
     // BUG-2222: read with the project token of the caller's location, when it holds one.
     let identity = project.identity.as_str().to_owned();
     let (st, project, from) = (Arc::clone(state), project.path.clone(), from.to_path_buf());
-    let (lookup, mapping) = blocking(move || {
-        let lookup = st
-            .issue_lookup_at(&project, &from)
-            .map_err(|why| OpError::service_error(format!("Couldn't read issues: {why}")))?;
-        Ok((lookup, st.label_mapping()))
+    let (lookup, mapping, tasked) = blocking(move || {
+        let tasked = st.task_at(&from).is_some();
+        Ok((
+            st.issue_lookup_at(&project, &from),
+            st.label_mapping(),
+            tasked,
+        ))
     })
     .await?;
     // The details are read beside the lookup and the create, and awaited last (837 FR-011).
@@ -1469,8 +1471,9 @@ async fn resolve_naming(
     let issue = result.map_err(|e| {
         let message = e.message(&github, number);
         // An orchestrator's daemon has no GitHub sign-in of its own: the project's token is
-        // handed to its sessions, and none reached this one (BUG-2222).
-        if state.works_for_orchestrator()
+        // handed to the task of its caller's location, and none reached it (BUG-2222). A caller
+        // with no task was handed nothing, and gets `gh`'s own words (review A nit 10).
+        if tasked
             && matches!(
                 e,
                 IssueLookupError::Load(IssueLoadError::NotSignedIn | IssueLoadError::ToolMissing)
@@ -2591,8 +2594,6 @@ fn create_failure(scope: &Scope, failure: ops::CreateFailure) -> OpError {
     }
 }
 
-/// The project that holds `caller`, with its worktrees discovered. A caller no longer in any project
-/// is `not_found`: its credential outlived its session only for the instant before revocation.
 /// The working directory of `caller`, a session of `project`, or the project's root if it is gone.
 fn caller_cwd(project: &ProjectSnapshot, caller: SessionId) -> PathBuf {
     project
@@ -2611,23 +2612,28 @@ fn caller_cwd(project: &ProjectSnapshot, caller: SessionId) -> PathBuf {
 }
 
 /// BUG-2222: the caller's location task, shared with `cwd` for the session a call starts there
-/// ([`DaemonState::share_location_task`]); dropped once the start is done, which ends the wait.
-struct SharedTask(Arc<DaemonState>, PathBuf);
+/// ([`DaemonState::share_location_task`]); dropped once the start is done, which ends the wait it
+/// set, and only one it set (review A F3).
+struct SharedTask(Arc<DaemonState>, Option<PathBuf>);
 
 impl SharedTask {
     fn new(state: &Arc<DaemonState>, from: &Path, cwd: PathBuf) -> Self {
-        state.share_location_task(from, &cwd);
-        Self(Arc::clone(state), cwd)
+        let waits = state.share_location_task(from, &cwd);
+        Self(Arc::clone(state), waits.then_some(cwd))
     }
 }
 
 impl Drop for SharedTask {
     fn drop(&mut self) {
-        self.0
-            .location_create_settled(crate::state::AGENT_CLIENT, &self.1);
+        if let Some(cwd) = &self.1 {
+            self.0
+                .location_create_settled(crate::state::AGENT_CLIENT, cwd);
+        }
     }
 }
 
+/// The project that holds `caller`, with its worktrees discovered. A caller no longer in any project
+/// is `not_found`: its credential outlived its session only for the instant before revocation.
 fn caller_project(state: &DaemonState, caller: SessionId) -> Result<ProjectSnapshot, OpError> {
     let find = |state: &DaemonState| {
         state

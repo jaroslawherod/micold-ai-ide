@@ -100,6 +100,11 @@ const LOCATION_WAIT: std::time::Duration = std::time::Duration::from_secs(120);
 /// client has it, as ids start at 1.
 pub const AGENT_CLIENT: ClientId = 0;
 
+/// How long the wait of an agent's start lasts at most: its guard ends it once the start is done,
+/// however long a clone or the setup hooks take (review A F5 of BUG-2222); the bound only stops a
+/// lost guard from keeping a location forever.
+const AGENT_WAIT: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
+
 /// A task and the environment its session gets (`DaemonState::task_session_env`, #2126 M5b).
 /// The third part is the `-c` pairs of the task's worktree create (SSH rewrites, only with a token).
 type TaskSessionEnv = (
@@ -128,6 +133,11 @@ pub struct DaemonState {
     /// The allowlist names of the work order that started the task running in each worktree,
     /// beside [`Self::task_session_env`] (#2175, FR-044): names only.
     task_allowlist: Mutex<HashMap<PathBuf, (micold_core::work_order::TaskId, Vec<String>)>>,
+    /// BUG-2222: per working directory, the location tasks its sessions got from an agent's
+    /// location ([`Self::share_location_task`]) rather than from an order of their own. One stays
+    /// listed after the location's own order takes the directory over, as the sessions already
+    /// there keep its socket. Locked only under [`Self::task_session_env`].
+    shared_tasks: Mutex<HashMap<PathBuf, Vec<micold_core::work_order::TaskId>>>,
     /// The one-time upgrade notice of the explicit session environment, once the data directory
     /// is known (#2175, FR-046).
     env_notice: std::sync::OnceLock<crate::env_notice::EnvNotice>,
@@ -1397,6 +1407,7 @@ impl DaemonState {
             task_session_env: Mutex::default(),
             location_waits: Mutex::default(),
             task_allowlist: Mutex::default(),
+            shared_tasks: Mutex::default(),
             env_notice: std::sync::OnceLock::new(),
             // Armed from construction: a daemon spawned by a client that dies before handshaking
             // must not outlive the machine (G1).
@@ -1793,52 +1804,51 @@ impl DaemonState {
         *self.issue_lookup.lock().expect("issue lookup poisoned") = Some(Arc::new(factory));
     }
 
-    /// Whether this daemon works for an orchestrator (`[orchestrator]`, or `[orchestrator_link]`
-    /// enabled), which hands each project's GitHub token to its sessions (#2126).
-    pub fn works_for_orchestrator(&self) -> bool {
-        self.config_current().is_some_and(|c| {
-            c.orchestrator.is_some() || c.orchestrator_link.as_ref().is_some_and(|l| l.enabled)
-        })
-    }
-
     /// Point the issue reads made with a task's token at another GitHub API (tests).
     pub fn set_github_api(&self, base: String) {
         *self.github_api.lock().expect("github api poisoned") = Some(base);
     }
 
-    /// [`Self::issue_lookup`] for a call made from `cwd`: with the token of the task held there
-    /// when there is one (BUG-2222), over the GitHub API as the orchestrator reads it (#2126
-    /// FR-018), so an orchestrator's daemon, which has no `gh` sign-in of its own, can read. A task
-    /// with no token is refused with the socket's words, which name the project, never a value.
-    /// **Blocking**.
+    /// [`Self::issue_lookup`] for a call made from `cwd` (BUG-2222): with the token of the task
+    /// held there, over the GitHub API as the orchestrator reads it (#2126 FR-018), so an
+    /// orchestrator's daemon, which has no `gh` sign-in of its own, can read. Only a token of a
+    /// project on github.com goes to GitHub's API (review A F6); with none to use (no task, no
+    /// token mapped, another host) it is [`Self::issue_lookup`], as before (F4). **Blocking**.
     pub fn issue_lookup_at(
         &self,
         project: &Path,
         cwd: &Path,
-    ) -> Result<Option<Arc<dyn micold_core::github::IssueLookup>>, String> {
+    ) -> Option<Arc<dyn micold_core::github::IssueLookup>> {
         let injected = self
             .issue_lookup
             .lock()
             .expect("issue lookup poisoned")
             .is_some();
-        let Some(task) = self.task_at(cwd).filter(|_| !injected) else {
-            return Ok(self.issue_lookup(project));
+        let token = self
+            .task_at(cwd)
+            .filter(|_| !injected)
+            .filter(|task| {
+                self.task_tokens
+                    .project_of(task)
+                    .is_some_and(|p| p.starts_with("remote:github.com/"))
+            })
+            .and_then(
+                |task| match self.task_tokens.answer_at(&task, Instant::now()) {
+                    crate::task_tokens::Answer::Token(token) => Some(token),
+                    crate::task_tokens::Answer::Denied(_) => None,
+                },
+            );
+        let Some(token) = token else {
+            return self.issue_lookup(project);
         };
-        match self.task_tokens.answer_at(&task, Instant::now()) {
-            crate::task_tokens::Answer::Token(token) => {
-                let base = self
-                    .github_api
-                    .lock()
-                    .expect("github api poisoned")
-                    .clone()
-                    .unwrap_or_else(crate::orchestrator::github_api::base_url);
-                let http = crate::orchestrator::github_api::HttpGh::new(&base, token);
-                Ok(Some(Arc::new(micold_core::github::GhCli::over(Arc::new(
-                    http,
-                )))))
-            }
-            crate::task_tokens::Answer::Denied(why) => Err(why),
-        }
+        let base = self
+            .github_api
+            .lock()
+            .expect("github api poisoned")
+            .clone()
+            .unwrap_or_else(crate::orchestrator::github_api::base_url);
+        let http = crate::orchestrator::github_api::HttpGh::new(&base, token);
+        Some(Arc::new(micold_core::github::GhCli::over(Arc::new(http))))
     }
 
     /// What reads an issue for a call in `project` (550 FR-008): the injected lookup, else the
@@ -2943,17 +2953,23 @@ impl DaemonState {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         // A live task in `cwd` keeps it: a second order must neither take over its environment
-        // nor, failing, end it. Two locations' tasks meet in one `cwd` only when an agent's session
-        // there shares its maker's (BUG-2222): the location's own order then takes it over.
-        if sessions
-            .get(cwd)
-            .is_some_and(|(live, _, _)| live != task && !(live.is_location() && task.is_location()))
-        {
+        // nor, failing, end it. Only a task an agent's session there shares (BUG-2222) gives way to
+        // the location's own order; it stays listed as shared, and so held, for the sessions
+        // already using its socket.
+        let shared = self
+            .shared_tasks
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if sessions.get(cwd).is_some_and(|(live, _, _)| {
+            live != task
+                && !(task.is_location() && shared.get(cwd).is_some_and(|l| l.contains(live)))
+        }) {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::AlreadyExists,
                 format!("a task is already running in {}", cwd.display()),
             ));
         }
+        drop(shared);
         // The same task again (a second session in a location) keeps its socket, which the
         // sessions already there were given.
         let held = match self.task_tokens.refresh(task, project, token) {
@@ -3094,11 +3110,21 @@ impl DaemonState {
             .task_session_env
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let held: Vec<(PathBuf, micold_core::work_order::TaskId)> = sessions
+        // Each place a location's task is used: its entries, and where it is shared (BUG-2222).
+        let mut held: Vec<(PathBuf, micold_core::work_order::TaskId)> = sessions
             .iter()
             .filter(|(_, (task, _, _))| task.is_location())
             .map(|(cwd, (task, _, _))| (cwd.clone(), task.clone()))
             .collect();
+        held.extend(
+            self.shared_tasks
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .iter()
+                .flat_map(|(cwd, tasks)| tasks.iter().map(move |t| (cwd.clone(), t.clone()))),
+        );
+        held.sort();
+        held.dedup();
         if held.is_empty() {
             return;
         }
@@ -3133,17 +3159,33 @@ impl DaemonState {
             .task_allowlist
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut shared = self
+            .shared_tasks
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         for (cwd, task) in held.iter().filter(|(cwd, _)| vacant(cwd)) {
-            // A task an agent's session shares (BUG-2222) lives while any of its locations is used.
+            // A task an agent's session shares (BUG-2222) lives while any place it is used is: a
+            // vacant one drops only its own use.
             if held.iter().any(|(other, t)| t == task && !vacant(other)) {
-                sessions.remove(cwd);
-                allowlist.remove(cwd);
+                if sessions.get(cwd).is_some_and(|(t, _, _)| t == task) {
+                    sessions.remove(cwd);
+                }
+                if allowlist.get(cwd).is_some_and(|(t, _)| t == task) {
+                    allowlist.remove(cwd);
+                }
+                if let Some(list) = shared.get_mut(cwd) {
+                    list.retain(|t| t != task);
+                }
             } else {
                 self.task_tokens.end(task);
                 sessions.retain(|_, (id, _, _)| id != task);
                 allowlist.retain(|_, (id, _)| id != task);
+                shared
+                    .values_mut()
+                    .for_each(|list| list.retain(|t| t != task));
             }
         }
+        shared.retain(|_, list| !list.is_empty());
     }
 
     /// The orchestrator's `EndTask` (FR-009): a location's task ends only when its location is
@@ -3160,10 +3202,19 @@ impl DaemonState {
     /// The task is over: drop its holding, its socket and its session environment (FR-009).
     pub fn end_task(&self, task: &micold_core::work_order::TaskId) {
         self.task_tokens.end(task);
-        self.task_session_env
+        let mut sessions = self
+            .task_session_env
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        sessions.retain(|_, (id, _, _)| id != task);
+        self.shared_tasks
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .retain(|_, (id, _, _)| id != task);
+            .retain(|_, list| {
+                list.retain(|t| t != task);
+                !list.is_empty()
+            });
+        drop(sessions);
         self.task_allowlist
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -3175,34 +3226,52 @@ impl DaemonState {
     /// the same token, socket and allowlist, so `TokenUpdate`, `TokenRevoke` and the lease reach
     /// it too, and the task lives while either location has a session. A tool call is scoped to
     /// its caller's project, so the token is that project's. Only a location's task is shared, and
-    /// never over a task held in `cwd`. A wait of [`AGENT_CLIENT`] keeps the vacancy check off
-    /// `cwd` until [`Self::location_create_settled`] with it, once the create is done.
-    pub fn share_location_task(&self, from: &Path, cwd: &Path) {
+    /// never over another task held in `cwd`.
+    ///
+    /// True when `cwd` now holds that task: then a wait of [`AGENT_CLIENT`] keeps the vacancy
+    /// check off `cwd` until [`Self::location_create_settled`] with it, once the start is done,
+    /// one wait per start (review A F3), for as long as the start takes (F5).
+    pub fn share_location_task(&self, from: &Path, cwd: &Path) -> bool {
         let mut sessions = self
             .task_session_env
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let Some(held) = sessions.get(from).filter(|(t, _, _)| t.is_location()) else {
-            return;
+        let Some(held) = sessions
+            .get(from)
+            .filter(|(t, _, _)| t.is_location())
+            .cloned()
+        else {
+            return false;
         };
-        if sessions.contains_key(cwd) {
-            return;
+        match sessions.get(cwd) {
+            Some((live, _, _)) if *live != held.0 => return false,
+            // Shared by another start already, or the agent's own location.
+            Some(_) => {}
+            None => {
+                let mut allowlist = self
+                    .task_allowlist
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                if let Some(names) = allowlist.get(from).cloned() {
+                    allowlist.insert(cwd.to_path_buf(), names);
+                }
+                drop(allowlist);
+                self.shared_tasks
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .entry(cwd.to_path_buf())
+                    .or_default()
+                    .push(held.0.clone());
+                sessions.insert(cwd.to_path_buf(), held);
+            }
         }
-        let held = held.clone();
         self.location_waits
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .entry(cwd.to_path_buf())
             .or_default()
-            .push((AGENT_CLIENT, Instant::now() + LOCATION_WAIT));
-        let mut allowlist = self
-            .task_allowlist
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some(names) = allowlist.get(from).cloned() {
-            allowlist.insert(cwd.to_path_buf(), names);
-        }
-        sessions.insert(cwd.to_path_buf(), held);
+            .push((AGENT_CLIENT, Instant::now() + AGENT_WAIT));
+        true
     }
 
     /// `env` with `which`'s configured `[[ai.cli]]` overlay added (`with_configured_env`), or
@@ -12007,8 +12076,12 @@ mod location_wait_tests {
         let store = tempfile::tempdir().unwrap();
         let (state, from, task) = waiting(store.path(), 7);
         let cwd = store.path().join("agents");
-        state.share_location_task(&from, &cwd);
-        state.share_location_task(&from, &cwd);
+        assert!(state.share_location_task(&from, &cwd));
+        assert!(state.share_location_task(&from, &cwd));
+        assert!(
+            !state.share_location_task(&store.path().join("none"), &cwd),
+            "a start with no task to share set a wait its guard ends"
+        );
         state.location_create_settled(AGENT_CLIENT, &cwd);
         state.location_create_settled(7, &from);
         assert_eq!(

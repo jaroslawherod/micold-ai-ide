@@ -642,8 +642,9 @@ pub async fn prompt_facts(
             RemoteChoice::NoGithubRemote => return None,
         };
         // With the project token of the worktree's task, when one is held there (BUG-2222).
-        let lookup = st.issue_lookup_at(&project, &cwd).ok()??;
-        lookup.read_issue(&repo, number).ok()
+        st.issue_lookup_at(&project, &cwd)?
+            .read_issue(&repo, number)
+            .ok()
     });
     if let Ok(Ok(Some(snapshot))) = tokio::time::timeout(state.prompt_lookup_bound(), read).await {
         facts.issue_title = snapshot.title;
