@@ -110,7 +110,7 @@ export function spawnTree(entries: readonly ContentEntry[], ended = false): Spaw
     run.running = !ended && !finished;
     const ownEnd = background.has(id) ? results > 1 : results > 0;
     // A foreground run a turn end already closed before the exit was not ended by the exit.
-    const closedFirst = !background.has(id) && lastTurnEnd > start && lastTurnEnd < lastExit;
+    const closedFirst = !background.has(id) && !detached(parents.get(id)) && lastTurnEnd > start && lastTurnEnd < lastExit;
     run.end = failed.has(id) ? "error" : !ownEnd && lastExit > start && !closedFirst ? "exited" : null;
     const parent = parents.get(id);
     const holder = parent ? runs.get(parent) : undefined;

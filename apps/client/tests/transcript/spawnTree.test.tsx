@@ -105,6 +105,13 @@ describe("spawnTree", () => {
     expect([run.running, run.end]).toEqual([false, null]);
   });
 
+  it("marks a foreground run nested under a background run exited, since the main turn end does not close it", () => {
+    const BG = 'Task {"description":"Watch","run_in_background":true}';
+    const tree = spawnTree([call(1, "b", BG), result(2, "b", "launched"), call(3, "c", "Task {}", "b"), outcome(4), exited(5)]);
+    const child = tree.roots[0]!.children[0]!;
+    expect([child.running, child.end]).toEqual([false, "exited"]);
+  });
+
   it("places an entry under a run only when the run's call came first, so there are no cycles", () => {
     const tree = spawnTree([call(1, "t", "Task {}", "t"), call(2, "u", "Task {}", "v"), call(3, "v", "Task {}", "u")]);
     expect(tree.roots.map((r) => [r.id, r.children.map((c) => c.id)])).toEqual([["t", []], ["u", ["v"]]]);
