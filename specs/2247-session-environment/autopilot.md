@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2247
 - **Worktree branch**: claude/project-thread-sdbhwh
 - **Started**: 2026-12-07
-- **Phase**: spec
-- **Next step**: spec review round 2 (sonnet, prompt /tmp/scratch-2247/spec-r2-prompt.txt), then the clarify unit
+- **Phase**: clarify
+- **Next step**: plan unit (clarify done: 4 questions agent-resolved, none for the user)
 
 ## Pull requests
 
@@ -35,7 +35,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review | Round | Scope | Head | Snapshot | Verdict |
 | --- | --- | --- | --- | --- | --- |
 | Spec | 1 | spec.md | f278c0954e624b7d732bfb804e2267bc0064d947 | 6d3bc21b927c411ad1a1bb171ac929f77ab7a01f:471a1837de14edc0de2bca1cd993d527585c7975 | CHANGES (5 findings: 2 MAJOR fixed, 3 MINOR fixed) |
-| Spec | 2 | spec.md | pending | 6e7a2c6dff8d96bf65b8955f36e1a20029d3c08b:f278c0954e624b7d732bfb804e2267bc0064d947 | dispatched |
+| Spec | 2 | spec.md | 5a6b572da7f2d3f757193466e29a40f2c6fd9f8e | 6e7a2c6dff8d96bf65b8955f36e1a20029d3c08b:f278c0954e624b7d732bfb804e2267bc0064d947 | CLEAN (2 MINOR fixed) |
 
 ## Declined review findings
 
