@@ -46,6 +46,19 @@ A smoke test checks the image: `scripts/image-smoke.sh` runs `--version` for eve
 without `gh` is caught when it is built and not when someone lists issues. If you build your own
 daemon image, run the same script against it.
 
+A session that runs the autopilot (`scripts/autopilot/preflight.sh`) needs `git`, `gh`, `jq`, `python3`,
+`uptime` and `mise` on its `PATH` (`cargo` comes through `mise`); the daemon image has them all. Where a
+tool is missing, for example in an image of your own or on a host, the preflight stops with one line per
+missing tool, each saying what needs it and how to install it, and nothing else that follows from it:
+
+```
+PREFLIGHT-FAILED this environment cannot run the flow, because:
+  - missing tool jq: needed by scripts/autopilot/supervisor.sh to read PR state; install: apt-get install jq
+  - missing tool uptime: needed by supervisor.sh for the load check; install: apt-get install procps
+```
+
+Install the tools it names and run it again; it prints `PREFLIGHT-OK` when nothing is missing.
+
 ## What happens when it starts
 
 The row shows **Starting** and, under it, the step it is in: checking the kubeconfig and your

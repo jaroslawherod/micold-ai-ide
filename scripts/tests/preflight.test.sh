@@ -5,7 +5,7 @@
 set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
-SCRIPT="$PWD/scripts/autopilot/preflight.sh"
+REAL_LIST="$PWD/scripts/image-binaries.list"
 BASH_BIN="$(command -v bash)"
 failures=0
 pass() { printf 'ok    %s\n' "$1"; }
@@ -17,6 +17,14 @@ fail() {
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
+
+# The script under test runs from a copy beside a list of its own (it resolves the list relative to
+# itself), so a case can swap the list.
+mkdir -p "$work/tree/scripts/autopilot"
+cp "$PWD/scripts/autopilot/preflight.sh" "$work/tree/scripts/autopilot/preflight.sh"
+SCRIPT="$work/tree/scripts/autopilot/preflight.sh"
+use_list() { cp "${1:-$REAL_LIST}" "$work/tree/scripts/image-binaries.list"; }
+use_list
 
 # Stand-in tool: prints nothing, exits 0.
 ok_tool() { printf '#!/bin/sh\nexit 0\n' >"$work/bin/$1"; chmod +x "$work/bin/$1"; }
@@ -35,7 +43,7 @@ STANDIN
 }
 healthy() { # rebuild the bin dir with every tool present
   rm -rf "$work/bin"; mkdir -p "$work/bin"
-  for t in gh mise cargo python3; do ok_tool "$t"; done
+  for t in gh mise cargo python3 jq uptime; do ok_tool "$t"; done
   stand_git
 }
 # Use a PATH with only the stand-ins and the few system tools the script needs (grep).
@@ -43,15 +51,57 @@ mkdir -p "$work/sys"
 ln -s "$(command -v grep)" "$work/sys/grep"
 run() { env -i PATH="$work/bin:$work/sys" HOME="$work" EMAIL="${EMAIL-me@x.y}" LS_ERR="${LS_ERR:-}" \
   REMOTE="${REMOTE:-}" PREFLIGHT_NEED_LSP="${NEED_LSP:-}" "$BASH_BIN" "$SCRIPT" 2>&1 || true; }
+run_here() { env -i PATH="$work/bin:$work/sys" HOME="$HOME" EMAIL=me@x.y PWD="$PWD" "$BASH_BIN" "$SCRIPT" 2>&1 || true; }
 has() { printf '%s\n' "$out" | grep -qF -- "$1"; }
 
 healthy
 out="$(run)"
 if has PREFLIGHT-OK; then pass "healthy environment passes"; else fail "healthy environment passes" "$out"; fi
 
-rm "$work/bin/gh" "$work/bin/cargo"
+# --- missing tools: one line each (#2247, FR-007)
+count() { printf '%s\n' "$out" | grep -cF -- "$1" || true; }
+
+healthy; rm "$work/bin/gh" "$work/bin/jq" "$work/bin/uptime"
 out="$(run)"
-if has PREFLIGHT-FAILED && has "missing tools: gh cargo"; then pass "names every missing tool at once"; else fail "names every missing tool at once" "$out"; fi
+if has PREFLIGHT-FAILED && [ "$(count 'missing tool')" = 3 ] && [ "$(count 'missing tool gh:')" = 1 ] \
+  && [ "$(count 'missing tool jq:')" = 1 ] && [ "$(count 'missing tool uptime:')" = 1 ] \
+  && [ "$(count 'install:')" = 3 ] && [ "$(count 'missing tools:')" = 0 ]; then
+  pass "three missing tools give three lines, each once with an install hint"
+else fail "three missing tools give three lines, each once with an install hint" "$out"; fi
+if [ "$(printf '%s\n' "$out" | grep -c '^  - ')" = 3 ]; then pass "no follow-on problem beside the three lines"
+else fail "no follow-on problem beside the three lines" "$out"; fi
+code=0; env -i PATH="$work/bin:$work/sys" HOME="$work" EMAIL=me@x.y "$BASH_BIN" "$SCRIPT" >/dev/null 2>&1 || code=$?
+if [ "$code" = 1 ]; then pass "missing tools exit 1"; else fail "missing tools exit 1" "exit $code"; fi
+
+# mise missing, cargo present: the mise line only, no trust line.
+healthy; rm "$work/bin/mise"
+out="$(run_here)"
+if has "missing tool mise:" && has "mise run" && ! has "untrusted" && ! has "missing tool cargo"; then
+  pass "mise missing: its line says what it is for, no mise.toml or cargo line follows"
+else fail "mise missing: its line says what it is for, no mise.toml or cargo line follows" "$out"; fi
+
+# mise present, cargo absent: mise installs it, so no cargo line.
+healthy; rm "$work/bin/cargo"
+out="$(run)"
+if has PREFLIGHT-OK && ! has "missing tool cargo"; then pass "cargo absent with mise present gives no cargo line"
+else fail "cargo absent with mise present gives no cargo line" "$out"; fi
+
+# A malformed session field is no session row; blank and comment lines require nothing.
+healthy
+printf 'nosuchtool daemon sesion\nnosuchtool2 session daemon\nnosuchtool3 daemon session extra\n' >"$work/l"
+use_list "$work/l"
+out="$(run)"
+if has PREFLIGHT-OK; then pass "a malformed session field is not a session row"; else fail "a malformed session field is not a session row" "$out"; fi
+printf '# header\n\n   \n# nosuchtool daemon session\ngit daemon session # why\n' >"$work/l"
+use_list "$work/l"
+out="$(run)"
+if has PREFLIGHT-OK && ! has "missing tool"; then pass "blank and comment lines require no tool"; else fail "blank and comment lines require no tool" "$out"; fi
+printf 'nosuchtool daemon session\n' >"$work/l"
+use_list "$work/l"
+out="$(run)"
+if has "missing tool nosuchtool:" && has "install:"; then pass "a session row without a hint entry still gets a generic hint"
+else fail "a session row without a hint entry still gets a generic hint" "$out"; fi
+use_list
 
 healthy; out="$(NEED_LSP=1 run)"
 if has "rust-analyzer"; then pass "rust-analyzer required when LSP is"; else fail "rust-analyzer required when LSP is" "$out"; fi
@@ -74,7 +124,6 @@ stand_mise() { # <parent state> <repo state>
   printf '#!/bin/sh\necho "~/parent: %s"\necho "%s: %s"\n' "$1" "${PWD/#$HOME/\~}" "$2" >"$work/bin/mise"
   chmod +x "$work/bin/mise"
 }
-run_here() { env -i PATH="$work/bin:$work/sys" HOME="$HOME" EMAIL=me@x.y PWD="$PWD" "$BASH_BIN" "$SCRIPT" 2>&1 || true; }
 
 healthy; stand_mise untrusted trusted
 out="$(run_here)"
