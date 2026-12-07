@@ -13,7 +13,7 @@
 git daemon session
 gh daemon session
 jq daemon session # the autopilot scripts parse JSON with it
-python3 daemon session # preflight.sh and the autopilot's helper scripts
+python3 daemon session # scripts/autopilot/run-status.sh and the autopilot's helper scripts
 mise daemon session # task runner; installs the Rust toolchain on first use (cargo)
 uptime daemon session # procps: supervisor.sh reads the load average
 cargo host session # not in the image: provided through mise on the first `mise run`

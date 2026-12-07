@@ -41,16 +41,16 @@ None: the extension seams (`scripts/image-binaries.list`, `preflight.sh`) alread
 
 ### Tests first (red on the M1 base)
 
-- [ ] T009 [US3] Extend `scripts/tests/preflight.test.sh` (real script, stand-in `PATH`): three tools missing gives exactly three `missing tool` lines each with a hint, once, exit 1; `mise` missing with `cargo` present gives the `mise` line and no `mise.toml` trust line; `mise` present and `cargo` absent gives no `cargo` line; nothing missing prints `PREFLIGHT-OK`; a malformed `session` field is not a session row; a fixture list with a blank line and a `# ... session` comment line yields no required tool and no `missing tool` line. Identity cases untouched.
+- [x] T009 [US3] Extend `scripts/tests/preflight.test.sh` (real script, stand-in `PATH`): three tools missing gives exactly three `missing tool` lines each with a hint, once, exit 1; `mise` missing with `cargo` present gives the `mise` line and no `mise.toml` trust line; `mise` present and `cargo` absent gives no `cargo` line; nothing missing prints `PREFLIGHT-OK`; a malformed `session` field is not a session row; a fixture list with a blank line and a `# ... session` comment line yields no required tool and no `missing tool` line. Identity cases untouched.
 
-- [ ] T009a [US3] Extend `scripts/tests/session-tool-list.test.sh` (from T001): a `session` row with no hint-table entry in `preflight.sh` fails naming the tool (research R6). Red on the M1 base (no hint table yet); green after T010.
-- [ ] T009b [US3] Extend `scripts/tests/local-stack-session-probe.test.sh`: the stub `kubectl exec daemon-0 -- preflight.sh` output with a `missing tool` line fails the probe; without one the probe passes. Red on the M1 base; precedes T011.
+- [x] T009a [US3] Extend `scripts/tests/session-tool-list.test.sh` (from T001): a `session` row with no hint-table entry in `preflight.sh` fails naming the tool (research R6). Red on the M1 base (no hint table yet); green after T010.
+- [x] T009b [US3] Extend `scripts/tests/local-stack-session-probe.test.sh`: the stub `kubectl exec daemon-0 -- preflight.sh` output with a `missing tool` line fails the probe; without one the probe passes. Red on the M1 base; precedes T011.
 
 ### Implementation
 
-- [ ] T010 [US3] Edit the tools block of `scripts/autopilot/preflight.sh` only: read the `session` rows of `scripts/image-binaries.list` (resolved relative to the script), a hint table keyed by tool name (what needs it, install hint), `PREFLIGHT-FAILED` block with one line per tool, suppress the follow-on `mise.toml` and `cargo` problems (contracts/preflight-output.md).
-- [ ] T011 [US3] Extend the probe (`scripts/local-stack-session-probe.sh`) to run `preflight.sh` in daemon-0 and assert no missing-tool line (identity and `gh auth status` lines may remain).
-- [ ] T012 [US3] Docs: update the preflight mention at `.claude/skills/speckit-autopilot/SKILL.md:29` (one line per missing tool, `PREFLIGHT-OK`), and add a paragraph to the session-tools section of `docs/user-guide/kubernetes-daemons.md` (what a session needs, what the `missing tool` message looks like); this is the guide change CI's `scripts/check-user-guide-updated.sh` needs for the M2 PR. No `docs/development` page mentions preflight, so none changes.
+- [x] T010 [US3] Edit the tools block of `scripts/autopilot/preflight.sh` only: read the `session` rows of `scripts/image-binaries.list` (resolved relative to the script), a hint table keyed by tool name (what needs it, install hint), `PREFLIGHT-FAILED` block with one line per tool, suppress the follow-on `mise.toml` and `cargo` problems (contracts/preflight-output.md).
+- [x] T011 [US3] Extend the probe (`scripts/local-stack-session-probe.sh`) to run `preflight.sh` in daemon-0 and assert no missing-tool line (identity and `gh auth status` lines may remain).
+- [x] T012 [US3] Docs: update the preflight mention at `.claude/skills/speckit-autopilot/SKILL.md:29` (one line per missing tool, `PREFLIGHT-OK`), and add a paragraph to the session-tools section of `docs/user-guide/kubernetes-daemons.md` (what a session needs, what the `missing tool` message looks like); this is the guide change CI's `scripts/check-user-guide-updated.sh` needs for the M2 PR. No `docs/development` page mentions preflight, so none changes.
 
 ## Dependencies and order
 

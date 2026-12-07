@@ -10,21 +10,22 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2247
 - **Worktree branch**: claude/project-thread-sdbhwh
 - **Started**: 2026-12-07
-- **Phase**: review M1 (round 1 fixes committed, B round 2 pending)
-- **Next step**: B round 2 (sonnet, prompt /tmp/scratch-2247/m1-B-r2-prompt.txt, checks the fix diff b44e0be60..HEAD: B-F1..F4 fixes and the A-F2 decline), then open the M1 PR (body /tmp/scratch-2247/m1-pr-body.md)
+- **Phase**: review M2 (A minor-only fixed; B round 2 pending)
+- **Next step**: run B round 2 (sonnet) from /tmp/scratch-2247/m2-B-r2-prompt.txt; then CI full gate; orchestrator brings M2 commits onto the branch after M1 merges and opens the PR
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
 | #2252 | design | merged | b9095932459b6d17af44322194ef0b0dc8569650 |
+| #2254 | M1 | open | |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T006, T006a, T007, T008 | full | daemon image carries jq python3 mise uptime; shared session tool list smoke- and drift-tested | | implemented; A clean, B round 2 pending |
-| M2 | T009, T009a, T009b, T010–T012 | full | preflight names every missing tool once | | pending |
+| M1 | T001–T006, T006a, T007, T008 | full | daemon image carries jq python3 mise uptime; shared session tool list smoke- and drift-tested | #2254 | open (CI running); A clean, B clean |
+| M2 | T009, T009a, T009b, T010–T012 | full | preflight names every missing tool once | | implemented (stacked on M1 #2254, local commits, not pushed); A minor-only (fixed), B round 2 pending |
 
 ## Decisions
 
@@ -48,6 +49,12 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Tasks | 2 | tasks.md | e0f9426b7881ba7ab73672a15d003a1d6dd8473a | c46887f2ac6c124de42fe1744bfca56175bca58e:e0f9426b7881ba7ab73672a15d003a1d6dd8473a | CLEAN |
 | A (code-review high) | 1 | M1 | b44e0be601bee2322f33b4114df243c43cd5d7c4 | 4e15a8d59..b44e0be60 | CLEAN (2 MINOR: A-F1 verify target named, A-F2 shared install-mise.sh; A-F1 fixed, A-F2 declined) |
 | B (conformance) | 1 | M1 | b44e0be601bee2322f33b4114df243c43cd5d7c4 | 4e15a8d59..b44e0be60 | CHANGES (B-F1 MAJOR kube-e2e.md named on T007 + drift-M1.md; B-F2..F4 MINOR fixed) |
+| B (conformance) | 2 | M1 | 882640ee273e35796745cfc9fb189c5ace114c2e | b44e0be60..882640ee2 | CLEAN (1 MINOR: Dockerfile.orchestrator:42 comment line ~120 cols; left as is) |
+| A (code-review high) | 1 | M2 | pending | fda1a896be3fa21491f352355c36413d27e17785:5b6e670c0c97438128d1d9ad2faa87f2c1df5314 (snapshot before review; base 882640ee2) | pending |
+| B (conformance) | 1 | M2 | pending | fda1a896be3fa21491f352355c36413d27e17785:5b6e670c0c97438128d1d9ad2faa87f2c1df5314 | pending |
+| A (code-review high) | 1 | M2 | 3d0e1f88976dd93091aacc20584c4279b3731b3e | fda1a896be3fa21491f352355c36413d27e17785:5b6e670c0c97438128d1d9ad2faa87f2c1df5314 | MINOR-ONLY (A-F1, A-F2 fixed in 3d0e1f88976dd93091aacc20584c4279b3731b3e) |
+| B (conformance) | 1 | M2 | 5b6e670c0c97438128d1d9ad2faa87f2c1df5314 | fda1a896be3fa21491f352355c36413d27e17785:5b6e670c0c97438128d1d9ad2faa87f2c1df5314 | CHANGES (B-F1 drift-M2.md, B-F2 parser, B-F3 ticks: fixed in 3d0e1f88976dd93091aacc20584c4279b3731b3e) |
+| B (conformance) | 2 | M2 | 3d0e1f88976dd93091aacc20584c4279b3731b3e | ab5853c355f2dacf30c845ef4dd447d9b4265e0a:3d0e1f88976dd93091aacc20584c4279b3731b3e | CLEAN |
 
 ## Declined review findings
 
