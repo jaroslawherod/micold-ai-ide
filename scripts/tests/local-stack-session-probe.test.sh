@@ -25,6 +25,7 @@ cat >"$tmp/bin/kubectl" <<'STUB'
 #!/usr/bin/env bash
 echo "$*" >>"$STUB_LOG"
 T=fake-good-probe-push-token
+S='Logged in to github.com account probe (GH_TOKEN)'
 A='Probe Author <probe-author@example.invalid>'
 # #2255: what a session's `gh auth token`, `gh auth status`, `git credential fill` and `git var
 # GIT_AUTHOR_IDENT` give: creds <gh> <git> <status> <author>.
@@ -34,8 +35,8 @@ MCP_REQUESTS='[{"method":"POST","path":"/graphql","authorization":"Bearer '"$T"'
 case "$*" in
   # BUG-2222: the structured session's own gh and git credential, before the restart ("no" = no) and
   # from the resumed CLI ("yes" = no); STUB_RESUMED_GH / STUB_RESUMED_GIT replace the resumed ones.
-  *"-- bash -c"*stream-json*'"yes" = no'*) creds "${STUB_RESUMED_GH-$T}" "${STUB_RESUMED_GIT-$T}" "${STUB_RESUMED_STATUS-ok}" "${STUB_RESUMED_AUTHOR-$A}" ;;
-  *"-- bash -c"*stream-json*) creds "$T" "$T" ok "$A" ;;
+  *"-- bash -c"*stream-json*'"yes" = no'*) creds "${STUB_RESUMED_GH-$T}" "${STUB_RESUMED_GIT-$T}" "${STUB_RESUMED_STATUS-$S}" "${STUB_RESUMED_AUTHOR-$A}" ;;
+  *"-- bash -c"*stream-json*) creds "$T" "$T" "$S" "$A" ;;
   # BUG-2222: the agent's MCP create_worktree from issue #7 and the session it started (s2 is the
   # agent); STUB_MCP_* replace the tool's reply, the fake GitHub's log and the session's credentials.
   *"grep -h -F 's2.json'"*) echo /data/mcp/s2.json ;;
@@ -46,7 +47,7 @@ case "$*" in
     else : >"$STUB_LOG.requests"; printf '%s\n' "${STUB_MCP_REQUESTS_BEFORE-[]}"; fi ;;
   # #2255: the MCP-made session's credentials, then its own commit and push (STUB_MCP_COMMIT / _PUSH).
   *"-- bash -c"*MICOLD_*)
-    creds "${STUB_MCP_GH-$T}" "${STUB_MCP_GIT-$T}" "${STUB_MCP_STATUS-ok}" "${STUB_MCP_AUTHOR-$A}"
+    creds "${STUB_MCP_GH-$T}" "${STUB_MCP_GIT-$T}" "${STUB_MCP_STATUS-$S}" "${STUB_MCP_AUTHOR-$A}"
     printf 'commit=%s\npush=%s\n' "${STUB_MCP_COMMIT-$A|$A}" "${STUB_MCP_PUSH-ok}" ;;
   *" claude --version"*) [ -z "${STUB_NO_CLAUDE:-}" ] && echo "2.1.337 (Claude Code)" || { echo 'exec: "claude": executable file not found in $PATH' >&2; exit 1; } ;;
   # #2247: the session tools of the image; STUB_NO_UPTIME / STUB_NO_JQ / STUB_NO_MISE make one fail.
@@ -220,9 +221,9 @@ flow "fails when only a read before the MCP call carried the token (BUG-2222)" "
 flow "fails when an agent-made session's gh is not authenticated (BUG-2222)" "in a session an agent started over MCP, the session's gh is not authenticated" STUB_MCP_GH="no oauth token found for github.com"
 flow "fails when an agent-made session's git gets no credential (BUG-2222)" "in a session an agent started over MCP, the session's git credential is not the project's token" STUB_MCP_GIT=
 # #2255: gh auth status, the git author, and the commit and push an MCP-made session makes itself.
-flow "fails when the resumed session's gh auth status fails (#2255)" "after the daemon restart, \`gh auth status\` fails in the session" STUB_RESUMED_STATUS="You are not logged into any GitHub hosts. To log in, run: gh auth login"
+flow "fails when the resumed session's gh auth status fails (#2255)" "after the daemon restart, \`gh auth status\` does not use the project's token (GH_TOKEN) in the session" STUB_RESUMED_STATUS="You are not logged into any GitHub hosts. To log in, run: gh auth login"
 flow "fails when the resumed session has no git author (#2255)" "after the daemon restart, the session's git author is not the project's" STUB_RESUMED_AUTHOR="fatal: unable to auto-detect email address"
-flow "fails when an agent-made session's gh auth status fails (#2255)" "in a session an agent started over MCP, \`gh auth status\` fails in the session: You are not logged in" STUB_MCP_STATUS="You are not logged in"
+flow "fails when an agent-made session's gh auth status fails (#2255)" "in a session an agent started over MCP, \`gh auth status\` does not use the project's token (GH_TOKEN) in the session: You are not logged in" STUB_MCP_STATUS="You are not logged in"
 flow "fails when an agent-made session has no git author (#2255)" "in a session an agent started over MCP, the session's git author is not the project's" STUB_MCP_AUTHOR="fatal: no email was given and auto-detection is disabled"
 flow "fails when an agent-made session's git commit fails (#2255)" "in a session an agent started over MCP, git commit did not give the project's author" STUB_MCP_COMMIT="failed: Author identity unknown"
 flow "fails when an agent-made session's git push fails (#2255)" "in a session an agent started over MCP, git push failed" STUB_MCP_PUSH="failed: could not read Username"

@@ -193,7 +193,7 @@ const credentialsIn = (dir, act = "") => credentialsOf(String.raw`
     done`, act);
 /**
  * The credentials of the process the shell `find` sets `pid` to, run with its working directory and exact
- * environment: `gh auth token` and `gh auth status` (#2255), `git credential fill`, and the author git
+ * environment: `gh auth token` and `gh auth status` (#2255: it must name GH_TOKEN), `git credential fill`, and the author git
  * would give a commit (`git var GIT_AUTHOR_IDENT`, #2255). `act`, a shell snippet, runs last with the
  * session's environment as `"$@"` and its output appended (the commit and push of #2255).
  */
@@ -206,7 +206,7 @@ const credentialsOf = (find, act = "") => {
     set --
     while IFS= read -r -d '' v; do set -- "$@" "$v"; done <$pid/environ
     echo "gh=$(env -i "$@" GIT_TERMINAL_PROMPT=0 gh auth token 2>&1 | tail -n 1)"
-    if env -i "$@" GIT_TERMINAL_PROMPT=0 gh auth status >/dev/null 2>&1; then echo status=ok; else echo "status=$(env -i "$@" GIT_TERMINAL_PROMPT=0 gh auth status 2>&1 | tail -n 1)"; fi
+    echo "status=$(env -i "$@" GIT_TERMINAL_PROMPT=0 gh auth status 2>&1 | tr '\n' ' ')"
     echo "git=$(printf 'protocol=https\nhost=github.com\npath=octo/repo\n\n' | env -i "$@" GIT_TERMINAL_PROMPT=0 git credential fill 2>/dev/null | sed -n 's/^password=//p')"
     echo "author=$(env -i "$@" git var GIT_AUTHOR_IDENT 2>&1 | tail -n 1 | sed 's/ [0-9]* [-+][0-9]*$//')"
     ${act}
@@ -218,7 +218,9 @@ const credentialsOf = (find, act = "") => {
 /** Fails unless the session's gh and git both get the project's token and git has the project's author. */
 const assertCredentials = (creds, when) => {
   if (creds.gh !== TOKEN) fail(`${when}, the session's gh is not authenticated with the project's token (gh auth token: ${JSON.stringify(creds.gh === TOKEN ? "<token>" : creds.gh.replaceAll(TOKEN, "<token>"))})`);
-  if (creds.status !== "ok") fail(`${when}, \`gh auth status\` fails in the session: ${creds.status.replaceAll(TOKEN, "<token>")}`);
+  // The fake GitHub's token is no real one: gh, which asks api.github.com, may call it "no longer valid",
+  // but still says it took it from GH_TOKEN. Not logged in at all (#2255) never names GH_TOKEN.
+  if (!/GH_TOKEN/.test(creds.status)) fail(`${when}, \`gh auth status\` does not use the project's token (GH_TOKEN) in the session: ${creds.status.replaceAll(TOKEN, "<token>")}`);
   if (creds.git !== TOKEN) fail(`${when}, the session's git credential is not the project's token (got ${creds.git ? "another value" : "none"})`);
   if (creds.author !== `${AUTHOR.name} <${AUTHOR.email}>`) fail(`${when}, the session's git author is not the project's (got ${JSON.stringify(creds.author)})`);
 };

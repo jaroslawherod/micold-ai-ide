@@ -174,7 +174,7 @@ Code needs an account), and the rewrite of `https://github.com/` to the fake is 
 to its own git: a session's git environment is the daemon's (`GIT_CONFIG_*` is not inherited), so the
 rewrite the daemon's own git has through `ci/local-fakes.yaml` does not reach it. The helper, the
 token handed per task and the push itself are the product's. #2255: the project's git author is set first, and the session an agent starts over MCP
-(`create_worktree`) must, with its own environment, pass `gh auth status`, give the author, commit and
+(`create_worktree`) must, with its own environment, show `gh auth status` using GH_TOKEN (the fake token is no real one, so gh may call it invalid), give the author, commit and
 push to the fake GitHub with the project's token; the resumed session must pass `gh auth status` and
 give the author too. `crates/micold-daemon`'s
 `task_tokens_git` test runs the same push with a task's environment on any machine. Without a
