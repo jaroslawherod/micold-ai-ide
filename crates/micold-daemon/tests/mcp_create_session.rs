@@ -1403,11 +1403,16 @@ mod project_token {
         /// The orchestrator's `location` order for worktree `dir`: the project's token (`None`: the
         /// project has none mapped), as a create or a prompt from the web client holds it.
         fn hold_token(&self, dir: &str, token: Option<&str>) -> TaskId {
+            self.hold_token_of(dir, "remote:github.com/o/r", token)
+        }
+
+        /// [`Self::hold_token`] for a task of `project`.
+        fn hold_token_of(&self, dir: &str, project: &str, token: Option<&str>) -> TaskId {
             let task = TaskId::for_location(&format!("p#{dir}"));
             let handed = token.map(|v| HandedToken::new("probe", SecretToken::new(v)));
             let cwd = location_cwd(self.project.path(), dir);
             self.state
-                .begin_location_task(99, &task, "github.com/o/r", handed.as_ref(), &[], &[], &cwd)
+                .begin_location_task(99, &task, project, handed.as_ref(), &[], &[], &cwd)
                 .unwrap();
             task
         }
@@ -1504,23 +1509,23 @@ mod project_token {
         );
     }
 
-    /// A project with no token mapped is refused with a message that names it and says to map
-    /// one, not with `gh`'s "not signed in".
+    /// Review A F4: a location whose project has no token mapped reads with the daemon's own
+    /// `gh`, as before the fix; signed out, as on an orchestrator's daemon, the message names the
+    /// project and says to map a token.
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-    async fn an_issue_read_for_a_project_with_no_token_names_the_project() {
+    async fn an_issue_read_with_no_project_token_falls_back_to_the_daemons_gh() {
         let _guard = ENV.lock().await;
         let s = Sandbox::new().await;
         let (_repos, fake) = on_fake_github(&s);
+        let asked = signed_out_gh(&s);
         s.hold_token("caller", None);
         let row = s
             .call("create_worktree", json!({"github_issue": 7, "type": "fix"}))
             .await;
         assert_eq!(row["isError"], json!(true), "{row}");
-        let message = row["structuredContent"]["error"]["message"]
-            .as_str()
-            .unwrap_or_default();
+        assert!(asked.exists(), "the daemon's own gh was not asked: {row}");
         assert!(
-            message.contains("no GitHub token is mapped to project github.com/o/r"),
+            error_message(&row).contains(&format!("for project {}; map a token", identity(&s))),
             "{row}"
         );
         assert!(
@@ -1528,12 +1533,69 @@ mod project_token {
             "GitHub was asked without a token"
         );
     }
+
+    /// Review A F6: the token of a project that is not on github.com never goes to GitHub's API.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn the_token_of_a_project_off_github_com_is_not_sent_to_github() {
+        let _guard = ENV.lock().await;
+        let s = Sandbox::new().await;
+        let (_repos, fake) = on_fake_github(&s);
+        let _asked = signed_out_gh(&s);
+        s.hold_token_of(
+            "caller",
+            "remote:ghe.example.com/o/r",
+            Some("fake-good-ghe"),
+        );
+        let row = s
+            .call("create_worktree", json!({"github_issue": 7, "type": "fix"}))
+            .await;
+        assert!(
+            fake.requests()
+                .iter()
+                .all(|r| r.authorization != "Bearer fake-good-ghe"),
+            "the GHE token went to GitHub: {row}"
+        );
+    }
 }
 
-/// BUG-2222: an orchestrator's daemon has no GitHub sign-in of its own, so a caller whose location
-/// holds no token is told to map one to the project, not that `gh` is missing or signed out.
+/// A signed-out `gh` as the daemon's own, as on an orchestrator's daemon since #2126 M6; the path
+/// returned exists once it was run.
+fn signed_out_gh(s: &Sandbox) -> PathBuf {
+    let asked = s.bin.path().join("gh.asked");
+    let gh = s.bin.path().join("gh");
+    std::fs::write(
+        &gh,
+        format!(
+            "#!/bin/sh\ntouch '{}'\necho 'To get started with GitHub CLI, please run:  gh auth login' >&2\nexit 4\n",
+            asked.display()
+        ),
+    )
+    .unwrap();
+    let mut mode = std::fs::metadata(&gh).unwrap().permissions();
+    std::os::unix::fs::PermissionsExt::set_mode(&mut mode, 0o755);
+    std::fs::set_permissions(&gh, mode).unwrap();
+    asked
+}
+
+/// The error message of a tool call's reply, empty when it has none.
+fn error_message(row: &serde_json::Value) -> &str {
+    row["structuredContent"]["error"]["message"]
+        .as_str()
+        .unwrap_or_default()
+}
+
+/// The identity of the sandbox's project.
+fn identity(s: &Sandbox) -> String {
+    s.state.catalog_snapshot().projects[0]
+        .identity
+        .as_str()
+        .to_owned()
+}
+
+/// Review A F10 (BUG-2222): a caller whose location holds no task was handed no token to miss, so
+/// even on an orchestrator's daemon it gets `gh`'s own words.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn an_orchestrators_daemon_with_no_token_for_the_caller_names_the_project() {
+async fn a_linked_daemon_keeps_gh_s_own_message_for_a_caller_with_no_task() {
     let _guard = ENV.lock().await;
     let s = Sandbox::new().await;
     git(
@@ -1545,16 +1607,7 @@ async fn an_orchestrators_daemon_with_no_token_for_the_caller_names_the_project(
             "https://github.com/octo/repo.git",
         ],
     );
-    // The daemon's own `gh`, signed out as on an orchestrator's daemon since #2126 M6.
-    let gh = s.bin.path().join("gh");
-    std::fs::write(
-        &gh,
-        "#!/bin/sh\necho 'To get started with GitHub CLI, please run:  gh auth login' >&2\nexit 4\n",
-    )
-    .unwrap();
-    let mut mode = std::fs::metadata(&gh).unwrap().permissions();
-    std::os::unix::fs::PermissionsExt::set_mode(&mut mode, 0o755);
-    std::fs::set_permissions(&gh, mode).unwrap();
+    signed_out_gh(&s);
     let text = "schema = 1\n[daemon]\nname = \"d\"\nkind = \"host\"\n\n[orchestrator_link]\nenabled = true\n";
     let config = micold_core::daemon_config::parse(text, "test.toml").expect("a valid config");
     s.state
@@ -1569,15 +1622,7 @@ async fn an_orchestrators_daemon_with_no_token_for_the_caller_names_the_project(
     let row = s
         .call("create_worktree", json!({"github_issue": 7, "type": "fix"}))
         .await;
-    let message = row["structuredContent"]["error"]["message"]
-        .as_str()
-        .unwrap_or_default();
-    let identity = s.state.catalog_snapshot().projects[0]
-        .identity
-        .as_str()
-        .to_owned();
-    assert!(
-        message.contains(&format!("for project {identity}; map a token")),
-        "{row}"
-    );
+    let message = error_message(&row);
+    assert!(message.contains("gh auth login"), "{row}");
+    assert!(!message.contains("no GitHub token reached"), "{row}");
 }

@@ -11958,6 +11958,81 @@ mod location_wait_tests {
         assert_eq!(state.task_at(&from), Some(task));
     }
 
+    /// Review A F1 (BUG-2222): the sessions already in a location keep the socket of the shared
+    /// task a takeover replaced, so it lives until that location is vacant too.
+    #[test]
+    fn a_taken_over_shared_task_lives_while_its_location_is_used() {
+        let store = tempfile::tempdir().unwrap();
+        let (state, from, task) = waiting(store.path(), 7);
+        let cwd = store.path().join("agents");
+        state.share_location_task(&from, &cwd);
+        let own = TaskId::for_location("p#agents");
+        state
+            .begin_location_task(8, &own, "github.com/o/r", None, &[], &[], &cwd)
+            .unwrap();
+        state.location_create_settled(7, &from);
+        assert!(
+            state.task_tokens().holds(&task),
+            "ended under the sessions that use its socket"
+        );
+        state.location_create_settled(AGENT_CLIENT, &cwd);
+        state.location_create_settled(8, &cwd);
+        assert!(!state.task_tokens().holds(&task), "outlived its locations");
+        assert!(!state.task_tokens().holds(&own));
+    }
+
+    /// Review A F2 (BUG-2222): only a shared task gives way to a location's own order; another
+    /// location's task held there keeps it, and the order is refused as before.
+    #[test]
+    fn a_location_order_does_not_take_over_a_task_that_is_not_shared() {
+        let store = tempfile::tempdir().unwrap();
+        let (state, cwd, task) = waiting(store.path(), 7);
+        let other = TaskId::for_location("p#other");
+        let begun = state.begin_location_task(8, &other, "github.com/o/r", None, &[], &[], &cwd);
+        assert_eq!(
+            begun.map_err(|e| e.kind()),
+            Err(std::io::ErrorKind::AlreadyExists)
+        );
+        assert_eq!(state.task_at(&cwd), Some(task));
+        assert!(
+            !state.task_tokens().holds(&other),
+            "the refused task is held"
+        );
+    }
+
+    /// Review A F3 (BUG-2222): two agent starts in one location each keep it until their own is
+    /// done: the first to finish does not end the other's wait.
+    #[test]
+    fn each_agent_start_in_a_location_keeps_its_own_wait() {
+        let store = tempfile::tempdir().unwrap();
+        let (state, from, task) = waiting(store.path(), 7);
+        let cwd = store.path().join("agents");
+        state.share_location_task(&from, &cwd);
+        state.share_location_task(&from, &cwd);
+        state.location_create_settled(AGENT_CLIENT, &cwd);
+        state.location_create_settled(7, &from);
+        assert_eq!(
+            state.task_at(&cwd),
+            Some(task),
+            "the other start lost its wait"
+        );
+    }
+
+    /// Review A F5 (BUG-2222): an agent's start may run past `LOCATION_WAIT` (a clone, the setup
+    /// hooks); its wait lasts until the start is done, not until the deadline of a client's.
+    #[test]
+    fn an_agent_start_keeps_its_wait_past_a_clients_deadline() {
+        let store = tempfile::tempdir().unwrap();
+        let (state, from, task) = waiting(store.path(), 7);
+        let cwd = store.path().join("agents");
+        state.share_location_task(&from, &cwd);
+        state.expire_location_waits_at(
+            Instant::now() + LOCATION_WAIT + std::time::Duration::from_secs(1),
+        );
+        assert_eq!(state.task_at(&from), None, "the client's wait outlived it");
+        assert_eq!(state.task_at(&cwd), Some(task), "expired under the start");
+    }
+
     /// Review A F1 (#2175 M17): a location order with no token (it carries only upstream
     /// credentials) must not point the sessions' git at a task socket that reports a missing
     /// token: the user's own git credentials keep applying, as before the order was sent.

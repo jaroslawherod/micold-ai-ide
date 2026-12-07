@@ -36,7 +36,10 @@ case "$*" in
   # agent); STUB_MCP_* replace the tool's reply, the fake GitHub's log and the session's credentials.
   *"grep -h -F 's2.json'"*) echo /data/mcp/s2.json ;;
   *"-- node -e"*) printf '%s' "${STUB_MCP_REPLY-$MCP_REPLY}" ;;
-  *"get --raw"*"/__requests") printf '%s\n' "${STUB_MCP_REQUESTS-$MCP_REQUESTS}" ;;
+  # The fake GitHub's log before the MCP call (STUB_MCP_REQUESTS_BEFORE, none by default), then after.
+  *"get --raw"*"/__requests")
+    if [ -e "$STUB_LOG.requests" ]; then printf '%s\n' "${STUB_MCP_REQUESTS-$MCP_REQUESTS}"
+    else : >"$STUB_LOG.requests"; printf '%s\n' "${STUB_MCP_REQUESTS_BEFORE-[]}"; fi ;;
   *"-- bash -c"*MICOLD_*) printf 'gh=%s\ngit=%s\n' "${STUB_MCP_GH-$T}" "${STUB_MCP_GIT-$T}" ;;
   *" claude --version"*) [ -z "${STUB_NO_CLAUDE:-}" ] && echo "2.1.337 (Claude Code)" || { echo 'exec: "claude": executable file not found in $PATH' >&2; exit 1; } ;;
   *'HOME is not set'*) [ -z "${STUB_RO_HOME:-}" ] || { echo "touch: Read-only file system" >&2; exit 1; } ;;
@@ -137,14 +140,14 @@ flow() {
   p="$(port)"
   local scenario=(STUB_HEAD="$GOOD_HEAD" STUB_PUSHES="$GOOD_PUSH" STUB_REAL_TEXT="$REAL" "$@")
   env "${scenario[@]}" node "$tmp/api.mjs" "$p" >/dev/null 2>&1 & pids+=($!); sleep 0.5
-  : >"$tmp/log"
+  : >"$tmp/log"; rm -f "$tmp/log.requests"
   if env PATH="$tmp/bin:$PATH" STUB_LOG="$tmp/log" "${scenario[@]}" \
       MICOLD_LOCAL_API_PORT="$p" MICOLD_PROBE_TIMEOUT=3 MICOLD_PROBE_STOP_AFTER=push "$PROBE" >"$tmp/o" 2>&1; then
     [ "$want" = ok ] && pass "$name" || fail "$name: passed, wanted: $want"
   elif [ "$want" != ok ] && grep -qF -- "$want" "$tmp/o"; then pass "$name"
   else fail "$name: $(tail -n 3 "$tmp/o")"; fi
 }
-run() { env PATH="$tmp/bin:$PATH" STUB_LOG="$tmp/log" "$@" "$PROBE" >"$tmp/o" 2>&1; }
+run() { rm -f "$tmp/log.requests"; env PATH="$tmp/bin:$PATH" STUB_LOG="$tmp/log" "$@" "$PROBE" >"$tmp/o" 2>&1; }
 
 : >"$tmp/log"
 if run STUB_NO_CLAUDE=1; then fail "passed without Claude Code"
@@ -172,6 +175,7 @@ flow "fails when the resumed session's git gets no credential (BUG-2222)" "after
 flow "fails when an agent's MCP create_worktree fails (BUG-2222)" "the MCP create_worktree failed" STUB_MCP_REPLY='{"jsonrpc":"2.0","id":1,"result":{"isError":true,"structuredContent":{"error":{"message":"Couldn'"'"'t read issues: you'"'"'re not signed in to GitHub"}}}}'
 flow "fails when the worktree is not named from issue #7 (BUG-2222)" "the worktree from issue #7 is on" STUB_MCP_REPLY='{"jsonrpc":"2.0","id":1,"result":{"isError":false,"structuredContent":{"branch":"fix/7","directory":"fix-7"}}}'
 flow "fails when the issue was not read with the project's token (BUG-2222)" "the issue was not read from GitHub with the project's token" STUB_MCP_REQUESTS='[{"method":"POST","path":"/graphql","authorization":""}]'
+flow "fails when only a read before the MCP call carried the token (BUG-2222)" "the issue was not read from GitHub with the project's token" STUB_MCP_REQUESTS_BEFORE='[{"method":"POST","path":"/graphql","authorization":"Bearer fake-good-probe-push-token"}]' STUB_MCP_REQUESTS='[{"method":"POST","path":"/graphql","authorization":"Bearer fake-good-probe-push-token"}]'
 flow "fails when an agent-made session's gh is not authenticated (BUG-2222)" "in a session an agent started over MCP, the session's gh is not authenticated" STUB_MCP_GH="no oauth token found for github.com"
 flow "fails when an agent-made session's git gets no credential (BUG-2222)" "in a session an agent started over MCP, the session's git credential is not the project's token" STUB_MCP_GIT=
 grep -q "daemon-0 -- sh -eu -c kill 1" "$tmp/log" && pass "restarts daemon-0 before prompting again (BUG-2216)" || fail "restart: $(cat "$tmp/log")"
