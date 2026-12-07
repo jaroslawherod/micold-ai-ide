@@ -23,7 +23,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T006, T006a, T007, T008 | full | daemon image carries jq python3 mise uptime; shared session tool list smoke- and drift-tested | | pending |
+| M1 | T001–T006, T006a, T007, T008 | full | daemon image carries jq python3 mise uptime; shared session tool list smoke- and drift-tested | | implemented locally (cfd4e378c), reviews A/B pending |
 | M2 | T009, T009a, T009b, T010–T012 | full | preflight names every missing tool once | | pending |
 
 ## Decisions
