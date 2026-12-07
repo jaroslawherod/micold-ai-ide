@@ -16,33 +16,31 @@ a running `ssh-agent`, `~/.git-credentials` and `GH_TOKEN`, with a saved profile
 `ssh_agent` and `git_credentials`, and asserts that `docker inspect` and a `grep -r` of the
 container's `/`, `$HOME` and `env` find none of them, and that `/run/micold/git` is a tmpfs.
 
-## Part C — against the fake GitHub (#1147, 2026-12-07)
+## Part C — superseded (#1147, 2026-12-07)
 
-Part C was a manual check with a real fine-grained PAT. It now runs against the fake GitHub of the
-kind e2e stack (`micold-fake-github`, #2115, #2199), no real PAT and no network GitHub. The model it
-checks is today's (#2126): the orchestrator owns the GitHub tokens, a project maps to one, and a
-session's task holds that token in memory (the `Authorization` the fake sees is the proof). The fake
-models a fine-grained token that selects one repository: a token named `fake-good-only-<owner>.<repo>`
-opens that repository for git and no other (unit tests in `crates/micold-e2e/src/fake_github.rs`).
-
-Run: `scripts/e2e-kind.sh` (CI job `kube-e2e`), suite `tokens`, test
-`tokens::scoped::a_repository_scoped_token_works_for_its_repository_only`
-(`crates/micold-e2e/tests/tokens/scoped.rs`). It skips where kind is missing.
+Part C was a manual check with a real fine-grained PAT, against the per-daemon token and the desktop
+client's settings. Both are gone: the desktop client was removed (#1959) and GitHub tokens moved to
+the orchestrator, which maps one to each project and hands a session's task that token in memory
+only (#2126). #1147 was closed as superseded (jaro, 2026-12-07): no new test, each step either maps
+to an existing automated test of today's model or is dropped. The fake GitHub (`micold-fake-github`,
+#2115, #2199) scopes nothing by repository: any `fake-good*` token opens every repository on it, so
+"another repository is refused" is covered per project (a task holds only its own project's token),
+not per fine-grained token.
 
 | Step | Result | Covered by |
 |---|---|---|
-| 1 | DONE (fake) | the token `fake-good-only-scoped.mine`, scoped to `scoped/mine` by the fake |
-| 2 | DROPPED | the desktop client's paste form and its checks (classic `ghp_` refusal, wrong repository, no expiry, FR-009) were removed with the desktop client (#1959); tokens are added in the web client and the orchestrator stores them (`add_github_token`, #2126), which the test does |
-| 3 | DROPPED | real-GitHub API facts (expiry header, `permissions.push`, the 404 for an unselected repository, the reach listing): the fake does not model them and the product no longer checks them |
-| 4 | DONE (fake) | `scoped.rs`: the project `scoped/mine` is cloned with the scoped token (a private repository: the clone proves the token) and a terminal session is started. The status line *Git credential for ..., expires on ...* is gone with the per-daemon token |
-| 5 | DONE (fake) | `scoped.rs`: commit, `git push` and `git pull` over HTTPS succeed; the fake's `/__pushes` records the push with the scoped token. No token in the terminal's environment: `tokens::b_flow` (SC-003 scan of every process's argv and environment) |
-| 6 | DONE (fake) | `scoped.rs`: `git ls-remote` of the private `scoped/other` (it exists on the fake) is refused with the scoped token (US2-2) |
-| 7 | PARTLY DONE | the token file in the container is gone (the task holds the token in memory behind a socket: #2126 M5b); that only the scoped repository opens with the token is step 6. The `/hooks` 403 (SC-003) is a real-GitHub fact: DROPPED |
-| 8 | DONE (fake), reworded | `scoped.rs`: after `remove_github_token` the same terminal's push fails and git prints `micold: no GitHub token for this task: the GitHub token scoped-token was removed; work for ... cannot use it`; the fake records no second push. The old *No git credential* status line and the re-paste are gone; a replaced token reaching running work is `tokens::flow` / `ws_clone_token` (#2126 FR-010) |
-| 9 | DROPPED | the removal notice for a daemon saved with *SSH agent* ticked: `micold-core` `daemons.rs` still carries the text, but nothing in the web client (`apps/`, `packages/`) shows it, so no user sees it; core `daemons_migration` covers the migration |
-| 10 | DROPPED | expiry warnings and the expiry of the token: the fake models no expiry and the product no longer reads one |
-| 11 | COVERED | the kind cluster is the stack steps 4 to 8 run on |
-| 12 | DROPPED | the paste form's help text: the form was removed (#1959) |
+| 1 | DROPPED | making a real fine-grained PAT |
+| 2 | DROPPED | the desktop paste form and its checks (classic `ghp_` refusal, wrong repository, no expiry, FR-009) went with the desktop client (#1959); tokens are added through the orchestrator (`add_github_token`) |
+| 3 | DROPPED | real-GitHub API facts (expiry header, `permissions.push`, 404 for an unselected repository, reach listing): not modelled by the fake |
+| 4 | COVERED (fake) | kind `tokens::b_flow` `each_project_clones_fetches_and_works_with_its_own_token`: each project clones and fetches with its own token, seen in the fake's log. The *Git credential for …, expires on …* status line is gone with the per-daemon token |
+| 5 | COVERED (fake) | daemon `orchestrator::task_tokens_git` `a_task_pushes_a_branch_with_its_projects_token_and_a_tokenless_one_cannot` (real `git` push through the credential helper to the fake); no token in any environment or argv: `no_process_environment_or_argument_list_holds_a_token_value` and kind `tokens::b_flow` (process scan) |
+| 6 | COVERED per project (fake) | daemon `task_tokens_git` `two_projects_on_one_daemon_each_use_their_own_token`, `a_project_without_a_token_fails_naming_the_project_and_sends_nothing` |
+| 7 | DROPPED | no token file in the container any more (memory-only behind a task socket, #2126 M5b; `a_finished_task_leaves_no_readable_copy`); the `/hooks` 403 is a real-GitHub fact |
+| 8 | COVERED (fake), reworded | daemon `task_tokens_git` `an_update_and_a_revoke_take_effect_on_the_next_git_command`; kind `tokens::relay` (a removed credential is refused by name, FR-010). The old *No git credential* line is gone |
+| 9 | DROPPED | the *SSH agent* removal notice: `micold-core` `daemons.rs` keeps the text, but the web client shows it nowhere |
+| 10 | DROPPED | token expiry: neither the fake nor the product reads one |
+| 11 | COVERED | steps 4, 6 and 8 run on the kind cluster (`scripts/e2e-kind.sh`, CI job `kube-e2e`) |
+| 12 | DROPPED | the paste form's help text went with the form (#1959) |
 
 **Retired (#1530, 2026-11-05):** the grant/revoke wire messages (`ClientMsg::GitCredentialGrant`,
 `ClientMsg::GitCredentialRevoke`) and the daemon's `sandbox_real_scoped_token` real-runtime test

@@ -14,5 +14,4 @@ mod mcp_structured;
 mod migration;
 mod pairs;
 mod relay;
-mod scoped;
 mod support;

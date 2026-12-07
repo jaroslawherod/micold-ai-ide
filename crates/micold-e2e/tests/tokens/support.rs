@@ -132,21 +132,11 @@ impl Api {
     }
 
     pub fn fake_requests(&self) -> Result<Vec<Value>, String> {
-        self.fake_json("/__requests")
-    }
-
-    /// The pushes the fake accepted (`GET /__pushes`: repo, ref, commit and the token used),
-    /// oldest first (#2199).
-    pub fn fake_pushes(&self) -> Vec<Value> {
-        self.fake_json("/__pushes").expect("the fake's pushes")
-    }
-
-    fn fake_json(&self, path: &str) -> Result<Vec<Value>, String> {
         let forward = self
             .cluster
             .port_forward(FAKE_TARGET, FAKE_PORT)
             .map_err(|e| e.to_string())?;
-        let (status, body) = http_get(forward.addr, path).map_err(|e| e.to_string())?;
+        let (status, body) = http_get(forward.addr, "/__requests").map_err(|e| e.to_string())?;
         if status != 200 {
             return Err(format!("status {status}"));
         }
