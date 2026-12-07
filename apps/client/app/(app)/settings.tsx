@@ -5,6 +5,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import type { SessionId } from "@micold/protocol";
+import { useSessionHistory } from "../../src/features/navigation/history";
 import { QuickSwitcher } from "../../src/features/navigation/QuickSwitcher";
 import { SettingsPage, sectionOf, type SettingsSectionId } from "../../src/features/settings/SettingsPage";
 import { NewSessionDialog } from "../../src/features/session/NewSessionDialog";
@@ -61,26 +62,28 @@ function SettingsRoute() {
   const online = useSnapshot((s) => s.snapshot)?.daemons.some((d) => d.status === "online") ?? false;
   const [newSession, setNewSession] = useState(false);
   const picked = usePickedWorktree((s) => s.location);
-  const [modalOpen, setModalOpen] = useState(false);
+  // The phone's modal drawer is a history entry, as on the home screen: the browser's Back closes it.
+  const history = useSessionHistory("/settings");
   // A modal drawer left open by widening the window gives way to the standard one.
   useEffect(() => {
-    if (wide) setModalOpen(false);
-  }, [wide]);
+    if (wide && history.drawer) history.closeDrawer();
+  }, [wide, history.drawer, history.closeDrawer]);
   const drawer = useShellDrawer({
     onList: false,
     open: undefined,
     view: "settings",
     online,
     onNewSession: () => {
-      setModalOpen(false);
+      // From the modal drawer, the dialog replaces the drawer's entry only by closing it first.
+      if (history.drawer) history.closeDrawer();
       setNewSession(true);
     },
     onOverview: () => router.push({ pathname: "/", params: {} } as never),
     onOpenSession: openSession,
     onOpenChanges: (row) => router.push({ pathname: "/", params: { changes: row.location.id } } as never),
-    modalOpen: modalOpen && !wide,
-    onModalOpen: () => setModalOpen(true),
-    onModalClose: () => setModalOpen(false),
+    modalOpen: history.drawer && !wide,
+    onModalOpen: history.openDrawer,
+    onModalClose: history.closeDrawer,
   });
   return (
     <>

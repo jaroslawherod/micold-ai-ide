@@ -32,4 +32,31 @@ test.describe("at 390 px", () => {
     await expect(page.getByTestId("session-header")).toBeVisible();
     expect(new URL(page.url()).searchParams.get("session")).toBeTruthy();
   });
+
+  test("the browser's Back closes the modal drawer and stays on Settings", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await signIn(page);
+    await page.getByTestId("settings-open").click();
+    await expect(page.getByTestId("settings-page")).toBeVisible();
+    await page.getByTestId("nav-toggle").click();
+    await expect(page.getByTestId("modal-drawer")).toBeVisible();
+    await page.goBack();
+    await expect(page.getByTestId("modal-drawer")).toBeHidden();
+    await expect(page.getByTestId("settings-page")).toBeVisible();
+    expect(new URL(page.url()).pathname).toBe("/settings");
+  });
+});
+
+test("New session from the Settings drawer opens on the picked worktree", async ({ page }) => {
+  await signIn(page);
+  await page.getByTestId("settings-open").click();
+  await expect(page.getByTestId("settings-page")).toBeVisible();
+  // The last worktree is never the dialog's default choice.
+  const row = page.getByTestId("sidebar").getByTestId("location-row").last();
+  const name = ((await row.getAttribute("aria-label")) ?? "").split(",")[0]!;
+  await row.click();
+  await expect(row).toHaveAttribute("aria-selected", "true");
+  await page.getByTestId("new-session-fab").first().click();
+  const dialog = page.getByTestId("new-session-dialog");
+  await expect(dialog.getByRole("radio", { name: ` / ${name}`, checked: true })).toBeVisible();
 });

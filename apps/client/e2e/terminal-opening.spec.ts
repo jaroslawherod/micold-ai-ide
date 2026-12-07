@@ -36,4 +36,7 @@ test("a terminal that fails to open shows the failure and that the typed input w
   await expect(page.getByTestId("terminal-input-unsent")).toHaveText("Input typed while the terminal was opening was not sent.");
   await expect(page.getByTestId("terminal-placeholder")).toBeVisible();
   await expect(page.locator(".xterm:visible .xterm-rows")).not.toContainText("lost");
+  // The refused terminal takes no more input: typing says it is not sent, and nothing is held.
+  await page.keyboard.type("more");
+  await expect(page.getByTestId("terminal-input-refused")).toBeVisible();
 });

@@ -365,5 +365,39 @@ describe("pasteBytes", () => {
       expect(sent.map((s) => s.data)).toEqual(["ok"]);
       expect(screen.getByTestId("terminal-input-unsent")).toBeTruthy();
     });
+
+    it("takes no more input after a refused open: typing then says it is not sent", async () => {
+      const { sent, send } = await mount();
+      await send({ type: "refused", reason: "busy" });
+      await act(async () => mockTerm.dataCb("x"));
+      expect(sent).toEqual([]);
+      expect(screen.getByTestId("terminal-input-refused")).toBeTruthy();
+    });
+
+    it("drops input held for an open that was hidden: showing it again sends none of it", async () => {
+      mockTerm.written = [];
+      const mock = createMockApi();
+      let emit: (e: TerminalEvent) => void = () => undefined;
+      const sent: string[] = [];
+      mock.api.orchestrator.openTerminal = () => ({
+        write: (data) => sent.push(String.fromCharCode(...data)),
+        resize: jest.fn(),
+        close: jest.fn(),
+        onOutput: (cb) => {
+          emit = cb;
+          return () => undefined;
+        },
+      });
+      const view = (active: boolean) => <TerminalView daemon={daemonId("d1")} sessionId={"s9" as never} active={active} />;
+      const rendered = renderWithApi(view(true), mock);
+      await rendered.view;
+      await act(async () => mockTerm.dataCb("old"));
+      await act(async () => rendered.rerender(view(false)));
+      expect(screen.getByTestId("terminal-input-unsent", { includeHiddenElements: true })).toBeTruthy();
+      await act(async () => rendered.rerender(view(true)));
+      await act(async () => emit(opened));
+      expect(sent).toEqual([]);
+      expect(screen.queryByTestId("terminal-input-unsent")).toBeNull();
+    });
   });
 });

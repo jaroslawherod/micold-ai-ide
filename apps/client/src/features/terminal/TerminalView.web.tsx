@@ -171,11 +171,11 @@ export function TerminalView({ daemon, sessionId, active = true, daemonStatus = 
         if (event.type === "refused") {
           // A closed terminal is not a busy daemon: say what happened and how to get it back.
           setRefusal(event.reason === "busy" ? "terminal.busy" : refusalMessage(event.reason));
+          // The open failed, or the orchestrator closed a terminal whose input it could not pass on
+          // (M3e): take no more input, so none reaches the process past the lost one, and drop what was
+          // held with a note. Showing it again reopens it from where it was.
           if (state.connection === "opening") settle(true);
-          // The orchestrator closed a terminal whose input it could not pass on (M3e): take no
-          // more input, so none reaches the process past the lost one; showing it again reopens
-          // it from where it was.
-          if (event.reason === "busy" && state.connection === "live") {
+          if (state.connection === "opening" || (event.reason === "busy" && state.connection === "live")) {
             off();
             off = () => undefined;
             handle?.close();
@@ -216,6 +216,8 @@ export function TerminalView({ daemon, sessionId, active = true, daemonStatus = 
         handle?.close();
         handle = null;
         if (state.connection !== "ended") state = { ...state, connection: "disconnected" };
+        // Keys held for the open that was abandoned are not sent when it is shown again.
+        settle(true);
         return;
       }
       if (focusRef.current) term.focus();
@@ -292,6 +294,7 @@ export function TerminalView({ daemon, sessionId, active = true, daemonStatus = 
       handle?.close();
       // Detached, not disposed: the registry keeps the terminal, and a returning view resumes from `next`.
       if (state.connection !== "ended") state = { ...state, connection: "disconnected" };
+      settle(true);
       entry.state = state;
     };
   }, [orchestrator, daemon, sessionId]);
@@ -337,7 +340,7 @@ export function TerminalView({ daemon, sessionId, active = true, daemonStatus = 
           {note}
         </Text>
       ) : null}
-      {inputRefused && status.kind === "reconnecting" ? (
+      {inputRefused && (status.kind === "reconnecting" || refusal) ? (
         <Text testID="terminal-input-refused" accessibilityRole="alert" variant="bodySmall" style={{ color: theme.colors.error }}>
           {t("terminal.inputRefused")}
         </Text>
