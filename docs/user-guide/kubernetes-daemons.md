@@ -37,7 +37,11 @@ start](#when-it-does-not-start)). A private image needs **the registry credentia
 
 The daemon image of the orchestrator's chart (`Dockerfile.orchestrator`, `--target daemon`) is not the
 basic image: it runs the daemon itself and holds the programs the daemon starts by name, `git` and
-`gh`. A smoke test checks that: `scripts/image-smoke.sh` runs `--version` for every program listed in
+`gh`, and the tools the autopilot's scripts call in a session: `jq`, `python3`, `uptime` and `mise`.
+`cargo` is not in the image: `mise` installs the Rust toolchain the first time a session runs
+`mise run` (that needs network access).
+
+A smoke test checks the image: `scripts/image-smoke.sh` runs `--version` for every program listed in
 `scripts/image-binaries.list` inside the image and fails naming the one that is missing, so an image
 without `gh` is caught when it is built and not when someone lists issues. If you build your own
 daemon image, run the same script against it.
