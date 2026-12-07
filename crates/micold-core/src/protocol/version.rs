@@ -336,10 +336,10 @@
 /// And 107 → 108 for #2206's Auto permission mode: `PermissionMode::Auto` (a fifth variant, index 4,
 /// the four others unchanged) and `SessionSummary.auto_unavailable`; an `Auto` goes only to a
 /// daemon announcing `permission-auto/1` (`MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
-/// And 108 → 109 for #2126's Jira settings in the registry: `WorkOrder.jira` and
-/// `ClientMsg::MigrationStart.format` (migration step 2, format 2), sent only to a daemon announcing
-/// `migration/2`; an older daemon reads an absent `format` as step 1 and an absent `jira` as none
-/// (`MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
+/// And 108 → 109 for #2126's Jira settings in the registry: `WorkOrder.jira`, on every order (an
+/// older daemon ignores the field and keeps its own settings), and `ClientMsg::MigrationStart.format`
+/// (migration step 2, format 2), sent only to a daemon announcing `migration/2`; an older daemon
+/// reads an absent `format` as step 1 (`MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
 pub const PROTOCOL_VERSION: u32 = 109;
 
 /// The oldest peer version the orchestrator still links (#2126, research D13): it accepts an

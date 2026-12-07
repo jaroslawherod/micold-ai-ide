@@ -15,8 +15,22 @@
 - **Step 2 runs right after step 1** in `migrate` with a daemon that announced `migration/2`, under its
   own marker `migration-2.pending` and record `migration-2.confirmed`; the request is
   `MigrationStart { format: Some(2) }` (absent = step 1, so an M6/M7 orchestrator is unchanged). The
-  upload carries no token. The orchestrator stores a project's Jira settings only when it holds none
-  (an earlier import, another daemon or a user's edit wins): the same rule as the token mapping.
+  upload carries no token. As amended by review round 1 (A F2, F3, F9): step 2 imports Jira settings
+  only, into entries that still place the uploaded path on that daemon (no entry, placement, URL or
+  branch is added, so what the user removed after step 1 stays removed), and fills each part
+  (connection, base URL) only where the entry lacks it, so a daemon with only a base URL no longer
+  keeps a later daemon's connection out. The trade-off: a part a user cleared is filled by a daemon
+  that migrates later. A step 1 upload with Jira settings, a step 2 upload with a token and an
+  unknown format are refused (`migration::refusal`); the daemon refuses an unknown format too
+  (`migration_files::start_step`, A F5).
+- **The client saves Jira settings only when the user changed one of their fields** (review A F1):
+  stored settings, `{}` included, make every placement daemon replace its own on the next order, so
+  saving an unrelated field must not store them. `{}` stays an explicit "remove on every daemon".
+- **An order's Jira settings are applied after its own checks** (review A F4): for a project the
+  daemon lists, after `worktree_create` (worktree and session orders) or the location checks
+  (location orders), so a refused order leaves none behind.
+- **Review settings dropped from spec.md** (review B F2): FR-023, FR-026, US8, SC-010 and the
+  entities now name the Jira settings only, with a note; for the owner to confirm.
 - **No `get_project` request.** `list_project_registry` rows carry every FR-026 field (`jira` added),
   so the client page reads the list.
 - **The daemon applies an order's Jira settings** to its own settings for the project before the work
@@ -32,7 +46,7 @@
   so their orders are built with `Box::new`.
 - `crates/micold-core/src/work_order.rs` (`WorkOrder.jira`, `CAP_MIGRATION_2`, orchestrator
   capabilities), `crates/micold-core/src/migration.rs` (`FORMAT_2`, `UploadedProject.jira`,
-  `KnownProject.has_jira`, `ProjectImport.jira`), `crates/micold-core/src/client_api/messages.rs`
+  `KnownProject.jira`, `refusal`, `ProjectImport.jira`), `crates/micold-core/src/client_api/messages.rs`
   (`RegistryProject.jira`, `ProjectPatch.jira`), `crates/micold-core/src/protocol/messages.rs`
   (`MigrationStart.format`), `crates/micold-core/src/protocol/version.rs`,
   `crates/micold-core/tests/schema_hash.rs`, `crates/micold-core/tests/protocol_roundtrip.rs` (the bump).

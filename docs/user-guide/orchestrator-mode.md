@@ -192,11 +192,13 @@ once, naming the token and its projects; *Got it* dismisses it in this browser. 
 token file only after the orchestrator confirmed the import; a cut link or a restart retries it, and
 nothing is imported twice. Its `projects.json` stays for now.
 
-Next, the orchestrator takes each of the daemon's projects' Jira settings (the Jira site, project key
-and account email, and the base URL its Jira links use) into the registry, unchanged. A project whose
-Jira settings the registry already holds (from another daemon, or edited by you) keeps them. The Jira
-API token is not moved: it stays on each daemon. The daemon deletes nothing for this step; a cut link
-or a restart retries it, and nothing is imported twice.
+Next, the orchestrator takes each of the daemon's projects' Jira settings (the connection: Jira
+site, project key and account email; and the base URL its Jira links use) into the registry,
+unchanged. Only projects the registry still places on that daemon take them: a project or placement
+you removed is not brought back. A part the registry already holds (from another daemon, or edited
+by you) is kept; a part it lacks is filled from the daemon's. The Jira API token is not moved: it
+stays on each daemon. The daemon deletes nothing for this step; a cut link or a restart retries it,
+and nothing is imported twice.
 
 ### Projects and their tokens
 
@@ -211,16 +213,17 @@ to be connected: the registry, the mappings and the tokens are the orchestrator'
 - **Add a project**: type its identity under *Project identity* and press *Add project*.
 - **Placements**: the daemons that may run the project's work, each with the project's path on it.
   Type a daemon's id and the path, press *Add placement*; *Remove* drops one.
-
 - **Configuration**: under each project, its *Repository URL*, *Default branch*, *Git author name*
   and *Git author email*, and under *Jira* its *Jira site* (`https://<name>.atlassian.net`), *Jira
   project key*, *Jira account email* and *Jira link base URL*, as the registry holds them. Change any
-  of them and press *Save configuration*. Leaving the three Jira connection fields empty removes the
-  connection; an empty base URL removes it too. A value the daemon would not store (a site or base
-  URL that is not `https://`, a project key or email it refuses) is refused and nothing is saved. The
-  daemons get the change with the project's next task (a new worktree or session): the daemon then
-  uses that Jira connection for the project's tickets, with its own stored Jira API token. Saving
-  needs the Owner role; anyone signed in can see the values.
+  of them and press *Save configuration*. The Jira settings are saved only when you changed one of
+  their fields; until then each daemon keeps its own. Leaving the three Jira connection fields empty
+  removes the connection on every daemon of the project; an empty base URL removes it too. A value
+  the daemon would not store (a site or base URL that is not `https://`, a project key or email it
+  refuses) is refused and nothing is saved. The daemons get the change with the project's next task
+  (a new worktree or session): the daemon then uses that Jira connection for the project's tickets,
+  with its own stored Jira API token. Saving needs the Owner role; anyone signed in can see the
+  values.
 - **Environment variables**: under each project, the names of the daemon's variables that its
   sessions and setup scripts also get, besides `PATH`, `HOME`, `LANG` and the other basics. Type a
   name under *Variable name* and press *Add variable*; *Remove* drops one. A name is trimmed and may
@@ -236,8 +239,9 @@ After an upgrade, a daemon that dropped variables it used to pass on lists their
 its row in *Daemons* (names only, never values), with a *Dismiss the notice* button; the orchestrator
 keeps it until you press it, across a restart. The session view shows the names a session received.
 
-The registry, its mappings, allowlists, placements and project configuration are kept in the orchestrator's database and
-survive a restart. A mapping made before this version is in the registry after the upgrade.
+The registry, its mappings, allowlists, placements and project configuration are kept in the
+orchestrator's database and survive a restart. A mapping made before this version is in the
+registry after the upgrade.
 
 ### GitHub reads need no `gh`
 

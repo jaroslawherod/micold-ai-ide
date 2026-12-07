@@ -371,14 +371,48 @@ red against the build with the behaviour switched off:
   waiting for "step 2 is recorded confirmed"), green with it. Log: 0 passed, 4 failed (all four
   tests above), then `--test orchestrator` 47 passed for `ws_migration`, `ws_project_settings`,
   `github_tokens_authz`, `store_migrations`, `project_registry`.
-- Core unit tests (`project_registry::registry_tests` Jira checks, `migration` step 2 import rules,
-  `work_order::every_order_carries_the_projects_jira_settings`), `migration_files` step 2 and
-  `db::projects::jira_of`: written with the code, green on first run (37 core tests passed); no red
-  run recorded.
-- Client: `tests/settings/projectSettings.test.tsx` (jest, 6 tests) written with the editor, green on
-  first run; `e2e/settings-project-config.spec.ts` (Playwright) not run here: the cloud proxy blocks
-  the browser download, CI runs it.
+- Core unit tests, `migration_files` step 2 and `db::projects::jira_of`: written with the code, green
+  on first run; red runs recorded in review round 1 (below, review B F1).
+- Client: `tests/settings/projectSettings.test.tsx` (jest) written with the editor, green on first
+  run; red runs recorded in review round 1 (below). `e2e/settings-project-config.spec.ts`
+  (Playwright) not run here: the cloud proxy blocks the browser download, CI runs it.
 - Kind: `tokens::settings::a_jira_edit_reaches_the_daemon_with_the_next_work_order` (T066) is
   kind-only; it fails where the order carries no Jira settings (`not_connected` stays) and CI's kind
   job is its first run.
 
+### M8 review round 1 (code-review A F1-F9, conformance B F1)
+
+Red runs by switching each M8 behaviour off (review B F1), then restoring it (green):
+
+| Behaviour switched off | Tests red | Green after restore |
+|---|---|---|
+| Client `fieldsOf` ignores the stored Jira settings | jest `projectSettings.test.tsx`: 3 failed, 4 passed (shows what the registry holds; saves an edit ... Jira in one patch; clears ... only when the user cleared them) | 7 passed |
+| Client `patchOf` never sends `jira` | jest: 3 failed, 4 passed (saves an edit ... Jira in one patch; says why a save is refused; clears ... only when the user cleared them) | 7 passed |
+| Core `ProjectJira::check` accepts anything unparsed | `cargo test -p micold-core --lib -- jira project_registry`: 3 failed (`jira_settings_are_checked_and_normalized_by_the_daemons_rules`, `a_daemon_project_without_jira_has_no_settings`, `migration::step_two_imports_each_projects_jira_settings_once`), 50 passed | ok |
+| Core step 2 import stores no Jira (`jira_imports`) | `migration::`: 3 failed (`step_two_imports_each_projects_jira_settings_once`, `step_two_adds_no_entry_and_no_placement`, `step_two_fills_each_missing_part_and_replaces_none`), 7 passed | 10 passed |
+| Core `build_work_order` sets no `jira` | `work_order::`: 1 failed (`every_order_carries_the_projects_jira_settings`), 15 passed | ok |
+| Daemon step 2 upload carries no Jira (`start_settings`) | `migration_files::tests::step_two_uploads_jira_settings_and_deletes_nothing` failed | ok |
+| Daemon `db::projects::jira_of` returns none | `kept_jira_settings_that_do_not_parse_apply_none` failed | ok |
+
+New behaviours for review A's findings, each test written first and red for the stated reason:
+
+- A F1, client saves Jira only when changed: jest `saves no Jira settings when only other fields
+  changed` red (`Expected path: not "jira"`, received `{"baseUrl": null, "connection": null}`) and
+  `clears a blank author, and Jira settings only when the user cleared them` red; 2 failed, 5
+  passed. Green: `patchOf(fields, stored)` omits `jira` when the four Jira fields equal the stored
+  ones; 7 passed, `tsc --noEmit` clean.
+- A F2, F3, F9 (and F5 core side), step 2 imports Jira only, per part, each step its own data:
+  `migration::step_two_adds_no_entry_and_no_placement` (panicked at the one-entry assertion: an
+  unknown project was added), `step_two_fills_each_missing_part_and_replaces_none` (a base-URL-only
+  entry got no connection), `each_step_carries_only_its_own_data` (step 1 Jira not refused); 3
+  failed, 7 passed. Green: `jira_imports` and `refusal`; 10 passed. The orchestrator integration
+  tests `ws_migration::a_cut_in_step_two_resumes_with_no_duplicate` (its seed now runs step 1 first)
+  and `step_two_never_replaces_settings_the_registry_holds` (now: the edited part is kept, the
+  missing connection filled) updated to the amended contract; `--test orchestrator -- ws_migration
+  ws_project_settings`: 12 passed.
+- A F4, a refused order applies no Jira: `one_session_per_worktree::a_refused_work_order_applies_no_jira_settings`
+  red (`order 1 applied Jira`: an order for a path the daemon does not list left a connection).
+  Green: `apply_jira` runs after the order's own checks and only for a listed project; the
+  `work_order` filter: 4 passed.
+- A F5, daemon refuses an unknown migration format: `migration_files::tests::an_unknown_format_is_refused_and_starts_no_step`
+  red (`Ok(MigrationUpload { format: 1, ... })` for format 3). Green: `start_step`; 4 passed.
