@@ -2,12 +2,13 @@
 // what the drawer collapses to on a wide screen, at most 80 px wide, on the drawer's tone, holding in
 // order the icon-only New session FAB, the destinations (an icon over its label) and the expand control.
 import React, { type ReactNode } from "react";
-import { I18nManager, Pressable, StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 import { Icon, Text, useTheme } from "react-native-paper";
 import { useFocusRing } from "../platform/focusRing";
 import type { AppTheme } from "../theme/buildTheme";
 import { spacing } from "../theme/tokens.generated";
 import { IconAction } from "./IconAction";
+import { isRtl } from "../platform/direction";
 
 /** The rail's width, in px (MD3: 80). */
 export const RAIL_WIDTH = 80;
@@ -54,7 +55,7 @@ export function NavigationRail({ label, expandLabel, fab, destinations, onExpand
         <Destination key={d.id} destination={d} />
       ))}
       <View style={{ marginTop: "auto" }}>
-        <IconAction icon={I18nManager.isRTL ? "chevron-double-left" : "chevron-double-right"} label={expandLabel} onPress={onExpand} expanded={false} testID="rail-expand" />
+        <IconAction icon={isRtl() ? "chevron-double-left" : "chevron-double-right"} label={expandLabel} onPress={onExpand} expanded={false} testID="rail-expand" />
       </View>
     </View>
   );

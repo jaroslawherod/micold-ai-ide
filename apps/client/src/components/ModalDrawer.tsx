@@ -4,10 +4,11 @@
 // overlay stack, so Escape closes it, as a press on the scrim does. Open, it takes the keyboard
 // (its first control) and keeps Tab inside; closed, it gives the keyboard back to `returnFocusTo`.
 import React, { useEffect, useRef, type ReactNode, type RefObject } from "react";
-import { Animated, I18nManager, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { Animated, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useTheme } from "react-native-paper";
 import { isTop, push } from "../platform/dialogStack";
 import type { AppTheme } from "../theme/buildTheme";
+import { isRtl } from "../platform/direction";
 
 /** The drawer's width, in px (MD3 modal drawer: 360 at most, short of the window's width). */
 const MODAL_DRAWER_WIDTH = 320;
@@ -85,7 +86,7 @@ export function ModalDrawer({ open, onClose, returnFocusTo, label, children }: M
     return () => run.stop();
   }, [open, slide]);
   if (!open) return null;
-  const from = (I18nManager.isRTL ? 1 : -1) * MODAL_DRAWER_WIDTH;
+  const from = (isRtl() ? 1 : -1) * MODAL_DRAWER_WIDTH;
   return (
     <View style={[StyleSheet.absoluteFill, { zIndex: 1 }]}>
       <Pressable

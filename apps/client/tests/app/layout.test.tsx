@@ -37,6 +37,26 @@ describe("root layout and index", () => {
     expect(screen.getByTestId("slot")).toBeTruthy();
   });
 
+  const dirAbove = () => {
+    type Node = { props: { dir?: string }; parent: Node | null };
+    for (let n = screen.getByTestId("slot") as unknown as Node | null; n; n = n.parent) if (n.props.dir) return n.props.dir;
+    return undefined;
+  };
+
+  it("sets no direction on the tree under an LTR page", async () => {
+    process.env.EXPO_PUBLIC_API_MODE = "mock";
+    await render(<RootLayout />);
+    expect(dirAbove()).toBeUndefined();
+  });
+
+  it("hands dir=rtl to the tree under an RTL page, so start/end styles mirror", async () => {
+    process.env.EXPO_PUBLIC_API_MODE = "mock";
+    const spy = jest.spyOn(require("../../src/platform/direction"), "isRtl").mockReturnValue(true);
+    await render(<RootLayout />);
+    spy.mockRestore();
+    expect(dirAbove()).toBe("rtl");
+  });
+
   it("wraps the protected group's routes in the auth gate", async () => {
     process.env.EXPO_PUBLIC_API_MODE = "mock";
     const { ApiProvider } = require("../../src/api/ApiProvider");
