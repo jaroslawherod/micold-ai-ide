@@ -1131,6 +1131,7 @@ mod tests {
                 None,
                 &[ALLOWED.to_owned()],
                 &[],
+                None,
                 dir.path(),
             )
             .unwrap();

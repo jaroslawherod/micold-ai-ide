@@ -26,7 +26,7 @@ stand_git() {
 #!/bin/sh
 case "$1" in
   ls-remote) [ -z "${LS_ERR:-}" ] || { echo "$LS_ERR" >&2; exit 128; } ;;
-  config) printf '%s' "${EMAIL:-}" ;;
+  config) case "$*" in *user.name*) printf '%s' "${NAME-n}" ;; *) printf '%s' "${EMAIL:-}" ;; esac ;;
   remote) echo "${REMOTE:-https://example.com/o/r.git}" ;;
 esac
 exit 0
@@ -42,7 +42,7 @@ healthy() { # rebuild the bin dir with every tool present
 mkdir -p "$work/sys"
 ln -s "$(command -v grep)" "$work/sys/grep"
 run() { env -i PATH="$work/bin:$work/sys" HOME="$work" EMAIL="${EMAIL-me@x.y}" LS_ERR="${LS_ERR:-}" \
-  REMOTE="${REMOTE:-}" PREFLIGHT_NEED_LSP="${NEED_LSP:-}" "$BASH_BIN" "$SCRIPT" 2>&1 || true; }
+  NAME="${NAME-n}" MICOLD_GIT_IDENTITY_MISSING="${NOTICE:-}" REMOTE="${REMOTE:-}" PREFLIGHT_NEED_LSP="${NEED_LSP:-}" "$BASH_BIN" "$SCRIPT" 2>&1 || true; }
 has() { printf '%s\n' "$out" | grep -qF -- "$1"; }
 
 healthy
@@ -83,5 +83,15 @@ if has PREFLIGHT-OK; then pass "untrusted parent mise config does not fail"; els
 healthy; stand_mise trusted untrusted
 out="$(run_here)"
 if has PREFLIGHT-FAILED && has "mise config is untrusted"; then pass "untrusted repo mise config fails"; else fail "untrusted repo mise config fails" "$out"; fi
+
+
+healthy; out="$(NAME= run)"
+if has "user.name is not set"; then pass "missing git name named"; else fail "missing git name named" "$out"; fi
+
+healthy; out="$(EMAIL= NOTICE='set the project git identity' run)"
+if has "user.email is not set: set the project git identity"; then pass "daemon notice printed with the missing email"; else fail "daemon notice printed with the missing email" "$out"; fi
+
+healthy; out="$(NAME= NOTICE='set the project git identity' run)"
+if has "user.name is not set: set the project git identity"; then pass "daemon notice printed with the missing name"; else fail "daemon notice printed with the missing name" "$out"; fi
 
 [ "$failures" -eq 0 ]

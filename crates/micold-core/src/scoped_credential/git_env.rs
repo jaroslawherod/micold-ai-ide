@@ -50,7 +50,16 @@ const GITHUB_SSH_FORMS: [&str; 2] = ["git@github.com:", "ssh://git@github.com/"]
 /// a fetch of a GitHub SSH remote goes over HTTPS with the task's token, but a push keeps its SSH
 /// URL (`pushInsteadOf` back to itself), so an SSH origin still pushes with the user's own key
 /// (review A F8). An HTTPS remote is untouched and pushes with the token.
-pub fn git_env_for_task(base: &str, daemon: &str, rewrite_ssh: bool) -> BTreeMap<String, String> {
+///
+/// `identity` (the project's git author, 2126 FR-023) is carried as `user.name`/`user.email`, and
+/// `user.useConfigOnly=true` stops git inventing one from the user and host when none resolves
+/// (#2248): the entries are read after every file, so the order's identity beats the shared copy.
+pub fn git_env_for_task(
+    base: &str,
+    daemon: &str,
+    rewrite_ssh: bool,
+    identity: Option<(&str, &str)>,
+) -> BTreeMap<String, String> {
     let mut env = git_env_with_helper_rewriting(base, daemon, rewrite_ssh);
     let mut next: usize = env["GIT_CONFIG_COUNT"].parse().unwrap_or(0);
     // A forge other than GitHub (the kind e2e's fake, `MICOLD_GITHUB_GIT_URL`) is reached for every
@@ -77,7 +86,37 @@ pub fn git_env_for_task(base: &str, daemon: &str, rewrite_ssh: bool) -> BTreeMap
             next += 1;
         }
     }
+    if let Some((name, email)) = identity {
+        for (key, value) in [("user.name", name), ("user.email", email)] {
+            env.insert(format!("GIT_CONFIG_KEY_{next}"), key.to_string());
+            env.insert(format!("GIT_CONFIG_VALUE_{next}"), value.to_string());
+            next += 1;
+        }
+    }
+    env.insert(
+        format!("GIT_CONFIG_KEY_{next}"),
+        USE_CONFIG_ONLY.to_string(),
+    );
+    env.insert(format!("GIT_CONFIG_VALUE_{next}"), "true".to_string());
+    next += 1;
     env.insert("GIT_CONFIG_COUNT".to_string(), next.to_string());
+    env
+}
+
+/// The key that makes git refuse to invent an author from the user and host (#2248).
+const USE_CONFIG_ONLY: &str = "user.useConfigOnly";
+
+/// A `GIT_CONFIG_*` block that carries only the project's git author, for a task with no token
+/// (its git still uses the user's own credentials, #2248).
+pub fn identity_env(name: &str, email: &str) -> BTreeMap<String, String> {
+    let mut env = BTreeMap::from([("GIT_CONFIG_COUNT".to_string(), "2".to_string())]);
+    for (i, (key, value)) in [("user.name", name), ("user.email", email)]
+        .into_iter()
+        .enumerate()
+    {
+        env.insert(format!("GIT_CONFIG_KEY_{i}"), key.to_string());
+        env.insert(format!("GIT_CONFIG_VALUE_{i}"), value.to_string());
+    }
     env
 }
 
@@ -156,6 +195,10 @@ pub fn session_git_env(git: &SessionGit<'_>) -> BTreeMap<String, String> {
             }
         }
     }
+    if git.isolate {
+        // An isolated session never gets an author invented from its user and host (#2248).
+        entries.push((USE_CONFIG_ONLY.to_string(), "true".to_string()));
+    }
     let mut env = BTreeMap::from([
         ("GIT_CONFIG_COUNT".to_string(), entries.len().to_string()),
         (CONFIG_ENV.to_string(), git.config.to_string()),
@@ -195,16 +238,16 @@ mod tests {
 
     #[test]
     fn a_task_on_another_forge_rewrites_github_urls_to_it() {
-        let env = git_env_for_task("http://fake:8080", "d", false);
-        assert_eq!(env["GIT_CONFIG_COUNT"], "4");
+        let env = git_env_for_task("http://fake:8080", "d", false, None);
+        assert_eq!(env["GIT_CONFIG_COUNT"], "5");
         assert_eq!(
             env["GIT_CONFIG_KEY_1"],
             "credential.http://fake:8080.helper"
         );
         assert_eq!(env["GIT_CONFIG_KEY_3"], "url.http://fake:8080/.insteadOf");
         assert_eq!(env["GIT_CONFIG_VALUE_3"], "https://github.com/");
-        let github = git_env_for_task(GITHUB_BASE, "d", false);
-        assert_eq!(github["GIT_CONFIG_COUNT"], "3");
+        let github = git_env_for_task(GITHUB_BASE, "d", false, None);
+        assert_eq!(github["GIT_CONFIG_COUNT"], "4");
     }
 
     #[test]
@@ -283,7 +326,10 @@ mod tests {
     #[test]
     fn a_sandbox_clears_inherited_helpers_even_with_no_token() {
         let env = session_git_env(&session(&[], true, &[]));
-        assert_eq!(entries(&env), [("credential.helper", "")]);
+        assert_eq!(
+            entries(&env),
+            [("credential.helper", ""), ("user.useConfigOnly", "true")]
+        );
         assert_eq!(env["GIT_TERMINAL_PROMPT"], "0");
         assert_eq!(env[CONFIG_ENV], "/etc/daemon.toml");
     }
@@ -340,6 +386,37 @@ mod tests {
         assert!(!entries(&session_git_env(&off))
             .iter()
             .any(|(k, _)| k.starts_with("url.")));
+    }
+
+    #[test]
+    fn a_task_with_an_identity_carries_it_and_never_invents_one() {
+        let env = git_env_for_task(GITHUB_BASE, "d", false, Some(("Ada L", "ada@example.org")));
+        let all = entries(&env);
+        assert!(all.contains(&("user.name", "Ada L")), "{all:?}");
+        assert!(all.contains(&("user.email", "ada@example.org")), "{all:?}");
+        assert!(all.contains(&("user.useConfigOnly", "true")), "{all:?}");
+        let bare = git_env_for_task(GITHUB_BASE, "d", false, None);
+        let keys: Vec<_> = entries(&bare).into_iter().map(|(k, _)| k).collect();
+        assert!(keys.contains(&"user.useConfigOnly"), "{keys:?}");
+        assert!(!keys.contains(&"user.name") && !keys.contains(&"user.email"));
+    }
+
+    #[test]
+    fn an_identity_only_block_has_the_two_entries_and_their_count() {
+        let env = identity_env("Ada L", "ada@example.org");
+        assert_eq!(env["GIT_CONFIG_COUNT"], "2");
+        assert_eq!(
+            entries(&env),
+            [("user.name", "Ada L"), ("user.email", "ada@example.org")]
+        );
+        assert!(!env.contains_key("GIT_TERMINAL_PROMPT"));
+    }
+
+    #[test]
+    fn a_host_session_with_a_token_gets_no_use_config_only() {
+        let bases = ["https://github.com".to_string()];
+        let env = session_git_env(&session(&bases, false, &[]));
+        assert!(!entries(&env).iter().any(|(k, _)| k.starts_with("user.")));
     }
 
     #[test]

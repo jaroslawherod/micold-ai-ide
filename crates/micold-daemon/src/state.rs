@@ -2857,6 +2857,7 @@ impl DaemonState {
 
     /// Hold `token` for `task`, whose session will run in `cwd` (FR-008, FR-011): its git
     /// environment is added to that session's. The token is the project's, or none.
+    #[allow(clippy::too_many_arguments)] // the order's own fields
     pub fn begin_session_task(
         &self,
         task: &micold_core::work_order::TaskId,
@@ -2864,9 +2865,19 @@ impl DaemonState {
         token: Option<&micold_core::work_order::HandedToken>,
         env_allowlist: &[String],
         upstreams: &[micold_core::upstream_credentials::UpstreamGrant],
+        git_identity: Option<&micold_core::project_registry::GitIdentity>,
         cwd: &Path,
     ) -> std::io::Result<()> {
-        self.begin_task(task, project, token, env_allowlist, upstreams, cwd, true)
+        self.begin_task(
+            task,
+            project,
+            token,
+            env_allowlist,
+            upstreams,
+            git_identity,
+            cwd,
+            true,
+        )
     }
 
     /// [`Self::begin_session_task`]; `git_env` false holds the task without pointing the sessions'
@@ -2879,9 +2890,14 @@ impl DaemonState {
         token: Option<&micold_core::work_order::HandedToken>,
         env_allowlist: &[String],
         upstreams: &[micold_core::upstream_credentials::UpstreamGrant],
+        git_identity: Option<&micold_core::project_registry::GitIdentity>,
         cwd: &Path,
         git_env: bool,
     ) -> std::io::Result<()> {
+        // The identity probe runs git: before the lock below, never under it, so a spawn never
+        // blocks other tasks (#2248).
+        let identity_missing =
+            crate::git_identity::missing_for(&crate::settings::current(), git_identity, Some(cwd));
         let mut sessions = self
             .task_session_env
             .lock()
@@ -2914,16 +2930,33 @@ impl DaemonState {
         let ssh_to_https = self
             .config_current()
             .is_none_or(|c| c.git.ssh_to_https.unwrap_or(true));
-        let env = if git_env {
+        let mut env = if git_env {
             crate::credential_config::task_env(
                 &base,
                 &helper,
                 &held,
                 token.is_some() && ssh_to_https,
+                git_identity,
             )
+        } else if let Some(identity) = git_identity {
+            // A location order with no token: the sessions' git keeps the user's own credentials
+            // but commits as the project's author (#2248).
+            micold_core::scoped_credential::git_env::identity_env(&identity.name, &identity.email)
+                .into_iter()
+                .collect()
         } else {
             Vec::new()
         };
+        // The task's block replaces the session's, so the notice is decided here too: set when
+        // no identity resolves, emptied when one does and the session's own env says otherwise.
+        if identity_missing {
+            env.push((
+                crate::git_identity::MISSING_ENV.to_owned(),
+                crate::git_identity::MISSING_MESSAGE.to_owned(),
+            ));
+        } else if !env.is_empty() {
+            env.push((crate::git_identity::MISSING_ENV.to_owned(), String::new()));
+        }
         let rewrites = if token.is_some() {
             crate::credential_config::ssh_rewrites(&base, ssh_to_https)
         } else {
@@ -2951,6 +2984,7 @@ impl DaemonState {
         token: Option<&micold_core::work_order::HandedToken>,
         env_allowlist: &[String],
         upstreams: &[micold_core::upstream_credentials::UpstreamGrant],
+        git_identity: Option<&micold_core::project_registry::GitIdentity>,
         cwd: &Path,
     ) -> std::io::Result<()> {
         let until = Instant::now() + LOCATION_WAIT;
@@ -2968,6 +3002,7 @@ impl DaemonState {
             token,
             env_allowlist,
             upstreams,
+            git_identity,
             cwd,
             token.is_some(),
         );
@@ -11115,10 +11150,18 @@ mod offered_tests {
         );
         let token = HandedToken::new("org", SecretToken::new("ghp_shell_test"));
         state
-            .begin_session_task(&TaskId::new("a"), "p", Some(&token), &[], &[], with.path())
+            .begin_session_task(
+                &TaskId::new("a"),
+                "p",
+                Some(&token),
+                &[],
+                &[],
+                None,
+                with.path(),
+            )
             .unwrap();
         state
-            .begin_session_task(&TaskId::new("b"), "q", None, &[], &[], without.path())
+            .begin_session_task(&TaskId::new("b"), "q", None, &[], &[], None, without.path())
             .unwrap();
         let has = |env: &[(String, String)], name: &str| env.iter().any(|(k, _)| k == name);
         let rewrites = |env: &[(String, String)]| {
@@ -11780,7 +11823,7 @@ mod location_wait_tests {
         std::fs::create_dir_all(&cwd).unwrap();
         let task = TaskId::for_location("p#");
         state
-            .begin_location_task(client, &task, "github.com/o/r", None, &[], &[], &cwd)
+            .begin_location_task(client, &task, "github.com/o/r", None, &[], &[], None, &cwd)
             .unwrap();
         state.end_task_asked(&task);
         assert_eq!(state.task_at(&cwd), Some(task.clone()), "the wait keeps it");
@@ -11823,10 +11866,161 @@ mod location_wait_tests {
     fn a_tokenless_location_order_leaves_the_sessions_git_alone() {
         let store = tempfile::tempdir().unwrap();
         let (state, cwd, _) = waiting(store.path(), 7);
+        let env = state.task_env_for(&cwd);
         assert!(
-            state.task_env_for(&cwd).is_empty(),
-            "git was pointed at a task socket with no token behind it"
+            env.iter()
+                .all(|(k, _)| k == crate::git_identity::MISSING_ENV),
+            "git was pointed at a task socket with no token behind it: {env:?}"
         );
+    }
+
+    fn bare_state(store: &Path) -> DaemonState {
+        DaemonState::new(Catalog::load(
+            Box::new(JsonFileStore::at(store.join("p.json"))),
+            Box::new(JsonFileSettingsStore::at(store.join("s.json"))),
+        ))
+    }
+
+    /// The session's `GIT_CONFIG_*` entries, in order, from a merged environment.
+    fn git_entries(env: &std::collections::BTreeMap<String, String>) -> Vec<(String, String)> {
+        let count: usize = env["GIT_CONFIG_COUNT"].parse().unwrap();
+        (0..count)
+            .map(|i| {
+                (
+                    env[&format!("GIT_CONFIG_KEY_{i}")].clone(),
+                    env[&format!("GIT_CONFIG_VALUE_{i}")].clone(),
+                )
+            })
+            .collect()
+    }
+
+    /// #2248 (T071): the order's `git_identity` reaches the task's environment through every way a
+    /// task begins: a session order with a token, one without, and a location order with no token.
+    #[cfg(unix)]
+    #[test]
+    fn a_task_env_carries_the_orders_identity_for_each_way_a_task_begins() {
+        use micold_core::project_registry::GitIdentity;
+        use micold_core::scoped_credential::SecretToken;
+        use micold_core::work_order::{HandedToken, TaskId};
+        let store = tempfile::tempdir().unwrap();
+        let state = bare_state(store.path());
+        let ada = GitIdentity {
+            name: "Ada L".into(),
+            email: "ada@example.org".into(),
+        };
+        let token = HandedToken::new("org", SecretToken::new("ghp_identity_test"));
+        let dirs: Vec<_> = (0..4).map(|_| tempfile::tempdir().unwrap()).collect();
+        state
+            .begin_session_task(
+                &TaskId::new("a"),
+                "p",
+                Some(&token),
+                &[],
+                &[],
+                Some(&ada),
+                dirs[0].path(),
+            )
+            .unwrap();
+        state
+            .begin_session_task(
+                &TaskId::new("b"),
+                "p",
+                None,
+                &[],
+                &[],
+                Some(&ada),
+                dirs[1].path(),
+            )
+            .unwrap();
+        state
+            .begin_session_task(&TaskId::new("c"), "p", None, &[], &[], None, dirs[2].path())
+            .unwrap();
+        state
+            .begin_location_task(
+                1,
+                &TaskId::new("d"),
+                "p",
+                None,
+                &[],
+                &[],
+                Some(&ada),
+                dirs[3].path(),
+            )
+            .unwrap();
+        let entries = |i: usize| -> Vec<(String, String)> {
+            let env: std::collections::BTreeMap<_, _> =
+                state.task_env_for(dirs[i].path()).into_iter().collect();
+            git_entries(&env)
+        };
+        let has =
+            |e: &[(String, String)], k: &str, v: &str| e.iter().any(|(a, b)| a == k && b == v);
+        for i in [0, 1] {
+            let e = entries(i);
+            assert!(has(&e, "user.name", "Ada L"), "{e:?}");
+            assert!(has(&e, "user.email", "ada@example.org"), "{e:?}");
+            assert!(has(&e, "user.useConfigOnly", "true"), "{e:?}");
+        }
+        let none = entries(2);
+        assert!(has(&none, "user.useConfigOnly", "true"), "{none:?}");
+        assert!(!none.iter().any(|(k, _)| k == "user.name"), "{none:?}");
+        // A location order with no token: only the identity, the user's own credentials stay.
+        assert_eq!(
+            entries(3),
+            [
+                ("user.name".to_owned(), "Ada L".to_owned()),
+                ("user.email".to_owned(), "ada@example.org".to_owned())
+            ]
+        );
+    }
+
+    /// #2248 (T071): at the spawn-env merge (`passed_env_for` extended over the session's own
+    /// variables, last value wins) the task's block replaces the session's wholesale, and its
+    /// identity and `useConfigOnly` survive. The session's extras do not (pre-existing, BUG-2248).
+    #[cfg(unix)]
+    #[test]
+    fn the_orders_identity_survives_the_spawn_env_merge() {
+        use micold_core::project_registry::GitIdentity;
+        use micold_core::scoped_credential::git_env::{session_git_env, SessionGit};
+        use micold_core::work_order::TaskId;
+        let store = tempfile::tempdir().unwrap();
+        let state = bare_state(store.path());
+        let dir = tempfile::tempdir().unwrap();
+        let ada = GitIdentity {
+            name: "Ada L".into(),
+            email: "ada@example.org".into(),
+        };
+        state
+            .begin_session_task(
+                &TaskId::new("t"),
+                "p",
+                None,
+                &[],
+                &[],
+                Some(&ada),
+                dir.path(),
+            )
+            .unwrap();
+        let session_block = session_git_env(&SessionGit {
+            bases: &[],
+            daemon: "d",
+            config: "/c",
+            isolate: true,
+            ssh_to_https: true,
+            fallback: &[],
+        });
+        let mut merged: std::collections::BTreeMap<String, String> = session_block
+            .into_iter()
+            .chain([(
+                crate::git_identity::MISSING_ENV.to_owned(),
+                "stale".to_owned(),
+            )])
+            .collect();
+        merged.extend(state.shell_env_for(dir.path()));
+        let entries = git_entries(&merged);
+        for key in ["user.name", "user.email", "user.useConfigOnly"] {
+            assert!(entries.iter().any(|(k, _)| k == key), "{key}: {entries:?}");
+        }
+        assert_eq!(merged[crate::git_identity::MISSING_ENV], "");
     }
 
     /// Merge of #2175 into M6: a location's order brings its project's allowlist to the sessions
@@ -11845,7 +12039,7 @@ mod location_wait_tests {
         let task = TaskId::for_location("p#");
         let names = ["M6_MERGE_PROBE".to_owned()];
         state
-            .begin_location_task(7, &task, "github.com/o/r", None, &names, &[], &cwd)
+            .begin_location_task(7, &task, "github.com/o/r", None, &names, &[], None, &cwd)
             .unwrap();
         assert!(state.env_allowlist_for(&cwd).contains(&names[0]));
         state.end_task_asked(&task);

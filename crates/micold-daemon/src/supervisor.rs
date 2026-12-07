@@ -393,10 +393,21 @@ pub(crate) fn config_git_edits(
         ssh_to_https: config.git.ssh_to_https.unwrap_or(true),
         fallback: &fallback,
     };
-    session_git_env(&git)
+    let mut edits: Vec<EnvEdit> = session_git_env(&git)
         .into_iter()
         .map(|(k, v)| EnvEdit::Set(k.into(), v.into()))
-        .collect()
+        .collect();
+    // A session with no work order: its identity is the shared copy or the user's own, and when
+    // neither resolves it is told where it fails (#2248). A work order's own env decides again.
+    // Only where the daemon already shapes the session's git (a sandbox, or a token configured):
+    // a host session with no tokens keeps the user's own git untouched.
+    if !edits.is_empty() && crate::git_identity::missing_for(settings, None, None) {
+        edits.push(EnvEdit::Set(
+            crate::git_identity::MISSING_ENV.into(),
+            crate::git_identity::MISSING_MESSAGE.into(),
+        ));
+    }
+    edits
 }
 
 /// The credential helpers git names before our reset: those for each forge, then the general ones.
@@ -1392,6 +1403,16 @@ mod config_git_tests {
 
     /// The edits of a daemon whose file has kind `kind` and `tokens` tokens, plus `git` lines.
     fn edits(kind: &str, tokens: usize, git: &str) -> (tempfile::TempDir, Vec<EnvEdit>) {
+        edits_with(kind, tokens, git, |_| {})
+    }
+
+    /// [`edits`] with `patch` applied to the daemon settings first.
+    fn edits_with(
+        kind: &str,
+        tokens: usize,
+        git: &str,
+        patch: impl FnOnce(&mut crate::settings::DaemonSettings),
+    ) -> (tempfile::TempDir, Vec<EnvEdit>) {
         let dir = tempfile::tempdir().unwrap();
         let mut text = format!("schema = 1\n[daemon]\nname = \"t\"\nkind = \"{kind}\"\n");
         if kind == "container" || kind == "kubernetes" {
@@ -1415,12 +1436,46 @@ mod config_git_tests {
         }
         let file = dir.path().join("daemon.toml");
         std::fs::write(&file, text).unwrap();
-        let settings = crate::settings::DaemonSettings {
+        let mut settings = crate::settings::DaemonSettings {
             config_path: Some(file),
             ..Default::default()
         };
+        patch(&mut settings);
         let edits = config_git_edits(&settings, Some(Path::new(EXE)));
         (dir, edits)
+    }
+
+    /// #2248: a session with no work order in a sandbox never invents an author, and is told where
+    /// it fails when no identity resolves (pod path 2); a shared copy resolves one.
+    #[test]
+    fn a_sandbox_session_without_an_identity_is_told_and_one_with_a_shared_copy_is_not() {
+        let home = tempfile::tempdir().unwrap();
+        let (_dir, bare) = edits_with("container", 0, "", |s| {
+            s.kind = Some(micold_core::daemon_config::Kind::Container);
+            s.home = Some(home.path().to_path_buf());
+        });
+        let env = set(&bare);
+        assert!(env.values().any(|v| v == "user.useConfigOnly"), "{env:?}");
+        assert_eq!(
+            env.get(crate::git_identity::MISSING_ENV)
+                .map(String::as_str),
+            Some(crate::git_identity::MISSING_MESSAGE)
+        );
+        let copy = home.path().join("shared.gitconfig");
+        std::fs::write(&copy, "[user]\n\tname = S\n\temail = s@e.test\n").unwrap();
+        let (_dir, shared) = edits_with("container", 0, "", |s| {
+            s.kind = Some(micold_core::daemon_config::Kind::Container);
+            s.home = Some(home.path().to_path_buf());
+            s.git_config_file = Some(copy.clone());
+        });
+        assert!(!set(&shared).contains_key(crate::git_identity::MISSING_ENV));
+    }
+
+    /// #2248: a host daemon with no token leaves the user's git alone, notice included.
+    #[test]
+    fn a_host_session_with_no_token_gets_no_identity_notice() {
+        let (_dir, host) = edits("host", 0, "");
+        assert!(host.is_empty(), "{host:?}");
     }
 
     /// #2061 M5d2: a host daemon with no `[[github.tokens]]` gets the git helper for github.com in

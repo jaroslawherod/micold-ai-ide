@@ -27,6 +27,7 @@ pub mod event_log;
 pub mod framer;
 pub mod gh_shim;
 pub mod git_credential;
+pub mod git_identity;
 pub mod github_reads;
 /// Capturing, seeding and saving a session terminal's history (feature 041).
 pub mod history;

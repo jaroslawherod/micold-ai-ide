@@ -110,6 +110,7 @@ pub async fn accept(
             order.token.as_ref(),
             &order.env_allowlist,
             &order.upstreams,
+            order.git_identity.as_ref(),
             &cwd,
         ) {
             refuse(
@@ -169,6 +170,7 @@ fn hold_location(
         order.token.as_ref(),
         &order.env_allowlist,
         &order.upstreams,
+        order.git_identity.as_ref(),
         &cwd,
     ) {
         return refuse(

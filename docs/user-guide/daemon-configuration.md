@@ -126,6 +126,19 @@ worktree or session can be started in it.
 | `known_hosts_file` | none | `UserKnownHostsFile` for that key. |
 | `signing_key_file` | none | Secret. The commit-signing key. Without it, `commit.gpgsign` and `tag.gpgsign` are removed. |
 
+### Git author of a session
+
+A session commits as the first identity that resolves: (1) the project's git identity, carried in
+every work order (set in the project's settings through the client API); (2) the `[git] config_file`
+shared copy (container and pod sessions); (3) on a host or SSH daemon, the user's own git
+configuration. Sessions the daemon isolates (container, pod, and every work-order task) also get
+`user.useConfigOnly=true`, so git never invents an author from the user and host. When none
+resolves, the session environment holds `MICOLD_GIT_IDENTITY_MISSING` with a message naming where to
+set one, and `git commit` fails with git's own message. A host daemon with no token and no work order
+leaves the user's git untouched, so it gets neither. When a work order starts the session, its task's
+git environment replaces the daemon's session block, which also drops the sandbox session extras
+(`extras.git`); that is a known limit, not part of this behaviour.
+
 ### Telling daemons which clones are the same project (`micold.projectId`)
 
 Every project row the daemon sends carries a project identity, so an orchestrator driving several
