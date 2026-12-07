@@ -16,7 +16,8 @@ export function validateGitAuthor(name: string, email: string): GitAuthorCheck {
   if (n === "") return { ok: false, field: "name", message: "settings.orchestratorProjects.git.nameRequired" };
   if (hasControl(n)) return { ok: false, field: "name", message: "settings.orchestratorProjects.git.nameInvalid" };
   if (e === "") return { ok: false, field: "email", message: "settings.orchestratorProjects.git.emailRequired" };
-  if (!e.includes("@") || e.startsWith("@") || e.endsWith("@") || hasSpace(e) || hasControl(e)) {
+  const at = e.indexOf("@");
+  if (at <= 0 || at === e.length - 1 || hasSpace(e) || hasControl(e)) {
     return { ok: false, field: "email", message: "settings.orchestratorProjects.git.emailInvalid" };
   }
   return { ok: true, author: { name: n, email: e } };

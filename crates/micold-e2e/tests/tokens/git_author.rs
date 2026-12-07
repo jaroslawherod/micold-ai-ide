@@ -142,8 +142,10 @@ fn a_session_commits_as_the_projects_git_author_and_is_refused_once_it_is_cleare
         "echo \"name=[$(git config --get user.name)] email=[$(git config --get user.email)]\"",
     );
     assert_eq!(
-        none, "name=[] email=[]",
-        "the daemon image gained a git identity, so the refusal cannot be proven"
+        none,
+        "name=[] email=[]",
+        "the daemon image gained a git identity, so the refusal cannot be proven: {}",
+        api.diagnostics()
     );
 
     // US3 s1: set the author (the form's call), commit, read the commit.
@@ -177,7 +179,7 @@ fn a_session_commits_as_the_projects_git_author_and_is_refused_once_it_is_cleare
         &mut cleanup,
         &project,
         2,
-        "git commit --allow-empty -qm author-cleared; rc=$?; \
+        "git commit --allow-empty -qm author-cleared >/dev/null 2>&1; rc=$?; \
          m=unset; [ -n \"$MICOLD_GIT_IDENTITY_MISSING\" ] && m=set; \
          echo \"rc=$rc missing=$m head=$(git log -1 --format=%an)\"",
     );

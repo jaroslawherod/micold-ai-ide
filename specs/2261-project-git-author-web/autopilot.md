@@ -43,6 +43,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Clarify | 1 | spec.md | n/a | n/a | CLEAN: coverage scan found no question the repo leaves open; remaining choices (inline vs dialog form, how e2e reads the commit) are plan matters already deferred in Assumptions |
 | Plan | 1 | plan.md, research.md, data-model.md, quickstart.md, contracts/ | n/a | n/a | orchestrator opus round 1: CHANGES (M1 MAJOR stale /tmp files, m2 drop guard shape, m3 IDENTITY key, m4 git -C precondition, m5 status-line task and draft-reset effect), all applied to plan.md and contracts/e2e-git-author.md; Sonnet re-review left to the orchestrator |
 | Tasks | 1 | tasks.md | n/a | n/a | not run: unit has no Agent tool; orchestrator reviews tasks.md |
+| Diff A | 1 | M1 diff | 51f2e0f | n/a | orchestrator opus round 1: CHANGES (B1 BLOCKER refused-commit stderr before rc=, m2 first-@ rule, m3 reset after save, m4 diagnostics), all fixed; re-review left to the orchestrator |
 
 ## Declined review findings
 

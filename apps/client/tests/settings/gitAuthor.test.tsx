@@ -52,6 +52,22 @@ describe("project git author (#2261)", () => {
     expect(screen.getByRole("button", { name: "Clear git author for app" })).toBeEnabled();
   });
 
+  it("resets padded fields to the trimmed saved values, also when the author is unchanged", async () => {
+    await open(true);
+    await fill("  Ada Lovelace ", " ada@example.org  ");
+    await save();
+    expect(screen.getByLabelText("Git author name for app").props.value).toBe("Ada Lovelace");
+    expect(screen.getByLabelText("Git author email for app").props.value).toBe("ada@example.org");
+  });
+
+  it("shows the trimmed values once an author arrives after mount", async () => {
+    await open();
+    await fill(" Ada Lovelace ", " ada@example.org ");
+    await save();
+    expect(screen.getByLabelText("Git author name for app").props.value).toBe("Ada Lovelace");
+    expect(screen.getByLabelText("Git author email for app").props.value).toBe("ada@example.org");
+  });
+
   it("changes the email and keeps the name", async () => {
     const { update } = await open(true);
     await type("Git author email for app", "ada@lovelace.dev");

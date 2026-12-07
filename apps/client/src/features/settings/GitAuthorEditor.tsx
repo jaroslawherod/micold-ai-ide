@@ -32,7 +32,11 @@ export function GitAuthorEditor({ project, author, busy, onSave }: Props) {
     const check = validateGitAuthor(name, email);
     if (!check.ok) return setError({ field: check.field, message: check.message });
     setError(null);
-    onSave(check.author, () => undefined);
+    // Even when the stored value is unchanged the effect does not fire: reset to the trimmed text.
+    onSave(check.author, () => {
+      setName(check.author?.name ?? "");
+      setEmail(check.author?.email ?? "");
+    });
   };
   const field = (which: "name" | "email", value: string, set: (v: string) => void) => (
     <>
