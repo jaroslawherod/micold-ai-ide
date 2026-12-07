@@ -695,3 +695,125 @@ async fn a_pick_on_a_never_started_session_sends_no_control_request() {
     assert_eq!(structured::starts(&cwd), 0, "nothing was launched");
     assert!(s.state.live_session(id).is_none());
 }
+
+/// #2225 D23: the session tools reach a structured session. `send_session_input` delivers the text
+/// as one user message, and `read_session_output` gives the transcript's last lines as plain
+/// text: the message and the answer the CLI streamed.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn send_and_read_drive_a_structured_session() {
+    let _guard = ENV.lock().await;
+    let s = Sandbox::new().await;
+    s.state
+        .set_cross_session_access(micold_core::mcp::policy::CrossSessionAccess::Auto)
+        .unwrap();
+    let cwd = s.worktree("driven");
+    structured::stream_script(
+        &cwd,
+        &format!(
+            "on-message {}\n",
+            structured::fixture("text-turn.jsonl").display()
+        ),
+    );
+    let id = session_id(
+        &s.call("create_session", Sandbox::session_args("driven", json!({})))
+            .await,
+    );
+    assert_eq!(s.state.session_kind(id), Some(SessionKind::Structured));
+    let target = id.0.to_string();
+    s.call(
+        "send_session_input",
+        json!({"session": target, "text": "What colour is the sky?"}),
+    )
+    .await;
+    assert!(
+        wait_until(std::time::Duration::from_secs(10), || {
+            structured::stdin_lines(&cwd)
+                .iter()
+                .any(|l| l.contains("\"type\":\"user\"") && l.contains("What colour is the sky?"))
+        })
+        .await,
+        "the stand-in never got the message: {:?}",
+        structured::stdin_lines(&cwd)
+    );
+    let mut lines = Vec::new();
+    for _ in 0..200 {
+        let out = s
+            .call(
+                "read_session_output",
+                json!({"session": target, "lines": 50}),
+            )
+            .await;
+        lines = out["lines"]
+            .as_array()
+            .unwrap_or_else(|| panic!("no `lines` in {out}"))
+            .iter()
+            .map(|l| l.as_str().unwrap().to_owned())
+            .collect::<Vec<_>>();
+        if lines
+            .iter()
+            .any(|l| l.contains("A clear daytime sky is blue."))
+        {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    let all = lines.join("\n");
+    assert!(all.contains("What colour is the sky?"), "{all}");
+    assert!(all.contains("A clear daytime sky is blue."), "{all}");
+    let _ = s.state.stop_session(id);
+}
+
+/// #2225 D23: `interrupt_session` on a structured session in a turn, once allowed in a window,
+/// writes the CLI's `interrupt` control request, not a Ctrl-C byte, and the session keeps running.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn interrupt_reaches_a_structured_session_in_a_turn() {
+    let _guard = ENV.lock().await;
+    let s = Sandbox::new().await;
+    s.state
+        .set_cross_session_access(micold_core::mcp::policy::CrossSessionAccess::Auto)
+        .unwrap();
+    let cwd = s.worktree("busy");
+    structured::stream_script(
+        &cwd,
+        &format!(
+            "on-interrupt {}\n",
+            structured::fixture("interrupt-turn.jsonl").display()
+        ),
+    );
+    let id = session_id(
+        &s.call("create_session", Sandbox::session_args("busy", json!({})))
+            .await,
+    );
+    let target = id.0.to_string();
+    s.call(
+        "send_session_input",
+        json!({"session": target, "text": "count to a million"}),
+    )
+    .await;
+    let mut rx = fake_window(&s.state);
+    let st = Arc::clone(&s.state);
+    tokio::spawn(async move {
+        while let Some(frame) = rx.recv().await {
+            if let micold_core::protocol::codec::Frame::Control(
+                micold_core::protocol::messages::DaemonMsg::ConfirmationRequested { id, .. },
+            ) = frame
+            {
+                st.answer_confirmation(id, true);
+            }
+        }
+    });
+    s.call("interrupt_session", json!({"session": target}))
+        .await;
+    assert!(
+        wait_until(std::time::Duration::from_secs(10), || {
+            structured::stdin_lines(&cwd)
+                .iter()
+                .any(|l| l.contains("\"control_request\"") && l.contains("\"interrupt\""))
+        })
+        .await,
+        "no interrupt request: {:?}",
+        structured::stdin_lines(&cwd)
+    );
+    assert!(s.state.is_hosted(id), "the session keeps running");
+    let _ = s.state.stop_session(id);
+}

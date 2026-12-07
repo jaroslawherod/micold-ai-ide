@@ -186,7 +186,7 @@ These tools stop or remove something, so each request waits until you allow it:
 | Tool | What it does once you allow it |
 |---|---|
 | `stop_session` | Stops a session (another one, or the assistant's own, see below): its processes end, every window shows it idle, and its conversation can be resumed later with `start_session`. A session that is already stopped is left as it is, and nobody is asked |
-| `interrupt_session` | Types **Ctrl-C** into another running session, as if you pressed it in its terminal. The session keeps running. A session that is not running is refused, and nobody is asked |
+| `interrupt_session` | Types **Ctrl-C** into another running session, as if you pressed it in its terminal, or, for a structured session, stops its turn in progress. The session keeps running. A session that is not running is refused, and nobody is asked |
 | `delete_session` | Removes a session (another one, or the assistant's own), as removing it from the sidebar does |
 | `delete_worktree` | Deletes a worktree and, unless the assistant asks to keep it, its branch. A worktree with running sessions is refused, naming them, unless the assistant asks to stop them (`stop_sessions`); nobody is asked then |
 
@@ -379,6 +379,14 @@ older lines exist beyond the ones returned.
 several lines arrives as one message. The text cannot be empty or only line breaks, and it cannot
 hold control characters such as Ctrl-C or Escape: an assistant that wants to interrupt another
 session uses `interrupt_session`, which asks you first.
+
+A structured session has no terminal, and the same tools work on it through its transcript.
+`read_session_output` returns the transcript's last lines as plain text: each message sent to it
+starts with `> `, the assistant's answers read as written, and each tool call shows as
+`[tool <name>]`; thinking and tool results are left out. `send_session_input` sends the text as one
+message, as if you had typed it in the transcript: while a turn is still running it waits in the
+session's queue. `interrupt_session` stops the turn in progress, as the transcript's stop button
+does; a structured session with no turn in progress is refused.
 
 Both need the other session to be running; otherwise they fail and name `start_session`. Neither
 works on the assistant's own session. Nothing is typed into a session whose AI CLI has not yet been

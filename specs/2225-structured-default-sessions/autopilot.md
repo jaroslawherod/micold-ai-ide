@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2225
 - **Worktree branch**: claude/project-thread-5od7mr
 - **Started**: 2026-12-06
-- **Phase**: milestone (M2 escalated)
-- **Next step**: answer the open escalation; then M2 unit continues on branch claude/project-thread-5od7mr (commit pushed, no PR yet): implement the chosen option, review B, full gate, open draft PR
+- **Phase**: milestone (M2 PR open)
+- **Next step**: orchestrator: CI and review of the M2 draft PR, merge; then the close unit (T021 quickstart)
 
 ## Pull requests
 
@@ -53,6 +53,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | D21 | implement | `structured` shape | field of `SessionParameters` (shared by CreateSession and StartSession); `structured:true` forces structured like a pick; `false` with model/effort/permission_mode refused invalid_input; audited as `structured=` | unit | core mcp/tools.rs |
 | D22 | implement | M1 review MED: Auto with no availability fallback | the fallback is at launch (`follow_reported_mode`: init reporting default ⇒ Default + `auto_unavailable` notice); doc corrected and a test proves it for an MCP-created session | unit | mcp_session_parameters.rs an_mcp_session_whose_cli_lacks_auto_falls_back_with_the_notice |
 | D9 | spec | Edge cases? | concurrency, browser, Out of Scope added; US3 s3 dropped | orchestrator | round-1 finding 6 |
+| D23 | milestone (M2 escalated) | MCP `create_session`/`create_worktree` now start Claude Code structured by default, but `send_session_input`, `read_session_output` and `interrupt_session` work only on a terminal (`state.primary_pty`), so an agent can no longer drive a session it created without `structured: false`; how should M2 resolve this? | 1: structured paths in send_session_input, read_session_output, interrupt_session, in M2 (spec FR-007a, plan 6b, T019a) | user | answered 2026-12-07 |
 
 ## Review rounds
 
@@ -66,6 +67,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M2 diff A | 1 | origin/main...working tree | (pre-commit) | n/a | code-review high: 3 important + 3 nit. Fixed: fmt; e2e left 5 sessions running (now ends them); audit lacks `structured` (added); duplicated test helpers (core reuses `parameters`; e2e reuses relay's `binding_files`/`server_entry`). Open: finding 1 (session tools need a terminal) → escalation |
 | M2 gate | — | M2 | — | — | scripts/gate.sh: fmt and clippy (core, workspace, -D warnings) green; stopped at tests (cargo-nextest missing). Targeted cargo test green: core mcp_tools_catalog, daemon mcp_session_parameters, one_session_per_worktree, mcp_create_session, mcp_cross_session, mcp_default_prompt; e2e tokens compiles (skips without kind). Full daemon run before the as_terminal fix: only root/env-only failures left besides the 3 MCP binaries since fixed |
 | M2 red runs | — | M2 | — | — | on bea1c25 with only tests applied: core structured_flag did not compile (no `structured` field); mcp_session_parameters 4 FAILED (no_parameter…structured_in_auto: Terminal; structured_false…both_tools; a_bad_structured: not refused; an_mcp_session…fallback: never flagged, session terminal); one_session_per_worktree a_work_order_creates…: kind Terminal. Green after the change. tokens::mcp_structured: no kind binary here, red/green left to CI's kind job |
+| M2 D23 red runs | — | M2 | — | — | on 5348f84 with only the tests: mcp_session_parameters send_and_read_drive_a_structured_session and interrupt_reaches_a_structured_session_in_a_turn FAILED (send_session_input: conflict "has no running process", no terminal). Green after the change; core plain.rs 2 unit tests green. tokens::mcp_structured compiles, skips without kind: red/green left to CI's kind job |
+| M2 gate (D23) | — | M2 | — | — | scripts/gate.sh: fmt, clippy (core, workspace, -D warnings) green; stopped at tests (cargo-nextest missing). Targeted cargo test green: daemon mcp (275), mcp_cross_session, mcp_session_parameters, mcp_create_session, mcp_audit_log, structured_input, mcp_binding_spawn; core --all-targets green but 2 root-only settings tests (unreadable file as root) |
+| M2 diff B | — | M2 D23 | — | — | not run: this unit has no Agent tool for a fresh-context reviewer; orchestrator reviews before merge |
 | M1 diff | — | M1 | — | — | not run: unit has no Agent tool; gate (cloud): fmt, clippy -D warnings, cargo test --workspace (nextest missing) green except root/env-only tests (5 root_only list + session_extras signed commit) and shell suites container-runtime, local-stack-kind (no container runtime); stack Playwright structured*.spec.ts chromium green, red on pre-change daemon |
 
 ## Declined review findings
@@ -79,15 +83,7 @@ None.
 
 ## Open escalation
 
-- **Category**: 6 — the plan proved false, and the fix changes requirements (also 1, scope)
-- **Question**: MCP `create_session`/`create_worktree` now start Claude Code structured by default, but `send_session_input`, `read_session_output` and `interrupt_session` work only on a terminal (`state.primary_pty`), so an agent can no longer drive a session it created without `structured: false`; how should M2 resolve this?
-- **Options**:
-  1. Add structured paths in M2 (Recommended) — `send_session_input` sends a user message (`DaemonState::send_user_message`, as `ops::start_with_prompt` already does for a first prompt), `interrupt_session` sends the structured interrupt, `read_session_output` returns the structured transcript's last text; new tasks T022–T024 with daemon tests; the PR grows by those three paths.
-  2. Keep the default and refuse clearly — the three tools refuse a structured session with "this session is structured; create it with structured: false to type into or read its terminal"; tool descriptions say so; driving structured children comes in a follow-up issue.
-  3. Keep MCP-created sessions terminal by default — drop FR-002 (6)(7) (owner asked for MCP sessions to be structured, so this reverses the request).
-- **Recommended**: Add structured paths in M2 — it keeps the owner's "also the ones started by MCP" without breaking agent workflows (supervisor/autopilot drive children with these tools).
-- **Evidence**: review A (code-review high) finding 1; crates/micold-daemon/src/mcp/tools.rs:972 (interrupt), :1958 (read_session_output), :2013 (deliver_input) all need `primary_pty`, which a structured process lacks; existing MCP tests pass only through the `as_terminal` helper (tests/support/mcp.rs) that adds `structured: false`.
-- **Banner**: sent 2026-12-06
+None.
 
 ## Follow-ups not done
 

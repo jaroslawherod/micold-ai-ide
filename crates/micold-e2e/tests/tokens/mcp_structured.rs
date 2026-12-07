@@ -3,7 +3,10 @@
 //! file: the test reads the micold tool server's address and the session's token from it (as
 //! `relay.rs` does for the upstreams), calls both tools as the agent's MCP client would, with
 //! `structured` omitted and `false`, and reads each new session's kind back through the client API.
-//! Omitted is structured; `false` is a terminal session.
+//! Omitted is structured; `false` is a terminal session. Then (D23) the agent drives the structured
+//! session it created with the session tools: `send_session_input` delivers a message,
+//! `read_session_output` reads it back from the transcript, and `interrupt_session` reaches the
+//! user's confirmation (no window answers here) instead of failing for want of a terminal.
 
 use std::time::Duration;
 
@@ -35,6 +38,13 @@ impl Tools {
     /// `tools/call` `tool` with `arguments`; the result's structured content, which must not be an
     /// error.
     fn call(&self, tool: &str, arguments: Value) -> Value {
+        let result = self.result(tool, arguments);
+        assert_eq!(result["isError"], json!(false), "{tool} failed: {result}");
+        result["structuredContent"].clone()
+    }
+
+    /// `tools/call` `tool` with `arguments`; the whole result, an error or not.
+    fn result(&self, tool: &str, arguments: Value) -> Value {
         let body = json!({"jsonrpc":"2.0","id":1,"method":"tools/call",
             "params":{"name":tool,"arguments":arguments}})
         .to_string();
@@ -45,9 +55,7 @@ impl Tools {
         ];
         let reply = http_post(self.addr, &self.path, &headers, &body).expect("the tool server");
         assert_eq!(reply.status, 200, "{tool}: {reply:?}");
-        let result = rpc_body(&reply.body)["result"].clone();
-        assert_eq!(result["isError"], json!(false), "{tool} failed: {result}");
-        result["structuredContent"].clone()
+        rpc_body(&reply.body)["result"].clone()
     }
 }
 
@@ -121,6 +129,7 @@ fn mcp_created_claude_sessions_are_structured_unless_structured_false() {
     let tools = Tools { addr, path, token };
 
     // US2 s1, s3: create_session in the project root, beside the caller.
+    let mut structured_session = None;
     for (structured, expected) in [(None, "structured"), (Some(false), "terminal")] {
         let mut args = json!({"worktree":"default","ai_cli":"claude_code",
             "allow_additional_session":true});
@@ -132,7 +141,46 @@ fn mcp_created_claude_sessions_are_structured_unless_structured_false() {
         let (row, kind) = listed(&api, &mut ws, &id);
         created_ids.push(row);
         assert_eq!(kind, expected, "create_session {structured:?}");
+        if structured.is_none() {
+            structured_session = Some(id);
+        }
     }
+
+    // D23: the session tools drive the structured session.
+    let target = structured_session.expect("a structured session");
+    let text = "Say hello from the e2e test.";
+    api.until(
+        "send_session_input to the structured session",
+        Duration::from_secs(120),
+        || {
+            let result = tools.result(
+                "send_session_input",
+                json!({"session": target, "text": text}),
+            );
+            (result["isError"] == json!(false)).then_some(())
+        },
+    );
+    api.until(
+        "the message in read_session_output",
+        Duration::from_secs(120),
+        || {
+            let out = tools.call(
+                "read_session_output",
+                json!({"session": target, "lines": 200}),
+            );
+            out["lines"]
+                .as_array()?
+                .iter()
+                .any(|l| l.as_str() == Some(&format!("> {text}")))
+                .then_some(())
+        },
+    );
+    let interrupted = tools.result("interrupt_session", json!({"session": target}));
+    assert_eq!(
+        interrupted["structuredContent"]["error"]["category"],
+        json!("needs_confirmation"),
+        "interrupt_session reaches the confirmation: {interrupted}"
+    );
 
     // US2 s2: create_worktree that starts a session.
     let stamp = std::time::SystemTime::now()

@@ -10373,6 +10373,28 @@ impl DaemonState {
         Some(PendingInterrupt { child, asked })
     }
 
+    /// Interrupt the open turn of structured session `session`, as a window's interrupt does
+    /// ([`Self::ask_interrupt`]): `None` when its process is not running or no turn is open.
+    pub fn ask_open_turn_interrupt(&self, session: SessionId) -> Option<PendingInterrupt> {
+        let turn = {
+            let inner = self.lock();
+            let child = Self::structured_primary(&inner, session)?;
+            if !child.is_running() {
+                return None;
+            }
+            let micold_core::structured::Turn::InTurn { turn, .. } = child.turn().now() else {
+                return None;
+            };
+            turn
+        };
+        self.ask_interrupt(session, turn)
+    }
+
+    /// Whether structured session `session`'s primary process runs.
+    pub fn structured_running(&self, session: SessionId) -> bool {
+        Self::structured_primary(&self.lock(), session).is_some_and(|child| child.is_running())
+    }
+
     /// The overdue bound of `asked` passed (#941 FR-015): when the same process's turn is still on
     /// that ask, it becomes `Overdue` and every window is told. Nothing is stopped.
     pub fn interrupt_went_overdue(&self, asked: AskedInterrupt) {
