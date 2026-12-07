@@ -15,7 +15,7 @@ Groundwork already on main, which this feature builds on and does not duplicate:
 - `AuthStore` (core trait, in-memory and SQL implementations) already holds users, identities, invites, the bootstrap code hash and refresh-token hashes with rotation and per-user revocation (#1948).
 - Roles and the per-message authorization check exist (`authz.rs`), but `/api/ws` gives every socket `Role::Owner` because nothing signs a user in. That gap is what this feature closes.
 - The web client has a sign-in screen, a session provider and a route guard that talk to a mock or a local provider; no real network sign-in backs them.
-- The one-time local access link is served by #1951; this feature specifies the orchestrator side of it only as far as the issue states (printed at start, redeemed once, same tokens as a provider sign-in).
+- The local access link is split with #1951: this feature owns the credential (create one-time expiring link token, store only its hash, redeem once for the owner's tokens through the shared token-issuing path). #1951 owns local mode: printing the link at `--serve-web` start, serving the page and exchanging the link for the session cookie in the client.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -47,8 +47,8 @@ An invited person opens the web client, picks GitHub or Google, approves at the 
 **Acceptance Scenarios**:
 
 1. **Given** GitHub and Google are configured, **When** the sign-in screen loads, **Then** it offers exactly those two buttons, and with only one configured, only that one.
-2. **Given** an invited GitHub identity, **When** the person completes GitHub sign-in (authorization code with PKCE from the client, with a state value the orchestrator checks), **Then** the client receives an access token in memory and a refresh cookie scoped to `/auth`, and the audit log records the sign-in.
-3. **Given** an invite addressed to an email, **When** the person signs in with Google and the provider reports `email_verified` true, **Then** the invite matches and a user is created; **When** `email_verified` is false, **Then** the invite does not match and sign-in is refused.
+2. **Given** a valid invite redeemed with an invited GitHub identity, **When** the person completes GitHub sign-in (authorization code with PKCE from the client, with a state value the orchestrator checks), **Then** the client receives an access token in memory and a refresh cookie scoped to `/auth`, and the audit log records the sign-in.
+3. **Given** an invite addressed to an email and presented with its invite token, **When** the person signs in with Google and the provider reports `email_verified` true and the same email, **Then** the invite is redeemed and a user is created; **When** `email_verified` is false or the email differs, **Then** the invite is not redeemed and sign-in is refused.
 4. **Given** a redirect URI not on the allow-list, **When** `/auth/start` is called, **Then** it is refused before any redirect to a provider.
 5. **Given** a tampered, replayed or expired state, code or code verifier, **When** the callback or token exchange runs, **Then** it is refused and nothing is issued.
 6. **Given** the person cancels at the provider or the provider errors, **Then** the client shows a readable, translated message with a retry and no token exists.
@@ -65,8 +65,8 @@ The owner invites people by provider identity or email with a role. A person who
 
 **Acceptance Scenarios**:
 
-1. **Given** no invite and no existing user, **When** an identity signs in, **Then** it is refused, nothing is stored about it except an audit entry, and the response does not reveal whether the identity exists.
-2. **Given** an unexpired, unredeemed invite, **When** its identity signs in, **Then** the invite is redeemed once, atomically, the user is created with the invited role (viewer by default) and the identity is linked.
+1. **Given** no valid invite token and no existing user, **When** an identity signs in, **Then** it is refused, nothing is stored about it except an audit entry, and the response does not reveal whether the identity exists.
+2. **Given** an unexpired, unredeemed invite, **When** a person presents its invite token while signing in (and passes the invite's identity check, if it has one), **Then** the invite is redeemed once, atomically, the user is created with the invited role (viewer by default) and the identity is linked.
 3. **Given** a redeemed or expired invite, **When** it is used again, **Then** it is refused.
 4. **Given** two people sign in concurrently on one invite, **Then** exactly one succeeds.
 5. **Given** an existing user, **When** the same identity signs in again, **Then** it signs in as that user without needing an invite.
@@ -88,7 +88,7 @@ On a fresh deployment nobody is invited yet. The operator binds the first owner 
 2. **Given** no Secret, **When** it starts with no owner, **Then** it generates a code, logs it once and stores only its hash (24 h expiry).
 3. **Given** a valid code, **When** a provider identity signs in with it, **Then** that identity becomes the owner and the code is consumed; a second use, or use after 24 h, is refused.
 4. **Given** an owner already exists, **When** the orchestrator starts, **Then** no code is generated or logged.
-5. **Given** the operator runs `bootstrap-code --reset`, **Then** a new code replaces the old one, which no longer works (the recovery path when no owner can sign in).
+5. **Given** the operator runs `bootstrap-code --reset` as an offline command against the store, **Then** it is allowed only while no owner exists, including when a previous code was consumed or expired without an owner being bound (the case the store refuses today, which this feature relaxes for the reset path only), a new code with a fresh 24 h expiry replaces the old one, which no longer works. With an owner present, `--reset` is refused and changes nothing; recovering a lost owner is out of scope.
 
 ---
 
@@ -103,7 +103,7 @@ A signed-in person stays signed in for 30 days without re-authenticating; a remo
 **Acceptance Scenarios**:
 
 1. **Given** a valid refresh cookie and an allowed `Origin`, **When** `/auth/refresh` is called, **Then** a new access token is issued and the refresh token rotates.
-2. **Given** a rotated-out refresh token is presented, **Then** it is refused and the whole token family for that user is revoked (replay detection).
+2. **Given** a rotated-out refresh token is presented, **Then** it is refused and that token's family (the one sign-in chain it belongs to) is revoked immediately, with no grace window; the user's other sign-ins are unaffected (replay detection).
 3. **Given** a removed user, **When** they refresh, **Then** it fails and their sockets are already closed.
 4. **Given** a refresh request with a missing or foreign `Origin`, **Then** it is refused.
 5. **Given** a signing-key rotation (a new key added beside the old), **Then** tokens signed by the old key verify until they expire and new tokens use the new key.
@@ -116,12 +116,12 @@ A person running the orchestrator on their own machine opens the link it printed
 
 **Why this priority**: keeps the local, single-user mode usable without weakening "every request is authenticated".
 
-**Independent Test**: start on loopback with no provider; the printed link signs in once; reusing it fails; a request without a token still fails.
+**Independent Test**: on loopback with no provider, create a link; redeeming it signs in once; reusing it fails; a request without a token still fails.
 
 **Acceptance Scenarios**:
 
-1. **Given** a loopback-only bind, **When** the orchestrator starts, **Then** it prints a one-time local access link and every endpoint still requires a token.
-2. **Given** the link, **When** it is opened once, **Then** it yields the same refresh cookie and access token as a provider sign-in for the owner; **When** opened again or after it expires, **Then** it is refused.
+1. **Given** a loopback-only bind, **When** a local access link is created (by the start-up of #1951's local mode), **Then** every endpoint still requires a token.
+2. **Given** the link, **When** it is redeemed once, **Then** it yields the same refresh cookie and access token as a provider sign-in for the owner; **When** redeemed again or after it expires, **Then** it is refused.
 3. **Given** a non-loopback bind address and no configured provider, **When** the orchestrator starts, **Then** it refuses to start with an error naming the missing provider.
 
 ---
@@ -141,14 +141,14 @@ A person running the orchestrator on their own machine opens the link it printed
 
 - Empty input: empty or missing token, empty code, empty redirect URI, empty `Origin`: all refused with the same shape as other refusals.
 - Provider failures: provider down, slow (timeout), returns malformed JSON, or returns no usable identity (GitHub user without a numeric id; Google token without `sub`): sign-in fails with a translated retryable message; nothing is stored.
-- Concurrency (Principle II, multi-session): the same person signing in from two browsers at once gets two independent refresh families; rotation of one does not revoke the other; two simultaneous refreshes with the same cookie yield exactly one success, and the loser is handled as FR-014 says; one invite or bootstrap code redeemed concurrently succeeds once.
+- Concurrency (Principle II, multi-session): the same person signing in from two browsers at once gets two independent refresh families; rotation of one does not revoke the other; two simultaneous refreshes with the same cookie yield exactly one success, and the loser is refused and, as with any replay, its family is revoked (FR-014); one invite or bootstrap code redeemed concurrently succeeds once.
 - Role change or removal while sockets are open (including several sockets for one user): all of them reflect it on the next message or close.
 - Clock skew: access-token validation allows a small leeway; bootstrap, invite and local-link expiry use the server clock only.
 - Browser differences (Principle VI): the refresh cookie is `HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/auth`; behaviour on `http://localhost` (where `Secure` cookies are accepted by modern browsers) is covered; third-party-cookie blocking and Safari's cookie rules do not matter because the cookie is same-site; the sign-in redirect works without popups.
 - Provider denial: a GitHub account that changed its login name still matches by numeric id; an email change at Google does not break a linked `sub`.
 - The last owner: the owner cannot remove or demote themselves when they are the only owner.
 - Multiple providers for one person: see FR-018.
-- Rate limiting: bursts against `/auth/*` are throttled per client address and per account key, without locking out other users.
+- Rate limiting: bursts against `/auth/*` are throttled per client address and per account key (see FR-017), without locking out other users.
 - Secrets: provider client secrets, bootstrap code, refresh tokens, authorization codes and signing keys never appear in logs, errors, `Debug` output, audit entries or the database in clear text.
 
 ## Requirements *(mandatory)*
@@ -156,22 +156,22 @@ A person running the orchestrator on their own machine opens the link it printed
 ### Functional Requirements
 
 - **FR-001** (FR-033R): Every API request, HTTP and WebSocket, MUST carry valid authentication, except the provider list and the sign-in endpoints themselves, the health endpoints, and the redemption of the local access link. A request without it MUST be refused and return no data.
-- **FR-002**: A WebSocket MUST authenticate with the access token in its first frame; the token MUST NOT be accepted in the URL, and a socket that does not authenticate within the handshake time MUST be closed. The role a socket acts under MUST come from the signed-in user, never from a default. (Replaces the `Role::Owner` default in `/api/ws`.)
+- **FR-002**: A WebSocket MUST authenticate with the access token in its first frame; the token MUST NOT be accepted in the URL, and a socket that does not send a valid first frame within 10 seconds (configurable) MUST be closed. The role a socket acts under MUST come from the signed-in user, never from a default. (Replaces the `Role::Owner` default in `/api/ws`.)
 - **FR-003** (FR-032): A socket MUST close when its access token expires or its user is removed, and MUST authorize each message under the user's role at that moment.
 - **FR-004** (FR-018R): On a network deployment the orchestrator MUST broker sign-in with GitHub (OAuth 2.0, identity keyed on the numeric user id) and Google (OIDC, identity keyed on `sub`). The client MUST use authorization code with PKCE against the orchestrator; the orchestrator MUST hold the provider client secrets, read from mounted files, and the client MUST never see them.
-- **FR-005**: The sign-in endpoints MUST allow only redirect URIs on a configured allow-list, bind each flow to an unguessable single-use state, and expire unfinished flows.
+- **FR-005**: The sign-in endpoints MUST allow only redirect URIs on a configured allow-list, bind each flow to an unguessable single-use state, and expire unfinished flows after 10 minutes (configurable).
 - **FR-006**: The orchestrator MUST issue its own EdDSA-signed access tokens (default 15 minutes) carrying a key id, verify them against a configured key set, and keep verifying tokens of an older key until they expire after a new key is added.
 - **FR-007** (FR-037R): The refresh token MUST be delivered in an `HttpOnly`, `Secure`, `SameSite=Strict` cookie with `Path=/auth`; the access token MUST live only in client memory and MUST NOT be written to browser storage or a URL.
-- **FR-008**: Refresh tokens MUST be random, stored only as hashes, valid 30 days by default, rotated on every use, and revocable; presenting a rotated-out token MUST revoke that user's refresh tokens and be audited. `/auth/refresh` MUST also check `Origin`.
+- **FR-008**: Refresh tokens MUST be random, stored only as hashes, valid 30 days by default, rotated on every use, and revocable; presenting a rotated-out token MUST revoke that token's family only, immediately, and be audited. `/auth/refresh` MUST also check `Origin`.
 - **FR-009** (FR-032): Only invited identities MAY sign in. An identity with no user and no matching invite MUST be refused and MUST NOT be stored (no user, identity or token row).
-- **FR-010**: A GitHub invite MUST match by GitHub login or numeric id chosen by the owner at invite time; a Google invite MUST match an email only when the provider reports it verified. Matching MUST be case-insensitive for emails.
-- **FR-011**: An invite MUST be redeemable once, atomically, before it expires, and MUST create the user with the invited role (viewer when none is given) and link the identity.
+- **FR-010**: An invite MUST be redeemed by presenting its invite token (a random value shown once at creation, usable as a link, stored only as the hash the store already keeps), so the existing store and its redeem-by-hash operation are unchanged. The invite's optional email is an extra check: when set, the provider MUST report that email verified and equal (case-insensitive) to it. Invites are never matched by GitHub login (logins change hands); the identity that redeems is recorded by provider and numeric id or `sub`.
+- **FR-011**: An invite MUST be redeemable once, atomically, before it expires, and MUST create the user with the invited role (viewer when none is given) and link the redeeming identity (provider and numeric id or `sub`).
 - **FR-012**: The owner MUST be able to invite, change a user's role and remove a user; removing a user MUST revoke their refresh tokens and close their sockets. The only remaining owner MUST NOT be removable or demotable. (User-management screens and the audit viewer belong to #1734; this feature provides the operations and their audit entries.)
-- **FR-013** (FR-031): The first owner MUST be bound by a one-time bootstrap code valid 24 hours. The code MUST come from a pre-created Secret file, or be generated, shown once in the log and stored hashed. It MUST be consumable once and MUST not exist once an owner exists. `bootstrap-code --reset` MUST replace it.
-- **FR-014**: A refresh issued concurrently with a rotation of the same token MUST resolve deterministically: exactly one request succeeds, the other is refused without revoking the family when it arrives within a short grace window (default 10 s) and revokes it otherwise.
-- **FR-015** (FR-033R): A loopback-only orchestrator MUST grant access only through a one-time, expiring local access link printed at start; redeeming it MUST yield the owner's tokens through the same cookie and token shape as provider sign-in. (Serving the link in the web client is #1951.)
+- **FR-013** (FR-031): The first owner MUST be bound by a one-time bootstrap code valid 24 hours. The code MUST come from a pre-created Secret file, or be generated, shown once in the log and stored hashed. It MUST be consumable once and MUST NOT be generated or logged once an owner exists. `bootstrap-code --reset` is an offline operator command that MUST replace the code with a new one only while no owner exists (see User Story 4-5), and MUST refuse when an owner exists.
+- **FR-014**: Two refreshes presenting the same token concurrently MUST resolve deterministically: exactly one succeeds and the other is refused as a replay, revoking that family. There is no grace window (the existing rotation does not have one and this feature does not add one); a client that loses the race signs in again.
+- **FR-015** (FR-033R): A loopback-only orchestrator MUST grant access only through a one-time local access link (expiring after 10 minutes, stored only as a hash). This feature provides creating it and redeeming it once for the owner's tokens through the same cookie and token shape as provider sign-in. Printing it at `--serve-web` start, serving the page and the client-side exchange are #1951.
 - **FR-016** (FR-033R): An orchestrator bound to any non-loopback address MUST refuse to start when no sign-in provider is configured.
-- **FR-017**: `/auth/*` MUST be rate limited per client address and per account key, returning a retry-after indication, and MUST NOT let one abuser block other users.
+- **FR-017**: `/auth/*` MUST be rate limited per client address and per account key (the provider and subject, or the email being tried, of the request), defaulting to 10 attempts per minute per key, returning a retry-after indication, and MUST NOT let one abuser block other users.
 - **FR-018**: [NEEDS CLARIFICATION: when a person signs in with a second provider whose email matches an existing user (e.g. GitHub first, later Google with the same verified email), do we auto-link the second identity, require an explicit link from the signed-in user, or treat it as a new uninvited identity?]
 - **FR-019**: `config check` MUST validate the providers, redirect URIs, key files and bind rule (User Story 7), exiting non-zero with the offending key named, and MUST NOT print a secret.
 - **FR-020**: No secret (provider client secret, bootstrap code, refresh token, authorization code, signing key, code verifier) MAY appear in logs, error text, `Debug` output, the audit log or the database in clear text.
@@ -200,13 +200,13 @@ A person running the orchestrator on their own machine opens the link it printed
 - **SC-004**: A bootstrap code succeeds exactly once across 20 concurrent attempts, and an invite likewise.
 - **SC-005**: After a user is removed, their sockets are closed and their refresh fails within 2 seconds.
 - **SC-006**: A role change applies to the next message on already-open sockets with no reconnect.
-- **SC-007**: A search of logs, `Debug` output, audit rows and database dumps produced by the e2e run finds none of the secrets the run used.
+- **SC-007**: After the e2e run, searching everything the system recorded or displayed (logs, error messages, audit entries, stored data) for each secret value the run used finds none.
 - **SC-008**: `config check` reports every seeded misconfiguration with its key, and a non-loopback bind without a provider fails to start.
 - **SC-009**: Every milestone of this feature ships with an e2e test that fails on the pre-milestone code and passes after (the owner's rule).
 
 ## Assumptions
 
-- Storage, roles (`Role`), the audit table and the client API socket exist (#1948, #1732, #1734's check); this feature wires sign-in into them and does not redesign them.
+- Storage, roles (`Role`), the audit table and the client API socket exist (#1948, #1732, #1734's check); this feature wires sign-in into them. The only store changes are: invites redeemed by token hash keep working as is; the redeeming identity is linked on redeem; the bootstrap reset path (FR-013) may re-arm over a consumed code; family revocation is unchanged.
 - TLS termination and `Secure` cookies behave as in the epic's deployment plan; on loopback HTTP, browsers treat `localhost` as secure.
 - The access token lifetime (15 min), refresh lifetime (30 days), bootstrap lifetime (24 h) and rate limits are configurable defaults.
 - Provider setup (a GitHub OAuth App, a Google client) is done by the owner; either may be absent.
@@ -215,7 +215,7 @@ A person running the orchestrator on their own machine opens the link it printed
 
 ## Out of Scope
 
-- Serving the local access link page and local-mode bundle in the client (#1951).
+- Printing the local access link, serving its page and the local-mode bundle, and the client-side exchange (#1951).
 - User and invite management screens, audit viewer, finer role rules (#1734).
 - Health, readiness, metrics and per-socket rate limits (#1742); only `/auth/*` limits are here.
 - Helm values for the OAuth secrets (#1740) and Postgres provisioning (#1948).

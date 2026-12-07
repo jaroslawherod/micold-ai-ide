@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-b73l5q
 - **Started**: 2026-12-07
 - **Phase**: spec
-- **Next step**: dispatch the round-1 spec review (opus, rubrics/spec.md; the spec unit had no Agent tool, so it did not run), then the clarify unit resolves FR-018 (account linking)
+- **Next step**: orchestrator runs the round-2 scoped re-review (sonnet) of the round-1 fix diff, then the clarify unit resolves FR-018 (account linking)
 
 ## Pull requests
 
@@ -35,7 +35,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | Review | Round | Scope | Head | Snapshot | Verdict |
 |---|---|---|---|---|---|
-| Spec | 1 | spec.md | - | 65c1d3d02260fe791286dbf5330207ff34a5ab11:b04efed2be2d9e92b6a846b74255c969b1868087 | NOT RUN (no Agent tool in unit) |
+| Spec | 1 | spec.md | 3a0178ecd | ea3ed8cf6580da2f153107faa9f3e955e387ca39:3a0178ecd0da18731a3dcb14bd90db3aebe05cf9 | CHANGES (opus, run by orchestrator): F1 MAJOR invite model vs store, F2 MAJOR replay revocation scope/grace, F3 MAJOR bootstrap reset contradiction, F4 MINOR unnumbered limits, F5 MINOR #1951 split/SC-007/checklist. All fixed (F1 option a, family-only no grace, offline reset only while no owner); round 2 scoped re-review pending |
 
 ## Declined review findings
 
