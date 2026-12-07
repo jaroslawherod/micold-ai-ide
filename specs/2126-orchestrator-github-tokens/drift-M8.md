@@ -25,6 +25,11 @@
 
 ## Files beyond the task lines (T062 to T066)
 
+- `crates/micold-core/src/project_registry.rs` (T063 names it `core/project_registry.rs`):
+  `ProjectJira`, `JiraLink`, `ProjectEntry.jira`.
+- `crates/micold-daemon/tests/git_identity.rs`, `crates/micold-daemon/tests/one_session_per_worktree.rs`:
+  `ClientMsg::WorkOrder.order` is boxed (clippy `large_enum_variant` once the order grew by `jira`),
+  so their orders are built with `Box::new`.
 - `crates/micold-core/src/work_order.rs` (`WorkOrder.jira`, `CAP_MIGRATION_2`, orchestrator
   capabilities), `crates/micold-core/src/migration.rs` (`FORMAT_2`, `UploadedProject.jira`,
   `KnownProject.has_jira`, `ProjectImport.jira`), `crates/micold-core/src/client_api/messages.rs`
