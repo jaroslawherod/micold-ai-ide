@@ -41,7 +41,13 @@ export interface SpawnTree {
 }
 
 /** The text of a tool call entry is `<name> <input JSON>`. */
-function agentCall(entry: ContentEntry): { agentType: string | null; description: string | null; background: boolean } | null {
+function agentCall(
+  entry: ContentEntry,
+): {
+  agentType: string | null;
+  description: string | null;
+  background: boolean;
+} | null {
   if (entry.kind !== "tool_call" || !entry.tool_use_id) return null;
   const space = entry.text.indexOf(" ");
   const name = space < 0 ? entry.text : entry.text.slice(0, space);
@@ -53,15 +59,28 @@ function agentCall(entry: ContentEntry): { agentType: string | null; description
     // A cut input: the run is still shown, untyped.
   }
   const field = (key: string): string | null => {
-    const v = input && typeof input === "object" ? (input as Record<string, unknown>)[key] : undefined;
+    const v =
+      input && typeof input === "object"
+        ? (input as Record<string, unknown>)[key]
+        : undefined;
     return typeof v === "string" && v !== "" ? v : null;
   };
-  const background = !!input && typeof input === "object" && (input as Record<string, unknown>).run_in_background === true;
-  return { agentType: field("subagent_type"), description: field("description"), background };
+  const background =
+    !!input &&
+    typeof input === "object" &&
+    (input as Record<string, unknown>).run_in_background === true;
+  return {
+    agentType: field("subagent_type"),
+    description: field("description"),
+    background,
+  };
 }
 
 /** `ended`: the transcript has closed, so no run is shown going on. */
-export function spawnTree(entries: readonly ContentEntry[], ended = false): SpawnTree {
+export function spawnTree(
+  entries: readonly ContentEntry[],
+  ended = false,
+): SpawnTree {
   const runs = new Map<string, SpawnRun>();
   const parents = new Map<string, string | null>();
   /** The `seq` of each run's call. */
@@ -82,8 +101,10 @@ export function spawnTree(entries: readonly ContentEntry[], ended = false): Spaw
     return parent && start !== undefined && start < e.seq ? parent : null;
   };
   for (const e of entries) {
-    if (e.kind === "tool_result" && e.tool_use_id) answered.set(e.tool_use_id, (answered.get(e.tool_use_id) ?? 0) + 1);
-    if (e.kind === "tool_result" && e.tool_use_id && e.is_error) failed.add(e.tool_use_id);
+    if (e.kind === "tool_result" && e.tool_use_id)
+      answered.set(e.tool_use_id, (answered.get(e.tool_use_id) ?? 0) + 1);
+    if (e.kind === "tool_result" && e.tool_use_id && e.is_error)
+      failed.add(e.tool_use_id);
     // An unreadable line is a status entry too, but not a turn outcome: it ends no run.
     if (e.turn_end) lastOutcome = Math.max(lastOutcome, e.seq);
     if (e.cli_exited) lastExit = Math.max(lastExit, e.seq);
@@ -92,26 +113,43 @@ export function spawnTree(entries: readonly ContentEntry[], ended = false): Spaw
     if (found && e.tool_use_id && !runs.has(e.tool_use_id)) {
       const { background: bg, ...shown } = found;
       if (bg) background.add(e.tool_use_id);
-      runs.set(e.tool_use_id, { id: e.tool_use_id, ...shown, running: true, end: null, children: [] });
+      runs.set(e.tool_use_id, {
+        id: e.tool_use_id,
+        ...shown,
+        running: true,
+        end: null,
+        children: [],
+      });
       starts.set(e.tool_use_id, e.seq);
       parents.set(e.tool_use_id, runOf(e));
     }
   }
   const roots: SpawnRun[] = [];
   /** A run that outlives the main turn: a background one, or one started inside it. */
-  const detached = (id: string | null | undefined): boolean => !!id && (background.has(id) || detached(parents.get(id)));
+  const detached = (id: string | null | undefined): boolean =>
+    !!id && (background.has(id) || detached(parents.get(id)));
   for (const [id, run] of runs) {
     const start = starts.get(id)!;
     const results = answered.get(id) ?? 0;
     const finished = background.has(id)
       ? // Its first result only says it launched; a turn that ended before any result never launched it.
-        results > 1 || failed.has(id) || lastExit > start || (results === 0 && lastOutcome > start)
-      : results > 0 || lastExit > start || (!detached(parents.get(id)) && lastOutcome > start);
+        results > 1 ||
+        failed.has(id) ||
+        lastExit > start ||
+        (results === 0 && lastOutcome > start)
+      : results > 0 ||
+        lastExit > start ||
+        (!detached(parents.get(id)) && lastOutcome > start);
     run.running = !ended && !finished;
     const ownEnd = background.has(id) ? results > 1 : results > 0;
     // A foreground run a turn end already closed before the exit was not ended by the exit.
-    const closedFirst = !background.has(id) && lastTurnEnd > start && lastTurnEnd < lastExit;
-    run.end = failed.has(id) ? "error" : !ownEnd && lastExit > start && !closedFirst ? "exited" : null;
+    const closedFirst =
+      !background.has(id) && lastTurnEnd > start && lastTurnEnd < lastExit;
+    run.end = failed.has(id)
+      ? "error"
+      : !ownEnd && lastExit > start && !closedFirst
+        ? "exited"
+        : null;
     const parent = parents.get(id);
     const holder = parent ? runs.get(parent) : undefined;
     (holder ? holder.children : roots).push(run);
@@ -130,6 +168,9 @@ export function spawnTree(entries: readonly ContentEntry[], ended = false): Spaw
     roots,
     main,
     entriesOf: (id) => byRun.get(id) ?? [],
-    isRun: (call) => call.kind === "tool_call" && !!call.tool_use_id && starts.get(call.tool_use_id) === call.seq,
+    isRun: (call) =>
+      call.kind === "tool_call" &&
+      !!call.tool_use_id &&
+      starts.get(call.tool_use_id) === call.seq,
   };
 }
