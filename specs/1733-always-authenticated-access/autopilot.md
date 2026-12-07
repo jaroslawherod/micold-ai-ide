@@ -17,7 +17,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
-| #… | Design | open | – |
+| #2262 | Design | open | – |
 
 ## Milestones
 
