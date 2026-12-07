@@ -12,12 +12,14 @@ stream closing. An idle exit closes neither: `TurnState::on_exit` (`crates/micol
 returns `None` unless a turn is in progress, so no `TurnEndedWithoutResult` reaches the history, and
 the session stays addressable (the CLI restarts on the next prompt, `structured_session.rs`).
 
-**Decision**: a small daemon change. `on_exit` returns `TurnEndedWithoutResult` also when idle. The note
+**Decision**: a small daemon change. `on_exit` returns `TurnEndedWithoutResult` also when idle, but only for an exit the daemon did not request, and the insights count only counts an open turn (side effects below). The note
 rides the existing path (`StructuredEvent::TurnEndedWithoutResult` to a `Status` entry with
 `turn_end` and `cli_exited`, `client_api/content.rs`), so no wire variant, no new field and no
-client branch beyond what #2198 FR-010 built. Check at implementation: `state.rs` ~8220 and `digest.rs`
-treat it as a turn end; confirm an idle one does not flip a session to "attention" or clear
-a busy flag it never set.
+client branch beyond what #2198 FR-010 built. **Side effects of an idle note, each handled**:
+- (a) Insights: `Usage::ended_without_result()` (`insights/usage.rs:192`) adds to `totals.turns_left_out` ("Leaves out N turns", `figures.rs:122-125`), so an idle exit would count a phantom turn. Decision: it counts only when a turn was open (track an open turn since the last `Result`). Test: insights shows no left-out turn after an idle note.
+- (b) `read_events` (`micold-daemon/src/structured.rs:1282-1297`) calls `on_exit` on every stdout EOF, including the daemon's own kill (`structured.rs:1183-1190`) and shutdown, so every normal stop would persist a note (`saved.rs`) and show "CLI exited" (`TranscriptView.tsx:75`). Decision: emit the idle note only for an exit the daemon did not request (not a session-end or shutdown kill). Test: the daemon shows no note on a requested stop.
+- (c) It reverses the pinned test `an_exit_mid_turn_ends_it_with_a_note_and_an_idle_exit_adds_none` (`turn.rs:321-330`). M1 has an explicit task to update that test deliberately.
+- (d) `state.rs:8218-8227` would run `turn_ends.end(id, WithdrawReason::TurnEnded)` for an idle exit before the `ProcessEnded` withdraw. Check at implementation that this withdraw is a no-op for a turn never opened, with a test.
 
 **Rejected**:
 - Derive from session state the client already gets (daemon status, `connection`): no per-session
@@ -30,7 +32,7 @@ a busy flag it never set.
 
 ## R2. FR-002 error result
 
-**Decision**: add `is_error: bool` to `ContentEntry` (serde default and skip-if-false, like `cli_exited`), set from `ContentBlock::ToolResult.is_error` at the two `EntryKind::ToolResult` push sites in `content.rs` (the `task_ended` push stays false). `spawnTree` treats a background call whose results include an error as finished with end `error`; any run whose result is an error shows `error`, not `ended`.
+**Decision**: add `is_error: bool` to `ContentEntry` (serde default and skip-if-false, like `cli_exited`), set from `ContentBlock::ToolResult.is_error`. The one mapping site is `block()` (`content.rs:223-229`), which drops `is_error` via `..`: its return, or its callers in the Assistant and User arms, carry `is_error` to the `ToolResult` push; the `task_ended` push (`content.rs:150`) stays false. `spawnTree` treats a background call whose results include an error as finished with end `error`; any run whose result is an error shows `error`, not `ended`.
 
 **Rejected**: parse the result text for "error" (fragile, i18n); a separate daemon event (the data is already on the block, dropped in conversion).
 
@@ -38,7 +40,7 @@ a busy flag it never set.
 
 **Finding**: `send` in `TerminalView.web.tsx` returns when `takeSerial` gives none or `handle` is null; the refused note (`setInputRefused`) shows only for `disconnected`. In `opening` the keys vanish.
 
-**Decision**: queue bytes in a ref while `state.connection === "opening"` (cap 64 KiB; beyond it drop and show the note), flush in order through the same `takeSerial`/`handle.write` path when the stream turns live, and discard with the note when it ends `disconnected` or `ended` instead (FR-003's failure case: the failure text exists already, the new note says the input was not sent). One new string `terminal.inputUnsent` in en and pl.
+**Decision**: queue bytes in a ref while `state.connection === "opening"` (cap 64 KiB; beyond it drop and show the note), flush in order through the same `takeSerial`/`handle.write` path when the stream turns live, and discard with the note when it ends `disconnected` or `ended` instead (FR-003's failure case: the failure text exists already, the new note says the input was not sent). New string `terminal.inputUnsent` in en and pl (the no-daemon toast exists already, `index.tsx:180`, `:301`). Other new keys: the spawn-run `error` and `exited` end labels (FR-002, under FR-012).
 
 **Rejected**: dropping with a note always (loses input the user can have back); queueing in the registry across switch-backs (state stays per mounted view; a kept terminal re-enters `opening` on the same view).
 
@@ -64,7 +66,7 @@ Behaviour exists. `newSessionShortcut` shows `noDaemonToast` with no daemon (ind
 
 **Finding**: react-native-web does not expose a mutable direction; its `I18nManager.isRTL` is false on web and `forceRTL` is a no-op. Components default their direction from it (`ModalDrawer.tsx:88`, `NavigationRail.tsx:57`, `ResizeHandle.tsx:27`, `TreeView.tsx:142`), so `dir=rtl` on the document would flip flex rows (CSS) but not these.
 
-**Decision**: add `src/platform/direction.ts` (`isRtl()`: `document.documentElement.dir === "rtl"` or an RTL locale, guarded like `colorScheme.ts`) and use it where `I18nManager.isRTL` is read as a default. The e2e sets `dir=rtl` before load and asserts bounding-box positions (drawer right of centre, rail right, FAB left, handle on the drawer's start edge, breadcrumb order). Fallback per FR-008: where a position cannot be asserted in react-native-web, a Jest style-level test is the pin and the reason goes in the close-out.
+**Decision**: add `src/platform/direction.ts` (`isRtl()`: `document.documentElement.dir === "rtl"` or an RTL locale, guarded like `colorScheme.ts`) and use it where `I18nManager.isRTL` is read as a default, evaluated at render (`isRtl()` read in the component body, not at module load); the e2e sets `dir` before load. `ModalDrawer.tsx:109` already uses a logical start edge. The rail chevron goes through `IconAction` `mirrored`/`direction:"auto"` (`IconAction.tsx:51`) and may double-flip together with `NavigationRail.tsx:57`; the e2e asserts the rail expand icon orientation under `dir=rtl`. The e2e sets `dir=rtl` before load and asserts bounding-box positions (drawer right of centre, rail right, FAB left, handle on the drawer's start edge, breadcrumb order). Fallback per FR-008: where a position cannot be asserted in react-native-web, a Jest style-level test is the pin and the reason goes in the close-out.
 
 **Rejected**: `I18nManager.forceRTL` (no-op on web); a locale `ar`/`he` bundle (no strings exist; a `dir` flag suffices).
 

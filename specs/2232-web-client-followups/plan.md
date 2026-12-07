@@ -16,11 +16,11 @@ milestone starts with its failing test (FR-009) and carries its en/pl strings an
 **Language/Version**: TypeScript, React 19, react-native-web 0.21, Expo 58; Rust (edition of the workspace) for the two additive changes.
 **Primary Dependencies**: none added. Existing: zustand, `@xterm/xterm`, react-native-paper, `@formatjs/intl`, `@micold/protocol`.
 **Storage**: none new. Spawn end state is derived from the transcript; the pick is the in-memory `usePickedWorktree` store; the unsent-input note is component state.
-**Testing**: Rust unit tests in `micold-core` (`client_api/content.rs`, `structured/turn.rs`) and a `micold-daemon` integration test; Jest in `apps/client/tests` (spawnTree, terminal stream, Settings shell); Playwright mock e2e in `apps/client/e2e` on chromium, firefox, webkit; mock server in `packages/protocol/src/mock/index.ts` gets the two new cases.
+**Testing**: Rust unit tests in `micold-core` (`client_api/content.rs`, `structured/turn.rs`, `structured/insights/usage.rs` for insights counting only an open turn) and `micold-daemon` integration tests (idle exit appends the note; a requested stop does not; a turn-end with no open spawn is a no-op); Jest in `apps/client/tests` (spawnTree, terminal stream, Settings shell); Playwright mock e2e in `apps/client/e2e` on chromium, firefox, webkit; mock server in `packages/protocol/src/mock/index.ts` gets the two new cases.
 **Target Platform**: web client in Chromium, Firefox, WebKit; Linux daemon.
 **Project Type**: existing web client + Rust daemon/core.
 **Constraints**: strings via `src/i18n/en.json` and `pl.json` only; Alt+N on `code === "KeyN"`; state that must survive a `?session=` remount lives in module stores; generated types regenerated, never hand-edited (`packages/protocol/src/generated/client-api.ts`).
-**Scale/Scope**: about 12 source files, 8 to 10 new e2e cases, one daemon test.
+**Scale/Scope**: about 14 source files, 8 to 10 new e2e cases, three daemon tests plus the insights unit test.
 **Cloud limits**: Firefox and WebKit cannot be downloaded in the cloud container, so their results come from CI (T129 records the links).
 
 ## Constitution Check
@@ -73,8 +73,10 @@ specs/2232-web-client-followups/
 ```text
 crates/micold-core/src/
 ├── structured/turn.rs              # on_exit: also the idle exit (M1)
+├── structured/insights/usage.rs    # count only an open turn (M1)
 └── client_api/{content.rs,messages.rs}   # ContentEntry.is_error (M1)
-crates/micold-daemon/tests/structured_session.rs   # idle-exit test (M1)
+crates/micold-daemon/src/{structured.rs,state.rs}   # requested-stop vs idle exit (M1)
+crates/micold-daemon/tests/structured_session.rs   # idle-exit, requested-stop, turn-end no-op tests (M1)
 packages/protocol/src/{generated/client-api.ts,mock/index.ts}   # regenerated type; mock cases
 apps/client/
 ├── src/features/transcript/{spawnTree.ts,TranscriptView.tsx}   # end states (M1)
@@ -97,7 +99,7 @@ specs/2174-web-client-usability/tdd/cycle-log.md           # T125 evidence (M4)
 
 | M | FRs | Deliverable | Tier |
 |---|---|---|---|
-| M1 | FR-001, FR-002, FR-012 | Background subagent ends on idle CLI exit and on an error result; Rust + protocol + client + mock + e2e | Rust + client |
+| M1 | FR-001, FR-002, FR-012 | Background subagent ends on idle CLI exit (only an unrequested exit; insights count only an open turn; the turn.rs:321 pin updated) and on an error result; Rust + protocol + client + mock + e2e | Rust + client |
 | M2 | FR-003, FR-004, FR-005, FR-012 | Pending terminal input with failure note; phone drawer pick kept (root cause found by the failing e2e); Settings drawer | client |
 | M3 | FR-006, FR-007, FR-008 | e2e pins for Alt+N with no daemon, `?` and Alt+N in xterm, RTL mirroring; `direction.ts` | client |
 | M4 | FR-010, FR-011 | md3 wait, value assertions, deterministic latency test, M4a conformance record, T125/T129 evidence, #2206 SC-002 steps | tests + docs |

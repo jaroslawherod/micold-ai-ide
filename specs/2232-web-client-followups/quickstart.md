@@ -12,4 +12,4 @@ Per milestone, the failing tests first (FR-009), then green on chromium, firefox
 ## B. Manual
 
 SC-002 steps live in `specs/2206-structured-auto-permission-mode/quickstart.md` section B (M4).
-Visual pass in `pl` and `en` for the three new strings (unsent input, no-daemon, error end state).
+Visual pass in `pl` and `en` for the new strings (`terminal.inputUnsent`, the spawn-run error and exited labels, and any other key added under FR-012).
