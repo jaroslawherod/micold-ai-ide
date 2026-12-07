@@ -41,6 +41,8 @@ export interface MockControl {
   setPlanUsage(daemon: DaemonId, usage: PlanUsage | null): void;
   /** Sets the names a daemon reported in its one-time upgrade notice (#2175, FR-046); none clears it. */
   setEnvNotice(daemon: DaemonId, names: string[]): void;
+  /** Gives a session a long existing history of `LONG_TRANSCRIPT_ENTRIES` entries (prompts, replies, tool calls and results) that ends with the reply "Echo: long history" and a finished turn, as a session opened long after it ran has (#2249). */
+  seedLongTranscript(session: SessionId): void;
   /** Marks every working-tree draft of `location` sent, as `sendReview` does, without the session. */
   markReviewSent(location: LocationId): void;
   /** Makes the signed-in user a non-Owner: every enrollment request is refused `forbidden` (#1729 FR-019). */
@@ -115,6 +117,9 @@ const MOCK_PULL_REQUESTS: Omit<PullRequestBadge, "number" | "url">[] = [
   { title: "Needs a fix", state: "open", checks: "failing", review: "changes_requested", conflict: true },
   { title: "Shipped", state: "merged", checks: "none", review: "approved", conflict: false },
 ];
+
+/** How many entries `seedLongTranscript` adds. */
+export const LONG_TRANSCRIPT_ENTRIES = 1500;
 
 export function createMockApi(): { api: Api; control: MockControl } {
   // Used at runtime, so no minifier can drop the string the bundle check looks for.
@@ -971,6 +976,19 @@ export function createMockApi(): { api: Api; control: MockControl } {
 
   const control: MockControl = {
     pushChange: (c) => pushBatch([c]),
+    seedLongTranscript: (session) => {
+      addEntry(session, "user", "text", "Start the long job");
+      for (let i = 1; i <= LONG_TRANSCRIPT_ENTRIES / 3; i++) {
+        const id = `toolu_mock_long_${i}`;
+        addEntry(session, "assistant", "text", `Step ${i}`);
+        addEntry(session, "assistant", "tool_call", `Bash {"command":"echo ${i}"}`, id);
+        addEntry(session, "user", "tool_result", `${i}`, id);
+      }
+      addEntry(session, "assistant", "text", "Echo: long history");
+      const done = addEntry(session, "system", "status", "Done.");
+      done.usage = { input_tokens: 1200, output_tokens: 300, cost_usd: 0.0125 };
+      done.turn_end = true;
+    },
     pushBatch,
     setEnvNotice: (daemon, names) => {
       envNotices.set(daemon, [...names]);

@@ -6,9 +6,9 @@
 // it again with thinking and the CLI's raw lines (#2061 T266). The transcript scrolls in its own view
 // and the composer sits below it, so it stays at the bottom of the session pane (2174 FR-027); the
 // view follows the newest entry until the user scrolls up, and again after a send (followBottom.ts).
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { ScrollView, View } from "react-native";
-import { Switch, Text, useTheme } from "react-native-paper";
+import { Button, Switch, Text, useTheme } from "react-native-paper";
 import { assertNever, type AgentRow, type ContentEntry, type DaemonId, type PermissionMode, type ProjectId, type SessionId } from "@micold/protocol";
 import { useApi } from "../../api/ApiProvider";
 import { useT } from "../../i18n/IntlProvider";
@@ -153,6 +153,10 @@ export interface TranscriptViewProps {
 
 const NO_AGENTS: readonly AgentRow[] = [];
 
+/** How many of the newest main-flow entries are drawn, and how many more one press of "Show earlier
+ * entries" adds (#2249): drawing the whole history made opening a long transcript take seconds. */
+export const ENTRY_PAGE = 200;
+
 /** The transcript's least height above a tall composer, in px. */
 const TRANSCRIPT_MIN_HEIGHT = 96;
 
@@ -162,6 +166,10 @@ export function TranscriptView({ daemon, project, sessionId, effort, permissionM
   const [state, setState] = useState<TranscriptState>(initialTranscript);
   const [connected, setConnected] = useState(() => orchestrator.connection.get().kind === "connected");
   const [showRaw, setShowRaw] = useState(false);
+  // How many pages of older entries are open, and the seq of the first main-flow entry drawn: the
+  // window is anchored to it, so entries streaming in below do not shift its top (#2249).
+  const [pages, setPages] = useState(1);
+  const anchor = useRef<number | null>(null);
   const bottom = useFollowBottom<React.ComponentRef<typeof ScrollView>>();
 
   useEffect(() => {
@@ -185,6 +193,8 @@ export function TranscriptView({ daemon, project, sessionId, effort, permissionM
       });
     };
     apply(initialTranscript());
+    // The raw toggle renumbers the entries: the window is found again from the newest, as wide as it was.
+    anchor.current = null;
     open();
     const offConnection = orchestrator.connection.subscribe((c) => {
       setConnected(c.kind === "connected");
@@ -200,14 +210,13 @@ export function TranscriptView({ daemon, project, sessionId, effort, permissionM
       handle = null;
     };
   }, [orchestrator, daemon, project, sessionId, showRaw]);
+  useEffect(() => setPages(1), [daemon, project, sessionId]);
 
   const notice = NOTICE[state.connection];
   const answerable = connected && state.connection === "live";
   // Each prompt under its tool call; one whose call is not shown (yet) after the entries.
-  const calls = new Set(state.entries.flatMap((e) => (e.kind === "tool_call" && e.tool_use_id ? [e.tool_use_id] : [])));
   const card = (h: (typeof state.prompts)[number]) => <PermissionCard key={`prompt-${h.prompt.id}`} daemon={daemon} sessionId={sessionId} held={h} enabled={answerable} />;
   const promptsOf = (toolUseId: string) => state.prompts.filter((h) => h.prompt.tool_use_id === toolUseId);
-  const loose = state.prompts.filter((h) => !h.prompt.tool_use_id || !calls.has(h.prompt.tool_use_id));
   const tree = spawnTree(state.entries, state.connection === "closed");
   // A call's prompts go under its first entry only: the agent may repeat a call's block.
   const firstCall = new Map<string, number>();
@@ -220,6 +229,15 @@ export function TranscriptView({ daemon, project, sessionId, effort, permissionM
       return id ? [...promptsOf(id), ...(tree.isRun(e) ? promptsIn(id) : [])] : [];
     });
   // A run's prompts are drawn once, under the fold of the run the main flow holds.
+  const main = tree.main;
+  if (anchor.current === null && main.length > 0) anchor.current = main[Math.max(0, main.length - pages * ENTRY_PAGE)]?.seq ?? null;
+  const found = main.findIndex((e) => e.seq === anchor.current);
+  const hidden = found < 0 ? Math.max(0, main.length - pages * ENTRY_PAGE) : found;
+  const shownMain = hidden > 0 ? main.slice(hidden) : main;
+  const showEarlier = () => {
+    anchor.current = main[Math.max(0, hidden - ENTRY_PAGE)]?.seq ?? null;
+    setPages((p) => p + 1);
+  };
   const flow = (list: readonly ContentEntry[], nested: boolean): React.ReactNode =>
     list.map((e) => {
       const id = callId(e);
@@ -235,6 +253,18 @@ export function TranscriptView({ daemon, project, sessionId, effort, permissionM
         </React.Fragment>
       );
     });
+  // A prompt whose call is not drawn (older than the window, or not seen yet) shows after the entries.
+  const drawn = new Set<string>();
+  const markDrawn = (list: readonly ContentEntry[]) => {
+    for (const e of list) {
+      const id = callId(e);
+      if (!id) continue;
+      drawn.add(id);
+      if (tree.isRun(e)) markDrawn(tree.entriesOf(id));
+    }
+  };
+  markDrawn(shownMain);
+  const loose = state.prompts.filter((h) => !h.prompt.tool_use_id || !drawn.has(h.prompt.tool_use_id));
   return (
     <View testID="transcript-view" style={{ flex: 1, minHeight: 0, gap: spacing.md }}>
       <ScrollView
@@ -249,7 +279,12 @@ export function TranscriptView({ daemon, project, sessionId, effort, permissionM
           <Text variant="labelSmall">{t("transcript.showRaw")}</Text>
         </View>
         <TranscriptHeader usage={usageOf(state.entries)} agents={agents} runs={tree.roots} />
-        {flow(tree.main, false)}
+        {hidden > 0 ? (
+          <Button mode="text" compact testID="transcript-earlier" onPress={showEarlier} style={{ alignSelf: "flex-start" }}>
+            {t("transcript.earlier", { count: hidden })}
+          </Button>
+        ) : null}
+        {flow(shownMain, false)}
         {loose.map(card)}
         {state.connection === "live" && state.entries.length === 0 ? <Text>{t("session.content.empty")}</Text> : null}
         {notice ? (
