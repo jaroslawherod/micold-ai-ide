@@ -1313,7 +1313,7 @@ mod session_parameters {
     use micold_core::structured::effort::{EffortChoice, EffortLevel};
     use micold_core::structured::model::{ModelChoice, ModelName};
 
-    fn parameters(extra: Value) -> SessionParameters {
+    pub(super) fn parameters(extra: Value) -> SessionParameters {
         let mut args = json!({"worktree": "feat-x"});
         args.as_object_mut()
             .unwrap()
@@ -1470,5 +1470,93 @@ mod session_parameters {
             assert_eq!(schema["confirm_bypass"]["type"], "boolean");
             assert_eq!(schema["model"]["type"], "string");
         }
+    }
+}
+
+/// #2225 T014 (FR-007): `create_session` and `create_worktree` take an optional boolean
+/// `structured`; a non-boolean, or `false` beside a structured pick, is refused with a reason; a
+/// lone `structured` defines a worktree's session.
+mod structured_flag {
+    use super::session_parameters::parameters as session_parameters;
+    use super::*;
+    use micold_core::mcp::tools::CreateWorktreeRequest;
+
+    #[test]
+    fn both_schemas_list_an_optional_boolean_structured() {
+        let tools = tools_list();
+        for name in ["create_session", "create_worktree"] {
+            let tool = tools.iter().find(|t| t["name"] == name).unwrap();
+            let flag = &tool["inputSchema"]["properties"]["structured"];
+            assert_eq!(flag["type"], "boolean", "{name}: {flag}");
+            assert!(
+                flag["description"].as_str().unwrap().contains("false"),
+                "{name}: {flag}"
+            );
+            let required = tool["inputSchema"]["required"].as_array().unwrap();
+            assert!(!required.iter().any(|r| r == "structured"), "{name}");
+        }
+    }
+
+    #[test]
+    fn create_session_parses_structured() {
+        assert_eq!(session_parameters(json!({})).structured, None);
+        let terminal = session_parameters(json!({"structured": false}));
+        assert_eq!(terminal.structured, Some(false));
+        assert!(!terminal.forces_structured());
+        let structured = session_parameters(json!({"structured": true}));
+        assert!(structured.forces_structured());
+    }
+
+    #[test]
+    fn a_non_boolean_or_a_contradiction_is_refused_with_a_reason() {
+        for tool in ["create_session", "create_worktree"] {
+            for (extra, word) in [
+                (json!({"structured": "yes"}), "structured"),
+                (
+                    json!({"structured": false, "model": "haiku"}),
+                    "structured: false",
+                ),
+                (
+                    json!({"structured": false, "permission_mode": "plan"}),
+                    "structured: false",
+                ),
+            ] {
+                let mut args = json!({"worktree": "w", "branch": "b"});
+                if tool == "create_session" {
+                    args.as_object_mut().unwrap().remove("branch");
+                } else {
+                    args.as_object_mut().unwrap().remove("worktree");
+                }
+                args.as_object_mut()
+                    .unwrap()
+                    .extend(extra.as_object().unwrap().clone());
+                let message = parse_call(tool, &args).unwrap_err().to_string();
+                assert!(message.contains(word), "{tool} {extra}: {message}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_lone_structured_defines_the_worktree_session() {
+        for flag in [true, false] {
+            let Operation::CreateWorktree(request) = parse_call(
+                "create_worktree",
+                &json!({"branch": "b", "structured": flag}),
+            )
+            .unwrap() else {
+                panic!("not a create")
+            };
+            let start = request.start().expect("a session is defined");
+            assert_eq!(start.parameters.structured, Some(flag));
+        }
+        let Operation::CreateWorktree(request) =
+            parse_call("create_worktree", &json!({"branch": "b"})).unwrap()
+        else {
+            panic!("not a create")
+        };
+        assert!(matches!(
+            request,
+            CreateWorktreeRequest::Literal { start: None, .. }
+        ));
     }
 }

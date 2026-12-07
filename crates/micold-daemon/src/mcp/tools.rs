@@ -39,7 +39,7 @@ use micold_core::protocol::messages::{
     WireLifecycle, WorktreeStatus,
 };
 use micold_core::review::comment::{CommentRef, Outcome, Reporter, Status};
-use micold_core::session::{AiCli, SessionId, SessionLocation, TerminalMode};
+use micold_core::session::{AiCli, SessionId, SessionKind, SessionLocation, TerminalMode};
 use micold_core::setup::SetupStart;
 use micold_core::terminal::LaunchMode;
 use micold_core::worktree::{
@@ -81,12 +81,13 @@ pub async fn call(
             .map(Operation::audit_target)
             .unwrap_or_default()
     });
-    // What a create call picked (#2226, FR-013): names and values, never the prompt.
+    // What a create call picked (#2226, FR-013; `structured`, #2225): names and values, never
+    // the prompt.
     let picks = parsed
         .as_ref()
         .ok()
         .and_then(Operation::session_parameters)
-        .filter(|p| p.forces_structured())
+        .filter(|p| p.forces_structured() || p.structured.is_some())
         .cloned();
     let mut deferred = None;
     // `send_parent_input`'s session and parent ref, once chosen (FR-018).
@@ -149,6 +150,7 @@ pub async fn call(
             model = picks_field(&picks, "model").as_deref(),
             effort = picks_field(&picks, "effort").as_deref(),
             permission_mode = picks_field(&picks, "permission_mode").as_deref(),
+            structured = picks_field(&picks, "structured").as_deref(),
             bypass = picks
                 .as_ref()
                 .map(|p| p.permission_mode == Some(micold_core::session::PermissionMode::Bypass))
@@ -966,6 +968,31 @@ async fn interrupt_session(
     };
     if summary.lifecycle != WireLifecycle::Running {
         return Err(not_running());
+    }
+    if state.session_kind(session) == Some(SessionKind::Structured) {
+        // A structured session has no terminal: its open turn is interrupted with the CLI's
+        // `interrupt` request, as the transcript's stop button does (#2225 D23).
+        if !state.structured_running(session) {
+            return Err(not_running());
+        }
+        let no_turn = || {
+            OpError::new(
+                ErrorCategory::Conflict,
+                format!(
+                    "session {} has no turn in progress, so there is nothing to interrupt",
+                    session.0
+                ),
+            )
+        };
+        // Refused before anyone is asked; the process and turn the user is asked about are the
+        // ones interrupted, as the terminal path binds its process.
+        let asked_about = state.open_turn(session).ok_or_else(no_turn)?;
+        confirm_session_op(state, &who, &project, &summary, confirm, hangup).await?;
+        let pending = state
+            .ask_open_turn_interrupt(session, asked_about)
+            .ok_or_else(no_turn)?;
+        tokio::spawn(crate::input_driver::interrupt(Arc::clone(state), pending));
+        return Ok(json!({}));
     }
     // The process the user is asked about: a restart while the prompt waits is another process,
     // and the approval does not carry over to it.
@@ -1955,6 +1982,9 @@ fn read_session_output(
         },
     )?;
 
+    if state.session_kind(session) == Some(SessionKind::Structured) {
+        return read_structured_output(state, session, lines);
+    }
     let (Some(pty), Some(framer)) = (state.primary_pty(session), state.primary_framer(session))
     else {
         return Err(not_running(session));
@@ -1966,6 +1996,23 @@ fn read_session_output(
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .plain_tail(pty.term(), usize::from(lines.get()));
+    Ok(json!({ "lines": text, "truncated": truncated }))
+}
+
+/// [`read_session_output`] of a structured session: the last lines of its transcript as plain
+/// text ([`micold_core::structured::plain`], #2225 D23). A session that never ran has none to read.
+/// **Blocking.**
+fn read_structured_output(
+    state: &DaemonState,
+    session: SessionId,
+    lines: LineCount,
+) -> Result<Value, OpError> {
+    use micold_core::structured::plain;
+    let stream = state
+        .event_stream_loading(session, false)
+        .ok_or_else(|| not_running(session))?;
+    let (_, events, _) = stream.saved_snapshot();
+    let (text, truncated) = plain::tail(plain::plain_lines(&events), usize::from(lines.get()));
     Ok(json!({ "lines": text, "truncated": truncated }))
 }
 
@@ -2008,6 +2055,9 @@ async fn deliver_input(
         },
     )?;
 
+    if state.session_kind(session) == Some(SessionKind::Structured) {
+        return deliver_structured(state, who, project, summary, confirm, text, hangup).await;
+    }
     let running = || {
         state
             .primary_pty(session)
@@ -2051,6 +2101,39 @@ async fn deliver_input(
     // A terminal without bracketed paste still gets the text, as one plain submission.
     ops::write_submission(&pty, text.as_str(), false)
         .map_err(|why| OpError::service_error(why.message(session)))?;
+    Ok(json!({}))
+}
+
+/// [`deliver_input`] to a structured session: past the confirmation, the text is one user message,
+/// delivered now or queued behind the open turn, as the transcript's composer sends it (#2225
+/// D23). Its CLI asks no trust question on a terminal, so there is no trust check.
+async fn deliver_structured(
+    state: &Arc<DaemonState>,
+    who: &Caller,
+    project: &ProjectSnapshot,
+    summary: &SessionSummary,
+    confirm: Option<ConfirmedOp>,
+    text: NonEmptyText,
+    hangup: &CancellationToken,
+) -> Result<Value, OpError> {
+    use crate::structured::UserMessageUndelivered::{Refused, WriteFailed};
+    let session = summary.id;
+    if !state.structured_running(session) {
+        return Err(not_running(session));
+    }
+    confirm_session_op(state, who, project, summary, confirm, hangup).await?;
+    let st = Arc::clone(state);
+    blocking(move || {
+        st.send_user_message(session, text.as_str())
+            .map_err(|why| match why {
+                Refused(refusal) => OpError::new(
+                    ErrorCategory::Conflict,
+                    format!("session {} did not take the text: {refusal}", session.0),
+                ),
+                WriteFailed(e) => OpError::service_error(format!("could not send the text: {e}")),
+            })
+    })
+    .await?;
     Ok(json!({}))
 }
 
@@ -2289,9 +2372,8 @@ async fn create_session(
             worktree_dir: &dir,
             cwd: &cwd,
             cli,
-            // #2225: terminal until M2 resolves this entry point's kind; M1 moves only the web
-            // and client-API creates.
-            structured: Some(false),
+            // #2225 FR-002 (6): omitted is structured for Claude Code, `false` a terminal one.
+            structured: parameters.structured,
             additional,
             parameters: Some(&parameters),
         },

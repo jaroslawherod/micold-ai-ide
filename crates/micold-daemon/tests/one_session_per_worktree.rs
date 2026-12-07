@@ -595,6 +595,16 @@ async fn a_work_order_creates_the_worktree_for_its_issue_and_branch_with_a_sessi
     assert_eq!(sessions.len(), 1, "one session");
     assert_eq!(sessions[0].id, id);
     assert_eq!(sessions[0].worktree_dir.as_deref(), Some("42-fix-login"));
+    // #2225 T015 (FR-002 (8)): a work order's Claude session definition starts structured, in
+    // Auto (FR-008, never Bypass).
+    assert_eq!(
+        sessions[0].kind,
+        micold_core::session::SessionKind::Structured
+    );
+    assert_eq!(
+        sessions[0].permission_mode,
+        micold_core::session::PermissionMode::Auto
+    );
     kill_all(&state, project.path());
 }
 

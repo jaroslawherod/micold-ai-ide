@@ -2,7 +2,7 @@
 
 **Feature Branch**: `claude/project-thread-qhnep7`
 **Created**: 2026-12-06
-**Status**: Draft
+**Status**: Closed 2026-12-07 — shipped in PRs #2228, #2229, #2230
 **Input**: Issue #2225 — "every sessions should start in structured mode" / "also the one that are started by mcp".
 **Supersedes**: `specs/938-structured-session-mode` FR-001 (terminal as the default kind for new sessions).
 
@@ -156,6 +156,13 @@ locale, its text.
   mode (the existing #2206 mode), never Bypass, and a test MUST assert it. A Claude Code session
   created with explicit `structured: false` MUST keep today's terminal behaviour, unchanged by this
   feature.
+- **FR-007a**: The MCP `send_session_input`, `read_session_output` and `interrupt_session` tools MUST
+  work on a structured session (D23): a send is one user message (delivered, or queued behind the
+  open turn, as the transcript's composer does), a read returns the last lines of its transcript as
+  plain text (sent messages prefixed `> `, the assistant's text, `[tool <name>]` per tool call),
+  and an interrupt asks the CLI to stop the open turn after the same confirmation as for a
+  terminal; a structured session with no turn in progress is refused as a conflict. Their policy,
+  confirmation and refusals are otherwise unchanged; terminal sessions are unchanged.
 - **FR-009**: Each of the 8 entry points in FR-002 MUST be covered by an automated test that creates a
   session through it with `structured` omitted and asserts the session is structured; existing
   tests that assert the old terminal default MUST be updated.

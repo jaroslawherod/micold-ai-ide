@@ -35,7 +35,7 @@ These tools make changes, exactly as the sidebar does:
 
 | Tool | What it does |
 |---|---|
-| `create_worktree` | Creates a worktree for a branch, as the new-worktree dialog does: under `.claude/worktrees/`, named after the branch unless a name is given. By default it makes a new branch; `existing_local` checks out a branch that exists and is free, and `track_remote` tracks a remote branch. Instead of a branch, it can take a `type`, a `ticket` and a `name`, as the new-worktree form does (see below); a worktree for an issue should be created this way, or with `github_issue`, so that it carries the issue reference; a `github_issue` call also reports what blocks the issue and its other relationships (see below). With `ai_cli` or `prompt` it also creates the worktree's one session in the same call (see below) |
+| `create_worktree` | Creates a worktree for a branch, as the new-worktree dialog does: under `.claude/worktrees/`, named after the branch unless a name is given. By default it makes a new branch; `existing_local` checks out a branch that exists and is free, and `track_remote` tracks a remote branch. Instead of a branch, it can take a `type`, a `ticket` and a `name`, as the new-worktree form does (see below); a worktree for an issue should be created this way, or with `github_issue`, so that it carries the issue reference; a `github_issue` call also reports what blocks the issue and its other relationships (see below). With `ai_cli`, `prompt` or `structured` it also creates the worktree's one session in the same call (see below) |
 | `rename_worktree` | Gives a worktree a new name in the sidebar, as the sidebar's rename does. Its folder and branch stay as they are. The name cannot be empty, and `default` (the project folder) cannot be renamed |
 | `create_session` | Creates a session in a worktree (or in `default`, the project folder) and starts it. It runs the AI CLI the assistant names, or your default AI CLI from Settings. It can also be given a first prompt to type into the new session. A worktree holds at most one session by default: when it already has one, the call fails with a conflict that names the worktree's main session (its name and id), says that `start_session` on that id brings it back, and says to pass `allow_additional_session: true` to start another on purpose; nothing is created. With `allow_additional_session: true` (optional, default false) the call creates a second session beside the existing one and leaves that one untouched; the policy, the AI CLI check and every other check still apply |
 | `start_session` | Starts a session that is idle, failed, or waiting to be resumed, as **Start** in the sidebar does: a session that was running when the service last stopped resumes its conversation. Every window shows it starting, then running. A session that is already starting, running or restarting is left as it is, and the result says which it is. Starting a session while another session of its worktree is starting or running fails with a conflict that names the running one (its name and id) and says to stop it first or to pass `allow_additional_session: true` (optional, default false) to run both on purpose; nothing is started. Policy and every other check still apply |
@@ -186,7 +186,7 @@ These tools stop or remove something, so each request waits until you allow it:
 | Tool | What it does once you allow it |
 |---|---|
 | `stop_session` | Stops a session (another one, or the assistant's own, see below): its processes end, every window shows it idle, and its conversation can be resumed later with `start_session`. A session that is already stopped is left as it is, and nobody is asked |
-| `interrupt_session` | Types **Ctrl-C** into another running session, as if you pressed it in its terminal. The session keeps running. A session that is not running is refused, and nobody is asked |
+| `interrupt_session` | Types **Ctrl-C** into another running session, as if you pressed it in its terminal, or, for a structured session, stops its turn in progress. The session keeps running. A session that is not running is refused, and nobody is asked |
 | `delete_session` | Removes a session (another one, or the assistant's own), as removing it from the sidebar does |
 | `delete_worktree` | Deletes a worktree and, unless the assistant asks to keep it, its branch. A worktree with running sessions is refused, naming them, unless the assistant asks to stop them (`stop_sessions`); nobody is asked then |
 
@@ -306,8 +306,20 @@ worktree or session exists. Values are the lowercase names above, matched exactl
 leaves nothing; a `create_worktree` whose session then cannot be created or configured leaves the
 worktree without a session, as for any session failure above. `confirm_bypass` is the calling
 agent's acknowledgement, not a person's consent. The result adds `permission_mode`, `model` and `effort` as the session
-holds them. Without these arguments the call is as it always was. The log line names the picks
-(`model=`, `effort=`, `permission_mode=`, and `bypass=true` for a bypass session).
+holds them. The log line names the picks (`model=`, `effort=`, `permission_mode=`,
+`structured=`, and `bypass=true` for a bypass session).
+
+### Structured or terminal
+
+A Claude Code session that `create_session` or `create_worktree` creates is a structured session,
+in permission mode `auto`, unless the call passes `structured: false`, which makes it a terminal
+session as before. Other AI CLIs start in a terminal. `structured` is an optional boolean on both
+tools: a value that is not a boolean is refused, as is `structured: false` together with `model`,
+`effort` or `permission_mode` (those choose how a structured session starts), and `structured: true`
+for an AI CLI with no structured mode. Like `ai_cli` and `prompt`, `structured` alone makes
+`create_worktree` start the worktree's session. When the account cannot use `auto`, the session
+falls back to `default` at its start and shows the same notice as a session created in the web
+client.
 
 ### One session per worktree is a soft limit
 
@@ -367,6 +379,14 @@ older lines exist beyond the ones returned.
 several lines arrives as one message. The text cannot be empty or only line breaks, and it cannot
 hold control characters such as Ctrl-C or Escape: an assistant that wants to interrupt another
 session uses `interrupt_session`, which asks you first.
+
+A structured session has no terminal, and the same tools work on it through its transcript.
+`read_session_output` returns the transcript's last lines as plain text: each message sent to it
+starts with `> `, the assistant's answers read as written, and each tool call shows as
+`[tool <name>]`; thinking and tool results are left out. `send_session_input` sends the text as one
+message, as if you had typed it in the transcript: while a turn is still running it waits in the
+session's queue. `interrupt_session` stops the turn in progress, as the transcript's stop button
+does; a structured session with no turn in progress is refused.
 
 Both need the other session to be running; otherwise they fail and name `start_session`. Neither
 works on the assistant's own session. Nothing is typed into a session whose AI CLI has not yet been
