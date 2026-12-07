@@ -59,16 +59,16 @@ Format: `[ID] [P?] [Story] Description`. `[P]` = disjoint files.
 
 ### Tests first
 
-- [ ] T022 [US4] `e2e/shortcuts.spec.ts`: Alt+N with no daemon shows the no-daemon toast and creates no session (pin; note the mutation: remove the guard and it fails; FR-006)
-- [ ] T023 [US4] `e2e/terminal.spec.ts`: `?` and Alt+N typed in xterm reach the terminal, no shortcut sheet, no New session (pin, FR-007); if Firefox or WebKit CI shows the keys leak, fix `shortcuts.ts` with this test
-- [ ] T024 [US4] `e2e/rtl.spec.ts` (new, fails before): `dir=rtl` set before load; bounding-box positions of drawer (right of centre), rail (right), FAB (left), resize handle (drawer start edge), breadcrumb order, rail expand icon orientation (FR-008)
-- [ ] T025 [P] [US4] Jest `tests/platform/direction.test.ts` (new): `isRtl()` from `document.documentElement.dir` and RTL locale; the style-level pin if a position cannot be asserted in react-native-web (reason into the close-out)
+- [x] T022 [US4] `e2e/shortcuts.spec.ts`: Alt+N with no daemon shows the no-daemon toast and creates no session (pin; note the mutation: remove the guard and it fails; FR-006)
+- [x] T023 [US4] `e2e/terminal.spec.ts`: `?` and Alt+N typed in xterm reach the terminal, no shortcut sheet, no New session (pin, FR-007); if Firefox or WebKit CI shows the keys leak, fix `shortcuts.ts` with this test
+- [x] T024 [US4] `e2e/rtl.spec.ts` (new, fails before): `dir=rtl` set before load; bounding-box positions of drawer (right of centre), rail (right), FAB (left), resize handle (drawer start edge), breadcrumb order, rail expand icon orientation (FR-008)
+- [x] T025 [P] [US4] Jest `tests/platform/direction.test.ts` (new): `isRtl()` from `document.documentElement.dir` and RTL locale; the style-level pin if a position cannot be asserted in react-native-web (reason into the close-out)
 
 ### Implementation
 
-- [ ] T026 [US4] `src/platform/direction.ts` (new, guarded like `colorScheme.ts`); replace the `I18nManager.isRTL` defaults in `src/components/ModalDrawer.tsx`, `NavigationRail.tsx`, `ResizeHandle.tsx`, `TreeView.tsx`, evaluated at render; check `IconAction.tsx` `mirrored` for a double flip
-- [ ] T027 [US4] User guide: `docs/user-guide/web-client.md` (shortcuts in the terminal, RTL)
-- [ ] T028 Run T022-T025 green; `pnpm --filter @micold/client e2e e2e/shortcuts.spec.ts e2e/terminal.spec.ts e2e/rtl.spec.ts`
+- [x] T026 [US4] `src/platform/direction.ts` (new, guarded like `colorScheme.ts`); replace the `I18nManager.isRTL` defaults in `src/components/ModalDrawer.tsx`, `NavigationRail.tsx`, `ResizeHandle.tsx`, `TreeView.tsx`, evaluated at render; check `IconAction.tsx` `mirrored` for a double flip
+- [x] T027 [US4] User guide: `docs/user-guide/web-client.md` (shortcuts in the terminal, RTL)
+- [x] T028 Run T022-T025 green; `pnpm --filter @micold/client e2e e2e/shortcuts.spec.ts e2e/terminal.spec.ts e2e/rtl.spec.ts`
 
 **Checkpoint**: M3 ships.
 

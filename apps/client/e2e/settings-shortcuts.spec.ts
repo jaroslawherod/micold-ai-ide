@@ -1,6 +1,6 @@
 // 2198 M3 (US3, FR-008, FR-009): a settings drawer under 600 px, `Choice` reporting its checked state,
-// Edit waiting for the daemon's editability, `{issue_body}` in the first-prompt prefill, the Alt+N
-// toast with no daemon online, and `?` / Alt+N reaching a focused terminal.
+// Edit waiting for the daemon's editability and `{issue_body}` in the first-prompt prefill. (The Alt+N
+// toast with no daemon and `?` / Alt+N in a terminal moved to shortcuts.spec.ts and terminal.spec.ts, 2232.)
 import { expect, test } from "@playwright/test";
 import { openSettings, setStartupEditable, signIn, storePromptTemplate } from "./helpers";
 
@@ -66,26 +66,4 @@ test("a worktree made from an issue prefills the issue body into the first promp
   await page.getByRole("button", { name: "Create" }).click();
   await expect(page.getByTestId("new-session-dialog")).toBeVisible();
   await expect(page.getByTestId("new-session-first-prompt")).toHaveValue("Fix Login crashes on an empty password: Submitting an empty password crashes the login form.");
-});
-
-test("Alt+N with no daemon online opens no dialog and shows a toast", async ({ page }) => {
-  await page.goto("/?mock-daemons=offline");
-  await page.getByRole("button", { name: /GitHub/ }).click();
-  await expect(page.getByTestId("overview-pane")).toBeVisible();
-  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-  await page.keyboard.press("Alt+KeyN");
-  await expect(page.getByTestId("no-daemon-toast")).toContainText("No daemon is online");
-  await expect(page.getByTestId("new-session-dialog")).toHaveCount(0);
-});
-
-// A regression guard: `?` and Alt+N already reached a focused terminal (`keptByTarget`) before M3.
-test("? and Alt+N typed in a focused terminal reach it and open no overlay", async ({ page }) => {
-  await signIn(page);
-  await page.getByTestId("session-row").nth(1).click();
-  await page.locator(".xterm:visible").click();
-  await page.keyboard.type("q? ");
-  await page.keyboard.press("Alt+KeyN");
-  await expect(page.locator(".xterm:visible .xterm-rows")).toContainText("q?");
-  await expect(page.getByTestId("shortcut-sheet")).toHaveCount(0);
-  await expect(page.getByTestId("new-session-dialog")).toHaveCount(0);
 });

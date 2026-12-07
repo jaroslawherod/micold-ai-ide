@@ -9,6 +9,7 @@ import { IconButton, useTheme } from "react-native-paper";
 import { withShortcut, type ShortcutId } from "../features/navigation/shortcuts";
 import { useFocusRing } from "../platform/focusRing";
 import { Tooltip } from "./Tooltip";
+import { isRtl } from "../platform/direction";
 
 export interface IconActionProps {
   /** A MaterialCommunityIcons name. */
@@ -48,7 +49,7 @@ export const IconAction = forwardRef<React.ComponentRef<typeof View>, IconAction
   const button = (
     <IconButton
       ref={ref as never}
-      icon={mirrored ? { source: icon, direction: "auto" } : icon}
+      icon={mirrored ? { source: icon, direction: isRtl() ? "rtl" : "ltr" } : icon}
       size={24}
       selected={selected}
       disabled={disabled}

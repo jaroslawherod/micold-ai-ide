@@ -1,0 +1,107 @@
+// 2232 T024 (US4 scenario 3, FR-008): under `dir=rtl`, set before the page loads, the layout mirrors:
+// the drawer and rail sit on the right, the drawer's resize handle on its left (start-side-away) edge
+// and its arrow keys swap, the breadcrumb runs right to left, the rail's expand icon flips, and the
+// phone's modal drawer opens on the right.
+import { expect, test, type Page } from "@playwright/test";
+import { signIn } from "./helpers";
+
+// The init script runs before the page's own document element exists in some browsers: set `dir` the
+// moment one does, ahead of the first render.
+const rtl = (page: Page) =>
+  page.addInitScript(() => {
+    const set = () => document.documentElement?.setAttribute("dir", "rtl");
+    set();
+    if (document.documentElement?.getAttribute("dir") !== "rtl") new MutationObserver((_, o) => document.documentElement && (set(), o.disconnect())).observe(document, { childList: true });
+  });
+const box = async (page: Page, id: string) => (await page.getByTestId(id).first().boundingBox())!;
+const centre = (b: { x: number; width: number }) => b.x + b.width / 2;
+
+test("the drawer and its resize handle sit on the right, the content on the left", async ({ page }) => {
+  await rtl(page);
+  await signIn(page);
+  const viewport = page.viewportSize()!;
+  const drawer = await box(page, "drawer");
+  const content = await box(page, "content-pane");
+  expect(centre(drawer)).toBeGreaterThan(viewport.width / 2);
+  expect(drawer.x + drawer.width).toBeGreaterThan(viewport.width - 2);
+  expect(content.x + content.width).toBeLessThanOrEqual(drawer.x + 1);
+  // The handle is on the drawer's content-facing (left) edge.
+  const handle = await box(page, "drawer-resize");
+  expect(Math.abs(centre(handle) - drawer.x)).toBeLessThanOrEqual(handle.width);
+});
+
+test("the resize handle's arrow keys mirror: Left widens, Right narrows", async ({ page }) => {
+  await rtl(page);
+  await signIn(page);
+  const handle = page.getByTestId("drawer-resize");
+  const before = Number(await handle.getAttribute("aria-valuenow"));
+  await handle.focus();
+  await page.keyboard.press("ArrowLeft");
+  await expect(handle).toHaveAttribute("aria-valuenow", String(before + 16));
+  await page.keyboard.press("ArrowRight");
+  await expect(handle).toHaveAttribute("aria-valuenow", String(before));
+});
+
+test("dragging the handle left widens the drawer", async ({ page }) => {
+  await rtl(page);
+  await signIn(page);
+  const handle = await box(page, "drawer-resize");
+  const before = (await box(page, "drawer")).width;
+  await page.mouse.move(centre(handle), handle.y + 100);
+  await page.mouse.down();
+  await page.mouse.move(centre(handle) - 40, handle.y + 100, { steps: 4 });
+  await page.mouse.up();
+  expect((await box(page, "drawer")).width).toBeGreaterThan(before + 20);
+});
+
+test("the collapsed rail is on the right and its expand icon points the other way", async ({ page, context }) => {
+  await rtl(page);
+  await signIn(page);
+  await page.getByTestId("nav-toggle").click();
+  const viewport = page.viewportSize()!;
+  const rail = await box(page, "rail");
+  expect(centre(rail)).toBeGreaterThan(viewport.width / 2);
+  const fab = await box(page, "new-session-fab");
+  expect(fab.x).toBeGreaterThanOrEqual(rail.x - 1);
+  expect(fab.x + fab.width).toBeLessThanOrEqual(rail.x + rail.width + 1);
+  const glyph = (p: Page) => p.getByTestId("rail-expand").evaluate((el) => el.textContent ?? "");
+  const mirrored = await glyph(page);
+  const ltr = await context.newPage();
+  // The collapsed drawer is a saved preference, shared through the context: it starts collapsed too.
+  await signIn(ltr);
+  const plain = await glyph(ltr);
+  expect(mirrored).not.toBe("");
+  expect(mirrored).not.toBe(plain);
+});
+
+test("the breadcrumb reads right to left: project, worktree, then the session title to its left", async ({ page }) => {
+  await rtl(page);
+  await signIn(page);
+  await page.getByTestId("session-row").first().click();
+  const project = await box(page, "breadcrumb-project");
+  const title = await box(page, "session-title");
+  expect(centre(project)).toBeGreaterThan(centre(title));
+  const back = page.getByTestId("session-back");
+  if (await back.count()) expect(centre((await back.boundingBox())!)).toBeGreaterThan(centre(project));
+});
+
+test("a tree row opens with Left and closes with Right", async ({ page }) => {
+  await rtl(page);
+  await signIn(page);
+  const rows = page.getByTestId("drawer").getByRole("treeitem");
+  const first = rows.first();
+  await first.focus();
+  const expanded = (await first.getAttribute("aria-expanded")) === "true";
+  await page.keyboard.press(expanded ? "ArrowRight" : "ArrowLeft");
+  await expect(first).toHaveAttribute("aria-expanded", expanded ? "false" : "true");
+});
+
+test("on a phone the modal drawer opens on the right", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  await rtl(page);
+  await signIn(page);
+  await page.getByTestId("nav-toggle").click();
+  await expect(page.getByTestId("modal-drawer")).toBeVisible();
+  // The slide-in has finished once the panel rests against the right edge.
+  await expect.poll(async () => (await box(page, "modal-drawer")).x + (await box(page, "modal-drawer")).width).toBeGreaterThan(388);
+});

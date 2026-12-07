@@ -6,10 +6,11 @@
 // Shift+F10 (or the context-menu key) moves to the first of them, Escape back to the row. A chevron
 // opens and closes a row for the pointer.
 import React, { useEffect, useRef, useState, type ReactNode } from "react";
-import { I18nManager, Platform, Pressable, View } from "react-native";
+import { Platform, Pressable, View } from "react-native";
 import { Icon, useTheme } from "react-native-paper";
 import { useFocusRing } from "../platform/focusRing";
 import { spacing } from "../theme/tokens.generated";
+import { isRtl } from "../platform/direction";
 
 export interface TreeItem {
   key: string;
@@ -139,7 +140,7 @@ const Row = React.memo(
 
 const same = (a: unknown, b: unknown) => a === b;
 
-export function TreeView<T extends TreeItem>({ label, items, onExpand, onActivate, renderItem, labelOf, itemTestID, selectedKey, currentKey, dimmed, sameItem = same, deps, rtl = I18nManager.isRTL, testID }: TreeViewProps<T>) {
+export function TreeView<T extends TreeItem>({ label, items, onExpand, onActivate, renderItem, labelOf, itemTestID, selectedKey, currentKey, dimmed, sameItem = same, deps, rtl = isRtl(), testID }: TreeViewProps<T>) {
   const [focusKey, setFocusKey] = useState<string | undefined>(undefined);
   const refs = useRef(new Map<string, Element>());
   const parents = useRef(new Map<string, string | undefined>());

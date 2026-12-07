@@ -175,3 +175,16 @@ test("two transcripts never mix when switching between sessions", async ({ page 
   await expect.poll(shown).toBe(a);
   await expect(content).not.toContainText(`Hello from ${b}`);
 });
+
+// 2232 T023 (US4 scenario 2, FR-007): the terminal keeps `?` and Alt+N, since the page's shortcuts
+// leave a focused terminal alone (`keptByTarget`).
+test("? and Alt+N typed in a focused terminal reach it: no shortcut sheet, no New session", async ({ page }) => {
+  await signIn(page);
+  await openTerminal(page);
+  await page.locator(".xterm:visible").click();
+  await page.keyboard.type("q? ");
+  await page.keyboard.press("Alt+KeyN");
+  await expect(page.locator(".xterm:visible .xterm-rows")).toContainText("q?");
+  await expect(page.getByTestId("shortcut-sheet")).toHaveCount(0);
+  await expect(page.getByTestId("new-session-dialog")).toHaveCount(0);
+});

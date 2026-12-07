@@ -3,9 +3,10 @@
 // change the value by `step`, mirrored right to left, where the end edge is the left one; Home and End
 // go to the bounds. `onChange` follows the drag, `onCommit` fires on release and on each key.
 import React, { useRef } from "react";
-import { I18nManager, View } from "react-native";
+import { View } from "react-native";
 import { useTheme } from "react-native-paper";
 import { useFocusRing } from "../platform/focusRing";
+import { isRtl } from "../platform/direction";
 
 export interface ResizeHandleProps {
   value: number;
@@ -24,7 +25,7 @@ export interface ResizeHandleProps {
 /** The handle's width, in px, centred on the edge. */
 const GRIP = 8;
 
-export function ResizeHandle({ value, min, max, onChange, onCommit, label, step = 16, rtl = I18nManager.isRTL, testID = "drawer-resize" }: ResizeHandleProps) {
+export function ResizeHandle({ value, min, max, onChange, onCommit, label, step = 16, rtl = isRtl(), testID = "drawer-resize" }: ResizeHandleProps) {
   const theme = useTheme();
   const ring = useFocusRing(theme.colors.primary);
   const clamp = (v: number) => Math.min(max, Math.max(min, Math.round(v)));

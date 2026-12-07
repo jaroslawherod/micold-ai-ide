@@ -73,6 +73,20 @@ test("the Go to control and the New session FAB name their shortcuts", async ({ 
   await expect(page.getByTestId("tooltip")).toHaveText("New session (Alt+N)");
 });
 
+// 2232 T022 (US4 scenario 1, FR-006). Mutation: drop the no-daemon guard in `newSessionShortcut`
+// (app/(app)/index.tsx) and the dialog opens, so this fails.
+test("Alt+N with no daemon online shows the no-daemon toast and creates no session", async ({ page }) => {
+  await page.goto("/?mock-daemons=offline");
+  await page.getByRole("button", { name: /GitHub/ }).click();
+  await expect(page.getByTestId("overview-pane")).toBeVisible();
+  const sessions = await page.getByTestId("session-row").count();
+  await blur(page);
+  await page.keyboard.press("Alt+KeyN");
+  await expect(page.getByTestId("no-daemon-toast")).toContainText("No daemon is online");
+  await expect(page.getByTestId("new-session-dialog")).toHaveCount(0);
+  await expect(page.getByTestId("session-row")).toHaveCount(sessions);
+});
+
 for (const scheme of ["light", "dark"] as const) {
   test(`axe ARIA, names and contrast pass on the open shortcut sheet, ${scheme}`, async ({ page }) => {
     await page.emulateMedia({ colorScheme: scheme });

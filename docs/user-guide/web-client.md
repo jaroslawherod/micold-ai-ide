@@ -679,6 +679,14 @@ session** shows *(Alt+N)*, and **Go to…** shows Ctrl+K on its face. With no da
 opens no dialog and a short message says so. In a terminal that has the keyboard, **?** and **Alt+N**
 go to the terminal, not to the page.
 
+## Right-to-left pages
+
+When the page is set to right-to-left (`dir=rtl` on the page, or an RTL language), the layout
+mirrors: the navigation drawer and the collapsed rail sit on the right with the content to their left,
+the drawer's resize handle is on its left edge (drag it left to widen), the phone's drawer slides in
+from the right, the breadcrumb and back arrows read right to left, and the keys that depend on a
+side swap: **Left** widens the drawer and opens a tree row, **Right** narrows it and closes one.
+
 ## Moving between sessions
 
 - **Back and Forward.** Each session you open, and the Overview, is an entry in the browser's

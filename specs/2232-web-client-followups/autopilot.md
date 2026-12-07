@@ -8,10 +8,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: low
 - **Supervised**: no
 - **Issue**: #2232
-- **Worktree branch**: claude/project-thread-flcm6f (M1 handover branch claude/2232-m1-handover-1796650139 merged in)
+- **Worktree branch**: claude/2232-m2-handover-1796654938
 - **Started**: 2026-12-07
-- **Phase**: milestones (M2 PR open)
-- **Next step**: review M2 PR, merge, then dispatch M3 (T022-T028)
+- **Phase**: milestones (M2 merged)
+- **Next step**: M3 reviews (Opus diff review, REVIEW-NEEDED), then the orchestrator opens the PR and merges
 
 ## Pull requests
 
@@ -19,15 +19,15 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|
 | #2233 | design (spec, plan, tasks) | merged 2026-12-07 | a601815 |
 | #2241 | M1 | merged 2026-12-07 | f82e71f |
-| #2242 | M2 | draft, in review | |
+| #2242 | M2 | merged | d9fe098 |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
 | M1 | T001–T011 | full | Background subagent ends exited/error | #2241 | merged |
-| M2 | T012–T021 | full | Terminal opening input, phone pick, Settings drawer | #2242 | in review |
-| M3 | T022–T028 | full | Alt+N/xterm/RTL pins | | pending |
+| M2 | T012–T021 | full | Terminal opening input, phone pick, Settings drawer | #2242 | merged |
+| M3 | T022–T028 | full | Alt+N/xterm/RTL pins | | PR pending (branch pushed) |
 | M4 | T029–T036 | full | Test debt, #2206 SC-002 steps | | pending |
 
 ## Decisions
@@ -63,6 +63,8 @@ P26-12-07: M1 PR #2241 squash-merged (f82e71f) after Opus r1 + Sonnet r2 diff re
 
 2026-12-07 M2 unit (claude/project-thread-flcm6f, base f82e71f #2241): T012-T021 done. US2: mock `holdTerminalOpen`/`releaseTerminalOpen`, pending-input queue (stream.ts `queueInput`/`settleInput`, 64 KiB cap) and `terminal.inputUnsent` (en, pl); e2e terminal-opening red before, green after. US3 (T014/T018): PIN, not a bug: the 390 px e2e (Escape, scrim, Back) passes on main; the pick already lives in `usePickedWorktree` (2198 FR-003), so FR-004 closes as a pin per plan R4 and no src change was made. US5: `useShellDrawer` extracted from index.tsx, Settings passes it to AppShell (modal state local, New session dialog local); e2e settings-drawer, jest SettingsDrawer(+Narrow). Gate (cloud, no mise): client jest 1313/1313, eslint, tsc clean; e2e terminal-opening, phone, drawer, settings, settings-drawer, terminal, sidebar, navigation, worktree-session, shortcuts green on chromium. Reviews (code-review A, Review B) not run in the unit (no Agent tool): REVIEW-NEEDED. M2 review (fresh-context Opus): DONE-WITH-FIXES: refused open now disconnects and drops the held input (typing shows inputRefused); hide and effect cleanup settle pending input with a note; Settings modal drawer uses useSessionHistory("/settings") so Back closes it; e2e Back at 390 px and New session on the picked worktree added.
 
+2026-12-07 M3 unit (claude/project-thread-o61dfo, base d9fe098 #2242): T022-T028 done. T022 (Alt+N, no daemon) and T023 (`?`/Alt+N in xterm) are pins moved from settings-shortcuts.spec.ts into shortcuts.spec.ts / terminal.spec.ts (pass at base; T022 mutation `newSessionShortcut = newSession` fails it). T024 rtl.spec.ts (7 tests) red at base for 6 of 7 (breadcrumb order is a CSS pin). Product bugs found and fixed with tests: react-native-web resolves `start`/`end` from its locale context, so under `dir=rtl` the resize handle sat on the outer edge: `app/_layout.tsx` wraps the tree in `View dir="rtl"` (set after mount); the four `I18nManager.isRTL` defaults now read `src/platform/direction.ts` `isRtl()`; `IconAction` `mirrored` never flipped on web (Paper `direction: "auto"` reads I18nManager): now `isRtl()`. Jest: direction.test.ts, Direction.test.tsx, layout.test.tsx; client jest 1328/1328, eslint, tsc clean; full chromium e2e 197/198: `worktree-session.spec.ts:51` (session ended while its entry was behind) fails identically at base (not M3). Firefox/WebKit not run (cloud). Docs: web-client.md Right-to-left section. Code-review A / Review B not run in the unit (no Agent tool): REVIEW-NEEDED. PR title/body in /tmp/scratchpad/pr-title.md, pr-body.md.
+
 ## Open escalation
 
 None.
@@ -70,3 +72,5 @@ None.
 ## Follow-ups not done
 
 None yet.
+
+P26-12-07: M2 PR #2242 squash-merged (d9fe098) after Opus diff review (4 findings fixed) and CI re-run of two unrelated timing flakes (sidebar latency jest, orchestrator_resume two_clients_each_resume::tls). Next: M3 (T022-T028) in a fresh thread via `/speckit-autopilot resume` on this branch.
