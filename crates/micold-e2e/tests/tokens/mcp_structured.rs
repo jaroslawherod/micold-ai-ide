@@ -12,7 +12,6 @@ use std::time::Duration;
 
 use micold_e2e::cluster::http_post_within;
 use micold_e2e::env::cluster_or_skip;
-use micold_e2e::ws::Ws;
 use serde_json::{json, Value};
 
 use crate::relay::{binding_files, in_daemon, server_entry};
@@ -67,12 +66,14 @@ impl Tools {
 }
 
 /// The client API's id and `kind` of session `id` (an MCP session id), once it is listed.
-fn listed(api: &Api, ws: &mut Ws, id: &str) -> (String, String) {
+/// Asks on a new connection each time: a connection left unread while a tool call waits (the
+/// interrupt's 60 s confirmation) can be dropped by the orchestrator as a slow reader.
+fn listed(api: &Api, id: &str) -> (String, String) {
     api.until(
         &format!("session {id} listed"),
         Duration::from_secs(60),
         || {
-            let listed = ws.ask(json!({"type":"list_sessions"})).ok()?;
+            let listed = api.connect().ask(json!({"type":"list_sessions"})).ok()?;
             listed["rows"]
                 .as_array()?
                 .iter()
@@ -80,6 +81,26 @@ fn listed(api: &Api, ws: &mut Ws, id: &str) -> (String, String) {
                 .and_then(|r| Some((r["id"].as_str()?.to_owned(), r["kind"].as_str()?.to_owned())))
         },
     )
+}
+
+/// The sessions a test created, ended when it ends, passed or not: the suite's later tests share
+/// this daemon and project and find their session's binding file among every running CLI's.
+struct Ending<'a> {
+    api: &'a Api,
+    daemon: String,
+    ids: Vec<String>,
+}
+
+impl Drop for Ending<'_> {
+    fn drop(&mut self) {
+        let mut ws = self.api.connect();
+        for id in &self.ids {
+            let reply = ws.ask(json!({"type":"end_session","daemon":self.daemon,"session":id}));
+            if !std::thread::panicking() {
+                ok(reply.expect("end_session"), "end_session");
+            }
+        }
+    }
 }
 
 #[test]
@@ -128,10 +149,14 @@ fn mcp_created_claude_sessions_are_structured_unless_structured_false() {
         },
     );
     let entry = server_entry(&in_daemon(&cluster, &format!("cat {}", files[0])), "micold");
-    let mut created_ids = vec![created["session"]
-        .as_str()
-        .expect("a session id")
-        .to_owned()];
+    let mut created_ids = Ending {
+        api: &api,
+        daemon: daemon.clone(),
+        ids: vec![created["session"]
+            .as_str()
+            .expect("a session id")
+            .to_owned()],
+    };
     let (port, path, token) = (entry.port, entry.path, entry.token);
     let (_forward, addr) = api.pod_port(port);
     let tools = Tools { addr, path, token };
@@ -146,8 +171,8 @@ fn mcp_created_claude_sessions_are_structured_unless_structured_false() {
         }
         let out = tools.call("create_session", args);
         let id = out["session"].as_str().expect("a session id").to_owned();
-        let (row, kind) = listed(&api, &mut ws, &id);
-        created_ids.push(row);
+        let (row, kind) = listed(&api, &id);
+        created_ids.ids.push(row);
         assert_eq!(kind, expected, "create_session {structured:?}");
         if structured.is_none() {
             structured_session = Some(id);
@@ -203,17 +228,10 @@ fn mcp_created_claude_sessions_are_structured_unless_structured_false() {
         }
         let out = tools.call("create_worktree", args);
         let id = out["session"].as_str().expect("a session id").to_owned();
-        let (row, kind) = listed(&api, &mut ws, &id);
-        created_ids.push(row);
+        let (row, kind) = listed(&api, &id);
+        created_ids.ids.push(row);
         assert_eq!(kind, expected, "create_worktree {structured:?}");
     }
 
-    // The suite's later tests share this daemon and project: leave no session running.
-    for id in created_ids {
-        ok(
-            ws.ask(json!({"type":"end_session","daemon":daemon,"session":id}))
-                .expect("end_session"),
-            "end_session",
-        );
-    }
+    drop(created_ids);
 }
