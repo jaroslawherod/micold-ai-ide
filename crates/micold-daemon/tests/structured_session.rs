@@ -1168,3 +1168,14 @@ async fn a_requested_stop_while_idle_adds_no_note() {
     output_ended(&process).await;
     assert_eq!(notes(&events), 0);
 }
+
+/// #2232 R1 (b): the daemon's shutdown kill (`state.rs` `Proc::kill` -> `StructuredSession::kill`)
+/// while idle adds no note.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_shutdown_kill_while_idle_adds_no_note() {
+    let project = tempfile::tempdir().unwrap();
+    let (process, events) = collected_process(project.path(), "await-stdin\n");
+    process.kill().unwrap();
+    output_ended(&process).await;
+    assert_eq!(notes(&events), 0);
+}

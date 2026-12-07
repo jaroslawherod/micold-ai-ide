@@ -73,6 +73,8 @@ export function spawnTree(entries: readonly ContentEntry[], ended = false): Spaw
   const failed = new Set<string>();
   let lastOutcome = 0;
   let lastExit = 0;
+  /** The last turn end that was not a CLI exit. */
+  let lastTurnEnd = 0;
   /** The run `e` belongs to: its parent, when that is a run whose call came before it. */
   const runOf = (e: ContentEntry): string | null => {
     const parent = e.parent_tool_use_id;
@@ -85,6 +87,7 @@ export function spawnTree(entries: readonly ContentEntry[], ended = false): Spaw
     // An unreadable line is a status entry too, but not a turn outcome: it ends no run.
     if (e.turn_end) lastOutcome = Math.max(lastOutcome, e.seq);
     if (e.cli_exited) lastExit = Math.max(lastExit, e.seq);
+    else if (e.turn_end) lastTurnEnd = Math.max(lastTurnEnd, e.seq);
     const found = agentCall(e);
     if (found && e.tool_use_id && !runs.has(e.tool_use_id)) {
       const { background: bg, ...shown } = found;
@@ -106,7 +109,9 @@ export function spawnTree(entries: readonly ContentEntry[], ended = false): Spaw
       : results > 0 || lastExit > start || (!detached(parents.get(id)) && lastOutcome > start);
     run.running = !ended && !finished;
     const ownEnd = background.has(id) ? results > 1 : results > 0;
-    run.end = failed.has(id) ? "error" : !ownEnd && lastExit > start ? "exited" : null;
+    // A foreground run a turn end already closed before the exit was not ended by the exit.
+    const closedFirst = !background.has(id) && lastTurnEnd > start && lastTurnEnd < lastExit;
+    run.end = failed.has(id) ? "error" : !ownEnd && lastExit > start && !closedFirst ? "exited" : null;
     const parent = parents.get(id);
     const holder = parent ? runs.get(parent) : undefined;
     (holder ? holder.children : roots).push(run);

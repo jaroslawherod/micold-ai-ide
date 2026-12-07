@@ -100,6 +100,11 @@ describe("spawnTree", () => {
     expect(spawnTree(launched).roots[0]!.running).toBe(true);
   });
 
+  it("does not mark a foreground run exited when a turn end closed it before the CLI exit", () => {
+    const run = spawnTree([call(1, "t", "Task {}"), outcome(2), exited(3)]).roots[0]!;
+    expect([run.running, run.end]).toEqual([false, null]);
+  });
+
   it("places an entry under a run only when the run's call came first, so there are no cycles", () => {
     const tree = spawnTree([call(1, "t", "Task {}", "t"), call(2, "u", "Task {}", "v"), call(3, "v", "Task {}", "u")]);
     expect(tree.roots.map((r) => [r.id, r.children.map((c) => c.id)])).toEqual([["t", []], ["u", ["v"]]]);
