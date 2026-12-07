@@ -4372,7 +4372,7 @@
               "type": "null"
             }
           ],
-          "description": "The Jira settings, replacing the old ones (#2126 M8, FR-026); `{}` unsets both parts. A\npart the daemon would refuse is refused `refused` and nothing is saved."
+          "description": "The Jira settings, replacing the old ones (#2126 M8, FR-026). Once stored, every placement\ndaemon applies them on its next order, so `{}` (both parts unset) makes each remove its own\nJira settings for the project; leave the field out to keep what is stored (review A F1, F6).\nA part the daemon would refuse is refused `refused` and nothing is saved."
         },
         "placements": {
           "description": "Every placement, replacing the old ones.",

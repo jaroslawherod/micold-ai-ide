@@ -2260,8 +2260,10 @@ export interface ProjectPatch {
    */
   git_identity?: GitIdentity | null;
   /**
-   * The Jira settings, replacing the old ones (#2126 M8, FR-026); `{}` unsets both parts. A
-   * part the daemon would refuse is refused `refused` and nothing is saved.
+   * The Jira settings, replacing the old ones (#2126 M8, FR-026). Once stored, every placement
+   * daemon applies them on its next order, so `{}` (both parts unset) makes each remove its own
+   * Jira settings for the project; leave the field out to keep what is stored (review A F1, F6).
+   * A part the daemon would refuse is refused `refused` and nothing is saved.
    */
   jira?: ProjectJira | null;
   /**
