@@ -405,6 +405,18 @@ pub fn http_post(
     headers: &[(&str, &str)],
     body: &str,
 ) -> std::io::Result<HttpReply> {
+    http_post_within(addr, path, headers, body, Duration::from_secs(15))
+}
+
+/// [`http_post`] that waits up to `timeout` for the reply: for a call that starts work (an MCP
+/// `tools/call` that creates a session) and answers once it is done.
+pub fn http_post_within(
+    addr: SocketAddr,
+    path: &str,
+    headers: &[(&str, &str)],
+    body: &str,
+    timeout: Duration,
+) -> std::io::Result<HttpReply> {
     let mut request = format!(
         "POST {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nContent-Type: application/json\r\nAccept: application/json, text/event-stream\r\nContent-Length: {}\r\n",
         body.len()
@@ -414,7 +426,7 @@ pub fn http_post(
     }
     request.push_str("\r\n");
     request.push_str(body);
-    http_exchange(addr, &request, Duration::from_secs(15))
+    http_exchange(addr, &request, timeout)
 }
 
 /// `GET <path>` over plain HTTP/1.1 to `addr`; the status code and the body.

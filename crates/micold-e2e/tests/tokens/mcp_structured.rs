@@ -10,13 +10,13 @@
 
 use std::time::Duration;
 
-use micold_e2e::cluster::http_post;
+use micold_e2e::cluster::http_post_within;
 use micold_e2e::env::cluster_or_skip;
 use micold_e2e::ws::Ws;
 use serde_json::{json, Value};
 
 use crate::relay::{binding_files, in_daemon, server_entry};
-use crate::support::{cloned_project, ok, Api, DAEMONS};
+use crate::support::{claude_sessions_lock, cloned_project, ok, Api, DAEMONS};
 
 /// The JSON-RPC body of an HTTP reply: plain JSON, or the `data:` line of an event stream.
 fn rpc_body(body: &str) -> Value {
@@ -53,7 +53,14 @@ impl Tools {
             ("Accept", "application/json, text/event-stream"),
             ("Authorization", bearer.as_str()),
         ];
-        let reply = http_post(self.addr, &self.path, &headers, &body).expect("the tool server");
+        let reply = http_post_within(
+            self.addr,
+            &self.path,
+            &headers,
+            &body,
+            Duration::from_secs(90),
+        )
+        .expect("the tool server");
         assert_eq!(reply.status, 200, "{tool}: {reply:?}");
         rpc_body(&reply.body)["result"].clone()
     }
@@ -80,6 +87,7 @@ fn mcp_created_claude_sessions_are_structured_unless_structured_false() {
     let Some(cluster) = cluster_or_skip("tokens::mcp_structured") else {
         return;
     };
+    let _alone = claude_sessions_lock();
     cluster
         .wait_ready(Duration::from_secs(180))
         .expect("the orchestrator pod is Ready");

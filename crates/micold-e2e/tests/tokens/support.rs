@@ -216,6 +216,14 @@ impl Api {
 
 /// The identity of the project cloned from `https://github.com/octo/repo` (the snapshot's rows
 /// carry none: the daemon names it `remote:github.com/<owner>/<repo>`).
+/// Held by each test that runs a Claude Code session on `DAEMONS[0]`: they find the session's MCP
+/// binding file by listing every running CLI's, so two at once would read each other's.
+pub fn claude_sessions_lock() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    LOCK.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 pub const IDENTITY: &str = "remote:github.com/octo/repo";
 
 /// A reply that is not an `error`, or a panic naming `what`.

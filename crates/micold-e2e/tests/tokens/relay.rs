@@ -15,7 +15,7 @@ use micold_e2e::env::cluster_or_skip;
 use micold_e2e::ws::Ws;
 use serde_json::{json, Value};
 
-use crate::support::{cloned_project, ok, Api, DAEMONS, IDENTITY};
+use crate::support::{claude_sessions_lock, cloned_project, ok, Api, DAEMONS, IDENTITY};
 
 const PROBE_NAME: &str = "SECRET_PROBE";
 /// What `ci/tokens.yaml` puts in the daemon's environment.
@@ -246,6 +246,7 @@ fn a_real_session_reaches_the_upstream_through_the_relay_and_sees_only_its_envir
     let Some(cluster) = cluster_or_skip("tokens::relay") else {
         return;
     };
+    let _alone = claude_sessions_lock();
     cluster
         .wait_ready(Duration::from_secs(180))
         .expect("the orchestrator pod is Ready");

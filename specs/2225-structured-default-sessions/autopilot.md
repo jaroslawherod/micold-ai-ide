@@ -92,3 +92,5 @@ None.
 None.
 
 M1 diff review (fresh, round 1): CLEAN. Its MED (catalog.rs `new_session_kind` fallback) handled in M2 per D22; its LOW (messages.rs doc describes M2 behaviour) is true now that M2 lands.
+
+- CI red (PR #2230, kind tokens suite; main's last kind run green): `mcp_structured` and `relay` ran in parallel on one daemon and project, each finding its Claude session's MCP binding file by listing every running CLI's, so they read each other's (relay got 400 from the upstream instead of 403), and the MCP `tools/call` read timed out at 15s under that load (WouldBlock). Fix: a `claude_sessions_lock` both tests hold; `http_post_within` with 90s for tool calls. ops/restart failures in the log are the expected seeded-breakage ones (PR #2229 merged bea1c25).
