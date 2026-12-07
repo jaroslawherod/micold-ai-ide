@@ -3,7 +3,7 @@
 # tagged `session` (`<binary> <image> session`) are the tools a session in the daemon image needs for
 # `scripts/autopilot/*.sh`. Forward: each tool of a fixed set (git gh jq python3 mise cargo uptime) that
 # a script mentions as a whole word on a non-comment line, and each name in preflight.sh's
-# `tools=(...)` / `tools+=(...)` lines, is a `session` row or on the allow-list below. Reverse: every
+# `required=(...)` / `required+=(...)` lines, is a `session` row or on the allow-list below. Reverse: every
 # `session` row is mentioned by some script. A malformed row (a misspelt or misplaced `session`) is
 # rejected. Matching is by whole word, with no command-position parsing: it can over-match (a string, a
 # jq field), which only weakens the reverse check, never fails the forward one.
@@ -48,10 +48,10 @@ mentions() {
   done
 }
 
-# preflight_tools <dir>: the names of the preflight's own `tools=(...)` / `tools+=(...)` lines.
+# preflight_tools <dir>: the literal names in the preflight's own `required=(...)` / `required+=(...)` lines (a `"$binary"` expansion is not a name).
 preflight_tools() {
   [ -f "$1/preflight.sh" ] || return 0
-  grep -oE 'tools\+?=\([^)]*\)' "$1/preflight.sh" | sed -E 's/^tools\+?=\(//; s/\)$//' | tr ' ' '\n' | grep -v '^$'
+  grep -oE 'required\+?=\([^)]*\)' "$1/preflight.sh" | sed -E 's/^required\+?=\(//; s/\)$//' | tr ' ' '\n' | grep -E '^[a-z][a-z0-9._-]*$'
 }
 
 # has_hint <tool> <preflight.sh>: a line of the hint table, `<tool>) reason=...`, beside leading blanks.
@@ -108,7 +108,7 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/s"
 printf '#!/usr/bin/env bash\n# jq in a comment only\ngit status\ngh pr list | jq -r .\n' >"$work/s/a.sh"
-printf '#!/usr/bin/env bash\ntools=(git gh)\n[ "${NEED:-}" = 1 ] && tools+=(rust-analyzer)\n' >"$work/s/preflight.sh"
+printf '#!/usr/bin/env bash\nrequired=(git gh)\n[ "${NEED:-}" = 1 ] && required+=(rust-analyzer)\n' >"$work/s/preflight.sh"
 for t in git gh jq; do printf '  %s) reason="x" ;;\n' "$t" >>"$work/s/preflight.sh"; done
 good() { printf '# header\n\n  \ngit daemon session\ngh daemon session # why\njq daemon session\nssh host\n' >"$work/l"; }
 
@@ -146,10 +146,10 @@ good; printf 'curl daemon session\n' >>"$work/l"; sed -i '/^  curl)/d' "$work/s/
 expect "a hint entry for another tool does not cover the row" "session row curl of $work/l has no hint-table entry" "$work/l" "$work/s"
 printf '  curl) reason="x" ;;\n' >>"$work/s/preflight.sh"
 
-good; printf 'tools=(git gh yq)\n' >>"$work/s/preflight.sh"
+good; printf 'required=(git gh yq)\n' >>"$work/s/preflight.sh"
 expect "a preflight tool that is no session row fails" "tool yq is used by" "$work/l" "$work/s"
 
-good; printf 'tools=(git gh)\ntools+=(rust-analyzer)\n  git) reason="x" ;;\n  gh) reason="x" ;;\n  jq) reason="x" ;;\n' >"$work/s/preflight.sh"
+good; printf 'required=(git gh)\nrequired+=(rust-analyzer)\n  git) reason="x" ;;\n  gh) reason="x" ;;\n  jq) reason="x" ;;\n' >"$work/s/preflight.sh"
 expect "rust-analyzer is on the allow-list" ok "$work/l" "$work/s"
 
 echo "$cases cases, $failures failed"

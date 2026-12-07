@@ -22,7 +22,7 @@ hint() { # <tool>: sets $reason to "needed by ...; install: ..."
     git) reason="needed by every autopilot script; install: apt-get install git" ;;
     gh) reason="needed by the merge step (gh pr merge) and the PR scripts; install: apt-get install gh (https://cli.github.com)" ;;
     jq) reason="needed by scripts/autopilot/supervisor.sh to read PR state; install: apt-get install jq" ;;
-    python3) reason="needed by preflight.sh and the autopilot's helper scripts; install: apt-get install python3" ;;
+    python3) reason="needed by scripts/autopilot/run-status.sh and the autopilot's helper scripts; install: apt-get install python3" ;;
     mise) reason="runs the repository's mise run tasks and installs the Rust toolchain; install: curl https://mise.run | sh" ;;
     uptime) reason="needed by supervisor.sh for the load check; install: apt-get install procps" ;;
     cargo) reason="the Rust toolchain; mise installs it on the first mise run (install: mise install)" ;;
