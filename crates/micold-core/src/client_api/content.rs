@@ -44,13 +44,22 @@ pub fn entries(events: &[SequencedEvent], raw: bool) -> Vec<ContentEntry> {
                 raw: line,
                 ..
             } => {
-                for (kind, text) in blocks.iter().filter_map(|b| block(b, raw)) {
+                for b in blocks {
+                    let Some((kind, text)) = block(b, raw) else {
+                        continue;
+                    };
                     let role = if kind == EntryKind::Text {
                         Role::User
                     } else {
                         Role::System
                     };
                     push(&mut out, role, kind, text, parent_tool_use_id.as_ref());
+                    // A refused call: the client ends its run as failed (#2232 FR-002).
+                    if let (ContentBlock::ToolResult { is_error: true, .. }, Some(last)) =
+                        (b, out.last_mut())
+                    {
+                        last.is_error = true;
+                    }
                 }
                 if raw && blocks.is_empty() {
                     push(
@@ -389,6 +398,41 @@ mod tests {
                 (EntryKind::ToolCall, Some("toolu_task".to_owned()), None),
                 (EntryKind::Text, None, Some("toolu_task".to_owned())),
                 (EntryKind::ToolResult, Some("toolu_task".to_owned()), None),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_tool_results_error_marks_its_entry_and_a_task_end_does_not() {
+        let result = |id: &str, is_error| StructuredEvent::User {
+            blocks: vec![ContentBlock::ToolResult {
+                tool_use_id: id.into(),
+                content: "x".into(),
+                is_error,
+            }],
+            parent_tool_use_id: None,
+            is_synthetic: false,
+            raw: String::new(),
+        };
+        let ended = StructuredEvent::Unrecognised {
+            raw: r#"{"type":"system","subtype":"task_notification","tool_use_id":"t3","summary":"done"}"#
+                .into(),
+        };
+        let out = entries(
+            &[
+                at(1, result("t1", true)),
+                at(2, result("t2", false)),
+                at(3, ended),
+            ],
+            false,
+        );
+        let got: Vec<_> = out.iter().map(|e| (e.kind, e.is_error)).collect();
+        assert_eq!(
+            got,
+            [
+                (EntryKind::ToolResult, true),
+                (EntryKind::ToolResult, false),
+                (EntryKind::ToolResult, false),
             ]
         );
     }

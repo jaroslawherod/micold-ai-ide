@@ -389,3 +389,21 @@ impl Drop for WithdrawOnDrop<'_> {
             .withdraw_prompt(self.id, WithdrawReason::AgentHungUp);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// #2232 R1 (d): an idle exit's turn-end for a turn never opened withdraws nothing, and the
+    /// process end that follows still fires with its own reason.
+    #[tokio::test]
+    async fn a_turn_end_with_nothing_watched_is_a_no_op() {
+        let endings = Endings::default();
+        let session = SessionId(uuid::Uuid::new_v4());
+        endings.end(session, WithdrawReason::TurnEnded);
+        let ending = endings.watch(session);
+        assert!(!ending.fired.is_cancelled());
+        endings.end(session, WithdrawReason::ProcessEnded);
+        assert_eq!(ending.ended().await, WithdrawReason::ProcessEnded);
+    }
+}

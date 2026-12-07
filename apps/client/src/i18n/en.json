@@ -226,6 +226,8 @@
   "agents.described": "{run}: {description}",
   "spawn.show": "Show the run ({count, plural, one {# entry} other {# entries}})",
   "spawn.hide": "Hide the run",
+  "spawn.error": "{type}, failed",
+  "spawn.exited": "{type}, ended: the CLI exited",
   "attach.action": "Attach pictures",
   "attach.remove": "Remove {name}",
   "attach.notPicture": "{name} was not attached: it is not a PNG, JPEG, GIF or WebP picture.",

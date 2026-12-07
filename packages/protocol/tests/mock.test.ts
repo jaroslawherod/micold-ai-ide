@@ -213,4 +213,45 @@ describe("mock echo agent", () => {
       expect(events.length).toBe(before);
     });
   });
+
+  describe("#2232 US1 triggers", () => {
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
+    const collect = (events: TranscriptEvent[]) => events.flatMap((e) => (e.type === "entries" || e.type === "opened" ? e.entries : []));
+
+    it("answers a refused background call with an error result", async () => {
+      const { api } = createMockApi();
+      const events: TranscriptEvent[] = [];
+      api.orchestrator.openTranscript(ref).onEvent((e) => events.push(e));
+      await api.orchestrator.sendPrompt(ref, "refused background please");
+      await jest.advanceTimersByTimeAsync(0);
+      const all = collect(events);
+      const call = all.find((e) => e.kind === "tool_call" && e.text.includes("run_in_background"));
+      expect(call).toBeDefined();
+      const result = all.find((e) => e.kind === "tool_result" && e.tool_use_id === call?.tool_use_id);
+      expect(result?.is_error).toBe(true);
+    });
+
+    it("exits the CLI while idle one second after launching a background run, unless the session ended", async () => {
+      const { api } = createMockApi();
+      const events: TranscriptEvent[] = [];
+      api.orchestrator.openTranscript(ref).onEvent((e) => events.push(e));
+      await api.orchestrator.sendPrompt(ref, "idle exit please");
+      await jest.advanceTimersByTimeAsync(0);
+      expect(collect(events).some((e) => e.cli_exited)).toBe(false);
+      await jest.advanceTimersByTimeAsync(1000);
+      expect(collect(events).filter((e) => e.cli_exited && e.turn_end)).toHaveLength(1);
+    });
+
+    it("sends no idle exit once the session has ended", async () => {
+      const { api } = createMockApi();
+      const events: TranscriptEvent[] = [];
+      api.orchestrator.openTranscript(ref).onEvent((e) => events.push(e));
+      await api.orchestrator.sendPrompt(ref, "idle exit please");
+      await jest.advanceTimersByTimeAsync(0);
+      await api.orchestrator.endSession(ref);
+      await jest.advanceTimersByTimeAsync(1000);
+      expect(collect(events).some((e) => e.cli_exited)).toBe(false);
+    });
+  });
 });

@@ -8,21 +8,23 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: low
 - **Supervised**: no
 - **Issue**: #2232
-- **Worktree branch**: claude/project-thread-sfgq18
+- **Worktree branch**: claude/project-thread-iif936
 - **Started**: 2026-12-07
-- **Phase**: design-pr
-- **Next step**: orchestrator opens design PR from /tmp/scratch/pr-title.txt and pr-body.md; then M1
+- **Phase**: M1 review
+- **Next step**: orchestrator dispatches Review B (prompt /tmp/scratch/review-m1-prompt.md) and opens the M1 PR from /tmp/scratch/pr-title.txt, pr-body.md
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
+| #2233 | design (spec, plan, tasks) | merged 2026-12-07 | a601815 |
+| #2241 | M1 | open | |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T011 | full | Background subagent ends exited/error | | pending |
+| M1 | T001–T011 | full | Background subagent ends exited/error | | implemented; review round 1 fixed, round 2 pending |
 | M2 | T012–T021 | full | Terminal opening input, phone pick, Settings drawer | | pending |
 | M3 | T022–T028 | full | Alt+N/xterm/RTL pins | | pending |
 | M4 | T029–T036 | full | Test debt, #2206 SC-002 steps | | pending |
@@ -42,6 +44,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Plan | 2 | plan.md | cf2c56f4396c90d9b4937aa138563e0547a63603 | 9978fbd7422deb3bb009234c6af901bfa4cdbd76:19095ae191b31b5a41a3167c4e0cbb2e0d78fccb | CLEAN (Sonnet; MINOR folded) |
 | Tasks | 1 | tasks.md | c2c994fa504a554ab67e73770f57947d949ede9e | 95e276c169f0bded30af022bf4f21b84638036b4:cf2c56f4396c90d9b4937aa138563e0547a63603 | CHANGES (fixed in c2c994f) |
 | Tasks | 2 | tasks.md | 1532583ef3dd97d539d5f800e38b4c2500af1c3a | bfd6de5ef60fbe145b0c958e7ee8d3d40fafd92d:51d42854b75792bca7f8b1cb905f43962473c06f | CLEAN (Sonnet; MINOR folded, prose only) |
+| Diff M1 | 1 | a601815..2d1485bd4 | 2d1485bd4 | a601815:2d1485bd4 | CHANGES (Opus; F1 drift-M1.md, F2 tdd/cycle-log.md, F3 shutdown-kill test, F4 spawnTree foreground exit fixed) |
+| Diff M1 | 2 | a601815..3af2f00a7 | 3af2f00a7 | a601815:3af2f00a7 | CHANGES (Sonnet; F1-F3 clean; MEDIUM nested-foreground closedFirst fixed + jest) |
 
 ## Declined review findings
 
@@ -51,7 +55,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-None.
+2026-12-07 M1 unit (claude/project-thread-iif936, base a601815 #2233): T001-T011 done and ticked; local gate (scripts/gate.sh) fmt+clippy green, nextest missing: cargo test core+daemon green except 5 env-only (root permission tests, no ssh-keygen); e2e/background-subagent.spec.ts red before the client fix (3/4; scenario 3 is a pin) and green after, on system Chrome (PW_CHROMIUM_CHANNEL=chrome; playwright CDN blocked). Code-review A and Review B not run in the unit (no Agent tool): REVIEW-NEEDED. Next: reviews, then PR.
+
+2026-12-07 M1 round-1 fixes: drift-M1.md (plan-drift clean vs a601815), tdd/cycle-log.md (red at a601815), shutdown-kill test, spawnTree foreground-exit fix + jest. Next: diff review round 2 (Sonnet), then PR.
+2026-12-07 M1 round-2 fix: spawnTree closedFirst skips detached runs; jest transcript 109/109, eslint+tsc clean. Next: PR.
 
 ## Open escalation
 

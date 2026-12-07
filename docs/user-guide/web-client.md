@@ -219,7 +219,10 @@ already had keep the kind they were created with.
   and a subagent's own subagents indented under it. A subagent the agent started in the background
   stays **running** after the turn that started it ends, until the agent's CLI reports it finished;
   so do the subagents it starts. If the agent's
-  CLI stops in the middle of a turn, the transcript says so, and no subagent is shown running.
+  CLI stops in the middle of a turn, the transcript says so, and no subagent is shown running. If
+  the CLI stops while the session is idle, a background subagent still going shows "ended: the CLI
+  exited", since it stopped with the CLI. A background subagent the agent was refused, such as a
+  denied permission, shows "failed" and is never shown running.
 - **Subagent runs**: what a subagent writes and runs does not mix into the main conversation. It is
   folded under the agent's call that started it; choose **Show the run** to open it and **Hide the
   run** to fold it again. The permission prompts of a run's tool calls show under its **Show the

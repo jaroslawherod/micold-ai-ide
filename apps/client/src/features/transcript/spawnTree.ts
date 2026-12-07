@@ -5,7 +5,8 @@
 // background run (`run_in_background`, 2198 FR-010) outlives its turn: its call's first result only
 // says it launched, so it runs until a second result (the CLI's `task_notification`) names it, and so do
 // the runs started inside it; the CLI exiting mid-turn
-// (`cli_exited`) ends it with every other run. A run's entries leave the main flow and show under its call. An entry is placed under a run
+// (`cli_exited`), mid-turn or idle, ends it with every other run (`end: "exited"`), and a result the agent
+// marked as an error (`is_error`, a refused call) ends its run as failed (`end: "error"`, #2232 FR-001, FR-002). A run's entries leave the main flow and show under its call. An entry is placed under a run
 // only when that run's call came before it, so the tree has no cycles; any other entry stays in the
 // main flow, so nothing is hidden.
 import type { ContentEntry } from "@micold/protocol";
@@ -22,6 +23,9 @@ export interface SpawnRun {
   description: string | null;
   /** No tool result names its call yet, no turn ended after it, and the transcript is open. */
   running: boolean;
+  /** How an ended run ended when it was not its own result: a result marked as an error, or the CLI
+   * exiting. Null while running or when it finished. */
+  end: "error" | "exited" | null;
   children: SpawnRun[];
 }
 
@@ -65,8 +69,12 @@ export function spawnTree(entries: readonly ContentEntry[], ended = false): Spaw
   /** How many tool results name each call. */
   const answered = new Map<string, number>();
   const background = new Set<string>();
+  /** The calls a result marked as an error answers. */
+  const failed = new Set<string>();
   let lastOutcome = 0;
   let lastExit = 0;
+  /** The last turn end that was not a CLI exit. */
+  let lastTurnEnd = 0;
   /** The run `e` belongs to: its parent, when that is a run whose call came before it. */
   const runOf = (e: ContentEntry): string | null => {
     const parent = e.parent_tool_use_id;
@@ -75,14 +83,16 @@ export function spawnTree(entries: readonly ContentEntry[], ended = false): Spaw
   };
   for (const e of entries) {
     if (e.kind === "tool_result" && e.tool_use_id) answered.set(e.tool_use_id, (answered.get(e.tool_use_id) ?? 0) + 1);
+    if (e.kind === "tool_result" && e.tool_use_id && e.is_error) failed.add(e.tool_use_id);
     // An unreadable line is a status entry too, but not a turn outcome: it ends no run.
     if (e.turn_end) lastOutcome = Math.max(lastOutcome, e.seq);
     if (e.cli_exited) lastExit = Math.max(lastExit, e.seq);
+    else if (e.turn_end) lastTurnEnd = Math.max(lastTurnEnd, e.seq);
     const found = agentCall(e);
     if (found && e.tool_use_id && !runs.has(e.tool_use_id)) {
       const { background: bg, ...shown } = found;
       if (bg) background.add(e.tool_use_id);
-      runs.set(e.tool_use_id, { id: e.tool_use_id, ...shown, running: true, children: [] });
+      runs.set(e.tool_use_id, { id: e.tool_use_id, ...shown, running: true, end: null, children: [] });
       starts.set(e.tool_use_id, e.seq);
       parents.set(e.tool_use_id, runOf(e));
     }
@@ -95,9 +105,13 @@ export function spawnTree(entries: readonly ContentEntry[], ended = false): Spaw
     const results = answered.get(id) ?? 0;
     const finished = background.has(id)
       ? // Its first result only says it launched; a turn that ended before any result never launched it.
-        results > 1 || lastExit > start || (results === 0 && lastOutcome > start)
+        results > 1 || failed.has(id) || lastExit > start || (results === 0 && lastOutcome > start)
       : results > 0 || lastExit > start || (!detached(parents.get(id)) && lastOutcome > start);
     run.running = !ended && !finished;
+    const ownEnd = background.has(id) ? results > 1 : results > 0;
+    // A foreground run a turn end already closed before the exit was not ended by the exit.
+    const closedFirst = !background.has(id) && !detached(parents.get(id)) && lastTurnEnd > start && lastTurnEnd < lastExit;
+    run.end = failed.has(id) ? "error" : !ownEnd && lastExit > start && !closedFirst ? "exited" : null;
     const parent = parents.get(id);
     const holder = parent ? runs.get(parent) : undefined;
     (holder ? holder.children : roots).push(run);

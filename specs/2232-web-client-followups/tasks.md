@@ -14,20 +14,20 @@ Format: `[ID] [P?] [Story] Description`. `[P]` = disjoint files.
 
 ### Tests first
 
-- [ ] T001 [US1] Rust unit tests (fail before): `crates/micold-core/src/structured/turn.rs` (idle exit returns `TurnEndedWithoutResult`; replace the pinned `an_exit_mid_turn_ends_it_with_a_note_and_an_idle_exit_adds_none` at ~321-330 deliberately), `crates/micold-core/src/client_api/content.rs` (`ContentEntry.is_error` set from a `ToolResult` error, false otherwise, `task_ended` false), `crates/micold-core/src/structured/insights/usage.rs` (`ended_without_result` counts only an open turn, no phantom left-out turn after an idle note)
-- [ ] T002 [US1] Daemon integration tests in `crates/micold-daemon/tests/structured_session.rs` (fail before): CLI exit while idle appends the `cli_exited` note; a daemon-requested stop or shutdown kill appends none; a turn-end for a turn never opened is a no-op for `state.rs` `turn_ends.end` (R1 d)
-- [ ] T003 [P] [US1] Jest `tests/transcript/spawnTree.test.tsx` (extend): background call with an error result ends `error`; idle `cli_exited` ends running runs as `exited`; successful result still running; a second session's tree unaffected
-- [ ] T004 [US1] Mock case for the idle CLI exit in `packages/protocol/src/mock/index.ts` (the refused-call case with `is_error` is added in T008, once the generated type has the field) and `e2e/background-subagent.spec.ts` (new, fails before): scenarios 1-4, SC-001
+- [x] T001 [US1] Rust unit tests (fail before): `crates/micold-core/src/structured/turn.rs` (idle exit returns `TurnEndedWithoutResult`; replace the pinned `an_exit_mid_turn_ends_it_with_a_note_and_an_idle_exit_adds_none` at ~321-330 deliberately), `crates/micold-core/src/client_api/content.rs` (`ContentEntry.is_error` set from a `ToolResult` error, false otherwise, `task_ended` false), `crates/micold-core/src/structured/insights/usage.rs` (`ended_without_result` counts only an open turn, no phantom left-out turn after an idle note)
+- [x] T002 [US1] Daemon integration tests in `crates/micold-daemon/tests/structured_session.rs` (fail before): CLI exit while idle appends the `cli_exited` note; a daemon-requested stop or shutdown kill appends none; a turn-end for a turn never opened is a no-op for `state.rs` `turn_ends.end` (R1 d)
+- [x] T003 [P] [US1] Jest `tests/transcript/spawnTree.test.tsx` (extend): background call with an error result ends `error`; idle `cli_exited` ends running runs as `exited`; successful result still running; a second session's tree unaffected
+- [x] T004 [US1] Mock case for the idle CLI exit in `packages/protocol/src/mock/index.ts` (the refused-call case with `is_error` is added in T008, once the generated type has the field) and `e2e/background-subagent.spec.ts` (new, fails before): scenarios 1-4, SC-001
 
 ### Implementation
 
-- [ ] T005 [US1] `crates/micold-core/src/structured/turn.rs` `on_exit`: return `TurnEndedWithoutResult` when idle too, for an exit the daemon did not request (R1)
-- [ ] T006 [US1] `crates/micold-core/src/structured/insights/usage.rs`: track an open turn since the last `Result`; `ended_without_result` counts only then
-- [ ] T007 [US1] `crates/micold-daemon/src/structured.rs` `read_events` and `crates/micold-daemon/src/state.rs`: mark requested stops and shutdown kills so no idle note is emitted for them; keep the `turn_ends` withdraw a no-op for a turn never opened
-- [ ] T008 [US1] `crates/micold-core/src/client_api/content.rs` + `messages.rs`: add `is_error` (serde default, skip if false) to `ContentEntry`, carried from `block()` to the `ToolResult` push; regenerate `packages/protocol/src/generated/client-api.ts` (never hand-edit); then add the refused-background-call mock case that carries `is_error` to `packages/protocol/src/mock/index.ts` and run its e2e
-- [ ] T009 [US1] `src/features/transcript/spawnTree.ts` and `TranscriptView.tsx`: error result ends a background run `error`; `cli_exited` while idle ends running runs `exited`; labels `spawn.error` and `spawn.exited` (beside `spawn.show`/`spawn.hide`) in `src/i18n/en.json` and `pl.json`
-- [ ] T010 [US1] User guide: `docs/user-guide/web-client.md` (subagent end states, error and exited)
-- [ ] T011 [US1] Run T001-T004 green; `pnpm --filter @micold/client e2e e2e/background-subagent.spec.ts` (chromium; Firefox/WebKit from CI)
+- [x] T005 [US1] `crates/micold-core/src/structured/turn.rs` `on_exit`: return `TurnEndedWithoutResult` when idle too, for an exit the daemon did not request (R1)
+- [x] T006 [US1] `crates/micold-core/src/structured/insights/usage.rs`: track an open turn since the last `Result`; `ended_without_result` counts only then
+- [x] T007 [US1] `crates/micold-daemon/src/structured.rs` `read_events` and `crates/micold-daemon/src/state.rs`: mark requested stops and shutdown kills so no idle note is emitted for them; keep the `turn_ends` withdraw a no-op for a turn never opened
+- [x] T008 [US1] `crates/micold-core/src/client_api/content.rs` + `messages.rs`: add `is_error` (serde default, skip if false) to `ContentEntry`, carried from `block()` to the `ToolResult` push; regenerate `packages/protocol/src/generated/client-api.ts` (never hand-edit); then add the refused-background-call mock case that carries `is_error` to `packages/protocol/src/mock/index.ts` and run its e2e
+- [x] T009 [US1] `src/features/transcript/spawnTree.ts` and `TranscriptView.tsx`: error result ends a background run `error`; `cli_exited` while idle ends running runs `exited`; labels `spawn.error` and `spawn.exited` (beside `spawn.show`/`spawn.hide`) in `src/i18n/en.json` and `pl.json`
+- [x] T010 [US1] User guide: `docs/user-guide/web-client.md` (subagent end states, error and exited)
+- [x] T011 [US1] Run T001-T004 green; `pnpm --filter @micold/client e2e e2e/background-subagent.spec.ts` (chromium; Firefox/WebKit from CI)
 
 **Checkpoint**: M1 ships.
 

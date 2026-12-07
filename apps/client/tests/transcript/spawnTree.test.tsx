@@ -9,7 +9,7 @@ import { TranscriptView } from "../../src/features/transcript/TranscriptView";
 import { spawnTree } from "../../src/features/transcript/spawnTree";
 import { localeStore } from "../../src/i18n/localeStore";
 import { renderWithApi } from "../support/renderWithApi";
-import { call, exited, outcome, result, said, status } from "../support/entries";
+import { call, exited, failedResult, outcome, result, said, status } from "../support/entries";
 
 const ref = { daemon: daemonId("d1"), project: projectId("p1"), session: sessionId("s9") };
 
@@ -36,7 +36,8 @@ describe("spawnTree", () => {
         agentType: "Explore",
         description: "Find the tests",
         running: false,
-        children: [{ id: "t2", agentType: null, description: "Check CI", running: true, children: [] }],
+        end: null,
+        children: [{ id: "t2", agentType: null, description: "Check CI", running: true, end: null, children: [] }],
       },
     ]);
     expect(tree.main.map((e) => e.seq)).toEqual([1, 2, 8, 9]);
@@ -83,6 +84,34 @@ describe("spawnTree", () => {
     expect(spawnTree([call(1, "f", 'Task {"run_in_background":false}'), result(2, "f", "done")]).roots[0]!.running).toBe(false);
   });
 
+  // #2232 US1 (FR-001, FR-002, SC-001).
+  it("ends a background run as error on an error result and as exited on an idle CLI exit; a successful one runs on", () => {
+    const BG = 'Task {"description":"Watch","run_in_background":true}';
+    const refused = spawnTree([call(1, "b", BG), failedResult(2, "b", "refused")]).roots[0]!;
+    expect([refused.running, refused.end]).toEqual([false, "error"]);
+    const launched = [call(1, "b", BG), result(2, "b", "launched"), outcome(3)];
+    const live = spawnTree(launched).roots[0]!;
+    expect([live.running, live.end]).toEqual([true, null]);
+    const gone = spawnTree([...launched, exited(4)]).roots[0]!;
+    expect([gone.running, gone.end]).toEqual([false, "exited"]);
+    const done = spawnTree([...launched, result(4, "b", "Built."), exited(5)]).roots[0]!;
+    expect([done.running, done.end]).toEqual([false, null]);
+    // Another session's tree is its own entries: an exit in one ends nothing in the other.
+    expect(spawnTree(launched).roots[0]!.running).toBe(true);
+  });
+
+  it("does not mark a foreground run exited when a turn end closed it before the CLI exit", () => {
+    const run = spawnTree([call(1, "t", "Task {}"), outcome(2), exited(3)]).roots[0]!;
+    expect([run.running, run.end]).toEqual([false, null]);
+  });
+
+  it("marks a foreground run nested under a background run exited, since the main turn end does not close it", () => {
+    const BG = 'Task {"description":"Watch","run_in_background":true}';
+    const tree = spawnTree([call(1, "b", BG), result(2, "b", "launched"), call(3, "c", "Task {}", "b"), outcome(4), exited(5)]);
+    const child = tree.roots[0]!.children[0]!;
+    expect([child.running, child.end]).toEqual([false, "exited"]);
+  });
+
   it("places an entry under a run only when the run's call came first, so there are no cycles", () => {
     const tree = spawnTree([call(1, "t", "Task {}", "t"), call(2, "u", "Task {}", "v"), call(3, "v", "Task {}", "u")]);
     expect(tree.roots.map((r) => [r.id, r.children.map((c) => c.id)])).toEqual([["t", []], ["u", ["v"]]]);
@@ -97,7 +126,7 @@ describe("spawnTree", () => {
 
   it("reads no type or description from a call whose input was cut", () => {
     const tree = spawnTree([call(1, "t", 'Task {"subagent_type":"Expl')]);
-    expect(tree.roots).toEqual([{ id: "t", agentType: null, description: null, running: true, children: [] }]);
+    expect(tree.roots).toEqual([{ id: "t", agentType: null, description: null, running: true, end: null, children: [] }]);
   });
 });
 
@@ -129,6 +158,18 @@ describe("spawn tree in the transcript", () => {
     expect(screen.queryAllByTestId("agent-row")).toHaveLength(0);
     await act(async () => localeStore.getState().setLocale("pl"));
     expect(screen.getAllByTestId("spawn-run").map((r) => r.props.accessibilityLabel)).toEqual(["Explore, zakończony: Find the tests", "Agent, w toku: Check CI"]);
+  });
+
+  it("names a failed and an exited background run in English and Polish", async () => {
+    const { mock, send } = scripted();
+    const { view } = renderWithApi(<TranscriptView daemon={ref.daemon} project={ref.project} sessionId={ref.session} />, mock);
+    await view;
+    const BG = (d: string) => `Task {"subagent_type":"Explore","description":"${d}","run_in_background":true}`;
+    await send({ type: "opened", entries: [call(1, "a", BG("Refused")), failedResult(2, "a", "denied"), call(3, "b", BG("Watch")), result(4, "b", "launched"), outcome(5), exited(6)] });
+    const labels = () => screen.getAllByTestId("spawn-run").map((r) => r.props.accessibilityLabel);
+    expect(labels()).toEqual(["Explore, failed: Refused", "Explore, ended: the CLI exited: Watch"]);
+    await act(async () => localeStore.getState().setLocale("pl"));
+    expect(labels()).toEqual(["Explore, błąd: Refused", "Explore, przerwany: CLI zakończyło działanie: Watch"]);
   });
 
   it("folds a run's entries under its call until opened, nested runs too", async () => {

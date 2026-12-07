@@ -159,6 +159,7 @@ impl SessionInsights {
                     .result(seq, *tokens, *cost_cum, models_cum.as_ref(), self.omitted);
                 self.context.windows(windows);
             }
+            Digest::TurnOpened => self.usage.opened(),
             Digest::TurnEndedWithoutResult => {
                 self.usage.ended_without_result();
                 self.tasks.turn_ended();
