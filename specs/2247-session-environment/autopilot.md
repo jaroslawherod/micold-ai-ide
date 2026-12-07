@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-sdbhwh
 - **Started**: 2026-12-07
 - **Phase**: plan
-- **Next step**: plan review round 1 (reviewer prompt in /tmp/scratch-2247/plan-r1-prompt.txt), then tasks unit
+- **Next step**: plan review round 2 over spec.md and the plan together (prompt /tmp/scratch-2247/plan-r2-prompt.txt, sonnet), then tasks unit
 
 ## Pull requests
 
@@ -29,6 +29,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|---|---|
 | D1 | spec | Scope of #2247 | "Git identity + tools only"; token and issue reads stay with #2126 (US4 deferred P3) | jaro, confirmed on a decision card 2026-12-07 17:23Z | spec.md#Out of Scope |
 | D2 | spec | Repo-level user.name/email vs project identity | Project identity always wins in the session (env overrides config), all four values, no config writes; no half-applied mix | unit (review F2, option a) | spec.md FR-002, Edge Cases |
+| D3 | plan | Git identity part of #2247 | Moves to #2248 (another thread owns it, incl. preflight.sh identity check / FR-009 and a MICOLD_GIT_IDENTITY_MISSING hint); #2247 keeps only image toolchain + missing-tool message | jaro, decision card 2026-12-07 17:34Z | spec.md#Out of Scope |
 
 ## Review rounds
 
@@ -36,12 +37,17 @@ finds this file by its **Worktree branch** line. Keep it true.
 | --- | --- | --- | --- | --- | --- |
 | Spec | 1 | spec.md | f278c0954e624b7d732bfb804e2267bc0064d947 | 6d3bc21b927c411ad1a1bb171ac929f77ab7a01f:471a1837de14edc0de2bca1cd993d527585c7975 | CHANGES (5 findings: 2 MAJOR fixed, 3 MINOR fixed) |
 | Spec | 2 | spec.md | 5a6b572da7f2d3f757193466e29a40f2c6fd9f8e | 6e7a2c6dff8d96bf65b8955f36e1a20029d3c08b:f278c0954e624b7d732bfb804e2267bc0064d947 | CLEAN (2 MINOR fixed) |
-| Plan | 1 | plan.md, research.md, data-model.md, contracts/, quickstart.md | 2e55c2fb908108325dfde41bfe7b662d75ec9229 | 576d0ab934456c9a59650730eca882342f0ea374:2e55c2fb908108325dfde41bfe7b662d75ec9229 | pending |
+| Plan | 1 | plan.md, research.md, contracts/, quickstart.md | 167544e6869594238f94e9061fd6d957aa52f499 | 576d0ab934456c9a59650730eca882342f0ea374:2e55c2fb908108325dfde41bfe7b662d75ec9229 | CHANGES (5: F1-F4 moved to #2248 (D3), F5 fixed) |
+| Spec + Plan | 2 | spec.md, plan.md, research.md, contracts/, quickstart.md | 167544e6869594238f94e9061fd6d957aa52f499 | 96c5f2376eb85051157b83fb965530100b0aa0ee:167544e6869594238f94e9061fd6d957aa52f499 | pending |
 
 ## Declined review findings
 
 | Milestone | Review | Finding | Why declined |
 |---|---|---|---|
+| Plan | Plan r1 | F1 BLOCKER: app/resume routes miss begin_task without token | moved to #2248 (D3) |
+| Plan | Plan r1 | F2 BLOCKER: MCP create_session / local daemon never reach identity | moved to #2248 (D3) |
+| Plan | Plan r1 | F3 MAJOR: no-identity message surface missing | moved to #2248 (D3) |
+| Plan | Plan r1 | F4 MAJOR: route-audit test not red-first | moved to #2248 (D3) |
 
 ## Handover
 
@@ -53,4 +59,4 @@ None.
 
 ## Follow-ups not done
 
-Token and issue-read part of #2247: epic #2126.
+Token and issue-read part of #2247: epic #2126. Git identity part: #2248.
