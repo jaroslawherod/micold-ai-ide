@@ -16,7 +16,9 @@
 # BUG-2216: the structured session of #2205 is then prompted again after daemon-0 restarts: the prompt
 # must resume it (before the fix the daemon refused it, as nothing hosted it after the restart).
 # BUG-2222: before the restart and after the resume, that session's own `gh auth token` and `git
-# credential fill` (run with its process's environment) must give the project's token.
+# credential fill` (run with its process's environment) must give the project's token. So must those of
+# a session an agent starts with the daemon's MCP tools (create_worktree from an issue, whose read from
+# the fake GitHub must carry the project's token too).
 #
 # #2199: the run first covers the flow the product is for, against the real daemon image: create a
 # worktree, start the REAL `claude` of the image in it (not yet unsigned-in: its own onboarding text
@@ -146,14 +148,22 @@ const inDaemonBash = (script) => execFileSync("kubectl", ["--context", process.e
  * when `resumed`), runs the session's own `gh auth token` (the daemon's gh shim, which asks the task
  * socket) and `git credential fill` for the project's repository. Undefined while no such process runs.
  */
-const sessionCredentials = (resumed) => {
-  const out = inDaemonBash(String.raw`
-    pid=
+const sessionCredentials = (resumed) => credentialsOf(String.raw`
     for p in /proc/[0-9]*; do
       if tr '\0' '\n' <$p/cmdline 2>/dev/null | grep -qx -e stream-json; then
         if [ "${resumed ? "yes" : "no"}" = no ] || tr '\0' '\n' <$p/cmdline | grep -qx -e --resume; then pid=$p; break; fi
       fi
-    done
+    done`);
+/** BUG-2222: the same for the session process whose working directory is `dir`. */
+const credentialsIn = (dir) => credentialsOf(String.raw`
+    for p in /proc/[0-9]*; do
+      if [ "$(readlink $p/cwd 2>/dev/null)" = "${dir}" ] && tr '\0' '\n' <$p/environ 2>/dev/null | grep -q '^MICOLD_'; then pid=$p; break; fi
+    done`);
+/** The credentials of the process the shell `find` sets `pid` to. */
+const credentialsOf = (find) => {
+  const out = inDaemonBash(String.raw`
+    pid=
+    ${find}
     if [ -z "$pid" ]; then echo none; exit 0; fi
     cd "$(readlink $pid/cwd)"
     set --
@@ -323,6 +333,43 @@ const output = await until("the fake claude's output", async () => {
 if (!/fake-claude: ready in \S*\/octo\/repo\b/.test(output)) fail(`the session did not run in the clone:\n${output}`);
 say("the fake claude ran in the cloned repository and printed its README");
 const clonePath = /fake-claude: ready in (\S*\/octo\/repo)\b/.exec(output)[1];
+
+// ---- BUG-2222: a session an agent starts with the daemon's MCP tools gets the project's token ----
+// The root session above is the agent: its web-client create held the project's token for its
+// location. As its CLI would, call the daemon's tool server with its own binding (its --mcp-config,
+// read from the stand-in's recorded command line): create_worktree from issue #7 (read from the fake
+// GitHub with that token) with a session in it. Before the fix the issue read used the daemon's own,
+// signed-out gh ("Couldn't read issues: you're not signed in to GitHub"), and the new session got no
+// token at all.
+{
+  const binding = await until("the root session's MCP binding", async () =>
+    inDaemon(`grep -h -F '${session}.json' /tmp/fake-claude-argv.* 2>/dev/null | head -n 1`).trim() || undefined);
+  const mcp = (tool, args) => {
+    const out = execFileSync("kubectl", ["--context", process.env.ctx, "-n", process.env.ns, "exec",
+      `deployment/${process.env.release}-orchestrator`, "-c", "daemon-0", "--", "node", "-e", String.raw`
+        const [file, tool, args] = process.argv.slice(1);
+        const servers = JSON.parse(require("fs").readFileSync(file, "utf8")).mcpServers;
+        const server = servers.micold ?? Object.values(servers)[0];
+        fetch(server.url, { method: "POST", headers: { ...server.headers, "content-type": "application/json", accept: "application/json, text/event-stream" },
+          body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: tool, arguments: JSON.parse(args) } }) })
+          .then((r) => r.text()).then((t) => process.stdout.write(t), (e) => { console.error(String(e)); process.exit(1); });`,
+      binding, tool, JSON.stringify(args)], { encoding: "utf8" });
+    const result = JSON.parse(out).result;
+    if (!result || result.isError) fail(`the MCP ${tool} failed: ${out.replaceAll(TOKEN, "<token>")}`);
+    return result.structuredContent;
+  };
+  const row = mcp("create_worktree", { github_issue: 7, type: "fix", ai_cli: "claude_code", structured: false });
+  if (row.branch !== "fix/7_slow-start") fail(`the worktree from issue #7 is on ${JSON.stringify(row.branch)}, not fix/7_slow-start`);
+  const reads = JSON.parse(execFileSync("kubectl", ["--context", process.env.ctx, "-n", process.env.ns, "get", "--raw",
+    `/api/v1/namespaces/${process.env.ns}/services/fake-github:8080/proxy/__requests`], { encoding: "utf8" }))
+    .filter((r) => r.method === "POST" && r.path === "/graphql");
+  if (!reads.some((r) => r.authorization === `Bearer ${TOKEN}`)) fail("the issue was not read from GitHub with the project's token");
+  say("an agent's create_worktree read issue #7 with the project's token");
+  const dir = row.directory.startsWith("/") ? row.directory : `${clonePath}/.claude/worktrees/${row.directory}`;
+  assertCredentials(await until("the agent-made session's process", async () => credentialsIn(dir)), "in a session an agent started over MCP");
+  say("the session an agent started over MCP has the project's token in its gh and git");
+  if (row.session) await conn.ask({ type: "end_session", daemon, session: row.session });
+}
 
 // The scripted session in the worktree: commit and push, as the session's git does.
 const pusher = ok(await conn.ask({ type: "create_session", daemon, project, location: work.location, kind: { provider: "claude_code" }, structured: false }), "create_session (scripted)");

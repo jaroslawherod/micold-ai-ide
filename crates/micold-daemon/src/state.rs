@@ -96,6 +96,10 @@ type HeldInput = (u64, Vec<u8>, Option<SessionProcess>);
 /// a location with no session may end its task.
 const LOCATION_WAIT: std::time::Duration = std::time::Duration::from_secs(120);
 
+/// The waiting "client" of a session an agent starts with the MCP tools (BUG-2222): no connected
+/// client has it, as ids start at 1.
+pub const AGENT_CLIENT: ClientId = 0;
+
 /// A task and the environment its session gets (`DaemonState::task_session_env`, #2126 M5b).
 /// The third part is the `-c` pairs of the task's worktree create (SSH rewrites, only with a token).
 type TaskSessionEnv = (
@@ -1789,9 +1793,52 @@ impl DaemonState {
         *self.issue_lookup.lock().expect("issue lookup poisoned") = Some(Arc::new(factory));
     }
 
+    /// Whether this daemon works for an orchestrator (`[orchestrator]`, or `[orchestrator_link]`
+    /// enabled), which hands each project's GitHub token to its sessions (#2126).
+    pub fn works_for_orchestrator(&self) -> bool {
+        self.config_current().is_some_and(|c| {
+            c.orchestrator.is_some() || c.orchestrator_link.as_ref().is_some_and(|l| l.enabled)
+        })
+    }
+
     /// Point the issue reads made with a task's token at another GitHub API (tests).
     pub fn set_github_api(&self, base: String) {
         *self.github_api.lock().expect("github api poisoned") = Some(base);
+    }
+
+    /// [`Self::issue_lookup`] for a call made from `cwd`: with the token of the task held there
+    /// when there is one (BUG-2222), over the GitHub API as the orchestrator reads it (#2126
+    /// FR-018), so an orchestrator's daemon, which has no `gh` sign-in of its own, can read. A task
+    /// with no token is refused with the socket's words, which name the project, never a value.
+    /// **Blocking**.
+    pub fn issue_lookup_at(
+        &self,
+        project: &Path,
+        cwd: &Path,
+    ) -> Result<Option<Arc<dyn micold_core::github::IssueLookup>>, String> {
+        let injected = self
+            .issue_lookup
+            .lock()
+            .expect("issue lookup poisoned")
+            .is_some();
+        let Some(task) = self.task_at(cwd).filter(|_| !injected) else {
+            return Ok(self.issue_lookup(project));
+        };
+        match self.task_tokens.answer_at(&task, Instant::now()) {
+            crate::task_tokens::Answer::Token(token) => {
+                let base = self
+                    .github_api
+                    .lock()
+                    .expect("github api poisoned")
+                    .clone()
+                    .unwrap_or_else(crate::orchestrator::github_api::base_url);
+                let http = crate::orchestrator::github_api::HttpGh::new(&base, token);
+                Ok(Some(Arc::new(micold_core::github::GhCli::over(Arc::new(
+                    http,
+                )))))
+            }
+            crate::task_tokens::Answer::Denied(why) => Err(why),
+        }
     }
 
     /// What reads an issue for a call in `project` (550 FR-008): the injected lookup, else the
@@ -2896,8 +2943,12 @@ impl DaemonState {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         // A live task in `cwd` keeps it: a second order must neither take over its environment
-        // nor, failing, end it.
-        if sessions.get(cwd).is_some_and(|(live, _, _)| live != task) {
+        // nor, failing, end it. Two locations' tasks meet in one `cwd` only when an agent's session
+        // there shares its maker's (BUG-2222): the location's own order then takes it over.
+        if sessions
+            .get(cwd)
+            .is_some_and(|(live, _, _)| live != task && !(live.is_location() && task.is_location()))
+        {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::AlreadyExists,
                 format!("a task is already running in {}", cwd.display()),
@@ -3077,14 +3128,20 @@ impl DaemonState {
                 })
                 .collect()
         };
-        for (cwd, task) in held {
-            if !occupied.contains(&cwd) && !waiting.contains(&cwd) {
-                self.task_tokens.end(&task);
-                sessions.retain(|_, (id, _, _)| *id != task);
-                self.task_allowlist
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .retain(|_, (id, _)| *id != task);
+        let vacant = |cwd: &PathBuf| !occupied.contains(cwd) && !waiting.contains(cwd);
+        let mut allowlist = self
+            .task_allowlist
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        for (cwd, task) in held.iter().filter(|(cwd, _)| vacant(cwd)) {
+            // A task an agent's session shares (BUG-2222) lives while any of its locations is used.
+            if held.iter().any(|(other, t)| t == task && !vacant(other)) {
+                sessions.remove(cwd);
+                allowlist.remove(cwd);
+            } else {
+                self.task_tokens.end(task);
+                sessions.retain(|_, (id, _, _)| id != task);
+                allowlist.retain(|_, (id, _)| id != task);
             }
         }
     }
@@ -3111,6 +3168,41 @@ impl DaemonState {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .retain(|_, (id, _)| id != task);
+    }
+
+    /// BUG-2222: the session an agent starts with the MCP tools in `cwd` gets the task of the
+    /// agent's own location `from`, as the web client's create gets its location's (#2126 M6):
+    /// the same token, socket and allowlist, so `TokenUpdate`, `TokenRevoke` and the lease reach
+    /// it too, and the task lives while either location has a session. A tool call is scoped to
+    /// its caller's project, so the token is that project's. Only a location's task is shared, and
+    /// never over a task held in `cwd`. A wait of [`AGENT_CLIENT`] keeps the vacancy check off
+    /// `cwd` until [`Self::location_create_settled`] with it, once the create is done.
+    pub fn share_location_task(&self, from: &Path, cwd: &Path) {
+        let mut sessions = self
+            .task_session_env
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let Some(held) = sessions.get(from).filter(|(t, _, _)| t.is_location()) else {
+            return;
+        };
+        if sessions.contains_key(cwd) {
+            return;
+        }
+        let held = held.clone();
+        self.location_waits
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .entry(cwd.to_path_buf())
+            .or_default()
+            .push((AGENT_CLIENT, Instant::now() + LOCATION_WAIT));
+        let mut allowlist = self
+            .task_allowlist
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(names) = allowlist.get(from).cloned() {
+            allowlist.insert(cwd.to_path_buf(), names);
+        }
+        sessions.insert(cwd.to_path_buf(), held);
     }
 
     /// `env` with `which`'s configured `[[ai.cli]]` overlay added (`with_configured_env`), or
@@ -11823,6 +11915,47 @@ mod location_wait_tests {
             Instant::now() + LOCATION_WAIT + std::time::Duration::from_secs(1),
         );
         assert_eq!(state.task_at(&cwd), None, "the expired wait kept the task");
+    }
+
+    /// BUG-2222: a location's task shared with an agent's session lives while either location
+    /// is used: the vacant one drops only its own entry, and the last one ends the task.
+    #[test]
+    fn a_shared_task_lives_while_any_of_its_locations_is_used() {
+        let store = tempfile::tempdir().unwrap();
+        let (state, from, task) = waiting(store.path(), 7);
+        let cwd = store.path().join("agents");
+        state.share_location_task(&from, &cwd);
+        assert_eq!(state.task_at(&cwd), Some(task.clone()), "not shared");
+        state.location_create_settled(7, &from);
+        assert_eq!(state.task_at(&from), None, "the vacant location kept it");
+        assert_eq!(
+            state.task_at(&cwd),
+            Some(task.clone()),
+            "ended under the agent's"
+        );
+        assert!(state.task_tokens().holds(&task));
+        state.location_create_settled(AGENT_CLIENT, &cwd);
+        assert_eq!(state.task_at(&cwd), None);
+        assert!(
+            !state.task_tokens().holds(&task),
+            "the last location left it held"
+        );
+    }
+
+    /// BUG-2222: the location's own order (a prompt or a create from the web client) takes over
+    /// the task its agent-made session shares, which goes on for the agent's location.
+    #[test]
+    fn a_locations_own_order_takes_over_a_shared_task() {
+        let store = tempfile::tempdir().unwrap();
+        let (state, from, task) = waiting(store.path(), 7);
+        let cwd = store.path().join("agents");
+        state.share_location_task(&from, &cwd);
+        let own = TaskId::for_location("p#agents");
+        state
+            .begin_location_task(8, &own, "github.com/o/r", None, &[], &[], &cwd)
+            .unwrap();
+        assert_eq!(state.task_at(&cwd), Some(own));
+        assert_eq!(state.task_at(&from), Some(task));
     }
 
     /// Review A F1 (#2175 M17): a location order with no token (it carries only upstream

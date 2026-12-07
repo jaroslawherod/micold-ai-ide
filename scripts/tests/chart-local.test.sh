@@ -63,6 +63,9 @@ assert "PATH" not in fakes["orchestrator"], fakes["orchestrator"]
 assert fakes["orchestrator"]["MICOLD_GITHUB_API_URL"] == "http://fake-github:8080", fakes["orchestrator"]
 assert "MICOLD_GITHUB_API_URL" not in plain["orchestrator"], plain["orchestrator"]
 assert "PATH" not in plain["daemon-0"] and "GIT_CONFIG_COUNT" not in plain["daemon-0"], plain["daemon-0"]
+# BUG-2222: so does a daemon reading an issue with a project's token.
+assert e["MICOLD_GITHUB_API_URL"] == "http://fake-github:8080", e
+assert "MICOLD_GITHUB_API_URL" not in plain["daemon-0"], plain["daemon-0"]
 PY6
 doc "$tmp/local.yaml" ConfigMap micold-seed >"$tmp/seed"
 grep -q "seed-catalog.sh" "$tmp/seed" && pass "the seed script ships in a ConfigMap" || fail "seed configmap"

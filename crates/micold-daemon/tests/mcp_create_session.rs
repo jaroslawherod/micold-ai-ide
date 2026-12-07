@@ -1529,3 +1529,55 @@ mod project_token {
         );
     }
 }
+
+/// BUG-2222: an orchestrator's daemon has no GitHub sign-in of its own, so a caller whose location
+/// holds no token is told to map one to the project, not that `gh` is missing or signed out.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_orchestrators_daemon_with_no_token_for_the_caller_names_the_project() {
+    let _guard = ENV.lock().await;
+    let s = Sandbox::new().await;
+    git(
+        s.project.path(),
+        &[
+            "remote",
+            "add",
+            "origin",
+            "https://github.com/octo/repo.git",
+        ],
+    );
+    // The daemon's own `gh`, signed out as on an orchestrator's daemon since #2126 M6.
+    let gh = s.bin.path().join("gh");
+    std::fs::write(
+        &gh,
+        "#!/bin/sh\necho 'To get started with GitHub CLI, please run:  gh auth login' >&2\nexit 4\n",
+    )
+    .unwrap();
+    let mut mode = std::fs::metadata(&gh).unwrap().permissions();
+    std::os::unix::fs::PermissionsExt::set_mode(&mut mode, 0o755);
+    std::fs::set_permissions(&gh, mode).unwrap();
+    let text = "schema = 1\n[daemon]\nname = \"d\"\nkind = \"host\"\n\n[orchestrator_link]\nenabled = true\n";
+    let config = micold_core::daemon_config::parse(text, "test.toml").expect("a valid config");
+    s.state
+        .set_config(Arc::new(micold_daemon::config_watch::ConfigRuntime::new(
+            micold_daemon::config_load::LoadedFile {
+                path: PathBuf::from("test.toml"),
+                config,
+                hash: "x".to_string(),
+                warnings: Vec::new(),
+            },
+        )));
+    let row = s
+        .call("create_worktree", json!({"github_issue": 7, "type": "fix"}))
+        .await;
+    let message = row["structuredContent"]["error"]["message"]
+        .as_str()
+        .unwrap_or_default();
+    let identity = s.state.catalog_snapshot().projects[0]
+        .identity
+        .as_str()
+        .to_owned();
+    assert!(
+        message.contains(&format!("for project {identity}; map a token")),
+        "{row}"
+    );
+}
