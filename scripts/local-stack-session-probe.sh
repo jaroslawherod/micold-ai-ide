@@ -59,6 +59,21 @@ for tool in "uptime" "jq --version" "mise --version"; do
 done
 echo "local-stack-session-probe: uptime, jq and mise run in daemon-0"
 
+# #2247: the preflight itself, run in daemon-0 from a copy (the image ships no scripts/): it reports no
+# `missing tool` line. Identity and `gh auth status` lines may remain (#2248, #2126), and the exit
+# status is not judged for the same reason.
+tar -C "$(git -C "$(dirname "$0")" rev-parse --show-toplevel)" -cf - scripts/autopilot/preflight.sh scripts/image-binaries.list |
+  kubectl --context "$ctx" -n "$ns" exec -i "deployment/$release-orchestrator" -c daemon-0 -- sh -c 'mkdir -p /tmp/preflight && tar -xC /tmp/preflight' || {
+  echo "local-stack-session-probe: could not copy preflight.sh into daemon-0" >&2
+  exit 1
+}
+out="$(kx bash /tmp/preflight/scripts/autopilot/preflight.sh 2>&1)" || true
+if missing="$(printf '%s\n' "$out" | grep -F 'missing tool')"; then
+  echo "local-stack-session-probe: preflight.sh in daemon-0 reports a missing tool: $(printf '%s' "$missing" | head -n 1)" >&2
+  exit 1
+fi
+echo "local-stack-session-probe: preflight.sh in daemon-0 reports no missing tool"
+
 # A leftover stand-in from an earlier run would lead the PATH and hide the real claude: the real
 # session runs first, and the stand-in is planted by the probe itself afterwards.
 kx rm -f /tmp/fake-bin/claude

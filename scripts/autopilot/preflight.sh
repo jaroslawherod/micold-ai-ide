@@ -12,11 +12,46 @@ set -uo pipefail
 problems=()
 add() { problems+=("$1"); }
 
-tools=(git gh mise cargo python3)
-[ "${PREFLIGHT_NEED_LSP:-}" = 1 ] && tools+=(rust-analyzer)
-missing=()
-for t in "${tools[@]}"; do command -v "$t" >/dev/null 2>&1 || missing+=("$t"); done
-[ ${#missing[@]} -eq 0 ] || add "missing tools: ${missing[*]}"
+# The required tools are the `session` rows of scripts/image-binaries.list (#2247); a missing one is
+# one line naming what needs it and how to get it. Every `session` tool needs an entry in hint().
+here="${BASH_SOURCE[0]}"; case "$here" in */*) here="${here%/*}" ;; *) here=. ;; esac
+list="$here/../image-binaries.list"
+
+hint() { # <tool>: sets $reason to "needed by ...; install: ..."
+  case "$1" in
+    git) reason="needed by every autopilot script; install: apt-get install git" ;;
+    gh) reason="needed by the merge step (gh pr merge) and the PR scripts; install: apt-get install gh (https://cli.github.com)" ;;
+    jq) reason="needed by scripts/autopilot/supervisor.sh to read PR state; install: apt-get install jq" ;;
+    python3) reason="needed by preflight.sh and the autopilot's helper scripts; install: apt-get install python3" ;;
+    mise) reason="runs the repository's mise run tasks and installs the Rust toolchain; install: curl https://mise.run | sh" ;;
+    uptime) reason="needed by supervisor.sh for the load check; install: apt-get install procps" ;;
+    cargo) reason="the Rust toolchain; mise installs it on the first mise run (install: mise install)" ;;
+    rust-analyzer) reason="needed for LSP navigation (PREFLIGHT_NEED_LSP=1); install: rustup component add rust-analyzer" ;;
+    *) reason="needed by the autopilot scripts; install: with your package manager" ;;
+  esac
+}
+
+required=()
+mise_row=0
+if [ ! -r "$list" ]; then
+  add "cannot read the session tool list $list"
+else
+  while IFS= read -r line || [ -n "$line" ]; do
+    line="${line%%#*}"
+    read -r binary image tag extra <<<"$line"
+    { [ "$tag" = session ] && [ -z "$extra" ] && { [ "$image" = daemon ] || [ "$image" = host ]; }; } || continue
+    [ "$binary" = mise ] && mise_row=1
+    required+=("$binary")
+  done <"$list"
+fi
+[ "${PREFLIGHT_NEED_LSP:-}" = 1 ] && required+=(rust-analyzer)
+for t in ${required[@]+"${required[@]}"}; do
+  # mise installs cargo: its absence is no problem of its own, whether or not mise is present.
+  [ "$t" = cargo ] && [ "$mise_row" = 1 ] && continue
+  command -v "$t" >/dev/null 2>&1 && continue
+  hint "$t"
+  add "missing tool $t: $reason"
+done
 
 have() { command -v "$1" >/dev/null 2>&1; }
 
