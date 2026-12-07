@@ -1,0 +1,53 @@
+# Autopilot ledger — #2247 session-environment
+
+Kept by the `speckit-autopilot` skill. Records what this flow owns and how far it got. `resume`
+finds this file by its **Worktree branch** line. Keep it true.
+
+- **Input**: Issue #2247 "Sessions started in worktrees have no gh credentials, git identity, or autopilot tools"; labels: bug, in-progress, flow:feature
+- **Kind**: feature
+- **Effort**: default
+- **Supervised**: no
+- **Issue**: #2247
+- **Worktree branch**: claude/project-thread-sdbhwh
+- **Started**: 2026-12-07
+- **Phase**: spec
+- **Next step**: review spec.md (round 1, opus), then the clarify unit
+
+## Pull requests
+
+| PR | Purpose | Status | Merge SHA |
+|---|---|---|---|
+
+## Milestones
+
+| ID | Tasks | Tier | Deliverable | PR | Status |
+|---|---|---|---|---|---|
+
+## Decisions
+
+| # | Phase | Question | Answer | By | Evidence |
+|---|---|---|---|---|---|
+| D1 | spec | Scope of #2247 | Git identity and toolchain here; token and issue reads stay with #2126 (US4 deferred P3) | recommended in unit prompt, pending jaro's card | spec.md#Out of Scope |
+
+## Review rounds
+
+| Review | Round | Scope | Head | Snapshot | Verdict |
+|---|---|---|---|---|---|
+| Spec | 1 | spec.md | pending | 6d3bc21b927c411ad1a1bb171ac929f77ab7a01f:471a1837de14edc0de2bca1cd993d527585c7975 | dispatched |
+
+## Declined review findings
+
+| Milestone | Review | Finding | Why declined |
+|---|---|---|---|
+
+## Handover
+
+None.
+
+## Open escalation
+
+None.
+
+## Follow-ups not done
+
+Token and issue-read part of #2247: epic #2126.
