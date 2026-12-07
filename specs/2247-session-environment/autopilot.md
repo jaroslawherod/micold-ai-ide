@@ -18,9 +18,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
 | #2252 | design | merged | b9095932459b6d17af44322194ef0b0dc8569650 |
-| #2254 | M1 | merged | d8361354e1aabc33e79fc37c689c463ec5e60ffa |
+| #2254 | M1 | merged | d8361354e2aabc33e79fc37c689c463ec5e60ffa |
 | #2257 | M2 | merged | 8c1e8411cde82471e72e4fa77c11741503cf5a9a |
-| (pending) | close | not opened | |
+| #2258 | close | open | |
 
 ## Milestones
 
@@ -58,6 +58,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | B (conformance) | 1 | M2 | 5b6e670c0c97438128d1d9ad2faa87f2c1df5314 | fda1a896be3fa21491f352355c36413d27e17785:5b6e670c0c97438128d1d9ad2faa87f2c1df5314 | CHANGES (B-F1 drift-M2.md, B-F2 parser, B-F3 ticks: fixed in 3d0e1f88976dd93091aacc20584c4279b3731b3e) |
 | B (conformance) | 2 | M2 | 3d0e1f88976dd93091aacc20584c4279b3731b3e | ab5853c355f2dacf30c845ef4dd447d9b4265e0a:3d0e1f88976dd93091aacc20584c4279b3731b3e | CLEAN |
 | Close (diff) | 1 | tdd/verification.md, spec.md Status, ledger | 0d72a49af9826aff8b3cbb6fb35f637481a04368 | 59a70ed58501b6087aabb1edc690c68d5369fce7:ce293d17b105e4110409bb00dfe2131e36f72c04 (base ce293d17b) | CHANGES (F1 MAJOR #2257 status and e2e claim: now true, #2257 merged with kind e2e green; F2 MINOR row values filled; F3 MINOR red-on-base wording: fixed, prose only) |
+| Close (diff) | 2 | fix diff 0d72a49af..00801bbe3 | 00801bbe33e3fa5aa90b2fa1a54a3785e6f8c4e2 | 0d72a49af..00801bbe3 | MINOR-ONLY (F1 #2254 SHA typo in ledger, fixed) |
 
 ## Declined review findings
 
