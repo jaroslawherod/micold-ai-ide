@@ -219,6 +219,8 @@ pub trait EnvTarget {
     /// The command's own value of `key`, if it carries one.
     #[cfg_attr(not(windows), allow(dead_code))]
     fn own_var(&self, key: &str) -> Option<std::ffi::OsString>;
+    /// The directory the child starts in, when already set.
+    fn own_cwd(&self) -> Option<std::path::PathBuf>;
     /// Set `key` to `value` for the child.
     fn set_var(&mut self, key: std::ffi::OsString, value: std::ffi::OsString);
     /// Leave `key` out of the child's environment.
@@ -235,6 +237,9 @@ impl EnvTarget for CommandBuilder {
     }
     fn own_var(&self, key: &str) -> Option<std::ffi::OsString> {
         self.get_env(key).map(ToOwned::to_owned)
+    }
+    fn own_cwd(&self) -> Option<std::path::PathBuf> {
+        self.get_cwd().map(std::path::PathBuf::from)
     }
     fn set_var(&mut self, key: std::ffi::OsString, value: std::ffi::OsString) {
         self.env(key, value);
@@ -259,6 +264,9 @@ impl EnvTarget for std::process::Command {
         self.get_envs()
             .find(|(name, _)| *name == std::ffi::OsStr::new(key))
             .and_then(|(_, value)| value.map(ToOwned::to_owned))
+    }
+    fn own_cwd(&self) -> Option<std::path::PathBuf> {
+        self.get_current_dir().map(std::path::Path::to_path_buf)
     }
     fn set_var(&mut self, key: std::ffi::OsString, value: std::ffi::OsString) {
         self.env(key, value);
@@ -310,7 +318,7 @@ pub(crate) fn env_hygiene(target: &impl EnvTarget) -> Vec<EnvEdit> {
         },
         lang_inherited,
     );
-    let config = config_git_edits(&settings, exe.as_deref());
+    let config = config_git_edits(&settings, exe.as_deref(), target.own_cwd().as_deref());
     config_extra_edits(edits.into_iter().chain(config).collect(), &settings)
 }
 
@@ -347,6 +355,7 @@ fn config_extra_edits(
 pub(crate) fn config_git_edits(
     settings: &crate::settings::DaemonSettings,
     exe: Option<&std::path::Path>,
+    cwd: Option<&std::path::Path>,
 ) -> Vec<EnvEdit> {
     use micold_core::daemon_config::Kind;
     use micold_core::scoped_credential::git_env::{session_git_env, SessionGit};
@@ -401,7 +410,7 @@ pub(crate) fn config_git_edits(
     // neither resolves it is told where it fails (#2248). A work order's own env decides again.
     // Only where the daemon already shapes the session's git (a sandbox, or a token configured):
     // a host session with no tokens keeps the user's own git untouched.
-    if !edits.is_empty() && crate::git_identity::missing_for(settings, None, None) {
+    if !edits.is_empty() && crate::git_identity::missing_for(settings, None, cwd) {
         edits.push(EnvEdit::Set(
             crate::git_identity::MISSING_ENV.into(),
             crate::git_identity::MISSING_MESSAGE.into(),
@@ -665,8 +674,8 @@ impl PtySession {
     ) -> io::Result<Self> {
         ensure_cwd_exists(&spec.cwd)?;
         let mut cmd = CommandBuilder::new(spec.provider.provider().command());
-        apply_session_base(&mut cmd);
         cmd.cwd(&spec.cwd);
+        apply_session_base(&mut cmd);
         for (k, v) in &spec.env {
             cmd.env(k, v);
         }
@@ -707,8 +716,8 @@ impl PtySession {
         let shell = std::env::var("SHELL").ok();
         let command = default_shell_command(shell.as_deref());
         let mut cmd = CommandBuilder::new(command);
-        apply_session_base(&mut cmd);
         cmd.cwd(cwd);
+        apply_session_base(&mut cmd);
         for (k, v) in env {
             cmd.env(k, v);
         }
@@ -1441,7 +1450,7 @@ mod config_git_tests {
             ..Default::default()
         };
         patch(&mut settings);
-        let edits = config_git_edits(&settings, Some(Path::new(EXE)));
+        let edits = config_git_edits(&settings, Some(Path::new(EXE)), None);
         (dir, edits)
     }
 
@@ -1498,10 +1507,10 @@ mod config_git_tests {
         };
         let tokens = micold_core::github_tokens::dir_in(dir.path());
         micold_core::github_tokens::save_token(&tokens, Some("github_pat_x")).unwrap();
-        assert!(config_git_edits(&settings, Some(Path::new(EXE))).is_empty());
+        assert!(config_git_edits(&settings, Some(Path::new(EXE)), None).is_empty());
 
         micold_core::github_tokens::set_enabled(&tokens, true).unwrap();
-        let env = set(&config_git_edits(&settings, Some(Path::new(EXE))));
+        let env = set(&config_git_edits(&settings, Some(Path::new(EXE)), None));
         let values: Vec<&String> = env
             .iter()
             .filter(|(k, _)| k.starts_with("GIT_CONFIG_VALUE_"))
@@ -1654,6 +1663,6 @@ mod config_git_tests {
     #[test]
     fn a_daemon_without_a_file_adds_nothing() {
         let settings = crate::settings::DaemonSettings::default();
-        assert!(config_git_edits(&settings, Some(Path::new(EXE))).is_empty());
+        assert!(config_git_edits(&settings, Some(Path::new(EXE)), None).is_empty());
     }
 }

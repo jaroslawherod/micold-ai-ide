@@ -51,9 +51,9 @@ const GITHUB_SSH_FORMS: [&str; 2] = ["git@github.com:", "ssh://git@github.com/"]
 /// URL (`pushInsteadOf` back to itself), so an SSH origin still pushes with the user's own key
 /// (review A F8). An HTTPS remote is untouched and pushes with the token.
 ///
-/// `identity` (the project's git author, 2126 FR-023) is carried as `user.name`/`user.email`, and
+/// `identity` (the project's git author, 2126 FR-023) is carried as [`identity_env`] variables, and
 /// `user.useConfigOnly=true` stops git inventing one from the user and host when none resolves
-/// (#2248): the entries are read after every file, so the order's identity beats the shared copy.
+/// (#2248): the variables beat every file, so the order's identity beats the shared copy.
 pub fn git_env_for_task(
     base: &str,
     daemon: &str,
@@ -87,11 +87,7 @@ pub fn git_env_for_task(
         }
     }
     if let Some((name, email)) = identity {
-        for (key, value) in [("user.name", name), ("user.email", email)] {
-            env.insert(format!("GIT_CONFIG_KEY_{next}"), key.to_string());
-            env.insert(format!("GIT_CONFIG_VALUE_{next}"), value.to_string());
-            next += 1;
-        }
+        env.extend(identity_env(name, email));
     }
     env.insert(
         format!("GIT_CONFIG_KEY_{next}"),
@@ -106,18 +102,20 @@ pub fn git_env_for_task(
 /// The key that makes git refuse to invent an author from the user and host (#2248).
 const USE_CONFIG_ONLY: &str = "user.useConfigOnly";
 
-/// A `GIT_CONFIG_*` block that carries only the project's git author, for a task with no token
-/// (its git still uses the user's own credentials, #2248).
+/// The project's git author as `GIT_AUTHOR_*`/`GIT_COMMITTER_*` variables, never `GIT_CONFIG_*`
+/// entries: they cannot collide with the `GIT_CONFIG_COUNT` block a session already has, and a
+/// task with no token still commits as the project's author (#2248). They beat every config file,
+/// and `user.useConfigOnly` does not refuse an author given this way.
 pub fn identity_env(name: &str, email: &str) -> BTreeMap<String, String> {
-    let mut env = BTreeMap::from([("GIT_CONFIG_COUNT".to_string(), "2".to_string())]);
-    for (i, (key, value)) in [("user.name", name), ("user.email", email)]
-        .into_iter()
-        .enumerate()
-    {
-        env.insert(format!("GIT_CONFIG_KEY_{i}"), key.to_string());
-        env.insert(format!("GIT_CONFIG_VALUE_{i}"), value.to_string());
-    }
-    env
+    [
+        ("GIT_AUTHOR_NAME", name),
+        ("GIT_AUTHOR_EMAIL", email),
+        ("GIT_COMMITTER_NAME", name),
+        ("GIT_COMMITTER_EMAIL", email),
+    ]
+    .into_iter()
+    .map(|(k, v)| (k.to_string(), v.to_string()))
+    .collect()
 }
 
 /// The `GIT_CONFIG_*` block of `entries`, with prompts off: a missing credential fails at once
@@ -391,25 +389,38 @@ mod tests {
     #[test]
     fn a_task_with_an_identity_carries_it_and_never_invents_one() {
         let env = git_env_for_task(GITHUB_BASE, "d", false, Some(("Ada L", "ada@example.org")));
+        for key in ["GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME"] {
+            assert_eq!(env[key], "Ada L");
+        }
+        for key in ["GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL"] {
+            assert_eq!(env[key], "ada@example.org");
+        }
         let all = entries(&env);
-        assert!(all.contains(&("user.name", "Ada L")), "{all:?}");
-        assert!(all.contains(&("user.email", "ada@example.org")), "{all:?}");
         assert!(all.contains(&("user.useConfigOnly", "true")), "{all:?}");
+        assert!(!all.iter().any(|(k, _)| k.starts_with("user.name")));
         let bare = git_env_for_task(GITHUB_BASE, "d", false, None);
-        let keys: Vec<_> = entries(&bare).into_iter().map(|(k, _)| k).collect();
-        assert!(keys.contains(&"user.useConfigOnly"), "{keys:?}");
-        assert!(!keys.contains(&"user.name") && !keys.contains(&"user.email"));
+        assert!(!bare.contains_key("GIT_AUTHOR_NAME"));
+        assert!(entries(&bare).contains(&("user.useConfigOnly", "true")));
     }
 
     #[test]
-    fn an_identity_only_block_has_the_two_entries_and_their_count() {
+    fn an_identity_only_env_has_the_author_variables_and_no_config_block() {
         let env = identity_env("Ada L", "ada@example.org");
-        assert_eq!(env["GIT_CONFIG_COUNT"], "2");
-        assert_eq!(
-            entries(&env),
-            [("user.name", "Ada L"), ("user.email", "ada@example.org")]
-        );
-        assert!(!env.contains_key("GIT_TERMINAL_PROMPT"));
+        assert_eq!(env.len(), 4, "{env:?}");
+        assert_eq!(env["GIT_COMMITTER_EMAIL"], "ada@example.org");
+        assert!(!env.keys().any(|k| k.starts_with("GIT_CONFIG")), "{env:?}");
+    }
+
+    #[test]
+    fn an_identity_only_env_merged_over_a_session_block_keeps_the_block() {
+        let bases = ["https://github.com".to_string()];
+        let mut env = session_git_env(&session(&bases, true, &[]));
+        let before = env.clone();
+        env.extend(identity_env("Ada L", "ada@example.org"));
+        for (k, v) in &before {
+            assert_eq!(env[k], *v, "{k} survives the identity");
+        }
+        assert!(entries(&env).contains(&("credential.helper", "")));
     }
 
     #[test]

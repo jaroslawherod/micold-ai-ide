@@ -129,7 +129,7 @@ worktree or session can be started in it.
 ### Git author of a session
 
 A session commits as the first identity that resolves: (1) the project's git identity, carried in
-every work order (set in the project's settings through the client API); (2) the `[git] config_file`
+every work order (set in the project's settings through the client API), as `GIT_AUTHOR_*` and `GIT_COMMITTER_*` variables. A session started with no order (MCP `create_session`, the sidebar) gets the author of the last order the daemon received for its project, so a project's first session must come from an order; (2) the `[git] config_file`
 shared copy (container and pod sessions); (3) on a host or SSH daemon, the user's own git
 configuration. Sessions the daemon isolates (container, pod, and every work-order task) also get
 `user.useConfigOnly=true`, so git never invents an author from the user and host. When none

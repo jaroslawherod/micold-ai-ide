@@ -83,8 +83,10 @@ pub async fn accept(
         refuse(state, id, req, format!("{}: {refusal}", refusal.code()));
         return None;
     }
+    // The project's author, for the sessions it starts with no order of their own (#2248).
+    state.remember_project_identity(project, order.git_identity.as_ref());
     if order.kind == WorkOrderKind::Location {
-        hold_location(state, id, req, project, &order);
+        hold_location(state, id, req, project, &order).await;
         return None;
     }
     let create = match order.worktree_create(req, project.to_path_buf()) {
@@ -104,15 +106,24 @@ pub async fn accept(
             return Some((create, TaskEnd::default()));
         };
         let cwd = repo.join(".claude/worktrees").join(&order.dir_name);
-        if let Err(e) = state.begin_session_task(
-            &order.task_id,
-            &order.project_identity,
-            order.token.as_ref(),
-            &order.env_allowlist,
-            &order.upstreams,
-            order.git_identity.as_ref(),
-            &cwd,
-        ) {
+        // The identity probe runs git: off the async worker (#2248).
+        let held = {
+            let (state, order) = (Arc::clone(state), order.clone());
+            tokio::task::spawn_blocking(move || {
+                state.begin_session_task(
+                    &order.task_id,
+                    &order.project_identity,
+                    order.token.as_ref(),
+                    &order.env_allowlist,
+                    &order.upstreams,
+                    order.git_identity.as_ref(),
+                    &cwd,
+                )
+            })
+            .await
+            .unwrap_or_else(|e| Err(std::io::Error::other(e)))
+        };
+        if let Err(e) = held {
             refuse(
                 state,
                 id,
@@ -131,7 +142,7 @@ pub async fn accept(
 /// left (`DaemonState::begin_location_task`). A location this daemon does not have is refused,
 /// holding nothing; a plain folder that is no git repository is acknowledged and holds nothing
 /// either, as a worktree order there does (review A F3).
-fn hold_location(
+async fn hold_location(
     state: &Arc<DaemonState>,
     id: ClientId,
     req: u64,
@@ -163,16 +174,24 @@ fn hold_location(
             format!("work order refused: no location {}", cwd.display()),
         );
     }
-    if let Err(e) = state.begin_location_task(
-        id,
-        &order.task_id,
-        &order.project_identity,
-        order.token.as_ref(),
-        &order.env_allowlist,
-        &order.upstreams,
-        order.git_identity.as_ref(),
-        &cwd,
-    ) {
+    let held = {
+        let (state, order) = (Arc::clone(state), order.clone());
+        tokio::task::spawn_blocking(move || {
+            state.begin_location_task(
+                id,
+                &order.task_id,
+                &order.project_identity,
+                order.token.as_ref(),
+                &order.env_allowlist,
+                &order.upstreams,
+                order.git_identity.as_ref(),
+                &cwd,
+            )
+        })
+        .await
+        .unwrap_or_else(|e| Err(std::io::Error::other(e)))
+    };
+    if let Err(e) = held {
         return refuse(
             state,
             id,

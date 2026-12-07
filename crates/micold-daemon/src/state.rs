@@ -117,6 +117,9 @@ pub struct DaemonState {
     /// The session environment of each worktree a work order started a session in, by working
     /// directory: the task's git environment ([`crate::credential_config::task_env`]).
     task_session_env: Mutex<HashMap<PathBuf, TaskSessionEnv>>,
+    /// The git author the last work order for each project root carried (#2248): the sessions
+    /// started with no order of their own (MCP `create_session`, a sidebar create) commit as it.
+    project_identities: Mutex<HashMap<PathBuf, micold_core::project_registry::GitIdentity>>,
     /// The `location` orders waiting for their `SessionCreate`, by working directory: the client
     /// that sent each and until when it waits (#2126 M6, review A F2). A location's task is not
     /// ended under a create on its way.
@@ -1388,6 +1391,7 @@ impl DaemonState {
                 &crate::task_tokens::TaskTokens::base_dir(),
             ),
             task_session_env: Mutex::default(),
+            project_identities: Mutex::default(),
             location_waits: Mutex::default(),
             task_allowlist: Mutex::default(),
             env_notice: std::sync::OnceLock::new(),
@@ -2819,15 +2823,60 @@ impl DaemonState {
         &self.task_tokens
     }
 
-    /// The git environment of the task whose session runs in `cwd`: empty when no work order
-    /// started one there. The names come from [`crate::credential_config::task_env`].
+    /// The git environment of the task whose session runs in `cwd`. With no task there, the author
+    /// of the last order for the project it is under, if one carried it (#2248); else empty. The
+    /// names come from [`crate::credential_config::task_env`].
     fn task_env_for(&self, cwd: &Path) -> Vec<(String, String)> {
-        self.task_session_env
+        let held = self
+            .task_session_env
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .get(cwd)
-            .map(|(_, env, _)| env.clone())
-            .unwrap_or_default()
+            .map(|(_, env, _)| env.clone());
+        held.unwrap_or_else(|| self.remembered_identity_env(cwd))
+    }
+
+    /// Remember the author `order` carried for `project` (none clears it), for the sessions that
+    /// start there with no order (#2248).
+    pub fn remember_project_identity(
+        &self,
+        project: &Path,
+        identity: Option<&micold_core::project_registry::GitIdentity>,
+    ) {
+        let mut known = self
+            .project_identities
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        match identity {
+            Some(identity) => {
+                known.insert(project.to_path_buf(), identity.clone());
+            }
+            None => {
+                known.remove(project);
+            }
+        }
+    }
+
+    /// The author variables of the innermost remembered project root above `cwd`, and an empty
+    /// missing-identity notice, since an identity resolves.
+    fn remembered_identity_env(&self, cwd: &Path) -> Vec<(String, String)> {
+        let known = self
+            .project_identities
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let Some((_, identity)) = known
+            .iter()
+            .filter(|(root, _)| cwd.starts_with(root))
+            .max_by_key(|(root, _)| root.components().count())
+        else {
+            return Vec::new();
+        };
+        let mut env: Vec<(String, String)> =
+            micold_core::scoped_credential::git_env::identity_env(&identity.name, &identity.email)
+                .into_iter()
+                .collect();
+        env.push((crate::git_identity::MISSING_ENV.to_owned(), String::new()));
+        env
     }
 
     /// The git boundary of a worktree create in `cwd`: with the credential of the task a work order
@@ -2940,7 +2989,8 @@ impl DaemonState {
             )
         } else if let Some(identity) = git_identity {
             // A location order with no token: the sessions' git keeps the user's own credentials
-            // but commits as the project's author (#2248).
+            // but commits as the project's author (#2248), by variables alone: no `GIT_CONFIG_*`
+            // block to replace the session's.
             micold_core::scoped_credential::git_env::identity_env(&identity.name, &identity.email)
                 .into_iter()
                 .collect()
@@ -11947,30 +11997,54 @@ mod location_wait_tests {
                 dirs[3].path(),
             )
             .unwrap();
-        let entries = |i: usize| -> Vec<(String, String)> {
-            let env: std::collections::BTreeMap<_, _> =
-                state.task_env_for(dirs[i].path()).into_iter().collect();
-            git_entries(&env)
+        let env = |i: usize| -> std::collections::BTreeMap<String, String> {
+            state.task_env_for(dirs[i].path()).into_iter().collect()
         };
-        let has =
-            |e: &[(String, String)], k: &str, v: &str| e.iter().any(|(a, b)| a == k && b == v);
-        for i in [0, 1] {
-            let e = entries(i);
-            assert!(has(&e, "user.name", "Ada L"), "{e:?}");
-            assert!(has(&e, "user.email", "ada@example.org"), "{e:?}");
-            assert!(has(&e, "user.useConfigOnly", "true"), "{e:?}");
+        for i in [0, 1, 3] {
+            let e = env(i);
+            assert_eq!(e["GIT_AUTHOR_NAME"], "Ada L", "{e:?}");
+            assert_eq!(e["GIT_COMMITTER_EMAIL"], "ada@example.org", "{e:?}");
         }
-        let none = entries(2);
-        assert!(has(&none, "user.useConfigOnly", "true"), "{none:?}");
-        assert!(!none.iter().any(|(k, _)| k == "user.name"), "{none:?}");
-        // A location order with no token: only the identity, the user's own credentials stay.
-        assert_eq!(
-            entries(3),
-            [
-                ("user.name".to_owned(), "Ada L".to_owned()),
-                ("user.email".to_owned(), "ada@example.org".to_owned())
-            ]
+        for i in [0, 1] {
+            let entries = git_entries(&env(i));
+            assert!(entries
+                .iter()
+                .any(|(k, v)| k == "user.useConfigOnly" && v == "true"));
+        }
+        let none = env(2);
+        assert!(!none.contains_key("GIT_AUTHOR_NAME"), "{none:?}");
+        // A location order with no token: only the author variables, no `GIT_CONFIG_*` block to
+        // replace the session's own (review A F3).
+        let tokenless = env(3);
+        assert!(
+            !tokenless.keys().any(|k| k.starts_with("GIT_CONFIG")),
+            "{tokenless:?}"
         );
+    }
+
+    /// Review A F2 (#2248): a session with no order of its own (MCP `create_session`) under a
+    /// project whose last order carried an author commits as it; the next order without one
+    /// clears it.
+    #[test]
+    fn a_session_with_no_order_gets_the_projects_last_identity() {
+        use micold_core::project_registry::GitIdentity;
+        let store = tempfile::tempdir().unwrap();
+        let state = bare_state(store.path());
+        let root = Path::new("/p/root");
+        let nested = root.join(".claude/worktrees/w");
+        assert!(state.task_env_for(&nested).is_empty());
+        let ada = GitIdentity {
+            name: "Ada L".into(),
+            email: "ada@example.org".into(),
+        };
+        state.remember_project_identity(root, Some(&ada));
+        let env: std::collections::BTreeMap<_, _> =
+            state.task_env_for(&nested).into_iter().collect();
+        assert_eq!(env["GIT_AUTHOR_EMAIL"], "ada@example.org");
+        assert_eq!(env[crate::git_identity::MISSING_ENV], "");
+        assert!(state.task_env_for(Path::new("/p/other")).is_empty());
+        state.remember_project_identity(root, None);
+        assert!(state.task_env_for(&nested).is_empty());
     }
 
     /// #2248 (T071): at the spawn-env merge (`passed_env_for` extended over the session's own
@@ -12017,9 +12091,8 @@ mod location_wait_tests {
             .collect();
         merged.extend(state.shell_env_for(dir.path()));
         let entries = git_entries(&merged);
-        for key in ["user.name", "user.email", "user.useConfigOnly"] {
-            assert!(entries.iter().any(|(k, _)| k == key), "{key}: {entries:?}");
-        }
+        assert!(entries.iter().any(|(k, _)| k == "user.useConfigOnly"));
+        assert_eq!(merged["GIT_AUTHOR_NAME"], "Ada L");
         assert_eq!(merged[crate::git_identity::MISSING_ENV], "");
     }
 

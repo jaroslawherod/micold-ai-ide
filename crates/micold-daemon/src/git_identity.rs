@@ -1,8 +1,10 @@
 //! The git author of a session (#2248, 2126 FR-023, `daemon-config-file` FR-030).
 //!
 //! The identity comes from, in order: the work order's `git_identity` (the project's author,
-//! carried as `GIT_CONFIG_*` entries), the shared copy `[git] config_file` (`GIT_CONFIG_GLOBAL`),
-//! the user's own git configuration (host and SSH). When none resolves the session is told, in
+//! carried as `GIT_AUTHOR_*`/`GIT_COMMITTER_*` variables), the shared copy `[git] config_file` (`GIT_CONFIG_GLOBAL`),
+//! the user's own git configuration (host and SSH). A session with no order of its own (MCP
+//! `create_session`, the sidebar) gets the author of the project's last order
+//! (`DaemonState::remember_project_identity`). When none resolves the session is told, in
 //! [`MISSING_ENV`], where it fails; `user.useConfigOnly` keeps git from inventing an author.
 
 use std::path::Path;
@@ -17,8 +19,9 @@ pub const MISSING_ENV: &str = "MICOLD_GIT_IDENTITY_MISSING";
 
 /// What the session is told when no git identity resolves.
 pub const MISSING_MESSAGE: &str = "no git author identity: set the project's git identity \
-(client API / project settings) so work orders carry it, or the daemon's `[git] config_file` \
-(daemon.toml)";
+(project settings; it reaches a session once a work order for the project has reached this \
+daemon), or the daemon's `[git] config_file` (daemon.toml), or `git config --global user.name` / \
+`user.email` on this machine";
 
 /// What `git config --get` found for the two keys git needs to commit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -71,7 +74,8 @@ pub fn probe(home: Option<&Path>, global: Option<&Path>, cwd: Option<&Path>) -> 
     }
 }
 
-/// Whether a session in `cwd` under `settings` has no identity; logs one `warn` when so.
+/// Whether a session in `cwd` under `settings` has no identity; logs one `warn` per process when
+/// so.
 pub fn missing_for(
     settings: &crate::settings::DaemonSettings,
     order: Option<&GitIdentity>,
@@ -90,7 +94,9 @@ pub fn missing_for(
         probe(home.as_deref(), global, cwd)
     });
     if missing {
-        tracing::warn!("{MISSING_MESSAGE}");
+        // Once per process: every spawn would repeat it.
+        static WARNED: std::sync::Once = std::sync::Once::new();
+        WARNED.call_once(|| tracing::warn!("{MISSING_MESSAGE}"));
     }
     missing
 }

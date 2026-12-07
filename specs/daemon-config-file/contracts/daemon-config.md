@@ -106,7 +106,7 @@ Sessions in container and pod daemons get the helper, the rewrite and `GIT_CONFI
 `daemon.kind`, on every start path — never because of a start-up variable (research D15 row 2).
 
 **Git author (#2248).** Precedence, first that resolves: the work order's `git_identity` (the
-project's author, emitted as `user.name`/`user.email` `GIT_CONFIG_*` entries, read after every file),
+project's author, emitted as `GIT_AUTHOR_*`/`GIT_COMMITTER_*` variables that beat every file and never touch a `GIT_CONFIG_*` block; a session with no order of its own gets the author of the project's last order, remembered by the daemon),
 then `config_file` (`GIT_CONFIG_GLOBAL`), then on H/S the user's own configuration. Isolated sessions
 carry `user.useConfigOnly=true`. When none resolves the session environment sets
 `MICOLD_GIT_IDENTITY_MISSING=<message>` (empty when one resolves); `scripts/autopilot/preflight.sh`

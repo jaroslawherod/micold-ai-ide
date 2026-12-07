@@ -243,3 +243,144 @@ async fn the_shared_copy_is_used_without_an_order_identity_and_the_order_beats_i
     assert!(ordered.committed, "{:?}", ordered.env);
     assert_eq!(ordered.author, "Ada L,ada@example.org");
 }
+
+/// A repository with no identity of its own, and a daemon that knows it.
+struct Fixture {
+    project: tempfile::TempDir,
+    _store: tempfile::TempDir,
+    state: Arc<DaemonState>,
+}
+
+fn fixture() -> Fixture {
+    hermetic_process();
+    let project = tempfile::tempdir().unwrap();
+    let store = tempfile::tempdir().unwrap();
+    git(project.path(), &["init", "-q", "-b", "main"]);
+    git(
+        project.path(),
+        &[
+            "-c",
+            "user.name=root",
+            "-c",
+            "user.email=root@root.test",
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "root",
+        ],
+    );
+    git(
+        project.path(),
+        &["remote", "add", "origin", "https://github.com/acme/app.git"],
+    );
+    let workspace = Workspace {
+        projects: vec![Project::new(
+            project.path().to_path_buf(),
+            true,
+            Availability::Available,
+        )],
+        active: Some(project.path().to_path_buf()),
+        ..Default::default()
+    };
+    let catalog = Catalog::load(
+        Box::new(FakeProjectStore::loaded(workspace)),
+        Box::new(JsonFileSettingsStore::at(
+            store.path().join("settings.json"),
+        )),
+    );
+    Fixture {
+        project,
+        _store: store,
+        state: Arc::new(DaemonState::new(catalog)),
+    }
+}
+
+/// `git commit` in `cwd` under the daemon's environment for a session there; the author, if any.
+fn commit_author(state: &DaemonState, cwd: &Path) -> Option<String> {
+    let env: BTreeMap<String, String> = state.shell_env_for(cwd).into_iter().collect();
+    let home = tempfile::tempdir().unwrap();
+    let done = Command::new("git")
+        .args(["commit", "-q", "--allow-empty", "-m", "x"])
+        .current_dir(cwd)
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .env("HOME", home.path())
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .envs(&env)
+        .output()
+        .unwrap();
+    done.status.success().then(|| {
+        let log = git(cwd, &["log", "-1", "--format=%an,%ae"]);
+        String::from_utf8_lossy(&log.stdout).trim().to_owned()
+    })
+}
+
+/// Send a location order (no token, no upstreams) for the project's checkout and wait for its ack.
+async fn send_location_order(fx: &Fixture, identity: Option<GitIdentity>) -> TaskId {
+    let mut client = connect(&fx.state).await;
+    let mut entry = ProjectEntry::new(ProjectIdentity::new("remote:github.com/acme/app").unwrap());
+    entry.git_identity = identity;
+    let task = TaskId::generate();
+    let built = micold_core::work_order::build_location_order(
+        &entry,
+        &ProjectTokenChoice::None,
+        task.clone(),
+        "",
+    )
+    .unwrap();
+    client
+        .send(Frame::Control(ClientMsg::WorkOrder {
+            req: 1,
+            project: fx.project.path().to_path_buf(),
+            order: built.order,
+        }))
+        .await
+        .unwrap();
+    tokio::time::timeout(BOUND, async {
+        loop {
+            match client.next().await.expect("stream open").unwrap() {
+                Frame::Control(DaemonMsg::OperationOk { req: 1, .. }) => return,
+                Frame::Control(DaemonMsg::OperationError {
+                    req: 1, message, ..
+                }) => panic!("refused: {message}"),
+                _ => continue,
+            }
+        }
+    })
+    .await
+    .expect("the order is answered");
+    task
+}
+
+/// Review A F1/F3: a location order carrying only the author is held, and its sessions commit as
+/// it with no `GIT_CONFIG_*` block of the order's own.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_tokenless_location_order_with_an_identity_is_held_and_commits_as_it() {
+    let fx = fixture();
+    let task = send_location_order(&fx, Some(ada())).await;
+    let cwd = fx.project.path().to_path_buf();
+    assert_eq!(fx.state.task_at(&cwd), Some(task));
+    let env: BTreeMap<String, String> = fx.state.shell_env_for(&cwd).into_iter().collect();
+    assert!(!env.keys().any(|k| k.starts_with("GIT_CONFIG")), "{env:?}");
+    assert_eq!(
+        commit_author(&fx.state, &cwd).as_deref(),
+        Some("Ada L,ada@example.org")
+    );
+}
+
+/// Review A F2: a session started with no order (MCP `create_session`, the sidebar) commits as
+/// the author of the project's last order.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_session_with_no_order_commits_as_the_projects_last_identity() {
+    let fx = fixture();
+    let cwd = fx.project.path().to_path_buf();
+    assert_eq!(commit_author(&fx.state, &cwd), None, "no identity yet");
+    let task = send_location_order(&fx, Some(ada())).await;
+    fx.state.end_task(&task);
+    assert_eq!(fx.state.task_at(&cwd), None, "no task holds the checkout");
+    assert_eq!(
+        commit_author(&fx.state, &cwd).as_deref(),
+        Some("Ada L,ada@example.org")
+    );
+}
