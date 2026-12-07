@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-07
 
-**Status**: Draft
+**Status**: Closed 2026-12-07 — shipped in PRs #2241, #2242, #2243, #2244
 
 **Input**: Issue #2232, jaro (2026-12-07): "do web client follow ups". Closes the "Follow-ups not done" of #2198 and the close-out gaps of #2174, and settles #2206 SC-002.
 

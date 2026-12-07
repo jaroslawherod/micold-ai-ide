@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2232
 - **Worktree branch**: claude/project-thread-npl3k7
 - **Started**: 2026-12-07
-- **Phase**: milestones (M4 PR open)
-- **Next step**: dispatch M4 milestone unit (fresh thread, `/speckit-autopilot resume` on this branch)
+- **Phase**: done
+- **Next step**: handoff
 
 ## Pull requests
 
@@ -20,6 +20,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2233 | design (spec, plan, tasks) | merged 2026-12-07 | a601815 |
 | #2241 | M1 | merged 2026-12-07 | f82e71f |
 | #2242 | M2 | merged | d9fe098 |
+| #2243 | M3 | merged | 3a0f280 |
+| #2244 | M4 | merged | 8645d4d |
 
 ## Milestones
 
@@ -28,7 +30,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M1 | T001–T011 | full | Background subagent ends exited/error | #2241 | merged |
 | M2 | T012–T021 | full | Terminal opening input, phone pick, Settings drawer | #2242 | merged |
 | M3 | T022–T028 | full | Alt+N/xterm/RTL pins | | merged #2243 (3a0f280) |
-| M4 | T029–T036 | full | Test debt, #2206 SC-002 steps | | pending |
+| M4 | T029–T036 | full | Test debt, #2206 SC-002 steps | #2244 | merged (8645d4d) |
+| Close | — | docs | Close-out, follow-ups recorded | close PR | open |
 
 ## Decisions
 
@@ -73,8 +76,14 @@ None.
 
 ## Follow-ups not done
 
-None yet.
+- T029: run #2174 M4a C6 / M4b C7 tests in worktrees at 40c0eec and 4e241b2 (needs two full exports; not run in cloud).
+- T033: fresh-reviewer M4a conformance record for #2174 (no Agent tool in the unit).
+- T034: Firefox/WebKit CI links for #2174 SC-004/SC-008 (not collected; gh porcelain unavailable in cloud).
+- Close checks not run in cloud: speckit-tdd-verify, speckit-converge, plan-drift.sh per milestone; clippy/nextest locally (CI ran them).
+- worktree-session.spec.ts:51 fails identically at base (pre-existing, seen in M3).
 
 P26-12-07: M2 PR #2242 squash-merged (d9fe098) after Opus diff review (4 findings fixed) and CI re-run of two unrelated timing flakes (sidebar latency jest, orchestrator_resume two_clients_each_resume::tls). Next: M3 (T022-T028) in a fresh thread via `/speckit-autopilot resume` on this branch.
 
 P26-12-07: M3 PR #2243 squash-merged (3a0f280) after Opus diff review APPROVE; web e2e hit its 20 min timeout once with no failing test, passed on re-run. Follow-ups: RTL read during render is not reactive (useIsRtl hook), rtl.spec session-back check conditional, tree-key test one direction.
+
+2026-12-07 close unit (claude/project-thread-npl3k7, base 8645d4d #2244): M4 recorded merged. T035 confirmed: PR #2244 CI `build + test` green runs the stand-in hand-over daemon test with no account. T029/T033/T034 moved to Follow-ups. Phase done, next step handoff. Docs/specs-only diff; gate not needed beyond specs.

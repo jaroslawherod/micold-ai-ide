@@ -82,7 +82,7 @@ Format: `[ID] [P?] [Story] Description`. `[P]` = disjoint files.
 - [x] T032 [P] [US6] (#2174 T128) `tests/sidebar/latency.test.tsx`: render counts or fake timers, no 100 ms wall bound; 10 runs `--runInBand`
 - [ ] T033 [US6] M4a conformance record: a fresh reviewer checks #2174's M4a against its tasks and files; verdict via `scripts/autopilot/record-verdict.sh` in `specs/2174-web-client-usability/autopilot.md`
 - [ ] T034 [US6] T129: after M4's PR CI has run, record its Firefox and WebKit links for #2174 SC-004 and SC-008 in the PR body and `specs/2174-web-client-usability/tdd/cycle-log.md`
-- [ ] T035 [US7] Grep `specs/2206-structured-auto-permission-mode/contracts/e2e.md` for the stand-in hand-over case (1 card handed over, 0 routine); add only the missing e2e, and confirm in the PR that it runs in CI with no account
+- [x] T035 [US7] Grep `specs/2206-structured-auto-permission-mode/contracts/e2e.md` for the stand-in hand-over case (1 card handed over, 0 routine); add only the missing e2e, and confirm in the PR that it runs in CI with no account (confirmed: PR #2244 CI `build + test` green)
 - [x] T036 [US7] `specs/2206-structured-auto-permission-mode/quickstart.md` section B: numbered manual SC-002 steps (account, launch, routine task, handed-over task, expected 0 and 1 cards, where to record), under 15 minutes
 
 **Checkpoint**: M4 ships.
