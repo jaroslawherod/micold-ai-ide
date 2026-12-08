@@ -104,8 +104,8 @@ contains the marker.
 3. **Given** a host or SSH daemon, **When** the key is written, **Then** its mode is 0600 and it is
    owned by the daemon's user (the existing `enroll` guarantee); the test asserts the delivered
    token file has the same mode.
-4. **Given** enrollment has finished, **When** the token file is inspected, **Then** it is gone or
-   empty (a spent token is not left behind).
+4. **Given** enrollment has finished, **When** the token file is inspected, **Then** it is removed
+   (a spent token is not left behind).
 
 ---
 
@@ -164,8 +164,9 @@ state, plus an orchestrator test that the daemon list detail carries the state.
   it, as a file the config names, through the placement's own channel; no step other than the
   delivered config file and token is needed for the daemon to enroll (SC-004).
 - **FR-013**: A daemon with no identity and an `[orchestrator].enrollment_token_file` MUST enroll
-  from it at start-up, with no subcommand, and then remove the spent token file (a spent token is
-  not left behind).
+  from it at start-up, with no subcommand, and then remove the spent token file only after success (a spent token is
+  not left behind). With an identity already present the token file is ignored; on a refused or
+  unreachable enroll the daemon keeps running unenrolled and reports the reason.
 - **FR-003**: The enrollment token and key MUST be handled as secrets: never in the config file's
   text, a log line, an audit entry, a client API reply (beyond the one-time reveal the token-create
   reply already has) or the web page.
