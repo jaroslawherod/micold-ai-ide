@@ -8,7 +8,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: high
 - **Supervised**: no
 - **Issue**: #1733
-- **Worktree branch**: claude/project-thread-x8eyh5
+- **Worktree branch**: claude/project-thread-ma535i
 - **Started**: 2026-12-07
 - **Phase**: M2 merged (#2267, squash d36a0c85b)
 - **Next step**: Milestone M3 (T029–T035) in a fresh thread
