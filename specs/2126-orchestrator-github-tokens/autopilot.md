@@ -13,8 +13,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Sub-epic E**: MCP credential relay and session env allowlist, issue #2175, ledger autopilot-2175.md (branch claude/project-thread-j6nphh)
 - **Worktree branch**: claude/project-thread-rahxas
 - **Started**: 2026-12-04
-- **Phase**: pr (M8 round 2 CLEAN; PR #2266 went dirty, origin/main 90d02cb8f merged in by M8 part 5; awaiting CI and merge)
-- **Next step**: the orchestrator waits on CI and merges #2266; M9 after the merge
+- **Phase**: implement (M8 merged; M9 next)
+- **Next step**: M9 (T067–T073, stateless daemon) in a fresh thread with `/speckit-autopilot resume` on branch claude/project-thread-rahxas
 
 ## Pull requests
 
@@ -29,7 +29,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2180 | M5b | merged | 0791789 (recorded by M6 part 3) |
 | #2184 | M6 | merged | 270285475 |
 | #2196 | M7 | merged | 81e822179 |
-| #2266 | M8 | open | |
+| #2266 | M8 | merged | 5208a4b92 |
 
 ## Milestones
 
@@ -43,7 +43,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M5b | T042–T048i | full | per-task token hand-over, clone order and worktree create with the orchestrator's token (private submodules) | #2180 | merged 0791789 |
 | M6 | T049–T057c | full | migration, per-daemon retirement, session orders | #2184 | merged 270285475 |
 | M7 | T058–T061 | full | e2e of B on kind | #2196 | merged 81e822179 |
-| M8 | T062–T066 | full | Jira settings in the registry and the order; migration step 2; project configuration page | | round 2 clean, PR #2266 |
+| M8 | T062–T066 | full | Jira settings in the registry and the order; migration step 2; project configuration page | | merged 5208a4b92 (#2266) |
 | M9 | T067–T073 | full | stateless daemon | | pending |
 | M10 | T074–T077 | full | final e2e, release smoke | | pending |
 | M11 | T078–T083 | full | pairing link, installer | | pending (after #1729, #1730) |
@@ -160,7 +160,7 @@ Plan: rounds 1 and 2 done (round 2 CLEAN, table below). Tasks review rounds 1 an
 
 ## Handover
 
-None.
+M8 merged as #2266 (squash 5208a4b92, 2026-12-08). jaro approved on a card "merge each C PR on green" (M8, M9, M10, C close): no new card needed for sub-epic C. Main took migration 0010 (local_links), so M8's is 0011; PROTOCOL_VERSION is 109. #2263's GitAuthorEditor is the only git author control. The last push also fixed a race on main in `follow_reported_mode` (mode kept before the Auto fallback flag). Known flaky on main (not fixed): Chromium `e2e/worktree-session.spec.ts:51` and `e2e/stack/structured-default.spec.ts:70`. Next: M9 (T067–T073); merge origin/main in first.
 
 ## Follow-ups not done
 
