@@ -45,7 +45,7 @@ shared badge, one history key (`?runs=<location>`) and English and Polish text. 
 | III. Worktree Integration | PASS | Keyed by `LocationId` (worktree or Default); creates, renames and removes no worktree. |
 | IV. Local-First | PASS | No service, storage or transmission; works wherever the snapshot does. |
 | V. TS + RN client, Rust core | PASS | Uses existing generated `@micold/protocol` types only; `SessionState` is a closed union, grouping is an exhaustive `switch` with `assertNever`, so a new state fails to compile. |
-| VI. Linux daemons, web reach | PASS | No browser-specific code; Playwright covers the three engines; keyboard and screen-reader via `Pressable` roles as on the Overview. |
+| VI. Linux daemons, web reach | PASS | No browser-specific code; the existing Playwright suite plus quickstart §B cover the three engines; keyboard and screen-reader via `Pressable` roles as on the Overview. |
 | VII. Documentation | PASS | `docs/user-guide/web-client.md` gains a Runs section in the same change. |
 | VIII. Reusable UI | PASS | New `RunCountBadge` and `RunRow` go into `components/`, the badge used by card and sidebar row; reuses `StateIndicator`/`stateLabel`; typed props objects. |
 
@@ -94,7 +94,7 @@ feature modules (`overview/triage.ts` is the pattern), so it is unit-tested with
 | FR-002 | `runs.ts` running predicate (exhaustive switch); two groups in `RunsView`; error row distinct (data-model *Run*) |
 | FR-003 | `RunRow`: name via `sessionLabel`, kind, `StateIndicator`, effort when present |
 | FR-004 | `RunsView` reads `useSnapshot`; keeps no copy of sessions |
-| FR-005 | `RunRow` open -> `openSession`; end -> `EndSessionDialog` (the sidebar's dialog) |
+| FR-005 | `RunRow` open -> `openSession`; end -> `EndSessionDialog` (the session screen's dialog) |
 | FR-006 | `Run.available` (daemon not offline, `reachable !== false`); row disabled, never counted |
 | FR-007 | `RunCountBadge` on card header and `WorktreeRowContent`, `parallelCount >= 2`; card lines untouched; history key `runs` |
 | FR-008 | `runs.scope` note in `RunsView` (contract) |
@@ -110,7 +110,7 @@ feature modules (`overview/triage.ts` is the pattern), so it is unit-tested with
 |---|---|
 | Core unit (`tests/runs/runs.test.ts`) | grouping for every state; unavailable never counted; threshold 2; order follows Overview urgency; SC-004 exhaustiveness |
 | Client unit (`tests/navigation`) | `?runs=` parse, open, up -> list, exclusive with session and changes |
-| Component (`tests/runs`, `tests/overview`, `tests/sidebar`) | RunsView groups; empty state with new-session action; live move on snapshot change; end confirm flow; offline row disabled; vanishing session; badge hidden below 2; badge press opens runs, not Changes; scope note always shown (FR-008); no `runs.*` text mentions sandbox state or provider history (SC-005); attention marker shown as on the Overview; narrow-width single column (FR-011) |
+| Component (`tests/runs`, `tests/overview`, `tests/sidebar`) | RunsView groups; empty state with new-session action; live move on snapshot change; end confirm flow; offline row disabled; vanishing session; badge hidden below 2; badge press opens runs, not Changes, and the sidebar badge opens Runs without selecting the row (D4); scope note always shown (FR-008); no `runs.*` text mentions sandbox state or provider history (SC-005); attention marker shown as on the Overview; narrow-width single column (FR-011) |
 | i18n (`tests/i18n/catalog.test.ts`, NEW case) | every `runs.*` id exists in both en and pl, with a minimum count (FR-009) |
 | Geometry gates | `tests/overview/layout.test.tsx` extended: card height equal with and without badge |
 | App wiring (`tests/app`) | home screen renders RunsView for `?runs=`; unknown location falls back to the list |
