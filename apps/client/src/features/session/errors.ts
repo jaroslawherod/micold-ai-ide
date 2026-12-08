@@ -122,6 +122,9 @@ const REFUSALS: Readonly<Record<string, MessageId>> = {
   invalid_daemon_id: "refusal.invalidDaemonId",
   daemon_enrolled: "refusal.daemonEnrolled",
   enroll_not_configured: "refusal.enrollNotConfigured",
+  // The owner's users screen (#1953 FR-005, FR-014).
+  last_owner: "refusal.lastOwner",
+  unknown_user: "refusal.unknownUser",
 };
 
 export const REFUSAL_REASONS: readonly string[] = Object.keys(REFUSALS);

@@ -1,0 +1,140 @@
+// #1953 T010 (US1, FR-001, FR-005, FR-011, FR-014): the Users section: rows, role change, removal
+// through a confirmation naming the user, the last-owner sentence, the `unknown_user` refresh, the
+// empty state, the card layout below 600 px, the owner-only entry and the not-allowed deep link.
+import React from "react";
+import { StyleSheet } from "react-native";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react-native";
+import { createMockApi } from "@micold/protocol/mock";
+import { SettingsPage, SettingsSections } from "../../src/features/settings/SettingsPage";
+import { SnapshotProvider } from "../../src/features/sidebar/SnapshotProvider";
+import { localeStore } from "../../src/i18n/localeStore";
+import { renderWithApi } from "../support/renderWithApi";
+
+jest.mock("expo-router", () => require("../support/mockRouter").expoRouter);
+jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({ __esModule: true, default: jest.fn() }));
+const dims = require("react-native/Libraries/Utilities/useWindowDimensions").default as jest.Mock;
+jest.setTimeout(20_000);
+
+const press = (el: Parameters<typeof fireEvent.press>[0]) => act(async () => fireEvent.press(el));
+const settle = () => act(async () => {});
+
+async function openUsers(mock = createMockApi(), width = 900) {
+  dims.mockReturnValue({ width, height: 900, scale: 1, fontScale: 1 });
+  const { view } = renderWithApi(
+    <SnapshotProvider>
+      <SettingsSections sections={["users"]} />
+    </SnapshotProvider>,
+    mock,
+  );
+  await view;
+  await settle();
+  return mock;
+}
+
+describe("Users section (#1953 US1)", () => {
+  beforeEach(() => localeStore.getState().setLocale("en"));
+
+  it("lists each active user with name, role and identities", async () => {
+    await openUsers();
+    const owner = within(screen.getByTestId("user-row-owner"));
+    expect(owner.getAllByText("Owner").length).toBeGreaterThan(0);
+    expect(owner.getByRole("radio", { name: "Owner" })).toBeChecked();
+    expect(screen.getByTestId("user-identity-owner-0")).toHaveTextContent("github: owner@example.com");
+    const second = within(screen.getByTestId("user-row-u2"));
+    expect(second.getByText("Second user")).toBeTruthy();
+    expect(second.getByRole("radio", { name: "Viewer" })).toBeChecked();
+    expect(screen.getByTestId("user-identity-u2-0")).toHaveTextContent("google: u2@example.com · not verified");
+  });
+
+  it("changes a role and shows it", async () => {
+    const mock = await openUsers();
+    await press(within(screen.getByTestId("user-row-u2")).getByRole("radio", { name: "Operator" }));
+    await waitFor(() => expect(within(screen.getByTestId("user-row-u2")).getByRole("radio", { name: "Operator" })).toBeChecked());
+    expect((await mock.api.orchestrator.listUsers()).find((u) => u.id === "u2")?.role).toBe("operator");
+  });
+
+  it("removes a user only after a confirmation that names them", async () => {
+    const mock = await openUsers();
+    await press(screen.getByRole("button", { name: "Remove Second user" }));
+    expect(screen.getByTestId("users-remove-dialog-body")).toHaveTextContent(/Remove Second user\?/);
+    expect(screen.getByTestId("user-row-u2")).toBeTruthy();
+    await press(screen.getByTestId("users-remove-dialog-cancel"));
+    expect(screen.queryByTestId("users-remove-dialog")).toBeNull();
+    expect((await mock.api.orchestrator.listUsers()).length).toBe(2);
+    await press(screen.getByRole("button", { name: "Remove Second user" }));
+    await press(screen.getByTestId("users-remove-dialog-confirm"));
+    await waitFor(() => expect(screen.queryByTestId("user-row-u2")).toBeNull());
+    expect(screen.queryByTestId("users-remove-dialog")).toBeNull();
+  });
+
+  it("says in words that the last owner cannot be changed, for a demotion and a removal", async () => {
+    await openUsers();
+    await press(within(screen.getByTestId("user-row-owner")).getByRole("radio", { name: "Viewer" }));
+    expect(await screen.findByTestId("settings-users-failure")).toHaveTextContent("The last owner cannot be changed.");
+    expect(within(screen.getByTestId("user-row-owner")).getByRole("radio", { name: "Owner" })).toBeChecked();
+    await press(screen.getByRole("button", { name: "Remove Owner" }));
+    await press(screen.getByTestId("users-remove-dialog-confirm"));
+    expect(await screen.findByTestId("users-remove-dialog-failure")).toHaveTextContent("The last owner cannot be changed.");
+    expect(screen.getByTestId("user-row-owner")).toBeTruthy();
+  });
+
+  it("reads the list again when the user is already gone (unknown_user)", async () => {
+    const mock = await openUsers();
+    await act(async () => mock.api.orchestrator.removeUser("u2"));
+    await press(within(screen.getByTestId("user-row-u2")).getByRole("radio", { name: "Operator" }));
+    await waitFor(() => expect(screen.queryByTestId("user-row-u2")).toBeNull());
+    expect(screen.getByText("That user no longer exists.")).toBeTruthy();
+  });
+
+  it("shows an empty state when no user is listed", async () => {
+    const mock = createMockApi();
+    jest.spyOn(mock.api.orchestrator, "listUsers").mockResolvedValue([]);
+    await openUsers(mock);
+    expect(screen.getByText("No users.")).toBeTruthy();
+  });
+
+  it("lays each row out as a card below 600 px and in a line from 600 px", async () => {
+    await openUsers(createMockApi(), 360);
+    expect(StyleSheet.flatten(screen.getByTestId("user-row-u2-layout").props.style).flexDirection).toBe("column");
+  });
+
+  it("lays each row out in a line when wide", async () => {
+    await openUsers(createMockApi(), 900);
+    expect(StyleSheet.flatten(screen.getByTestId("user-row-u2-layout").props.style).flexDirection).toBe("row");
+  });
+
+  it("offers the Users entry to an owner and hides it from anyone else, whose deep link says it is not allowed", async () => {
+    const page = (section?: "users") => (
+      <SnapshotProvider>
+        <SettingsPage section={section} onSection={jest.fn()} onBack={jest.fn()} />
+      </SnapshotProvider>
+    );
+    dims.mockReturnValue({ width: 900, height: 900, scale: 1, fontScale: 1 });
+    const owner = renderWithApi(page("users"));
+    await owner.view;
+    await settle();
+    expect(screen.getByTestId("settings-section-users")).toBeTruthy();
+    expect(screen.getByTestId("settings-users")).toBeTruthy();
+  });
+});
+
+describe("Users section for a user who is not an owner (#1953 FR-011)", () => {
+  beforeEach(() => localeStore.getState().setLocale("en"));
+
+  it("has no entry, and a deep link shows the not-allowed state", async () => {
+    const mock = createMockApi();
+    mock.control.setOwner(false);
+    dims.mockReturnValue({ width: 900, height: 900, scale: 1, fontScale: 1 });
+    const { view } = renderWithApi(
+      <SnapshotProvider>
+        <SettingsPage section="users" onSection={jest.fn()} onBack={jest.fn()} />
+      </SnapshotProvider>,
+      mock,
+    );
+    await view;
+    await settle();
+    expect(screen.queryByTestId("settings-section-users")).toBeNull();
+    expect(screen.getByTestId("settings-users-forbidden")).toHaveTextContent("Only an owner can manage users.");
+    expect(screen.queryByTestId("settings-users")).toBeNull();
+  });
+});

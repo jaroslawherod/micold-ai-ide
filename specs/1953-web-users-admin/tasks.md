@@ -12,8 +12,8 @@ Each new request follows the same recipe: type in `client_api/messages.rs`, acce
 
 ## Phase 1: Foundational shared UI
 
-- [ ] T001 [P] Jest tests for a shared `ConfirmDialog` (title, named target, confirm, cancel, fits a 360 px viewport) in `apps/client/tests/components/ConfirmDialog.test.tsx`
-- [ ] T002 Implement `ConfirmDialog` with typed props in `apps/client/src/components/ConfirmDialog.tsx`, reusing `apps/client/src/components/AppDialog.tsx`, the dialog `features/settings/EnrollmentTokens.tsx` uses (R9)
+- [x] T001 [P] Jest tests for a shared `ConfirmDialog` (title, named target, confirm, cancel, fits a 360 px viewport) in `apps/client/tests/components/ConfirmDialog.test.tsx`
+- [x] T002 Implement `ConfirmDialog` with typed props in `apps/client/src/components/ConfirmDialog.tsx`, reusing `apps/client/src/components/AppDialog.tsx`, the dialog `features/settings/EnrollmentTokens.tsx` uses (R9)
 
 ## Phase 2: User Story 1 - See and manage users (P1) 🎯 MVP
 
@@ -26,9 +26,9 @@ Each new request follows the same recipe: type in `client_api/messages.rs`, acce
 - [ ] T007 [US1] `list_users` handler in `orchestrator/ws.rs` and `user_ops.rs`, dropping the subject of other users' identities
 - [ ] T008 [P] [US1] Protocol jest in `packages/protocol/tests`: `listUsers` typed, mock/real parity (`mockContract`), "not available" mapping for an old orchestrator
 - [ ] T009 [US1] `mise run api-types`; `listUsers` in `api.ts`, `real/RealOrchestratorApi.ts`, `mock/index.ts`
-- [ ] T010 [P] [US1] Client tests in `apps/client/tests/settings/Users.test.tsx`: rows, role change, remove through `ConfirmDialog` naming the user, last-owner sentence, `unknown_user` refresh, empty state, card layout below 600 px, owner-only entry hidden, deep link shows the not-allowed state
-- [ ] T011 [US1] `Users.tsx`; sections `users` in `SettingsPage.tsx` (owner-only filtering); `en.json`/`pl.json` strings and refusal keys in `errorKeyOf`
-- [ ] T012 [US1] User guide: users screen in `docs/user-guide/web-client.md`
+- [x] T010 [P] [US1] Client tests in `apps/client/tests/settings/Users.test.tsx`: rows, role change, remove through `ConfirmDialog` naming the user, last-owner sentence, `unknown_user` refresh, empty state, card layout below 600 px, owner-only entry hidden, deep link shows the not-allowed state
+- [x] T011 [US1] `Users.tsx`; sections `users` in `SettingsPage.tsx` (owner-only filtering); `en.json`/`pl.json` strings and refusal keys in `errorKeyOf`
+- [x] T012 [US1] User guide: users screen in `docs/user-guide/web-client.md`
 
 **Checkpoint**: M1 deliverable works end to end against the mock and the orchestrator.
 

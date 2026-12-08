@@ -91,6 +91,8 @@ const REASONS = [
   "invalid_daemon_id",
   "daemon_enrolled",
   "enroll_not_configured",
+  "last_owner",
+  "unknown_user",
 ];
 
 describe("refusal reasons", () => {

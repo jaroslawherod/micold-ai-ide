@@ -938,5 +938,22 @@
   "runs.badge.open": "Open runs, {count} running in parallel",
   "runs.row": "Open {name}, {kind}, {state}",
   "runs.back": "Back to the Overview",
-  "runs.attention": "Needs you"
+  "runs.attention": "Needs you",
+  "settings.section.users": "Users",
+  "users.notAllowed": "Only an owner can manage users.",
+  "users.loadFailed": "Users unavailable: {reason}",
+  "users.none": "No users.",
+  "users.role.owner": "Owner",
+  "users.role.operator": "Operator",
+  "users.role.viewer": "Viewer",
+  "users.role.label": "Role of {name}",
+  "users.created": "Added {when}",
+  "users.identity.email": "{provider}: {email}",
+  "users.identity.unverified": "not verified",
+  "users.identity.none": "No linked sign-in.",
+  "users.remove.label": "Remove {name}",
+  "users.remove.title": "Remove user",
+  "users.remove.body": "Remove {name}? Their open sessions end at once and they cannot sign in again unless invited.",
+  "refusal.lastOwner": "The last owner cannot be changed.",
+  "refusal.unknownUser": "That user no longer exists."
 }
