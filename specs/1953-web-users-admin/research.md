@@ -120,9 +120,8 @@ Each decision lists what was rejected. Paths are verified against the tree at pl
   to it (`window.location`), the provider returns to the app with the result as a query flag
   the app already handles for sign-in return, and the screen re-reads `ListUsers`/own identities.
   New client-side only: the "Link GitHub / Link Google" buttons, return handling, reasons
-  (`owned_by_another`, cancelled, cookie lost) mapped to sentences. Task: confirm the return
-  contract (`grep link_result auth_http.rs`) and whether it needs a reason code; if the return
-  carries none, add a `?link=<reason>` query to the redirect (additive).
+  (`owned_by_another`, cancelled, cookie lost) mapped to sentences. The return contract is
+  confirmed: `linked=1` or `error=<reason>` already (no change to `auth_http.rs`).
 - **Rejected**: popup flow (blocked on Safari/Firefox privacy modes, parity cost).
 
 ## R8. Daemon Claude Code sign-in state
@@ -146,7 +145,7 @@ Each decision lists what was rejected. Paths are verified against the tree at pl
   `DaemonDetail` gains `claude: Option<ClaudeAuth>` (absent = unknown). New
   `RequestBody::RefreshClaudeAuth { daemon }` (owner) asks the daemon, waits up to 15 s for the
   `DaemonMsg::ClaudeAuth`, then answers `ok`; the client re-reads `list_daemon_details`. Offline
-  daemon: refused `daemon_offline` (existing reason; verify the name in `directory.rs`).
+  daemon: refused `daemon_offline` (a new reason; `directory.rs` has none).
 - **Rejected**: inferring from session failures (spec FR-018: no); persisting the state (stale
   claims about an offline daemon); a daemon HTTP status route (orchestrator would need to dial
   out; links are daemon-initiated); reading `~/.claude/.credentials.json` (reads credential

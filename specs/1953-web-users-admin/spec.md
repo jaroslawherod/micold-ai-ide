@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-08
 
-**Status**: Draft
+**Status**: Clarified
 
 **Input**: Issue #1953 (part of #1722, M4b; depends on #1734, #1735; covers FR-032 and FR-036 of `specs/1722-rn-client-k8s/spec.md`): owner screens in the web client (`apps/client`) to invite a user, change roles, remove users, link a second sign-in identity, read the audit log, list signed-in browsers and sign one out, and show each daemon's Claude Code sign-in state; with the orchestrator client API and protocol types these screens need.
 
@@ -150,7 +150,7 @@ The daemons list shows, beside certificate state, whether Claude Code on each da
 - **FR-003**: The orchestrator MUST let an owner read the audit trail, newest first, in pages of a bounded size with a "before" cursor, and MUST refuse the read to every other role.
 - **FR-004**: The orchestrator MUST let a signed-in user list their own signed-in browsers (one per live sign-in chain: issued, last rotated, expires, current marked), and an owner list any user's; and MUST let a user sign out one of their own and an owner one of anyone's, revoking that chain and closing its sockets. The action MUST be audited.
 - **FR-005**: The web client MUST offer an owner a users screen: list, change role, remove (with a confirmation naming the user), with the last-owner refusal shown in words.
-- **FR-006**: The web client MUST offer an owner an invite form (role, email, lifetime default one week), show the link once with a copy control, and list invites with open, redeemed and expired states.
+- **FR-006**: The web client MUST offer an owner an invite form (role, optional email, lifetime default one week), show the link once with a copy control, and list invites with open, redeemed and expired states.
 - **FR-007**: The web client MUST let a signed-in user link GitHub or Google to their account through the provider, show the result, show linked identities, and unlink one with `last_identity` and ownership refusals in words.
 - **FR-007a**: Any signed-in user MUST be able to unlink their own identities (today `identity_unlink` goes through the owner-only user-operations gate and MUST be widened to the caller's own identity). Unlinking another user's identity is out of scope.
 - **FR-008**: The web client MUST offer an owner the audit log with paging and readable action names, and MUST show actor ids as display names when the user list knows them.
@@ -163,7 +163,7 @@ The daemons list shows, beside certificate state, whether Claude Code on each da
 - **FR-015**: Role changes, removals and sign-outs MUST take effect as FR-032 of #1722 requires: a removed user's sockets close; a role change applies on the user's next message.
 - **FR-016**: Invites stay addressed by email (verified at either provider) or unaddressed, a link the owner shares; the invite screen offers both and adds no GitHub-login addressing. A person without a verified email uses an unaddressed link.
 - **FR-017**: Each signed-in browser is listed by its issued, last-rotated and expiry times, with the current browser marked; the sign-in records no device label or user agent.
-- **FR-018**: Claude Code sign-in state comes from the daemon, which runs `claude auth status` on connect and when the owner asks to refresh, and reports one of: signed in, not signed in, using a configured API key or provider credential (a state of its own, from the daemon's configuration, never its value), or unknown (offline or too old to report). It is not inferred from session outcomes.
+- **FR-018**: Claude Code sign-in state comes from the daemon, which runs `claude auth status` on connect and when the owner asks to refresh (a refusal `daemon_offline` when the daemon is not connected, `timeout` when it does not answer in 15 s), and reports one of: signed in, not signed in, using a configured API key or provider credential (a state of its own, from the daemon's configuration, never its value), or unknown (offline or too old to report). It is not inferred from session outcomes.
 
 ### Key Entities
 
@@ -180,7 +180,7 @@ The daemons list shows, beside certificate state, whether Claude Code on each da
 
 - **SC-001**: An owner can invite a user, and that user can sign in with the link, in under 2 minutes on a fresh orchestrator, with no command line.
 - **SC-002**: Every operation of the issue (invite, change role, remove, link, unlink, read audit, list and sign out browsers) is reachable from the web client in at most 3 interactions from the settings screen.
-- **SC-003**: After an owner removes a user or signs out a browser, that sign-in is refused within one refresh attempt and its sockets are closed within 5 seconds.
+- **SC-003**: After an owner removes a user or signs out a browser, that sign-in is refused within one refresh attempt and its sockets are closed within 5 seconds (a socket opened with an access token issued before this feature has no sign-in chain to match and closes within one access-token lifetime).
 - **SC-004**: 100% of the actions of this feature appear in the audit log, and a scan of the log, list replies and client logs for a created invite token finds none.
 - **SC-005**: A non-owner is refused 100% of owner-only reads and writes, tested per operation.
 - **SC-006**: The audit log shows 50 entries per page and pages through 10,000 entries without a repeat or a gap.
