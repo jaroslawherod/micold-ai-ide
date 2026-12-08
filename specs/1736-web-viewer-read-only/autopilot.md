@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1736
 - **Worktree branch**: feat/1736_triage-web-live-transcript
 - **Started**: 2026-12-08
-- **Phase**: spec
-- **Next step**: clarify unit: spec has no open markers; confirm FR-006 (report_view exempt) and fail-closed role
+- **Phase**: clarify
+- **Next step**: plan unit (clarify round 1 done, 4 agent-resolved, no user questions)
 
 ## Pull requests
 
