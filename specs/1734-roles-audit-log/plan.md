@@ -107,11 +107,14 @@ The token, upstream-credential and project-registry kinds (`add/replace/remove_g
 self-audited: their inner `token.*`, `upstream.*` and `project.*` appends in `tokens.rs`,
 `upstreams.rs`, `projects.rs` run after the change and skip no-ops and failures, so they could not
 meet FR-006 or "exactly one". Those inner appends are removed and the gate entry replaces them;
-`RequestBody::target()` names the token, project or upstream so no information is lost beyond the
-free-text detail (research D2).
+`RequestBody::target()` names the token, project or upstream. Rows that are not request-driven
+(`HANDED` in `upstreams.rs` and `projects.rs`) stay. The affected-projects detail of the old
+`REMOVED`/`MAPPED` rows is an accepted loss (research D2); tasks update the #2126 token and
+upstream audit tests and the docs that mention `token.*`/`upstream.*` rows. `target()` precedence
+is defined once in data-model.md.
 
 Entry: `action = <kind>` (research D2 records why not dotted names), `target = RequestBody::target()`
-(session id, else token/project/upstream name, else daemon id, else ""), `actor = user id`
+(precedence in data-model.md), `actor = user id`
 (`actor()` returns the signed-in user id, falling back to `client:<role>` only before sign-in),
 `detail = "allowed"` or the refusal reason, built from the policy and refusal code, never from the
 request body. The append runs on a blocking thread (`AuditStore` is sync); an `Err` replies
