@@ -97,6 +97,7 @@ tools = { kind = "0.33.0", kubectl = "1.37.2", helm = "4.3.2" }
 description = "Print a fresh one-time sign-in URL (valid ten minutes, single use) for the running local stack: kind mode by default, MICOLD_LOCAL_MODE=process with MICOLD_LOCAL_DIR for the process stack, which prints the whole command (#2270)"
 dir = "{{config_root}}"
 run = "scripts/local-stack-link.sh --url"
+tools = { kubectl = "1.37.2" }
 
 [tasks.local-stack-down]
 description = "Delete the kind cluster micold-local of `mise run local-stack`; its data in MICOLD_LOCAL_DATA_DIR stays, so the next run starts from it. Exit 0 when there is no cluster (#2071)"
@@ -281,11 +282,13 @@ run = """
 description = "Lint and validate the Helm chart deploy/helm/micold (helm lint, kubeconform, conformance test; #1981): needs helm and kubeconform, which scripts/install-kube-tools.sh pins"
 dir = "{{config_root}}"
 run = "scripts/chart-check.sh"
+tools = { helm = "4.3.2", "aqua:yannh/kubeconform" = "0.7.0" }
 
 [tasks.e2e-kind]
 description = "Run the orchestrator end-to-end suites on a throwaway kind cluster (#1981): needs docker or podman, kind, kubectl, helm; MICOLD_E2E_KEEP=1 keeps it, MICOLD_E2E_SUITES picks suites (docs/development/kube-e2e.md)"
 dir = "{{config_root}}"
 run = "scripts/e2e-kind.sh"
+tools = { kind = "0.33.0", kubectl = "1.37.2", helm = "4.3.2" }
 
 [tasks.image]
 description = "Build the :dev basic image (sshd and session tools, no daemon) from packaging/basic (feature 806) [build-locked]"
