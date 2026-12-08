@@ -5,7 +5,7 @@ import { localeStore } from "../../src/i18n/localeStore";
 import { renderWithApi, sessionProbe } from "../support/renderWithApi";
 
 const mockReplace = jest.fn();
-const mockParams: { returnTo?: string } = {};
+const mockParams: { returnTo?: string; invite?: string } = {};
 jest.mock("expo-router", () => ({
   useRouter: () => ({ replace: mockReplace }),
   useLocalSearchParams: () => mockParams,
@@ -24,6 +24,7 @@ describe("sign-in page", () => {
   beforeEach(() => {
     mockReplace.mockClear();
     delete mockParams.returnTo;
+    delete mockParams.invite;
     localeStore.getState().setLocale("en");
   });
 
@@ -63,7 +64,7 @@ describe("sign-in page", () => {
     await fireEvent.press(screen.getByRole("button", { name: "Sign in with GitHub" }));
     expect(screen.getByText("GitHub refused the sign-in. No session was started.")).toBeTruthy();
     expect(sessionProbe.signedIn).toBe(false);
-    mock.control.setSignInOutcome("ok");
+    mock.control.setSignInOutcome("signedIn");
     await fireEvent.press(screen.getByRole("button", { name: "Try again" }));
     expect(sessionProbe.signedIn).toBe(true);
   });
@@ -118,5 +119,87 @@ describe("sign-in page", () => {
     await show();
     expect(screen.getByRole("header", { name: "Zaloguj się do Micold" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Zaloguj przez GitHub" })).toBeTruthy();
+  });
+
+  // #1733 M3 (FR-022, FR-023): every refusal reads as its own translated message, with a retry.
+  describe("refusals", () => {
+    const MESSAGES = {
+      uninvited: ["GitHub signed you in, but this account has not been invited. Ask the owner of this Micold for an invite.", "GitHub zalogował Cię, ale to konto nie zostało zaproszone. Poproś właściciela tego Micold o zaproszenie."],
+      rateLimited: ["Too many sign-in attempts. Wait a minute, then try again.", "Zbyt wiele prób logowania. Odczekaj minutę i spróbuj ponownie."],
+      expired: ["The sign-in expired or was already used. Try again.", "Logowanie wygasło lub zostało już użyte. Spróbuj ponownie."],
+      removed: ["This account has been removed from this Micold. Ask the owner if that is a mistake.", "To konto zostało usunięte z tego Micold. Jeśli to pomyłka, poproś właściciela."],
+      invalidInvite: ["This invite is not valid for GitHub: it may be expired, already used or made for another account. Ask the owner for a new one.", "To zaproszenie nie działa dla GitHub: mogło wygasnąć, zostać już użyte lub dotyczyć innego konta. Poproś właściciela o nowe."],
+    } as const;
+
+    it.each(Object.entries(MESSAGES))("shows %s in English and Polish, with a retry and no session", async (outcome, [en, pl]) => {
+      const mock = createMockApi();
+      mock.control.setSignInOutcome(outcome as keyof typeof MESSAGES);
+      await show(mock);
+      await fireEvent.press(screen.getByRole("button", { name: "Sign in with GitHub" }));
+      expect(screen.getByText(en)).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+      expect(sessionProbe.signedIn).toBe(false);
+      await act(async () => localeStore.getState().setLocale("pl"));
+      expect(screen.getByText(pl)).toBeTruthy();
+    });
+
+    it("says the session ended when a signed-in session is lost", async () => {
+      const mock = await show();
+      await fireEvent.press(screen.getByRole("button", { name: "Sign in with GitHub" }));
+      await act(async () => mock.control.expireSession());
+      expect(screen.getByText("The sign-in expired or was already used. Try again.")).toBeTruthy();
+    });
+  });
+
+  describe("the round trip through the provider", () => {
+    it("hands the invite from ?invite= and the asked-for route to the sign-in", async () => {
+      mockParams.invite = "inv-1";
+      mockParams.returnTo = "/sessions/s1";
+      const mock = createMockApi();
+      const signIn = jest.spyOn(mock.api.auth, "signIn");
+      await show(mock);
+      await fireEvent.press(screen.getByRole("button", { name: "Sign in with GitHub" }));
+      expect(signIn).toHaveBeenCalledWith("github", { invite: "inv-1", returnTo: "/sessions/s1" });
+    });
+
+    it("tells the person they are being taken to the provider, and disables the buttons meanwhile", async () => {
+      const mock = createMockApi();
+      jest.spyOn(mock.api.auth, "signIn").mockReturnValue(new Promise(() => undefined));
+      await show(mock);
+      await fireEvent.press(screen.getByRole("button", { name: "Sign in with GitHub" }));
+      expect(screen.getByText("Taking you to GitHub…")).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Sign in with Google" })).toBeDisabled();
+    });
+
+    it("finishes a sign-in the provider sent the person back to, then opens the asked-for route", async () => {
+      const mock = createMockApi();
+      const session = await mock.api.auth.signIn("github");
+      let finish: (v: unknown) => void = () => undefined;
+      mock.api.auth.completeSignIn = () => new Promise((r) => (finish = r as never));
+      await show(mock);
+      expect(screen.getByText("Completing the sign-in…")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Sign in with GitHub" })).toBeNull();
+      await act(async () => finish({ session, returnTo: "/sessions/s1" }));
+      expect(sessionProbe.signedIn).toBe(true);
+      expect(mockReplace).toHaveBeenCalledWith("/sessions/s1");
+    });
+
+    it("shows how a returned sign-in failed, and retries with the provider it was for", async () => {
+      const mock = createMockApi();
+      mock.api.auth.completeSignIn = async () => ({ failure: "uninvited", providerId: "github", providerName: "GitHub" });
+      const signIn = jest.spyOn(mock.api.auth, "signIn");
+      await show(mock);
+      expect(screen.getByText(/GitHub signed you in, but this account has not been invited/)).toBeTruthy();
+      await fireEvent.press(screen.getByRole("button", { name: "Try again" }));
+      expect(signIn).toHaveBeenCalledWith("github", expect.anything());
+    });
+
+    it("shows nothing of the sign-in when a plain visit has nothing to finish", async () => {
+      const mock = createMockApi();
+      mock.api.auth.completeSignIn = async () => null;
+      await show(mock);
+      expect(screen.queryByText("Completing the sign-in…")).toBeNull();
+      expect(screen.getByRole("button", { name: "Sign in with GitHub" })).toBeTruthy();
+    });
   });
 });

@@ -58,7 +58,9 @@ credentials are 256-bit random values. The client address is the peer, or the la
 `X-Forwarded-For` entry when the peer is in `auth.trusted_proxies`.
 
 A configured provider keeps `Secure` on the refresh cookie even on a loopback listener over plain
-http (D-M1-cookie-scope). The bootstrap code is armed at start-up only when a provider is configured.
+http (D-M1-cookie-scope), except in a daemon built with `auth-test-control` that has
+`MICOLD_AUTH_TEST_CONTROL` set (the web e2e stack): Playwright's WebKit keeps no `Secure` cookie from
+`http://127.0.0.1`. The bootstrap code is armed at start-up only when a provider is configured.
 
 ## Tests
 

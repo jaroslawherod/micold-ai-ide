@@ -4,10 +4,11 @@ export { REAL_DEFAULTS, RealOrchestratorApi, type RealOptions } from "./RealOrch
 /** The orchestrator address when `EXPO_PUBLIC_ORCHESTRATOR_URL` is unset: the local stack's (FR-016). */
 export const DEFAULT_ORCHESTRATOR_URL = "ws://127.0.0.1:8730/api/ws";
 export { createLocalAuth, LINK_PARAM, LOCAL_PROVIDER_ID, type LocalAuthEnv, type LocalAuthOptions } from "./localAuth";
+export { createHttpAuth, SIGN_IN_PATH, type HttpAuthEnv, type HttpAuthOptions } from "./httpAuth";
 
 import type { Api, AuthService } from "../api";
 import { BrowserTransport } from "./BrowserTransport";
-import { createLocalAuth } from "./localAuth";
+import { createHttpAuth } from "./httpAuth";
 import { RealOrchestratorApi } from "./RealOrchestratorApi";
 
 /** The real `Api` for the orchestrator at `url`; it connects at once so the banner tells the truth. */
@@ -22,7 +23,7 @@ export function createRealApi(url: string = DEFAULT_ORCHESTRATOR_URL): Api {
     },
     { accessToken: () => auth?.currentSession()?.accessToken },
   );
-  auth = createLocalAuth({
+  auth = createHttpAuth({
     apiBase: httpBase(url),
     onSession: () => orchestrator.authenticated(),
     onSignedOut: () => orchestrator.deauthenticated(),

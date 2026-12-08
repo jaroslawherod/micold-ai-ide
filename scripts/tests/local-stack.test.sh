@@ -126,6 +126,40 @@ for optional in 1 0; do
   wait "$s" 2>/dev/null || true
 done
 
+# #1733 M3 (T034): MICOLD_LOCAL_IDP_PORT starts the fake identity provider and gives the orchestrator an [auth]
+# table naming it, the web client's /sign-in as the redirect and the invite hook's address; without it none of that.
+cat >"$tmp/fake-idp" <<'STUB'
+#!/usr/bin/env bash
+echo "$*" >"$STUB_LOG.idp"
+exec node -e 'require("net").createServer().listen(Number(process.argv[1]),"127.0.0.1")' "$STUB_PORT_IDP"
+STUB
+chmod +x "$tmp/fake-idp"
+cat >"$tmp/daemon-env" <<'STUB'
+#!/usr/bin/env bash
+echo "$*|control=${MICOLD_AUTH_TEST_CONTROL:-}" >>"$STUB_LOG.env"
+exec sleep 300
+STUB
+chmod +x "$tmp/daemon-env"
+idp="$(port)" w="$(port)" a="$(port)"
+STUB_PORT_IDP="$idp" MICOLD_LOCAL_IDP_PORT="$idp" MICOLD_LOCAL_CONTROL_PORT="$((idp + 7))" MICOLD_LOCAL_FAKE_IDP_BIN="$tmp/fake-idp" \
+  MICOLD_LOCAL_DAEMON_BIN="$tmp/daemon-env" MICOLD_LOCAL_DIR="$tmp/withidp" MICOLD_LOCAL_API_PORT="$a" MICOLD_LOCAL_WEB_PORT="$w" \
+  setsid scripts/local-stack.sh >"$tmp/idp.out" 2>&1 &
+s=$!
+for _ in $(seq 1 100); do curl -fs "http://127.0.0.1:$w/" >/dev/null 2>&1 && break; sleep 0.1; done
+conf="$tmp/withidp/orchestrator.toml"
+if grep -q -- "--listen 127.0.0.1:$idp --issuer http://127.0.0.1:$idp" "$tmp/log.idp" &&
+  grep -q -- "orchestrator --data-dir $tmp/withidp/orchestrator --api-addr 127.0.0.1:$a --config $conf" "$tmp/log.env" &&
+  grep -q "control=127.0.0.1:$((idp + 7))" "$tmp/log.env" &&
+  grep -q "redirect_uris = \[\"http://127.0.0.1:$w/sign-in\"\]" "$conf" &&
+  grep -q "discovery_url = \"http://127.0.0.1:$idp/.well-known/openid-configuration\"" "$conf" &&
+  grep -q "authorize_url = \"http://127.0.0.1:$idp/login/oauth/authorize\"" "$conf" &&
+  [ "$(stat -c %a "$tmp/withidp/auth-secrets/github")" = 600 ]; then
+  pass "an identity provider port starts the fake provider and configures GitHub and Google against it"
+else fail "idp mode: $(cat "$tmp/idp.out" "$tmp/log.idp" "$tmp/log.env" "$conf" 2>&1)"; fi
+kill -INT "-$s" 2>/dev/null || true
+wait "$s" 2>/dev/null || true
+if grep -q "auth.providers" "$tmp/data/orchestrator.toml" 2>/dev/null; then fail "the default stack configured a provider"; else pass "without an identity provider port no [auth] table is written"; fi
+
 printf '#!/usr/bin/env bash\nexit 3\n' >"$tmp/dies"
 chmod +x "$tmp/dies"
 if MICOLD_LOCAL_DIR="$tmp/third" MICOLD_LOCAL_API_PORT="$(port)" MICOLD_LOCAL_WEB_PORT="$(port)" MICOLD_LOCAL_DAEMON_BIN="$tmp/dies" \

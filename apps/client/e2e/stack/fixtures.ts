@@ -7,9 +7,9 @@
 // in Node global setup.
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
-import { test as base } from "@playwright/test";
+import { expect, test as base, type Page } from "@playwright/test";
 
-export { expect } from "@playwright/test";
+export { expect };
 
 /** The daemon binary and the data directory `scripts/local-stack.sh` exports (`startStack` sets the latter). */
 function mintLink(): string {
@@ -37,3 +37,13 @@ export const test = base.extend({
     await use(page);
   },
 });
+
+/**
+ * Takes the local sign-in on the page `page.goto` opened: the button when the page asks for one, nothing
+ * when a refresh cookie of this browser context (an earlier page, a reload) has already signed it in (#1733 M3).
+ */
+export async function chooseLocalSignIn(page: Page): Promise<void> {
+  const local = page.getByRole("button", { name: /Local orchestrator/ });
+  await expect(local.or(page.getByTestId("sidebar"))).toBeVisible();
+  if (await local.isVisible()) await local.click();
+}

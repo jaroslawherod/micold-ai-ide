@@ -57,13 +57,13 @@
 
 ## Phase 4: US2 client side — M3
 
-- [ ] T029 [US2] `apps/client/e2e/stack/signin.spec.ts` (invites from T049 via the T047 fixture; Chromium, Firefox, WebKit, process-mode stack with the fake IdP): only configured provider buttons; GitHub flow lands signed in on the requested route; Google likewise; uninvited identity sees the translated refusal; cancel shows the cancelled message with retry; reload restores the session from the cookie while `localStorage`, `sessionStorage` (after completion) and `document.cookie` hold no token. Fails pre-M3: no real-provider sign-in buttons.
-- [ ] T030 [P] [US2] jest in `packages/protocol` and `apps/client`: real `httpAuth` against a fetch stub, PKCE, silent refresh timer at 80% of `expires_in`, refusal fires `onSessionLost`, mock outcomes (`signedIn`, `refused`, `cancelled`, `expired`, `removed`), `sign-in.tsx` states, session never in storage, en/pl key parity.
-- [ ] T031 [US2] `packages/protocol/src/real/httpAuth.ts` (`listProviders`, `signIn` with WebCrypto PKCE, `completeSignIn`) replacing `createLocalAuth` for network builds; `real/index.ts` reconnect after refresh; `packages/protocol/src/mock/` deterministic outcomes (FR-023).
-- [ ] T032 [US2] `apps/client/src/auth/SessionProvider.tsx`, `sessionStore.ts`, `AuthGate.tsx`: silent refresh, session loss, return route restore; token only in memory.
-- [ ] T033 [US2] `apps/client/app/sign-in.tsx`: layout unchanged, new refusal messages, invite token read from `?invite=`; `apps/client/src/i18n/en.json` and `pl.json`: `signin.uninvited`, `signin.rateLimited`, `signin.expired`, `signin.removed`, `signin.redirecting`, `signin.completing`, `signin.invalidInvite`.
-- [ ] T034 [US2] `scripts/local-stack.sh` process mode starts the fake IdP and an orchestrator with auth (built with `auth-test-control`) and an invite seeded through the T049 hook; Playwright config.
-- [ ] T035 [US2] Docs: `docs/user-guide/web-client.md` sign-in screen and messages; quickstart §B visual pass noted for the close unit.
+- [x] T029 [US2] `apps/client/e2e/stack/signin.spec.ts` (invites from T049 via the T047 fixture; Chromium, Firefox, WebKit, process-mode stack with the fake IdP): only configured provider buttons; GitHub flow lands signed in on the requested route; Google likewise; uninvited identity sees the translated refusal; cancel shows the cancelled message with retry; reload restores the session from the cookie while `localStorage`, `sessionStorage` (after completion) and `document.cookie` hold no token. Fails pre-M3: no real-provider sign-in buttons.
+- [x] T030 [P] [US2] jest in `packages/protocol` and `apps/client`: real `httpAuth` against a fetch stub, PKCE, silent refresh timer at 80% of `expires_in`, refusal fires `onSessionLost`, mock outcomes (`signedIn`, `refused`, `cancelled`, `expired`, `removed`), `sign-in.tsx` states, session never in storage, en/pl key parity.
+- [x] T031 [US2] `packages/protocol/src/real/httpAuth.ts` (`listProviders`, `signIn` with WebCrypto PKCE, `completeSignIn`) replacing `createLocalAuth` for network builds; `real/index.ts` reconnect after refresh; `packages/protocol/src/mock/` deterministic outcomes (FR-023).
+- [x] T032 [US2] `apps/client/src/auth/SessionProvider.tsx`, `sessionStore.ts`, `AuthGate.tsx`: silent refresh, session loss, return route restore; token only in memory.
+- [x] T033 [US2] `apps/client/app/sign-in.tsx`: layout unchanged, new refusal messages, invite token read from `?invite=`; `apps/client/src/i18n/en.json` and `pl.json`: `signin.uninvited`, `signin.rateLimited`, `signin.expired`, `signin.removed`, `signin.redirecting`, `signin.completing`, `signin.invalidInvite`.
+- [x] T034 [US2] `scripts/local-stack.sh` process mode starts the fake IdP and an orchestrator with auth (built with `auth-test-control`) and an invite seeded through the T049 hook; Playwright config.
+- [x] T035 [US2] Docs: `docs/user-guide/web-client.md` sign-in screen and messages; quickstart §B visual pass noted for the close unit.
 
 **Checkpoint M3**: T029 green in three browsers, jest green.
 

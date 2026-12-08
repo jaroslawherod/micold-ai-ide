@@ -457,23 +457,29 @@ async fn start_authn(
         arm_bootstrap(&store, auth.settings.bootstrap_code_file.as_deref()).await?;
     }
     let audit_hook = Arc::clone(&audit);
-    api.options.auth_http = Some(Arc::new(
-        auth_http::AuthHttp::new(
-            issuer,
-            Arc::clone(&store),
-            audit,
-            api.allow.clone(),
-            loopback,
-            clock,
-        )
-        .with_sign_in(auth_http::SignIn {
-            providers,
-            redirect_uris: auth.settings.redirect_uris.clone(),
-            flow_ttl: auth.settings.flow_ttl,
-            rate_limit_per_minute: auth.settings.rate_limit_per_minute,
-            trusted_proxies: auth.settings.trusted_proxies.clone(),
-        }),
-    ));
+    let http = auth_http::AuthHttp::new(
+        issuer,
+        Arc::clone(&store),
+        audit,
+        api.allow.clone(),
+        loopback,
+        clock,
+    )
+    .with_sign_in(auth_http::SignIn {
+        providers,
+        redirect_uris: auth.settings.redirect_uris.clone(),
+        flow_ttl: auth.settings.flow_ttl,
+        rate_limit_per_minute: auth.settings.rate_limit_per_minute,
+        trusted_proxies: auth.settings.trusted_proxies.clone(),
+    });
+    // The web e2e stack (hook enabled) is plain http on 127.0.0.1, where WebKit drops `Secure`.
+    #[cfg(feature = "auth-test-control")]
+    let http = if std::env::var_os(auth_cli::test_control::ENV).is_some_and(|v| !v.is_empty()) {
+        http.with_plain_loopback_cookie()
+    } else {
+        http
+    };
+    api.options.auth_http = Some(Arc::new(http));
     api.options.auth_timeout = auth.settings.socket_auth_timeout;
     api.options.authenticator = Some(Arc::clone(&authenticator) as Arc<dyn authn::Authenticator>);
     #[cfg(feature = "auth-test-control")]
