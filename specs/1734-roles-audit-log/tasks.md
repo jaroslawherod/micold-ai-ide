@@ -10,7 +10,7 @@
 
 ## Phase 2: Foundational (blocks all stories)
 
-- [ ] T002 [P] Test first: in `crates/micold-daemon/tests/orchestrator/ws_audit.rs` (new, add `mod ws_audit;` to `main.rs`) add a harness helper that starts an authenticated listener with a `MemoryAuditStore` (`fail(true)` switchable, as in `ws_users.rs`) via `ApiOptions.audit`, plus a test that a signed-in user's entry actor is the user id (`actor()`), failing until T003.
+- [ ] T002 [P] Test first: (a) a test that the options `start_authn` builds (`crates/micold-daemon/src/orchestrator/mod.rs`) carry `audit.is_some()` (research D7), and (b) update `crates/micold-daemon/tests/client_enroll_api.rs:165` to expect the signed-in user id instead of `client:owner` (grep every test for `client:` actor assertions); and (c) in `crates/micold-daemon/tests/orchestrator/ws_audit.rs` (new, add `mod ws_audit;` to `main.rs`) add a harness helper that starts an authenticated listener with a `MemoryAuditStore` (`fail(true)` switchable, as in `ws_users.rs`) via `ApiOptions.audit`, plus a test that a signed-in user's entry actor is the user id (`actor()`), failing until T003.
 - [ ] T003 Add `ApiOptions.audit: Option<Arc<dyn AuditStore>>` in `crates/micold-daemon/src/orchestrator/ws.rs`, wire it in `start_authn` in `crates/micold-daemon/src/orchestrator/mod.rs`, and make `actor()` return the signed-in user id (fallback `client:<role>` only before sign-in).
 
 ## Phase 3: User Story 1 - A viewer can look but not change (P1) 🎯 MVP
@@ -19,11 +19,11 @@
 **Independent test**: `ws_roles.rs` matrix and viewer/operator/owner scenarios pass.
 
 - [ ] T004 [P] [US1] Test first: in `crates/micold-core/src/client_api/classify.rs` tests assert `open_transcript`, `close_transcript`, `report_view` classify as `Read` (FR-012); fails until T008.
-- [ ] T005 [P] [US1] Test first: new `crates/micold-daemon/src/orchestrator/authz.rs` unit tests (`#[cfg(test)]`) for `decide(role, Access)`: Viewer allows only `Read`; Operator allows `Read`,`Write`; Owner allows all; refuse reason strings (FR-001); an absent or empty role is treated as viewer.
+- [ ] T005 [P] [US1] Test first: in the existing `crates/micold-daemon/src/orchestrator/authz.rs` (alongside the `may_*` tests) add unit tests (`#[cfg(test)]`) for `decide(role, Access)`: Viewer allows only `Read`; Operator allows `Read`,`Write`; Owner allows all; refuse reason strings (FR-001); an absent or empty role is treated as viewer.
 - [ ] T006 [US1] Test first: new `crates/micold-daemon/tests/orchestrator/ws_roles.rs` (add `mod ws_roles;`): a literal matrix of every `KINDS` entry x role -> expected outcome (SC-001, fails for a kind with no row, US1 scenario 5); viewer `Write` gets `refused {reason: not_permitted}`, viewer/operator `SettingsWrite` gets `error {code: forbidden}`; a recording daemon directory proves no refused request reaches a daemon and no store changes (FR-003, SC-003); viewer served `Read`, `open_transcript`, `report_view`; operator `Write` served for a visible daemon; owner everything.
-- [ ] T007 [US1] Implement `authz::decide` and `Outcome::{Allow, Refuse{reason}}` in `crates/micold-daemon/src/orchestrator/authz.rs` (register in `orchestrator/mod.rs`).
+- [ ] T007 [US1] Implement `authz::decide` and `Outcome::{Allow, Refuse{reason}}` in the existing `crates/micold-daemon/src/orchestrator/authz.rs`, and rewrite its module doc (it says finer roles are out of scope).
 - [ ] T008 [US1] Reclassify `open_transcript`, `close_transcript`, `report_view` to `Read` in `crates/micold-core/src/client_api/classify.rs`.
-- [ ] T009 [US1] In `crates/micold-daemon/src/orchestrator/ws.rs` `request()`, call `decide` first for every request, then `refuse_drive` for `Write`; re-express `may_write_settings`, `may_manage_enrollment`, `may_manage_users` through `decide` (kept as defence in depth). Make T005 and T006 pass.
+- [ ] T009 [US1] In `crates/micold-daemon/src/orchestrator/ws.rs` `request()`, call `decide` first for every request, then `refuse_drive` for `Write`; re-express `may_write_settings`, `may_manage_enrollment`, `may_manage_users` (in `authz.rs`) through `decide` (kept as defence in depth). Make T005 and T006 pass.
 - [ ] T010 [US1] User guide: document the viewer/operator/owner rules and refusal replies in `docs/user-guide/orchestrator-mode.md`.
 
 **Checkpoint**: M1 (with T001-T003).
@@ -43,7 +43,7 @@
 
 ### Token, upstream and project kinds (the #2126 tests and docs)
 
-- [ ] T016 [US2] Update the #2126 tests first: in `crates/micold-daemon/tests/orchestrator/ws_upstreams.rs`, `github_tokens.rs`, `ws_session_token.rs` (and `crates/micold-daemon/tests/config_reload.rs` if it asserts `token.*`/`upstream.*`/`project.*` rows) replace assertions on inner `token.*`, `upstream.*`, `project.*` rows by one gate entry per request (`action = kind`, `target` = token, upstream or project name); keep the `HANDED` row assertions. Fails until T017.
+- [ ] T016 [US2] Update the #2126 tests first: in `crates/micold-daemon/tests/orchestrator/ws_upstreams.rs`, `github_tokens.rs`, `ws_session_token.rs` (and `crates/micold-daemon/tests/config_reload.rs` if it asserts `token.*`/`upstream.*`/`project.*` rows), and the `#[cfg(test)]` modules of `tokens.rs` (REMOVED/MAPPED assertions near lines 502-622), `upstreams.rs`, `projects.rs`: replace assertions on inner `token.*`, `upstream.*`, `project.*` rows by one gate entry per request (`action = kind`, `target` = token, upstream or project name); keep the `HANDED` row assertions. Fails until T017.
 - [ ] T017 [US2] Remove the request-driven inner audit appends (not `HANDED`) from `crates/micold-daemon/src/orchestrator/tokens.rs`, `upstreams.rs`, `projects.rs`; the affected-projects detail of `REMOVED`/`MAPPED` is an accepted loss (research D2).
 - [ ] T018 [US2] User guide: replace the `upstream.added/replaced/removed/mapped` and `token.*` wording in `docs/user-guide/orchestrator-mode.md` (around the audit trail paragraph) and any in `docs/user-guide/remote-daemons.md`/`orchestrator-storage.md` with the gate's one entry per change (`action` is the request kind); keep `upstream.handed`.
 
@@ -51,7 +51,7 @@
 
 - [ ] T019 [US2] Test first: in `ws_audit.rs`, for each of `invite_create`, `user_set_role`, `user_remove`, `identity_unlink`, `create_enrollment_token`, `revoke_enrollment_token`, `revoke_daemon`: exactly one entry (no gate duplicate), and with `fail(true)` the change does not take effect (store unchanged); a role refusal writes the gate's refusal entry. Record which kinds fail it today.
 - [ ] T020 [US2] Reorder any kind T019 shows appending after its change so the append happens before it and fails closed: `crates/micold-daemon/src/orchestrator/user_ops.rs` and `enroll_api.rs` (locate with `grep -n "audit" crates/micold-daemon/src/orchestrator/{user_ops,enroll_api}.rs`); (the gate already skips them, T015).
-- [ ] T021 [P] [US2] User guide: document what an entry holds (actor, action, target, detail, never typed text) and the fail-closed behaviour in `docs/user-guide/orchestrator-mode.md`.
+- [ ] T021 [US2] User guide: document what an entry holds (actor, action, target, detail, never typed text) and the fail-closed behaviour in `docs/user-guide/orchestrator-mode.md`.
 
 **Checkpoint**: M2 (T011-T018, T021) and M3 (T019, T020).
 
@@ -61,7 +61,7 @@
 **Independent test**: `ws_audit_read.rs` passes.
 
 - [ ] T022 [P] [US3] Test first: core unit test in `crates/micold-core/src/orchestrator/audit.rs` for `AuditStore::by_actor(actor, limit, before)` paging by `seq` newest first on `MemoryAuditStore`; and a Postgres/SQLite store test for `SqlAuditStore` in `crates/micold-daemon/tests/orchestrator/` store suite location (grep `store_suite`).
-- [ ] T023 [US3] Test first: new `crates/micold-daemon/tests/orchestrator/ws_audit_read.rs` (add `mod`): limit honoured and capped at 200 (default 50), newest first, `next` cursor equals the smallest `seq` returned or null, `before` returns smaller `seq` only, `actor` filter exact, empty log -> `{"entries":[],"next":null}`, operator/viewer get `error {code: forbidden}` and no entry content (a refusal entry is written), no audit store -> `refused {reason: "unsupported"}` (contracts/audit-read.md). `limit` clamped to 1..=200.
+- [ ] T023 [US3] Test first: also add the `list_audit_log` row (owner allowed; operator/viewer `forbidden`) to the `ws_roles.rs` matrix; new `crates/micold-daemon/tests/orchestrator/ws_audit_read.rs` (add `mod`): limit honoured and capped at 200 (default 50), newest first, `next` cursor equals the smallest `seq` returned or null, `before` returns smaller `seq` only, `actor` filter exact, empty log -> `{"entries":[],"next":null}`, operator/viewer get `error {code: forbidden}` and no entry content (a refusal entry is written), no audit store -> `refused {reason: "unsupported"}` (contracts/audit-read.md). `limit` clamped to 1..=200.
 - [ ] T024 [US3] Add `before: Option<i64>` to `AuditStore::by_actor` and `MemoryAuditStore` in `crates/micold-core/src/orchestrator/audit.rs` and `crates/micold-daemon/src/orchestrator/db/audit.rs`; fix callers.
 - [ ] T025 [US3] Add `RequestBody::ListAuditLog {limit?, before?, actor?}`, `ServerBody::AuditPage {entries, next}`, `AuditRow` in `crates/micold-core/src/client_api/messages.rs`; classify `list_audit_log` as `SettingsWrite`, `Silent` policy (refusal audited), in `classify.rs`.
 - [ ] T026 [US3] Handler for `list_audit_log` in `crates/micold-daemon/src/orchestrator/ws.rs` per D3 (default 50, cap 200, `unsupported` without store). Make T022, T023 pass.
@@ -106,7 +106,7 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 - **Tasks**: T001–T010 (includes the foundational T002, T003)
 - **Deliverable**: a viewer's change requests are refused with no daemon reached and no store change, the operator and owner rules hold, and a new request kind without a role outcome fails the tests.
 - **Satisfies**: US1 acceptance scenarios 1 (refusal and no daemon/store change; its audit entry is M2), 2–5; FR-001, FR-002, FR-003 (refusal entry in M2), FR-012; SC-001
-- **Verify**: `scripts/build-lock.sh cargo test -p micold-daemon --test orchestrator -- ws_roles` and `mise run test-core`
+- **Verify**: `scripts/build-lock.sh cargo test -p micold-daemon --test orchestrator -- ws_roles` and `--test client_enroll_api`, and `mise run test-core`
 - **Depends on**: —
 - **Tier**: full
 
@@ -115,7 +115,7 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 - **Tasks**: T011–T018, T021
 - **Deliverable**: every allowed `Gate` change and every refusal writes one entry (actor user id, kind, target, no typed text) before it runs, failing closed; token, upstream and project changes leave the gate entry in place of the old inner rows.
 - **Satisfies**: US2 acceptance scenarios 1–3, 5 (Gate kinds); FR-004, FR-005, FR-006; SC-002, SC-003
-- **Verify**: `scripts/build-lock.sh cargo test -p micold-daemon --test orchestrator -- ws_audit ws_upstreams github_tokens ws_session_token`
+- **Verify**: `scripts/build-lock.sh cargo test -p micold-daemon --test orchestrator -- ws_audit ws_upstreams github_tokens ws_session_token`, and `scripts/build-lock.sh cargo test -p micold-daemon --lib orchestrator::`
 - **Depends on**: M1
 - **Tier**: full
 
@@ -133,7 +133,7 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 - **Tasks**: T022–T028
 - **Deliverable**: the owner pages the audit log with `list_audit_log` (newest first, cap, actor filter); others are refused; protocol types regenerated.
 - **Satisfies**: US3 acceptance scenarios 1–4; FR-008; SC-006
-- **Verify**: `scripts/build-lock.sh cargo test -p micold-daemon --test orchestrator -- ws_audit_read`, and the schema task `-- --check`
+- **Verify**: `scripts/build-lock.sh cargo test -p micold-daemon --test orchestrator -- ws_audit_read ws_roles`, and the schema task `-- --check`
 - **Depends on**: M2
 - **Tier**: full
 

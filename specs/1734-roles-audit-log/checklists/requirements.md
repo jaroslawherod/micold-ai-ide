@@ -5,5 +5,5 @@
 - [x] Success criteria are measurable and technology-agnostic.
 - [x] Edge cases cover empty input, failure, concurrency and browser differences.
 - [x] Out-of-scope items are listed.
-- [x] Two `[NEEDS CLARIFICATION]` markers remain (FR-009 database grant, FR-011 MCP actor); they go to the clarify unit.
+- [x] FR-009 and FR-011 resolved in Clarifications (Session 2026-12-08); no `[NEEDS CLARIFICATION]` remains.
 - [x] Existing groundwork and the dependency state (#1733, #1732 closed; #1727 open) are named.
