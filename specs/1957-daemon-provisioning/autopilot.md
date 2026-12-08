@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/1957_triage-daemon-provisioning
 - **Started**: 2026-12-08
 - **Phase**: spec
-- **Next step**: Run the clarify unit: resolve the 2 [NEEDS CLARIFICATION] markers in spec.md (FR-013 host-key trust, FR-016 credential shares scope).
+- **Next step**: Run the clarify unit: resolve the 2 [NEEDS CLARIFICATION] markers in spec.md (FR-013 first-key trust, FR-016 credential shares scope).
 
 ## Pull requests
 
@@ -37,6 +37,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | --- | --- | --- | --- | --- | --- |
 | Review B M1 | 1 | M1 | <git rev-parse HEAD, 40 hex> | <review-snapshot.sh tree:head> | CHANGES: 2 MAJOR |
 | Spec review | 1 | design | 11721e0f3d5c6d8e1c92dd5d12d481f6b91f3d2c | aee08844351f344c76d6523315c7c92f504750a6:b7a7f81b6677452b108c125e0d2a6a1a48823227 | CHANGES: 5 MAJOR, 3 MINOR (all fixed) |
+| Spec review | 2 | design | b1031ce273c32d24aa17c9a32939365e61c25a8f | 031565493399e166954d525da9c64e691a4cf852:11721e0f3d5c6d8e1c92dd5d12d481f6b91f3d2c | CHANGES: 1 MAJOR 3 MINOR (fixed) |
 
 ## Declined review findings
 
