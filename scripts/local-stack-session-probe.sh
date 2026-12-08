@@ -484,6 +484,16 @@ const rootRename = await conn.ask({ type: "rename_session", daemon, session, nam
 expect(rootRename.type === "error", `rename_session of a root session answered ${JSON.stringify(rootRename)}`);
 say("API: list_sessions, a refused read_session, a refused rename_session");
 
+// The issue list (#2126 FR-021, M10): read through the orchestrator from the fake GitHub with the
+// project's token; before #2126 the daemon image had no `gh` and this read failed.
+const issuesWere = (await call({ type: "get_settings", daemon })).settings.github_issues;
+await call({ type: "update_settings", daemon, github_issues: true });
+const issues = await call({ type: "list_issues", daemon, project });
+expect(issues.type === "issues" && issues.total_open === 2 && issues.issues.some((i) => i.number === 7),
+  `list_issues: ${JSON.stringify(issues)}`);
+await call({ type: "update_settings", daemon, github_issues: issuesWere });
+say("API: list_issues lists the fake GitHub's two open issues");
+
 // Branches and a worktree on a new branch, which the next snapshot lists as a location.
 const branches = await call({ type: "list_branches", daemon, project });
 expect(branches.type === "branches" && branches.rows.some((b) => b.name === "main" && b.blocked), `list_branches: ${JSON.stringify(branches)}`);

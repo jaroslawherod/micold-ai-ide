@@ -205,6 +205,14 @@ jobs:
           docker run --rm --entrypoint /bin/bash "$REF" -lc \
             'command -v claude >/dev/null && command -v copilot >/dev/null'
 
+      # Every executable scripts/image-binaries.list names for the `daemon` image answers
+      # `--version` in the image about to be pushed (#2126, FR-020, SC-009): a release without `gh`
+      # would leave the released daemon unable to list issues.
+      - name: The listed tools must be present in the image
+        env:
+          REF: ${{ steps.ref.outputs.ref }}
+        run: MICOLD_CONTAINER_RUNTIME=docker scripts/image-smoke.sh "daemon=$REF"
+
       - name: Push
         env:
           REF: ${{ steps.ref.outputs.ref }}

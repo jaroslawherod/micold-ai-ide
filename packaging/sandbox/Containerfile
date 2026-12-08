@@ -43,7 +43,37 @@ RUN apt-get update \
       less \
       bash \
       tzdata \
+      gh \
+      jq \
+      python3 \
+      curl \
  && rm -rf /var/lib/apt/lists/*
+
+# The executables scripts/image-binaries.list names for the `daemon` image (#2126, FR-020, SC-009):
+# `gh` because issue reads in local mode shell out to the daemon's own `gh`; `jq`, `python3` and
+# `mise` because a session's autopilot scripts call them (#2247). The release workflow runs
+# scripts/image-smoke.sh on this image, so a tool missing here fails the release, not a user.
+#
+# `mise` is the pinned release of packaging/basic/mise.sha256 (same version, same per-architecture
+# SHA-256; keep the two in step). The pin is repeated here, not copied in, because this image's build
+# context is packaging/sandbox. A download that does not match fails the build.
+ARG MISE_VERSION=2026.10.19
+ARG MISE_SHA256_X64=3162760f40b6b5f706c60641e4ef5ee7322bc6c54f72fc26a7111b337aa18d9d
+ARG MISE_SHA256_ARM64=4a4ca53b28e5433c527f4f73fac1f98f992a17cf32ca136a58e2e375f790f627
+ARG TARGETARCH
+RUN set -eu; \
+    arch_name="${TARGETARCH:-$(dpkg --print-architecture)}"; \
+    case "$arch_name" in \
+      amd64) arch=x64; sum="$MISE_SHA256_X64" ;; \
+      arm64) arch=arm64; sum="$MISE_SHA256_ARM64" ;; \
+      *) echo "mise: no release for architecture '$arch_name'" >&2; exit 1 ;; \
+    esac; \
+    file="/tmp/mise-v${MISE_VERSION}-linux-${arch}"; \
+    curl --retry 5 --retry-all-errors --retry-delay 2 -fsSLo "$file" \
+      "https://github.com/jdx/mise/releases/download/v${MISE_VERSION}/${file#/tmp/}"; \
+    echo "${sum}  ${file}" | sha256sum -c -; \
+    install -m 0755 "$file" /usr/local/bin/mise; \
+    rm -f "$file"
 
 # The daemon's state directory, bind-mounted from the host at run time so it survives container
 # recreation and stays readable outside (FR-011).
