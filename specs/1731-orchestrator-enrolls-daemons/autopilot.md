@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1731
 - **Worktree branch**: feat/1731_triage-app-enrolls-daemons
 - **Started**: 2026-12-08
-- **Phase**: spec
-- **Next step**: clarify unit: answer the 3 [NEEDS CLARIFICATION] markers in spec.md (FR-010, FR-011, FR-012)
+- **Phase**: clarify
+- **Next step**: plan unit
 
 ## Pull requests
 
@@ -24,6 +24,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|---|---|
 
 ## Decisions
+
+- Clarify round 1 (agent-resolved, spec.md Clarifications): FR-010 deliver-only (specs/orchestrator out of scope); FR-011 refuse `daemon_enrolled` until revoked; FR-012 placement in the request, nothing stored. No requirement added, so no further round.
 
 | # | Phase | Question | Answer | By | Evidence |
 |---|---|---|---|---|---|

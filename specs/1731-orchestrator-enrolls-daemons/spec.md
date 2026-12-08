@@ -152,6 +152,21 @@ state, plus an orchestrator test that the daemon list detail carries the state.
 - Several orchestrator operators provision different daemons at once: tokens and files are per
   daemon id and never cross.
 
+## Clarifications
+
+### Session 2026-12-08
+
+- Q: Does the orchestrator also start the container or pod and install the binary (FR-010)? → A: No;
+  it only renders and delivers config and token to a prepared placement. _(agent-resolved:
+  specs/orchestrator/spec.md#Out of scope (future work))_
+- Q: What happens when an already enrolled daemon is provisioned again (FR-011)? → A: Refused with
+  `daemon_enrolled` until the Owner revokes it. _(agent-resolved:
+  crates/micold-daemon/src/orchestrator/enroll_api.rs, specs/1729-enrollment-ca/contracts/client-api.md)_
+- Q: Where does the managed-daemon definition live (FR-012)? → A: In the request only; nothing is
+  stored beyond the token and audit entry, and enrollment state is derived from the token store and
+  the delivery attempt. _(agent-resolved: specs/1731-orchestrator-enrolls-daemons/spec.md#Key Entities,
+  FR-006)_
+
 ## Requirements *(mandatory)*
 
 ### Functional Requirements
@@ -185,29 +200,21 @@ state, plus an orchestrator test that the daemon list detail carries the state.
   the failed attempt delivered.
 - **FR-010**: The orchestrator MUST drive each placement's delivery through the existing core
   libraries (`micold_core::provision`, `::kube`, `::ssh`) rather than a second implementation.
-  [NEEDS CLARIFICATION: scope of "provision". The retired desktop app also started the container,
-  copied the daemon binary and opened the pod; `specs/orchestrator/spec.md` lists "the orchestrator
-  provisioning daemons itself" as out of scope, yet nothing else now calls those libraries. Option
-  A (Recommended): the orchestrator only renders and delivers the config and token to a placement
-  the Owner already prepared (a running container, a reachable SSH host, an existing namespace) and
-  does not start or install anything. Option B: it also starts the container or pod and installs
-  the binary, i.e. it takes over the retired app's whole provisioning.]
+  The orchestrator only renders and delivers the config and token to a placement the Owner already
+  prepared (a running container, a reachable SSH host, an existing namespace); it does not start a
+  container or pod or install the daemon binary.
 - **FR-011**: Re-provisioning a daemon whose previous token is unused MUST revoke that token first;
-  [NEEDS CLARIFICATION: re-provisioning an already enrolled daemon. Option A (Recommended): refuse
-  with `daemon_enrolled` until the Owner revokes the daemon in Settings → Daemons, as the token API
-  does today. Option B: offer "replace identity", which revokes the certificate and provisions in
-  one step.]
+  provisioning an id that is already enrolled is refused with `daemon_enrolled` until the Owner
+  revokes the daemon in Settings → Daemons, as the token API does today (no "replace identity").
 - **FR-012**: The web client MUST offer the provisioning action in Settings → Daemons.
-  [NEEDS CLARIFICATION: where the managed-daemon definition (kind, SSH target, container name,
-  cluster and namespace) lives. Option A (Recommended): the action takes the placement in the
-  request and stores nothing beyond the token and the audit entry, so the orchestrator stays
-  stateless about placements. Option B: the orchestrator keeps a managed-daemon list the Owner
-  edits, which re-provision and the enrollment state read.]
+  The action takes the placement (kind, SSH target, container name, cluster and namespace) in the
+  request and the orchestrator stores nothing beyond the token and the audit entry; it keeps no
+  managed-daemon list.
 
 ### Key Entities
 
 - **Managed daemon**: a daemon id with a placement kind (host, SSH, container, pod) and the
-  placement's address. Becomes an enrolled daemon (existing registry record) after enrollment.
+  placement's address, supplied per request and not stored. Becomes an enrolled daemon (existing registry record) after enrollment.
 - **Enrollment token**: existing; one use, with an expiry, optionally bound to a daemon id (several
   live tokens may exist today). This feature requires at most one live token per provisioned daemon
   id, and gives it a visible state, "unused", in the daemon list.
@@ -251,7 +258,7 @@ state, plus an orchestrator test that the daemon list detail carries the state.
 
 - Changes to the CA, the token format, certificate lifetime, renewal or revocation (#1729).
 - The TLS link itself (#1730) and the orchestrator-to-daemon routing.
-- Installing, upgrading or starting daemons beyond what FR-010's answer settles.
+- Installing, upgrading or starting daemons beyond delivering config and token to a prepared placement (FR-010).
 - Editing the rest of a daemon's `daemon.toml` from the web client (#1525's settings form was
   retired with the app).
 - A terminal view, multi-tenancy, end-to-end encryption (epic out-of-scope list).
