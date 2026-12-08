@@ -13,7 +13,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Sub-epic E**: MCP credential relay and session env allowlist, issue #2175, ledger autopilot-2175.md (branch claude/project-thread-j6nphh)
 - **Worktree branch**: claude/project-thread-rahxas
 - **Started**: 2026-12-04
-- **Phase**: pr (M8 round 2 CLEAN; PR #2266 went dirty, origin/main ce3d9030f merged in by M8 part 5; awaiting CI and merge)
+- **Phase**: pr (M8 round 2 CLEAN; PR #2266 went dirty, origin/main 90d02cb8f merged in by M8 part 5; awaiting CI and merge)
 - **Next step**: the orchestrator waits on CI and merges #2266; M9 after the merge
 
 ## Pull requests
@@ -79,7 +79,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - M5a part 3 (unit, 2026-12-05): merged origin/main into the PR branch. #1729 took PROTOCOL_VERSION 99 (cert renewal), so #2126 work orders move to 100 (MIN_COMPATIBLE stays 97); docs of both kept in version.rs and schema_hash.rs. `worktree` keeps the registry lookup and sends #2061's setup first; dial.rs keeps main's challenge check on `Accepted { .. }`. CI's ws_terminal gap timeout passes locally and M5a does not touch terminal code: flaky, not ours.
 
 - M8 (unit, 2026-12-07): no per-project review settings exist on the daemon (settings.json keeps `jira_connections`, `jira_base_urls`, `setup_commands`; setup commands are the orchestrator's since #2061 M6a2b; review comments are data, review options client-wide), so M8 moves the Jira settings only (drift-M8.md). Registry column `jira_settings` (migration 0011 after the main merge, both dialects; 0005-0010 taken), NULL until step 2 or an edit; `WorkOrder.jira` on every order kind; the daemon applies it to its settings once the order is held (`apply_project_jira`). Step 2 runs right after step 1 with a daemon announcing `migration/2`, request `MigrationStart { format: Some(2) }`, own marker `migration-2.pending` and record `migration-2.confirmed`, no token, deletes nothing; the import stores Jira only for entries holding none. `ClientMsg::WorkOrder.order` boxed (clippy large_enum_variant). Protocol 108 -> 109. No `get_project`: the registry list carries `jira`.
-- M8 part 5 (2026-12-08): merged origin/main ce3d9030f (#2263-#2268) into the branch. #2267 took migration 0010, so M8's became 0011 with seeds `v0011.sql` (main's v0010 kept). #2263's `GitAuthorEditor` is the one git author control; `ProjectSettingsEditor` keeps URL, branch and Jira and no longer sends `gitIdentity`. Protocol stays 109 (main 108). drift-M8.md *Merge of main*.
+- M8 part 5 (2026-12-08): merged origin/main ce3d9030f (#2263-#2268), then 90d02cb8f (#2269), into the branch. #2267 took migration 0010, so M8's became 0011 with seeds `v0011.sql` (main's v0010 kept). #2263's `GitAuthorEditor` is the one git author control; `ProjectSettingsEditor` keeps URL, branch and Jira and no longer sends `gitIdentity`. Protocol stays 109 (main 108). drift-M8.md *Merge of main*.
 - M8: origin/main b04efed2b does not compile the daemon's tests (#2248 added `begin_location_task`'s git identity argument; #2222's `mcp_create_session.rs` call and three `state.rs` test calls pass seven arguments). Fixed with `None` in this branch (drift-M8.md); main's own CI will need the same fix if M8 is not merged first.
 
 ## Review rounds
