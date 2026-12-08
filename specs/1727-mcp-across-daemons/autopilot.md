@@ -45,6 +45,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Plan review | 1 | plan | 7ed9a3bf37b4a6354a379a0623cc1b9e030fab11 | 884382d392cdd4fad0dce1102e4c8644014f561c:eb5eb23b383b1f9d54fc2290cb87f3452a00874f | CHANGES: 5 MAJOR (fixed) |
 | Plan review | 2 | plan | 7ed9a3bf37b4a6354a379a0623cc1b9e030fab11 | 6ee091b23a00d05086cc21f944134c8b76bb37b2:eb5eb23b383b1f9d54fc2290cb87f3452a00874f | CLEAN (3 MINOR fixed, prose only) |
 | Plan review | 2 | plan | 7ed9a3bf37b4a6354a379a0623cc1b9e030fab11 | 6ee091b23a00d05086cc21f944134c8b76bb37b2:eb5eb23b383b1f9d54fc2290cb87f3452a00874f | CLEAN |
+| Tasks review | 1 | design | b2616e28ed578e6d8804d3a5f2e7e74bb7ad7f14 | aaa671690bdca7452647bdf18de5fa2874622eec:59f548d324933a8881fa1b9452a45df1ab470a63 | CHANGES: 3 MAJOR (fixed) |
+| Tasks review | 2 | design | b2616e28ed578e6d8804d3a5f2e7e74bb7ad7f14 | f938878819ddbc3777522875cfc0bc41369a0c9d:1a0135f5ca1665d25b6f6767afff89a53447fdff | CLEAN (1 MAJOR, 1 MINOR fixed, test scope and wording only) |
 
 ## Declined review findings
 
