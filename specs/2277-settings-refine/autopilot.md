@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-dshhmq
 - **Started**: 2026-12-08
 - **Phase**: spec
-- **Next step**: clarify unit (2 NEEDS CLARIFICATION markers in spec.md)
+- **Next step**: round-2 spec review (orchestrator, sonnet), then clarify unit (2 NEEDS CLARIFICATION markers in spec.md)
 
 ## Pull requests
 
@@ -35,7 +35,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | Review | Round | Scope | Head | Snapshot | Verdict |
 |---|---|---|---|---|---|
-| Spec review | 1 | spec.md | (uncommitted) | 0cc36daead0ff96f92192905604b47664598a884:9d36b2f19521568490ff5ff283c4c9bfea48da0d | NOT RUN: spec unit has no Agent tool; orchestrator must dispatch autopilot-reviewer (opus) with rubrics/spec.md |
+| Spec review | 1 | spec.md | (uncommitted at review) | 0cc36daead0ff96f92192905604b47664598a884:9d36b2f19521568490ff5ff283c4c9bfea48da0d | CHANGES (run in orchestrator): F1 MAJOR browser-differences edge case, fixed; F2 MINOR SC-004 checkable, fixed; F3 MINOR story 5 last milestone, fixed. Prose-only fixes except F1 (adds test-scope claim): orchestrator runs round 2 |
 
 ## Declined review findings
 

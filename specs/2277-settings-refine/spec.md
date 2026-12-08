@@ -89,7 +89,7 @@ I set a default prompt for a project. A new session in that project starts with 
 
 For a project I list the MCP servers its sessions may use, each with a name, an address and an upstream credential. I can enter a token once; afterwards the page shows only that one is saved, never its value. Sessions reach the server through the credential relay, so the agent never holds the token.
 
-**Why this priority**: A requested new setting that builds on the credential relay (#2175) and needs the most work; the product is useful without it.
+**Why this priority**: A requested new setting that builds on the credential relay (#2175) and needs the most work; the product is useful without it. It is planned as its own last milestone, so stories 1-4 can merge without it.
 
 **Independent Test**: Add a server with a token to a project; reload and see "saved" with no value in the page, the saved data or the logs; start a session and see the relay serve the server with the token while the session's environment holds none.
 
@@ -113,6 +113,7 @@ For a project I list the MCP servers its sessions may use, each with a name, an 
 - Orchestrator unreachable: Settings shows a load failure with a retry, never an empty "no projects" message.
 - A very long prompt, name or address: bounded and refused over the limit with a message.
 - A secret appears in no list response, log, audit entry, error text, screenshot of the page or browser storage.
+- Browser differences: Settings is tested in Chromium, Firefox and WebKit (the Playwright projects). All three give the same full-screen layout, the same Back/history behaviour (Back from Settings returns to the previous view, not out of the app), and a section index that stays visible (sticky) while the page scrolls and jumps to a section. WebKit's stricter storage (partitioned or cleared local storage, no persistent cookies in private contexts) must not change behaviour, and the token-leak check (no secret in browser storage, cookies or page text) runs in all three.
 
 ## Requirements *(mandatory)*
 
@@ -159,7 +160,7 @@ For a project I list the MCP servers its sessions may use, each with a name, an 
 
 **Tests**
 
-- **FR-025**: Each behaviour above MUST have a browser (Playwright) test, and every behaviour the orchestrator stores (the registry following add and forget, the default prompt, the MCP servers and tokens) MUST have a kind e2e on the real orchestrator; the sync fix MUST have a test that fails on the code before it.
+- **FR-025**: Each behaviour above MUST have a browser (Playwright) test that runs in the Chromium, Firefox and WebKit projects (see the browser-differences edge case), and every behaviour the orchestrator stores (the registry following add and forget, the default prompt, the MCP servers and tokens) MUST have a kind e2e on the real orchestrator; the sync fix MUST have a test that fails on the code before it.
 
 ### Key Entities
 
@@ -175,7 +176,7 @@ For a project I list the MCP servers its sessions may use, each with a name, an 
 - **SC-001**: After a project is added or forgotten in the sidebar, Settings shows the change within 5 seconds, in 100% of runs of the real-orchestrator test.
 - **SC-002**: The set of projects in Settings equals the set in the sidebar, apart from entries marked placed nowhere, after any sequence of add, clone and forget.
 - **SC-003**: The sync test fails on the code before the fix and passes after it.
-- **SC-004**: In a usability check, a user finds where a given section starts and ends and the project's Git author setting in under 10 seconds without scrolling back and forth.
+- **SC-004**: Every section and every group inside a project card is a labelled region (heading plus accessible name) with a visible boundary, and the project's Git author group is reachable from the section index in one action; a browser test asserts both.
 - **SC-005**: Settings fills 100% of the window width on widths from 360 to 1920 px with no horizontal scroll.
 - **SC-006**: A default prompt set for a project is the prefilled prompt of its next new session in 100% of runs.
 - **SC-007**: A saved token's value appears in no read response, log, audit record, page text or browser storage (searched by a planted marker value) in any test.
