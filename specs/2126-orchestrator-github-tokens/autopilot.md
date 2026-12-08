@@ -30,6 +30,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2184 | M6 | merged | 270285475 |
 | #2196 | M7 | merged | 81e822179 |
 | #2266 | M8 | merged | 5208a4b92 |
+| #2273 | M9 | draft, open | |
 
 ## Milestones
 
@@ -44,7 +45,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M6 | T049–T057c | full | migration, per-daemon retirement, session orders | #2184 | merged 270285475 |
 | M7 | T058–T061 | full | e2e of B on kind | #2196 | merged 81e822179 |
 | M8 | T062–T066 | full | Jira settings in the registry and the order; migration step 2; project configuration page | | merged 5208a4b92 (#2266) |
-| M9 | T067–T073 | full | stateless daemon | #TBD | PR open (draft); reviews A and B owed |
+| M9 | T067–T073 | full | stateless daemon | #2273 | PR open (draft); reviews A and B owed |
 | M10 | T074–T077 | full | final e2e, release smoke | | pending |
 | M11 | T078–T083 | full | pairing link, installer | | pending (after #1729, #1730) |
 | M12 | T084–T089 | full | daemon choice, per-session limits model | | pending |
