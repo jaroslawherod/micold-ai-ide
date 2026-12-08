@@ -13,19 +13,22 @@ test task precedes the code it covers. `[P]` = disjoint files. Paths per plan.md
 
 - [ ] T004 [US1] Write failing tests for `provider_env()` per provider and for no secret in `Debug`/`Display` of the resolved view in `crates/micold-core/src/daemon_config/ai_cli.rs`.
 - [ ] T005 [US1] Implement `provider_env()` in `crates/micold-core/src/daemon_config/ai_cli.rs` and `CliCredential::Provider { provider, file }` (path and state only) in `crates/micold-core/src/daemon_config/resolved.rs`.
-- [ ] T006 [US1] Write a failing daemon test: fake `claude` dumps its env; per provider the Claude launch sees the variables, another process does not; Foundry key content absent from logs and errors; missing or empty file refused at session start (SC-002), in `crates/micold-daemon/tests/`.
+- [ ] T006 [US1] Write a failing daemon test in `crates/micold-daemon/tests/claude_provider_env.rs` (wire it into `tests/main.rs`; `every_test_file_is_wired` checks): fake `claude` dumps its env; per provider the Claude launch sees the variables, another process does not; Foundry key content absent from logs and errors; missing or empty file refused at session start (SC-002).
 - [ ] T007 [US1] Add the provider env in `with_configured_env` (Foundry reads the file at launch, never stored or logged) in `crates/micold-daemon/src/state.rs`.
-- [ ] T008 [US1] Show the provider and path in `config check` / resolved output without content, in `crates/micold-core/src/daemon_config/resolved.rs` callers (CLI check command); test with the quickstart §A step 2 case.
+- [ ] T008a [US1] Write a failing test in `crates/micold-daemon/tests/config_check.rs` that `config check` shows the provider and path, no content (quickstart §A step 2).
+- [ ] T008 [US1] Show the provider and path in `config check` / resolved output without content, in the check command and `crates/micold-core/src/daemon_config/resolved.rs` callers (T008a passes).
 - [ ] T009 [US1] User guide: section `claude-code-routes` in `docs/user-guide/daemon-configuration.md` with provider keys, per-provider example, secret-file rule, Kubernetes Secret mount, Anthropic terms quoted with source URL and fetch date (Consumer Terms, Commercial Terms, Usage Policy, Claude Code legal and compliance page), and the pointer to Anthropic (US3, FR-009).
-- [ ] T010 [US1] Docs check: provider keys in the guide match the code (extend the existing docs-vs-config check if present, else add a test listing the keys).
+- [ ] T010 [US1] Docs check, written before T009: new test `crates/micold-core/tests/claude_provider_docs.rs` asserting `provider` and `provider_file` and each provider name appear in `docs/user-guide/daemon-configuration.md` (no existing docs-vs-config check was found).
 
 ## Phase 3: US2a — Claude state report on the daemon and the wire (P1)
 
-- [ ] T011 [US2] Write failing tests for the `claude auth status` parse (signed in, out, garbage, timeout, missing binary, extra account fields dropped) and single-flight, with a fake binary, in `crates/micold-daemon/src/claude_state.rs`.
-- [ ] T012 [US2] Implement `crates/micold-daemon/src/claude_state.rs`: single-flight, 10 s timeout, parse of state and method only, cache with `checked_at`; run at daemon start and after an `authentication_failed` session start (never awaited by a session start).
+- [ ] T011 [US2] Write failing tests for the `claude auth status` parse (signed in, out, garbage, timeout, missing binary, extra account fields dropped) and single-flight, with a fake binary; a session start does not await a check in flight; a check runs after an `authentication_failed` start; the check gets the provider launch env; the `provider route not verifiable` fallback (method from config, state unknown, never signed in); in `crates/micold-daemon/src/claude_state.rs`.
+- [ ] T012 [US2] Implement `crates/micold-daemon/src/claude_state.rs`: single-flight, 10 s timeout, parse of state and method only, cache with `checked_at`; run at daemon start and after an `authentication_failed` session start (never awaited by a session start). The daemon currently detects `authentication_failed` only in core `crates/micold-core/src/client_api/content.rs`: add the trigger at the daemon's session-start failure path in `crates/micold-daemon/src/state.rs` (find the spot with LSP on the session-start error handling) and call the check from there.
 - [ ] T013 [P] [US2] Write failing protocol roundtrip tests for `ClaudeStateReport` (no account fields), `DaemonMsg::ClaudeState`, `ClientMsg::ClaudeStateRefresh` and `DaemonDetail.claude_state` in `crates/micold-core/src/protocol/messages.rs` and `crates/micold-core/src/client_api/messages.rs`.
-- [ ] T014 [US2] Add the types, the `refresh_claude_state` operation (operator, owner) in `crates/micold-core/src/client_api/classify.rs`, regenerate `packages/protocol/src/generated/client-api.ts`; classify test that no operation carries credential content (FR-010).
-- [ ] T015 [US2] Daemon `crates/micold-daemon/src/server.rs`: send `ClaudeState` on connect and after each check, answer `ClaudeStateRefresh`; orchestrator `crates/micold-daemon/src/orchestrator/list.rs` stores the report per daemon for `detail_of` (`directory.rs`) and forwards the refresh; test that direct and orchestrated reports are equal and an older daemon yields absent, not signed in.
+- [ ] T014a [US2] Write a failing test in `crates/micold-core/src/client_api/classify.rs` tests that no operation carries credential content (FR-010) and `refresh_claude_state` is operator/owner only.
+- [ ] T014 [US2] Add the types, the `refresh_claude_state` operation (operator, owner) in `crates/micold-core/src/client_api/classify.rs`, regenerate `packages/protocol/src/generated/client-api.ts` (T013, T014a pass).
+- [ ] T015a [US2] Write a failing test `crates/micold-daemon/tests/claude_state_relay.rs` (wire into `tests/main.rs`): direct and orchestrated reports are equal; an older daemon yields absent, not signed in.
+- [ ] T015 [US2] Daemon `crates/micold-daemon/src/server.rs`: send `ClaudeState` on connect and after each check, answer `ClaudeStateRefresh`; orchestrator `crates/micold-daemon/src/orchestrator/list.rs` stores the report per daemon for `detail_of` (`directory.rs`) and forwards the refresh (T015a passes).
 
 ## Phase 4: US2b — Show it in the web client (P1)
 
@@ -36,7 +39,7 @@ test task precedes the code it covers. `[P]` = disjoint files. Paths per plan.md
 
 ## Dependencies
 
-T001 → T011. T002 → T003 → T004 → T005 → T006 → T007 → T008. T011 → T012 → T015. T013 → T014 → T015 → T016 → T017.
+T001 → T011. T002 → T003 → T004 → T005 → T006 → T007; T008a → T008; T010 → T009. T011 → T012 → T015. T013 → T014a → T014 → T015a → T015 → T016 → T017.
 
 ## Implementation Strategy
 
@@ -50,19 +53,19 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 
 ### M1 — Provider routes and docs 🎯 MVP
 
-- **Tasks**: T001–T010
+- **Tasks**: T001–T010, T008a
 - **Deliverable**: A daemon owner sets `provider` and `provider_file` for Bedrock, Vertex or Foundry; Claude Code starts with that provider, the credential never appears in logs or errors, and the guide documents the keys and quotes Anthropic's terms.
-- **Satisfies**: US1 acceptance scenarios 1–5; US3 scenarios 1–2; FR-001–FR-004, FR-009, FR-010; SC-001, SC-002
+- **Satisfies**: US1 acceptance scenarios 1–5; US3 scenarios 1–2; FR-001–FR-004, FR-009; SC-001, SC-002
 - **Verify**: `scripts/build-lock.sh cargo test -p micold-core daemon_config` and the daemon env test (T006); quickstart §A.
 - **Depends on**: —
 - **Tier**: full
 
 ### M2 — Claude state report on the daemon and the wire
 
-- **Tasks**: T011–T015
+- **Tasks**: T011–T015, T014a, T015a
 - **Deliverable**: Each daemon reports its Claude state (signed in, not signed in, unknown, method, reason, check time) in `DaemonDetail.claude_state`, directly and through the orchestrator, and a `refresh_claude_state` operation reruns the check; the client does not show it yet.
-- **Satisfies**: US2 scenarios 1–4 on the wire; FR-005, FR-006, FR-011 (operation); SC-003 (data)
-- **Verify**: the T011 and T015 tests: `scripts/build-lock.sh cargo test -p micold-daemon claude_state`.
+- **Satisfies**: US2 scenarios 1–4 on the wire; FR-005, FR-006, FR-010, FR-011 (operation); SC-003 (data)
+- **Verify**: `scripts/build-lock.sh cargo test -p micold-daemon claude_state` (T011, T015a) and `scripts/build-lock.sh cargo test -p micold-core claude_state` (T013, T014a).
 - **Depends on**: M1
 - **Tier**: full
 
