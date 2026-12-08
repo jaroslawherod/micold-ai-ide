@@ -33,7 +33,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | # | Phase | Question | Answer | By | Evidence |
 |---|---|---|---|---|---|
-| D1 | clarify | Delete MCP tokens with a forgotten project's entry? | Yes, after a confirmation naming them | provisional recommended, pending jaro | spec.md#Clarifications |
+| D1 | clarify | Delete MCP tokens with a forgotten project's entry? | Yes, after a confirmation naming them | jaro (card, 2026-12-08) | spec.md#Clarifications |
 | D2 | clarify | Per-project default prompt replaces or appends? | Replaces the daemon-wide default | provisional recommended, pending jaro | spec.md#Clarifications |
 
 ## Review rounds
