@@ -22,12 +22,14 @@ Validation: `limit` clamped to 1..=200; `before` a `seq`; `actor` an exact match
 | list_enrollment_tokens, list_audit_log | SettingsWrite (owner-only read) | Silent (refusal audited) | none |
 | terminal_input, terminal_resize | Write | Silent (refusal not audited) | n/a |
 | open_terminal, close_terminal | Write | Gate | session id |
-| create_session, end_session, rename_session, send_prompt, answer_permission, set_effort, set_permission_mode | Write | Gate | session id |
-| add_project, forget_project, forget_daemon, reconnect_daemon, dismiss_env_notice, create_worktree, restart_task, edit_review, set_reviewed, send_review, run_setup, stop_setup, open_setup, close_setup, set_project_setup, get_startup_script, set_startup_script | Write | Gate | daemon id (project or task id where the request names one) |
+| end_session, rename_session, send_prompt, answer_permission, set_effort, set_permission_mode | Write | Gate | session id |
+| create_session (daemon id), add_project, forget_project, forget_daemon, reconnect_daemon, dismiss_env_notice, create_worktree, restart_task, edit_review, set_reviewed, send_review, run_setup, stop_setup, open_setup, close_setup, set_project_setup, get_startup_script, set_startup_script | Write | Gate | daemon id (project or task id where the request names one) |
 | update_settings, set_jira_token, set_github_tokens, set_github_token, set_label_mapping | Write | Gate | daemon id |
 | add/replace/remove_github_token, map_project_token, the four upstream kinds, update_project | SettingsWrite | Gate (inner appends removed) | token, upstream or project name |
 | set_daemon_env_allowlist | SettingsWrite | Gate | daemon id |
 | invite_create, user_set_role, user_remove, identity_unlink, create_enrollment_token, revoke_enrollment_token, revoke_daemon | SettingsWrite | SelfAudited | n/a |
+
+`target()` precedence: session id; else token, upstream or project name; else project/task id; else daemon id; else empty. `create_session` has no session id before it runs, so it targets its daemon id. Where a table row says another target, this rule decides. An explicit row wins over a wildcard (`list_*`, `get_*`); `list_audit_log` is added to `KINDS` by this feature.
 
 A request with no target field writes the empty string. The test walks `KINDS` and fails for a kind
 absent from this table.
