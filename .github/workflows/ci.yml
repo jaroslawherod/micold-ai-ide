@@ -819,7 +819,7 @@ jobs:
       && (needs.classify.outputs.pr_proven != 'true' || needs.classify.outputs.kube_paths != 'true')
       && (github.event_name != 'pull_request' || needs.classify.outputs.kube_paths == 'true') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40 # #2277: the tokens suite grew a two-restart case; the job ran 28.5 of 30 min before it
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
