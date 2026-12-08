@@ -122,7 +122,7 @@ specs/1727-mcp-across-daemons/
 ├── data-model.md
 ├── quickstart.md
 ├── contracts/peer.md
-└── tasks.md             # /speckit-tasks, not this stage
+└── tasks.md             # milestones M1-M5
 ```
 
 ### Source Code (repository root)
@@ -144,7 +144,7 @@ crates/micold-daemon/src/
 ├── orchestrator/link.rs              # inbound(): Inbound::Peer; answers on the link
 └── orchestrator_link/mod.rs          # capability `mcp-peer/1`, announce flag, peer request/answer correlation
 crates/micold-daemon/tests/
-└── mcp_peer/                         # NEW: real orchestrator + daemons (wired in tests/main.rs rules)
+└── mcp_peer/                         # NEW: real orchestrator + daemons (wired by a `[[test]]` entry in Cargo.toml)
 docs/user-guide/{agent-tools.md,daemon-configuration.md}
 ```
 

@@ -10,20 +10,24 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1727
 - **Worktree branch**: feat/1727_triage-mcp-across-daemons
 - **Started**: 2026-12-08
-- **Phase**: plan
-- **Next step**: tasks unit
+- **Phase**: tasks
+- **Next step**: design PR, then M1
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
-| #… | Design | open / merged | … |
+| #… | Design | open | … |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T018 | full | … | #… | pending / in-progress / in-review / ci / merged |
+| M1 | T001–T018 | full | Sessions of every daemon listed and read | #… | pending |
+| M2 | T019–T023 | full | Per-daemon opt-out | #… | pending |
+| M3 | T024–T026 | full | Worktrees and resumable across daemons | #… | pending |
+| M4 | T027–T033, T038 | full | Confirmed input across daemons | #… | pending |
+| M5 | T034–T037 | full | Start, stop, interrupt, delete across daemons | #… | pending |
 
 ## Decisions
 
@@ -43,6 +47,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Plan review | 2 | plan | 7ed9a3bf37b4a6354a379a0623cc1b9e030fab11 | 6ee091b23a00d05086cc21f944134c8b76bb37b2:eb5eb23b383b1f9d54fc2290cb87f3452a00874f | CLEAN |
 
 ## Declined review findings
+
+Tasks review round 1 (opus): F1-F6 fixed. M1 stays whole (18 tasks, over the size rule): foundation (wire, relay, serve, gateway) has no observable split; the act-half refactor moved to M4 (T038) to shrink it. Analyze C1 (daemon name in prompt text, T027/T028), I1, I2, G1, A1 fixed.
 
 | Milestone | Review | Finding | Why declined |
 |---|---|---|---|
