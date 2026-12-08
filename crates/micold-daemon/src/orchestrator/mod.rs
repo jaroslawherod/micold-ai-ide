@@ -491,13 +491,7 @@ async fn start_authn(
     api.options.authenticator = Some(Arc::clone(&authenticator) as Arc<dyn authn::Authenticator>);
     #[cfg(feature = "auth-test-control")]
     {
-        return auth_cli::test_control::start(
-            store,
-            audit_hook,
-            authenticator,
-            auth.data_dir.clone(),
-        )
-        .await;
+        auth_cli::test_control::start(store, audit_hook, authenticator, auth.data_dir.clone()).await
     }
     #[cfg(not(feature = "auth-test-control"))]
     {

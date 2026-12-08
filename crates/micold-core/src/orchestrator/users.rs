@@ -31,6 +31,8 @@ fn record(
 pub enum LinkError {
     /// The identity already belongs to another user (FR-018).
     OwnedByAnother,
+    /// The user to link it to is unknown or was removed meanwhile.
+    UnknownUser,
     /// The store failed.
     Store(StoreError),
 }
@@ -97,6 +99,12 @@ pub fn link(
     identity: &Identity,
     now: u64,
 ) -> Result<(), LinkError> {
+    let active = store
+        .user(&identity.user)?
+        .is_some_and(|user| user.removed_at.is_none());
+    if !active {
+        return Err(LinkError::UnknownUser);
+    }
     let owner = store.user_by_identity(identity.provider, &identity.subject)?;
     if owner.is_some_and(|user| user.id != identity.user) {
         return Err(LinkError::OwnedByAnother);
@@ -305,6 +313,17 @@ mod tests {
         );
         link(&store, &audit, &identity(&a, Provider::GitHub, "1"), 6).unwrap();
         assert_eq!(actions(&audit), ["identity_link"]);
+        // A user removed while the flow ran gets nothing linked.
+        let gone = user(&store, "gone", Role::Viewer);
+        remove(&store, &audit, &a, &gone, 7).unwrap();
+        assert_eq!(
+            link(&store, &audit, &identity(&gone, Provider::GitHub, "2"), 8),
+            Err(LinkError::UnknownUser)
+        );
+        assert!(store
+            .user_by_identity(Provider::GitHub, "2")
+            .unwrap()
+            .is_none());
     }
 
     #[test]

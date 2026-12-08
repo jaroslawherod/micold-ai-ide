@@ -618,6 +618,7 @@ impl AuthHttp {
         match done {
             Ok(Ok(())) => back("linked=1"),
             Ok(Err(LinkError::OwnedByAnother)) => back("error=owned_by_another"),
+            Ok(Err(LinkError::UnknownUser)) => back("error=refused"),
             Ok(Err(LinkError::Store(e))) => {
                 tracing::warn!(error = %e, "linking an identity failed: the store is unavailable");
                 back("error=failed")

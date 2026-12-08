@@ -7,9 +7,9 @@
 use std::sync::Arc;
 
 use micold_core::client_api::messages::{CreatedInvite, ServerBody, ServerMessage, UserRole};
-use micold_core::orchestrator::users::{self, LinkError};
+use micold_core::orchestrator::users;
 use micold_core::orchestrator::{
-    AuditStore, AuthStore, GuardError, Identity, Provider, Role, StoreError, UnlinkError, UserId,
+    AuditStore, AuthStore, GuardError, Provider, Role, StoreError, UnlinkError, UserId,
 };
 
 use super::authn::{unix_now, AuthEvent, TokenAuthenticator};
@@ -82,12 +82,6 @@ impl From<UnlinkError> for OpError {
 
 impl From<StoreError> for OpError {
     fn from(_: StoreError) -> Self {
-        Self::Failed
-    }
-}
-
-impl From<LinkError> for OpError {
-    fn from(_: LinkError) -> Self {
         Self::Failed
     }
 }
@@ -228,19 +222,5 @@ impl UserOps {
             )?)
         })
         .await
-    }
-
-    /// Link `identity` to its user (the `/auth/link` callback calls this through the same rules).
-    pub async fn link(&self, identity: Identity) -> Result<(), LinkError> {
-        let (store, audit) = (Arc::clone(&self.store), Arc::clone(&self.audit));
-        tokio::task::spawn_blocking(move || {
-            users::link(store.as_ref(), audit.as_ref(), &identity, unix_now())
-        })
-        .await
-        .map_err(|_| {
-            LinkError::Store(StoreError::Refused {
-                reason: "the link task failed".to_owned(),
-            })
-        })?
     }
 }
