@@ -35,6 +35,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|---|---|
 | D1 | clarify | … | … | agent-resolved / user | <path#section, or "AskUserQuestion YYYY-MM-DD"> |
 | D-M1-cookie | M1 red CI | Refresh cookie `Secure` on a loopback http origin? | Omit `Secure` only when the listener is loopback and the request is plain http (no `X-Forwarded-Proto: https`, no https `Origin`); keep it everywhere else. WebKit stores no Secure cookie from http://127.0.0.1, so second tabs and reloads lost sign-in in WebKit (stack e2e terminal.spec.ts:126, :182); product fix, tests unchanged | agent-resolved | contracts/auth-http.md, auth_http.rs `secure_cookie`, drift-M1.md |
+| D-M1-cookie-scope | M1 review | Make the Secure relaxation explicit rather than inferred from the bind alone (Helm always binds 127.0.0.1)? | Relax only when loopback AND no sign-in provider configured AND plain http; a provider-configured orchestrator (M2, T048b) keeps Secure; contract documents that a TLS front end on a loopback pod must forward Origin or X-Forwarded-Proto | agent-resolved | auth_http.rs `secure_cookie`, contracts/auth-http.md |
 
 ## Review rounds
 
@@ -49,6 +50,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | tasks | 4 | design | 84ecb3eceb9636f2e36b6cc4b015a3db9ca1a311 | 068baef21427fb3c670b9b55d712d78312e098cd:84ecb3eceb9636f2e36b6cc4b015a3db9ca1a311 | CLEAN (sonnet, scoped) |
 | M1 diff | A | code-review skill (high), run in-unit | e1a4e19f71db13e105f8b27eb624b5c9781057d3:256c01ad1b8c33c1175b24570d966fb5995d4023 | – | CHANGES applied: renewal frame on open sockets, TS reconnect and sign-out handling, refresh retry, atomic signing-key creation, local-link purge. Declined: link spent before refresh row stored (nit); unbounded first frame (pre-existing) |
 | B | 1 | M1 | 4abdaef0135897f2076c7e0f397a060622b6c620 | e1a4e19f71db13e105f8b27eb624b5c9781057d3:256c01ad1b8c33c1175b24570d966fb5995d4023 | CHANGES (sonnet, conformance): F1 MAJOR missing tdd cycle-log/test-list, F2 MAJOR 40 UNPLANNED paths, F3 MAJOR authz.rs/contracts MISSING, F4 MINOR verify not observed in cloud. Fixed, records only (tdd/, drift-M1.md); no new B round. session_extras signed-commit test fails only for missing ssh-keygen (branch does not touch it) |
+| Cookie fix | 1 | 366d16e7d..387aaa4be | 387aaa4be | – | CHANGES (sonnet, scoped, by orchestrator): F1 MAJOR FR-007/edge cases/plan Secure wording, F2 MINOR Helm loopback inference, F3 MINOR missing refresh tests. All fixed in the following commit (F1 prose, F2 behaviour: providers.is_empty() gate, F3 tests) |
 
 ## Declined review findings
 

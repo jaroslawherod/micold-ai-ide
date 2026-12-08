@@ -224,13 +224,16 @@ impl AuthHttp {
     }
 
     /// Whether the refresh cookie carries `Secure`. Always, except for a plain-http page of a
-    /// loopback listener: Safari (WebKit) stores no `Secure` cookie from `http://127.0.0.1`
+    /// loopback listener of an orchestrator with no sign-in provider (local mode; a configured
+    /// provider means a deployment, which keeps `Secure`): Safari (WebKit) stores no `Secure` cookie from `http://127.0.0.1`
     /// (Chromium and Firefox exempt loopback), so every reload and new tab would lose sign-in.
     /// Plain http is judged by the proxy header and the page `Origin`; either saying https keeps it.
     fn secure_cookie(&self, head: &Head) -> bool {
         let https =
             |v: Option<&str>| v.is_some_and(|v| v.trim().to_ascii_lowercase().starts_with("https"));
-        !self.loopback || https(head.header("x-forwarded-proto")) || https(head.header("origin"))
+        !(self.loopback && self.providers.is_empty())
+            || https(head.header("x-forwarded-proto"))
+            || https(head.header("origin"))
     }
 
     fn providers(&self) -> Reply {
@@ -488,10 +491,36 @@ mod tests {
         let headers = format!("Origin: {ORIGIN}\r\nCookie: micold_refresh={cookie}\r\n");
         let out = call(&loop_fx, &post("/auth/logout", &headers, "")).await;
         assert!(attrs(&out).contains("Max-Age=0") && !attrs(&out).contains("Secure"));
+        // Plain-http refresh on loopback drops it.
+        let fresh = cookie_of(&call(&loop_fx, &redeem(&loop_fx, "")).await);
+        let headers = format!("Origin: {ORIGIN}\r\nCookie: micold_refresh={fresh}\r\n");
+        let plain_refresh = call(&loop_fx, &post("/auth/refresh", &headers, "")).await;
+        assert_eq!(status(&plain_refresh), "200");
+        assert!(!attrs(&plain_refresh).contains("Secure"));
+        // A TLS front end that forwards the scheme keeps Secure on refresh.
+        let cookie = cookie_of(&plain_refresh);
+        let proxied_headers = format!(
+            "Origin: {ORIGIN}\r\nX-Forwarded-Proto: https\r\nCookie: micold_refresh={cookie}\r\n"
+        );
+        let proxied_refresh = call(&loop_fx, &post("/auth/refresh", &proxied_headers, "")).await;
+        assert!(attrs(&proxied_refresh).contains("HttpOnly; Secure; SameSite=Strict"));
+        // No Origin at all (plain http redeem) drops it as well.
+        let bare = call(&loop_fx, &redeem(&loop_fx, "")).await;
+        assert!(!attrs(&bare).contains("Secure"), "{}", attrs(&bare));
         // A non-loopback listener never drops it, whatever the request says.
         let open_fx = fixture(false);
         let refreshed = call(&open_fx, &post("/auth/refresh", &headers, "")).await;
         assert!(attrs(&refreshed).contains("HttpOnly; Secure; SameSite=Strict"));
+        // Neither does a loopback orchestrator with a sign-in provider (a deployment).
+        let mut deployed = fixture(true);
+        deployed.http.providers.push(ProviderInfo {
+            id: "p".into(),
+            name: "P".into(),
+        });
+        let link = create_local_link(deployed.store.as_ref(), super::super::authn::unix_now());
+        let body = format!("{{\"token\":\"{}\"}}", link.unwrap().expose());
+        let signed = call(&deployed, &post("/auth/local", "", &body)).await;
+        assert!(attrs(&signed).contains("HttpOnly; Secure; SameSite=Strict"));
     }
 
     #[tokio::test]
