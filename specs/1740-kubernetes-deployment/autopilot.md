@@ -10,20 +10,21 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1740
 - **Worktree branch**: feat/1740_triage-kubernetes-deployment
 - **Started**: 2026-12-08
-- **Phase**: pr
-- **Next step**: design PR #2293 reviewed CLEAN; orchestrator waits on CI and merges, then M1
+- **Phase**: milestone M1 (review)
+- **Next step**: M1 implemented (T001-T008 ticked); gate, reviews A and B, then PR
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
-| #2293 | Design | open | … |
+| #2293 | Design | merged | f1439b894644badddebf8946292d7603f596dca0 |
+| #… | M1 | open | … |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T008 | full | Signed orchestrator and web images; appVersion follows release | #… | pending |
+| M1 | T001–T008 | full | Signed orchestrator and web images; appVersion follows release | #… | in review |
 | M2 | T009–T020 | full | Link listener, secret files, CA seed, Services, checksum | #… | pending |
 | M3 | T021–T029 | full | HTTPRoute, Ingress, TLSRoute, Certificates | #… | pending |
 | M4 | T030–T037 | full | NetworkPolicy, ServiceMonitor, CloudNativePG | #… | pending |
@@ -44,6 +45,17 @@ finds this file by its **Worktree branch** line. Keep it true.
 | D8 | plan | SIGTERM drain and /metrics | owned by open #1742 (no SIGTERM code in the orchestrator today); M5 depends on it | agent-resolved | plan R11, Risks |
 | D9 | plan | Link cert issuer | must chain to the orchestrator CA (daemon trusts only that CA); chart renders a CA Issuer over the CA Secret; FR-008 amended for the CA copy; ca-seed also deletes server.crt/key | agent-resolved | plan R3, R4; tls.rs, ca_files.rs |
 | D10 | tasks | M2 size (12 tasks) | kept whole: US3 and US2-link share deployment.yaml, values, schema, helpers and link requires ca.secret; plan's six milestones kept. Daemon example moved from M6 to M5 (the gateway suite applies it); plan rows edited | agent-resolved | milestones.md rule 3; plan R12 |
+
+## T001 record (R1: what the new jobs copy)
+
+`image`/`image-manifest` pattern: GHCR login by `docker login` (no login action), per-arch native
+matrix pushing `:<version>-<arch>`, manifest job composing `:<version>` with `buildx imagetools
+create`, `publish` `needs` the manifest job. New jobs copy that, with `scripts/chart-check.sh --image`
+(env `MICOLD_ORCHESTRATOR_IMAGE`) as the orchestrator smoke and an inline equivalent for web. Both
+Dockerfiles' last stages already set `USER 65532:65532`. The `release_*` tests are modules of
+`crates/micold-core/tests/main.rs`: `cargo test -p micold-core --test main -- <name>` (tasks.md and
+quickstart.md Verify lines corrected). Cosign: installer v4.1.4 by commit, `cosign-release: v3.1.5`
+(installer checks the download against its bundled checksum).
 
 ## Review rounds
 

@@ -8,7 +8,7 @@ scripts/tests/chart-exposure.test.sh      # Services, HTTPRoute, Ingress, TLSRou
 scripts/tests/chart-secrets.test.sh       # secret files, schema rejects plain values, helm template has no secret
 scripts/tests/chart-policy.test.sh        # NetworkPolicy, ServiceMonitor, CNPG renders
 scripts/tests/chart-defaults.test.sh      # defaults render equals the committed golden file (SC-006)
-cargo test -p micold-core --test release_publishes_complete_sets
+cargo test -p micold-core --test main -- release_publishes_complete_sets
 ```
 
 ## B. Release workflow (M1)
