@@ -127,7 +127,7 @@ Anthropic's terms for using a Claude account or provider quoted, and a pointer t
 - The iced desktop app is retired (#2061, #2198); only the web client is in scope.
 - Provider-specific settings that are not secret (region, project, resource) are written in the configuration as plain values; which exact set is a planning decision.
 - The state report refreshes at daemon start and on demand, and after a session start failure.
-- The credential file holds what Claude Code's chosen provider natively reads: a Google service-account JSON for Vertex, an AWS shared-credentials file for Bedrock, an API key for Foundry. The daemon hands Claude Code the file's path and never reads or parses its content; a Kubernetes Secret is mounted as a file at that path. Which environment variable carries it per provider is a planning decision.
+- The credential file holds what Claude Code's chosen provider natively reads: a Google service-account JSON for Vertex, an AWS shared-credentials file for Bedrock, an API key for Foundry. For Bedrock and Vertex the daemon hands Claude Code the file's path and never reads or parses its content; for Foundry, which takes the key only as a value, the daemon reads the file at session start and gives the content to the Claude Code process alone (see research D1); a Kubernetes Secret is mounted as a file at that path. Which environment variable carries it per provider is a planning decision.
 - The terms to quote are the Consumer Terms, Commercial Terms, Usage Policy and the Claude Code legal and compliance page; the passages quoted are chosen from the current pages when the docs are written (FR-009).
 
 ## Clarifications
@@ -136,3 +136,4 @@ Anthropic's terms for using a Claude account or provider quoted, and a pointer t
 
 - Q: Does the credential file hold a bare secret or a provider-native file? → A: Provider-native: Vertex and Bedrock authenticate through files (service-account JSON, shared-credentials file) that Claude Code reads by path; the daemon passes the path only, so FR-003 holds and a mounted Secret needs no conversion. _(agent-resolved: specs/1952-claude-credentials-per-daemon/spec.md#Requirements FR-001, FR-003)_
 - Q: Which Anthropic terms to quote? → A: The four named pages; exact passages are a docs-writing step, not a design decision. _(agent-resolved: specs/1952-claude-credentials-per-daemon/spec.md#Requirements FR-009)_
+- Q: Does the daemon never read the credential file? → A: Only for Bedrock and Vertex (path variables exist). Foundry has no path variable, so the daemon reads the key at launch into the Claude process environment, as `token_file` does; FR-003 still holds. _(plan-found, research.md D1)_
