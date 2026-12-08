@@ -34,13 +34,17 @@ finds this file by its **Worktree branch** line. Keep it true.
 ## Review rounds
 
 | Review | Round | Scope | Head | Snapshot | Verdict |
-|---|---|---|---|---|---|
+| --- | --- | --- | --- | --- | --- |
 | Review B M1 | 1 | M1 | <git rev-parse HEAD, 40 hex> | <review-snapshot.sh tree:head> | CHANGES: 2 MAJOR |
+| Review spec | 1 | spec | b0022281af4f9512acd8d15410054a95e0c2f6b4 | f5c87062206a1a3efd7b7fee54dfaf260a39294b:b7a7f81b6677452b108c125e0d2a6a1a48823227 | CHANGES: 4 MAJOR (fixed) |
+| Review spec | 2 | spec | b0022281af4f9512acd8d15410054a95e0c2f6b4 | 0a94e34ecebae8351951149633f644f461250fa0:b7a7f81b6677452b108c125e0d2a6a1a48823227 | CHANGES: 2 MAJOR (fixed) |
+| Review spec | 3 | spec | b0022281af4f9512acd8d15410054a95e0c2f6b4 | c09ba0d46385bc24cc2d0b6bebfb0079e86b1bf3 | CHANGES: 1 BLOCKER + 1 MAJOR, both from one failed edit (FR-016 text not saved); fixed and checked by grep, no round 4 |
 
 ## Declined review findings
 
 | Milestone | Review | Finding | Why declined |
 |---|---|---|---|
+| spec | Review spec r1 | F5-F7 MINOR | fixed in prose, not declined |
 
 ## Handover
 
