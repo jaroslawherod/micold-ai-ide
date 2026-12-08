@@ -26,7 +26,9 @@ missing value.
 | `ingress.enabled` | `false` | `Ingress` | same needs as `gateway.enabled` (`ingress.host`, no `parentRefs`); not both unless both set |
 | `ingress.host` / `className` / `annotations` / `tls.secretName` | `""` / `""` / `{}` / `""` | | |
 | `certManager.gateway.enabled` / `issuerRef{name,kind,group}` / `secretName` | `false` / unset / `<fullname>-tls` | `Certificate` for `gateway.host` or `ingress.host` | needs `issuerRef.name` |
-| `certManager.link.enabled` / `secretName` | `false` / `<fullname>-link-tls` | `Certificate` for `link.host` (server auth) | needs `link.enabled` |
+| `certManager.link.enabled` / `secretName` | `false` / `<fullname>-link-tls` | `Certificate` for `link.host` (server auth), `duration` 8760h, `renewBefore` 720h; renewal needs a pod restart (R3) | needs `link.enabled` |
+| `orchestrator.podAnnotations` | `{}` | extra pod annotations (a reloader annotation for link-certificate renewal) | |
+| `daemonExample.caSha256` | `""` | `--ca-sha256` of the daemon example; the example never mounts `ca.key` | |
 | `networkPolicy.enabled` | `false` | the two NetworkPolicies | |
 | `networkPolicy.clusterCIDRs` | the three private ranges | `except` of the 443 egress rule | |
 | `networkPolicy.dns` / `gateway` / `monitoring` | kube-dns in `kube-system` / `{}` / `{}` | `namespaceSelector` and `podSelector` of each peer | `gateway` and `monitoring` required when `enabled` and their port is in use |
@@ -45,6 +47,7 @@ missing value.
 | web Service (existing) | `<fullname>-web` | `web.service.port` -> `http` |
 | `HTTPRoute`, `Ingress`, `TLSRoute` | `<fullname>`, `<fullname>`, `<fullname>-link` | |
 | `Certificate` | `<fullname>-gateway`, `<fullname>-link` | |
+| `Issuer` (CA, link) | `<fullname>-link-ca` | |
 | `NetworkPolicy` | `<fullname>-orchestrator`, `<fullname>-web` | |
 | `ServiceMonitor`, `Cluster` | `<fullname>-orchestrator`, `<fullname>-db` | |
 
