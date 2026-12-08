@@ -207,8 +207,6 @@ client_ca_file = \"$ca/ca.crt\"
   pids+=("$!")
   names+=("web server")
 
-  # Where `mise run local-stack-link` finds this stack's store when MICOLD_LOCAL_DIR is not set.
-  echo "$dir" >"${TMPDIR:-/tmp}/micold-local.current"
   # Every request needs a token (#2270): the URL printed here carries a one-time link, so the first
   # click signs in. The orchestrator creates its store when it starts: retry for a few seconds.
   local link="" try
@@ -218,11 +216,14 @@ client_ca_file = \"$ca/ca.crt\"
     link=""; sleep 0.5
   done
   say "orchestrator ws://127.0.0.1:$API_PORT/api/ws"
+  # Another link names this stack's own store, binary and port: no global state another stack could overwrite.
+  local again="MICOLD_LOCAL_MODE=process MICOLD_LOCAL_DIR=$dir MICOLD_LOCAL_DAEMON_BIN=$daemon MICOLD_LOCAL_WEB_PORT=$WEB_PORT scripts/local-stack-link.sh --url"
   if [ -n "$link" ]; then
-    say "web client    http://127.0.0.1:$WEB_PORT/?link=$link  (open this to sign in: one-time, ten minutes; MICOLD_LOCAL_MODE=process mise run local-stack-link prints another; Ctrl+C stops all)"
+    say "web client    http://127.0.0.1:$WEB_PORT/?link=$link  (open this to sign in: one-time, ten minutes; Ctrl+C stops all)"
   else
-    say "web client    http://127.0.0.1:$WEB_PORT  (no sign-in link could be made; run MICOLD_LOCAL_MODE=process mise run local-stack-link; Ctrl+C stops all)"
+    say "web client    http://127.0.0.1:$WEB_PORT  (no sign-in link could be made yet; Ctrl+C stops all)"
   fi
+  say "another link  $again"
   # One process going away ends the stack: a half stack is worse than none.
   # `-p` names the process wait -n reaped; a kill -0 probe would see an unreaped zombie as alive.
   local gone="" i

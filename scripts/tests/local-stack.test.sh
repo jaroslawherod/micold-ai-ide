@@ -51,7 +51,11 @@ if grep -q -- "orchestrator auth local-link --data-dir $tmp/data/orchestrator" "
 if [ "$(scripts/local-stack-link.sh --url)" = "http://127.0.0.1:$web/?link=stub-link-token" ] && [ "$(scripts/local-stack-link.sh)" = "stub-link-token" ]; then
   pass "local-stack-link.sh prints the URL with --url and the token alone without"
 else fail "local-stack-link.sh output"; fi
-if [ "$(env -u MICOLD_LOCAL_DIR scripts/local-stack-link.sh)" = "stub-link-token" ]; then pass "local-stack-link.sh finds the running stack's directory"; else fail "local-stack-link.sh without MICOLD_LOCAL_DIR"; fi
+# The printed "another link" command names this stack's own store, binary and port, so it works with no other env.
+again="$(sed -n 's/.*another link  //p' "$tmp/out" | head -n 1)"
+if [ -n "$again" ] && [ "$(env -u MICOLD_LOCAL_MODE -u MICOLD_LOCAL_DIR -u MICOLD_LOCAL_DAEMON_BIN -u MICOLD_LOCAL_WEB_PORT bash -c "$again")" = "http://127.0.0.1:$web/?link=stub-link-token" ]; then
+  pass "the printed another-link command prints a URL for this stack"
+else fail "another link: ${again:-not printed}"; fi
 if grep -q -- "--config $tmp/data/daemon.toml" "$tmp/log" && grep -q "enabled = true" "$tmp/data/daemon.toml"; then
   pass "the daemon is configured to dial the orchestrator"
 else fail "daemon not configured to dial"; fi

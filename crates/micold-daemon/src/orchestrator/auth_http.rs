@@ -356,6 +356,11 @@ impl AuthHttp {
                     .header("origin")
                     .is_some_and(|origin| self.allow.allows(Some(origin), false));
                 if !origin_ok {
+                    tracing::warn!(
+                        origin = head.header("origin").unwrap_or("<none>"),
+                        path = route.path,
+                        "auth call refused: the page's Origin is not on the allow-list"
+                    );
                     return Reply::error(403, "refused");
                 }
                 let Some(cookie) = head.cookie(COOKIE).map(str::to_owned) else {
@@ -730,7 +735,14 @@ impl AuthHttp {
                 tracing::warn!(error = %e, "local link redemption failed: the store is unavailable");
                 Reply::error(503, "unavailable")
             }
-            Err(_) => refused(),
+            Err(_) => {
+                // Logged so an operator sees why a local sign-in failed (#2270); the token is not.
+                tracing::warn!(
+                    "local access link refused: unknown, already used or expired; \
+                     make a new one with `mise run local-stack-link`"
+                );
+                refused()
+            }
         }
     }
 

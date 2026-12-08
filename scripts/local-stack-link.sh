@@ -8,9 +8,9 @@
 # against the pod's own store (Postgres, named by --config).
 #   MICOLD_LOCAL_CONTEXT (kind-micold-local)  MICOLD_LOCAL_NAMESPACE (micold)  MICOLD_LOCAL_RELEASE (micold)
 # Process mode (MICOLD_LOCAL_MODE=process): runs the daemon binary against the running stack's store.
-#   MICOLD_LOCAL_DIR (the stack's data directory; default: the one the running stack recorded in
-#   $TMPDIR/micold-local.current)  MICOLD_LOCAL_DAEMON_BIN (default: the shared target dir's debug build)
-#   MICOLD_LOCAL_WEB_PORT (8731), for --url
+#   MICOLD_LOCAL_DIR (the stack's data directory, required)  MICOLD_LOCAL_DAEMON_BIN (default: the
+#   shared target dir's debug build)  MICOLD_LOCAL_WEB_PORT (8731), for --url. The process stack
+#   prints this command with all three filled in for itself ("another link").
 
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -20,8 +20,7 @@ web_port="${MICOLD_LOCAL_WEB_PORT:-8731}"
 
 if [ "${MICOLD_LOCAL_MODE:-kind}" = process ]; then
   dir="${MICOLD_LOCAL_DIR:-}"
-  [ -n "$dir" ] || dir="$(cat "${TMPDIR:-/tmp}/micold-local.current" 2>/dev/null || true)"
-  [ -n "$dir" ] && [ -d "$dir/orchestrator" ] || { echo "local-stack-link: no running process-mode stack found; set MICOLD_LOCAL_DIR to its data directory" >&2; exit 1; }
+  [ -n "$dir" ] && [ -d "$dir/orchestrator" ] || { echo "local-stack-link: set MICOLD_LOCAL_DIR to the process stack's data directory (the stack prints the whole command as \"another link\")" >&2; exit 1; }
   daemon="${MICOLD_LOCAL_DAEMON_BIN:-$("$ROOT/scripts/build-lock.sh" --print-target-dir)/debug/micold-daemon}"
   token="$("$daemon" orchestrator auth local-link --data-dir "$dir/orchestrator")"
 else
