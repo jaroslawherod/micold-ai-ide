@@ -3627,7 +3627,10 @@ impl DaemonState {
     pub fn go_stateless(&self, data_dir: &Path) {
         self.lock().catalog.stop_persisting();
         let removed = crate::stateless::retire(data_dir);
-        tracing::info!(removed, "the daemon is stateless: the orchestrator owns the projects");
+        tracing::info!(
+            removed,
+            "the daemon is stateless: the orchestrator owns the projects"
+        );
     }
 
     /// A stateless daemon lists no project after a restart, so a work order's project is adopted in
@@ -3638,7 +3641,12 @@ impl DaemonState {
         if self.lock().catalog.persists() || !project.join(".git").exists() {
             return;
         }
-        if self.catalog_snapshot().projects.iter().any(|p| p.path == project) {
+        if self
+            .catalog_snapshot()
+            .projects
+            .iter()
+            .any(|p| p.path == project)
+        {
             return;
         }
         if let Err(err) = self.add_project(project) {

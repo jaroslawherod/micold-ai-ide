@@ -127,7 +127,10 @@ mod tests {
         let repo = tempfile::tempdir().unwrap();
         std::fs::create_dir(repo.path().join(".git")).unwrap();
         state.add_project(repo.path()).unwrap();
-        assert!(data.path().join("projects.json").exists(), "local mode writes it");
+        assert!(
+            data.path().join("projects.json").exists(),
+            "local mode writes it"
+        );
         state.go_stateless(data.path());
         let other = tempfile::tempdir().unwrap();
         std::fs::create_dir(other.path().join(".git")).unwrap();

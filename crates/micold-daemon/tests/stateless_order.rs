@@ -109,7 +109,11 @@ async fn a_stateless_daemon_serves_an_order_for_a_project_it_does_not_list() {
         } => {}
         other => panic!("the order was not served: {other:?}"),
     }
-    assert_eq!(state.catalog_snapshot().projects.len(), 1, "adopted in memory");
+    assert_eq!(
+        state.catalog_snapshot().projects.len(),
+        1,
+        "adopted in memory"
+    );
 }
 
 /// An order for a path that is no git repository is refused and adopts nothing.
@@ -135,7 +139,9 @@ async fn local_mode_keeps_its_catalog_and_adopts_nothing_from_an_order() {
     let store = tempfile::tempdir().unwrap();
     let state = Arc::new(DaemonState::new(Catalog::load(
         Box::new(FakeProjectStore::loaded(Workspace::default())),
-        Box::new(JsonFileSettingsStore::at(store.path().join("settings.json"))),
+        Box::new(JsonFileSettingsStore::at(
+            store.path().join("settings.json"),
+        )),
     )));
     assert!(matches!(
         order_worktree(&state, project.path()).await,

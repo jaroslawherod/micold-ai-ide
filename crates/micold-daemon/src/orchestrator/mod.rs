@@ -51,6 +51,7 @@ pub mod query;
 mod review_relay;
 mod save;
 pub mod setup;
+pub mod task_book;
 pub mod terminal;
 pub mod tokens;
 pub mod transcript;
