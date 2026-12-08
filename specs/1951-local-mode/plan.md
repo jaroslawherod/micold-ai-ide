@@ -39,9 +39,9 @@ user unit. Storage is the default SQLite store (#1948).
 **Storage**: SQLite in the orchestrator's data directory through #1948's store traits; one new
 migration `0012_local_binding.sql` (SQLite and Postgres, kept in step)
 
-**Testing**: `cargo test` (unit in `auth_http.rs`, `config.rs`, new `local.rs`/`web.rs`;
+**Testing**: `cargo test` (unit in `auth_http.rs`, `config.rs`, new `local.rs`/`web.rs`, the store suite `tests/orchestrator/store_suite.rs`;
 integration in `crates/micold-daemon/tests/orchestrator/`), Playwright on Chromium, Firefox and
-WebKit (`mise run client-e2e-stack`), `scripts/tests/*.test.sh` for the unit file
+WebKit (`mise run client-e2e-stack`); the unit file in `local.rs` tests with a fake `systemctl`
 
 **Target Platform**: Linux (systemd user manager for the unit; the rest is portable)
 
@@ -94,10 +94,10 @@ specs/1951-local-mode/
 crates/micold-daemon/src/orchestrator/
 ├── config.rs        --serve-web, --web-dir; default 127.0.0.1:8737; loopback/database checks; own origin
 ├── web.rs           NEW: static bundle + SPA fallback on the client API listener
-├── local.rs         NEW: link at start (TTY only), control frames link/reset, `local` CLI, unit install
+├── local.rs         NEW: `LocalAccess` (link issue, reset), `local` CLI, unit install
 ├── auth_http.rs     /auth/local returns a binding, audits typed refusals; /auth/refresh checks binding
 ├── authn.rs         authenticate refuses tokens issued before sessions_valid_after
-├── link.rs          serve_connection takes the peer uid; LocalControl dispatch
+├── link.rs          serve_connection takes the peer uid; LocalControl dispatch to LocalAccess
 ├── ws.rs            route non-/api, non-/auth GETs to web.rs in local mode; coalesced refusal audit
 └── mod.rs           start-up: discard pending links, bind, print link or hint; peer uid at accept
 crates/micold-core/src/
@@ -142,14 +142,14 @@ orchestrator modules; everything else is an extension of #1733's code paths, not
 | FR-005 | integration: own origin accepted, foreign refused, no `--allow-origin` | `tests/orchestrator/local_mode.rs` |
 | FR-008 | integration: child process with a pty vs a pipe; output has link vs hint only | `tests/orchestrator/local_mode.rs` |
 | FR-009, SC-004 | integration: grep captured logs, audit rows and DB for the secrets | `tests/orchestrator/local_mode.rs` |
-| FR-010, SC-003 | core unit (supersede, typed reasons, concurrent redeem) + SQL store tests | `signin.rs`, `db/auth.rs` tests |
+| FR-010, SC-003 | core unit (supersede, typed reasons, concurrent redeem) + SQL store tests | `signin.rs`, `tests/orchestrator/store_suite.rs` |
 | FR-011 | integration over the Unix socket: link, reset, refused without local mode, CLI exit 1 with no orchestrator | `tests/orchestrator/local_mode.rs` |
 | FR-012 | existing #1733 tests + binding in the 200 body | `auth_http.rs` tests |
 | FR-013, SC-002 | `auth_http.rs` unit (bound, unbound, wrong binding) + integration replay from another port | `auth_http.rs`, `tests/orchestrator/local_mode.rs` |
 | FR-014, FR-015, SC-006, SC-007 | integration: reset closes within 5 s, old access token refused, restart keeps a session | `tests/orchestrator/ws_auth.rs` |
 | FR-016 | unit: coalescer by reason and minute; integration audit rows | coalescer tests, `local_mode.rs` |
 | FR-017, SC-005 | client unit (URL from location, binding storage) + Playwright on Chromium, Firefox, WebKit against `--serve-web` | `packages/protocol` tests, `apps/client/e2e` (`mise run client-e2e-stack`) |
-| FR-018 | script/integration test with a fake `systemctl` on `PATH` and a temp `XDG_CONFIG_HOME` | `local.rs` tests |
+| FR-018 | unit test with a fake `systemctl` on `PATH` and a temp `XDG_CONFIG_HOME` | `local.rs` tests |
 | FR-019, FR-020 | docs check in the gate | `docs/daemon.md`, `docs/user-guide/local-mode.md` |
 | SC-001 | quickstart steps 1-2 (manual) | quickstart.md |
 
