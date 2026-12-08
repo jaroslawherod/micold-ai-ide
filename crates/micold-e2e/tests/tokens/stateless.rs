@@ -119,6 +119,9 @@ fn a_daemon_killed_with_a_running_task_lists_it_and_restart_hands_a_fresh_token(
     );
 
     let task = listed[0]["task"].as_str().expect("a task id");
+    // A fresh connection: the first sat idle through the restart, and the orchestrator closes a
+    // client idle for `ws::IDLE` (40 s), which a restart in kubelet's back-off outlasts.
+    let mut ws = api.connect();
     let restarted = api.check(
         ws.ask(json!({"type":"restart_task","daemon":daemon,"task":task}))
             .expect("restart_task"),
