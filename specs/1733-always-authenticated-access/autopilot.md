@@ -20,7 +20,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2262 | Design | merged | 0b1bd121c |
 | #2265 | M1 | merged | 26d0780f8 |
 | #2267 | M2 | merged | d36a0c85b |
-| #PR3 | M3 | open (draft) | – |
+| #2268 | M3 | open (draft) | – |
 
 ## Milestones
 
@@ -28,7 +28,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|---|---|
 | M1 | T001–T018, T046–T048a | full | sockets need a token; local access link; refresh | #2265 | merged 26d0780f8 |
 | M2 | T019–T028, T048b, T049 | full | provider sign-in, invites, bootstrap | #2267 | merged d36a0c85b |
-| M3 | T029–T035 | full | web client sign-in | #PR3 | PR open |
+| M3 | T029–T035 | full | web client sign-in | #2268 | PR open |
 | M4 | T036–T045 | full | operations, config check, secret scan | #… | pending |
 
 ## Decisions
