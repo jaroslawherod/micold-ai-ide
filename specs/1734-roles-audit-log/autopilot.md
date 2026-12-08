@@ -51,6 +51,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Plan | 2 | fix diff | 8d907c08:81a9d70e | same | CHANGES: 2 MAJOR (spec FR-009 reworded + clarification; upstream detail loss recorded as accepted, tasks to update #2126 tests/docs), 3 MINOR fixed; prose/artifact fixes, no round 3 needed |
 | Tasks | 1 | tasks.md | 34a60e5cea41b91b47d436fddbca6d0a5f44b198 | 06a5e64d:c5af68d1 | CHANGES: 4 MAJOR (actor test, inner unit tests, D7 wiring test, ws_roles row), fixed |
 | Tasks | 2 | fix diff | 34a60e5cea41b91b47d436fddbca6d0a5f44b198 | 06a5e64d:c5af68d1 | CLEAN |
+| Design | 1 | 2289 | 08d8fc6a1d385aa1ed461e8dbb8cf1ccf49f190d | 06a5e64d:c5af68d1 | CLEAN (tasks round 2 CLEAN at 34a60e5; only ledger commits since; spec/plan rounds recorded above) |
 
 ## Declined review findings
 
