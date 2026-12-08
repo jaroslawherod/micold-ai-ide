@@ -2576,6 +2576,7 @@ where
                 req,
                 project,
                 search,
+                jira,
             } => {
                 if state.project_repo(&project).is_none() {
                     reject_non_repo(state, id, req, &project);
@@ -2583,6 +2584,19 @@ where
                 }
                 let state = Arc::clone(state);
                 tokio::spawn(async move {
+                    // The registry's settings first: the read needs no earlier order to carry them.
+                    if let Some(jira) = jira {
+                        let (applying, path) = (Arc::clone(&state), project.clone());
+                        let applied = tokio::task::spawn_blocking(move || {
+                            applying.apply_project_jira(&path, &jira)
+                        })
+                        .await
+                        .unwrap_or_else(|e| Err(e.to_string()));
+                        if let Err(message) = applied {
+                            send_refusable_answer(&state, id, req, Err(("jira_failed", message)));
+                            return;
+                        }
+                    }
                     let answer = crate::jira_reads::ticket_list(&state, project, search)
                         .await
                         .map_err(|r| (r.code, r.message));

@@ -2162,11 +2162,23 @@ impl InProcess {
         project: &str,
         search: Option<&str>,
     ) -> Result<TicketListing, ApiError> {
-        let (mut conversation, path) = self.project(daemon, project).await?;
+        let (mut conversation, catalog) = self.welcome(daemon).await?;
+        let found = find_project(&catalog, project)?;
+        let (path, identity) = (found.path.clone(), found.identity.clone());
+        // The registry owns the project's Jira settings and a read must not wait for a work order
+        // to carry them: the list goes with them (a registry-less orchestrator sends none).
+        let jira = match self.tokens.clone() {
+            Some(tokens) => tokio::task::spawn_blocking(move || tokens.project_jira(&identity))
+                .await
+                .map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))?
+                .map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))?,
+            None => None,
+        };
         let list = ClientMsg::TicketList {
             req: REQ,
             project: path,
             search: search.map(str::to_owned),
+            jira,
         };
         let OperationResult::Tickets {
             tickets,

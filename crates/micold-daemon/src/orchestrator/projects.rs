@@ -58,6 +58,14 @@ impl TokenService {
             .collect())
     }
 
+    /// The Jira settings the registry holds for project `identity`; `None` when it holds none.
+    pub fn project_jira(
+        &self,
+        identity: &ProjectIdentity,
+    ) -> Result<Option<micold_core::project_registry::ProjectJira>, TokenFailure> {
+        Ok(self.entry_and_choice(identity)?.0.jira)
+    }
+
     /// The work order for `request` on project `identity` (#2126 M5a, FR-007, FR-019): built from
     /// its registry row, or from the identity alone when the registry has none, with the token
     /// the project would use (FR-006). An ambiguous choice builds no order.
