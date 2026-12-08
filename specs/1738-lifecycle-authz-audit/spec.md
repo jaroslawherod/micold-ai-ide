@@ -45,8 +45,8 @@ each command is relayed as before.
    no session starts.
 3. **Given** a viewer and a running session, **When** they stop it, **Then** it is refused as not
    permitted and the session keeps running.
-4. **Given** an operator or an owner, **When** they create a worktree, start a session or stop a
-   session, **Then** the command is relayed to the daemon as today.
+4. **Given** an operator or an owner, **When** they create a worktree, start a session, restart a
+   task or stop a session, **Then** the command is relayed to the daemon as today.
 5. **Given** a viewer whose refusal reaches the web client, **When** the client shows it, **Then**
    the user sees the existing "not permitted" message (no client change needed).
 6. **Given** a viewer and a task its daemon's restart interrupted, **When** they restart the task,
@@ -79,6 +79,7 @@ the outcome. As a viewer, try one; the log holds one entry with the outcome "ref
    the action "stop session", the daemon and the session, and the outcome "ok".
 4. **Given** a viewer, **When** a lifecycle command is refused for their role, **Then** one audit
    entry records it with the outcome "refused".
+   An operator's command to a daemon they may not see is likewise recorded as "refused".
 5. **Given** an operator, **When** the daemon fails the command (offline, unknown project, git
    error), **Then** one audit entry records it with the outcome "failed" and no entry says "ok".
 6. **Given** a session started with an initial prompt, **When** its audit entry is written,
