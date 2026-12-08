@@ -72,3 +72,24 @@ defaults and every `ci/*.yaml`, then `scripts/tests/chart-conformance.test.sh`. 
 `kubeconform`; `scripts/install-kube-tools.sh helm kubeconform` installs the pinned versions.
 `scripts/chart-check.sh --image` builds `Dockerfile.orchestrator` and runs it as UID 65532 on a
 read-only root. CI runs both in the `kube-chart` job.
+
+## Released images
+
+Each release publishes `ghcr.io/jaroslawherod/micold-orchestrator` and `ghcr.io/jaroslawherod/micold-web`
+as one multi-architecture (amd64 and arm64) reference per version, `:<version>`, built by the
+`orchestrator-image`, `web-image` and `chart-images-manifest` jobs of `.github/workflows/release.yml`.
+The release is not published when any of them fails. Both images run as UID 65532 on a read-only
+root. The index of each is signed keyless with cosign; verify it against the workflow identity:
+
+```sh
+cosign verify ghcr.io/jaroslawherod/micold-orchestrator:<version> \
+  --certificate-identity-regexp '^https://github\.com/jaroslawherod/micold-ai-ide/\.github/workflows/release\.yml@' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+Run the same with `micold-web` for the web image.
+
+`appVersion` in `Chart.yaml` is the release version: release-please rewrites the line annotated
+`# x-release-please-version` in the release PR, so an empty `image.tag` pulls an image that exists.
+`scripts/tests/chart-conformance.test.sh` fails when `appVersion` differs from
+`.release-please-manifest.json`. The chart's own `version` stays hand-bumped.

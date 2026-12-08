@@ -14,6 +14,20 @@ set -uo pipefail
 ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
 CHART="${CHART:-$ROOT/deploy/helm/micold}"
 
+# FR-002 (#1740, US1-3): the chart's appVersion is the release version, so an empty image.tag pulls an
+# image that exists. release-please rewrites the annotated line; this needs no helm, so it runs first.
+release_version="$(sed -n 's/^ *"\.": *"\([^"]*\)".*/\1/p' "$ROOT/.release-please-manifest.json")"
+app_version="$(sed -n 's/^appVersion: *"\([^"]*\)".*/\1/p' "$CHART/Chart.yaml")"
+if [ -z "$release_version" ] || [ "$app_version" != "$release_version" ]; then
+  echo "FAIL  appVersion '$app_version' in $CHART/Chart.yaml differs from the release version '$release_version' (.release-please-manifest.json)" >&2
+  exit 1
+fi
+if ! grep -q '^appVersion: .*# x-release-please-version$' "$CHART/Chart.yaml"; then
+  echo "FAIL  appVersion in $CHART/Chart.yaml lacks the '# x-release-please-version' annotation, so release-please would not bump it" >&2
+  exit 1
+fi
+echo "ok    appVersion $app_version equals the release version"
+
 if ! command -v helm >/dev/null 2>&1; then
   if [ "${MICOLD_CHART_REQUIRED:-}" = 1 ]; then
     echo "chart-conformance: helm is not on PATH and MICOLD_CHART_REQUIRED=1" >&2
