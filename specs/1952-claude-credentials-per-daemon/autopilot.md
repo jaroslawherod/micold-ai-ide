@@ -23,8 +23,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T010 | full | Provider routes (Bedrock/Vertex/Foundry) and docs | #… | pending |
-| M2 | T011–T015 | full | Claude state report on daemon and wire | #… | pending |
+| M1 | T001–T010, T008a | full | Provider routes (Bedrock/Vertex/Foundry) and docs | #… | pending |
+| M2 | T011–T015, T014a, T015a | full | Claude state report on daemon and wire | #… | pending |
 | M3 | T016–T019 | full | Claude state in the web client | #… | pending |
 
 ## Decisions
@@ -45,6 +45,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | plan | 2 | diff | c36d8e74a554aebe28dd9cef4c88ab6f27042986 | 2f7e3dddff30b99a92ef3672c588f49699758b3e:ac9268090212710c1a20ab71a9c5553ba608edc2 | CLEAN |
 
 ## Declined review findings
+
+Tasks R1 (opus): 2 MAJOR + 3 MINOR all fixed (test-first split tasks, T011 scope, file paths); no round 2 run (effort low, structural fixes checked by author).
 
 None (plan round 1: 3 MAJOR + 2 MINOR all fixed; round 2 CLEAN; one optional MINOR left).
 
