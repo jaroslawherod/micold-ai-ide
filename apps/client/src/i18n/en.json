@@ -162,6 +162,7 @@
   "transcript.expand": "Show details",
   "transcript.collapse": "Hide details",
   "transcript.rawEvents": "Raw events",
+  "transcript.jump": "Jump to latest",
   "transcript.earlier": "Show earlier entries ({count, plural, one {# older entry} other {# older entries}})",
   "composer.label": "Prompt",
   "composer.placeholder": "Write a prompt.",
