@@ -51,7 +51,8 @@ else goes through you.
 
 1. Split the goal into units with a project, an issue or a one-line goal, and a depth. Write the rows.
 2. Cap concurrency at 3 live children unless the user says otherwise; run
-   `scripts/autopilot/supervisor.sh gate` before each start (`FAIL`: stop starting, report why).
+   `scripts/autopilot/supervisor.sh gate --cap <cap> --running <live children in the ledger>` before
+   each start (`FAIL`: stop starting, report why). It needs both flags: there is no supervisor ledger.
 3. `create_worktree` (`github_issue: <n>` for an issue, otherwise `type`, `ticket`, `name`), then
    `create_session` with the child prompt: the work (`/speckit-autopilot #<n> supervised` for an
    issue), then this block verbatim, filled in:
