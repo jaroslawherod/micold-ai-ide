@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1733
 - **Worktree branch**: claude/project-thread-b73l5q
 - **Started**: 2026-12-07
-- **Phase**: M1 reviews done, gate and PR (CI red fix: real-stack web e2e: the route guard kept `?link=` inside `returnTo`, so sign-in never redeemed it; now passed through as its own parameter)
-- **Next step**: wait for CI and merge #2265, then M2
+- **Phase**: M1 merged (#2265, squash 26d0780f8)
+- **Next step**: Milestone M2 (T019–T028, T048b, T049) in a fresh thread
 
 ## Pull requests
 
@@ -24,7 +24,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T018, T046–T048a | full | sockets need a token; local access link; refresh | #2265 | PR open |
+| M1 | T001–T018, T046–T048a | full | sockets need a token; local access link; refresh | #2265 | merged 26d0780f8 |
 | M2 | T019–T028, T048b, T049 | full | provider sign-in, invites, bootstrap | #… | pending |
 | M3 | T029–T035 | full | web client sign-in | #… | pending |
 | M4 | T036–T045 | full | operations, config check, secret scan | #… | pending |
@@ -59,7 +59,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-None.
+M1 merged 2026-12-08 as 26d0780f8 (PR #2265). CI on M1 caught three real gaps, all fixed in it: the kind local stack had no way to get a token (scripts/local-stack-link.sh, local-stack-signin.mjs, probes send the auth frame, the kind stack prints a ?link= URL); the route guard buried ?link= inside returnTo; WebKit drops Secure cookies on http://127.0.0.1, so the refresh cookie omits Secure only for loopback + no provider + plain http (D-M1-cookie, D-M1-cookie-scope). M2 must keep providers populated so a provider release keeps Secure. jaro approved squash-merge on green for every #1733 PR (design, M1-M4, close). Cloud: mise, cargo-nextest, ssh-keygen, kind and Postgres missing; units cannot dispatch reviewers (no Agent tool) so the orchestrator runs reviews A/B scoped rounds. Next: dispatch the M2 unit from this ledger.
 
 ## Open escalation
 
