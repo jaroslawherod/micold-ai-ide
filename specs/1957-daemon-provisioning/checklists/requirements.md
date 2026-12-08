@@ -6,7 +6,7 @@
 
 ## Content Quality
 
-- [x] No implementation details beyond the named contract the issue mandates (the provisioner contract and namespaced Role are scope, not design)
+- [x] No implementation details beyond the named contract the issue mandates (the provisioner contract, the namespaced Role and the pod's non-root, read-only-filesystem posture are scope the issue and spec 686 mandate)
 - [x] Focused on user value and business needs
 - [x] Written for non-technical stakeholders where the topic allows
 - [x] All mandatory sections completed

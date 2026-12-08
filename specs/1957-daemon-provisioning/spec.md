@@ -57,7 +57,10 @@ the owner's API, start it, and observe it online in the daemon list; no other st
    container or process created in that attempt is left behind.
 4. **Given** a stopped provisioned daemon, **When** the owner edits its settings and saves, **Then**
    the new settings are stored and applied on the next start, not to a running one.
-5. **Given** a non-owner user (member or viewer), **When** they try to add, start, stop or remove a
+5. **Given** a running provisioned daemon whose version differs from the orchestrator's, **When** the
+   owner tries to start a session on it, **Then** it is refused naming both versions, and the daemon's
+   existing sessions keep running.
+6. **Given** a non-owner user (member or viewer), **When** they try to add, start, stop or remove a
    provisioned daemon, **Then** the orchestrator refuses with a permission error and nothing changes.
 
 ---
@@ -147,7 +150,8 @@ the lifecycle actions appear only on the provisioned one.
   on its host, in-cluster with the pod provisioner off), that kind is not offered, and an API request
   for it is refused with the reason.
 - **Version mismatch**: after an orchestrator upgrade, a running provisioned daemon of an older version
-  keeps running and shows both versions; Replace is offered only when it has no sessions.
+  keeps running and shows both versions; no new session starts on it, its running sessions are not ended,
+  and Replace is offered only when it has no sessions.
 - **Stop during start**: a stop issued while a start runs cancels the start and leaves no half-started
   container, process or pod.
 - **Duplicate name**: an add whose name is already in use is refused, naming the existing daemon.
@@ -194,7 +198,7 @@ the lifecycle actions appear only on the provisioned one.
   version, with each step bounded in time.
 - **FR-007a**: A provisioned daemon that is running or re-linking with a version different from the
   orchestrator-supported one MUST be shown with both versions and an explanation, and MUST be
-  replaceable by the owner only when it runs no sessions (feature 489 FR-011).
+  replaceable by the owner only when it runs no sessions (feature 489 FR-011). The orchestrator MUST NOT start new sessions on a mismatched daemon and MUST NOT end its running sessions to resolve the mismatch.
 - **FR-008**: Progress (current step, copy percentage, install output) MUST be visible in the web
   client while a start runs, and the current state MUST be readable after a page reload.
 - **FR-009**: A failed start MUST report the failed step, its cause and the elapsed time, and MUST NOT
@@ -240,7 +244,7 @@ the lifecycle actions appear only on the provisioned one.
 
 - **FR-020**: Stop of a container, SSH-host or pod daemon MUST end its running daemon process (or
   pod) and keep its stored worktrees. Remove of an SSH-host daemon MUST delete the daemon build, its
-  state and the authorized key the orchestrator added on the host, and leave the host's own files
+  state and the key line it installed on the host (if the owner authorized the key by hand, the owner is told to revoke it), and leave the host's own files
   and user alone. Remove of any kind MUST delete the target resources the orchestrator created, revoke the
   daemon's certificate and delete its registry record.
 - **FR-021**: Remove MUST succeed in the registry even when the target is unreachable, and then list
@@ -285,7 +289,7 @@ the lifecycle actions appear only on the provisioned one.
 - **SC-005**: Starting any one daemon causes no more than a 10% change in the response time of
   operations on other daemons while it runs.
 - **SC-006**: Every row of the parity matrix's "daemon provisioning" entry has an end-to-end test on the
-  web client, and the retirement issue (#1959) needs no provisioning code left in the client library.
+  web client, and the retirement issue (#1959) needs no client-side provisioning step.
 - **SC-007**: After an orchestrator restart, 100% of daemons that were running re-link without any
   owner action within 60 seconds.
 
