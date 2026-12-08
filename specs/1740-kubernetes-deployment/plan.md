@@ -87,7 +87,7 @@ deploy/helm/micold/
 │   └── _helpers.tpl                     # gate (FR-016), database secret, capability checks
 └── README.md
 deploy/kind/prod.yaml, deploy/kind/policy.yaml
-deploy/examples/daemon-statefulset.yaml, deploy/examples/compose/{compose.yaml,.env.example}
+deploy/examples/daemon-statefulset.yaml (M5), deploy/examples/compose/{compose.yaml,.env.example}
 scripts/e2e-kind-prod.sh, scripts/e2e-kind-policy.sh, scripts/install-kube-tools.sh (pins)
 scripts/tests/chart-{exposure,secrets,policy,defaults}.test.sh, chart-conformance.test.sh (appVersion)
 crates/micold-e2e/tests/gateway.rs, policy.rs
@@ -127,8 +127,8 @@ are shell, matching `scripts/tests/chart-check.test.sh`; cluster tests are Rust 
 | M2 | Link listener config and TLS files, API/link/enroll Services, FR-016 gate, secret files, CA seed, checksum, `orchestrator.podAnnotations`, link certificate duration/renewBefore, grace period (US2 partial, US3) | none |
 | M3 | `HTTPRoute`, `Ingress`, `TLSRoute`, `BackendTrafficPolicy`, two `Certificate`s and the link CA `Issuer` (US2) | M2 |
 | M4 | NetworkPolicies, `ServiceMonitor`, CloudNativePG `Cluster` (US4 render) | M2 |
-| M5 | kind prod job and suites, policy enforcement job, secret scan (US4 behaviour, US5) | M2, M3, M4; #1742 for the pod-delete and metrics checks |
-| M6 | Daemon StatefulSet and compose examples, `daemonExample.caSha256`, renewal restart note, docs (US6) | M2, M5 for verified steps |
+| M5 | kind prod job and suites, daemon StatefulSet example (the suite applies it), policy enforcement job, secret scan (US4 behaviour, US5) | M2, M3, M4; #1742 for the pod-delete and metrics checks |
+| M6 | Compose example and its CI step, docs: install, backup, upgrade, `daemonExample.caSha256` and renewal restart notes (US6) | M2, M5 for verified steps |
 
 M1 is independent of the chart; M2 to M4 touch `deployment.yaml`, `values.yaml`, the schema and
 `_helpers.tpl` in common, so they merge in order.
