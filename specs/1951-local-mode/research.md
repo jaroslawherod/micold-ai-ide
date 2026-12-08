@@ -36,10 +36,11 @@
   reply `{"url": "http://<addr>/?link=<token>"}`; the CLI prints the URL alone on stdout.
 - `reset`: set the owner's `sessions_valid_after` to now, `revoke_refresh_for(owner)`, publish
   `AuthEvent::Removed(owner)` (closes every socket at once, SC-007), audit `local_reset`.
-  `TokenAuthenticator::authenticate` (`authn.rs`) refuses an access token whose `iat` is before the
+  `TokenAuthenticator::authenticate` (`authn.rs`) refuses an access token whose `iat` is at or before the
   user's `sessions_valid_after`, so a token issued before the reset cannot reopen `/api/ws` during
-  its remaining 15 minutes (FR-011 b, FR-014). The `iat` claim is added to the access token if
-  `tokens.rs` does not already issue it.
+  its remaining 15 minutes (FR-011 b, FR-014). Access tokens already carry `iat` in whole seconds
+  (`crates/micold-core/src/orchestrator/token.rs`); a token issued in the reset's own second is
+  refused too, so a sign-in right after a reset may need a second attempt a second later.
 - **Alternatives**: a new HTTP route on the API listener (reachable by every local user; rejected);
   offline store writes plus polling (misses the 5 s bound); removing the owner on reset (loses the
   owner's identity links and audit attribution; rejected); a token deny-list of every issued access
