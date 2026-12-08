@@ -43,6 +43,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Spec | 1 | spec.md | b7a7f81b6677452b108c125e0d2a6a1a48823227 | 1431f67753d48c1ea7632af18bde2428e371682f:b7a7f81b6677452b108c125e0d2a6a1a48823227 | CHANGES: 3 MAJOR, fixed |
 | Spec | 2 | fix diff | b7a7f81b6677452b108c125e0d2a6a1a48823227 | same | CLEAN (2 MINOR fixed, prose only) |
 | plan | 2 | diff | c36d8e74a554aebe28dd9cef4c88ab6f27042986 | 2f7e3dddff30b99a92ef3672c588f49699758b3e:ac9268090212710c1a20ab71a9c5553ba608edc2 | CLEAN |
+| tasks | 2 | design | a9990d993de968599d4180b589e06ff4294de859 | 0ecd89b2197ecd5bef8456ab1bc08e811e41331c:5c7cfe5137c21d903bd129b533f9a6153575b684 | MINOR-ONLY (R1 2 MAJOR fixed; R2 1 MAJOR+2 MINOR fixed, author-checked) |
 
 ## Declined review findings
 
