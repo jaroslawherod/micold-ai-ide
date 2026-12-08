@@ -32,6 +32,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | Review | Round | Scope | Head | Snapshot | Verdict |
 |---|---|---|---|---|---|
+| Spec | 1 | spec.md | 854594ae4876903831fb302a672b842d3335da8d | 1d15911ff1f81a05e67b40e457211dd8ace86953:854594ae4876903831fb302a672b842d3335da8d | CHANGES: 3 MAJOR (all fixed) |
+| Spec | 2 | fix diff | see commit | 4916af92b47cdfcadf697c179c447a12c0903d69:854594ae4876903831fb302a672b842d3335da8d | CHANGES: 1 MAJOR (FR-007a scope claim; fixed, wording only, checked against finding) |
 
 ## Declined review findings
 

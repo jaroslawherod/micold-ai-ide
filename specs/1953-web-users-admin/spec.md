@@ -11,7 +11,7 @@
 ## Already built (out of scope)
 
 - Enrollment-token create, list and revoke (`EnrollmentTokens.tsx`) and the daemon list with certificate state and revoke (`DaemonConnections.tsx`), from #1729, #2061 and #2198.
-- Socket operations `invite_create`, `user_set_role`, `user_remove`, `identity_unlink`, their `RealOrchestratorApi` methods (`createInvite`, `setUserRole`, `removeUser`, `unlinkIdentity`) and the audited store operations in `crates/micold-core/src/orchestrator/users.rs`. No screen calls them yet.
+- Socket operations `invite_create`, `user_set_role`, `user_remove`, `identity_unlink` (owner only today), their `RealOrchestratorApi` methods (`createInvite`, `setUserRole`, `removeUser`, `unlinkIdentity`) and the audited store operations in `crates/micold-core/src/orchestrator/users.rs`. No screen calls them yet.
 - The HTTP `/auth/link/start` route that starts linking a second provider while signed in.
 
 What is missing: the **read** side (who the users are, their identities, open invites, the audit trail, the signed-in browsers), the "sign one browser out" operation, the Claude Code sign-in state on a daemon, and every screen.
@@ -66,6 +66,7 @@ A signed-in user links a second provider (GitHub or Google) to their own account
 1. **Given** a signed-in user, **When** they choose "Link Google", **Then** they go through the provider and return with the identity listed on their account.
 2. **Given** an identity already linked to another active user, **When** linking, **Then** the screen shows it is owned by another account and links nothing.
 3. **Given** a user with one identity, **When** they unlink it, **Then** it is refused `last_identity`.
+4. **Given** an operator or viewer with two identities, **When** they unlink one of their own, **Then** it is unlinked; **When** they try an identity not on their own account, **Then** it is refused `unknown_identity`.
 
 ---
 
@@ -88,7 +89,7 @@ An owner reads the append-only audit trail, newest first, with time, actor (show
 
 ### User Story 5 - Signed-in browsers (Priority: P2)
 
-An owner sees which browsers are signed in (per user: when each sign-in began, last used, expires, the current one marked) and signs one out, which revokes that sign-in chain and closes its sockets. Any user sees and signs out their own browsers.
+An owner sees which browsers are signed in (per user: when each sign-in began, last rotated, expires, the current one marked) and signs one out, which revokes that sign-in chain and closes its sockets. Any user sees and signs out their own browsers.
 
 **Why this priority**: A lost laptop must be cut off without removing the user.
 
@@ -105,7 +106,7 @@ An owner sees which browsers are signed in (per user: when each sign-in began, l
 
 ### User Story 6 - Daemon Claude Code sign-in state (Priority: P3)
 
-The daemons list shows, beside certificate state, whether Claude Code on each daemon is signed in, not signed in, or unknown (daemon offline or too old to say). Micold never collects Claude credentials (FR-043).
+The daemons list shows, beside certificate state, whether Claude Code on each daemon is signed in, not signed in, using a configured API key or provider credential, or unknown (daemon offline or too old to say). Micold never collects Claude credentials (FR-043).
 
 **Why this priority**: FR-043 requires it, but the daemon-side state may need a small new report; lowest user risk.
 
@@ -113,9 +114,10 @@ The daemons list shows, beside certificate state, whether Claude Code on each da
 
 **Acceptance Scenarios**:
 
-1. **Given** a connected daemon whose Claude Code is signed in, **Then** the row shows "Claude: signed in".
-2. **Given** one whose CLI answered not signed in, **Then** the row shows "Claude: not signed in" with the sign-in done on that daemon.
-3. **Given** an offline or older daemon, **Then** the row shows "Claude: unknown".
+1. **Given** a connected daemon whose Claude Code is signed in, **When** the owner opens the daemons list, **Then** the row shows "Claude: signed in".
+2. **Given** one whose CLI answered not signed in, **When** the owner opens the list, **Then** the row shows "Claude: not signed in" with the sign-in done on that daemon.
+3. **Given** an offline or older daemon, **When** the owner opens the list, **Then** the row shows "Claude: unknown".
+4. **Given** a daemon configured with an API key or cloud-provider credential, **When** the owner opens the list, **Then** the row shows "Claude: API key / provider credential" and never the credential.
 
 ### Edge Cases
 
@@ -126,6 +128,7 @@ The daemons list shows, beside certificate state, whether Claude Code on each da
 - The owner signs out their own current browser: the app returns to the sign-in screen.
 - An invite token must not appear in a list reply, a log line, or the audit trail; emails in the audit are not shown (the trail records "addressed" only).
 - Narrow screens (below 600 px): lists stack as cards; dialogs fit the viewport (FR-035). Clipboard copy may be unavailable (non-secure context or a browser refusing): show the link selected for manual copy.
+- Linking an identity and signing out the current browser behave the same on Chromium, Firefox and Safari, including a provider return that loses session state (for example a cookie dropped on the cross-site return: the user stays signed in, sees the reason, nothing is linked).
 - A daemon too old to report Claude state, or an orchestrator too old for the new reads: the screen shows "not available on this orchestrator" rather than failing.
 - A viewer or operator deep-linking to an owner screen: refused with a not-allowed state, not a crash.
 - Provider return from linking fails or is cancelled: the user stays signed in and sees the reason; nothing is linked.
@@ -141,26 +144,27 @@ The daemons list shows, beside certificate state, whether Claude Code on each da
 - **FR-005**: The web client MUST offer an owner a users screen: list, change role, remove (with a confirmation naming the user), with the last-owner refusal shown in words.
 - **FR-006**: The web client MUST offer an owner an invite form (role, email, lifetime default one week), show the link once with a copy control, and list invites with open, redeemed and expired states.
 - **FR-007**: The web client MUST let a signed-in user link GitHub or Google to their account through the provider, show the result, show linked identities, and unlink one with `last_identity` and ownership refusals in words.
+- **FR-007a**: Any signed-in user MUST be able to unlink their own identities (today `identity_unlink` goes through the owner-only user-operations gate and MUST be widened to the caller's own identity). Unlinking another user's identity is out of scope.
 - **FR-008**: The web client MUST offer an owner the audit log with paging and readable action names, and MUST show actor ids as display names when the user list knows them.
 - **FR-009**: The web client MUST offer a signed-in browsers list with sign-out per entry; signing out the current one MUST return to sign-in.
-- **FR-010**: The daemons list MUST show each daemon's Claude Code sign-in state (signed in, not signed in, unknown) next to its certificate state, and the daemon MUST report it without any Claude credential leaving it.
+- **FR-010**: The daemons list MUST show each daemon's Claude Code sign-in state (signed in, not signed in, configured credential, unknown) next to its certificate state, and the daemon MUST report it without any Claude credential leaving it.
 - **FR-011**: All new screens and navigation entries for owner-only data MUST be hidden from, and refused to, operators and viewers; the orchestrator is the authority and the client hiding is a convenience.
 - **FR-012**: The protocol package MUST type every new request and reply; the mock and real orchestrator clients MUST implement them so the screens are testable without an orchestrator.
 - **FR-013**: Every mutating action here MUST appear in the audit trail with actor and target and without secrets, tokens, emails of invitees, or typed text.
 - **FR-014**: Every new string MUST go through the client's message catalog and every refusal reason MUST map to a sentence, never a raw code.
 - **FR-015**: Role changes, removals and sign-outs MUST take effect as FR-032 of #1722 requires: a removed user's sockets close; a role change applies on the user's next message.
 - **FR-016**: Inviting by GitHub login: [NEEDS CLARIFICATION: the issue says "by GitHub login or Google email", but invites today are addressed by email only and the provider must verify an equal email. Should GitHub-login addressing be added (matching the GitHub account's login at redemption), or is email, verified at either provider, enough?]
-- **FR-017**: The list of signed-in browsers: [NEEDS CLARIFICATION: refresh-token families carry no device label or user agent today. Is "issued / last used / expires" enough to tell browsers apart, or should the sign-in record a browser label (user agent summary) at issue time?]
-- **FR-018**: Claude Code sign-in state source: [NEEDS CLARIFICATION: no daemon report of it exists beyond the agent CLI's `authentication_failed` answer. Is the state inferred from the last session outcome ("not signed in" only after a refusal), or should the daemon actively probe (for example `claude auth status`) on connect and on demand?]
+- **FR-017**: The list of signed-in browsers: [NEEDS CLARIFICATION: refresh-token families carry no device label or user agent today. Is "issued / last rotated / expires" enough to tell browsers apart, or should the sign-in record a browser label (user agent summary) at issue time?]
+- **FR-018**: Claude Code sign-in state source: [NEEDS CLARIFICATION: no daemon report of it exists beyond the agent CLI's `authentication_failed` answer. Does a configured API key or provider credential count as its own state (FR-043 allows it)? Is the state inferred from the last session outcome ("not signed in" only after a refusal), or should the daemon actively probe (for example `claude auth status`) on connect and on demand?]
 
 ### Key Entities
 
 - **User**: person with a role (owner, operator, viewer), display name, one or more identities; soft-removed users are hidden.
 - **Identity**: a provider (GitHub, Google) subject linked to one user, with the email the provider reported.
-- **Invite**: one-time, expiring grant of a role, optionally addressed to an email; token shown once at creation.
+- **Invite**: one-time, expiring grant of a role, addressed to an email in this feature's form (the store allows none; an unaddressed invite, e.g. made by CLI, lists as "any verified identity"); token shown once at creation.
 - **Audit entry**: sequence number, time, actor, action, target, bounded detail; append-only.
-- **Signed-in browser**: one sign-in chain of a user with issued, last used and expiry times.
-- **Claude sign-in state**: per daemon, signed in, not signed in or unknown.
+- **Signed-in browser**: one sign-in chain of a user with issued, last-rotated and expiry times.
+- **Claude sign-in state**: per daemon: signed in, not signed in, configured credential, or unknown.
 
 ## Success Criteria *(mandatory)*
 
