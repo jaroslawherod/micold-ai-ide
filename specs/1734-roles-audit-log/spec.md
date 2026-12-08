@@ -110,7 +110,7 @@ The database role the orchestrator runs as has INSERT and SELECT on `audit_log` 
 **Acceptance Scenarios**:
 
 1. **Given** the schema migrated on Postgres, **When** the orchestrator's role runs UPDATE, DELETE or TRUNCATE on `audit_log`, **Then** each is refused (a permission error where a separate runtime role exists, the trigger's exception otherwise).
-2. **Given** a deployment where the migrating role is the owning role, **When** the grant step cannot revoke from the owner (it owns the table), **Then** the triggers remain the guarantee and the migration states this (see FR-009 and the clarification marker).
+2. **Given** a deployment where the migrating role is the owning role, **When** the grant step cannot revoke from the owner (it owns the table), **Then** the triggers remain the guarantee and the migration states this (see FR-009).
 
 ### Edge Cases
 
@@ -123,6 +123,13 @@ The database role the orchestrator runs as has INSERT and SELECT on `audit_log` 
 - High-frequency terminal input: one entry per terminal open, never per keystroke; a database outage does not freeze an open terminal's input (its opening was audited), and `close_terminal` is exempt from fail-closed so a terminal can always be closed.
 - Typed text containing secrets or very long text: never stored, so no truncation rules are needed.
 - Extremely large audit page requests: the limit is capped server-side.
+
+## Clarifications
+
+### Session 2026-12-08
+
+- Q: Is the trigger guarantee enough when the migrating role owns `audit_log`, or must deployments use a separate runtime role (FR-009)? → A: The triggers are the guarantee; a revoke migration applies only when a separate runtime role is configured, and the trigger fallback is documented. _(agent-resolved: specs/1734-roles-audit-log/spec.md#User Story 3 scenario 2, #Context (triggers of #1948))_
+- Q: Should this feature fix the MCP actor convention now (FR-011)? → A: Yes: the actor is the string `session:<id>`; no MCP code path is added (#1727 is out of scope). _(agent-resolved: specs/1734-roles-audit-log/spec.md#Out of scope)_
 
 ## Requirements *(mandatory)*
 
@@ -137,9 +144,9 @@ The database role the orchestrator runs as has INSERT and SELECT on `audit_log` 
 - **FR-006**: The audit entry for an allowed changing action MUST be written before the action runs; if it cannot be written the action MUST NOT run.
 - **FR-007**: The audit log MUST be append-only: the application has no statement that updates or deletes an entry, and the database refuses one.
 - **FR-008**: The owner MUST be able to read the audit log through the API: newest first, page size capped, a cursor by sequence, an optional actor filter. No other role MAY.
-- **FR-009**: On Postgres the orchestrator's database role MUST have no UPDATE, DELETE or TRUNCATE privilege on `audit_log` where the deployment allows a separate role. [NEEDS CLARIFICATION: when the migrating role owns the table (current migrations grant nothing), is the trigger guarantee enough, or must deployments use a separate runtime role? Recommended: add a migration that revokes the three privileges from the runtime role when one is configured, and document the trigger fallback.]
+- **FR-009**: On Postgres the orchestrator's database role MUST have no UPDATE, DELETE or TRUNCATE privilege on `audit_log` where the deployment allows a separate role. The triggers of #1948 (UPDATE, DELETE, TRUNCATE) are the guarantee wherever one role migrates and runs; a migration revokes the three privileges from the runtime role only when a separate runtime role is configured, and the migration and the deployment docs state the trigger fallback.
 - **FR-010**: A role change MUST apply to every open socket of that user on its next message; a socket MUST close when its access token expires or its user is removed.
-- **FR-011**: MCP actions (#1727) MUST be audited with the MCP session as actor once #1727 lands; until then no MCP audit path exists. [NEEDS CLARIFICATION: should this feature add the actor type now so #1727 only calls it? Recommended: yes, the actor is a string such as `session:<id>`; no new code path.]
+- **FR-011**: MCP actions (#1727) MUST be audited with the MCP session as actor once #1727 lands; until then no MCP audit path exists. This feature fixes the convention now: the actor is a string `session:<id>` (the MCP session id), accepted by `AuditStore::append` as any actor string; no MCP code path is added.
 
 ### Key Entities
 

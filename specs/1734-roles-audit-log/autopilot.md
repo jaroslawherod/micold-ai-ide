@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1734
 - **Worktree branch**: feat/1734_triage-roles-audit-log
 - **Started**: 2026-12-08
-- **Phase**: spec
-- **Next step**: clarify unit: resolve the two [NEEDS CLARIFICATION] markers (FR-009, FR-011)
+- **Phase**: clarify
+- **Next step**: plan unit
 
 ## Pull requests
 
@@ -24,6 +24,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|---|---|
 
 ## Decisions
+
+- Clarify round 1: FR-009 trigger-only guarantee with revoke migration when a separate runtime role exists; FR-011 actor `session:<id>`. Both agent-resolved, no requirement added; unit ends.
 
 | # | Phase | Question | Answer | By | Evidence |
 |---|---|---|---|---|---|
