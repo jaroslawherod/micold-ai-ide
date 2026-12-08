@@ -11,12 +11,13 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/1951_triage-local-mode
 - **Started**: 2026-12-07
 - **Phase**: tasks
-- **Next step**: design PR open; after its merge, milestone M1. Checklists all ticked; specs-only gate passed at 2e9f03e0c.
+- **Next step**: design PR #2285 open; after its merge, milestone M1. Checklists all ticked; specs-only gate passed at 2e9f03e0c.
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
+| #2285 | design | open | |
 
 ## Milestones
 
