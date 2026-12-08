@@ -82,7 +82,7 @@ deploy/helm/micold/
 │   ├── orchestrator-config.yaml         # [link_listener], signing_key_file, helper
 │   ├── service-link.yaml, service-api.yaml, service-enroll.yaml
 │   ├── httproute.yaml, ingress.yaml, tlsroute.yaml, backendtrafficpolicy.yaml
-│   ├── certificate.yaml                 # gateway and link
+│   ├── certificate.yaml                 # gateway and link + link CA Issuer
 │   ├── networkpolicy.yaml, servicemonitor.yaml, cnpg-cluster.yaml
 │   └── _helpers.tpl                     # gate (FR-016), database secret, capability checks
 └── README.md
@@ -124,11 +124,11 @@ are shell, matching `scripts/tests/chart-check.test.sh`; cluster tests are Rust 
 | M | Delivers | Depends on |
 |---|---|---|
 | M1 | Release images and signing, `appVersion` sync (US1) | none |
-| M2 | Link listener config and TLS files, API/link/enroll Services, FR-016 gate, secret files, CA seed, checksum, grace period (US2 partial, US3) | none |
-| M3 | `HTTPRoute`, `Ingress`, `TLSRoute`, `BackendTrafficPolicy`, two `Certificate`s (US2) | M2 |
+| M2 | Link listener config and TLS files, API/link/enroll Services, FR-016 gate, secret files, CA seed, checksum, `orchestrator.podAnnotations`, link certificate duration/renewBefore, grace period (US2 partial, US3) | none |
+| M3 | `HTTPRoute`, `Ingress`, `TLSRoute`, `BackendTrafficPolicy`, two `Certificate`s and the link CA `Issuer` (US2) | M2 |
 | M4 | NetworkPolicies, `ServiceMonitor`, CloudNativePG `Cluster` (US4 render) | M2 |
 | M5 | kind prod job and suites, policy enforcement job, secret scan (US4 behaviour, US5) | M2, M3, M4; #1742 for the pod-delete and metrics checks |
-| M6 | Daemon StatefulSet and compose examples, docs (US6) | M2, M5 for verified steps |
+| M6 | Daemon StatefulSet and compose examples, `daemonExample.caSha256`, renewal restart note, docs (US6) | M2, M5 for verified steps |
 
 M1 is independent of the chart; M2 to M4 touch `deployment.yaml`, `values.yaml`, the schema and
 `_helpers.tpl` in common, so they merge in order.
@@ -141,7 +141,7 @@ M1 is independent of the chart; M2 to M4 touch `deployment.yaml`, `values.yaml`,
 | FR-003 to FR-007, FR-014, FR-016, SC-003, SC-006 | `scripts/tests/chart-*.test.sh` (`helm template` assertions incl. failing renders), `helm lint` and kubeconform over `ci/*.yaml`, CRDs from the public schema catalogue |
 | FR-008, FR-009, SC-004 | `chart-secrets.test.sh` (no secret in render, schema rejects plain values); kind secret scan of values, env, logs |
 | FR-010 | render test (annotation changes with config); kind rollout check |
-| FR-011, FR-012, FR-015, SC-001, SC-002 | `micold-e2e` `gateway` suite on kind (Envoy Gateway, CNPG, fake IdP, example daemon) |
+| FR-011, FR-012, FR-015, SC-001, SC-002 | `micold-e2e` `gateway` suite on kind (Envoy Gateway, CNPG, fake IdP, example daemon; render test greps the daemon example for `ca.key`) |
 | US4-1, US4-2 | `micold-e2e` `policy` suite on a Calico kind cluster (R9) |
 | FR-013, US6 | kind applies the daemon example; compose `up` + `/readyz` in CI; docs link check |
 

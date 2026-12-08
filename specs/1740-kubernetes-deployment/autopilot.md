@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1740
 - **Worktree branch**: feat/1740_triage-kubernetes-deployment
 - **Started**: 2026-12-08
-- **Phase**: clarify
-- **Next step**: plan unit (spec has no open markers; final spec text had no round-4 reviewer sign-off)
+- **Phase**: plan
+- **Next step**: tasks unit
 
 ## Pull requests
 
@@ -46,6 +46,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review B M1 | 1 | M1 | <git rev-parse HEAD, 40 hex> | <review-snapshot.sh tree:head> | CHANGES: 2 MAJOR |
 | Review spec | 1 | spec | b0022281af4f9512acd8d15410054a95e0c2f6b4 | f5c87062206a1a3efd7b7fee54dfaf260a39294b:b7a7f81b6677452b108c125e0d2a6a1a48823227 | CHANGES: 4 MAJOR (fixed) |
 | Review spec | 2 | spec | b0022281af4f9512acd8d15410054a95e0c2f6b4 | 0a94e34ecebae8351951149633f644f461250fa0:b7a7f81b6677452b108c125e0d2a6a1a48823227 | CHANGES: 2 MAJOR (fixed) |
+| Review plan | 1 | plan | (snapshot not recorded; fixes committed 66ffa433a) | n/a | CHANGES: 1 BLOCKER + 3 MAJOR + 3 MINOR (fixed) |
+| Review plan | 2 | plan | 66ffa433a802a1014fdb90b2abef8f313a5a4a24 | 213fa89a22002ef77a9fbf4278b2c03cc49aa17d:66ffa433a802a1014fdb90b2abef8f313a5a4a24 | CHANGES: 3 MAJOR (fixed), full round (r1 snapshot missing) |
+| Review plan | 3 | plan | HEADPLACE | 4fac1c1665141e683cd7f000534258eabe83ad71:16fa53cd811bc6a3a6df6798681b166d804dfadc | CLEAN (2 MINOR scope-text, fixed prose only) |
 | Review spec | 3 | spec | b0022281af4f9512acd8d15410054a95e0c2f6b4 | c09ba0d46385bc24cc2d0b6bebfb0079e86b1bf3 | CHANGES: 1 BLOCKER + 1 MAJOR, both from one failed edit (FR-016 text not saved); fixed and checked by grep, no round 4 |
 
 ## Declined review findings
