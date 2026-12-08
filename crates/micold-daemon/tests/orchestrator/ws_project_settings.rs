@@ -116,3 +116,63 @@ async fn a_jira_edit_reaches_the_next_work_order_and_the_daemon_applies_it() {
         "{listed}"
     );
 }
+
+/// The ticket list of a project whose Jira settings were saved in the registry and sent to no
+/// daemon yet (the web's picker asks before any worktree order): the read carries them, so the
+/// daemon needs no order first and answers with its own token, not `not_connected`.
+#[tokio::test(flavor = "multi_thread")]
+async fn tickets_are_listed_with_the_registrys_jira_settings_before_any_order() {
+    use micold_core::github::{Issue, IssuePage};
+    use micold_core::jira::FakeJiraSource;
+
+    let repo = tempfile::tempdir().unwrap();
+    init_repo(repo.path());
+    git(
+        repo.path(),
+        &[
+            "remote",
+            "add",
+            "origin",
+            "https://github.com/acme-org/app.git",
+        ],
+    );
+    let tokens = tempfile::tempdir().unwrap();
+    std::fs::write(
+        micold_core::store::jira_token_path(tokens.path(), repo.path()),
+        "s3cret",
+    )
+    .unwrap();
+    let ticket = Issue::jira(
+        "APP-7",
+        7,
+        "Login fails".into(),
+        vec![],
+        "2026-12-01T10:00:00.000+0000".into(),
+    );
+    let source = std::sync::Arc::new(FakeJiraSource::new().with_page(IssuePage {
+        issues: vec![ticket],
+        total_open: 1,
+        next_cursor: None,
+    }));
+    let api = Api::start_with_tokens(fast(), |_, _| {}).await;
+    let (dir, reads) = (tokens.path().to_owned(), source);
+    let _daemon = api
+        .daemon_with("d1", catalog(repo.path(), vec![]), move |state| {
+            state.set_jira_enabled(true).unwrap();
+            state.set_jira_reads(reads, dir);
+        })
+        .await;
+    let mut ws = api.client().await;
+    let project = project_id(&mut ws).await;
+    let list = |id| json!({"id":id,"type":"list_tickets","daemon":"d1","project":project});
+
+    let before = ws.ask(list(2)).await;
+    assert!(before.to_string().contains("not_connected"), "{before}");
+
+    let jira = json!({"connection":{"site":"https://acme.atlassian.net","project_key":"APP",
+        "email":"dev@acme.test"}});
+    ws.ask(jira_patch(3, &jira)).await;
+    let after = ws.ask(list(4)).await;
+    assert_eq!(after["type"], "tickets", "{after}");
+    assert_eq!(after["tickets"][0]["key"], "APP-7", "{after}");
+}

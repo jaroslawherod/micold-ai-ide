@@ -52,6 +52,23 @@ describe("a worktree from a Jira ticket (#2061 M4c3b)", () => {
     expect(created).toEqual([["fix/abc-7_login", "new"]]);
   });
 
+  it("lists the tickets and creates from one right after the project's Jira settings are saved", async () => {
+    const mock = createMockApi();
+    const calls: string[] = [];
+    const list = mock.api.orchestrator.listTickets;
+    mock.api.orchestrator.listTickets = (d, p, search) => (calls.push("list"), list(d, p, search));
+    await mock.api.orchestrator.updateProject("remote:github.com/acme-org/app", {
+      jira: { connection: { site: "https://acme.atlassian.net", projectKey: "ABC", email: "ada@acme.test" }, baseUrl: null },
+    });
+    const { created } = await openTicketPicker(mock);
+    // Nothing but the saved settings stands between the picker and its tickets: no worktree was made first.
+    expect(calls).toEqual(["list"]);
+    expect(created).toEqual([]);
+    await press(screen.getByRole("radio", { name: "ABC-7 Login fails on an empty password" }));
+    await press(within(screen.getByTestId("new-worktree-dialog")).getByRole("button", { name: "Create" }));
+    expect(created).toEqual([["fix/abc-7_login-fails-on-an-empty-password", "new"]]);
+  });
+
   it("clears the pick when the source changes between issue and ticket", async () => {
     await openTicketPicker();
     await press(screen.getByRole("radio", { name: "ABC-7 Login fails on an empty password" }));

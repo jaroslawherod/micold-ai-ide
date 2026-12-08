@@ -796,6 +796,11 @@ pub enum ClientMsg {
         project: PathBuf,
         /// Search text; `None` lists the open tickets.
         search: Option<String>,
+        /// The project's Jira settings in the orchestrator's registry, which the daemon applies
+        /// before it reads (#2126 M8): no order has to have carried them first. Absent from an
+        /// older orchestrator, and from one with no registry: the daemon keeps its own.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        jira: Option<crate::project_registry::ProjectJira>,
     },
     /// Whether a Jira API token for `project` is stored on this machine (#2061 M5c2). Answered
     /// [`OperationResult::JiraToken`]; the token itself never leaves the machine.

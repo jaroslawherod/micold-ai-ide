@@ -404,11 +404,16 @@ pub(crate) fn sample_client_msgs() -> Vec<ClientMsg> {
             req: 148,
             project: PathBuf::from("/a"),
             search: None,
+            jira: None,
         },
         ClientMsg::TicketList {
             req: 149,
             project: PathBuf::from("/a"),
             search: Some("ABC-7".into()),
+            jira: Some(micold_core::project_registry::ProjectJira {
+                connection: None,
+                base_url: Some("https://jira.acme.test".into()),
+            }),
         },
         // #2061 M5c2: the Jira token and the label mapping.
         ClientMsg::JiraTokenState {
@@ -1505,7 +1510,7 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
 
 #[test]
 fn the_protocol_version_is_the_one_the_schema_hash_pins() {
-    assert_eq!(micold_core::protocol::version::PROTOCOL_VERSION, 109);
+    assert_eq!(micold_core::protocol::version::PROTOCOL_VERSION, 110);
 }
 
 /// #943 T006: the daemon's command, model and kind notes and the new CLI events ride a

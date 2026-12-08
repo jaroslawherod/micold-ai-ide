@@ -67,7 +67,7 @@ const DEFAULT_PROVIDERS: AuthProvider[] = [
 let tokenCounter = 0;
 
 /** What the mock's daemon details report (#2061 M5g3a). */
-export const MOCK_PROTOCOL_VERSION = 109;
+export const MOCK_PROTOCOL_VERSION = 110;
 const MOCK_LAST_SEEN = 1_700_000_000;
 /** The mock's clock for enrollment tokens and certificates (Unix seconds), and the orchestrator it names (#1729). */
 const MOCK_NOW = 1_700_000_000;

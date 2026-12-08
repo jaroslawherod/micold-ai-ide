@@ -1,6 +1,6 @@
 //! #2126 M8 T066 (US8, FR-023, FR-026) on kind: a project's Jira settings edited in the
-//! orchestrator's registry reach the daemon with the project's next work order, and the daemon
-//! applies them. Seen from outside through a Jira read: before the edit the project has no Jira
+//! orchestrator's registry reach the daemon with the project's next ticket list or work order, and
+//! the daemon applies them. Seen from outside through a Jira read: before the edit the project has no Jira
 //! connection (`not_connected`); after the edit and one worktree order it has one and lacks only the
 //! token that stays on the daemon (`no_token`). No Jira site is contacted on either answer.
 
@@ -50,9 +50,10 @@ fn a_jira_edit_reaches_the_daemon_with_the_next_work_order() {
         .unwrap_or_else(|| panic!("no {PUBLIC}: {saved}"));
     assert_eq!(row["jira"], jira, "{row}");
     let still = tickets(&mut ws);
+    // The ticket list carries the registry's settings itself: it needs no order before it.
     assert_eq!(
-        still["reason"], "not_connected",
-        "nothing reaches the daemon before an order: {still}"
+        still["reason"], "no_token",
+        "the read carries the saved settings: {still}"
     );
 
     let made = api.check(

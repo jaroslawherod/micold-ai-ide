@@ -340,7 +340,10 @@
 /// older daemon ignores the field and keeps its own settings), and `ClientMsg::MigrationStart.format`
 /// (migration step 2, format 2), sent only to a daemon announcing `migration/2`; an older daemon
 /// reads an absent `format` as step 1 (`MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
-pub const PROTOCOL_VERSION: u32 = 109;
+/// And 109 → 110 for the Jira ticket list: `ClientMsg::TicketList.jira`, the project's registry
+/// settings the daemon applies before it reads (an older daemon ignores the field and reads with
+/// its own; `MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
+pub const PROTOCOL_VERSION: u32 = 110;
 
 /// The oldest peer version the orchestrator still links (#2126, research D13): it accepts an
 /// announcement of `MIN_COMPATIBLE_PROTOCOL_VERSION..=PROTOCOL_VERSION` and refuses only outside
