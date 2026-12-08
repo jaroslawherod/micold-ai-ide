@@ -176,6 +176,7 @@ impl TaskBook {
     pub fn interrupted_again(&self, daemon: &str, task: &TaskId) {
         if let Some(row) = self.lock().rows.get_mut(&key(daemon, task)) {
             row.state = TaskState::Interrupted;
+            row.restarted = false;
         }
     }
 
@@ -281,6 +282,19 @@ mod tests {
             book.interrupted(None).len(),
             1,
             "a failed restart can be tried again"
+        );
+    }
+
+    #[test]
+    fn a_failed_restart_does_not_leave_a_pending_re_send_behind() {
+        let book = TaskBook::default();
+        book.observe_boot("d1", Some("boot-1"));
+        begin(&book, "d1", "a", "d1:p", "w1");
+        book.observe_boot("d1", Some("boot-2"));
+        book.interrupted_again("d1", &task("a"));
+        assert!(
+            !book.take_resend("d1", &task("a")),
+            "an interrupted task is not re-sent"
         );
     }
 

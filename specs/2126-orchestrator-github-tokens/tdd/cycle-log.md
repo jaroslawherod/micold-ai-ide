@@ -447,3 +447,9 @@ New behaviours for review A's findings, each test written first and red for the 
 - `apps/client/tests/settings/interruptedTasks.test.tsx`: red, `Unable to find an element with testID settings-interrupted-d1` and the missing en/pl keys; green with `InterruptedTasks.tsx`. `packages/protocol/tests/real/daemons.test.ts` covers the two wire requests.
 - T073 (`crates/micold-e2e/tests/tokens/stateless.rs`) and the Playwright spec (`settings-interrupted.spec.ts`) were written, compiled and linted but not run: the cloud has no kind cluster and the proxy blocks the Playwright browser download; CI runs them.
 - Gate (cargo test --workspace, nextest missing): `ws_projects::worktrees_are_created_from_a_new_and_an_existing_branch`, `ws_projects::a_failed_clone_refuses_work_and_is_removed_with_its_files` and `ws_worktree_token::without_a_token_the_private_submodule_fails_the_create` red (`nothing within 20s`: the retry waited 60 s after any error, a refusal included); green after `link_was_cut` limits the retry to a cut link (`DaemonUnreachable`, `ended: DaemonOffline`); the existing refusal tests are the regression guard.
+
+### Part 3: CI fixes and review A F1
+
+- `stateless::tests::a_daemon_with_step_2_confirmed_but_not_step_1_keeps_its_files`: red (`!retire_if_due(..)` false: a stale step 2 record deleted the files), green with `due` requiring both records.
+- `task_book::tests::a_failed_restart_does_not_leave_a_pending_re_send_behind` (review A F1): red (`take_resend` true after `interrupted_again`), green with `restarted = false` there.
+- Kind `tokens` (`cloned_project`), Playwright stack specs and the session probe changed to the stateless restart; not runnable here, CI runs them. `local-stack-session-probe.test.sh`: 39 ok, a new flow red-by-construction (`STUB_KEPT_SESSION=1`).

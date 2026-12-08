@@ -144,9 +144,8 @@ probe adds a project by that URL over `/api/ws`, waits for the clone and reads a
 terminal session's output. Before it writes the stand-in (#2205), it starts a structured
 `claude_code` session with a first prompt in a new worktree, as the web client's new worktree from
 an issue does, against the image's real `claude`: CI's daemon is not signed in, so the answer must
-carry `sign_in_needed`. Then (#2216) it restarts daemon-0 (`kill 1` in its container), prompts the same
-session again and requires a new answer: a prompt to a session from before a daemon restart resumes
-it. And a `codex` session (not in the image) must show `state: error` with a
+carry `sign_in_needed`. Then it restarts daemon-0 (`kill 1` in its container) and requires the session to be gone (#2126
+M9: the daemon is stateless once migrated, FR-023), then adds the project again. And a `codex` session (not in the image) must show `state: error` with a
 `start_failure` naming Codex. `mise run doctor` (`scripts/local-stack-doctor.sh`) diagnoses a running
 stack in plain words. User guide:
 [the web client and the local stack](../user-guide/web-client.md).
@@ -178,7 +177,7 @@ token handed per task and the push itself are the product's.
 #2255: the project's git author is set first. The session an agent starts over MCP (`create_worktree`)
 must, with its own environment, show `gh auth status` using GH_TOKEN (the fake token is no real one, so
 gh may call it invalid), give the author, and commit and push to the fake GitHub with the project's
-token. The resumed session must pass `gh auth status` and give the author too.
+token.
 
 `crates/micold-daemon`'s
 `task_tokens_git` test runs the same push with a task's environment on any machine. Without a

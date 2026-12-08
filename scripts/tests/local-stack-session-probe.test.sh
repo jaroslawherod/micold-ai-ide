@@ -6,9 +6,8 @@
 # #2199: then the flow against a stub kubectl and a stub /api/ws: a worktree, the REAL claude's own
 # screen ("Claude Code") in a session there before the stand-in CLI is planted, a scripted session in
 # the same worktree that pushes, and the assertions on the fake GitHub's record of the push (branch,
-# commit, token) and on the worktree (clean, ahead 0). BUG-2216: daemon-0 is restarted and the structured
-# session prompted again; a refused prompt fails the probe. BUG-2222: the resumed session's own gh and
-# git must still get the project's token, and so must a session an agent starts over the daemon's MCP
+# commit, token) and on the worktree (clean, ahead 0). #2126 M9: daemon-0 is restarted and, being stateless,
+# has lost the structured session; the project is added again. BUG-2222: a session an agent starts over the daemon's MCP
 # tools, whose issue read must carry it. The probe stops there (MICOLD_PROBE_STOP_AFTER).
 
 set -uo pipefail
@@ -83,6 +82,7 @@ chmod +x "$tmp/bin/kubectl"
 cat >"$tmp/api.mjs" <<'JS'
 import { createServer } from "node:http";
 import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
 const [port] = process.argv.slice(2);
 const HEAD = process.env.STUB_HEAD;
 const text = [process.env.STUB_REAL_TEXT, "fake-claude: ready in /data/octo/repo\r\nfake-claude: readme: # hello from the fake GitHub\r\n",
@@ -144,6 +144,10 @@ srv.on("upgrade", (req, sock) => {
         if (r.kind?.provider === "codex") return reply({ type: "session_created", session: "cx1" });
         return reply({ type: "session_created", session: `s${++sessions}` });
       case "open_transcript": {
+        // #2126 M9: daemon-0 is stateless, so its restart took the structured session with it
+        // (STUB_KEPT_SESSION=1: a daemon that still knows it).
+        if (r.session === "st1" && !process.env.STUB_KEPT_SESSION && process.env.STUB_LOG && existsSync(`${process.env.STUB_LOG}.restarts`))
+          return reply({ type: "error", code: "not_found", message: "no session st1" });
         const entry = { seq: 2, role: "assistant", kind: "text", text: "Not logged in · Please run /login", truncated: false };
         return reply({ type: "transcript_opened", session: r.session, entries: [process.env.STUB_NO_SIGN_IN ? entry : { ...entry, sign_in_needed: true }] });
       }
@@ -180,7 +184,8 @@ flow() {
   local name="$1" want="$2" p; shift 2
   p="$(port)"
   local scenario=(STUB_HEAD="$GOOD_HEAD" STUB_PUSHES="$GOOD_PUSH" STUB_REAL_TEXT="$REAL" "$@")
-  env "${scenario[@]}" node "$tmp/api.mjs" "$p" >/dev/null 2>&1 & pids+=($!); sleep 0.5
+  rm -f "$tmp/log.restarts"
+  env STUB_LOG="$tmp/log" "${scenario[@]}" node "$tmp/api.mjs" "$p" >/dev/null 2>&1 & pids+=($!); sleep 0.5
   : >"$tmp/log"; rm -f "$tmp/log.requests"
   if env PATH="$tmp/bin:$PATH" STUB_LOG="$tmp/log" "${scenario[@]}" \
       MICOLD_LOCAL_API_PORT="$p" MICOLD_PROBE_TIMEOUT=3 MICOLD_PROBE_STOP_AFTER=push "$PROBE" >"$tmp/o" 2>&1; then
@@ -231,9 +236,7 @@ grep -q "worktree .* created on probe-work" "$tmp/o" && grep -q 'the real claude
 flow "fails naming the refused sign-in when the link is not redeemed (#1733)" "sign-in refused: POST http://127.0.0.1:" STUB_LINK_REFUSED=1
 flow "fails when a signed-out answer lacks sign_in_needed (#2205)" "the signed-out answer lacks sign_in_needed" STUB_NO_SIGN_IN=1
 flow "fails when a failed start carries no reason (#2205)" "a failed start carries no reason naming Codex" STUB_NO_START_FAILURE=1
-flow "fails when a prompt after the daemon restart is refused (BUG-2216)" "a prompt to a session from before the daemon restart was refused" STUB_PROMPT_REFUSED=1
-flow "fails when the resumed session's gh is not authenticated (BUG-2222)" "after the daemon restart, the session's gh is not authenticated" STUB_RESUMED_GH="no oauth token found for github.com"
-flow "fails when the resumed session's git gets no credential (BUG-2222)" "after the daemon restart, the session's git credential is not the project's token" STUB_RESUMED_GIT=
+flow "fails when a daemon still knows the session after its restart (#2126 M9)" "a stateless daemon still knew the session after its restart" STUB_KEPT_SESSION=1
 flow "fails when an agent's MCP create_worktree fails (BUG-2222)" "the MCP create_worktree failed" STUB_MCP_REPLY='{"jsonrpc":"2.0","id":1,"result":{"isError":true,"structuredContent":{"error":{"message":"Couldn'"'"'t read issues: you'"'"'re not signed in to GitHub"}}}}'
 flow "fails when the worktree is not named from issue #7 (BUG-2222)" "the worktree from issue #7 is on" STUB_MCP_REPLY='{"jsonrpc":"2.0","id":1,"result":{"isError":false,"structuredContent":{"branch":"fix/7","directory":"fix-7"}}}'
 flow "fails when the issue was not read with the project's token (BUG-2222)" "the issue was not read from GitHub with the project's token" STUB_MCP_REQUESTS='[{"method":"POST","path":"/graphql","authorization":""}]'
@@ -241,15 +244,13 @@ flow "fails when only a read before the MCP call carried the token (BUG-2222)" "
 flow "fails when an agent-made session's gh is not authenticated (BUG-2222)" "in a session an agent started over MCP, the session's gh is not authenticated" STUB_MCP_GH="no oauth token found for github.com"
 flow "fails when an agent-made session's git gets no credential (BUG-2222)" "in a session an agent started over MCP, the session's git credential is not the project's token" STUB_MCP_GIT=
 # #2255: gh auth status, the git author, and the commit and push an MCP-made session makes itself.
-flow "fails when the resumed session's gh auth status fails (#2255)" "after the daemon restart, \`gh auth status\` does not use the project's token (GH_TOKEN) in the session" STUB_RESUMED_STATUS="You are not logged into any GitHub hosts. To log in, run: gh auth login"
-flow "fails when the resumed session has no git author (#2255)" "after the daemon restart, the session's git author is not the project's" STUB_RESUMED_AUTHOR="fatal: unable to auto-detect email address"
 flow "fails when an agent-made session's gh auth status fails (#2255)" "in a session an agent started over MCP, \`gh auth status\` does not use the project's token (GH_TOKEN) in the session: You are not logged in" STUB_MCP_STATUS="You are not logged in"
 flow "fails when an agent-made session has no git author (#2255)" "in a session an agent started over MCP, the session's git author is not the project's" STUB_MCP_AUTHOR="fatal: no email was given and auto-detection is disabled"
 flow "fails when an agent-made session's git commit fails (#2255)" "in a session an agent started over MCP, git commit did not give the project's author" STUB_MCP_COMMIT="failed: Author identity unknown"
 flow "fails when an agent-made session's git push fails (#2255)" "in a session an agent started over MCP, git push failed" STUB_MCP_PUSH="failed: could not read Username"
 flow "fails when the fake GitHub received no push from the agent-made session (#2255)" "the fake GitHub received no push of probe-mcp-pushed" STUB_PUSHES="${GOOD_PUSH%,\{*}]"
 flow "fails when the agent-made session's push carried another token (#2255)" "the MCP-started session's push reached the fake GitHub as" STUB_PUSHES="${GOOD_PUSH%fake-good-probe-push-token\"\}]}fake-good-other\"}]"
-grep -q "daemon-0 -- sh -eu -c kill 1" "$tmp/log" && pass "restarts daemon-0 before prompting again (BUG-2216)" || fail "restart: $(cat "$tmp/log")"
+grep -q "daemon-0 -- sh -eu -c kill 1" "$tmp/log" && pass "restarts daemon-0 and finds the session gone (#2126 M9)" || fail "restart: $(cat "$tmp/log")"
 flow "fails when the real claude does not start" "the session did not start claude" STUB_REAL_TEXT=$'bash: claude: command not found\r\n'
 flow "fails when the real claude never draws its own screen" "Claude Code's own screen in the terminal did not happen" STUB_REAL_TEXT=$'loading\r\n'
 flow "fails when the session's push fails" "the push from the session failed" STUB_PUSH_TEXT=$'fake-claude: push failed\r\n'

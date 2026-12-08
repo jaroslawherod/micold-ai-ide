@@ -270,7 +270,19 @@ pub fn cloned_project(api: &Api, ws: &mut Ws, daemon: &str, url: &str) -> String
         .trim_end_matches(".git");
     let identity = format!(":remote:{repo}");
     let of_daemon = |id: &str| id.starts_with(daemon) && id.ends_with(&identity);
-    let project = match row_of(api, &of_daemon) {
+    // A stateless daemon forgets its projects when it restarts (#2126 M9) while the view may still
+    // list the row for a moment: the row counts only when the daemon itself still knows the
+    // project, otherwise the add is asked again and fetches the clone already on the disk.
+    let known = |api: &Api, id: &str| {
+        let reply = api
+            .connect()
+            .ask(json!({"type":"list_branches","daemon":daemon,"project":id}))
+            .ok();
+        reply.is_some_and(|r| !(r["type"] == "error" && r["code"] == "not_found"))
+    };
+    let project = match row_of(api, &of_daemon)
+        .filter(|row| known(api, row["id"].as_str().unwrap_or_default()))
+    {
         Some(row) => row["id"].as_str().expect("a project id").to_owned(),
         None => {
             let added = api.check(

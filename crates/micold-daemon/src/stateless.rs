@@ -8,10 +8,13 @@
 
 use std::path::Path;
 
-/// Whether this daemon must run stateless: it dials an orchestrator (`orchestrated`) and step 2 is
-/// recorded confirmed in `tokens_dir`.
+/// Whether this daemon must run stateless: it dials an orchestrator (`orchestrated`) and both
+/// steps are recorded confirmed in `tokens_dir`. Step 1 uploads the projects, so a daemon whose
+/// step 1 record is gone (a retry) still holds the only copy and keeps its files.
 pub fn due(tokens_dir: &Path, orchestrated: bool) -> bool {
-    orchestrated && crate::migration_files::step_2_confirmed(tokens_dir)
+    orchestrated
+        && crate::migration_files::confirmed(tokens_dir)
+        && crate::migration_files::step_2_confirmed(tokens_dir)
 }
 
 /// Delete the daemon's project and settings files in `data_dir`; the number of files removed.
@@ -70,6 +73,11 @@ mod tests {
         (data, tempfile::tempdir().unwrap())
     }
 
+    fn confirm_both(tokens: &Path) {
+        std::fs::write(tokens.join(crate::migration_files::CONFIRMED), "id").unwrap();
+        std::fs::write(tokens.join(CONFIRMED_2), "id").unwrap();
+    }
+
     fn left(data: &Path) -> Vec<String> {
         let mut names: Vec<_> = std::fs::read_dir(data)
             .unwrap()
@@ -82,7 +90,7 @@ mod tests {
     #[test]
     fn step_2_confirmed_outside_local_mode_leaves_no_project_or_settings_file() {
         let (data, tokens) = dirs();
-        std::fs::write(tokens.path().join(CONFIRMED_2), "id").unwrap();
+        confirm_both(tokens.path());
         assert!(retire_if_due(data.path(), tokens.path(), true));
         assert_eq!(left(data.path()), ["keep.txt"], "SC-011");
     }
@@ -90,13 +98,23 @@ mod tests {
     #[test]
     fn a_daemon_that_confirmed_under_m8_and_is_upgraded_deletes_them_at_its_first_start() {
         let (data, tokens) = dirs();
-        std::fs::write(tokens.path().join(CONFIRMED_2), "id").unwrap();
+        confirm_both(tokens.path());
         // The startup check is the same call: the files were kept by M8 and are still there.
         assert!(left(data.path()).contains(&"projects.json".to_owned()));
         assert!(retire_if_due(data.path(), tokens.path(), true));
         assert!(!left(data.path()).contains(&"projects.json".to_owned()));
         // Idempotent: a second start finds nothing and still reports stateless.
         assert!(retire_if_due(data.path(), tokens.path(), true));
+    }
+
+    /// A daemon whose step 1 (the projects' upload) is not confirmed still holds the only copy of
+    /// its projects: a stale step 2 record must not delete them before they reach the orchestrator.
+    #[test]
+    fn a_daemon_with_step_2_confirmed_but_not_step_1_keeps_its_files() {
+        let (data, tokens) = dirs();
+        std::fs::write(tokens.path().join(CONFIRMED_2), "id").unwrap();
+        assert!(!retire_if_due(data.path(), tokens.path(), true));
+        assert_eq!(left(data.path()).len(), 4);
     }
 
     #[test]

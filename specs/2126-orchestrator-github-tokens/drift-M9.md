@@ -37,3 +37,11 @@
 `packages/protocol/src/{api,mock,real}`, `packages/protocol/schema` and `src/generated`,
 `apps/client/src/features/settings/{InterruptedTasks,DaemonSettingsSection}.tsx`, the en/pl
 catalogs, `contracts/client-api.md`, `docs/user-guide/daemon-configuration.md`.
+
+## Files of the CI fix (PR #2273, after reviews A and B round 1)
+
+`stateless.rs` (`due` needs step 1 and step 2), `orchestrator/task_book.rs` (`interrupted_again`
+clears `restarted`, review A F1), `crates/micold-e2e/tests/tokens/support.rs` (`cloned_project` asks the
+daemon, not the view), `apps/client/e2e/stack/{idle,stack}.spec.ts`, `scripts/local-stack-session-probe.sh`,
+`scripts/tests/local-stack-session-probe.test.sh` and `docs/development/kube-e2e.md` (a stateless
+daemon does not resume a session after its restart), `specs/2126-orchestrator-github-tokens/{autopilot,tdd/cycle-log}.md`.
