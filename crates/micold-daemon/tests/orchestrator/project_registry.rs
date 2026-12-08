@@ -337,3 +337,48 @@ fn the_store_follows_placements() {
     assert_eq!(store.delete(TOOL).unwrap(), RowDelete::Done);
     assert_eq!(store.delete(TOOL).unwrap(), RowDelete::Unknown);
 }
+
+/// #2277 review B: a Full reconcile reads the placements it drops inside its own write
+/// transaction, so adds racing it on another daemon, or after it, survive.
+#[test]
+fn a_full_reconcile_keeps_placements_added_beside_it() {
+    use micold_core::orchestrator::TenantId;
+    use micold_daemon::orchestrator::db::projects::{Reconcile, SqlProjectStore};
+    use micold_daemon::orchestrator::db::StoreHandle;
+    use std::sync::Arc;
+
+    let dir = tempfile::tempdir().unwrap();
+    let store = Arc::new(SqlProjectStore::new(
+        StoreHandle::open_sqlite(dir.path()).unwrap(),
+        TenantId::default(),
+    ));
+    let listed = [(APP.to_owned(), "/a".to_owned())];
+    let reconciling = {
+        let store = Arc::clone(&store);
+        let listed = listed.clone();
+        std::thread::spawn(move || {
+            for _ in 0..50 {
+                store.reconcile("d1", &listed, Reconcile::Full).unwrap();
+            }
+        })
+    };
+    let added: Vec<String> = (0..50)
+        .map(|i| {
+            let identity = format!("local:/srv/p{i}");
+            store.ensure(&identity, "d2", "/p").unwrap();
+            identity
+        })
+        .collect();
+    reconciling.join().unwrap();
+    store.ensure("local:/srv/late", "d1", "/late").unwrap();
+    let rows = store.list().unwrap();
+    for identity in added.iter().map(String::as_str).chain(["local:/srv/late"]) {
+        assert!(
+            rows.iter()
+                .any(|r| r.identity == identity && !r.placements.is_empty()),
+            "{identity} kept"
+        );
+    }
+    let app = rows.iter().find(|r| r.identity == APP).unwrap();
+    assert_eq!(app.placements, [("d1".to_owned(), "/a".to_owned())]);
+}

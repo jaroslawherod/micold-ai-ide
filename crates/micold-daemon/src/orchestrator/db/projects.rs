@@ -309,29 +309,7 @@ impl SqlProjectStore {
     pub fn ensure(&self, identity: &str, daemon: &str, path: &str) -> Result<bool, StoreError> {
         self.db.run(async {
             let mut tx = self.db.begin_write().await?;
-            let created = sqlx::query(
-                "INSERT INTO project_registry (tenant_id, identity, owner_user_id) \
-                 VALUES ($1, $2, $3) ON CONFLICT (tenant_id, identity) DO NOTHING",
-            )
-            .bind(self.tenant())
-            .bind(identity.to_owned())
-            .bind(UNOWNED.to_owned())
-            .execute(&mut *tx)
-            .await?
-            .rows_affected()
-                > 0;
-            sqlx::query(
-                "INSERT INTO project_placements \
-                 (tenant_id, identity, daemon_id, path, owner_user_id) \
-                 VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING",
-            )
-            .bind(self.tenant())
-            .bind(identity.to_owned())
-            .bind(daemon.to_owned())
-            .bind(path.to_owned())
-            .bind(UNOWNED.to_owned())
-            .execute(&mut *tx)
-            .await?;
+            let created = ensure_in(&mut tx, &self.tenant(), identity, daemon, path).await?;
             tx.commit().await?;
             Ok(created)
         })
@@ -347,27 +325,7 @@ impl SqlProjectStore {
     ) -> Result<bool, StoreError> {
         self.db.run(async {
             let mut tx = self.db.begin_write().await?;
-            sqlx::query(
-                "DELETE FROM project_placements \
-                 WHERE tenant_id = $1 AND identity = $2 AND daemon_id = $3 AND path = $4",
-            )
-            .bind(self.tenant())
-            .bind(identity.to_owned())
-            .bind(daemon.to_owned())
-            .bind(path.to_owned())
-            .execute(&mut *tx)
-            .await?;
-            let gone = sqlx::query(&format!(
-                "DELETE FROM project_registry WHERE tenant_id = $1 AND identity = $2 AND identity IN \
-                 (SELECT r.identity FROM project_registry r WHERE r.tenant_id = $1 \
-                 AND {EMPTY} AND {UNPLACED})"
-            ))
-            .bind(self.tenant())
-            .bind(identity.to_owned())
-            .execute(&mut *tx)
-            .await?
-            .rows_affected()
-                > 0;
+            let gone = drop_in(&mut tx, &self.tenant(), identity, daemon, path).await?;
             tx.commit().await?;
             Ok(gone)
         })
@@ -375,27 +333,42 @@ impl SqlProjectStore {
 
     /// Make the registry follow `listed`, the `(identity, path)` pairs `daemon`'s catalog holds
     /// (#2277, FR-004): each is ensured; under [`Reconcile::Full`] a placement on `daemon` that
-    /// is not listed is dropped as [`Self::drop_placement`] drops it.
+    /// is not listed is dropped as [`Self::drop_placement`] drops it. One write transaction: the
+    /// placements it drops are read inside it, so a placement another writer adds meanwhile is
+    /// either seen and judged, or added after, never dropped from a stale read.
     pub fn reconcile(
         &self,
         daemon: &str,
         listed: &[(String, String)],
         mode: Reconcile,
     ) -> Result<(), StoreError> {
-        for (identity, path) in listed {
-            self.ensure(identity, daemon, path)?;
-        }
-        if mode == Reconcile::Full {
-            for row in self.list()? {
-                for (d, path) in &row.placements {
-                    let kept = listed.iter().any(|(i, p)| *i == row.identity && p == path);
-                    if d == daemon && !kept {
-                        self.drop_placement(&row.identity, daemon, path)?;
+        self.db.run(async {
+            let tenant = self.tenant();
+            let mut tx = self.db.begin_write().await?;
+            for (identity, path) in listed {
+                ensure_in(&mut tx, &tenant, identity, daemon, path).await?;
+            }
+            if mode == Reconcile::Full {
+                let placed = sqlx::query(
+                    "SELECT identity, path FROM project_placements \
+                     WHERE tenant_id = $1 AND daemon_id = $2",
+                )
+                .bind(tenant.clone())
+                .bind(daemon.to_owned())
+                .fetch_all(&mut *tx)
+                .await?;
+                for row in placed {
+                    let (identity, path): (String, String) =
+                        (row.try_get("identity")?, row.try_get("path")?);
+                    let kept = listed.iter().any(|(i, p)| *i == identity && *p == path);
+                    if !kept {
+                        drop_in(&mut tx, &tenant, &identity, daemon, &path).await?;
                     }
                 }
             }
-        }
-        Ok(())
+            tx.commit().await?;
+            Ok(())
+        })
     }
 
     /// Delete every row that is empty and unplaced (#2277, data-model.md); how many went.
@@ -461,6 +434,73 @@ impl SqlProjectStore {
 
 /// A project's kept allowlist. A row that is not a list of names yields none (so no variable is
 /// passed on), and the project is named in the log, never the row's contents.
+type WriteTx = sqlx::Transaction<'static, sqlx::Any>;
+
+/// [`SqlProjectStore::ensure`] inside `tx`.
+async fn ensure_in(
+    tx: &mut WriteTx,
+    tenant: &str,
+    identity: &str,
+    daemon: &str,
+    path: &str,
+) -> Result<bool, sqlx::Error> {
+    let created = sqlx::query(
+        "INSERT INTO project_registry (tenant_id, identity, owner_user_id) \
+         VALUES ($1, $2, $3) ON CONFLICT (tenant_id, identity) DO NOTHING",
+    )
+    .bind(tenant.to_owned())
+    .bind(identity.to_owned())
+    .bind(UNOWNED.to_owned())
+    .execute(&mut **tx)
+    .await?
+    .rows_affected()
+        > 0;
+    sqlx::query(
+        "INSERT INTO project_placements \
+         (tenant_id, identity, daemon_id, path, owner_user_id) \
+         VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING",
+    )
+    .bind(tenant.to_owned())
+    .bind(identity.to_owned())
+    .bind(daemon.to_owned())
+    .bind(path.to_owned())
+    .bind(UNOWNED.to_owned())
+    .execute(&mut **tx)
+    .await?;
+    Ok(created)
+}
+
+/// [`SqlProjectStore::drop_placement`] inside `tx`.
+async fn drop_in(
+    tx: &mut WriteTx,
+    tenant: &str,
+    identity: &str,
+    daemon: &str,
+    path: &str,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query(
+        "DELETE FROM project_placements \
+         WHERE tenant_id = $1 AND identity = $2 AND daemon_id = $3 AND path = $4",
+    )
+    .bind(tenant.to_owned())
+    .bind(identity.to_owned())
+    .bind(daemon.to_owned())
+    .bind(path.to_owned())
+    .execute(&mut **tx)
+    .await?;
+    Ok(sqlx::query(&format!(
+        "DELETE FROM project_registry WHERE tenant_id = $1 AND identity = $2 AND identity IN \
+         (SELECT r.identity FROM project_registry r WHERE r.tenant_id = $1 \
+         AND {EMPTY} AND {UNPLACED})"
+    ))
+    .bind(tenant.to_owned())
+    .bind(identity.to_owned())
+    .execute(&mut **tx)
+    .await?
+    .rows_affected()
+        > 0)
+}
+
 fn allowlist_of(project: &str, kept: &str) -> Vec<String> {
     serde_json::from_str(kept).unwrap_or_else(|_| {
         tracing::warn!(

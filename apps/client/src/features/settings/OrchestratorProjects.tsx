@@ -31,7 +31,10 @@ const projectSet = (snapshot: Snapshot | null) =>
     .join("\n");
 
 /** One entry per identity (FR-007): the registry's key is the sidebar project's identity. */
-const byIdentity = (list: RegistryProjectEntry[]) => list.filter((p, i) => list.findIndex((q) => q.identity === p.identity) === i);
+const byIdentity = (list: RegistryProjectEntry[]) => {
+  const seen = new Set<string>();
+  return list.filter((p) => !seen.has(p.identity) && seen.add(p.identity));
+};
 
 type Props = {
   tokens: GithubTokenEntry[];
@@ -102,6 +105,7 @@ export function OrchestratorProjects({ tokens, onTokens }: Props) {
       <Text variant="titleSmall">{t("settings.orchestratorProjects.title")}</Text>
       <Text variant="bodySmall">{t("settings.orchestratorProjects.hint")}</Text>
       {projects?.length === 0 && !loadFailure ? <Text variant="bodyMedium">{t("settings.orchestratorProjects.empty")}</Text> : null}
+      {/* A failed reload keeps the last list and its unsaved edits; only a first load that failed shows nothing. */}
       {loadFailure ? (
         <View testID="orchestrator-projects-load-failed" style={{ gap: spacing.xs }}>
           <Text accessibilityRole="alert" variant="bodySmall">
@@ -114,7 +118,7 @@ export function OrchestratorProjects({ tokens, onTokens }: Props) {
           </View>
         </View>
       ) : null}
-      {(loadFailure ? [] : (projects ?? [])).map((p) => {
+      {(projects ?? []).map((p) => {
         const d = (daemon[p.identity] ?? "").trim();
         const nowhere = p.placements.length === 0;
         const confirming = deleting?.identity === p.identity ? deleting : null;
@@ -149,6 +153,12 @@ export function OrchestratorProjects({ tokens, onTokens }: Props) {
                         (list) => {
                           setDeleting(null);
                           setProjects(byIdentity(list));
+                        },
+                        // Refused (credentials_changed, still_placed): the confirmation is stale.
+                        // Close it and reload, so a retry asks for the credentials again.
+                        () => {
+                          setDeleting(null);
+                          retry();
                         },
                       )
                     }

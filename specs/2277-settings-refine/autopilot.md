@@ -48,6 +48,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Tasks review | 2 | tasks.md | (uncommitted at review) | f6e766fdd74f2af880a1c8b4743a9cb5c131a605:0bce889a4518b30d196296abd1903f588ae3ec54 | CLEAN (sonnet, orchestrator, at head b3489e159) |
 
 | Code review M1 | 1 | M1 diff (T001–T020) | (uncommitted at review) | inline | CLEAN (inline by the M1 unit: no Agent tool in this cloud unit; orchestrator should run a fresh-context review B before merge) |
+| Code review B M1 | 1 | PR #2281 diff | (orchestrator) | — | CHANGES (orchestrator): M1 failed poll hid list, fixed (keep last list, inline error); M2 stale delete confirmation after refusal, fixed (close + reload on failure, `useRequest.run` onFail); M3 reconcile list/drop in separate transactions, fixed (one write transaction, placements read inside it; guard test `a_full_reconcile_keeps_placements_added_beside_it` passed before the fix too, the race is not deterministic in-process); LOW fake timers, remount test, Set dedupe, fixed. Re-review by orchestrator |
 
 ## M1 notes
 
