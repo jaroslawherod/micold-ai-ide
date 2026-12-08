@@ -116,13 +116,25 @@ impl TaskBook {
         daemon: &str,
         boot_id: Option<&str>,
     ) -> (Vec<TaskRow>, Vec<TaskRow>) {
+        let (interrupted, resend, _) = self.observe_restart(daemon, boot_id);
+        (interrupted, resend)
+    }
+
+    /// [`Self::observe_boot`], and whether the daemon restarted (it announced another `boot_id`
+    /// than the one seen before), which the orchestrator answers by listing its placed projects
+    /// to it again.
+    pub fn observe_restart(
+        &self,
+        daemon: &str,
+        boot_id: Option<&str>,
+    ) -> (Vec<TaskRow>, Vec<TaskRow>, bool) {
         let Some(boot_id) = boot_id else {
-            return (Vec::new(), Vec::new());
+            return (Vec::new(), Vec::new(), false);
         };
         let mut inner = self.lock();
         let previous = inner.boots.insert(daemon.to_owned(), boot_id.to_owned());
         if previous.is_none_or(|p| p == boot_id) {
-            return (Vec::new(), Vec::new());
+            return (Vec::new(), Vec::new(), false);
         }
         let (mut interrupted, mut resend) = (Vec::new(), Vec::new());
         for row in inner.rows.values_mut().filter(|r| r.daemon == daemon) {
@@ -138,7 +150,7 @@ impl TaskBook {
                 TaskState::Interrupted => {}
             }
         }
-        (interrupted, resend)
+        (interrupted, resend, true)
     }
 
     /// The tasks of `daemon` that a restart interrupted (every daemon with `None`).

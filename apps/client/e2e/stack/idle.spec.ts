@@ -35,7 +35,8 @@ test("an open, idle page costs the daemon a bounded number of attaches, and a lo
   // A forced drop: only the daemon stops, then comes back. The page keeps its data (marked
   // offline, or last known) and then follows the daemon again, with no reload. The stack's daemon
   // is orchestrated and has confirmed both migration steps, so it is stateless (#2126 M9, FR-023):
-  // the restarted process keeps no catalog, and the seeded sessions do not come back with it.
+  // the restarted process keeps no catalog, so the orchestrator lists the project it placed on the
+  // daemon again, and the seeded sessions do not come back with it.
   await page.evaluate(() => ((globalThis as { __noReload?: boolean }).__noReload = true));
   const watches = () => stack.attaches().filter((a) => a.build === "orchestrator-watch").length;
   const beforeDrop = watches();
@@ -43,7 +44,8 @@ test("an open, idle page costs the daemon a bounded number of attaches, and a lo
   await page.waitForTimeout(3_000);
   stack.startDaemon();
   await expect.poll(() => watches(), { timeout: 60_000 }).toBeGreaterThan(beforeDrop);
-  await expect(seeded(page)).toHaveCount(0, { timeout: 30_000 });
+  await expect(page.getByTestId("project-header").filter({ hasText: "demo" })).toBeVisible({ timeout: 60_000 });
+  await expect(seeded(page)).toHaveCount(0);
   await expect(page.getByTestId("session-unreachable")).toHaveCount(0);
   expect(await page.evaluate(() => (globalThis as { __noReload?: boolean }).__noReload)).toBe(true);
 

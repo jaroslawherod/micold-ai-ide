@@ -157,6 +157,11 @@ impl Shared {
         &self.tasks
     }
 
+    /// The token service, once the orchestrator keeps its state in a store.
+    pub(crate) fn token_store(&self) -> Option<&Arc<tokens::TokenService>> {
+        self.env_notice_store.get()
+    }
+
     /// Keep the notices in `tokens`' store from now on (#2175, FR-046). A second call changes
     /// nothing.
     pub(crate) fn keep_env_notices_in(&self, tokens: Arc<tokens::TokenService>) {

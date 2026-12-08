@@ -235,6 +235,9 @@ restarted.
 
 When a stateless daemon restarts (a crash, an upgrade, a killed pod), what it held is gone:
 
+- **Projects** the orchestrator's registry places on the daemon (its placements, a daemon and a path
+  each) are given to it again as soon as it is back with an empty list, so you do
+  not add them again. A project added after migration has no placement and is added again by hand.
 - **Work that was only being set up** (a worktree create or a clone whose order was sent and not
   answered) is sent again by the orchestrator, once, with a fresh token, when the daemon is back
   within a minute. You see nothing.

@@ -453,3 +453,8 @@ New behaviours for review A's findings, each test written first and red for the 
 - `stateless::tests::a_daemon_with_step_2_confirmed_but_not_step_1_keeps_its_files`: red (`!retire_if_due(..)` false: a stale step 2 record deleted the files), green with `due` requiring both records.
 - `task_book::tests::a_failed_restart_does_not_leave_a_pending_re_send_behind` (review A F1): red (`take_resend` true after `interrupted_again`), green with `restarted = false` there.
 - Kind `tokens` (`cloned_project`), Playwright stack specs and the session probe changed to the stateless restart; not runnable here, CI runs them. `local-stack-session-probe.test.sh`: 39 ok, a new flow red-by-construction (`STUB_KEPT_SESSION=1`).
+
+### Part 4: placed projects listed again after a restart
+
+- `ws_stateless_restart::a_restarted_daemon_with_an_empty_catalog_lists_its_placed_projects_again`: red (`never listed again` after 20 s: the restarted daemon's own catalog stayed empty; the orchestrator's cached view hid it, so the test reads the daemon's state), green with `link.rs` `relist_placed` and `InProcess::relist_placed`.
+- Playwright `idle.spec.ts` and `stack.spec.ts` expect the `demo` project header back and the seeded session gone; not runnable here, CI runs them.

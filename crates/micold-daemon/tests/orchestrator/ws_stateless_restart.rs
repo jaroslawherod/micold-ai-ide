@@ -161,3 +161,49 @@ async fn a_worktree_order_cut_by_a_restart_is_sent_again() {
     assert_eq!(made["type"], "worktree_created", "{made}");
     assert!(s.home.path().join(".claude/worktrees/fix-1/.git").exists());
 }
+
+/// A stateless daemon restarted with an empty catalog is given the projects the registry places
+/// on it, so it lists them again without the user adding them; no session comes back with them.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_restarted_daemon_with_an_empty_catalog_lists_its_placed_projects_again() {
+    let s = stand();
+    let api = Api::start_with_tokens(fast(), |_, _| {}).await;
+    let d = daemon(&api, &s, false).await;
+    let mut ws = api.client().await;
+    let one = project(&mut ws).await;
+    let placed = ws
+        .ask(
+            json!({"id":2,"type":"update_project","project":"remote:github.com/max-speed/max-speed",
+            "patch":{"placements":[{"daemon":"d1","path":s.home.path().to_str().unwrap()}]}}),
+        )
+        .await;
+    assert_eq!(placed["type"], "project_registry", "{placed}");
+
+    d.drop_link();
+    let state = Arc::new(micold_daemon::state::DaemonState::new(
+        micold_daemon::catalog::Catalog::ephemeral(),
+    ));
+    let again = Daemon::link_announcing(&api.orchestrator, "d1", state, |a| {
+        a.boot_id = Some("boot-2".to_owned());
+    });
+    again.listed_online(&api.orchestrator).await;
+
+    // The daemon's own list, not the orchestrator's cached view of the daemon before it died.
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        let snapshot = again.state.catalog_snapshot();
+        if snapshot.projects.iter().any(|p| p.path == s.home.path()) {
+            assert_eq!(snapshot.projects.len(), 1);
+            assert!(
+                snapshot.projects[0].sessions.is_empty(),
+                "no session is resumed"
+            );
+            break;
+        }
+        assert!(Instant::now() < deadline, "never listed again");
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    let reply = ws.ask(json!({"id":3,"type":"subscribe"})).await;
+    let listed = reply["snapshot"]["projects"].as_array().expect("projects");
+    assert!(listed.iter().any(|p| p["id"] == one), "{reply}");
+}

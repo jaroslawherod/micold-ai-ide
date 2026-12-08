@@ -1892,6 +1892,29 @@ impl InProcess {
         Ok(())
     }
 
+    /// Give `daemon` the projects at `paths` (the registry's placements on it) when its catalog
+    /// lists none: a stateless daemon after a restart (#2126 M9, FR-023). A path that is no longer
+    /// a repository is skipped; the others are still added.
+    pub(crate) async fn relist_placed(
+        &self,
+        daemon: &str,
+        paths: &[String],
+    ) -> Result<(), ApiError> {
+        let (_, catalog) = self.welcome(daemon).await?;
+        if !catalog.projects.is_empty() {
+            return Ok(());
+        }
+        for path in paths {
+            if let Err(err) = self.add(daemon, path).await {
+                if link_was_cut(&err) || err.code == ErrorCode::Timeout {
+                    return Err(err);
+                }
+                tracing::warn!(daemon, path, error = %err.message, "a placed project was not listed again");
+            }
+        }
+        Ok(())
+    }
+
     /// Add by URL (#2081): the daemon registers the project `cloning` and answers at once.
     async fn add_url(
         &self,

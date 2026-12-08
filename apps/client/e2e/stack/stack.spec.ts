@@ -65,9 +65,10 @@ test("a stopped and restarted orchestrator reaches the open page with no reload"
   if (await retry.isVisible()) await retry.click();
   await expect(page.getByTestId("connection-banner")).toHaveCount(0, { timeout: 60_000 });
   // The stack's daemon is stateless (#2126 M9, FR-023): it keeps no catalog across the restart, so
-  // the seeded sessions are gone and the list is the daemon's own, empty. This is not SC-006's
+  // the seeded sessions are gone; the orchestrator lists the project it placed on the daemon again. This is not SC-006's
   // daemon-side create/rename/end within 2 s: see the header and T038's note in tasks.md.
-  await expect(seeded(page)).toHaveCount(0, { timeout: 10_000 });
+  await expect(page.getByTestId("project-header").filter({ hasText: "demo" })).toBeVisible({ timeout: 60_000 });
+  await expect(seeded(page)).toHaveCount(0);
   await expect(page.getByTestId("session-unreachable")).toHaveCount(0);
   expect(await page.evaluate(() => (globalThis as { __noReload?: boolean }).__noReload)).toBe(true);
 });

@@ -13,6 +13,13 @@
   gives the daemon the task and a fresh token. The row keeps the project's identity and path (the
   daemon forgot its projects with the restart; the order brings the project back through
   `adopt_ordered_project`).
+- **A restarted daemon with an empty catalog is given its placed projects again** (part 4, owner's
+  card, recommended option): `link.rs` notes a changed `boot_id` (`TaskBook::observe_restart`) and
+  spawns `relist_placed`, which reads the registry's placements on that daemon and, when the
+  daemon's `Welcome` lists no project, adds each path (`InProcess::relist_placed`, the open-project
+  gate of `add`; retried five times, a second apart, while the daemon is not answering). Sessions are
+  not resumed. A project added after migration has no placement (only migration and `update_project`
+  write them), so it is still added again by hand: follow-up for the owner.
 - **A worktree order is re-sent by the orchestrator** (`Directory::worktree`): when the answer is
   lost and the link is cut, it waits up to 60 s for the daemon to dial again with a new `boot_id`
   (`TaskBook::take_resend`) and sends the same order (same task id) with a fresh token, once.
@@ -45,3 +52,5 @@ clears `restarted`, review A F1), `crates/micold-e2e/tests/tokens/support.rs` (`
 daemon, not the view), `apps/client/e2e/stack/{idle,stack}.spec.ts`, `scripts/local-stack-session-probe.sh`,
 `scripts/tests/local-stack-session-probe.test.sh` and `docs/development/kube-e2e.md` (a stateless
 daemon does not resume a session after its restart), `specs/2126-orchestrator-github-tokens/{autopilot,tdd/cycle-log}.md`.
+
+`orchestrator/{link,directory,mod,task_book}.rs`, `tests/orchestrator/ws_stateless_restart.rs`, `apps/client/e2e/stack/{idle,stack}.spec.ts`, `docs/user-guide/daemon-configuration.md` (part 4).

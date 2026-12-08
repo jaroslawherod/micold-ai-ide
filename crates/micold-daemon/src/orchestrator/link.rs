@@ -496,11 +496,16 @@ where
     let generation = hub.link_up(daemon, out_tx, &announcement.streams);
     // #2126 M9 (FR-023): a daemon back as another process holds nothing of its earlier tasks;
     // the tokens noted as handed over for them are not told to it again.
-    let (interrupted, _) = shared
+    let (interrupted, _, restarted) = shared
         .tasks()
-        .observe_boot(daemon.as_str(), announcement.boot_id.as_deref());
+        .observe_restart(daemon.as_str(), announcement.boot_id.as_deref());
     for row in &interrupted {
         shared.handovers().forget_task(&row.daemon, &row.task);
+    }
+    if restarted {
+        // A stateless daemon back with an empty catalog lists its placed projects again.
+        let (shared, daemon) = (Arc::clone(shared), daemon.as_str().to_owned());
+        tokio::spawn(async move { relist_placed(shared, daemon).await });
     }
     let _registered = Registered {
         shared,
@@ -628,6 +633,43 @@ where
                     _ => {}
                 }
             }
+        }
+    }
+}
+
+/// A daemon that restarted and holds no project (it keeps no catalog, #2126 M9, FR-023) is given
+/// the projects the registry places on it, so it lists them again without the user adding them.
+/// No session comes back with them. A daemon that lists a project is left as it is. It may not
+/// answer at once, so the first tries wait for it.
+async fn relist_placed(shared: Arc<Shared>, daemon: String) {
+    let Some(store) = shared.token_store().cloned() else {
+        return;
+    };
+    let id = daemon.clone();
+    let placed = tokio::task::spawn_blocking(move || {
+        store.projects.list().map(|rows| {
+            rows.into_iter()
+                .flat_map(|row| row.placements)
+                .filter(|(d, _)| *d == id)
+                .map(|(_, path)| path)
+                .collect::<Vec<_>>()
+        })
+    })
+    .await;
+    let Ok(Ok(paths)) = placed else {
+        return;
+    };
+    if paths.is_empty() {
+        return;
+    }
+    let directory = super::directory::InProcess::new(shared);
+    for attempt in 0..5 {
+        match directory.relist_placed(&daemon, &paths).await {
+            Ok(()) => return,
+            Err(err) if attempt == 4 => {
+                tracing::warn!(%daemon, error = %err.message, "could not list the placed projects again");
+            }
+            Err(_) => tokio::time::sleep(std::time::Duration::from_secs(1)).await,
         }
     }
 }

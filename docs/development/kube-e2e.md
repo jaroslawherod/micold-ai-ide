@@ -145,7 +145,7 @@ terminal session's output. Before it writes the stand-in (#2205), it starts a st
 `claude_code` session with a first prompt in a new worktree, as the web client's new worktree from
 an issue does, against the image's real `claude`: CI's daemon is not signed in, so the answer must
 carry `sign_in_needed`. Then it restarts daemon-0 (`kill 1` in its container) and requires the session to be gone (#2126
-M9: the daemon is stateless once migrated, FR-023), then adds the project again. And a `codex` session (not in the image) must show `state: error` with a
+M9: the daemon is stateless once migrated, FR-023; the orchestrator lists a placed project again, but this one was cloned after migration and has no placement), then adds the project again. And a `codex` session (not in the image) must show `state: error` with a
 `start_failure` naming Codex. `mise run doctor` (`scripts/local-stack-doctor.sh`) diagnoses a running
 stack in plain words. User guide:
 [the web client and the local stack](../user-guide/web-client.md).
