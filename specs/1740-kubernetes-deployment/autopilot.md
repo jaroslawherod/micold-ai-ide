@@ -37,6 +37,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | D6 | plan | CA key from a Secret | init container copies it into the writable `<data_dir>/ca/` (a read-only mount breaks server.crt reissue); `link.enabled` needs `ca.secret` | agent-resolved | plan R3, R4; ca_files.rs |
 | D7 | plan | Enrollment listener | port 8444, ClusterIP Service, default public URL the in-cluster Service name | agent-resolved | plan R7 |
 | D8 | plan | SIGTERM drain and /metrics | owned by open #1742 (no SIGTERM code in the orchestrator today); M5 depends on it | agent-resolved | plan R11, Risks |
+| D9 | plan | Link cert issuer | must chain to the orchestrator CA (daemon trusts only that CA); chart renders a CA Issuer over the CA Secret; FR-008 amended for the CA copy; ca-seed also deletes server.crt/key | agent-resolved | plan R3, R4; tls.rs, ca_files.rs |
 
 ## Review rounds
 
@@ -79,4 +80,3 @@ Banner stay above them. `scripts/autopilot/run-status.sh` reads these fields.>
 ## Follow-ups not done
 
 <Defects found outside this flow's work, scope deliberately cut, etc. Copied into the handoff.>
-| D9 | plan | Link cert issuer | must chain to the orchestrator CA (daemon trusts only that CA); chart renders a CA Issuer over the CA Secret; FR-008 amended for the CA copy; ca-seed also deletes server.crt/key | agent-resolved | plan R3, R4; tls.rs, ca_files.rs |
