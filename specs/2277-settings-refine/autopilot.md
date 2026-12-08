@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-dshhmq
 - **Started**: 2026-12-08
 - **Phase**: tasks
-- **Next step**: tasks review (orchestrator), then gate and design PR (part 2)
+- **Next step**: tasks review round 2 (orchestrator, sonnet); design PR opened as draft
 
 ## Pull requests
 
@@ -25,7 +25,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|---|---|
 | M1 | T001–T020 | full | Registry follows the sidebar | #… | pending |
 | M2 | T021–T029 | full | Full-screen cards and project card | #… | pending |
-| M3 | T030–T037 | full | Default prompt per project | #… | pending |
+| M3 | T030–T037a | full | Default prompt per project | #… | pending |
 | M4 | T038–T043 | full | MCP servers and tokens per project (last) | #… | pending |
 
 ## Decisions
@@ -41,9 +41,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|---|---|
 | Spec review | 1 | spec.md | (uncommitted at review) | 0cc36daead0ff96f92192905604b47664598a884:9d36b2f19521568490ff5ff283c4c9bfea48da0d | CHANGES (run in orchestrator): F1 MAJOR browser-differences edge case, fixed; F2 MINOR SC-004 checkable, fixed; F3 MINOR story 5 last milestone, fixed. Prose-only fixes except F1 (adds test-scope claim): orchestrator runs round 2 |
 | Spec review | 2 | spec.md | 66b105428 | 996c3711822a89cf7602c8d8ca7b2733c0ab28de:66b1054288a8eaadda665577865c454a4ca7428d | CLEAN (orchestrator, sonnet) |
-
-| Plan review | 2 | plan, research | 583d34f44 | 5ea841cf…:583d34f4… | CLEAN (sonnet, orchestrator); MINOR fixed: R2 stale placement is cleared by forgetting again, not placed-nowhere/delete |
 | Plan review | 1 | plan.md, research.md, data-model.md, contracts/client-api.md, quickstart.md | 57b31d7e5 | f9472b305149050dd97a8b6d5b71d6ce8a800a38:57b31d7e591b8e52c136d66f9901bf71cb0edfc7 | CHANGES (opus, orchestrator): F1 HIGH no pruning of empty unplaced rows, fixed (prune_empty_unplaced); F2 HIGH stale placement on stateless daemon, fixed (R2 deviation, commit before ack); F3 MEDIUM reconcile/relist race, fixed (mode from `restarted`, one task); F4 MEDIUM prefill lookup, fixed (contract); F5 LOW MCP name scope, fixed; F6 LOW kind restart case, fixed. Fixes add behaviour claims: round 2 (sonnet) by orchestrator |
+| Plan review | 2 | plan, research | 583d34f44 | 5ea841cf7618c5843c221ecf41a81594d98d4ff5:583d34f44b7b0e6ef561f85c55bc45253e16ed62 | CLEAN (sonnet, orchestrator); MINOR fixed: R2 stale placement is cleared by forgetting again, not placed-nowhere/delete |
+| Tasks review | 1 | tasks.md | 0bce889a4 | 1b934881…:0bce889a… | CHANGES (opus, orchestrator): F1 MAJOR ledger table order, fixed; F2 MAJOR clone uncovered (FR-001, SC-002), fixed (T004, T009, T011, T014); F3 MAJOR FR-011 focus order untested, fixed (T021); F4 MINOR M3 closing task, fixed (T037a). Round 2 (sonnet) by orchestrator |
+| Tasks review | 2 | tasks.md | (uncommitted at review) | f6e766fdd74f2af880a1c8b4743a9cb5c131a605:0bce889a4518b30d196296abd1903f588ae3ec54 | pending (sonnet, orchestrator) |
 
 ## Declined review findings
 

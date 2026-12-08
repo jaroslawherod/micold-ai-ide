@@ -32,20 +32,20 @@ description: "Task list for Refine Settings (#2277)"
 
 ### Tests first (US1)
 
-- [ ] T004 [US1] Test (red on current code, SC-003) `crates/micold-daemon/tests/orchestrator/ws_registry_sync.rs` (new): add by path and by URL appears in the registry with its placement; forget removes the placement and an empty row; a row with stored settings stays placed nowhere; same repo from two daemons is one project with two placements; forget commits before the ack and a reconnect does not resurrect it; a save racing a forget does not re-create the row.
+- [ ] T004 [US1] Test (red on current code, SC-003) `crates/micold-daemon/tests/orchestrator/ws_registry_sync.rs` (new): add by path, by URL and by clone appears in the registry with its placement; forget removes the placement and an empty row; a row with stored settings stays placed nowhere; same repo from two daemons is one project with two placements; forget commits before the ack and a reconnect does not resurrect it; a save racing a forget does not re-create the row.
 - [ ] T005 [US1] Test (red) in the same file: reconcile on connect adds placements the daemon lists and prunes ones it does not (daemon that did not restart); a stateless daemon that restarted with an empty catalog keeps its placements (`relist_placed` then add-only reconcile, one task, no race); `prune_empty_unplaced` removes empty unplaced rows and keeps rows with settings.
 - [ ] T006 [US1] Test (red) `crates/micold-daemon/tests/orchestrator/ws_project_delete.rs` (new): delete refused with `still_placed`, `unknown_project`, `credentials_changed`; success removes the entry, token mapping, `project_upstreams` mapping and sole-use credentials, keeps a shared credential; non-owner refused (FR-024); audited `project.deleted` with names only.
 - [ ] T007 [P] [US1] Test (red) store unit tests in `crates/micold-daemon/tests/orchestrator/project_registry.rs`: `ensure`, `drop_placement`, `reconcile` (full and add-only), `delete`, `prune_empty_unplaced`, idempotence, both SQLite and PostgreSQL where the file already runs both.
 - [ ] T008 [P] [US1] Test (red) jest `apps/client/tests/settings/orchestratorProjects.test.tsx`: refetch on snapshot project-set change, 5 s poll while mounted, load on mount, load failure shows retry and never the empty message, entry marked placed nowhere with delete after confirmation, one entry when `identity` matches (FR-007).
-- [ ] T009 [P] [US1] Test (red) Playwright `apps/client/e2e/settings-sync.spec.ts` on the mock (Chromium, Firefox, WebKit): add in the sidebar, Settings follows; forget, it goes; placed-nowhere delete flow.
+- [ ] T009 [P] [US1] Test (red) Playwright `apps/client/e2e/settings-sync.spec.ts` on the mock (Chromium, Firefox, WebKit): add (path, URL and clone) in the sidebar, Settings follows; forget, it goes; placed-nowhere delete flow.
 - [ ] T010 [P] [US1] Test (red) mock-vs-real contract cases for `deleteProject` in `packages/protocol/tests`.
-- [ ] T011 [US1] Test (red) kind e2e `crates/micold-e2e/tests/tokens/registry_sync.rs` (add, list, forget, list; poll bound of SC-001) and a case in `crates/micold-e2e/tests/restart` (placements survive a daemon restart, a forgotten project stays forgotten).
+- [ ] T011 [US1] Test (red) kind e2e `crates/micold-e2e/tests/tokens/registry_sync.rs` (add by path, URL and clone, list, forget, list; poll bound of SC-001) and a case in `crates/micold-e2e/tests/restart` (placements survive a daemon restart, a forgotten project stays forgotten).
 
 ### Implementation (US1)
 
 - [ ] T012 [US1] `SqlProjectStore` in `crates/micold-daemon/src/orchestrator/db/projects.rs`: `ensure`, `drop_placement` (removes an empty row), `reconcile(daemon, listed, mode)`, `delete`, `prune_empty_unplaced`; both dialects.
 - [ ] T013 [US1] `crates/micold-daemon/src/orchestrator/upstreams.rs`: `sole_use_names(identity)`; `projects.rs`: `delete_project` (refusals, unmap, remove sole-use credentials, audit).
-- [ ] T014 [US1] `directory.rs`: `add`, `add_url` call `ensure` after the daemon accepts; `forget` calls `drop_placement` and commits before it acks; `add_project` fills `Project.identity`.
+- [ ] T014 [US1] `directory.rs`: `add`, `add_url` and the clone path call `ensure` after the daemon accepts; `forget` calls `drop_placement` and commits before it acks; `add_project` fills `Project.identity`.
 - [ ] T015 [US1] `link.rs`: one spawned task per connect, `relist_placed` then add-only reconcile when `restarted`, else full reconcile; startup sweep `prune_empty_unplaced` (R2).
 - [ ] T016 [US1] `ws.rs`: route `RequestBody::DeleteProject`, same authorisation as `UpdateProject`.
 - [ ] T017 [P] [US1] `packages/protocol/src/api.ts`, `mock/index.ts`, `real/RealOrchestratorApi.ts`: `deleteProject`; the mock registry follows mock add and forget with the same refusals.
@@ -57,7 +57,7 @@ description: "Task list for Refine Settings (#2277)"
 
 **Independent test**: open Settings: no sidebar, titled cards, working Back, section index; open a project card and find each existing setting in its group.
 
-- [ ] T021 [P] [US2] Test (red) Playwright `apps/client/e2e/settings-layout.spec.ts` (three browsers): no app sidebar, Back control and browser Back return to the previous view, each section a named region with visible boundary, sticky section index that marks the current section, Git author group reachable in one action (SC-004), no horizontal scroll at 360 and 1920 px (SC-005).
+- [ ] T021 [P] [US2] Test (red) Playwright `apps/client/e2e/settings-layout.spec.ts` (three browsers): no app sidebar, Back control and browser Back return to the previous view, each section a named region with visible boundary, sticky section index that marks the current section, Git author group reachable in one action (SC-004), no horizontal scroll at 360 and 1920 px (SC-005), Tab order follows the visual order of sections and controls (FR-011).
 - [ ] T022 [P] [US2] Test (red) jest `apps/client/tests/settings/settingsCard.test.tsx` and `sectionIndex.test.tsx`: props, `accessibilityRole="region"` and label, current-section mark, narrow stacking.
 - [ ] T023 [P] [US3] Test (red) jest `apps/client/tests/settings/projectCard.test.tsx` and Playwright `apps/client/e2e/settings-project-card.spec.ts`: every existing group present, values unchanged (FR-015), one group failing keeps other groups' edits (FR-014), each group saves alone.
 - [ ] T024 [P] [US2] Test (red) i18n: `tests/i18n/catalog.test.ts`, `pseudo.test.ts` and a pseudo-locale Playwright case cover the new strings (SC-008); contrast via the theme-token test (FR-011).
@@ -79,6 +79,7 @@ description: "Task list for Refine Settings (#2277)"
 - [ ] T035 [US4] `directory.rs` `prefill`: look the project up in the catalog by identity, read `default_prompt` from the store through `spawn_blocking`, render through `render_text`.
 - [ ] T036 [US4] `packages/protocol` mock and real `defaultPrompt`; `ProjectPromptGroup.tsx` in the project card; strings in both languages.
 - [ ] T037 [US4] User guide: `docs/user-guide/orchestrator-mode.md` and `web-client.md` (per-project default prompt, replaces the daemon default).
+- [ ] T037a [US4] Confirm T030 to T032 pass; `scripts/api-types.sh -- --check` clean; clippy and fmt.
 
 ## Phase 5: User Story 5 - MCP servers and tokens per project (milestone M4, last)
 
@@ -123,7 +124,7 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 
 ### M3 — Default prompt per project
 
-- **Tasks**: T030–T037
+- **Tasks**: T030–T037a
 - **Deliverable**: A project can store a default prompt that replaces the daemon-wide default when a new session is prefilled.
 - **Satisfies**: US4 acceptance scenarios; FR-016–FR-018, FR-024 (prompt); SC-006
 - **Verify**: `scripts/build-lock.sh cargo test -p micold-daemon --test orchestrator ws_project_prompt`; Playwright `settings-prompt`; kind e2e `project_prompt`
