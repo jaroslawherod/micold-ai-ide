@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1738
 - **Worktree branch**: feat/1738_triage-web-lifecycle
 - **Started**: 2026-12-08
-- **Phase**: spec
-- **Next step**: clarify unit (spec has no [NEEDS CLARIFICATION] markers; D1-D4 agent-resolved)
+- **Phase**: clarify
+- **Next step**: plan unit (clarify CLEAN: round 1 D5-D7 agent-resolved, round 2 no critical ambiguities)
 
 ## Pull requests
 
@@ -31,6 +31,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 | D2 | spec | Which outcomes are audited? | ok, refused, failed; audit failure logged, never undoes the command | agent-resolved | specs/orchestrator/spec.md FR-020; specs/1722-rn-client-k8s/spec.md FR-020; tokens.rs audit() precedent |
 | D3 | spec | Is restart_task a lifecycle command? | Yes, it starts a session again; fourth command | agent-resolved | spec review round 1 F1; messages.rs RestartTask |
 | D4 | spec | Who is the audit actor? | The signed-in user when known, else the role (FR-008) | agent-resolved | spec review round 1 F2; ws.rs actor() |
+| D5 | clarify | Client disconnects during a worktree create: audited? | Yes, one entry on the outcome; "failed" if it can no longer be learned | agent-resolved | spec SC-003; ws.rs CreateWorktree JoinSet dropped with socket |
+| D6 | clarify | Target of a start-session with no session started? | Daemon plus requested project or worktree | agent-resolved | spec FR-005 |
+| D7 | clarify | May an operator stop another user's session? | Yes, no per-user session ownership | agent-resolved | specs/orchestrator/spec.md FR-019 |
 
 ## Review rounds
 
