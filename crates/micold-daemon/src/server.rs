@@ -218,7 +218,20 @@ pub async fn run() -> io::Result<()> {
         tracing::info!(swept, "removed task token sockets left by the last run");
     }
 
-    let catalog = Catalog::load_default();
+    // #2126 M9: a daemon outside local mode whose migration step 2 is confirmed keeps no catalog
+    // on disk; one upgraded from M8 deletes the files it kept, here, before it reads them.
+    let stateless = micold_core::paths::data_dir().is_some_and(|data| {
+        let orchestrated =
+            crate::config_watch::peek_startup_file(crate::orchestrator_link::orchestrated)
+                .unwrap_or(false);
+        micold_core::github_tokens::dir()
+            .is_some_and(|tokens| crate::stateless::retire_if_due(&data, &tokens, orchestrated))
+    });
+    let catalog = if stateless {
+        Catalog::ephemeral()
+    } else {
+        Catalog::load_default()
+    };
     // A recovered (corrupt) catalog is surfaced, not swallowed (data-model C4). At `warn`, because
     // that is the floor of the diagnostics ring a client's "recent issues" request reads: at `info`
     // the only record of a reset project list was a line nobody is shown (002 BUG-007). A launch
@@ -2649,6 +2662,19 @@ where
                     let answer = state
                         .migration_dir()
                         .and_then(|dir| crate::migration_files::confirm(&dir, &migration_id));
+                    if answer.is_ok() {
+                        // #2126 M9: the confirmation may be the one that makes this daemon stateless.
+                        let orchestrated = state
+                            .config_current()
+                            .is_some_and(|c| crate::orchestrator_link::orchestrated(&c));
+                        if let (Ok(dir), Some(data)) =
+                            (state.migration_dir(), micold_core::paths::data_dir())
+                        {
+                            if crate::stateless::due(&dir, orchestrated) {
+                                state.go_stateless(&data);
+                            }
+                        }
+                    }
                     send_refusable_answer(&state, id, req, answer);
                 });
             }

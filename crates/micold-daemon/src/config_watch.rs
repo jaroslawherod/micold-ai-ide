@@ -516,6 +516,11 @@ pub fn keep_startup_file(file: LoadedFile) {
     *lock(&STARTUP_FILE) = Some(file);
 }
 
+/// What `read` makes of the file [`keep_startup_file`] kept, leaving it for [`take_startup_file`].
+pub fn peek_startup_file<R>(read: impl FnOnce(&DaemonConfig) -> R) -> Option<R> {
+    lock(&STARTUP_FILE).as_ref().map(|file| read(&file.config))
+}
+
 /// The file [`keep_startup_file`] kept, once.
 pub fn take_startup_file() -> Option<LoadedFile> {
     lock(&STARTUP_FILE).take()

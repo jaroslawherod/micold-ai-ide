@@ -426,3 +426,11 @@ New behaviours for review A's findings, each test written first and red for the 
   `begin_session_task`/`begin_location_task` succeed (a refusal after the hold ends the task) and
   takes `listed` from `accept`; 33 passed in `one_session_per_worktree`.
 - B2 F1, F2: prose only (drift-M8.md, ws_project_settings.rs comments, migration.md re-wrap).
+
+## M9 (stateless daemon)
+
+### Part 1: files and adoption (T067, T070 daemon half)
+
+- `stateless::tests` (4 cases) written against stubs (`due` false, `retire` removes nothing): red, `2 passed; 2 failed` (the two that expect deletion: `step_2_confirmed_outside_local_mode_leaves_no_project_or_settings_file`, `a_daemon_that_confirmed_under_m8_and_is_upgraded_deletes_them_at_its_first_start`); the two that expect files kept pass on the stub, as they must (not-yet-stateless, local mode). Green after `due` = orchestrated and step 2 recorded, `retire` removes the files.
+- `a_stateless_daemon_writes_no_catalog_even_when_it_gains_a_project`: red `["projects"]` left in the data dir (the per-project state directory); green once `retire` removes `projects/*.json`.
+- `stateless_order::a_stateless_daemon_serves_an_order_for_a_project_it_does_not_list`: red, `OperationError NotFound "unknown project: this daemon's catalog does not hold it"`; green after `DaemonState::adopt_ordered_project`. `an_order_for_a_folder_that_is_no_repository_adopts_nothing` and `local_mode_keeps_its_catalog_and_adopts_nothing_from_an_order` pass from the start (they guard the fix, Constitution IV).

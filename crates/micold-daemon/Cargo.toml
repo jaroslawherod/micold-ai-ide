@@ -643,3 +643,7 @@ path = "tests/ssh_real/main.rs"
 [[test]]
 name = "startup_script"
 path = "tests/startup_script.rs"
+
+[[test]]
+name = "stateless_order"
+path = "tests/stateless_order.rs"

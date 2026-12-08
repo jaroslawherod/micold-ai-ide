@@ -324,6 +324,11 @@ fn carrier_of(config: &DaemonConfig) -> Option<Carrier> {
     Some(Carrier::Unix(DialAddress::Local(endpoint)))
 }
 
+/// Whether a daemon of `config` dials an orchestrator, so runs outside local mode (#2126 M9).
+pub fn orchestrated(config: &DaemonConfig) -> bool {
+    carrier_of(config).is_some()
+}
+
 /// Spawn the link task for the configuration the daemon started with, if it has one.
 pub fn spawn_for(state: &Arc<crate::state::DaemonState>) -> Option<LinkHandle> {
     let config = state.config_current()?;

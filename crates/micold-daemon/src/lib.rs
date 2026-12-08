@@ -66,6 +66,7 @@ pub mod state;
 pub mod status_relay;
 pub mod structured;
 pub mod supervision;
+pub mod stateless;
 pub mod supervisor;
 pub mod task_tokens;
 pub mod terminal;
