@@ -124,3 +124,11 @@ capabilities:
   drop:
     - ALL
 {{- end -}}
+
+{{/*
+Whether the orchestrator gets a daemon.toml (`--config`): for state.mode=postgres ([database]) or
+an [auth] table (#1733 M2). Non-empty text means yes.
+*/}}
+{{- define "micold.orchestratorConfig" -}}
+{{- if or (eq .Values.state.mode "postgres") .Values.orchestrator.auth.config -}}yes{{- end -}}
+{{- end }}

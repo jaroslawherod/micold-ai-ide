@@ -115,7 +115,7 @@ pub fn create_link_in(
 pub mod test_control {
     use std::net::SocketAddr;
 
-    use micold_core::orchestrator::{AuthStore, Role, UserId};
+    use micold_core::orchestrator::{AuditStore, AuthStore, Provider, Role, UserId};
     use tokio::io::AsyncWriteExt as _;
 
     use super::super::authn::{unix_now, AuthEvent, TokenAuthenticator};
@@ -128,6 +128,7 @@ pub mod test_control {
     /// Serve the hook on the address `MICOLD_AUTH_TEST_CONTROL` names, if it is set and loopback.
     pub async fn start(
         store: Arc<dyn AuthStore>,
+        audit: Arc<dyn AuditStore>,
         authenticator: Arc<TokenAuthenticator>,
     ) -> io::Result<Option<tokio::task::JoinHandle<()>>> {
         let Some(text) = std::env::var_os(ENV).filter(|v| !v.is_empty()) else {
@@ -142,9 +143,13 @@ pub mod test_control {
         tracing::warn!(%addr, "AUTH_TEST_CONTROL is enabled: test builds only");
         Ok(Some(tokio::spawn(async move {
             while let Ok((mut stream, _)) = listener.accept().await {
-                let (store, authenticator) = (Arc::clone(&store), Arc::clone(&authenticator));
+                let (store, audit, authenticator) = (
+                    Arc::clone(&store),
+                    Arc::clone(&audit),
+                    Arc::clone(&authenticator),
+                );
                 tokio::spawn(async move {
-                    let reply = handle(&mut stream, store, authenticator).await;
+                    let reply = handle(&mut stream, store, audit, authenticator).await;
                     let _ = stream.write_all(reply.render().as_bytes()).await;
                     let _ = stream.shutdown().await;
                 });
@@ -188,11 +193,61 @@ pub mod test_control {
         }
     }
 
+    /// What the store and the audit trail hold, for "nothing was stored" checks (#1733 M2):
+    /// `GET /users` (`[{"id", "role"}]`), `GET /identities/<provider>/<subject>` (`{"user"}` or
+    /// 404) and `GET /audit/<action>` (`{"count"}`).
+    async fn read(
+        path: &str,
+        store: Arc<dyn AuthStore>,
+        audit: Arc<dyn AuditStore>,
+    ) -> http_min::Reply {
+        let parts: Vec<String> = path
+            .trim_matches('/')
+            .split('/')
+            .map(str::to_owned)
+            .collect();
+        let answer = tokio::task::spawn_blocking(move || -> Option<serde_json::Value> {
+            match parts.iter().map(String::as_str).collect::<Vec<_>>()[..] {
+                ["users"] => {
+                    let users = store.users().ok()?;
+                    Some(serde_json::Value::Array(
+                        users
+                            .iter()
+                            .map(|u| serde_json::json!({"id": u.id.as_str(), "role": u.role.as_str()}))
+                            .collect(),
+                    ))
+                }
+                ["identities", provider, subject] => {
+                    let user = store
+                        .user_by_identity(Provider::parse(provider)?, subject)
+                        .ok()??;
+                    Some(serde_json::json!({"user": user.id.as_str()}))
+                }
+                ["audit", action] => {
+                    let count = audit
+                        .recent(1000, None)
+                        .ok()?
+                        .iter()
+                        .filter(|e| e.action == action)
+                        .count();
+                    Some(serde_json::json!({"count": count}))
+                }
+                _ => None,
+            }
+        })
+        .await;
+        match answer {
+            Ok(Some(value)) => http_min::Reply::json(200, value.to_string()),
+            _ => http_min::Reply::error(404, "not_found"),
+        }
+    }
+
     /// `POST /users/<id>/role` with body `owner|operator|viewer`, `POST /users/<id>/remove`,
-    /// `POST /invites`.
+    /// `POST /invites`, and the reads of [`read`].
     async fn handle(
         stream: &mut tokio::net::TcpStream,
         store: Arc<dyn AuthStore>,
+        audit: Arc<dyn AuditStore>,
         authenticator: Arc<TokenAuthenticator>,
     ) -> http_min::Reply {
         let Ok(Ok(head)) = http_min::read_head(stream).await else {
@@ -204,6 +259,9 @@ pub mod test_control {
             .and_then(Result::ok)
             .unwrap_or_default();
         let path = head.path().to_owned();
+        if head.method == "GET" {
+            return read(&path, store, audit).await;
+        }
         if path == "/invites" {
             return invite(store, &body).await;
         }

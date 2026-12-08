@@ -202,6 +202,9 @@
               "type": "integer",
               "minimum": 1,
               "maximum": 65535
+            },
+            "bindAll": {
+              "type": "boolean"
             }
           }
         },
@@ -230,6 +233,22 @@
               "name",
               "value"
             ]
+          }
+        },
+        "auth": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "config": {
+              "type": "string"
+            },
+            "secret": {
+              "type": "string"
+            },
+            "bootstrapCodeFile": {
+              "type": "string",
+              "pattern": "^(/.*)?$"
+            }
           }
         }
       }

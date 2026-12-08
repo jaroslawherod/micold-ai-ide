@@ -85,6 +85,19 @@ COPY --from=fake-github-build /micold-fake-github /micold-fake-github
 USER 65532:65532
 ENTRYPOINT ["/micold-fake-github"]
 
+# The fake identity provider (`--target fake-idp`; scripts/e2e-kind.sh, #1733 M2, FR-024): GitHub-
+# and Google-shaped sign-in for the `auth` suite. Tests only, never a release image.
+FROM builder AS fake-idp-build
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/build/target \
+    cargo build --release --locked -p micold-e2e --bin micold-fake-idp \
+    && install -m 0755 /build/target/release/micold-fake-idp /micold-fake-idp
+
+FROM gcr.io/distroless/cc-debian12:nonroot@sha256:9dac0a79194e45a7da0158a9c6da57b217585af0786db3845d1f0ec1a0dd182f AS fake-idp
+COPY --from=fake-idp-build /micold-fake-idp /micold-fake-idp
+USER 65532:65532
+ENTRYPOINT ["/micold-fake-idp"]
+
 FROM gcr.io/distroless/cc-debian12:nonroot@sha256:9dac0a79194e45a7da0158a9c6da57b217585af0786db3845d1f0ec1a0dd182f
 COPY --from=builder /micold-daemon /micold-daemon
 USER 65532:65532

@@ -456,6 +456,7 @@ async fn start_authn(
     if !providers.is_empty() {
         arm_bootstrap(&store, auth.settings.bootstrap_code_file.as_deref()).await?;
     }
+    let audit_hook = Arc::clone(&audit);
     api.options.auth_http = Some(Arc::new(
         auth_http::AuthHttp::new(
             issuer,
@@ -477,11 +478,11 @@ async fn start_authn(
     api.options.authenticator = Some(Arc::clone(&authenticator) as Arc<dyn authn::Authenticator>);
     #[cfg(feature = "auth-test-control")]
     {
-        return auth_cli::test_control::start(store, authenticator).await;
+        return auth_cli::test_control::start(store, audit_hook, authenticator).await;
     }
     #[cfg(not(feature = "auth-test-control"))]
     {
-        let _ = (store, authenticator);
+        let _ = (store, audit_hook, authenticator);
         Ok(None)
     }
 }

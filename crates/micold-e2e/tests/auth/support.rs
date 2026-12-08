@@ -87,6 +87,50 @@ impl Control {
             http_post(self.addr, &format!("/users/{user}/remove"), &[], "").expect("a reply");
         assert_eq!(reply.status, 200, "{}", reply.body);
     }
+    /// An invite with `role` and an optional `email` (T049): its token, shown once.
+    pub fn invite(&self, role: &str, email: Option<&str>) -> String {
+        let body = json!({"role": role, "email": email, "ttl_seconds": 3600}).to_string();
+        let reply = http_post(self.addr, "/invites", &[], &body).expect("a reply");
+        assert_eq!(reply.status, 200, "{}", reply.body);
+        let value: Value = serde_json::from_str(&reply.body).expect("JSON");
+        value["token"].as_str().expect("token").to_owned()
+    }
+
+    fn get(&self, path: &str) -> (u16, Value) {
+        let (status, body) =
+            micold_e2e::cluster::http_get(self.addr, path).expect("the hook answers");
+        (status, serde_json::from_str(&body).unwrap_or(Value::Null))
+    }
+
+    /// The active users, as `(id, role)`.
+    pub fn users(&self) -> Vec<(String, String)> {
+        let (status, users) = self.get("/users");
+        assert_eq!(status, 200);
+        users
+            .as_array()
+            .expect("a list")
+            .iter()
+            .map(|u| {
+                (
+                    u["id"].as_str().unwrap().to_owned(),
+                    u["role"].as_str().unwrap().to_owned(),
+                )
+            })
+            .collect()
+    }
+
+    /// The user `provider`/`subject` signs in as, if it is linked.
+    pub fn identity(&self, provider: &str, subject: &str) -> Option<String> {
+        let (status, found) = self.get(&format!("/identities/{provider}/{subject}"));
+        (status == 200).then(|| found["user"].as_str().unwrap().to_owned())
+    }
+
+    /// How many audit entries have `action`.
+    pub fn audit_count(&self, action: &str) -> u64 {
+        let (status, found) = self.get(&format!("/audit/{action}"));
+        assert_eq!(status, 200);
+        found["count"].as_u64().expect("count")
+    }
 }
 
 /// An access token in the orchestrator's shape, signed by a key it has never seen, expiring at

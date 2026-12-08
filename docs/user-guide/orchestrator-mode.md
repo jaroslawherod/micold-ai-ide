@@ -167,7 +167,52 @@ The signing key is generated under the data directory (`auth/signing-key.pem`, r
 only) the first time the orchestrator starts. These keys of the `[auth]` table in `daemon.toml`
 change it: `signing_key_file` (one or more PEM keys; the first signs, all verify, so a new key can
 be added without ending sign-ins), `access_ttl`, `refresh_ttl`, `socket_auth_timeout` and
-`rate_limit_per_minute`.
+`rate_limit_per_minute`. The sign-in keys are below.
+
+### Sign in with GitHub or Google
+
+An orchestrator that other people reach over the network signs people in with GitHub or Google.
+It refuses to start on a non-loopback `--api-addr` until at least one provider is configured. Make
+an OAuth app at the provider, put its client secret in a file readable only by the orchestrator, and
+add the provider to the `[auth]` table of `daemon.toml`:
+
+```toml
+[auth]
+callback_url = "https://micold.example.com/auth/callback"   # the provider redirects here
+redirect_uris = ["https://micold.example.com/signin/complete"]  # the web page's return URL
+
+[auth.providers.github]
+client_id = "Iv1.0123456789abcdef"
+client_secret_file = "/etc/micold/github-client-secret"
+
+[auth.providers.google]
+client_id = "1234.apps.googleusercontent.com"
+client_secret_file = "/etc/micold/google-client-secret"
+```
+
+Register `callback_url` as the OAuth app's callback (redirect) URL. The page shows one button per
+configured provider. Signing in runs entirely through the orchestrator: it keeps the client secret
+and talks to the provider, and the page only ever receives the orchestrator's own tokens. An
+unfinished sign-in expires after 10 minutes (`flow_ttl`).
+
+**Only invited people sign in.** Someone with no invite and no account is refused, and nothing about
+them is kept except one entry in the audit log; the refusal does not say whether the account
+exists. An invite is a one-time link with a role (viewer unless another is given). It may name an
+email address: then the provider must report that address, verified, for the invite to work, and
+a mismatch spends nothing. An invite works once and expires. Once someone has signed in, they sign
+in again without one. Two people trying one invite at the same moment: exactly one gets it.
+
+**The first owner** of a new deployment signs in with the one-time **bootstrap code** in place of an
+invite. Either mount it as a file (`bootstrap_code_file = "/etc/micold/bootstrap-code"`, never
+logged), or let the orchestrator make one: on its first start with no owner it writes it once to
+its log, on a line marked `BOOTSTRAP-CODE-ONCE`, and never again. The code is valid for 24 hours and
+works once; after an owner exists none is made or logged. While no owner exists yet, the offline
+command `micold-daemon orchestrator auth bootstrap-code --data-dir <dir>` replaces an unused code
+with a new one and prints it.
+
+Sign-in attempts are limited to 10 a minute per client address and per account
+(`rate_limit_per_minute`); more get "try again later" without affecting anyone else. Behind a reverse
+proxy, list it in `trusted_proxies` so the limit counts the client's address, not the proxy's.
 
 Through the API a page can list your daemons and sessions, read a structured session's conversation,
 and follow changes to the list. A `create_session` for Claude Code that leaves out `structured` starts

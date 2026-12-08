@@ -1,4 +1,4 @@
-# Authentication of the client API (#1733, milestone M1)
+# Authentication of the client API (#1733, milestones M1 and M2)
 
 Every request to the orchestrator's client API (`/api/ws` and `/auth/*`) is authenticated. The
 design is `specs/1733-always-authenticated-access/`; this page lists what exists and where.
@@ -12,7 +12,13 @@ design is `specs/1733-always-authenticated-access/`; this page lists what exists
 | Socket first frame, per-message revalidation, `AuthEvent` | `crates/micold-daemon/src/orchestrator/authn.rs`, `ws.rs` |
 | `/auth/providers`, `/refresh`, `/logout`, `/local`, CORS | `auth_http.rs` (route table `ROUTES`), `http_min.rs` |
 | `[auth]` settings, bind rule, signing key file | `config.rs` |
-| Offline `auth local-link` command | `auth_cli.rs` |
+| Offline `auth local-link` and `auth bootstrap-code` commands | `auth_cli.rs` |
+| Sign-in decision (`decide`), bootstrap arming, invite creation | `signin.rs` |
+| Unfinished sign-ins and one-time `auth_code`s (memory, bounded), PKCE | `flow.rs` |
+| Atomic invite and bootstrap claims (`redeem_invite_creating`, `consume_bootstrap_creating_owner`) | `AuthStore` (`auth.rs`, `db/auth.rs`) |
+| GitHub and Google clients, ID-token checks, RS256 JWKS verify | `crates/micold-daemon/src/orchestrator/idp.rs` |
+| `/auth/start`, `/auth/callback`, `/auth/token`, rate limiting | `auth_http.rs` |
+| Fake identity provider, the browser-playing test client | `crates/micold-e2e/src/fake_idp.rs`, `signin.rs` |
 
 Rules to keep:
 
@@ -23,6 +29,37 @@ Rules to keep:
 - `/auth/local` exists on a loopback bind only. It never sees a plain token: only its hash is stored.
 - Nothing logs a token, a cookie or a key; only key ids appear in logs.
 
+## The sign-in flow (M2)
+
+1. `POST /auth/start {provider, redirect_uri, code_challenge, invite?}`: the redirect URI must be on
+   `auth.redirect_uris` (exact match) before anything else happens. The orchestrator keeps a
+   `SignInFlow` under a random `state` (10 min), makes its own PKCE verifier and Google `nonce`, and
+   answers the provider's authorize URL. `invite` carries an invite token or the bootstrap code;
+   only its hash is kept.
+2. `GET /auth/callback?code&state`: the flow is taken once by its state (unknown, used or expired:
+   400, no redirect). The orchestrator exchanges the code with its client secret, reads the identity
+   (GitHub `/user` id and primary verified email; Google ID token checked for signature, `iss`,
+   `aud`, `exp`, `nonce`), runs `decide`, and redirects to the checked `redirect_uri` with a one-time
+   `auth_code` (60 s) or `error=refused|cancelled|failed`.
+3. `POST /auth/token {auth_code, code_verifier}`: the code is taken once and the verifier must match
+   the client's challenge; the reply is the same as `/auth/local` (token and refresh cookie).
+
+`decide` reads before it writes: an existing identity signs in; else the presented value is tried as
+the bootstrap code (unspent, under 24 h old, no owner yet), then as an invite (pending, unexpired,
+and the email rule). Only when every check passed does one store transaction claim it, create the
+user and link the identity; a loser of a race gets `ClaimError::AlreadyRedeemed` and nothing is
+written. Every outcome writes one audit entry (`signin` or `signin_refused`), never the presented
+value.
+
+Rate limiting counts each of `/auth/start`, `/auth/callback` and `/auth/token` per client address
+(one window per route, so one sign-in is one attempt on each) and the account (`provider:subject`)
+at the callback. `/auth/refresh`, `/auth/logout` and `/auth/local` are not counted: their
+credentials are 256-bit random values. The client address is the peer, or the last
+`X-Forwarded-For` entry when the peer is in `auth.trusted_proxies`.
+
+A configured provider keeps `Secure` on the refresh cookie even on a loopback listener over plain
+http (D-M1-cookie-scope). The bootstrap code is armed at start-up only when a provider is configured.
+
 ## Tests
 
 - `cargo test -p micold-core orchestrator::` (token, limiter, redaction, local link, refresh).
@@ -31,6 +68,12 @@ Rules to keep:
 - `crates/micold-e2e/tests/auth` (kind, `scripts/e2e-kind.sh`): a real socket without a token is
   closed; link, refresh and rotation; role change and removal through `AUTH_TEST_CONTROL`; the first
   link on an empty loopback install creates the owner (`scripts/e2e-fresh-release.sh`).
+- `--test orchestrator ws_signin` (M2): provider sign-in end to end against the fake identity
+  provider in the test process: invites, the email rule, refusals, tampering, provider failures,
+  20-way invite and bootstrap races, rate limiting. `store_suite` runs the claim methods on SQLite.
+- `crates/micold-e2e/tests/auth/signin.rs` (kind, M2): the same against the provider sign-in release
+  (`scripts/e2e-signin-release.sh`, `ci/signin.yaml`, `deploy/e2e/fake-idp.yaml`), including the
+  generated (`BOOTSTRAP-CODE-ONCE`) and Secret-file bootstrap codes.
 - Jest: `packages/protocol/tests/real/socketAuth.test.ts`.
 
 ## `AUTH_TEST_CONTROL`
@@ -38,7 +81,9 @@ Rules to keep:
 The `auth-test-control` cargo feature of `micold-daemon` adds a loopback endpoint that changes a
 user's role (`POST /users/<id>/role`, body `owner|operator|viewer`) or removes a user
 (`POST /users/<id>/remove`) and publishes the matching `AuthEvent`, as the owner operations of M4
-will. It is on only when the environment variable `MICOLD_AUTH_TEST_CONTROL=<loopback address>` is
+will. M2 adds `POST /invites` (`{role, email?, ttl_seconds?}` -> `{token}`, through the same
+`signin::create_invite` M4 uses) and reads for the suites: `GET /users`,
+`GET /identities/<provider>/<subject>`, `GET /audit/<action>`. It is on only when the environment variable `MICOLD_AUTH_TEST_CONTROL=<loopback address>` is
 set. The e2e image is built with `--build-arg CARGO_FEATURES=auth-test-control`
 (`scripts/e2e-kind.sh`); `scripts/local-stack.sh` builds the daemon with the feature. The release
 image has neither.
