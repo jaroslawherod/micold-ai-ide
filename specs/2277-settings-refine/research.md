@@ -17,20 +17,28 @@ reconcile only, no write-through: a change shows up only at the next connect. (c
 registry and sidebar lists: two truths in the UI, and the kind test could not tell the registry was
 wrong.
 
-## R2. Reconcile never prunes a stateless daemon that restarted empty
+## R2. Reconcile never prunes a stateless daemon that restarted; the registry is its source of truth
 
-**Decision**: on connect, add every catalog project's placement; prune a placement the catalog does
-not list only when the catalog is non-empty or the daemon's boot id is unchanged. A daemon that
-restarted with an empty catalog is first given its placements back (`relist_placed`), then
-reconciled add-only.
+**Decision**: the mode is chosen from `restarted` alone. A daemon that restarted (stateless, no
+catalog) gets its placements back through `relist_placed`, then an add-only reconcile, in one
+spawned task so the two never race (`relist_placed` is spawned async in `link.rs`). A daemon that
+did not restart is reconciled in full: placements its catalog does not list are pruned.
+
+**Deviation (recorded)**: for a stateless daemon the registry, not the daemon, owns the project
+set, so `relist_placed` resurrects any project that still has a placement. Forget drops the
+placement and commits before it acks (data-model.md, *Commit before ack*), so a forgotten project
+stays forgotten. A project the user sees but did not forget is never lost. A stale placement (from a
+forget that failed to commit, or made while the orchestrator was down) is removed by the
+placed-nowhere and delete UI (FR-003), not by an automatic prune.
 
 **Why**: #2126 M9 (FR-023) makes the registry the owner of a stateless daemon's projects. Pruning an
 empty catalog would delete them all.
 
 **Rejected**: prune always (data loss on every stateless restart); never prune on connect (stale rows
-after an offline forget stay forever). Residual: a stateful daemon whose last project was forgotten
-locally while the orchestrator was down and then restarted keeps one stale placement until the user
-forgets or deletes it; recorded in the quickstart.
+after an offline forget stay forever); choosing the mode from the catalog being empty (races the
+async relist). Residual: a stateful daemon whose last project was forgotten locally while the
+orchestrator was down and then restarted keeps one stale placement until the user forgets or deletes
+it; recorded in the quickstart.
 
 ## R3. Delete an entry explicitly, never implicitly
 

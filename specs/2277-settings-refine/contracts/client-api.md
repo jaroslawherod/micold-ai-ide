@@ -45,7 +45,9 @@ credential names, never a value.
 ## Prefill
 
 `render_prompt_template` keeps its request and answer; it renders the project's `default_prompt`
-when set, else the daemon's template.
+when set, else the daemon's template. The project is found in the catalog; its identity is
+`ProjectSnapshot.identity`; the prompt is read from `SqlProjectStore` by that identity through
+`spawn_blocking`; either template goes through `render_text` with the same `WorktreeFacts`.
 
 ## Mock
 

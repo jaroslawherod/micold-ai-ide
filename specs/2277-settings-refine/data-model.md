@@ -40,11 +40,26 @@ repository on two daemons is one row, two placements.
 
 Remove the placement; remove the row when "empty". Idempotent; unknown identity is a no-op.
 
+### Commit before ack
+
+`forget` calls `drop_placement` and waits for the commit before it acknowledges the daemon's reply
+to the client; a failed commit is logged and retried by the next reconcile, never ignored. Tested:
+a forget followed at once by a daemon reconnect never finds the placement again.
+
 ### reconcile(daemon, catalog, mode)
 
-`mode = AddOnly | Full`. For each catalog project: `ensure`. Under `Full`, placements of `daemon`
-not in the catalog are removed through `drop_placement`. `AddOnly` after a stateless restart with an
-empty catalog (research R2).
+`mode = AddOnly | Full`, chosen from `restarted` (from `observe_restart`) alone: `restarted` is
+`AddOnly`, otherwise `Full`. For each catalog project: `ensure`. Under `Full`, placements of
+`daemon` not in the catalog are removed through `drop_placement`. Ordering: `link.rs` runs one
+spawned task per connect: when `restarted`, `relist_placed` first and then the `AddOnly`
+reconcile; otherwise the `Full` reconcile. The two never run concurrently (research R2).
+
+### prune_empty_unplaced()
+
+A startup sweep (run once when the store opens, before any daemon connects): delete every row that
+is "empty" (rule above) and has zero placements. Covers rows no operation removes: rows left by
+`migrate_daemon.rs`, by a manual add by identity, or by a placement dropped before this feature.
+Idempotent. Rows holding any stored setting are kept, shown as placed nowhere (FR-003).
 
 ### delete(identity, expect_credentials)
 
@@ -61,4 +76,5 @@ changed by name, never the text), the existing `upstream.*` events. No event car
 
 ## State
 
-`placed nowhere` = registry entry with zero placements; shown, never silently dropped.
+`placed nowhere` = registry entry with zero placements and some stored setting; shown, never
+silently dropped. An empty one with zero placements is removed by `prune_empty_unplaced`.

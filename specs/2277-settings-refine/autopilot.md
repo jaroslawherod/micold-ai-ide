@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-dshhmq
 - **Started**: 2026-12-08
 - **Phase**: plan
-- **Next step**: plan review (orchestrator runs the reviewer), then tasks unit
+- **Next step**: plan review round 2 (orchestrator, sonnet), then tasks unit
 
 ## Pull requests
 
@@ -39,7 +39,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Spec review | 1 | spec.md | (uncommitted at review) | 0cc36daead0ff96f92192905604b47664598a884:9d36b2f19521568490ff5ff283c4c9bfea48da0d | CHANGES (run in orchestrator): F1 MAJOR browser-differences edge case, fixed; F2 MINOR SC-004 checkable, fixed; F3 MINOR story 5 last milestone, fixed. Prose-only fixes except F1 (adds test-scope claim): orchestrator runs round 2 |
 | Spec review | 2 | spec.md | 66b105428 | 996c3711822a89cf7602c8d8ca7b2733c0ab28de:66b1054288a8eaadda665577865c454a4ca7428d | CLEAN (orchestrator, sonnet) |
 
-| Plan review | 1 | plan.md, research.md, data-model.md, contracts/client-api.md, quickstart.md | 57b31d7e5 | f9472b305149050dd97a8b6d5b71d6ce8a800a38:57b31d7e591b8e52c136d66f9901bf71cb0edfc7 | pending: the unit had no Agent tool |
+| Plan review | 1 | plan.md, research.md, data-model.md, contracts/client-api.md, quickstart.md | 57b31d7e5 | f9472b305149050dd97a8b6d5b71d6ce8a800a38:57b31d7e591b8e52c136d66f9901bf71cb0edfc7 | CHANGES (opus, orchestrator): F1 HIGH no pruning of empty unplaced rows, fixed (prune_empty_unplaced); F2 HIGH stale placement on stateless daemon, fixed (R2 deviation, commit before ack); F3 MEDIUM reconcile/relist race, fixed (mode from `restarted`, one task); F4 MEDIUM prefill lookup, fixed (contract); F5 LOW MCP name scope, fixed; F6 LOW kind restart case, fixed. Fixes add behaviour claims: round 2 (sonnet) by orchestrator |
 
 ## Declined review findings
 
