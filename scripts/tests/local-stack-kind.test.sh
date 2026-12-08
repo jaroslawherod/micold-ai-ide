@@ -47,7 +47,8 @@ done
 mkdir "$tmp/run"
 tmp="$(cd "$tmp" && pwd -P)"
 data="$tmp/.local/share/micold/local-stack"
-# start_stack <log> <env...>: start the stack in its own session (pid in $stack), wait for both forwards.
+# start_stack <log> <env...>: start the stack in its own session (pid in $stack), wait for both forwards
+# and the web client line.
 start_stack() {
   local log="$1"; shift
   : >"$log"
@@ -55,7 +56,8 @@ start_stack() {
   stack=$!
   local i
   for i in $(seq 1 100); do
-    [ "$(grep -c 'port-forward' "$log")" -ge 2 ] && break
+    # The sign-in link is minted after the forwards start: wait for the line that prints it too.
+    [ "$(grep -c 'port-forward' "$log")" -ge 2 ] && grep -q 'web client' "$log.out" && break
     kill -0 "$stack" 2>/dev/null || break
     sleep 0.1
   done
