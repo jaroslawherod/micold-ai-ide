@@ -244,7 +244,7 @@ the lifecycle actions appear only on the provisioned one.
 
 - **FR-016a**: A pod daemon's project repository MUST be cloned into its volume on start, using a
   push/pull credential only when the owner allows one (feature 686 FR-007, FR-008); how credentials
-  are supplied follows the FR-016 answer.
+  are supplied is per FR-016 (only the credentials the owner allowed).
 - **FR-017**: The pod provisioner MUST be **off by default**; with it off, the chart MUST create no
   ServiceAccount, Role or RoleBinding for provisioning, and the pod kind MUST NOT be offered.
 - **FR-018**: With it on, the chart MUST create a ServiceAccount and a namespaced Role limited to the
@@ -256,7 +256,7 @@ the lifecycle actions appear only on the provisioned one.
 
 - **FR-020**: Stop of a container, SSH-host or pod daemon MUST end its running daemon process (or
   pod) and keep its stored worktrees. Remove of an SSH-host daemon MUST delete the daemon build, its
-  state and the key line it installed on the host (if the owner authorized the key by hand, the owner is told to revoke it), and leave the host's own files
+  state and the key line it installed on the host: the owner authorizes the public key by hand (FR-013), so the orchestrator installs no key and removes none, and Remove tells the owner to revoke the public key on the host, and leave the host's own files
   and user alone. Remove of any kind MUST delete the target resources the orchestrator created, revoke the
   daemon's certificate and delete its registry record.
 - **FR-021**: Remove MUST succeed in the registry even when the target is unreachable, and then list
@@ -272,7 +272,7 @@ the lifecycle actions appear only on the provisioned one.
 - **FR-024**: The orchestrator MUST work with all three kinds absent (provisioning disabled) exactly as
   today, and MUST report in its capabilities which kinds this deployment offers.
 - **FR-025**: No client build MUST contain provisioning behavior once this feature ships: the web
-  client and any remaining client library only call the orchestrator.
+  client and any remaining client library only call the orchestrator. "Client build" means any client crate, binary or package (the web client, `packages/protocol`, remaining client library crates); none may depend on the provisioning modules, which only orchestrator crates may use.
 
 ### Key Entities
 
@@ -299,7 +299,7 @@ the lifecycle actions appear only on the provisioned one.
 - **SC-004**: Rendering the chart with default values yields zero provisioning ServiceAccounts, Roles
   or RoleBindings; with the provisioner on, the Role grants nothing outside one namespace.
 - **SC-005**: Starting any one daemon causes no more than a 10% change in the response time of
-  operations on other daemons while it runs.
+  operations on other daemons while it runs, measured as the median of at least 20 operations against a fake target with an injected delay, with and without the start.
 - **SC-006**: Every row of the parity matrix's "daemon provisioning" entry has an end-to-end test on the
   web client, and the retirement issue (#1959) needs no client-side provisioning step.
 - **SC-007**: After an orchestrator restart, 100% of daemons that were running re-link without any

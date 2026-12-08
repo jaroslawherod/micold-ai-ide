@@ -13,7 +13,7 @@
 
 ## Requirement Completeness
 
-- [ ] No [NEEDS CLARIFICATION] markers remain (2 open, for the clarify unit: FR-013, FR-016)
+- [x] No [NEEDS CLARIFICATION] markers remain (FR-013 and FR-016 resolved by the clarify unit)
 
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable

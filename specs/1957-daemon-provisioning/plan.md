@@ -18,7 +18,7 @@ token (the existing #1726/#1734 flow). Decisions (details and rejected alternati
    the orchestrator waits for that daemon id to link (D1).
 2. One async `Provisioner` trait in NEW `crates/micold-daemon/src/orchestrator/provisioning/`; pure rules in
    NEW `micold_core::orchestrator::provisioning` (D2).
-3. Two NEW SQL tables (migration `0012`) hold metadata; keys and archives are owner-only files (D3, FR-023).
+3. Three NEW SQL tables (migration `0012`: `provisioned_daemons`, `ssh_trust`, `provision_attempts`) hold metadata; keys and archives are owner-only files (D3, FR-023).
 4. One supervisor task per daemon, a compare-and-set on stored state, a persisted `AttemptLedger` (D4).
 5. Progress rides the feed `Snapshot` (new `provisioned` list) so reload and second browsers agree (D5).
 6. The pod kind uses a small REST adapter over `ureq` with the ServiceAccount token, no `kube` crate; the
@@ -33,7 +33,7 @@ token (the existing #1726/#1734 flow). Decisions (details and rejected alternati
 **Primary Dependencies**: existing only: `sqlx` (Any), `ureq` 3 (rustls), `serde`, `schemars`, `tokio`,
 `futures-util`; reused adapters `sandbox::cli::CliRuntime` and `ssh::system::SystemSsh`. No new crate (D6).
 
-**Storage**: the orchestrator's SQL store (SQLite local default, PostgreSQL), two NEW tables; secret
+**Storage**: the orchestrator's SQL store (SQLite local default, PostgreSQL), three NEW tables; secret
 material in owner-only files (`micold_core::owner_only`).
 
 **Testing**: `micold-core` unit tests with the fakes (`provision` Fake `SshHost`, `kube::fake::FakeCluster`,
@@ -133,7 +133,7 @@ specs/1957-daemon-provisioning/
 ```text
 crates/micold-core/src/
 ├── orchestrator/redact.rs            # extended: failure-text redaction (FR-023)
-├── orchestrator/provisioning/        # NEW pure rules: kind, settings, state, validation, version rule
+├── orchestrator/provisioning/        # NEW pure rules: kind, settings, state, container, validation, version rule
 ├── client_api/messages.rs            # new RequestBody, ServerBody, Snapshot.provisioned
 ├── client_api/{classify,diff}.rs     # Write access; diff of the provisioned list
 ├── provision/mod.rs                  # NEW start_linked; Start split from the bridge handshake
@@ -162,9 +162,9 @@ module beside `enroll_api.rs` and `tokens.rs`; existing sequences are extended i
 
 ## Milestones
 
-M1 core rules, store, supervisor, API, owner/audit with a fake provisioner; M2 container kind and archive
-upload; M3 SSH-host kind and host-key pinning; M4 web client; M5 pod kind, `kube::start` adaptation, REST
-adapter, chart; M6 docs, FR-025 gate script, parity rows and e2e (SC-006).
+Authoritative list: tasks.md *Milestones* (M1 core rules, store, supervisor, API, owner/audit; M2 container kind
+and archive upload; M3 failures, version, edit; M4 SSH host and host-key pinning; M5 stop and remove; M6 web client;
+M7 chart; M8 pod kind; M9 restart, FR-025 gate script, parity).
 
 ## Complexity Tracking
 
