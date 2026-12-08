@@ -64,7 +64,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-M1 merged 2026-12-08 as 26d0780f8 (PR #2265). CI on M1 caught three real gaps, all fixed in it: the kind local stack had no way to get a token (scripts/local-stack-link.sh, local-stack-signin.mjs, probes send the auth frame, the kind stack prints a ?link= URL); the route guard buried ?link= inside returnTo; WebKit drops Secure cookies on http://127.0.0.1, so the refresh cookie omits Secure only for loopback + no provider + plain http (D-M1-cookie, D-M1-cookie-scope). M2 must keep providers populated so a provider release keeps Secure. jaro approved squash-merge on green for every #1733 PR (design, M1-M4, close). Cloud: mise, cargo-nextest, ssh-keygen, kind and Postgres missing; units cannot dispatch reviewers (no Agent tool) so the orchestrator runs reviews A/B scoped rounds. Next: dispatch the M2 unit from this ledger.
+None. (M1 notes carried: squash-merge on green approved by jaro for every #1733 PR; cloud lacks mise, nextest, ssh-keygen, kind, helm, docker, Postgres and the Agent tool.)
 
 ## Open escalation
 
