@@ -18,12 +18,13 @@ finds this file by its **Worktree branch** line. Keep it true.
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
 | #2278 | Design | merged | b7a7f81b6 |
+| #2281 | M1 | open (draft) | |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T020 | full | Registry follows the sidebar | #… | implemented |
+| M1 | T001–T020 | full | Registry follows the sidebar | #2281 | PR open (draft) |
 | M2 | T021–T029 | full | Full-screen cards and project card | #… | pending |
 | M3 | T030–T037a | full | Default prompt per project | #… | pending |
 | M4 | T038–T043 | full | MCP servers and tokens per project (last) | #… | pending |
