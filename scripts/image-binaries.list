@@ -1,7 +1,8 @@
 # The executables the daemon or a session starts by name (#2126, FR-020; #2247, FR-006): one
 # `<binary> <image> [session]` per line.
 #
-# <image> is `daemon` (installed in the daemon image of Dockerfile.orchestrator, `--target daemon`;
+# <image> is `daemon` (installed in the daemon image of Dockerfile.orchestrator, `--target daemon`,
+# and in the released packaging/sandbox/Containerfile image, smoked by release.yml;
 # scripts/image-smoke.sh runs `<binary> --version` there and fails naming it when it is absent) or
 # `host` (not shipped in an image: documented exception, why after the `#`).
 # The optional third field `session` marks a tool the autopilot preflight requires and

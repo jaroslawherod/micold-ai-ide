@@ -13,8 +13,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Sub-epic E**: MCP credential relay and session env allowlist, issue #2175, ledger autopilot-2175.md (branch claude/project-thread-j6nphh)
 - **Worktree branch**: claude/project-thread-kyai0o
 - **Started**: 2026-12-04
-- **Phase**: implement (M10 PR open; reviews A and B owed by the orchestrator; T076 waits on the owner, see *Open escalation*)
-- **Next step**: the orchestrator reviews and merges the M10 PR; answer the T076 escalation; then close the spec
+- **Phase**: implement (M10 PR #2276 open; T076 done; reviews A and B owed by the orchestrator)
+- **Next step**: the orchestrator runs reviews A and B on `git diff 7d319c7f2..HEAD`, waits on CI (kind and release smoke) and merges #2276; then close the spec
 
 ## Pull requests
 
@@ -65,6 +65,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - Q4: daemon image ships `gh` for sessions only; the gh shim gives the session's per-task token; the daemon never runs `gh` (06:29). FR-018 narrowed to web-client reads done by the orchestrator.
 - Widening (06:28): reads move to the orchestrator; worktree creation by request; e2e on kind with fake GitHub; image smoke test of every external binary (US6, US7, FR-018 to FR-022).
 - Widening (06:30): orchestrator owns the project registry and config; daemon receives work orders (FR-023, FR-024); scope Q5 escalated.
+- T076 escalation (category 6/1), by user: jaro, decision card 2026-12-08 14:09Z, "Add tools, smoke in release" (option A): `packaging/sandbox/Containerfile` installs `gh`, `jq`, `python3` (trixie apt) and `mise` (the packaging/basic/mise.sha256 pin, checksummed per architecture), and `release.yml` runs `scripts/image-smoke.sh daemon=<ref>` before the push.
 - `KubeSettings.github_tokens` is dead (desktop app removed #2048, only its serde round trip remains): out of scope, deletion a separate chore.
 
 | # | Phase | Question | Answer | By | Evidence |
@@ -156,6 +157,7 @@ Plan: rounds 1 and 2 done (round 2 CLEAN, table below). Tasks review rounds 1 an
 - M9 (unit 2, 2026-12-08): reviews A and B not run: this cloud unit has no Agent tool. Snapshot for round 1: `git diff 20aa3ce81..HEAD` (M9 commits 7feb3f698, 8f49aaeeb, f1fd0170f and the gate fix). The orchestrator must dispatch both (A code-review high, B conformance). Gate: `scripts/gate.sh` stops at `cargo nextest` (not installed), so `cargo test --workspace --no-fail-fast` ran by hand: fmt and clippy `-D warnings` (workspace, all targets) green; the first full run caught a regression of mine (a refused worktree create waited 60 s for a restart: `ws_projects` x2, `ws_worktree_token::without_a_token...`), fixed by retrying only when the link was cut (`link_was_cut`), then `--test orchestrator` 465 passed, core lib 2561 passed, client jest settings and i18n 266 passed, protocol 299, tsc and eslint clean, `api-types.sh --check` current. Failing only in this root container (not touched by the branch): core `settings_*`, `worktree_leftovers`, `mutation_semantics::worktree_delete_blocked...` (root ignores file permissions) and `session_extras::a_signed_commit...` (no `ssh-keygen`). Kind test `tokens::stateless` and Playwright `settings-interrupted.spec.ts` written, compiled/linted, not run (no cluster, no browser download): CI runs them. Known Chromium flakes: worktree-session.spec.ts:51, stack/structured-default.spec.ts:70.
 
 - M10 (unit, 2026-12-08, from 7d319c7f2): T074 `tokens::b_flow` now reads acme's issue list through the orchestrator (every new `/graphql` request carries ACME, none GLOBEX) and makes the worktree from listed issue #7; with `flow.rs` (reads) and `only_own` (per-project clone and fetch) that is the whole FR-021 list. T075 the session probe (run by `local-stack-kind-live.sh`) enables GitHub issues and asserts `list_issues` lists the fake's two open issues, then restores the setting; kube-e2e.md coverage updated. T077 quickstart §C step 4 names the tests; file references checked. T076 open: see *Open escalation*. Follow-up (3) fixed: `AuthHttp::audit` appended from async code, which the Postgres store refuses ("runtime within runtime"), so `local_link_redeem` and `refresh_replay` rows were lost; it now runs the append on the blocking pool; red first with a test store that refuses as the Postgres one does (`a_redeemed_local_link_is_audited_by_a_store_that_blocks`). `tokens.rs:394` and `upstreams.rs:313` append the same way; not checked whether their callers are async. Kind suites and the probe not run here (no cluster, no docker daemon): CI runs them. Reviews A and B not run (no Agent tool): snapshot `git diff 7d319c7f2..HEAD`.
+- M10 part 2 (unit, 2026-12-08): T076 done per the owner's answer (see Decisions); `image-binaries.list` notes the released image. Not built here (no docker daemon); no upstream version check possible (GitHub API to other repos refused in this session), so `gh`/`jq`/`python3` come from trixie and `mise` keeps the repo pin. Kind CI on e662674a6: `tokens::flow` asserted every `/graphql` request in the fake's log carried WORK, but the suite runs serially on one fake and M10's `b_flow` (earlier in order) now adds ACME `/graphql` reads; test bug, not product: `flow` now counts only requests after its own start. The `ops`/`restart` failures in that log are the seeded-breakage matrix (each `caught by suite`), expected. Reviews A and B not run: no Agent tool in this unit; snapshot `git diff 7d319c7f2..HEAD`.
 
 ## Declined review findings
 
@@ -169,10 +171,7 @@ Plan: rounds 1 and 2 done (round 2 CLEAN, table below). Tasks review rounds 1 an
 
 ## Open escalation
 
-- **Category**: 6 (the plan proved false) / 1 (scope).
-- **Question**: T076 (SC-009, FR-020) runs `scripts/image-smoke.sh` on the release images. The only released daemon image, `ghcr.io/<owner>/micold-daemon` from `packaging/sandbox/Containerfile`, installs `git`, `procps` and the AI CLIs but not `gh`, `jq`, `python3` or `mise`, which `scripts/image-binaries.list` requires of the `daemon` image (the kind daemon image is `Dockerfile.orchestrator --target daemon`, a different Containerfile). A release-workflow smoke step would fail every release. What should T076 do?
-- **Options**: (A, Recommended) add `gh` (and `jq`, `python3`; `mise` too if sessions in the released image must run the autopilot) to `packaging/sandbox/Containerfile` and add a `scripts/image-smoke.sh` step to `release.yml` after the image build; evidence: since #2126 issue reads in local mode still shell out to the daemon's own `gh`, so the released image cannot list issues without it, the very gap FR-020 was written for. (B) give the list a second image column (`release`) with only what the sandbox image must hold and smoke that in `release.yml`. (C) drop T076's "release images" and keep the kind-image smoke that `e2e-kind.sh` already runs.
-- **Evidence**: `packaging/sandbox/Containerfile` lines 37-46 (apt list) and 83-90 (npm CLIs); `.github/workflows/release.yml` builds only that Containerfile; `scripts/image-binaries.list`. Not run here: no docker daemon in this container.
+None.
 
 ## Handover
 
