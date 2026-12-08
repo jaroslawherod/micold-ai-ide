@@ -10,7 +10,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1733
 - **Worktree branch**: claude/project-thread-x8eyh5
 - **Started**: 2026-12-07
-- **Phase**: M2 PR open
+- **Phase**: M2 PR #2267 open (draft)
 - **Next step**: orchestrator: review A scoped round 2 on the fix commit, CI (kind `auth` incl. signin.rs, kube-chart), merge; then M3
 
 ## Pull requests
@@ -19,13 +19,14 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|
 | #2262 | Design | merged | 0b1bd121c |
 | #2265 | M1 | merged | 26d0780f8 |
+| #2267 | M2 | open (draft) | – |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
 | M1 | T001–T018, T046–T048a | full | sockets need a token; local access link; refresh | #2265 | merged 26d0780f8 |
-| M2 | T019–T028, T048b, T049 | full | provider sign-in, invites, bootstrap | #… | pending |
+| M2 | T019–T028, T048b, T049 | full | provider sign-in, invites, bootstrap | #2267 | PR open |
 | M3 | T029–T035 | full | web client sign-in | #… | pending |
 | M4 | T036–T045 | full | operations, config check, secret scan | #… | pending |
 
