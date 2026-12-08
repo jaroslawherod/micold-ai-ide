@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use micold_core::daemon_config::Kind;
 use micold_core::orchestrator::{
-    Bootstrap, CertSerial, DaemonRecord, Health, Identity, NewAuditEntry, NewEnrollment, NewInvite,
+    Bootstrap, CertSerial, ClaimError, DaemonRecord, Health, Identity, NewAuditEntry, NewEnrollment, NewInvite,
     NewUser, OwnerId, Provider, RedeemError, RedeemRefusal, Redemption, RefreshToken, Role,
     StoreError, TenantId, TokenHash, UserId,
 };
@@ -832,6 +832,118 @@ pub(super) fn two_tenants_on_one_backend_see_disjoint_rows(backend: &mut impl Fu
         .unwrap();
 }
 
+fn linked(provider: Provider, subject: &str, user: &str) -> Identity {
+    Identity {
+        provider,
+        subject: subject.to_owned(),
+        user: uid(user),
+        email: Some("ann@example.test".to_owned()),
+        email_verified: true,
+    }
+}
+
+pub(super) fn an_invite_creates_its_user_and_identity_once_with_the_invites_role(
+    backend: &mut impl FullBackend,
+) {
+    let t = tenant("default");
+    let auth = backend.auth(&t);
+    auth.create_invite(&invite("i1", "tok", T + 100)).unwrap();
+    assert!(auth.invite_by_hash(&hash("tok")).unwrap().unwrap().redeemed_at.is_none());
+    assert_eq!(auth.invite_by_hash(&hash("nope")).unwrap(), None);
+    let redeemed = auth
+        .redeem_invite_creating(
+            &hash("tok"),
+            &new_user("u1", Role::Owner),
+            &linked(Provider::GitHub, "7", "u1"),
+            T + 1,
+        )
+        .unwrap();
+    assert_eq!(redeemed.redeemed_by, Some(uid("u1")));
+    assert_eq!(auth.user(&uid("u1")).unwrap().unwrap().role, Role::Operator);
+    assert_eq!(
+        auth.user_by_identity(Provider::GitHub, "7").unwrap().unwrap().id,
+        uid("u1")
+    );
+    assert_eq!(
+        auth.redeem_invite_creating(
+            &hash("tok"),
+            &new_user("u2", Role::Viewer),
+            &linked(Provider::GitHub, "8", "u2"),
+            T + 2,
+        ),
+        Err(ClaimError::AlreadyRedeemed)
+    );
+    assert_eq!(auth.user(&uid("u2")).unwrap(), None);
+    // An identity linked already loses, and the invite stays pending.
+    auth.create_invite(&invite("i2", "tok-2", T + 100)).unwrap();
+    assert_eq!(
+        auth.redeem_invite_creating(
+            &hash("tok-2"),
+            &new_user("u3", Role::Viewer),
+            &linked(Provider::GitHub, "7", "u3"),
+            T + 3,
+        ),
+        Err(ClaimError::AlreadyRedeemed)
+    );
+    assert_eq!(auth.user(&uid("u3")).unwrap(), None);
+    assert!(auth.invite_by_hash(&hash("tok-2")).unwrap().unwrap().redeemed_at.is_none());
+    // Expired.
+    assert_eq!(
+        auth.redeem_invite_creating(
+            &hash("tok-2"),
+            &new_user("u4", Role::Viewer),
+            &linked(Provider::GitHub, "9", "u4"),
+            T + 100,
+        ),
+        Err(ClaimError::AlreadyRedeemed)
+    );
+    assert_eq!(auth.users().unwrap().len(), 1);
+}
+
+pub(super) fn the_bootstrap_code_creates_the_owner_once_while_none_exists(
+    backend: &mut impl FullBackend,
+) {
+    let t = tenant("default");
+    let auth = backend.auth(&t);
+    auth.set_bootstrap(&hash("code"), T).unwrap();
+    let use_it = |user: &str, subject: &str, at: u64, set_after: u64| {
+        auth.consume_bootstrap_creating_owner(
+            &hash("code"),
+            &new_user(user, Role::Viewer),
+            &linked(Provider::Google, subject, user),
+            at,
+            set_after,
+        )
+    };
+    // Expired: set at T, valid only when set after `set_after`.
+    assert_eq!(use_it("o0", "g0", T + 5, T), Err(ClaimError::AlreadyRedeemed));
+    assert_eq!(use_it("o1", "g1", T + 5, T - 1), Ok(()));
+    assert_eq!(auth.user(&uid("o1")).unwrap().unwrap().role, Role::Owner);
+    assert_eq!(use_it("o2", "g2", T + 6, T - 1), Err(ClaimError::AlreadyRedeemed));
+    assert_eq!(auth.users().unwrap().len(), 1);
+}
+
+pub(super) fn the_bootstrap_code_is_refused_while_an_owner_exists(
+    backend: &mut impl FullBackend,
+) {
+    let t = tenant("default");
+    let auth = backend.auth(&t);
+    auth.create_user(&new_user("boss", Role::Owner)).unwrap();
+    auth.set_bootstrap(&hash("code"), T).unwrap();
+    assert_eq!(
+        auth.consume_bootstrap_creating_owner(
+            &hash("code"),
+            &new_user("o1", Role::Owner),
+            &linked(Provider::GitHub, "1", "o1"),
+            T + 1,
+            0,
+        ),
+        Err(ClaimError::AlreadyRedeemed)
+    );
+    assert_eq!(auth.bootstrap().unwrap().unwrap().consumed_at, None);
+    assert_eq!(auth.users().unwrap().len(), 1);
+}
+
 macro_rules! auth_tests {
     (postgres: $make:expr) => {
         auth_tests!(@cases [cfg_attr(not(micold_postgres), ignore = "needs MICOLD_TEST_POSTGRES_URL")] $make);
@@ -871,7 +983,10 @@ macro_rules! auth_tests {
             an_enrollment_token_is_refused_twice,
             an_unknown_or_expired_enrollment_is_refused,
             an_enrollment_is_redeemed_once_across_reopen,
-            two_tenants_on_one_backend_see_disjoint_rows
+            two_tenants_on_one_backend_see_disjoint_rows,
+            an_invite_creates_its_user_and_identity_once_with_the_invites_role,
+            the_bootstrap_code_creates_the_owner_once_while_none_exists,
+            the_bootstrap_code_is_refused_while_an_owner_exists
         );
     };
     (@each $attr:tt $make:expr, $($case:ident),+) => {

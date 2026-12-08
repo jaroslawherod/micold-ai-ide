@@ -263,9 +263,50 @@ pub struct Auth {
     pub socket_auth_timeout: Option<String>,
     /// Sign-in attempts per key per minute (default 10); enforced from #1733 M2.
     pub rate_limit_per_minute: Option<u32>,
-    /// The client URLs a sign-in may return to; used by the provider sign-in of #1733 M2.
+    /// The client URLs a sign-in may return to (#1733, FR-005): exact matches only.
     #[serde(default)]
     pub redirect_uris: Vec<String>,
+    /// The sign-in providers (#1733, FR-004): `[auth.providers.github]`, `[auth.providers.google]`.
+    #[serde(default)]
+    pub providers: AuthProviders,
+    /// The orchestrator's own `/auth/callback` URL as the provider redirects to it; needed once
+    /// a provider is configured.
+    pub callback_url: Option<String>,
+    /// A pre-created Secret holding the first-owner bootstrap code (FR-013); generated and
+    /// logged once when absent and no owner exists.
+    pub bootstrap_code_file: Option<SecretPath>,
+    /// Peer addresses whose `X-Forwarded-For` is believed for rate limiting (FR-017); empty:
+    /// never.
+    #[serde(default)]
+    pub trusted_proxies: Vec<String>,
+    /// How long an unfinished sign-in may take, like `10m` (FR-005).
+    pub flow_ttl: Option<String>,
+}
+
+/// `[auth.providers]` (#1733).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AuthProviders {
+    pub github: Option<AuthProvider>,
+    pub google: Option<AuthProvider>,
+}
+
+/// One sign-in provider (#1733, FR-004, FR-024). The URLs default to the real provider's; tests
+/// point them at the fake identity provider.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AuthProvider {
+    pub client_id: String,
+    /// The OAuth client secret, read from this file; never in the configuration itself.
+    pub client_secret_file: SecretPath,
+    /// GitHub: the authorize endpoint.
+    pub authorize_url: Option<String>,
+    /// GitHub: the token endpoint.
+    pub token_url: Option<String>,
+    /// GitHub: the REST API base (`/user` is read from it).
+    pub api_url: Option<String>,
+    /// Google: the OpenID discovery document.
+    pub discovery_url: Option<String>,
 }
 
 /// `[ssh]`.

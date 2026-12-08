@@ -9,7 +9,7 @@ use std::future::Future;
 use std::sync::Arc;
 
 use micold_core::orchestrator::{
-    AuthStore, Bootstrap, CertSerial, EnrolledDaemon, EnrollmentRow, Identity, Invite,
+    AuthStore, Bootstrap, CertSerial, ClaimError, EnrolledDaemon, EnrollmentRow, Identity, Invite,
     NewEnrollment, NewInvite, NewUser, Provider, RedeemError, RedeemRefusal, Redemption,
     RefreshToken, Revocation, RevokedCert, Role, StoreError, TenantId, TokenHash, User, UserId,
 };
@@ -216,6 +216,60 @@ async fn user_exists(
     )
 }
 
+/// A refusal of a claim is [`ClaimError::AlreadyRedeemed`]; any other error is the store's.
+fn claim<T>(result: Result<T, StoreError>) -> Result<T, ClaimError> {
+    result.map_err(|error| match error {
+        StoreError::Refused { .. } => ClaimError::AlreadyRedeemed,
+        other => ClaimError::Store(other),
+    })
+}
+
+/// Inside a claim's transaction: create `user` with `role` and link `identity` to it. Refused
+/// when the identity is linked already (another sign-in of it won), so the caller rolls back.
+async fn insert_linked(
+    conn: &mut AnyConnection,
+    tenant: String,
+    user: &NewUser,
+    role: Role,
+    identity: &Identity,
+) -> Step<()> {
+    let linked = sqlx::query(
+        "SELECT 1 FROM identities WHERE tenant_id = $1 AND provider = $2 AND subject = $3",
+    )
+    .bind(tenant.clone())
+    .bind(identity.provider.as_str())
+    .bind(identity.subject.clone())
+    .fetch_optional(&mut *conn)
+    .await?;
+    if linked.is_some() {
+        return refuse("the identity is linked already");
+    }
+    sqlx::query(
+        "INSERT INTO users (tenant_id, id, display_name, role, created_at) \
+         VALUES ($1, $2, $3, $4, $5)",
+    )
+    .bind(tenant.clone())
+    .bind(user.id.as_str().to_owned())
+    .bind(user.display_name.clone())
+    .bind(role.as_str())
+    .bind(to_i64(user.created_at))
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query(
+        "INSERT INTO identities (tenant_id, provider, subject, user_id, email, email_verified) \
+         VALUES ($1, $2, $3, $4, $5, $6)",
+    )
+    .bind(tenant)
+    .bind(identity.provider.as_str())
+    .bind(identity.subject.clone())
+    .bind(user.id.as_str().to_owned())
+    .bind(identity.email.clone())
+    .bind(i64::from(identity.email_verified))
+    .execute(&mut *conn)
+    .await?;
+    Ok(Ok(()))
+}
+
 impl AuthStore for SqlAuthStore {
     fn create_user(&self, user: &NewUser) -> Result<User, StoreError> {
         self.run(async {
@@ -416,6 +470,100 @@ impl AuthStore for SqlAuthStore {
             tx.commit().await?;
             Ok(invite_of(&row))
         })
+    }
+
+    fn invite_by_hash(&self, hash: &TokenHash) -> Result<Option<Invite>, StoreError> {
+        self.run(async {
+            let row = sqlx::query(&format!(
+                "SELECT {INVITE} FROM invites WHERE tenant_id = $1 AND token_hash = $2"
+            ))
+            .bind(self.t())
+            .bind(hash.as_str().to_owned())
+            .fetch_optional(self.db.pool())
+            .await?;
+            Ok(row.as_ref().map(invite_of).transpose())
+        })
+    }
+
+    fn redeem_invite_creating(
+        &self,
+        hash: &TokenHash,
+        user: &NewUser,
+        identity: &Identity,
+        at: u64,
+    ) -> Result<Invite, ClaimError> {
+        claim(self.run(async {
+            let mut tx = self.db.begin_write().await?;
+            // The compare-and-set first: a loser stops here, and dropping the transaction
+            // rolls back, so it leaves no row.
+            let done = sqlx::query(
+                "UPDATE invites SET redeemed_by = $1, redeemed_at = $2 \
+                 WHERE tenant_id = $3 AND token_hash = $4 AND redeemed_at IS NULL \
+                 AND expires_at > $2",
+            )
+            .bind(user.id.as_str().to_owned())
+            .bind(to_i64(at))
+            .bind(self.t())
+            .bind(hash.as_str().to_owned())
+            .execute(&mut *tx)
+            .await?;
+            if done.rows_affected() == 0 {
+                return refuse("the invite cannot be redeemed");
+            }
+            let row = sqlx::query(&format!(
+                "SELECT {INVITE} FROM invites WHERE tenant_id = $1 AND token_hash = $2"
+            ))
+            .bind(self.t())
+            .bind(hash.as_str().to_owned())
+            .fetch_one(&mut *tx)
+            .await?;
+            let invite = match invite_of(&row) {
+                Ok(invite) => invite,
+                Err(fail) => return Ok(Err(fail)),
+            };
+            if let Err(fail) =
+                insert_linked(&mut tx, self.t(), user, invite.role, identity).await?
+            {
+                return Ok(Err(fail));
+            }
+            tx.commit().await?;
+            Ok(Ok(invite))
+        }))
+    }
+
+    fn consume_bootstrap_creating_owner(
+        &self,
+        hash: &TokenHash,
+        user: &NewUser,
+        identity: &Identity,
+        at: u64,
+        set_after: u64,
+    ) -> Result<(), ClaimError> {
+        claim(self.run(async {
+            let mut tx = self.db.begin_write().await?;
+            let done = sqlx::query(
+                "UPDATE bootstrap SET consumed_at = $1 \
+                 WHERE tenant_id = $2 AND code_hash = $3 AND consumed_at IS NULL \
+                 AND created_at > $4 AND NOT EXISTS (SELECT 1 FROM users \
+                 WHERE tenant_id = $2 AND role = 'owner' AND removed_at IS NULL)",
+            )
+            .bind(to_i64(at))
+            .bind(self.t())
+            .bind(hash.as_str().to_owned())
+            .bind(to_i64(set_after))
+            .execute(&mut *tx)
+            .await?;
+            if done.rows_affected() == 0 {
+                return refuse("the bootstrap code cannot be used");
+            }
+            if let Err(fail) =
+                insert_linked(&mut tx, self.t(), user, Role::Owner, identity).await?
+            {
+                return Ok(Err(fail));
+            }
+            tx.commit().await?;
+            Ok(Ok(()))
+        }))
     }
 
     fn set_bootstrap(&self, hash: &TokenHash, at: u64) -> Result<(), StoreError> {

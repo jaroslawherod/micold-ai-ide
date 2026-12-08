@@ -7,7 +7,11 @@
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine as _;
 
-use super::auth::{AuthStore, NewUser, RefreshToken, Role, TokenHash, UserId};
+use super::audit::{AuditStore, NewAuditEntry};
+use super::auth::{
+    AuthStore, ClaimError, Identity, NewInvite, NewUser, Provider, RefreshToken, Role, TokenHash,
+    UserId,
+};
 use super::redact::Secret;
 use super::store::StoreError;
 use super::token::{Claims, KeySet, TokenError};
@@ -223,6 +227,266 @@ impl TokenIssuer {
     }
 }
 
+/// How long a bootstrap code is valid after it was set (FR-013).
+pub const BOOTSTRAP_TTL_SECS: u64 = 24 * 3600;
+
+/// Who a provider says signed in (#1733, FR-004): the id the identity is keyed on and the email
+/// it reported. Nothing here is a secret.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProviderIdentity {
+    /// The provider.
+    pub provider: Provider,
+    /// GitHub's numeric user id, Google's `sub`.
+    pub subject: String,
+    /// The email the provider reported.
+    pub email: Option<String>,
+    /// Whether the provider verified that email.
+    pub email_verified: bool,
+    /// A name for lists (the GitHub login, the Google name); never used to match.
+    pub display_name: String,
+}
+
+/// Why `decide` refused; for the audit entry only, the caller answers "refused" whatever it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RefuseWhy {
+    /// No user, and no usable credential presented.
+    Uninvited,
+    /// The invite is unknown, redeemed or expired.
+    InviteUnusable,
+    /// The invite's email is not the provider's verified email (FR-010).
+    EmailMismatch,
+    /// Another sign-in claimed the invite or the bootstrap code first.
+    Lost,
+}
+
+impl RefuseWhy {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Uninvited => "uninvited",
+            Self::InviteUnusable => "invite unusable",
+            Self::EmailMismatch => "invite email mismatch",
+            Self::Lost => "credential already claimed",
+        }
+    }
+}
+
+/// What a provider sign-in comes to (D-Sign-in).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Outcome {
+    /// The identity is linked to an active user.
+    Existing(UserId),
+    /// An invite created the user and linked the identity.
+    Invited(UserId, Role),
+    /// The bootstrap code made the identity the first owner.
+    Bootstrap(UserId),
+    /// Refused: nothing was stored except the audit entry.
+    Refused(RefuseWhy),
+}
+
+impl Outcome {
+    /// The user that signed in, unless refused.
+    pub fn user(&self) -> Option<&UserId> {
+        match self {
+            Self::Existing(user) | Self::Invited(user, _) | Self::Bootstrap(user) => Some(user),
+            Self::Refused(_) => None,
+        }
+    }
+}
+
+/// Decide a provider sign-in (FR-009..011, FR-013, FR-018, FR-021): an identity already linked
+/// signs in; else the presented credential is tried as the bootstrap code (only while no owner
+/// exists, within its 24 h) and then as an invite token (pending, unexpired, and when it names an
+/// email, the provider's verified email equal to it, case-insensitive); else refused. Every check
+/// is a read until it passed: only then one store transaction claims the credential, creates the
+/// user and links the identity, so a refusal or a lost race leaves no row. An unlinked identity
+/// whose email matches an existing user is not linked to that user: it is just uninvited. Each
+/// outcome writes one audit entry without the presented value.
+pub fn decide(
+    store: &dyn AuthStore,
+    audit: &dyn AuditStore,
+    identity: &ProviderIdentity,
+    presented: Option<&TokenHash>,
+    now: u64,
+) -> Result<Outcome, StoreError> {
+    let outcome = decide_quietly(store, identity, presented, now)?;
+    let provider = identity.provider.as_str();
+    let (actor, action, detail) = match &outcome {
+        Outcome::Existing(user) => (user.as_str(), "signin", "existing user"),
+        Outcome::Invited(user, _) => (user.as_str(), "signin", "invite redeemed"),
+        Outcome::Bootstrap(user) => (user.as_str(), "signin", "bootstrap code used: owner"),
+        Outcome::Refused(why) => ("anonymous", "signin_refused", why.as_str()),
+    };
+    let entry = NewAuditEntry::new(now, actor, action, provider, detail)?;
+    audit.append(&entry)?;
+    Ok(outcome)
+}
+
+fn decide_quietly(
+    store: &dyn AuthStore,
+    identity: &ProviderIdentity,
+    presented: Option<&TokenHash>,
+    now: u64,
+) -> Result<Outcome, StoreError> {
+    if let Some(user) = store.user_by_identity(identity.provider, &identity.subject)? {
+        return Ok(Outcome::Existing(user.id));
+    }
+    let Some(hash) = presented else {
+        return Ok(Outcome::Refused(RefuseWhy::Uninvited));
+    };
+    let new_user = |role| NewUser {
+        id: UserId::generate(),
+        display_name: identity.display_name.clone(),
+        role,
+        created_at: now,
+    };
+    let linked = |user: &NewUser| Identity {
+        provider: identity.provider,
+        subject: identity.subject.clone(),
+        user: user.id.clone(),
+        email: identity.email.clone(),
+        email_verified: identity.email_verified,
+    };
+    let claimed = |result: Result<(), ClaimError>| match result {
+        Ok(()) => Ok(true),
+        Err(ClaimError::AlreadyRedeemed) => Ok(false),
+        Err(ClaimError::Store(e)) => Err(e),
+    };
+    let set_after = now.saturating_sub(BOOTSTRAP_TTL_SECS);
+    let bootstrap_live = store.bootstrap()?.is_some_and(|b| {
+        &b.code_hash == hash && b.consumed_at.is_none() && b.created_at > set_after
+    });
+    if bootstrap_live && !has_owner(store)? {
+        let user = new_user(Role::Owner);
+        let result = store.consume_bootstrap_creating_owner(hash, &user, &linked(&user), now, set_after);
+        return Ok(if claimed(result)? {
+            Outcome::Bootstrap(user.id)
+        } else {
+            Outcome::Refused(RefuseWhy::Lost)
+        });
+    }
+    let Some(invite) = store.invite_by_hash(hash)? else {
+        return Ok(Outcome::Refused(RefuseWhy::Uninvited));
+    };
+    if invite.redeemed_at.is_some() || now >= invite.expires_at {
+        return Ok(Outcome::Refused(RefuseWhy::InviteUnusable));
+    }
+    if let Some(wanted) = &invite.email {
+        let matches = identity.email_verified
+            && identity
+                .email
+                .as_deref()
+                .is_some_and(|email| email.eq_ignore_ascii_case(wanted));
+        if !matches {
+            return Ok(Outcome::Refused(RefuseWhy::EmailMismatch));
+        }
+    }
+    let user = new_user(invite.role);
+    let result = store
+        .redeem_invite_creating(hash, &user, &linked(&user), now)
+        .map(|_| ());
+    Ok(if claimed(result)? {
+        Outcome::Invited(user.id, invite.role)
+    } else {
+        Outcome::Refused(RefuseWhy::Lost)
+    })
+}
+
+/// Whether an active owner exists.
+pub fn has_owner(store: &dyn AuthStore) -> Result<bool, StoreError> {
+    Ok(store.users()?.iter().any(|user| user.role == Role::Owner))
+}
+
+/// What arming the bootstrap code at start-up did (FR-013, US4).
+#[derive(Debug)]
+pub enum Armed {
+    /// An owner exists: no code is set, generated or logged.
+    OwnerExists,
+    /// The code from the mounted Secret file is the live one (only its hash is stored).
+    FromFile,
+    /// A code generated now: show it once, as the one marked log line, and never again.
+    Generated(Secret<String>),
+    /// A generated code from an earlier start is still live: nothing new to show.
+    StillLive,
+    /// The code was consumed but no owner exists any more; only the offline reset (M4) helps.
+    Consumed,
+}
+
+/// Arm the bootstrap code at start-up: nothing while an owner exists; else the code of the Secret
+/// file `from_file` (kept as set when it is the same live code, so a restart does not extend its
+/// 24 h); else a generated one, unless an earlier generated code is still live.
+pub fn arm_bootstrap(
+    store: &dyn AuthStore,
+    from_file: Option<&str>,
+    now: u64,
+) -> Result<Armed, StoreError> {
+    if has_owner(store)? {
+        return Ok(Armed::OwnerExists);
+    }
+    let current = store.bootstrap()?;
+    if current.as_ref().is_some_and(|b| b.consumed_at.is_some()) {
+        return Ok(Armed::Consumed);
+    }
+    let live = current
+        .filter(|b| b.created_at + BOOTSTRAP_TTL_SECS > now)
+        .map(|b| b.code_hash);
+    if let Some(code) = from_file {
+        let hash = TokenHash::hash_of(code.trim());
+        if live.as_ref() != Some(&hash) {
+            store.set_bootstrap(&hash, now)?;
+        }
+        return Ok(Armed::FromFile);
+    }
+    if live.is_some() {
+        return Ok(Armed::StillLive);
+    }
+    let code = bootstrap_code()?;
+    store.set_bootstrap(&TokenHash::hash_of(code.expose()), now)?;
+    Ok(Armed::Generated(code))
+}
+
+/// A new bootstrap code: 160 random bits, RFC 4648 base32 without padding (32 characters).
+pub fn bootstrap_code() -> Result<Secret<String>, StoreError> {
+    const ALPHABET: &[u8; 32] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+    let mut bytes = [0u8; 20];
+    getrandom::fill(&mut bytes).map_err(|_| StoreError::Refused {
+        reason: "no random bytes".to_owned(),
+    })?;
+    let mut out = String::with_capacity(32);
+    for chunk in bytes.chunks(5) {
+        let word = chunk
+            .iter()
+            .fold(0u64, |acc, byte| (acc << 8) | u64::from(*byte));
+        for shift in (0..8).rev() {
+            out.push(char::from(ALPHABET[((word >> (shift * 5)) & 31) as usize]));
+        }
+    }
+    Ok(Secret::new(out))
+}
+
+/// Create an invite (FR-010, T049): a random token, stored only as its hash, with `role` and an
+/// optional `email`, valid `ttl` seconds. The token is returned once, to be shown or sent as a
+/// link. The owner operation of M4 and the e2e hook both call this.
+pub fn create_invite(
+    store: &dyn AuthStore,
+    created_by: &UserId,
+    role: Role,
+    email: Option<String>,
+    ttl: u64,
+    now: u64,
+) -> Result<Secret<String>, StoreError> {
+    let token = random_token()?;
+    store.create_invite(&NewInvite {
+        id: uuid::Uuid::new_v4().to_string(),
+        token_hash: TokenHash::hash_of(token.expose()),
+        role,
+        email,
+        created_by: created_by.clone(),
+        created_at: now,
+        expires_at: now + ttl,
+    })?;
+    Ok(token)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -363,5 +627,278 @@ mod tests {
             .map(|handle| usize::from(handle.join().unwrap()))
             .sum();
         assert_eq!(wins, 1);
+    }
+
+}
+
+/// T020: the `decide` truth table and the races of FR-011 and SC-004.
+#[cfg(test)]
+mod decide_tests {
+    use std::sync::Arc;
+
+    use super::*;
+    use crate::orchestrator::audit::MemoryAuditStore;
+    use crate::orchestrator::auth::MemoryAuthStore;
+    use crate::orchestrator::record::TenantId;
+
+    const NOW: u64 = 10_000;
+
+    fn stores() -> (MemoryAuthStore, MemoryAuditStore) {
+        (
+            MemoryAuthStore::new(TenantId::default()),
+            MemoryAuditStore::new(TenantId::default()),
+        )
+    }
+
+    fn person(provider: Provider, subject: &str, email: &str, verified: bool) -> ProviderIdentity {
+        ProviderIdentity {
+            provider,
+            subject: subject.to_owned(),
+            email: Some(email.to_owned()),
+            email_verified: verified,
+            display_name: subject.to_owned(),
+        }
+    }
+
+    fn owner(store: &MemoryAuthStore) -> UserId {
+        let id = UserId::new("owner").unwrap();
+        store
+            .create_user(&NewUser {
+                id: id.clone(),
+                display_name: "owner".into(),
+                role: Role::Owner,
+                created_at: 1,
+            })
+            .unwrap();
+        id
+    }
+
+    fn invite(store: &MemoryAuthStore, email: Option<&str>) -> TokenHash {
+        let by = UserId::new("owner").unwrap();
+        let token =
+            create_invite(store, &by, Role::Operator, email.map(str::to_owned), 600, NOW).unwrap();
+        TokenHash::hash_of(token.expose())
+    }
+
+    /// Users, identities and refresh rows, for "nothing was stored".
+    fn rows(store: &MemoryAuthStore) -> usize {
+        store.users().unwrap().len()
+    }
+
+    fn actions(audit: &MemoryAuditStore) -> Vec<(String, String)> {
+        audit
+            .recent(100, None)
+            .unwrap()
+            .into_iter()
+            .map(|e| (e.action, e.detail))
+            .collect()
+    }
+
+    #[test]
+    fn an_uninvited_identity_is_refused_leaves_no_row_and_one_audit_entry() {
+        let (store, audit) = stores();
+        let who = person(Provider::GitHub, "42", "a@x.test", true);
+        let outcome = decide(&store, &audit, &who, None, NOW).unwrap();
+        assert_eq!(outcome, Outcome::Refused(RefuseWhy::Uninvited));
+        assert_eq!(rows(&store), 0);
+        assert!(store.user_by_identity(Provider::GitHub, "42").unwrap().is_none());
+        assert_eq!(
+            actions(&audit),
+            vec![("signin_refused".to_owned(), "uninvited".to_owned())]
+        );
+        let unknown = TokenHash::hash_of("no such invite");
+        assert_eq!(
+            decide(&store, &audit, &who, Some(&unknown), NOW).unwrap(),
+            Outcome::Refused(RefuseWhy::Uninvited)
+        );
+        assert_eq!(rows(&store), 0);
+    }
+
+    #[test]
+    fn an_open_invite_creates_the_user_with_its_role_and_links_the_identity_once() {
+        let (store, audit) = stores();
+        owner(&store);
+        let hash = invite(&store, None);
+        let who = person(Provider::GitHub, "42", "a@x.test", false);
+        let Outcome::Invited(user, role) = decide(&store, &audit, &who, Some(&hash), NOW).unwrap()
+        else {
+            panic!("invited");
+        };
+        assert_eq!(role, Role::Operator);
+        assert_eq!(store.user(&user).unwrap().unwrap().role, Role::Operator);
+        assert_eq!(
+            store.user_by_identity(Provider::GitHub, "42").unwrap().unwrap().id,
+            user
+        );
+        // The same identity again needs no invite; another identity cannot reuse it.
+        assert_eq!(
+            decide(&store, &audit, &who, None, NOW + 1).unwrap(),
+            Outcome::Existing(user)
+        );
+        let other = person(Provider::GitHub, "43", "b@x.test", true);
+        assert_eq!(
+            decide(&store, &audit, &other, Some(&hash), NOW + 2).unwrap(),
+            Outcome::Refused(RefuseWhy::InviteUnusable)
+        );
+        assert_eq!(rows(&store), 2);
+    }
+
+    #[test]
+    fn an_addressed_invite_needs_the_verified_equal_email_and_stays_pending_otherwise() {
+        let (store, audit) = stores();
+        owner(&store);
+        let hash = invite(&store, Some("Ann@Example.test"));
+        for who in [
+            person(Provider::Google, "g1", "ann@example.test", false),
+            person(Provider::Google, "g1", "bob@example.test", true),
+            ProviderIdentity {
+                email: None,
+                ..person(Provider::Google, "g1", "", true)
+            },
+        ] {
+            assert_eq!(
+                decide(&store, &audit, &who, Some(&hash), NOW).unwrap(),
+                Outcome::Refused(RefuseWhy::EmailMismatch)
+            );
+        }
+        assert_eq!(rows(&store), 1);
+        assert!(store.invite_by_hash(&hash).unwrap().unwrap().redeemed_at.is_none());
+        let good = person(Provider::Google, "g1", "ann@example.test", true);
+        assert!(matches!(
+            decide(&store, &audit, &good, Some(&hash), NOW).unwrap(),
+            Outcome::Invited(_, Role::Operator)
+        ));
+    }
+
+    #[test]
+    fn an_expired_invite_is_refused() {
+        let (store, audit) = stores();
+        owner(&store);
+        let hash = invite(&store, None);
+        let who = person(Provider::GitHub, "42", "a@x.test", true);
+        assert_eq!(
+            decide(&store, &audit, &who, Some(&hash), NOW + 600).unwrap(),
+            Outcome::Refused(RefuseWhy::InviteUnusable)
+        );
+        assert_eq!(rows(&store), 1);
+    }
+
+    #[test]
+    fn an_unlinked_identity_with_an_existing_users_email_is_refused_and_not_linked() {
+        let (store, audit) = stores();
+        let id = owner(&store);
+        store
+            .link_identity(&Identity {
+                provider: Provider::GitHub,
+                subject: "1".into(),
+                user: id,
+                email: Some("own@x.test".into()),
+                email_verified: true,
+            })
+            .unwrap();
+        let same_email = person(Provider::Google, "g9", "own@x.test", true);
+        assert_eq!(
+            decide(&store, &audit, &same_email, None, NOW).unwrap(),
+            Outcome::Refused(RefuseWhy::Uninvited)
+        );
+        assert!(store.user_by_identity(Provider::Google, "g9").unwrap().is_none());
+        assert_eq!(rows(&store), 1);
+    }
+
+    #[test]
+    fn the_bootstrap_code_makes_the_first_owner_once_and_expires() {
+        let (store, audit) = stores();
+        let Armed::Generated(code) = arm_bootstrap(&store, None, NOW).unwrap() else {
+            panic!("generated");
+        };
+        assert_eq!(code.expose().len(), 32);
+        let hash = TokenHash::hash_of(code.expose());
+        let who = person(Provider::GitHub, "1", "o@x.test", true);
+        let Outcome::Bootstrap(user) = decide(&store, &audit, &who, Some(&hash), NOW + 1).unwrap()
+        else {
+            panic!("bootstrap");
+        };
+        assert_eq!(store.user(&user).unwrap().unwrap().role, Role::Owner);
+        let second = person(Provider::GitHub, "2", "p@x.test", true);
+        assert!(matches!(
+            decide(&store, &audit, &second, Some(&hash), NOW + 2).unwrap(),
+            Outcome::Refused(_)
+        ));
+        assert!(matches!(arm_bootstrap(&store, None, NOW + 3).unwrap(), Armed::OwnerExists));
+        let (store, audit) = stores();
+        let Armed::Generated(code) = arm_bootstrap(&store, None, NOW).unwrap() else {
+            panic!("generated");
+        };
+        let hash = TokenHash::hash_of(code.expose());
+        assert!(matches!(
+            decide(&store, &audit, &who, Some(&hash), NOW + BOOTSTRAP_TTL_SECS).unwrap(),
+            Outcome::Refused(_)
+        ));
+        assert_eq!(rows(&store), 0);
+    }
+
+    #[test]
+    fn arming_keeps_a_live_code_takes_the_file_and_never_shows_a_code_twice() {
+        let (store, _) = stores();
+        assert!(matches!(
+            arm_bootstrap(&store, None, NOW).unwrap(),
+            Armed::Generated(_)
+        ));
+        assert!(matches!(
+            arm_bootstrap(&store, None, NOW + 5).unwrap(),
+            Armed::StillLive
+        ));
+        assert!(matches!(
+            arm_bootstrap(&store, Some("from-secret\n"), NOW + 6).unwrap(),
+            Armed::FromFile
+        ));
+        let set = store.bootstrap().unwrap().unwrap();
+        assert_eq!(set.code_hash, TokenHash::hash_of("from-secret"));
+        // The same file again keeps its time: a restart does not extend the 24 h.
+        arm_bootstrap(&store, Some("from-secret"), NOW + 100).unwrap();
+        assert_eq!(store.bootstrap().unwrap().unwrap().created_at, NOW + 6);
+        // Once expired, a restart without a file generates a fresh one.
+        assert!(matches!(
+            arm_bootstrap(&store, None, NOW + 6 + BOOTSTRAP_TTL_SECS).unwrap(),
+            Armed::Generated(_)
+        ));
+    }
+
+    fn race(store: &MemoryAuthStore, hash: &TokenHash) -> usize {
+        let audit = Arc::new(MemoryAuditStore::new(TenantId::default()));
+        (0..20)
+            .map(|i| {
+                let (store, audit, hash) = (store.clone(), Arc::clone(&audit), hash.clone());
+                std::thread::spawn(move || {
+                    let who = person(Provider::GitHub, &format!("s{i}"), "r@x.test", true);
+                    decide(&store, audit.as_ref(), &who, Some(&hash), NOW)
+                        .unwrap()
+                        .user()
+                        .is_some()
+                })
+            })
+            .collect::<Vec<_>>()
+            .into_iter()
+            .map(|handle| usize::from(handle.join().unwrap()))
+            .sum()
+    }
+
+    #[test]
+    fn twenty_concurrent_redeems_of_one_invite_give_one_user() {
+        let (store, _) = stores();
+        owner(&store);
+        let hash = invite(&store, None);
+        assert_eq!(race(&store, &hash), 1);
+        assert_eq!(rows(&store), 2);
+    }
+
+    #[test]
+    fn twenty_concurrent_bootstrap_attempts_give_one_owner() {
+        let (store, _) = stores();
+        let Armed::Generated(code) = arm_bootstrap(&store, None, NOW).unwrap() else {
+            panic!("generated");
+        };
+        assert_eq!(race(&store, &TokenHash::hash_of(code.expose())), 1);
+        assert_eq!(rows(&store), 1);
     }
 }

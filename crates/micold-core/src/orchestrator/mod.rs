@@ -10,6 +10,7 @@ pub mod ca;
 pub mod cert_identity;
 pub mod dial;
 pub mod enroll;
+pub mod flow;
 pub mod list_merge;
 pub mod liveness;
 pub mod ratelimit;
@@ -29,7 +30,7 @@ pub use announce::{
 };
 pub use audit::{AuditEntry, AuditStore, MemoryAuditStore, NewAuditEntry, MAX_DETAIL_BYTES};
 pub use auth::{
-    AuthStore, Bootstrap, CertSerial, EnrolledDaemon, EnrollmentRow, EnrollmentState, Identity,
+    AuthStore, Bootstrap, CertSerial, ClaimError, EnrolledDaemon, EnrollmentRow, EnrollmentState, Identity,
     Invite, LocalLink, MemoryAuthStore, NewEnrollment, NewInvite, NewUser, Provider, RedeemError,
     RedeemRefusal, Redemption, RefreshToken, Revocation, RevokedCert, Role, TokenHash, User,
     UserId,

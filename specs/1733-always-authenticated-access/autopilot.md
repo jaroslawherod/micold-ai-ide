@@ -10,15 +10,15 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1733
 - **Worktree branch**: claude/project-thread-x8eyh5
 - **Started**: 2026-12-07
-- **Phase**: M1 merged (#2265, squash 26d0780f8)
-- **Next step**: Milestone M2 (T019–T028, T048b, T049) in a fresh thread
+- **Phase**: M2 implement (base: M1 merged #2265, 26d0780f8)
+- **Next step**: M2 unit: finish fake IdP, e2e, docs; verify; review; PR
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
 | #2262 | Design | merged | 0b1bd121c |
-| #2265 | M1 | open | – |
+| #2265 | M1 | merged | 26d0780f8 |
 
 ## Milestones
 
