@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1740
 - **Worktree branch**: feat/1740_triage-kubernetes-deployment
 - **Started**: 2026-12-08
-- **Phase**: spec
-- **Next step**: clarify unit: resolve the 3 [NEEDS CLARIFICATION] markers in spec.md
+- **Phase**: clarify
+- **Next step**: plan unit (spec has no open markers; final spec text had no round-4 reviewer sign-off)
 
 ## Pull requests
 
@@ -29,7 +29,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | # | Phase | Question | Answer | By | Evidence |
 |---|---|---|---|---|---|
-| D1 | clarify | … | … | agent-resolved / user | <path#section, or "AskUserQuestion YYYY-MM-DD"> |
+| D1 | clarify | API Service port | 8080 -> targetPort orchestrator.api.port (8730) | agent-resolved | config.rs#api_addr, values.yaml |
+| D2 | clarify | Link TLS | orchestrator terminates it (mTLS); passthrough only; Certificate issues server cert files | agent-resolved | config.rs#LinkListenerSettings |
+| D3 | clarify | OCI chart publish | out of scope, later issue | agent-resolved | issue #1740 scope |
+| D4 | clarify | FR-016 | kept | agent-resolved | values.yaml#orchestrator.api.bindAll |
 
 ## Review rounds
 
