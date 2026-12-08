@@ -15,7 +15,14 @@ Checked against the code on 2026-12-08:
 - **Already shipped, out of scope**: PR and issue/Jira badges, plan usage, setup output.
 - **Sandbox status: not specified.** The daemon exposes no sandbox container state to clients. The container lifecycle belonged to the retired desktop host app, and a daemon is described to clients only by its status, kind, capabilities and certificate. Showing running, stopped or failed needs a new daemon contract, which is a separate piece of work (see Follow-ups).
 - **Past sessions the daemon no longer tracks: not specified.** Sessions found only in the AI provider's own stores are listed through an agent tool, not through anything the web client reads. Showing them needs a new daemon contract (see Follow-ups).
-- **What remains and is supportable**: the web client already receives every worktree's sessions, each with its state, kind, effort and reachability. The sidebar lists them, and each Overview card shows every session of its worktree with its state, most urgent first (needs you, errors, working, idle and stopped), each line opening its session; offline daemons are left out of the counts. What is **not** there today: an explicit running-in-parallel versus not-running split for one worktree, the session's kind and effort on that line, an end action next to it, and a parallel count on the worktree's row and card. Those are the new part; whether they extend the existing card and row or need a new view is open (FR-007).
+- **What remains and is supportable**: the web client already receives every worktree's sessions, each with its state, kind, effort and reachability. The sidebar lists them, and each Overview card shows every session of its worktree with its state, most urgent first (needs you, errors, working, idle and stopped), each line opening its session; offline daemons are left out of the counts. What is **not** there today: an explicit running-in-parallel versus not-running split for one worktree, the session's kind and effort on that line, an end action next to it, and a parallel count on the worktree's row and card. Those are the new part; they are delivered as a Runs screen reached from a count on the card and row, not by growing the card (FR-007).
+
+## Clarifications
+
+### Session 2026-12-08
+
+- Q: Is the Runs view its own screen, or an extension of the Overview card? → A: Its own screen, reached from the parallel-count badge on the card and the sidebar row; the card only gains the count. Reason: the card's session lines are fixed-height by design (`apps/client/src/components/OverviewCard.tsx`), and the app has no worktree page to extend, so adding split, kind, effort and end action to the card would crowd it. _(agent-resolved: spec.md#Scope after verification, spec default)_
+- Q: Is the feature worth building given the card already lists sessions with state? → A: Yes, narrowly: it needs no daemon change (FR-010) and adds the parallel split, kind/effort and end action the card lacks. Sandbox status and provider-history stay out as follow-ups. _(agent-resolved: spec.md#Scope after verification)_
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -89,7 +96,7 @@ A worktree's sidebar row and Overview card show how many of its sessions run in 
 - **FR-004**: The view MUST update as session states change, without a reload.
 - **FR-005**: The user MUST be able to open a session's transcript, and end a running session, from the view, with the same confirmation as in the sidebar.
 - **FR-006**: Sessions of an unreachable daemon MUST be shown as unavailable, MUST NOT be openable or endable, and MUST NOT count as running.
-- **FR-007**: A worktree's sidebar row and Overview card MUST show the number of its parallel running sessions when it is two or more. Selecting that count MUST open the Runs view; the row's and card's existing actions (pick the worktree, open Changes) MUST stay unchanged. [NEEDS CLARIFICATION: is the Runs view its own screen, or an extension of the existing Overview card and worktree page (split, kind, effort and end action added there)? Default if unanswered: an extension of the existing card plus a screen reached from the count.]
+- **FR-007**: A worktree's sidebar row and Overview card MUST show the number of its parallel running sessions when it is two or more. Selecting that count MUST open the Runs view; the row's and card's existing actions (pick the worktree, open Changes) MUST stay unchanged. The Runs view is a screen of its own, reached only from that count; the Overview card keeps its fixed-height session lines and gains only the count, and the sidebar keeps its list.
 - **FR-008**: The view MUST say that it lists sessions the daemon currently tracks, so the lack of older history and of sandbox state is not mistaken for an empty past.
 - **FR-009**: All new text MUST exist in English and Polish.
 - **FR-010**: The feature MUST NOT require any change to the daemon or the client-daemon protocol.
