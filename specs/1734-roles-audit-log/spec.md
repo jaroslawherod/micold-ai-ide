@@ -120,7 +120,7 @@ The database role the orchestrator runs as has INSERT and SELECT on `audit_log` 
 - A refused request flood: every refusal still yields exactly one entry (no sampling, no rate limiting in the log).
 - A `Write` for a daemon the user cannot see: refused as today, and audited as a refusal.
 - Browser differences (Principle VI): none; this is server-side, the client only shows the refusal text it already renders.
-- High-frequency terminal input: one entry per terminal open, never per keystroke; a database outage does not freeze an open terminal's input (its opening was audited).
+- High-frequency terminal input: one entry per terminal open, never per keystroke; a database outage does not freeze an open terminal's input (its opening was audited), and `close_terminal` is exempt from fail-closed so a terminal can always be closed.
 - Typed text containing secrets or very long text: never stored, so no truncation rules are needed.
 - Extremely large audit page requests: the limit is capped server-side.
 
@@ -132,7 +132,7 @@ The database role the orchestrator runs as has INSERT and SELECT on `audit_log` 
 - **FR-002**: The role outcome of every request kind MUST be derived from the `classify` table in one place (an owner-only read such as the audit read uses the existing owner-only class, as `list_enrollment_tokens` does); a kind with no outcome MUST fail a test. The role and the classification, not the kind name, decide.
 - **FR-012**: The read-like kinds `open_transcript`, `close_transcript` and `report_view`, today classified as changes, MUST be reclassified as reads so a viewer can follow a live transcript; `open_terminal`, `terminal_input` and `terminal_resize` stay changes (a terminal can type), and `get_startup_script` stays as classified.
 - **FR-003**: A refused request MUST return a refusal naming the reason, MUST reach no daemon, MUST change no store other than appending its one audit entry, and MUST NOT disclose data.
-- **FR-004** (FR-020): Every changing action (every `Write` and `SettingsWrite` request that is allowed, and every one that is refused; the audit unit for a terminal is its `open_terminal` and `close_terminal`, not each `terminal_input` or `terminal_resize` frame, and `terminal_input` is refused for a viewer without one entry per frame), every sign-in, refusal, invite and role change MUST write exactly one audit entry with actor, target and outcome.
+- **FR-004** (FR-020): Every changing action (every `Write` and `SettingsWrite` request that is allowed, and every one that is refused; the audit unit for a terminal is its `open_terminal` and `close_terminal`, not each `terminal_input` or `terminal_resize` frame, and a refused `terminal_input` or `terminal_resize` frame writes no entry: the refused `open_terminal` is the audited event, an exception to one entry per refusal in FR-003, SC-003 and the flood edge case), every sign-in, refusal, invite and role change MUST write exactly one audit entry with actor, target and outcome.
 - **FR-005**: An audit entry MUST NOT contain typed text: prompt text, terminal input, permission-answer text, tokens or secrets.
 - **FR-006**: The audit entry for an allowed changing action MUST be written before the action runs; if it cannot be written the action MUST NOT run.
 - **FR-007**: The audit log MUST be append-only: the application has no statement that updates or deletes an entry, and the database refuses one.
