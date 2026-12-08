@@ -103,6 +103,15 @@ and as an owner and compares what the transcript offers.
 - Browser differences: behaviour is identical in the supported browsers; controls are absent from
   the DOM, not only visually hidden, so assistive tech does not announce them.
 
+## Clarifications
+
+### Session 2026-12-08
+
+- Q: Is `report_view` (a Write kind in `classify.rs`) refused for a viewer? -> A: No, exempt per FR-006: it only records the viewer's own view state and reading must keep working. _(agent-resolved: crates/micold-core/src/client_api/classify.rs, spec.md#FR-006)_
+- Q: What role does the client assume before `auth_ok` or when the role is missing or unknown? -> A: Viewer (fail closed), per FR-002. _(agent-resolved: spec.md#FR-002, ws.rs `auth_ok` carries `user.role`)_
+- Q: Is `open_terminal`/`get_startup_script` readable by a viewer? -> A: No; both are Write in `classify.rs` (terminal is how a session is driven; script text may hold secrets), so they stay refused per FR-006. _(agent-resolved: crates/micold-core/src/client_api/classify.rs#L141-L172)_
+- Q: How is a role change pushed to the client? -> A: Deferred to the plan (Assumptions); the requirement is SC-004 (within 5 s, no user action). _(agent-resolved: spec.md#Assumptions)_
+
 ## Requirements *(mandatory)*
 
 ### Functional Requirements
