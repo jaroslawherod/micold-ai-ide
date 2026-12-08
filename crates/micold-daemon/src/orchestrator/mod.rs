@@ -23,6 +23,7 @@ use micold_core::orchestrator::{
 /// How often a replica reads the revocations other replicas made (#1729 FR-014: within 5 s).
 const REVOCATION_POLL: std::time::Duration = std::time::Duration::from_secs(2);
 
+pub mod auth_check;
 pub mod auth_cli;
 pub mod auth_http;
 pub mod authn;
@@ -54,6 +55,7 @@ pub mod terminal;
 pub mod tokens;
 pub mod transcript;
 pub mod upstreams;
+pub mod user_ops;
 pub mod view;
 pub mod watch;
 pub mod ws;
@@ -479,12 +481,23 @@ async fn start_authn(
     } else {
         http
     };
+    api.options.users = Some(Arc::new(user_ops::UserOps::new(
+        Arc::clone(&store),
+        Arc::clone(&audit_hook),
+        Arc::clone(&authenticator),
+    )));
     api.options.auth_http = Some(Arc::new(http));
     api.options.auth_timeout = auth.settings.socket_auth_timeout;
     api.options.authenticator = Some(Arc::clone(&authenticator) as Arc<dyn authn::Authenticator>);
     #[cfg(feature = "auth-test-control")]
     {
-        return auth_cli::test_control::start(store, audit_hook, authenticator).await;
+        return auth_cli::test_control::start(
+            store,
+            audit_hook,
+            authenticator,
+            auth.data_dir.clone(),
+        )
+        .await;
     }
     #[cfg(not(feature = "auth-test-control"))]
     {
@@ -683,6 +696,10 @@ pub fn main(args: &[OsString]) -> io::Result<()> {
     if args.first().is_some_and(|arg| arg == "auth") {
         return auth_cli::main(&args[1..]);
     }
+    // `config check`: validate the `[auth]` table and the bind rule offline (#1733, FR-019).
+    if args.first().is_some_and(|arg| arg == "config") {
+        return auth_check::main(&args[1..]);
+    }
     let mut args = config::OrchestratorArgs::parse(args)?;
     let env_data_dir = std::env::var_os(config::DATA_DIR_ENV);
     let default = implicit_config(
@@ -691,6 +708,12 @@ pub fn main(args: &[OsString]) -> io::Result<()> {
         micold_core::paths::data_dir(),
     );
     let file = configured(args.config.clone(), default)?;
+    // The same validator as `config check` (#1733, FR-019): every problem, each with its key.
+    let problems = auth_check::check(file.auth.as_ref(), None);
+    if !problems.is_empty() {
+        let lines: Vec<String> = problems.iter().map(ToString::to_string).collect();
+        return Err(io::Error::new(io::ErrorKind::InvalidData, lines.join("\n")));
+    }
     args.link_listener_file = file.link_listener;
     args.auth_file = file.auth;
     let (database, file_data_dir) = (file.database, file.data_dir);

@@ -31,6 +31,12 @@ pub fn may_manage_enrollment(role: Role) -> bool {
     role == Role::Owner
 }
 
+/// Whether a user of `role` may invite, change roles, remove users and unlink identities
+/// (#1733, FR-012). Owner only.
+pub fn may_manage_users(role: Role) -> bool {
+    role == Role::Owner
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -42,6 +48,13 @@ mod tests {
         assert!(!may_write_settings(Role::Viewer));
     }
     use micold_core::client_api::messages::DaemonStatus;
+
+    #[test]
+    fn only_an_owner_may_manage_users() {
+        assert!(may_manage_users(Role::Owner));
+        assert!(!may_manage_users(Role::Operator));
+        assert!(!may_manage_users(Role::Viewer));
+    }
 
     #[test]
     fn only_an_owner_may_manage_enrollment() {

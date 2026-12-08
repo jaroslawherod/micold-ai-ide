@@ -9,9 +9,10 @@ use std::future::Future;
 use std::sync::Arc;
 
 use micold_core::orchestrator::{
-    AuthStore, Bootstrap, CertSerial, ClaimError, EnrolledDaemon, EnrollmentRow, Identity, Invite,
-    NewEnrollment, NewInvite, NewUser, Provider, RedeemError, RedeemRefusal, Redemption,
-    RefreshToken, Revocation, RevokedCert, Role, StoreError, TenantId, TokenHash, User, UserId,
+    AuthStore, Bootstrap, CertSerial, ClaimError, EnrolledDaemon, EnrollmentRow, GuardError,
+    Identity, Invite, NewEnrollment, NewInvite, NewUser, Provider, RedeemError, RedeemRefusal,
+    Redemption, RefreshToken, ResetError, Revocation, RevokedCert, Role, StoreError, TenantId,
+    TokenHash, UnlinkError, User, UserId,
 };
 use micold_core::protocol::routing::WireDaemonId;
 use sqlx::any::AnyRow;
@@ -37,6 +38,10 @@ fn corrupt(error: impl ToString) -> Fail {
     Fail::Corrupt(error.to_string())
 }
 
+/// The guard of a change that may take an owner's role away: another active owner remains.
+const ANOTHER_OWNER: &str = "EXISTS (SELECT 1 FROM users o WHERE o.tenant_id = $4 \
+    AND o.role = 'owner' AND o.removed_at IS NULL AND o.id <> $5)";
+
 const USER: &str = "id, display_name, role, created_at, removed_at";
 const INVITE: &str = "id, token_hash, role, email, created_by, created_at, expires_at, \
     redeemed_by, redeemed_at";
@@ -60,6 +65,52 @@ impl SqlAuthStore {
 
     fn t(&self) -> String {
         self.tenant.as_str().to_owned()
+    }
+
+    /// Run a guarded user change: its verdict, or the store's failure.
+    fn guarded(
+        &self,
+        work: impl Future<Output = Step<Result<(), GuardError>>>,
+    ) -> Result<(), GuardError> {
+        self.run(work)?
+    }
+
+    /// Hold every active owner's row for this transaction. The guard statement then sees what the
+    /// transaction before it committed (PostgreSQL waits here; SQLite's write lock is global), so
+    /// two owners changing each other at once cannot both pass the count.
+    async fn lock_owners(&self, tx: &mut AnyConnection) -> Result<(), sqlx::Error> {
+        sqlx::query(
+            "UPDATE users SET role = role \
+             WHERE tenant_id = $1 AND role = 'owner' AND removed_at IS NULL",
+        )
+        .bind(self.t())
+        .execute(tx)
+        .await?;
+        Ok(())
+    }
+
+    /// What a guarded change that touched `changed` rows came to.
+    async fn guard_verdict(
+        &self,
+        tx: &mut AnyConnection,
+        id: &UserId,
+        changed: u64,
+    ) -> Result<Result<(), GuardError>, sqlx::Error> {
+        if changed > 0 {
+            return Ok(Ok(()));
+        }
+        let active = sqlx::query(
+            "SELECT 1 AS one FROM users WHERE tenant_id = $1 AND id = $2 AND removed_at IS NULL",
+        )
+        .bind(self.t())
+        .bind(id.as_str().to_owned())
+        .fetch_optional(tx)
+        .await?;
+        Ok(Err(if active.is_some() {
+            GuardError::LastOwner
+        } else {
+            GuardError::Unknown
+        }))
     }
 
     fn run<T>(&self, work: impl Future<Output = Step<T>>) -> Result<T, StoreError> {
@@ -369,6 +420,173 @@ impl AuthStore for SqlAuthStore {
             tx.commit().await?;
             Ok(Ok(()))
         })
+    }
+
+    fn set_role_keeping_owner(&self, id: &UserId, role: Role) -> Result<(), GuardError> {
+        self.guarded(async {
+            let mut tx = self.db.begin_write().await?;
+            self.lock_owners(&mut tx).await?;
+            let done = if role == Role::Owner {
+                sqlx::query(
+                    "UPDATE users SET role = $1 \
+                     WHERE tenant_id = $2 AND id = $3 AND removed_at IS NULL",
+                )
+                .bind(role.as_str())
+                .bind(self.t())
+                .bind(id.as_str().to_owned())
+                .execute(&mut *tx)
+                .await?
+            } else {
+                sqlx::query(&format!(
+                    "UPDATE users SET role = $1 \
+                     WHERE tenant_id = $2 AND id = $3 AND removed_at IS NULL \
+                     AND (role <> 'owner' OR {ANOTHER_OWNER})"
+                ))
+                .bind(role.as_str())
+                .bind(self.t())
+                .bind(id.as_str().to_owned())
+                .bind(self.t())
+                .bind(id.as_str().to_owned())
+                .execute(&mut *tx)
+                .await?
+            };
+            let verdict = self
+                .guard_verdict(&mut tx, id, done.rows_affected())
+                .await?;
+            tx.commit().await?;
+            Ok(Ok(verdict))
+        })
+    }
+
+    fn remove_user_keeping_owner(&self, id: &UserId, at: u64) -> Result<(), GuardError> {
+        self.guarded(async {
+            let mut tx = self.db.begin_write().await?;
+            self.lock_owners(&mut tx).await?;
+            let done = sqlx::query(&format!(
+                "UPDATE users SET removed_at = $1 \
+                 WHERE tenant_id = $2 AND id = $3 AND removed_at IS NULL \
+                 AND (role <> 'owner' OR {ANOTHER_OWNER})"
+            ))
+            .bind(to_i64(at))
+            .bind(self.t())
+            .bind(id.as_str().to_owned())
+            .bind(self.t())
+            .bind(id.as_str().to_owned())
+            .execute(&mut *tx)
+            .await?;
+            let verdict = self
+                .guard_verdict(&mut tx, id, done.rows_affected())
+                .await?;
+            if verdict.is_ok() {
+                sqlx::query(
+                    "UPDATE refresh_tokens SET revoked_at = $1 \
+                     WHERE tenant_id = $2 AND user_id = $3 AND revoked_at IS NULL",
+                )
+                .bind(to_i64(at))
+                .bind(self.t())
+                .bind(id.as_str().to_owned())
+                .execute(&mut *tx)
+                .await?;
+            }
+            tx.commit().await?;
+            Ok(Ok(verdict))
+        })
+    }
+
+    fn owners(&self) -> Result<u64, StoreError> {
+        self.run(async {
+            let row = sqlx::query(
+                "SELECT count(*) AS n FROM users \
+                 WHERE tenant_id = $1 AND role = 'owner' AND removed_at IS NULL",
+            )
+            .bind(self.t())
+            .fetch_one(self.db.pool())
+            .await?;
+            Ok(row.try_get::<i64, _>("n").map(to_u64).map_err(corrupt))
+        })
+    }
+
+    fn unlink_identity(
+        &self,
+        provider: Provider,
+        subject: &str,
+        user: &UserId,
+    ) -> Result<(), UnlinkError> {
+        let verdict = self.run(async {
+            let mut tx = self.db.begin_write().await?;
+            // Hold the user's identity rows, so two unlinks at once cannot take both.
+            sqlx::query("UPDATE identities SET email = email WHERE tenant_id = $1 AND user_id = $2")
+                .bind(self.t())
+                .bind(user.as_str().to_owned())
+                .execute(&mut *tx)
+                .await?;
+            let done = sqlx::query(
+                "DELETE FROM identities \
+                 WHERE tenant_id = $1 AND provider = $2 AND subject = $3 AND user_id = $4 \
+                 AND (SELECT count(*) FROM identities i WHERE i.tenant_id = $5 AND i.user_id = $6) > 1",
+            )
+            .bind(self.t())
+            .bind(provider.as_str())
+            .bind(subject.to_owned())
+            .bind(user.as_str().to_owned())
+            .bind(self.t())
+            .bind(user.as_str().to_owned())
+            .execute(&mut *tx)
+            .await?;
+            let verdict = if done.rows_affected() > 0 {
+                Ok(())
+            } else {
+                let row = sqlx::query(
+                    "SELECT 1 AS one FROM identities \
+                     WHERE tenant_id = $1 AND provider = $2 AND subject = $3 AND user_id = $4",
+                )
+                .bind(self.t())
+                .bind(provider.as_str())
+                .bind(subject.to_owned())
+                .bind(user.as_str().to_owned())
+                .fetch_optional(&mut *tx)
+                .await?;
+                Err(if row.is_some() {
+                    UnlinkError::LastIdentity
+                } else {
+                    UnlinkError::Unknown
+                })
+            };
+            tx.commit().await?;
+            Ok(Ok(verdict))
+        })?;
+        verdict
+    }
+
+    fn reset_bootstrap(&self, hash: &TokenHash, at: u64) -> Result<(), ResetError> {
+        let verdict = self.run(async {
+            let mut tx = self.db.begin_write().await?;
+            let row = sqlx::query(
+                "SELECT count(*) AS n FROM users \
+                 WHERE tenant_id = $1 AND role = 'owner' AND removed_at IS NULL",
+            )
+            .bind(self.t())
+            .fetch_one(&mut *tx)
+            .await?;
+            if !matches!(row.try_get::<i64, _>("n"), Ok(0)) {
+                return Ok(Ok(Err(ResetError::OwnerExists)));
+            }
+            sqlx::query(
+                "INSERT INTO bootstrap (tenant_id, code_hash, created_at, consumed_at) \
+                 VALUES ($1, $2, $3, NULL) \
+                 ON CONFLICT (tenant_id) DO UPDATE SET \
+                 code_hash = excluded.code_hash, created_at = excluded.created_at, \
+                 consumed_at = NULL",
+            )
+            .bind(self.t())
+            .bind(hash.as_str().to_owned())
+            .bind(to_i64(at))
+            .execute(&mut *tx)
+            .await?;
+            tx.commit().await?;
+            Ok(Ok(Ok(())))
+        })?;
+        verdict
     }
 
     fn link_identity(&self, identity: &Identity) -> Result<(), StoreError> {

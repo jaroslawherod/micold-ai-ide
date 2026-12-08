@@ -303,6 +303,77 @@ impl Cluster {
         Ok(token)
     }
 
+    /// `micold-daemon orchestrator auth bootstrap-code --reset` in the orchestrator's container
+    /// (#1733 M4, FR-013): the new code, or the refusal's text (an owner exists).
+    pub fn bootstrap_reset(&self) -> Result<String, String> {
+        let pod = self.orchestrator_pod().map_err(|e| e.to_string())?;
+        let out = self
+            .exec(
+                &format!("pod/{pod}"),
+                ORCHESTRATOR_CONTAINER,
+                &[
+                    MICOLD_DAEMON,
+                    "orchestrator",
+                    "auth",
+                    "bootstrap-code",
+                    "--reset",
+                    "--data-dir",
+                    "/var/lib/micold",
+                ],
+            )
+            .map_err(|e| e.to_string())?;
+        if out.status.success() {
+            Ok(String::from_utf8_lossy(&out.stdout).trim().to_owned())
+        } else {
+            Err(stderr_of(&out))
+        }
+    }
+
+    /// `micold-daemon orchestrator config check` over the configuration `toml` (sent on stdin, so
+    /// no file is left in the pod), with the client API at `api_addr` when given (#1733 M4,
+    /// FR-019): `Ok` when it is sound, else the `key: reason` lines it printed.
+    pub fn config_check(&self, toml: &str, api_addr: Option<&str>) -> Result<(), String> {
+        use std::io::Write as _;
+        use std::process::Stdio;
+        let pod = self.orchestrator_pod().map_err(|e| e.to_string())?;
+        let mut args = vec![
+            "exec".to_owned(),
+            "-i".to_owned(),
+            format!("pod/{pod}"),
+            "-c".to_owned(),
+            ORCHESTRATOR_CONTAINER.to_owned(),
+            "--".to_owned(),
+            MICOLD_DAEMON.to_owned(),
+            "orchestrator".to_owned(),
+            "config".to_owned(),
+            "check".to_owned(),
+            "--config".to_owned(),
+            "/dev/stdin".to_owned(),
+        ];
+        if let Some(addr) = api_addr {
+            args.extend(["--api-addr".to_owned(), addr.to_owned()]);
+        }
+        let mut child = self
+            .kubectl(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| e.to_string())?;
+        child
+            .stdin
+            .take()
+            .ok_or("no stdin")?
+            .write_all(toml.as_bytes())
+            .map_err(|e| e.to_string())?;
+        let out = child.wait_with_output().map_err(|e| e.to_string())?;
+        if out.status.success() {
+            Ok(())
+        } else {
+            Err(stderr_of(&out))
+        }
+    }
+
     /// Signs in as the orchestrator's owner: mints a fresh local access link (links are single
     /// use, so never share one) and redeems it at `POST /auth/local` of the client API at `api`,
     /// from `origin`.

@@ -1,4 +1,4 @@
-# Authentication of the client API (#1733, milestones M1 and M2)
+# Authentication of the client API (#1733, milestones M1 to M4)
 
 Every request to the orchestrator's client API (`/api/ws` and `/auth/*`) is authenticated. The
 design is `specs/1733-always-authenticated-access/`; this page lists what exists and where.
@@ -19,6 +19,12 @@ design is `specs/1733-always-authenticated-access/`; this page lists what exists
 | GitHub and Google clients, ID-token checks, RS256 JWKS verify | `crates/micold-daemon/src/orchestrator/idp.rs` |
 | `/auth/start`, `/auth/callback`, `/auth/token`, rate limiting | `auth_http.rs` |
 | Fake identity provider, the browser-playing test client | `crates/micold-e2e/src/fake_idp.rs`, `signin.rs` |
+| Owner operations (invite, role, removal, link, unlink, bootstrap reset), each audited | `crates/micold-core/src/orchestrator/users.rs` |
+| Last owner, last identity, bootstrap reset in the store (`set_role_keeping_owner`, `remove_user_keeping_owner`, `unlink_identity`, `reset_bootstrap`) | `AuthStore` (`auth.rs`, `db/auth.rs`) |
+| The four owner-only socket requests and their `AuthEvent`s | `user_ops.rs`, `ws.rs` (`user_ops`), `authz::may_manage_users` |
+| `POST /auth/link/start` and the `link` callback | `auth_http.rs` (`link_start`, `finish_link`), `flow.rs` (`Purpose::Link`) |
+| `auth bootstrap-code --reset`, `config check`, the start-up validator | `auth_cli.rs`, `auth_check.rs` |
+| Secret scan (SC-007) | `crates/micold-e2e/src/secret_scan.rs` |
 
 Rules to keep:
 
@@ -76,16 +82,31 @@ http (D-M1-cookie-scope), except in a daemon built with `auth-test-control` that
 - `crates/micold-e2e/tests/auth/signin.rs` (kind, M2): the same against the provider sign-in release
   (`scripts/e2e-signin-release.sh`, `ci/signin.yaml`, `deploy/e2e/fake-idp.yaml`), including the
   generated (`BOOTSTRAP-CODE-ONCE`) and Secret-file bootstrap codes.
-- Jest: `packages/protocol/tests/real/socketAuth.test.ts`.
+- `--test orchestrator ws_users` (M4): the owner operations over a real socket against the fake
+  identity provider: invite and redeem, role change on the next message, removal cutting sockets and
+  refresh within 2 s, last owner, link and unlink, the secret scan over replies and audit rows.
+  `store_suite` runs the guarded store calls on memory and SQLite, including 20 rounds of two owners
+  demoting each other at once. `cargo test -p micold-daemon --lib orchestrator::auth_check` covers
+  `config check`.
+- `crates/micold-e2e/tests/auth/ops.rs` (kind, M4): the same against the provider sign-in release,
+  plus `bootstrap-code --reset` and `config check` run in the pod, the bind-rule release
+  (`scripts/e2e-bindrule-release.sh`: every pod address and no provider; the pod is never Ready and
+  its log names `auth.providers`), and the secret scan of pod logs (all but the one
+  `BOOTSTRAP-CODE-ONCE` line), API error bodies, audit rows and a database dump.
+- Jest: `packages/protocol/tests/real/socketAuth.test.ts`, `tests/real/users.test.ts` (the four
+  operations on the real client and the mock's rules).
 
 ## `AUTH_TEST_CONTROL`
 
 The `auth-test-control` cargo feature of `micold-daemon` adds a loopback endpoint that changes a
 user's role (`POST /users/<id>/role`, body `owner|operator|viewer`) or removes a user
 (`POST /users/<id>/remove`) and publishes the matching `AuthEvent`, as the owner operations of M4
-will. M2 adds `POST /invites` (`{role, email?, ttl_seconds?}` -> `{token}`, through the same
+do. M2 adds `POST /invites` (`{role, email?, ttl_seconds?}` -> `{token}`, through the same
 `signin::create_invite` M4 uses) and reads for the suites: `GET /users`,
-`GET /identities/<provider>/<subject>`, `GET /audit/<action>`. It is on only when the environment variable `MICOLD_AUTH_TEST_CONTROL=<loopback address>` is
+`GET /identities/<provider>/<subject>`, `GET /audit/<action>`; M4 adds `GET /audit` (every row) and
+`GET /dump` (the printable text of the database file and its write-ahead log) for the secret scan.
+The owner operations of M4 are the real socket requests; the hook's `/users` writes remain for
+tests that need no owner. It is on only when the environment variable `MICOLD_AUTH_TEST_CONTROL=<loopback address>` is
 set. The e2e image is built with `--build-arg CARGO_FEATURES=auth-test-control`
 (`scripts/e2e-kind.sh`); `scripts/local-stack.sh` builds the daemon with the feature. The release
 image has neither.

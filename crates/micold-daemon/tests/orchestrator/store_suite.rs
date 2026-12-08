@@ -11,6 +11,7 @@ use micold_core::orchestrator::{
     NewEnrollment, NewInvite, NewUser, OwnerId, Provider, RedeemError, RedeemRefusal, Redemption,
     RefreshToken, Role, StoreError, TenantId, TokenHash, UserId,
 };
+use micold_core::orchestrator::{GuardError, ResetError, UnlinkError};
 use micold_core::protocol::routing::WireDaemonId;
 
 use super::store_support::{
@@ -992,6 +993,141 @@ pub(super) fn the_bootstrap_code_is_refused_while_an_owner_exists(backend: &mut 
     assert_eq!(auth.users().unwrap().len(), 1);
 }
 
+pub(super) fn the_last_owner_is_never_demoted_or_removed_and_a_removal_revokes_refresh(
+    backend: &mut impl FullBackend,
+) {
+    let t = tenant("default");
+    let auth = backend.auth(&t);
+    auth.create_user(&new_user("o1", Role::Owner)).unwrap();
+    auth.create_user(&new_user("v1", Role::Viewer)).unwrap();
+    assert_eq!(auth.owners().unwrap(), 1);
+    assert_eq!(
+        auth.set_role_keeping_owner(&uid("o1"), Role::Viewer),
+        Err(GuardError::LastOwner)
+    );
+    assert_eq!(
+        auth.remove_user_keeping_owner(&uid("o1"), T),
+        Err(GuardError::LastOwner)
+    );
+    assert_eq!(
+        auth.set_role_keeping_owner(&uid("nobody"), Role::Viewer),
+        Err(GuardError::Unknown)
+    );
+    // Owner to owner is no demotion.
+    auth.set_role_keeping_owner(&uid("o1"), Role::Owner)
+        .unwrap();
+    auth.set_role_keeping_owner(&uid("v1"), Role::Owner)
+        .unwrap();
+    assert_eq!(auth.owners().unwrap(), 2);
+    auth.set_role_keeping_owner(&uid("o1"), Role::Operator)
+        .unwrap();
+    assert_eq!(auth.user(&uid("o1")).unwrap().unwrap().role, Role::Operator);
+    assert_eq!(
+        auth.remove_user_keeping_owner(&uid("v1"), T),
+        Err(GuardError::LastOwner)
+    );
+    auth.put_refresh(&refresh_token("r", "o1", "fam", T + 500))
+        .unwrap();
+    auth.remove_user_keeping_owner(&uid("o1"), T + 1).unwrap();
+    assert_eq!(
+        auth.refresh(&hash("r")).unwrap().unwrap().revoked_at,
+        Some(T + 1)
+    );
+    assert_eq!(
+        auth.remove_user_keeping_owner(&uid("o1"), T + 2),
+        Err(GuardError::Unknown),
+        "a removed user is unknown"
+    );
+    assert_eq!(auth.owners().unwrap(), 1);
+}
+
+pub(super) fn two_owners_demoting_each_other_at_once_leave_one(backend: &mut impl FullBackend) {
+    let t = tenant("default");
+    let auth = backend.auth(&t);
+    for round in 0..20 {
+        let (a, b) = (format!("a{round}"), format!("b{round}"));
+        auth.create_user(&new_user(&a, Role::Owner)).unwrap();
+        auth.create_user(&new_user(&b, Role::Owner)).unwrap();
+        // Everyone else steps aside first, so these two are the only owners.
+        for user in auth.users().unwrap() {
+            if user.role == Role::Owner && user.id != uid(&a) && user.id != uid(&b) {
+                auth.set_role_keeping_owner(&user.id, Role::Viewer).unwrap();
+            }
+        }
+        let results: Vec<_> = [a, b]
+            .into_iter()
+            .map(|target| {
+                let auth = Arc::clone(&auth);
+                std::thread::spawn(move || auth.set_role_keeping_owner(&uid(&target), Role::Viewer))
+            })
+            .collect::<Vec<_>>()
+            .into_iter()
+            .map(|handle| handle.join().unwrap())
+            .collect();
+        assert_eq!(auth.owners().unwrap(), 1, "round {round}: {results:?}");
+        assert!(results.iter().any(Result::is_ok), "round {round}");
+    }
+}
+
+pub(super) fn a_users_last_identity_is_never_unlinked(backend: &mut impl FullBackend) {
+    let t = tenant("default");
+    let auth = backend.auth(&t);
+    auth.create_user(&new_user("u1", Role::Owner)).unwrap();
+    auth.link_identity(&linked(Provider::GitHub, "1", "u1"))
+        .unwrap();
+    assert_eq!(
+        auth.unlink_identity(Provider::GitHub, "1", &uid("u1")),
+        Err(UnlinkError::LastIdentity)
+    );
+    assert!(auth
+        .user_by_identity(Provider::GitHub, "1")
+        .unwrap()
+        .is_some());
+    auth.link_identity(&linked(Provider::Google, "g", "u1"))
+        .unwrap();
+    assert_eq!(
+        auth.unlink_identity(Provider::GitHub, "1", &uid("other")),
+        Err(UnlinkError::Unknown)
+    );
+    auth.unlink_identity(Provider::GitHub, "1", &uid("u1"))
+        .unwrap();
+    assert!(auth
+        .user_by_identity(Provider::GitHub, "1")
+        .unwrap()
+        .is_none());
+    assert_eq!(
+        auth.unlink_identity(Provider::Google, "g", &uid("u1")),
+        Err(UnlinkError::LastIdentity)
+    );
+    assert_eq!(
+        auth.unlink_identity(Provider::GitHub, "1", &uid("u1")),
+        Err(UnlinkError::Unknown)
+    );
+}
+
+pub(super) fn the_bootstrap_reset_replaces_any_code_while_no_owner_exists(
+    backend: &mut impl FullBackend,
+) {
+    let t = tenant("default");
+    let auth = backend.auth(&t);
+    auth.set_bootstrap(&hash("a"), T).unwrap();
+    auth.reset_bootstrap(&hash("b"), T + 1).unwrap();
+    assert_eq!(auth.bootstrap().unwrap().unwrap().code_hash, hash("b"));
+    auth.consume_bootstrap(&hash("b"), T + 2).unwrap();
+    // Consumed: `set_bootstrap` refuses, the reset replaces it and arms it again.
+    refused(auth.set_bootstrap(&hash("c"), T + 3));
+    auth.reset_bootstrap(&hash("c"), T + 3).unwrap();
+    let armed = auth.bootstrap().unwrap().unwrap();
+    assert_eq!((armed.code_hash, armed.consumed_at), (hash("c"), None));
+    auth.reset_bootstrap(&hash("d"), T + 100_000).unwrap();
+    auth.create_user(&new_user("boss", Role::Owner)).unwrap();
+    assert_eq!(
+        auth.reset_bootstrap(&hash("e"), T + 4),
+        Err(ResetError::OwnerExists)
+    );
+    assert_eq!(auth.bootstrap().unwrap().unwrap().code_hash, hash("d"));
+}
+
 macro_rules! auth_tests {
     (postgres: $make:expr) => {
         auth_tests!(@cases [cfg_attr(not(micold_postgres), ignore = "needs MICOLD_TEST_POSTGRES_URL")] $make);
@@ -1035,7 +1171,11 @@ macro_rules! auth_tests {
             an_invite_creates_its_user_and_identity_once_with_the_invites_role,
             a_removed_users_identity_moves_to_the_user_a_new_invite_creates,
             the_bootstrap_code_creates_the_owner_once_while_none_exists,
-            the_bootstrap_code_is_refused_while_an_owner_exists
+            the_bootstrap_code_is_refused_while_an_owner_exists,
+            the_last_owner_is_never_demoted_or_removed_and_a_removal_revokes_refresh,
+            two_owners_demoting_each_other_at_once_leave_one,
+            a_users_last_identity_is_never_unlinked,
+            the_bootstrap_reset_replaces_any_code_while_no_owner_exists
         );
     };
     (@each $attr:tt $make:expr, $($case:ident),+) => {

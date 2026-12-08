@@ -96,6 +96,10 @@ pub const KINDS: &[&str] = &[
     "list_enrollment_tokens",
     "revoke_enrollment_token",
     "revoke_daemon",
+    "invite_create",
+    "user_set_role",
+    "user_remove",
+    "identity_unlink",
     "get_held_tokens",
 ];
 
@@ -184,6 +188,11 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::ListEnrollmentTokens
         | RequestBody::RevokeEnrollmentToken { .. }
         | RequestBody::RevokeDaemon { .. }
+        // The orchestrator's users (#1733, FR-012, FR-018): Owner only.
+        | RequestBody::InviteCreate { .. }
+        | RequestBody::UserSetRole { .. }
+        | RequestBody::UserRemove { .. }
+        | RequestBody::IdentityUnlink { .. }
         // The daemon-wide default decides what every session of the daemon inherits (#2175).
         | RequestBody::SetDaemonEnvAllowlist { .. } => Access::SettingsWrite,
     }
@@ -289,6 +298,10 @@ mod tests {
             "update_project" => r#","project":"remote:x/y","patch":{}"#,
             "revoke_enrollment_token" => r#","token_id":"i""#,
             "revoke_daemon" => r#","daemon_id":"d","reason":"r""#,
+            "invite_create" => r#","role":"viewer""#,
+            "user_set_role" => r#","user":"u","role":"viewer""#,
+            "user_remove" => r#","user":"u""#,
+            "identity_unlink" => r#","provider":"github","subject":"1""#,
             "add_upstream_credential" => {
                 r#","name":"n","url":"https://x.example/mcp","auth":{"header":"h"},"value":"v""#
             }
@@ -353,6 +366,10 @@ mod tests {
             "list_enrollment_tokens",
             "revoke_enrollment_token",
             "revoke_daemon",
+            "invite_create",
+            "user_set_role",
+            "user_remove",
+            "identity_unlink",
             "set_daemon_env_allowlist",
         ];
         for kind in KINDS {

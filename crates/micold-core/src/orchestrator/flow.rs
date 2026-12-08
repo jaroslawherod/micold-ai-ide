@@ -42,6 +42,8 @@ pub struct SignInFlow {
     pub presented: Option<TokenHash>,
     /// What the flow is for.
     pub purpose: Purpose,
+    /// For [`Purpose::Link`], the signed-in user the identity is linked to.
+    pub link_user: Option<UserId>,
     /// The `nonce` sent to Google, checked in the ID token.
     pub nonce: Secret<String>,
     /// The orchestrator's own PKCE verifier toward the provider.
