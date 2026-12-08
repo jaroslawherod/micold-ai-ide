@@ -2,10 +2,10 @@
 
 | Path | Reason |
 |---|---|
-| `crates/micold-core/src/orchestrator/users.rs` (new), `orchestrator/mod.rs` | The owner operations (rules plus one audit entry each) sit in one core module beside `signin.rs`, so the socket adapter and the offline CLI call the same code; T038 names `auth.rs` for the store half only. T037's unit tests for the operations live in it. |
+| `crates/micold-core/src/orchestrator/users.rs` (new), `crates/micold-core/src/orchestrator/mod.rs` | The owner operations (rules plus one audit entry each) sit in one core module beside `signin.rs`, so the socket adapter and the offline CLI call the same code; T038 names `auth.rs` for the store half only. T037's unit tests for the operations live in it. |
 | `crates/micold-core/src/orchestrator/flow.rs` | `SignInFlow` gains `link_user` for purpose `link` (T040). |
 | `crates/micold-core/src/client_api/messages.rs`, `crates/micold-core/src/client_api/classify.rs` | T039's four WS messages (`invite_create`, `user_set_role`, `user_remove`, `identity_unlink`), `UserRole` and `CreatedInvite`, classified owner-only (`SettingsWrite`). |
-| `crates/micold-daemon/src/orchestrator/user_ops.rs` (new), `ws.rs`, `mod.rs` | The adapter that runs the core operations off the runtime and publishes `AuthEvent`s (T039); `ApiOptions.users`; `Connection` keeps its user id. T039 names `signin.rs`, which holds no adapter code. |
+| `crates/micold-daemon/src/orchestrator/user_ops.rs` (new), `crates/micold-daemon/src/orchestrator/ws.rs`, `crates/micold-daemon/src/orchestrator/mod.rs` | The adapter that runs the core operations off the runtime and publishes `AuthEvent`s (T039); `ApiOptions.users`; `Connection` keeps its user id. T039 names `signin.rs`, which holds no adapter code. |
 | `crates/micold-daemon/src/orchestrator/auth_check.rs` (new), `orchestrator/mod.rs` | T042's validator is its own module (`config.rs` keeps `AuthSettings`, unchanged: `config.rs` is MISSING from the diff on purpose); `mod.rs` runs it at start-up and dispatches `orchestrator config check`. |
 | `crates/micold-daemon/tests/orchestrator/main.rs`, `crates/micold-daemon/tests/orchestrator/ws_users.rs` (new) | The in-process counterpart of T036, so CI sees the operations without kind. |
 | `crates/micold-daemon/tests/orchestrator/store_suite.rs`, `crates/micold-daemon/tests/orchestrator/store_scan.rs` | T037's store cases (last owner, concurrent mutual demotion x20, last identity, bootstrap reset) run on memory and SQLite through the shared suite and its key-material scan. |
