@@ -17,7 +17,7 @@ No stored or wire entity is added. Both entities below are derived in the client
 
 | Field | Rule |
 |---|---|
-| `running: Run[]` | runs with `running`, ordered by Overview urgency (`triageGroup` rank), then snapshot order |
+| `running: Run[]` | runs with `running`, ordered by Overview urgency (`triageGroup` rank, with `open` passed as `undefined`), then snapshot order |
 | `notRunning: Run[]` | the rest, same order |
 | `parallelCount: number` | count of `running` runs that are `available`; the badge shows when `>= 2` |
 
