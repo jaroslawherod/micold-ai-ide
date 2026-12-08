@@ -23,7 +23,7 @@ describe("selectApi", () => {
     expect((globalThis as { __micoldMock?: unknown }).__micoldMock).toBeDefined();
   });
 
-  it("selects the real client in real mode and connects to the configured address, never the mock", () => {
+  it("selects the real client in real mode, which connects to the configured address only once signed in, never the mock", async () => {
     const urls: string[] = [];
     class FakeSocket {
       constructor(url: string) {
@@ -33,19 +33,30 @@ describe("selectApi", () => {
       close() {}
     }
     const original = globalThis.WebSocket;
+    const originalFetch = globalThis.fetch;
     globalThis.WebSocket = FakeSocket as unknown as typeof WebSocket;
+    globalThis.fetch = (async () => ({ ok: true, json: async () => ({ access_token: "t", expires_in: 900 }) })) as unknown as typeof fetch;
     const url = process.env.EXPO_PUBLIC_ORCHESTRATOR_URL;
     try {
       process.env.EXPO_PUBLIC_API_MODE = "real";
       delete process.env.EXPO_PUBLIC_ORCHESTRATOR_URL;
       const api = selectApi();
       expect(api.orchestrator.connection.get()).toEqual({ kind: "connecting" });
+      // No token yet: nothing is opened, so no socket sits unauthenticated (#1733, FR-002).
+      expect(urls).toEqual([]);
+      window.history.pushState({}, "", "/?link=abc");
+      await api.auth.signIn("local");
+      expect(urls).toEqual(["ws://127.0.0.1:8730/api/ws"]);
+      expect(window.location.search).toBe("");
       process.env.EXPO_PUBLIC_ORCHESTRATOR_URL = "ws://example.test:9/api/ws";
-      selectApi();
+      const other = selectApi();
+      window.history.pushState({}, "", "/?link=abc");
+      await other.auth.signIn("local");
       expect(urls).toEqual(["ws://127.0.0.1:8730/api/ws", "ws://example.test:9/api/ws"]);
       expect((globalThis as { __micoldMock?: unknown }).__micoldMock).toBeUndefined();
     } finally {
       globalThis.WebSocket = original;
+      globalThis.fetch = originalFetch;
       if (url === undefined) delete process.env.EXPO_PUBLIC_ORCHESTRATOR_URL;
       else process.env.EXPO_PUBLIC_ORCHESTRATOR_URL = url;
     }

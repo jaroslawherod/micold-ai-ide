@@ -1,7 +1,8 @@
 // A terminal session end to end against the real stack (#2061 T028): SC-001 (start, `echo hello`,
 // end, under 30 s), SC-003 (the session follows a window resize) and US1-3 (a reload shows the
 // retained scrollback, then live output). Chromium, Firefox and WebKit (playwright.stack.config.ts).
-import { expect, test, type Page } from "@playwright/test";
+import { type Page } from "@playwright/test";
+import { expect, test } from "./fixtures";
 import { STACK_WEB_PORT, startStack, type Stack } from "./stackProcess";
 
 let stack: Stack;

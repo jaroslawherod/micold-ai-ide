@@ -42,6 +42,7 @@ mod store_suite;
 mod task_tokens_git;
 mod version_mismatch;
 mod ws_admission;
+mod ws_auth;
 mod ws_changes;
 mod ws_clone_token;
 mod ws_daemons;

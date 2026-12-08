@@ -27,6 +27,10 @@
 # must have received that branch at that commit with the project's token (`GET /__pushes`), and the
 # worktree must be clean and ahead 0 afterwards.
 #
+# Every socket signs in first (#1733): scripts/local-stack-signin.mjs mints a one-time local access
+# link in the orchestrator pod (scripts/local-stack-link.sh), redeems it at POST /auth/local and
+# sends the auth frame; an open socket renews its token before it expires.
+#
 #   MICOLD_LOCAL_API_PORT (8730)  MICOLD_PROBE_TIMEOUT (120, per step)
 #   MICOLD_LOCAL_CONTEXT (kind-micold-local)  MICOLD_LOCAL_NAMESPACE (micold)  MICOLD_LOCAL_RELEASE (micold)
 
@@ -81,16 +85,19 @@ echo "local-stack-session-probe: preflight.sh in daemon-0 reports no missing too
 kx rm -f /tmp/fake-bin/claude
 
 export ctx ns release
-exec node - "${MICOLD_LOCAL_API_PORT:-8730}" "${MICOLD_PROBE_TIMEOUT:-120}" <<'JS'
+exec node - "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/local-stack-signin.mjs" "${MICOLD_LOCAL_API_PORT:-8730}" "${MICOLD_PROBE_TIMEOUT:-120}" <<'JS'
 import { execFileSync } from "node:child_process";
-const [api, timeout] = process.argv.slice(2);
+const [signin, api, timeout] = process.argv.slice(2);
+const { signIn, authFrame } = await import(signin);
 const deadline = (s) => Date.now() + s * 1000;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const fail = (msg) => { console.error(`local-stack-session-probe: ${msg}`); process.exit(1); };
 const say = (msg) => console.log(`local-stack-session-probe: ${msg}`);
 
 /** One connection: `ask(body)` sends a request and resolves with its reply; `frames` collects the rest. */
-function connect() {
+async function connect() {
+  let token = await signIn(api);
+  let signedAt = Date.now();
   return new Promise((resolve, reject) => {
     const ws = new WebSocket(`ws://127.0.0.1:${api}/api/ws`);
     const waiting = new Map();
@@ -102,13 +109,18 @@ function connect() {
       const done = msg.id !== undefined ? waiting.get(msg.id) : undefined;
       if (done) { waiting.delete(msg.id); done(msg); } else conn.frames.push(msg);
     };
-    conn.ask = (body) => new Promise((res, rej) => {
+    conn.ask = async (body) => {
+      // The access token lives 15 minutes: renew it on the open socket (a first-frame-shaped frame) well before.
+      if (Date.now() - signedAt > 8 * 60_000) { token = await signIn(api); signedAt = Date.now(); ws.send(authFrame(token)); }
+      return conn.send(body);
+    };
+    conn.send = (body) => new Promise((res, rej) => {
       const id = next++;
       const timer = setTimeout(() => rej(new Error(`no answer to ${body.type}`)), 30_000);
       waiting.set(id, (msg) => { clearTimeout(timer); res(msg); });
       ws.send(JSON.stringify({ id, ...body }));
     });
-    ws.onopen = () => resolve(conn);
+    ws.onopen = () => { ws.send(authFrame(token)); resolve(conn); };
   });
 }
 

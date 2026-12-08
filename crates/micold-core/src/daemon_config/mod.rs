@@ -248,10 +248,24 @@ impl ListenTable {
 }
 
 /// `[auth]`.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Auth {
     pub client_token_file: Option<SecretPath>,
+    /// The orchestrator's EdDSA signing keys, PEM, the first signs (#1733, FR-006); generated
+    /// under the data directory when absent.
+    pub signing_key_file: Option<SecretPath>,
+    /// Access-token lifetime, like `15m` (default 15 minutes).
+    pub access_ttl: Option<String>,
+    /// Refresh-token lifetime, like `30d` (default 30 days).
+    pub refresh_ttl: Option<String>,
+    /// How long a socket may take to send its first frame, like `10s`.
+    pub socket_auth_timeout: Option<String>,
+    /// Sign-in attempts per key per minute (default 10); enforced from #1733 M2.
+    pub rate_limit_per_minute: Option<u32>,
+    /// The client URLs a sign-in may return to; used by the provider sign-in of #1733 M2.
+    #[serde(default)]
+    pub redirect_uris: Vec<String>,
 }
 
 /// `[ssh]`.

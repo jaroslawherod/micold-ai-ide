@@ -3,7 +3,8 @@
 // transcript without a reload. The daemon runs a stand-in `claude` (fake-cli/claude) that speaks
 // stream-json from the recorded fixtures. Chromium, Firefox and WebKit (playwright.stack.config.ts).
 import { join } from "node:path";
-import { expect, test, type Page } from "@playwright/test";
+import { type Page } from "@playwright/test";
+import { expect, test } from "./fixtures";
 import { STACK_WEB_PORT, startStack, type Stack } from "./stackProcess";
 
 let stack: Stack;

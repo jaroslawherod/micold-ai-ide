@@ -133,12 +133,41 @@ micold-daemon orchestrator --api-addr 127.0.0.1:8730 --allow-origin http://127.0
 
 | Setting | Environment variable | What it does |
 |---|---|---|
-| `--api-addr <address:port>` | `MICOLD_ORCHESTRATOR_API_ADDR` | Where the API listens. Without it, nothing listens. Only a loopback address (`127.0.0.1`, `::1`) is accepted for now: the API has no TLS or sign-in yet. |
+| `--api-addr <address:port>` | `MICOLD_ORCHESTRATOR_API_ADDR` | Where the API listens. Without it, nothing listens. Only a loopback address (`127.0.0.1`, `::1`) is accepted until a sign-in provider can be configured: a non-loopback address without one is refused at start, with an error that names `auth.providers`. |
 | `--allow-origin <origin>` (repeat it for each) | `MICOLD_ORCHESTRATOR_ALLOW_ORIGINS` (comma separated) | The web pages allowed to connect, each an exact origin with its port, such as `http://127.0.0.1:8731`. `http://127.0.0.1:8731` does not allow `http://127.0.0.1:9999`. There is no wildcard. |
 
 A flag wins over its variable. A page from any other origin is refused before it can send anything,
 and the orchestrator logs `refused origin <origin>` as a warning. A program that is not a browser
 (and so sends no origin) may connect from the same machine only.
+
+### Every request needs a token
+
+The API is never open. A socket must send an access token as its first message, within 10 seconds,
+or it is closed (code 4401 for a missing or invalid token, 4408 for silence) and is sent nothing.
+The token is never accepted in the URL. Each message is then allowed under the signed-in user's role
+at that moment: a role change applies to the very next message, and a removed user's sockets close
+within two seconds. A socket also closes when its token expires (15 minutes); the page refreshes
+and reconnects, and picks up where it left off.
+
+On your own machine, with no sign-in provider, you sign in with a one-time **local access link**. It
+works once and expires after 10 minutes. Make one on the machine the orchestrator runs on:
+
+```sh
+micold-daemon orchestrator auth local-link --data-dir ~/.local/share/micold
+```
+
+The command prints a token. Open the web page with it as `?link=<token>`: the page redeems the link
+and removes it from the address, and you are signed in as the orchestrator's owner. On a fresh
+install with no owner yet, the first link you redeem creates the local owner. A link cannot be used
+twice; make another for the next browser. The page keeps you signed in for 30 days through a cookie
+that rotates every time it is used, and a copy of an old cookie that is presented again ends that
+sign-in.
+
+The signing key is generated under the data directory (`auth/signing-key.pem`, readable by you
+only) the first time the orchestrator starts. These keys of the `[auth]` table in `daemon.toml`
+change it: `signing_key_file` (one or more PEM keys; the first signs, all verify, so a new key can
+be added without ending sign-ins), `access_ttl`, `refresh_ttl`, `socket_auth_timeout` and
+`rate_limit_per_minute`.
 
 Through the API a page can list your daemons and sessions, read a structured session's conversation,
 and follow changes to the list. A `create_session` for Claude Code that leaves out `structured` starts

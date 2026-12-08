@@ -8,6 +8,10 @@
 # chart with ci/e2e.yaml and --wait, then one `cargo test -p micold-e2e --test <suite>` per suite
 # with MICOLD_E2E=1 MICOLD_E2E_REQUIRED=1, in KNOWN_SUITES order (restart before link: it expects an
 # empty registry). Two steps follow in the same cluster (#1985):
+#   auth     #1733: after the other suites, `helm upgrade` with ci/auth.yaml (the client API, the
+#            AUTH_TEST_CONTROL hook of the `auth-test-control` image build), then `--test auth`; the suite
+#            reinstalls a loopback fresh-install release in its own namespace
+#            (scripts/e2e-fresh-release.sh, namespace <ns>-fresh) for the owner-creation case.
 #   tokens   #2126: after the other suites, `helm upgrade` with ci/tokens.yaml (postgres token store, a
 #            daemon, the fake GitHub from deploy/e2e/fake-github.yaml), then `--test tokens`; the daemon image is
 #            smoke-tested first (scripts/image-smoke.sh: every binary of scripts/image-binaries.list).
@@ -33,7 +37,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 CHART="$ROOT/deploy/helm/micold"
-KNOWN_SUITES="ops restart link tokens refusal network ui"
+KNOWN_SUITES="ops restart link auth tokens refusal network ui"
 # Placeholder suites: name:blocking issue. Listed as skipped, no cargo test run (FR-013).
 PLACEHOLDERS="network:#1732 ui:#1954"
 BREAKAGES="command user volume dataDir opsPort"
@@ -109,8 +113,9 @@ trap cleanup EXIT
 say "creating kind cluster $cluster"
 kind create cluster --name "$cluster" --wait 120s
 
-say "building $IMAGE"
-"$ROOT/scripts/build-lock.sh" "$CONTAINER_RT" build -f "$ROOT/Dockerfile.orchestrator" -t "$IMAGE" "$ROOT"
+say "building $IMAGE (with the auth-test-control feature: the e2e image only)"
+"$ROOT/scripts/build-lock.sh" "$CONTAINER_RT" build -f "$ROOT/Dockerfile.orchestrator" \
+  --build-arg CARGO_FEATURES=auth-test-control -t "$IMAGE" "$ROOT"
 kind_load_image "$cluster" "$IMAGE"
 
 # install_chart <wait|nowait> <timeout> [helm args...]: the e2e values, then the extra arguments.
@@ -130,6 +135,8 @@ run_suite() {
   done
   say "suite $1"
   MICOLD_E2E=1 MICOLD_E2E_REQUIRED=1 MICOLD_E2E_NAMESPACE="$ns" MICOLD_E2E_CONTEXT="kind-$cluster" \
+    MICOLD_E2E_FRESH_NAMESPACE="$ns-fresh" MICOLD_E2E_FRESH_REINSTALL="$ROOT/scripts/e2e-fresh-release.sh" \
+    MICOLD_E2E_IMAGE_TAG="$IMAGE_TAG" \
     "$ROOT/scripts/build-lock.sh" cargo test -p micold-e2e --test "$1" -- --test-threads=1
 }
 
@@ -171,8 +178,24 @@ note_rc() { [ "$rc" -ne 0 ] || rc=$1; }
 for s in "${suites[@]}"; do
   [ "$s" = refusal ] && continue
   [ "$s" = tokens ] && continue
+  [ "$s" = auth ] && continue
   run_suite "$s" || note_rc $?
 done
+
+case " ${suites[*]} " in
+  *" auth "*)
+    say "upgrading with ci/auth.yaml: the client API and the AUTH_TEST_CONTROL hook"
+    if install_chart wait 180s -f "$CHART/ci/auth.yaml"; then
+      run_suite auth || note_rc $?
+    else
+      say "the auth release did not become ready; pods:" >&2
+      kubectl --context "kind-$cluster" -n "$ns" get pods -o wide >&2 || true
+      kubectl --context "kind-$cluster" -n "$ns" logs --all-containers --prefix --tail=100 \
+        -l app.kubernetes.io/instance=micold >&2 || true
+      note_rc 1
+    fi
+    ;;
+esac
 
 if [ "$want_tokens" = 1 ]; then
   say "upgrading with ci/tokens.yaml: token store, a daemon and the fake GitHub"

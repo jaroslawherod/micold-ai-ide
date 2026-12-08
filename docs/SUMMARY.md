@@ -36,6 +36,7 @@
 - [The documentation site](development/docs-site.md)
 - [The client theme tokens](development/client-theme.md)
 - [The client API types and drift check](development/api-types.md)
+- [Authentication of the client API](development/auth.md)
 - [The web client](development/client.md)
 - [Autopilot token usage](development/autopilot-tokens.md)
 - [Autopilot evals](development/autopilot-evals.md)

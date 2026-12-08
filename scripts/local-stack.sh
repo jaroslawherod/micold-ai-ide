@@ -87,12 +87,16 @@ main() {
   local daemon="${MICOLD_LOCAL_DAEMON_BIN:-}"
   if [ -z "$daemon" ]; then
     say "building the daemon"
-    "$ROOT/scripts/build-lock.sh" cargo build -p micold-daemon
+    "$ROOT/scripts/build-lock.sh" cargo build -p micold-daemon --features auth-test-control
     daemon="$("$ROOT/scripts/build-lock.sh" --print-target-dir)/debug/micold-daemon"
   fi
 
   seed "$dir"
   export XDG_RUNTIME_DIR="$dir/run"
+  # Every request needs a token (#1733): a client signs in with a one-time local access link, made
+  # against this store with `$daemon orchestrator auth local-link --data-dir $MICOLD_STACK_DATA_DIR`
+  # (apps/client/e2e/stack/fixtures.ts mints one per page).
+  export MICOLD_STACK_DATA_DIR="$dir/orchestrator"
   # The build and the seed took a while: another stack may have taken the ports since the first check.
   check_ports || exit 1
 

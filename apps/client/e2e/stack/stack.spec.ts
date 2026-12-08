@@ -8,7 +8,8 @@
 // renames or ends a session, so the change pushed here is the whole stack going away and coming
 // back: the open page shows the outage and then the seeded sessions again, with no reload. The
 // per-session create/rename/end pushes are covered by the daemon's tests/orchestrator/ws_*.rs.
-import { expect, test, type Page } from "@playwright/test";
+import { type Page } from "@playwright/test";
+import { expect, test } from "./fixtures";
 import { STACK_WEB_PORT, startStack, type Stack } from "./stackProcess";
 
 let stack: Stack;

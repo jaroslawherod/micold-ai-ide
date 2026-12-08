@@ -12,12 +12,16 @@ pub mod dial;
 pub mod enroll;
 pub mod list_merge;
 pub mod liveness;
+pub mod ratelimit;
 pub mod record;
+pub mod redact;
 pub mod registry;
 pub mod resume;
 pub mod revocation;
 pub mod route;
+pub mod signin;
 pub mod store;
+pub mod token;
 
 pub use announce::{
     decode_first_frame, encode_announcement, refusal_message, FirstFrame, LinkAnnouncement,
@@ -26,7 +30,7 @@ pub use announce::{
 pub use audit::{AuditEntry, AuditStore, MemoryAuditStore, NewAuditEntry, MAX_DETAIL_BYTES};
 pub use auth::{
     AuthStore, Bootstrap, CertSerial, EnrolledDaemon, EnrollmentRow, EnrollmentState, Identity,
-    Invite, MemoryAuthStore, NewEnrollment, NewInvite, NewUser, Provider, RedeemError,
+    Invite, LocalLink, MemoryAuthStore, NewEnrollment, NewInvite, NewUser, Provider, RedeemError,
     RedeemRefusal, Redemption, RefreshToken, Revocation, RevokedCert, Role, TokenHash, User,
     UserId,
 };

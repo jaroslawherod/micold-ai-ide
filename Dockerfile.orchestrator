@@ -14,9 +14,12 @@ COPY . .
 # .cargo/config.toml points the target dir at target-shared/ for the checkouts; the image builds
 # into its own. rust-toolchain.toml is left out by .dockerignore, so the image's toolchain builds.
 ENV CARGO_TARGET_DIR=/build/target
+# #1733: the e2e build passes `--build-arg CARGO_FEATURES=auth-test-control` (the AUTH_TEST_CONTROL
+# hook, scripts/e2e-kind.sh); the release image is built with none.
+ARG CARGO_FEATURES=""
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/build/target \
-    cargo build --release --locked -p micold-daemon --bin micold-daemon \
+    cargo build --release --locked -p micold-daemon --bin micold-daemon ${CARGO_FEATURES:+--features "$CARGO_FEATURES"} \
     && install -m 0755 /build/target/release/micold-daemon /micold-daemon
 
 # The daemon image (`--target daemon`, scripts/local-stack-kind.sh): the same binary on Node 24 (Debian 12
