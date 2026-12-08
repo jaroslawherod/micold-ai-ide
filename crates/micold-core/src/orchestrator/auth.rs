@@ -900,13 +900,7 @@ impl AuthStore for MemoryAuthStore {
     }
 
     fn invite_by_hash(&self, hash: &TokenHash) -> Result<Option<Invite>, StoreError> {
-        self.with(|rows| {
-            Ok(rows
-                .invites
-                .iter()
-                .find(|i| &i.token_hash == hash)
-                .cloned())
-        })
+        self.with(|rows| Ok(rows.invites.iter().find(|i| &i.token_hash == hash).cloned()))
     }
 
     fn redeem_invite_creating(

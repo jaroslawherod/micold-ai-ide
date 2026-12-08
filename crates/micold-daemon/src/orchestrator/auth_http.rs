@@ -116,7 +116,9 @@ pub struct SignIn {
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    mutex
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// A configured sign-in provider, as the list shows it.
@@ -371,7 +373,8 @@ impl AuthHttp {
     fn limited(&self, key: &str) -> Option<Reply> {
         let now_ms = u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX);
         let refused = lock(&self.limiter).hit(&key.to_owned(), now_ms).err()?;
-        let secs = refused.retry_after.as_secs() + u64::from(refused.retry_after.subsec_nanos() > 0);
+        let secs =
+            refused.retry_after.as_secs() + u64::from(refused.retry_after.subsec_nanos() > 0);
         Some(Reply::error(429, "rate_limited").with(format!("Retry-After: {}", secs.max(1))))
     }
 
@@ -381,7 +384,11 @@ impl AuthHttp {
         let Ok(request) = serde_json::from_slice::<StartRequest>(body) else {
             return Reply::error(400, "malformed_request");
         };
-        if !self.redirect_uris.iter().any(|uri| uri == &request.redirect_uri) {
+        if !self
+            .redirect_uris
+            .iter()
+            .any(|uri| uri == &request.redirect_uri)
+        {
             return Reply::error(400, "redirect_uri");
         }
         let Some(idp) = self
@@ -437,10 +444,7 @@ impl AuthHttp {
         if !lock(&self.flows).insert(state.expose(), flow, now, now + self.flow_ttl) {
             return Reply::error(503, "busy");
         }
-        Reply::json(
-            200,
-            serde_json::json!({ "authorize_url": url }).to_string(),
-        )
+        Reply::json(200, serde_json::json!({ "authorize_url": url }).to_string())
     }
 
     /// `GET /auth/callback`: take the flow by its state once, exchange the code at the provider,
@@ -461,7 +465,12 @@ impl AuthHttp {
         let Some(code) = param("code") else {
             return back("error=failed");
         };
-        let Some(idp) = self.idps.iter().find(|i| i.provider() == flow.provider).cloned() else {
+        let Some(idp) = self
+            .idps
+            .iter()
+            .find(|i| i.provider() == flow.provider)
+            .cloned()
+        else {
             return back("error=failed");
         };
         let identity = {
@@ -479,7 +488,11 @@ impl AuthHttp {
             }
             Err(_) => return back("error=failed"),
         };
-        let account = format!("account:{}:{}", identity.provider.as_str(), identity.subject);
+        let account = format!(
+            "account:{}:{}",
+            identity.provider.as_str(),
+            identity.subject
+        );
         if let Some(limited) = self.limited(&account) {
             return limited;
         }

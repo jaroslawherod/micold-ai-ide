@@ -7,9 +7,9 @@ use std::sync::Arc;
 
 use micold_core::daemon_config::Kind;
 use micold_core::orchestrator::{
-    Bootstrap, CertSerial, ClaimError, DaemonRecord, Health, Identity, NewAuditEntry, NewEnrollment, NewInvite,
-    NewUser, OwnerId, Provider, RedeemError, RedeemRefusal, Redemption, RefreshToken, Role,
-    StoreError, TenantId, TokenHash, UserId,
+    Bootstrap, CertSerial, ClaimError, DaemonRecord, Health, Identity, NewAuditEntry,
+    NewEnrollment, NewInvite, NewUser, OwnerId, Provider, RedeemError, RedeemRefusal, Redemption,
+    RefreshToken, Role, StoreError, TenantId, TokenHash, UserId,
 };
 use micold_core::protocol::routing::WireDaemonId;
 
@@ -848,7 +848,12 @@ pub(super) fn an_invite_creates_its_user_and_identity_once_with_the_invites_role
     let t = tenant("default");
     let auth = backend.auth(&t);
     auth.create_invite(&invite("i1", "tok", T + 100)).unwrap();
-    assert!(auth.invite_by_hash(&hash("tok")).unwrap().unwrap().redeemed_at.is_none());
+    assert!(auth
+        .invite_by_hash(&hash("tok"))
+        .unwrap()
+        .unwrap()
+        .redeemed_at
+        .is_none());
     assert_eq!(auth.invite_by_hash(&hash("nope")).unwrap(), None);
     let redeemed = auth
         .redeem_invite_creating(
@@ -861,7 +866,10 @@ pub(super) fn an_invite_creates_its_user_and_identity_once_with_the_invites_role
     assert_eq!(redeemed.redeemed_by, Some(uid("u1")));
     assert_eq!(auth.user(&uid("u1")).unwrap().unwrap().role, Role::Operator);
     assert_eq!(
-        auth.user_by_identity(Provider::GitHub, "7").unwrap().unwrap().id,
+        auth.user_by_identity(Provider::GitHub, "7")
+            .unwrap()
+            .unwrap()
+            .id,
         uid("u1")
     );
     assert_eq!(
@@ -886,7 +894,12 @@ pub(super) fn an_invite_creates_its_user_and_identity_once_with_the_invites_role
         Err(ClaimError::AlreadyRedeemed)
     );
     assert_eq!(auth.user(&uid("u3")).unwrap(), None);
-    assert!(auth.invite_by_hash(&hash("tok-2")).unwrap().unwrap().redeemed_at.is_none());
+    assert!(auth
+        .invite_by_hash(&hash("tok-2"))
+        .unwrap()
+        .unwrap()
+        .redeemed_at
+        .is_none());
     // Expired.
     assert_eq!(
         auth.redeem_invite_creating(
@@ -916,16 +929,20 @@ pub(super) fn the_bootstrap_code_creates_the_owner_once_while_none_exists(
         )
     };
     // Expired: set at T, valid only when set after `set_after`.
-    assert_eq!(use_it("o0", "g0", T + 5, T), Err(ClaimError::AlreadyRedeemed));
+    assert_eq!(
+        use_it("o0", "g0", T + 5, T),
+        Err(ClaimError::AlreadyRedeemed)
+    );
     assert_eq!(use_it("o1", "g1", T + 5, T - 1), Ok(()));
     assert_eq!(auth.user(&uid("o1")).unwrap().unwrap().role, Role::Owner);
-    assert_eq!(use_it("o2", "g2", T + 6, T - 1), Err(ClaimError::AlreadyRedeemed));
+    assert_eq!(
+        use_it("o2", "g2", T + 6, T - 1),
+        Err(ClaimError::AlreadyRedeemed)
+    );
     assert_eq!(auth.users().unwrap().len(), 1);
 }
 
-pub(super) fn the_bootstrap_code_is_refused_while_an_owner_exists(
-    backend: &mut impl FullBackend,
-) {
+pub(super) fn the_bootstrap_code_is_refused_while_an_owner_exists(backend: &mut impl FullBackend) {
     let t = tenant("default");
     let auth = backend.auth(&t);
     auth.create_user(&new_user("boss", Role::Owner)).unwrap();

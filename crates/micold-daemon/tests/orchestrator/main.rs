@@ -68,6 +68,7 @@ mod ws_session_control;
 mod ws_session_token;
 mod ws_settings;
 mod ws_setup;
+mod ws_signin;
 mod ws_startup;
 mod ws_structured;
 mod ws_terminal;

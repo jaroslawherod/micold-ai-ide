@@ -357,7 +357,8 @@ fn decide_quietly(
     });
     if bootstrap_live && !has_owner(store)? {
         let user = new_user(Role::Owner);
-        let result = store.consume_bootstrap_creating_owner(hash, &user, &linked(&user), now, set_after);
+        let result =
+            store.consume_bootstrap_creating_owner(hash, &user, &linked(&user), now, set_after);
         return Ok(if claimed(result)? {
             Outcome::Bootstrap(user.id)
         } else {
@@ -628,7 +629,6 @@ mod tests {
             .sum();
         assert_eq!(wins, 1);
     }
-
 }
 
 /// T020: the `decide` truth table and the races of FR-011 and SC-004.
@@ -675,8 +675,15 @@ mod decide_tests {
 
     fn invite(store: &MemoryAuthStore, email: Option<&str>) -> TokenHash {
         let by = UserId::new("owner").unwrap();
-        let token =
-            create_invite(store, &by, Role::Operator, email.map(str::to_owned), 600, NOW).unwrap();
+        let token = create_invite(
+            store,
+            &by,
+            Role::Operator,
+            email.map(str::to_owned),
+            600,
+            NOW,
+        )
+        .unwrap();
         TokenHash::hash_of(token.expose())
     }
 
@@ -701,7 +708,10 @@ mod decide_tests {
         let outcome = decide(&store, &audit, &who, None, NOW).unwrap();
         assert_eq!(outcome, Outcome::Refused(RefuseWhy::Uninvited));
         assert_eq!(rows(&store), 0);
-        assert!(store.user_by_identity(Provider::GitHub, "42").unwrap().is_none());
+        assert!(store
+            .user_by_identity(Provider::GitHub, "42")
+            .unwrap()
+            .is_none());
         assert_eq!(
             actions(&audit),
             vec![("signin_refused".to_owned(), "uninvited".to_owned())]
@@ -727,7 +737,11 @@ mod decide_tests {
         assert_eq!(role, Role::Operator);
         assert_eq!(store.user(&user).unwrap().unwrap().role, Role::Operator);
         assert_eq!(
-            store.user_by_identity(Provider::GitHub, "42").unwrap().unwrap().id,
+            store
+                .user_by_identity(Provider::GitHub, "42")
+                .unwrap()
+                .unwrap()
+                .id,
             user
         );
         // The same identity again needs no invite; another identity cannot reuse it.
@@ -762,7 +776,12 @@ mod decide_tests {
             );
         }
         assert_eq!(rows(&store), 1);
-        assert!(store.invite_by_hash(&hash).unwrap().unwrap().redeemed_at.is_none());
+        assert!(store
+            .invite_by_hash(&hash)
+            .unwrap()
+            .unwrap()
+            .redeemed_at
+            .is_none());
         let good = person(Provider::Google, "g1", "ann@example.test", true);
         assert!(matches!(
             decide(&store, &audit, &good, Some(&hash), NOW).unwrap(),
@@ -801,7 +820,10 @@ mod decide_tests {
             decide(&store, &audit, &same_email, None, NOW).unwrap(),
             Outcome::Refused(RefuseWhy::Uninvited)
         );
-        assert!(store.user_by_identity(Provider::Google, "g9").unwrap().is_none());
+        assert!(store
+            .user_by_identity(Provider::Google, "g9")
+            .unwrap()
+            .is_none());
         assert_eq!(rows(&store), 1);
     }
 
@@ -824,7 +846,10 @@ mod decide_tests {
             decide(&store, &audit, &second, Some(&hash), NOW + 2).unwrap(),
             Outcome::Refused(_)
         ));
-        assert!(matches!(arm_bootstrap(&store, None, NOW + 3).unwrap(), Armed::OwnerExists));
+        assert!(matches!(
+            arm_bootstrap(&store, None, NOW + 3).unwrap(),
+            Armed::OwnerExists
+        ));
         let (store, audit) = stores();
         let Armed::Generated(code) = arm_bootstrap(&store, None, NOW).unwrap() else {
             panic!("generated");

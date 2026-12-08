@@ -220,7 +220,10 @@ impl IdpClient {
         let get = |path: &str| {
             json_of(
                 agent()
-                    .get(&format!("{}{path}", self.settings.api_url.trim_end_matches('/')))
+                    .get(&format!(
+                        "{}{path}",
+                        self.settings.api_url.trim_end_matches('/')
+                    ))
                     .header("Authorization", &bearer)
                     .header("Accept", "application/vnd.github+json")
                     .header("User-Agent", "micold-orchestrator")
@@ -247,7 +250,11 @@ impl IdpClient {
             subject: id.to_string(),
             email,
             email_verified,
-            display_name: if login.is_empty() { id.to_string() } else { login },
+            display_name: if login.is_empty() {
+                id.to_string()
+            } else {
+                login
+            },
         })
     }
 
@@ -263,7 +270,13 @@ impl IdpClient {
         let id_token = text(&tokens, "id_token")?;
         let jwks = json_of(agent().get(&discovery.jwks_uri).call())?;
         let claims = verify_id_token(id_token, &jwks)?;
-        check_claims(&claims, &discovery.issuer, &self.settings.client_id, nonce, now)?;
+        check_claims(
+            &claims,
+            &discovery.issuer,
+            &self.settings.client_id,
+            nonce,
+            now,
+        )?;
         let verified = match &claims["email_verified"] {
             Value::Bool(b) => *b,
             Value::String(s) => s == "true",
@@ -296,15 +309,18 @@ pub fn verify_id_token(token: &str, jwks: &Value) -> Result<Value, IdpError> {
             .decode(part)
             .map_err(|_| IdpError::InvalidToken("not base64url"))
     };
-    let header: Value = serde_json::from_slice(&decode(header)?)
-        .map_err(|_| IdpError::InvalidToken("header"))?;
+    let header: Value =
+        serde_json::from_slice(&decode(header)?).map_err(|_| IdpError::InvalidToken("header"))?;
     if header["alg"] != "RS256" {
         return Err(IdpError::InvalidToken("alg"));
     }
     let kid = header["kid"].as_str().unwrap_or_default();
     let key = jwks["keys"]
         .as_array()
-        .and_then(|keys| keys.iter().find(|k| k["kid"].as_str().unwrap_or_default() == kid))
+        .and_then(|keys| {
+            keys.iter()
+                .find(|k| k["kid"].as_str().unwrap_or_default() == kid)
+        })
         .ok_or(IdpError::InvalidToken("unknown kid"))?;
     let n = decode(key["n"].as_str().unwrap_or_default())?;
     let e = decode(key["e"].as_str().unwrap_or_default())?;
@@ -339,7 +355,9 @@ pub fn check_claims(
     if !audience_ok {
         return Err(IdpError::InvalidToken("aud"));
     }
-    let exp = claims["exp"].as_u64().ok_or(IdpError::InvalidToken("exp"))?;
+    let exp = claims["exp"]
+        .as_u64()
+        .ok_or(IdpError::InvalidToken("exp"))?;
     if exp + LEEWAY_SECS <= now {
         return Err(IdpError::InvalidToken("exp"));
     }
@@ -364,9 +382,15 @@ mod tests {
 
     #[test]
     fn the_claims_checks_refuse_each_wrong_field() {
-        assert_eq!(check_claims(&claims(), "https://idp", "cid", "n", 900), Ok(()));
+        assert_eq!(
+            check_claims(&claims(), "https://idp", "cid", "n", 900),
+            Ok(())
+        );
         // Within the leeway.
-        assert_eq!(check_claims(&claims(), "https://idp", "cid", "n", 1_029), Ok(()));
+        assert_eq!(
+            check_claims(&claims(), "https://idp", "cid", "n", 1_029),
+            Ok(())
+        );
         let cases = [
             ("iss", json!("https://evil")),
             ("aud", json!("other")),

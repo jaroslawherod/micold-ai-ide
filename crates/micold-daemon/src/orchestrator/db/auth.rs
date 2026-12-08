@@ -521,8 +521,7 @@ impl AuthStore for SqlAuthStore {
                 Ok(invite) => invite,
                 Err(fail) => return Ok(Err(fail)),
             };
-            if let Err(fail) =
-                insert_linked(&mut tx, self.t(), user, invite.role, identity).await?
+            if let Err(fail) = insert_linked(&mut tx, self.t(), user, invite.role, identity).await?
             {
                 return Ok(Err(fail));
             }
@@ -556,8 +555,7 @@ impl AuthStore for SqlAuthStore {
             if done.rows_affected() == 0 {
                 return refuse("the bootstrap code cannot be used");
             }
-            if let Err(fail) =
-                insert_linked(&mut tx, self.t(), user, Role::Owner, identity).await?
+            if let Err(fail) = insert_linked(&mut tx, self.t(), user, Role::Owner, identity).await?
             {
                 return Ok(Err(fail));
             }

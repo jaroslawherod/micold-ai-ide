@@ -213,7 +213,9 @@ impl AuthSettings {
             (Provider::Google, &file.providers.google),
         ] {
             if let Some(entry) = entry {
-                settings.providers.push(ProviderSettings::of(provider, entry)?);
+                settings
+                    .providers
+                    .push(ProviderSettings::of(provider, entry)?);
             }
         }
         settings.callback_url = file.callback_url.clone();
@@ -228,7 +230,9 @@ impl AuthSettings {
             .map(|p| p.path().to_path_buf());
         for text in &file.trusted_proxies {
             let ip = text.parse().map_err(|_| {
-                invalid(format!("auth.trusted_proxies {text:?} is not an IP address"))
+                invalid(format!(
+                    "auth.trusted_proxies {text:?} is not an IP address"
+                ))
             })?;
             settings.trusted_proxies.push(ip);
         }
@@ -968,7 +972,10 @@ mod tests {
             (300, 86_400, 4)
         );
         assert_eq!(settings.flow_ttl, 120);
-        assert_eq!(settings.trusted_proxies, vec![std::net::IpAddr::from([127, 0, 0, 1])]);
+        assert_eq!(
+            settings.trusted_proxies,
+            vec![std::net::IpAddr::from([127, 0, 0, 1])]
+        );
         let github = micold_core::daemon_config::AuthProvider {
             client_id: "cid".to_owned(),
             client_secret_file: micold_core::daemon_config::SecretPath::new("/s/github"),
@@ -992,14 +999,23 @@ mod tests {
         }))
         .unwrap();
         let github = &settings.providers[0];
-        assert_eq!(github.token_url, "http://fake-idp:8080/login/oauth/access_token");
-        assert_eq!(github.authorize_url, "https://github.com/login/oauth/authorize");
+        assert_eq!(
+            github.token_url,
+            "http://fake-idp:8080/login/oauth/access_token"
+        );
+        assert_eq!(
+            github.authorize_url,
+            "https://github.com/login/oauth/authorize"
+        );
         let bad_proxy = Auth {
             trusted_proxies: vec!["proxy.local".to_owned()],
             ..file.clone()
         };
         let error = AuthSettings::from_file(Some(&bad_proxy)).unwrap_err();
-        assert!(error.to_string().contains("auth.trusted_proxies"), "{error}");
+        assert!(
+            error.to_string().contains("auth.trusted_proxies"),
+            "{error}"
+        );
         assert_eq!(
             settings.socket_auth_timeout,
             std::time::Duration::from_secs(3)
