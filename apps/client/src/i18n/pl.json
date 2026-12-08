@@ -939,5 +939,22 @@
   "runs.badge.count": "{count}",
   "runs.row": "Otwórz {name}, {kind}, {state}",
   "runs.back": "Wróć do przeglądu",
-  "runs.attention": "Czeka na ciebie"
+  "runs.attention": "Czeka na ciebie",
+  "settings.section.users": "Użytkownicy",
+  "users.notAllowed": "Tylko właściciel może zarządzać użytkownikami.",
+  "users.loadFailed": "Użytkownicy niedostępni: {reason}",
+  "users.none": "Brak użytkowników.",
+  "users.role.owner": "Właściciel",
+  "users.role.operator": "Operator",
+  "users.role.viewer": "Podgląd",
+  "users.role.label": "Rola użytkownika {name}",
+  "users.created": "Dodano {when}",
+  "users.identity.email": "{provider}: {email}",
+  "users.identity.unverified": "niezweryfikowany",
+  "users.identity.none": "Brak powiązanego logowania.",
+  "users.remove.label": "Usuń użytkownika {name}",
+  "users.remove.title": "Usuń użytkownika",
+  "users.remove.body": "Usunąć użytkownika {name}? Jego otwarte sesje kończą się od razu i nie zaloguje się ponownie bez zaproszenia.",
+  "refusal.lastOwner": "Nie można zmienić ostatniego właściciela.",
+  "refusal.unknownUser": "Ten użytkownik już nie istnieje."
 }

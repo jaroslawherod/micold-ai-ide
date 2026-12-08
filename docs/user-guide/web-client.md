@@ -823,8 +823,8 @@ the page you came from, or to the Overview when you opened Settings from its add
 for example `/settings?section=tokens`), so you can bookmark a section; opening it scrolls to that
 section.
 
-The page is one scrolling column of cards. Each of its six sections (Account, Appearance, Projects,
-Daemons, Integrations and Tokens) is a card with its title, and each group inside a section is a card
+The page is one scrolling column of cards. Each of its sections (Account, Appearance, Projects,
+Daemons, Integrations and Tokens, and Users for an owner) is a card with its title, and each group inside a section is a card
 of its own with a title and an outline, so you see where one ends and the next starts. A screen
 reader lists every card as a named region, and Tab moves through them in the order you see them.
 The section index stays in place while the cards scroll: on a wide window it is a column beside
@@ -950,6 +950,22 @@ The orchestrator's own named GitHub tokens, then each online daemon's GitHub tok
 The GitHub API address, the container name and the GitHub tokens option of a Kubernetes deployment
 (which delivers the desktop's stored tokens into the pod) are daemon configuration and are not
 changed from the web client.
+
+### Users
+
+Only an owner has this section; for an operator or a viewer there is no **Users** entry, and
+opening `/settings?section=users` says that only an owner can manage users (the orchestrator refuses
+the list to anyone else). It lists every active user with their name, when they were added, their
+role (**Owner**, **Operator** or **Viewer**) and each sign-in they have linked: the provider, the email
+the provider reported when it did, and **not verified** when the provider did not confirm the email.
+Below 600 px each user is a card.
+
+- **Change a role.** Pick another role in the user's row. It applies at the user's next message.
+- **Remove a user.** **Remove** asks first, naming the user. Confirming ends their open sessions at
+  once and they cannot sign in again unless they are invited again.
+- **The last owner.** Demoting or removing the only owner is refused with "The last owner cannot be
+  changed." and nothing changes. If another owner changed the same user a moment earlier, the
+  list is read again and you see how it stands.
 
 ## The connection
 
