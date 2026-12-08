@@ -165,18 +165,22 @@ An operator finds an in-cluster daemon StatefulSet example, a compose example wi
 - More than one orchestrator replica and scale-out (FR-046 keeps it possible).
 - The desktop app (retired in #1959) and the web client's features.
 - Managing the Gateway, GatewayClass, cert-manager, CloudNativePG or Prometheus operators themselves.
-- Publishing the chart as an OCI artifact (see the open question).
+- Publishing the chart as an OCI artifact (a later issue).
 
 ## Assumptions
 
 - FR-027R's "no volume" shape applies to `state.mode=postgres`; `state.mode=file` keeps its PVC.
-- The orchestrator already listens on API 8080, link 8443 and ops 9090 in the shapes the new templates expect; the plan confirms the port flags and adds those that do not exist.
+- The API Service port is 8080 with `targetPort` `orchestrator.api.port` (8730); ops is 9090. The link listener on 8443 is configured in the config file (`[link_listener]`) and terminates TLS itself; the chart adds that table and the enrollment listener wiring (plan).
 - The signing key set and CA key already load from files through config paths (`docs/user-guide/orchestrator-ca.md`); the plan confirms.
 - Signing uses keyless cosign with the workflow's OIDC identity.
 - kind's default CNI does not enforce NetworkPolicy; the e2e job installs one that does (or the policy test is render-only plus a CNI-enabled run), settled in plan.
 
-## Open questions
+## Clarifications
 
-- [NEEDS CLARIFICATION: Should the API Service use port 8080 with `targetPort` 8730, or should `orchestrator.api.port` change to 8080? (FR-016 and the API Service follow the answer.)]
-- [NEEDS CLARIFICATION: The chart has no link listener flag for 8443 today; does the orchestrator already serve the link on 8443 (and is the link served with TLS by the orchestrator itself (CA-issued server certificate) so the LoadBalancer and `TLSRoute` pass it through), or does a `Certificate` terminate it?]
-- [NEEDS CLARIFICATION: Publish the chart as an OCI artifact to ghcr.io in this release workflow, or leave distribution to a later issue?]
+### Session 2026-12-08
+
+- Q: API Service port 8080 with `targetPort` 8730, or change `orchestrator.api.port` to 8080? → A: The Service listens on 8080 and its `targetPort` is `orchestrator.api.port`, which keeps its default 8730. The pod flag `--api-addr` already takes any port, so nothing in the orchestrator changes, and changing the value's default would alter existing installs and the local stack (8730 in `mise.toml`, `scripts/local-stack.sh`). The web container's 8080 is another pod, so no clash. _(agent-resolved: crates/micold-daemon/src/orchestrator/config.rs#api_addr; deploy/helm/micold/values.yaml#orchestrator.api)_
+- Q: Does the orchestrator serve the link on 8443, and who terminates link TLS? → A: The orchestrator serves the link itself over TLS with client-certificate authentication: `[link_listener]` in the config file needs `listen`, `cert_file`, `key_file` and `client_ca_file`, and `--link-listen` overrides the address (default off). The chart renders no `[link_listener]` today, so it must add one on 8443 and mount the server certificate and key. The link is therefore passed through (LoadBalancer, `TLSRoute` in passthrough mode); no gateway or ingress terminates it, because that would drop the daemon's client certificate. The cert-manager `Certificate` of FR-005 issues the link server certificate and key as files for `cert_file` and `key_file`; the client CA is the orchestrator's CA. The enrollment endpoint is a separate HTTPS listener (`--enroll-listen`, `--public-url`), so the plan decides its port, its Service and how it is reached in-cluster for FR-012. _(agent-resolved: crates/micold-daemon/src/orchestrator/config.rs#LinkListenerSettings)_
+- Q: Publish the chart as an OCI artifact to ghcr.io in this release? → A: No; the issue's scope lists images, templates and CI only, so distribution is left to a later issue. _(agent-resolved: issue #1740 body, scope list)_
+- Q: Is FR-016 (API Service and routes only with API enabled, `bindAll` and an auth provider) in scope? → A: Yes. It goes beyond the issue text but only restates the orchestrator's own rule (it refuses to start with `bindAll` and no sign-in provider) as a schema rule, so no route fronts a dead or unauthenticated listener. Kept. _(agent-resolved: deploy/helm/micold/values.yaml#orchestrator.api.bindAll)_
+
