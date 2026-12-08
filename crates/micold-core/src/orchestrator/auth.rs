@@ -539,6 +539,9 @@ pub trait AuthStore: Send + Sync {
         subject: &str,
         user: &UserId,
     ) -> Result<(), UnlinkError>;
+    /// Every identity linked to an active user, ordered by user, provider and subject (#1953,
+    /// FR-001); the identities of a removed user are left out.
+    fn identities(&self) -> Result<Vec<Identity>, StoreError>;
     /// The active user an identity signs in as.
     fn user_by_identity(
         &self,
@@ -990,6 +993,29 @@ impl AuthStore for MemoryAuthStore {
             }
             rows.identities.insert(key, identity.clone());
             Ok(())
+        })
+    }
+
+    fn identities(&self) -> Result<Vec<Identity>, StoreError> {
+        self.with(|rows| {
+            let mut found: Vec<Identity> = rows
+                .identities
+                .values()
+                .filter(|identity| {
+                    rows.users
+                        .get(&identity.user)
+                        .is_some_and(|user| user.removed_at.is_none())
+                })
+                .cloned()
+                .collect();
+            found.sort_by(|a, b| {
+                (a.user.as_str(), a.provider.as_str(), &a.subject).cmp(&(
+                    b.user.as_str(),
+                    b.provider.as_str(),
+                    &b.subject,
+                ))
+            });
+            Ok(found)
         })
     }
 
@@ -1590,6 +1616,52 @@ mod tests {
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
         assert_ne!(TokenHash::hash_of("a"), TokenHash::hash_of("b"));
+    }
+
+    #[test]
+    fn identities_lists_active_users_only_with_email_and_verified() {
+        let store = MemoryAuthStore::new(TenantId::default());
+        let user = |id: &str| NewUser {
+            id: UserId::new(id).unwrap(),
+            display_name: id.to_owned(),
+            role: Role::Operator,
+            created_at: 1,
+        };
+        let identity = |provider, subject: &str, id: &str, email: Option<&str>, verified| Identity {
+            provider,
+            subject: subject.to_owned(),
+            user: UserId::new(id).unwrap(),
+            email: email.map(str::to_owned),
+            email_verified: verified,
+        };
+        store.create_user(&user("b")).unwrap();
+        store.create_user(&user("a")).unwrap();
+        store.create_user(&user("gone")).unwrap();
+        for linked in [
+            identity(Provider::GitHub, "2", "b", None, false),
+            identity(Provider::Google, "g", "a", Some("a@x.test"), true),
+            identity(Provider::GitHub, "1", "a", Some("a@y.test"), false),
+            identity(Provider::GitHub, "9", "gone", Some("g@x.test"), true),
+        ] {
+            store.link_identity(&linked).unwrap();
+        }
+        store.remove_user(&UserId::new("gone").unwrap(), 5).unwrap();
+        let found = store.identities().unwrap();
+        let keys: Vec<_> = found
+            .iter()
+            .map(|i| (i.user.as_str(), i.provider, i.subject.as_str()))
+            .collect();
+        assert_eq!(
+            keys,
+            [
+                ("a", Provider::GitHub, "1"),
+                ("a", Provider::Google, "g"),
+                ("b", Provider::GitHub, "2")
+            ]
+        );
+        assert_eq!(found[1].email.as_deref(), Some("a@x.test"));
+        assert!(found[1].email_verified && !found[0].email_verified);
+        assert_eq!(found[2].email, None);
     }
 
     #[test]

@@ -1,7 +1,7 @@
 // The mock orchestrator and auth service (FR-005), for dev, tests and the Playwright harness only.
 // The production export must never contain this module: the bundle check (scripts/client/
 // bundle-check.mjs) fails on the sentinel below.
-import { ApiError, createAuthSession, type Api, type AuthFailureReason, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type DaemonEnvAllowlist, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type HeldTokenEntry, type InterruptedTaskEntry, type UpstreamEntry, type UpstreamAuth, type RegistryProjectEntry, type ProjectJiraSettings, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type PendingConfirmation, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe, type DaemonCert, type EnrollmentToken, type UserRole } from "../api";
+import { ApiError, createAuthSession, type Api, type AuthFailureReason, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type DaemonEnvAllowlist, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type HeldTokenEntry, type InterruptedTaskEntry, type UpstreamEntry, type UpstreamAuth, type RegistryProjectEntry, type ProjectJiraSettings, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type PendingConfirmation, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe, type DaemonCert, type EnrollmentToken, type UserRole, type UserIdentity } from "../api";
 import { type LocationId, locationId as toLocationId, projectId as toProjectId, sessionId as toSessionId, type SessionId } from "../types";
 import type { AuthProvider, Change, CloneReason, ConnectionState, DaemonId, ProjectClone, ProjectId, Snapshot } from "../types";
 import { applyChanges } from "../order";
@@ -284,6 +284,11 @@ export function createMockApi(): { api: Api; control: MockControl } {
   let inviteSerial = 0;
   const mockUsers = new Map<string, UserRole>([["owner", "owner"], ["u2", "viewer"]]);
   const mockIdentities = new Set<string>(["github:1"]);
+  // What the users screen shows besides the role (#1953 FR-001); only the signed-in owner's own identity carries its subject.
+  const mockUserInfo = new Map<string, { name: string; createdAt: number; identities: UserIdentity[] }>([
+    ["owner", { name: "Owner", createdAt: MOCK_NOW - 86_400 * 30, identities: [{ provider: "github", email: "owner@example.com", verified: true, subject: "1" }] }],
+    ["u2", { name: "Second user", createdAt: MOCK_NOW - 86_400 * 3, identities: [{ provider: "google", email: "u2@example.com", verified: false }] }],
+  ]);
   const ownersLeft = (without: string) => [...mockUsers].filter(([id, role]) => role === "owner" && id !== without).length;
   const daemonCerts = new Map<DaemonId, DaemonCert>(buildFixture().daemons.map((d) => [d.id, { state: "valid", expiresAt: MOCK_NOW + 86_400 }]));
   const planUsage = new Map<DaemonId, PlanUsage>();
@@ -711,6 +716,13 @@ export function createMockApi(): { api: Api; control: MockControl } {
         if (!found) throw new ApiError("not_found");
         if (found.state !== "pending") throw new ApiError("refused", "not_pending");
         found.state = "revoked";
+      },
+      async listUsers() {
+        if (!isOwner) throw new ApiError("forbidden");
+        return [...mockUsers].map(([id, role]) => {
+          const info = mockUserInfo.get(id)!;
+          return { id, name: info.name, role, createdAt: info.createdAt, identities: info.identities.map((i) => ({ ...i })) };
+        });
       },
       async createInvite(request) {
         if (!isOwner) throw new ApiError("forbidden");

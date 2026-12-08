@@ -594,6 +594,19 @@
           "type": "object"
         },
         {
+          "description": "Every active user with their linked identities; answered `users` (#1953, FR-001). Owner\nonly.",
+          "properties": {
+            "type": {
+              "const": "list_users",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
           "description": "Create an invite; answered `invite_created`, the only reply that carries its token\n(#1733, FR-012). Owner only.",
           "properties": {
             "email": {
@@ -3908,6 +3921,38 @@
       ],
       "type": "object"
     },
+    "IdentityRow": {
+      "description": "One linked sign-in identity (#1953, FR-001).",
+      "properties": {
+        "email": {
+          "description": "The email the provider reported, when it did.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "provider": {
+          "description": "`github` or `google`.",
+          "type": "string"
+        },
+        "subject": {
+          "description": "The provider's id for the person: set only on the asking user's own identities, where\nunlinking one needs it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "verified": {
+          "description": "Whether the provider verified that email.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "provider",
+        "verified"
+      ],
+      "type": "object"
+    },
     "InterruptedTask": {
       "description": "A task its daemon's restart interrupted (#2126 M9, FR-023): ids and names, never a token.",
       "properties": {
@@ -5592,6 +5637,27 @@
           "required": [
             "type",
             "tokens"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The answer to `list_users`: active users by id (#1953, FR-001).",
+          "properties": {
+            "rows": {
+              "description": "The users.",
+              "items": {
+                "$ref": "#/definitions/UserRow"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "users",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "rows"
           ],
           "type": "object"
         },
@@ -7860,6 +7926,48 @@
           "type": "string"
         }
       ]
+    },
+    "UserRow": {
+      "description": "An active user as the owner's users screen lists them (#1953, FR-001). Never a secret.",
+      "properties": {
+        "created_at": {
+          "description": "Unix seconds.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "id": {
+          "description": "The user's id.",
+          "type": "string"
+        },
+        "identities": {
+          "description": "The sign-in identities linked to the user.",
+          "items": {
+            "$ref": "#/definitions/IdentityRow"
+          },
+          "type": "array"
+        },
+        "name": {
+          "description": "The name shown in lists.",
+          "type": "string"
+        },
+        "role": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/UserRole"
+            }
+          ],
+          "description": "What the user may do."
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "role",
+        "created_at",
+        "identities"
+      ],
+      "type": "object"
     }
   },
   "description": "A text frame of the orchestrator's /api/ws client API (specs/1732-client-ws-api/contracts/ws-protocol.md).",

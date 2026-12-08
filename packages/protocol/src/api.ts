@@ -86,6 +86,8 @@ export interface OrchestratorApi {
   revokeEnrollmentToken(tokenId: string): Promise<void>;
   /** Revokes an enrolled daemon for good and closes its links; `reason` is kept in the audit trail. Owner only (#1729 FR-019). */
   revokeDaemon(daemon: DaemonId, reason: string): Promise<void>;
+  /** Every active user with their linked identities, by id. Owner only: `forbidden` otherwise; an orchestrator without it answers `unknown_type` (#1953 FR-001). */
+  listUsers(): Promise<UserSummary[]>;
   /** Creates an invite; the reply is the only place its token appears. Owner only: `forbidden` otherwise; refusals `invalid_ttl`, `invalid_email` (#1733 FR-012). */
   createInvite(request: InviteRequest): Promise<InviteCreated>;
   /** Changes a user's role; takes effect on that user's next message. Refused `last_owner` when it would leave no owner, `unknown_user` for no such user. Owner only (#1733 FR-012). */
@@ -637,6 +639,26 @@ export interface DaemonCert {
 
 /** A user's role (#1733). */
 export type UserRole = "owner" | "operator" | "viewer";
+
+/** One sign-in identity linked to a user (#1953 FR-001). */
+export interface UserIdentity {
+  provider: string;
+  /** The email the provider reported, when it did. */
+  email?: string;
+  verified: boolean;
+  /** The provider's id for the person: present only on the signed-in user's own identities. */
+  subject?: string;
+}
+
+/** An active user as the owner's users screen lists them (#1953 FR-001). */
+export interface UserSummary {
+  id: string;
+  name: string;
+  role: UserRole;
+  /** Unix seconds. */
+  createdAt: number;
+  identities: UserIdentity[];
+}
 
 /** What an Owner asks of `createInvite` (#1733 FR-012). */
 export interface InviteRequest {

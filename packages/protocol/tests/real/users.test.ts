@@ -76,6 +76,39 @@ describe("RealOrchestratorApi user operations (#1733 M4)", () => {
   });
 });
 
+describe("RealOrchestratorApi.listUsers (#1953 M1, FR-001, FR-012)", () => {
+  it("asks list_users and maps the rows, the subject only where the wire has one", async () => {
+    const { api, transport, lastId } = await connected();
+    const listing = api.listUsers();
+    expect(transport.sent.at(-1)).toEqual({ id: expect.any(Number), type: "list_users" });
+    transport.deliver({
+      id: lastId(),
+      type: "users",
+      rows: [
+        { id: "u1", name: "Ann", role: "owner", created_at: 7, identities: [{ provider: "github", email: "a@x.test", verified: true, subject: "42" }] },
+        { id: "u2", name: "Bo", role: "viewer", created_at: 9, identities: [{ provider: "google", verified: false }] },
+      ],
+    });
+    await expect(listing).resolves.toEqual([
+      { id: "u1", name: "Ann", role: "owner", createdAt: 7, identities: [{ provider: "github", email: "a@x.test", verified: true, subject: "42" }] },
+      { id: "u2", name: "Bo", role: "viewer", createdAt: 9, identities: [{ provider: "google", verified: false }] },
+    ]);
+  });
+
+  it("surfaces forbidden, an unexpected reply as internal, and an old orchestrator as unknown_type", async () => {
+    const { api, transport, lastId } = await connected();
+    const forbidden = api.listUsers();
+    transport.deliver({ id: lastId(), type: "error", code: "forbidden", message: "x" });
+    await expect(forbidden).rejects.toMatchObject({ code: "forbidden" });
+    const odd = api.listUsers();
+    transport.deliver({ id: lastId(), type: "ok" });
+    await expect(odd).rejects.toMatchObject({ code: "internal" });
+    const old = api.listUsers();
+    transport.deliver({ id: lastId(), type: "error", code: "unknown_type", message: "unknown request type list_users" });
+    await expect(old).rejects.toMatchObject({ code: "unknown_type" });
+  });
+});
+
 describe("the mock's user operations keep the orchestrator's rules (FR-023)", () => {
   it("invites with a range and an email check, owner only", async () => {
     const mock = createMockApi();
@@ -101,6 +134,19 @@ describe("the mock's user operations keep the orchestrator's rules (FR-023)", ()
     await api.setUserRole("owner", "operator");
     await expect(api.removeUser("u2")).rejects.toEqual(new ApiError("refused", "last_owner"));
     await expect(api.removeUser("owner")).resolves.toBeUndefined();
+  });
+
+  it("lists the active users, owner only, and drops a removed one", async () => {
+    const mock = createMockApi();
+    const api = mock.api.orchestrator;
+    const rows = await api.listUsers();
+    expect(rows.map((u) => [u.id, u.role])).toEqual([["owner", "owner"], ["u2", "viewer"]]);
+    expect(rows[0]!.identities[0]).toMatchObject({ provider: "github", subject: "1" });
+    expect(rows[1]!.identities[0]!.subject).toBeUndefined();
+    await api.removeUser("u2");
+    expect((await api.listUsers()).map((u) => u.id)).toEqual(["owner"]);
+    mock.control.setOwner(false);
+    await expect(api.listUsers()).rejects.toMatchObject({ code: "forbidden" });
   });
 
   it("keeps a user's last identity", async () => {

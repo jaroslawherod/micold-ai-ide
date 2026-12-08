@@ -98,6 +98,7 @@ pub const KINDS: &[&str] = &[
     "list_enrollment_tokens",
     "revoke_enrollment_token",
     "revoke_daemon",
+    "list_users",
     "invite_create",
     "user_set_role",
     "user_remove",
@@ -197,6 +198,7 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::RevokeEnrollmentToken { .. }
         | RequestBody::RevokeDaemon { .. }
         // The orchestrator's users (#1733, FR-012, FR-018): Owner only.
+        | RequestBody::ListUsers
         | RequestBody::InviteCreate { .. }
         | RequestBody::UserSetRole { .. }
         | RequestBody::UserRemove { .. }
@@ -379,6 +381,7 @@ mod tests {
             "list_enrollment_tokens",
             "revoke_enrollment_token",
             "revoke_daemon",
+            "list_users",
             "invite_create",
             "user_set_role",
             "user_remove",
