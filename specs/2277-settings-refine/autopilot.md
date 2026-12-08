@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2277
 - **Worktree branch**: claude/project-thread-dshhmq
 - **Started**: 2026-12-08
-- **Phase**: clarify
-- **Next step**: plan unit
+- **Phase**: plan
+- **Next step**: plan review (orchestrator runs the reviewer), then tasks unit
 
 ## Pull requests
 
@@ -30,7 +30,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | # | Phase | Question | Answer | By | Evidence |
 |---|---|---|---|---|---|
 | D1 | clarify | Delete MCP tokens with a forgotten project's entry? | Yes, after a confirmation naming them | provisional recommended, pending jaro | spec.md#Clarifications |
-| D2 | clarify | Per-project default prompt replaces or appends? | Replaces the daemon-wide default | user | spec.md#Clarifications |
+| D2 | clarify | Per-project default prompt replaces or appends? | Replaces the daemon-wide default | provisional recommended, pending jaro | spec.md#Clarifications |
 
 ## Review rounds
 
@@ -38,6 +38,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|---|---|
 | Spec review | 1 | spec.md | (uncommitted at review) | 0cc36daead0ff96f92192905604b47664598a884:9d36b2f19521568490ff5ff283c4c9bfea48da0d | CHANGES (run in orchestrator): F1 MAJOR browser-differences edge case, fixed; F2 MINOR SC-004 checkable, fixed; F3 MINOR story 5 last milestone, fixed. Prose-only fixes except F1 (adds test-scope claim): orchestrator runs round 2 |
 | Spec review | 2 | spec.md | 66b105428 | 996c3711822a89cf7602c8d8ca7b2733c0ab28de:66b1054288a8eaadda665577865c454a4ca7428d | CLEAN (orchestrator, sonnet) |
+
+| Plan review | 1 | plan.md, research.md, data-model.md, contracts/client-api.md, quickstart.md | (see commit) | (recorded by the orchestrator) | pending: the unit had no Agent tool |
 
 ## Declined review findings
 

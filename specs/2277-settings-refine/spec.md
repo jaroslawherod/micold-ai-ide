@@ -120,7 +120,7 @@ For a project I list the MCP servers its sessions may use, each with a name, an 
 ### Session 2026-12-08
 
 - Q: Deleting a forgotten project's entry that still holds MCP tokens: delete them too or keep them? → A: Delete them with the entry, after a confirmation naming them. _(provisional recommended answer, pending jaro)_
-- Q: Does the per-project default prompt replace or append to the daemon-wide default? → A: Replace. _(decided by user)_
+- Q: Does the per-project default prompt replace or append to the daemon-wide default? → A: Replace. _(provisional recommended answer, pending jaro)_
 
 ## Requirements *(mandatory)*
 
@@ -198,4 +198,4 @@ For a project I list the MCP servers its sessions may use, each with a name, an 
 - Existing tokens (GitHub, upstream) keep their sections; this feature re-frames them as cards, adds no new kind of token.
 - Out of scope: per-user (not per-project) prompts, stdio MCP servers, importing MCP configuration files, reordering projects.
 - Deleting a forgotten project's registry entry also deletes the MCP tokens held for it, after a confirmation that names them (provisional recommended answer, pending the owner's confirmation).
-- A project's default prompt replaces the daemon-wide default for that project's new sessions; it is not appended.
+- A project's default prompt replaces the daemon-wide default for that project's new sessions; it is not appended (provisional recommended answer, pending the owner's confirmation).
