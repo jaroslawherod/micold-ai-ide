@@ -355,13 +355,14 @@ export function TranscriptView({ daemon, project, sessionId, effort, permissionM
         showRaw={showRaw}
         onShowRaw={setShowRaw}
       />
+      <View style={{ flex: 1, minHeight: TRANSCRIPT_MIN_HEIGHT }}>
       <ScrollView
         ref={bottom.ref}
         onScroll={bottom.onScroll}
         scrollEventThrottle={16}
         onContentSizeChange={bottom.onContentSizeChange}
         testID="transcript-scroll"
-        focusable role="log" accessibilityLabel={t("transcript.label")} style={{ flex: 1, minHeight: TRANSCRIPT_MIN_HEIGHT }} contentContainerStyle={{ gap: spacing.md }}>
+        focusable role="log" accessibilityLabel={t("transcript.label")} style={{ flex: 1 }} contentContainerStyle={{ gap: spacing.md }}>
         <SubagentList agents={agents} runs={tree.roots} />
         {hidden > 0 ? (
           <Button mode="text" compact testID="transcript-earlier" onPress={showEarlier} style={{ alignSelf: "flex-start" }}>
@@ -378,6 +379,13 @@ export function TranscriptView({ daemon, project, sessionId, effort, permissionM
           </View>
         ) : null}
       </ScrollView>
+      {bottom.away ? (
+        <Button mode="contained-tonal" compact testID="transcript-jump" onPress={bottom.follow} style={{ position: "absolute", bottom: spacing.md, alignSelf: "center" }}>
+          {bottom.unread ? <Text testID="transcript-jump-unread">{"● "}</Text> : null}
+          {t("transcript.jump")}
+        </Button>
+      ) : null}
+      </View>
       {/* Pictures, the command list and alerts can make the composer taller than the pane: it then
           shrinks and scrolls, the transcript keeping its minimum (Review A M1b F3). */}
       <ScrollView testID="composer-scroll" style={{ flexGrow: 0, flexShrink: 1 }}>
