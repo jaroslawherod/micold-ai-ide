@@ -21,7 +21,7 @@ Checked against the code on 2026-12-08:
 
 ### Session 2026-12-08
 
-- Q: Is the Runs view its own screen, or an extension of the Overview card? → A: Its own screen, reached from the parallel-count badge on the card and the sidebar row; the card only gains the count. Reason: the card's session lines are fixed-height by design (`apps/client/src/components/OverviewCard.tsx`), and the app has no worktree page to extend, so adding split, kind, effort and end action to the card would crowd it. _(agent-resolved: spec.md#Scope after verification, spec default)_
+- Q: Is the Runs view its own screen, or an extension of the Overview card? → A: Its own screen, reached from the parallel-count badge on the card and the sidebar row; the card only gains the count. Reason: the card's session lines are fixed-height by design, and the app has no worktree page to extend, so adding split, kind, effort and end action to the card would crowd it. _(agent-resolved: spec.md#Scope after verification, spec default)_
 - Q: Is the feature worth building given the card already lists sessions with state? → A: Yes, narrowly: it needs no daemon change (FR-010) and adds the parallel split, kind/effort and end action the card lacks. Sandbox status and provider-history stay out as follow-ups. _(agent-resolved: spec.md#Scope after verification)_
 
 ## User Scenarios & Testing *(mandatory)*
@@ -80,7 +80,10 @@ A worktree's sidebar row and Overview card show how many of its sessions run in 
 - A session with no custom name is shown by the same fallback name the sidebar uses.
 - Terminal sessions appear with their kind and state but without agent-only details such as effort.
 - Many sessions (dozens) on one worktree: the view stays usable and scrolls.
-- A session ended or deleted from another client or the sidebar while the view is open leaves the view at once, without an error; a session the daemon forgets likewise.
+- A session removed (deleted from another client or the sidebar, or forgotten by the daemon) while the view is open leaves the view at once, without an error. A session merely ended moves to the second group.
+- The view is reached from the count, which shows at two or more running sessions. A worktree with fewer, or none, is reached only by reload, Back/Forward, or when its count falls while the view is open; the empty state (User Story 1, scenario 3) and the one-running case are shown there. No other entry point is added.
+- The project's Default location (not a worktree) gets the same count and view, labelled with its existing Default name and never called a worktree.
+- The first group is titled "Running in parallel" and lists every working or waiting session, even when only one is running; the count badge, not the group, applies the two-or-more rule.
 - Ending a session that has already stopped on its own is a no-op that shows it as stopped, not an error.
 - The view, the group moves and the end confirmation behave the same in Chromium, Firefox and Safari.
 - A session with the attention flag but not waiting is grouped by its state alone (working stays running; idle stays not running); the attention flag is shown as it is on the Overview. Order within the groups follows the Overview's urgency order.

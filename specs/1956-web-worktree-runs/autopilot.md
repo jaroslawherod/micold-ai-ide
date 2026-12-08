@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1956
 - **Worktree branch**: feat/1956_triage-web-pr-jira-usage
 - **Started**: 2026-12-08
-- **Phase**: plan
-- **Next step**: tasks unit
+- **Phase**: tasks (design PR next)
+- **Next step**: tasks review, then design PR
 
 ## Pull requests
 
@@ -23,7 +23,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T018 | full | … | #… | pending / in-progress / in-review / ci / merged |
+| M1 | T001–T015 | full | Runs screen at `?runs=` (two groups, details, open) | #… | CLEAN (3 MINOR, fixed prose only; US3 before US2 because the count is the only entry point) |
+| M2 | T016–T025 | full | Parallel-count badge on card and row opens the screen | #… | pending |
+| M3 | T026–T031 | light | End a run from the screen | #… | pending |
 
 ## Decisions
 
@@ -39,6 +41,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review plan | 1 | plan artifacts | n/a (previous part, not recorded) | n/a | CHANGES: 3 MAJOR, 3 MINOR; all fixed before commit |
 | Review plan | 2 | plan artifacts (full, snapshot of round 1 missing) | 1ccdd813b | 8e7ad9f7a7b9c06621248b2ea720aed4eb2a76d6:1ccdd813b615fce86cf8b9ea43afbf3aa872a506 | CLEAN (3 MINOR, fixed prose only) |
 | Review plan | 2 | plan artifacts | 84dd2be46818402567eef289e802fc81681007d8 | 8e7ad9f7a7b9c06621248b2ea720aed4eb2a76d6:1ccdd813b615fce86cf8b9ea43afbf3aa872a506 | CLEAN |
+| Review tasks | 1 | tasks, milestones, checklist | 90331611a | 1a11d3ed2ddc277ccf08374b99d60e973dcd3f21:90331611a9b907592852c6c3ba9529b313157a20 | pending |
 
 ## Declined review findings
 
