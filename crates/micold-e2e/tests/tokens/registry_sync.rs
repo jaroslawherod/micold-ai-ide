@@ -35,6 +35,31 @@ fn placed_on(api: &Api, daemon: &str) -> Vec<String> {
         .collect()
 }
 
+/// Stops daemon-0's process and waits until the orchestrator has seen it go and come back: until
+/// the drop is seen, `list_daemons` still says `online` and a request is refused `offline`.
+fn restart(api: &Api, daemon: &str) {
+    let _ = api.cluster.exec(
+        &api.cluster
+            .orchestrator_pod()
+            .expect("the orchestrator pod"),
+        "daemon-0",
+        &["sh", "-c", "kill -TERM 1"],
+    );
+    api.until(
+        &format!("daemon {daemon} to drop"),
+        Duration::from_secs(60),
+        || {
+            let reply = api.connect().ask(json!({"type":"list_daemons"})).ok()?;
+            let online = reply["rows"]
+                .as_array()?
+                .iter()
+                .any(|d| d["id"] == daemon && d["status"] == "online");
+            (!online).then_some(())
+        },
+    );
+    api.wait_online(daemon, Duration::from_secs(180));
+}
+
 #[test]
 fn the_registry_follows_add_and_forget_and_survives_a_daemon_restart() {
     let Some(cluster) = cluster_or_skip("tokens::registry_sync") else {
@@ -73,15 +98,7 @@ fn the_registry_follows_add_and_forget_and_survives_a_daemon_restart() {
     });
 
     // The daemon restarts: the placement survives (a stateless daemon is given it back).
-    let _ = api.cluster.exec(
-        &api.cluster
-            .orchestrator_pod()
-            .expect("the orchestrator pod"),
-        "daemon-0",
-        &["sh", "-c", "kill -TERM 1"],
-    );
-    std::thread::sleep(Duration::from_secs(3));
-    api.wait_online(daemon, Duration::from_secs(180));
+    restart(&api, daemon);
     std::thread::sleep(POLL_BOUND);
     assert!(
         placed_on(&api, daemon).contains(&path),
@@ -96,15 +113,7 @@ fn the_registry_follows_add_and_forget_and_survives_a_daemon_restart() {
             .expect("forget_project"),
         "forget_project",
     );
-    let _ = api.cluster.exec(
-        &api.cluster
-            .orchestrator_pod()
-            .expect("the orchestrator pod"),
-        "daemon-0",
-        &["sh", "-c", "kill -TERM 1"],
-    );
-    std::thread::sleep(Duration::from_secs(3));
-    api.wait_online(daemon, Duration::from_secs(180));
+    restart(&api, daemon);
     std::thread::sleep(POLL_BOUND);
     assert!(
         placed_on(&api, daemon).is_empty(),

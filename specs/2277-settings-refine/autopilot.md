@@ -58,6 +58,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - `migrate_daemon.rs`: a row the connect reconcile created first now still gets the migrated repository URL and default branch (fills only empty fields), found by `ws_migration`.
 - `project_registry::mapping_survives_restart` now expects the empty unplaced TOOL row to be swept on start (data-model.md *prune_empty_unplaced*).
 
+- CI fix (kind, part 2): `tokens::migration` expected the repository placed on daemon 0 only after its migration; since AddProject now places rows (FR-001), both API clones are placed before migration, so it now asserts both daemons once each and still one row. `tokens::registry_sync` waited for `online` right after the kill and passed on the stale status (forget refused `offline`); it now waits for the drop, then online. The ops/restart failures later in the log are the seeded-breakage matrix (expected).
+
 ## Declined review findings
 
 | Milestone | Review | Finding | Why declined |
