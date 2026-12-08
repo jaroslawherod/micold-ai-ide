@@ -1,10 +1,11 @@
 //! The orchestrator's project registry rows over the SQL store (#2126 M4, data-model.md, migration
 //! 0004): one row per project identity, its placements, and its token mapping (kept in
-//! `project_tokens`, migration 0002).
+//! `project_tokens`, migration 0002); its Jira settings since #2126 M8 (migration 0011).
 
 use std::sync::Arc;
 
 use micold_core::orchestrator::{StoreError, TenantId, UNOWNED};
+use micold_core::project_registry::ProjectJira;
 use sqlx::Row as _;
 
 use super::StoreHandle;
@@ -26,6 +27,8 @@ pub struct ProjectRow {
     pub token: Option<String>,
     /// The environment allowlist (names only).
     pub env_allowlist: Vec<String>,
+    /// The Jira settings, once stored.
+    pub jira: Option<ProjectJira>,
     /// `(daemon, path)` pairs, in daemon then path order.
     pub placements: Vec<(String, String)>,
 }
@@ -46,6 +49,8 @@ pub struct RowChange {
     pub placements: Option<Vec<(String, String)>>,
     /// The environment allowlist, replacing the old one.
     pub env_allowlist: Option<Vec<String>>,
+    /// The Jira settings, replacing the old ones.
+    pub jira: Option<ProjectJira>,
 }
 
 /// What [`SqlProjectStore::update`] did.
@@ -82,7 +87,8 @@ impl SqlProjectStore {
             let pool = self.db.pool();
             let rows = sqlx::query(
                 "SELECT r.identity, r.name, r.repository_url, r.default_branch, \
-                 r.git_author_name, r.git_author_email, r.env_allowlist, m.token_id FROM project_registry r \
+                 r.git_author_name, r.git_author_email, r.env_allowlist, r.jira_settings, m.token_id \
+                 FROM project_registry r \
                  LEFT JOIN project_tokens m \
                  ON m.tenant_id = r.tenant_id AND m.project_identity = r.identity \
                  WHERE r.tenant_id = $1 ORDER BY r.identity",
@@ -117,6 +123,7 @@ impl SqlProjectStore {
                     git_author: author.0.zip(author.1),
                     token: row.try_get("token_id")?,
                     env_allowlist: allowlist_of(&identity, &row.try_get::<String, _>("env_allowlist")?),
+                    jira: jira_of(&identity, row.try_get("jira_settings")?),
                     placements: placed,
                     identity,
                 });
@@ -220,6 +227,17 @@ impl SqlProjectStore {
                 .execute(&mut *tx)
                 .await?;
             }
+            if let Some(jira) = &change.jira {
+                sqlx::query(
+                    "UPDATE project_registry SET jira_settings = $1 \
+                     WHERE tenant_id = $2 AND identity = $3",
+                )
+                .bind(serde_json::to_string(jira).ok())
+                .bind(tenant.clone())
+                .bind(identity.clone())
+                .execute(&mut *tx)
+                .await?;
+            }
             if let Some(placements) = &change.placements {
                 sqlx::query(
                     "DELETE FROM project_placements WHERE tenant_id = $1 AND identity = $2",
@@ -261,9 +279,37 @@ fn allowlist_of(project: &str, kept: &str) -> Vec<String> {
     })
 }
 
+/// A project's kept Jira settings. A row that does not parse yields none (so an order leaves the
+/// daemon's own as they are), and the project is named in the log, never the row's contents.
+fn jira_of(project: &str, kept: Option<String>) -> Option<ProjectJira> {
+    let kept = kept?;
+    serde_json::from_str(&kept)
+        .map_err(|_| {
+            tracing::warn!(
+                project,
+                "a project's kept Jira settings do not parse; none are applied"
+            );
+        })
+        .ok()
+}
+
 #[cfg(test)]
 mod tests {
-    use super::allowlist_of;
+    use super::{allowlist_of, jira_of};
+
+    #[test]
+    fn kept_jira_settings_that_do_not_parse_apply_none() {
+        assert_eq!(jira_of("p", None), None);
+        assert_eq!(jira_of("p", Some("{not json".to_owned())), None);
+        let kept = jira_of(
+            "p",
+            Some(r#"{"base_url":"https://jira.example.org"}"#.to_owned()),
+        );
+        assert_eq!(
+            kept.and_then(|j| j.base_url).as_deref(),
+            Some("https://jira.example.org")
+        );
+    }
 
     #[test]
     fn a_kept_allowlist_that_is_not_a_list_applies_none() {

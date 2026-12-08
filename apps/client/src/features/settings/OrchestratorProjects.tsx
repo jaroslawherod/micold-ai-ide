@@ -1,6 +1,7 @@
 // The orchestrator's project registry (#2126 M4, US3, FR-005, SC-001): each project with the token
 // it uses; map it to a named token or to none, add a project by its identity, and set the daemons
-// that may run it. Works with no daemon connected: the registry is the orchestrator's.
+// that may run it; edit its repository, branch, git author and Jira settings (#2126 M8, FR-026).
+// Works with no daemon connected: the registry is the orchestrator's.
 import React, { useEffect, useState } from "react";
 import { View } from "react-native";
 import { Button, Text, TextInput } from "react-native-paper";
@@ -13,6 +14,7 @@ import { spacing } from "../../theme/tokens.generated";
 import { useRequest } from "../projects/useRequest";
 import { EnvAllowlistEditor } from "./EnvAllowlistEditor";
 import { GitAuthorEditor } from "./GitAuthorEditor";
+import { ProjectSettingsEditor } from "./ProjectSettingsEditor";
 
 type Props = {
   tokens: GithubTokenEntry[];
@@ -96,6 +98,7 @@ export function OrchestratorProjects({ tokens, onTokens }: Props) {
             <Text variant="bodySmall">
               {p.gitIdentity ? t("settings.orchestratorProjects.git.current", { name: p.gitIdentity.name, email: p.gitIdentity.email }) : t("settings.orchestratorProjects.git.none")}
             </Text>
+            <ProjectSettingsEditor project={p} busy={busy} onSave={(patch) => update(p.identity, patch)} />
             <EnvAllowlistEditor project={p.name} names={p.envAllowlist} busy={busy} onSave={(names, after) => update(p.identity, { envAllowlist: names }, after)} />
             <GitAuthorEditor project={p.name} author={p.gitIdentity} busy={busy} onSave={(author, after) => update(p.identity, { gitIdentity: author }, after)} />
             {p.placements.map((pl) => (

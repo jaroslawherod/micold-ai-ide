@@ -1505,7 +1505,7 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
 
 #[test]
 fn the_protocol_version_is_the_one_the_schema_hash_pins() {
-    assert_eq!(micold_core::protocol::version::PROTOCOL_VERSION, 108);
+    assert_eq!(micold_core::protocol::version::PROTOCOL_VERSION, 109);
 }
 
 /// #943 T006: the daemon's command, model and kind notes and the new CLI events ride a

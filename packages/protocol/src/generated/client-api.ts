@@ -2311,6 +2311,13 @@ export interface ProjectPatch {
    */
   git_identity?: GitIdentity | null;
   /**
+   * The Jira settings, replacing the old ones (#2126 M8, FR-026). Once stored, every placement
+   * daemon applies them on its next order, so `{}` (both parts unset) makes each remove its own
+   * Jira settings for the project; leave the field out to keep what is stored (review A F1, F6).
+   * A part the daemon would refuse is refused `refused` and nothing is saved.
+   */
+  jira?: ProjectJira | null;
+  /**
    * Every placement, replacing the old ones.
    */
   placements?: Placement[] | null;
@@ -2335,6 +2342,39 @@ export interface GitIdentity {
    * The author name.
    */
   name: string;
+}
+/**
+ * A project's Jira settings (#2126 M8, FR-023, FR-026): what the daemon keeps per project in its
+ * `settings.json` today, its connection and its issue-link base URL. Absent parts are unset; the
+ * empty value unsets both.
+ */
+export interface ProjectJira {
+  /**
+   * The base URL its issue links are built on.
+   */
+  base_url?: string | null;
+  /**
+   * The connection, when the project is connected.
+   */
+  connection?: JiraLink | null;
+}
+/**
+ * A project's Jira connection as the registry and the wire carry it (#2126 M8): the three parts of
+ * a [`JiraConnection`](crate::jira::JiraConnection), never a token.
+ */
+export interface JiraLink {
+  /**
+   * The account the Jira token belongs to.
+   */
+  email: string;
+  /**
+   * The Jira project whose issues are listed.
+   */
+  project_key: string;
+  /**
+   * The Jira site, `https://<name>.atlassian.net`.
+   */
+  site: string;
 }
 /**
  * A daemon that may run a project's work, and the project's path there (data-model.md).
@@ -3399,6 +3439,10 @@ export interface RegistryProject {
    * Its identity, the registry's key.
    */
   identity: string;
+  /**
+   * Its Jira settings (#2126 M8, FR-026), once migration step 2 or an edit stored them.
+   */
+  jira?: ProjectJira | null;
   /**
    * Its display name.
    */

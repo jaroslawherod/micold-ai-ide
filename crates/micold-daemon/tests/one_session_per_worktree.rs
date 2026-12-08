@@ -570,7 +570,7 @@ async fn a_work_order_creates_the_worktree_for_its_issue_and_branch_with_a_sessi
         .send(Frame::Control(ClientMsg::WorkOrder {
             req: 1,
             project: project.path().to_path_buf(),
-            order: built.order,
+            order: Box::new(built.order),
         }))
         .await
         .unwrap();
@@ -654,7 +654,7 @@ async fn a_work_order_naming_a_traversal_directory_is_refused_and_creates_nothin
         .send(Frame::Control(ClientMsg::WorkOrder {
             req: 1,
             project: project.path().to_path_buf(),
-            order,
+            order: Box::new(order),
         }))
         .await
         .unwrap();
@@ -668,6 +668,182 @@ async fn a_work_order_naming_a_traversal_directory_is_refused_and_creates_nothin
     assert!(worktree_dirs(project.path()).is_empty());
     assert!(!project.path().join("../escape").exists());
     assert!(state.sessions_for(project.path()).is_empty());
+}
+
+/// #2126 M8 (review A F4): a refused order applies none of its Jira settings: neither one for a
+/// path the daemon does not list nor one the order's own checks refuse leaves a Jira connection
+/// behind in the daemon's settings.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_refused_work_order_applies_no_jira_settings() {
+    use micold_core::project_identity::ProjectIdentity;
+    use micold_core::project_registry::{JiraLink, ProjectEntry, ProjectJira, ProjectTokenChoice};
+    use micold_core::work_order::{build_work_order, OrderRequest, TaskId};
+
+    let project = tempfile::tempdir().unwrap();
+    let unlisted = tempfile::tempdir().unwrap();
+    let store = tempfile::tempdir().unwrap();
+    init_repo(project.path());
+    github_origin(project.path());
+    let state = state_with(project.path(), store.path(), vec![], &[]);
+    let mut client = connect(&state).await;
+    let mut entry = ProjectEntry::new(ProjectIdentity::new("remote:github.com/acme/app").unwrap());
+    entry.jira = Some(ProjectJira {
+        connection: Some(JiraLink {
+            site: "https://acme.atlassian.net".into(),
+            project_key: "APP".into(),
+            email: "dev@acme.test".into(),
+        }),
+        base_url: None,
+    });
+    let order = || {
+        build_work_order(
+            &entry,
+            &ProjectTokenChoice::None,
+            OrderRequest {
+                task_id: TaskId::generate(),
+                branch: "42-fix-login".into(),
+                mode: micold_core::worktree::CreateMode::NewBranch,
+                issue: None,
+                session: None,
+            },
+        )
+        .unwrap()
+        .order
+    };
+    let mut escaping = order();
+    escaping.dir_name = "../../escape".into();
+    for (req, path, order) in [(1, unlisted.path(), order()), (2, project.path(), escaping)] {
+        client
+            .send(Frame::Control(ClientMsg::WorkOrder {
+                req,
+                project: path.to_path_buf(),
+                order: Box::new(order),
+            }))
+            .await
+            .unwrap();
+        assert!(
+            matches!(
+                answer(&mut client, req).await,
+                DaemonMsg::OperationError { .. }
+            ),
+            "order {req} is refused"
+        );
+        assert_eq!(
+            state.jira_connection(path),
+            None,
+            "order {req} applied Jira"
+        );
+    }
+}
+
+/// #2126 M8 (round 2, review A2 F1, F2): Jira settings are applied only once the order is held, for
+/// a worktree order and for a location order alike. An order refused for a missing location or for
+/// a task already running in its directory applies none; one that is held applies them.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_order_applies_jira_only_once_it_is_held() {
+    use micold_core::project_identity::ProjectIdentity;
+    use micold_core::project_registry::{JiraLink, ProjectEntry, ProjectJira, ProjectTokenChoice};
+    use micold_core::work_order::{build_location_order, build_work_order, OrderRequest, TaskId};
+
+    let project = tempfile::tempdir().unwrap();
+    let store = tempfile::tempdir().unwrap();
+    init_repo(project.path());
+    github_origin(project.path());
+    let state = state_with(project.path(), store.path(), vec![], &[]);
+    let mut client = connect(&state).await;
+    let mut entry = ProjectEntry::new(ProjectIdentity::new("remote:github.com/acme/app").unwrap());
+    let bare = entry.clone();
+    entry.jira = Some(ProjectJira {
+        connection: Some(JiraLink {
+            site: "https://acme.atlassian.net".into(),
+            project_key: "APP".into(),
+            email: "dev@acme.test".into(),
+        }),
+        base_url: None,
+    });
+    let location = |entry: &ProjectEntry, dir: &str| {
+        build_location_order(entry, &ProjectTokenChoice::None, TaskId::generate(), dir)
+            .unwrap()
+            .order
+    };
+    let worktree = |entry: &ProjectEntry| {
+        build_work_order(
+            entry,
+            &ProjectTokenChoice::None,
+            OrderRequest {
+                task_id: TaskId::generate(),
+                branch: "42-fix-login".into(),
+                mode: micold_core::worktree::CreateMode::NewBranch,
+                issue: None,
+                session: None,
+            },
+        )
+        .unwrap()
+        .order
+    };
+    let send = |req: u64, order: micold_core::work_order::WorkOrder| {
+        Frame::Control(ClientMsg::WorkOrder {
+            req,
+            project: project.path().to_path_buf(),
+            order: Box::new(order),
+        })
+    };
+    // A location the daemon does not have: refused, nothing applied.
+    client
+        .send(send(1, location(&entry, "nowhere")))
+        .await
+        .unwrap();
+    assert!(matches!(
+        answer(&mut client, 1).await,
+        DaemonMsg::OperationError { .. }
+    ));
+    assert_eq!(state.jira_connection(project.path()), None, "no location");
+    // A task already running in the checkout: a second location order is refused, nothing applied.
+    client.send(send(2, location(&bare, ""))).await.unwrap();
+    assert!(matches!(
+        answer(&mut client, 2).await,
+        DaemonMsg::OperationOk { .. }
+    ));
+    client.send(send(3, location(&entry, ""))).await.unwrap();
+    assert!(matches!(
+        answer(&mut client, 3).await,
+        DaemonMsg::OperationError { .. }
+    ));
+    assert_eq!(state.jira_connection(project.path()), None, "location held");
+    // The same for a worktree order whose directory a location order holds.
+    std::fs::create_dir_all(project.path().join(".claude/worktrees/42-fix-login")).unwrap();
+    client
+        .send(send(4, location(&bare, "42-fix-login")))
+        .await
+        .unwrap();
+    assert!(matches!(
+        answer(&mut client, 4).await,
+        DaemonMsg::OperationOk { .. }
+    ));
+    let mut held = worktree(&entry);
+    held.token = Some(micold_core::work_order::HandedToken::new(
+        "t",
+        micold_core::scoped_credential::SecretToken::new("v"),
+    ));
+    client.send(send(5, held)).await.unwrap();
+    assert!(matches!(
+        answer(&mut client, 5).await,
+        DaemonMsg::OperationError { .. }
+    ));
+    assert_eq!(state.jira_connection(project.path()), None, "worktree held");
+    // A location order that is held applies them.
+    std::fs::create_dir_all(project.path().join(".claude/worktrees/free")).unwrap();
+    client
+        .send(send(6, location(&entry, "free")))
+        .await
+        .unwrap();
+    assert!(matches!(
+        answer(&mut client, 6).await,
+        DaemonMsg::OperationOk { .. }
+    ));
+    assert!(state.jira_connection(project.path()).is_some(), "applied");
 }
 
 /// #2126 M5b (drift-M5a.md, T042): an order for another project than the one at its path is
@@ -704,7 +880,7 @@ async fn a_work_order_for_another_project_than_the_one_at_its_path_is_refused() 
         .send(Frame::Control(ClientMsg::WorkOrder {
             req: 1,
             project: project.path().to_path_buf(),
-            order,
+            order: Box::new(order),
         }))
         .await
         .unwrap();
@@ -807,7 +983,7 @@ async fn sessions_for_two_projects_hold_two_tokens_then_release_and_sweep() {
             .send(Frame::Control(ClientMsg::WorkOrder {
                 req,
                 project: dir.path().to_path_buf(),
-                order,
+                order: Box::new(order),
             }))
             .await
             .unwrap();
@@ -976,7 +1152,7 @@ async fn send_order(
         .send(Frame::Control(ClientMsg::WorkOrder {
             req,
             project: project.to_path_buf(),
-            order,
+            order: Box::new(order),
         }))
         .await
         .unwrap();

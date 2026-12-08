@@ -1380,7 +1380,7 @@ impl InProcess {
         let order = ClientMsg::WorkOrder {
             req: REQ,
             project: found.path.clone(),
-            order,
+            order: Box::new(order),
         };
         Self::operation(conversation, &order, LIST_DEADLINE).await?;
         // Noted once the daemon has the order, so a refused one leaves no hand-over behind.
@@ -1836,7 +1836,7 @@ impl InProcess {
             Some(order) => ClientMsg::WorkOrder {
                 req: REQ,
                 project: std::path::PathBuf::new(),
-                order,
+                order: Box::new(order),
             },
             None => ClientMsg::ProjectAddUrl { req: REQ, url },
         };
@@ -2209,9 +2209,11 @@ impl InProcess {
     /// or for a daemon that did not announce `migration/1`, `work-order/1` and `task-token/1` (one
     /// that holds no task token could never be handed its token back: review A F5). An import that fails
     /// is reported to the daemon, which keeps its files.
+    ///
+    /// Then step 2 (#2126 M8) with a daemon that also announced `migration/2`: the same exchange in
+    /// format 2, bringing each project's Jira settings into the registry; the daemon deletes
+    /// nothing for it.
     pub async fn migrate(&self, daemon: &str) -> Result<(), ApiError> {
-        let internal =
-            |e: &dyn std::fmt::Display| ApiError::new(ErrorCode::Internal, e.to_string());
         let Some(tokens) = self.tokens.clone() else {
             return Ok(());
         };
@@ -2220,15 +2222,32 @@ impl InProcess {
         {
             return Ok(());
         }
+        self.migration_step(&tokens, daemon, None).await?;
+        if self.announced(daemon, micold_core::migration::CAP_MIGRATION_2) {
+            let format = Some(micold_core::migration::FORMAT_2);
+            self.migration_step(&tokens, daemon, format).await?;
+        }
+        Ok(())
+    }
+
+    /// One step of [`Self::migrate`]: `format` `None` is step 1, `Some(2)` step 2.
+    async fn migration_step(
+        &self,
+        tokens: &Arc<super::tokens::TokenService>,
+        daemon: &str,
+        format: Option<u32>,
+    ) -> Result<(), ApiError> {
+        let internal =
+            |e: &dyn std::fmt::Display| ApiError::new(ErrorCode::Internal, e.to_string());
         let (mut conversation, _) = self.welcome(daemon).await?;
-        let upload =
-            match Self::github(&mut conversation, &ClientMsg::MigrationStart { req: REQ }).await? {
-                OperationResult::MigrationUpload { upload } => upload,
-                _ => return Ok(()),
-            };
+        let start = ClientMsg::MigrationStart { req: REQ, format };
+        let upload = match Self::github(&mut conversation, &start).await? {
+            OperationResult::MigrationUpload { upload } => upload,
+            _ => return Ok(()),
+        };
         let migration_id = upload.migration_id.clone();
         let imported = {
-            let (tokens, daemon) = (Arc::clone(&tokens), daemon.to_owned());
+            let (tokens, daemon) = (Arc::clone(tokens), daemon.to_owned());
             tokio::task::spawn_blocking(move || tokens.import_migration(&daemon, &upload))
                 .await
                 .map_err(|e| internal(&e))?
@@ -2257,7 +2276,7 @@ impl InProcess {
         }
         {
             let (tokens, daemon, id) =
-                (Arc::clone(&tokens), daemon.to_owned(), migration_id.clone());
+                (Arc::clone(tokens), daemon.to_owned(), migration_id.clone());
             tokio::task::spawn_blocking(move || tokens.confirm_migration(&daemon, &id))
                 .await
                 .map_err(|e| internal(&e))?
@@ -3014,7 +3033,7 @@ impl InProcess {
             ClientMsg::WorkOrder {
                 req: REQ,
                 project: found.path.clone(),
-                order,
+                order: Box::new(order),
             }
         } else {
             ClientMsg::WorktreeCreate {

@@ -46,6 +46,9 @@ async fn viewer_is_forbidden() {
             json!({"id":2,"type":"replace_github_token","token":id,"value":"github_pat_X"}),
             json!({"id":3,"type":"remove_github_token","token":id,"confirm":true}),
             json!({"id":4,"type":"map_project_token","project":"remote:x/y","token":id}),
+            // #2126 M8 (US8-3, FR-004): a project's Jira settings are a settings write too.
+            json!({"id":6,"type":"update_project","project":"remote:x/y",
+                "patch":{"jira":{"base_url":"https://jira.example.org"}}}),
         ] {
             let reply = ws.ask(request).await;
             assert_eq!(reply["type"], "error", "{role:?} {reply}");

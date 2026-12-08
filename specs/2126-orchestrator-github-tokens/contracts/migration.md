@@ -6,11 +6,21 @@ still needs (the daemon runs stateless only from M9):
 - **Step 1, `migration/1` (M6)**: projects (identity, URL, branch, no Jira or review settings) and the
   token. On `MigrationConfirmed` the daemon deletes only the token file and the marker; `projects.json`
   and the per-project settings stay.
-- **Step 2, `migration/2` (M8)**: the same exchange with `format: 2`, carrying the Jira and review
-  settings of each project already imported. It deletes no project data. `projects.json` and the per-project
-  settings are deleted when step 2 is recorded confirmed (persisted with the marker's removal) and the
-  daemon runs stateless (M9), checked at startup and on each confirmation, so a daemon that confirmed
-  under M8 and is upgraded to M9 deletes them at its first start.
+- **Step 2, `migration/2` (M8)**: the same exchange with `format: 2`, carrying the Jira settings of
+  each project (its connection and its Jira link base URL; the daemon keeps no per-project review
+  settings, drift-M8.md) and no token. It deletes no project data. As built: the orchestrator runs it
+  right after step 1 (or step 1's `MigrationDone`) with a daemon that announced `migration/2`, by
+  `ClientMsg::MigrationStart { format: Some(2) }` (absent `format` is step 1, so an M6/M7
+  orchestrator is unchanged); the daemon keeps its own marker `migration-2.pending` and record
+  `migration-2.confirmed` beside step 1's, so neither step's retry is answered from the other's
+  record. Step 2 adds no entry, placement, URL or branch: only an entry that still places the uploaded
+  path on that daemon takes its Jira settings, and each part (connection, base URL) only when the
+  entry lacks it (a part an earlier import, another daemon or a user's edit stored wins; review A
+  F2, F3). A step 1 upload carrying Jira settings, a step 2 upload carrying a token and an unknown
+  format are refused. `projects.json` and the per-project settings are deleted when step 2 is
+  recorded confirmed (persisted with the marker's removal) and the daemon runs stateless (M9),
+  checked at startup and on each confirmation, so a daemon that confirmed under M8 and is upgraded
+  to M9 deletes them at its first start.
 
 Each step runs on the first connection where the daemon announces `work-order/1`, `task-token/1`
 and `migration/N` and the orchestrator has its token store (a daemon that cannot hold a task token

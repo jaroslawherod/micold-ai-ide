@@ -1095,7 +1095,7 @@ where
                 req,
                 project,
                 order,
-            } => match crate::work_orders::accept(state, id, req, &project, order).await {
+            } => match crate::work_orders::accept(state, id, req, &project, *order).await {
                 Some(accepted) => accepted,
                 None => continue,
             },
@@ -2618,12 +2618,18 @@ where
                     .collect();
                 send_refusable_answer(state, id, req, Ok(OperationResult::HeldTokens { tokens }));
             }
-            ClientMsg::MigrationStart { req } => {
+            ClientMsg::MigrationStart { req, format } => {
                 let state = Arc::clone(state);
                 tokio::task::spawn_blocking(move || {
                     let answer = state.migration_dir().and_then(|dir| {
-                        let (catalog, _) = state.welcome_payload();
-                        crate::migration_files::start(&dir, &catalog.projects)
+                        let (catalog, settings) = state.welcome_payload();
+                        // #2126 M8: format 2 is step 2, the projects' Jira settings.
+                        crate::migration_files::start_step(
+                            &dir,
+                            format,
+                            &catalog.projects,
+                            &settings,
+                        )
                     });
                     send_refusable_answer(&state, id, req, answer);
                 });

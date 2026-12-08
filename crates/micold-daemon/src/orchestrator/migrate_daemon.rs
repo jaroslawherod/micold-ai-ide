@@ -1,7 +1,7 @@
-//! The orchestrator's side of migration step 1 (#2126 M6, FR-012, FR-024, contracts/migration.md):
-//! import a daemon's upload into the registry and the token store by the merge rules of
-//! `micold_core::migration`, record it under the daemon's migration id, and answer a retry from
-//! that record.
+//! The orchestrator's side of migration steps 1 and 2 (#2126 M6 and M8, FR-012, FR-024,
+//! contracts/migration.md): import a daemon's upload into the registry and the token store by the
+//! merge rules of `micold_core::migration`, record it under the daemon's migration id, and answer a
+//! retry from that record. Step 2 (format 2) brings each project's Jira settings and no token.
 //!
 //! The token is mapped only to the uploaded projects that have no mapping yet: a mapping the user
 //! chose is never replaced by an import (drift-M6.md).
@@ -33,8 +33,8 @@ impl TokenService {
             .importing
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if upload.format != migration::FORMAT_1 {
-            return Err(TokenFailure::Invalid("an unknown migration format"));
+        if let Some(reason) = migration::refusal(upload) {
+            return Err(TokenFailure::Invalid(reason));
         }
         if let Some(row) = self.migrations.get(&upload.migration_id)? {
             if row.daemon_id != daemon {
@@ -56,6 +56,7 @@ impl TokenService {
                         path: path.clone(),
                     })
                     .collect(),
+                jira: row.jira.clone(),
             })
             .collect();
         let tokens = self.rows.list()?;
@@ -73,6 +74,7 @@ impl TokenService {
                 repository_url: project.repository_url.clone().filter(|_| project.new),
                 default_branch: project.default_branch.clone().filter(|_| project.new),
                 placements: Some(project.placements.clone()),
+                jira: project.jira.clone(),
                 ..ProjectPatch::default()
             };
             self.update_project(&actor, &project.identity, &patch)?;

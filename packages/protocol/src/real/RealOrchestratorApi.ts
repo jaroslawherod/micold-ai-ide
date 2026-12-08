@@ -44,6 +44,7 @@ import {
   type UpstreamPatch,
   type RegistryPatch,
   type RegistryProjectEntry,
+  type ProjectJiraSettings,
   type GithubTokenRemoval,
   type LabelType,
   type SettingsChange,
@@ -873,6 +874,7 @@ export class RealOrchestratorApi implements OrchestratorApi {
     if (patch.gitIdentity !== undefined) wire.git_identity = patch.gitIdentity;
     if (patch.placements !== undefined) wire.placements = patch.placements.map((p) => ({ daemon: p.daemon, path: p.path }));
     if (patch.envAllowlist !== undefined) wire.env_allowlist = [...patch.envAllowlist];
+    if (patch.jira !== undefined) wire.jira = jiraToWire(patch.jira);
     return this.registry({ type: "update_project", project, patch: wire });
   }
 
@@ -1289,8 +1291,22 @@ function registryEntry(row: Wire.RegistryProject): RegistryProjectEntry {
     token: row.token ?? null,
     tokenChoice: row.token_choice as RegistryProjectEntry["tokenChoice"],
     envAllowlist: [...(row.env_allowlist ?? [])],
+    jira: row.jira ? jiraFromWire(row.jira) : null,
     placements: row.placements.map((p) => ({ daemon: p.daemon, path: p.path })),
   };
+}
+
+/** A project's Jira settings as the wire carries them (#2126 M8); an unset part is left out. */
+function jiraToWire(jira: ProjectJiraSettings): Wire.ProjectJira {
+  const wire: Wire.ProjectJira = {};
+  if (jira.connection) wire.connection = { site: jira.connection.site, project_key: jira.connection.projectKey, email: jira.connection.email };
+  if (jira.baseUrl !== null) wire.base_url = jira.baseUrl;
+  return wire;
+}
+
+function jiraFromWire(jira: Wire.ProjectJira): ProjectJiraSettings {
+  const c = jira.connection;
+  return { connection: c ? { site: c.site, projectKey: c.project_key, email: c.email } : null, baseUrl: jira.base_url ?? null };
 }
 
 /** An upstream credential's auth as the wire carries it (#2175). */

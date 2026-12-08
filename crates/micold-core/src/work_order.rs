@@ -56,8 +56,12 @@ pub const LEASE_SECS: u64 = 60;
 /// `LinkVerdict::Accepted { capabilities }`; the upload itself is M6).
 pub const CAP_MIGRATION: &str = "migration/1";
 
+/// Step 2 of the migration (#2126 M8, contracts/migration.md): the daemon uploads its projects'
+/// Jira settings in format 2; the orchestrator announces it beside step 1.
+pub const CAP_MIGRATION_2: &str = "migration/2";
+
 /// The capabilities an orchestrator of this build announces in its verdict.
-pub const ORCHESTRATOR_CAPABILITIES: &[&str] = &[CAP_MIGRATION];
+pub const ORCHESTRATOR_CAPABILITIES: &[&str] = &[CAP_MIGRATION, CAP_MIGRATION_2];
 
 /// Whether a daemon that announced `capabilities` takes work orders; a daemon that did not gets
 /// none and is driven the old way (FR-025).
@@ -209,6 +213,10 @@ pub struct WorkOrder {
     /// holds a value.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub upstreams: Vec<crate::upstream_credentials::UpstreamGrant>,
+    /// The project's Jira settings, once the registry holds them (#2126 M8, FR-023): the daemon
+    /// applies them to the project before the work. Absent, it keeps its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub jira: Option<crate::project_registry::ProjectJira>,
 }
 
 impl WorkOrder {
@@ -390,6 +398,7 @@ pub fn build_work_order(
             token: None,
             env_allowlist: entry.env_allowlist.clone(),
             upstreams: Vec::new(),
+            jira: entry.jira.clone(),
         },
         token,
     })
@@ -450,6 +459,7 @@ fn bare_order(entry: &ProjectEntry, task_id: TaskId, kind: WorkOrderKind) -> Wor
         token: None,
         env_allowlist: Vec::new(),
         upstreams: Vec::new(),
+        jira: entry.jira.clone(),
     }
 }
 
@@ -498,6 +508,35 @@ mod tests {
         let built =
             build_location_order(&project, &ProjectTokenChoice::None, task, "fix-1").unwrap();
         assert_eq!(built.order.env_allowlist, project.env_allowlist);
+    }
+
+    /// #2126 M8 (FR-023): every order for a project carries its Jira settings once the registry
+    /// holds them, and none before, so the daemon keeps its own until then.
+    #[test]
+    fn every_order_carries_the_projects_jira_settings() {
+        let mut project = entry();
+        let task = || TaskId::new("t");
+        let none = ProjectTokenChoice::None;
+        let orders = |p: &ProjectEntry| {
+            [
+                build_work_order(p, &none, request(None)).unwrap().order,
+                build_clone_order(p, &none, task(), "https://x/y")
+                    .unwrap()
+                    .order,
+                build_location_order(p, &none, task(), "").unwrap().order,
+            ]
+        };
+        for order in orders(&project) {
+            assert_eq!(order.jira, None, "{:?}", order.kind);
+            assert!(!serde_json::to_string(&order).unwrap().contains("jira"));
+        }
+        project.jira = Some(crate::project_registry::ProjectJira {
+            connection: None,
+            base_url: Some("https://jira.acme.test".to_owned()),
+        });
+        for order in orders(&project) {
+            assert_eq!(order.jira, project.jira, "{:?}", order.kind);
+        }
     }
 
     #[test]

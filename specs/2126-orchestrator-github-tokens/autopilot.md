@@ -11,10 +11,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Sub-epics**: A #2128 (M1-M3), B #2129 (M4-M7, M5 cut into M5a and M5b), C #2130 (M8-M10)
 - **Sub-epic D**: remote daemons with resource limits (M11-M14), issue #2142, design PR #2141 (branch claude/project-thread-9hn06y)
 - **Sub-epic E**: MCP credential relay and session env allowlist, issue #2175, ledger autopilot-2175.md (branch claude/project-thread-j6nphh)
-- **Worktree branch**: claude/project-thread-wvpeky
+- **Worktree branch**: claude/project-thread-rahxas
 - **Started**: 2026-12-04
-- **Phase**: pr (M7 PR open, CI kind job decides)
-- **Next step**: wait for CI (kind job), then merge; M8 next
+- **Phase**: pr (M8 round 2 CLEAN; PR #2266 went dirty, origin/main 90d02cb8f merged in by M8 part 5; awaiting CI and merge)
+- **Next step**: the orchestrator waits on CI and merges #2266; M9 after the merge
 
 ## Pull requests
 
@@ -28,7 +28,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2161 | M5a | merged | f4c645c49 |
 | #2180 | M5b | merged | 0791789 (recorded by M6 part 3) |
 | #2184 | M6 | merged | 270285475 |
-| #2196 | M7 | draft, CI running | |
+| #2196 | M7 | merged | 81e822179 |
+| #2266 | M8 | open | |
 
 ## Milestones
 
@@ -41,8 +42,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M5a | T035–T041 | full | work orders, session from a work order | #2161 | merged f4c645c49 |
 | M5b | T042–T048i | full | per-task token hand-over, clone order and worktree create with the orchestrator's token (private submodules) | #2180 | merged 0791789 |
 | M6 | T049–T057c | full | migration, per-daemon retirement, session orders | #2184 | merged 270285475 |
-| M7 | T058–T061 | full | e2e of B on kind | #2196 | reviews clean (A, B round 3 on 92bb007e6); CI and merge |
-| M8 | T062–T066 | full | Jira and review settings | | pending |
+| M7 | T058–T061 | full | e2e of B on kind | #2196 | merged 81e822179 |
+| M8 | T062–T066 | full | Jira settings in the registry and the order; migration step 2; project configuration page | | round 2 clean, PR #2266 |
 | M9 | T067–T073 | full | stateless daemon | | pending |
 | M10 | T074–T077 | full | final e2e, release smoke | | pending |
 | M11 | T078–T083 | full | pairing link, installer | | pending (after #1729, #1730) |
@@ -76,6 +77,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 - M4: registry tables are new (`project_registry`, `project_placements`, migration 0004; 0003 is #1729's enrollment CA), not columns on the existing `projects` table, which holds each daemon's reported projects keyed by daemon (`daemon_id NOT NULL`); the mapping stays in `project_tokens` (0002) and 0004 adds a registry row for every mapped identity, so the M1 mapping moves in without loss and the shipped-version chain test (no table loses rows) holds. A stored empty name is derived from the identity. Requests are `list_project_registry` and `update_project {project, patch}` (reply `project_registry`): `list_projects`/`projects` exist per daemon, and `id` is the envelope's. An invalid git identity or placement is `refused` (no new error code). Placements are entered by daemon id and path in the client; `pick_daemon` is pure in core and used from M5a. contracts/client-api.md updated.
 - M6 part 2 (unit, 2026-12-05): held tokens are gated by their own capability `held-tokens/1`, not `work-order/1` (an M5a/M5b daemon takes work orders but cannot answer); the answer rides the conversation as an `OperationResult` like the other per-daemon reads, not a new `DaemonMsg`; the client reads no capability: it asks `get_held_tokens` and falls back to the per-daemon block on `unsupported` (drift-M6.md).
 - M5a part 3 (unit, 2026-12-05): merged origin/main into the PR branch. #1729 took PROTOCOL_VERSION 99 (cert renewal), so #2126 work orders move to 100 (MIN_COMPATIBLE stays 97); docs of both kept in version.rs and schema_hash.rs. `worktree` keeps the registry lookup and sends #2061's setup first; dial.rs keeps main's challenge check on `Accepted { .. }`. CI's ws_terminal gap timeout passes locally and M5a does not touch terminal code: flaky, not ours.
+
+- M8 (unit, 2026-12-07): no per-project review settings exist on the daemon (settings.json keeps `jira_connections`, `jira_base_urls`, `setup_commands`; setup commands are the orchestrator's since #2061 M6a2b; review comments are data, review options client-wide), so M8 moves the Jira settings only (drift-M8.md). Registry column `jira_settings` (migration 0011 after the main merge, both dialects; 0005-0010 taken), NULL until step 2 or an edit; `WorkOrder.jira` on every order kind; the daemon applies it to its settings once the order is held (`apply_project_jira`). Step 2 runs right after step 1 with a daemon announcing `migration/2`, request `MigrationStart { format: Some(2) }`, own marker `migration-2.pending` and record `migration-2.confirmed`, no token, deletes nothing; the import stores Jira only for entries holding none. `ClientMsg::WorkOrder.order` boxed (clippy large_enum_variant). Protocol 108 -> 109. No `get_project`: the registry list carries `jira`.
+- M8 part 5 (2026-12-08): merged origin/main ce3d9030f (#2263-#2268), then 90d02cb8f (#2269), into the branch. #2267 took migration 0010, so M8's became 0011 with seeds `v0011.sql` (main's v0010 kept). #2263's `GitAuthorEditor` is the one git author control; `ProjectSettingsEditor` keeps URL, branch and Jira and no longer sends `gitIdentity`. Protocol stays 109 (main 108). drift-M8.md *Merge of main*.
+- M8: origin/main b04efed2b does not compile the daemon's tests (#2248 added `begin_location_task`'s git identity argument; #2222's `mcp_create_session.rs` call and three `state.rs` test calls pass seven arguments). Fixed with `None` in this branch (drift-M8.md); main's own CI will need the same fix if M8 is not merged first.
 
 ## Review rounds
 
@@ -114,6 +119,10 @@ Plan: rounds 1 and 2 done (round 2 CLEAN, table below). Tasks review rounds 1 an
 | A code-review | 3 | 2184 | 7e605fb84bb2737cecead157e6c6b56f3f653d36 | 45e44abcd713c7793b2297a1f82c4094cf71af76:7e605fb84bb2737cecead157e6c6b56f3f653d36 | CLEAN: atomic end, waits settle, merge to protocol 105 consistent |
 | A | 3 | 2196 | 92bb007e66080c1f013d3e74aeaa261544ab718f | 2e13e700759948ec78d0e77beae3b3e1db00e8e5..92bb007e6 | CLEAN (scoped round 3, sonnet: rounds 1-2 fixed) |
 | B | 3 | 2196 | 92bb007e66080c1f013d3e74aeaa261544ab718f | 2e13e700759948ec78d0e77beae3b3e1db00e8e5..92bb007e6 | CLEAN (scoped round 3, sonnet: plan-drift clean) |
+| A code-review | 1 | M8 | 8462a50354afd2f59b6f2505df27f1e88edae267 | 5225eb73a5cc579430a6fe2b7f94468eef73aa85:8da94cf853aa56d36fb803f44f00353bbe93eef4 | CHANGES: 4 MAJOR 5 MINOR; F1-F7, F9 fixed in 38675823b..8462a5035 (red first), F8 MINOR declined |
+| B conformance | 1 | M8 | 8462a50354afd2f59b6f2505df27f1e88edae267 | 5225eb73a5cc579430a6fe2b7f94468eef73aa85:8da94cf853aa56d36fb803f44f00353bbe93eef4 | CHANGES: 1 MAJOR 2 MINOR; F1 red runs recorded (cycle-log), F2 spec.md Jira-only (owner to confirm), F3 docs fixed |
+| A code-review | 2 | M8 | 469b44d08bbff7026d115bb21b725eb45dff1ad0 | 7ae87ee865baed6be333203d5a9372e043ca9013:983e98cf219a2c39e8241f338149213f9131ba73 | CLEAN: 2 MINOR fixed in 469b44d08bbff7026d115bb21b725eb45dff1ad0 (F1 Jira applied after the token hold, F2 location orders use the listed flag, red test first) |
+| B conformance | 2 | M8 | 469b44d08bbff7026d115bb21b725eb45dff1ad0 | 7ae87ee865baed6be333203d5a9372e043ca9013:983e98cf219a2c39e8241f338149213f9131ba73 | CLEAN: 2 MINOR fixed, prose only (wording, re-wrap) |
 
 - M4 reviews (run by the orchestrator on 4a4ed19e8..0eedceaca): A (code-review, opus) CLEAN with minors, B (conformance, sonnet) CHANGES. All fixed in part 2: A-F1 token-exists check moved inside `SqlProjectStore::update`'s write transaction (`RowUpdate::UnknownToken`), used by `map` and `update_project`; A-F3 `token.mapped` audited only when the mapping changes; B-F1 MAJOR `repository_url` (https/ssh/git/`git@host:path` only, no credentials, control chars, whitespace, leading `-`, `ext::`) and `default_branch` (no leading `-`, whitespace, control chars) validated, `refused`, integration cases added incl. a URL with credentials; B-F2 `project.updated` audit row (identity, field names only); A-F2/B-F3 doc comments in RealOrchestratorApi.ts restored; B-F4 placements capped (64, daemon 128, path 1024 chars), empty path kept and documented in contracts/client-api.md.
 - M4 part 3: merged origin/main into PR #2144 (main shipped #1729's migration 0003 enrollment CA). M4 migration renumbered to 0004 (both dialects); v0003.sql fixtures are main's, M4 seed moved to new v0004.sql on top of them; M4 backfill test now seeds at version 3; both migration tests kept; ledger/contract conflicts kept both sides; T063 future migration now 0005. Scoped gate: fmt, clippy -D warnings (core, daemon), daemon + core tests.
@@ -137,15 +146,21 @@ Plan: rounds 1 and 2 done (round 2 CLEAN, table below). Tasks review rounds 1 an
 
 - M7 CI (orchestrator, 6a5e708f6): all jobs green but `build + test`, where `mcp_relay::a_stateful_upstream_gets_its_session_id_back_and_the_reply_is_unchanged` (from #2195, not touched by M7) failed twice with a 502: its fake upstream replied and closed before reading the request body, so the relay could see a TCP reset. Fixed in the test fake (reads the body first); merge of origin/main resolved a `fake_github.rs` conflict (private-repo marker and #2203's push auth both kept). Test-only changes after the round-3 verdict.
 
+- M8 (unit, 2026-12-07): reviews A and B not run here (no reviewer in this cloud unit). Snapshot for round 1: 5225eb73a5cc579430a6fe2b7f94468eef73aa85:8da94cf853aa56d36fb803f44f00353bbe93eef4; prompts in /tmp/scratch-2126-M8/review-A-prompt.txt and review-B-prompt.txt. The orchestrator must dispatch both.
+- M8 gate (scripts/gate.sh with `cargo test` for nextest, on 8da94cf85): fmt and clippy `-D warnings` (core, workspace) green; doctests green; `cargo test --workspace --no-fail-fast` green but the known container-only failures: `session_extras::tests::a_signed_commit_succeeds_with_the_delivered_key` (no `ssh-keygen`), the root-only permission tests (`settings_refuses_save_over_failed_read`, `settings_write_is_logged::a_refused_write…`, `worktree_leftovers` x2, `mutation_semantics::worktree_delete_blocked_by_an_unremovable_path…`, `settings_service_write_refuses_failed_read`: uid 0 reads anything), and `mcp_lifecycle_tools::a_hangup_after_the_accept_still_runs_the_removal` (a 2 s timing test, red under the parallel workspace load, green alone; untouched here). `api-types.sh --check` current; `scripts/tests/*.test.sh` green but `container-runtime` and `local-stack-kind` (container tooling); client jest 1341 passed, tsc and eslint clean. No green full gate recorded a tree: CI validates.
+- M8 review round 1 (part 3 of the unit, findings in /tmp/scratch-2126-M8/review-A-findings.md, review-B-findings.md): A CHANGES (4 MAJOR, 5 MINOR), B CHANGES (1 MAJOR, 2 MINOR). All verified against the code and held but A F8 (declined, see *Declined review findings*). Fixed, each behaviour with a red test first (tdd/cycle-log.md, *M8 review round 1*): A F1 client saves `jira` only when a Jira field changed (bb97cfbc2); A F2, F3, F9, F5 step 2 imports Jira only into entries placing the path, per part, `migration::refusal` and daemon `start_step` (38675823b); A F4 order applies Jira after its own checks, listed projects only (eef45704e); A F6, F7 doc comments; B F1 red runs for each client, core and daemon behaviour switched off; B F2 spec.md FR-023/FR-026/US8/SC-010 Jira-only, flagged for the owner in the PR body; B F3 user guide list and wrap (8462a5035). Round 2 snapshot 7ae87ee865baed6be333203d5a9372e043ca9013:983e98cf219a2c39e8241f338149213f9131ba73; prompts /tmp/scratch-2126-M8/review-A2-prompt.txt, review-B2-prompt.txt (sonnet, fix diff c8557d45b..983e98cf2).
+- M8 gate after round 1 (by hand, CARGO_INCREMENTAL=0, on the fix tree before its commits): fmt, clippy `-D warnings` (core, workspace) green; doctests green; `cargo test --workspace --no-fail-fast` green but the known container-only failures (ssh-keygen, the six root-only permission tests) and `client_api_schema::the_checked_in_schema_equals_the_generated_one` with `api-types.sh --check` (the `ProjectPatch.jira` doc comment is in the schema): regenerated (983e98cf2), schema test and `--check` then green, client tsc clean. `scripts/tests/*.test.sh` green but container-runtime and local-stack-kind (container tooling) and autopilot.test.sh, green when rerun alone. Client jest `projectSettings.test.tsx` 7 passed, tsc and eslint clean. No green full gate recorded a tree: CI validates.
+
 ## Declined review findings
 
 | Milestone | Review | Finding | Why declined |
 |---|---|---|---|
 | M6 | A round 1 | F2, the "session exits" route | A stopped session (its process exited) keeps its catalog row and can be started again in the same location, where it needs the task's token; the task ends when the row leaves the catalog (delete, worktree delete, project forgotten, dead-session removal), which every other route in F2 does. |
+| M8 | A round 1 | F8 MINOR, a clone order drops its Jira settings | The clone's project path is chosen inside `server::add_project_url`, which answers the order itself; the project's next worktree or session order (the first that can read Jira for it) carries and applies the settings before any Jira use. MINOR, not worth plumbing the path back for. |
 
 ## Handover
 
-M7 part 3 (round at c517cd251): kind tokens suite had flow, b_flow, pairs green and migration failing only at a wrong test assertion (after daemon 0 alone the registry lists `local-0`, not both); fixed in the next commit. Remaining untested on kind: migration's retry and daemon-1 steps. The ops/restart/link failures in the job log are e2e-kind.sh's expected breakage runs. Next: read the kind job on the new head; if green, M7 is done: update the milestone table and return DONE for the orchestrator's reviews A and B (none run: no Agent tool), snapshot `git diff 94e158c1a^..HEAD`.
+None.
 
 ## Follow-ups not done
 

@@ -1,7 +1,7 @@
 // The mock orchestrator and auth service (FR-005), for dev, tests and the Playwright harness only.
 // The production export must never contain this module: the bundle check (scripts/client/
 // bundle-check.mjs) fails on the sentinel below.
-import { ApiError, createAuthSession, type Api, type AuthFailureReason, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type DaemonEnvAllowlist, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type HeldTokenEntry, type UpstreamEntry, type UpstreamAuth, type RegistryProjectEntry, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe, type DaemonCert, type EnrollmentToken, type UserRole } from "../api";
+import { ApiError, createAuthSession, type Api, type AuthFailureReason, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type DaemonEnvAllowlist, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type HeldTokenEntry, type UpstreamEntry, type UpstreamAuth, type RegistryProjectEntry, type ProjectJiraSettings, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe, type DaemonCert, type EnrollmentToken, type UserRole } from "../api";
 import { type LocationId, locationId as toLocationId, projectId as toProjectId, sessionId as toSessionId, type SessionId } from "../types";
 import type { AuthProvider, Change, CloneReason, ConnectionState, DaemonId, ProjectClone, ProjectId, Snapshot } from "../types";
 import { applyChanges } from "../order";
@@ -65,12 +65,22 @@ const DEFAULT_PROVIDERS: AuthProvider[] = [
 let tokenCounter = 0;
 
 /** What the mock's daemon details report (#2061 M5g3a). */
-export const MOCK_PROTOCOL_VERSION = 108;
+export const MOCK_PROTOCOL_VERSION = 109;
 const MOCK_LAST_SEEN = 1_700_000_000;
 /** The mock's clock for enrollment tokens and certificates (Unix seconds), and the orchestrator it names (#1729). */
 const MOCK_NOW = 1_700_000_000;
 const MOCK_ENROLL_BASE = "https://orchestrator.example:8443";
 const MOCK_CA_SHA256 = "3f1c9a5e7d2b84c6a0e91f35d7b2c48e6a1f0d93b5c7e2a84d6f1b30c9e5a712";
+/** The Jira settings the mock stores (#2126 M8): https only, as the orchestrator and the daemon check them; a blank part is unset. */
+function mockJira(jira: ProjectJiraSettings): ProjectJiraSettings {
+  const https = (v: string) => /^https:\/\/[^\s/]+/.test(v.trim());
+  const c = jira.connection;
+  if (c && (!https(c.site) || c.projectKey.trim() === "" || !/^[^\s@]+@[^\s@]+$/.test(c.email.trim()))) throw new ApiError("refused");
+  const baseUrl = jira.baseUrl?.trim() ? jira.baseUrl.trim() : null;
+  if (baseUrl !== null && !https(baseUrl)) throw new ApiError("refused");
+  return { connection: c ? { site: c.site.trim().replace(/\/+$/, ""), projectKey: c.projectKey.trim(), email: c.email.trim() } : null, baseUrl };
+}
+
 /** The names the mock refuses on an allowlist, as the orchestrator does (core `session_env::is_reserved_env_name`). */
 /** The orchestrator's rule (core `session_env`): trimmed, blanks and repeats dropped, a malformed or reserved name refused. */
 function mockEnvNames(raw: readonly string[]): string[] {
@@ -182,7 +192,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
   };
   // The orchestrator's project registry (#2126 M4): one project to map, with no daemon involved.
   let registry: RegistryProjectEntry[] = [
-    { identity: "remote:github.com/acme-org/app", name: "app", repositoryUrl: null, defaultBranch: null, gitIdentity: null, token: null, tokenChoice: "none", envAllowlist: [], placements: [] },
+    { identity: "remote:github.com/acme-org/app", name: "app", repositoryUrl: null, defaultBranch: null, gitIdentity: null, token: null, tokenChoice: "none", envAllowlist: [], jira: null, placements: [] },
   ];
   const registryCopy = () =>
     registry.map((p) => {
@@ -190,7 +200,8 @@ export function createMockApi(): { api: Api; control: MockControl } {
       const byOwner = tokenStore.filter((t) => owner !== undefined && t.owner?.toLowerCase() === owner);
       const mapped = p.token !== null && tokenStore.some((t) => t.id === p.token);
       const tokenChoice = mapped ? "mapped" : byOwner.length === 1 ? "by_owner" : byOwner.length > 1 ? "ambiguous" : "none";
-      return { ...p, tokenChoice, envAllowlist: [...p.envAllowlist], placements: p.placements.map((x) => ({ ...x })) } as RegistryProjectEntry;
+      const jira = p.jira ? { connection: p.jira.connection ? { ...p.jira.connection } : null, baseUrl: p.jira.baseUrl } : null;
+      return { ...p, tokenChoice, envAllowlist: [...p.envAllowlist], jira, placements: p.placements.map((x) => ({ ...x })) } as RegistryProjectEntry;
     });
   const tokenValue = (value: string) => {
     if (value.trim() === "" || /\s/.test(value.trim())) throw new ApiError("invalid_token");
@@ -956,7 +967,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
         let entry = registry.find((p) => p.identity === identity);
         if (!entry) {
           const name = identity.split(/[/:]/).filter((s) => s !== "").pop() ?? identity;
-          entry = { identity, name, repositoryUrl: null, defaultBranch: null, gitIdentity: null, token: null, tokenChoice: "none", envAllowlist: [], placements: [] };
+          entry = { identity, name, repositoryUrl: null, defaultBranch: null, gitIdentity: null, token: null, tokenChoice: "none", envAllowlist: [], jira: null, placements: [] };
           registry = [...registry, entry].sort((a, b) => a.identity.localeCompare(b.identity));
         }
         if (patch.token !== undefined) {
@@ -970,6 +981,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
         if (patch.defaultBranch !== undefined) entry.defaultBranch = patch.defaultBranch;
         if (patch.gitIdentity !== undefined) entry.gitIdentity = patch.gitIdentity;
         if (patch.envAllowlist !== undefined) entry.envAllowlist = mockEnvNames(patch.envAllowlist);
+        if (patch.jira !== undefined) entry.jira = mockJira(patch.jira);
         if (patch.placements !== undefined) {
           entry.placements = [...patch.placements].sort((a, b) => a.daemon.localeCompare(b.daemon) || a.path.localeCompare(b.path));
         }

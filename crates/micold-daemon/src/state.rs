@@ -4473,6 +4473,42 @@ impl DaemonState {
         Ok(())
     }
 
+    /// Make `project`'s Jira settings the ones a work order carries (#2126 M8, FR-023): its
+    /// connection and base URL become the order's, each written only when it differs, so an order
+    /// that changes nothing writes nothing. Settings the daemon would not store refuse the order.
+    pub fn apply_project_jira(
+        &self,
+        project: &Path,
+        jira: &micold_core::project_registry::ProjectJira,
+    ) -> Result<(), String> {
+        use micold_core::settings::{JiraBaseUrlChange, JiraChange, JiraConnectionChange};
+        let (connection, base_url) = jira
+            .check()
+            .map_err(|reason| format!("work order refused: its Jira settings: {reason}"))?;
+        let key = micold_core::jira::connection_key(project);
+        let held = self.lock().catalog.settings_wire();
+        let failed = |e: std::io::Error| format!("could not apply the Jira settings: {e}");
+        if held.jira_connections.get(&key) != connection.as_ref() {
+            let change = match connection {
+                Some(connection) => JiraChange::Upsert(connection),
+                None => JiraChange::Remove,
+            };
+            self.set_jira_connection(&JiraConnectionChange {
+                project: key.clone(),
+                change,
+            })
+            .map_err(failed)?;
+        }
+        if held.jira_base_urls.get(&key) != base_url.as_ref() {
+            self.set_jira_base_url(&JiraBaseUrlChange {
+                project: key,
+                url: base_url,
+            })
+            .map_err(failed)?;
+        }
+        Ok(())
+    }
+
     /// Set or clear one project's Jira base URL (feature 1122, D4). Pushes `SettingsChanged`
     /// carrying the whole merged map to every client, so every window follows it (FR-012).
     pub fn set_jira_base_url(
@@ -6406,6 +6442,10 @@ impl DaemonState {
                     .find_session(session)
                     .is_some_and(|(_, s)| s.permission_mode == PermissionMode::Auto)
         };
+        // Keep the mode before the flag: a reader that sees the fallback flag sees Default too.
+        if let Err(err) = self.keep_permission_mode(session, mode) {
+            tracing::warn!(session = %session.0, %err, "the mode the CLI reported was not kept");
+        }
         if fell_back {
             tracing::warn!(
                 session = %session.0,
@@ -6418,9 +6458,6 @@ impl DaemonState {
             if let Err(err) = self.set_auto_unavailable(session, false) {
                 tracing::warn!(session = %session.0, %err, "the Auto fallback was not cleared");
             }
-        }
-        if let Err(err) = self.keep_permission_mode(session, mode) {
-            tracing::warn!(session = %session.0, %err, "the mode the CLI reported was not kept");
         }
     }
 

@@ -612,8 +612,8 @@ pub enum ClientMsg {
         req: u64,
         /// The project's path on this daemon (its placement).
         project: PathBuf,
-        /// The order.
-        order: WorkOrder,
+        /// The order, boxed so this variant stays near the others' size (serde is unchanged).
+        order: Box<WorkOrder>,
     },
     /// Replace the value of the token named `token_name` held for the tasks `task_ids` (#2126
     /// M5b, FR-010), before the next helper answer. Sent only to a daemon that announced
@@ -671,9 +671,16 @@ pub enum ClientMsg {
     /// [`OperationResult::MigrationUpload`] with the id of its marker, or
     /// [`OperationResult::MigrationDone`] once step 1 is recorded confirmed. Sent only to a daemon
     /// that announced `migration/1`.
+    ///
+    /// With `format: 2` (#2126 M8, sent only to a daemon that announced `migration/2`) it is step 2:
+    /// the upload carries each project's Jira settings and no token, under a marker of its own,
+    /// and [`OperationResult::MigrationDone`] answers once step 2 is recorded confirmed.
     MigrationStart {
         /// Correlation id.
         req: u64,
+        /// The step's format: absent (an orchestrator of M6 or M7) is step 1.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        format: Option<u32>,
     },
     /// The orchestrator imported the upload: the daemon adopts it without ending a session and
     /// answers [`OperationResult::MigrationComplete`] (step 3).

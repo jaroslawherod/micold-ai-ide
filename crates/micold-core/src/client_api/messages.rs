@@ -2134,6 +2134,9 @@ pub struct RegistryProject {
     /// The names of the daemon variables its sessions and setup scripts also get (#2175, FR-044).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub env_allowlist: Vec<String>,
+    /// Its Jira settings (#2126 M8, FR-026), once migration step 2 or an edit stored them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub jira: Option<crate::project_registry::ProjectJira>,
     /// Which token it would use (FR-006): `mapped`, `by_owner`, `ambiguous` or `none`.
     pub token_choice: String,
     /// The daemons that may run it, in daemon order.
@@ -2171,6 +2174,12 @@ pub struct ProjectPatch {
     /// `env_reserved` or `env_name_invalid` and nothing is saved (#2175, FR-045).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub env_allowlist: Option<Vec<String>>,
+    /// The Jira settings, replacing the old ones (#2126 M8, FR-026). Once stored, every placement
+    /// daemon applies them on its next order, so `{}` (both parts unset) makes each remove its own
+    /// Jira settings for the project; leave the field out to keep what is stored (review A F1, F6).
+    /// A part the daemon would refuse is refused `refused` and nothing is saved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub jira: Option<crate::project_registry::ProjectJira>,
 }
 
 /// A field that is present, `null` included: `Some(value)`; serde's `default` gives `None` when
