@@ -57,7 +57,7 @@ Settings lists the orchestrator project registry (`project_registry`), not the s
 
 ## Handover
 
-Design PR #2278 squash-merged 2026-12-08 (b7a7f81b6) on jaro's card tap. D1 (delete MCP tokens with entry) and D2 (project prompt replaces daemon default) are provisional; D1 asked on a card, unanswered. Next: M1 in a fresh thread, `/speckit-autopilot resume`, branch from main. Units lack the Agent tool in cloud: orchestrator runs the reviewers.
+Design PR #2278 squash-merged 2026-12-08 (b7a7f81b6) on jaro's card tap. D1 (delete MCP tokens with entry, after confirmation) DECIDED by jaro on a card 2026-12-08 18:46Z; D2 (project prompt replaces daemon default) still provisional. Next: M1 in a fresh thread, `/speckit-autopilot resume`, branch from main. Units lack the Agent tool in cloud: orchestrator runs the reviewers.
 
 ## Open escalation
 
