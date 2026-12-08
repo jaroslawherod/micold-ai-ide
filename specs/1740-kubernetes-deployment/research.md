@@ -55,10 +55,17 @@ its enrollment reply (`orchestrator_link/tls.rs`: roots read from `ca_file`; ser
 link URL host). So `link.tls.secret` MUST hold a certificate signed by the orchestrator CA, and
 `certManager.link` uses a cert-manager `Issuer` of kind CA rendered by the chart over
 `orchestrator.ca.secret` (keys mapped `ca.crt`->`tls.crt`, `ca.key`->`tls.key` in a derived Secret
-the chart does not create: the operator supplies `orchestrator.ca.secret` in the `kubernetes.io/tls`
-layout or a second Secret named by `certManager.link.caSecret`). The `Certificate` `dnsNames` carry
+the chart does not create: the operator supplies a second Secret named by `certManager.link.caSecret` in the
+`kubernetes.io/tls` layout; it must hold the same CA as `orchestrator.ca.secret`, which the M5 link
+handshake check catches if it does not). The `Certificate` `dnsNames` carry
 both `link.host` (if set) and the in-cluster `<fullname>-orchestrator-link.<namespace>.svc`. The
-kind suite checks that an in-cluster daemon completes the link handshake (M5). A passthrough
+kind suite checks that an in-cluster daemon completes the link handshake (M5). **Renewal.** `LinkListener` reads the certificate and key files once at bind (`link_listener.rs`), so
+a cert-manager renewal does not reach a running pod. The link `Certificate` gets a long
+`duration` (default 8760h) and `renewBefore` (720h), and the pod picks the renewed Secret up on a
+restart: `orchestrator.podAnnotations` lets the operator add a reloader annotation, and the install
+guide documents a `kubectl rollout restart` before `renewBefore`. Rejected: reloading in Rust (a
+`ResolvesServerCert` that re-reads the files) is a Rust change outside this feature's scope; a
+checksum annotation, because the chart does not own the issued Secret's content. A passthrough
 `TLSRoute` is why this works from outside too: the daemon still sees the orchestrator-CA certificate.
 
 **Rejected.** `link.tls.mode=terminate-at-gateway`: loses client-certificate authentication. A
@@ -139,7 +146,11 @@ daemon enrolls through the `-enroll` ClusterIP Service with no external address 
 certificate names one host, so an operator who enrolls daemons from outside sets
 `orchestrator.enroll.publicUrl` and exposes the enroll Service (`orchestrator.enroll.service.type`);
 docs say the in-cluster example then uses that URL too. The token Secret is mounted into the daemon
-pod and read with `micold-daemon enroll --token-file` (existing command, `main.rs`).
+pod and read with `micold-daemon enroll --token-file` (existing command, `main.rs`). The command also
+needs `--ca-file` or `--ca-sha256` (`enroll.rs`): the example passes `--ca-sha256` from a ConfigMap
+value the operator sets (`daemonExample.caSha256`), or a projected volume with only the `ca.crt` item.
+The example never mounts `ca.key` (`orchestrator.ca.secret` holds it); an M6 render test greps the
+example for `ca.key`.
 
 **Fact (confirmed in code).** `Endpoints` has only `url` and `enroll_url`; there is no link URL in the
 enrollment reply. The daemon's `config_snippet` (`micold-daemon/src/enroll.rs`) writes
@@ -173,8 +184,8 @@ required for the `/` rule (schema: `web.enabled`).
 The ops port appears in no route, no Ingress and no `TLSRoute`; a render test asserts the string `9090`
 and the ops Service name appear in none.
 
-**Rejected.** One `Certificate` for both: the link certificate needs `client auth` constraints and a
-different DNS name; a gateway certificate must not be reused for a mutual-TLS server. A route rule for
+**Rejected.** One `Certificate` for both: the link certificate is a server certificate signed by the
+orchestrator CA, with a different DNS name; a gateway certificate must not be reused for a mutual-TLS server. A route rule for
 `/metrics`: ops is separate by design (FR-029R of #1722).
 
 **Verify (first task of M3).** The orchestrator's public paths: `/api/ws` and `/auth/*` on the API
@@ -223,7 +234,7 @@ and no extra Secret object. `state.mode=postgres` then needs exactly one of `pos
 
 **Verify.** `/metrics` does not exist yet: `ops.rs` answers 404 and a test pins that. It is #1742's
 (open, listed in #1740's `Depends on`). The ServiceMonitor renders and is validated; its scrape is
-checked end to end only when #1742 has merged (task T-conditional in M4).
+checked end to end only when #1742 has merged (task T-conditional in M5).
 
 **Rejected.** Own metrics endpoint in this feature: #1742. Vendoring CNPG/Prometheus CRDs in the chart:
 the chart does not manage operators (spec Out of Scope); kubeconform uses the public CRD schema

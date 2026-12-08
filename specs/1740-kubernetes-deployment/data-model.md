@@ -22,7 +22,8 @@ files; this lists their fields and relations so the schema and templates agree.
 | HTTPRoute / Ingress | API Service (`/api/`, `/auth/`), web Service (`/`) | host | `gateway.enabled` / `ingress.enabled`, FR-016 gate |
 | TLSRoute | link Service | passthrough | `link.tlsRoute.enabled` |
 | Certificate (gateway) | Secret `<fullname>-tls` | issuerRef | `certManager.gateway.enabled` |
-| Certificate (link) | Secret `<fullname>-link-tls` -> `/etc/micold/link-tls` | issuerRef | `certManager.link.enabled` |
+| Issuer (link CA) | Secret `certManager.link.caSecret` | CA kind | `certManager.link.enabled` |
+| Certificate (link) | Secret `<fullname>-link-tls` -> `/etc/micold/link-tls` | chart CA `Issuer` over `certManager.link.caSecret` (orchestrator CA) | `certManager.link.enabled` |
 
 State machine of the FR-016 gate: `api.enabled` AND `api.bindAll` AND `auth.config != ""` -> API
 Service and API route paths render; any route enabled while the gate is false -> `helm template`
