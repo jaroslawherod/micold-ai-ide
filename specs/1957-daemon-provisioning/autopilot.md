@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1957
 - **Worktree branch**: feat/1957_triage-daemon-provisioning
 - **Started**: 2026-12-08
-- **Phase**: spec
-- **Next step**: Run the clarify unit: resolve the 2 [NEEDS CLARIFICATION] markers in spec.md (FR-013 first-key trust, FR-016 credential shares scope).
+- **Phase**: clarify
+- **Next step**: Run the plan unit.
 
 ## Pull requests
 
