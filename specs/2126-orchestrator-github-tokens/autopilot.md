@@ -13,7 +13,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Sub-epic E**: MCP credential relay and session env allowlist, issue #2175, ledger autopilot-2175.md (branch claude/project-thread-j6nphh)
 - **Worktree branch**: claude/project-thread-kyai0o
 - **Started**: 2026-12-04
-- **Phase**: implement (M8 merged; M9 next)
+- **Phase**: implement (M9 PR open; reviews A and B owed by the orchestrator)
 - **Next step**: M9 (T067–T073, stateless daemon) in a fresh thread with `/speckit-autopilot resume` on branch claude/project-thread-rahxas
 
 ## Pull requests
@@ -44,7 +44,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M6 | T049–T057c | full | migration, per-daemon retirement, session orders | #2184 | merged 270285475 |
 | M7 | T058–T061 | full | e2e of B on kind | #2196 | merged 81e822179 |
 | M8 | T062–T066 | full | Jira settings in the registry and the order; migration step 2; project configuration page | | merged 5208a4b92 (#2266) |
-| M9 | T067–T073 | full | stateless daemon | | in progress (unit 1: T067, T070 daemon half, TaskBook core) |
+| M9 | T067–T073 | full | stateless daemon | #TBD | PR open (draft); reviews A and B owed |
 | M10 | T074–T077 | full | final e2e, release smoke | | pending |
 | M11 | T078–T083 | full | pairing link, installer | | pending (after #1729, #1730) |
 | M12 | T084–T089 | full | daemon choice, per-session limits model | | pending |
@@ -151,6 +151,8 @@ Plan: rounds 1 and 2 done (round 2 CLEAN, table below). Tasks review rounds 1 an
 - M8 review round 1 (part 3 of the unit, findings in /tmp/scratch-2126-M8/review-A-findings.md, review-B-findings.md): A CHANGES (4 MAJOR, 5 MINOR), B CHANGES (1 MAJOR, 2 MINOR). All verified against the code and held but A F8 (declined, see *Declined review findings*). Fixed, each behaviour with a red test first (tdd/cycle-log.md, *M8 review round 1*): A F1 client saves `jira` only when a Jira field changed (bb97cfbc2); A F2, F3, F9, F5 step 2 imports Jira only into entries placing the path, per part, `migration::refusal` and daemon `start_step` (38675823b); A F4 order applies Jira after its own checks, listed projects only (eef45704e); A F6, F7 doc comments; B F1 red runs for each client, core and daemon behaviour switched off; B F2 spec.md FR-023/FR-026/US8/SC-010 Jira-only, flagged for the owner in the PR body; B F3 user guide list and wrap (8462a5035). Round 2 snapshot 7ae87ee865baed6be333203d5a9372e043ca9013:983e98cf219a2c39e8241f338149213f9131ba73; prompts /tmp/scratch-2126-M8/review-A2-prompt.txt, review-B2-prompt.txt (sonnet, fix diff c8557d45b..983e98cf2).
 - M8 gate after round 1 (by hand, CARGO_INCREMENTAL=0, on the fix tree before its commits): fmt, clippy `-D warnings` (core, workspace) green; doctests green; `cargo test --workspace --no-fail-fast` green but the known container-only failures (ssh-keygen, the six root-only permission tests) and `client_api_schema::the_checked_in_schema_equals_the_generated_one` with `api-types.sh --check` (the `ProjectPatch.jira` doc comment is in the schema): regenerated (983e98cf2), schema test and `--check` then green, client tsc clean. `scripts/tests/*.test.sh` green but container-runtime and local-stack-kind (container tooling) and autopilot.test.sh, green when rerun alone. Client jest `projectSettings.test.tsx` 7 passed, tsc and eslint clean. No green full gate recorded a tree: CI validates.
 
+- M9 (unit 2, 2026-12-08): reviews A and B not run: this cloud unit has no Agent tool. Snapshot for round 1: `git diff 20aa3ce81..HEAD` (M9 commits 7feb3f698, 8f49aaeeb, f1fd0170f and the gate fix). The orchestrator must dispatch both (A code-review high, B conformance). Gate: `scripts/gate.sh` stops at `cargo nextest` (not installed), so `cargo test --workspace --no-fail-fast` ran by hand: fmt and clippy `-D warnings` (workspace, all targets) green; the first full run caught a regression of mine (a refused worktree create waited 60 s for a restart: `ws_projects` x2, `ws_worktree_token::without_a_token...`), fixed by retrying only when the link was cut (`link_was_cut`), then `--test orchestrator` 465 passed, core lib 2561 passed, client jest settings and i18n 266 passed, protocol 299, tsc and eslint clean, `api-types.sh --check` current. Failing only in this root container (not touched by the branch): core `settings_*`, `worktree_leftovers`, `mutation_semantics::worktree_delete_blocked...` (root ignores file permissions) and `session_extras::a_signed_commit...` (no `ssh-keygen`). Kind test `tokens::stateless` and Playwright `settings-interrupted.spec.ts` written, compiled/linted, not run (no cluster, no browser download): CI runs them. Known Chromium flakes: worktree-session.spec.ts:51, stack/structured-default.spec.ts:70.
+
 ## Declined review findings
 
 | Milestone | Review | Finding | Why declined |
@@ -160,17 +162,7 @@ Plan: rounds 1 and 2 done (round 2 CLEAN, table below). Tasks review rounds 1 an
 
 ## Handover
 
-M9 unit 1 (branch claude/project-thread-kyai0o, no PR yet, nothing pushed; previous PR #2266 squash 5208a4b92; branch-start.sh said `PREVIOUS-PR-OPEN: #2266 is UNKNOWN` because gh is refused in cloud, the orchestrator said merged, main already merged in). Cloud: no `mise`, use `scripts/build-lock.sh cargo ...`; log red runs in tdd/cycle-log.md (M9 section).
-
-Done (commits 7feb3f698 and the next): T067 (daemon unit cases in `crates/micold-daemon/src/stateless.rs`, `tests/stateless_order.rs` incl. local-mode regression) and the daemon half of T070: `stateless::{due, retire, retire_if_due}`, startup check in `server.rs` (config peeked with `config_watch::peek_startup_file`, `orchestrator_link::orchestrated`), confirmation hook in the `MigrationConfirmed` arm (`DaemonState::go_stateless`, `Catalog::stop_persisting`), `DaemonState::adopt_ordered_project` called from `work_orders::accept` (a stateless daemon adopts a git repo an order names). Also `orchestrator/task_book.rs` (pure `TaskBook`: begin/running/end/observe_boot/interrupted/restart/resend, 4 unit tests, red then green) — NOT yet wired.
-
-Next (in order):
-1. Wire `TaskBook` into `Directory` (`orchestrator/directory.rs`, field beside `handovers`): `begin` + `running` in `hold_location` (success) and in `worktree()`/session-order paths around the `WorkOrder` send, `end` where `end_task` is called (also `handovers.forget_task` for a location's note when its task ends: closes the M6 follow-up "forget on session end"). In `orchestrator/link.rs::steady` (after `hub.link_up`) call `observe_boot(daemon, announcement.boot_id)`; for the returned interrupted rows call `handovers.forget_task` (daemon holds nothing; closes M6 follow-up 1). `Shared` must reach the book (add an accessor like `handovers`/`tokens`).
-2. T068 red tests (orchestrator integration, `tests/orchestrator/`, in-process `ws_*` style like `ws_worktree_token.rs`): (a) a worktree order whose link is cut mid-order and returns with a new boot_id is re-sent once with a fresh token (retry loop in `Directory::worktree` bounded ~60 s waiting for the daemon online; `TaskBook::resend`) and succeeds; (b) a location task held, daemon returns with a new boot_id: the task is listed interrupted and no `TokenUpdate` names it; (c) `restart_task` re-sends a location order with a fresh token (row pending again, then running).
-3. Client API (T068/T071): requests `list_interrupted_tasks` (read; rows {daemon, task, project, dir}) and `restart_task {daemon, task}` (write, `may_drive`): touch `micold-core/src/client_api/{messages,classify}.rs`, `orchestrator/ws.rs`, `Directory` trait impls (see `dismiss_env_notice` for every touch point incl. `packages/protocol/src/generated/client-api.ts`, `RealOrchestratorApi.ts`, contracts/client-api.md), `schema_hash` test.
-4. T069/T071: red jest then client Restart action (en and pl keys) in `apps/client` (where daemons rows / sessions list live; a banner of interrupted tasks with a Restart button is enough), T072 user guide `daemon-configuration.md` (stateless daemon, restart behaviour), T073 e2e (`crates/micold-e2e/tests/tokens/`, kind via `scripts/e2e-kind.sh tokens`: kill the daemon mid-task, both paths; no `projects.json` in the data dir; cloud may not run kind, then say so and keep an in-process equivalent) and a Playwright spec for Restart.
-5. Then verify.md, review A (high) and B, full gate (`scripts/gate.sh`; cargo-nextest may be missing: fall back to `cargo test --workspace`, record it), pr.md: draft PR titled `#2126: <issue #2126 title> — M9 stateless daemon`, body per the prompt (attribution comment first, ends with the 🤖 line and session URL), assign jaroslawherod. Known flakes: worktree-session.spec.ts:51, stack/structured-default.spec.ts:70.
-Drift to record in drift-M9.md: TaskBook is in memory (data-model's `tasks` table not built: a restarted orchestrator sees no earlier boot_id, so a row would never be compared); Restart re-sends the location order with a fresh token and tells the user to start the session again (a stateless daemon keeps no session record to resume); the per-project state files `projects/*.json` are deleted with `projects.json` and `settings.json`.
+None.
 
 ## Follow-ups not done
 

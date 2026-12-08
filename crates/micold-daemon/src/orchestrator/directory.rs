@@ -3172,7 +3172,8 @@ impl InProcess {
                 }
             };
             let created = Self::operation(&mut conversation, &create, WORKTREE_DEADLINE).await;
-            let Some(asked) = task.as_ref().filter(|_| created.is_err() && sent == 0) else {
+            let cut = created.as_ref().is_err_and(link_was_cut);
+            let Some(asked) = task.as_ref().filter(|_| cut && sent == 0) else {
                 break created;
             };
             // #2126 M9 (FR-023): the link was cut before the daemon answered. The order is
@@ -4226,6 +4227,13 @@ fn terminal() -> ApiError {
         ErrorCode::TerminalNotSupported,
         "a terminal session has no structured content; open_terminal streams its output",
     )
+}
+
+/// Whether `error` says the link to the daemon ended before it answered (offline, or ended with
+/// `DaemonOffline`), not that the daemon refused: a refusal carries a `reason`.
+fn link_was_cut(error: &ApiError) -> bool {
+    error.code == ErrorCode::DaemonUnreachable
+        || (error.reason.is_none() && error.message.contains("DaemonOffline"))
 }
 
 /// Why a daemon gave nothing, as the client sees it.
