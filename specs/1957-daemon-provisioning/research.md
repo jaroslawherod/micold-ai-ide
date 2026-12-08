@@ -181,8 +181,8 @@ first test rather than assuming.
 
 - **Chosen**: stop ends the daemon process (container stop, `kill` of the recorded pid over ssh, pod delete
   with PVC kept) and keeps worktrees (FR-020). Remove runs per kind: container remove plus its volume; SSH host
-  removes the build, state dir and the key line it installed in `authorized_keys` (identified by a marker
-  comment) and tells the owner to revoke a hand-authorized key; pod deletes pod, PVC and secrets labeled with
+  removes the build and state dir and tells the owner to revoke the hand-authorized public key (the
+  orchestrator installs no key); pod deletes pod, PVC and secrets labeled with
   the daemon (`kube/names.rs is_ours`, UID preconditions as `kube/lifecycle.rs`). The registry record is always
   removed and the certificate revoked through `EnrollmentService::revoke_daemon`; unreachable targets produce a
   named `Leftovers` list in the reply and the audit detail (FR-021).

@@ -256,7 +256,7 @@ the lifecycle actions appear only on the provisioned one.
 
 - **FR-020**: Stop of a container, SSH-host or pod daemon MUST end its running daemon process (or
   pod) and keep its stored worktrees. Remove of an SSH-host daemon MUST delete the daemon build, its
-  state and the key line it installed on the host: the owner authorizes the public key by hand (FR-013), so the orchestrator installs no key and removes none, and Remove tells the owner to revoke the public key on the host, and leave the host's own files
+  state; the owner authorizes the public key by hand (FR-013), so the orchestrator installs no key and removes none, and Remove tells the owner to revoke the public key on the host; it leaves the host's own files
   and user alone. Remove of any kind MUST delete the target resources the orchestrator created, revoke the
   daemon's certificate and delete its registry record.
 - **FR-021**: Remove MUST succeed in the registry even when the target is unreachable, and then list
