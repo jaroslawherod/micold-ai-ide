@@ -28,6 +28,7 @@ import {
   type InviteCreated,
   type InviteRequest,
   type UserRole,
+  type UserSummary,
   type EnrollmentTokenState,
   type DaemonSettings,
   type DaemonStartup,
@@ -533,6 +534,23 @@ export class RealOrchestratorApi implements OrchestratorApi {
   async revokeEnrollmentToken(tokenId: string): Promise<void> {
     const reply = await this.request({ type: "revoke_enrollment_token", token_id: tokenId });
     if (reply.type !== "ok") throw new ApiError("internal");
+  }
+
+  async listUsers(): Promise<UserSummary[]> {
+    const reply = await this.request({ type: "list_users" });
+    if (reply.type !== "users") throw new ApiError("internal");
+    return reply.rows.map((u) => ({
+      id: u.id,
+      name: u.name,
+      role: u.role,
+      createdAt: u.created_at,
+      identities: u.identities.map((i) => ({
+        provider: i.provider,
+        ...(i.email != null ? { email: i.email } : {}),
+        verified: i.verified,
+        ...(i.subject != null ? { subject: i.subject } : {}),
+      })),
+    }));
   }
 
   async createInvite(request: InviteRequest): Promise<InviteCreated> {

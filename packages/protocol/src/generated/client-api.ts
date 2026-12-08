@@ -74,6 +74,9 @@ export type ClientRequest1 =
       type: "revoke_daemon";
     }
   | {
+      type: "list_users";
+    }
+  | {
       /**
        * The email the invite is addressed to; the provider must verify an equal one.
        */
@@ -1327,6 +1330,13 @@ export type ServerMessage1 =
        */
       tokens: EnrollmentTokenRow[];
       type: "enrollment_tokens";
+    }
+  | {
+      /**
+       * The users.
+       */
+      rows: UserRow[];
+      type: "users";
     }
   | (CreatedInvite & {
       type: "invite_created";
@@ -2604,6 +2614,53 @@ export interface EnrollmentTokenRow {
    * The daemon that redeemed it.
    */
   used_by_daemon?: string | null;
+}
+/**
+ * An active user as the owner's users screen lists them (#1953, FR-001). Never a secret.
+ */
+export interface UserRow {
+  /**
+   * Unix seconds.
+   */
+  created_at: number;
+  /**
+   * The user's id.
+   */
+  id: string;
+  /**
+   * The sign-in identities linked to the user.
+   */
+  identities: IdentityRow[];
+  /**
+   * The name shown in lists.
+   */
+  name: string;
+  /**
+   * What the user may do.
+   */
+  role: UserRole;
+}
+/**
+ * One linked sign-in identity (#1953, FR-001).
+ */
+export interface IdentityRow {
+  /**
+   * The email the provider reported, when it did.
+   */
+  email?: string | null;
+  /**
+   * `github` or `google`.
+   */
+  provider: string;
+  /**
+   * The provider's id for the person: set only on the asking user's own identities, where
+   * unlinking one needs it.
+   */
+  subject?: string | null;
+  /**
+   * Whether the provider verified that email.
+   */
+  verified: boolean;
 }
 /**
  * A created invite: the token appears here and nowhere else (#1733, FR-012). Its `Debug` hides

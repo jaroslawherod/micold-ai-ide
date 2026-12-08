@@ -72,6 +72,9 @@ pub enum RequestBody {
         /// Why, kept in the audit trail.
         reason: String,
     },
+    /// Every active user with their linked identities; answered `users` (#1953, FR-001). Owner
+    /// only.
+    ListUsers,
     /// Create an invite; answered `invite_created`, the only reply that carries its token
     /// (#1733, FR-012). Owner only.
     InviteCreate {
@@ -1570,6 +1573,7 @@ impl RequestBody {
             | Self::ListEnrollmentTokens
             | Self::RevokeEnrollmentToken { .. }
             | Self::RevokeDaemon { .. }
+            | Self::ListUsers
             | Self::InviteCreate { .. }
             | Self::UserSetRole { .. }
             | Self::UserRemove { .. }
@@ -1680,6 +1684,11 @@ pub enum ServerBody {
     EnrollmentTokens {
         /// The tokens.
         tokens: Vec<EnrollmentTokenRow>,
+    },
+    /// The answer to `list_users`: active users by id (#1953, FR-001).
+    Users {
+        /// The users.
+        rows: Vec<UserRow>,
     },
     /// The answer to `invite_create`: the token, once (#1733, FR-012).
     InviteCreated(CreatedInvite),
@@ -2378,6 +2387,37 @@ pub enum UserRole {
     Viewer,
 }
 
+/// An active user as the owner's users screen lists them (#1953, FR-001). Never a secret.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct UserRow {
+    /// The user's id.
+    pub id: String,
+    /// The name shown in lists.
+    pub name: String,
+    /// What the user may do.
+    pub role: UserRole,
+    /// Unix seconds.
+    pub created_at: u64,
+    /// The sign-in identities linked to the user.
+    pub identities: Vec<IdentityRow>,
+}
+
+/// One linked sign-in identity (#1953, FR-001).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct IdentityRow {
+    /// `github` or `google`.
+    pub provider: String,
+    /// The email the provider reported, when it did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub email: Option<String>,
+    /// Whether the provider verified that email.
+    pub verified: bool,
+    /// The provider's id for the person: set only on the asking user's own identities, where
+    /// unlinking one needs it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subject: Option<String>,
+}
+
 /// A created invite: the token appears here and nowhere else (#1733, FR-012). Its `Debug` hides
 /// the secret.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -2947,6 +2987,28 @@ mod tests {
     fn round_trips_server(value: Value) {
         let msg: ServerMessage = serde_json::from_value(value.clone()).expect("a server message");
         assert_eq!(serde_json::to_value(&msg).unwrap(), value);
+    }
+
+    #[test]
+    fn list_users_and_its_rows_round_trip() {
+        assert_eq!(
+            request(r#"{"id":3,"type":"list_users"}"#).body,
+            RequestBody::ListUsers
+        );
+        round_trips_server(json!({
+            "id": 3,
+            "type": "users",
+            "rows": [{
+                "id": "u1",
+                "name": "Ann",
+                "role": "owner",
+                "created_at": 7,
+                "identities": [
+                    {"provider": "github", "email": "a@x.test", "verified": true, "subject": "42"},
+                    {"provider": "google", "verified": false}
+                ]
+            }]
+        }));
     }
 
     #[test]

@@ -33,6 +33,7 @@ function stubApi(): Api {
     createEnrollmentToken: () => Promise.reject(new ApiError("unavailable")),
     listEnrollmentTokens: async () => [],
     revokeEnrollmentToken: async () => undefined,
+    listUsers: async () => [],
     createInvite: () => Promise.reject(new ApiError("unavailable")),
     setUserRole: async () => undefined,
     removeUser: async () => undefined,

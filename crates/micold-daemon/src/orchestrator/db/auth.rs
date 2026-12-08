@@ -163,6 +163,18 @@ fn user_of(row: &AnyRow) -> Result<User, Fail> {
     })
 }
 
+fn identity_of(row: &AnyRow) -> Result<Identity, Fail> {
+    let stored = text(row, "provider")?;
+    Ok(Identity {
+        provider: Provider::parse(&stored)
+            .ok_or_else(|| Fail::Corrupt(format!("provider {stored:?}")))?,
+        subject: text(row, "subject")?,
+        user: user_id(&text(row, "user_id")?)?,
+        email: opt_text(row, "email")?,
+        email_verified: row.try_get::<i64, _>("email_verified").map_err(corrupt)? != 0,
+    })
+}
+
 fn invite_of(row: &AnyRow) -> Result<Invite, Fail> {
     Ok(Invite {
         id: text(row, "id")?,
@@ -612,6 +624,21 @@ impl AuthStore for SqlAuthStore {
                 return refuse("the identity is linked to another user");
             }
             Ok(Ok(()))
+        })
+    }
+
+    fn identities(&self) -> Result<Vec<Identity>, StoreError> {
+        self.run(async {
+            let rows = sqlx::query(
+                "SELECT i.provider, i.subject, i.user_id, i.email, i.email_verified \
+                 FROM identities i JOIN users u ON u.tenant_id = i.tenant_id AND u.id = i.user_id \
+                 WHERE i.tenant_id = $1 AND u.removed_at IS NULL \
+                 ORDER BY i.user_id, i.provider, i.subject",
+            )
+            .bind(self.t())
+            .fetch_all(self.db.pool())
+            .await?;
+            Ok(rows.iter().map(identity_of).collect())
         })
     }
 
