@@ -124,6 +124,10 @@ pub struct Shared {
     /// The store the notices are kept in until the owner dismisses them (A-F1): a notice is
     /// acknowledged to its daemon only once it is here.
     env_notice_store: std::sync::OnceLock<Arc<tokens::TokenService>>,
+    /// The tokens handed to daemons for work in hand (#2126 M5b, FR-010).
+    handovers: handovers::Handovers,
+    /// The tasks handed to daemons and what a daemon restart did to them (#2126 M9, FR-023).
+    tasks: task_book::TaskBook,
 }
 
 impl Shared {
@@ -138,7 +142,19 @@ impl Shared {
             enrollment: std::sync::OnceLock::new(),
             env_notices: Mutex::default(),
             env_notice_store: std::sync::OnceLock::new(),
+            handovers: handovers::Handovers::default(),
+            tasks: task_book::TaskBook::default(),
         }
+    }
+
+    /// The tokens handed to daemons for work in hand.
+    pub(crate) fn handovers(&self) -> &handovers::Handovers {
+        &self.handovers
+    }
+
+    /// The tasks handed to daemons (#2126 M9).
+    pub(crate) fn tasks(&self) -> &task_book::TaskBook {
+        &self.tasks
     }
 
     /// Keep the notices in `tokens`' store from now on (#2175, FR-046). A second call changes

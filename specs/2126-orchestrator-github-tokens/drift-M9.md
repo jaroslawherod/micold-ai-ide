@@ -1,0 +1,39 @@
+# Drift in M9 (stateless daemon)
+
+## Decisions
+
+- **The `tasks` table of data-model.md is not built.** The `TaskBook` (`orchestrator/task_book.rs`)
+  is in memory and lives in `Shared`, beside the hand-over notes (which moved from `InProcess` to
+  `Shared` so `link.rs` can forget a restarted daemon's notes). A restarted orchestrator has no
+  earlier `boot_id` to compare, so a stored row would never be marked interrupted; the daemon dials
+  again with a new `boot_id` and holds nothing, and the orchestrator holds no tokens either (the
+  hand-over notes are in memory too).
+- **Restart sends the location order again and the user starts the sessions again.** A stateless
+  daemon keeps no session record to resume, and an agent re-run repeats prompts, so Restart only
+  gives the daemon the task and a fresh token. The row keeps the project's identity and path (the
+  daemon forgot its projects with the restart; the order brings the project back through
+  `adopt_ordered_project`).
+- **A worktree order is re-sent by the orchestrator** (`Directory::worktree`): when the answer is
+  lost and the link is cut, it waits up to 60 s for the daemon to dial again with a new `boot_id`
+  (`TaskBook::take_resend`) and sends the same order (same task id) with a fresh token, once.
+  A clone order (`add_url`) is not re-sent: the user adds the URL again (a project that was being
+  cloned is gone with the daemon's catalog).
+- **New requests** `list_interrupted_tasks` (read) and `restart_task {daemon, task}` (write,
+  `may_drive`); replies `interrupted_tasks` and `ok`; `not_found` for a task not interrupted.
+  `InterruptedTask {daemon, task, project, dir}` has no token. No protocol bump (client API only).
+- **Hand-over notes closed**: a location's note is forgotten when its last session ends or its
+  create fails with the location empty (`forget_vacant`), and for every task a restart interrupted
+  (M6 follow-ups "forget on session end" and "a restarted daemon").
+- **Per-project state files**: `projects/*.json` are deleted with `projects.json` and `settings.json`
+  (`stateless::retire`).
+- **T073 on kind covers the running path** (kill the daemon container, list, Restart). The
+  setup-phase path is in-process (`ws_stateless_restart`): a restart in the middle of an order cannot
+  be timed on a cluster with the fake GitHub as it is.
+
+## Files beyond the task lines
+
+`orchestrator/mod.rs` (`Shared::handovers`, `Shared::tasks`), `orchestrator/link.rs`,
+`orchestrator/ws.rs`, `orchestrator/directory.rs`, `client_api/messages.rs`, `client_api/classify.rs`,
+`packages/protocol/src/{api,mock,real}`, `packages/protocol/schema` and `src/generated`,
+`apps/client/src/features/settings/{InterruptedTasks,DaemonSettingsSection}.tsx`, the en/pl
+catalogs, `contracts/client-api.md`, `docs/user-guide/daemon-configuration.md`.

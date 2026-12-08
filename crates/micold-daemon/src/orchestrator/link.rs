@@ -494,6 +494,14 @@ where
     let ping_tx = out_tx.clone();
     // `LinkResume` first, then each held route's replay (#1730, contracts/resume.md).
     let generation = hub.link_up(daemon, out_tx, &announcement.streams);
+    // #2126 M9 (FR-023): a daemon back as another process holds nothing of its earlier tasks;
+    // the tokens noted as handed over for them are not told to it again.
+    let (interrupted, _) = shared
+        .tasks()
+        .observe_boot(daemon.as_str(), announcement.boot_id.as_deref());
+    for row in &interrupted {
+        shared.handovers().forget_task(&row.daemon, &row.task);
+    }
     let _registered = Registered {
         shared,
         daemon,

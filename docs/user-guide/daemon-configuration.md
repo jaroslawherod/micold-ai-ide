@@ -218,9 +218,33 @@ that project and hands it to the daemon, and to no daemon that has no work for t
   [orchestrator mode](orchestrator-mode.md#github-tokens-of-the-orchestrator)). Beside the token file
   the daemon keeps `migration.pending` while the move is under way (a retry reuses its id) and writes
   `migration-1.confirmed` once the orchestrator confirmed; only then is the token file deleted. On a
-  failure both files stay and the move is retried at the next link. `projects.json` is kept.
+  failure both files stay and the move is retried at the next link. `projects.json` is kept until
+  the second step (below) is confirmed too.
 - **Per-daemon token settings** are refused for a daemon that takes work orders; its settings list the
   tokens it holds for work in progress (name, project, task) instead.
+
+### A stateless daemon and what a restart does
+
+Once the orchestrator has confirmed both migration steps (projects with the GitHub token, then the
+Jira and review settings, each recorded in a `migration-N.confirmed` file), a daemon linked to an
+orchestrator keeps nothing of its own: it deletes `projects.json`, the per-project files under
+`projects/` and `settings.json`, and takes its projects and settings from the orchestrator's work
+orders. A daemon with no orchestrator link (local mode) is not stateless and keeps its files. The
+daemon announces a new `boot_id` every time its process starts, which is how the orchestrator knows it
+restarted.
+
+When a stateless daemon restarts (a crash, an upgrade, a killed pod), what it held is gone:
+
+- **Work that was only being set up** (a worktree create or a clone whose order was sent and not
+  answered) is sent again by the orchestrator, once, with a fresh token, when the daemon is back
+  within a minute. You see nothing.
+- **Work that was running** (a location with sessions) is not started again by itself: an agent
+  re-run would repeat prompts and cost money. It appears under the daemon in Settings, Tokens, as
+  *Interrupted work* with a **Restart** button. Restart sends the order again with a fresh token;
+  the sessions themselves are not resumed (the daemon keeps no record of them), so start them again.
+
+The orchestrator keeps this list in memory: if the orchestrator restarts too, the list is empty and
+the daemon holds no tokens until you start a session again.
 
 ### `[ai]` and `[[ai.cli]]`
 

@@ -1,0 +1,163 @@
+//! #2126 M9 T068 (US7, FR-023): the orchestrator knows what a restart of a stateless daemon took
+//! with it. A daemon that links again announcing another `boot_id` holds nothing of its earlier
+//! tasks: an order cut mid-way is sent again with a fresh token (it is idempotent), a task that
+//! was running is listed as interrupted and its token is not sent again until the user restarts
+//! it, which hands a fresh token to the daemon.
+// unix-only: the fixtures run `git`, task sockets and the POSIX stand-in CLI.
+#![cfg(unix)]
+
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use micold_core::work_order::TaskId;
+use micold_daemon::task_tokens::Answer;
+use serde_json::{json, Value};
+
+use crate::linked_daemon::Daemon;
+use crate::structured::fake_stream_cli;
+use crate::ws_clone_token::{add_org_token, daemon, stand, ORG_TOKEN};
+use crate::ws_support::{fast, Api, Ws};
+
+const REPLACED_ORG_TOKEN: &str = "fake-good-replacement-for-the-org";
+
+async fn project(ws: &mut Ws) -> String {
+    let reply = ws.ask(json!({"id":1,"type":"subscribe"})).await;
+    reply["snapshot"]["projects"]
+        .as_array()
+        .expect("projects")
+        .iter()
+        .find(|p| p["daemon_id"] == "d1")
+        .and_then(|p| p["id"].as_str())
+        .unwrap_or_else(|| panic!("no project: {reply}"))
+        .to_owned()
+}
+
+/// Daemon `d1` restarted: its link dropped as a crash does and dialled again with `boot`.
+async fn restart(api: &Api, d: &Daemon, boot: &'static str) -> Daemon {
+    d.drop_link();
+    let again = Daemon::link_announcing(&api.orchestrator, "d1", Arc::clone(&d.state), |a| {
+        a.boot_id = Some(boot.to_owned());
+    });
+    again.listed_online(&api.orchestrator).await;
+    again
+}
+
+fn served(d: &Daemon, project: &str) -> Option<String> {
+    match d.state.task_tokens().answer_at(
+        &TaskId::for_location(&format!("{project}#")),
+        Instant::now(),
+    ) {
+        Answer::Token(value) => Some(value.expose().to_owned()),
+        Answer::Denied(_) => None,
+    }
+}
+
+async fn interrupted(ws: &mut Ws, id: u64) -> Vec<Value> {
+    let reply = ws
+        .ask(json!({"id":id,"type":"list_interrupted_tasks"}))
+        .await;
+    assert_eq!(reply["type"], "interrupted_tasks", "{reply}");
+    reply["tasks"].as_array().expect("tasks").clone()
+}
+
+/// A running location task is listed interrupted after the daemon restarts; the token is not
+/// sent to the restarted daemon again; Restart hands it a fresh one.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_running_task_is_interrupted_by_a_restart_and_restarted_with_a_fresh_token() {
+    fake_stream_cli();
+    let s = stand();
+    crate::mcp::git(
+        s.home.path(),
+        &[
+            "remote",
+            "add",
+            "origin",
+            "https://github.com/max-speed/max-speed.git",
+        ],
+    );
+    let api = Api::start_with_tokens(fast(), |_, _| {}).await;
+    let d = daemon(&api, &s, false).await;
+    let mut ws = api.client().await;
+    let one = project(&mut ws).await;
+    let org = add_org_token(&mut ws, "org", ORG_TOKEN).await;
+    let made = ws
+        .ask(
+            json!({"id":4,"type":"create_session","daemon":"d1","project":one,
+            "location":format!("{one}#"),"kind":"terminal"}),
+        )
+        .await;
+    assert_eq!(made["type"], "session_created", "{made}");
+    assert_eq!(served(&d, &one).as_deref(), Some(ORG_TOKEN));
+    assert!(interrupted(&mut ws, 5).await.is_empty(), "nothing yet");
+
+    let d = restart(&api, &d, "boot-2").await;
+    let listed = interrupted(&mut ws, 6).await;
+    assert_eq!(listed.len(), 1, "{listed:?}");
+    assert_eq!(listed[0]["daemon"], "d1");
+    assert_eq!(listed[0]["project"], one);
+    let task = listed[0]["task"].as_str().expect("task").to_owned();
+
+    // The interrupted task gets no `TokenUpdate`: the daemon holds nothing for it.
+    let replaced = ws
+        .ask(json!({"id":7,"type":"replace_github_token","token":org,
+            "value":REPLACED_ORG_TOKEN,"owner":"max-speed"}))
+        .await;
+    assert_eq!(replaced["type"], "github_token_list", "{replaced}");
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(served(&d, &one).as_deref(), Some(ORG_TOKEN));
+
+    let restarted = ws
+        .ask(json!({"id":8,"type":"restart_task","daemon":"d1","task":task}))
+        .await;
+    assert_eq!(restarted["type"], "ok", "{restarted}");
+    assert_eq!(served(&d, &one).as_deref(), Some(REPLACED_ORG_TOKEN));
+    assert!(interrupted(&mut ws, 9).await.is_empty(), "restarted once");
+    let again = ws
+        .ask(json!({"id":10,"type":"restart_task","daemon":"d1","task":task}))
+        .await;
+    assert_eq!(again["type"], "error", "a second click is refused: {again}");
+}
+
+/// A worktree order whose link is cut before the daemon answers is sent again, with a fresh
+/// token, once the daemon is back with another `boot_id`.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worktree_order_cut_by_a_restart_is_sent_again() {
+    let s = stand();
+    let api = Api::start_with_tokens(fast(), |_, _| {}).await;
+    let d = daemon(&api, &s, false).await;
+    let mut ws = api.client().await;
+    let one = project(&mut ws).await;
+    add_org_token(&mut ws, "org", ORG_TOKEN).await;
+
+    // The daemon is busy with the order, then dies: the first `git worktree add` stalls in a hook
+    // and fails, as a process killed mid-way leaves nothing made; the second one goes through.
+    let hook = s.home.path().join(".git/hooks/reference-transaction");
+    let marker = s.root.path().join("first-try");
+    std::fs::write(
+        &hook,
+        format!(
+            "#!/bin/sh\nif [ \"$1\" = prepared ] && [ ! -e '{m}' ]; then touch '{m}'; sleep 2; exit 1; fi\n",
+            m = marker.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&hook, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let asking = tokio::spawn(async move {
+        ws.ask(
+            json!({"id":2,"type":"create_worktree","daemon":"d1","project":one,
+            "branch":"fix-1","from":"new"}),
+        )
+        .await
+    });
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    assert!(marker.exists(), "the order reached the daemon");
+    d.drop_link();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let again = Daemon::link_announcing(&api.orchestrator, "d1", Arc::clone(&d.state), |a| {
+        a.boot_id = Some("boot-2".to_owned());
+    });
+    again.listed_online(&api.orchestrator).await;
+    let made = asking.await.unwrap();
+    assert_eq!(made["type"], "worktree_created", "{made}");
+    assert!(s.home.path().join(".claude/worktrees/fix-1/.git").exists());
+}

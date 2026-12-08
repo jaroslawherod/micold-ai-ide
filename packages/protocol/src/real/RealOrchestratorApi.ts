@@ -37,6 +37,7 @@ import {
   type StartupRun,
   type GithubTokensState,
   type HeldTokenEntry,
+  type InterruptedTaskEntry,
   type GithubTokenEntry,
   type UpstreamAuth,
   type UpstreamEntry,
@@ -803,6 +804,17 @@ export class RealOrchestratorApi implements OrchestratorApi {
     const reply = await this.request({ type: "get_held_tokens", daemon });
     if (reply.type !== "held_tokens") throw new ApiError("internal");
     return reply.tokens.map(({ name, project, task }) => ({ name, project, task }));
+  }
+
+  async listInterruptedTasks(): Promise<InterruptedTaskEntry[]> {
+    const reply = await this.request({ type: "list_interrupted_tasks" });
+    if (reply.type !== "interrupted_tasks") throw new ApiError("internal");
+    return reply.tasks.map(({ daemon, task, project, dir }) => ({ daemon: daemonId(daemon), task, project, dir }));
+  }
+
+  async restartTask(daemon: DaemonId, task: string): Promise<void> {
+    const reply = await this.request({ type: "restart_task", daemon, task });
+    if (reply.type !== "ok") throw new ApiError("internal");
   }
 
   async listGithubTokens(): Promise<GithubTokenEntry[]> {

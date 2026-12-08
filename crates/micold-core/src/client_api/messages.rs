@@ -562,6 +562,18 @@ pub enum RequestBody {
         /// The daemon's id.
         daemon: String,
     },
+    /// The tasks a restart of their daemon interrupted, which a stateless daemon cannot resume
+    /// (#2126 M9, FR-023); answered `interrupted_tasks`.
+    ListInterruptedTasks,
+    /// Restart an interrupted task: the orchestrator sends the daemon the task's order again with
+    /// a fresh token (#2126 M9, FR-023); answered `ok`, refused `not_found` for a task that is not
+    /// interrupted (a second click).
+    RestartTask {
+        /// The daemon's id.
+        daemon: String,
+        /// The task's id.
+        task: String,
+    },
     /// Turn the daemon's "GitHub tokens" opt-in on or off; answered `github_tokens` (#2061 M5d2).
     SetGithubTokens {
         /// The daemon's id.
@@ -1464,6 +1476,7 @@ impl RequestBody {
             | Self::SetJiraToken { daemon, .. }
             | Self::GetGithubTokens { daemon }
             | Self::GetHeldTokens { daemon }
+            | Self::RestartTask { daemon, .. }
             | Self::SetGithubTokens { daemon, .. }
             | Self::SetGithubToken { daemon, .. }
             | Self::GetLabelMapping { daemon }
@@ -1486,6 +1499,7 @@ impl RequestBody {
             | Self::RemoveGithubToken { .. }
             | Self::MapProjectToken { .. }
             | Self::ListProjectRegistry
+            | Self::ListInterruptedTasks
             | Self::UpdateProject { .. }
             | Self::CreateEnrollmentToken { .. }
             | Self::ListEnrollmentTokens
@@ -1927,6 +1941,11 @@ pub enum ServerBody {
         /// The credentials.
         upstreams: Vec<UpstreamCredentialRow>,
     },
+    /// The tasks a restart of their daemon interrupted (#2126 M9, FR-023), in daemon and task order.
+    InterruptedTasks {
+        /// The tasks.
+        tasks: Vec<InterruptedTask>,
+    },
     /// The orchestrator's project registry, in identity order (#2126 M4, FR-023).
     ProjectRegistry {
         /// The projects.
@@ -2110,6 +2129,19 @@ pub struct GithubTokenRow {
     pub saved: bool,
     /// The identities of the projects mapped to it.
     pub mapped_projects: Vec<String>,
+}
+
+/// A task its daemon's restart interrupted (#2126 M9, FR-023): ids and names, never a token.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct InterruptedTask {
+    /// The daemon that held it.
+    pub daemon: String,
+    /// The task's id.
+    pub task: String,
+    /// The project's id.
+    pub project: String,
+    /// The location's directory, empty for the project's own checkout.
+    pub dir: String,
 }
 
 /// One project of the orchestrator's registry as a client sees it (#2126 M4, FR-023).

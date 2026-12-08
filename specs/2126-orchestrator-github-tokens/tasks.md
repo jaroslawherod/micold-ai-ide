@@ -122,13 +122,13 @@ Migration is two steps, so no milestone deletes what a later one still needs: st
 
 ### M9 daemon stateless outside local mode (US8, FR-023, SC-011)
 
-- [ ] T067 [US8] Red: a stateless daemon with step 2 recorded confirmed deletes `projects.json` and per-project settings, none remain (SC-011); a daemon that confirmed step 2 under M8 (persisted, still holding the files) and is then upgraded to M9 deletes them at startup; a daemon that is not yet stateless keeps them after confirmation; local mode regression test keeps the daemon's own files, token file and `gh` (Constitution IV)
-- [ ] T068 [US8] Red: restart mid-task: setup phase re-sent automatically with a fresh token, running session becomes `interrupted` with a Restart action (D10)
-- [ ] T069 [US8] Red jest in `apps/client`: Restart action on an interrupted session, en and pl keys exist
-- [ ] T070 [US8] Implement the stateless daemon (`catalog.rs`, `settings.rs`, `orchestrator_link/`, deletion of `projects.json` and settings when step 2 is recorded confirmed and the daemon is stateless, checked at startup and on confirmation) and the order state machine with `boot_id` in `orchestrator/projects.rs`
-- [ ] T071 [US8] Client Restart action for interrupted sessions, en and pl
-- [ ] T072 [US8] User guide: stateless daemon and restart behaviour (`daemon-configuration.md`)
-- [ ] T073 [US8] e2e (integration): kill the daemon mid-task, both paths
+- [x] T067 [US8] Red: a stateless daemon with step 2 recorded confirmed deletes `projects.json` and per-project settings, none remain (SC-011); a daemon that confirmed step 2 under M8 (persisted, still holding the files) and is then upgraded to M9 deletes them at startup; a daemon that is not yet stateless keeps them after confirmation; local mode regression test keeps the daemon's own files, token file and `gh` (Constitution IV)
+- [x] T068 [US8] Red: restart mid-task: setup phase re-sent automatically with a fresh token, running session becomes `interrupted` with a Restart action (D10)
+- [x] T069 [US8] Red jest in `apps/client`: Restart action on an interrupted session, en and pl keys exist
+- [x] T070 [US8] Implement the stateless daemon (`catalog.rs`, `settings.rs`, `orchestrator_link/`, deletion of `projects.json` and settings when step 2 is recorded confirmed and the daemon is stateless, checked at startup and on confirmation) and the order state machine with `boot_id` in `orchestrator/projects.rs`
+- [x] T071 [US8] Client Restart action for interrupted sessions, en and pl
+- [x] T072 [US8] User guide: stateless daemon and restart behaviour (`daemon-configuration.md`)
+- [x] T073 [US8] e2e (integration): kill the daemon mid-task, both paths
 
 ### M10 final e2e and release-image smoke test
 

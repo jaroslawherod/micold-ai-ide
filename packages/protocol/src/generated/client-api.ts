@@ -794,6 +794,20 @@ export type ClientRequest1 =
       type: "get_held_tokens";
     }
   | {
+      type: "list_interrupted_tasks";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
+       * The task's id.
+       */
+      task: string;
+      type: "restart_task";
+    }
+  | {
       /**
        * The daemon's id.
        */
@@ -1773,6 +1787,13 @@ export type ServerMessage1 =
        * The credentials.
        */
       upstreams: UpstreamCredentialRow[];
+    }
+  | {
+      /**
+       * The tasks.
+       */
+      tasks: InterruptedTask[];
+      type: "interrupted_tasks";
     }
   | {
       /**
@@ -3418,6 +3439,27 @@ export interface UpstreamCredentialRow {
    * The upstream's base URL.
    */
   url: string;
+}
+/**
+ * A task its daemon's restart interrupted (#2126 M9, FR-023): ids and names, never a token.
+ */
+export interface InterruptedTask {
+  /**
+   * The daemon that held it.
+   */
+  daemon: string;
+  /**
+   * The location's directory, empty for the project's own checkout.
+   */
+  dir: string;
+  /**
+   * The project's id.
+   */
+  project: string;
+  /**
+   * The task's id.
+   */
+  task: string;
 }
 /**
  * One project of the orchestrator's registry as a client sees it (#2126 M4, FR-023).

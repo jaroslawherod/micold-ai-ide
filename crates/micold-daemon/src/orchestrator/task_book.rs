@@ -12,8 +12,10 @@
 //! earlier `boot_id` to compare, so it sees no change and keeps no stale row.
 
 use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
+use micold_core::project_identity::ProjectIdentity;
 use micold_core::work_order::TaskId;
 
 /// Where a task stands.
@@ -36,10 +38,17 @@ pub struct TaskRow {
     pub task: TaskId,
     /// The project's id on the wire.
     pub project: String,
+    /// The project's identity, to build its order again.
+    pub identity: ProjectIdentity,
+    /// The project's path on the daemon, which a stateless daemon forgot with its restart.
+    pub path: PathBuf,
     /// The location's directory (empty for the project's own checkout).
     pub dir: String,
     /// Where it stands.
     pub state: TaskState,
+    /// The daemon restarted while the order was pending: it is to be sent again, once
+    /// ([`TaskBook::take_resend`]).
+    pub restarted: bool,
 }
 
 #[derive(Default)]
@@ -62,15 +71,26 @@ impl TaskBook {
     }
 
     /// An order for `task` was sent to `daemon`.
-    pub fn begin(&self, daemon: &str, task: &TaskId, project: &str, dir: &str) {
+    pub fn begin(
+        &self,
+        daemon: &str,
+        task: &TaskId,
+        project: &str,
+        identity: &ProjectIdentity,
+        path: &Path,
+        dir: &str,
+    ) {
         self.lock().rows.insert(
             key(daemon, task),
             TaskRow {
                 daemon: daemon.to_owned(),
                 task: task.clone(),
                 project: project.to_owned(),
+                identity: identity.clone(),
+                path: path.to_path_buf(),
                 dir: dir.to_owned(),
                 state: TaskState::Pending,
+                restarted: false,
             },
         );
     }
@@ -111,7 +131,10 @@ impl TaskBook {
                     row.state = TaskState::Interrupted;
                     interrupted.push(row.clone());
                 }
-                TaskState::Pending => resend.push(row.clone()),
+                TaskState::Pending => {
+                    row.restarted = true;
+                    resend.push(row.clone());
+                }
                 TaskState::Interrupted => {}
             }
         }
@@ -139,6 +162,23 @@ impl TaskBook {
         })
     }
 
+    /// Whether `task`'s pending order was cut by a restart of `daemon` and is to be sent again;
+    /// true once per restart.
+    pub fn take_resend(&self, daemon: &str, task: &TaskId) -> bool {
+        self.lock()
+            .rows
+            .get_mut(&key(daemon, task))
+            .is_some_and(|row| std::mem::take(&mut row.restarted))
+    }
+
+    /// A restart of `task` failed before the daemon held it: it is interrupted again, so the user
+    /// can try once more.
+    pub fn interrupted_again(&self, daemon: &str, task: &TaskId) {
+        if let Some(row) = self.lock().rows.get_mut(&key(daemon, task)) {
+            row.state = TaskState::Interrupted;
+        }
+    }
+
     /// Setup-phase rows of `daemon` still pending, for a re-send after a restart.
     pub fn resend(&self, daemon: &str) -> Vec<TaskRow> {
         self.lock()
@@ -162,14 +202,25 @@ mod tests {
         TaskId::for_location(n)
     }
 
+    fn begin(book: &TaskBook, daemon: &str, name: &str, project: &str, dir: &str) {
+        book.begin(
+            daemon,
+            &task(name),
+            project,
+            &ProjectIdentity::default(),
+            Path::new("/p"),
+            dir,
+        );
+    }
+
     #[test]
     fn a_changed_boot_id_interrupts_running_tasks_and_hands_back_the_pending_ones() {
         let book = TaskBook::default();
         assert_eq!(book.observe_boot("d1", Some("boot-1")), (vec![], vec![]));
-        book.begin("d1", &task("a"), "d1:p", "w1");
+        begin(&book, "d1", "a", "d1:p", "w1");
         book.running("d1", &task("a"));
-        book.begin("d1", &task("b"), "d1:p", "w2");
-        book.begin("d2", &task("c"), "d2:p", "w3");
+        begin(&book, "d1", "b", "d1:p", "w2");
+        begin(&book, "d2", "c", "d2:p", "w3");
         book.running("d2", &task("c"));
         let (interrupted, resend) = book.observe_boot("d1", Some("boot-2"));
         assert_eq!(interrupted.len(), 1);
@@ -189,7 +240,7 @@ mod tests {
     fn the_same_boot_id_and_an_older_daemon_change_nothing() {
         let book = TaskBook::default();
         book.observe_boot("d1", Some("boot-1"));
-        book.begin("d1", &task("a"), "d1:p", "w1");
+        begin(&book, "d1", "a", "d1:p", "w1");
         book.running("d1", &task("a"));
         assert_eq!(book.observe_boot("d1", Some("boot-1")), (vec![], vec![]));
         assert_eq!(book.observe_boot("d1", None), (vec![], vec![]));
@@ -200,7 +251,7 @@ mod tests {
     fn a_restart_makes_a_task_pending_once() {
         let book = TaskBook::default();
         book.observe_boot("d1", Some("boot-1"));
-        book.begin("d1", &task("a"), "d1:p", "w1");
+        begin(&book, "d1", "a", "d1:p", "w1");
         book.running("d1", &task("a"));
         book.observe_boot("d1", Some("boot-2"));
         let row = book.restart("d1", &task("a")).expect("interrupted");
@@ -213,10 +264,31 @@ mod tests {
     }
 
     #[test]
+    fn a_pending_order_cut_by_a_restart_is_sent_again_once() {
+        let book = TaskBook::default();
+        book.observe_boot("d1", Some("boot-1"));
+        begin(&book, "d1", "a", "d1:p", "w1");
+        assert!(!book.take_resend("d1", &task("a")), "no restart yet");
+        book.observe_boot("d1", Some("boot-2"));
+        assert!(book.take_resend("d1", &task("a")));
+        assert!(!book.take_resend("d1", &task("a")), "once per restart");
+        book.restart("d1", &task("zz"));
+        book.running("d1", &task("a"));
+        book.observe_boot("d1", Some("boot-3"));
+        book.restart("d1", &task("a"));
+        book.interrupted_again("d1", &task("a"));
+        assert_eq!(
+            book.interrupted(None).len(),
+            1,
+            "a failed restart can be tried again"
+        );
+    }
+
+    #[test]
     fn an_ended_task_is_not_interrupted_by_a_restart() {
         let book = TaskBook::default();
         book.observe_boot("d1", Some("boot-1"));
-        book.begin("d1", &task("a"), "d1:p", "w1");
+        begin(&book, "d1", "a", "d1:p", "w1");
         book.running("d1", &task("a"));
         book.end("d1", &task("a"));
         assert_eq!(book.observe_boot("d1", Some("boot-2")), (vec![], vec![]));

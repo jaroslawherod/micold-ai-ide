@@ -1111,6 +1111,20 @@ impl Connection {
                 )
                 .await?
             }
+            RequestBody::ListInterruptedTasks => ServerBody::InterruptedTasks {
+                tasks: self
+                    .directory
+                    .interrupted_tasks()
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?,
+            },
+            RequestBody::RestartTask { daemon, task } => {
+                self.directory
+                    .restart_task(&daemon, &task)
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::Ok
+            }
             RequestBody::GetHeldTokens { daemon } => ServerBody::HeldTokens {
                 tokens: self
                     .directory

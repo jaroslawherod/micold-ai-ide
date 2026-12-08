@@ -438,3 +438,11 @@ New behaviours for review A's findings, each test written first and red for the 
 ### Part 2: the task book (T068, T070 orchestrator half, core only)
 
 - `task_book::tests` (4 cases) written against stubs (every method a no-op): red, `2 passed; 2 failed` (`a_changed_boot_id_interrupts_running_tasks_and_hands_back_the_pending_ones`, `a_restart_makes_a_task_pending_once`); the other two assert "nothing changes" and pass on the stub, as they must. Green with the implementation.
+
+### Part 3: wiring, client API, client, e2e (T068, T069, T071, T073)
+
+- `ws_stateless_restart::a_running_task_is_interrupted_by_a_restart_and_restarted_with_a_fresh_token`: red, first for the stand (no origin, `served` None: fixed in the test), then `unknown_type: no request type 'list_interrupted_tasks'`; green once the book is wired (hold_location, link.rs `observe_boot`), the requests exist and `restart_task` re-sends the location order (the replaced token reaches the daemon only through Restart).
+- `ws_stateless_restart::a_worktree_order_cut_by_a_restart_is_sent_again`: red, `{"code":"daemon_unreachable","message":"offline"}` (a dropped link is offline at once, so the cut is made with a `reference-transaction` hook that stalls and fails the first `git worktree add`, then the link is dropped and dialled again with another `boot_id`); then red `daemon_unreachable` again with the order sent once, green after the bounded retry in `worktree()` (`await_restart`, `TaskBook::take_resend`).
+- `task_book::tests::a_pending_order_cut_by_a_restart_is_sent_again_once` written with the code (`restarted` flag, `take_resend`, `interrupted_again`).
+- `apps/client/tests/settings/interruptedTasks.test.tsx`: red, `Unable to find an element with testID settings-interrupted-d1` and the missing en/pl keys; green with `InterruptedTasks.tsx`. `packages/protocol/tests/real/daemons.test.ts` covers the two wire requests.
+- T073 (`crates/micold-e2e/tests/tokens/stateless.rs`) and the Playwright spec (`settings-interrupted.spec.ts`) were written, compiled and linted but not run: the cloud has no kind cluster and the proxy blocks the Playwright browser download; CI runs them.

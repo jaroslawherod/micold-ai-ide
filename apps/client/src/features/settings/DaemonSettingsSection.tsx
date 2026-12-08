@@ -14,6 +14,7 @@ import { errorKeyOf } from "../session/errors";
 import { useRequest } from "../projects/useRequest";
 import { EnvIncludeSettings } from "./EnvIncludeSettings";
 import { DaemonGithubTokens } from "./HeldTokens";
+import { InterruptedTasks } from "./InterruptedTasks";
 import { JiraTokens } from "./JiraTokens";
 import { LabelMappingEditor } from "./LabelMappingEditor";
 import { PromptTemplateField } from "./PromptTemplateField";
@@ -183,6 +184,7 @@ export function DaemonTokens({ daemon }: { daemon: Daemon }) {
     <View testID={`settings-tokens-${daemon.id}`} style={{ gap: spacing.sm }}>
       <DaemonHeading daemon={daemon} />
       <DaemonGithubTokens daemon={daemon.id} />
+      <InterruptedTasks daemon={daemon.id} />
     </View>
   );
 }

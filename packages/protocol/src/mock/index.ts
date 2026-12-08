@@ -1,7 +1,7 @@
 // The mock orchestrator and auth service (FR-005), for dev, tests and the Playwright harness only.
 // The production export must never contain this module: the bundle check (scripts/client/
 // bundle-check.mjs) fails on the sentinel below.
-import { ApiError, createAuthSession, type Api, type AuthFailureReason, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type DaemonEnvAllowlist, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type HeldTokenEntry, type UpstreamEntry, type UpstreamAuth, type RegistryProjectEntry, type ProjectJiraSettings, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe, type DaemonCert, type EnrollmentToken, type UserRole } from "../api";
+import { ApiError, createAuthSession, type Api, type AuthFailureReason, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type DaemonEnvAllowlist, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type HeldTokenEntry, type InterruptedTaskEntry, type UpstreamEntry, type UpstreamAuth, type RegistryProjectEntry, type ProjectJiraSettings, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe, type DaemonCert, type EnrollmentToken, type UserRole } from "../api";
 import { type LocationId, locationId as toLocationId, projectId as toProjectId, sessionId as toSessionId, type SessionId } from "../types";
 import type { AuthProvider, Change, CloneReason, ConnectionState, DaemonId, ProjectClone, ProjectId, Snapshot } from "../types";
 import { applyChanges } from "../order";
@@ -32,6 +32,8 @@ export interface MockControl {
   setStartupEditable(daemon: DaemonId, editable: boolean): void;
   /** Sets what the daemon holds (#2126 M6); `null` makes it a daemon too old to report it (`unsupported`, the default). */
   setHeldTokens(daemon: DaemonId, tokens: HeldTokenEntry[] | null): void;
+  /** Sets the tasks a daemon restart interrupted (#2126 M9). */
+  setInterruptedTasks(tasks: InterruptedTaskEntry[]): void;
   /** Makes the mock daemon refuse to save settings and the label mapping (`io_failed`), or stop (#2061 M5d). */
   failSettingsSave(fail: boolean): void;
   /** Holds every terminal opened from now on in `opening` (no `opened` event) until `releaseTerminalOpen` (#2232 FR-003). */
@@ -177,6 +179,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
   const githubTokens = new Map<DaemonId, GithubTokensState>();
   // #2126 M6: what each daemon holds; a daemon with no entry is too old to report it.
   const heldTokens = new Map<DaemonId, HeldTokenEntry[]>();
+  let interruptedTasks: InterruptedTaskEntry[] = [];
   // The orchestrator's named tokens (#2126): values are dropped, only "saved" is kept.
   let tokenStore: GithubTokenEntry[] = [];
   let tokenSerial = 0;
@@ -875,6 +878,14 @@ export function createMockApi(): { api: Api; control: MockControl } {
         else jiraTokens.add(project);
         return jiraTokens.has(project);
       },
+      async listInterruptedTasks() {
+        return interruptedTasks.map((t) => ({ ...t }));
+      },
+      async restartTask(daemon, task) {
+        const left = interruptedTasks.filter((t) => !(t.daemon === daemon && t.task === task));
+        if (left.length === interruptedTasks.length) throw new ApiError("not_found");
+        interruptedTasks = left;
+      },
       async getHeldTokens(daemon) {
         const held = heldTokens.get(daemon);
         if (!held) throw new ApiError("refused", "unsupported");
@@ -1081,6 +1092,9 @@ export function createMockApi(): { api: Api; control: MockControl } {
       found.usedByDaemon = daemon;
       daemonCerts.set(daemon, { state: "valid", expiresAt: MOCK_NOW + 86_400 });
       pushBatch([{ kind: "upsert", entity: { type: "daemon", value: { id: daemon, name: daemon, status: "online" } } }]);
+    },
+    setInterruptedTasks: (tasks) => {
+      interruptedTasks = tasks.map((t) => ({ ...t }));
     },
     setHeldTokens: (daemon, tokens) => {
       if (tokens) heldTokens.set(daemon, tokens);
