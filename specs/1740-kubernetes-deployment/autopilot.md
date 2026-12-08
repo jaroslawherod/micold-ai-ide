@@ -10,20 +10,25 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1740
 - **Worktree branch**: feat/1740_triage-kubernetes-deployment
 - **Started**: 2026-12-08
-- **Phase**: plan
-- **Next step**: tasks unit
+- **Phase**: tasks
+- **Next step**: analyze and review tasks, gate, open the design PR
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
-| #… | Design | open / merged | … |
+| #… | Design | open | … |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T018 | full | … | #… | pending / in-progress / in-review / ci / merged |
+| M1 | T001–T008 | full | Signed orchestrator and web images; appVersion follows release | #… | pending |
+| M2 | T009–T020 | full | Link listener, secret files, CA seed, Services, checksum | #… | pending |
+| M3 | T021–T029 | full | HTTPRoute, Ingress, TLSRoute, Certificates | #… | pending |
+| M4 | T030–T037 | full | NetworkPolicy, ServiceMonitor, CloudNativePG | #… | pending |
+| M5 | T038–T048 | full | kind prod and policy CI jobs, daemon example (needs #1742 at T042/T048) | #… | pending |
+| M6 | T049–T054 | full | Compose example and user-guide docs | #… | pending |
 
 ## Decisions
 
@@ -38,6 +43,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | D7 | plan | Enrollment listener | port 8444, ClusterIP Service, default public URL the in-cluster Service name | agent-resolved | plan R7 |
 | D8 | plan | SIGTERM drain and /metrics | owned by open #1742 (no SIGTERM code in the orchestrator today); M5 depends on it | agent-resolved | plan R11, Risks |
 | D9 | plan | Link cert issuer | must chain to the orchestrator CA (daemon trusts only that CA); chart renders a CA Issuer over the CA Secret; FR-008 amended for the CA copy; ca-seed also deletes server.crt/key | agent-resolved | plan R3, R4; tls.rs, ca_files.rs |
+| D10 | tasks | M2 size (12 tasks) | kept whole: US3 and US2-link share deployment.yaml, values, schema, helpers and link requires ca.secret; plan's six milestones kept. Daemon example moved from M6 to M5 (the gateway suite applies it); plan rows edited | agent-resolved | milestones.md rule 3; plan R12 |
 
 ## Review rounds
 
