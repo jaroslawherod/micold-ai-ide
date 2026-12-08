@@ -28,6 +28,14 @@
 - Q: Where is this feature in the parity plan? -> A: It is the "daemon provisioning" v2 row of the
   parity matrix (`specs/1722-rn-client-k8s`, FR-044) and reverses the base orchestrator spec's "out
   of scope: the orchestrator provisioning daemons".
+- Q: How is an SSH host's first key trusted (FR-013)? -> A: Pin after the owner confirms the shown
+  fingerprint in the web client; unknown or changed keys are refused until then. An owner-supplied
+  known-hosts entry is not needed. _(agent-resolved: specs/489-ssh-remote-daemon/spec.md#FR-010 forbids
+  auto-accepting or recording a key on the user's behalf; an explicit owner confirmation is not that)_
+- Q: Do credential shares and AI CLI sign-ins carry over (FR-016)? -> A: Yes, with the same
+  explicit-allow semantics; #1958 is now the Kubernetes live view and the secret settings were delivered
+  by #2061, #2126 and #2175. _(agent-resolved: specs/806-container-daemon-ssh-provisioning/spec.md#FR-013,
+  specs/686-kubernetes-daemon-runtime/spec.md#FR-008)_
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -216,9 +224,10 @@ the lifecycle actions appear only on the provisioned one.
 - **FR-013**: An **SSH host** daemon MUST authenticate with a key the orchestrator holds for it, and
   MUST refuse an unknown or changed host key (feature 489 FR-010; a key is never auto-accepted). The
   orchestrator generates the SSH key and shows the owner its public part to authorize on the host;
-  the private part is never shown. How the host's first key is trusted is [NEEDS CLARIFICATION:
-  pin after the owner confirms the fingerprint in the web client, or require a known-hosts entry the
-  owner supplies up front?].
+  the private part is never shown. The first key is trusted only by an explicit owner action: the
+  orchestrator reads the key the host offers, shows its fingerprint in the web client, and pins it for
+  that daemon only after the owner confirms it; nothing is pinned before. A key that differs from the
+  pinned one is refused until the owner explicitly re-confirms the new fingerprint.
 - **FR-014**: A **Kubernetes pod** daemon MUST run in the one configured sessions namespace as a
   non-root user with a read-only root filesystem, store its worktrees on a persistent volume, and be
   labeled so that every resource it created is attributable to that daemon.
@@ -226,7 +235,10 @@ the lifecycle actions appear only on the provisioned one.
   address and MUST NOT require an external route.
 - **FR-016**: Per-daemon AI CLI selection (which CLIs are installed on start and offered as session
   providers) MUST be carried over for container and pod daemons; credential sharing and AI CLI
-  sign-ins are [NEEDS CLARIFICATION: carried over here, or left to the secret-settings issue #1958?].
+  sign-ins MUST be carried over too, with unchanged semantics: they reach a container only through
+  the credential shares the owner allows (feature 806 FR-013) and a pod only as Kubernetes secrets the
+  owner explicitly allows (feature 686 FR-008); with none allowed, none is created or mounted. The
+  orchestrator-owned secret settings (GitHub and Jira tokens, environment) stay out of scope.
 
 **Kubernetes access control**
 
@@ -309,7 +321,7 @@ the lifecycle actions appear only on the provisioned one.
 
 ## Out of scope
 
-- Secret settings (GitHub and Jira tokens, environment): issue #1958.
+- Secret settings (GitHub and Jira tokens, environment): already delivered by #2061, #2126 and #2175.
 - The Kubernetes live view and large editor of the v2 rows.
 - Removing the iced crates: issue #1959.
 - Editing a container's image in place while it runs; edits apply on the next start.
