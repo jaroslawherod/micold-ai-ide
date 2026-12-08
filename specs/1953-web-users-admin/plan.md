@@ -151,8 +151,14 @@ component per screen over `useRequest`, no new package.
 
 - **R-B**: pre-`sid` tokens: current not marked until next rotation; their sockets close within one
   token lifetime rather than at once (R2, R4). Acceptable; documented.
-- **R-C**: whether refresh rows of rotated tokens are pruned (chain `issued_at` precision, R3).
-- **R-D**: `/auth/link/start` return contract may need a reason query (R7).
+- **R-C** (settled in tasks): refresh rows are never pruned (`db/auth.rs` has no `DELETE FROM
+  refresh_tokens`), so a chain's `issued_at` is the min over its rows and stays exact. If pruning
+  is added later it must keep the oldest row of a live family.
+- **R-D** (settled in tasks): `/auth/link/start` needs no change. The callback already redirects
+  with `linked=1` or `error=<owned_by_another|cancelled|failed|rate_limited|refused>`; the client
+  maps each to a sentence. A dropped session cookie reads as `refused`/`failed`.
+- **R-F** (settled in tasks): `daemon_offline` is a new refusal reason (the directory has none;
+  only `StreamEndReason::DaemonOffline` exists on streams); `refresh_claude_auth` adds it.
 - **R-E**: tasks must be split to one working day each (Task-size gate): store reads, token/`sid`,
   ws operations, daemon Claude state, protocol/mock, then one task per screen, docs, e2e.
 

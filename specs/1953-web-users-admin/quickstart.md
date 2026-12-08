@@ -3,7 +3,7 @@
 ## Prerequisites
 
 `mise trust`; `pnpm install`; a local stack: `scripts/local-stack.sh` (orchestrator, daemon with the
-demo seed, fake IdP, web export), as the `test-e2e-stack` mise task does.
+demo seed, fake IdP, web export), as the `client-e2e-stack` mise task does.
 
 ## A. Automated
 
@@ -17,7 +17,7 @@ demo seed, fake IdP, web export), as the `test-e2e-stack` mise task does.
 
 ## B. Visual pass (browsers and layout)
 
-With the stack running, in Chromium, Firefox and WebKit (Playwright `test-e2e-stack`):
+With the stack running, in Chromium, Firefox and WebKit (Playwright `client-e2e-stack`):
 1. Sign in as the bootstrap owner; Settings shows Users, Audit, Account (browsers, identities).
 2. Invite `a@example.com` as operator; the link shows once with a copy control; reload: the invite
    is listed open, no token. Redeem it from a second browser context; it lists redeemed.

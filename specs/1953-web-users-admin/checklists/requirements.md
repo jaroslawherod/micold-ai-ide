@@ -5,4 +5,4 @@
 - [x] Success criteria are measurable and technology-agnostic.
 - [x] Edge cases cover empty input, failure, concurrency and narrow/browser differences.
 - [x] Out-of-scope items are listed ("Already built", Assumptions).
-- [ ] No open `[NEEDS CLARIFICATION]` markers: three remain (FR-016, FR-017, FR-018) for the clarify unit.
+- [x] No open `[NEEDS CLARIFICATION]` markers (FR-016..018 resolved by the clarify unit).
