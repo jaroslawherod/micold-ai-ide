@@ -47,7 +47,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M7 | T058–T061 | full | e2e of B on kind | #2196 | merged 81e822179 |
 | M8 | T062–T066 | full | Jira settings in the registry and the order; migration step 2; project configuration page | | merged 5208a4b92 (#2266) |
 | M9 | T067–T073 | full | stateless daemon | #2273 | merged 7d319c7f2 |
-| M10 | T074–T077 | full | final e2e, release smoke | #2276 | PR open (draft); T076 waits on the owner |
+| M10 | T074–T077 | full | final e2e, release smoke | #2276 | PR open (draft); T076 done (owner chose option A); reviews A PASS, B PASS after ledger fixes; CI awaited |
 | M11 | T078–T083 | full | pairing link, installer | | pending (after #1729, #1730) |
 | M12 | T084–T089 | full | daemon choice, per-session limits model | | pending |
 | M13 | T090–T096a | full | per-session cgroup enforcement, usage | | pending |
@@ -187,3 +187,4 @@ None.
 
 - M9 follow-up (1), not fixed, owner decision: `restart_task` (directory.rs `restart_task_of`) opens a terminal session at the task's location to keep its token held, which clashes with the structured-only rule (jaro, 2026-12-06). A structured session would start an agent nobody asked for; the alternative is a daemon-side task hold with no session (a new message), a design change. Caught by: `tokens::stateless` would assert the restarted session's kind.
 - M9 follow-up (2), not fixed: a project added or cloned after migration gets no registry placement, so `relist_placed` cannot bring it back after a stateless daemon restart (M9 part 4 noted it). The fix is to record a placement on every successful add/clone order; an e2e in `tokens::stateless` (clone after migration, restart daemon-0, expect the project listed) would catch it.
+- M10 follow-up, not checked: `tokens.rs:394` and `upstreams.rs:313` append to the audit store the same way `AuthHttp::audit` did before its M10 fix (block_on inside async). If their callers are async the rows are lost the same way; an in-process test with a blocking audit store (like `a_redeemed_local_link_is_audited_by_a_store_that_blocks`) per caller would catch it.
