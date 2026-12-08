@@ -6442,6 +6442,10 @@ impl DaemonState {
                     .find_session(session)
                     .is_some_and(|(_, s)| s.permission_mode == PermissionMode::Auto)
         };
+        // Keep the mode before the flag: a reader that sees the fallback flag sees Default too.
+        if let Err(err) = self.keep_permission_mode(session, mode) {
+            tracing::warn!(session = %session.0, %err, "the mode the CLI reported was not kept");
+        }
         if fell_back {
             tracing::warn!(
                 session = %session.0,
@@ -6454,9 +6458,6 @@ impl DaemonState {
             if let Err(err) = self.set_auto_unavailable(session, false) {
                 tracing::warn!(session = %session.0, %err, "the Auto fallback was not cleared");
             }
-        }
-        if let Err(err) = self.keep_permission_mode(session, mode) {
-            tracing::warn!(session = %session.0, %err, "the mode the CLI reported was not kept");
         }
     }
 
