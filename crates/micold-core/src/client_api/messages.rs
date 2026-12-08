@@ -688,6 +688,17 @@ pub enum RequestBody {
         /// What changes; an absent field is kept.
         patch: ProjectPatch,
     },
+    /// Delete a registry project placed nowhere, with its mappings and the credentials only it
+    /// used; answered `project_registry` (#2277, FR-003). Owner only, as `update_project`.
+    /// Refused `still_placed`, `unknown_project`, or `credentials_changed` naming the credentials
+    /// when `remove_credentials` is not exactly them.
+    DeleteProject {
+        /// The project's identity.
+        project: String,
+        /// The credentials the user confirmed removing with it, by name.
+        #[serde(default)]
+        remove_credentials: Vec<String>,
+    },
     /// The daemon's label-to-type mapping; answered `label_mapping` (#2061 M5c2).
     GetLabelMapping {
         /// The daemon's id.
@@ -1501,6 +1512,7 @@ impl RequestBody {
             | Self::ListProjectRegistry
             | Self::ListInterruptedTasks
             | Self::UpdateProject { .. }
+            | Self::DeleteProject { .. }
             | Self::CreateEnrollmentToken { .. }
             | Self::ListEnrollmentTokens
             | Self::RevokeEnrollmentToken { .. }
@@ -2397,6 +2409,10 @@ pub struct Project {
     /// Its clone by URL while not ready; absent once ready or for a project added by path (#2081).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clone: Option<CloneState>,
+    /// Its identity on the daemon (`ProjectIdentity`), the key of the orchestrator's registry
+    /// (#2277, FR-007); empty from an orchestrator that predates it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub identity: String,
 }
 
 /// A project's clone that is not ready yet (#2081, contracts/add-project-url-ws.md).
@@ -3108,6 +3124,35 @@ mod tests {
             let row: Project = serde_json::from_value(value.clone()).unwrap();
             assert_eq!(serde_json::to_value(&row).unwrap(), value);
         }
+    }
+
+    /// #2277 T002 (FR-003, FR-007): a project row carries its identity, absent from an older
+    /// orchestrator; `delete_project` round-trips.
+    #[test]
+    fn the_registry_sync_contract_round_trips() {
+        let value = json!({"id":"d1:remote:github.com/o/r","daemon_id":"d1","name":"r",
+            "identity":"remote:github.com/o/r"});
+        let row: Project = serde_json::from_value(value.clone()).unwrap();
+        assert_eq!(row.identity, "remote:github.com/o/r");
+        assert_eq!(serde_json::to_value(&row).unwrap(), value);
+        let older: Project =
+            serde_json::from_value(json!({"id":"d1:p","daemon_id":"d1","name":"p"})).unwrap();
+        assert_eq!(older.identity, "");
+        let value = json!({"id":3,"type":"delete_project","project":"remote:github.com/o/r",
+            "remove_credentials":["jira"]});
+        let asked: ClientRequest = serde_json::from_value(value.clone()).unwrap();
+        assert_eq!(
+            asked.body,
+            RequestBody::DeleteProject {
+                project: "remote:github.com/o/r".to_owned(),
+                remove_credentials: vec!["jira".to_owned()],
+            }
+        );
+        assert_eq!(serde_json::to_value(&asked).unwrap(), value);
+        let bare = request(r#"{"id":4,"type":"delete_project","project":"p"}"#);
+        assert!(
+            matches!(bare.body, RequestBody::DeleteProject { remove_credentials, .. } if remove_credentials.is_empty())
+        );
     }
 
     /// #2061 M5g3a: the daemon connection requests and the details answer round-trip exactly.

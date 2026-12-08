@@ -8,10 +8,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default
 - **Supervised**: no <!-- `yes` when the run started with AUTOPILOT_SUPERVISED set: an escalation is recorded and the turn ends, no interactive question -->
 - **Issue**: #2277
-- **Worktree branch**: claude/project-thread-dshhmq
+- **Worktree branch**: claude/project-thread-4t4clf
 - **Started**: 2026-12-08
-- **Phase**: tasks
-- **Next step**: M1 milestone unit (T001-T020), fresh thread via `/speckit-autopilot resume`
+- **Phase**: implement
+- **Next step**: M1 PR open; orchestrator waits on CI, reviews and merges; then M2
 
 ## Pull requests
 
@@ -23,7 +23,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T020 | full | Registry follows the sidebar | #… | pending |
+| M1 | T001–T020 | full | Registry follows the sidebar | #… | implemented |
 | M2 | T021–T029 | full | Full-screen cards and project card | #… | pending |
 | M3 | T030–T037a | full | Default prompt per project | #… | pending |
 | M4 | T038–T043 | full | MCP servers and tokens per project (last) | #… | pending |
@@ -46,6 +46,17 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Tasks review | 1 | tasks.md | 0bce889a4 | 1b934881…:0bce889a… | CHANGES (opus, orchestrator): F1 MAJOR ledger table order, fixed; F2 MAJOR clone uncovered (FR-001, SC-002), fixed (T004, T009, T011, T014); F3 MAJOR FR-011 focus order untested, fixed (T021); F4 MINOR M3 closing task, fixed (T037a). Round 2 (sonnet) by orchestrator |
 | Tasks review | 2 | tasks.md | (uncommitted at review) | f6e766fdd74f2af880a1c8b4743a9cb5c131a605:0bce889a4518b30d196296abd1903f588ae3ec54 | CLEAN (sonnet, orchestrator, at head b3489e159) |
 
+| Code review M1 | 1 | M1 diff (T001–T020) | (uncommitted at review) | inline | CLEAN (inline by the M1 unit: no Agent tool in this cloud unit; orchestrator should run a fresh-context review B before merge) |
+
+## M1 notes
+
+- Previous PR #2278 merged at b7a7f81b6 (recorded by the M1 unit).
+- T001 baseline: `scripts/api-types.sh --check` clean and `project_registry` tests passed on the handover head; the baseline build overlapped the first edits, so it is not a strict untouched-tree run.
+- Deviation: an empty `update_project` patch still adds a row (the "add by identity" button needs it); the "save racing a forget" case is tested as "a save after the forget keeps its setting placed nowhere and does not bring the placement back".
+- Deviation: the kind restart case (T011) is in `crates/micold-e2e/tests/tokens/registry_sync.rs`, not `tests/restart`: only the tokens suite installs the store and a daemon sidecar. Kind and Playwright could not run in the cloud unit (no cluster, browser download blocked); CI runs them.
+- `migrate_daemon.rs`: a row the connect reconcile created first now still gets the migrated repository URL and default branch (fills only empty fields), found by `ws_migration`.
+- `project_registry::mapping_survives_restart` now expects the empty unplaced TOOL row to be swept on start (data-model.md *prune_empty_unplaced*).
+
 ## Declined review findings
 
 | Milestone | Review | Finding | Why declined |
@@ -57,7 +68,7 @@ Settings lists the orchestrator project registry (`project_registry`), not the s
 
 ## Handover
 
-Design PR #2278 squash-merged 2026-12-08 (b7a7f81b6) on jaro's card tap. D1 (delete MCP tokens with entry) and D2 (project prompt replaces daemon default) are provisional; D1 asked on a card, unanswered. Next: M1 in a fresh thread, `/speckit-autopilot resume`, branch from main. Units lack the Agent tool in cloud: orchestrator runs the reviewers.
+None.
 
 ## Open escalation
 

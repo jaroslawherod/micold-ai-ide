@@ -38,6 +38,8 @@ export interface Project {
   name: string;
   /** Present while its clone by URL is not ready (#2081). */
   clone?: ProjectClone;
+  /** Its identity on the daemon, the key of the orchestrator's registry (#2277, FR-007); absent from an older orchestrator. */
+  identity?: string;
 }
 /** A worktree. */
 export interface Location {

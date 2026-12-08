@@ -84,6 +84,7 @@ function stubApi(): Api {
     removeGithubToken: async () => ({ kind: "removed", tokens: [] }),
     listProjectRegistry: async () => [],
     updateProject: async () => [],
+    deleteProject: async () => [],
     getLabelMapping: async () => [],
     setLabelMapping: async (_daemon, entries) => entries,
     connection: { get: () => state, subscribe: () => () => undefined },

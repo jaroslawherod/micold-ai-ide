@@ -61,6 +61,14 @@ pub enum TokenFailure {
     UpstreamNameTaken,
     /// No such upstream credential.
     UnknownUpstream,
+    /// A project request refused for `reason` (#2277: `unknown_project`, `still_placed`,
+    /// `credentials_changed`); `names` are the credentials it concerns, never a value.
+    ProjectRefused {
+        /// The refusal's reason code.
+        reason: &'static str,
+        /// The credential names it carries.
+        names: Vec<String>,
+    },
 }
 
 impl fmt::Display for TokenFailure {
@@ -77,6 +85,8 @@ impl fmt::Display for TokenFailure {
             Self::Upstream(refusal) => refusal.fmt(f),
             Self::UpstreamNameTaken => f.write_str("an upstream credential of this name exists"),
             Self::UnknownUpstream => f.write_str("no such upstream credential"),
+            Self::ProjectRefused { reason, names } if names.is_empty() => f.write_str(reason),
+            Self::ProjectRefused { reason, names } => write!(f, "{reason}: {}", names.join(" ")),
         }
     }
 }
@@ -84,6 +94,9 @@ impl fmt::Display for TokenFailure {
 impl TokenFailure {
     /// The typed error answering request `id`.
     pub fn to_message(&self, id: u64) -> ServerMessage {
+        if let Self::ProjectRefused { reason, .. } = self {
+            return ServerMessage::refused(id, *reason, self.to_string());
+        }
         let code = match self {
             Self::Refused(TokenRefusal::InvalidName) => ErrorCode::InvalidName,
             Self::Refused(TokenRefusal::InvalidOwner) => ErrorCode::InvalidOwner,
@@ -102,7 +115,9 @@ impl TokenFailure {
                 }
             }
             Self::UpstreamNameTaken => ErrorCode::UpstreamNameTaken,
-            Self::ConfirmRequired(_) | Self::Invalid(_) => ErrorCode::Refused,
+            Self::ConfirmRequired(_) | Self::Invalid(_) | Self::ProjectRefused { .. } => {
+                ErrorCode::Refused
+            }
             Self::Store(_) => ErrorCode::Internal,
             Self::EnvName(refusal) => match refusal {
                 micold_core::session_env::NameRefusal::Reserved(_) => ErrorCode::EnvReserved,
@@ -191,6 +206,15 @@ impl TokenService {
             .files
             .remove_temporaries()
             .map_err(|e| io_failure(&e))?;
+        // #2277 (FR-004, data-model.md): rows no operation removes (left by a migration, a manual
+        // add or a forget before the registry followed the sidebar) go before any daemon links.
+        match service.projects.prune_empty_unplaced() {
+            Ok(0) => {}
+            Ok(gone) => tracing::info!(gone, "empty unplaced registry projects removed"),
+            Err(error) => {
+                tracing::warn!(error = %error, "empty unplaced registry projects not swept")
+            }
+        }
         let known: Vec<String> = service.rows.list()?.into_iter().map(|r| r.id).collect();
         for id in service.files.ids().map_err(|e| io_failure(&e))? {
             if !known.iter().any(|k| k == id.as_str()) {

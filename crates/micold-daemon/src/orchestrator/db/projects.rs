@@ -267,6 +267,198 @@ impl SqlProjectStore {
     }
 }
 
+/// How [`SqlProjectStore::reconcile`] treats a daemon's placements its catalog does not list
+/// (#2277, research R2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reconcile {
+    /// Add the listed ones only: a stateless daemon that restarted lists nothing yet.
+    AddOnly,
+    /// Add the listed ones and drop the others.
+    Full,
+}
+
+/// What [`SqlProjectStore::delete`] did (#2277, contracts/client-api.md).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RowDelete {
+    /// The row, its token mapping and its upstream mappings are gone.
+    Done,
+    /// No such row.
+    Unknown,
+    /// It still has a placement.
+    StillPlaced,
+}
+
+/// The rows that hold nothing but their identity (data-model.md, *Entry is "empty"*): no token or
+/// upstream mapping, repository URL, default branch, git author, Jira settings or allowlist.
+const EMPTY: &str = "(r.repository_url IS NULL OR r.repository_url = '') \
+     AND (r.default_branch IS NULL OR r.default_branch = '') \
+     AND r.git_author_name IS NULL AND r.jira_settings IS NULL \
+     AND (r.env_allowlist = '[]' OR r.env_allowlist = '') \
+     AND NOT EXISTS (SELECT 1 FROM project_tokens t \
+       WHERE t.tenant_id = r.tenant_id AND t.project_identity = r.identity) \
+     AND NOT EXISTS (SELECT 1 FROM project_upstreams u \
+       WHERE u.tenant_id = r.tenant_id AND u.project_identity = r.identity)";
+
+/// No placement of the row.
+const UNPLACED: &str = "NOT EXISTS (SELECT 1 FROM project_placements p \
+     WHERE p.tenant_id = r.tenant_id AND p.identity = r.identity)";
+
+impl SqlProjectStore {
+    /// Project `identity` placed at `path` on `daemon`, its row added when absent (#2277,
+    /// FR-001); `true` when the row is new. Idempotent.
+    pub fn ensure(&self, identity: &str, daemon: &str, path: &str) -> Result<bool, StoreError> {
+        self.db.run(async {
+            let mut tx = self.db.begin_write().await?;
+            let created = sqlx::query(
+                "INSERT INTO project_registry (tenant_id, identity, owner_user_id) \
+                 VALUES ($1, $2, $3) ON CONFLICT (tenant_id, identity) DO NOTHING",
+            )
+            .bind(self.tenant())
+            .bind(identity.to_owned())
+            .bind(UNOWNED.to_owned())
+            .execute(&mut *tx)
+            .await?
+            .rows_affected()
+                > 0;
+            sqlx::query(
+                "INSERT INTO project_placements \
+                 (tenant_id, identity, daemon_id, path, owner_user_id) \
+                 VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING",
+            )
+            .bind(self.tenant())
+            .bind(identity.to_owned())
+            .bind(daemon.to_owned())
+            .bind(path.to_owned())
+            .bind(UNOWNED.to_owned())
+            .execute(&mut *tx)
+            .await?;
+            tx.commit().await?;
+            Ok(created)
+        })
+    }
+
+    /// Remove the placement of `identity` at `path` on `daemon`, and the row when that leaves it
+    /// empty and unplaced (#2277, FR-002); `true` when the row went. Idempotent.
+    pub fn drop_placement(
+        &self,
+        identity: &str,
+        daemon: &str,
+        path: &str,
+    ) -> Result<bool, StoreError> {
+        self.db.run(async {
+            let mut tx = self.db.begin_write().await?;
+            sqlx::query(
+                "DELETE FROM project_placements \
+                 WHERE tenant_id = $1 AND identity = $2 AND daemon_id = $3 AND path = $4",
+            )
+            .bind(self.tenant())
+            .bind(identity.to_owned())
+            .bind(daemon.to_owned())
+            .bind(path.to_owned())
+            .execute(&mut *tx)
+            .await?;
+            let gone = sqlx::query(&format!(
+                "DELETE FROM project_registry WHERE tenant_id = $1 AND identity = $2 AND identity IN \
+                 (SELECT r.identity FROM project_registry r WHERE r.tenant_id = $1 \
+                 AND {EMPTY} AND {UNPLACED})"
+            ))
+            .bind(self.tenant())
+            .bind(identity.to_owned())
+            .execute(&mut *tx)
+            .await?
+            .rows_affected()
+                > 0;
+            tx.commit().await?;
+            Ok(gone)
+        })
+    }
+
+    /// Make the registry follow `listed`, the `(identity, path)` pairs `daemon`'s catalog holds
+    /// (#2277, FR-004): each is ensured; under [`Reconcile::Full`] a placement on `daemon` that
+    /// is not listed is dropped as [`Self::drop_placement`] drops it.
+    pub fn reconcile(
+        &self,
+        daemon: &str,
+        listed: &[(String, String)],
+        mode: Reconcile,
+    ) -> Result<(), StoreError> {
+        for (identity, path) in listed {
+            self.ensure(identity, daemon, path)?;
+        }
+        if mode == Reconcile::Full {
+            for row in self.list()? {
+                for (d, path) in &row.placements {
+                    let kept = listed.iter().any(|(i, p)| *i == row.identity && p == path);
+                    if d == daemon && !kept {
+                        self.drop_placement(&row.identity, daemon, path)?;
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Delete every row that is empty and unplaced (#2277, data-model.md); how many went.
+    pub fn prune_empty_unplaced(&self) -> Result<u64, StoreError> {
+        self.db.run(async {
+            let mut tx = self.db.begin_write().await?;
+            let gone = sqlx::query(&format!(
+                "DELETE FROM project_registry WHERE tenant_id = $1 AND identity IN \
+                 (SELECT r.identity FROM project_registry r WHERE r.tenant_id = $1 \
+                 AND {EMPTY} AND {UNPLACED})"
+            ))
+            .bind(self.tenant())
+            .execute(&mut *tx)
+            .await?
+            .rows_affected();
+            tx.commit().await?;
+            Ok(gone)
+        })
+    }
+
+    /// Delete the unplaced row `identity` with its token and upstream mappings, in one
+    /// transaction (#2277, FR-003). Credentials themselves are the caller's.
+    pub fn delete(&self, identity: &str) -> Result<RowDelete, StoreError> {
+        self.db.run(async {
+            let mut tx = self.db.begin_write().await?;
+            let (tenant, identity) = (self.tenant(), identity.to_owned());
+            let found: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM project_registry WHERE tenant_id = $1 AND identity = $2",
+            )
+            .bind(tenant.clone())
+            .bind(identity.clone())
+            .fetch_one(&mut *tx)
+            .await?;
+            if found == 0 {
+                return Ok(RowDelete::Unknown);
+            }
+            let placed: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM project_placements WHERE tenant_id = $1 AND identity = $2",
+            )
+            .bind(tenant.clone())
+            .bind(identity.clone())
+            .fetch_one(&mut *tx)
+            .await?;
+            if placed > 0 {
+                return Ok(RowDelete::StillPlaced);
+            }
+            for statement in [
+                "DELETE FROM project_tokens WHERE tenant_id = $1 AND project_identity = $2",
+                "DELETE FROM project_upstreams WHERE tenant_id = $1 AND project_identity = $2",
+                "DELETE FROM project_registry WHERE tenant_id = $1 AND identity = $2",
+            ] {
+                sqlx::query(statement)
+                    .bind(tenant.clone())
+                    .bind(identity.clone())
+                    .execute(&mut *tx)
+                    .await?;
+            }
+            tx.commit().await?;
+            Ok(RowDelete::Done)
+        })
+    }
+}
+
 /// A project's kept allowlist. A row that is not a list of names yields none (so no variable is
 /// passed on), and the project is named in the log, never the row's contents.
 fn allowlist_of(project: &str, kept: &str) -> Vec<String> {

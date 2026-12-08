@@ -22,9 +22,9 @@ description: "Task list for Refine Settings (#2277)"
 
 ## Phase 1: Setup and Foundational (milestone M1)
 
-- [ ] T001 Run `scripts/api-types.sh -- --check` and the existing `crates/micold-daemon/tests/orchestrator/project_registry.rs` on the untouched branch; note the baseline in the ledger.
-- [ ] T002 [US1] Test (red): `Project` snapshot row carries `identity` (serde default empty from old orchestrators) in `crates/micold-core/src/client_api/messages.rs` tests; and `RequestBody::DeleteProject` round-trips.
-- [ ] T003 [US1] Add `Project.identity` and `RequestBody::DeleteProject { project, remove_credentials }` to `crates/micold-core/src/client_api/messages.rs`; regenerate with `scripts/api-types.sh` (`packages/protocol/schema`, `src/generated`).
+- [x] T001 Run `scripts/api-types.sh -- --check` and the existing `crates/micold-daemon/tests/orchestrator/project_registry.rs` on the untouched branch; note the baseline in the ledger.
+- [x] T002 [US1] Test (red): `Project` snapshot row carries `identity` (serde default empty from old orchestrators) in `crates/micold-core/src/client_api/messages.rs` tests; and `RequestBody::DeleteProject` round-trips.
+- [x] T003 [US1] Add `Project.identity` and `RequestBody::DeleteProject { project, remove_credentials }` to `crates/micold-core/src/client_api/messages.rs`; regenerate with `scripts/api-types.sh` (`packages/protocol/schema`, `src/generated`).
 
 ## Phase 2: User Story 1 - Settings lists the projects I actually have (P1) MVP (milestone M1)
 
@@ -32,26 +32,26 @@ description: "Task list for Refine Settings (#2277)"
 
 ### Tests first (US1)
 
-- [ ] T004 [US1] Test (red on current code, SC-003) `crates/micold-daemon/tests/orchestrator/ws_registry_sync.rs` (new): add by path, by URL and by clone appears in the registry with its placement; forget removes the placement and an empty row; a row with stored settings stays placed nowhere; same repo from two daemons is one project with two placements; forget commits before the ack and a reconnect does not resurrect it; a save racing a forget does not re-create the row.
-- [ ] T005 [US1] Test (red) in the same file: reconcile on connect adds placements the daemon lists and prunes ones it does not (daemon that did not restart); a stateless daemon that restarted with an empty catalog keeps its placements (`relist_placed` then add-only reconcile, one task, no race); `prune_empty_unplaced` removes empty unplaced rows and keeps rows with settings.
-- [ ] T006 [US1] Test (red) `crates/micold-daemon/tests/orchestrator/ws_project_delete.rs` (new): delete refused with `still_placed`, `unknown_project`, `credentials_changed`; success removes the entry, token mapping, `project_upstreams` mapping and sole-use credentials, keeps a shared credential; non-owner refused (FR-024); audited `project.deleted` with names only.
-- [ ] T007 [P] [US1] Test (red) store unit tests in `crates/micold-daemon/tests/orchestrator/project_registry.rs`: `ensure`, `drop_placement`, `reconcile` (full and add-only), `delete`, `prune_empty_unplaced`, idempotence, both SQLite and PostgreSQL where the file already runs both.
-- [ ] T008 [P] [US1] Test (red) jest `apps/client/tests/settings/orchestratorProjects.test.tsx`: refetch on snapshot project-set change, 5 s poll while mounted, load on mount, load failure shows retry and never the empty message, entry marked placed nowhere with delete after confirmation, one entry when `identity` matches (FR-007).
-- [ ] T009 [P] [US1] Test (red) Playwright `apps/client/e2e/settings-sync.spec.ts` on the mock (Chromium, Firefox, WebKit): add (path, URL and clone) in the sidebar, Settings follows; forget, it goes; placed-nowhere delete flow.
-- [ ] T010 [P] [US1] Test (red) mock-vs-real contract cases for `deleteProject` in `packages/protocol/tests`.
-- [ ] T011 [US1] Test (red) kind e2e `crates/micold-e2e/tests/tokens/registry_sync.rs` (add by path, URL and clone, list, forget, list; poll bound of SC-001) and a case in `crates/micold-e2e/tests/restart` (placements survive a daemon restart, a forgotten project stays forgotten).
+- [x] T004 [US1] Test (red on current code, SC-003) `crates/micold-daemon/tests/orchestrator/ws_registry_sync.rs` (new): add by path, by URL and by clone appears in the registry with its placement; forget removes the placement and an empty row; a row with stored settings stays placed nowhere; same repo from two daemons is one project with two placements; forget commits before the ack and a reconnect does not resurrect it; a save racing a forget does not re-create the row.
+- [x] T005 [US1] Test (red) in the same file: reconcile on connect adds placements the daemon lists and prunes ones it does not (daemon that did not restart); a stateless daemon that restarted with an empty catalog keeps its placements (`relist_placed` then add-only reconcile, one task, no race); `prune_empty_unplaced` removes empty unplaced rows and keeps rows with settings.
+- [x] T006 [US1] Test (red) `crates/micold-daemon/tests/orchestrator/ws_project_delete.rs` (new): delete refused with `still_placed`, `unknown_project`, `credentials_changed`; success removes the entry, token mapping, `project_upstreams` mapping and sole-use credentials, keeps a shared credential; non-owner refused (FR-024); audited `project.deleted` with names only.
+- [x] T007 [P] [US1] Test (red) store unit tests in `crates/micold-daemon/tests/orchestrator/project_registry.rs`: `ensure`, `drop_placement`, `reconcile` (full and add-only), `delete`, `prune_empty_unplaced`, idempotence, both SQLite and PostgreSQL where the file already runs both.
+- [x] T008 [P] [US1] Test (red) jest `apps/client/tests/settings/orchestratorProjects.test.tsx`: refetch on snapshot project-set change, 5 s poll while mounted, load on mount, load failure shows retry and never the empty message, entry marked placed nowhere with delete after confirmation, one entry when `identity` matches (FR-007).
+- [x] T009 [P] [US1] Test (red) Playwright `apps/client/e2e/settings-sync.spec.ts` on the mock (Chromium, Firefox, WebKit): add (path, URL and clone) in the sidebar, Settings follows; forget, it goes; placed-nowhere delete flow.
+- [x] T010 [P] [US1] Test (red) mock-vs-real contract cases for `deleteProject` in `packages/protocol/tests`.
+- [x] T011 [US1] Test (red) kind e2e `crates/micold-e2e/tests/tokens/registry_sync.rs` (add by path, URL and clone, list, forget, list; poll bound of SC-001) and a case in `crates/micold-e2e/tests/restart` (placements survive a daemon restart, a forgotten project stays forgotten).
 
 ### Implementation (US1)
 
-- [ ] T012 [US1] `SqlProjectStore` in `crates/micold-daemon/src/orchestrator/db/projects.rs`: `ensure`, `drop_placement` (removes an empty row), `reconcile(daemon, listed, mode)`, `delete`, `prune_empty_unplaced`; both dialects.
-- [ ] T013 [US1] `crates/micold-daemon/src/orchestrator/upstreams.rs`: `sole_use_names(identity)`; `projects.rs`: `delete_project` (refusals, unmap, remove sole-use credentials, audit).
-- [ ] T014 [US1] `directory.rs`: `add`, `add_url` and the clone path call `ensure` after the daemon accepts; `forget` calls `drop_placement` and commits before it acks; `add_project` fills `Project.identity`.
-- [ ] T015 [US1] `link.rs`: one spawned task per connect, `relist_placed` then add-only reconcile when `restarted`, else full reconcile; startup sweep `prune_empty_unplaced` (R2).
-- [ ] T016 [US1] `ws.rs`: route `RequestBody::DeleteProject`, same authorisation as `UpdateProject`.
-- [ ] T017 [P] [US1] `packages/protocol/src/api.ts`, `mock/index.ts`, `real/RealOrchestratorApi.ts`: `deleteProject`; the mock registry follows mock add and forget with the same refusals.
-- [ ] T018 [US1] `apps/client/src/features/settings/OrchestratorProjects.tsx`: refetch on snapshot change and every 5 s, load-failure state with retry, placed-nowhere mark, delete with confirmation, match by identity; strings in `en.json` and `pl.json`.
-- [ ] T019 [US1] User guide: `docs/user-guide/orchestrator-mode.md` (registry follows the sidebar, placed nowhere, delete) and `docs/user-guide/web-client.md` (Settings list refresh and retry).
-- [ ] T020 [US1] Confirm T004 to T011 pass; `scripts/api-types.sh -- --check` clean; clippy and fmt.
+- [x] T012 [US1] `SqlProjectStore` in `crates/micold-daemon/src/orchestrator/db/projects.rs`: `ensure`, `drop_placement` (removes an empty row), `reconcile(daemon, listed, mode)`, `delete`, `prune_empty_unplaced`; both dialects.
+- [x] T013 [US1] `crates/micold-daemon/src/orchestrator/upstreams.rs`: `sole_use_names(identity)`; `projects.rs`: `delete_project` (refusals, unmap, remove sole-use credentials, audit).
+- [x] T014 [US1] `directory.rs`: `add`, `add_url` and the clone path call `ensure` after the daemon accepts; `forget` calls `drop_placement` and commits before it acks; `add_project` fills `Project.identity`.
+- [x] T015 [US1] `link.rs`: one spawned task per connect, `relist_placed` then add-only reconcile when `restarted`, else full reconcile; startup sweep `prune_empty_unplaced` (R2).
+- [x] T016 [US1] `ws.rs`: route `RequestBody::DeleteProject`, same authorisation as `UpdateProject`.
+- [x] T017 [P] [US1] `packages/protocol/src/api.ts`, `mock/index.ts`, `real/RealOrchestratorApi.ts`: `deleteProject`; the mock registry follows mock add and forget with the same refusals.
+- [x] T018 [US1] `apps/client/src/features/settings/OrchestratorProjects.tsx`: refetch on snapshot change and every 5 s, load-failure state with retry, placed-nowhere mark, delete with confirmation, match by identity; strings in `en.json` and `pl.json`.
+- [x] T019 [US1] User guide: `docs/user-guide/orchestrator-mode.md` (registry follows the sidebar, placed nowhere, delete) and `docs/user-guide/web-client.md` (Settings list refresh and retry).
+- [x] T020 [US1] Confirm T004 to T011 pass; `scripts/api-types.sh -- --check` clean; clippy and fmt.
 
 ## Phase 3: User Stories 2 and 3 - full-screen cards, one card per project (milestone M2)
 

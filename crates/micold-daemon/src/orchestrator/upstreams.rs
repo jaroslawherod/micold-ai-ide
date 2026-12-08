@@ -252,6 +252,23 @@ impl UpstreamService {
             .collect())
     }
 
+    /// The names of the credentials mapped to `identity` and to no other project, in name order
+    /// (#2277): the ones a delete of the project removes.
+    pub fn sole_use_names(&self, identity: &str) -> Result<Vec<String>, TokenFailure> {
+        let mappings = self.rows.mappings()?;
+        Ok(self
+            .rows
+            .list()?
+            .into_iter()
+            .filter(|row| {
+                let users = mappings.iter().filter(|(_, id)| *id == row.id);
+                let mut users = users.map(|(project, _)| project.as_str()).peekable();
+                users.peek().is_some() && users.all(|project| project == identity)
+            })
+            .map(|row| row.name)
+            .collect())
+    }
+
     /// The credentials mapped to `identity` with their values, for a work order (FR-039); the
     /// hand-over of each is audited naming the credential and the project, never the value. One
     /// with no saved value is skipped with a warning.

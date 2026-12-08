@@ -80,10 +80,15 @@ async fn mapping_survives_restart() {
     let api = Api::start_tokens_in(dir, fast(), |_, _| {}).await;
     let mut ws = api.client().await;
     let after = ws.ask(json!({"id":1,"type":"list_project_registry"})).await;
-    assert_eq!(projects(&after).len(), 2, "{after}");
+    // #2277 (data-model.md *prune_empty_unplaced*): TOOL holds nothing and is placed nowhere, so
+    // the start-up sweep removes it.
+    assert_eq!(projects(&after).len(), 1, "{after}");
     assert_eq!(project(&after, APP)["token"], b.as_str());
     assert_eq!(project(&after, APP)["token_choice"], "mapped");
-    assert!(project(&after, TOOL).get("token").is_none(), "{after}");
+    assert!(
+        projects(&after).iter().all(|p| p["identity"] != TOOL),
+        "{after}"
+    );
 }
 
 #[tokio::test]
@@ -245,4 +250,90 @@ async fn an_env_allowlist_is_saved_and_a_reserved_name_is_refused_saving_nothing
         project(&after, APP)["env_allowlist"],
         json!(["SECRET_PROBE", "OTHER"])
     );
+}
+
+/// #2277 T007 (data-model.md *Rules*): the store's `ensure`, `drop_placement`, `reconcile`,
+/// `prune_empty_unplaced` and `delete`, each idempotent.
+#[test]
+fn the_store_follows_placements() {
+    use micold_core::orchestrator::TenantId;
+    use micold_daemon::orchestrator::db::projects::{
+        Reconcile, RowChange, RowDelete, SqlProjectStore,
+    };
+    use micold_daemon::orchestrator::db::StoreHandle;
+
+    let dir = tempfile::tempdir().unwrap();
+    let store = SqlProjectStore::new(
+        StoreHandle::open_sqlite(dir.path()).unwrap(),
+        TenantId::default(),
+    );
+    let placed = |identity: &str| {
+        store
+            .list()
+            .unwrap()
+            .into_iter()
+            .find(|r| r.identity == identity)
+            .map(|r| r.placements)
+    };
+    let pair = |d: &str, p: &str| (d.to_owned(), p.to_owned());
+
+    assert!(store.ensure(APP, "d1", "/a").unwrap(), "a new row");
+    assert!(!store.ensure(APP, "d1", "/a").unwrap(), "idempotent");
+    store.ensure(APP, "d2", "/a").unwrap();
+    assert_eq!(placed(APP).unwrap(), [pair("d1", "/a"), pair("d2", "/a")]);
+    assert!(
+        !store.drop_placement(APP, "d1", "/a").unwrap(),
+        "placed on d2"
+    );
+    assert!(
+        store.drop_placement(APP, "d2", "/a").unwrap(),
+        "empty and unplaced: gone"
+    );
+    assert!(placed(APP).is_none());
+    assert!(
+        !store.drop_placement(APP, "d2", "/a").unwrap(),
+        "unknown: a no-op"
+    );
+
+    // A row with a stored setting stays, placed nowhere.
+    store.ensure(TOOL, "d1", "/t").unwrap();
+    let change = RowChange {
+        default_branch: Some("main".to_owned()),
+        ..RowChange::default()
+    };
+    store.update(TOOL, &change).unwrap();
+    assert!(!store.drop_placement(TOOL, "d1", "/t").unwrap());
+    assert_eq!(placed(TOOL).unwrap(), []);
+
+    // Full drops what the daemon no longer lists; add-only keeps it.
+    store.ensure(APP, "d1", "/a").unwrap();
+    store
+        .reconcile(
+            "d1",
+            &[(TOOL.to_owned(), "/t".to_owned())],
+            Reconcile::AddOnly,
+        )
+        .unwrap();
+    assert_eq!(placed(APP).unwrap(), [pair("d1", "/a")]);
+    store
+        .reconcile("d1", &[(TOOL.to_owned(), "/t".to_owned())], Reconcile::Full)
+        .unwrap();
+    assert!(placed(APP).is_none(), "pruned");
+    assert_eq!(placed(TOOL).unwrap(), [pair("d1", "/t")]);
+
+    // The sweep goes for empty unplaced rows only.
+    let empty = "remote:github.com/acme/empty";
+    let unplaced = RowChange {
+        placements: Some(Vec::new()),
+        ..RowChange::default()
+    };
+    store.update(empty, &unplaced).unwrap();
+    assert_eq!(store.prune_empty_unplaced().unwrap(), 1);
+    assert_eq!(store.prune_empty_unplaced().unwrap(), 0, "idempotent");
+    assert!(placed(empty).is_none());
+
+    assert_eq!(store.delete(TOOL).unwrap(), RowDelete::StillPlaced);
+    store.drop_placement(TOOL, "d1", "/t").unwrap();
+    assert_eq!(store.delete(TOOL).unwrap(), RowDelete::Done);
+    assert_eq!(store.delete(TOOL).unwrap(), RowDelete::Unknown);
 }

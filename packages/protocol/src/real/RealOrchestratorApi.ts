@@ -890,6 +890,10 @@ export class RealOrchestratorApi implements OrchestratorApi {
     return this.registry({ type: "update_project", project, patch: wire });
   }
 
+  async deleteProject(project: string, removeCredentials: string[]): Promise<RegistryProjectEntry[]> {
+    return this.registry({ type: "delete_project", project, remove_credentials: [...removeCredentials] });
+  }
+
   private async registry(ask: Record<string, unknown>): Promise<RegistryProjectEntry[]> {
     const reply = await this.request(ask);
     if (reply.type !== "project_registry") throw new ApiError("internal");

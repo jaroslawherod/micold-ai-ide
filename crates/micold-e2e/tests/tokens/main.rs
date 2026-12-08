@@ -7,6 +7,7 @@
 //! argv and environment, that no token value leaked. Skips unless run by scripts/e2e-kind.sh with
 //! `ci/tokens.yaml` installed. `relay` (#2175 M17) adds a real Claude Code session, the fake upstream MCP
 //! server and the daemon's probe variable.
+//! `registry_sync` (#2277 M1) proves the registry follows add, forget and a daemon restart.
 //! `settings` (#2126 M8) edits a project's Jira settings and proves the next work order applies them.
 
 mod b_flow;
@@ -15,6 +16,7 @@ mod git_author;
 mod mcp_structured;
 mod migration;
 mod pairs;
+mod registry_sync;
 mod relay;
 mod settings;
 mod stateless;
