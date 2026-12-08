@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/1738_triage-web-lifecycle
 - **Started**: 2026-12-08
 - **Phase**: spec
-- **Next step**: clarify unit
+- **Next step**: clarify unit (spec has no [NEEDS CLARIFICATION] markers; D1-D4 agent-resolved)
 
 ## Pull requests
 
@@ -29,11 +29,15 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|---|---|
 | D1 | spec | Which role may create/start/stop? | Operator and owner; viewer refused | agent-resolved | specs/orchestrator/spec.md FR-019; Role docs in crates/micold-core/src/orchestrator/auth.rs |
 | D2 | spec | Which outcomes are audited? | ok, refused, failed; audit failure logged, never undoes the command | agent-resolved | specs/orchestrator/spec.md FR-020; specs/1722-rn-client-k8s/spec.md FR-020; tokens.rs audit() precedent |
+| D3 | spec | Is restart_task a lifecycle command? | Yes, it starts a session again; fourth command | agent-resolved | spec review round 1 F1; messages.rs RestartTask |
+| D4 | spec | Who is the audit actor? | The signed-in user when known, else the role (FR-008) | agent-resolved | spec review round 1 F2; ws.rs actor() |
 
 ## Review rounds
 
 | Review | Round | Scope | Head | Snapshot | Verdict |
-|---|---|---|---|---|---|
+| --- | --- | --- | --- | --- | --- |
+| Spec review | 1 | spec | 2eddfa052d00276be76bf006563d6431e045e7f0 | 1ac08dc78805181d4a890c9522bf6614418a1238:b7a7f81b6677452b108c125e0d2a6a1a48823227 | CHANGES: 3 MAJOR, 2 MINOR |
+| Spec review | 2 | spec | 2eddfa052d00276be76bf006563d6431e045e7f0 | d366f36fcf390276c69c2541fa42237e0ed4d601:dcb7e6c541d411e564d3d18b6e5cefeaa6c14952 | CLEAN: 2 MINOR fixed, prose only |
 
 ## Declined review findings
 
