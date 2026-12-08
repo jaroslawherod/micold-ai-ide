@@ -10,7 +10,7 @@
 - [x] All mandatory sections completed
 
 ## Requirement Completeness
-- [ ] No [NEEDS CLARIFICATION] markers remain (one left for the clarify unit: FR-007 whether the Runs view is its own screen, with a default)
+- [x] No [NEEDS CLARIFICATION] markers remain (resolved by the clarify unit, FR-007; none in spec.md)
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic
