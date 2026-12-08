@@ -21,22 +21,25 @@ local process or user can reach a loopback port.
 
 **Dependencies.**
 
-- **#1733** (open) owns the always-authenticated access model: GitHub and Google sign-in, invites,
-  the first-owner bootstrap code, the session credentials (short-lived access tokens held in memory
-  and sent in the API connection's first frame, never the URL; rotating, hashed refresh tokens in a
-  script-unreadable cookie; 30 days), revocation that closes a removed user's connections, `/auth/*`
-  rate limiting, and the rule that a non-loopback bind without a provider is refused. #1733 hands
-  the loopback case here: "On loopback only, access is through a one-time local access link (#1951
-  serves it)." This feature builds on #1733's credentials and does not define its own; it cannot
-  ship before #1733.
+- **#1733** (merged) owns the always-authenticated access model: GitHub and Google sign-in,
+  invites, the first-owner bootstrap code, the session credentials (short-lived access tokens held
+  in memory and sent in the API connection's first frame, never the URL; rotating, hashed refresh
+  tokens in a script-unreadable cookie; 30 days), revocation that closes a removed user's
+  connections, `/auth/*` rate limiting, and the rule that a non-loopback bind without a provider is
+  refused. It also built the local access link's credential: creating a one-time link token valid
+  10 minutes and stored only as a hash, redeeming it once at `POST /auth/local` (loopback only; the
+  first redemption creates the local owner), the refresh cookie without `Secure` on plain-http
+  loopback, and the client's redemption of a `?link=` on its sign-in page. This feature reuses all
+  of that and does not define its own credentials.
 - **#1735** (done) built the web client, including its route guard and its provider sign-in screen
   (`apps/client/app/sign-in.tsx`). This feature changes what that screen shows in local mode
   (FR-016).
 - **#1948** (done) provides the SQLite store and its traits.
 
 **This feature owns**: the `--serve-web` local mode; binding the client API to loopback only;
-serving the web client from the API's own origin; creating, printing, expiring and consuming the
-one-time local access link and exchanging it for #1733's owner credentials; protecting those
+serving the web client from the API's own origin; issuing and printing the one-time local access
+link at start and on demand (through #1733's link functions), superseding earlier unused links and
+discarding them at restart; protecting #1733's owner credentials
 credentials from other servers on the same loopback host; getting a fresh link from, and revoking
 local sessions of, a running orchestrator; the systemd user unit and the command that installs it;
 SQLite storage of the local mode's state.
@@ -229,8 +232,8 @@ command, then reset and confirm the browser is signed out.
 - **FR-009**: The orchestrator MUST store only a hash of the link's secret, never the secret itself,
   and MUST NOT write the secret to any log line, error text or audit entry other than the one print
   of FR-008 or the link command's own output.
-- **FR-010**: A link MUST be exchangeable exactly once and MUST expire 15 minutes after it was
-  created; a link unused when the orchestrator stops MUST NOT work after it starts again. An
+- **FR-010**: A link MUST be exchangeable exactly once and MUST expire 10 minutes after it was
+  created (#1733's link lifetime); a link unused when the orchestrator stops MUST NOT work after it starts again. An
   expired, used, superseded or unknown link MUST grant nothing and MUST show one and the same "this
   link is not valid" page with how to get a new link; the specific reason MUST go only to the audit
   log.
@@ -313,7 +316,7 @@ command, then reset and confirm the browser is signed out.
 
 ## Assumptions
 
-- #1733 merges before this feature is implemented; the plan builds on its credentials and endpoints.
+- #1733 is merged; the plan builds on its credentials, link functions and endpoints.
 - The orchestrator's existing data directory, single-instance lock and owner-only local control
   socket are reused; local mode adds no new place to keep state.
 - The bundle ships beside the orchestrator binary in a release, and a development build can point
