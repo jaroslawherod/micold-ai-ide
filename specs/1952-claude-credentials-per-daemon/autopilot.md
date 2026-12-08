@@ -36,9 +36,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 - plan R1 snapshot ac39581daab9ee4a0c53078c77d315f490985b99:ac9268090212710c1a20ab71a9c5553ba608edc2 CHANGES; R2 snapshot 2f7e3dddff30b99a92ef3672c588f49699758b3e:ac9268090212710c1a20ab71a9c5553ba608edc2 CLEAN
 
 | Review | Round | Scope | Head | Snapshot | Verdict |
-|---|---|---|---|---|---|
+| --- | --- | --- | --- | --- | --- |
 | Spec | 1 | spec.md | b7a7f81b6677452b108c125e0d2a6a1a48823227 | 1431f67753d48c1ea7632af18bde2428e371682f:b7a7f81b6677452b108c125e0d2a6a1a48823227 | CHANGES: 3 MAJOR, fixed |
 | Spec | 2 | fix diff | b7a7f81b6677452b108c125e0d2a6a1a48823227 | same | CLEAN (2 MINOR fixed, prose only) |
+| plan | 2 | diff | c36d8e74a554aebe28dd9cef4c88ab6f27042986 | 2f7e3dddff30b99a92ef3672c588f49699758b3e:ac9268090212710c1a20ab71a9c5553ba608edc2 | CLEAN |
 
 ## Declined review findings
 
