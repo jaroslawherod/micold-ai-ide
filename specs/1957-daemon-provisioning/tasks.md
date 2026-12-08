@@ -55,10 +55,10 @@ Container kind (US1 s1, s3, s4, s5, s6):
 - [ ] T028 [US1] Edit refused unless `Stopped` or `Failed` (US1 s4, `not_stopped`); failing test first in `crates/micold-daemon/tests/provisioning_edit.rs`
 - [ ] T029 [US1] `micold-e2e` test: client API against a real orchestrator and a fake target, two connections see one change, add then start reaches Running, in `crates/micold-e2e/tests/provisioning_api.rs`
 - [ ] T030 [US1] Create `docs/user-guide/provisioned-daemons.md` (container kind, API-level add/start) and link it from `docs/SUMMARY.md` (Constitution VII; CI user-guide gate)
+- [ ] T065 [US1] Update `docs/user-guide/provisioned-daemons.md`: failed starts and their causes, version mismatch and Replace, editing a stopped daemon (ships in M2 with the behaviour)
 
 SSH-host kind (US1 s2):
 
-- [ ] T065 [US1] Update `docs/user-guide/provisioned-daemons.md`: failed starts and their causes, version mismatch and Replace, editing a stopped daemon (ships in M2 with the behaviour)
 - [ ] T031 [P] [US1] Failing tests for `host_key.rs`: scan stores `pending_fingerprints`, nothing pinned before confirm, `ConfirmHostKey` pins only an offered fingerprint, a changed key is refused, start refused `host_key_not_confirmed`; in `crates/micold-daemon/tests/provisioning_host_key.rs`
 - [ ] T032 [US1] Implement `daemon/provisioning/host_key.rs` (key pair generation owner-only, `known_hosts`, public key returned at add, D8) and `ScanHostKey`/`ConfirmHostKey` dispatch (audited)
 - [ ] T033 [P] [US1] Failing real-sshd test (`mise run test-ssh`): add SSH host daemon, confirm host key, start, online; nothing installed on host beyond the build and state (UserHost ownership), in `crates/micold-daemon/tests/provisioning_ssh_sandbox.rs`
@@ -157,7 +157,7 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot). 
 - **Tasks**: T031–T035
 - **Deliverable**: an owner adds an SSH host daemon, confirms its host key fingerprint and starts it; it links and shows online.
 - **Satisfies**: US1 acceptance scenario 2; FR-013
-- **Verify**: `mise run test-ssh`; `scripts/build-lock.sh cargo test -p micold-daemon --test provisioning_host_key`
+- **Verify**: `mise run test-ssh`; `scripts/build-lock.sh cargo test -p micold-daemon --test provisioning_host_key`; quickstart §A3 (SSH part)
 - **Depends on**: M2
 - **Tier**: full
 
