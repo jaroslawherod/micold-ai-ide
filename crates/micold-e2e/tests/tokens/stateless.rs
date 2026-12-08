@@ -25,6 +25,23 @@ fn exists(api: &Api, name: &str) -> bool {
         == "yes"
 }
 
+/// Removes the tokens declared for `owner` that an earlier test left: two of them would make the
+/// project's token ambiguous (`github_token_ambiguous`).
+fn forget_tokens_of(api: &Api, ws: &mut micold_e2e::ws::Ws, owner: &str) {
+    let list = ws
+        .ask(json!({"type":"list_github_tokens"}))
+        .expect("list_github_tokens");
+    for token in list["tokens"].as_array().expect("tokens") {
+        if token["owner"] == owner {
+            api.check(
+                ws.ask(json!({"type":"remove_github_token","token":token["id"],"confirm":true}))
+                    .expect("remove_github_token"),
+                "remove_github_token",
+            );
+        }
+    }
+}
+
 fn interrupted(api: &Api) -> Vec<Value> {
     let reply = api
         .connect()
@@ -53,6 +70,7 @@ fn a_daemon_killed_with_a_running_task_lists_it_and_restart_hands_a_fresh_token(
     let mut ws = api.connect();
     let daemon = DAEMONS[0];
     api.wait_online(daemon, Duration::from_secs(120));
+    forget_tokens_of(&api, &mut ws, "initech");
     api.check(
         ws.ask(json!({"type":"add_github_token","name":"initech","value":OWN,"owner":"initech"}))
             .expect("add_github_token"),

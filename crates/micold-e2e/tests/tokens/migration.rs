@@ -54,6 +54,23 @@ fn seed(api: &Api, index: usize, value: &str, marker: Option<&str>) {
     );
 }
 
+/// Gives the daemon the `projects.json` an upgraded daemon would hold for its clone of the
+/// repository. A daemon confirmed by an earlier test is stateless (#2126 M9) and kept the project
+/// added through the API in memory only: the restart that follows would otherwise upload nothing.
+fn keep_project(api: &Api, index: usize) {
+    let data = format!("/var/lib/micold-daemons/daemon-{index}");
+    let catalog = json!({"schema_version":1,"projects":[{
+        "path":format!("{data}/repos/initech/core"),"display_name":"core","is_git_repo":true}]});
+    api.exec_daemon(
+        index,
+        &[
+            "sh",
+            "-c",
+            &format!("printf %s '{catalog}' > {data}/daemon/projects.json"),
+        ],
+    );
+}
+
 fn restart(api: &Api, index: usize) {
     // The exec may drop with the process it ran beside: the result is not the point.
     let _ = api.cluster.exec(
@@ -159,6 +176,7 @@ fn two_daemons_on_one_repository_migrate_once_and_a_retry_changes_nothing() {
         .to_owned();
 
     // Daemon 0 upgrades: its own token and projects go to the orchestrator, once.
+    keep_project(&api, 0);
     seed(&api, 0, DAEMON_TOKENS[0], None);
     migrated(&api, 0);
     let names = token_names(&api);
@@ -225,6 +243,7 @@ fn two_daemons_on_one_repository_migrate_once_and_a_retry_changes_nothing() {
 
     // Daemon 1 too: the second token, and still one row. (Its own sessions end with its
     // process: drift-M7.md.)
+    keep_project(&api, 1);
     seed(&api, 1, DAEMON_TOKENS[1], None);
     migrated(&api, 1);
     let names = token_names(&api);
