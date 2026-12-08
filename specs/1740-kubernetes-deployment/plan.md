@@ -90,7 +90,7 @@ deploy/kind/prod.yaml, deploy/kind/policy.yaml
 deploy/examples/daemon-statefulset.yaml (M5), deploy/examples/compose/{compose.yaml,.env.example}
 scripts/e2e-kind-prod.sh, scripts/e2e-kind-policy.sh, scripts/install-kube-tools.sh (pins)
 scripts/tests/chart-{exposure,secrets,policy,defaults}.test.sh, chart-conformance.test.sh (appVersion)
-crates/micold-e2e/tests/gateway.rs, policy.rs
+crates/micold-e2e/tests/{gateway,policy}/main.rs (+ [[test]] entries)
 docs/user-guide/kubernetes-install.md, orchestrator-storage.md (backup), docs/SUMMARY.md
 ```
 

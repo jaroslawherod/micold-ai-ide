@@ -5,4 +5,4 @@
 - [x] Success criteria are measurable
 - [x] Edge cases cover empty input, failure, concurrency and browser differences
 - [x] Out of scope listed
-- [x] Open `[NEEDS CLARIFICATION]` markers: 3 (for the clarify unit)
+- [x] No open `[NEEDS CLARIFICATION]` markers (3 resolved in the clarify unit, D1-D4)
