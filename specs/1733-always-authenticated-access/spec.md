@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-07
 
-**Status**: Draft
+**Status**: Closed 2026-12-08 — shipped in PRs #2262, #2265, #2267, #2268, #2269
 
 **Input**: GitHub issue #1733 (child of epic #1722, milestone M3; depends on #1732 and #1948). Covers FR-018R, FR-031, FR-032, FR-033R, FR-037R of `specs/1722-rn-client-k8s/spec.md` and its SC-013.
 
