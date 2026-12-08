@@ -13,8 +13,8 @@
 # The requests this does not make are listed in docs/development/kube-e2e.md ("Web client API
 # coverage").
 #
-# BUG-2216: the structured session of #2205 is then prompted again after daemon-0 restarts: the prompt
-# must resume it (before the fix the daemon refused it, as nothing hosted it after the restart).
+# #2126 M9: the structured session of #2205 is gone after daemon-0 restarts (the daemon is stateless:
+# FR-023), and the project is added again; before M9 (BUG-2216) the prompt resumed the session.
 # BUG-2222: before the restart and after the resume, that session's own `gh auth token` and `git
 # credential fill` (run with its process's environment) must give the project's token. So must those of
 # a session an agent starts with the daemon's MCP tools (create_worktree from an issue, whose read from
@@ -280,25 +280,22 @@ const plain = (text) => text.replace(/\x1b\][^\x07\x1b]*(\x07|\x1b\\)/g, "").rep
     return r.rows.find((d) => d.id === daemon && d.status === "online") ? true : undefined;
   });
   say("daemon-0 restarted and is online again");
-  // Frames from here on only: the relay before the restart numbered its entries afresh.
-  const mark = conn.frames.length;
-  const reopened = await until("the transcript after the restart", async () => ok(await conn.ask({ type: "open_transcript", daemon, project, session: s.session }), "open_transcript after the restart"));
-  const seen = (reopened.entries ?? []).filter((e) => e.role === "assistant" && e.kind === "text").length;
-  const lastSeq = Math.max(0, ...(reopened.entries ?? []).map((e) => e.seq));
-  const sent = await conn.ask({ type: "send_prompt", daemon, session: s.session, text: "Reply with the single word OK again." });
-  if (sent.type === "error") fail(`a prompt to a session from before the daemon restart was refused: ${sent.code}: ${sent.reason ?? ""} ${sent.message}`);
-  // BUG-2222: the resumed CLI must still get the project's token: the daemon held it in memory only,
-  // so before the fix the resumed session said "gh is no longer authenticated in this session".
-  assertCredentials(await until("the resumed claude's process", async () => sessionCredentials(true)), "after the daemon restart");
-  say("after the daemon restart the resumed session's gh and git still get the project's token");
-  const again = await until("the real claude's answer after the restart", async () => {
-    const entries = [...(reopened.entries ?? []), ...conn.frames.slice(mark).filter((f) => f.type === "transcript_entries" && f.session === s.session)
-      .flatMap((f) => f.entries).filter((e) => e.seq > lastSeq)];
-    const answers = entries.filter((e) => e.role === "assistant" && e.kind === "text");
-    return answers.length > seen ? answers.at(-1) : undefined;
+  // #2126 M9 (FR-023): daemon-0 is stateless once the orchestrator confirmed its migration, so the
+  // restart took its catalog and the session with it: the session is not resumed (the user starts
+  // it again) and the project is added again, which fetches the clone already on the volume.
+  const gone = await conn.ask({ type: "open_transcript", daemon, project, session: s.session });
+  if (gone.type !== "error" || gone.code !== "not_found") fail(`a stateless daemon still knew the session after its restart: ${JSON.stringify(gone)}`);
+  say("after the daemon restart the stateless daemon lists nothing: the session is not resumed");
+  const again = ok(await conn.ask({ type: "add_project", daemon, url: "https://github.com/octo/repo" }), "add_project after the restart");
+  if (again.type !== "project_added" || again.project !== project) fail(`add_project after the restart answered ${JSON.stringify(again)}`);
+  await until("the project to be listed again after the restart", async () => {
+    const sub = await connect();
+    const r = ok(await sub.ask({ type: "subscribe" }), "subscribe");
+    sub.close();
+    const p = r.snapshot.projects.find((x) => x.id === project);
+    return p && !p.clone ? true : undefined;
   });
-  say(`after the daemon restart the prompt resumed the session and the real claude answered: ${again.text.slice(0, 80)}`);
-  await conn.ask({ type: "end_session", daemon, session: s.session });
+  say("the project is added again after the restart");
 }
 // A start that fails says why: the image has no Codex, so its session is `error` with the reason.
 {

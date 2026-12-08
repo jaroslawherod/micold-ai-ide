@@ -12,9 +12,9 @@ use micold_core::client_api::content::entries;
 use micold_core::client_api::messages::{
     AgentRow, Branch, BranchSource, ChangeBase, ChangeBaseUnknown, ChangedFile, ChangedFileStatus,
     ChecksState, ClientPermissionMode, ContentEntry, Daemon, DaemonDetail, DaemonStatus, DiffLine,
-    DiffLineKind, ErrorCode, FileDiff, GithubIssue, Hunk, IssueStatus, JiraTicket, Location,
-    LocationReview, LocationStatus, NewSessionKind, PlanUsage, PlanWindow, PrHead, Project,
-    PullRequest, PullRequestState, ReviewComment, ReviewDecision, ReviewEdit, ReviewMark,
+    DiffLineKind, ErrorCode, FileDiff, GithubIssue, Hunk, InterruptedTask, IssueStatus, JiraTicket,
+    Location, LocationReview, LocationStatus, NewSessionKind, PlanUsage, PlanWindow, PrHead,
+    Project, PullRequest, PullRequestState, ReviewComment, ReviewDecision, ReviewEdit, ReviewMark,
     ServerBody, ServerMessage, Session, SessionKind, SessionState, Settings, SettingsChange,
     Snapshot, StartupRun, StartupRunOutcome, StartupRunReason, StartupRunReasonKind, StartupState,
     TerminalPosition,
@@ -492,6 +492,19 @@ pub trait LinkDirectory: Send + Sync {
         let _ = daemon;
         async { Err(unsupported()) }.boxed()
     }
+    /// The tasks a restart of their daemon interrupted (#2126 M9, FR-023).
+    fn interrupted_tasks<'a>(&'a self) -> BoxFuture<'a, Result<Vec<InterruptedTask>, ApiError>> {
+        async { Ok(Vec::new()) }.boxed()
+    }
+    /// Send an interrupted task's order again to `daemon` with a fresh token (#2126 M9).
+    fn restart_task<'a>(
+        &'a self,
+        daemon: &'a str,
+        task: &'a str,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        let _ = (daemon, task);
+        async { Err(unsupported()) }.boxed()
+    }
     /// `daemon`'s label mapping, after replacing it with `entries` when given (#2061 M5c2).
     fn label_mapping<'a>(
         &'a self,
@@ -738,6 +751,24 @@ const PR_MARKS_DEADLINE: std::time::Duration = std::time::Duration::from_secs(10
 
 /// How long a daemon has to create a worktree: its setup scripts and submodules run first.
 const WORKTREE_DEADLINE: std::time::Duration = std::time::Duration::from_secs(300);
+/// A project as an order names it: its identity and the path on its daemon.
+struct Placed<'a> {
+    identity: &'a ProjectIdentity,
+    path: &'a std::path::Path,
+}
+
+impl<'a> Placed<'a> {
+    fn of(found: &'a ProjectSnapshot) -> Self {
+        Self {
+            identity: &found.identity,
+            path: &found.path,
+        }
+    }
+}
+
+/// How long a worktree order cut by a link loss waits for its daemon to come back as a new
+/// process before the cut is the answer (#2126 M9, FR-023).
+const RESTART_WAIT: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// The correlation id of the one operation a conversation sends.
 const REQ: u64 = 1;
@@ -862,8 +893,6 @@ pub struct InProcess {
     /// One lock per daemon and project, held while its setup command is changed, sent to the
     /// daemon or forgotten with the project, so those never interleave.
     setup_locks: Mutex<std::collections::HashMap<(String, String), SetupLock>>,
-    /// The tokens handed to daemons for work in hand (#2126 M5b, FR-010).
-    handovers: super::handovers::Handovers,
     /// One watch per online daemon, the feed's source of rows (BUG-2213).
     watches: super::watch::Watches,
 }
@@ -880,7 +909,6 @@ impl InProcess {
             github_api: super::github_api::base_url(),
             setup_commands: Mutex::default(),
             setup_locks: Mutex::default(),
-            handovers: super::handovers::Handovers::default(),
         }
     }
 
@@ -974,7 +1002,8 @@ impl InProcess {
             .map_err(|e| internal(&e))?
             .map_err(refused)?;
             if let Some((id, name)) = &handed.token {
-                self.handovers
+                self.shared
+                    .handovers()
                     .record(daemon, task.clone(), id.as_str(), name);
             }
             let order = self.with_upstreams(daemon, handed.order).await?;
@@ -1047,7 +1076,7 @@ impl InProcess {
 
     /// Note that `task` on `daemon` was handed the upstream credentials in `order`.
     fn note_upstreams(&self, daemon: &str, task: TaskId, order: &WorkOrder) {
-        self.handovers.record_upstreams(
+        self.shared.handovers().record_upstreams(
             daemon,
             task,
             order
@@ -1216,7 +1245,7 @@ impl InProcess {
         // A F1); the daemon ends the task when its location has no session left, a failed create
         // included, and `EndTask` below only says so again (review A F2).
         let task = self
-            .hold_location(&mut conversation, daemon, project, found, dir)
+            .hold_location(&mut conversation, daemon, project, &Placed::of(found), dir)
             .await?;
         let request = ClientMsg::SessionCreate {
             req: REQ,
@@ -1249,7 +1278,14 @@ impl InProcess {
         let created = Self::operation(&mut conversation, &request, CREATE_DEADLINE).await;
         let Ok(OperationResult::SessionCreated { session: created }) = created else {
             if let Some(task) = task {
-                self.end_task(&mut conversation, daemon, task);
+                self.end_task(&mut conversation, daemon, task.clone());
+                if !found
+                    .sessions
+                    .iter()
+                    .any(|s| s.worktree_dir.as_deref().unwrap_or("") == dir)
+                {
+                    self.forget_vacant(daemon, &task);
+                }
             }
             return Err(created
                 .err()
@@ -1307,7 +1343,16 @@ impl InProcess {
         // so again and never ends a task a session still uses, so no catalogue snapshot is read.
         let location = find_session(&catalog, &session.to_string()).map(|(p, s)| {
             let dir = s.worktree_dir.as_deref().unwrap_or("");
-            TaskId::for_location(&location_id(&project_id(p), Some(dir)))
+            // The location has no other session: the daemon ends its task, so the book and the
+            // hand-over note let it go (FR-009, FR-023).
+            let vacant = !p
+                .sessions
+                .iter()
+                .any(|o| o.id != s.id && o.worktree_dir.as_deref().unwrap_or("") == dir);
+            (
+                TaskId::for_location(&location_id(&project_id(p), Some(dir))),
+                vacant,
+            )
         });
         let ended = within(
             LIST_DEADLINE,
@@ -1328,8 +1373,13 @@ impl InProcess {
             }),
         )
         .await?;
-        if let Some(task) = location.filter(|_| ended.is_ok() && self.takes_task_tokens(daemon)) {
-            self.end_task(&mut conversation, daemon, task);
+        if let Some((task, vacant)) =
+            location.filter(|_| ended.is_ok() && self.takes_task_tokens(daemon))
+        {
+            self.end_task(&mut conversation, daemon, task.clone());
+            if vacant {
+                self.forget_vacant(daemon, &task);
+            }
         }
         ended
     }
@@ -1346,7 +1396,7 @@ impl InProcess {
         conversation: &mut Conversation,
         daemon: &str,
         project: &str,
-        found: &ProjectSnapshot,
+        found: &Placed<'_>,
         dir: &str,
     ) -> Result<Option<TaskId>, ApiError> {
         let Some(tokens) = self
@@ -1379,13 +1429,21 @@ impl InProcess {
         let upstreamed = order.clone();
         let order = ClientMsg::WorkOrder {
             req: REQ,
-            project: found.path.clone(),
+            project: found.path.to_path_buf(),
             order: Box::new(order),
         };
-        Self::operation(conversation, &order, LIST_DEADLINE).await?;
+        self.shared
+            .tasks()
+            .begin(daemon, &task, project, found.identity, found.path, dir);
+        if let Err(e) = Self::operation(conversation, &order, LIST_DEADLINE).await {
+            self.shared.tasks().end(daemon, &task);
+            return Err(e);
+        }
+        self.shared.tasks().running(daemon, &task);
         // Noted once the daemon has the order, so a refused one leaves no hand-over behind.
         if let Some((id, name)) = &handed.token {
-            self.handovers
+            self.shared
+                .handovers()
                 .record(daemon, task.clone(), id.as_str(), name);
         }
         self.note_upstreams(daemon, task.clone(), &upstreamed);
@@ -1401,8 +1459,16 @@ impl InProcess {
             task_id: task.clone(),
         });
         if !task.is_location() {
-            self.handovers.forget_task(daemon, &task);
+            self.shared.handovers().forget_task(daemon, &task);
         }
+    }
+
+    /// A location's task ended on the daemon, its last session being gone: the book and the
+    /// hand-over note let it go (#2126 M9; the note was kept past `EndTask` for a session still
+    /// there).
+    fn forget_vacant(&self, daemon: &str, task: &TaskId) {
+        self.shared.tasks().end(daemon, task);
+        self.shared.handovers().forget_task(daemon, task);
     }
 
     /// Research R7: a session's name is its location's display name, set with `WorktreeRename`;
@@ -1598,8 +1664,14 @@ impl InProcess {
         // as a create does, before the prompt starts the CLI; a running session already has it.
         if !summary_is_hosted(&summary.lifecycle) {
             let dir = summary.worktree_dir.as_deref().unwrap_or("");
-            self.hold_location(&mut conversation, daemon, &project_id(found), found, dir)
-                .await?;
+            self.hold_location(
+                &mut conversation,
+                daemon,
+                &project_id(found),
+                &Placed::of(found),
+                dir,
+            )
+            .await?;
         }
         let request = ClientMsg::SessionUserMessage {
             req: REQ,
@@ -1820,6 +1892,29 @@ impl InProcess {
         Ok(())
     }
 
+    /// Give `daemon` the projects at `paths` (the registry's placements on it) when its catalog
+    /// lists none: a stateless daemon after a restart (#2126 M9, FR-023). A path that is no longer
+    /// a repository is skipped; the others are still added.
+    pub(crate) async fn relist_placed(
+        &self,
+        daemon: &str,
+        paths: &[String],
+    ) -> Result<(), ApiError> {
+        let (_, catalog) = self.welcome(daemon).await?;
+        if !catalog.projects.is_empty() {
+            return Ok(());
+        }
+        for path in paths {
+            if let Err(err) = self.add(daemon, path).await {
+                if link_was_cut(&err) || err.code == ErrorCode::Timeout {
+                    return Err(err);
+                }
+                tracing::warn!(daemon, path, error = %err.message, "a placed project was not listed again");
+            }
+        }
+        Ok(())
+    }
+
     /// Add by URL (#2081): the daemon registers the project `cloning` and answers at once.
     async fn add_url(
         &self,
@@ -1877,14 +1972,15 @@ impl InProcess {
         let Some((id, name)) = handed.token else {
             return Ok(None);
         };
-        self.handovers
+        self.shared
+            .handovers()
             .record_until_clone_ends(daemon, task, id.as_str(), &name);
         Ok(Some(handed.order))
     }
 
     /// Tell each daemon that holds token `token` for work in hand that it changed (FR-010).
     async fn tell_holders(&self, token: &str, value: Option<SecretToken>) {
-        for (daemon, name, tasks) in self.handovers.holders(token) {
+        for (daemon, name, tasks) in self.shared.handovers().holders(token) {
             let msg = match &value {
                 Some(value) => ClientMsg::TokenUpdate {
                     token_name: name,
@@ -1899,7 +1995,7 @@ impl InProcess {
             self.tell_daemon(&daemon, &msg).await;
         }
         if value.is_none() {
-            self.handovers.forget_token(token);
+            self.shared.handovers().forget_token(token);
         }
     }
 
@@ -1924,7 +2020,7 @@ impl InProcess {
     /// Tell each daemon that holds upstream credential `name` for work in hand that it changed
     /// (#2175 M16, FR-042).
     async fn tell_upstream_holders(&self, name: &str, value: Option<SecretToken>) {
-        for (daemon, tasks) in self.handovers.upstream_holders(name) {
+        for (daemon, tasks) in self.shared.handovers().upstream_holders(name) {
             let msg = match &value {
                 Some(value) => ClientMsg::UpstreamUpdate {
                     upstream_name: name.to_owned(),
@@ -1939,7 +2035,7 @@ impl InProcess {
             self.tell_daemon(&daemon, &msg).await;
         }
         if value.is_none() {
-            self.handovers.forget_upstream(name);
+            self.shared.handovers().forget_upstream(name);
         }
     }
 
@@ -2150,6 +2246,45 @@ impl InProcess {
                 Ok(GithubTokensState { enabled, saved })
             }
             _ => Err(ApiError::new(ErrorCode::Internal, "no GitHub tokens state")),
+        }
+    }
+
+    /// The user restarts `task`, which a restart of `daemon` interrupted (#2126 M9, FR-023): a
+    /// terminal session starts at its location with a fresh token. The sessions it held are gone
+    /// with the daemon's process (it keeps no record of them), and the daemon ends a location's
+    /// task once no session is there, so the order alone would be dropped as soon as its
+    /// conversation closed: the session is what keeps the token held.
+    async fn restart_task_of(&self, daemon: &str, task: &str) -> Result<(), ApiError> {
+        let id = TaskId::new(task);
+        let row = self.shared.tasks().restart(daemon, &id).ok_or_else(|| {
+            ApiError::new(
+                ErrorCode::NotFound,
+                format!("no interrupted task {task} on {daemon}"),
+            )
+        })?;
+        let started = async {
+            // The daemon keeps no projects between runs: the orchestrator placed them again when
+            // the link came back, so the catalog names the project.
+            let (mut conversation, _) = self.welcome(daemon).await?;
+            self.send_setup(&mut conversation, daemon, &row.project, &row.path)
+                .await?;
+            drop(conversation);
+            self.create(
+                daemon,
+                &row.project,
+                &format!("{}#{}", row.project, row.dir),
+                &NewSessionKind::Terminal,
+                CreateOptions::default(),
+            )
+            .await
+        }
+        .await;
+        match started {
+            Ok(_) => Ok(()),
+            Err(e) => {
+                self.shared.tasks().interrupted_again(daemon, &id);
+                Err(e)
+            }
         }
     }
 
@@ -3019,45 +3154,87 @@ impl InProcess {
         };
         // #2126 M5a (FR-019, FR-025): a daemon that takes work orders gets one built from the
         // registry; an older daemon is driven the old way.
+        let (path, identity) = (found.path.clone(), found.identity.clone());
         let mut task = None;
-        let create = if self.takes_work_orders(daemon) {
-            let request = OrderRequest {
-                task_id: TaskId::generate(),
-                branch: branch.to_owned(),
-                mode,
-                issue: None,
-                session: None,
+        let mut sent = 0;
+        let created = loop {
+            let create = if self.takes_work_orders(daemon) {
+                let request = OrderRequest {
+                    task_id: task.clone().unwrap_or_else(TaskId::generate),
+                    branch: branch.to_owned(),
+                    mode: mode.clone(),
+                    issue: None,
+                    session: None,
+                };
+                let order = self.work_order(daemon, &identity, request).await?;
+                if task.is_none() {
+                    self.shared.tasks().begin(
+                        daemon,
+                        &order.task_id,
+                        project,
+                        &identity,
+                        &path,
+                        &dir_name,
+                    );
+                }
+                task = Some(order.task_id.clone());
+                ClientMsg::WorkOrder {
+                    req: REQ,
+                    project: path.clone(),
+                    order: Box::new(order),
+                }
+            } else {
+                ClientMsg::WorktreeCreate {
+                    req: REQ,
+                    project: path.clone(),
+                    branch: branch.to_owned(),
+                    dir_name: dir_name.clone(),
+                    mode: mode.clone(),
+                    session: None,
+                }
             };
-            let order = self.work_order(daemon, &found.identity, request).await?;
-            task = Some(order.task_id.clone());
-            ClientMsg::WorkOrder {
-                req: REQ,
-                project: found.path.clone(),
-                order: Box::new(order),
-            }
-        } else {
-            ClientMsg::WorktreeCreate {
-                req: REQ,
-                project: found.path.clone(),
-                branch: branch.to_owned(),
-                dir_name,
-                mode,
-                session: None,
-            }
+            let created = Self::operation(&mut conversation, &create, WORKTREE_DEADLINE).await;
+            let cut = created.as_ref().is_err_and(link_was_cut);
+            let Some(asked) = task.as_ref().filter(|_| cut && sent == 0) else {
+                break created;
+            };
+            // #2126 M9 (FR-023): the link was cut before the daemon answered. The order is
+            // idempotent: when the daemon comes back as a new process, the order is sent again
+            // once, with a fresh token; any other end of the link is the answer.
+            sent += 1;
+            let Some(back) = self.await_restart(daemon, asked).await else {
+                break created;
+            };
+            conversation = back;
+            self.send_setup(&mut conversation, daemon, project, &path)
+                .await?;
         };
-        let created = Self::operation(&mut conversation, &create, WORKTREE_DEADLINE).await;
         // The order is over: tell the daemon so, whatever came of it, in case it kept the task
         // (a lost answer, a failure it did not end), and forget the hand-over (FR-009).
         if let Some(task) = &task {
             let _ = conversation.send(&ClientMsg::EndTask {
                 task_id: task.clone(),
             });
-            self.handovers.forget_task(daemon, task);
+            self.shared.handovers().forget_task(daemon, task);
+            self.shared.tasks().end(daemon, task);
         }
         let OperationResult::WorktreeCreated { dir_name, .. } = created? else {
             return Err(ApiError::new(ErrorCode::Internal, "no worktree created"));
         };
         Ok(location_id(project, Some(&dir_name)))
+    }
+
+    /// Wait up to [`RESTART_WAIT`] for `daemon` to come back as a new process while `task`'s
+    /// order was pending, and open a conversation with it; `None` when it does not (#2126 M9).
+    async fn await_restart(&self, daemon: &str, task: &TaskId) -> Option<Conversation> {
+        let deadline = tokio::time::Instant::now() + RESTART_WAIT;
+        while tokio::time::Instant::now() < deadline {
+            if self.shared.tasks().take_resend(daemon, task) {
+                return self.welcome(daemon).await.ok().map(|(c, _)| c);
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+        None
     }
 
     /// The setup command kept for `project`: in the orchestrator's store when it has one (#2061
@@ -3860,6 +4037,30 @@ impl LinkDirectory for InProcess {
         self.held_tokens_of(daemon).boxed()
     }
 
+    fn interrupted_tasks<'a>(&'a self) -> BoxFuture<'a, Result<Vec<InterruptedTask>, ApiError>> {
+        let rows = self.shared.tasks().interrupted(None);
+        async move {
+            Ok(rows
+                .into_iter()
+                .map(|r| InterruptedTask {
+                    daemon: r.daemon,
+                    task: r.task.to_string(),
+                    project: r.project,
+                    dir: r.dir,
+                })
+                .collect())
+        }
+        .boxed()
+    }
+
+    fn restart_task<'a>(
+        &'a self,
+        daemon: &'a str,
+        task: &'a str,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        self.restart_task_of(daemon, task).boxed()
+    }
+
     fn github_tokens<'a>(
         &'a self,
         daemon: &'a str,
@@ -4048,6 +4249,13 @@ fn terminal() -> ApiError {
         ErrorCode::TerminalNotSupported,
         "a terminal session has no structured content; open_terminal streams its output",
     )
+}
+
+/// Whether `error` says the link to the daemon ended before it answered (offline, or ended with
+/// `DaemonOffline`), not that the daemon refused: a refusal carries a `reason`.
+fn link_was_cut(error: &ApiError) -> bool {
+    error.code == ErrorCode::DaemonUnreachable
+        || (error.reason.is_none() && error.message.contains("DaemonOffline"))
 }
 
 /// Why a daemon gave nothing, as the client sees it.

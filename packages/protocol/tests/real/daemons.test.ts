@@ -71,6 +71,18 @@ describe("RealOrchestratorApi environment notice and daemon-wide allowlist (#217
     await expect(done).resolves.toBeUndefined();
   });
 
+  it("lists the tasks a daemon restart interrupted and restarts one (#2126 M9)", async () => {
+    const { api, transport, lastId } = await connected();
+    const rows = api.listInterruptedTasks();
+    expect(transport.sent.at(-1)).toMatchObject({ type: "list_interrupted_tasks" });
+    transport.deliver({ id: lastId(), type: "interrupted_tasks", tasks: [{ daemon: "d1", task: "location:p#w", project: "p", dir: "w" }] });
+    await expect(rows).resolves.toEqual([{ daemon: "d1", task: "location:p#w", project: "p", dir: "w" }]);
+    const done = api.restartTask(d1, "location:p#w");
+    expect(transport.sent.at(-1)).toMatchObject({ type: "restart_task", daemon: "d1", task: "location:p#w" });
+    transport.deliver({ id: lastId(), type: "ok" });
+    await expect(done).resolves.toBeUndefined();
+  });
+
   it("reads and replaces the daemon-wide allowlist and passes a refusal through", async () => {
     const { api, transport, lastId } = await connected();
     const read = api.getDaemonEnvAllowlist(d1);

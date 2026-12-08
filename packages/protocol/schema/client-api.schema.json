@@ -2075,6 +2075,42 @@
           "type": "object"
         },
         {
+          "description": "The tasks a restart of their daemon interrupted, which a stateless daemon cannot resume\n(#2126 M9, FR-023); answered `interrupted_tasks`.",
+          "properties": {
+            "type": {
+              "const": "list_interrupted_tasks",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Restart an interrupted task: the orchestrator sends the daemon the task's order again with\na fresh token (#2126 M9, FR-023); answered `ok`, refused `not_found` for a task that is not\ninterrupted (a second click).",
+          "properties": {
+            "daemon": {
+              "description": "The daemon's id.",
+              "type": "string"
+            },
+            "task": {
+              "description": "The task's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "restart_task",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon",
+            "task"
+          ],
+          "type": "object"
+        },
+        {
           "description": "Turn the daemon's \"GitHub tokens\" opt-in on or off; answered `github_tokens` (#2061 M5d2).",
           "properties": {
             "daemon": {
@@ -3783,6 +3819,34 @@
         "lines",
         "old_no_newline",
         "new_no_newline"
+      ],
+      "type": "object"
+    },
+    "InterruptedTask": {
+      "description": "A task its daemon's restart interrupted (#2126 M9, FR-023): ids and names, never a token.",
+      "properties": {
+        "daemon": {
+          "description": "The daemon that held it.",
+          "type": "string"
+        },
+        "dir": {
+          "description": "The location's directory, empty for the project's own checkout.",
+          "type": "string"
+        },
+        "project": {
+          "description": "The project's id.",
+          "type": "string"
+        },
+        "task": {
+          "description": "The task's id.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "daemon",
+        "task",
+        "project",
+        "dir"
       ],
       "type": "object"
     },
@@ -6507,6 +6571,27 @@
           "required": [
             "type",
             "upstreams"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The tasks a restart of their daemon interrupted (#2126 M9, FR-023), in daemon and task order.",
+          "properties": {
+            "tasks": {
+              "description": "The tasks.",
+              "items": {
+                "$ref": "#/definitions/InterruptedTask"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "interrupted_tasks",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "tasks"
           ],
           "type": "object"
         },

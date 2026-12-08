@@ -101,6 +101,8 @@ pub const KINDS: &[&str] = &[
     "user_remove",
     "identity_unlink",
     "get_held_tokens",
+    "list_interrupted_tasks",
+    "restart_task",
 ];
 
 /// Whether `request` reads or changes.
@@ -130,6 +132,7 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::GetDaemonEnvAllowlist { .. }
         | RequestBody::GetGithubTokens { .. }
         | RequestBody::GetHeldTokens { .. }
+        | RequestBody::ListInterruptedTasks
         | RequestBody::ListGithubTokens
         | RequestBody::ListUpstreamCredentials
         | RequestBody::ListProjectRegistry
@@ -156,6 +159,7 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::ForgetDaemon { .. }
         | RequestBody::ReconnectDaemon { .. }
         | RequestBody::DismissEnvNotice { .. }
+        | RequestBody::RestartTask { .. }
         | RequestBody::EditReview { .. }
         | RequestBody::SetReviewed { .. }
         | RequestBody::SendReview { .. }
@@ -254,6 +258,7 @@ mod tests {
             | "dismiss_env_notice"
             | "get_github_tokens"
             | "get_held_tokens" => r#","daemon":"d""#,
+            "restart_task" => r#","daemon":"d","task":"t""#,
             "set_startup_script" => r#","daemon":"d","script":null"#,
             "set_daemon_env_allowlist" => r#","daemon":"d","names":[]"#,
             "set_label_mapping" => r#","daemon":"d","entries":[]"#,
@@ -351,6 +356,7 @@ mod tests {
             "list_github_tokens",
             "list_upstream_credentials",
             "list_project_registry",
+            "list_interrupted_tasks",
         ];
         const SETTINGS: &[&str] = &[
             "add_github_token",

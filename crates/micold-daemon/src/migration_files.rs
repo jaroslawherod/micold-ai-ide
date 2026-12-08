@@ -107,6 +107,11 @@ pub fn confirmed(dir: &Path) -> bool {
     dir.join(CONFIRMED).exists()
 }
 
+/// Whether step 2 is recorded confirmed in `dir` (#2126 M9: the daemon may run stateless).
+pub fn step_2_confirmed(dir: &Path) -> bool {
+    dir.join(CONFIRMED_2).exists()
+}
+
 /// The answer to `MigrationStart`: the upload of `projects` and the token stored in `dir`, under
 /// the marker's id (written first, so a retry sends the same id); `MigrationDone` once confirmed.
 /// An upload over [`MAX_UPLOAD_BYTES`] is refused `too_large` and nothing is deleted.

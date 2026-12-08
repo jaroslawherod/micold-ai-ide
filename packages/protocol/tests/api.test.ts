@@ -68,6 +68,8 @@ function stubApi(): Api {
     getJiraToken: async () => false,
     setJiraToken: async () => false,
     getHeldTokens: async () => [],
+    listInterruptedTasks: async () => [],
+    restartTask: async () => undefined,
     getGithubTokens: async () => ({ enabled: false, saved: false }),
     setGithubTokensEnabled: async () => ({ enabled: false, saved: false }),
     setGithubToken: async () => ({ enabled: false, saved: false }),

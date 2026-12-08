@@ -129,6 +129,10 @@ export interface OrchestratorApi {
   setGithubToken(daemon: DaemonId, token: string | null): Promise<GithubTokensState>;
   /** The GitHub tokens the daemon holds for its work now, in task order, never a value (#2126 M6, FR-017); refused `unsupported` by a daemon too old to report them. */
   getHeldTokens(daemon: DaemonId): Promise<HeldTokenEntry[]>;
+  /** The tasks a restart of their daemon interrupted: a stateless daemon keeps nothing, so the user restarts them (#2126 M9, FR-023). */
+  listInterruptedTasks(): Promise<InterruptedTaskEntry[]>;
+  /** Sends an interrupted task's order again with a fresh token; the sessions it held are gone, start them again. Refused `not_found` for a task that is not interrupted (a second click). */
+  restartTask(daemon: DaemonId, task: string): Promise<void>;
   /** The orchestrator's named GitHub tokens, in name order; a value is never read back (#2126). */
   listGithubTokens(): Promise<GithubTokenEntry[]>;
   /** Stores a new named token, for a repository owner or none; refused `duplicate_name`, `invalid_name`, `invalid_owner`, `invalid_token` or `forbidden`. */
@@ -181,6 +185,17 @@ export interface HeldTokenEntry {
   project: string;
   /** The task's id. */
   task: string;
+}
+
+/** A task a restart of its daemon interrupted (#2126 M9, FR-023): names and ids, never a token. */
+export interface InterruptedTaskEntry {
+  daemon: DaemonId;
+  /** The task's id. */
+  task: string;
+  /** The identity of the project the work is for. */
+  project: string;
+  /** The location's directory; empty for the project's own checkout. */
+  dir: string;
 }
 
 /** One of the orchestrator's GitHub tokens (#2126): never its value. */

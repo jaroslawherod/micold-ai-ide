@@ -408,6 +408,18 @@ impl Catalog {
         }
     }
 
+    /// Whether the catalog is written to disk: not once the daemon runs stateless (#2126 M9).
+    pub fn persists(&self) -> bool {
+        self.project_store.is_some()
+    }
+
+    /// Stop persisting: the catalog and the settings live in memory from now on (#2126 M9, the
+    /// stateless daemon). The caller deletes the files after this, so no write brings them back.
+    pub fn stop_persisting(&mut self) {
+        self.project_store = None;
+        self.settings_store = None;
+    }
+
     /// How the durable state loaded — `Recovered` means a corrupt file was preserved as `.bak`
     /// and an empty catalog adopted (C4). The daemon surfaces this rather than swallowing it.
     pub fn load_status(&self) -> LoadStatus {

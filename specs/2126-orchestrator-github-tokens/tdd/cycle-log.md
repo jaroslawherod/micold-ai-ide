@@ -426,3 +426,35 @@ New behaviours for review A's findings, each test written first and red for the 
   `begin_session_task`/`begin_location_task` succeed (a refusal after the hold ends the task) and
   takes `listed` from `accept`; 33 passed in `one_session_per_worktree`.
 - B2 F1, F2: prose only (drift-M8.md, ws_project_settings.rs comments, migration.md re-wrap).
+
+## M9 (stateless daemon)
+
+### Part 1: files and adoption (T067, T070 daemon half)
+
+- `stateless::tests` (4 cases) written against stubs (`due` false, `retire` removes nothing): red, `2 passed; 2 failed` (the two that expect deletion: `step_2_confirmed_outside_local_mode_leaves_no_project_or_settings_file`, `a_daemon_that_confirmed_under_m8_and_is_upgraded_deletes_them_at_its_first_start`); the two that expect files kept pass on the stub, as they must (not-yet-stateless, local mode). Green after `due` = orchestrated and step 2 recorded, `retire` removes the files.
+- `a_stateless_daemon_writes_no_catalog_even_when_it_gains_a_project`: red `["projects"]` left in the data dir (the per-project state directory); green once `retire` removes `projects/*.json`.
+- `stateless_order::a_stateless_daemon_serves_an_order_for_a_project_it_does_not_list`: red, `OperationError NotFound "unknown project: this daemon's catalog does not hold it"`; green after `DaemonState::adopt_ordered_project`. `an_order_for_a_folder_that_is_no_repository_adopts_nothing` and `local_mode_keeps_its_catalog_and_adopts_nothing_from_an_order` pass from the start (they guard the fix, Constitution IV).
+
+### Part 2: the task book (T068, T070 orchestrator half, core only)
+
+- `task_book::tests` (4 cases) written against stubs (every method a no-op): red, `2 passed; 2 failed` (`a_changed_boot_id_interrupts_running_tasks_and_hands_back_the_pending_ones`, `a_restart_makes_a_task_pending_once`); the other two assert "nothing changes" and pass on the stub, as they must. Green with the implementation.
+
+### Part 3: wiring, client API, client, e2e (T068, T069, T071, T073)
+
+- `ws_stateless_restart::a_running_task_is_interrupted_by_a_restart_and_restarted_with_a_fresh_token`: red, first for the stand (no origin, `served` None: fixed in the test), then `unknown_type: no request type 'list_interrupted_tasks'`; green once the book is wired (hold_location, link.rs `observe_boot`), the requests exist and `restart_task` re-sends the location order (the replaced token reaches the daemon only through Restart).
+- `ws_stateless_restart::a_worktree_order_cut_by_a_restart_is_sent_again`: red, `{"code":"daemon_unreachable","message":"offline"}` (a dropped link is offline at once, so the cut is made with a `reference-transaction` hook that stalls and fails the first `git worktree add`, then the link is dropped and dialled again with another `boot_id`); then red `daemon_unreachable` again with the order sent once, green after the bounded retry in `worktree()` (`await_restart`, `TaskBook::take_resend`).
+- `task_book::tests::a_pending_order_cut_by_a_restart_is_sent_again_once` written with the code (`restarted` flag, `take_resend`, `interrupted_again`).
+- `apps/client/tests/settings/interruptedTasks.test.tsx`: red, `Unable to find an element with testID settings-interrupted-d1` and the missing en/pl keys; green with `InterruptedTasks.tsx`. `packages/protocol/tests/real/daemons.test.ts` covers the two wire requests.
+- T073 (`crates/micold-e2e/tests/tokens/stateless.rs`) and the Playwright spec (`settings-interrupted.spec.ts`) were written, compiled and linted but not run: the cloud has no kind cluster and the proxy blocks the Playwright browser download; CI runs them.
+- Gate (cargo test --workspace, nextest missing): `ws_projects::worktrees_are_created_from_a_new_and_an_existing_branch`, `ws_projects::a_failed_clone_refuses_work_and_is_removed_with_its_files` and `ws_worktree_token::without_a_token_the_private_submodule_fails_the_create` red (`nothing within 20s`: the retry waited 60 s after any error, a refusal included); green after `link_was_cut` limits the retry to a cut link (`DaemonUnreachable`, `ended: DaemonOffline`); the existing refusal tests are the regression guard.
+
+### Part 3: CI fixes and review A F1
+
+- `stateless::tests::a_daemon_with_step_2_confirmed_but_not_step_1_keeps_its_files`: red (`!retire_if_due(..)` false: a stale step 2 record deleted the files), green with `due` requiring both records.
+- `task_book::tests::a_failed_restart_does_not_leave_a_pending_re_send_behind` (review A F1): red (`take_resend` true after `interrupted_again`), green with `restarted = false` there.
+- Kind `tokens` (`cloned_project`), Playwright stack specs and the session probe changed to the stateless restart; not runnable here, CI runs them. `local-stack-session-probe.test.sh`: 39 ok, a new flow red-by-construction (`STUB_KEPT_SESSION=1`).
+
+### Part 4: placed projects listed again after a restart
+
+- `ws_stateless_restart::a_restarted_daemon_with_an_empty_catalog_lists_its_placed_projects_again`: red (`never listed again` after 20 s: the restarted daemon's own catalog stayed empty; the orchestrator's cached view hid it, so the test reads the daemon's state), green with `link.rs` `relist_placed` and `InProcess::relist_placed`.
+- Playwright `idle.spec.ts` and `stack.spec.ts` expect the `demo` project header back and the seeded session gone; not runnable here, CI runs them.

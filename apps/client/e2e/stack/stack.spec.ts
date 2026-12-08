@@ -6,7 +6,7 @@
 //
 // Live change: the client API is read-only and nothing outside the daemon's own protocol creates,
 // renames or ends a session, so the change pushed here is the whole stack going away and coming
-// back: the open page shows the outage and then the seeded sessions again, with no reload. The
+// back: the open page shows the outage and then follows the restarted stack, with no reload. The
 // per-session create/rename/end pushes are covered by the daemon's tests/orchestrator/ws_*.rs.
 import { type Page } from "@playwright/test";
 import { expect, test, chooseLocalSignIn } from "./fixtures";
@@ -64,8 +64,11 @@ test("a stopped and restarted orchestrator reaches the open page with no reload"
   await expect.poll(async () => (await banner.count()) === 0 || (await retry.isVisible()), { timeout: 60_000 }).toBe(true);
   if (await retry.isVisible()) await retry.click();
   await expect(page.getByTestId("connection-banner")).toHaveCount(0, { timeout: 60_000 });
-  // Within 2 s of the connection being back, the list is there. This is not SC-006's daemon-side
-  // create/rename/end within 2 s: see the header and T038's note in tasks.md.
-  await expect(seeded(page)).toBeVisible({ timeout: 2_000 });
+  // The stack's daemon is stateless (#2126 M9, FR-023): it keeps no catalog across the restart, so
+  // the seeded sessions are gone; the orchestrator lists the project it placed on the daemon again. This is not SC-006's
+  // daemon-side create/rename/end within 2 s: see the header and T038's note in tasks.md.
+  await expect(page.getByTestId("project-header").filter({ hasText: "demo" })).toBeVisible({ timeout: 60_000 });
+  await expect(seeded(page)).toHaveCount(0);
+  await expect(page.getByTestId("session-unreachable")).toHaveCount(0);
   expect(await page.evaluate(() => (globalThis as { __noReload?: boolean }).__noReload)).toBe(true);
 });

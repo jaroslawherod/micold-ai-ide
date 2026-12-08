@@ -69,6 +69,10 @@ pub async fn accept(
         clone(state, id, req, order).await;
         return None;
     }
+    {
+        let (state, project) = (Arc::clone(state), project.to_path_buf());
+        let _ = tokio::task::spawn_blocking(move || state.adopt_ordered_project(&project)).await;
+    }
     let listed = match same_project(state, project, &order.project_identity).await {
         Ok(listed) => listed,
         Err(message) => {

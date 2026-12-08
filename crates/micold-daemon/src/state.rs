@@ -3622,6 +3622,38 @@ impl DaemonState {
         }
     }
 
+    /// Run stateless (#2126 M9, FR-023): the catalog and settings stop reaching the disk, then the
+    /// files go. Asked once step 2 is confirmed outside local mode ([`crate::stateless`]).
+    pub fn go_stateless(&self, data_dir: &Path) {
+        self.lock().catalog.stop_persisting();
+        let removed = crate::stateless::retire(data_dir);
+        tracing::info!(
+            removed,
+            "the daemon is stateless: the orchestrator owns the projects"
+        );
+    }
+
+    /// A stateless daemon lists no project after a restart, so a work order's project is adopted in
+    /// memory when it is a git repository on this disk (#2126 M9, FR-023). A daemon that persists
+    /// its catalog keeps its own list, and a folder that is no repository is left to refuse.
+    /// **Blocking.**
+    pub fn adopt_ordered_project(&self, project: &Path) {
+        if self.lock().catalog.persists() || !project.join(".git").exists() {
+            return;
+        }
+        if self
+            .catalog_snapshot()
+            .projects
+            .iter()
+            .any(|p| p.path == project)
+        {
+            return;
+        }
+        if let Err(err) = self.add_project(project) {
+            tracing::warn!(%err, project = %project.display(), "could not adopt the ordered project");
+        }
+    }
+
     /// The `Welcome` payload for a freshly-handshaked client.
     pub fn welcome_payload(&self) -> (CatalogSnapshot, DaemonSettings) {
         let inner = self.lock();

@@ -11,10 +11,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Sub-epics**: A #2128 (M1-M3), B #2129 (M4-M7, M5 cut into M5a and M5b), C #2130 (M8-M10)
 - **Sub-epic D**: remote daemons with resource limits (M11-M14), issue #2142, design PR #2141 (branch claude/project-thread-9hn06y)
 - **Sub-epic E**: MCP credential relay and session env allowlist, issue #2175, ledger autopilot-2175.md (branch claude/project-thread-j6nphh)
-- **Worktree branch**: claude/project-thread-rahxas
+- **Worktree branch**: claude/project-thread-kyai0o
 - **Started**: 2026-12-04
-- **Phase**: pr (M8 round 2 CLEAN; PR #2266 went dirty, origin/main 90d02cb8f merged in by M8 part 5; awaiting CI and merge)
-- **Next step**: the orchestrator waits on CI and merges #2266; M9 after the merge
+- **Phase**: implement (M9 PR open; reviews A and B owed by the orchestrator)
+- **Next step**: M9 (T067–T073, stateless daemon) in a fresh thread with `/speckit-autopilot resume` on branch claude/project-thread-rahxas
 
 ## Pull requests
 
@@ -29,7 +29,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2180 | M5b | merged | 0791789 (recorded by M6 part 3) |
 | #2184 | M6 | merged | 270285475 |
 | #2196 | M7 | merged | 81e822179 |
-| #2266 | M8 | open | |
+| #2266 | M8 | merged | 5208a4b92 |
+| #2273 | M9 | draft, open | |
 
 ## Milestones
 
@@ -43,8 +44,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M5b | T042–T048i | full | per-task token hand-over, clone order and worktree create with the orchestrator's token (private submodules) | #2180 | merged 0791789 |
 | M6 | T049–T057c | full | migration, per-daemon retirement, session orders | #2184 | merged 270285475 |
 | M7 | T058–T061 | full | e2e of B on kind | #2196 | merged 81e822179 |
-| M8 | T062–T066 | full | Jira settings in the registry and the order; migration step 2; project configuration page | | round 2 clean, PR #2266 |
-| M9 | T067–T073 | full | stateless daemon | | pending |
+| M8 | T062–T066 | full | Jira settings in the registry and the order; migration step 2; project configuration page | | merged 5208a4b92 (#2266) |
+| M9 | T067–T073 | full | stateless daemon | #2273 | PR open (draft); reviews A and B owed |
 | M10 | T074–T077 | full | final e2e, release smoke | | pending |
 | M11 | T078–T083 | full | pairing link, installer | | pending (after #1729, #1730) |
 | M12 | T084–T089 | full | daemon choice, per-session limits model | | pending |
@@ -151,12 +152,17 @@ Plan: rounds 1 and 2 done (round 2 CLEAN, table below). Tasks review rounds 1 an
 - M8 review round 1 (part 3 of the unit, findings in /tmp/scratch-2126-M8/review-A-findings.md, review-B-findings.md): A CHANGES (4 MAJOR, 5 MINOR), B CHANGES (1 MAJOR, 2 MINOR). All verified against the code and held but A F8 (declined, see *Declined review findings*). Fixed, each behaviour with a red test first (tdd/cycle-log.md, *M8 review round 1*): A F1 client saves `jira` only when a Jira field changed (bb97cfbc2); A F2, F3, F9, F5 step 2 imports Jira only into entries placing the path, per part, `migration::refusal` and daemon `start_step` (38675823b); A F4 order applies Jira after its own checks, listed projects only (eef45704e); A F6, F7 doc comments; B F1 red runs for each client, core and daemon behaviour switched off; B F2 spec.md FR-023/FR-026/US8/SC-010 Jira-only, flagged for the owner in the PR body; B F3 user guide list and wrap (8462a5035). Round 2 snapshot 7ae87ee865baed6be333203d5a9372e043ca9013:983e98cf219a2c39e8241f338149213f9131ba73; prompts /tmp/scratch-2126-M8/review-A2-prompt.txt, review-B2-prompt.txt (sonnet, fix diff c8557d45b..983e98cf2).
 - M8 gate after round 1 (by hand, CARGO_INCREMENTAL=0, on the fix tree before its commits): fmt, clippy `-D warnings` (core, workspace) green; doctests green; `cargo test --workspace --no-fail-fast` green but the known container-only failures (ssh-keygen, the six root-only permission tests) and `client_api_schema::the_checked_in_schema_equals_the_generated_one` with `api-types.sh --check` (the `ProjectPatch.jira` doc comment is in the schema): regenerated (983e98cf2), schema test and `--check` then green, client tsc clean. `scripts/tests/*.test.sh` green but container-runtime and local-stack-kind (container tooling) and autopilot.test.sh, green when rerun alone. Client jest `projectSettings.test.tsx` 7 passed, tsc and eslint clean. No green full gate recorded a tree: CI validates.
 
+- M9 (unit 2, 2026-12-08): reviews A and B not run: this cloud unit has no Agent tool. Snapshot for round 1: `git diff 20aa3ce81..HEAD` (M9 commits 7feb3f698, 8f49aaeeb, f1fd0170f and the gate fix). The orchestrator must dispatch both (A code-review high, B conformance). Gate: `scripts/gate.sh` stops at `cargo nextest` (not installed), so `cargo test --workspace --no-fail-fast` ran by hand: fmt and clippy `-D warnings` (workspace, all targets) green; the first full run caught a regression of mine (a refused worktree create waited 60 s for a restart: `ws_projects` x2, `ws_worktree_token::without_a_token...`), fixed by retrying only when the link was cut (`link_was_cut`), then `--test orchestrator` 465 passed, core lib 2561 passed, client jest settings and i18n 266 passed, protocol 299, tsc and eslint clean, `api-types.sh --check` current. Failing only in this root container (not touched by the branch): core `settings_*`, `worktree_leftovers`, `mutation_semantics::worktree_delete_blocked...` (root ignores file permissions) and `session_extras::a_signed_commit...` (no `ssh-keygen`). Kind test `tokens::stateless` and Playwright `settings-interrupted.spec.ts` written, compiled/linted, not run (no cluster, no browser download): CI runs them. Known Chromium flakes: worktree-session.spec.ts:51, stack/structured-default.spec.ts:70.
+
 ## Declined review findings
 
 | Milestone | Review | Finding | Why declined |
 |---|---|---|---|
 | M6 | A round 1 | F2, the "session exits" route | A stopped session (its process exited) keeps its catalog row and can be started again in the same location, where it needs the task's token; the task ends when the row leaves the catalog (delete, worktree delete, project forgotten, dead-session removal), which every other route in F2 does. |
 | M8 | A round 1 | F8 MINOR, a clone order drops its Jira settings | The clone's project path is chosen inside `server::add_project_url`, which answers the order itself; the project's next worktree or session order (the first that can read Jira for it) carries and applies the settings before any Jira use. MINOR, not worth plumbing the path back for. |
+- M9 reviews round 1 (snapshot 60efaa75:4c010ad3, run by the orchestrator): A (opus) CLEAN with MINOR F1 (`interrupted_again` left `restarted` set: fixed, red first); B (sonnet) CLEAN with drift-M9.md file list (added). CI on #2273 was red from M9 itself, fixed in part 3: (1) `stateless::due` now needs step 1 confirmed as well as step 2, else a daemon whose step 1 record was gone (a retry) deleted its projects before uploading them (kind `tokens::migration`, rows 0; the daemon-0 restart then left relay and stateless without their project, so `cloned_project` asks the daemon, not the view); (2) the web stack and the kind probe restart an orchestrated daemon that is stateless by M9 design, so they no longer expect the seeded sessions or a resumed session (idle.spec, stack.spec, session probe and its test, kube-e2e.md). Judgement call for the owner, taken in part 4 (recommended option): the orchestrator re-sends a restarted stateless daemon its registry placements when its catalog is empty (`relist_placed`); sessions are not resumed; a project added after migration has no placement and is still added by hand. Part 5 (CI 161e576bc, kind): both remaining failures were test assumptions of the pre-M9 daemon, no product bug. `tokens::migration` rows 0: the suite's daemons are already stateless (both steps confirmed on first link), so the project added through the API lived in memory only and the seeded restart uploaded nothing; the test now writes the `projects.json` an upgraded daemon would hold (`keep_project`). `tokens::stateless` ambiguous token: the migration test's `initech-token` and its own `initech` both served initech/core; it now removes tokens of that owner first. Noted, not mine: `auth_http` audit appends call the store from async code (logged "audit entry not written", #2270/#1733).
+- M9 part 6 (CI a574c68ad, kind): the migration test is green. `tokens::stateless` held 0 after `restart_task`: product bug. The restart's order was a `location` order sent on a conversation that closed at once; the daemon drops a location wait on disconnect (`deregister`) and ends a location's task with no session, so the token was gone before `get_held_tokens`. `restart_task` now starts a terminal session at the location (`create`), which holds the task. Not reproducible in-process (the fake link has no client in `DaemonState`); the in-process test now re-checks after 500 ms. The `ops`/`restart` failures in k4.log are the seeded-breakage matrix (`caught by suite ops/restart`), expected, not failures; `ops` endpoints/smoke failed in k3 the same way. Kind result owed from CI.
+
 
 ## Handover
 
