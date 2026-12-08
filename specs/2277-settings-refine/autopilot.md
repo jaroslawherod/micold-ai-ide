@@ -11,13 +11,13 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-dshhmq
 - **Started**: 2026-12-08
 - **Phase**: tasks
-- **Next step**: tasks review round 2 (orchestrator, sonnet); design PR opened as draft
+- **Next step**: M1 milestone unit (T001-T020), fresh thread via `/speckit-autopilot resume`
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
-| #2278 | Design | open (draft) | … |
+| #2278 | Design | merged | b7a7f81b6 |
 
 ## Milestones
 
@@ -44,7 +44,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Plan review | 1 | plan.md, research.md, data-model.md, contracts/client-api.md, quickstart.md | 57b31d7e5 | f9472b305149050dd97a8b6d5b71d6ce8a800a38:57b31d7e591b8e52c136d66f9901bf71cb0edfc7 | CHANGES (opus, orchestrator): F1 HIGH no pruning of empty unplaced rows, fixed (prune_empty_unplaced); F2 HIGH stale placement on stateless daemon, fixed (R2 deviation, commit before ack); F3 MEDIUM reconcile/relist race, fixed (mode from `restarted`, one task); F4 MEDIUM prefill lookup, fixed (contract); F5 LOW MCP name scope, fixed; F6 LOW kind restart case, fixed. Fixes add behaviour claims: round 2 (sonnet) by orchestrator |
 | Plan review | 2 | plan, research | 583d34f44 | 5ea841cf7618c5843c221ecf41a81594d98d4ff5:583d34f44b7b0e6ef561f85c55bc45253e16ed62 | CLEAN (sonnet, orchestrator); MINOR fixed: R2 stale placement is cleared by forgetting again, not placed-nowhere/delete |
 | Tasks review | 1 | tasks.md | 0bce889a4 | 1b934881…:0bce889a… | CHANGES (opus, orchestrator): F1 MAJOR ledger table order, fixed; F2 MAJOR clone uncovered (FR-001, SC-002), fixed (T004, T009, T011, T014); F3 MAJOR FR-011 focus order untested, fixed (T021); F4 MINOR M3 closing task, fixed (T037a). Round 2 (sonnet) by orchestrator |
-| Tasks review | 2 | tasks.md | (uncommitted at review) | f6e766fdd74f2af880a1c8b4743a9cb5c131a605:0bce889a4518b30d196296abd1903f588ae3ec54 | pending (sonnet, orchestrator) |
+| Tasks review | 2 | tasks.md | (uncommitted at review) | f6e766fdd74f2af880a1c8b4743a9cb5c131a605:0bce889a4518b30d196296abd1903f588ae3ec54 | CLEAN (sonnet, orchestrator, at head b3489e159) |
 
 ## Declined review findings
 
@@ -57,8 +57,7 @@ Settings lists the orchestrator project registry (`project_registry`), not the s
 
 ## Handover
 
-None. <or, when a unit handed over: what is done, the next step, open findings with their review
-snapshots. The next unit sets it back to None.>
+Design PR #2278 squash-merged 2026-12-08 (b7a7f81b6) on jaro's card tap. D1 (delete MCP tokens with entry) and D2 (project prompt replaces daemon default) are provisional; D1 asked on a card, unanswered. Next: M1 in a fresh thread, `/speckit-autopilot resume`, branch from main. Units lack the Agent tool in cloud: orchestrator runs the reviewers.
 
 ## Open escalation
 
