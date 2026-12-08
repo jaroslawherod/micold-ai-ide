@@ -11,7 +11,9 @@
 #   auth     #1733: after the other suites, `helm upgrade` with ci/auth.yaml (the client API, the
 #            AUTH_TEST_CONTROL hook of the `auth-test-control` image build), then `--test auth`; the suite
 #            reinstalls a loopback fresh-install release in its own namespace
-#            (scripts/e2e-fresh-release.sh, namespace <ns>-fresh) for the owner-creation case.
+#            (scripts/e2e-fresh-release.sh, namespace <ns>-fresh) for the owner-creation case, and a
+#            provider sign-in release (scripts/e2e-signin-release.sh, namespace <ns>-signin: GitHub and
+#            Google against the fake identity provider of deploy/e2e/fake-idp.yaml, #1733 M2).
 #   tokens   #2126: after the other suites, `helm upgrade` with ci/tokens.yaml (postgres token store, a
 #            daemon, the fake GitHub from deploy/e2e/fake-github.yaml), then `--test tokens`; the daemon image is
 #            smoke-tested first (scripts/image-smoke.sh: every binary of scripts/image-binaries.list).
@@ -136,6 +138,7 @@ run_suite() {
   say "suite $1"
   MICOLD_E2E=1 MICOLD_E2E_REQUIRED=1 MICOLD_E2E_NAMESPACE="$ns" MICOLD_E2E_CONTEXT="kind-$cluster" \
     MICOLD_E2E_FRESH_NAMESPACE="$ns-fresh" MICOLD_E2E_FRESH_REINSTALL="$ROOT/scripts/e2e-fresh-release.sh" \
+    MICOLD_E2E_SIGNIN_NAMESPACE="$ns-signin" MICOLD_E2E_SIGNIN_REINSTALL="$ROOT/scripts/e2e-signin-release.sh" \
     MICOLD_E2E_IMAGE_TAG="$IMAGE_TAG" \
     "$ROOT/scripts/build-lock.sh" cargo test -p micold-e2e --test "$1" -- --test-threads=1
 }
@@ -154,6 +157,16 @@ if [ "$want_tokens" = 1 ]; then
   kind_load_image "$cluster" "$DAEMON_IMAGE"
   kind_load_image "$cluster" "$FAKE_IMAGE"
 fi
+
+# The auth suite's sign-in release needs the fake identity provider (#1733 M2).
+case " ${suites[*]} " in
+  *" auth "*)
+    IDP_IMAGE="micold-fake-idp:$IMAGE_TAG"
+    say "building $IDP_IMAGE"
+    "$ROOT/scripts/build-lock.sh" "$CONTAINER_RT" build -f "$ROOT/Dockerfile.orchestrator" --target fake-idp -t "$IDP_IMAGE" "$ROOT"
+    kind_load_image "$cluster" "$IDP_IMAGE"
+    ;;
+esac
 
 say "installing the chart into namespace $ns"
 if ! install_chart wait 180s; then

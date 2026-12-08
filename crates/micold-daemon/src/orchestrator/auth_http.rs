@@ -1,19 +1,30 @@
 //! `/auth/*` (#1733, `contracts/auth-http.md`): hand-written HTTP/1.1 on the client API listener,
 //! no web framework. M1 serves the provider list, the refresh cookie (rotation, replay, logout)
-//! and the redemption of the one-time local access link. Every refusal is the same
+//! and the redemption of the one-time local access link; M2 adds provider sign-in (`/auth/start`,
+//! `/auth/callback`, `/auth/token`: the client's PKCE toward the orchestrator, the orchestrator's
+//! own toward the provider, a one-time 60 s `auth_code` in between) and rate limiting (FR-017).
+//! Every refusal is the same
 //! `{"error":"refused"}` whatever the cause (FR-009); a response carries `Cache-Control:
 //! no-store`, and a listed `Origin` gets the CORS headers of the contract (never `*`).
 
-use std::sync::Arc;
+use std::net::IpAddr;
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use micold_core::client_api::origin::OriginAllowList;
-use micold_core::orchestrator::signin::{Issued, Refusal, TokenIssuer};
-use micold_core::orchestrator::{AuditStore, AuthStore, NewAuditEntry};
+use micold_core::orchestrator::flow::{
+    pkce_matches, Completed, Pending, Purpose, SignInFlow, AUTH_CODE_TTL_SECS,
+};
+use micold_core::orchestrator::ratelimit::RateLimiter;
+use micold_core::orchestrator::signin::{
+    decide, random_token, Issued, Outcome, Refusal, TokenIssuer,
+};
+use micold_core::orchestrator::{AuditStore, AuthStore, NewAuditEntry, Provider, TokenHash};
 use serde::Deserialize;
 use tokio::net::TcpStream;
 
 use super::http_min::{self, Head, Reply};
+use super::idp::IdpClient;
 
 /// The longest request body accepted.
 pub const MAX_BODY: usize = 16 * 1024;
@@ -33,6 +44,8 @@ pub enum Needs {
     Cookie,
     /// The one-time local access link token in the body.
     LinkToken,
+    /// The one-time `auth_code` of a finished sign-in and its PKCE verifier.
+    AuthCode,
 }
 
 /// One route of the table.
@@ -68,7 +81,45 @@ pub const ROUTES: &[Route] = &[
         path: "/auth/local",
         needs: Needs::LinkToken,
     },
+    // Opens a sign-in: needs nothing, its redirect URI must be on the allow-list.
+    Route {
+        method: "POST",
+        path: "/auth/start",
+        needs: Needs::Nothing,
+    },
+    // The provider's redirect: the unguessable single-use `state` is the credential; a refusal
+    // is a page, never a redirect to an unchecked URI.
+    Route {
+        method: "GET",
+        path: "/auth/callback",
+        needs: Needs::Nothing,
+    },
+    Route {
+        method: "POST",
+        path: "/auth/token",
+        needs: Needs::AuthCode,
+    },
 ];
+
+/// The provider sign-in part of the service (#1733 M2).
+pub struct SignIn {
+    /// The configured providers' clients.
+    pub providers: Vec<Arc<IdpClient>>,
+    /// The client URLs a sign-in may return to, matched exactly (FR-005).
+    pub redirect_uris: Vec<String>,
+    /// How long an unfinished sign-in may take, seconds.
+    pub flow_ttl: u64,
+    /// Attempts per key per minute (FR-017).
+    pub rate_limit_per_minute: u32,
+    /// Peers whose `X-Forwarded-For` is believed.
+    pub trusted_proxies: Vec<IpAddr>,
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
 
 /// A configured sign-in provider, as the list shows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -88,6 +139,14 @@ pub struct AuthHttp {
     loopback: bool,
     providers: Vec<ProviderInfo>,
     clock: Arc<dyn Fn() -> u64 + Send + Sync>,
+    idps: Vec<Arc<IdpClient>>,
+    redirect_uris: Vec<String>,
+    flow_ttl: u64,
+    trusted_proxies: Vec<IpAddr>,
+    flows: Mutex<Pending<SignInFlow>>,
+    codes: Mutex<Pending<Completed>>,
+    limiter: Mutex<RateLimiter<String>>,
+    started: std::time::Instant,
 }
 
 impl std::fmt::Debug for AuthHttp {
@@ -101,6 +160,20 @@ impl std::fmt::Debug for AuthHttp {
 #[derive(Deserialize)]
 struct LocalRequest {
     token: String,
+}
+
+#[derive(Deserialize)]
+struct StartRequest {
+    provider: String,
+    redirect_uri: String,
+    code_challenge: String,
+    invite: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct TokenRequest {
+    auth_code: String,
+    code_verifier: String,
 }
 
 fn refused() -> Reply {
@@ -127,19 +200,57 @@ impl AuthHttp {
             loopback,
             providers: Vec::new(),
             clock,
+            idps: Vec::new(),
+            redirect_uris: Vec::new(),
+            flow_ttl: micold_core::orchestrator::flow::FLOW_TTL_SECS,
+            trusted_proxies: Vec::new(),
+            flows: Mutex::default(),
+            codes: Mutex::default(),
+            limiter: Mutex::new(RateLimiter::new(10, Duration::from_secs(60))),
+            started: std::time::Instant::now(),
         }
+    }
+
+    /// With provider sign-in (#1733 M2): the providers listed, `/auth/start` and the rest served,
+    /// and `/auth/*` sign-in rate limited.
+    pub fn with_sign_in(mut self, sign_in: SignIn) -> Self {
+        self.providers = sign_in
+            .providers
+            .iter()
+            .map(|idp| ProviderInfo {
+                id: idp.provider().as_str().to_owned(),
+                name: match idp.provider() {
+                    Provider::GitHub => "GitHub",
+                    Provider::Google => "Google",
+                }
+                .to_owned(),
+            })
+            .collect();
+        self.idps = sign_in.providers;
+        self.redirect_uris = sign_in.redirect_uris;
+        self.flow_ttl = sign_in.flow_ttl;
+        self.trusted_proxies = sign_in.trusted_proxies;
+        self.limiter = Mutex::new(RateLimiter::new(
+            sign_in.rate_limit_per_minute.max(1) as usize,
+            Duration::from_secs(60),
+        ));
+        self
     }
 
     /// Serve one connection: read the request, answer it, close.
     pub async fn serve(self: Arc<Self>, mut stream: TcpStream) {
-        let reply = match tokio::time::timeout(IO_TIMEOUT, self.exchange(&mut stream)).await {
+        let peer = stream
+            .peer_addr()
+            .map_or(IpAddr::from([0, 0, 0, 0]), |addr| addr.ip());
+        let exchange = self.exchange(&mut stream, peer);
+        let reply = match tokio::time::timeout(IO_TIMEOUT, exchange).await {
             Ok(Ok(reply)) => reply,
             Ok(Err(_)) | Err(_) => Reply::error(408, "request_timeout"),
         };
         let _ = http_min::write_reply(&mut stream, &reply).await;
     }
 
-    async fn exchange<S>(&self, stream: &mut S) -> std::io::Result<Reply>
+    async fn exchange<S>(&self, stream: &mut S, peer: IpAddr) -> std::io::Result<Reply>
     where
         S: tokio::io::AsyncRead + Unpin,
     {
@@ -151,7 +262,7 @@ impl AuthHttp {
             .header("origin")
             .filter(|origin| self.allow.allows(Some(origin), false))
             .map(str::to_owned);
-        let reply = self.route(stream, &head).await?;
+        let reply = self.route(stream, &head, peer).await?;
         Ok(match allowed_origin {
             Some(origin) => reply
                 .with(format!("Access-Control-Allow-Origin: {origin}"))
@@ -161,7 +272,7 @@ impl AuthHttp {
         })
     }
 
-    async fn route<S>(&self, stream: &mut S, head: &Head) -> std::io::Result<Reply>
+    async fn route<S>(&self, stream: &mut S, head: &Head, peer: IpAddr) -> std::io::Result<Reply>
     where
         S: tokio::io::AsyncRead + Unpin,
     {
@@ -196,12 +307,22 @@ impl AuthHttp {
         } else {
             Vec::new()
         };
-        Ok(self.handle(route, head, &body).await)
+        Ok(self.handle(route, head, &body, peer).await)
     }
 
-    async fn handle(&self, route: &Route, head: &Head, body: &[u8]) -> Reply {
+    async fn handle(&self, route: &Route, head: &Head, body: &[u8], peer: IpAddr) -> Reply {
+        if matches!(route.path, "/auth/start" | "/auth/callback" | "/auth/token") {
+            // One window per route and client address, so one sign-in costs one attempt each.
+            let key = format!("{}:{}", route.path, self.client_address(head, peer));
+            if let Some(limited) = self.limited(&key) {
+                return limited;
+            }
+        }
         match route.path {
             "/auth/providers" => self.providers(),
+            "/auth/start" => self.start(body).await,
+            "/auth/callback" => self.callback(head).await,
+            "/auth/token" => self.token(body, self.secure_cookie(head)).await,
             "/auth/refresh" | "/auth/logout" => {
                 let origin_ok = head
                     .header("origin")
@@ -234,6 +355,214 @@ impl AuthHttp {
         !(self.loopback && self.providers.is_empty())
             || https(head.header("x-forwarded-proto"))
             || https(head.header("origin"))
+    }
+
+    /// The client's address for rate limiting: the peer, or, when the peer is a trusted proxy,
+    /// the last address the last `X-Forwarded-For` line names (R7): the value the proxy itself
+    /// added, whether it appended to the client's line or sent a line of its own.
+    fn client_address(&self, head: &Head, peer: IpAddr) -> IpAddr {
+        if !self.trusted_proxies.contains(&peer) {
+            return peer;
+        }
+        head.last_header("x-forwarded-for")
+            .and_then(|list| list.rsplit(',').next())
+            .and_then(|last| last.trim().parse().ok())
+            .unwrap_or(peer)
+    }
+
+    /// Count an attempt of `key`; the 429 reply when the key used its window (FR-017).
+    fn limited(&self, key: &str) -> Option<Reply> {
+        let now_ms = u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX);
+        let refused = lock(&self.limiter).hit(&key.to_owned(), now_ms).err()?;
+        let secs =
+            refused.retry_after.as_secs() + u64::from(refused.retry_after.subsec_nanos() > 0);
+        Some(Reply::error(429, "rate_limited").with(format!("Retry-After: {}", secs.max(1))))
+    }
+
+    /// `POST /auth/start`: check the redirect URI before anything else, keep the flow, answer
+    /// the provider URL the client sends the browser to.
+    async fn start(&self, body: &[u8]) -> Reply {
+        let Ok(request) = serde_json::from_slice::<StartRequest>(body) else {
+            return Reply::error(400, "malformed_request");
+        };
+        if !self
+            .redirect_uris
+            .iter()
+            .any(|uri| uri == &request.redirect_uri)
+        {
+            return Reply::error(400, "redirect_uri");
+        }
+        let Some(idp) = self
+            .idps
+            .iter()
+            .find(|idp| idp.provider().as_str() == request.provider)
+            .cloned()
+        else {
+            return Reply::error(400, "provider");
+        };
+        let challenge_ok = request.code_challenge.len() == 43
+            && request
+                .code_challenge
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+        if !challenge_ok {
+            return Reply::error(400, "code_challenge");
+        }
+        let (Ok(state), Ok(nonce), Ok(verifier)) = (random_token(), random_token(), random_token())
+        else {
+            return Reply::error(503, "unavailable");
+        };
+        let authorize = {
+            let (idp, state, nonce, verifier) = (
+                Arc::clone(&idp),
+                state.expose().clone(),
+                nonce.expose().clone(),
+                verifier.expose().clone(),
+            );
+            tokio::task::spawn_blocking(move || idp.authorize_url(&state, &nonce, &verifier)).await
+        };
+        let url = match authorize {
+            Ok(Ok(url)) => url,
+            Ok(Err(e)) => {
+                tracing::warn!(provider = %request.provider, error = %e, "sign-in start: the provider is unavailable");
+                return Reply::error(502, "provider_unavailable");
+            }
+            Err(_) => return Reply::error(503, "unavailable"),
+        };
+        let flow = SignInFlow {
+            provider: idp.provider(),
+            redirect_uri: request.redirect_uri,
+            code_challenge: request.code_challenge,
+            presented: request
+                .invite
+                .filter(|text| !text.trim().is_empty())
+                .map(|text| TokenHash::hash_of(text.trim())),
+            purpose: Purpose::SignIn,
+            nonce,
+            provider_verifier: verifier,
+        };
+        let now = (self.clock)();
+        if !lock(&self.flows).insert(state.expose(), flow, now, now + self.flow_ttl) {
+            return Reply::error(503, "busy");
+        }
+        Reply::json(200, serde_json::json!({ "authorize_url": url }).to_string())
+    }
+
+    /// `GET /auth/callback`: take the flow by its state once, exchange the code at the provider,
+    /// decide, and send the browser back to the client with a one-time `auth_code` or an error.
+    async fn callback(&self, head: &Head) -> Reply {
+        let query = head.query().to_owned();
+        let param = |name| http_min::query_param(&query, name);
+        let now = (self.clock)();
+        let flow = param("state").and_then(|state| lock(&self.flows).take(&state, now));
+        let Some(flow) = flow else {
+            // Unknown, used or expired: a page, no redirect to anything unchecked.
+            return Reply::error(400, "refused");
+        };
+        let back = |outcome: &str| redirect(&flow.redirect_uri, outcome);
+        if param("error").is_some() {
+            return back("error=cancelled");
+        }
+        let Some(code) = param("code") else {
+            return back("error=failed");
+        };
+        let Some(idp) = self
+            .idps
+            .iter()
+            .find(|i| i.provider() == flow.provider)
+            .cloned()
+        else {
+            return back("error=failed");
+        };
+        let identity = {
+            let (verifier, nonce) = (
+                flow.provider_verifier.expose().clone(),
+                flow.nonce.expose().clone(),
+            );
+            tokio::task::spawn_blocking(move || idp.identity(&code, &verifier, &nonce, now)).await
+        };
+        let identity = match identity {
+            Ok(Ok(identity)) => identity,
+            Ok(Err(e)) => {
+                tracing::warn!(provider = flow.provider.as_str(), error = %e, "sign-in failed at the provider; nothing stored");
+                return back("error=failed");
+            }
+            Err(_) => return back("error=failed"),
+        };
+        let account = format!(
+            "account:{}:{}",
+            identity.provider.as_str(),
+            identity.subject
+        );
+        if self.limited(&account).is_some() {
+            // The browser is mid-redirect: send it back to the client page, which says so.
+            return back("error=rate_limited");
+        }
+        let (store, audit, presented) = (
+            Arc::clone(&self.store),
+            Arc::clone(&self.audit),
+            flow.presented.clone(),
+        );
+        let decided = tokio::task::spawn_blocking(move || {
+            decide(
+                store.as_ref(),
+                audit.as_ref(),
+                &identity,
+                presented.as_ref(),
+                now,
+            )
+        })
+        .await;
+        let user = match decided {
+            Ok(Ok(Outcome::Refused(_))) => return back("error=refused"),
+            Ok(Ok(outcome)) => match outcome.user() {
+                Some(user) => user.clone(),
+                None => return back("error=refused"),
+            },
+            Ok(Err(e)) => {
+                tracing::warn!(error = %e, "sign-in failed: the store is unavailable");
+                return back("error=failed");
+            }
+            Err(_) => return back("error=failed"),
+        };
+        let Ok(auth_code) = random_token() else {
+            return back("error=failed");
+        };
+        let done = Completed {
+            user,
+            code_challenge: flow.code_challenge.clone(),
+        };
+        if !lock(&self.codes).insert(auth_code.expose(), done, now, now + AUTH_CODE_TTL_SECS) {
+            return back("error=failed");
+        }
+        back(&format!("auth_code={}", auth_code.expose()))
+    }
+
+    /// `POST /auth/token`: the one-time `auth_code` and the verifier of the flow's challenge give
+    /// the tokens; anything else is the one refusal.
+    async fn token(&self, body: &[u8], secure: bool) -> Reply {
+        let Ok(request) = serde_json::from_slice::<TokenRequest>(body) else {
+            return refused();
+        };
+        let now = (self.clock)();
+        let Some(done) = lock(&self.codes).take(&request.auth_code, now) else {
+            return refused();
+        };
+        if !pkce_matches(&request.code_verifier, &done.code_challenge) {
+            return refused();
+        }
+        let user = done.user;
+        match self
+            .blocking(move |issuer, store, now| issuer.sign_in(store, &user, now))
+            .await
+        {
+            Some(Ok(issued)) => issued_reply(&issued, secure),
+            Some(Err(e)) => {
+                tracing::warn!(error = %e, "token issue failed: the store is unavailable");
+                Reply::error(503, "unavailable")
+            }
+            None => Reply::error(503, "unavailable"),
+        }
     }
 
     fn providers(&self) -> Reply {
@@ -345,6 +674,12 @@ fn issued_reply(issued: &Issued, secure: bool) -> Reply {
     ))
 }
 
+/// A 302 to the client's checked `redirect_uri` with `query` added.
+fn redirect(uri: &str, query: &str) -> Reply {
+    let join = if uri.contains('?') { '&' } else { '?' };
+    Reply::json(302, String::new()).with(format!("Location: {uri}{join}{query}"))
+}
+
 fn cleared(reply: Reply, secure: bool) -> Reply {
     reply.with(http_min::set_cookie(COOKIE, "", COOKIE_PATH, 0, secure))
 }
@@ -387,7 +722,11 @@ mod tests {
 
     async fn call(fx: &Fixture, text: &str) -> String {
         let mut stream = text.as_bytes();
-        fx.http.exchange(&mut stream).await.unwrap().render()
+        fx.http
+            .exchange(&mut stream, IpAddr::from([127, 0, 0, 1]))
+            .await
+            .unwrap()
+            .render()
     }
 
     fn post(path: &str, headers: &str, body: &str) -> String {
@@ -524,6 +863,38 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_rate_limit_key_is_what_the_trusted_proxy_added_last() {
+        let mut fx = fixture(true);
+        fx.http.trusted_proxies = vec![IpAddr::from([127, 0, 0, 1])];
+        let head = |text: &str| {
+            let text = text.to_owned();
+            async move {
+                http_min::read_head(&mut text.as_bytes())
+                    .await
+                    .unwrap()
+                    .unwrap()
+            }
+        };
+        let proxy = IpAddr::from([127, 0, 0, 1]);
+        // The client's own line first, the proxy's line after it: the proxy's counts.
+        let two =
+            head("GET / HTTP/1.1\r\nX-Forwarded-For: 9.9.9.9\r\nX-Forwarded-For: 10.0.0.1\r\n\r\n")
+                .await;
+        assert_eq!(
+            fx.http.client_address(&two, proxy),
+            IpAddr::from([10, 0, 0, 1])
+        );
+        let appended = head("GET / HTTP/1.1\r\nX-Forwarded-For: 9.9.9.9, 10.0.0.2\r\n\r\n").await;
+        assert_eq!(
+            fx.http.client_address(&appended, proxy),
+            IpAddr::from([10, 0, 0, 2])
+        );
+        // An untrusted peer's header is ignored.
+        let stranger = IpAddr::from([192, 0, 2, 1]);
+        assert_eq!(fx.http.client_address(&appended, stranger), stranger);
+    }
+
+    #[tokio::test]
     async fn local_is_404_on_a_non_loopback_bind() {
         let fx = fixture(false);
         let reply = call(&fx, &post("/auth/local", "", "{\"token\":\"x\"}")).await;
@@ -650,7 +1021,7 @@ mod tests {
             assert_eq!(json(&reply), serde_json::json!({"error":"refused"}));
             checked += 1;
         }
-        assert_eq!(checked, 3);
+        assert_eq!(checked, 4);
         let unknown = call(&fx, "GET /auth/anything HTTP/1.1\r\n\r\n").await;
         assert_eq!(status(&unknown), "404");
         let wrong_method = call(&fx, "GET /auth/refresh HTTP/1.1\r\n\r\n").await;

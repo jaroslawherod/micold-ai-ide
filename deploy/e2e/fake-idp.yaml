@@ -1,0 +1,49 @@
+# The fake identity provider (#1733 M2, FR-024; tests only): a Pod and a Service `fake-idp:8080`
+# that speak GitHub's OAuth and Google's OpenID Connect sign-in with a fixture RS256 key
+# (crates/micold-e2e/src/bin/micold-fake-idp.rs, the `fake-idp` target of Dockerfile.orchestrator).
+# A plain manifest, applied in the sign-in release's namespace by scripts/e2e-signin-release.sh with
+# `kubectl apply -f`, the image tag substituted for `local`; the chart's ci/signin.yaml points the
+# orchestrator's providers at it.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: fake-idp
+  labels:
+    app.kubernetes.io/name: fake-idp
+spec:
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 65532
+    runAsGroup: 65532
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: fake-idp
+      image: micold-fake-idp:local
+      imagePullPolicy: Never
+      args: ["--listen", "0.0.0.0:8080", "--issuer", "http://fake-idp:8080"]
+      ports:
+        - name: http
+          containerPort: 8080
+      readinessProbe:
+        httpGet:
+          path: /jwks
+          port: http
+        periodSeconds: 2
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: ["ALL"]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: fake-idp
+spec:
+  selector:
+    app.kubernetes.io/name: fake-idp
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http

@@ -42,6 +42,19 @@ orchestrator:
     # true: the client API (/api/ws, #1732) on the pod's loopback, reached by `kubectl port-forward`.
     enabled: false
     port: 8730
+    # true: bind every pod address instead of loopback (#1733 M2). The orchestrator then refuses
+    # to start unless orchestrator.auth.config configures a sign-in provider (FR-016).
+    bindAll: false
+  auth:
+    # The [auth] table of the orchestrator's daemon.toml, without its header; subtables in full,
+    # `[auth.providers.github]` (#1733 M2): sign-in
+    # providers, redirect_uris, callback_url, trusted_proxies. Secret files go in `secret`.
+    config: ""
+    # A Secret mounted at /etc/micold/auth (client secrets, a bootstrap code); "" mounts none.
+    secret: ""
+    # The bootstrap code's file (FR-013), for example /etc/micold/auth/bootstrap-code; "" lets the
+    # orchestrator generate one and log it once.
+    bootstrapCodeFile: ""
   # Origins allowed to open /api/ws: one `--allow-origin` each.
   allowOrigins: []
   # Extra environment of the orchestrator container, a list of {name, value} (tests only, #2126:

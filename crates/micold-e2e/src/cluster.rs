@@ -521,6 +521,21 @@ pub fn http_get(addr: SocketAddr, path: &str) -> std::io::Result<(u16, String)> 
     http_exchange(addr, &request, Duration::from_secs(10)).map(|reply| (reply.status, reply.body))
 }
 
+/// `GET <path>` with the extra `headers` over plain HTTP/1.1 to `addr`; the whole reply (#1733:
+/// a redirect's `Location`).
+pub fn http_get_with(
+    addr: SocketAddr,
+    path: &str,
+    headers: &[(&str, &str)],
+) -> std::io::Result<HttpReply> {
+    let mut request = format!("GET {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n");
+    for (k, v) in headers {
+        request.push_str(&format!("{k}: {v}\r\n"));
+    }
+    request.push_str("\r\n");
+    http_exchange(addr, &request, Duration::from_secs(15))
+}
+
 /// Sends the raw `request` and reads the reply to its end: a `Content-Length` body is read to that
 /// length, any other until the connection closes. A read that fails is an error unless the reply
 /// is already complete (a reset after its last byte), so a cut-off reply is never taken for a whole one.

@@ -49,6 +49,16 @@ impl Head {
             .map(|(_, v)| v.as_str())
     }
 
+    /// The last header called `name` (case-insensitive): what the nearest proxy added when a
+    /// header may appear more than once (`X-Forwarded-For`).
+    pub fn last_header(&self, name: &str) -> Option<&str> {
+        self.headers
+            .iter()
+            .rev()
+            .find(|(n, _)| n.eq_ignore_ascii_case(name))
+            .map(|(_, v)| v.as_str())
+    }
+
     /// The value of cookie `name` in the `Cookie` header.
     pub fn cookie(&self, name: &str) -> Option<&str> {
         self.header("cookie")?.split(';').find_map(|pair| {
@@ -215,6 +225,57 @@ pub fn set_cookie(name: &str, value: &str, path: &str, max_age: u64, secure: boo
     format!("Set-Cookie: {name}={value}; HttpOnly;{secure} SameSite=Strict; Path={path}; Max-Age={max_age}")
 }
 
+/// `text` with every byte outside the unreserved set percent-encoded: one query value.
+pub fn percent_encode(text: &str) -> String {
+    use std::fmt::Write as _;
+    let mut out = String::with_capacity(text.len());
+    for byte in text.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
+            out.push(char::from(byte));
+        } else {
+            let _ = write!(out, "%{byte:02X}");
+        }
+    }
+    out
+}
+
+/// `name=value&...` with each value percent-encoded (a query or a form body).
+pub fn form(pairs: &[(&str, &str)]) -> String {
+    pairs
+        .iter()
+        .map(|(name, value)| format!("{name}={}", percent_encode(value)))
+        .collect::<Vec<_>>()
+        .join("&")
+}
+
+/// The decoded value of `name` in the query or form `text` (`+` is a space); none when absent
+/// or not valid percent-encoded UTF-8.
+pub fn query_param(text: &str, name: &str) -> Option<String> {
+    let raw = text
+        .split('&')
+        .filter_map(|pair| pair.split_once('=').or(Some((pair, ""))))
+        .find(|(key, _)| *key == name)?
+        .1
+        .replace('+', " ");
+    let bytes = raw.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' {
+            let hex = raw.get(i + 1..i + 3)?;
+            if !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return None;
+            }
+            out.push(u8::from_str_radix(hex, 16).ok()?);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).ok()
+}
+
 fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
     haystack
         .windows(needle.len())
@@ -224,6 +285,18 @@ fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_form_round_trips_through_query_param() {
+        let text = form(&[("a", "x y&z=1"), ("b", "é/")]);
+        assert_eq!(text, "a=x%20y%26z%3D1&b=%C3%A9%2F");
+        assert_eq!(query_param(&text, "a").as_deref(), Some("x y&z=1"));
+        assert_eq!(query_param(&text, "b").as_deref(), Some("é/"));
+        assert_eq!(query_param("c=1+2", "c").as_deref(), Some("1 2"));
+        assert_eq!(query_param("c=%zz", "c"), None);
+        assert_eq!(query_param("flag", "flag").as_deref(), Some(""));
+        assert_eq!(query_param("a=1", "b"), None);
+    }
 
     async fn head_of(text: &str) -> Result<Head, Refused> {
         read_head(&mut text.as_bytes()).await.unwrap()

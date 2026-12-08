@@ -11,3 +11,21 @@
 | A non-loopback `--api-addr` without a provider is refused naming the key; loopback and non-loopback ops start; the signing key is generated 0600 and reused | inner | `config.rs` tests `a_non_loopback_api_address_without_a_provider_is_refused_naming_the_key`, `a_loopback_api_address_and_a_non_loopback_ops_address_start`, `a_signing_key_is_generated_private_under_the_data_dir_and_reused` | US5 (T046) |
 | `/auth/local` is 404 on a non-loopback bind | inner | `ws_auth.rs::the_local_link_does_not_exist_on_a_non_loopback_bind` | US6 (T010) |
 | `RealOrchestratorApi` sends the auth frame first, resumes by sequence after refresh, sends a renewal frame, closes on deauthenticate; `createLocalAuth` returns the redeemed token | inner | `packages/protocol/tests/real/socketAuth.test.ts` | US1 (T011) |
+
+## M2
+
+| Behaviour | Level | Test | Traces to |
+|---|---|---|---|
+| An invited GitHub identity signs in end to end and its token opens a socket; the orchestrator sends the client secret from its file | outer | kind `signin.rs::invited_github_and_google_identities_sign_in_with_the_email_rule_both_ways`; `ws_signin.rs::an_invited_github_identity_signs_in_and_its_token_opens_a_socket` | US2-2, FR-004 (T019) |
+| A Google invite for an email needs it verified and equal; a refusal spends nothing | outer | same kind case; `ws_signin.rs::a_google_invite_for_an_email_needs_it_verified_and_equal` | US2-3, FR-010 (T019) |
+| An uninvited identity is refused with no row and one audit entry | outer | kind `an_uninvited_identity_leaves_zero_rows_and_one_refusal_entry`; `ws_signin.rs` | US3-1, SC-003, FR-009, FR-021 (T019) |
+| An unlinked identity with an existing user's email is refused and not linked | outer + inner | kind `an_unlinked_identity_with_an_existing_users_email_is_refused_and_not_linked`; `decide_tests` | FR-018 (T019, T020) |
+| Tampered state, replayed callback and code, wrong verifier, unlisted redirect URI are refused | outer | kind `tampered_state_replayed_code_wrong_verifier_and_unlisted_redirect_are_refused`; `ws_signin.rs` | US2-4, US2-5, FR-005 (T019) |
+| Provider timeout, malformed answer, error status and cancel store nothing | outer | kind `a_provider_timeout_or_malformed_answer_refuses_and_stores_nothing`; `ws_signin.rs` | US2-6 server side (T019) |
+| 20 concurrent invite redeems and 20 bootstrap attempts give one success | outer + inner | kind `twenty_concurrent_redeems_of_one_invite_give_one_success`, `a_generated_bootstrap_code_is_logged_once_binds_one_owner_of_twenty_and_never_again`; `ws_signin.rs`; `decide_tests` | SC-004, FR-011 (T019, T020) |
+| A burst is throttled with `Retry-After` while another client is not | outer | kind `a_burst_is_throttled_with_retry_after_while_another_client_is_not`; `ws_signin.rs` | FR-017 (T019) |
+| `/auth/local` is 404 on the provider release; both providers are listed | outer | kind `the_local_link_does_not_exist_on_the_provider_release` | US6-3, US2-1 server side (T019, T048b) |
+| A generated code is logged once on one marked line and never once an owner exists; a Secret-file code is never logged | outer | kind bootstrap cases | US4-1..4, FR-013 (T019, T027, T048b) |
+| `decide` truth table, claims leave no row on loss, bootstrap expiry and second use, arming | inner | `signin.rs::decide_tests`, `store_suite.rs` claim cases | FR-009..011, FR-013 (T020, T023, T024) |
+| Flow table once/expiry/bound; PKCE S256 | inner | `flow.rs` tests | FR-005 (T022) |
+| ID-token claim checks and JWS shape; fake key signs what its JWKS verifies | inner | `idp.rs` tests, `fake_idp.rs` tests | FR-004, FR-024 (T021, T025) |

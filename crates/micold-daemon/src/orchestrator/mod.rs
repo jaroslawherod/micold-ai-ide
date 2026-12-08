@@ -39,6 +39,7 @@ pub mod github_api;
 pub mod handovers;
 pub mod http_min;
 pub mod hub;
+pub mod idp;
 pub mod link;
 pub mod link_listener;
 pub mod list;
@@ -447,25 +448,94 @@ async fn start_authn(
         .listener
         .local_addr()
         .map(|addr| addr.ip().is_loopback())?;
-    api.options.auth_http = Some(Arc::new(auth_http::AuthHttp::new(
-        issuer,
-        Arc::clone(&store),
-        audit,
-        api.allow.clone(),
-        loopback,
-        clock,
-    )));
+    let mut providers = Vec::new();
+    for provider in &auth.settings.providers {
+        let callback = auth.settings.callback_url.clone().unwrap_or_default();
+        providers.push(Arc::new(idp::IdpClient::new(provider.clone(), callback)?));
+    }
+    if !providers.is_empty() {
+        arm_bootstrap(&store, auth.settings.bootstrap_code_file.as_deref()).await?;
+    }
+    let audit_hook = Arc::clone(&audit);
+    api.options.auth_http = Some(Arc::new(
+        auth_http::AuthHttp::new(
+            issuer,
+            Arc::clone(&store),
+            audit,
+            api.allow.clone(),
+            loopback,
+            clock,
+        )
+        .with_sign_in(auth_http::SignIn {
+            providers,
+            redirect_uris: auth.settings.redirect_uris.clone(),
+            flow_ttl: auth.settings.flow_ttl,
+            rate_limit_per_minute: auth.settings.rate_limit_per_minute,
+            trusted_proxies: auth.settings.trusted_proxies.clone(),
+        }),
+    ));
     api.options.auth_timeout = auth.settings.socket_auth_timeout;
     api.options.authenticator = Some(Arc::clone(&authenticator) as Arc<dyn authn::Authenticator>);
     #[cfg(feature = "auth-test-control")]
     {
-        return auth_cli::test_control::start(store, authenticator).await;
+        return auth_cli::test_control::start(store, audit_hook, authenticator).await;
     }
     #[cfg(not(feature = "auth-test-control"))]
     {
-        let _ = (store, authenticator);
+        let _ = (store, audit_hook, authenticator);
         Ok(None)
     }
+}
+
+/// Arm the first-owner bootstrap code at start-up (#1733, FR-013, US4): nothing while an owner
+/// exists; else the code of the mounted Secret `file` (only its hash is stored); else a generated
+/// code, shown once as the one log line marked `BOOTSTRAP-CODE-ONCE` (the single, marked exception
+/// to "no secret in a log") and never again. Only an orchestrator with a sign-in provider arms it:
+/// without one nobody could use it, and the local access link makes the owner instead.
+async fn arm_bootstrap(
+    store: &Arc<dyn micold_core::orchestrator::AuthStore>,
+    file: Option<&std::path::Path>,
+) -> io::Result<()> {
+    use micold_core::orchestrator::signin::Armed;
+    let from_file = match file {
+        Some(path) => Some(
+            micold_core::daemon_config::SecretPath::new(path)
+                .read()
+                .map_err(|e| {
+                    io::Error::new(
+                        e.kind(),
+                        format!("auth.bootstrap_code_file {}: {e}", path.display()),
+                    )
+                })?
+                .expose()
+                .to_owned(),
+        ),
+        None => None,
+    };
+    let store = Arc::clone(store);
+    let armed = tokio::task::spawn_blocking(move || {
+        micold_core::orchestrator::signin::arm_bootstrap(
+            store.as_ref(),
+            from_file.as_deref(),
+            authn::unix_now(),
+        )
+    })
+    .await
+    .map_err(io::Error::other)?
+    .map_err(io::Error::other)?;
+    match armed {
+        Armed::Generated(code) => tracing::warn!(
+            "BOOTSTRAP-CODE-ONCE {} (the one-time code that binds the first owner; valid 24 h; shown only now)",
+            code.expose()
+        ),
+        Armed::FromFile => tracing::info!("bootstrap code armed from auth.bootstrap_code_file"),
+        Armed::StillLive => tracing::info!("the bootstrap code generated earlier is still valid"),
+        Armed::Consumed => tracing::warn!(
+            "no owner exists and the bootstrap code was used; no new code is made (an offline reset arrives with #1733 M4)"
+        ),
+        Armed::OwnerExists => {}
+    }
+    Ok(())
 }
 
 /// The implicit configuration file: the user's `<data_dir>/daemon.toml`, unless a data directory

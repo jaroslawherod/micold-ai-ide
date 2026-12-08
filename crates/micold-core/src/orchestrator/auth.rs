@@ -410,6 +410,24 @@ impl From<StoreError> for RedeemError {
     }
 }
 
+/// Why a one-shot sign-in credential (an invite token, the bootstrap code) was not claimed by
+/// [`AuthStore::redeem_invite_creating`] or [`AuthStore::consume_bootstrap_creating_owner`].
+/// Nothing was written either way.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ClaimError {
+    /// Unknown, already redeemed, expired, the identity is linked already, or (bootstrap) an
+    /// owner exists: the loser of a race lands here.
+    AlreadyRedeemed,
+    /// The store failed.
+    Store(StoreError),
+}
+
+impl From<StoreError> for ClaimError {
+    fn from(error: StoreError) -> Self {
+        Self::Store(error)
+    }
+}
+
 /// A daemon that enrolled.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EnrolledDaemon {
@@ -467,6 +485,32 @@ pub trait AuthStore: Send + Sync {
     /// Redeem an invite once, atomically; refused when unknown, redeemed or expired, or when the
     /// redeeming user is unknown.
     fn redeem_invite(&self, hash: &TokenHash, by: &UserId, at: u64) -> Result<Invite, StoreError>;
+    /// The invite with this token hash, redeemed or not; reads only (#1733: checked before
+    /// anything is consumed).
+    fn invite_by_hash(&self, hash: &TokenHash) -> Result<Option<Invite>, StoreError>;
+    /// In one transaction (#1733, FR-011): mark the invite redeemed by `user.id`, create `user`
+    /// with the invite's role (whatever `user.role` says) and link `identity` to it. An identity
+    /// still linked to an active user is refused; one linked to a removed user moves to the new
+    /// user (a removed person can be invited back). Only one of concurrent callers wins; every
+    /// other gets [`ClaimError::AlreadyRedeemed`] and no row.
+    fn redeem_invite_creating(
+        &self,
+        hash: &TokenHash,
+        user: &NewUser,
+        identity: &Identity,
+        at: u64,
+    ) -> Result<Invite, ClaimError>;
+    /// In one transaction (#1733, FR-013): consume the bootstrap code `hash` when it is unspent,
+    /// was set after `set_after` (its 24 h expiry) and no active owner exists, then create `user`
+    /// as owner and link `identity`. Otherwise [`ClaimError::AlreadyRedeemed`] and no row.
+    fn consume_bootstrap_creating_owner(
+        &self,
+        hash: &TokenHash,
+        user: &NewUser,
+        identity: &Identity,
+        at: u64,
+        set_after: u64,
+    ) -> Result<(), ClaimError>;
     /// Set the bootstrap code hash; refused once it was consumed.
     fn set_bootstrap(&self, hash: &TokenHash, at: u64) -> Result<(), StoreError>;
     /// The bootstrap code, if one was set.
@@ -685,6 +729,40 @@ impl MemoryAuthStore {
 }
 
 impl TenantRows {
+    /// Whether `user` can be created and `identity` linked to it: the user does not exist, and
+    /// the identity is unlinked or linked to a removed user (who may be invited back).
+    fn claimable(&self, user: &NewUser, identity: &Identity) -> bool {
+        let identity_free = self
+            .identities
+            .get(&(identity.provider, identity.subject.clone()))
+            .is_none_or(|linked| {
+                self.users
+                    .get(&linked.user)
+                    .is_none_or(|owner| owner.removed_at.is_some())
+            });
+        !self.users.contains_key(&user.id) && identity_free
+    }
+
+    /// Create `user` with `role` and link `identity` to it.
+    fn create_linked(&mut self, user: &NewUser, role: Role, identity: &Identity) {
+        self.users.insert(
+            user.id.clone(),
+            User {
+                id: user.id.clone(),
+                display_name: user.display_name.clone(),
+                role,
+                created_at: user.created_at,
+                removed_at: None,
+            },
+        );
+        let linked = Identity {
+            user: user.id.clone(),
+            ..identity.clone()
+        };
+        self.identities
+            .insert((identity.provider, identity.subject.clone()), linked);
+    }
+
     fn revoke_where(&mut self, at: u64, matches: impl Fn(&RefreshToken) -> bool) -> u64 {
         let mut count = 0;
         for token in self.refresh.values_mut() {
@@ -827,6 +905,68 @@ impl AuthStore for MemoryAuthStore {
             invite.redeemed_at = Some(at);
             Ok(invite.clone())
         })
+    }
+
+    fn invite_by_hash(&self, hash: &TokenHash) -> Result<Option<Invite>, StoreError> {
+        self.with(|rows| Ok(rows.invites.iter().find(|i| &i.token_hash == hash).cloned()))
+    }
+
+    fn redeem_invite_creating(
+        &self,
+        hash: &TokenHash,
+        user: &NewUser,
+        identity: &Identity,
+        at: u64,
+    ) -> Result<Invite, ClaimError> {
+        let mut outcome = Err(ClaimError::AlreadyRedeemed);
+        self.with(|rows| {
+            let Some(index) = rows.invites.iter().position(|i| {
+                &i.token_hash == hash && i.redeemed_at.is_none() && at < i.expires_at
+            }) else {
+                return Ok(());
+            };
+            if !rows.claimable(user, identity) {
+                return Ok(());
+            }
+            let role = rows.invites[index].role;
+            rows.create_linked(user, role, identity);
+            let invite = &mut rows.invites[index];
+            invite.redeemed_by = Some(user.id.clone());
+            invite.redeemed_at = Some(at);
+            outcome = Ok(invite.clone());
+            Ok(())
+        })?;
+        outcome
+    }
+
+    fn consume_bootstrap_creating_owner(
+        &self,
+        hash: &TokenHash,
+        user: &NewUser,
+        identity: &Identity,
+        at: u64,
+        set_after: u64,
+    ) -> Result<(), ClaimError> {
+        let mut outcome = Err(ClaimError::AlreadyRedeemed);
+        self.with(|rows| {
+            let live = rows.bootstrap.as_ref().is_some_and(|b| {
+                &b.code_hash == hash && b.consumed_at.is_none() && b.created_at > set_after
+            });
+            let owner = rows
+                .users
+                .values()
+                .any(|u| u.role == Role::Owner && u.removed_at.is_none());
+            if !live || owner || !rows.claimable(user, identity) {
+                return Ok(());
+            }
+            rows.create_linked(user, Role::Owner, identity);
+            if let Some(b) = rows.bootstrap.as_mut() {
+                b.consumed_at = Some(at);
+            }
+            outcome = Ok(());
+            Ok(())
+        })?;
+        outcome
     }
 
     fn set_bootstrap(&self, hash: &TokenHash, at: u64) -> Result<(), StoreError> {

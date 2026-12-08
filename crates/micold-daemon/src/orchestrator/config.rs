@@ -72,12 +72,78 @@ pub struct AuthSettings {
     pub refresh_ttl: u64,
     /// How long a socket may take to send its first frame (FR-002).
     pub socket_auth_timeout: std::time::Duration,
-    /// Sign-in attempts per key per minute (FR-017). Read and checked; enforced from #1733 M2.
+    /// Sign-in attempts per key per minute (FR-017).
     pub rate_limit_per_minute: u32,
-    /// The client URLs a sign-in may return to. Read; used by the provider sign-in of #1733 M2.
+    /// The client URLs a sign-in may return to (FR-005), matched exactly.
     pub redirect_uris: Vec<String>,
-    /// The configured sign-in providers' ids. None can be configured before #1733 M2.
-    pub providers: Vec<String>,
+    /// The configured sign-in providers (FR-004).
+    pub providers: Vec<ProviderSettings>,
+    /// The orchestrator's `/auth/callback` URL as providers redirect to it.
+    pub callback_url: Option<String>,
+    /// The mounted Secret holding the bootstrap code (FR-013).
+    pub bootstrap_code_file: Option<PathBuf>,
+    /// Peers whose `X-Forwarded-For` the rate limiter believes (FR-017).
+    pub trusted_proxies: Vec<std::net::IpAddr>,
+    /// How long an unfinished sign-in may take, seconds (FR-005).
+    pub flow_ttl: u64,
+}
+
+/// One configured sign-in provider, its endpoint URLs filled in (#1733, FR-004, FR-024).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProviderSettings {
+    /// Which provider.
+    pub provider: micold_core::orchestrator::Provider,
+    /// The OAuth client id.
+    pub client_id: String,
+    /// The file holding the client secret.
+    pub client_secret_file: PathBuf,
+    /// GitHub: the authorize endpoint.
+    pub authorize_url: String,
+    /// GitHub: the token endpoint.
+    pub token_url: String,
+    /// GitHub: the REST API base.
+    pub api_url: String,
+    /// Google: the OpenID discovery document.
+    pub discovery_url: String,
+}
+
+impl ProviderSettings {
+    fn of(
+        provider: micold_core::orchestrator::Provider,
+        file: &micold_core::daemon_config::AuthProvider,
+    ) -> io::Result<Self> {
+        use micold_core::orchestrator::Provider;
+        let key = provider.as_str();
+        if file.client_id.trim().is_empty() {
+            return Err(invalid(format!("auth.providers.{key}.client_id is empty")));
+        }
+        let pick = |value: &Option<String>, default: &str| {
+            value.clone().unwrap_or_else(|| default.to_owned())
+        };
+        let (authorize, token, api, discovery) = match provider {
+            Provider::GitHub => (
+                "https://github.com/login/oauth/authorize",
+                "https://github.com/login/oauth/access_token",
+                "https://api.github.com",
+                "",
+            ),
+            Provider::Google => (
+                "",
+                "",
+                "",
+                "https://accounts.google.com/.well-known/openid-configuration",
+            ),
+        };
+        Ok(Self {
+            provider,
+            client_id: file.client_id.clone(),
+            client_secret_file: file.client_secret_file.path().to_path_buf(),
+            authorize_url: pick(&file.authorize_url, authorize),
+            token_url: pick(&file.token_url, token),
+            api_url: pick(&file.api_url, api),
+            discovery_url: pick(&file.discovery_url, discovery),
+        })
+    }
 }
 
 impl Default for AuthSettings {
@@ -90,6 +156,10 @@ impl Default for AuthSettings {
             rate_limit_per_minute: 10,
             redirect_uris: Vec::new(),
             providers: Vec::new(),
+            callback_url: None,
+            bootstrap_code_file: None,
+            trusted_proxies: Vec::new(),
+            flow_ttl: micold_core::orchestrator::flow::FLOW_TTL_SECS,
         }
     }
 }
@@ -134,6 +204,38 @@ impl AuthSettings {
             settings.rate_limit_per_minute = limit;
         }
         settings.redirect_uris = file.redirect_uris.clone();
+        if let Some(secs) = duration("flow_ttl", &file.flow_ttl)? {
+            settings.flow_ttl = secs;
+        }
+        use micold_core::orchestrator::Provider;
+        for (provider, entry) in [
+            (Provider::GitHub, &file.providers.github),
+            (Provider::Google, &file.providers.google),
+        ] {
+            if let Some(entry) = entry {
+                settings
+                    .providers
+                    .push(ProviderSettings::of(provider, entry)?);
+            }
+        }
+        settings.callback_url = file.callback_url.clone();
+        if !settings.providers.is_empty() && settings.callback_url.is_none() {
+            return Err(invalid(
+                "auth.callback_url: a sign-in provider is configured, so the orchestrator's /auth/callback URL must be given".to_owned(),
+            ));
+        }
+        settings.bootstrap_code_file = file
+            .bootstrap_code_file
+            .as_ref()
+            .map(|p| p.path().to_path_buf());
+        for text in &file.trusted_proxies {
+            let ip = text.parse().map_err(|_| {
+                invalid(format!(
+                    "auth.trusted_proxies {text:?} is not an IP address"
+                ))
+            })?;
+            settings.trusted_proxies.push(ip);
+        }
         Ok(settings)
     }
 
@@ -854,6 +956,11 @@ mod tests {
             socket_auth_timeout: Some("3s".to_owned()),
             rate_limit_per_minute: Some(4),
             redirect_uris: vec!["http://127.0.0.1:8731/".to_owned()],
+            providers: Default::default(),
+            callback_url: None,
+            bootstrap_code_file: None,
+            trusted_proxies: vec!["127.0.0.1".to_owned()],
+            flow_ttl: Some("2m".to_owned()),
         };
         let settings = AuthSettings::from_file(Some(&file)).unwrap();
         assert_eq!(
@@ -863,6 +970,51 @@ mod tests {
                 settings.rate_limit_per_minute
             ),
             (300, 86_400, 4)
+        );
+        assert_eq!(settings.flow_ttl, 120);
+        assert_eq!(
+            settings.trusted_proxies,
+            vec![std::net::IpAddr::from([127, 0, 0, 1])]
+        );
+        let github = micold_core::daemon_config::AuthProvider {
+            client_id: "cid".to_owned(),
+            client_secret_file: micold_core::daemon_config::SecretPath::new("/s/github"),
+            authorize_url: None,
+            token_url: Some("http://fake-idp:8080/login/oauth/access_token".to_owned()),
+            api_url: None,
+            discovery_url: None,
+        };
+        let with_provider = Auth {
+            providers: micold_core::daemon_config::AuthProviders {
+                github: Some(github),
+                google: None,
+            },
+            ..file.clone()
+        };
+        let error = AuthSettings::from_file(Some(&with_provider)).unwrap_err();
+        assert!(error.to_string().contains("auth.callback_url"), "{error}");
+        let settings = AuthSettings::from_file(Some(&Auth {
+            callback_url: Some("http://127.0.0.1:8730/auth/callback".to_owned()),
+            ..with_provider
+        }))
+        .unwrap();
+        let github = &settings.providers[0];
+        assert_eq!(
+            github.token_url,
+            "http://fake-idp:8080/login/oauth/access_token"
+        );
+        assert_eq!(
+            github.authorize_url,
+            "https://github.com/login/oauth/authorize"
+        );
+        let bad_proxy = Auth {
+            trusted_proxies: vec!["proxy.local".to_owned()],
+            ..file.clone()
+        };
+        let error = AuthSettings::from_file(Some(&bad_proxy)).unwrap_err();
+        assert!(
+            error.to_string().contains("auth.trusted_proxies"),
+            "{error}"
         );
         assert_eq!(
             settings.socket_auth_timeout,

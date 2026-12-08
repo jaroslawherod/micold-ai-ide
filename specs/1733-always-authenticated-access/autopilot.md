@@ -8,24 +8,25 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: high
 - **Supervised**: no
 - **Issue**: #1733
-- **Worktree branch**: claude/project-thread-b73l5q
+- **Worktree branch**: claude/project-thread-x8eyh5
 - **Started**: 2026-12-07
-- **Phase**: M1 reviews done, gate and PR (CI red fix: real-stack web e2e: the route guard kept `?link=` inside `returnTo`, so sign-in never redeemed it; now passed through as its own parameter)
-- **Next step**: wait for CI and merge #2265, then M2
+- **Phase**: M2 PR #2267 open (draft)
+- **Next step**: orchestrator: review A scoped round 2 on the fix commit, CI (kind `auth` incl. signin.rs, kube-chart), merge; then M3
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
 | #2262 | Design | merged | 0b1bd121c |
-| #2265 | M1 | open | – |
+| #2265 | M1 | merged | 26d0780f8 |
+| #2267 | M2 | open (draft) | – |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T018, T046–T048a | full | sockets need a token; local access link; refresh | #2265 | PR open |
-| M2 | T019–T028, T048b, T049 | full | provider sign-in, invites, bootstrap | #… | pending |
+| M1 | T001–T018, T046–T048a | full | sockets need a token; local access link; refresh | #2265 | merged 26d0780f8 |
+| M2 | T019–T028, T048b, T049 | full | provider sign-in, invites, bootstrap | #2267 | PR open |
 | M3 | T029–T035 | full | web client sign-in | #… | pending |
 | M4 | T036–T045 | full | operations, config check, secret scan | #… | pending |
 
@@ -51,15 +52,19 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M1 diff | A | code-review skill (high), run in-unit | e1a4e19f71db13e105f8b27eb624b5c9781057d3:256c01ad1b8c33c1175b24570d966fb5995d4023 | – | CHANGES applied: renewal frame on open sockets, TS reconnect and sign-out handling, refresh retry, atomic signing-key creation, local-link purge. Declined: link spent before refresh row stored (nit); unbounded first frame (pre-existing) |
 | B | 1 | M1 | 4abdaef0135897f2076c7e0f397a060622b6c620 | e1a4e19f71db13e105f8b27eb624b5c9781057d3:256c01ad1b8c33c1175b24570d966fb5995d4023 | CHANGES (sonnet, conformance): F1 MAJOR missing tdd cycle-log/test-list, F2 MAJOR 40 UNPLANNED paths, F3 MAJOR authz.rs/contracts MISSING, F4 MINOR verify not observed in cloud. Fixed, records only (tdd/, drift-M1.md); no new B round. session_extras signed-commit test fails only for missing ssh-keygen (branch does not touch it) |
 | Cookie fix | 1 | 366d16e7d..387aaa4be | 387aaa4be | – | CHANGES (sonnet, scoped, by orchestrator): F1 MAJOR FR-007/edge cases/plan Secure wording, F2 MINOR Helm loopback inference, F3 MINOR missing refresh tests. All fixed in the following commit (F1 prose, F2 behaviour: providers.is_empty() gate, F3 tests) |
+| A | 1 | M2 | 51c09e6ae4fbfc36094983da2ec9f450d421ba89 | c4e94e907505a3c668316a3c1865a6d6543a1789:f17a8ae8914f14b4bae15e5b65daa8f4b6e6eec4 | CHANGES (code-review skill high, in-unit): 5 important fixed (removed person re-invite, XFF last line, account limit redirect, /user/emails failure, V14 secret files), 3 nits fixed (discovery lock, --reset message, s256 dup), 2 declined |
+| B | 1 | M2 | 51c09e6ae4fbfc36094983da2ec9f450d421ba89 | 64f68e31b6b3343123dff8eb62e724a65b400972:51c09e6ae4fbfc36094983da2ec9f450d421ba89 | MINOR-ONLY (conformance, run in-unit by the M2 unit itself: no Agent tool in cloud, so not a fresh context). Verify (kind) not runnable in cloud; in-process ws_signin 9/9 green; plan-drift UNPLANNED/MISSING all recorded in drift-M2.md; red evidence by mutation (email rule dropped: 1 ws_signin case fails; /auth/start removed: 9/9 fail); TDD order gap recorded in cycle-log |
 
 ## Declined review findings
 
 | Milestone | Review | Finding | Why declined |
 |---|---|---|---|
+| M2 | A | nit: `http_min::percent_encode`/`query_param` repeat `micold_core::pull_request::percent_encoded` and `link::address::percent_decode` | Different crates and contracts (the core decoder refuses control characters for paths; a query value may hold any text). The e2e crate's copy stays: it must not depend on the daemon. The in-crate `s256` copy was removed. |
+| M2 | A | nit: Google discovery fetch could queue sign-ins | Fixed (fetched outside the lock); listed here only because the finding was a nit. |
 
 ## Handover
 
-None.
+None. (M1 notes carried: squash-merge on green approved by jaro for every #1733 PR; cloud lacks mise, nextest, ssh-keygen, kind, helm, docker, Postgres and the Agent tool.)
 
 ## Open escalation
 
