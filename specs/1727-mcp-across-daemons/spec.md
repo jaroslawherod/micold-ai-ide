@@ -139,7 +139,7 @@ is `not_found` for every tool.
 - Confirmation while the app is closed or no window holds the project: the action is refused as
   today (`needs_confirmation`), never run silently.
 - A daemon that has not been updated cannot join the orchestrator; it is shown as needing an update;
-  list answers name it with the reason "needs update" (unless hidden by FR-007), and its sessions are
+  list answers name it with the reason "needs update" (its opt-out is unknown, so it is always named), and its sessions are
   not listed for others.
 
 ## Requirements *(mandatory)*
