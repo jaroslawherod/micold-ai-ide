@@ -93,8 +93,8 @@ for a session that does not exist.
 
 **Acceptance Scenarios**:
 
-1. **Given** the setting is on for a daemon, **When** an agent of another daemon lists sessions,
-   **Then** that daemon's sessions are not listed.
+1. **Given** the setting is on for a daemon, **When** an agent of another daemon lists sessions or
+   worktrees, **Then** that daemon's sessions and worktrees are not listed.
 2. **Given** the setting is on, **When** an agent of another daemon acts on one of its sessions by
    ref, **Then** the answer is `not_found`, indistinguishable from a missing session.
 3. **Given** the setting is on, **When** an agent of that same daemon lists sessions, **Then** it
@@ -142,6 +142,17 @@ is `not_found` for every tool.
   list answers name it with the reason "needs update" (its opt-out is unknown, so it is always named), and its sessions are
   not listed for others.
 
+## Clarifications
+
+### Session 2026-12-08
+
+- Q: Does the opt-out default to off (visible) or on (hidden)? → A: Off (visible): the issue names
+  it an opt-out and the epic's purpose is cross-daemon visibility. _(agent-resolved: specs/orchestrator/spec.md#FR-008, FR-009)_
+- Q: Does the opt-out also hide the daemon's worktrees? → A: Yes; FR-007 now covers worktrees, so a
+  hidden daemon is never named or inferable. _(agent-resolved: specs/1727-mcp-across-daemons/spec.md#FR-003, FR-007)_
+- Q: Whose cross-session setting governs cross-daemon reads and input? → A: The caller's daemon's,
+  as it governs that agent's access today (FR-010, US2 scenario 3). _(agent-resolved: specs/1727-mcp-across-daemons/spec.md#FR-010)_
+
 ## Requirements *(mandatory)*
 
 ### Functional Requirements
@@ -160,8 +171,8 @@ is `not_found` for every tool.
   for a session on the agent's own daemon, and the prompt MUST name the target daemon.
 - **FR-006**: An action on a session on another daemon MUST run only after the same checks (caller
   authorized, target in scope, confirmation given) as one on the caller's own daemon.
-- **FR-007** (FR-009): Each daemon MUST have a setting that hides its sessions from agents of other
-  daemons. While it is on, those sessions MUST NOT be listed, read or acted on by them, an action
+- **FR-007** (FR-009): Each daemon MUST have a setting that hides its sessions and worktrees from
+  agents of other daemons. While it is on, those sessions and worktrees MUST NOT be listed, read or acted on by them, an action
   MUST return the same `not_found` as for a missing session, and the daemon MUST NOT be named in
   list answers.
 - **FR-008**: The setting of FR-007 MUST NOT change what agents of the daemon itself see, and MUST
@@ -208,11 +219,9 @@ is `not_found` for every tool.
 - "Same project" is the project as each daemon's catalog names it, until the orchestrator spec
   settles a project id (see `specs/orchestrator/spec.md`, edge cases).
 - The opt-out defaults to off (agents of the project see every daemon), because the epic's purpose
-  is cross-daemon visibility. [NEEDS CLARIFICATION: confirm the default of the opt-out: off (visible)
-  or on (hidden)?]
-- The opt-out applies to sessions; worktrees of a hidden daemon follow it so a hidden session cannot
-  be inferred from its worktree. [NEEDS CLARIFICATION: should the opt-out also hide the daemon's
-  worktrees?]
+  is cross-daemon visibility and the issue calls the setting an opt-out.
+- The opt-out applies to sessions and to the daemon's worktrees: a hidden session could be inferred
+  from its worktree, and a daemon whose worktrees were listed would be named.
 - The orchestrator learns each daemon's opt-out when it joins and keeps it while the daemon is
   offline, so a hidden offline daemon is never named.
 
