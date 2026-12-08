@@ -22,7 +22,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2267 | M2 | merged | d36a0c85b |
 | #2268 | M3 | merged | 9354fce31 |
 | #2269 | M4 | merged | 90d02cb8f |
-| close | Close | draft | – |
+| #2271 | Close | open | – |
 
 ## Milestones
 
