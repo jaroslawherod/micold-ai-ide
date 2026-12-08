@@ -56,7 +56,7 @@ host (copy unbounded with progress). The orchestrator's own bound on the whole a
 | Ownership | `AppOwned` | `UserHost` (nothing installed, only the build and state) | `AppOwned` |
 | Advertise URL | `[provisioning] advertise_url` or the runtime's host alias | required `advertise_url` or the public URL | the chart's in-cluster Service URL (FR-015) |
 | Stop | stop container, keep volume | kill recorded pid | delete pod, keep PVC |
-| Remove | remove container and volume | delete build, state dir, key line (marker comment) | delete pod, PVC, Secrets (labeled, UID precondition) |
+| Remove | remove container and volume | delete build, state dir; tell the owner to revoke the key | delete pod, PVC, Secrets (labeled, UID precondition) |
 | Unavailable when | no docker/podman, or no SQL store | no `ssh`, or no SQL store | chart provisioner off, no ServiceAccount token, no SQL store |
 
 ## Concurrency and isolation (FR-010, FR-011)

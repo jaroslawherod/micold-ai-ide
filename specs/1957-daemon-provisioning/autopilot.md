@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1957
 - **Worktree branch**: feat/1957_triage-daemon-provisioning
 - **Started**: 2026-12-08
-- **Phase**: plan
-- **Next step**: tasks unit.
+- **Phase**: tasks
+- **Next step**: tasks review, gate, design PR.
 
 ## Pull requests
 
@@ -23,7 +23,14 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T018 | full | … | #… | pending / in-progress / in-review / ci / merged |
+| M1 | T001–T025, T062, T029, T030 | full | core and container daemon | #… | pending |
+| M2 | T026–T028, T061, T065 | full | failures, version mismatch, edit | #… | pending |
+| M3 | T031–T035 | full | SSH host and host-key pinning | #… | pending |
+| M4 | T036–T039, T063, T040 | full | stop and remove | #… | pending |
+| M5 | T041–T045 | full | web client | #… | pending |
+| M6 | T046–T047, T066 | full | chart provisioner RBAC | #… | pending |
+| M7 | T048–T055, T064 | full | pod daemon | #… | pending |
+| M8 | T056–T058 | full | restart, FR-025 script, parity | #… | pending |
 
 ## Decisions
 
@@ -35,10 +42,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | Review | Round | Scope | Head | Snapshot | Verdict |
 | --- | --- | --- | --- | --- | --- |
-| Review B M1 | 1 | M1 | <git rev-parse HEAD, 40 hex> | <review-snapshot.sh tree:head> | CHANGES: 2 MAJOR |
 | Spec review | 1 | design | 11721e0f3d5c6d8e1c92dd5d12d481f6b91f3d2c | aee08844351f344c76d6523315c7c92f504750a6:b7a7f81b6677452b108c125e0d2a6a1a48823227 | CHANGES: 5 MAJOR, 3 MINOR (all fixed) |
 | Plan review | 1 | design | cde282bd7861766d1aee2269a4cd191e62cc34ac | ef35eb8051072722b7f204d6c2a0294108cb3edc:cde282bd7861766d1aee2269a4cd191e62cc34ac | CHANGES: 1 BLOCKER (plan.md empty by my truncation bug), 5 MAJOR, 2 MINOR (all fixed: D15, D16 added, token minted at StartLinked, Clone step, FR/SC map, NEW marks) |
 | Spec review | 2 | design | b1031ce273c32d24aa17c9a32939365e61c25a8f | 031565493399e166954d525da9c64e691a4cf852:11721e0f3d5c6d8e1c92dd5d12d481f6b91f3d2c | CHANGES: 1 MAJOR 3 MINOR (fixed) |
+| Tasks review | 1 | design | 374a593fea082f5f87e545f527eb887a998c8dda | 620574a17d19705fecdb52e5b6e69a7a86847fdf:c2bf2ac0c7a5efa94cfdf2a5dd843ee6b27ac1bf | pending (speckit-analyze 1 CRITICAL, 2 HIGH fixed first) |
 | Plan review | 2 | design | e6d54059d2ef319e5b24e2d61c078251a8ca9855 | 97c4b41383e2f86d82f6c292457d38b430965d87:7bbab9c539ecc76007b3e3a4ca4d49c876bb1719 | CLEAN: 1 MINOR (fixed, prose only) |
 
 ## Declined review findings

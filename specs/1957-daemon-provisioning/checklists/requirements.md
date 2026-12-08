@@ -32,4 +32,4 @@
 
 ## Notes
 
-- The two open markers go to the clarify unit.
+- FR-013 and FR-016 were resolved by the clarify unit.
