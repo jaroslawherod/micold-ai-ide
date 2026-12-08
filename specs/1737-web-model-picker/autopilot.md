@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/1737_triage-web-composer
 - **Started**: 2026-12-08
 - **Phase**: clarify
-- **Next step**: clarify unit: resolve FR-012 (model at session creation, #2250) and FR-013 (`/model` in the web composer).
+- **Next step**: clarify unit, continued with the answers to Open escalation Q1 (FR-012) and Q2 (FR-013): apply them to spec.md, record in Clarifications, run the next round.
 
 ## Pull requests
 
@@ -48,7 +48,26 @@ None.
 
 ## Open escalation
 
-None.
+- **Category**: 1 Product or scope decision the repo does not settle
+- **Banner**: sent 2026-12-08
+
+### Q1
+
+- **Question**: Does this feature add a model choice to the web New session dialog (FR-012, #2250's extra ask), or move it to a follow-up issue?
+- **Options**:
+  1. In this feature (Recommended) — the dialog offers Default/sonnet/opus/haiku/typed name for a structured Claude Code session, beside its permission-mode choice; the pick is stored before launch.
+  2. Follow-up issue — this feature ships the chip only; a new issue carries the creation-time choice and #2250 stays open or points at it.
+- **Recommended**: In this feature — the dialog can send a first prompt at creation (NewSessionDialog.tsx:154), so "change it with the chip before the first prompt" does not hold on that path; the daemon already takes a model at creation (specs/2226-mcp-session-parameters FR-001, stored pre-launch pick); the dialog already has the permission-mode picker to mirror; closes #2250 outright (SC-005).
+- **Evidence**: apps/client/src/features/session/NewSessionDialog.tsx:95-186 (mode picker, options sent at 154); packages/protocol/src/api.ts:27 (createSession options have no model); specs/2226-mcp-session-parameters/spec.md:233 (web dialog model choice was out of 2226's scope, not decided against).
+
+### Q2
+
+- **Question**: Should `/model` in the web composer open the picker and `/model <name>` pick (desktop feature 943 FR-018), or stay out of this feature?
+- **Options**:
+  1. Leave out; follow-up for `/model` and `/effort` together (Recommended) — the command list keeps omitting the app's own commands.
+  2. Desktop parity — add `model` to the web command list: `/model` opens the chip's menu, `/model <name>` is a pick, nothing goes to the CLI.
+- **Recommended**: Leave out — #2061 M6b left `/effort` out although its picker exists, so wiring `/model` alone makes the two chips inconsistent; #1737 asks for the picker only.
+- **Evidence**: apps/client/src/features/transcript/commands.ts:1-4; specs/2061-web-desktop-parity/plan.md:1011 (*M6b design*: app commands `model`, `effort`, `shortcuts` left out; "the effort picker exists, the web has no model picker"); specs/943-structured-commands-fallback/spec.md:469 (desktop FR-018).
 
 ## Follow-ups not done
 
