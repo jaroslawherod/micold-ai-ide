@@ -6,25 +6,25 @@
 
 ## Phase 1: Setup
 
-- [ ] T001 Confirm the baseline: run `mise run test-core` and `scripts/build-lock.sh cargo test -p micold-daemon --test orchestrator -- ws_auth ws_users ws_upstreams` green, and `grep -n "fn actor\|ApiOptions" crates/micold-daemon/src/orchestrator/ws.rs` to record where `actor()` and `ApiOptions` live (no file change).
+- [x] T001 Confirm the baseline: run `mise run test-core` and `scripts/build-lock.sh cargo test -p micold-daemon --test orchestrator -- ws_auth ws_users ws_upstreams` green, and `grep -n "fn actor\|ApiOptions" crates/micold-daemon/src/orchestrator/ws.rs` to record where `actor()` and `ApiOptions` live (no file change).
 
 ## Phase 2: Foundational (blocks all stories)
 
-- [ ] T002 [P] Test first: (a) a test that the options `start_authn` builds (`crates/micold-daemon/src/orchestrator/mod.rs`) carry `audit.is_some()` (research D7), and (b) update `crates/micold-daemon/tests/client_enroll_api.rs:165` to expect the signed-in user id instead of `client:owner` (grep every test for `client:` actor assertions); and (c) in `crates/micold-daemon/tests/orchestrator/ws_audit.rs` (new, add `mod ws_audit;` to `main.rs`) add a harness helper that starts an authenticated listener with a `MemoryAuditStore` (`fail(true)` switchable, as in `ws_users.rs`) via `ApiOptions.audit`, plus a test that a signed-in user's entry actor is the user id (`actor()`), failing until T003.
-- [ ] T003 Add `ApiOptions.audit: Option<Arc<dyn AuditStore>>` in `crates/micold-daemon/src/orchestrator/ws.rs`, wire it in `start_authn` in `crates/micold-daemon/src/orchestrator/mod.rs`, and make `actor()` return the signed-in user id (fallback `client:<role>` only before sign-in).
+- [x] T002 [P] Test first: (a) a test that the options `start_authn` builds (`crates/micold-daemon/src/orchestrator/mod.rs`) carry `audit.is_some()` (research D7), and (b) update `crates/micold-daemon/tests/client_enroll_api.rs:165` to expect the signed-in user id instead of `client:owner` (grep every test for `client:` actor assertions); and (c) in `crates/micold-daemon/tests/orchestrator/ws_audit.rs` (new, add `mod ws_audit;` to `main.rs`) add a harness helper that starts an authenticated listener with a `MemoryAuditStore` (`fail(true)` switchable, as in `ws_users.rs`) via `ApiOptions.audit`, plus a test that a signed-in user's entry actor is the user id (`actor()`), failing until T003.
+- [x] T003 Add `ApiOptions.audit: Option<Arc<dyn AuditStore>>` in `crates/micold-daemon/src/orchestrator/ws.rs`, wire it in `start_authn` in `crates/micold-daemon/src/orchestrator/mod.rs`, and make `actor()` return the signed-in user id (fallback `client:<role>` only before sign-in).
 
 ## Phase 3: User Story 1 - A viewer can look but not change (P1) 🎯 MVP
 
 **Goal**: one `authz::decide(role, Access)` runs before routing; viewer reads only; only owner reaches `SettingsWrite`.
 **Independent test**: `ws_roles.rs` matrix and viewer/operator/owner scenarios pass.
 
-- [ ] T004 [P] [US1] Test first: in `crates/micold-core/src/client_api/classify.rs` tests assert `open_transcript`, `close_transcript`, `report_view` classify as `Read` (FR-012); fails until T008.
-- [ ] T005 [P] [US1] Test first: in the existing `crates/micold-daemon/src/orchestrator/authz.rs` (alongside the `may_*` tests) add unit tests (`#[cfg(test)]`) for `decide(role, Access)`: Viewer allows only `Read`; Operator allows `Read`,`Write`; Owner allows all; refuse reason strings (FR-001); an absent or empty role is treated as viewer.
-- [ ] T006 [US1] Test first: new `crates/micold-daemon/tests/orchestrator/ws_roles.rs` (add `mod ws_roles;`): a literal matrix of every `KINDS` entry x role -> expected outcome (SC-001, fails for a kind with no row, US1 scenario 5); viewer `Write` gets `refused {reason: not_permitted}`, viewer/operator `SettingsWrite` gets `error {code: forbidden}`; a recording daemon directory proves no refused request reaches a daemon and no store changes (FR-003, SC-003); viewer served `Read`, `open_transcript`, `report_view`; operator `Write` served for a visible daemon; owner everything.
-- [ ] T007 [US1] Implement `authz::decide` and `Outcome::{Allow, Refuse{reason}}` in the existing `crates/micold-daemon/src/orchestrator/authz.rs`, and rewrite its module doc (it says finer roles are out of scope).
-- [ ] T008 [US1] Reclassify `open_transcript`, `close_transcript`, `report_view` to `Read` in `crates/micold-core/src/client_api/classify.rs`.
-- [ ] T009 [US1] In `crates/micold-daemon/src/orchestrator/ws.rs` `request()`, call `decide` first for every request, then `refuse_drive` for `Write`; re-express `may_write_settings`, `may_manage_enrollment`, `may_manage_users` (in `authz.rs`) through `decide` (kept as defence in depth). Make T005 and T006 pass.
-- [ ] T010 [US1] User guide: document the viewer/operator/owner rules and refusal replies in `docs/user-guide/orchestrator-mode.md`.
+- [x] T004 [P] [US1] Test first: in `crates/micold-core/src/client_api/classify.rs` tests assert `open_transcript`, `close_transcript`, `report_view` classify as `Read` (FR-012); fails until T008.
+- [x] T005 [P] [US1] Test first: in the existing `crates/micold-daemon/src/orchestrator/authz.rs` (alongside the `may_*` tests) add unit tests (`#[cfg(test)]`) for `decide(role, Access)`: Viewer allows only `Read`; Operator allows `Read`,`Write`; Owner allows all; refuse reason strings (FR-001); an absent or empty role is treated as viewer.
+- [x] T006 [US1] Test first: new `crates/micold-daemon/tests/orchestrator/ws_roles.rs` (add `mod ws_roles;`): a literal matrix of every `KINDS` entry x role -> expected outcome (SC-001, fails for a kind with no row, US1 scenario 5); viewer `Write` gets `refused {reason: not_permitted}`, viewer/operator `SettingsWrite` gets `error {code: forbidden}`; a recording daemon directory proves no refused request reaches a daemon and no store changes (FR-003, SC-003); viewer served `Read`, `open_transcript`, `report_view`; operator `Write` served for a visible daemon; owner everything.
+- [x] T007 [US1] Implement `authz::decide` and `Outcome::{Allow, Refuse{reason}}` in the existing `crates/micold-daemon/src/orchestrator/authz.rs`, and rewrite its module doc (it says finer roles are out of scope).
+- [x] T008 [US1] Reclassify `open_transcript`, `close_transcript`, `report_view` to `Read` in `crates/micold-core/src/client_api/classify.rs`.
+- [x] T009 [US1] In `crates/micold-daemon/src/orchestrator/ws.rs` `request()`, call `decide` first for every request, then `refuse_drive` for `Write`; re-express `may_write_settings`, `may_manage_enrollment`, `may_manage_users` (in `authz.rs`) through `decide` (kept as defence in depth). Make T005 and T006 pass.
+- [x] T010 [US1] User guide: document the viewer/operator/owner rules and refusal replies in `docs/user-guide/orchestrator-mode.md`.
 
 **Checkpoint**: M1 (with T001-T003).
 

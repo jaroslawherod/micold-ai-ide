@@ -90,6 +90,10 @@ pub struct ApiOptions {
     /// The owner's user operations (#1733 M4); without them the four requests are refused
     /// `unsupported`.
     pub users: Option<Arc<super::user_ops::UserOps>>,
+    /// Where every changing request and every refusal is recorded (#1734, FR-004); `None` records
+    /// nothing, as in a listener without sign-in, which refuses every socket anyway. The
+    /// orchestrator sets it when it starts sign-in.
+    pub audit: Option<Arc<dyn micold_core::orchestrator::AuditStore>>,
     /// How long a socket may take to send its first frame (FR-002), then it is closed 4408.
     pub auth_timeout: Duration,
     /// Where the orchestrator reads GitHub for the web client (#2126, FR-018):
@@ -108,6 +112,7 @@ impl Default for ApiOptions {
             authenticator: None,
             auth_http: None,
             users: None,
+            audit: None,
             auth_timeout: AUTH_TIMEOUT,
             github_api: super::github_api::base_url(),
         }
@@ -628,21 +633,25 @@ impl Connection {
     ) -> Result<Result<Vec<ServerMessage>, ()>, Box<ServerMessage>> {
         let request = parse(text)?;
         let id = request.id;
-        match classify(&request) {
-            Access::Read => {}
-            Access::Write => {
-                if let Some(refusal) = self.refuse_drive(id, &request.body).await? {
-                    return Err(Box::new(refusal));
-                }
-            }
-            Access::SettingsWrite => {
-                if !authz::may_write_settings(self.role()) {
-                    return Err(Box::new(ServerMessage::error(
-                        Some(id),
-                        ErrorCode::Forbidden,
-                        "only the orchestrator's owner may change its settings",
-                    )));
-                }
+        let access = classify(&request);
+        // The role decides first, for every request, before anything is routed (FR-001).
+        if let authz::Outcome::Refuse { reason } = authz::decide(self.role(), access) {
+            return Err(Box::new(match access {
+                Access::SettingsWrite => ServerMessage::error(
+                    Some(id),
+                    ErrorCode::Forbidden,
+                    "only the orchestrator's owner may change its settings",
+                ),
+                _ => ServerMessage::refused(
+                    id,
+                    reason,
+                    "your role may not change anything from here",
+                ),
+            }));
+        }
+        if access == Access::Write {
+            if let Some(refusal) = self.refuse_drive(id, &request.body).await? {
+                return Err(Box::new(refusal));
             }
         }
         let body = match request.body {
@@ -1721,10 +1730,18 @@ impl Connection {
         }
     }
 
-    /// Who the audit trail names for this connection's changes: its role, until sign-in names a
-    /// user (#2126, FR-016).
+    /// Who the audit trail names for this connection's changes: the signed-in user's id (#1734,
+    /// FR-004), or its role before sign-in has named one (#2126, FR-016).
     fn actor(&self) -> String {
-        format!("client:{}", self.role().as_str())
+        let user = self
+            .user
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        user.map_or_else(
+            || format!("client:{}", self.role().as_str()),
+            |user| user.as_str().to_owned(),
+        )
     }
 
     /// Run `call` on the GitHub token store on a blocking thread (#2126): the token list, or the

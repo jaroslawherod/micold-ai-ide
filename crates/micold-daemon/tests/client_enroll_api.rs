@@ -162,7 +162,7 @@ async fn an_owner_creates_a_token_and_only_that_reply_holds_the_secret() {
     assert_eq!(row["token_id"], created["token_id"]);
     assert_eq!(row["state"], "pending");
     assert_eq!(row["label"], "build box");
-    assert_eq!(row["created_by"], "client:owner");
+    assert_eq!(row["created_by"], "test-user");
     assert!(
         !listed.to_string().contains(token),
         "the list never shows the secret"

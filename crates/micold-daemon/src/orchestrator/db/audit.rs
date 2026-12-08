@@ -18,6 +18,14 @@ pub struct SqlAuditStore {
     tenant: TenantId,
 }
 
+impl std::fmt::Debug for SqlAuditStore {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SqlAuditStore")
+            .field("tenant", &self.tenant)
+            .finish_non_exhaustive()
+    }
+}
+
 impl SqlAuditStore {
     /// An audit store over `db`, acting within `tenant`.
     pub fn new(db: Arc<StoreHandle>, tenant: TenantId) -> Self {

@@ -213,6 +213,23 @@ exists, add `--reset`: `micold-daemon orchestrator auth bootstrap-code --reset -
 arms a new code whatever became of the old one and prints it (the old one stops working). Once an
 owner exists the command refuses, because there is nothing left to bootstrap.
 
+### What each role may do
+
+Every request is checked against the signed-in person's role before it goes anywhere, so a refused
+request never reaches a daemon and changes nothing.
+
+| Role | May |
+|---|---|
+| **Viewer** | Look: list daemons, projects and sessions, read and follow transcripts, read diffs and reviews. Cannot change anything. |
+| **Operator** | Everything a viewer may, and drive sessions: create, end and rename them, send prompts, answer permission prompts, use terminals, add projects and worktrees, for every daemon they can see. Cannot change settings, enrollment or people. |
+| **Owner** | Everything, including settings, enrollment, tokens and credentials, and managing people. |
+
+A viewer's or operator's refused change is answered `refused` with the reason `not_permitted`. A
+request only an owner may make (settings, enrollment, people) is answered with the error code
+`forbidden`. Neither reply says anything about the thing asked for. Following a transcript is a
+read, so a viewer can watch a session; a terminal can type, so opening one counts as a change. A
+role change applies to the person's very next message.
+
 ### Manage people (owner only)
 
 The owner invites people, changes their role, removes them and links further sign-in accounts. The

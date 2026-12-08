@@ -1041,6 +1041,7 @@ mod tests {
 
     /// An audit store that, like the Postgres one (`StoreHandle::block_on`), cannot run from inside
     /// an async task (#1733, #2126 M9 follow-up).
+    #[derive(Debug)]
     struct SyncOnlyAudit(MemoryAuditStore);
 
     impl AuditStore for SyncOnlyAudit {

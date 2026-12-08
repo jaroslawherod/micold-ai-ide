@@ -1,16 +1,52 @@
-//! Who may drive a daemon's sessions from `/api/ws` (#2061, research R8, decision D1).
+//! Who may do what from `/api/ws` (#2061, #1734): the one role decision.
 //!
-//! D1: every signed-in user who can see a daemon may drive its sessions; finer roles are out of
-//! scope (spec *Assumptions*). This is the one place that rule lives: `ws.rs` asks it before it
-//! serves any request [`classify`](micold_core::client_api::classify::classify) marks
-//! [`Access::Write`](micold_core::client_api::classify::Access::Write), and refuses with
-//! `error {code: "refused"}` when it says no. Revising D1 changes this function and its tests only.
+//! [`decide`] maps the signed-in user's [`Role`] and the request's
+//! [`Access`](micold_core::client_api::classify::Access) class to an [`Outcome`]: a viewer may
+//! `Read` only; an operator may also `Write` (subject to [`may_drive`], the daemon visibility
+//! check); an owner may do everything, and only the owner reaches `SettingsWrite`, which also
+//! holds enrollment, user management and the audit read. `ws.rs` asks it first for every request,
+//! before anything is routed. The per-area guards below stay as defence in depth and are
+//! expressed through it. Revising a role's rights changes `decide` and its tests only.
 
+use micold_core::client_api::classify::Access;
 use micold_core::client_api::messages::Daemon;
 use micold_core::orchestrator::Role;
 
 /// The `reason` of a refusal this check makes.
 pub const NOT_PERMITTED: &str = "not_permitted";
+
+/// The `reason` of a refusal of an owner-only request.
+pub const FORBIDDEN: &str = "forbidden";
+
+/// What the role check says about one request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Outcome {
+    /// The role may issue the request.
+    Allow,
+    /// It may not; `reason` is [`NOT_PERMITTED`] for a `Write` and [`FORBIDDEN`] for an owner-only
+    /// request.
+    Refuse {
+        /// Why, as the reply names it.
+        reason: &'static str,
+    },
+}
+
+/// The role to decide with: a missing role is a viewer, the least.
+pub fn effective(role: Option<Role>) -> Role {
+    role.unwrap_or(Role::Viewer)
+}
+
+/// Whether a user of `role` may issue a request of class `access` (FR-001): the one place the
+/// role matrix lives.
+pub fn decide(role: Role, access: Access) -> Outcome {
+    match (role, access) {
+        (_, Access::Read) | (Role::Owner, _) | (Role::Operator, Access::Write) => Outcome::Allow,
+        (_, Access::Write) => Outcome::Refuse {
+            reason: NOT_PERMITTED,
+        },
+        (_, Access::SettingsWrite) => Outcome::Refuse { reason: FORBIDDEN },
+    }
+}
 
 /// Whether a viewer who sees `visible` (the daemons its list shows) may drive `daemon`'s
 /// sessions: today, whether it sees it at all.
@@ -22,24 +58,57 @@ pub fn may_drive(visible: &[Daemon], daemon: &str) -> bool {
 /// their project mappings (#2126, FR-004, research D11). Owner only; widening it to Operators
 /// changes this function and its tests.
 pub fn may_write_settings(role: Role) -> bool {
-    role == Role::Owner
+    decide(role, Access::SettingsWrite) == Outcome::Allow
 }
 
 /// Whether a user of `role` may create and revoke enrollment tokens, revoke a daemon and read the
 /// token list (#1729, FR-019). Owner only.
 pub fn may_manage_enrollment(role: Role) -> bool {
-    role == Role::Owner
+    decide(role, Access::SettingsWrite) == Outcome::Allow
 }
 
 /// Whether a user of `role` may invite, change roles, remove users and unlink identities
 /// (#1733, FR-012). Owner only.
 pub fn may_manage_users(role: Role) -> bool {
-    role == Role::Owner
+    decide(role, Access::SettingsWrite) == Outcome::Allow
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const REFUSE_WRITE: Outcome = Outcome::Refuse {
+        reason: NOT_PERMITTED,
+    };
+    const REFUSE_OWNER: Outcome = Outcome::Refuse { reason: FORBIDDEN };
+
+    #[test]
+    fn a_viewer_is_allowed_reads_only() {
+        assert_eq!(decide(Role::Viewer, Access::Read), Outcome::Allow);
+        assert_eq!(decide(Role::Viewer, Access::Write), REFUSE_WRITE);
+        assert_eq!(decide(Role::Viewer, Access::SettingsWrite), REFUSE_OWNER);
+    }
+
+    #[test]
+    fn an_operator_is_allowed_reads_and_writes() {
+        assert_eq!(decide(Role::Operator, Access::Read), Outcome::Allow);
+        assert_eq!(decide(Role::Operator, Access::Write), Outcome::Allow);
+        assert_eq!(decide(Role::Operator, Access::SettingsWrite), REFUSE_OWNER);
+    }
+
+    #[test]
+    fn an_owner_is_allowed_everything() {
+        for access in [Access::Read, Access::Write, Access::SettingsWrite] {
+            assert_eq!(decide(Role::Owner, access), Outcome::Allow);
+        }
+    }
+
+    #[test]
+    fn an_absent_or_empty_role_is_a_viewer() {
+        assert_eq!(effective(None), Role::Viewer);
+        assert_eq!(effective(Role::parse("")), Role::Viewer);
+        assert_eq!(decide(effective(None), Access::Write), REFUSE_WRITE);
+    }
 
     #[test]
     fn only_an_owner_may_write_settings() {

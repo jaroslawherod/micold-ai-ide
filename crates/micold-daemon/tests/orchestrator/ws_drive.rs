@@ -25,7 +25,6 @@ async fn a_write_request_for_a_daemon_the_viewer_does_not_see_is_refused() {
         json!({"id":1,"type":"end_session","daemon":"d9","session":"s"}),
         json!({"id":1,"type":"rename_session","daemon":"d9","session":"s","name":"x"}),
         json!({"id":1,"type":"open_terminal","daemon":"d9","session":"s"}),
-        json!({"id":1,"type":"open_transcript","daemon":"d9","project":"p","session":"s"}),
         json!({"id":1,"type":"send_prompt","daemon":"d9","session":"s","text":"hi"}),
     ] {
         let reply = ws.ask(request.clone()).await;
