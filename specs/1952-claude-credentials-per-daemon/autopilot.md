@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/1952_triage-claude-credentials
 - **Started**: 2026-12-08
 - **Phase**: tasks
-- **Next step**: review tasks, gate, open design PR; then M1
+- **Next step**: design PR open; wait for merge, then M1
 
 ## Pull requests
 
@@ -25,7 +25,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|---|---|
 | M1 | T001–T010, T008a | full | Provider routes (Bedrock/Vertex/Foundry) and docs | #… | pending |
 | M2 | T011–T015, T014a, T015a | full | Claude state report on daemon and wire | #… | pending |
-| M3 | T016–T019 | full | Claude state in the web client | #… | pending |
+| M3 | T016–T019, T018a | full | Claude state in the web client | #… | pending |
 
 ## Decisions
 
@@ -46,7 +46,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Declined review findings
 
-Tasks R1 (opus): 2 MAJOR + 3 MINOR all fixed (test-first split tasks, T011 scope, file paths); no round 2 run (effort low, structural fixes checked by author).
+Tasks R1 (opus): 2 MAJOR + 3 MINOR all fixed (test-first split tasks, T011 scope, file paths); round 2 (sonnet): 1 MAJOR (T018 split) + 2 MINOR fixed, checked by author, no round 3.
 
 None (plan round 1: 3 MAJOR + 2 MINOR all fixed; round 2 CLEAN; one optional MINOR left).
 
