@@ -20,14 +20,14 @@ use serde_json::{json, Value};
 
 use crate::support::{Api, Control, ORIGIN};
 
-const REDIRECT: &str = "http://127.0.0.1:8081/signin/complete";
-const MARKER: &str = "BOOTSTRAP-CODE-ONCE";
+pub(crate) const REDIRECT: &str = "http://127.0.0.1:8081/signin/complete";
+pub(crate) const MARKER: &str = "BOOTSTRAP-CODE-ONCE";
 
 static INSTALLED: AtomicBool = AtomicBool::new(false);
 
 /// The sign-in release, (re)installed empty in `mode` (`generated` or `secret`); with `None`,
 /// installed once for the cases that need no empty store.
-fn signin_release(shared: &Cluster, mode: Option<&str>) -> Cluster {
+pub(crate) fn signin_release(shared: &Cluster, mode: Option<&str>) -> Cluster {
     let namespace = std::env::var("MICOLD_E2E_SIGNIN_NAMESPACE")
         .expect("MICOLD_E2E_SIGNIN_NAMESPACE: run by scripts/e2e-kind.sh");
     if mode.is_some() || !INSTALLED.load(Ordering::SeqCst) {
@@ -51,15 +51,15 @@ fn signin_release(shared: &Cluster, mode: Option<&str>) -> Cluster {
 }
 
 /// Everything a case talks to on the sign-in release.
-struct Rig {
-    cluster: Cluster,
-    api: Api,
-    control: Control,
-    idp: PortForward,
+pub(crate) struct Rig {
+    pub(crate) cluster: Cluster,
+    pub(crate) api: Api,
+    pub(crate) control: Control,
+    pub(crate) idp: PortForward,
 }
 
 impl Rig {
-    fn open(cluster: Cluster) -> Self {
+    pub(crate) fn open(cluster: Cluster) -> Self {
         let idp = cluster
             .port_forward("pod/fake-idp", 8080)
             .expect("kubectl port-forward to the fake identity provider");
@@ -72,7 +72,7 @@ impl Rig {
     }
 
     /// A browser with its own rate-limit key: 127.0.0.1 (the port-forward) is a trusted proxy.
-    fn browser(&self, client: &str) -> Browser {
+    pub(crate) fn browser(&self, client: &str) -> Browser {
         Browser {
             api: self.api.addr,
             idp: self.idp.addr,
@@ -98,7 +98,7 @@ impl Rig {
     }
 
     /// One key of the Secret `micold-auth`.
-    fn secret(&self, key: &str) -> String {
+    pub(crate) fn secret(&self, key: &str) -> String {
         let out = self
             .cluster
             .kubectl([
@@ -121,7 +121,7 @@ impl Rig {
     }
 }
 
-fn unique(prefix: &str) -> String {
+pub(crate) fn unique(prefix: &str) -> String {
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
@@ -129,7 +129,7 @@ fn unique(prefix: &str) -> String {
     format!("{prefix}{}", nanos % 1_000_000_000_000)
 }
 
-fn rig_or_skip(test: &str, mode: Option<&str>) -> Option<Rig> {
+pub(crate) fn rig_or_skip(test: &str, mode: Option<&str>) -> Option<Rig> {
     let shared = cluster_or_skip(test)?;
     Some(Rig::open(signin_release(&shared, mode)))
 }
@@ -402,7 +402,7 @@ fn the_local_link_does_not_exist_on_the_provider_release() {
     );
 }
 
-fn marker_lines(cluster: &Cluster) -> Vec<String> {
+pub(crate) fn marker_lines(cluster: &Cluster) -> Vec<String> {
     cluster
         .logs("orchestrator", false)
         .expect("the orchestrator log")

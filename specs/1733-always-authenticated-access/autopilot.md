@@ -8,10 +8,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: high
 - **Supervised**: no
 - **Issue**: #1733
-- **Worktree branch**: claude/project-thread-ma535i
+- **Worktree branch**: claude/project-thread-8c4m5l
 - **Started**: 2026-12-07
-- **Phase**: M3 implemented, PR open (draft)
-- **Next step**: CI and merge of the M3 PR, then milestone M4 (T036–T045) in a fresh thread
+- **Phase**: M4 implemented, PR open (draft)
+- **Next step**: CI and merge of the M4 PR, then the close unit (quickstart, user-guide pass, T035 visual pass)
 
 ## Pull requests
 
@@ -20,7 +20,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2262 | Design | merged | 0b1bd121c |
 | #2265 | M1 | merged | 26d0780f8 |
 | #2267 | M2 | merged | d36a0c85b |
-| #2268 | M3 | open (draft) | – |
+| #2268 | M3 | merged | 9354fce31 |
+| #2269 | M4 | open | – |
 
 ## Milestones
 
@@ -28,8 +29,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|---|---|
 | M1 | T001–T018, T046–T048a | full | sockets need a token; local access link; refresh | #2265 | merged 26d0780f8 |
 | M2 | T019–T028, T048b, T049 | full | provider sign-in, invites, bootstrap | #2267 | merged d36a0c85b |
-| M3 | T029–T035 | full | web client sign-in | #2268 | PR open |
-| M4 | T036–T045 | full | operations, config check, secret scan | #… | pending |
+| M3 | T029–T035 | full | web client sign-in | #2268 | merged 9354fce31 |
+| M4 | T036–T045 | full | operations, config check, secret scan | #2269 | PR open |
 
 ## Decisions
 
@@ -58,6 +59,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | B | 1 | M2 | 51c09e6ae4fbfc36094983da2ec9f450d421ba89 | 64f68e31b6b3343123dff8eb62e724a65b400972:51c09e6ae4fbfc36094983da2ec9f450d421ba89 | MINOR-ONLY (conformance, run in-unit by the M2 unit itself: no Agent tool in cloud, so not a fresh context). Verify (kind) not runnable in cloud; in-process ws_signin 9/9 green; plan-drift UNPLANNED/MISSING all recorded in drift-M2.md; red evidence by mutation (email rule dropped: 1 ws_signin case fails; /auth/start removed: 9/9 fail); TDD order gap recorded in cycle-log |
 | A | 1 | M3 | working tree before commit | – | Not run as a fresh-context review: the cloud thread has no Agent tool, so the M3 unit re-read its own diff (httpAuth.ts, tokenSession.ts, sign-in.tsx, SessionProvider) once after the browser run. Found and fixed: a retry after a returned failure used the URL's returnTo instead of the kept one; a second `restoreSession` under React's dev double effect would replay a single-use refresh token (now one restore per auth service); `signin.spec.ts` alone proved nothing about the existing stack specs, so the full Chromium stack run was done: it found that a restored session breaks the specs that sign in again after a reload or in a second tab (four failed), fixed with `chooseLocalSignIn` in fixtures.ts. |
 | B | 1 | M3 | working tree before commit | – | Not run as a fresh-context review (same reason). Conformance checked by running Verify: `signin.spec.ts` 6/6 and the whole stack suite (31) in Chromium (system Chrome); firefox and webkit not runnable here (no browser download through the proxy); jest 169 suites; tsc and eslint clean; plan-drift recorded in drift-M3.md. TDD: red evidence for the jest tests is in tdd/cycle-log.md; the e2e spec's red is reasoned, not observed. |
+| A | 1 | M4 | de4b3747115698852928f9989417cd0035946b62 | 60d2816da8a4f7a024b5a59dce9e872f3b757b89:de4b3747115698852928f9989417cd0035946b62 | MINOR-ONLY (diff read once, in-unit: no Agent tool in cloud, so not a fresh context). Found and fixed: a link flow finishing for a user removed meanwhile linked the identity (now UnknownUser, covered by a unit test); needless_return clippy nit with auth-test-control (the M3 handover nit). Checked without finding a defect: guarded SQL (owner rows locked first so PostgreSQL waits, SQLite write lock is global; PostgreSQL deadlock between two mutual demotions is possible and surfaces as a store failure, not as zero owners), removal revokes refresh in the same transaction, owner-only gate twice (SettingsWrite and may_manage_users), audit fields are ids and fixed names only, link start needs a valid Bearer and an active user, config check never prints file content. Declined: identity_unlink is owner-only as the plan says, though a non-owner could also manage their own identities (a #1734 decision). |
+| B | 1 | M4 | de4b3747115698852928f9989417cd0035946b62 | 60d2816da8a4f7a024b5a59dce9e872f3b757b89:de4b3747115698852928f9989417cd0035946b62 | MINOR-ONLY (conformance, run in-unit, not a fresh context). Verify: scripts/e2e-kind.sh suite auth ops tests (T036) NOT runnable in cloud (no kind, docker, Postgres); written against the M2 release helpers and compiled (cargo test -p micold-e2e --test auth --no-run), scripts/tests/e2e-kind.test.sh 48/48. The in-process counterpart ws_users 5/5 and store_suite (memory, SQLite, incl. 20 mutual-demotion rounds), core users 8/8, auth_check 4/4, secret_scan 3/3, jest 170 suites 1411 tests, tsc clean, clippy -D warnings clean (workspace and auth-test-control), api-types current. Workspace cargo test: only environment failures (root-only permission tests x5, ssh-keygen, one link_drop flake that passes alone). plan-drift recorded in drift-M4.md. TDD order: tests and code were written together, not red-first per behaviour; red evidence is by construction (the new message types and routes do not exist on main) and recorded in tdd/cycle-log.md. |
 
 ## Declined review findings
 
@@ -68,9 +71,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-M3 (T029-T035) done in one cloud unit, PR open as draft; waits on CI. Open risks: (1) WebKit and Firefox runs of `signin.spec.ts` are CI-only here; the reload case in WebKit depends on Playwright's WebKit keeping a `Secure` cookie set over http://127.0.0.1 (a provider is configured, so the cookie keeps `Secure`, contracts/auth-http.md); if it fails, the options are an https stack or skipping that case in WebKit with a note. (2) The gate ran scoped only (no mise, nextest, Postgres here): fmt, jest, tsc, eslint, `scripts/tests/*.test.sh` (container-runtime and local-stack-kind fail here for lack of docker and kind, unrelated); no Rust changed. (3) The quickstart §B visual pass is left to the close unit. Both M2 nits handled: the e2e-kind.test.sh grep is exact now; the db/auth.rs removed-user DELETE nit stays open (CI Postgres passed). Next: M4.
-
-Earlier handover: M2 merged 2026-12-08 as d36a0c85b (PR #2267): provider sign-in (GitHub/Google via fake IdP in micold-e2e), invites, bootstrap code; provider release keeps Secure on the refresh cookie. CI green incl. kind e2e and orchestrator on kind; mutants run was cancelled (advisory). Review A round 2 APPROVE with two nits left open: db/auth.rs removed-user identity DELETE assumes no FK references (CI Postgres passed); scripts/tests/e2e-kind.test.sh signin grep is loose. Review B in M2 was run by the unit itself, not a fresh context; tests were not written first (tdd/cycle-log.md). jaro approved squash-merge on green for every #1733 PR. Next: dispatch the M3 unit (web client sign-in, T029–T035).
+None.
 
 ## Open escalation
 

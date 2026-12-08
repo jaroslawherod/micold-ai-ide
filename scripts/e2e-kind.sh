@@ -13,7 +13,9 @@
 #            reinstalls a loopback fresh-install release in its own namespace
 #            (scripts/e2e-fresh-release.sh, namespace <ns>-fresh) for the owner-creation case, and a
 #            provider sign-in release (scripts/e2e-signin-release.sh, namespace <ns>-signin: GitHub and
-#            Google against the fake identity provider of deploy/e2e/fake-idp.yaml, #1733 M2).
+#            Google against the fake identity provider of deploy/e2e/fake-idp.yaml, #1733 M2), and a
+#            bind-rule release (scripts/e2e-bindrule-release.sh, namespace <ns>-bindrule: every pod
+#            address, no provider, never Ready, #1733 M4).
 #   tokens   #2126: after the other suites, `helm upgrade` with ci/tokens.yaml (postgres token store, a
 #            daemon, the fake GitHub from deploy/e2e/fake-github.yaml), then `--test tokens`; the daemon image is
 #            smoke-tested first (scripts/image-smoke.sh: every binary of scripts/image-binaries.list).
@@ -139,6 +141,7 @@ run_suite() {
   MICOLD_E2E=1 MICOLD_E2E_REQUIRED=1 MICOLD_E2E_NAMESPACE="$ns" MICOLD_E2E_CONTEXT="kind-$cluster" \
     MICOLD_E2E_FRESH_NAMESPACE="$ns-fresh" MICOLD_E2E_FRESH_REINSTALL="$ROOT/scripts/e2e-fresh-release.sh" \
     MICOLD_E2E_SIGNIN_NAMESPACE="$ns-signin" MICOLD_E2E_SIGNIN_REINSTALL="$ROOT/scripts/e2e-signin-release.sh" \
+    MICOLD_E2E_BINDRULE_NAMESPACE="$ns-bindrule" MICOLD_E2E_BINDRULE_INSTALL="$ROOT/scripts/e2e-bindrule-release.sh" \
     MICOLD_E2E_IMAGE_TAG="$IMAGE_TAG" \
     "$ROOT/scripts/build-lock.sh" cargo test -p micold-e2e --test "$1" -- --test-threads=1
 }

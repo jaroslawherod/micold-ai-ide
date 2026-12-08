@@ -23,6 +23,7 @@ pub mod route;
 pub mod signin;
 pub mod store;
 pub mod token;
+pub mod users;
 
 pub use announce::{
     decode_first_frame, encode_announcement, refusal_message, FirstFrame, LinkAnnouncement,
@@ -31,9 +32,9 @@ pub use announce::{
 pub use audit::{AuditEntry, AuditStore, MemoryAuditStore, NewAuditEntry, MAX_DETAIL_BYTES};
 pub use auth::{
     AuthStore, Bootstrap, CertSerial, ClaimError, EnrolledDaemon, EnrollmentRow, EnrollmentState,
-    Identity, Invite, LocalLink, MemoryAuthStore, NewEnrollment, NewInvite, NewUser, Provider,
-    RedeemError, RedeemRefusal, Redemption, RefreshToken, Revocation, RevokedCert, Role, TokenHash,
-    User, UserId,
+    GuardError, Identity, Invite, LocalLink, MemoryAuthStore, NewEnrollment, NewInvite, NewUser,
+    Provider, RedeemError, RedeemRefusal, Redemption, RefreshToken, ResetError, Revocation,
+    RevokedCert, Role, TokenHash, UnlinkError, User, UserId,
 };
 pub use backend::{choose_store, BindScope, MissingDatabase, StoreChoice};
 pub use cert_identity::{

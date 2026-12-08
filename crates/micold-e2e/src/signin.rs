@@ -48,6 +48,8 @@ pub enum Landed {
     Signed(SignedIn),
     /// The orchestrator sent the browser back with `error=<this>`.
     Error(String),
+    /// A link flow ended with `linked=1`: the identity now belongs to the signed-in user.
+    Linked,
     /// A step answered with this status instead (400, 401, 429, ...).
     Status(u16, HttpReply),
 }
@@ -151,6 +153,54 @@ impl Browser {
         Err(Landed::Error(
             query_param(query, "error").unwrap_or_default(),
         ))
+    }
+
+    /// `POST /auth/link/start` for `provider` as the signed-in user holding `access_token`
+    /// (`Authorization: Bearer`); the reply when it is not 200.
+    pub fn link_start(&self, provider: &str, access_token: &str) -> Result<Started, HttpReply> {
+        let verifier = random();
+        let body = json!({
+            "provider": provider,
+            "redirect_uri": self.redirect_uri,
+            "code_challenge": s256(&verifier),
+        });
+        let bearer = format!("Bearer {access_token}");
+        let mut headers = self.headers();
+        headers.push(("Authorization", bearer.as_str()));
+        let reply = http_post(self.api, "/auth/link/start", &headers, &body.to_string())
+            .expect("an HTTP reply from /auth/link/start");
+        if reply.status != 200 {
+            return Err(reply);
+        }
+        let parsed: serde_json::Value = serde_json::from_str(&reply.body).expect("JSON");
+        let url = parsed["authorize_url"].as_str().expect("authorize_url");
+        Ok(Started {
+            authorize: path_of(url),
+            verifier,
+        })
+    }
+
+    /// The whole link flow as `who`, for the user `access_token` signs in: [`Landed::Linked`], or
+    /// the error the browser was sent back with.
+    pub fn link(&self, provider: &str, access_token: &str, who: &[(&str, &str)]) -> Landed {
+        let started = match self.link_start(provider, access_token) {
+            Ok(started) => started,
+            Err(reply) => return Landed::Status(reply.status, reply),
+        };
+        let reply = self.callback(&self.at_provider(&started, who));
+        match self.outcome_of(&reply) {
+            Ok(_) => Landed::Error("an auth_code came back from a link flow".to_owned()),
+            Err(Landed::Error(error)) if error.is_empty() => {
+                let location = reply.header("location").unwrap_or_default();
+                let query = location.split_once('?').map_or("", |(_, q)| q);
+                if query_param(query, "linked").as_deref() == Some("1") {
+                    Landed::Linked
+                } else {
+                    Landed::Error(error)
+                }
+            }
+            Err(other) => other,
+        }
     }
 
     /// The whole sign-in as `who`.

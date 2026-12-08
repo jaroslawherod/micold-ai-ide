@@ -4,7 +4,8 @@
 //! alone, on stdout. #1951 calls the same core function at `--serve-web` start. M2 adds
 //! `bootstrap-code`: while no owner exists it replaces an unused bootstrap code by a new one (valid
 //! 24 h, stored only as a hash) and prints it alone on stdout; with an owner it refuses. A code
-//! already consumed is replaced only by `--reset` (#1733 M4).
+//! already consumed is replaced only by `--reset` (M4, FR-013): it re-arms a live, consumed or
+//! expired code while no owner exists, audits `bootstrap_reset`, and refuses with an owner.
 //!
 //! The `auth-test-control` cargo feature adds the e2e hook ([`test_control`]): never built into a
 //! release image.
@@ -22,7 +23,7 @@ use super::authn::unix_now;
 use super::config::{self, Defaults as _};
 use super::db::{self, SqlAuthStore};
 
-const USAGE: &str = "usage: micold-daemon orchestrator auth local-link|bootstrap-code [--data-dir DIR] [--config FILE]";
+const USAGE: &str = "usage: micold-daemon orchestrator auth local-link|bootstrap-code [--reset] [--data-dir DIR] [--config FILE]";
 
 fn invalid(message: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, message.to_owned())
@@ -37,8 +38,18 @@ pub fn main(args: &[OsString]) -> io::Result<()> {
             writeln!(out, "{token}")
         }
         Some("bootstrap-code") => {
-            let (database, data_dir) = store_of(&args[1..])?;
-            let code = bootstrap_code_in(database.as_ref(), &data_dir)?;
+            let reset = args[1..].iter().any(|arg| arg == "--reset");
+            let rest: Vec<OsString> = args[1..]
+                .iter()
+                .filter(|arg| *arg != "--reset")
+                .cloned()
+                .collect();
+            let (database, data_dir) = store_of(&rest)?;
+            let code = if reset {
+                reset_bootstrap_in(database.as_ref(), &data_dir)?
+            } else {
+                bootstrap_code_in(database.as_ref(), &data_dir)?
+            };
             let mut out = io::stdout().lock();
             writeln!(out, "{code}")
         }
@@ -94,6 +105,31 @@ pub fn bootstrap_code_in(
     Ok(code.expose().clone())
 }
 
+/// Re-arm the bootstrap code of the store of `database` with a new one, whatever became of the
+/// last (FR-013, `bootstrap-code --reset`); the code. Refused while an owner exists. Audited.
+pub fn reset_bootstrap_in(
+    database: Option<&micold_core::daemon_config::DatabaseConfig>,
+    data_dir: &std::path::Path,
+) -> io::Result<String> {
+    use micold_core::orchestrator::{users, ResetError};
+    let handle = db::open(database, BindScope::LoopbackOnly, data_dir)?;
+    let store = SqlAuthStore::new(Arc::clone(&handle), TenantId::default());
+    let audit = db::SqlAuditStore::new(Arc::clone(&handle), TenantId::default());
+    let code = bootstrap_code().map_err(io::Error::other)?;
+    match users::reset_bootstrap(
+        &store,
+        &audit,
+        &TokenHash::hash_of(code.expose()),
+        unix_now(),
+    ) {
+        Ok(()) => Ok(code.expose().clone()),
+        Err(ResetError::OwnerExists) => Err(invalid(
+            "bootstrap-code --reset: an owner exists, so there is nothing to bootstrap (FR-013)",
+        )),
+        Err(ResetError::Store(e)) => Err(invalid(&format!("bootstrap-code --reset: {e}"))),
+    }
+}
+
 /// Create a local access link in the store of `database` (SQLite under `data_dir` when none);
 /// its token. The store is opened directly, so the orchestrator need not be running.
 pub fn create_link_in(
@@ -130,6 +166,7 @@ pub mod test_control {
         store: Arc<dyn AuthStore>,
         audit: Arc<dyn AuditStore>,
         authenticator: Arc<TokenAuthenticator>,
+        data_dir: PathBuf,
     ) -> io::Result<Option<tokio::task::JoinHandle<()>>> {
         let Some(text) = std::env::var_os(ENV).filter(|v| !v.is_empty()) else {
             return Ok(None);
@@ -143,13 +180,14 @@ pub mod test_control {
         tracing::warn!(%addr, "AUTH_TEST_CONTROL is enabled: test builds only");
         Ok(Some(tokio::spawn(async move {
             while let Ok((mut stream, _)) = listener.accept().await {
-                let (store, audit, authenticator) = (
+                let (store, audit, authenticator, data_dir) = (
                     Arc::clone(&store),
                     Arc::clone(&audit),
                     Arc::clone(&authenticator),
+                    data_dir.clone(),
                 );
                 tokio::spawn(async move {
-                    let reply = handle(&mut stream, store, audit, authenticator).await;
+                    let reply = handle(&mut stream, store, audit, authenticator, data_dir).await;
                     let _ = stream.write_all(reply.render().as_bytes()).await;
                     let _ = stream.shutdown().await;
                 });
@@ -200,6 +238,7 @@ pub mod test_control {
         path: &str,
         store: Arc<dyn AuthStore>,
         audit: Arc<dyn AuditStore>,
+        data_dir: PathBuf,
     ) -> http_min::Reply {
         let parts: Vec<String> = path
             .trim_matches('/')
@@ -223,6 +262,31 @@ pub mod test_control {
                         .ok()??;
                     Some(serde_json::json!({"user": user.id.as_str()}))
                 }
+                // Every audit row (#1733 M4, SC-007): the secret scan reads them.
+                ["audit"] => {
+                    let rows = audit.recent(1000, None).ok()?;
+                    Some(serde_json::Value::Array(
+                        rows.iter()
+                            .map(|e| {
+                                serde_json::json!({
+                                    "action": e.action,
+                                    "actor": e.actor,
+                                    "target": e.target,
+                                    "detail": e.detail,
+                                })
+                            })
+                            .collect(),
+                    ))
+                }
+                // The printable text of the database file and its write-ahead log (SC-007).
+                ["dump"] => {
+                    let dir = data_dir.join("orchestrator");
+                    let mut strings = Vec::new();
+                    for name in ["orchestrator.db", "orchestrator.db-wal"] {
+                        strings.extend(printable_runs(&std::fs::read(dir.join(name)).ok()?));
+                    }
+                    Some(serde_json::json!({ "strings": strings }))
+                }
                 ["audit", action] => {
                     let count = audit
                         .recent(1000, None)
@@ -243,12 +307,30 @@ pub mod test_control {
     }
 
     /// `POST /users/<id>/role` with body `owner|operator|viewer`, `POST /users/<id>/remove`,
-    /// `POST /invites`, and the reads of [`read`].
+    /// `POST /invites`, and the reads of [`read`] (`GET /audit` and `GET /dump` too).
+    /// The runs of at least 8 printable ASCII bytes in `bytes`: what `strings` would show.
+    fn printable_runs(bytes: &[u8]) -> Vec<String> {
+        let mut runs = Vec::new();
+        let mut run = Vec::new();
+        for &byte in bytes.iter().chain(std::iter::once(&0)) {
+            if byte.is_ascii_graphic() || byte == b' ' {
+                run.push(byte);
+            } else {
+                if run.len() >= 8 {
+                    runs.push(String::from_utf8_lossy(&run).into_owned());
+                }
+                run.clear();
+            }
+        }
+        runs
+    }
+
     async fn handle(
         stream: &mut tokio::net::TcpStream,
         store: Arc<dyn AuthStore>,
         audit: Arc<dyn AuditStore>,
         authenticator: Arc<TokenAuthenticator>,
+        data_dir: PathBuf,
     ) -> http_min::Reply {
         let Ok(Ok(head)) = http_min::read_head(stream).await else {
             return http_min::Reply::error(400, "malformed_request");
@@ -260,7 +342,7 @@ pub mod test_control {
             .unwrap_or_default();
         let path = head.path().to_owned();
         if head.method == "GET" {
-            return read(&path, store, audit).await;
+            return read(&path, store, audit, data_dir).await;
         }
         if path == "/invites" {
             return invite(store, &body).await;

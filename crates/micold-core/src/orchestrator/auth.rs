@@ -428,6 +428,55 @@ impl From<StoreError> for ClaimError {
     }
 }
 
+/// Why a role change or a removal that guards the last owner did not happen (#1733, FR-012).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GuardError {
+    /// The change would leave no active owner; nothing changed.
+    LastOwner,
+    /// No such active user.
+    Unknown,
+    /// The store failed.
+    Store(StoreError),
+}
+
+impl From<StoreError> for GuardError {
+    fn from(error: StoreError) -> Self {
+        Self::Store(error)
+    }
+}
+
+/// Why [`AuthStore::reset_bootstrap`] did not re-arm the code (#1733, FR-013).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ResetError {
+    /// An active owner exists, so there is nothing to bootstrap; nothing changed.
+    OwnerExists,
+    /// The store failed.
+    Store(StoreError),
+}
+
+impl From<StoreError> for ResetError {
+    fn from(error: StoreError) -> Self {
+        Self::Store(error)
+    }
+}
+
+/// Why [`AuthStore::unlink_identity`] kept the identity (#1733, FR-018).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UnlinkError {
+    /// It is the user's last linked identity: a user keeps at least one.
+    LastIdentity,
+    /// The identity is not linked to that user.
+    Unknown,
+    /// The store failed.
+    Store(StoreError),
+}
+
+impl From<StoreError> for UnlinkError {
+    fn from(error: StoreError) -> Self {
+        Self::Store(error)
+    }
+}
+
 /// A daemon that enrolled.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EnrolledDaemon {
@@ -471,9 +520,25 @@ pub trait AuthStore: Send + Sync {
     fn set_role(&self, id: &UserId, role: Role) -> Result<(), StoreError>;
     /// Soft-remove a user and revoke their refresh tokens in the same call.
     fn remove_user(&self, id: &UserId, at: u64) -> Result<(), StoreError>;
+    /// Change a user's role unless that leaves no active owner (#1733, FR-012): one conditional
+    /// write, so two owners demoting each other at once cannot both succeed.
+    fn set_role_keeping_owner(&self, id: &UserId, role: Role) -> Result<(), GuardError>;
+    /// Soft-remove an active user and revoke their refresh tokens unless that leaves no active
+    /// owner (#1733, FR-012), as [`set_role_keeping_owner`](Self::set_role_keeping_owner).
+    fn remove_user_keeping_owner(&self, id: &UserId, at: u64) -> Result<(), GuardError>;
+    /// How many active owners there are; for display, never to decide a change.
+    fn owners(&self) -> Result<u64, StoreError>;
     /// Link an identity to a user; refused when it is linked to another user or the user is
     /// unknown. Linking it again to the same user updates the email.
     fn link_identity(&self, identity: &Identity) -> Result<(), StoreError>;
+    /// Unlink an identity from `user`, keeping the user's last one (#1733, FR-018): one
+    /// conditional write.
+    fn unlink_identity(
+        &self,
+        provider: Provider,
+        subject: &str,
+        user: &UserId,
+    ) -> Result<(), UnlinkError>;
     /// The active user an identity signs in as.
     fn user_by_identity(
         &self,
@@ -513,6 +578,10 @@ pub trait AuthStore: Send + Sync {
     ) -> Result<(), ClaimError>;
     /// Set the bootstrap code hash; refused once it was consumed.
     fn set_bootstrap(&self, hash: &TokenHash, at: u64) -> Result<(), StoreError>;
+    /// Re-arm the bootstrap code whatever became of the last one (live, consumed or expired):
+    /// the relaxed path of `bootstrap-code --reset` (#1733, FR-013). Refused with
+    /// [`ResetError::OwnerExists`] while an active owner exists.
+    fn reset_bootstrap(&self, hash: &TokenHash, at: u64) -> Result<(), ResetError>;
     /// The bootstrap code, if one was set.
     fn bootstrap(&self) -> Result<Option<Bootstrap>, StoreError>;
     /// Consume the bootstrap code; refused on a mismatch, when none is set or when consumed.
@@ -763,6 +832,14 @@ impl TenantRows {
             .insert((identity.provider, identity.subject.clone()), linked);
     }
 
+    /// How many active owners there are.
+    fn owners(&self) -> u64 {
+        self.users
+            .values()
+            .filter(|u| u.removed_at.is_none() && u.role == Role::Owner)
+            .count() as u64
+    }
+
     fn revoke_where(&mut self, at: u64, matches: impl Fn(&RefreshToken) -> bool) -> u64 {
         let mut count = 0;
         for token in self.refresh.values_mut() {
@@ -827,6 +904,75 @@ impl AuthStore for MemoryAuthStore {
             rows.revoke_where(at, |token| &token.user == id);
             Ok(())
         })
+    }
+
+    fn set_role_keeping_owner(&self, id: &UserId, role: Role) -> Result<(), GuardError> {
+        self.with(|rows| {
+            let Some(user) = rows.users.get(id).filter(|u| u.removed_at.is_none()) else {
+                return Ok(Err(GuardError::Unknown));
+            };
+            if user.role == Role::Owner && role != Role::Owner && rows.owners() < 2 {
+                return Ok(Err(GuardError::LastOwner));
+            }
+            if let Some(user) = rows.users.get_mut(id) {
+                user.role = role;
+            }
+            Ok(Ok(()))
+        })?
+    }
+
+    fn remove_user_keeping_owner(&self, id: &UserId, at: u64) -> Result<(), GuardError> {
+        self.with(|rows| {
+            let Some(user) = rows.users.get(id).filter(|u| u.removed_at.is_none()) else {
+                return Ok(Err(GuardError::Unknown));
+            };
+            if user.role == Role::Owner && rows.owners() < 2 {
+                return Ok(Err(GuardError::LastOwner));
+            }
+            if let Some(user) = rows.users.get_mut(id) {
+                user.removed_at = Some(at);
+            }
+            rows.revoke_where(at, |token| &token.user == id);
+            Ok(Ok(()))
+        })?
+    }
+
+    fn owners(&self) -> Result<u64, StoreError> {
+        self.with(|rows| Ok(rows.owners()))
+    }
+
+    fn unlink_identity(
+        &self,
+        provider: Provider,
+        subject: &str,
+        user: &UserId,
+    ) -> Result<(), UnlinkError> {
+        self.with(|rows| {
+            let key = (provider, subject.to_owned());
+            if rows.identities.get(&key).is_none_or(|i| &i.user != user) {
+                return Ok(Err(UnlinkError::Unknown));
+            }
+            let count = rows.identities.values().filter(|i| &i.user == user).count();
+            if count < 2 {
+                return Ok(Err(UnlinkError::LastIdentity));
+            }
+            rows.identities.remove(&key);
+            Ok(Ok(()))
+        })?
+    }
+
+    fn reset_bootstrap(&self, hash: &TokenHash, at: u64) -> Result<(), ResetError> {
+        self.with(|rows| {
+            if rows.owners() > 0 {
+                return Ok(Err(ResetError::OwnerExists));
+            }
+            rows.bootstrap = Some(Bootstrap {
+                code_hash: hash.clone(),
+                created_at: at,
+                consumed_at: None,
+            });
+            Ok(Ok(()))
+        })?
     }
 
     fn link_identity(&self, identity: &Identity) -> Result<(), StoreError> {

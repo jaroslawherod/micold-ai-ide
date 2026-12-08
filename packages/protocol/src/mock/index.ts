@@ -1,7 +1,7 @@
 // The mock orchestrator and auth service (FR-005), for dev, tests and the Playwright harness only.
 // The production export must never contain this module: the bundle check (scripts/client/
 // bundle-check.mjs) fails on the sentinel below.
-import { ApiError, createAuthSession, type Api, type AuthFailureReason, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type DaemonEnvAllowlist, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type HeldTokenEntry, type UpstreamEntry, type UpstreamAuth, type RegistryProjectEntry, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe, type DaemonCert, type EnrollmentToken } from "../api";
+import { ApiError, createAuthSession, type Api, type AuthFailureReason, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type DaemonEnvAllowlist, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type HeldTokenEntry, type UpstreamEntry, type UpstreamAuth, type RegistryProjectEntry, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe, type DaemonCert, type EnrollmentToken, type UserRole } from "../api";
 import { type LocationId, locationId as toLocationId, projectId as toProjectId, sessionId as toSessionId, type SessionId } from "../types";
 import type { AuthProvider, Change, CloneReason, ConnectionState, DaemonId, ProjectClone, ProjectId, Snapshot } from "../types";
 import { applyChanges } from "../order";
@@ -215,6 +215,11 @@ export function createMockApi(): { api: Api; control: MockControl } {
   let isOwner = true;
   let enrollSerial = 0;
   let enrollTokens: EnrollmentToken[] = [];
+  // The owner's user operations (#1733 M4): two fixture users and the signed-in owner's one identity; the rules are the orchestrator's.
+  let inviteSerial = 0;
+  const mockUsers = new Map<string, UserRole>([["owner", "owner"], ["u2", "viewer"]]);
+  const mockIdentities = new Set<string>(["github:1"]);
+  const ownersLeft = (without: string) => [...mockUsers].filter(([id, role]) => role === "owner" && id !== without).length;
   const daemonCerts = new Map<DaemonId, DaemonCert>(buildFixture().daemons.map((d) => [d.id, { state: "valid", expiresAt: MOCK_NOW + 86_400 }]));
   const planUsage = new Map<DaemonId, PlanUsage>();
   const startups = new Map<DaemonId, DaemonStartup>();
@@ -599,6 +604,35 @@ export function createMockApi(): { api: Api; control: MockControl } {
         if (!found) throw new ApiError("not_found");
         if (found.state !== "pending") throw new ApiError("refused", "not_pending");
         found.state = "revoked";
+      },
+      async createInvite(request) {
+        if (!isOwner) throw new ApiError("forbidden");
+        const ttl = request.ttlSeconds ?? 604_800;
+        if (ttl < 60 || ttl > 2_592_000) throw new ApiError("refused", "invalid_ttl");
+        if (request.email !== undefined && !request.email.includes("@")) throw new ApiError("refused", "invalid_email");
+        inviteSerial += 1;
+        return { token: `inv_mock${inviteSerial}`, expiresAt: MOCK_NOW + ttl };
+      },
+      async setUserRole(user, role) {
+        if (!isOwner) throw new ApiError("forbidden");
+        const current = mockUsers.get(user);
+        if (current === undefined) throw new ApiError("refused", "unknown_user");
+        if (current === "owner" && role !== "owner" && ownersLeft(user) === 0) throw new ApiError("refused", "last_owner");
+        mockUsers.set(user, role);
+      },
+      async removeUser(user) {
+        if (!isOwner) throw new ApiError("forbidden");
+        const current = mockUsers.get(user);
+        if (current === undefined) throw new ApiError("refused", "unknown_user");
+        if (current === "owner" && ownersLeft(user) === 0) throw new ApiError("refused", "last_owner");
+        mockUsers.delete(user);
+      },
+      async unlinkIdentity(provider, subject) {
+        if (!isOwner) throw new ApiError("forbidden");
+        const key = `${provider}:${subject}`;
+        if (!mockIdentities.has(key)) throw new ApiError("refused", "unknown_identity");
+        if (mockIdentities.size < 2) throw new ApiError("refused", "last_identity");
+        mockIdentities.delete(key);
       },
       async revokeDaemon(daemon) {
         if (!isOwner) throw new ApiError("forbidden");

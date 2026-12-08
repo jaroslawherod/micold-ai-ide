@@ -47,7 +47,7 @@ use super::transcript::TranscriptHandle;
 use super::view::ViewHandle;
 use micold_core::client_api::attach::prompt_images;
 use micold_core::client_api::messages::{GithubTokenRow, RegistryProject, UpstreamCredentialRow};
-use micold_core::orchestrator::Role;
+use micold_core::orchestrator::{Role, UserId};
 use micold_core::session::SessionId;
 
 use super::auth_http::{self, AuthHttp};
@@ -87,6 +87,9 @@ pub struct ApiOptions {
     pub authenticator: Option<Arc<dyn Authenticator>>,
     /// The `/auth/*` service on this listener (#1733); without one every `/auth/*` path is 404.
     pub auth_http: Option<Arc<AuthHttp>>,
+    /// The owner's user operations (#1733 M4); without them the four requests are refused
+    /// `unsupported`.
+    pub users: Option<Arc<super::user_ops::UserOps>>,
     /// How long a socket may take to send its first frame (FR-002), then it is closed 4408.
     pub auth_timeout: Duration,
     /// Where the orchestrator reads GitHub for the web client (#2126, FR-018):
@@ -104,6 +107,7 @@ impl Default for ApiOptions {
             backlog: BACKLOG,
             authenticator: None,
             auth_http: None,
+            users: None,
             auth_timeout: AUTH_TIMEOUT,
             github_api: super::github_api::base_url(),
         }
@@ -147,6 +151,8 @@ pub async fn serve(
             role: std::sync::Mutex::new(Role::Viewer),
             authenticator: Arc::clone(&authenticator),
             auth_timeout: options.auth_timeout,
+            users: options.users.clone(),
+            user: std::sync::Mutex::new(None),
         };
         let allow = Arc::clone(&allow);
         let handshake = options.handshake;
@@ -248,6 +254,9 @@ struct Connection {
     role: std::sync::Mutex<Role>,
     authenticator: Arc<dyn Authenticator>,
     auth_timeout: Duration,
+    users: Option<Arc<super::user_ops::UserOps>>,
+    /// Who this socket is, set once its first frame was accepted.
+    user: std::sync::Mutex<Option<UserId>>,
 }
 
 /// Why a connection ends.
@@ -415,6 +424,10 @@ impl Connection {
             .role
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = principal.role;
+        *self
+            .user
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(principal.user.clone());
         let hello = serde_json::json!({
             "type": "auth_ok",
             "user": {
@@ -707,6 +720,41 @@ impl Connection {
                 )
                 .await
                 .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::Ok
+            }
+            RequestBody::InviteCreate {
+                role,
+                email,
+                ttl_seconds,
+            } => {
+                let (users, actor) = self.user_ops(id)?;
+                users
+                    .invite(&actor, role, email, ttl_seconds)
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?
+            }
+            RequestBody::UserSetRole { user, role } => {
+                let (users, actor) = self.user_ops(id)?;
+                users
+                    .set_role(&actor, &user, role)
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::Ok
+            }
+            RequestBody::UserRemove { user } => {
+                let (users, actor) = self.user_ops(id)?;
+                users
+                    .remove(&actor, &user)
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::Ok
+            }
+            RequestBody::IdentityUnlink { provider, subject } => {
+                let (users, actor) = self.user_ops(id)?;
+                users
+                    .unlink(&actor, &provider, &subject)
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?;
                 ServerBody::Ok
             }
             RequestBody::RevokeDaemon { daemon_id, reason } => {
@@ -1592,6 +1640,33 @@ impl Connection {
                 "this orchestrator has no enrollment CA: start it with --enroll-listen",
             ))
         })
+    }
+
+    /// The user operations and who is asking, for request `id`: owner only (#1733, FR-012).
+    fn user_ops(
+        &self,
+        id: u64,
+    ) -> Result<(Arc<super::user_ops::UserOps>, UserId), Box<ServerMessage>> {
+        if !authz::may_manage_users(self.role()) {
+            return Err(Box::new(ServerMessage::error(
+                Some(id),
+                ErrorCode::Forbidden,
+                "only the orchestrator's owner manages users",
+            )));
+        }
+        let actor = self
+            .user
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        match (self.users.clone(), actor) {
+            (Some(users), Some(actor)) => Ok((users, actor)),
+            _ => Err(Box::new(ServerMessage::refused(
+                id,
+                "unsupported",
+                "this orchestrator has no user store",
+            ))),
+        }
     }
 
     /// Who the audit trail names for this connection's changes: its role, until sign-in names a
