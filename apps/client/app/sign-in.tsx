@@ -34,6 +34,8 @@ const FAILURE_MESSAGE = {
   rateLimited: "signin.rateLimited",
   expired: "signin.expired",
   removed: "signin.removed",
+  noLink: "signin.localNoLink",
+  linkUsed: "signin.localLinkUsed",
 } as const;
 
 export default function SignIn() {

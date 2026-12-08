@@ -13,6 +13,10 @@ const ROOT = resolve(__dirname, "../../../..");
 export interface Stack {
   dir: string;
   stop(opts: { removeDir: boolean }): Promise<void>;
+  /** What `local-stack.sh` has printed so far (stdout and stderr). */
+  output(): string;
+  /** The web client URL the stack printed for the person to open, with its sign-in link when it printed one (#2270). */
+  printedWebUrl(): string;
   /** The daemon's log as written so far. */
   daemonLog(): string;
   /** The `client attached to daemon` lines in the daemon's log, as `{ line, build }` in order. */
@@ -122,6 +126,12 @@ export async function startStack(dir = mkdtempSync(join(tmpdir(), "micold-e2e-st
   };
   return {
     dir,
+    output: () => out,
+    printedWebUrl() {
+      const url = /local-stack: web client\s+(http:\/\/\S+)/.exec(out)?.[1];
+      if (!url) throw new Error(`the stack printed no web client URL:\n${out}`);
+      return url;
+    },
     daemonLog,
     attaches: () =>
       daemonLog()

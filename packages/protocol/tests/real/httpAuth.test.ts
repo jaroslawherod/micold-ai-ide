@@ -76,6 +76,34 @@ describe("provider list", () => {
   });
 });
 
+describe("the local sign-in (#2270)", () => {
+  const empty: Reply = { status: 200, body: [] };
+  const local = (page: string, routes: Record<string, Reply>) => rig(page, { "GET /auth/providers": empty, ...routes });
+
+  it("redeems the link in the page URL, drops it from the URL and signs in", async () => {
+    const { auth, calls, replaced } = local(`${sign}?link=tok-1`, { "POST /auth/local": ISSUED });
+    expect(isAuthFailure(await auth.signIn("local"))).toBe(false);
+    expect(calls.find((c) => c.path === "/auth/local")?.body).toEqual({ token: "tok-1" });
+    expect(replaced).toEqual(["/sign-in"]);
+  });
+
+  it("says a presented link was used or expired when the orchestrator refuses it", async () => {
+    const { auth } = local(`${sign}?link=tok-1`, { "POST /auth/local": { status: 401, body: { error: "refused" } } });
+    expect(await auth.signIn("local")).toEqual({ failure: "linkUsed" });
+  });
+
+  it("says there is no link when the URL has none and there is no session to renew", async () => {
+    const { auth, calls } = local(sign, { "POST /auth/refresh": { status: 401, body: { error: "refused" } } });
+    expect(await auth.signIn("local")).toEqual({ failure: "noLink" });
+    expect(calls.some((c) => c.path === "/auth/local")).toBe(false);
+  });
+
+  it("signs in from the cookie of an earlier sign-in when the URL has no link", async () => {
+    const { auth } = local(sign, { "POST /auth/refresh": ISSUED });
+    expect(isAuthFailure(await auth.signIn("local"))).toBe(false);
+  });
+});
+
 describe("starting a sign-in", () => {
   it("sends the PKCE challenge and the redirect URI, keeps the verifier for the way back and goes to the provider", async () => {
     const { auth, calls, navigations, storage } = rig(`${sign}?returnTo=%2Fsessions%2Fs1`, {

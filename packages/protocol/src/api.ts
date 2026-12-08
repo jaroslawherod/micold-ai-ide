@@ -773,9 +773,11 @@ export interface AuthSession {
  * Why a sign-in ended without a session. `refused`, `cancelled` and `failed` are the provider's or the
  * connection's; the rest are the orchestrator's answers the page words on their own (#1733 M3, FR-022):
  * `uninvited` (a refusal with no invite presented), `invalidInvite` (a refusal with one), `rateLimited`,
- * `expired` (the code, state or session ran out) and `removed` (the user was removed).
+ * `expired` (the code, state or session ran out) and `removed` (the user was removed). The local sign-in
+ * (#2270) tells two refusals apart: `noLink` (the page URL carries no access link and there is no session
+ * to renew) and `linkUsed` (a link was presented and the orchestrator refused it: used or expired).
  */
-export type AuthFailureReason = "refused" | "cancelled" | "failed" | "uninvited" | "invalidInvite" | "rateLimited" | "expired" | "removed";
+export type AuthFailureReason = "refused" | "cancelled" | "failed" | "uninvited" | "invalidInvite" | "rateLimited" | "expired" | "removed" | "noLink" | "linkUsed";
 export interface AuthFailure {
   failure: AuthFailureReason;
   /** Which provider it was for, when a sign-in returned from one. */

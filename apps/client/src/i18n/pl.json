@@ -22,6 +22,8 @@
   "signin.rateLimited": "Zbyt wiele prób logowania. Odczekaj minutę i spróbuj ponownie.",
   "signin.expired": "Logowanie wygasło lub zostało już użyte. Spróbuj ponownie.",
   "signin.removed": "To konto zostało usunięte z tego Micold. Jeśli to pomyłka, poproś właściciela.",
+  "signin.localNoLink": "Brak linku logowania. Otwórz link logowania wypisany przez `mise run local-stack` albo uruchom `mise run local-stack-link`, aby dostać nowy.",
+  "signin.localLinkUsed": "Ten link logowania został już użyty lub wygasł. Uruchom `mise run local-stack-link`, aby dostać nowy, i otwórz go.",
   "signin.redirecting": "Przekierowanie do {provider}…",
   "signin.completing": "Kończenie logowania…",
   "signin.invalidInvite": "To zaproszenie nie działa dla {provider}: mogło wygasnąć, zostać już użyte lub dotyczyć innego konta. Poproś właściciela o nowe.",

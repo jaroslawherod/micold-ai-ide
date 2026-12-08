@@ -36,7 +36,12 @@ export async function signInLocal(tokens: TokenSession, env: AuthEnv): Promise<A
   const link = href === undefined ? undefined : withoutLink(href);
   if (link) env.replaceUrl(link.url); // A link is single use: drop it from the URL whatever the answer.
   const answer = link ? await tokens.post("/auth/local", { token: link.token }) : await tokens.post("/auth/refresh");
-  return typeof answer === "object" && "issued" in answer ? tokens.adopt(answer.issued, LOCAL_NAME) : { failure: "refused" };
+  if (typeof answer === "object" && "issued" in answer) return tokens.adopt(answer.issued, LOCAL_NAME);
+  // Say which way it went wrong (#2270): only a 401 is a verdict on the link (none to redeem, or one the
+  // orchestrator would not take); no answer, a server error or an Origin refusal is a failed sign-in.
+  if (typeof answer === "object" && answer.status === 401) return { failure: link ? "linkUsed" : "noLink" };
+  if (typeof answer === "object" && answer.status === 429) return { failure: "rateLimited" };
+  return { failure: "failed" };
 }
 
 export function createLocalAuth(options: LocalAuthOptions): AuthService {

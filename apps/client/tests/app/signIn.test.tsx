@@ -69,6 +69,19 @@ describe("sign-in page", () => {
     expect(sessionProbe.signedIn).toBe(true);
   });
 
+  it.each([
+    ["noLink", "No sign-in link. Open the sign-in link that `mise run local-stack` printed, or run `mise run local-stack-link` for a new one."],
+    ["linkUsed", "That sign-in link was already used or has expired. Run `mise run local-stack-link` for a new one and open it."],
+  ] as const)("tells the local sign-in's %s refusal what to do (#2270)", async (outcome, message) => {
+    const mock = createMockApi();
+    mock.control.setSignInOutcome(outcome);
+    await show(mock);
+    await fireEvent.press(screen.getByRole("button", { name: "Sign in with GitHub" }));
+    expect(screen.getByText(message)).toBeTruthy();
+    expect(screen.queryByText(/refused the sign-in/)).toBeNull();
+    expect(sessionProbe.signedIn).toBe(false);
+  });
+
   it("shows a cancellation", async () => {
     const mock = createMockApi();
     mock.control.setSignInOutcome("cancelled");

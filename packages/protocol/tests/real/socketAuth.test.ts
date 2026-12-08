@@ -175,29 +175,35 @@ describe("createLocalAuth", () => {
     expect(signedOut).toEqual([1]);
   });
 
-  it("is refused when the orchestrator refuses the link, and still drops it from the URL", async () => {
-    const { auth, replaced } = authSetup("http://127.0.0.1:8731/?link=used", [{ ok: false }]);
-    expect(await auth.signIn("local")).toEqual({ failure: "refused" });
+  it("is told the link was used or expired when the orchestrator refuses the link, and still drops it from the URL", async () => {
+    const { auth, replaced } = authSetup("http://127.0.0.1:8731/?link=used", [{ ok: false, status: 401 }]);
+    expect(await auth.signIn("local")).toEqual({ failure: "linkUsed" });
     expect(replaced).toEqual(["/"]);
     expect(auth.currentSession()).toBeNull();
   });
 
-  it("tries the refresh cookie when the page has no link, and is refused without one", async () => {
+  it("tries the refresh cookie when the page has no link, and is told there is no link without one", async () => {
     const withCookie = authSetup("http://127.0.0.1:8731/", [issued("access-2")]);
     const session = await withCookie.auth.signIn("local");
     expect(isAuthFailure(session)).toBe(false);
     expect(withCookie.calls[0]?.url).toBe("http://127.0.0.1:8730/auth/refresh");
     expect(withCookie.calls[0]?.init.credentials).toBe("include");
-    const without = authSetup("http://127.0.0.1:8731/", [{ ok: false }]);
-    expect(await without.auth.signIn("local")).toEqual({ failure: "refused" });
+    const without = authSetup("http://127.0.0.1:8731/", [{ ok: false, status: 401 }]);
+    expect(await without.auth.signIn("local")).toEqual({ failure: "noLink" });
     expect(await without.auth.signIn("github")).toEqual({ failure: "refused" });
   });
 
-  it("refuses a reply that is not an issued token, and a network failure", async () => {
-    const odd = authSetup("http://x/?link=a", [{ ok: true, json: { nope: 1 } }]);
-    expect(await odd.auth.signIn("local")).toEqual({ failure: "refused" });
+  it("reports a failed sign-in, not a spent link, for a reply that is not a token, a network or server failure, or an Origin refusal", async () => {
+    const odd = authSetup("http://x/?link=a", [{ ok: true, status: 200, json: { nope: 1 } }]);
+    expect(await odd.auth.signIn("local")).toEqual({ failure: "failed" });
     const down = authSetup("http://x/?link=a", []);
-    expect(await down.auth.signIn("local")).toEqual({ failure: "refused" });
+    expect(await down.auth.signIn("local")).toEqual({ failure: "failed" });
+    const unavailable = authSetup("http://x/", [{ ok: false, status: 503 }]);
+    expect(await unavailable.auth.signIn("local")).toEqual({ failure: "failed" });
+    const origin = authSetup("http://x/?link=a", [{ ok: false, status: 403 }]);
+    expect(await origin.auth.signIn("local")).toEqual({ failure: "failed" });
+    const limited = authSetup("http://x/?link=a", [{ ok: false, status: 429 }]);
+    expect(await limited.auth.signIn("local")).toEqual({ failure: "rateLimited" });
   });
 
   it("renews the token at 80% of its life and reports a session lost when the renewal is refused", async () => {
