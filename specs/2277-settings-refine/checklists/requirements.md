@@ -6,7 +6,7 @@
 - [x] Focused on user value; mandatory sections complete
 - [x] Requirements testable; success criteria measurable
 - [x] Edge cases and assumptions identified; scope bounded
-- [ ] No [NEEDS CLARIFICATION] markers remain (2 left, for the clarify unit)
+- [x] No [NEEDS CLARIFICATION] markers remain
 
 ## Notes
 

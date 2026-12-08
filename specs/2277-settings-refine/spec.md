@@ -115,6 +115,13 @@ For a project I list the MCP servers its sessions may use, each with a name, an 
 - A secret appears in no list response, log, audit entry, error text, screenshot of the page or browser storage.
 - Browser differences: Settings is tested in Chromium, Firefox and WebKit (the Playwright projects). All three give the same full-screen layout, the same Back/history behaviour (Back from Settings returns to the previous view, not out of the app), and a section index that stays visible (sticky) while the page scrolls and jumps to a section. WebKit's stricter storage (partitioned or cleared local storage, no persistent cookies in private contexts) must not change behaviour, and the token-leak check (no secret in browser storage, cookies or page text) runs in all three.
 
+## Clarifications
+
+### Session 2026-12-08
+
+- Q: Deleting a forgotten project's entry that still holds MCP tokens: delete them too or keep them? → A: Delete them with the entry, after a confirmation naming them. _(provisional recommended answer, pending jaro)_
+- Q: Does the per-project default prompt replace or append to the daemon-wide default? → A: Replace. _(decided by user)_
+
 ## Requirements *(mandatory)*
 
 ### Functional Requirements
@@ -190,5 +197,5 @@ For a project I list the MCP servers its sessions may use, each with a name, an 
 - The MCP server list and upstream credentials reuse #2175's relay, header-style credentials and the HTTP-only transport; OAuth flows stay out of scope.
 - Existing tokens (GitHub, upstream) keep their sections; this feature re-frames them as cards, adds no new kind of token.
 - Out of scope: per-user (not per-project) prompts, stdio MCP servers, importing MCP configuration files, reordering projects.
-- [NEEDS CLARIFICATION: When a user deletes a forgotten project's entry that still holds MCP tokens, should the tokens be deleted with it (assumed: yes, after a confirmation that names them), or kept in the shared upstream store?]
-- [NEEDS CLARIFICATION: Does the per-project default prompt replace the daemon-wide default for new sessions (assumed: replace), or is it appended to it?]
+- Deleting a forgotten project's registry entry also deletes the MCP tokens held for it, after a confirmation that names them (provisional recommended answer, pending the owner's confirmation).
+- A project's default prompt replaces the daemon-wide default for that project's new sessions; it is not appended.

@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2277
 - **Worktree branch**: claude/project-thread-dshhmq
 - **Started**: 2026-12-08
-- **Phase**: spec
-- **Next step**: round-2 spec review (orchestrator, sonnet), then clarify unit (2 NEEDS CLARIFICATION markers in spec.md)
+- **Phase**: clarify
+- **Next step**: plan unit
 
 ## Pull requests
 
@@ -29,13 +29,15 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | # | Phase | Question | Answer | By | Evidence |
 |---|---|---|---|---|---|
-| D1 | clarify | … | … | agent-resolved / user | <path#section, or "AskUserQuestion YYYY-MM-DD"> |
+| D1 | clarify | Delete MCP tokens with a forgotten project's entry? | Yes, after a confirmation naming them | provisional recommended, pending jaro | spec.md#Clarifications |
+| D2 | clarify | Per-project default prompt replaces or appends? | Replaces the daemon-wide default | user | spec.md#Clarifications |
 
 ## Review rounds
 
 | Review | Round | Scope | Head | Snapshot | Verdict |
 |---|---|---|---|---|---|
 | Spec review | 1 | spec.md | (uncommitted at review) | 0cc36daead0ff96f92192905604b47664598a884:9d36b2f19521568490ff5ff283c4c9bfea48da0d | CHANGES (run in orchestrator): F1 MAJOR browser-differences edge case, fixed; F2 MINOR SC-004 checkable, fixed; F3 MINOR story 5 last milestone, fixed. Prose-only fixes except F1 (adds test-scope claim): orchestrator runs round 2 |
+| Spec review | 2 | spec.md | 66b105428 | 996c3711822a89cf7602c8d8ca7b2733c0ab28de:66b1054288a8eaadda665577865c454a4ca7428d | CLEAN (orchestrator, sonnet) |
 
 ## Declined review findings
 
