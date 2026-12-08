@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/1952_triage-claude-credentials
 - **Started**: 2026-12-08
 - **Phase**: spec
-- **Next step**: clarify unit: resolve the 2 [NEEDS CLARIFICATION] markers in spec.md
+- **Next step**: plan unit (clarify done: 2 markers resolved, agent-resolved)
 
 ## Pull requests
 
