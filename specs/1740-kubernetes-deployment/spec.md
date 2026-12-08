@@ -40,7 +40,7 @@ An operator sets a host name and gets the web UI and API through a Gateway API `
 
 1. **Given** `gateway.enabled` and a host, **When** the chart renders, **Then** an `HTTPRoute` sends the host's web paths to the web Service and the API paths to the orchestrator API Service, and the ops port is in no route.
 2. **Given** `ingress.enabled` instead, **When** the chart renders, **Then** an equivalent classic `Ingress` exists, and not both unless both are asked for.
-3. **Given** defaults, **When** the chart renders, **Then** a Service of type `LoadBalancer` exposes the link port 8443 (type, annotations and `loadBalancerClass` are values); a separate Service exposes API port 8080 only when `orchestrator.api.enabled`, `bindAll` and an auth provider are set.
+3. **Given** `link.enabled`, **When** the chart renders, **Then** a Service of type `LoadBalancer` (the default type) exposes the link port 8443 (type, annotations and `loadBalancerClass` are values), and nothing is rendered for it under the defaults; a separate Service exposes API port 8080 only when `orchestrator.api.enabled`, `bindAll` and an auth provider are set.
 4. **Given** `link.tlsRoute.enabled`, **When** the chart renders, **Then** a `TLSRoute` passes the link's TLS through to the link Service instead of using the LoadBalancer.
 5. **Given** `certManager.enabled` and an issuer reference, **When** the chart renders, **Then** a `Certificate` for the host is created and the gateway or ingress references its Secret.
 
@@ -129,12 +129,12 @@ An operator finds an in-cluster daemon StatefulSet example, a compose example wi
 
 - **FR-001**: The release workflow MUST build, push and cosign-sign the orchestrator image (distroless, non-root, read-only root) and the web image, both for amd64 and arm64, tagged with the release version, and MUST NOT publish the release when either fails.
 - **FR-002**: The chart's `appVersion` MUST equal the release version at each release.
-- **FR-003**: The chart MUST render a Service for link port 8443, `LoadBalancer` by default, and (under FR-016) a Service for API port 8080, with type, annotations and class settable.
+- **FR-003**: The chart MUST render, when `link.enabled`, a Service for link port 8443, of type `LoadBalancer` unless set otherwise, and (under FR-016) a Service for API port 8080, with type, annotations and class settable.
 - **FR-004**: The chart MUST render a Gateway API `HTTPRoute` for web and API on a configured host (under FR-016), and a classic `Ingress` as an alternative; neither routes the ops port.
 - **FR-005**: The chart MUST optionally render a `TLSRoute` passing the link through, and a cert-manager `Certificate`.
 - **FR-006**: The chart MUST optionally render NetworkPolicies allowing egress to the database, DNS and 443 outside cluster CIDRs only, and ingress as in User Story 4.
 - **FR-007**: The chart MUST optionally render a `ServiceMonitor` and a CloudNativePG `Cluster` whose generated Secret feeds the database URL.
-- **FR-008**: OAuth client secrets, the signing key set and the CA key MUST be mounted as read-only files from referenced Secrets; the bootstrap code MUST come from a referenced Secret or be generated once and kept.
+- **FR-008**: OAuth client secrets, the signing key set MUST be mounted as read-only files from referenced Secrets, and the CA key MUST be mounted read-only from a referenced Secret into an init container that copies it into the 0700 CA directory of the data volume (the orchestrator must rewrite files beside it); the bootstrap code MUST come from a referenced Secret or be generated once and kept.
 - **FR-009**: On the production path (`database.existingSecret` or CloudNativePG, secrets by reference), no secret value MUST appear in `helm get values`, rendered manifests, environment variables or logs, apart from the bootstrap code's one-time notice. The chart-owned Postgres and `postgres.password` are CI and demo only and excluded.
 - **FR-010**: A change to the ConfigMap MUST restart the orchestrator pod (checksum annotation); this is verified and tested.
 - **FR-011**: On SIGTERM the orchestrator MUST stop accepting, tell links and clients to reconnect, finish in-flight writes and exit within the grace period (FR-038); the chart sets a grace period that covers it.
@@ -158,7 +158,7 @@ An operator finds an in-cluster daemon StatefulSet example, a compose example wi
 - **SC-003**: `helm lint` and kubeconform pass for every values file in `deploy/helm/micold/ci/`.
 - **SC-004**: A scan of `helm get values`, container environment and pod logs after the install finds none of the test secrets' values.
 - **SC-005**: `cosign verify` succeeds for both images of a release, and both pull on amd64 and arm64.
-- **SC-006**: Every new chart template renders nothing, and changes no existing resource, under the default values apart from the link Service, the ConfigMap checksum annotation and the secret-file mounts (which appear only when a Secret is referenced); pod behaviour is otherwise unchanged.
+- **SC-006**: Every new chart template renders nothing, and changes no existing resource, under the default values apart from the ConfigMap checksum annotation (and the link Service and secret-file mounts, which appear only when `link.enabled` or a Secret is referenced); pod behaviour is otherwise unchanged.
 
 ## Out of Scope
 
