@@ -15,6 +15,7 @@
 | `apps/client/e2e/stack/fixtures.ts` and `apps/client/e2e/stack/changes.spec.ts`, `apps/client/e2e/stack/enrollment.spec.ts`, `apps/client/e2e/stack/idle.spec.ts`, `apps/client/e2e/stack/projects.spec.ts`, `apps/client/e2e/stack/setup.spec.ts`, `apps/client/e2e/stack/stack.spec.ts`, `apps/client/e2e/stack/structured-default.spec.ts`, `apps/client/e2e/stack/structured.spec.ts`, `apps/client/e2e/stack/terminal.spec.ts` | A session restored from the refresh cookie means a reload or a second tab of the same browser context is signed in already, so the local sign-in button is not offered again: a shared `chooseLocalSignIn` in `fixtures.ts` clicks it only when it is there. Found by running the whole Chromium stack suite: four specs failed without it. |
 | `apps/client/tests/app/signIn.test.tsx`, `apps/client/tests/auth/AuthGate.test.tsx`, `apps/client/tests/i18n/catalog.test.ts`, `packages/protocol/tests/mock.test.ts`, `packages/protocol/tests/real/httpAuth.test.ts` | T030's jest tests, by directory. |
 | `docs/development/client.md` | The stack e2e's new environment (identity provider port, daemon feature). |
+| `crates/micold-daemon/src/orchestrator/auth_http.rs`, `crates/micold-daemon/src/orchestrator/mod.rs`, `docs/development/auth.md` | D-M3-webkit-cookie: a daemon built with `auth-test-control` and `MICOLD_AUTH_TEST_CONTROL` set also drops `Secure` for plain http on loopback (`with_plain_loopback_cookie`), so the web e2e stack keeps its session in WebKit. Recorded at close. |
 
 ## Decisions made in the unit
 

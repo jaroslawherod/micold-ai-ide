@@ -98,12 +98,14 @@ async fn a_role_change_applies_to_the_next_message_with_no_reconnect() {
     let request =
         |id: u64| json!({"id": id, "type": "create_enrollment_token", "ttl_seconds": 600});
     let before = ws.ask(request(1)).await;
-    assert_ne!(before["code"], "forbidden", "{before}");
+    // The rig has no enrollment CA: past the role gate the answer is this refusal.
+    assert_eq!(before["reason"], "unsupported", "{before}");
     auth.set_role(Role::Viewer);
     let after = ws.ask(request(2)).await;
     assert_eq!(after["code"], "forbidden", "{after}");
     auth.set_role(Role::Owner);
-    assert_ne!(ws.ask(request(3)).await["code"], "forbidden");
+    let restored = ws.ask(request(3)).await;
+    assert_eq!(restored["reason"], "unsupported", "{restored}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -143,11 +145,10 @@ async fn a_renewal_frame_keeps_an_open_socket_past_its_old_expiry() {
     auth.expire_at(u64::MAX);
     ws.send(json!({"type": "auth", "token": "test"})).await;
     tokio::time::sleep(Duration::from_secs(3)).await;
-    assert_ne!(
-        ws.ask(json!({"id": 9, "type": "create_enrollment_token", "ttl_seconds": 600}))
-            .await["code"],
-        "forbidden"
-    );
+    let renewed = ws
+        .ask(json!({"id": 9, "type": "create_enrollment_token", "ttl_seconds": 600}))
+        .await;
+    assert_eq!(renewed["reason"], "unsupported", "{renewed}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

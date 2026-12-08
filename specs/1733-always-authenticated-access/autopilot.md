@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1733
 - **Worktree branch**: claude/project-thread-8c4m5l
 - **Started**: 2026-12-07
-- **Phase**: M4 implemented, PR open (draft)
-- **Next step**: CI and merge of the M4 PR, then the close unit (quickstart, user-guide pass, T035 visual pass)
+- **Phase**: done
+- **Next step**: handoff
 
 ## Pull requests
 
@@ -21,7 +21,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2265 | M1 | merged | 26d0780f8 |
 | #2267 | M2 | merged | d36a0c85b |
 | #2268 | M3 | merged | 9354fce31 |
-| #2269 | M4 | open | – |
+| #2269 | M4 | merged | 90d02cb8f |
+| close | Close | draft | – |
 
 ## Milestones
 
@@ -30,7 +31,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M1 | T001–T018, T046–T048a | full | sockets need a token; local access link; refresh | #2265 | merged 26d0780f8 |
 | M2 | T019–T028, T048b, T049 | full | provider sign-in, invites, bootstrap | #2267 | merged d36a0c85b |
 | M3 | T029–T035 | full | web client sign-in | #2268 | merged 9354fce31 |
-| M4 | T036–T045 | full | operations, config check, secret scan | #2269 | PR open |
+| M4 | T036–T045 | full | operations, config check, secret scan | #2269 | merged 90d02cb8f |
 
 ## Decisions
 
@@ -79,5 +80,13 @@ None.
 
 ## Follow-ups not done
 
-None yet.
+- **T050 (blocking in tdd/verification.md, verdict FAIL)**: no per-behaviour red phase is recorded for M1, M2, M4 (history squashed, tests written with code). Six mutants were caught at close; the rest cannot be reconstructed. Accepted, not redone.
+- **T053**: confirm the CI kind job counts `cluster_or_skip` skips as failures (the suite passes vacuously without a cluster). CI's kind job was green, but whether the cases ran was not read from the log.
+- **T056**: fixed sleeps at `ws_auth.rs:145` and `crates/micold-e2e/tests/auth/ops.rs:407,410`. **T057**: split eager tests (`ws_users.rs:204-231`, `ws_auth.rs:220-247`), cookie-header `http_post`, listener-level foreign-Origin `/auth/refresh` case.
+- **Postgres guard deadlock risk**: two mutual demotions on PostgreSQL can deadlock and surface as a store failure (not as zero owners); only the SQLite and memory cases ran 20 rounds. The `--ignored` Postgres store cases never ran in the cloud.
+- **Unverified kind cases**: the non-loopback bind-rule release (pod never Ready, log names the key) and the `kubectl exec` / port-forward local-link path were not run locally; they ran only in CI's kind job (green on `1b15047ad`).
+- **identity_unlink owner-only**: the plan makes it owner-only; a non-owner could also manage their own identities. A #1734 decision.
+- **Visual pass (T035)**: only the sign-in buttons were checked (see quickstart); refusal-message layout not checked.
+- **M3 handover nits**: `needless_return` under `auth-test-control` fixed in M4; link spent before the refresh row is stored (declined nit); unbounded first frame (pre-existing); firefox/webkit stack runs were not run locally (CI ran them).
+- **M4 CI**: the kind test `ops::no_secret...` failed on the `invite_create` success reply (returns the token by design); fixed in `1b15047ad` by scanning only replies after the refusals began. `mutants on the diff` was cancelled on the M4 head.
 | Tasks | 1 | tasks.md milestones | c1c16c795 | 8f8e2bc7f5efe1c30122d0f2df704b02490902ca:c1c16c7955c557709dc02143864e4d4f644ff56e | CHANGES (opus, run by orchestrator): F1-F6 MAJOR (test-first order, browser token and CORS, invite seeding before M4, fresh-store conflict, non-loopback e2e vs bind rule, FR-018 refusals untested), F7-F8 MINOR. All fixed in tasks unit part 2 (new T046-T049); round 2 pending |

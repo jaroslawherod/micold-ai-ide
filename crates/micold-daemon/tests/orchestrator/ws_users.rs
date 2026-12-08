@@ -224,7 +224,10 @@ async fn an_invite_made_over_the_socket_is_redeemed_through_the_provider() {
     let text = invite.clone();
     let landed =
         off(move || again.sign_in("github", Some(&text), &[("id", "5151"), ("login", "bo")])).await;
-    assert!(matches!(landed, Landed::Error(_)), "{landed:?}");
+    assert!(
+        matches!(&landed, Landed::Error(e) if e == "refused"),
+        "{landed:?}"
+    );
     assert!(rig.audit_actions().contains(&"invite_create".to_owned()));
     let rows = format!("{:?}", rig.audit.recent(1000, None).unwrap());
     assert!(!rows.contains(&invite), "{rows}");

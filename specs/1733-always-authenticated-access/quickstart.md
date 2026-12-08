@@ -12,3 +12,5 @@ Verification per milestone: `scripts/e2e-kind.sh` suite `auth` (M1, M2, M4); `mi
 2. Check the provider buttons, then trigger each refusal (`uninvited`, `rateLimited`, `expired`, `removed`, `invalidInvite`) via the fake IdP controls and confirm the translated text, en and pl, fits the card without changing its geometry.
 
 Status (M3): the visual pass above is left to the close unit; M3's Playwright run (`signin.spec.ts`) checks the messages' text, not their layout, and the sign-in card's geometry is unchanged.
+
+Status (close, 2026-12-08): partly done. The mock-mode web export (`web:export:mock`, Playwright with system Chrome) shows the sign-in screen with both provider buttons, centred and legible at 1280 and 390 px wide. The refusal messages (`uninvited`, `rateLimited`, `expired`, `removed`, `invalidInvite`) were not triggered: they need the fake-IdP stack (`mise run client-e2e-stack`), which cannot run here, so their layout is not checked.

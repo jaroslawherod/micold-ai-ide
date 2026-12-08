@@ -93,3 +93,9 @@ a user removed meanwhile, last identity, the reset matrix, audit without token o
 `--lib orchestrator::auth_check` (4), `-p micold-e2e --lib secret_scan` (3), `jest` 170 suites 1411
 tests (`tests/real/users.test.ts`: wire names, refusals, the mock's rules), `tsc` and clippy clean.
 The e2e of T036 compiles (`cargo test -p micold-e2e --test auth --no-run`).
+
+## Close (2026-12-08)
+
+- Run evidence (T052): CI on the M4 head `1b15047ad` was green for build + test, fmt + clippy, `orchestrator end to end on kind` (suite `auth`, T008/T019/T036/T048a/T048b/T044), `local stack on kind`, `web client e2e on the real stack` (`signin.spec.ts`, T029), `web client` (jest, tsc) and the sandbox and sshd jobs. `mutants on the diff` was cancelled. The kind job does not run in the cloud; this is its only run.
+- Mutants (T050, partial): six deliberate mutants (token expiry, invite email rule, last owner in memory and SQL, flow expiry, refresh Origin check) were caught by the named tests and restored (tdd-verify at close). No per-behaviour red was recorded for the rest: history is squashed and tests were written with the code (see above).
+- T054, T055: `ws_auth.rs` and `ws_users.rs` now assert the exact reply (`reason: unsupported` past the role gate; `refused` for a reused invite) instead of "not forbidden" / any error.
