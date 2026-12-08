@@ -47,7 +47,7 @@ Chromium, Firefox and WebKit.
 
 - [ ] T006 [P] [US1] Unit tests in `crates/micold-daemon/src/orchestrator/web.rs` (new module, tests first): a file under the web dir is served with its content type; `..`, percent-encoded `..` and absolute paths cannot leave the web dir; an unknown client route (`/projects/x`) gets `index.html`; a path under `/api/` or `/auth/` is never served from disk (404 for an unknown API path); `HEAD` sends headers without a body; any other method returns 405; every reply carries `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer` (FR-004, FR-007)
 - [ ] T007 [P] [US1] Integration tests in new `crates/micold-daemon/tests/orchestrator/local_mode.rs` (add `mod local_mode;` to `main.rs`), against an orchestrator started with `--serve-web --web-dir <temp dir with index.html>`: `GET /` and a deep link return `index.html`; `/api/ws` with `Origin: http://<addr>` passes the origin check and with a foreign origin is refused, with no `--allow-origin` (FR-005); an unauthenticated `/api/ws` is refused before any data (FR-014); a taken port makes start-up exit non-zero naming the address
-- [ ] T008 [P] [US1] Integration tests in `crates/micold-daemon/tests/orchestrator/local_mode.rs` for start-up output (FR-008): stdout on a pty prints exactly one line containing `http://<addr>/?link=<token>` and one `local_links` row exists; stdout on a pipe prints exactly `local mode ready on http://<addr>; run "micold-daemon orchestrator local link" for a sign-in link` and creates no link; after a restart the link printed before the stop is refused (FR-010); the link token appears in no log line (FR-009)
+- [ ] T008 [US1] Integration tests in `crates/micold-daemon/tests/orchestrator/local_mode.rs` (after T007, same file) for start-up output (FR-008): stdout on a pty prints exactly one line containing `http://<addr>/?link=<token>` and one `local_links` row exists; stdout on a pipe prints exactly `local mode ready on http://<addr>; run "micold-daemon orchestrator local link" for a sign-in link` and creates no link; after a restart the link printed before the stop is refused (FR-010); the link token appears in no log line (FR-009)
 - [ ] T009 [P] [US1] Unit tests (red) in `packages/protocol/tests/localMode.test.ts`: with `EXPO_PUBLIC_ORCHESTRATOR_URL` unset the web build derives the API URL (`ws(s)://<host>/api/ws`) and auth URL (`<origin>/auth`) from `window.location`; with it set the configured URL wins (R5)
 - [ ] T010 [P] [US1] Playwright stack e2e `apps/client/e2e/stack/local-mode.spec.ts` on Chromium, Firefox and WebKit, with a `--serve-web` start of the orchestrator in `scripts/local-stack.sh` (or `apps/client/e2e/stack/stackProcess.ts`) on a port of its own: open a fresh link per engine, the home view loads, no `link=` in the address bar, reload keeps the session, every request goes to the orchestrator's origin (US1 scenarios 2-4, SC-005); runs in `mise run client-e2e-stack`; written now and run red until T013
 
@@ -105,8 +105,8 @@ step 3.
 ### Implementation for User Story 3
 
 - [ ] T028 [US3] Core: `FirstFrame::LocalControl(LocalControl::Link | LocalControl::Reset)` and `LocalControlReply::{Link { url }, Reset { revoked }, Refused { reason: NotLocalMode | PeerUid }}` in `crates/micold-core/src/orchestrator/announce.rs`; `users.sessions_valid_after` set/read on `AuthStore` (`auth.rs`, `db/auth.rs`); `TokenAuthenticator::authenticate` in `crates/micold-daemon/src/orchestrator/authn.rs` refuses a token with `iat` at or before it
-- [ ] T029 [US3] Daemon: in `crates/micold-daemon/src/orchestrator/mod.rs` read the peer uid at accept (`peer_cred`) and pass it to `link::serve_connection`; in `crates/micold-daemon/src/orchestrator/link.rs` dispatch `LocalControl` to a `LocalAccess` handle (defined in `local.rs`, held in `Shared`): `Link` discards pending links then issues one (audit `local_link_create {source: command}`), `Reset` revokes every owner refresh family, sets `sessions_valid_after` and closes the owner's sockets (`AuthEvent::Removed` path), audit `local_reset {revoked}`; T025 and T026 green
-- [ ] T030 [US3] CLI in `crates/micold-daemon/src/orchestrator/local.rs`: `orchestrator local link|reset|install-unit|remove-unit` per contracts/local-mode.md (exit codes as listed), wired into the orchestrator subcommand parser; T027 green
+- [ ] T029 [US3] Daemon: in `crates/micold-daemon/src/orchestrator/mod.rs` read the peer uid at accept (`peer_cred`) and pass it to `link::serve_connection`; in `crates/micold-daemon/src/orchestrator/link.rs` dispatch `LocalControl` to a `LocalAccess` handle (defined in `local.rs`, held in `Shared`): `Link` discards pending links then issues one (audit `local_link_create {source: command}`), `Reset` revokes every owner refresh family, sets `sessions_valid_after` and closes the owner's sockets (`AuthEvent::Removed` path), audit `local_reset {revoked}`; T026 and the control-frame and `PeerUid` parts of T025 green
+- [ ] T030 [US3] CLI in `crates/micold-daemon/src/orchestrator/local.rs`: `orchestrator local link|reset|install-unit|remove-unit` per contracts/local-mode.md (exit codes as listed), wired into the orchestrator subcommand parser; T027 and the CLI parts of T025 (stdout, exit 1) green
 - [ ] T031 [US3] `docs/daemon.md` packaging statement (FR-019): installing Micold leaves no service-manager artefact; the orchestrator's local-mode unit exists only after `local install-unit`; the app stays the only starter of the session daemon
 - [ ] T032 [US3] `docs/user-guide/local-mode.md`: getting a new link, resetting access, installing and removing the unit, the journal line (FR-020, rest)
 
@@ -130,12 +130,12 @@ step 3.
 ## Parallel Opportunities
 
 - T002 and T004 (store tests, config tests).
-- US1: T006-T010. US2: T015-T019. US3: T025-T027.
+- US1: T006, T007 (then T008), T009, T010. US2: T015-T019. US3: T025-T027.
 
 ## Parallel Example: User Story 1
 
 ```text
-T006 web.rs unit tests | T007 local_mode.rs serving tests | T008 local_mode.rs start-up tests | T009 protocol URL tests | T010 local-mode e2e
+T006 web.rs unit tests | T007 then T008 local_mode.rs | T009 protocol URL tests | T010 local-mode e2e
 ```
 
 ## Implementation Strategy
@@ -153,7 +153,7 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 - **Tasks**: T001–T014
 - **Deliverable**: `micold-daemon orchestrator --serve-web` serves the web client on `127.0.0.1:8737`, prints one link on a terminal (the ready line otherwise), and the link signs a browser in as the owner on Chromium, Firefox and WebKit.
 - **Satisfies**: US1 acceptance scenarios 1–4; US2 scenario 5; FR-001–FR-008, FR-009 (start-up output), FR-010 (restart), FR-012, FR-014, FR-016 (link create), FR-020 (start); SC-001, SC-005
-- **Verify**: `scripts/build-lock.sh cargo test -p micold-daemon --test orchestrator local_mode`; `mise run client-e2e-stack` (local-mode spec); quickstart steps 1, 2, 7
+- **Verify**: `scripts/build-lock.sh cargo test -p micold-daemon --test orchestrator -- local_mode store_suite`; `scripts/build-lock.sh cargo test -p micold-daemon --lib orchestrator::`; `pnpm --filter @micold/client test --selectProjects protocol`; `mise run client-e2e-stack` (local-mode spec); quickstart steps 1, 2, 7
 - **Depends on**: —
 - **Tier**: full
 
@@ -162,7 +162,7 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 - **Tasks**: T015–T024
 - **Deliverable**: a server on another loopback port replaying the browser's cookies gets 401, spent/expired/superseded links show one "not valid" page, and refusals are audited by reason and coalesced per minute.
 - **Satisfies**: US2 acceptance scenarios 1–4; FR-009, FR-010 (refusals), FR-013, FR-014, FR-016 (refusals), FR-017, FR-020 (why a link); SC-002, SC-003, SC-004
-- **Verify**: `scripts/build-lock.sh cargo test -p micold-daemon --test orchestrator local_mode`; `scripts/build-lock.sh cargo test -p micold-core signin`; `mise run client-e2e-stack`; quickstart step 3
+- **Verify**: `scripts/build-lock.sh cargo test -p micold-daemon --test orchestrator -- local_mode`; `scripts/build-lock.sh cargo test -p micold-daemon --lib orchestrator::`; `scripts/build-lock.sh cargo test -p micold-core signin`; `pnpm --filter @micold/client test --selectProjects protocol`; `mise run client-e2e-stack`; quickstart step 3
 - **Depends on**: M1
 - **Tier**: full
 
@@ -171,7 +171,7 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 - **Tasks**: T025–T032
 - **Deliverable**: `orchestrator local link` issues a fresh link from the running orchestrator, `local reset` signs every browser out within 5 s, and `local install-unit`/`remove-unit` manage the systemd user unit.
 - **Satisfies**: US3 acceptance scenarios 1–6; FR-011, FR-015, FR-016 (link command, reset), FR-018, FR-019, FR-020 (rest); SC-006, SC-007
-- **Verify**: `scripts/build-lock.sh cargo test -p micold-daemon --test orchestrator local_mode ws_auth`; `scripts/build-lock.sh cargo test -p micold-daemon local::`; quickstart steps 4–6
+- **Verify**: `scripts/build-lock.sh cargo test -p micold-daemon --test orchestrator -- local_mode ws_auth`; `scripts/build-lock.sh cargo test -p micold-daemon --lib orchestrator::local`; `scripts/build-lock.sh cargo test -p micold-core announce`; quickstart steps 4–6
 - **Depends on**: M1, M2
 - **Tier**: full
 
