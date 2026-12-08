@@ -21,6 +21,20 @@ sessions") and viewer ("read only"). The web client's lifecycle screens are ship
 and already show the orchestrator's "not permitted" refusal as a message; this feature changes only
 what the orchestrator allows and records.
 
+## Clarifications
+
+### Session 2026-12-08
+
+- Q: A worktree creation's client disconnects before the daemon answers (today the socket's
+  in-flight create task is dropped with it); is the command still audited? → A: Yes, exactly one
+  entry: the outcome is awaited and audited even after the client has gone; if the orchestrator can
+  no longer learn it, the entry says "failed". _(agent-resolved: specs/1738-lifecycle-authz-audit/spec.md#SC-003, crates/micold-daemon/src/orchestrator/ws.rs#CreateWorktree)_
+- Q: What target does a failed or refused start-session name, when no session exists? → A: The
+  daemon and the requested location (project or worktree); the session id is added only when one
+  was started. _(agent-resolved: specs/1738-lifecycle-authz-audit/spec.md#FR-005)_
+- Q: May an operator stop a session another user started? → A: Yes; the role model has no
+  per-user ownership of sessions, operator covers "daemons and sessions". _(agent-resolved: specs/orchestrator/spec.md#FR-019)_
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - A viewer cannot change worktrees or sessions (Priority: P1)
@@ -96,7 +110,9 @@ the outcome. As a viewer, try one; the log holds one entry with the outcome "ref
   client as it would have been, and the failed write is logged by the orchestrator; a lifecycle
   command is never undone or refused because its audit entry could not be stored.
 - A worktree creation runs for minutes (setup): its audit entry is written when the outcome is
-  known, not when the request arrives.
+  known, not when the request arrives. If the client disconnects first, the entry is still written
+  once the outcome is known, or with the outcome "failed" when the orchestrator can no longer learn
+  it.
 - Order of checks: the role rule comes first, then the existing daemon-visibility rule. A viewer
   learns nothing about a daemon (offline, invisible) beyond "not permitted".
 - A lifecycle command from an operator addressed to a daemon they may not see is refused as today
@@ -126,7 +142,8 @@ the outcome. As a viewer, try one; the log holds one entry with the outcome "ref
   is told only "not permitted".
 - **FR-005**: Each create-worktree, start-session, restart-task and stop-session MUST append exactly
   one audit entry naming the actor, the action, the target (daemon plus the worktree's project and
-  branch, the session, or the task) and the outcome: ok, refused (by role, by daemon visibility, or
+  branch, the session — or, when none was started, the requested project or worktree — or the
+  task) and the outcome: ok, refused (by role, by daemon visibility, or
   busy) or failed (the daemon or the relay failed it).
 - **FR-006**: An audit entry MUST NOT contain a session's initial prompt or any other text the user
   typed.
