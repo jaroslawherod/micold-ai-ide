@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/1951_triage-local-mode
 - **Started**: 2026-12-07
 - **Phase**: plan
-- **Next step**: plan review round 1 in progress.
+- **Next step**: tasks unit.
 
 ## Pull requests
 
@@ -32,8 +32,6 @@ finds this file by its **Worktree branch** line. Keep it true.
 | D3 | plan | #1733 merged: what does #1951 still build? | Reuse #1733's link create/redeem (10-min TTL), `/auth/local`, loopback cookie rule, WS auth, client `?link=` redemption. #1951 adds --serve-web/bind/default port, same-origin static serving, link at start (TTY) + `local link`/`reset` over the Unix socket, supersede/restart discard of pending links, per-origin refresh binding (FR-013), unit install, strings. Spec FR-010 aligned to 10 min. | agent-resolved | research.md#R1; crates/micold-core/src/orchestrator/signin.rs LOCAL_LINK_TTL_SECS |
 
 ## Review rounds
-
-- plan R1 (opus): snapshot a144f545a06c939cfef390dcd5efafd70168b053:1c8e42b9c00b51979cd25f0abe01cfaababc7993
 
 | Review | Round | Scope | Head | Snapshot | Verdict |
 | --- | --- | --- | --- | --- | --- |

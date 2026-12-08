@@ -125,7 +125,7 @@ orchestrator modules; everything else is an extension of #1733's code paths, not
    `/auth/refresh` and `/auth/logout` for a bound family require header `X-Micold-Binding`; in
    local mode an unbound family is refused too. Provider families outside local mode are unaffected.
 4. `users.sessions_valid_after` (R2): set by `local reset`; `TokenAuthenticator::authenticate`
-   refuses an access token whose `iat` precedes it.
+   refuses an access token whose `iat` (already issued, `token.rs`) is at or before it.
 5. `FirstFrame::LocalControl` in `micold_core` `announce.rs`; the accept loop in `mod.rs` passes
    the peer uid into `link::serve_connection`; a `LocalAccess` handle in `Shared` (R2).
 6. `ws.rs`: in local mode a path that is neither `/api/ws` nor `/auth/*` goes to `web.rs` instead of

@@ -21,7 +21,7 @@ NULL AND expires_at > now`) | expired (time) | superseded. A refused redeem repo
 
 | Column | Type | Rule |
 |---|---|---|
-| `sessions_valid_after` | INTEGER NULL | set by `local reset`; an access token with `iat` before it is refused by `authenticate` |
+| `sessions_valid_after` | INTEGER NULL | set by `local reset`; an access token with `iat` at or before it is refused by `authenticate` |
 
 ## Owner session binding (new column on #1733's `refresh_tokens`)
 
