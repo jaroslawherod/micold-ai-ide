@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/1951_triage-local-mode
 - **Started**: 2026-12-07
 - **Phase**: tasks
-- **Next step**: speckit-analyze, tasks review, design PR.
+- **Next step**: design PR open; after its merge, milestone M1. Checklists all ticked; specs-only gate passed at 2e9f03e0c.
 
 ## Pull requests
 
@@ -44,6 +44,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Plan | 1 | design | ba60a33892a6be6ce8cb6f4258402a4cddcf8090 | a144f545a06c939cfef390dcd5efafd70168b053:1c8e42b9c00b51979cd25f0abe01cfaababc7993 | CHANGES: 5 MAJOR 3 MINOR, all fixed |
 | Plan | 2 | design | 9a05ca0078038ec17b0bcecf12a31a79bebb6264 | 3df8cf54665ad1826f0e909e012530a13c43efa7:ba60a33892a6be6ce8cb6f4258402a4cddcf8090 | MINOR-ONLY: 3 MINOR fixed, prose only |
 | Tasks | 1 | design | a4cfec08e037ec56e4bc94b57ea371f2112ca0da | f13fe24567d701fcc4e4da85daa57ed3cd7e66ed:a4cfec08e037ec56e4bc94b57ea371f2112ca0da | CHANGES: 3 MAJOR 1 MINOR, all fixed |
+| Tasks | 2 | design | 2e9f03e0cd336efd421b97d0362a318f49b25eb6 | 443dfefd13442e3fc639322d56ffe5f09505aea2:2e9f03e0cd336efd421b97d0362a318f49b25eb6 | CLEAN: 1 MINOR (M1 Verify `store_suite` filter) checked: module of the `orchestrator` test target, no change |
 
 ## Declined review findings
 
