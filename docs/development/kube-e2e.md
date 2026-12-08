@@ -208,7 +208,8 @@ project is cloned and the fake `claude` session runs:
   real CLI; a terminal create launches no `--permission-mode` and a `permission_mode` on it is refused
   `not_structured`. Offline the real CLI reaches `system/init` with the requested mode before its
   sign-in failure, so no account is needed. A daemon build that omits the flag fails the assertion.
-- not covered, because each needs something the stack does not fake yet: `ping`, `list_issues`,
+- `list_issues` (#2126 M10, FR-021): the session probe lists the fake GitHub's open issues.
+- not covered, because each needs something the stack does not fake yet: `ping`,
   `review_status`, `list_pr_changes` and `set_reviewed` with `pr` (a fake `gh`/GitHub API);
   `list_tickets`, `get_jira_token`, `set_jira_token` (a fake Jira); `get_github_tokens`,
   `set_github_tokens`, `set_github_token`, `get_label_mapping`, `set_label_mapping` (settings

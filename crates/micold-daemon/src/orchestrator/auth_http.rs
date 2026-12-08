@@ -692,7 +692,8 @@ impl AuthHttp {
         match result {
             Ok(issued) => issued_reply(&issued, secure),
             Err(Refusal::Replay(user)) => {
-                self.audit("refresh_replay", user.as_str(), "family revoked");
+                self.audit("refresh_replay", user.as_str(), "family revoked")
+                    .await;
                 cleared(refused(), secure)
             }
             Err(Refusal::Refused) => cleared(refused(), secure),
@@ -728,7 +729,8 @@ impl AuthHttp {
                     "local_link_redeem",
                     issued.user.as_str(),
                     "local access link",
-                );
+                )
+                .await;
                 issued_reply(&issued, secure)
             }
             Err(Refusal::Store(e)) => {
@@ -746,13 +748,17 @@ impl AuthHttp {
         }
     }
 
-    /// Append an audit entry; a failure is logged, never shown.
-    fn audit(&self, action: &str, actor: &str, detail: &str) {
+    /// Append an audit entry; a failure is logged, never shown. The store blocks (Postgres), so
+    /// the append runs on the blocking pool: from async code it would refuse (#1733).
+    async fn audit(&self, action: &'static str, actor: &str, detail: &str) {
         let now = (self.clock)();
         match NewAuditEntry::new(now, actor, action, "auth", detail) {
             Ok(entry) => {
-                if let Err(e) = self.audit.append(&entry) {
-                    tracing::warn!(error = %e, action, "audit entry not written");
+                let audit = Arc::clone(&self.audit);
+                match tokio::task::spawn_blocking(move || audit.append(&entry)).await {
+                    Ok(Ok(_)) => {}
+                    Ok(Err(e)) => tracing::warn!(error = %e, action, "audit entry not written"),
+                    Err(e) => tracing::warn!(error = %e, action, "audit entry not written"),
                 }
             }
             Err(e) => tracing::warn!(error = %e, action, "audit entry refused"),
@@ -794,7 +800,9 @@ pub fn is_auth_path(path: &str) -> bool {
 mod tests {
     use micold_core::orchestrator::signin::create_local_link;
     use micold_core::orchestrator::token::KeySet;
-    use micold_core::orchestrator::{MemoryAuditStore, MemoryAuthStore, TenantId};
+    use micold_core::orchestrator::{
+        AuditEntry, MemoryAuditStore, MemoryAuthStore, StoreError, TenantId,
+    };
 
     use super::*;
 
@@ -1029,6 +1037,59 @@ mod tests {
         // An untrusted peer's header is ignored.
         let stranger = IpAddr::from([192, 0, 2, 1]);
         assert_eq!(fx.http.client_address(&appended, stranger), stranger);
+    }
+
+    /// An audit store that, like the Postgres one (`StoreHandle::block_on`), cannot run from inside
+    /// an async task (#1733, #2126 M9 follow-up).
+    struct SyncOnlyAudit(MemoryAuditStore);
+
+    impl AuditStore for SyncOnlyAudit {
+        fn append(&self, entry: &NewAuditEntry) -> Result<AuditEntry, StoreError> {
+            let blocked = std::panic::catch_unwind(|| {
+                let rt = tokio::runtime::Builder::new_current_thread()
+                    .build()
+                    .unwrap();
+                rt.block_on(async {});
+            });
+            if blocked.is_err() {
+                return Err(StoreError::Unavailable {
+                    target: "<test>".to_owned(),
+                    reason: "runtime within runtime".to_owned(),
+                });
+            }
+            self.0.append(entry)
+        }
+        fn recent(&self, limit: u32, before: Option<i64>) -> Result<Vec<AuditEntry>, StoreError> {
+            self.0.recent(limit, before)
+        }
+        fn by_actor(&self, actor: &str, limit: u32) -> Result<Vec<AuditEntry>, StoreError> {
+            self.0.by_actor(actor, limit)
+        }
+    }
+
+    #[tokio::test]
+    async fn a_redeemed_local_link_is_audited_by_a_store_that_blocks() {
+        let fx = fixture(true);
+        let audit = Arc::new(SyncOnlyAudit(MemoryAuditStore::new(TenantId::default())));
+        let http = AuthHttp::new(
+            Arc::new(TokenIssuer::new(KeySet::generate().unwrap().1, 900, 3600)),
+            Arc::clone(&fx.store) as Arc<dyn AuthStore>,
+            Arc::clone(&audit) as Arc<dyn AuditStore>,
+            OriginAllowList::new([ORIGIN]).unwrap(),
+            true,
+            Arc::new(super::super::authn::unix_now),
+        );
+        let fx = Fixture {
+            http,
+            store: fx.store,
+            audit: fx.audit,
+        };
+        assert_eq!(status(&sign_in(&fx).await), "200");
+        let rows = audit.recent(10, None).unwrap();
+        assert!(
+            rows.iter().any(|r| r.action == "local_link_redeem"),
+            "{rows:?}"
+        );
     }
 
     #[tokio::test]

@@ -35,8 +35,10 @@ older orchestrator: in-process `ws_*` tests, see drift-M7.md); all run by `scrip
    a local-mode daemon keeps its files.
 3. Kill a daemon mid-session: the task shows `interrupted` with Restart; a restart sends a fresh
    order and no token is on disk.
-4. `scripts/local-stack-kind-live.sh` checks the issue list; the full kind e2e and the smoke test on
-   the release images pass (done).
+4. `scripts/local-stack-kind-live.sh` checks the issue list (its session probe's `list_issues` step);
+   the full kind e2e (`tests/tokens/`, run by `scripts/e2e-kind.sh tokens`: `flow.rs` the reads,
+   `b_flow.rs` a token per project, the issue list and a worktree from an issue with acme's token
+   only) and the smoke test on the release images pass (done).
 
 ## D. Remote daemons with resource limits (M11 to M14)
 

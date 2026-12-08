@@ -13,8 +13,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Sub-epic E**: MCP credential relay and session env allowlist, issue #2175, ledger autopilot-2175.md (branch claude/project-thread-j6nphh)
 - **Worktree branch**: claude/project-thread-kyai0o
 - **Started**: 2026-12-04
-- **Phase**: implement (M9 PR open; reviews A and B owed by the orchestrator)
-- **Next step**: M9 (T067–T073, stateless daemon) in a fresh thread with `/speckit-autopilot resume` on branch claude/project-thread-rahxas
+- **Phase**: implement (M10 PR open; reviews A and B owed by the orchestrator; T076 waits on the owner, see *Open escalation*)
+- **Next step**: the orchestrator reviews and merges the M10 PR; answer the T076 escalation; then close the spec
 
 ## Pull requests
 
@@ -30,7 +30,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2184 | M6 | merged | 270285475 |
 | #2196 | M7 | merged | 81e822179 |
 | #2266 | M8 | merged | 5208a4b92 |
-| #2273 | M9 | draft, open | |
+| #2273 | M9 | merged | 7d319c7f2 |
+| (M10) | M10 | draft, open | |
 
 ## Milestones
 
@@ -45,8 +46,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M6 | T049–T057c | full | migration, per-daemon retirement, session orders | #2184 | merged 270285475 |
 | M7 | T058–T061 | full | e2e of B on kind | #2196 | merged 81e822179 |
 | M8 | T062–T066 | full | Jira settings in the registry and the order; migration step 2; project configuration page | | merged 5208a4b92 (#2266) |
-| M9 | T067–T073 | full | stateless daemon | #2273 | PR open (draft); reviews A and B owed |
-| M10 | T074–T077 | full | final e2e, release smoke | | pending |
+| M9 | T067–T073 | full | stateless daemon | #2273 | merged 7d319c7f2 |
+| M10 | T074–T077 | full | final e2e, release smoke | (see PRs) | PR open (draft); T076 waits on the owner |
 | M11 | T078–T083 | full | pairing link, installer | | pending (after #1729, #1730) |
 | M12 | T084–T089 | full | daemon choice, per-session limits model | | pending |
 | M13 | T090–T096a | full | per-session cgroup enforcement, usage | | pending |
@@ -154,6 +155,8 @@ Plan: rounds 1 and 2 done (round 2 CLEAN, table below). Tasks review rounds 1 an
 
 - M9 (unit 2, 2026-12-08): reviews A and B not run: this cloud unit has no Agent tool. Snapshot for round 1: `git diff 20aa3ce81..HEAD` (M9 commits 7feb3f698, 8f49aaeeb, f1fd0170f and the gate fix). The orchestrator must dispatch both (A code-review high, B conformance). Gate: `scripts/gate.sh` stops at `cargo nextest` (not installed), so `cargo test --workspace --no-fail-fast` ran by hand: fmt and clippy `-D warnings` (workspace, all targets) green; the first full run caught a regression of mine (a refused worktree create waited 60 s for a restart: `ws_projects` x2, `ws_worktree_token::without_a_token...`), fixed by retrying only when the link was cut (`link_was_cut`), then `--test orchestrator` 465 passed, core lib 2561 passed, client jest settings and i18n 266 passed, protocol 299, tsc and eslint clean, `api-types.sh --check` current. Failing only in this root container (not touched by the branch): core `settings_*`, `worktree_leftovers`, `mutation_semantics::worktree_delete_blocked...` (root ignores file permissions) and `session_extras::a_signed_commit...` (no `ssh-keygen`). Kind test `tokens::stateless` and Playwright `settings-interrupted.spec.ts` written, compiled/linted, not run (no cluster, no browser download): CI runs them. Known Chromium flakes: worktree-session.spec.ts:51, stack/structured-default.spec.ts:70.
 
+- M10 (unit, 2026-12-08, from 7d319c7f2): T074 `tokens::b_flow` now reads acme's issue list through the orchestrator (every new `/graphql` request carries ACME, none GLOBEX) and makes the worktree from listed issue #7; with `flow.rs` (reads) and `only_own` (per-project clone and fetch) that is the whole FR-021 list. T075 the session probe (run by `local-stack-kind-live.sh`) enables GitHub issues and asserts `list_issues` lists the fake's two open issues, then restores the setting; kube-e2e.md coverage updated. T077 quickstart §C step 4 names the tests; file references checked. T076 open: see *Open escalation*. Follow-up (3) fixed: `AuthHttp::audit` appended from async code, which the Postgres store refuses ("runtime within runtime"), so `local_link_redeem` and `refresh_replay` rows were lost; it now runs the append on the blocking pool; red first with a test store that refuses as the Postgres one does (`a_redeemed_local_link_is_audited_by_a_store_that_blocks`). `tokens.rs:394` and `upstreams.rs:313` append the same way; not checked whether their callers are async. Kind suites and the probe not run here (no cluster, no docker daemon): CI runs them. Reviews A and B not run (no Agent tool): snapshot `git diff 7d319c7f2..HEAD`.
+
 ## Declined review findings
 
 | Milestone | Review | Finding | Why declined |
@@ -163,6 +166,13 @@ Plan: rounds 1 and 2 done (round 2 CLEAN, table below). Tasks review rounds 1 an
 - M9 reviews round 1 (snapshot 60efaa75:4c010ad3, run by the orchestrator): A (opus) CLEAN with MINOR F1 (`interrupted_again` left `restarted` set: fixed, red first); B (sonnet) CLEAN with drift-M9.md file list (added). CI on #2273 was red from M9 itself, fixed in part 3: (1) `stateless::due` now needs step 1 confirmed as well as step 2, else a daemon whose step 1 record was gone (a retry) deleted its projects before uploading them (kind `tokens::migration`, rows 0; the daemon-0 restart then left relay and stateless without their project, so `cloned_project` asks the daemon, not the view); (2) the web stack and the kind probe restart an orchestrated daemon that is stateless by M9 design, so they no longer expect the seeded sessions or a resumed session (idle.spec, stack.spec, session probe and its test, kube-e2e.md). Judgement call for the owner, taken in part 4 (recommended option): the orchestrator re-sends a restarted stateless daemon its registry placements when its catalog is empty (`relist_placed`); sessions are not resumed; a project added after migration has no placement and is still added by hand. Part 5 (CI 161e576bc, kind): both remaining failures were test assumptions of the pre-M9 daemon, no product bug. `tokens::migration` rows 0: the suite's daemons are already stateless (both steps confirmed on first link), so the project added through the API lived in memory only and the seeded restart uploaded nothing; the test now writes the `projects.json` an upgraded daemon would hold (`keep_project`). `tokens::stateless` ambiguous token: the migration test's `initech-token` and its own `initech` both served initech/core; it now removes tokens of that owner first. Noted, not mine: `auth_http` audit appends call the store from async code (logged "audit entry not written", #2270/#1733).
 - M9 part 6 (CI a574c68ad, kind): the migration test is green. `tokens::stateless` held 0 after `restart_task`: product bug. The restart's order was a `location` order sent on a conversation that closed at once; the daemon drops a location wait on disconnect (`deregister`) and ends a location's task with no session, so the token was gone before `get_held_tokens`. `restart_task` now starts a terminal session at the location (`create`), which holds the task. Not reproducible in-process (the fake link has no client in `DaemonState`); the in-process test now re-checks after 500 ms. The `ops`/`restart` failures in k4.log are the seeded-breakage matrix (`caught by suite ops/restart`), expected, not failures; `ops` endpoints/smoke failed in k3 the same way. Kind result owed from CI.
 
+
+## Open escalation
+
+- **Category**: 6 (the plan proved false) / 1 (scope).
+- **Question**: T076 (SC-009, FR-020) runs `scripts/image-smoke.sh` on the release images. The only released daemon image, `ghcr.io/<owner>/micold-daemon` from `packaging/sandbox/Containerfile`, installs `git`, `procps` and the AI CLIs but not `gh`, `jq`, `python3` or `mise`, which `scripts/image-binaries.list` requires of the `daemon` image (the kind daemon image is `Dockerfile.orchestrator --target daemon`, a different Containerfile). A release-workflow smoke step would fail every release. What should T076 do?
+- **Options**: (A, Recommended) add `gh` (and `jq`, `python3`; `mise` too if sessions in the released image must run the autopilot) to `packaging/sandbox/Containerfile` and add a `scripts/image-smoke.sh` step to `release.yml` after the image build; evidence: since #2126 issue reads in local mode still shell out to the daemon's own `gh`, so the released image cannot list issues without it, the very gap FR-020 was written for. (B) give the list a second image column (`release`) with only what the sandbox image must hold and smoke that in `release.yml`. (C) drop T076's "release images" and keep the kind-image smoke that `e2e-kind.sh` already runs.
+- **Evidence**: `packaging/sandbox/Containerfile` lines 37-46 (apt list) and 83-90 (npm CLIs); `.github/workflows/release.yml` builds only that Containerfile; `scripts/image-binaries.list`. Not run here: no docker daemon in this container.
 
 ## Handover
 
@@ -175,3 +185,6 @@ None.
 - M6 (part 5): a location's task now ends on the daemon when its last session leaves the catalog (review A F2). Left: the orchestrator keeps its `handovers` note of a location's task after `EndTask` (a session may still be there and must hear of a token change, FR-010; the next hold replaces the note), so a later token change may send a `TokenUpdate` naming a task the daemon no longer holds (ignored there); a `location` order whose `SessionCreate` never arrives (link cut between them) keeps its task until a session leaves that location or the daemon restarts (its 120 s wait only stops blocking the end). M9's stateless daemon should revisit both. Part 6 closed the second (a wait ends on disconnect, on its deadline at the next supervisor tick, and on a not-ready create).
 - M6 (part 6, review A round 2 F3, MINOR, accepted): the orchestrator's location hand-over notes are never forgotten on a session end; they are bounded by the (daemon, location) pairs ever used, each replaced by the next hold of that location and dropped with its token (`forget_token`). Forgetting on the last session's delete would read a welcome snapshot and race a concurrent create's `record`, losing the note a live session needs for a token change (FR-010); the daemon sends no "task ended" to forget on. M9 should add one.
 - M6 (part 5): a `session` order (M5b) still holds a task with no token for a project with none mapped, clearing the user's helpers for that create; only `location` orders skip it (review A F4 named `hold_location`).
+
+- M9 follow-up (1), not fixed, owner decision: `restart_task` (directory.rs `restart_task_of`) opens a terminal session at the task's location to keep its token held, which clashes with the structured-only rule (jaro, 2026-12-06). A structured session would start an agent nobody asked for; the alternative is a daemon-side task hold with no session (a new message), a design change. Caught by: `tokens::stateless` would assert the restarted session's kind.
+- M9 follow-up (2), not fixed: a project added or cloned after migration gets no registry placement, so `relist_placed` cannot bring it back after a stateless daemon restart (M9 part 4 noted it). The fix is to record a placement on every successful add/clone order; an e2e in `tokens::stateless` (clone after migration, restart daemon-0, expect the project listed) would catch it.

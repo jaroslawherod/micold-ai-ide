@@ -132,10 +132,10 @@ Migration is two steps, so no milestone deletes what a later one still needs: st
 
 ### M10 final e2e and release-image smoke test
 
-- [ ] T074 [US7] Full FR-021 kind e2e through the client API with the fake GitHub (`crates/micold-e2e/tests/tokens/`)
-- [ ] T075 [US7] `scripts/local-stack-kind-live.sh` issue-list probe
+- [x] T074 [US7] Full FR-021 kind e2e through the client API with the fake GitHub (`crates/micold-e2e/tests/tokens/`)
+- [x] T075 [US7] `scripts/local-stack-kind-live.sh` issue-list probe
 - [ ] T076 [US7] Smoke test of every listed binary on the release images (SC-009, `scripts/image-smoke.sh`)
-- [ ] T077 [US7] Quickstart §B passes end to end; docs reference check
+- [x] T077 [US7] Quickstart §B passes end to end; docs reference check
 
 ## Sub-epic D: remote daemons with resource limits
 
