@@ -10,6 +10,7 @@
 
 mod b_flow;
 mod flow;
+mod git_author;
 mod mcp_structured;
 mod migration;
 mod pairs;

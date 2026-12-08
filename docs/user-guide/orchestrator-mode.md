@@ -280,6 +280,14 @@ to be connected: the registry, the mappings and the tokens are the orchestrator'
 - **Placements**: the daemons that may run the project's work, each with the project's path on it.
   Type a daemon's id and the path, press *Add placement*; *Remove* drops one.
 
+- **Git author**: under each project, the name and email its sessions commit as (author and
+  committer). The line above the form shows the current one, or *No git author set*. Type a name
+  under *Git author name* and an email under *Git author email* and press *Save git author*; to
+  change it, edit a field and save again. *Clear git author* (or saving both fields empty) removes
+  it, and a session started after that cannot commit unless the machine has a git identity of its
+  own. A field that is empty, or an email that is not like `name@example.org`, is refused with a
+  message under that field and nothing is saved.
+
 - **Environment variables**: under each project, the names of the daemon's variables that its
   sessions and setup scripts also get, besides `PATH`, `HOME`, `LANG` and the other basics. Type a
   name under *Variable name* and press *Add variable*; *Remove* drops one. A name is trimmed and may
