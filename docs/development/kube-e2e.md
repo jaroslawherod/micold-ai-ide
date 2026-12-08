@@ -39,7 +39,7 @@ The script:
    real header arrived, the agent's own did not, a token for another upstream, an invented one and an
    ended session's are refused `403` with nothing forwarded, and that `SECRET_PROBE` (in the daemon's
    environment by `ci/tokens.yaml`) is absent from the session and the setup script until the project
-   allowlists it;
+   allowlists it; its `git_author` test (#2261) sets a project's git author through `update_project`, has a terminal session commit and reads the commit's author and committer, then clears the author and checks that a new session's commit is refused with `MICOLD_GIT_IDENTITY_MISSING` set;
 6. runs `refusal`: it reinstalls the chart with `ci/corrupt-registry.yaml` (an init container
    plants an invalid `orchestrator/registry.json`) and expects the pod never Ready and its log to
    name the file;
@@ -173,7 +173,14 @@ What it does not prove: the stand-in, not Claude Code, makes the commit and push
 Code needs an account), and the rewrite of `https://github.com/` to the fake is added by the stand-in
 to its own git: a session's git environment is the daemon's (`GIT_CONFIG_*` is not inherited), so the
 rewrite the daemon's own git has through `ci/local-fakes.yaml` does not reach it. The helper, the
-token handed per task and the push itself are the product's. `crates/micold-daemon`'s
+token handed per task and the push itself are the product's.
+
+#2255: the project's git author is set first. The session an agent starts over MCP (`create_worktree`)
+must, with its own environment, show `gh auth status` using GH_TOKEN (the fake token is no real one, so
+gh may call it invalid), give the author, and commit and push to the fake GitHub with the project's
+token. The resumed session must pass `gh auth status` and give the author too.
+
+`crates/micold-daemon`'s
 `task_tokens_git` test runs the same push with a task's environment on any machine. Without a
 cluster, `scripts/tests/local-stack-session-probe.test.sh` runs the probe against a stub `kubectl`
 and a stub `/api/ws`.

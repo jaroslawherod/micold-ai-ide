@@ -25,13 +25,18 @@ cat >"$tmp/bin/kubectl" <<'STUB'
 #!/usr/bin/env bash
 echo "$*" >>"$STUB_LOG"
 T=fake-good-probe-push-token
+S='Logged in to github.com account probe (GH_TOKEN)'
+A='Probe Author <probe-author@example.invalid>'
+# #2255: what a session's `gh auth token`, `gh auth status`, `git credential fill` and `git var
+# GIT_AUTHOR_IDENT` give: creds <gh> <git> <status> <author>.
+creds() { printf 'gh=%s\nstatus=%s\ngit=%s\nauthor=%s\n' "$1" "$3" "$2" "$4"; }
 MCP_REPLY='{"jsonrpc":"2.0","id":1,"result":{"isError":false,"structuredContent":{"branch":"fix/7_slow-start","directory":"fix-7_slow-start","session":"m1"}}}'
 MCP_REQUESTS='[{"method":"POST","path":"/graphql","authorization":"Bearer '"$T"'"}]'
 case "$*" in
   # BUG-2222: the structured session's own gh and git credential, before the restart ("no" = no) and
   # from the resumed CLI ("yes" = no); STUB_RESUMED_GH / STUB_RESUMED_GIT replace the resumed ones.
-  *"-- bash -c"*stream-json*'"yes" = no'*) printf 'gh=%s\ngit=%s\n' "${STUB_RESUMED_GH-$T}" "${STUB_RESUMED_GIT-$T}" ;;
-  *"-- bash -c"*stream-json*) printf 'gh=%s\ngit=%s\n' "$T" "$T" ;;
+  *"-- bash -c"*stream-json*'"yes" = no'*) creds "${STUB_RESUMED_GH-$T}" "${STUB_RESUMED_GIT-$T}" "${STUB_RESUMED_STATUS-$S}" "${STUB_RESUMED_AUTHOR-$A}" ;;
+  *"-- bash -c"*stream-json*) creds "$T" "$T" "$S" "$A" ;;
   # BUG-2222: the agent's MCP create_worktree from issue #7 and the session it started (s2 is the
   # agent); STUB_MCP_* replace the tool's reply, the fake GitHub's log and the session's credentials.
   *"grep -h -F 's2.json'"*) echo /data/mcp/s2.json ;;
@@ -40,7 +45,10 @@ case "$*" in
   *"get --raw"*"/__requests")
     if [ -e "$STUB_LOG.requests" ]; then printf '%s\n' "${STUB_MCP_REQUESTS-$MCP_REQUESTS}"
     else : >"$STUB_LOG.requests"; printf '%s\n' "${STUB_MCP_REQUESTS_BEFORE-[]}"; fi ;;
-  *"-- bash -c"*MICOLD_*) printf 'gh=%s\ngit=%s\n' "${STUB_MCP_GH-$T}" "${STUB_MCP_GIT-$T}" ;;
+  # #2255: the MCP-made session's credentials, then its own commit and push (STUB_MCP_COMMIT / _PUSH).
+  *"-- bash -c"*MICOLD_*)
+    creds "${STUB_MCP_GH-$T}" "${STUB_MCP_GIT-$T}" "${STUB_MCP_STATUS-$S}" "${STUB_MCP_AUTHOR-$A}"
+    printf 'commit=%s\npush=%s\n' "${STUB_MCP_COMMIT-$A|$A}" "${STUB_MCP_PUSH-ok}" ;;
   *" claude --version"*) [ -z "${STUB_NO_CLAUDE:-}" ] && echo "2.1.337 (Claude Code)" || { echo 'exec: "claude": executable file not found in $PATH' >&2; exit 1; } ;;
   # #2247: the session tools of the image; STUB_NO_UPTIME / STUB_NO_JQ / STUB_NO_MISE make one fail.
   *"-- uptime") [ -z "${STUB_NO_UPTIME:-}" ] && echo " 10:00:00 up 1 day, load average: 0.00" || { echo 'exec: "uptime": executable file not found in $PATH' >&2; exit 1; } ;;
@@ -125,6 +133,7 @@ srv.on("upgrade", (req, sock) => {
       case "list_daemons": return reply({ type: "daemons", rows: [{ id: "d1", status: "online" }] });
       case "list_providers": return reply({ type: "providers", rows: ["claude_code"] });
       case "add_github_token": return reply({ type: "github_token_list", tokens: [] });
+      case "update_project": return reply({ type: "project_registry", projects: [] });
       case "add_project": return reply({ type: "project_added", project: "p1" });
       case "subscribe": return reply({ type: "snapshot", snapshot: { projects: [{ id: "p1" }], locations: [{ id: "p1#", project_id: "p1", is_default: true }] } });
       case "create_worktree": return reply({ type: "worktree_created", location: "p1#probe-work" });
@@ -161,7 +170,7 @@ srv.listen(Number(port), "127.0.0.1");
 JS
 port() { node -e 'const s=require("net").createServer().listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})'; }
 GOOD_HEAD=0123456789abcdef0123456789abcdef01234567
-GOOD_PUSH="[{\"repo\":\"octo/repo\",\"ref\":\"refs/heads/probe-pushed\",\"commit\":\"$GOOD_HEAD\",\"token\":\"fake-good-probe-push-token\"}]"
+GOOD_PUSH="[{\"repo\":\"octo/repo\",\"ref\":\"refs/heads/probe-pushed\",\"commit\":\"$GOOD_HEAD\",\"token\":\"fake-good-probe-push-token\"},{\"repo\":\"octo/repo\",\"ref\":\"refs/heads/probe-mcp-pushed\",\"commit\":\"$GOOD_HEAD\",\"token\":\"fake-good-probe-push-token\"}]"
 REAL=$'\e[1mWelcome to Claude\e[1C Code v2.1.337\e[0m\r\nLet\'s get started.\r\n'
 export MICOLD_LOCAL_LINK_CMD='echo stub-link'
 pids=()
@@ -231,11 +240,20 @@ flow "fails when the issue was not read with the project's token (BUG-2222)" "th
 flow "fails when only a read before the MCP call carried the token (BUG-2222)" "the issue was not read from GitHub with the project's token" STUB_MCP_REQUESTS_BEFORE='[{"method":"POST","path":"/graphql","authorization":"Bearer fake-good-probe-push-token"}]' STUB_MCP_REQUESTS='[{"method":"POST","path":"/graphql","authorization":"Bearer fake-good-probe-push-token"}]'
 flow "fails when an agent-made session's gh is not authenticated (BUG-2222)" "in a session an agent started over MCP, the session's gh is not authenticated" STUB_MCP_GH="no oauth token found for github.com"
 flow "fails when an agent-made session's git gets no credential (BUG-2222)" "in a session an agent started over MCP, the session's git credential is not the project's token" STUB_MCP_GIT=
+# #2255: gh auth status, the git author, and the commit and push an MCP-made session makes itself.
+flow "fails when the resumed session's gh auth status fails (#2255)" "after the daemon restart, \`gh auth status\` does not use the project's token (GH_TOKEN) in the session" STUB_RESUMED_STATUS="You are not logged into any GitHub hosts. To log in, run: gh auth login"
+flow "fails when the resumed session has no git author (#2255)" "after the daemon restart, the session's git author is not the project's" STUB_RESUMED_AUTHOR="fatal: unable to auto-detect email address"
+flow "fails when an agent-made session's gh auth status fails (#2255)" "in a session an agent started over MCP, \`gh auth status\` does not use the project's token (GH_TOKEN) in the session: You are not logged in" STUB_MCP_STATUS="You are not logged in"
+flow "fails when an agent-made session has no git author (#2255)" "in a session an agent started over MCP, the session's git author is not the project's" STUB_MCP_AUTHOR="fatal: no email was given and auto-detection is disabled"
+flow "fails when an agent-made session's git commit fails (#2255)" "in a session an agent started over MCP, git commit did not give the project's author" STUB_MCP_COMMIT="failed: Author identity unknown"
+flow "fails when an agent-made session's git push fails (#2255)" "in a session an agent started over MCP, git push failed" STUB_MCP_PUSH="failed: could not read Username"
+flow "fails when the fake GitHub received no push from the agent-made session (#2255)" "the fake GitHub received no push of probe-mcp-pushed" STUB_PUSHES="${GOOD_PUSH%,\{*}]"
+flow "fails when the agent-made session's push carried another token (#2255)" "the MCP-started session's push reached the fake GitHub as" STUB_PUSHES="${GOOD_PUSH%fake-good-probe-push-token\"\}]}fake-good-other\"}]"
 grep -q "daemon-0 -- sh -eu -c kill 1" "$tmp/log" && pass "restarts daemon-0 before prompting again (BUG-2216)" || fail "restart: $(cat "$tmp/log")"
 flow "fails when the real claude does not start" "the session did not start claude" STUB_REAL_TEXT=$'bash: claude: command not found\r\n'
 flow "fails when the real claude never draws its own screen" "Claude Code's own screen in the terminal did not happen" STUB_REAL_TEXT=$'loading\r\n'
 flow "fails when the session's push fails" "the push from the session failed" STUB_PUSH_TEXT=$'fake-claude: push failed\r\n'
-flow "fails when the fake GitHub received no push" "the fake GitHub received no push of probe-pushed" STUB_PUSHES='[]'
+flow "fails when the fake GitHub received no push" "the fake GitHub received no push of probe-pushed" STUB_PUSHES="[${GOOD_PUSH#*\},}"
 flow "fails when the push carried another token" "the push carried a token other than the project's" STUB_PUSHES="${GOOD_PUSH/fake-good-probe-push-token/fake-good-other}"
 flow "fails when the fake GitHub has another commit" "the fake GitHub received" STUB_PUSHES="${GOOD_PUSH/0123456789abcdef/ffffffffffffffff}"
 flow "fails when the worktree is dirty after the push" "the worktree is not clean after the push" STUB_STATUS=$' M README.md\n'
