@@ -51,21 +51,25 @@ snapshots. The next unit sets it back to None.>
 
 ## Open escalation
 
-None. <or, one question:>
+- **Category**: 5 Product decision (clarify)
+- **Banner**: sent 2026-12-08
 
-```
-- **Category**: <number and name from rules/escalation.md>
-- **Question**: <one sentence>
+### Q1
+- **Question**: For request-rate limits, is an over-limit client refused outright, delayed, or per request kind?
 - **Options**:
-  1. <label> (Recommended) — <description>
-  2. <label> — <description>
-- **Recommended**: <label> — <reason>
-- **Evidence**: <paths, commands, results>
-- **Banner**: sent <date>
-```
+  1. Refuse with a reason (Recommended) — simple, FR-004 and scenario 2.6 need a reason the client can show; delay hides the cause and holds connections open.
+  2. Delay (back pressure) — no errors, but no reason shown and ties up resources.
+  3. Per request kind — refuse interactive requests, delay bulk; more config.
+- **Recommended**: Refuse with a reason. Bandwidth (FR-005, scenario 2.7) is already "slowed", so the two limits differ in kind.
+- **Evidence**: spec.md FR-004, US2 scenarios 1, 6, 7; repo has no rate-limit constitution rule (docs/ and 1722 spec FR-029R say only "enforce").
 
-<A batch: `### Q1`, `### Q2`... each holding Question, Options, Recommended and Evidence; Category and
-Banner stay above them. `scripts/autopilot/run-status.sh` reads these fields.>
+### Q2
+- **Question**: Does the per-daemon bandwidth cap count both directions together or each separately?
+- **Options**:
+  1. Each direction separately (Recommended) — matches FR-002 metrics per direction; a heavy download cannot starve uploads.
+  2. Both together — one budget, simpler config.
+- **Recommended**: Each direction separately, one configured value applied to each.
+- **Evidence**: spec.md FR-002, FR-005, SC-005; 1722 spec FR-029R is silent.
 
 ## Follow-ups not done
 
