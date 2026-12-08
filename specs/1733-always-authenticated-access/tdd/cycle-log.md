@@ -51,3 +51,28 @@ What the tests fail on before M2 (reasoned, not observed): `/auth/start`, `/auth
 `/auth/token` are not in `ROUTES`, so every `ws_signin` and kind `signin.rs` case gets 404 at its
 first step; `AuthStore` has no `invite_by_hash` or claim methods, so `decide_tests` and the new store
 cases do not compile.
+
+## M3 (T029-T035)
+
+Tests first this time (cloud, one session, 2026-12-08). Red evidence, observed before any M3 source
+change: `jest` over `packages/protocol/tests/real/httpAuth.test.ts`, `packages/protocol/tests/mock.test.ts`,
+`apps/client/tests/app/signIn.test.tsx`, `apps/client/tests/auth/AuthGate.test.tsx` and
+`apps/client/tests/i18n/catalog.test.ts` ended `Test Suites: 5 failed, 2 passed` and `Tests: 18 failed,
+61 passed`: `httpAuth.test.ts` did not load (`Cannot find module '../../src/real/httpAuth'`), the mock
+returned a session for the new outcomes (`uninvited`, `rateLimited`, `expired`, `removed`,
+`invalidInvite`), the sign-in page had no refusal text, redirecting or completing state, `AuthGate`
+redirected before a restore answered, and the catalog lacked the seven `signin.*` keys.
+
+Green: the same command, then the whole client and protocol suite (`jest --config
+apps/client/jest.config.js`: 169 suites, 1403 tests), `tsc --noEmit` in `apps/client` and
+`packages/protocol`, `eslint` in `apps/client`, `scripts/tests/local-stack.test.sh` (a new case for the
+identity-provider port) and `scripts/tests/e2e-kind.test.sh` (the M2 nit: the sign-in grep now names
+the exact `MICOLD_E2E_SIGNIN_NAMESPACE="$ns-signin"` assignment).
+
+T029 (`apps/client/e2e/stack/signin.spec.ts`) was written before `local-stack.sh`, `stackProcess.ts`
+and the client changed. It could not be run red here: no Playwright browsers, and no orchestrator
+with a provider in this sandbox's stack before M3. Reasoned failure before M3: the stack had no
+`MICOLD_LOCAL_IDP_PORT` (the `idp` option sets variables nothing reads, so the first
+`page.goto` finds the local-only sign-in page), `/auth/providers` is empty there, and the page offers
+only **Sign in with Local orchestrator**, so `getByRole("button", { name: "Sign in with GitHub" })` never appears.
+

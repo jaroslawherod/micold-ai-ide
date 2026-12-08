@@ -9,7 +9,7 @@
 // back: the open page shows the outage and then the seeded sessions again, with no reload. The
 // per-session create/rename/end pushes are covered by the daemon's tests/orchestrator/ws_*.rs.
 import { type Page } from "@playwright/test";
-import { expect, test } from "./fixtures";
+import { expect, test, chooseLocalSignIn } from "./fixtures";
 import { STACK_WEB_PORT, startStack, type Stack } from "./stackProcess";
 
 let stack: Stack;
@@ -23,7 +23,7 @@ test.afterAll(async () => {
 
 async function signIn(page: Page): Promise<void> {
   await page.goto(`http://127.0.0.1:${STACK_WEB_PORT}/`);
-  await page.getByRole("button", { name: /Local orchestrator/ }).click();
+  await chooseLocalSignIn(page);
   await expect(page.getByTestId("sidebar")).toBeVisible();
 }
 

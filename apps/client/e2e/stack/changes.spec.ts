@@ -8,7 +8,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { type Page } from "@playwright/test";
-import { expect, test } from "./fixtures";
+import { expect, test, chooseLocalSignIn } from "./fixtures";
 import { STACK_WEB_PORT, startStack, type Stack } from "./stackProcess";
 
 let stack: Stack;
@@ -43,7 +43,7 @@ test.afterAll(async () => {
 async function openChanges(page: Page): Promise<number> {
   const name = basename(repo);
   await page.goto(`http://127.0.0.1:${STACK_WEB_PORT}/`);
-  await page.getByRole("button", { name: /Local orchestrator/ }).click();
+  await chooseLocalSignIn(page);
   await expect(page.getByTestId("sidebar")).toBeVisible();
   if (!added) await addProject(page);
   added = true;

@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1733
 - **Worktree branch**: claude/project-thread-ma535i
 - **Started**: 2026-12-07
-- **Phase**: M2 merged (#2267, squash d36a0c85b)
-- **Next step**: Milestone M3 (T029–T035) in a fresh thread
+- **Phase**: M3 implemented, PR open (draft)
+- **Next step**: CI and merge of the M3 PR, then milestone M4 (T036–T045) in a fresh thread
 
 ## Pull requests
 
@@ -19,15 +19,16 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|
 | #2262 | Design | merged | 0b1bd121c |
 | #2265 | M1 | merged | 26d0780f8 |
-| #2267 | M2 | open (draft) | – |
+| #2267 | M2 | merged | d36a0c85b |
+| #PR3 | M3 | open (draft) | – |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
 | M1 | T001–T018, T046–T048a | full | sockets need a token; local access link; refresh | #2265 | merged 26d0780f8 |
-| M2 | T019–T028, T048b, T049 | full | provider sign-in, invites, bootstrap | #2267 | PR open |
-| M3 | T029–T035 | full | web client sign-in | #… | pending |
+| M2 | T019–T028, T048b, T049 | full | provider sign-in, invites, bootstrap | #2267 | merged d36a0c85b |
+| M3 | T029–T035 | full | web client sign-in | #PR3 | PR open |
 | M4 | T036–T045 | full | operations, config check, secret scan | #… | pending |
 
 ## Decisions
@@ -54,6 +55,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Cookie fix | 1 | 366d16e7d..387aaa4be | 387aaa4be | – | CHANGES (sonnet, scoped, by orchestrator): F1 MAJOR FR-007/edge cases/plan Secure wording, F2 MINOR Helm loopback inference, F3 MINOR missing refresh tests. All fixed in the following commit (F1 prose, F2 behaviour: providers.is_empty() gate, F3 tests) |
 | A | 1 | M2 | 51c09e6ae4fbfc36094983da2ec9f450d421ba89 | c4e94e907505a3c668316a3c1865a6d6543a1789:f17a8ae8914f14b4bae15e5b65daa8f4b6e6eec4 | CHANGES (code-review skill high, in-unit): 5 important fixed (removed person re-invite, XFF last line, account limit redirect, /user/emails failure, V14 secret files), 3 nits fixed (discovery lock, --reset message, s256 dup), 2 declined |
 | B | 1 | M2 | 51c09e6ae4fbfc36094983da2ec9f450d421ba89 | 64f68e31b6b3343123dff8eb62e724a65b400972:51c09e6ae4fbfc36094983da2ec9f450d421ba89 | MINOR-ONLY (conformance, run in-unit by the M2 unit itself: no Agent tool in cloud, so not a fresh context). Verify (kind) not runnable in cloud; in-process ws_signin 9/9 green; plan-drift UNPLANNED/MISSING all recorded in drift-M2.md; red evidence by mutation (email rule dropped: 1 ws_signin case fails; /auth/start removed: 9/9 fail); TDD order gap recorded in cycle-log |
+| A | 1 | M3 | working tree before commit | – | Not run as a fresh-context review: the cloud thread has no Agent tool, so the M3 unit re-read its own diff (httpAuth.ts, tokenSession.ts, sign-in.tsx, SessionProvider) once after the browser run. Found and fixed: a retry after a returned failure used the URL's returnTo instead of the kept one; a second `restoreSession` under React's dev double effect would replay a single-use refresh token (now one restore per auth service); `signin.spec.ts` alone proved nothing about the existing stack specs, so the full Chromium stack run was done: it found that a restored session breaks the specs that sign in again after a reload or in a second tab (four failed), fixed with `chooseLocalSignIn` in fixtures.ts. |
+| B | 1 | M3 | working tree before commit | – | Not run as a fresh-context review (same reason). Conformance checked by running Verify: `signin.spec.ts` 6/6 and the whole stack suite (31) in Chromium (system Chrome); firefox and webkit not runnable here (no browser download through the proxy); jest 169 suites; tsc and eslint clean; plan-drift recorded in drift-M3.md. TDD: red evidence for the jest tests is in tdd/cycle-log.md; the e2e spec's red is reasoned, not observed. |
 
 ## Declined review findings
 
@@ -64,7 +67,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-M2 merged 2026-12-08 as d36a0c85b (PR #2267): provider sign-in (GitHub/Google via fake IdP in micold-e2e), invites, bootstrap code; provider release keeps Secure on the refresh cookie. CI green incl. kind e2e and orchestrator on kind; mutants run was cancelled (advisory). Review A round 2 APPROVE with two nits left open: db/auth.rs removed-user identity DELETE assumes no FK references (CI Postgres passed); scripts/tests/e2e-kind.test.sh signin grep is loose. Review B in M2 was run by the unit itself, not a fresh context; tests were not written first (tdd/cycle-log.md). jaro approved squash-merge on green for every #1733 PR. Next: dispatch the M3 unit (web client sign-in, T029–T035).
+M3 (T029-T035) done in one cloud unit, PR open as draft; waits on CI. Open risks: (1) WebKit and Firefox runs of `signin.spec.ts` are CI-only here; the reload case in WebKit depends on Playwright's WebKit keeping a `Secure` cookie set over http://127.0.0.1 (a provider is configured, so the cookie keeps `Secure`, contracts/auth-http.md); if it fails, the options are an https stack or skipping that case in WebKit with a note. (2) The gate ran scoped only (no mise, nextest, Postgres here): fmt, jest, tsc, eslint, `scripts/tests/*.test.sh` (container-runtime and local-stack-kind fail here for lack of docker and kind, unrelated); no Rust changed. (3) The quickstart §B visual pass is left to the close unit. Both M2 nits handled: the e2e-kind.test.sh grep is exact now; the db/auth.rs removed-user DELETE nit stays open (CI Postgres passed). Next: M4.
+
+Earlier handover: M2 merged 2026-12-08 as d36a0c85b (PR #2267): provider sign-in (GitHub/Google via fake IdP in micold-e2e), invites, bootstrap code; provider release keeps Secure on the refresh cookie. CI green incl. kind e2e and orchestrator on kind; mutants run was cancelled (advisory). Review A round 2 APPROVE with two nits left open: db/auth.rs removed-user identity DELETE assumes no FK references (CI Postgres passed); scripts/tests/e2e-kind.test.sh signin grep is loose. Review B in M2 was run by the unit itself, not a fresh context; tests were not written first (tdd/cycle-log.md). jaro approved squash-merge on green for every #1733 PR. Next: dispatch the M3 unit (web client sign-in, T029–T035).
 
 ## Open escalation
 

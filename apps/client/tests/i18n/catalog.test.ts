@@ -49,6 +49,12 @@ describe("message catalogs", () => {
     expect(ids.filter((id) => !(id in pl))).toEqual([]);
   });
 
+  it("have every key of the provider sign-in screen in English and Polish (#1733 M3, FR-022)", () => {
+    const ids = ["uninvited", "rateLimited", "expired", "removed", "redirecting", "completing", "invalidInvite"].map((k) => `signin.${k}`);
+    expect(ids.filter((id) => !(id in en))).toEqual([]);
+    expect(ids.filter((id) => !(id in pl))).toEqual([]);
+  });
+
   it("have every Polish id in English", () => {
     const missing = Object.keys(pl).filter((id) => !(id in en));
     expect(missing).toEqual([]);

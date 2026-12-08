@@ -7,7 +7,7 @@
 // WebKit, in English and Polish (the feature adds no string).
 import { join } from "node:path";
 import { type Page } from "@playwright/test";
-import { expect, test } from "./fixtures";
+import { expect, test, chooseLocalSignIn } from "./fixtures";
 import { STACK_WEB_PORT, startStack, type Stack } from "./stackProcess";
 
 let stack: Stack;
@@ -38,7 +38,7 @@ function createRequests(page: Page): Record<string, unknown>[] {
 
 async function signIn(page: Page): Promise<void> {
   await page.goto(`http://127.0.0.1:${STACK_WEB_PORT}/`);
-  await page.getByRole("button", { name: /Local orchestrator/ }).click();
+  await chooseLocalSignIn(page);
   await expect(page.getByTestId("sidebar")).toBeVisible();
   await expect(page.getByTestId("new-session-fab")).toBeVisible({ timeout: 60_000 });
 }

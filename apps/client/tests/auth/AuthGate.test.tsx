@@ -78,6 +78,43 @@ describe("AuthGate", () => {
     expect(mockReplace).toHaveBeenCalledWith("/sign-in?returnTo=%2Fsessions%2Fs2");
   });
 
+  // #1733 M3 (FR-022): a reload keeps the person signed in through the refresh cookie.
+  describe("restoring a session from the refresh cookie", () => {
+    it("holds the route back, without redirecting, until the restore has answered, then shows it signed in", async () => {
+      mockPathname = "/sessions/s1";
+      const mock = createMockApi();
+      const restored = await mock.api.auth.signIn("github");
+      let answer: (s: typeof restored | null) => void = () => undefined;
+      mock.api.auth.restoreSession = () => new Promise((r) => (answer = r as never));
+      await mount(mock).view;
+      expect(mockReplace).not.toHaveBeenCalled();
+      expect(screen.queryByText("out")).toBeNull();
+      await act(async () => answer(restored));
+      expect(screen.getByText("in")).toBeTruthy();
+      expect(mockReplace).not.toHaveBeenCalled();
+    });
+
+    it("sends the visitor to sign-in with the route when there is no cookie to restore", async () => {
+      mockPathname = "/sessions/s1";
+      const mock = createMockApi();
+      mock.api.auth.restoreSession = async () => null;
+      await mount(mock).view;
+      await act(async () => undefined);
+      expect(mockReplace).toHaveBeenCalledWith("/sign-in?returnTo=%2Fsessions%2Fs1");
+    });
+
+    it("treats a restore that throws as no session", async () => {
+      mockPathname = "/";
+      const mock = createMockApi();
+      mock.api.auth.restoreSession = async () => {
+        throw new Error("down");
+      };
+      await mount(mock).view;
+      await act(async () => undefined);
+      expect(mockReplace).toHaveBeenCalledWith("/sign-in");
+    });
+  });
+
   it("forgets the sidebar's state when the session is lost, as a sign-out does (2198 M1)", async () => {
     const { mock, view } = mount();
     await view;

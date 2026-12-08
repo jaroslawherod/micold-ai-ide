@@ -5,7 +5,7 @@
 // reload. The attaches are the `client attached to daemon` lines of the daemon's log. Chromium,
 // Firefox and WebKit (playwright.stack.config.ts).
 import { type Page } from "@playwright/test";
-import { expect, test } from "./fixtures";
+import { expect, test, chooseLocalSignIn } from "./fixtures";
 import { STACK_WEB_PORT, startStack, type Stack } from "./stackProcess";
 
 let stack: Stack;
@@ -21,7 +21,7 @@ const seeded = (page: Page) => page.getByTestId("session-row").filter({ hasText:
 
 test("an open, idle page costs the daemon a bounded number of attaches, and a lost daemon is watched again", async ({ page }) => {
   await page.goto(`http://127.0.0.1:${STACK_WEB_PORT}/`);
-  await page.getByRole("button", { name: /Local orchestrator/ }).click();
+  await chooseLocalSignIn(page);
   await expect(seeded(page)).toBeVisible({ timeout: 60_000 });
   const settled = stack.attaches().length;
 

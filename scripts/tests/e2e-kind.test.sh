@@ -97,7 +97,7 @@ check "the tokens install waits for Ready" 'grep "^helm upgrade .*ci/tokens.yaml
 check "the daemon and fake GitHub images are built, smoke-tested (gh among them) and loaded for tokens" \
   'grep -q "^docker build -f .*Dockerfile.orchestrator --target daemon -t micold-daemon:e2e" "$calls" && grep -q "^docker build -f .*Dockerfile.orchestrator --target fake-github -t micold-fake-github:e2e" "$calls" && grep -q "^docker run --rm --entrypoint gh micold-daemon:e2e --version" "$calls" && [ "$(grep -c "^kind load image-archive" "$calls")" -eq 4 ]'
 check "the fake identity provider image is built for the auth suite's sign-in release (#1733 M2)" \
-  'grep -q "^docker build -f .*Dockerfile.orchestrator --target fake-idp -t micold-fake-idp:e2e" "$calls" && grep -q "MICOLD_E2E_SIGNIN_NAMESPACE\|signin" "$ROOT/scripts/e2e-kind.sh"'
+  'grep -q "^docker build -f .*Dockerfile.orchestrator --target fake-idp -t micold-fake-idp:e2e" "$calls" && grep -q "MICOLD_E2E_SIGNIN_NAMESPACE=\"\$ns-signin\"" "$ROOT/scripts/e2e-kind.sh"'
 check "the fake GitHub manifest is applied with the e2e image" 'grep -q "^kubectl .*apply -f -" "$calls" && grep -q "^kubectl .*wait pod/fake-github --for=condition=Ready" "$calls"'
 check "the matrix runs after refusal" '[ "$(line_of "^cargo test -p micold-e2e --test refusal")" -lt "$(line_of "^helm upgrade .*--set testing.breakage=")" ]'
 check "the PVC is deleted before every breakage" \
