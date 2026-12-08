@@ -41,7 +41,13 @@ impl Api {
 
     /// A new connection from the allowed origin.
     pub fn connect(&self) -> Ws {
-        Ws::connect(self.addr, ORIGIN).expect("the client API accepts the upgrade")
+        // Links are single use: each socket of a suite signs in with a link of its own (#1733).
+        let signed_in = self
+            .cluster
+            .sign_in(self.addr, ORIGIN, true)
+            .expect("a local access link signs the owner in");
+        Ws::connect(self.addr, ORIGIN, &signed_in.access_token)
+            .expect("the client API accepts the upgrade")
     }
 
     /// Repeats `step` once a second until it gives a value, or panics after `within` naming `what`.

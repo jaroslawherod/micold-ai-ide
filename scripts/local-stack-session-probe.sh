@@ -27,6 +27,10 @@
 # must have received that branch at that commit with the project's token (`GET /__pushes`), and the
 # worktree must be clean and ahead 0 afterwards.
 #
+# Every socket signs in first (#1733): scripts/local-stack-signin.mjs mints a one-time local access
+# link in the orchestrator pod (scripts/local-stack-link.sh), redeems it at POST /auth/local and
+# sends the auth frame; an open socket renews its token before it expires.
+#
 #   MICOLD_LOCAL_API_PORT (8730)  MICOLD_PROBE_TIMEOUT (120, per step)
 #   MICOLD_LOCAL_CONTEXT (kind-micold-local)  MICOLD_LOCAL_NAMESPACE (micold)  MICOLD_LOCAL_RELEASE (micold)
 
@@ -81,16 +85,19 @@ echo "local-stack-session-probe: preflight.sh in daemon-0 reports no missing too
 kx rm -f /tmp/fake-bin/claude
 
 export ctx ns release
-exec node - "${MICOLD_LOCAL_API_PORT:-8730}" "${MICOLD_PROBE_TIMEOUT:-120}" <<'JS'
+exec node - "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/local-stack-signin.mjs" "${MICOLD_LOCAL_API_PORT:-8730}" "${MICOLD_PROBE_TIMEOUT:-120}" <<'JS'
 import { execFileSync } from "node:child_process";
-const [api, timeout] = process.argv.slice(2);
+const [signin, api, timeout] = process.argv.slice(2);
+const { signIn, authFrame } = await import(signin);
 const deadline = (s) => Date.now() + s * 1000;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const fail = (msg) => { console.error(`local-stack-session-probe: ${msg}`); process.exit(1); };
 const say = (msg) => console.log(`local-stack-session-probe: ${msg}`);
 
 /** One connection: `ask(body)` sends a request and resolves with its reply; `frames` collects the rest. */
-function connect() {
+async function connect() {
+  let token = await signIn(api);
+  let signedAt = Date.now();
   return new Promise((resolve, reject) => {
     const ws = new WebSocket(`ws://127.0.0.1:${api}/api/ws`);
     const waiting = new Map();
@@ -102,13 +109,18 @@ function connect() {
       const done = msg.id !== undefined ? waiting.get(msg.id) : undefined;
       if (done) { waiting.delete(msg.id); done(msg); } else conn.frames.push(msg);
     };
-    conn.ask = (body) => new Promise((res, rej) => {
+    conn.ask = async (body) => {
+      // The access token lives 15 minutes: renew it on the open socket (a first-frame-shaped frame) well before.
+      if (Date.now() - signedAt > 8 * 60_000) { token = await signIn(api); signedAt = Date.now(); ws.send(authFrame(token)); }
+      return conn.send(body);
+    };
+    conn.send = (body) => new Promise((res, rej) => {
       const id = next++;
       const timer = setTimeout(() => rej(new Error(`no answer to ${body.type}`)), 30_000);
       waiting.set(id, (msg) => { clearTimeout(timer); res(msg); });
       ws.send(JSON.stringify({ id, ...body }));
     });
-    ws.onopen = () => resolve(conn);
+    ws.onopen = () => { ws.send(authFrame(token)); resolve(conn); };
   });
 }
 
@@ -163,6 +175,12 @@ const location = await until("the clone to finish", async () => {
 });
 say(`cloned: ${location}`);
 
+// #2255: the project's git author. It reaches a session through the work order of the session's location
+// (the web client's creates send one), and the daemon remembers it for the sessions an agent starts with
+// no order of their own (MCP). Set before any session starts, so every one below must commit as it.
+const AUTHOR = { name: "Probe Author", email: "probe-author@example.invalid" };
+ok(await conn.ask({ type: "update_project", project: "remote:github.com/octo/repo", patch: { git_identity: AUTHOR } }), "update_project (git identity)");
+
 const inDaemon = (script) => execFileSync("kubectl", ["--context", process.env.ctx, "-n", process.env.ns, "exec",
   `deployment/${process.env.release}-orchestrator`, "-c", "daemon-0", "--", "sh", "-eu", "-c", script], { encoding: "utf8" });
 /** Runs `script` with bash in the daemon's container and returns its standard output. */
@@ -181,12 +199,17 @@ const sessionCredentials = (resumed) => credentialsOf(String.raw`
       fi
     done`);
 /** BUG-2222: the same for the session process whose working directory is `dir`. */
-const credentialsIn = (dir) => credentialsOf(String.raw`
+const credentialsIn = (dir, act = "") => credentialsOf(String.raw`
     for p in /proc/[0-9]*; do
       if [ "$(readlink $p/cwd 2>/dev/null)" = "${dir}" ] && tr '\0' '\n' <$p/environ 2>/dev/null | grep -q '^MICOLD_'; then pid=$p; break; fi
-    done`);
-/** The credentials of the process the shell `find` sets `pid` to. */
-const credentialsOf = (find) => {
+    done`, act);
+/**
+ * The credentials of the process the shell `find` sets `pid` to, run with its working directory and exact
+ * environment: `gh auth token` and `gh auth status` (#2255: it must name GH_TOKEN), `git credential fill`, and the author git
+ * would give a commit (`git var GIT_AUTHOR_IDENT`, #2255). `act`, a shell snippet, runs last with the
+ * session's environment as `"$@"` and its output appended (the commit and push of #2255).
+ */
+const credentialsOf = (find, act = "") => {
   const out = inDaemonBash(String.raw`
     pid=
     ${find}
@@ -195,16 +218,23 @@ const credentialsOf = (find) => {
     set --
     while IFS= read -r -d '' v; do set -- "$@" "$v"; done <$pid/environ
     echo "gh=$(env -i "$@" GIT_TERMINAL_PROMPT=0 gh auth token 2>&1 | tail -n 1)"
+    echo "status=$(env -i "$@" GIT_TERMINAL_PROMPT=0 gh auth status 2>&1 | tr '\n' ' ')"
     echo "git=$(printf 'protocol=https\nhost=github.com\npath=octo/repo\n\n' | env -i "$@" GIT_TERMINAL_PROMPT=0 git credential fill 2>/dev/null | sed -n 's/^password=//p')"
+    echo "author=$(env -i "$@" git var GIT_AUTHOR_IDENT 2>&1 | tail -n 1 | sed 's/ [0-9]* [-+][0-9]*$//')"
+    ${act}
   `);
   if (out.trim() === "none") return undefined;
   const field = (name) => new RegExp(`^${name}=(.*)$`, "m").exec(out)?.[1] ?? "";
-  return { gh: field("gh"), git: field("git") };
+  return { gh: field("gh"), status: field("status"), git: field("git"), author: field("author"), commit: field("commit"), push: field("push") };
 };
-/** Fails unless the session's gh and git both get the project's token. */
+/** Fails unless the session's gh and git both get the project's token and git has the project's author. */
 const assertCredentials = (creds, when) => {
   if (creds.gh !== TOKEN) fail(`${when}, the session's gh is not authenticated with the project's token (gh auth token: ${JSON.stringify(creds.gh === TOKEN ? "<token>" : creds.gh.replaceAll(TOKEN, "<token>"))})`);
+  // The fake GitHub's token is no real one: gh, which asks api.github.com, may call it "no longer valid",
+  // but still says it took it from GH_TOKEN. Not logged in at all (#2255) never names GH_TOKEN.
+  if (!/GH_TOKEN/.test(creds.status)) fail(`${when}, \`gh auth status\` does not use the project's token (GH_TOKEN) in the session: ${creds.status.replaceAll(TOKEN, "<token>")}`);
   if (creds.git !== TOKEN) fail(`${when}, the session's git credential is not the project's token (got ${creds.git ? "another value" : "none"})`);
+  if (creds.author !== `${AUTHOR.name} <${AUTHOR.email}>`) fail(`${when}, the session's git author is not the project's (got ${JSON.stringify(creds.author)})`);
 };
 const terminalText = (session) => conn.frames.filter((f) => f.type === "terminal_output" && f.session === session)
   .map((f) => Buffer.from(f.data, "base64").toString("utf8")).join("");
@@ -286,6 +316,7 @@ const plain = (text) => text.replace(/\x1b\][^\x07\x1b]*(\x07|\x1b\\)/g, "").rep
 // ---- Worktree, the real Claude Code, then a commit and a push (#2199) ----
 const BRANCH = "probe-work";
 const PUSHED = "probe-pushed";
+const MCP_PUSHED = "probe-mcp-pushed";
 const work = ok(await conn.ask({ type: "create_worktree", daemon, project, branch: BRANCH, from: "new" }), "create_worktree");
 if (work.type !== "worktree_created") fail(`create_worktree answered ${JSON.stringify(work)}`);
 say(`worktree ${work.location} created on ${BRANCH}`);
@@ -394,8 +425,27 @@ const clonePath = /fake-claude: ready in (\S*\/octo\/repo)\b/.exec(output)[1];
   if (!reads.some((r) => r.authorization === `Bearer ${TOKEN}`)) fail("the issue was not read from GitHub with the project's token");
   say("an agent's create_worktree read issue #7 with the project's token");
   const dir = row.directory.startsWith("/") ? row.directory : `${clonePath}/.claude/worktrees/${row.directory}`;
-  assertCredentials(await until("the agent-made session's process", async () => credentialsIn(dir)), "in a session an agent started over MCP");
-  say("the session an agent started over MCP has the project's token in its gh and git");
+  // #2255: the session's own `git commit` (an empty commit, as the session's git would, with its own
+  // environment: no identity is passed in) and `git push` to the fake GitHub, which takes the session's
+  // credential helper for its host as the stand-in CLI's push below does.
+  const act = String.raw`
+    helper=$(printf '%s\n' "$@" | sed -n 's/^GIT_CONFIG_VALUE_[0-9]*=\(!.* git-credential\)$/\1/p' | head -n 1)
+    if env -i "$@" git commit -q --allow-empty -m "an MCP session's commit" >/tmp/mcp-commit.log 2>&1; then
+      echo "commit=$(env -i "$@" git log -1 --format='%an <%ae>|%cn <%ce>')"
+    else echo "commit=failed: $(tail -n 1 /tmp/mcp-commit.log)"; fi
+    if env -i "$@" git -c url.http://fake-github:8080/.insteadOf=https://github.com/ -c "credential.http://fake-github:8080.helper=$helper" -c credential.http://fake-github:8080.useHttpPath=true push -q origin HEAD:refs/heads/${MCP_PUSHED} >/tmp/mcp-push.log 2>&1; then echo push=ok; else echo "push=failed: $(tail -n 1 /tmp/mcp-push.log)"; fi`;
+  const creds = await until("the agent-made session's process", async () => credentialsIn(dir, act));
+  assertCredentials(creds, "in a session an agent started over MCP");
+  say("the session an agent started over MCP has the project's token in its gh and git, `gh auth status` passes and git has the project's author");
+  const authorship = `${AUTHOR.name} <${AUTHOR.email}>`;
+  if (creds.commit !== `${authorship}|${authorship}`) fail(`in a session an agent started over MCP, git commit did not give the project's author: ${JSON.stringify(creds.commit)}`);
+  if (creds.push !== "ok") fail(`in a session an agent started over MCP, git push failed: ${creds.push.replaceAll(TOKEN, "<token>")}`);
+  const mcpPushes = JSON.parse(execFileSync("kubectl", ["--context", process.env.ctx, "-n", process.env.ns, "get", "--raw",
+    `/api/v1/namespaces/${process.env.ns}/services/fake-github:8080/proxy/__pushes`], { encoding: "utf8" }));
+  const mcpPush = mcpPushes.findLast((p) => p.ref === `refs/heads/${MCP_PUSHED}`);
+  if (!mcpPush) fail(`the fake GitHub received no push of ${MCP_PUSHED} from the MCP-started session: ${JSON.stringify(mcpPushes)}`);
+  if (mcpPush.repo !== "octo/repo" || mcpPush.token !== TOKEN) fail(`the MCP-started session's push reached the fake GitHub as ${JSON.stringify({ ...mcpPush, token: mcpPush.token === TOKEN ? "<token>" : "another token" })}, not octo/repo with the project's token`);
+  say("the session an agent started over MCP committed as the project's author and pushed with the project's token");
   if (row.session) await conn.ask({ type: "end_session", daemon, session: row.session });
 }
 

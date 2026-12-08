@@ -9,7 +9,10 @@ import { useSession } from "./SessionProvider";
 export function AuthGate({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const signedIn = useSession((s) => s.session !== null);
+  const restoring = useSession((s) => s.restoring);
   const search = Platform.OS === "web" && typeof window !== "undefined" ? `${window.location.search}${window.location.hash}` : "";
+  // A reload looks for the refresh cookie first: redirecting before it answers would lose the route.
+  if (restoring && !signedIn) return null;
   const target = guardRedirect(pathname, signedIn, search);
   if (target) return <Redirect href={target as never} />;
   return <>{children}</>;

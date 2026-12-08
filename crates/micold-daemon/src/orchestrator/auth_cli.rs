@@ -1,0 +1,300 @@
+//! `micold-daemon orchestrator auth ...` (#1733): offline commands that open the store directly
+//! and never talk to a running orchestrator. M1 has `local-link --data-dir D`: it creates a
+//! one-time local access link (valid ten minutes, stored only as a hash) and prints the token,
+//! alone, on stdout. #1951 calls the same core function at `--serve-web` start. M2 adds
+//! `bootstrap-code`: while no owner exists it replaces an unused bootstrap code by a new one (valid
+//! 24 h, stored only as a hash) and prints it alone on stdout; with an owner it refuses. A code
+//! already consumed is replaced only by `--reset` (#1733 M4).
+//!
+//! The `auth-test-control` cargo feature adds the e2e hook ([`test_control`]): never built into a
+//! release image.
+
+use std::ffi::OsString;
+use std::io::{self, Write as _};
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use micold_core::orchestrator::signin::{bootstrap_code, create_local_link, has_owner};
+use micold_core::orchestrator::{AuthStore as _, TokenHash};
+use micold_core::orchestrator::{BindScope, TenantId};
+
+use super::authn::unix_now;
+use super::config::{self, Defaults as _};
+use super::db::{self, SqlAuthStore};
+
+const USAGE: &str = "usage: micold-daemon orchestrator auth local-link|bootstrap-code [--data-dir DIR] [--config FILE]";
+
+fn invalid(message: &str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidInput, message.to_owned())
+}
+
+/// `auth <command> ...`: `args` are the arguments after `auth`.
+pub fn main(args: &[OsString]) -> io::Result<()> {
+    match args.first().and_then(|a| a.to_str()) {
+        Some("local-link") => {
+            let token = local_link(&args[1..])?;
+            let mut out = io::stdout().lock();
+            writeln!(out, "{token}")
+        }
+        Some("bootstrap-code") => {
+            let (database, data_dir) = store_of(&args[1..])?;
+            let code = bootstrap_code_in(database.as_ref(), &data_dir)?;
+            let mut out = io::stdout().lock();
+            writeln!(out, "{code}")
+        }
+        _ => Err(invalid(USAGE)),
+    }
+}
+
+/// Create a local access link in the store `args` name; its token.
+fn local_link(args: &[OsString]) -> io::Result<String> {
+    let (database, data_dir) = store_of(args)?;
+    create_link_in(database.as_ref(), &data_dir)
+}
+
+/// The database configuration and data directory `args` name.
+fn store_of(
+    args: &[OsString],
+) -> io::Result<(Option<micold_core::daemon_config::DatabaseConfig>, PathBuf)> {
+    let parsed = config::OrchestratorArgs::parse(args)?;
+    let env_data_dir = std::env::var_os(config::DATA_DIR_ENV).filter(|v| !v.is_empty());
+    let default = super::implicit_config(
+        parsed.data_dir.as_deref().map(std::path::Path::as_os_str),
+        env_data_dir.as_deref(),
+        micold_core::paths::data_dir(),
+    );
+    let file = super::configured(parsed.config.clone(), default)?;
+    let data_dir: PathBuf = match parsed.data_dir.or_else(|| env_data_dir.map(PathBuf::from)) {
+        Some(dir) => dir,
+        None => match file.data_dir {
+            Some(dir) => dir,
+            None => config::SystemDefaults.data_dir()?,
+        },
+    };
+    Ok((file.database, data_dir))
+}
+
+/// Replace the unused bootstrap code of the store of `database` by a new one; the code. Refused
+/// while an owner exists (FR-013) and once the code was consumed (that is `--reset`, M4).
+pub fn bootstrap_code_in(
+    database: Option<&micold_core::daemon_config::DatabaseConfig>,
+    data_dir: &std::path::Path,
+) -> io::Result<String> {
+    let handle = db::open(database, BindScope::LoopbackOnly, data_dir)?;
+    let store = SqlAuthStore::new(Arc::clone(&handle), TenantId::default());
+    if has_owner(&store).map_err(io::Error::other)? {
+        return Err(invalid(
+            "bootstrap-code: an owner exists, so no bootstrap code is made (FR-013)",
+        ));
+    }
+    let code = bootstrap_code().map_err(io::Error::other)?;
+    store
+        .set_bootstrap(&TokenHash::hash_of(code.expose()), unix_now())
+        .map_err(|e| invalid(&format!("bootstrap-code: {e}")))?;
+    Ok(code.expose().clone())
+}
+
+/// Create a local access link in the store of `database` (SQLite under `data_dir` when none);
+/// its token. The store is opened directly, so the orchestrator need not be running.
+pub fn create_link_in(
+    database: Option<&micold_core::daemon_config::DatabaseConfig>,
+    data_dir: &std::path::Path,
+) -> io::Result<String> {
+    let handle = db::open(database, BindScope::LoopbackOnly, data_dir)?;
+    let store = SqlAuthStore::new(Arc::clone(&handle), TenantId::default());
+    let token = create_local_link(&store, unix_now()).map_err(io::Error::other)?;
+    Ok(token.expose().clone())
+}
+
+/// The e2e hook of `AUTH_TEST_CONTROL` (T016): a loopback HTTP endpoint that changes a user's role
+/// or removes a user in the store and publishes the matching [`AuthEvent`], as the owner
+/// operations of #1733 M4 will, so an open socket sees it at once. Compiled only with the
+/// `auth-test-control` feature and started only when `MICOLD_AUTH_TEST_CONTROL=<loopback addr>`
+/// is set; the release image has neither.
+#[cfg(feature = "auth-test-control")]
+pub mod test_control {
+    use std::net::SocketAddr;
+
+    use micold_core::orchestrator::{AuditStore, AuthStore, Provider, Role, UserId};
+    use tokio::io::AsyncWriteExt as _;
+
+    use super::super::authn::{unix_now, AuthEvent, TokenAuthenticator};
+    use super::super::http_min;
+    use super::*;
+
+    /// The variable that enables the hook.
+    pub const ENV: &str = "MICOLD_AUTH_TEST_CONTROL";
+
+    /// Serve the hook on the address `MICOLD_AUTH_TEST_CONTROL` names, if it is set and loopback.
+    pub async fn start(
+        store: Arc<dyn AuthStore>,
+        audit: Arc<dyn AuditStore>,
+        authenticator: Arc<TokenAuthenticator>,
+    ) -> io::Result<Option<tokio::task::JoinHandle<()>>> {
+        let Some(text) = std::env::var_os(ENV).filter(|v| !v.is_empty()) else {
+            return Ok(None);
+        };
+        let addr: SocketAddr = text
+            .to_str()
+            .and_then(|t| t.parse().ok())
+            .filter(|a: &SocketAddr| a.ip().is_loopback())
+            .ok_or_else(|| invalid("MICOLD_AUTH_TEST_CONTROL must be a loopback address"))?;
+        let listener = tokio::net::TcpListener::bind(addr).await?;
+        tracing::warn!(%addr, "AUTH_TEST_CONTROL is enabled: test builds only");
+        Ok(Some(tokio::spawn(async move {
+            while let Ok((mut stream, _)) = listener.accept().await {
+                let (store, audit, authenticator) = (
+                    Arc::clone(&store),
+                    Arc::clone(&audit),
+                    Arc::clone(&authenticator),
+                );
+                tokio::spawn(async move {
+                    let reply = handle(&mut stream, store, audit, authenticator).await;
+                    let _ = stream.write_all(reply.render().as_bytes()).await;
+                    let _ = stream.shutdown().await;
+                });
+            }
+        })))
+    }
+
+    /// `POST /invites` with body `{"role": "...", "email": "..."?, "ttl_seconds": n?}`: an invite
+    /// made by [`micold_core::orchestrator::signin::create_invite`], the function the owner
+    /// operation of M4 calls (T049); the reply is `{"token": "..."}`, shown once.
+    async fn invite(store: Arc<dyn AuthStore>, body: &[u8]) -> http_min::Reply {
+        let Ok(request) = serde_json::from_slice::<serde_json::Value>(body) else {
+            return http_min::Reply::error(400, "malformed_request");
+        };
+        let role = request["role"]
+            .as_str()
+            .map_or(Some(Role::Viewer), Role::parse);
+        let Some(role) = role else {
+            return http_min::Reply::error(400, "role");
+        };
+        let email = request["email"].as_str().map(str::to_owned);
+        let ttl = request["ttl_seconds"].as_u64().unwrap_or(3600);
+        let made = tokio::task::spawn_blocking(move || {
+            let by = UserId::new("test-control").expect("a valid id");
+            micold_core::orchestrator::signin::create_invite(
+                store.as_ref(),
+                &by,
+                role,
+                email,
+                ttl,
+                unix_now(),
+            )
+        })
+        .await;
+        match made {
+            Ok(Ok(token)) => http_min::Reply::json(
+                200,
+                serde_json::json!({ "token": token.expose() }).to_string(),
+            ),
+            _ => http_min::Reply::error(400, "refused"),
+        }
+    }
+
+    /// What the store and the audit trail hold, for "nothing was stored" checks (#1733 M2):
+    /// `GET /users` (`[{"id", "role"}]`), `GET /identities/<provider>/<subject>` (`{"user"}` or
+    /// 404) and `GET /audit/<action>` (`{"count"}`).
+    async fn read(
+        path: &str,
+        store: Arc<dyn AuthStore>,
+        audit: Arc<dyn AuditStore>,
+    ) -> http_min::Reply {
+        let parts: Vec<String> = path
+            .trim_matches('/')
+            .split('/')
+            .map(str::to_owned)
+            .collect();
+        let answer = tokio::task::spawn_blocking(move || -> Option<serde_json::Value> {
+            match parts.iter().map(String::as_str).collect::<Vec<_>>()[..] {
+                ["users"] => {
+                    let users = store.users().ok()?;
+                    Some(serde_json::Value::Array(
+                        users
+                            .iter()
+                            .map(|u| serde_json::json!({"id": u.id.as_str(), "role": u.role.as_str()}))
+                            .collect(),
+                    ))
+                }
+                ["identities", provider, subject] => {
+                    let user = store
+                        .user_by_identity(Provider::parse(provider)?, subject)
+                        .ok()??;
+                    Some(serde_json::json!({"user": user.id.as_str()}))
+                }
+                ["audit", action] => {
+                    let count = audit
+                        .recent(1000, None)
+                        .ok()?
+                        .iter()
+                        .filter(|e| e.action == action)
+                        .count();
+                    Some(serde_json::json!({"count": count}))
+                }
+                _ => None,
+            }
+        })
+        .await;
+        match answer {
+            Ok(Some(value)) => http_min::Reply::json(200, value.to_string()),
+            _ => http_min::Reply::error(404, "not_found"),
+        }
+    }
+
+    /// `POST /users/<id>/role` with body `owner|operator|viewer`, `POST /users/<id>/remove`,
+    /// `POST /invites`, and the reads of [`read`].
+    async fn handle(
+        stream: &mut tokio::net::TcpStream,
+        store: Arc<dyn AuthStore>,
+        audit: Arc<dyn AuditStore>,
+        authenticator: Arc<TokenAuthenticator>,
+    ) -> http_min::Reply {
+        let Ok(Ok(head)) = http_min::read_head(stream).await else {
+            return http_min::Reply::error(400, "malformed_request");
+        };
+        let body = http_min::read_body(stream, &head, 1024)
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .unwrap_or_default();
+        let path = head.path().to_owned();
+        if head.method == "GET" {
+            return read(&path, store, audit).await;
+        }
+        if path == "/invites" {
+            return invite(store, &body).await;
+        }
+        let parts: Vec<&str> = path.trim_matches('/').split('/').collect();
+        let [users, id, action] = parts[..] else {
+            return http_min::Reply::error(404, "not_found");
+        };
+        let (Ok(user), "users") = (UserId::new(id), users) else {
+            return http_min::Reply::error(404, "not_found");
+        };
+        let done = tokio::task::spawn_blocking({
+            let (store, user) = (Arc::clone(&store), user.clone());
+            let action = action.to_owned();
+            let text = String::from_utf8_lossy(&body).trim().to_owned();
+            move || match (action.as_str(), Role::parse(&text)) {
+                ("role", Some(role)) => store.set_role(&user, role),
+                ("remove", _) => store.remove_user(&user, unix_now()),
+                _ => Err(micold_core::orchestrator::StoreError::Refused {
+                    reason: "unknown action".to_owned(),
+                }),
+            }
+        })
+        .await;
+        match done {
+            Ok(Ok(())) => {
+                authenticator.publish(if action == "remove" {
+                    AuthEvent::Removed(user)
+                } else {
+                    AuthEvent::Changed(user)
+                });
+                http_min::Reply::json(200, "{}".to_owned())
+            }
+            _ => http_min::Reply::error(400, "refused"),
+        }
+    }
+}

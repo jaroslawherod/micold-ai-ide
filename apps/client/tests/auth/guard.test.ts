@@ -7,6 +7,13 @@ describe("route guard", () => {
     expect(guardRedirect("/", false, "?session=s1")).toBe("/sign-in?returnTo=%2F%3Fsession%3Ds1");
   });
 
+  it("moves a local access link to sign-in as a parameter of its own, out of returnTo", () => {
+    expect(guardRedirect("/", false, "?link=tok-1_x")).toBe("/sign-in?link=tok-1_x");
+    expect(guardRedirect("/", false, "?session=s1&link=a%2Bb")).toBe("/sign-in?returnTo=%2F%3Fsession%3Ds1&link=a%2Bb");
+    expect(guardRedirect("/sessions/s1", false, "?link=t")).toBe("/sign-in?returnTo=%2Fsessions%2Fs1&link=t");
+    expect(guardRedirect("/sessions/s1", true, "?link=t")).toBeNull();
+  });
+
   it("lets sign-in itself and every route of a signed-in person render", () => {
     expect(guardRedirect(SIGN_IN_PATH, false)).toBeNull();
     expect(guardRedirect("/sessions/s1", true)).toBeNull();

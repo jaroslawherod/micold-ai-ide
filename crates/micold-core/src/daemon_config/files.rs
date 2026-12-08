@@ -30,6 +30,9 @@ pub fn check_files(text: &str, origin: &str, config: &DaemonConfig) -> Vec<Confi
     {
         required.push(("auth.client_token_file".into(), p.path()));
     }
+    for (key, path) in auth_sign_in_secrets(config) {
+        required.push((key, path));
+    }
     if let Some(startup) = &config.startup {
         required.push(("startup.script_file".into(), &startup.script_file));
     }
@@ -108,6 +111,30 @@ pub fn check_files(text: &str, origin: &str, config: &DaemonConfig) -> Vec<Confi
     out
 }
 
+/// The sign-in secret files of `[auth]` (#1733): the providers' client secrets and the bootstrap
+/// code file, with their keys.
+fn auth_sign_in_secrets(config: &DaemonConfig) -> Vec<(String, &Path)> {
+    let Some(auth) = config.auth.as_ref() else {
+        return Vec::new();
+    };
+    let mut out: Vec<(String, &Path)> = Vec::new();
+    for (name, provider) in [
+        ("github", &auth.providers.github),
+        ("google", &auth.providers.google),
+    ] {
+        if let Some(provider) = provider {
+            out.push((
+                format!("auth.providers.{name}.client_secret_file"),
+                provider.client_secret_file.path(),
+            ));
+        }
+    }
+    if let Some(p) = &auth.bootstrap_code_file {
+        out.push(("auth.bootstrap_code_file".into(), p.path()));
+    }
+    out
+}
+
 /// Every secret file `config` names, with the key that names it (`github.tokens[0].token_file`).
 /// The daemon watches and hashes exactly these (research D5); V14 checks their modes.
 pub fn secret_entries(config: &DaemonConfig) -> Vec<(String, &Path)> {
@@ -119,6 +146,7 @@ pub fn secret_entries(config: &DaemonConfig) -> Vec<(String, &Path)> {
     {
         secrets.push(("auth.client_token_file".into(), p.path()));
     }
+    secrets.extend(auth_sign_in_secrets(config));
     if let Some(p) = &config.git.ssh_key_file {
         secrets.push(("git.ssh_key_file".into(), p.path()));
     }

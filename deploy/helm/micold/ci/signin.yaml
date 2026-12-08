@@ -1,0 +1,31 @@
+# Added to ci/e2e.yaml + ci/auth.yaml for the provider sign-in release of the `auth` suite (#1733
+# M2, T048b, T019): its own namespace, an empty data dir, reinstalled per bootstrap case by
+# scripts/e2e-signin-release.sh. The client API binds every pod address (`bindAll`), which the
+# orchestrator allows only because a provider is configured (FR-016), so `/auth/local` is 404 here
+# (T015). Both providers point at the fake identity provider (deploy/e2e/fake-idp.yaml, Service
+# fake-idp:8080); their client secrets come from the Secret `micold-auth` the script creates with
+# random values per run. The port-forward reaches the pod from 127.0.0.1, so 127.0.0.1 is a trusted
+# proxy and each simulated client of the suite sends its own X-Forwarded-For (rate limit keys).
+orchestrator:
+  api:
+    enabled: true
+    bindAll: true
+  auth:
+    secret: micold-auth
+    config: |
+      callback_url = "http://127.0.0.1:8730/auth/callback"
+      redirect_uris = ["http://127.0.0.1:8081/signin/complete"]
+      trusted_proxies = ["127.0.0.1"]
+      rate_limit_per_minute = 10
+
+      [auth.providers.github]
+      client_id = "e2e-github"
+      client_secret_file = "/etc/micold/auth/github-secret"
+      authorize_url = "http://fake-idp:8080/login/oauth/authorize"
+      token_url = "http://fake-idp:8080/login/oauth/access_token"
+      api_url = "http://fake-idp:8080"
+
+      [auth.providers.google]
+      client_id = "e2e-google"
+      client_secret_file = "/etc/micold/auth/google-secret"
+      discovery_url = "http://fake-idp:8080/.well-known/openid-configuration"

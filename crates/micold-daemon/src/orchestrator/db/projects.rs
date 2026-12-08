@@ -1,6 +1,6 @@
 //! The orchestrator's project registry rows over the SQL store (#2126 M4, data-model.md, migration
 //! 0004): one row per project identity, its placements, and its token mapping (kept in
-//! `project_tokens`, migration 0002); its Jira settings since #2126 M8 (migration 0010).
+//! `project_tokens`, migration 0002); its Jira settings since #2126 M8 (migration 0011).
 
 use std::sync::Arc;
 

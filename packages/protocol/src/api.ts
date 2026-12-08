@@ -752,14 +752,45 @@ export interface AuthSession {
   readonly accessToken: string;
   readonly identity: { readonly name: string };
 }
+/**
+ * Why a sign-in ended without a session. `refused`, `cancelled` and `failed` are the provider's or the
+ * connection's; the rest are the orchestrator's answers the page words on their own (#1733 M3, FR-022):
+ * `uninvited` (a refusal with no invite presented), `invalidInvite` (a refusal with one), `rateLimited`,
+ * `expired` (the code, state or session ran out) and `removed` (the user was removed).
+ */
+export type AuthFailureReason = "refused" | "cancelled" | "failed" | "uninvited" | "invalidInvite" | "rateLimited" | "expired" | "removed";
 export interface AuthFailure {
-  failure: "refused" | "cancelled";
+  failure: AuthFailureReason;
+  /** Which provider it was for, when a sign-in returned from one. */
+  providerId?: string;
+  providerName?: string;
+  /** What the sign-in was started with, so a retry resumes it (the page URL no longer carries it). */
+  resume?: SignInOptions;
+}
+/** What a sign-in is started with. */
+export interface SignInOptions {
+  /** An invite token or bootstrap code from the page's `?invite=`. */
+  invite?: string;
+  /** The route to open after sign-in; kept across the trip to the provider. */
+  returnTo?: string;
+}
+/** A sign-in finished after a provider sent the person back. */
+export interface SignInReturn {
+  session: AuthSession;
+  returnTo?: string;
 }
 
 export interface AuthService {
   /** Every provider the orchestrator knows; the sign-in page shows only the configured ones. */
   listProviders(): Promise<AuthProvider[]>;
-  signIn(providerId: string): Promise<AuthSession | AuthFailure>;
+  signIn(providerId: string, options?: SignInOptions): Promise<AuthSession | AuthFailure>;
+  /**
+   * Finishes a sign-in the provider sent the person back to (`?auth_code=` or `?error=` in the page URL);
+   * `null` when the page is not such a return. Only the real service has it.
+   */
+  completeSignIn?(): Promise<SignInReturn | AuthFailure | null>;
+  /** A session from the refresh cookie after a reload, or `null`. Only the real service has it. */
+  restoreSession?(): Promise<AuthSession | null>;
   currentSession(): AuthSession | null;
   signOut(): Promise<void>;
   /** The session expired or was revoked mid-use. */
@@ -771,7 +802,7 @@ export interface Api {
   auth: AuthService;
 }
 
-export function isAuthFailure(result: AuthSession | AuthFailure): result is AuthFailure {
+export function isAuthFailure(result: object): result is AuthFailure {
   return "failure" in result;
 }
 

@@ -1,7 +1,7 @@
 // The mock orchestrator and auth service (FR-005), for dev, tests and the Playwright harness only.
 // The production export must never contain this module: the bundle check (scripts/client/
 // bundle-check.mjs) fails on the sentinel below.
-import { ApiError, createAuthSession, type Api, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type DaemonEnvAllowlist, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type HeldTokenEntry, type UpstreamEntry, type UpstreamAuth, type RegistryProjectEntry, type ProjectJiraSettings, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe, type DaemonCert, type EnrollmentToken } from "../api";
+import { ApiError, createAuthSession, type Api, type AuthFailureReason, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type DaemonEnvAllowlist, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type HeldTokenEntry, type UpstreamEntry, type UpstreamAuth, type RegistryProjectEntry, type ProjectJiraSettings, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe, type DaemonCert, type EnrollmentToken } from "../api";
 import { type LocationId, locationId as toLocationId, projectId as toProjectId, sessionId as toSessionId, type SessionId } from "../types";
 import type { AuthProvider, Change, CloneReason, ConnectionState, DaemonId, ProjectClone, ProjectId, Snapshot } from "../types";
 import { applyChanges } from "../order";
@@ -12,11 +12,14 @@ export const MOCK_SENTINEL = "__MICOLD_MOCK__";
 
 type ChangeInput = Change extends infer C ? (C extends Change ? Omit<C, "seq"> : never) : never;
 
+export type SignInOutcome = "signedIn" | AuthFailureReason;
+
 export interface MockControl {
   pushChange(change: ChangeInput): void;
   pushBatch(changes: ChangeInput[]): void;
   setProviders(providers: AuthProvider[]): void;
-  setSignInOutcome(outcome: "ok" | "refused" | "cancelled"): void;
+  /** What the next sign-in ends in (FR-023): a session, or any failure the real sign-in can report. */
+  setSignInOutcome(outcome: SignInOutcome): void;
   expireSession(): void;
   dropConnection(): void;
   goOffline(): void;
@@ -145,7 +148,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
   const lostListeners = new Set<() => void>();
   let connection: ConnectionState = { kind: "connected" };
   let providers = DEFAULT_PROVIDERS.map((p) => ({ ...p }));
-  let outcome: "ok" | "refused" | "cancelled" = "ok";
+  let outcome: SignInOutcome = "signedIn";
   let session: AuthSession | null = null;
   let created = 0;
   let added = 0;
@@ -972,8 +975,8 @@ export function createMockApi(): { api: Api; control: MockControl } {
       listProviders: async () => providers.map((p) => ({ ...p })),
       async signIn(providerId) {
         const provider = providers.find((p) => p.id === providerId && p.configured);
-        if (!provider || outcome === "refused") return { failure: "refused" };
-        if (outcome === "cancelled") return { failure: "cancelled" };
+        if (!provider) return { failure: "refused" };
+        if (outcome !== "signedIn") return { failure: outcome };
         tokenCounter += 1;
         session = createAuthSession(`mock-token-${tokenCounter}-${Math.random().toString(36).slice(2)}`, { name: "Mock User" });
         return session;

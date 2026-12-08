@@ -43,23 +43,29 @@ fn start(
 #[tokio::test(flavor = "multi_thread")]
 async fn api_addr_enables_the_listener() {
     let port = free_port();
-    let (_dir, _task) = start(&[
+    let (dir, _task) = start(&[
         format!("--api-addr=127.0.0.1:{port}"),
         "--allow-origin=http://127.0.0.1:8731".into(),
     ]);
     let addr = format!("127.0.0.1:{port}").parse().unwrap();
-    let mut ws = within("the listener accepts", async {
-        loop {
-            if tokio::net::TcpStream::connect(addr).await.is_ok() {
-                break Ws::connect(addr, Some("http://127.0.0.1:8731"))
-                    .await
-                    .unwrap();
-            }
+    // The store is open once the link socket exists; a real orchestrator needs a real token.
+    within("the orchestrator serves", async {
+        while !dir.path().join("o.sock").exists() {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
     })
     .await;
+    let token = crate::ws_support::local_sign_in(addr, dir.path(), "http://127.0.0.1:8731").await;
+    let mut ws = Ws::connect_with_token(addr, Some("http://127.0.0.1:8731"), &token)
+        .await
+        .unwrap();
     assert_eq!(ws.ask(json!({"id":1,"type":"ping"})).await["type"], "pong");
+    // The static test token is not accepted by a real orchestrator.
+    let mut stranger = Ws::connect_unauthenticated(addr, "/api/ws", Some("http://127.0.0.1:8731"))
+        .await
+        .unwrap();
+    stranger.send(json!({"type":"auth","token":"test"})).await;
+    assert_eq!(stranger.closed_code().await, Some(4401));
 }
 
 #[tokio::test(flavor = "multi_thread")]

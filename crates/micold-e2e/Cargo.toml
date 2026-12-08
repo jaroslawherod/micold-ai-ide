@@ -18,6 +18,8 @@ path = "src/lib.rs"
 
 [dependencies]
 base64 = { workspace = true }
+# #1733: the fake identity provider signs ID tokens (M2).
+ring = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 
@@ -31,6 +33,10 @@ path = "tests/ops/main.rs"
 [[test]]
 name = "link"
 path = "tests/link/main.rs"
+
+[[test]]
+name = "auth"
+path = "tests/auth/main.rs"
 
 [[test]]
 name = "restart"
@@ -56,3 +62,8 @@ path = "tests/ui/main.rs"
 [[bin]]
 name = "micold-fake-github"
 path = "src/bin/micold-fake-github.rs"
+
+# The fake identity provider of the `auth` e2e (#1733 M2, FR-024): tests only.
+[[bin]]
+name = "micold-fake-idp"
+path = "src/bin/micold-fake-idp.rs"

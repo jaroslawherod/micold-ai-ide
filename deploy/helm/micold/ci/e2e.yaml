@@ -8,3 +8,9 @@ ops:
 # The test daemon sidecar (FR-011): the suites exec `e2e-link` verbs into it.
 testDaemon:
   enabled: true
+# #1733 T016: the AUTH_TEST_CONTROL hook, active only in the `auth-test-control` build of the image
+# that scripts/e2e-kind.sh builds (the release image ignores it).
+orchestrator:
+  env:
+    - name: MICOLD_AUTH_TEST_CONTROL
+      value: 127.0.0.1:9199

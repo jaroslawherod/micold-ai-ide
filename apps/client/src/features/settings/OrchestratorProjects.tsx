@@ -13,6 +13,7 @@ import { errorKeyOf } from "../session/errors";
 import { spacing } from "../../theme/tokens.generated";
 import { useRequest } from "../projects/useRequest";
 import { EnvAllowlistEditor } from "./EnvAllowlistEditor";
+import { GitAuthorEditor } from "./GitAuthorEditor";
 import { ProjectSettingsEditor } from "./ProjectSettingsEditor";
 
 type Props = {
@@ -94,8 +95,12 @@ export function OrchestratorProjects({ tokens, onTokens }: Props) {
                 {t("settings.orchestratorProjects.none")}
               </Button>
             </View>
+            <Text variant="bodySmall">
+              {p.gitIdentity ? t("settings.orchestratorProjects.git.current", { name: p.gitIdentity.name, email: p.gitIdentity.email }) : t("settings.orchestratorProjects.git.none")}
+            </Text>
             <ProjectSettingsEditor project={p} busy={busy} onSave={(patch) => update(p.identity, patch)} />
             <EnvAllowlistEditor project={p.name} names={p.envAllowlist} busy={busy} onSave={(names, after) => update(p.identity, { envAllowlist: names }, after)} />
+            <GitAuthorEditor project={p.name} author={p.gitIdentity} busy={busy} onSave={(author, after) => update(p.identity, { gitIdentity: author }, after)} />
             {p.placements.map((pl) => (
               <View key={`${pl.daemon}\u0000${pl.path}`} style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
                 <Text variant="bodySmall" style={{ flex: 1 }}>

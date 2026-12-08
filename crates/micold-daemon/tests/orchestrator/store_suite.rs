@@ -7,9 +7,9 @@ use std::sync::Arc;
 
 use micold_core::daemon_config::Kind;
 use micold_core::orchestrator::{
-    Bootstrap, CertSerial, DaemonRecord, Health, Identity, NewAuditEntry, NewEnrollment, NewInvite,
-    NewUser, OwnerId, Provider, RedeemError, RedeemRefusal, Redemption, RefreshToken, Role,
-    StoreError, TenantId, TokenHash, UserId,
+    Bootstrap, CertSerial, ClaimError, DaemonRecord, Health, Identity, NewAuditEntry,
+    NewEnrollment, NewInvite, NewUser, OwnerId, Provider, RedeemError, RedeemRefusal, Redemption,
+    RefreshToken, Role, StoreError, TenantId, TokenHash, UserId,
 };
 use micold_core::protocol::routing::WireDaemonId;
 
@@ -612,6 +612,72 @@ pub(super) fn a_reused_refresh_token_revokes_its_family_and_no_other(
     );
 }
 
+pub(super) fn a_family_is_revoked_alone(backend: &mut impl FullBackend) {
+    let t = with_refresh_token(backend);
+    let auth = backend.auth(&t);
+    auth.put_refresh(&refresh_token("other", "u1", "fam-2", T + 100))
+        .unwrap();
+    assert_eq!(auth.revoke_family("fam", T + 1).unwrap(), 1);
+    assert_eq!(auth.revoke_family("fam", T + 2).unwrap(), 0);
+    assert_eq!(
+        auth.refresh(&hash("a")).unwrap().unwrap().revoked_at,
+        Some(T + 1)
+    );
+    assert_eq!(
+        auth.refresh(&hash("other")).unwrap().unwrap().revoked_at,
+        None
+    );
+}
+
+pub(super) fn a_local_link_on_a_fresh_store_creates_the_local_owner_once(
+    backend: &mut impl FullBackend,
+) {
+    let t = tenant("default");
+    let auth = backend.auth(&t);
+    auth.create_local_link(&hash("link"), T, T + 600).unwrap();
+    refused(auth.create_local_link(&hash("link"), T, T + 600));
+    let owner = auth
+        .redeem_local_link(&hash("link"), T + 1, &new_user("local", Role::Viewer))
+        .unwrap();
+    assert_eq!(auth.user(&owner).unwrap().unwrap().role, Role::Owner);
+    refused(auth.redeem_local_link(&hash("link"), T + 2, &new_user("again", Role::Viewer)));
+    assert_eq!(auth.users().unwrap().len(), 1);
+    drop(auth);
+    backend.reopen();
+    let auth = backend.auth(&t);
+    refused(auth.redeem_local_link(&hash("link"), T + 3, &new_user("again", Role::Viewer)));
+}
+
+pub(super) fn a_local_link_with_an_owner_returns_the_earliest_owner_and_creates_nobody(
+    backend: &mut impl FullBackend,
+) {
+    let t = tenant("default");
+    let auth = backend.auth(&t);
+    let mut late = new_user("late", Role::Owner);
+    late.created_at = T + 20;
+    let mut early = new_user("early", Role::Owner);
+    early.created_at = T + 10;
+    auth.create_user(&late).unwrap();
+    auth.create_user(&early).unwrap();
+    auth.create_local_link(&hash("link"), T, T + 600).unwrap();
+    let owner = auth
+        .redeem_local_link(&hash("link"), T + 1, &new_user("new", Role::Viewer))
+        .unwrap();
+    assert_eq!(owner, uid("early"));
+    assert_eq!(auth.users().unwrap().len(), 2);
+}
+
+pub(super) fn an_expired_or_unknown_local_link_is_refused_and_creates_nobody(
+    backend: &mut impl FullBackend,
+) {
+    let t = tenant("default");
+    let auth = backend.auth(&t);
+    auth.create_local_link(&hash("link"), T, T + 600).unwrap();
+    refused(auth.redeem_local_link(&hash("link"), T + 600, &new_user("local", Role::Owner)));
+    refused(auth.redeem_local_link(&hash("nope"), T + 1, &new_user("local", Role::Owner)));
+    assert!(auth.users().unwrap().is_empty());
+}
+
 pub(super) fn an_expired_refresh_token_is_refused_and_stays_as_it_was(
     backend: &mut impl FullBackend,
 ) {
@@ -766,6 +832,166 @@ pub(super) fn two_tenants_on_one_backend_see_disjoint_rows(backend: &mut impl Fu
         .unwrap();
 }
 
+fn linked(provider: Provider, subject: &str, user: &str) -> Identity {
+    Identity {
+        provider,
+        subject: subject.to_owned(),
+        user: uid(user),
+        email: Some("ann@example.test".to_owned()),
+        email_verified: true,
+    }
+}
+
+pub(super) fn an_invite_creates_its_user_and_identity_once_with_the_invites_role(
+    backend: &mut impl FullBackend,
+) {
+    let t = tenant("default");
+    let auth = backend.auth(&t);
+    auth.create_invite(&invite("i1", "tok", T + 100)).unwrap();
+    assert!(auth
+        .invite_by_hash(&hash("tok"))
+        .unwrap()
+        .unwrap()
+        .redeemed_at
+        .is_none());
+    assert_eq!(auth.invite_by_hash(&hash("nope")).unwrap(), None);
+    let redeemed = auth
+        .redeem_invite_creating(
+            &hash("tok"),
+            &new_user("u1", Role::Owner),
+            &linked(Provider::GitHub, "7", "u1"),
+            T + 1,
+        )
+        .unwrap();
+    assert_eq!(redeemed.redeemed_by, Some(uid("u1")));
+    assert_eq!(auth.user(&uid("u1")).unwrap().unwrap().role, Role::Operator);
+    assert_eq!(
+        auth.user_by_identity(Provider::GitHub, "7")
+            .unwrap()
+            .unwrap()
+            .id,
+        uid("u1")
+    );
+    assert_eq!(
+        auth.redeem_invite_creating(
+            &hash("tok"),
+            &new_user("u2", Role::Viewer),
+            &linked(Provider::GitHub, "8", "u2"),
+            T + 2,
+        ),
+        Err(ClaimError::AlreadyRedeemed)
+    );
+    assert_eq!(auth.user(&uid("u2")).unwrap(), None);
+    // An identity linked already loses, and the invite stays pending.
+    auth.create_invite(&invite("i2", "tok-2", T + 100)).unwrap();
+    assert_eq!(
+        auth.redeem_invite_creating(
+            &hash("tok-2"),
+            &new_user("u3", Role::Viewer),
+            &linked(Provider::GitHub, "7", "u3"),
+            T + 3,
+        ),
+        Err(ClaimError::AlreadyRedeemed)
+    );
+    assert_eq!(auth.user(&uid("u3")).unwrap(), None);
+    assert!(auth
+        .invite_by_hash(&hash("tok-2"))
+        .unwrap()
+        .unwrap()
+        .redeemed_at
+        .is_none());
+    // Expired.
+    assert_eq!(
+        auth.redeem_invite_creating(
+            &hash("tok-2"),
+            &new_user("u4", Role::Viewer),
+            &linked(Provider::GitHub, "9", "u4"),
+            T + 100,
+        ),
+        Err(ClaimError::AlreadyRedeemed)
+    );
+    assert_eq!(auth.users().unwrap().len(), 1);
+}
+
+pub(super) fn a_removed_users_identity_moves_to_the_user_a_new_invite_creates(
+    backend: &mut impl FullBackend,
+) {
+    let t = tenant("default");
+    let auth = backend.auth(&t);
+    auth.create_invite(&invite("i1", "tok", T + 100)).unwrap();
+    auth.redeem_invite_creating(
+        &hash("tok"),
+        &new_user("u1", Role::Viewer),
+        &linked(Provider::GitHub, "7", "u1"),
+        T + 1,
+    )
+    .unwrap();
+    auth.remove_user(&uid("u1"), T + 2).unwrap();
+    auth.create_invite(&invite("i2", "tok-2", T + 100)).unwrap();
+    auth.redeem_invite_creating(
+        &hash("tok-2"),
+        &new_user("u2", Role::Viewer),
+        &linked(Provider::GitHub, "7", "u2"),
+        T + 3,
+    )
+    .unwrap();
+    assert_eq!(
+        auth.user_by_identity(Provider::GitHub, "7")
+            .unwrap()
+            .unwrap()
+            .id,
+        uid("u2")
+    );
+}
+
+pub(super) fn the_bootstrap_code_creates_the_owner_once_while_none_exists(
+    backend: &mut impl FullBackend,
+) {
+    let t = tenant("default");
+    let auth = backend.auth(&t);
+    auth.set_bootstrap(&hash("code"), T).unwrap();
+    let use_it = |user: &str, subject: &str, at: u64, set_after: u64| {
+        auth.consume_bootstrap_creating_owner(
+            &hash("code"),
+            &new_user(user, Role::Viewer),
+            &linked(Provider::Google, subject, user),
+            at,
+            set_after,
+        )
+    };
+    // Expired: set at T, valid only when set after `set_after`.
+    assert_eq!(
+        use_it("o0", "g0", T + 5, T),
+        Err(ClaimError::AlreadyRedeemed)
+    );
+    assert_eq!(use_it("o1", "g1", T + 5, T - 1), Ok(()));
+    assert_eq!(auth.user(&uid("o1")).unwrap().unwrap().role, Role::Owner);
+    assert_eq!(
+        use_it("o2", "g2", T + 6, T - 1),
+        Err(ClaimError::AlreadyRedeemed)
+    );
+    assert_eq!(auth.users().unwrap().len(), 1);
+}
+
+pub(super) fn the_bootstrap_code_is_refused_while_an_owner_exists(backend: &mut impl FullBackend) {
+    let t = tenant("default");
+    let auth = backend.auth(&t);
+    auth.create_user(&new_user("boss", Role::Owner)).unwrap();
+    auth.set_bootstrap(&hash("code"), T).unwrap();
+    assert_eq!(
+        auth.consume_bootstrap_creating_owner(
+            &hash("code"),
+            &new_user("o1", Role::Owner),
+            &linked(Provider::GitHub, "1", "o1"),
+            T + 1,
+            0,
+        ),
+        Err(ClaimError::AlreadyRedeemed)
+    );
+    assert_eq!(auth.bootstrap().unwrap().unwrap().consumed_at, None);
+    assert_eq!(auth.users().unwrap().len(), 1);
+}
+
 macro_rules! auth_tests {
     (postgres: $make:expr) => {
         auth_tests!(@cases [cfg_attr(not(micold_postgres), ignore = "needs MICOLD_TEST_POSTGRES_URL")] $make);
@@ -794,6 +1020,10 @@ macro_rules! auth_tests {
             a_refresh_token_is_refused_twice_and_for_an_unknown_user,
             a_rotation_revokes_the_old_token_and_stores_the_new,
             a_reused_refresh_token_revokes_its_family_and_no_other,
+            a_family_is_revoked_alone,
+            a_local_link_on_a_fresh_store_creates_the_local_owner_once,
+            a_local_link_with_an_owner_returns_the_earliest_owner_and_creates_nobody,
+            an_expired_or_unknown_local_link_is_refused_and_creates_nobody,
             an_expired_refresh_token_is_refused_and_stays_as_it_was,
             revoking_a_users_refresh_tokens_counts_live_ones_and_survives_reopen,
             a_serial_is_recorded_once_and_unrevoked,
@@ -801,7 +1031,11 @@ macro_rules! auth_tests {
             an_enrollment_token_is_refused_twice,
             an_unknown_or_expired_enrollment_is_refused,
             an_enrollment_is_redeemed_once_across_reopen,
-            two_tenants_on_one_backend_see_disjoint_rows
+            two_tenants_on_one_backend_see_disjoint_rows,
+            an_invite_creates_its_user_and_identity_once_with_the_invites_role,
+            a_removed_users_identity_moves_to_the_user_a_new_invite_creates,
+            the_bootstrap_code_creates_the_owner_once_while_none_exists,
+            the_bootstrap_code_is_refused_while_an_owner_exists
         );
     };
     (@each $attr:tt $make:expr, $($case:ident),+) => {

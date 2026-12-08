@@ -1,22 +1,24 @@
 // #2126 M8 T062, T064 (US8, FR-026): a project's configuration in a real browser on the mock build:
-// its branch, git author and Jira settings are edited and saved, shown back as the registry stores
-// them after the section is built again, a value the daemon would refuse is refused in words, and the
-// editor fits the settings page at 300 px. Runs in chromium, firefox and webkit.
+// its branch and Jira settings are edited and saved (the git author is #2261's own editor), shown
+// back as the registry stores them after the section is built again, a value the daemon would
+// refuse is refused in words, and the editor fits the settings page at 300 px. Runs in chromium,
+// firefox and webkit.
 import { expect, test } from "@playwright/test";
 import { openSettings, signIn } from "./helpers";
 
 const APP = "project-settings-remote:github.com/acme-org/app";
 
-test("edits a project's branch, author and Jira settings and shows them back", async ({ page }) => {
+test("edits a project's branch and Jira settings and shows them back", async ({ page }) => {
   await signIn(page);
   await openSettings(page, "tokens");
   const editor = page.getByTestId(APP);
   await editor.scrollIntoViewIfNeeded();
   const save = editor.getByRole("button", { name: "Save configuration of app" });
   await expect(save).toBeDisabled();
+  // The git author is edited only in #2261's editor, never twice.
+  await expect(editor.getByLabel("Git author name for app", { exact: true })).toHaveCount(0);
+  await expect(page.getByLabel("Git author name for app", { exact: true })).toHaveCount(1);
   await editor.getByLabel("Default branch of app", { exact: true }).fill("develop");
-  await editor.getByLabel("Git author name for app", { exact: true }).fill("Ada");
-  await editor.getByLabel("Git author email for app", { exact: true }).fill("ada@example.org");
   await editor.getByLabel("Jira site of app", { exact: true }).fill("https://acme.atlassian.net/");
   await editor.getByLabel("Jira project key of app", { exact: true }).fill("APP");
   await editor.getByLabel("Jira account email for app", { exact: true }).fill("ada@example.org");

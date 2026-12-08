@@ -83,6 +83,13 @@ export interface RealOptions extends ConnectionOptions {
   pingMs: number;
   /** Silence after which the connection is dead; 40 s (R7). */
   deadMs: number;
+  /**
+   * The access token of the signed-in session (#1733, FR-002). When given, the socket is opened
+   * only once it returns a token, and its first frame, before anything else, is
+   * `{type:"auth", token}`; it is read again at every reconnect, so a refreshed token is used.
+   * Without it no `auth` frame is sent (a test double of the server).
+   */
+  accessToken?: () => string | undefined;
 }
 
 export const REAL_DEFAULTS: Omit<RealOptions, "random"> = {
@@ -148,6 +155,8 @@ function setupRun(run: Wire.SetupRunView | null | undefined): SetupRun | null {
 export class RealOrchestratorApi implements OrchestratorApi {
   private state: ConnectionState = { kind: "connecting" };
   private started = false;
+  /** Started, but no access token yet: the socket opens when `authenticated()` is called. */
+  private awaitingToken = false;
   private stateListeners = new Set<(s: ConnectionState) => void>();
   private batchListeners = new Set<{ since: number; cb: (changes: Change[]) => void }>();
   private snapshotListeners = new Set<(s: Snapshot) => void>();
@@ -200,6 +209,46 @@ export class RealOrchestratorApi implements OrchestratorApi {
     if (this.started) return;
     this.started = true;
     this.setState({ kind: "connecting" });
+    this.openTransport();
+  }
+
+  /**
+   * The sign-in produced a token: a connection that waited for it opens now, and an open one is
+   * told the renewed token so the server moves the expiry it closes the socket at (a renewal is
+   * the same `auth` frame; without it the socket would close at the old token's expiry).
+   */
+  authenticated(): void {
+    if (!this.started) return;
+    if (this.awaitingToken) {
+      this.openTransport();
+      return;
+    }
+    const token = this.options.accessToken?.();
+    if (token !== undefined && this.state.kind === "connected") this.transport.send(JSON.stringify({ type: "auth", token }));
+  }
+
+  /**
+   * The session ended (sign-out, or a refresh the server refused): the socket closes and waits for
+   * the next sign-in, which opens it again and resumes nothing from the old user.
+   */
+  deauthenticated(): void {
+    if (!this.started) return;
+    this.cancelTimers();
+    this.transport.close();
+    this.failAll(false);
+    this.disconnectTerminals();
+    this.epoch = null;
+    this.awaitingToken = true;
+    this.setState({ kind: "connecting" });
+  }
+
+  /** Opens the socket, or waits for the access token it must send first (FR-002). */
+  private openTransport(): void {
+    if (this.options.accessToken && this.options.accessToken() === undefined) {
+      this.awaitingToken = true;
+      return;
+    }
+    this.awaitingToken = false;
     this.transport.open();
   }
 
@@ -824,7 +873,7 @@ export class RealOrchestratorApi implements OrchestratorApi {
     if (!this.started || this.state.kind !== "offline") return;
     this.attempt = 0;
     this.setState({ kind: "connecting" });
-    this.transport.open();
+    this.openTransport();
   }
 
   stop(): void {
@@ -838,6 +887,9 @@ export class RealOrchestratorApi implements OrchestratorApi {
 
   private handleOpen(): void {
     this.lastRx = this.clock.now();
+    // The first frame signs the socket in; nothing is sent before it (FR-002).
+    const token = this.options.accessToken?.();
+    if (token !== undefined) this.transport.send(JSON.stringify({ type: "auth", token }));
     const since = this.epoch === null ? undefined : { epoch: this.epoch, seq: this.lastSeq };
     this.send(since ? { type: "subscribe", since } : { type: "subscribe" });
     this.schedulePing();
@@ -859,7 +911,7 @@ export class RealOrchestratorApi implements OrchestratorApi {
     this.setState({ kind: "reconnecting", attempt: this.attempt });
     this.retryTimer = this.clock.setTimeout(() => {
       this.retryTimer = undefined;
-      this.transport.open();
+      this.openTransport();
     }, retryDelay(this.attempt, this.options));
   }
 
@@ -871,7 +923,7 @@ export class RealOrchestratorApi implements OrchestratorApi {
       if (this.retryTimer === undefined) return;
       this.clock.clear(this.retryTimer);
       this.retryTimer = undefined;
-      this.transport.open();
+      this.openTransport();
       return;
     }
     const stale = this.state.kind === "connected" && this.clock.now() - this.lastRx >= this.options.pingMs;
@@ -882,7 +934,7 @@ export class RealOrchestratorApi implements OrchestratorApi {
     this.transport.close();
     this.attempt = 1;
     this.setState({ kind: "reconnecting", attempt: 1 });
-    this.transport.open();
+    this.openTransport();
   }
 
   private goOffline(): void {

@@ -59,7 +59,16 @@ async function stackUp(child: ChildProcess, log: () => string): Promise<void> {
 export const STACK_ENROLL_PORT = Number(process.env.MICOLD_LOCAL_ENROLL_PORT ?? 8732);
 export const STACK_LINK_PORT = STACK_ENROLL_PORT + 1;
 
+/** The fake identity provider's port and the orchestrator's test hook port (`idp: true`, #1733 M3). */
+export const STACK_IDP_PORT = Number(process.env.MICOLD_LOCAL_IDP_PORT ?? 8734);
+export const STACK_CONTROL_PORT = Number(process.env.MICOLD_LOCAL_CONTROL_PORT ?? 8735);
+
 export interface StackOptions {
+  /**
+   * Configures GitHub and Google sign-in against `micold-fake-idp` on `STACK_IDP_PORT`, and the
+   * orchestrator's `auth-test-control` hook (invites) on `STACK_CONTROL_PORT` (#1733 M3, T034).
+   */
+  idp?: boolean;
   /** Turns on the enrollment endpoint on `STACK_ENROLL_PORT` and the TLS link listener on `STACK_LINK_PORT` (#1729). */
   enroll?: boolean;
 
@@ -81,6 +90,13 @@ export async function startStack(dir = mkdtempSync(join(tmpdir(), "micold-e2e-st
       MICOLD_LOCAL_MODE: "process",
       MICOLD_LOCAL_DEMO: "1",
       ...(options.enroll ? { MICOLD_LOCAL_ENROLL_PORT: String(STACK_ENROLL_PORT), MICOLD_LOCAL_LINK_PORT: String(STACK_LINK_PORT) } : {}),
+      ...(options.idp
+        ? {
+            MICOLD_LOCAL_IDP_PORT: String(STACK_IDP_PORT),
+            MICOLD_LOCAL_CONTROL_PORT: String(STACK_CONTROL_PORT),
+            MICOLD_LOCAL_FAKE_IDP_BIN: need("MICOLD_LOCAL_FAKE_IDP_BIN"),
+          }
+        : {}),
       ...(options.daemonOptional ? { MICOLD_LOCAL_DAEMON_OPTIONAL: "1" } : {}),
       MICOLD_LOCAL_DIR: dir,
       MICOLD_LOCAL_API_PORT: String(STACK_API_PORT),
@@ -89,6 +105,8 @@ export async function startStack(dir = mkdtempSync(join(tmpdir(), "micold-e2e-st
       MICOLD_LOCAL_WEB_DIR: need("MICOLD_LOCAL_WEB_DIR"),
     },
   });
+  // The fixtures mint a local access link against this store (#1733 T047).
+  process.env.MICOLD_STACK_DATA_DIR = join(dir, "orchestrator");
   child.stdout?.on("data", (d) => (out += d));
   child.stderr?.on("data", (d) => (out += d));
   const exited = new Promise<void>((r) => child.once("exit", () => r()));

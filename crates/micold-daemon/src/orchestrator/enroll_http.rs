@@ -20,12 +20,12 @@ use micold_core::orchestrator::TenantId;
 use rustls::server::{ClientHello, ResolvesServerCert};
 use rustls::sign::CertifiedKey;
 use serde::{Deserialize, Serialize};
-use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::{TcpListener, TcpStream};
 use tokio_rustls::TlsAcceptor;
 
 use super::ca_files::{load_or_create, CaMaterial};
 use super::db::{SqlAuditStore, SqlAuthStore, StoreHandle};
+use super::http_min;
 
 /// The longest request body accepted.
 pub const MAX_BODY: usize = 16 * 1024;
@@ -33,8 +33,6 @@ pub const MAX_BODY: usize = 16 * 1024;
 pub const MAX_FAILURES: usize = 10;
 /// The window of [`MAX_FAILURES`].
 pub const FAILURE_WINDOW: Duration = Duration::from_secs(60);
-/// The longest request head read.
-const MAX_HEAD: usize = 8 * 1024;
 /// How long a peer may take for the TLS handshake and for the whole request.
 const IO_TIMEOUT: Duration = Duration::from_secs(10);
 /// How often the server certificate is checked for renewal (it is reissued in the last third of
@@ -55,11 +53,6 @@ struct EnrollReply<'a> {
     ca_sha256: &'a str,
     not_before: u64,
     not_after: u64,
-}
-
-#[derive(Serialize)]
-struct ErrorReply<'a> {
-    error: &'a str,
 }
 
 /// Source addresses and when they failed.
@@ -219,34 +212,11 @@ async fn connection(
     if (400..500).contains(&status) && status != 429 {
         ctx.limiter.record(peer);
     }
-    let head = format!(
-        "HTTP/1.1 {status} {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\
-         Cache-Control: no-store\r\nConnection: close\r\n\r\n",
-        reason(status),
-        body.len()
-    );
-    tls.write_all(head.as_bytes()).await?;
-    tls.write_all(body.as_bytes()).await?;
-    tls.shutdown().await
-}
-
-fn reason(status: u16) -> &'static str {
-    match status {
-        200 => "OK",
-        400 => "Bad Request",
-        403 => "Forbidden",
-        404 => "Not Found",
-        408 => "Request Timeout",
-        409 => "Conflict",
-        413 => "Payload Too Large",
-        429 => "Too Many Requests",
-        _ => "Internal Server Error",
-    }
+    http_min::write_reply(&mut tls, &http_min::Reply::json(status, body)).await
 }
 
 fn error_reply(status: u16, error: &str) -> (u16, String) {
-    let body = serde_json::to_string(&ErrorReply { error }).unwrap_or_default();
-    (status, body)
+    (status, http_min::error_body(error))
 }
 
 /// Read one request and answer it.
@@ -254,58 +224,21 @@ async fn exchange<S>(stream: &mut S, peer: IpAddr, ctx: &EnrollContext) -> io::R
 where
     S: tokio::io::AsyncRead + Unpin,
 {
-    let mut buffer = Vec::with_capacity(1024);
-    let head_end = loop {
-        if let Some(at) = find(&buffer, b"\r\n\r\n") {
-            break at;
-        }
-        if buffer.len() > MAX_HEAD {
-            return Ok(error_reply(400, "malformed_request"));
-        }
-        let mut chunk = [0_u8; 2048];
-        let read = stream.read(&mut chunk).await?;
-        if read == 0 {
-            return Ok(error_reply(400, "malformed_request"));
-        }
-        buffer.extend_from_slice(&chunk[..read]);
+    let head = match http_min::read_head(stream).await? {
+        Ok(head) => head,
+        Err(_) => return Ok(error_reply(400, "malformed_request")),
     };
-    let head = String::from_utf8_lossy(&buffer[..head_end]).into_owned();
-    let mut lines = head.split("\r\n");
-    let request_line = lines.next().unwrap_or_default();
-    let mut parts = request_line.split(' ');
-    let (method, path) = (
-        parts.next().unwrap_or_default(),
-        parts.next().unwrap_or_default(),
-    );
-    if (method, path) != ("POST", "/v1/enroll") {
+    if (head.method.as_str(), head.path()) != ("POST", "/v1/enroll") {
         return Ok(error_reply(404, "not_found"));
     }
     if ctx.limiter.blocked(peer) {
         return Ok(error_reply(429, "rate_limited"));
     }
-    let length = lines.find_map(|line| {
-        let (name, value) = line.split_once(':')?;
-        name.trim()
-            .eq_ignore_ascii_case("content-length")
-            .then(|| value.trim().parse::<usize>().ok())
-            .flatten()
-    });
-    let Some(length) = length else {
-        return Ok(error_reply(400, "malformed_request"));
+    let body = match http_min::read_body(stream, &head, MAX_BODY).await? {
+        Ok(body) => body,
+        Err(http_min::Refused::TooLarge) => return Ok(error_reply(413, "too_large")),
+        Err(http_min::Refused::Malformed) => return Ok(error_reply(400, "malformed_request")),
     };
-    if length > MAX_BODY {
-        return Ok(error_reply(413, "too_large"));
-    }
-    let mut body = buffer[head_end + 4..].to_vec();
-    while body.len() < length {
-        let mut chunk = [0_u8; 2048];
-        let read = stream.read(&mut chunk).await?;
-        if read == 0 {
-            return Ok(error_reply(400, "malformed_request"));
-        }
-        body.extend_from_slice(&chunk[..read]);
-    }
-    body.truncate(length);
     let Ok(request) = serde_json::from_slice::<EnrollRequest>(&body) else {
         return Ok(error_reply(400, "malformed_request"));
     };
@@ -368,12 +301,6 @@ fn status_of(refusal: EnrollRefusal) -> u16 {
         | EnrollRefusal::UnknownDaemon
         | EnrollRefusal::NotDue => 403,
     }
-}
-
-fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
-    haystack
-        .windows(needle.len())
-        .position(|window| window == needle)
 }
 
 /// What the orchestrator needs to serve enrollment, from its configuration.

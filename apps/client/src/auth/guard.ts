@@ -1,5 +1,7 @@
 // Route guard (FR-007, FR-008): every route but sign-in needs a session; the asked-for route rides
 // along as `returnTo` and is honoured only when it is a same-origin app path.
+import { LINK_PARAM } from "@micold/protocol/real";
+
 export const SIGN_IN_PATH = "/sign-in";
 
 const BASE = "http://micold.invalid";
@@ -21,8 +23,15 @@ export function guardRedirect(pathname: string, signedIn: boolean, search = ""):
   if (isSignInPath(pathname)) return pathname === SIGN_IN_PATH ? null : SIGN_IN_PATH;
   if (signedIn) return null;
   // The query rides along too, so a copied `/?session=<id>` opens that session after sign-in (#2061 T087).
-  const route = `${pathname}${search}`;
-  return route === "/" ? SIGN_IN_PATH : `${SIGN_IN_PATH}?returnTo=${encodeURIComponent(route)}`;
+  // A local access link (`?link=`) is redeemed on the sign-in page, so it moves there as a parameter of
+  // its own and stays out of `returnTo`: inside it nothing would redeem it, and it would outlive its use.
+  const params = new URLSearchParams(search);
+  const link = params.get(LINK_PARAM);
+  params.delete(LINK_PARAM);
+  const rest = params.toString();
+  const route = `${pathname}${rest ? `?${rest}` : ""}`;
+  const query = [route === "/" ? "" : `returnTo=${encodeURIComponent(route)}`, link ? `${LINK_PARAM}=${encodeURIComponent(link)}` : ""].filter(Boolean).join("&");
+  return query ? `${SIGN_IN_PATH}?${query}` : SIGN_IN_PATH;
 }
 
 /** The route to open after sign-in (path, query and fragment) if it is safe, else home. */

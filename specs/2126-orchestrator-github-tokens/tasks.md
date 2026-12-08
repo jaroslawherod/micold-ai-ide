@@ -115,7 +115,7 @@ Migration is two steps, so no milestone deletes what a later one still needs: st
 ### M8 Jira and review settings in the registry (US8, FR-023, FR-026)
 
 - [x] T062 [US8] Red: integration that an edit of a Jira or review setting reaches the next work order; migration step 2 (`migration/2`) uploads the settings, retry yields no duplicate (SC-010) and the daemon still keeps its files; `apps/client` jest and Playwright for view and edit per project
-- [x] T063 [US8] Move Jira and review settings into the registry and the work order (`crates/micold-core/src/project_registry.rs`, `orchestrator/projects.rs`, `db/projects.rs` migration 0010; Jira only, the daemon keeps no per-project review settings, see drift-M8); add migration step 2 (`migration/2` capability, format 2 upload of the settings)
+- [x] T063 [US8] Move Jira and review settings into the registry and the work order (`crates/micold-core/src/project_registry.rs`, `orchestrator/projects.rs`, `db/projects.rs` migration 0011; Jira only, the daemon keeps no per-project review settings, see drift-M8); add migration step 2 (`migration/2` capability, format 2 upload of the settings)
 - [x] T064 [US8] Client project page in `apps/client/src/features/` (shared primitives), en and pl, writes need settings-write (FR-004)
 - [x] T065 [US8] User guide: project page in `orchestrator-mode.md`
 - [x] T066 [US8] e2e (integration): settings edit, order, daemon applies it

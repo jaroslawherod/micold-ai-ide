@@ -1,8 +1,9 @@
-{{- if eq .Values.state.mode "postgres" }}
+{{- if include "micold.orchestratorConfig" . }}
 {{- /*
 FR-020 (#1732 M5): the orchestrator's daemon.toml (`--config`) for state.mode=postgres: [database]
 url_file names the URL in the database Secret. `kind = "kubernetes"` lets the Secret mount's
-0440 mode pass the owner-only check (V14).
+0440 mode pass the owner-only check (V14). #1733 M2: orchestrator.auth.config adds the [auth]
+table (sign-in providers, redirect URIs), its secret files mounted from orchestrator.auth.secret.
 */}}
 apiVersion: v1
 kind: ConfigMap
@@ -19,9 +20,19 @@ data:
     name = "orchestrator"
     kind = "kubernetes"
     data_dir = "/var/lib/micold"
+    {{- if eq .Values.state.mode "postgres" }}
 
     [database]
     url_file = "/etc/micold/database/url"
+    {{- end }}
+    {{- if .Values.orchestrator.auth.config }}
+
+    [auth]
+    {{- with .Values.orchestrator.auth.bootstrapCodeFile }}
+    bootstrap_code_file = {{ . | quote }}
+    {{- end }}
+    {{- .Values.orchestrator.auth.config | nindent 4 }}
+    {{- end }}
 {{- end }}
 {{- if gt (int .Values.daemons.count) 0 }}
 ---

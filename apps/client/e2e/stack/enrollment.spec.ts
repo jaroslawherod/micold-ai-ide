@@ -8,7 +8,8 @@ import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, test, type Page } from "@playwright/test";
+import { type Page } from "@playwright/test";
+import { expect, test, chooseLocalSignIn } from "./fixtures";
 import { openSettings } from "../helpers";
 import { STACK_LINK_PORT, STACK_WEB_PORT, startStack, type Stack } from "./stackProcess";
 
@@ -28,7 +29,7 @@ test.afterAll(async () => {
 
 async function signIn(page: Page): Promise<void> {
   await page.goto(`http://127.0.0.1:${STACK_WEB_PORT}/`);
-  await page.getByRole("button", { name: /Local orchestrator/ }).click();
+  await chooseLocalSignIn(page);
   await expect(page.getByTestId("sidebar")).toBeVisible();
 }
 

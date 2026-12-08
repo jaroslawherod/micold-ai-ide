@@ -124,9 +124,24 @@ describe("mock auth", () => {
     expect(await api.auth.signIn("github")).toEqual({ failure: "refused" });
     control.setSignInOutcome("cancelled");
     expect(await api.auth.signIn("github")).toEqual({ failure: "cancelled" });
-    control.setSignInOutcome("ok");
+    control.setSignInOutcome("signedIn");
     expect(await api.auth.signIn("gitlab")).toEqual({ failure: "refused" });
     expect(api.auth.currentSession()).toBeNull();
+  });
+
+  it.each(["uninvited", "rateLimited", "expired", "removed", "invalidInvite", "failed"] as const)(
+    "reports the %s outcome as a failure with no session (FR-023)",
+    async (outcome) => {
+      const { api, control } = createMockApi();
+      control.setSignInOutcome(outcome);
+      expect(await api.auth.signIn("github")).toEqual({ failure: outcome });
+      expect(api.auth.currentSession()).toBeNull();
+    },
+  );
+
+  it("takes the invite and the route a sign-in was started with, as the real one does", async () => {
+    const { api } = createMockApi();
+    expect(isAuthFailure(await api.auth.signIn("github", { invite: "inv-1", returnTo: "/sessions/s1" }))).toBe(false);
   });
 
   it("expires a session mid-use and tells the listeners", async () => {

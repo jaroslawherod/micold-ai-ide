@@ -57,6 +57,248 @@ pub struct OrchestratorConfig {
     pub cert_lifetime: CertLifetime,
     /// The TLS WebSocket listener for daemon links (#1730, FR-001); off by default.
     pub link_listener: Option<LinkListenerSettings>,
+    /// How people sign in (#1733).
+    pub auth: AuthSettings,
+}
+
+/// The sign-in settings (#1733): the file's `[auth]` table with its defaults filled in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AuthSettings {
+    /// The EdDSA signing keys (PEM); generated under the data directory when none is given.
+    pub signing_key_file: Option<PathBuf>,
+    /// Access-token lifetime, seconds (FR-006).
+    pub access_ttl: u64,
+    /// Refresh-token lifetime, seconds (FR-008).
+    pub refresh_ttl: u64,
+    /// How long a socket may take to send its first frame (FR-002).
+    pub socket_auth_timeout: std::time::Duration,
+    /// Sign-in attempts per key per minute (FR-017).
+    pub rate_limit_per_minute: u32,
+    /// The client URLs a sign-in may return to (FR-005), matched exactly.
+    pub redirect_uris: Vec<String>,
+    /// The configured sign-in providers (FR-004).
+    pub providers: Vec<ProviderSettings>,
+    /// The orchestrator's `/auth/callback` URL as providers redirect to it.
+    pub callback_url: Option<String>,
+    /// The mounted Secret holding the bootstrap code (FR-013).
+    pub bootstrap_code_file: Option<PathBuf>,
+    /// Peers whose `X-Forwarded-For` the rate limiter believes (FR-017).
+    pub trusted_proxies: Vec<std::net::IpAddr>,
+    /// How long an unfinished sign-in may take, seconds (FR-005).
+    pub flow_ttl: u64,
+}
+
+/// One configured sign-in provider, its endpoint URLs filled in (#1733, FR-004, FR-024).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProviderSettings {
+    /// Which provider.
+    pub provider: micold_core::orchestrator::Provider,
+    /// The OAuth client id.
+    pub client_id: String,
+    /// The file holding the client secret.
+    pub client_secret_file: PathBuf,
+    /// GitHub: the authorize endpoint.
+    pub authorize_url: String,
+    /// GitHub: the token endpoint.
+    pub token_url: String,
+    /// GitHub: the REST API base.
+    pub api_url: String,
+    /// Google: the OpenID discovery document.
+    pub discovery_url: String,
+}
+
+impl ProviderSettings {
+    fn of(
+        provider: micold_core::orchestrator::Provider,
+        file: &micold_core::daemon_config::AuthProvider,
+    ) -> io::Result<Self> {
+        use micold_core::orchestrator::Provider;
+        let key = provider.as_str();
+        if file.client_id.trim().is_empty() {
+            return Err(invalid(format!("auth.providers.{key}.client_id is empty")));
+        }
+        let pick = |value: &Option<String>, default: &str| {
+            value.clone().unwrap_or_else(|| default.to_owned())
+        };
+        let (authorize, token, api, discovery) = match provider {
+            Provider::GitHub => (
+                "https://github.com/login/oauth/authorize",
+                "https://github.com/login/oauth/access_token",
+                "https://api.github.com",
+                "",
+            ),
+            Provider::Google => (
+                "",
+                "",
+                "",
+                "https://accounts.google.com/.well-known/openid-configuration",
+            ),
+        };
+        Ok(Self {
+            provider,
+            client_id: file.client_id.clone(),
+            client_secret_file: file.client_secret_file.path().to_path_buf(),
+            authorize_url: pick(&file.authorize_url, authorize),
+            token_url: pick(&file.token_url, token),
+            api_url: pick(&file.api_url, api),
+            discovery_url: pick(&file.discovery_url, discovery),
+        })
+    }
+}
+
+impl Default for AuthSettings {
+    fn default() -> Self {
+        Self {
+            signing_key_file: None,
+            access_ttl: micold_core::orchestrator::signin::DEFAULT_ACCESS_TTL_SECS,
+            refresh_ttl: micold_core::orchestrator::signin::DEFAULT_REFRESH_TTL_SECS,
+            socket_auth_timeout: std::time::Duration::from_secs(10),
+            rate_limit_per_minute: 10,
+            redirect_uris: Vec::new(),
+            providers: Vec::new(),
+            callback_url: None,
+            bootstrap_code_file: None,
+            trusted_proxies: Vec::new(),
+            flow_ttl: micold_core::orchestrator::flow::FLOW_TTL_SECS,
+        }
+    }
+}
+
+impl AuthSettings {
+    /// The settings `file` (the `[auth]` table) gives, defaults elsewhere; an error names the key.
+    pub fn from_file(file: Option<&micold_core::daemon_config::Auth>) -> io::Result<Self> {
+        let mut settings = Self::default();
+        let Some(file) = file else {
+            return Ok(settings);
+        };
+        let duration = |key: &str, text: &Option<String>| -> io::Result<Option<u64>> {
+            match text {
+                None => Ok(None),
+                Some(text) => match parse_duration(text).filter(|d| !d.is_zero()) {
+                    Some(d) => Ok(Some(d.as_secs())),
+                    None => Err(invalid(format!(
+                        "auth.{key} {text:?} is not a duration like 15m, 30d or 90s"
+                    ))),
+                },
+            }
+        };
+        settings.signing_key_file = file
+            .signing_key_file
+            .as_ref()
+            .map(|p| p.path().to_path_buf());
+        if let Some(secs) = duration("access_ttl", &file.access_ttl)? {
+            settings.access_ttl = secs;
+        }
+        if let Some(secs) = duration("refresh_ttl", &file.refresh_ttl)? {
+            settings.refresh_ttl = secs;
+        }
+        if let Some(secs) = duration("socket_auth_timeout", &file.socket_auth_timeout)? {
+            settings.socket_auth_timeout = std::time::Duration::from_secs(secs);
+        }
+        if let Some(limit) = file.rate_limit_per_minute {
+            if limit == 0 {
+                return Err(invalid(
+                    "auth.rate_limit_per_minute must be at least 1".to_owned(),
+                ));
+            }
+            settings.rate_limit_per_minute = limit;
+        }
+        settings.redirect_uris = file.redirect_uris.clone();
+        if let Some(secs) = duration("flow_ttl", &file.flow_ttl)? {
+            settings.flow_ttl = secs;
+        }
+        use micold_core::orchestrator::Provider;
+        for (provider, entry) in [
+            (Provider::GitHub, &file.providers.github),
+            (Provider::Google, &file.providers.google),
+        ] {
+            if let Some(entry) = entry {
+                settings
+                    .providers
+                    .push(ProviderSettings::of(provider, entry)?);
+            }
+        }
+        settings.callback_url = file.callback_url.clone();
+        if !settings.providers.is_empty() && settings.callback_url.is_none() {
+            return Err(invalid(
+                "auth.callback_url: a sign-in provider is configured, so the orchestrator's /auth/callback URL must be given".to_owned(),
+            ));
+        }
+        settings.bootstrap_code_file = file
+            .bootstrap_code_file
+            .as_ref()
+            .map(|p| p.path().to_path_buf());
+        for text in &file.trusted_proxies {
+            let ip = text.parse().map_err(|_| {
+                invalid(format!(
+                    "auth.trusted_proxies {text:?} is not an IP address"
+                ))
+            })?;
+            settings.trusted_proxies.push(ip);
+        }
+        Ok(settings)
+    }
+
+    /// The signing keys: the file `signing_key_file` names, else `<data_dir>/auth/signing-key.pem`,
+    /// generated with mode `0600` when it does not exist and reused after (FR-016). Only the key
+    /// ids are ever logged.
+    pub fn signing_keys(
+        &self,
+        data_dir: &std::path::Path,
+    ) -> io::Result<micold_core::orchestrator::token::KeySet> {
+        use micold_core::orchestrator::token::KeySet;
+        let path = match &self.signing_key_file {
+            Some(path) => path.clone(),
+            None => data_dir.join("auth").join("signing-key.pem"),
+        };
+        match std::fs::read_to_string(&path) {
+            Ok(text) => KeySet::from_pem(&text)
+                .map_err(|e| invalid(format!("auth.signing_key_file {}: {e}", path.display()))),
+            Err(e) if e.kind() == io::ErrorKind::NotFound && self.signing_key_file.is_none() => {
+                let (pem, keys) = KeySet::generate().map_err(io::Error::other)?;
+                if write_private(&path, &pem)? {
+                    tracing::info!(key_ids = ?keys.key_ids(), "generated the orchestrator signing key");
+                    return Ok(keys);
+                }
+                // Another start-up made it first: use its key.
+                let text = std::fs::read_to_string(&path)?;
+                KeySet::from_pem(&text)
+                    .map_err(|e| invalid(format!("auth.signing_key_file {}: {e}", path.display())))
+            }
+            Err(e) => Err(invalid(format!(
+                "auth.signing_key_file {}: {e}",
+                path.display()
+            ))),
+        }
+    }
+}
+
+/// Write `text` to `path`, whole or not at all: it is written to a private temporary file (mode
+/// 0600, parent directories made) and linked into place, so a crash leaves no partial key and a
+/// concurrent start-up cannot overwrite the winner's. `false` when `path` already exists.
+fn write_private(path: &std::path::Path, text: &str) -> io::Result<bool> {
+    use std::io::Write as _;
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let temporary = path.with_extension(format!("tmp{}", std::process::id()));
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.mode(0o600);
+    }
+    let mut file = options.open(&temporary)?;
+    file.write_all(text.as_bytes())?;
+    file.sync_all()?;
+    let linked = std::fs::hard_link(&temporary, path);
+    let _ = std::fs::remove_file(&temporary);
+    match linked {
+        Ok(()) => Ok(true),
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Ok(false),
+        Err(e) => Err(e),
+    }
 }
 
 /// Where the daemon-link listener binds and the files it serves with (#1730): `[link_listener]`,
@@ -141,6 +383,8 @@ pub struct OrchestratorArgs {
     pub link_listen: Option<OsString>,
     /// The configuration file's `[link_listener]` table, filled in from the file, not a flag.
     pub link_listener_file: Option<micold_core::daemon_config::LinkListenerConfig>,
+    /// The configuration file's `[auth]` table, filled in from the file, not a flag (#1733).
+    pub auth_file: Option<micold_core::daemon_config::Auth>,
 }
 
 impl OrchestratorArgs {
@@ -239,10 +483,13 @@ impl OrchestratorConfig {
         };
         let ops_addr = addr_of(args.ops_addr, "--ops-addr", env, OPS_ADDR_ENV)?;
         let api_addr = addr_of(args.api_addr, "--api-addr", env, API_ADDR_ENV)?;
+        let auth = AuthSettings::from_file(args.auth_file.as_ref())?;
         if let Some(addr) = api_addr.filter(|addr| !addr.ip().is_loopback()) {
-            return Err(invalid(format!(
-                "the client API address {addr} is not loopback: it is served without TLS until #1733, so only a loopback address is accepted"
-            )));
+            if auth.providers.is_empty() {
+                return Err(invalid(format!(
+                    "auth.providers: the client API address {addr} is not loopback, so a sign-in provider must be configured; none is (FR-016)"
+                )));
+            }
         }
         let enroll_listen = addr_of(
             args.enroll_listen,
@@ -314,6 +561,7 @@ impl OrchestratorConfig {
             public_url,
             cert_lifetime,
             link_listener,
+            auth,
         })
     }
 
@@ -681,9 +929,137 @@ mod tests {
     }
 
     #[test]
-    fn a_non_loopback_api_address_is_refused_until_tls() {
+    fn a_non_loopback_api_address_without_a_provider_is_refused_naming_the_key() {
         let error = resolve(&["--api-addr=0.0.0.0:8730"], &[]).unwrap_err();
-        assert!(error.to_string().contains("#1733"), "{error}");
+        assert!(error.to_string().contains("auth.providers"), "{error}");
+    }
+
+    #[test]
+    fn a_loopback_api_address_and_a_non_loopback_ops_address_start() {
+        let config = resolve(
+            &["--api-addr=127.0.0.1:8730", "--ops-addr=0.0.0.0:9090"],
+            &[],
+        )
+        .unwrap();
+        assert_eq!(config.api_addr, Some("127.0.0.1:8730".parse().unwrap()));
+        assert_eq!(config.ops_addr, Some("0.0.0.0:9090".parse().unwrap()));
+    }
+
+    #[test]
+    fn the_auth_table_gives_its_values_and_a_bad_one_is_named_by_key() {
+        use micold_core::daemon_config::Auth;
+        let file = Auth {
+            client_token_file: None,
+            signing_key_file: None,
+            access_ttl: Some("5m".to_owned()),
+            refresh_ttl: Some("1d".to_owned()),
+            socket_auth_timeout: Some("3s".to_owned()),
+            rate_limit_per_minute: Some(4),
+            redirect_uris: vec!["http://127.0.0.1:8731/".to_owned()],
+            providers: Default::default(),
+            callback_url: None,
+            bootstrap_code_file: None,
+            trusted_proxies: vec!["127.0.0.1".to_owned()],
+            flow_ttl: Some("2m".to_owned()),
+        };
+        let settings = AuthSettings::from_file(Some(&file)).unwrap();
+        assert_eq!(
+            (
+                settings.access_ttl,
+                settings.refresh_ttl,
+                settings.rate_limit_per_minute
+            ),
+            (300, 86_400, 4)
+        );
+        assert_eq!(settings.flow_ttl, 120);
+        assert_eq!(
+            settings.trusted_proxies,
+            vec![std::net::IpAddr::from([127, 0, 0, 1])]
+        );
+        let github = micold_core::daemon_config::AuthProvider {
+            client_id: "cid".to_owned(),
+            client_secret_file: micold_core::daemon_config::SecretPath::new("/s/github"),
+            authorize_url: None,
+            token_url: Some("http://fake-idp:8080/login/oauth/access_token".to_owned()),
+            api_url: None,
+            discovery_url: None,
+        };
+        let with_provider = Auth {
+            providers: micold_core::daemon_config::AuthProviders {
+                github: Some(github),
+                google: None,
+            },
+            ..file.clone()
+        };
+        let error = AuthSettings::from_file(Some(&with_provider)).unwrap_err();
+        assert!(error.to_string().contains("auth.callback_url"), "{error}");
+        let settings = AuthSettings::from_file(Some(&Auth {
+            callback_url: Some("http://127.0.0.1:8730/auth/callback".to_owned()),
+            ..with_provider
+        }))
+        .unwrap();
+        let github = &settings.providers[0];
+        assert_eq!(
+            github.token_url,
+            "http://fake-idp:8080/login/oauth/access_token"
+        );
+        assert_eq!(
+            github.authorize_url,
+            "https://github.com/login/oauth/authorize"
+        );
+        let bad_proxy = Auth {
+            trusted_proxies: vec!["proxy.local".to_owned()],
+            ..file.clone()
+        };
+        let error = AuthSettings::from_file(Some(&bad_proxy)).unwrap_err();
+        assert!(
+            error.to_string().contains("auth.trusted_proxies"),
+            "{error}"
+        );
+        assert_eq!(
+            settings.socket_auth_timeout,
+            std::time::Duration::from_secs(3)
+        );
+        let bad = Auth {
+            access_ttl: Some("soon".to_owned()),
+            ..file
+        };
+        let error = AuthSettings::from_file(Some(&bad)).unwrap_err();
+        assert!(error.to_string().contains("auth.access_ttl"), "{error}");
+        assert_eq!(
+            AuthSettings::from_file(None).unwrap(),
+            AuthSettings::default()
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_signing_key_is_generated_private_under_the_data_dir_and_reused() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = tempfile::tempdir().unwrap();
+        let settings = AuthSettings::default();
+        let first = settings.signing_keys(dir.path()).unwrap();
+        let path = dir.path().join("auth").join("signing-key.pem");
+        assert_eq!(
+            std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        let again = settings.signing_keys(dir.path()).unwrap();
+        assert_eq!(first.key_ids(), again.key_ids());
+    }
+
+    #[test]
+    fn a_missing_configured_key_file_is_an_error_naming_the_key() {
+        let dir = tempfile::tempdir().unwrap();
+        let settings = AuthSettings {
+            signing_key_file: Some(dir.path().join("absent.pem")),
+            ..AuthSettings::default()
+        };
+        let error = settings.signing_keys(dir.path()).unwrap_err();
+        assert!(
+            error.to_string().contains("auth.signing_key_file"),
+            "{error}"
+        );
     }
 
     #[test]

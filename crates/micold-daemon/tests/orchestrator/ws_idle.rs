@@ -12,7 +12,8 @@ use crate::history::catalog;
 use crate::mcp::init_repo;
 use crate::structured::fake_stream_cli;
 use crate::ws_session_control::{change_where, project_and_root};
-use crate::ws_support::{fast, Api, Ws};
+use crate::ws_support::{authed, fast, Api, Ws};
+use micold_core::orchestrator::Role;
 use micold_daemon::orchestrator::ws::ApiOptions;
 
 /// SC-006: how long a change may take to reach a subscriber.
@@ -22,7 +23,7 @@ const REACHES: Duration = Duration::from_secs(2);
 async fn api_without_polling() -> Api {
     Api::start_with(ApiOptions {
         poll: Duration::from_secs(3600),
-        ..ApiOptions::default()
+        ..authed(Role::Owner)
     })
     .await
 }

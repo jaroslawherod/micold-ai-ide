@@ -133,12 +133,86 @@ micold-daemon orchestrator --api-addr 127.0.0.1:8730 --allow-origin http://127.0
 
 | Setting | Environment variable | What it does |
 |---|---|---|
-| `--api-addr <address:port>` | `MICOLD_ORCHESTRATOR_API_ADDR` | Where the API listens. Without it, nothing listens. Only a loopback address (`127.0.0.1`, `::1`) is accepted for now: the API has no TLS or sign-in yet. |
+| `--api-addr <address:port>` | `MICOLD_ORCHESTRATOR_API_ADDR` | Where the API listens. Without it, nothing listens. Only a loopback address (`127.0.0.1`, `::1`) is accepted until a sign-in provider can be configured: a non-loopback address without one is refused at start, with an error that names `auth.providers`. |
 | `--allow-origin <origin>` (repeat it for each) | `MICOLD_ORCHESTRATOR_ALLOW_ORIGINS` (comma separated) | The web pages allowed to connect, each an exact origin with its port, such as `http://127.0.0.1:8731`. `http://127.0.0.1:8731` does not allow `http://127.0.0.1:9999`. There is no wildcard. |
 
 A flag wins over its variable. A page from any other origin is refused before it can send anything,
 and the orchestrator logs `refused origin <origin>` as a warning. A program that is not a browser
 (and so sends no origin) may connect from the same machine only.
+
+### Every request needs a token
+
+The API is never open. A socket must send an access token as its first message, within 10 seconds,
+or it is closed (code 4401 for a missing or invalid token, 4408 for silence) and is sent nothing.
+The token is never accepted in the URL. Each message is then allowed under the signed-in user's role
+at that moment: a role change applies to the very next message, and a removed user's sockets close
+within two seconds. A socket also closes when its token expires (15 minutes); the page refreshes
+and reconnects, and picks up where it left off.
+
+On your own machine, with no sign-in provider, you sign in with a one-time **local access link**. It
+works once and expires after 10 minutes. Make one on the machine the orchestrator runs on:
+
+```sh
+micold-daemon orchestrator auth local-link --data-dir ~/.local/share/micold
+```
+
+The command prints a token. Open the web page with it as `?link=<token>`: the page redeems the link
+and removes it from the address, and you are signed in as the orchestrator's owner. On a fresh
+install with no owner yet, the first link you redeem creates the local owner. A link cannot be used
+twice; make another for the next browser. The page keeps you signed in for 30 days through a cookie
+that rotates every time it is used, and a copy of an old cookie that is presented again ends that
+sign-in.
+
+The signing key is generated under the data directory (`auth/signing-key.pem`, readable by you
+only) the first time the orchestrator starts. These keys of the `[auth]` table in `daemon.toml`
+change it: `signing_key_file` (one or more PEM keys; the first signs, all verify, so a new key can
+be added without ending sign-ins), `access_ttl`, `refresh_ttl`, `socket_auth_timeout` and
+`rate_limit_per_minute`. The sign-in keys are below.
+
+### Sign in with GitHub or Google
+
+An orchestrator that other people reach over the network signs people in with GitHub or Google.
+It refuses to start on a non-loopback `--api-addr` until at least one provider is configured. Make
+an OAuth app at the provider, put its client secret in a file readable only by the orchestrator, and
+add the provider to the `[auth]` table of `daemon.toml`:
+
+```toml
+[auth]
+callback_url = "https://micold.example.com/auth/callback"   # the provider redirects here
+redirect_uris = ["https://micold.example.com/signin/complete"]  # the web page's return URL
+
+[auth.providers.github]
+client_id = "Iv1.0123456789abcdef"
+client_secret_file = "/etc/micold/github-client-secret"
+
+[auth.providers.google]
+client_id = "1234.apps.googleusercontent.com"
+client_secret_file = "/etc/micold/google-client-secret"
+```
+
+Register `callback_url` as the OAuth app's callback (redirect) URL. The page shows one button per
+configured provider. Signing in runs entirely through the orchestrator: it keeps the client secret
+and talks to the provider, and the page only ever receives the orchestrator's own tokens. An
+unfinished sign-in expires after 10 minutes (`flow_ttl`).
+
+**Only invited people sign in.** Someone with no invite and no account is refused, and nothing about
+them is kept except one entry in the audit log; the refusal does not say whether the account
+exists. An invite is a one-time link with a role (viewer unless another is given). It may name an
+email address: then the provider must report that address, verified, for the invite to work, and
+a mismatch spends nothing. An invite works once and expires. Once someone has signed in, they sign
+in again without one. Two people trying one invite at the same moment: exactly one gets it.
+
+**The first owner** of a new deployment signs in with the one-time **bootstrap code** in place of an
+invite. Either mount it as a file (`bootstrap_code_file = "/etc/micold/bootstrap-code"`, never
+logged), or let the orchestrator make one: on its first start with no owner it writes it once to
+its log, on a line marked `BOOTSTRAP-CODE-ONCE`, and never again. The code is valid for 24 hours and
+works once; after an owner exists none is made or logged. While no owner exists yet, the offline
+command `micold-daemon orchestrator auth bootstrap-code --data-dir <dir>` replaces an unused code
+with a new one and prints it.
+
+Sign-in attempts are limited to 10 a minute per client address and per account
+(`rate_limit_per_minute`); more get "try again later" without affecting anyone else. Behind a reverse
+proxy, list it in `trusted_proxies` so the limit counts the client's address, not the proxy's.
 
 Through the API a page can list your daemons and sessions, read a structured session's conversation,
 and follow changes to the list. A `create_session` for Claude Code that leaves out `structured` starts
@@ -213,17 +287,26 @@ to be connected: the registry, the mappings and the tokens are the orchestrator'
 - **Add a project**: type its identity under *Project identity* and press *Add project*.
 - **Placements**: the daemons that may run the project's work, each with the project's path on it.
   Type a daemon's id and the path, press *Add placement*; *Remove* drops one.
-- **Configuration**: under each project, its *Repository URL*, *Default branch*, *Git author name*
-  and *Git author email*, and under *Jira* its *Jira site* (`https://<name>.atlassian.net`), *Jira
-  project key*, *Jira account email* and *Jira link base URL*, as the registry holds them. Change any
-  of them and press *Save configuration*. The Jira settings are saved only when you changed one of
-  their fields; until then each daemon keeps its own. Leaving the three Jira connection fields empty
-  removes the connection on every daemon of the project; an empty base URL removes it too. A value
-  the daemon would not store (a site or base URL that is not `https://`, a project key or email it
-  refuses) is refused and nothing is saved. The daemons get the change with the project's next task
-  (a new worktree or session): the daemon then uses that Jira connection for the project's tickets,
-  with its own stored Jira API token. Saving needs the Owner role; anyone signed in can see the
-  values.
+- **Configuration**: under each project, its *Repository URL* and *Default branch*, and under
+  *Jira* its *Jira site* (`https://<name>.atlassian.net`), *Jira project key*, *Jira account email*
+  and *Jira link base URL*, as the registry holds them. Change any of them and press *Save
+  configuration*; the git author has its own form (below). The Jira settings are saved only when
+  you changed one of their fields; until then each daemon keeps its own. Leaving the three Jira
+  connection fields empty removes the connection on every daemon of the project; an empty base URL
+  removes it too. A value the daemon would not store (a site or base URL that is not `https://`, a
+  project key or email it refuses) is refused and nothing is saved. The daemons get the change with
+  the project's next task (a new worktree or session): the daemon then uses that Jira connection for
+  the project's tickets, with its own stored Jira API token. Saving needs the Owner role; anyone
+  signed in can see the values.
+
+- **Git author**: under each project, the name and email its sessions commit as (author and
+  committer). The line above the form shows the current one, or *No git author set*. Type a name
+  under *Git author name* and an email under *Git author email* and press *Save git author*; to
+  change it, edit a field and save again. *Clear git author* (or saving both fields empty) removes
+  it, and a session started after that cannot commit unless the machine has a git identity of its
+  own. A field that is empty, or an email that is not like `name@example.org`, is refused with a
+  message under that field and nothing is saved.
+
 - **Environment variables**: under each project, the names of the daemon's variables that its
   sessions and setup scripts also get, besides `PATH`, `HOME`, `LANG` and the other basics. Type a
   name under *Variable name* and press *Add variable*; *Remove* drops one. A name is trimmed and may

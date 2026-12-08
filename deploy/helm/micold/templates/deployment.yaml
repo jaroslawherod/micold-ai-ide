@@ -93,12 +93,17 @@ spec:
             - --data-dir=/var/lib/micold
             {{- end }}
             - --socket=/run/micold/orchestrator.sock
-            {{- if eq .Values.state.mode "postgres" }}
+            {{- if include "micold.orchestratorConfig" . }}
             - --config=/etc/micold/daemon.toml
             {{- end }}
             {{- if .Values.orchestrator.api.enabled }}
+            {{- if .Values.orchestrator.api.bindAll }}
+            # Every pod address (#1733 M2): allowed only with a sign-in provider (FR-016).
+            - --api-addr=0.0.0.0:{{ .Values.orchestrator.api.port }}
+            {{- else }}
             # The client API on the pod's loopback (no TLS until #1733): reached by port-forward.
             - --api-addr=127.0.0.1:{{ .Values.orchestrator.api.port }}
+            {{- end }}
             {{- end }}
             {{- range .Values.orchestrator.allowOrigins }}
             - --allow-origin={{ . }}
@@ -154,13 +159,20 @@ spec:
               mountPath: /run/micold
             - name: tmp
               mountPath: /tmp
-            {{- if eq .Values.state.mode "postgres" }}
+            {{- if include "micold.orchestratorConfig" . }}
             - name: config
               mountPath: /etc/micold/daemon.toml
               subPath: daemon.toml
               readOnly: true
+            {{- end }}
+            {{- if eq .Values.state.mode "postgres" }}
             - name: database
               mountPath: /etc/micold/database
+              readOnly: true
+            {{- end }}
+            {{- with .Values.orchestrator.auth.secret }}
+            - name: auth-secrets
+              mountPath: /etc/micold/auth
               readOnly: true
             {{- end }}
         {{- range $i, $_ := until (int .Values.daemons.count) }}
@@ -229,10 +241,18 @@ spec:
         - name: tmp-daemon-{{ $i }}
           emptyDir: {}
         {{- end }}
-        {{- if eq .Values.state.mode "postgres" }}
+        {{- if include "micold.orchestratorConfig" . }}
         - name: config
           configMap:
             name: {{ include "micold.fullname" . }}-orchestrator-config
+        {{- end }}
+        {{- with .Values.orchestrator.auth.secret }}
+        - name: auth-secrets
+          secret:
+            secretName: {{ . }}
+            defaultMode: 0400
+        {{- end }}
+        {{- if eq .Values.state.mode "postgres" }}
         - name: database
           secret:
             secretName: {{ include "micold.databaseSecret" . }}

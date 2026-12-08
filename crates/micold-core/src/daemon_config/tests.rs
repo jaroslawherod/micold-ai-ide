@@ -1809,3 +1809,29 @@ fn database_the_view_shows_paths_and_states_never_the_url() {
         .to_string()
         .contains("database"));
 }
+
+#[cfg(unix)]
+#[test]
+fn v14_covers_the_sign_in_secret_files_of_auth() {
+    let dir = tempfile::tempdir().unwrap();
+    let client = secret_file(dir.path(), "github", 0o644);
+    let code = secret_file(dir.path(), "bootstrap", 0o644);
+    let body = format!(
+        "[auth]\ncallback_url = \"https://o.example/auth/callback\"\nbootstrap_code_file = \"{}\"\n\
+         [auth.providers.github]\nclient_id = \"c\"\nclient_secret_file = \"{}\"\n",
+        code.display(),
+        client.display()
+    );
+    let text = host(&body);
+    let found = check_files(&text, ORIGIN, &ok(&text));
+    let keys: Vec<&str> = found
+        .iter()
+        .filter(|f| f.rule == "V14")
+        .map(|f| f.key.as_str())
+        .collect();
+    assert!(
+        keys.contains(&"auth.providers.github.client_secret_file")
+            && keys.contains(&"auth.bootstrap_code_file"),
+        "{found:#?}"
+    );
+}

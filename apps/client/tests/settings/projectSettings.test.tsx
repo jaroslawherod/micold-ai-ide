@@ -1,6 +1,6 @@
 // #2126 M8 T062, T064 (US8, FR-023, FR-026, FR-004): a project's configuration in Settings: its
-// repository URL, default branch, git author and Jira settings are shown as the registry stores
-// them, edited and saved in one patch; a refused save (settings the daemon would not store, or a
+// repository URL, default branch and Jira settings are shown as the registry stores them, edited
+// and saved in one patch that leaves the git author (its own editor, #2261) as it is; a refused save (settings the daemon would not store, or a
 // user without settings-write) changes nothing and says why. Every string in en and pl.
 import { act, fireEvent, screen } from "@testing-library/react-native";
 import { ApiError } from "@micold/protocol";
@@ -27,21 +27,21 @@ describe("project configuration (#2126 M8)", () => {
     });
     await openSettings(mock);
     expect(value("Default branch of app")).toBe("main");
+    // One git author field per project: #2261's editor, not a second copy in the configuration.
+    expect(screen.getAllByLabelText("Git author name for app")).toHaveLength(1);
     expect(value("Git author name for app")).toBe("Ada");
     expect(value("Jira site of app")).toBe("https://acme.atlassian.net");
     expect(value("Jira project key of app")).toBe("APP");
     expect(value("Jira link base URL of app")).toBe("https://jira.acme.test");
   });
 
-  it("saves an edit of the branch, the author and Jira in one patch", async () => {
+  it("saves an edit of the branch and Jira in one patch, leaving the git author", async () => {
     const mock = createMockApi();
     await openSettings(mock);
     const update = jest.spyOn(mock.api.orchestrator, "updateProject");
     const save = () => screen.getByRole("button", { name: "Save configuration of app" });
     expect(save()).toBeDisabled();
     await type("Default branch of app", " develop ");
-    await type("Git author name for app", "Ada");
-    await type("Git author email for app", "ada@example.org");
     await type("Jira site of app", "https://acme.atlassian.net/");
     await type("Jira project key of app", "APP");
     await type("Jira account email for app", "ada@example.org");
@@ -49,7 +49,6 @@ describe("project configuration (#2126 M8)", () => {
     expect(update).toHaveBeenLastCalledWith(APP, {
       repositoryUrl: "",
       defaultBranch: "develop",
-      gitIdentity: { name: "Ada", email: "ada@example.org" },
       jira: { connection: { site: "https://acme.atlassian.net/", projectKey: "APP", email: "ada@example.org" }, baseUrl: null },
     });
     const [stored] = await mock.api.orchestrator.listProjectRegistry();
@@ -90,12 +89,12 @@ describe("project configuration (#2126 M8)", () => {
     expect(stored?.jira).toBeNull();
   });
 
-  it("clears a blank author, and Jira settings only when the user cleared them", () => {
+  it("clears Jira settings only when the user cleared them, and never sends the git author", () => {
     const row = { identity: APP, name: "app", repositoryUrl: null, defaultBranch: null, gitIdentity: null, token: null, tokenChoice: "none" as const, envAllowlist: [], jira: null, placements: [] };
     const blank = fieldsOf(row);
-    expect(patchOf(blank, blank)).toEqual({ repositoryUrl: "", defaultBranch: "", gitIdentity: null });
+    expect(patchOf(blank, blank)).toEqual({ repositoryUrl: "", defaultBranch: "" });
     const held = fieldsOf({ ...row, jira: { connection: null, baseUrl: "https://jira.acme.test" } });
-    expect(patchOf(blank, held)).toEqual({ repositoryUrl: "", defaultBranch: "", gitIdentity: null, jira: { connection: null, baseUrl: null } });
+    expect(patchOf(blank, held)).toEqual({ repositoryUrl: "", defaultBranch: "", jira: { connection: null, baseUrl: null } });
   });
 
   it("speaks Polish", async () => {

@@ -649,6 +649,27 @@ a margin on a phone), with a button per sign-in provider the orchestrator offers
 picker: before you have chosen a language in Settings, it follows your browser's language (Polish
 for a browser set to Polish, English otherwise).
 
+On a Micold the owner has set up for sign-in, the buttons are **Sign in with GitHub** and **Sign in with
+Google**, and only the providers the owner configured appear. Pick one, approve at the provider, and you
+land signed in on the page you asked for. An invite link opens the same page with `?invite=<token>`: use it
+the first time, with the account the owner invited. Your session lasts until you sign out; the page renews
+it quietly, and a reload keeps you signed in. Nothing about your session is kept in the page's storage.
+
+When the sign-in does not work, the card says why, in your language, with **Try again**:
+
+| Message | What it means |
+|---|---|
+| *… signed you in, but this account has not been invited* | The provider accepted you, but the owner has not invited this account. Ask the owner for an invite. |
+| *This invite is not valid for …* | The invite is expired, already used, or was made for another account or email. Ask for a new one. |
+| *The sign-in with … was cancelled* | You cancelled at the provider. **Try again** starts over. |
+| *The sign-in expired or was already used* | The sign-in took too long, or the page was reloaded after it finished; also shown when a signed-in session ends. Sign in again. |
+| *Too many sign-in attempts* | Wait a minute. |
+| *This account has been removed from this Micold* | The owner removed it. |
+| *The sign-in with … failed* | The provider or the connection failed. Check the connection and try again. |
+
+A Micold with no provider set up shows *Sign-in is not set up*; on the owner's own machine, **Sign in with
+Local orchestrator** takes the one-time link the orchestrator prints.
+
 ## Going to a session quickly
 
 Press **Ctrl+K** (**Cmd+K** on a Mac), or **Go to…** in the top app bar, to open the quick switcher. It

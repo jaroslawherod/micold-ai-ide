@@ -273,6 +273,49 @@ impl Cluster {
         }
     }
 
+    /// A one-time local access link made in the orchestrator's own store, by running
+    /// `micold-daemon orchestrator auth local-link` in its container (#1733, FR-015). `postgres`
+    /// says the release keeps its state in postgres (`--config` names the database).
+    pub fn local_link(&self, postgres: bool) -> std::io::Result<String> {
+        let pod = self.orchestrator_pod()?;
+        let mut command = vec![
+            MICOLD_DAEMON,
+            "orchestrator",
+            "auth",
+            "local-link",
+            "--data-dir",
+            "/var/lib/micold",
+        ];
+        if postgres {
+            command.extend(["--config", "/etc/micold/daemon.toml"]);
+        }
+        let out = self.exec(&format!("pod/{pod}"), ORCHESTRATOR_CONTAINER, &command)?;
+        if !out.status.success() {
+            return Err(other(format!(
+                "auth local-link failed: {}",
+                stderr_of(&out)
+            )));
+        }
+        let token = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+        if token.is_empty() {
+            return Err(other("auth local-link printed no token"));
+        }
+        Ok(token)
+    }
+
+    /// Signs in as the orchestrator's owner: mints a fresh local access link (links are single
+    /// use, so never share one) and redeems it at `POST /auth/local` of the client API at `api`,
+    /// from `origin`.
+    pub fn sign_in(
+        &self,
+        api: SocketAddr,
+        origin: &str,
+        postgres: bool,
+    ) -> std::io::Result<SignedIn> {
+        let link = self.local_link(postgres)?;
+        redeem_local_link(api, origin, &link)
+    }
+
     /// Starts `kubectl port-forward <target> :<port>` and waits for the local address it prints.
     pub fn port_forward(&self, target: &str, port: u16) -> std::io::Result<PortForward> {
         let mut child = self
@@ -343,6 +386,49 @@ pub fn forwarded_addr(line: &str) -> Option<SocketAddr> {
     let (local, _) = rest.split_once(" -> ")?;
     let addr: SocketAddr = local.parse().ok()?;
     addr.is_ipv4().then_some(addr)
+}
+
+/// What `/auth/local` and `/auth/refresh` hand a signed-in client.
+#[derive(Debug, Clone)]
+pub struct SignedIn {
+    pub access_token: String,
+    /// The value of the `micold_refresh` cookie.
+    pub refresh_cookie: String,
+}
+
+/// Redeems the local access link `link` at the client API `addr`: the access token and the
+/// refresh cookie. A refusal is an error carrying the status.
+pub fn redeem_local_link(addr: SocketAddr, origin: &str, link: &str) -> std::io::Result<SignedIn> {
+    let body = serde_json::json!({ "token": link }).to_string();
+    let reply = http_post(addr, "/auth/local", &[("Origin", origin)], &body)?;
+    signed_in_of(&reply)
+}
+
+/// The access token and cookie of a successful `/auth/*` reply.
+pub fn signed_in_of(reply: &HttpReply) -> std::io::Result<SignedIn> {
+    if reply.status != 200 {
+        return Err(other(format!(
+            "the sign-in was refused: {} {}",
+            reply.status, reply.body
+        )));
+    }
+    let json: serde_json::Value = serde_json::from_str(&reply.body)
+        .map_err(|e| other(format!("not JSON: {e}: {}", reply.body)))?;
+    let access_token = json["access_token"]
+        .as_str()
+        .ok_or_else(|| other("no access_token in the reply"))?
+        .to_owned();
+    let cookie = reply
+        .headers
+        .iter()
+        .filter(|(k, _)| k.eq_ignore_ascii_case("set-cookie"))
+        .find_map(|(_, v)| v.strip_prefix("micold_refresh="))
+        .map(|v| v.split(';').next().unwrap_or_default().to_owned())
+        .ok_or_else(|| other("no micold_refresh cookie in the reply"))?;
+    Ok(SignedIn {
+        access_token,
+        refresh_cookie: cookie,
+    })
 }
 
 /// A running `kubectl port-forward`; killed on drop.
@@ -433,6 +519,21 @@ pub fn http_post_within(
 pub fn http_get(addr: SocketAddr, path: &str) -> std::io::Result<(u16, String)> {
     let request = format!("GET {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
     http_exchange(addr, &request, Duration::from_secs(10)).map(|reply| (reply.status, reply.body))
+}
+
+/// `GET <path>` with the extra `headers` over plain HTTP/1.1 to `addr`; the whole reply (#1733:
+/// a redirect's `Location`).
+pub fn http_get_with(
+    addr: SocketAddr,
+    path: &str,
+    headers: &[(&str, &str)],
+) -> std::io::Result<HttpReply> {
+    let mut request = format!("GET {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n");
+    for (k, v) in headers {
+        request.push_str(&format!("{k}: {v}\r\n"));
+    }
+    request.push_str("\r\n");
+    http_exchange(addr, &request, Duration::from_secs(15))
 }
 
 /// Sends the raw `request` and reads the reply to its end: a `Content-Length` body is read to that
