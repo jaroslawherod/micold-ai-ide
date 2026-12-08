@@ -129,8 +129,8 @@ An operator finds an in-cluster daemon StatefulSet example, a compose example wi
 
 - **FR-001**: The release workflow MUST build, push and cosign-sign the orchestrator image (distroless, non-root, read-only root) and the web image, both for amd64 and arm64, tagged with the release version, and MUST NOT publish the release when either fails.
 - **FR-002**: The chart's `appVersion` MUST equal the release version at each release.
-- **FR-003**: The chart MUST render a Service for API port 8080 and a Service for link port 8443, the latter `LoadBalancer` by default, with type, annotations and class settable.
-- **FR-004**: The chart MUST render a Gateway API `HTTPRoute` for web and API on a configured host, and a classic `Ingress` as an alternative; neither routes the ops port.
+- **FR-003**: The chart MUST render a Service for link port 8443, `LoadBalancer` by default, and (under FR-016) a Service for API port 8080, with type, annotations and class settable.
+- **FR-004**: The chart MUST render a Gateway API `HTTPRoute` for web and API on a configured host (under FR-016), and a classic `Ingress` as an alternative; neither routes the ops port.
 - **FR-005**: The chart MUST optionally render a `TLSRoute` passing the link through, and a cert-manager `Certificate`.
 - **FR-006**: The chart MUST optionally render NetworkPolicies allowing egress to the database, DNS and 443 outside cluster CIDRs only, and ingress as in User Story 4.
 - **FR-007**: The chart MUST optionally render a `ServiceMonitor` and a CloudNativePG `Cluster` whose generated Secret feeds the database URL.
@@ -142,6 +142,7 @@ An operator finds an in-cluster daemon StatefulSet example, a compose example wi
 - **FR-013**: The repository MUST contain a compose example with Postgres, and docs for install, OAuth app setup, database and CA key backup, and upgrade.
 - **FR-014**: `values.schema.json` MUST describe every new value, and `helm lint` and kubeconform MUST pass over every `ci/` values file.
 - **FR-015**: A kind CI job with Envoy Gateway and CloudNativePG MUST run the flow of User Story 5.
+- **FR-016**: The API Service and the API paths of any route MUST render only when `orchestrator.api.enabled`, `bindAll` and an auth provider are configured; the schema rejects `gateway.enabled` or `ingress.enabled` unless they are (web alone is useless without the API), so no route fronts a listener that does not exist. Given `gateway.enabled` with the API disabled, `helm template` fails with a message naming the missing value.
 
 ### Key Entities
 
