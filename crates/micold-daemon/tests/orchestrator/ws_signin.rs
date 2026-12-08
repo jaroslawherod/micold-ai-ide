@@ -176,6 +176,7 @@ fn error_of(landed: Landed) -> String {
 async fn an_invited_github_identity_signs_in_and_its_token_opens_a_socket() {
     let rig = rig(1000).await;
     let invite = rig.invite(Role::Operator, None);
+    let invite_text = invite.clone();
     let browser = rig.browser("10.0.1.1");
     let landed =
         off(move || browser.sign_in("github", Some(&invite), &[("id", "4242"), ("login", "ann")]))
@@ -207,6 +208,14 @@ async fn an_invited_github_identity_signs_in_and_its_token_opens_a_socket() {
     let again = off(move || browser.sign_in("github", None, &[("id", "4242")])).await;
     assert!(matches!(again, Landed::Signed(_)));
     assert_eq!(rig.users(), 1);
+    // Both sign-ins are audited, under the user, and no entry holds the invite token (FR-021).
+    let trail = rig.audit.recent(100, None).unwrap();
+    let signins: Vec<_> = trail.iter().filter(|e| e.action == "signin").collect();
+    assert_eq!(signins.len(), 2);
+    assert!(signins.iter().all(|e| e.actor == user.id.as_str()));
+    assert!(trail
+        .iter()
+        .all(|e| !e.detail.contains(&invite_text) && !e.target.contains(&invite_text)));
 }
 
 #[tokio::test(flavor = "multi_thread")]

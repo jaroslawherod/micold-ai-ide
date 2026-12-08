@@ -531,7 +531,7 @@ async fn arm_bootstrap(
         Armed::FromFile => tracing::info!("bootstrap code armed from auth.bootstrap_code_file"),
         Armed::StillLive => tracing::info!("the bootstrap code generated earlier is still valid"),
         Armed::Consumed => tracing::warn!(
-            "no owner exists and the bootstrap code was used; reset it offline with `bootstrap-code --reset`"
+            "no owner exists and the bootstrap code was used; no new code is made (an offline reset arrives with #1733 M4)"
         ),
         Armed::OwnerExists => {}
     }

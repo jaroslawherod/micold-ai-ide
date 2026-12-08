@@ -358,12 +358,13 @@ impl AuthHttp {
     }
 
     /// The client's address for rate limiting: the peer, or, when the peer is a trusted proxy,
-    /// the last address its `X-Forwarded-For` names (R7).
+    /// the last address the last `X-Forwarded-For` line names (R7): the value the proxy itself
+    /// added, whether it appended to the client's line or sent a line of its own.
     fn client_address(&self, head: &Head, peer: IpAddr) -> IpAddr {
         if !self.trusted_proxies.contains(&peer) {
             return peer;
         }
-        head.header("x-forwarded-for")
+        head.last_header("x-forwarded-for")
             .and_then(|list| list.rsplit(',').next())
             .and_then(|last| last.trim().parse().ok())
             .unwrap_or(peer)
@@ -493,8 +494,9 @@ impl AuthHttp {
             identity.provider.as_str(),
             identity.subject
         );
-        if let Some(limited) = self.limited(&account) {
-            return limited;
+        if self.limited(&account).is_some() {
+            // The browser is mid-redirect: send it back to the client page, which says so.
+            return back("error=rate_limited");
         }
         let (store, audit, presented) = (
             Arc::clone(&self.store),
@@ -858,6 +860,38 @@ mod tests {
         let body = format!("{{\"token\":\"{}\"}}", link.unwrap().expose());
         let signed = call(&deployed, &post("/auth/local", "", &body)).await;
         assert!(attrs(&signed).contains("HttpOnly; Secure; SameSite=Strict"));
+    }
+
+    #[tokio::test]
+    async fn the_rate_limit_key_is_what_the_trusted_proxy_added_last() {
+        let mut fx = fixture(true);
+        fx.http.trusted_proxies = vec![IpAddr::from([127, 0, 0, 1])];
+        let head = |text: &str| {
+            let text = text.to_owned();
+            async move {
+                http_min::read_head(&mut text.as_bytes())
+                    .await
+                    .unwrap()
+                    .unwrap()
+            }
+        };
+        let proxy = IpAddr::from([127, 0, 0, 1]);
+        // The client's own line first, the proxy's line after it: the proxy's counts.
+        let two =
+            head("GET / HTTP/1.1\r\nX-Forwarded-For: 9.9.9.9\r\nX-Forwarded-For: 10.0.0.1\r\n\r\n")
+                .await;
+        assert_eq!(
+            fx.http.client_address(&two, proxy),
+            IpAddr::from([10, 0, 0, 1])
+        );
+        let appended = head("GET / HTTP/1.1\r\nX-Forwarded-For: 9.9.9.9, 10.0.0.2\r\n\r\n").await;
+        assert_eq!(
+            fx.http.client_address(&appended, proxy),
+            IpAddr::from([10, 0, 0, 2])
+        );
+        // An untrusted peer's header is ignored.
+        let stranger = IpAddr::from([192, 0, 2, 1]);
+        assert_eq!(fx.http.client_address(&appended, stranger), stranger);
     }
 
     #[tokio::test]

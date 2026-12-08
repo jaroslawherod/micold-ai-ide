@@ -171,7 +171,8 @@ pub fn query_param(text: &str, name: &str) -> Option<String> {
     String::from_utf8(out).ok()
 }
 
-fn s256(verifier: &str) -> String {
+/// The S256 PKCE challenge of `verifier`.
+pub(crate) fn s256(verifier: &str) -> String {
     let digest = ring::digest::digest(&ring::digest::SHA256, verifier.as_bytes());
     URL_SAFE_NO_PAD.encode(digest.as_ref())
 }

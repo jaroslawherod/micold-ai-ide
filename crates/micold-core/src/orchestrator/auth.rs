@@ -489,8 +489,10 @@ pub trait AuthStore: Send + Sync {
     /// anything is consumed).
     fn invite_by_hash(&self, hash: &TokenHash) -> Result<Option<Invite>, StoreError>;
     /// In one transaction (#1733, FR-011): mark the invite redeemed by `user.id`, create `user`
-    /// with the invite's role (whatever `user.role` says) and link `identity` to it. Only one of
-    /// concurrent callers wins; every other gets [`ClaimError::AlreadyRedeemed`] and no row.
+    /// with the invite's role (whatever `user.role` says) and link `identity` to it. An identity
+    /// still linked to an active user is refused; one linked to a removed user moves to the new
+    /// user (a removed person can be invited back). Only one of concurrent callers wins; every
+    /// other gets [`ClaimError::AlreadyRedeemed`] and no row.
     fn redeem_invite_creating(
         &self,
         hash: &TokenHash,
@@ -727,12 +729,18 @@ impl MemoryAuthStore {
 }
 
 impl TenantRows {
-    /// Whether `user` can be created and `identity` linked to it: neither exists yet.
+    /// Whether `user` can be created and `identity` linked to it: the user does not exist, and
+    /// the identity is unlinked or linked to a removed user (who may be invited back).
     fn claimable(&self, user: &NewUser, identity: &Identity) -> bool {
-        !self.users.contains_key(&user.id)
-            && !self
-                .identities
-                .contains_key(&(identity.provider, identity.subject.clone()))
+        let identity_free = self
+            .identities
+            .get(&(identity.provider, identity.subject.clone()))
+            .is_none_or(|linked| {
+                self.users
+                    .get(&linked.user)
+                    .is_none_or(|owner| owner.removed_at.is_some())
+            });
+        !self.users.contains_key(&user.id) && identity_free
     }
 
     /// Create `user` with `role` and link `identity` to it.

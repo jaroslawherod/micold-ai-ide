@@ -11,8 +11,12 @@
 | `crates/micold-e2e/src/fake_github.rs` | Its request parser is reused by the fake IdP (`pub(crate)`), not copied. |
 | `crates/micold-daemon/tests/orchestrator/ws_signin.rs`, `main.rs` | T019's cases also run in process against the fake IdP, so `cargo test` (and CI without kind) covers sign-in end to end. |
 | `crates/micold-daemon/tests/orchestrator/store_suite.rs` | T023's claim methods on every backend. |
-| `deploy/helm/micold/ci/signin.yaml` (not `ci/auth.yaml`) | T048b says "wired in `ci/auth.yaml`"; `auth.yaml` stays the loopback, provider-less values of the shared and fresh releases, so the provider release layers its own file on top of it. |
-| `deploy/helm/micold/templates/*.yaml`, `values.yaml`, `values.schema.json` | The chart had no way to give the orchestrator an `[auth]` table, a Secret of client secrets, or a non-loopback API bind: `orchestrator.auth.{config,secret,bootstrapCodeFile}` and `orchestrator.api.bindAll`. |
+| `deploy/helm/micold/ci/signin.yaml` (not `ci/auth.yaml`, which plan-drift reports MISSING) | T048b says "wired in `ci/auth.yaml`"; `auth.yaml` stays the loopback, provider-less values of the shared and fresh releases, so the provider release layers its own file on top of it. |
+| `Dockerfile.orchestrator` | T021's "Dockerfile target": the `fake-idp` stage lives in the one Dockerfile that already holds the `fake-github` target. |
+| `crates/micold-core/src/orchestrator/mod.rs`, `crates/micold-e2e/src/lib.rs`, `crates/micold-e2e/Cargo.toml` | Declare the new modules (`flow`, `fake_idp`, `signin`), export `ClaimError`, and add the `micold-fake-idp` binary target. |
+| `crates/micold-daemon/tests/orchestrator/main.rs`, `crates/micold-e2e/tests/auth/main.rs` | Wire the new test modules (`ws_signin`, `signin`). |
+| `crates/micold-core/src/daemon_config/files.rs`, `crates/micold-core/src/daemon_config/tests.rs` | Review A: the new secret files (`client_secret_file`, `bootstrap_code_file`) join the V14 mode check and the secret watch list, with a test. |
+| `deploy/helm/micold/templates/_helpers.tpl`, `templates/deployment.yaml`, `templates/orchestrator-config.yaml`, `values.yaml`, `values.schema.json` | The chart had no way to give the orchestrator an `[auth]` table, a Secret of client secrets, or a non-loopback API bind: `orchestrator.auth.{config,secret,bootstrapCodeFile}` and `orchestrator.api.bindAll`. |
 | `scripts/e2e-signin-release.sh`, `scripts/e2e-kind.sh` | Install and reinstall the T048b release (with the fake IdP pod and a random Secret per run); build and load the fake IdP image. |
 | `crates/micold-e2e/tests/auth/support.rs`, `main.rs` | Hook helpers (`invite`, `users`, `identity`, `audit_count`) and the module. |
 

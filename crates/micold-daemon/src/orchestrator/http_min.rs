@@ -49,6 +49,16 @@ impl Head {
             .map(|(_, v)| v.as_str())
     }
 
+    /// The last header called `name` (case-insensitive): what the nearest proxy added when a
+    /// header may appear more than once (`X-Forwarded-For`).
+    pub fn last_header(&self, name: &str) -> Option<&str> {
+        self.headers
+            .iter()
+            .rev()
+            .find(|(n, _)| n.eq_ignore_ascii_case(name))
+            .map(|(_, v)| v.as_str())
+    }
+
     /// The value of cookie `name` in the `Cookie` header.
     pub fn cookie(&self, name: &str) -> Option<&str> {
         self.header("cookie")?.split(';').find_map(|pair| {

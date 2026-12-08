@@ -132,10 +132,15 @@ impl IdpClient {
     }
 
     fn discovery(&self) -> Result<Discovery, IdpError> {
-        let mut cached = self.discovery.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(found) = cached.as_ref() {
-            return Ok(found.clone());
+        let cached = self
+            .discovery
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        if let Some(found) = cached {
+            return Ok(found);
         }
+        // Fetched without the lock: a slow provider holds up no other sign-in.
         let doc = json_of(agent().get(&self.settings.discovery_url).call())?;
         let found = Discovery {
             issuer: text(&doc, "issuer")?.to_owned(),
@@ -143,7 +148,7 @@ impl IdpClient {
             token_endpoint: text(&doc, "token_endpoint")?.to_owned(),
             jwks_uri: text(&doc, "jwks_uri")?.to_owned(),
         };
-        *cached = Some(found.clone());
+        *self.discovery.lock().unwrap_or_else(|e| e.into_inner()) = Some(found.clone());
         Ok(found)
     }
 
@@ -233,9 +238,12 @@ impl IdpClient {
         let user = get("/user")?;
         let id = user["id"].as_u64().ok_or(IdpError::Malformed("id"))?;
         let login = user["login"].as_str().unwrap_or_default().to_owned();
-        // The primary address and whether GitHub verified it; none when the list is unavailable.
-        let primary = get("/user/emails").ok().and_then(|emails| {
-            emails.as_array()?.iter().find_map(|entry| {
+        // The primary address and whether GitHub verified it. A failed call fails the sign-in
+        // (an invite's email rule must not read an outage as a mismatch); a list without a
+        // primary address is no email.
+        let emails = get("/user/emails")?;
+        let primary = emails.as_array().and_then(|emails| {
+            emails.iter().find_map(|entry| {
                 (entry["primary"] == Value::Bool(true)).then(|| {
                     (
                         entry["email"].as_str().map(str::to_owned),

@@ -225,7 +225,8 @@ fn claim<T>(result: Result<T, StoreError>) -> Result<T, ClaimError> {
 }
 
 /// Inside a claim's transaction: create `user` with `role` and link `identity` to it. Refused
-/// when the identity is linked already (another sign-in of it won), so the caller rolls back.
+/// when the identity is linked to an active user (another sign-in of it won), so the caller rolls
+/// back; a link to a removed user is replaced (a removed person can be invited back).
 async fn insert_linked(
     conn: &mut AnyConnection,
     tenant: String,
@@ -234,7 +235,8 @@ async fn insert_linked(
     identity: &Identity,
 ) -> Step<()> {
     let linked = sqlx::query(
-        "SELECT 1 FROM identities WHERE tenant_id = $1 AND provider = $2 AND subject = $3",
+        "SELECT 1 FROM identities i JOIN users u ON u.tenant_id = i.tenant_id AND u.id = i.user_id \
+         WHERE i.tenant_id = $1 AND i.provider = $2 AND i.subject = $3 AND u.removed_at IS NULL",
     )
     .bind(tenant.clone())
     .bind(identity.provider.as_str())
@@ -244,6 +246,12 @@ async fn insert_linked(
     if linked.is_some() {
         return refuse("the identity is linked already");
     }
+    sqlx::query("DELETE FROM identities WHERE tenant_id = $1 AND provider = $2 AND subject = $3")
+        .bind(tenant.clone())
+        .bind(identity.provider.as_str())
+        .bind(identity.subject.clone())
+        .execute(&mut *conn)
+        .await?;
     sqlx::query(
         "INSERT INTO users (tenant_id, id, display_name, role, created_at) \
          VALUES ($1, $2, $3, $4, $5)",

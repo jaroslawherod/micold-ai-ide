@@ -14,7 +14,7 @@ use ring::rand::SecureRandom as _;
 use serde_json::json;
 
 use crate::cluster::{http_get_with, http_post, signed_in_of, HttpReply, SignedIn};
-use crate::fake_idp::{percent_encode, query_param};
+use crate::fake_idp::{percent_encode, query_param, s256};
 
 /// Where the browser is and who it says it is.
 #[derive(Debug, Clone)]
@@ -65,11 +65,6 @@ fn random() -> String {
         .fill(&mut bytes)
         .expect("random bytes");
     URL_SAFE_NO_PAD.encode(bytes)
-}
-
-fn s256(verifier: &str) -> String {
-    URL_SAFE_NO_PAD
-        .encode(ring::digest::digest(&ring::digest::SHA256, verifier.as_bytes()).as_ref())
 }
 
 impl Browser {

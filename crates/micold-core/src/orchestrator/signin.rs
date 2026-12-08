@@ -687,7 +687,7 @@ mod decide_tests {
         TokenHash::hash_of(token.expose())
     }
 
-    /// Users, identities and refresh rows, for "nothing was stored".
+    /// Users, for "nothing was stored"; each case checks the identity it used on its own.
     fn rows(store: &MemoryAuthStore) -> usize {
         store.users().unwrap().len()
     }
@@ -787,6 +787,37 @@ mod decide_tests {
             decide(&store, &audit, &good, Some(&hash), NOW).unwrap(),
             Outcome::Invited(_, Role::Operator)
         ));
+    }
+
+    #[test]
+    fn a_removed_person_can_be_invited_back_with_the_same_identity() {
+        let (store, audit) = stores();
+        owner(&store);
+        let who = person(Provider::GitHub, "42", "a@x.test", true);
+        let first = invite(&store, None);
+        let Outcome::Invited(old, _) = decide(&store, &audit, &who, Some(&first), NOW).unwrap()
+        else {
+            panic!("invited");
+        };
+        store.remove_user(&old, NOW + 1).unwrap();
+        assert_eq!(
+            decide(&store, &audit, &who, None, NOW + 2).unwrap(),
+            Outcome::Refused(RefuseWhy::Uninvited)
+        );
+        let again = invite(&store, None);
+        let Outcome::Invited(new, _) = decide(&store, &audit, &who, Some(&again), NOW + 3).unwrap()
+        else {
+            panic!("invited back");
+        };
+        assert_ne!(new, old);
+        assert_eq!(
+            store
+                .user_by_identity(Provider::GitHub, "42")
+                .unwrap()
+                .unwrap()
+                .id,
+            new
+        );
     }
 
     #[test]

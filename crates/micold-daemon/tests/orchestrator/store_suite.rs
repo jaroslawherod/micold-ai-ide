@@ -913,6 +913,37 @@ pub(super) fn an_invite_creates_its_user_and_identity_once_with_the_invites_role
     assert_eq!(auth.users().unwrap().len(), 1);
 }
 
+pub(super) fn a_removed_users_identity_moves_to_the_user_a_new_invite_creates(
+    backend: &mut impl FullBackend,
+) {
+    let t = tenant("default");
+    let auth = backend.auth(&t);
+    auth.create_invite(&invite("i1", "tok", T + 100)).unwrap();
+    auth.redeem_invite_creating(
+        &hash("tok"),
+        &new_user("u1", Role::Viewer),
+        &linked(Provider::GitHub, "7", "u1"),
+        T + 1,
+    )
+    .unwrap();
+    auth.remove_user(&uid("u1"), T + 2).unwrap();
+    auth.create_invite(&invite("i2", "tok-2", T + 100)).unwrap();
+    auth.redeem_invite_creating(
+        &hash("tok-2"),
+        &new_user("u2", Role::Viewer),
+        &linked(Provider::GitHub, "7", "u2"),
+        T + 3,
+    )
+    .unwrap();
+    assert_eq!(
+        auth.user_by_identity(Provider::GitHub, "7")
+            .unwrap()
+            .unwrap()
+            .id,
+        uid("u2")
+    );
+}
+
 pub(super) fn the_bootstrap_code_creates_the_owner_once_while_none_exists(
     backend: &mut impl FullBackend,
 ) {
@@ -1002,6 +1033,7 @@ macro_rules! auth_tests {
             an_enrollment_is_redeemed_once_across_reopen,
             two_tenants_on_one_backend_see_disjoint_rows,
             an_invite_creates_its_user_and_identity_once_with_the_invites_role,
+            a_removed_users_identity_moves_to_the_user_a_new_invite_creates,
             the_bootstrap_code_creates_the_owner_once_while_none_exists,
             the_bootstrap_code_is_refused_while_an_owner_exists
         );
