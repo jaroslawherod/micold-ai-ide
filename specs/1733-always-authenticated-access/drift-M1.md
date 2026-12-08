@@ -50,3 +50,7 @@ Full paths for the grouped rows (close check):
 - `crates/micold-e2e/tests/auth/refresh.rs`
 - `crates/micold-e2e/tests/auth/sockets.rs`
 - `crates/micold-e2e/tests/auth/support.rs`
+
+## Refresh cookie `Secure` on loopback http (WebKit)
+
+Contract change, recorded after the real-stack e2e went red in WebKit only (`terminal.spec.ts` SC-004 and Edge Concurrency, which open a second page and sign in through `POST /auth/refresh`). WebKit stores and sends no `Secure` cookie from `http://127.0.0.1`; Chromium exempts loopback. So a Safari user of the loopback stack lost sign-in on every reload and new tab. Fix (`auth_http.rs` `secure_cookie`, `http_min::set_cookie`): `Secure` is omitted only when the listener is loopback-bound and the request is plain http; everything else keeps it. `contracts/auth-http.md` updated; unit tests cover both variants. The e2e fixture is unchanged: the second page proves the refresh path.

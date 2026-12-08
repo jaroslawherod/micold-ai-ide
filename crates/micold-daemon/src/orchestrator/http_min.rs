@@ -208,9 +208,11 @@ pub async fn write_reply<S: AsyncWrite + Unpin>(stream: &mut S, reply: &Reply) -
     stream.shutdown().await
 }
 
-/// The `Set-Cookie` header line of cookie `name`.
-pub fn set_cookie(name: &str, value: &str, path: &str, max_age: u64) -> String {
-    format!("Set-Cookie: {name}={value}; HttpOnly; Secure; SameSite=Strict; Path={path}; Max-Age={max_age}")
+/// The `Set-Cookie` header line of cookie `name`. `secure` adds the `Secure` attribute; it is
+/// dropped only for a plain-http loopback origin (see `AuthHttp::secure_cookie`).
+pub fn set_cookie(name: &str, value: &str, path: &str, max_age: u64, secure: bool) -> String {
+    let secure = if secure { " Secure;" } else { "" };
+    format!("Set-Cookie: {name}={value}; HttpOnly;{secure} SameSite=Strict; Path={path}; Max-Age={max_age}")
 }
 
 fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
@@ -284,8 +286,13 @@ mod tests {
 
     #[test]
     fn a_reply_renders_status_headers_and_the_cookie_attributes() {
-        let reply =
-            Reply::json(200, "{}".to_owned()).with(set_cookie("micold_refresh", "t", "/auth", 60));
+        let reply = Reply::json(200, "{}".to_owned()).with(set_cookie(
+            "micold_refresh",
+            "t",
+            "/auth",
+            60,
+            true,
+        ));
         let text = reply.render();
         assert!(text.starts_with("HTTP/1.1 200 OK\r\n"));
         assert!(text.contains("Cache-Control: no-store\r\n"));
@@ -293,6 +300,10 @@ mod tests {
             "Set-Cookie: micold_refresh=t; HttpOnly; Secure; SameSite=Strict; Path=/auth; Max-Age=60\r\n"
         ));
         assert!(text.ends_with("\r\n\r\n{}"));
+        assert_eq!(
+            set_cookie("c", "v", "/auth", 0, false),
+            "Set-Cookie: c=v; HttpOnly; SameSite=Strict; Path=/auth; Max-Age=0"
+        );
         assert!(!Reply::json(204, String::new())
             .render()
             .contains("Content-Type"));

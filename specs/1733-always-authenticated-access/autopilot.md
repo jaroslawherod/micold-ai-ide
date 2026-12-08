@@ -34,6 +34,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | # | Phase | Question | Answer | By | Evidence |
 |---|---|---|---|---|---|
 | D1 | clarify | … | … | agent-resolved / user | <path#section, or "AskUserQuestion YYYY-MM-DD"> |
+| D-M1-cookie | M1 red CI | Refresh cookie `Secure` on a loopback http origin? | Omit `Secure` only when the listener is loopback and the request is plain http (no `X-Forwarded-Proto: https`, no https `Origin`); keep it everywhere else. WebKit stores no Secure cookie from http://127.0.0.1, so second tabs and reloads lost sign-in in WebKit (stack e2e terminal.spec.ts:126, :182); product fix, tests unchanged | agent-resolved | contracts/auth-http.md, auth_http.rs `secure_cookie`, drift-M1.md |
 
 ## Review rounds
 

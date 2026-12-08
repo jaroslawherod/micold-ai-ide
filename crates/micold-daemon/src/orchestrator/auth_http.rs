@@ -212,14 +212,25 @@ impl AuthHttp {
                 let Some(cookie) = head.cookie(COOKIE).map(str::to_owned) else {
                     return refused();
                 };
+                let secure = self.secure_cookie(head);
                 if route.path == "/auth/refresh" {
-                    self.refresh(cookie).await
+                    self.refresh(cookie, secure).await
                 } else {
-                    self.logout(cookie).await
+                    self.logout(cookie, secure).await
                 }
             }
-            _ => self.local(body).await,
+            _ => self.local(body, self.secure_cookie(head)).await,
         }
+    }
+
+    /// Whether the refresh cookie carries `Secure`. Always, except for a plain-http page of a
+    /// loopback listener: Safari (WebKit) stores no `Secure` cookie from `http://127.0.0.1`
+    /// (Chromium and Firefox exempt loopback), so every reload and new tab would lose sign-in.
+    /// Plain http is judged by the proxy header and the page `Origin`; either saying https keeps it.
+    fn secure_cookie(&self, head: &Head) -> bool {
+        let https =
+            |v: Option<&str>| v.is_some_and(|v| v.trim().to_ascii_lowercase().starts_with("https"));
+        !self.loopback || https(head.header("x-forwarded-proto")) || https(head.header("origin"))
     }
 
     fn providers(&self) -> Reply {
@@ -245,7 +256,7 @@ impl AuthHttp {
             .ok()
     }
 
-    async fn refresh(&self, cookie: String) -> Reply {
+    async fn refresh(&self, cookie: String, secure: bool) -> Reply {
         let Some(result) = self
             .blocking(move |issuer, store, now| issuer.refresh(store, &cookie, now))
             .await
@@ -253,12 +264,12 @@ impl AuthHttp {
             return Reply::error(503, "unavailable");
         };
         match result {
-            Ok(issued) => issued_reply(&issued),
+            Ok(issued) => issued_reply(&issued, secure),
             Err(Refusal::Replay(user)) => {
                 self.audit("refresh_replay", user.as_str(), "family revoked");
-                cleared(refused())
+                cleared(refused(), secure)
             }
-            Err(Refusal::Refused) => cleared(refused()),
+            Err(Refusal::Refused) => cleared(refused(), secure),
             Err(Refusal::Store(e)) => {
                 tracing::warn!(error = %e, "refresh failed: the store is unavailable");
                 Reply::error(503, "unavailable")
@@ -266,14 +277,14 @@ impl AuthHttp {
         }
     }
 
-    async fn logout(&self, cookie: String) -> Reply {
+    async fn logout(&self, cookie: String, secure: bool) -> Reply {
         let _ = self
             .blocking(move |issuer, store, now| issuer.logout(store, &cookie, now))
             .await;
-        cleared(Reply::json(204, String::new()))
+        cleared(Reply::json(204, String::new()), secure)
     }
 
-    async fn local(&self, body: &[u8]) -> Reply {
+    async fn local(&self, body: &[u8], secure: bool) -> Reply {
         let Ok(request) = serde_json::from_slice::<LocalRequest>(body) else {
             return Reply::error(400, "malformed_request");
         };
@@ -292,7 +303,7 @@ impl AuthHttp {
                     issued.user.as_str(),
                     "local access link",
                 );
-                issued_reply(&issued)
+                issued_reply(&issued, secure)
             }
             Err(Refusal::Store(e)) => {
                 tracing::warn!(error = %e, "local link redemption failed: the store is unavailable");
@@ -316,7 +327,7 @@ impl AuthHttp {
     }
 }
 
-fn issued_reply(issued: &Issued) -> Reply {
+fn issued_reply(issued: &Issued, secure: bool) -> Reply {
     let body = serde_json::json!({
         "access_token": issued.access_token,
         "expires_in": issued.expires_in,
@@ -327,11 +338,12 @@ fn issued_reply(issued: &Issued) -> Reply {
         issued.refresh_token.expose(),
         COOKIE_PATH,
         issued.refresh_max_age,
+        secure,
     ))
 }
 
-fn cleared(reply: Reply) -> Reply {
-    reply.with(http_min::set_cookie(COOKIE, "", COOKIE_PATH, 0))
+fn cleared(reply: Reply, secure: bool) -> Reply {
+    reply.with(http_min::set_cookie(COOKIE, "", COOKIE_PATH, 0, secure))
 }
 
 /// Whether `path` is one of this module's (`/auth/...`).
@@ -420,7 +432,11 @@ mod tests {
         let fx = fixture(true);
         let link = create_local_link(fx.store.as_ref(), super::super::authn::unix_now()).unwrap();
         let body = format!("{{\"token\":\"{}\"}}", link.expose());
-        let reply = call(&fx, &post("/auth/local", "", &body)).await;
+        let reply = call(
+            &fx,
+            &post("/auth/local", "X-Forwarded-Proto: https\r\n", &body),
+        )
+        .await;
         assert_eq!(status(&reply), "200");
         assert!(json(&reply)["access_token"]
             .as_str()
@@ -433,6 +449,49 @@ mod tests {
             (status(&again), json(&again)),
             ("401", serde_json::json!({"error":"refused"}))
         );
+    }
+
+    #[tokio::test]
+    async fn the_cookie_drops_secure_only_for_plain_http_on_a_loopback_listener() {
+        let attrs = |reply: &str| {
+            reply
+                .lines()
+                .find(|l| l.starts_with("Set-Cookie:"))
+                .unwrap()
+                .to_owned()
+        };
+        let redeem = |fx: &Fixture, headers: &str| {
+            let link =
+                create_local_link(fx.store.as_ref(), super::super::authn::unix_now()).unwrap();
+            let body = format!("{{\"token\":\"{}\"}}", link.expose());
+            post("/auth/local", headers, &body)
+        };
+        let loop_fx = fixture(true);
+        let plain = call(
+            &loop_fx,
+            &redeem(&loop_fx, "Origin: http://127.0.0.1:5173\r\n"),
+        )
+        .await;
+        assert!(!attrs(&plain).contains("Secure"), "{}", attrs(&plain));
+        assert!(attrs(&plain).contains("HttpOnly; SameSite=Strict; Path=/auth;"));
+        // A TLS-terminating proxy or an https page keeps Secure, even on loopback.
+        let proxied = call(&loop_fx, &redeem(&loop_fx, "X-Forwarded-Proto: https\r\n")).await;
+        assert!(attrs(&proxied).contains("HttpOnly; Secure; SameSite=Strict"));
+        let https = call(
+            &loop_fx,
+            &redeem(&loop_fx, "Origin: https://app.example\r\n"),
+        )
+        .await;
+        assert!(attrs(&https).contains("HttpOnly; Secure; SameSite=Strict"));
+        // Refresh and logout follow the same rule.
+        let cookie = cookie_of(&plain);
+        let headers = format!("Origin: {ORIGIN}\r\nCookie: micold_refresh={cookie}\r\n");
+        let out = call(&loop_fx, &post("/auth/logout", &headers, "")).await;
+        assert!(attrs(&out).contains("Max-Age=0") && !attrs(&out).contains("Secure"));
+        // A non-loopback listener never drops it, whatever the request says.
+        let open_fx = fixture(false);
+        let refreshed = call(&open_fx, &post("/auth/refresh", &headers, "")).await;
+        assert!(attrs(&refreshed).contains("HttpOnly; Secure; SameSite=Strict"));
     }
 
     #[tokio::test]
