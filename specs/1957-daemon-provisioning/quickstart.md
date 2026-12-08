@@ -4,13 +4,13 @@ Prerequisites: `mise run gate` for unit and integration; docker or podman for th
 host (`mise run test-ssh` provides one); kind, kubectl, helm (`scripts/install-kube-tools.sh kind kubectl helm`)
 for the pod kind; `pnpm install` for the web client.
 
-## A. Backend (M1 to M5)
+## A. Backend (M1 to M4)
 
 1. `mise run test-core` and `cargo test -p micold-daemon provisioning`: validation, state machine, supervisor,
    store, authz and audit pass (FR-001..FR-006, FR-010, FR-011).
 2. Failure injection: the 100-repeat test over every step against the fakes leaves no container, process, pod or
    secret (SC-003).
-3. `mise run test-sandbox` (M1: add, start, online; M4: stop, remove leave nothing) then `mise run test-ssh` (M2, M4): a real container and a real sshd host provision, link and
+3. `mise run test-sandbox` (M1: add, start, online; M4: stop, remove leave nothing) then `mise run test-ssh` (M3, M4): a real container and a real sshd host provision, link and
    show online; stop and remove leave nothing (US1, US2).
 4. Search API replies, logs, progress and the audit trail of a run for the key text and token values: 0 hits
    (FR-023).
