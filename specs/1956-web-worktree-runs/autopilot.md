@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1956
 - **Worktree branch**: feat/1956_triage-web-pr-jira-usage
 - **Started**: 2026-12-08
-- **Phase**: spec
-- **Next step**: clarify unit: resolve FR-007 marker (placement of the Runs view)
+- **Phase**: clarify
+- **Next step**: plan unit
 
 ## Pull requests
 
