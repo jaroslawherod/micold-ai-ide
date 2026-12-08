@@ -8,6 +8,14 @@
 
 **Input**: Issue #1953 (part of #1722, M4b; depends on #1734, #1735; covers FR-032 and FR-036 of `specs/1722-rn-client-k8s/spec.md`): owner screens in the web client (`apps/client`) to invite a user, change roles, remove users, link a second sign-in identity, read the audit log, list signed-in browsers and sign one out, and show each daemon's Claude Code sign-in state; with the orchestrator client API and protocol types these screens need.
 
+## Clarifications
+
+### Session 2026-12-08
+
+- Q: Invite by GitHub login? → A: No; email verified at either provider, or an unaddressed shared link. _(agent-resolved: specs/1722-rn-client-k8s/spec.md#FR-032, crates/micold-core/src/orchestrator/users.rs)_
+- Q: Label or user agent for signed-in browsers? → A: No; times only, current browser marked. _(agent-resolved: spec.md#Assumptions, no fingerprinting)_
+- Q: Source of the Claude sign-in state, and does an API key count? → A: Daemon runs `claude auth status` on connect and on demand; a configured credential is its own state. _(agent-resolved: specs/1722-rn-client-k8s/spec.md#FR-043, issues.md#N10)_
+
 ## Already built (out of scope)
 
 - Enrollment-token create, list and revoke (`EnrollmentTokens.tsx`) and the daemon list with certificate state and revoke (`DaemonConnections.tsx`), from #1729, #2061 and #2198.
@@ -153,9 +161,9 @@ The daemons list shows, beside certificate state, whether Claude Code on each da
 - **FR-013**: Every mutating action here MUST appear in the audit trail with actor and target and without secrets, tokens, emails of invitees, or typed text.
 - **FR-014**: Every new string MUST go through the client's message catalog and every refusal reason MUST map to a sentence, never a raw code.
 - **FR-015**: Role changes, removals and sign-outs MUST take effect as FR-032 of #1722 requires: a removed user's sockets close; a role change applies on the user's next message.
-- **FR-016**: Inviting by GitHub login: [NEEDS CLARIFICATION: the issue says "by GitHub login or Google email", but invites today are addressed by email only and the provider must verify an equal email. Should GitHub-login addressing be added (matching the GitHub account's login at redemption), or is email, verified at either provider, enough?]
-- **FR-017**: The list of signed-in browsers: [NEEDS CLARIFICATION: refresh-token families carry no device label or user agent today. Is "issued / last rotated / expires" enough to tell browsers apart, or should the sign-in record a browser label (user agent summary) at issue time?]
-- **FR-018**: Claude Code sign-in state source: [NEEDS CLARIFICATION: no daemon report of it exists beyond the agent CLI's `authentication_failed` answer. Does a configured API key or provider credential count as its own state (FR-043 allows it)? Is the state inferred from the last session outcome ("not signed in" only after a refusal), or should the daemon actively probe (for example `claude auth status`) on connect and on demand?]
+- **FR-016**: Invites stay addressed by email (verified at either provider) or unaddressed, a link the owner shares; the invite screen offers both and adds no GitHub-login addressing. A person without a verified email uses an unaddressed link.
+- **FR-017**: Each signed-in browser is listed by its issued, last-rotated and expiry times, with the current browser marked; the sign-in records no device label or user agent.
+- **FR-018**: Claude Code sign-in state comes from the daemon, which runs `claude auth status` on connect and when the owner asks to refresh, and reports one of: signed in, not signed in, using a configured API key or provider credential (a state of its own, from the daemon's configuration, never its value), or unknown (offline or too old to report). It is not inferred from session outcomes.
 
 ### Key Entities
 

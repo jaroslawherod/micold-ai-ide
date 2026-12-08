@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1953
 - **Worktree branch**: feat/1953_triage-web-users-daemons
 - **Started**: 2026-12-08
-- **Phase**: spec
-- **Next step**: clarify unit: resolve the three `[NEEDS CLARIFICATION]` markers in spec.md (FR-016, FR-017, FR-018).
+- **Phase**: clarify
+- **Next step**: plan unit.
 
 ## Pull requests
 
