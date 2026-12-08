@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1740
 - **Worktree branch**: feat/1740_triage-kubernetes-deployment
 - **Started**: 2026-12-08
-- **Phase**: tasks
-- **Next step**: analyze and review tasks, gate, open the design PR
+- **Phase**: pr
+- **Next step**: design PR open; orchestrator waits on CI and merges, then M1
 
 ## Pull requests
 
@@ -55,6 +55,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review plan | 1 | plan | (snapshot not recorded; fixes committed 66ffa433a) | n/a | CHANGES: 1 BLOCKER + 3 MAJOR + 3 MINOR (fixed) |
 | Review plan | 2 | plan | 66ffa433a802a1014fdb90b2abef8f313a5a4a24 | 213fa89a22002ef77a9fbf4278b2c03cc49aa17d:66ffa433a802a1014fdb90b2abef8f313a5a4a24 | CHANGES: 3 MAJOR (fixed), full round (r1 snapshot missing) |
 | Review plan | 3 | plan | 02c0324142c70005b93caac764619af6d362a10f | 4fac1c1665141e683cd7f000534258eabe83ad71:16fa53cd811bc6a3a6df6798681b166d804dfadc | CLEAN (2 MINOR scope-text, fixed prose only) |
+| Review tasks | 1 | tasks | bdc2539a19cad9284380a739244f81d14e3d7c02 | d620d88aa0897cbe7cac928646c7c5e67b7b32cd:bdc2539a19cad9284380a739244f81d14e3d7c02 | CHANGES: 3 MAJOR (user-guide tasks per milestone, [P] same file, e2e suite paths) + 3 MINOR, all fixed (task text only, checked by me, prose only) |
 | Review spec | 3 | spec | b0022281af4f9512acd8d15410054a95e0c2f6b4 | c09ba0d46385bc24cc2d0b6bebfb0079e86b1bf3 | CHANGES: 1 BLOCKER + 1 MAJOR, both from one failed edit (FR-016 text not saved); fixed and checked by grep, no round 4 |
 | Review plan | 3 | plan | 02c0324142c70005b93caac764619af6d362a10f | 4fac1c1665141e683cd7f000534258eabe83ad71:16fa53cd811bc6a3a6df6798681b166d804dfadc | CLEAN |
 

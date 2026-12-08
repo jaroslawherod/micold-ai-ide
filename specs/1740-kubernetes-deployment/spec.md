@@ -169,6 +169,7 @@ An operator finds an in-cluster daemon StatefulSet example, a compose example wi
 
 ## Assumptions
 
+- FR-011's drain on SIGTERM and the `/metrics` endpoint are implemented by open issue #1742 (listed under "Depends on" in #1740). This feature sets the grace period and verifies the behaviour in CI; SC-002 and US5-2 pass only once #1742 has merged.
 - FR-027R's "no volume" shape applies to `state.mode=postgres`; `state.mode=file` keeps its PVC.
 - The API Service port is 8080 with `targetPort` `orchestrator.api.port` (8730); ops is 9090. The link listener on 8443 is configured in the config file (`[link_listener]`) and terminates TLS itself; the chart adds that table and the enrollment listener wiring (plan).
 - The signing key set and CA key already load from files through config paths (`docs/user-guide/orchestrator-ca.md`); the plan confirms.
