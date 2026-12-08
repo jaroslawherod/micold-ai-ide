@@ -74,6 +74,50 @@ export type ClientRequest1 =
       type: "revoke_daemon";
     }
   | {
+      /**
+       * The email the invite is addressed to; the provider must verify an equal one.
+       */
+      email?: string | null;
+      /**
+       * The role the invited user gets.
+       */
+      role: UserRole;
+      /**
+       * Seconds it stays valid, 60 to 2592000; 604800 (a week) when absent.
+       */
+      ttl_seconds?: number | null;
+      type: "invite_create";
+    }
+  | {
+      /**
+       * The new role.
+       */
+      role: UserRole;
+      type: "user_set_role";
+      /**
+       * The user's id.
+       */
+      user: string;
+    }
+  | {
+      type: "user_remove";
+      /**
+       * The user's id.
+       */
+      user: string;
+    }
+  | {
+      /**
+       * `github` or `google`.
+       */
+      provider: string;
+      /**
+       * The provider's id for the person.
+       */
+      subject: string;
+      type: "identity_unlink";
+    }
+  | {
       type: "list_sessions";
     }
   | {
@@ -1015,6 +1059,10 @@ export type ClientRequest1 =
       type: "create_worktree";
     };
 /**
+ * A user's role as the owner operations name it (#1733).
+ */
+export type UserRole = "owner" | "operator" | "viewer";
+/**
  * What a new session runs (#2061): a login shell, or an AI CLI by its provider id.
  */
 export type NewSessionKind =
@@ -1240,6 +1288,9 @@ export type ServerMessage1 =
       tokens: EnrollmentTokenRow[];
       type: "enrollment_tokens";
     }
+  | (CreatedInvite & {
+      type: "invite_created";
+    })
   | {
       /**
        * In the orchestrator's order.
@@ -2488,6 +2539,20 @@ export interface EnrollmentTokenRow {
    * The daemon that redeemed it.
    */
   used_by_daemon?: string | null;
+}
+/**
+ * A created invite: the token appears here and nowhere else (#1733, FR-012). Its `Debug` hides
+ * the secret.
+ */
+export interface CreatedInvite {
+  /**
+   * Unix seconds after which it cannot be redeemed.
+   */
+  expires_at: number;
+  /**
+   * The secret the invited person presents at sign-in.
+   */
+  token: string;
 }
 /**
  * A session.

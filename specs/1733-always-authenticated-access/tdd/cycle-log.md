@@ -76,3 +76,20 @@ with a provider in this sandbox's stack before M3. Reasoned failure before M3: t
 `page.goto` finds the local-only sign-in page), `/auth/providers` is empty there, and the page offers
 only **Sign in with Local orchestrator**, so `getByRole("button", { name: "Sign in with GitHub" })` never appears.
 
+
+## M4 (T036-T045)
+
+Honest record: the M4 tests and code were written together, not one red behaviour at a time, and the
+kind suite (`crates/micold-e2e/tests/auth/ops.rs`) could not run here (no kind, docker or Postgres).
+Red evidence is by construction on `origin/main`: `invite_create`, `user_set_role`, `user_remove` and
+`identity_unlink` are not request types (`unknown_type`), `/auth/link/start` is a 404, the store has no
+guarded calls, `bootstrap-code --reset` and `orchestrator config check` are refused by the argument
+parser; so every case of `ws_users.rs`, `ops.rs` and the new store-suite cases fails there.
+
+Green (this tree): `cargo test -p micold-core --lib orchestrator::users` (8: last owner incl. 20
+rounds of two mutual changes on threads, unknown vs last owner, link of another user's identity, link of
+a user removed meanwhile, last identity, the reset matrix, audit without token or email),
+`--test orchestrator -- ws_users store_suite ws_signin ws_auth` (143, SQLite and memory),
+`--lib orchestrator::auth_check` (4), `-p micold-e2e --lib secret_scan` (3), `jest` 170 suites 1411
+tests (`tests/real/users.test.ts`: wire names, refusals, the mock's rules), `tsc` and clippy clean.
+The e2e of T036 compiles (`cargo test -p micold-e2e --test auth --no-run`).

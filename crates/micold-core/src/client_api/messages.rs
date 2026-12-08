@@ -72,6 +72,40 @@ pub enum RequestBody {
         /// Why, kept in the audit trail.
         reason: String,
     },
+    /// Create an invite; answered `invite_created`, the only reply that carries its token
+    /// (#1733, FR-012). Owner only.
+    InviteCreate {
+        /// The role the invited user gets.
+        role: UserRole,
+        /// The email the invite is addressed to; the provider must verify an equal one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        email: Option<String>,
+        /// Seconds it stays valid, 60 to 2592000; 604800 (a week) when absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ttl_seconds: Option<u64>,
+    },
+    /// Change a user's role; answered `ok`, or refused `last_owner` or `unknown_user` (#1733,
+    /// FR-012). Owner only.
+    UserSetRole {
+        /// The user's id.
+        user: String,
+        /// The new role.
+        role: UserRole,
+    },
+    /// Remove a user: their refresh tokens are revoked and their sockets close; answered `ok`, or
+    /// refused `last_owner` or `unknown_user` (#1733, FR-012). Owner only.
+    UserRemove {
+        /// The user's id.
+        user: String,
+    },
+    /// Unlink one of the signed-in user's own identities; answered `ok`, or refused
+    /// `last_identity` or `unknown_identity` (#1733, FR-018). Owner only.
+    IdentityUnlink {
+        /// `github` or `google`.
+        provider: String,
+        /// The provider's id for the person.
+        subject: String,
+    },
     /// Every session across all daemons; answered `sessions`.
     ListSessions,
     /// One structured session's content; answered `session_content`.
@@ -1457,6 +1491,10 @@ impl RequestBody {
             | Self::ListEnrollmentTokens
             | Self::RevokeEnrollmentToken { .. }
             | Self::RevokeDaemon { .. }
+            | Self::InviteCreate { .. }
+            | Self::UserSetRole { .. }
+            | Self::UserRemove { .. }
+            | Self::IdentityUnlink { .. }
             | Self::Ping
             | Self::ListDaemons
             | Self::ListDaemonDetails
@@ -1564,6 +1602,8 @@ pub enum ServerBody {
         /// The tokens.
         tokens: Vec<EnrollmentTokenRow>,
     },
+    /// The answer to `invite_create`: the token, once (#1733, FR-012).
+    InviteCreated(CreatedInvite),
     /// The answer to `list_sessions`.
     Sessions {
         /// In the orchestrator's order.
@@ -2204,6 +2244,37 @@ pub struct DaemonDetail {
     /// Its certificate, when it enrolled with one (#1729 FR-022).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cert: Option<DaemonCert>,
+}
+
+/// A user's role as the owner operations name it (#1733).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum UserRole {
+    /// Manages users and the orchestrator's settings.
+    Owner,
+    /// Drives sessions.
+    Operator,
+    /// Reads.
+    Viewer,
+}
+
+/// A created invite: the token appears here and nowhere else (#1733, FR-012). Its `Debug` hides
+/// the secret.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct CreatedInvite {
+    /// The secret the invited person presents at sign-in.
+    pub token: String,
+    /// Unix seconds after which it cannot be redeemed.
+    pub expires_at: u64,
+}
+
+impl std::fmt::Debug for CreatedInvite {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CreatedInvite")
+            .field("token", &"<redacted>")
+            .field("expires_at", &self.expires_at)
+            .finish()
+    }
 }
 
 /// A created enrollment token and what a daemon needs to use it (#1729, contracts/client-api.md).

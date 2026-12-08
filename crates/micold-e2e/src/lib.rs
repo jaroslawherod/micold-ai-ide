@@ -11,5 +11,6 @@ pub mod fake_github;
 pub mod fake_idp;
 pub mod fake_upstream;
 pub mod listing;
+pub mod secret_scan;
 pub mod signin;
 pub mod ws;

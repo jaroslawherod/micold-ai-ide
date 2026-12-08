@@ -24,6 +24,9 @@ import {
   type EnrollmentToken,
   type EnrollmentTokenCreated,
   type EnrollmentTokenRequest,
+  type InviteCreated,
+  type InviteRequest,
+  type UserRole,
   type EnrollmentTokenState,
   type DaemonSettings,
   type DaemonStartup,
@@ -508,6 +511,32 @@ export class RealOrchestratorApi implements OrchestratorApi {
 
   async revokeEnrollmentToken(tokenId: string): Promise<void> {
     const reply = await this.request({ type: "revoke_enrollment_token", token_id: tokenId });
+    if (reply.type !== "ok") throw new ApiError("internal");
+  }
+
+  async createInvite(request: InviteRequest): Promise<InviteCreated> {
+    const reply = await this.request({
+      type: "invite_create",
+      role: request.role,
+      ...(request.email !== undefined ? { email: request.email } : {}),
+      ...(request.ttlSeconds !== undefined ? { ttl_seconds: request.ttlSeconds } : {}),
+    });
+    if (reply.type !== "invite_created") throw new ApiError("internal");
+    return { token: reply.token, expiresAt: reply.expires_at };
+  }
+
+  async setUserRole(user: string, role: UserRole): Promise<void> {
+    const reply = await this.request({ type: "user_set_role", user, role });
+    if (reply.type !== "ok") throw new ApiError("internal");
+  }
+
+  async removeUser(user: string): Promise<void> {
+    const reply = await this.request({ type: "user_remove", user });
+    if (reply.type !== "ok") throw new ApiError("internal");
+  }
+
+  async unlinkIdentity(provider: string, subject: string): Promise<void> {
+    const reply = await this.request({ type: "identity_unlink", provider, subject });
     if (reply.type !== "ok") throw new ApiError("internal");
   }
 

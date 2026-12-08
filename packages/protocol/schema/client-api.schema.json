@@ -594,6 +594,112 @@
           "type": "object"
         },
         {
+          "description": "Create an invite; answered `invite_created`, the only reply that carries its token\n(#1733, FR-012). Owner only.",
+          "properties": {
+            "email": {
+              "description": "The email the invite is addressed to; the provider must verify an equal one.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "role": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/UserRole"
+                }
+              ],
+              "description": "The role the invited user gets."
+            },
+            "ttl_seconds": {
+              "description": "Seconds it stays valid, 60 to 2592000; 604800 (a week) when absent.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "type": {
+              "const": "invite_create",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "role"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Change a user's role; answered `ok`, or refused `last_owner` or `unknown_user` (#1733,\nFR-012). Owner only.",
+          "properties": {
+            "role": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/UserRole"
+                }
+              ],
+              "description": "The new role."
+            },
+            "type": {
+              "const": "user_set_role",
+              "type": "string"
+            },
+            "user": {
+              "description": "The user's id.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "user",
+            "role"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Remove a user: their refresh tokens are revoked and their sockets close; answered `ok`, or\nrefused `last_owner` or `unknown_user` (#1733, FR-012). Owner only.",
+          "properties": {
+            "type": {
+              "const": "user_remove",
+              "type": "string"
+            },
+            "user": {
+              "description": "The user's id.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "user"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Unlink one of the signed-in user's own identities; answered `ok`, or refused\n`last_identity` or `unknown_identity` (#1733, FR-018). Owner only.",
+          "properties": {
+            "provider": {
+              "description": "`github` or `google`.",
+              "type": "string"
+            },
+            "subject": {
+              "description": "The provider's id for the person.",
+              "type": "string"
+            },
+            "type": {
+              "const": "identity_unlink",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "provider",
+            "subject"
+          ],
+          "type": "object"
+        },
+        {
           "description": "Every session across all daemons; answered `sessions`.",
           "properties": {
             "type": {
@@ -2835,6 +2941,26 @@
         "ca_sha256",
         "command",
         "config_line"
+      ],
+      "type": "object"
+    },
+    "CreatedInvite": {
+      "description": "A created invite: the token appears here and nowhere else (#1733, FR-012). Its `Debug` hides\nthe secret.",
+      "properties": {
+        "expires_at": {
+          "description": "Unix seconds after which it cannot be redeemed.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "token": {
+          "description": "The secret the invited person presents at sign-in.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "token",
+        "expires_at"
       ],
       "type": "object"
     },
@@ -5226,6 +5352,24 @@
           "type": "object"
         },
         {
+          "allOf": [
+            {
+              "$ref": "#/definitions/CreatedInvite"
+            }
+          ],
+          "description": "The answer to `invite_create`: the token, once (#1733, FR-012).",
+          "properties": {
+            "type": {
+              "const": "invite_created",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
           "description": "The answer to `list_sessions`.",
           "properties": {
             "rows": {
@@ -7410,6 +7554,26 @@
         "mapped_projects"
       ],
       "type": "object"
+    },
+    "UserRole": {
+      "description": "A user's role as the owner operations name it (#1733).",
+      "oneOf": [
+        {
+          "const": "owner",
+          "description": "Manages users and the orchestrator's settings.",
+          "type": "string"
+        },
+        {
+          "const": "operator",
+          "description": "Drives sessions.",
+          "type": "string"
+        },
+        {
+          "const": "viewer",
+          "description": "Reads.",
+          "type": "string"
+        }
+      ]
     }
   },
   "description": "A text frame of the orchestrator's /api/ws client API (specs/1732-client-ws-api/contracts/ws-protocol.md).",

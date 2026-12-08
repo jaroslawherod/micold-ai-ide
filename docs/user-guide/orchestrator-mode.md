@@ -208,7 +208,53 @@ logged), or let the orchestrator make one: on its first start with no owner it w
 its log, on a line marked `BOOTSTRAP-CODE-ONCE`, and never again. The code is valid for 24 hours and
 works once; after an owner exists none is made or logged. While no owner exists yet, the offline
 command `micold-daemon orchestrator auth bootstrap-code --data-dir <dir>` replaces an unused code
-with a new one and prints it.
+with a new one and prints it. If the code was lost, used up or has expired and still no owner
+exists, add `--reset`: `micold-daemon orchestrator auth bootstrap-code --reset --data-dir <dir>`
+arms a new code whatever became of the old one and prints it (the old one stops working). Once an
+owner exists the command refuses, because there is nothing left to bootstrap.
+
+### Manage people (owner only)
+
+The owner invites people, changes their role, removes them and links further sign-in accounts. The
+requests go over the same socket as everything else (`invite_create`, `user_set_role`,
+`user_remove`, `identity_unlink`); every one is refused for anyone who is not an owner, and each
+writes an audit entry (who did what, never a token or an email address).
+
+- **Invite.** `invite_create` takes a role (`owner`, `operator` or `viewer`), optionally the email
+  address the provider must report, and optionally how long it stays valid (60 seconds to 30 days,
+  a week if left out). The reply carries the invite token **once**; send it to the person as the
+  invite link. Nothing keeps the token itself, so a lost one is replaced by making a new invite.
+- **Change a role.** `user_set_role` takes effect on that person's very next message, without
+  signing out. It is refused with `last_owner` if it would leave nobody as owner.
+- **Remove someone.** `user_remove` closes all their open sockets and ends their sign-in within two
+  seconds; a refresh then fails and they are signed out everywhere. The only remaining owner cannot
+  be removed (`last_owner`). A removed person can be invited again.
+- **Link a second account.** A signed-in person links another GitHub or Google account to their own
+  user, so either signs them in: `POST /auth/link/start` with their access token as
+  `Authorization: Bearer`, same body as `/auth/start`, then the usual provider round trip; the page
+  comes back with `linked=1`. An account that already belongs to another user is refused
+  (`error=owned_by_another`) and stays with its owner, and an account is never linked just because
+  its verified email matches. `identity_unlink` removes one of your own accounts, but never the
+  last one (`last_identity`).
+
+### Check the configuration before you start
+
+`micold-daemon orchestrator config check --config /etc/micold/daemon.toml [--api-addr 0.0.0.0:8730]`
+validates the `[auth]` table and the bind rule without starting anything. It prints `ok`, or exits
+with an error and one line per problem, each naming the key:
+
+```text
+auth.providers.github.client_secret_file: /etc/micold/github-client-secret cannot be read: NotFound
+auth.redirect_uris: "http://app.example/sign-in" is http; use https unless the host is loopback
+auth.providers: the client API address 0.0.0.0:8730 is not loopback, so a sign-in provider must be configured; none is
+```
+
+It checks that the provider ids are `github` or `google`, that each client-secret file, the
+bootstrap-code file and the signing-key file exist, can be read and are not empty (a key file must
+hold an Ed25519 private key), that redirect and callback URLs are absolute `http`/`https` URLs
+(`https` unless the host is loopback), and that a non-loopback address has a provider. A secret's
+content is never printed. The orchestrator runs the same check when it starts, so a deployment that
+would fail `config check` does not come up.
 
 Sign-in attempts are limited to 10 a minute per client address and per account
 (`rate_limit_per_minute`); more get "try again later" without affecting anyone else. Behind a reverse

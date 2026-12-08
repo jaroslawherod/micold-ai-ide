@@ -10,11 +10,13 @@
 //! feature), and a loopback fresh-install release in its own namespace, reinstalled empty per case
 //! by `scripts/e2e-fresh-release.sh` (T048a), and (M2, T048b) a provider sign-in release in its own
 //! namespace (`scripts/e2e-signin-release.sh`: every pod address, GitHub and Google against the
-//! fake identity provider). Skips unless run by scripts/e2e-kind.sh.
+//! fake identity provider). M4 (`ops.rs`) reuses that release and adds the bind-rule release
+//! (`scripts/e2e-bindrule-release.sh`: every pod address, no provider: never Ready). Skips unless run by scripts/e2e-kind.sh.
 
 mod fresh;
 mod support;
 
+mod ops;
 mod refresh;
 mod signin;
 mod sockets;

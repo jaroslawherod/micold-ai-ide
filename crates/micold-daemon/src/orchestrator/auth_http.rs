@@ -17,9 +17,12 @@ use micold_core::orchestrator::flow::{
 };
 use micold_core::orchestrator::ratelimit::RateLimiter;
 use micold_core::orchestrator::signin::{
-    decide, random_token, Issued, Outcome, Refusal, TokenIssuer,
+    decide, random_token, Issued, Outcome, ProviderIdentity, Refusal, TokenIssuer,
 };
-use micold_core::orchestrator::{AuditStore, AuthStore, NewAuditEntry, Provider, TokenHash};
+use micold_core::orchestrator::users::{self, LinkError};
+use micold_core::orchestrator::{
+    AuditStore, AuthStore, Identity, NewAuditEntry, Provider, TokenHash, UserId,
+};
 use serde::Deserialize;
 use tokio::net::TcpStream;
 
@@ -46,6 +49,8 @@ pub enum Needs {
     LinkToken,
     /// The one-time `auth_code` of a finished sign-in and its PKCE verifier.
     AuthCode,
+    /// The caller's access token as `Authorization: Bearer` (a signed-in user linking an identity).
+    Bearer,
 }
 
 /// One route of the table.
@@ -98,6 +103,12 @@ pub const ROUTES: &[Route] = &[
         method: "POST",
         path: "/auth/token",
         needs: Needs::AuthCode,
+    },
+    // A signed-in user starts linking a further identity (FR-018, purpose `link`).
+    Route {
+        method: "POST",
+        path: "/auth/link/start",
+        needs: Needs::Bearer,
     },
 ];
 
@@ -324,7 +335,10 @@ impl AuthHttp {
     }
 
     async fn handle(&self, route: &Route, head: &Head, body: &[u8], peer: IpAddr) -> Reply {
-        if matches!(route.path, "/auth/start" | "/auth/callback" | "/auth/token") {
+        if matches!(
+            route.path,
+            "/auth/start" | "/auth/callback" | "/auth/token" | "/auth/link/start"
+        ) {
             // One window per route and client address, so one sign-in costs one attempt each.
             let key = format!("{}:{}", route.path, self.client_address(head, peer));
             if let Some(limited) = self.limited(&key) {
@@ -333,7 +347,8 @@ impl AuthHttp {
         }
         match route.path {
             "/auth/providers" => self.providers(),
-            "/auth/start" => self.start(body).await,
+            "/auth/start" => self.start(body, Purpose::SignIn, None).await,
+            "/auth/link/start" => self.link_start(head, body).await,
             "/auth/callback" => self.callback(head).await,
             "/auth/token" => self.token(body, self.secure_cookie(head)).await,
             "/auth/refresh" | "/auth/logout" => {
@@ -394,7 +409,7 @@ impl AuthHttp {
 
     /// `POST /auth/start`: check the redirect URI before anything else, keep the flow, answer
     /// the provider URL the client sends the browser to.
-    async fn start(&self, body: &[u8]) -> Reply {
+    async fn start(&self, body: &[u8], purpose: Purpose, link_user: Option<UserId>) -> Reply {
         let Ok(request) = serde_json::from_slice::<StartRequest>(body) else {
             return Reply::error(400, "malformed_request");
         };
@@ -450,7 +465,8 @@ impl AuthHttp {
                 .invite
                 .filter(|text| !text.trim().is_empty())
                 .map(|text| TokenHash::hash_of(text.trim())),
-            purpose: Purpose::SignIn,
+            purpose,
+            link_user,
             nonce,
             provider_verifier: verifier,
         };
@@ -459,6 +475,30 @@ impl AuthHttp {
             return Reply::error(503, "busy");
         }
         Reply::json(200, serde_json::json!({ "authorize_url": url }).to_string())
+    }
+
+    /// `POST /auth/link/start`: the signed-in user (`Authorization: Bearer`, an access token of an
+    /// active user) starts a flow that links the identity the provider returns to their own user
+    /// (FR-018). Anything but a valid token is the one refusal.
+    async fn link_start(&self, head: &Head, body: &[u8]) -> Reply {
+        let token = head
+            .header("authorization")
+            .and_then(|value| value.strip_prefix("Bearer "))
+            .map(str::trim);
+        let Some(user) = token.and_then(|token| {
+            let claims = self.issuer.verify(token, (self.clock)()).ok()?;
+            UserId::new(&claims.sub).ok()
+        }) else {
+            return refused();
+        };
+        let store = Arc::clone(&self.store);
+        let id = user.clone();
+        let active = tokio::task::spawn_blocking(move || store.user(&id)).await;
+        match active {
+            Ok(Ok(Some(found))) if found.removed_at.is_none() => {}
+            _ => return refused(),
+        }
+        self.start(body, Purpose::Link, Some(user)).await
     }
 
     /// `GET /auth/callback`: take the flow by its state once, exchange the code at the provider,
@@ -511,6 +551,9 @@ impl AuthHttp {
             // The browser is mid-redirect: send it back to the client page, which says so.
             return back("error=rate_limited");
         }
+        if let (Purpose::Link, Some(user)) = (flow.purpose, flow.link_user.clone()) {
+            return self.finish_link(identity, user, now, &back).await;
+        }
         let (store, audit, presented) = (
             Arc::clone(&self.store),
             Arc::clone(&self.audit),
@@ -549,6 +592,39 @@ impl AuthHttp {
             return back("error=failed");
         }
         back(&format!("auth_code={}", auth_code.expose()))
+    }
+
+    /// The end of a link flow: bind the identity to `user` unless another user owns it, and send
+    /// the browser back with `linked=1` or `error=...`. No tokens are issued.
+    async fn finish_link(
+        &self,
+        identity: ProviderIdentity,
+        user: UserId,
+        now: u64,
+        back: &impl Fn(&str) -> Reply,
+    ) -> Reply {
+        let (store, audit) = (Arc::clone(&self.store), Arc::clone(&self.audit));
+        let bound = Identity {
+            provider: identity.provider,
+            subject: identity.subject,
+            user,
+            email: identity.email,
+            email_verified: identity.email_verified,
+        };
+        let done = tokio::task::spawn_blocking(move || {
+            users::link(store.as_ref(), audit.as_ref(), &bound, now)
+        })
+        .await;
+        match done {
+            Ok(Ok(())) => back("linked=1"),
+            Ok(Err(LinkError::OwnedByAnother)) => back("error=owned_by_another"),
+            Ok(Err(LinkError::UnknownUser)) => back("error=refused"),
+            Ok(Err(LinkError::Store(e))) => {
+                tracing::warn!(error = %e, "linking an identity failed: the store is unavailable");
+                back("error=failed")
+            }
+            Err(_) => back("error=failed"),
+        }
     }
 
     /// `POST /auth/token`: the one-time `auth_code` and the verifier of the flow's challenge give
@@ -1070,7 +1146,7 @@ mod tests {
             assert_eq!(json(&reply), serde_json::json!({"error":"refused"}));
             checked += 1;
         }
-        assert_eq!(checked, 4);
+        assert_eq!(checked, 5);
         let unknown = call(&fx, "GET /auth/anything HTTP/1.1\r\n\r\n").await;
         assert_eq!(status(&unknown), "404");
         let wrong_method = call(&fx, "GET /auth/refresh HTTP/1.1\r\n\r\n").await;

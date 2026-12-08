@@ -125,6 +125,22 @@ impl Control {
         (status == 200).then(|| found["user"].as_str().unwrap().to_owned())
     }
 
+    /// Every audit row, as JSON text (SC-007).
+    pub fn audit_rows(&self) -> String {
+        let (status, body) =
+            micold_e2e::cluster::http_get(self.addr, "/audit").expect("the hook answers");
+        assert_eq!(status, 200, "{body}");
+        body
+    }
+
+    /// The printable text of the orchestrator's database file and write-ahead log (SC-007).
+    pub fn db_dump(&self) -> String {
+        let (status, body) =
+            micold_e2e::cluster::http_get(self.addr, "/dump").expect("the hook answers");
+        assert_eq!(status, 200, "{body}");
+        body
+    }
+
     /// How many audit entries have `action`.
     pub fn audit_count(&self, action: &str) -> u64 {
         let (status, found) = self.get(&format!("/audit/{action}"));

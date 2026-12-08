@@ -61,6 +61,14 @@ export interface OrchestratorApi {
   revokeEnrollmentToken(tokenId: string): Promise<void>;
   /** Revokes an enrolled daemon for good and closes its links; `reason` is kept in the audit trail. Owner only (#1729 FR-019). */
   revokeDaemon(daemon: DaemonId, reason: string): Promise<void>;
+  /** Creates an invite; the reply is the only place its token appears. Owner only: `forbidden` otherwise; refusals `invalid_ttl`, `invalid_email` (#1733 FR-012). */
+  createInvite(request: InviteRequest): Promise<InviteCreated>;
+  /** Changes a user's role; takes effect on that user's next message. Refused `last_owner` when it would leave no owner, `unknown_user` for no such user. Owner only (#1733 FR-012). */
+  setUserRole(user: string, role: UserRole): Promise<void>;
+  /** Removes a user: their sockets close and their refresh fails. Refused `last_owner`, `unknown_user`. Owner only (#1733 FR-012). */
+  removeUser(user: string): Promise<void>;
+  /** Unlinks one of the signed-in user's own sign-in identities; refused `last_identity` for the last one, `unknown_identity` when it is not theirs. Owner only (#1733 FR-018). */
+  unlinkIdentity(provider: string, subject: string): Promise<void>;
   /** The owner has seen the daemon's one-time upgrade notice (`DaemonDetail.envNotice`): the orchestrator forgets it and `listDaemonDetails` no longer carries it (#2175, FR-046). */
   dismissEnvNotice(daemon: DaemonId): Promise<void>;
   /** The daemon-wide environment allowlist (`session.env_allowlist` of its configuration) and whether it may be changed (#2175, FR-045). */
@@ -577,6 +585,25 @@ export interface DaemonCert {
   state: CertState;
   /** Unix seconds its newest certificate expires. */
   expiresAt?: number;
+}
+
+/** A user's role (#1733). */
+export type UserRole = "owner" | "operator" | "viewer";
+
+/** What an Owner asks of `createInvite` (#1733 FR-012). */
+export interface InviteRequest {
+  role: UserRole;
+  /** The email the invite is addressed to: the provider must verify an equal one. */
+  email?: string;
+  /** Seconds the invite stays valid, 60 to 2592000; a week when absent. */
+  ttlSeconds?: number;
+}
+
+/** A created invite: the token is shown once. */
+export interface InviteCreated {
+  token: string;
+  /** Unix seconds after which it cannot be redeemed. */
+  expiresAt: number;
 }
 
 /** What an Owner asks of `createEnrollmentToken` (#1729 FR-019). */
