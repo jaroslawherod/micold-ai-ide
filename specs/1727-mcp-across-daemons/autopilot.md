@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1727
 - **Worktree branch**: feat/1727_triage-mcp-across-daemons
 - **Started**: 2026-12-08
-- **Phase**: clarify
-- **Next step**: plan unit
+- **Phase**: plan
+- **Next step**: tasks unit
 
 ## Pull requests
 
@@ -38,6 +38,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Spec review | 1 | spec | pending | 40beaf881f7db09ee52840ff7105876eda28c273:b7a7f81b6677452b108c125e0d2a6a1a48823227 | pending |
 | Spec review | 1 | spec | 4e6a63754efcf58f5e1eee4bfa05c37b2f782165 | 40beaf881f7db09ee52840ff7105876eda28c273:b7a7f81b6677452b108c125e0d2a6a1a48823227 | CHANGES: 3 MAJOR (fixed) |
 | Spec review | 2 | spec | 4e6a63754efcf58f5e1eee4bfa05c37b2f782165 | 457e4a98306395e7faa1b22e6a06deb9309ae877:291fcbac3966fd7a3c600ddb781d9450b1322c97 | CLEAN (2 MINOR fixed, prose only) |
+| Plan review | 1 | plan | HEAD | 884382d392cdd4fad0dce1102e4c8644014f561c:eb5eb23b383b1f9d54fc2290cb87f3452a00874f | CHANGES: 5 MAJOR (fixed) |
+| Plan review | 2 | plan | HEAD | 6ee091b23a00d05086cc21f944134c8b76bb37b2:eb5eb23b383b1f9d54fc2290cb87f3452a00874f | CLEAN (3 MINOR fixed, prose only) |
 
 ## Declined review findings
 
