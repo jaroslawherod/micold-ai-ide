@@ -2249,12 +2249,11 @@ impl InProcess {
         }
     }
 
-    /// The tokens `daemon` holds now (#2126 M6, FR-017); `unsupported` for a daemon that did not
-    /// announce `held-tokens/1` or keeps its own token (`hands_tokens_to`), so the client shows
-    /// the per-daemon block there.
-    /// The user restarts `task`, which a restart of `daemon` interrupted (#2126 M9, FR-023): its
-    /// location order is sent again with a fresh token. The sessions it held are gone with the
-    /// daemon's process (it keeps no record of them), so the user starts them again.
+    /// The user restarts `task`, which a restart of `daemon` interrupted (#2126 M9, FR-023): a
+    /// terminal session starts at its location with a fresh token. The sessions it held are gone
+    /// with the daemon's process (it keeps no record of them), and the daemon ends a location's
+    /// task once no session is there, so the order alone would be dropped as soon as its
+    /// conversation closed: the session is what keeps the token held.
     async fn restart_task_of(&self, daemon: &str, task: &str) -> Result<(), ApiError> {
         let id = TaskId::new(task);
         let row = self.shared.tasks().restart(daemon, &id).ok_or_else(|| {
@@ -2263,28 +2262,25 @@ impl InProcess {
                 format!("no interrupted task {task} on {daemon}"),
             )
         })?;
-        let sent = async {
-            // The daemon keeps no projects between runs: the project is named by the book's row,
-            // and the order brings it back (`adopt_ordered_project`).
+        let started = async {
+            // The daemon keeps no projects between runs: the orchestrator placed them again when
+            // the link came back, so the catalog names the project.
             let (mut conversation, _) = self.welcome(daemon).await?;
-            let placed = Placed {
-                identity: &row.identity,
-                path: &row.path,
-            };
             self.send_setup(&mut conversation, daemon, &row.project, &row.path)
                 .await?;
-            self.hold_location(&mut conversation, daemon, &row.project, &placed, &row.dir)
-                .await
+            drop(conversation);
+            self.create(
+                daemon,
+                &row.project,
+                &format!("{}#{}", row.project, row.dir),
+                &NewSessionKind::Terminal,
+                CreateOptions::default(),
+            )
+            .await
         }
         .await;
-        match sent {
-            Ok(Some(held)) if held == id => Ok(()),
-            Ok(_) => {
-                // Nothing to hand over (the project lost its token): nothing is held, so the
-                // task is over for the orchestrator.
-                self.shared.tasks().end(daemon, &id);
-                Ok(())
-            }
+        match started {
+            Ok(_) => Ok(()),
             Err(e) => {
                 self.shared.tasks().interrupted_again(daemon, &id);
                 Err(e)
@@ -2292,6 +2288,9 @@ impl InProcess {
         }
     }
 
+    /// The tokens `daemon` holds now (#2126 M6, FR-017); `unsupported` for a daemon that did not
+    /// announce `held-tokens/1` or keeps its own token (`hands_tokens_to`), so the client shows
+    /// the per-daemon block there.
     async fn held_tokens_of(&self, daemon: &str) -> Result<Vec<HeldToken>, ApiError> {
         if !self.hands_tokens_to(daemon)
             || !self.announced(daemon, micold_core::work_order::CAP_HELD_TOKENS)

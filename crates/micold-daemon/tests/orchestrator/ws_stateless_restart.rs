@@ -111,6 +111,10 @@ async fn a_running_task_is_interrupted_by_a_restart_and_restarted_with_a_fresh_t
         .await;
     assert_eq!(restarted["type"], "ok", "{restarted}");
     assert_eq!(served(&d, &one).as_deref(), Some(REPLACED_ORG_TOKEN));
+    // The restart's own conversation is closed by now: a location with no session ends its task,
+    // so the token stays held only because a session was started there.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(served(&d, &one).as_deref(), Some(REPLACED_ORG_TOKEN));
     assert!(interrupted(&mut ws, 9).await.is_empty(), "restarted once");
     let again = ws
         .ask(json!({"id":10,"type":"restart_task","daemon":"d1","task":task}))
