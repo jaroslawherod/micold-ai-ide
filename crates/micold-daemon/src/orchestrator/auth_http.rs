@@ -137,6 +137,8 @@ pub struct AuthHttp {
     audit: Arc<dyn AuditStore>,
     allow: OriginAllowList,
     loopback: bool,
+    /// Test builds only: plain http on a loopback listener drops `Secure` even with a provider.
+    plain_loopback_cookie: bool,
     providers: Vec<ProviderInfo>,
     clock: Arc<dyn Fn() -> u64 + Send + Sync>,
     idps: Vec<Arc<IdpClient>>,
@@ -198,6 +200,7 @@ impl AuthHttp {
             audit,
             allow,
             loopback,
+            plain_loopback_cookie: false,
             providers: Vec::new(),
             clock,
             idps: Vec::new(),
@@ -209,6 +212,16 @@ impl AuthHttp {
             limiter: Mutex::new(RateLimiter::new(10, Duration::from_secs(60))),
             started: std::time::Instant::now(),
         }
+    }
+
+    /// For the web e2e stack, a provider-configured orchestrator on loopback over plain http: the
+    /// refresh cookie drops `Secure` as in local mode, because Playwright's WebKit keeps no
+    /// `Secure` cookie from `http://127.0.0.1`. Called only by `auth-test-control` builds, never
+    /// the release image.
+    #[cfg(feature = "auth-test-control")]
+    pub fn with_plain_loopback_cookie(mut self) -> Self {
+        self.plain_loopback_cookie = true;
+        self
     }
 
     /// With provider sign-in (#1733 M2): the providers listed, `/auth/start` and the rest served,
@@ -346,13 +359,13 @@ impl AuthHttp {
 
     /// Whether the refresh cookie carries `Secure`. Always, except for a plain-http page of a
     /// loopback listener of an orchestrator with no sign-in provider (local mode; a configured
-    /// provider means a deployment, which keeps `Secure`): Safari (WebKit) stores no `Secure` cookie from `http://127.0.0.1`
+    /// provider means a deployment, which keeps `Secure`, but for the e2e hook's builds): Safari (WebKit) stores no `Secure` cookie from `http://127.0.0.1`
     /// (Chromium and Firefox exempt loopback), so every reload and new tab would lose sign-in.
     /// Plain http is judged by the proxy header and the page `Origin`; either saying https keeps it.
     fn secure_cookie(&self, head: &Head) -> bool {
         let https =
             |v: Option<&str>| v.is_some_and(|v| v.trim().to_ascii_lowercase().starts_with("https"));
-        !(self.loopback && self.providers.is_empty())
+        !(self.loopback && (self.providers.is_empty() || self.plain_loopback_cookie))
             || https(head.header("x-forwarded-proto"))
             || https(head.header("origin"))
     }
@@ -791,6 +804,42 @@ mod tests {
             (status(&again), json(&again)),
             ("401", serde_json::json!({"error":"refused"}))
         );
+    }
+
+    #[cfg(feature = "auth-test-control")]
+    #[tokio::test]
+    async fn the_test_hook_build_drops_secure_on_plain_loopback_even_with_a_provider() {
+        let mut fx = fixture(true);
+        fx.http.providers.push(ProviderInfo {
+            id: "github".to_owned(),
+            name: "GitHub".to_owned(),
+        });
+        let issue = |fx: &Fixture, headers: &str| {
+            let link =
+                create_local_link(fx.store.as_ref(), super::super::authn::unix_now()).unwrap();
+            post(
+                "/auth/local",
+                headers,
+                &format!("{{\"token\":\"{}\"}}", link.expose()),
+            )
+        };
+        let plain = "Origin: http://127.0.0.1:5173\r\n";
+        let cookie = |reply: &str| {
+            reply
+                .lines()
+                .find(|l| l.starts_with("Set-Cookie:"))
+                .unwrap()
+                .to_owned()
+        };
+        // A provider keeps Secure by default.
+        let reply = call(&fx, &issue(&fx, plain)).await;
+        assert!(cookie(&reply).contains("Secure"), "{}", cookie(&reply));
+        fx.http = fx.http.with_plain_loopback_cookie();
+        let reply = call(&fx, &issue(&fx, plain)).await;
+        assert!(!cookie(&reply).contains("Secure"), "{}", cookie(&reply));
+        // An https page still gets Secure.
+        let reply = call(&fx, &issue(&fx, "Origin: https://app.example\r\n")).await;
+        assert!(cookie(&reply).contains("Secure"), "{}", cookie(&reply));
     }
 
     #[tokio::test]

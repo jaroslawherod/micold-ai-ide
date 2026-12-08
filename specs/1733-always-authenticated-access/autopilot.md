@@ -38,6 +38,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | D1 | clarify | … | … | agent-resolved / user | <path#section, or "AskUserQuestion YYYY-MM-DD"> |
 | D-M1-cookie | M1 red CI | Refresh cookie `Secure` on a loopback http origin? | Omit `Secure` only when the listener is loopback and the request is plain http (no `X-Forwarded-Proto: https`, no https `Origin`); keep it everywhere else. WebKit stores no Secure cookie from http://127.0.0.1, so second tabs and reloads lost sign-in in WebKit (stack e2e terminal.spec.ts:126, :182); product fix, tests unchanged | agent-resolved | contracts/auth-http.md, auth_http.rs `secure_cookie`, drift-M1.md |
 | D-M1-cookie-scope | M1 review | Make the Secure relaxation explicit rather than inferred from the bind alone (Helm always binds 127.0.0.1)? | Relax only when loopback AND no sign-in provider configured AND plain http; a provider-configured orchestrator (M2, T048b) keeps Secure; contract documents that a TLS front end on a loopback pod must forward Origin or X-Forwarded-Proto | agent-resolved | auth_http.rs `secure_cookie`, contracts/auth-http.md |
+| D-M3-webkit-cookie | M3 red CI | WebKit e2e reload lost sign-in: the stack has a fake IdP, so the cookie kept `Secure` on http://127.0.0.1 | Keep D-M1-cookie-scope for every shipped build; a daemon built with `auth-test-control` AND `MICOLD_AUTH_TEST_CONTROL` set (the web e2e stack only) also drops `Secure` for plain http on loopback | agent-resolved | auth_http.rs `with_plain_loopback_cookie`, docs/development/auth.md |
 
 ## Review rounds
 
