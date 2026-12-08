@@ -50,7 +50,7 @@ so a Secret cannot be mounted over it (R4).
 | IV. Local-First Storage | PASS. Everything is opt-in network deployment: every new object renders only when its flag is set; local mode and the default chart are unchanged (SC-006, ledger D5 keeps the link LoadBalancer off by default). |
 | V. TS + RN client, Rust core | PASS. No UI; no orchestrator behaviour change planned. A Rust fix is allowed only where a Verify step finds the orchestrator unable to start (R3), and then test-first; the one planned exception is the optional `--link-url` flag of `micold-daemon enroll` (R7), also test-first. |
 | VI. Linux Daemons, Web Client Reach | PASS. Linux images for both arches; the web UI is served unchanged; WebSocket upgrade through the route is tested in the kind suite. Browser engines unaffected (no client change). |
-| VII. Documentation | PASS. `docs/user-guide/kubernetes-install.md`, backup and upgrade sections, OAuth app setup, in `docs/SUMMARY.md`, link-checked by the existing docs CI step (M6; each milestone that adds a value documents it in the chart README in the same PR). |
+| VII. Documentation | PASS. `docs/user-guide/kubernetes-install.md`, backup and upgrade sections, OAuth app setup, in `docs/SUMMARY.md`, link-checked by the existing docs CI step (created in M2, extended per milestone and completed in M6; each milestone that adds a value documents it in the chart README in the same PR). |
 | VIII. Reusable UI | N/A. No UI. |
 
 Re-checked after design: unchanged. No violations; Complexity Tracking is empty.
