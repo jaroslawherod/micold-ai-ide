@@ -28,8 +28,8 @@ did not restart is reconciled in full: placements its catalog does not list are 
 set, so `relist_placed` resurrects any project that still has a placement. Forget drops the
 placement and commits before it acks (data-model.md, *Commit before ack*), so a forgotten project
 stays forgotten. A project the user sees but did not forget is never lost. A stale placement (from a
-forget that failed to commit, or made while the orchestrator was down) is removed by the
-placed-nowhere and delete UI (FR-003), not by an automatic prune.
+forget that failed to commit, or made while the orchestrator was down) is not placed nowhere and
+delete refuses it (`still_placed`); the remedy is to forget the project again, not an automatic prune.
 
 **Why**: #2126 M9 (FR-023) makes the registry the owner of a stateless daemon's projects. Pruning an
 empty catalog would delete them all.
@@ -37,8 +37,7 @@ empty catalog would delete them all.
 **Rejected**: prune always (data loss on every stateless restart); never prune on connect (stale rows
 after an offline forget stay forever); choosing the mode from the catalog being empty (races the
 async relist). Residual: a stateful daemon whose last project was forgotten locally while the
-orchestrator was down and then restarted keeps one stale placement until the user forgets or deletes
-it; recorded in the quickstart.
+orchestrator was down and then restarted keeps one stale placement until the user forgets it again; recorded in the quickstart.
 
 ## R3. Delete an entry explicitly, never implicitly
 
