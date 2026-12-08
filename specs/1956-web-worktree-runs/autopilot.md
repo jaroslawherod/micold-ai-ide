@@ -11,13 +11,13 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/1956_triage-web-pr-jira-usage
 - **Started**: 2026-12-08
 - **Phase**: tasks (design PR next)
-- **Next step**: tasks review, then design PR
+- **Next step**: orchestrator merges design PR #2291, then M1
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
-| none yet | Design | - | - |
+| #2291 | Design | open | - |
 
 ## Milestones
 
