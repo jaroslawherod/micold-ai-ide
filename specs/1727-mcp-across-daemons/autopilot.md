@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/1727_triage-mcp-across-daemons
 - **Started**: 2026-12-08
 - **Phase**: spec
-- **Next step**: clarify unit: resolve the 2 [NEEDS CLARIFICATION] markers in spec.md
+- **Next step**: clarify unit: resolve the 2 [NEEDS CLARIFICATION] markers in spec.md (opt-out default; hide worktrees too)
 
 ## Pull requests
 
@@ -34,8 +34,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 ## Review rounds
 
 | Review | Round | Scope | Head | Snapshot | Verdict |
-|---|---|---|---|---|---|
+| --- | --- | --- | --- | --- | --- |
 | Spec review | 1 | spec | pending | 40beaf881f7db09ee52840ff7105876eda28c273:b7a7f81b6677452b108c125e0d2a6a1a48823227 | pending |
+| Spec review | 1 | spec | 4e6a63754efcf58f5e1eee4bfa05c37b2f782165 | 40beaf881f7db09ee52840ff7105876eda28c273:b7a7f81b6677452b108c125e0d2a6a1a48823227 | CHANGES: 3 MAJOR (fixed) |
+| Spec review | 2 | spec | 4e6a63754efcf58f5e1eee4bfa05c37b2f782165 | 457e4a98306395e7faa1b22e6a06deb9309ae877:291fcbac3966fd7a3c600ddb781d9450b1322c97 | CLEAN (2 MINOR fixed, prose only) |
 
 ## Declined review findings
 
