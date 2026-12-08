@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1951
 - **Worktree branch**: feat/1951_triage-local-mode
 - **Started**: 2026-12-07
-- **Phase**: plan
-- **Next step**: tasks unit.
+- **Phase**: tasks
+- **Next step**: speckit-analyze, tasks review, design PR.
 
 ## Pull requests
 
@@ -22,6 +22,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
+| M1 | T001–T014 | full | `--serve-web` serves the client on loopback and its link signs in on 3 engines | | pending |
+| M2 | T015–T024 | full | cookie replay and spent links grant nothing; refusals audited | | pending |
+| M3 | T025–T032 | full | `local link`/`reset` commands and systemd user unit | | pending |
 
 ## Decisions
 
@@ -30,6 +33,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | D1 | spec | What does #1951 own vs #1733 (open)? | #1951: --serve-web, loopback bind, same-origin bundle, one-time link, owner session, unit, SQLite. #1733: providers, invites, bootstrap code, token model, network bind rule. | agent-resolved | spec.md#context-and-ownership; #1733 body "local access link (#1951 serves it)" |
 | D2 | clarify | FR-008: may the link go to the systemd user journal, or an owner-only file? | Neither: print the link at start only when stdout is a terminal; otherwise print a line naming the link command (no link created at start, never written to a file). Round 2: no critical ambiguities. | agent-resolved | spec.md#FR-009, #SC-004 (no secret in logs or stored records) |
 | D3 | plan | #1733 merged: what does #1951 still build? | Reuse #1733's link create/redeem (10-min TTL), `/auth/local`, loopback cookie rule, WS auth, client `?link=` redemption. #1951 adds --serve-web/bind/default port, same-origin static serving, link at start (TTY) + `local link`/`reset` over the Unix socket, supersede/restart discard of pending links, per-origin refresh binding (FR-013), unit install, strings. Spec FR-010 aligned to 10 min. | agent-resolved | research.md#R1; crates/micold-core/src/orchestrator/signin.rs LOCAL_LINK_TTL_SECS |
+| D4 | tasks | Milestones: M1 = Setup+Foundational+US1, M2 = US2, M3 = US3 (two P1 stories) | US2 is its own milestone; M1 ships on #1733's auth (loopback, one-time link) and M2 adds the binding. Plan file table and test locations aligned to tasks after analyze (F1, F2, A2). | agent-resolved | tasks.md#milestones |
 
 ## Review rounds
 
@@ -41,6 +45,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Plan | 2 | design | 9a05ca0078038ec17b0bcecf12a31a79bebb6264 | 3df8cf54665ad1826f0e909e012530a13c43efa7:ba60a33892a6be6ce8cb6f4258402a4cddcf8090 | MINOR-ONLY: 3 MINOR fixed, prose only |
 
 ## Declined review findings
+
+- analyze C2 (split T012, T021, T029 for size): kept whole; each implements one request path behind tests written first, and the milestones are full tier.
+- analyze E2 (assert SQLite use / no app data in bundle): by design; FR-003 is covered by T004's refusal of Postgres and the default store, FR-007 by the bundle being the web export.
+- analyze E3 (.gitattributes for the new guide page): `docs/user-guide/** micold-user-guide` already covers it.
 
 | Milestone | Review | Finding | Why declined |
 |---|---|---|---|
