@@ -1180,4 +1180,49 @@ mod tests {
             "400"
         );
     }
+
+    /// A log writer the test reads back.
+    #[derive(Clone, Default)]
+    struct Logs(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+    impl std::io::Write for Logs {
+        fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(b);
+            Ok(b.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn a_refused_local_link_and_a_refused_origin_are_logged_without_the_token() {
+        // #2270: the operator saw "refused" in the page and nothing in the orchestrator's log.
+        let logs = Logs::default();
+        let writer = logs.clone();
+        let _guard = tracing::subscriber::set_default(
+            tracing_subscriber::fmt()
+                .with_writer(move || writer.clone())
+                .with_ansi(false)
+                .finish(),
+        );
+        let fx = fixture(true);
+        let refused = call(
+            &fx,
+            &post("/auth/local", "", "{\"token\":\"no-such-link\"}"),
+        )
+        .await;
+        assert_eq!(status(&refused), "401");
+        let foreign = call(
+            &fx,
+            &post("/auth/refresh", "Origin: http://evil.example\r\n", ""),
+        )
+        .await;
+        assert_eq!(status(&foreign), "403");
+        let text = String::from_utf8(logs.0.lock().unwrap().clone()).unwrap();
+        assert!(text.contains("local access link refused"), "{text}");
+        assert!(text.contains("mise run local-stack-link"), "{text}");
+        assert!(!text.contains("no-such-link"), "{text}");
+        assert!(text.contains("not on the allow-list"), "{text}");
+        assert!(text.contains("http://evil.example"), "{text}");
+    }
 }
