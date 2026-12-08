@@ -94,7 +94,7 @@ async runtime (`spawn_blocking`, as `enroll_api.rs`); steps bounded by `StepBoun
 | FR-017, FR-018, FR-019 | chart `provisioner-rbac.yaml`, values, schema; [contracts/chart.md](./contracts/chart.md) | `chart-check` (default renders none), `e2e-kind` cross-namespace refusal |
 | FR-020, FR-021 | per-kind `stop` and `remove`, `Leftovers`; D13 | daemon integration (unreachable target), `test-sandbox`, `test-ssh` |
 | FR-022 | no re-provision on boot, daemon's own reconnect; D4 | `micold-e2e` restart test (SC-007) |
-| FR-023 | owner-only files, `redact.rs`, secret-scan test on the `enroll_secret_scan.rs` pattern; D3 | daemon integration secret scan over replies, logs, progress, audit |
+| FR-023 | owner-only files, `micold_core::orchestrator::redact`, secret-scan test on the `enroll_secret_scan.rs` pattern; D3 | daemon integration secret scan over replies, logs, progress, audit |
 | FR-024 | `ListProvisioners`; D14 | daemon integration (kind refused with reason), Playwright (kind not offered) |
 | FR-025 | provisioning only in orchestrator crates; NEW `scripts/tests/no-client-provisioning.test.sh`; D16 | that script in `mise run gate` |
 | SC-001 | whole container path | `test-sandbox` run timed in quickstart §A3 |
@@ -132,6 +132,7 @@ specs/1957-daemon-provisioning/
 
 ```text
 crates/micold-core/src/
+├── orchestrator/redact.rs            # extended: failure-text redaction (FR-023)
 ├── orchestrator/provisioning/        # NEW pure rules: kind, settings, state, validation, version rule
 ├── client_api/messages.rs            # new RequestBody, ServerBody, Snapshot.provisioned
 ├── client_api/{classify,diff}.rs     # Write access; diff of the provisioned list
@@ -146,7 +147,7 @@ crates/micold-daemon/
     │                                 #      cluster_rest.rs, host_key.rs, secrets.rs, upload.rs, link_outcome.rs
     ├── db/provisioned.rs             # NEW
     ├── authz.rs                      # NEW may_provision(role)
-    ├── ws.rs, directory.rs, feed.rs, redact.rs, config.rs   # dispatch, snapshot rows, [provisioning] table
+    ├── ws.rs, directory.rs, feed.rs, config.rs   # dispatch, snapshot rows, [provisioning] table
 
 deploy/helm/micold/                   # NEW templates/provisioner-rbac.yaml, NEW ci/provisioner.yaml; values, schema
 scripts/tests/no-client-provisioning.test.sh   # NEW
