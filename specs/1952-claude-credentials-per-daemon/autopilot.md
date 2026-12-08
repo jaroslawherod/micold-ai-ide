@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1952
 - **Worktree branch**: feat/1952_triage-claude-credentials
 - **Started**: 2026-12-08
-- **Phase**: plan
-- **Next step**: tasks unit (plan reviewed clean after 2 rounds)
+- **Phase**: tasks
+- **Next step**: review tasks, gate, open design PR; then M1
 
 ## Pull requests
 
@@ -23,13 +23,16 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T018 | full | … | #… | pending / in-progress / in-review / ci / merged |
+| M1 | T001–T010 | full | Provider routes (Bedrock/Vertex/Foundry) and docs | #… | pending |
+| M2 | T011–T015 | full | Claude state report on daemon and wire | #… | pending |
+| M3 | T016–T019 | full | Claude state in the web client | #… | pending |
 
 ## Decisions
 
 | # | Phase | Question | Answer | By | Evidence |
 |---|---|---|---|---|---|
-| D1 | clarify | … | … | agent-resolved / user | <path#section, or "AskUserQuestion YYYY-MM-DD"> |
+| D1 | plan | Foundry departs from path-only: daemon reads the key file at launch and sets ANTHROPIC_FOUNDRY_API_KEY on the Claude launch env only, never logged or relayed | Accepted: the issue says the daemon passes credentials to the Claude Code process | orchestrator | research.md#D1 |
+| D2 | tasks | US3 (docs) folded into M1; no Polish milestone (doc-only work left to close unit); M2 backend / M3 client split of US2 avoids half-wired UI | agent-resolved | agent-resolved | tasks.md#Milestones |
 
 ## Review rounds
 
