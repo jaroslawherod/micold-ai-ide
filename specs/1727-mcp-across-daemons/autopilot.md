@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1727
 - **Worktree branch**: feat/1727_triage-mcp-across-daemons
 - **Started**: 2026-12-08
-- **Phase**: spec
-- **Next step**: clarify unit: resolve the 2 [NEEDS CLARIFICATION] markers in spec.md (opt-out default; hide worktrees too)
+- **Phase**: clarify
+- **Next step**: plan unit
 
 ## Pull requests
 
