@@ -451,7 +451,9 @@ fn no_secret_the_run_used_appears_in_logs_errors_audit_rows_or_the_database() {
         .as_str()
         .unwrap()
         .to_owned();
-    // Refusals of every kind, so the error bodies exist to be scanned.
+    // Refusals of every kind, so the error bodies exist to be scanned. Only these replies are
+    // scanned: the invite_create success replies carry their token by design.
+    let first_refusal = owner_ws.replies().len();
     let _ = owner_ws.ask(json!({"type": "user_remove", "user": "nobody"}));
     let _ = owner_ws.ask(json!({"type": "user_set_role", "user": guest, "role": "viewer"}));
     let _ = owner_ws.ask(json!({"type": "invite_create", "role": "viewer", "ttl_seconds": 1}));
@@ -470,7 +472,7 @@ fn no_secret_the_run_used_appears_in_logs_errors_audit_rows_or_the_database() {
         .secret("guest access token", &guest_tokens.access_token)
         .secret("guest refresh cookie", &guest_tokens.refresh_cookie);
     let log = rig.cluster.logs("orchestrator", false).expect("the log");
-    let errors = owner_ws.replies().join("\n");
+    let errors = owner_ws.replies()[first_refusal..].join("\n");
     let audit = rig.control.audit_rows();
     let dump = rig.control.db_dump();
     scan.assert_none(&[
