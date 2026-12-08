@@ -20,6 +20,9 @@
 | `scripts/e2e-fresh-release.sh` | Installs and reinstalls the empty loopback release of T048a, called from `scripts/e2e-kind.sh`. |
 | `apps/client/e2e/stack/*.spec.ts`, `apps/client/e2e/stack/fixtures.ts`, `apps/client/e2e/stack/stackProcess.ts`, `apps/client/tests/api/select.test.ts` | The stack Playwright suites and the API selection test open real orchestrator sockets, which now need a token; they redeem a local link first (T012). |
 | `packages/protocol/src/real/RealOrchestratorApi.ts`, `packages/protocol/src/real/index.ts`, `packages/protocol/src/real/localAuth.ts`, `packages/protocol/tests/real/socketAuth.test.ts` | T012 and T011 name the client behaviour; these are the files that hold it (`localAuth.ts` is the `createLocalAuth` of T011). |
+| `apps/client/src/auth/guard.ts`, `apps/client/tests/auth/guard.test.ts` | The route guard lets the `?link=` redeem page through before sign-in (T017). Recorded at close. |
+| `scripts/local-stack-doctor.sh`, `local-stack-kind.sh`, `local-stack-link.sh`, `local-stack-probe.sh`, `local-stack-session-probe.sh`, `local-stack-signin.mjs`, `scripts/tests/local-stack-kind.test.sh`, `local-stack-probe.test.sh`, `local-stack-session-probe.test.sh` | The local-stack helper scripts mint a fresh single-use link per probe and per session so the existing stack keeps running with every socket needing a token (T017). Recorded at close. |
+| `docs/SUMMARY.md` | Table-of-contents entry for the new `docs/development/auth.md`. Recorded at close. |
 
 ## MISSING entries
 

@@ -29,3 +29,23 @@
 | `decide` truth table, claims leave no row on loss, bootstrap expiry and second use, arming | inner | `signin.rs::decide_tests`, `store_suite.rs` claim cases | FR-009..011, FR-013 (T020, T023, T024) |
 | Flow table once/expiry/bound; PKCE S256 | inner | `flow.rs` tests | FR-005 (T022) |
 | ID-token claim checks and JWS shape; fake key signs what its JWKS verifies | inner | `idp.rs` tests, `fake_idp.rs` tests | FR-004, FR-024 (T021, T025) |
+
+## M3
+
+| Behaviour | Level | Test | Traces to |
+|---|---|---|---|
+| Only configured provider buttons show; GitHub and Google flows land signed in on the requested route; an uninvited identity sees the translated refusal; cancel offers retry; a reload restores the session from the cookie with no token in storage | outer | `apps/client/e2e/stack/signin.spec.ts` | US2 (T029) |
+| Provider sign-in start, callback completion, one restore per auth service, retry keeps the kept `returnTo` | inner | `packages/protocol/tests/real/httpAuth.test.ts`, `tokenSession` cases | FR-004..007 (T030, T031) |
+| Sign-in screen words each refusal; the route guard waits for restore | inner | `apps/client/tests/app/signIn.test.tsx`, `tests/auth/AuthGate.test.tsx`, `tests/i18n/catalog.test.ts` (en/pl) | US2-3, US2-6 (T032, T033) |
+
+## M4
+
+| Behaviour | Level | Test | Traces to |
+|---|---|---|---|
+| Invite created over the socket and redeemed; role change and removal cut sockets and refresh within 2 s; last owner cannot be removed or demoted; second provider links, another user's identity refused; `bootstrap-code --reset` only with no owner; `config check` names every fault by key; non-loopback bind without a provider refuses to start; secret scan of logs, error bodies, audit rows and a DB dump | outer | kind `crates/micold-e2e/tests/auth/ops.rs` | US3, US4, US7, SC-007 (T036, T044) |
+| The same operations in process, SQLite and memory, including 20 rounds of two mutual demotions | outer + inner | `ws_users.rs`, `store_suite.rs`, core `orchestrator::users` | FR-014..018 (T037..T040) |
+| `config check` validators; `--reset` matrix | inner | `auth_check.rs` tests, `auth_cli.rs` tests | FR-019 (T041, T042) |
+| Generated message types and mock rules | inner | `packages/protocol/tests/real/users.test.ts` | FR-023 (T043) |
+| Secret scan helper | inner | `crates/micold-e2e` `secret_scan` tests | SC-007 (T044) |
+
+State: every row above is test-after (see `verification.md`); mutation evidence for six mutants is in the cycle log.
