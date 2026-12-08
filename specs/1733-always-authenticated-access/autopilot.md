@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1733
 - **Worktree branch**: claude/project-thread-x8eyh5
 - **Started**: 2026-12-07
-- **Phase**: M2 PR #2267 open (draft)
-- **Next step**: orchestrator: review A scoped round 2 on the fix commit, CI (kind `auth` incl. signin.rs, kube-chart), merge; then M3
+- **Phase**: M2 merged (#2267, squash d36a0c85b)
+- **Next step**: Milestone M3 (T029–T035) in a fresh thread
 
 ## Pull requests
 
@@ -64,7 +64,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-None. (M1 notes carried: squash-merge on green approved by jaro for every #1733 PR; cloud lacks mise, nextest, ssh-keygen, kind, helm, docker, Postgres and the Agent tool.)
+M2 merged 2026-12-08 as d36a0c85b (PR #2267): provider sign-in (GitHub/Google via fake IdP in micold-e2e), invites, bootstrap code; provider release keeps Secure on the refresh cookie. CI green incl. kind e2e and orchestrator on kind; mutants run was cancelled (advisory). Review A round 2 APPROVE with two nits left open: db/auth.rs removed-user identity DELETE assumes no FK references (CI Postgres passed); scripts/tests/e2e-kind.test.sh signin grep is loose. Review B in M2 was run by the unit itself, not a fresh context; tests were not written first (tdd/cycle-log.md). jaro approved squash-merge on green for every #1733 PR. Next: dispatch the M3 unit (web client sign-in, T029–T035).
 
 ## Open escalation
 
