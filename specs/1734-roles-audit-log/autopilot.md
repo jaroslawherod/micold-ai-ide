@@ -32,7 +32,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | Review | Round | Scope | Head | Snapshot | Verdict |
 |---|---|---|---|---|---|
-| Spec | 1 | spec.md | e64a7535608adaa481558e61a235043a2e2a35ff:b7a7f81b6677452b108c125e0d2a6a1a48823227 | same | CHANGES: 3 MAJOR, fixed (FR-012, FR-003/SC-003 reworded, audit unit defined, SC-005 bound); re-review not needed beyond wording, spec-only |
+| Spec | 1 | spec.md | e64a7535608adaa481558e61a235043a2e2a35ff:b7a7f81b6677452b108c125e0d2a6a1a48823227 | same | CHANGES: 3 MAJOR, fixed (FR-012, FR-003/SC-003 reworded, audit unit defined, SC-005 bound); fixed |
+| Spec | 2 | fix diff | same | same | CLEAN (2 MINOR fixed, prose only) |
 
 ## Declined review findings
 
