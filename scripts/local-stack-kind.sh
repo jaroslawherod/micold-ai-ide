@@ -247,23 +247,22 @@ forwards+=("$!")
 kubectl --context "$CONTEXT" -n "$NS" port-forward "service/$RELEASE-web" "$WEB_PORT:8731" 9>&- &
 forwards+=("$!")
 
-say "orchestrator ws://127.0.0.1:$API_PORT/api/ws"
-say "data          $DATA"
-say "web client    http://127.0.0.1:$WEB_PORT  (Ctrl+C stops the forwards and keeps the cluster; MICOLD_LOCAL_EPHEMERAL=1 deletes it)"
+# #1733: every request needs a token. A one-time local access link (valid ten minutes, single use) made
+# in the orchestrator pod's own store signs a browser in, so the `web client` URL carries one (#2270):
+# open it once; `mise run local-stack-link` prints another. The probes make their own.
 # #2190: Claude Code in the daemon image is not signed in until the user does it once; the sign-in
 # is kept in the daemon's HOME on the data volume.
-# #1733: every request needs a token. A one-time local access link (valid ten minutes, single use) made
-# in the orchestrator pod's own store signs a browser in: open the URL once; rerun
-# scripts/local-stack-link.sh for another. The probes make their own.
 link=""
 for _ in 1 2 3 4 5; do
   link="$(MICOLD_LOCAL_CONTEXT="$CONTEXT" MICOLD_LOCAL_NAMESPACE="$NS" MICOLD_LOCAL_RELEASE="$RELEASE" "$ROOT/scripts/local-stack-link.sh" 9>&- 2>/dev/null)" && [ -n "$link" ] && break
   link=""; sleep 2
 done
+say "orchestrator ws://127.0.0.1:$API_PORT/api/ws"
+say "data          $DATA"
 if [ -n "$link" ]; then
-  say "sign in web  http://127.0.0.1:$WEB_PORT/?link=$link  (one-time, ten minutes; scripts/local-stack-link.sh makes another)"
+  say "web client    http://127.0.0.1:$WEB_PORT/?link=$link  (open this to sign in: one-time, ten minutes; mise run local-stack-link prints another; Ctrl+C stops the forwards and keeps the cluster; MICOLD_LOCAL_EPHEMERAL=1 deletes it)"
 else
-  say "no local access link could be made; run scripts/local-stack-link.sh when the orchestrator pod is ready, and open http://127.0.0.1:$WEB_PORT/?link=<token>"
+  say "web client    http://127.0.0.1:$WEB_PORT  (no sign-in link could be made; run mise run local-stack-link when the orchestrator pod is ready; Ctrl+C stops the forwards and keeps the cluster; MICOLD_LOCAL_EPHEMERAL=1 deletes it)"
 fi
 say "sign in      kubectl --context $CONTEXT -n $NS exec -it deployment/$RELEASE-orchestrator -c daemon-0 -- claude   (then /login, once)"
 wait -n || true

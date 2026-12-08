@@ -36,7 +36,9 @@ export async function signInLocal(tokens: TokenSession, env: AuthEnv): Promise<A
   const link = href === undefined ? undefined : withoutLink(href);
   if (link) env.replaceUrl(link.url); // A link is single use: drop it from the URL whatever the answer.
   const answer = link ? await tokens.post("/auth/local", { token: link.token }) : await tokens.post("/auth/refresh");
-  return typeof answer === "object" && "issued" in answer ? tokens.adopt(answer.issued, LOCAL_NAME) : { failure: "refused" };
+  if (typeof answer === "object" && "issued" in answer) return tokens.adopt(answer.issued, LOCAL_NAME);
+  // Say which way it went wrong (#2270): no link to redeem, or a link the orchestrator would not take.
+  return { failure: link ? "linkUsed" : "noLink" };
 }
 
 export function createLocalAuth(options: LocalAuthOptions): AuthService {

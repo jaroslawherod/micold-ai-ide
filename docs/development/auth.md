@@ -121,8 +121,12 @@ use). The kind suites mint one per socket with `Cluster::sign_in`.
 
 `mise run local-stack` (kind) runs the orchestrator with Postgres state, so a link is made inside the
 pod: `scripts/local-stack-link.sh` runs `micold-daemon orchestrator auth local-link --data-dir
-/var/lib/micold --config /etc/micold/daemon.toml` there and prints the token. `scripts/local-stack.sh` prints a
-one-time web URL (`http://127.0.0.1:8731/?link=<token>`) once the forwards are up; rerun it for
+/var/lib/micold --config /etc/micold/daemon.toml` there and prints the token. Both modes print the
+`web client` URL with a one-time link in it (`http://127.0.0.1:8731/?link=<token>`; process mode mints it against its own
+store, `<data dir>/orchestrator`): open that line, not the bare address. `mise run local-stack-link` prints a fresh URL
+(process mode: `MICOLD_LOCAL_MODE=process`, with `MICOLD_LOCAL_DIR` or the directory the running stack recorded in
+`$TMPDIR/micold-local.current`); `scripts/local-stack-link.sh` alone prints the token. Opening the bare address shows
+"no sign-in link" guidance, and a used or expired link says so (#2270).
 another link. `scripts/local-stack-probe.sh`, `local-stack-session-probe.sh` and
 `local-stack-doctor.sh` sign in through `scripts/local-stack-signin.mjs` (mint a link with
 `MICOLD_LOCAL_LINK_CMD`, redeem it at `POST /auth/local`, send the `auth` frame first).

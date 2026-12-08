@@ -50,7 +50,7 @@ describe("message catalogs", () => {
   });
 
   it("have every key of the provider sign-in screen in English and Polish (#1733 M3, FR-022)", () => {
-    const ids = ["uninvited", "rateLimited", "expired", "removed", "redirecting", "completing", "invalidInvite"].map((k) => `signin.${k}`);
+    const ids = ["uninvited", "rateLimited", "expired", "removed", "redirecting", "completing", "invalidInvite", "localNoLink", "localLinkUsed"].map((k) => `signin.${k}`);
     expect(ids.filter((id) => !(id in en))).toEqual([]);
     expect(ids.filter((id) => !(id in pl))).toEqual([]);
   });

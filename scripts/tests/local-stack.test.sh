@@ -19,6 +19,8 @@ trap 'kill "${stack:-0}" 2>/dev/null || true; rm -rf "$tmp"' EXIT
 cat >"$tmp/daemon" <<'STUB'
 #!/usr/bin/env bash
 echo "$*" >>"$STUB_LOG"
+# `orchestrator auth local-link` prints a token and exits (#2270).
+case "$*" in *"auth local-link"*) echo "stub-link-token"; exit 0 ;; esac
 echo "$$" >>"$STUB_LOG.pids"
 exec sleep 300
 STUB
@@ -43,6 +45,13 @@ if curl -fs "http://127.0.0.1:$web/" | grep -q stack; then pass "the web export 
 if grep -q -- "orchestrator --data-dir $tmp/data/orchestrator --api-addr 127.0.0.1:$api --allow-origin http://127.0.0.1:$web --allow-origin http://localhost:$web --allow-origin http://127.0.0.1:8081 --allow-origin http://localhost:8081" "$tmp/log"; then
   pass "the orchestrator gets the API address and both origins"
 else fail "orchestrator arguments: $(cat "$tmp/log")"; fi
+# The line the stack prints for the web client carries a one-time sign-in link (#2270); local-stack-link.sh makes another.
+if grep -q "web client    http://127.0.0.1:$web/?link=stub-link-token" "$tmp/out"; then pass "the web client line carries a sign-in link"; else fail "web client line: $(grep 'web client' "$tmp/out")"; fi
+if grep -q -- "orchestrator auth local-link --data-dir $tmp/data/orchestrator" "$tmp/log"; then pass "the link is made against the stack's store"; else fail "no local-link call: $(cat "$tmp/log")"; fi
+if [ "$(scripts/local-stack-link.sh --url)" = "http://127.0.0.1:$web/?link=stub-link-token" ] && [ "$(scripts/local-stack-link.sh)" = "stub-link-token" ]; then
+  pass "local-stack-link.sh prints the URL with --url and the token alone without"
+else fail "local-stack-link.sh output"; fi
+if [ "$(env -u MICOLD_LOCAL_DIR scripts/local-stack-link.sh)" = "stub-link-token" ]; then pass "local-stack-link.sh finds the running stack's directory"; else fail "local-stack-link.sh without MICOLD_LOCAL_DIR"; fi
 if grep -q -- "--config $tmp/data/daemon.toml" "$tmp/log" && grep -q "enabled = true" "$tmp/data/daemon.toml"; then
   pass "the daemon is configured to dial the orchestrator"
 else fail "daemon not configured to dial"; fi
@@ -137,6 +146,7 @@ chmod +x "$tmp/fake-idp"
 cat >"$tmp/daemon-env" <<'STUB'
 #!/usr/bin/env bash
 echo "$*|control=${MICOLD_AUTH_TEST_CONTROL:-}" >>"$STUB_LOG.env"
+case "$*" in *"auth local-link"*) echo "stub-link-token"; exit 0 ;; esac
 exec sleep 300
 STUB
 chmod +x "$tmp/daemon-env"

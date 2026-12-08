@@ -22,6 +22,8 @@
   "signin.rateLimited": "Too many sign-in attempts. Wait a minute, then try again.",
   "signin.expired": "The sign-in expired or was already used. Try again.",
   "signin.removed": "This account has been removed from this Micold. Ask the owner if that is a mistake.",
+  "signin.localNoLink": "No sign-in link. Open the sign-in link that `mise run local-stack` printed, or run `mise run local-stack-link` for a new one.",
+  "signin.localLinkUsed": "That sign-in link was already used or has expired. Run `mise run local-stack-link` for a new one and open it.",
   "signin.redirecting": "Taking you to {provider}…",
   "signin.completing": "Completing the sign-in…",
   "signin.invalidInvite": "This invite is not valid for {provider}: it may be expired, already used or made for another account. Ask the owner for a new one.",
