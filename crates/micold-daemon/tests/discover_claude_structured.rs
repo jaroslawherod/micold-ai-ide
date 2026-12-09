@@ -7,7 +7,9 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use micold_core::project::{Availability, Project};
-use micold_core::session::{AiCli, PermissionMode, Session, SessionKind, SessionLocation};
+use micold_core::session::{
+    AiCli, PermissionMode, Session, SessionId, SessionKind, SessionLocation,
+};
 use micold_core::settings::JsonFileSettingsStore;
 use micold_core::store::{JsonFileStore, ProjectStore};
 use micold_core::workspace::Workspace;
@@ -41,7 +43,8 @@ fn seed_claude(project: &Path, id: Uuid) {
     std::fs::write(
         dir.join(format!("{id}.jsonl")),
         "{\"type\":\"ai-title\",\"aiTitle\":\"Earlier work\"}\n\
-         {\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"hello\"}}\n",
+         {\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"hello\"}}\n\
+         {\"type\":\"assistant\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"hi\"}]}}\n",
     )
     .unwrap();
 }
@@ -164,6 +167,33 @@ fn a_recovered_session_survives_a_daemon_restart_idle_and_structured() {
     assert_eq!(s.permission_mode, PermissionMode::Auto);
     assert_eq!(s.lifecycle, micold_core::session::SessionLifecycle::Idle);
     assert_eq!(s.resume_handle(), id);
+}
+
+#[test]
+fn a_recovered_session_shows_its_earlier_messages_after_a_daemon_restart() {
+    // The reported data loss: the conversation is on the volume, yet the recovered session's
+    // transcript was empty because its event history lived only in the lost process.
+    home();
+    let project = PathBuf::from("/repo/discover-history");
+    let id = Uuid::from_u128(0xc5);
+    seed_claude(&project, id);
+    let (state, _data) = state_for(&project);
+    assert_eq!(state.discover_external_sessions(&project), 1);
+    let stream = state
+        .structured_read(&project, SessionId(id))
+        .expect("the recovered session is readable")
+        .expect("its recorded conversation is its history");
+    let (_, history, _) = stream.subscribe();
+    let shown = format!("{history:?}");
+    assert!(
+        shown.contains("hello") && shown.contains("\"hi\""),
+        "earlier messages missing: {shown}"
+    );
+    assert_eq!(
+        history.len(),
+        2,
+        "only the user and assistant lines: {shown}"
+    );
 }
 
 #[test]

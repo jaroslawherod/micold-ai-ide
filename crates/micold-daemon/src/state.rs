@@ -8577,6 +8577,30 @@ impl DaemonState {
         self.lock().event_streams.get(&id).cloned()
     }
 
+    /// The earlier messages of `id`'s recorded conversation, as events: what its AI CLI wrote
+    /// before this daemon had a history for it (#2309, FR-008). Empty when it recorded none.
+    /// **Blocking**.
+    fn recorded_history(&self, id: SessionId) -> Vec<micold_core::structured::StructuredEvent> {
+        let found = self
+            .lock()
+            .catalog
+            .workspace()
+            .find_session(id)
+            .map(|(project, s)| (s.provider, s.location.cwd(project), s.resume_handle()));
+        let Some((cli, cwd, handle)) = found else {
+            return Vec::new();
+        };
+        let provider = cli.provider();
+        let Some(config) = provider.config_dir() else {
+            return Vec::new();
+        };
+        provider
+            .recorded_events(&config, &cwd, handle)
+            .iter()
+            .map(|line| micold_core::structured::parse_line(line))
+            .collect()
+    }
+
     /// `id`'s event stream, made when this daemon run has none yet: restored from the saved event
     /// history when there is one, else empty when `create` (the structured spawn), else `None`
     /// (a viewer of a session that never ran); `None` also when the session was removed or archived
@@ -8617,7 +8641,15 @@ impl DaemonState {
                 Some(crate::structured::EventStream::with_bounds(bounds))
             }
             Some(EventsLoad::None) | None => {
-                create.then(|| crate::structured::EventStream::with_bounds(bounds))
+                let recorded = self.recorded_history(id);
+                if recorded.is_empty() {
+                    create.then(|| crate::structured::EventStream::with_bounds(bounds))
+                } else {
+                    // A recovered conversation shows its earlier messages (#2309, FR-008).
+                    Some(crate::structured::EventStream::restored(
+                        0, recorded, bounds,
+                    ))
+                }
             }
         }?;
         // The queue saved with it (#941 R9), restored on hold; a damaged one is not restored.

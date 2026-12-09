@@ -76,7 +76,7 @@ None.
 ## Follow-ups not done
 
 - T001 red on main: `assertion left == right failed ... left: Terminal, right: Structured` (`discovered_claude_conversation_is_structured_auto`), green after T009.
-- T008: earlier messages on a recovered session: exempt at daemon level, asserted in pod_recovery (drift-M1.md, round 1).
+- T008: earlier messages on a recovered session: implemented in round 7 (CI-red cause): `recorded_events` provider method, seeded in `event_stream_loading`; test `a_recovered_session_shows_its_earlier_messages_after_a_daemon_restart`.
 - T010: round 1 added the generated-id, removed-token, terminal-provider and note-kept tests; the `welcomed() == None` branch is unreachable on the wire (drift-M1.md).
 - T013: `both_processes_restart_and_the_placements_are_listed_once` added in round 1.
 - T017 (`restart/pod_recovery.rs`) and the Postgres data-lock test run only in CI (no kind, kubectl, helm or Postgres here); the kind test was compiled, not run. Its discovery trigger (`list_sessions` polling until the recorded conversation is adopted) is unverified.

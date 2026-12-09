@@ -324,6 +324,14 @@ pub trait AiCliProvider {
         None
     }
 
+    /// The lines of this provider's recorded conversation that a structured session replays as
+    /// its earlier messages (#2309, FR-008), each one a stream-json line. Best-effort like
+    /// [`Self::read_title`]: nothing recorded, or unreadable, is empty. Defaults to empty, the
+    /// answer for a CLI whose sessions are never structured.
+    fn recorded_events(&self, _config_dir: &Path, _cwd: &Path, _session_id: Uuid) -> Vec<String> {
+        Vec::new()
+    }
+
     /// The latest title this provider has recorded, read from disk (best-effort I/O). NEVER
     /// errors: any missing file / read / parse failure yields `None`, so a title read never fails
     /// the session (FR-017).
@@ -838,6 +846,26 @@ impl AiCliProvider for ClaudeProvider {
         let contents =
             std::fs::read_to_string(self.transcript_path(config_dir, cwd, session_id)).ok()?;
         self.parse_title(&contents)
+    }
+
+    fn recorded_events(&self, config_dir: &Path, cwd: &Path, session_id: Uuid) -> Vec<String> {
+        let Ok(contents) =
+            std::fs::read_to_string(self.transcript_path(config_dir, cwd, session_id))
+        else {
+            return Vec::new();
+        };
+        contents
+            .lines()
+            .filter(|line| {
+                let Ok(value) = serde_json::from_str::<serde_json::Value>(line) else {
+                    return false;
+                };
+                matches!(value["type"].as_str(), Some("user" | "assistant"))
+                    && value["isSidechain"].as_bool() != Some(true)
+                    && value["isMeta"].as_bool() != Some(true)
+            })
+            .map(str::to_owned)
+            .collect()
     }
 
     fn read_label(&self, config_dir: &Path, cwd: &Path, session_id: Uuid) -> Option<String> {
