@@ -8,7 +8,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default
 - **Supervised**: no <!-- `yes` when the run started with AUTOPILOT_SUPERVISED set: an escalation is recorded and the turn ends, no interactive question -->
 - **Issue**: #2277
-- **Worktree branch**: claude/project-thread-zx4u4s
+- **Worktree branch**: claude/project-thread-9e4ba1
 - **Started**: 2026-12-08
 - **Phase**: implement
 - **Next step**: M4 (MCP servers and tokens per project, T038–T043) in a fresh thread via `/speckit-autopilot resume`
