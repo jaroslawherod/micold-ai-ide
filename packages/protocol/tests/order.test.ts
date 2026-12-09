@@ -28,7 +28,7 @@ describe("rowKeys", () => {
     const keys = rowKeys(buildFixture());
     expect(keys[0]).toBe("d1/d1-p1/d1-p1-l1");
     expect(keys[1]).toBe("d1/d1-p1/d1-p1-l1/d1-p1-l1-s1");
-    expect(keys).toHaveLength(30 + 60);
+    expect(keys).toHaveLength(30 + 64);
     expect(new Set(keys).size).toBe(keys.length);
   });
 });

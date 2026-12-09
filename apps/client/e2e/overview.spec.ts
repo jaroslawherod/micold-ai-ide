@@ -17,7 +17,7 @@ test("Tab reaches every card and session line with a visible focus ring", async 
   const cards = await page.getByTestId("overview-card-open").count();
   const lines = await page.getByTestId("overview-session").count();
   expect(cards).toBe(30);
-  expect(lines).toBe(60);
+  expect(lines).toBe(64);
   await page.getByTestId("overview-card-open").first().focus();
   const seen = new Set<string>();
   for (let i = 0; i < cards + lines; i += 1) {

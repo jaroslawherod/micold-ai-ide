@@ -15,10 +15,10 @@ describe("mock orchestrator", () => {
     expect((globalThis as Record<string, unknown>)[MOCK_SENTINEL]).toBe(true);
   });
 
-  it("serves the fixture: 2 daemons, 6 projects, 30 worktrees, 60 sessions, linked", async () => {
+  it("serves the fixture: 2 daemons, 6 projects, 30 worktrees, 64 sessions, linked", async () => {
     const { api } = createMockApi();
     const snap = await api.orchestrator.getSnapshot();
-    expect([snap.daemons.length, snap.projects.length, snap.locations.length, snap.sessions.length]).toEqual([2, 6, 30, 60]);
+    expect([snap.daemons.length, snap.projects.length, snap.locations.length, snap.sessions.length]).toEqual([2, 6, 30, 64]);
     const daemons = new Set(snap.daemons.map((d) => d.id));
     const projects = new Set(snap.projects.map((p) => p.id));
     const locations = new Set(snap.locations.map((l) => l.id));
@@ -33,7 +33,7 @@ describe("mock orchestrator", () => {
     const { api } = createMockApi();
     const a = await api.orchestrator.getSnapshot();
     a.sessions.length = 0;
-    expect((await api.orchestrator.getSnapshot()).sessions).toHaveLength(60);
+    expect((await api.orchestrator.getSnapshot()).sessions).toHaveLength(64);
   });
 
   it("delivers pushed changes in batches, applies them and replays after sinceSeq", async () => {

@@ -20,16 +20,16 @@ description: "Task list for web client worktree runs"
 
 ## Phase 1: Setup
 
-- [ ] T001 Extend the mock fixture `packages/protocol/src/mock/fixture.ts` with one worktree holding two working, one waiting, one idle, one error and one stopped session (mock only; list and fix the existing tests that count fixture sessions)
+- [x] T001 Extend the mock fixture `packages/protocol/src/mock/fixture.ts` with one worktree holding two working, one waiting, one idle, one error and one stopped session (mock only; list and fix the existing tests that count fixture sessions)
 
 ## Phase 2: Foundational (blocks all stories)
 
-- [ ] T002 [P] Test (red): `apps/client/tests/i18n/catalog.test.ts` new case, every `runs.*` id exists in both `en.json` and `pl.json`, with at least 14 ids (FR-009)
-- [ ] T003 [P] Test (red): `apps/client/tests/navigation/history.test.ts`, `?runs=<location>` parse and open, up goes to the list, exclusive with `session` and `changes`, unknown location falls back to the list
-- [ ] T004 [P] Test (red): `apps/client/tests/runs/runs.test.ts`, `worktreeRuns` grouping for every `SessionState`, unavailable (offline daemon or `reachable === false`) never counted, `parallelCount` threshold of 2, in-group order follows Overview urgency, SC-004 (every session in exactly one group over every state x reachable combination)
-- [ ] T005 Implement the `runs` key (`HomeView.runs`, `?runs=`, parent = list) in `apps/client/src/features/navigation/history.ts`
-- [ ] T006 Implement `worktreeRuns()` and `parallelCount()` in `apps/client/src/features/runs/runs.ts` (pure; exhaustive `switch` with `assertNever`)
-- [ ] T007 [P] Add the `runs.*` messages (title, scope, group.running, group.notRunning, empty, newSession, kind.structured, kind.terminal, effort, unavailable, end, badge.open, row label) to `apps/client/src/i18n/en.json` and `apps/client/src/i18n/pl.json`
+- [x] T002 [P] Test (red): `apps/client/tests/i18n/catalog.test.ts` new case, every `runs.*` id exists in both `en.json` and `pl.json`, with at least 14 ids (FR-009)
+- [x] T003 [P] Test (red): `apps/client/tests/navigation/history.test.ts`, `?runs=<location>` parse and open, up goes to the list, exclusive with `session` and `changes`, unknown location falls back to the list
+- [x] T004 [P] Test (red): `apps/client/tests/runs/runs.test.ts`, `worktreeRuns` grouping for every `SessionState`, unavailable (offline daemon or `reachable === false`) never counted, `parallelCount` threshold of 2, in-group order follows Overview urgency, SC-004 (every session in exactly one group over every state x reachable combination)
+- [x] T005 Implement the `runs` key (`HomeView.runs`, `?runs=`, parent = list) in `apps/client/src/features/navigation/history.ts`
+- [x] T006 Implement `worktreeRuns()` and `parallelCount()` in `apps/client/src/features/runs/runs.ts` (pure; exhaustive `switch` with `assertNever`)
+- [x] T007 [P] Add the `runs.*` messages (title, scope, group.running, group.notRunning, empty, newSession, kind.structured, kind.terminal, effort, unavailable, end, badge.open, row label) to `apps/client/src/i18n/en.json` and `apps/client/src/i18n/pl.json`
 
 **Checkpoint**: T002 to T004 pass.
 
@@ -39,14 +39,14 @@ description: "Task list for web client worktree runs"
 
 **Independent Test**: open `?runs=<location>` on the mock fixture; check the six sessions sit in the right groups with their details (quickstart §B steps 3 to 4).
 
-- [ ] T008 [P] [US1] Test (red): `apps/client/tests/runs/RunsView.test.tsx`, groups for working/waiting versus idle/error/stopped, error row distinct (word and icon), empty state with a New session action, live move on snapshot change, vanishing session leaves without error, scope note always shown (FR-008), no `runs.*` text mentions sandbox state or provider history (SC-005), narrow-width single column (FR-011), about 50 sessions render and scroll, the Default location shows the same view without the word worktree
-- [ ] T009 [P] [US1] Test (red): `apps/client/tests/runs/RunRow.test.tsx`, name via `sessionLabel`, kind, state, effort when present (none for terminal), attention marker as on the Overview, unavailable row disabled, pressing the row calls open, Enter and Space on the row open it (FR-011)
-- [ ] T010 [P] [US1] Test (red): `apps/client/tests/app/runs.test.tsx`, the home screen renders `RunsView` for `?runs=<location>`, an unknown location falls back to the list
-- [ ] T011 [US1] Implement `apps/client/src/components/RunRow.tsx` (name, kind, `StateIndicator`, effort, open; typed props object)
-- [ ] T012 [US1] Implement `apps/client/src/features/runs/RunsView.tsx` (header with back, scope note, two groups with counts and empty lines, empty-worktree state with `NewSessionDialog`, scrolling list)
-- [ ] T013 [US1] Wire `apps/client/app/(app)/index.tsx`: `runsOf` branch rendering `RunsView`, `openRuns`, level `runs:<id>`
-- [ ] T014 [US1] User guide: Runs section in `docs/user-guide/web-client.md` (the two groups, row details, the scope note)
-- [ ] T015 [P] [US1] E2E: `apps/client/e2e/runs.spec.ts`, open `?runs=` on the mock fixture, check both groups and the error row
+- [x] T008 [P] [US1] Test (red): `apps/client/tests/runs/RunsView.test.tsx`, groups for working/waiting versus idle/error/stopped, error row distinct (word and icon), empty state with a New session action, live move on snapshot change, vanishing session leaves without error, scope note always shown (FR-008), no `runs.*` text mentions sandbox state or provider history (SC-005), narrow-width single column (FR-011), about 50 sessions render and scroll, the Default location shows the same view without the word worktree
+- [x] T009 [P] [US1] Test (red): `apps/client/tests/runs/RunRow.test.tsx`, name via `sessionLabel`, kind, state, effort when present (none for terminal), attention marker as on the Overview, unavailable row disabled, pressing the row calls open, Enter and Space on the row open it (FR-011)
+- [x] T010 [P] [US1] Test (red): `apps/client/tests/app/runs.test.tsx`, the home screen renders `RunsView` for `?runs=<location>`, an unknown location falls back to the list
+- [x] T011 [US1] Implement `apps/client/src/components/RunRow.tsx` (name, kind, `StateIndicator`, effort, open; typed props object)
+- [x] T012 [US1] Implement `apps/client/src/features/runs/RunsView.tsx` (header with back, scope note, two groups with counts and empty lines, empty-worktree state with `NewSessionDialog`, scrolling list)
+- [x] T013 [US1] Wire `apps/client/app/(app)/index.tsx`: `runsOf` branch rendering `RunsView`, `openRuns`, level `runs:<id>`
+- [x] T014 [US1] User guide: Runs section in `docs/user-guide/web-client.md` (the two groups, row details, the scope note)
+- [x] T015 [P] [US1] E2E: `apps/client/e2e/runs.spec.ts`, open `?runs=` on the mock fixture, check both groups and the error row
 
 **Checkpoint**: M1 deliverable. The screen is reached by its URL only until M2 adds the count (plan.md, FR-007).
 

@@ -10,14 +10,14 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1956
 - **Worktree branch**: feat/1956_triage-web-pr-jira-usage
 - **Started**: 2026-12-08
-- **Phase**: tasks (design PR next)
-- **Next step**: orchestrator merges design PR #2291, then M1
+- **Phase**: milestone M1 implemented, verify next
+- **Next step**: M1 verify: scoped gate + Review A (code-review high) + Review B, full gate, open PR (see Handover)
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
-| #2291 | Design | open | - |
+| #2291 | Design | MERGED | 7e4a7ad8dd0cd67dd76cfa0c33c4e36357f5da56 |
 
 ## Milestones
 
@@ -53,8 +53,25 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-None. <or, when a unit handed over: what is done, the next step, open findings with their review
-snapshots. The next unit sets it back to None.>
+M1 tasks T001-T015 are implemented and ticked in tasks.md; the whole client jest suite is green (one
+unrelated timing flake in tests/settings/daemons.test.tsx passes alone), client lint and typecheck of
+client and protocol are clean. Committed locally on the branch, not pushed, no PR yet.
+
+Next (unit.md / verify.md): start scoped gate detached (`scripts/autopilot/scoped-gate.sh`), run Review
+A (`code-review high` on origin/main...HEAD) beside it, dispatch Review B (conformance rubric, sonnet),
+run `mise run client-e2e` for the new `apps/client/e2e/runs.spec.ts` (NOT yet run; it deep-links with
+`page.goto("/?runs=d1-p1-l2")` after `signIn`, check that the reload keeps the mock session or re-click
+GitHub as the spec does), then full `mise run gate`, then PR (title `feat(1956): add the worktree Runs screen (#1956)`, body ends `Refs #1956`). Node tools: use `mise exec -- pnpm ...`; run
+client tests with `cd apps/client && mise exec -- pnpm test --coverage=false <paths>`; `pnpm install --frozen-lockfile` was done.
+
+Decisions made in M1 (for Review B): (1) fixture: `addRunsWorktree` appends four sessions (s3..s6) to
+`d1-p1-l2` in packages/protocol/src/mock/fixture.ts so it holds 2 working, 1 waiting, 1 idle, 1 error,
+1 stopped; fixture is now 64 sessions, and the tests that counted 60/90 or relied on the tree order
+were updated. (2) T013 asked for an `openRuns` in index.tsx: not added, because nothing calls it until M2
+(the badge); `history.openRuns` exists and is tested. (3) Row "attention marker" is a `runs.attention`
+text shown when `session.attention`; the Overview has no per-row marker. (4) The End action and
+`runs.end` message exist only as a message id for M3. (5) Not run yet: tests/overview/layout, client-e2e,
+macOS/sandbox checks (not applicable).
 
 ## Open escalation
 
