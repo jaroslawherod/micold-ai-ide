@@ -21,11 +21,15 @@ impl ProvisionKind {
 
     /// The stored and wire string.
     pub fn as_str(self) -> &'static str {
-        todo!()
+        match self {
+            Self::Container => "container",
+            Self::Ssh => "ssh",
+            Self::Kubernetes => "kubernetes",
+        }
     }
 
     /// The kind `text` names.
-    pub fn parse(_text: &str) -> Option<Self> {
-        todo!()
+    pub fn parse(text: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|kind| kind.as_str() == text)
     }
 }

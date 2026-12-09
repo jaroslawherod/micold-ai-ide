@@ -124,13 +124,141 @@ pub enum KindSettings {
 impl KindSettings {
     /// The kind these settings are for.
     pub fn kind(&self) -> ProvisionKind {
-        todo!()
+        match self {
+            Self::Container { .. } => ProvisionKind::Container,
+            Self::Ssh { .. } => ProvisionKind::Ssh,
+            Self::Kubernetes { .. } => ProvisionKind::Kubernetes,
+        }
+    }
+}
+
+/// The longest name, in characters.
+pub const NAME_MAX: usize = 80;
+
+fn error(field: &str, reason: &str) -> FieldError {
+    FieldError {
+        field: field.to_owned(),
+        reason: reason.to_owned(),
+    }
+}
+
+fn blank(text: &str) -> bool {
+    text.trim().is_empty()
+}
+
+fn check_name(name: &str, out: &mut Vec<FieldError>) {
+    let length = name.chars().count();
+    if length == 0 || length > NAME_MAX {
+        out.push(error("name", "must be 1 to 80 characters"));
+    } else if name.chars().any(char::is_control) {
+        out.push(error("name", "must not contain control characters"));
+    }
+}
+
+fn check_ai_clis(names: &[String], out: &mut Vec<FieldError>) {
+    let known = |name: &String| {
+        serde_json::from_value::<crate::session::AiCli>(serde_json::Value::String(name.clone()))
+            .is_ok()
+    };
+    if !names.iter().all(known) {
+        out.push(error("ai_clis", "names an AI CLI this build does not know"));
+    }
+}
+
+fn check_positive<T: Copy + PartialEq + Default>(
+    field: &str,
+    value: Option<T>,
+    out: &mut Vec<FieldError>,
+) {
+    if value == Some(T::default()) {
+        out.push(error(field, "must be a positive number"));
     }
 }
 
 /// Every problem with `name` and `settings`; nothing is stored when any is returned.
-pub fn validate(_name: &str, _settings: &KindSettings) -> Result<(), Vec<FieldError>> {
-    Ok(())
+pub fn validate(name: &str, settings: &KindSettings) -> Result<(), Vec<FieldError>> {
+    let mut out = Vec::new();
+    check_name(name, &mut out);
+    match settings {
+        KindSettings::Container {
+            image,
+            limits,
+            ai_clis,
+            ..
+        } => {
+            match image {
+                ImageSelection::Basic => {}
+                ImageSelection::Reference { reference } => {
+                    if blank(reference) {
+                        out.push(error("image", "must not be empty"));
+                    } else if crate::sandbox::basic_image::is_released_image(reference.trim()) {
+                        out.push(error(
+                            "image",
+                            crate::sandbox::image::RELEASED_IMAGE_REFUSED,
+                        ));
+                    }
+                }
+                ImageSelection::Archive { sha256 } => {
+                    if blank(sha256) {
+                        out.push(error("image", "names no uploaded archive"));
+                    }
+                }
+            }
+            check_positive("limits.cpu_milli", limits.cpu_milli, &mut out);
+            check_positive("limits.memory_bytes", limits.memory_bytes, &mut out);
+            check_positive("limits.pids", limits.pids, &mut out);
+            check_positive("limits.storage_bytes", limits.storage_bytes, &mut out);
+            check_ai_clis(ai_clis, &mut out);
+        }
+        KindSettings::Ssh {
+            host,
+            port,
+            user,
+            ai_clis,
+        } => {
+            if blank(host) {
+                out.push(error("host", "must not be empty"));
+            }
+            if !(1..=65535).contains(port) {
+                out.push(error("port", "must be 1 to 65535"));
+            }
+            if blank(user) {
+                out.push(error("user", "must not be empty"));
+            }
+            check_ai_clis(ai_clis, &mut out);
+        }
+        KindSettings::Kubernetes {
+            image,
+            storage_size,
+            cpu_milli,
+            memory_bytes,
+            ai_clis,
+            ..
+        } => {
+            if blank(image) {
+                out.push(error("image", "must not be empty"));
+            } else if crate::sandbox::basic_image::is_released_image(image.trim()) {
+                out.push(error(
+                    "image",
+                    crate::sandbox::image::RELEASED_IMAGE_REFUSED,
+                ));
+            }
+            if crate::kube::settings::Quantity::parse_k8s(storage_size).is_none_or(|q| q.0 == 0) {
+                out.push(error(
+                    "storage_size",
+                    "must be a Kubernetes quantity like 10Gi",
+                ));
+            }
+            check_positive("cpu_milli", Some(*cpu_milli), &mut out);
+            check_positive("memory_bytes", Some(*memory_bytes), &mut out);
+            check_ai_clis(ai_clis, &mut out);
+        }
+    }
+    if out.is_empty() {
+        Ok(())
+    } else {
+        Err(out)
+    }
 }
 
 #[cfg(test)]
