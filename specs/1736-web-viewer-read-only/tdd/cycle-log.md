@@ -1,0 +1,17 @@
+# TDD cycle log — #1736
+
+No `tdd/test-list.md`: tasks.md drives, one entry per test/implementation task pair.
+
+## M1 (T001–T015)
+
+Reds run on the tree before each implementation task (tests from `test(1736): M1 tests first`,
+plus the T007 test), on the shared target dir.
+
+| Tasks | Behaviour | Red | Green |
+|---|---|---|---|
+| T001 → T003 | `auth_ok` and `role_changed` are typed server messages with no `id` | `auth_ok_and_role_changed_round_trip_without_an_id` FAILED: `unknown variant \`auth_ok\`` | ok |
+| T007 → T012 | `classify` marks exactly the five follow kinds `Access::Follow` | with an empty `Access::Follow` added: `only_following_a_transcript_and_reporting_a_view_are_follow` FAILED, left `{}` | ok |
+| T008 → T013 | `may_change`: owner and operator yes, viewer no | not observed: the queued run held a `may_change` stub returning `true` (fails `!may_change(Viewer)`), but the build lock let it compile only after T013 landed | `an_owner_and_an_operator_may_change_and_a_viewer_may_not` ok |
+| T002 → T004, T005 | `auth_ok` names the role (characterization: passes at base, the wire shape is unchanged); `role_changed` within 5 s on the event, tick and request paths, once per change | with T004 done: `auth_ok_names_the_signed_in_users_role` and `ws_auth` pass; `a_published_role_change_is_pushed_to_an_idle_socket`, `a_role_stored_with_no_event_is_pushed_by_the_revalidation_tick`, `a_role_change_is_pushed_once_not_on_every_tick` FAILED (no push in 5 s), `a_role_change_seen_at_a_request_is_pushed_before_its_reply` FAILED (pong first) | PENDING |
+| T009 → T014 | a viewer is refused every `Write` kind `forbidden` before the daemon check; reads and follows served; operator and owner unchanged; demotion applies at the next request | `a_viewer_is_refused_every_write_and_served_every_read_and_follow` FAILED (`forget_daemon` got `refused`/`not_permitted`), `a_demoted_operator_is_refused_on_the_next_write_with_no_reconnect` FAILED (`refused`); `an_operator_and_an_owner_reach_the_daemon_check_on_every_write` passes (characterization) | PENDING |
+| T011 → T014 | e2e: a viewer's prompt is refused on the existing error surface and never reaches the session | PENDING | PENDING |

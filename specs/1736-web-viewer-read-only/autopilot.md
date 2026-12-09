@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/1736_triage-web-live-transcript
 - **Started**: 2026-12-08
 - **Phase**: milestone M1 (implement)
-- **Next step**: M1 implement T001–T015
+- **Next step**: M1 green run, fmt, T011 e2e, tick T001–T015, then verify (see Handover)
 
 ## Pull requests
 
@@ -64,37 +64,34 @@ US1 (16 tasks) split along its scenarios: M2 session view (scenarios 1-5), M3 re
 
 ## Handover
 
-M1 milestone unit handed over at 154k context (build lock queue: ~15 other worktrees' cargo jobs, no
-red run got the lock yet). Branch reset on origin/main 8ef57b124 (design PR #2313 merged). WIP commit
-`test(1736): M1 tests first (WIP, red, not compiling)`: not pushed, no PR.
+M1 milestone unit part 2 handed over at ~140k context (build lock queue of ~20 jobs: each cargo run
+waited 20-40 min). Previous PR #2313 merge SHA 8ef57b124df15520b94a7ff65c1afe050094e6ce recorded.
+Branch rebased on origin/main 86434b818. Commit `feat(1736): M1 server refusal and role push (WIP,
+green not yet run)`, local, not pushed, no PR.
 
-Written, no red recorded yet (record each red in `tdd/cycle-log.md`, which does not exist; there is no
-`tdd/test-list.md` either, as in recent features: tasks.md drives, reds are logged per task pair):
-
-- T001 test `auth_ok_and_role_changed_round_trip_without_an_id` in messages.rs `mod tests` (json
-  round trip; red should be "a server message: unknown variant `auth_ok`"). Run first, before any
-  core edit: `scripts/build-lock.sh cargo test -p micold-core --lib auth_ok_and_role_changed`
-  (detached + hold.sh).
-- T002 + T009 tests: `crates/micold-daemon/tests/orchestrator/ws_viewer.rs` (registered in main.rs).
-  It needs, from the implementation: `micold_core::client_api::classify::sample` (move `sample`
-  out of classify.rs `mod tests` to `#[cfg(any(test, feature = "test-support"))] pub fn sample`,
-  daemon dev-dep already enables `test-support`), `Access::Follow`, and
-  `StaticAuthenticator::set_role_unpublished(role)` (new: sets the role without publishing, for the
-  request-path test (d)). `ws_auth.rs` `Real`/`real`/`redeem` made `pub(crate)` for the tick test.
-  `auth_ok_names_the_signed_in_users_role` passes today (shape unchanged): characterization.
-- T008 test `an_owner_and_an_operator_may_change_and_a_viewer_may_not` in authz.rs.
-- T010 done in the tree: `post`, `asIdentity`, `invite`, new `setRole` in `apps/client/e2e/stack/fixtures.ts`;
-  signin.spec.ts imports them. T011 written: `apps/client/e2e/stack/viewer.spec.ts` (stack with
-  `idp: true` + fake-cli; owner via local link, viewer via fake GitHub; expects the composer alert
-  "Only the orchestrator's owner may change this." and no "from the viewer" in the owner's transcript).
-  Unverified: that the `?link=` local sign-in works on an `idp: true` stack.
-- T015 done: docs/user-guide/orchestrator-mode.md *Manage people* role list.
-
-Next: T007 test (classify `Follow` set) -> run reds (T001, T007, T008 can share one core+daemon
-build once the stub symbols exist) -> T003, T004, T005 (revalidate returns `Option<Role>` changed;
-send `ServerBody::RoleChanged` on tick, AuthEvent and before the reply; `Role` -> `UserRole`
-mapping is the reverse of `user_ops::role_of`) -> T006 `mise run api-types` -> T012-T014 -> tick
-tasks -> verify.md. No review rounds run yet.
+Done in the tree (all of T001-T015 written; no task ticked yet):
+- Reds recorded in `tdd/cycle-log.md` (T001, T007, T002, T009; T008 red not observed, noted there;
+  T011 e2e not run yet).
+- T003 `ServerBody::AuthOk { user: SignedInUser }`, `ServerBody::RoleChanged { role }` (messages.rs).
+  T004 typed `auth_ok` in ws.rs `serve` (ws_auth passes unmodified, seen in the red run).
+  T005 `revalidate -> Result<Option<Role>, End>` + `Connection::refresh` sends `role_changed` on
+  tick, AuthEvent, Lagged and per-request paths. T012 `Access::Follow` (classify.rs; `sample` is now
+  `#[cfg(any(test, feature = "test-support"))] pub fn`). T013 `authz::may_change` + D1 doc.
+  T014 `Access::Write if !may_change` -> `forbidden` "a viewer may not change sessions" before
+  `refuse_drive`; Follow takes `refuse_drive` only. `user_ops::wire_role` (Role -> UserRole).
+  `StaticAuthenticator::set_role_unpublished`.
+Next:
+1. Green run already queued detached by part 2: log
+   `/tmp/claude-65532/s/519347987713/scratchpad/green-daemon.log` (`GREEN_EXIT=` = full
+   `cargo test -p micold-daemon --test orchestrator`; then `TYPES_EXIT=` = `mise run api-types`,
+   which is T006). If the log is gone, rerun both. Fix any red; fill the Green column of
+   cycle-log.md. Also `mise run test-core` (classify/messages tests) and `cargo test -p
+   micold-daemon --lib authz`.
+2. `cargo fmt` not run: rustfmt --check flagged classify.rs `sample` (now dedented) and ws_viewer.rs.
+3. T011: run `viewer.spec.ts` + `signin.spec.ts` on the stack (chromium/firefox/webkit). Still
+   unverified: local-link sign-in on an `idp: true` stack (the fixture `page` adds `?link=`; the
+   viewer context's page is a plain one and goes to /sign-in).
+4. Tick T001-T015, then verify.md (no review rounds run yet).
 
 ## Open escalation
 

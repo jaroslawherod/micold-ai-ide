@@ -1,10 +1,13 @@
 //! Who may drive a daemon's sessions from `/api/ws` (#2061, research R8, decision D1).
 //!
-//! D1: every signed-in user who can see a daemon may drive its sessions; finer roles are out of
-//! scope (spec *Assumptions*). This is the one place that rule lives: `ws.rs` asks it before it
-//! serves any request [`classify`](micold_core::client_api::classify::classify) marks
-//! [`Access::Write`](micold_core::client_api::classify::Access::Write), and refuses with
-//! `error {code: "refused"}` when it says no. Revising D1 changes this function and its tests only.
+//! D1 (revised by #1736): every visible daemon may be driven by every signed-in owner or
+//! operator; a viewer may only read and follow. This is the one place that rule lives: before it
+//! serves a request [`classify`](micold_core::client_api::classify::classify) marks
+//! [`Access::Write`](micold_core::client_api::classify::Access::Write), `ws.rs` refuses a role
+//! [`may_change`] says no to with `error {code: "forbidden"}`, then a daemon [`may_drive`] says
+//! no to with `error {code: "refused"}`; an
+//! [`Access::Follow`](micold_core::client_api::classify::Access::Follow) request takes the daemon
+//! check only. Revising D1 changes these functions and their tests only.
 
 use micold_core::client_api::messages::Daemon;
 use micold_core::orchestrator::Role;
@@ -16,6 +19,13 @@ pub const NOT_PERMITTED: &str = "not_permitted";
 /// sessions: today, whether it sees it at all.
 pub fn may_drive(visible: &[Daemon], daemon: &str) -> bool {
     visible.iter().any(|row| row.id == daemon)
+}
+
+/// Whether a user of `role` may change sessions at all: drive one, create, end or rename it,
+/// and every other [`Access::Write`](micold_core::client_api::classify::Access::Write) request
+/// (#1736 FR-006). Owner and operator; a viewer only reads and follows.
+pub fn may_change(role: Role) -> bool {
+    role != Role::Viewer
 }
 
 /// Whether a user of `role` may change the orchestrator's own settings: its GitHub tokens and

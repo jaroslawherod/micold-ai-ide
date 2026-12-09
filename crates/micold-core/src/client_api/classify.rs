@@ -11,6 +11,10 @@ pub enum Access {
     Read,
     /// Changes something: drives a session (#2061); `authz::may_drive` guards it.
     Write,
+    /// Follows a session without changing it: opens or closes its transcript stream, closes the
+    /// caller's own terminal or setup stream, reports the caller's own view (#1736 FR-006). A
+    /// viewer may; `authz::may_drive` still guards the daemon.
+    Follow,
     /// Changes the orchestrator's own settings, such as its GitHub tokens (#2126, FR-004), or is
     /// Owner only for another reason, as every enrollment request is (#1729 FR-019, even the
     /// list); `authz::may_write_settings` guards it.
@@ -140,23 +144,26 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::ListProjectRegistry
         | RequestBody::GetLabelMapping { .. }
         | RequestBody::GetProjectSetup { .. } => Access::Read,
+        // What a viewer may do beyond reading (#1736 FR-006): follow a transcript, close its own
+        // streams, report its own view. None of them changes a session.
+        RequestBody::OpenTranscript { .. }
+        | RequestBody::CloseTranscript { .. }
+        | RequestBody::CloseTerminal { .. }
+        | RequestBody::CloseSetup { .. }
+        | RequestBody::ReportView { .. } => Access::Follow,
         // `open_terminal` reads output, but it is the stream a user drives a session through, so
         // it takes the same check as input (contracts/terminal-ws.md *Authorization*).
         RequestBody::CreateSession { .. }
         | RequestBody::EndSession { .. }
         | RequestBody::RenameSession { .. }
         | RequestBody::OpenTerminal { .. }
-        | RequestBody::CloseTerminal { .. }
         | RequestBody::TerminalInput { .. }
         | RequestBody::TerminalResize { .. }
-        | RequestBody::OpenTranscript { .. }
-        | RequestBody::CloseTranscript { .. }
         | RequestBody::SendPrompt { .. }
         | RequestBody::AnswerPermission { .. }
         | RequestBody::AnswerConfirmation { .. }
         | RequestBody::SetEffort { .. }
         | RequestBody::SetPermissionMode { .. }
-        | RequestBody::ReportView { .. }
         | RequestBody::AddProject { .. }
         | RequestBody::ForgetProject { .. }
         | RequestBody::ForgetDaemon { .. }
@@ -178,7 +185,6 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::RunSetup { .. }
         | RequestBody::StopSetup { .. }
         | RequestBody::OpenSetup { .. }
-        | RequestBody::CloseSetup { .. }
         | RequestBody::CreateWorktree { .. } => Access::Write,
         // The orchestrator's token store (#2126, FR-004): settings writes, Owner only.
         RequestBody::AddGithubToken { .. }
@@ -204,6 +210,91 @@ pub fn classify(request: &ClientRequest) -> Access {
         // The daemon-wide default decides what every session of the daemon inherits (#2175).
         | RequestBody::SetDaemonEnvAllowlist { .. } => Access::SettingsWrite,
     }
+}
+
+#[cfg(any(test, feature = "test-support"))]
+/// One minimal valid request of `kind` (its `id` 1), read from its JSON as a client sends it.
+/// For tests that cover every kind, here and in the daemon's socket tests.
+pub fn sample(kind: &str) -> ClientRequest {
+    let fields = match kind {
+        "read_session" | "open_transcript" => r#","daemon":"d","project":"p","session":"s""#,
+        "send_prompt" => r#","daemon":"d","session":"s","text":"t""#,
+        "answer_permission" => {
+            r#","daemon":"d","session":"s","prompt":1,"choice":{"kind":"allow"}"#
+        }
+        "set_effort" => r#","daemon":"d","session":"s","effort":"high""#,
+        "set_permission_mode" => r#","daemon":"d","session":"s","mode":"auto""#,
+        "report_view" => r#","daemon":"d","session":"s""#,
+        "list_providers"
+        | "get_settings"
+        | "get_plan_usage"
+        | "get_startup"
+        | "get_startup_script"
+        | "update_settings"
+        | "get_label_mapping"
+        | "get_daemon_env_allowlist"
+        | "dismiss_env_notice"
+        | "get_github_tokens"
+        | "get_held_tokens" => r#","daemon":"d""#,
+        "restart_task" => r#","daemon":"d","task":"t""#,
+        "set_startup_script" => r#","daemon":"d","script":null"#,
+        "set_daemon_env_allowlist" => r#","daemon":"d","names":[]"#,
+        "set_label_mapping" => r#","daemon":"d","entries":[]"#,
+        "set_github_tokens" => r#","daemon":"d","enabled":true"#,
+        "set_github_token" => r#","daemon":"d","token":null"#,
+        "get_jira_token" => r#","daemon":"d","project":"p""#,
+        "set_jira_token" => r#","daemon":"d","project":"p","token":null"#,
+        "create_session" => r#","daemon":"d","project":"p","location":"l","kind":"terminal""#,
+        "render_prompt_template" => r#","daemon":"d","project":"p","location":"l""#,
+        "end_session" | "open_terminal" => r#","daemon":"d","session":"s""#,
+        "rename_session" => r#","daemon":"d","session":"s","name":"n""#,
+        "close_terminal" | "close_transcript" => r#","session":"s""#,
+        "terminal_input" => r#","session":"s","serial":1,"data":"AA==""#,
+        "terminal_resize" => r#","session":"s","cols":80,"rows":24"#,
+        "add_project" => r#","daemon":"d","path":"/r""#,
+        "forget_daemon" | "reconnect_daemon" => r#","daemon":"d""#,
+        "forget_project" | "list_branches" | "list_issues" | "review_status"
+        | "list_tickets" | "get_project_setup" | "set_project_setup" => {
+            r#","daemon":"d","project":"p""#
+        }
+        "run_setup" | "stop_setup" | "open_setup" => {
+            r#","daemon":"d","project":"p","location":"p#""#
+        }
+        "close_setup" => r#","location":"p#""#,
+        "list_changes" | "get_review" | "send_review" => {
+            r#","daemon":"d","project":"p","location":"p#""#
+        }
+        "set_reviewed" => {
+            r#","daemon":"d","project":"p","location":"p#","path":"a","reviewed":true"#
+        }
+        "edit_review" => {
+            r#","daemon":"d","project":"p","location":"p#","edit":{"kind":"clear_sent"}"#
+        }
+        "file_diff" => r#","daemon":"d","project":"p","location":"p#","path":"a""#,
+        "list_pr_changes" => r#","daemon":"d","project":"p","pr":1"#,
+        "pr_file_diff" => r#","daemon":"d","project":"p","location":"p#","pr":1,"path":"a""#,
+        "create_worktree" => r#","daemon":"d","project":"p","branch":"b","from":"new""#,
+        "add_github_token" => r#","name":"n","value":"v""#,
+        "replace_github_token" => r#","token":"i","value":"v""#,
+        "remove_github_token" => r#","token":"i""#,
+        "map_project_token" => r#","project":"remote:x/y","token":null"#,
+        "update_project" => r#","project":"remote:x/y","patch":{}"#,
+        "delete_project" => r#","project":"remote:x/y""#,
+        "revoke_enrollment_token" => r#","token_id":"i""#,
+        "revoke_daemon" => r#","daemon_id":"d","reason":"r""#,
+        "invite_create" => r#","role":"viewer""#,
+        "user_set_role" => r#","user":"u","role":"viewer""#,
+        "user_remove" => r#","user":"u""#,
+        "identity_unlink" => r#","provider":"github","subject":"1""#,
+        "add_upstream_credential" => {
+            r#","name":"n","url":"https://x.example/mcp","auth":{"header":"h"},"value":"v""#
+        }
+        "replace_upstream_credential" | "remove_upstream_credential" => r#","name":"n""#,
+        "map_project_upstreams" => r#","project":"remote:x/y","names":[]"#,
+        _ => "",
+    };
+    let text = format!(r#"{{"id":1,"type":"{kind}"{fields}}}"#);
+    serde_json::from_str(&text).unwrap_or_else(|e| panic!("{kind} does not parse: {e}"))
 }
 
 #[cfg(test)]
@@ -324,6 +415,36 @@ mod tests {
         serde_json::from_str(&text).unwrap_or_else(|e| panic!("{kind} does not parse: {e}"))
     }
 
+    /// What a viewer may do beyond reading (#1736 FR-006): follow a transcript and report its own
+    /// view. The one list US2, FR-006, FR-007 and SC-002 use.
+    const FOLLOW: &[&str] = &[
+        "open_transcript",
+        "close_transcript",
+        "close_terminal",
+        "close_setup",
+        "report_view",
+    ];
+
+    #[test]
+    fn only_following_a_transcript_and_reporting_a_view_are_follow() {
+        let follow: BTreeSet<&str> = KINDS
+            .iter()
+            .copied()
+            .filter(|kind| classify(&sample(kind)) == Access::Follow)
+            .collect();
+        assert_eq!(follow, FOLLOW.iter().copied().collect());
+        for kind in [
+            "open_terminal",
+            "terminal_input",
+            "terminal_resize",
+            "open_setup",
+            "get_startup_script",
+            "dismiss_env_notice",
+        ] {
+            assert_eq!(classify(&sample(kind)), Access::Write, "{kind}");
+        }
+    }
+
     #[test]
     fn kinds_match_the_schema() {
         let kinds: BTreeSet<String> = KINDS.iter().map(|k| (*k).to_owned()).collect();
@@ -388,6 +509,8 @@ mod tests {
         for kind in KINDS {
             let expected = if READ.contains(kind) {
                 Access::Read
+            } else if FOLLOW.contains(kind) {
+                Access::Follow
             } else if SETTINGS.contains(kind) {
                 Access::SettingsWrite
             } else {

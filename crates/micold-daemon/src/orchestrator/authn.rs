@@ -244,6 +244,12 @@ impl StaticAuthenticator {
         let _ = self.events.send(AuthEvent::Changed(Self::user()));
     }
 
+    /// Change the role and publish nothing, as another replica's change looks here: an open
+    /// socket sees it at its next request or revalidation tick.
+    pub fn set_role_unpublished(&self, role: Role) {
+        *self.role.write().unwrap_or_else(PoisonError::into_inner) = Some(role);
+    }
+
     /// Remove the user: their sockets close.
     pub fn remove(&self) {
         *self.role.write().unwrap_or_else(PoisonError::into_inner) = None;

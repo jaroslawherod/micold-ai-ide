@@ -20,6 +20,7 @@ use micold_core::client_api::classify::{classify, Access, KINDS};
 use micold_core::client_api::log::Since;
 use micold_core::client_api::messages::{
     clone_refusal, Change, ClientRequest, ErrorCode, RequestBody, ServerBody, ServerMessage,
+    SignedInUser,
 };
 use micold_core::client_api::origin::OriginAllowList;
 use tokio::net::{TcpListener, TcpStream};
@@ -44,6 +45,7 @@ use super::setup::SetupHandle;
 use super::terminal::{Control, Sent, TerminalHandle};
 use super::tokens::{TokenFailure, TokenService};
 use super::transcript::TranscriptHandle;
+use super::user_ops::wire_role;
 use super::view::ViewHandle;
 use micold_core::client_api::attach::prompt_images;
 use micold_core::client_api::messages::{GithubTokenRow, RegistryProject, UpstreamCredentialRow};
@@ -364,8 +366,9 @@ impl Connection {
         }
     }
 
-    /// Whether `principal` may still use the socket, and its role now (FR-003, SC-006).
-    async fn revalidate(&self, principal: &Principal) -> Result<(), End> {
+    /// Whether `principal` may still use the socket, and its role now (FR-003, SC-006): the
+    /// role when it differs from the one held for the connection, which it replaces (#1736 R2).
+    async fn revalidate(&self, principal: &Principal) -> Result<Option<Role>, End> {
         if self.authenticator.now() >= principal.token_exp {
             return Err(End::Close(
                 CloseCode::Library(CLOSE_UNAUTHENTICATED),
@@ -374,17 +377,39 @@ impl Connection {
         }
         match self.authenticator.current(&principal.user).await {
             Some(snapshot) => {
-                *self
+                let mut role = self
                     .role
                     .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner) = snapshot.role;
-                Ok(())
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                let changed = *role != snapshot.role;
+                *role = snapshot.role;
+                Ok(changed.then_some(snapshot.role))
             }
             None => Err(End::Close(
                 CloseCode::Library(CLOSE_UNAUTHENTICATED),
                 "unauthenticated",
             )),
         }
+    }
+
+    /// [`Self::revalidate`], then `role_changed` to `socket` when the role moved, so the client
+    /// learns it within the tick (#1736 FR-001, SC-004): once per change, before anything else
+    /// is sent under the new role. `Err` ends the connection.
+    async fn refresh(
+        &self,
+        principal: &Principal,
+        socket: &mut WebSocketStream<TcpStream>,
+    ) -> Result<(), End> {
+        let Some(role) = self.revalidate(principal).await? else {
+            return Ok(());
+        };
+        let pushed = ServerMessage {
+            id: None,
+            body: ServerBody::RoleChanged {
+                role: wire_role(role),
+            },
+        };
+        send(socket, &pushed).await.map_err(|_| End::Gone)
     }
 
     /// A renewal `{"type":"auth","token":...}` sent on a signed-in socket (the client refreshed its
@@ -428,15 +453,17 @@ impl Connection {
             .user
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(principal.user.clone());
-        let hello = serde_json::json!({
-            "type": "auth_ok",
-            "user": {
-                "id": principal.user.as_str(),
-                "name": principal.name,
-                "role": principal.role.as_str(),
+        let hello = ServerMessage {
+            id: None,
+            body: ServerBody::AuthOk {
+                user: SignedInUser {
+                    id: principal.user.as_str().to_owned(),
+                    name: principal.name.clone(),
+                    role: wire_role(principal.role),
+                },
             },
-        });
-        if socket.send(Message::text(hello.to_string())).await.is_err() {
+        };
+        if send(socket, &hello).await.is_err() {
             return End::Gone;
         }
         let mut events = Some(self.authenticator.subscribe());
@@ -471,7 +498,7 @@ impl Connection {
             };
             tokio::select! {
                 _ = ticker.tick() => {
-                    if let Err(end) = self.revalidate(&principal).await {
+                    if let Err(end) = self.refresh(&principal, socket).await {
                         return end;
                     }
                     // Agents' confirmations reach the user here: the watches hold them, and the
@@ -495,12 +522,12 @@ impl Connection {
                         return End::Close(CloseCode::Library(CLOSE_UNAUTHENTICATED), "unauthenticated");
                     }
                     Ok(AuthEvent::Changed(user)) if user == principal.user => {
-                        if let Err(end) = self.revalidate(&principal).await {
+                        if let Err(end) = self.refresh(&principal, socket).await {
                             return end;
                         }
                     }
                     Err(RecvError::Lagged(_)) => {
-                        if let Err(end) = self.revalidate(&principal).await {
+                        if let Err(end) = self.refresh(&principal, socket).await {
                             return end;
                         }
                     }
@@ -519,7 +546,7 @@ impl Connection {
                     }
                     if matches!(frame, Message::Text(_) | Message::Binary(_)) {
                         // The next message is authorized under the role of this moment (SC-006).
-                        if let Err(end) = self.revalidate(&principal).await {
+                        if let Err(end) = self.refresh(&principal, socket).await {
                             return end;
                         }
                     }
@@ -630,7 +657,16 @@ impl Connection {
         let id = request.id;
         match classify(&request) {
             Access::Read => {}
-            Access::Write => {
+            // The role `revalidate` refreshed for this very request (FR-008), checked before the
+            // daemon is looked up, so nothing of a viewer's change runs (#1736 FR-006, R1).
+            Access::Write if !authz::may_change(self.role()) => {
+                return Err(Box::new(ServerMessage::error(
+                    Some(id),
+                    ErrorCode::Forbidden,
+                    "a viewer may not change sessions",
+                )));
+            }
+            Access::Write | Access::Follow => {
                 if let Some(refusal) = self.refuse_drive(id, &request.body).await? {
                     return Err(Box::new(refusal));
                 }
