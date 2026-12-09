@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-zx4u4s
 - **Started**: 2026-12-08
 - **Phase**: implement
-- **Next step**: M3 PR open (draft); orchestrator runs review B, waits on CI (kind, firefox, webkit, full gate) and merges; then M4
+- **Next step**: M4 (MCP servers and tokens per project, T038–T043) in a fresh thread via `/speckit-autopilot resume`
 
 ## Pull requests
 
@@ -20,7 +20,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2278 | Design | merged | b7a7f81b6 |
 | #2281 | M1 | merged | e7db61f77 |
 | #2301 | M2 | merged | 18513a8c6 |
-| #2302 | M3 | open (draft) | |
+| #2302 | M3 | merged | b705fe6d5 |
 
 ## Milestones
 
@@ -28,7 +28,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|---|---|
 | M1 | T001–T020 | full | Registry follows the sidebar | #2281 | merged e7db61f77 |
 | M2 | T021–T029 | full | Full-screen cards and project card | #2301 | merged 18513a8c6 |
-| M3 | T030–T037a | full | Default prompt per project | #2302 | PR open |
+| M3 | T030–T037a | full | Default prompt per project | #2302 | merged |
 | M4 | T038–T043 | full | MCP servers and tokens per project (last) | #… | pending |
 
 ## Decisions
@@ -97,7 +97,7 @@ Settings lists the orchestrator project registry (`project_registry`), not the s
 
 ## Handover
 
-M2 PR #2301 squash-merged 2026-12-09 (18513a8c6) under jaro's standing approval after review B (2 rounds; F3 TDD-log MINOR left: this feature has no tdd/ loop). Firefox treats the settings scroller as a tab stop (settings-layout Tab test allows it). Next: M3 in a fresh thread via `/speckit-autopilot resume`, branch from main and fetch this handover branch. Units lack the Agent tool in cloud: orchestrator runs review B.
+M3 PR #2302 squash-merged 2026-12-09 (b705fe6d5) under jaro's standing approval after review B (orchestrator, passed). CI needed a lint fix (unused import) and one rerun of the flaky real-stack e2e `structured-default.spec.ts:70` (new-session shortcut); mutants advisory red. Open from M3: D2 (project prompt replaces, not appends) provisional; audit event is `project.updated` with `default_prompt` field, not `project.default_prompt` as data-model.md names. Next: M4 in a fresh thread via `/speckit-autopilot resume`, branch from main and fetch this handover branch. Units lack Agent tool in cloud: orchestrator runs review B.
 
 ## Open escalation
 
