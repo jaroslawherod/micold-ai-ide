@@ -575,6 +575,17 @@ describe("NewSessionDialog Picker rules", () => {
     expect(screen.queryByTestId("new-session-start")).toBeNull();
   });
 
+  // A-F4: Start, like Next, never goes to a worktree that is missing or prunable.
+  it("disables Start on a worktree that became unusable, and Start does nothing", async () => {
+    const mock = createMockApi();
+    await missing(mock, "d1-p2-l3");
+    const { created } = await show(mock, { locationId: locationId("d1-p2-l3") });
+    await act(async () => {});
+    expect(screen.getByTestId("new-session-start")).toBeDisabled();
+    await act(async () => fireEvent.press(screen.getByTestId("new-session-start")));
+    expect(created).toEqual([]);
+  });
+
   it("offers + New worktree… for the selected worktree's project, and hands it to the host", async () => {
     const onNewWorktree = jest.fn();
     await show(createMockApi(), { preferredLocationId: locationId("d1-p2-l3"), onNewWorktree });

@@ -31,6 +31,8 @@ export interface NewSessionPickerProps {
   onSubmit(): void;
   /** Absent: no "+ New worktree…" link. */
   onNewWorktree?: () => void;
+  /** The name of the project the link is for, shown in its label. */
+  newWorktreeProject?: string;
 }
 
 type KeyEvent = { nativeEvent: { key: string }; preventDefault?: () => void };
@@ -49,23 +51,24 @@ function Heading({ children, hint }: { children: string; hint?: string }) {
   );
 }
 
-export function NewSessionPicker({ t, choices, daemons, picked, preferred, open, message, onPick, onSubmit, onNewWorktree }: NewSessionPickerProps) {
+export function NewSessionPicker({ t, choices, daemons, picked, preferred, open, message, onPick, onSubmit, onNewWorktree, newWorktreeProject }: NewSessionPickerProps) {
   const [query, setQuery] = useState("");
   const model = useMemo(() => pickerModel({ choices, daemons, picked, preferred, open, query, t }), [choices, daemons, picked, preferred, open, query, t]);
-  const row = (entry: PickerEntry) => {
+  // `recent`: the row is not under its project's heading, so it names its project itself.
+  const row = (entry: PickerEntry, recent = false) => {
     if (entry.kind === "pinned") {
-      const { location, sessions = 0 } = entry;
+      const { location, project, sessions = 0 } = entry;
       const title = location ? locationTitle(location, t) : t("session.new.unavailable");
       const status = location ? t("session.new.unavailable") : undefined;
-      const label = location ? t("session.new.pickerRow", { name: title, branch: location.branch, sessions: t("session.count", { count: sessions }), withStatus: "yes", status }) : title;
-      return <PickerRow key={entry.locationId} title={title} branch={location?.branch} count={location ? t("session.count", { count: sessions }) : undefined} status={status} selected selectable={false} label={label} onPress={() => undefined} />;
+      const label = location && project ? t("session.new.pickerRow", { name: title, project: project.name, branch: location.branch, sessions: t("session.count", { count: sessions }), withStatus: "yes", status }) : title;
+      return <PickerRow key={entry.locationId} title={title} branch={location?.branch} project={recent ? project?.name : undefined} count={location ? t("session.count", { count: sessions }) : undefined} status={status} problem selected selectable={false} label={label} onPress={() => undefined} />;
     }
-    const { location, sessions } = entry.choice;
+    const { location, project, sessions } = entry.choice;
     const title = locationTitle(location, t);
     const count = t("session.count", { count: sessions });
     const status = location.status ? t(`worktree.status.${location.status}`) : undefined;
-    const label = t("session.new.pickerRow", { name: title, branch: location.branch, sessions: count, withStatus: status ? "yes" : "no", status });
-    return <PickerRow key={location.id} title={title} branch={location.branch} count={count} status={status} selected={location.id === model.selected} selectable={entry.selectable} label={label} testID={`new-session-row-${location.id}`} onPress={() => onPick(location.id)} />;
+    const label = t("session.new.pickerRow", { name: title, project: project.name, branch: location.branch, sessions: count, withStatus: status ? "yes" : "no", status });
+    return <PickerRow key={location.id} title={title} branch={location.branch} project={recent ? project.name : undefined} count={count} status={status} problem={!entry.choice.usable} selected={location.id === model.selected} selectable={entry.selectable} label={label} testID={`new-session-row-${location.id}`} onPress={() => onPick(location.id)} />;
   };
   const onKeyPress = (e: KeyEvent) => {
     const delta = e.nativeEvent.key === "ArrowDown" ? 1 : e.nativeEvent.key === "ArrowUp" ? -1 : undefined;
@@ -75,6 +78,7 @@ export function NewSessionPicker({ t, choices, daemons, picked, preferred, open,
     if (to) onPick(to);
   };
   const note = message ?? (model.empty === "no-usable" ? t("session.new.noUsable") : undefined);
+  const newWorktreeLabel = t("session.new.newWorktree", { project: newWorktreeProject ?? "" });
   return (
     <>
       <Dialog.Content>
@@ -99,13 +103,13 @@ export function NewSessionPicker({ t, choices, daemons, picked, preferred, open,
             {model.recent ? (
               <>
                 <Heading>{t("session.new.recent")}</Heading>
-                {row(model.recent)}
+                {row(model.recent, true)}
               </>
             ) : null}
             {model.groups.map((g) => (
               <View key={g.project.id}>
                 <Heading hint={g.daemonName}>{g.project.name}</Heading>
-                {g.rows.map(row)}
+                {g.rows.map((e) => row(e))}
               </View>
             ))}
           </View>
@@ -113,8 +117,8 @@ export function NewSessionPicker({ t, choices, daemons, picked, preferred, open,
       </Dialog.ScrollArea>
       {onNewWorktree ? (
         <View style={{ paddingHorizontal: spacing.md, paddingTop: spacing.xs }}>
-          <Button testID="new-session-new-worktree" mode="text" onPress={onNewWorktree} accessibilityLabel={t("session.new.newWorktree")} style={{ alignSelf: "flex-start" }}>
-            {t("session.new.newWorktree")}
+          <Button testID="new-session-new-worktree" mode="text" onPress={onNewWorktree} accessibilityLabel={newWorktreeLabel} style={{ alignSelf: "flex-start" }}>
+            {newWorktreeLabel}
           </Button>
         </View>
       ) : null}

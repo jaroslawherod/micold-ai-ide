@@ -45,4 +45,6 @@ with the fix, not shown red separately: the exception is recorded here.
 Green: jest 1665 passed (197 suites); Playwright chromium full suite 238 passed after updating phone.spec
 and worktree-session.spec (radio names of the old flat list). Dialog tests for M2 rules (unusable
 preselection, no-worktree message, link) and NewSessionHost tests were added with the code. T022 and the
-dialog rule tests are the recorded exception to red-first.
+dialog rule tests are the recorded exception to red-first. The T022 behaviours not shown red: arrow keys through the rows, Enter in the search box calling `onSubmit` (the dialog's Next guard ignores it for a pinned pick), the link hidden without the prop, and the pinned row; all four are new in M2 (M1's Picker has none of them).
+
+Round 1 review fixes (A-F1, F3 to F9, B) each came with a jest case written in the same change, not shown red separately: the accessible name's project, Recent stable under a query, Start disabled for an unusable worktree, Down from a non-matching pick, the link's project fallback and label, status colour, and `reveal` scrolling only the list.

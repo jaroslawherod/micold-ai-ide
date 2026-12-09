@@ -37,10 +37,13 @@ test("the selected worktree is the Recent group, first and preselected, and not 
   await openPicker(page);
   await expect(picker(page).getByText("Recent", { exact: true })).toBeVisible();
   const rows = picker(page).getByRole("radio");
-  await expect(rows.first()).toHaveAccessibleName(/^feature-2, branch feature\/2/);
+  await expect(rows.first()).toHaveAccessibleName(/^feature-2, project project-11, branch feature\/2/);
   await expect(rows.first()).toHaveAttribute("aria-checked", "true");
   // Six projects each have a feature-2 (branch feature/2): the Recent one is listed once, not twice.
   await expect(picker(page).getByRole("radio", { name: /branch feature\/2/ })).toHaveCount(6);
+  // The six feature-2 worktrees differ by project in their accessible names (A-F1).
+  const names = await picker(page).getByRole("radio", { name: /branch feature\/2/ }).evaluateAll((els) => els.map((el) => el.getAttribute("aria-label")));
+  expect(new Set(names).size).toBe(6);
   await expect(picker(page).getByText("workstation").first()).toBeVisible();
 });
 

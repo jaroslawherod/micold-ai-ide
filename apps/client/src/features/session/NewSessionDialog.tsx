@@ -73,7 +73,7 @@ export function NewSessionDialog({ visible, locationId, preferredLocationId, ope
   // Why there is nothing to start in, if so.
   const pickerMessage = pending ? t("session.new.waitingLocation") : choices.length === 0 ? t("session.new.noDaemon") : undefined;
   const message = pickerMessage ?? (!choice ? t("session.new.locationGone") : undefined);
-  const newWorktree = onNewWorktree && newWorktreeProject(choices, choice?.location.id);
+  const newWorktree = onNewWorktree && newWorktreeProject(choices, choice?.location.id, [preferredLocationId, openLocation]);
   const [providers, setProviders] = useState<string[]>([]);
   // The user's pick of kind wins; until then the daemon's default, when it offers it, else Terminal.
   const [pickedKind, setKind] = useState<string | undefined>(undefined);
@@ -142,7 +142,7 @@ export function NewSessionDialog({ visible, locationId, preferredLocationId, ope
     if (!busy) onDismiss();
   };
   const start = () => {
-    if (!choice) return;
+    if (!choice?.usable) return;
     const chosen: NewSessionKind = kind === TERMINAL ? "terminal" : { provider: kind };
     const where = { daemon: choice.daemonId, project: choice.project.id, location: choice.location.id };
     // Exactly what the field holds; a blank one is no prompt (1161 FR-006, FR-007).
@@ -175,6 +175,7 @@ export function NewSessionDialog({ visible, locationId, preferredLocationId, ope
             onPick={setPicked}
             onSubmit={next}
             onNewWorktree={onNewWorktree && newWorktree ? () => onNewWorktree(newWorktree) : undefined}
+            newWorktreeProject={newWorktree?.name}
           />
         ) : (
           <NewSessionDetails
@@ -206,7 +207,7 @@ export function NewSessionDialog({ visible, locationId, preferredLocationId, ope
               {t("session.new.next")}
             </Button>
           ) : (
-            <Button testID="new-session-start" mode="contained" onPress={start} disabled={!choice || !kindKnown || busy} accessibilityLabel={t("session.new.start")}>
+            <Button testID="new-session-start" mode="contained" onPress={start} disabled={!choice?.usable || !kindKnown || busy} accessibilityLabel={t("session.new.start")}>
               {t("session.new.start")}
             </Button>
           )}

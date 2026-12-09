@@ -305,13 +305,13 @@ report their own session.
   does not matter); the one you have picked stays listed. A **Recent** group comes first with the worktree
   you selected in the sidebar, else the one of the session you have open, already picked; with neither,
   the first usable worktree is picked and there is no Recent group. Below it each project is a group
-  showing its daemon, and each row shows the worktree, its branch and its number of sessions. A worktree
+  showing its daemon, and each row shows the worktree, its branch and its number of sessions; the Recent row also shows its project, and every row's spoken name includes the project. A worktree
   whose folder is missing or can be pruned is listed with its status but cannot be picked. Only
   worktrees on an online daemon are listed; if the one you picked goes offline or is deleted it stays
   as **Unavailable** and **Next** stays off until you pick another. **Down** and **Up** move the pick
   through the rows, **Enter** in the search box (or **Next**) goes on, so a branch name, **Down** and
-  **Enter** need no pointer. **+ New worktree…** starts the new-worktree dialog for the picked (or only)
-  project.
+  **Enter** need no pointer. **+ New worktree… (project)** starts the new-worktree dialog for the picked
+  (or only, else the Recent worktree's) project; the link names it.
 - **Details**: the step shows the worktree (project / worktree, branch and daemon) with **Change** to
   go back to the list with it still picked, then the **Agent** as one row of choices (the agents the
   daemon offers, then **Terminal**), starting on the daemon's default (shown under the daemon in

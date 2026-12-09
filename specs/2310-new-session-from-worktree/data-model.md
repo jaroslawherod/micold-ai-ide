@@ -4,8 +4,8 @@ No persisted or protocol entities. Client types in `apps/client/src/features/ses
 
 - `WorktreeChoice` = `{ location: Location; project: Project; daemonId: DaemonId; live: boolean; usable: boolean; sessions: number }`.
   `live` = daemon online and not `isStale`; `usable` = `location.status` not `missing` or `prunable` (`locked` is usable).
-- `PickerEntry` (union, discriminant `kind` only; named apart from the `PickerRow.tsx` component): `{ kind: "choice"; choice: WorktreeChoice; selectable: boolean }` | `{ kind: "pinned"; locationId; project?; location? }` (unavailable, selected, not selectable).
-- `PickerModel` = `{ recent?: PickerEntry; groups: { project: Project; daemonName: string; rows: PickerEntry[] }[]; selected?: LocationId; empty: "none" | "no-match" | undefined }`.
+- `PickerEntry` (union, discriminant `kind` only; named apart from the `PickerRow.tsx` component): `{ kind: "choice"; choice: WorktreeChoice; selectable: boolean }` | `{ kind: "pinned"; locationId; project?; location?; sessions? }` (unavailable, selected, not selectable).
+- `PickerModel` = `{ recent?: PickerEntry; groups: { project: Project; daemonName: string; rows: PickerEntry[] }[]; selected?: LocationId; selectedMatches: boolean; empty: "none" | "no-usable" | "no-match" | undefined }`.
 - `Step` = `{ step: "picker" } | { step: "details" }` held with `picked: LocationId | undefined`; the dialog's `Step` never holds a worktree that is not in `picked`.
 - State carried over from today's dialog and unchanged: `providers`, `pickedKind`, `defaultKind`, `kindKnown`, `mode`, `prompt`/`edited`.
 

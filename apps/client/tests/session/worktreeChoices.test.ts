@@ -235,13 +235,44 @@ describe("moveSelection", () => {
     expect(moveSelection(model({}), 1)).toBe("d1-p1-l1");
   });
 
+  // A-F6: the selected row the query does not match is listed but is not where Down starts.
+  it("goes to the first matching row, not past it, when the selected row does not match the query", async () => {
+    const { model } = await world();
+    const m = model({ picked: "d1-p1-l3" as never, query: "feature/4" });
+    expect(m.selectedMatches).toBe(false);
+    expect(moveSelection(m, 1)).toBe(rowIds(m).find((id) => id !== "d1-p1-l3"));
+    expect(moveSelection(m, -1)).toBe(rowIds(m).filter((id) => id !== "d1-p1-l3").at(-1));
+    expect(model({ picked: "d1-p1-l3" as never, query: "feature-3" }).selectedMatches).toBe(true);
+  });
+
   it("is nothing for an empty list", async () => {
     const { model } = await world();
     expect(moveSelection(model({ query: "zzz" }), 1)).toBeUndefined();
   });
 });
 
+describe("Recent and the query", () => {
+  // A-F3: Recent is chosen from every live worktree, so typing never swaps it for the open session's.
+  it("keeps the Recent worktree while it matches and hides it, not replaces it, when it does not", async () => {
+    const { model } = await world();
+    const base = { preferred: "d1-p1-l3" as never, open: "d1-p2-l2" as never, picked: "d1-p1-l1" as never };
+    expect(ids(model(base).recent)).toBe("d1-p1-l3");
+    expect(ids(model({ ...base, query: "feature-3" }).recent)).toBe("d1-p1-l3");
+    expect(model({ ...base, query: "feature-2" }).recent).toBeUndefined();
+    expect(rowIds(model({ ...base, query: "feature-2" }))).toContain("d1-p2-l2");
+  });
+});
+
 describe("newWorktreeProject", () => {
+  // A-F8: a pinned unavailable pick no longer takes the link away when a Recent candidate is live.
+  it("falls back to a live Recent candidate's project when the selected worktree is gone", async () => {
+    const { all, offline } = await world();
+    const live = offline("d1").filter((c) => c.live);
+    expect(newWorktreeProject(live, "d1-p1-l1" as never, [undefined, "d2-p1-l4" as never])?.id).toBe("d2-p1");
+    expect(newWorktreeProject(live, "d1-p1-l1" as never, ["d1-p2-l2" as never])).toBeUndefined();
+    expect(newWorktreeProject(all, "d1-p2-l3" as never, ["d2-p1-l4" as never])?.id).toBe("d1-p2");
+  });
+
   it("is the selected worktree's project, else the only live project, else none", async () => {
     const { all, offline } = await world();
     expect(newWorktreeProject(all, "d1-p2-l3" as never)?.id).toBe("d1-p2");

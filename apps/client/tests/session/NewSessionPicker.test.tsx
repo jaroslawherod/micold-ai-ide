@@ -1,7 +1,8 @@
 // 2310 T022 (US3; FR-005 to FR-010): the redesigned Picker: search, Recent, project groups with the
 // daemon's name, rows with count and status, arrow keys, Enter, the pinned row, "+ New worktree…".
 import React from "react";
-import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import { StyleSheet } from "react-native";
+import { act, fireEvent, render, screen, within } from "@testing-library/react-native";
 import { PaperProvider } from "react-native-paper";
 import { createMockApi } from "@micold/protocol/mock";
 import { daemonId, locationId, type Location, type Snapshot } from "@micold/protocol";
@@ -42,10 +43,10 @@ describe("NewSessionPicker", () => {
     expect(screen.getAllByText("workstation")).toHaveLength(3);
     expect(screen.getAllByText("build-box")).toHaveLength(3);
     expect(screen.getByText("project-12")).toBeTruthy();
-    expect(row("d1-p2-l3")).toHaveAccessibleName(/^feature-3, branch feature\/3, \d+ sessions?$/);
+    expect(row("d1-p2-l3")).toHaveAccessibleName(/^feature-3, project project-12, branch feature\/3, \d+ sessions?$/);
     expect(row("d1-p2-l3").props.accessibilityState).toMatchObject({ checked: true, disabled: false });
     expect(row("d1-p2-l2").props.accessibilityState).toMatchObject({ checked: false });
-    expect(row("d1-p1-l1")).toHaveAccessibleName(/^default worktree, branch main,/);
+    expect(row("d1-p1-l1")).toHaveAccessibleName(/^default worktree, project project-11, branch main,/);
   });
 
   it("has no Recent heading with neither a selected nor an open worktree", async () => {
@@ -116,7 +117,7 @@ describe("NewSessionPicker", () => {
     expect(screen.getByText("Unavailable")).toBeTruthy();
     const pinned = screen.getAllByRole("radio")[0]!;
     expect(pinned.props.accessibilityState).toMatchObject({ checked: true, disabled: true });
-    expect(pinned).toHaveAccessibleName(/^feature-3, branch feature\/3, \d+ sessions?, Unavailable$/);
+    expect(pinned).toHaveAccessibleName(/^feature-3, project project-12, branch feature\/3, \d+ sessions?, Unavailable$/);
     expect(screen.queryByText("workstation")).toBeNull();
   });
 
@@ -142,7 +143,7 @@ describe("NewSessionPicker", () => {
 
   it("has a + New worktree… link that calls onNewWorktree, and none without the prop", async () => {
     const onNewWorktree = jest.fn();
-    await show({ picked: L3, onNewWorktree });
+    await show({ picked: L3, onNewWorktree, newWorktreeProject: "project-12" });
     await act(async () => fireEvent.press(screen.getByTestId("new-session-new-worktree")));
     expect(onNewWorktree).toHaveBeenCalledTimes(1);
   });
@@ -152,10 +153,47 @@ describe("NewSessionPicker", () => {
     expect(screen.queryByTestId("new-session-new-worktree")).toBeNull();
   });
 
-  it("scrolls a row into view where the platform can, and does nothing where it cannot", () => {
+  // A-F9: only the list scrolls; the page behind the dialog stays where it is.
+  it("scrolls the list a row is in, not the page, and does nothing where it cannot", () => {
     const scrollIntoView = jest.fn();
-    reveal({ scrollIntoView });
-    expect(scrollIntoView).toHaveBeenCalledWith({ block: "nearest" });
-    expect(() => [reveal({}), reveal(null)]).not.toThrow();
+    const list = { scrollTop: 100, clientHeight: 100, scrollHeight: 400, getBoundingClientRect: () => ({ top: 0, bottom: 100 }) };
+    const rowAt = (top: number) => ({ scrollIntoView, parentElement: { scrollHeight: 100, clientHeight: 100, parentElement: list }, getBoundingClientRect: () => ({ top, bottom: top + 40 }) });
+    reveal(rowAt(-30));
+    expect(list.scrollTop).toBe(70);
+    reveal(rowAt(90));
+    expect(list.scrollTop).toBe(100);
+    reveal(rowAt(20));
+    expect(list.scrollTop).toBe(100);
+    expect(scrollIntoView).not.toHaveBeenCalled();
+    expect(() => [reveal({}), reveal(null), reveal({ getBoundingClientRect: () => ({ top: 0, bottom: 1 }) })]).not.toThrow();
+  });
+
+  // A-F1: same-named worktrees of two projects must not read the same.
+  it("names the project in a row's accessible name, and on the Recent row, which has no heading of its own", async () => {
+    await show({ picked: L3, preferred: L3 });
+    expect(within(row("d1-p2-l3")).getByText("project-12 · feature/3")).toBeTruthy();
+    expect(screen.getAllByText(/ · /)).toHaveLength(1);
+    expect(row("d1-p1-l3")).toHaveAccessibleName(/^feature-3, project project-11, branch /);
+    expect(row("d1-p1-l3")).not.toHaveAccessibleName(row("d1-p2-l3").props.accessibilityLabel);
+  });
+
+  // A-F7: a locked worktree is not an error; a missing one is.
+  it("colours a problem status as an error and a locked one as plain", async () => {
+    await show({ picked: undefined }, (s) => status("d1-p1-l3", "missing")(status("d1-p1-l2", "locked")(s)));
+    const ink = (text: string) => StyleSheet.flatten(screen.getByText(text).props.style).color;
+    expect(ink("folder missing")).not.toBe(ink("locked"));
+  });
+
+  // A-F8: the link says which project it is for.
+  it("names the project in the + New worktree… link", async () => {
+    await show({ picked: L3, onNewWorktree: jest.fn(), newWorktreeProject: "project-12" });
+    expect(screen.getByTestId("new-session-new-worktree")).toHaveAccessibleName("+ New worktree… (project-12)");
+    expect(screen.getByText("+ New worktree… (project-12)")).toBeTruthy();
+  });
+
+  // A-F5: the message shown when nothing can be picked points at what is left.
+  it("points at + New worktree… or cancel when nothing can be picked", async () => {
+    await show({ picked: undefined }, (s) => ({ ...s, locations: s.locations.map((l) => ({ ...l, status: "missing" as const })) }));
+    expect(screen.getByText(/Create a new worktree, or cancel\./)).toBeTruthy();
   });
 });

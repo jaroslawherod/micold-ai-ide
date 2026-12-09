@@ -52,6 +52,8 @@ export interface PickerModel {
   recent?: PickerEntry;
   groups: PickerGroup[];
   selected?: LocationId;
+  /** The selected row is listed only because it is selected, not because the query matches it. */
+  selectedMatches: boolean;
   /** Why no row can be picked: no live daemon, no usable worktree, or the query matches none. */
   empty: "none" | "no-usable" | "no-match" | undefined;
 }
@@ -93,8 +95,10 @@ export function pickerModel({ choices, daemons, picked, preferred, open, query, 
   // The selected row that is gone stays, pinned, until another is picked; it wins over the query.
   const gone = picked !== undefined && !live.some((c) => c.location.id === picked) ? choices.find((c) => c.location.id === picked) ?? null : undefined;
   const pinned: PickerEntry | undefined = gone === undefined ? undefined : gone === null ? { kind: "pinned", locationId: picked! } : { kind: "pinned", locationId: gone.location.id, project: gone.project, location: gone.location, sessions: gone.sessions };
-  const candidate = [preferred, open].map((id) => listed.find((c) => c.location.id === id)).find((c) => c);
-  const recentChoice = pinned ? undefined : candidate;
+  // Recent is chosen before the query narrows the list, so typing never swaps it for another worktree: it
+  // is shown while it is listed, and hidden while the query does not match it.
+  const candidate = [preferred, open].map((id) => live.find((c) => c.location.id === id)).find((c) => c);
+  const recentChoice = pinned || !candidate || !listed.includes(candidate) ? undefined : candidate;
   const groups: PickerGroup[] = [];
   for (const choice of listed) {
     if (choice === recentChoice) continue;
@@ -106,12 +110,13 @@ export function pickerModel({ choices, daemons, picked, preferred, open, query, 
     group.rows.push(asEntry(choice));
   }
   const empty = live.length === 0 ? "none" : !live.some((c) => c.usable) ? "no-usable" : query.trim() !== "" && matches.size === 0 ? "no-match" : undefined;
-  return { recent: pinned ?? (recentChoice ? asEntry(recentChoice) : undefined), groups, selected: picked, empty };
+  const selectedChoice = listed.find((c) => c.location.id === picked);
+  return { recent: pinned ?? (recentChoice ? asEntry(recentChoice) : undefined), groups, selected: picked, selectedMatches: !selectedChoice || matches.has(selectedChoice), empty };
 }
 
-/** The selectable rows in display order, Recent first. */
+/** The selectable rows in display order, Recent first; the selected row the query does not match is not one. */
 function selectableIds(model: PickerModel): LocationId[] {
-  return [model.recent, ...model.groups.flatMap((g) => g.rows)].flatMap((e) => (e?.kind === "choice" && e.selectable ? [e.choice.location.id] : []));
+  return [model.recent, ...model.groups.flatMap((g) => g.rows)].flatMap((e) => (e?.kind === "choice" && e.selectable && (model.selectedMatches || e.choice.location.id !== model.selected) ? [e.choice.location.id] : []));
 }
 
 /** The row an arrow key selects: the next (+1) or previous (-1) selectable one, wrapping; none when no row is selectable. */
@@ -122,8 +127,12 @@ export function moveSelection(model: PickerModel, delta: 1 | -1): LocationId | u
   return ids[(at + delta + ids.length) % ids.length];
 }
 
-/** The project "+ New worktree…" is for: the selected worktree's, else the only live project (2310 R6). */
-export function newWorktreeProject(live: readonly WorktreeChoice[], selected: LocationId | undefined): Project | undefined {
+/**
+ * The project "+ New worktree…" is for: the selected worktree's, else the only live project (2310 R6), else
+ * the first of `fallbacks` (the Recent candidates) that is live, so a pinned unavailable pick leaves the link.
+ */
+export function newWorktreeProject(live: readonly WorktreeChoice[], selected: LocationId | undefined, fallbacks: readonly (LocationId | undefined)[] = []): Project | undefined {
   const projects = new Map(live.map((c) => [c.project.id, c.project]));
-  return live.find((c) => c.location.id === selected)?.project ?? (projects.size === 1 ? [...projects.values()][0] : undefined);
+  const of = (id: LocationId | undefined) => live.find((c) => c.location.id === id)?.project;
+  return of(selected) ?? (projects.size === 1 ? [...projects.values()][0] : fallbacks.map(of).find((p) => p));
 }

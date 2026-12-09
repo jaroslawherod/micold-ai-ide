@@ -11,10 +11,14 @@ export interface PickerRowProps {
   title: string;
   /** Absent for a worktree that is gone: nothing is known of it. */
   branch?: string;
+  /** The project, shown before the branch where the row is not under its project's heading (Recent). */
+  project?: string;
   /** The number of sessions, translated. */
   count?: string;
   /** The worktree's status, or that it is unavailable, translated. */
   status?: string;
+  /** The status is a problem (missing, prunable, unavailable), so it reads as an error; a locked one does not. */
+  problem?: boolean;
   selected: boolean;
   selectable: boolean;
   /** The row's accessible name: all of the above in one sentence. */
@@ -23,17 +27,29 @@ export interface PickerRowProps {
   testID?: string;
 }
 
-type Scrollable = { scrollIntoView?: (options: { block: "nearest" }) => void };
+type Box = { top: number; bottom: number };
+type Measurable = { getBoundingClientRect?: () => Box; parentElement?: Measurable | null; scrollTop?: number; clientHeight?: number; scrollHeight?: number };
 
-/** Scrolls a row into its list's window where the platform can (the web); elsewhere nothing happens. */
-export function reveal(el: Scrollable | null): void {
-  el?.scrollIntoView?.({ block: "nearest" });
+/**
+ * Scrolls the list a row is in so the row is inside its window, where the platform can (the web); elsewhere
+ * nothing happens. Only that list moves: `scrollIntoView` would scroll the page behind the dialog too.
+ */
+export function reveal(el: Measurable | null): void {
+  let list = el?.parentElement;
+  while (list && !((list.scrollHeight ?? 0) > (list.clientHeight ?? 0))) list = list.parentElement;
+  const row = el?.getBoundingClientRect?.();
+  const port = list?.getBoundingClientRect?.();
+  if (!list || !row || !port) return;
+  const above = row.top - port.top;
+  const below = row.bottom - port.bottom;
+  if (above < 0) list.scrollTop = (list.scrollTop ?? 0) + above;
+  else if (below > 0) list.scrollTop = (list.scrollTop ?? 0) + below;
 }
 
-export function PickerRow({ title, branch, count, status, selected, selectable, label, onPress, testID }: PickerRowProps) {
+export function PickerRow({ title, branch, project, count, status, problem, selected, selectable, label, onPress, testID }: PickerRowProps) {
   const theme = useTheme();
   const ring = useFocusRing(theme.colors.primary);
-  const ref = useRef<Scrollable | null>(null);
+  const ref = useRef<Measurable | null>(null);
   // An arrow key moves the selection to a row that may be outside the list's window.
   useEffect(() => {
     if (selected) reveal(ref.current);
@@ -75,7 +91,7 @@ export function PickerRow({ title, branch, count, status, selected, selectable, 
         </Text>
         {branch !== undefined ? (
           <Text variant="bodySmall" numberOfLines={1} style={{ color: selected ? ink : theme.colors.onSurfaceVariant }}>
-            {branch}
+            {project !== undefined ? `${project} · ${branch}` : branch}
           </Text>
         ) : null}
       </View>
@@ -86,7 +102,7 @@ export function PickerRow({ title, branch, count, status, selected, selectable, 
           </Text>
         ) : null}
         {status !== undefined ? (
-          <Text variant="labelSmall" style={{ color: theme.colors.error }}>
+          <Text variant="labelSmall" style={{ color: problem ? theme.colors.error : theme.colors.onSurfaceVariant }}>
             {status}
           </Text>
         ) : null}

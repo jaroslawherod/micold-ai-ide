@@ -69,7 +69,7 @@ test("a worktree picked in the modal drawer is where New session opens", async (
   await page.getByTestId("new-session-fab").click();
   await expect(page.getByTestId("new-session-dialog")).toBeVisible();
   // The selected worktree is the Recent row, preselected (2310 FR-006).
-  await expect(page.getByTestId("new-session-picker").getByRole("radio", { name: /^feature-2, branch/, checked: true })).toHaveCount(1);
+  await expect(page.getByTestId("new-session-picker").getByRole("radio", { name: /^feature-2, project project-11, branch/, checked: true })).toHaveCount(1);
 });
 
 test("a ?session= id the first snapshot lacks is kept, then selected once listed", async ({ page }) => {
