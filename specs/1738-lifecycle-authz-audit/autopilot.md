@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/1738_triage-web-lifecycle
 - **Started**: 2026-12-08
 - **Phase**: tasks
-- **Next step**: design PR #2314 open (tasks review CLEAN round 2; specs-only gate green, full gate left to CI); after it merges, milestone M1 (T001–T009)
+- **Next step**: design PR #2314 open, head reviewed (scope 2314, MINOR-ONLY) (tasks review CLEAN round 2; specs-only gate green, full gate left to CI); after it merges, milestone M1 (T001–T009)
 
 ## Pull requests
 
@@ -51,12 +51,14 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Plan review | 2 | plan | a26bbb43a6282f8f1e9758412b47aa1715bb794f | fd50d6c6a01bcafd2a376e94890a71cbf422508a:6c7466c5ba3170c43e7e860e9351c9a23fc28d97 | CLEAN: 2 MINOR fixed, prose only |
 | Tasks review | 1 | tasks | 3827e801d8d3768cfdcf85fed03fb8345786c687 | ead1592396f95b7b151376ed377d6cd4d5687b46:80fd17c7c8cd61864a09d0d92cf396205c72d0e5 | CHANGES: 2 MAJOR, 2 MINOR (all fixed) |
 | Tasks review | 2 | tasks | 3f3f780a143f782b39f9cfd3558b607346428986 | 8eb30cc507a4e406790e46c908886d3225955873:3827e801d8d3768cfdcf85fed03fb8345786c687 | CLEAN: 1 MINOR fixed prose only, 1 MINOR declined |
+| Design PR review | 1 | 2314 | 3be78b03353a47b3919b96ef6f1f9f651913235f | 791b73ded80eb9c1e22d3f6c9baff03983bace42:3be78b03353a47b3919b96ef6f1f9f651913235f | MINOR-ONLY: 1 MINOR declined |
 
 ## Declined review findings
 
 | Milestone | Review | Finding | Why declined |
 |---|---|---|---|
 | tasks | Tasks review 2 | F2 MINOR: T022 in no milestone | milestones.md rule 4: a Polish that changes no code is left to the close unit |
+| design | Design PR review 1 | F1 MINOR: Tasks review 1 Head differs from its Snapshot head | Intended: Snapshot is the tree:head at snapshot time, Head is the head with the round's fixes committed |
 
 ## Handover
 
