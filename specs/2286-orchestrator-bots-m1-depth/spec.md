@@ -34,7 +34,27 @@ Terms:
 
 ## Clarifications
 
-None yet.
+### Session 2026-12-09
+
+- Q: What is the maximum-depth setting called and where does it live in `daemon.toml`: under
+  `[orchestrator]` as the epic plan says, daemon-wide under another table, or per project? → A:
+  `session.max_depth` in the daemon-wide `[session]` table, one value for every project the daemon
+  serves. `[orchestrator]` cannot hold it: the table's presence means "this daemon connects to an
+  orchestrator", `orchestrator.url` is then required (rule O1), and it may not be set together with
+  `[orchestrator_link] enabled = true` (rule L2), so a standalone daemon could not set the limit.
+  `[[projects]]` entries carry only a path and a remote. `[session]` already holds the settings
+  that apply to every session, and the agent tools are those sessions' tools. The plan's
+  `orchestrator.max_depth` is superseded. _(agent-resolved:
+  docs/user-guide/daemon-configuration.md#orchestrator,
+  crates/micold-core/src/daemon_config/validate.rs#O1/L2,
+  crates/micold-core/src/daemon_config/mod.rs#Project)_
+- Q: Does a change to the maximum depth need a daemon restart, and what happens to an invalid value
+  edited into a running daemon's file? → A: no restart: `[session]` is a live table, so a new value
+  is in force within 5 seconds of the edit, for the next create call; an invalid value at live
+  reload is ignored with the whole edit, the last good configuration (and its maximum) stays in
+  force, and the error is reported as `last_error`, as for any other invalid edit. At start-up an
+  invalid value stops the daemon as before. _(agent-resolved:
+  docs/user-guide/daemon-configuration.md#loading-and-live-reload)_
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -107,13 +127,15 @@ and the maximum 3; each listed parent, sibling and child carries its own depth a
 ### User Story 3 - The operator sets the limit (Priority: P2)
 
 The person running the daemon lowers or raises the maximum depth for their setup within the
-allowed range, and gets a clear error at start-up for a value outside it.
+allowed range, without a restart, and gets a clear error for a value outside it.
 
 **Why this priority**: The default (3) suits the bot skill; some setups want a flatter tree (1: the
 bot's children may not delegate) or one level more. The hard maximum keeps any setup bounded.
 
 **Independent Test**: Start the daemon with the setting at 1, 4, absent, 0 and 5: 1 and 4 apply,
 absent applies 3, and 0 and 5 stop start-up with an error naming the setting and the range 1 to 4.
+Then, on the running daemon, edit the value from 3 to 2: within 5 seconds a create at depth 3 is
+refused; edit it to 5: the edit is ignored, 2 stays in force, and the error is reported.
 
 **Acceptance Scenarios**:
 
@@ -123,8 +145,14 @@ absent applies 3, and 0 and 5 stop start-up with an error naming the setting and
    **Then** it refuses the configuration with an error naming the setting and the allowed range,
    as for any other invalid setting.
 4. **Given** the maximum is lowered while worktrees deeper than it exist, **When** the daemon
-   starts, **Then** those worktrees and their sessions stay as they are; only new creation is
+   starts or reloads the file, **Then** those worktrees and their sessions stay as they are; only new creation is
    limited (User Story 1, scenario 5).
+5. **Given** a running daemon, **When** the setting is changed to another value from 1 to 4,
+   **Then** the new maximum is in force within 5 seconds without a restart, for creation and for
+   `neighbourhood`'s depth, role and maximum.
+6. **Given** a running daemon, **When** the setting is changed to a value outside 1 to 4, **Then**
+   the edit is ignored, the last valid maximum stays in force, and the error naming the setting and
+   the range is reported as the configuration's last error.
 
 ---
 
@@ -162,11 +190,10 @@ absent applies 3, and 0 and 5 stop start-up with an error naming the setting and
 
 - **FR-001**: The daemon MUST have a maximum-depth setting with default 3 and allowed values 1 to 4
   inclusive. A value outside that range MUST be refused at configuration load with an error naming
-  the setting and the range. The setting's name and place: [NEEDS CLARIFICATION: the epic plan
-  names it `orchestrator.max_depth`, but the daemon configuration's `[orchestrator]` table today
-  means "where the orchestrator is and how this daemon links to it", and M1 needs no orchestrator;
-  should the setting be daemon-wide under another name (for example `[session] max_depth`), under
-  `[orchestrator]` as planned, or per project?]
+  the setting and the range. The setting is `session.max_depth` in the daemon configuration, one
+  value for every project the daemon serves. It is live: a valid change is in force within 5
+  seconds without a restart; an invalid change at live reload keeps the last valid configuration
+  and is reported, as for every other key of `[session]`.
 - **FR-002**: Each location MUST have a depth: 0 for `default`; parent's depth plus one for a
   worktree with a recorded parent; 1 for a worktree with no recorded parent.
 - **FR-003**: The depth reported for a worktree MUST be the same before and after an ancestor is
@@ -205,7 +232,7 @@ absent applies 3, and 0 and 5 stop start-up with an error naming the setting and
 ### Key Entities
 
 - **Depth**: a whole number per location (0 for `default`), fixed at a worktree's creation.
-- **Maximum depth**: one setting, 1 to 4, default 3.
+- **Maximum depth**: one setting, `session.max_depth`, 1 to 4, default 3, daemon-wide and live.
 - **Role**: `bot`, `lead` or `worker`, derived from depth and the maximum; not stored, not set by
   anyone.
 
@@ -220,8 +247,9 @@ absent applies 3, and 0 and 5 stop start-up with an error naming the setting and
   applies.
 - **SC-003**: A session learns its depth, role and the maximum in one call it already makes
   (`neighbourhood`), with no extra lookups up the chain.
-- **SC-004**: An operator changes the maximum with one setting; an invalid value is reported at
-  start-up, never discovered later at a refused call.
+- **SC-004**: An operator changes the maximum with one setting, in force within 5 seconds without a
+  restart; an invalid value is reported when the file is loaded (stopping start-up, or kept out at
+  live reload), never discovered later at a refused call.
 - **SC-005**: Existing worktrees, sessions and parent links behave exactly as before for every tree
   no deeper than the default maximum (3): no existing test of spec 1857 or 1945 changes outcome.
 
@@ -240,7 +268,6 @@ absent applies 3, and 0 and 5 stop start-up with an error naming the setting and
   an explicit parent, of a new session in a too-deep worktree, and of `neighbourhood` at every
   level of a chain up to the maximum) is the acceptance evidence for User Stories 1 and 2.
 - Lowering the maximum never deletes, moves or stops anything; it only limits new creation.
-- One maximum applies to every project the daemon serves unless the clarification of FR-001 makes
-  it per project.
+- One maximum applies to every project the daemon serves (Clarifications, session 2026-12-09).
 - Out of scope: the bot registry (M2), cross-project tools (M3), the question inbox (M4), recovery
   (M5), policy and per-bot limits (M6), and any change to the sidebar.
