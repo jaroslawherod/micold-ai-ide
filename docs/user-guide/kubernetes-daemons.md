@@ -277,6 +277,17 @@ When you open Micold again, or the network returns, the daemon reconnects to the
 sessions are shown running, with the output they produced while you were away. Reconnecting never
 creates a second pod or a duplicate session.
 
+### Conversations of a replaced daemon
+
+A daemon that starts again, or a project you add back, finds the Claude Code conversations recorded
+on the pod's volume and lists each as a Claude session in Auto mode, like a session you started
+yourself: your next prompt continues that conversation. Conversations of the other AI CLIs that
+cannot run this way stay terminal sessions. A session already listed is not changed. When Claude
+Code cannot start in Auto, the session says so and runs in its default mode.
+
+**Restart** on a task that a daemon restart interrupted opens a Claude session the same way (not a
+terminal) and hands the task a fresh token.
+
 ## When the connection drops
 
 As for [an SSH daemon](remote-daemons.md#when-the-network-drops), the row shows **Reconnecting**

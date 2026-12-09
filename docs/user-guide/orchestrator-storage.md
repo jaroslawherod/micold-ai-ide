@@ -66,6 +66,37 @@ belongs to.
 
 Never stored: private keys, raw tokens or passwords, and the database URL.
 
+## When the pod is deleted or the orchestrator restarts
+
+All the orchestrator's state is on its volume (the data directory, and the PostgreSQL volume when
+you use PostgreSQL) or is rebuilt from state that is, so a deleted pod, a recreated container or a
+restart comes back with its full state. Only scratch is lost: `/run/micold` and `/tmp`, which hold
+sockets and temporary files.
+
+| State | Kept? |
+|---|---|
+| Daemons, projects, placements, per-project settings, upstream credentials, audit, sign-in and enrollment records | Yes, in the database |
+| GitHub token values, signing keys, the certificate authority | Yes, as files under the data directory |
+| The task book: which task each daemon holds, and the tasks a daemon restart interrupted | Yes, in the database. A task that was running is listed as running again, or as interrupted when its daemon restarted too |
+| The last boot id seen of each daemon | Yes, in the database. A daemon whose id was never seen counts as restarted, so its placed projects are listed on it again once |
+| Git clones, worktrees, Claude conversations and the Claude sign-in of a daemon | Yes, on the daemon's volume |
+| Terminal and shell sessions' running processes and live output | No: a process does not outlive its container |
+| Sockets, `/run/micold`, `/tmp` | No: scratch, rebuilt at start (task tokens are issued again) |
+
+The task book holds ids, names and paths, never a token value.
+
+### The pod being replaced
+
+While the old pod is still shutting down, its process may write for a moment. The new orchestrator
+therefore waits, before it reads anything, for an exclusive lock on `orchestrator.lock` in the data
+directory (with PostgreSQL, also for a database lock), and reads its state only once the old process
+is gone. While it waits, `/healthz` answers and `/readyz` does not, and it logs which lock it waits
+for every 10 seconds, so the kubelet leaves it alone. The lock needs the volume on one node, which
+is how the chart deploys (one replica, recreated rather than rolled).
+
+`helm uninstall` of a non-local install may delete the volume claim, and the state with it. A local
+kind stack keeps its state in a host directory and is not affected.
+
 ## Upgrades and downgrades
 
 The orchestrator brings the database schema forward on start. A database whose
