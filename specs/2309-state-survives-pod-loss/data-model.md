@@ -32,7 +32,7 @@ Primary key `(tenant_id, daemon_id, task_id)`. Written on `begin`, `running`, `e
 `tenant_id`, `daemon_id`, `task_id`, `token_id`, `token_name`, `upstreams` (text, JSON array of
 credential names). Primary key `(tenant_id, daemon_id, task_id)`. Written by `Handovers::record` and the
 upstream recording; deleted by `forget_task` (task end) and `forget_daemon`. Not deleted when the
-daemon restarts: Restart does not read the note; `restart_task_of` ends the restarted row, and the order `create` sends (`hold_location`, task `for_location`) hands the current token again and replaces the note of a location task; the note of a generated-id worktree task is forgotten after a successful Restart. Without tokens `hold_location` sends no order and no note exists. Clone hand-overs are not stored.
+daemon restarts: Restart does not read the note; `restart_task_of` ends the restarted row, and the order `create` sends (`hold_location`, task `for_location`) hands the current token again and replaces the note of a location task; the note of a generated-id worktree task is forgotten after every successful Restart, including when `hold_location` returns `Ok(None)`. Without tokens `hold_location` sends no order and no note exists. Clone hand-overs are not stored.
 
 State of a row: `pending -> running -> interrupted -> (restart: pending -> running)`; `end` deletes
 from any state. Unchanged from `task_book.rs`; only its home changes.
