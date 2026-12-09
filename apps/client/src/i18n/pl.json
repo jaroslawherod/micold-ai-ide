@@ -888,5 +888,17 @@
   "toolCard.done": "Gotowe",
   "toolCard.failed": "Błąd",
   "toolCard.noResult": "Brak wyniku",
-  "toolCard.noResultYet": "Brak wyniku jeszcze"
+  "toolCard.noResultYet": "Brak wyniku jeszcze",
+  "confirmation.title": "Agent prosi o potwierdzenie",
+  "confirmation.tool": "Narzędzie: {tool}",
+  "confirmation.delete_worktree": "{requester} chce usunąć worktree „{target}”.",
+  "confirmation.delete_session": "{requester} chce usunąć sesję „{target}”.",
+  "confirmation.stop_session": "{requester} chce zatrzymać sesję „{target}”.",
+  "confirmation.interrupt_session": "{requester} chce przerwać sesję „{target}”.",
+  "confirmation.send_input": "{requester} chce wpisać tekst w sesji „{target}”.",
+  "confirmation.loss": "Niezapisane pliki: {files}. Niewypchnięte commity: {commits}.",
+  "confirmation.self": "To kończy sesję, która o to poprosiła.",
+  "confirmation.allow": "Potwierdź",
+  "confirmation.deny": "Odrzuć",
+  "confirmation.failed": "Odpowiedź nie została dostarczona. Prośba mogła wygasnąć."
 }

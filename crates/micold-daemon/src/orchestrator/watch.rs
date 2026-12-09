@@ -22,8 +22,11 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use micold_core::client_api::messages::{ConfirmationOperation, PendingConfirmation};
 use micold_core::orchestrator::Health;
-use micold_core::protocol::messages::{DaemonMsg, ProjectSnapshot, SessionSummary};
+use micold_core::protocol::messages::{
+    ConfirmOperation, DaemonMsg, ProjectSnapshot, SessionSummary,
+};
 use micold_core::protocol::routing::WireDaemonId;
 use micold_core::session::SessionId;
 use tokio::sync::{watch, Notify};
@@ -64,6 +67,69 @@ struct Seen {
     rows: Option<Vec<ProjectSnapshot>>,
     /// Counts the times the watch went down, so a daemon is asked once per backoff step.
     step: u64,
+    /// The agent confirmations the daemon shows its windows and has not withdrawn (#2284).
+    confirmations: Vec<HeldConfirmation>,
+}
+
+/// One of the daemon's pending confirmations as its watch holds it (#2284).
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct HeldConfirmation {
+    id: u64,
+    operation: ConfirmOperation,
+    target: String,
+    requester: String,
+    deadline: Instant,
+    self_targeted: bool,
+    unsaved_files: Option<u32>,
+    unpushed_commits: Option<u32>,
+}
+
+/// Apply a `ConfirmationRequested` or `ConfirmationWithdrawn` to `held`; whether it was one.
+/// A prompt the daemon replays (a reconnect) replaces the one held.
+fn apply_confirmation(held: &mut Vec<HeldConfirmation>, msg: &DaemonMsg, now: Instant) -> bool {
+    match msg {
+        DaemonMsg::ConfirmationRequested {
+            id,
+            caller_label,
+            operation,
+            target_label,
+            expires_in_ms,
+            loss,
+            self_targeted,
+            ..
+        } => {
+            held.retain(|h| h.id != *id);
+            let count = |len: usize, more: u32| u32::try_from(len).unwrap_or(u32::MAX) + more;
+            held.push(HeldConfirmation {
+                id: *id,
+                operation: *operation,
+                target: target_label.clone(),
+                requester: caller_label.clone(),
+                deadline: now + Duration::from_millis(u64::from(*expires_in_ms)),
+                self_targeted: *self_targeted,
+                unsaved_files: loss.as_ref().map(|l| count(l.files.len(), l.files_more)),
+                unpushed_commits: loss
+                    .as_ref()
+                    .map(|l| count(l.commits.len(), l.commits_more)),
+            });
+            true
+        }
+        DaemonMsg::ConfirmationWithdrawn { id } => {
+            held.retain(|h| h.id != *id);
+            true
+        }
+        _ => false,
+    }
+}
+
+fn operation_of(operation: ConfirmOperation) -> ConfirmationOperation {
+    match operation {
+        ConfirmOperation::DeleteWorktree { .. } => ConfirmationOperation::DeleteWorktree,
+        ConfirmOperation::DeleteSession => ConfirmationOperation::DeleteSession,
+        ConfirmOperation::StopSession => ConfirmationOperation::StopSession,
+        ConfirmOperation::InterruptSession => ConfirmationOperation::InterruptSession,
+        ConfirmOperation::SendInput => ConfirmationOperation::SendInput,
+    }
 }
 
 struct Entry {
@@ -184,11 +250,43 @@ impl Watches {
         }
     }
 
+    /// The agent confirmations every watched daemon waits on the user for, by daemon and id, with
+    /// the time each has left now (#2284). A watch that is not live holds none.
+    pub fn confirmations(&self) -> Vec<PendingConfirmation> {
+        let now = Instant::now();
+        let mut items: Vec<PendingConfirmation> = self
+            .entries()
+            .iter()
+            .flat_map(|(daemon, entry)| {
+                let seen = entry.seen.borrow();
+                seen.confirmations
+                    .iter()
+                    .filter(|h| h.deadline > now)
+                    .map(|h| PendingConfirmation {
+                        daemon: daemon.as_str().to_owned(),
+                        id: h.id,
+                        operation: operation_of(h.operation),
+                        target: h.target.clone(),
+                        requester: h.requester.clone(),
+                        expires_in_ms: u32::try_from((h.deadline - now).as_millis())
+                            .unwrap_or(u32::MAX),
+                        self_targeted: h.self_targeted,
+                        unsaved_files: h.unsaved_files,
+                        unpushed_commits: h.unpushed_commits,
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        items.sort_by(|a, b| (&a.daemon, a.id).cmp(&(&b.daemon, b.id)));
+        items
+    }
+
     fn spawn(&self, daemon: &WireDaemonId) -> Entry {
         let (tx, seen) = watch::channel(Seen {
             phase: Phase::Opening,
             rows: None,
             step: 0,
+            confirmations: Vec::new(),
         });
         let relinked = Arc::new(Notify::new());
         let task = tokio::spawn(run(
@@ -275,6 +373,7 @@ fn settle(seen: &watch::Sender<Seen>, changed: &Notify, phase: Phase) {
     seen.send_modify(|s| {
         s.phase = phase;
         s.rows = None;
+        s.confirmations.clear();
         s.step += 1;
     });
     if was_live {
@@ -286,6 +385,16 @@ fn settle(seen: &watch::Sender<Seen>, changed: &Notify, phase: Phase) {
 /// session's summary from each `SessionChanged`; the rest is drained.
 async fn read(mut conversation: Conversation, seen: &watch::Sender<Seen>, changed: &Notify) {
     while let Ok(msg) = conversation.recv().await {
+        if matches!(
+            msg,
+            DaemonMsg::ConfirmationRequested { .. } | DaemonMsg::ConfirmationWithdrawn { .. }
+        ) {
+            let now = Instant::now();
+            seen.send_modify(|s| {
+                apply_confirmation(&mut s.confirmations, &msg, now);
+            });
+            continue;
+        }
         let differs = match msg {
             DaemonMsg::Welcome { catalog, .. } | DaemonMsg::CatalogChanged { catalog } => {
                 let rows = catalog.projects;
@@ -538,6 +647,61 @@ mod tests {
             paused_on_user: false,
             hook_activity: None,
         }
+    }
+
+    fn requested(id: u64, operation: ConfirmOperation) -> DaemonMsg {
+        DaemonMsg::ConfirmationRequested {
+            id,
+            project: std::path::PathBuf::from("/p"),
+            caller: SessionId::new(),
+            caller_label: "main".to_owned(),
+            operation,
+            target_label: "fix login".to_owned(),
+            expires_in_ms: 60_000,
+            loss: None,
+            self_targeted: false,
+        }
+    }
+
+    /// #2284: a prompt the daemon shows its windows is held until it withdraws it, so the web
+    /// client can show it; a replay of one held replaces it. Red on `origin/main`, where the watch
+    /// drained these messages and no browser ever saw a confirmation.
+    #[test]
+    fn a_confirmation_is_held_until_the_daemon_withdraws_it() {
+        let now = Instant::now();
+        let mut held = Vec::new();
+        assert!(apply_confirmation(
+            &mut held,
+            &requested(1, ConfirmOperation::StopSession),
+            now
+        ));
+        assert!(apply_confirmation(
+            &mut held,
+            &requested(2, ConfirmOperation::DeleteSession),
+            now
+        ));
+        assert!(apply_confirmation(
+            &mut held,
+            &requested(1, ConfirmOperation::StopSession),
+            now
+        ));
+        assert_eq!(held.iter().map(|h| h.id).collect::<Vec<_>>(), [2, 1]);
+        assert_eq!(held[1].requester, "main");
+        assert_eq!(held[1].target, "fix login");
+        assert_eq!(held[1].deadline, now + Duration::from_secs(60));
+        assert!(apply_confirmation(
+            &mut held,
+            &DaemonMsg::ConfirmationWithdrawn { id: 2 },
+            now
+        ));
+        assert_eq!(held.iter().map(|h| h.id).collect::<Vec<_>>(), [1]);
+        assert!(!apply_confirmation(
+            &mut held,
+            &DaemonMsg::CatalogChanged {
+                catalog: Default::default()
+            },
+            now
+        ));
     }
 
     /// A `SessionChanged` replaces the held summary of that session alone.

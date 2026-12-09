@@ -888,5 +888,17 @@
   "toolCard.done": "Done",
   "toolCard.failed": "Failed",
   "toolCard.noResult": "No result",
-  "toolCard.noResultYet": "No result yet"
+  "toolCard.noResultYet": "No result yet",
+  "confirmation.title": "An agent asks for your confirmation",
+  "confirmation.tool": "Tool: {tool}",
+  "confirmation.delete_worktree": "{requester} wants to delete the worktree “{target}”.",
+  "confirmation.delete_session": "{requester} wants to delete the session “{target}”.",
+  "confirmation.stop_session": "{requester} wants to stop the session “{target}”.",
+  "confirmation.interrupt_session": "{requester} wants to interrupt the session “{target}”.",
+  "confirmation.send_input": "{requester} wants to type into the session “{target}”.",
+  "confirmation.loss": "Unsaved files: {files}. Unpushed commits: {commits}.",
+  "confirmation.self": "This ends the session that asked.",
+  "confirmation.allow": "Confirm",
+  "confirmation.deny": "Deny",
+  "confirmation.failed": "The answer was not delivered. The request may have expired."
 }

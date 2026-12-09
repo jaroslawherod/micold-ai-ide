@@ -338,6 +338,21 @@ export type ClientRequest1 =
     }
   | {
       /**
+       * Perform the operation (`true`) or refuse it.
+       */
+      allow: boolean;
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
+       * The prompt's id, from `confirmations`.
+       */
+      prompt: number;
+      type: "answer_confirmation";
+    }
+  | {
+      /**
        * The daemon's id.
        */
       daemon: string;
@@ -1900,6 +1915,13 @@ export type ServerMessage1 =
     }
   | {
       /**
+       * The pending confirmations, oldest first per daemon.
+       */
+      items: PendingConfirmation[];
+      type: "confirmations";
+    }
+  | {
+      /**
        * The location.
        */
       location: string;
@@ -2182,6 +2204,11 @@ export type StartupRunReasonKind = "exit" | "signal" | "timeout" | "spawn" | "fi
  * Where a project's setup run is (#2061 M6a2).
  */
 export type SetupRunState = "running" | "succeeded" | "failed" | "stopped" | "interrupted";
+/**
+ * The destructive operation an agent asked the user to confirm (#2284).
+ */
+export type ConfirmationOperation =
+  "delete_worktree" | "delete_session" | "stop_session" | "interrupt_session" | "send_input";
 /**
  * A typed error (data-model.md *ErrorCode*).
  */
@@ -3569,4 +3596,45 @@ export interface SetupRunView {
    * Where it is.
    */
   state: SetupRunState;
+}
+/**
+ * An agent's request waiting for the user's answer (#2284).
+ */
+export interface PendingConfirmation {
+  /**
+   * The daemon the agent runs on.
+   */
+  daemon: string;
+  /**
+   * Milliseconds left of the daemon's wait when this list was sent.
+   */
+  expires_in_ms: number;
+  /**
+   * The prompt's id, echoed by `answer_confirmation`.
+   */
+  id: number;
+  /**
+   * What the agent asks to do.
+   */
+  operation: ConfirmationOperation;
+  /**
+   * The asking session's label.
+   */
+  requester: string;
+  /**
+   * The requester is among the sessions the operation ends.
+   */
+  self_targeted: boolean;
+  /**
+   * The worktree's display name, or the session's label.
+   */
+  target: string;
+  /**
+   * For a worktree delete: commits on no remote-tracking branch that would be lost.
+   */
+  unpushed_commits?: number | null;
+  /**
+   * For a worktree delete: changed and untracked files that would be lost.
+   */
+  unsaved_files?: number | null;
 }

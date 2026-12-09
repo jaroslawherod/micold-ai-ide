@@ -7,6 +7,7 @@ import {
   ApiError,
   type ApiErrorCode,
   type BranchRow,
+  type PendingConfirmation,
   type ChangeList,
   type PrChangeList,
   type PrFileDiff,
@@ -164,6 +165,8 @@ export class RealOrchestratorApi implements OrchestratorApi {
   private stateListeners = new Set<(s: ConnectionState) => void>();
   private batchListeners = new Set<{ since: number; cb: (changes: Change[]) => void }>();
   private snapshotListeners = new Set<(s: Snapshot) => void>();
+  private confirmationListeners = new Set<(items: PendingConfirmation[]) => void>();
+  private confirmations: PendingConfirmation[] = [];
   private waiters: { resolve(s: Snapshot): void; reject(e: ApiError): void }[] = [];
   private pending = new Map<number, Pending>();
   /** Open terminal streams by session id; one per session per socket. */
@@ -431,6 +434,23 @@ export class RealOrchestratorApi implements OrchestratorApi {
   async answerPermission(ref: TerminalRef, prompt: number, choice: PermissionChoice): Promise<void> {
     const reply = await this.request({ type: "answer_permission", daemon: ref.daemon, session: ref.session, prompt, choice });
     if (reply.type !== "ok") throw new ApiError("internal");
+  }
+
+  onConfirmations(cb: (items: PendingConfirmation[]) => void): Unsubscribe {
+    this.start();
+    this.confirmationListeners.add(cb);
+    if (this.confirmations.length) cb(this.confirmations);
+    return () => this.confirmationListeners.delete(cb);
+  }
+
+  async answerConfirmation(daemon: DaemonId, id: number, allow: boolean): Promise<void> {
+    const reply = await this.request({ type: "answer_confirmation", daemon, prompt: id, allow });
+    if (reply.type !== "ok") throw new ApiError("internal");
+  }
+
+  private setConfirmations(items: PendingConfirmation[]): void {
+    this.confirmations = items;
+    for (const cb of [...this.confirmationListeners]) cb(items);
   }
 
   async setPermissionMode(ref: TerminalRef, mode: PermissionMode): Promise<void> {
@@ -1069,6 +1089,21 @@ export class RealOrchestratorApi implements OrchestratorApi {
       case "setup_output":
         this.toSetup(message.location, { type: "output", run: message.run, firstLine: message.first_line, lines: message.lines, dropped: message.dropped });
         return;
+      case "confirmations":
+        this.setConfirmations(
+          message.items.map((c) => ({
+            daemon: daemonId(c.daemon),
+            id: c.id,
+            operation: c.operation,
+            target: c.target,
+            requester: c.requester,
+            expiresInMs: c.expires_in_ms,
+            selfTargeted: c.self_targeted,
+            ...(c.unsaved_files != null ? { unsavedFiles: c.unsaved_files } : {}),
+            ...(c.unpushed_commits != null ? { unpushedCommits: c.unpushed_commits } : {}),
+          })),
+        );
+        return;
       case "permission_requested":
         this.toTranscript(message.session, { type: "permission_requested", prompt: message.prompt });
         return;
@@ -1238,6 +1273,8 @@ export class RealOrchestratorApi implements OrchestratorApi {
 
   private setState(next: ConnectionState): void {
     this.state = next;
+    // The orchestrator sends the list again on the next socket; the old one is not current.
+    if (next.kind !== "connected" && this.confirmations.length) this.setConfirmations([]);
     for (const cb of this.stateListeners) cb(next);
   }
 }
