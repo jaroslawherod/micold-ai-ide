@@ -37,26 +37,27 @@
 - [ ] T011 [US1] Tests first, `crates/micold-daemon/tests/provision_daemon.rs` (host kind; new file wired in `every_test_file_is_wired.rs`): delivered `daemon.toml` passes `config check`; a viewer/operator refused by `authz::may_manage_enrollment`; `enroll_not_configured` refused before any delivery; `daemon_enrolled` refused; failed delivery leaves no usable token and reports `step` (FR-009); retry replaces both files; unused bound token revoked first (FR-011); audit entry fields (FR-008); files 0600 and owned by the daemon's user (FR-005); `invalid_placement` and `delivery_failed` reasons; the enrolls-from-delivered-files assertion lives in T012.
 - [ ] T012 [P] [US1] Tests first, `crates/micold-daemon/tests/startup_enroll.rs`: success removes the token file; identity present ignores it; refusal keeps the daemon running and shows the reason on its status; a transient failure keeps the file; a host daemon started from exactly the file and token T014 delivers reaches "enrolled" and holds a link (SC-001, host) (FR-013).
 - [ ] T013 [P] [US1] Prove the existing, caller-less `provision` host path still writes `ConfigDelivery` config and secrets at 0600 against its target double: tests in `crates/micold-core/src/provision/` (fix what they find), including ownership.
+- [ ] T017 [P] [US1] Extend `crates/micold-daemon/tests/enroll_secret_scan.rs` over logs, audit and client replies of provisioning (SC-003).
 - [ ] T014 [US1] `crates/micold-daemon/src/orchestrator/provision_api.rs`: handler, `Placement` trait, host adapter, delivery-attempt log; on error revoke the new token (FR-002, FR-009, FR-010, FR-011).
 - [ ] T015 [US1] Wire the route and checks in `crates/micold-daemon/src/orchestrator/{enroll_api,authz,ops,list}.rs`: Owner check, `enroll_not_configured`, `daemon_enrolled`, audit, enrollment state on `DaemonDetail` including token-only (pending) rows, pushed on the existing feed.
 - [ ] T016 [US1] `crates/micold-daemon/src/startup_enroll.rs` and its call in `main.rs`: in-process `enroll::enroll` from `enrollment_token_file` when no identity, remove the file after success only.
-- [ ] T017 [P] [US1] Extend `crates/micold-daemon/tests/enroll_secret_scan.rs` over logs, audit and client replies of provisioning (SC-003).
 - [ ] T018 [P] [US1] User guide: `docs/user-guide/orchestrator-ca.md` (provision action, token never shown, `invalid_placement`).
 
 - [ ] T040 [P] [US1] User guide: `docs/user-guide/daemon-configuration.md` (`enrollment_token_file`, removal after enroll, status of a refused enrollment).
 
 ## Phase 4: User Story 1, remaining placements (P1)
 
+- [ ] T043 [US1] Tests first in `crates/micold-daemon/tests/provision_daemon.rs`: a disallowed SSH target and a disallowed pod namespace each give `invalid_placement` before any token is minted (FR-007).
 - [ ] T019 [US1] Tests first: SSH adapter through the `SshHost` double (`ssh::provision` with `ConfigDelivery`, hash-based upload, 0600, owner) in `crates/micold-core/src/ssh/provision.rs` tests.
 - [ ] T020 [P] [US1] Tests first: container deliver-only function (copy config and token into a running container, no start, no install) against the `sandbox` fake (file owner is the container user), `crates/micold-core/src/sandbox/lifecycle.rs`.
 - [ ] T021 [P] [US1] Tests first: pod deliver-only function (ConfigMap plus token Secret with `defaultMode` 0600 applied to the Owner's existing namespace, `runAsUser`/`fsGroup` asserted; `kube::start` never called) against `kube::fake`, `crates/micold-core/src/kube/lifecycle.rs`.
-- [ ] T022 [P] [US1] Tests first: the token Secret is deleted on the first `Enrolled` of a pod daemon (kube fake) (FR-013, pod kind); best effort when the in-memory record is gone after a restart (research R2); the daemon tolerates a read-only token mount it cannot remove (T016).
+- [ ] T022 [US1] Tests first in `crates/micold-daemon/tests/provision_daemon.rs` (Secret deletion) and `crates/micold-daemon/tests/startup_enroll.rs` (read-only mount): the token Secret is deleted on the first `Enrolled` of a pod daemon (kube fake) (FR-013, pod kind); best effort when the in-memory record is gone after a restart (research R2); the daemon tolerates a read-only token mount it cannot remove (T016).
 - [ ] T023 [US1] Implement T020 and T021 in `sandbox/lifecycle.rs` and `kube/lifecycle.rs` (reuse `kube::manifest::{config_map,secret}`).
-- [ ] T024 [US1] SSH adapter and `invalid_placement` validation in `crates/micold-daemon/src/orchestrator/provision_api.rs`.
+- [ ] T024 [US1] SSH adapter and `invalid_placement` validation (SSH target) in `crates/micold-daemon/src/orchestrator/provision_api.rs`.
 - [ ] T041 [US1] Container adapter in `crates/micold-daemon/src/orchestrator/provision_api.rs` (after T020/T023).
-- [ ] T042 [US1] Pod adapter and the pod Secret deletion on first `Enrolled` in `crates/micold-daemon/src/orchestrator/provision_api.rs` (after T021/T022/T023).
+- [ ] T042 [US1] Pod adapter, namespace validation (`invalid_placement`) and the pod Secret deletion on first `Enrolled` in `crates/micold-daemon/src/orchestrator/provision_api.rs` (after T021/T022/T023).
 - [ ] T025 [US1] Extend `crates/micold-daemon/tests/provision_daemon.rs` to ssh, container and pod (SC-001 per kind, FR-009 per kind, retry per kind).
-- [ ] T026 [P] [US1] User guide: `docs/user-guide/kubernetes-daemons.md` (Secret mount, identity volume, Secret removal).
+- [ ] T026 [P] [US1] User guide: `docs/user-guide/kubernetes-daemons.md` (Secret delivery and Secret removal).
 
 ## Phase 5: User Story 2 - a session cannot read the key or token (P1)
 
@@ -67,10 +68,10 @@
 - [ ] T027 [US2] Re-check the T002/T003 spike outcome in research.md R3; if it was left to CI, confirm it ran green, else stop and escalate per T003's fallback.
 - [ ] T028 [US2] Tests first: `sandbox_real_*` probe that a session cannot read the key, token or their directory by path, environment, `/proc/<daemon>/{environ,fd,mem}`, a ptrace attach (same uid) or mounts in a container (the residual risk is recorded in plan.md if any is reachable, and escalated), plus a mutation check that loosening the restriction fails it (SC-002), in `sandbox_real_identity_hidden.rs`.
 - [ ] T029 [P] [US2] Tests first (default suite): render test of the pod spec `kube::manifest` produces (the documented layout for Owner-prepared pods; provisioning itself applies only ConfigMap and Secret), identity volume separate, token Secret read-only 0600, mounted for the daemon container only, in `crates/micold-core/src/kube/manifest.rs` tests.
-- [ ] T030 [P] [US2] Tests first: a daemon with an orchestrator identity or token file refuses session start where Landlock is unavailable; a daemon with neither is unchanged (`crates/micold-daemon/tests/`, supervisor test).
+- [ ] T030 [P] [US2] Tests first: a daemon with an orchestrator identity or token file refuses session start where Landlock is unavailable; a daemon with neither is unchanged (`crates/micold-daemon/tests/session_identity_guard.rs`, wired in `every_test_file_is_wired.rs`).
 - [ ] T031 [US2] Apply `identity_guard::restrict_identity_dir` in the `pre_exec` of `spawn_ai_cli`, `spawn_shell` and `spawn` in `crates/micold-daemon/src/supervisor.rs`, with the scoped refusal.
 - [ ] T032 [US2] Pod manifest (the layout the user guide documents for prepared pods): separate identity volume and token Secret mount in `crates/micold-core/src/kube/manifest.rs`.
-- [ ] T033 [P] [US2] User guide: `docs/user-guide/sandboxed-daemon.md` (what sessions cannot read, refusal where Landlock is unavailable).
+- [ ] T033 [P] [US2] User guide: `docs/user-guide/kubernetes-daemons.md` (identity-volume layout for prepared pods) and `docs/user-guide/sandboxed-daemon.md` (what sessions cannot read, refusal where Landlock is unavailable).
 
 ## Phase 6: User Story 3 - enrollment state in Settings → Daemons (P2)
 
@@ -82,7 +83,7 @@
 - [ ] T035 [P] [US3] Tests first (Vitest): `ProvisionDaemon` form per kind, validation, keyboard path (`apps/client/src/features/settings/ProvisionDaemon.test.tsx`).
 - [ ] T036 [US3] State text and rows in `apps/client/src/features/settings/DaemonConnections.tsx`, reusing the status-badge and button primitives of `EnrollmentTokens.tsx`.
 - [ ] T037 [US3] `apps/client/src/features/settings/ProvisionDaemon.tsx` (kind, SSH target, container, cluster, namespace), shared form primitives, wired into Settings → Daemons and the mock client.
-- [ ] T038 [P] [US3] Playwright screenshots for the states via `mise run client-e2e` (three browsers, keyboard-only path).
+- [ ] T038 [P] [US3] Playwright spec `apps/client/e2e/provision-daemon.spec.ts` (state screenshots) via `mise run client-e2e` (three browsers, keyboard-only path).
 - [ ] T039 [P] [US3] User guide: `docs/user-guide/orchestrator-ca.md` section for the provisioning form and the state texts.
 
 ## Dependencies and order
@@ -101,7 +102,7 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 
 - **Tasks**: T001–T011, T013–T015, T017, T018
 - **Deliverable**: an Owner's `provision_daemon` request for a host placement mints a bound token (revoking an unused one), delivers a valid `daemon.toml` and a 0600 token file, writes the audit entry and shows the pending state in the daemon list; the `landlock` licence check and the Landlock spike result are recorded.
-- **Satisfies**: US1 acceptance scenarios 1 (delivery half), 3, 4, 5; FR-001, FR-002, FR-003, FR-005, FR-007, FR-008, FR-009, FR-010 (host), FR-011
+- **Satisfies**: US1 acceptance scenarios 1 (delivery half), 3, 4, 5; US2 acceptance scenario 3 (host); FR-001, FR-002, FR-003, FR-005, FR-007 (host), FR-008, FR-009, FR-010 (host), FR-011
 - **Verify**: `scripts/build-lock.sh cargo test -p micold-daemon --test provision_daemon --test enroll_secret_scan` and `scripts/build-lock.sh cargo test -p micold-core provisioning`
 - **Depends on**: —
 - **Tier**: full
@@ -117,9 +118,9 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 
 ### M3 — Provision SSH, container and pod daemons
 
-- **Tasks**: T019–T026, T041, T042
+- **Tasks**: T019–T026, T041–T043
 - **Deliverable**: the same action delivers through SSH copy, container file copy, and ConfigMap plus Secret, and a pod's spent token Secret is deleted on first enrollment.
-- **Satisfies**: US1 acceptance scenario 2; SC-001; FR-009, FR-010, FR-013 (pod)
+- **Satisfies**: US1 acceptance scenario 2; US2 acceptance scenario 3 (SSH); SC-001; FR-007 (ssh, pod); FR-009, FR-010, FR-013 (pod)
 - **Verify**: `scripts/build-lock.sh cargo test -p micold-daemon --test provision_daemon` (four kinds) and `scripts/build-lock.sh cargo test -p micold-core kube::`
 - **Depends on**: M2
 - **Tier**: full
@@ -128,7 +129,7 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 
 - **Tasks**: T027–T033
 - **Deliverable**: in container and pod daemons a session's read of the identity directory fails by path, environment, `/proc` and mounts; session start is refused where Landlock is unavailable for daemons with an identity or token file.
-- **Satisfies**: US2 acceptance scenarios 1–3; FR-004; SC-002
+- **Satisfies**: US2 acceptance scenarios 1–2; FR-004; SC-002
 - **Verify**: `mise run test-sandbox` (sandbox_real_identity_hidden) and `scripts/build-lock.sh cargo test -p micold-core kube::manifest`
 - **Depends on**: M1
 - **Tier**: full
