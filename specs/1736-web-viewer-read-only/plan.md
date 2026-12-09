@@ -41,7 +41,7 @@ Jest (protocol and client projects), Playwright stack config (`apps/client/playw
 **Project Type**: Rust orchestrator + web client monorepo.
 
 **Performance Goals**: role change visible in an open view within 5 s (SC-004): worst case 1 s
-revalidation tick plus delivery.
+revalidation tick plus delivery on the event path; about 2 s on the tick path (`SNAPSHOT_TTL` plus the tick, R7).
 
 **Constraints**: fail closed (FR-002); controls absent from the DOM, not styled away; no change for
 owner/operator (FR-005, SC-003); generated API types only (Principle V).
@@ -55,7 +55,7 @@ sites, 1 settings page gate, 1 new ws test file, 1 new Playwright spec.
 
 | Principle | Status | How |
 |---|---|---|
-| I. Test-First | PASS | Every rule has a failing test first: `classify` table and `authz::may_change` (unit), `ws_viewer.rs` (integration), `caller.test.ts`, `readOnly.test.tsx`, `viewer.spec.ts` (R6). UI call sites carry no logic beyond `WhenMayChange`, which is tested. |
+| I. Test-First | PASS | Every rule has a failing test first: `classify` table and `authz::may_change` (unit), `ws_viewer.rs` (integration), `caller.test.ts`, the two `readOnly.test.tsx`, `viewer.spec.ts` (R6); each milestone adds its part of `viewer.spec.ts` (real path) first. UI call sites carry no logic beyond `WhenMayChange`, which is tested. |
 | II. Multi-Session | PASS | The role is per connection, not per session; no session state added. Each tab follows its own socket's role (spec *Edge Cases*). |
 | III. Worktree Integration | PASS | No VCS or worktree behaviour changes; `create_worktree` is only refused for viewers. |
 | IV. Local-First | PASS | No remote service: role push is on the existing socket; local mode signs in with the local link as owner, so local behaviour is unchanged. |
@@ -119,7 +119,7 @@ apps/client/src/
 │   features/shell/useShellDrawer.tsx, features/navigation/shortcuts.ts
 ├── features/changes/ChangesView.tsx
 └── features/settings/SettingsPage.tsx
-apps/client/tests/readOnly.test.tsx    # new
+apps/client/tests/transcript/readOnly.test.tsx, apps/client/tests/sidebar/readOnly.test.tsx   # new
 apps/client/e2e/stack/
 ├── fixtures.ts          # invite(), asIdentity() moved here from signin.spec.ts; new setRole()
 └── viewer.spec.ts       # new
@@ -132,9 +132,15 @@ components), one new ws test file, one new Playwright spec.
 ## Suggested milestones (for the tasks unit)
 
 1. **Server refusal and role push**: `classify`, `authz`, `ws.rs`, `ServerBody`, regenerated types,
-   `ws_viewer.rs`. Ships the security property alone; the client ignores `role_changed` safely.
-2. **Client read-only**: `caller`, mock, hook, shared components, call sites, Jest tests.
-3. **Browser test and docs**: fixtures move, `viewer.spec.ts`, user guide.
+   `ws_viewer.rs`, fixtures move and the first `viewer.spec.ts` test (a viewer's prompt is refused).
+   Ships the security property alone; the client ignores `role_changed` safely.
+2. **Client session view read only**: `caller`, mock, hook, shared components, session-view call
+   sites, Jest tests, `viewer.spec.ts` for the session view and the live role change.
+3. **Client app-wide entry points**: sidebar, new session, review, settings, shortcut, their Jest
+   and `viewer.spec.ts` tests.
+
+Each milestone carries its own end-to-end test (Constitution I), so US3's browser test is built up
+across the three, not in a milestone of its own.
 
 ## Complexity Tracking
 

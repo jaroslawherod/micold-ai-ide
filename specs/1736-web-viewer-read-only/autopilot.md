@@ -23,12 +23,11 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T013 | full | Server refuses viewer writes, pushes auth_ok/role_changed | - | pending |
-| M2 | T014–T021 | full | Viewer's session view read only, role change live | - | pending |
-| M3 | T022–T027 | light | No app-wide changing entry point for a viewer | - | pending |
-| M4 | T028–T029 | light | viewer.spec.ts on the e2e stack | - | pending |
+| M1 | T001–T015 | full | Server refuses viewer writes, pushes auth_ok/role_changed; first viewer.spec.ts | - | pending |
+| M2 | T016–T024 | full | Viewer's session view read only, role change live | - | pending |
+| M3 | T025–T031 | light | No app-wide changing entry point for a viewer | - | pending |
 
-US1 (14 tasks) split along its scenarios: M2 session view (scenarios 1-5), M3 remaining FR-004 entry points. T030 (quickstart results, no code) left to the close unit. M4 is test-only: `docs-not-needed`.
+US1 (16 tasks) split along its scenarios: M2 session view (scenarios 1-5), M3 remaining FR-004 entry points. US3 (browser test) has no milestone of its own: per Constitution I each milestone carries its part of `viewer.spec.ts` (analyze C1); plan *Suggested milestones*, *Constitution Check* and research R6 updated to match. T032 (quickstart results, no code) left to the close unit.
 
 ## Decisions
 
@@ -37,6 +36,7 @@ US1 (14 tasks) split along its scenarios: M2 session view (scenarios 1-5), M3 re
 | D1 | spec | Viewer may watch terminal/setup? | No, refused; follow-up | agent-resolved | spec.md Assumptions |
 | D2 | plan | How does a role change reach the client (SC-004)? | Typed `auth_ok` + new unsolicited `role_changed`, sent from `revalidate` (1 s tick, AuthEvent, per request) | agent-resolved | research.md R2 |
 | D3 | plan | Viewer settings page | Whole Settings page replaced by read-only notice for viewers | agent-resolved | research.md R5 |
+| D4 | tasks | Milestone without an e2e test (US3 last)? | No: viewer.spec.ts grows in each of M1-M3 (Constitution I); 3 milestones | agent-resolved | constitution I, speckit-analyze C1 |
 
 ## Review rounds
 
@@ -54,6 +54,10 @@ US1 (14 tasks) split along its scenarios: M2 session view (scenarios 1-5), M3 re
 
 | Milestone | Review | Finding | Why declined |
 |---|---|---|---|
+| tasks | analyze | I4 contract mislabels settings writes | `update_settings`, `set_jira_token`, `set_github_token(s)`, `set_label_mapping` are `Write` in classify.rs:167-171; owner-only kinds are `SettingsWrite` and the contract says they are unchanged |
+| tasks | analyze | A1 interrupt/model in FR-004 vacuous | R5 records the client has no such control; SC-001 asserts their absence, which still holds if one is added later |
+| tasks | analyze | U2 whole Settings page replaced loses preferences | Decision D3 (plan review): nearly every section writes; per-form gating is a follow-up |
+| tasks | analyze | U5/U6 old client spurious writes, stale-UI error surface | M1 e2e (T011) covers the stale UI's refusal on the existing error surface |
 
 ## Handover
 
