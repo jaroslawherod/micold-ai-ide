@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-nt4ivh
 - **Started**: 2026-12-09
 - **Phase**: implement (M1)
-- **Next step**: M1 review A round 3 (prompt /tmp/scratch-2309/m1-review-a-r3-prompt.txt, snapshot in m1-r3-snap); when clean: merge origin/main, full gate, push, write m1-pr-title.txt and m1-pr-body.md, return DONE with PR: to open
+- **Next step**: open the M1 PR (title/body in /tmp/scratch-2309/m1-pr-*), wait for CI (pod_recovery kind e2e first runs there), merge
 
 ## Pull requests
 
