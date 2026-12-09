@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/1951_triage-local-mode
 - **Started**: 2026-12-07
 - **Phase**: tasks
-- **Next step**: design PR #2285 open; after its merge, milestone M1. Checklists all ticked; specs-only gate passed at 2e9f03e0c.
+- **Next step**: design PR #2285 open; after its merge, milestone M1. Checklists all ticked; specs-only gate passed at 2e9f03e0c. Rebased on main 2026-12-09: only conflict `.specify/feature.json` (feature pointer), resolved to main's value so the PR is specs-only; no spec artifact changed, tasks-review verdict carries; specs-only gate passed again.
 
 ## Pull requests
 
