@@ -404,7 +404,7 @@ pub(crate) fn audit_rows(data: &Path) -> Vec<micold_core::orchestrator::AuditEnt
     .unwrap()
 }
 
-fn walk(dir: &Path) -> Vec<std::path::PathBuf> {
+pub(crate) fn walk(dir: &Path) -> Vec<std::path::PathBuf> {
     let mut out = Vec::new();
     for entry in std::fs::read_dir(dir).unwrap().flatten() {
         let path = entry.path();

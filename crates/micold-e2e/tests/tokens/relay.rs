@@ -61,7 +61,7 @@ pub(crate) fn binding_files(cluster: &Cluster) -> Vec<String> {
 }
 
 /// The environments of the AI CLIs in the daemon's container, one `NAME=value` per line.
-fn session_environments(cluster: &Cluster) -> String {
+pub(crate) fn session_environments(cluster: &Cluster) -> String {
     let script = format!("{EACH_SESSION_CLI}tr '\\0' '\\n' <$p/environ; fi; done");
     in_daemon(cluster, &script)
 }
@@ -80,14 +80,14 @@ fn process_survey(cluster: &Cluster) -> String {
 }
 
 /// Everything the daemon's processes were started with and hold in their environment.
-fn every_process(cluster: &Cluster) -> String {
+pub(crate) fn every_process(cluster: &Cluster) -> String {
     in_daemon(
         cluster,
         "for p in /proc/[0-9]*; do cat $p/cmdline $p/environ 2>/dev/null | tr '\\0' '\\n'; done",
     )
 }
 
-fn default_location(api: &Api, project: &str) -> String {
+pub(crate) fn default_location(api: &Api, project: &str) -> String {
     api.until(
         "the project's default location",
         Duration::from_secs(60),
@@ -103,7 +103,7 @@ fn default_location(api: &Api, project: &str) -> String {
     )
 }
 
-fn start_session(ws: &mut Ws, daemon: &str, project: &str, location: &str) -> String {
+pub(crate) fn start_session(ws: &mut Ws, daemon: &str, project: &str, location: &str) -> String {
     let created = ok(
         ws.ask(
             json!({"type":"create_session","daemon":daemon,"project":project,

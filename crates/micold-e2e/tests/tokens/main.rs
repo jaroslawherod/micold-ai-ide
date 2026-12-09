@@ -17,6 +17,7 @@ mod git_author;
 mod mcp_structured;
 mod migration;
 mod pairs;
+mod project_mcp;
 mod project_prompt;
 mod registry_sync;
 mod relay;
