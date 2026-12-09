@@ -44,6 +44,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Spec | 2 | fix diff | b7a7f81b6677452b108c125e0d2a6a1a48823227 | same | CLEAN (2 MINOR fixed, prose only) |
 | plan | 2 | diff | c36d8e74a554aebe28dd9cef4c88ab6f27042986 | 2f7e3dddff30b99a92ef3672c588f49699758b3e:ac9268090212710c1a20ab71a9c5553ba608edc2 | CLEAN |
 | tasks | 2 | design | a9990d993de968599d4180b589e06ff4294de859 | 0ecd89b2197ecd5bef8456ab1bc08e811e41331c:5c7cfe5137c21d903bd129b533f9a6153575b684 | MINOR-ONLY (R1 2 MAJOR fixed; R2 1 MAJOR+2 MINOR fixed, author-checked) |
+| tasks | 2 | design | 802dad8e116640ca46ad6ea6a00a3c29c6bcbec9 | 8c41f9d071d1b8c22c4a5161d198c89f7c118ddd:802dad8e116640ca46ad6ea6a00a3c29c6bcbec9 | MINOR-ONLY (rebased onto main, spec files checked against #2277 changes: no conflict) |
 
 ## Declined review findings
 
