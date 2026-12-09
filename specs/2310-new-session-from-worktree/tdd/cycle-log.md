@@ -48,3 +48,5 @@ preselection, no-worktree message, link) and NewSessionHost tests were added wit
 dialog rule tests are the recorded exception to red-first. The T022 behaviours not shown red: arrow keys through the rows, Enter in the search box calling `onSubmit` (the dialog's Next guard ignores it for a pinned pick), the link hidden without the prop, and the pinned row; all four are new in M2 (M1's Picker has none of them).
 
 Round 1 review fixes (A-F1, F3 to F9, B) each came with a jest case written in the same change, not shown red separately: the accessible name's project, Recent stable under a query, Start disabled for an unusable worktree, Down from a non-matching pick, the link's project fallback and label, status colour, and `reveal` scrolling only the list.
+
+Round 2 minors (no-usable text chosen by the link, reveal limited to overflow auto/scroll ancestors) each came with a jest case written in the same change; jest tests/session and tests/components 329 passed, e2e new-session-picker, dialogs, worktree-session, phone 35 passed.

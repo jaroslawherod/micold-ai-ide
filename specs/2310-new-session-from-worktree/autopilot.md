@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2310
 - **Worktree branch**: claude/project-thread-bn8a5w
 - **Started**: 2026-12-09
-- **Phase**: milestone M2 review round 1 fixed locally, round 2 (A and B, Sonnet) pending
-- **Next step**: run round 2 of reviews A and B (Sonnet) from /tmp/scratch-2310/m2-*-r2-prompt.md, then push m2-2310 (stacked on M1 PR #2321) and open the M2 PR with /tmp/scratch-2310/m2-pr-body.md
+- **Phase**: milestone M2 reviews clean, ready to push
+- **Next step**: push m2-2310 and open the M2 PR with /tmp/scratch-2310/m2-pr-body.md; orchestrator waits on CI
 
 ## Pull requests
 
@@ -26,7 +26,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Plan 2310 | 2 milestones | plan | plan.md, research.md, data-model.md, quickstart.md, contracts/ | none (ships in design PR) | reviewed (round 2 CLEAN) |
 | Tasks 2310 | T001-T031 | tasks | tasks.md | none (ships in design PR) | written, round 1 CHANGES fixed, round 2 pending (Sonnet) |
 | M1 | T001–T020 | full | Row action and Details step (US1, US2) | - | implemented locally (branch m1-2310), reviews A and B round 2 done |
-| M2 | T021–T031 | full | Redesigned worktree picker (US3) | - | implemented locally (branch m2-2310), round 1 fixed, round 2 pending |
+| M2 | T021–T031 | full | Redesigned worktree picker (US3) | - | implemented locally (branch m2-2310), reviews A and B round 2 CLEAN |
 
 ## Decisions
 
@@ -51,6 +51,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M1 diff (B, conformance, sonnet) | 2 | M1 | e07af5a2cbe116593ae0ef0e799fb4cfaf1f3672 | 9536de84b37e495f761d90b7cb0a211d56cc67c8:deb2ca7da09489a6cd129d69c8bfdd6924d28c9a | CHANGES: F1 (drift-M1 records four files, fixed, prose only; OverflowMenu refactor kept for the duplication rule), F2 (useMenuOverlay.test.tsx), F3 (cycle-log reconciled) fixed; no round 3 (MAJOR fix prose only) |
 | M2 diff (A, code-review high) | 1 | M2 | 32816c78b0971866cb450571203da3de676c4e06 | 3dab0805832968605b185418934ae1c91aedaee2:32816c78b0971866cb450571203da3de676c4e06 | CHANGES: F1 (project in row name and Recent row), F3, F4, F5, F6, F7, F8 (Recent fallback, link names project), F9 fixed; F2 declined |
 | M2 diff (B, conformance, sonnet) | 1 | M2 | 32816c78b0971866cb450571203da3de676c4e06 | 3dab0805832968605b185418934ae1c91aedaee2:32816c78b0971866cb450571203da3de676c4e06 | CHANGES: F1 (drift-M2.md written), F2 (red exception names behaviours), F3 (dialogs.spec comment), F4 (drift records keys) fixed |
+| M2 diff (A, code-review high) | 2 | M2 | 138f55fca02c5b9ffaa47c921ada81ac5e8b432e | 32816c78b0971866cb450571203da3de676c4e06:138f55fca02c5b9ffaa47c921ada81ac5e8b432e | CLEAN (2 minors fixed after: no-usable text by link, reveal skips non-scrolling and page ancestors) |
+| M2 diff (B, conformance, sonnet) | 2 | M2 | 138f55fca02c5b9ffaa47c921ada81ac5e8b432e | 32816c78b0971866cb450571203da3de676c4e06:138f55fca02c5b9ffaa47c921ada81ac5e8b432e | CLEAN (2 minors fixed after: no-usable text by link, reveal skips non-scrolling and page ancestors) |
 
 ## Declined review findings
 
