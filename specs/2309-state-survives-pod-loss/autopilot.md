@@ -38,7 +38,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | --- | --- | --- | --- | --- | --- |
 | Review spec 2309 | 1 | spec.md | d8fb210a18b181019e0e3badc739cbfb2abdcf46 | 2696ca9c2886222b1c4bb01999ef12e74b348f9f:d8fb210a18b181019e0e3badc739cbfb2abdcf46 | CHANGES (F1-F4 MAJOR, F5-F7 MINOR; all fixed in 5fdf32da) |
 | Review spec 2309 | 2 | spec.md fix diff | 5fdf32da078414f33d38c61740116be056406a8f | dd36bb7583f484e3f8d797d1c24e646ab1fe3cbd:5fdf32da078414f33d38c61740116be056406a8f CHANGES (F1 MAJOR, F2-F4 MINOR; all fixed in the round-3 commit) |
-| Review spec 2309 | 3 | spec.md fix diff | fcc068228c8ce59d36f0af3707bed4329da428c2 | 15f568fdbfe213cc7335061dc7412fb43ef302e7:fcc068228c8ce59d36f0af3707bed4329da428c2 | pending (prompt /tmp/scratch-2309/spec-review-r3-prompt.txt) |
+| Review spec 2309 | 3 | spec.md fix diff | 5b5f4acabe51d771d85d2ab8becff2b203abeb25 | 458133e635b223e1a010bf041a71d0bb4f7c8fce:5b5f4acabe51d771d85d2ab8becff2b203abeb25 | pending (prompt /tmp/scratch-2309/spec-review-r3-prompt.txt) |
 
 ## Declined review findings
 
