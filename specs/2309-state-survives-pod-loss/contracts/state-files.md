@@ -41,5 +41,6 @@ reads.
 ## Lock file
 
 `<data_dir>/orchestrator.lock`, `<data_dir>/daemon.lock`: created if missing (mode 0600), exclusive
-`File::lock`. Wait for it up to the start timeout (`MICOLD_DATA_LOCK_WAIT`, seconds, default 90, above
-the chart's 30 second grace period), then exit non-zero naming the file.
+`File::lock`. `/healthz` is served before the lock is taken and `/readyz` stays false until it and
+(Postgres mode) `pg_advisory_lock` are held and state is loaded; the wait has no timeout of its own,
+it logs every 10 s naming the file. See research D3.

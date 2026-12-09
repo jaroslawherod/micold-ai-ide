@@ -31,7 +31,8 @@ Primary key `(tenant_id, daemon_id, task_id)`. Written on `begin`, `running`, `e
 
 `tenant_id`, `daemon_id`, `task_id`, `token_id`, `token_name`, `upstreams` (text, JSON array of
 credential names). Primary key `(tenant_id, daemon_id, task_id)`. Written by `Handovers::record` and the
-upstream recording; deleted by `forget_task` and `forget_daemon`. Clone hand-overs are not stored.
+upstream recording; deleted by `forget_task` (task end) and `forget_daemon`. Not deleted when the
+daemon restarts: Restart re-uses the note. Clone hand-overs are not stored.
 
 State of a row: `pending -> running -> interrupted -> (restart: pending -> running)`; `end` deletes
 from any state. Unchanged from `task_book.rs`; only its home changes.
@@ -45,7 +46,7 @@ same directory).
 |---|---|
 | `schema_version` | 1 |
 | `project` | the project's path on the daemon |
-| `session` | `micold_core::store::StoredSession`: `id`, `worktree_dir` (absent for Default), label (`title` or derived `label`), `provider`, `kind`, `permission_mode`, `auto_unavailable`, `model`, `effort`, `main`, `unread`, `conversation`, plus its other existing defaulted fields |
+| `session` | `micold_core::store::StoredSession` (made public in M2, with its conversion): `id`, `worktree_dir` (absent for Default), label (`title` or derived `label`), `provider`, `kind`, `permission_mode`, `auto_unavailable`, `model`, `effort`, `main`, `unread`, `conversation`, plus its other existing defaulted fields |
 
 Transient fields (lifecycle, activity, shells, hook activity) are not stored. Lifecycle:
 created with the session or on any change of a stored field (via `Catalog::persist` /
@@ -55,7 +56,8 @@ at start and at relist before discovery. Unreadable file: moved to `<name>.bad`,
 ## Lock files
 
 `<data_dir>/orchestrator.lock` (M1) and `<data_dir>/daemon.lock` (M2, orchestrated daemon only):
-empty, exclusive `flock` held for the process lifetime. Not state.
+empty, exclusive `flock` held for the process lifetime. Not state. In Postgres mode the process also
+holds `pg_advisory_lock` on a dedicated connection.
 
 ## State inventory
 
