@@ -11,9 +11,10 @@ pub enum Access {
     Read,
     /// Changes something: drives a session (#2061); `authz::may_drive` guards it.
     Write,
-    /// Follows a session without changing it: opens or closes its transcript stream, closes the
-    /// caller's own terminal or setup stream, reports the caller's own view (#1736 FR-006). A
-    /// viewer may; `authz::may_drive` still guards the daemon.
+    /// Follows a session without changing its content: opens or closes its transcript stream,
+    /// closes the caller's own terminal or setup stream, reports the caller's own view, which marks
+    /// the session read as any focused window does (#1736 FR-006). A viewer may;
+    /// `authz::may_drive` still guards the daemon.
     Follow,
     /// Changes the orchestrator's own settings, such as its GitHub tokens (#2126, FR-004), or is
     /// Owner only for another reason, as every enrollment request is (#1729 FR-019, even the
@@ -145,7 +146,8 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::GetLabelMapping { .. }
         | RequestBody::GetProjectSetup { .. } => Access::Read,
         // What a viewer may do beyond reading (#1736 FR-006): follow a transcript, close its own
-        // streams, report its own view. None of them changes a session.
+        // streams, report its own view. None of them changes a session's content; a reported view
+        // does mark the session read, as any focused window does (a follow-up of #1736).
         RequestBody::OpenTranscript { .. }
         | RequestBody::CloseTranscript { .. }
         | RequestBody::CloseTerminal { .. }

@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1736
 - **Worktree branch**: feat/1736_triage-web-live-transcript
 - **Started**: 2026-12-08
-- **Phase**: milestone M1 (implement)
-- **Next step**: M1 green run, fmt, T011 e2e, tick T001–T015, then verify (see Handover)
+- **Phase**: milestone M1 (verify)
+- **Next step**: M1 verify: scoped gate, review B, full gate, PR
 
 ## Pull requests
 
@@ -52,6 +52,7 @@ US1 (16 tasks) split along its scenarios: M2 session view (scenarios 1-5), M3 re
 | Tasks | 1 | design | b0c1f0b81962b054e412386624074430e57dd735 | 0657dbb44f88ecf1505759a19785117e32514ae9:81712b0a572ae905a3a73162204d67297cff54ce | MINOR-ONLY 3 MINOR (T028 handler file, M3 tier to full, T029 review components), fixed prose only |
 | Plan | 4 | design | 2e757681a7bcc01219953150b414632c17767848 | af504127b2f127937ac981900bed08850c8dc7ba:2e757681a7bcc01219953150b414632c17767848 | MINOR-ONLY 1 MINOR (plan M1 omits user guide), declined; fix diff since d1caa743 |
 | Review A M1 (code-review high) | 1 | origin/main...HEAD | 2263e3f5a | - (WIP head, no snapshot taken) | CHANGES: 3 important (api types not generated: fixed by T006; report_view Follow: declined; demoted terminal streams: declined), 3 nits (fmt fixed, refuse_drive doc fixed, forbidden text declined) |
+| Review A M1 (code-review high) | 2 | origin/main...HEAD | 1305cd1bc | b42ab46871e5a3df0cebe6b64a2124e5ea397097:1305cd1bc3c14a723af2ca10f44ca948207312da | CHANGES only by the declined report_view finding (spec FR-006); its misleading comment and guide wording fixed prose only; 4 nits: guide operator/projects fixed prose only, terminal streams and forbidden text declined (round 1), setRole unused declined (T010 adds it for M2) |
 
 ## Declined review findings
 

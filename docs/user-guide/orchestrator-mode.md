@@ -232,9 +232,10 @@ What each role may do:
 
 - **Owner**: everything, including the orchestrator's settings, its users and enrollment.
 - **Operator**: drives sessions on every daemon it can see: start, prompt, answer permissions,
-  rename and end sessions, terminals, worktrees, projects, reviews and setup runs.
-- **Viewer**: reads. A viewer lists daemons and sessions, reads and follows transcripts, and its own
-  view is remembered, but the orchestrator refuses every request that changes something with
+  rename and end sessions, terminals, worktrees, adding and forgetting projects, reviews and setup
+  runs. Changing the orchestrator's project registry stays with the owner.
+- **Viewer**: reads. A viewer lists daemons and sessions, reads and follows transcripts (a session
+  a viewer has open counts as read, as it does for anyone), but the orchestrator refuses every request that changes something with
   `error {code: "forbidden"}` ("a viewer may not change sessions") before it runs: prompts,
   permission answers, effort and mode changes, starting, renaming or ending a session, terminals,
   setup runs, startup scripts, worktrees, projects, reviews and daemon actions. Watching a terminal
