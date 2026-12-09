@@ -18,13 +18,13 @@ finds this file by its **Worktree branch** line. Keep it true.
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
 | #2293 | Design | merged | f1439b894644badddebf8946292d7603f596dca0 |
-| #… | M1 | open | … |
+| #2323 | M1 | open | … |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T008 | full | Signed orchestrator and web images; appVersion follows release | #… | in review |
+| M1 | T001–T008 | full | Signed orchestrator and web images; appVersion follows release | #2323 | in review |
 | M2 | T009–T020 | full | Link listener, secret files, CA seed, Services, checksum | #… | pending |
 | M3 | T021–T029 | full | HTTPRoute, Ingress, TLSRoute, Certificates | #… | pending |
 | M4 | T030–T037 | full | NetworkPolicy, ServiceMonitor, CloudNativePG | #… | pending |
