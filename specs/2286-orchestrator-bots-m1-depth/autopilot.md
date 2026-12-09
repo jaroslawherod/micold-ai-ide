@@ -62,3 +62,6 @@ None.
 
 - `.orchestrator/` (the M0 bot ledger, untracked, not this run's) made the worktree dirty, so
   `branch-start.sh` refused; the rebase onto origin/main was run by hand instead.
+- `mise run test-scripts` fails on case "a row outside the section does not count" of
+  `scripts/tests/check-criteria-observables.test.sh` (want exit 1, got 0). The branch changes no
+  script; the failure comes from origin/main as of 2026-12-09.
