@@ -56,8 +56,8 @@ nothing in the data directory deleted.
 
 | Principle | Status | How |
 |---|---|---|
-| I. Test-first | Pass | Every change has a failing test first: chart render asserts (count, resources, demo on seed-0, schema refusal), stub-script asserts (default/explicit/refused count, data dirs, helm argv, sign-in lines), doctor stub with two daemons, session-probe stub with `local-1` listed before `local-0`. The live-script edit is itself a test, run in CI's `local-stack-kind` job. |
-| II. Multi-session | Pass | Each daemon has its own catalog, `HOME`, `/tmp` and data directory (R1); demo session ids stay unique (R5). Concurrent sessions on two daemons are a quickstart check. |
+| I. Test-first | Pass | Every change has a failing test first: chart render asserts (count, resources, demo on seed-0, schema refusal), stub-script asserts (default/explicit/refused count, data dirs, helm argv, sign-in lines), doctor stub with two daemons, session-probe stub with `local-1` listed before `local-0`. End to end, per milestone, CI's `local-stack-kind` job (`scripts/local-stack-kind-live.sh`): M1 two daemons registered and online across restarts, M2 the running daemons' resources, M3 a 3-daemon run, M4 one sign-in line per daemon. |
+| II. Multi-session | Pass | Each daemon has its own catalog, `HOME`, `/tmp` and data directory (R1); demo session ids stay unique (R5). Isolation between daemon sidecars is existing behaviour this feature does not change (the `tokens` suite already runs three); concurrent sessions on two daemons are a quickstart check. |
 | III. Worktrees | Pass | Worktrees stay in each daemon's own data directory; no change to worktree handling. |
 | IV. Local-first | Pass | Local dev stack only; data stays in the user's host directory; nothing leaves the machine. |
 | V. Client/Rust | N/A | No client or Rust change. |
@@ -85,7 +85,7 @@ Post-design re-check: unchanged; no violations; Complexity Tracking empty.
 ### `scripts/local-stack-kind.sh`
 
 - After the subcommand `case`, for `up` only: `DAEMONS="${MICOLD_LOCAL_DAEMONS:-2}"`; refuse unless it
-  matches `^[1-9][0-9]*$` and is `<= 8` (exit 2, message of [cli.md](contracts/cli.md)). Before the
+  matches `^[1-8]$` (a string match, no arithmetic) (exit 2, message of [cli.md](contracts/cli.md)). Before the
   `flock`, so a refused run touches nothing.
 - The data-directory loop becomes `postgres orchestrator` plus `daemon-$i` for `i` in `0..N-1`.
 - `helm upgrade` gains `--set daemons.count=$DAEMONS` after `--set hostData.path=...`.
