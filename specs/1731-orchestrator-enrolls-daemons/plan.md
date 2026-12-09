@@ -31,7 +31,7 @@ One Owner action, `provision_daemon`, makes the orchestrator mint a token bound 
 ## Constitution Check
 
 - [x] **I. Test-First**: every task pairs a failing test first (test list in this plan, *Test strategy*); FR-004 starts with a red `sandbox_real_*` probe.
-- [x] **II. Multi-Session**: sessions stay independent; the only session-side change is the hidden secrets directory, per session, leaking nothing across sessions.
+- [x] **II. Multi-Session**: sessions stay independent; the session-side changes are the hidden identity directory and a session-start refusal where Landlock is unavailable, scoped to daemons with an orchestrator identity or token file (Complexity Tracking); nothing leaks across sessions.
 - [x] **III. Worktree**: no file or VCS operation touched.
 - [x] **IV. Local-First**: no new service; delivery uses credentials the orchestrator already has; nothing leaves the machine beyond the chosen placement.
 - [x] **V. TS/RN client, Rust core**: Rust logic in core and orchestrator; the client talks only through generated types (`client_api::messages`, regenerated).
@@ -39,7 +39,7 @@ One Owner action, `provision_daemon`, makes the orchestrator mint a token bound 
 - [x] **VII. Documentation**: update `docs/user-guide/orchestrator-ca.md`, `daemon-configuration.md`, `kubernetes-daemons.md`, `sandboxed-daemon.md`.
 - [x] **VIII. Reusable UI**: the provision form and status use the shared form, status-badge and button primitives already used by `EnrollmentTokens.tsx`; no feature-local one-offs.
 
-Post-design re-check: PASS, no violations; Complexity Tracking holds only the conditional R3 fallback.
+Post-design re-check: PASS with one justified Principle II deviation (see Complexity Tracking).
 
 ## Project Structure
 
@@ -64,7 +64,6 @@ crates/micold-core/src/
 └── daemon_config/                 # reused: validate the rendered text
 crates/micold-daemon/src/
 ├── orchestrator/db/auth.rs  # enrollment queries (the `enrollments` table lives here): bound-token lookup, refused_reason, one-pending-per-id
-├── migrations/{sqlite,postgres}/NNNN_enrollment_refused.sql  # NEW column, partial unique index
 ├── orchestrator/provision_api.rs  # NEW: handler; Placement trait + adapters (host, ssh, container, pod); attempt log
 ├── orchestrator/{enroll_api,authz,ops,list}.rs  # route, Owner check, state in list, audit
 ├── startup_enroll.rs              # NEW: FR-013, reuses enroll::enroll
@@ -72,6 +71,7 @@ crates/micold-daemon/src/
 apps/client/src/features/settings/
 ├── DaemonConnections.tsx          # state text, pending rows, "Provision again"
 └── ProvisionDaemon.tsx            # NEW form (kind, SSH target, container, cluster, namespace)
+crates/micold-daemon/migrations/{sqlite,postgres}/NNNN_enrollment_refused.sql  # NEW column, partial unique index
 docs/user-guide/                   # four pages above
 ```
 
