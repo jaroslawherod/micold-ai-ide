@@ -694,7 +694,17 @@ pub(super) fn discarding_pending_local_links_supersedes_only_the_pending_ones(
     // Two pending rows are discarded; the redeemed one is not touched, so a second call finds none.
     assert_eq!(auth.discard_pending_local_links(T + 10).unwrap(), 2);
     assert_eq!(auth.discard_pending_local_links(T + 11).unwrap(), 0);
-    refused(auth.redeem_local_link(&hash("pending"), T + 12, &new_user("x", Role::Owner)));
+    let why = |result: Result<_, StoreError>| match result {
+        Err(StoreError::Refused { reason, .. }) => reason,
+        other => panic!("expected Refused, got {other:?}"),
+    };
+    // A superseded link says so, on every backend; an expired one still says expired.
+    let superseded =
+        why(auth.redeem_local_link(&hash("pending"), T + 12, &new_user("x", Role::Owner)));
+    assert!(
+        superseded.contains("replaced by a newer one"),
+        "{superseded}"
+    );
     refused(auth.redeem_local_link(&hash("other"), T + 12, &new_user("x", Role::Owner)));
     // A link made after the discard works.
     auth.create_local_link(&hash("fresh"), T + 13, T + 613)
