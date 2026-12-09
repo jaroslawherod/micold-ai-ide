@@ -50,6 +50,7 @@ US1 (16 tasks) split along its scenarios: M2 session view (scenarios 1-5), M3 re
 | Plan | 3 | fix diff | - | df02c84b9e559a0569b60a278361159bc66647c9:7162579a0d1ef352ee82a5901b24b23c7811b37e | CLEAN; 1 MINOR (SNAPSHOT_TTL latency note), fixed prose only |
 | Plan | 3 | design | d1caa743b4b798fdf9657bc48e843ea4d181466a | df02c84b9e559a0569b60a278361159bc66647c9:7162579a0d1ef352ee82a5901b24b23c7811b37e | CLEAN |
 | Tasks | 1 | design | b0c1f0b81962b054e412386624074430e57dd735 | 0657dbb44f88ecf1505759a19785117e32514ae9:81712b0a572ae905a3a73162204d67297cff54ce | MINOR-ONLY 3 MINOR (T028 handler file, M3 tier to full, T029 review components), fixed prose only |
+| Plan | 4 | design | 2e757681a7bcc01219953150b414632c17767848 | af504127b2f127937ac981900bed08850c8dc7ba:2e757681a7bcc01219953150b414632c17767848 | MINOR-ONLY 1 MINOR (plan M1 omits user guide), declined; fix diff since d1caa743 |
 
 ## Declined review findings
 
@@ -59,6 +60,7 @@ US1 (16 tasks) split along its scenarios: M2 session view (scenarios 1-5), M3 re
 | tasks | analyze | A1 interrupt/model in FR-004 vacuous | R5 records the client has no such control; SC-001 asserts their absence, which still holds if one is added later |
 | tasks | analyze | U2 whole Settings page replaced loses preferences | Decision D3 (plan review): nearly every section writes; per-form gating is a follow-up |
 | tasks | analyze | U5/U6 old client spurious writes, stale-UI error surface | M1 e2e (T011) covers the stale UI's refusal on the existing error surface |
+| design | Plan r4 | F1 MINOR plan *Suggested milestones* M1 omits the user guide | Suggestions for the tasks unit only; tasks.md M1 (the binding list) carries the user guide. Editing plan.md now would stale the Tasks verdict for a MINOR |
 
 ## Handover
 
