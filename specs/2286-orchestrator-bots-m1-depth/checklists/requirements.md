@@ -31,6 +31,6 @@
 
 ## Notes
 
-- One marker left for the clarify unit: FR-001, the setting's name and place (daemon-wide vs per
-  project; `[orchestrator]` already means the orchestrator link).
+- The one marker left for the clarify unit (FR-001, the setting's name and place) was resolved by
+  clarify on 2026-12-09: `session.max_depth`, daemon-wide, live.
 - Tool names (`neighbourhood`) and the setting name are user-facing contract, kept on purpose.
