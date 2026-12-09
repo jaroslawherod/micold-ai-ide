@@ -50,6 +50,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review tasks 2309 | 1 | tasks.md and milestones | 296fa0f29ffb2ee31b3abd910f19a0f9b436bbc0 | 0bf37e2ac8ee03da840f56d2b0f14b3fb6ff0f68:34cd7ad23a25ac5dcd26bf6b95f88cc35c3e7ecd | CHANGES (F1 F2 MAJOR, F3-F5 MINOR; all fixed in 296fa0f29ffb2ee31b3abd910f19a0f9b436bbc0) |
 | Review tasks 2309 | 2 | tasks fix diff | a019544bb4d21ee6e5da8d7c049b679bcfecb4e7 | aca6f4fa05443acbe53e1b9f960b4782558b0c85:296fa0f29ffb2ee31b3abd910f19a0f9b436bbc0 | CHANGES (F1 MAJOR: Verify filters naming test binaries; fixed in a019544bb4d21ee6e5da8d7c049b679bcfecb4e7) |
 | Review tasks 2309 | 3 | tasks fix diff | a019544bb4d21ee6e5da8d7c049b679bcfecb4e7 | ce770ef03c665c31654cb2bcfa4b41a6a35a7cad:a019544bb4d21ee6e5da8d7c049b679bcfecb4e7 | CLEAN (one MINOR applied: T025 test file named) |
+| Review A M1 2309 | 1 | M1 | 2d1f37eedad77cc6638c01c2be66dfe202f813a3 | 22d3a786c95cd1fcaeafd68f4fb6cc88f2f3ac49:0ac24e62ef1ef8672cd84daed298d7563cb60a68 | CHANGES (A-F1 F2 MAJOR, F3 F4 MINOR; all fixed in 2d1f37eedad77cc6638c01c2be66dfe202f813a3) |
+| Review B M1 2309 | 1 | M1 | 2d1f37eedad77cc6638c01c2be66dfe202f813a3 | 22d3a786c95cd1fcaeafd68f4fb6cc88f2f3ac49:0ac24e62ef1ef8672cd84daed298d7563cb60a68 | CHANGES (B-F1 F2 F3 MAJOR, F4 F5 MINOR; all fixed in 2d1f37eedad77cc6638c01c2be66dfe202f813a3, exemptions in drift-M1.md) |
 
 ## Declined review findings
 
