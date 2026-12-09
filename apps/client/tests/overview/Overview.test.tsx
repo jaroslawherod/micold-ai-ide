@@ -41,9 +41,9 @@ describe("Overview triage board", () => {
 
   it("shows the counts on top and the groups in order needs you, errors, working, idle", async () => {
     await board();
-    // The mock's 60 sessions cycle working, waiting, idle, error, stopped, two per worktree: every
+    // The mock's 60 sessions (and four more on one worktree) cycle working, waiting, idle, error, stopped, two per worktree: every
     // card holds a waiting, error or working session, so no card sits in idle and its group is omitted.
-    expect(screen.getByTestId("triage-counts")).toHaveTextContent(/Needs you: 12.*Errors: 12.*Working: 12.*Idle: 24/);
+    expect(screen.getByTestId("triage-counts")).toHaveTextContent(/Needs you: 13.*Errors: 12.*Working: 14.*Idle: 25/);
     const groups = order().filter((x) => x.startsWith("triage-group-"));
     expect(groups).toEqual(["triage-group-needs-you", "triage-group-errors", "triage-group-working"]);
     expect(screen.getAllByTestId("overview-card")).toHaveLength(30);
@@ -81,7 +81,7 @@ describe("Overview triage board", () => {
     await act(async () => mock.control.pushChange({ kind: "session-state", sessionId: snap.sessions[1]!.id, state: "idle" }));
     const now = order();
     expect(now.indexOf(label)).toBeGreaterThan(now.indexOf("triage-group-working"));
-    expect(screen.getByTestId("triage-counts")).toHaveTextContent(/Needs you: 11/);
+    expect(screen.getByTestId("triage-counts")).toHaveTextContent(/Needs you: 12/);
     expect(screen.getByRole("button", { name: "Open session 1, Working" })).toBe(line);
   });
 
@@ -103,14 +103,14 @@ describe("Overview triage board", () => {
     const snap = await mock.api.orchestrator.getSnapshot();
     mock.control.pushChange({ kind: "daemon-status", daemonId: snap.daemons[1]!.id, status: "offline" });
     await board(mock);
-    expect(screen.getByTestId("triage-counts")).toHaveTextContent(/Needs you: 6/);
+    expect(screen.getByTestId("triage-counts")).toHaveTextContent(/Needs you: 7/);
     expect(screen.getByTestId("triage-offline")).toHaveTextContent("30 sessions on offline daemons are not counted.");
   });
 
   it("speaks Polish", async () => {
     localeStore.getState().setLocale("pl");
     await board();
-    expect(screen.getByTestId("triage-counts")).toHaveTextContent(/Czekają na ciebie: 12/);
+    expect(screen.getByTestId("triage-counts")).toHaveTextContent(/Czekają na ciebie: 13/);
   });
 });
 

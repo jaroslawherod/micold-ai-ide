@@ -20,7 +20,7 @@ describe("snapshot store", () => {
     const { mock, store } = await started();
     const snap = store.getState().snapshot!;
     const before = [...orderIndex(snap)];
-    expect(before).toHaveLength(90);
+    expect(before).toHaveLength(94);
     for (let i = 0; i < 100; i += 1) {
       mock.control.pushChange({ kind: "session-state", sessionId: snap.sessions[(i * 7) % 60]!.id, state: STATES[i % 5]! });
       expect([...orderIndex(store.getState().snapshot!)]).toEqual(before);

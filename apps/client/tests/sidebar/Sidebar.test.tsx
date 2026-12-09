@@ -168,14 +168,14 @@ describe("Sidebar tree", () => {
     const snap = buildFixture();
     // Move feature-3 (l3) under feature-5 (l5): the order is l1, l2, l4, l5, l3.
     const moved = { ...snap, locations: snap.locations.map((l) => (l.id === "d1-p1-l3" ? { ...l, parentId: "d1-p1-l5" as never } : l)) };
-    expect(neighbourSession(moved, "d1-p1-l2-s2" as never, 1)).toBe("d1-p1-l4-s1");
+    expect(neighbourSession(moved, "d1-p1-l2-s6" as never, 1)).toBe("d1-p1-l4-s1");
     expect(neighbourSession(moved, "d1-p1-l5-s2" as never, 1)).toBe("d1-p1-l3-s1");
     const reordered = { ...snap, locations: [...snap.locations] };
     // l3 nests under l2, so it follows l2's sessions even when listed before l2.
     const i3 = reordered.locations.findIndex((l) => l.id === "d1-p1-l3");
     const [l3] = reordered.locations.splice(i3, 1);
     reordered.locations.splice(1, 0, l3!);
-    expect(neighbourSession(reordered, "d1-p1-l2-s2" as never, 1)).toBe("d1-p1-l3-s1");
+    expect(neighbourSession(reordered, "d1-p1-l2-s6" as never, 1)).toBe("d1-p1-l3-s1");
     expect(neighbourSession(reordered, "d1-p1-l1-s2" as never, 1)).toBe("d1-p1-l2-s1");
   });
 });

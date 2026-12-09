@@ -4,7 +4,7 @@ import React from "react";
 import { AccessibilityInfo } from "react-native";
 import { act, fireEvent, screen } from "@testing-library/react-native";
 import { createMockApi } from "@micold/protocol/mock";
-import type { SessionId } from "@micold/protocol";
+import { sessionId, type SessionId } from "@micold/protocol";
 import { StatusBar } from "../../src/features/navigation/StatusBar";
 import { SnapshotProvider } from "../../src/features/sidebar/SnapshotProvider";
 import { localeStore } from "../../src/i18n/localeStore";
@@ -36,10 +36,10 @@ describe("Need you jump", () => {
 
   it("counts waiting and flagged sessions, and opens the first of them", async () => {
     const { snap, opened, push } = await bar();
-    expect(jump()).toHaveTextContent("Need you: 12");
+    expect(jump()).toHaveTextContent("Need you: 13");
     // Session 1 (working) flagged: it is now the first needs-you session in board order.
     await push([{ kind: "upsert", entity: { type: "session", value: { ...snap.sessions[0]!, attention: true } } }]);
-    expect(jump()).toHaveTextContent("Need you: 13");
+    expect(jump()).toHaveTextContent("Need you: 14");
     await act(async () => fireEvent.press(jump()));
     expect(opened).toEqual([snap.sessions[0]!.id]);
   });
@@ -48,16 +48,16 @@ describe("Need you jump", () => {
     const { snap, opened, push } = await bar();
     await push([{ kind: "session-state", sessionId: snap.sessions[1]!.id, state: "working" }]);
     await act(async () => fireEvent.press(jump()));
-    expect(opened).toEqual([snap.sessions[6]!.id]);
+    expect(opened).toEqual([sessionId("d1-p1-l2-s5")]);
   });
 
   it("leaves out the open session", async () => {
     const mock = await bar();
     await screen.unmount();
     const { snap, opened } = await bar(mock.snap.sessions[1]!.id);
-    expect(jump()).toHaveTextContent("Need you: 11");
+    expect(jump()).toHaveTextContent("Need you: 12");
     await act(async () => fireEvent.press(jump()));
-    expect(opened).toEqual([snap.sessions[6]!.id]);
+    expect(opened).toEqual([sessionId("d1-p1-l2-s5")]);
   });
 
   it("does nothing when none remain", async () => {
@@ -72,6 +72,6 @@ describe("Need you jump", () => {
   it("speaks Polish", async () => {
     localeStore.getState().setLocale("pl");
     await bar();
-    expect(jump()).toHaveTextContent("Czekają na ciebie: 12");
+    expect(jump()).toHaveTextContent("Czekają na ciebie: 13");
   });
 });

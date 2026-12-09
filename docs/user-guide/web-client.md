@@ -280,6 +280,25 @@ counted; a line under the counts says how many.
   ring; **Enter** or **Space** opens what has focus.
 - With no session at all, the Overview says so and offers **New session** and **Add project**.
 
+## A worktree's runs
+
+The Runs screen lists one worktree's sessions in two groups: **Running in parallel** (working or
+waiting for you) and **Not running** (idle, errored or stopped), each with its count. It opens at
+`?runs=<worktree>` in the address, so reload and Back/Forward return to it; the arrow at its top
+goes back to the Overview.
+
+- **A row** shows the session's name, its kind (structured or terminal), its state and, when it has
+  one, its effort. A session in error is marked with the word **Error** and a cross, so it is not
+  mistaken for an idle or stopped one. Pressing a row (or **Enter** or **Space** on it) opens that
+  session.
+- A session whose daemon cannot be reached stays in the list, marked **Unavailable**, cannot be
+  opened, and never counts as running.
+- A note at the top says the list shows the sessions the daemon is tracking now: older sessions and
+  sandbox state are not shown.
+- A worktree with no session says so and offers **New session**.
+
+Rows move between the groups as soon as a session changes state, without a reload.
+
 ## Sessions that need you
 
 A session needs you when it is waiting for you (a permission prompt, a question, a finished turn) or

@@ -240,4 +240,11 @@ describe("message catalogs", () => {
     expect((en as Record<string, string>)[id]).not.toMatch(/session/i);
     expect((pl as Record<string, string>)[id]).not.toMatch(/sesj/i);
   });
+
+  // #1956 FR-009: the Runs screen's text exists in both languages.
+  it("has every runs.* id in English and Polish, at least 14 of them (#1956, FR-009)", () => {
+    const ids = (c: object) => Object.keys(c).filter((id) => id.startsWith("runs.")).sort();
+    expect(ids(en).length).toBeGreaterThanOrEqual(14);
+    expect(ids(pl)).toEqual(ids(en));
+  });
 });

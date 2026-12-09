@@ -14,6 +14,7 @@ import { neighbourSession } from "../../src/features/navigation/matches";
 import { QuickSwitcher } from "../../src/features/navigation/QuickSwitcher";
 import { StatusBar } from "../../src/features/navigation/StatusBar";
 import { ChangesView } from "../../src/features/changes/ChangesView";
+import { RunsView } from "../../src/features/runs/RunsView";
 import { AddProjectDialog } from "../../src/features/projects/AddProjectDialog";
 import { NewSessionHost } from "../../src/features/session/NewSessionHost";
 import { Overview } from "../../src/features/overview/Overview";
@@ -63,6 +64,10 @@ function Home() {
   const changesLocation = history.changes ? snapshot?.locations.find((l) => l.id === history.changes) : undefined;
   const changesProject = changesLocation ? snapshot?.projects.find((p) => p.id === changesLocation.projectId) : undefined;
   const changesOf = changesLocation && changesProject ? { project: changesProject, location: changesLocation } : undefined;
+  // The worktree whose Runs screen fills the pane (#1956), by its address; an unknown one shows the list.
+  const runsLocation = history.runs ? snapshot?.locations.find((l) => l.id === history.runs) : undefined;
+  const runsProject = runsLocation ? snapshot?.projects.find((p) => p.id === runsLocation.projectId) : undefined;
+  const runsOf = runsLocation && runsProject ? { project: runsProject, location: runsLocation } : undefined;
   const onListNow = useRef(true);
   const leaveList = useCallback(() => {
     if (onListNow.current) listMemory.saved = listMemory.offset;
@@ -128,7 +133,7 @@ function Home() {
   const showOverview = useCallback(() => setOpen(undefined), [setOpen]);
   // Content scrolled under the top app bar gives it the scrolled-under tone (FR-041).
   const [scrolled, setScrolled] = useState(false);
-  const level = open ? `session:${open}` : changesOf ? `changes:${changesOf.location.id}` : "list";
+  const level = open ? `session:${open}` : changesOf ? `changes:${changesOf.location.id}` : runsOf ? `runs:${runsOf.location.id}` : "list";
   const onList = level === "list";
   onListNow.current = onList;
   // The offset the list is being put back at, until a scroll event reports it there (its rows may still
@@ -202,7 +207,11 @@ function Home() {
   });
   const pad = spacing.lg;
   const estimatedWidth = width - 2 * pad;
-  const content = changesOf ? (
+  const content = runsOf ? (
+    <View testID="overview-pane" style={{ minWidth: 0, padding: pad }}>
+      <RunsView project={runsOf.project} location={runsOf.location} onBack={history.up} onOpenSession={openSession} />
+    </View>
+  ) : changesOf ? (
     <View testID="overview-pane" style={{ minWidth: 0, padding: pad }}>
       <ChangesView
         project={changesOf.project}
@@ -263,7 +272,7 @@ function Home() {
             <ScrollView
               key={level}
               ref={onList ? listScroll : undefined}
-              testID={onList ? "home-scroll" : "changes-scroll"}
+              testID={onList ? "home-scroll" : runsOf ? "runs-scroll" : "changes-scroll"}
               focusable
               accessibilityLabel={onList ? t("overview.title") : undefined}
               style={{ flex: 1 }}

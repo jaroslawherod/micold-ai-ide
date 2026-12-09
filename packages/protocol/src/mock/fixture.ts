@@ -1,4 +1,4 @@
-// The mock's fixture (SC-001 data): 2 daemons, 6 projects, 30 worktrees, 60 sessions.
+// The mock's fixture (SC-001 data): 2 daemons, 6 projects, 30 worktrees, 64 sessions (one worktree holds six).
 import type { ChangeList, ChangedFile, DiffLine, FileDiff, PrChangeList } from "../api";
 import type { ContentEntry } from "../generated/client-api";
 import { daemonId, locationId, projectId, sessionId, type LocationId, type Snapshot, type SessionState } from "../types";
@@ -37,7 +37,24 @@ export function buildFixture(): Snapshot {
       }
     }
   }
+  addRunsWorktree(snap);
   return snap;
+}
+
+/** The Runs screen's worktree (#1956): `d1-p1-l2` already holds an idle and an error session; four more
+ * make two working, one waiting, one idle, one error and one stopped. Appended, so the cycle of the
+ * others is unchanged. */
+function addRunsWorktree(snap: Snapshot) {
+  const lid = locationId("d1-p1-l2");
+  const more: [SessionState, "structured" | "terminal"][] = [
+    ["working", "structured"],
+    ["working", "terminal"],
+    ["waiting", "structured"],
+    ["stopped", "terminal"],
+  ];
+  more.forEach(([state, kind], i) => {
+    snap.sessions.push({ id: sessionId(`${lid}-s${i + 3}`), locationId: lid, name: `session ${snap.sessions.length + 1}`, kind, state });
+  });
 }
 
 /** A short canned conversation for any session of the mock (FR-014b). */
