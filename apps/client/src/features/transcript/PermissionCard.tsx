@@ -9,7 +9,8 @@ import { useApi } from "../../api/ApiProvider";
 import { useT } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
 import { monoFamily } from "../../platform/fonts";
-import { spacing } from "../../theme/tokens.generated";
+import type { AppTheme } from "../../theme/buildTheme";
+import { shape, spacing } from "../../theme/tokens.generated";
 import { errorKeyOf } from "../session/errors";
 import { Markdown } from "./Markdown";
 import type { HeldPrompt } from "./stream";
@@ -35,7 +36,7 @@ export interface PermissionCardProps {
 
 export function PermissionCard({ daemon, sessionId, held, enabled }: PermissionCardProps) {
   const t = useT();
-  const theme = useTheme();
+  const theme = useTheme() as AppTheme;
   const { orchestrator } = useApi();
   const { prompt, resolution } = held;
   const [busy, setBusy] = useState(false);
@@ -139,9 +140,26 @@ export function PermissionCard({ daemon, sessionId, held, enabled }: PermissionC
       testID="permission-card"
       accessibilityLabel={t("permission.label", { tool: prompt.tool_name })}
       role="group"
-      style={{ gap: spacing.sm, padding: spacing.sm, borderWidth: 1, borderRadius: 8, borderColor: resolution === null ? theme.colors.primary : theme.colors.outlineVariant }}
+      style={{
+        gap: spacing.sm,
+        padding: spacing.sm,
+        borderRadius: shape.medium,
+        // Attention while it waits for an answer (#2296 FR-007): a thick start bar and a tinted fill,
+        // with the "Needs your answer" word, so the state never rests on colour alone.
+        borderWidth: 1,
+        borderStartWidth: resolution === null ? 4 : 1,
+        borderColor: resolution === null ? theme.extraColors.warning : theme.colors.outlineVariant,
+        backgroundColor: resolution === null ? theme.extraColors.warningContainer : undefined,
+      }}
     >
-      <Text variant="labelLarge">{t("permission.label", { tool: prompt.tool_name })}</Text>
+      {resolution === null ? (
+        <Text testID="permission-attention" variant="labelSmall" style={{ color: theme.extraColors.onWarningContainer }}>
+          {t("permission.needsAnswer")}
+        </Text>
+      ) : null}
+      <Text variant="labelLarge" style={resolution === null ? { color: theme.extraColors.onWarningContainer } : undefined}>
+        {t("permission.label", { tool: prompt.tool_name })}
+      </Text>
       <Text variant="bodySmall" selectable style={{ fontFamily: monoFamily }}>
         {prompt.input_preview}
         {prompt.input_truncated ? "…" : ""}

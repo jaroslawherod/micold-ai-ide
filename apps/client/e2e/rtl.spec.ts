@@ -2,6 +2,7 @@
 // the drawer and rail sit on the right, the drawer's resize handle on its left (start-side-away) edge
 // and its arrow keys swap, the breadcrumb runs right to left, the rail's expand icon flips, and the
 // phone's modal drawer opens on the right.
+import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { openSeeded, signIn } from "./helpers";
 
@@ -140,4 +141,25 @@ test("the user's bubble is at the end and the avatar at the start in left-to-rig
   const user = (await page.getByRole("group", { name: "You" }).last().boundingBox())!;
   const avatar = (await page.getByTestId("avatar-mark").last().boundingBox())!;
   expect(centre(user)).toBeGreaterThan(centre(avatar));
+});
+
+// 2296 M4 (T033, SC-004): the subagent group line and the attention card mirror under right to left,
+// and pass axe.
+test("the subagent group line and permission card mirror and pass axe", async ({ page }) => {
+  await rtl(page);
+  await signIn(page);
+  await page.getByTestId("session-row").first().click();
+  await page.getByLabel("Prompt", { exact: true }).fill("subagent permission");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  const card = page.getByTestId("permission-card");
+  await expect(card).toBeVisible();
+  // The attention edge sits on the start side, which is the right under right to left.
+  const edges = await card.evaluate((n) => ({ left: parseFloat(getComputedStyle(n).borderLeftWidth), right: parseFloat(getComputedStyle(n).borderRightWidth) }));
+  expect(edges.right).toBeGreaterThan(edges.left);
+  const result = await new AxeBuilder({ page })
+    .include('[data-testid="spawn-group"]')
+    .include('[data-testid="permission-card"]')
+    .withRules(["color-contrast", "button-name", "aria-allowed-attr", "aria-required-attr", "aria-valid-attr-value", "aria-valid-attr"])
+    .analyze();
+  expect(result.violations).toEqual([]);
 });
