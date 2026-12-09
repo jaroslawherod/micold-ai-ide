@@ -64,41 +64,34 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-M1 unit 1 handed over at ~145k context. Branch was reset to origin/main (ea79c54aa) by
-`branch-start.sh 2285`; work below is committed as one WIP commit, NOT pushed, NOT yet compiled
-(first `cargo test` was still waiting on the build lock behind another worktree).
+M1 unit 2 handed over at ~120k context because the shared build lock was held by other worktrees'
+gates for over 40 minutes (no test of this branch has run yet). Branch rebased onto main by
+`branch-start.sh 2285`; two WIP commits, NOT pushed (the PR is not open).
 
-Local setup (do not commit): `.specify/feature.json` points at specs/2296-structured-paperclip on
-main; it is set to specs/1951-local-mode with `git update-index --assume-unchanged`. Detached
-shells have no cargo on PATH: `export PATH=$HOME/.cargo/bin:$PATH`. A foreground wait over ~180 s
-is moved to the background by the harness: start work with setsid nohup and use hold.sh.
+Local setup (do not commit): `.specify/feature.json` is set to specs/1951-local-mode with
+`git update-index --assume-unchanged`. Detached shells: `export PATH=$HOME/.cargo/bin:$PATH`; pnpm only via
+`mise exec -- pnpm ...` (node_modules is installed now). A foreground wait is moved to the background at
+about 120 s: use `setsid nohup ... >log &` and `scripts/autopilot/hold.sh <log> '<regex>'`.
 
-Written, unverified (compile + run first with `mise run check`, then
-`scripts/build-lock.sh cargo test -p micold-daemon --lib orchestrator::` and
-`... --test orchestrator -- store_`):
-- T001 migration `0013_local_binding.sql` (sqlite + postgres) and fixtures `v0013.sql` (both).
-- T002/T003 `AuthStore::discard_pending_local_links` (core trait + MemoryAuthStore with
-  `LocalLink.superseded_at`, SQL impl in `db/auth.rs`, redeem requires `superseded_at IS NULL`);
-  tests added to `store_suite.rs` and listed in `store_scan.rs` (check whether another list of the
-  suite, e.g. a postgres one, needs them too).
-- T004/T005 `config.rs`: `--serve-web`, `--web-dir`, `MICOLD_WEB_DIR`, `LocalSettings`,
-  `Defaults::web_dir`, own origin pushed into allow list; `OrchestratorArgs.database_configured`
-  set in `mod.rs::main`. Config tests written.
-- T006/T011 `web.rs` (new, with unit tests), `mod web` added, `http_min::reason` 405.
-- T012 partial: `ws.rs` `ApiOptions.web` routing; `mod.rs` run() sets `api.options.web`, adds the
-  bound own origin (`OriginAllowList::with_origin`), `AuthParts.local`, `local_start()` (discard
-  pending links, print link on a TTY else the ready line; audit `local_link_create` source=start).
+Done and verified: `mise run check` passes (workspace, rebased head). T009/T013: `orchestratorUrl()` in
+`packages/protocol/src/real/index.ts`, `packages/protocol/tests/localMode.test.ts` and the updated
+`apps/client/tests/api/select.test.ts` pass under jest (`mise exec -- pnpm --filter @micold/client test`).
 
-Not started: T007/T008 integration tests `crates/micold-daemon/tests/orchestrator/local_mode.rs`
-(plan: spawn `env!("CARGO_BIN_EXE_micold-daemon") orchestrator --serve-web --web-dir D --api-addr
-127.0.0.1:<free> --data-dir T --socket T/o.sock`; `portable-pty` is a dev-dependency for the TTY
-case; add `mod local_mode;` to `tests/orchestrator/main.rs`; the test file list is guarded by
-`every_test_file_is_wired.rs`), T009 `packages/protocol/tests/localMode.test.ts`, T010 Playwright
-`apps/client/e2e/stack/local-mode.spec.ts` + stack start in `scripts/local-stack.sh` or
-`stackProcess.ts`, T013 URL derivation in `packages/protocol/src/real/{index,httpAuth}.ts`, T014
-`docs/user-guide/local-mode.md` + links. Then: tick T001-T014 in tasks.md, verify.md flow (scoped
-gate + review A high in its shadow, review B once, client-e2e visual pass, full gate), pr.md.
-No review rounds run yet for M1.
+Written, NOT yet run or compiled as tests: T007/T008 `crates/micold-daemon/tests/orchestrator/local_mode.rs`
+(real process on a pipe and on a pty via portable-pty, in `main.rs`; it reuses `restart::orchestrator_process`,
+check it is `pub(crate)` and `mod restart` is visible); T010 `apps/client/e2e/stack/local-mode.spec.ts` (+ `web:export:local`
+script, `dist-local` in .gitignore, `client-e2e-stack` exports it and sets `MICOLD_LOCAL_WEB_DIR_LOCAL`;
+`client-start` now defaults the URL itself); T014 `docs/user-guide/local-mode.md` + SUMMARY/README.
+A detached run was queued (it may still be waiting on the lock; check `pgrep -af 'orchestrator:: '`
+before starting another): `cargo test -p micold-daemon --lib orchestrator::`, `cargo test -p micold-core --lib
+orchestrator::auth`, `cargo test -p micold-daemon --test orchestrator -- store_ local_mode`.
+
+Next: run those three, fix failures (T001-T006, T011, T012 Rust never ran; T012's `local_start` is in `mod.rs`),
+then tick T001-T014 in tasks.md, run `mise run gate` (also `mise run duplication` is not in the gate), then verify.md,
+review.md and the PR. Known gaps to close: FR-009 (link token in no log line) has no test; the
+"one local_links row" check of T008 is shown through redeeming the printed link (no SQLite reader in the
+test crate); T010 was not run (needs `mise run client-e2e-stack`).
+
 
 ## Open escalation
 
