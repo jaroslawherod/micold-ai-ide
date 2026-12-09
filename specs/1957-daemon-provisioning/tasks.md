@@ -35,7 +35,7 @@ Orchestrator side.
 - [x] T017 Implement `Provisioner` trait, `Availability`, `StartRun`, `CancelToken`, `EventSink`, `Supervisor`, `FakeProvisioner` in `daemon/provisioning/mod.rs` to pass T016
 - [x] T018 [P] Failing test then implementation of `LinkOutcomeSink` and `EnrollmentMinter` (token minted at `StartLinked`, single use, bound to the daemon id; `AwaitLink` waits up to `StepBounds.start`), in `daemon/provisioning/link_outcome.rs` hooked into `enroll_api.rs`/`tokens.rs`
 - [x] T019 Failing integration test for the secret scan over replies, logs, progress and audit (pattern of `enroll_secret_scan.rs`), then add `daemon/provisioning/secrets.rs` (owner-only key and archive files via `micold_core::owner_only`) so it passes (FR-023, D3)
-- [ ] T020 Failing integration tests for `ListProvisioners` (kind refused with reason, all three absent behaves as before, FR-024), dispatch of `ListProvisionedDaemons`, `AddProvisionedDaemon`, `EditProvisionedDaemon`, `StartProvisionedDaemon`, `GetStartAttempt` and snapshot rows (second connection sees one change, FR-008), then wire dispatch in `daemon/ws.rs`, rows in `directory.rs`/`feed.rs`
+- [x] T020 Failing integration tests for `ListProvisioners` (kind refused with reason, all three absent behaves as before, FR-024), dispatch of `ListProvisionedDaemons`, `AddProvisionedDaemon`, `EditProvisionedDaemon`, `StartProvisionedDaemon`, `GetStartAttempt` and snapshot rows (second connection sees one change, FR-008), then wire dispatch in `daemon/ws.rs`, rows in `directory.rs`/`feed.rs`
 
 ## Phase 3: User Story 1 - Add and start a container or SSH-host daemon (P1) 🎯 MVP
 

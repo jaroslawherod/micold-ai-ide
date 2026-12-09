@@ -276,6 +276,17 @@ impl SqlProvisionedStore {
         )
     }
 
+    /// Replace the settings of daemon `id`; `false` when there is none.
+    pub fn set_settings(
+        &self,
+        id: &str,
+        settings: &KindSettings,
+        at: u64,
+    ) -> Result<bool, StoreError> {
+        let settings = self.json(settings)?;
+        self.update("settings = $2", at, vec![Some(settings)], id)
+    }
+
     /// Set what the owner last asked of daemon `id`.
     pub fn set_desired(&self, id: &str, desired: Desired, at: u64) -> Result<bool, StoreError> {
         self.update(

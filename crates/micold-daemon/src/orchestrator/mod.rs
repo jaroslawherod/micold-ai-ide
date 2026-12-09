@@ -119,6 +119,8 @@ pub struct Shared {
     revocations: std::sync::OnceLock<Arc<dyn RevocationSource>>,
     /// Certificates at connect, renewal and revocation (#1729 M2); none without a CA.
     enrollment: std::sync::OnceLock<Arc<EnrollmentService>>,
+    /// Provisioned daemons (#1957); none unless `[provisioning]` enables them.
+    provisioning: std::sync::OnceLock<Arc<provisioning::ProvisioningService>>,
     /// The names each daemon reported it no longer passes to sessions (#2175, FR-046), by daemon
     /// id: one item per daemon, replaced by a later notice, never holding a value. Kept here only
     /// without a SQL store; with one, `env_notice_store` keeps them across a restart.
@@ -145,6 +147,7 @@ impl Shared {
             changed: tokio::sync::Notify::new(),
             revocations: std::sync::OnceLock::new(),
             enrollment: std::sync::OnceLock::new(),
+            provisioning: std::sync::OnceLock::new(),
             env_notices: Mutex::default(),
             env_notice_store: std::sync::OnceLock::new(),
             memories: Mutex::default(),
@@ -295,6 +298,16 @@ impl Shared {
         });
     }
 
+    /// Serve provisioned daemons with `service`; a second call changes nothing.
+    pub(crate) fn attach_provisioning(&self, service: Arc<provisioning::ProvisioningService>) {
+        let _ = self.provisioning.set(service);
+    }
+
+    /// The provisioning service, when provisioning is enabled.
+    pub(crate) fn provisioning(&self) -> Option<&Arc<provisioning::ProvisioningService>> {
+        self.provisioning.get()
+    }
+
     /// The enrollment service, when this orchestrator has a CA.
     pub(crate) fn enrollment(&self) -> Option<&Arc<EnrollmentService>> {
         self.enrollment.get()
@@ -391,6 +404,7 @@ pub async fn run(
     let auth = AuthParts {
         settings: config.auth,
         data_dir: config.data_dir.clone(),
+        provisioning: config.provisioning,
     };
     // The data lock is taken after the ops listener serves `/healthz` and before any state is
     // read (#2309, FR-015, research D3): a replacement waits here, not ready, for the process it
@@ -465,6 +479,10 @@ async fn run_ops_first(
         ),
         None => None,
     };
+    let provisioning = match (&enrollment, auth.provisioning.enabled) {
+        (Some(service), true) => build_provisioning(service, &opened.handle),
+        _ => None,
+    };
     serve_all(
         endpoint,
         Arc::new(SystemClock),
@@ -473,15 +491,49 @@ async fn run_ops_first(
         api,
         Some(opened.tokens),
         enrollment,
+        provisioning,
         link,
     )
     .await
 }
 
-/// What [`run_ops_first`] needs to build the sign-in services once the store is open.
+/// The provisioning service over the open store, for an orchestrator with a CA (#1957): its
+/// enrollment tokens are minted through `enrollment`. No provisioner is registered yet, so every
+/// kind reports itself not offered until the adapters are wired.
+fn build_provisioning(
+    enrollment: &Arc<EnrollmentService>,
+    handle: &Arc<db::StoreHandle>,
+) -> Option<Arc<provisioning::ProvisioningService>> {
+    let tenant = TenantId::default();
+    let endpoints = enrollment.endpoints()?.clone();
+    let clock: provisioning::Clock = Arc::new(|| SystemClock.wall_secs());
+    let links = Arc::new(provisioning::LinkOutcomeSink::new());
+    let actor = micold_core::orchestrator::UserId::new("provisioning").ok()?;
+    let minter = Arc::new(provisioning::ServiceMinter::new(
+        Arc::clone(enrollment),
+        endpoints,
+        actor,
+        Arc::clone(&clock),
+    ));
+    Some(Arc::new(provisioning::ProvisioningService::new(
+        Arc::new(db::provisioned::SqlProvisionedStore::new(
+            Arc::clone(handle),
+            tenant.clone(),
+        )),
+        Vec::new(),
+        minter,
+        links,
+        Arc::new(db::SqlAuditStore::new(Arc::clone(handle), tenant)),
+        clock,
+    )))
+}
+
+/// What [`run_ops_first`] needs to build the sign-in and provisioning services once the store is
+/// open.
 struct AuthParts {
     settings: config::AuthSettings,
     data_dir: PathBuf,
+    provisioning: config::ProvisioningSettings,
 }
 
 /// Give `api` the production authenticator and the `/auth/*` service over `opened`'s store
@@ -829,6 +881,7 @@ pub async fn run_with_link_listener(
         None,
         None,
         None,
+        None,
         Some(link),
     )
     .await
@@ -952,6 +1005,12 @@ impl Detached {
         self
     }
 
+    /// Serve provisioned daemons with `service`, for a test that drives `/api/ws` over it (#1957).
+    pub fn with_provisioning(self, service: Arc<provisioning::ProvisioningService>) -> Self {
+        self.shared.attach_provisioning(service);
+        self
+    }
+
     /// The directory the client API serves from this orchestrator's links and enrollment
     /// service, for a test that drives `/api/ws` over it (#1729).
     pub fn directory(&self) -> Arc<directory::InProcess> {
@@ -979,7 +1038,10 @@ async fn serve(
     tokens: Option<Arc<tokens::TokenService>>,
     enrollment: Option<Arc<EnrollmentService>>,
 ) -> io::Result<()> {
-    serve_all(endpoint, clock, store, ops, api, tokens, enrollment, None).await
+    serve_all(
+        endpoint, clock, store, ops, api, tokens, enrollment, None, None,
+    )
+    .await
 }
 
 /// [`serve`], accepting daemon links over TLS WebSocket on `link` too (#1730).
@@ -992,6 +1054,7 @@ async fn serve_all(
     api: Option<ApiListener>,
     tokens: Option<Arc<tokens::TokenService>>,
     enrollment: Option<Arc<EnrollmentService>>,
+    provisioning: Option<Arc<provisioning::ProvisioningService>>,
     link: Option<link_listener::LinkListener>,
 ) -> io::Result<()> {
     // Held until this future ends, so the ops listener closes with the orchestrator.
@@ -1012,6 +1075,15 @@ async fn serve_all(
     let (_saving, shared) = started(clock, store, Registry::restore(loaded))?;
     if let Some(enrollment) = enrollment {
         shared.attach_enrollment(enrollment);
+    }
+    if let Some(service) = provisioning {
+        shared.attach_provisioning(Arc::clone(&service));
+        // What a restart interrupted is settled in the background.
+        tokio::spawn(async move {
+            if let Err(error) = service.supervisor().restore().await {
+                tracing::warn!(%error, "provisioning: restoring daemons failed");
+            }
+        });
     }
     if let Some(tokens) = &tokens {
         shared.keep_env_notices_in(Arc::clone(tokens));
@@ -1402,6 +1474,7 @@ mod tests {
             AuthParts {
                 settings: config::AuthSettings::default(),
                 data_dir: PathBuf::new(),
+                provisioning: config::ProvisioningSettings::default(),
             },
             never,
         ));

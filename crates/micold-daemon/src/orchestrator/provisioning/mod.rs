@@ -6,6 +6,7 @@ pub mod audit;
 pub mod fake;
 pub mod link_outcome;
 pub mod secrets;
+pub mod service;
 mod supervisor;
 
 use futures_util::future::BoxFuture;
@@ -23,6 +24,7 @@ pub use fake::{Behavior, FakeMinter, FakeProvisioner};
 pub use link_outcome::{
     EnrollmentGrant, EnrollmentMinter, LinkOutcome, LinkOutcomeSink, MintError, ServiceMinter,
 };
+pub use service::ProvisioningService;
 pub use supervisor::{Clock, Refusal, Supervisor};
 
 /// Whether a kind is offered on this orchestrator.

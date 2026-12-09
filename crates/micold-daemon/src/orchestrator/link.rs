@@ -4,6 +4,7 @@
 use std::io;
 use std::sync::Arc;
 
+use super::provisioning::LinkOutcome;
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
 use bytes::Bytes;
@@ -28,6 +29,7 @@ use micold_core::protocol::routing::{
     control_payload, decode_routed_payload, ConnectionId, RoutedBody, RoutedPayload, WireDaemonId,
 };
 use micold_core::protocol::version::{MIN_COMPATIBLE_PROTOCOL_VERSION, PROTOCOL_VERSION};
+use micold_core::provision::failure::LinkRefusedReason;
 use micold_core::settings::Settings;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::mpsc;
@@ -392,6 +394,11 @@ where
     if let Err(reason) = handshake::evaluate_introduction(&intro, &expectation) {
         // Released before the refusal is written, so a listing read after it sees the outcome.
         shared.update(|registry| registry.claim_failed(link, claim_failure(&reason)));
+        report_link(
+            shared,
+            &announcement.id.to_string(),
+            refused_outcome(&reason),
+        );
         return send_bounded(&mut framed, Frame::Control(DaemonMsg::Refused { reason })).await;
     }
     // Refused when the token expired or a replaced silent link answered meanwhile: either way
@@ -401,7 +408,10 @@ where
         .registry()
         .confirm(link, shared.now(), shared.wall_secs());
     match confirmed {
-        Ok(confirmed) => shared.save(Some(confirmed.snapshot)),
+        Ok(confirmed) => {
+            shared.save(Some(confirmed.snapshot));
+            report_link(shared, &announcement.id.to_string(), LinkOutcome::Accepted);
+        }
         Err(ConfirmRefused::Stale) => return Ok(()),
         Err(ConfirmRefused::AlreadyLinked) => {
             let detail = refusal_message(
@@ -425,6 +435,32 @@ where
     send_bounded(&mut framed, Frame::Control(welcome)).await?;
 
     steady(shared, framed, link, announcement, identity).await
+}
+
+/// Tell a start waiting for daemon `id` (#1957) how its link was answered.
+fn report_link(shared: &Shared, id: &str, outcome: LinkOutcome) {
+    if let Some(service) = shared.provisioning() {
+        service.links().report(id, outcome);
+    }
+}
+
+/// How a `Hello` refusal reads to a start waiting for the link.
+fn refused_outcome(reason: &RefusalReason) -> LinkOutcome {
+    let supported = (MIN_COMPATIBLE_PROTOCOL_VERSION..=PROTOCOL_VERSION)
+        .map(|v| v.to_string())
+        .collect();
+    match reason {
+        RefusalReason::VersionMismatch { client, .. } => {
+            LinkOutcome::Refused(LinkRefusedReason::VersionMismatch {
+                found: client.to_string(),
+                supported,
+            })
+        }
+        other => LinkOutcome::Refused(LinkRefusedReason::VersionMismatch {
+            found: format!("{other:?}"),
+            supported,
+        }),
+    }
 }
 
 /// What a `Hello` refusal means for the reservation it ends.
