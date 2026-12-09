@@ -1,0 +1,4 @@
+*{box-sizing:border-box}body{margin:0;font-family:Roboto,Inter,system-ui,sans-serif;color:#1d1b20;background:#fdf8fd;font-size:14px}
+.mono{font-family:ui-monospace,Menlo,monospace}.muted{color:#49454f}
+.pane{width:900px;height:760px;display:flex;flex-direction:column;padding:12px 16px;gap:8px}
+.crumbs{font-size:12px;color:#49454f}.title{font-size:16px;font-weight:500}
