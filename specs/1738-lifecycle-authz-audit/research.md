@@ -54,7 +54,8 @@ choice the spec left to the plan.
   runtime shutting down), a drop guard it owns (`LifecycleAudit` plus the command, armed until the
   task writes) writes `failed` (reason `outcome_unknown`). `Drop` runs on a runtime thread, where
   the blocking append would fail, so the guard moves the write onto a `std::thread::spawn` thread
-  (outside any runtime) and does not join it. The guard is disarmed once the task has written its
+  (outside any runtime) and does not join it. The row is best-effort at process exit (the thread
+  may not finish); the guard's unit test waits for the row (polls the store) after the drop. The guard is disarmed once the task has written its
   entry, so there is never a second one.
 - **Rationale**: today dropping the socket drops the JoinSet, which aborts the future awaiting the
   daemon; the daemon carries on regardless, so the orchestrator loses the outcome and could never
