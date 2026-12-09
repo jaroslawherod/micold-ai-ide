@@ -103,6 +103,21 @@ if has "missing tool nosuchtool:" && has "install:"; then pass "a session row wi
 else fail "a session row without a hint entry still gets a generic hint" "$out"; fi
 use_list
 
+# #2282: jq only in $HOME/.cargo/bin (HOME is $work), not on PATH: the preflight passes.
+healthy; mkdir -p "$work/.cargo/bin"; mv "$work/bin/jq" "$work/.cargo/bin/jq"
+out="$(run)"
+if has PREFLIGHT-OK; then pass "jq in \$HOME/.cargo/bin counts"; else fail "jq in \$HOME/.cargo/bin counts" "$out"; fi
+if has "PREFLIGHT-PATH" && has "$work/.cargo/bin"; then pass "off-PATH tool: prints the export line for the caller"; else fail "off-PATH tool: prints the export line for the caller" "$out"; fi
+# Same for a mise shim.
+rm -rf "$work/.cargo"
+healthy; mkdir -p "$work/.local/share/mise/shims"; mv "$work/bin/jq" "$work/.local/share/mise/shims/jq"
+out="$(run)"
+if has PREFLIGHT-OK; then pass "jq in the mise shims dir counts"; else fail "jq in the mise shims dir counts" "$out"; fi
+rm -rf "$work/.cargo" "$work/.local"
+# Missing everywhere: says where it looked.
+healthy; rm "$work/bin/jq"; out="$(run)"
+if has "missing tool jq" && has "$work/.cargo/bin"; then pass "missing tool names where it looked"; else fail "missing tool names where it looked" "$out"; fi
+
 healthy; out="$(NEED_LSP=1 run)"
 if has "rust-analyzer"; then pass "rust-analyzer required when LSP is"; else fail "rust-analyzer required when LSP is" "$out"; fi
 
