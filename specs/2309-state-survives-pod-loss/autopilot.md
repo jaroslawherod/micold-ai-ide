@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-nt4ivh
 - **Started**: 2026-12-09
 - **Phase**: implement (M1)
-- **Next step**: scoped gate, merge origin/main, push, wait for CI
+- **Next step**: wait for CI on #2330, squash-merge on green
 
 ## Pull requests
 
@@ -60,6 +60,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review A M1 2309 | 5 | CI-red fix diff (registry_prompt) | 7794914393f6f1e08673de951cba26ebb19003bc | e34f68598bde2197971d48d5ab060131335f8a06:92e44e45b2e33497f8d0e090a1348fd526d06049 | CHANGES (F1 MAJOR: no-terminal filter read a nonexistent session.project, fixed in 7794914393f6f1e08673de951cba26ebb19003bc by location_id prefix + non-empty assert; F2 MAJOR declined: RegistryProject.placements exists, messages.rs:2194, Placement{daemon,path}). CI flakes judged, not fixed: a_cut_loses_and_repeats_nothing::tls, sandbox ssh test; every other pod_recovery field checked against its reply struct (ProjectRegistry.projects, Sessions.rows, TranscriptOpened.entries[].text, HeldTokens.tokens, InterruptedTasks.tasks, WorktreeCreated.location, Snapshot.projects[].id) |
 | Review A M1 2309 | 6 | CI-red fix diff (registry_prompt, round 5 fix) | 7794914393f6f1e08673de951cba26ebb19003bc | 4fd21805a5ba24654c23fbc70b52258295383ffc:f73cb1ec2ba4f8deb6a33bd913884035de1b1876 | CLEAN |
 | Review A M1 2309 | 7 | M1 fix 3fb018c7a (recorded history) | 3fb018c7a0d25e608e2ed369390cc3738b4689a0 | 575a9c94ae8551975201e06e406b017453416983:3fb018c7a0d25e608e2ed369390cc3738b4689a0 | CHANGES (F1 MAJOR: unbounded transcript read, F2 MINOR: compact-summary and transcript-only lines replayed, F3 MINOR: repeated lookup for a never-run session; all fixed in the next commit) |
+| Review A M1 2309 | 8 | M1 round 7 fix d344c4d22 | d344c4d22cc4c1778ec1d03b35d1ef8190336766 | 5013385d0aaa9561c26de234f7c4103e0fd420e9:d344c4d22cc4c1778ec1d03b35d1ef8190336766 | CLEAN (optional MINOR: first_turn.rs:211 read_suffix_bounded keeps an unterminated last line; benign, left) |
 
 ## Declined review findings
 
@@ -68,7 +69,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-None.
+M1 PR #2330 pushed at HEADSHA, waiting on CI; on green squash-merge (jaro approved 'merge each on green' 2026-12-09 on a card in the #2309 thread); kind e2e pod_recovery found and fixed two real gaps (structured adoption, earlier messages); then M2 (T021-T028, T034-T035), then M3. Scoped gate green (fmt, clippy -D warnings core+daemon, discover_claude_structured, ai_cli_provider); two micold-core `--test main` settings tests (settings_refuses_save_over_failed_read, settings_write_is_logged) fail as root and also fail on origin/main (196f49f71).
 
 ## Open escalation
 
