@@ -2334,6 +2334,12 @@ export interface ProjectPatch {
    */
   default_branch?: string | null;
   /**
+   * The default prompt (#2277, FR-016); `null` or an empty text clears it. A text that does
+   * not parse as a prompt template, or is over `default_prompt_max`, is refused `refused` with
+   * the reason `unknown_placeholder`, `unbalanced_brace` or `too_long` and nothing is saved.
+   */
+  default_prompt?: string | null;
+  /**
    * The environment allowlist, replacing the old one; a reserved or malformed name is refused
    * `env_reserved` or `env_name_invalid` and nothing is saved (#2175, FR-045).
    */
@@ -3485,6 +3491,15 @@ export interface RegistryProject {
    * The default branch.
    */
   default_branch?: string | null;
+  /**
+   * Its default prompt (#2277, FR-016): the text a new session there starts from, in place of
+   * the daemon-wide one; absent when none is set.
+   */
+  default_prompt?: string | null;
+  /**
+   * The longest default prompt it may hold, in characters (FR-018), so the page shows the limit.
+   */
+  default_prompt_max?: number;
   /**
    * The names of the daemon variables its sessions and setup scripts also get (#2175, FR-044).
    */

@@ -2613,7 +2613,8 @@ impl InProcess {
         issue_body: Option<&str>,
     ) -> Result<Option<String>, ApiError> {
         let (conversation, catalog) = self.welcome(daemon).await?;
-        let (_, dir, worktree) = find_location(&catalog, project, location)?;
+        let (found, dir, worktree) = find_location(&catalog, project, location)?;
+        let identity = found.identity.as_str().to_owned();
         let branch = worktree
             .and_then(|w| w.branch.as_deref())
             .unwrap_or_default();
@@ -2623,11 +2624,33 @@ impl InProcess {
         };
         facts.issue_title = issue_title.unwrap_or_default().to_owned();
         facts.issue_body = issue_body.unwrap_or_default().to_owned();
-        let template = conversation
-            .welcomed()
-            .map(|(_, settings)| settings.default_prompt_template.as_str())
-            .unwrap_or_default();
+        // #2277 (FR-017): the project's own default prompt replaces the daemon-wide one when set.
+        let own = self.project_prompt(identity).await;
+        let template = own.as_deref().unwrap_or_else(|| {
+            conversation
+                .welcomed()
+                .map(|(_, settings)| settings.default_prompt_template.as_str())
+                .unwrap_or_default()
+        });
         Ok(render_text(template, &facts))
+    }
+
+    /// The default prompt stored for project `identity` in the registry (#2277, FR-017): `None`
+    /// when none is set, there is no store, or the store fails (logged), so the daemon-wide
+    /// template applies.
+    async fn project_prompt(&self, identity: String) -> Option<String> {
+        let store = self.shared.token_store().cloned()?;
+        let rows = tokio::task::spawn_blocking(move || store.projects.list()).await;
+        match rows {
+            Ok(Ok(rows)) => rows
+                .into_iter()
+                .find(|row| row.identity == identity)
+                .and_then(|row| row.default_prompt),
+            _ => {
+                tracing::warn!("a project's default prompt was not read; the daemon's applies");
+                None
+            }
+        }
     }
 
     /// The plan usage of online `daemon`, from a `Welcome` of its own: the windows still current,

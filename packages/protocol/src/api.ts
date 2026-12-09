@@ -266,6 +266,10 @@ export interface RegistryProjectEntry {
   envAllowlist: string[];
   /** Its Jira settings (#2126 M8, FR-026); null until migration or an edit stored them. */
   jira: ProjectJiraSettings | null;
+  /** Its default prompt (#2277, FR-016): a new session there starts from it in place of the daemon-wide one; null when none is set. */
+  defaultPrompt: string | null;
+  /** The longest default prompt it may hold, in characters (FR-018). */
+  defaultPromptMax: number;
   placements: RegistryPlacement[];
 }
 
@@ -286,6 +290,8 @@ export interface RegistryPatch {
   envAllowlist?: string[];
   /** Replaces the Jira settings (#2126 M8); a part the daemon would not store is refused and nothing is saved. */
   jira?: ProjectJiraSettings;
+  /** Replaces the default prompt (#2277); null or empty clears it. A text that does not parse is refused `unknown_placeholder` or `unbalanced_brace`, one over `defaultPromptMax` `too_long`, and nothing is saved. */
+  defaultPrompt?: string | null;
 }
 
 export type GithubTokenRemoval = { kind: "removed"; tokens: GithubTokenEntry[] } | { kind: "confirm"; projects: string[] };

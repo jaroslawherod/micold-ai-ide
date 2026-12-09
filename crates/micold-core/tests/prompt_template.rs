@@ -121,3 +121,53 @@ fn a_worktree_names_its_issue_type_and_name() {
     let plain = WorktreeFacts::for_worktree("spike", "spike");
     assert_eq!((plain.issue.as_str(), plain.type_.as_str()), ("", ""));
 }
+
+/// #2277 M3 T030 (FR-016, FR-018): a project's default prompt is refused for the reasons the
+/// daemon-wide one is, plus its length, and accepted at the limit.
+mod project_prompt {
+    use micold_core::prompt_template::{
+        validate_project_prompt, ProjectPromptRefusal, PromptTemplate, MAX_PROJECT_PROMPT_CHARS,
+    };
+
+    #[test]
+    fn refuses_what_the_daemon_wide_template_refuses_with_its_text() {
+        for text in ["Fix {nope}", "a } b", "open { brace", "{issue"] {
+            let theirs = PromptTemplate::parse(text).unwrap_err();
+            let ours = validate_project_prompt(text).unwrap_err();
+            assert_eq!(
+                ours,
+                ProjectPromptRefusal::Template(theirs.clone()),
+                "{text}"
+            );
+            assert_eq!(ours.to_string(), theirs.to_string(), "{text}");
+            let reason = if text.contains("nope") {
+                "unknown_placeholder"
+            } else {
+                "unbalanced_brace"
+            };
+            assert_eq!(ours.reason(), reason, "{text}");
+        }
+    }
+
+    #[test]
+    fn accepts_at_the_limit_and_refuses_one_over_counting_characters() {
+        let at = "é".repeat(MAX_PROJECT_PROMPT_CHARS);
+        assert_eq!(validate_project_prompt(&at), Ok(()));
+        let over = format!("{at}x");
+        let refusal = validate_project_prompt(&over).unwrap_err();
+        assert_eq!(refusal, ProjectPromptRefusal::TooLong);
+        assert_eq!(refusal.reason(), "too_long");
+        assert!(
+            refusal
+                .to_string()
+                .contains(&MAX_PROJECT_PROMPT_CHARS.to_string()),
+            "names the limit: {refusal}"
+        );
+    }
+
+    #[test]
+    fn accepts_placeholders_escaped_braces_and_blank_text() {
+        assert_eq!(validate_project_prompt("Fix {issue_title} {{ok}}"), Ok(()));
+        assert_eq!(validate_project_prompt(""), Ok(()));
+    }
+}

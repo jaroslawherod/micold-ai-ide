@@ -8,6 +8,7 @@
 //! `ci/tokens.yaml` installed. `relay` (#2175 M17) adds a real Claude Code session, the fake upstream MCP
 //! server and the daemon's probe variable.
 //! `registry_sync` (#2277 M1) proves the registry follows add, forget and a daemon restart.
+//! `project_prompt` (#2277 M3) proves a project's default prompt is its next session's prefill.
 //! `settings` (#2126 M8) edits a project's Jira settings and proves the next work order applies them.
 
 mod b_flow;
@@ -16,6 +17,7 @@ mod git_author;
 mod mcp_structured;
 mod migration;
 mod pairs;
+mod project_prompt;
 mod registry_sync;
 mod relay;
 mod settings;

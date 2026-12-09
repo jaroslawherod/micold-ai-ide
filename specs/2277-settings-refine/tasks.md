@@ -71,15 +71,15 @@ description: "Task list for Refine Settings (#2277)"
 
 **Independent test**: set a prompt on a project, start a session there and see it prefilled; another project shows the daemon default.
 
-- [ ] T030 [P] [US4] Test (red) core unit in `crates/micold-core/src/prompt_template.rs`: `validate_project_prompt` refuses the same reasons as `PromptTemplate::parse` plus `too_long`, accepts at the limit.
-- [ ] T031 [US4] Test (red) `crates/micold-daemon/tests/orchestrator/ws_project_prompt.rs` (new): set, refusal stores nothing, clear falls back to the daemon template, prefill order project then daemon (replaces, D2), persists across an orchestrator restart, non-owner refused (FR-024), `defaultPromptMax` returned.
-- [ ] T032 [P] [US4] Test (red) jest `projectPrompt.test.tsx` and Playwright `apps/client/e2e/settings-prompt.spec.ts` (three browsers): edit, limit shown, refusal text, clear; mock-vs-real contract case for `defaultPrompt`; kind e2e `crates/micold-e2e/tests/tokens/project_prompt.rs` (SC-006).
-- [ ] T033 [US4] Core: `MAX_PROJECT_PROMPT_CHARS`, `validate_project_prompt`; `RegistryProject.default_prompt`, `default_prompt_max`, `ProjectPatch.default_prompt` in `messages.rs` and `project_registry.rs` `ProjectEntry.default_prompt`; regenerate with `scripts/api-types.sh`.
-- [ ] T034 [US4] Migration `crates/micold-daemon/migrations/{sqlite,postgres}/0012_project_default_prompt.sql`; store column in `db/projects.rs`; `projects.rs` `update_project` validates and stores.
-- [ ] T035 [US4] `directory.rs` `prefill`: look the project up in the catalog by identity, read `default_prompt` from the store through `spawn_blocking`, render through `render_text`.
-- [ ] T036 [US4] `packages/protocol` mock and real `defaultPrompt`; `ProjectPromptGroup.tsx` in the project card; strings in both languages.
-- [ ] T037 [US4] User guide: `docs/user-guide/orchestrator-mode.md` and `web-client.md` (per-project default prompt, replaces the daemon default).
-- [ ] T037a [US4] Confirm T030 to T032 pass; `scripts/api-types.sh -- --check` clean; clippy and fmt.
+- [x] T030 [P] [US4] Test (red) core unit in `crates/micold-core/src/prompt_template.rs`: `validate_project_prompt` refuses the same reasons as `PromptTemplate::parse` plus `too_long`, accepts at the limit.
+- [x] T031 [US4] Test (red) `crates/micold-daemon/tests/orchestrator/ws_project_prompt.rs` (new): set, refusal stores nothing, clear falls back to the daemon template, prefill order project then daemon (replaces, D2), persists across an orchestrator restart, non-owner refused (FR-024), `defaultPromptMax` returned.
+- [x] T032 [P] [US4] Test (red) jest `projectPrompt.test.tsx` and Playwright `apps/client/e2e/settings-prompt.spec.ts` (three browsers): edit, limit shown, refusal text, clear; mock-vs-real contract case for `defaultPrompt`; kind e2e `crates/micold-e2e/tests/tokens/project_prompt.rs` (SC-006).
+- [x] T033 [US4] Core: `MAX_PROJECT_PROMPT_CHARS`, `validate_project_prompt`; `RegistryProject.default_prompt`, `default_prompt_max`, `ProjectPatch.default_prompt` in `messages.rs` and `project_registry.rs` `ProjectEntry.default_prompt`; regenerate with `scripts/api-types.sh`.
+- [x] T034 [US4] Migration `crates/micold-daemon/migrations/{sqlite,postgres}/0012_project_default_prompt.sql`; store column in `db/projects.rs`; `projects.rs` `update_project` validates and stores.
+- [x] T035 [US4] `directory.rs` `prefill`: look the project up in the catalog by identity, read `default_prompt` from the store through `spawn_blocking`, render through `render_text`.
+- [x] T036 [US4] `packages/protocol` mock and real `defaultPrompt`; `ProjectPromptGroup.tsx` in the project card; strings in both languages.
+- [x] T037 [US4] User guide: `docs/user-guide/orchestrator-mode.md` and `web-client.md` (per-project default prompt, replaces the daemon default).
+- [x] T037a [US4] Confirm T030 to T032 pass; `scripts/api-types.sh -- --check` clean; clippy and fmt.
 
 ## Phase 5: User Story 5 - MCP servers and tokens per project (milestone M4, last)
 

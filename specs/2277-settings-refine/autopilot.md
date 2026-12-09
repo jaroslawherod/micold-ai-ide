@@ -8,10 +8,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default
 - **Supervised**: no <!-- `yes` when the run started with AUTOPILOT_SUPERVISED set: an escalation is recorded and the turn ends, no interactive question -->
 - **Issue**: #2277
-- **Worktree branch**: claude/project-thread-2wcx1s
+- **Worktree branch**: claude/project-thread-zx4u4s
 - **Started**: 2026-12-08
 - **Phase**: implement
-- **Next step**: M2 PR open (draft); orchestrator runs review B, waits on CI (firefox, webkit, full gate) and merges; then M3
+- **Next step**: M3 PR open (draft); orchestrator runs review B, waits on CI (kind, firefox, webkit, full gate) and merges; then M4
 
 ## Pull requests
 
@@ -19,15 +19,16 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|
 | #2278 | Design | merged | b7a7f81b6 |
 | #2281 | M1 | merged | e7db61f77 |
-| #2301 | M2 | open (draft) | |
+| #2301 | M2 | merged | 18513a8c6 |
+| #2302 | M3 | open (draft) | |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
 | M1 | T001–T020 | full | Registry follows the sidebar | #2281 | merged e7db61f77 |
-| M2 | T021–T029 | full | Full-screen cards and project card | #2301 | PR open |
-| M3 | T030–T037a | full | Default prompt per project | #… | pending |
+| M2 | T021–T029 | full | Full-screen cards and project card | #2301 | merged 18513a8c6 |
+| M3 | T030–T037a | full | Default prompt per project | #2302 | PR open |
 | M4 | T038–T043 | full | MCP servers and tokens per project (last) | #… | pending |
 
 ## Decisions
@@ -62,6 +63,18 @@ finds this file by its **Worktree branch** line. Keep it true.
 - Local runs: jest 1486 passed with coverage, diff coverage 95.6%; Playwright chromium (installed Chrome) 210 passed; firefox and webkit not installed here, CI runs them. Visual pass (light, dark, 360, 1440, chromium) looked right.
 - Local gate: no Rust changed; the full cargo gate is left to CI.
 
+## M3 notes
+
+- Previous PR #2301 merged at 18513a8c6 (passed by the orchestrator). `branch-start.sh 2301` printed `PREVIOUS-PR-OPEN: #2301 is UNKNOWN` (gh unauthenticated); the branch already held main plus the handover merge, used as is.
+- Refusal reasons for a project prompt reuse the daemon-wide ones (`unknown_placeholder`, `unbalanced_brace`, same message text from `TemplateError`) plus `too_long`; `TokenFailure::Prompt(ProjectPromptRefusal)` carries them. Length counts characters (`chars().count()`), limit 8000, sent as `default_prompt_max`.
+- Empty text or `null` clears the prompt (stored NULL). A non-empty text that renders blank for a worktree yields no prefill (it replaces the daemon template, D2).
+- Audit: an edit is the existing `project.updated` event with `default_prompt` in its field list (never the text); data-model.md named a separate `project.default_prompt` event, not added.
+- Prefill: `directory.rs` `project_prompt` reads the registry row by the catalog project's identity through `spawn_blocking`; a store failure is logged and the daemon template applies.
+- Web: `ProjectPromptGroup.tsx` in the project card; the group hook moved to `useGroupSave.ts`. Mock: `defaultPrompt`/`defaultPromptMax`, same refusals; the mock keeps state in memory, so the Playwright spec does not reload.
+- Local runs: `ws_project_prompt` 4 passed (first run red on a stale reason code, then green), core `prompt_template::project_prompt` 3 passed, jest settings/i18n/protocol 297 passed, `tsc` clean, Playwright chromium (installed Chrome via `PW_CHROMIUM_CHANNEL=chrome`) `settings-prompt` and `settings-project-card` passed; firefox, webkit and the kind e2e `tokens::project_prompt` (compiles, `cargo check -p micold-e2e --tests`) are left to CI. `scripts/api-types.sh --check` clean.
+- Local gate: `scripts/gate.sh` fmt, clippy and `cargo nextest` (8114 passed) green at 9e3dc9f8b; the one failure is the `scripts/tests` autopilot case `facts: caps the callers shown and flags truncation` (git push negotiation in this sandbox; touches no file of this diff), so the gate did not record the tree. Installed `cargo-nextest` and `openssh-client` for the run; the first run caught a missing `v0012.sql` store-migration fixture, added. One `orchestrator_resume` timing flake passed alone.
+- Reviews: no Agent tool in this unit. Review A: self-review of the diff only (no BLOCKER or MAJOR found); review B left to the orchestrator.
+
 ## M1 notes
 
 - Previous PR #2278 merged at b7a7f81b6 (recorded by the M1 unit).
@@ -84,7 +97,7 @@ Settings lists the orchestrator project registry (`project_registry`), not the s
 
 ## Handover
 
-None.
+M2 PR #2301 squash-merged 2026-12-09 (18513a8c6) under jaro's standing approval after review B (2 rounds; F3 TDD-log MINOR left: this feature has no tdd/ loop). Firefox treats the settings scroller as a tab stop (settings-layout Tab test allows it). Next: M3 in a fresh thread via `/speckit-autopilot resume`, branch from main and fetch this handover branch. Units lack the Agent tool in cloud: orchestrator runs review B.
 
 ## Open escalation
 

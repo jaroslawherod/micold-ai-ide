@@ -887,6 +887,7 @@ export class RealOrchestratorApi implements OrchestratorApi {
     if (patch.placements !== undefined) wire.placements = patch.placements.map((p) => ({ daemon: p.daemon, path: p.path }));
     if (patch.envAllowlist !== undefined) wire.env_allowlist = [...patch.envAllowlist];
     if (patch.jira !== undefined) wire.jira = jiraToWire(patch.jira);
+    if (patch.defaultPrompt !== undefined) wire.default_prompt = patch.defaultPrompt;
     return this.registry({ type: "update_project", project, patch: wire });
   }
 
@@ -1308,6 +1309,8 @@ function registryEntry(row: Wire.RegistryProject): RegistryProjectEntry {
     tokenChoice: row.token_choice as RegistryProjectEntry["tokenChoice"],
     envAllowlist: [...(row.env_allowlist ?? [])],
     jira: row.jira ? jiraFromWire(row.jira) : null,
+    defaultPrompt: row.default_prompt ?? null,
+    defaultPromptMax: row.default_prompt_max ?? 0,
     placements: row.placements.map((p) => ({ daemon: p.daemon, path: p.path })),
   };
 }

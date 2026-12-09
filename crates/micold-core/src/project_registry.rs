@@ -224,6 +224,9 @@ pub struct ProjectEntry {
     /// Its Jira settings, once the registry holds them (#2126 M8): `None` until migration step 2
     /// or an edit set them, so an order then leaves the daemon's own as they are.
     pub jira: Option<ProjectJira>,
+    /// Its default prompt (#2277): the text a new session there starts from, in place of the
+    /// daemon-wide one; `None` when none is set.
+    pub default_prompt: Option<String>,
     /// The daemons that may run it, in daemon order.
     pub placements: Vec<Placement>,
 }
@@ -268,6 +271,7 @@ impl ProjectEntry {
             token: None,
             env_allowlist: Vec::new(),
             jira: None,
+            default_prompt: None,
             placements: Vec::new(),
         }
     }

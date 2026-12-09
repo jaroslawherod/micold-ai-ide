@@ -1,12 +1,12 @@
 // One project's card (#2277 US3, FR-013 to FR-015): the project's name and identity in its header,
-// and one titled group per setting it has: repository and branch, token, Git author, Jira, environment
-// allowlist and placements. Each group saves on its own, with its own busy state and failure, so a
+// and one titled group per setting it has: repository and branch, token, Git author, Jira, default prompt, environment
+// allowlist, default prompt and placements. Each group saves on its own, with its own busy state and failure, so a
 // refused save in one group leaves the unsaved edits of the others as they are (FR-014). The values
 // come from the registry entry as stored (FR-015). A project placed nowhere offers its deletion.
 import React, { useState } from "react";
 import { View } from "react-native";
 import { Button, Text, TextInput } from "react-native-paper";
-import type { GithubTokenEntry, RegistryPatch, RegistryProjectEntry } from "@micold/protocol";
+import type { GithubTokenEntry, RegistryProjectEntry } from "@micold/protocol";
 import { useApi } from "../../api/ApiProvider";
 import { SettingsCard } from "../../components/SettingsCard";
 import { useT } from "../../i18n/IntlProvider";
@@ -15,7 +15,9 @@ import { spacing } from "../../theme/tokens.generated";
 import { useRequest } from "../projects/useRequest";
 import { EnvAllowlistEditor } from "./EnvAllowlistEditor";
 import { GitAuthorEditor } from "./GitAuthorEditor";
+import { ProjectPromptGroup } from "./ProjectPromptGroup";
 import { ProjectSettingsEditor } from "./ProjectSettingsEditor";
+import { useGroupSave } from "./useGroupSave";
 
 export type ProjectCardProps = {
   project: RegistryProjectEntry;
@@ -29,27 +31,6 @@ export type ProjectCardProps = {
   /** The list is stale (a refused deletion): load it again. */
   onRetry(): void;
 };
-
-/** A group's own request: busy, failure and a save that answers with the registry's new list. */
-function useGroupSave(project: RegistryProjectEntry, beginSave: () => (list: RegistryProjectEntry[]) => void, onTokens?: (tokens: GithubTokenEntry[]) => void) {
-  const { orchestrator } = useApi();
-  const { busy, failure, run } = useRequest();
-  const save = (patch: RegistryPatch, after?: () => void) => {
-    const onList = beginSave();
-    run(
-      async () => {
-        const list = await orchestrator.updateProject(project.identity, patch);
-        if (onTokens && patch.token !== undefined) onTokens(await orchestrator.listGithubTokens());
-        return list;
-      },
-      (list) => {
-        onList(list);
-        after?.();
-      },
-    );
-  };
-  return { busy, failure, save };
-}
 
 function GroupFailure({ failure, testID }: { failure: MessageId | null; testID: string }) {
   const t = useT();
@@ -81,6 +62,9 @@ export function ProjectCard({ project: p, tokens, onTokens, beginSave, onDeleted
       </SettingsCard>
       <SettingsCard testID={group("jira")} {...named(t("settings.jira"))}>
         <RepositoryGroup project={p} part="jira" beginSave={beginSave} />
+      </SettingsCard>
+      <SettingsCard testID={group("prompt")} {...named(t("settings.project.prompt.title"))} description={t("settings.project.prompt.hint")}>
+        <ProjectPromptGroup project={p} beginSave={beginSave} />
       </SettingsCard>
       <SettingsCard testID={group("env")} {...named(t("settings.orchestratorProjects.env.title"))}>
         <EnvGroup project={p} beginSave={beginSave} />

@@ -61,6 +61,8 @@ pub enum TokenFailure {
     UpstreamNameTaken,
     /// No such upstream credential.
     UnknownUpstream,
+    /// A project's default prompt is refused (#2277, FR-016, FR-018); nothing was stored.
+    Prompt(micold_core::prompt_template::ProjectPromptRefusal),
     /// A project request refused for `reason` (#2277: `unknown_project`, `still_placed`,
     /// `credentials_changed`); `names` are the credentials it concerns, never a value.
     ProjectRefused {
@@ -85,6 +87,7 @@ impl fmt::Display for TokenFailure {
             Self::Upstream(refusal) => refusal.fmt(f),
             Self::UpstreamNameTaken => f.write_str("an upstream credential of this name exists"),
             Self::UnknownUpstream => f.write_str("no such upstream credential"),
+            Self::Prompt(refusal) => refusal.fmt(f),
             Self::ProjectRefused { reason, names } if names.is_empty() => f.write_str(reason),
             Self::ProjectRefused { reason, names } => write!(f, "{reason}: {}", names.join(" ")),
         }
@@ -96,6 +99,9 @@ impl TokenFailure {
     pub fn to_message(&self, id: u64) -> ServerMessage {
         if let Self::ProjectRefused { reason, .. } = self {
             return ServerMessage::refused(id, *reason, self.to_string());
+        }
+        if let Self::Prompt(refusal) = self {
+            return ServerMessage::refused(id, refusal.reason(), self.to_string());
         }
         let code = match self {
             Self::Refused(TokenRefusal::InvalidName) => ErrorCode::InvalidName,
@@ -115,9 +121,10 @@ impl TokenFailure {
                 }
             }
             Self::UpstreamNameTaken => ErrorCode::UpstreamNameTaken,
-            Self::ConfirmRequired(_) | Self::Invalid(_) | Self::ProjectRefused { .. } => {
-                ErrorCode::Refused
-            }
+            Self::ConfirmRequired(_)
+            | Self::Invalid(_)
+            | Self::Prompt(_)
+            | Self::ProjectRefused { .. } => ErrorCode::Refused,
             Self::Store(_) => ErrorCode::Internal,
             Self::EnvName(refusal) => match refusal {
                 micold_core::session_env::NameRefusal::Reserved(_) => ErrorCode::EnvReserved,
