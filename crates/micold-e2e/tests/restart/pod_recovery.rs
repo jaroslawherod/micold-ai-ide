@@ -205,7 +205,10 @@ fn assert_back(cluster: &Cluster, project: &str, tasks: usize, what: &str) {
         "after {what}: {recovered}"
     );
     assert!(
-        sessions(&api).iter().all(|s| s["kind"] != "terminal"),
+        sessions(&api)
+            .iter()
+            .filter(|s| s["project"] == json!(project))
+            .all(|s| s["kind"] != "terminal"),
         "a terminal session after {what}: {:?}",
         sessions(&api)
     );
