@@ -373,8 +373,8 @@ export function Composer({ daemon, sessionId, effort, permissionMode, autoUnavai
           </Text>
         </View>
       ) : null}
-      {settings.mode || settings.effort || focused || !connected ? (
-        <View testID="composer-actions" style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: spacing.sm }}>
+      {/* Always mounted, so a blur (a click on Send) does not shift the bar under the pointer. */}
+      <View testID="composer-actions" style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: spacing.sm, minHeight: 32 }}>
           {settings.mode ? <ModeChip daemon={daemon} sessionId={sessionId} mode={permissionMode} autoUnavailable={autoUnavailable ?? false} enabled={enabled} /> : null}
           {settings.effort ? <EffortChip daemon={daemon} sessionId={sessionId} effort={effort} enabled={enabled} /> : null}
           <View style={{ flex: 1 }} />
@@ -385,7 +385,6 @@ export function Composer({ daemon, sessionId, effort, permissionMode, autoUnavai
           ) : null}
           {connected ? null : <Text variant="bodySmall">{t("composer.disconnected")}</Text>}
         </View>
-      ) : null}
       {autoUnavailable ? (
         <View accessible accessibilityRole="alert">
           <Text testID="mode-auto-unavailable" variant="bodySmall">
