@@ -52,6 +52,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Tasks | 1 | tasks.md, plan/spec analyze fixes | 700e2c1c872fbfa03349430e59d6148e616bf41f | c3017141829184b6816818568cdd9e910966f6b1:9a1326853989c28e0a517fc97f36754c61690f8d | CHANGES: 2 MAJOR, 2 MINOR (all fixed: tests/live checks moved before their changes and renumbered, M2 tier full, T019 schema reason) |
 | Tasks | 2 | tasks fix diff | 700e2c1c872fbfa03349430e59d6148e616bf41f | 48f725a829414237f75d57db29bbca6d66133d4b:700e2c1c872fbfa03349430e59d6148e616bf41f | CLEAN (1 MINOR: D7 task IDs, fixed) |
 | Tasks | 2 | 2320 | 700e2c1c872fbfa03349430e59d6148e616bf41f | 48f725a829414237f75d57db29bbca6d66133d4b:700e2c1c872fbfa03349430e59d6148e616bf41f | CLEAN: design PR verdict; tasks round 2 covered the final spec/plan/tasks, head differs only in ledger since |
+| Tasks | 3 | 2320 | 5d3221460b5dac19e058aa6c6eecc59670eac842 | 700e2c1c872fbfa03349430e59d6148e616bf41f:5d3221460b5dac19e058aa6c6eecc59670eac842 | CLEAN: rebase onto main, feature.json conflict resolved, design content unchanged |
 
 ## Declined review findings
 
