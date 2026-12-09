@@ -12,7 +12,7 @@ One Owner action, `provision_daemon`, makes the orchestrator mint a token bound 
 
 **Language/Version**: Rust (workspace edition), TypeScript + React Native web client (`apps/client`).
 
-**Primary Dependencies**: existing only: `micold-core` (`orchestrator::{enroll,token,ca}`, `provision`, `ssh`, `kube`, `daemon_config`, `client_api`), `micold-daemon` (`orchestrator::enroll_api`, `enroll.rs`). No new crate.
+**Primary Dependencies**: existing crates: `micold-core` (`orchestrator::{enroll,token,ca}`, `provision`, `ssh`, `kube`, `daemon_config`, `client_api`), `micold-daemon` (`orchestrator::enroll_api`, `enroll.rs`). One NEW Linux-only dependency for FR-004: the `landlock` crate (cfg(target_os = "linux"), absent on Windows builds where `win_job.rs` applies), pending its licence and vendoring check (research R3).
 
 **Storage**: SQLite/Postgres `enrollments` table as today (#1729). Schema change: a nullable `refused_reason` column and a partial unique index on pending `bound_daemon_id`, as new SQLite and Postgres migrations (`crates/micold-daemon/migrations/{sqlite,postgres}/`, next number) with `db/auth.rs` queries (see data-model.md). No new table. Delivery-attempt state is process memory, bounded, lost on orchestrator restart (the token store still shows pending/expired). Local mode needs no remote service (IV).
 
@@ -39,7 +39,7 @@ One Owner action, `provision_daemon`, makes the orchestrator mint a token bound 
 - [x] **VII. Documentation**: update `docs/user-guide/orchestrator-ca.md`, `daemon-configuration.md`, `kubernetes-daemons.md`, `sandboxed-daemon.md`.
 - [x] **VIII. Reusable UI**: the provision form and status use the shared form, status-badge and button primitives already used by `EnrollmentTokens.tsx`; no feature-local one-offs.
 
-Post-design re-check: PASS, no violations; Complexity Tracking is empty.
+Post-design re-check: PASS, no violations; Complexity Tracking holds only the conditional R3 fallback.
 
 ## Project Structure
 
@@ -57,16 +57,18 @@ specs/1731-orchestrator-enrolls-daemons/
 crates/micold-core/src/
 ├── orchestrator/provisioning.rs   # NEW: render_daemon_toml, EnrollmentState, Placement request types, state derivation (pure)
 ├── orchestrator/{enroll,token,store}.rs  # bound-token lookup, revoke-previous, record refused attempt (small additions)
-(micold-daemon) db/auth.rs + migrations/{sqlite,postgres}/NNNN_enrollment_refused.sql  # NEW column, partial unique index
 ├── client_api/messages.rs         # ProvisionDaemon request, DaemonProvisioned reply, enrollment on DaemonDetail
 ├── provision/mod.rs, ssh/provision.rs  # reused as is: ConfigDelivery for host/SSH
-├── sandbox/ (container) + kube/ (pod)  # NEW deliver-only functions: copy config+token into a running container; apply ConfigMap+Secret to an existing namespace without starting a pod (reusing kube::manifest::{config_map,secret}); each tested against its fake
+├── sandbox/lifecycle.rs (container) + kube/lifecycle.rs (pod)  # NEW deliver-only functions: copy config+token into a running container; apply ConfigMap+Secret to an existing namespace without starting a pod (reusing kube::manifest::{config_map,secret}); each tested against its fake
+├── orchestrator/{audit,redact}.rs  # audit entry fields; redaction extended
 └── daemon_config/                 # reused: validate the rendered text
 crates/micold-daemon/src/
+├── orchestrator/db/auth.rs  # enrollment queries (the `enrollments` table lives here): bound-token lookup, refused_reason, one-pending-per-id
+├── migrations/{sqlite,postgres}/NNNN_enrollment_refused.sql  # NEW column, partial unique index
 ├── orchestrator/provision_api.rs  # NEW: handler; Placement trait + adapters (host, ssh, container, pod); attempt log
 ├── orchestrator/{enroll_api,authz,ops,list}.rs  # route, Owner check, state in list, audit
 ├── startup_enroll.rs              # NEW: FR-013, reuses enroll::enroll
-└── crates/micold-core/src/spawn.rs (session child spawn) # applies the identity-directory deny (research R3)
+└── supervisor.rs (`spawn_ai_cli`, `spawn_shell`, `spawn`)  # pre_exec applies the identity-directory Landlock deny (research R3)
 apps/client/src/features/settings/
 ├── DaemonConnections.tsx          # state text, pending rows, "Provision again"
 └── ProvisionDaemon.tsx            # NEW form (kind, SSH target, container, cluster, namespace)
@@ -94,7 +96,9 @@ docs/user-guide/                   # four pages above
 
 ## Test strategy
 
-- **Store/migrations**: SQLite and Postgres migration tests and upgrade fixtures (`store_suite.rs`), one-pending-per-id under concurrency.
+- **Store/migrations**: SQLite and Postgres migration tests and upgrade fixtures (`crates/micold-daemon/tests/orchestrator/store_suite.rs`), one-pending-per-id under concurrency.
+- **Pod Secret removal**: kube fake test that the token Secret is deleted on first `Enrolled` (FR-013, pod kind).
+- **Landlock unavailable**: unit test that an enrolled-identity daemon refuses session start and a daemon without identity or token file is unchanged.
 - **Audit and refusals**: daemon integration test of the audit entry fields (FR-008); role refusal reuses the existing authz refusal (`may_manage_enrollment` false), not a new reason.
 - **Core unit**: render (passes validation, names token file only, no secret text), state derivation for all six states, one-live-token invariant incl. concurrent creates.
 - **Daemon integration (fake placements)**: per kind, provision then start a daemon from exactly the delivered file and token to "enrolled" (SC-001); role refusal, `enroll_not_configured`, `daemon_enrolled`; half delivery leaves no usable token (FR-009); secret scan over logs, audit, replies (SC-003); startup enroll: success removes file, identity present ignores it, refusal keeps running and reports.
@@ -104,4 +108,4 @@ docs/user-guide/                   # four pages above
 
 ## Complexity Tracking
 
-Empty unless research R3's spike fails: then a manifest change (see R3) is recorded here with its Principle I/II impact.
+Principle II: session start is refused when Landlock is unavailable, scoped to daemons with an orchestrator identity or token file configured (other daemons unchanged). Plus, if research R3's spike fails: then a manifest change (see R3) is recorded here with its Principle I/II impact.
