@@ -47,6 +47,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Tasks 2310 | 2 | tasks | 7d35b19f681cafd531f40667511b1ff50c4acd1f | 3c64b5ab8f5c29ce46e404be380865dddc57dc6f:7d35b19f681cafd531f40667511b1ff50c4acd1f | CLEAN (1 minor: ledger blank line, fixed) |
 | M1 diff (A, code-review high) | 1 | 0a91339..76385ea | 76385eabdf23bb1db11de02aed8abf001aff8d7a | 5ae7c204aa0b43ee8f1386b73dc063b67d991801:76385eabdf23bb1db11de02aed8abf001aff8d7a | CHANGES: A-F1, F2 (template state), F3 (maxHeight), F4 (bypass), F5 hook extracted (ChoiceGroup merge declined) fixed |
 | M1 diff (B, conformance, sonnet) | 1 | 0a91339..76385ea | 76385eabdf23bb1db11de02aed8abf001aff8d7a | 5ae7c204aa0b43ee8f1386b73dc063b67d991801:76385eabdf23bb1db11de02aed8abf001aff8d7a | CHANGES: B-F1 (tdd/cycle-log.md written from a real red run), F2 (imports merged), F3 (jest cases added) fixed |
+| M1 diff (A, code-review high) | 2 | M1 | 9ec738b5d51c970760542561771473739852ca00 | 9536de84b37e495f761d90b7cb0a211d56cc67c8:deb2ca7da09489a6cd129d69c8bfdd6924d28c9a | pending |
+| M1 diff (B, conformance, sonnet) | 2 | M1 | 9ec738b5d51c970760542561771473739852ca00 | 9536de84b37e495f761d90b7cb0a211d56cc67c8:deb2ca7da09489a6cd129d69c8bfdd6924d28c9a | pending |
 
 ## Declined review findings
 
