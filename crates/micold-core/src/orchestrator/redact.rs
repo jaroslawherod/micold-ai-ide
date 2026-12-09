@@ -80,7 +80,8 @@ const SECRET_KEYS: [&str; 8] = [
 ];
 
 /// Value prefixes of well-known tokens.
-const TOKEN_PREFIXES: [&str; 8] = [
+const TOKEN_PREFIXES: [&str; 9] = [
+    "mce_",
     "ghp_",
     "gho_",
     "ghs_",
