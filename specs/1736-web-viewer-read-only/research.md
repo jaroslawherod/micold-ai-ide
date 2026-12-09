@@ -143,7 +143,7 @@ gating ~20 forms one by one would be a large diff for little reading value.
 |---|---|---|
 | FR-006, FR-007, FR-009, SC-002 | core unit: `classify` places every kind (`Follow` set exact); daemon unit: `authz::may_change` per role | `crates/micold-core/src/client_api/classify.rs` tests, `crates/micold-daemon/src/orchestrator/authz.rs` tests |
 | FR-006, FR-007, FR-008, FR-009, SC-002 | orchestrator ws integration: every `Write` kind refused `forbidden` for a viewer and not for operator/owner; every `Read` and `Follow` kind not refused for a viewer; a demotion refuses the next write | new `crates/micold-daemon/tests/orchestrator/ws_viewer.rs` (`StaticAuthenticator`, `set_role`), table driven from `KINDS` + `classify` so a new kind is covered |
-| FR-001, SC-004 (server) | ws integration: `auth_ok` carries the role; `set_role` + `AuthEvent::Changed` yields `role_changed` within 5 s with no client frame; tick path likewise | same file |
+| FR-001, SC-004 (server) | ws integration: `auth_ok` carries the role; `StaticAuthenticator::set_role` (publishes `AuthEvent::Changed`) yields `role_changed` within 5 s with no client frame; tick path: `TokenAuthenticator` + `MemoryAuthStore`, `store.set_role` with no event, `role_changed` within 5 s | same file |
 | FR-001, FR-002 (client) | protocol unit: `caller` is `unknown` before `auth_ok`, follows `auth_ok` and `role_changed`, maps an unknown string to `unknown`, survives a reconnect; mock defaults to owner | `packages/protocol/tests/real/caller.test.ts` (new), `packages/protocol/tests/api.test.ts` |
 | FR-003, FR-004, FR-005 | client component tests on the mock with `control.setRole`, including that a viewer's sidebar records no `openSetup` and its session no `openTerminal` call | `apps/client/tests/` (new `readOnly.test.tsx` covering `WhenMayChange`, transcript, permission card, session actions, sidebar, settings, shortcut) |
 | FR-010, SC-001, SC-003, US1-5 | Playwright on the e2e stack: viewer vs owner, live transcript still updates, role raised while open | new `apps/client/e2e/stack/viewer.spec.ts`; existing `composer*.spec.ts` unchanged |
@@ -158,9 +158,12 @@ into `apps/client/e2e/stack/fixtures.ts` and reuse them in `viewer.spec.ts`: the
 the local link and starts a structured session; a second browser context signs in as an invited
 viewer through the fake provider. The role raise of US1-5 uses the stack's control hook
 (`POST ${CONTROL}/users/<id>/role`, `crates/micold-daemon/src/orchestrator/auth_cli.rs`, which calls
-`store.set_role`) through a new fixture helper `setRole(user, role)` beside `invite()`. That path
-publishes no `AuthEvent`, so `viewer.spec.ts` exercises the 1 s tick path of SC-004; the
-`AuthEvent::Changed` path (an owner's `user_set_role`) is covered by `ws_viewer.rs`.
+`store.set_role`, then publishes `AuthEvent::Changed`) through a new fixture helper
+`setRole(user, role)` beside `invite()`. So `viewer.spec.ts` exercises the `AuthEvent::Changed` path
+of SC-004 end to end. The 1 s tick path (a role changed by another replica, so no event reaches this
+one) is covered in `ws_viewer.rs` with a `TokenAuthenticator` over a `MemoryAuthStore` whose role is
+changed by `store.set_role` without `publish` (as the `authn.rs` unit test at its `set_role` case
+does), expecting `role_changed` within 5 s.
 
 **Rationale**: the helpers exist; duplicating them would fail `mise run duplication`.
 
