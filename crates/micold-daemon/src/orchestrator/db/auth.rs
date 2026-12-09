@@ -241,7 +241,7 @@ async fn why_not_redeemable<T>(
     ))
     .bind(tenant)
     .bind(hash.as_str().to_owned())
-    .fetch_optional(conn)
+    .fetch_optional(&mut *conn)
     .await?;
     match row {
         None => refuse(refusal::token_unknown(what)),
