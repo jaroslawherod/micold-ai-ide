@@ -1302,6 +1302,20 @@ export type ServerMessage = {
 } & ServerMessage1;
 export type ServerMessage1 =
   | {
+      type: "auth_ok";
+      /**
+       * The signed-in user.
+       */
+      user: SignedInUser;
+    }
+  | {
+      /**
+       * The role now.
+       */
+      role: UserRole;
+      type: "role_changed";
+    }
+  | {
       type: "pong";
     }
   | {
@@ -2461,6 +2475,23 @@ export interface Placement {
 export interface LabelTypeEntry {
   label: string;
   type: ConventionalType;
+}
+/**
+ * The user a socket signed in as, in its `auth_ok` (#1736).
+ */
+export interface SignedInUser {
+  /**
+   * The user's id.
+   */
+  id: string;
+  /**
+   * The user's display name.
+   */
+  name: string;
+  /**
+   * The user's role at sign-in.
+   */
+  role: UserRole;
 }
 /**
  * A daemon.

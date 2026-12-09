@@ -81,7 +81,8 @@ async fn auth_ok_names_the_signed_in_users_role() {
         let mut ws = Ws::connect_unauthenticated(api.addr, "/api/ws", Some(ALLOWED))
             .await
             .unwrap();
-        ws.send(json!({"type": "auth", "token": STATIC_TOKEN})).await;
+        ws.send(json!({"type": "auth", "token": STATIC_TOKEN}))
+            .await;
         assert_eq!(
             ws.next().await,
             json!({"type": "auth_ok", "user": {"id": "test-user", "name": "test", "role": wire}})
@@ -180,8 +181,7 @@ async fn an_operator_and_an_owner_reach_the_daemon_check_on_every_write() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_demoted_operator_is_refused_on_the_next_write_with_no_reconnect() {
     let (auth, _api, mut ws) = signed_in(Role::Operator).await;
-    let write =
-        |id: u64| json!({"id": id, "type": "rename_session", "daemon": "d", "session": "s", "name": "n"});
+    let write = |id: u64| json!({"id": id, "type": "rename_session", "daemon": "d", "session": "s", "name": "n"});
     let before = ws.ask(write(1)).await;
     // No daemon `d` is linked: an operator passes the role check and stops at the daemon check.
     assert_eq!(before["reason"], "not_permitted", "{before}");

@@ -1679,11 +1679,12 @@ impl Connection {
         Ok(Ok(vec![ServerMessage::reply(id, body)]))
     }
 
-    /// The refusal of a write request whose daemon this viewer may not drive (#2061, D1,
-    /// [`authz::may_drive`]); `None` when it may. A request that names no daemon
-    /// (`terminal_input`, `terminal_resize`, `close_terminal`, `close_transcript`) addresses a stream this socket
-    /// opened, and is served only for a session in its [`Terminals`], each checked here when
-    /// opened.
+    /// The refusal of a write or follow request whose daemon this connection may not drive
+    /// (#2061, D1, [`authz::may_drive`]); `None` when it may. It is not the role guard: a
+    /// viewer's write is refused by [`authz::may_change`] before this runs (#1736). A request
+    /// that names no daemon (`terminal_input`, `terminal_resize`, `close_terminal`,
+    /// `close_transcript`, `close_setup`) addresses a stream this socket opened, and is served
+    /// only for a session in its [`Terminals`], each checked here when opened.
     async fn refuse_drive(
         &self,
         id: u64,
