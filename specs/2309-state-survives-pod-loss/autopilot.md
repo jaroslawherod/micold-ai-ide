@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-nt4ivh
 - **Started**: 2026-12-09
 - **Phase**: spec
-- **Next step**: review spec.md (round 1, opus), then clarify (one marker: retention of task rows of a daemon that never returns)
+- **Next step**: spec review round 2 (sonnet), then clarify (one marker: retention of task rows of a daemon that never returns)
 
 ## Pull requests
 
@@ -35,8 +35,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 ## Review rounds
 
 | Review | Round | Scope | Head | Snapshot | Verdict |
-|---|---|---|---|---|---|
-| Review spec 2309 | 1 | spec.md | d8fb210a18b181019e0e3badc739cbfb2abdcf46 | 2696ca9c2886222b1c4bb01999ef12e74b348f9f:d8fb210a18b181019e0e3badc739cbfb2abdcf46 | pending (prompt /tmp/scratch-2309/spec-review-prompt.txt) |
+| --- | --- | --- | --- | --- | --- |
+| Review spec 2309 | 1 | spec.md | d8fb210a18b181019e0e3badc739cbfb2abdcf46 | 2696ca9c2886222b1c4bb01999ef12e74b348f9f:d8fb210a18b181019e0e3badc739cbfb2abdcf46 | CHANGES (F1-F4 MAJOR, F5-F7 MINOR; all fixed in 5fdf32da) |
+| Review spec 2309 | 2 | spec.md fix diff | 5fdf32da078414f33d38c61740116be056406a8f | dd36bb7583f484e3f8d797d1c24e646ab1fe3cbd:5fdf32da078414f33d38c61740116be056406a8f | pending (prompt /tmp/scratch-2309/spec-review-r2-prompt.txt) |
 
 ## Declined review findings
 
