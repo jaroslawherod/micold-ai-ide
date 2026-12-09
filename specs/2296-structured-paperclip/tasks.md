@@ -21,16 +21,16 @@ All paths are under `apps/client/` unless they start with `docs/`. Tests come fi
 
 ## Phase 2: M2 Run header (US3)
 
-- [ ] T013 [P] [US3] jest `src/features/transcript/runStatus.test.ts`: precedence disconnected, needs-answer, ended, running (FR-004)
-- [ ] T014 [P] [US3] jest `src/features/transcript/usage.test.ts`: `toolCalls` (distinct tool-use ids) and `subagents` counts
-- [ ] T015 [P] [US3] jest `src/components/StatusPill.test.tsx` (icon plus word, `role="status"`) and `src/features/transcript/TranscriptHeader.test.tsx` (Raw events switch has an accessibility label)
-- [ ] T016 [P] [US3] `src/features/transcript/runStatus.ts` (pure)
-- [ ] T017 [US3] `src/features/transcript/usage.ts`: add `toolCalls`, `subagents`
-- [ ] T018 [P] [US3] `src/components/StatusPill.tsx`
-- [ ] T019 [US3] e2e `e2e/transcript-state.spec.ts`: header shows title, pill, tokens, cost, tool calls, subagents without scrolling and stays while scrolling; pill reads "needs your answer" during a held permission prompt; "Raw events" toggle restores raw lines (FR-006); pill shows the Disconnected and Ended states
-- [ ] T020 [US3] `src/features/transcript/TranscriptHeader.tsx` (sticky, pill, figures, Raw events switch), lift `showRaw` out of `TranscriptView`, pass status from `src/features/session/SessionContent.tsx`
-- [ ] T021 [P] [US3] catalog keys `transcript.rawEvents`, `status.running|needsAnswer|ended|disconnected`, `usage.toolCalls|subagents` in `en.json`, `pl.json`
-- [ ] T022 [US3] refresh `e2e/screenshots.spec.ts` (header in light, dark, high-contrast), pseudo and rtl coverage of the header; `docs/user-guide/web-client.md`: run header and Raw events
+- [x] T013 [P] [US3] jest `src/features/transcript/runStatus.test.ts`: precedence disconnected, needs-answer, ended, running (FR-004)
+- [x] T014 [P] [US3] jest `src/features/transcript/usage.test.ts`: `toolCalls` (distinct tool-use ids) and `subagents` counts
+- [x] T015 [P] [US3] jest `src/components/StatusPill.test.tsx` (icon plus word, `role="status"`) and `src/features/transcript/TranscriptHeader.test.tsx` (Raw events switch has an accessibility label)
+- [x] T016 [P] [US3] `src/features/transcript/runStatus.ts` (pure)
+- [x] T017 [US3] `src/features/transcript/usage.ts`: add `toolCalls`, `subagents`
+- [x] T018 [P] [US3] `src/components/StatusPill.tsx`
+- [x] T019 [US3] e2e `e2e/transcript-state.spec.ts`: header shows title, pill, tokens, cost, tool calls, subagents without scrolling and stays while scrolling; pill reads "needs your answer" during a held permission prompt; "Raw events" toggle restores raw lines (FR-006); pill shows the Disconnected and Ended states
+- [x] T020 [US3] `src/features/transcript/TranscriptHeader.tsx` (sticky, pill, figures, Raw events switch), lift `showRaw` out of `TranscriptView`, pass status from `src/features/session/SessionContent.tsx`
+- [x] T021 [P] [US3] catalog keys `transcript.rawEvents`, `status.running|needsAnswer|ended|disconnected`, `usage.toolCalls|subagents` in `en.json`, `pl.json`
+- [x] T022 [US3] refresh `e2e/screenshots.spec.ts` (header in light, dark, high-contrast), pseudo and rtl coverage of the header; `docs/user-guide/web-client.md`: run header and Raw events
 
 ## Phase 3: M3 Composer (US4)
 

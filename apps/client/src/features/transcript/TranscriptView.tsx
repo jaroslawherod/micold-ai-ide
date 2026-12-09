@@ -8,7 +8,7 @@
 // view follows the newest entry until the user scrolls up, and again after a send (followBottom.ts).
 import React, { useEffect, useRef, useState } from "react";
 import { ScrollView, View } from "react-native";
-import { Button, Switch, Text, useTheme } from "react-native-paper";
+import { Button, Text, useTheme } from "react-native-paper";
 import { assertNever, type AgentRow, type ContentEntry, type DaemonId, type PermissionMode, type ProjectId, type SessionId } from "@micold/protocol";
 import { useApi } from "../../api/ApiProvider";
 import { useT } from "../../i18n/IntlProvider";
@@ -23,11 +23,12 @@ import { Composer } from "./Composer";
 import { useFollowBottom } from "./followBottom";
 import { PermissionCard } from "./PermissionCard";
 import { Markdown } from "./Markdown";
-import { TranscriptHeader } from "./TranscriptHeader";
+import { SubagentList, TranscriptHeader } from "./TranscriptHeader";
 import { groupByRole } from "./groups";
 import { spawnTree } from "./spawnTree";
 import { firstCallIds, inputSummary, oneLine, toolCards, toolName, type ToolCardData, type TranscriptItem } from "./toolCards";
-import { usageOf } from "./usage";
+import { runStatus } from "./runStatus";
+import { activityOf, usageOf } from "./usage";
 import { initialTranscript, onTranscriptEvent, reopenTranscript, type TranscriptState } from "./stream";
 
 const ROLE: Record<ContentEntry["role"], MessageId> = {
@@ -199,6 +200,8 @@ export interface TranscriptViewProps {
   autoUnavailable?: boolean;
   /** The session row's subagent runs (#2061 T059). */
   agents?: readonly AgentRow[];
+  /** The session title, shown in the run header. */
+  title?: string;
 }
 
 const NO_AGENTS: readonly AgentRow[] = [];
@@ -210,7 +213,7 @@ export const ENTRY_PAGE = 200;
 /** The transcript's least height above a tall composer, in px. */
 const TRANSCRIPT_MIN_HEIGHT = 96;
 
-export function TranscriptView({ daemon, project, sessionId, effort, permissionMode, autoUnavailable, agents = NO_AGENTS }: TranscriptViewProps) {
+export function TranscriptView({ daemon, project, sessionId, effort, permissionMode, autoUnavailable, agents = NO_AGENTS, title }: TranscriptViewProps) {
   const t = useT();
   const { orchestrator } = useApi();
   const [state, setState] = useState<TranscriptState>(initialTranscript);
@@ -322,6 +325,14 @@ export function TranscriptView({ daemon, project, sessionId, effort, permissionM
   const loose = state.prompts.filter((h) => !h.prompt.tool_use_id || !drawn.has(h.prompt.tool_use_id));
   return (
     <View testID="transcript-view" style={{ flex: 1, minHeight: 0, gap: spacing.md }}>
+      <TranscriptHeader
+        {...(title ? { title } : {})}
+        status={runStatus({ connected, connection: state.connection, pendingPrompts: state.prompts.filter((h) => h.resolution === null).length })}
+        usage={usageOf(state.entries)}
+        activity={activityOf(state.entries)}
+        showRaw={showRaw}
+        onShowRaw={setShowRaw}
+      />
       <ScrollView
         ref={bottom.ref}
         onScroll={bottom.onScroll}
@@ -329,11 +340,7 @@ export function TranscriptView({ daemon, project, sessionId, effort, permissionM
         onContentSizeChange={bottom.onContentSizeChange}
         testID="transcript-scroll"
         focusable role="log" accessibilityLabel={t("transcript.label")} style={{ flex: 1, minHeight: TRANSCRIPT_MIN_HEIGHT }} contentContainerStyle={{ gap: spacing.md }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
-          <Switch value={showRaw} onValueChange={setShowRaw} accessibilityLabel={t("transcript.showRaw")} />
-          <Text variant="labelSmall">{t("transcript.showRaw")}</Text>
-        </View>
-        <TranscriptHeader usage={usageOf(state.entries)} agents={agents} runs={tree.roots} />
+        <SubagentList agents={agents} runs={tree.roots} />
         {hidden > 0 ? (
           <Button mode="text" compact testID="transcript-earlier" onPress={showEarlier} style={{ alignSelf: "flex-start" }}>
             {t("transcript.earlier", { count: hidden })}
