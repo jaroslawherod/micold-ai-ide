@@ -67,7 +67,7 @@ three daemons are online.
    run and three daemons are online.
 2. **Given** `MICOLD_LOCAL_DAEMONS=1`, **When** the stack starts, **Then** one daemon container runs
    and one daemon is online.
-3. **Given** `MICOLD_LOCAL_DAEMONS` is not a whole number of at least 1, **When** the stack starts,
+3. **Given** `MICOLD_LOCAL_DAEMONS` is not a whole number from 1 to 8, **When** the stack starts,
    **Then** it stops before changing the cluster and says what values are accepted.
 
 ---
@@ -169,8 +169,9 @@ and the `e2e-kind` suites; all pass.
 
 - **FR-001**: The local kind stack MUST run 2 daemons by default.
 - **FR-002**: The number of daemons MUST be configurable through `MICOLD_LOCAL_DAEMONS`, which sets
-  the chart's `daemons.count`. It MUST be a whole number of at least 1; any other non-empty value
-  MUST stop the stack before it changes the cluster, with a message naming the accepted values.
+  the chart's `daemons.count`. It MUST be a whole number from 1 to 8 (8 is the chart's existing
+  `daemons.count` maximum); any other non-empty value MUST stop the stack before it changes the
+  cluster, with a message naming the accepted values.
 - **FR-003**: The daemons MUST stay containers of the orchestrator pod, one container `daemon-<i>`
   per daemon, linked to the orchestrator as today.
 - **FR-004**: Each daemon MUST have its own data directory, `daemon-<i>` under the stack's host data
@@ -178,8 +179,9 @@ and the `e2e-kind` suites; all pass.
   missing, and no two daemons share one.
 - **FR-005**: Each daemon MUST keep a stable name, `local-<i>`, across pod and stack restarts, so
   projects attached to it stay attached.
-- **FR-006**: The seeded catalog (and the demo project when asked for) MUST be prepared for each
-  daemon as it is for daemon 0 today.
+- **FR-006**: The seeded catalog MUST be prepared for each daemon as it is for daemon 0 today. The
+  demo project (tests only, when asked for) stays on daemon 0 alone: its two sessions have fixed
+  ids, and session ids are unique across all daemons of an orchestrator.
 - **FR-007**: The chart MUST define CPU and memory requests and limits for the daemon containers in
   its values, `daemons.resources`, and MUST render them into every daemon container and no other
   container.
