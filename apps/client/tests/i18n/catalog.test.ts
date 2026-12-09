@@ -55,6 +55,18 @@ describe("message catalogs", () => {
     expect(ids.filter((id) => !(id in pl))).toEqual([]);
   });
 
+  it("have every key of the full-screen Settings cards in English and Polish (#2277, SC-008)", () => {
+    const ids = [
+      "settings.close", "settings.card.expand", "settings.card.inSection", "settings.card.collapse",
+      "settings.daemons.connections", "settings.project.sectionHint", "settings.project.repository.title",
+      "settings.project.repository.save", "settings.project.jira.save", "settings.project.token.title",
+      "settings.project.placements.title", "settings.project.placements.hint", "settings.project.add.title",
+    ];
+    expect(ids.filter((id) => !(id in en))).toEqual([]);
+    expect(ids.filter((id) => !(id in pl))).toEqual([]);
+    expect(["settings.sections.open", "settings.back"].filter((id) => id in en || id in pl)).toEqual([]);
+  });
+
   it("have every Polish id in English", () => {
     const missing = Object.keys(pl).filter((id) => !(id in en));
     expect(missing).toEqual([]);

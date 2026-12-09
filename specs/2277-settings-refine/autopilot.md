@@ -51,7 +51,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Code review M1 | 1 | M1 diff (T001–T020) | (uncommitted at review) | inline | CLEAN (inline by the M1 unit: no Agent tool in this cloud unit; orchestrator should run a fresh-context review B before merge) |
 | Code review B M1 | 1 | PR #2281 diff | (orchestrator) | — | CHANGES (orchestrator): M1 failed poll hid list, fixed (keep last list, inline error); M2 stale delete confirmation after refusal, fixed (close + reload on failure, `useRequest.run` onFail); M3 reconcile list/drop in separate transactions, fixed (one write transaction, placements read inside it; guard test `a_full_reconcile_keeps_placements_added_beside_it` passed before the fix too, the race is not deterministic in-process); LOW fake timers, remount test, Set dedupe, fixed. Re-review by orchestrator |
 | Code review A M2 | 1 | M2 diff f2fc7f2 | f2fc7f2 | inline (code-review high, forked) | CHANGES: 5 important + 3 nits, all fixed in 605254b: stale section tops (tops now from card heights, follow a pick while sections load), Projects blank on token load failure, collapse unmounted edits (now hidden), out-of-order group saves (numbered, older dropped; reload before a save dropped), last section not marked at end; nits: stale delete confirmation (keyed), reduced-motion rescroll (ref), heading levels (groups h4) |
-| Code review B M2 | — | PR diff | — | — | PENDING: no Agent tool in this cloud unit; orchestrator runs it |
+| Code review B M2 | 1 | PR #2301 diff | (orchestrator) | — | CHANGES: F1 drift unrecorded, fixed (`drift-M2.md`, one reason per path; plan-drift.sh not changed, outside this flow's ownership); F2 T024 i18n/contrast assertions missing, fixed (`catalog.test.ts` and `pseudo.test.ts` cover the new keys, new `tests/theme/contrast.test.ts` checks the card/index token pairs at 4.5:1 light and dark); F3 no TDD cycle log: this feature does not run the speckit-tdd loop (no `tdd/` dir, plan names none), red evidence is the T021-T024 test-first tasks; nothing recorded. Re-review by orchestrator |
 
 ## M2 notes
 
@@ -105,5 +105,7 @@ None. <or, one question:>
 Banner stay above them. `scripts/autopilot/run-status.sh` reads these fields.>
 
 ## Follow-ups not done
+
+- `scripts/autopilot/plan-drift.sh` path regex lacks `ts|tsx|js|jsx` and `(`/`)` (Expo route groups), so every client path reports UNPLANNED (found in M2 review B).
 
 <Defects found outside this flow's work, scope deliberately cut, etc. Copied into the handoff.>
