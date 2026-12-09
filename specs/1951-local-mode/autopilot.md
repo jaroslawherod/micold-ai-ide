@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/1951_triage-local-mode
 - **Started**: 2026-12-07
 - **Phase**: tasks
-- **Next step**: design PR #2285 open; after its merge, milestone M1. Checklists all ticked; specs-only gate passed at 2e9f03e0c. Rebased on main 2026-12-09: only conflict `.specify/feature.json` (feature pointer), resolved to main's value so the PR is specs-only; no spec artifact changed, tasks-review verdict carries; specs-only gate passed again.
+- **Next step**: design PR #2285 open; after its merge, milestone M1. Checklists all ticked; specs-only gate passed at 2e9f03e0c. Rebased on main 2026-12-09: only conflict `.specify/feature.json` (feature pointer), resolved to main's value so the PR is specs-only; verdicts did not carry (conflict resolution); round 3 re-review of spec, plan and tasks at the rebased head found migration 0012 taken on main (renumbered to 0013) and prose fixes; round 4 CLEAN at 49b355bc.
 
 ## Pull requests
 
@@ -46,6 +46,12 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Plan | 2 | design | 9a05ca0078038ec17b0bcecf12a31a79bebb6264 | 3df8cf54665ad1826f0e909e012530a13c43efa7:ba60a33892a6be6ce8cb6f4258402a4cddcf8090 | MINOR-ONLY: 3 MINOR fixed, prose only |
 | Tasks | 1 | design | a4cfec08e037ec56e4bc94b57ea371f2112ca0da | f13fe24567d701fcc4e4da85daa57ed3cd7e66ed:a4cfec08e037ec56e4bc94b57ea371f2112ca0da | CHANGES: 3 MAJOR 1 MINOR, all fixed |
 | Tasks | 2 | design | 2e9f03e0cd336efd421b97d0362a318f49b25eb6 | 443dfefd13442e3fc639322d56ffe5f09505aea2:2e9f03e0cd336efd421b97d0362a318f49b25eb6 | CLEAN: 1 MINOR (M1 Verify `store_suite` filter) checked: module of the `orchestrator` test target, no change |
+| Spec | 3 | design | a9ffec565e1d65d633f99b4ff1a0c668f489100d | a86dc288b4ed3f1f92049e6bf3f814cd31b50154:a9ffec565e1d65d633f99b4ff1a0c668f489100d | CHANGES: 1 MAJOR (stale checklist note) 3 MINOR, all fixed, prose only |
+| Plan | 3 | design | a9ffec565e1d65d633f99b4ff1a0c668f489100d | a86dc288b4ed3f1f92049e6bf3f814cd31b50154:a9ffec565e1d65d633f99b4ff1a0c668f489100d | CHANGES: 1 MAJOR (migration 0012 collides with main) 1 MINOR, all fixed |
+| Tasks | 3 | design | a9ffec565e1d65d633f99b4ff1a0c668f489100d | a86dc288b4ed3f1f92049e6bf3f814cd31b50154:a9ffec565e1d65d633f99b4ff1a0c668f489100d | CHANGES: 1 BLOCKER (migration 0012 collides with main) 1 MINOR, all fixed |
+| Spec | 4 | design | 49b355bcbfa771bd5647c9db26c2440fde79ed75 | 93c43fd175fb6f537b811857f806e5ec2e0621c9:49b355bcbfa771bd5647c9db26c2440fde79ed75 | CLEAN: scoped re-review of round 3 fixes |
+| Plan | 4 | design | 49b355bcbfa771bd5647c9db26c2440fde79ed75 | 93c43fd175fb6f537b811857f806e5ec2e0621c9:49b355bcbfa771bd5647c9db26c2440fde79ed75 | CLEAN: scoped re-review of round 3 fixes |
+| Tasks | 4 | design | 49b355bcbfa771bd5647c9db26c2440fde79ed75 | 93c43fd175fb6f537b811857f806e5ec2e0621c9:49b355bcbfa771bd5647c9db26c2440fde79ed75 | CLEAN: scoped re-review of round 3 fixes |
 
 ## Declined review findings
 
