@@ -40,7 +40,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review spec 2309 | 2 | spec.md fix diff | 5fdf32da078414f33d38c61740116be056406a8f | dd36bb7583f484e3f8d797d1c24e646ab1fe3cbd:5fdf32da078414f33d38c61740116be056406a8f CHANGES (F1 MAJOR, F2-F4 MINOR; all fixed in the round-3 commit) |
 | Review spec 2309 | 3 | spec.md fix diff | 5b5f4acabe51d771d85d2ab8becff2b203abeb25 | 458133e635b223e1a010bf041a71d0bb4f7c8fce:5b5f4acabe51d771d85d2ab8becff2b203abeb25 | CLEAN (one MINOR applied: FR-014 late-write assertion) |
 | Review plan 2309 | 1 | plan.md and design files | 3516fe3574730b1c99ea6472f0a2f663e27b2d42 | aff25917332c13a9d3e75ffbc9062f74f9560b71:d9a7e03ed4d9f43a27d92f52de9b90584cc866a7 | CHANGES (F1-F3 F4 MAJOR, F5-F7 MINOR; all fixed in 3516fe3574730b1c99ea6472f0a2f663e27b2d42) |
-| Review plan 2309 | 2 | plan fix diff | 3516fe3574730b1c99ea6472f0a2f663e27b2d42 | 4d560acfdff244a9038932e3ebf7be9fd08e1a8a:3516fe3574730b1c99ea6472f0a2f663e27b2d42 | pending |
+| Review plan 2309 | 2 | plan fix diff | 3516fe3574730b1c99ea6472f0a2f663e27b2d42 | 4d560acfdff244a9038932e3ebf7be9fd08e1a8a:3516fe3574730b1c99ea6472f0a2f663e27b2d42 | CHANGES (F1 MAJOR, F2 MINOR; fixed in 733d7246) |
+| Review plan 2309 | 3 | plan fix diff | 733d7246d1aff1ad96dea20dfe56255418c1ec11 | 0d6e395b9207d9303c074922a919bab94228ceca:733d7246d1aff1ad96dea20dfe56255418c1ec11 | pending |
 
 ## Declined review findings
 
