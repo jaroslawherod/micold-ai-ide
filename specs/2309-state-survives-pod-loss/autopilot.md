@@ -55,6 +55,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review A M1 2309 | 2 | M1 | b4d36845ed1e440ae72697f7545f9044b918b7f7 | 7d4d510aac1459a78bb455e0e77de0d4f4d0b4ec:3b9c12557ab15627c01610d22f3f53bca67df658 | CHANGES (A2-F1 MAJOR: late-write test asserted through a fresh store; fixed in b4d36845ed1e440ae72697f7545f9044b918b7f7) |
 | Review B M1 2309 | 2 | M1 | b4d36845ed1e440ae72697f7545f9044b918b7f7 | 7d4d510aac1459a78bb455e0e77de0d4f4d0b4ec:3b9c12557ab15627c01610d22f3f53bca67df658 | CLEAN (B2-F1 MINOR: child-count test order-dependent; test files that spawn sessions now hold children_quiet, fixed in b4d36845ed1e440ae72697f7545f9044b918b7f7) |
 | Review A M1 2309 | 3 | M1 | b4d36845ed1e440ae72697f7545f9044b918b7f7 | 3d2f61719be2517ad1eae737e871dafc4aaf6a5b:b4d36845ed1e440ae72697f7545f9044b918b7f7 | pending |
+| Review A M1 2309 | 3 | M1 | b4d36845ed1e440ae72697f7545f9044b918b7f7 | 3d2f61719be2517ad1eae737e871dafc4aaf6a5b:b4d36845ed1e440ae72697f7545f9044b918b7f7 | CLEAN |
 
 ## Declined review findings
 
