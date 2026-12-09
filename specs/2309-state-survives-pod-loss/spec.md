@@ -99,8 +99,8 @@ check the task is listed as interrupted and the project is listed again.
    daemon is seen as restarted and its placements are relisted exactly once.
 3. **Given** no saved book (a fresh volume), **When** a daemon connects for the first time, **Then**
    its boot id counts as a restart (relist), as in #2299.
-4. **Given** an unreadable saved book, **When** the orchestrator starts, **Then** it starts with an
-   empty book, logs it, and keeps the bad file as a backup.
+4. **Given** an unreadable row of the saved book, **When** the orchestrator starts, **Then** it starts
+   without that row, logs it, and keeps the bad row in place as its backup.
 
 ---
 
@@ -223,7 +223,7 @@ today tests the claim.
   session, keeping the task's token held.
 - **FR-004**: The orchestrator's task book (the tasks it handed to daemons with their states, and the
   last boot id seen of each daemon) MUST be on the orchestrator's volume and loaded at start. A
-  missing book is empty; an unreadable book is moved aside, logged, and the orchestrator still starts.
+  missing book is empty; an unreadable row of the book (it is a table of the SQL store) is skipped, logged and kept in place as its backup, and the orchestrator still starts.
 - **FR-005**: A daemon boot id never seen before MUST count as a restart, so the daemon's placed
   projects are listed on it.
 - **FR-006**: A task running before the orchestrator was replaced MUST be shown as running, or as

@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2309
 - **Worktree branch**: claude/project-thread-nt4ivh
 - **Started**: 2026-12-09
-- **Phase**: clarify
-- **Next step**: plan (clarify done, CLEAN; marker resolved from `forget_daemon`)
+- **Phase**: plan
+- **Next step**: plan review round 1 (opus) of plan.md, research.md, data-model.md, contracts, quickstart; prompt at /tmp/scratch-2309/plan-review-prompt.txt
 
 ## Pull requests
 
@@ -39,6 +39,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review spec 2309 | 1 | spec.md | d8fb210a18b181019e0e3badc739cbfb2abdcf46 | 2696ca9c2886222b1c4bb01999ef12e74b348f9f:d8fb210a18b181019e0e3badc739cbfb2abdcf46 | CHANGES (F1-F4 MAJOR, F5-F7 MINOR; all fixed in 5fdf32da) |
 | Review spec 2309 | 2 | spec.md fix diff | 5fdf32da078414f33d38c61740116be056406a8f | dd36bb7583f484e3f8d797d1c24e646ab1fe3cbd:5fdf32da078414f33d38c61740116be056406a8f CHANGES (F1 MAJOR, F2-F4 MINOR; all fixed in the round-3 commit) |
 | Review spec 2309 | 3 | spec.md fix diff | 5b5f4acabe51d771d85d2ab8becff2b203abeb25 | 458133e635b223e1a010bf041a71d0bb4f7c8fce:5b5f4acabe51d771d85d2ab8becff2b203abeb25 | CLEAN (one MINOR applied: FR-014 late-write assertion) |
+| Review plan 2309 | 1 | plan.md and design files | d9a7e03ed4d9f43a27d92f52de9b90584cc866a7 | aff25917332c13a9d3e75ffbc9062f74f9560b71:d9a7e03ed4d9f43a27d92f52de9b90584cc866a7 | pending |
 
 ## Declined review findings
 
