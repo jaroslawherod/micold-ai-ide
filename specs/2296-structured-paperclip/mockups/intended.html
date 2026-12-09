@@ -13,13 +13,15 @@ body{background:#fff}.pane{padding:0;gap:0;border:1px solid #e6e1e6}
 .card .h{display:flex;align-items:center;gap:8px;padding:6px 10px}.card .n{font-weight:500}.card .s{color:#49454f;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ok{color:#16a34a}.card pre{margin:0;padding:8px 10px;border-top:1px solid #e6e1e6;background:#f6f3f7;font-size:12px;border-radius:0 0 8px 8px}
 .group{color:#49454f;font-size:12px;display:flex;gap:6px;align-items:center}
-.comp{margin:0 20px 14px;border:1px solid #cac4d0;border-radius:12px;background:#fff;padding:10px 12px;display:flex;flex-direction:column;gap:8px}
-.comp .in{color:#79747e;height:36px}.comp .bar{display:flex;gap:8px;align-items:center}
-.ib{width:28px;height:28px;border:1px solid #e6e1e6;border-radius:8px;display:flex;align-items:center;justify-content:center;color:#49454f}
-.send{background:#6750a4;color:#fff;border-radius:8px;padding:6px 14px;font-weight:500}
+.comp{background:#0b1013;padding:14px 18px;display:flex;align-items:center;gap:10px}
+.plus{width:38px;height:38px;border-radius:50%;background:#37525a;color:#fff;font-size:22px;display:flex;align-items:center;justify-content:center;flex:none}
+.pill2{flex:1;height:50px;border-radius:999px;background:#161e24;display:flex;align-items:center;padding:0 14px 0 20px;color:#9aa5ab;font-size:15px}
+.pill2 .in{flex:1}.pill2 .ics{display:flex;gap:14px;color:#dfe5e8;font-size:16px;align-items:center}
+.sp{display:flex;gap:2px;flex:none}.sp span{background:#161e24;color:#c5cdd1;height:40px;display:flex;align-items:center;justify-content:center}
+.sp .dd{width:24px;border-radius:12px 4px 4px 12px;font-size:10px}.sp .go{width:50px;border-radius:4px 12px 12px 4px;font-size:18px}
 .err{border-color:#e8b4b0;background:#fdf1f0}
 </style><div class=pane>
-<div class=hdr><div class=top><span class=title>Fix the flaky login test</span><span class="pill run"><i></i>Running</span><span style="flex:1"></span><span class=muted style="font-size:12px">Show raw events ⋯</span></div>
+<div class=hdr><div class=top><span class=title>Fix the flaky login test</span><span class="pill run"><i></i>Running</span><span style="flex:1"></span><span class=muted style="font-size:12px">Raw events ◐</span></div>
 <div class=stat><span><b>12.5k</b> in</span><span><b>3.2k</b> out</span><span><b>$0.42</b></span><span><b>2</b> subagents · Explore running</span><span><b>9</b> tool calls</span></div></div>
 <div class=scroll>
 <div class=me>The login e2e test fails about one run in five. Find out why.</div>
@@ -33,5 +35,5 @@ body{background:#fff}.pane{padding:0;gap:0;border:1px solid #e6e1e6}
 <div class="card err"><div class=h><span>▸</span><span class=n>Edit</span><span class="s mono">e2e/helpers.ts</span><span style="color:#b3261e">Needs your answer</span></div></div>
 </div></div>
 </div>
-<div class=comp><div class=in>Message the agent… (Enter to send)</div><div class=bar><span class=ib>＋</span><span class=ib>⤢</span><span class="chip">Default</span><span class="chip">Effort</span><span style="flex:1"></span><span class=send>Send</span></div></div>
+<div class=comp><span class=plus>+</span><div class=pill2><span class=in>Message the agent…</span><span class=ics><span title="Slash commands">/</span><span title="Attach file">&#8682;</span><span title="Expand editor">&#10530;</span></span></div><div class=sp><span class=dd>&#9660;</span><span class=go>&#10148;</span></div></div>
 </div>

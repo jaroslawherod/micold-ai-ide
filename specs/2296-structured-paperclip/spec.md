@@ -8,7 +8,7 @@
 
 **Input**: User description: "redesign structured mode to be more user friendly make it look more like paperclip" (issue #2296)
 
-Mockups: [mockups/current.png](mockups/current.png) (today) and [mockups/intended.png](mockups/intended.png) (intended). Both are static HTML in `mockups/`, drawn from the current code and this spec. They show layout and hierarchy, not final colours: colours stay on the app's theme tokens.
+Mockups: [mockups/current.png](mockups/current.png) (today) and [mockups/intended.png](mockups/intended.png) (intended; composer after the user's reference screenshot). Both are static HTML in `mockups/`, drawn from the current code and this spec. They show layout and hierarchy, not final colours: colours stay on the app's theme tokens.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -62,16 +62,17 @@ The top of the session shows the session title with a status pill (running, wait
 
 ### User Story 4 - A calmer composer (Priority: P2)
 
-The composer is one rounded card: the input on top, one row of quiet icon actions (attach, expand), the mode and effort chips and Send below. "Show raw events" moves out of the transcript's top into an overflow menu in the header.
+The composer is one bar, modelled on [mockups/reference-composer.png](mockups/reference-composer.png): a round "+" button at the start (opens a menu: attach file, slash commands, mode, effort, expand editor), a wide fully rounded pill text field with placeholder text, a row of quiet icon buttons inside the pill at its end (attach file, slash commands, expand editor), and outside the pill at its end a split Send button: a small dropdown chevron (send options: interrupt and send, queue) beside the send arrow. "Show raw events" moves out of the transcript's top into a "Raw events" toggle in the header.
 
 **Why this priority**: the composer works; this is polish and consistency.
 
-**Independent Test**: type and send a prompt by Enter; attach, expand, mode, effort and Send all still work from the new layout.
+**Independent Test**: type and send a prompt by Enter; attach, expand, slash commands, mode, effort and Send still work from the new layout.
 
 **Acceptance Scenarios**:
 
-1. **Given** the composer, **When** shown, **Then** attach and expand are icon buttons with accessible names and tooltips, and the send hint is shown beside the input only while it is focused.
-2. **Given** the raw-events overflow item, **When** toggled, **Then** the transcript reopens with raw lines as before.
+1. **Given** the composer, **When** shown, **Then** it has the round "+" button, the pill field, the in-pill icon buttons and the split Send button in that order, each icon with an accessible name and tooltip, and the send hint shown only while the input is focused.
+2. **Given** the "Raw events" header toggle, **When** toggled, **Then** the transcript reopens with raw lines as before.
+3. **Given** the Send dropdown, **When** opened, **Then** it offers the send options the backend already supports; the arrow sends as before.
 
 ---
 
@@ -109,8 +110,8 @@ A subagent run shows as a group line ("Explore · 14 entries · running") that f
 - **FR-002**: A tool call and its result MUST be one card with the tool name, a one-line input summary and a status (running, done, failed), collapsed by default, openable to the input and result in monospace.
 - **FR-003**: A result with no drawn call, and a call that never gets a result, MUST still be shown.
 - **FR-004**: The session MUST show a header with title, a status pill (running, needs your answer, ended, disconnected) and usage figures (tokens, cost, tool calls, subagents); it MUST stay in view while the transcript scrolls.
-- **FR-005**: The composer MUST be one rounded card with input, icon actions for attach and expand, mode and effort chips and Send; every existing composer behaviour (Enter to send, Alt+Enter, command list, pictures, drop, large editor, refusals, failures) MUST be unchanged.
-- **FR-006**: "Show raw events" MUST move to a header overflow menu with the same effect.
+- **FR-005**: The composer MUST look like [mockups/reference-composer.png](mockups/reference-composer.png): round "+" menu button, fully rounded pill input with in-pill icon buttons (attach file, slash commands, expand), and a split Send button (send-options chevron plus send arrow); mode and effort move into the "+" menu; every existing composer behaviour (Enter to send, Alt+Enter, command list, pictures, drop, large editor, refusals, failures) MUST be unchanged.
+- **FR-006**: "Show raw events" MUST become a "Raw events" toggle in the header with the same effect.
 - **FR-007**: Subagent runs MUST show as a group line (type, entry count, state) that folds open, with permission prompts visible while folded; a permission prompt MUST be an attention-styled card whose actions are unchanged.
 - **FR-008**: Every new or changed string MUST be a catalog message in every shipped locale; nothing is hard-coded, and layout MUST mirror in right-to-left locales.
 - **FR-009**: All colours, radii and spacing MUST come from the theme tokens, in light, dark and high-contrast; status MUST never rely on colour alone (an icon or word accompanies it).
@@ -138,10 +139,12 @@ A subagent run shows as a group line ("Explore · 14 entries · running") that f
 
 ## Assumptions
 
-- **A1 (Paperclip reading)**: the prompt does not say which Paperclip parts to copy. "Paperclip" is read as the open-source `paperclipai/paperclip` agent-orchestration web app. Its README has no UI description, so "look like Paperclip" is read as the common look of such a run view: a status header, a chat-style transcript, compact collapsible tool-call cards, quiet neutral surfaces and clean typography. We copy no assets, logo or code. The mockups are our reading; a user who meant other parts says so at the clarify step.
+- **A1 (Paperclip reading)**: the prompt does not say which Paperclip parts to copy. "Paperclip" is read as the open-source `paperclipai/paperclip` agent-orchestration web app. Its README has no UI description, so "look like Paperclip" is read as the common look of such a run view: a status header, a chat-style transcript, compact collapsible tool-call cards, quiet neutral surfaces and clean typography. We copy no assets, logo or code. The mockups are our reading; see A7.
 - **A2**: "Structured mode" is the structured-session transcript and its composer (`features/transcript`, the session header in `features/session/SessionContent.tsx`); terminal sessions are out of scope.
 - **A3**: the Material 3 theme tokens stay; Paperclip's look is reached with surfaces, borders, radii and layout, not a new palette.
 - **A4**: the title, breadcrumb and session menu in `SessionContent` stay; the status pill and figures join them.
+- **A6 (composer reference)**: the user supplied a dark composer screenshot ("make it more look like this"). Mapping to Micold: "+" = menu (attach file, slash commands, mode, effort, expand); upload icon = attach file; "/" icon = slash command list; expand = large editor; Send dropdown = send options (interrupt and send, queue) limited to what the backend supports today. Without a Micold backend, so dropped: text formatting (A), emoji, sticker and record/voice buttons; they may return later as separate issues. The screenshot's colours are the dark theme; the composer still uses theme tokens in every theme.
+- **A7 (clarifications resolved by default, no objection from the user)**: Paperclip's run/issue detail view is the model; raw events sit behind a "Raw events" toggle in the header; user messages are end-aligned bubbles.
 - **A5**: no new data is needed: tool name and input come from the existing entry text, and the card's status from call and result entries; if the entry text does not allow a one-line summary, the card shows the tool name alone.
 
 ## Out of Scope
@@ -152,6 +155,4 @@ A subagent run shows as a group line ("Explore · 14 entries · running") that f
 
 ## Open Questions
 
-- [NEEDS CLARIFICATION: Which Paperclip parts matter most: the run view (assumed), its issue board, or its overall chrome?]
-- [NEEDS CLARIFICATION: Should "Show raw events" move to the header overflow (assumed) or stay in the transcript?]
-- [NEEDS CLARIFICATION: Should user messages be bubbles (assumed) or full-width blocks like Paperclip's comment thread?]
+None. The three earlier questions are resolved by default in A7.
