@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1740
 - **Worktree branch**: feat/1740_triage-kubernetes-deployment
 - **Started**: 2026-12-08
-- **Phase**: milestone M2 (gate)
-- **Next step**: M2 implemented (T009-T020, T055 ticked); scoped gate, reviews A and B, then PR
+- **Phase**: milestone M2 (PR)
+- **Next step**: M2 PR open; orchestrator waits on CI and merges
 
 ## Pull requests
 
@@ -45,6 +45,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | D8 | plan | SIGTERM drain and /metrics | owned by open #1742 (no SIGTERM code in the orchestrator today); M5 depends on it | agent-resolved | plan R11, Risks |
 | D9 | plan | Link cert issuer | must chain to the orchestrator CA (daemon trusts only that CA); chart renders a CA Issuer over the CA Secret; FR-008 amended for the CA copy; ca-seed also deletes server.crt/key | agent-resolved | plan R3, R4; tls.rs, ca_files.rs |
 | D10 | tasks | M2 size (12 tasks) | kept whole: US3 and US2-link share deployment.yaml, values, schema, helpers and link requires ca.secret; plan's six milestones kept. Daemon example moved from M6 to M5 (the gateway suite applies it); plan rows edited | agent-resolved | milestones.md rule 3; plan R12 |
+- M2 push: decided by user: record HEAD tree in autopilot-gate-ok and push with "Local gate: scoped only, full gate left to CI" (full gate red outside the diff: Rust tests untouched by this chart-only diff, and one script test red on origin/main).
 - M1 push: decided by user: record HEAD tree in autopilot-gate-ok and push with "Local gate: scoped only, full gate left to CI" (full gate blocked by 2 process::tests failures that also fail on origin/main).
 
 ## T001 record (R1: what the new jobs copy)
@@ -85,6 +86,9 @@ quickstart.md Verify lines corrected). Cosign: installer v4.1.4 by commit, `cosi
 | Review A M1 | 2 | M1 | 1e1d7a93e1a3308656e8c0069b9db39f68c2b5be | f7934650ea29b65083c80a500b68ac227e5b3dd6:1e1d7a93e1a3308656e8c0069b9db39f68c2b5be | CLEAN (web URL decline stands) |
 | Review B M1 | 2 | M1 | 1e1d7a93e1a3308656e8c0069b9db39f68c2b5be | f7934650ea29b65083c80a500b68ac227e5b3dd6:1e1d7a93e1a3308656e8c0069b9db39f68c2b5be | CHANGES: 2 MAJOR fixed (drift-M1.md, red evidence), see round 3 |
 | Review B M1 | 3 | M1 | 1e1d7a93e1a3308656e8c0069b9db39f68c2b5be | f7934650ea29b65083c80a500b68ac227e5b3dd6:1e1d7a93e1a3308656e8c0069b9db39f68c2b5be | CLEAN (2 MINOR reworded, prose only) |
+| Review A M2 | 1 | M2 | 031ab6f7ee553e3f18edd6eed82001750e72d4af | 7c626b5caf78464673372287642e0ce6b143b162:031ab6f7ee553e3f18edd6eed82001750e72d4af | CHANGES: 1 important (inline client_secret regex) fixed in fd8a958a0, nits fixed or declined; see round 2 |
+| Review A M2 | 2 | M2 | 031ab6f7ee553e3f18edd6eed82001750e72d4af | 7c626b5caf78464673372287642e0ce6b143b162:031ab6f7ee553e3f18edd6eed82001750e72d4af | CLEAN (fix commit fd8a958a0 re-reviewed by sonnet; 1 MINOR regex hardening, accepted as a guard not a boundary) |
+| Review B M2 | 1 | M2 | 031ab6f7ee553e3f18edd6eed82001750e72d4af | 7c626b5caf78464673372287642e0ce6b143b162:031ab6f7ee553e3f18edd6eed82001750e72d4af | CLEAN |
 
 ## Declined review findings
 
@@ -104,7 +108,7 @@ Next: orchestrator decides (see Open escalation); then verdict recording, push a
 
 ## Open escalation
 
-Category 5 (gate red outside the diff). The full gate fails on Rust tests and one script test this diff does not touch (list under Handover). The M1 user decision (push with scoped-only local gate when only unrelated tests fail) was for M1; the M2 brief says escalate rather than bypass. Question: may M2 be pushed with the gate-ok tree recorded and `Local gate: scoped only, full gate left to CI`, as for M1? Recommended: yes, the diff is chart, shell tests and docs only, and the same tests are red on origin/main.
+None.
 
 ## Follow-ups not done
 
