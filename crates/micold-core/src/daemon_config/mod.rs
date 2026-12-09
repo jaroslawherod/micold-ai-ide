@@ -543,10 +543,34 @@ pub struct AiCli {
     pub sign_in_file: Option<SecretPath>,
     pub token_file: Option<SecretPath>,
     pub api_key_file: Option<SecretPath>,
+    /// Claude Code only (#1952): run it against a cloud provider; paired with `provider_file`.
+    pub provider: Option<ClaudeProvider>,
+    pub provider_file: Option<SecretPath>,
     pub settings_file: Option<PathBuf>,
     #[serde(default)]
     pub place: Vec<Place>,
     pub use_machine_sign_in: Option<bool>,
+}
+
+/// The cloud provider Claude Code runs against (`ai.cli.provider`, #1952). A value outside these
+/// three does not parse, so an unknown provider cannot reach the launch code.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ClaudeProvider {
+    Bedrock,
+    Vertex,
+    Foundry,
+}
+
+impl ClaudeProvider {
+    /// The name the file uses.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ClaudeProvider::Bedrock => "bedrock",
+            ClaudeProvider::Vertex => "vertex",
+            ClaudeProvider::Foundry => "foundry",
+        }
+    }
 }
 
 /// One entry of `ai.cli.place`: `{ file, as }`.

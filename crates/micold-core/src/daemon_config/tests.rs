@@ -1835,3 +1835,176 @@ fn v14_covers_the_sign_in_secret_files_of_auth() {
         "{found:#?}"
     );
 }
+
+// --- #1952: Claude provider routes (`provider`, `provider_file`) ---
+
+fn claude_entry(extra: &str) -> String {
+    host(&format!("[[ai.cli]]\nid = \"claude_code\"\n{extra}"))
+}
+
+fn finding<'a>(all: &'a [ConfigError], rule: &str, key: &str) -> &'a ConfigError {
+    all.iter()
+        .find(|e| e.rule == rule && e.key == key)
+        .unwrap_or_else(|| panic!("no {rule} error at {key} in {all:#?}"))
+}
+
+#[test]
+fn a_claude_provider_with_its_file_parses_for_each_provider() {
+    for (name, expected) in [
+        ("bedrock", ClaudeProvider::Bedrock),
+        ("vertex", ClaudeProvider::Vertex),
+        ("foundry", ClaudeProvider::Foundry),
+    ] {
+        let config = ok(&claude_entry(&format!(
+            "provider = \"{name}\"\nprovider_file = \"/s/p\"\n"
+        )));
+        let cli = &config.ai.cli[0];
+        assert_eq!(cli.provider, Some(expected));
+        assert_eq!(
+            cli.provider_file.as_ref().unwrap().path(),
+            std::path::Path::new("/s/p")
+        );
+    }
+}
+
+#[test]
+fn an_unknown_or_empty_provider_is_refused_naming_the_allowed_values() {
+    for value in ["azure", ""] {
+        let all = errors(&claude_entry(&format!(
+            "provider = \"{value}\"\nprovider_file = \"/s/p\"\n"
+        )));
+        let text = format!("{all:?}");
+        assert!(
+            text.contains("bedrock") && text.contains("vertex") && text.contains("foundry"),
+            "{value:?}: {text}"
+        );
+    }
+}
+
+#[test]
+fn a_provider_without_its_file_or_the_reverse_is_refused() {
+    for body in ["provider = \"vertex\"\n", "provider_file = \"/s/p\"\n"] {
+        let all = errors(&claude_entry(body));
+        let error = finding(&all, "V20", "ai.cli[0].provider");
+        assert!(error.message.contains("provider_file"), "{error}");
+    }
+}
+
+#[test]
+fn a_provider_excludes_every_other_claude_credential_route() {
+    for other in [
+        "api_key_file = \"/s/x\"",
+        "sign_in_file = \"/s/x\"",
+        "token_file = \"/s/x\"",
+        "use_machine_sign_in = true",
+    ] {
+        let body = format!("provider = \"bedrock\"\nprovider_file = \"/s/p\"\n{other}\n");
+        let all = errors(&claude_entry(&body));
+        let error = finding(&all, "V20", "ai.cli[0].provider");
+        assert!(error.message.contains("excludes"), "{other}: {error}");
+    }
+}
+
+#[test]
+fn a_provider_is_refused_on_an_entry_that_is_not_claude_code() {
+    let text =
+        host("[[ai.cli]]\nid = \"codex\"\nprovider = \"vertex\"\nprovider_file = \"/s/p\"\n");
+    let all = errors(&text);
+    let error = finding(&all, "V20", "ai.cli[0].provider");
+    assert!(error.message.contains("claude_code"), "{error}");
+}
+
+#[test]
+fn a_provider_reserves_the_route_variables_in_env_and_session_env() {
+    for name in [
+        "CLAUDE_CODE_USE_BEDROCK",
+        "CLAUDE_CODE_USE_VERTEX",
+        "CLAUDE_CODE_USE_FOUNDRY",
+        "AWS_SHARED_CREDENTIALS_FILE",
+        "GOOGLE_APPLICATION_CREDENTIALS",
+        "ANTHROPIC_FOUNDRY_API_KEY",
+        "ANTHROPIC_FOUNDRY_AUTH_TOKEN",
+        "AWS_BEARER_TOKEN_BEDROCK",
+        "AWS_ACCESS_KEY_ID",
+        "AWS_SECRET_ACCESS_KEY",
+        "AWS_SESSION_TOKEN",
+        "CLAUDE_CODE_USE_MANTLE",
+        "ANTHROPIC_API_KEY",
+        "CLAUDE_CODE_OAUTH_TOKEN",
+    ] {
+        let body = format!(
+            "provider = \"bedrock\"\nprovider_file = \"/s/p\"\nenv = {{ {name} = \"x\" }}\n"
+        );
+        let all = errors(&claude_entry(&body));
+        finding(&all, "V16", &format!("ai.cli[0].env.{name}"));
+        let session = format!(
+            "[[ai.cli]]\nid = \"claude_code\"\nprovider = \"bedrock\"\nprovider_file = \"/s/p\"\n[session.env]\n{name} = \"x\"\n"
+        );
+        let all = errors(&host(&session));
+        finding(&all, "V16", &format!("session.env.{name}"));
+    }
+}
+
+#[test]
+fn non_secret_provider_settings_in_env_are_allowed() {
+    ok(&claude_entry(
+        "provider = \"vertex\"\nprovider_file = \"/s/p\"\nenv = { CLOUD_ML_REGION = \"global\", ANTHROPIC_VERTEX_PROJECT_ID = \"p\" }\n",
+    ));
+}
+
+#[test]
+fn a_missing_unreadable_or_empty_provider_file_is_refused_naming_key_and_path_only() {
+    let dir = tempfile::tempdir().unwrap();
+    let missing = dir.path().join("missing");
+    let empty = dir.path().join("empty");
+    std::fs::write(&empty, "  \n").unwrap();
+    let unreadable = dir.path().join("dir");
+    std::fs::create_dir(&unreadable).unwrap();
+    for (path, state) in [
+        (missing, "missing"),
+        (empty, "empty"),
+        (unreadable, "unreadable"),
+    ] {
+        let text = claude_entry(&format!(
+            "provider = \"foundry\"\nprovider_file = \"{}\"\n",
+            path.display()
+        ));
+        let found = check_files(&text, ORIGIN, &ok(&text));
+        let error = finding(&found, "P1", "ai.cli[0].provider_file");
+        assert_eq!(error.severity, Severity::Error);
+        assert!(
+            error.message.contains(&path.display().to_string()) && error.message.contains(state),
+            "{state}: {error}"
+        );
+    }
+}
+
+#[test]
+fn a_readable_provider_file_passes_and_its_content_is_never_in_a_message() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("key");
+    std::fs::write(&file, "foundry-secret-value\n").unwrap();
+    let text = claude_entry(&format!(
+        "provider = \"foundry\"\nprovider_file = \"{}\"\n",
+        file.display()
+    ));
+    let found = check_files(&text, ORIGIN, &ok(&text));
+    assert!(found.iter().all(|f| f.rule != "P1"), "{found:#?}");
+    assert!(!format!("{found:?}").contains("foundry-secret-value"));
+}
+
+#[test]
+fn the_resolved_view_shows_the_provider_and_file_path_but_never_the_content() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("key");
+    std::fs::write(&file, "foundry-secret-value\n").unwrap();
+    let config = ok(&claude_entry(&format!(
+        "provider = \"foundry\"\nprovider_file = \"{}\"\n",
+        file.display()
+    )));
+    let view = resolved_view(&config);
+    let shown = format!("{view}{view:?}");
+    assert!(shown.contains("provider foundry"), "{shown}");
+    assert!(shown.contains(&file.display().to_string()), "{shown}");
+    assert!(!shown.contains("foundry-secret-value"), "{shown}");
+}
