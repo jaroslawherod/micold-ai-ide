@@ -105,10 +105,14 @@ crates/micold-core/tests/
 └── protocol_roundtrip.rs, schema_hash.rs
 
 crates/micold-daemon/src/
-├── orchestrator/ws.rs            # dispatch SetModel; CreateSession.model; models on open; relay push
-├── orchestrator/directory.rs     # set_model (ModelName::parse, operate, model_refused);
-│                                 #   create_session model + version check; Session.model/provider
-└── state.rs                      # SessionCreate stores model before the first launch
+├── orchestrator/ws.rs            # dispatch SetModel; CreateSession.model
+├── orchestrator/directory.rs     # set_model (ModelName::parse, operate_with, model_refused);
+│                                 #   create_session model + version check; Session.model/provider;
+│                                 #   TranscriptOpened.models
+├── orchestrator/transcript.rs    # relay: models_reported push beside TranscriptEntries
+├── server.rs                     # SessionCreate unpacks model
+├── state.rs                      # create_session_in_mode takes model
+└── catalog.rs                    # create_session_in_mode stores model before the first launch
 crates/micold-daemon/tests/
 ├── structured_model.rs           # create with model → first argv --model
 └── orchestrator/ws_structured.rs # set_model and create_session.model cases
@@ -161,7 +165,7 @@ Part B.
 | FR-010 | #943 pick counters; R2 row | daemon (two sockets, two picks, both end on the last accepted) |
 | FR-011 | R10 mock | e2e runs on the mock |
 | FR-012 | R5 `SessionCreate.model`, `create_session.model`; dialog `SelectField` + `TextEntryDialog` | core (round trip); daemon (stored before launch, first argv, refusals); client (offered only for `claude_code`, sent); e2e; §B 5 |
-| FR-013 | no change: the command list keeps leaving out app commands | client (existing `commands.test.ts` still has no `/model`) |
+| FR-013 | no change: the command list keeps leaving out app commands | client (NEW assertion in `apps/client/tests/transcript/commands.test.ts`: the list has no `/model` and no `/effort`) |
 | FR-014 | R10 | e2e on Chromium, Firefox, WebKit |
 | SC-001 | R6 | §B 2–3 (two picks; three with a typed name) |
 | SC-002 | FR-005 | daemon (≤ 1 s); e2e |
