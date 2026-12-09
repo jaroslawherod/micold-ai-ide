@@ -82,5 +82,6 @@ mod ws_terminal;
 mod ws_upstreams;
 mod ws_users;
 mod ws_view;
+mod ws_viewer;
 mod ws_work_orders;
 mod ws_worktree_token;

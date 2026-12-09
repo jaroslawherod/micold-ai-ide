@@ -3,13 +3,14 @@
 // MICOLD_LOCAL_IDP_PORT (see stackProcess.ts), process mode, GitHub and Google configured against
 // `micold-fake-idp`. The page is the plain Playwright one, not `./fixtures`: no local access link is
 // minted, so the only way in is the provider. Invites come from the orchestrator's test hook
-// (`POST /invites`, T049). Who signs in is set at the fake before each click.
+// (`POST /invites`, T049; the helpers live in ./fixtures). Who signs in is set at the fake before each
+// click.
 import { expect, test, type Page } from "@playwright/test";
-import { startStack, STACK_CONTROL_PORT, STACK_IDP_PORT, STACK_WEB_PORT, type Stack } from "./stackProcess";
+import { asIdentity, invite, post } from "./fixtures";
+import { startStack, STACK_IDP_PORT, STACK_WEB_PORT, type Stack } from "./stackProcess";
 
 const WEB = `http://127.0.0.1:${STACK_WEB_PORT}`;
 const IDP = `http://127.0.0.1:${STACK_IDP_PORT}`;
-const CONTROL = `http://127.0.0.1:${STACK_CONTROL_PORT}`;
 
 let stack: Stack;
 test.describe.configure({ mode: "serial" });
@@ -19,20 +20,6 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   await stack?.stop({ removeDir: true });
 });
-
-async function post(url: string, body: unknown): Promise<Response> {
-  const reply = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-  expect(reply.ok, `${url}: ${reply.status}`).toBe(true);
-  return reply;
-}
-
-/** Who signs in at the fake provider next. */
-const asIdentity = (who: { id: number; login: string; sub: string; email: string }) => post(`${IDP}/_control/identity`, { ...who, email_verified: true });
-
-/** An invite from the orchestrator's test hook: the token, shown once. */
-async function invite(role = "viewer"): Promise<string> {
-  return ((await (await post(`${CONTROL}/invites`, { role })).json()) as { token: string }).token;
-}
 
 /** Every access token the page's socket has sent, in order (the first frame of each connection). */
 function sentTokens(page: Page): string[] {

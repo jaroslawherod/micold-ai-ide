@@ -50,6 +50,13 @@ mod tests {
     use micold_core::client_api::messages::DaemonStatus;
 
     #[test]
+    fn an_owner_and_an_operator_may_change_and_a_viewer_may_not() {
+        assert!(may_change(Role::Owner));
+        assert!(may_change(Role::Operator));
+        assert!(!may_change(Role::Viewer));
+    }
+
+    #[test]
     fn only_an_owner_may_manage_users() {
         assert!(may_manage_users(Role::Owner));
         assert!(!may_manage_users(Role::Operator));

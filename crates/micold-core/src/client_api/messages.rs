@@ -3032,6 +3032,19 @@ mod tests {
             "message":"no request type 'foo'"}));
     }
 
+    /// #1736 T001: the sign-in reply and the role push are unsolicited (no `id`) and typed.
+    #[test]
+    fn auth_ok_and_role_changed_round_trip_without_an_id() {
+        let auth_ok = json!({"type":"auth_ok","user":{"id":"u1","name":"Ada","role":"viewer"}});
+        let role_changed = json!({"type":"role_changed","role":"operator"});
+        round_trips_server(auth_ok.clone());
+        round_trips_server(role_changed.clone());
+        let parsed: ServerMessage = serde_json::from_value(auth_ok).unwrap();
+        assert_eq!(parsed.id, None);
+        let parsed: ServerMessage = serde_json::from_value(role_changed).unwrap();
+        assert_eq!(parsed.id, None);
+    }
+
     #[test]
     fn an_upsert_carries_its_entity_and_after_key() {
         round_trips_server(json!({"type":"changes","epoch":1,"changes":[

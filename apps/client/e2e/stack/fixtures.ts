@@ -8,6 +8,7 @@
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
 import { expect, test as base, type Page } from "@playwright/test";
+import { STACK_CONTROL_PORT, STACK_IDP_PORT } from "./stackProcess";
 
 export { expect };
 
@@ -46,4 +47,28 @@ export async function chooseLocalSignIn(page: Page): Promise<void> {
   const local = page.getByRole("button", { name: /Local orchestrator/ });
   await expect(local.or(page.getByTestId("sidebar"))).toBeVisible();
   if (await local.isVisible()) await local.click();
+}
+
+const IDP = `http://127.0.0.1:${STACK_IDP_PORT}`;
+const CONTROL = `http://127.0.0.1:${STACK_CONTROL_PORT}`;
+
+/** POSTs `body` as JSON (a string as it is) and expects a 2xx. */
+export async function post(url: string, body: unknown): Promise<Response> {
+  const text = typeof body === "string" ? body : JSON.stringify(body);
+  const reply = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: text });
+  expect(reply.ok, `${url}: ${reply.status}`).toBe(true);
+  return reply;
+}
+
+/** Who signs in at the fake provider next (`idp: true` stacks, #1733 M3). */
+export const asIdentity = (who: { id: number; login: string; sub: string; email: string }) => post(`${IDP}/_control/identity`, { ...who, email_verified: true });
+
+/** An invite from the orchestrator's test hook: the token, shown once. */
+export async function invite(role = "viewer"): Promise<string> {
+  return ((await (await post(`${CONTROL}/invites`, { role })).json()) as { token: string }).token;
+}
+
+/** Sets user `userId`'s role through the test hook, which stores it and publishes the change (#1736 R7). */
+export async function setRole(userId: string, role: "owner" | "operator" | "viewer"): Promise<void> {
+  await post(`${CONTROL}/users/${encodeURIComponent(userId)}/role`, role);
 }

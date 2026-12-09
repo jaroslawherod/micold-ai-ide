@@ -225,7 +225,20 @@ writes an audit entry (who did what, never a token or an email address).
   a week if left out). The reply carries the invite token **once**; send it to the person as the
   invite link. Nothing keeps the token itself, so a lost one is replaced by making a new invite.
 - **Change a role.** `user_set_role` takes effect on that person's very next message, without
-  signing out. It is refused with `last_owner` if it would leave nobody as owner.
+  signing out, and their open pages are told within a few seconds (`role_changed`). It is refused
+  with `last_owner` if it would leave nobody as owner.
+
+What each role may do:
+
+- **Owner**: everything, including the orchestrator's settings, its users and enrollment.
+- **Operator**: drives sessions on every daemon it can see: start, prompt, answer permissions,
+  rename and end sessions, terminals, worktrees, projects, reviews and setup runs.
+- **Viewer**: reads. A viewer lists daemons and sessions, reads and follows transcripts, and its own
+  view is remembered, but the orchestrator refuses every request that changes something with
+  `error {code: "forbidden"}` ("a viewer may not change sessions") before it runs: prompts,
+  permission answers, effort and mode changes, starting, renaming or ending a session, terminals,
+  setup runs, startup scripts, worktrees, projects, reviews and daemon actions. Watching a terminal
+  or a setup run is refused too for now.
 - **Remove someone.** `user_remove` closes all their open sockets and ends their sign-in within two
   seconds; a refresh then fails and they are signed out everywhere. The only remaining owner cannot
   be removed (`last_owner`). A removed person can be invited again.
