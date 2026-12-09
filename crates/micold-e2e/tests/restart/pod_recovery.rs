@@ -73,6 +73,21 @@ fn placed_path(api: &Api) -> String {
         .unwrap_or_else(|| panic!("no placement of {IDENTITY} on {}", DAEMONS[0]))
 }
 
+/// The project's default prompt as the registry lists it (the subscribe snapshot's rows carry no
+/// settings).
+fn registry_prompt(api: &Api) -> Option<String> {
+    let reply = api
+        .connect()
+        .ask(json!({"type":"list_project_registry"}))
+        .expect("list_project_registry");
+    reply["projects"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|p| p["identity"] == IDENTITY)
+        .and_then(|p| p["default_prompt"].as_str().map(str::to_owned))
+}
+
 /// A Claude Code conversation recorded on the daemon's volume, as the CLI writes it, with two
 /// earlier messages.
 fn record_conversation(cluster: &Cluster, project_path: &str) {
@@ -179,13 +194,19 @@ fn assert_back(cluster: &Cluster, project: &str, tasks: usize, what: &str) {
         .connect()
         .ask(json!({"type":"subscribe"}))
         .expect("subscribe");
-    let row = snapshot["snapshot"]["projects"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .find(|p| p["id"] == json!(project))
-        .unwrap_or_else(|| panic!("the project is gone after {what}: {snapshot}"));
-    assert_eq!(row["default_prompt"], PROMPT, "after {what}: {row}");
+    assert!(
+        snapshot["snapshot"]["projects"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|p| p["id"] == json!(project)),
+        "the project is gone after {what}: {snapshot}"
+    );
+    assert_eq!(
+        registry_prompt(&api),
+        Some(PROMPT.to_owned()),
+        "after {what}"
+    );
 
     // SC-005: the recorded conversation is a structured Auto session, never a terminal one.
     let recovered = api.until(
