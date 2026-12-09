@@ -23,7 +23,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T014 | full | `--serve-web` serves the client on loopback and its link signs in on 3 engines | | in progress |
+| M1 | T001–T014 | full | `--serve-web` serves the client on loopback and its link signs in on 3 engines | PR opened | in review |
 | M2 | T015–T024 | full | cookie replay and spent links grant nothing; refusals audited | | pending |
 | M3 | T025–T032 | full | `local link`/`reset` commands and systemd user unit | | pending |
 
@@ -73,3 +73,7 @@ None.
 ## Follow-ups not done
 
 None.
+
+## M1 review notes
+
+Review A (code-review high): 6 findings; fixed the missing hashed asset 404 / no-cache shell and the superseded-link refusal; the rest (nits: ready-line names `local link`, which M3 adds; web.rs Response type; e2e flag in the local bundle; docs of the same-origin default) left. Review B (sonnet): F1 Verify covered by the gate's lib run; F2 drift-M1.md written; F3 no TDD artifacts kept. Full gate: fmt and clippy green; tests 8097 passed, 48 failed in unrelated environment-bound tests (process groups, git credentials, daemon stop, review git tests); every local_mode, store and auth test passed; CI validates.
