@@ -64,34 +64,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-M1 unit 2 handed over at ~120k context because the shared build lock was held by other worktrees'
-gates for over 40 minutes (no test of this branch has run yet). Branch rebased onto main by
-`branch-start.sh 2285`; two WIP commits, NOT pushed (the PR is not open).
-
-Local setup (do not commit): `.specify/feature.json` is set to specs/1951-local-mode with
-`git update-index --assume-unchanged`. Detached shells: `export PATH=$HOME/.cargo/bin:$PATH`; pnpm only via
-`mise exec -- pnpm ...` (node_modules is installed now). A foreground wait is moved to the background at
-about 120 s: use `setsid nohup ... >log &` and `scripts/autopilot/hold.sh <log> '<regex>'`.
-
-Done and verified: `mise run check` passes (workspace, rebased head). T009/T013: `orchestratorUrl()` in
-`packages/protocol/src/real/index.ts`, `packages/protocol/tests/localMode.test.ts` and the updated
-`apps/client/tests/api/select.test.ts` pass under jest (`mise exec -- pnpm --filter @micold/client test`).
-
-Written, NOT yet run or compiled as tests: T007/T008 `crates/micold-daemon/tests/orchestrator/local_mode.rs`
-(real process on a pipe and on a pty via portable-pty, in `main.rs`; it reuses `restart::orchestrator_process`,
-check it is `pub(crate)` and `mod restart` is visible); T010 `apps/client/e2e/stack/local-mode.spec.ts` (+ `web:export:local`
-script, `dist-local` in .gitignore, `client-e2e-stack` exports it and sets `MICOLD_LOCAL_WEB_DIR_LOCAL`;
-`client-start` now defaults the URL itself); T014 `docs/user-guide/local-mode.md` + SUMMARY/README.
-A detached run was queued (it may still be waiting on the lock; check `pgrep -af 'orchestrator:: '`
-before starting another): `cargo test -p micold-daemon --lib orchestrator::`, `cargo test -p micold-core --lib
-orchestrator::auth`, `cargo test -p micold-daemon --test orchestrator -- store_ local_mode`.
-
-Next: run those three, fix failures (T001-T006, T011, T012 Rust never ran; T012's `local_start` is in `mod.rs`),
-then tick T001-T014 in tasks.md, run `mise run gate` (also `mise run duplication` is not in the gate), then verify.md,
-review.md and the PR. Known gaps to close: FR-009 (link token in no log line) has no test; the
-"one local_links row" check of T008 is shown through redeeming the printed link (no SQLite reader in the
-test crate); T010 was not run (needs `mise run client-e2e-stack`).
-
+None.
 
 ## Open escalation
 
