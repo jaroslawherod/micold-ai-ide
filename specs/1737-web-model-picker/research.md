@@ -28,8 +28,11 @@ recording, because the daemon's model switching (#943) is reused unchanged (spec
 - **Rationale**: the effort request is the shipped shape for the same kind of change; the daemon side
   already answers both. A fixed reason code lets the client tell "Claude Code refused" (show the text
   as given) from the orchestrator's own refusals (translated by `refusalMessage`).
-- **Rejected**: passing the daemon text as `reason` (what `operate` does for effort): the client maps
-  unknown reasons to `refusal.unknown` and would swallow Claude Code's reason (FR-006, SC-003).
+  Mechanism: `Directory::operate_with` with a reason function that returns `model_refused`, and
+  `structured_only = false`, so a terminal session reaches the daemon and its `TERMINAL_MODEL_REFUSAL`.
+- **Rejected**: `operate` as effort uses it: its `reason` is the daemon's error kind name
+  (`refusal_reason(kind)`), which the client's `refusalMessage` maps to `refusal.unknown`, so the
+  composer would not know to show `message`, Claude Code's reason (FR-006, SC-003).
   A separate HTTP route: the client API is WebSocket only.
 
 ## R2 — The session row carries `model` and `provider`
@@ -52,6 +55,8 @@ recording, because the daemon's model switching (#943) is reused unchanged (spec
   `CommandsReported` the relay forwards. Each row is `{ value, display_name?, description? }`
   (`ReportedModelRow`); effort support is not sent. New `client_api::content::reported_models(events)`
   picks the last list.
+  `TranscriptOpened` is built in `orchestrator/directory.rs`; the push comes from the relay in
+  `orchestrator/transcript.rs`, whose step yields the list beside the entries.
 - **Rationale**: the composer exists only while the transcript is open, and the list is per spawn,
   already in the event history the relay reads; no daemon wire change. A re-launch reports again, so
   the push keeps the list current.
@@ -76,8 +81,8 @@ recording, because the daemon's model switching (#943) is reused unchanged (spec
 ## R5 — Model at create: `SessionCreate.model`
 
 - **Decision**: append `model: ModelChoice` (`#[serde(default)]`) to `ClientMsg::SessionCreate`; the
-  daemon stores it in the new record before the first launch (`state.rs` create path, where
-  `permission_mode` is stored), so the first spawn passes `--model` through the existing #943 launch
+  daemon stores it in the new record before the first launch (`server.rs` unpacks it and passes it
+  through `state.rs` and `catalog.rs` `create_session_in_mode`, beside `permission_mode`), so the first spawn passes `--model` through the existing #943 launch
   argv and the first prompt runs on it. `PROTOCOL_VERSION` 109 → 110, new
   `MODEL_AT_CREATE_PROTOCOL_VERSION = 110`; `MIN_COMPATIBLE_PROTOCOL_VERSION` stays 97. The client
   API's `create_session` gains `model?` (validated `invalid_model` as R1). The orchestrator refuses a
@@ -123,6 +128,9 @@ recording, because the daemon's model switching (#943) is reused unchanged (spec
   each maps to an i18n key. The orchestrator and daemon refuse the same names (FR-007).
 - **Rationale**: the reason is shown before anything is sent (Story 2 scenario 3); bytes, not
   characters, match the Rust bound.
+- **Rejected**: validating only in the orchestrator (a round trip before the dialog can say why, and
+  no reason while typing); counting characters (`length`), which passes a 129-byte multibyte name the
+  daemon refuses.
 
 ## R9 — In-flight, races and failures
 
@@ -132,6 +140,9 @@ recording, because the daemon's model switching (#943) is reused unchanged (spec
   row's model, so a refusal leaves it on the previous one, and the daemon's pick counter makes the
   last accepted pick win (FR-010) with no client logic.
 - **Rationale**: the effort chip's pattern (FR-008); the row is the single source of truth.
+- **Rejected**: optimistic client state (shows the pick before Claude Code accepts it, and must be
+  rolled back on refusal, against SC-003); a chip-local state machine for races (duplicates the
+  daemon's pick counters).
 
 ## R10 — Mock backend and the real-path e2e
 
@@ -141,3 +152,5 @@ recording, because the daemon's model switching (#943) is reused unchanged (spec
   (`apps/client/e2e/stack/fake-cli/claude`) answers `set_model` (success with the name; error for
   `refuse-me`) so `e2e/stack/structured.spec.ts` drives the real orchestrator and daemon.
 - **Rationale**: FR-011 (mock e2e on three engines) and Principle I (one e2e through the real path).
+- **Rejected**: mock-only e2e (hides whether the orchestrator and daemon carry the change, against
+  Principle I); stack-only e2e (the stack suite does not run every FR-014 case on three engines).
