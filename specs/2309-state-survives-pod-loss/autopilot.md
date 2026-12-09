@@ -11,13 +11,14 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-nt4ivh
 - **Started**: 2026-12-09
 - **Phase**: implement (M1)
-- **Next step**: open the M1 PR (title/body in /tmp/scratch-2309/m1-pr-*), wait for CI (pod_recovery kind e2e first runs there), merge
+- **Next step**: review A round 4 of dbcfb175c (CI-red fix: pod_recovery forgets leftover tokens; prompt /tmp/scratch-2309/m1-review-a-r4-prompt.txt), then scoped gate, merge origin/main, push, wait for CI
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
 | #2319 | Design | merged | ac897a81d8c7629b78627f97da0534bad60358a0 |
+| #2330 | M1 | open | - |
 
 ## Milestones
 
@@ -55,6 +56,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review A M1 2309 | 2 | M1 | b4d36845ed1e440ae72697f7545f9044b918b7f7 | 7d4d510aac1459a78bb455e0e77de0d4f4d0b4ec:3b9c12557ab15627c01610d22f3f53bca67df658 | CHANGES (A2-F1 MAJOR: late-write test asserted through a fresh store; fixed in b4d36845ed1e440ae72697f7545f9044b918b7f7) |
 | Review B M1 2309 | 2 | M1 | b4d36845ed1e440ae72697f7545f9044b918b7f7 | 7d4d510aac1459a78bb455e0e77de0d4f4d0b4ec:3b9c12557ab15627c01610d22f3f53bca67df658 | CLEAN (B2-F1 MINOR: child-count test order-dependent; test files that spawn sessions now hold children_quiet, fixed in b4d36845ed1e440ae72697f7545f9044b918b7f7) |
 | Review A M1 2309 | 3 | M1 | b4d36845ed1e440ae72697f7545f9044b918b7f7 | 3d2f61719be2517ad1eae737e871dafc4aaf6a5b:b4d36845ed1e440ae72697f7545f9044b918b7f7 | CLEAN |
+| Review A M1 2309 | 4 | CI-red fix diff (pod_recovery token setup) | dbcfb175c0be95f2c9b93a0562d03f24cf674cdf | 29e6612b8fe53bffa2287ef094e14580c4e765b8:dbcfb175c0be95f2c9b93a0562d03f24cf674cdf | pending |
 
 ## Declined review findings
 
