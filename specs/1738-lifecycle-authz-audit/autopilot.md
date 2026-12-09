@@ -10,7 +10,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1738
 - **Worktree branch**: feat/1738_triage-web-lifecycle
 - **Started**: 2026-12-08
-- **Phase**: plan
+- **Phase**: tasks
 - **Next step**: tasks unit (plan CLEAN in round 2; branch rebased onto origin/main 9638fc15a, .specify/feature.json conflict resolved to this feature; gate not run: branch has no code change, the run waited on another worktree's build lock)
 
 ## Pull requests
@@ -22,6 +22,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
+| M1 | T001–T009 | full | Viewers are refused the 4 lifecycle requests (role before visibility); operator/owner relayed; user guide roles text | — | pending |
+| M2 | T010–T016 | full | start/stop/restart and every role/visibility refusal leave one audit row (user actor, no prompt, audit failure harmless) | — | pending |
+| M3 | T017–T021 | full | worktree create audited once (ok/failed/busy), even after the socket closes | — | pending |
 
 ## Decisions
 
@@ -34,6 +37,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | D5 | clarify | Client disconnects during a worktree create: audited? | Yes, one entry on the outcome; "failed" if it can no longer be learned | agent-resolved | spec SC-003; ws.rs CreateWorktree JoinSet dropped with socket |
 | D6 | clarify | Target of a start-session with no session started? | Daemon plus requested project or worktree | agent-resolved | spec FR-005 |
 | D7 | clarify | May an operator stop another user's session? | Yes, no per-user session ownership | agent-resolved | specs/orchestrator/spec.md FR-019 |
+| D8 | tasks | US2 split? | Yes: M2 (start/stop/restart + refusals), M3 (detached worktree create + guard), split along US2 scenario 1; US2 had 11 tasks | agent-resolved | milestones.md rule 3 |
+| D9 | tasks | FR-007 store fault in the test? | A raising BEFORE INSERT trigger on audit_log installed by the seed, not a dropped table (rows stay readable; sqlx applies only unrecorded migrations); plan.md test-layers row updated | agent-resolved | plan.md FR-007 row; db/mod.rs migrate::run_forward |
 
 ## Review rounds
 
@@ -43,6 +48,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Spec review | 2 | spec | 2eddfa052d00276be76bf006563d6431e045e7f0 | d366f36fcf390276c69c2541fa42237e0ed4d601:dcb7e6c541d411e564d3d18b6e5cefeaa6c14952 | CLEAN: 2 MINOR fixed, prose only |
 | Plan review | 1 | plan | a26bbb43a6282f8f1e9758412b47aa1715bb794f | ad8fcc468a678f436cc6ee32a5dc632f715138c0:c914cb0914350c27ea168d8067fc6f01c25beea6 | CHANGES: 2 MAJOR, 2 MINOR (all fixed) |
 | Plan review | 2 | plan | a26bbb43a6282f8f1e9758412b47aa1715bb794f | fd50d6c6a01bcafd2a376e94890a71cbf422508a:6c7466c5ba3170c43e7e860e9351c9a23fc28d97 | CLEAN: 2 MINOR fixed, prose only |
+| Tasks review | 1 | tasks | pending | ead1592396f95b7b151376ed377d6cd4d5687b46:80fd17c7c8cd61864a09d0d92cf396205c72d0e5 | CHANGES: 2 MAJOR, 2 MINOR (all fixed) |
 
 ## Declined review findings
 
