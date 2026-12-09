@@ -53,6 +53,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Spec | 4 | design | 49b355bcbfa771bd5647c9db26c2440fde79ed75 | 93c43fd175fb6f537b811857f806e5ec2e0621c9:49b355bcbfa771bd5647c9db26c2440fde79ed75 | CLEAN: scoped re-review of round 3 fixes |
 | Plan | 4 | design | 49b355bcbfa771bd5647c9db26c2440fde79ed75 | 93c43fd175fb6f537b811857f806e5ec2e0621c9:49b355bcbfa771bd5647c9db26c2440fde79ed75 | CLEAN: scoped re-review of round 3 fixes |
 | Tasks | 4 | design | 49b355bcbfa771bd5647c9db26c2440fde79ed75 | 93c43fd175fb6f537b811857f806e5ec2e0621c9:49b355bcbfa771bd5647c9db26c2440fde79ed75 | CLEAN: scoped re-review of round 3 fixes |
+| Review A | 1 | 2329 | 4ee854278036e484a0d776b788ac2bc85cb9955f | 70453d3950c0be919a21125523d1cd001962eecb:a400971de72efe6f3e517ae74dbb71b8ac74e3bc | CHANGES: 2 important fixed (hashed asset 404, superseded refusal), 4 nits left; see rounds 2-3 |
+| Review B | 1 | 2329 | 4ee854278036e484a0d776b788ac2bc85cb9955f | 70453d3950c0be919a21125523d1cd001962eecb:a400971de72efe6f3e517ae74dbb71b8ac74e3bc | CHANGES: drift-M1.md written, Verify covered by gate, TDD dir declined; fixes re-reviewed in rounds 2-3 |
+| Re-review of fixes | 2 | 2329 | 4ee854278036e484a0d776b788ac2bc85cb9955f | c10df89af79cee2b5019eae4cf734bf2e7ea1ad1:be642d305a04962cdddf79f3197b5747233c50ad | CHANGES: MAJOR no test for superseded message, fixed in 4ee85427 |
+| Re-review of fixes | 3 | 2329 | 4ee854278036e484a0d776b788ac2bc85cb9955f | ad0adaae2abdc0ed020edab2ee2ea762fec3ef2e:4ee854278036e484a0d776b788ac2bc85cb9955f | CLEAN |
 
 ## Declined review findings
 
