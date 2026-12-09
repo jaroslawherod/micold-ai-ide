@@ -75,6 +75,32 @@ pub struct DaemonConfig {
     /// The orchestrator's TLS WebSocket listener for daemon links (#1730, FR-001); off when absent.
     #[serde(default)]
     pub link_listener: Option<LinkListenerConfig>,
+    /// `[provisioning]` (#1957): the orchestrator provisions daemons itself; off when absent.
+    #[serde(default)]
+    pub provisioning: Option<ProvisioningConfig>,
+}
+
+/// `[provisioning]` (#1957): where provisioned daemons reach the orchestrator, the pod namespace
+/// the Kubernetes adapter writes, the container-archive size cap and the enable switch.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProvisioningConfig {
+    /// The URL a provisioned daemon dials the orchestrator on.
+    #[serde(default)]
+    pub advertise_url: Option<String>,
+    /// The only namespace the Kubernetes adapter writes (the chart's `provisioner.namespace`).
+    #[serde(default)]
+    pub pod_namespace: Option<String>,
+    /// The cap on an uploaded image archive, bytes; the default is 8 GiB.
+    #[serde(default)]
+    pub max_archive_bytes: Option<u64>,
+    /// Whether provisioning is on when the table is present.
+    #[serde(default = "default_provisioning_enabled")]
+    pub enabled: bool,
+}
+
+fn default_provisioning_enabled() -> bool {
+    true
 }
 
 /// What kind of daemon the file is for; sets defaults and is reported, nothing more.

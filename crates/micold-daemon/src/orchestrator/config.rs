@@ -59,6 +59,57 @@ pub struct OrchestratorConfig {
     pub link_listener: Option<LinkListenerSettings>,
     /// How people sign in (#1733).
     pub auth: AuthSettings,
+    /// Daemon provisioning (#1957); off unless the file's `[provisioning]` table enables it.
+    pub provisioning: ProvisioningSettings,
+}
+
+/// The default cap on an uploaded image archive: 8 GiB.
+pub const DEFAULT_MAX_ARCHIVE_BYTES: u64 = 8 * 1024 * 1024 * 1024;
+
+/// The `[provisioning]` table with its defaults filled in (#1957).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProvisioningSettings {
+    /// Whether the orchestrator provisions daemons.
+    pub enabled: bool,
+    /// The URL a provisioned daemon dials the orchestrator on.
+    pub advertise_url: Option<String>,
+    /// The only namespace the Kubernetes adapter writes.
+    pub pod_namespace: Option<String>,
+    /// The cap on an uploaded image archive, bytes.
+    pub max_archive_bytes: u64,
+}
+
+impl Default for ProvisioningSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            advertise_url: None,
+            pod_namespace: None,
+            max_archive_bytes: DEFAULT_MAX_ARCHIVE_BYTES,
+        }
+    }
+}
+
+impl ProvisioningSettings {
+    /// The settings `file` gives, defaults elsewhere; an error names the key.
+    pub fn from_file(
+        file: Option<&micold_core::daemon_config::ProvisioningConfig>,
+    ) -> io::Result<Self> {
+        let Some(file) = file else {
+            return Ok(Self::default());
+        };
+        if file.max_archive_bytes == Some(0) {
+            return Err(invalid(
+                "provisioning.max_archive_bytes must be at least 1".to_owned(),
+            ));
+        }
+        Ok(Self {
+            enabled: file.enabled,
+            advertise_url: file.advertise_url.clone(),
+            pod_namespace: file.pod_namespace.clone(),
+            max_archive_bytes: file.max_archive_bytes.unwrap_or(DEFAULT_MAX_ARCHIVE_BYTES),
+        })
+    }
 }
 
 /// The sign-in settings (#1733): the file's `[auth]` table with its defaults filled in.
@@ -385,6 +436,8 @@ pub struct OrchestratorArgs {
     pub link_listener_file: Option<micold_core::daemon_config::LinkListenerConfig>,
     /// The configuration file's `[auth]` table, filled in from the file, not a flag (#1733).
     pub auth_file: Option<micold_core::daemon_config::Auth>,
+    /// The configuration file's `[provisioning]` table, filled in from the file (#1957).
+    pub provisioning_file: Option<micold_core::daemon_config::ProvisioningConfig>,
 }
 
 impl OrchestratorArgs {
@@ -484,6 +537,7 @@ impl OrchestratorConfig {
         let ops_addr = addr_of(args.ops_addr, "--ops-addr", env, OPS_ADDR_ENV)?;
         let api_addr = addr_of(args.api_addr, "--api-addr", env, API_ADDR_ENV)?;
         let auth = AuthSettings::from_file(args.auth_file.as_ref())?;
+        let provisioning = ProvisioningSettings::from_file(args.provisioning_file.as_ref())?;
         if let Some(addr) = api_addr.filter(|addr| !addr.ip().is_loopback()) {
             if auth.providers.is_empty() {
                 return Err(invalid(format!(
@@ -562,6 +616,7 @@ impl OrchestratorConfig {
             cert_lifetime,
             link_listener,
             auth,
+            provisioning,
         })
     }
 
@@ -1266,9 +1321,12 @@ mod tests {
             max_archive_bytes: Some(0),
             enabled: true,
         });
-        let error = OrchestratorConfig::resolve(zero, &env_of(&[]), &FakeDefaults::default())
-            .unwrap_err();
-        assert!(error.to_string().contains("provisioning.max_archive_bytes"), "{error}");
+        let error =
+            OrchestratorConfig::resolve(zero, &env_of(&[]), &FakeDefaults::default()).unwrap_err();
+        assert!(
+            error.to_string().contains("provisioning.max_archive_bytes"),
+            "{error}"
+        );
     }
 
     #[test]
