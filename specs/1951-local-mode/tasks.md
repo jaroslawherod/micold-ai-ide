@@ -20,7 +20,7 @@ SQL stores `crates/micold-daemon/src/orchestrator/db/auth.rs`, daemon integratio
 
 ## Phase 1: Setup
 
-- [ ] T001 Add migration `0012_local_binding.sql` in both `crates/micold-daemon/migrations/sqlite/` and `crates/micold-daemon/migrations/postgres/`, kept in step: `local_links.superseded_at INTEGER NULL`; `users.sessions_valid_after INTEGER NULL`; `refresh_tokens.binding_hash TEXT NULL` ("SHA-256 of the 256-bit binding secret"). Run the existing store migration tests (`tests/orchestrator/store_migrations.rs`) green
+- [ ] T001 Add migration `0013_local_binding.sql` in both `crates/micold-daemon/migrations/sqlite/` and `crates/micold-daemon/migrations/postgres/`, kept in step: `local_links.superseded_at INTEGER NULL`; `users.sessions_valid_after INTEGER NULL`; `refresh_tokens.binding_hash TEXT NULL` ("SHA-256 of the 256-bit binding secret"). Add the matching schema fixtures `crates/micold-daemon/tests/fixtures/orchestrator/{sqlite,postgres}/v0013.sql` as for v0010–v0012 (if main has taken 0013 by then, use the next free number throughout). Run the existing store migration tests (`tests/orchestrator/store_migrations.rs`) green
 
 ---
 
@@ -153,7 +153,7 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 - **Tasks**: T001–T014
 - **Deliverable**: `micold-daemon orchestrator --serve-web` serves the web client on `127.0.0.1:8737`, prints one link on a terminal (the ready line otherwise), and the link signs a browser in as the owner on Chromium, Firefox and WebKit.
 - **Satisfies**: US1 acceptance scenarios 1–4; US2 scenario 5; FR-001–FR-008, FR-009 (start-up output), FR-010 (restart), FR-012, FR-014, FR-016 (link create), FR-020 (start); SC-001, SC-005
-- **Verify**: `scripts/build-lock.sh cargo test -p micold-daemon --test orchestrator -- local_mode store_suite`; `scripts/build-lock.sh cargo test -p micold-daemon --lib orchestrator::`; `pnpm --filter @micold/client test --selectProjects protocol`; `mise run client-e2e-stack` (local-mode spec); quickstart steps 1, 2, 7
+- **Verify**: `scripts/build-lock.sh cargo test -p micold-daemon --test orchestrator -- local_mode store_suite store_migrations`; `scripts/build-lock.sh cargo test -p micold-daemon --lib orchestrator::`; `pnpm --filter @micold/client test --selectProjects protocol`; `mise run client-e2e-stack` (local-mode spec); quickstart steps 1, 2, 7
 - **Depends on**: —
 - **Tier**: full
 

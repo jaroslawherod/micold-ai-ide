@@ -39,8 +39,8 @@ local process or user can reach a loopback port.
 **This feature owns**: the `--serve-web` local mode; binding the client API to loopback only;
 serving the web client from the API's own origin; issuing and printing the one-time local access
 link at start and on demand (through #1733's link functions), superseding earlier unused links and
-discarding them at restart; protecting #1733's owner credentials
-credentials from other servers on the same loopback host; getting a fresh link from, and revoking
+discarding them at restart; protecting #1733's owner credentials from other servers on the same
+loopback host; getting a fresh link from, and revoking
 local sessions of, a running orchestrator; the systemd user unit and the command that installs it;
 SQLite storage of the local mode's state.
 
@@ -233,7 +233,7 @@ command, then reset and confirm the browser is signed out.
   and MUST NOT write the secret to any log line, error text or audit entry other than the one print
   of FR-008 or the link command's own output.
 - **FR-010**: A link MUST be exchangeable exactly once and MUST expire 10 minutes after it was
-  created (#1733's link lifetime); a link unused when the orchestrator stops MUST NOT work after it starts again. An
+  created; a link unused when the orchestrator stops MUST NOT work after it starts again. An
   expired, used, superseded or unknown link MUST grant nothing and MUST show one and the same "this
   link is not valid" page with how to get a new link; the specific reason MUST go only to the audit
   log.
@@ -299,14 +299,16 @@ command, then reset and confirm the browser is signed out.
 ### Measurable Outcomes
 
 - **SC-001**: From a fresh install with no other service, a developer reaches the client's home view
-  as the owner in under one minute: one command to start, one click on the printed link.
+  as the owner in under one minute: one command to start, one click on the printed link (printed at start on a terminal, or by the
+  link command).
 - **SC-002**: 100% of requests without valid owner credentials are refused in local mode, in an
   automated test that covers no credentials, forged, expired and revoked credentials, a foreign
   origin, and a replay of the browser's cookies by another server on the same host.
 - **SC-003**: A link grants access at most once: of any number of concurrent exchanges of one link,
   exactly one succeeds.
 - **SC-004**: No secret (link, refresh credential or access token) appears in any log line, error
-  text or stored record, apart from the printed link, verified by tests.
+  text or stored record, apart from the printed link (at start on a terminal, or from the link
+  command), verified by tests.
 - **SC-005**: The client signs in through a link and works in local mode on the Chromium, Firefox and
   WebKit engines.
 - **SC-006**: After an orchestrator restart, a browser with an unexpired session reaches the home
