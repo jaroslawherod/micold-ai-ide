@@ -15,6 +15,12 @@ feature keeps the daemons as containers of the orchestrator pod, runs 2 of them 
 (a limit of 4 CPUs and 6 GiB per daemon container, chart `daemons.resources`). Separate daemon pods
 come later from the orchestrator itself (#1957), not the chart: see *Follow-up / Out of Scope*.
 
+## Clarifications
+
+### Session 2026-12-09
+
+- Round 1: coverage scan found no critical ambiguities; no questions asked, no spec change.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Two daemons by default (Priority: P1)
