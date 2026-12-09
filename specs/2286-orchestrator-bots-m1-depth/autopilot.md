@@ -12,7 +12,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: high
 - **Supervised**: no
 - **Issue**: #2286
-- **Worktree branch**: feat/2286_epic-orchestrator-bots-top-level-sessions-that
+- **Worktree branch**: feat/2286_m1-depth-limit
 - **Started**: 2026-12-09
 - **Phase**: plan done
 - **Next step**: tasks unit. Plan review: CLEAN in round 1 (3 MINOR, fixed prose only).
