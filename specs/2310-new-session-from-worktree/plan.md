@@ -116,7 +116,7 @@ when it arrives (existing `pending` logic, kept).
 | FR-005 | `worktreeChoices.filterChoices` (case-insensitive over project, worktree title, branch); `Searchbar` in Picker |
 | FR-006 | `worktreeChoices.pickerModel` (recent, preselection fallback chain, groups, no repeat) |
 | FR-007 | `PickerRow` shows `locationTitle`, branch, session count, status; `selectable=false` for unusable |
-| FR-008 | `pickerModel` keeps the `pinned` entry; `moveSelection` skips it; Next disabled, message `session.new.locationGone` |
+| FR-008 | `pickerModel` keeps the `pinned` entry; `moveSelection` skips it; Next disabled, pinned-row text `session.new.unavailable` (M2, `PickerRow`); the Details step shows `session.new.locationGone` |
 | FR-009 | `NewSessionPicker` link `session.new.newWorktree`; the dialog closes and calls new optional prop `onNewWorktree(project)`; the hosts that render the dialog (`app/(app)/index.tsx`, `app/(app)/settings.tsx`, `Sidebar`) open `NewWorktreeDialog`; link hidden when `onNewWorktree` is absent or no project is selected or only (research.md R6) |
 | FR-010 | `moveSelection` (Down/Up over visible, selectable, display order, Recent first), Enter/Next set `Step` |
 | FR-011 | `NewSessionDetails` header (`session.new.header`), Change `Pressable` sets `Step` to picker with `picked` kept |
