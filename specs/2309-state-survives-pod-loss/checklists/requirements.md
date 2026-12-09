@@ -22,6 +22,6 @@
 
 ## Feature Readiness
 
-- [x] Every behavioral functional requirement maps to a story's acceptance scenarios (FR-011 to FR-013 by US3 scenario 7 and US5; FR-014 is a delivery constraint; FR-015 by the overlap edge case)
+- [x] Every behavioral functional requirement maps to a story's acceptance scenarios (FR-011 to FR-013 by US3 scenario 7 and US5; FR-014 is a delivery constraint; FR-015 by US5 scenario 6)
 - [x] User scenarios cover primary flows
 - [x] Feature meets the measurable outcomes

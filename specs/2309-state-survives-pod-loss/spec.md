@@ -64,7 +64,7 @@ session records, and check the session is structured, Auto, and a prompt continu
 **Acceptance Scenarios**:
 
 1. **Given** a Claude Code conversation record under a project's path and no session record for it,
-   **When** the project is added or relisted, **Then** the session appears as `structured` in `auto`
+   **When** the project is added or relisted, **Then** the session appears as `structured` in `auto`,
    its earlier messages are shown, and its first prompt resumes that conversation.
 2. **Given** the same for a conversation of an AI CLI that cannot run structured, **When** it is
    recovered, **Then** it is a terminal session as before.
@@ -178,6 +178,9 @@ today tests the claim.
    (User Story 3 scenario 6).
 5. **Given** a task running on a daemon, **When** the pod is deleted, **Then** the task is listed as
    running or interrupted afterwards (SC-004), and its handover note survives (slice 2).
+6. **Given** the old orchestrator or daemon pod is terminating while its replacement starts, **When**
+   the old process makes a late write, **Then** no task, note or session record made after the
+   replacement's start is lost (FR-015; slice 1 covers the task book, slice 2 adds notes and records).
 
 ---
 
@@ -229,7 +232,7 @@ today tests the claim.
   otherwise unchanged).
 - **FR-008**: At start and when a project is relisted, a daemon MUST restore its sessions from the
   records first, then adopt conversations that have no record (FR-001). A recovered session keeps its
-  own mode, model and effort, never reset to Auto, and shows its earlier conversation history.
+  own mode, model and effort, never reset to Auto, and, when it has a conversation record, shows its earlier conversation history.
 - **FR-009**: Sessions never prompted (no conversation record) MUST be restored from their records.
 - **FR-010**: The orchestrator's handover notes of running tasks (token and upstream credential ids and
   names only, never a value) MUST be on its volume, loaded at start, and removed when the task ends.
@@ -243,17 +246,18 @@ today tests the claim.
 - **FR-013**: A kind end-to-end suite MUST run `kubectl delete pod` on the orchestrator pod, restart
   the orchestrator alone and restart a daemon alone, wait for the replacement each time, and assert the
   projects, worktrees, sessions (working structured sessions that resume, with their settings), project
-  settings and Claude sign-in are back. The behaviors it guards MUST also have cargo or jest tests
+  settings and Claude sign-in are back, and that a late write of the terminating process loses nothing
+  made after the replacement's start (FR-015). The behaviors it guards MUST also have cargo or jest tests
   that run in CI's diff coverage, since e2e does not count there.
-- **FR-015**: A process that is terminating MUST NOT overwrite state that its replacement loaded
-  from the same volume (see the overlap edge case); the observable is that no state made after the
-  replacement's start is lost.
 - **FR-014**: The change MUST ship in slices, the first being FR-001 to FR-006, FR-011's guards for
-  the volumes, and the pod-deletion e2e for them, so the reported bug is fixed before the new session
+  the volumes, FR-015 (the overlap guard applies to the slice-1 task book), and the pod-deletion e2e for them, so the reported bug is fixed before the new session
   store (FR-007 to FR-010) lands. FR-014 is a delivery constraint, not a behavior. Slice 1's e2e
   asserts what slice 1 can deliver (a structured Auto session recovered from its conversation, with
   its history; projects, worktrees, project settings, sign-in, task book); the assertions on
   non-default settings and never-prompted sessions are added in slice 2.
+- **FR-015**: A process that is terminating MUST NOT overwrite state that its replacement loaded
+  from the same volume (see the overlap edge case); the observable is that no state made after the
+  replacement's start is lost.
 
 ### Key Entities
 
