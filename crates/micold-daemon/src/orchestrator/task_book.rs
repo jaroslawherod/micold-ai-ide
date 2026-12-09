@@ -122,7 +122,7 @@ impl TaskBook {
 
     /// [`Self::observe_boot`], and whether the daemon restarted (it announced another `boot_id`
     /// than the one seen before), which the orchestrator answers by listing its placed projects
-    /// to it again.
+    /// to it again. The first boot seen counts, as the orchestrator may be the one that restarted.
     pub fn observe_restart(
         &self,
         daemon: &str,
@@ -133,8 +133,13 @@ impl TaskBook {
         };
         let mut inner = self.lock();
         let previous = inner.boots.insert(daemon.to_owned(), boot_id.to_owned());
-        if previous.is_none_or(|p| p == boot_id) {
-            return (Vec::new(), Vec::new(), false);
+        match previous {
+            // Never seen since this orchestrator started: it may have restarted with the daemon
+            // (the local stack going down and up), so the daemon is given its placed projects;
+            // the book holds no task of an earlier boot to interrupt (#2299).
+            None => return (Vec::new(), Vec::new(), true),
+            Some(p) if p == boot_id => return (Vec::new(), Vec::new(), false),
+            Some(_) => {}
         }
         let (mut interrupted, mut resend) = (Vec::new(), Vec::new());
         for row in inner.rows.values_mut().filter(|r| r.daemon == daemon) {
