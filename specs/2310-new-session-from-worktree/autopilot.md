@@ -19,8 +19,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|
 | #2316 | design (spec, plan, tasks) | merged | 86434b8 |
 | #2321 | M1 row action and Details step | merged | 219bd80 |
-| #2324 | M2 redesigned picker | open at f2b9737, CI running | - |
-| close (branch close-2310, not pushed in cloud) | close the spec | not yet opened | - |
+| #2324 | M2 redesigned picker | merged | b9ed764 |
+| close PR | close the spec | open | - |
 
 ## Milestones
 
@@ -30,7 +30,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Plan 2310 | 2 milestones | plan | plan.md, research.md, data-model.md, quickstart.md, contracts/ | none (ships in design PR) | reviewed (round 2 CLEAN) |
 | Tasks 2310 | T001-T031 | tasks | tasks.md | none (ships in design PR) | merged in #2316, round 2 CLEAN |
 | M1 | T001–T020 | full | Row action and Details step (US1, US2) | - | merged in #2321 (219bd80) |
-| M2 | T021–T031 | full | Redesigned worktree picker (US3) | - | PR #2324 open, reviews A and B round 2 CLEAN |
+| M2 | T021–T031 | full | Redesigned worktree picker (US3) | - | PR #2324 merged b9ed764, reviews A and B round 2 CLEAN |
 
 ## Decisions
 
@@ -94,7 +94,7 @@ Banner stay above them. `scripts/autopilot/run-status.sh` reads these fields.>
 - M1 has 20 tasks (rule 3 threshold ~10): kept whole as the plan decided, because the row action and the Details step share the new dialog shell and neither half is observable alone with the old dialog; M1 diff is mostly tests and spec updates.
 - Cloud run: speckit-analyze (forked skill) not run in this unit; consistency checked by hand against spec FRs. Local gate: specs-only only; full gate left to CI.
 
-- Cloud close: `e2e/stack/*` (projects, terminal, structured, structured-default) were edited for the Next step and the agent row but never run (they need the daemon); CI's `client-e2e-stack` job is their only run. Watch it on #2324 and the close PR.
+- Cloud close: `e2e/stack/*` (projects, terminal, structured, structured-default) were edited for the Next step and the agent row but never run (they need the daemon); CI's `client-e2e-stack` job is their only run. It passed on #2324 (web client e2e on the real stack: success).
 - e2e coverage: the feature is covered by the Playwright mock-e2e specs (`new-session-row.spec.ts`, `new-session-picker.spec.ts`, plus the adapted `dialogs`, `worktree-session`, `phone` specs; chromium run green in the close unit, 44 passed) and by jest. The real-stack e2e covers only the adapted existing flows (Details header names the worktree, Start). The kind e2e (`scripts/e2e-kind.sh`, `micold-e2e` Rust suites) is a cluster deploy suite and does not exercise the web client, so this feature is not covered by kind e2e and needs none.
 - Test-first for M1 and M2 is LIKELY, not PROVEN (one feature commit each; M1's red reconstructed): tdd/verification.md F2.
 - Firefox and webkit Playwright projects not run in the cloud; CI runs them.
