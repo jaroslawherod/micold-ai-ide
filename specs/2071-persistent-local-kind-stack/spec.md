@@ -6,7 +6,7 @@
 
 **Status**: Closed 2026-12-02 — shipped in PRs #2072, #2077, #2080, #2086, #2089, #2091, #2096
 
-**Bugfix**: 2026-12-09 — BUG-2309 added FR-016 to FR-018 and SC-006: a stateless daemon (#2126 M9) no longer keeps its session records, so recovery of sessions, the orchestrator's task book and the pod-deletion check are now stated.
+**Follow-up**: 2026-12-09 — #2309 (jaro): state is partly lost when the orchestrator or a daemon is restarted or its pod is deleted. Specified in `specs/2309-state-survives-pod-loss/spec.md`, which restates FR-004, SC-001 and SC-002 for the orchestrator and every daemon and adds the pod-deletion check. `bugs/BUG-2309.md` holds the reproduction.
 
 **Input**: Issue #2071 "Local kind stack with the web client keeps its state across restarts".
 User description: "where I can start kind with web client and work there with persistent state".
@@ -167,20 +167,6 @@ that survives a rerun.
 - **FR-015**: `mise run local-stack-reset` MUST remove all persisted files without `sudo`, on
   docker and on rootless podman.
 
-- **FR-016** (BUG-2309): Deleting the orchestrator pod, which holds the daemon sidecars, MUST lose no
-  state that has no other source. Every piece of orchestrator and daemon state is either on the data
-  volume, or rebuilt from state that is (the daemon's catalog from the orchestrator's placements,
-  its sessions from the AI CLI's own conversation records on the daemon's volume), or scratch by
-  design (sockets, `/tmp`, task tokens). The orchestrator's task book (the tasks it handed to
-  daemons and the last boot id seen of each) is on the volume. `helm uninstall` of a non-local
-  install may delete the claim; that is documented, not a loss.
-- **FR-017** (BUG-2309): A Claude Code conversation recovered from the daemon's volume (a project added
-  again, a project relisted after a restart) MUST become a structured session in Auto mode that
-  resumes on the next prompt, never a terminal session. Other AI CLIs' recovered conversations stay
-  terminal sessions (#2225 FR-005). A session already in the catalog is not changed.
-- **FR-018** (BUG-2309): Restarting an interrupted task (#2126 M9) on a Claude Code location MUST start
-  a structured Auto session, not a terminal one.
-
 ### Key Entities
 
 - **Host data directory**: the directory on the developer's machine holding all persisted local
@@ -200,12 +186,6 @@ that survives a rerun.
 - **SC-004**: A developer resets to an empty state with one command.
 - **SC-005**: A new developer gets from the docs to a web client with persistent state in one
   documented command.
-
-- **SC-006** (BUG-2309): After `kubectl delete pod` of the orchestrator pod, once the replacement is
-  Ready and the daemon is online, 100% of the projects, the settings and the Claude sign-in state
-  are back, and every Claude conversation with a record is listed as a structured Auto session.
-  Sessions with no recorded conversation, and a session's model, effort, non-Auto mode, main flag
-  and unread mark, are not kept (they are on no volume since #2126 M9).
 
 ## Assumptions
 

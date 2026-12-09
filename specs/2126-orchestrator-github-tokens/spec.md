@@ -6,7 +6,7 @@
 
 **Status**: Draft
 
-**Bugfix**: 2026-12-09 — BUG-2309 (filed under 2071) amended FR-023: a stateless daemon's sessions are rebuilt from the AI CLI's conversation records on its volume, as structured Auto sessions for Claude Code, and Restart of an interrupted task starts such a session; the orchestrator's task book is kept on its volume. This supersedes the M9 choices "sessions don't resume" and "Restart opens a terminal session" for Claude Code (jaro, 2026-12-09).
+**Amended**: 2026-12-09 — #2309 (jaro: "the data for orchestrator and daemon should be in 100% stored at volume"; spec `specs/2309-state-survives-pod-loss/spec.md`) amends FR-023 and the M9 choices "sessions don't resume", "Restart opens a terminal session" and "no catalog file on the daemon": a daemon outside local mode keeps a per-session record file on its own volume (no project registry, no `projects.json`, no per-project settings, still stateless about projects), recovered Claude Code sessions are structured sessions that resume, and the orchestrator keeps its task book and handover notes on its volume.
 
 **Input**: Issue #2126. "do you have on road map to support multiple github tokens; it should work in way
 that tokens are owned by orchestrator and it can pass it to daemon based on projects; the daemon is kind

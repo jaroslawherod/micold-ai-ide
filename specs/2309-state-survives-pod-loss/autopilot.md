@@ -1,0 +1,55 @@
+# Autopilot ledger — #2309 state-survives-pod-loss
+
+Kept by the `speckit-autopilot` skill. Records what this flow owns and how far it got. `resume`
+finds this file by its **Worktree branch** line. Keep it true.
+
+- **Input**: Issue #2309, jaro 2026-12-09, local kind stack: "when I added the project back it noticed the past sessions but I've added them as terminal which simply doesn't work / it looks like part of data is lost with restart or recreate of daemon / or orchestrator / the data for orchestrator and daemon should be in 100% stored at volume so it's not lost / e.g. when pod is dropped it should restore its state"; labels: bug, enhancement, in-progress, flow:feature
+- **Kind**: feature (switched from bugfix, BUG-2309 in specs/2071-persistent-local-kind-stack/bugs)
+- **Effort**: high
+- **Supervised**: yes
+- **Issue**: #2309
+- **Worktree branch**: claude/project-thread-nt4ivh
+- **Started**: 2026-12-09
+- **Phase**: spec
+- **Next step**: review spec.md (round 1, opus), then clarify (one marker: retention of task rows of a daemon that never returns)
+
+## Pull requests
+
+| PR | Purpose | Status | Merge SHA |
+|---|---|---|---|
+| none yet | Design | - | - |
+
+## Milestones
+
+| ID | Tasks | Tier | Deliverable | PR | Status |
+|---|---|---|---|---|---|
+| M1 | to be set by tasks | full | Slice one (FR-001 to FR-006, e2e for them): structured Auto discovery, task book on the volume, structured Restart, pod-deletion e2e, docs, chart check (the former T044-T051 of 2071) | - | pending |
+
+## Decisions
+
+| # | Phase | Question | Answer | By | Evidence |
+|---|---|---|---|---|---|
+| D1 | spec | Owner decision for persisting session records and handovers | jaro's #2309 words are the decision; amend 2126 FR-023 explicitly | orchestrator | specs/2309-state-survives-pod-loss/spec.md#Clarifications |
+| D2 | spec | Where the former T044-T051 live | Carried over to this feature as milestone 1; spec 2071's tasks, plan and spec are back to main plus a pointer line | agent-resolved | specs/2071-persistent-local-kind-stack/spec.md |
+
+## Review rounds
+
+| Review | Round | Scope | Head | Snapshot | Verdict |
+|---|---|---|---|---|---|
+
+## Declined review findings
+
+| Milestone | Review | Finding | Why declined |
+|---|---|---|---|
+
+## Handover
+
+None.
+
+## Open escalation
+
+None.
+
+## Follow-ups not done
+
+None.
