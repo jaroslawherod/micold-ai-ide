@@ -18,12 +18,13 @@ finds this file by its **Worktree branch** line. Keep it true.
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
 | #2288 | Design | merged | a31d1db58412aac948f6e0d31d0408f582bc64c5 |
+| #2335 | M1 | open | |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T010, T008a | full | Provider routes (Bedrock/Vertex/Foundry) and docs | #… | pending |
+| M1 | T001–T010, T008a | full | Provider routes (Bedrock/Vertex/Foundry) and docs | #2335 | open |
 | M2 | T011–T015, T014a, T015a | full | Claude state report on daemon and wire | #… | pending |
 | M3 | T016–T019, T018a | full | Claude state in the web client | #… | pending |
 
