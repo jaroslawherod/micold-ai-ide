@@ -243,7 +243,7 @@
               "type": "string",
               "description": "The [auth] table without its header; client secrets are files, never values.",
               "not": {
-                "pattern": "(?m)^\\s*client_secret\\s*="
+                "pattern": "[\"']?client_secret[\"']?\\s*="
               }
             },
             "secret": {

@@ -48,12 +48,13 @@ if render s "${S[@]}"; then
   check "link listener cert and key come from the mounted Secret" "$f" 'cert_file = "/etc/micold/link-tls/tls\.crt"'
   check "link listener client CA is the orchestrator CA" "$f" 'client_ca_file = "/var/lib/micold/ca/ca\.crt"'
   check "ca-seed init container" "$f" '^ +- name: ca-seed$'
-  check "ca-seed runs as 65532" "$f" '^ +runAsUser: 65532$'
-  check "ca-seed sets the key to 0600" "$f" 'chmod 0?600 .*ca\.key'
-  check "ca-seed sets the certificate to 0644" "$f" 'chmod 0?644 .*ca\.crt'
-  check "ca-seed makes the directory 0700" "$f" 'chmod 0?700 '
-  check "ca-seed deletes server.crt and server.key" "$f" 'rm -f .*server\.crt.*server\.key'
-  check "ca-seed mounts the CA Secret" "$f" 'mountPath: /etc/micold/ca-seed'
+  awk '/^        - name: ca-seed$/{p=1;next} p&&/^        - name: /{exit} p' "$f" >"$work/seed.txt"
+  check "ca-seed runs as 65532" "$work/seed.txt" '^ +runAsUser: 65532$'
+  check "ca-seed sets the key to 0600" "$work/seed.txt" 'chmod 0?600 .*ca\.key'
+  check "ca-seed sets the certificate to 0644" "$work/seed.txt" 'chmod 0?644 .*ca\.crt'
+  check "ca-seed makes the directory 0700" "$work/seed.txt" 'chmod 0?700 '
+  check "ca-seed deletes server.crt and server.key" "$work/seed.txt" 'rm -f .*server\.crt.*server\.key'
+  check "ca-seed mounts the CA Secret" "$work/seed.txt" 'mountPath: /etc/micold/ca-seed'
   check "signing key Secret mounts at /etc/micold/signing" "$f" 'mountPath: /etc/micold/signing'
   check "link TLS Secret mounts at /etc/micold/link-tls" "$f" 'mountPath: /etc/micold/link-tls'
   check "auth Secret volume is 0400" "$f" 'secretName: auth-secrets'
@@ -75,6 +76,9 @@ refute "defaults have no [link_listener]" "$work/d.yaml" 'link_listener'
 rejects "a plain client secret in the auth config is refused" plain 'auth/config' \
   --set-string orchestrator.auth.config='[auth.providers.github]
 client_secret = "hunter2"'
+rejects "an inline client secret in a table is refused" inline 'auth/config' \
+  --set-string orchestrator.auth.config='[auth.providers.github]
+github = { client_secret = "hunter2" }'
 rejects "a plain signing key value is refused" plainkey 'pem|additional|signingKey' \
   --set-string orchestrator.signingKey.pem=hunter2
 rejects "link.enabled without ca.secret is refused" nocalink 'ca' \
