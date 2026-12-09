@@ -69,7 +69,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-M1 PR #2330 pushed at HEADSHA, waiting on CI; on green squash-merge (jaro approved 'merge each on green' 2026-12-09 on a card in the #2309 thread); kind e2e pod_recovery found and fixed two real gaps (structured adoption, earlier messages); then M2 (T021-T028, T034-T035), then M3. Scoped gate green (fmt, clippy -D warnings core+daemon, discover_claude_structured, ai_cli_provider); two micold-core `--test main` settings tests (settings_refuses_save_over_failed_read, settings_write_is_logged) fail as root and also fail on origin/main (196f49f71).
+M1 PR #2330 pushed at 3a702500a, waiting on CI; on green squash-merge (jaro approved 'merge each on green' 2026-12-09 on a card in the #2309 thread); kind e2e pod_recovery found and fixed two real gaps (structured adoption, earlier messages); then M2 (T021-T028, T034-T035), then M3. Scoped gate green (fmt, clippy -D warnings core+daemon, discover_claude_structured, ai_cli_provider); two micold-core `--test main` settings tests (settings_refuses_save_over_failed_read, settings_write_is_logged) fail as root and also fail on origin/main (196f49f71).
 
 ## Open escalation
 
