@@ -57,7 +57,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-None.
+M1 is implemented, T001-T012 ticked, rebased onto origin/main (70 commits ahead of the first base), reviews A (CLEAN) and B (drift record fixed) done, jest for settings/i18n green (321 pass), `cargo fmt` applied. The full `mise run gate` is started detached (log path in `/tmp/claude-65532/s/673236774960/scratchpad/gatelog`, ends with `GATE_EXIT=`) but has been queued on the shared build lock for over an hour behind other worktrees; the Rust tests of this milestone (core identities_lists/classify, orchestrator ws_admin/identities_list) are covered by that gate and were never run alone.
+Next: wait for GATE_EXIT=0 (fix and rerun if red; it must run on the committed tree, rebase again only if main moved with conflicts), then push, open the PR per tasks/pr.md (title `feat(1953): users screen: list, change role, remove (#1953)`, body ends `Refs #1953`, Agent review lines above), record the PR in the ledger. If the gate is still unstarted, check whether a `mise run gate` of this worktree still runs (`pgrep -f "mise run gate"` with cwd this worktree) and start one if not.
 
 ## Open escalation
 
