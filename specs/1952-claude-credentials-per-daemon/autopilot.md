@@ -69,7 +69,13 @@ lost: re-dispatch review B. NEXT: add a core test for the F2 allowlist refusal a
 `cargo fmt`; run scoped gate (earlier run g1.log was on the pre-fix tree), fix failures
 (daemon crate tests incl. claude_provider_env, config_check not yet run); review B; record
 verdicts (review-snapshot.sh, record-verdict.sh); full gate (`mise run gate`); commit; PR titled
-`feat(1952): Claude provider routes for Bedrock, Vertex and Foundry (#1952)`. Build lock is
+`feat(1952): Claude provider routes for Bedrock, Vertex and Foundry (#1952)`. Review B round 1 (sonnet, arrived late, on the pre-fix tree): F1 MAJOR add tests to
+claude_provider_env.rs: Foundry key absent from captured tracing output and errors, a non-Claude
+launch lacks the provider vars, an unreadable-file case; F2 MAJOR Verify not run (build lock),
+run it; F3 MAJOR plan drift: write specs/1952-claude-credentials-per-daemon/drift-M1.md for
+files.rs (P1 check), ai_cli_seed.rs, provision/ai_cli.rs (struct fields), daemon Cargo.toml
+([[test]] wiring; the test sets PATH so it is its own target, not tests/main.rs), and drop
+claude_provider_docs.rs (D3); F5 MINOR quote the full Usage Policy sentence. Build lock is
 often held by other worktrees: run detached and hold.sh. None. <or, when a unit handed over: what is done, the next step, open findings with their review
 snapshots. The next unit sets it back to None.>
 
