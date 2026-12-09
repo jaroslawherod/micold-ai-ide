@@ -74,19 +74,22 @@ describe("transcript header", () => {
     const { view } = renderWithApi(<TranscriptView daemon={ref.daemon} project={ref.project} sessionId={ref.session} agents={agents} />, mock);
     await view;
     await send({ type: "opened", entries: [status(1, { input_tokens: 1200, output_tokens: 300, cost_usd: 0.0125 })] });
-    expect(screen.getByTestId("transcript-usage")).toHaveTextContent("1,200 input tokens, 300 output tokens · $0.01");
+    expect(screen.getByTestId("transcript-usage")).toHaveTextContent("1,200 input tokens, 300 output tokens · $0.01 · 0 tool calls · 0 subagents");
     expect(screen.getAllByTestId("agent-row").map((r) => r.props.children)).toEqual(["Explore, running", "Agent, finished"]);
     await act(async () => localeStore.getState().setLocale("pl"));
     expect(screen.getByTestId("transcript-usage")).toHaveTextContent(/Tokeny wejściowe: 1\s?200, wyjściowe: 300/);
     expect(screen.getAllByTestId("agent-row").map((r) => r.props.children)).toEqual(["Explore, w toku", "Agent, zakończony"]);
   });
 
-  it("shows no header before any usage or subagent", async () => {
+  it("shows the header with its status and counts before any usage, and no usage figures", async () => {
     const { mock, send } = scripted();
     const { view } = renderWithApi(<TranscriptView daemon={ref.daemon} project={ref.project} sessionId={ref.session} />, mock);
     await view;
     await send({ type: "opened", entries: [status(1)] });
-    expect(screen.queryByTestId("transcript-header")).toBeNull();
+    expect(screen.getByTestId("transcript-header")).toBeTruthy();
+    expect(screen.getByText("Running")).toBeTruthy();
+    expect(screen.getByTestId("transcript-usage")).toHaveTextContent("0 tool calls · 0 subagents");
+    expect(screen.getByRole("switch", { name: "Raw events" })).toBeTruthy();
   });
 });
 

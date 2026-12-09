@@ -111,6 +111,7 @@ for (const scheme of ["light", "dark"] as const) {
     await page.getByTestId("session-row").first().click();
     await expect(page.getByRole("button", { name: "Bash, Failed" })).toBeVisible();
     await page.getByRole("button", { name: "Bash, Failed" }).click();
+    await expect(page.getByTestId("transcript-header")).toBeVisible();
     await page.screenshot({ path: `e2e/screenshots-out/transcript-1280-${scheme}.png` });
   });
 }

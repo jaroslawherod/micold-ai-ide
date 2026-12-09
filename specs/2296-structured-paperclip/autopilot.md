@@ -8,21 +8,22 @@
 - **Worktree branch**: claude/project-thread-v88w7g
 - **Started**: 2026-12-09
 - **Phase**: implement
-- **Next step**: M1 CI, merge; then M2
+- **Next step**: M2 CI, merge; then M3
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
 | #2303 | Design | merged | 5d108c0db878091b3621e68077f0391992b57eae |
-| #2304 | Milestone M1 (draft) | open | - |
+| #2304 | Milestone M1 | merged | f0a80ed27 |
+| (M2) | Milestone M2 | open | - |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T012 | full | conversation view + tool cards | #2304 | implemented, reviews pending |
-| M2 | T013–T022 | full | run header, status pill, Raw events | - | pending |
+| M1 | T001–T012 | full | conversation view + tool cards | #2304 | merged |
+| M2 | T013–T022 | full | run header, status pill, Raw events | - | implemented, PR open |
 | M3 | T023–T028 | full | pill composer, + menu, split send | - | pending |
 | M4 | T029–T033 | light | subagent lines, attention prompts, docs | - | pending |
 
@@ -40,6 +41,8 @@
 | Tasks review | 1 | tasks.md | - | - | PASS (fresh opus, run by orchestrator); advisories applied: T003 scan ignores comments, T011 RTL bubble mirror, T008 truncated result (moved before T006), T019 Disconnected and Ended pills, T007/T009 focus ring and muted thinking/raw notes, M4 pseudo/rtl/axe coverage, verify steps name three browsers and run jest |
 | Diff review A (code-review, high) | M1 | origin/main...HEAD | - | - | round 1: CLEAN (fresh opus, run by orchestrator); advisory A1 applied: "No result" only for status noResult, new key `toolCard.noResultYet` (en, pl) for a running call |
 | Conformance review B (fresh opus) | M1 | origin/main...HEAD | - | - | round 1: CHANGES (B1 focus-ring e2e could not fail: now compares borderTopColor focused vs blurred; B2 AvatarMark test moved to its own file; B3 `openSeeded` moved to e2e/helpers, reused by rtl.spec.ts); all fixed, jest 1541, chromium transcript-state and rtl specs green |
+
+| Diff review A+B (orchestrator, fresh pass over origin/main...HEAD) | M2 | origin/main...HEAD | - | - | round 1: PASS. Advisories, not changed: pill reads Running while the transcript is still opening; header title repeats the top bar title (FR-004 asks for it); Disconnected/Ended pill e2e missing (no mock hook) |
 
 ## Decisions (M1)
 
@@ -69,3 +72,11 @@ None.
 
 - Cloud: preflight failed (no mise, gh GraphQL refused); `scripts/gate.sh` and `gh api` REST only.
 - Mockups are static HTML (no node_modules, mock export not built); `mockups/current.html` is drawn from the code, not a screenshot of the app.
+
+## Decisions (M2)
+
+- Branch `claude/2296-m2-*` from origin/main. Header sits above the scroll area (sticky); subagent list stays in the scroll (`SubagentList`).
+- New keys `runStatus.*` (not `status.*`, which exists for the connection bar); `transcript.showRaw` replaced by `transcript.rawEvents`.
+- `activityOf` in usage.ts counts tool calls and subagents.
+- Disconnected and Ended pill states are covered by jest (runStatus, StatusPill) only; the mock gives no e2e hook to drop the stream or close a transcript.
+- Local: typecheck, lint, jest (all), chromium e2e (transcript-state, screenshots, pseudo, rtl) green; reviews run by orchestrator below.

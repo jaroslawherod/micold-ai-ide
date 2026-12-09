@@ -107,3 +107,25 @@ test("a call without a result, a result without a call, a failed and a truncated
   await expect(page.getByTestId("transcript-scroll")).toContainText("first lines of the log");
   await expect(page.getByTestId("transcript-scroll")).toContainText("Shortened: the full text is not shown.");
 });
+
+// 2296 M2 (US3, FR-004, FR-006): the run header stays in view with the status pill and figures.
+test("the run header shows pill and figures, stays while scrolling, and holds the Raw events switch", async ({ page }) => {
+  await signIn(page);
+  await openSeeded(page, "seedToolRun");
+  const header = page.getByTestId("transcript-header");
+  await expect(header).toBeVisible();
+  await expect(header.getByTestId("status-pill")).toContainText("Running");
+  await expect(header.getByTestId("transcript-usage")).toContainText(/\d+ tool calls?/);
+  await expect(header.getByTestId("transcript-usage")).toContainText(/\d+ subagents?/);
+  const before = await header.boundingBox();
+  await page.getByTestId("transcript-scroll").evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  expect(await header.boundingBox()).toEqual(before);
+  await header.getByRole("switch", { name: "Raw events" }).click();
+  await expect(header.getByRole("switch", { name: "Raw events" })).toBeChecked();
+});
+
+test("the pill reads Needs your answer during a held permission prompt", async ({ page }) => {
+  await signIn(page);
+  await send(page, "permission please");
+  await expect(page.getByTestId("status-pill")).toContainText("Needs your answer");
+});
