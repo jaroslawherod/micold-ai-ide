@@ -405,7 +405,7 @@ export function Sidebar({
           )
         : null}
       {dialog?.kind === "session" ? (
-        <NewSessionDialog visible locationId={dialog.location} preferredLocationId={selectedLocation} openSession={open} firstPrompt={dialog.firstPrompt} onDismiss={close} onCreated={created} />
+        <NewSessionDialog visible locationId={dialog.location} preferredLocationId={selectedLocation} openSession={open} firstPrompt={dialog.firstPrompt} onNewWorktree={(project) => setDialog({ kind: "new-worktree", project })} onDismiss={close} onCreated={created} />
       ) : null}
       {dialog?.kind === "add-project" ? <AddProjectDialog onDismiss={close} onAdded={close} /> : null}
       {dialog?.kind === "forget-project" ? <ForgetProjectDialog project={dialog.project} onDismiss={close} onForgotten={close} /> : null}

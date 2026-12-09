@@ -16,7 +16,7 @@ export function StatusPill({ status }: { status: RunStatus }) {
   const colour = status === "needsAnswer" ? theme.colors.tertiary : status === "disconnected" ? theme.colors.error : theme.colors.onSurfaceVariant;
   return (
     <View accessible testID="status-pill" role="status" style={{ flexDirection: "row", alignItems: "center", gap: spacing.xs, borderWidth: 1, borderColor: colour, borderRadius: shape.full, paddingHorizontal: spacing.sm, paddingVertical: spacing.xs, flexShrink: 0 }}>
-      <AppIcon name={ICON[status]} size={16} color={colour} />
+      <AppIcon testID={`status-pill-icon-${ICON[status]}`} name={ICON[status]} size={16} color={colour} />
       <Text variant="labelMedium" style={{ color: colour }}>
         {t(`runStatus.${status}`)}
       </Text>

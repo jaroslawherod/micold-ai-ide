@@ -130,6 +130,15 @@ describe("Sidebar tree", () => {
       await act(async () => fireEvent.press(within(dialog).getByTestId("new-session-cancel")));
       expect(screen.queryByTestId("new-session-dialog")).toBeNull();
     });
+
+    it("goes from Change and + New worktree… to the new-worktree dialog of that project (2310 FR-009)", async () => {
+      await shown();
+      await act(async () => fireEvent.press(within(rowOf("feature-2")).getByTestId("location-new-session")));
+      await act(async () => fireEvent.press(screen.getByTestId("new-session-change")));
+      await act(async () => fireEvent.press(screen.getByTestId("new-session-new-worktree")));
+      expect(screen.queryByTestId("new-session-dialog")).toBeNull();
+      expect(screen.getByTestId("new-worktree-dialog")).toBeTruthy();
+    });
   });
 
   it("keeps the row's buttons out of the tab order", async () => {

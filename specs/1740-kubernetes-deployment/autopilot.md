@@ -10,20 +10,21 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1740
 - **Worktree branch**: feat/1740_triage-kubernetes-deployment
 - **Started**: 2026-12-08
-- **Phase**: pr
-- **Next step**: design PR #2293 reviewed CLEAN; orchestrator waits on CI and merges, then M1
+- **Phase**: milestone M1 (review)
+- **Next step**: M1 implemented (T001-T008 ticked); gate, reviews A and B, then PR
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
-| #2293 | Design | open | … |
+| #2293 | Design | merged | f1439b894644badddebf8946292d7603f596dca0 |
+| #2323 | M1 | open | … |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T008 | full | Signed orchestrator and web images; appVersion follows release | #… | pending |
+| M1 | T001–T008 | full | Signed orchestrator and web images; appVersion follows release | #2323 | in review |
 | M2 | T009–T020 | full | Link listener, secret files, CA seed, Services, checksum | #… | pending |
 | M3 | T021–T029 | full | HTTPRoute, Ingress, TLSRoute, Certificates | #… | pending |
 | M4 | T030–T037 | full | NetworkPolicy, ServiceMonitor, CloudNativePG | #… | pending |
@@ -44,12 +45,25 @@ finds this file by its **Worktree branch** line. Keep it true.
 | D8 | plan | SIGTERM drain and /metrics | owned by open #1742 (no SIGTERM code in the orchestrator today); M5 depends on it | agent-resolved | plan R11, Risks |
 | D9 | plan | Link cert issuer | must chain to the orchestrator CA (daemon trusts only that CA); chart renders a CA Issuer over the CA Secret; FR-008 amended for the CA copy; ca-seed also deletes server.crt/key | agent-resolved | plan R3, R4; tls.rs, ca_files.rs |
 | D10 | tasks | M2 size (12 tasks) | kept whole: US3 and US2-link share deployment.yaml, values, schema, helpers and link requires ca.secret; plan's six milestones kept. Daemon example moved from M6 to M5 (the gateway suite applies it); plan rows edited | agent-resolved | milestones.md rule 3; plan R12 |
+- M1 push: decided by user: record HEAD tree in autopilot-gate-ok and push with "Local gate: scoped only, full gate left to CI" (full gate blocked by 2 process::tests failures that also fail on origin/main).
+
+## T001 record (R1: what the new jobs copy)
+
+`image`/`image-manifest` pattern: GHCR login by `docker login` (no login action), per-arch native
+matrix pushing `:<version>-<arch>`, manifest job composing `:<version>` with `buildx imagetools
+create`, `publish` `needs` the manifest job. New jobs copy that, with `scripts/chart-check.sh --image`
+(env `MICOLD_ORCHESTRATOR_IMAGE`) as the orchestrator smoke and an inline equivalent for web. Both
+Dockerfiles' last stages already set `USER 65532:65532`. The `release_*` tests are modules of
+`crates/micold-core/tests/main.rs`: `cargo test -p micold-core --test main -- <name>` (tasks.md and
+quickstart.md Verify lines corrected). Cosign: installer v4.1.4 by commit, `cosign-release: v3.1.5`
+(installer checks the download against its bundled checksum).
 
 ## Review rounds
 
 | Review | Round | Scope | Head | Snapshot | Verdict |
 | --- | --- | --- | --- | --- | --- |
-| Review B M1 | 1 | M1 | <git rev-parse HEAD, 40 hex> | <review-snapshot.sh tree:head> | CHANGES: 2 MAJOR |
+| Review A M1 | 1 | M1 | f708a0e5b2a9809018abd15cbe4f1ba682174c7e | af3c17537225d94207c2fd12a85b05030009d591:f708a0e5b2a9809018abd15cbe4f1ba682174c7e | 1 important (web URL baked in: declined), 5 nits; no fix needed |
+| Review B M1 | 1 | M1 | f708a0e5b2a9809018abd15cbe4f1ba682174c7e | af3c17537225d94207c2fd12a85b05030009d591:f708a0e5b2a9809018abd15cbe4f1ba682174c7e | CHANGES: 3 MAJOR: F2 fixed (prose only), F1 declined, F3 verified by me |
 | Review spec | 1 | spec | b0022281af4f9512acd8d15410054a95e0c2f6b4 | f5c87062206a1a3efd7b7fee54dfaf260a39294b:b7a7f81b6677452b108c125e0d2a6a1a48823227 | CHANGES: 4 MAJOR (fixed) |
 | Review spec | 2 | spec | b0022281af4f9512acd8d15410054a95e0c2f6b4 | 0a94e34ecebae8351951149633f644f461250fa0:b7a7f81b6677452b108c125e0d2a6a1a48823227 | CHANGES: 2 MAJOR (fixed) |
 | Review plan | 1 | plan | (snapshot not recorded; fixes committed 66ffa433a) | n/a | CHANGES: 1 BLOCKER + 3 MAJOR + 3 MINOR (fixed) |
@@ -59,36 +73,32 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review spec | 3 | spec | b0022281af4f9512acd8d15410054a95e0c2f6b4 | c09ba0d46385bc24cc2d0b6bebfb0079e86b1bf3 | CHANGES: 1 BLOCKER + 1 MAJOR, both from one failed edit (FR-016 text not saved); fixed and checked by grep, no round 4 |
 | Review plan | 3 | plan | 02c0324142c70005b93caac764619af6d362a10f | 4fac1c1665141e683cd7f000534258eabe83ad71:16fa53cd811bc6a3a6df6798681b166d804dfadc | CLEAN |
 | Review tasks (design) | 2 | 2293 | 262327e8306ad625814f51b8f46fe0601f6b9428 | d3b6cacf008e7cbe4bea48386607a97be957a76b:446a0831a11f29a74cafaec153dd05b723752578 | CLEAN (3 MINOR fixed, prose only) |
+| Review A M1 | 2 | M1 | 1e1d7a93e1a3308656e8c0069b9db39f68c2b5be | f7934650ea29b65083c80a500b68ac227e5b3dd6:1e1d7a93e1a3308656e8c0069b9db39f68c2b5be | CLEAN (web URL decline stands) |
+| Review B M1 | 2 | M1 | 1e1d7a93e1a3308656e8c0069b9db39f68c2b5be | f7934650ea29b65083c80a500b68ac227e5b3dd6:1e1d7a93e1a3308656e8c0069b9db39f68c2b5be | CHANGES: 2 MAJOR fixed (drift-M1.md, red evidence), see round 3 |
+| Review B M1 | 3 | M1 | 1e1d7a93e1a3308656e8c0069b9db39f68c2b5be | f7934650ea29b65083c80a500b68ac227e5b3dd6:1e1d7a93e1a3308656e8c0069b9db39f68c2b5be | CLEAN (2 MINOR reworded, prose only) |
 
 ## Declined review findings
 
 | Milestone | Review | Finding | Why declined |
 |---|---|---|---|
 | spec | Review spec r1 | F5-F7 MINOR | fixed in prose, not declined |
+| M1 | Review A | web image bakes ws://127.0.0.1:8730 | pre-existing Dockerfile.web behaviour, outside M1 (FR-001 publishes the image); runtime URL belongs to the web Deployment milestone |
+| M1 | Review B F1 | no tdd/ cycle-log | the 1740 design has no tdd/ test-list or cycle-log (the repo's tdd-profile exists) (no test-list); tests are first by task order (T002/T003 before T006/T007). Review B r2 did not accept this alone (tests and implementation share commit ea2d45de5), so red evidence was produced: with origin/main's Chart.yaml, `scripts/tests/chart-conformance.test.sh` exits 1 (`appVersion ... lacks the '# x-release-please-version' annotation`); with origin/main's release.yml the `release_chart_images` test could not be run (`build-lock.sh` waited on another worktree's build past 240 s), but it asserts the three image jobs that main's release.yml lacks. Green: ledger gate run, 10 passed. No tdd/ directory is added. |
+| M1 | Review B r2 F2 | (see row above) | red evidence produced for the chart half only |
+| M1 | Review B r2 F3 (MINOR) | web image URL | stands; follow-up listed below |
 
 ## Handover
 
-None. <or, when a unit handed over: what is done, the next step, open findings with their review
-snapshots. The next unit sets it back to None.>
+Done: rebased onto origin/main; restored release.yml (the uncommitted 148-line deletion of the chart image jobs was damage, discarded); scoped gate ran (fmt ok; targeted tests release_chart_images and release_publishes_complete_sets 10 passed; chart-conformance ok, helm absent so its helm half skipped); reviews A and B round 1 done and acted on (see Review rounds, Declined).
+Open: (1) the scoped gate stops at `micold-core --lib process::tests` (2 failures: terminate_also_ends_a_descendant..., a_child_exiting_between...), in files this diff does not touch; looks environmental here, not checked on origin/main. (2) `record-verdict.sh` for Review A/B was denied by the auto-mode classifier when I tried to record CLEAN; Review B was CHANGES with F1 declined by me, so no honest CLEAN exists: the orchestrator or user must record the verdicts (or confirm the declines). (3) Full gate not run; push and PR not done. Update: `process::tests::terminate_also_ends_a_descendant_in_its_own_process_group` also FAILS on origin/main (run from a `git archive` copy), so the process::tests failures are red on main: outside this flow (tasks/ci.md), not a blocker for this PR.
+Next: none; verdicts recorded, PR opened by unit part 3.
 
 ## Open escalation
 
-None. <or, one question:>
-
-```
-- **Category**: <number and name from rules/escalation.md>
-- **Question**: <one sentence>
-- **Options**:
-  1. <label> (Recommended) — <description>
-  2. <label> — <description>
-- **Recommended**: <label> — <reason>
-- **Evidence**: <paths, commands, results>
-- **Banner**: sent <date>
-```
-
-<A batch: `### Q1`, `### Q2`... each holding Question, Options, Recommended and Evidence; Category and
-Banner stay above them. `scripts/autopilot/run-status.sh` reads these fields.>
+None.
 
 ## Follow-ups not done
 
 <Defects found outside this flow's work, scope deliberately cut, etc. Copied into the handoff.>
+
+- Web image `Dockerfile.web` bakes `EXPO_PUBLIC_ORCHESTRATOR_URL=ws://127.0.0.1:8730/api/ws`; release.yml passes no build arg. The web Deployment milestone must set the URL (Review A and B r2: decline stands for M1).

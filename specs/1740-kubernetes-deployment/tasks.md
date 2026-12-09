@@ -12,19 +12,19 @@
 
 ## Phase 1: Setup
 
-- [ ] T001 Verify the release workflow's shape: read `.github/workflows/release.yml` (the sandbox `image` / `image-manifest` pair, `publish` `needs`), the last stage of `Dockerfile.orchestrator` and `Dockerfile.web`, and run `scripts/build-lock.sh cargo test -p micold-core --test release_publishes_complete_sets` for a green baseline. Record in the ledger what the new jobs copy (R1).
+- [x] T001 Verify the release workflow's shape: read `.github/workflows/release.yml` (the sandbox `image` / `image-manifest` pair, `publish` `needs`), the last stage of `Dockerfile.orchestrator` and `Dockerfile.web`, and run `scripts/build-lock.sh cargo test -p micold-core --test main -- release_publishes_complete_sets` for a green baseline. Record in the ledger what the new jobs copy (R1).
 
 ## Phase 2: User Story 1 - Release images and signing (P1) 🎯 MVP
 
 **Goal**: both images and their signatures exist for every release, and the chart's `appVersion` follows the release version.
 
-- [ ] T002 [US1] Test first: extend `scripts/tests/chart-conformance.test.sh` so it fails when `deploy/helm/micold/Chart.yaml` `appVersion` differs from `.release-please-manifest.json`'s `.` version (FR-002, US1-3).
-- [ ] T003 [US1] Test first: a workflow-structure test `crates/micold-core/tests/release_chart_images.rs` (beside `release_publishes_complete_sets.rs`) asserting `release.yml` has `orchestrator-image`, `web-image` and `chart-images-manifest` jobs, that `publish` lists the manifest job in `needs`, and that none of them runs `gh release upload` (FR-001, US1-4).
-- [ ] T004 [US1] Add `extra-files` (generic updater) for `deploy/helm/micold/Chart.yaml` to `release-please-config.json` and the `# x-release-please-version` annotation on `appVersion` (R2); T002 goes green.
-- [ ] T005 [US1] `.github/workflows/release.yml`: `orchestrator-image` job, matrix amd64 (`ubuntu-latest`) and arm64 (`ubuntu-24.04-arm`), builds `Dockerfile.orchestrator` last stage, smoke-runs it with the checks of `scripts/chart-check.sh --image` (UID 65532, read-only root), pushes `ghcr.io/<owner>/micold-orchestrator:<version>-<arch>` (R1).
-- [ ] T006 [US1] `.github/workflows/release.yml`: `web-image` job, same shape, `Dockerfile.web`, `micold-web:<version>-<arch>`.
-- [ ] T007 [US1] `.github/workflows/release.yml`: `chart-images-manifest` job composing `:<version>` for both images with `docker buildx imagetools create`, keyless `cosign sign --yes` by digest (`id-token: write`, cosign installer pinned by commit and checksum), and `publish` gains it in `needs`; T003 goes green.
-- [ ] T008 [US1] Document the images, the `cosign verify` command with the workflow identity, and the `appVersion` rule in `deploy/helm/micold/README.md`; run T002, T003 and `release_publishes_complete_sets`.
+- [x] T002 [US1] Test first: extend `scripts/tests/chart-conformance.test.sh` so it fails when `deploy/helm/micold/Chart.yaml` `appVersion` differs from `.release-please-manifest.json`'s `.` version (FR-002, US1-3).
+- [x] T003 [US1] Test first: a workflow-structure test `crates/micold-core/tests/release_chart_images.rs` (beside `release_publishes_complete_sets.rs`, registered with `mod release_chart_images;` in `crates/micold-core/tests/main.rs`) asserting `release.yml` has `orchestrator-image`, `web-image` and `chart-images-manifest` jobs, that `publish` lists the manifest job in `needs`, and that none of them runs `gh release upload` (FR-001, US1-4).
+- [x] T004 [US1] Add `extra-files` (generic updater) for `deploy/helm/micold/Chart.yaml` to `release-please-config.json` and the `# x-release-please-version` annotation on `appVersion` (R2); T002 goes green.
+- [x] T005 [US1] `.github/workflows/release.yml`: `orchestrator-image` job, matrix amd64 (`ubuntu-latest`) and arm64 (`ubuntu-24.04-arm`), builds `Dockerfile.orchestrator` last stage, smoke-runs it with the checks of `scripts/chart-check.sh --image` (UID 65532, read-only root), pushes `ghcr.io/<owner>/micold-orchestrator:<version>-<arch>` (R1).
+- [x] T006 [US1] `.github/workflows/release.yml`: `web-image` job, same shape, `Dockerfile.web`, `micold-web:<version>-<arch>`.
+- [x] T007 [US1] `.github/workflows/release.yml`: `chart-images-manifest` job composing `:<version>` for both images with `docker buildx imagetools create`, keyless `cosign sign --yes` by digest (`id-token: write`, cosign installer pinned by commit and checksum), and `publish` gains it in `needs`; T003 goes green.
+- [x] T008 [US1] Document the images, the `cosign verify` command with the workflow identity, and the `appVersion` rule in `deploy/helm/micold/README.md`; run T002, T003 and `release_publishes_complete_sets`.
 
 **Checkpoint**: `mise run gate` green; quickstart section B is the post-release check.
 
@@ -128,7 +128,7 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 - **Tasks**: T001–T008
 - **Deliverable**: a release builds and cosign-signs `micold-orchestrator` and `micold-web` for amd64 and arm64, does not publish when either fails, and the chart's `appVersion` follows the release version.
 - **Satisfies**: US1 acceptance scenarios 1–4; FR-001, FR-002; SC-005
-- **Verify**: `scripts/tests/chart-conformance.test.sh`, `cargo test -p micold-core --test release_chart_images --test release_publishes_complete_sets`; quickstart §B on the first release
+- **Verify**: `scripts/tests/chart-conformance.test.sh`, `cargo test -p micold-core --test main -- release_chart_images release_publishes_complete_sets`; quickstart §B on the first release
 - **Depends on**: —
 - **Tier**: full
 
