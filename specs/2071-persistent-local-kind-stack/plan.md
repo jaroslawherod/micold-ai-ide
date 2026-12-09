@@ -154,6 +154,15 @@ and reset are subcommands of `local-stack-kind.sh`, reached via `scripts/local-s
    (guards a bad `MICOLD_LOCAL_DATA_DIR`).
 8. **Helm failure**: diagnostics as today; with keep-by-default nothing is deleted.
 
+9. **State inventory and pod deletion (BUG-2309, FR-016 to FR-018, SC-006)**: `bugs/BUG-2309.md` lists every piece of state, where it
+   lives and whether it survives; it is the design's source of truth. Changes: (a) `discover_external_sessions` adopts a structured-capable
+   CLI's conversation with `catalog::new_session_kind(provider, None)` (Claude Code: structured, Auto) and keeps terminal for the others;
+   (b) `restart_task_of` creates the session with the default kind for the location's provider instead of `NewSessionKind::Terminal`;
+   (c) `TaskBook` gets `open(path)` and saves `{boots, rows}` (ids, names, paths, never a token) atomically with `store::write_atomic` after
+   each change, to `<data_dir>/orchestrator/task-book.json`; a missing file is an empty book, an unreadable one is moved to `.bak` and
+   logged; `link.rs` counts a first-seen boot id as a restart (the #2299/#2300 rule, same text); (d) `tokens::pod_recovery` e2e deletes the
+   pod; (e) a chart check that only `run`, `tmp` and `tmp-daemon-<i>` are `emptyDir` when persistence is on.
+
 ## Complexity Tracking
 
 None.

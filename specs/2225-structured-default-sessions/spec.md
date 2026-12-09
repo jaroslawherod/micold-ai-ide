@@ -3,6 +3,7 @@
 **Feature Branch**: `claude/project-thread-qhnep7`
 **Created**: 2026-12-06
 **Status**: Closed 2026-12-07 — shipped in PRs #2228, #2229, #2230
+**Bugfix**: 2026-12-09 — BUG-2309 (filed under 2071) clarified FR-004: a Claude Code conversation the daemon finds on its own volume (a project added again, a stateless daemon relisted) is a *new* session to the catalog and becomes structured in Auto, not terminal; other CLIs stay terminal.
 **Input**: Issue #2225 — "every sessions should start in structured mode" / "also the one that are started by mcp".
 **Supersedes**: `specs/938-structured-session-mode` FR-001 (terminal as the default kind for new sessions).
 
@@ -144,7 +145,9 @@ locale, its text.
 - **FR-003**: `structured` MUST be optional on the wire: omitted means structured for Claude Code;
   explicit `false` MUST create a terminal Claude Code session.
 - **FR-004**: Only newly created sessions get the default. A restored, resumed or restarted session
-  MUST keep its recorded kind; a record with no kind MUST restore as terminal.
+  MUST keep its recorded kind; a record with no kind MUST restore as terminal. _(BUG-2309: a Claude Code
+  conversation adopted by discovery has no catalog record, so it is created as structured in Auto;
+  restarting an interrupted task on a Claude location does the same.)_
 - **FR-005**: A new session for an AI CLI that cannot run structured, or a plain-shell session, MUST
   start non-structured when `structured` is omitted, and MUST be refused with a reason when
   `structured: true` is sent.
