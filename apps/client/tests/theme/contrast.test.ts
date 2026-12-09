@@ -14,15 +14,22 @@ function contrast(a: string, b: string): number {
 }
 
 // The text/surface pairs SettingsCard and SectionIndex draw with (#2277, FR-011).
-describe.each(["light", "dark"] as const)("Settings card colours, %s scheme", (scheme) => {
-  const c = buildTheme(scheme).colors;
-  it.each([
-    ["card title on section card", c.onSurface, c.elevation.level1],
-    ["card description on section card", c.onSurfaceVariant, c.elevation.level1],
-    ["card text on nested card", c.onSurface, c.surface],
-    ["index entry", c.onSurfaceVariant, c.surface],
-    ["current index entry", c.onSecondaryContainer, c.secondaryContainer],
-  ])("%s reaches 4.5:1", (_, fg, bg) => {
-    expect(contrast(fg as string, bg as string)).toBeGreaterThanOrEqual(4.5);
-  });
-});
+describe.each(["light", "dark"] as const)(
+  "Settings card colours, %s scheme",
+  (scheme) => {
+    const c = buildTheme(scheme).colors;
+    it.each([
+      ["card title on section card", c.onSurface, c.elevation.level1],
+      [
+        "card description on section card",
+        c.onSurfaceVariant,
+        c.elevation.level1,
+      ],
+      ["card text on nested card", c.onSurface, c.surface],
+      ["index entry", c.onSurfaceVariant, c.surface],
+      ["current index entry", c.onSecondaryContainer, c.secondaryContainer],
+    ])("%s reaches 4.5:1", (_, fg, bg) => {
+      expect(contrast(fg as string, bg as string)).toBeGreaterThanOrEqual(4.5);
+    });
+  },
+);
