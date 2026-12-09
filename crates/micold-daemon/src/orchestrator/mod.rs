@@ -608,6 +608,12 @@ async fn start_authn(
         Arc::clone(&authenticator),
     )));
     api.options.auth_http = Some(Arc::new(http));
+    api.options.provision_upload = Some(Arc::new(provisioning::upload::UploadService::new(
+        Arc::clone(&authenticator) as Arc<dyn authn::Authenticator>,
+        Arc::clone(&audit_hook),
+        provisioning::secrets::SecretFiles::new(auth.data_dir.join("provisioning")),
+        auth.provisioning.max_archive_bytes,
+    )));
     api.options.auth_timeout = auth.settings.socket_auth_timeout;
     api.options.authenticator = Some(Arc::clone(&authenticator) as Arc<dyn authn::Authenticator>);
     #[cfg(feature = "auth-test-control")]

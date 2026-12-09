@@ -44,8 +44,8 @@ Orchestrator side.
 Container kind (US1 s1, s3, s4, s5, s6):
 
 - [x] T021 [P] [US1] Failing core unit tests for container image choices (basic image, supplied archive; no released image) and loopback SSH port/advertise mapping in `core/orchestrator/provisioning/container.rs`
-- [ ] T022 [P] [US1] Failing daemon integration test of the upload endpoint: owner `PUT /api/provision/image-archive/<daemon-id>` streams to owner-only `image.tar`, size cap, reply `{bytes, sha256}`; non-owner gets 403 and an audit entry, in `crates/micold-daemon/tests/provisioning_upload.rs`
-- [ ] T023 [US1] Implement `daemon/provisioning/upload.rs` and the HTTP route (T022) and the pure container rules (T021)
+- [x] T022 [P] [US1] Failing daemon integration test of the upload endpoint: owner `PUT /api/provision/image-archive/<daemon-id>` streams to owner-only `image.tar`, size cap, reply `{bytes, sha256}`; non-owner gets 403 and an audit entry, in `crates/micold-daemon/tests/provisioning_upload.rs`
+- [x] T023 [US1] Implement `daemon/provisioning/upload.rs` and the HTTP route (T022) and the pure container rules (T021)
 - [ ] T024 [P] [US1] Failing real-runtime test (`mise run test-sandbox`): add and start a container daemon, it links and is online; failure at each step leaves no container, volume, state dir or token (rollback); ignored by default as the other sandbox tests, in `crates/micold-daemon/tests/provisioning_container_sandbox.rs`
 - [x] T062 [US1] Failing tests for the container kind: AI CLI selection applied on start, "none allowed means none created or mounted" for credential shares (FR-016), and CPU, memory, process-count and storage limits applied on every start (FR-012), in `core/orchestrator/provisioning/container.rs` tests
 - [ ] T025 [US1] Implement `daemon/provisioning/container.rs` over `sandbox::cli::CliRuntime` (start only; `stop`/`remove` return the typed "not yet supported" failure until M5), steps `Acquire`, `CreateContainer`, shared sequence, `AwaitLink`, `VersionCheck` (T024)

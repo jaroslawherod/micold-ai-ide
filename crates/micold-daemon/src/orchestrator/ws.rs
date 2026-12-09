@@ -87,6 +87,8 @@ pub struct ApiOptions {
     pub authenticator: Option<Arc<dyn Authenticator>>,
     /// The `/auth/*` service on this listener (#1733); without one every `/auth/*` path is 404.
     pub auth_http: Option<Arc<AuthHttp>>,
+    /// The image archive upload of provisioning (#1957, FR-012); without it that path is 404.
+    pub provision_upload: Option<Arc<super::provisioning::upload::UploadService>>,
     /// The owner's user operations (#1733 M4); without them the four requests are refused
     /// `unsupported`.
     pub users: Option<Arc<super::user_ops::UserOps>>,
@@ -107,6 +109,7 @@ impl Default for ApiOptions {
             backlog: BACKLOG,
             authenticator: None,
             auth_http: None,
+            provision_upload: None,
             users: None,
             auth_timeout: AUTH_TIMEOUT,
             github_api: super::github_api::base_url(),
@@ -157,10 +160,25 @@ pub async fn serve(
         let allow = Arc::clone(&allow);
         let handshake = options.handshake;
         let auth_http = options.auth_http.clone();
+        let provision_upload = options.provision_upload.clone();
         sockets.spawn(async move {
             let _slot = slot;
             let target = tokio::time::timeout(handshake, peek_path(&stream)).await;
             if let Ok(Some(path)) = &target {
+                if super::provisioning::upload::is_upload_path(path) {
+                    match provision_upload {
+                        Some(upload) => upload.serve(stream).await,
+                        None => {
+                            let mut stream = stream;
+                            let _ = super::http_min::write_reply(
+                                &mut stream,
+                                &super::http_min::Reply::error(404, "not_found"),
+                            )
+                            .await;
+                        }
+                    }
+                    return;
+                }
                 if auth_http::is_auth_path(path) {
                     match auth_http {
                         Some(http) => http.serve(stream).await,

@@ -8,6 +8,7 @@ pub mod link_outcome;
 pub mod secrets;
 pub mod service;
 mod supervisor;
+pub mod upload;
 
 use futures_util::future::BoxFuture;
 use micold_core::orchestrator::provisioning::{FieldError, KindSettings, ProvisionKind};

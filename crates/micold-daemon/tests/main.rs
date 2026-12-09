@@ -28,6 +28,7 @@ mod pasted_cleanup;
 mod project_registered_before_create;
 mod provisioned_store;
 mod provisioning_minter;
+mod provisioning_upload;
 mod remote_prepare_link;
 mod run_group_persist;
 mod upstream_holdings;
