@@ -101,6 +101,7 @@ fn base() -> Snapshot {
             session("s5", "d2:p1#", Working),
             session("s6", "d2:p1#wt-b", Error),
         ],
+        ..Snapshot::default()
     }
 }
 
