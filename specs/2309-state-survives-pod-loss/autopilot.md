@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2309
 - **Worktree branch**: claude/project-thread-nt4ivh
 - **Started**: 2026-12-09
-- **Phase**: plan
-- **Next step**: plan review round 5 (sonnet) of the fix diff; prompt at /tmp/scratch-2309/plan-review-r5-prompt.txt
+- **Phase**: tasks
+- **Next step**: speckit-analyze, tasks review (opus round 1, prompt at /tmp/scratch-2309/tasks-review-prompt.txt), gate, design PR
 
 ## Pull requests
 
@@ -23,7 +23,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | to be set by tasks | full | Slice one (FR-001 to FR-006, e2e for them): structured Auto discovery, task book on the volume, structured Restart, pod-deletion e2e, docs, chart check (the former T044-T051 of 2071) | - | pending |
+| M1 | T001-T018 | full | The reported bug: structured Auto discovery and Restart, task book and boot ids in the SQL store, orchestrator data lock, pod_recovery e2e, chart check, docs | - | pending |
+| M2 | T019-T026, T032-T033 | full | Daemon session records, restore before discovery, daemon lock, e2e for settings and never-prompted sessions | - | pending |
+| M3 | T027-T031, T034-T035 | full | Handover notes in the store (migration 0014), e2e for a replaced token | - | pending |
 
 ## Decisions
 
@@ -43,7 +45,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review plan 2309 | 2 | plan fix diff | 3516fe3574730b1c99ea6472f0a2f663e27b2d42 | 4d560acfdff244a9038932e3ebf7be9fd08e1a8a:3516fe3574730b1c99ea6472f0a2f663e27b2d42 | CHANGES (F1 MAJOR, F2 MINOR; fixed in 733d7246) |
 | Review plan 2309 | 3 | plan fix diff | a9018f57b7fe7b8759d7ff87fe03865140310958 | 0d6e395b9207d9303c074922a919bab94228ceca:733d7246d1aff1ad96dea20dfe56255418c1ec11 | CHANGES (F1 MAJOR, F2 MINOR; fixed in a9018f57b7fe7b8759d7ff87fe03865140310958) |
 | Review plan 2309 | 4 | plan fix diff | 9eb1c7257cc1312a6f20b5f4f8ab5a29a58ab75c | eea25bd929fc14dce4a95d1db868249a6e18b218:9eb1c7257cc1312a6f20b5f4f8ab5a29a58ab75c | CHANGES (F1 F2 MAJOR, F3 MINOR; fixed in 80f42882efd723f0ab39c5c23ecab0ebee61252c) |
-| Review plan 2309 | 5 | plan fix diff | 80f42882efd723f0ab39c5c23ecab0ebee61252c | 99f300535d19227fe00a116da3cf94d8a52f2084:80f42882efd723f0ab39c5c23ecab0ebee61252c | pending |
+| Review plan 2309 | 5 | design | 0d361fbf0587047504505c72a489e4138261ae9b | 99f300535d19227fe00a116da3cf94d8a52f2084:80f42882efd723f0ab39c5c23ecab0ebee61252c | CLEAN (2 MINOR applied, prose only: generated-id note case in FR-003 test row, D6 accepted failure case) |
 
 ## Declined review findings
 

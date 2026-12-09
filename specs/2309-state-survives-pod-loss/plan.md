@@ -12,9 +12,9 @@ conversation as a structured Auto session (not terminal), Restart of an interrup
 structured Auto session, the orchestrator's task book and the daemons' last boot ids move from memory
 to two tables of its SQL store (the store that already survives a pod deletion), a first-seen boot id
 counts as a restart, an exclusive lock on the orchestrator's data directory (plus a Postgres advisory lock in
-Postgres mode) fences a terminating process (FR-015), and a kind e2e deletes the pod and asserts the inventory. **Slice 2 (M2)** adds the
+Postgres mode) fences a terminating process (FR-015), and a kind e2e deletes the pod and asserts the inventory. **Slice 2 (M2 and M3)** adds the
 daemon's per-session record files (reverses FR-023's "no catalog file" for session records only),
-restores them before discovery, persists the handover notes as a third table, locks each orchestrated
+restores them before discovery, persists the handover notes as a third table (M3), locks each orchestrated
 daemon's data directory the same way, and extends the e2e. No new crate, no chart value, no wire
 change (a recovered session uses the structured wire shape the client already renders).
 
@@ -61,7 +61,7 @@ unreadable row or file (FR-004); local mode needs no external service (Principle
 | IV. Local-First Storage | PASS. Local mode (no orchestrator) is unchanged: it keeps `projects.json`. The orchestrator uses its existing sqlite default; Postgres stays opt-in. Nothing leaves the device. |
 | V. TypeScript+RN client, Rust core | PASS. Rust only; invalid states stay unrepresentable: the record reuses `StoredSession`'s typed `SessionKind`, `PermissionMode`, `ModelChoice`, `EffortChoice`. No client change. |
 | VI. Linux daemons, web reach | PASS. Linux; the web client renders the existing structured session wire shape; browser parity untouched. |
-| VII. Documentation | PASS. `docs/user-guide/orchestrator-storage.md` and `kubernetes-daemons.md` carry the state inventory and the lock behaviour (tasks T-docs of each slice, same PR as the code). |
+| VII. Documentation | PASS. `docs/user-guide/orchestrator-storage.md` and `kubernetes-daemons.md` carry the state inventory and the lock behaviour (tasks T018, T033, T035, same PR as the code). |
 | VIII. Reusable UI | PASS, not applicable: no UI change. |
 
 ## Requirement map
@@ -77,7 +77,7 @@ unreadable row or file (FR-004); local mode needs no external service (Principle
 | FR-011 | [data-model.md](data-model.md) inventory, user guide, `scripts/chart-check.sh` guard (only `run`, `tmp`, `tmp-daemon-*` are `emptyDir`). |
 | FR-012 | Rows and files hold ids, names, paths, settings; a unit test serialises with a token present and greps. SC-006 e2e secret scan (`micold-e2e` `secret_scan.rs`). |
 | FR-013 | `crates/micold-e2e/tests/restart/pod_recovery.rs` (new) beside `persistence.rs`; helpers `Cluster::delete_orchestrator_pod`, `wait_ready` exist. Cargo tests above carry diff coverage. |
-| FR-014 | Slices M1 and M2 below. |
+| FR-014 | Slices M1, M2 and M3 below. |
 | FR-015 | `data_lock.rs` (new, `micold-daemon`): exclusive `File::lock` on `<data_dir>/orchestrator.lock` (slice 1) and `<data_dir>/daemon.lock` (slice 2), plus `pg_advisory_lock` on a dedicated connection in Postgres mode, taken after `/healthz` is served and before any state is read. Research D3. |
 
 ## Milestones
@@ -85,7 +85,8 @@ unreadable row or file (FR-004); local mode needs no external service (Principle
 | ID | Content | FRs |
 |---|---|---|
 | M1 | Structured Auto discovery, structured Restart, `0013` task book and boot tables, first-seen rule, orchestrator data lock, `pod_recovery` e2e (slice-1 assertions), chart `emptyDir` check, docs (inventory, lock). Overlaps draft PR #2300 in `link.rs`, `task_book.rs`, `ws_registry_sync.rs`: the same edits, the second to merge merges the other in. | FR-001 to FR-006, FR-011, FR-012, FR-013, FR-014, FR-015 |
-| M2 | `session_records.rs`, catalog hook, restore order, daemon lock, `0014` handover notes, e2e extension (settings, never-prompted session, notes, late write of the daemon), 2126 FR-023 amendment note in docs. | FR-007 to FR-010, FR-012, FR-013, FR-015 |
+| M2 | `session_records.rs`, catalog hook, restore order, daemon lock, e2e extension (settings, never-prompted session, late write of the daemon), 2126 FR-023 amendment note in docs. | FR-007 to FR-009, FR-012, FR-013, FR-015 |
+| M3 | `0014` handover notes (`db/handovers.rs`, write-through, removal, `link.rs` loop deleted), e2e extension (replaced token after an orchestrator-only restart, note in the secret scan). | FR-010, FR-012, FR-013 |
 
 ## Project Structure
 
@@ -107,7 +108,7 @@ specs/2309-state-survives-pod-loss/
 ```text
 crates/micold-daemon/
 ├── migrations/{sqlite,postgres}/0013_task_book.sql          # new (M1)
-├── migrations/{sqlite,postgres}/0014_handover_notes.sql     # new (M2)
+├── migrations/{sqlite,postgres}/0014_handover_notes.sql     # new (M3)
 ├── src/data_lock.rs                                         # new (M1, used by M2): file lock + Postgres advisory lock
 ├── src/session_records.rs                                   # new (M2)
 ├── src/state.rs, src/catalog.rs, src/server.rs, src/stateless.rs   # edited
@@ -115,7 +116,7 @@ crates/micold-daemon/
 ├── src/orchestrator/{task_book,handovers,directory,link,mod}.rs     # edited
 └── tests/orchestrator/, tests/fixtures/orchestrator/{sqlite,postgres}/v0013.sql, v0014.sql
 crates/micold-core/src/store.rs                              # edited (M2): pub session record type and conversion
-crates/micold-e2e/tests/restart/pod_recovery.rs              # new (M1, extended in M2)
+crates/micold-e2e/tests/restart/pod_recovery.rs              # new (M1, extended in M2 and M3)
 deploy/helm/micold/templates/deployment.yaml                 # unchanged; scripts/chart-check.sh edited
 docs/user-guide/{orchestrator-storage,kubernetes-daemons}.md # edited
 ```

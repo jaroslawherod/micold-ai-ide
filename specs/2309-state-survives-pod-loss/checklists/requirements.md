@@ -12,7 +12,7 @@
 
 ## Requirement Completeness
 
-- [ ] No [NEEDS CLARIFICATION] markers remain (one open: retention of task rows of a daemon that never returns; goes to clarify)
+- [x] No [NEEDS CLARIFICATION] markers remain (retention resolved in spec Clarifications 2026-12-09: kept until `forget_daemon`)
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable and technology-agnostic
 - [x] All acceptance scenarios are defined

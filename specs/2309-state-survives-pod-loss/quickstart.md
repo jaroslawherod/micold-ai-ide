@@ -14,7 +14,7 @@
    Expect: project, worktree, setting, sign-in back; the session structured in Auto with its messages;
    a prompt continues the conversation; the task listed running or interrupted.
 3. Restart the orchestrator container alone, then one daemon container alone; expect the same.
-4. M2 only: sessions with a non-default model, effort and mode, and one never prompted, are back with
+4. M2 and M3 only: sessions with a non-default model, effort and mode, and one never prompted, are back with
    the same id and settings; a replaced token reaches the task after an orchestrator-only restart.
 5. Search the data directories for the test's token values: none (SC-006).
 
