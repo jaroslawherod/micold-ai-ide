@@ -275,7 +275,9 @@ pub enum NetworkPosture {
 /// An enumeration, never a free-text path list: a user cannot mount an arbitrary host directory by
 /// typing it into a credentials field (rule N-1). Each variant names one thing, so the view can
 /// render exactly what is shared while it is shared (FR-004c).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum CredentialShare {
     /// The AI CLI's sign-in token file, and only that file (FR-004e).

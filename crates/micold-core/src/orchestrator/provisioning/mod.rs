@@ -2,3 +2,11 @@
 //! exist, their settings and validation, the provisioned daemon's state machine and the rules the
 //! orchestrator applies before it acts. No I/O: the `Supervisor` and the per-kind adapters are in
 //! `micold-daemon`.
+
+pub mod kind;
+pub mod settings;
+
+pub use kind::ProvisionKind;
+pub use settings::{
+    validate, AllowedSecret, FieldError, ImageSelection, KindSettings, ResourceLimits,
+};
