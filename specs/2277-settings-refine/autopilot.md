@@ -72,7 +72,7 @@ Settings lists the orchestrator project registry (`project_registry`), not the s
 
 ## Handover
 
-None.
+M1 PR #2281 squash-merged 2026-12-09 (e7db61f77) on jaro\'s card. D1 decided by jaro (delete MCP tokens with entry, after confirmation); D2 still provisional. Next: M2 (T021-T029) in a fresh thread via `/speckit-autopilot resume`, branch from main. Units lack the Agent tool in cloud: orchestrator runs review B.
 
 ## Open escalation
 
