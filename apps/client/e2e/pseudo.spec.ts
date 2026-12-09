@@ -45,8 +45,11 @@ test("the pseudo-locale transforms the new-session dialog, the terminal view and
   await page.getByTestId("new-session-fab").click();
   await expect(page.getByTestId("new-session-dialog")).toBeVisible();
   expect(await plainIn("new-session-dialog")).toEqual([]);
-  // The daemon's default kind is an agent (2174 FR-010): pick Terminal for the terminal view.
-  await page.getByTestId("new-session-dialog").getByRole("radio").first().click();
+  await page.getByTestId("new-session-next").click();
+  await expect(page.getByTestId("new-session-agent")).toBeVisible();
+  expect(await plainIn("new-session-dialog")).toEqual([]);
+  // The daemon's default kind is an agent (2174 FR-010): pick Terminal, the last segment, for the terminal view.
+  await page.getByTestId("new-session-dialog").getByRole("radio").last().click();
   await page.getByTestId("new-session-dialog").getByRole("button").last().click();
   await expect(page.getByTestId("terminal-view")).toBeVisible();
   await page.getByTestId("terminal-screen").click();
@@ -78,6 +81,7 @@ test("the pseudo-locale transforms the structured choice, the transcript and the
   await page.getByTestId("new-session-fab").click();
   const dialog = page.getByTestId("new-session-dialog");
   await expect(dialog).toBeVisible();
+  await page.getByTestId("new-session-next").click();
   await dialog.getByRole("radio", { name: "claude_code" }).click();
   // No checkbox: a structured-capable provider always starts structured (#2225).
   await expect(dialog.getByRole("checkbox")).toHaveCount(0);

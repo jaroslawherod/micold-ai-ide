@@ -2,7 +2,8 @@
 // project row's icon button and overflow menu, the Changes badge, and the tree's order for Alt+Up/Down.
 import React, { useState } from "react";
 import { act, fireEvent, screen, within } from "@testing-library/react-native";
-import { buildFixture } from "@micold/protocol/mock";
+import { daemonId, locationId, type Location } from "@micold/protocol";
+import { buildFixture, createMockApi } from "@micold/protocol/mock";
 import { Sidebar, SidebarFilter } from "../../src/features/sidebar/Sidebar";
 import { SnapshotProvider } from "../../src/features/sidebar/SnapshotProvider";
 import { neighbourSession } from "../../src/features/navigation/matches";
@@ -20,8 +21,8 @@ function Harness({ onOpenChanges }: { onOpenChanges?: () => void }) {
   );
 }
 
-async function shown(onOpenChanges?: () => void) {
-  const { view } = renderWithApi(<Harness onOpenChanges={onOpenChanges} />);
+async function shown(onOpenChanges?: () => void, mock = createMockApi()) {
+  const { view } = renderWithApi(<Harness onOpenChanges={onOpenChanges} />, mock);
   await view;
   await act(async () => {});
 }
@@ -77,6 +78,58 @@ describe("Sidebar tree", () => {
     expect(onOpenChanges).toHaveBeenCalledWith(expect.objectContaining({ key: "d1/d1-p1/d1-p1-l1" }));
     expect(within(row).getByLabelText("Show changes of default worktree")).toBeTruthy();
     expect(screen.queryByText("Changes")).toBeNull();
+  });
+
+  // 2310 T008 (FR-001, FR-002, FR-003): the New session action of a worktree row.
+  describe("New session action", () => {
+    const rowOf = (name: string) => screen.getAllByTestId("location-row").find((r) => (r.props.accessibilityLabel as string).startsWith(name))!;
+    const withStatus = async (id: string, status: Location["status"]) => {
+      const mock = createMockApi();
+      const snap = await mock.api.orchestrator.getSnapshot();
+      mock.control.pushChange({ kind: "upsert", entity: { type: "location", value: { ...snap.locations.find((l) => l.id === locationId(id))!, status } } });
+      return mock;
+    };
+
+    it("is on every live worktree row, the project's Default row too, named for its worktree, before Changes", async () => {
+      await shown(jest.fn());
+      const rows = screen.getAllByTestId("location-row");
+      for (const row of rows) expect(within(row).getByTestId("location-new-session")).toBeTruthy();
+      expect(within(rowOf("default worktree")).getByLabelText("New session in default worktree")).toBeTruthy();
+      expect(within(rowOf("feature-2")).getByLabelText("New session in feature-2")).toBeTruthy();
+      const order = (id: string) => JSON.stringify(screen.toJSON()).indexOf(`"testID":"${id}"`);
+      expect(order("location-new-session")).toBeLessThan(order("location-changes"));
+      expect(within(rowOf("feature-2")).getByTestId("location-new-session").props.focusable).toBe(false);
+    });
+
+    it("is on a locked worktree's row", async () => {
+      await shown(undefined, await withStatus("d1-p1-l2", "locked"));
+      expect(within(rowOf("feature-2")).getByTestId("location-new-session")).toBeTruthy();
+    });
+
+    it.each(["missing", "prunable"] as const)("is not on a %s worktree's row", async (status) => {
+      await shown(undefined, await withStatus("d1-p1-l2", status));
+      expect(within(rowOf("feature-2")).queryByTestId("location-new-session")).toBeNull();
+      expect(within(rowOf("default worktree")).getByTestId("location-new-session")).toBeTruthy();
+    });
+
+    it("is not on the rows of an offline daemon, and goes when a daemon goes offline", async () => {
+      const mock = createMockApi();
+      await shown(undefined, mock);
+      const before = screen.getAllByTestId("location-new-session").length;
+      await act(async () => mock.control.pushChange({ kind: "daemon-status", daemonId: daemonId("d1"), status: "offline" }));
+      expect(screen.getAllByTestId("location-new-session").length).toBeLessThan(before);
+      expect(within(rowOf("feature-2")).queryByTestId("location-new-session")).toBeNull();
+    });
+
+    it("opens the dialog on Details for that worktree, and Cancel closes it", async () => {
+      await shown();
+      await act(async () => fireEvent.press(within(rowOf("feature-2")).getByTestId("location-new-session")));
+      const dialog = screen.getByTestId("new-session-dialog");
+      expect(within(dialog).getByText("project-11 / feature-2")).toBeTruthy();
+      expect(within(dialog).queryByTestId("new-session-next")).toBeNull();
+      await act(async () => fireEvent.press(within(dialog).getByTestId("new-session-cancel")));
+      expect(screen.queryByTestId("new-session-dialog")).toBeNull();
+    });
   });
 
   it("keeps the row's buttons out of the tab order", async () => {

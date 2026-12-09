@@ -3,7 +3,7 @@
 // content; axe passes on the rail and the resize handle in light and dark.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import { signIn } from "./helpers";
+import { signIn, startNewSession } from "./helpers";
 
 /** Reloads the page; the mock's session is in memory only, so it signs in again. */
 async function reload(page: Page) {
@@ -147,7 +147,7 @@ test("New session from the rail starts on the open session's worktree, not one s
   const project = (await page.getByTestId("breadcrumb-project").textContent()) ?? "";
   await page.getByTestId("nav-toggle").click();
   await page.getByTestId("rail").getByTestId("new-session-fab").click();
-  await page.getByTestId("new-session-dialog").getByRole("button", { name: "Start" }).click();
+  await startNewSession(page);
   await expect(page.getByTestId("session-title")).toHaveText(/^claude_code \d+$/);
   await expect(page.getByTestId("breadcrumb-project")).toHaveText(project);
   await expect(page.getByTestId("breadcrumb-worktree")).toHaveText("default worktree");
@@ -160,7 +160,7 @@ test("a worktree selected in the wide drawer is not used once the window narrows
   await expect(page.getByRole("treeitem", { selected: true })).toHaveAttribute("aria-label", /^feature-5, /);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByTestId("new-session-fab").click();
-  await page.getByTestId("new-session-dialog").getByRole("button", { name: "Start" }).click();
+  await startNewSession(page);
   await expect(page.getByTestId("session-title")).toHaveText(/^claude_code \d+$/);
   await expect(page.getByTestId("breadcrumb-worktree")).toHaveText("default worktree");
 });

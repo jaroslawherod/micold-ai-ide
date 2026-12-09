@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2310
 - **Worktree branch**: claude/project-thread-bn8a5w
 - **Started**: 2026-12-09
-- **Phase**: tasks
-- **Next step**: tasks review round 2 (Sonnet, prompt /tmp/scratch-2310/tasks-review-r2-prompt.md), then open the design PR (title/body in /tmp/scratch-2310/)
+- **Phase**: milestone M1 ready to push
+- **Next step**: push m1-2310 and open the M1 PR (title and body in /tmp/scratch-2310/m1-pr-*); orchestrator waits on CI
 
 ## Pull requests
 
@@ -25,7 +25,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Spec 2310 | 1 | spec | spec.md | none (ships in design PR) | reviewed (round 3 CLEAN) |
 | Plan 2310 | 2 milestones | plan | plan.md, research.md, data-model.md, quickstart.md, contracts/ | none (ships in design PR) | reviewed (round 2 CLEAN) |
 | Tasks 2310 | T001-T031 | tasks | tasks.md | none (ships in design PR) | written, round 1 CHANGES fixed, round 2 pending (Sonnet) |
-| M1 | T001–T020 | full | Row action and Details step (US1, US2) | - | pending |
+| M1 | T001–T020 | full | Row action and Details step (US1, US2) | - | implemented locally (branch m1-2310), reviews A and B round 2 done |
 | M2 | T021–T031 | full | Redesigned worktree picker (US3) | - | pending |
 
 ## Decisions
@@ -45,11 +45,16 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Plan 2310 | 2 | plan | b3e478916e22f8267dcaa15b8abe641c27c506b0 | c253399fff4b657926302730cbbba8526c2a2de9:b3e478916e22f8267dcaa15b8abe641c27c506b0 | CLEAN (1 minor: duplicate ledger rows, fixed) |
 | Tasks 2310 | 1 | tasks | 06ec7787b9105540e4637fb5f023c4f30ace24b4 | 0d38e9f542d8e167dae24e56ff55e5ca696b7809:06ec7787b9105540e4637fb5f023c4f30ace24b4 | CHANGES: F1 (unavailable key moved to M2/T028; plan, contract, tasks agree) and F2-F4 fixed |
 | Tasks 2310 | 2 | tasks | 7d35b19f681cafd531f40667511b1ff50c4acd1f | 3c64b5ab8f5c29ce46e404be380865dddc57dc6f:7d35b19f681cafd531f40667511b1ff50c4acd1f | CLEAN (1 minor: ledger blank line, fixed) |
+| M1 diff (A, code-review high) | 1 | 0a91339..76385ea | 76385eabdf23bb1db11de02aed8abf001aff8d7a | 5ae7c204aa0b43ee8f1386b73dc063b67d991801:76385eabdf23bb1db11de02aed8abf001aff8d7a | CHANGES: A-F1, F2 (template state), F3 (maxHeight), F4 (bypass), F5 hook extracted (ChoiceGroup merge declined) fixed |
+| M1 diff (B, conformance, sonnet) | 1 | 0a91339..76385ea | 76385eabdf23bb1db11de02aed8abf001aff8d7a | 5ae7c204aa0b43ee8f1386b73dc063b67d991801:76385eabdf23bb1db11de02aed8abf001aff8d7a | CHANGES: B-F1 (tdd/cycle-log.md written from a real red run), F2 (imports merged), F3 (jest cases added) fixed |
+| M1 diff (A, code-review high) | 2 | M1 | e07af5a2cbe116593ae0ef0e799fb4cfaf1f3672 | 9536de84b37e495f761d90b7cb0a211d56cc67c8:deb2ca7da09489a6cd129d69c8bfdd6924d28c9a | CLEAN: F1 (height floor 120) fixed, F2 (red-summary.txt committed, mix stated) fixed |
+| M1 diff (B, conformance, sonnet) | 2 | M1 | e07af5a2cbe116593ae0ef0e799fb4cfaf1f3672 | 9536de84b37e495f761d90b7cb0a211d56cc67c8:deb2ca7da09489a6cd129d69c8bfdd6924d28c9a | CHANGES: F1 (drift-M1 records four files, fixed, prose only; OverflowMenu refactor kept for the duplication rule), F2 (useMenuOverlay.test.tsx), F3 (cycle-log reconciled) fixed; no round 3 (MAJOR fix prose only) |
 
 ## Declined review findings
 
 | Milestone | Review | Finding | Why declined |
 |---|---|---|---|
+| M1 | A round 1 | F5 (part): extend `ChoiceGroup` instead of `SegmentedChoice` | ChoiceGroup is a wrapping row of chips with no roving tab stop or arrow keys, used by Settings (language, theme); folding the segmented row (joined segments, tab stop, RTL arrows) into it changes both looks and both test suites for no user gain. The Menu open / push / refocus duplication was extracted (`useMenuOverlay`, used by ChoiceChip, OverflowMenu, SelectField), which is the part that carried the bug. |
 
 ## Handover
 

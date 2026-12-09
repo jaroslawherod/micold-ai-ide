@@ -92,6 +92,34 @@ describe("worktree and session rows", () => {
     expect(worktreeLabel(long, true, t)).toContain("last known");
   });
 
+  // 2310 T008 (FR-001, FR-002): the New session action, named for the worktree in either language.
+  it("shows a New session button named for the worktree, which opens it", async () => {
+    const onNewSession = jest.fn();
+    const { view } = renderWithApi(<WorktreeRowContent row={row} stale={false} onNewSession={onNewSession} />);
+    await view;
+    await act(async () => fireEvent.press(screen.getByLabelText("New session in default worktree")));
+    expect(onNewSession).toHaveBeenCalledWith(row);
+    expect(screen.getByTestId("location-new-session").props.focusable).toBe(false);
+  });
+
+  it("has no New session button when stale or unwired", async () => {
+    const { view } = renderWithApi(
+      <>
+        <WorktreeRowContent row={row} stale onNewSession={jest.fn()} />
+        <WorktreeRowContent row={row} stale={false} />
+      </>,
+    );
+    await view;
+    expect(screen.queryByTestId("location-new-session")).toBeNull();
+  });
+
+  it("names the New session button in Polish", async () => {
+    localeStore.getState().setLocale("pl");
+    const { view } = renderWithApi(<WorktreeRowContent row={row} stale={false} onNewSession={jest.fn()} />);
+    await view;
+    expect(screen.getByLabelText("Nowa sesja w domyślny worktree")).toBeTruthy();
+  });
+
   it("shows a session's state indicator first, its kind as text", async () => {
     const { view } = renderWithApi(
       <>

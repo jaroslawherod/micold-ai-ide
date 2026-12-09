@@ -53,6 +53,13 @@ export async function openSeeded(page: Page, seed: "seedToolRun" | "seedToolEdge
   await page.getByTestId("session-row").first().click();
 }
 
+/** Starts a session from the open New session dialog (opened from the drawer or the rail): Next on the Picker, then Start on Details (2310). */
+export async function startNewSession(page: Page): Promise<void> {
+  const dialog = page.getByTestId("new-session-dialog");
+  await dialog.getByTestId("new-session-next").click();
+  await dialog.getByTestId("new-session-start").click();
+}
+
 /** Picks an item of the composer's "+" menu (#2296): `mode` and `effort` show their chip below the bar. */
 export async function pickFromComposerMenu(page: Page, item: "attach" | "commands" | "mode" | "effort" | "expand"): Promise<void> {
   await page.getByTestId("composer-menu").click();
