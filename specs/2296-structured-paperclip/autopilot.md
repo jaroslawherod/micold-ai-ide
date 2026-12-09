@@ -14,6 +14,7 @@
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
+| #2303 | Design (draft) | open | - |
 
 ## Milestones
 
