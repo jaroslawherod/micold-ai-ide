@@ -3,14 +3,14 @@ feature: 2310-new-session-from-worktree
 verdict: PASS_WITH_GAPS # decisive reason: M1 and M2 each landed as one feature commit with tests and source together, so test-first rests on the cycle log (reconstructed red for M1); no HIGH smells, all criteria covered, mutants caught
 standard: .claude/skills/speckit-tdd-verify/SKILL.md (no repo rubric file; smell catalogue applied by hand)
 verified_at: f2b9737
-behaviors: 12 # test tasks T001-T003, T007, T008, T011, T012, T021-T023 plus review-fix cases; no tdd/test-list.md exists (tasks.md carries the test tasks)
+behaviors: 13 # test tasks T001-T003, T007, T008, T011, T012, T021-T023 plus review-fix cases; no tdd/test-list.md exists (tasks.md carries the test tasks)
 proven: 0
 likely: 11 # M1 T001-T003, T007, T008, T011, T012 (red reconstructed on 0a91339) and M2 T021, T023 (red run on M1 src) and M2 review fixes
 test_after: 2 # T022 NewSessionPicker.test.tsx and the M2 dialog rule tests: written with the code, exception recorded in cycle-log.md
 no_test: 0
 high_smells: 0
-criteria_total: 33 # US1 scenarios 1-5, US2 1-6, US3 1-8, SC-001..SC-004 (FRs checked via the same tests)
-criteria_covered: 33
+criteria_total: 23 # US1 scenarios 1-5, US2 1-6, US3 1-8, SC-001..SC-004 (FRs checked via the same tests)
+criteria_covered: 23
 mutation_score: not applicable # no JS mutation tool configured (no stryker in apps/client/package.json, none in the profile)
 mutants_sampled: 3
 mutants_survived_uncaught: 0 # 1 survived, judged equivalent (see Mutation)
@@ -68,7 +68,7 @@ behavioral task. No tdd/test-list.md exists: this run used the test tasks in `ta
   `structured-default.spec.ts`) were edited for the Next step and the agent row but could not run in the
   cloud session. See *What was not audited*.
 
-Smell pass over the nine new test files: no sleeps (`waitForTimeout`/`setTimeout`: 0), no snapshots, no
+Smell pass over the eight new test files: no sleeps (`waitForTimeout`/`setTimeout`: 0), no snapshots, no
 doubled subject, no re-implemented expectations seen in the sampled reads; helpers reused
 (`startNewSession` in `e2e/helpers.ts`, `tests/support/composerMenu.ts` untouched by this feature).
 
