@@ -8,24 +8,25 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default
 - **Supervised**: no <!-- `yes` when the run started with AUTOPILOT_SUPERVISED set: an escalation is recorded and the turn ends, no interactive question -->
 - **Issue**: #2277
-- **Worktree branch**: claude/project-thread-4t4clf
+- **Worktree branch**: claude/project-thread-2wcx1s
 - **Started**: 2026-12-08
 - **Phase**: implement
-- **Next step**: M1 PR open; orchestrator waits on CI, reviews and merges; then M2
+- **Next step**: M2 PR open (draft); orchestrator runs review B, waits on CI (firefox, webkit, full gate) and merges; then M3
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
 | #2278 | Design | merged | b7a7f81b6 |
-| #2281 | M1 | open (draft) | |
+| #2281 | M1 | merged | e7db61f77 |
+| #M2PR | M2 | open (draft) | |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
 | M1 | T001–T020 | full | Registry follows the sidebar | #2281 | merged e7db61f77 |
-| M2 | T021–T029 | full | Full-screen cards and project card | #… | pending |
+| M2 | T021–T029 | full | Full-screen cards and project card | #M2PR | PR open |
 | M3 | T030–T037a | full | Default prompt per project | #… | pending |
 | M4 | T038–T043 | full | MCP servers and tokens per project (last) | #… | pending |
 
@@ -49,6 +50,17 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | Code review M1 | 1 | M1 diff (T001–T020) | (uncommitted at review) | inline | CLEAN (inline by the M1 unit: no Agent tool in this cloud unit; orchestrator should run a fresh-context review B before merge) |
 | Code review B M1 | 1 | PR #2281 diff | (orchestrator) | — | CHANGES (orchestrator): M1 failed poll hid list, fixed (keep last list, inline error); M2 stale delete confirmation after refusal, fixed (close + reload on failure, `useRequest.run` onFail); M3 reconcile list/drop in separate transactions, fixed (one write transaction, placements read inside it; guard test `a_full_reconcile_keeps_placements_added_beside_it` passed before the fix too, the race is not deterministic in-process); LOW fake timers, remount test, Set dedupe, fixed. Re-review by orchestrator |
+| Code review A M2 | 1 | M2 diff f2fc7f2 | f2fc7f2 | inline (code-review high, forked) | CHANGES: 5 important + 3 nits, all fixed in 605254b: stale section tops (tops now from card heights, follow a pick while sections load), Projects blank on token load failure, collapse unmounted edits (now hidden), out-of-order group saves (numbered, older dropped; reload before a save dropped), last section not marked at end; nits: stale delete confirmation (keyed), reduced-motion rescroll (ref), heading levels (groups h4) |
+| Code review B M2 | — | PR diff | — | — | PENDING: no Agent tool in this cloud unit; orchestrator runs it |
+
+## M2 notes
+
+- Previous PR #2281 merged at e7db61f77 (passed by the orchestrator). `branch-start.sh 2281` printed `PREVIOUS-PR-OPEN: #2281 is UNKNOWN` (gh GraphQL unauthenticated); the branch already held main e7db61f + the ledger handover, so it was used as is.
+- Layout: Settings route has no `AppShell`; it keeps `?`, Ctrl+K and Alt+N itself. Sections: account, appearance, **projects** (new, the registry moved out of Tokens), daemons, integrations, tokens. Index entries are links with `aria-current="location"` (axe refused `aria-selected` on a link).
+- Superseded tests (FR-008 replaces #2232 FR-005 and the 2174 narrow list level): removed `e2e/settings-drawer.spec.ts`, `tests/shell/SettingsDrawer*.test.tsx`, the two narrow-list cases of `settings.spec.ts`, the two drawer cases of `settings-shortcuts.spec.ts`, and the Settings case of `topbar.spec.ts` (BUG-2231 home link; Settings has no top app bar now). New: `tests/shell/SettingsRoute.test.tsx`.
+- `ProjectSettingsEditor` gained `part` (repository | jira): the two groups save separately; their saves no longer reset the other part's edits.
+- Local runs: jest 1486 passed with coverage, diff coverage 95.6%; Playwright chromium (installed Chrome) 210 passed; firefox and webkit not installed here, CI runs them. Visual pass (light, dark, 360, 1440, chromium) looked right.
+- Local gate: no Rust changed; the full cargo gate is left to CI.
 
 ## M1 notes
 
@@ -72,7 +84,7 @@ Settings lists the orchestrator project registry (`project_registry`), not the s
 
 ## Handover
 
-M1 PR #2281 squash-merged 2026-12-09 (e7db61f77) on jaro\'s card. D1 decided by jaro (delete MCP tokens with entry, after confirmation); D2 still provisional. Next: M2 (T021-T029) in a fresh thread via `/speckit-autopilot resume`, branch from main. Units lack the Agent tool in cloud: orchestrator runs review B.
+None.
 
 ## Open escalation
 
