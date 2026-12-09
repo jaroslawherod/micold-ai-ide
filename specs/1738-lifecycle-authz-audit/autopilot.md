@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/1738_triage-web-lifecycle
 - **Started**: 2026-12-08
 - **Phase**: plan
-- **Next step**: plan review round 1 (plan unit; branch rebased onto origin/main 9638fc15a, .specify/feature.json conflict resolved to this feature)
+- **Next step**: tasks unit (plan CLEAN in round 2; branch rebased onto origin/main 9638fc15a, .specify/feature.json conflict resolved to this feature; gate not run: branch has no code change, the run waited on another worktree's build lock)
 
 ## Pull requests
 
@@ -41,7 +41,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | --- | --- | --- | --- | --- | --- |
 | Spec review | 1 | spec | 2eddfa052d00276be76bf006563d6431e045e7f0 | 1ac08dc78805181d4a890c9522bf6614418a1238:b7a7f81b6677452b108c125e0d2a6a1a48823227 | CHANGES: 3 MAJOR, 2 MINOR |
 | Spec review | 2 | spec | 2eddfa052d00276be76bf006563d6431e045e7f0 | d366f36fcf390276c69c2541fa42237e0ed4d601:dcb7e6c541d411e564d3d18b6e5cefeaa6c14952 | CLEAN: 2 MINOR fixed, prose only |
-| Plan review | 1 | plan | c914cb0914350c27ea168d8067fc6f01c25beea6 | ad8fcc468a678f436cc6ee32a5dc632f715138c0:c914cb0914350c27ea168d8067fc6f01c25beea6 | CHANGES: 2 MAJOR, 2 MINOR (all fixed) |
+| Plan review | 1 | plan | a26bbb43a6282f8f1e9758412b47aa1715bb794f | ad8fcc468a678f436cc6ee32a5dc632f715138c0:c914cb0914350c27ea168d8067fc6f01c25beea6 | CHANGES: 2 MAJOR, 2 MINOR (all fixed) |
+| Plan review | 2 | plan | a26bbb43a6282f8f1e9758412b47aa1715bb794f | fd50d6c6a01bcafd2a376e94890a71cbf422508a:6c7466c5ba3170c43e7e860e9351c9a23fc28d97 | CLEAN: 2 MINOR fixed, prose only |
 
 ## Declined review findings
 
