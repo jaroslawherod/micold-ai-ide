@@ -65,6 +65,7 @@ pub(crate) async fn interrupted(ws: &mut Ws, id: u64) -> Vec<Value> {
 /// sent to the restarted daemon again; Restart hands it a fresh one.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_running_task_is_interrupted_by_a_restart_and_restarted_with_a_fresh_token() {
+    let _quiet = crate::support::children_quiet().await;
     fake_stream_cli();
     let s = stand();
     crate::mcp::git(
@@ -156,6 +157,7 @@ async fn a_running_task_is_interrupted_by_a_restart_and_restarted_with_a_fresh_t
 /// the user can try again; it is not lost and no pending row is left.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_failed_restart_puts_the_interrupted_task_back() {
+    let _quiet = crate::support::children_quiet().await;
     fake_stream_cli();
     let s = stand();
     crate::mcp::git(
@@ -245,6 +247,7 @@ fn sessions_of(d: &Daemon) -> Vec<micold_core::protocol::messages::SessionSummar
 /// starts.
 #[tokio::test(flavor = "multi_thread")]
 async fn restarting_a_task_whose_token_was_removed_leaves_no_row() {
+    let _quiet = crate::support::children_quiet().await;
     let (_api, d, mut ws, _one, org, task) = interrupted_stack().await;
     let removed = ws
         .ask(json!({"id":7,"type":"remove_github_token","token":org,"confirm":true}))
@@ -266,6 +269,7 @@ async fn restarting_a_task_whose_token_was_removed_leaves_no_row() {
 /// a terminal session, never a structured one.
 #[tokio::test(flavor = "multi_thread")]
 async fn restart_keeps_a_terminal_provider_terminal() {
+    let _quiet = crate::support::children_quiet().await;
     let (_api, d, mut ws, _one, _org, task) = interrupted_stack().await;
     d.state
         .set_default_ai_cli(micold_core::session::AiCli::Copilot)
@@ -286,6 +290,7 @@ async fn restart_keeps_a_terminal_provider_terminal() {
 /// token, once the daemon is back with another `boot_id`.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_worktree_order_cut_by_a_restart_is_sent_again() {
+    let _quiet = crate::support::children_quiet().await;
     let s = stand();
     let api = Api::start_with_tokens(fast(), |_, _| {}).await;
     let d = daemon(&api, &s, false).await;
@@ -330,6 +335,7 @@ async fn a_worktree_order_cut_by_a_restart_is_sent_again() {
 /// on it, so it lists them again without the user adding them; no session comes back with them.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_restarted_daemon_with_an_empty_catalog_lists_its_placed_projects_again() {
+    let _quiet = crate::support::children_quiet().await;
     let s = stand();
     let api = Api::start_with_tokens(fast(), |_, _| {}).await;
     let d = daemon(&api, &s, false).await;

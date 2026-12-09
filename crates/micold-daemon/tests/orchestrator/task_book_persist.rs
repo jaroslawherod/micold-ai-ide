@@ -82,6 +82,7 @@ async fn replaced_orchestrator_seeded(
 /// US2 AS1: the daemon is back with the boot id it had: the task is still running, not lost.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_replaced_orchestrator_lists_the_running_task_while_its_daemon_did_not_restart() {
+    let _quiet = crate::support::children_quiet().await;
     let (api, state, one, _) = replaced_orchestrator().await;
     let mut ws = api.client().await;
     let d = Daemon::link_announcing(&api.orchestrator, "d1", state, |_| {});
@@ -101,6 +102,7 @@ async fn a_replaced_orchestrator_lists_the_running_task_while_its_daemon_did_not
 /// US2 AS1, SC-004: the daemon restarted while the orchestrator was down: the task is interrupted.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_replaced_orchestrator_lists_the_task_interrupted_when_its_daemon_restarted_too() {
+    let _quiet = crate::support::children_quiet().await;
     let (api, state, _, _) = replaced_orchestrator().await;
     let mut ws = api.client().await;
     let d = Daemon::link_announcing(&api.orchestrator, "d1", state, |a| {
@@ -128,6 +130,7 @@ async fn with_no_saved_book_a_first_connecting_daemon_counts_as_restarted() {
 /// with the same boot id lists them no more.
 #[tokio::test(flavor = "multi_thread")]
 async fn both_processes_restart_and_the_placements_are_listed_once() {
+    let _quiet = crate::support::children_quiet().await;
     let (api, _, _, home) = replaced_orchestrator().await;
     let mut ws = api.client().await;
     let empty = Arc::new(micold_daemon::state::DaemonState::new(
@@ -162,6 +165,7 @@ async fn both_processes_restart_and_the_placements_are_listed_once() {
 /// as the one live task of its location when restarted: no pending row is left beside it.
 #[tokio::test(flavor = "multi_thread")]
 async fn restarting_a_generated_id_task_leaves_one_live_task() {
+    let _quiet = crate::support::children_quiet().await;
     use micold_daemon::orchestrator::task_book::{TaskRow, TaskState};
     let (api, state, one, _) = replaced_orchestrator_seeded(|data_dir, project, home| {
         let store = book_in(data_dir);
