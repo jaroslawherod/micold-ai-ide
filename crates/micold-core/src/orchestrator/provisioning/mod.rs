@@ -4,10 +4,15 @@
 //! `micold-daemon`.
 
 pub mod kind;
+pub mod rules;
 pub mod settings;
 pub mod state;
 
 pub use kind::ProvisionKind;
+pub use rules::{
+    check_version, may_replace, pin_fingerprint, require_pinned, PinRefusal, ReplaceRefusal,
+    VersionVerdict,
+};
 pub use settings::{
     validate, AllowedSecret, FieldError, ImageSelection, KindSettings, ResourceLimits,
 };
