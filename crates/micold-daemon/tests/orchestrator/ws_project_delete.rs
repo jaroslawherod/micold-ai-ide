@@ -124,3 +124,67 @@ async fn only_an_owner_may_delete_a_project() {
         assert_eq!(reply["code"], "forbidden", "{role:?} {reply}");
     }
 }
+
+/// #2277 M4 T038 (US5, FR-019 to FR-023, D1): the project card's sequence. A server added to a
+/// project is a credential mapped to it and handed out only for it; a refused add (an invalid
+/// address, a name taken orchestrator-wide) stores nothing; removing the project's entry removes
+/// the value file of the credential only it used, and no file of the data directory holds a value.
+#[tokio::test]
+async fn a_project_s_mcp_servers_go_with_its_entry_and_leave_no_value_behind() {
+    const MARKER: &str = "mcp-marker-value-9b2e";
+    let api = Api::start_with_tokens(fast(), |_, _| {}).await;
+    let mut ws = api.client().await;
+    // The project card is a registry entry: the server is added to it.
+    ws.ask(json!({"id":0,"type":"update_project","project":GONE,"patch":{}}))
+        .await;
+    let mut add = upstream(1, "docs");
+    add["value"] = json!(MARKER);
+    assert_eq!(
+        ws.ask(add.clone()).await["type"],
+        "upstream_credential_list"
+    );
+    let mapped = ws
+        .ask(json!({"id":2,"type":"map_project_upstreams","project":GONE,"names":["docs"]}))
+        .await;
+    assert_eq!(
+        mapped["upstreams"][0]["mapped_projects"],
+        json!([GONE]),
+        "{mapped}"
+    );
+    assert!(
+        !mapped.to_string().contains(MARKER),
+        "no value in an answer"
+    );
+
+    add["id"] = json!(3);
+    assert_eq!(ws.ask(add.clone()).await["code"], "upstream_name_taken");
+    let mut bad = upstream(4, "other");
+    bad["url"] = json!("ftp://mcp.example.com/mcp");
+    assert_eq!(ws.ask(bad).await["code"], "invalid_upstream_url");
+    let list = ws
+        .ask(json!({"id":5,"type":"list_upstream_credentials"}))
+        .await;
+    assert_eq!(
+        list["upstreams"].as_array().unwrap().len(),
+        1,
+        "nothing stored: {list}"
+    );
+
+    let values = api.orchestrator.dir.path().join("upstream-credentials");
+    assert_eq!(std::fs::read_dir(&values).unwrap().count(), 1);
+    let deleted = ws.ask(delete(6, GONE, &["docs"])).await;
+    assert_eq!(deleted["type"], "project_registry", "{deleted}");
+    assert_eq!(
+        std::fs::read_dir(&values).unwrap().count(),
+        0,
+        "the value file goes with the entry"
+    );
+    for entry in crate::ws_upstreams::walk(api.orchestrator.dir.path()) {
+        let bytes = std::fs::read(&entry).unwrap_or_default();
+        assert!(
+            !bytes.windows(MARKER.len()).any(|w| w == MARKER.as_bytes()),
+            "{} holds the value",
+            entry.display()
+        );
+    }
+}

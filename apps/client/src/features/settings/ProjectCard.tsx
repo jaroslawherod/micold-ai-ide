@@ -1,6 +1,6 @@
 // One project's card (#2277 US3, FR-013 to FR-015): the project's name and identity in its header,
-// and one titled group per setting it has: repository and branch, token, Git author, Jira, default prompt, environment
-// allowlist, default prompt and placements. Each group saves on its own, with its own busy state and failure, so a
+// and one titled group per setting it has: repository and branch, token, Git author, Jira, default prompt, MCP servers,
+// environment allowlist and placements. Each group saves on its own, with its own busy state and failure, so a
 // refused save in one group leaves the unsaved edits of the others as they are (FR-014). The values
 // come from the registry entry as stored (FR-015). A project placed nowhere offers its deletion.
 import React, { useState } from "react";
@@ -15,6 +15,7 @@ import { spacing } from "../../theme/tokens.generated";
 import { useRequest } from "../projects/useRequest";
 import { EnvAllowlistEditor } from "./EnvAllowlistEditor";
 import { GitAuthorEditor } from "./GitAuthorEditor";
+import { ProjectMcpGroup } from "./ProjectMcpGroup";
 import { ProjectPromptGroup } from "./ProjectPromptGroup";
 import { ProjectSettingsEditor } from "./ProjectSettingsEditor";
 import { useGroupSave } from "./useGroupSave";
@@ -65,6 +66,9 @@ export function ProjectCard({ project: p, tokens, onTokens, beginSave, onDeleted
       </SettingsCard>
       <SettingsCard testID={group("prompt")} {...named(t("settings.project.prompt.title"))} description={t("settings.project.prompt.hint")}>
         <ProjectPromptGroup project={p} beginSave={beginSave} />
+      </SettingsCard>
+      <SettingsCard testID={group("mcp")} {...named(t("settings.project.mcp.title"))} description={t("settings.project.mcp.hint")}>
+        <ProjectMcpGroup project={p} />
       </SettingsCard>
       <SettingsCard testID={group("env")} {...named(t("settings.orchestratorProjects.env.title"))}>
         <EnvGroup project={p} beginSave={beginSave} />

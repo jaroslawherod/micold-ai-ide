@@ -85,12 +85,12 @@ description: "Task list for Refine Settings (#2277)"
 
 **Independent test**: add a server with a token to a project; reload and see "saved" with no value anywhere; a session is served through the relay.
 
-- [ ] T038 [US5] Test (red) `ws_project_delete.rs` extension and a relay test: a project's servers map to its credentials, `grants_for` serves them, replace and remove delete the old value file, an invalid address and a name taken orchestrator-wide are refused with nothing stored, non-owner refused.
-- [ ] T039 [P] [US5] Test (red) kind e2e `crates/micold-e2e/tests/tokens/project_mcp.rs`: planted marker value absent from every list response, orchestrator log, audit and the session environment (SC-007).
-- [ ] T040 [P] [US5] Test (red) jest `projectMcp.test.tsx` and Playwright `apps/client/e2e/settings-mcp.spec.ts` (three browsers): add with token, pick an existing credential, replace, remove, refusal texts; `SecretInput` cleared after save; scan page text, `localStorage`, `sessionStorage` and cookies for the marker.
-- [ ] T041 [US5] `ProjectMcpGroup.tsx` over `add/replace/remove_upstream_credential` and `map_project_upstreams` (create and map, pick existing); delete-with-entry confirmation naming the credentials (D1) passing `remove_credentials`; mock parity in `packages/protocol`.
-- [ ] T042 [US5] Strings in both languages; user guide `docs/user-guide/orchestrator-mode.md` (MCP servers per project, write-only tokens, delete with the entry).
-- [ ] T043 [US5] Confirm T038 to T040 pass; token-leak scan in all three browsers.
+- [x] T038 [US5] Test (red) `ws_project_delete.rs` extension and a relay test: a project's servers map to its credentials, `grants_for` serves them, replace and remove delete the old value file, an invalid address and a name taken orchestrator-wide are refused with nothing stored, non-owner refused.
+- [x] T039 [P] [US5] Test (red) kind e2e `crates/micold-e2e/tests/tokens/project_mcp.rs`: planted marker value absent from every list response, orchestrator log, audit and the session environment (SC-007).
+- [x] T040 [P] [US5] Test (red) jest `projectMcp.test.tsx` and Playwright `apps/client/e2e/settings-mcp.spec.ts` (three browsers): add with token, pick an existing credential, replace, remove, refusal texts; `SecretInput` cleared after save; scan page text, `localStorage`, `sessionStorage` and cookies for the marker.
+- [x] T041 [US5] `ProjectMcpGroup.tsx` over `add/replace/remove_upstream_credential` and `map_project_upstreams` (create and map, pick existing); delete-with-entry confirmation naming the credentials (D1) passing `remove_credentials`; mock parity in `packages/protocol`.
+- [x] T042 [US5] Strings in both languages; user guide `docs/user-guide/orchestrator-mode.md` (MCP servers per project, write-only tokens, delete with the entry).
+- [x] T043 [US5] Confirm T038 to T040 pass; token-leak scan in all three browsers.
 
 ## Dependencies and order
 

@@ -379,6 +379,23 @@ gets its placed projects back and keeps its placements.
   removes it. It is stored in the registry, so it survives a restart of the orchestrator, and saving
   it needs the Owner role.
 
+- **MCP servers**: under each project, the MCP servers its sessions may use. Each one is an
+  [upstream credential](#credentials-for-mcp-tools-upstream-credentials) mapped to the project, so a
+  session reaches it through the credential relay and never holds its token. Enter a name, the
+  server's address (`https`, or `http` for localhost; any other address is refused) and its token,
+  then press *Add MCP server*: the token is sent as `Authorization: Bearer <token>`. The token is
+  **write-only**: its field is emptied once saved and the list shows only *token saved*, never the
+  value, in the page, an answer, a log or the audit trail (which names the server). *Replace* asks
+  for a new token (a server shared with other projects says so: the new token applies to them too); *Remove* takes the server off the project and, when no other project uses it,
+  deletes its credential and the stored value. A new token reaches running sessions at once and a
+  removed server's next call fails; a server added or picked applies from the next session start. A
+  server the orchestrator already has (added here or in *Settings, Tokens*) can be picked under
+  *Or use a server already stored for the orchestrator* instead of entering its token again. A
+  name is unique across the whole orchestrator, not only the project: a taken one is refused with
+  *This name is taken by another MCP server of the orchestrator*, and nothing is stored. Deleting a
+  project placed nowhere deletes the servers only it uses with it, after a confirmation naming
+  them. Changing a project's MCP servers needs the Owner role.
+
 - **Environment variables**: under each project, the names of the daemon's variables that its
   sessions and setup scripts also get, besides `PATH`, `HOME`, `LANG` and the other basics. Type a
   name under *Variable name* and press *Add variable*; *Remove* drops one. A name is trimmed and may

@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-9e4ba1
 - **Started**: 2026-12-08
 - **Phase**: implement
-- **Next step**: M4 (MCP servers and tokens per project, T038–T043) in a fresh thread via `/speckit-autopilot resume`
+- **Next step**: M4 PR open: CI, review B by the orchestrator, merge; then close-out
 
 ## Pull requests
 
@@ -29,7 +29,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M1 | T001–T020 | full | Registry follows the sidebar | #2281 | merged e7db61f77 |
 | M2 | T021–T029 | full | Full-screen cards and project card | #2301 | merged 18513a8c6 |
 | M3 | T030–T037a | full | Default prompt per project | #2302 | merged |
-| M4 | T038–T043 | full | MCP servers and tokens per project (last) | #… | pending |
+| M4 | T038–T043 | full | MCP servers and tokens per project (last) | #… | PR open |
 
 ## Decisions
 
@@ -62,6 +62,16 @@ finds this file by its **Worktree branch** line. Keep it true.
 - `ProjectSettingsEditor` gained `part` (repository | jira): the two groups save separately; their saves no longer reset the other part's edits.
 - Local runs: jest 1486 passed with coverage, diff coverage 95.6%; Playwright chromium (installed Chrome) 210 passed; firefox and webkit not installed here, CI runs them. Visual pass (light, dark, 360, 1440, chromium) looked right.
 - Local gate: no Rust changed; the full cargo gate is left to CI.
+
+## M4 notes
+
+- Previous PR #2302 merged at b705fe6d5 (passed by the orchestrator). The branch already held main b705fe6 plus the handover; `branch-start.sh` not run (gh porcelain refused in the cloud), used as is.
+- Server side was already there: #2175 upstream credentials + `project_upstreams`, and M1's `delete_project` with `remove_credentials` (D1) and the card's delete confirmation naming them. M4 is the `ProjectMcpGroup` card group, strings, user guide and tests; mock parity needed nothing new.
+- `ProjectMcpGroup`: add = `add_upstream_credential` (header `Authorization`, scheme `Bearer`) then `map_project_upstreams` built from a fresh list read (a refused map removes the credential again); pick = map; replace = `replace_upstream_credential` (says when the server is shared with other projects); remove = unmap, then `remove_upstream_credential` when no project uses it. The orchestrator-wide `upstream_name_taken` shows as "taken by another MCP server of the orchestrator; names are unique orchestrator-wide".
+- T038: new `ws_project_delete::a_project_s_mcp_servers_go_with_its_entry_and_leave_no_value_behind` (map, name-taken and invalid-URL refusals store nothing, value file gone with the entry, no file holds the marker). `grants_for`, replace/remove deleting the value file and non-owner refusal were already covered by #2175's `ws_upstreams` tests, not repeated. Tests were written beside the code, not strictly red first.
+- T039: kind `tokens::project_mcp` compiles (`cargo check -p micold-e2e --tests`); not run here (no cluster). It reads the audit through the `MICOLD_AUTH_TEST_CONTROL` hook (`/audit`) that `ci/tokens.yaml` enables.
+- T040/T043: jest `projectMcp.test.tsx` 6 passed; Playwright `settings-mcp.spec.ts` 3 passed in chromium (installed Chrome); firefox and webkit left to CI.
+- Review A (code-review high, forked): 3 important fixed (mapping from a stale/unloaded list, add/pick disabled until loaded, remove applies the unmap before the delete), nits fixed: shared-server note on replace, guide wording on when a change applies, e2e cleanup before add, bounded `goBack`. Declined: extracting a shared row with `OrchestratorUpstreams.tsx` (labels and actions differ; duplication budget left to CI's advisory). Remove's unmap-then-delete is two requests; a map by another owner in between still loses the credential (no server-side compare-and-remove; follow-up).
 
 ## M3 notes
 
