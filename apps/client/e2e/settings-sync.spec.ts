@@ -37,7 +37,7 @@ test("a project added in the sidebar is listed in Settings, and goes when forgot
   await signIn(page);
   await addProject(page, "path", "/srv/repos/sync-tool");
   await addProject(page, "url", "https://github.com/acme-org/sync-web");
-  await openSettings(page, "tokens");
+  await openSettings(page, "projects");
   const tool = page.getByTestId(`orchestrator-project-${TOOL}`);
   await expect(tool).toBeVisible();
   await expect(tool).toContainText("/srv/repos/sync-tool");
@@ -45,7 +45,7 @@ test("a project added in the sidebar is listed in Settings, and goes when forgot
   await closeSettings(page);
 
   await forgetProject(page, "sync-tool");
-  await openSettings(page, "tokens");
+  await openSettings(page, "projects");
   await expect(page.getByTestId(`orchestrator-project-${TOOL}`)).toHaveCount(0);
   await expect(page.getByTestId(`orchestrator-project-${WEB}`)).toBeVisible();
 });
@@ -53,7 +53,7 @@ test("a project added in the sidebar is listed in Settings, and goes when forgot
 test("a forgotten project with a stored setting stays placed nowhere and is deleted after a confirmation", async ({ page }) => {
   await signIn(page);
   await addProject(page, "path", "/srv/repos/sync-tool");
-  await openSettings(page, "tokens");
+  await openSettings(page, "projects");
   const row = page.getByTestId(`orchestrator-project-${TOOL}`);
   await row.scrollIntoViewIfNeeded();
   await row.getByLabel("Variable name for sync-tool", { exact: true }).fill("SYNC_MODE");
@@ -62,7 +62,7 @@ test("a forgotten project with a stored setting stays placed nowhere and is dele
   await closeSettings(page);
 
   await forgetProject(page, "sync-tool");
-  await openSettings(page, "tokens");
+  await openSettings(page, "projects");
   const kept = page.getByTestId(`orchestrator-project-${TOOL}`);
   await kept.scrollIntoViewIfNeeded();
   await expect(kept.getByTestId(`orchestrator-project-nowhere-${TOOL}`)).toContainText("Placed nowhere");

@@ -1,13 +1,14 @@
 // The orchestrator's named GitHub tokens (#2126, US1, contracts/client-api.md): list names, owners
 // and whether each value is saved; add, replace and remove. A value goes one way: its field is
 // cleared once saved, and no answer carries it back. Removing a token projects are mapped to asks
-// first, naming them. The project registry below maps projects to tokens (M4).
-import React, { useEffect, useState } from "react";
+// first, naming them. The Projects section maps projects to tokens (M4; its own section since #2277 M2).
+import React, { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { View } from "react-native";
 import { Button, Text, TextInput } from "react-native-paper";
 import type { GithubTokenEntry } from "@micold/protocol";
 import { useApi } from "../../api/ApiProvider";
 import { SecretInput } from "../../components/SecretInput";
+import { SettingsCard } from "../../components/SettingsCard";
 import { useT } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
 import { errorKeyOf } from "../session/errors";
@@ -16,21 +17,22 @@ import { useRequest } from "../projects/useRequest";
 import { MigrationNotice } from "./MigrationNotice";
 import { OrchestratorProjects } from "./OrchestratorProjects";
 
-type Confirm = { token: GithubTokenEntry; projects: string[] };
+type TokensState = {
+  tokens: GithubTokenEntry[] | undefined;
+  setTokens(tokens: GithubTokenEntry[]): void;
+  loadFailure: MessageId | null;
+};
 
-export function OrchestratorGithubTokens() {
-  const t = useT();
+const TokensContext = createContext<TokensState | null>(null);
+
+/**
+ * The orchestrator's token list, read once for the page (#2277 M2): the Tokens card edits it and the
+ * Projects section maps projects to it, so a change in one shows in the other.
+ */
+export function OrchestratorTokensProvider({ children }: { children: ReactNode }) {
   const { orchestrator } = useApi();
   const [tokens, setTokens] = useState<GithubTokenEntry[] | undefined>();
   const [loadFailure, setLoadFailure] = useState<MessageId | null>(null);
-  const [name, setName] = useState("");
-  const [value, setValue] = useState("");
-  const [owner, setOwner] = useState("");
-  const [replacing, setReplacing] = useState<string | null>(null);
-  const [newValue, setNewValue] = useState("");
-  const [newOwner, setNewOwner] = useState("");
-  const [confirm, setConfirm] = useState<Confirm | null>(null);
-  const { busy, failure, run } = useRequest();
   useEffect(() => {
     let current = true;
     orchestrator.listGithubTokens().then(
@@ -41,6 +43,35 @@ export function OrchestratorGithubTokens() {
       current = false;
     };
   }, [orchestrator]);
+  return <TokensContext.Provider value={{ tokens, setTokens, loadFailure }}>{children}</TokensContext.Provider>;
+}
+
+function useOrchestratorTokens(): TokensState {
+  const state = useContext(TokensContext);
+  if (!state) throw new Error("OrchestratorTokensProvider is missing");
+  return state;
+}
+
+/** Settings › Projects: the registry's projects, each its own card, once the token list is read. */
+export function OrchestratorProjectsSection() {
+  const { tokens, setTokens } = useOrchestratorTokens();
+  return tokens ? <OrchestratorProjects tokens={tokens} onTokens={setTokens} /> : null;
+}
+
+type Confirm = { token: GithubTokenEntry; projects: string[] };
+
+export function OrchestratorGithubTokens() {
+  const t = useT();
+  const { orchestrator } = useApi();
+  const { tokens, setTokens, loadFailure } = useOrchestratorTokens();
+  const [name, setName] = useState("");
+  const [value, setValue] = useState("");
+  const [owner, setOwner] = useState("");
+  const [replacing, setReplacing] = useState<string | null>(null);
+  const [newValue, setNewValue] = useState("");
+  const [newOwner, setNewOwner] = useState("");
+  const [confirm, setConfirm] = useState<Confirm | null>(null);
+  const { busy, failure, run } = useRequest();
   const add = () =>
     run(
       () => orchestrator.addGithubToken(name, value, owner.trim() === "" ? null : owner),
@@ -78,9 +109,7 @@ export function OrchestratorGithubTokens() {
       },
     );
   return (
-    <View testID="settings-orchestrator-tokens" style={{ gap: spacing.xs }}>
-      <Text variant="titleSmall">{t("settings.orchestratorTokens.title")}</Text>
-      <Text variant="bodySmall">{t("settings.orchestratorTokens.hint")}</Text>
+    <SettingsCard testID="settings-orchestrator-tokens" title={t("settings.orchestratorTokens.title")} description={t("settings.orchestratorTokens.hint")}>
       <Text variant="bodySmall" testID="settings-orchestrator-tokens-security">
         {t("settings.orchestratorTokens.security")}
       </Text>
@@ -175,7 +204,6 @@ export function OrchestratorGithubTokens() {
           {t(failure)}
         </Text>
       ) : null}
-      {tokens ? <OrchestratorProjects tokens={tokens} onTokens={setTokens} /> : null}
-    </View>
+    </SettingsCard>
   );
 }

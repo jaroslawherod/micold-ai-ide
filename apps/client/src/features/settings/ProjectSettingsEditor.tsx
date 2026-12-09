@@ -63,20 +63,39 @@ export function patchOf(f: Fields, stored: Fields): RegistryPatch {
   return patch;
 }
 
+/** The fields a part of the editor shows and saves (#2277 FR-013: repository and Jira are groups of their own). */
+export type EditorPart = "all" | "repository" | "jira";
+
+const REPOSITORY_FIELDS = ["repositoryUrl", "defaultBranch"] as const;
+
+/** `patchOf` limited to `part`: the repository group never stores Jira settings, the Jira group never the repository. */
+export function partPatchOf(part: EditorPart, f: Fields, stored: Fields): RegistryPatch {
+  const patch = patchOf(f, stored);
+  if (part === "repository") return { repositoryUrl: patch.repositoryUrl, defaultBranch: patch.defaultBranch };
+  if (part === "jira") return patch.jira === undefined ? {} : { jira: patch.jira };
+  return patch;
+}
+
 type Props = {
   project: RegistryProjectEntry;
   busy: boolean;
   onSave: (patch: RegistryPatch) => void;
+  part?: EditorPart;
+  /** False inside a card whose title already names the group. */
+  headed?: boolean;
 };
 
-export function ProjectSettingsEditor({ project, busy, onSave }: Props) {
+export function ProjectSettingsEditor({ project, busy, onSave, part = "all", headed = true }: Props) {
   const t = useT();
   const stored = fieldsOf(project);
   const [fields, setFields] = useState(stored);
-  const storedKey = JSON.stringify(stored);
+  const keys: readonly (keyof Fields)[] = part === "repository" ? REPOSITORY_FIELDS : part === "jira" ? JIRA_FIELDS : [...REPOSITORY_FIELDS, ...JIRA_FIELDS];
+  // Only this part's stored values: a save of another group must not reset this one's edits (FR-014).
+  const storedKey = JSON.stringify(keys.map((key) => stored[key]));
   // A save (or another window's) brings new stored values: show them.
-  useEffect(() => setFields(JSON.parse(storedKey) as Fields), [storedKey]);
-  const changed = JSON.stringify(fields) !== storedKey;
+  useEffect(() => setFields(fieldsOf(project)), [storedKey]);
+  const changed = keys.some((key) => fields[key] !== stored[key]);
+  const save: MessageId = part === "repository" ? "settings.project.repository.save" : part === "jira" ? "settings.project.jira.save" : "settings.orchestratorProjects.config.save";
   const input = (key: keyof Fields) => {
     const label = t(LABELS[key], { project: project.name });
     return (
@@ -94,24 +113,32 @@ export function ProjectSettingsEditor({ project, busy, onSave }: Props) {
     );
   };
   return (
-    <View testID={`project-settings-${project.identity}`} style={{ gap: spacing.xs }}>
-      <Text variant="labelMedium">{t("settings.orchestratorProjects.config.title")}</Text>
-      {input("repositoryUrl")}
-      {input("defaultBranch")}
-      <Text variant="labelMedium">{t("settings.jira")}</Text>
-      <Text variant="bodySmall">{t("settings.orchestratorProjects.config.jiraHint")}</Text>
-      {input("jiraSite")}
-      {input("jiraKey")}
-      {input("jiraEmail")}
-      {input("jiraBaseUrl")}
+    <View testID={part === "all" ? `project-settings-${project.identity}` : `project-settings-${part}-${project.identity}`} style={{ gap: spacing.xs }}>
+      {headed && part === "all" ? <Text variant="labelMedium">{t("settings.orchestratorProjects.config.title")}</Text> : null}
+      {part !== "jira" ? (
+        <>
+          {input("repositoryUrl")}
+          {input("defaultBranch")}
+        </>
+      ) : null}
+      {part !== "repository" ? (
+        <>
+          {headed ? <Text variant="labelMedium">{t("settings.jira")}</Text> : null}
+          <Text variant="bodySmall">{t("settings.orchestratorProjects.config.jiraHint")}</Text>
+          {input("jiraSite")}
+          {input("jiraKey")}
+          {input("jiraEmail")}
+          {input("jiraBaseUrl")}
+        </>
+      ) : null}
       <View style={{ flexDirection: "row", justifyContent: "flex-end" }}>
         <Button
           compact
           disabled={busy || !changed}
-          onPress={() => onSave(patchOf(fields, stored))}
-          accessibilityLabel={t("settings.orchestratorProjects.config.save", { project: project.name })}
+          onPress={() => onSave(partPatchOf(part, fields, stored))}
+          accessibilityLabel={t(save, { project: project.name })}
         >
-          {t("settings.orchestratorProjects.config.save", { project: project.name })}
+          {t(save, { project: project.name })}
         </Button>
       </View>
     </View>

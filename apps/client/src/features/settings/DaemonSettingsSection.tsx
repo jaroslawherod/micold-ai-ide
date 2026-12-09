@@ -7,6 +7,7 @@ import { View } from "react-native";
 import { Switch, Text, useTheme } from "react-native-paper";
 import type { Daemon, DaemonId, DaemonSettings, Project, SettingsChange } from "@micold/protocol";
 import { useApi } from "../../api/ApiProvider";
+import { SettingsCard } from "../../components/SettingsCard";
 import { useT } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
 import { spacing } from "../../theme/tokens.generated";
@@ -96,20 +97,18 @@ function useDaemonSettings(daemon: DaemonId): Loaded & { onSaved(settings: Daemo
   return { ...context.loaded[daemon], onSaved };
 }
 
-/** The daemon's name as the heading of its part of a section, and why its settings are missing. */
-function DaemonHeading({ daemon, loadFailure }: { daemon: Daemon; loadFailure?: MessageId }) {
+/** One daemon's part of a section: a card titled with the daemon's name, and why its settings are missing. */
+function DaemonCard({ daemon, section, loadFailure, testID, children }: { daemon: Daemon; section: MessageId; loadFailure?: MessageId; testID: string; children: ReactNode }) {
   const t = useT();
   return (
-    <>
-      <Text variant="titleMedium" accessibilityRole="header">
-        {daemon.name}
-      </Text>
+    <SettingsCard testID={testID} title={daemon.name} label={t("settings.card.inSection", { title: daemon.name, section: t(section) })}>
       {loadFailure ? (
         <Text accessibilityRole="alert" variant="bodySmall">
           {t("settings.loadFailed", { reason: t(loadFailure) })}
         </Text>
       ) : null}
-    </>
+      {children}
+    </SettingsCard>
   );
 }
 
@@ -149,8 +148,7 @@ export function DaemonsSettings({ daemon }: { daemon: Daemon }) {
   const t = useT();
   const { settings, loadFailure, onSaved } = useDaemonSettings(daemon.id);
   return (
-    <View testID={`settings-daemons-${daemon.id}`} style={{ gap: spacing.sm }}>
-      <DaemonHeading daemon={daemon} loadFailure={loadFailure} />
+    <DaemonCard testID={`settings-daemons-${daemon.id}`} section="settings.daemons.title" daemon={daemon} loadFailure={loadFailure}>
       {settings ? (
         <>
           <SectionSwitches daemon={daemon.id} section="daemons" settings={settings} onSaved={onSaved} />
@@ -161,7 +159,7 @@ export function DaemonsSettings({ daemon }: { daemon: Daemon }) {
       ) : null}
       <StartupScript key={daemon.id} daemon={daemon.id} />
       <DaemonEnvAllowlist key={`env-${daemon.id}`} daemon={daemon.id} name={daemon.name} />
-    </View>
+    </DaemonCard>
   );
 }
 
@@ -169,22 +167,20 @@ export function DaemonsSettings({ daemon }: { daemon: Daemon }) {
 export function IntegrationsSettings({ daemon, projects }: { daemon: Daemon; projects: Project[] }) {
   const { settings, loadFailure, onSaved } = useDaemonSettings(daemon.id);
   return (
-    <View testID={`settings-integrations-${daemon.id}`} style={{ gap: spacing.sm }}>
-      <DaemonHeading daemon={daemon} loadFailure={loadFailure} />
+    <DaemonCard testID={`settings-integrations-${daemon.id}`} section="settings.section.integrations" daemon={daemon} loadFailure={loadFailure}>
       {settings ? <SectionSwitches daemon={daemon.id} section="integrations" settings={settings} onSaved={onSaved} /> : null}
       <LabelMappingEditor daemon={daemon.id} />
       {settings?.jira ? <JiraTokens daemon={daemon.id} projects={projects} /> : null}
-    </View>
+    </DaemonCard>
   );
 }
 
 /** Settings › Tokens, one daemon: its GitHub token. */
 export function DaemonTokens({ daemon }: { daemon: Daemon }) {
   return (
-    <View testID={`settings-tokens-${daemon.id}`} style={{ gap: spacing.sm }}>
-      <DaemonHeading daemon={daemon} />
+    <DaemonCard testID={`settings-tokens-${daemon.id}`} section="settings.section.tokens" daemon={daemon}>
       <DaemonGithubTokens daemon={daemon.id} />
       <InterruptedTasks daemon={daemon.id} />
-    </View>
+    </DaemonCard>
   );
 }

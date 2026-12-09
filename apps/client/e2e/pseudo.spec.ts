@@ -137,7 +137,7 @@ test("the pseudo-locale transforms the status bar and the session header", async
 test("the pseudo-locale transforms the Settings page", async ({ page }) => {
   await startInLocale(page, "pseudo");
   await signIn(page);
-  for (const section of ["account", "appearance", "daemons", "integrations", "tokens"]) {
+  for (const section of ["account", "appearance", "projects", "daemons", "integrations", "tokens"]) {
     await openSettings(page, section);
     if (section === "integrations") await expect(page.getByTestId("settings-pr-off").or(page.getByRole("switch").first())).toBeVisible();
     expect(await plainTextIn(page, "settings-page")).toEqual([]);

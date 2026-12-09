@@ -8,7 +8,7 @@ const APP = "orchestrator-project-remote:github.com/acme-org/app";
 
 test("adds and removes an allowlist name and refuses a reserved one", async ({ page }) => {
   await signIn(page);
-  await openSettings(page, "tokens");
+  await openSettings(page, "projects");
   const project = page.getByTestId(APP);
   await project.scrollIntoViewIfNeeded();
   const editor = project.getByTestId("env-allowlist-app");
@@ -19,7 +19,7 @@ test("adds and removes an allowlist name and refuses a reserved one", async ({ p
   await editor.getByLabel("Variable name for app", { exact: true }).fill("GH_TOKEN");
   await editor.getByRole("button", { name: "Add variable to app" }).click();
   // The refusal is shown for the whole projects section, not inside the project card.
-  const refusal = page.getByTestId("settings-body-tokens").getByRole("alert");
+  const refusal = page.getByTestId("settings-body-projects").getByRole("alert");
   await expect(refusal.filter({ hasText: "set by the daemon or carries a credential" })).toBeVisible();
   await editor.getByRole("button", { name: "Remove SECRET_PROBE from app" }).click();
   await expect(editor).not.toContainText("SECRET_PROBE");
@@ -28,7 +28,7 @@ test("adds and removes an allowlist name and refuses a reserved one", async ({ p
 test("the allowlist stays inside the settings page at 300 px", async ({ page }) => {
   await page.setViewportSize({ width: 300, height: 800 });
   await signIn(page);
-  await openSettings(page, "tokens");
+  await openSettings(page, "projects");
   const dialog = await page.getByTestId("settings-content").boundingBox();
   const editor = page.getByTestId("env-allowlist-app");
   await editor.scrollIntoViewIfNeeded();

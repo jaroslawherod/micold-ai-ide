@@ -2,7 +2,7 @@
 // browser. Neither shows a language picker; the bar holds its five items and its account menu signs
 // out; the sign-in card is centred and at most 400 px wide; a Polish browser gets a Polish sign-in.
 import { expect, test } from "@playwright/test";
-import { openSettings, signIn, startInLocale } from "./helpers";
+import { signIn, startInLocale } from "./helpers";
 
 test("neither the sign-in page nor the top app bar shows a language picker", async ({ page }) => {
   await page.goto("/");
@@ -71,16 +71,9 @@ test.describe("a browser set to Polish", () => {
   });
 });
 
-// BUG-2231: the Micold mark and name are one link home, from every screen.
+// BUG-2231: the Micold mark and name are one link home, from every screen with the top app bar.
+// Settings has none since #2277 M2 (FR-008): its back control leaves it (settings-layout.spec.ts).
 test.describe("the Micold home link (BUG-2231)", () => {
-  test("leaves Settings for the Overview", async ({ page }) => {
-    await signIn(page);
-    await openSettings(page, "appearance");
-    await page.getByTestId("home-link").click();
-    await expect(page.getByTestId("overview-pane")).toBeVisible();
-    expect(new URL(page.url()).pathname).toBe("/");
-  });
-
   test("leaves an open session for the Overview", async ({ page }) => {
     await signIn(page);
     await page.getByTestId("session-row").nth(0).click();
