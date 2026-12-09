@@ -1,0 +1,143 @@
+---
+# Source: micold/templates/pvc.yaml
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: micold-data
+  labels:
+    app.kubernetes.io/name: micold
+    app.kubernetes.io/instance: micold
+    app.kubernetes.io/version: "0.18.0"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: micold-0.1.0
+    app.kubernetes.io/component: orchestrator
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: "1Gi"
+
+---
+# Source: micold/templates/service.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: micold-orchestrator
+  labels:
+    app.kubernetes.io/name: micold
+    app.kubernetes.io/instance: micold
+    app.kubernetes.io/version: "0.18.0"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: micold-0.1.0
+    app.kubernetes.io/component: orchestrator
+spec:
+  selector:
+    app.kubernetes.io/name: micold
+    app.kubernetes.io/instance: micold
+    app.kubernetes.io/component: orchestrator
+  ports:
+    - name: ops
+      port: 9090
+      targetPort: ops
+
+---
+# Source: micold/templates/deployment.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: micold-orchestrator
+  labels:
+    app.kubernetes.io/name: micold
+    app.kubernetes.io/instance: micold
+    app.kubernetes.io/version: "0.18.0"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: micold-0.1.0
+    app.kubernetes.io/component: orchestrator
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: micold
+      app.kubernetes.io/instance: micold
+      app.kubernetes.io/component: orchestrator
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: micold
+        app.kubernetes.io/instance: micold
+        app.kubernetes.io/version: "0.18.0"
+        app.kubernetes.io/managed-by: Helm
+        helm.sh/chart: micold-0.1.0
+        app.kubernetes.io/component: orchestrator
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: orchestrator
+          image: "ghcr.io/jaroslawherod/micold-orchestrator:0.18.0"
+          imagePullPolicy: IfNotPresent
+          command: ["/micold-daemon"]
+          args:
+            - orchestrator
+            - --data-dir=/var/lib/micold
+            - --socket=/run/micold/orchestrator.sock
+            - --ops-addr=0.0.0.0:9090
+          ports:
+            - name: ops
+              containerPort: 9090
+          # Startup allows the store a minute to open; readiness follows /readyz, liveness only
+          # asks that the process answers.
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: ops
+            periodSeconds: 2
+            failureThreshold: 30
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: ops
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: ops
+            periodSeconds: 10
+            failureThreshold: 3
+          env:
+            # #2082: the orchestrator logs to stderr, but shows only errors without RUST_LOG.
+            - name: RUST_LOG
+              value: "info"
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/micold
+            - name: run
+              mountPath: /run/micold
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: micold-data
+        - name: run
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
