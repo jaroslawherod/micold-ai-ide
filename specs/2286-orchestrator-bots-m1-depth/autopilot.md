@@ -14,12 +14,15 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2286
 - **Worktree branch**: feat/2286_epic-orchestrator-bots-top-level-sessions-that
 - **Started**: 2026-12-09
-- **Phase**: spec
-- **Next step**: clarify unit: resolve the FR-001 marker (setting name and place). Spec review: CLEAN in round 2.
+- **Phase**: clarify done
+- **Next step**: plan unit. Clarify: CLEAN in 2 rounds (round 1: 2 questions, both agent-resolved; round 2: no critical ambiguities). Spec review: CLEAN in round 2.
 
 Note: the branch carries the M0 commits of PR #2287 (open, branch feat/2286-orchestrator-bot-skill,
 not this run's), rebased onto origin/main on 2026-12-09. The design PR must not open until #2287
-merges, or must be based so it does not re-ship those commits.
+merges, or must be based so it does not re-ship those commits. The untracked `.orchestrator/` in
+the worktree is the M0 bot's ledger, not this run's: leave it alone (it makes `branch-start.sh`
+refuse as DIRTY, so the clarify unit skipped it; the branch is behind origin/main again, rebase
+before the design PR).
 
 ## Pull requests
 
@@ -37,6 +40,8 @@ merges, or must be based so it does not re-ship those commits.
 |---|---|---|---|---|---|
 | D1 | spec | Role meaning | positional: bot depth 0, worker at max, lead between ("may create children") | agent-resolved | spec.md#Assumptions |
 | D2 | spec | Does the limit bind the user's own app actions? | no, agent tools only | agent-resolved | spec.md#Assumptions |
+| D3 | clarify | Name and place of the depth setting (FR-001) | `session.max_depth`, daemon-wide; not `[orchestrator]` (presence means linking, O1 requires url, L2) and not per project | agent-resolved | docs/user-guide/daemon-configuration.md#orchestrator; daemon_config/validate.rs O1, L2 |
+| D4 | clarify | Restart needed to change it? | no: `[session]` is live; invalid edit keeps last good config and reports `last_error` | agent-resolved | docs/user-guide/daemon-configuration.md#loading-and-live-reload |
 
 ## Review rounds
 
