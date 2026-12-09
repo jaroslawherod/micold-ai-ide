@@ -48,6 +48,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Tasks review | 1 | design | b2616e28ed578e6d8804d3a5f2e7e74bb7ad7f14 | aaa671690bdca7452647bdf18de5fa2874622eec:59f548d324933a8881fa1b9452a45df1ab470a63 | CHANGES: 3 MAJOR (fixed) |
 | Tasks review | 2 | design | b2616e28ed578e6d8804d3a5f2e7e74bb7ad7f14 | f938878819ddbc3777522875cfc0bc41369a0c9d:1a0135f5ca1665d25b6f6767afff89a53447fdff | CLEAN (1 MAJOR, 1 MINOR fixed, test scope and wording only) |
 | Tasks review | 3 | design | 7fc98d1ffa7c49ef3644eb47e938895981e38a77 | 1cf452e0e773e4a32c378638c514db03c832f3d0:7fc98d1ffa7c49ef3644eb47e938895981e38a77 | CLEAN (rebase onto main; feature artifacts unchanged) |
+| Tasks review | 4 | design | 0a2205ec99d952015125c1aa81ae1c4c74d0348f | 0f8ae3240de23e93b66a5acbe570803cd50a8a4b:0a2205ec99d952015125c1aa81ae1c4c74d0348f | CLEAN (second rebase; feature.json hunk dropped, artifacts unchanged) |
 
 ## Declined review findings
 
