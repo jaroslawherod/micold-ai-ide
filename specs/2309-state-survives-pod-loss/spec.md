@@ -39,6 +39,9 @@ merges the other in.
 - Q: What stays off the volume? → A: Live process memory (a terminal's running process and its screen,
   a turn being generated, open connections) and scratch (task-token sockets, `/run/micold`, `/tmp`;
   tokens are reissued). Everything else is on the volume or rebuilt from what is. _(agent-resolved)_
+- Q: How long are task rows and handover notes of a daemon that never comes back kept? → A: Until the
+  daemon is forgotten (`forget_daemon`, which already cascades over its rows); no timer.
+  _(agent-resolved: `crates/micold-daemon/src/orchestrator/db/setup.rs` `forget_daemon`)_
 - Q: Restart of an interrupted task on a Claude Code location opens a structured session; 2126's
   open owner item (`autopilot.md:188`) objected that a structured session "would start an agent
   nobody asked for". → A: It opens an idle structured session in Auto: no agent runs and no turn
@@ -235,7 +238,7 @@ today tests the claim.
   own mode, model and effort, never reset to Auto, and, when it has a conversation record, shows its earlier conversation history.
 - **FR-009**: Sessions never prompted (no conversation record) MUST be restored from their records.
 - **FR-010**: The orchestrator's handover notes of running tasks (token and upstream credential ids and
-  names only, never a value) MUST be on its volume, loaded at start, and removed when the task ends.
+  names only, never a value) MUST be on its volume, loaded at start, and removed when the task ends or the daemon is forgotten.
 - **FR-011**: Every piece of orchestrator and daemon state except live process memory and scratch
   sockets MUST be on a volume or rebuilt from state that is, so that a dropped pod comes back with its
   full state. The inventory in `specs/2071-persistent-local-kind-stack/bugs/BUG-2309.md` is the
@@ -254,7 +257,7 @@ today tests the claim.
   store (FR-007 to FR-010) lands. FR-014 is a delivery constraint, not a behavior. Slice 1's e2e
   asserts what slice 1 can deliver (a structured Auto session recovered from its conversation, with
   its history; projects, worktrees, project settings, sign-in, task book); the assertions on
-  non-default settings and never-prompted sessions are added in slice 2.
+  non-default settings and never-prompted sessions are added in slice 2. It also asserts that the late write of the terminating orchestrator does not lose a task book entry made after the replacement's start.
 - **FR-015**: A process that is terminating MUST NOT overwrite state that its replacement loaded
   from the same volume (see the overlap edge case); the observable is that no state made after the
   replacement's start is lost.
@@ -291,7 +294,10 @@ today tests the claim.
   changed by this feature.
 - Local mode (a daemon without an orchestrator) already persists its catalog and is unchanged.
 - One daemon per data directory; one orchestrator per volume.
-- [NEEDS CLARIFICATION: how long the orchestrator keeps task rows and handover notes of a daemon that never comes back: forget after the daemon is removed from the registry, or after a fixed time?]
+- The orchestrator keeps the task rows and handover notes of a daemon that does not come back until
+  that daemon is forgotten (the existing `forget_daemon` operation, which already removes the rest
+  of the daemon's rows, e.g. `project_setup`); there is no timer, so an outage of any length loses
+  nothing, and forgetting the daemon removes them with it.
 
 ## Out of Scope
 
