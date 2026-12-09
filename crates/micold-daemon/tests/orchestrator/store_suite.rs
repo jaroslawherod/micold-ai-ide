@@ -687,15 +687,18 @@ pub(super) fn discarding_pending_local_links_supersedes_only_the_pending_ones(
     auth.create_local_link(&hash("used"), T, T + 600).unwrap();
     auth.redeem_local_link(&hash("used"), T + 1, &new_user("local", Role::Owner))
         .unwrap();
-    auth.create_local_link(&hash("pending"), T + 2, T + 602).unwrap();
-    auth.create_local_link(&hash("other"), T + 2, T + 602).unwrap();
+    auth.create_local_link(&hash("pending"), T + 2, T + 602)
+        .unwrap();
+    auth.create_local_link(&hash("other"), T + 2, T + 602)
+        .unwrap();
     // Two pending rows are discarded; the redeemed one is not touched, so a second call finds none.
     assert_eq!(auth.discard_pending_local_links(T + 10).unwrap(), 2);
     assert_eq!(auth.discard_pending_local_links(T + 11).unwrap(), 0);
     refused(auth.redeem_local_link(&hash("pending"), T + 12, &new_user("x", Role::Owner)));
     refused(auth.redeem_local_link(&hash("other"), T + 12, &new_user("x", Role::Owner)));
     // A link made after the discard works.
-    auth.create_local_link(&hash("fresh"), T + 13, T + 613).unwrap();
+    auth.create_local_link(&hash("fresh"), T + 13, T + 613)
+        .unwrap();
     auth.redeem_local_link(&hash("fresh"), T + 14, &new_user("x", Role::Owner))
         .unwrap();
     drop(auth);
@@ -712,11 +715,14 @@ pub(super) fn creating_a_local_link_deletes_superseded_rows_older_than_the_ttl(
     auth.create_local_link(&hash("old"), T, T + 600).unwrap();
     auth.discard_pending_local_links(T + 1).unwrap();
     // The superseded row still holds its hash while it could be a live link.
-    auth.create_local_link(&hash("mid"), T + 100, T + 700).unwrap();
+    auth.create_local_link(&hash("mid"), T + 100, T + 700)
+        .unwrap();
     refused(auth.create_local_link(&hash("old"), T + 100, T + 700));
     // Past its expiry the clean-up on create removes it, so the hash is free again.
-    auth.create_local_link(&hash("late"), T + 601, T + 1201).unwrap();
-    auth.create_local_link(&hash("old"), T + 601, T + 1201).unwrap();
+    auth.create_local_link(&hash("late"), T + 601, T + 1201)
+        .unwrap();
+    auth.create_local_link(&hash("old"), T + 601, T + 1201)
+        .unwrap();
 }
 
 pub(super) fn an_expired_refresh_token_is_refused_and_stays_as_it_was(

@@ -235,6 +235,7 @@ async fn why_not_redeemable<T>(
     hash: &TokenHash,
     what: &str,
 ) -> Step<T> {
+    let tenant_again = tenant.clone();
     let row = sqlx::query(&format!(
         "SELECT redeemed_at FROM {table} WHERE tenant_id = $1 AND {key} = $2"
     ))
@@ -246,6 +247,21 @@ async fn why_not_redeemable<T>(
         None => refuse(refusal::token_unknown(what)),
         Some(row) => match opt_time(&row, "redeemed_at") {
             Ok(Some(_)) => refuse(refusal::token_redeemed(what)),
+            Ok(None) if table == "local_links" => {
+                let superseded = sqlx::query(&format!(
+                    "SELECT 1 FROM {table} WHERE tenant_id = $1 AND {key} = $2 \
+                     AND superseded_at IS NOT NULL"
+                ))
+                .bind(tenant_again)
+                .bind(hash.as_str().to_owned())
+                .fetch_optional(conn)
+                .await?;
+                refuse(if superseded.is_some() {
+                    refusal::token_superseded(what)
+                } else {
+                    refusal::token_expired(what)
+                })
+            }
             Ok(None) => refuse(refusal::token_expired(what)),
             Err(fail) => Ok(Err(fail)),
         },

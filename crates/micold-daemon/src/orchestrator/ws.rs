@@ -182,8 +182,8 @@ pub async fn serve(
                 }
                 if let Some(web) = &web {
                     if path != PATH && super::web::is_bundle_path(path) {
-                        let _ = tokio::time::timeout(handshake, super::web::serve(web, stream))
-                            .await;
+                        let _ =
+                            tokio::time::timeout(handshake, super::web::serve(web, stream)).await;
                         return;
                     }
                 }

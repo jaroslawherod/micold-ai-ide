@@ -353,7 +353,11 @@ pub async fn run(
         // Local mode (#1951): the bundle on the API's own origin, accepted without configuration.
         api.options.web = Some(Arc::new(web::WebRoot::open(&local.web_dir)?));
         let own = format!("http://{}", api.listener.local_addr()?);
-        api.allow = api.allow.clone().with_origin(&own).map_err(io::Error::other)?;
+        api.allow = api
+            .allow
+            .clone()
+            .with_origin(&own)
+            .map_err(io::Error::other)?;
     }
     let link = match &config.link_listener {
         Some(settings) => Some(link_listener::LinkListener::bind(settings).await?),

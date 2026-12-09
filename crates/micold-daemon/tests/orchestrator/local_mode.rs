@@ -94,8 +94,14 @@ impl Drop for Local {
 /// `GET path` (or `method`): the status, the raw head and the body.
 fn http(addr: SocketAddr, method: &str, path: &str) -> (u16, String, String) {
     let mut stream = TcpStream::connect(addr).unwrap();
-    stream.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
-    write!(stream, "{method} {path} HTTP/1.1\r\nHost: h\r\nConnection: close\r\n\r\n").unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    write!(
+        stream,
+        "{method} {path} HTTP/1.1\r\nHost: h\r\nConnection: close\r\n\r\n"
+    )
+    .unwrap();
     let mut reply = String::new();
     stream.read_to_string(&mut reply).unwrap();
     let (head, body) = reply.split_once("\r\n\r\n").unwrap_or((&reply, ""));
@@ -122,8 +128,8 @@ async fn the_own_origin_passes_the_origin_check_and_a_foreign_one_is_refused() {
     Ws::connect_unauthenticated(local.addr, "/api/ws", Some(&own))
         .await
         .expect("the own origin is allowed with no --allow-origin");
-    let refused = Ws::connect_unauthenticated(local.addr, "/api/ws", Some("https://evil.example"))
-        .await;
+    let refused =
+        Ws::connect_unauthenticated(local.addr, "/api/ws", Some("https://evil.example")).await;
     assert_eq!(refused_status(refused), 403);
 }
 
@@ -223,7 +229,10 @@ async fn on_a_terminal_the_start_prints_one_link_that_signs_in_once_and_a_restar
     );
     // FR-009: after the start line, no line the process prints (stdout or stderr) holds the token.
     while let Ok(later) = rest.recv_timeout(Duration::from_millis(500)) {
-        assert!(!later.contains(&token), "the link token reached a log line: {later}");
+        assert!(
+            !later.contains(&token),
+            "the link token reached a log line: {later}"
+        );
     }
     child.kill().unwrap();
     child.wait().unwrap();

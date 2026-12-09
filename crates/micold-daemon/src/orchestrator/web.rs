@@ -107,19 +107,21 @@ impl WebRoot {
         let candidate = segments
             .iter()
             .fold(self.root.clone(), |dir, segment| dir.join(segment));
-        let (file, name) = match self.within(&candidate).await {
+        let hashed = segments.first().map(String::as_str) == Some("_expo")
+            && segments.get(1).map(String::as_str) == Some("static");
+        let (file, name, found) = match self.within(&candidate).await {
             Some(file) => {
                 let name = file.file_name().map(|n| n.to_string_lossy().into_owned());
-                (file, name.unwrap_or_default())
+                (file, name.unwrap_or_default(), true)
             }
-            None => (self.root.join("index.html"), "index.html".to_owned()),
+            // A missing hashed asset is a 404, never the client shell.
+            None if hashed => return Response::plain(404),
+            None => (self.root.join("index.html"), "index.html".to_owned(), false),
         };
         let Ok(body) = tokio::fs::read(&file).await else {
             return Response::plain(404);
         };
-        let cache = if segments.first().map(String::as_str) == Some("_expo")
-            && segments.get(1).map(String::as_str) == Some("static")
-        {
+        let cache = if found && hashed {
             "public, max-age=31536000, immutable"
         } else {
             "no-cache"
@@ -177,7 +179,10 @@ fn decode(path: &str) -> Option<Vec<String>> {
 
 /// The `Content-Type` of a file by its extension.
 fn content_type(name: &str) -> &'static str {
-    match name.rsplit_once('.').map(|(_, ext)| ext.to_ascii_lowercase()) {
+    match name
+        .rsplit_once('.')
+        .map(|(_, ext)| ext.to_ascii_lowercase())
+    {
         Some(ext) => match ext.as_str() {
             "html" | "htm" => "text/html; charset=utf-8",
             "js" | "mjs" => "text/javascript; charset=utf-8",
@@ -204,8 +209,8 @@ fn content_type(name: &str) -> &'static str {
 /// Serve the one request waiting on `stream` from `root`.
 pub async fn serve(root: &WebRoot, mut stream: tokio::net::TcpStream) {
     let Ok(Ok(head)) = http_min::read_head(&mut stream).await else {
-        let _ = http_min::write_reply(&mut stream, &http_min::Reply::error(400, "bad_request"))
-            .await;
+        let _ =
+            http_min::write_reply(&mut stream, &http_min::Reply::error(400, "bad_request")).await;
         return;
     };
     let _ = root
@@ -243,9 +248,15 @@ mod tests {
         let (_dir, root) = bundle();
         let css = root.respond("GET", "/app.css").await;
         assert_eq!((css.status, css.body.as_slice()), (200, &b"body{}"[..]));
-        assert_eq!(header(&css, "content-type"), Some("text/css; charset=utf-8"));
+        assert_eq!(
+            header(&css, "content-type"),
+            Some("text/css; charset=utf-8")
+        );
         let js = root.respond("GET", "/_expo/static/js/app-1.js").await;
-        assert_eq!(header(&js, "content-type"), Some("text/javascript; charset=utf-8"));
+        assert_eq!(
+            header(&js, "content-type"),
+            Some("text/javascript; charset=utf-8")
+        );
         assert_eq!(
             header(&js, "cache-control"),
             Some("public, max-age=31536000, immutable")
@@ -253,6 +264,15 @@ mod tests {
         let index = root.respond("GET", "/").await;
         assert_eq!(header(&index, "cache-control"), Some("no-cache"));
         assert_eq!(index.body, b"<html>home</html>");
+    }
+
+    #[tokio::test]
+    async fn a_missing_hashed_asset_is_a_404_not_the_cached_shell() {
+        let (_dir, root) = bundle();
+        let missing = root.respond("GET", "/_expo/static/js/old-hash.js").await;
+        assert_eq!(missing.status, 404);
+        let route = root.respond("GET", "/projects/x").await;
+        assert_eq!(header(&route, "cache-control"), Some("no-cache"));
     }
 
     #[tokio::test]
@@ -275,8 +295,7 @@ mod tests {
                 "{path} leaked"
             );
             assert!(
-                matches!(response.status, 404)
-                    || response.body == b"<html>home</html>",
+                matches!(response.status, 404) || response.body == b"<html>home</html>",
                 "{path}: {}",
                 response.status
             );
@@ -339,9 +358,17 @@ mod tests {
     #[tokio::test]
     async fn every_reply_carries_the_hardening_headers() {
         let (_dir, root) = bundle();
-        for (method, path) in [("GET", "/"), ("HEAD", "/app.css"), ("POST", "/"), ("GET", "/../x")] {
+        for (method, path) in [
+            ("GET", "/"),
+            ("HEAD", "/app.css"),
+            ("POST", "/"),
+            ("GET", "/../x"),
+        ] {
             let head = root.respond(method, path).await.head();
-            assert!(head.contains("X-Content-Type-Options: nosniff\r\n"), "{head}");
+            assert!(
+                head.contains("X-Content-Type-Options: nosniff\r\n"),
+                "{head}"
+            );
             assert!(head.contains("Referrer-Policy: no-referrer\r\n"), "{head}");
         }
     }

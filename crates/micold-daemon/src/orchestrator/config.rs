@@ -523,7 +523,13 @@ impl OrchestratorConfig {
         let ops_addr = addr_of(args.ops_addr, "--ops-addr", env, OPS_ADDR_ENV)?;
         let api_addr = addr_of(args.api_addr, "--api-addr", env, API_ADDR_ENV)?;
         let (api_addr, local) = if args.serve_web {
-            Self::local_of(api_addr, args.database_configured, args.web_dir, env, defaults)?
+            Self::local_of(
+                api_addr,
+                args.database_configured,
+                args.web_dir,
+                env,
+                defaults,
+            )?
         } else {
             (api_addr, None)
         };
@@ -645,9 +651,11 @@ impl OrchestratorConfig {
                     .to_owned(),
             ));
         }
-        let web_dir = match web_dir
-            .or_else(|| env(WEB_DIR_ENV).filter(|v| !v.is_empty()).map(PathBuf::from))
-        {
+        let web_dir = match web_dir.or_else(|| {
+            env(WEB_DIR_ENV)
+                .filter(|v| !v.is_empty())
+                .map(PathBuf::from)
+        }) {
             Some(dir) => dir,
             None => defaults.web_dir()?,
         };
@@ -1066,7 +1074,10 @@ mod tests {
     fn serve_web_with_a_non_loopback_address_is_refused_naming_both() {
         let error = serve_web(&["--api-addr", "0.0.0.0:8737"], &[]).unwrap_err();
         let text = error.to_string();
-        assert!(text.contains("--serve-web") && text.contains("--api-addr"), "{text}");
+        assert!(
+            text.contains("--serve-web") && text.contains("--api-addr"),
+            "{text}"
+        );
         assert!(text.contains("0.0.0.0:8737"), "{text}");
     }
 
@@ -1080,21 +1091,32 @@ mod tests {
         ]))
         .unwrap();
         args.database_configured = true;
-        let error = OrchestratorConfig::resolve(args, &env_of(&[]), &FakeDefaults::default())
-            .unwrap_err();
+        let error =
+            OrchestratorConfig::resolve(args, &env_of(&[]), &FakeDefaults::default()).unwrap_err();
         assert!(error.to_string().contains("[database]"), "{error}");
     }
 
     #[test]
     fn a_web_dir_without_a_readable_index_is_refused_naming_the_path() {
         let dir = tempfile::tempdir().unwrap();
-        let error = resolve(&["--serve-web", "--web-dir", dir.path().to_str().unwrap()], &[])
-            .unwrap_err();
+        let error = resolve(
+            &["--serve-web", "--web-dir", dir.path().to_str().unwrap()],
+            &[],
+        )
+        .unwrap_err();
         let want = dir.path().join("index.html");
-        assert!(error.to_string().contains(&want.display().to_string()), "{error}");
+        assert!(
+            error.to_string().contains(&want.display().to_string()),
+            "{error}"
+        );
         // The default location is named the same way.
         let error = resolve(&["--serve-web"], &[]).unwrap_err();
-        assert!(error.to_string().contains("/default/share/micold/web/index.html"), "{error}");
+        assert!(
+            error
+                .to_string()
+                .contains("/default/share/micold/web/index.html"),
+            "{error}"
+        );
     }
 
     #[test]
@@ -1104,23 +1126,43 @@ mod tests {
         let env = [(WEB_DIR_ENV, env_dir.path().to_str().unwrap())];
         let by_env = resolve(&["--serve-web"], &env).unwrap();
         assert_eq!(by_env.local.unwrap().web_dir, env_dir.path());
-        let by_flag =
-            resolve(&["--serve-web", "--web-dir", flag_dir.path().to_str().unwrap()], &env).unwrap();
+        let by_flag = resolve(
+            &[
+                "--serve-web",
+                "--web-dir",
+                flag_dir.path().to_str().unwrap(),
+            ],
+            &env,
+        )
+        .unwrap();
         assert_eq!(by_flag.local.unwrap().web_dir, flag_dir.path());
         // Neither: the default is the one looked at (and missing here).
         let error = resolve(&["--serve-web"], &[]).unwrap_err();
-        assert!(error.to_string().contains("/default/share/micold/web"), "{error}");
+        assert!(
+            error.to_string().contains("/default/share/micold/web"),
+            "{error}"
+        );
     }
 
     #[test]
     fn local_mode_allows_its_own_origin_without_allow_origin() {
         let config = serve_web(&["--api-addr", "127.0.0.1:9000"], &[]).unwrap();
-        assert!(config.allow_origins.allows(Some("http://127.0.0.1:9000"), true));
-        assert!(!config.allow_origins.allows(Some("http://127.0.0.1:9001"), true));
-        assert!(!config.allow_origins.allows(Some("http://localhost:9000"), true));
+        assert!(config
+            .allow_origins
+            .allows(Some("http://127.0.0.1:9000"), true));
+        assert!(!config
+            .allow_origins
+            .allows(Some("http://127.0.0.1:9001"), true));
+        assert!(!config
+            .allow_origins
+            .allows(Some("http://localhost:9000"), true));
         let extra = serve_web(&["--allow-origin", "http://127.0.0.1:5173"], &[]).unwrap();
-        assert!(extra.allow_origins.allows(Some("http://127.0.0.1:5173"), true));
-        assert!(extra.allow_origins.allows(Some("http://127.0.0.1:8737"), true));
+        assert!(extra
+            .allow_origins
+            .allows(Some("http://127.0.0.1:5173"), true));
+        assert!(extra
+            .allow_origins
+            .allows(Some("http://127.0.0.1:8737"), true));
     }
 
     #[test]
