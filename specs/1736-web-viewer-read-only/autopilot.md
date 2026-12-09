@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1736
 - **Worktree branch**: feat/1736_triage-web-live-transcript
 - **Started**: 2026-12-08
-- **Phase**: plan (done)
-- **Next step**: tasks unit
+- **Phase**: tasks (in progress)
+- **Next step**: speckit-analyze, tasks review, checklists, design PR
 
 ## Pull requests
 
@@ -23,7 +23,12 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T018 | full | … | #… | pending / in-progress / in-review / ci / merged |
+| M1 | T001–T013 | full | Server refuses viewer writes, pushes auth_ok/role_changed | - | pending |
+| M2 | T014–T021 | full | Viewer's session view read only, role change live | - | pending |
+| M3 | T022–T027 | light | No app-wide changing entry point for a viewer | - | pending |
+| M4 | T028–T029 | light | viewer.spec.ts on the e2e stack | - | pending |
+
+US1 (14 tasks) split along its scenarios: M2 session view (scenarios 1-5), M3 remaining FR-004 entry points. T030 (quickstart results, no code) left to the close unit. M4 is test-only: `docs-not-needed`.
 
 ## Decisions
 
