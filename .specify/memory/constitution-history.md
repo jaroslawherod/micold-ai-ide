@@ -351,3 +351,18 @@ Follow-up TODOs:
   - Non-artifact: choose and add the OSI-approved LICENSE file required by the
      Distribution constraint and Governance section.
 ```
+
+## 3.0.0 (2026-12-09)
+
+Version change: 2.0.0 -> 3.0.0 (MAJOR: Principle I exception removed).
+
+- Removed: Principle I "GUI/process-spawn wiring" exception. It named the iced
+  `micold-client` (`src/main.rs`, `src/ui/`, `src/showcase/`), deleted in PR #2048;
+  the React Native client is testable with jest and Playwright, so no exception is needed.
+- Added: Principle I e2e requirement for every fix and milestone (owner, 2026-12-06).
+- Changed: Principle II restart persistence now names the stateless daemon and
+  orchestrator-owned state (#2130).
+- Added: Principle V i18n requirement (owner, 2026-11-16; eslint-plugin-i18next).
+- Added: Dependencies "latest stable" rule (owner, 2026-11-17).
+- Added: Diff-coverage gate (80% blocking, mutants advisory; #1931).
+- Added: Spec-driven workflow gate (spec-kit, /speckit-autopilot, PR title format).

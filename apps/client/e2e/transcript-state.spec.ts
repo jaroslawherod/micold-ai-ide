@@ -129,3 +129,16 @@ test("the pill reads Needs your answer during a held permission prompt", async (
   await send(page, "permission please");
   await expect(page.getByTestId("status-pill")).toContainText("Needs your answer");
 });
+
+// 2296 M2 follow-up: the Disconnected and Ended pills, which the mock reaches through its connection and end hooks.
+test("the pill reads Disconnected while the connection is down and Ended once the transcript ends", async ({ page }) => {
+  await openSeeded(page, "seedToolRun");
+  const pill = page.getByTestId("transcript-header").getByTestId("status-pill");
+  await expect(pill).toContainText("Running");
+  await page.evaluate(() => (globalThis as unknown as { __micoldMock: { dropConnection(): void } }).__micoldMock.dropConnection());
+  await expect(pill).toContainText("Disconnected");
+  await page.evaluate(() => (globalThis as unknown as { __micoldMock: { restoreConnection(): void } }).__micoldMock.restoreConnection());
+  await expect(pill).toContainText("Running");
+  await page.evaluate(() => (globalThis as unknown as { __micoldMock: { endTranscript(s: string): void } }).__micoldMock.endTranscript("d1-p1-l1-s1"));
+  await expect(pill).toContainText("Ended");
+});

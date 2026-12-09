@@ -34,12 +34,12 @@ All paths are under `apps/client/` unless they start with `docs/`. Tests come fi
 
 ## Phase 3: M3 Composer (US4)
 
-- [ ] T023 [P] [US4] jest `src/components/SplitSendButton.test.tsx`: arrow always, chevron and menu only when `options.length > 1`, busy and disabled states (FR-005, FR-010)
-- [ ] T024 [US4] e2e `e2e/composer.spec.ts` and `e2e/composer-enter.spec.ts` kept as the "+" menu regression check (Enter, Alt+Enter, command list, pictures, drop, large editor, refusals, failures all unchanged); add: "+" menu holds attach, slash commands, mode, effort, expand; no send chevron today
-- [ ] T025 [P] [US4] `src/components/SplitSendButton.tsx`
-- [ ] T026 [US4] `src/features/transcript/Composer.tsx`: "+" menu via `OverflowMenu`, pill input with in-pill `IconAction`s, split send; mode and effort move into the menu; keep `composer-scroll`, `effort-chip` testIDs (FR-011)
-- [ ] T027 [P] [US4] catalog keys `composer.menu`, `composer.send`, `composer.sendOptions` in `en.json`, `pl.json`
-- [ ] T028 [US4] `e2e/pseudo.spec.ts`, `e2e/rtl.spec.ts`, `e2e/phone.spec.ts`: composer fits, mirrors and does not overflow at phone width with a long Polish string; refresh `e2e/screenshots.spec.ts`; `docs/user-guide/web-client.md`: composer
+- [x] T023 [P] [US4] jest `src/components/SplitSendButton.test.tsx`: arrow always, chevron and menu only when `options.length > 1`, busy and disabled states (FR-005, FR-010)
+- [x] T024 [US4] e2e `e2e/composer.spec.ts` and `e2e/composer-enter.spec.ts` kept as the "+" menu regression check (Enter, Alt+Enter, command list, pictures, drop, large editor, refusals, failures all unchanged); add: "+" menu holds attach, slash commands, mode, effort, expand; no send chevron today
+- [x] T025 [P] [US4] `src/components/SplitSendButton.tsx`
+- [x] T026 [US4] `src/features/transcript/Composer.tsx`: "+" menu via `OverflowMenu`, pill input with in-pill `IconAction`s, split send; mode and effort move into the menu; keep `composer-scroll`, `effort-chip` testIDs (FR-011)
+- [x] T027 [P] [US4] catalog keys `composer.menu`, `composer.send`, `composer.sendOptions` in `en.json`, `pl.json`
+- [x] T028 [US4] `e2e/pseudo.spec.ts`, `e2e/rtl.spec.ts`, `e2e/phone.spec.ts`: composer fits, mirrors and does not overflow at phone width with a long Polish string; refresh `e2e/screenshots.spec.ts`; `docs/user-guide/web-client.md`: composer
 
 ## Phase 4: M4 Subagents, prompts, docs (US5)
 
