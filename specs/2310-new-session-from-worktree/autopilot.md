@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-bn8a5w
 - **Started**: 2026-12-09
 - **Phase**: plan
-- **Next step**: plan review round 1 (Opus) then tasks unit
+- **Next step**: plan review round 2 (Sonnet) then tasks unit
 
 ## Pull requests
 
@@ -38,7 +38,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Spec 2310 | 1 | spec | 522ca734f5028e7e12e4d3509dd9d148a36f45a3 | 1a8265f122f5d8273afc9894be8a13932a0d0c85:9638fc15af94a73bab23afc6cceac19383f69866 | CHANGES: F1-F5 fixed |
 | Spec 2310 | 2 | spec | 522ca734f5028e7e12e4d3509dd9d148a36f45a3 | a9742f4ff41e4b89f68b96a54d16048c3285d5b5:522ca734f5028e7e12e4d3509dd9d148a36f45a3 | CHANGES: F1 fixed, F2-F4 fixed |
 | Spec 2310 | 3 | spec | 19bfee51d56475b1f74ebc5491020063be27abe1 | 0d5ffc58a94cbd4c7fcc1ae90e4969bc6ccb3047:14f163cad59617d89fd065c15bc96f2d224800e5 | CLEAN (3 minor wording fixes applied) |
-| Plan 2310 | 1 | plan | 3d744d8854cc96081dcb2f2f67e1f791c5933a46 | 83963d517ed47ef627fbc54cf2c450cb413d9d84:3d744d8854cc96081dcb2f2f67e1f791c5933a46 | pending (Opus, prompt /tmp/scratch-2310/plan-review-r1-prompt.md) |
+| Plan 2310 | 1 | plan | 3d744d8854cc96081dcb2f2f67e1f791c5933a46 | 83963d517ed47ef627fbc54cf2c450cb413d9d84:3d744d8854cc96081dcb2f2f67e1f791c5933a46 | CHANGES: F1-F5 fixed (F1 New session first in row; F2 settings.tsx host) |
 ## Declined review findings
 
 | Milestone | Review | Finding | Why declined |

@@ -56,9 +56,9 @@ components.
 | II. Multi-Session Support | PASS | The dialog creates nothing until Start; a start creates exactly one session in the fixed worktree; dialog state is per dialog instance (FR-016, Edge Cases). |
 | III. Worktree Integration | PASS | The feature makes the worktree the unit of choice; "+ New worktree…" reuses the app-owned flow; project root stays the sanctioned Default. |
 | IV. Local-First Storage | PASS | No storage, no network beyond the existing orchestrator calls (`listProviders`, `getSettings`, `createSession`). |
-| V. TS + RN client, Rust core | PASS | UI only, through the generated protocol types; invalid states made unrepresentable with a `Step` union and a `PickerRow` union (data-model.md). |
+| V. TS + RN client, Rust core | PASS | UI only, through the generated protocol types; invalid states made unrepresentable with a `Step` union and a `PickerEntry` union (data-model.md). |
 | VI. Linux daemons, web reach | PASS | The segmented row and dropdown are keyboard and touch operable; chromium/firefox/webkit run the new mock specs; phone viewport case included. |
-| VII. Documentation | PASS | `docs/user-guide/web-client.md` Start section (lines about 292-300, 405-412) rewritten in the same milestone as the behaviour. |
+| VII. Documentation | PASS | `docs/user-guide/web-client.md` Start section (lines about 292-300, 405-412) and the tutorial step at line 134 rewritten in the same milestone as the behaviour. |
 | VIII. Reusable UI foundation | PASS | `SegmentedChoice` and `SelectField` are shared components with typed props objects; the row action reuses `IconAction`; rows reuse `Choice` styling tokens. |
 
 Complexity Tracking: none.
@@ -111,13 +111,13 @@ when it arrives (existing `pending` logic, kept).
 | FR | Where |
 |---|---|
 | FR-001 | `LocationRow.tsx` `WorktreeRowContent` shows `location-new-session` when `onNewSession`; `Sidebar.tsx` passes it iff `liveOf(row.key)` and `isUsable(location)` (`worktreeChoices.ts`); root Default rows are the same row kind |
-| FR-002 | `IconAction` label `session.new.rowAction` `{name}`; `tabbable={false}` so TreeView's Shift+F10 / ContextMenu handler (`TreeView.tsx` ~209) reaches it as it does Changes; Enter/Space via the pressable |
+| FR-002 | `IconAction` label `session.new.rowAction` `{name}`, rendered before `location-changes` so it is the row's first action; `tabbable={false}`, and TreeView's Shift+F10 / ContextMenu handler (`TreeView.tsx:210`) focuses only the first action, so first position makes it reachable (research.md R1); Enter/Space via the pressable |
 | FR-003, FR-004 | `NewSessionDialog` initial `Step`: `locationId ? details : picker` |
 | FR-005 | `worktreeChoices.filterChoices` (case-insensitive over project, worktree title, branch); `Searchbar` in Picker |
 | FR-006 | `worktreeChoices.pickerModel` (recent, preselection fallback chain, groups, no repeat) |
 | FR-007 | `PickerRow` shows `locationTitle`, branch, session count, status; `selectable=false` for unusable |
-| FR-008 | `pickerModel` keeps `pinned` row; `moveSelection` skips it; Next disabled, message `session.new.locationGone` |
-| FR-009 | `NewSessionPicker` link `session.new.newWorktree`; the dialog closes and calls new optional prop `onNewWorktree(project)`; the host that renders the dialog (`app/(app)/index.tsx`, `Sidebar`) opens `NewWorktreeDialog`; link hidden when no project is selected or only (research.md R6) |
+| FR-008 | `pickerModel` keeps the `pinned` entry; `moveSelection` skips it; Next disabled, message `session.new.locationGone` |
+| FR-009 | `NewSessionPicker` link `session.new.newWorktree`; the dialog closes and calls new optional prop `onNewWorktree(project)`; the hosts that render the dialog (`app/(app)/index.tsx`, `app/(app)/settings.tsx`, `Sidebar`) open `NewWorktreeDialog`; link hidden when `onNewWorktree` is absent or no project is selected or only (research.md R6) |
 | FR-010 | `moveSelection` (Down/Up over visible, selectable, display order, Recent first), Enter/Next set `Step` |
 | FR-011 | `NewSessionDetails` header (`session.new.header`), Change `Pressable` sets `Step` to picker with `picked` kept |
 | FR-012 | `SegmentedChoice` with providers then Terminal; default kind and `kindKnown` logic moved unchanged from today's dialog |
@@ -147,12 +147,12 @@ stack (real daemon), quickstart visual pass. No core/Rust tests: no Rust changes
   settings answered; Cancel/Change/close disabled while busy; Bypass confirm accepted and declined;
   daemon offline on Details (unavailable, Start disabled) and on Picker (pinned, Next disabled).
 - `tests/session/NewSessionPicker.test.tsx` (M2): search, groups, recent, rows, arrows, Enter,
-  Enter ignored when pinned, "+ New worktree…" calls `onNewWorktree`, no live daemon message.
+  Enter ignored when pinned, "+ New worktree…" calls `onNewWorktree` and is hidden when the prop is absent, no live daemon message.
 - `tests/components/SegmentedChoice.test.tsx`, `SelectField.test.tsx`: selection, arrow keys,
   disabled, menu open/close, Escape through `dialogStack`, hint, RTL-safe.
 - `tests/sidebar/Sidebar.test.tsx`, `components.test.tsx`: `location-new-session` present on live
   usable and locked rows and the Default row; absent on stale daemon, offline daemon, missing,
-  prunable; press opens the dialog on Details for that row; Shift+F10 reaches it.
+  prunable; press opens the dialog on Details for that row; on a row with both actions, Shift+F10 then Enter lands on New session (it renders before Changes).
 - Updated for the extra Next press: `promptPrefill.test.tsx`, `projects.test.tsx`, `issues.test.tsx`,
   `AppShell.test.tsx`, `dialogsEscape.test.tsx`; `tests/i18n` parity already checks `en`/`pl`.
 
@@ -167,12 +167,12 @@ stack (real daemon), quickstart visual pass. No core/Rust tests: no Rust changes
 - M2 `e2e/new-session-picker.spec.ts` (new): "start from the picker": open drawer New session, type a
   branch fragment, ArrowDown, Enter, Next lands on Details of that worktree, Start; fails on main
   (no Next, flat list, no arrow handling). Also: Recent first and preselected, offline daemon's
-  worktree hidden, pinned row on `pushChange` remove, "+ New worktree…" opens the new-worktree dialog.
+  worktree hidden, pinned row on `pushChange` remove, "+ New worktree…" opens the new-worktree dialog, from `index.tsx` and from Settings, then lands on Details.
 - Existing specs updated in M1 for the Next press (a shared helper `startNewSession(page)` in
   `e2e/helpers.ts`: from the picker, press Next, then Start): `transcript-state`, `background-subagent`
   (uses Start), `drawer`, `pseudo`, `phone`, `worktree-session` (modal drawer pick asserts the
   Recent/preselected row instead of `radio ... ◉`), `shortcuts`, `md3`, `dialogs` (open via the
-  drawer; keep the `new-session-dialog` testID), `terminal`. TestIDs kept: `new-session-dialog`,
+  drawer; keep the `new-session-dialog` testID; M2 also updates its location search, "No location matches." and checked-listed-first cases, lines 79-93, for the grouped picker), `terminal`. TestIDs kept: `new-session-dialog`,
   `new-session-start`, `new-session-cancel`, `new-session-first-prompt`, `new-session-mode`,
   `new-session-location-search`; new: `new-session-next`, `new-session-change`,
   `new-session-agent`, `new-session-mode-select`, `new-session-new-worktree`, `location-new-session`.
@@ -192,7 +192,7 @@ hovered, via `screenshots.spec.ts` entries (chromium only).
 | M | Scope | Stories | Deliverable |
 |---|---|---|---|
 | M1 | Details step, `SegmentedChoice`, `SelectField`, row action in `LocationRow`/`Sidebar`, two-step dialog shell with today's flat list kept as the Picker step (plus Next), `worktreeChoices` live/usable part, catalogs, existing specs updated, docs for the row action and Details, mock spec `new-session-row` | US1, US2 | PR, mergeable alone: the row works and the dialog fits |
-| M2 | Redesigned Picker: Recent, groups, `PickerRow`, search, pinning, unusable rows, keyboard, "+ New worktree…", mock spec `new-session-picker`, screenshots, docs | US3 | PR |
+| M2 | Redesigned Picker: Recent, groups, `PickerRow`, search, pinning, unusable rows, keyboard, "+ New worktree…" (hosted in `index.tsx` and `settings.tsx`), mock spec `new-session-picker`, screenshots, docs | US3 | PR |
 
 Two milestones: M1 is shippable because the old list in the Picker step still satisfies FR-004; M2
 swaps its content only.
