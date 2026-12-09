@@ -39,7 +39,7 @@ Presentation-only redesign of the structured transcript (`apps/client/src/featur
 | V. TS + RN client, Rust core | PASS. Client only, through the existing `useApi` orchestrator API; no ad hoc wire types. |
 | VI. Linux daemons, web reach | PASS. Layout via flex and tokens only; e2e runs in all three browsers; no browser-specific code. |
 | VII. Documentation | PASS. `docs/user-guide/web-client.md` gets the new transcript, header and composer; CHANGELOG by release-please. |
-| VIII. Reusable UI | PASS. New `ToolCard`, `StatusPill`, `SplitSendButton` and `RunHeader` are shared components with typed props; `IconAction`, `FoldToggle`, `Tooltip`, `OverflowMenu` are reused, not forked. |
+| VIII. Reusable UI | PASS. New `ToolCard`, `StatusPill`, `SplitSendButton` and `AvatarMark` are shared components (the header is `TranscriptHeader`, a feature view) with typed props; `IconAction`, `FoldToggle`, `Tooltip`, `OverflowMenu` are reused, not forked. |
 
 No violations; Complexity Tracking is empty.
 
@@ -108,7 +108,7 @@ docs/user-guide/web-client.md
 | Layer | Requirements |
 |---|---|
 | jest, pure logic | FR-001 grouping, FR-002/003 pairing and orphans, FR-004 status derivation and counts |
-| jest, component | FR-009/010 names and states, FR-008 catalog parity (existing catalog test), FR-005 chevron hidden with one option |
-| Playwright mock build, 3 browsers | FR-001..007 behaviour, FR-011 testIDs, FR-013, SC-001, SC-003 (`long-transcript`), SC-005 |
+| jest, component | FR-009/010 names and states; no hex/rgb literal in `ToolCard`, `StatusPill`, `SplitSendButton`, `AvatarMark`, `TranscriptHeader` (source-scan jest test), FR-008 catalog parity (existing catalog test), FR-005 chevron hidden with one option |
+| Playwright mock build, 3 browsers | FR-001..007 behaviour; `composer` and `composer-enter` specs are the "+" menu regression check (Enter, Alt+Enter, commands, pictures, drop, refusals), FR-011 testIDs, FR-013, SC-001, SC-003 (`long-transcript`), SC-005 |
 | pseudo and rtl e2e | FR-008, SC-006, long Polish string edge case |
 | quickstart visual pass | SC-002, SC-004, themes, phone width |

@@ -7,8 +7,8 @@
 - **Issue**: #2296
 - **Worktree branch**: claude/project-thread-v88w7g
 - **Started**: 2026-12-09
-- **Phase**: plan
-- **Next step**: plan review (fresh opus reviewer, rubrics/plan.md), then tasks unit
+- **Phase**: tasks
+- **Next step**: design PR review/merge, then M1
 
 ## Pull requests
 
@@ -19,6 +19,10 @@
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
+| M1 | T001–T012 | full | conversation view + tool cards | - | pending |
+| M2 | T013–T022 | full | run header, status pill, Raw events | - | pending |
+| M3 | T023–T028 | full | pill composer, + menu, split send | - | pending |
+| M4 | T029–T033 | light | subagent lines, attention prompts, docs | - | pending |
 
 ## Decisions
 
@@ -30,7 +34,8 @@
 | Review | Round | Scope | Head | Snapshot | Verdict |
 |---|---|---|---|---|---|
 | Spec review | 1 | spec.md (rev 2: composer, A6/A7) | - | 23d84c208c2b6c8e2efa353fef5d781eccf373f1:e7db61f77c1194c0ed331536ac26c46582583d17 | CHANGES (F1-F4: checklist tick, send options named, FR-005 wording, assumptions ordered); fixed, prose only |
-| Plan review | 1 | plan.md, research.md, data-model.md, contracts/client-ui.md | - | - | NOT RUN: unit has no Agent tool; orchestrator dispatches (opus, rubrics/plan.md) |
+| Plan review | 1 | plan.md, research.md, data-model.md, contracts/client-ui.md | - | - | PASS (fresh opus, run by orchestrator); advisories applied: FR-005 wording, quickstart colours note, no-hex jest scan, RunHeader renamed TranscriptHeader, composer e2e named as "+" regression; prose only |
+| Tasks review | 1 | tasks.md | - | - | NOT RUN: tasks unit has no Agent tool; orchestrator to dispatch (opus, rubrics/tasks.md) |
 
 ## Declined review findings
 
