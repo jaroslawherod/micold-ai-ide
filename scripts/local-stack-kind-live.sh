@@ -59,7 +59,7 @@ psql() { kubectl --context "$CTX" -n micold exec micold-postgres-0 -- psql -U mi
 # Postgres and both listed online by the client API's list_daemons (#2317 FR-001, FR-005).
 both_daemons() {
   local t=$SECONDS
-  until [ "$(psql "SELECT name FROM daemons WHERE name IN ('local-0', 'local-1') ORDER BY name" 2>/dev/null | tr '\n' ' ')" = "local-0 local-1 " ]; do
+  until [ "$(psql "SELECT DISTINCT name FROM daemons WHERE name IN ('local-0', 'local-1') ORDER BY name" 2>/dev/null | tr '\n' ' ')" = "local-0 local-1 " ]; do
     [ $((SECONDS - t)) -lt 120 ] || { say "local-0 and local-1 were not both registered in 120 s (registered: $(psql "SELECT name FROM daemons" | tr '\n' ' '))"; exit 1; }
     sleep 2
   done
@@ -135,6 +135,7 @@ fwd_api=$!
 kubectl --context "$CTX" -n micold port-forward service/micold-web 18731:8731 >/dev/null 2>&1 &
 fwd_web=$!
 MICOLD_LOCAL_API_PORT=18730 MICOLD_LOCAL_WEB_PORT=18731 probe "after restart"
+MICOLD_LOCAL_API_PORT=18730 both_daemons
 kill "$fwd_api" "$fwd_web" 2>/dev/null || true
 
 up
@@ -143,6 +144,7 @@ grep -q "reusing cluster micold-local" "$LOG" || { say "the rerun did not reuse 
 [ $((up_s * 100)) -le $((fresh_s * 70)) ] || { say "SC-003: reuse up took $up_s s, more than 70 percent of the fresh $fresh_s s"; exit 1; }
 say "SC-003: reuse up $up_s s, fresh up $fresh_s s"
 probe reuse
+both_daemons
 [ "$(psql "SELECT v FROM local_stack_marker")" = kept ] || { say "the marker row did not survive stop and rerun"; exit 1; }
 [ "$(psql "SELECT count(*) FROM daemons")" -ge "$daemons_before" ] || { say "registered daemons were lost by the rerun"; exit 1; }
 # Postgres and the daemons write their state there, each daemon in its own directory (#2317 FR-004). The orchestrator keeps its state in Postgres
@@ -163,6 +165,7 @@ down
 up
 grep -q "is stopped; starting it" "$LOG" || { say "the rerun did not start the stopped node"; exit 1; }
 probe restarted
+both_daemons
 [ "$(psql "SELECT v FROM local_stack_marker")" = kept ] || { say "the marker row did not survive a node restart"; exit 1; }
 say "state survived a stopped node"
 down
@@ -174,6 +177,7 @@ kind get clusters | grep -qx micold-local && { say "kind delete cluster left the
 up
 grep -q "reusing cluster" "$LOG" && { say "the rerun reused a deleted cluster"; exit 1; }
 probe recreated
+both_daemons
 [ "$(psql "SELECT v FROM local_stack_marker")" = kept ] || { say "the marker row did not survive cluster recreation"; exit 1; }
 [ "$(psql "SELECT count(*) FROM daemons")" -ge "$daemons_before" ] || { say "registered daemons were lost by recreation"; exit 1; }
 say "state survived cluster recreation"
