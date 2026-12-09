@@ -225,13 +225,23 @@ fn assert_back(cluster: &Cluster, project: &str, tasks: usize, what: &str) {
         recovered["permission_mode"], "auto",
         "after {what}: {recovered}"
     );
+    let prefix = format!("{project}#");
+    let all = sessions(&api);
+    let mine: Vec<&Value> = all
+        .iter()
+        .filter(|s| {
+            s["location_id"]
+                .as_str()
+                .is_some_and(|l| l.starts_with(&prefix))
+        })
+        .collect();
     assert!(
-        sessions(&api)
-            .iter()
-            .filter(|s| s["project"] == json!(project))
-            .all(|s| s["kind"] != "terminal"),
-        "a terminal session after {what}: {:?}",
-        sessions(&api)
+        !mine.is_empty(),
+        "no session of {project} after {what}: {all:?}"
+    );
+    assert!(
+        mine.iter().all(|s| s["kind"] != "terminal"),
+        "a terminal session after {what}: {mine:?}"
     );
     // US1 AS1: its earlier messages are shown.
     let session = recovered_id(&api);
