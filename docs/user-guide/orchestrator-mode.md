@@ -370,6 +370,15 @@ gets its placed projects back and keeps its placements.
   own. A field that is empty, or an email that is not like `name@example.org`, is refused with a
   message under that field and nothing is saved.
 
+- **Default prompt**: under each project, the text a new session there starts from. It **replaces**
+  the daemon's default first prompt for that project (it is not appended to it); a project without
+  one uses the daemon's, as before. It takes the same placeholders (`{issue}`, `{issue_title}`,
+  `{issue_body}`, `{branch}`, `{type}`, `{name}`; `{{` and `}}` for literal braces) and is at most
+  8000 characters, shown as a count beside the box. A text with an unknown placeholder or a lone
+  brace, or over the limit, is refused with the reason and nothing is saved. *Clear default prompt*
+  removes it. It is stored in the registry, so it survives a restart of the orchestrator, and saving
+  it needs the Owner role.
+
 - **Environment variables**: under each project, the names of the daemon's variables that its
   sessions and setup scripts also get, besides `PATH`, `HOME`, `LANG` and the other basics. Type a
   name under *Variable name* and press *Add variable*; *Remove* drops one. A name is trimmed and may

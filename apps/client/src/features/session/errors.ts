@@ -97,6 +97,8 @@ const REFUSALS: Readonly<Record<string, MessageId>> = {
   // A default prompt template that does not parse (feature 1161 FR-005, contracts/settings-ws.md).
   unknown_placeholder: "refusal.unknownPlaceholder",
   unbalanced_brace: "refusal.unbalancedBrace",
+  // A project's default prompt over its limit (#2277 FR-018).
+  too_long: "refusal.promptTooLong",
   // The start script (#2061 M6a3b, contracts/settings-ws.md).
   not_editable: "refusal.notEditable",
   invalid_startup: "refusal.invalidStartup",

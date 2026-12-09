@@ -101,6 +101,18 @@ const MOCK_RESERVED_ENV = /^(PATH|HOME|TERM|GH_TOKEN|GITHUB_TOKEN|GIT_ASKPASS|GI
 /** How long a reconnected mock daemon stays offline. */
 const MOCK_RECONNECT_MS = 300;
 
+/** The longest default prompt a project may hold (`MAX_PROJECT_PROMPT_CHARS`, #2277). */
+const MOCK_PROMPT_MAX = 8000;
+
+/** A project's default prompt as the orchestrator stores it (#2277, FR-016, FR-018): the daemon-wide default's rules plus the length; null or empty clears it. */
+function mockProjectPrompt(text: string | null): string | null {
+  if (text === null || text === "") return null;
+  const parsed = parsePromptTemplate(text);
+  if (!parsed.ok) throw new ApiError("refused", parsed.problem.kind === "unknown" ? "unknown_placeholder" : "unbalanced_brace");
+  if ([...text].length > MOCK_PROMPT_MAX) throw new ApiError("refused", "too_long");
+  return text;
+}
+
 /** A daemon's defaults: the project switches on but Jira and terminal history. */
 const DEFAULT_SETTINGS: DaemonSettings = { pullRequests: true, githubIssues: true, jira: false, worktreeGuard: true, notifications: true, saveTerminalHistory: false, defaultProvider: "claude_code", envIncludeEnabled: true, envIncludeScriptPath: "/home/user/.bashrc", envIncludeTimeoutSecs: 10, defaultPromptTemplate: "" };
 
@@ -195,14 +207,14 @@ export function createMockApi(): { api: Api; control: MockControl } {
   };
   // The orchestrator's project registry (#2126 M4): one project to map, with no daemon involved.
   let registry: RegistryProjectEntry[] = [
-    { identity: "remote:github.com/acme-org/app", name: "app", repositoryUrl: null, defaultBranch: null, gitIdentity: null, token: null, tokenChoice: "none", envAllowlist: [], jira: null, placements: [] },
+    { identity: "remote:github.com/acme-org/app", name: "app", repositoryUrl: null, defaultBranch: null, gitIdentity: null, token: null, tokenChoice: "none", envAllowlist: [], jira: null, defaultPrompt: null, defaultPromptMax: MOCK_PROMPT_MAX, placements: [] },
   ];
   // #2277: the registry follows the sidebar. Each project the mock adds is placed in it; a forget
   // drops the placement, and the entry when nothing else is stored for it (data-model.md).
   const placedAt = new Map<string, { identity: string; daemon: string; path: string }>();
   const registryEntry = (identity: string): RegistryProjectEntry => {
     const name = identity.split(/[/:]/).filter((s) => s !== "").pop() ?? identity;
-    return { identity, name, repositoryUrl: null, defaultBranch: null, gitIdentity: null, token: null, tokenChoice: "none", envAllowlist: [], jira: null, placements: [] };
+    return { identity, name, repositoryUrl: null, defaultBranch: null, gitIdentity: null, token: null, tokenChoice: "none", envAllowlist: [], jira: null, defaultPrompt: null, defaultPromptMax: MOCK_PROMPT_MAX, placements: [] };
   };
   const ensurePlaced = (project: string, identity: string, daemon: string, path: string) => {
     placedAt.set(project, { identity, daemon, path });
@@ -216,7 +228,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
     }
   };
   const storesNothing = (p: RegistryProjectEntry) =>
-    !p.repositoryUrl && !p.defaultBranch && !p.gitIdentity && p.token === null && p.envAllowlist.length === 0 && !p.jira && !upstreamStore.some((u) => u.mappedProjects.includes(p.identity));
+    !p.repositoryUrl && !p.defaultBranch && !p.gitIdentity && p.token === null && p.envAllowlist.length === 0 && !p.jira && p.defaultPrompt === null && !upstreamStore.some((u) => u.mappedProjects.includes(p.identity));
   const dropPlaced = (project: string) => {
     const at = placedAt.get(project);
     if (!at) return;
@@ -838,10 +850,12 @@ export function createMockApi(): { api: Api; control: MockControl } {
       async getPlanUsage(daemon) {
         return planUsage.get(daemon) ?? null;
       },
-      async renderPromptTemplate(daemon, _project, _location, issueTitle, issueBody) {
+      async renderPromptTemplate(daemon, project, _location, issueTitle, issueBody) {
+        // The project's own default prompt replaces the daemon-wide one (#2277, FR-017).
+        const own = registry.find((p) => p.identity === placedAt.get(project)?.identity)?.defaultPrompt;
         // As `PromptTemplate::parse`: an unknown placeholder or a stray brace renders nothing. The mock
         // names no worktree facts: only `{issue_title}` and `{issue_body}` have a value; `{{`/`}}` are braces.
-        const parsed = parsePromptTemplate(settingsOf(daemon).defaultPromptTemplate);
+        const parsed = parsePromptTemplate(own ?? settingsOf(daemon).defaultPromptTemplate);
         if (!parsed.ok) return null;
         const text = parsed.segments
           .map((s) => (typeof s === "string" ? s : s.placeholder === "issue_title" ? (issueTitle ?? "") : s.placeholder === "issue_body" ? (issueBody ?? "") : ""))
@@ -1012,7 +1026,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
         let entry = registry.find((p) => p.identity === identity);
         if (!entry) {
           const name = identity.split(/[/:]/).filter((s) => s !== "").pop() ?? identity;
-          entry = { identity, name, repositoryUrl: null, defaultBranch: null, gitIdentity: null, token: null, tokenChoice: "none", envAllowlist: [], jira: null, placements: [] };
+          entry = { identity, name, repositoryUrl: null, defaultBranch: null, gitIdentity: null, token: null, tokenChoice: "none", envAllowlist: [], jira: null, defaultPrompt: null, defaultPromptMax: MOCK_PROMPT_MAX, placements: [] };
           registry = [...registry, entry].sort((a, b) => a.identity.localeCompare(b.identity));
         }
         if (patch.token !== undefined) {
@@ -1027,6 +1041,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
         if (patch.gitIdentity !== undefined) entry.gitIdentity = patch.gitIdentity;
         if (patch.envAllowlist !== undefined) entry.envAllowlist = mockEnvNames(patch.envAllowlist);
         if (patch.jira !== undefined) entry.jira = mockJira(patch.jira);
+        if (patch.defaultPrompt !== undefined) entry.defaultPrompt = mockProjectPrompt(patch.defaultPrompt);
         if (patch.placements !== undefined) {
           entry.placements = [...patch.placements].sort((a, b) => a.daemon.localeCompare(b.daemon) || a.path.localeCompare(b.path));
         }

@@ -11,6 +11,7 @@ use micold_core::project_identity::ProjectIdentity;
 use micold_core::project_registry::{
     choose_project_token, GitIdentity, Placement, ProjectEntry, ProjectTokenChoice, TokenCandidate,
 };
+use micold_core::prompt_template::{validate_project_prompt, MAX_PROJECT_PROMPT_CHARS};
 
 use micold_core::work_order::{
     build_clone_order, build_location_order, build_work_order, BuiltOrder, HandedToken,
@@ -171,6 +172,7 @@ impl TokenService {
                 .map(|(name, email)| GitIdentity { name, email });
             entry.env_allowlist = row.env_allowlist;
             entry.jira = row.jira;
+            entry.default_prompt = row.default_prompt;
             mapped = row.token.as_deref().and_then(TokenId::parse);
         }
         let choice =
@@ -288,8 +290,19 @@ impl TokenService {
             ),
             None => None,
         };
+        // #2277 (FR-016, FR-018): the daemon-wide default's rules plus the length; an empty text
+        // clears it. Refused before anything is written.
+        let default_prompt = match &patch.default_prompt {
+            Some(Some(text)) if !text.is_empty() => {
+                validate_project_prompt(text).map_err(TokenFailure::Prompt)?;
+                Some(Some(text.clone()))
+            }
+            Some(_) => Some(None),
+            None => None,
+        };
         let mut fields = Vec::new();
         for (field, set) in [
+            ("default_prompt", default_prompt.is_some()),
             ("env_allowlist", env_allowlist.is_some()),
             ("jira", jira.is_some()),
             ("repository_url", repository_url.is_some()),
@@ -311,6 +324,7 @@ impl TokenService {
             placements,
             env_allowlist,
             jira,
+            default_prompt,
         };
         let outcome = self.projects.update(identity.as_str(), &change)?;
         if let Some(token) = token {
@@ -439,6 +453,8 @@ fn to_wire(row: ProjectRow, tokens: &[TokenCandidate<'_>]) -> Option<RegistryPro
         token: row.token,
         env_allowlist: row.env_allowlist,
         jira: row.jira,
+        default_prompt: row.default_prompt,
+        default_prompt_max: MAX_PROJECT_PROMPT_CHARS as u32,
         token_choice: choice.to_owned(),
         placements: row
             .placements

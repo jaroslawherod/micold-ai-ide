@@ -1,6 +1,6 @@
 //! The orchestrator's project registry rows over the SQL store (#2126 M4, data-model.md, migration
 //! 0004): one row per project identity, its placements, and its token mapping (kept in
-//! `project_tokens`, migration 0002); its Jira settings since #2126 M8 (migration 0011).
+//! `project_tokens`, migration 0002); its Jira settings since #2126 M8 (migration 0011) and its default prompt since #2277 (0012).
 
 use std::sync::Arc;
 
@@ -29,6 +29,8 @@ pub struct ProjectRow {
     pub env_allowlist: Vec<String>,
     /// The Jira settings, once stored.
     pub jira: Option<ProjectJira>,
+    /// The default prompt (#2277, migration 0012); `None`: the daemon-wide one applies.
+    pub default_prompt: Option<String>,
     /// `(daemon, path)` pairs, in daemon then path order.
     pub placements: Vec<(String, String)>,
 }
@@ -51,6 +53,8 @@ pub struct RowChange {
     pub env_allowlist: Option<Vec<String>>,
     /// The Jira settings, replacing the old ones.
     pub jira: Option<ProjectJira>,
+    /// The default prompt; `Some(None)` clears it.
+    pub default_prompt: Option<Option<String>>,
 }
 
 /// What [`SqlProjectStore::update`] did.
@@ -87,7 +91,7 @@ impl SqlProjectStore {
             let pool = self.db.pool();
             let rows = sqlx::query(
                 "SELECT r.identity, r.name, r.repository_url, r.default_branch, \
-                 r.git_author_name, r.git_author_email, r.env_allowlist, r.jira_settings, m.token_id \
+                 r.git_author_name, r.git_author_email, r.env_allowlist, r.jira_settings, r.default_prompt, m.token_id \
                  FROM project_registry r \
                  LEFT JOIN project_tokens m \
                  ON m.tenant_id = r.tenant_id AND m.project_identity = r.identity \
@@ -124,6 +128,9 @@ impl SqlProjectStore {
                     token: row.try_get("token_id")?,
                     env_allowlist: allowlist_of(&identity, &row.try_get::<String, _>("env_allowlist")?),
                     jira: jira_of(&identity, row.try_get("jira_settings")?),
+                    default_prompt: row
+                        .try_get::<Option<String>, _>("default_prompt")?
+                        .filter(|text| !text.is_empty()),
                     placements: placed,
                     identity,
                 });
@@ -238,6 +245,17 @@ impl SqlProjectStore {
                 .execute(&mut *tx)
                 .await?;
             }
+            if let Some(prompt) = &change.default_prompt {
+                sqlx::query(
+                    "UPDATE project_registry SET default_prompt = $1 \
+                     WHERE tenant_id = $2 AND identity = $3",
+                )
+                .bind(prompt.clone())
+                .bind(tenant.clone())
+                .bind(identity.clone())
+                .execute(&mut *tx)
+                .await?;
+            }
             if let Some(placements) = &change.placements {
                 sqlx::query(
                     "DELETE FROM project_placements WHERE tenant_id = $1 AND identity = $2",
@@ -289,10 +307,11 @@ pub enum RowDelete {
 }
 
 /// The rows that hold nothing but their identity (data-model.md, *Entry is "empty"*): no token or
-/// upstream mapping, repository URL, default branch, git author, Jira settings or allowlist.
+/// upstream mapping, repository URL, default branch, git author, Jira settings, default prompt or allowlist.
 const EMPTY: &str = "(r.repository_url IS NULL OR r.repository_url = '') \
      AND (r.default_branch IS NULL OR r.default_branch = '') \
      AND r.git_author_name IS NULL AND r.jira_settings IS NULL \
+     AND (r.default_prompt IS NULL OR r.default_prompt = '') \
      AND (r.env_allowlist = '[]' OR r.env_allowlist = '') \
      AND NOT EXISTS (SELECT 1 FROM project_tokens t \
        WHERE t.tenant_id = r.tenant_id AND t.project_identity = r.identity) \

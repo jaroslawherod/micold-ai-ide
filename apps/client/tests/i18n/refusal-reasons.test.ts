@@ -67,6 +67,8 @@ const REASONS = [
   // A default prompt template that does not parse (1161 FR-005).
   "unknown_placeholder",
   "unbalanced_brace",
+  // A project's default prompt over its limit (#2277 FR-018).
+  "too_long",
   // The start script (#2061 M6a3b).
   "not_editable",
   "invalid_startup",

@@ -404,7 +404,7 @@ until you open a session in another worktree or reload; closing the drawer with 
 has not listed yet is kept, and the session opens once it appears.
 
 When you choose an agent there (not **Terminal**), a **First prompt** field shows the daemon's
-default prompt template (Settings, **Default first prompt**) filled in for the new worktree: its
+default prompt template (Settings, **Default first prompt**), or the project's own **Default prompt** when it has one, filled in for the new worktree: its
 issue or ticket number and title, branch, type and name, and for a GitHub issue its body as plain text (a Jira ticket has none).
 Change it as you like; **Start** sends exactly what the field holds. Leave it empty to send nothing.
 With no template on the daemon the field starts empty. The issue's title and body are filled in only while
@@ -753,7 +753,7 @@ index marks the section you are looking at.
 One card per project, with its name and identity at the top; the arrow at its right hides and shows
 its groups. The groups are **Repository and branch**, **Token it uses** (map it to one of your named
 GitHub tokens, or **None** to fall back to the token of the repository's owner), **Git author**,
-**Jira**, **Environment variables** and **Placements** (the daemons that may run it, with its folder
+**Jira**, **Default prompt**, **Environment variables** and **Placements** (the daemons that may run it, with its folder
 on each). Each group has its own save button and saves on its own: when a save is refused, the
 reason shows in that group, and what you typed in the other groups stays. A project no daemon has
 any more says **Placed nowhere** and offers to delete it, after a confirmation naming the credentials
@@ -793,6 +793,13 @@ save.
   brace, is not saved: the line under the box names the placeholder and lists the valid ones, and
   the daemon keeps its previous template.
   A new worktree's session step fills it in as its **First prompt** (see *Projects and worktrees*).
+- **Default prompt (per project).** A project's card in **Projects** has a **Default prompt** group:
+  a box holding the text a new session in that project starts from, **in place of** the daemon's
+  default first prompt (it does not add to it). It takes the same placeholders and the same rules; a
+  count beside the box shows its length against the limit (8000 characters). **Save default prompt**
+  stores it; a text with an unknown placeholder, a lone brace or too many characters is refused with
+  the reason shown and nothing is stored. **Clear default prompt** removes it, and the daemon's default
+  first prompt applies again. Only the users who may change the project's other settings can change it.
 - **Environment include.** Each daemon's section has a switch, a script path and a timeout in
   seconds. While the switch is on, the daemon sources that shell script before it starts a session
   and gives the session the variables the script sets (for example your version manager's `PATH`).

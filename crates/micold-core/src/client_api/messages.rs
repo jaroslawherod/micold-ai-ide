@@ -2181,6 +2181,13 @@ pub struct RegistryProject {
     /// Its Jira settings (#2126 M8, FR-026), once migration step 2 or an edit stored them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub jira: Option<crate::project_registry::ProjectJira>,
+    /// Its default prompt (#2277, FR-016): the text a new session there starts from, in place of
+    /// the daemon-wide one; absent when none is set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_prompt: Option<String>,
+    /// The longest default prompt it may hold, in characters (FR-018), so the page shows the limit.
+    #[serde(default)]
+    pub default_prompt_max: u32,
     /// Which token it would use (FR-006): `mapped`, `by_owner`, `ambiguous` or `none`.
     pub token_choice: String,
     /// The daemons that may run it, in daemon order.
@@ -2224,6 +2231,15 @@ pub struct ProjectPatch {
     /// A part the daemon would refuse is refused `refused` and nothing is saved.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub jira: Option<crate::project_registry::ProjectJira>,
+    /// The default prompt (#2277, FR-016); `null` or an empty text clears it. A text that does
+    /// not parse as a prompt template, or is over `default_prompt_max`, is refused `refused` with
+    /// the reason `unknown_placeholder`, `unbalanced_brace` or `too_long` and nothing is saved.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub default_prompt: Option<Option<String>>,
 }
 
 /// A field that is present, `null` included: `Some(value)`; serde's `default` gives `None` when

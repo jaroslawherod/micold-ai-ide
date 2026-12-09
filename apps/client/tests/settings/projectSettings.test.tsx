@@ -97,7 +97,7 @@ describe("project configuration (#2126 M8)", () => {
   });
 
   it("clears Jira settings only when the user cleared them, and never sends the git author", () => {
-    const row = { identity: APP, name: "app", repositoryUrl: null, defaultBranch: null, gitIdentity: null, token: null, tokenChoice: "none" as const, envAllowlist: [], jira: null, placements: [] };
+    const row = { identity: APP, name: "app", repositoryUrl: null, defaultBranch: null, gitIdentity: null, token: null, tokenChoice: "none" as const, envAllowlist: [], jira: null, defaultPrompt: null, defaultPromptMax: 8000, placements: [] };
     const blank = fieldsOf(row);
     expect(patchOf(blank, blank)).toEqual({ repositoryUrl: "", defaultBranch: "" });
     const held = fieldsOf({ ...row, jira: { connection: null, baseUrl: "https://jira.acme.test" } });
