@@ -18,6 +18,8 @@
   mode and first prompt are chosen (design A).
 - **Live daemon**: a daemon that is online and not stale. Worktrees on any other daemon are
   *offline worktrees*.
+- **Unusable worktree**: a worktree whose folder is missing or prunable on disk (the sidebar's
+  existing status for it). A *locked* worktree is usable and behaves like a clean one.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -39,14 +41,16 @@ that worktree and opened.
 
 1. **Given** a worktree on a live daemon, **When** the sidebar shows its row, **Then** the row has a
    "New session" action beside *Changes*.
-2. **Given** a worktree on an offline or stale daemon, **When** the sidebar shows its row, **Then**
-   the row has no "New session" action.
+2. **Given** a worktree on an offline or stale daemon, or an unusable worktree (missing or prunable),
+   **When** the sidebar shows its row, **Then** the row has no "New session" action; a locked
+   worktree's row has it.
 3. **Given** a worktree row, **When** the user activates its "New session" action (pointer or
    keyboard), **Then** the dialog opens on the Details step for that worktree, without the Picker step.
 4. **Given** the dialog opened from a worktree row, **When** the user presses Start, **Then** the
    session is created in exactly that worktree and the dialog closes.
 5. **Given** the keyboard focus is on a worktree row, **When** the user opens the row's actions
-   (Shift+F10) , **Then** "New session" is reachable and operable without a pointer.
+   (Shift+F10 or the context-menu key, as for *Changes*), **Then** "New session" is reachable and
+   operable with Enter/Space, without a pointer.
 
 ---
 
@@ -88,7 +92,8 @@ the chosen mode.
 From the drawer's New session control the dialog opens on a Picker step: a search box (project,
 worktree or branch), a Recent group on top holding the selected or open session's worktree
 (preselected), then worktrees grouped by project, each group showing the daemon name and each row
-showing worktree name, branch and session count. Worktrees on offline daemons are left out. A
+showing worktree name, branch and session count. Worktrees on offline daemons are left out;
+unusable worktrees are listed with their status but cannot be selected. A
 "+ New worktree…" link starts the existing new-worktree flow. Next moves to the Details step with the
 worktree fixed. Arrows move the selection, Enter is Next.
 
@@ -101,27 +106,41 @@ arrow and Enter: the Details step shows the matching worktree.
 **Acceptance Scenarios**:
 
 1. **Given** a selected worktree, **When** the dialog opens from the drawer, **Then** the Picker
-   step shows it under Recent, preselected; with none selected the open session's worktree is used,
-   else the first live worktree.
+   step shows it under Recent, preselected; with none selected the open session's worktree is used.
+   With neither, there is no Recent group and the first live, usable worktree is preselected. The
+   Recent row is not repeated under its project.
 2. **Given** worktrees in two projects, **Then** each project is a group with its daemon name, and
    each row shows worktree name, branch and the number of sessions in it.
 3. **Given** a query, **Then** only rows whose project, worktree or branch contain it
-   (case-insensitive) remain; the selected row stays listed so Next goes where the user sees; with no
-   match, "no match" is shown.
+   (case-insensitive) remain; a selected row that is still available stays listed so Next goes where
+   the user sees; with no match, "no match" is shown.
 4. **Given** the picker, **When** the user presses Down / Up, **Then** the selection moves through
    the visible rows; **When** Enter, **Then** the Details step opens for the selected row.
-5. **Given** a daemon that went offline, **Then** its worktrees are not listed; **Given** no live
-   daemon, **Then** the dialog says so and Next is disabled.
+5. **Given** a daemon that went offline, **Then** its worktrees are not listed, except that the
+   selected row stays pinned (scenario 7); **Given** no live daemon, **Then** the dialog says so and
+   Next is disabled.
 6. **Given** the picker, **When** the user activates "+ New worktree…", **Then** the dialog closes
    and the new-worktree flow for the selected (or only) project opens.
+7. **Given** the selected worktree's daemon goes offline, or the worktree is deleted, while the
+   Picker step is open, **Then** the selection stays pinned and shown with an "unavailable" message,
+   Next is disabled, and picking another available row re-enables it. This rule wins over
+   scenarios 3 and 5.
+8. **Given** an unusable worktree (missing or prunable), **Then** the picker lists it with its
+   status, and it cannot be selected or reached by Next.
 
 ---
 
 ### Edge Cases
 
 - The worktree's daemon goes offline while the Details step is open: the dialog says the worktree is
-  unavailable and Start is disabled, as today (`session.new.locationGone`).
+  unavailable and Start is disabled, as today.
 - The worktree is deleted while the dialog is open: same.
+- The same on the Picker step: the selection stays pinned, the unavailable message shows and Next is
+  disabled until another worktree is picked, as today.
+- A worktree missing or prunable on disk: no (+) on its row; the picker lists it with its status,
+  not selectable. A locked worktree behaves like a clean one.
+- No selected worktree and no open session: the picker has no Recent group and preselects the first
+  live, usable worktree.
 - A worktree just created by the new-worktree flow is not in the feed yet: the dialog shows the
   waiting message and opens on its Details step when it arrives (feature 2061 behaviour kept).
 - A start fails (refusal): the translated failure shows on the Details step, the form stays open and
@@ -142,23 +161,31 @@ arrow and Enter: the Details step shows the matching worktree.
 
 ### Functional Requirements
 
-- **FR-001**: Every worktree row (including the project root's Default row) on a live daemon MUST
-  show a "New session" action beside *Changes*; rows on other daemons MUST NOT.
-- **FR-002**: The action MUST be operable by keyboard (focus, Enter/Space, and Shift+F10 row
-  actions) and have an accessible name that includes the worktree.
+- **FR-001**: Every usable worktree row (including the project root's Default row) on a live daemon
+  MUST show a "New session" action beside *Changes*; rows on other daemons and rows of unusable
+  (missing or prunable) worktrees MUST NOT. A locked worktree counts as usable.
+- **FR-002**: The action MUST be reachable from the focused worktree row with Shift+F10 or the
+  context-menu key, like *Changes*, operable with Enter/Space once focused, and have an accessible
+  name that includes the worktree.
 - **FR-003**: Activating it MUST open the dialog on the Details step for that worktree, skipping
   the Picker step.
 - **FR-004**: The dialog opened from the drawer MUST open on the Picker step.
 - **FR-005**: The Picker step MUST offer a search box matching project, worktree or branch name,
   case-insensitively.
 - **FR-006**: The Picker step MUST show a Recent group first with the selected worktree, else the
-  open session's, preselected; remaining worktrees MUST be grouped by project, the group showing the
-  daemon name.
-- **FR-007**: Each picker row MUST show the worktree name, its branch and its session count.
-- **FR-008**: Worktrees on offline or stale daemons MUST NOT be listed.
+  open session's, preselected; with neither, the group MUST be omitted and the first live, usable
+  worktree preselected. Remaining worktrees MUST be grouped by project, the group showing the daemon
+  name; the Recent worktree MUST NOT be repeated under its project.
+- **FR-007**: Each picker row MUST show the worktree name, its branch and its session count; an
+  unusable worktree's row MUST also show its status and MUST NOT be selectable.
+- **FR-008**: Worktrees on offline or stale daemons MUST NOT be listed, with one exception: the
+  already selected row MUST stay pinned when its daemon goes offline or it is deleted, shown as
+  unavailable with Next disabled until another worktree is picked. This wins over the search rule
+  that keeps the selected row listed.
 - **FR-009**: The Picker step MUST offer "+ New worktree…", starting the existing new-worktree flow.
 - **FR-010**: Next (button, or Enter in the picker) MUST open the Details step for the selected
-  worktree; arrow keys MUST move the selection.
+  worktree; arrow keys MUST move the selection through the visible, selectable rows, in display order (Recent
+  first).
 - **FR-011**: The Details step MUST show a header with project / worktree, branch and daemon, and a
   "Change" link that returns to the Picker step with the current worktree selected.
 - **FR-012**: The Details step MUST offer the agent as one segmented row (the daemon's providers,
@@ -175,7 +202,7 @@ arrow and Enter: the Details step shows the matching worktree.
 - **FR-016**: Start MUST create exactly one session in the fixed worktree with the chosen agent,
   mode and prompt, and open it; a refusal MUST be shown translated with the form kept.
 - **FR-017**: All new strings MUST be translated through the i18n catalogue in every shipped locale;
-  all colours MUST come from theme tokens and render correctly in light and dark.
+  all colours MUST render correctly in light and dark themes.
 
 ### Key Entities
 
@@ -192,8 +219,8 @@ arrow and Enter: the Details step shows the matching worktree.
 - **SC-002**: At 1280x720 the Details step needs no scroll.
 - **SC-003**: From the picker, a worktree is found by typing at most its branch name and Enter, with
   no pointer.
-- **SC-004**: An e2e starts a session from a worktree row and from the picker and fails on the
-  commit before this feature; jest covers each branch the e2e covers.
+- **SC-004**: A session can be started from a worktree row and from the picker, and neither route
+  works before this feature (see the plan for how this is tested).
 
 ## Assumptions
 
@@ -202,7 +229,10 @@ arrow and Enter: the Details step shows the matching worktree.
 - "Recent" holds one worktree (selected, else open session's); no history store is added.
 - "+ New worktree…" reuses the existing new-worktree dialog and its project selection; it needs no
   new daemon API.
-- No daemon or protocol change is needed: `createSession` is called as today.
+- No daemon or protocol change is needed: sessions are created exactly as today (the existing
+  session-creation call).
+- Colours come from the app's theme tokens, as everywhere else.
+- Automated coverage (end to end and unit) is decided in the plan.
 - The Details step's agent list is the daemon's providers plus Terminal, as today; "Claude Code /
   Codex" are display names for those providers if the catalogue has them, else the provider id.
 

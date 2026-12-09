@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-bn8a5w
 - **Started**: 2026-12-09
 - **Phase**: spec
-- **Next step**: spec review round 1, then clarify unit
+- **Next step**: spec review round 2 (sonnet, fix diff), then clarify unit
 
 ## Pull requests
 
@@ -22,19 +22,17 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| Spec 2310 | 1 | spec.md | (pending commit) | 1a8265f122f5d8273afc9894be8a13932a0d0c85:9638fc15af94a73bab23afc6cceac19383f69866 | pending |
+| Spec 2310 | 1 | spec | spec.md | none (ships in design PR) | review round 2 pending |
 
 ## Decisions
 
 | # | Phase | Question | Answer | By | Evidence |
 |---|---|---|---|---|---|
-| Spec 2310 | 1 | spec.md | (pending commit) | 1a8265f122f5d8273afc9894be8a13932a0d0c85:9638fc15af94a73bab23afc6cceac19383f69866 | pending |
 
 ## Review rounds
 
 | Review | Round | Scope | Head | Snapshot | Verdict |
 |---|---|---|---|---|---|
-| Spec 2310 | 1 | spec.md | (pending commit) | 1a8265f122f5d8273afc9894be8a13932a0d0c85:9638fc15af94a73bab23afc6cceac19383f69866 | pending |
 ## Declined review findings
 
 | Milestone | Review | Finding | Why declined |
