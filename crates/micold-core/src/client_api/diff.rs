@@ -119,7 +119,7 @@ fn list<T: Row>(
         if held.get(at).is_some_and(|h| h.id() == row.id()) {
             if held[at] != *row {
                 upserts.push(row.small(&held[at]).unwrap_or_else(|| ChangeKind::Upsert {
-                    entity: row.clone().entity(),
+                    entity: Box::new(row.clone().entity()),
                     after_key: None,
                 }));
                 held[at] = row.clone();
@@ -135,7 +135,7 @@ fn list<T: Row>(
             if held.first().is_some_and(|h| h.id() == row.id()) {
                 if held[0] != *row {
                     upserts.push(ChangeKind::Upsert {
-                        entity: row.clone().entity(),
+                        entity: Box::new(row.clone().entity()),
                         after_key: None,
                     });
                     held[0] = row.clone();
@@ -147,7 +147,7 @@ fn list<T: Row>(
             held.remove(found);
         }
         upserts.push(ChangeKind::Upsert {
-            entity: row.clone().entity(),
+            entity: Box::new(row.clone().entity()),
             after_key: (at > 0).then(|| new[at - 1].id().to_owned()),
         });
         held.insert(at, row.clone());
@@ -201,7 +201,7 @@ pub fn apply(snapshot: &Snapshot, changes: &[ChangeKind]) -> Snapshot {
             }
             ChangeKind::Upsert { entity, after_key } => {
                 let after = after_key.as_deref();
-                match entity {
+                match *entity {
                     Entity::Daemon(r) => upsert(&mut out.daemons, r, after),
                     Entity::Project(r) => upsert(&mut out.projects, r, after),
                     Entity::Location(r) => upsert(&mut out.locations, r, after),
@@ -341,7 +341,7 @@ mod tests {
         assert_eq!(
             changes[1],
             ChangeKind::Upsert {
-                entity: Entity::Daemon(daemon("c", DaemonStatus::Online)),
+                entity: Box::new(Entity::Daemon(daemon("c", DaemonStatus::Online))),
                 after_key: Some("a".into())
             }
         );
@@ -458,7 +458,7 @@ mod tests {
         assert_eq!(
             diff(&empty, &one),
             [ChangeKind::Upsert {
-                entity: Entity::Provisioned(provisioned("p1", "stopped")),
+                entity: Box::new(Entity::Provisioned(provisioned("p1", "stopped"))),
                 after_key: None
             }]
         );

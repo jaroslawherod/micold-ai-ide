@@ -3112,7 +3112,7 @@ pub enum ChangeKind {
     /// A row is new (placed after `after_key`, or last when absent) or replaced in place.
     Upsert {
         /// The row.
-        entity: Entity,
+        entity: Box<Entity>,
         /// The id of the row it follows in its list.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         after_key: Option<String>,

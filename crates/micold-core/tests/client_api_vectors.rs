@@ -284,7 +284,7 @@ fn an_upsert_after_a_gone_row_lands_last() {
     let after = apply(
         &start,
         &[ChangeKind::Upsert {
-            entity: Entity::Session(new.clone()),
+            entity: Box::new(Entity::Session(new.clone())),
             after_key: Some("gone".into()),
         }],
     );
