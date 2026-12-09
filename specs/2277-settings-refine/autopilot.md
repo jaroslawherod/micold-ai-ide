@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-9e4ba1
 - **Started**: 2026-12-08
 - **Phase**: implement
-- **Next step**: M4 PR open: CI, review B by the orchestrator, merge; then close-out
+- **Next step**: close unit in a fresh thread via `/speckit-autopilot resume` (fetch branch claude/2277-m4-handover)
 
 ## Pull requests
 
@@ -21,6 +21,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2281 | M1 | merged | e7db61f77 |
 | #2301 | M2 | merged | 18513a8c6 |
 | #2302 | M3 | merged | b705fe6d5 |
+| #2305 | M4 | merged | 927da14d4 |
 | #2305 | M4 | open | |
 
 ## Milestones
@@ -30,7 +31,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M1 | T001–T020 | full | Registry follows the sidebar | #2281 | merged e7db61f77 |
 | M2 | T021–T029 | full | Full-screen cards and project card | #2301 | merged 18513a8c6 |
 | M3 | T030–T037a | full | Default prompt per project | #2302 | merged |
-| M4 | T038–T043 | full | MCP servers and tokens per project (last) | #2305 | PR open |
+| M4 | T038–T043 | full | MCP servers and tokens per project (last) | #2305 | merged 927da14d4 |
 
 ## Decisions
 
