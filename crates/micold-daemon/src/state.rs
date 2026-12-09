@@ -827,7 +827,8 @@ fn with_configured_env(
     cli: &micold_core::daemon_config::AiCli,
 ) -> Vec<(String, String)> {
     use micold_core::daemon_config::ai_cli::{
-        launch_overlay, token_file_env_variable, uses_api_key_helper, CLAUDE_API_KEY_FILE_VAR,
+        launch_overlay, provider_env, token_file_env_variable, uses_api_key_helper,
+        CLAUDE_API_KEY_FILE_VAR,
     };
     use micold_core::daemon_config::matching::parse_token_file;
     let api_key = if uses_api_key_helper(cli.id) {
@@ -880,6 +881,24 @@ fn with_configured_env(
                     tracing::warn!(error = %e, cli = ?cli.id, "token_file could not be read");
                 }
             }
+        }
+    }
+    // A cloud provider route (#1952): Bedrock and Vertex get the credential file's path, Foundry
+    // the key read from it now. The content is held only for this call: never stored, logged or
+    // put in an error. A read failure was refused at session start; on a respawn the route
+    // variables are still set (Foundry with an empty key), so the launch fails rather than
+    // falling back to the host's own sign-in.
+    if let (Some(provider), Some(file)) = (cli.provider, &cli.provider_file) {
+        let content = match file.read() {
+            Ok(value) => value.expose().to_string(),
+            Err(e) => {
+                tracing::warn!(error = %e, path = %file.path().display(), "provider_file could not be read");
+                String::new()
+            }
+        };
+        for (name, value) in provider_env(provider, file.path(), &content) {
+            env.retain(|(existing, _)| *existing != name);
+            env.push((name, value));
         }
     }
     env
@@ -1678,6 +1697,26 @@ impl DaemonState {
         self.configured_ai_cli(which)
             .and_then(|entry| entry.enabled)
             == Some(false)
+    }
+
+    /// Why a configured Claude `provider_file` cannot be used to start a session (#1952, FR-004):
+    /// the key and path with `missing`, `unreadable` or `empty`, never the content. `None` for any
+    /// other CLI, an entry without a provider, or a readable non-blank file.
+    fn provider_file_refusal(&self, which: AiCli) -> Option<String> {
+        let entry = self.configured_ai_cli(which)?;
+        let file = entry.provider_file.as_ref()?;
+        entry.provider?;
+        let state = match file.read() {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => "missing",
+            Err(_) => "unreadable",
+            Ok(value) if value.expose().trim().is_empty() => "empty",
+            Ok(_) => return None,
+        };
+        Some(format!(
+            "ai.cli[{}].provider_file: {}: {state}",
+            entry.id.as_str(),
+            file.path().display()
+        ))
     }
 
     /// `which`'s configured `args` (contract row `args`), appended after its own launch args
@@ -8263,6 +8302,15 @@ impl DaemonState {
                     session = %id.0,
                     cli = provider.command(),
                     "AI CLI disabled in the configuration; not starting"
+                );
+                self.refuse_and_forget_env(id, &plan.cwd, &reason);
+                return Err(io::Error::new(io::ErrorKind::NotFound, reason));
+            }
+            if let Some(reason) = self.provider_file_refusal(plan.provider) {
+                tracing::warn!(
+                    session = %id.0,
+                    cli = provider.command(),
+                    "{reason}; not starting"
                 );
                 self.refuse_and_forget_env(id, &plan.cwd, &reason);
                 return Err(io::Error::new(io::ErrorKind::NotFound, reason));

@@ -58,6 +58,11 @@ pub enum CliCredential {
     SignInFile(SecretStatus),
     TokenFile(SecretStatus),
     ApiKeyFile(SecretStatus),
+    /// A cloud provider route (#1952): the provider and its credential file's path and state.
+    Provider {
+        provider: super::ClaudeProvider,
+        file: SecretStatus,
+    },
     MachineSignIn,
 }
 
@@ -341,7 +346,12 @@ fn url_file_status(path: &Path) -> SecretStatus {
 }
 
 fn cli_view(cli: &AiCli) -> CliView {
-    let credential = if let Some(p) = &cli.sign_in_file {
+    let credential = if let (Some(provider), Some(file)) = (cli.provider, &cli.provider_file) {
+        Some(CliCredential::Provider {
+            provider,
+            file: probe(file.path()),
+        })
+    } else if let Some(p) = &cli.sign_in_file {
         Some(CliCredential::SignInFile(probe(p.path())))
     } else if let Some(p) = &cli.token_file {
         Some(CliCredential::TokenFile(probe(p.path())))
@@ -478,6 +488,9 @@ impl std::fmt::Display for ResolvedView {
                 Some(CliCredential::SignInFile(s)) => write!(f, ", sign_in_file {s}")?,
                 Some(CliCredential::TokenFile(s)) => write!(f, ", token_file {s}")?,
                 Some(CliCredential::ApiKeyFile(s)) => write!(f, ", api_key_file {s}")?,
+                Some(CliCredential::Provider { provider, file }) => {
+                    write!(f, ", provider {} provider_file {file}", provider.as_str())?;
+                }
                 Some(CliCredential::MachineSignIn) => write!(f, ", machine sign-in")?,
                 None => {}
             }

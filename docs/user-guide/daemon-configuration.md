@@ -268,9 +268,79 @@ the daemon holds no tokens until you start a session again.
 | `api_key_file` | none | Secret. An API key, read when used. |
 | `settings_file` | none | The CLI's user settings (container and pod only). |
 | `place` | `[]` | `{ file, as }` entries placed under the CLI's config dir (container and pod only). `as` stays inside the dir. A placed MCP config that defines a server named `micold` is refused. |
+| `provider` | none | Claude Code only: `bedrock`, `vertex` or `foundry`. Needs `provider_file`. See [Claude Code routes](#claude-code-routes). |
+| `provider_file` | none | Secret. The provider's credential file. Needs `provider`. |
 | `use_machine_sign_in` | `false` | Host and ssh only. Use the machine's own sign-in, which the CLI manages. Excludes `sign_in_file`, `token_file` and `api_key_file`. |
 
-At most one of `sign_in_file`, `token_file` and `api_key_file` per CLI.
+At most one of `sign_in_file`, `token_file` and `api_key_file` per CLI; `provider` excludes all of them and `use_machine_sign_in`.
+
+### Claude Code routes
+
+A daemon reaches Claude in one of these ways, set on the `claude_code` entry. Pick one.
+
+| Route | Keys | The daemon gives the Claude Code process |
+|---|---|---|
+| Delivered sign-in | `sign_in_file` | the sign-in (a Claude account) |
+| Long-lived token | `token_file` | `CLAUDE_CODE_OAUTH_TOKEN` |
+| API key | `api_key_file` | the key, through `apiKeyHelper` |
+| Machine's own sign-in | `use_machine_sign_in = true` | nothing; host and ssh only |
+| Amazon Bedrock | `provider = "bedrock"`, `provider_file` | `CLAUDE_CODE_USE_BEDROCK=1`, `AWS_SHARED_CREDENTIALS_FILE=<provider_file>` |
+| Google Vertex AI | `provider = "vertex"`, `provider_file` | `CLAUDE_CODE_USE_VERTEX=1`, `GOOGLE_APPLICATION_CREDENTIALS=<provider_file>` |
+| Microsoft Foundry | `provider = "foundry"`, `provider_file` | `CLAUDE_CODE_USE_FOUNDRY=1`, `ANTHROPIC_FOUNDRY_API_KEY=<the key in provider_file>` |
+
+`provider_file` is a secret file like every `*_file` key: an absolute path, readable only by the
+daemon's user. It holds the AWS shared-credentials file (Bedrock), the service-account JSON or
+application-default-credentials file (Vertex), or the API key (Foundry). The daemon reads the
+Foundry key when a session starts and puts it in that one Claude Code process; it is never logged,
+reported by `config check`, or sent to the orchestrator. For Bedrock and Vertex only the path is
+passed. A missing, unreadable or empty file refuses the session start, and the message names the key
+and the path only. The variables the daemon sets, and those that would override the route
+(`AWS_ACCESS_KEY_ID`, `ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN` and others), cannot be set in
+`env` or `session.env` when `provider` is set.
+
+Put the non-secret settings in `env`:
+
+```toml
+[[ai.cli]]
+id = "claude_code"
+provider = "bedrock"
+provider_file = "/run/secrets/aws-credentials"
+env = { AWS_REGION = "us-east-1" }
+
+[[ai.cli]]
+id = "claude_code"
+provider = "vertex"
+provider_file = "/run/secrets/gcp-sa.json"
+env = { CLOUD_ML_REGION = "global", ANTHROPIC_VERTEX_PROJECT_ID = "my-project" }
+
+[[ai.cli]]
+id = "claude_code"
+provider = "foundry"
+provider_file = "/run/secrets/foundry-key"
+env = { ANTHROPIC_FOUNDRY_RESOURCE = "my-resource" }
+```
+
+(One `claude_code` entry per daemon: these are three alternatives, not one file.)
+
+On Kubernetes, put the credential in a Secret and mount it as a file (the pod's default Secret mode
+`0440` is accepted), then point `provider_file` at the mounted path, for example
+`/run/secrets/gcp-sa.json`.
+
+#### Anthropic's terms
+
+Using Claude through a daemon is subject to Anthropic's terms, and you carry that duty. These
+passages were fetched on 2026-12-09; read the pages for the current text.
+
+- Claude Code legal and compliance, <https://code.claude.com/docs/en/legal-and-compliance>:
+  "Whether you're using the Claude API directly (1P) or accessing it through Amazon Bedrock or Google Cloud's Agent Platform (3P), your existing commercial agreement will apply to Claude Code usage, unless we've mutually agreed otherwise."
+  Also: "Each end user must authenticate with their own Anthropic API key, Claude subscription plan credentials, or 3P inference provider credential (Amazon Bedrock, Google Cloud's Agent Platform, Microsoft Foundry)."
+  And: "Anthropic does not permit third-party developers to offer Claude.ai login into their own applications, or to route requests through Free, Pro, Max, or Ultra plan credentials on behalf of their users."
+- Consumer Terms, <https://www.anthropic.com/legal/consumer-terms>: "You may not share your Account login information, Anthropic API key, or Account credentials with anyone else" or "make your Account available to anyone else."
+- Commercial Terms, <https://www.anthropic.com/legal/commercial-terms>: "Customer is responsible for all activity under its account."
+- Usage Policy, <https://www.anthropic.com/legal/aup>: do not "Resell, proxy, or otherwise provide access to Claude through unauthorized means".
+
+Micold does not give legal advice. For a case these passages do not settle (several users on one
+daemon, a shared account, a hosted service), ask Anthropic: <https://www.anthropic.com/contact-sales>.
 
 #### What a delivered sign-in brings with it (host and SSH)
 

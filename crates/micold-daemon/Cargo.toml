@@ -225,6 +225,10 @@ name = "discover_claude_structured"
 path = "tests/discover_claude_structured.rs"
 
 [[test]]
+name = "claude_provider_env"
+path = "tests/claude_provider_env.rs"
+
+[[test]]
 name = "attach_apply"
 path = "tests/attach_apply.rs"
 

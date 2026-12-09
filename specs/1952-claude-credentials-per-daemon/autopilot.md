@@ -10,14 +10,14 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1952
 - **Worktree branch**: feat/1952_triage-claude-credentials
 - **Started**: 2026-12-08
-- **Phase**: tasks
-- **Next step**: design PR open; wait for merge, then M1
+- **Phase**: milestone M1 (implemented, gate and reviews pending)
+- **Next step**: M1 gate, review A/B, PR
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
-| #2288 | Design | open | … |
+| #2288 | Design | merged | a31d1db58412aac948f6e0d31d0408f582bc64c5 |
 
 ## Milestones
 
@@ -33,6 +33,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|---|---|
 | D1 | plan | Foundry departs from path-only: daemon reads the key file at launch and sets ANTHROPIC_FOUNDRY_API_KEY on the Claude launch env only, never logged or relayed | Accepted: the issue says the daemon passes credentials to the Claude Code process | orchestrator | research.md#D1 |
 | D2 | tasks | US3 (docs) folded into M1; no Polish milestone (doc-only work left to close unit); M2 backend / M3 client split of US2 avoids half-wired UI | agent-resolved | agent-resolved | tasks.md#Milestones |
+| D3 | M1 | T010 (a test reading docs/user-guide) is not built: `documentation_is_not_read.rs` forbids tests reading `micold-docs` paths, since CI skips builds for doc-only changes | agent-resolved: docs checked by review B against quickstart §A | agent-resolved | crates/micold-core/tests/documentation_is_not_read.rs; .gitattributes |
 
 ## Review rounds
 
@@ -57,7 +58,19 @@ None (plan round 1: 3 MAJOR + 2 MINOR all fixed; round 2 CLEAN; one optional MIN
 
 ## Handover
 
-None. <or, when a unit handed over: what is done, the next step, open findings with their review
+M1 implemented, UNCOMMITTED in the worktree (T001-T010 ticked; T010 not built, D3). Done: core
+(ClaudeProvider, V20, P1 file check, provider_env, resolved view), daemon (state.rs provider env +
+start refusal, tests/claude_provider_env.rs wired in Cargo.toml, config_check test), docs section,
+contract probe. core `daemon_config` tests green (158). Review A round 1 (opus): F1 MAJOR fixed
+(with_configured_env sets route vars even if file unreadable; respawn), F2 fixed (allowlist refuses
+reserved names), F4 fixed (error text `key: path: state`), F3 MINOR declined (no extra test).
+Review B (sonnet, agent ae9f08c37db6b4c94) was dispatched on the pre-fix tree; its report may be
+lost: re-dispatch review B. NEXT: add a core test for the F2 allowlist refusal and run
+`cargo fmt`; run scoped gate (earlier run g1.log was on the pre-fix tree), fix failures
+(daemon crate tests incl. claude_provider_env, config_check not yet run); review B; record
+verdicts (review-snapshot.sh, record-verdict.sh); full gate (`mise run gate`); commit; PR titled
+`feat(1952): Claude provider routes for Bedrock, Vertex and Foundry (#1952)`. Build lock is
+often held by other worktrees: run detached and hold.sh. None. <or, when a unit handed over: what is done, the next step, open findings with their review
 snapshots. The next unit sets it back to None.>
 
 ## Open escalation
