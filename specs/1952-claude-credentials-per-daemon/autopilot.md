@@ -49,6 +49,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Declined review findings
 
+M1 review A R1: F3 MINOR declined (no extra test). M1 review B R1 (part 1 and part 2, on the pre-fix tree and the fixed tree): F1 (log capture, other CLI, unreadable file) fixed by tests; F2/F3 plan drift fixed by drift-M1.md; F4 no `tdd/cycle-log.md`: declined, the tdd skills were not run for this feature (tests written with the code, WIP commit); F5 (Foundry respawn with an unreadable file) accepted gap, MINOR; docs MINOR (AUP fragment is an exact quote) declined.
+
 Tasks R1 (opus): 2 MAJOR + 3 MINOR all fixed (test-first split tasks, T011 scope, file paths); round 2 (sonnet): 1 MAJOR (T018 split) + 2 MINOR fixed, checked by author, no round 3.
 
 None (plan round 1: 3 MAJOR + 2 MINOR all fixed; round 2 CLEAN; one optional MINOR left).
@@ -58,26 +60,7 @@ None (plan round 1: 3 MAJOR + 2 MINOR all fixed; round 2 CLEAN; one optional MIN
 
 ## Handover
 
-M1 implemented, UNCOMMITTED in the worktree (T001-T010 ticked; T010 not built, D3). Done: core
-(ClaudeProvider, V20, P1 file check, provider_env, resolved view), daemon (state.rs provider env +
-start refusal, tests/claude_provider_env.rs wired in Cargo.toml, config_check test), docs section,
-contract probe. core `daemon_config` tests green (158). Review A round 1 (opus): F1 MAJOR fixed
-(with_configured_env sets route vars even if file unreadable; respawn), F2 fixed (allowlist refuses
-reserved names), F4 fixed (error text `key: path: state`), F3 MINOR declined (no extra test).
-Review B (sonnet, agent ae9f08c37db6b4c94) was dispatched on the pre-fix tree; its report may be
-lost: re-dispatch review B. NEXT: add a core test for the F2 allowlist refusal and run
-`cargo fmt`; run scoped gate (earlier run g1.log was on the pre-fix tree), fix failures
-(daemon crate tests incl. claude_provider_env, config_check not yet run); review B; record
-verdicts (review-snapshot.sh, record-verdict.sh); full gate (`mise run gate`); commit; PR titled
-`feat(1952): Claude provider routes for Bedrock, Vertex and Foundry (#1952)`. Review B round 1 (sonnet, arrived late, on the pre-fix tree): F1 MAJOR add tests to
-claude_provider_env.rs: Foundry key absent from captured tracing output and errors, a non-Claude
-launch lacks the provider vars, an unreadable-file case; F2 MAJOR Verify not run (build lock),
-run it; F3 MAJOR plan drift: write specs/1952-claude-credentials-per-daemon/drift-M1.md for
-files.rs (P1 check), ai_cli_seed.rs, provision/ai_cli.rs (struct fields), daemon Cargo.toml
-([[test]] wiring; the test sets PATH so it is its own target, not tests/main.rs), and drop
-claude_provider_docs.rs (D3); F5 MINOR quote the full Usage Policy sentence. Build lock is
-often held by other worktrees: run detached and hold.sh. None. <or, when a unit handed over: what is done, the next step, open findings with their review
-snapshots. The next unit sets it back to None.>
+None.
 
 ## Open escalation
 
