@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2317
 - **Worktree branch**: feat/2317_local-kind-stack-run-2-daemons-each-in-its-own-pod
 - **Started**: 2026-12-09
-- **Phase**: clarify
-- **Next step**: clarify unit on specs/2317-local-kind-daemon-pods/spec.md
+- **Phase**: plan
+- **Next step**: plan unit (clarify done: CLEAN, 1 round, no questions)
 
 ## Pull requests
 
