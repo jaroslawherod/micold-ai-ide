@@ -109,6 +109,7 @@ out="$(run)"
 if has PREFLIGHT-OK; then pass "jq in \$HOME/.cargo/bin counts"; else fail "jq in \$HOME/.cargo/bin counts" "$out"; fi
 if has "PREFLIGHT-PATH" && has "$work/.cargo/bin"; then pass "off-PATH tool: prints the export line for the caller"; else fail "off-PATH tool: prints the export line for the caller" "$out"; fi
 # Same for a mise shim.
+rm -rf "$work/.cargo"
 healthy; mkdir -p "$work/.local/share/mise/shims"; mv "$work/bin/jq" "$work/.local/share/mise/shims/jq"
 out="$(run)"
 if has PREFLIGHT-OK; then pass "jq in the mise shims dir counts"; else fail "jq in the mise shims dir counts" "$out"; fi

@@ -12,10 +12,11 @@ set -uo pipefail
 # A session shell often lacks the user-level tool dirs (#2282). Append them, after PATH so a tool
 # already on PATH wins, and name them when a tool is still missing.
 extra_dirs=("$HOME/.cargo/bin" "${MISE_DATA_DIR:-$HOME/.local/share/mise}/shims" "$HOME/.local/bin")
-path_before="$PATH"
+added=()
 for d in "${extra_dirs[@]}"; do
-  case ":$PATH:" in *":$d:"*) ;; *) [ -d "$d" ] && PATH="$PATH:$d" ;; esac
+  case ":$PATH:" in *":$d:"*) ;; *) [ -d "$d" ] && { PATH="$PATH:$d"; added+=("$d"); } ;; esac
 done
+off_path=""
 
 problems=()
 add() { problems+=("$1"); }
@@ -56,7 +57,10 @@ fi
 for t in ${required[@]+"${required[@]}"}; do
   # mise installs cargo: its absence is no problem of its own, whether or not mise is present.
   [ "$t" = cargo ] && [ "$mise_row" = 1 ] && continue
-  command -v "$t" >/dev/null 2>&1 && continue
+  if loc="$(command -v "$t" 2>/dev/null)"; then
+    for d in ${added[@]+"${added[@]}"}; do [ "${loc%/*}" = "$d" ] && off_path="$off_path:$d"; done
+    continue
+  fi
   hint "$t"
   add "missing tool $t: $reason (looked on PATH and in ${extra_dirs[*]})"
 done
@@ -101,7 +105,7 @@ fi
 if [ ${#problems[@]} -eq 0 ]; then
   echo "PREFLIGHT-OK"
   # This script is a subprocess: its PATH is gone on exit. Tell the caller what the later steps need.
-  [ "$PATH" = "$path_before" ] || echo "PREFLIGHT-PATH tools found off PATH; run: export PATH=\"$PATH\""
+  [ -z "$off_path" ] || echo "PREFLIGHT-PATH tools found off PATH; prefix each later command with: export PATH=\"\$PATH$off_path\";"
   exit 0
 fi
 echo "PREFLIGHT-FAILED this environment cannot run the flow, because:"
