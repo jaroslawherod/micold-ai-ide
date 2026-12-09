@@ -445,6 +445,8 @@ impl Connection {
         let mut deadline = Instant::now() + self.idle;
         let mut malformed = 0u32;
         let mut feeding: Option<Feeding> = None;
+        // The confirmations last sent, by daemon and id (#2284).
+        let mut confirming: Vec<(String, u64)> = Vec::new();
         let (sink, mut unsolicited) = mpsc::channel(TERMINAL_QUEUE);
         let mut terminals = Terminals {
             open: HashMap::new(),
@@ -471,6 +473,21 @@ impl Connection {
                 _ = ticker.tick() => {
                     if let Err(end) = self.revalidate(&principal).await {
                         return end;
+                    }
+                    // Agents' confirmations reach the user here: the watches hold them, and the
+                    // list goes out whenever the set changes (#2284).
+                    let items = self.directory.confirmations();
+                    let keys: Vec<(String, u64)> =
+                        items.iter().map(|c| (c.daemon.clone(), c.id)).collect();
+                    if keys != confirming {
+                        confirming = keys;
+                        let message = ServerMessage {
+                            id: None,
+                            body: ServerBody::Confirmations { items },
+                        };
+                        if send(socket, &message).await.is_err() {
+                            return End::Gone;
+                        }
                     }
                 }
                 event = event => match event {
@@ -945,6 +962,17 @@ impl Connection {
             } => {
                 self.directory
                     .answer_permission(&daemon, &session, prompt, choice)
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::Ok
+            }
+            RequestBody::AnswerConfirmation {
+                daemon,
+                prompt,
+                allow,
+            } => {
+                self.directory
+                    .answer_confirmation(&daemon, prompt, allow)
                     .await
                     .map_err(|e| Box::new(e.to_message(id)))?;
                 ServerBody::Ok

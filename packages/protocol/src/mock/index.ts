@@ -1,7 +1,7 @@
 // The mock orchestrator and auth service (FR-005), for dev, tests and the Playwright harness only.
 // The production export must never contain this module: the bundle check (scripts/client/
 // bundle-check.mjs) fails on the sentinel below.
-import { ApiError, createAuthSession, type Api, type AuthFailureReason, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type DaemonEnvAllowlist, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type HeldTokenEntry, type InterruptedTaskEntry, type UpstreamEntry, type UpstreamAuth, type RegistryProjectEntry, type ProjectJiraSettings, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe, type DaemonCert, type EnrollmentToken, type UserRole } from "../api";
+import { ApiError, createAuthSession, type Api, type AuthFailureReason, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type DaemonEnvAllowlist, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type HeldTokenEntry, type InterruptedTaskEntry, type UpstreamEntry, type UpstreamAuth, type RegistryProjectEntry, type ProjectJiraSettings, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type PendingConfirmation, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe, type DaemonCert, type EnrollmentToken, type UserRole } from "../api";
 import { type LocationId, locationId as toLocationId, projectId as toProjectId, sessionId as toSessionId, type SessionId } from "../types";
 import type { AuthProvider, Change, CloneReason, ConnectionState, DaemonId, ProjectClone, ProjectId, Snapshot } from "../types";
 import { applyChanges } from "../order";
@@ -42,6 +42,10 @@ export interface MockControl {
   releaseTerminalOpen(outcome: "open" | "refused"): void;
   /** Stores a prompt template as written on the daemon's machine, past the orchestrator's parse check: a bad one renders nothing (1161 FR-013). */
   storePromptTemplate(daemon: DaemonId, text: string): void;
+  /** An agent asks the user to confirm a destructive tool (#2284): every `onConfirmations` listener gets the list with it; returns its id. */
+  requestConfirmation(confirmation: Omit<PendingConfirmation, "id" | "expiresInMs" | "selfTargeted"> & Partial<Pick<PendingConfirmation, "expiresInMs" | "selfTargeted">>): number;
+  /** The answers given through `answerConfirmation`, in order. */
+  confirmationAnswers(): { id: number; allow: boolean }[];
   /** Sets the plan usage the mock daemon holds (`null`: none), as the status bar reads it (#2061 M6c2). */
   setPlanUsage(daemon: DaemonId, usage: PlanUsage | null): void;
   /** Sets the names a daemon reported in its one-time upgrade notice (#2175, FR-046); none clears it. */
@@ -312,6 +316,13 @@ export function createMockApi(): { api: Api; control: MockControl } {
   const transcriptOf = (id: SessionId) => transcripts.get(id) ?? mockContent(id);
   /** Pending permission prompts by session (#2061 M3c): a prompt that mentions "permission" asks one. */
   const prompts = new Map<SessionId, PermissionPrompt[]>();
+  let confirmations: PendingConfirmation[] = [];
+  let confirmationId = 0;
+  const confirmationListeners = new Set<(items: PendingConfirmation[]) => void>();
+  const answeredConfirmations: { id: number; allow: boolean }[] = [];
+  const publishConfirmations = () => {
+    for (const cb of [...confirmationListeners]) cb(confirmations);
+  };
   let nextPrompt = 1;
   let nextAgent = 1;
   const addEntry = (id: SessionId, role: ContentEntry["role"], kind: ContentEntry["kind"], text: string, toolUseId?: string, parent?: string): ContentEntry => {
@@ -592,6 +603,17 @@ export function createMockApi(): { api: Api; control: MockControl } {
             if (found) pushBatch([{ kind: "upsert", entity: { type: "session", value: { ...found, state: "waiting", attention: true } } }]);
           }, 1500);
         }
+      },
+      onConfirmations(cb) {
+        confirmationListeners.add(cb);
+        if (confirmations.length) cb(confirmations);
+        return () => confirmationListeners.delete(cb);
+      },
+      async answerConfirmation(_daemon, id, allow) {
+        if (!confirmations.some((c) => c.id === id)) throw new ApiError("refused", "not_pending");
+        answeredConfirmations.push({ id, allow });
+        confirmations = confirmations.filter((c) => c.id !== id);
+        publishConfirmations();
       },
       async answerPermission(ref, id, choice) {
         const pending = prompts.get(ref.session) ?? [];
@@ -1178,6 +1200,13 @@ export function createMockApi(): { api: Api; control: MockControl } {
     goOffline: () => setConnection({ kind: "offline" }),
     restoreConnection: () => setConnection({ kind: "connected" }),
     markReviewSent: (location) => sendDrafts(location),
+    requestConfirmation: (confirmation) => {
+      confirmationId += 1;
+      confirmations = [...confirmations, { expiresInMs: 60_000, selfTargeted: false, ...confirmation, id: confirmationId }];
+      publishConfirmations();
+      return confirmationId;
+    },
+    confirmationAnswers: () => [...answeredConfirmations],
     setPlanUsage: (daemon, usage) => {
       if (usage) planUsage.set(daemon, usage);
       else planUsage.delete(daemon);

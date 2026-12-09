@@ -253,6 +253,17 @@ pub enum RequestBody {
         /// The answer.
         choice: super::permission::PermissionChoice,
     },
+    /// Answer an agent's pending confirmation (`confirmations`, #2284): `allow` performs the
+    /// operation, else it is refused. Answered `ok`; a prompt no longer pending is ignored by the
+    /// daemon, as it is the first answer that decides.
+    AnswerConfirmation {
+        /// The daemon's id.
+        daemon: String,
+        /// The prompt's id, from `confirmations`.
+        prompt: u64,
+        /// Perform the operation (`true`) or refuse it.
+        allow: bool,
+    },
     /// Switch a structured session's permission mode; answered `ok`, or `refused` with the CLI's
     /// or the daemon's reason (#2206, FR-003). `auto` for a daemon without `permission-auto/1` is
     /// refused `daemon_needs_upgrade`.
@@ -793,6 +804,47 @@ pub enum SetupRunState {
     Stopped,
     /// The daemon stopped while it ran.
     Interrupted,
+}
+
+/// The destructive operation an agent asked the user to confirm (#2284).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ConfirmationOperation {
+    /// `delete_worktree`.
+    DeleteWorktree,
+    /// `delete_session`.
+    DeleteSession,
+    /// `stop_session`.
+    StopSession,
+    /// `interrupt_session`.
+    InterruptSession,
+    /// `send_session_input`.
+    SendInput,
+}
+
+/// An agent's request waiting for the user's answer (#2284).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PendingConfirmation {
+    /// The daemon the agent runs on.
+    pub daemon: String,
+    /// The prompt's id, echoed by `answer_confirmation`.
+    pub id: u64,
+    /// What the agent asks to do.
+    pub operation: ConfirmationOperation,
+    /// The worktree's display name, or the session's label.
+    pub target: String,
+    /// The asking session's label.
+    pub requester: String,
+    /// Milliseconds left of the daemon's wait when this list was sent.
+    pub expires_in_ms: u32,
+    /// The requester is among the sessions the operation ends.
+    pub self_targeted: bool,
+    /// For a worktree delete: changed and untracked files that would be lost.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unsaved_files: Option<u32>,
+    /// For a worktree delete: commits on no remote-tracking branch that would be lost.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unpushed_commits: Option<u32>,
 }
 
 /// A location's latest setup run as the client sees it (#2061 M6a2).
@@ -1453,6 +1505,7 @@ impl RequestBody {
             | Self::RenameSession { daemon, .. }
             | Self::OpenTerminal { daemon, .. }
             | Self::OpenTranscript { daemon, .. }
+            | Self::AnswerConfirmation { daemon, .. }
             | Self::SendPrompt { daemon, .. }
             | Self::AnswerPermission { daemon, .. }
             | Self::SetEffort { daemon, .. }
@@ -2019,6 +2072,13 @@ pub enum ServerBody {
     SetupReset {
         /// The location's id.
         location: String,
+    },
+    /// Every agent confirmation waiting for the user across all daemons, unsolicited and whole:
+    /// sent when the set changes and once when the socket is ready (#2284). Each is answered with
+    /// `answer_confirmation`; one that leaves the list was answered, expired or withdrawn.
+    Confirmations {
+        /// The pending confirmations, oldest first per daemon.
+        items: Vec<PendingConfirmation>,
     },
     /// The answer to `create_worktree`: the new location's id (#2061 M4a).
     WorktreeCreated {
@@ -2929,6 +2989,29 @@ mod tests {
     #[test]
     fn an_unknown_type_does_not_parse() {
         assert!(serde_json::from_str::<ClientRequest>(r#"{"id":1,"type":"foo"}"#).is_err());
+    }
+
+    /// #2284: the user's answer to an agent's confirmation, and the list that asks for it.
+    #[test]
+    fn a_confirmation_is_listed_and_answered() {
+        let answer = request(
+            r#"{"id":2,"type":"answer_confirmation","daemon":"d1","prompt":7,"allow":false}"#,
+        );
+        assert!(matches!(
+            answer.body,
+            RequestBody::AnswerConfirmation {
+                prompt: 7,
+                allow: false,
+                ..
+            }
+        ));
+        round_trips_server(json!({"type":"confirmations","items":[{
+            "daemon":"d1","id":7,"operation":"stop_session","target":"fix login",
+            "requester":"main","expires_in_ms":59000,"self_targeted":false}]}));
+        round_trips_server(json!({"type":"confirmations","items":[{
+            "daemon":"d1","id":8,"operation":"delete_worktree","target":"fix/1",
+            "requester":"main","expires_in_ms":1000,"self_targeted":true,
+            "unsaved_files":2,"unpushed_commits":1}]}));
     }
 
     #[test]

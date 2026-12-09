@@ -5,6 +5,27 @@ import type { AuthProvider, Change, ConnectionState, DaemonId, DaemonStatus, Loc
 
 export type Unsubscribe = () => void;
 
+/** The destructive tool an agent asked the user to confirm (#2284). */
+export type ConfirmationOperation = "delete_worktree" | "delete_session" | "stop_session" | "interrupt_session" | "send_input";
+
+/** An agent's request that waits for the user (#2284). */
+export interface PendingConfirmation {
+  daemon: DaemonId;
+  id: number;
+  operation: ConfirmationOperation;
+  /** The worktree's display name, or the session's label. */
+  target: string;
+  /** The asking session's label. */
+  requester: string;
+  /** Milliseconds left when the list was sent. */
+  expiresInMs: number;
+  /** The requester is among the sessions the operation ends. */
+  selfTargeted: boolean;
+  /** A worktree delete: files and commits it would lose. */
+  unsavedFiles?: number;
+  unpushedCommits?: number;
+}
+
 export interface OrchestratorApi {
   /** Current snapshot, in the orchestrator's stable order. */
   getSnapshot(): Promise<Snapshot>;
@@ -37,6 +58,10 @@ export interface OrchestratorApi {
   sendPrompt(ref: TerminalRef, text: string, images?: PromptImage[]): Promise<void>;
   /** Answers a pending permission prompt; resolves once the agent got it (#2061 M3c). */
   answerPermission(ref: TerminalRef, prompt: number, choice: PermissionChoice): Promise<void>;
+  /** The agent requests waiting for the user's answer (#2284): the whole list now and whenever it changes; empty when the connection drops. */
+  onConfirmations(cb: (items: PendingConfirmation[]) => void): Unsubscribe;
+  /** Answers an agent's pending confirmation: `allow` performs the operation, else it is refused (#2284). */
+  answerConfirmation(daemon: DaemonId, id: number, allow: boolean): Promise<void>;
   /** Switches a structured session's permission mode; resolves once the agent took it, rejects `refused` with the agent's reason (#2206 FR-003); the feed upserts the row. */
   setPermissionMode(ref: TerminalRef, mode: PermissionMode): Promise<void>;
   /** Sets a session's reasoning effort, or the agent's default with `null`; the feed upserts it. */

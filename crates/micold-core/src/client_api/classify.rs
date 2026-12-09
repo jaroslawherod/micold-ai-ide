@@ -39,6 +39,7 @@ pub const KINDS: &[&str] = &[
     "close_transcript",
     "send_prompt",
     "answer_permission",
+    "answer_confirmation",
     "set_effort",
     "set_permission_mode",
     "report_view",
@@ -152,6 +153,7 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::CloseTranscript { .. }
         | RequestBody::SendPrompt { .. }
         | RequestBody::AnswerPermission { .. }
+        | RequestBody::AnswerConfirmation { .. }
         | RequestBody::SetEffort { .. }
         | RequestBody::SetPermissionMode { .. }
         | RequestBody::ReportView { .. }
@@ -246,6 +248,7 @@ mod tests {
             "answer_permission" => {
                 r#","daemon":"d","session":"s","prompt":1,"choice":{"kind":"allow"}"#
             }
+            "answer_confirmation" => r#","daemon":"d","prompt":1,"allow":true"#,
             "set_effort" => r#","daemon":"d","session":"s","effort":"high""#,
             "set_permission_mode" => r#","daemon":"d","session":"s","mode":"auto""#,
             "report_view" => r#","daemon":"d","session":"s""#,
