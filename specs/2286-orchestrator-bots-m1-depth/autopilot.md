@@ -14,7 +14,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2286
 - **Worktree branch**: feat/2286_m1-depth-limit
 - **Started**: 2026-12-09
-- **Phase**: tasks
+- **Phase**: tasks done
 - **Next step**: design PR open; after its merge, milestone M1.
 
 Note: PR #2287 (M0 skill, not this run's) squash-merged as 6e84226ec. The branch was recut on
@@ -27,6 +27,7 @@ commits cherry-picked; the old branch feat/2286_epic-... is abandoned. The untra
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
+| #2328 | design (spec, plan, tasks, milestones) | open | — |
 
 ## Milestones
 
