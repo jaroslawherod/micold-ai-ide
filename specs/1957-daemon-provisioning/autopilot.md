@@ -17,7 +17,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
-| #2295 | Design | open | … |
+| #2295 | Design | merged | a02901a22afa03d9bddbb0057fb58247efbba3de |
 
 ## Milestones
 
@@ -61,7 +61,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-None.
+M1 in progress on the branch (not pushed, no PR). Done and committed: T001, T002, T004-T011 (core pure rules, scrub, start_linked, ProvisioningConfig); NOTHING of it had compiled when committed (build lock held by another worktree for a long time). Worker a1ec3be9672cf488a (autopilot-worker) was dispatched to: cargo fmt, `mise run check`, fix compile/test failures of T001-T011, then T012 wire types (messages.rs, classify.rs, diff.rs, ws.rs stub arms, api-types regen). It may still be running or have committed: check `git log` and `git status` first, and do not start a second builder until `ps` shows no cargo of this worktree.
+Next: finish T012; then T003 (migration number is 0013, not 0012: 0012 exists), T013-T014 store, T015 authz/audit, T016-T017 supervisor, T018 link outcome, T019 secrets, T020 ws dispatch, T021-T025, T062 container, T029 e2e, T030 docs. Then scoped gate + review A (high) + review B + full gate + PR (pr.md). Findings of the first worker: ProvisionState allows Starting/Running -> VersionMismatch (extra vs spec); no Step::AwaitLink variant added; `redact::scrub` must be applied by the Supervisor; start_linked invokes plain `micold-daemon` relying on default config location (unconfirmed).
 
 ## Open escalation
 
