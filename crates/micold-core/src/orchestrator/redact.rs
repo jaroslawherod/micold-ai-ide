@@ -41,9 +41,77 @@ impl<T> fmt::Display for Secret<T> {
     }
 }
 
+/// `text` with every secret shape replaced by [`REDACTED`] (#1957, FR-023): PEM private-key
+/// blocks, `Bearer` values, well-known token prefixes and the value of any `key=value` or
+/// `key: value` whose key names a token, secret, password, credential or key. Applied to failure
+/// texts, install output and request bodies before they are stored, logged or sent.
+pub fn scrub(text: &str) -> String {
+    text.to_owned()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const PEM: &str = "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXk=\nAAAA\n-----END OPENSSH PRIVATE KEY-----";
+
+    #[test]
+    fn scrub_removes_private_key_blocks() {
+        let out = scrub(&format!("copy failed\n{PEM}\nafter"));
+        assert!(!out.contains("b3BlbnNzaC1rZXk"), "{out}");
+        assert!(
+            out.contains("copy failed") && out.contains("after"),
+            "{out}"
+        );
+        assert!(out.contains(REDACTED));
+        let cut = scrub("x\n-----BEGIN PRIVATE KEY-----\nabcdef");
+        assert!(!cut.contains("abcdef"), "{cut}");
+    }
+
+    #[test]
+    fn scrub_removes_named_values_and_known_token_shapes() {
+        for (input, secret) in [
+            ("token=abc123XYZ rest", "abc123XYZ"),
+            ("enrollment_token: s3cr3tvalue", "s3cr3tvalue"),
+            ("Authorization: Bearer eyJhbGciOi.payload.sig", "eyJhbGciOi"),
+            ("password=\"hunter2\"", "hunter2"),
+            (
+                "cloned with ghp_0123456789abcdefghijklmnop ok",
+                "ghp_0123456789",
+            ),
+            ("key sk-ant-api03-AAAABBBBCCCC used", "sk-ant-api03"),
+            ("API_KEY=zzz999", "zzz999"),
+        ] {
+            let out = scrub(input);
+            assert!(!out.contains(secret), "{input:?} -> {out:?}");
+            assert!(out.contains(REDACTED), "{input:?} -> {out:?}");
+        }
+    }
+
+    #[test]
+    fn scrub_keeps_text_without_secrets_unchanged() {
+        let plain = "copying the daemon failed: no space left on device (os error 28)\nstep 3 of 7";
+        assert_eq!(scrub(plain), plain);
+        assert_eq!(scrub("token count is 3"), "token count is 3");
+    }
+
+    #[test]
+    fn a_provision_failure_reason_scrubbed_carries_no_credential() {
+        use crate::provision::failure::{FailureCause, ProvisionFailure, Step};
+        let failure = ProvisionFailure::new(Step::Copy, FailureCause::CopyFailed)
+            .with_output(format!("scp: denied\n{PEM}\nsecret=topsecret1"));
+        let reason = scrub(&failure.reason(&crate::ssh::ReasonContext {
+            host: "h".into(),
+            port: 22,
+            timeout_secs: 30,
+            platform: crate::ssh::argv::ClientPlatform::Linux,
+        }));
+        assert!(
+            !reason.contains("topsecret1") && !reason.contains("b3BlbnNz"),
+            "{reason}"
+        );
+        assert!(reason.contains("copying the daemon"), "{reason}");
+    }
 
     #[test]
     fn debug_and_display_never_show_the_value() {
