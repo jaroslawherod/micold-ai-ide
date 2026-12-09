@@ -39,6 +39,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Spec 2310 | 2 | spec | 522ca734f5028e7e12e4d3509dd9d148a36f45a3 | a9742f4ff41e4b89f68b96a54d16048c3285d5b5:522ca734f5028e7e12e4d3509dd9d148a36f45a3 | CHANGES: F1 fixed, F2-F4 fixed |
 | Spec 2310 | 3 | spec | 19bfee51d56475b1f74ebc5491020063be27abe1 | 0d5ffc58a94cbd4c7fcc1ae90e4969bc6ccb3047:14f163cad59617d89fd065c15bc96f2d224800e5 | CLEAN (3 minor wording fixes applied) |
 | Plan 2310 | 1 | plan | 3d744d8854cc96081dcb2f2f67e1f791c5933a46 | 83963d517ed47ef627fbc54cf2c450cb413d9d84:3d744d8854cc96081dcb2f2f67e1f791c5933a46 | CHANGES: F1-F5 fixed (F1 New session first in row; F2 settings.tsx host) |
+| Plan 2310 | 2 | plan | b3e478916e22f8267dcaa15b8abe641c27c506b0 | c253399fff4b657926302730cbbba8526c2a2de9:b3e478916e22f8267dcaa15b8abe641c27c506b0 | pending (Sonnet, prompt /tmp/scratch-2310/plan-review-r2-prompt.md) |
+| Plan 2310 | 1 | plan | b3e478916e22f8267dcaa15b8abe641c27c506b0 | 83963d517ed47ef627fbc54cf2c450cb413d9d84:3d744d8854cc96081dcb2f2f67e1f791c5933a46 | CHANGES |
+| Plan 2310 | 2 | plan | b3e478916e22f8267dcaa15b8abe641c27c506b0 | c253399fff4b657926302730cbbba8526c2a2de9:b3e478916e22f8267dcaa15b8abe641c27c506b0 | pending (Sonnet, prompt /tmp/scratch-2310/plan-review-r2-prompt.md) |
 ## Declined review findings
 
 | Milestone | Review | Finding | Why declined |
