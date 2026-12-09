@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/2317_local-kind-stack-run-2-daemons-each-in-its-own-pod
 - **Started**: 2026-12-09
 - **Phase**: tasks
-- **Next step**: tasks unit: tasks review round 1, then design PR
+- **Next step**: design PR open; after merge, milestone M1 (T001–T012)
 
 ## Pull requests
 
@@ -38,7 +38,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | D5 | plan | Demo seed with 2+ daemons? | SEED_DEMO on seed-0 only (FR-006 amended) | agent | fixed demo session ids; sessions PK (tenant_id, id) in migrations/postgres/0001 |
 | D6 | tasks | Milestone cut | M1 = US1; M2 = US3 (P1, but rule 1 takes one P1 story) + US5 (its 2 tasks assert M2's resources, rule 7: tests travel with code); M3 = US2; M4 = US4; T034 (quickstart results, no code) to the close unit | agent | milestones.md rules 1, 2, 4, 7 |
 | D8 | tasks | Live-script red runs | written before the change they cover; red evidence is the first CI `local-stack-kind` run where kind is not available locally | agent | tasks review round 1 F3 |
-| D7 | tasks | Analyze HIGH C1 (no e2e per milestone) | live-script checks in each milestone: T010 (M1), T021 (M2), T026 (M3), T030 (M4); C5 isolation is inherited behaviour (plan row II); FR-002/plan: `^[1-8]$`, no sign or leading zero | agent | speckit-analyze round 0 |
+| D7 | tasks | Analyze HIGH C1 (no e2e per milestone) | live-script checks in each milestone: T006 (M1), T017 (M2), T025 (M3), T030 (M4); C5 isolation is inherited behaviour (plan row II); FR-002/plan: `^[1-8]$`, no sign or leading zero | agent | speckit-analyze round 0 |
 
 ## Review rounds
 
@@ -48,7 +48,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Spec | 2 | spec.md fix diff | 26a3eb3df277f1a4dc5e40a81e9a3679569aa05e | 0530bf8d6662432378d6ab080604953ebe20d69a:26a3eb3df277f1a4dc5e40a81e9a3679569aa05e | CLEAN |
 | Plan | 1 | plan artifacts | a00fb7e7b0f92c846bdc4e66a8fc359be9f5c25d | cb3baacf3f204c8bfeeb8ae671c49f1136cfd30a:23b5b9b909cab5633281d717bcec7ae75f6fc6c4 | CHANGES: 1 MAJOR, 1 MINOR (both fixed) |
 | Plan | 2 | plan fix diff | a00fb7e7b0f92c846bdc4e66a8fc359be9f5c25d | 534048fcfcf8325c863878730e0fb55848f62936:23b5b9b909cab5633281d717bcec7ae75f6fc6c4 | CLEAN |
-| Tasks | 1 | tasks.md, plan/spec analyze fixes | | c3017141829184b6816818568cdd9e910966f6b1:9a1326853989c28e0a517fc97f36754c61690f8d | CHANGES: 2 MAJOR, 2 MINOR (all fixed: tests/live checks moved before their changes and renumbered, M2 tier full, T019 schema reason) |
+| Tasks | 1 | tasks.md, plan/spec analyze fixes | 700e2c1c872fbfa03349430e59d6148e616bf41f | c3017141829184b6816818568cdd9e910966f6b1:9a1326853989c28e0a517fc97f36754c61690f8d | CHANGES: 2 MAJOR, 2 MINOR (all fixed: tests/live checks moved before their changes and renumbered, M2 tier full, T019 schema reason) |
+| Tasks | 2 | tasks fix diff | 700e2c1c872fbfa03349430e59d6148e616bf41f | 48f725a829414237f75d57db29bbca6d66133d4b:700e2c1c872fbfa03349430e59d6148e616bf41f | CLEAN (1 MINOR: D7 task IDs, fixed) |
 
 ## Declined review findings
 
