@@ -161,22 +161,20 @@ async fn an_operator_or_viewer_is_refused_before_any_read() {
 async fn a_role_change_shows_in_the_list_and_applies_on_the_next_message() {
     let rig = rig().await;
     let ann = rig.user("ann", Role::Owner, "1");
-    let bo = rig.user("bo", Role::Operator, "2");
+    let bo = rig.user("bo", Role::Owner, "2");
     let mut owner = rig.socket(&ann).await;
-    let mut operator = rig.socket(&bo).await;
+    let mut demoted = rig.socket(&bo).await;
+    let before = demoted.ask(json!({"id": 1, "type": "list_users"})).await;
+    assert_eq!(before["type"], "users", "{before}");
     let ok = owner
         .ask(json!({"id": 1, "type": "user_set_role", "user": "bo", "role": "viewer"}))
         .await;
     assert_eq!(ok["type"], "ok", "{ok}");
     let reply = owner.ask(json!({"id": 2, "type": "list_users"})).await;
     assert_eq!(row(&reply, "bo")["role"], "viewer");
-    // The open socket is served as a viewer now: a write is refused.
-    let write = operator
-        .ask(
-            json!({"id": 1, "type": "set_effort", "daemon": "d", "session": "s", "effort": "high"}),
-        )
-        .await;
-    assert_eq!(write["code"], "forbidden", "{write}");
+    // The open socket is served as a viewer now: an owner-only read is refused.
+    let after = demoted.ask(json!({"id": 2, "type": "list_users"})).await;
+    assert_eq!(after["code"], "forbidden", "{after}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
