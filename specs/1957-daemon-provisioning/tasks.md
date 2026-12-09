@@ -10,7 +10,7 @@
 
 - [x] T001 Add the `[provisioning]` table (`advertise_url`, `pod_namespace`, `max_archive_bytes` default 8 GiB, enable switch) with a failing parse test first, in `crates/micold-daemon/src/orchestrator/config.rs` (plan: config.rs; contracts/client-api.md upload)
 - [x] T002 [P] Create the module skeletons `core/orchestrator/provisioning/mod.rs` and `daemon/provisioning/mod.rs` and register them in the two parent `mod.rs` files (plan: Source Code)
-- [ ] T003 [P] Write migration `crates/micold-daemon/migrations/sqlite/0012_provisioned_daemons.sql` and `.../postgres/0012_provisioned_daemons.sql`: tables `provisioned_daemons`, `ssh_trust`, `provision_attempts` exactly per data-model.md, both with `tenant_id`, `COLLATE "C"` text as in `0009_upstream_credentials.sql`
+- [x] T003 [P] Write migration `crates/micold-daemon/migrations/sqlite/0012_provisioned_daemons.sql` and `.../postgres/0012_provisioned_daemons.sql`: tables `provisioned_daemons`, `ssh_trust`, `provision_attempts` exactly per data-model.md, both with `tenant_id`, `COLLATE "C"` text as in `0009_upstream_credentials.sql`
 
 ## Phase 2: Foundational (blocks all stories)
 
@@ -28,8 +28,8 @@ Pure rules (core), fast tests with `mise run test-core`.
 
 Orchestrator side.
 
-- [ ] T013 Failing store round-trip test on SQLite and PostgreSQL (incl. `tenant_id`, name unique per tenant naming the existing daemon, only the latest 5 attempts kept) in `crates/micold-daemon/tests/provisioned_store.rs`
-- [ ] T014 Implement `daemon/db/provisioned.rs` to pass T013 (CAS on `attempt`, persisted `AttemptLedger` as `created_resources`)
+- [x] T013 Failing store round-trip test on SQLite and PostgreSQL (incl. `tenant_id`, name unique per tenant naming the existing daemon, only the latest 5 attempts kept) in `crates/micold-daemon/tests/provisioned_store.rs`
+- [x] T014 Implement `daemon/db/provisioned.rs` to pass T013 (CAS on `attempt`, persisted `AttemptLedger` as `created_resources`)
 - [ ] T015 [P] Failing tests for `authz::may_provision(role)` (owner only; member and viewer refused) and one audit entry per request, allowed or refused (actions `provision.add|edit|start|stop|remove|replace|scan_host_key|confirm_host_key`, SC-002), then implement in `daemon/authz.rs` and the audit call helper
 - [ ] T016 Failing tests for the `Provisioner` trait contract and `Supervisor` (contracts/provisioner.md): one task per daemon, CAS to `Starting`, concurrent starts give one run (FR-010), failure in one daemon touches no other row (FR-011), `restore` marks `Starting` rows `Failed{interrupted}` and leaves `Running` rows alone (FR-022), cancel and rollback from the ledger; run against a `FakeProvisioner` in `crates/micold-daemon/tests/provisioning_supervisor.rs`
 - [ ] T017 Implement `Provisioner` trait, `Availability`, `StartRun`, `CancelToken`, `EventSink`, `Supervisor`, `FakeProvisioner` in `daemon/provisioning/mod.rs` to pass T016
