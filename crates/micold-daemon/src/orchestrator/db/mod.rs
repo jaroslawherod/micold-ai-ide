@@ -31,6 +31,7 @@ pub mod migrate;
 pub mod projects;
 mod registry;
 pub mod setup;
+pub mod task_book;
 pub mod tokens;
 pub mod upstreams;
 

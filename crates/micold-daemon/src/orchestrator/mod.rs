@@ -953,6 +953,20 @@ async fn serve_all(
     }
     if let Some(tokens) = &tokens {
         shared.keep_env_notices_in(Arc::clone(tokens));
+        // The task book is read back before any link is served (#2309, FR-006); the store blocks
+        // on its own runtime, so on a blocking thread. A store that cannot be read starts empty.
+        let store = Arc::clone(&tokens.task_book);
+        let saved = tokio::task::spawn_blocking({
+            let store = Arc::clone(&store);
+            move || store.load()
+        })
+        .await
+        .map_err(io::Error::other)?
+        .unwrap_or_else(|error| {
+            tracing::warn!(%error, "the saved task book could not be read: starting with none");
+            db::task_book::SavedTaskBook::default()
+        });
+        shared.tasks().attach(store, saved);
     }
     // Served until this future ends.
     let _api = api.map(|api| {
