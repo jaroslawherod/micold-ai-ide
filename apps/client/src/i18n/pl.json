@@ -950,7 +950,7 @@
   "users.role.label": "Rola użytkownika {name}",
   "users.created": "Dodano {when}",
   "users.identity.email": "{provider}: {email}",
-  "users.identity.unverified": "niezweryfikowany",
+  "users.identity.unverified": "e-mail niezweryfikowany",
   "users.identity.none": "Brak powiązanego logowania.",
   "users.remove.label": "Usuń użytkownika {name}",
   "users.remove.title": "Usuń użytkownika",

@@ -19,13 +19,13 @@ Each new request follows the same recipe: type in `client_api/messages.rs`, acce
 
 **Goal**: an owner lists active users with identities, changes roles, removes users. **Independent test**: owner changes one role and removes another, reload shows both; viewer gets `forbidden` and no entry.
 
-- [ ] T003 [P] [US1] Core tests: `MemoryAuthStore::identities` (active users only, email, verified), `ListUsers`/`UserRow`/`IdentityRow` serde round trip, classify table is owner-only for `list_users`, in `crates/micold-core/src/orchestrator/auth.rs` and `client_api/messages.rs` tests
-- [ ] T004 [US1] `AuthStore::identities`: trait and `MemoryAuthStore` in `orchestrator/auth.rs`, `SqlAuthStore` sqlite and postgres in `db/auth.rs`
-- [ ] T005 [US1] `ListUsers`, `UserRow`, `IdentityRow` in `client_api/messages.rs`; owner-only class in `client_api/classify.rs`
-- [ ] T006 [P] [US1] Orchestrator tests in `ws_admin.rs` (new; register `mod ws_admin;` in `crates/micold-daemon/tests/orchestrator/main.rs`): `list_users` as owner/operator/viewer (`forbidden` before any read), removed user absent, `subject` only on the asker's own rows, role change applies on next message, last-owner refusal, two owners demoting each other at once leave exactly one success and one `last_owner`, removal closes sockets and fails refresh (US1 scenarios 1-5, FR-011, FR-015, SC-005)
-- [ ] T007 [US1] `list_users` handler in `orchestrator/ws.rs` and `user_ops.rs`, dropping the subject of other users' identities
-- [ ] T008 [P] [US1] Protocol jest in `packages/protocol/tests`: `listUsers` typed, mock/real parity (`mockContract`), "not available" mapping for an old orchestrator
-- [ ] T009 [US1] `mise run api-types`; `listUsers` in `api.ts`, `real/RealOrchestratorApi.ts`, `mock/index.ts`
+- [x] T003 [P] [US1] Core tests: `MemoryAuthStore::identities` (active users only, email, verified), `ListUsers`/`UserRow`/`IdentityRow` serde round trip, classify table is owner-only for `list_users`, in `crates/micold-core/src/orchestrator/auth.rs` and `client_api/messages.rs` tests
+- [x] T004 [US1] `AuthStore::identities`: trait and `MemoryAuthStore` in `orchestrator/auth.rs`, `SqlAuthStore` sqlite and postgres in `db/auth.rs`
+- [x] T005 [US1] `ListUsers`, `UserRow`, `IdentityRow` in `client_api/messages.rs`; owner-only class in `client_api/classify.rs`
+- [x] T006 [P] [US1] Orchestrator tests in `ws_admin.rs` (new; register `mod ws_admin;` in `crates/micold-daemon/tests/orchestrator/main.rs`): `list_users` as owner/operator/viewer (`forbidden` before any read), removed user absent, `subject` only on the asker's own rows, role change applies on next message, last-owner refusal, two owners demoting each other at once leave exactly one success and one `last_owner`, removal closes sockets and fails refresh (US1 scenarios 1-5, FR-011, FR-015, SC-005)
+- [x] T007 [US1] `list_users` handler in `orchestrator/ws.rs` and `user_ops.rs`, dropping the subject of other users' identities
+- [x] T008 [P] [US1] Protocol jest in `packages/protocol/tests`: `listUsers` typed, mock/real parity (`mockContract`), "not available" mapping for an old orchestrator
+- [x] T009 [US1] `mise run api-types`; `listUsers` in `api.ts`, `real/RealOrchestratorApi.ts`, `mock/index.ts`
 - [x] T010 [P] [US1] Client tests in `apps/client/tests/settings/Users.test.tsx`: rows, role change, remove through `ConfirmDialog` naming the user, last-owner sentence, `unknown_user` refresh, empty state, card layout below 600 px, owner-only entry hidden, deep link shows the not-allowed state
 - [x] T011 [US1] `Users.tsx`; sections `users` in `SettingsPage.tsx` (owner-only filtering); `en.json`/`pl.json` strings and refusal keys in `errorKeyOf`
 - [x] T012 [US1] User guide: users screen in `docs/user-guide/web-client.md`
