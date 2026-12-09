@@ -14,11 +14,13 @@ from the transcript (the transcript does not say).
 ## D2. Kind of a Restart session
 
 **Decision**: `restart_task_of` passes `NewSessionKind::Provider(<name>)` instead of `NewSessionKind::Terminal`, where the name is the
-daemon's default provider taken from the catalog snapshot that `welcome` already returns (the
-daemon then resolves kind and mode with `new_session_kind(provider, None)`: structured Auto for
+daemon's own default provider: `restart_task_of` keeps the `Conversation` that `welcome` returns, reads
+its `welcomed()` settings (`DaemonSettings.default_ai_cli`) and passes `provider_id(settings.default_ai_cli)`, as `web_settings`
+(`directory.rs:4241`) does, so Restart honours the setting of that daemon (the daemon
+then resolves kind and mode with `new_session_kind(provider, None)`: structured Auto for
 Claude Code, terminal for the rest); the task token stays held by the idle session, no turn
 starts (clarification of 2026-12-09).
-**Rejected**: keep terminal (the #2309 defect); start the agent with the last prompt (an agent nobody
+**Rejected**: `CatalogSnapshot` (`messages.rs:2781`), which has no provider field; `provider_id(AiCli::default())`, which ignores the daemon's setting; keep terminal (the #2309 defect); start the agent with the last prompt (an agent nobody
 asked for, 2126's open item).
 
 ## D3. Fencing a terminating process (FR-015)
@@ -91,8 +93,7 @@ in-memory maps and write through on each mutation; the store is attached at star
 (`OnceLock`, the `env_notice_store` pattern). Removal with the task (`end`, `forget_task`), and with the daemon where
 `SqlSetupStore::forget_daemon` is called. A daemon restart does not remove a note: `link.rs:502-504`
 today calls `handovers().forget_task` for every row `observe_restart` interrupts, and M2 deletes that
-loop, so a Restart of the interrupted task re-uses its note and the task keeps the token it held
-(FR-003, US2 AS5). A note for a task the new daemon process does not run is inert until Restart or
+loop, so the note of the interrupted task survives. Nothing reads it back on Restart (`TaskBook::restart` only sets Pending, `restart_task_of` calls `send_setup` then `create`): the note is read by `holders` and `upstream_holders`, so a later token change still reaches the restarted task's daemon (FR-003, US2 AS5). `forget_task` also clears the `upstreams` entries, so removing the loop keeps those too. A note for a task the new daemon process does not run is inert until Restart or
 end. Clone hand-overs (`record_until_clone_ends`, 30-minute
 lifetime, end not reported) are not persisted: they expire by themselves. Clarification of
 2026-12-09 (rows kept until `forget_daemon`, no timer) holds.
