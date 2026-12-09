@@ -9,6 +9,7 @@ import { TranscriptView } from "../../src/features/transcript/TranscriptView";
 import { localeStore } from "../../src/i18n/localeStore";
 import { enterSends } from "../../src/platform/composerKeys";
 import { isMac } from "../../src/platform/keyboard";
+import { focusPrompt, revealChips } from "../support/composerMenu";
 import { renderWithApi } from "../support/renderWithApi";
 
 jest.mock("../../src/platform/keyboard", () => {
@@ -29,6 +30,8 @@ async function show(effort?: string) {
   await view;
   await act(async () => {});
   await act(async () => emit({ type: "opened", entries: [{ seq: 1, role: "assistant", kind: "text", text: "hello" }] }));
+  await revealChips();
+  await focusPrompt();
   return { efforts };
 }
 
@@ -47,11 +50,10 @@ describe("composer layout", () => {
     expect(screen.getByTestId("composer")).toBeTruthy();
   });
 
-  it("puts the effort chip beside Send, naming the current level", async () => {
+  it("opens the effort chip from the + menu, naming the current level", async () => {
     await show("high");
-    const row = screen.getByTestId("composer-actions");
-    expect(within(row).getByTestId("effort-chip")).toBeTruthy();
-    expect(within(row).getByTestId("composer-send")).toBeTruthy();
+    expect(within(screen.getByTestId("composer-actions")).getByTestId("effort-chip")).toBeTruthy();
+    expect(within(screen.getByTestId("composer-bar")).getByTestId("composer-send")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Effort: High" })).toBeTruthy();
     expect(screen.queryByTestId("effort-picker")).toBeNull();
   });

@@ -892,5 +892,10 @@
   "toolCard.done": "Done",
   "toolCard.failed": "Failed",
   "toolCard.noResult": "No result",
-  "toolCard.noResultYet": "No result yet"
+  "toolCard.noResultYet": "No result yet",
+  "composer.menu": "More actions",
+  "composer.sendOptions": "Send options",
+  "composer.commands": "Slash commands",
+  "composer.menuMode": "Permission mode",
+  "composer.menuEffort": "Effort"
 }

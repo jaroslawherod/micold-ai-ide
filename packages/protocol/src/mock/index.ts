@@ -50,6 +50,8 @@ export interface MockControl {
   seedLongTranscript(session: SessionId): void;
   /** Gives a session a 30-entry history of one prompt, then ten tool calls each answered by a result, with a text entry before most of them (2296 SC-001). */
   seedToolRun(session: SessionId): void;
+  /** Ends a session's transcript with a `closed` event, as when its session leaves the feed, without removing the session row (2296 header pill). */
+  endTranscript(session: SessionId): void;
   /** Gives a session the tool-card edge cases: a call that never gets a result, a result whose call is not in the history, a failed result, and a truncated one (2296 FR-003). */
   seedToolEdgeCases(session: SessionId): void;
   /** Marks every working-tree draft of `location` sent, as `sendReview` does, without the session. */
@@ -1104,6 +1106,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
 
   const control: MockControl = {
     pushChange: (c) => pushBatch([c]),
+    endTranscript: (session) => tell(session, { type: "closed" }),
     seedToolRun: (session) => {
       addEntry(session, "user", "text", "Run the ten checks");
       for (let i = 1; i <= 10; i++) {

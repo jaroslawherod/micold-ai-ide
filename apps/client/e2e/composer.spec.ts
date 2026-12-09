@@ -2,7 +2,7 @@
 // of the pane while a long transcript scrolls above it; the effort chip sits beside Send, with the
 // send hint. The mock's first session of a location is an agent session (fixture.ts).
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { signIn } from "./helpers";
+import { pickFromComposerMenu, signIn } from "./helpers";
 
 const inViewport = async (page: Page, el: Locator) => {
   const box = await el.boundingBox();
@@ -32,10 +32,11 @@ test("the composer stays in the viewport while a long transcript scrolls", async
   await scroll.evaluate((el) => (el.scrollTop = el.scrollHeight));
   expect(await inViewport(page, composer)).toBe(true);
 
-  // The effort chip beside Send, and the hint.
-  const actions = page.getByTestId("composer-actions");
-  await expect(actions.getByTestId("effort-chip")).toBeVisible();
-  await expect(actions.getByTestId("composer-send")).toBeVisible();
+  // The effort chip opens from the "+" menu below the bar; the hint shows while the field is focused.
+  await pickFromComposerMenu(page, "effort");
+  await expect(page.getByTestId("composer-actions").getByTestId("effort-chip")).toBeVisible();
+  await expect(page.getByTestId("composer-bar").getByTestId("composer-send")).toBeVisible();
+  await page.getByLabel("Prompt", { exact: true }).focus();
   await expect(page.getByTestId("composer-hint")).toHaveText(/^Enter to send, (Alt|Option)\+Enter for a new line$/);
 });
 
@@ -54,6 +55,7 @@ test("in a short window the session pane scrolls as a whole, so Send stays reach
 test("the effort chip opens its choices; Escape closes them", async ({ page }) => {
   await signIn(page);
   await page.getByTestId("session-row").first().click();
+  await pickFromComposerMenu(page, "effort");
   const chip = page.getByTestId("effort-chip");
   await chip.click();
   await expect(page.getByRole("menuitem", { name: "Max" })).toBeVisible();
@@ -65,4 +67,19 @@ test("the effort chip opens its choices; Escape closes them", async ({ page }) =
   await expect(chip).toHaveText("Effort: Max");
   // The keyboard returns to the chip after a pick (Review A M1b F4; closes TDD-F3's ChoiceChip case).
   await expect(chip).toBeFocused();
+});
+
+// #2296 US4: the "+" menu holds attach, slash commands, mode, effort and expand; today Send has no chevron.
+test("the + menu lists the composer's actions and Send has no options chevron", async ({ page }) => {
+  await signIn(page);
+  await page.getByTestId("session-row").first().click();
+  await page.getByTestId("composer-menu").click();
+  for (const item of ["attach", "commands", "mode", "effort", "expand"]) await expect(page.getByTestId(`composer-menu-${item}`)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("composer-menu-attach")).toHaveCount(0);
+  await expect(page.getByTestId("composer-send-options")).toHaveCount(0);
+  await expect(page.getByTestId("composer-bar").getByTestId("composer-expand")).toBeVisible();
+  // Slash commands from the menu open the command list.
+  await pickFromComposerMenu(page, "commands");
+  await expect(page.getByLabel("Prompt", { exact: true })).toHaveValue("/");
 });
