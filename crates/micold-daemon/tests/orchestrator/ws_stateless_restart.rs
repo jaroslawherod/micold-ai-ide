@@ -111,6 +111,20 @@ async fn a_running_task_is_interrupted_by_a_restart_and_restarted_with_a_fresh_t
         .await;
     assert_eq!(restarted["type"], "ok", "{restarted}");
     assert_eq!(served(&d, &one).as_deref(), Some(REPLACED_ORG_TOKEN));
+    // #2309 FR-003: the session Restart opened is a structured Auto one, not a terminal.
+    let opened: Vec<_> = d
+        .state
+        .catalog_snapshot()
+        .projects
+        .iter()
+        .flat_map(|p| p.sessions.clone())
+        .filter(|s| s.kind == micold_core::session::SessionKind::Structured)
+        .collect();
+    assert_eq!(opened.len(), 1, "one structured session: {opened:?}");
+    assert_eq!(
+        opened[0].permission_mode,
+        micold_core::session::PermissionMode::Auto
+    );
     // The restart's own conversation is closed by now: a location with no session ends its task,
     // so the token stays held only because a session was started there.
     tokio::time::sleep(Duration::from_millis(500)).await;
@@ -120,6 +134,49 @@ async fn a_running_task_is_interrupted_by_a_restart_and_restarted_with_a_fresh_t
         .ask(json!({"id":10,"type":"restart_task","daemon":"d1","task":task}))
         .await;
     assert_eq!(again["type"], "error", "a second click is refused: {again}");
+}
+
+/// #2309 FR-003: a Restart that fails (the daemon is not there) puts the interrupted row back, so
+/// the user can try again; it is not lost and no pending row is left.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_restart_puts_the_interrupted_task_back() {
+    fake_stream_cli();
+    let s = stand();
+    crate::mcp::git(
+        s.home.path(),
+        &[
+            "remote",
+            "add",
+            "origin",
+            "https://github.com/max-speed/max-speed.git",
+        ],
+    );
+    let api = Api::start_with_tokens(fast(), |_, _| {}).await;
+    let d = daemon(&api, &s, false).await;
+    let mut ws = api.client().await;
+    let one = project(&mut ws).await;
+    add_org_token(&mut ws, "org", ORG_TOKEN).await;
+    let made = ws
+        .ask(
+            json!({"id":4,"type":"create_session","daemon":"d1","project":one,
+            "location":format!("{one}#"),"kind":"terminal"}),
+        )
+        .await;
+    assert_eq!(made["type"], "session_created", "{made}");
+    assert_eq!(served(&d, &one).as_deref(), Some(ORG_TOKEN));
+    let d = restart(&api, &d, "boot-2").await;
+    let task = interrupted(&mut ws, 6).await[0]["task"]
+        .as_str()
+        .expect("task")
+        .to_owned();
+    d.drop_link();
+    let failed = ws
+        .ask(json!({"id":8,"type":"restart_task","daemon":"d1","task":task}))
+        .await;
+    assert_eq!(failed["type"], "error", "{failed}");
+    let listed = interrupted(&mut ws, 9).await;
+    assert_eq!(listed.len(), 1, "the row is back: {listed:?}");
+    assert_eq!(listed[0]["task"], task.as_str());
 }
 
 /// A worktree order whose link is cut before the daemon answers is sent again, with a fresh

@@ -7268,16 +7268,22 @@ impl DaemonState {
                     let at = provider
                         .last_activity(&config_dir, &cwd, id)
                         .unwrap_or(std::time::SystemTime::UNIX_EPOCH);
-                    found.push((
-                        at,
-                        Session::restored(
-                            SessionId::from_uuid(id),
-                            location.clone(),
-                            label,
-                            TerminalMode::AiCli,
-                            which,
-                        ),
-                    ));
+                    // The kind a new session of this CLI is (#2309, FR-001): a recovered Claude
+                    // Code conversation is structured in Auto and resumes, any other CLI's stays
+                    // a terminal session. A CLI that cannot run Auto reports it on its `init`.
+                    let Ok((kind, mode)) = crate::catalog::new_session_kind(which, None) else {
+                        continue;
+                    };
+                    let mut session = Session::restored_of_kind(
+                        SessionId::from_uuid(id),
+                        location.clone(),
+                        label,
+                        TerminalMode::AiCli,
+                        which,
+                        kind,
+                    );
+                    session.permission_mode = mode;
+                    found.push((at, session));
                 }
             }
         }
