@@ -97,7 +97,7 @@ Post-design re-check: unchanged, all PASS.
 | FR-005, SC-003 | unit + integration | `lifecycle` target/detail per command and outcome; `ws_lifecycle` one row per request: ok, refused (role, visibility, busy), failed, socket closed mid-create |
 | FR-005 (guard) | unit | `lifecycle`: an armed `AuditGuard` dropped inside a tokio runtime leaves exactly one `outcome_unknown` row; a written one leaves none extra |
 | FR-006, SC-004 | unit + integration | `LifecycleCommand::of` ignores `prompt`; `ws_lifecycle` start with a prompt, no row contains it |
-| FR-007 | integration | `ws_lifecycle`: the audit append fails (the seed of `start_with_tokens` drops the audit table from the SQLite file; the tasks unit confirms the orchestrator's start does not recreate it, else picks another store fault); reply and worktree/session unchanged, warn logged |
+| FR-007 | integration | `ws_lifecycle`: the audit append fails (the seed of `start_with_tokens` installs a `BEFORE INSERT` trigger on `audit_log` that raises, which the orchestrator's start does not undo: sqlx applies only unrecorded migrations; tasks.md T014); reply and worktree/session unchanged; the warn line is `TokenService::audit`'s existing one |
 | FR-008 | unit + integration | `lifecycle::actor` with and without a user (`client:<role>` fallback); `ws_lifecycle` rows name `user:test-user` |
 
 Details and alternatives: [research.md](research.md). Wire and row format:
