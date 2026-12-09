@@ -1627,13 +1627,14 @@ mod tests {
             role: Role::Operator,
             created_at: 1,
         };
-        let identity = |provider, subject: &str, id: &str, email: Option<&str>, verified| Identity {
-            provider,
-            subject: subject.to_owned(),
-            user: UserId::new(id).unwrap(),
-            email: email.map(str::to_owned),
-            email_verified: verified,
-        };
+        let identity =
+            |provider, subject: &str, id: &str, email: Option<&str>, verified| Identity {
+                provider,
+                subject: subject.to_owned(),
+                user: UserId::new(id).unwrap(),
+                email: email.map(str::to_owned),
+                email_verified: verified,
+            };
         store.create_user(&user("b")).unwrap();
         store.create_user(&user("a")).unwrap();
         store.create_user(&user("gone")).unwrap();
