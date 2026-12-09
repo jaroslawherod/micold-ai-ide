@@ -20,7 +20,7 @@ use crate::ws_support::{fast, Api, Ws};
 
 const REPLACED_ORG_TOKEN: &str = "fake-good-replacement-for-the-org";
 
-async fn project(ws: &mut Ws) -> String {
+pub(crate) async fn project(ws: &mut Ws) -> String {
     let reply = ws.ask(json!({"id":1,"type":"subscribe"})).await;
     reply["snapshot"]["projects"]
         .as_array()
@@ -33,7 +33,7 @@ async fn project(ws: &mut Ws) -> String {
 }
 
 /// Daemon `d1` restarted: its link dropped as a crash does and dialled again with `boot`.
-async fn restart(api: &Api, d: &Daemon, boot: &'static str) -> Daemon {
+pub(crate) async fn restart(api: &Api, d: &Daemon, boot: &'static str) -> Daemon {
     d.drop_link();
     let again = Daemon::link_announcing(&api.orchestrator, "d1", Arc::clone(&d.state), |a| {
         a.boot_id = Some(boot.to_owned());
@@ -42,7 +42,7 @@ async fn restart(api: &Api, d: &Daemon, boot: &'static str) -> Daemon {
     again
 }
 
-fn served(d: &Daemon, project: &str) -> Option<String> {
+pub(crate) fn served(d: &Daemon, project: &str) -> Option<String> {
     match d.state.task_tokens().answer_at(
         &TaskId::for_location(&format!("{project}#")),
         Instant::now(),
@@ -52,7 +52,7 @@ fn served(d: &Daemon, project: &str) -> Option<String> {
     }
 }
 
-async fn interrupted(ws: &mut Ws, id: u64) -> Vec<Value> {
+pub(crate) async fn interrupted(ws: &mut Ws, id: u64) -> Vec<Value> {
     let reply = ws
         .ask(json!({"id":id,"type":"list_interrupted_tasks"}))
         .await;

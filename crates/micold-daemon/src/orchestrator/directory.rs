@@ -2346,7 +2346,10 @@ impl InProcess {
             let provider = match conversation.welcomed() {
                 Some((_, settings)) => provider_id(settings.default_ai_cli),
                 None => {
-                    tracing::warn!(daemon, "no settings read for a restart: the default provider");
+                    tracing::warn!(
+                        daemon,
+                        "no settings read for a restart: the default provider"
+                    );
                     provider_id(AiCli::default())
                 }
             };

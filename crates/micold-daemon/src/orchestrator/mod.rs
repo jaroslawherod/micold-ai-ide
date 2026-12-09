@@ -356,7 +356,18 @@ pub async fn run(
         settings: config.auth,
         data_dir: config.data_dir.clone(),
     };
-    let opened = open_store(database, config.data_dir, Arc::new(SystemClock));
+    // The data lock is taken after the ops listener serves `/healthz` and before any state is
+    // read (#2309, FR-015, research D3): a replacement waits here, not ready, for the process it
+    // replaces to be gone.
+    let data_dir = config.data_dir;
+    let opened = async move {
+        let lock_path = data_dir.join(DATA_LOCK_FILE);
+        let lock =
+            tokio::task::spawn_blocking(move || crate::data_lock::DataLock::acquire(&lock_path))
+                .await
+                .map_err(io::Error::other)??;
+        open_store(database, data_dir, Arc::new(SystemClock), Some(lock)).await
+    };
     run_ops_first(config.endpoint, ops, api, enroll, link, auth, opened).await
 }
 
@@ -645,9 +656,14 @@ async fn open_store(
     database: Option<DatabaseConfig>,
     data_dir: PathBuf,
     clock: Arc<dyn Clock>,
+    mut lock: Option<crate::data_lock::DataLock>,
 ) -> io::Result<Opened> {
     tokio::task::spawn_blocking(move || {
         let handle = db::open(database.as_ref(), BindScope::LoopbackOnly, &data_dir)?;
+        // PostgreSQL's own fence, before anything is read or imported (research D3).
+        if let Some(lock) = lock.as_mut() {
+            lock.hold_postgres(&handle)?;
+        }
         db::import::import_registry_json(&handle, &data_dir, clock.wall_secs())
             .map_err(io::Error::other)?;
         let tokens = tokens::TokenService::open(Arc::clone(&handle), &data_dir, clock)
@@ -656,6 +672,7 @@ async fn open_store(
             store: Arc::new(db::SqlRegistryStore::new(Arc::clone(&handle))),
             handle,
             tokens: Arc::new(tokens),
+            _lock: lock,
         })
     })
     .await
@@ -668,7 +685,13 @@ struct Opened {
     /// The open database, for the enrollment endpoint's stores (#1729).
     handle: Arc<db::StoreHandle>,
     tokens: Arc<tokens::TokenService>,
+    /// Held for the orchestrator's life (#2309, FR-015).
+    _lock: Option<crate::data_lock::DataLock>,
 }
+
+/// The file under the data directory whose exclusive lock fences a terminating orchestrator
+/// from its replacement (#2309).
+pub const DATA_LOCK_FILE: &str = "orchestrator.lock";
 
 /// Run the orchestrator on `socket` with `clock`, on the store `database` and `data_dir` name, as
 /// [`run`] does after reading the configuration (tests pass their own).
@@ -678,7 +701,7 @@ pub async fn run_configured(
     database: Option<DatabaseConfig>,
     data_dir: PathBuf,
 ) -> io::Result<()> {
-    let opened = open_store(database, data_dir, Arc::clone(&clock)).await?;
+    let opened = open_store(database, data_dir, Arc::clone(&clock), None).await?;
     run_with(socket, clock, opened.store).await
 }
 
@@ -691,7 +714,7 @@ pub async fn run_configured_with_api(
     data_dir: PathBuf,
     api: ApiListener,
 ) -> io::Result<()> {
-    let opened = open_store(database, data_dir, Arc::clone(&clock)).await?;
+    let opened = open_store(database, data_dir, Arc::clone(&clock), None).await?;
     serve(
         config::endpoint_at(socket),
         clock,

@@ -209,7 +209,11 @@ mod tests {
         let kept = store(dir.path());
         let saved = kept.load().unwrap();
         assert_eq!(saved.rows.len(), 2, "{saved:?}");
-        let a = saved.rows.iter().find(|r| r.task == TaskId::new("a")).unwrap();
+        let a = saved
+            .rows
+            .iter()
+            .find(|r| r.task == TaskId::new("a"))
+            .unwrap();
         assert_eq!((a.state, a.dir.as_str()), (TaskState::Interrupted, "w1"));
         assert_eq!(saved.boots["d1"], "boot-2");
         kept.forget_daemon("d1").unwrap();

@@ -21,9 +21,9 @@ use micold_core::scoped_credential::SecretToken;
 
 use super::db::daemon_migrations::SqlMigrationStore;
 use super::db::env_notices::SqlEnvNoticeStore;
-use super::db::task_book::SqlTaskBookStore;
 use super::db::projects::{RowChange, RowUpdate, SqlProjectStore};
 use super::db::setup::SqlSetupStore;
+use super::db::task_book::SqlTaskBookStore;
 use super::db::tokens::{Removal, SqlTokenStore, TokenRow};
 use super::db::{SqlAuditStore, StoreHandle};
 use super::Clock;

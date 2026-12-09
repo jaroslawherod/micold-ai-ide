@@ -495,7 +495,11 @@ mod tests {
         // The same boot id: nothing happened to the daemon; the running row is still running.
         assert_eq!(book.observe_boot("d1", Some("boot-1")), (vec![], vec![]));
         let (interrupted, _) = book.observe_boot("d1", Some("boot-2"));
-        assert_eq!(interrupted.len(), 1, "the running task, and not the ended one");
+        assert_eq!(
+            interrupted.len(),
+            1,
+            "the running task, and not the ended one"
+        );
         assert_eq!(interrupted[0].task, task("a"));
         drop(book);
         // The interruption was written too.
@@ -508,6 +512,9 @@ mod tests {
         assert!(book.observe_restart("d1", Some("boot-1")).2);
         assert!(!book.observe_restart("d1", Some("boot-1")).2);
         assert!(book.observe_restart("d1", Some("boot-2")).2);
-        assert!(!book.observe_restart("d1", None).2, "an older daemon announces none");
+        assert!(
+            !book.observe_restart("d1", None).2,
+            "an older daemon announces none"
+        );
     }
 }
