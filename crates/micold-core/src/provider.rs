@@ -849,23 +849,25 @@ impl AiCliProvider for ClaudeProvider {
     }
 
     fn recorded_events(&self, config_dir: &Path, cwd: &Path, session_id: Uuid) -> Vec<String> {
-        let Ok(contents) =
-            std::fs::read_to_string(self.transcript_path(config_dir, cwd, session_id))
-        else {
+        // Only the tail a stream can hold: the last MAX_EVENTS_FILE_BYTES, whole lines, newest
+        // MAX_EVENTS kept (the stream would trim to its bounds anyway).
+        let Some(bytes) = crate::first_turn::read_suffix_bounded(
+            &self.transcript_path(config_dir, cwd, session_id),
+            crate::structured::MAX_EVENTS_FILE_BYTES,
+        ) else {
             return Vec::new();
         };
-        contents
+        let mut kept: Vec<String> = String::from_utf8_lossy(&bytes)
             .lines()
             .filter(|line| {
-                let Ok(value) = serde_json::from_str::<serde_json::Value>(line) else {
-                    return false;
-                };
-                matches!(value["type"].as_str(), Some("user" | "assistant"))
-                    && value["isSidechain"].as_bool() != Some(true)
-                    && value["isMeta"].as_bool() != Some(true)
+                serde_json::from_str::<serde_json::Value>(line)
+                    .is_ok_and(|value| crate::first_turn::claude_is_replayed_message(&value))
             })
             .map(str::to_owned)
-            .collect()
+            .collect();
+        let excess = kept.len().saturating_sub(crate::structured::MAX_EVENTS);
+        kept.drain(..excess);
+        kept
     }
 
     fn read_label(&self, config_dir: &Path, cwd: &Path, session_id: Uuid) -> Option<String> {

@@ -208,6 +208,45 @@ fn complete_lines(bytes: &[u8]) -> impl Iterator<Item = &[u8]> {
         .filter(|line| !line.is_empty())
 }
 
+/// The last `budget` bytes of `path` cut to whole lines: a cut that lands inside a line drops that
+/// partial first line. `None` when the file cannot be read.
+pub fn read_suffix_bounded(path: &Path, budget: u64) -> Option<Vec<u8>> {
+    use std::io::{Seek, SeekFrom};
+    let mut file = std::fs::File::open(path).ok()?;
+    let len = file.metadata().ok()?.len();
+    let start = len.saturating_sub(budget);
+    file.seek(SeekFrom::Start(start)).ok()?;
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes).ok()?;
+    if start > 0 {
+        // Whole lines only: the first line is partial unless the byte before the cut ended one.
+        let mut before = [0u8; 1];
+        file.seek(SeekFrom::Start(start - 1)).ok()?;
+        file.read_exact(&mut before).ok()?;
+        if before[0] != b'\n' {
+            let skip = bytes
+                .iter()
+                .position(|&b| b == b'\n')
+                .map_or(bytes.len(), |i| i + 1);
+            bytes.drain(..skip);
+        }
+    }
+    Some(bytes)
+}
+
+/// Whether a Claude transcript record is a conversation message a session replays: a real
+/// `user` or `assistant` turn, not a sidechain, meta, compaction-summary or transcript-only record.
+pub fn claude_is_replayed_message(record: &Value) -> bool {
+    let flag = |key: &str| record.get(key).and_then(Value::as_bool) == Some(true);
+    matches!(
+        record.get("type").and_then(Value::as_str),
+        Some("user" | "assistant")
+    ) && !flag("isSidechain")
+        && !flag("isMeta")
+        && !flag("isCompactSummary")
+        && !flag("isVisibleInTranscriptOnly")
+}
+
 /// The length of `bytes` up to and including its last `\n`: the part made of complete lines.
 fn complete_len(bytes: &[u8]) -> usize {
     bytes

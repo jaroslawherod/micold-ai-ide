@@ -8594,6 +8594,9 @@ impl DaemonState {
         let Some(config) = provider.config_dir() else {
             return Vec::new();
         };
+        if !provider.has_recorded_conversation(&config, &cwd, handle) {
+            return Vec::new();
+        }
         provider
             .recorded_events(&config, &cwd, handle)
             .iter()
