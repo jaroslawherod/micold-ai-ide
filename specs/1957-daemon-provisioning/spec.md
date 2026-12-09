@@ -59,7 +59,14 @@ the owner's API, start it, and observe it online in the daemon list; no other st
    start it, **Then** the orchestrator provisions it, progress steps are visible while it runs, and
    the daemon appears online within the bounded start time.
 2. **Given** a reachable SSH host with a key the orchestrator holds, **When** the owner adds and
-   starts an SSH-host daemon, **Then** the daemon is copied to the host, started, and appears online.
+   starts an SSH-host daemon whose host key the owner has confirmed, **Then** the daemon is copied to
+   the host, started, and appears online.
+2a. **Given** an SSH host whose key the owner has not yet confirmed, **When** the owner starts its
+   daemon, **Then** the start is refused and the fingerprint the host offers is shown; **When** the
+   owner confirms it and starts again, **Then** the start goes ahead.
+2b. **Given** a pinned SSH host whose key has since changed, **When** the owner starts its daemon,
+   **Then** the start is refused with the pinned and the offered fingerprints shown, until the owner
+   explicitly confirms the new one.
 3. **Given** a start step fails (target unreachable, copy refused, version mismatch, step timeout),
    **When** the owner looks at the daemon, **Then** it shows the failed step and its cause, and no
    container or process created in that attempt is left behind.
@@ -146,7 +153,7 @@ the lifecycle actions appear only on the provisioned one.
 
 - **Empty input**: an add with no name, an unknown kind, an empty image or host, or resource values
   that are zero or not numbers is rejected with a field-level reason; nothing is stored.
-- **Duplicate names / concurrent starts**: two starts of one daemon (from one or two browsers, or
+- **Concurrent starts**: two starts of one daemon (from one or two browsers, or
   during a restart) result in one container, process or pod; the second reports "already starting".
 - **Concurrency across daemons**: starting or failing one daemon never changes the state or
   responsiveness of another daemon, a session or any client (Principle II).
@@ -162,6 +169,8 @@ the lifecycle actions appear only on the provisioned one.
   and Replace is offered only when it has no sessions.
 - **Stop during start**: a stop issued while a start runs cancels the start and leaves no half-started
   container, process or pod.
+- **Changed host key**: an SSH host presenting a key other than the pinned one is refused at start
+  and at any later connection until the owner re-confirms (FR-013).
 - **Duplicate name**: an add whose name is already in use is refused, naming the existing daemon.
 - **Target reachable but wrong platform**: no daemon build exists for the target's platform; the start
   fails naming it before copying anything.
@@ -239,12 +248,12 @@ the lifecycle actions appear only on the provisioned one.
   the credential shares the owner allows (feature 806 FR-013) and a pod only as Kubernetes secrets the
   owner explicitly allows (feature 686 FR-008); with none allowed, none is created or mounted. The
   orchestrator-owned secret settings (GitHub and Jira tokens, environment) stay out of scope.
-
-**Kubernetes access control**
-
 - **FR-016a**: A pod daemon's project repository MUST be cloned into its volume on start, using a
   push/pull credential only when the owner allows one (feature 686 FR-007, FR-008); how credentials
   are supplied is per FR-016 (only the credentials the owner allowed).
+
+**Kubernetes access control**
+
 - **FR-017**: The pod provisioner MUST be **off by default**; with it off, the chart MUST create no
   ServiceAccount, Role or RoleBinding for provisioning, and the pod kind MUST NOT be offered.
 - **FR-018**: With it on, the chart MUST create a ServiceAccount and a namespaced Role limited to the
@@ -255,9 +264,11 @@ the lifecycle actions appear only on the provisioned one.
 **Removal and lifecycle**
 
 - **FR-020**: Stop of a container, SSH-host or pod daemon MUST end its running daemon process (or
-  pod) and keep its stored worktrees. Remove of an SSH-host daemon MUST delete the daemon build, its
-  state; the owner authorizes the public key by hand (FR-013), so the orchestrator installs no key and removes none, and Remove tells the owner to revoke the public key on the host; it leaves the host's own files
-  and user alone. Remove of any kind MUST delete the target resources the orchestrator created, revoke the
+  pod) and keep its stored worktrees. Remove of an SSH-host daemon MUST delete the daemon build and its
+  state on the host. The owner authorizes the public key by hand (FR-013), so the orchestrator installs
+  no key and removes none; Remove tells the owner to revoke the public key on the host and leaves the
+  host's own files and user alone. Remove MUST also delete the orchestrator-held key pair and the
+  pinned host key for that daemon. Remove of any kind MUST delete the target resources the orchestrator created, revoke the
   daemon's certificate and delete its registry record.
 - **FR-021**: Remove MUST succeed in the registry even when the target is unreachable, and then list
   the leftovers by name.
@@ -316,8 +327,9 @@ the lifecycle actions appear only on the provisioned one.
 - Daemons already provisioned by the retired desktop app are not migrated: they stay linked as standing
   daemons (forget and revoke only); the owner re-adds them as provisioned ones if wanted.
 - Single tenant today; every record still carries the tenant id.
-- The state of record is the orchestrator's PostgreSQL store (`specs/1722-rn-client-k8s`, storage
-  decision); the web client reads it through the existing daemon list feed.
+- The state of record is the orchestrator's own store: SQLite and local files in local mode, PostgreSQL
+  in an opt-in network deployment (`specs/1722-rn-client-k8s`, storage decision). The container and
+  SSH kinds work in local mode with no external service; the web client reads it through the existing daemon list feed.
 
 ## Out of scope
 
