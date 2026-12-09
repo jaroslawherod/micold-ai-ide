@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-nt4ivh
 - **Started**: 2026-12-09
 - **Phase**: tasks
-- **Next step**: speckit-analyze, tasks review (opus round 1, prompt at /tmp/scratch-2309/tasks-review-prompt.txt), gate, design PR
+- **Next step**: tasks review round 1 (opus, prompt /tmp/scratch-2309/tasks-review-prompt.txt) by the orchestrator, then fix, specs-only gate, push, PR files in /tmp/scratch-2309
 
 ## Pull requests
 
@@ -33,6 +33,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|---|---|
 | D1 | spec | Owner decision for persisting session records and handovers | jaro's #2309 words are the decision; amend 2126 FR-023 explicitly | orchestrator | specs/2309-state-survives-pod-loss/spec.md#Clarifications |
 | D2 | spec | Where the former T044-T051 live | Carried over to this feature as milestone 1; spec 2071's tasks, plan and spec are back to main plus a pointer line | agent-resolved | specs/2071-persistent-local-kind-stack/spec.md |
+| D2 | tasks | M1 kept whole at 20 tasks; slice 2 split into M2 (sessions) and M3 (notes) | FR-014 makes slice 1 the unit that ships the reported bug and no scenario splits it; slice 2 splits along US3/US4; plan.md milestones relabelled M1/M2/M3 (prose) | unit | tasks.md Milestones |
 
 ## Review rounds
 
@@ -46,6 +47,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review plan 2309 | 3 | plan fix diff | a9018f57b7fe7b8759d7ff87fe03865140310958 | 0d6e395b9207d9303c074922a919bab94228ceca:733d7246d1aff1ad96dea20dfe56255418c1ec11 | CHANGES (F1 MAJOR, F2 MINOR; fixed in a9018f57b7fe7b8759d7ff87fe03865140310958) |
 | Review plan 2309 | 4 | plan fix diff | 9eb1c7257cc1312a6f20b5f4f8ab5a29a58ab75c | eea25bd929fc14dce4a95d1db868249a6e18b218:9eb1c7257cc1312a6f20b5f4f8ab5a29a58ab75c | CHANGES (F1 F2 MAJOR, F3 MINOR; fixed in 80f42882efd723f0ab39c5c23ecab0ebee61252c) |
 | Review plan 2309 | 5 | design | 0d361fbf0587047504505c72a489e4138261ae9b | 99f300535d19227fe00a116da3cf94d8a52f2084:80f42882efd723f0ab39c5c23ecab0ebee61252c | CLEAN (2 MINOR applied, prose only: generated-id note case in FR-003 test row, D6 accepted failure case) |
+| Review tasks 2309 | 1 | tasks.md and milestones | - | 0bf37e2ac8ee03da840f56d2b0f14b3fb6ff0f68:34cd7ad23a25ac5dcd26bf6b95f88cc35c3e7ecd | pending |
 
 ## Declined review findings
 
