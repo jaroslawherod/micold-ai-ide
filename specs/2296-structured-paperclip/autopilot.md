@@ -42,6 +42,8 @@
 | Diff review A (code-review, high) | M1 | origin/main...HEAD | - | - | round 1: CLEAN (fresh opus, run by orchestrator); advisory A1 applied: "No result" only for status noResult, new key `toolCard.noResultYet` (en, pl) for a running call |
 | Conformance review B (fresh opus) | M1 | origin/main...HEAD | - | - | round 1: CHANGES (B1 focus-ring e2e could not fail: now compares borderTopColor focused vs blurred; B2 AvatarMark test moved to its own file; B3 `openSeeded` moved to e2e/helpers, reused by rtl.spec.ts); all fixed, jest 1541, chromium transcript-state and rtl specs green |
 
+| Diff review A+B (orchestrator, fresh pass over origin/main...HEAD) | M2 | origin/main...HEAD | - | - | round 1: PASS. Advisories, not changed: pill reads Running while the transcript is still opening; header title repeats the top bar title (FR-004 asks for it); Disconnected/Ended pill e2e missing (no mock hook) |
+
 ## Decisions (M1)
 
 - Branch `claude/2296-m1-1796818615` from origin/main (force-push refused in cloud).
