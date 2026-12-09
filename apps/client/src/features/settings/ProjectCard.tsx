@@ -6,7 +6,7 @@
 import React, { useState } from "react";
 import { View } from "react-native";
 import { Button, Text, TextInput } from "react-native-paper";
-import type { GithubTokenEntry, RegistryPatch, RegistryProjectEntry } from "@micold/protocol";
+import type { GithubTokenEntry, RegistryProjectEntry } from "@micold/protocol";
 import { useApi } from "../../api/ApiProvider";
 import { SettingsCard } from "../../components/SettingsCard";
 import { useT } from "../../i18n/IntlProvider";
