@@ -172,7 +172,9 @@ async fn a_role_change_shows_in_the_list_and_applies_on_the_next_message() {
     assert_eq!(row(&reply, "bo")["role"], "viewer");
     // The open socket is served as a viewer now: a write is refused.
     let write = operator
-        .ask(json!({"id": 1, "type": "set_effort", "daemon": "d", "session": "s", "effort": "high"}))
+        .ask(
+            json!({"id": 1, "type": "set_effort", "daemon": "d", "session": "s", "effort": "high"}),
+        )
         .await;
     assert_eq!(write["code"], "forbidden", "{write}");
 }
@@ -183,7 +185,10 @@ async fn the_last_owner_is_refused_and_two_owners_demoting_themselves_leave_one(
     let ann = rig.user("ann", Role::Owner, "1");
     let mut alone = rig.socket(&ann).await;
     for (id, body) in [
-        (1, json!({"type": "user_set_role", "user": "ann", "role": "viewer"})),
+        (
+            1,
+            json!({"type": "user_set_role", "user": "ann", "role": "viewer"}),
+        ),
         (2, json!({"type": "user_remove", "user": "ann"})),
     ] {
         let mut request = body;
@@ -195,7 +200,8 @@ async fn the_last_owner_is_refused_and_two_owners_demoting_themselves_leave_one(
     let bo = rig.user("bo", Role::Owner, "2");
     let mut first = rig.socket(&ann).await;
     let mut second = rig.socket(&bo).await;
-    let demote = |who: &str| json!({"id": 9, "type": "user_set_role", "user": who, "role": "viewer"});
+    let demote =
+        |who: &str| json!({"id": 9, "type": "user_set_role", "user": who, "role": "viewer"});
     let (a, b) = tokio::join!(first.ask(demote("ann")), second.ask(demote("bo")));
     let oks = [&a, &b].iter().filter(|r| r["type"] == "ok").count();
     let last = [&a, &b]
