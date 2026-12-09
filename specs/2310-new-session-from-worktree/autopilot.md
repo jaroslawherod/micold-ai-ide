@@ -10,13 +10,17 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2310
 - **Worktree branch**: claude/project-thread-bn8a5w
 - **Started**: 2026-12-09
-- **Phase**: milestone M2 reviews clean, ready to push
-- **Next step**: push m2-2310 and open the M2 PR with /tmp/scratch-2310/m2-pr-body.md; orchestrator waits on CI
+- **Phase**: done
+- **Next step**: handoff
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
+| #2316 | design (spec, plan, tasks) | merged | 86434b8 |
+| #2321 | M1 row action and Details step | merged | 219bd80 |
+| #2324 | M2 redesigned picker | merged | b9ed764 |
+| close PR | close the spec | open | - |
 
 ## Milestones
 
@@ -24,9 +28,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|---|---|
 | Spec 2310 | 1 | spec | spec.md | none (ships in design PR) | reviewed (round 3 CLEAN) |
 | Plan 2310 | 2 milestones | plan | plan.md, research.md, data-model.md, quickstart.md, contracts/ | none (ships in design PR) | reviewed (round 2 CLEAN) |
-| Tasks 2310 | T001-T031 | tasks | tasks.md | none (ships in design PR) | written, round 1 CHANGES fixed, round 2 pending (Sonnet) |
-| M1 | T001–T020 | full | Row action and Details step (US1, US2) | - | implemented locally (branch m1-2310), reviews A and B round 2 done |
-| M2 | T021–T031 | full | Redesigned worktree picker (US3) | - | implemented locally (branch m2-2310), reviews A and B round 2 CLEAN |
+| Tasks 2310 | T001-T031 | tasks | tasks.md | none (ships in design PR) | merged in #2316, round 2 CLEAN |
+| M1 | T001–T020 | full | Row action and Details step (US1, US2) | - | merged in #2321 (219bd80) |
+| M2 | T021–T031 | full | Redesigned worktree picker (US3) | - | PR #2324 merged b9ed764, reviews A and B round 2 CLEAN |
 
 ## Decisions
 
@@ -53,6 +57,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M2 diff (B, conformance, sonnet) | 1 | M2 | 32816c78b0971866cb450571203da3de676c4e06 | 3dab0805832968605b185418934ae1c91aedaee2:32816c78b0971866cb450571203da3de676c4e06 | CHANGES: F1 (drift-M2.md written), F2 (red exception names behaviours), F3 (dialogs.spec comment), F4 (drift records keys) fixed |
 | M2 diff (A, code-review high) | 2 | M2 | 138f55fca02c5b9ffaa47c921ada81ac5e8b432e | 32816c78b0971866cb450571203da3de676c4e06:138f55fca02c5b9ffaa47c921ada81ac5e8b432e | CLEAN (2 minors fixed after: no-usable text by link, reveal skips non-scrolling and page ancestors) |
 | M2 diff (B, conformance, sonnet) | 2 | M2 | 138f55fca02c5b9ffaa47c921ada81ac5e8b432e | 32816c78b0971866cb450571203da3de676c4e06:138f55fca02c5b9ffaa47c921ada81ac5e8b432e | CLEAN (2 minors fixed after: no-usable text by link, reveal skips non-scrolling and page ancestors) |
+| Close diff | 1 | f2b9737..27af925 | 27af92581acf40dd9f4485e042047a34892f9d6c | 7ae1f90817a4cb7ccaa9204ce9db52faa1ce13ac:27af92581acf40dd9f4485e042047a34892f9d6c | CHANGES: F1 criteria 33→23, F2 behaviors 13, F3 eight test files, F4 PR body attribution — all fixed (prose only, no re-review per review-rounds exception) |
 
 ## Declined review findings
 
@@ -89,4 +94,9 @@ Banner stay above them. `scripts/autopilot/run-status.sh` reads these fields.>
 - M1 has 20 tasks (rule 3 threshold ~10): kept whole as the plan decided, because the row action and the Details step share the new dialog shell and neither half is observable alone with the old dialog; M1 diff is mostly tests and spec updates.
 - Cloud run: speckit-analyze (forked skill) not run in this unit; consistency checked by hand against spec FRs. Local gate: specs-only only; full gate left to CI.
 
-<Defects found outside this flow's work, scope deliberately cut, etc. Copied into the handoff.>
+- Cloud close: `e2e/stack/*` (projects, terminal, structured, structured-default) were edited for the Next step and the agent row but never run (they need the daemon); CI's `client-e2e-stack` job is their only run. It passed on #2324 (web client e2e on the real stack: success).
+- e2e coverage: the feature is covered by the Playwright mock-e2e specs (`new-session-row.spec.ts`, `new-session-picker.spec.ts`, plus the adapted `dialogs`, `worktree-session`, `phone` specs; chromium run green in the close unit, 44 passed) and by jest. The real-stack e2e covers only the adapted existing flows (Details header names the worktree, Start). The kind e2e (`scripts/e2e-kind.sh`, `micold-e2e` Rust suites) is a cluster deploy suite and does not exercise the web client, so this feature is not covered by kind e2e and needs none.
+- Test-first for M1 and M2 is LIKELY, not PROVEN (one feature commit each; M1's red reconstructed): tdd/verification.md F2.
+- Firefox and webkit Playwright projects not run in the cloud; CI runs them.
+- Spec `**Status**` set to Closed in the close PR; the close PR number goes in *Pull requests* when the orchestrator opens it.
+- `mise run gate` not run (no mise in cloud): specs-only close diff, `scripts/check-criteria-observables.sh` run instead.
