@@ -42,6 +42,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review plan 2309 | 1 | plan.md and design files | 3516fe3574730b1c99ea6472f0a2f663e27b2d42 | aff25917332c13a9d3e75ffbc9062f74f9560b71:d9a7e03ed4d9f43a27d92f52de9b90584cc866a7 | CHANGES (F1-F3 F4 MAJOR, F5-F7 MINOR; all fixed in 3516fe3574730b1c99ea6472f0a2f663e27b2d42) |
 | Review plan 2309 | 2 | plan fix diff | 3516fe3574730b1c99ea6472f0a2f663e27b2d42 | 4d560acfdff244a9038932e3ebf7be9fd08e1a8a:3516fe3574730b1c99ea6472f0a2f663e27b2d42 | CHANGES (F1 MAJOR, F2 MINOR; fixed in 733d7246) |
 | Review plan 2309 | 3 | plan fix diff | a9018f57b7fe7b8759d7ff87fe03865140310958 | 0d6e395b9207d9303c074922a919bab94228ceca:733d7246d1aff1ad96dea20dfe56255418c1ec11 | CHANGES (F1 MAJOR, F2 MINOR; fixed in a9018f57b7fe7b8759d7ff87fe03865140310958) |
+| Review plan 2309 | 4 | plan fix diff | 9eb1c7257cc1312a6f20b5f4f8ab5a29a58ab75c | eea25bd929fc14dce4a95d1db868249a6e18b218:9eb1c7257cc1312a6f20b5f4f8ab5a29a58ab75c | pending |
 
 ## Declined review findings
 
