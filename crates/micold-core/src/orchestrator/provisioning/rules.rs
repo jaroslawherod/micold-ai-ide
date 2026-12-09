@@ -31,23 +31,40 @@ pub enum PinRefusal {
 }
 
 /// `Compatible` when `supported` lists `daemon_version`.
-pub fn check_version(_daemon_version: &str, _supported: &[String]) -> VersionVerdict {
-    VersionVerdict::Compatible
+pub fn check_version(daemon_version: &str, supported: &[String]) -> VersionVerdict {
+    if supported.iter().any(|v| v == daemon_version) {
+        VersionVerdict::Compatible
+    } else {
+        VersionVerdict::Mismatch
+    }
 }
 
 /// Whether `Replace` is allowed for a daemon in `state` with `sessions` sessions.
-pub fn may_replace(_state: &ProvisionState, _sessions: usize) -> Result<(), ReplaceRefusal> {
-    Ok(())
+pub fn may_replace(state: &ProvisionState, sessions: usize) -> Result<(), ReplaceRefusal> {
+    if state.kind() != StateKind::VersionMismatch {
+        Err(ReplaceRefusal::NotMismatched)
+    } else if sessions > 0 {
+        Err(ReplaceRefusal::HasSessions)
+    } else {
+        Ok(())
+    }
 }
 
 /// The fingerprint to store as pinned: `fingerprint` only when it equals one of `pending`.
-pub fn pin_fingerprint(_pending: &[String], _fingerprint: &str) -> Result<String, PinRefusal> {
-    Ok(String::new())
+pub fn pin_fingerprint(pending: &[String], fingerprint: &str) -> Result<String, PinRefusal> {
+    if !fingerprint.is_empty() && pending.iter().any(|p| p == fingerprint) {
+        Ok(fingerprint.to_owned())
+    } else {
+        Err(PinRefusal::NotOffered)
+    }
 }
 
 /// An SSH start needs a pinned fingerprint, checked before any connection.
-pub fn require_pinned(_pinned: Option<&str>) -> Result<(), PinRefusal> {
-    Ok(())
+pub fn require_pinned(pinned: Option<&str>) -> Result<(), PinRefusal> {
+    match pinned {
+        Some(p) if !p.is_empty() => Ok(()),
+        _ => Err(PinRefusal::HostKeyNotConfirmed),
+    }
 }
 
 #[cfg(test)]
