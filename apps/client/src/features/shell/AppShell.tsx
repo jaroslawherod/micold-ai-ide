@@ -86,7 +86,7 @@ export function AppShell({ onGoTo, onNewSession, onStep, scrolled = false, drawe
     previous: onStep && (() => onStep(-1)),
   });
   // On the bare Overview (no session, changes or file) the home link leaves the screen as it is (BUG-2231).
-  const onBareOverview = pathname === "/" && !params.session && !params.changes && !params.file;
+  const onBareOverview = pathname === "/" && !params.session && !params.changes && !params.file && !params.runs;
   const home = { label: t("shell.home"), onPress: () => (onBareOverview ? undefined : onHome ? onHome() : router.push({ pathname: "/", params: {} } as never)) };
   const navIcon = useRef<React.ComponentRef<typeof View>>(null);
   const goTo = t("shell.goTo", { mod: modKeyLabel() });
