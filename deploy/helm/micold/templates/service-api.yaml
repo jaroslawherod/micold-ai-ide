@@ -1,0 +1,18 @@
+{{- if include "micold.apiExposed" . }}
+{{- /* FR-003, FR-016: the client API Service, only with the API on every pod address and a provider. */}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "micold.fullname" . }}-orchestrator-api
+  labels:
+    {{- include "micold.labels" . | nindent 4 }}
+    app.kubernetes.io/component: orchestrator
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "micold.selectorLabels" (list . "orchestrator") | nindent 4 }}
+  ports:
+    - name: api
+      port: 8080
+      targetPort: api
+{{- end }}

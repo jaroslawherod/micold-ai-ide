@@ -240,7 +240,11 @@
           "additionalProperties": false,
           "properties": {
             "config": {
-              "type": "string"
+              "type": "string",
+              "description": "The [auth] table without its header; client secrets are files, never values.",
+              "not": {
+                "pattern": "(?m)^\\s*client_secret\\s*="
+              }
             },
             "secret": {
               "type": "string"
@@ -250,6 +254,70 @@
               "pattern": "^(/.*)?$"
             }
           }
+        },
+        "signingKey": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "secret": {
+              "type": "string",
+              "description": "A Secret with signing-key.pem, by name; a key value is never accepted."
+            }
+          }
+        },
+        "ca": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "secret": {
+              "type": "string",
+              "description": "A Secret with ca.key and ca.crt, by name."
+            }
+          }
+        },
+        "enroll": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "publicUrl": {
+              "type": "string",
+              "pattern": "^(https://[^/]+)?$"
+            },
+            "service": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "ClusterIP",
+                    "NodePort",
+                    "LoadBalancer"
+                  ]
+                },
+                "annotations": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "podAnnotations": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "terminationGracePeriodSeconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 600
         }
       }
     },
@@ -319,6 +387,95 @@
           "additionalProperties": false
         }
       }
+    },
+    "link": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "tls": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "secret": {
+              "type": "string"
+            }
+          }
+        },
+        "service": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": [
+                "LoadBalancer",
+                "ClusterIP",
+                "NodePort"
+              ]
+            },
+            "annotations": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            },
+            "loadBalancerClass": {
+              "type": "string"
+            },
+            "externalTrafficPolicy": {
+              "type": "string",
+              "enum": [
+                "",
+                "Cluster",
+                "Local"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "gateway": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        }
+      }
+    },
+    "ingress": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        }
+      }
+    },
+    "certManager": {
+      "type": "object",
+      "properties": {
+        "link": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "duration": {
+              "type": "string",
+              "pattern": "^[0-9]+h$"
+            },
+            "renewBefore": {
+              "type": "string",
+              "pattern": "^[0-9]+h$"
+            }
+          }
+        }
+      }
     }
   },
   "required": [
@@ -349,5 +506,318 @@
         "repository"
       ]
     }
-  }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "link": {
+            "properties": {
+              "enabled": {
+                "const": true
+              }
+            },
+            "required": [
+              "enabled"
+            ]
+          }
+        },
+        "required": [
+          "link"
+        ]
+      },
+      "then": {
+        "properties": {
+          "orchestrator": {
+            "properties": {
+              "ca": {
+                "properties": {
+                  "secret": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "secret"
+                ]
+              }
+            },
+            "required": [
+              "ca"
+            ]
+          },
+          "link": {
+            "properties": {
+              "tls": {
+                "properties": {
+                  "secret": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "secret"
+                ]
+              }
+            },
+            "required": [
+              "tls"
+            ]
+          }
+        },
+        "required": [
+          "orchestrator",
+          "link"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "orchestrator": {
+            "properties": {
+              "enroll": {
+                "properties": {
+                  "enabled": {
+                    "const": true
+                  }
+                },
+                "required": [
+                  "enabled"
+                ]
+              }
+            },
+            "required": [
+              "enroll"
+            ]
+          }
+        },
+        "required": [
+          "orchestrator"
+        ]
+      },
+      "then": {
+        "anyOf": [
+          {
+            "properties": {
+              "orchestrator": {
+                "properties": {
+                  "ca": {
+                    "properties": {
+                      "secret": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "secret"
+                    ]
+                  }
+                },
+                "required": [
+                  "ca"
+                ]
+              }
+            },
+            "required": [
+              "orchestrator"
+            ]
+          },
+          {
+            "properties": {
+              "state": {
+                "properties": {
+                  "persistence": {
+                    "properties": {
+                      "enabled": {
+                        "const": true
+                      }
+                    },
+                    "required": [
+                      "enabled"
+                    ]
+                  }
+                },
+                "required": [
+                  "persistence"
+                ]
+              }
+            },
+            "required": [
+              "state"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "orchestrator": {
+            "properties": {
+              "auth": {
+                "properties": {
+                  "bootstrapCodeFile": {
+                    "pattern": "^/etc/micold/auth/"
+                  }
+                },
+                "required": [
+                  "bootstrapCodeFile"
+                ]
+              }
+            },
+            "required": [
+              "auth"
+            ]
+          }
+        },
+        "required": [
+          "orchestrator"
+        ]
+      },
+      "then": {
+        "properties": {
+          "orchestrator": {
+            "properties": {
+              "auth": {
+                "properties": {
+                  "secret": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "secret"
+                ]
+              }
+            },
+            "required": [
+              "auth"
+            ]
+          }
+        },
+        "required": [
+          "orchestrator"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "gateway": {
+            "properties": {
+              "enabled": {
+                "const": true
+              }
+            },
+            "required": [
+              "enabled"
+            ]
+          }
+        },
+        "required": [
+          "gateway"
+        ]
+      },
+      "then": {
+        "properties": {
+          "orchestrator": {
+            "properties": {
+              "api": {
+                "properties": {
+                  "enabled": {
+                    "const": true
+                  },
+                  "bindAll": {
+                    "const": true
+                  }
+                },
+                "required": [
+                  "enabled",
+                  "bindAll"
+                ]
+              },
+              "auth": {
+                "properties": {
+                  "config": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "config"
+                ]
+              }
+            },
+            "required": [
+              "api",
+              "auth"
+            ]
+          }
+        },
+        "required": [
+          "orchestrator"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "ingress": {
+            "properties": {
+              "enabled": {
+                "const": true
+              }
+            },
+            "required": [
+              "enabled"
+            ]
+          }
+        },
+        "required": [
+          "ingress"
+        ]
+      },
+      "then": {
+        "properties": {
+          "orchestrator": {
+            "properties": {
+              "api": {
+                "properties": {
+                  "enabled": {
+                    "const": true
+                  },
+                  "bindAll": {
+                    "const": true
+                  }
+                },
+                "required": [
+                  "enabled",
+                  "bindAll"
+                ]
+              },
+              "auth": {
+                "properties": {
+                  "config": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "config"
+                ]
+              }
+            },
+            "required": [
+              "api",
+              "auth"
+            ]
+          }
+        },
+        "required": [
+          "orchestrator"
+        ]
+      }
+    }
+  ]
 }

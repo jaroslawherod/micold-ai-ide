@@ -60,6 +60,58 @@ orchestrator:
   # Extra environment of the orchestrator container, a list of {name, value} (tests only, #2126:
   # ci/local-fakes.yaml sets MICOLD_GITHUB_API_URL to the fake GitHub).
   env: []
+  # The signing key set (#1740): a Secret with `signing-key.pem`, mounted read-only at
+  # /etc/micold/signing and named by `signing_key_file`. "" lets the orchestrator generate one.
+  signingKey:
+    secret: ""
+  # The CA (#1740): a Secret with `ca.key` and `ca.crt`. An init container copies both into the
+  # 0700 `ca/` directory of the data volume. "" lets the orchestrator generate the CA, which needs
+  # a persistent data volume. Required by `link.enabled`.
+  ca:
+    secret: ""
+  # The enrollment listener (#1740): `--enroll-listen=0.0.0.0:8444` and a ClusterIP Service.
+  enroll:
+    enabled: false
+    # The https URL the enrollment certificate names. "" is the in-cluster enroll Service.
+    publicUrl: ""
+    service:
+      type: ClusterIP
+      annotations: {}
+  # Extra pod annotations, for example a reloader annotation that restarts the pod when the link
+  # certificate is renewed (the link listener reads its files once at start).
+  podAnnotations: {}
+  # Must exceed the orchestrator's drain time (#1742). 30 is Kubernetes' own default and is not
+  # rendered.
+  terminationGracePeriodSeconds: 30
+
+link:
+  # true: the daemon-link listener `[link_listener]` on `port` (mTLS, terminated by the
+  # orchestrator) and a Service in front of it. Needs `orchestrator.ca.secret` and `tls.secret`.
+  enabled: false
+  port: 8443
+  tls:
+    # A Secret with `tls.crt` and `tls.key`, signed by the orchestrator CA, mounted read-only at
+    # /etc/micold/link-tls.
+    secret: ""
+  service:
+    # LoadBalancer, or ClusterIP/NodePort (for example behind a TLSRoute).
+    type: LoadBalancer
+    annotations: {}
+    loadBalancerClass: ""
+    externalTrafficPolicy: ""
+
+# Routes (#1740): they front the client API, so they need the API on every pod address and a
+# sign-in provider (FR-016). The route templates arrive with the next milestone.
+gateway:
+  enabled: false
+ingress:
+  enabled: false
+
+certManager:
+  link:
+    # The link certificate is read once at start: a renewal needs a pod restart.
+    duration: 8760h
+    renewBefore: 720h
 
 hostData:
   # A directory on the (single) node holding all state as hostPath subdirectories: postgres/,

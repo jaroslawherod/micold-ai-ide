@@ -72,7 +72,7 @@ refute "defaults have no ca-seed" "$work/d.yaml" 'ca-seed'
 refute "defaults have no [link_listener]" "$work/d.yaml" 'link_listener'
 
 # The schema rejects what would put a secret in values or leave the link without its files.
-rejects "a plain client secret in the auth config is refused" plain 'client_secret' \
+rejects "a plain client secret in the auth config is refused" plain 'auth/config' \
   --set-string orchestrator.auth.config='[auth.providers.github]
 client_secret = "hunter2"'
 rejects "a plain signing key value is refused" plainkey 'pem|additional|signingKey' \
