@@ -48,7 +48,7 @@ export function NewSessionDetails({ t, choice, daemonName, message, canChange, p
   const { height } = useWindowDimensions();
   const agents = [...providers.map((p) => ({ value: p, label: p })), { value: TERMINAL, label: t("session.new.terminal") }];
   return (
-    <ScrollView testID="new-session-details" style={{ maxHeight: Math.max(240, height - 220) }} contentContainerStyle={{ paddingHorizontal: spacing.lg, gap: spacing.sm }}>
+    <ScrollView testID="new-session-details" style={{ maxHeight: Math.max(120, height - 220) }} contentContainerStyle={{ paddingHorizontal: spacing.lg, gap: spacing.sm }}>
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: spacing.sm }}>
         {choice ? (
           <View style={{ flex: 1, minWidth: 0 }}>

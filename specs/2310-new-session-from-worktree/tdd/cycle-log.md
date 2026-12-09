@@ -15,12 +15,14 @@ files below, and Playwright (chromium, mock build of the pre-feature source) for
 | T003 | tests/session/worktreeChoices.test.ts | suite fails: `Cannot find module '../../src/features/session/worktreeChoices'` | passes |
 | T007 | e2e/new-session-row.spec.ts (row action, keyboard route, offline) | 4 of 4 fail: `location-new-session` not found / not focused | passes |
 | T008 | tests/sidebar/Sidebar.test.tsx, tests/sidebar/components.test.tsx | 8 tests fail: no `location-new-session` button on any row, dialog never opens on Details | passes |
-| T011 | tests/session/NewSessionDialog.test.tsx | 15 tests fail (steps, Next / Change, Details, mode picked from a dropdown, Bypass confirm); the old dialog has one step and a radio mode list | passes (44 tests) |
+| T011 | tests/session/NewSessionDialog.test.tsx | 23 tests fail (steps, Next / Change, Details, mode picked from a dropdown, Bypass confirm); the old dialog has one step and a radio mode list | passes (44 tests) |
 | T012 | e2e/new-session-row.spec.ts (fits 1280x720, agent row, axe light and dark) | 5 of 5 fail: Details step not found (timeout) | passes |
 
-Red totals: jest 31 failed, 44 passed (6 of 7 suites failed; the one passing suite holds tests the
-pre-feature dialog already satisfied); Playwright 9 failed of 9 on the row spec. Full output of the runs is in
-the cloud session scratchpad (`red-jest.txt`, `red-e2e.txt`); the failing reasons above are from them.
+Red totals: jest 31 failed tests, 44 passed, in 7 suite runs (two jest projects): 6 suite files failed
+(SegmentedChoice, SelectField and worktreeChoices fail to load: 3 "Cannot find module" suite failures, no
+test counted; sidebar/components 2 + Sidebar 6 = 8 failed tests; NewSessionDialog 23 failed tests), 1 suite run
+passed (the one already satisfied by the pre-feature code). 8 + 23 = 31. Playwright 9 failed of 9 on the row spec.
+The failing test names and totals are committed in `red-summary.txt` beside this log (trimmed from the raw runs).
 
 Green totals at the fix commit: jest 1617 passed, 1 failed (`tests/settings/daemons.test.tsx` reconnect, a
 timing flake under full-suite load: passes alone, three times, with and without this branch's changes);
