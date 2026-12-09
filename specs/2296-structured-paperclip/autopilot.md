@@ -36,7 +36,7 @@
 |---|---|---|---|---|---|
 | Spec review | 1 | spec.md (rev 2: composer, A6/A7) | - | 23d84c208c2b6c8e2efa353fef5d781eccf373f1:e7db61f77c1194c0ed331536ac26c46582583d17 | CHANGES (F1-F4: checklist tick, send options named, FR-005 wording, assumptions ordered); fixed, prose only |
 | Plan review | 1 | plan.md, research.md, data-model.md, contracts/client-ui.md | - | - | PASS (fresh opus, run by orchestrator); advisories applied: FR-005 wording, quickstart colours note, no-hex jest scan, RunHeader renamed TranscriptHeader, composer e2e named as "+" regression; prose only |
-| Tasks review | 1 | tasks.md | - | - | NOT RUN: tasks unit has no Agent tool; orchestrator to dispatch (opus, rubrics/tasks.md) |
+| Tasks review | 1 | tasks.md | - | - | PASS (fresh opus, run by orchestrator); advisories applied: T003 scan ignores comments, T011 RTL bubble mirror, T008 truncated result (moved before T006), T019 Disconnected and Ended pills, T007/T009 focus ring and muted thinking/raw notes, M4 pseudo/rtl/axe coverage, verify steps name three browsers and run jest |
 
 ## Declined review findings
 

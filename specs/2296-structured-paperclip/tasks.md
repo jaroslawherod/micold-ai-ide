@@ -8,15 +8,15 @@ All paths are under `apps/client/` unless they start with `docs/`. Tests come fi
 
 - [ ] T001 [P] [US1] jest test `src/features/transcript/groups.test.ts`: runs of consecutive same-role entries, avatar on the first assistant entry only (FR-001)
 - [ ] T002 [P] [US2] jest test `src/features/transcript/toolCards.test.ts`: join call and result by `tool_use_id`, first call owns the card, orphan call is running, orphan result is a card (FR-002, FR-003)
-- [ ] T003 [P] [US1,US2] jest component tests `src/components/ToolCard.test.tsx`, `AvatarMark.test.tsx`, and a source-scan test `src/components/noColourLiterals.test.ts` that fails when `ToolCard`, `StatusPill`, `SplitSendButton`, `AvatarMark` or `TranscriptHeader` contain a hex or `rgb(` literal (FR-009; files that do not exist yet are skipped until their milestone adds them); accessible name and `expanded` state (FR-010)
+- [ ] T003 [P] [US1,US2] jest component tests `src/components/ToolCard.test.tsx`, `AvatarMark.test.tsx`, and a source-scan test `src/components/noColourLiterals.test.ts` that fails when `ToolCard`, `StatusPill`, `SplitSendButton`, `AvatarMark` or `TranscriptHeader` contain a hex or `rgb(` literal inside a quoted string (comments are stripped or ignored first, so the `#2061` citation in `TranscriptHeader.tsx` line 1 does not trip it) (FR-009; files that do not exist yet are skipped until their milestone adds them); accessible name and `expanded` state, visible focus ring on the card header (FR-010)
 - [ ] T004 [US1] `src/features/transcript/groups.ts` (pure)
 - [ ] T005 [US2] `src/features/transcript/toolCards.ts` (pure), keeping the `firstCall`/`callId` rule
+- [ ] T008 [US1,US2] e2e `e2e/transcript-state.spec.ts`: 30-entry mock with 10 tool calls shows 10 cards, 0 "Show details" captions, at most 1 avatar per assistant run (SC-001); card opens to input and result; a truncated tool result says so in the card; call without result and result without call stay visible
 - [ ] T006 [P] [US1] `src/components/AvatarMark.tsx` (wraps `MicoldMark`, hidden from the accessibility tree)
-- [ ] T007 [P] [US2] `src/components/ToolCard.tsx` (status icon plus word, name, ellipsized summary, monospace body, `testID="transcript-entry"`)
-- [ ] T008 [US1,US2] e2e `e2e/transcript-state.spec.ts`: 30-entry mock with 10 tool calls shows 10 cards, 0 "Show details" captions, at most 1 avatar per assistant run (SC-001); card opens to input and result; call without result and result without call stay visible
-- [ ] T009 [US1,US2] rewrite the entry rendering of `src/features/transcript/TranscriptView.tsx` to use `groups.ts`, `toolCards.ts`, `ToolCard`, `AvatarMark`; stream, window and follow-bottom untouched (FR-011)
+- [ ] T007 [P] [US2] `src/components/ToolCard.tsx` (status icon plus word, name, ellipsized summary, monospace body, visible focus ring, `testID="transcript-entry"`)
+- [ ] T009 [US1,US2] rewrite the entry rendering of `src/features/transcript/TranscriptView.tsx` to use `groups.ts`, `toolCards.ts`, `ToolCard`, `AvatarMark`; thinking and raw entries render as muted collapsed notes; stream, window and follow-bottom untouched (FR-011)
 - [ ] T010 [P] [US1,US2] catalog keys `toolCard.running|done|failed|noResult` in `src/i18n/en.json`, `pl.json`, `catalog.ts`
-- [ ] T011 [US1,US2] update selectors in `e2e/long-transcript.spec.ts` (SC-003 budget kept), `e2e/background-subagent.spec.ts`, `e2e/pseudo.spec.ts`, `e2e/rtl.spec.ts`; refresh `e2e/screenshots.spec.ts`
+- [ ] T011 [US1,US2] update selectors in `e2e/long-transcript.spec.ts` (SC-003 budget kept), `e2e/background-subagent.spec.ts`, `e2e/pseudo.spec.ts`, `e2e/rtl.spec.ts`; refresh `e2e/screenshots.spec.ts`; in `e2e/rtl.spec.ts` assert user and assistant bubble alignment mirrors under RTL
 - [ ] T012 [US1,US2] `docs/user-guide/web-client.md`: conversation view and tool cards
 
 ## Phase 2: M2 Run header (US3)
@@ -27,7 +27,7 @@ All paths are under `apps/client/` unless they start with `docs/`. Tests come fi
 - [ ] T016 [P] [US3] `src/features/transcript/runStatus.ts` (pure)
 - [ ] T017 [US3] `src/features/transcript/usage.ts`: add `toolCalls`, `subagents`
 - [ ] T018 [P] [US3] `src/components/StatusPill.tsx`
-- [ ] T019 [US3] e2e `e2e/transcript-state.spec.ts`: header shows title, pill, tokens, cost, tool calls, subagents without scrolling and stays while scrolling; pill reads "needs your answer" during a held permission prompt; "Raw events" toggle restores raw lines (FR-006)
+- [ ] T019 [US3] e2e `e2e/transcript-state.spec.ts`: header shows title, pill, tokens, cost, tool calls, subagents without scrolling and stays while scrolling; pill reads "needs your answer" during a held permission prompt; "Raw events" toggle restores raw lines (FR-006); pill shows the Disconnected and Ended states
 - [ ] T020 [US3] `src/features/transcript/TranscriptHeader.tsx` (sticky, pill, figures, Raw events switch), lift `showRaw` out of `TranscriptView`, pass status from `src/features/session/SessionContent.tsx`
 - [ ] T021 [P] [US3] catalog keys `transcript.rawEvents`, `status.running|needsAnswer|ended|disconnected`, `usage.toolCalls|subagents` in `en.json`, `pl.json`
 - [ ] T022 [US3] refresh `e2e/screenshots.spec.ts` (header in light, dark, high-contrast), pseudo and rtl coverage of the header; `docs/user-guide/web-client.md`: run header and Raw events
@@ -47,7 +47,7 @@ All paths are under `apps/client/` unless they start with `docs/`. Tests come fi
 - [ ] T030 [P] [US5] restyle `SpawnGroup` in `src/features/transcript/TranscriptView.tsx` (`spawnTree.ts` unchanged)
 - [ ] T031 [P] [US5] `src/features/transcript/PermissionCard.tsx`: attention style, same actions and testIDs
 - [ ] T032 [P] [US5] catalog keys for the group line and prompt labels in `en.json`, `pl.json`
-- [ ] T033 [US5] refresh `e2e/screenshots.spec.ts`; `docs/user-guide/web-client.md`: subagent lines and permission cards
+- [ ] T033 [US5] `e2e/pseudo.spec.ts` and `e2e/rtl.spec.ts`: new group-line and prompt strings fit, truncate cleanly and mirror; axe check on group line and permission card (SC-004); refresh `e2e/screenshots.spec.ts`; `docs/user-guide/web-client.md`: subagent lines and permission cards
 
 ## Dependencies and order
 
@@ -66,7 +66,7 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 - **Tasks**: T001–T012
 - **Deliverable**: the transcript reads as a conversation with one avatar per assistant run and one collapsible card per tool call and result.
 - **Satisfies**: US1, US2 acceptance scenarios; FR-001, FR-002, FR-003, FR-008, FR-009, FR-010, FR-011, FR-013; SC-001, SC-003, SC-005
-- **Verify**: `pnpm --filter ./apps/client test -- transcript components`; `npx playwright test transcript-state long-transcript background-subagent pseudo rtl`; quickstart C (card running then done)
+- **Verify**: `pnpm --filter ./apps/client test -- transcript components`; `npx playwright test --project=chromium --project=firefox --project=webkit transcript-state long-transcript background-subagent pseudo rtl`; quickstart C (card running then done)
 - **Depends on**: —
 - **Tier**: full
 
@@ -75,7 +75,7 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 - **Tasks**: T013–T022
 - **Deliverable**: a sticky header shows title, status pill, tokens, cost, tool calls and subagents, with a "Raw events" toggle replacing the old caption control.
 - **Satisfies**: US3 acceptance scenarios; FR-004, FR-006, FR-008, FR-009; SC-002, SC-006
-- **Verify**: `npx playwright test transcript-state pseudo rtl`; quickstart B and C (header, Raw events, "needs your answer")
+- **Verify**: `pnpm --filter ./apps/client test -- transcript components`; `npx playwright test --project=chromium --project=firefox --project=webkit transcript-state pseudo rtl`; quickstart B and C (header, Raw events, "needs your answer")
 - **Depends on**: M1
 - **Tier**: full
 
@@ -84,7 +84,7 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 - **Tasks**: T023–T028
 - **Deliverable**: a pill composer with a "+" menu (attach, commands, mode, effort, expand), in-pill icons and a split Send button whose chevron appears only with more than one option.
 - **Satisfies**: US4 acceptance scenarios; FR-005, FR-008, FR-010, FR-011; SC-005, SC-006
-- **Verify**: `npx playwright test composer composer-enter pseudo rtl phone` (the "+" menu regression check); quickstart B (composer)
+- **Verify**: `pnpm --filter ./apps/client test -- components`; `npx playwright test --project=chromium --project=firefox --project=webkit composer composer-enter pseudo rtl phone` (the "+" menu regression check); quickstart B (composer)
 - **Depends on**: M1
 - **Tier**: full
 
@@ -93,6 +93,6 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 - **Tasks**: T029–T033
 - **Deliverable**: subagent runs show as folding group lines and permission prompts as attention cards with unchanged actions; the user guide covers the new view.
 - **Satisfies**: US5 acceptance scenarios; FR-007, FR-008, FR-009; SC-004, SC-005
-- **Verify**: `npx playwright test background-subagent screenshots`; quickstart C (held permission prompt)
+- **Verify**: `pnpm --filter ./apps/client test -- transcript components`; `npx playwright test --project=chromium --project=firefox --project=webkit background-subagent pseudo rtl screenshots`; quickstart C (held permission prompt)
 - **Depends on**: M1
 - **Tier**: light
