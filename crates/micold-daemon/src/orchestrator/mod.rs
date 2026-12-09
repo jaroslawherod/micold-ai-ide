@@ -1134,8 +1134,9 @@ mod tests {
         let opened = open_store(None, dir.path().to_path_buf(), Arc::new(SystemClock))
             .await
             .unwrap();
-        let allow = micold_core::client_api::origin::OriginAllowList::new(["http://127.0.0.1:8731"])
-            .unwrap();
+        let allow =
+            micold_core::client_api::origin::OriginAllowList::new(["http://127.0.0.1:8731"])
+                .unwrap();
         let mut api = ApiListener::bind("127.0.0.1:0".parse().unwrap(), allow)
             .await
             .unwrap();

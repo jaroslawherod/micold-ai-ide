@@ -250,10 +250,8 @@ pub fn sample_json(kind: &str) -> String {
         "terminal_resize" => r#","session":"s","cols":80,"rows":24"#,
         "add_project" => r#","daemon":"d","path":"/r""#,
         "forget_daemon" | "reconnect_daemon" => r#","daemon":"d""#,
-        "forget_project" | "list_branches" | "list_issues" | "review_status"
-        | "list_tickets" | "get_project_setup" | "set_project_setup" => {
-            r#","daemon":"d","project":"p""#
-        }
+        "forget_project" | "list_branches" | "list_issues" | "review_status" | "list_tickets"
+        | "get_project_setup" | "set_project_setup" => r#","daemon":"d","project":"p""#,
         "run_setup" | "stop_setup" | "open_setup" => {
             r#","daemon":"d","project":"p","location":"p#""#
         }
