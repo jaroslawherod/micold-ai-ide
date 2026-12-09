@@ -3,7 +3,7 @@
 // a background call with an error result; "idle exit" launches a background run, ends the turn, then
 // the CLI exits while idle; "long background subagent" launches one that never finishes.
 import { expect, test, type Page } from "@playwright/test";
-import { signIn } from "./helpers";
+import { signIn, startNewSession } from "./helpers";
 
 async function send(page: Page, row: number, text: string): Promise<void> {
   await page.getByTestId("session-row").nth(row).click();
@@ -43,7 +43,7 @@ test("an idle exit in one session leaves another session's subagents running", a
   const name = (await first.textContent())!;
   // A second structured session in the same project: the CLI exits there while idle.
   await page.getByRole("button", { name: "New session", exact: true }).first().click();
-  await page.getByTestId("new-session-dialog").getByRole("button", { name: "Start" }).click();
+  await startNewSession(page);
   await page.getByLabel("Prompt", { exact: true }).fill("idle exit");
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(page.getByTestId("spawn-run").first()).toHaveText(/ended: the CLI exited/, { timeout: 10_000 });

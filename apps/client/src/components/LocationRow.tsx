@@ -125,6 +125,8 @@ export interface WorktreeRowContentProps {
   stale: boolean;
   /** Its pull request and issue status, when read (#2061 M4c2). */
   review?: LocationReviewRow;
+  /** Opens the New session dialog on this worktree (#2310); the action is absent without it. It comes first, so Shift+F10 reaches it. */
+  onNewSession?: (row: LocationRowModel) => void;
   /** Opens the location's Changes view (#2098); the badge is absent without it. */
   onOpenChanges?: (row: LocationRowModel) => void;
   /** Follows the location's setup runs for its tag (#2061 M6a2b); no tag without it. */
@@ -135,6 +137,7 @@ export function WorktreeRowContent({
   row,
   stale,
   review,
+  onNewSession,
   onOpenChanges,
   onOpenSetup,
 }: WorktreeRowContentProps) {
@@ -164,6 +167,15 @@ export function WorktreeRowContent({
             {STATUS_GLYPH[location.status]}{" "}
             {t(`worktree.status.${location.status}`)}
           </Text>
+        ) : null}
+        {onNewSession && !stale ? (
+          <IconAction
+            icon="plus"
+            label={t("session.new.rowAction", { name: locationTitle(location, t) })}
+            onPress={() => onNewSession(row)}
+            tabbable={false}
+            testID="location-new-session"
+          />
         ) : null}
         {onOpenChanges && !stale ? (
           <IconAction

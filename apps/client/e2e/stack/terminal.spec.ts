@@ -26,6 +26,7 @@ const screenText = (page: Page) => page.locator(".xterm-rows");
 async function startTerminal(page: Page): Promise<string> {
   await page.getByTestId("new-session-fab").click();
   const dialog = page.getByTestId("new-session-dialog");
+  await dialog.getByTestId("new-session-next").click();
   await expect(dialog.getByRole("radio", { name: "Terminal" })).toBeVisible({ timeout: 60_000 });
   await dialog.getByRole("radio", { name: "Terminal" }).click();
   await dialog.getByRole("button", { name: "Start" }).click();
@@ -202,6 +203,7 @@ test("FR-013 and US1-5: rename a session, clear its name, and paste into it", as
   await page.getByTestId("new-session-fab").click();
   const dialog = page.getByTestId("new-session-dialog");
   await dialog.getByRole("radio", { name: /feature/ }).click({ timeout: 60_000 });
+  await dialog.getByTestId("new-session-next").click();
   await dialog.getByRole("radio", { name: "Terminal" }).click();
   await dialog.getByRole("button", { name: "Start" }).click();
   await expect(page.getByTestId("terminal-view")).toBeVisible({ timeout: 10_000 });

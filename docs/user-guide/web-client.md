@@ -131,7 +131,7 @@ its ⋮ menu.
 ## Structured agent sessions
 
 Every new Claude Code session runs as a structured transcript instead of a terminal: in **New
-session**, pick **claude_code**, then **Start**. There is no checkbox: the New session button, the
+session**, pick **claude_code** among the **Agent** choices, then **Start**. There is no checkbox: the New session button, the
 new-session shortcut and a worktree started from an issue all start a structured session. Other
 providers, and **Terminal** (a plain shell), start in a terminal. A terminal Claude Code session is
 still available to API clients, which send `structured: false` on `create_session`. Sessions you
@@ -193,8 +193,8 @@ already had keep the kind they were created with.
   classifier approves routine requests (reading files, edits and commands that are clearly safe) and
   blocks the risky ones, which then reach you as the permission cards above.
   - **Choosing at the start**: in **New session**, once **claude_code** is picked, a **Permission
-    mode** list shows the five modes, each with a one-line description and **Auto** selected. Pick
-    another to start the session in it. The list is not shown for a terminal session, which has no
+    mode** dropdown shows **Auto** with its one-line description; open it to see the five modes and pick
+    another to start the session in it (**Bypass** asks first). The list is not shown for a terminal session, which has no
     permission mode.
   - **Changing it later**: the **Mode** chip beside **Effort** under the transcript names the
     session's mode; choose another from its list at any time. The change takes effect for the next
@@ -289,14 +289,25 @@ report their own session.
 
 ## Starting, typing in and ending sessions
 
-- **Start**: choose **New session** above the list, pick a kind (**Terminal** for a login shell, or
-  one of the agent providers the daemon offers) and a location, then **Start**. The dialog opens on
-  the worktree you selected in the sidebar, else the one of the session you have open, else the first
-  location, and on the daemon's default session kind (shown under the daemon in **Settings**), or
-  **Terminal** when it has none: from a selected worktree, **New session** then **Start** is enough.
-  Type in **Search locations** to list only the locations whose project, worktree or branch name
-  contains the text (case does not matter). Only locations on an online daemon are offered; with none
-  online the dialog says so and cannot be sent. The new session appears in the list and opens.
+- **Start from a worktree**: every worktree row in the sidebar, the project's **default worktree**
+  too, has a **New session in** *worktree* button (a plus) beside **Show changes**, on the row of a
+  worktree on an online daemon that exists on disk (a locked worktree has it; a missing or prunable
+  one, and the rows of an offline daemon, do not). It opens the dialog on its **Details** step for
+  that worktree, so activate it and press **Start**. With the keyboard, focus the row, press
+  **Shift+F10** (or the context-menu key) and **Enter**.
+- **Start from the dialog**: **New session** above the list opens it on the **Picker** step: a list
+  of the locations, with **Search locations** to list only those whose project, worktree or branch name
+  contains the text (case does not matter). It starts on the worktree you selected in the sidebar,
+  else the one of the session you have open, else the first location; press **Next** (or **Enter** in
+  the search box). Only locations on an online daemon are offered; with none online the dialog says
+  so and cannot go on.
+- **Details**: the step shows the worktree (project / worktree, branch and daemon) with **Change** to
+  go back to the list with it still picked, then the **Agent** as one row of choices (the agents the
+  daemon offers, then **Terminal**), starting on the daemon's default (shown under the daemon in
+  **Settings**), or **Terminal** when it has none. A structured agent also shows the **Permission mode**
+  list with the description of the chosen mode; every agent has an optional **First prompt**. It fits
+  a 1280 x 720 window without scrolling. **Start** waits until the daemon has answered; the new
+  session appears in the list and opens.
 - **Dialogs and Escape**: **Escape** closes the dialog on top, as its **Cancel** or **Close** would.
   A dialog busy with a request (its **Cancel** greyed out) stays open until the request ends.
 - **Type**: a terminal session shows a live terminal in a framed box. Until output arrives the box
@@ -402,8 +413,8 @@ project added by path keeps its files. A private repository needs the daemon's o
   answer in time, or an address that is not Jira Cloud.
 
 Creating a worktree can take a few minutes when the repository runs setup scripts or has
-submodules; the dialog says so while it waits. When it is done, the New session dialog opens with the
-new worktree already chosen.
+submodules; the dialog says so while it waits. When it is done, the New session dialog opens on its **Details** step for the
+new worktree.
 
 In the sidebar, in the Overview and in the New session dialog a project's own (first) worktree reads
 **default worktree**, not the project's name. The worktree of the session you have open, or have just
@@ -413,11 +424,11 @@ you pick in the navigation drawer is still the one **New session** opens on afte
 until you open a session in another worktree or reload; closing the drawer with Escape, a tap outside it or the browser's Back keeps the pick. A link `?session=…` to a session the sidebar
 has not listed yet is kept, and the session opens once it appears.
 
-When you choose an agent there (not **Terminal**), a **First prompt** field shows the daemon's
+When you choose an agent there (not **Terminal**), the **First prompt** field of the **Details** step shows the daemon's
 default prompt template (Settings, **Default first prompt**), or the project's own **Default prompt** when it has one, filled in for the new worktree: its
 issue or ticket number and title, branch, type and name, and for a GitHub issue its body as plain text (a Jira ticket has none).
 Change it as you like; **Start** sends exactly what the field holds. Leave it empty to send nothing.
-With no template on the daemon the field starts empty. The issue's title and body are filled in only while
+With no template on the daemon, and in a worktree that already existed, the field starts empty. The issue's title and body are filled in only while
 the branch keeps the name made from the issue. A **Structured transcript** session gets the prompt as its
 first message at once, and it shows once at the top of the transcript. In a terminal the prompt is typed once the agent is ready for input; it is
 not typed when the agent would first ask whether to trust the folder, or when it is not ready within
@@ -577,8 +588,8 @@ tone so you can see where the page continues.
 In a window 600 px or wider the home screen has a navigation drawer at its start edge, 300 px wide, on
 a slightly different tone from the page, with a thin line between them. From the top it holds:
 
-- **New session**, a floating action button with a plus icon. It opens the New session dialog, on
-  the worktree selected in the tree if there is one. While no daemon is online it is greyed out and
+- **New session**, a floating action button with a plus icon. It opens the New session dialog on its
+  list, with the worktree selected in the tree picked if there is one. While no daemon is online it is greyed out and
   its tooltip says why.
 - **Overview**, which shows the Overview; it is highlighted while the Overview is shown.
 - A **filter** box: type part of a project's name, a worktree's name or branch, or a session's name, and

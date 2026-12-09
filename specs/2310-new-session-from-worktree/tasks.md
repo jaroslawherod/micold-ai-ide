@@ -10,36 +10,36 @@
 
 ## Phase 1: Foundational (blocks US1 and US2)
 
-- [ ] T001 [P] Write failing jest test for `SegmentedChoice` (selection, arrow keys, disabled, `radiogroup` role, RTL) in tests/components/SegmentedChoice.test.tsx
-- [ ] T002 [P] Write failing jest test for `SelectField` (menu open/close, Escape through `dialogStack`, hint under the value, disabled) in tests/components/SelectField.test.tsx
-- [ ] T003 [P] Write failing jest test for the live / usable / session-count part of `worktreeChoices` (live vs stale vs offline daemon; usable vs missing, prunable, locked) in tests/session/worktreeChoices.test.ts
-- [ ] T004 [P] Implement `SegmentedChoice` per contracts/client-ui.md in src/components/SegmentedChoice.tsx
-- [ ] T005 [P] Implement `SelectField` per contracts/client-ui.md in src/components/SelectField.tsx
-- [ ] T006 Implement `worktreeChoices` choices / usable / live per data-model.md in src/features/session/worktreeChoices.ts
+- [X] T001 [P] Write failing jest test for `SegmentedChoice` (selection, arrow keys, disabled, `radiogroup` role, RTL) in tests/components/SegmentedChoice.test.tsx
+- [X] T002 [P] Write failing jest test for `SelectField` (menu open/close, Escape through `dialogStack`, hint under the value, disabled) in tests/components/SelectField.test.tsx
+- [X] T003 [P] Write failing jest test for the live / usable / session-count part of `worktreeChoices` (live vs stale vs offline daemon; usable vs missing, prunable, locked) in tests/session/worktreeChoices.test.ts
+- [X] T004 [P] Implement `SegmentedChoice` per contracts/client-ui.md in src/components/SegmentedChoice.tsx
+- [X] T005 [P] Implement `SelectField` per contracts/client-ui.md in src/components/SelectField.tsx
+- [X] T006 Implement `worktreeChoices` choices / usable / live per data-model.md in src/features/session/worktreeChoices.ts
 
 ## Phase 2: User Story 1 - Start a session from a worktree row (P1) 🎯 MVP
 
 **Independent test**: activate (+) on the second worktree's row, press Start: a session opens in that worktree.
 
-- [ ] T007 [US1] Write failing Playwright mock spec `start from a worktree row` (click `location-new-session` "New session in feature-2", Details names project-11 / feature-2, Start, `session-header` and session row under feature-2), the keyboard route (focus row, Shift+F10, Enter) and "no (+) after `pushChange` marks the daemon offline"; confirm it fails on main, in e2e/new-session-row.spec.ts
-- [ ] T008 [P] [US1] Write failing jest tests: `location-new-session` present on live usable, locked and Default rows, absent on stale / offline / missing / prunable; press opens the dialog on Details; Shift+F10 then Enter and the ContextMenu key reach it before Changes, in tests/sidebar/Sidebar.test.tsx and tests/sidebar/components.test.tsx
-- [ ] T009 [US1] Add `onNewSession` prop and `IconAction` `location-new-session` (label `session.new.rowAction`, rendered before `location-changes`, `tabbable={false}`) in src/components/LocationRow.tsx
-- [ ] T010 [US1] Pass `onNewSession` from the sidebar when `liveOf(row.key)` and `isUsable(location)`; open the dialog with `locationId` in src/features/sidebar/Sidebar.tsx
+- [X] T007 [US1] Write failing Playwright mock spec `start from a worktree row` (click `location-new-session` "New session in feature-2", Details names project-11 / feature-2, Start, `session-header` and session row under feature-2), the keyboard route (focus row, Shift+F10, Enter) and "no (+) after `pushChange` marks the daemon offline"; confirm it fails on main, in e2e/new-session-row.spec.ts
+- [X] T008 [P] [US1] Write failing jest tests: `location-new-session` present on live usable, locked and Default rows, absent on stale / offline / missing / prunable; press opens the dialog on Details; Shift+F10 then Enter and the ContextMenu key reach it before Changes, in tests/sidebar/Sidebar.test.tsx and tests/sidebar/components.test.tsx
+- [X] T009 [US1] Add `onNewSession` prop and `IconAction` `location-new-session` (label `session.new.rowAction`, rendered before `location-changes`, `tabbable={false}`) in src/components/LocationRow.tsx
+- [X] T010 [US1] Pass `onNewSession` from the sidebar when `liveOf(row.key)` and `isUsable(location)`; open the dialog with `locationId` in src/features/sidebar/Sidebar.tsx
 
 ## Phase 3: User Story 2 - Details step that fits without scrolling (P1)
 
 **Independent test**: at 1280x720 every control is visible without scrolling; the agent row selects one agent; the mode dropdown shows the chosen mode's hint.
 
-- [ ] T011 [US2] Rewrite the jest test for the two-step dialog (opens on Details with `locationId`, on Picker without; Next, Enter, Change round trip keeping the pick; waiting message then Details; start in each kind, mode, prompt sent, blank prompt not sent; refusal keeps form; Start disabled until providers and settings answered; busy disables Cancel / Change / close; Bypass accepted and declined; daemon offline on Details, showing `session.new.locationGone`, and on Picker; daemon offers no providers: the agent row holds Terminal only) in tests/session/NewSessionDialog.test.tsx
-- [ ] T012 [US2] Extend T007's spec with Details fits 1280x720 (`scrollHeight <= clientHeight`, every control and Start in the viewport), axe light and dark, and phone width, in e2e/new-session-row.spec.ts
-- [ ] T013 [P] [US2] Create `NewSessionDetails` (header with Change, `SegmentedChoice` agent row, `SelectField` permission mode with hint, Bypass confirm kept, First prompt for every non-Terminal agent, failure message) in src/features/session/NewSessionDetails.tsx
-- [ ] T014 [P] [US2] Create `NewSessionPicker` as today's flat list plus a Next button, moved out of the dialog, in src/features/session/NewSessionPicker.tsx
-- [ ] T015 [US2] Make `NewSessionDialog` the step owner (`Step` union, providers / settings load, `start()`, initial step `locationId ? details : picker`, pending-worktree waiting kept) in src/features/session/NewSessionDialog.tsx
-- [ ] T016 [P] [US2] Add the M1 catalog keys (`session.new.rowAction`, `header`, `change`, `next`, `agent`) to src/i18n/en.json and src/i18n/pl.json
-- [ ] T017 [P] [US2] Update the jest tests that open the dialog for the extra Next press in tests/projects/promptPrefill.test.tsx, tests/projects/projects.test.tsx, tests/projects/issues.test.tsx, tests/shell/AppShell.test.tsx, tests/session/dialogsEscape.test.tsx
-- [ ] T018 [US2] Add the shared `startNewSession(page)` helper (picker, Next, Start) to e2e/helpers.ts and use it in e2e/transcript-state.spec.ts, e2e/background-subagent.spec.ts, e2e/drawer.spec.ts, e2e/pseudo.spec.ts, e2e/phone.spec.ts, e2e/worktree-session.spec.ts, e2e/shortcuts.spec.ts, e2e/md3.spec.ts, e2e/dialogs.spec.ts, e2e/terminal.spec.ts
-- [ ] T019 [P] [US2] Update the kind stack specs for the Next step and the agent row (`stack/projects.spec.ts` asserts the Details header names `e2e-wt`) in e2e/stack/projects.spec.ts, e2e/stack/terminal.spec.ts, e2e/stack/structured.spec.ts, e2e/stack/structured-default.spec.ts
-- [ ] T020 [US1] Rewrite the user-guide Start sections (row action, Details step, two-step dialog) and the tutorial step in docs/user-guide/web-client.md
+- [X] T011 [US2] Rewrite the jest test for the two-step dialog (opens on Details with `locationId`, on Picker without; Next, Enter, Change round trip keeping the pick; waiting message then Details; start in each kind, mode, prompt sent, blank prompt not sent; refusal keeps form; Start disabled until providers and settings answered; busy disables Cancel / Change / close; Bypass accepted and declined; daemon offline on Details, showing `session.new.locationGone`, and on Picker; daemon offers no providers: the agent row holds Terminal only) in tests/session/NewSessionDialog.test.tsx
+- [X] T012 [US2] Extend T007's spec with Details fits 1280x720 (`scrollHeight <= clientHeight`, every control and Start in the viewport), axe light and dark, and phone width, in e2e/new-session-row.spec.ts
+- [X] T013 [P] [US2] Create `NewSessionDetails` (header with Change, `SegmentedChoice` agent row, `SelectField` permission mode with hint, Bypass confirm kept, First prompt for every non-Terminal agent, failure message) in src/features/session/NewSessionDetails.tsx
+- [X] T014 [P] [US2] Create `NewSessionPicker` as today's flat list plus a Next button, moved out of the dialog, in src/features/session/NewSessionPicker.tsx
+- [X] T015 [US2] Make `NewSessionDialog` the step owner (`Step` union, providers / settings load, `start()`, initial step `locationId ? details : picker`, pending-worktree waiting kept) in src/features/session/NewSessionDialog.tsx
+- [X] T016 [P] [US2] Add the M1 catalog keys (`session.new.rowAction`, `header`, `change`, `next`, `agent`) to src/i18n/en.json and src/i18n/pl.json
+- [X] T017 [P] [US2] Update the jest tests that open the dialog for the extra Next press in tests/projects/promptPrefill.test.tsx, tests/projects/projects.test.tsx, tests/projects/issues.test.tsx, tests/shell/AppShell.test.tsx, tests/session/dialogsEscape.test.tsx
+- [X] T018 [US2] Add the shared `startNewSession(page)` helper (picker, Next, Start) to e2e/helpers.ts and use it in e2e/transcript-state.spec.ts, e2e/background-subagent.spec.ts, e2e/drawer.spec.ts, e2e/pseudo.spec.ts, e2e/phone.spec.ts, e2e/worktree-session.spec.ts, e2e/shortcuts.spec.ts, e2e/md3.spec.ts, e2e/dialogs.spec.ts, e2e/terminal.spec.ts
+- [X] T019 [P] [US2] Update the kind stack specs for the Next step and the agent row (`stack/projects.spec.ts` asserts the Details header names `e2e-wt`) in e2e/stack/projects.spec.ts, e2e/stack/terminal.spec.ts, e2e/stack/structured.spec.ts, e2e/stack/structured-default.spec.ts
+- [X] T020 [US1] Rewrite the user-guide Start sections (row action, Details step, two-step dialog) and the tutorial step in docs/user-guide/web-client.md
 
 ## Phase 4: User Story 3 - Pick a worktree from New session (P2)
 

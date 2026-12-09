@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2310
 - **Worktree branch**: claude/project-thread-bn8a5w
 - **Started**: 2026-12-09
-- **Phase**: tasks
-- **Next step**: tasks review round 2 (Sonnet, prompt /tmp/scratch-2310/tasks-review-r2-prompt.md), then open the design PR (title/body in /tmp/scratch-2310/)
+- **Phase**: milestone M1 review
+- **Next step**: M1 reviews A (code-review high) and B (conformance, sonnet) round 1: prompts /tmp/scratch-2310/m1-A-r1-prompt.md, m1-B-r1-prompt.md; then scoped checks, push after design PR #2316 merges
 
 ## Pull requests
 
@@ -25,7 +25,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Spec 2310 | 1 | spec | spec.md | none (ships in design PR) | reviewed (round 3 CLEAN) |
 | Plan 2310 | 2 milestones | plan | plan.md, research.md, data-model.md, quickstart.md, contracts/ | none (ships in design PR) | reviewed (round 2 CLEAN) |
 | Tasks 2310 | T001-T031 | tasks | tasks.md | none (ships in design PR) | written, round 1 CHANGES fixed, round 2 pending (Sonnet) |
-| M1 | T001–T020 | full | Row action and Details step (US1, US2) | - | pending |
+| M1 | T001–T020 | full | Row action and Details step (US1, US2) | - | implemented locally (branch m1-2310), reviews pending |
 | M2 | T021–T031 | full | Redesigned worktree picker (US3) | - | pending |
 
 ## Decisions
