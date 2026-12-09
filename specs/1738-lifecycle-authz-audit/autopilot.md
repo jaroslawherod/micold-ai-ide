@@ -48,7 +48,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Spec review | 2 | spec | 2eddfa052d00276be76bf006563d6431e045e7f0 | d366f36fcf390276c69c2541fa42237e0ed4d601:dcb7e6c541d411e564d3d18b6e5cefeaa6c14952 | CLEAN: 2 MINOR fixed, prose only |
 | Plan review | 1 | plan | a26bbb43a6282f8f1e9758412b47aa1715bb794f | ad8fcc468a678f436cc6ee32a5dc632f715138c0:c914cb0914350c27ea168d8067fc6f01c25beea6 | CHANGES: 2 MAJOR, 2 MINOR (all fixed) |
 | Plan review | 2 | plan | a26bbb43a6282f8f1e9758412b47aa1715bb794f | fd50d6c6a01bcafd2a376e94890a71cbf422508a:6c7466c5ba3170c43e7e860e9351c9a23fc28d97 | CLEAN: 2 MINOR fixed, prose only |
-| Tasks review | 1 | tasks | 80fd17c7c (pre-unit) | ead1592396f95b7b151376ed377d6cd4d5687b46:80fd17c7c8cd61864a09d0d92cf396205c72d0e5 | CHANGES: 2 MAJOR, 2 MINOR (all fixed) |
+| Tasks review | 1 | tasks | 3827e801d8d3768cfdcf85fed03fb8345786c687 | ead1592396f95b7b151376ed377d6cd4d5687b46:80fd17c7c8cd61864a09d0d92cf396205c72d0e5 | CHANGES: 2 MAJOR, 2 MINOR (all fixed) |
+| Tasks review | 2 | tasks | 3f3f780a143f782b39f9cfd3558b607346428986 | 8eb30cc507a4e406790e46c908886d3225955873:3827e801d8d3768cfdcf85fed03fb8345786c687 | CLEAN: 1 MINOR fixed prose only, 1 MINOR declined |
 
 ## Declined review findings
 
