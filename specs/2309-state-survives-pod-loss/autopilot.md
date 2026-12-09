@@ -36,6 +36,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | Review | Round | Scope | Head | Snapshot | Verdict |
 |---|---|---|---|---|---|
+| Review spec 2309 | 1 | spec.md | d8fb210a18b181019e0e3badc739cbfb2abdcf46 | 2696ca9c2886222b1c4bb01999ef12e74b348f9f:d8fb210a18b181019e0e3badc739cbfb2abdcf46 | pending (prompt /tmp/scratch-2309/spec-review-prompt.txt) |
 
 ## Declined review findings
 
