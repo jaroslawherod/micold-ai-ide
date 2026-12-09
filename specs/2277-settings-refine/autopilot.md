@@ -24,7 +24,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T020 | full | Registry follows the sidebar | #2281 | PR open (draft) |
+| M1 | T001–T020 | full | Registry follows the sidebar | #2281 | merged e7db61f77 |
 | M2 | T021–T029 | full | Full-screen cards and project card | #… | pending |
 | M3 | T030–T037a | full | Default prompt per project | #… | pending |
 | M4 | T038–T043 | full | MCP servers and tokens per project (last) | #… | pending |
