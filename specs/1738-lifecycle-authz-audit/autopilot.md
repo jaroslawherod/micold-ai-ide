@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1738
 - **Worktree branch**: feat/1738_triage-web-lifecycle
 - **Started**: 2026-12-08
-- **Phase**: clarify
-- **Next step**: plan unit (clarify CLEAN: round 1 D5-D7 agent-resolved, round 2 no critical ambiguities)
+- **Phase**: plan
+- **Next step**: plan review round 1 (plan unit; branch rebased onto origin/main 9638fc15a, .specify/feature.json conflict resolved to this feature)
 
 ## Pull requests
 
@@ -41,6 +41,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | --- | --- | --- | --- | --- | --- |
 | Spec review | 1 | spec | 2eddfa052d00276be76bf006563d6431e045e7f0 | 1ac08dc78805181d4a890c9522bf6614418a1238:b7a7f81b6677452b108c125e0d2a6a1a48823227 | CHANGES: 3 MAJOR, 2 MINOR |
 | Spec review | 2 | spec | 2eddfa052d00276be76bf006563d6431e045e7f0 | d366f36fcf390276c69c2541fa42237e0ed4d601:dcb7e6c541d411e564d3d18b6e5cefeaa6c14952 | CLEAN: 2 MINOR fixed, prose only |
+| Plan review | 1 | plan | c914cb0914350c27ea168d8067fc6f01c25beea6 | ad8fcc468a678f436cc6ee32a5dc632f715138c0:c914cb0914350c27ea168d8067fc6f01c25beea6 | CHANGES: 2 MAJOR, 2 MINOR (all fixed) |
 
 ## Declined review findings
 
@@ -59,3 +60,5 @@ None.
 
 - The client API has no delete-worktree or delete-session request; when one is added it needs a
   lifecycle rule (spec FR-004).
+- Token, upstream and project audit rows still name `client:<role>`; only lifecycle rows name the
+  user (plan research R4). Moving the others to `lifecycle_actor()` is a separate change.
