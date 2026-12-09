@@ -22,6 +22,10 @@ else podman; `MICOLD_CONTAINER_RUNTIME` picks one (`scripts/container-runtime.sh
 | defaults | orchestrator `Deployment` (1 replica, `Recreate`), its `PersistentVolumeClaim` and its ops `Service` |
 | `state.persistence.enabled=false` | no `PersistentVolumeClaim`; the data directory is an `emptyDir` |
 | `ops.enabled=false` | no ops `Service`, no `--ops-addr` and no probes |
+| `link.enabled=true` | the `[link_listener]` config, container port 8443, the `<release>-orchestrator-link` `Service` (`LoadBalancer` unless `link.service.type` says otherwise); needs `orchestrator.ca.secret` and `link.tls.secret` |
+| API on every pod address with a provider | the `<release>-orchestrator-api` `Service`, 8080 to `orchestrator.api.port` (`api.enabled`, `bindAll` and `auth.config` all set) |
+| `orchestrator.enroll.enabled=true` | `--enroll-listen=0.0.0.0:8444`, `--public-url`, the `<release>-orchestrator-enroll` `Service` |
+| `orchestrator.ca.secret` | the `ca-seed` init container |
 | `web.enabled=true` | also a web `Deployment` and `Service` (needs `web.image.repository`) |
 
 With `ops.enabled` the orchestrator runs `--ops-addr=0.0.0.0:<ops.port>`: `GET /healthz` answers
@@ -51,6 +55,19 @@ registry is `orchestrator/registry.json` inside it), `--socket=/run/micold/orche
 | `database.existingSecret` | `""` | `state.mode=postgres`: a Secret holding the database URL under `url` |
 | `postgres.enabled` / `image` / `size` / `storageClass` | `false` / pinned `postgres:18.7-alpine3.24` / `1Gi` / `""` | a single-instance Postgres for `state.mode=postgres` |
 | `orchestrator.api.enabled` / `port` | `false` / `8730` | the client API on the pod's loopback, reached with `kubectl port-forward` |
+| `orchestrator.api.bindAll` | `false` | every pod address; needs a provider in `orchestrator.auth.config` |
+| `orchestrator.auth.config` / `secret` / `bootstrapCodeFile` | `""` | the `[auth]` table without its header; a Secret mounted read-only at `/etc/micold/auth` (client secret files, a bootstrap code); the code's file. A client secret value in `config` is refused; a `bootstrapCodeFile` under `/etc/micold/auth/` needs `secret` |
+| `orchestrator.signingKey.secret` | `""` | a Secret with `signing-key.pem`, mounted read-only at `/etc/micold/signing`; `signing_key_file` points at it. Empty: the orchestrator generates a key in its data directory |
+| `orchestrator.ca.secret` | `""` | a Secret with `ca.key` and `ca.crt`. The `ca-seed` init container (UID 65532) copies them into `/var/lib/micold/ca` (directory 0700, key 0600), always overwriting, and deletes `server.crt` and `server.key` so a rotated CA is not served with the old certificate. Empty: the orchestrator generates the CA, which needs a persistent data volume. The key then also sits on the data volume: back that up like the Secret |
+| `orchestrator.enroll.enabled` / `publicUrl` | `false` / `""` | the enrollment listener on 8444; needs `ca.secret` or `state.persistence.enabled`. Empty `publicUrl`: `https://<release>-orchestrator-enroll.<namespace>.svc:8444` |
+| `orchestrator.enroll.service.type` / `annotations` | `ClusterIP` / `{}` | |
+| `orchestrator.podAnnotations` | `{}` | extra pod annotations, for example a reloader annotation (see below) |
+| `orchestrator.terminationGracePeriodSeconds` | `30` | 1 to 600; it must exceed the orchestrator's drain time (#1742). 30 is Kubernetes' default and renders nothing |
+| `link.enabled` / `port` | `false` / `8443` | the daemon-link listener (mTLS, terminated by the orchestrator) |
+| `link.tls.secret` | `""` | a Secret with `tls.crt` and `tls.key`, signed by the orchestrator CA and naming the link host; mounted read-only at `/etc/micold/link-tls` |
+| `link.service.type` / `annotations` / `loadBalancerClass` / `externalTrafficPolicy` | `LoadBalancer` / `{}` / `""` / `""` | the link Service. `ClusterIP` suits a `TLSRoute` (next milestone) |
+| `gateway.enabled` / `ingress.enabled` | `false` | refused unless the API is enabled, on every pod address, with a provider (FR-016); the routes themselves arrive in a later milestone |
+| `certManager.link.duration` / `renewBefore` | `8760h` / `720h` | the link certificate's lifetime and renewal window (used by the certificate resource of a later milestone) |
 | `orchestrator.allowOrigins` | `[]` | web origins allowed to open `/api/ws` |
 | `daemons.count` / `demo` / `seedImage` | `0` / `false` / pinned `alpine/git` | daemons as sidecars of the orchestrator pod (`ci/local.yaml`, `mise run local-stack`); `demo=true` seeds a demo project with two sessions, for tests only |
 | `ops.enabled` / `ops.port` | `true` / `9090` | the ops listener, its Service and the probes |
@@ -64,6 +81,13 @@ registry is `orchestrator/registry.json` inside it), `--socket=/run/micold/orche
 | `testing.breakage` | `none` | test only: `command`, `user`, `volume`, `dataDir` or `opsPort` renders one deliberately wrong manifest for the e2e seeded-breakage matrix |
 
 `values.schema.json` refuses any other key.
+
+A change to the orchestrator's ConfigMap restarts the pod: the pod template carries a
+`checksum/config` annotation. A Secret's content is the operator's, so the chart adds no checksum
+for it: roll out (`kubectl rollout restart`) after changing one. The link listener reads its
+certificate and key once at start, so a renewed link certificate needs a restart before
+`renewBefore` too; add a reloader annotation in `orchestrator.podAnnotations` to automate it.
+Secrets are mounted by name as files, never as values or environment variables.
 
 ## Checking it
 

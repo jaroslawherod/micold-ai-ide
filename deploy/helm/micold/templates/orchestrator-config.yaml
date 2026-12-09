@@ -3,7 +3,7 @@
 FR-020 (#1732 M5): the orchestrator's daemon.toml (`--config`) for state.mode=postgres: [database]
 url_file names the URL in the database Secret. `kind = "kubernetes"` lets the Secret mount's
 0440 mode pass the owner-only check (V14). #1733 M2: orchestrator.auth.config adds the [auth]
-table (sign-in providers, redirect URIs), its secret files mounted from orchestrator.auth.secret.
+table (sign-in providers, redirect URIs), its secret files mounted from orchestrator.auth.secret. #1740: signing_key_file, [link_listener].
 */}}
 apiVersion: v1
 kind: ConfigMap
@@ -25,13 +25,22 @@ data:
     [database]
     url_file = "/etc/micold/database/url"
     {{- end }}
-    {{- if .Values.orchestrator.auth.config }}
+    {{- if or .Values.orchestrator.auth.config .Values.orchestrator.signingKey.secret }}
 
     [auth]
-    {{- with .Values.orchestrator.auth.bootstrapCodeFile }}
-    bootstrap_code_file = {{ . | quote }}
+    {{- /* Keys before the config: its [auth.providers.*] subtables would swallow them. */}}
+    {{- include "micold.authKeys" . | nindent 4 }}
+    {{- with .Values.orchestrator.auth.config }}
+    {{- . | nindent 4 }}
     {{- end }}
-    {{- .Values.orchestrator.auth.config | nindent 4 }}
+    {{- end }}
+    {{- if .Values.link.enabled }}
+
+    [link_listener]
+    listen = "0.0.0.0:{{ .Values.link.port }}"
+    cert_file = "/etc/micold/link-tls/tls.crt"
+    key_file = "/etc/micold/link-tls/tls.key"
+    client_ca_file = "/var/lib/micold/ca/ca.crt"
     {{- end }}
 {{- end }}
 {{- if gt (int .Values.daemons.count) 0 }}

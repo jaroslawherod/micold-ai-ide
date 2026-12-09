@@ -23,11 +23,24 @@ spec:
       labels:
         {{- include "micold.labels" . | nindent 8 }}
         app.kubernetes.io/component: orchestrator
+      {{- if or (include "micold.orchestratorConfig" .) .Values.orchestrator.podAnnotations }}
+      annotations:
+        {{- if include "micold.orchestratorConfig" . }}
+        # FR-010: a ConfigMap change restarts the pod.
+        checksum/config: {{ include (print $.Template.BasePath "/orchestrator-config.yaml") . | sha256sum }}
+        {{- end }}
+        {{- with .Values.orchestrator.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- end }}
     spec:
+      {{- if ne (int .Values.orchestrator.terminationGracePeriodSeconds) 30 }}
+      terminationGracePeriodSeconds: {{ .Values.orchestrator.terminationGracePeriodSeconds }}
+      {{- end }}
       automountServiceAccountToken: false
       securityContext:
         {{- include "micold.podSecurityContext" . | nindent 8 }}
-      {{- if or .Values.testing.corruptRegistry.enabled (gt (int .Values.daemons.count) 0) }}
+      {{- if or .Values.testing.corruptRegistry.enabled .Values.orchestrator.ca.secret (gt (int .Values.daemons.count) 0) }}
       initContainers:
       {{- end }}
       {{- range $i, $_ := until (int .Values.daemons.count) }}
@@ -64,7 +77,7 @@ spec:
       {{- if .Values.testing.corruptRegistry.enabled }}
         # US3-4: plant an invalid registry so the orchestrator must refuse to start. Test-only.
         - name: corrupt-registry
-          image: docker.io/library/busybox:1.37.0@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
+          image: {{ include "micold.busybox" . }}
           imagePullPolicy: IfNotPresent
           command:
             - sh
@@ -75,6 +88,35 @@ spec:
           volumeMounts:
             - name: data
               mountPath: /var/lib/micold
+      {{- end }}
+      {{- with .Values.orchestrator.ca.secret }}
+        # FR-008: copy the CA from its read-only Secret into the 0700 ca/ directory the orchestrator
+        # rewrites server.crt/server.key in. The old server certificate goes, so a rotated CA does
+        # not keep serving one it did not sign.
+        - name: ca-seed
+          image: {{ include "micold.busybox" $ }}
+          imagePullPolicy: IfNotPresent
+          command:
+            - sh
+            - -ec
+            - |
+              umask 077
+              d=/var/lib/micold/ca
+              mkdir -p "$d"
+              chmod 0700 "$d"
+              cp /etc/micold/ca-seed/ca.key "$d/ca.key"
+              chmod 0600 "$d/ca.key"
+              cp /etc/micold/ca-seed/ca.crt "$d/ca.crt"
+              chmod 0644 "$d/ca.crt"
+              rm -f "$d/server.crt" "$d/server.key"
+          securityContext:
+            {{- include "micold.containerSecurityContext" $ | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/micold
+            - name: ca-seed
+              mountPath: /etc/micold/ca-seed
+              readOnly: true
       {{- end }}
       containers:
         - name: orchestrator
@@ -115,10 +157,30 @@ spec:
             - --ops-addr=0.0.0.0:{{ .Values.ops.port }}
             {{- end }}
             {{- end }}
-          {{- if .Values.ops.enabled }}
+            {{- if .Values.orchestrator.enroll.enabled }}
+            - --enroll-listen=0.0.0.0:8444
+            - --public-url={{ include "micold.enrollPublicUrl" . }}
+            {{- end }}
+          {{- if or .Values.ops.enabled .Values.orchestrator.api.enabled .Values.link.enabled .Values.orchestrator.enroll.enabled }}
           ports:
+            {{- if .Values.ops.enabled }}
             - name: ops
               containerPort: {{ .Values.ops.port }}
+            {{- end }}
+            {{- if .Values.orchestrator.api.enabled }}
+            - name: api
+              containerPort: {{ .Values.orchestrator.api.port }}
+            {{- end }}
+            {{- if .Values.link.enabled }}
+            - name: link
+              containerPort: {{ .Values.link.port }}
+            {{- end }}
+            {{- if .Values.orchestrator.enroll.enabled }}
+            - name: enroll
+              containerPort: 8444
+            {{- end }}
+          {{- end }}
+          {{- if .Values.ops.enabled }}
           # Startup allows the store a minute to open; readiness follows /readyz, liveness only
           # asks that the process answers.
           startupProbe:
@@ -173,6 +235,16 @@ spec:
             {{- with .Values.orchestrator.auth.secret }}
             - name: auth-secrets
               mountPath: /etc/micold/auth
+              readOnly: true
+            {{- end }}
+            {{- if .Values.orchestrator.signingKey.secret }}
+            - name: signing-key
+              mountPath: /etc/micold/signing
+              readOnly: true
+            {{- end }}
+            {{- if .Values.link.enabled }}
+            - name: link-tls
+              mountPath: /etc/micold/link-tls
               readOnly: true
             {{- end }}
         {{- range $i, $_ := until (int .Values.daemons.count) }}
@@ -250,6 +322,24 @@ spec:
         - name: auth-secrets
           secret:
             secretName: {{ . }}
+            defaultMode: 0400
+        {{- end }}
+        {{- with .Values.orchestrator.signingKey.secret }}
+        - name: signing-key
+          secret:
+            secretName: {{ . }}
+            defaultMode: 0400
+        {{- end }}
+        {{- with .Values.orchestrator.ca.secret }}
+        - name: ca-seed
+          secret:
+            secretName: {{ . }}
+            defaultMode: 0400
+        {{- end }}
+        {{- if .Values.link.enabled }}
+        - name: link-tls
+          secret:
+            secretName: {{ .Values.link.tls.secret }}
             defaultMode: 0400
         {{- end }}
         {{- if eq .Values.state.mode "postgres" }}

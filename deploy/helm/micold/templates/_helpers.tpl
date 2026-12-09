@@ -126,9 +126,38 @@ capabilities:
 {{- end -}}
 
 {{/*
-Whether the orchestrator gets a daemon.toml (`--config`): for state.mode=postgres ([database]) or
-an [auth] table (#1733 M2). Non-empty text means yes.
+Whether the orchestrator gets a daemon.toml (`--config`): for state.mode=postgres ([database]), an
+[auth] table (#1733 M2, or a signing key file, #1740) or the link listener (#1740 [link_listener]).
+Non-empty text means yes.
 */}}
 {{- define "micold.orchestratorConfig" -}}
-{{- if or (eq .Values.state.mode "postgres") .Values.orchestrator.auth.config -}}yes{{- end -}}
+{{- if or (eq .Values.state.mode "postgres") .Values.orchestrator.auth.config .Values.orchestrator.signingKey.secret .Values.link.enabled -}}yes{{- end -}}
+{{- end }}
+
+{{/*
+FR-016: the client API Service (and any route to it) exists only with the API enabled, bound to
+every pod address and a sign-in provider configured. The schema enforces the same for a route.
+*/}}
+{{- define "micold.apiExposed" -}}
+{{- if and .Values.orchestrator.api.enabled .Values.orchestrator.api.bindAll .Values.orchestrator.auth.config -}}true{{- end -}}
+{{- end }}
+
+{{/* The `[auth]` table's keys that must precede `orchestrator.auth.config` (its subtables hold the rest). */}}
+{{- define "micold.authKeys" -}}
+{{- with .Values.orchestrator.auth.bootstrapCodeFile }}
+bootstrap_code_file = {{ . | quote }}
+{{- end }}
+{{- if .Values.orchestrator.signingKey.secret }}
+signing_key_file = "/etc/micold/signing/signing-key.pem"
+{{- end }}
+{{- end }}
+
+{{/* The enrollment certificate's public URL: the value, else the in-cluster enroll Service. */}}
+{{- define "micold.enrollPublicUrl" -}}
+{{- default (printf "https://%s-orchestrator-enroll.%s.svc:8444" (include "micold.fullname" .) .Release.Namespace) .Values.orchestrator.enroll.publicUrl -}}
+{{- end }}
+
+{{/* The digest-pinned busybox of the chart's init containers (distroless has no shell). */}}
+{{- define "micold.busybox" -}}
+docker.io/library/busybox:1.37.0@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
 {{- end }}

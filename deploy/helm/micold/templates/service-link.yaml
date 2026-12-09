@@ -1,0 +1,30 @@
+{{- if .Values.link.enabled }}
+{{- /* FR-003: the daemon-link listener's Service. Opt-in: a LoadBalancer costs an address. */}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "micold.fullname" . }}-orchestrator-link
+  labels:
+    {{- include "micold.labels" . | nindent 4 }}
+    app.kubernetes.io/component: orchestrator
+  {{- with .Values.link.service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ .Values.link.service.type }}
+  {{- if eq .Values.link.service.type "LoadBalancer" }}
+  {{- with .Values.link.service.loadBalancerClass }}
+  loadBalancerClass: {{ . }}
+  {{- end }}
+  {{- end }}
+  {{- if and (ne .Values.link.service.type "ClusterIP") .Values.link.service.externalTrafficPolicy }}
+  externalTrafficPolicy: {{ .Values.link.service.externalTrafficPolicy }}
+  {{- end }}
+  selector:
+    {{- include "micold.selectorLabels" (list . "orchestrator") | nindent 4 }}
+  ports:
+    - name: link
+      port: {{ .Values.link.port }}
+      targetPort: link
+{{- end }}

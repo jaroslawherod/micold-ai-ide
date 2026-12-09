@@ -10,21 +10,21 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1740
 - **Worktree branch**: feat/1740_triage-kubernetes-deployment
 - **Started**: 2026-12-08
-- **Phase**: milestone M1 (review)
-- **Next step**: M1 implemented (T001-T008 ticked); gate, reviews A and B, then PR
+- **Phase**: milestone M2 (gate)
+- **Next step**: M2 implemented (T009-T020, T055 ticked); scoped gate, reviews A and B, then PR
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
 | #2293 | Design | merged | f1439b894644badddebf8946292d7603f596dca0 |
-| #2323 | M1 | open | … |
+| #2323 | M1 | merged | 129e3214b0652d088d4a87c16ab7b5c025ed7303 |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T008 | full | Signed orchestrator and web images; appVersion follows release | #2323 | in review |
+| M1 | T001–T008 | full | Signed orchestrator and web images; appVersion follows release | #2323 | merged |
 | M2 | T009–T020 | full | Link listener, secret files, CA seed, Services, checksum | #… | pending |
 | M3 | T021–T029 | full | HTTPRoute, Ingress, TLSRoute, Certificates | #… | pending |
 | M4 | T030–T037 | full | NetworkPolicy, ServiceMonitor, CloudNativePG | #… | pending |
@@ -57,6 +57,15 @@ Dockerfiles' last stages already set `USER 65532:65532`. The `release_*` tests a
 `crates/micold-core/tests/main.rs`: `cargo test -p micold-core --test main -- <name>` (tasks.md and
 quickstart.md Verify lines corrected). Cosign: installer v4.1.4 by commit, `cosign-release: v3.1.5`
 (installer checks the download against its bundled checksum).
+
+## T009 record (facts for M2, T020 decision)
+
+- `LinkListener::bind` loads cert, key and client CA eagerly (`orchestrator/config.rs` `LinkListenerSettings`, `link_listener.rs`): `link.enabled` requires `orchestrator.ca.secret` (schema rule).
+- `[link_listener]` keys `listen`, `cert_file`, `key_file`, `client_ca_file` (`daemon_config/mod.rs` `LinkListenerConfig`); `signing_key_file` and `bootstrap_code_file` exist in `[auth]`; `ca_files.rs` keeps `ca/` with `server.crt`/`server.key` beside the CA.
+- `config_snippet` in `enroll.rs` writes `[orchestrator] url` from the enroll URL origin (the enrollment listener), no link URL in the reply.
+- SIGTERM: `platform/unix.rs` has a stop signal future; no drain constant found (drain is #1742), so the grace period stays 30 (Kubernetes default, not rendered).
+- **T020 decision**: no `--link-url` flag. The daemon example sets `[orchestrator] url` to the link Service itself (documented in `docs/user-guide/kubernetes-install.md`). T020 ticked as the ledger record.
+- M2 scope notes: `gateway.enabled`/`ingress.enabled` exist as booleans with the FR-016 schema rule; their other keys and templates are M3. `link.enabled` requires `link.tls.secret` until `certManager.link.enabled` exists (M3). `terminationGracePeriodSeconds` renders only when not 30, to keep the default render equal to the golden. helm/kubeconform were installed to the scratchpad with `scripts/install-kube-tools.sh` to run the render tests.
 
 ## Review rounds
 

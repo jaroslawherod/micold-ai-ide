@@ -2,7 +2,7 @@
 # Check the Helm chart deploy/helm/micold with no cluster (#1981, FR-005, SC-004).
 #
 #   chart-check.sh            helm lint and kubeconform with every ci/*.yaml (ci/default.yaml is
-#                             the defaults), then scripts/tests/chart-conformance.test.sh
+#                             the defaults), then the render tests: scripts/tests/chart-{conformance,secrets,exposure,defaults}.test.sh
 #   chart-check.sh --image    build Dockerfile.orchestrator and smoke-run it as UID 65532 on a
 #                             read-only root (FR-001); needs docker
 #
@@ -140,6 +140,9 @@ done
 
 if [ "${CHART_CHECK_CONFORMANCE:-1}" != 0 ]; then
   echo "== conformance"
-  MICOLD_CHART_REQUIRED=1 CHART="$CHART" "$ROOT/scripts/tests/chart-conformance.test.sh"
+  # The render tests (#1740): secrets as files, the Services, the default-values invariant.
+  for t in conformance secrets exposure defaults; do
+    MICOLD_CHART_REQUIRED=1 CHART="$CHART" "$ROOT/scripts/tests/chart-$t.test.sh" || exit 1
+  done
 fi
 echo "chart-check: ok (${#sets[@]} values set(s))"

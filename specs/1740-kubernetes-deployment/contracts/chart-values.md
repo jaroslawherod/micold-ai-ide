@@ -26,6 +26,7 @@ missing value.
 | `ingress.enabled` | `false` | `Ingress` | same needs as `gateway.enabled` (`ingress.host`, no `parentRefs`); not both unless both set |
 | `ingress.host` / `className` / `annotations` / `tls.secretName` | `""` / `""` / `{}` / `""` | | |
 | `certManager.gateway.enabled` / `issuerRef{name,kind,group}` / `secretName` | `false` / unset / `<fullname>-tls` | `Certificate` for `gateway.host` or `ingress.host` | needs `issuerRef.name` |
+| `certManager.link.duration` / `renewBefore` | `8760h` / `720h` | the link `Certificate`'s lifetime (values since M2; the `Certificate` renders in M3) | hours |
 | `certManager.link.enabled` / `secretName` | `false` / `<fullname>-link-tls` | `Certificate` for `link.host` (server auth), `duration` 8760h, `renewBefore` 720h; renewal needs a pod restart (R3) | needs `link.enabled` |
 | `orchestrator.podAnnotations` | `{}` | extra pod annotations (a reloader annotation for link-certificate renewal) | |
 | `daemonExample.caSha256` | `""` | `--ca-sha256` of the daemon example; the example never mounts `ca.key` | |
@@ -35,6 +36,8 @@ missing value.
 | `networkPolicy.database` | `{}` | `cidr` or `podSelector`, `port` for `database.existingSecret` | required with `existingSecret` |
 | `serviceMonitor.enabled` / `interval` / `labels` | `false` / `30s` / `{}` | `ServiceMonitor` on the ops Service | needs `ops.enabled`; CRD check |
 | `cloudnativepg.enabled` / `instances` / `storage.size` / `storage.storageClass` | `false` / `1` / `1Gi` / `""` | `postgresql.cnpg.io/v1` `Cluster`; app Secret `uri` projected to `database/url` | `state.mode=postgres`; exactly one of `postgres.enabled`, `database.existingSecret`, `cloudnativepg.enabled`; CRD check |
+
+M2 note: `gateway.enabled` and `ingress.enabled` exist as booleans only (the FR-016 rule is in the schema); their other keys and the routes arrive in M3. Until `certManager.link.enabled` exists (M3), `link.enabled` requires `link.tls.secret`.
 
 ## Resources and ports
 
