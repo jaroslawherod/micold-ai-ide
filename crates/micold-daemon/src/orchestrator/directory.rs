@@ -2233,7 +2233,13 @@ impl InProcess {
         project: &str,
         search: Option<&str>,
     ) -> Result<TicketListing, ApiError> {
-        let (mut conversation, path) = self.project(daemon, project).await?;
+        let (mut conversation, catalog) = self.welcome(daemon).await?;
+        let found = find_project(&catalog, project)?;
+        let path = found.path.clone();
+        if self.takes_work_orders(daemon) {
+            self.push_jira(&mut conversation, &found.identity, &path)
+                .await?;
+        }
         let list = ClientMsg::TicketList {
             req: REQ,
             project: path,
@@ -2260,6 +2266,83 @@ impl InProcess {
             })
             .collect();
         Ok((tickets, total_open, complete))
+    }
+
+    /// Give `daemon` the Jira settings the registry holds for `identity` (`path` there) before a
+    /// read that needs them (#2279): they otherwise reach it only with a work order, and a ticket
+    /// list is asked before any order exists. Each part is sent only when it differs from the
+    /// `Welcome`'s, as an order does; a project with no (or invalid) registry settings, or a daemon taking no orders, keeps its own.
+    async fn push_jira(
+        &self,
+        conversation: &mut Conversation,
+        identity: &ProjectIdentity,
+        path: &std::path::Path,
+    ) -> Result<(), ApiError> {
+        use micold_core::settings::{JiraBaseUrlChange, JiraChange, JiraConnectionChange};
+        let Some(tokens) = self.tokens.clone() else {
+            return Ok(());
+        };
+        let Some((_, held)) = conversation.welcomed().cloned() else {
+            return Err(ApiError::new(ErrorCode::Internal, "no Welcome read"));
+        };
+        let wanted = identity.as_str().to_owned();
+        let row = tokio::task::spawn_blocking(move || tokens.projects.list())
+            .await
+            .map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))?
+            .map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))?
+            .into_iter()
+            .find(|row| row.identity == wanted);
+        let Some(jira) = row.and_then(|row| row.jira) else {
+            return Ok(());
+        };
+        // Settings that fail their check are an order's to refuse: a read leaves the daemon's own.
+        let Ok((connection, base_url)) = jira.check() else {
+            return Ok(());
+        };
+        let key = micold_core::jira::connection_key(path);
+        let connection_change =
+            (held.jira_connections.get(&key) != connection.as_ref()).then(|| {
+                JiraConnectionChange {
+                    project: key.clone(),
+                    change: connection.map_or(JiraChange::Remove, JiraChange::Upsert),
+                }
+            });
+        let base_url_change = (held.jira_base_urls.get(&key) != base_url.as_ref()).then(|| {
+            Box::new(JiraBaseUrlChange {
+                project: key,
+                url: base_url,
+            })
+        });
+        if connection_change.is_none() && base_url_change.is_none() {
+            return Ok(());
+        }
+        let set = ClientMsg::SettingsSet {
+            req: REQ,
+            scrollback_lines: None,
+            env_include_enabled: None,
+            env_include_script_path: None,
+            env_include_timeout_secs: None,
+            default_ai_cli: None,
+            default_prompt_template: None,
+            pi_activity_component: None,
+            save_terminal_history: None,
+            tool_server_enabled: None,
+            cross_session_access: None,
+            pr_status_enabled: None,
+            worktree_guard_enabled: None,
+            jira_enabled: None,
+            jira_connection: connection_change,
+            github_issues_enabled: None,
+            jira_base_url: base_url_change,
+            desktop_notifications: None,
+            notification_kinds: None,
+            long_task_threshold_secs: None,
+            diff_layout: None,
+            plan_usage_enabled: None,
+            plan_usage_warn_percent: None,
+        };
+        Self::operation(conversation, &set, LIST_DEADLINE).await?;
+        Ok(())
     }
 
     /// Whether `project`'s Jira token is stored, after setting it when `token` is `Some` (#2061
