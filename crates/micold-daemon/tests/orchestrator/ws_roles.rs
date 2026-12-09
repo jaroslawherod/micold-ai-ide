@@ -104,6 +104,7 @@ const OWNER: &[&str] = &[
     "remove_upstream_credential",
     "map_project_upstreams",
     "update_project",
+    "delete_project",
     "create_enrollment_token",
     "list_enrollment_tokens",
     "revoke_enrollment_token",
