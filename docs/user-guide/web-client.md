@@ -183,7 +183,12 @@ already had keep the kind they were created with.
   offers **Approve and accept edits**, **Approve** or **Keep planning**; questions take one choice
   each, then **Answer**, or **Decline**. Once answered, here or in another window, the card says how
   it ended and the agent continues. A prompt the agent no longer needs says so.
-- **Effort**: the **Effort** chip beside **Send** names how hard the agent reasons and opens the
+- **The composer**: one bar under the transcript. The round **More actions** (+) button opens a menu
+  of **Attach**, **Slash commands**, **Permission mode**, **Effort** and **Expand editor**; **Permission
+  mode** and **Effort** show their chip below the bar. The prompt field is a rounded pill with
+  attach, slash-command and expand icons at its end, and the round **Send** arrow sits beside it. The
+  line naming the send keys shows while the field has the focus.
+- **Effort**: the **Effort** chip (from the + menu) names how hard the agent reasons and opens the
   choices: **Default** (the agent's own), **Low**, **Medium**, **High**, **Extra high** or **Max**.
   **Escape** closes the choices without changing anything. The choice is kept with the session and
   every window shows it.
@@ -196,7 +201,7 @@ already had keep the kind they were created with.
     mode** list shows the five modes, each with a one-line description and **Auto** selected. Pick
     another to start the session in it. The list is not shown for a terminal session, which has no
     permission mode.
-  - **Changing it later**: the **Mode** chip beside **Effort** under the transcript names the
+  - **Changing it later**: the **Mode** chip (from the + menu) names the
     session's mode; choose another from its list at any time. The change takes effect for the next
     request without a restart and without losing the conversation, and every window shows it. If the
     change is refused, the chip says the mode was not changed and why.
@@ -246,7 +251,7 @@ already had keep the kind they were created with.
   again. The switch is off each time a session is opened. Subagent runs fold the same way with the
   switch on: a subagent's thinking and raw lines stay under its run. An orchestrator from before
   this switch ignores it: the transcript stays as it was, with nothing more shown.
-- **Pictures**: choose **Attach** to pick pictures, or drop them on the prompt box. PNG, JPEG, GIF
+- **Pictures**: choose **Attach** (the paperclip, or in the + menu) to pick pictures, or drop them on the prompt box. PNG, JPEG, GIF
   and WebP are accepted (judged by their content, not the file name); a message carries at most 20
   pictures, each at most 3,750,000 bytes (about 3.6 MiB), and at most 9 MiB together. Each shows as a
   chip you can remove before sending. A file that does not fit is refused with a line naming it and

@@ -3,7 +3,7 @@
 // detail level alone, its header at the top; the back arrow and the browser's Back return to the list
 // where it was scrolled to; the navigation icon opens the tree in a modal drawer.
 import { expect, test, type Page } from "@playwright/test";
-import { signIn } from "./helpers";
+import { signIn, startInLocale } from "./helpers";
 
 test.beforeEach(async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -176,3 +176,26 @@ for (const how of ["Escape", "the scrim", "browser Back"] as const) {
     await expect(drawer.getByTestId("location-row").last()).toHaveAttribute("aria-selected", "true");
   });
 }
+
+// #2296 T028: the pill composer fits a phone, in English and with a long Polish placeholder.
+test("the composer fits the phone width in English and Polish", async ({ page }) => {
+  const open = async () => {
+    await page.getByTestId("nav-toggle").click();
+    await page.getByTestId("modal-drawer").getByTestId("session-row").first().click();
+  };
+  await open();
+  const fits = async () => {
+    const bar = page.getByTestId("composer-bar");
+    await expect(bar).toBeVisible();
+    const box = (await bar.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(390);
+    await expect(page.getByTestId("composer-send")).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  };
+  await fits();
+  await startInLocale(page, "pl");
+  await signIn(page);
+  await open();
+  await fits();
+});

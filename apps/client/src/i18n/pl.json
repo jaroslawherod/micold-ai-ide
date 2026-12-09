@@ -888,5 +888,10 @@
   "toolCard.done": "Gotowe",
   "toolCard.failed": "Błąd",
   "toolCard.noResult": "Brak wyniku",
-  "toolCard.noResultYet": "Brak wyniku jeszcze"
+  "toolCard.noResultYet": "Brak wyniku jeszcze",
+  "composer.menu": "Więcej działań",
+  "composer.sendOptions": "Opcje wysyłania",
+  "composer.commands": "Polecenia ukośnikowe",
+  "composer.menuMode": "Tryb uprawnień",
+  "composer.menuEffort": "Wysiłek"
 }

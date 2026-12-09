@@ -2,7 +2,7 @@
 // bracketed by the pseudo-locale), the text grows by about 40 percent, and no state indicator is
 // clipped by the growth.
 import { expect, test, type Page } from "@playwright/test";
-import { openSettings, pickLocale, signIn, startInLocale } from "./helpers";
+import { openSettings, pickFromComposerMenu, pickLocale, signIn, startInLocale } from "./helpers";
 
 /** The texts under `testId` that look like an untransformed English sentence. */
 function plainTextIn(page: Page, testId: string): Promise<string[]> {
@@ -197,6 +197,8 @@ test("the pseudo-locale transforms the composer, the terminal frame and the Chan
   await signIn(page);
   // The mock's first session of a location is an agent session, the second a terminal (fixture.ts).
   await page.getByTestId("session-row").first().click();
+  await pickFromComposerMenu(page, "effort");
+  await page.getByTestId("composer-input").focus();
   await expect(page.getByTestId("composer-hint")).toBeVisible();
   await expect(page.getByTestId("composer-hint")).not.toHaveText(/^Enter to send/);
   await expect(page.getByTestId("effort-chip")).not.toContainText("Effort");
