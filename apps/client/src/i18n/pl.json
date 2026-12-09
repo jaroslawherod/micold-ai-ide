@@ -170,6 +170,7 @@
   "transcript.expand": "Pokaż szczegóły",
   "transcript.collapse": "Ukryj szczegóły",
   "transcript.rawEvents": "Surowe zdarzenia",
+  "transcript.jump": "Przejdź do najnowszych",
   "transcript.earlier": "Pokaż wcześniejsze wpisy ({count, plural, one {# starszy wpis} few {# starsze wpisy} many {# starszych wpisów} other {# starszego wpisu}})",
   "composer.label": "Polecenie",
   "composer.placeholder": "Napisz polecenie.",

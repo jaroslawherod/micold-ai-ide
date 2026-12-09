@@ -13,7 +13,7 @@ import type { DaemonId, PermissionMode, SessionId } from "@micold/protocol";
 import { useApi } from "../../api/ApiProvider";
 import { useT } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
-import { spacing } from "../../theme/tokens.generated";
+import { shape, spacing } from "../../theme/tokens.generated";
 import { ChoiceChip } from "../../components/ChoiceChip";
 import { IconAction } from "../../components/IconAction";
 import { OverflowMenu } from "../../components/OverflowMenu";
@@ -326,7 +326,7 @@ export function Composer({ daemon, sessionId, effort, permissionMode, autoUnavai
             { id: "composer-menu-expand", label: t("editor.open"), icon: "arrow-expand", disabled: idle, onPress: () => setEditing(true) },
           ]}
         />
-        <View style={{ flex: 1, flexDirection: "row", alignItems: "center", borderRadius: 999, borderWidth: 1, borderColor: focused ? theme.colors.primary : theme.colors.outline, backgroundColor: theme.colors.surfaceVariant, paddingStart: spacing.md }}>
+        <View style={{ flex: 1, flexDirection: "row", alignItems: "center", borderRadius: shape.full, borderWidth: 1, borderColor: focused ? theme.colors.primary : theme.colors.outline, backgroundColor: theme.colors.surfaceVariant, paddingStart: spacing.md }}>
           <TextInput
             testID="composer-input"
             mode="flat"

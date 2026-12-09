@@ -1,0 +1,69 @@
+# Autopilot ledger — #2309 state-survives-pod-loss
+
+Kept by the `speckit-autopilot` skill. Records what this flow owns and how far it got. `resume`
+finds this file by its **Worktree branch** line. Keep it true.
+
+- **Input**: Issue #2309, jaro 2026-12-09, local kind stack: "when I added the project back it noticed the past sessions but I've added them as terminal which simply doesn't work / it looks like part of data is lost with restart or recreate of daemon / or orchestrator / the data for orchestrator and daemon should be in 100% stored at volume so it's not lost / e.g. when pod is dropped it should restore its state"; labels: bug, enhancement, in-progress, flow:feature
+- **Kind**: feature (switched from bugfix, BUG-2309 in specs/2071-persistent-local-kind-stack/bugs)
+- **Effort**: high
+- **Supervised**: yes
+- **Issue**: #2309
+- **Worktree branch**: claude/project-thread-nt4ivh
+- **Started**: 2026-12-09
+- **Phase**: tasks
+- **Next step**: open the design PR (orchestrator), then milestone M1
+
+## Pull requests
+
+| PR | Purpose | Status | Merge SHA |
+|---|---|---|---|
+| none yet | Design | - | - |
+
+## Milestones
+
+| ID | Tasks | Tier | Deliverable | PR | Status |
+|---|---|---|---|---|---|
+| M1 | T001-T020 | full | The reported bug: structured Auto discovery and Restart, task book and boot ids in the SQL store, orchestrator data lock, pod_recovery e2e, chart check, docs | - | pending |
+| M2 | T021-T028, T034-T035 | full | Daemon session records, restore before discovery, daemon lock, e2e for settings and never-prompted sessions | - | pending |
+| M3 | T029-T033, T036-T037 | full | Handover notes in the store (migration 0014), e2e for a replaced token | - | pending |
+
+## Decisions
+
+| # | Phase | Question | Answer | By | Evidence |
+|---|---|---|---|---|---|
+| D1 | spec | Owner decision for persisting session records and handovers | jaro's #2309 words are the decision; amend 2126 FR-023 explicitly | orchestrator | specs/2309-state-survives-pod-loss/spec.md#Clarifications |
+| D2 | spec | Where the former T044-T051 live | Carried over to this feature as milestone 1; spec 2071's tasks, plan and spec are back to main plus a pointer line | agent-resolved | specs/2071-persistent-local-kind-stack/spec.md |
+| D2 | tasks | M1 kept whole at 20 tasks; slice 2 split into M2 (sessions) and M3 (notes) | FR-014 makes slice 1 the unit that ships the reported bug and no scenario splits it; slice 2 splits along US3/US4; plan.md milestones relabelled M1/M2/M3 (prose) | unit | tasks.md Milestones |
+
+## Review rounds
+
+| Review | Round | Scope | Head | Snapshot | Verdict |
+| --- | --- | --- | --- | --- | --- |
+| Review spec 2309 | 1 | spec.md | d8fb210a18b181019e0e3badc739cbfb2abdcf46 | 2696ca9c2886222b1c4bb01999ef12e74b348f9f:d8fb210a18b181019e0e3badc739cbfb2abdcf46 | CHANGES (F1-F4 MAJOR, F5-F7 MINOR; all fixed in 5fdf32da) |
+| Review spec 2309 | 2 | spec.md fix diff | 5fdf32da078414f33d38c61740116be056406a8f | dd36bb7583f484e3f8d797d1c24e646ab1fe3cbd:5fdf32da078414f33d38c61740116be056406a8f CHANGES (F1 MAJOR, F2-F4 MINOR; all fixed in the round-3 commit) |
+| Review spec 2309 | 3 | spec.md fix diff | 5b5f4acabe51d771d85d2ab8becff2b203abeb25 | 458133e635b223e1a010bf041a71d0bb4f7c8fce:5b5f4acabe51d771d85d2ab8becff2b203abeb25 | CLEAN (one MINOR applied: FR-014 late-write assertion) |
+| Review plan 2309 | 1 | plan.md and design files | 3516fe3574730b1c99ea6472f0a2f663e27b2d42 | aff25917332c13a9d3e75ffbc9062f74f9560b71:d9a7e03ed4d9f43a27d92f52de9b90584cc866a7 | CHANGES (F1-F3 F4 MAJOR, F5-F7 MINOR; all fixed in 3516fe3574730b1c99ea6472f0a2f663e27b2d42) |
+| Review plan 2309 | 2 | plan fix diff | 3516fe3574730b1c99ea6472f0a2f663e27b2d42 | 4d560acfdff244a9038932e3ebf7be9fd08e1a8a:3516fe3574730b1c99ea6472f0a2f663e27b2d42 | CHANGES (F1 MAJOR, F2 MINOR; fixed in 733d7246) |
+| Review plan 2309 | 3 | plan fix diff | a9018f57b7fe7b8759d7ff87fe03865140310958 | 0d6e395b9207d9303c074922a919bab94228ceca:733d7246d1aff1ad96dea20dfe56255418c1ec11 | CHANGES (F1 MAJOR, F2 MINOR; fixed in a9018f57b7fe7b8759d7ff87fe03865140310958) |
+| Review plan 2309 | 4 | plan fix diff | 9eb1c7257cc1312a6f20b5f4f8ab5a29a58ab75c | eea25bd929fc14dce4a95d1db868249a6e18b218:9eb1c7257cc1312a6f20b5f4f8ab5a29a58ab75c | CHANGES (F1 F2 MAJOR, F3 MINOR; fixed in 80f42882efd723f0ab39c5c23ecab0ebee61252c) |
+| Review plan 2309 | 5 | design | 0d361fbf0587047504505c72a489e4138261ae9b | 99f300535d19227fe00a116da3cf94d8a52f2084:80f42882efd723f0ab39c5c23ecab0ebee61252c | CLEAN (2 MINOR applied, prose only: generated-id note case in FR-003 test row, D6 accepted failure case) |
+| Review tasks 2309 | 1 | tasks.md and milestones | 296fa0f29ffb2ee31b3abd910f19a0f9b436bbc0 | 0bf37e2ac8ee03da840f56d2b0f14b3fb6ff0f68:34cd7ad23a25ac5dcd26bf6b95f88cc35c3e7ecd | CHANGES (F1 F2 MAJOR, F3-F5 MINOR; all fixed in 296fa0f29ffb2ee31b3abd910f19a0f9b436bbc0) |
+| Review tasks 2309 | 2 | tasks fix diff | a019544bb4d21ee6e5da8d7c049b679bcfecb4e7 | aca6f4fa05443acbe53e1b9f960b4782558b0c85:296fa0f29ffb2ee31b3abd910f19a0f9b436bbc0 | CHANGES (F1 MAJOR: Verify filters naming test binaries; fixed in a019544bb4d21ee6e5da8d7c049b679bcfecb4e7) |
+| Review tasks 2309 | 3 | tasks fix diff | a019544bb4d21ee6e5da8d7c049b679bcfecb4e7 | ce770ef03c665c31654cb2bcfa4b41a6a35a7cad:a019544bb4d21ee6e5da8d7c049b679bcfecb4e7 | CLEAN (one MINOR applied: T025 test file named) |
+
+## Declined review findings
+
+| Milestone | Review | Finding | Why declined |
+|---|---|---|---|
+
+## Handover
+
+None.
+
+## Open escalation
+
+None.
+
+## Follow-ups not done
+
+None.

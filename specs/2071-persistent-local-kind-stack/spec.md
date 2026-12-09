@@ -6,6 +6,8 @@
 
 **Status**: Closed 2026-12-02 — shipped in PRs #2072, #2077, #2080, #2086, #2089, #2091, #2096
 
+**Follow-up**: 2026-12-09 — #2309 (jaro): state is partly lost when the orchestrator or a daemon is restarted or its pod is deleted. Specified in `specs/2309-state-survives-pod-loss/spec.md`, which restates FR-004, SC-001 and SC-002 for the orchestrator and every daemon and adds the pod-deletion check. `bugs/BUG-2309.md` holds the reproduction.
+
 **Input**: Issue #2071 "Local kind stack with the web client keeps its state across restarts".
 User description: "where I can start kind with web client and work there with persistent state".
 `mise run local-stack` should keep the kind cluster by default (with an explicit reset/teardown
