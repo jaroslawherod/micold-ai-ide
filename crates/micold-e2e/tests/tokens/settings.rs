@@ -49,10 +49,11 @@ fn a_jira_edit_reaches_the_daemon_with_the_next_work_order() {
         .and_then(|rows| rows.iter().find(|p| p["identity"] == PUBLIC).cloned())
         .unwrap_or_else(|| panic!("no {PUBLIC}: {saved}"));
     assert_eq!(row["jira"], jira, "{row}");
+    // #2279: the saved settings reach the daemon with the ticket list itself, before any order.
     let still = tickets(&mut ws);
     assert_eq!(
-        still["reason"], "not_connected",
-        "nothing reaches the daemon before an order: {still}"
+        still["reason"], "no_token",
+        "the registry's connection is pushed before the read: {still}"
     );
 
     let made = api.check(
