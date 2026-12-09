@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/1738_triage-web-lifecycle
 - **Started**: 2026-12-08
 - **Phase**: tasks
-- **Next step**: tasks unit (plan CLEAN in round 2; branch rebased onto origin/main 9638fc15a, .specify/feature.json conflict resolved to this feature; gate not run: branch has no code change, the run waited on another worktree's build lock)
+- **Next step**: design PR #2314 open (tasks review CLEAN round 2; specs-only gate green, full gate left to CI); after it merges, milestone M1 (T001–T009)
 
 ## Pull requests
 
