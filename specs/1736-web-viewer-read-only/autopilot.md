@@ -53,6 +53,7 @@ US1 (16 tasks) split along its scenarios: M2 session view (scenarios 1-5), M3 re
 | Plan | 4 | design | 2e757681a7bcc01219953150b414632c17767848 | af504127b2f127937ac981900bed08850c8dc7ba:2e757681a7bcc01219953150b414632c17767848 | MINOR-ONLY 1 MINOR (plan M1 omits user guide), declined; fix diff since d1caa743 |
 | Review A M1 (code-review high) | 1 | origin/main...HEAD | 2263e3f5a | - (WIP head, no snapshot taken) | CHANGES: 3 important (api types not generated: fixed by T006; report_view Follow: declined; demoted terminal streams: declined), 3 nits (fmt fixed, refuse_drive doc fixed, forbidden text declined) |
 | Review A M1 (code-review high) | 2 | origin/main...HEAD | 1305cd1bc | b42ab46871e5a3df0cebe6b64a2124e5ea397097:1305cd1bc3c14a723af2ca10f44ca948207312da | CHANGES only by the declined report_view finding (spec FR-006); its misleading comment and guide wording fixed prose only; 4 nits: guide operator/projects fixed prose only, terminal streams and forbidden text declined (round 1), setRole unused declined (T010 adds it for M2) |
+| Review B M1 (conformance, sonnet) | 1 | origin/main...HEAD | 126d51f71 | 3acc31e44b86b44b6cbae6d8fabb3897dd0e154c:126d51f71aad1fcd54483afeb50c8717594d3447 | CHANGES: F1 MAJOR plan drift unrecorded (fixed: drift-M1.md); F2 MINOR T008/T011 red not observed (noted, CI e2e); F3 MINOR setRole unused (declined, M2) |
 
 ## Declined review findings
 
