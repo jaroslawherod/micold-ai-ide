@@ -502,10 +502,18 @@ where
     for row in &interrupted {
         shared.handovers().forget_task(&row.daemon, &row.task);
     }
-    if restarted {
-        // A stateless daemon back with an empty catalog lists its placed projects again.
+    {
+        // A stateless daemon back with an empty catalog lists its placed projects again, then the
+        // registry follows what it lists (#2277, research R2): in one task, so the two never
+        // race. One that restarted only gains placements; one that did not loses those it no
+        // longer lists.
         let (shared, daemon) = (Arc::clone(shared), daemon.as_str().to_owned());
-        tokio::spawn(async move { relist_placed(shared, daemon).await });
+        tokio::spawn(async move {
+            if restarted {
+                relist_placed(Arc::clone(&shared), daemon.clone()).await;
+            }
+            follow_catalog(shared, daemon, restarted).await;
+        });
     }
     let _registered = Registered {
         shared,
@@ -672,6 +680,29 @@ async fn relist_placed(shared: Arc<Shared>, daemon: String) {
             Err(_) => tokio::time::sleep(std::time::Duration::from_secs(1)).await,
         }
     }
+}
+
+/// Reconcile the registry with `daemon`'s catalog (#2277, FR-004): add-only after a restart,
+/// in full otherwise. It may not answer at once, so the first tries wait for it.
+async fn follow_catalog(shared: Arc<Shared>, daemon: String, restarted: bool) {
+    if shared.token_store().is_none() {
+        return;
+    }
+    let mode = if restarted {
+        super::db::projects::Reconcile::AddOnly
+    } else {
+        super::db::projects::Reconcile::Full
+    };
+    let directory = super::directory::InProcess::new(shared);
+    for attempt in 0..5 {
+        if directory.reconcile_registry(&daemon, mode).await {
+            return;
+        }
+        if attempt < 4 {
+            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        }
+    }
+    tracing::warn!(%daemon, "the registry was not reconciled with the daemon's projects");
 }
 
 /// Aborts its task when dropped, including when the future owning it is cancelled.

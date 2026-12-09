@@ -2476,6 +2476,32 @@
           "type": "object"
         },
         {
+          "description": "Delete a registry project placed nowhere, with its mappings and the credentials only it\nused; answered `project_registry` (#2277, FR-003). Owner only, as `update_project`.\nRefused `still_placed`, `unknown_project`, or `credentials_changed` naming the credentials\nwhen `remove_credentials` is not exactly them.",
+          "properties": {
+            "project": {
+              "description": "The project's identity.",
+              "type": "string"
+            },
+            "remove_credentials": {
+              "default": [],
+              "description": "The credentials the user confirmed removing with it, by name.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "delete_project",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "project"
+          ],
+          "type": "object"
+        },
+        {
           "description": "The daemon's label-to-type mapping; answered `label_mapping` (#2061 M5c2).",
           "properties": {
             "daemon": {
@@ -4484,6 +4510,10 @@
         },
         "id": {
           "description": "Its id, unique across daemons.",
+          "type": "string"
+        },
+        "identity": {
+          "description": "Its identity on the daemon (`ProjectIdentity`), the key of the orchestrator's registry\n(#2277, FR-007); empty from an orchestrator that predates it.",
           "type": "string"
         },
         "name": {

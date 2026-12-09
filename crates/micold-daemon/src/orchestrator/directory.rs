@@ -24,6 +24,8 @@ use micold_core::issue_types::LabelTypeEntry;
 use micold_core::orchestrator::{DaemonRecord, Forgotten, Health};
 use micold_core::plan_usage::UsageReading;
 use micold_core::project_identity::ProjectIdentity;
+
+use super::db::projects::Reconcile;
 use micold_core::project_registry::{ProjectEntry, ProjectTokenChoice};
 use micold_core::prompt_template::{render_text, WorktreeFacts};
 use micold_core::protocol::messages::{
@@ -1887,9 +1889,57 @@ impl InProcess {
             } => {}
             _ => return Err(not_a_repository()),
         }
-        let add = ClientMsg::ProjectAdd { req: REQ, path };
+        let add = ClientMsg::ProjectAdd {
+            req: REQ,
+            path: path.clone(),
+        };
         Self::operation(&mut conversation, &add, CREATE_DEADLINE).await?;
+        self.place(daemon, |p| p.path == path, Reconcile::AddOnly)
+            .await;
         Ok(())
+    }
+
+    /// Make the registry follow `daemon`'s whole catalog under `mode` (#2277, FR-004): on
+    /// connect. `false` when the daemon did not answer, so the caller may try again.
+    pub(crate) async fn reconcile_registry(&self, daemon: &str, mode: Reconcile) -> bool {
+        self.place(daemon, |_| true, mode).await
+    }
+
+    /// Place the projects of `daemon`'s catalog that `which` picks in the registry (#2277,
+    /// FR-001), once the daemon accepted them; under [`Reconcile::Full`] its other placements go.
+    /// A store that cannot be written is logged: the next reconcile on connect places them.
+    /// `false` when the daemon did not answer.
+    async fn place(
+        &self,
+        daemon: &str,
+        which: impl Fn(&ProjectSnapshot) -> bool,
+        mode: Reconcile,
+    ) -> bool {
+        let Some(store) = self.shared.token_store().cloned() else {
+            return true;
+        };
+        let listed = match self.welcome(daemon).await {
+            Ok((_, catalog)) => catalog
+                .projects
+                .iter()
+                .filter(|p| which(p))
+                .map(|p| (p.identity.as_str().to_owned(), placement_path(p)))
+                .collect::<Vec<_>>(),
+            Err(err) => {
+                tracing::debug!(daemon, error = %err.message, "the registry was not reconciled");
+                return false;
+            }
+        };
+        let id = daemon.to_owned();
+        let placed =
+            tokio::task::spawn_blocking(move || store.projects.reconcile(&id, &listed, mode)).await;
+        if !matches!(placed, Ok(Ok(()))) {
+            tracing::warn!(
+                daemon,
+                "the registry was not reconciled with the daemon's projects"
+            );
+        }
+        true
     }
 
     /// Give `daemon` the projects at `paths` (the registry's placements on it) when its catalog
@@ -1936,8 +1986,13 @@ impl InProcess {
             None => ClientMsg::ProjectAddUrl { req: REQ, url },
         };
         match Self::operation(&mut conversation, &add, CREATE_DEADLINE).await? {
-            OperationResult::ProjectAdded { daemon, identity } => {
-                Ok(format!("{daemon}:{identity}"))
+            OperationResult::ProjectAdded {
+                daemon: holder,
+                identity,
+            } => {
+                self.place(daemon, |p| p.identity == identity, Reconcile::AddOnly)
+                    .await;
+                Ok(format!("{holder}:{identity}"))
             }
             _ => Err(ApiError::new(ErrorCode::Internal, "no project added")),
         }
@@ -2042,7 +2097,10 @@ impl InProcess {
     async fn forget(&self, daemon: &str, project: &str) -> Result<(), ApiError> {
         let lock = self.setup_lock(daemon, project);
         let _one_at_a_time = lock.lock().await;
-        let (mut conversation, path) = self.project(daemon, project).await?;
+        let (mut conversation, catalog) = self.welcome(daemon).await?;
+        let found = find_project(&catalog, project)?;
+        let (identity, path) = (found.identity.as_str().to_owned(), found.path.clone());
+        let placed = placement_path(found);
         // Its setup command goes first: adding it again never runs one nobody saved for it, and a
         // store that cannot forget it refuses the whole forget, which the user can try again. A
         // lost answer to the removal follows the user's intent: the command is not put back, as
@@ -2051,6 +2109,19 @@ impl InProcess {
         let remove = ClientMsg::ProjectRemove { req: REQ, path };
         Self::operation(&mut conversation, &remove, LIST_DEADLINE).await?;
         self.drop_setup_lock(daemon, project);
+        // #2277 (FR-002, data-model.md *Commit before ack*): the placement goes, committed before
+        // the forget is answered, so a relink at once does not list the project again. A store
+        // that fails is logged; the next full reconcile drops it.
+        if let Some(store) = self.shared.token_store().cloned() {
+            let id = daemon.to_owned();
+            let dropped = tokio::task::spawn_blocking(move || {
+                store.projects.drop_placement(&identity, &id, &placed)
+            })
+            .await;
+            if !matches!(dropped, Ok(Ok(_))) {
+                tracing::warn!(daemon, "a forgotten project's placement was not dropped");
+            }
+        }
         Ok(())
     }
 
@@ -4271,6 +4342,11 @@ fn missing(reason: MissingReason) -> ApiError {
     ApiError::new(code, text)
 }
 
+/// The path a registry placement names for `project`: as the daemon lists it.
+pub(crate) fn placement_path(project: &ProjectSnapshot) -> String {
+    project.path.display().to_string()
+}
+
 /// A project's id on the wire: unique across daemons.
 pub fn project_id(project: &ProjectSnapshot) -> String {
     format!("{}:{}", project.daemon, project.identity)
@@ -4361,6 +4437,7 @@ fn add_project(out: &mut Snapshot, project: &ProjectSnapshot, daemon_id: &str) {
         daemon_id: daemon_id.to_owned(),
         name: project.display_name.clone(),
         clone: project.clone.as_ref().map(Into::into),
+        identity: project.identity.as_str().to_owned(),
     });
     out.locations.push(Location {
         id: location_id(&id, None),

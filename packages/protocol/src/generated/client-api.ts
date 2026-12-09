@@ -959,6 +959,17 @@ export type ClientRequest1 =
     }
   | {
       /**
+       * The project's identity.
+       */
+      project: string;
+      /**
+       * The credentials the user confirmed removing with it, by name.
+       */
+      remove_credentials?: string[];
+      type: "delete_project";
+    }
+  | {
+      /**
        * The daemon's id.
        */
       daemon: string;
@@ -2816,6 +2827,11 @@ export interface Project {
    * Its id, unique across daemons.
    */
   id: string;
+  /**
+   * Its identity on the daemon (`ProjectIdentity`), the key of the orchestrator's registry
+   * (#2277, FR-007); empty from an orchestrator that predates it.
+   */
+  identity?: string;
   /**
    * Its display name.
    */

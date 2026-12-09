@@ -328,6 +328,23 @@ with the token it uses: *Token: <name>* for a mapping, *Token of the repository'
 owner rule picks one, *Several tokens match its owner; choose one*, or *No token*. No daemon needs
 to be connected: the registry, the mappings and the tokens are the orchestrator's.
 
+The list follows the sidebar. A project you add on a daemon (by path, by GitHub URL or by cloning)
+is listed with that daemon as its placement as soon as the daemon accepts it; a project you forget
+loses that placement. One repository on two daemons is one project with two placements, and
+forgetting it on one leaves the other. When the orchestrator starts, and each time a daemon links,
+the registry is checked against the projects the daemon lists, so a project added or forgotten while
+the orchestrator was down is put right without you doing anything. A stateless daemon that restarted
+gets its placed projects back and keeps its placements.
+
+- **Placed nowhere**: a project no daemon has any more is removed from the list, unless something is
+  stored for it (a token mapping, a repository URL or default branch, a git author, Jira settings,
+  an environment allowlist or upstream credentials). Then it stays, marked *Placed nowhere*, so
+  nothing you set is lost silently. **Delete** removes it after a confirmation that names the
+  upstream credentials only it uses; they are removed with it, while a credential another project
+  also uses stays. A project still placed on a daemon cannot be deleted (forget it on the daemon
+  first); a stale placement left by a forget made while the orchestrator was down is cleared by
+  forgetting the project again. Deleting needs the Owner role, and is recorded in the audit log as
+  `project.deleted` with the credential names, never a value.
 - **Map**: press a token's name under the project; *None* clears the mapping, and the owner rule
   applies again. The token's *Used by* line names the project.
 - **Add a project**: type its identity under *Project identity* and press *Add project*.

@@ -1249,6 +1249,16 @@ impl Connection {
                 self.registry(id, move |s| s.update_project(&actor, &project, &patch))
                     .await?
             }
+            RequestBody::DeleteProject {
+                project,
+                remove_credentials,
+            } => {
+                let actor = self.actor();
+                self.registry(id, move |s| {
+                    s.delete_project(&actor, &project, &remove_credentials)
+                })
+                .await?
+            }
             RequestBody::GetStartupScript { daemon } => {
                 let (editable, script) = self
                     .directory

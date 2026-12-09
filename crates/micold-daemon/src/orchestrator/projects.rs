@@ -17,12 +17,15 @@ use micold_core::work_order::{
     OrderRefusal, OrderRequest, TaskId, WorkOrder,
 };
 
-use super::db::projects::{ProjectRow, RowChange};
+use super::db::projects::{ProjectRow, RowChange, RowDelete};
 use super::tokens::{mapping_changed, TokenFailure, TokenService, MAPPED};
 
 /// Audit action for a change to a project's other fields; the detail names the fields, never
 /// their values (FR-016).
 pub const PROJECT_UPDATED: &str = "project.updated";
+/// Audit action for a deleted project; the detail names its removed credentials, never a value
+/// (#2277).
+pub const PROJECT_DELETED: &str = "project.deleted";
 /// Audit action for a token handed to a daemon with a work order; the detail is the project's
 /// identity, never the value (FR-016).
 pub const HANDED: &str = "token.handed";
@@ -186,6 +189,51 @@ impl TokenService {
                 Some((id, TokenOwner::parse(row.owner.as_deref()).ok().flatten()))
             })
             .collect())
+    }
+
+    /// Delete project `identity`, placed nowhere, with its token and upstream mappings and the
+    /// credentials only it used (#2277, FR-003). `remove_credentials` must name exactly those, as
+    /// the user confirmed them; otherwise it is refused `credentials_changed` with the names.
+    pub fn delete_project(
+        &self,
+        actor: &str,
+        identity: &str,
+        remove_credentials: &[String],
+    ) -> Result<Vec<RegistryProject>, TokenFailure> {
+        let refused = |reason, names| TokenFailure::ProjectRefused { reason, names };
+        let identity = identity.trim();
+        let Some(row) = self
+            .projects
+            .list()?
+            .into_iter()
+            .find(|r| r.identity == identity)
+        else {
+            return Err(refused("unknown_project", Vec::new()));
+        };
+        if !row.placements.is_empty() {
+            return Err(refused("still_placed", Vec::new()));
+        }
+        let sole = self.upstreams.sole_use_names(identity)?;
+        let mut confirmed = remove_credentials.to_vec();
+        confirmed.sort();
+        confirmed.dedup();
+        if confirmed != sole {
+            return Err(refused("credentials_changed", sole));
+        }
+        match self.projects.delete(identity)? {
+            RowDelete::Done => {}
+            RowDelete::Unknown => return Err(refused("unknown_project", Vec::new())),
+            RowDelete::StillPlaced => return Err(refused("still_placed", Vec::new())),
+        }
+        for name in &sole {
+            // The row is gone; a credential that cannot be removed now is logged by name and left
+            // for the user, as an upstream removal leaves its file (#2175).
+            if let Err(error) = self.upstreams.remove(actor, name) {
+                tracing::warn!(upstream = %name, error = %error, "a deleted project's credential was not removed");
+            }
+        }
+        self.audit(actor, PROJECT_DELETED, identity, &sole.join(" "));
+        self.registry()
     }
 
     /// Apply `patch` to project `identity`, adding it when it is new; a mapping change is audited

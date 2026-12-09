@@ -165,6 +165,8 @@ export interface OrchestratorApi {
   listProjectRegistry(): Promise<RegistryProjectEntry[]>;
   /** Changes one registry project, adding it when its identity is new; an absent field is kept, `token: null` clears the mapping. Refused `not_found` for an unknown token or identity, `forbidden` for a non-owner. */
   updateProject(project: string, patch: RegistryPatch): Promise<RegistryProjectEntry[]>;
+  /** Deletes a registry project placed nowhere with its mappings and `removeCredentials`, which must be exactly the upstream credentials only it uses (#2277, FR-003). Refused `still_placed`, `unknown_project`, `credentials_changed`; `forbidden` for a non-owner. */
+  deleteProject(project: string, removeCredentials: string[]): Promise<RegistryProjectEntry[]>;
   /** The daemon's issue label to commit type mapping, in order. */
   getLabelMapping(daemon: DaemonId): Promise<LabelType[]>;
   /** Replaces the mapping; resolves with the mapping read back from the daemon. */

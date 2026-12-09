@@ -743,6 +743,11 @@ content on a wide window; below 600 px the list is a page of its own, a section 
 the arrow at the top (or **Back**) returns to the list, and the menu button beside it opens a drawer
 with the sections, so you can go straight to another one.
 
+The project list under **Tokens** follows the sidebar: it loads when you open the section, reloads
+when a project is added or forgotten (in this window or another), and checks again every 5 seconds
+while it is open. When it cannot be read it says so and offers **Retry loading projects**, instead
+of saying there are no projects.
+
 ### Account
 
 Who you are signed in as, and **Sign out**.

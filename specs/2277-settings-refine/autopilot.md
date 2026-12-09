@@ -8,22 +8,23 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default
 - **Supervised**: no <!-- `yes` when the run started with AUTOPILOT_SUPERVISED set: an escalation is recorded and the turn ends, no interactive question -->
 - **Issue**: #2277
-- **Worktree branch**: claude/project-thread-dshhmq
+- **Worktree branch**: claude/project-thread-4t4clf
 - **Started**: 2026-12-08
-- **Phase**: tasks
-- **Next step**: tasks review round 2 (orchestrator, sonnet); design PR opened as draft
+- **Phase**: implement
+- **Next step**: M1 PR open; orchestrator waits on CI, reviews and merges; then M2
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
-| #2278 | Design | open (draft) | … |
+| #2278 | Design | merged | b7a7f81b6 |
+| #2281 | M1 | open (draft) | |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T020 | full | Registry follows the sidebar | #… | pending |
+| M1 | T001–T020 | full | Registry follows the sidebar | #2281 | PR open (draft) |
 | M2 | T021–T029 | full | Full-screen cards and project card | #… | pending |
 | M3 | T030–T037a | full | Default prompt per project | #… | pending |
 | M4 | T038–T043 | full | MCP servers and tokens per project (last) | #… | pending |
@@ -32,7 +33,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | # | Phase | Question | Answer | By | Evidence |
 |---|---|---|---|---|---|
-| D1 | clarify | Delete MCP tokens with a forgotten project's entry? | Yes, after a confirmation naming them | provisional recommended, pending jaro | spec.md#Clarifications |
+| D1 | clarify | Delete MCP tokens with a forgotten project's entry? | Yes, after a confirmation naming them | jaro (card, 2026-12-08) | spec.md#Clarifications |
 | D2 | clarify | Per-project default prompt replaces or appends? | Replaces the daemon-wide default | provisional recommended, pending jaro | spec.md#Clarifications |
 
 ## Review rounds
@@ -44,7 +45,21 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Plan review | 1 | plan.md, research.md, data-model.md, contracts/client-api.md, quickstart.md | 57b31d7e5 | f9472b305149050dd97a8b6d5b71d6ce8a800a38:57b31d7e591b8e52c136d66f9901bf71cb0edfc7 | CHANGES (opus, orchestrator): F1 HIGH no pruning of empty unplaced rows, fixed (prune_empty_unplaced); F2 HIGH stale placement on stateless daemon, fixed (R2 deviation, commit before ack); F3 MEDIUM reconcile/relist race, fixed (mode from `restarted`, one task); F4 MEDIUM prefill lookup, fixed (contract); F5 LOW MCP name scope, fixed; F6 LOW kind restart case, fixed. Fixes add behaviour claims: round 2 (sonnet) by orchestrator |
 | Plan review | 2 | plan, research | 583d34f44 | 5ea841cf7618c5843c221ecf41a81594d98d4ff5:583d34f44b7b0e6ef561f85c55bc45253e16ed62 | CLEAN (sonnet, orchestrator); MINOR fixed: R2 stale placement is cleared by forgetting again, not placed-nowhere/delete |
 | Tasks review | 1 | tasks.md | 0bce889a4 | 1b934881…:0bce889a… | CHANGES (opus, orchestrator): F1 MAJOR ledger table order, fixed; F2 MAJOR clone uncovered (FR-001, SC-002), fixed (T004, T009, T011, T014); F3 MAJOR FR-011 focus order untested, fixed (T021); F4 MINOR M3 closing task, fixed (T037a). Round 2 (sonnet) by orchestrator |
-| Tasks review | 2 | tasks.md | (uncommitted at review) | f6e766fdd74f2af880a1c8b4743a9cb5c131a605:0bce889a4518b30d196296abd1903f588ae3ec54 | pending (sonnet, orchestrator) |
+| Tasks review | 2 | tasks.md | (uncommitted at review) | f6e766fdd74f2af880a1c8b4743a9cb5c131a605:0bce889a4518b30d196296abd1903f588ae3ec54 | CLEAN (sonnet, orchestrator, at head b3489e159) |
+
+| Code review M1 | 1 | M1 diff (T001–T020) | (uncommitted at review) | inline | CLEAN (inline by the M1 unit: no Agent tool in this cloud unit; orchestrator should run a fresh-context review B before merge) |
+| Code review B M1 | 1 | PR #2281 diff | (orchestrator) | — | CHANGES (orchestrator): M1 failed poll hid list, fixed (keep last list, inline error); M2 stale delete confirmation after refusal, fixed (close + reload on failure, `useRequest.run` onFail); M3 reconcile list/drop in separate transactions, fixed (one write transaction, placements read inside it; guard test `a_full_reconcile_keeps_placements_added_beside_it` passed before the fix too, the race is not deterministic in-process); LOW fake timers, remount test, Set dedupe, fixed. Re-review by orchestrator |
+
+## M1 notes
+
+- Previous PR #2278 merged at b7a7f81b6 (recorded by the M1 unit).
+- T001 baseline: `scripts/api-types.sh --check` clean and `project_registry` tests passed on the handover head; the baseline build overlapped the first edits, so it is not a strict untouched-tree run.
+- Deviation: an empty `update_project` patch still adds a row (the "add by identity" button needs it); the "save racing a forget" case is tested as "a save after the forget keeps its setting placed nowhere and does not bring the placement back".
+- Deviation: the kind restart case (T011) is in `crates/micold-e2e/tests/tokens/registry_sync.rs`, not `tests/restart`: only the tokens suite installs the store and a daemon sidecar. Kind and Playwright could not run in the cloud unit (no cluster, browser download blocked); CI runs them.
+- `migrate_daemon.rs`: a row the connect reconcile created first now still gets the migrated repository URL and default branch (fills only empty fields), found by `ws_migration`.
+- `project_registry::mapping_survives_restart` now expects the empty unplaced TOOL row to be swept on start (data-model.md *prune_empty_unplaced*).
+
+- CI fix (kind, part 2): `tokens::migration` expected the repository placed on daemon 0 only after its migration; since AddProject now places rows (FR-001), both API clones are placed before migration, so it now asserts both daemons once each and still one row. `tokens::registry_sync` waited for `online` right after the kill and passed on the stale status (forget refused `offline`); it now waits for the drop, then online. The ops/restart failures later in the log are the seeded-breakage matrix (expected). Next run: both pass; the job hit its 30-min timeout (was 28.5 before the full restart case), raised to 40; `tokens::stateless` restart_task got an EOF twice: its client socket sat idle past the orchestrator's 40 s `ws::IDLE` while daemon-0 came back (kubelet back-off is longer now that registry_sync restarts it twice before); it now asks on a fresh connection, and `local-stack-kind.test.sh` failed twice in `no sign-in link`: `start_stack` returned once both forwards started and the TERM beat the link minting (#2272 race, not M1); it now also waits for the `web client` line.
 
 ## Declined review findings
 
@@ -57,8 +72,7 @@ Settings lists the orchestrator project registry (`project_registry`), not the s
 
 ## Handover
 
-None. <or, when a unit handed over: what is done, the next step, open findings with their review
-snapshots. The next unit sets it back to None.>
+None.
 
 ## Open escalation
 

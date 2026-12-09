@@ -197,6 +197,35 @@ export function createMockApi(): { api: Api; control: MockControl } {
   let registry: RegistryProjectEntry[] = [
     { identity: "remote:github.com/acme-org/app", name: "app", repositoryUrl: null, defaultBranch: null, gitIdentity: null, token: null, tokenChoice: "none", envAllowlist: [], jira: null, placements: [] },
   ];
+  // #2277: the registry follows the sidebar. Each project the mock adds is placed in it; a forget
+  // drops the placement, and the entry when nothing else is stored for it (data-model.md).
+  const placedAt = new Map<string, { identity: string; daemon: string; path: string }>();
+  const registryEntry = (identity: string): RegistryProjectEntry => {
+    const name = identity.split(/[/:]/).filter((s) => s !== "").pop() ?? identity;
+    return { identity, name, repositoryUrl: null, defaultBranch: null, gitIdentity: null, token: null, tokenChoice: "none", envAllowlist: [], jira: null, placements: [] };
+  };
+  const ensurePlaced = (project: string, identity: string, daemon: string, path: string) => {
+    placedAt.set(project, { identity, daemon, path });
+    let entry = registry.find((p) => p.identity === identity);
+    if (!entry) {
+      entry = registryEntry(identity);
+      registry = [...registry, entry].sort((a, b) => a.identity.localeCompare(b.identity));
+    }
+    if (!entry.placements.some((x) => x.daemon === daemon && x.path === path)) {
+      entry.placements = [...entry.placements, { daemon, path }].sort((a, b) => a.daemon.localeCompare(b.daemon) || a.path.localeCompare(b.path));
+    }
+  };
+  const storesNothing = (p: RegistryProjectEntry) =>
+    !p.repositoryUrl && !p.defaultBranch && !p.gitIdentity && p.token === null && p.envAllowlist.length === 0 && !p.jira && !upstreamStore.some((u) => u.mappedProjects.includes(p.identity));
+  const dropPlaced = (project: string) => {
+    const at = placedAt.get(project);
+    if (!at) return;
+    placedAt.delete(project);
+    const entry = registry.find((p) => p.identity === at.identity);
+    if (!entry) return;
+    entry.placements = entry.placements.filter((x) => !(x.daemon === at.daemon && x.path === at.path));
+    if (entry.placements.length === 0 && storesNothing(entry)) registry = registry.filter((p) => p !== entry);
+  };
   const registryCopy = () =>
     registry.map((p) => {
       const owner = p.identity.startsWith("remote:") ? p.identity.split("/")[1]?.toLowerCase() : undefined;
@@ -567,7 +596,9 @@ export function createMockApi(): { api: Api; control: MockControl } {
         // A repository named `no-access` fails at once, as GitHub would for a private one.
         const repo = `${owner}/${name}`;
         const clone: ProjectClone = name.includes("no-access") ? { state: "failed", repo, reason: "not_found_or_no_access" } : { state: "cloning", repo };
-        pushBatch([{ kind: "upsert", entity: { type: "project", value: { id, daemonId: daemon, name, clone } } }]);
+        const identity = `remote:github.com/${owner}/${name}`;
+        ensurePlaced(id, identity, daemon, `/clones/${owner}/${name}`);
+        pushBatch([{ kind: "upsert", entity: { type: "project", value: { id, daemonId: daemon, name, clone, identity } } }]);
         return id;
       },
       async addProject(daemon, path) {
@@ -576,8 +607,10 @@ export function createMockApi(): { api: Api; control: MockControl } {
         if (!name || path.includes("not-a-repo")) throw new ApiError("refused", "not_a_repository");
         added += 1;
         const id = toProjectId(`${daemon}-added-${added}`);
+        const identity = `local:${path}`;
+        ensurePlaced(id, identity, daemon, path);
         pushBatch([
-          { kind: "upsert", entity: { type: "project", value: { id, daemonId: daemon, name } } },
+          { kind: "upsert", entity: { type: "project", value: { id, daemonId: daemon, name, identity } } },
           { kind: "upsert", entity: { type: "location", value: { id: toLocationId(`${id}-root`), projectId: id, name, branch: "main", isDefault: true } } },
         ]);
       },
@@ -680,6 +713,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
       },
       async forgetProject(_daemon, project) {
         if (!snap.projects.some((p) => p.id === project)) throw new ApiError("refused", "not_found");
+        dropPlaced(project);
         const locations = new Set(snap.locations.filter((l) => l.projectId === project).map((l) => l.id));
         const sessions = snap.sessions.filter((s) => locations.has(s.locationId));
         for (const s of sessions) emit(s.id, { type: "ended", exitStatus: null });
@@ -996,6 +1030,21 @@ export function createMockApi(): { api: Api; control: MockControl } {
         if (patch.placements !== undefined) {
           entry.placements = [...patch.placements].sort((a, b) => a.daemon.localeCompare(b.daemon) || a.path.localeCompare(b.path));
         }
+        return registryCopy();
+      },
+      async deleteProject(project, removeCredentials) {
+        if (!isOwner) throw new ApiError("forbidden");
+        const identity = project.trim();
+        const entry = registry.find((p) => p.identity === identity);
+        if (!entry) throw new ApiError("refused", "unknown_project");
+        if (entry.placements.length > 0) throw new ApiError("refused", "still_placed");
+        const sole = upstreamStore.filter((u) => u.mappedProjects.length > 0 && u.mappedProjects.every((p) => p === identity)).map((u) => u.name);
+        const confirmed = [...new Set(removeCredentials)].sort();
+        if (confirmed.join("\n") !== [...sole].sort().join("\n")) throw new ApiError("refused", "credentials_changed");
+        registry = registry.filter((p) => p !== entry);
+        for (const t of tokenStore) t.mappedProjects = t.mappedProjects.filter((p) => p !== identity);
+        upstreamStore = upstreamStore.filter((u) => !sole.includes(u.name));
+        for (const u of upstreamStore) u.mappedProjects = u.mappedProjects.filter((p) => p !== identity);
         return registryCopy();
       },
       async getLabelMapping(daemon) {

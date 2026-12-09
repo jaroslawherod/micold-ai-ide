@@ -1,7 +1,8 @@
 // #2126 T030 (US3, FR-005, SC-001): the orchestrator's project registry in Settings: each project
 // shows its token, the user maps it to a named token or to none, and edits its placements; with no
 // daemon connected. Every string in en and pl.
-import { act, fireEvent, screen, within } from "@testing-library/react-native";
+import { act, cleanup, fireEvent, screen, within } from "@testing-library/react-native";
+import { ApiError, daemonId } from "@micold/protocol";
 import { createMockApi } from "@micold/protocol/mock";
 import { localeStore } from "../../src/i18n/localeStore";
 import { openSettings as openSections } from "../support/settings";
@@ -10,6 +11,7 @@ jest.setTimeout(20_000);
 const press = (el: Parameters<typeof fireEvent.press>[0]) => act(async () => fireEvent.press(el));
 const type = (label: string, text: string) => act(async () => fireEvent.changeText(screen.getByLabelText(label), text));
 const APP = "remote:github.com/acme-org/app";
+const D1 = daemonId("d1");
 
 async function openSettings(mock = createMockApi()) {
   await mock.api.orchestrator.addGithubToken("a", "github_pat_a", null);
@@ -100,5 +102,138 @@ describe("environment allowlist (#2175)", () => {
     await type("Nazwa zmiennej dla app", "GH_TOKEN");
     await press(screen.getByRole("button", { name: "Dodaj zmienną do app" }));
     expect(screen.getByText(/niesie poświadczenie/)).toBeTruthy();
+  });
+});
+
+// #2277 T008 (US1, FR-003, FR-005 to FR-007): the list follows the sidebar: it reloads when the
+// snapshot's projects change and every 5 s while open, says so with a retry when it cannot load
+// (never "No projects yet."), marks a project placed nowhere and deletes it after a confirmation.
+describe("the list follows the sidebar (#2277)", () => {
+  // Fake timers: the 5 s poll never fires on its own, so a test that needs it advances the clock.
+  beforeEach(() => {
+    localeStore.getState().setLocale("en");
+    jest.useFakeTimers();
+  });
+  afterEach(() => {
+    cleanup();
+    jest.useRealTimers();
+  });
+  const TOOL = "local:/srv/tool";
+  const tick = (ms: number) => act(async () => jest.advanceTimersByTime(ms));
+  /** Opens the sections and lets their loads settle, well short of the poll. */
+  const open = async (opening: Promise<ReturnType<typeof createMockApi>>) => {
+    const mock = await opening;
+    for (let i = 0; i < 5; i++) await tick(10);
+    return mock;
+  };
+
+  it("loads on mount and shows a project added in the sidebar, then drops it when forgotten", async () => {
+    const mock = createMockApi();
+    const load = jest.spyOn(mock.api.orchestrator, "listProjectRegistry");
+    await open(openSettings(mock));
+    expect(load).toHaveBeenCalled();
+    await act(async () => mock.api.orchestrator.addProject(D1, "/srv/tool"));
+    await act(async () => {});
+    expect(screen.getByTestId(`orchestrator-project-${TOOL}`)).toHaveTextContent(/tool/);
+    const snap = await mock.api.orchestrator.getSnapshot();
+    const tool = snap.projects.find((p) => p.identity === TOOL)!;
+    await act(async () => mock.api.orchestrator.forgetProject(D1, tool.id));
+    await act(async () => {});
+    expect(screen.queryByTestId(`orchestrator-project-${TOOL}`)).toBeNull();
+  });
+
+  it("reloads every 5 s while open", async () => {
+    const mock = await open(openSettings());
+    const other = "remote:github.com/acme-org/other";
+    await mock.api.orchestrator.updateProject(other, { defaultBranch: "main" });
+    expect(screen.queryByTestId(`orchestrator-project-${other}`)).toBeNull();
+    await tick(5_000);
+    expect(screen.getByTestId(`orchestrator-project-${other}`)).toBeTruthy();
+  });
+
+  it("loads again when it is opened again", async () => {
+    const mock = await open(openSettings());
+    const other = "remote:github.com/acme-org/other";
+    await act(async () => screen.unmount());
+    await mock.api.orchestrator.updateProject(other, { defaultBranch: "main" });
+    await open(openSections(mock));
+    expect(screen.getByTestId(`orchestrator-project-${other}`)).toBeTruthy();
+  });
+
+  it("keeps the list and its unsaved edits when one reload fails, and says so inline", async () => {
+    const mock = await open(openSettings());
+    await type("Daemon for app", "d1");
+    jest.spyOn(mock.api.orchestrator, "listProjectRegistry").mockRejectedValueOnce(new ApiError("internal"));
+    await tick(5_000);
+    expect(screen.getByTestId(`orchestrator-project-${APP}`)).toBeTruthy();
+    expect(screen.getByLabelText("Daemon for app").props.value).toBe("d1");
+    expect(within(screen.getByTestId("orchestrator-projects-load-failed")).getByRole("alert")).toBeTruthy();
+    await tick(5_000);
+    expect(screen.queryByTestId("orchestrator-projects-load-failed")).toBeNull();
+  });
+
+  it("closes a refused confirmation and reloads, so a retry asks again with fresh credentials", async () => {
+    const mock = createMockApi();
+    jest.spyOn(mock.api.orchestrator, "deleteProject").mockRejectedValueOnce(new ApiError("refused", "credentials_changed"));
+    const load = jest.spyOn(mock.api.orchestrator, "listProjectRegistry");
+    const creds = jest.spyOn(mock.api.orchestrator, "listUpstreamCredentials");
+    await open(openSettings(mock));
+    await press(screen.getByRole("button", { name: "Delete app" }));
+    const loads = load.mock.calls.length;
+    await press(screen.getByRole("button", { name: "Delete project" }));
+    expect(screen.queryByTestId(`orchestrator-project-delete-confirm-${APP}`)).toBeNull();
+    expect(load.mock.calls.length).toBeGreaterThan(loads);
+    const asked = creds.mock.calls.length;
+    await press(screen.getByRole("button", { name: "Delete app" }));
+    expect(creds.mock.calls.length).toBeGreaterThan(asked);
+    await press(screen.getByRole("button", { name: "Delete project" }));
+    expect(screen.queryByTestId(`orchestrator-project-${APP}`)).toBeNull();
+  });
+
+  it("says the list could not load and offers a retry, never the empty message", async () => {
+    const mock = createMockApi();
+    const load = jest.spyOn(mock.api.orchestrator, "listProjectRegistry").mockRejectedValue(new ApiError("internal"));
+    await open(openSettings(mock));
+    expect(within(screen.getByTestId("orchestrator-projects-load-failed")).getByRole("alert")).toBeTruthy();
+    expect(screen.queryByText("No projects yet.")).toBeNull();
+    load.mockRestore();
+    await press(screen.getByRole("button", { name: "Retry loading projects" }));
+    expect(screen.queryByTestId("orchestrator-projects-load-failed")).toBeNull();
+    expect(screen.getByTestId(`orchestrator-project-${APP}`)).toBeTruthy();
+  });
+
+  it("marks a project placed nowhere and deletes it after a confirmation naming its credentials", async () => {
+    const mock = createMockApi();
+    const auth = { header: "Authorization", scheme: "Bearer" };
+    await mock.api.orchestrator.addUpstreamCredential({ name: "sole", url: "https://mcp.example.com/mcp", auth, value: "v1" });
+    await mock.api.orchestrator.mapProjectUpstreams(APP, ["sole"]);
+    const remove = jest.spyOn(mock.api.orchestrator, "deleteProject");
+    await open(openSettings(mock));
+    expect(screen.getByTestId(`orchestrator-project-nowhere-${APP}`)).toHaveTextContent(/Placed nowhere/);
+    await press(screen.getByRole("button", { name: "Delete app" }));
+    const confirm = screen.getByTestId(`orchestrator-project-delete-confirm-${APP}`);
+    expect(confirm).toHaveTextContent(/only it uses go with it: sole/);
+    await press(within(confirm).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByTestId(`orchestrator-project-delete-confirm-${APP}`)).toBeNull();
+    expect(remove).not.toHaveBeenCalled();
+    await press(screen.getByRole("button", { name: "Delete app" }));
+    await press(screen.getByRole("button", { name: "Delete project" }));
+    expect(remove).toHaveBeenCalledWith(APP, ["sole"]);
+    expect(screen.queryByTestId(`orchestrator-project-${APP}`)).toBeNull();
+  });
+
+  it("lists one entry per identity", async () => {
+    const mock = createMockApi();
+    const list = await mock.api.orchestrator.listProjectRegistry();
+    jest.spyOn(mock.api.orchestrator, "listProjectRegistry").mockResolvedValue([...list, ...list]);
+    await open(openSettings(mock));
+    expect(screen.getAllByTestId(`orchestrator-project-${APP}`)).toHaveLength(1);
+  });
+
+  it("speaks Polish", async () => {
+    localeStore.getState().setLocale("pl");
+    await open(openSettings());
+    expect(screen.getByTestId(`orchestrator-project-nowhere-${APP}`)).toHaveTextContent(/Nigdzie nie umieszczony/);
+    expect(screen.getByRole("button", { name: "Usuń app" })).toBeTruthy();
   });
 });

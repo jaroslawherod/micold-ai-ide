@@ -194,10 +194,12 @@ fn two_daemons_on_one_repository_migrate_once_and_a_retry_changes_nothing() {
         "one registry row for {IDENTITY}\n{}",
         api.diagnostics()
     );
+    // Both clones were added through the API, so the registry already places the repository on
+    // both daemons (#2277 FR-001); the migration adds no second row and no other placement.
     assert_eq!(
         daemons,
-        [DAEMONS[0]],
-        "placed on daemon 0 only: {daemons:?}"
+        DAEMONS.map(str::to_owned).to_vec(),
+        "placed on both daemons, once each: {daemons:?}"
     );
 
     // Interrupted: the daemon lost its confirmation (the record of the last step) and has its

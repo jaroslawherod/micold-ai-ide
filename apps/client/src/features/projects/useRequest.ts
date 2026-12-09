@@ -14,7 +14,7 @@ export function useRequest() {
       mounted.current = false;
     };
   }, []);
-  const run = useCallback(<T>(request: () => Promise<T>, onDone: (value: T) => void) => {
+  const run = useCallback(<T>(request: () => Promise<T>, onDone: (value: T) => void, onFail?: () => void) => {
     setBusy(true);
     setFailure(null);
     request().then(
@@ -27,6 +27,7 @@ export function useRequest() {
         if (!mounted.current) return;
         setBusy(false);
         setFailure(errorKeyOf(err));
+        onFail?.();
       },
     );
   }, []);

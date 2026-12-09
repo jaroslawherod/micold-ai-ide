@@ -92,6 +92,7 @@ pub const KINDS: &[&str] = &[
     "map_project_upstreams",
     "list_project_registry",
     "update_project",
+    "delete_project",
     "create_enrollment_token",
     "list_enrollment_tokens",
     "revoke_enrollment_token",
@@ -187,6 +188,7 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::RemoveUpstreamCredential { .. }
         | RequestBody::MapProjectUpstreams { .. }
         | RequestBody::UpdateProject { .. }
+        | RequestBody::DeleteProject { .. }
         // The orchestrator's CA (#1729, FR-019): Owner only, the list included.
         | RequestBody::CreateEnrollmentToken { .. }
         | RequestBody::ListEnrollmentTokens
@@ -301,6 +303,7 @@ mod tests {
             "remove_github_token" => r#","token":"i""#,
             "map_project_token" => r#","project":"remote:x/y","token":null"#,
             "update_project" => r#","project":"remote:x/y","patch":{}"#,
+            "delete_project" => r#","project":"remote:x/y""#,
             "revoke_enrollment_token" => r#","token_id":"i""#,
             "revoke_daemon" => r#","daemon_id":"d","reason":"r""#,
             "invite_create" => r#","role":"viewer""#,
@@ -368,6 +371,7 @@ mod tests {
             "remove_upstream_credential",
             "map_project_upstreams",
             "update_project",
+            "delete_project",
             "create_enrollment_token",
             "list_enrollment_tokens",
             "revoke_enrollment_token",
