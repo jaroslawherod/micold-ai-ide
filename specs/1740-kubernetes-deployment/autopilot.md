@@ -19,13 +19,14 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|
 | #2293 | Design | merged | f1439b894644badddebf8946292d7603f596dca0 |
 | #2323 | M1 | merged | 129e3214b0652d088d4a87c16ab7b5c025ed7303 |
+| #2334 | M2 | open | |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
 | M1 | T001–T008 | full | Signed orchestrator and web images; appVersion follows release | #2323 | merged |
-| M2 | T009–T020 | full | Link listener, secret files, CA seed, Services, checksum | #… | pending |
+| M2 | T009–T020 | full | Link listener, secret files, CA seed, Services, checksum | #2334 | open |
 | M3 | T021–T029 | full | HTTPRoute, Ingress, TLSRoute, Certificates | #… | pending |
 | M4 | T030–T037 | full | NetworkPolicy, ServiceMonitor, CloudNativePG | #… | pending |
 | M5 | T038–T048 | full | kind prod and policy CI jobs, daemon example (needs #1742 at T042/T048) | #… | pending |
