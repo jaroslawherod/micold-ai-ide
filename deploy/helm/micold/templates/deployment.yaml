@@ -104,11 +104,11 @@ spec:
               d=/var/lib/micold/ca
               mkdir -p "$d"
               chmod 0700 "$d"
+              rm -f "$d/ca.key" "$d/ca.crt" "$d/server.crt" "$d/server.key"
               cp /etc/micold/ca-seed/ca.key "$d/ca.key"
               chmod 0600 "$d/ca.key"
               cp /etc/micold/ca-seed/ca.crt "$d/ca.crt"
               chmod 0644 "$d/ca.crt"
-              rm -f "$d/server.crt" "$d/server.key"
           securityContext:
             {{- include "micold.containerSecurityContext" $ | nindent 12 }}
           volumeMounts:
