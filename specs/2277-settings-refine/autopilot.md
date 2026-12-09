@@ -21,6 +21,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2281 | M1 | merged | e7db61f77 |
 | #2301 | M2 | merged | 18513a8c6 |
 | #2302 | M3 | merged | b705fe6d5 |
+| #2305 | M4 | open | |
 
 ## Milestones
 
@@ -29,7 +30,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M1 | T001–T020 | full | Registry follows the sidebar | #2281 | merged e7db61f77 |
 | M2 | T021–T029 | full | Full-screen cards and project card | #2301 | merged 18513a8c6 |
 | M3 | T030–T037a | full | Default prompt per project | #2302 | merged |
-| M4 | T038–T043 | full | MCP servers and tokens per project (last) | #… | PR open |
+| M4 | T038–T043 | full | MCP servers and tokens per project (last) | #2305 | PR open |
 
 ## Decisions
 
