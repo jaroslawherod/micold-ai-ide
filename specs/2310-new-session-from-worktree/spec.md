@@ -108,7 +108,11 @@ arrow and Enter: the Details step shows the matching worktree.
 1. **Given** a selected worktree, **When** the dialog opens from the drawer, **Then** the Picker
    step shows it under Recent, preselected; with none selected the open session's worktree is used.
    With neither, there is no Recent group and the first live, usable worktree is preselected. The
-   Recent row is not repeated under its project.
+   Recent row is not repeated under its project. When the selected worktree is unusable (missing or
+   prunable), it is still listed in Recent with its status, not selectable and not preselected: the
+   open session's worktree is tried next, then the first live, usable worktree. With no usable
+   worktree at all, nothing is preselected and Next is disabled with the no-daemon / no-worktree
+   message.
 2. **Given** worktrees in two projects, **Then** each project is a group with its daemon name, and
    each row shows worktree name, branch and the number of sessions in it.
 3. **Given** a query, **Then** only rows whose project, worktree or branch contain it
@@ -123,8 +127,9 @@ arrow and Enter: the Details step shows the matching worktree.
    and the new-worktree flow for the selected (or only) project opens.
 7. **Given** the selected worktree's daemon goes offline, or the worktree is deleted, while the
    Picker step is open, **Then** the selection stays pinned and shown with an "unavailable" message,
-   Next is disabled, and picking another available row re-enables it. This rule wins over
-   scenarios 3 and 5.
+   Next is disabled, and picking another available row re-enables it. The pinned row keeps its
+   place, arrow navigation skips it, and it is dropped once the user picks another row. This rule
+   wins over scenarios 3 and 5.
 8. **Given** an unusable worktree (missing or prunable), **Then** the picker lists it with its
    status, and it cannot be selected or reached by Next.
 
@@ -141,6 +146,9 @@ arrow and Enter: the Details step shows the matching worktree.
   not selectable. A locked worktree behaves like a clean one.
 - No selected worktree and no open session: the picker has no Recent group and preselects the first
   live, usable worktree.
+- The selected or open-session worktree is unusable: it is listed in Recent with its status, not
+  selectable, and preselection falls back to the open session's worktree, then the first live,
+  usable worktree; with none usable, Next is disabled with the no-daemon / no-worktree message.
 - A worktree just created by the new-worktree flow is not in the feed yet: the dialog shows the
   waiting message and opens on its Details step when it arrives (feature 2061 behaviour kept).
 - A start fails (refusal): the translated failure shows on the Details step, the form stays open and
@@ -174,13 +182,17 @@ arrow and Enter: the Details step shows the matching worktree.
   case-insensitively.
 - **FR-006**: The Picker step MUST show a Recent group first with the selected worktree, else the
   open session's, preselected; with neither, the group MUST be omitted and the first live, usable
-  worktree preselected. Remaining worktrees MUST be grouped by project, the group showing the daemon
+  worktree preselected. A Recent worktree that is unusable MUST be listed with its status, not
+  selectable and not preselected; preselection then falls back to the open session's worktree, then
+  the first live, usable worktree, and with none usable Next MUST be disabled with the no-daemon /
+  no-worktree message. Remaining worktrees MUST be grouped by project, the group showing the daemon
   name; the Recent worktree MUST NOT be repeated under its project.
 - **FR-007**: Each picker row MUST show the worktree name, its branch and its session count; an
   unusable worktree's row MUST also show its status and MUST NOT be selectable.
 - **FR-008**: Worktrees on offline or stale daemons MUST NOT be listed, with one exception: the
   already selected row MUST stay pinned when its daemon goes offline or it is deleted, shown as
-  unavailable with Next disabled until another worktree is picked. This wins over the search rule
+  unavailable with Next disabled until another worktree is picked; the pinned row keeps its place,
+  arrow keys skip it, and it is dropped once another row is picked. This wins over the search rule
   that keeps the selected row listed.
 - **FR-009**: The Picker step MUST offer "+ New worktree…", starting the existing new-worktree flow.
 - **FR-010**: Next (button, or Enter in the picker) MUST open the Details step for the selected
@@ -219,8 +231,8 @@ arrow and Enter: the Details step shows the matching worktree.
 - **SC-002**: At 1280x720 the Details step needs no scroll.
 - **SC-003**: From the picker, a worktree is found by typing at most its branch name and Enter, with
   no pointer.
-- **SC-004**: A session can be started from a worktree row and from the picker, and neither route
-  works before this feature (see the plan for how this is tested).
+- **SC-004**: A user can start a session in a chosen worktree from its row in one action and from
+  the picker, with the worktree as the only choice made before the Details step.
 
 ## Assumptions
 
