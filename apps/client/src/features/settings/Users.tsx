@@ -34,6 +34,13 @@ export function Users() {
       </Text>
     );
   }
+  if (users.status === "unavailable") {
+    return (
+      <Text variant="bodyMedium" testID="settings-users-unavailable">
+        {t("users.unavailable")}
+      </Text>
+    );
+  }
   if (users.status === "failed") {
     return (
       <Text accessibilityRole="alert" variant="bodySmall">
@@ -49,9 +56,9 @@ function UserList({ users, reload }: { users: UserSummary[]; reload(): void }) {
   const { orchestrator } = useApi();
   const { busy, failure, run, clear } = useRequest();
   const [removing, setRemoving] = useState<UserSummary | null>(null);
-  // The user is already gone (removed elsewhere): show the list as it is now.
+  // The user is already gone, or another owner changed the owners first: show the list as it is now.
   useEffect(() => {
-    if (failure === "refusal.unknownUser") reload();
+    if (failure === "refusal.unknownUser" || failure === "refusal.lastOwner") reload();
   }, [failure, reload]);
   const setRole = (user: UserSummary, role: UserRole) => {
     if (role !== user.role) run(() => orchestrator.setUserRole(user.id, role), reload);

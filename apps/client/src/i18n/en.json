@@ -956,5 +956,6 @@
   "users.remove.title": "Remove user",
   "users.remove.body": "Remove {name}? Their open sessions end at once and they cannot sign in again unless invited.",
   "refusal.lastOwner": "The last owner cannot be changed.",
-  "refusal.unknownUser": "That user no longer exists."
+  "refusal.unknownUser": "That user no longer exists.",
+  "users.unavailable": "This orchestrator does not offer user management yet."
 }

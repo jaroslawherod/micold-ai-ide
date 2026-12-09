@@ -5,6 +5,7 @@ import React from "react";
 import { StyleSheet } from "react-native";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react-native";
 import { createMockApi } from "@micold/protocol/mock";
+import { ApiError } from "@micold/protocol";
 import { SettingsPage, SettingsSections } from "../../src/features/settings/SettingsPage";
 import { SnapshotProvider } from "../../src/features/sidebar/SnapshotProvider";
 import { localeStore } from "../../src/i18n/localeStore";
@@ -91,6 +92,13 @@ describe("Users section (#1953 US1)", () => {
     jest.spyOn(mock.api.orchestrator, "listUsers").mockResolvedValue([]);
     await openUsers(mock);
     expect(screen.getByText("No users.")).toBeTruthy();
+  });
+
+  it("says the orchestrator does not offer user management when it predates the read", async () => {
+    const mock = createMockApi();
+    jest.spyOn(mock.api.orchestrator, "listUsers").mockRejectedValue(new ApiError("unknown_type"));
+    await openUsers(mock);
+    expect(screen.getByTestId("settings-users-unavailable")).toHaveTextContent("does not offer user management");
   });
 
   it("lays each row out as a card below 600 px and in a line from 600 px", async () => {

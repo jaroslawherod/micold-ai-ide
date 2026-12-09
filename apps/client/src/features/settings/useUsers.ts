@@ -10,6 +10,7 @@ import { errorKeyOf } from "../session/errors";
 export type UsersState =
   | { status: "loading" }
   | { status: "forbidden" }
+  | { status: "unavailable" }
   | { status: "failed"; reason: MessageId }
   | { status: "ready"; users: UserSummary[]; reload(): void };
 
@@ -24,7 +25,8 @@ export function useUsers(): UsersState {
       (users) => current && setState({ status: "ready", users, reload }),
       (err: unknown) => {
         if (!current) return;
-        if (err instanceof ApiError && (err.code === "forbidden" || err.code === "unknown_type")) setState({ status: "forbidden" });
+        if (err instanceof ApiError && err.code === "forbidden") setState({ status: "forbidden" });
+        else if (err instanceof ApiError && err.code === "unknown_type") setState({ status: "unavailable" });
         else setState({ status: "failed", reason: errorKeyOf(err) });
       },
     );

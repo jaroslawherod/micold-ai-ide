@@ -956,5 +956,6 @@
   "users.remove.title": "Usuń użytkownika",
   "users.remove.body": "Usunąć użytkownika {name}? Jego otwarte sesje kończą się od razu i nie zaloguje się ponownie bez zaproszenia.",
   "refusal.lastOwner": "Nie można zmienić ostatniego właściciela.",
-  "refusal.unknownUser": "Ten użytkownik już nie istnieje."
+  "refusal.unknownUser": "Ten użytkownik już nie istnieje.",
+  "users.unavailable": "Ten orkiestrator nie obsługuje jeszcze zarządzania użytkownikami."
 }
