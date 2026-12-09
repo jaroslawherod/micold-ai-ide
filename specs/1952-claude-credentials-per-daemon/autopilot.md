@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1952
 - **Worktree branch**: feat/1952_triage-claude-credentials
 - **Started**: 2026-12-08
-- **Phase**: milestone M1 (reviews done; full gate red on 98 environmental tests, not pushed)
-- **Next step**: decide how to treat the gate red, then push and open the M1 PR
+- **Phase**: milestone M1 (reviews done; rebased on origin/main; PR open, CI pending)
+- **Next step**: orchestrator waits on CI for the M1 PR and merges
 
 ## Pull requests
 
@@ -34,6 +34,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | D1 | plan | Foundry departs from path-only: daemon reads the key file at launch and sets ANTHROPIC_FOUNDRY_API_KEY on the Claude launch env only, never logged or relayed | Accepted: the issue says the daemon passes credentials to the Claude Code process | orchestrator | research.md#D1 |
 | D2 | tasks | US3 (docs) folded into M1; no Polish milestone (doc-only work left to close unit); M2 backend / M3 client split of US2 avoids half-wired UI | agent-resolved | agent-resolved | tasks.md#Milestones |
 | D3 | M1 | T010 (a test reading docs/user-guide) is not built: `documentation_is_not_read.rs` forbids tests reading `micold-docs` paths, since CI skips builds for doc-only changes | agent-resolved: docs checked by review B against quickstart §A | agent-resolved | crates/micold-core/tests/documentation_is_not_read.rs; .gitattributes |
+| D4 | M1 | Full gate red locally on 2 tests in `crates/micold-core/src/process.rs` (`terminate_also_ends_a_descendant_in_its_own_process_group`, `a_child_exiting_between_the_look_and_the_reap_still_loses_its_tree`); the other 96 failures of the first run did not recur on `mise run test-core` | sandbox-environmental: this branch does not touch process.rs (`git diff origin/main...HEAD -- crates/micold-core/src/process.rs` is empty); CI is the real gate. Scoped gate stayed queued behind another worktree's build past 15 min, so fmt was checked locally and clippy/tests are left to CI | agent-resolved | gate log; git diff |
 
 ## Review rounds
 
@@ -66,21 +67,7 @@ None.
 
 ## Open escalation
 
-None. <or, one question:>
-
-```
-- **Category**: <number and name from rules/escalation.md>
-- **Question**: <one sentence>
-- **Options**:
-  1. <label> (Recommended) — <description>
-  2. <label> — <description>
-- **Recommended**: <label> — <reason>
-- **Evidence**: <paths, commands, results>
-- **Banner**: sent <date>
-```
-
-<A batch: `### Q1`, `### Q2`... each holding Question, Options, Recommended and Evidence; Category and
-Banner stay above them. `scripts/autopilot/run-status.sh` reads these fields.>
+None.
 
 ## Follow-ups not done
 
