@@ -6,13 +6,13 @@
 // online the dialog says so and cannot start. A structured session also offers its permission mode,
 // Auto pre-selected and always sent; Bypass asks first (#2206 FR-012). This component owns the state
 // and the request, so Change and Next lose nothing; the two steps only draw it.
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { Button, Dialog } from "react-native-paper";
 import { AppDialog } from "../../components/AppDialog";
 import type { DaemonId, LocationId, NewSessionKind, PermissionMode, ProjectId, SessionId } from "@micold/protocol";
 import { useApi } from "../../api/ApiProvider";
 import { BypassConfirmDialog } from "./BypassConfirmDialog";
-import { DEFAULT_PERMISSION_MODE } from "./permissionModes";
+import { DEFAULT_PERMISSION_MODE, modeChoice } from "./permissionModes";
 import { NewSessionDetails, TERMINAL } from "./NewSessionDetails";
 import { NewSessionPicker } from "./NewSessionPicker";
 import { worktreeChoices } from "./worktreeChoices";
@@ -83,9 +83,12 @@ export function NewSessionDialog({ visible, locationId, preferredLocationId, ope
   const [confirmingBypass, setConfirmingBypass] = useState(false);
   const offersMode = offersStructured;
   const { busy, failure, run, clear } = useRequest();
-  // The first prompt: the rendered template until the user types in the field, then theirs (1161 FR-007).
-  const [prompt, setPrompt] = useState("");
-  const edited = useRef(false);
+  // The first prompt: the template rendered for `locationId` until the user types in the field, then theirs
+  // (1161 FR-007). The template is shown only while that worktree is the pick, so a render that lands
+  // after another pick never reaches it, and picking the worktree again brings it back (2310 FR-014).
+  const [template, setTemplate] = useState("");
+  const [typed, setTyped] = useState<string | undefined>(undefined);
+  const prompt = typed ?? (picked === locationId ? template : "");
   const { daemon: promptDaemon, project: promptProject, issueTitle, issueBody } = firstPrompt ?? {};
   // Any agent takes one: a plain terminal runs a shell (2310 FR-014).
   const offersPrompt = kind !== TERMINAL;
@@ -95,18 +98,13 @@ export function NewSessionDialog({ visible, locationId, preferredLocationId, ope
     let current = true;
     // No template, or a failed render, leaves the field empty: it never stops the start (1161 FR-012).
     orchestrator.renderPromptTemplate(promptDaemon, promptProject, locationId, issueTitle, issueBody).then(
-      (text) => current && !edited.current && setPrompt(text ?? ""),
+      (text) => current && setTemplate(text ?? ""),
       () => undefined,
     );
     return () => {
       current = false;
     };
   }, [orchestrator, visible, promptDaemon, promptProject, locationId, issueTitle, issueBody]);
-
-  useEffect(() => {
-    // The template was rendered for the new worktree: another pick does not keep it unless the user typed it.
-    if (picked !== locationId && !edited.current) setPrompt("");
-  }, [picked, locationId]);
 
   useEffect(() => {
     // Another daemon offers other providers: forget the old list and choice until it answers.
@@ -176,11 +174,8 @@ export function NewSessionDialog({ visible, locationId, preferredLocationId, ope
             failure={failure ? t(failure) : undefined}
             onChange={change}
             onKind={setKind}
-            onMode={(next) => (next === "bypass" ? setConfirmingBypass(true) : setMode(next))}
-            onPrompt={(text) => {
-              edited.current = true;
-              setPrompt(text);
-            }}
+            onMode={(next) => (modeChoice(next).bypass ? next !== mode && setConfirmingBypass(true) : setMode(next))}
+            onPrompt={setTyped}
           />
         )}
         <Dialog.Actions>

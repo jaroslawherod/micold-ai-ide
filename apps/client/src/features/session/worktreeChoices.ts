@@ -1,9 +1,8 @@
 // The worktrees a new session can go to (2310 data-model.md): every location with its project, whether
 // its daemon is live, whether its worktree is usable and how many sessions it holds. Pure, so the
 // dialog and the sidebar's row action share one rule.
-import type { DaemonId, Location, Project, Snapshot } from "@micold/protocol";
+import type { ConnectionState, DaemonId, Location, Project, Snapshot } from "@micold/protocol";
 import { isStale } from "../sidebar/store";
-import type { ConnectionState } from "@micold/protocol";
 
 export interface WorktreeChoice {
   location: Location;

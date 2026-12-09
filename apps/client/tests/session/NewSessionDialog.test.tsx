@@ -129,6 +129,15 @@ describe("NewSessionDialog", () => {
     expect(sent[0]![1]).toEqual({ permissionMode: "bypass" });
   });
 
+  it("does not ask again when Bypass is picked while it is the mode (review A F4)", async () => {
+    await openStructured([]);
+    await choose("bypass");
+    await act(async () => fireEvent.press(screen.getByTestId("bypass-confirm-use")));
+    await choose("bypass");
+    expect(screen.queryByText(/without asking you first/)).toBeNull();
+    expect(modeShown()).toBe("Permission mode: Bypass");
+  });
+
   it("shows no mode control for Terminal or another provider", async () => {
     await open();
     await act(async () => fireEvent.press(screen.getByRole("radio", { name: "Terminal" })));
@@ -459,6 +468,32 @@ describe("NewSessionDialog steps", () => {
     await act(async () => fireEvent.press(screen.getByTestId("new-session-change")));
     await act(async () => fireEvent.press(screen.getByRole("radio", { name: "project-21 / feature-4" })));
     await next();
+    expect(prompt()!.props.value).toBe("");
+  });
+
+  it("brings the prefilled prompt back when the new worktree is picked again (review A F2)", async () => {
+    const mock = createMockApi();
+    mock.api.orchestrator.renderPromptTemplate = async () => "Work on it";
+    await show(mock, { locationId: L3, firstPrompt: { daemon: daemonId("d1"), project: "d1-p2" as never } });
+    await act(async () => fireEvent.press(screen.getByTestId("new-session-change")));
+    await act(async () => fireEvent.press(screen.getByRole("radio", { name: "project-21 / feature-4" })));
+    await next();
+    expect(prompt()!.props.value).toBe("");
+    await act(async () => fireEvent.press(screen.getByTestId("new-session-change")));
+    await act(async () => fireEvent.press(screen.getByRole("radio", { name: "project-12 / feature-3" })));
+    await next();
+    expect(prompt()!.props.value).toBe("Work on it");
+  });
+
+  it("does not put a template that renders late into another worktree's prompt (review A F1)", async () => {
+    const mock = createMockApi();
+    let render: (text: string) => void = () => undefined;
+    mock.api.orchestrator.renderPromptTemplate = () => new Promise<string>((resolve) => (render = resolve));
+    await show(mock, { locationId: L3, firstPrompt: { daemon: daemonId("d1"), project: "d1-p2" as never } });
+    await act(async () => fireEvent.press(screen.getByTestId("new-session-change")));
+    await act(async () => fireEvent.press(screen.getByRole("radio", { name: "project-21 / feature-4" })));
+    await next();
+    await act(async () => render("Work on it"));
     expect(prompt()!.props.value).toBe("");
   });
 

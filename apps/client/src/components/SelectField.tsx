@@ -2,10 +2,10 @@
 // option, which opens a Paper Menu of the options, and the selected option's `hint` beneath it. The
 // open menu registers in the overlay stack, so Escape closes it alone and a dialog under it stays open;
 // closing returns the keyboard to the field.
-import React, { useEffect, useRef, useState } from "react";
+import React from "react";
 import { Pressable, View } from "react-native";
 import { Menu, Text, useTheme } from "react-native-paper";
-import { push, type OverlayEntry } from "../platform/dialogStack";
+import { useMenuOverlay } from "./useMenuOverlay";
 import { useFocusRing } from "../platform/focusRing";
 import { spacing } from "../theme/tokens.generated";
 
@@ -29,22 +29,7 @@ export interface SelectFieldProps<T extends string> {
 export function SelectField<T extends string>({ value, options, onChange, disabled = false, label, testID }: SelectFieldProps<T>) {
   const theme = useTheme();
   const ring = useFocusRing(theme.colors.primary);
-  const [open, setOpen] = useState(false);
-  const entry = useRef<OverlayEntry>({ onDismiss: () => setOpen(false) });
-  useEffect(() => {
-    if (!open) return;
-    return push(entry.current);
-  }, [open]);
-  const field = useRef<React.ComponentRef<typeof View>>(null);
-  const wasOpen = useRef(false);
-  useEffect(() => {
-    // Closed with the keyboard still on the menu (now gone): put it back on the field.
-    if (wasOpen.current && !open) {
-      const active = typeof document === "undefined" ? null : document.activeElement;
-      if (!active || active === document.body) (field.current as unknown as { focus?: () => void } | null)?.focus?.();
-    }
-    wasOpen.current = open;
-  }, [open]);
+  const { open, setOpen, anchorRef: field } = useMenuOverlay<React.ComponentRef<typeof View>>(disabled);
   const selected = options.find((o) => o.value === value);
   const anchor = (
     <Pressable

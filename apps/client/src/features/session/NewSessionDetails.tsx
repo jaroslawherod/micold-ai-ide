@@ -4,7 +4,7 @@
 // optional first prompt for any agent. It holds no state of its own: the dialog owns the choices and
 // the request, so a step change loses nothing.
 import React from "react";
-import { ScrollView, View } from "react-native";
+import { ScrollView, useWindowDimensions, View } from "react-native";
 import { Button, Text, TextInput, useTheme } from "react-native-paper";
 import type { PermissionMode } from "@micold/protocol";
 import { SegmentedChoice } from "../../components/SegmentedChoice";
@@ -44,9 +44,11 @@ export interface NewSessionDetailsProps {
 
 export function NewSessionDetails({ t, choice, daemonName, message, canChange, providers, kind, mode, offersMode, offersPrompt, prompt, busy, failure, onChange, onKind, onMode, onPrompt }: NewSessionDetailsProps) {
   const theme = useTheme();
+  // Room for the title and the buttons around it: the body scrolls on a short viewport, so Start stays on screen.
+  const { height } = useWindowDimensions();
   const agents = [...providers.map((p) => ({ value: p, label: p })), { value: TERMINAL, label: t("session.new.terminal") }];
   return (
-    <ScrollView testID="new-session-details" contentContainerStyle={{ paddingHorizontal: spacing.lg, gap: spacing.sm }}>
+    <ScrollView testID="new-session-details" style={{ maxHeight: Math.max(240, height - 220) }} contentContainerStyle={{ paddingHorizontal: spacing.lg, gap: spacing.sm }}>
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: spacing.sm }}>
         {choice ? (
           <View style={{ flex: 1, minWidth: 0 }}>
