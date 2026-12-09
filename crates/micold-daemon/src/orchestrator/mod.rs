@@ -48,6 +48,7 @@ pub mod list;
 pub mod migrate_daemon;
 pub mod ops;
 pub mod projects;
+pub mod provisioning;
 pub mod query;
 mod review_relay;
 mod save;
@@ -790,6 +791,7 @@ pub fn main(args: &[OsString]) -> io::Result<()> {
     }
     args.link_listener_file = file.link_listener;
     args.auth_file = file.auth;
+    args.provisioning_file = file.provisioning;
     let (database, file_data_dir) = (file.database, file.data_dir);
     let config = config::OrchestratorConfig::resolve(
         args,

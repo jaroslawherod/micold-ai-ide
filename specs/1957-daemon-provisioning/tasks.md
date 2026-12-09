@@ -8,8 +8,8 @@
 
 ## Phase 1: Setup
 
-- [ ] T001 Add the `[provisioning]` table (`advertise_url`, `pod_namespace`, `max_archive_bytes` default 8 GiB, enable switch) with a failing parse test first, in `crates/micold-daemon/src/orchestrator/config.rs` (plan: config.rs; contracts/client-api.md upload)
-- [ ] T002 [P] Create the module skeletons `core/orchestrator/provisioning/mod.rs` and `daemon/provisioning/mod.rs` and register them in the two parent `mod.rs` files (plan: Source Code)
+- [x] T001 Add the `[provisioning]` table (`advertise_url`, `pod_namespace`, `max_archive_bytes` default 8 GiB, enable switch) with a failing parse test first, in `crates/micold-daemon/src/orchestrator/config.rs` (plan: config.rs; contracts/client-api.md upload)
+- [x] T002 [P] Create the module skeletons `core/orchestrator/provisioning/mod.rs` and `daemon/provisioning/mod.rs` and register them in the two parent `mod.rs` files (plan: Source Code)
 - [ ] T003 [P] Write migration `crates/micold-daemon/migrations/sqlite/0012_provisioned_daemons.sql` and `.../postgres/0012_provisioned_daemons.sql`: tables `provisioned_daemons`, `ssh_trust`, `provision_attempts` exactly per data-model.md, both with `tenant_id`, `COLLATE "C"` text as in `0009_upstream_credentials.sql`
 
 ## Phase 2: Foundational (blocks all stories)

@@ -13,6 +13,7 @@ pub mod enroll;
 pub mod flow;
 pub mod list_merge;
 pub mod liveness;
+pub mod provisioning;
 pub mod ratelimit;
 pub mod record;
 pub mod redact;
