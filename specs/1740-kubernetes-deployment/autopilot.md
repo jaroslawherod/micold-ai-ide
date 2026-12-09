@@ -1,0 +1,94 @@
+# Autopilot ledger — #1740 kubernetes-deployment
+
+Kept by the `speckit-autopilot` skill. Records what this flow owns and how far it got. `resume`
+finds this file by its **Worktree branch** line. Keep it true.
+
+- **Input**: Kubernetes deployment of the orchestrator (issue #1740, scope as rewritten 2026-12-07); labels: effort:high, flow:feature
+- **Kind**: feature
+- **Effort**: high
+- **Supervised**: no
+- **Issue**: #1740
+- **Worktree branch**: feat/1740_triage-kubernetes-deployment
+- **Started**: 2026-12-08
+- **Phase**: pr
+- **Next step**: design PR #2293 reviewed CLEAN; orchestrator waits on CI and merges, then M1
+
+## Pull requests
+
+| PR | Purpose | Status | Merge SHA |
+|---|---|---|---|
+| #2293 | Design | open | … |
+
+## Milestones
+
+| ID | Tasks | Tier | Deliverable | PR | Status |
+|---|---|---|---|---|---|
+| M1 | T001–T008 | full | Signed orchestrator and web images; appVersion follows release | #… | pending |
+| M2 | T009–T020 | full | Link listener, secret files, CA seed, Services, checksum | #… | pending |
+| M3 | T021–T029 | full | HTTPRoute, Ingress, TLSRoute, Certificates | #… | pending |
+| M4 | T030–T037 | full | NetworkPolicy, ServiceMonitor, CloudNativePG | #… | pending |
+| M5 | T038–T048 | full | kind prod and policy CI jobs, daemon example (needs #1742 at T042/T048) | #… | pending |
+| M6 | T049–T054 | full | Compose example and user-guide docs | #… | pending |
+
+## Decisions
+
+| # | Phase | Question | Answer | By | Evidence |
+|---|---|---|---|---|---|
+| D1 | clarify | API Service port | 8080 -> targetPort orchestrator.api.port (8730) | agent-resolved | config.rs#api_addr, values.yaml |
+| D2 | clarify | Link TLS | orchestrator terminates it (mTLS); passthrough only; Certificate issues server cert files | agent-resolved | config.rs#LinkListenerSettings |
+| D3 | clarify | OCI chart publish | out of scope, later issue | agent-resolved | issue #1740 scope |
+| D4 | clarify | FR-016 | kept | agent-resolved | values.yaml#orchestrator.api.bindAll |
+| D5 | plan | Link LoadBalancer Service under defaults | renders only with `link.enabled` (default false); spec US2-3, FR-003, SC-006 corrected | agent-resolved | plan R6; constitution IV |
+| D6 | plan | CA key from a Secret | init container copies it into the writable `<data_dir>/ca/` (a read-only mount breaks server.crt reissue); `link.enabled` needs `ca.secret` | agent-resolved | plan R3, R4; ca_files.rs |
+| D7 | plan | Enrollment listener | port 8444, ClusterIP Service, default public URL the in-cluster Service name | agent-resolved | plan R7 |
+| D8 | plan | SIGTERM drain and /metrics | owned by open #1742 (no SIGTERM code in the orchestrator today); M5 depends on it | agent-resolved | plan R11, Risks |
+| D9 | plan | Link cert issuer | must chain to the orchestrator CA (daemon trusts only that CA); chart renders a CA Issuer over the CA Secret; FR-008 amended for the CA copy; ca-seed also deletes server.crt/key | agent-resolved | plan R3, R4; tls.rs, ca_files.rs |
+| D10 | tasks | M2 size (12 tasks) | kept whole: US3 and US2-link share deployment.yaml, values, schema, helpers and link requires ca.secret; plan's six milestones kept. Daemon example moved from M6 to M5 (the gateway suite applies it); plan rows edited | agent-resolved | milestones.md rule 3; plan R12 |
+
+## Review rounds
+
+| Review | Round | Scope | Head | Snapshot | Verdict |
+| --- | --- | --- | --- | --- | --- |
+| Review B M1 | 1 | M1 | <git rev-parse HEAD, 40 hex> | <review-snapshot.sh tree:head> | CHANGES: 2 MAJOR |
+| Review spec | 1 | spec | b0022281af4f9512acd8d15410054a95e0c2f6b4 | f5c87062206a1a3efd7b7fee54dfaf260a39294b:b7a7f81b6677452b108c125e0d2a6a1a48823227 | CHANGES: 4 MAJOR (fixed) |
+| Review spec | 2 | spec | b0022281af4f9512acd8d15410054a95e0c2f6b4 | 0a94e34ecebae8351951149633f644f461250fa0:b7a7f81b6677452b108c125e0d2a6a1a48823227 | CHANGES: 2 MAJOR (fixed) |
+| Review plan | 1 | plan | (snapshot not recorded; fixes committed 66ffa433a) | n/a | CHANGES: 1 BLOCKER + 3 MAJOR + 3 MINOR (fixed) |
+| Review plan | 2 | plan | 66ffa433a802a1014fdb90b2abef8f313a5a4a24 | 213fa89a22002ef77a9fbf4278b2c03cc49aa17d:66ffa433a802a1014fdb90b2abef8f313a5a4a24 | CHANGES: 3 MAJOR (fixed), full round (r1 snapshot missing) |
+| Review plan | 3 | plan | 02c0324142c70005b93caac764619af6d362a10f | 4fac1c1665141e683cd7f000534258eabe83ad71:16fa53cd811bc6a3a6df6798681b166d804dfadc | CLEAN (2 MINOR scope-text, fixed prose only) |
+| Review tasks | 1 | tasks | bdc2539a19cad9284380a739244f81d14e3d7c02 | d620d88aa0897cbe7cac928646c7c5e67b7b32cd:bdc2539a19cad9284380a739244f81d14e3d7c02 | CHANGES: 3 MAJOR (user-guide tasks per milestone, [P] same file, e2e suite paths) + 3 MINOR, all fixed (task text only, checked by me, prose only) |
+| Review spec | 3 | spec | b0022281af4f9512acd8d15410054a95e0c2f6b4 | c09ba0d46385bc24cc2d0b6bebfb0079e86b1bf3 | CHANGES: 1 BLOCKER + 1 MAJOR, both from one failed edit (FR-016 text not saved); fixed and checked by grep, no round 4 |
+| Review plan | 3 | plan | 02c0324142c70005b93caac764619af6d362a10f | 4fac1c1665141e683cd7f000534258eabe83ad71:16fa53cd811bc6a3a6df6798681b166d804dfadc | CLEAN |
+| Review tasks (design) | 2 | 2293 | 262327e8306ad625814f51b8f46fe0601f6b9428 | d3b6cacf008e7cbe4bea48386607a97be957a76b:446a0831a11f29a74cafaec153dd05b723752578 | CLEAN (3 MINOR fixed, prose only) |
+
+## Declined review findings
+
+| Milestone | Review | Finding | Why declined |
+|---|---|---|---|
+| spec | Review spec r1 | F5-F7 MINOR | fixed in prose, not declined |
+
+## Handover
+
+None. <or, when a unit handed over: what is done, the next step, open findings with their review
+snapshots. The next unit sets it back to None.>
+
+## Open escalation
+
+None. <or, one question:>
+
+```
+- **Category**: <number and name from rules/escalation.md>
+- **Question**: <one sentence>
+- **Options**:
+  1. <label> (Recommended) — <description>
+  2. <label> — <description>
+- **Recommended**: <label> — <reason>
+- **Evidence**: <paths, commands, results>
+- **Banner**: sent <date>
+```
+
+<A batch: `### Q1`, `### Q2`... each holding Question, Options, Recommended and Evidence; Category and
+Banner stay above them. `scripts/autopilot/run-status.sh` reads these fields.>
+
+## Follow-ups not done
+
+<Defects found outside this flow's work, scope deliberately cut, etc. Copied into the handoff.>

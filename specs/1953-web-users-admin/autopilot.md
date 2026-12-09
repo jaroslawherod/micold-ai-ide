@@ -1,0 +1,70 @@
+# Autopilot ledger — #1953 web-users-admin
+
+Kept by the `speckit-autopilot` skill. Records what this flow owns and how far it got. `resume`
+finds this file by its **Worktree branch** line. Keep it true.
+
+- **Input**: Issue #1953 "feat: web client — users, invites, roles, identity linking, audit log, signed-in browsers (owner)"; labels: effort:high, flow:feature
+- **Kind**: feature
+- **Effort**: high
+- **Supervised**: no
+- **Issue**: #1953
+- **Worktree branch**: feat/1953_triage-web-users-daemons
+- **Started**: 2026-12-08
+- **Phase**: tasks
+- **Next step**: design PR merge, then M1.
+
+## Pull requests
+
+| PR | Purpose | Status | Merge SHA |
+|---|---|---|---|
+| #2292 | Design PR | open | |
+
+## Milestones
+
+| ID | Tasks | Tier | Deliverable | PR | Status |
+|---|---|---|---|---|---|
+| M1 | T001–T012 | full | Users screen (list, role, remove) | | pending |
+| M2 | T013–T021 | full | Invites | | pending |
+| M3 | T022–T028 | full | Link and unlink identities | | pending |
+| M4 | T029–T035 | full | Audit log | | pending |
+| M5 | T036–T046 | full | Signed-in browsers (11 tasks; one vertical slice, no acceptance split) | | pending |
+| M6 | T047–T054 | full | Daemon Claude state on the orchestrator | | pending |
+| M7 | T055–T059 | full | Claude state in daemons list | | pending |
+| M8 | T060–T063 | full | Browser verification (e2e) | | pending |
+
+## Decisions
+
+| # | Phase | Question | Answer | By | Evidence |
+|---|---|---|---|---|---|
+
+## Review rounds
+
+| Review | Round | Scope | Head | Snapshot | Verdict |
+| --- | --- | --- | --- | --- | --- |
+| Spec | 1 | spec.md | 854594ae4876903831fb302a672b842d3335da8d | 1d15911ff1f81a05e67b40e457211dd8ace86953:854594ae4876903831fb302a672b842d3335da8d | CHANGES: 3 MAJOR (all fixed) |
+| Spec | 2 | fix diff | see commit | 4916af92b47cdfcadf697c179c447a12c0903d69:854594ae4876903831fb302a672b842d3335da8d | CHANGES: 1 MAJOR (FR-007a scope claim; fixed, wording only, checked against finding) |
+| Plan | 1 | plan, research, data-model, contracts, quickstart | edb93c1ca | a8db96ac8aab20dc18b6ddfa8a1d7792d12c76fc:edb93c1ca56f8750fb40f8e451fcefd0e04a7f73 (after fixes) | CHANGES: 2 MAJOR (list_identities, access class; fixed) |
+| Plan | 2 | fix diff | see commit | same | CLEAN (2 MINOR fixed, prose only) |
+| Tasks | 1 | tasks.md, milestones | a3bfdc44f | 7bd84c5bc878ba8c74f90d0eaa8ce5bdab33abc3:a3bfdc44f54661ff77985ccbafe9810522d5c595 | CHANGES: 3 MAJOR (schema regen in M6, wrong mise task name, T061 too large), 3 MINOR; all fixed (task text only, checked against findings, no re-review) |
+| Tasks | 2 | 2292 | 422592b26ecbe6947e764b72482bddb7739dcf3e | 3d3ea77048025f34e3f5880bdb6f28e1ddffc6a1:422592b26ecbe6947e764b72482bddb7739dcf3e | CLEAN (round-1 fixes verified; design PR spec, plan, tasks all reviewed, fixes in) |
+
+## Declined review findings
+
+| Milestone | Review | Finding | Why declined |
+|---|---|---|---|
+
+## Handover
+
+None.
+
+## Open escalation
+
+None.
+
+## Follow-ups not done
+
+None yet.
+
+## Notes
+
+Tasks unit settled plan open points: refresh rows are never pruned (R-C); `/auth/link/start` needs no change, callback already returns `linked=1` / `error=<reason>` (R-D); `daemon_offline` is a new refusal reason (R-F). `speckit-analyze` fixes: split large tasks, reuse `CopyField` (no `CopyOnceField`), SC-003 qualified for pre-`sid` tokens, FR-006 email optional, FR-018 names the refresh refusals.
