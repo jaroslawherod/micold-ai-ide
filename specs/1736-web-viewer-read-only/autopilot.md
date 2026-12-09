@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1736
 - **Worktree branch**: feat/1736_triage-web-live-transcript
 - **Started**: 2026-12-08
-- **Phase**: milestone M1 (verify)
-- **Next step**: M1 verify: scoped gate, review B, full gate, PR
+- **Phase**: milestone M1 (PR)
+- **Next step**: M1 PR CI, then merge; then M2
 
 ## Pull requests
 
@@ -70,34 +70,7 @@ US1 (16 tasks) split along its scenarios: M2 session view (scenarios 1-5), M3 re
 
 ## Handover
 
-M1 milestone unit part 2 handed over at ~140k context (build lock queue of ~20 jobs: each cargo run
-waited 20-40 min). Previous PR #2313 merge SHA 8ef57b124df15520b94a7ff65c1afe050094e6ce recorded.
-Branch rebased on origin/main 86434b818. Commit `feat(1736): M1 server refusal and role push (WIP,
-green not yet run)`, local, not pushed, no PR.
-
-Done in the tree (all of T001-T015 written; no task ticked yet):
-- Reds recorded in `tdd/cycle-log.md` (T001, T007, T002, T009; T008 red not observed, noted there;
-  T011 e2e not run yet).
-- T003 `ServerBody::AuthOk { user: SignedInUser }`, `ServerBody::RoleChanged { role }` (messages.rs).
-  T004 typed `auth_ok` in ws.rs `serve` (ws_auth passes unmodified, seen in the red run).
-  T005 `revalidate -> Result<Option<Role>, End>` + `Connection::refresh` sends `role_changed` on
-  tick, AuthEvent, Lagged and per-request paths. T012 `Access::Follow` (classify.rs; `sample` is now
-  `#[cfg(any(test, feature = "test-support"))] pub fn`). T013 `authz::may_change` + D1 doc.
-  T014 `Access::Write if !may_change` -> `forbidden` "a viewer may not change sessions" before
-  `refuse_drive`; Follow takes `refuse_drive` only. `user_ops::wire_role` (Role -> UserRole).
-  `StaticAuthenticator::set_role_unpublished`.
-Next:
-1. Green run already queued detached by part 2: log
-   `/tmp/claude-65532/s/519347987713/scratchpad/green-daemon.log` (`GREEN_EXIT=` = full
-   `cargo test -p micold-daemon --test orchestrator`; then `TYPES_EXIT=` = `mise run api-types`,
-   which is T006). If the log is gone, rerun both. Fix any red; fill the Green column of
-   cycle-log.md. Also `mise run test-core` (classify/messages tests) and `cargo test -p
-   micold-daemon --lib authz`.
-2. `cargo fmt` not run: rustfmt --check flagged classify.rs `sample` (now dedented) and ws_viewer.rs.
-3. T011: run `viewer.spec.ts` + `signin.spec.ts` on the stack (chromium/firefox/webkit). Still
-   unverified: local-link sign-in on an `idp: true` stack (the fixture `page` adds `?link=`; the
-   viewer context's page is a plain one and goes to /sign-in).
-4. Tick T001-T015, then verify.md (no review rounds run yet).
+None.
 
 ## Open escalation
 
