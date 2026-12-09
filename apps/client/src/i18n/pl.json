@@ -114,6 +114,7 @@
   "session.new.pickerRow": "{name}, projekt {project}, gałąź {branch}, {sessions}{withStatus, select, yes {, {status}} other {}}",
   "session.new.unavailable": "Niedostępny",
   "session.new.noUsable": "Żaden worktree nie może teraz uruchomić sesji. Utwórz nowy worktree albo anuluj.",
+  "session.new.noUsableNoCreate": "Żaden worktree nie może teraz uruchomić sesji. Anuluj i spróbuj ponownie później.",
   "session.new.search": "Szukaj lokalizacji",
   "session.new.noMatch": "Żadna lokalizacja nie pasuje.",
   "session.new.terminal": "Terminal",

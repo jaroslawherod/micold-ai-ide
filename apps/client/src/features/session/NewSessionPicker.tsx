@@ -77,7 +77,7 @@ export function NewSessionPicker({ t, choices, daemons, picked, preferred, open,
     const to = moveSelection(model, delta);
     if (to) onPick(to);
   };
-  const note = message ?? (model.empty === "no-usable" ? t("session.new.noUsable") : undefined);
+  const note = message ?? (model.empty === "no-usable" ? t(onNewWorktree ? "session.new.noUsable" : "session.new.noUsableNoCreate") : undefined);
   const newWorktreeLabel = t("session.new.newWorktree", { project: newWorktreeProject ?? "" });
   return (
     <>

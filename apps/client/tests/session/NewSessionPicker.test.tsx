@@ -132,6 +132,8 @@ describe("NewSessionPicker", () => {
     await show({ picked: undefined }, (s) => ({ ...s, locations: s.locations.map((l) => ({ ...l, status: "missing" as const })) }));
     expect(screen.getByText(/No worktree can start a session now/)).toBeTruthy();
     expect(screen.getByLabelText("Search locations")).toBeTruthy();
+    expect(screen.queryByText(/Create a new worktree/)).toBeNull();
+    expect(screen.getByText(/Cancel and try again later/)).toBeTruthy();
   });
 
   it("shows the host's message and no search box when no daemon is live", async () => {
@@ -165,6 +167,14 @@ describe("NewSessionPicker", () => {
     reveal(rowAt(20));
     expect(list.scrollTop).toBe(100);
     expect(scrollIntoView).not.toHaveBeenCalled();
+    // Only an element that scrolls by its style counts, and never the page itself.
+    const row = (parent: object) => ({ parentElement: parent, getBoundingClientRect: () => ({ top: 150, bottom: 190 }) });
+    const hidden = { scrollTop: 0, clientHeight: 100, scrollHeight: 400, overflowY: "hidden", getBoundingClientRect: () => ({ top: 0, bottom: 100 }) };
+    reveal(row(hidden));
+    expect(hidden.scrollTop).toBe(0);
+    const body = { tagName: "BODY", scrollTop: 0, clientHeight: 100, scrollHeight: 400, overflowY: "auto", getBoundingClientRect: () => ({ top: 0, bottom: 100 }) };
+    reveal(row(body));
+    expect(body.scrollTop).toBe(0);
     expect(() => [reveal({}), reveal(null), reveal({ getBoundingClientRect: () => ({ top: 0, bottom: 1 }) })]).not.toThrow();
   });
 
@@ -193,7 +203,7 @@ describe("NewSessionPicker", () => {
 
   // A-F5: the message shown when nothing can be picked points at what is left.
   it("points at + New worktree… or cancel when nothing can be picked", async () => {
-    await show({ picked: undefined }, (s) => ({ ...s, locations: s.locations.map((l) => ({ ...l, status: "missing" as const })) }));
+    await show({ picked: undefined, onNewWorktree: jest.fn(), newWorktreeProject: "project-12" }, (s) => ({ ...s, locations: s.locations.map((l) => ({ ...l, status: "missing" as const })) }));
     expect(screen.getByText(/Create a new worktree, or cancel\./)).toBeTruthy();
   });
 });
