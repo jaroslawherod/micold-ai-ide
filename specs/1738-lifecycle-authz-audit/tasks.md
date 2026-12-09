@@ -194,7 +194,9 @@ rows naming `user:test-user`; as viewer, one try leaves one `outcome=refused by=
   of the busy limit exists today, so (b) is the first. To hold a create in flight for (b) and (d),
   stall it with a `.git/hooks/reference-transaction` hook in the project repository, as
   `crates/micold-daemon/tests/orchestrator/ws_stateless_restart.rs:136-146` does; extract that
-  hook set-up into a shared helper there rather than copying it
+  hook set-up into a shared helper there rather than copying it. That hook stalls only the first
+  try (a marker file lets later ones pass), so give the helper a stall-every-time mode with a
+  configurable sleep, so that two creates are held at once for (b)
 - [ ] T019 [US2] Implement `LifecycleAudit::guard(cmd) -> AuditGuard` in
   `crates/micold-daemon/src/orchestrator/lifecycle.rs`: armed until `AuditGuard::write` consumes
   it; dropped armed, it writes `Failed{reason: "outcome_unknown"}` on a `std::thread::spawn`
