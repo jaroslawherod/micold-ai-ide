@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-nt4ivh
 - **Started**: 2026-12-09
 - **Phase**: implement (M1)
-- **Next step**: M1 review round 2 (prompts /tmp/scratch-2309/m1-review-{a,b}-r2-prompt.txt, snapshot in m1-r2-snap) dispatched by the orchestrator; when both are clean: full gate, push (merge origin/main first, no rebase), write /tmp/scratch-2309/m1-pr-title.txt and m1-pr-body.md, return DONE with PR: to open
+- **Next step**: M1 review A round 3 (prompt /tmp/scratch-2309/m1-review-a-r3-prompt.txt, snapshot in m1-r3-snap); when clean: merge origin/main, full gate, push, write m1-pr-title.txt and m1-pr-body.md, return DONE with PR: to open
 
 ## Pull requests
 
@@ -23,7 +23,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001-T020 | full | The reported bug: structured Auto discovery and Restart, task book and boot ids in the SQL store, orchestrator data lock, pod_recovery e2e, chart check, docs | to open (unpushed) | review round 1 fixed, round 2 pending |
+| M1 | T001-T020 | full | The reported bug: structured Auto discovery and Restart, task book and boot ids in the SQL store, orchestrator data lock, pod_recovery e2e, chart check, docs | to open (unpushed) | review A round 3 pending (round 2 fixed), B clean |
 | M2 | T021-T028, T034-T035 | full | Daemon session records, restore before discovery, daemon lock, e2e for settings and never-prompted sessions | - | pending |
 | M3 | T029-T033, T036-T037 | full | Handover notes in the store (migration 0014), e2e for a replaced token | - | pending |
 
@@ -52,6 +52,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review tasks 2309 | 3 | tasks fix diff | a019544bb4d21ee6e5da8d7c049b679bcfecb4e7 | ce770ef03c665c31654cb2bcfa4b41a6a35a7cad:a019544bb4d21ee6e5da8d7c049b679bcfecb4e7 | CLEAN (one MINOR applied: T025 test file named) |
 | Review A M1 2309 | 1 | M1 | 2d1f37eedad77cc6638c01c2be66dfe202f813a3 | 22d3a786c95cd1fcaeafd68f4fb6cc88f2f3ac49:0ac24e62ef1ef8672cd84daed298d7563cb60a68 | CHANGES (A-F1 F2 MAJOR, F3 F4 MINOR; all fixed in 2d1f37eedad77cc6638c01c2be66dfe202f813a3) |
 | Review B M1 2309 | 1 | M1 | 2d1f37eedad77cc6638c01c2be66dfe202f813a3 | 22d3a786c95cd1fcaeafd68f4fb6cc88f2f3ac49:0ac24e62ef1ef8672cd84daed298d7563cb60a68 | CHANGES (B-F1 F2 F3 MAJOR, F4 F5 MINOR; all fixed in 2d1f37eedad77cc6638c01c2be66dfe202f813a3, exemptions in drift-M1.md) |
+| Review A M1 2309 | 2 | M1 | b4d36845ed1e440ae72697f7545f9044b918b7f7 | 7d4d510aac1459a78bb455e0e77de0d4f4d0b4ec:3b9c12557ab15627c01610d22f3f53bca67df658 | CHANGES (A2-F1 MAJOR: late-write test asserted through a fresh store; fixed in b4d36845ed1e440ae72697f7545f9044b918b7f7) |
+| Review B M1 2309 | 2 | M1 | b4d36845ed1e440ae72697f7545f9044b918b7f7 | 7d4d510aac1459a78bb455e0e77de0d4f4d0b4ec:3b9c12557ab15627c01610d22f3f53bca67df658 | CLEAN (B2-F1 MINOR: child-count test order-dependent; test files that spawn sessions now hold children_quiet, fixed in b4d36845ed1e440ae72697f7545f9044b918b7f7) |
+| Review A M1 2309 | 3 | M1 | b4d36845ed1e440ae72697f7545f9044b918b7f7 | 3d2f61719be2517ad1eae737e871dafc4aaf6a5b:b4d36845ed1e440ae72697f7545f9044b918b7f7 | pending |
 
 ## Declined review findings
 
