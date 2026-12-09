@@ -137,7 +137,7 @@ describe("message catalogs", () => {
 
   it("use area.id keys", () => {
     for (const id of Object.keys(en))
-      expect(id).toMatch(/^[a-z]+(\.[a-zA-Z]+)+$/);
+      expect(id).toMatch(/^[a-z][a-zA-Z]*(\.[a-zA-Z]+)+$/);
   });
 
   // FR-015, SC-007: the strings #1732's web client added, each in both languages.

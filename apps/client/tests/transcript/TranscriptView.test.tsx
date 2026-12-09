@@ -73,7 +73,9 @@ describe("TranscriptView", () => {
     expect(screen.getByText("Opening the transcript…")).toBeTruthy();
     await send({ type: "opened", entries: [e(1, "text", "hi", "user")] });
     expect(screen.getByText("hi")).toBeTruthy();
-    expect(screen.getByText("You")).toBeTruthy();
+    // The role has an accessible name, not a caption line (2296 FR-001).
+    expect(screen.queryByText("You")).toBeNull();
+    expect(screen.getByLabelText("You")).toBeTruthy();
     await send({ type: "entries", entries: [e(2, "text", "hello there")] });
     expect(screen.getByText("hello there")).toBeTruthy();
     expect(screen.getAllByTestId("transcript-entry")).toHaveLength(2);
@@ -137,18 +139,46 @@ describe("TranscriptView", () => {
     expect(state.opens).toBe(2);
   });
 
-  it("shows a tool call and its result collapsed, and a status line", async () => {
+  it("shows a tool call and its result as one collapsed card, and a status line", async () => {
     const { mock, send } = scripted();
     await show(mock);
-    await send({ type: "opened", entries: [e(1, "tool_call", "Bash: ls -la"), e(2, "tool_result", "total 0"), e(3, "status", "Compacted", "system")] });
-    expect(screen.queryByText("Bash: ls -la")).toBeNull();
+    const call = { ...e(1, "tool_call", "Bash: ls -la"), tool_use_id: "t1" };
+    await send({ type: "opened", entries: [call, { ...e(2, "tool_result", "total 0"), tool_use_id: "t1" }, e(3, "status", "Compacted", "system")] });
     expect(screen.queryByText("total 0")).toBeNull();
     expect(screen.getByText("Compacted")).toBeTruthy();
-    const toggles = screen.getAllByRole("button", { name: "Show details" });
-    expect(toggles).toHaveLength(2);
-    await act(async () => fireEvent.press(toggles[0]!));
+    expect(screen.queryByRole("button", { name: "Show details" })).toBeNull();
+    const cards = screen.getAllByRole("button", { name: "Bash, Done" });
+    expect(cards).toHaveLength(1);
+    expect(cards[0]!.props.accessibilityState).toMatchObject({ expanded: false });
+    await act(async () => fireEvent.press(cards[0]!));
     expect(screen.getByText("Bash: ls -la")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Hide details" })).toBeTruthy();
+    expect(screen.getByText("total 0")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Bash, Done" }).props.accessibilityState).toMatchObject({ expanded: true });
+  });
+
+  it("shows a call without a result as running, then done, in the same card", async () => {
+    const { mock, send } = scripted();
+    await show(mock);
+    await send({ type: "opened", entries: [{ ...e(1, "tool_call", 'Bash {"command":"npm test"}'), tool_use_id: "t1" }] });
+    expect(screen.getByRole("button", { name: "Bash, Running" }).props.accessibilityState).toMatchObject({ busy: true });
+    expect(screen.getByText("npm test")).toBeTruthy();
+    await send({ type: "entries", entries: [{ ...e(2, "tool_result", "ok", "system"), tool_use_id: "t1" }] });
+    expect(screen.getAllByTestId("transcript-entry")).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "Bash, Done" })).toBeTruthy();
+  });
+
+  it("shows a result whose call is not drawn as a card of its own, failed when an error", async () => {
+    const { mock, send } = scripted();
+    await show(mock);
+    await send({ type: "opened", entries: [{ ...e(1, "tool_result", "boom", "system"), tool_use_id: "gone", is_error: true }] });
+    expect(screen.getByRole("button", { name: "Tool result, Failed" })).toBeTruthy();
+  });
+
+  it("draws one avatar per run of assistant entries", async () => {
+    const { mock, send } = scripted();
+    await show(mock);
+    await send({ type: "opened", entries: [e(1, "text", "q", "user"), e(2, "text", "a"), { ...e(3, "tool_call", "Bash {}"), tool_use_id: "t1" }, e(4, "text", "more"), e(5, "text", "q2", "user"), e(6, "text", "b")] });
+    expect(screen.getAllByTestId("avatar-mark", { includeHiddenElements: true })).toHaveLength(2);
   });
 
   it("opens again on a reset", async () => {
@@ -285,7 +315,7 @@ describe("TranscriptView", () => {
     const { mock, send } = scripted();
     await show(mock);
     await send({ type: "opened", entries: [e(1, "tool_call", "x")] });
-    expect(screen.getByRole("button", { name: "Pokaż szczegóły" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "x, W toku" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Wyślij" })).toBeTruthy();
     expect(screen.getByLabelText("Polecenie")).toBeTruthy();
   });

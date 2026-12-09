@@ -7,20 +7,21 @@
 - **Issue**: #2296
 - **Worktree branch**: claude/project-thread-v88w7g
 - **Started**: 2026-12-09
-- **Phase**: tasks
-- **Next step**: design PR review/merge, then M1
+- **Phase**: implement
+- **Next step**: M1 reviews A and B (orchestrator), CI, merge; then M2
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
-| #2303 | Design (draft) | open | - |
+| #2303 | Design | merged | 5d108c0db878091b3621e68077f0391992b57eae |
+| M1 | Milestone M1 (draft) | open (number below) | - |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T012 | full | conversation view + tool cards | - | pending |
+| M1 | T001–T012 | full | conversation view + tool cards | see PR table | implemented, reviews pending |
 | M2 | T013–T022 | full | run header, status pill, Raw events | - | pending |
 | M3 | T023–T028 | full | pill composer, + menu, split send | - | pending |
 | M4 | T029–T033 | light | subagent lines, attention prompts, docs | - | pending |
@@ -37,6 +38,17 @@
 | Spec review | 1 | spec.md (rev 2: composer, A6/A7) | - | 23d84c208c2b6c8e2efa353fef5d781eccf373f1:e7db61f77c1194c0ed331536ac26c46582583d17 | CHANGES (F1-F4: checklist tick, send options named, FR-005 wording, assumptions ordered); fixed, prose only |
 | Plan review | 1 | plan.md, research.md, data-model.md, contracts/client-ui.md | - | - | PASS (fresh opus, run by orchestrator); advisories applied: FR-005 wording, quickstart colours note, no-hex jest scan, RunHeader renamed TranscriptHeader, composer e2e named as "+" regression; prose only |
 | Tasks review | 1 | tasks.md | - | - | PASS (fresh opus, run by orchestrator); advisories applied: T003 scan ignores comments, T011 RTL bubble mirror, T008 truncated result (moved before T006), T019 Disconnected and Ended pills, T007/T009 focus ring and muted thinking/raw notes, M4 pseudo/rtl/axe coverage, verify steps name three browsers and run jest |
+| Diff review A (code-review, high) | M1 | origin/main...HEAD | - | - | PENDING: the unit has no Agent tool; the orchestrator runs it |
+| Conformance review B (sonnet) | M1 | origin/main...HEAD | - | - | PENDING: as above |
+
+## Decisions (M1)
+
+- Branch `claude/2296-m1-1796818615` from origin/main (force-push refused in cloud).
+- Jest tests live under `apps/client/tests/` (the jest `testMatch`), not `src/` as tasks.md T001-T003 name them.
+- New catalog keys `toolCard.*` need camelCase areas: `tests/i18n/catalog.test.ts` key regex loosened to `[a-z][a-zA-Z]*`.
+- Mock gained `seedToolRun` and `seedToolEdgeCases` controls (packages/protocol) for SC-001 and FR-003 e2e.
+- `session.role.*` stay as the groups' accessible names; the visible captions are gone. Thinking stays a visible muted italic note, raw lines stay collapsed behind "Show details".
+- Local gate: no Rust changed (scoped gate: SCOPE none); a cold Rust workspace gate was skipped, CI validates. Client: typecheck, lint, jest (1541) green; Playwright chromium (system chrome, PW browsers 1255 absent) green for the whole suite; Firefox and WebKit not run locally (browsers not installed), left to CI.
 
 ## Declined review findings
 

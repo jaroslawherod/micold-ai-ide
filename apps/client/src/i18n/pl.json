@@ -861,5 +861,9 @@
   "mode.bypassConfirm": "Użyj Bypass",
   "mode.failed": "Tryb nie został zmieniony.",
   "mode.autoUnavailable": "Auto nie jest dostępne dla tej sesji (Twoje konto, ustawienia organizacji lub model na to nie pozwalają). Sesja pyta przed użyciem narzędzi, jak w trybie domyślnym.",
-  "refusal.daemonNeedsUpgrade": "Ten daemon jest zbyt stary, by uruchamiać sesje w trybie Auto. Zaktualizuj go albo wybierz inny tryb."
+  "refusal.daemonNeedsUpgrade": "Ten daemon jest zbyt stary, by uruchamiać sesje w trybie Auto. Zaktualizuj go albo wybierz inny tryb.",
+  "toolCard.running": "W toku",
+  "toolCard.done": "Gotowe",
+  "toolCard.failed": "Błąd",
+  "toolCard.noResult": "Brak wyniku"
 }

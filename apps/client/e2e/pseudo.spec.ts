@@ -88,6 +88,12 @@ test("the pseudo-locale transforms the structured choice, the transcript and the
   await page.getByTestId("composer-send").click();
   await expect(page.getByTestId("transcript-view")).toContainText("Echo: ping");
   expect(await plainTextIn(page, "transcript-view")).toEqual([]);
+  // 2296: a tool card's status word comes from the catalog too, so the pseudo-locale transforms it.
+  await page.getByTestId("composer-input").fill("permission please");
+  await page.getByTestId("composer-send").click();
+  const card = page.getByRole("button", { name: /^Bash, / });
+  await expect(card).toBeVisible();
+  await expect(card).not.toHaveAccessibleName(/Running$/);
 });
 
 // #2061 T071: the add-project, forget-project and new-worktree dialogs show no untransformed string.

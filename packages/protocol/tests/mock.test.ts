@@ -194,6 +194,28 @@ describe("mock echo agent", () => {
     expect(new Set(entries.map((e) => e.seq)).size).toBe(entries.length);
   });
 
+  it("seeds a 30-entry run of ten tool calls, each answered (2296 SC-001)", async () => {
+    const { api, control } = createMockApi();
+    control.seedToolRun(ref.session);
+    const opened = await new Promise<TranscriptEvent>((resolve) => api.orchestrator.openTranscript(ref).onEvent(resolve));
+    const entries = opened.type === "opened" ? opened.entries : [];
+    const seeded = entries.filter((e) => e.tool_use_id?.startsWith("toolu_mock_run_") || e.text === "Run the ten checks" || /^Check \d$/.test(e.text));
+    expect(seeded).toHaveLength(30);
+    expect(seeded.filter((e) => e.kind === "tool_call")).toHaveLength(10);
+    expect(seeded.filter((e) => e.kind === "tool_result")).toHaveLength(10);
+  });
+
+  it("seeds the tool-card edge cases (2296 FR-003)", async () => {
+    const { api, control } = createMockApi();
+    control.seedToolEdgeCases(ref.session);
+    const opened = await new Promise<TranscriptEvent>((resolve) => api.orchestrator.openTranscript(ref).onEvent(resolve));
+    const entries = opened.type === "opened" ? opened.entries : [];
+    expect(entries.some((e) => e.kind === "tool_result" && e.is_error)).toBe(true);
+    expect(entries.some((e) => e.kind === "tool_result" && e.truncated)).toBe(true);
+    expect(entries.some((e) => e.kind === "tool_result" && e.tool_use_id === "toolu_mock_edge_orphan")).toBe(true);
+    expect(entries.some((e) => e.tool_use_id === "toolu_mock_edge_running" && e.kind === "tool_result")).toBe(false);
+  });
+
   it("ends a CLI crash prompt with a cli_exited turn and no result for the subagent (#2198 M4)", async () => {
     const { api } = createMockApi();
     await api.orchestrator.sendPrompt(ref, "CLI crash please");

@@ -120,3 +120,28 @@ test("on a phone the modal drawer opens on the right", async ({ page }) => {
   // The slide-in has finished once the panel rests against the right edge.
   await expect.poll(async () => (await box(page, "modal-drawer")).x + (await box(page, "modal-drawer")).width).toBeGreaterThan(388);
 });
+
+// 2296 M1 (FR-001, FR-008): the user's bubble sits at the end and the assistant's avatar at the start;
+// right to left swaps the sides.
+test("the user's bubble and the assistant's avatar swap sides under right-to-left", async ({ page }) => {
+  const sides = async () => {
+    await signIn(page);
+    await page.evaluate(() => (globalThis as unknown as { __micoldMock: { seedToolRun(session: string): void } }).__micoldMock.seedToolRun("d1-p1-l1-s1"));
+    await page.getByTestId("session-row").first().click();
+    const user = (await page.getByRole("group", { name: "You" }).last().boundingBox())!;
+    const avatar = (await page.getByTestId("avatar-mark").last().boundingBox())!;
+    return { user: centre(user), avatar: centre(avatar) };
+  };
+  await rtl(page);
+  const mirrored = await sides();
+  expect(mirrored.user).toBeLessThan(mirrored.avatar);
+});
+
+test("the user's bubble is at the end and the avatar at the start in left-to-right", async ({ page }) => {
+  await signIn(page);
+  await page.evaluate(() => (globalThis as unknown as { __micoldMock: { seedToolRun(session: string): void } }).__micoldMock.seedToolRun("d1-p1-l1-s1"));
+  await page.getByTestId("session-row").first().click();
+  const user = (await page.getByRole("group", { name: "You" }).last().boundingBox())!;
+  const avatar = (await page.getByTestId("avatar-mark").last().boundingBox())!;
+  expect(centre(user)).toBeGreaterThan(centre(avatar));
+});

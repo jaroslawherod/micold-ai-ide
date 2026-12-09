@@ -48,6 +48,10 @@ export interface MockControl {
   setEnvNotice(daemon: DaemonId, names: string[]): void;
   /** Gives a session a long existing history of `LONG_TRANSCRIPT_ENTRIES` entries (prompts, replies, tool calls and results) that ends with the reply "Echo: long history" and a finished turn, as a session opened long after it ran has (#2249). */
   seedLongTranscript(session: SessionId): void;
+  /** Gives a session a 30-entry history of one prompt, then ten tool calls each answered by a result, with a text entry before most of them (2296 SC-001). */
+  seedToolRun(session: SessionId): void;
+  /** Gives a session the tool-card edge cases: a call that never gets a result, a result whose call is not in the history, a failed result, and a truncated one (2296 FR-003). */
+  seedToolEdgeCases(session: SessionId): void;
   /** Marks every working-tree draft of `location` sent, as `sendReview` does, without the session. */
   markReviewSent(location: LocationId): void;
   /** Makes the signed-in user a non-Owner: every enrollment request is refused `forbidden` (#1729 FR-019). */
@@ -1100,6 +1104,26 @@ export function createMockApi(): { api: Api; control: MockControl } {
 
   const control: MockControl = {
     pushChange: (c) => pushBatch([c]),
+    seedToolRun: (session) => {
+      addEntry(session, "user", "text", "Run the ten checks");
+      for (let i = 1; i <= 10; i++) {
+        const id = `toolu_mock_run_${i}`;
+        if (i < 10) addEntry(session, "assistant", "text", `Check ${i}`);
+        addEntry(session, "assistant", "tool_call", `Bash {"command":"check ${i}"}`, id);
+        addEntry(session, "user", "tool_result", `check ${i} ok`, id);
+      }
+    },
+    seedToolEdgeCases: (session) => {
+      addEntry(session, "user", "text", "Show the edge cases");
+      addEntry(session, "assistant", "tool_call", 'Bash {"command":"sleep 600"}', "toolu_mock_edge_running");
+      addEntry(session, "user", "tool_result", "orphan output", "toolu_mock_edge_orphan");
+      addEntry(session, "assistant", "tool_call", 'Bash {"command":"false"}', "toolu_mock_edge_failed");
+      const failed = addEntry(session, "user", "tool_result", "exit status 1", "toolu_mock_edge_failed");
+      failed.is_error = true;
+      addEntry(session, "assistant", "tool_call", 'Read {"file_path":"/big.log"}', "toolu_mock_edge_cut");
+      const cut = addEntry(session, "user", "tool_result", "first lines of the log", "toolu_mock_edge_cut");
+      cut.truncated = true;
+    },
     seedLongTranscript: (session) => {
       addEntry(session, "user", "text", "Start the long job");
       for (let i = 1; i <= LONG_TRANSCRIPT_ENTRIES / 3; i++) {
