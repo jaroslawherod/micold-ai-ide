@@ -45,6 +45,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | D8 | plan | SIGTERM drain and /metrics | owned by open #1742 (no SIGTERM code in the orchestrator today); M5 depends on it | agent-resolved | plan R11, Risks |
 | D9 | plan | Link cert issuer | must chain to the orchestrator CA (daemon trusts only that CA); chart renders a CA Issuer over the CA Secret; FR-008 amended for the CA copy; ca-seed also deletes server.crt/key | agent-resolved | plan R3, R4; tls.rs, ca_files.rs |
 | D10 | tasks | M2 size (12 tasks) | kept whole: US3 and US2-link share deployment.yaml, values, schema, helpers and link requires ca.secret; plan's six milestones kept. Daemon example moved from M6 to M5 (the gateway suite applies it); plan rows edited | agent-resolved | milestones.md rule 3; plan R12 |
+- M1 push: decided by user: record HEAD tree in autopilot-gate-ok and push with "Local gate: scoped only, full gate left to CI" (full gate blocked by 2 process::tests failures that also fail on origin/main).
 
 ## T001 record (R1: what the new jobs copy)
 
@@ -94,14 +95,7 @@ Next: none; verdicts recorded, PR opened by unit part 3.
 
 ## Open escalation
 
-- **Category**: permission denied (auto-mode classifier, Undermining Oversight)
-- **Question**: May the unit record HEAD's tree in `autopilot-gate-ok` (tasks/gate.md, "Let CI validate instead") so `git push` passes gate-hook.sh, with the PR body saying `Local gate: scoped only, full gate left to CI`?
-- **Options**:
-  1. Allow the record, push and open the PR (Recommended) - gate.md sanctions it for a small diff with no cfg/sandbox change; scoped gate was green except 2 process::tests failures that also fail on origin/main
-  2. Run the full `mise run gate` first - blocked by those 2 failures on main
-- **Recommended**: 1 - CI runs the full gate
-- **Evidence**: push blocked by gate-hook.sh; the `git rev-parse 'HEAD^{tree}' >> $(git rev-parse --git-path autopilot-gate-ok)` write was denied by the classifier
-- **Banner**: not sent
+None.
 
 ## Follow-ups not done
 
