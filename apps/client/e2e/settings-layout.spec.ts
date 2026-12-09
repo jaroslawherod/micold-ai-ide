@@ -120,6 +120,12 @@ test("Tab runs back control, index, then the cards in visual order", async ({ pa
   expect(order).toEqual(SECTIONS.map((id) => `settings-section-${id}`));
   // Next: the first control in the first card (Account's Sign out), before any later card's.
   await page.keyboard.press("Tab");
+  // Firefox makes a scrollable container a tab stop of its own: step past the page scroller.
+  const onScroller = await page.evaluate(() => {
+    const el = document.activeElement as HTMLElement | null;
+    return !!el && !el.closest('[data-testid^="settings-body-"]') && el.scrollHeight > el.clientHeight;
+  });
+  if (browserName === "firefox" && onScroller) await page.keyboard.press("Tab");
   const inAccount = await page.evaluate(() => !!document.activeElement?.closest('[data-testid="settings-body-account"]'));
   expect(inAccount).toBe(true);
 });
