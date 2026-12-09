@@ -57,6 +57,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M2 diff (B, conformance, sonnet) | 1 | M2 | 32816c78b0971866cb450571203da3de676c4e06 | 3dab0805832968605b185418934ae1c91aedaee2:32816c78b0971866cb450571203da3de676c4e06 | CHANGES: F1 (drift-M2.md written), F2 (red exception names behaviours), F3 (dialogs.spec comment), F4 (drift records keys) fixed |
 | M2 diff (A, code-review high) | 2 | M2 | 138f55fca02c5b9ffaa47c921ada81ac5e8b432e | 32816c78b0971866cb450571203da3de676c4e06:138f55fca02c5b9ffaa47c921ada81ac5e8b432e | CLEAN (2 minors fixed after: no-usable text by link, reveal skips non-scrolling and page ancestors) |
 | M2 diff (B, conformance, sonnet) | 2 | M2 | 138f55fca02c5b9ffaa47c921ada81ac5e8b432e | 32816c78b0971866cb450571203da3de676c4e06:138f55fca02c5b9ffaa47c921ada81ac5e8b432e | CLEAN (2 minors fixed after: no-usable text by link, reveal skips non-scrolling and page ancestors) |
+| Close diff | 1 | f2b9737..27af925 | 27af92581acf40dd9f4485e042047a34892f9d6c | 7ae1f90817a4cb7ccaa9204ce9db52faa1ce13ac:27af92581acf40dd9f4485e042047a34892f9d6c | pending (prompt /tmp/scratch-2310/close-r1-prompt.md) |
 
 ## Declined review findings
 
