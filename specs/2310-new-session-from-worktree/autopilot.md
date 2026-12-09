@@ -1,0 +1,68 @@
+# Autopilot ledger — #2310 new-session-from-worktree
+
+Kept by the `speckit-autopilot` skill. Records what this flow owns and how far it got. `resume`
+finds this file by its **Worktree branch** line. Keep it true.
+
+- **Input**: Issue #2310 (jaro: "I also can't add new session to existing worktree"; design A + B approved at https://claude.ai/artifact/36ZqzAz415y6J1Cqm3uMS7). labels: enhancement, flow:feature, in-progress
+- **Kind**: feature
+- **Effort**: default
+- **Supervised**: no <!-- `yes` when the run started with AUTOPILOT_SUPERVISED set: an escalation is recorded and the turn ends, no interactive question -->
+- **Issue**: #2310
+- **Worktree branch**: claude/project-thread-bn8a5w
+- **Started**: 2026-12-09
+- **Phase**: spec
+- **Next step**: spec review round 1, then clarify unit
+
+## Pull requests
+
+| PR | Purpose | Status | Merge SHA |
+|---|---|---|---|
+
+## Milestones
+
+| ID | Tasks | Tier | Deliverable | PR | Status |
+|---|---|---|---|---|---|
+| Spec 2310 | 1 | spec.md | (pending commit) | 1a8265f122f5d8273afc9894be8a13932a0d0c85:9638fc15af94a73bab23afc6cceac19383f69866 | pending |
+
+## Decisions
+
+| # | Phase | Question | Answer | By | Evidence |
+|---|---|---|---|---|---|
+| Spec 2310 | 1 | spec.md | (pending commit) | 1a8265f122f5d8273afc9894be8a13932a0d0c85:9638fc15af94a73bab23afc6cceac19383f69866 | pending |
+
+## Review rounds
+
+| Review | Round | Scope | Head | Snapshot | Verdict |
+|---|---|---|---|---|---|
+| Spec 2310 | 1 | spec.md | (pending commit) | 1a8265f122f5d8273afc9894be8a13932a0d0c85:9638fc15af94a73bab23afc6cceac19383f69866 | pending |
+## Declined review findings
+
+| Milestone | Review | Finding | Why declined |
+|---|---|---|---|
+
+## Handover
+
+None. <or, when a unit handed over: what is done, the next step, open findings with their review
+snapshots. The next unit sets it back to None.>
+
+## Open escalation
+
+None. <or, one question:>
+
+```
+- **Category**: <number and name from rules/escalation.md>
+- **Question**: <one sentence>
+- **Options**:
+  1. <label> (Recommended) — <description>
+  2. <label> — <description>
+- **Recommended**: <label> — <reason>
+- **Evidence**: <paths, commands, results>
+- **Banner**: sent <date>
+```
+
+<A batch: `### Q1`, `### Q2`... each holding Question, Options, Recommended and Evidence; Category and
+Banner stay above them. `scripts/autopilot/run-status.sh` reads these fields.>
+
+## Follow-ups not done
+
+<Defects found outside this flow's work, scope deliberately cut, etc. Copied into the handoff.>
