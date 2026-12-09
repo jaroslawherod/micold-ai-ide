@@ -81,7 +81,7 @@ docs/user-guide/                   # four pages above
 
 | FR | Where |
 |---|---|
-| FR-001 | `provisioning::render_daemon_toml`, validated by `micold_daemon::config_load::validate_text` (the `config check` path) over `daemon_config::parse` |
+| FR-001 | `provisioning::render_daemon_toml`, validated in core by `daemon_config::parse`, and in the daemon crate's integration test by `micold_daemon::config_load::validate_text` (the `config check` path) |
 | FR-002, FR-009 | `provision_api::provision`: create token, deliver via adapter; on error revoke the new token and report the failing step; retry replaces both files (hash-based upload, config-map replace) |
 | FR-003 | token only in the one-time create reply path (not in `DaemonProvisioned`); `redact.rs`, `enroll_secret_scan.rs` extended |
 | FR-004 | R3: session spawn hides the secrets dir; `sandbox_real_*` probe plus render-level pod test |

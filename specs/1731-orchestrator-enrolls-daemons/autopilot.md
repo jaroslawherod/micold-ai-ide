@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1731
 - **Worktree branch**: feat/1731_triage-app-enrolls-daemons
 - **Started**: 2026-12-08
-- **Phase**: plan
-- **Next step**: tasks unit
+- **Phase**: tasks
+- **Next step**: tasks review, then gate and design PR
 
 ## Pull requests
 
@@ -22,6 +22,11 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
+| M1 | T001–T011, T013–T015, T017, T018 | full | host provisioning: token minted, config + token delivered, spike and licence check recorded | | pending |
+| M2 | T012, T016, T040 | full | delivered host daemon enrolls itself at start | | pending |
+| M3 | T019–T026, T041, T042 | full | SSH, container, pod delivery | | pending |
+| M4 | T027–T033 | full | sessions cannot read key/token (Landlock) | | pending |
+| M5 | T034–T039 | light | Settings → Daemons form and state | | pending |
 
 ## Decisions
 

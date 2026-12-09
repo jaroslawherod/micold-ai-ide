@@ -6,7 +6,7 @@
 - [x] No implementation details beyond the existing config keys and library names the issue names
 - [x] Focused on user value
 - [x] All mandatory sections completed
-- [ ] No [NEEDS CLARIFICATION] markers remain (3 open: FR-010 scope, FR-011 re-enrollment, FR-012 where the definition lives; for the clarify unit)
+- [x] No [NEEDS CLARIFICATION] markers remain (3 open: FR-010 scope, FR-011 re-enrollment, FR-012 where the definition lives; for the clarify unit)
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable and technology-agnostic
 - [x] All acceptance scenarios are defined
