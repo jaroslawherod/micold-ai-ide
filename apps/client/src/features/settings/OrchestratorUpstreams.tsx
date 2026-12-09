@@ -7,6 +7,7 @@ import { View } from "react-native";
 import { Button, Text, TextInput } from "react-native-paper";
 import type { RegistryProjectEntry, UpstreamEntry } from "@micold/protocol";
 import { useApi } from "../../api/ApiProvider";
+import { SettingsCard } from "../../components/SettingsCard";
 import { SecretInput } from "../../components/SecretInput";
 import { useT } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
@@ -71,9 +72,7 @@ export function OrchestratorUpstreams() {
   };
   const authText = (entry: UpstreamEntry) => (entry.auth.scheme ? `${entry.auth.header}: ${entry.auth.scheme}` : entry.auth.header);
   return (
-    <View testID="settings-orchestrator-upstreams" style={{ gap: spacing.xs }}>
-      <Text variant="titleSmall">{t("settings.orchestratorUpstreams.title")}</Text>
-      <Text variant="bodySmall">{t("settings.orchestratorUpstreams.hint")}</Text>
+    <SettingsCard testID="settings-orchestrator-upstreams" title={t("settings.orchestratorUpstreams.title")} description={t("settings.orchestratorUpstreams.hint")}>
       <Text variant="bodySmall" testID="settings-orchestrator-upstreams-security">
         {t("settings.orchestratorUpstreams.security")}
       </Text>
@@ -156,6 +155,6 @@ export function OrchestratorUpstreams() {
           ))}
         </View>
       ) : null}
-    </View>
+    </SettingsCard>
   );
 }

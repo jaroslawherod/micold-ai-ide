@@ -733,20 +733,36 @@ side swap: **Left** widens the drawer and opens a tree row, **Right** narrows it
 
 ## Settings
 
-**Settings** in the top app bar opens the Settings page. It shows the same navigation drawer as the
-Overview, beside the page from 600 px and as the modal drawer below, so a session or project in it
-opens on the home screen. On a phone the page has two menu buttons: **Open navigation** (the
-drawer) and **Open the settings sections**. It has its own address (`/settings`, with the
-section in `?section=`, for example `/settings?section=tokens`), so you can bookmark a section, and
-the browser's **Back** returns to where you were. The page has five sections, listed beside the
-content on a wide window; below 600 px the list is a page of its own, a section opens over it, and
-the arrow at the top (or **Back**) returns to the list, and the menu button beside it opens a drawer
-with the sections, so you can go straight to another one.
+**Settings** in the top app bar opens the Settings page. It fills the whole window: the navigation
+drawer and the top app bar are not shown. The arrow at the top left (**Close settings**) returns to
+the page you came from, or to the Overview when you opened Settings from its address; the browser's
+**Back** does the same. The page has its own address (`/settings`, with the section in `?section=`,
+for example `/settings?section=tokens`), so you can bookmark a section; opening it scrolls to that
+section.
 
-The project list under **Tokens** follows the sidebar: it loads when you open the section, reloads
-when a project is added or forgotten (in this window or another), and checks again every 5 seconds
-while it is open. When it cannot be read it says so and offers **Retry loading projects**, instead
-of saying there are no projects.
+The page is one scrolling column of cards. Each of its six sections (Account, Appearance, Projects,
+Daemons, Integrations and Tokens) is a card with its title, and each group inside a section is a card
+of its own with a title and an outline, so you see where one ends and the next starts. A screen
+reader lists every card as a named region, and Tab moves through them in the order you see them.
+The section index stays in place while the cards scroll: on a wide window it is a column beside
+them, below 600 px a row of chips under the title. Picking a section scrolls to its card, and the
+index marks the section you are looking at.
+
+### Projects
+
+One card per project, with its name and identity at the top; the arrow at its right hides and shows
+its groups. The groups are **Repository and branch**, **Token it uses** (map it to one of your named
+GitHub tokens, or **None** to fall back to the token of the repository's owner), **Git author**,
+**Jira**, **Environment variables** and **Placements** (the daemons that may run it, with its folder
+on each). Each group has its own save button and saves on its own: when a save is refused, the
+reason shows in that group, and what you typed in the other groups stays. A project no daemon has
+any more says **Placed nowhere** and offers to delete it, after a confirmation naming the credentials
+that go with it. **Add a project by its identity**, at the end, adds one the sidebar does not have.
+
+The project list follows the sidebar: it loads when you open Settings, reloads when a project is
+added or forgotten (in this window or another), and checks again every 5 seconds while it is open.
+When it cannot be read it says so and offers **Retry loading projects**, instead of saying there are
+no projects.
 
 ### Account
 
@@ -799,7 +815,7 @@ save.
   since the owner set that file on the machine. The script runs at the daemon's next start, not
   on save; the restart note then shows. A container or pod daemon, and a daemon started without a
   configuration file, cannot be changed here: its script is set where it is provisioned.
-- **Daemons.** The top of the section lists every daemon the orchestrator knows, online or not, with
+- **Daemons.** The **Connections** card at the top of the section lists every daemon the orchestrator knows, online or not, with
   its kind, protocol version and when it last answered, as a relative time ("Last seen 3 hours
   ago"); point at it or reach it with Tab for the full date and time. **Reconnect** ends a linked daemon's link;
   the daemon dials again by itself within a few seconds, and the row shows it offline and online

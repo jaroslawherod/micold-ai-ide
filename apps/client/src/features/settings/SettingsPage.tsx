@@ -1,35 +1,39 @@
-// The Settings page (2174 FR-013-FR-016, research R6): the sections Account, Appearance, Daemons,
-// Integrations and Tokens, the shown one named by `?section=`. Wide, the list of sections sits beside
-// the content; below 600 px the list is a level of its own and a section opens over it, with a way
-// back. Each online daemon's settings are read once for the page, whichever sections show them.
-import React, { useEffect, useRef, useState } from "react";
-import { Pressable, ScrollView, View } from "react-native";
+// The Settings page (2174 FR-013-FR-016, research R6; #2277 M2 FR-008-FR-011, research R8): a full
+// window of its own, a top bar with a way back, a section index and one scrolling column of section
+// cards (Account, Appearance, Projects, Daemons, Integrations, Tokens), each holding its groups as
+// cards. Wide, the index is a column beside the cards; below 600 px it is a row of chips under the
+// bar. Both stay while the cards scroll. `?section=` scrolls to its card; the index marks the card
+// in view. Each online daemon's settings are read once for the page, whichever sections show them.
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { ScrollView, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 import { Button, Divider, Text, useTheme } from "react-native-paper";
 import { useApi } from "../../api/ApiProvider";
 import { useSession } from "../../auth/SessionProvider";
 import { ChoiceGroup } from "../../components/ChoiceGroup";
 import { BACK_ICON, IconAction } from "../../components/IconAction";
-import { ModalDrawer } from "../../components/ModalDrawer";
 import { LocalePicker } from "../../components/LocalePicker";
+import { SectionIndex } from "../../components/SectionIndex";
+import { SettingsCard } from "../../components/SettingsCard";
 import { useT } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
-import { useFocusRing } from "../../platform/focusRing";
+import { useReducedMotion } from "../../platform/reducedMotion";
 import { THEMES, usePreferences } from "../../platform/preferences";
 import { useLayout } from "../../theme/layout";
-import { shape, spacing } from "../../theme/tokens.generated";
+import { spacing } from "../../theme/tokens.generated";
 import { useSignOut } from "../shell/signOut";
 import { useSnapshot } from "../sidebar/SnapshotProvider";
 import { DaemonConnections } from "./DaemonConnections";
 import { DaemonSettingsProvider, DaemonTokens, DaemonsSettings, IntegrationsSettings } from "./DaemonSettingsSection";
-import { OrchestratorGithubTokens } from "./OrchestratorGithubTokens";
+import { OrchestratorGithubTokens, OrchestratorProjectsSection, OrchestratorTokensProvider } from "./OrchestratorGithubTokens";
 import { OrchestratorUpstreams } from "./OrchestratorUpstreams";
 
-export const SETTINGS_SECTIONS = ["account", "appearance", "daemons", "integrations", "tokens"] as const;
+export const SETTINGS_SECTIONS = ["account", "appearance", "projects", "daemons", "integrations", "tokens"] as const;
 export type SettingsSectionId = (typeof SETTINGS_SECTIONS)[number];
 
 const TITLES: Record<SettingsSectionId, MessageId> = {
   account: "shell.account",
   appearance: "settings.section.appearance",
+  projects: "settings.orchestratorProjects.title",
   daemons: "settings.daemons.title",
   integrations: "settings.section.integrations",
   tokens: "settings.section.tokens",
@@ -40,129 +44,151 @@ export function sectionOf(raw: string | undefined): SettingsSectionId {
   return (SETTINGS_SECTIONS as readonly string[]).includes(raw ?? "") ? (raw as SettingsSectionId) : "account";
 }
 
-/** The width of the section list beside the content, in px. */
-const LIST_WIDTH = 240;
+/** The width of the section index beside the cards, in px. */
+const INDEX_WIDTH = 220;
+/** How far below a card's top the view may be and still count it as the current one, in px. */
+const CURRENT_SLACK = 24;
+/** The widest the column of cards grows, in px; it fills a narrower window. */
+const COLUMN_MAX = 960;
 
 export interface SettingsPageProps {
   /** The section in the address; undefined when it names none. */
   section: SettingsSectionId | undefined;
-  /** Show another section; undefined goes back to the list (below 600 px). */
-  onSection(section: SettingsSectionId | undefined): void;
+  /** A section was picked in the index: the address names it. */
+  onSection(section: SettingsSectionId): void;
+  /** The way back to the page Settings was opened from. */
+  onBack(): void;
 }
 
-export function SettingsPage({ section, onSection }: SettingsPageProps) {
-  const t = useT();
-  const { wide } = useLayout();
-  // Wide, a page with no section shows Account; narrow, it shows the list.
-  const shown = section ?? (wide ? "account" : undefined);
-  const [drawerOpen, setDrawerOpen] = useState(false);
-  // The drawer closes with the narrow section view it belongs to (Back, or widening past 600 px).
-  useEffect(() => {
-    if (!shown || wide) setDrawerOpen(false);
-  }, [shown, wide]);
-  const menu = useRef<React.ComponentRef<typeof View>>(null);
-  const list = <SectionList selected={shown} onSelect={onSection} />;
-  const content = shown ? (
-    <ScrollView testID="settings-content" style={{ flex: 1 }} contentContainerStyle={{ padding: spacing.lg, gap: spacing.lg }}>
-      <Text variant="headlineSmall" accessibilityRole="header">
-        {t(TITLES[shown])}
-      </Text>
-      <SettingsSections sections={[shown]} />
-    </ScrollView>
-  ) : null;
-  if (wide) {
-    return (
-      <View testID="settings-page" style={{ flex: 1, flexDirection: "row" }}>
-        <View style={{ width: LIST_WIDTH, flexShrink: 0, padding: spacing.sm }}>{list}</View>
-        <Divider style={{ width: 1, height: "100%" }} />
-        {content}
-      </View>
-    );
+/** The section whose card holds the line `y` px below the top of the column; the last one when the column is scrolled to its end. */
+export function currentSection(tops: Partial<Record<SettingsSectionId, number>>, y: number, atEnd = false): SettingsSectionId {
+  let current: SettingsSectionId = SETTINGS_SECTIONS[0];
+  for (const id of SETTINGS_SECTIONS) {
+    const top = tops[id];
+    if (top !== undefined && (atEnd || top <= y + CURRENT_SLACK)) current = id;
   }
-  return (
-    <View testID="settings-page" style={{ flex: 1 }}>
-      {shown ? (
-        <>
-          <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: spacing.xs }}>
-            <IconAction icon={BACK_ICON} mirrored label={t("settings.back")} onPress={() => onSection(undefined)} testID="settings-back" />
-            <IconAction ref={menu} icon="menu" label={t("settings.sections.open")} onPress={() => setDrawerOpen(true)} testID="settings-drawer-open" />
-          </View>
-          {content}
-          <ModalDrawer open={drawerOpen} onClose={() => setDrawerOpen(false)} returnFocusTo={menu} label={t("settings.sections")}>
-            <View style={{ padding: spacing.sm }}>
-              <SectionList
-                selected={shown}
-                onSelect={(id) => {
-                  setDrawerOpen(false);
-                  onSection(id);
-                }}
-              />
-            </View>
-          </ModalDrawer>
-        </>
-      ) : (
-        <ScrollView contentContainerStyle={{ padding: spacing.sm }}>{list}</ScrollView>
-      )}
-    </View>
-  );
+  return current;
 }
 
-function SectionList({ selected, onSelect }: { selected: SettingsSectionId | undefined; onSelect(id: SettingsSectionId): void }) {
+/**
+ * Each section card's top from the heights of the cards before it: the cards are the column's
+ * children one after the other, `gap` apart below `padding`. A card that moves without changing size
+ * reports no layout (react-native-web watches sizes), so its top is never read from its own layout.
+ */
+export function topsOf(heights: Partial<Record<SettingsSectionId, number>>, padding: number, gap: number): Partial<Record<SettingsSectionId, number>> {
+  const tops: Partial<Record<SettingsSectionId, number>> = {};
+  let y = padding;
+  for (const id of SETTINGS_SECTIONS) {
+    const h = heights[id];
+    if (h === undefined) break;
+    tops[id] = y;
+    y += h + gap;
+  }
+  return tops;
+}
+
+/** How long after a pick the page keeps its card in view while the sections above it load and grow, in ms. */
+const FOLLOW_MS = 3_000;
+
+export function SettingsPage({ section, onSection, onBack }: SettingsPageProps) {
   const t = useT();
-  return (
-    <View accessibilityRole="tablist" accessibilityLabel={t("settings.sections")} style={{ gap: spacing.xs }}>
-      {SETTINGS_SECTIONS.map((id) => (
-        <SectionItem key={id} id={id} label={t(TITLES[id])} selected={id === selected} onPress={() => onSelect(id)} />
-      ))}
-    </View>
-  );
-}
-
-function SectionItem({ id, label, selected, onPress }: { id: SettingsSectionId; label: string; selected: boolean; onPress(): void }) {
   const theme = useTheme();
-  const ring = useFocusRing(theme.colors.primary);
+  const { wide } = useLayout();
+  const reducedNow = useReducedMotion();
+  // Read when scrolling, so a change of the setting does not scroll again by itself.
+  const reduced = useRef(reducedNow);
+  reduced.current = reducedNow;
+  const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const padding = wide ? spacing.lg : spacing.sm;
+  const heights = useRef<Partial<Record<SettingsSectionId, number>>>({});
+  const tops = () => topsOf(heights.current, padding, spacing.lg);
+  const [current, setCurrent] = useState<SettingsSectionId>(section ?? "account");
+  // The section last asked for (the address's, then each pick) and when: while the sections above it
+  // load, its card moves down, and the page follows it for FOLLOW_MS.
+  const target = useRef<{ id: SettingsSectionId; at: number } | undefined>(undefined);
+  // While the page scrolls to a pick, the index keeps the pick marked.
+  const picking = useRef(0);
+  const bringIntoView = (animated: boolean) => {
+    const goal = target.current;
+    if (!goal || Date.now() - goal.at > FOLLOW_MS) return;
+    const y = tops()[goal.id];
+    if (y === undefined) return;
+    scroll.current?.scrollTo({ y, animated: animated && !reduced.current });
+  };
+  const scrollTo = (id: SettingsSectionId) => {
+    setCurrent(id);
+    target.current = { id, at: Date.now() };
+    picking.current = Date.now();
+    bringIntoView(true);
+  };
+  const scrollToRef = useRef(scrollTo);
+  scrollToRef.current = scrollTo;
+  useEffect(() => {
+    if (section) scrollToRef.current(section);
+  }, [section]);
+  const onLayout = useCallback((id: SettingsSectionId, height: number) => {
+    heights.current[id] = height;
+  }, []);
+  const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    if (Date.now() - picking.current < 1_000) return;
+    const { contentOffset, layoutMeasurement, contentSize } = e.nativeEvent;
+    setCurrent(currentSection(tops(), contentOffset.y, contentOffset.y + layoutMeasurement.height >= contentSize.height - 1));
+  };
+  const pick = (id: SettingsSectionId) => {
+    scrollTo(id);
+    onSection(id);
+  };
+  const entries = SETTINGS_SECTIONS.map((id) => ({ id, label: t(TITLES[id]) }));
+  const index = (
+    <SectionIndex entries={entries} current={current} onSelect={pick} label={t("settings.sections")} horizontal={!wide} testIDPrefix="settings-section-" testID="settings-index" />
+  );
   return (
-    <Pressable
-      testID={`settings-section-${id}`}
-      accessibilityRole="tab"
-      accessibilityLabel={label}
-      accessibilityState={{ selected }}
-      aria-selected={selected}
-      onPress={onPress}
-      onFocus={ring.onFocus}
-      onBlur={ring.onBlur}
-      style={[
-        {
-          minHeight: 48,
-          justifyContent: "center",
-          paddingHorizontal: spacing.md,
-          borderRadius: shape.full,
-          backgroundColor: selected ? theme.colors.secondaryContainer : "transparent",
-        },
-        ring.style,
-      ]}
-    >
-      <Text variant="labelLarge" style={{ color: selected ? theme.colors.onSecondaryContainer : theme.colors.onSurfaceVariant }}>
-        {label}
-      </Text>
-    </Pressable>
+    <View testID="settings-page" style={{ flex: 1, backgroundColor: theme.colors.background }}>
+      <View role="banner" style={{ flexDirection: "row", alignItems: "center", gap: spacing.xs, paddingHorizontal: spacing.xs, minHeight: 64 }}>
+        <IconAction icon={BACK_ICON} mirrored label={t("settings.close")} onPress={onBack} testID="settings-back" />
+        <Text variant="titleLarge" accessibilityRole="header" aria-level={1} numberOfLines={1} style={{ flex: 1 }}>
+          {t("settings.title")}
+        </Text>
+      </View>
+      {wide ? null : index}
+      <Divider />
+      <View style={{ flex: 1, flexDirection: "row", minHeight: 0 }}>
+        {wide ? <View style={{ width: INDEX_WIDTH, flexShrink: 0, padding: spacing.sm }}>{index}</View> : null}
+        <ScrollView
+          ref={scroll}
+          testID="settings-content"
+          style={{ flex: 1 }}
+          onScroll={onScroll}
+          onContentSizeChange={() => bringIntoView(false)}
+          onScrollBeginDrag={() => {
+            target.current = undefined;
+            picking.current = 0;
+          }}
+          scrollEventThrottle={64}
+          contentContainerStyle={{ padding, gap: spacing.lg, width: "100%", maxWidth: COLUMN_MAX + 2 * spacing.lg }}
+        >
+          <SettingsSections sections={SETTINGS_SECTIONS} onLayout={onLayout} />
+        </ScrollView>
+      </View>
+    </View>
   );
 }
 
 /** The content of `sections`, one after the other, over one read of each online daemon's settings. */
-export function SettingsSections({ sections }: { sections: readonly SettingsSectionId[] }) {
+export function SettingsSections({ sections, onLayout }: { sections: readonly SettingsSectionId[]; onLayout?(id: SettingsSectionId, height: number): void }) {
+  const t = useT();
   const snapshot = useSnapshot((s) => s.snapshot);
   const known = snapshot?.daemons ?? [];
   const online = known.filter((d) => d.status === "online");
   return (
     <DaemonSettingsProvider daemons={online.map((d) => d.id)}>
-      <View style={{ gap: spacing.lg }}>
+      <OrchestratorTokensProvider>
         {sections.map((id) => (
-          <View key={id} testID={`settings-body-${id}`} style={{ gap: spacing.lg }}>
+          <SettingsCard key={id} level="section" testID={`settings-body-${id}`} title={t(TITLES[id])} onLayout={(e) => onLayout?.(id, e.nativeEvent.layout.height)}>
             <SectionBody id={id} />
-          </View>
+          </SettingsCard>
         ))}
-      </View>
+      </OrchestratorTokensProvider>
     </DaemonSettingsProvider>
   );
 }
@@ -178,6 +204,8 @@ function SectionBody({ id }: { id: SettingsSectionId }) {
       return <AccountSection />;
     case "appearance":
       return <AppearanceSection />;
+    case "projects":
+      return <OrchestratorProjectsSection />;
     case "daemons":
       return (
         <>
@@ -233,16 +261,10 @@ function AppearanceSection() {
   const setTheme = usePreferences((s) => s.setTheme);
   return (
     <>
-      <View style={{ gap: spacing.sm }}>
-        <Text variant="titleMedium" accessibilityRole="header">
-          {t("locale.picker.label")}
-        </Text>
+      <SettingsCard testID="settings-language" title={t("locale.picker.label")}>
         <LocalePicker />
-      </View>
-      <View style={{ gap: spacing.sm }}>
-        <Text variant="titleMedium" accessibilityRole="header">
-          {t("settings.theme.label")}
-        </Text>
+      </SettingsCard>
+      <SettingsCard testID="settings-theme" title={t("settings.theme.label")}>
         <ChoiceGroup
           testID="theme-choice"
           label={t("settings.theme.label")}
@@ -251,7 +273,7 @@ function AppearanceSection() {
           onChange={setTheme}
           optionTestIDPrefix="theme-"
         />
-      </View>
+      </SettingsCard>
     </>
   );
 }

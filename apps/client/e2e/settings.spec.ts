@@ -26,7 +26,7 @@ test("Settings has its own address, its sections, and Back returns to where the 
   const before = page.url();
   await page.getByTestId("settings-open").click();
   await expect(page).toHaveURL(/\/settings/);
-  for (const id of ["account", "appearance", "daemons", "integrations", "tokens"]) await expect(page.getByTestId(`settings-section-${id}`)).toBeVisible();
+  for (const id of ["account", "appearance", "projects", "daemons", "integrations", "tokens"]) await expect(page.getByTestId(`settings-section-${id}`)).toBeVisible();
   await page.getByTestId("settings-section-daemons").click();
   await expect(page).toHaveURL(/section=daemons/);
   await page.goBack();
@@ -38,7 +38,7 @@ test("a section's address opens it after sign-in", async ({ page }) => {
   await page.goto("/settings?section=tokens");
   await page.getByRole("button", { name: /GitHub/ }).click();
   await expect(page.getByTestId("settings-body-tokens")).toBeVisible();
-  await expect(page.getByTestId("settings-section-tokens")).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByTestId("settings-section-tokens")).toHaveAttribute("aria-current", "location");
 });
 
 test("Polski and Dark apply at once and survive a reload", async ({ page }) => {
@@ -85,32 +85,3 @@ test("a daemon's last-seen time is relative, with the full date and time on hove
   await expect(page.getByTestId("tooltip")).toBeVisible();
 });
 
-test("below 600 px the sections are a level of their own", async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 800 });
-  await signIn(page);
-  await page.getByTestId("settings-open").click();
-  await expect(page.getByTestId("settings-section-account")).toBeVisible();
-  await expect(page.getByTestId("settings-content")).toHaveCount(0);
-  await page.getByTestId("settings-section-appearance").click();
-  await expect(page.getByTestId("settings-section-account")).toHaveCount(0);
-  await expect(page.getByTestId("theme-choice")).toBeVisible();
-  await page.getByTestId("settings-back").click();
-  await expect(page.getByTestId("settings-section-account")).toBeVisible();
-});
-
-test("after the browser's Back to the list, a wide pick then the narrow Back stays in Settings", async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 800 });
-  await signIn(page);
-  await page.getByTestId("settings-open").click();
-  await page.getByTestId("settings-section-appearance").click();
-  await expect(page).toHaveURL(/section=appearance/);
-  await page.goBack();
-  await expect(page.getByTestId("settings-section-account")).toBeVisible();
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await page.getByTestId("settings-section-daemons").click();
-  await expect(page).toHaveURL(/section=daemons/);
-  await page.setViewportSize({ width: 390, height: 800 });
-  await page.getByTestId("settings-back").click();
-  await expect(page).toHaveURL(/\/settings$/);
-  await expect(page.getByTestId("settings-section-account")).toBeVisible();
-});

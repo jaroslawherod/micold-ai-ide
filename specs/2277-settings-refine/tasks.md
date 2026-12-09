@@ -57,15 +57,15 @@ description: "Task list for Refine Settings (#2277)"
 
 **Independent test**: open Settings: no sidebar, titled cards, working Back, section index; open a project card and find each existing setting in its group.
 
-- [ ] T021 [P] [US2] Test (red) Playwright `apps/client/e2e/settings-layout.spec.ts` (three browsers): no app sidebar, Back control and browser Back return to the previous view, each section a named region with visible boundary, sticky section index that marks the current section, Git author group reachable in one action (SC-004), no horizontal scroll at 360 and 1920 px (SC-005), Tab order follows the visual order of sections and controls (FR-011).
-- [ ] T022 [P] [US2] Test (red) jest `apps/client/tests/settings/settingsCard.test.tsx` and `sectionIndex.test.tsx`: props, `accessibilityRole="region"` and label, current-section mark, narrow stacking.
-- [ ] T023 [P] [US3] Test (red) jest `apps/client/tests/settings/projectCard.test.tsx` and Playwright `apps/client/e2e/settings-project-card.spec.ts`: every existing group present, values unchanged (FR-015), one group failing keeps other groups' edits (FR-014), each group saves alone.
-- [ ] T024 [P] [US2] Test (red) i18n: `tests/i18n/catalog.test.ts`, `pseudo.test.ts` and a pseudo-locale Playwright case cover the new strings (SC-008); contrast via the theme-token test (FR-011).
-- [ ] T025 [US2] `apps/client/src/components/SettingsCard.tsx` (Paper `Card`; `title`, `description`, `children`, `testID`, optional `collapsible`) and `SectionIndex.tsx` (sticky, current-section mark).
-- [ ] T026 [US2] `apps/client/app/(app)/settings.tsx`: full-window route without `AppShell`, back control with `router.back()` and `/` fallback; `SettingsPage.tsx` one scrolling page of cards, index, narrow stacking.
-- [ ] T027 [US3] `apps/client/src/features/settings/ProjectCard.tsx`: titled groups (repository and branch, token, Git author, Jira, allowlist, placements), each its own `useRequest` and save; wire into `OrchestratorProjects.tsx`.
-- [ ] T028 [US2] Strings in `en.json` and `pl.json`; user guide `docs/user-guide/web-client.md` (full-screen Settings, cards, index, per-project card).
-- [ ] T029 [US2] Visual pass of quickstart section B (light and dark, 360 and 1440 px); confirm T021 to T024 pass.
+- [x] T021 [P] [US2] Test (red) Playwright `apps/client/e2e/settings-layout.spec.ts` (three browsers): no app sidebar, Back control and browser Back return to the previous view, each section a named region with visible boundary, sticky section index that marks the current section, Git author group reachable in one action (SC-004), no horizontal scroll at 360 and 1920 px (SC-005), Tab order follows the visual order of sections and controls (FR-011).
+- [x] T022 [P] [US2] Test (red) jest `apps/client/tests/settings/settingsCard.test.tsx` and `sectionIndex.test.tsx`: props, `accessibilityRole="region"` and label, current-section mark, narrow stacking.
+- [x] T023 [P] [US3] Test (red) jest `apps/client/tests/settings/projectCard.test.tsx` and Playwright `apps/client/e2e/settings-project-card.spec.ts`: every existing group present, values unchanged (FR-015), one group failing keeps other groups' edits (FR-014), each group saves alone.
+- [x] T024 [P] [US2] Test (red) i18n: `tests/i18n/catalog.test.ts`, `pseudo.test.ts` and a pseudo-locale Playwright case cover the new strings (SC-008); contrast via the theme-token test (FR-011).
+- [x] T025 [US2] `apps/client/src/components/SettingsCard.tsx` (Paper `Card`; `title`, `description`, `children`, `testID`, optional `collapsible`) and `SectionIndex.tsx` (sticky, current-section mark).
+- [x] T026 [US2] `apps/client/app/(app)/settings.tsx`: full-window route without `AppShell`, back control with `router.back()` and `/` fallback; `SettingsPage.tsx` one scrolling page of cards, index, narrow stacking.
+- [x] T027 [US3] `apps/client/src/features/settings/ProjectCard.tsx`: titled groups (repository and branch, token, Git author, Jira, allowlist, placements), each its own `useRequest` and save; wire into `OrchestratorProjects.tsx`.
+- [x] T028 [US2] Strings in `en.json` and `pl.json`; user guide `docs/user-guide/web-client.md` (full-screen Settings, cards, index, per-project card).
+- [x] T029 [US2] Visual pass of quickstart section B (light and dark, 360 and 1440 px); confirm T021 to T024 pass.
 
 ## Phase 4: User Story 4 - default prompt per project (milestone M3)
 

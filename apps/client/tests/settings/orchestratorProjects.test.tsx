@@ -25,24 +25,25 @@ describe("orchestrator project registry (#2126 M4)", () => {
   it("maps a project to a token, changes it and clears it", async () => {
     const mock = await openSettings();
     const update = jest.spyOn(mock.api.orchestrator, "updateProject");
-    const row = () => screen.getByTestId(`orchestrator-project-${APP}`);
-    expect(row()).toHaveTextContent(/app · No token/);
+    const row = () => screen.getByTestId(`project-token-status-${APP}`);
+    expect(row()).toHaveTextContent(/No token/);
     await press(screen.getByRole("button", { name: "Use token a for app" }));
     expect(update).toHaveBeenLastCalledWith(APP, { token: expect.stringMatching(/.+/) });
-    expect(row()).toHaveTextContent(/app · Token: a/);
+    expect(row()).toHaveTextContent(/Token: a/);
     expect(screen.getByTestId("orchestrator-token-a")).toHaveTextContent(/Used by: remote:github\.com\/acme-org\/app/);
     await press(screen.getByRole("button", { name: "Use token b for app" }));
     expect(row()).toHaveTextContent(/Token: b/);
     await press(screen.getByRole("button", { name: "No token for app" }));
     expect(update).toHaveBeenLastCalledWith(APP, { token: null });
-    expect(row()).toHaveTextContent(/app · No token/);
+    expect(row()).toHaveTextContent(/No token/);
   });
 
   it("adds a project by its identity", async () => {
     await openSettings();
     await type("Project identity", "remote:github.com/acme-org/tool");
     await press(screen.getByRole("button", { name: "Add project" }));
-    expect(screen.getByTestId("orchestrator-project-remote:github.com/acme-org/tool")).toHaveTextContent(/tool · No token/);
+    expect(screen.getByTestId("orchestrator-project-remote:github.com/acme-org/tool")).toHaveTextContent(/tool/);
+    expect(screen.getByTestId("project-token-status-remote:github.com/acme-org/tool")).toHaveTextContent(/No token/);
     expect(screen.getByLabelText("Project identity").props.value).toBe("");
   });
 
@@ -60,7 +61,7 @@ describe("orchestrator project registry (#2126 M4)", () => {
   it("speaks Polish", async () => {
     localeStore.getState().setLocale("pl");
     await openSettings();
-    expect(screen.getByTestId(`orchestrator-project-${APP}`)).toHaveTextContent(/app · Brak tokenu/);
+    expect(screen.getByTestId(`project-token-status-${APP}`)).toHaveTextContent(/Brak tokenu/);
     expect(screen.getByRole("button", { name: "Użyj tokenu a dla app" })).toBeTruthy();
   });
 });

@@ -1,7 +1,8 @@
 // #2126 M8 T062, T064 (US8, FR-023, FR-026, FR-004): a project's configuration in Settings: its
 // repository URL, default branch and Jira settings are shown as the registry stores them, edited
-// and saved in one patch that leaves the git author (its own editor, #2261) as it is; a refused save (settings the daemon would not store, or a
+// and saved in a patch that leaves the git author (its own editor, #2261) as it is; a refused save (settings the daemon would not store, or a
 // user without settings-write) changes nothing and says why. Every string in en and pl.
+// #2277 M2 (FR-013, FR-014): repository and branch, and Jira, are groups of their own, each saved alone.
 import { act, fireEvent, screen } from "@testing-library/react-native";
 import { ApiError } from "@micold/protocol";
 import { createMockApi } from "@micold/protocol/mock";
@@ -35,33 +36,39 @@ describe("project configuration (#2126 M8)", () => {
     expect(value("Jira link base URL of app")).toBe("https://jira.acme.test");
   });
 
-  it("saves an edit of the branch and Jira in one patch, leaving the git author", async () => {
+  it("saves the repository group and the Jira group each in its own patch, leaving the git author", async () => {
     const mock = createMockApi();
     await openSettings(mock);
     const update = jest.spyOn(mock.api.orchestrator, "updateProject");
-    const save = () => screen.getByRole("button", { name: "Save configuration of app" });
-    expect(save()).toBeDisabled();
+    const saveRepo = () => screen.getByRole("button", { name: "Save repository of app" });
+    const saveJira = () => screen.getByRole("button", { name: "Save Jira settings of app" });
+    expect(saveRepo()).toBeDisabled();
+    expect(saveJira()).toBeDisabled();
     await type("Default branch of app", " develop ");
     await type("Jira site of app", "https://acme.atlassian.net/");
     await type("Jira project key of app", "APP");
     await type("Jira account email for app", "ada@example.org");
-    await press(save());
+    await press(saveRepo());
+    expect(update).toHaveBeenLastCalledWith(APP, { repositoryUrl: "", defaultBranch: "develop" });
+    // The Jira group's unsaved edits survive the repository group's save.
+    expect(value("Jira site of app")).toBe("https://acme.atlassian.net/");
+    await press(saveJira());
     expect(update).toHaveBeenLastCalledWith(APP, {
-      repositoryUrl: "",
-      defaultBranch: "develop",
       jira: { connection: { site: "https://acme.atlassian.net/", projectKey: "APP", email: "ada@example.org" }, baseUrl: null },
     });
     const [stored] = await mock.api.orchestrator.listProjectRegistry();
+    expect(stored?.defaultBranch).toBe("develop");
     expect(stored?.jira).toEqual({ connection: { site: "https://acme.atlassian.net", projectKey: "APP", email: "ada@example.org" }, baseUrl: null });
     expect(value("Jira site of app")).toBe("https://acme.atlassian.net");
-    expect(save()).toBeDisabled();
+    expect(saveRepo()).toBeDisabled();
+    expect(saveJira()).toBeDisabled();
   });
 
   it("says why a save is refused and keeps the stored values", async () => {
     const mock = createMockApi();
     await openSettings(mock);
     await type("Jira link base URL of app", "http://jira.acme.test");
-    await press(screen.getByRole("button", { name: "Save configuration of app" }));
+    await press(screen.getByRole("button", { name: "Save Jira settings of app" }));
     expect(screen.getByRole("alert")).toBeTruthy();
     const [stored] = await mock.api.orchestrator.listProjectRegistry();
     expect(stored?.jira).toBeNull();
@@ -72,7 +79,7 @@ describe("project configuration (#2126 M8)", () => {
     jest.spyOn(mock.api.orchestrator, "updateProject").mockRejectedValue(new ApiError("forbidden"));
     await openSettings(mock);
     await type("Default branch of app", "develop");
-    await press(screen.getByRole("button", { name: "Save configuration of app" }));
+    await press(screen.getByRole("button", { name: "Save repository of app" }));
     expect(screen.getByRole("alert")).toBeTruthy();
     expect(value("Default branch of app")).toBe("develop");
   });
@@ -82,7 +89,7 @@ describe("project configuration (#2126 M8)", () => {
     await openSettings(mock);
     const update = jest.spyOn(mock.api.orchestrator, "updateProject");
     await type("Default branch of app", "develop");
-    await press(screen.getByRole("button", { name: "Save configuration of app" }));
+    await press(screen.getByRole("button", { name: "Save repository of app" }));
     expect(update).toHaveBeenCalledTimes(1);
     expect(update.mock.calls[0]?.[1]).not.toHaveProperty("jira");
     const [stored] = await mock.api.orchestrator.listProjectRegistry();
@@ -101,6 +108,6 @@ describe("project configuration (#2126 M8)", () => {
     localeStore.getState().setLocale("pl");
     await openSettings(createMockApi());
     expect(screen.getByLabelText("Witryna Jira app")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Zapisz konfigurację app" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Zapisz repozytorium projektu app" })).toBeTruthy();
   });
 });

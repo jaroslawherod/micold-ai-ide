@@ -1,13 +1,14 @@
 // 2174 T064 (US4 scenario 1, FR-013, research R6): the Settings page lists the sections Account,
 // Appearance, Daemons, Integrations and Tokens; everything the settings dialog offered has one home in
 // them, each daemon's settings read once; Appearance holds the language and the theme; Account the
-// identity and Sign out.
+// identity and Sign out. #2277 M2 (FR-008-FR-010, research R8): one page of section cards, Projects
+// among them, an index marking the current one, and a back control.
 import React from "react";
 import { AccessibilityInfo } from "react-native";
 import { act, fireEvent, screen, within } from "@testing-library/react-native";
 import { createMockApi } from "@micold/protocol/mock";
 import { daemonId } from "@micold/protocol";
-import { SETTINGS_SECTIONS, SettingsPage, sectionOf, type SettingsSectionId } from "../../src/features/settings/SettingsPage";
+import { SETTINGS_SECTIONS, SettingsPage, currentSection, sectionOf, topsOf, type SettingsSectionId } from "../../src/features/settings/SettingsPage";
 import { SnapshotProvider } from "../../src/features/sidebar/SnapshotProvider";
 import { localeStore } from "../../src/i18n/localeStore";
 import { preferences } from "../../src/platform/preferences";
@@ -22,19 +23,16 @@ const SWITCH_NAMES = {
   integrations: ["Pull request status", "GitHub issues", "Jira"],
 } as const;
 
-async function open(section: SettingsSectionId | undefined, mock = createMockApi(), onSection = jest.fn()) {
-  const ui = (s: SettingsSectionId | undefined) => (
+async function open(section: SettingsSectionId | undefined, mock = createMockApi(), onSection = jest.fn(), onBack = jest.fn()) {
+  const { view } = renderWithApi(
     <SnapshotProvider>
-      <SettingsPage section={s} onSection={onSection} />
-    </SnapshotProvider>
+      <SettingsPage section={section} onSection={onSection} onBack={onBack} />
+    </SnapshotProvider>,
+    mock,
   );
-  const { view, rerender } = renderWithApi(ui(section), mock);
   await view;
   await act(async () => {});
-  return { mock, onSection, show: async (s: SettingsSectionId) => {
-    await act(async () => rerender(ui(s)));
-    await act(async () => {});
-  } };
+  return { mock, onSection, onBack };
 }
 
 /** The online daemons of the mock's snapshot. */
@@ -43,7 +41,8 @@ async function onlineDaemons(mock: ReturnType<typeof createMockApi>) {
 }
 
 const PROMPT_LABEL = require("../../src/i18n/en.json")["settings.template.label"] as string;
-const content = () => within(screen.getByTestId("settings-content"));
+/** One section's card. */
+const body = (id: SettingsSectionId) => within(screen.getByTestId(`settings-body-${id}`));
 
 describe("Settings page", () => {
   beforeEach(() => {
@@ -58,33 +57,58 @@ describe("Settings page", () => {
     expect(sectionOf("nope")).toBe("account");
   });
 
-  it("lists the five sections in order and marks the shown one", async () => {
+  it("indexes the six sections in order, shows each as a titled card and marks the address's", async () => {
     await open("appearance");
     expect(screen.getByTestId("settings-page")).toBeOnTheScreen();
-    expect(SETTINGS_SECTIONS).toEqual(["account", "appearance", "daemons", "integrations", "tokens"]);
+    expect(SETTINGS_SECTIONS).toEqual(["account", "appearance", "projects", "daemons", "integrations", "tokens"]);
     const names = SETTINGS_SECTIONS.map((id) => screen.getByTestId(`settings-section-${id}`).props.accessibilityLabel);
-    expect(names).toEqual(["Account", "Appearance", "Daemons", "Integrations", "Tokens"]);
-    expect(screen.getByTestId("settings-section-appearance")).toBeSelected();
-    expect(screen.getByTestId("settings-section-account")).not.toBeSelected();
+    expect(names).toEqual(["Account", "Appearance", "Projects", "Daemons", "Integrations", "Tokens"]);
+    for (const [i, id] of SETTINGS_SECTIONS.entries()) expect(body(id).getByRole("header", { name: names[i] })).toBeOnTheScreen();
+    expect(screen.getByTestId("settings-section-appearance").props["aria-current"]).toBe("location");
+    expect(screen.getByTestId("settings-section-account").props["aria-current"]).toBeUndefined();
   });
 
-  it("asks for another section when one is picked", async () => {
+  it("marks the section picked in the index and asks for it in the address", async () => {
     const { onSection } = await open("account");
     await act(async () => fireEvent.press(screen.getByTestId("settings-section-tokens")));
     expect(onSection).toHaveBeenCalledWith("tokens");
+    expect(screen.getByTestId("settings-section-tokens").props["aria-current"]).toBe("location");
+  });
+
+  it("marks the section whose card is at the top of the view", () => {
+    const tops = { account: 0, appearance: 300, projects: 700, daemons: 1500 };
+    expect(currentSection(tops, 0)).toBe("account");
+    expect(currentSection(tops, 290)).toBe("appearance");
+    expect(currentSection(tops, 1000)).toBe("projects");
+    expect(currentSection(tops, 9999)).toBe("daemons");
+  });
+
+  it("marks the last section when the column is scrolled to its end", () => {
+    expect(currentSection({ account: 0, appearance: 300, tokens: 3300 }, 3000, true)).toBe("tokens");
+  });
+
+  it("works out each card's top from the heights of the cards above it", () => {
+    expect(topsOf({ account: 100, appearance: 200, projects: 50 }, 16, 24)).toEqual({ account: 16, appearance: 140, projects: 364 });
+    // A card not laid out yet leaves the ones after it unknown.
+    expect(topsOf({ account: 100, projects: 50 }, 16, 24)).toEqual({ account: 16 });
+  });
+
+  it("goes back with its back control", async () => {
+    const { onBack } = await open(undefined);
+    await act(async () => fireEvent.press(screen.getByTestId("settings-back")));
+    expect(onBack).toHaveBeenCalledTimes(1);
   });
 
   it("gives every daemon switch one home and reads each daemon's settings once", async () => {
     const mock = createMockApi();
     const read = jest.spyOn(mock.api.orchestrator, "getSettings");
-    const { show } = await open("daemons", mock);
+    await open("daemons", mock);
     const online = await onlineDaemons(mock);
     const seen: Record<string, string[]> = {};
     for (const section of SETTINGS_SECTIONS) {
-      await show(section);
       // Only the daemon switches (SWITCHES): a section's own fields may hold other switches.
       const all: string[] = [...SWITCH_NAMES.daemons, ...SWITCH_NAMES.integrations];
-      seen[section] = content()
+      seen[section] = body(section)
         .queryAllByRole("switch")
         .map((s) => s.props.accessibilityLabel as string)
         .filter((name) => all.includes(name));
@@ -95,18 +119,19 @@ describe("Settings page", () => {
     expect(seen.account).toEqual([]);
     expect(seen.appearance).toEqual([]);
     expect(seen.tokens).toEqual([]);
+    expect(seen.projects).toEqual([]);
     expect(read.mock.calls.map(([id]) => id).sort()).toEqual(online.map((d) => d.id).sort());
   });
 
   it("puts the connections, provider, prompt template, environment include and startup script under Daemons", async () => {
     await open("daemons");
-    expect(content().getByTestId("daemon-row-d1")).toBeOnTheScreen();
-    expect(content().getAllByText(/unless you choose another/).length).toBeGreaterThan(0);
-    expect(content().getAllByLabelText(PROMPT_LABEL).length).toBeGreaterThan(0);
-    expect(content().getAllByText("Environment include").length).toBeGreaterThan(0);
-    expect(content().getAllByText("Start script").length).toBeGreaterThan(0);
-    expect(content().queryByText("Branch type from issue label")).toBeNull();
-    expect(content().queryByTestId("settings-orchestrator-tokens")).toBeNull();
+    expect(body("daemons").getByTestId("daemon-row-d1")).toBeOnTheScreen();
+    expect(body("daemons").getAllByText(/unless you choose another/).length).toBeGreaterThan(0);
+    expect(body("daemons").getAllByLabelText(PROMPT_LABEL).length).toBeGreaterThan(0);
+    expect(body("daemons").getAllByText("Environment include").length).toBeGreaterThan(0);
+    expect(body("daemons").getAllByText("Start script").length).toBeGreaterThan(0);
+    expect(body("daemons").queryByText("Branch type from issue label")).toBeNull();
+    expect(body("daemons").queryByTestId("settings-orchestrator-tokens")).toBeNull();
   });
 
   it("puts the label mapping, the Jira tokens and the PR-off hint under Integrations", async () => {
@@ -117,20 +142,20 @@ describe("Settings page", () => {
     expect(d1.getByText("Branch type from issue label")).toBeOnTheScreen();
     expect(d1.getByText("Jira tokens")).toBeOnTheScreen();
     expect(d1.getByTestId("settings-pr-off")).toBeOnTheScreen();
-    expect(content().queryByText("Start script")).toBeNull();
+    expect(body("integrations").queryByText("Start script")).toBeNull();
   });
 
   it("puts the orchestrator's and each daemon's GitHub tokens under Tokens", async () => {
     const mock = createMockApi();
     await open("tokens", mock);
-    expect(content().getByTestId("settings-orchestrator-tokens")).toBeOnTheScreen();
-    for (const d of await onlineDaemons(mock)) expect(within(content().getByTestId(`settings-tokens-${d.id}`)).getAllByText("GitHub token").length).toBeGreaterThan(0);
+    expect(body("tokens").getByTestId("settings-orchestrator-tokens")).toBeOnTheScreen();
+    for (const d of await onlineDaemons(mock)) expect(within(body("tokens").getByTestId(`settings-tokens-${d.id}`)).getAllByText("GitHub token").length).toBeGreaterThan(0);
   });
 
   it("holds the language and the theme under Appearance", async () => {
     await open("appearance");
-    expect(content().getByRole("radiogroup", { name: "Language" })).toBeOnTheScreen();
-    const theme = content().getByTestId("theme-choice");
+    expect(body("appearance").getByRole("radiogroup", { name: "Language" })).toBeOnTheScreen();
+    const theme = body("appearance").getByTestId("theme-choice");
     for (const name of ["System", "Light", "Dark"]) expect(within(theme).getByRole("radio", { name })).toBeOnTheScreen();
     expect(within(theme).getByRole("radio", { name: "System" })).toBeChecked();
     await act(async () => fireEvent.press(within(theme).getByRole("radio", { name: "Dark" })));
@@ -143,8 +168,8 @@ describe("Settings page", () => {
     await mock.api.auth.signIn("github");
     const signOut = jest.spyOn(mock.api.auth, "signOut");
     await open("account", mock);
-    expect(content().getByTestId("settings-identity")).toHaveTextContent(`Signed in as ${mock.api.auth.currentSession()!.identity.name}`);
-    await act(async () => fireEvent.press(content().getByRole("button", { name: "Sign out" })));
+    expect(body("account").getByTestId("settings-identity")).toHaveTextContent(`Signed in as ${mock.api.auth.currentSession()!.identity.name}`);
+    await act(async () => fireEvent.press(body("account").getByRole("button", { name: "Sign out" })));
     expect(signOut).toHaveBeenCalledTimes(1);
     expect(routerCalls.replace).toHaveBeenCalledWith("/sign-in");
   });
@@ -153,6 +178,6 @@ describe("Settings page", () => {
     localeStore.getState().setLocale("pl");
     await open("appearance");
     expect(screen.getByTestId("settings-section-appearance").props.accessibilityLabel).toBe("Wygląd");
-    expect(within(content().getByTestId("theme-choice")).getByRole("radio", { name: "Ciemny" })).toBeOnTheScreen();
+    expect(within(body("appearance").getByTestId("theme-choice")).getByRole("radio", { name: "Ciemny" })).toBeOnTheScreen();
   });
 });

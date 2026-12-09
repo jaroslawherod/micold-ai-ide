@@ -1,9 +1,16 @@
-import { TYPE, parse, type MessageFormatElement } from "@formatjs/icu-messageformat-parser";
+import {
+  TYPE,
+  parse,
+  type MessageFormatElement,
+} from "@formatjs/icu-messageformat-parser";
 import en from "../../src/i18n/en.json";
 import pl from "../../src/i18n/pl.json";
 import { errorMessageId } from "../../src/features/session/errors";
 
-function argumentNames(elements: MessageFormatElement[], into = new Set<string>()): Set<string> {
+function argumentNames(
+  elements: MessageFormatElement[],
+  into = new Set<string>(),
+): Set<string> {
   for (const el of elements) {
     if (el.type === TYPE.literal || el.type === TYPE.pound) continue;
     if (el.type === TYPE.tag) {
@@ -12,7 +19,8 @@ function argumentNames(elements: MessageFormatElement[], into = new Set<string>(
     }
     into.add(el.value);
     if (el.type === TYPE.plural || el.type === TYPE.select) {
-      for (const option of Object.values(el.options)) argumentNames(option.value, into);
+      for (const option of Object.values(el.options))
+        argumentNames(option.value, into);
     }
   }
   return into;
@@ -43,16 +51,58 @@ describe("message catalogs", () => {
     const ids = Object.keys(en).filter(
       (id) =>
         id.startsWith("settings.orchestratorTokens.") ||
-        ["common.remove", "error.forbidden", "error.duplicateName", "error.invalidName", "error.invalidOwner", "error.invalidToken"].includes(id),
+        [
+          "common.remove",
+          "error.forbidden",
+          "error.duplicateName",
+          "error.invalidName",
+          "error.invalidOwner",
+          "error.invalidToken",
+        ].includes(id),
     );
     expect(ids.length).toBeGreaterThanOrEqual(26);
     expect(ids.filter((id) => !(id in pl))).toEqual([]);
   });
 
   it("have every key of the provider sign-in screen in English and Polish (#1733 M3, FR-022)", () => {
-    const ids = ["uninvited", "rateLimited", "expired", "removed", "redirecting", "completing", "invalidInvite", "localNoLink", "localLinkUsed"].map((k) => `signin.${k}`);
+    const ids = [
+      "uninvited",
+      "rateLimited",
+      "expired",
+      "removed",
+      "redirecting",
+      "completing",
+      "invalidInvite",
+      "localNoLink",
+      "localLinkUsed",
+    ].map((k) => `signin.${k}`);
     expect(ids.filter((id) => !(id in en))).toEqual([]);
     expect(ids.filter((id) => !(id in pl))).toEqual([]);
+  });
+
+  it("have every key of the full-screen Settings cards in English and Polish (#2277, SC-008)", () => {
+    const ids = [
+      "settings.close",
+      "settings.card.expand",
+      "settings.card.inSection",
+      "settings.card.collapse",
+      "settings.daemons.connections",
+      "settings.project.sectionHint",
+      "settings.project.repository.title",
+      "settings.project.repository.save",
+      "settings.project.jira.save",
+      "settings.project.token.title",
+      "settings.project.placements.title",
+      "settings.project.placements.hint",
+      "settings.project.add.title",
+    ];
+    expect(ids.filter((id) => !(id in en))).toEqual([]);
+    expect(ids.filter((id) => !(id in pl))).toEqual([]);
+    expect(
+      ["settings.sections.open", "settings.back"].filter(
+        (id) => id in en || id in pl,
+      ),
+    ).toEqual([]);
   });
 
   it("have every Polish id in English", () => {
@@ -71,15 +121,23 @@ describe("message catalogs", () => {
   });
 
   it("give Polish plurals one, few, many and other", () => {
-    const plurals = Object.entries(pl).filter(([, m]) => pluralCategories(m).length > 0);
+    const plurals = Object.entries(pl).filter(
+      ([, m]) => pluralCategories(m).length > 0,
+    );
     expect(plurals.length).toBeGreaterThan(0);
     for (const [, message] of plurals) {
-      expect(pluralCategories(message).sort()).toEqual(["few", "many", "one", "other"]);
+      expect(pluralCategories(message).sort()).toEqual([
+        "few",
+        "many",
+        "one",
+        "other",
+      ]);
     }
   });
 
   it("use area.id keys", () => {
-    for (const id of Object.keys(en)) expect(id).toMatch(/^[a-z]+(\.[a-zA-Z]+)+$/);
+    for (const id of Object.keys(en))
+      expect(id).toMatch(/^[a-z]+(\.[a-zA-Z]+)+$/);
   });
 
   // FR-015, SC-007: the strings #1732's web client added, each in both languages.
@@ -109,12 +167,26 @@ describe("message catalogs", () => {
     for (const id of NEW_KEYS) {
       expect((en as Record<string, string>)[id]).toBeTruthy();
       expect((pl as Record<string, string>)[id]).toBeTruthy();
-      expect((pl as Record<string, string>)[id]).not.toBe((en as Record<string, string>)[id]);
+      expect((pl as Record<string, string>)[id]).not.toBe(
+        (en as Record<string, string>)[id],
+      );
     }
   });
 
   it("have an error line for every error code, in both languages", () => {
-    for (const code of ["malformed", "unknown_type", "terminal_not_supported", "not_found", "daemon_unreachable", "timeout", "internal", "project_busy", "refused", "unavailable", "unauthenticated"] as const) {
+    for (const code of [
+      "malformed",
+      "unknown_type",
+      "terminal_not_supported",
+      "not_found",
+      "daemon_unreachable",
+      "timeout",
+      "internal",
+      "project_busy",
+      "refused",
+      "unavailable",
+      "unauthenticated",
+    ] as const) {
       const id = errorMessageId(code);
       expect((en as Record<string, string>)[id]).toBeTruthy();
       expect((pl as Record<string, string>)[id]).toBeTruthy();
@@ -123,25 +195,41 @@ describe("message catalogs", () => {
 
   // #2175 M16: the upstream credential refusals read in both languages and differ between them.
   it("have an error line for every upstream credential refusal, in both languages", () => {
-    for (const code of ["upstream_name_taken", "invalid_upstream_name", "invalid_upstream_url", "invalid_upstream_auth", "invalid_upstream_value", "upstream_unsupported"] as const) {
+    for (const code of [
+      "upstream_name_taken",
+      "invalid_upstream_name",
+      "invalid_upstream_url",
+      "invalid_upstream_auth",
+      "invalid_upstream_value",
+      "upstream_unsupported",
+    ] as const) {
       const id = errorMessageId(code);
       expect((en as Record<string, string>)[id]).toBeTruthy();
       expect((pl as Record<string, string>)[id]).toBeTruthy();
-      expect((pl as Record<string, string>)[id]).not.toBe((en as Record<string, string>)[id]);
+      expect((pl as Record<string, string>)[id]).not.toBe(
+        (en as Record<string, string>)[id],
+      );
     }
   });
 
   // #2168: a settings string has one id. Two ids that read the same in both languages are one value
   // kept twice, unless one is a section's title and the other a control named after it.
   it("hold each settings string once", () => {
-    const meant = [["settings.open", "settings.title"], ["settings.githubTokens.field", "settings.githubTokens.title"]].map((pair) => pair.join(" "));
+    const meant = [
+      ["settings.open", "settings.title"],
+      ["settings.githubTokens.field", "settings.githubTokens.title"],
+    ].map((pair) => pair.join(" "));
     const seen = new Map<string, string>();
     const repeated: string[] = [];
     for (const [id, message] of Object.entries(en as Record<string, string>)) {
       const value = `${message}\u0000${(pl as Record<string, string>)[id]}`;
       const first = seen.get(value);
       if (first === undefined) seen.set(value, id);
-      else if ((first.startsWith("settings.") || id.startsWith("settings.")) && !meant.includes([first, id].sort().join(" "))) repeated.push(`${first} = ${id}`);
+      else if (
+        (first.startsWith("settings.") || id.startsWith("settings.")) &&
+        !meant.includes([first, id].sort().join(" "))
+      )
+        repeated.push(`${first} = ${id}`);
     }
     expect(repeated).toEqual([]);
   });

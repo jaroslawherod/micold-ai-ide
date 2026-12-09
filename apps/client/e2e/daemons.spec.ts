@@ -27,6 +27,6 @@ test("the daemons are in Polish after the locale changes", async ({ page }) => {
   await startInLocale(page, "pl");
   await signIn(page);
   await openSettings(page, "daemons");
-  await expect(page.getByTestId("settings-daemons")).toContainText("Demony");
+  await expect(page.getByTestId("settings-body-daemons")).toContainText("Demony");
   await expect(page.getByTestId("daemon-row-d1").getByRole("button", { name: "Połącz ponownie" })).toBeVisible();
 });
