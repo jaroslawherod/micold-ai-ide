@@ -172,7 +172,26 @@ impl FailureCause {
                 format!("the orchestrator link could not be opened: {refusal}")
             }
             FailureCause::Ssh(failure) => failure.reason(ctx),
-            _ => String::new(),
+            FailureCause::HostKeyNotConfirmed => {
+                "the host key is not confirmed yet; scan it and confirm the fingerprint first".into()
+            }
+            FailureCause::LinkRefused(LinkRefusedReason::VersionMismatch { found, supported }) => {
+                format!(
+                    "the daemon linked but runs version {found}; this orchestrator supports {}",
+                    supported.join(", ")
+                )
+            }
+            FailureCause::LinkTimeout => "the daemon started but did not link to the orchestrator in time".into(),
+            FailureCause::NameClash => "an object of that name exists that was not created by this orchestrator; it was left alone".into(),
+            FailureCause::PlatformUnsupported { os, arch } => {
+                format!("this app has no daemon build for {os}-{arch}")
+            }
+            FailureCause::CloneFailed => "the project repository could not be cloned".into(),
+            FailureCause::RbacDenied { verb, resource } => {
+                format!("the cluster refused to {verb} {resource} for the orchestrator's service account")
+            }
+            FailureCause::QuotaExceeded => "the cluster's quota refused the request".into(),
+            FailureCause::StorageClassMissing => "the storage class does not exist in the cluster".into(),
         }
     }
 
@@ -183,6 +202,10 @@ impl FailureCause {
             FailureCause::Cancelled
                 | FailureCause::TimedOut { .. }
                 | FailureCause::NoMatchingBuild { .. }
+                | FailureCause::PlatformUnsupported { .. }
+                | FailureCause::HostKeyNotConfirmed
+                | FailureCause::LinkTimeout
+                | FailureCause::LinkRefused(_)
         )
     }
 }

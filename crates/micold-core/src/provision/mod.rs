@@ -452,10 +452,22 @@ async fn deliver_config(
     cancel: &CancelToken,
     probe: &Probe,
 ) -> Result<(), ProvisionFailure> {
-    let Some(delivery) = &target.config else {
-        return Ok(());
-    };
-    let Some(config) = with_remote_home(&delivery.config, &probe.dir) else {
+    match &target.config {
+        Some(delivery) => deliver_files(host, target, opts, cancel, delivery, &probe.dir).await,
+        None => Ok(()),
+    }
+}
+
+/// [`deliver_config`]'s upload of `delivery`, the remote home read from `probe_dir`.
+async fn deliver_files(
+    host: &dyn SshHost,
+    target: &ProvisionTarget,
+    opts: &ProvisionOptions,
+    cancel: &CancelToken,
+    delivery: &ConfigDelivery,
+    probe_dir: &str,
+) -> Result<(), ProvisionFailure> {
+    let Some(config) = with_remote_home(&delivery.config, probe_dir) else {
         return Err(fail(Step::Copy, FailureCause::CopyFailed));
     };
     let bound = target.bounds.copy;
@@ -746,13 +758,40 @@ pub struct LinkedStart<'a> {
 /// and record its pid there (research D1). Returns once the daemon is started: whether it links
 /// is the orchestrator's to await.
 pub async fn start_linked(
-    _host: &dyn SshHost,
-    _target: &ProvisionTarget,
-    _opts: &ProvisionOptions,
-    _cancel: &CancelToken,
-    _linked: &LinkedStart<'_>,
+    host: &dyn SshHost,
+    target: &ProvisionTarget,
+    opts: &ProvisionOptions,
+    cancel: &CancelToken,
+    linked: &LinkedStart<'_>,
 ) -> Result<(), ProvisionFailure> {
-    Ok(())
+    deliver_files(
+        host,
+        target,
+        opts,
+        cancel,
+        linked.delivery,
+        linked.probe_dir,
+    )
+    .await?;
+    let bound = target.bounds.start;
+    guard(Step::Start, Some(bound), cancel, async {
+        let cmd = argv::start_detached(
+            &target.reach,
+            opts.platform,
+            opts.timeout_secs,
+            &opts.build_id,
+        );
+        let out = host
+            .run(cmd, Vec::new(), Some(bound), None)
+            .await
+            .map_err(|e| io_fail(Step::Start, e))?;
+        if out.ok() {
+            Ok(())
+        } else {
+            Err(fail(Step::Start, FailureCause::DaemonStart).with_output(out.stderr))
+        }
+    })
+    .await
 }
 
 /// The CLIs of `selected` the table has a row for, in the table's order.
