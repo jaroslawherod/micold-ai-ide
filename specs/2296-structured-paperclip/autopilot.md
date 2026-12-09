@@ -7,8 +7,8 @@
 - **Issue**: #2296
 - **Worktree branch**: claude/project-thread-v88w7g
 - **Started**: 2026-12-09
-- **Phase**: implement
-- **Next step**: M4 CI, merge; then close
+- **Phase**: done
+- **Next step**: handoff
 
 ## Pull requests
 
@@ -18,6 +18,8 @@
 | #2304 | Milestone M1 | merged | f0a80ed27 |
 | #2307 | Milestone M2 | merged | 9638fc1 |
 | #2308 | Milestone M3 | merged | 9dd7c8a |
+| #2315 | Milestone M4 | merged | c9cffc92f |
+| #2322 | Close | open | - |
 
 ## Milestones
 
@@ -26,7 +28,7 @@
 | M1 | T001–T012 | full | conversation view + tool cards | #2304 | merged |
 | M2 | T013–T022 | full | run header, status pill, Raw events | #2307 | merged |
 | M3 | T023–T028 | full | pill composer, + menu, split send | #2308 | merged |
-| M4 | T029–T033 | light | subagent lines, attention prompts, docs | - | implemented, PR open |
+| M4 | T029–T033 | light | subagent lines, attention prompts, docs | #2315 | merged |
 
 ## Decisions
 
@@ -70,6 +72,9 @@ None.
 None.
 
 ## Follow-ups not done
+
+- Close: tdd-verify FAIL (`tdd/verification.md`): no test list or cycle log, milestones squashed, so test-first order is unproven. Fixed at close: T034 (exact failed group line, mutant caught), T035 (colour scan fails on a missing file, covers Composer and PermissionCard, `borderRadius: shape.full`), T038 (StatusPill icon asserted, mutant caught). Deferred to a follow-up issue: T036 (TranscriptHeader test, header pseudo/rtl e2e, composer rtl e2e), T037 (retroactive test list, TS tdd profile), T039 (attention-edge jest + 3-browser run), T040 (dark/high-contrast axe, screenshot compare), T041 (composer order), T042 (200-entry window), T043 (low findings).
+- Close: speckit-converge and the close diff review were not run: this cloud unit has no Agent tool; all T001–T033 ticked, plan drift recorded as unplanned-only (`drift-M1..M4.md`).
 
 - Cloud: preflight failed (no mise, gh GraphQL refused); `scripts/gate.sh` and `gh api` REST only.
 - Mockups are static HTML (no node_modules, mock export not built); `mockups/current.html` is drawn from the code, not a screenshot of the app.
