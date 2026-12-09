@@ -89,12 +89,37 @@ pub enum TransitionError {
 impl ProvisionState {
     /// The payload-free state.
     pub fn kind(&self) -> StateKind {
-        todo!()
+        match self {
+            Self::Stopped => StateKind::Stopped,
+            Self::Starting { .. } => StateKind::Starting,
+            Self::Running => StateKind::Running,
+            Self::Stopping => StateKind::Stopping,
+            Self::Failed { .. } => StateKind::Failed,
+            Self::VersionMismatch { .. } => StateKind::VersionMismatch,
+            Self::Removing => StateKind::Removing,
+        }
     }
 
     /// Whether moving to `to` is allowed.
-    pub fn check_transition(&self, _to: StateKind) -> Result<(), TransitionError> {
-        Ok(())
+    pub fn check_transition(&self, to: StateKind) -> Result<(), TransitionError> {
+        use StateKind::*;
+        let from = self.kind();
+        let allowed = matches!(
+            (from, to),
+            (Stopped | Failed, Starting)
+                | (Starting, Running | Failed | Stopping | VersionMismatch)
+                | (Running, Stopping | VersionMismatch)
+                | (VersionMismatch, Stopping)
+                | (Stopping, Stopped)
+                | (Stopped | Failed | Running | VersionMismatch, Removing)
+        );
+        if allowed {
+            Ok(())
+        } else if (from, to) == (Starting, Starting) {
+            Err(TransitionError::AlreadyStarting)
+        } else {
+            Err(TransitionError::NotAllowed { from, to })
+        }
     }
 }
 

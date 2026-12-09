@@ -18,8 +18,8 @@ Pure rules (core), fast tests with `mise run test-core`.
 
 - [x] T004 [P] Failing tests for `ProvisionKind`, `KindSettings` (`Container`, `Ssh`, `Kubernetes` variants) and `validate` returning every `FieldError { field, reason }`: "non-empty name, known kind, non-empty image or host, resource values positive numbers, port 1 to 65535, storage size a Kubernetes quantity"; name "1 to 80 characters, no control characters"; nothing stored on any error, in `core/orchestrator/provisioning/settings.rs` (data-model.md)
 - [x] T005 Implement `settings.rs` and `kind.rs` to pass T004; the released daemon image is not an offered `ImageChoice`; namespace is never a field (data-model.md)
-- [ ] T006 [P] Failing tests for `ProvisionState` (`Stopped|Starting{step,copy_percent,since}|Running|Stopping|Failed{failure}|VersionMismatch{daemon_version,supported}|Removing`) and the allowed transitions incl. "already starting" for a second start, in `core/orchestrator/provisioning/state.rs`
-- [ ] T007 Implement `state.rs` to pass T006
+- [x] T006 [P] Failing tests for `ProvisionState` (`Stopped|Starting{step,copy_percent,since}|Running|Stopping|Failed{failure}|VersionMismatch{daemon_version,supported}|Removing`) and the allowed transitions incl. "already starting" for a second start, in `core/orchestrator/provisioning/state.rs`
+- [x] T007 Implement `state.rs` to pass T006
 - [ ] T008 [P] Failing tests for the version rule (FR-007a: mismatch means `VersionMismatch`, `Replace` allowed only with no sessions) and the host-key pin rule ("`pinned_fingerprint` is set only by `ConfirmHostKey` with a fingerprint equal to one of `pending_fingerprints`") in `core/orchestrator/provisioning/rules.rs`
 - [ ] T009 Implement `rules.rs` to pass T008
 - [ ] T010 [P] Failing tests that the failure texts and the new request bodies are redacted (no key, token or credential value, FR-023), then extend `core/orchestrator/redact.rs`
