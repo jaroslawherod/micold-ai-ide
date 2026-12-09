@@ -50,7 +50,6 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | Milestone | Review | Finding | Why declined |
 |---|---|---|---|
-| #2312 | design PR | open | |
 
 ## Handover
 
