@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2310
 - **Worktree branch**: claude/project-thread-bn8a5w
 - **Started**: 2026-12-09
-- **Phase**: spec
-- **Next step**: clarify unit
+- **Phase**: clarify
+- **Next step**: plan unit
 
 ## Pull requests
 
@@ -26,6 +26,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Decisions
 
+- Clarify round 1 (2026-12-09): taxonomy scan of spec.md found no critical ambiguity; 0 questions, nothing escalated, spec.md unchanged.
 | # | Phase | Question | Answer | By | Evidence |
 |---|---|---|---|---|---|
 
