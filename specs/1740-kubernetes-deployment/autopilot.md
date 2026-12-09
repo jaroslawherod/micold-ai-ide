@@ -98,13 +98,13 @@ quickstart.md Verify lines corrected). Cosign: installer v4.1.4 by commit, `cosi
 
 ## Handover
 
-Done: rebased onto origin/main; restored release.yml (the uncommitted 148-line deletion of the chart image jobs was damage, discarded); scoped gate ran (fmt ok; targeted tests release_chart_images and release_publishes_complete_sets 10 passed; chart-conformance ok, helm absent so its helm half skipped); reviews A and B round 1 done and acted on (see Review rounds, Declined).
-Open: (1) the scoped gate stops at `micold-core --lib process::tests` (2 failures: terminate_also_ends_a_descendant..., a_child_exiting_between...), in files this diff does not touch; looks environmental here, not checked on origin/main. (2) `record-verdict.sh` for Review A/B was denied by the auto-mode classifier when I tried to record CLEAN; Review B was CHANGES with F1 declined by me, so no honest CLEAN exists: the orchestrator or user must record the verdicts (or confirm the declines). (3) Full gate not run; push and PR not done. Update: `process::tests::terminate_also_ends_a_descendant_in_its_own_process_group` also FAILS on origin/main (run from a `git archive` copy), so the process::tests failures are red on main: outside this flow (tasks/ci.md), not a blocker for this PR.
-Next: none; verdicts recorded, PR opened by unit part 3.
+Done: M2 implemented (T009-T020, T055 ticked; commits: golden+chart-defaults red, secrets/exposure red, implementation, review-A fixes, drift-M2). Render tests pass with helm v4.3.2/kubeconform from scratchpad; scripts/chart-check.sh ok (11 values sets); chart-local.test.sh ok with PyYAML on PYTHONPATH. Review A (code-review high): 1 important (inline client_secret regex) fixed, nits fixed or declined (shared harness not merged into chart-conformance; port-collision and unimplemented-route keys by design). Review B (sonnet): CLEAN.
+Open: the full gate `mise run gate` is RED for reasons outside this diff (no Rust changed): micold-core process::tests (2, red on origin/main), terminal_history_store, micold-daemon change_reads, git_credential, session_extras, supervisor::config_git_tests and others (environmental; this host), plus scripts/tests/check-criteria-observables.test.sh case "a row outside the section does not count" (red on origin/main from a git archive). Log: scratchpad gate-full.log. Scoped gate was otherwise green (chart tests, fmt). Not pushed, no PR.
+Next: orchestrator decides (see Open escalation); then verdict recording, push and PR (tasks/pr.md), title `feat(1740): link listener, secret files and Services in the Helm chart (#1740)`, body ends Refs #1740.
 
 ## Open escalation
 
-None.
+Category 5 (gate red outside the diff). The full gate fails on Rust tests and one script test this diff does not touch (list under Handover). The M1 user decision (push with scoped-only local gate when only unrelated tests fail) was for M1; the M2 brief says escalate rather than bypass. Question: may M2 be pushed with the gate-ok tree recorded and `Local gate: scoped only, full gate left to CI`, as for M1? Recommended: yes, the diff is chart, shell tests and docs only, and the same tests are red on origin/main.
 
 ## Follow-ups not done
 
