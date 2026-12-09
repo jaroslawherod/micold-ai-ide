@@ -15,13 +15,13 @@
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
 | #2303 | Design | merged | 5d108c0db878091b3621e68077f0391992b57eae |
-| M1 | Milestone M1 (draft) | open (number below) | - |
+| #2304 | Milestone M1 (draft) | open | - |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T012 | full | conversation view + tool cards | see PR table | implemented, reviews pending |
+| M1 | T001–T012 | full | conversation view + tool cards | #2304 | implemented, reviews pending |
 | M2 | T013–T022 | full | run header, status pill, Raw events | - | pending |
 | M3 | T023–T028 | full | pill composer, + menu, split send | - | pending |
 | M4 | T029–T033 | light | subagent lines, attention prompts, docs | - | pending |
