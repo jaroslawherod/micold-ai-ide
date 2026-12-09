@@ -1240,6 +1240,38 @@ mod tests {
     }
 
     #[test]
+    fn the_provisioning_table_fills_its_settings_and_defaults() {
+        use micold_core::daemon_config::ProvisioningConfig;
+        let off = resolve(&[], &[]).unwrap().provisioning;
+        assert!(!off.enabled);
+        assert_eq!(off.max_archive_bytes, 8 * 1024 * 1024 * 1024);
+        let mut parsed = OrchestratorArgs::parse(&args(&[])).unwrap();
+        parsed.provisioning_file = Some(ProvisioningConfig {
+            advertise_url: Some("https://o.example".to_owned()),
+            pod_namespace: Some("sessions".to_owned()),
+            max_archive_bytes: None,
+            enabled: true,
+        });
+        let on = OrchestratorConfig::resolve(parsed, &env_of(&[]), &FakeDefaults::default())
+            .unwrap()
+            .provisioning;
+        assert!(on.enabled);
+        assert_eq!(on.advertise_url.as_deref(), Some("https://o.example"));
+        assert_eq!(on.pod_namespace.as_deref(), Some("sessions"));
+        assert_eq!(on.max_archive_bytes, 8 * 1024 * 1024 * 1024);
+        let mut zero = OrchestratorArgs::parse(&args(&[])).unwrap();
+        zero.provisioning_file = Some(ProvisioningConfig {
+            advertise_url: None,
+            pod_namespace: None,
+            max_archive_bytes: Some(0),
+            enabled: true,
+        });
+        let error = OrchestratorConfig::resolve(zero, &env_of(&[]), &FakeDefaults::default())
+            .unwrap_err();
+        assert!(error.to_string().contains("provisioning.max_archive_bytes"), "{error}");
+    }
+
+    #[test]
     fn the_link_listener_is_off_unless_the_file_or_the_flag_gives_an_address() {
         assert_eq!(resolve(&[], &[]).unwrap().link_listener, None);
         assert_eq!(
