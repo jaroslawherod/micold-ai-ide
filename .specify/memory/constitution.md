@@ -19,17 +19,10 @@ implementation that satisfies it.
   written; implementation proceeds only until the test passes (Green); refactoring
   follows under a green suite.
 - No feature is considered "done" until its tests exist, are meaningful, and pass.
-- **Exception — GUI/process-spawn wiring.** Thin glue code in `micold-client`'s binaries and
-  rendering layers (`src/main.rs`, `src/ui/`, and a development-only binary's own render glue such
-  as `src/showcase/`) that only invokes already-unit-tested pure/core
-  logic — with no decision logic, branching, or business rule of its own — MAY be validated by a
-  recorded `quickstart.md` manual procedure instead of an automated test, because this codebase's
-  crate split (the iced-free `micold-core` crate, plus `micold-client`'s own render-free reducer
-  modules such as `app.rs` or `showcase/state.rs`, versus its `src/main.rs`/`src/ui/`/`src/showcase/`
-  rendering glue) makes such glue structurally unreachable from `tests/`. This exception does NOT cover any code with decision
-  logic, branching, or a business rule of its own — that MUST still land in tested pure/core logic
-  first (`micold-core`, or a render-free module of the crate that needs it), and MUST still follow
-  Red-Green-Refactor there.
+- Every bug fix and every milestone MUST ship with an end-to-end test that would have caught
+  the defect or proves the delivered behavior through the real path (web client, orchestrator,
+  daemon). A fake standing in for a real component (for example a stub `claude` binary) MUST NOT
+  hide whether that component is actually present and working.
 
 Rationale: Tests written after the fact codify existing behavior rather than intended
 behavior. Writing and reviewing the failing test first forces the specification of
@@ -43,7 +36,8 @@ a single-session core. The application MUST support multiple concurrent sessions
 are fully isolated from one another.
 
 - Each session MUST be independently addressable.
-- Each session MUST be persisted and restorable across application restarts.
+- Each session MUST be persisted and restorable across application and daemon restarts;
+  the daemons are stateless, and durable session state is owned by the orchestrator.
 - No session may leak state — filesystem, in-memory, or configuration — into another
   session.
 
@@ -118,6 +112,8 @@ implemented in Rust. The iced framework is retired; no other GUI framework may b
 
 - The client MUST NOT read or write application state except through the orchestrator's API,
   and its API types MUST be generated from the Rust definitions, not hand-written.
+- Every user-visible string in the client MUST go through the i18n layer; hard-coded UI text
+  is a defect (enforced by lint).
 - The design MUST favor Rust's type system and ownership model to make invalid session
   and worktree states unrepresentable, rather than relying on runtime checks alone.
 
@@ -205,7 +201,9 @@ every call site — which itself removes a common excuse to fork a bespoke widge
   images built from this monorepo, and the web client.
 - **Dependencies**: Every dependency MUST be vetted for maintenance health and license
   compatibility before adoption. Prefer minimal, well-maintained crates; justify each
-  addition against the principles above.
+  addition against the principles above. A new or re-pinned dependency MUST use the latest
+  stable release from its registry (crates.io, npm) unless a shared transitive dependency
+  forces an older one, and that reason is recorded.
 
 ## Development Workflow & Quality Gates
 
@@ -236,6 +234,12 @@ every call site — which itself removes a common excuse to fork a bespoke widge
     ref, no merge base — blocks rather than passes. The escape hatch is the `docs-not-needed`
     label, which records the reviewer's judgement in the pull request instead of leaving it
     unstated.
+- **Diff-coverage gate**: CI MUST block a pull request whose changed executable lines in the
+  declared scope (`scripts/guardrails-scope.conf`) are under 80% covered. Mutation testing on
+  the diff is advisory. This gate strengthens Principle I.
+- **Spec-driven workflow**: Every change MUST go through spec-kit (`specs/<feature>/` with
+  spec, plan and `tasks.md`), run by `/speckit-autopilot`. A pull request for an issue MUST
+  be titled `#<issue>: <issue title>`.
 - **Review gate**: Every change MUST be reviewed before merge. Added complexity MUST be
   justified against these principles; unjustified complexity is grounds for rejection.
 - **Component-reuse gate**: A change that introduces a duplicate or one-off widget instead
@@ -276,4 +280,4 @@ convention, or habit conflicts with it, this constitution prevails.
   principles. Complexity that violates a principle MUST be either removed or explicitly
   justified and recorded.
 
-**Version**: 2.0.0 | **Ratified**: 2026-07-13 | **Last Amended**: 2026-11-15
+**Version**: 3.0.0 | **Ratified**: 2026-07-13 | **Last Amended**: 2026-12-09
