@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1736
 - **Worktree branch**: feat/1736_triage-web-live-transcript
 - **Started**: 2026-12-08
-- **Phase**: plan
-- **Next step**: plan review round 3 in progress
+- **Phase**: plan (done)
+- **Next step**: tasks unit
 
 ## Pull requests
 
@@ -42,7 +42,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Spec | 2 | spec | ed2889cebabaa716b639e25bb5b24971320c3b43 | cdaaa1c2f24ea03c738593d0555da8ab69718f39:b7a7f81b6677452b108c125e0d2a6a1a48823227 | CLEAN |
 | Plan | 1 | plan | - | 0086500f2a3ccddab459af5656dcf2b15b6f58e0:c6ce040d632095ae4e97970997c94a3dff416c76 | CHANGES: 1 MAJOR (SetupTag sends open_setup), fixed; 1 MINOR (R7 role mechanism), fixed |
 | Plan | 2 | fix diff | - | 90c6e4c62b3ac1f5a966cd9ec8c82ad8336cb858:c6ce040d632095ae4e97970997c94a3dff416c76 | CHANGES: 1 MAJOR (control hook does publish AuthEvent; tick path untested), fixed |
-| Plan | 3 | fix diff | - | df02c84b9e559a0569b60a278361159bc66647c9:7162579a0d1ef352ee82a5901b24b23c7811b37e | pending |
+| Plan | 3 | fix diff | - | df02c84b9e559a0569b60a278361159bc66647c9:7162579a0d1ef352ee82a5901b24b23c7811b37e | CLEAN; 1 MINOR (SNAPSHOT_TTL latency note), fixed prose only |
+| Plan | 3 | design | d1caa743b4b798fdf9657bc48e843ea4d181466a | df02c84b9e559a0569b60a278361159bc66647c9:7162579a0d1ef352ee82a5901b24b23c7811b37e | CLEAN |
 
 ## Declined review findings
 
