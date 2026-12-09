@@ -8594,9 +8594,15 @@ impl DaemonState {
         let Some(config) = provider.config_dir() else {
             return Vec::new();
         };
-        if !provider.has_recorded_conversation(&config, &cwd, handle) {
+        // The conversation the CLI last reported, else the one the session was adopted with: a
+        // CLI that resumes under a new conversation id has not always written it yet when the
+        // daemon dies (#2309, FR-008).
+        let Some(handle) = [handle, id.0]
+            .into_iter()
+            .find(|h| provider.has_recorded_conversation(&config, &cwd, *h))
+        else {
             return Vec::new();
-        }
+        };
         provider
             .recorded_events(&config, &cwd, handle)
             .iter()

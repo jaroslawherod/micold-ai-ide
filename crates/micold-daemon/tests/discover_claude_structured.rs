@@ -197,6 +197,29 @@ fn a_recovered_session_shows_its_earlier_messages_after_a_daemon_restart() {
 }
 
 #[test]
+fn a_session_whose_cli_resumed_under_a_new_conversation_still_shows_its_earlier_messages() {
+    // A daemon killed in the middle of a turn: the CLI had reported a new conversation id whose
+    // transcript was not written yet, so the earlier messages are the adopted one's.
+    home();
+    let project = PathBuf::from("/repo/discover-history-resumed");
+    let id = Uuid::from_u128(0xc6);
+    seed_claude(&project, id);
+    let (state, _data) = state_for(&project);
+    assert_eq!(state.discover_external_sessions(&project), 1);
+    assert!(state.follow_reported_conversation(SessionId(id), Uuid::from_u128(0xc7)));
+    let stream = state
+        .structured_read(&project, SessionId(id))
+        .expect("the recovered session is readable")
+        .expect("its recorded conversation is its history");
+    let (_, history, _) = stream.subscribe();
+    let shown = format!("{history:?}");
+    assert!(
+        shown.contains("hello") && shown.contains("\"hi\""),
+        "earlier messages missing: {shown}"
+    );
+}
+
+#[test]
 fn the_auto_unavailable_notice_follows_a_cli_that_starts_in_default() {
     home();
     let project = PathBuf::from("/repo/discover-auto-unavailable");
