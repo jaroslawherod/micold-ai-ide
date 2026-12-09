@@ -10,7 +10,7 @@ use std::time::Duration;
 use micold_e2e::env::cluster_or_skip;
 use serde_json::{json, Value};
 
-use crate::support::{cloned_project, ready, Api, DAEMONS};
+use crate::support::{cloned_project, forget_tokens_of, ready, Api, DAEMONS};
 
 const OWN: &str = "fake-good-initech-0123456789";
 const URL: &str = "https://github.com/initech/core";
@@ -23,23 +23,6 @@ fn exists(api: &Api, name: &str) -> bool {
     )
     .trim()
         == "yes"
-}
-
-/// Removes the tokens declared for `owner` that an earlier test left: two of them would make the
-/// project's token ambiguous (`github_token_ambiguous`).
-fn forget_tokens_of(api: &Api, ws: &mut micold_e2e::ws::Ws, owner: &str) {
-    let list = ws
-        .ask(json!({"type":"list_github_tokens"}))
-        .expect("list_github_tokens");
-    for token in list["tokens"].as_array().expect("tokens") {
-        if token["owner"] == owner {
-            api.check(
-                ws.ask(json!({"type":"remove_github_token","token":token["id"],"confirm":true}))
-                    .expect("remove_github_token"),
-                "remove_github_token",
-            );
-        }
-    }
 }
 
 fn interrupted(api: &Api) -> Vec<Value> {

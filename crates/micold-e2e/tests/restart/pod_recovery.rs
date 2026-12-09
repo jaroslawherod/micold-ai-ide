@@ -26,7 +26,7 @@ use serde_json::{json, Value};
 #[path = "../tokens/support.rs"]
 mod support;
 
-use support::{cloned_project, ok, ready, Api, DAEMONS, IDENTITY};
+use support::{cloned_project, forget_tokens_of, ok, ready, Api, DAEMONS, IDENTITY};
 
 const DAEMON: &str = "daemon-0";
 const URL: &str = "https://github.com/octo/repo";
@@ -263,7 +263,9 @@ fn a_deleted_pod_a_restarted_orchestrator_and_a_restarted_daemon_lose_nothing() 
     let mut ws = api.connect();
     api.wait_online(DAEMONS[0], Duration::from_secs(180));
 
-    // What the developer made.
+    // What the developer made. The tokens suite ran before on this stack: its tokens for the
+    // owner would make the project's token ambiguous (`github_token_ambiguous`).
+    forget_tokens_of(&api, &mut ws, "octo");
     ok(
         ws.ask(json!({"type":"add_github_token","name":"recovery","value":TOKEN,"owner":"octo"}))
             .expect("add_github_token"),

@@ -238,6 +238,23 @@ pub fn ok(reply: Value, what: &str) -> Value {
     reply
 }
 
+/// Removes the tokens declared for `owner` that an earlier test left: two of them would make the
+/// project's token ambiguous (`github_token_ambiguous`).
+pub fn forget_tokens_of(api: &Api, ws: &mut Ws, owner: &str) {
+    let list = ws
+        .ask(json!({"type":"list_github_tokens"}))
+        .expect("list_github_tokens");
+    for token in list["tokens"].as_array().expect("tokens") {
+        if token["owner"] == owner {
+            api.check(
+                ws.ask(json!({"type":"remove_github_token","token":token["id"],"confirm":true}))
+                    .expect("remove_github_token"),
+                "remove_github_token",
+            );
+        }
+    }
+}
+
 pub fn token_id(list: &Value, name: &str) -> String {
     list["tokens"]
         .as_array()
