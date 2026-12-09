@@ -23,11 +23,29 @@ effort chip, permission-mode chip) shipped under #2061, #2174, #2198, #2206 and 
 scope.
 
 **Ownership**: this feature owns the gap. #2250 is closed as a duplicate of #1737 when this feature
-merges; its extra ask (a model choice when creating a session) is handled as stated in FR-012.
+merges; its extra ask (a model choice when creating a session) is in this feature (FR-012).
 
 **#1736 (read-only viewers)**: not a blocker. The picker follows the same "may act on this session"
 rule as the effort and permission-mode chips (FR-008); when #1736 makes the composer read-only for
 viewers, the picker follows with no work of its own.
+
+## Clarifications
+
+### Session 2026-12-09
+
+- Q: Does this feature add a model choice to the web New session dialog (#2250's extra ask)? → A: Yes,
+  in this feature: the dialog offers Default/`sonnet`/`opus`/`haiku`/a typed name for a structured
+  Claude Code session, stored before launch; #2250 closes with this feature (FR-012, SC-005).
+  _(decided by user)_
+- Q: Should `/model` in the web composer open the picker and `/model <name>` pick? → A: No, left out;
+  `/model` and `/effort` are handled together in follow-up #2333 (FR-013). _(decided by user)_
+- Q: What does the New session dialog offer, and what happens when Claude Code refuses the picked
+  model at the first launch? → A: The dialog offers the shortcut names and a typed name (no session
+  exists yet, so no reported list); a refusal at launch is the daemon's existing handling of a stored
+  choice, reused unchanged, and shows as in FR-006. _(agent-resolved:
+  specs/1737-web-model-picker/spec.md#Edge Cases (No models reported), #Assumptions (feature 943
+  reused unchanged); apps/client/src/features/session/NewSessionDialog.tsx:22-90 (structured-only
+  options))_
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -60,6 +78,9 @@ the change.
    kept and the session's next launch uses it.
 6. **Given** the picker is open, **When** the user looks at the options, **Then** they see Default,
    each model Claude Code reported for the session, and a way to type a model name.
+7. **Given** the New session dialog for a structured Claude Code session, **When** the user picks
+   `opus` and creates the session with a first prompt, **Then** that first prompt runs on `opus` and
+   the session's model chip names `opus`.
 
 ---
 
@@ -169,17 +190,16 @@ other's chip updates.
 - **FR-010**: When picks race, every client MUST end showing the last pick Claude Code accepted.
 - **FR-011**: The web client's mock backend MUST support the model change and model list, so the
   composer's e2e tests run without a daemon.
-- **FR-012**: Choosing a model when creating a structured session from the web client:
-  [NEEDS CLARIFICATION: #2250 also asks for a model choice at session creation. Is that in this
-  feature, or a follow-up issue? A session created today uses Default and can be changed with the
-  chip before its first prompt.]
-- **FR-013**: Sending `/model` from the web composer:
-  [NEEDS CLARIFICATION: the desktop opened the picker on `/model` and treated `/model <name>` as a
-  pick (feature 943 FR-018); the web composer's command list leaves `/model` out today. Should the web
-  do the same as the desktop, or leave `/model` out of this feature?]
+- **FR-012**: The web New session dialog MUST offer a model choice when it creates a structured
+  Claude Code session, beside its permission-mode choice: Default (preselected), `sonnet`, `opus`,
+  `haiku`, and a typed name validated as in FR-007. The choice MUST be stored with the session before
+  it launches, so its first turn (including a first prompt sent from the dialog) runs on that model.
+  The dialog MUST NOT offer it for a terminal session or for another CLI than Claude Code.
+- **FR-013**: `/model` is NOT handled by the web composer in this feature: its command list keeps
+  leaving out the app's own commands. Handling `/model` and `/effort` together is follow-up #2333.
 - **FR-014**: Playwright e2e tests MUST cover: the chip shows the current model; a pick updates it;
   a refusal is shown with its reason and the chip keeps the previous model; a second browser context
-  sees the change. They MUST run on Chromium, Firefox and WebKit.
+  sees the change; a model picked in the New session dialog is the new session's model. They MUST run on Chromium, Firefox and WebKit.
 
 ### Key Entities
 
@@ -202,9 +222,8 @@ other's chip updates.
 - **SC-003**: 100% of refused changes show the refusal reason to the user who made them; none leaves
   the chip naming a model the session does not use.
 - **SC-004**: The e2e scenarios of FR-014 pass on all three browser engines.
-- **SC-005**: After this feature merges, #1737 can be closed, and #2250 too unless FR-012 moves the
-  session-creation choice to a follow-up issue, which then carries it: no web structured
-  session lacks a way to see and change its model.
+- **SC-005**: After this feature merges, #1737 and #2250 can both be closed: no web structured
+  Claude Code session lacks a way to choose its model at creation, see it, and change it.
 
 ## Assumptions
 
@@ -227,3 +246,4 @@ other's chip updates.
 - Model pricing, usage or capability information in the picker.
 - Changing the model of another agent CLI than Claude Code.
 - Hiding the effort and permission-mode chips for structured sessions of other CLIs.
+- `/model` and `/effort` as app commands in the web composer (FR-013; follow-up #2333).
