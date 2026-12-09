@@ -84,7 +84,7 @@ Settings lists the orchestrator project registry (`project_registry`), not the s
 
 ## Handover
 
-None.
+M2 PR #2301 squash-merged 2026-12-09 (18513a8c6) under jaro's standing approval after review B (2 rounds; F3 TDD-log MINOR left: this feature has no tdd/ loop). Firefox treats the settings scroller as a tab stop (settings-layout Tab test allows it). Next: M3 in a fresh thread via `/speckit-autopilot resume`, branch from main and fetch this handover branch. Units lack the Agent tool in cloud: orchestrator runs review B.
 
 ## Open escalation
 
