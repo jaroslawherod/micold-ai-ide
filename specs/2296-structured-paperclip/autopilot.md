@@ -19,7 +19,7 @@
 | #2307 | Milestone M2 | merged | 9638fc1 |
 | #2308 | Milestone M3 | merged | 9dd7c8a |
 | #2315 | Milestone M4 | merged | c9cffc92f |
-| CLOSEPR | Close | open | - |
+| #2322 | Close | open | - |
 
 ## Milestones
 
