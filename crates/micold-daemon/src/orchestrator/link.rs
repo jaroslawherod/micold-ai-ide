@@ -496,6 +496,7 @@ where
     let generation = hub.link_up(daemon, out_tx, &announcement.streams);
     // #2126 M9 (FR-023): a daemon back as another process holds nothing of its earlier tasks;
     // the tokens noted as handed over for them are not told to it again.
+    let first_seen = !shared.tasks().knows_boot(daemon.as_str());
     let (interrupted, _, restarted) = shared
         .tasks()
         .observe_restart(daemon.as_str(), announcement.boot_id.as_deref());
@@ -509,7 +510,9 @@ where
         // longer lists.
         let (shared, daemon) = (Arc::clone(shared), daemon.as_str().to_owned());
         tokio::spawn(async move {
-            if restarted {
+            // First seen: the orchestrator may have restarted with the daemon (#2299). Relisting
+            // is a no-op on a non-empty catalog, and the registry still follows it in full.
+            if restarted || first_seen {
                 relist_placed(Arc::clone(&shared), daemon.clone()).await;
             }
             follow_catalog(shared, daemon, restarted).await;

@@ -133,7 +133,7 @@ fn a_daemon_killed_with_a_running_task_lists_it_and_restart_hands_a_fresh_token(
 }
 
 /// #2299: a project cloned after the daemon went stateless is listed again once daemon-0 restarts
-/// (what `local-stack-down` then `local-stack` does to it): the orchestrator's registry places it,
+/// (a daemon-only restart; the whole-stack restart of #2299 is the in-process `both_restart` test): the orchestrator's registry places it,
 /// and lists it to the restarted daemon, which keeps no catalog.
 #[test]
 fn a_project_cloned_after_migration_is_listed_again_when_the_daemon_restarts() {
