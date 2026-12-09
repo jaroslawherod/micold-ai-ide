@@ -169,7 +169,7 @@ and the `e2e-kind` suites; all pass.
 
 - **FR-001**: The local kind stack MUST run 2 daemons by default.
 - **FR-002**: The number of daemons MUST be configurable through `MICOLD_LOCAL_DAEMONS`, which sets
-  the chart's `daemons.count`. It MUST be a whole number from 1 to 8 (8 is the chart's existing
+  the chart's `daemons.count`. It MUST be a whole number from 1 to 8, written without sign or leading zero (8 is the chart's existing
   `daemons.count` maximum); any other non-empty value MUST stop the stack before it changes the
   cluster, with a message naming the accepted values.
 - **FR-003**: The daemons MUST stay containers of the orchestrator pod, one container `daemon-<i>`
