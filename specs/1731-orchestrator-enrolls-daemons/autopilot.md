@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1731
 - **Worktree branch**: feat/1731_triage-app-enrolls-daemons
 - **Started**: 2026-12-08
-- **Phase**: clarify
-- **Next step**: plan unit
+- **Phase**: plan
+- **Next step**: tasks unit
 
 ## Pull requests
 
@@ -37,6 +37,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Spec | 1 | spec.md | 0e653b4ca8afcdd01dd67d0fc1a748ff72863994 | 84e350b67b252732094e4ba3f2c037e907972144:b7a7f81b6677452b108c125e0d2a6a1a48823227 | CHANGES: 1 MAJOR (fixed) |
 | Spec | 2 | fix diff | 0e653b4ca8afcdd01dd67d0fc1a748ff72863994 | 2ab18f449fb42d7c43e4251093ce9d8f15a7dd70:0e653b4ca8afcdd01dd67d0fc1a748ff72863994 | CLEAN (3 MINOR; wording fixed, prose only) |
 | Spec | 2 | spec.md | 6b6ebe269748a7c54ae3b4840eaef55d2a9f7a33 | 2ab18f449fb42d7c43e4251093ce9d8f15a7dd70:0e653b4ca8afcdd01dd67d0fc1a748ff72863994 | CLEAN |
+| plan | 3 | plan artifacts | 3775a117669c0f73847f0df84e897a1d575477bb | a3776e8a77baa8ce7b8a43d5832fce9503a84488:4a4cbf08b5f65f1aba1423ea7f1afcf43d314d0a | CLEAN |
 
 ## Declined review findings
 
