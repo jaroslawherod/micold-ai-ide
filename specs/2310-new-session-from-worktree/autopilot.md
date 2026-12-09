@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-bn8a5w
 - **Started**: 2026-12-09
 - **Phase**: tasks
-- **Next step**: tasks review round 1 (Opus), then open the design PR (title/body in /tmp/scratch-2310/)
+- **Next step**: tasks review round 2 (Sonnet, prompt /tmp/scratch-2310/tasks-review-r2-prompt.md), then open the design PR (title/body in /tmp/scratch-2310/)
 
 ## Pull requests
 
@@ -24,7 +24,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|---|---|
 | Spec 2310 | 1 | spec | spec.md | none (ships in design PR) | reviewed (round 3 CLEAN) |
 | Plan 2310 | 2 milestones | plan | plan.md, research.md, data-model.md, quickstart.md, contracts/ | none (ships in design PR) | reviewed (round 2 CLEAN) |
-| Tasks 2310 | T001-T031 | tasks | tasks.md | none (ships in design PR) | written, tasks review round 1 pending (Opus) |
+| Tasks 2310 | T001-T031 | tasks | tasks.md | none (ships in design PR) | written, round 1 CHANGES fixed, round 2 pending (Sonnet) |
 | M1 | T001–T020 | full | Row action and Details step (US1, US2) | - | pending |
 | M2 | T021–T031 | full | Redesigned worktree picker (US3) | - | pending |
 
@@ -43,7 +43,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Spec 2310 | 3 | spec | 19bfee51d56475b1f74ebc5491020063be27abe1 | 0d5ffc58a94cbd4c7fcc1ae90e4969bc6ccb3047:14f163cad59617d89fd065c15bc96f2d224800e5 | CLEAN (3 minor wording fixes applied) |
 | Plan 2310 | 1 | plan | 3d744d8854cc96081dcb2f2f67e1f791c5933a46 | 83963d517ed47ef627fbc54cf2c450cb413d9d84:3d744d8854cc96081dcb2f2f67e1f791c5933a46 | CHANGES: F1-F5 fixed (F1 New session first in row; F2 settings.tsx host) |
 | Plan 2310 | 2 | plan | b3e478916e22f8267dcaa15b8abe641c27c506b0 | c253399fff4b657926302730cbbba8526c2a2de9:b3e478916e22f8267dcaa15b8abe641c27c506b0 | CLEAN (1 minor: duplicate ledger rows, fixed) |
-| Tasks 2310 | 1 | tasks | 06ec7787b9105540e4637fb5f023c4f30ace24b4 | 0d38e9f542d8e167dae24e56ff55e5ca696b7809:06ec7787b9105540e4637fb5f023c4f30ace24b4 | pending (Opus, prompt /tmp/scratch-2310/tasks-review-r1-prompt.md) |
+| Tasks 2310 | 1 | tasks | 06ec7787b9105540e4637fb5f023c4f30ace24b4 | 0d38e9f542d8e167dae24e56ff55e5ca696b7809:06ec7787b9105540e4637fb5f023c4f30ace24b4 | CHANGES: F1 (unavailable key moved to M2/T028; plan, contract, tasks agree) and F2-F4 fixed |
+| Tasks 2310 | 2 | tasks | 7d35b19f681cafd531f40667511b1ff50c4acd1f | 3c64b5ab8f5c29ce46e404be380865dddc57dc6f:7d35b19f681cafd531f40667511b1ff50c4acd1f | pending |
 ## Declined review findings
 
 | Milestone | Review | Finding | Why declined |
