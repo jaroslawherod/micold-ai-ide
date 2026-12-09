@@ -64,7 +64,7 @@ None.
 
 ## Open escalation
 
-None.
+M1 is rebased onto origin/main (2 conflict-free fixes: classify.rs sample row + ws_roles row for `delete_project`), reviewed (A: CLEAN, 3 MINOR; B: only Verify starved on the build lock, Verify run by the unit: ws_roles/ws_audit pass), and committed locally, not pushed. The full `mise run gate` is red here for 48 environmental failures (process groups, file modes, git_credential/gh_shim, journald, autospawn) plus ws_review::an_unchanged_file_cannot_be_marked... and ws_review_pr::a_comment_is_anchored... (daemon `send_review` path, untouched by this diff; not compared against main). The push hook needs a green gate or a recorded tree; recording the tree was denied by the permission classifier. Needs the user: allow pushing with CI as the gate (`Local gate: scoped only, full gate left to CI`), or run the gate on a host where those tests pass.
 
 ## Follow-ups not done
 
