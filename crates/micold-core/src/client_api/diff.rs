@@ -5,7 +5,7 @@
 //! session's state or a daemon's status alone is sent as the small kind.
 
 use super::messages::{
-    ChangeKind, Daemon, Entity, EntityRef, Location, Project, Session, Snapshot,
+    ChangeKind, Daemon, Entity, EntityRef, Location, Project, ProvisionedSummary, Session, Snapshot,
 };
 
 /// A row of one of the snapshot's lists.
@@ -87,6 +87,18 @@ impl Row for Session {
     }
 }
 
+impl Row for ProvisionedSummary {
+    fn id(&self) -> &str {
+        &self.id
+    }
+    fn entity(self) -> Entity {
+        Entity::Provisioned(self)
+    }
+    fn reference(id: String) -> EntityRef {
+        EntityRef::Provisioned(id)
+    }
+}
+
 /// The removals and the upserts that turn `old` into `new` for one list.
 fn list<T: Row>(
     old: &[T],
@@ -150,6 +162,12 @@ pub fn diff(old: &Snapshot, new: &Snapshot) -> Vec<ChangeKind> {
     list(&old.projects, &new.projects, &mut removes, &mut upserts);
     list(&old.locations, &new.locations, &mut removes, &mut upserts);
     list(&old.sessions, &new.sessions, &mut removes, &mut upserts);
+    list(
+        &old.provisioned,
+        &new.provisioned,
+        &mut removes,
+        &mut upserts,
+    );
     removes.reverse();
     removes.extend(upserts);
     removes
@@ -188,6 +206,7 @@ pub fn apply(snapshot: &Snapshot, changes: &[ChangeKind]) -> Snapshot {
                     Entity::Project(r) => upsert(&mut out.projects, r, after),
                     Entity::Location(r) => upsert(&mut out.locations, r, after),
                     Entity::Session(r) => upsert(&mut out.sessions, r, after),
+                    Entity::Provisioned(r) => upsert(&mut out.provisioned, r, after),
                 }
             }
             ChangeKind::Remove { entity } => match entity {
@@ -195,6 +214,7 @@ pub fn apply(snapshot: &Snapshot, changes: &[ChangeKind]) -> Snapshot {
                 EntityRef::Project(id) => out.projects.retain(|r| r.id != id),
                 EntityRef::Location(id) => out.locations.retain(|r| r.id != id),
                 EntityRef::Session(id) => out.sessions.retain(|r| r.id != id),
+                EntityRef::Provisioned(id) => out.provisioned.retain(|r| r.id != id),
             },
         }
     }
@@ -204,7 +224,9 @@ pub fn apply(snapshot: &Snapshot, changes: &[ChangeKind]) -> Snapshot {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::client_api::messages::{DaemonStatus, ProvisionedSummary, SessionKind, SessionState};
+    use crate::client_api::messages::{
+        DaemonStatus, ProvisionedSummary, SessionKind, SessionState,
+    };
     use crate::orchestrator::provisioning::ProvisionKind;
 
     fn daemon(id: &str, status: DaemonStatus) -> Daemon {

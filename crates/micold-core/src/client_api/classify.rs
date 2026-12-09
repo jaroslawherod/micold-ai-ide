@@ -110,6 +110,17 @@ pub const KINDS: &[&str] = &[
     "get_held_tokens",
     "list_interrupted_tasks",
     "restart_task",
+    "list_provisioners",
+    "list_provisioned_daemons",
+    "add_provisioned_daemon",
+    "edit_provisioned_daemon",
+    "start_provisioned_daemon",
+    "stop_provisioned_daemon",
+    "remove_provisioned_daemon",
+    "scan_host_key",
+    "confirm_host_key",
+    "get_start_attempt",
+    "replace_provisioned_daemon",
 ];
 
 /// Whether `request` reads or changes.
@@ -117,6 +128,8 @@ pub fn classify(request: &ClientRequest) -> Access {
     match request.body {
         RequestBody::Ping
         | RequestBody::ListDaemons
+        | RequestBody::ListProvisioners
+        | RequestBody::ListProvisionedDaemons
         | RequestBody::ListDaemonDetails
         | RequestBody::ListSessions
         | RequestBody::ReadSession { .. }
@@ -152,6 +165,16 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::RenameSession { .. }
         | RequestBody::DismissLostToOom { .. }
         | RequestBody::OpenTerminal { .. }
+        // Provisioning (#1957): owner-only through `authz::may_provision`, never a viewer.
+        | RequestBody::AddProvisionedDaemon { .. }
+        | RequestBody::EditProvisionedDaemon { .. }
+        | RequestBody::StartProvisionedDaemon { .. }
+        | RequestBody::StopProvisionedDaemon { .. }
+        | RequestBody::RemoveProvisionedDaemon { .. }
+        | RequestBody::ScanHostKey { .. }
+        | RequestBody::ConfirmHostKey { .. }
+        | RequestBody::GetStartAttempt { .. }
+        | RequestBody::ReplaceProvisionedDaemon { .. }
         | RequestBody::CloseTerminal { .. }
         | RequestBody::TerminalInput { .. }
         | RequestBody::TerminalResize { .. }

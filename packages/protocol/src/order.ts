@@ -5,14 +5,15 @@ import type { Change, Snapshot } from "./types";
 /** A row's identity: `daemon/project/location` for a location, `.../session` for a session. */
 export type RowKey = string;
 
-type Lists = Pick<Snapshot, "daemons" | "projects" | "locations" | "sessions">;
+type Lists = Pick<Snapshot, "daemons" | "projects" | "locations" | "sessions" | "provisioned">;
 type ListName = keyof Lists;
 
-const LIST: Record<"daemon" | "project" | "location" | "session", ListName> = {
+const LIST: Record<"daemon" | "project" | "location" | "session" | "provisioned", ListName> = {
   daemon: "daemons",
   project: "projects",
   location: "locations",
   session: "sessions",
+  provisioned: "provisioned",
 };
 
 function patch<T extends { id: string }>(list: T[], id: string, edit: (old: T) => T): T[] {
@@ -34,7 +35,7 @@ function applyOne(snap: Snapshot, change: Change): Snapshot {
       return next;
     case "upsert": {
       const name = LIST[change.entity.type];
-      const list = snap[name] as { id: string }[];
+      const list = (snap[name] ?? []) as { id: string }[];
       const value = change.entity.value;
       const at = list.findIndex((x) => x.id === value.id);
       const out = [...list];
@@ -49,7 +50,7 @@ function applyOne(snap: Snapshot, change: Change): Snapshot {
     case "remove": {
       const name = LIST[change.entity.type];
       const id = change.entity.id;
-      (next as unknown as Record<ListName, unknown>)[name] = (snap[name] as { id: string }[]).filter((x) => x.id !== id);
+      (next as unknown as Record<ListName, unknown>)[name] = ((snap[name] ?? []) as { id: string }[]).filter((x) => x.id !== id);
       return next;
     }
   }

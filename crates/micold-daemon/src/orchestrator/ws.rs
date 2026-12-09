@@ -781,6 +781,24 @@ impl Connection {
                     .map_err(|e| Box::new(e.to_message(id)))?;
                 ServerBody::Ok
             }
+            // Replaced when the provisioning supervisor is wired (#1957).
+            RequestBody::ListProvisioners
+            | RequestBody::ListProvisionedDaemons
+            | RequestBody::AddProvisionedDaemon { .. }
+            | RequestBody::EditProvisionedDaemon { .. }
+            | RequestBody::StartProvisionedDaemon { .. }
+            | RequestBody::StopProvisionedDaemon { .. }
+            | RequestBody::RemoveProvisionedDaemon { .. }
+            | RequestBody::ScanHostKey { .. }
+            | RequestBody::ConfirmHostKey { .. }
+            | RequestBody::GetStartAttempt { .. }
+            | RequestBody::ReplaceProvisionedDaemon { .. } => {
+                return Err(Box::new(ServerMessage::refused(
+                    id,
+                    "refused",
+                    "provisioning not wired",
+                )));
+            }
             RequestBody::RevokeDaemon { daemon_id, reason } => {
                 let service = self.enrollment(id)?;
                 enroll_api::revoke_daemon(

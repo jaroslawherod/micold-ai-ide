@@ -654,6 +654,7 @@ pub(crate) fn configured(
         data_dir,
         link_listener: config.link_listener,
         auth: config.auth,
+        provisioning: config.provisioning,
     })
 }
 
@@ -664,6 +665,7 @@ pub(crate) struct FileSettings {
     pub(crate) data_dir: Option<PathBuf>,
     link_listener: Option<micold_core::daemon_config::LinkListenerConfig>,
     auth: Option<micold_core::daemon_config::Auth>,
+    provisioning: Option<micold_core::daemon_config::ProvisioningConfig>,
 }
 
 /// The defaults when neither a flag nor a variable gives a value: the configuration file's data
