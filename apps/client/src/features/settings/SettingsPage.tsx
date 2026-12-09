@@ -60,50 +60,80 @@ export interface SettingsPageProps {
   onBack(): void;
 }
 
-/** The section whose card holds the line `y` px below the top of the column. */
-export function currentSection(tops: Partial<Record<SettingsSectionId, number>>, y: number): SettingsSectionId {
+/** The section whose card holds the line `y` px below the top of the column; the last one when the column is scrolled to its end. */
+export function currentSection(tops: Partial<Record<SettingsSectionId, number>>, y: number, atEnd = false): SettingsSectionId {
   let current: SettingsSectionId = SETTINGS_SECTIONS[0];
   for (const id of SETTINGS_SECTIONS) {
     const top = tops[id];
-    if (top !== undefined && top <= y + CURRENT_SLACK) current = id;
+    if (top !== undefined && (atEnd || top <= y + CURRENT_SLACK)) current = id;
   }
   return current;
 }
+
+/**
+ * Each section card's top from the heights of the cards before it: the cards are the column's
+ * children one after the other, `gap` apart below `padding`. A card that moves without changing size
+ * reports no layout (react-native-web watches sizes), so its top is never read from its own layout.
+ */
+export function topsOf(heights: Partial<Record<SettingsSectionId, number>>, padding: number, gap: number): Partial<Record<SettingsSectionId, number>> {
+  const tops: Partial<Record<SettingsSectionId, number>> = {};
+  let y = padding;
+  for (const id of SETTINGS_SECTIONS) {
+    const h = heights[id];
+    if (h === undefined) break;
+    tops[id] = y;
+    y += h + gap;
+  }
+  return tops;
+}
+
+/** How long after a pick the page keeps its card in view while the sections above it load and grow, in ms. */
+const FOLLOW_MS = 3_000;
 
 export function SettingsPage({ section, onSection, onBack }: SettingsPageProps) {
   const t = useT();
   const theme = useTheme();
   const { wide } = useLayout();
-  const reduced = useReducedMotion();
+  const reducedNow = useReducedMotion();
+  // Read when scrolling, so a change of the setting does not scroll again by itself.
+  const reduced = useRef(reducedNow);
+  reduced.current = reducedNow;
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
-  const tops = useRef<Partial<Record<SettingsSectionId, number>>>({});
+  const padding = wide ? spacing.lg : spacing.sm;
+  const heights = useRef<Partial<Record<SettingsSectionId, number>>>({});
+  const tops = () => topsOf(heights.current, padding, spacing.lg);
   const [current, setCurrent] = useState<SettingsSectionId>(section ?? "account");
-  // The section to bring into view once its card has a place: the address's, then each pick.
-  const pending = useRef<SettingsSectionId | undefined>(section);
-  const scrollTo = useCallback(
-    (id: SettingsSectionId) => {
-      setCurrent(id);
-      const y = tops.current[id];
-      if (y === undefined) {
-        pending.current = id;
-        return;
-      }
-      pending.current = undefined;
-      scroll.current?.scrollTo({ y, animated: !reduced });
-    },
-    [reduced],
-  );
+  // The section last asked for (the address's, then each pick) and when: while the sections above it
+  // load, its card moves down, and the page follows it for FOLLOW_MS.
+  const target = useRef<{ id: SettingsSectionId; at: number } | undefined>(undefined);
+  // While the page scrolls to a pick, the index keeps the pick marked.
+  const picking = useRef(0);
+  const bringIntoView = (animated: boolean) => {
+    const goal = target.current;
+    if (!goal || Date.now() - goal.at > FOLLOW_MS) return;
+    const y = tops()[goal.id];
+    if (y === undefined) return;
+    scroll.current?.scrollTo({ y, animated: animated && !reduced.current });
+  };
+  const scrollTo = (id: SettingsSectionId) => {
+    setCurrent(id);
+    target.current = { id, at: Date.now() };
+    picking.current = Date.now();
+    bringIntoView(true);
+  };
+  const scrollToRef = useRef(scrollTo);
+  scrollToRef.current = scrollTo;
   useEffect(() => {
-    if (section) scrollTo(section);
-  }, [section, scrollTo]);
-  const onLayout = useCallback(
-    (id: SettingsSectionId, y: number) => {
-      tops.current[id] = y;
-      if (pending.current === id) scrollTo(id);
-    },
-    [scrollTo],
-  );
-  const onScroll = useCallback((e: NativeSyntheticEvent<NativeScrollEvent>) => setCurrent(currentSection(tops.current, e.nativeEvent.contentOffset.y)), []);
+    if (section) scrollToRef.current(section);
+  }, [section]);
+  const onLayout = useCallback((id: SettingsSectionId, height: number) => {
+    heights.current[id] = height;
+  }, []);
+  const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    if (Date.now() - picking.current < 1_000) return;
+    const { contentOffset, layoutMeasurement, contentSize } = e.nativeEvent;
+    setCurrent(currentSection(tops(), contentOffset.y, contentOffset.y + layoutMeasurement.height >= contentSize.height - 1));
+  };
   const pick = (id: SettingsSectionId) => {
     scrollTo(id);
     onSection(id);
@@ -129,8 +159,13 @@ export function SettingsPage({ section, onSection, onBack }: SettingsPageProps) 
           testID="settings-content"
           style={{ flex: 1 }}
           onScroll={onScroll}
+          onContentSizeChange={() => bringIntoView(false)}
+          onScrollBeginDrag={() => {
+            target.current = undefined;
+            picking.current = 0;
+          }}
           scrollEventThrottle={64}
-          contentContainerStyle={{ padding: wide ? spacing.lg : spacing.sm, gap: spacing.lg, width: "100%", maxWidth: COLUMN_MAX + 2 * spacing.lg }}
+          contentContainerStyle={{ padding, gap: spacing.lg, width: "100%", maxWidth: COLUMN_MAX + 2 * spacing.lg }}
         >
           <SettingsSections sections={SETTINGS_SECTIONS} onLayout={onLayout} />
         </ScrollView>
@@ -140,7 +175,7 @@ export function SettingsPage({ section, onSection, onBack }: SettingsPageProps) 
 }
 
 /** The content of `sections`, one after the other, over one read of each online daemon's settings. */
-export function SettingsSections({ sections, onLayout }: { sections: readonly SettingsSectionId[]; onLayout?(id: SettingsSectionId, y: number): void }) {
+export function SettingsSections({ sections, onLayout }: { sections: readonly SettingsSectionId[]; onLayout?(id: SettingsSectionId, height: number): void }) {
   const t = useT();
   const snapshot = useSnapshot((s) => s.snapshot);
   const known = snapshot?.daemons ?? [];
@@ -149,7 +184,7 @@ export function SettingsSections({ sections, onLayout }: { sections: readonly Se
     <DaemonSettingsProvider daemons={online.map((d) => d.id)}>
       <OrchestratorTokensProvider>
         {sections.map((id) => (
-          <SettingsCard key={id} level="section" testID={`settings-body-${id}`} title={t(TITLES[id])} onLayout={(e) => onLayout?.(id, e.nativeEvent.layout.y)}>
+          <SettingsCard key={id} level="section" testID={`settings-body-${id}`} title={t(TITLES[id])} onLayout={(e) => onLayout?.(id, e.nativeEvent.layout.height)}>
             <SectionBody id={id} />
           </SettingsCard>
         ))}

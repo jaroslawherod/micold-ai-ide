@@ -6,7 +6,7 @@
 // project set changes and every 5 s while open, says so with a retry when it cannot load, marks a
 // project placed nowhere, and deletes one after a confirmation naming the credentials going with it.
 // #2277 M2 (FR-013, FR-014): each project is its own card (`ProjectCard`), each group saving alone.
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 import { Button, Text, TextInput } from "react-native-paper";
 import type { GithubTokenEntry, RegistryProjectEntry, Snapshot } from "@micold/protocol";
@@ -48,6 +48,8 @@ export function OrchestratorProjects({ tokens, onTokens }: Props) {
   const [projects, setProjects] = useState<RegistryProjectEntry[] | undefined>();
   const [loadFailure, setLoadFailure] = useState<MessageId | null>(null);
   const [reload, setReload] = useState(0);
+  // Bumped when each save starts: a reload that started before it answers with older state and is dropped.
+  const saves = useRef(0);
   const sidebar = useSnapshot((s) => projectSet(s.snapshot));
   const [identity, setIdentity] = useState("");
   const { busy, failure, run } = useRequest();
@@ -55,9 +57,10 @@ export function OrchestratorProjects({ tokens, onTokens }: Props) {
   // the sidebar's projects change, every REGISTRY_POLL_MS while open, and on a retry.
   useEffect(() => {
     let current = true;
+    const started = saves.current;
     orchestrator.listProjectRegistry().then(
       (list) => {
-        if (!current) return;
+        if (!current || saves.current !== started) return;
         setProjects(byIdentity(list));
         setLoadFailure(null);
       },
@@ -72,7 +75,24 @@ export function OrchestratorProjects({ tokens, onTokens }: Props) {
     return () => clearInterval(timer);
   }, []);
   const retry = useCallback(() => setReload((n) => n + 1), []);
-  const onList = useCallback((list: RegistryProjectEntry[]) => setProjects(byIdentity(list)), []);
+  const onList = useCallback((list: RegistryProjectEntry[]) => {
+    saves.current += 1;
+    applied.current = issued.current;
+    setProjects(byIdentity(list));
+  }, []);
+  // Each group's save is numbered when it starts; its answer is applied only when no later save's
+  // answer was: saves of several groups at once may answer out of order (review A).
+  const issued = useRef(0);
+  const applied = useRef(0);
+  const beginSave = useCallback(() => {
+    const seq = ++issued.current;
+    saves.current += 1;
+    return (list: RegistryProjectEntry[]) => {
+      if (seq < applied.current) return;
+      applied.current = seq;
+      setProjects(byIdentity(list));
+    };
+  }, []);
   return (
     <View testID="settings-orchestrator-projects" style={{ gap: spacing.md }}>
       <Text variant="bodySmall">{t("settings.project.sectionHint")}</Text>
@@ -91,7 +111,7 @@ export function OrchestratorProjects({ tokens, onTokens }: Props) {
         </View>
       ) : null}
       {(projects ?? []).map((p) => (
-        <ProjectCard key={p.identity} project={p} tokens={tokens} onTokens={onTokens} onList={onList} onDeleted={onList} onRetry={retry} />
+        <ProjectCard key={p.identity} project={p} tokens={tokens} onTokens={onTokens} beginSave={beginSave} onDeleted={onList} onRetry={retry} />
       ))}
       <SettingsCard testID="orchestrator-project-add" title={t("settings.project.add.title")}>
         <TextInput

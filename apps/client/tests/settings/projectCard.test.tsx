@@ -51,6 +51,50 @@ describe("project card (#2277 M2)", () => {
     expect(screen.getByTestId(`project-token-status-${APP}`)).toHaveTextContent("No token");
   });
 
+  it("keeps a group's unsaved edits while the project card is collapsed", async () => {
+    await openSettings(await stored());
+    await type("Default branch of app", "develop");
+    await press(screen.getByRole("button", { name: "Hide app" }));
+    expect(screen.queryByLabelText("Default branch of app")).toBeNull();
+    await press(screen.getByRole("button", { name: "Show app" }));
+    expect(value("Default branch of app")).toBe("develop");
+  });
+
+  it("still lists the projects when the token list cannot be read", async () => {
+    const mock = await stored();
+    jest.spyOn(mock.api.orchestrator, "listGithubTokens").mockRejectedValue(new ApiError("unavailable"));
+    await openSettings(mock);
+    expect(screen.getByTestId(`orchestrator-project-${APP}`)).toBeOnTheScreen();
+    expect(screen.getByTestId(`project-token-status-${APP}`)).toHaveTextContent("No token");
+  });
+
+  it("keeps a newer save when an older one answers last", async () => {
+    const mock = await stored();
+    await openSettings(mock);
+    const real = mock.api.orchestrator.updateProject.bind(mock.api.orchestrator);
+    // The Git author's save is answered with the state from before the repository's save.
+    const before = await mock.api.orchestrator.listProjectRegistry();
+    let answerGit: (() => void) | undefined;
+    jest.spyOn(mock.api.orchestrator, "updateProject").mockImplementation(async (id, patch) => {
+      if ("gitIdentity" in patch) {
+        await real(id, patch);
+        await new Promise<void>((resolve) => (answerGit = resolve));
+        return before.map((p) => (p.identity === id ? { ...p, gitIdentity: patch.gitIdentity ?? null } : p));
+      }
+      return real(id, patch);
+    });
+    await type("Git author name for app", "Grace");
+    await act(async () => fireEvent.press(screen.getByRole("button", { name: "Save git author for app" })));
+    await type("Default branch of app", "develop");
+    await press(screen.getByRole("button", { name: "Save repository of app" }));
+    expect(value("Default branch of app")).toBe("develop");
+    await act(async () => answerGit?.());
+    await act(async () => {});
+    // The older answer is dropped: the repository save's answer, which has both, stays.
+    expect(value("Default branch of app")).toBe("develop");
+    expect(screen.getByText("Git author: Grace <ada@example.org>")).toBeOnTheScreen();
+  });
+
   it("saves each group alone", async () => {
     const mock = await stored();
     await openSettings(mock);

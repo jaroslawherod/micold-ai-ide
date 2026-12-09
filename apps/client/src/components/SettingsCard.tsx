@@ -22,12 +22,14 @@ export interface SettingsCardProps {
   level?: "section" | "group";
   /** The region's accessible name when the title alone repeats on the page (a daemon's or a project's group); the title by default. */
   label?: string;
+  /** The title's heading level; 2 for a section, 3 for a group by default. */
+  headingLevel?: number;
   /** Text under the title, beside it (an identity, a status). */
   subtitle?: string;
   onLayout?: (event: LayoutChangeEvent) => void;
 }
 
-export function SettingsCard({ title, description, children, testID, collapsible = false, initiallyCollapsed = false, level = "group", label = title, subtitle, onLayout }: SettingsCardProps) {
+export function SettingsCard({ title, description, children, testID, collapsible = false, initiallyCollapsed = false, level = "group", label = title, headingLevel, subtitle, onLayout }: SettingsCardProps) {
   const t = useT();
   const theme = useTheme();
   const [collapsed, setCollapsed] = useState(collapsible && initiallyCollapsed);
@@ -44,7 +46,7 @@ export function SettingsCard({ title, description, children, testID, collapsible
       <View role="region" accessibilityLabel={label} aria-label={label} style={{ padding: spacing.md, gap: spacing.sm }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
           <View style={{ flex: 1, minWidth: 0 }}>
-            <Text variant={section ? "headlineSmall" : "titleMedium"} accessibilityRole="header" aria-level={section ? 2 : 3}>
+            <Text variant={section ? "headlineSmall" : "titleMedium"} accessibilityRole="header" aria-level={headingLevel ?? (section ? 2 : 3)}>
               {title}
             </Text>
             {subtitle ? (
@@ -68,7 +70,8 @@ export function SettingsCard({ title, description, children, testID, collapsible
             />
           ) : null}
         </View>
-        {collapsed ? null : <View style={{ gap: spacing.md }}>{children}</View>}
+        {/* Hidden, not unmounted: the groups inside keep their unsaved edits while collapsed (FR-014). */}
+        <View style={{ gap: spacing.md, display: collapsed ? "none" : "flex" }}>{children}</View>
       </View>
     </Card>
   );

@@ -52,11 +52,16 @@ function useOrchestratorTokens(): TokensState {
   return state;
 }
 
-/** Settings › Projects: the registry's projects, each its own card, once the token list is read. */
+/**
+ * Settings › Projects: the registry's projects, each its own card, once the token list is read. When
+ * it cannot be read the projects still show, with no token to map them to (the Tokens card says why).
+ */
 export function OrchestratorProjectsSection() {
-  const { tokens, setTokens } = useOrchestratorTokens();
-  return tokens ? <OrchestratorProjects tokens={tokens} onTokens={setTokens} /> : null;
+  const { tokens, setTokens, loadFailure } = useOrchestratorTokens();
+  return tokens || loadFailure ? <OrchestratorProjects tokens={tokens ?? NO_TOKENS} onTokens={setTokens} /> : null;
 }
+
+const NO_TOKENS: GithubTokenEntry[] = [];
 
 type Confirm = { token: GithubTokenEntry; projects: string[] };
 

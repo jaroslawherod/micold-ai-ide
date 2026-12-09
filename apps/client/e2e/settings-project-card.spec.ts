@@ -16,7 +16,7 @@ test("the project card holds every group and collapses", async ({ page }) => {
   await expect(card.getByText(APP, { exact: true })).toBeVisible();
   for (const g of GROUPS) await expect(page.getByTestId(`project-group-${g}-${APP}`)).toBeVisible();
   await card.getByRole("button", { name: "Hide app" }).click();
-  await expect(page.getByTestId(`project-group-git-${APP}`)).toHaveCount(0);
+  await expect(page.getByTestId(`project-group-git-${APP}`)).toBeHidden();
   await card.getByRole("button", { name: "Show app" }).click();
   await expect(page.getByTestId(`project-group-git-${APP}`)).toBeVisible();
 });

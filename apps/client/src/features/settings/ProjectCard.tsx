@@ -22,8 +22,8 @@ export type ProjectCardProps = {
   tokens: GithubTokenEntry[];
   /** The token list changed (a mapping moved). */
   onTokens(tokens: GithubTokenEntry[]): void;
-  /** A save answered with the registry's new list. */
-  onList(list: RegistryProjectEntry[]): void;
+  /** A save starts: returns what applies its answer, the registry's new list (dropped when a later save's answer was applied). */
+  beginSave(): (list: RegistryProjectEntry[]) => void;
   /** A deletion answered with the new list. */
   onDeleted(list: RegistryProjectEntry[]): void;
   /** The list is stale (a refused deletion): load it again. */
@@ -31,10 +31,11 @@ export type ProjectCardProps = {
 };
 
 /** A group's own request: busy, failure and a save that answers with the registry's new list. */
-function useGroupSave(project: RegistryProjectEntry, onList: (list: RegistryProjectEntry[]) => void, onTokens?: (tokens: GithubTokenEntry[]) => void) {
+function useGroupSave(project: RegistryProjectEntry, beginSave: () => (list: RegistryProjectEntry[]) => void, onTokens?: (tokens: GithubTokenEntry[]) => void) {
   const { orchestrator } = useApi();
   const { busy, failure, run } = useRequest();
-  const save = (patch: RegistryPatch, after?: () => void) =>
+  const save = (patch: RegistryPatch, after?: () => void) => {
+    const onList = beginSave();
     run(
       async () => {
         const list = await orchestrator.updateProject(project.identity, patch);
@@ -46,6 +47,7 @@ function useGroupSave(project: RegistryProjectEntry, onList: (list: RegistryProj
         after?.();
       },
     );
+  };
   return { busy, failure, save };
 }
 
@@ -58,41 +60,42 @@ function GroupFailure({ failure, testID }: { failure: MessageId | null; testID: 
   ) : null;
 }
 
-export function ProjectCard({ project: p, tokens, onTokens, onList, onDeleted, onRetry }: ProjectCardProps) {
+export function ProjectCard({ project: p, tokens, onTokens, beginSave, onDeleted, onRetry }: ProjectCardProps) {
   const t = useT();
   const id = p.identity;
   const group = (name: string) => `project-group-${name}-${id}`;
   // A group's title repeats in every project's card: its region names the project too.
-  const named = (title: string) => ({ title, label: t("settings.card.inSection", { title, section: p.name }) });
+  const named = (title: string) => ({ title, label: t("settings.card.inSection", { title, section: p.name }), headingLevel: 4 });
   return (
     <SettingsCard testID={`orchestrator-project-${id}`} title={p.name} subtitle={id} collapsible>
-      <DeleteWhenNowhere project={p} onDeleted={onDeleted} onRetry={onRetry} />
+      {/* Keyed by whether it is placed: a confirmation opened earlier never comes back stale. */}
+      <DeleteWhenNowhere key={p.placements.length === 0 ? "nowhere" : "placed"} project={p} onDeleted={onDeleted} onRetry={onRetry} />
       <SettingsCard testID={group("repository")} {...named(t("settings.project.repository.title"))}>
-        <RepositoryGroup project={p} part="repository" onList={onList} />
+        <RepositoryGroup project={p} part="repository" beginSave={beginSave} />
       </SettingsCard>
       <SettingsCard testID={group("token")} {...named(t("settings.project.token.title"))} description={t("settings.orchestratorProjects.hint")}>
-        <TokenGroup project={p} tokens={tokens} onTokens={onTokens} onList={onList} />
+        <TokenGroup project={p} tokens={tokens} onTokens={onTokens} beginSave={beginSave} />
       </SettingsCard>
       <SettingsCard testID={group("git")} {...named(t("settings.orchestratorProjects.git.title"))}>
-        <GitGroup project={p} onList={onList} />
+        <GitGroup project={p} beginSave={beginSave} />
       </SettingsCard>
       <SettingsCard testID={group("jira")} {...named(t("settings.jira"))}>
-        <RepositoryGroup project={p} part="jira" onList={onList} />
+        <RepositoryGroup project={p} part="jira" beginSave={beginSave} />
       </SettingsCard>
       <SettingsCard testID={group("env")} {...named(t("settings.orchestratorProjects.env.title"))}>
-        <EnvGroup project={p} onList={onList} />
+        <EnvGroup project={p} beginSave={beginSave} />
       </SettingsCard>
       <SettingsCard testID={group("placements")} {...named(t("settings.project.placements.title"))} description={t("settings.project.placements.hint")}>
-        <PlacementsGroup project={p} onList={onList} />
+        <PlacementsGroup project={p} beginSave={beginSave} />
       </SettingsCard>
     </SettingsCard>
   );
 }
 
-type GroupProps = { project: RegistryProjectEntry; onList(list: RegistryProjectEntry[]): void };
+type GroupProps = { project: RegistryProjectEntry; beginSave(): (list: RegistryProjectEntry[]) => void };
 
-function RepositoryGroup({ project, part, onList }: GroupProps & { part: "repository" | "jira" }) {
-  const { busy, failure, save } = useGroupSave(project, onList);
+function RepositoryGroup({ project, part, beginSave }: GroupProps & { part: "repository" | "jira" }) {
+  const { busy, failure, save } = useGroupSave(project, beginSave);
   return (
     <>
       <ProjectSettingsEditor project={project} part={part} headed={false} busy={busy} onSave={(patch) => save(patch)} />
@@ -101,9 +104,9 @@ function RepositoryGroup({ project, part, onList }: GroupProps & { part: "reposi
   );
 }
 
-function GitGroup({ project, onList }: GroupProps) {
+function GitGroup({ project, beginSave }: GroupProps) {
   const t = useT();
-  const { busy, failure, save } = useGroupSave(project, onList);
+  const { busy, failure, save } = useGroupSave(project, beginSave);
   const author = project.gitIdentity;
   return (
     <>
@@ -114,8 +117,8 @@ function GitGroup({ project, onList }: GroupProps) {
   );
 }
 
-function EnvGroup({ project, onList }: GroupProps) {
-  const { busy, failure, save } = useGroupSave(project, onList);
+function EnvGroup({ project, beginSave }: GroupProps) {
+  const { busy, failure, save } = useGroupSave(project, beginSave);
   return (
     <>
       <EnvAllowlistEditor project={project.name} names={project.envAllowlist} headed={false} busy={busy} onSave={(names, after) => save({ envAllowlist: names }, after)} />
@@ -124,9 +127,9 @@ function EnvGroup({ project, onList }: GroupProps) {
   );
 }
 
-function TokenGroup({ project: p, tokens, onTokens, onList }: GroupProps & { tokens: GithubTokenEntry[]; onTokens(tokens: GithubTokenEntry[]): void }) {
+function TokenGroup({ project: p, tokens, onTokens, beginSave }: GroupProps & { tokens: GithubTokenEntry[]; onTokens(tokens: GithubTokenEntry[]): void }) {
   const t = useT();
-  const { busy, failure, save } = useGroupSave(p, onList, onTokens);
+  const { busy, failure, save } = useGroupSave(p, beginSave, onTokens);
   const mapped = tokens.find((tok) => tok.id === p.token);
   const status =
     p.tokenChoice === "mapped" && mapped
@@ -169,9 +172,9 @@ function TokenGroup({ project: p, tokens, onTokens, onList }: GroupProps & { tok
   );
 }
 
-function PlacementsGroup({ project: p, onList }: GroupProps) {
+function PlacementsGroup({ project: p, beginSave }: GroupProps) {
   const t = useT();
-  const { busy, failure, save } = useGroupSave(p, onList);
+  const { busy, failure, save } = useGroupSave(p, beginSave);
   const [daemon, setDaemon] = useState("");
   const [path, setPath] = useState("");
   const d = daemon.trim();

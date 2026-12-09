@@ -8,7 +8,7 @@ import { AccessibilityInfo } from "react-native";
 import { act, fireEvent, screen, within } from "@testing-library/react-native";
 import { createMockApi } from "@micold/protocol/mock";
 import { daemonId } from "@micold/protocol";
-import { SETTINGS_SECTIONS, SettingsPage, currentSection, sectionOf, type SettingsSectionId } from "../../src/features/settings/SettingsPage";
+import { SETTINGS_SECTIONS, SettingsPage, currentSection, sectionOf, topsOf, type SettingsSectionId } from "../../src/features/settings/SettingsPage";
 import { SnapshotProvider } from "../../src/features/sidebar/SnapshotProvider";
 import { localeStore } from "../../src/i18n/localeStore";
 import { preferences } from "../../src/platform/preferences";
@@ -81,6 +81,16 @@ describe("Settings page", () => {
     expect(currentSection(tops, 290)).toBe("appearance");
     expect(currentSection(tops, 1000)).toBe("projects");
     expect(currentSection(tops, 9999)).toBe("daemons");
+  });
+
+  it("marks the last section when the column is scrolled to its end", () => {
+    expect(currentSection({ account: 0, appearance: 300, tokens: 3300 }, 3000, true)).toBe("tokens");
+  });
+
+  it("works out each card's top from the heights of the cards above it", () => {
+    expect(topsOf({ account: 100, appearance: 200, projects: 50 }, 16, 24)).toEqual({ account: 16, appearance: 140, projects: 364 });
+    // A card not laid out yet leaves the ones after it unknown.
+    expect(topsOf({ account: 100, projects: 50 }, 16, 24)).toEqual({ account: 16 });
   });
 
   it("goes back with its back control", async () => {
