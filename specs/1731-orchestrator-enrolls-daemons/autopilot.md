@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/1731_triage-app-enrolls-daemons
 - **Started**: 2026-12-08
 - **Phase**: tasks
-- **Next step**: tasks review, then gate and design PR
+- **Next step**: design PR merged, then M1
 
 ## Pull requests
 
@@ -24,7 +24,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|---|---|
 | M1 | T001–T011, T013–T015, T017, T018 | full | host provisioning: token minted, config + token delivered, spike and licence check recorded | | pending |
 | M2 | T012, T016, T040 | full | delivered host daemon enrolls itself at start | | pending |
-| M3 | T019–T026, T041, T042 | full | SSH, container, pod delivery | | pending |
+| M3 | T019–T026, T041–T043 | full | SSH, container, pod delivery | | pending |
 | M4 | T027–T033 | full | sessions cannot read key/token (Landlock) | | pending |
 | M5 | T034–T039 | light | Settings → Daemons form and state | | pending |
 
@@ -60,3 +60,5 @@ None.
 ## Follow-ups not done
 
 - Verified: the issue's "existing delivery (#1526-#1528)" has no caller since #1959 removed micold-client; spec Background records it. The clarify unit decides FR-010.
+
+- tasks review round 1 (opus): 3 MAJOR + 3 MINOR, all fixed (T043 added, T022 files, T033 guide, T017 order, paths, Satisfies); fixed, prose only (task wording), no round 2.
