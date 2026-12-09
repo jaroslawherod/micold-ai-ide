@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/2317_local-kind-stack-run-2-daemons-each-in-its-own-pod
 - **Started**: 2026-12-09
 - **Phase**: tasks
-- **Next step**: design PR #2320 open; after merge, milestone M1 (T001–T012)
+- **Next step**: design PR #2320 open, verdict recorded (scope 2320); after merge, milestone M1 (T001–T012)
 
 ## Pull requests
 
@@ -51,6 +51,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Plan | 2 | plan fix diff | a00fb7e7b0f92c846bdc4e66a8fc359be9f5c25d | 534048fcfcf8325c863878730e0fb55848f62936:23b5b9b909cab5633281d717bcec7ae75f6fc6c4 | CLEAN |
 | Tasks | 1 | tasks.md, plan/spec analyze fixes | 700e2c1c872fbfa03349430e59d6148e616bf41f | c3017141829184b6816818568cdd9e910966f6b1:9a1326853989c28e0a517fc97f36754c61690f8d | CHANGES: 2 MAJOR, 2 MINOR (all fixed: tests/live checks moved before their changes and renumbered, M2 tier full, T019 schema reason) |
 | Tasks | 2 | tasks fix diff | 700e2c1c872fbfa03349430e59d6148e616bf41f | 48f725a829414237f75d57db29bbca6d66133d4b:700e2c1c872fbfa03349430e59d6148e616bf41f | CLEAN (1 MINOR: D7 task IDs, fixed) |
+| Tasks | 2 | 2320 | 700e2c1c872fbfa03349430e59d6148e616bf41f | 48f725a829414237f75d57db29bbca6d66133d4b:700e2c1c872fbfa03349430e59d6148e616bf41f | CLEAN: design PR verdict; tasks round 2 covered the final spec/plan/tasks, head differs only in ledger since |
 
 ## Declined review findings
 
