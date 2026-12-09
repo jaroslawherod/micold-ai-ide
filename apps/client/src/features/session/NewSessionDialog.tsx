@@ -9,18 +9,19 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Button, Dialog } from "react-native-paper";
 import { AppDialog } from "../../components/AppDialog";
-import type { DaemonId, LocationId, NewSessionKind, PermissionMode, ProjectId, SessionId } from "@micold/protocol";
+import type { Daemon, DaemonId, LocationId, NewSessionKind, PermissionMode, Project, ProjectId, SessionId } from "@micold/protocol";
 import { useApi } from "../../api/ApiProvider";
 import { BypassConfirmDialog } from "./BypassConfirmDialog";
 import { DEFAULT_PERMISSION_MODE, modeChoice } from "./permissionModes";
 import { NewSessionDetails, TERMINAL } from "./NewSessionDetails";
 import { NewSessionPicker } from "./NewSessionPicker";
-import { worktreeChoices } from "./worktreeChoices";
+import { newWorktreeProject, preselection, worktreeChoices } from "./worktreeChoices";
 import { useT } from "../../i18n/IntlProvider";
 import { useRequest } from "../projects/useRequest";
 import { useSnapshot } from "../sidebar/SnapshotProvider";
 /** Providers whose CLI the daemon can run as a structured session (micold-core `structured_args`). */
 const STRUCTURED_PROVIDERS: ReadonlySet<string> = new Set(["claude_code"]);
+const NO_DAEMONS: readonly Daemon[] = [];
 
 /** Where a new worktree's first prompt is rendered: its daemon and project, and the title of the issue or ticket it was made from (#2061 M6c3). */
 export interface FirstPromptSource {
@@ -41,24 +42,27 @@ export interface NewSessionDialogProps {
   openSession?: SessionId;
   /** Set for the worktree just created at `locationId`: an agent session there is offered a first prompt, prefilled from the daemon's default prompt template. */
   firstPrompt?: FirstPromptSource;
+  /** Absent: the Picker has no "+ New worktree…" link. Else it closes nothing itself: the host opens the new-worktree flow for `project`. */
+  onNewWorktree?: (project: Project) => void;
   onDismiss(): void;
   onCreated(id: SessionId): void;
 }
 
-export function NewSessionDialog({ visible, locationId, preferredLocationId, openSession, firstPrompt, onDismiss, onCreated }: NewSessionDialogProps) {
+export function NewSessionDialog({ visible, locationId, preferredLocationId, openSession, firstPrompt, onNewWorktree, onDismiss, onCreated }: NewSessionDialogProps) {
   const t = useT();
   const { orchestrator } = useApi();
   const snapshot = useSnapshot((s) => s.snapshot);
   const connection = useSnapshot((s) => s.connection);
+  const everyChoice = useMemo(() => (snapshot ? worktreeChoices(snapshot, connection) : []), [snapshot, connection]);
   // The worktrees on a live daemon: where a session can go now.
-  const choices = useMemo(() => (snapshot ? worktreeChoices(snapshot, connection).filter((c) => c.live) : []), [snapshot, connection]);
+  const choices = useMemo(() => everyChoice.filter((c) => c.live), [everyChoice]);
   const [step, setStep] = useState<"picker" | "details">(locationId ? "details" : "picker");
   const [picked, setPicked] = useState<LocationId | undefined>(locationId);
-  // The selected worktree, else the open session's, else the first location, among those online, is
+  // The selected worktree, else the open session's, else the first usable one, among those online, is
   // checked by default and then pinned like a pick: a checked location never moves to another one on its
   // own (its daemon went offline, or a new worktree is not in the feed yet).
   const openLocation = snapshot?.sessions.find((s) => s.id === openSession)?.locationId;
-  const firstChoice = [preferredLocationId, openLocation].map((id) => choices.find((c) => c.location.id === id)).find((c) => c)?.location.id ?? choices[0]?.location.id;
+  const firstChoice = preselection(everyChoice, preferredLocationId, openLocation);
   useEffect(() => {
     if (picked === undefined && firstChoice !== undefined) setPicked(firstChoice);
   }, [picked, firstChoice]);
@@ -67,7 +71,9 @@ export function NewSessionDialog({ visible, locationId, preferredLocationId, ope
   const daemon = choice?.daemonId;
   const daemonName = snapshot?.daemons.find((d) => d.id === daemon)?.name ?? daemon ?? "";
   // Why there is nothing to start in, if so.
-  const message = pending ? t("session.new.waitingLocation") : choices.length === 0 ? t("session.new.noDaemon") : !choice ? t("session.new.locationGone") : undefined;
+  const pickerMessage = pending ? t("session.new.waitingLocation") : choices.length === 0 ? t("session.new.noDaemon") : undefined;
+  const message = pickerMessage ?? (!choice ? t("session.new.locationGone") : undefined);
+  const newWorktree = onNewWorktree && newWorktreeProject(choices, choice?.location.id);
   const [providers, setProviders] = useState<string[]>([]);
   // The user's pick of kind wins; until then the daemon's default, when it offers it, else Terminal.
   const [pickedKind, setKind] = useState<string | undefined>(undefined);
@@ -144,8 +150,10 @@ export function NewSessionDialog({ visible, locationId, preferredLocationId, ope
     run(() => (Object.keys(options).length ? orchestrator.createSession(where, chosen, options) : orchestrator.createSession(where, chosen)), onCreated);
   };
 
+  // An unusable worktree is listed but cannot be gone to (FR-007, FR-008).
+  const canNext = choice?.usable === true;
   const next = () => {
-    if (choice) setStep("details");
+    if (canNext) setStep("details");
   };
   const change = () => {
     clear();
@@ -156,7 +164,18 @@ export function NewSessionDialog({ visible, locationId, preferredLocationId, ope
       <AppDialog visible={visible} onDismiss={dismiss} busy={busy} testID="new-session-dialog">
         <Dialog.Title>{t("session.new.title")}</Dialog.Title>
         {step === "picker" ? (
-          <NewSessionPicker t={t} choices={choices} checked={choice} message={message} onPick={setPicked} onSubmit={next} />
+          <NewSessionPicker
+            t={t}
+            choices={everyChoice}
+            daemons={snapshot?.daemons ?? NO_DAEMONS}
+            picked={picked ?? firstChoice}
+            preferred={preferredLocationId}
+            open={openLocation}
+            message={pickerMessage}
+            onPick={setPicked}
+            onSubmit={next}
+            onNewWorktree={onNewWorktree && newWorktree ? () => onNewWorktree(newWorktree) : undefined}
+          />
         ) : (
           <NewSessionDetails
             t={t}
@@ -183,7 +202,7 @@ export function NewSessionDialog({ visible, locationId, preferredLocationId, ope
             {t("common.cancel")}
           </Button>
           {step === "picker" ? (
-            <Button testID="new-session-next" mode="contained" onPress={next} disabled={!choice} accessibilityLabel={t("session.new.next")}>
+            <Button testID="new-session-next" mode="contained" onPress={next} disabled={!canNext} accessibilityLabel={t("session.new.next")}>
               {t("session.new.next")}
             </Button>
           ) : (

@@ -45,17 +45,17 @@
 
 **Independent test**: open New session from the drawer, type part of a branch, Down, Enter: Details shows the matching worktree.
 
-- [ ] T021 [US3] Write failing jest tests for Recent, fallback chain, grouping and daemon name, no repeat, filter (project, worktree, branch, case, `Default`, no match, selected kept listed), pinned (offline daemon, deleted, wins over filter) and `moveSelection` (skip pinned and unusable, wrap or clamp, empty) in tests/session/worktreeChoices.test.ts
-- [ ] T022 [P] [US3] Write failing jest tests for the redesigned picker (search, groups, Recent, rows with count and status, arrows, Enter, Enter ignored when pinned, "+ New worktree…" calls `onNewWorktree` and is hidden without the prop, no-live-daemon message) in tests/session/NewSessionPicker.test.tsx
-- [ ] T023 [P] [US3] Write failing Playwright mock spec `start from the picker` (drawer New session, type a branch fragment, ArrowDown, Enter, Details of that worktree, Start), Recent first and preselected, offline daemon's worktree hidden, pinned row on `pushChange` remove, "+ New worktree…" from `index.tsx` and from Settings landing on Details; confirm it fails on main, in e2e/new-session-picker.spec.ts
-- [ ] T024 [US3] Extend `worktreeChoices` with `pickerModel`, `filterChoices`, `moveSelection`, recent and pinning per data-model.md in src/features/session/worktreeChoices.ts
-- [ ] T025 [P] [US3] Create `PickerRow` (worktree title, branch, session count, status; `selectable=false` for unusable; accessible label with the full text) in src/components/PickerRow.tsx
-- [ ] T026 [US3] Redesign `NewSessionPicker` (Searchbar, Recent, project groups with daemon name, `PickerRow`, pinned row, keyboard, Next, scrolling list with fixed search and footer) in src/features/session/NewSessionPicker.tsx
-- [ ] T027 [US3] Add the optional `onNewWorktree(project)` prop to the dialog and have the three hosts open `NewWorktreeDialog` from it in src/features/session/NewSessionDialog.tsx, app/(app)/index.tsx, app/(app)/settings.tsx, src/features/sidebar/Sidebar.tsx
-- [ ] T028 [P] [US3] Add the M2 catalog keys (`session.new.recent`, `newWorktree`, `pickerRow`, `unavailable` for the pinned Picker row, `sessionCount` ICU plural; remove `location`, `locationOption` when unused) to src/i18n/en.json and src/i18n/pl.json
-- [ ] T029 [US3] Update e2e/dialogs.spec.ts (location search, "No location matches.", checked-listed-first cases, lines 79-93) and e2e/worktree-session.spec.ts for the grouped picker
-- [ ] T030 [P] [US3] Add screenshots of both steps in light and dark and the hovered row action in e2e/screenshots.spec.ts
-- [ ] T031 [US3] Document the redesigned picker (search, Recent, groups, "+ New worktree…") in docs/user-guide/web-client.md
+- [x] T021 [US3] Write failing jest tests for Recent, fallback chain, grouping and daemon name, no repeat, filter (project, worktree, branch, case, `Default`, no match, selected kept listed), pinned (offline daemon, deleted, wins over filter) and `moveSelection` (skip pinned and unusable, wrap or clamp, empty) in tests/session/worktreeChoices.test.ts
+- [x] T022 [P] [US3] Write failing jest tests for the redesigned picker (search, groups, Recent, rows with count and status, arrows, Enter, Enter ignored when pinned, "+ New worktree…" calls `onNewWorktree` and is hidden without the prop, no-live-daemon message) in tests/session/NewSessionPicker.test.tsx
+- [x] T023 [P] [US3] Write failing Playwright mock spec `start from the picker` (drawer New session, type a branch fragment, ArrowDown, Enter, Details of that worktree, Start), Recent first and preselected, offline daemon's worktree hidden, pinned row on `pushChange` remove, "+ New worktree…" from `index.tsx` and from Settings landing on Details; confirm it fails on main, in e2e/new-session-picker.spec.ts
+- [x] T024 [US3] Extend `worktreeChoices` with `pickerModel`, `filterChoices`, `moveSelection`, recent and pinning per data-model.md in src/features/session/worktreeChoices.ts
+- [x] T025 [P] [US3] Create `PickerRow` (worktree title, branch, session count, status; `selectable=false` for unusable; accessible label with the full text) in src/components/PickerRow.tsx
+- [x] T026 [US3] Redesign `NewSessionPicker` (Searchbar, Recent, project groups with daemon name, `PickerRow`, pinned row, keyboard, Next, scrolling list with fixed search and footer) in src/features/session/NewSessionPicker.tsx
+- [x] T027 [US3] Add the optional `onNewWorktree(project)` prop to the dialog and have the three hosts open `NewWorktreeDialog` from it in src/features/session/NewSessionDialog.tsx, app/(app)/index.tsx, app/(app)/settings.tsx, src/features/sidebar/Sidebar.tsx
+- [x] T028 [P] [US3] Add the M2 catalog keys (`session.new.recent`, `newWorktree`, `pickerRow`, `unavailable` for the pinned Picker row, `sessionCount` ICU plural; remove `location`, `locationOption` when unused) to src/i18n/en.json and src/i18n/pl.json
+- [x] T029 [US3] Update e2e/dialogs.spec.ts (location search, "No location matches.", checked-listed-first cases, lines 79-93) and e2e/worktree-session.spec.ts for the grouped picker
+- [x] T030 [P] [US3] Add screenshots of both steps in light and dark and the hovered row action in e2e/screenshots.spec.ts
+- [x] T031 [US3] Document the redesigned picker (search, Recent, groups, "+ New worktree…") in docs/user-guide/web-client.md
 
 ## Dependencies and order
 

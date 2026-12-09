@@ -4,7 +4,7 @@
 import React from "react";
 import { StyleSheet } from "react-native";
 import { act, fireEvent, screen } from "@testing-library/react-native";
-import { ApiError, daemonId, locationId, sessionId, type LocationId, type SessionId } from "@micold/protocol";
+import { ApiError, daemonId, locationId, sessionId, type LocationId, type Project, type SessionId } from "@micold/protocol";
 import { createMockApi } from "@micold/protocol/mock";
 import { NewSessionDialog, type FirstPromptSource } from "../../src/features/session/NewSessionDialog";
 import { SnapshotProvider } from "../../src/features/sidebar/SnapshotProvider";
@@ -12,14 +12,14 @@ import { localeStore } from "../../src/i18n/localeStore";
 import { buildTheme } from "../../src/theme/buildTheme";
 import { renderWithApi } from "../support/renderWithApi";
 
-type Where = { locationId?: LocationId; preferredLocationId?: LocationId; openSession?: SessionId; firstPrompt?: FirstPromptSource };
+type Where = { locationId?: LocationId; preferredLocationId?: LocationId; openSession?: SessionId; firstPrompt?: FirstPromptSource; onNewWorktree?: (project: Project) => void };
 /** Renders the dialog on its first step; `open` goes on to the Details step. */
 async function show(mock = createMockApi(), where: Where = {}) {
   const created: SessionId[] = [];
   const dismissed = jest.fn();
   const { view } = renderWithApi(
     <SnapshotProvider>
-      <NewSessionDialog visible locationId={where.locationId} preferredLocationId={where.preferredLocationId} openSession={where.openSession} firstPrompt={where.firstPrompt} onDismiss={dismissed} onCreated={(id) => created.push(id)} />
+      <NewSessionDialog visible locationId={where.locationId} preferredLocationId={where.preferredLocationId} openSession={where.openSession} firstPrompt={where.firstPrompt} onNewWorktree={where.onNewWorktree} onDismiss={dismissed} onCreated={(id) => created.push(id)} />
     </SnapshotProvider>,
     mock,
   );
@@ -27,6 +27,8 @@ async function show(mock = createMockApi(), where: Where = {}) {
   await act(async () => {});
   return { mock, created, dismissed };
 }
+const row = (id: string) => screen.getByTestId(`new-session-row-${id}`);
+const rowChecked = (id: string) => row(id).props.accessibilityState?.checked;
 const next = () => act(async () => fireEvent.press(screen.getByTestId("new-session-next")));
 /** The dialog on Details: opened there with a `locationId`, else through the Picker's Next. */
 async function open(mock = createMockApi(), where: Where = {}) {
@@ -207,11 +209,11 @@ describe("NewSessionDialog", () => {
 describe("NewSessionDialog defaults and search", () => {
   beforeEach(() => localeStore.getState().setLocale("en"));
   const checked = (name: string) => screen.getByRole("radio", { name }).props.accessibilityState?.checked;
-  const locations = () => screen.getAllByRole("radio").map((r) => r.props.accessibilityLabel as string).filter((l) => l.includes(" / "));
+  const locations = () => screen.getAllByRole("radio").map((r) => String(r.props.testID).replace("new-session-row-", ""));
 
   it("preselects the selected worktree", async () => {
     await show(createMockApi(), { preferredLocationId: locationId("d1-p2-l3") });
-    expect(checked("project-12 / feature-3")).toBe(true);
+    expect(rowChecked("d1-p2-l3")).toBe(true);
   });
 
   it("falls back to the first online location when the selected worktree's daemon is offline (review A F1)", async () => {
@@ -219,25 +221,25 @@ describe("NewSessionDialog defaults and search", () => {
     mock.control.pushChange({ kind: "daemon-status", daemonId: daemonId("d1"), status: "offline" });
     await show(mock, { preferredLocationId: locationId("d1-p2-l3") });
     expect(screen.queryByText(/not reachable now/)).toBeNull();
-    expect(screen.queryByRole("radio", { name: "project-12 / feature-3" })).toBeNull();
-    expect(checked(locations()[0]!)).toBe(true);
+    expect(screen.queryByTestId("new-session-row-d1-p2-l3")).toBeNull();
+    expect(rowChecked("d2-p1-l1")).toBe(true);
     await next();
     expect(screen.getByRole("button", { name: "Start" }).props.accessibilityState?.disabled).toBeFalsy();
   });
 
   it("preselects the worktree of the open session when none is selected", async () => {
     await show(createMockApi(), { openSession: sessionId("d2-p1-l4-s1") });
-    expect(checked("project-21 / feature-4")).toBe(true);
+    expect(rowChecked("d2-p1-l4")).toBe(true);
   });
 
   it("prefers the selected worktree to the open session's", async () => {
     await show(createMockApi(), { preferredLocationId: locationId("d1-p2-l3"), openSession: sessionId("d2-p1-l4-s1") });
-    expect(checked("project-12 / feature-3")).toBe(true);
+    expect(rowChecked("d1-p2-l3")).toBe(true);
   });
 
   it("preselects the first online location with neither", async () => {
     await show();
-    expect(checked("project-11 / default worktree")).toBe(true);
+    expect(rowChecked("d1-p1-l1")).toBe(true);
   });
 
   it("preselects the daemon's default kind, and starts it with Start alone", async () => {
@@ -281,17 +283,18 @@ describe("NewSessionDialog defaults and search", () => {
     expect(locations()).toHaveLength(30);
     const search = screen.getByLabelText("Search locations");
     await act(async () => fireEvent.changeText(search, "PROJECT-12"));
-    expect(locations()).toEqual(["project-12 / default worktree", "project-12 / feature-2", "project-12 / feature-3", "project-12 / feature-4", "project-12 / feature-5"]);
+    // The checked location is Recent, first; the others follow in their project.
+    expect(locations()).toEqual(["d1-p2-l3", "d1-p2-l1", "d1-p2-l2", "d1-p2-l4", "d1-p2-l5"]);
     await act(async () => fireEvent.changeText(search, "DEFAULT worktree"));
-    expect(locations()).toContain("project-12 / default worktree");
+    expect(locations()).toContain("d1-p2-l1");
     await act(async () => fireEvent.changeText(search, "Feature-3"));
     expect(locations()).toHaveLength(6);
     await act(async () => fireEvent.changeText(search, "feature/4"));
     // The checked location stays listed, first, when the search hides it.
     expect(locations()).toHaveLength(7);
-    expect(locations()[0]).toBe("project-12 / feature-3");
+    expect(locations()[0]).toBe("d1-p2-l3");
     await act(async () => fireEvent.changeText(search, "nothing like it"));
-    expect(locations()).toEqual(["project-12 / feature-3"]);
+    expect(locations()).toEqual(["d1-p2-l3"]);
     expect(screen.getByText("No location matches.")).toBeTruthy();
   });
 
@@ -303,7 +306,7 @@ describe("NewSessionDialog defaults and search", () => {
       return "s-new" as SessionId;
     };
     await act(async () => fireEvent.changeText(screen.getByLabelText("Search locations"), "project-21"));
-    expect(checked("project-12 / feature-3")).toBe(true);
+    expect(rowChecked("d1-p2-l3")).toBe(true);
     await next();
     await act(async () => fireEvent.press(screen.getByRole("button", { name: "Start" })));
     expect(calls).toEqual(["d1-p2-l3"]);
@@ -366,11 +369,11 @@ describe("NewSessionDialog steps", () => {
     await show(createMockApi(), { locationId: L3 });
     await act(async () => fireEvent.press(screen.getByTestId("new-session-change")));
     expect(checked3()).toBe(true);
-    await act(async () => fireEvent.press(screen.getByRole("radio", { name: "project-21 / feature-4" })));
+    await act(async () => fireEvent.press(row("d2-p1-l4")));
     await next();
     expect(screen.getByText("project-21 / feature-4")).toBeTruthy();
   });
-  const checked3 = () => screen.getByRole("radio", { name: "project-12 / feature-3" }).props.accessibilityState?.checked;
+  const checked3 = () => row("d1-p2-l3").props.accessibilityState?.checked;
 
   it("keeps the kind and the mode across Change and Next", async () => {
     await show(createMockApi(), { locationId: L3 });
@@ -466,7 +469,7 @@ describe("NewSessionDialog steps", () => {
     await show(mock, { locationId: L3, firstPrompt: { daemon: daemonId("d1"), project: "d1-p2" as never } });
     expect(prompt()!.props.value).toBe("Work on it");
     await act(async () => fireEvent.press(screen.getByTestId("new-session-change")));
-    await act(async () => fireEvent.press(screen.getByRole("radio", { name: "project-21 / feature-4" })));
+    await act(async () => fireEvent.press(row("d2-p1-l4")));
     await next();
     expect(prompt()!.props.value).toBe("");
   });
@@ -476,11 +479,11 @@ describe("NewSessionDialog steps", () => {
     mock.api.orchestrator.renderPromptTemplate = async () => "Work on it";
     await show(mock, { locationId: L3, firstPrompt: { daemon: daemonId("d1"), project: "d1-p2" as never } });
     await act(async () => fireEvent.press(screen.getByTestId("new-session-change")));
-    await act(async () => fireEvent.press(screen.getByRole("radio", { name: "project-21 / feature-4" })));
+    await act(async () => fireEvent.press(row("d2-p1-l4")));
     await next();
     expect(prompt()!.props.value).toBe("");
     await act(async () => fireEvent.press(screen.getByTestId("new-session-change")));
-    await act(async () => fireEvent.press(screen.getByRole("radio", { name: "project-12 / feature-3" })));
+    await act(async () => fireEvent.press(row("d1-p2-l3")));
     await next();
     expect(prompt()!.props.value).toBe("Work on it");
   });
@@ -491,7 +494,7 @@ describe("NewSessionDialog steps", () => {
     mock.api.orchestrator.renderPromptTemplate = () => new Promise<string>((resolve) => (render = resolve));
     await show(mock, { locationId: L3, firstPrompt: { daemon: daemonId("d1"), project: "d1-p2" as never } });
     await act(async () => fireEvent.press(screen.getByTestId("new-session-change")));
-    await act(async () => fireEvent.press(screen.getByRole("radio", { name: "project-21 / feature-4" })));
+    await act(async () => fireEvent.press(row("d2-p1-l4")));
     await next();
     await act(async () => render("Work on it"));
     expect(prompt()!.props.value).toBe("");
@@ -502,7 +505,7 @@ describe("NewSessionDialog steps", () => {
     await show(mock, { locationId: L3 });
     await act(async () => fireEvent.changeText(prompt()!, "mine"));
     await act(async () => fireEvent.press(screen.getByTestId("new-session-change")));
-    await act(async () => fireEvent.press(screen.getByRole("radio", { name: "project-21 / feature-4" })));
+    await act(async () => fireEvent.press(row("d2-p1-l4")));
     await next();
     expect(prompt()!.props.value).toBe("mine");
   });
@@ -540,5 +543,55 @@ describe("NewSessionDialog steps", () => {
     await act(async () => fireEvent.press(screen.getByRole("button", { name: "Cancel" })));
     expect(dismissed).toHaveBeenCalledTimes(1);
     expect(created).toEqual([]);
+  });
+});
+
+// 2310 M2 (FR-006 to FR-009): what the redesigned Picker leaves to the dialog: Next only on a usable
+// worktree, and the "+ New worktree…" link for the selected (or only) project.
+describe("NewSessionDialog Picker rules", () => {
+  beforeEach(() => localeStore.getState().setLocale("en"));
+  const missing = (mock: ReturnType<typeof createMockApi>, ...ids: string[]) =>
+    mock.api.orchestrator.getSnapshot().then((snap) => mock.control.pushBatch(snap.locations.filter((l) => ids.includes(l.id)).map((l) => ({ kind: "upsert", entity: { type: "location", value: { ...l, status: "missing" } } }) as const)));
+
+  it("preselects past an unusable selected worktree and keeps it listed, unselectable", async () => {
+    const mock = createMockApi();
+    await missing(mock, "d1-p2-l3");
+    await show(mock, { preferredLocationId: locationId("d1-p2-l3"), openSession: sessionId("d2-p1-l4-s1") });
+    expect(rowChecked("d2-p1-l4")).toBe(true);
+    expect(row("d1-p2-l3").props.accessibilityState).toMatchObject({ checked: false, disabled: true });
+    await next();
+    expect(screen.getByText("project-21 / feature-4")).toBeTruthy();
+  });
+
+  it("disables Next with the no-worktree message when no worktree is usable, and Enter does nothing", async () => {
+    const mock = createMockApi();
+    const snap = await mock.api.orchestrator.getSnapshot();
+    await missing(mock, ...snap.locations.map((l) => l.id));
+    await show(mock);
+    expect(screen.getByText(/No worktree can start a session now/)).toBeTruthy();
+    expect(screen.getByTestId("new-session-next")).toBeDisabled();
+    await act(async () => fireEvent(screen.getByTestId("new-session-location-search"), "submitEditing"));
+    expect(screen.getByTestId("new-session-picker")).toBeTruthy();
+    expect(screen.queryByTestId("new-session-start")).toBeNull();
+  });
+
+  it("offers + New worktree… for the selected worktree's project, and hands it to the host", async () => {
+    const onNewWorktree = jest.fn();
+    await show(createMockApi(), { preferredLocationId: locationId("d1-p2-l3"), onNewWorktree });
+    await act(async () => fireEvent.press(screen.getByTestId("new-session-new-worktree")));
+    expect(onNewWorktree).toHaveBeenCalledWith(expect.objectContaining({ id: "d1-p2" }));
+  });
+
+  it("offers no link without a host that opens the flow", async () => {
+    await show(createMockApi(), { preferredLocationId: locationId("d1-p2-l3") });
+    expect(screen.queryByTestId("new-session-new-worktree")).toBeNull();
+  });
+
+  it("offers no link when nothing is selected and there are several projects", async () => {
+    const mock = createMockApi();
+    const snap = await mock.api.orchestrator.getSnapshot();
+    await missing(mock, ...snap.locations.map((l) => l.id));
+    await show(mock, { onNewWorktree: jest.fn() });
+    expect(screen.queryByTestId("new-session-new-worktree")).toBeNull();
   });
 });

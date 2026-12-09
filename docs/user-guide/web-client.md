@@ -300,12 +300,18 @@ report their own session.
   one, and the rows of an offline daemon, do not). It opens the dialog on its **Details** step for
   that worktree, so activate it and press **Start**. With the keyboard, focus the row, press
   **Shift+F10** (or the context-menu key) and **Enter**.
-- **Start from the dialog**: **New session** above the list opens it on the **Picker** step: a list
-  of the locations, with **Search locations** to list only those whose project, worktree or branch name
-  contains the text (case does not matter). It starts on the worktree you selected in the sidebar,
-  else the one of the session you have open, else the first location; press **Next** (or **Enter** in
-  the search box). Only locations on an online daemon are offered; with none online the dialog says
-  so and cannot go on.
+- **Start from the dialog**: **New session** above the list opens it on the **Picker** step. **Search
+  locations** lists only the worktrees whose project, worktree or branch name contains the text (case
+  does not matter); the one you have picked stays listed. A **Recent** group comes first with the worktree
+  you selected in the sidebar, else the one of the session you have open, already picked; with neither,
+  the first usable worktree is picked and there is no Recent group. Below it each project is a group
+  showing its daemon, and each row shows the worktree, its branch and its number of sessions. A worktree
+  whose folder is missing or can be pruned is listed with its status but cannot be picked. Only
+  worktrees on an online daemon are listed; if the one you picked goes offline or is deleted it stays
+  as **Unavailable** and **Next** stays off until you pick another. **Down** and **Up** move the pick
+  through the rows, **Enter** in the search box (or **Next**) goes on, so a branch name, **Down** and
+  **Enter** need no pointer. **+ New worktree…** starts the new-worktree dialog for the picked (or only)
+  project.
 - **Details**: the step shows the worktree (project / worktree, branch and daemon) with **Change** to
   go back to the list with it still picked, then the **Agent** as one row of choices (the agents the
   daemon offers, then **Terminal**), starting on the daemon's default (shown under the daemon in

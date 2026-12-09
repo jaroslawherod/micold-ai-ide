@@ -115,3 +115,25 @@ for (const scheme of ["light", "dark"] as const) {
     await page.screenshot({ path: `e2e/screenshots-out/transcript-1280-${scheme}.png` });
   });
 }
+
+// 2310 T030 (SC-001, SC-003): both steps of New session, and a worktree row's hovered action, in light
+// and dark at 1280 x 800, recorded for the visual pass.
+for (const scheme of ["light", "dark"] as const) {
+  test(`New session: the Picker, its Details and a hovered row action, ${scheme}`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await signIn(page);
+    const row = page.getByTestId("sidebar-tree").getByRole("treeitem", { name: /^feature-2, branch/ }).first();
+    await row.hover();
+    await expect(row.getByTestId("location-new-session")).toBeVisible();
+    await page.screenshot({ path: `e2e/screenshots-out/new-session-row-action-${scheme}.png` });
+    await row.click();
+    await page.getByTestId("new-session-fab").click();
+    const dialog = page.getByTestId("new-session-dialog");
+    await expect(dialog.getByTestId("new-session-picker")).toBeVisible();
+    await page.screenshot({ path: `e2e/screenshots-out/new-session-picker-${scheme}.png` });
+    await dialog.getByTestId("new-session-next").click();
+    await expect(dialog.getByTestId("new-session-agent")).toBeVisible();
+    await page.screenshot({ path: `e2e/screenshots-out/new-session-details-${scheme}.png` });
+  });
+}

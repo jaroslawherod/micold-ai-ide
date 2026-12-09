@@ -170,7 +170,7 @@ for (const how of ["Escape", "the scrim", "browser Back"] as const) {
     await expect(drawer).toHaveCount(0);
     await page.getByTestId("new-session-fab").click();
     const dialog = page.getByTestId("new-session-dialog");
-    await expect(dialog.getByRole("radio", { name: ` / ${name}`, checked: true })).toBeVisible();
+    await expect(dialog.getByRole("radio", { name: new RegExp(`^${name}, branch`), checked: true })).toBeVisible();
     await dialog.getByTestId("new-session-cancel").click();
     await page.getByTestId("nav-toggle").click();
     await expect(drawer.getByTestId("location-row").last()).toHaveAttribute("aria-selected", "true");

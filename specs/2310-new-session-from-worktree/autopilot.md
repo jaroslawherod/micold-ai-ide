@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2310
 - **Worktree branch**: claude/project-thread-bn8a5w
 - **Started**: 2026-12-09
-- **Phase**: milestone M1 ready to push
-- **Next step**: push m1-2310 and open the M1 PR (title and body in /tmp/scratch-2310/m1-pr-*); orchestrator waits on CI
+- **Phase**: milestone M2 implemented locally, reviews A and B pending
+- **Next step**: run reviews A (Opus) and B (Sonnet) from /tmp/scratch-2310/m2-*-r1-prompt.md, fix findings, then push m2-2310 (stacked on M1 PR #2321) and open the M2 PR with /tmp/scratch-2310/m2-pr-body.md
 
 ## Pull requests
 
@@ -26,7 +26,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Plan 2310 | 2 milestones | plan | plan.md, research.md, data-model.md, quickstart.md, contracts/ | none (ships in design PR) | reviewed (round 2 CLEAN) |
 | Tasks 2310 | T001-T031 | tasks | tasks.md | none (ships in design PR) | written, round 1 CHANGES fixed, round 2 pending (Sonnet) |
 | M1 | T001–T020 | full | Row action and Details step (US1, US2) | - | implemented locally (branch m1-2310), reviews A and B round 2 done |
-| M2 | T021–T031 | full | Redesigned worktree picker (US3) | - | pending |
+| M2 | T021–T031 | full | Redesigned worktree picker (US3) | - | implemented locally (branch m2-2310), reviews pending |
 
 ## Decisions
 
