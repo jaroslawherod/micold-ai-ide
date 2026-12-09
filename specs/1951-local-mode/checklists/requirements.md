@@ -31,5 +31,5 @@
 
 ## Notes
 
-- One [NEEDS CLARIFICATION] marker (FR-008: the link's output under the user journal) is left for the clarify unit. The session model is settled by the issue's dependency on #1733 (FR-012).
+- FR-008's output question was resolved in the Clarifications section (Session 2026-12-07); no markers remain. The session model is settled by the issue's dependency on #1733 (FR-012).
 - Command and option names (`--serve-web`, the link, reset and unit commands), "cookie" and "systemd user unit" come from the issue and are the user-facing surface, not implementation choices.
