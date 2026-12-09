@@ -15,7 +15,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/2286_m1-depth-limit
 - **Started**: 2026-12-09
 - **Phase**: tasks
-- **Next step**: tasks review, then the design PR.
+- **Next step**: design PR open; after its merge, milestone M1.
 
 Note: PR #2287 (M0 skill, not this run's) squash-merged as 6e84226ec. The branch was recut on
 2026-12-09 as feat/2286_m1-depth-limit from origin/main with this run's spec, clarify and plan
@@ -56,7 +56,9 @@ of `tdd/test-list.md` mark the tasks (speckit-tdd-plan); the suite baseline is l
 | Spec | 1 | design | 6aab37405a16476b992063594fbc756924530ac1 | 21557ff6c127d4384746fc886ecc2b48de7f5fb0:51004082a7c6e6d5af5da69d99a371a639cbd5eb | CHANGES: 1 MAJOR, 2 MINOR (all fixed) |
 | Spec | 2 | design | 6aab37405a16476b992063594fbc756924530ac1 | 1bf0355090521f62d13270bda7ac4cc076f9226b:6aab37405a16476b992063594fbc756924530ac1 | CLEAN |
 | Plan | 1 | design | 6da6a6c537420542e0986451eb3b62833f5f4050 | 65663575de8eb6277145f84db5f4c3d71d723636:c4a1274f5e6e1b82baf8ee590fb55e5fc2050c52 | MINOR-ONLY: 3 MINOR (backfill in retire, literal dir_name before depth, relocation test), fixed prose only |
-| Tasks | 1 | design | — | 7ea24b22172b6b8e633d7da6f5c37ed004db4a6a:faeb64a882ca6ca28d1b0db9404265d2ddf6d3fc | pending |
+| Tasks | 1 | design | faeb64a882ca6ca28d1b0db9404265d2ddf6d3fc | 7ea24b22172b6b8e633d7da6f5c37ed004db4a6a:faeb64a882ca6ca28d1b0db9404265d2ddf6d3fc | CHANGES: 3 MAJOR (M3 Verify target, e2e Verify skips without kind, T022 fixture), 3 MINOR; all fixed |
+| Tasks | 2 | fix diff | e619a047c973383957bd4736157bbefc7f027f89 | 3400fc49e56ba8c199900564630b601e8745a3c6:e619a047c973383957bd4736157bbefc7f027f89 | CLEAN |
+| Plan | 1 | design | e619a047c973383957bd4736157bbefc7f027f89 | 65663575de8eb6277145f84db5f4c3d71d723636:c4a1274f5e6e1b82baf8ee590fb55e5fc2050c52 | MINOR-ONLY (re-recorded after cherry-pick, content identical) |
 
 ## Declined review findings
 
