@@ -45,6 +45,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Spec | 2 | spec.md | 6b6ebe269748a7c54ae3b4840eaef55d2a9f7a33 | 2ab18f449fb42d7c43e4251093ce9d8f15a7dd70:0e653b4ca8afcdd01dd67d0fc1a748ff72863994 | CLEAN |
 | plan | 3 | plan artifacts | 3775a117669c0f73847f0df84e897a1d575477bb | a3776e8a77baa8ce7b8a43d5832fce9503a84488:4a4cbf08b5f65f1aba1423ea7f1afcf43d314d0a | CLEAN |
 | tasks | 1 | tasks | 2d8c7fb788cc2c4539e2e1401766f32575dd7427 | ff591577163d96497da672feb8bacecf5cd4e3e5:28e3e3c77dc73142f6e0b664941441312bd9858d | CHANGES (all fixed, prose only) |
+| tasks | 2 | 2312 | fb823560657a1db78d0e9507b7f4c4d80cd0b84b | 841e33eb88caa3198d052dd00e31ba7677e9e1d4:fb823560657a1db78d0e9507b7f4c4d80cd0b84b | CLEAN |
 
 ## Declined review findings
 
