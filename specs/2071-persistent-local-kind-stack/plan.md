@@ -4,6 +4,8 @@
 
 **Input**: Feature specification from `specs/2071-persistent-local-kind-stack/spec.md`
 
+**Bugfix**: 2026-12-09 — BUG-2309 added Design item 9 (state inventory, session recovery as structured Auto, persisted task book, pod-deletion e2e).
+
 ## Summary
 
 `mise run local-stack` (kind mode) keeps the `micold-local` cluster at exit by default and stores
