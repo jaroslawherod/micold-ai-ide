@@ -85,7 +85,7 @@ test("the New session location search narrows the locations and says when none m
   expect(all).toBeGreaterThan(1);
   const search = dialog.getByTestId("new-session-location-search");
   await search.fill("feature-2");
-  // The checked location stays listed first, so the list holds it plus the matches.
+  // The checked location stays listed (2310: in Recent or its group) even when it does not match, so the list holds it plus the matches.
   await expect(options.filter({ hasText: "feature-2" }).first()).toBeVisible();
   expect(await options.count()).toBeLessThan(all);
   await search.fill("zzz-no-such-location");

@@ -15,7 +15,7 @@ import { QuickSwitcher } from "../../src/features/navigation/QuickSwitcher";
 import { StatusBar } from "../../src/features/navigation/StatusBar";
 import { ChangesView } from "../../src/features/changes/ChangesView";
 import { AddProjectDialog } from "../../src/features/projects/AddProjectDialog";
-import { NewSessionDialog } from "../../src/features/session/NewSessionDialog";
+import { NewSessionHost } from "../../src/features/session/NewSessionHost";
 import { Overview } from "../../src/features/overview/Overview";
 import { SessionContent } from "../../src/features/session/SessionContent";
 import { AppShell } from "../../src/features/shell/AppShell";
@@ -279,7 +279,7 @@ function Home() {
         </View>
         <StatusBar open={open} onOpenSession={openSession} />
       </AppShell>
-      {overviewDialog === "session" ? <NewSessionDialog visible preferredLocationId={selectedLocation} openSession={open} onDismiss={closeOverviewDialog} onCreated={openSession} /> : null}
+      {overviewDialog === "session" ? <NewSessionHost preferredLocationId={selectedLocation} openSession={open} onDismiss={closeOverviewDialog} onCreated={openSession} /> : null}
       {overviewDialog === "add-project" ? <AddProjectDialog onDismiss={closeOverviewDialog} onAdded={closeOverviewDialog} /> : null}
       <QuickSwitcher visible={switcher} onDismiss={() => setSwitcher(false)} onOpen={setOpen} />
       <Snackbar testID="no-daemon-toast" visible={noDaemonToast} onDismiss={() => setNoDaemonToast(false)} duration={5000} accessibilityLiveRegion="polite">

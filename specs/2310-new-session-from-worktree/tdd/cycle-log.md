@@ -33,3 +33,20 @@ Round 1 review A also added tests that failed before their fix: A-F1 (a template
 reach another worktree), A-F2 (picking the new worktree again restores its prompt) and A-F4 (Bypass picked
 while it is the mode does not ask again) in tests/session/NewSessionDialog.test.tsx. They were written
 with the fix, not shown red separately: the exception is recorded here.
+
+## M2 (T021-T031)
+
+| Task | Test | Red (against M1 src) | Green |
+|---|---|---|---|
+| T021 | tests/session/worktreeChoices.test.ts (preselection, filterChoices, pickerModel, moveSelection, newWorktreeProject) | 20 of 26 fail: the new exports do not exist (`is not a function`) | passes (26) |
+| T022 | tests/session/NewSessionPicker.test.tsx | written with the Picker (M1's list has no Recent, rows, arrows or link); not shown red separately | passes (16) |
+| T023 | e2e/new-session-picker.spec.ts | 6 of 6 fail on M1's dist-mock: Details shows `project-11 / main` after Down (no arrows), no `Recent`, no `build-box` group, no `Unavailable`, no `new-session-new-worktree` | 6 of 6 pass |
+
+Green: jest 1665 passed (197 suites); Playwright chromium full suite 238 passed after updating phone.spec
+and worktree-session.spec (radio names of the old flat list). Dialog tests for M2 rules (unusable
+preselection, no-worktree message, link) and NewSessionHost tests were added with the code. T022 and the
+dialog rule tests are the recorded exception to red-first. The T022 behaviours not shown red: arrow keys through the rows, Enter in the search box calling `onSubmit` (the dialog's Next guard ignores it for a pinned pick), the link hidden without the prop, and the pinned row; all four are new in M2 (M1's Picker has none of them).
+
+Round 1 review fixes (A-F1, F3 to F9, B) each came with a jest case written in the same change, not shown red separately: the accessible name's project, Recent stable under a query, Start disabled for an unusable worktree, Down from a non-matching pick, the link's project fallback and label, status colour, and `reveal` scrolling only the list.
+
+Round 2 minors (no-usable text chosen by the link, reveal limited to overflow auto/scroll ancestors) each came with a jest case written in the same change; jest tests/session and tests/components 329 passed, e2e new-session-picker, dialogs, worktree-session, phone 35 passed.
