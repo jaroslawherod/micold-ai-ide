@@ -270,7 +270,7 @@ mod tests {
         KindSettings::Container {
             image: ImageSelection::Basic,
             limits: ResourceLimits::default(),
-            ai_clis: vec!["claude_code".into()],
+            ai_clis: vec!["ClaudeCode".into()],
             credential_shares: vec![],
         }
     }
@@ -421,7 +421,7 @@ mod tests {
             host: "h".into(),
             port: 22,
             user: "u".into(),
-            ai_clis: vec!["claude_code".into(), "emacs".into()],
+            ai_clis: vec!["ClaudeCode".into(), "emacs".into()],
         };
         assert_eq!(fields(validate("a", &settings)), ["ai_clis"]);
     }
