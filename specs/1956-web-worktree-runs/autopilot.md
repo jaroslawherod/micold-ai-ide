@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1956
 - **Worktree branch**: feat/1956_triage-web-pr-jira-usage
 - **Started**: 2026-12-08
-- **Phase**: milestone M1 implemented, verify next
-- **Next step**: M1 verify: scoped gate + Review A (code-review high) + Review B, full gate, open PR (see Handover)
+- **Phase**: milestone M1 reviewed, full gate and PR next
+- **Next step**: M1 full gate, push, open PR
 
 ## Pull requests
 
@@ -45,33 +45,19 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review tasks | 1 | tasks, milestones, checklist | d15f3a0fe9ef641924527c1848d3d878d6decf20 | 1a11d3ed2ddc277ccf08374b99d60e973dcd3f21:90331611a9b907592852c6c3ba9529b313157a20 | CLEAN |
 | Review tasks | 2 | 2291 | 75c5b7e321c95e76b0d85c4f01b5220a810ccc67 | 9d9d51862a1f8c696adfbba58a927ad7615b4020:75c5b7e321c95e76b0d85c4f01b5220a810ccc67 | CLEAN |
 | Review tasks | 3 | 2291 | 34d914b8bcf18c02e94ee798d858283d17510f4d | b9ec2fb6332a48a8cd1eca4a1110aeb50d75f6d1:34d914b8bcf18c02e94ee798d858283d17510f4d | CLEAN |
+| Review A M1 | 1 | code-review high | SNAP | 48da64dd54f532b1e285e1c20af9d9c5819bba91:203b9f7a658ece260c36aef93973002232b8e936 | 1 important fixed (AppShell home link ignored ?runs=, test added), 2 important/nit declined, 4 nits declined |
+| Review B M1 | 1 | conformance | SNAP | 48da64dd54f532b1e285e1c20af9d9c5819bba91:203b9f7a658ece260c36aef93973002232b8e936 | CLEAN (3 MINOR: no tdd log; plan-drift.sh lacks ts/tsx so reports all UNPLANNED, no real drift; openRuns decision recorded) |
 
 ## Declined review findings
 
 | Milestone | Review | Finding | Why declined |
 |---|---|---|---|
+| M1 | A | RunsView group header counts unavailable runs | The header counts the rows listed in the group (what the user sees); the badge counts available ones by design (FR badge rule) |
+| M1 | A | unavailable run grouped under Running; RunRow not focusable; parallelCount unused; runs.end/badge.open keys early; multi-key URL precedence | Nits; spec lists unavailable rows in their state group with an Unavailable tag; parallelCount and the keys are consumed by M2/M3 tasks; URL precedence matches existing session/changes behaviour |
 
 ## Handover
 
-M1 tasks T001-T015 are implemented and ticked in tasks.md; the whole client jest suite is green (one
-unrelated timing flake in tests/settings/daemons.test.tsx passes alone), client lint and typecheck of
-client and protocol are clean. Committed locally on the branch, not pushed, no PR yet.
-
-Next (unit.md / verify.md): start scoped gate detached (`scripts/autopilot/scoped-gate.sh`), run Review
-A (`code-review high` on origin/main...HEAD) beside it, dispatch Review B (conformance rubric, sonnet),
-run `mise run client-e2e` for the new `apps/client/e2e/runs.spec.ts` (NOT yet run; it deep-links with
-`page.goto("/?runs=d1-p1-l2")` after `signIn`, check that the reload keeps the mock session or re-click
-GitHub as the spec does), then full `mise run gate`, then PR (title `feat(1956): add the worktree Runs screen (#1956)`, body ends `Refs #1956`). Node tools: use `mise exec -- pnpm ...`; run
-client tests with `cd apps/client && mise exec -- pnpm test --coverage=false <paths>`; `pnpm install --frozen-lockfile` was done.
-
-Decisions made in M1 (for Review B): (1) fixture: `addRunsWorktree` appends four sessions (s3..s6) to
-`d1-p1-l2` in packages/protocol/src/mock/fixture.ts so it holds 2 working, 1 waiting, 1 idle, 1 error,
-1 stopped; fixture is now 64 sessions, and the tests that counted 60/90 or relied on the tree order
-were updated. (2) T013 asked for an `openRuns` in index.tsx: not added, because nothing calls it until M2
-(the badge); `history.openRuns` exists and is tested. (3) Row "attention marker" is a `runs.attention`
-text shown when `session.attention`; the Overview has no per-row marker. (4) The End action and
-`runs.end` message exist only as a message id for M3. (5) Not run yet: tests/overview/layout, client-e2e,
-macOS/sandbox checks (not applicable).
+None.
 
 ## Open escalation
 
@@ -97,3 +83,5 @@ Banner stay above them. `scripts/autopilot/run-status.sh` reads these fields.>
 - Provider-store session history: only reachable via the MCP tool list_resumable_sessions; needs a daemon wire message (own issue).
 
 <Defects found outside this flow's work, scope deliberately cut, etc. Copied into the handoff.>
+
+- client-e2e cannot run on this host: Playwright browsers fail to launch (missing libglib-2.0.so.0 etc., no root); left to CI. tests/settings/daemons.test.tsx passed 3 of 3 alone on the branch; it is an existing timing flake under full-suite load (untouched by this milestone).
