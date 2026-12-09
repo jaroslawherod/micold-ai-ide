@@ -44,7 +44,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Plan 2310 | 1 | plan | 3d744d8854cc96081dcb2f2f67e1f791c5933a46 | 83963d517ed47ef627fbc54cf2c450cb413d9d84:3d744d8854cc96081dcb2f2f67e1f791c5933a46 | CHANGES: F1-F5 fixed (F1 New session first in row; F2 settings.tsx host) |
 | Plan 2310 | 2 | plan | b3e478916e22f8267dcaa15b8abe641c27c506b0 | c253399fff4b657926302730cbbba8526c2a2de9:b3e478916e22f8267dcaa15b8abe641c27c506b0 | CLEAN (1 minor: duplicate ledger rows, fixed) |
 | Tasks 2310 | 1 | tasks | 06ec7787b9105540e4637fb5f023c4f30ace24b4 | 0d38e9f542d8e167dae24e56ff55e5ca696b7809:06ec7787b9105540e4637fb5f023c4f30ace24b4 | CHANGES: F1 (unavailable key moved to M2/T028; plan, contract, tasks agree) and F2-F4 fixed |
-| Tasks 2310 | 2 | tasks | 7d35b19f681cafd531f40667511b1ff50c4acd1f | 3c64b5ab8f5c29ce46e404be380865dddc57dc6f:7d35b19f681cafd531f40667511b1ff50c4acd1f | pending |
+| Tasks 2310 | 2 | tasks | 7d35b19f681cafd531f40667511b1ff50c4acd1f | 3c64b5ab8f5c29ce46e404be380865dddc57dc6f:7d35b19f681cafd531f40667511b1ff50c4acd1f | CLEAN (1 minor: ledger blank line, fixed) |
+
 ## Declined review findings
 
 | Milestone | Review | Finding | Why declined |
