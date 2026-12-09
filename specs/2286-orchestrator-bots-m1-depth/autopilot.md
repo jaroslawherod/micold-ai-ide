@@ -15,7 +15,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/2286_m1-depth-limit
 - **Started**: 2026-12-09
 - **Phase**: tasks done
-- **Next step**: design PR open; after its merge, milestone M1.
+- **Next step**: design PR #2328 reviewed CLEAN at a195b01b6 (scope 2328); after its merge, milestone M1.
 
 Note: PR #2287 (M0 skill, not this run's) squash-merged as 6e84226ec. The branch was recut on
 2026-12-09 as feat/2286_m1-depth-limit from origin/main with this run's spec, clarify and plan
@@ -60,6 +60,7 @@ of `tdd/test-list.md` mark the tasks (speckit-tdd-plan); the suite baseline is l
 | Tasks | 1 | design | faeb64a882ca6ca28d1b0db9404265d2ddf6d3fc | 7ea24b22172b6b8e633d7da6f5c37ed004db4a6a:faeb64a882ca6ca28d1b0db9404265d2ddf6d3fc | CHANGES: 3 MAJOR (M3 Verify target, e2e Verify skips without kind, T022 fixture), 3 MINOR; all fixed |
 | Tasks | 2 | fix diff | e619a047c973383957bd4736157bbefc7f027f89 | 3400fc49e56ba8c199900564630b601e8745a3c6:e619a047c973383957bd4736157bbefc7f027f89 | CLEAN |
 | Plan | 1 | design | e619a047c973383957bd4736157bbefc7f027f89 | 65663575de8eb6277145f84db5f4c3d71d723636:c4a1274f5e6e1b82baf8ee590fb55e5fc2050c52 | MINOR-ONLY (re-recorded after cherry-pick, content identical) |
+| PR review | 1 | 2328 | a195b01b62c7ba9b3b5a251ce7bca4f6427b8ef4 | ac21b1f11a9878b6dc5f9362a3437152b974588e:a195b01b62c7ba9b3b5a251ce7bca4f6427b8ef4 | CLEAN (tasks rubric, PR head check) |
 
 ## Declined review findings
 
