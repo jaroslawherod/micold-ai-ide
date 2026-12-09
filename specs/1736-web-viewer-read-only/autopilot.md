@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1736
 - **Worktree branch**: feat/1736_triage-web-live-transcript
 - **Started**: 2026-12-08
-- **Phase**: tasks (in progress)
-- **Next step**: speckit-analyze, tasks review, checklists, design PR
+- **Phase**: tasks (done)
+- **Next step**: after the design PR merges: milestone M1
 
 ## Pull requests
 
@@ -25,7 +25,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|---|---|
 | M1 | T001–T015 | full | Server refuses viewer writes, pushes auth_ok/role_changed; first viewer.spec.ts | - | pending |
 | M2 | T016–T024 | full | Viewer's session view read only, role change live | - | pending |
-| M3 | T025–T031 | light | No app-wide changing entry point for a viewer | - | pending |
+| M3 | T025–T031 | full | No app-wide changing entry point for a viewer | - | pending |
 
 US1 (16 tasks) split along its scenarios: M2 session view (scenarios 1-5), M3 remaining FR-004 entry points. US3 (browser test) has no milestone of its own: per Constitution I each milestone carries its part of `viewer.spec.ts` (analyze C1); plan *Suggested milestones*, *Constitution Check* and research R6 updated to match. T032 (quickstart results, no code) left to the close unit.
 
@@ -49,6 +49,7 @@ US1 (16 tasks) split along its scenarios: M2 session view (scenarios 1-5), M3 re
 | Plan | 2 | fix diff | - | 90c6e4c62b3ac1f5a966cd9ec8c82ad8336cb858:c6ce040d632095ae4e97970997c94a3dff416c76 | CHANGES: 1 MAJOR (control hook does publish AuthEvent; tick path untested), fixed |
 | Plan | 3 | fix diff | - | df02c84b9e559a0569b60a278361159bc66647c9:7162579a0d1ef352ee82a5901b24b23c7811b37e | CLEAN; 1 MINOR (SNAPSHOT_TTL latency note), fixed prose only |
 | Plan | 3 | design | d1caa743b4b798fdf9657bc48e843ea4d181466a | df02c84b9e559a0569b60a278361159bc66647c9:7162579a0d1ef352ee82a5901b24b23c7811b37e | CLEAN |
+| Tasks | 1 | tasks | HEAD_PLACEHOLDER | 0657dbb44f88ecf1505759a19785117e32514ae9:81712b0a572ae905a3a73162204d67297cff54ce | CLEAN; 3 MINOR (T028 handler file, M3 tier -> full, T029 review components), fixed prose only |
 
 ## Declined review findings
 

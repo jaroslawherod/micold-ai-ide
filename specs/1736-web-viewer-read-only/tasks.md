@@ -116,14 +116,14 @@ the server refuses.
 
 #### Tests
 
-- [ ] T025 [P] [US1] Write failing component tests in new `apps/client/tests/sidebar/readOnly.test.tsx` on the mock with `control.setRole("viewer")`, each with an owner contrast: the sidebar mounts no `SetupTag` and records no `openSetup` call (via `apps/client/src/components/LocationRow.tsx` and `apps/client/src/features/sidebar/Sidebar.tsx`), and offers no new worktree, add/forget project or project setup entry; no new-session entry point (`NewSessionFab`, `AppShell`, `useShellDrawer`); the `newSession` shortcut sends no request; the changes view shows diffs and no review edit, set-reviewed or send control; the Settings page shows `ReadOnlyNotice` in place of its sections, so no restart-task, dismiss-env-notice, forget/reconnect-daemon or other settings control is mounted.
+- [ ] T025 [P] [US1] Write failing component tests in new `apps/client/tests/sidebar/readOnly.test.tsx` on the mock with `control.setRole("viewer")`, each with an owner contrast: the sidebar mounts no `SetupTag` and records no `openSetup` call (via `apps/client/src/components/LocationRow.tsx` and `apps/client/src/features/sidebar/Sidebar.tsx`), and offers no new worktree, add/forget project or project setup entry; no new-session entry point (`NewSessionFab`, `AppShell`, `useShellDrawer`); the `newSession` shortcut sends no request; the changes view shows diffs and no review send, set-reviewed, review drawer or in-diff line-comment control; the Settings page shows `ReadOnlyNotice` in place of its sections, so no restart-task, dismiss-env-notice, forget/reconnect-daemon or other settings control is mounted.
 - [ ] T026 [US1] Add failing app-wide tests to `apps/client/e2e/stack/viewer.spec.ts`, each with an owner contrast: the viewer's sidebar offers no new session, worktree, project or setup action; Alt+N opens nothing; the changes view shows the diff with no review controls; opening the Settings route directly shows the read-only notice.
 
 #### Implementation
 
 - [ ] T027 [US1] Do not mount `SetupTag` for a viewer in `apps/client/src/components/LocationRow.tsx` and `apps/client/src/features/sidebar/Sidebar.tsx`, and wrap the sidebar's new worktree, add/forget project and project setup menu entries and dialogs in `WhenMayChange`.
-- [ ] T028 [US1] Hide the new-session entry points for a viewer in `apps/client/src/components/NewSessionFab.tsx`, `apps/client/src/features/shell/AppShell.tsx` and `apps/client/src/features/shell/useShellDrawer.tsx`; make the `newSession` handler in `apps/client/src/features/navigation/shortcuts.ts` do nothing when `mayChange` is false.
-- [ ] T029 [P] [US1] Wrap the review edit, set-reviewed and send controls of `apps/client/src/features/changes/ChangesView.tsx` in `WhenMayChange`; diffs stay readable.
+- [ ] T028 [US1] Hide the new-session entry points for a viewer in `apps/client/src/components/NewSessionFab.tsx`, `apps/client/src/features/shell/AppShell.tsx` and `apps/client/src/features/shell/useShellDrawer.tsx`; make the `newSession: onNewSession` shortcut binding in `apps/client/src/features/shell/AppShell.tsx` do nothing when `mayChange` is false (`apps/client/src/features/navigation/shortcuts.ts` only holds the shortcut table).
+- [ ] T029 [P] [US1] Wrap the review controls in `WhenMayChange` where `apps/client/src/features/changes/ChangesView.tsx` mounts them: `ReviewBar` (send), `MarkToggle` (set reviewed), `ReviewDrawer`, and the line-comment trigger inside the diff (components under `apps/client/src/features/review/`); diffs stay readable.
 - [ ] T030 [P] [US1] Render `ReadOnlyNotice` in place of the sections of `apps/client/src/features/settings/SettingsPage.tsx` for a viewer (R5, decision D3). This covers restart task (`InterruptedTasks.tsx` via `DaemonSettingsSection.tsx`), dismiss env notice and daemon forget/reconnect (`DaemonConnections.tsx`): check with `grep -rn` that none of them is mounted outside `SettingsPage.tsx`. T025 and T026 pass.
 - [ ] T031 [US1] Update `docs/user-guide/web-client.md`: a viewer sees no new session, worktree, project or setup action, no review controls, and a read-only notice in Settings.
 
@@ -224,7 +224,7 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 - **Satisfies**: FR-004 (app-wide entry points: sidebar, new session, setup, review, settings), FR-005, SC-001 (app-wide), US3 acceptance scenarios 1–2 (app-wide)
 - **Verify**: `pnpm --filter @micold/client test -- sidebar/readOnly`; `pnpm --filter @micold/client exec playwright test -c playwright.stack.config.ts viewer` (all three projects)
 - **Depends on**: M2
-- **Tier**: light
+- **Tier**: full
 
 Notes: US1 (16 tasks) is split along its acceptance scenarios: M2 holds scenarios 1–5 on the
 session view, M3 the remaining FR-004 entry points. US3 has no milestone of its own: its browser
