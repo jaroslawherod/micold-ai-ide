@@ -1422,6 +1422,7 @@ mod tests {
             AuthParts {
                 settings: config::AuthSettings::default(),
                 data_dir: PathBuf::new(),
+                local: false,
             },
             never,
         ));

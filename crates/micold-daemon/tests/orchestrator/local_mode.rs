@@ -165,7 +165,14 @@ fn on_a_pipe_the_start_prints_the_ready_line_and_creates_no_link() {
 }
 
 /// The orchestrator on a pseudo-terminal: the lines it printed until `done` says stop.
-fn on_a_terminal(dir: &Path, addr: SocketAddr) -> (Box<dyn portable_pty::Child + Send + Sync>, String) {
+fn on_a_terminal(
+    dir: &Path,
+    addr: SocketAddr,
+) -> (
+    Box<dyn portable_pty::Child + Send + Sync>,
+    String,
+    mpsc::Receiver<String>,
+) {
     use portable_pty::{native_pty_system, CommandBuilder, PtySize};
     let pair = native_pty_system()
         .openpty(PtySize {
@@ -188,14 +195,15 @@ fn on_a_terminal(dir: &Path, addr: SocketAddr) -> (Box<dyn portable_pty::Child +
     let lines = lines_of(pair.master.try_clone_reader().unwrap());
     // Keep the master alive for the child's lifetime.
     std::mem::forget(pair.master);
-    (child, next_line(&lines))
+    let first = next_line(&lines);
+    (child, first, lines)
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn on_a_terminal_the_start_prints_one_link_that_signs_in_once_and_a_restart_refuses_it() {
     let dir = tempfile::tempdir().unwrap();
     let addr = free_addr();
-    let (mut child, line) = on_a_terminal(dir.path(), addr);
+    let (mut child, line, rest) = on_a_terminal(dir.path(), addr);
     let prefix = format!("http://{addr}/?link=");
     let token = line
         .split_once(&prefix)
@@ -213,15 +221,19 @@ async fn on_a_terminal_the_start_prints_one_link_that_signs_in_once_and_a_restar
         200,
         "a link works once"
     );
+    // FR-009: after the start line, no line the process prints (stdout or stderr) holds the token.
+    while let Ok(later) = rest.recv_timeout(Duration::from_millis(500)) {
+        assert!(!later.contains(&token), "the link token reached a log line: {later}");
+    }
     child.kill().unwrap();
     child.wait().unwrap();
 
     // A second link, then a restart: the link printed before the stop is refused (FR-010).
-    let (mut first, line) = on_a_terminal(dir.path(), addr);
+    let (mut first, line, _) = on_a_terminal(dir.path(), addr);
     let token = line.split_once(&prefix).unwrap().1.trim().to_owned();
     first.kill().unwrap();
     first.wait().unwrap();
-    let (mut second, _) = on_a_terminal(dir.path(), addr);
+    let (mut second, _, _) = on_a_terminal(dir.path(), addr);
     let body = serde_json::json!({ "token": token }).to_string();
     let (status, _, _) = http_post(addr, "/auth/local", Some(&origin), &body).await;
     assert_ne!(status, 200, "a link from before the restart is refused");
