@@ -428,7 +428,7 @@ describe("TranscriptView", () => {
       type: "opened",
       entries: [call(1, "a", "Task {}"), { ...e(2, "text", "inside"), parent_tool_use_id: "a" }, { ...e(3, "tool_result", "boom"), tool_use_id: "a", is_error: true }],
     });
-    expect(screen.getByTestId("spawn-group-line").props.children).toMatch(/subagent · 1 entry · (failed|finished)$/);
+    expect(screen.getByTestId("spawn-group-line").props.children).toBe("Agent subagent · 1 entry · failed");
   });
 
   it("asks for permission and continues once allowed (the mock API end to end)", async () => {

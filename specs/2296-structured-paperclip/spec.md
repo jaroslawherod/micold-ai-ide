@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-09
 
-**Status**: Draft
+**Status**: Closed 2026-12-09 — shipped in PRs #2303, #2304, #2307, #2308, #2315 and the close PR
 
 **Input**: User description: "redesign structured mode to be more user friendly make it look more like paperclip" (issue #2296)
 
