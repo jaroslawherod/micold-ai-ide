@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1952
 - **Worktree branch**: feat/1952_triage-claude-credentials
 - **Started**: 2026-12-08
-- **Phase**: milestone M1 (implemented, gate and reviews pending)
-- **Next step**: M1 gate, review A/B, PR
+- **Phase**: milestone M1 (reviews done; full gate red on 98 environmental tests, not pushed)
+- **Next step**: decide how to treat the gate red, then push and open the M1 PR
 
 ## Pull requests
 
@@ -46,6 +46,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | plan | 2 | diff | c36d8e74a554aebe28dd9cef4c88ab6f27042986 | 2f7e3dddff30b99a92ef3672c588f49699758b3e:ac9268090212710c1a20ab71a9c5553ba608edc2 | CLEAN |
 | tasks | 2 | design | a9990d993de968599d4180b589e06ff4294de859 | 0ecd89b2197ecd5bef8456ab1bc08e811e41331c:5c7cfe5137c21d903bd129b533f9a6153575b684 | MINOR-ONLY (R1 2 MAJOR fixed; R2 1 MAJOR+2 MINOR fixed, author-checked) |
 | tasks | 2 | design | 802dad8e116640ca46ad6ea6a00a3c29c6bcbec9 | 8c41f9d071d1b8c22c4a5161d198c89f7c118ddd:802dad8e116640ca46ad6ea6a00a3c29c6bcbec9 | MINOR-ONLY (rebased onto main, spec files checked against #2277 changes: no conflict) |
+| A (code-review) | 1 | M1 | d0830c1337ff97841a9caec99467453c15d9cdc5 | c9f0afd8aba574ee6ade446be0d97b4236003ffd:d0830c1337ff97841a9caec99467453c15d9cdc5 | CHANGES: F1/F2/F4 fixed, F3 declined |
+| B (conformance) | 1 | M1 | d0830c1337ff97841a9caec99467453c15d9cdc5 | c9f0afd8aba574ee6ade446be0d97b4236003ffd:d0830c1337ff97841a9caec99467453c15d9cdc5 | CHANGES: drift and tests fixed, cycle-log declined, Verify run (gate output) |
 
 ## Declined review findings
 
