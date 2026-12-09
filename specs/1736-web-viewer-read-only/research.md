@@ -163,7 +163,9 @@ viewer through the fake provider. The role raise of US1-5 uses the stack's contr
 of SC-004 end to end. The 1 s tick path (a role changed by another replica, so no event reaches this
 one) is covered in `ws_viewer.rs` with a `TokenAuthenticator` over a `MemoryAuthStore` whose role is
 changed by `store.set_role` without `publish` (as the `authn.rs` unit test at its `set_role` case
-does), expecting `role_changed` within 5 s.
+does), expecting `role_changed` within 5 s. `TokenAuthenticator` caches a user's snapshot for
+`SNAPSHOT_TTL` (1 s), so on this path the change shows after the cache expires and the next 1 s
+tick: about 2 s worst case, inside the 5 s bound.
 
 **Rationale**: the helpers exist; duplicating them would fail `mise run duplication`.
 
