@@ -98,7 +98,7 @@ describe("Users section (#1953 US1)", () => {
     const mock = createMockApi();
     jest.spyOn(mock.api.orchestrator, "listUsers").mockRejectedValue(new ApiError("unknown_type"));
     await openUsers(mock);
-    expect(screen.getByTestId("settings-users-unavailable")).toHaveTextContent("does not offer user management");
+    expect(screen.getByTestId("settings-users-unavailable")).toHaveTextContent(/does not offer user management/);
   });
 
   it("lays each row out as a card below 600 px and in a line from 600 px", async () => {
