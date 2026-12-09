@@ -15,7 +15,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/2286_epic-orchestrator-bots-top-level-sessions-that
 - **Started**: 2026-12-09
 - **Phase**: spec
-- **Next step**: clarify unit: resolve the FR-001 marker (setting name and place).
+- **Next step**: clarify unit: resolve the FR-001 marker (setting name and place). Spec review: CLEAN in round 2.
 
 Note: the branch carries the M0 commits of PR #2287 (open, branch feat/2286-orchestrator-bot-skill,
 not this run's), rebased onto origin/main on 2026-12-09. The design PR must not open until #2287
@@ -41,7 +41,9 @@ merges, or must be based so it does not re-ship those commits.
 ## Review rounds
 
 | Review | Round | Scope | Head | Snapshot | Verdict |
-|---|---|---|---|---|---|
+| --- | --- | --- | --- | --- | --- |
+| Spec | 1 | design | 6aab37405a16476b992063594fbc756924530ac1 | 21557ff6c127d4384746fc886ecc2b48de7f5fb0:51004082a7c6e6d5af5da69d99a371a639cbd5eb | CHANGES: 1 MAJOR, 2 MINOR (all fixed) |
+| Spec | 2 | design | 6aab37405a16476b992063594fbc756924530ac1 | 1bf0355090521f62d13270bda7ac4cc076f9226b:6aab37405a16476b992063594fbc756924530ac1 | CLEAN |
 
 ## Declined review findings
 
