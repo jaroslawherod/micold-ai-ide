@@ -8,7 +8,7 @@
 - **Worktree branch**: claude/project-thread-v88w7g
 - **Started**: 2026-12-09
 - **Phase**: implement
-- **Next step**: M3 CI, merge; then M4
+- **Next step**: M4 CI, merge; then close
 
 ## Pull requests
 
@@ -17,6 +17,7 @@
 | #2303 | Design | merged | 5d108c0db878091b3621e68077f0391992b57eae |
 | #2304 | Milestone M1 | merged | f0a80ed27 |
 | #2307 | Milestone M2 | merged | 9638fc1 |
+| #2308 | Milestone M3 | merged | 9dd7c8a |
 
 ## Milestones
 
@@ -24,8 +25,8 @@
 |---|---|---|---|---|---|
 | M1 | T001–T012 | full | conversation view + tool cards | #2304 | merged |
 | M2 | T013–T022 | full | run header, status pill, Raw events | #2307 | merged |
-| M3 | T023–T028 | full | pill composer, + menu, split send | - | implemented, PR open |
-| M4 | T029–T033 | light | subagent lines, attention prompts, docs | - | pending |
+| M3 | T023–T028 | full | pill composer, + menu, split send | #2308 | merged |
+| M4 | T029–T033 | light | subagent lines, attention prompts, docs | - | implemented, PR open |
 
 ## Decisions
 

@@ -481,6 +481,26 @@ export function createMockApi(): { api: Api; control: MockControl } {
       },
       async sendPrompt(ref, text, images = []) {
         const said = addEntry(ref.session, "user", "text", images.length ? `${text} [${images.map((i) => i.name).join(", ")}]` : text);
+        if (/subagent permission/i.test(text)) {
+          // "subagent permission" (#2296 FR-007): a subagent's own Bash call asks for permission while
+          // its run is folded, so the prompt must show under the folded group line.
+          const agent = `toolu_mock_agent_${nextAgent++}`;
+          const id = nextPrompt++;
+          const toolUseId = `toolu_mock_${id}`;
+          const entries = [
+            said,
+            addEntry(ref.session, "assistant", "tool_call", 'Task {"subagent_type":"Explore","description":"Run the tests","prompt":"Run the tests."}', agent),
+            addEntry(ref.session, "assistant", "text", "Running the tests.", undefined, agent),
+            addEntry(ref.session, "assistant", "tool_call", 'Bash {"command":"npm test"}', toolUseId, agent),
+          ];
+          const prompt: PermissionPrompt = { id, tool_use_id: toolUseId, tool_name: "Bash", input_preview: '{"command":"npm test"}', ask: { kind: "tool" }, always_allow: 'Bash: "npm test"' };
+          prompts.set(ref.session, [...(prompts.get(ref.session) ?? []), prompt]);
+          queueMicrotask(() => {
+            tell(ref.session, { type: "entries", entries });
+            tell(ref.session, { type: "permission_requested", prompt });
+          });
+          return;
+        }
         if (/permission/i.test(text)) {
           const id = nextPrompt++;
           const toolUseId = `toolu_mock_${id}`;

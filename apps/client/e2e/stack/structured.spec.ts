@@ -28,6 +28,7 @@ async function startStructured(page: Page): Promise<string> {
   await expect(page.getByTestId("new-session-fab")).toBeVisible({ timeout: 60_000 });
   await page.getByTestId("new-session-fab").click();
   const dialog = page.getByTestId("new-session-dialog");
+  await dialog.getByTestId("new-session-next").click();
   await expect(dialog.getByRole("radio", { name: "claude_code" })).toBeVisible({ timeout: 60_000 });
   await dialog.getByRole("radio", { name: "claude_code" }).click();
   // No checkbox: a Claude session is structured by default (#2225 FR-006).
