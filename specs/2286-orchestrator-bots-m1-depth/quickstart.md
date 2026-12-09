@@ -10,7 +10,7 @@ scripts/build-lock.sh cargo test -p micold-daemon --test mcp mcp_depth_limit   #
 Real stack (cluster available, as the other `tokens` e2e tests):
 
 ```sh
-scripts/build-lock.sh cargo test -p micold-e2e --test tokens mcp_depth
+MICOLD_E2E_SUITES=tokens mise run e2e-kind   # needs MICOLD_E2E=1, set by the kind harness; else tokens tests skip
 ```
 
 Expected: a `default` session reads `neighbourhood` → `max_depth: 3`, own `depth: 0`, `role:

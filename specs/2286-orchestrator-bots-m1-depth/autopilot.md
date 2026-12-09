@@ -14,16 +14,14 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2286
 - **Worktree branch**: feat/2286_m1-depth-limit
 - **Started**: 2026-12-09
-- **Phase**: plan done
-- **Next step**: tasks unit. Plan review: CLEAN in round 1 (3 MINOR, fixed prose only).
+- **Phase**: tasks
+- **Next step**: tasks review, then the design PR.
 
-Note: the branch carries the M0 commits of PR #2287 (open, branch feat/2286-orchestrator-bot-skill,
-not this run's), rebased onto origin/main on 2026-12-09. The design PR must not open until #2287
-merges, or must be based so it does not re-ship those commits. The untracked `.orchestrator/` in
-the worktree is the M0 bot's ledger, not this run's: leave it alone (it makes `branch-start.sh`
-refuse as DIRTY, so the clarify unit skipped it). The plan unit rebased by hand onto origin/main
-f1e1827eb on 2026-12-09 (conflict in `.specify/feature.json` resolved to this feature); rebase
-again before the design PR.
+Note: PR #2287 (M0 skill, not this run's) squash-merged as 6e84226ec. The branch was recut on
+2026-12-09 as feat/2286_m1-depth-limit from origin/main with this run's spec, clarify and plan
+commits cherry-picked; the old branch feat/2286_epic-... is abandoned. The untracked
+`.orchestrator/` in the worktree is the M0 bot's ledger, not this run's: leave it alone (it makes
+`branch-start.sh` refuse as DIRTY, so units skip it).
 
 ## Pull requests
 
@@ -34,6 +32,13 @@ again before the design PR.
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
+| M1 | T001–T016, T028 | full | agent tools refuse worktrees/sessions deeper than `session.max_depth` with `depth_limit`; links store depth | — | todo |
+| M2 | T017–T021, T029 | full | `neighbourhood` reports `max_depth`, `depth`, `role`; bot skill uses them | — | todo |
+| M3 | T022–T025, T030 | light | live edit of `session.max_depth` in force within 5 s; invalid edit kept out, `last_error` V20 | — | todo |
+
+Polish T026–T027 changes no code: left to the close unit. M1 holds Foundational (10 tasks) plus
+US1 (6 + T028); the story itself is under 10 tasks, so it is not split. Behavior ids `[A*]`/`[U*]`
+of `tdd/test-list.md` mark the tasks (speckit-tdd-plan); the suite baseline is left to M1.
 
 ## Decisions
 
@@ -51,6 +56,7 @@ again before the design PR.
 | Spec | 1 | design | 6aab37405a16476b992063594fbc756924530ac1 | 21557ff6c127d4384746fc886ecc2b48de7f5fb0:51004082a7c6e6d5af5da69d99a371a639cbd5eb | CHANGES: 1 MAJOR, 2 MINOR (all fixed) |
 | Spec | 2 | design | 6aab37405a16476b992063594fbc756924530ac1 | 1bf0355090521f62d13270bda7ac4cc076f9226b:6aab37405a16476b992063594fbc756924530ac1 | CLEAN |
 | Plan | 1 | design | 6da6a6c537420542e0986451eb3b62833f5f4050 | 65663575de8eb6277145f84db5f4c3d71d723636:c4a1274f5e6e1b82baf8ee590fb55e5fc2050c52 | MINOR-ONLY: 3 MINOR (backfill in retire, literal dir_name before depth, relocation test), fixed prose only |
+| Tasks | 1 | design | — | 7ea24b22172b6b8e633d7da6f5c37ed004db4a6a:faeb64a882ca6ca28d1b0db9404265d2ddf6d3fc | pending |
 
 ## Declined review findings
 
