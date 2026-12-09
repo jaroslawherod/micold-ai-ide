@@ -143,10 +143,17 @@ already had keep the kind they were created with.
 - **A start that failed**: a session whose start failed shows **This session did not start:** with
   the daemon's reason (the CLI not installed, its folder gone, or what the CLI said when it exited).
 
-- **Transcript**: the session shows its messages as they arrive, without a reload: your prompts, the
-  agent's replies (formatted: headings, lists, bold, inline code and code blocks), and status lines.
-  Tool calls and their results start collapsed; choose **Show details** to read one. A long entry may
-  be shortened, and the client says so.
+- **Transcript**: the session reads as a conversation, shown as the messages arrive, without a reload.
+  Your prompts sit in a bubble at the end of the line; the agent's replies (formatted: headings,
+  lists, bold, inline code and code blocks) start at the other end beside one Micold avatar for each
+  run of replies, with no "You" or "Assistant" caption lines (screen readers still hear whose message
+  it is). Status lines are muted. A long entry may be shortened, and the client says so.
+- **Tool cards**: each tool call and its result are one card with the tool's name, a one-line summary
+  of what it was asked to do, and a status: **Running** while the result has not arrived, **Done**, or
+  **Failed** when the result is an error (an icon and the word, not colour alone). Cards start
+  collapsed; select a card, or focus it and press **Enter**, to read the input and the result as
+  written. A result whose call is not shown, such as one older than the entries drawn, is a card of
+  its own, and a call that never gets a result stays visible.
 - **Prompt**: write in the **Prompt** box under the transcript and press **Enter** or choose
   **Send**; **Alt+Enter** (**Option+Enter** on a Mac) or **Shift+Enter** adds a new line, and the hint
   beside **Send** names the keys for your system. On a touch-only device Enter adds a new line and only

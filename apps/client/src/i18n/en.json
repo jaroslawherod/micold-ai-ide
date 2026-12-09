@@ -861,5 +861,10 @@
   "mode.bypassConfirm": "Use Bypass",
   "mode.failed": "The mode was not changed.",
   "mode.autoUnavailable": "Auto is not available for this session (your account, your organisation's settings or the model do not allow it). The session asks before using tools, as in Default.",
-  "refusal.daemonNeedsUpgrade": "This daemon is too old to run sessions in Auto. Update it, or choose another mode."
+  "refusal.daemonNeedsUpgrade": "This daemon is too old to run sessions in Auto. Update it, or choose another mode.",
+  "toolCard.running": "Running",
+  "toolCard.done": "Done",
+  "toolCard.failed": "Failed",
+  "toolCard.noResult": "No result",
+  "toolCard.noResultYet": "No result yet"
 }

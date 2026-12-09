@@ -100,3 +100,17 @@ for (const scheme of ["light", "dark"] as const) {
   });
 }
 
+
+// 2296 M1: the conversation view with tool cards, recorded in both schemes.
+for (const scheme of ["light", "dark"] as const) {
+  test(`a transcript with tool cards at 1280 px, ${scheme}`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await signIn(page);
+    await page.evaluate(() => (globalThis as unknown as { __micoldMock: { seedToolEdgeCases(session: string): void } }).__micoldMock.seedToolEdgeCases("d1-p1-l1-s1"));
+    await page.getByTestId("session-row").first().click();
+    await expect(page.getByRole("button", { name: "Bash, Failed" })).toBeVisible();
+    await page.getByRole("button", { name: "Bash, Failed" }).click();
+    await page.screenshot({ path: `e2e/screenshots-out/transcript-1280-${scheme}.png` });
+  });
+}

@@ -6,18 +6,18 @@ All paths are under `apps/client/` unless they start with `docs/`. Tests come fi
 
 ## Phase 1: M1 Conversation and cards (US1, US2) 🎯
 
-- [ ] T001 [P] [US1] jest test `src/features/transcript/groups.test.ts`: runs of consecutive same-role entries, avatar on the first assistant entry only (FR-001)
-- [ ] T002 [P] [US2] jest test `src/features/transcript/toolCards.test.ts`: join call and result by `tool_use_id`, first call owns the card, orphan call is running, orphan result is a card (FR-002, FR-003)
-- [ ] T003 [P] [US1,US2] jest component tests `src/components/ToolCard.test.tsx`, `AvatarMark.test.tsx`, and a source-scan test `src/components/noColourLiterals.test.ts` that fails when `ToolCard`, `StatusPill`, `SplitSendButton`, `AvatarMark` or `TranscriptHeader` contain a hex or `rgb(` literal inside a quoted string (comments are stripped or ignored first, so the `#2061` citation in `TranscriptHeader.tsx` line 1 does not trip it) (FR-009; files that do not exist yet are skipped until their milestone adds them); accessible name and `expanded` state, visible focus ring on the card header (FR-010)
-- [ ] T004 [US1] `src/features/transcript/groups.ts` (pure)
-- [ ] T005 [US2] `src/features/transcript/toolCards.ts` (pure), keeping the `firstCall`/`callId` rule
-- [ ] T008 [US1,US2] e2e `e2e/transcript-state.spec.ts`: 30-entry mock with 10 tool calls shows 10 cards, 0 "Show details" captions, at most 1 avatar per assistant run (SC-001); card opens to input and result; a truncated tool result says so in the card; call without result and result without call stay visible
-- [ ] T006 [P] [US1] `src/components/AvatarMark.tsx` (wraps `MicoldMark`, hidden from the accessibility tree)
-- [ ] T007 [P] [US2] `src/components/ToolCard.tsx` (status icon plus word, name, ellipsized summary, monospace body, visible focus ring, `testID="transcript-entry"`)
-- [ ] T009 [US1,US2] rewrite the entry rendering of `src/features/transcript/TranscriptView.tsx` to use `groups.ts`, `toolCards.ts`, `ToolCard`, `AvatarMark`; thinking and raw entries render as muted collapsed notes; stream, window and follow-bottom untouched (FR-011)
-- [ ] T010 [P] [US1,US2] catalog keys `toolCard.running|done|failed|noResult` in `src/i18n/en.json`, `pl.json`, `catalog.ts`
-- [ ] T011 [US1,US2] update selectors in `e2e/long-transcript.spec.ts` (SC-003 budget kept), `e2e/background-subagent.spec.ts`, `e2e/pseudo.spec.ts`, `e2e/rtl.spec.ts`; refresh `e2e/screenshots.spec.ts`; in `e2e/rtl.spec.ts` assert user and assistant bubble alignment mirrors under RTL
-- [ ] T012 [US1,US2] `docs/user-guide/web-client.md`: conversation view and tool cards
+- [x] T001 [P] [US1] jest test `src/features/transcript/groups.test.ts`: runs of consecutive same-role entries, avatar on the first assistant entry only (FR-001)
+- [x] T002 [P] [US2] jest test `src/features/transcript/toolCards.test.ts`: join call and result by `tool_use_id`, first call owns the card, orphan call is running, orphan result is a card (FR-002, FR-003)
+- [x] T003 [P] [US1,US2] jest component tests `src/components/ToolCard.test.tsx`, `AvatarMark.test.tsx`, and a source-scan test `src/components/noColourLiterals.test.ts` that fails when `ToolCard`, `StatusPill`, `SplitSendButton`, `AvatarMark` or `TranscriptHeader` contain a hex or `rgb(` literal inside a quoted string (comments are stripped or ignored first, so the `#2061` citation in `TranscriptHeader.tsx` line 1 does not trip it) (FR-009; files that do not exist yet are skipped until their milestone adds them); accessible name and `expanded` state, visible focus ring on the card header (FR-010)
+- [x] T004 [US1] `src/features/transcript/groups.ts` (pure)
+- [x] T005 [US2] `src/features/transcript/toolCards.ts` (pure), keeping the `firstCall`/`callId` rule
+- [x] T008 [US1,US2] e2e `e2e/transcript-state.spec.ts`: 30-entry mock with 10 tool calls shows 10 cards, 0 "Show details" captions, at most 1 avatar per assistant run (SC-001); card opens to input and result; a truncated tool result says so in the card; call without result and result without call stay visible
+- [x] T006 [P] [US1] `src/components/AvatarMark.tsx` (wraps `MicoldMark`, hidden from the accessibility tree)
+- [x] T007 [P] [US2] `src/components/ToolCard.tsx` (status icon plus word, name, ellipsized summary, monospace body, visible focus ring, `testID="transcript-entry"`)
+- [x] T009 [US1,US2] rewrite the entry rendering of `src/features/transcript/TranscriptView.tsx` to use `groups.ts`, `toolCards.ts`, `ToolCard`, `AvatarMark`; thinking and raw entries render as muted collapsed notes; stream, window and follow-bottom untouched (FR-011)
+- [x] T010 [P] [US1,US2] catalog keys `toolCard.running|done|failed|noResult` in `src/i18n/en.json`, `pl.json`, `catalog.ts`
+- [x] T011 [US1,US2] update selectors in `e2e/long-transcript.spec.ts` (SC-003 budget kept), `e2e/background-subagent.spec.ts`, `e2e/pseudo.spec.ts`, `e2e/rtl.spec.ts`; refresh `e2e/screenshots.spec.ts`; in `e2e/rtl.spec.ts` assert user and assistant bubble alignment mirrors under RTL
+- [x] T012 [US1,US2] `docs/user-guide/web-client.md`: conversation view and tool cards
 
 ## Phase 2: M2 Run header (US3)
 

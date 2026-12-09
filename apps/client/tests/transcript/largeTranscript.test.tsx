@@ -63,7 +63,7 @@ describe("a long transcript (#2249)", () => {
 
   it("shows a short transcript whole, with no button", async () => {
     await openWith(history(40));
-    expect(screen.getAllByTestId("transcript-entry")).toHaveLength(40);
+    expect(screen.getAllByTestId("transcript-entry")).toHaveLength(30);
     expect(screen.queryByRole("button", { name: /^Show earlier entries/ })).toBeNull();
   });
 
@@ -71,10 +71,10 @@ describe("a long transcript (#2249)", () => {
     const { send } = await openWith(history(TOTAL));
     await send({ type: "entries", entries: [{ seq: TOTAL + 1, role: "assistant", kind: "text", text: "late news" }] });
     expect(screen.getByText("late news")).toBeTruthy();
-    expect(screen.getAllByTestId("transcript-entry")).toHaveLength(201);
+    expect(screen.getAllByTestId("transcript-entry")).toHaveLength(151);
     await act(async () => fireEvent.press(screen.getByRole("button", { name: /^Show earlier entries/ })));
     await send({ type: "entries", entries: [{ seq: TOTAL + 2, role: "assistant", kind: "text", text: "later news" }] });
-    expect(screen.getAllByTestId("transcript-entry")).toHaveLength(402);
+    expect(screen.getAllByTestId("transcript-entry")).toHaveLength(302);
   });
 
   it("still draws the permission card of a call older than the window", async () => {

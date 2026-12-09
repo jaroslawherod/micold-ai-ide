@@ -7,13 +7,13 @@ import { useTheme } from "react-native-paper";
 
 export const MICOLD_MARK_SIZE = 28;
 
-export function MicoldMark({ size = MICOLD_MARK_SIZE }: { size?: number }) {
+export function MicoldMark({ size = MICOLD_MARK_SIZE, testID = "micold-mark" }: { size?: number; testID?: string }) {
   const theme = useTheme();
   const ring = Math.round(size * 0.6);
   const dot = Math.round(size * 0.22);
   return (
     <View
-      testID="micold-mark"
+      testID={testID}
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
       aria-hidden

@@ -3,7 +3,7 @@
 // and its arrow keys swap, the breadcrumb runs right to left, the rail's expand icon flips, and the
 // phone's modal drawer opens on the right.
 import { expect, test, type Page } from "@playwright/test";
-import { signIn } from "./helpers";
+import { openSeeded, signIn } from "./helpers";
 
 // The init script runs before the page's own document element exists in some browsers: set `dir` the
 // moment one does, ahead of the first render.
@@ -119,4 +119,25 @@ test("on a phone the modal drawer opens on the right", async ({ page }) => {
   await expect(page.getByTestId("modal-drawer")).toBeVisible();
   // The slide-in has finished once the panel rests against the right edge.
   await expect.poll(async () => (await box(page, "modal-drawer")).x + (await box(page, "modal-drawer")).width).toBeGreaterThan(388);
+});
+
+// 2296 M1 (FR-001, FR-008): the user's bubble sits at the end and the assistant's avatar at the start;
+// right to left swaps the sides.
+test("the user's bubble and the assistant's avatar swap sides under right-to-left", async ({ page }) => {
+  const sides = async () => {
+    await openSeeded(page, "seedToolRun");
+    const user = (await page.getByRole("group", { name: "You" }).last().boundingBox())!;
+    const avatar = (await page.getByTestId("avatar-mark").last().boundingBox())!;
+    return { user: centre(user), avatar: centre(avatar) };
+  };
+  await rtl(page);
+  const mirrored = await sides();
+  expect(mirrored.user).toBeLessThan(mirrored.avatar);
+});
+
+test("the user's bubble is at the end and the avatar at the start in left-to-right", async ({ page }) => {
+  await openSeeded(page, "seedToolRun");
+  const user = (await page.getByRole("group", { name: "You" }).last().boundingBox())!;
+  const avatar = (await page.getByTestId("avatar-mark").last().boundingBox())!;
+  expect(centre(user)).toBeGreaterThan(centre(avatar));
 });

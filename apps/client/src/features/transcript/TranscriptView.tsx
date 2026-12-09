@@ -15,14 +15,18 @@ import { useT } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
 import { FoldToggle } from "../../components/FoldToggle";
 import { monoFamily } from "../../platform/fonts";
-import { spacing } from "../../theme/tokens.generated";
+import { shape, spacing } from "../../theme/tokens.generated";
+import { AvatarMark } from "../../components/AvatarMark";
+import { ToolCard } from "../../components/ToolCard";
 import { streamRefusalMessage } from "../session/errors";
 import { Composer } from "./Composer";
 import { useFollowBottom } from "./followBottom";
 import { PermissionCard } from "./PermissionCard";
 import { Markdown } from "./Markdown";
 import { TranscriptHeader } from "./TranscriptHeader";
+import { groupByRole } from "./groups";
 import { spawnTree } from "./spawnTree";
+import { firstCallIds, inputSummary, oneLine, toolCards, toolName, type ToolCardData, type TranscriptItem } from "./toolCards";
 import { usageOf } from "./usage";
 import { initialTranscript, onTranscriptEvent, reopenTranscript, type TranscriptState } from "./stream";
 
@@ -32,32 +36,29 @@ const ROLE: Record<ContentEntry["role"], MessageId> = {
   system: "session.role.system",
 };
 
-function kindLabel(kind: ContentEntry["kind"]): MessageId | null {
+/** The small caption of a note: thinking and the CLI's raw lines (the other kinds carry none). */
+function noteLabel(kind: ContentEntry["kind"]): MessageId | null {
   switch (kind) {
-    case "text":
-      return null;
-    case "tool_call":
-      return "session.entry.toolCall";
-    case "tool_result":
-      return "session.entry.toolResult";
-    case "status":
-      return "session.entry.status";
     case "thinking":
       return "session.entry.thinking";
     case "raw":
       return "session.entry.raw";
+    case "text":
+    case "tool_call":
+    case "tool_result":
+    case "status":
+      return null;
     default:
       return assertNever(kind);
   }
 }
 
+/** A text entry, a status line, or a muted note (thinking, a raw line collapsed behind a toggle). */
 function Entry({ entry }: { entry: ContentEntry }) {
   const t = useT();
   const theme = useTheme();
   const [open, setOpen] = useState(false);
-  const kind = kindLabel(entry.kind);
-  // Tool calls and results, and the CLI's raw lines, start collapsed and show as written.
-  const tool = entry.kind === "tool_call" || entry.kind === "tool_result" || entry.kind === "raw";
+  const note = noteLabel(entry.kind);
   const muted = { color: theme.colors.onSurfaceVariant };
   const truncated = entry.truncated ? (
     <Text variant="bodySmall" style={muted}>
@@ -83,14 +84,15 @@ function Entry({ entry }: { entry: ContentEntry }) {
   }
   return (
     <View testID="transcript-entry" style={{ gap: spacing.xs }}>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
-        <Text variant="labelSmall" style={muted}>
-          {t(ROLE[entry.role])}
-          {kind ? ` · ${t(kind)}` : ""}
-        </Text>
-        {tool ? <FoldToggle open={open} label={t(open ? "transcript.collapse" : "transcript.expand")} onToggle={() => setOpen((o) => !o)} /> : null}
-      </View>
-      {tool ? (
+      {note ? (
+        <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
+          <Text variant="labelSmall" style={muted}>
+            {t(note)}
+          </Text>
+          {entry.kind === "raw" ? <FoldToggle open={open} label={t(open ? "transcript.collapse" : "transcript.expand")} onToggle={() => setOpen((o) => !o)} /> : null}
+        </View>
+      ) : null}
+      {entry.kind === "raw" ? (
         open ? (
           <Text variant="bodySmall" selectable style={{ fontFamily: monoFamily }}>
             {entry.text}
@@ -109,6 +111,54 @@ function Entry({ entry }: { entry: ContentEntry }) {
         </Text>
       ) : null}
       {truncated}
+    </View>
+  );
+}
+
+/** One tool call and its results as a card; `closed`: the transcript has ended, so a call with no
+ * result will not get one. */
+function Card({ card, closed }: { card: ToolCardData; closed: boolean }) {
+  const t = useT();
+  const first = card.calls[0];
+  const name = first ? toolName(first.text) : t("session.entry.toolResult");
+  const summary = first ? inputSummary(first.text) : oneLine(card.results[0]?.text ?? "");
+  const status = card.status === "running" && closed ? "noResult" : card.status;
+  return (
+    <ToolCard
+      name={name}
+      summary={summary}
+      status={status}
+      input={card.calls.map((c) => c.text).join("\n")}
+      results={card.results.map((r) => r.text)}
+      truncated={[...card.calls, ...card.results].some((e) => e.truncated)}
+    />
+  );
+}
+
+const itemRole = (item: TranscriptItem): ContentEntry["role"] => (item.type === "card" ? "assistant" : item.entry.role);
+
+/** A group of consecutive same-role items: the user's end-aligned in a bubble, the assistant's
+ * start-aligned beside one avatar, anything else (status lines) plain. The group carries the role's
+ * accessible name (2296 FR-001). */
+function Group({ role, children }: { role: ContentEntry["role"]; children: React.ReactNode }) {
+  const t = useT();
+  const theme = useTheme();
+  if (role === "user")
+    return (
+      <View role="group" accessibilityLabel={t(ROLE.user)} style={{ alignSelf: "flex-end", maxWidth: "85%", gap: spacing.sm, padding: spacing.sm, borderRadius: shape.large, backgroundColor: theme.colors.primaryContainer }}>
+        {children}
+      </View>
+    );
+  if (role === "assistant")
+    return (
+      <View role="group" accessibilityLabel={t(ROLE.assistant)} style={{ flexDirection: "row", alignItems: "flex-start", gap: spacing.sm }}>
+        <AvatarMark />
+        <View style={{ flex: 1, minWidth: 0, gap: spacing.sm }}>{children}</View>
+      </View>
+    );
+  return (
+    <View role="group" accessibilityLabel={t(ROLE[role])} style={{ gap: spacing.sm }}>
+      {children}
     </View>
   );
 }
@@ -219,9 +269,7 @@ export function TranscriptView({ daemon, project, sessionId, effort, permissionM
   const promptsOf = (toolUseId: string) => state.prompts.filter((h) => h.prompt.tool_use_id === toolUseId);
   const tree = spawnTree(state.entries, state.connection === "closed");
   // A call's prompts go under its first entry only: the agent may repeat a call's block.
-  const firstCall = new Map<string, number>();
-  for (const e of state.entries) if (e.kind === "tool_call" && e.tool_use_id && !firstCall.has(e.tool_use_id)) firstCall.set(e.tool_use_id, e.seq);
-  const callId = (e: ContentEntry) => (e.kind === "tool_call" && e.tool_use_id && firstCall.get(e.tool_use_id) === e.seq ? e.tool_use_id : null);
+  const callId = firstCallIds(state.entries);
   /** The prompts of the calls inside `run`, its nested runs included. */
   const promptsIn = (run: string): typeof state.prompts =>
     tree.entriesOf(run).flatMap((e) => {
@@ -238,21 +286,28 @@ export function TranscriptView({ daemon, project, sessionId, effort, permissionM
     anchor.current = main[Math.max(0, hidden - ENTRY_PAGE)]?.seq ?? null;
     setPages((p) => p + 1);
   };
+  const closed = state.connection === "closed";
   const flow = (list: readonly ContentEntry[], nested: boolean): React.ReactNode =>
-    list.map((e) => {
-      const id = callId(e);
-      return (
-        <React.Fragment key={`${showRaw}:${e.seq}`}>
-          <Entry entry={e} />
-          {id && !nested ? promptsOf(id).map(card) : null}
-          {id && tree.isRun(e) ? (
-            <RunFold count={tree.entriesOf(id).length} cards={nested ? [] : promptsIn(id).map(card)}>
-              {() => flow(tree.entriesOf(id), true)}
-            </RunFold>
-          ) : null}
-        </React.Fragment>
-      );
-    });
+    groupByRole(toolCards(list), itemRole).map((g) => (
+      <Group key={`${showRaw}:${g.items[0] && (g.items[0].type === "card" ? g.items[0].card.seq : g.items[0].entry.seq)}`} role={g.role}>
+        {g.items.map((item) => {
+          const head = item.type === "card" ? item.card.calls[0] : item.entry;
+          const id = head ? callId(head) : null;
+          const seq = item.type === "card" ? item.card.seq : item.entry.seq;
+          return (
+            <React.Fragment key={`${showRaw}:${seq}`}>
+              {item.type === "card" ? <Card card={item.card} closed={closed} /> : <Entry entry={item.entry} />}
+              {id && !nested ? promptsOf(id).map(card) : null}
+              {id && head && tree.isRun(head) ? (
+                <RunFold count={tree.entriesOf(id).length} cards={nested ? [] : promptsIn(id).map(card)}>
+                  {() => flow(tree.entriesOf(id), true)}
+                </RunFold>
+              ) : null}
+            </React.Fragment>
+          );
+        })}
+      </Group>
+    ));
   // A prompt whose call is not drawn (older than the window, or not seen yet) shows after the entries.
   const drawn = new Set<string>();
   const markDrawn = (list: readonly ContentEntry[]) => {
