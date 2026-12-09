@@ -36,6 +36,8 @@ RELEASE=micold
 CHART="$ROOT/deploy/helm/micold"
 API_PORT="${MICOLD_LOCAL_API_PORT:-8730}"
 WEB_PORT="${MICOLD_LOCAL_WEB_PORT:-8731}"
+# The daemons the stack runs (#2317 FR-001), each a sidecar daemon-<i> with its own data directory.
+DAEMONS=2
 
 say() { echo "local-stack: $*"; }
 
@@ -113,7 +115,8 @@ fi
 unwritable() { say "data directory $DATA_REQ is not writable: $*" >&2; exit 1; }
 err="$(mkdir -p "$DATA_REQ" 2>&1 && chmod 700 "$DATA_REQ" 2>&1)" || unwritable "$err"
 DATA="$(cd "$DATA_REQ" && pwd -P)" || unwritable "cannot resolve it"
-for sub in postgres orchestrator daemon-0; do
+# One subdirectory per writer; an existing one is only made writable again, never emptied (#2317 FR-004).
+for sub in postgres orchestrator $(seq -f 'daemon-%g' 0 $((DAEMONS - 1))); do
   err="$(mkdir -p "$DATA/$sub" 2>&1 && chmod 777 "$DATA/$sub" 2>&1)" || unwritable "$err"
 done
 probe="$(mktemp "$DATA/.probe.XXXXXX" 2>&1)" || unwritable "$probe"

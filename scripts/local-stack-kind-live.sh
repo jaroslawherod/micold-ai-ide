@@ -54,9 +54,56 @@ down() {
 probe() { local t=$SECONDS; env MICOLD_PROBE_TIMEOUT=120 "$ROOT/scripts/local-stack-probe.sh"; say "$1 probe in $((SECONDS - t)) s"; }
 trap 'down 2>/dev/null; kind delete cluster --name micold-local >/dev/null 2>&1 || true; rm -f "$LOG"' EXIT
 
+psql() { kubectl --context "$CTX" -n micold exec micold-postgres-0 -- psql -U micold -d micold -tAc "$1"; }
+# both_daemons: wait (120 s, as the probes do) until local-0 and local-1 are both registered in
+# Postgres and both listed online by the client API's list_daemons (#2317 FR-001, FR-005).
+both_daemons() {
+  local t=$SECONDS
+  until [ "$(psql "SELECT name FROM daemons WHERE name IN ('local-0', 'local-1') ORDER BY name" 2>/dev/null | tr '\n' ' ')" = "local-0 local-1 " ]; do
+    [ $((SECONDS - t)) -lt 120 ] || { say "local-0 and local-1 were not both registered in 120 s (registered: $(psql "SELECT name FROM daemons" | tr '\n' ' '))"; exit 1; }
+    sleep 2
+  done
+  node - "$ROOT/scripts/local-stack-signin.mjs" "${MICOLD_LOCAL_API_PORT:-8730}" 120 <<'JS'
+const [signin, api, timeout] = process.argv.slice(2);
+const { signIn, authFrame } = await import(signin);
+const want = ["local-0", "local-1"];
+/** The names of the daemons list_daemons reports online, read as local-stack-session-probe.sh reads it. */
+async function online() {
+  const token = await signIn(api);
+  return new Promise((resolve, reject) => {
+    const ws = new WebSocket(`ws://127.0.0.1:${api}/api/ws`);
+    const timer = setTimeout(() => { ws.close(); reject(new Error("no answer to list_daemons")); }, 5000);
+    ws.onopen = () => { ws.send(authFrame(token)); ws.send(JSON.stringify({ id: 1, type: "list_daemons" })); };
+    ws.onerror = () => { clearTimeout(timer); reject(new Error(`cannot connect to ws://127.0.0.1:${api}/api/ws`)); };
+    ws.onmessage = (m) => {
+      const msg = JSON.parse(m.data);
+      if (msg.id !== 1) return;
+      clearTimeout(timer);
+      ws.close();
+      if (msg.type === "error") return reject(new Error(`list_daemons refused: ${msg.code}: ${msg.message}`));
+      resolve(msg.rows.filter((d) => d.status === "online").map((d) => d.name ?? d.id));
+    };
+  });
+}
+const end = Date.now() + Number(timeout) * 1000;
+let last = "";
+while (Date.now() < end) {
+  try {
+    const names = await online();
+    last = `online: ${names.join(", ") || "none"}`;
+    if (want.every((n) => names.includes(n))) { console.log(`local-stack-kind-live: local-0 and local-1 are online`); process.exit(0); }
+  } catch (e) { last = e.message; }
+  await new Promise((r) => setTimeout(r, 2000));
+}
+console.error(`local-stack-kind-live: local-0 and local-1 were not both online in ${timeout} s (${last})`);
+process.exit(1);
+JS
+}
+
 up
 fresh_s=$up_s
 probe first
+both_daemons
 # Black box (#2115): a project created from a fake GitHub repository by URL is cloned by the daemon,
 # and a fake Claude CLI session runs in it, all over /api/ws.
 t=$SECONDS
@@ -67,10 +114,10 @@ say "session probe in $((SECONDS - t)) s"
 # is SQL: a marker row, and the daemons the orchestrator registered, both read again after the
 # orchestrator and Postgres pods are deleted (the seed re-runs, so the API listing alone proves
 # nothing here).
-psql() { kubectl --context "$CTX" -n micold exec micold-postgres-0 -- psql -U micold -d micold -tAc "$1"; }
 psql "CREATE TABLE IF NOT EXISTS local_stack_marker (v text); INSERT INTO local_stack_marker VALUES ('kept')"
+# both_daemons found local-0 and local-1: every later check requires at least as many again (SC-005).
 daemons_before="$(psql "SELECT count(*) FROM daemons")"
-[ "$daemons_before" -ge 1 ] || { say "no daemon registered in Postgres"; exit 1; }
+[ "$daemons_before" -ge 2 ] || { say "local-0 and local-1 are not both registered in Postgres"; exit 1; }
 kubectl --context "$CTX" -n micold delete pod -l app.kubernetes.io/component=orchestrator --wait=true
 # The stack's API forward points at the deleted pod. kubectl only notices on the next connection
 # (and may then log and carry on), so stop the stack here rather than wait for it to end itself.
@@ -98,16 +145,16 @@ say "SC-003: reuse up $up_s s, fresh up $fresh_s s"
 probe reuse
 [ "$(psql "SELECT v FROM local_stack_marker")" = kept ] || { say "the marker row did not survive stop and rerun"; exit 1; }
 [ "$(psql "SELECT count(*) FROM daemons")" -ge "$daemons_before" ] || { say "registered daemons were lost by the rerun"; exit 1; }
-# Postgres and the daemon write their state there. The orchestrator keeps its state in Postgres
+# Postgres and the daemons write their state there, each daemon in its own directory (#2317 FR-004). The orchestrator keeps its state in Postgres
 # (state.mode=postgres) and writes nothing to orchestrator/, so for it the live pod's data volume
 # must be that directory on the node.
 ls -lA "$MICOLD_LOCAL_DATA_DIR"/* || true
-for sub in postgres daemon-0; do
+for sub in postgres daemon-0 daemon-1; do
   [ -n "$(ls -A "$MICOLD_LOCAL_DATA_DIR/$sub" 2>/dev/null)" ] || { say "nothing was written to $MICOLD_LOCAL_DATA_DIR/$sub"; exit 1; }
 done
 orch_vol="$(kubectl --context "$CTX" -n micold get deployment micold-orchestrator -o jsonpath='{.spec.template.spec.volumes[?(@.name=="data")].hostPath.path}')"
 [ "$orch_vol" = /var/micold-local/orchestrator ] || { say "the orchestrator's data volume is '$orch_vol', not /var/micold-local/orchestrator"; exit 1; }
-say "postgres and daemon-0 hold files in the data directory; the orchestrator's data volume is its subdirectory"
+say "postgres, daemon-0 and daemon-1 hold files in the data directory; the orchestrator's data volume is its subdirectory"
 say "state survived stop and rerun"
 down
 

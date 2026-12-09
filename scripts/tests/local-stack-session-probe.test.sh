@@ -82,7 +82,7 @@ chmod +x "$tmp/bin/kubectl"
 cat >"$tmp/api.mjs" <<'JS'
 import { createServer } from "node:http";
 import { createHash } from "node:crypto";
-import { existsSync } from "node:fs";
+import { appendFileSync, existsSync } from "node:fs";
 const [port] = process.argv.slice(2);
 const HEAD = process.env.STUB_HEAD;
 const text = [process.env.STUB_REAL_TEXT, "fake-claude: ready in /data/octo/repo\r\nfake-claude: readme: # hello from the fake GitHub\r\n",
@@ -129,8 +129,10 @@ srv.on("upgrade", (req, sock) => {
   const send = (o) => sock.write(frame(JSON.stringify(o)));
   function answer(r) {
     const reply = (o) => send({ id: r.id, ...o });
+    if ((r.type === "list_providers" || r.type === "add_project") && process.env.STUB_LOG) appendFileSync(`${process.env.STUB_LOG}.daemons`, `${r.type} ${r.daemon}\n`);
     switch (r.type) {
-      case "list_daemons": return reply({ type: "daemons", rows: [{ id: "d1", status: "online" }] });
+      // #2317: two online daemons, local-1 listed first; the probe works on local-0 (daemon-0's).
+      case "list_daemons": return reply({ type: "daemons", rows: [{ id: "local-1", name: "local-1", status: "online" }, { id: "local-0", name: "local-0", status: "online" }] });
       case "list_providers": return reply({ type: "providers", rows: ["claude_code"] });
       case "add_github_token": return reply({ type: "github_token_list", tokens: [] });
       case "update_project": return reply({ type: "project_registry", projects: [] });
@@ -186,7 +188,7 @@ flow() {
   local scenario=(STUB_HEAD="$GOOD_HEAD" STUB_PUSHES="$GOOD_PUSH" STUB_REAL_TEXT="$REAL" "$@")
   rm -f "$tmp/log.restarts"
   env STUB_LOG="$tmp/log" "${scenario[@]}" node "$tmp/api.mjs" "$p" >/dev/null 2>&1 & pids+=($!); sleep 0.5
-  : >"$tmp/log"; rm -f "$tmp/log.requests"
+  : >"$tmp/log"; rm -f "$tmp/log.requests" "$tmp/log.daemons"
   if env PATH="$tmp/bin:$PATH" STUB_LOG="$tmp/log" "${scenario[@]}" \
       MICOLD_LOCAL_API_PORT="$p" MICOLD_PROBE_TIMEOUT=3 MICOLD_PROBE_STOP_AFTER=push "$PROBE" >"$tmp/o" 2>&1; then
     [ "$want" = ok ] && pass "$name" || fail "$name: passed, wanted: $want"
@@ -220,6 +222,10 @@ done
 
 : >"$tmp/log"
 flow "a worktree, the real claude's screen, then a commit and a push the fake GitHub received" ok
+# #2317 FR-005: with local-1 listed first, the probe asks for providers and adds the project on local-0,
+# the daemon of the daemon-0 container it execs into.
+if grep -q "^list_providers local-0$" "$tmp/log.daemons" && grep -q "^add_project local-0$" "$tmp/log.daemons" && ! grep -qv " local-0$" "$tmp/log.daemons"; then
+  pass "works on local-0 when local-1 is listed first"; else fail "daemon picked: $(cat "$tmp/log.daemons" 2>&1)"; fi
 if grep -q "env PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin claude --version" "$tmp/log" && ! grep "claude --version" "$tmp/log" | grep -q fake-bin; then
   pass "runs the real claude on the image's PATH"; else fail "version check: $(cat "$tmp/log")"; fi
 if grep -q -- "-- uptime$" "$tmp/log" && grep -q -- "-- jq --version$" "$tmp/log" && grep -q -- "-- mise --version$" "$tmp/log"; then

@@ -30,7 +30,9 @@ case "$tool \$*" in
   "kubectl"*" wait "*) [ -z "\${STUB_WAIT_FAIL:-}" ] || exit 1 ;;
   "docker inspect"*) printf '%s\n' "\${STUB_MOUNTS:-}" ;;
   "docker run"*) [ -z "\${STUB_RM_FAIL:-}" ] || [ -n "\${STUB_KEEP:-}" ] || unlink "\$STUB_RM_FAIL" ;;
-  "kind create cluster"*) cp "\${@: -1}" "\$STUB_LOG.kind-config" ;;
+  # The daemon data directories as they are when kind is called (#2317 FR-004).
+  "kind create cluster"*) cp "\${@: -1}" "\$STUB_LOG.kind-config"
+    d="\$(sed -n 's/^.*hostPath: //p' "\${@: -1}" | head -1)"; stat -c '%n %a' "\$d"/daemon-* >"\$STUB_LOG.daemon-dirs" 2>&1 ;;
   *"crictl images") printf 'docker.io/library/micold-orchestrator  local  1  1MB\ndocker.io/library/micold-web  local  2  1MB\ndocker.io/library/micold-daemon  local  3  1MB\n' ;;
 esac
 exit 0
@@ -107,6 +109,14 @@ grep -qF "local-stack: kept cluster micold-local (mise run local-stack-down remo
 # Modes (#2071 F6): 0700 keeps other host users out; 0777 lets the pods' UIDs write.
 all "the data directory is 0700, its subdirectories 0777" '[ "$(stat -c %a "$data")" = 700 ]' \
   '[ "$(stat -c %a "$data/postgres")" = 777 ]' '[ "$(stat -c %a "$data/orchestrator")" = 777 ]' '[ "$(stat -c %a "$data/daemon-0")" = 777 ]'
+# #2317 FR-001, FR-004: one directory per daemon, daemon-0 and daemon-1, made 0777 before kind is called.
+all "daemon-0 and daemon-1 exist with mode 0777 when kind is called" \
+  'has "$l.daemon-dirs" "$data/daemon-0 777"' 'has "$l.daemon-dirs" "$data/daemon-1 777"'
+# Spec edge case 1: a data directory from a one-daemon stack keeps daemon-0's data and gains daemon-1.
+mkdir -p "$tmp/one/daemon-0"; echo keep >"$tmp/one/daemon-0/marker"
+run_stack "$tmp/onedaemon" MICOLD_LOCAL_DATA_DIR="$tmp/one"
+all "a one-daemon data directory keeps daemon-0's files and gains daemon-1" \
+  '[ "$(cat "$tmp/one/daemon-0/marker")" = keep ]' '[ "$(stat -c %a "$tmp/one/daemon-1" 2>&1)" = 777 ]'
 # The Postgres password lives in the data directory (a new cluster has no Secret, but PGDATA keeps the
 # old password): generated once, 0600, and the same on every later run.
 pw="$data/postgres-password"

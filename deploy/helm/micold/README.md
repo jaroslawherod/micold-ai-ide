@@ -69,7 +69,7 @@ registry is `orchestrator/registry.json` inside it), `--socket=/run/micold/orche
 | `gateway.enabled` / `ingress.enabled` | `false` | refused unless the API is enabled, on every pod address, with a provider (FR-016); the routes themselves arrive in a later milestone |
 | `certManager.link.duration` / `renewBefore` | `8760h` / `720h` | the link certificate's lifetime and renewal window (used by the certificate resource of a later milestone) |
 | `orchestrator.allowOrigins` | `[]` | web origins allowed to open `/api/ws` |
-| `daemons.count` / `demo` / `seedImage` | `0` / `false` / pinned `alpine/git` | daemons as sidecars of the orchestrator pod (`ci/local.yaml`, `mise run local-stack`); `demo=true` seeds a demo project with two sessions, for tests only |
+| `daemons.count` / `demo` / `seedImage` | `0` / `false` / pinned `alpine/git` | daemons as sidecars of the orchestrator pod (`ci/local.yaml` sets `count: 2` for `mise run local-stack`); `demo=true` seeds a demo project with two sessions on daemon 0 only (`seed-0`), for tests only |
 | `ops.enabled` / `ops.port` | `true` / `9090` | the ops listener, its Service and the probes |
 | `web.enabled` | `false` | renders nothing when false |
 | `web.image.repository` / `tag` / `pullPolicy` | `ghcr.io/jaroslawherod/micold-web` / `appVersion` / `IfNotPresent` | |
