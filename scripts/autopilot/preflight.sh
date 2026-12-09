@@ -9,6 +9,14 @@
 # (exit 1). The merge step uses `gh pr merge`, so `gh` is the merge route.
 set -uo pipefail
 
+# A session shell often lacks the user-level tool dirs (#2282). Append them, after PATH so a tool
+# already on PATH wins, and name them when a tool is still missing.
+extra_dirs=("$HOME/.cargo/bin" "${MISE_DATA_DIR:-$HOME/.local/share/mise}/shims" "$HOME/.local/bin")
+path_before="$PATH"
+for d in "${extra_dirs[@]}"; do
+  case ":$PATH:" in *":$d:"*) ;; *) [ -d "$d" ] && PATH="$PATH:$d" ;; esac
+done
+
 problems=()
 add() { problems+=("$1"); }
 
@@ -50,7 +58,7 @@ for t in ${required[@]+"${required[@]}"}; do
   [ "$t" = cargo ] && [ "$mise_row" = 1 ] && continue
   command -v "$t" >/dev/null 2>&1 && continue
   hint "$t"
-  add "missing tool $t: $reason"
+  add "missing tool $t: $reason (looked on PATH and in ${extra_dirs[*]})"
 done
 
 have() { command -v "$1" >/dev/null 2>&1; }
@@ -92,6 +100,8 @@ fi
 
 if [ ${#problems[@]} -eq 0 ]; then
   echo "PREFLIGHT-OK"
+  # This script is a subprocess: its PATH is gone on exit. Tell the caller what the later steps need.
+  [ "$PATH" = "$path_before" ] || echo "PREFLIGHT-PATH tools found off PATH; run: export PATH=\"$PATH\""
   exit 0
 fi
 echo "PREFLIGHT-FAILED this environment cannot run the flow, because:"

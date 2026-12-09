@@ -28,7 +28,7 @@ flow lists. Overview for humans: [README.md](README.md).
 
 First `scripts/autopilot/preflight.sh`, before any fetch or claim. `PREFLIGHT-FAILED`: stop and tell the
 user what it names, one `missing tool <name>` line per missing tool (it leaves
-no label, comment or claim on the issue). Then `git fetch origin`, and check the worktree is clean.
+no label, comment or claim on the issue). A `PREFLIGHT-PATH` line means a tool sits off the shell's `PATH` (`~/.cargo/bin`, mise shims): run the `export` it prints before any later step. Then `git fetch origin`, and check the worktree is clean.
 
 | When | Read |
 |---|---|
