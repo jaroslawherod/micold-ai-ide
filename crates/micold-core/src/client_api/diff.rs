@@ -204,7 +204,8 @@ pub fn apply(snapshot: &Snapshot, changes: &[ChangeKind]) -> Snapshot {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::client_api::messages::{DaemonStatus, SessionKind, SessionState};
+    use crate::client_api::messages::{DaemonStatus, ProvisionedSummary, SessionKind, SessionState};
+    use crate::orchestrator::provisioning::ProvisionKind;
 
     fn daemon(id: &str, status: DaemonStatus) -> Daemon {
         Daemon {
@@ -234,6 +235,21 @@ mod tests {
             waiting_for_memory: false,
             env_received: Vec::new(),
             start_failure: None,
+        }
+    }
+
+    fn provisioned(id: &str, desired: &str) -> ProvisionedSummary {
+        ProvisionedSummary {
+            id: id.into(),
+            name: format!("Provisioned {id}"),
+            kind: ProvisionKind::Ssh,
+            desired: desired.into(),
+            state: "stopped".into(),
+            step: None,
+            copy_percent: None,
+            failure: None,
+            daemon_version: None,
+            supported_versions: Vec::new(),
         }
     }
 
@@ -404,5 +420,34 @@ mod tests {
             vec![],
         );
         assert_eq!(apply(&kept, &diff(&kept, &later)), later);
+    }
+
+    #[test]
+    fn a_provisioned_row_is_upserted_changed_and_removed() {
+        let empty = Snapshot::default();
+        let one = Snapshot {
+            provisioned: vec![provisioned("p1", "stopped")],
+            ..Snapshot::default()
+        };
+        let changed = Snapshot {
+            provisioned: vec![provisioned("p1", "running")],
+            ..Snapshot::default()
+        };
+        assert_eq!(
+            diff(&empty, &one),
+            [ChangeKind::Upsert {
+                entity: Entity::Provisioned(provisioned("p1", "stopped")),
+                after_key: None
+            }]
+        );
+        assert_eq!(apply(&empty, &diff(&empty, &one)), one);
+        assert_eq!(apply(&one, &diff(&one, &changed)), changed);
+        assert_eq!(
+            diff(&changed, &empty),
+            [ChangeKind::Remove {
+                entity: EntityRef::Provisioned("p1".into())
+            }]
+        );
+        assert_eq!(apply(&changed, &diff(&changed, &empty)), empty);
     }
 }

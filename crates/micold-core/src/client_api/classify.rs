@@ -334,6 +334,19 @@ mod tests {
             }
             "replace_upstream_credential" | "remove_upstream_credential" => r#","name":"n""#,
             "map_project_upstreams" => r#","project":"remote:x/y","names":[]"#,
+            "add_provisioned_daemon" => {
+                r#","name":"n","settings":{"kind":"ssh","host":"h","port":22,"user":"u"}"#
+            }
+            "edit_provisioned_daemon" => {
+                r#","daemon":"d","settings":{"kind":"ssh","host":"h","port":22,"user":"u"}"#
+            }
+            "start_provisioned_daemon"
+            | "scan_host_key"
+            | "get_start_attempt"
+            | "replace_provisioned_daemon" => r#","daemon":"d""#,
+            "stop_provisioned_daemon" => r#","daemon":"d","confirm_sessions":[]"#,
+            "remove_provisioned_daemon" => r#","daemon":"d","confirm":false"#,
+            "confirm_host_key" => r#","daemon":"d","fingerprint":"SHA256:x""#,
             _ => "",
         };
         let text = format!(r#"{{"id":1,"type":"{kind}"{fields}}}"#);
@@ -379,6 +392,8 @@ mod tests {
             "list_upstream_credentials",
             "list_project_registry",
             "list_interrupted_tasks",
+            "list_provisioners",
+            "list_provisioned_daemons",
         ];
         const SETTINGS: &[&str] = &[
             "add_github_token",
