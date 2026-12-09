@@ -4,10 +4,11 @@
 // opens it. Chromium, Firefox and WebKit (playwright.stack.config.ts).
 import { join } from "node:path";
 import { type Page } from "@playwright/test";
-import { asIdentity, chooseLocalSignIn, expect, invite, test } from "./fixtures";
+import { asIdentity, expect, invite, test } from "./fixtures";
 import { STACK_WEB_PORT, startStack, type Stack } from "./stackProcess";
 
 const WEB = `http://127.0.0.1:${STACK_WEB_PORT}`;
+const OWNER = { id: 5149, login: "olga", sub: "g-olga", email: "olga@example.test" };
 const VIEWER = { id: 5150, login: "vera", sub: "g-vera", email: "vera@example.test" };
 
 let stack: Stack;
@@ -19,10 +20,18 @@ test.afterAll(async () => {
   await stack?.stop({ removeDir: true });
 });
 
+/** Signs `page` in through the fake provider as `who`, carrying an invite of `role` (an `idp: true` stack has no local sign-in). */
+async function signInAs(page: Page, who: typeof VIEWER, role: string): Promise<void> {
+  await asIdentity(who);
+  await page.goto(`${WEB}/`);
+  await expect(page).toHaveURL(/\/sign-in/);
+  await page.goto(`${page.url()}${page.url().includes("?") ? "&" : "?"}invite=${encodeURIComponent(await invite(role))}`);
+  await page.getByRole("button", { name: "Sign in with GitHub" }).click();
+}
+
 /** Starts a structured Claude Code session as the owner; returns its name as the header shows it. */
 async function startStructured(page: Page): Promise<string> {
-  await page.goto(`${WEB}/`);
-  await chooseLocalSignIn(page);
+  await signInAs(page, OWNER, "owner");
   await expect(page.getByTestId("new-session-fab")).toBeVisible({ timeout: 60_000 });
   await page.getByTestId("new-session-fab").click();
   const dialog = page.getByTestId("new-session-dialog");
@@ -34,11 +43,7 @@ async function startStructured(page: Page): Promise<string> {
 
 /** Signs `page` in through the fake provider as an invited viewer and opens session `name`. */
 async function openAsViewer(page: Page, name: string): Promise<void> {
-  await asIdentity(VIEWER);
-  await page.goto(`${WEB}/`);
-  await expect(page).toHaveURL(/\/sign-in/);
-  await page.goto(`${page.url()}${page.url().includes("?") ? "&" : "?"}invite=${encodeURIComponent(await invite("viewer"))}`);
-  await page.getByRole("button", { name: "Sign in with GitHub" }).click();
+  await signInAs(page, VIEWER, "viewer");
   await page.getByTestId("session-row").filter({ hasText: name }).click({ timeout: 60_000 });
   await expect(page.getByTestId("transcript-view")).toBeVisible({ timeout: 30_000 });
 }
