@@ -34,7 +34,7 @@ under `docs/`.
 
 ## Phase 1: Setup
 
-- [ ] T001 Run the baseline suites and confirm they pass before any change: `scripts/tests/chart-local.test.sh`, `scripts/tests/local-stack-kind.test.sh`, `scripts/tests/local-stack-doctor.test.sh`, `scripts/tests/local-stack-session-probe.test.sh` (record a failing one in the ledger before going on)
+- [X] T001 Run the baseline suites and confirm they pass before any change: `scripts/tests/chart-local.test.sh`, `scripts/tests/local-stack-kind.test.sh`, `scripts/tests/local-stack-doctor.test.sh`, `scripts/tests/local-stack-session-probe.test.sh` (record a failing one in the ledger before going on)
 
 ## Phase 2: Foundational
 
@@ -53,20 +53,20 @@ pass; CI's `local-stack-kind` job sees 2 registered daemons and `daemon-1/` on t
 
 ### Tests for User Story 1 (write first, each failing) ⚠️
 
-- [ ] T002 [P] [US1] In `scripts/tests/chart-local.test.sh`, assert over `helm template -f ci/local.yaml`: containers `daemon-0` and `daemon-1`, init containers `seed-0` and `seed-1`, volumes `daemon-0` and `daemon-1` with hostPath `/var/micold-local/daemon-<i>`; each `daemon-<i>` container mounts only volume `daemon-<i>` and its `HOME` is under that mount (contract chart-values.md, *Chart tests*, row 1). Keep the existing `daemon-0` assertions. Fails today: `ci/local.yaml` has `count: 1`.
-- [ ] T003 [US1] In `scripts/tests/chart-local.test.sh`, assert over `-f ci/local.yaml --set daemons.demo=true`: `SEED_DEMO` is set on `seed-0` and on no other `seed-<i>` (contract row 6). Fails today: every seed gets it.
-- [ ] T004 [P] [US1] In `scripts/tests/local-stack-kind.test.sh`, assert the default run creates `<data>/daemon-0` and `<data>/daemon-1` with mode 0777 before `kind` is called, and that a data directory holding only `daemon-0/` with a file in it keeps that file and gains `daemon-1/` (contracts/cli.md; spec edge case 1). Fails today: only `daemon-0` is created.
-- [ ] T005 [P] [US1] In `scripts/tests/local-stack-session-probe.test.sh`, make the stub's `list_daemons` return two online daemons, `{id: "local-1", name: "local-1"}` first, then `{id: "local-0", name: "local-0"}`, and assert the probe's `list_providers` and `add_project` requests name `local-0`. Fails today: the probe picks the first online daemon.
-- [ ] T006 [US1] In `scripts/local-stack-kind-live.sh`, after the first up, wait (bounded, as the session probe waits) until the daemons named `local-0` and `local-1` are both registered (`SELECT name FROM daemons`) and both listed online by the client API's `list_daemons` (read as `scripts/local-stack-session-probe.sh` reads it); set `daemons_before` from that, so the existing restart and rerun steps require both again (SC-005); extend the data-directory check to `postgres daemon-0 daemon-1` (run by CI's `local-stack-kind` job).
+- [X] T002 [P] [US1] In `scripts/tests/chart-local.test.sh`, assert over `helm template -f ci/local.yaml`: containers `daemon-0` and `daemon-1`, init containers `seed-0` and `seed-1`, volumes `daemon-0` and `daemon-1` with hostPath `/var/micold-local/daemon-<i>`; each `daemon-<i>` container mounts only volume `daemon-<i>` and its `HOME` is under that mount (contract chart-values.md, *Chart tests*, row 1). Keep the existing `daemon-0` assertions. Fails today: `ci/local.yaml` has `count: 1`.
+- [X] T003 [US1] In `scripts/tests/chart-local.test.sh`, assert over `-f ci/local.yaml --set daemons.demo=true`: `SEED_DEMO` is set on `seed-0` and on no other `seed-<i>` (contract row 6). Fails today: every seed gets it.
+- [X] T004 [P] [US1] In `scripts/tests/local-stack-kind.test.sh`, assert the default run creates `<data>/daemon-0` and `<data>/daemon-1` with mode 0777 before `kind` is called, and that a data directory holding only `daemon-0/` with a file in it keeps that file and gains `daemon-1/` (contracts/cli.md; spec edge case 1). Fails today: only `daemon-0` is created.
+- [X] T005 [P] [US1] In `scripts/tests/local-stack-session-probe.test.sh`, make the stub's `list_daemons` return two online daemons, `{id: "local-1", name: "local-1"}` first, then `{id: "local-0", name: "local-0"}`, and assert the probe's `list_providers` and `add_project` requests name `local-0`. Fails today: the probe picks the first online daemon.
+- [X] T006 [US1] In `scripts/local-stack-kind-live.sh`, after the first up, wait (bounded, as the session probe waits) until the daemons named `local-0` and `local-1` are both registered (`SELECT name FROM daemons`) and both listed online by the client API's `list_daemons` (read as `scripts/local-stack-session-probe.sh` reads it); set `daemons_before` from that, so the existing restart and rerun steps require both again (SC-005); extend the data-directory check to `postgres daemon-0 daemon-1` (run by CI's `local-stack-kind` job).
 
 ### Implementation for User Story 1
 
-- [ ] T007 [US1] In `deploy/helm/micold/ci/local.yaml`, set `daemons.count: 2` (T002 passes).
-- [ ] T008 [US1] In `deploy/helm/micold/templates/deployment.yaml`, init container `seed-<i>`: set `SEED_DEMO` only when `$.Values.daemons.demo` and `eq $i 0` (research.md R5; T003 passes).
-- [ ] T009 [US1] In `scripts/local-stack-kind.sh`, replace the data-directory loop `for sub in postgres orchestrator daemon-0` with `postgres orchestrator` plus `daemon-$i` for `i` in `0..DAEMONS-1`, with `DAEMONS=2` set once near the top (US2 makes it configurable); existing directories are only `chmod 777`ed, nothing deleted (T004 passes).
-- [ ] T010 [US1] In `scripts/local-stack-session-probe.sh`, pick the daemon with `r.rows.find((d) => d.status === "online" && (d.name ?? d.id) === "local-0")`, so project, worktree and session are on the daemon whose container (`daemon-0`) it execs into (research.md R9; T005 passes).
-- [ ] T011 [US1] In `docs/user-guide/web-client.md`, change the local-stack row "One daemon" to two daemons, `local-0` and `local-1`, each a container `daemon-<i>` with its own data directory `daemon-<i>/`.
-- [ ] T012 [P] [US1] In `docs/development/kube-e2e.md` and `deploy/helm/micold/README.md`, say the local stack runs 2 daemon sidecars (`ci/local.yaml` sets `daemons.count: 2`) and that the demo project is seeded on daemon 0 only.
+- [X] T007 [US1] In `deploy/helm/micold/ci/local.yaml`, set `daemons.count: 2` (T002 passes).
+- [X] T008 [US1] In `deploy/helm/micold/templates/deployment.yaml`, init container `seed-<i>`: set `SEED_DEMO` only when `$.Values.daemons.demo` and `eq $i 0` (research.md R5; T003 passes).
+- [X] T009 [US1] In `scripts/local-stack-kind.sh`, replace the data-directory loop `for sub in postgres orchestrator daemon-0` with `postgres orchestrator` plus `daemon-$i` for `i` in `0..DAEMONS-1`, with `DAEMONS=2` set once near the top (US2 makes it configurable); existing directories are only `chmod 777`ed, nothing deleted (T004 passes).
+- [X] T010 [US1] In `scripts/local-stack-session-probe.sh`, pick the daemon with `r.rows.find((d) => d.status === "online" && (d.name ?? d.id) === "local-0")`, so project, worktree and session are on the daemon whose container (`daemon-0`) it execs into (research.md R9; T005 passes).
+- [X] T011 [US1] In `docs/user-guide/web-client.md`, change the local-stack row "One daemon" to two daemons, `local-0` and `local-1`, each a container `daemon-<i>` with its own data directory `daemon-<i>/`.
+- [X] T012 [P] [US1] In `docs/development/kube-e2e.md` and `deploy/helm/micold/README.md`, say the local stack runs 2 daemon sidecars (`ci/local.yaml` sets `daemons.count: 2`) and that the demo project is seeded on daemon 0 only.
 
 **Checkpoint**: two daemons by default; every existing suite still passes.
 

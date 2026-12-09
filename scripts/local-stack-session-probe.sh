@@ -143,9 +143,10 @@ const ok = (reply, what) => { if (reply.type === "error") throw new Error(`${wha
 process.on("uncaughtException", (e) => fail(e.message));
 
 const conn = await connect().catch((e) => fail(e.message));
-const daemon = await until("an online daemon", async () => {
+// #2317: local-0, the daemon of the daemon-0 container this probe execs into, not any online one.
+const daemon = await until("daemon local-0 online", async () => {
   const r = ok(await conn.ask({ type: "list_daemons" }), "list_daemons");
-  return r.rows.find((d) => d.status === "online")?.id;
+  return r.rows.find((d) => d.status === "online" && (d.name ?? d.id) === "local-0")?.id;
 });
 say(`daemon ${daemon} is online`);
 await until("claude_code among the providers", async () => {

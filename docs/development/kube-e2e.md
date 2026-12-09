@@ -132,15 +132,20 @@ Reach the ops port with `kubectl port-forward svc/micold-orchestrator 9090` and
 
 `mise run local-stack` (#1732 M5) uses the same chart on its own kind cluster `micold-local`
 (`deploy/kind/local.yaml`, values `deploy/helm/micold/ci/local.yaml`): the orchestrator on Postgres,
-a daemon sidecar and the web client (`Dockerfile.web`). Its script tests run with stub
+two daemon sidecars (`ci/local.yaml` sets `daemons.count: 2`: containers `daemon-0` and `daemon-1`,
+registered as `local-0` and `local-1`, each on its own data directory `daemon-<i>/`; #2317) and the web
+client (`Dockerfile.web`). The demo project (`MICOLD_LOCAL_DEMO=1`) is seeded on daemon 0 only: its
+sessions have fixed ids, unique across the orchestrator's daemons. Its script tests run with stub
 binaries and need no cluster (`scripts/tests/local-stack-kind.test.sh`,
 `scripts/tests/chart-local.test.sh`, `scripts/tests/local-stack-probe.test.sh`); the live run is
-the `local-stack-kind` CI job (`scripts/local-stack-kind-live.sh`), which also runs the black-box
+the `local-stack-kind` CI job (`scripts/local-stack-kind-live.sh`), which requires `local-0` and
+`local-1` registered and online after the first up and again after each restart, and also runs the black-box
 session probe (#2115, `scripts/local-stack-session-probe.sh`): with `MICOLD_LOCAL_FAKES=1`
 (`ci/local-fakes.yaml`) git clones `https://github.com/<owner>/<repo>` from the fake GitHub
 (`deploy/e2e/fake-github.yaml`, #2126: REST, GraphQL and git over HTTP, `octo/repo`), the orchestrator reads
 GitHub's API from it (`MICOLD_GITHUB_API_URL`) and a stand-in `claude` in `/tmp/fake-bin` leads the daemon's `PATH`; the
-probe adds a project by that URL over `/api/ws`, waits for the clone and reads a `claude_code`
+probe adds a project by that URL over `/api/ws` on `local-0` (the daemon of the `daemon-0` container it
+execs into, #2317), waits for the clone and reads a `claude_code`
 terminal session's output. Before it writes the stand-in (#2205), it starts a structured
 `claude_code` session with a first prompt in a new worktree, as the web client's new worktree from
 an issue does, against the image's real `claude`: CI's daemon is not signed in, so the answer must

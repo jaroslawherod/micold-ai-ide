@@ -53,7 +53,7 @@ spec:
           env:
             - name: HOME
               value: /tmp
-            {{- if $.Values.daemons.demo }}
+            {{- if and $.Values.daemons.demo (eq $i 0) }}
             - name: SEED_DEMO
               value: "1"
             {{- end }}

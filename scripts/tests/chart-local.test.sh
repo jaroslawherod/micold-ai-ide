@@ -44,6 +44,38 @@ grep -q "name: daemon-0" "$tmp/orch" && grep -q "name: seed-0" "$tmp/orch" && pa
 grep -q "SEED_DEMO" "$tmp/orch" && fail "default values render SEED_DEMO" || pass "no SEED_DEMO by default"
 render -f "$CHART/ci/local.yaml" --set daemons.demo=true >"$tmp/demo.yaml"
 doc "$tmp/demo.yaml" Deployment micold-orchestrator | grep -q "SEED_DEMO" && pass "daemons.demo=true renders SEED_DEMO" || fail "daemons.demo=true renders no SEED_DEMO"
+# #2317 FR-006: the demo project's sessions have fixed ids, so only seed-0 seeds it.
+python3 - "$tmp/demo.yaml" <<'PY7' && pass "daemons.demo=true sets SEED_DEMO on seed-0 only" || fail "SEED_DEMO seeds: $(doc "$tmp/demo.yaml" Deployment micold-orchestrator)"
+import sys, yaml
+docs = [d for d in yaml.safe_load_all(open(sys.argv[1])) if d]
+d = next(d for d in docs if d["kind"] == "Deployment" and d["metadata"]["name"] == "micold-orchestrator")
+seeds = {c["name"]: {e["name"] for e in c.get("env", [])} for c in d["spec"]["template"]["spec"]["initContainers"] if c["name"].startswith("seed-")}
+assert len(seeds) >= 2, sorted(seeds)
+with_demo = sorted(n for n, env in seeds.items() if "SEED_DEMO" in env)
+assert with_demo == ["seed-0"], with_demo
+PY7
+# #2317 FR-001, FR-003, FR-004: ci/local.yaml runs two daemon sidecars, daemon-0 and daemon-1, each
+# seeded, each on its own hostPath directory, mounting only that one, with its HOME inside it.
+python3 - "$tmp/local.yaml" <<'PY8' && pass "ci/local.yaml: daemon-0 and daemon-1, seed-0 and seed-1, each daemon on its own hostPath volume only, HOME inside it" || fail "two daemons: $(doc "$tmp/local.yaml" Deployment micold-orchestrator)"
+import sys, yaml
+docs = [d for d in yaml.safe_load_all(open(sys.argv[1])) if d]
+d = next(d for d in docs if d["kind"] == "Deployment" and d["metadata"]["name"] == "micold-orchestrator")
+spec = d["spec"]["template"]["spec"]
+containers = {c["name"]: c for c in spec["containers"]}
+daemons = sorted(n for n in containers if n.startswith("daemon-"))
+assert daemons == ["daemon-0", "daemon-1"], daemons
+seeds = sorted(c["name"] for c in spec["initContainers"] if c["name"].startswith("seed-"))
+assert seeds == ["seed-0", "seed-1"], seeds
+v = {v["name"]: v for v in spec["volumes"]}
+daemon_vols = {n for n in v if n.startswith("daemon-")}
+for i in (0, 1):
+    name = f"daemon-{i}"
+    assert v[name]["hostPath"] == {"path": f"/var/micold-local/daemon-{i}", "type": "Directory"}, v[name]
+    mounts = [m for m in containers[name]["volumeMounts"] if m["name"] in daemon_vols]
+    assert [m["name"] for m in mounts] == [name], (name, mounts)
+    home = {e["name"]: e.get("value") for e in containers[name]["env"]}["HOME"]
+    assert home.startswith(mounts[0]["mountPath"].rstrip("/") + "/"), (name, home, mounts[0]["mountPath"])
+PY8
 # #2115: ci/local-fakes.yaml (MICOLD_LOCAL_FAKES=1) adds the fake-GitHub and fake-CLI environment to the
 # daemon sidecar only, and the default values add none.
 render -f "$CHART/ci/local.yaml" -f "$CHART/ci/local-fakes.yaml" >"$tmp/fakes.yaml"
