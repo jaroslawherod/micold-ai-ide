@@ -86,7 +86,7 @@ unreadable row or file (FR-004); local mode needs no external service (Principle
 |---|---|---|
 | M1 | Structured Auto discovery, structured Restart, `0013` task book and boot tables, first-seen rule, orchestrator data lock, `pod_recovery` e2e (slice-1 assertions), chart `emptyDir` check, docs (inventory, lock). Overlaps draft PR #2300 in `link.rs`, `task_book.rs`, `ws_registry_sync.rs`: the same edits, the second to merge merges the other in. | FR-001 to FR-006, FR-011, FR-012, FR-013, FR-014, FR-015 |
 | M2 | `session_records.rs`, catalog hook, restore order, daemon lock, e2e extension (settings, never-prompted session, late write of the daemon), 2126 FR-023 amendment note in docs. | FR-007 to FR-009, FR-012, FR-013, FR-015 |
-| M3 | `0014` handover notes (`db/handovers.rs`, write-through, removal, `link.rs` loop deleted), e2e extension (replaced token after an orchestrator-only restart, note in the secret scan). | FR-010, FR-012, FR-013 |
+| M3 | `0014` handover notes (`db/handovers.rs`, write-through, removal, `link.rs` loop deleted), e2e extension (replaced token after an orchestrator-only restart, note in the secret scan). | FR-010, FR-012, FR-013, FR-015 |
 
 ## Project Structure
 
