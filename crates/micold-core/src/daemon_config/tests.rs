@@ -1946,6 +1946,13 @@ fn a_provider_reserves_the_route_variables_in_env_and_session_env() {
 }
 
 #[test]
+fn a_provider_route_variable_is_refused_in_the_session_allowlist() {
+    let body = "[[ai.cli]]\nid = \"claude_code\"\nprovider = \"bedrock\"\nprovider_file = \"/s/p\"\n[session]\nenv_allowlist = [\"AWS_BEARER_TOKEN_BEDROCK\"]\n";
+    let all = errors(&host(body));
+    finding(&all, "V16", "session.env_allowlist[0]");
+}
+
+#[test]
 fn non_secret_provider_settings_in_env_are_allowed() {
     ok(&claude_entry(
         "provider = \"vertex\"\nprovider_file = \"/s/p\"\nenv = { CLOUD_ML_REGION = \"global\", ANTHROPIC_VERTEX_PROJECT_ID = \"p\" }\n",

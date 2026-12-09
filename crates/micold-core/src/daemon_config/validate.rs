@@ -1011,7 +1011,9 @@ impl Checker<'_, '_> {
                 self.at(
                     "V16",
                     &format!("session.env_allowlist[{index}]"),
-                    format!("`{name}` is reserved by a Claude `provider` and cannot be allowlisted"),
+                    format!(
+                        "`{name}` is reserved by a Claude `provider` and cannot be allowlisted"
+                    ),
                 );
             }
         }
