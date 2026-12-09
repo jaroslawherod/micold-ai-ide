@@ -11,19 +11,19 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/1951_triage-local-mode
 - **Started**: 2026-12-07
 - **Phase**: tasks
-- **Next step**: design PR #2285 open; after its merge, milestone M1. Checklists all ticked; specs-only gate passed at 2e9f03e0c. Rebased on main 2026-12-09: only conflict `.specify/feature.json` (feature pointer), resolved to main's value so the PR is specs-only; verdicts did not carry (conflict resolution); round 3 re-review of spec, plan and tasks at the rebased head found migration 0012 taken on main (renumbered to 0013) and prose fixes; round 4 CLEAN at 49b355bc.
+- **Next step**: M1 in progress (see Handover); design PR #2285 merged; after its merge, milestone M1. Checklists all ticked; specs-only gate passed at 2e9f03e0c. Rebased on main 2026-12-09: only conflict `.specify/feature.json` (feature pointer), resolved to main's value so the PR is specs-only; verdicts did not carry (conflict resolution); round 3 re-review of spec, plan and tasks at the rebased head found migration 0012 taken on main (renumbered to 0013) and prose fixes; round 4 CLEAN at 49b355bc.
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
-| #2285 | design | open | |
+| #2285 | design | merged | ea79c54aa91100a73e4725184bee7da1db99a95e |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T014 | full | `--serve-web` serves the client on loopback and its link signs in on 3 engines | | pending |
+| M1 | T001–T014 | full | `--serve-web` serves the client on loopback and its link signs in on 3 engines | | in progress |
 | M2 | T015–T024 | full | cookie replay and spent links grant nothing; refusals audited | | pending |
 | M3 | T025–T032 | full | `local link`/`reset` commands and systemd user unit | | pending |
 
@@ -64,7 +64,41 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-None.
+M1 unit 1 handed over at ~145k context. Branch was reset to origin/main (ea79c54aa) by
+`branch-start.sh 2285`; work below is committed as one WIP commit, NOT pushed, NOT yet compiled
+(first `cargo test` was still waiting on the build lock behind another worktree).
+
+Local setup (do not commit): `.specify/feature.json` points at specs/2296-structured-paperclip on
+main; it is set to specs/1951-local-mode with `git update-index --assume-unchanged`. Detached
+shells have no cargo on PATH: `export PATH=$HOME/.cargo/bin:$PATH`. A foreground wait over ~180 s
+is moved to the background by the harness: start work with setsid nohup and use hold.sh.
+
+Written, unverified (compile + run first with `mise run check`, then
+`scripts/build-lock.sh cargo test -p micold-daemon --lib orchestrator::` and
+`... --test orchestrator -- store_`):
+- T001 migration `0013_local_binding.sql` (sqlite + postgres) and fixtures `v0013.sql` (both).
+- T002/T003 `AuthStore::discard_pending_local_links` (core trait + MemoryAuthStore with
+  `LocalLink.superseded_at`, SQL impl in `db/auth.rs`, redeem requires `superseded_at IS NULL`);
+  tests added to `store_suite.rs` and listed in `store_scan.rs` (check whether another list of the
+  suite, e.g. a postgres one, needs them too).
+- T004/T005 `config.rs`: `--serve-web`, `--web-dir`, `MICOLD_WEB_DIR`, `LocalSettings`,
+  `Defaults::web_dir`, own origin pushed into allow list; `OrchestratorArgs.database_configured`
+  set in `mod.rs::main`. Config tests written.
+- T006/T011 `web.rs` (new, with unit tests), `mod web` added, `http_min::reason` 405.
+- T012 partial: `ws.rs` `ApiOptions.web` routing; `mod.rs` run() sets `api.options.web`, adds the
+  bound own origin (`OriginAllowList::with_origin`), `AuthParts.local`, `local_start()` (discard
+  pending links, print link on a TTY else the ready line; audit `local_link_create` source=start).
+
+Not started: T007/T008 integration tests `crates/micold-daemon/tests/orchestrator/local_mode.rs`
+(plan: spawn `env!("CARGO_BIN_EXE_micold-daemon") orchestrator --serve-web --web-dir D --api-addr
+127.0.0.1:<free> --data-dir T --socket T/o.sock`; `portable-pty` is a dev-dependency for the TTY
+case; add `mod local_mode;` to `tests/orchestrator/main.rs`; the test file list is guarded by
+`every_test_file_is_wired.rs`), T009 `packages/protocol/tests/localMode.test.ts`, T010 Playwright
+`apps/client/e2e/stack/local-mode.spec.ts` + stack start in `scripts/local-stack.sh` or
+`stackProcess.ts`, T013 URL derivation in `packages/protocol/src/real/{index,httpAuth}.ts`, T014
+`docs/user-guide/local-mode.md` + links. Then: tick T001-T014 in tasks.md, verify.md flow (scoped
+gate + review A high in its shadow, review B once, client-e2e visual pass, full gate), pr.md.
+No review rounds run yet for M1.
 
 ## Open escalation
 

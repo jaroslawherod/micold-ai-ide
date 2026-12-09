@@ -73,6 +73,16 @@ impl OriginAllowList {
         Ok(Self { origins })
     }
 
+    /// This list and one more exact `origin` (#1951: local mode's own origin, once bound).
+    pub fn with_origin(mut self, origin: &str) -> Result<Self, String> {
+        let added = normalise(origin)
+            .ok_or_else(|| format!("{origin:?} is not an origin like http://127.0.0.1:8731"))?;
+        if !self.origins.contains(&added) {
+            self.origins.push(added);
+        }
+        Ok(self)
+    }
+
     /// Whether an upgrade with `origin` (the header, when present) from a peer that is or is not
     /// on loopback may go on.
     pub fn allows(&self, origin: Option<&str>, peer_is_loopback: bool) -> bool {

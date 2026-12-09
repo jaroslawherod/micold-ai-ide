@@ -244,6 +244,8 @@ mod key_scan {
             a_local_link_on_a_fresh_store_creates_the_local_owner_once,
             a_local_link_with_an_owner_returns_the_earliest_owner_and_creates_nobody,
             an_expired_or_unknown_local_link_is_refused_and_creates_nobody,
+            discarding_pending_local_links_supersedes_only_the_pending_ones,
+            creating_a_local_link_deletes_superseded_rows_older_than_the_ttl,
             an_expired_refresh_token_is_refused_and_stays_as_it_was,
             revoking_a_users_refresh_tokens_counts_live_ones_and_survives_reopen,
             a_serial_is_recorded_once_and_unrevoked,

@@ -989,6 +989,20 @@ impl AuthStore for SqlAuthStore {
         })
     }
 
+    fn discard_pending_local_links(&self, at: u64) -> Result<u64, StoreError> {
+        self.run(async {
+            let done = sqlx::query(
+                "UPDATE local_links SET superseded_at = $1 \
+                 WHERE tenant_id = $2 AND redeemed_at IS NULL AND superseded_at IS NULL",
+            )
+            .bind(to_i64(at))
+            .bind(self.t())
+            .execute(self.db.pool())
+            .await?;
+            Ok(Ok(done.rows_affected()))
+        })
+    }
+
     fn redeem_local_link(
         &self,
         hash: &TokenHash,
@@ -1000,7 +1014,7 @@ impl AuthStore for SqlAuthStore {
             let done = sqlx::query(
                 "UPDATE local_links SET redeemed_at = $1 \
                  WHERE tenant_id = $2 AND token_hash = $3 AND redeemed_at IS NULL \
-                 AND expires_at > $1",
+                 AND superseded_at IS NULL AND expires_at > $1",
             )
             .bind(to_i64(at))
             .bind(self.t())

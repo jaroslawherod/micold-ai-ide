@@ -59,6 +59,7 @@ pub mod upstreams;
 pub mod user_ops;
 pub mod view;
 pub mod watch;
+pub mod web;
 pub mod ws;
 
 use save::{SaveQueue, SaveWorker};
@@ -344,10 +345,16 @@ pub async fn run(
         ),
         _ => None,
     };
-    let api = match config.api_addr {
+    let mut api = match config.api_addr {
         Some(addr) => Some(ApiListener::bind(addr, config.allow_origins).await?),
         None => None,
     };
+    if let (Some(local), Some(api)) = (&config.local, api.as_mut()) {
+        // Local mode (#1951): the bundle on the API's own origin, accepted without configuration.
+        api.options.web = Some(Arc::new(web::WebRoot::open(&local.web_dir)?));
+        let own = format!("http://{}", api.listener.local_addr()?);
+        api.allow = api.allow.clone().with_origin(&own).map_err(io::Error::other)?;
+    }
     let link = match &config.link_listener {
         Some(settings) => Some(link_listener::LinkListener::bind(settings).await?),
         None => None,
@@ -355,6 +362,7 @@ pub async fn run(
     let auth = AuthParts {
         settings: config.auth,
         data_dir: config.data_dir.clone(),
+        local: config.local.is_some(),
     };
     // The data lock is taken after the ops listener serves `/healthz` and before any state is
     // read (#2309, FR-015, research D3): a replacement waits here, not ready, for the process it
@@ -446,6 +454,8 @@ async fn run_ops_first(
 struct AuthParts {
     settings: config::AuthSettings,
     data_dir: PathBuf,
+    /// Local mode (#1951): supersede pending links and announce access at start.
+    local: bool,
 }
 
 /// Give `api` the production authenticator and the `/auth/*` service over `opened`'s store
@@ -514,6 +524,9 @@ async fn start_authn(
     } else {
         http
     };
+    if auth.local {
+        local_start(api, &store, &audit_hook).await?;
+    }
     api.options.users = Some(Arc::new(user_ops::UserOps::new(
         Arc::clone(&store),
         Arc::clone(&audit_hook),
@@ -531,6 +544,47 @@ async fn start_authn(
         let _ = (store, audit_hook, authenticator);
         Ok(None)
     }
+}
+
+/// Local mode's start-up (#1951, FR-008, FR-010): links still pending from an earlier run stop
+/// working; then, with standard output on a terminal, one new link is made and printed once, else
+/// one line says local mode is ready and how to get a link. The token goes to stdout only, never
+/// to the log or the audit entry.
+async fn local_start(
+    api: &ApiListener,
+    store: &Arc<dyn micold_core::orchestrator::AuthStore>,
+    audit: &Arc<dyn micold_core::orchestrator::AuditStore>,
+) -> io::Result<()> {
+    use std::io::IsTerminal as _;
+    let addr = api.listener.local_addr()?;
+    let to_terminal = std::io::stdout().is_terminal();
+    let store = Arc::clone(store);
+    let audit = Arc::clone(audit);
+    let line = tokio::task::spawn_blocking(move || -> io::Result<String> {
+        let now = authn::unix_now();
+        store.discard_pending_local_links(now).map_err(io::Error::other)?;
+        if !to_terminal {
+            return Ok(format!(
+                "local mode ready on http://{addr}; run \"micold-daemon orchestrator local link\" for a sign-in link"
+            ));
+        }
+        let token = micold_core::orchestrator::signin::create_local_link(store.as_ref(), now)
+            .map_err(io::Error::other)?;
+        let entry = micold_core::orchestrator::NewAuditEntry::new(
+            now,
+            "system",
+            "local_link_create",
+            "auth",
+            "source=start",
+        )
+        .map_err(io::Error::other)?;
+        audit.append(&entry).map_err(io::Error::other)?;
+        Ok(format!("Open http://{addr}/?link={}", token.expose()))
+    })
+    .await
+    .map_err(io::Error::other)??;
+    println!("{line}");
+    Ok(())
 }
 
 /// Arm the first-owner bootstrap code at start-up (#1733, FR-013, US4): nothing while an owner
@@ -644,6 +698,10 @@ impl config::Defaults for FileDefaults {
         }
     }
 
+    fn web_dir(&self) -> io::Result<PathBuf> {
+        config::SystemDefaults.web_dir()
+    }
+
     fn endpoint(&self) -> io::Result<Endpoint> {
         config::SystemDefaults.endpoint()
     }
@@ -755,6 +813,7 @@ pub fn main(args: &[OsString]) -> io::Result<()> {
     }
     args.link_listener_file = file.link_listener;
     args.auth_file = file.auth;
+    args.database_configured = file.database.is_some();
     let (database, file_data_dir) = (file.database, file.data_dir);
     let config = config::OrchestratorConfig::resolve(
         args,
