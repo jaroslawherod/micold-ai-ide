@@ -46,13 +46,13 @@ describe("selectApi", () => {
       expect(urls).toEqual([]);
       window.history.pushState({}, "", "/?link=abc");
       await api.auth.signIn("local");
-      expect(urls).toEqual(["ws://127.0.0.1:8730/api/ws"]);
+      expect(urls).toEqual([`ws://${window.location.host}/api/ws`]);
       expect(window.location.search).toBe("");
       process.env.EXPO_PUBLIC_ORCHESTRATOR_URL = "ws://example.test:9/api/ws";
       const other = selectApi();
       window.history.pushState({}, "", "/?link=abc");
       await other.auth.signIn("local");
-      expect(urls).toEqual(["ws://127.0.0.1:8730/api/ws", "ws://example.test:9/api/ws"]);
+      expect(urls).toEqual([`ws://${window.location.host}/api/ws`, "ws://example.test:9/api/ws"]);
       expect((globalThis as { __micoldMock?: unknown }).__micoldMock).toBeUndefined();
     } finally {
       globalThis.WebSocket = original;
