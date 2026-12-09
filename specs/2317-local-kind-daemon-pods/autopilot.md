@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/2317_local-kind-stack-run-2-daemons-each-in-its-own-pod
 - **Started**: 2026-12-09
 - **Phase**: implement
-- **Next step**: M1 implemented (T001–T012 ticked); verify: scoped gate, review A, review B, full gate, PR
+- **Next step**: M1 verify: review B (conformance, sonnet), then gate, then PR (see Handover)
 
 ## Pull requests
 
@@ -53,15 +53,22 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Tasks | 2 | tasks fix diff | 700e2c1c872fbfa03349430e59d6148e616bf41f | 48f725a829414237f75d57db29bbca6d66133d4b:700e2c1c872fbfa03349430e59d6148e616bf41f | CLEAN (1 MINOR: D7 task IDs, fixed) |
 | Tasks | 2 | 2320 | 700e2c1c872fbfa03349430e59d6148e616bf41f | 48f725a829414237f75d57db29bbca6d66133d4b:700e2c1c872fbfa03349430e59d6148e616bf41f | CLEAN: design PR verdict; tasks round 2 covered the final spec/plan/tasks, head differs only in ledger since |
 | Tasks | 3 | 2320 | 5d3221460b5dac19e058aa6c6eecc59670eac842 | 700e2c1c872fbfa03349430e59d6148e616bf41f:5d3221460b5dac19e058aa6c6eecc59670eac842 | CLEAN: rebase onto main, feature.json conflict resolved, design content unchanged |
+| M1 review A (code-review high) | 1 | M1 diff | 016feb18d | (none, skill review) | 6 findings: F1, F4 fixed; F2, F3, F5, F6 declined |
 
 ## Declined review findings
 
+- M1 review A F2 (one sign-in line, daemon-0 only): planned as T032 in M4 (D6 milestone cut).
+- M1 review A F3 (DAEMONS=2 not passed as --set daemons.count): T009 sets DAEMONS once, M3 (T024–T029) passes it to helm per contracts/cli.md.
+- M1 review A F6 (header and mise.toml wording "a daemon sidecar"): planned in M3 (T027/T028).
+- M1 review A F5 (daemon-1 dir non-empty from seed): covered by F1's fix, both_daemons after each rerun.
 | Milestone | Review | Finding | Why declined |
 |---|---|---|---|
 
 ## Handover
 
-None.
+Milestone unit M1, handed over at the 150k cap. Done: T001–T012 implemented and ticked (commits 016feb18d, review A fixes in the next commit); tdd/cycle-log.md; drift-M1.md (plan-drift MISSING lines are cited contracts and the T001 baseline test). Review A (high) round 1: 6 findings, F1 (live check online after each restart) and F4 (DISTINCT) fixed, F2/F3/F5/F6 declined (see Declined). Review snapshot before review B: 2b6f84220cb54b0614a496fbfdf532bd77410e18:ae21c23fadfd79d00732001bbf274fa140e10737 (take a new one, drift-M1.md and this ledger were committed after).
+Environment on this host: no cargo on PATH (use PATH=$HOME/.cargo/bin:$PATH), no helm (installed to /tmp/claude-2317/bin by scripts/install-kube-tools.sh helm), no PyYAML (fetch was refused: chart-local.test.sh cannot run here, CI's chart job runs it; red evidence in cycle-log), port 8730 held and /tmp setgid (local-stack-kind.test.sh runs green via /tmp/claude-2317/kindtest.sh with TMPDIR=/tmp/claude-2317/t, 57 ok). Scoped gate (scope none: no Rust) stops at chart-local for PyYAML. A detached run of fmt plus every other scripts/tests/*.test.sh writes /tmp/claude-2317/scripts-all.log (ends GATE_EXIT=<n>).
+Next: check that log; review B (conformance, sonnet); then, since no Rust changed, take gate.md's "Let CI validate instead" path (record the tree, PR body says `Local gate: scoped only, full gate left to CI` and why); PR titled `feat(2317): run two daemon sidecars in the local kind stack (#2317)`, body ends `Refs #2317`.
 
 ## Open escalation
 
