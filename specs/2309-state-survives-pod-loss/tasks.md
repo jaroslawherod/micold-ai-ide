@@ -112,7 +112,7 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 - **Tasks**: T001–T020
 - **Deliverable**: A Claude Code conversation recovered on a daemon is a structured Auto session that resumes, Restart of an interrupted task opens a structured session holding the token, the orchestrator's task book and boot ids live in its SQL store and survive a deleted pod, a data lock fences the terminating process, and the `pod_recovery` e2e proves it after `kubectl delete pod`.
 - **Satisfies**: US1 acceptance scenarios 1–4; US2 acceptance scenarios 1–4; US5 acceptance scenarios 1–3, 5 (task listing), 6 (task book, orchestrator side) (slice-1 assertions); FR-001 to FR-006, FR-011, FR-012, FR-013, FR-014, FR-015 (task book); SC-001, SC-004, SC-005, SC-006 (task book, orchestrator side)
-- **Verify**: `scripts/build-lock.sh cargo test -p micold-daemon -- discover_claude_structured task_book restart data_lock` (T001's test red on main, green here); `scripts/chart-check.sh`; CI `restart` suite `pod_recovery`; quickstart §A, §B steps 1–3 and 5, §C
+- **Verify**: `scripts/build-lock.sh cargo test -p micold-daemon --test discover_claude_structured` and `scripts/build-lock.sh cargo test -p micold-daemon -- task_book restart data_lock` (T001's test red on main, green here); `scripts/chart-check.sh`; CI `restart` suite `pod_recovery`; quickstart §A, §B steps 1–3 and 5, §C
 - **Depends on**: —
 - **Tier**: full
 - **Note**: kept whole although it exceeds 10 tasks: FR-014 fixes slice 1 as the unit that ships the reported bug, and its tasks share one acceptance path (discover, restart, persist, prove); no scenario splits it into two observable halves.
@@ -122,7 +122,7 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 - **Tasks**: T021–T028, T034–T035
 - **Deliverable**: Each orchestrated daemon keeps one record file per session (settings, never-prompted sessions), restores it before discovery and holds its own data lock; the `pod_recovery` e2e asserts non-default settings and a never-prompted session after the three restarts.
 - **Satisfies**: US3 acceptance scenarios 1–7; US5 acceptance scenarios 4, 6 (daemon); FR-007 to FR-009, FR-012, FR-013, FR-015 (daemon); SC-002, SC-003, SC-006
-- **Verify**: `scripts/build-lock.sh cargo test -p micold-daemon -- session_records data_lock` and `scripts/build-lock.sh cargo test -p micold-core store`; CI `restart` suite `pod_recovery`; quickstart §B step 4 (settings, never-prompted)
+- **Verify**: `scripts/build-lock.sh cargo test -p micold-daemon --test session_records_restore`, `scripts/build-lock.sh cargo test -p micold-daemon -- session_records data_lock` and `scripts/build-lock.sh cargo test -p micold-core store`; CI `restart` suite `pod_recovery`; quickstart §B step 4 (settings, never-prompted)
 - **Depends on**: M1
 - **Tier**: full
 
