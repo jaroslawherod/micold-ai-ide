@@ -14,8 +14,10 @@ lost / e.g. when pod is dropped it should restore its state". Labels at entry: b
 in-progress, flow:feature. Switched from the bugfix flow: `specs/2071-persistent-local-kind-stack/bugs/BUG-2309.md`
 holds the reproduction, the root cause and the state inventory.
 
-**Amends**: `specs/2126-orchestrator-github-tokens` FR-023 (a daemon outside local mode keeps no
-catalog file) and its M9 choices "sessions don't resume" and "Restart opens a terminal session",
+**Amends**: `specs/2126-orchestrator-github-tokens` FR-023 (the orchestrator owns all project
+configuration; a daemon outside local mode keeps no project registry, `projects.json` or per-project
+settings) and the M9 choices recorded in its `autopilot.md` (lines 168 and 188) and `drift-M9.md`
+("sessions don't resume", "Restart opens a terminal session", "no catalog file on the daemon"),
 explicitly, on the owner's words above (jaro, #2309). Clarifies `specs/2225-structured-default-sessions`
 FR-004 and restates `specs/2071-persistent-local-kind-stack` FR-004, SC-001, SC-002 (which promise 100%
 of projects, worktrees and sessions after a pod restart) for the orchestrator and every daemon.
@@ -37,6 +39,11 @@ merges the other in.
 - Q: What stays off the volume? → A: Live process memory (a terminal's running process and its screen,
   a turn being generated, open connections) and scratch (task-token sockets, `/run/micold`, `/tmp`;
   tokens are reissued). Everything else is on the volume or rebuilt from what is. _(agent-resolved)_
+- Q: Restart of an interrupted task on a Claude Code location opens a structured session; 2126's
+  open owner item (`autopilot.md:188`) objected that a structured session "would start an agent
+  nobody asked for". → A: It opens an idle structured session in Auto: no agent runs and no turn
+  starts until the user sends a prompt; the session only holds the task's token. The terminal session
+  it replaces cannot continue a Claude conversation (the #2309 defect). _(agent-resolved)_
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -58,7 +65,7 @@ session records, and check the session is structured, Auto, and a prompt continu
 
 1. **Given** a Claude Code conversation record under a project's path and no session record for it,
    **When** the project is added or relisted, **Then** the session appears as `structured` in `auto`
-   and its first prompt resumes that conversation.
+   its earlier messages are shown, and its first prompt resumes that conversation.
 2. **Given** the same for a conversation of an AI CLI that cannot run structured, **When** it is
    recovered, **Then** it is a terminal session as before.
 3. **Given** a session already in the catalog (any kind), **When** discovery runs again, **Then** it
@@ -96,8 +103,8 @@ check the task is listed as interrupted and the project is listed again.
 
 ### User Story 3 - A session comes back with its settings, even if never prompted (Priority: P2)
 
-Each daemon keeps one record per session on its own volume: the session's id, kind, model, effort,
-permission mode, main flag, unread mark and label, written when the session is created or changes.
+Each daemon keeps one record per session on its own volume: the session's id, project, worktree or location path, AI CLI, kind, model,
+effort, permission mode, main flag, unread mark and label, written when the session is created or changes.
 After a restart a session returns exactly as it was, including one never prompted (no conversation
 record yet) and one in a mode other than Auto (it keeps its own mode, never silently reset to Auto).
 
@@ -118,6 +125,11 @@ delete the pod, and check each is listed with the same id and settings.
    **When** the daemon recovers, **Then** User Story 1 applies.
 5. **Given** a session the user closes or deletes, **When** the daemon restarts, **Then** it is not
    listed again.
+6. **Given** a session with a non-default model, effort or mode, and one never prompted, **When** the
+   kind end-to-end suite deletes the pod, **Then** each is listed with the same id and settings (the
+   slice-2 step of the suite, User Story 5).
+7. **Given** a session record, **When** the file is inspected, **Then** it is owner-only, holds no
+   secret value, and is replaced atomically (no partial file is ever visible), FR-012.
 
 ---
 
@@ -155,11 +167,17 @@ today tests the claim.
 
 **Acceptance Scenarios**:
 
-1. **Given** a stack with a project, a worktree, a working structured session with non-default
-   settings, a project setting and a Claude sign-in, **When** the orchestrator pod is deleted and the
-   replacement is Ready, **Then** all of them are back and the session resumes on a prompt.
+1. **Given** a stack with a project, a worktree, a working structured Claude session with
+   earlier messages, a project setting and a Claude sign-in, **When** the orchestrator pod is deleted
+   and the replacement is Ready, **Then** all of them are back, the session is structured in Auto with
+   its earlier messages shown, and it resumes on a prompt (slice 1: recovered from its conversation).
 2. **Given** the same stack, **When** only the orchestrator restarts, **Then** the same holds.
 3. **Given** the same stack, **When** only a daemon restarts, **Then** the same holds.
+4. **Given** the slice-2 session store, **When** the same deletions run, **Then** sessions with
+   non-default model, effort or mode, and one never prompted, are also back with their settings
+   (User Story 3 scenario 6).
+5. **Given** a task running on a daemon, **When** the pod is deleted, **Then** the task is listed as
+   running or interrupted afterwards (SC-004), and its handover note survives (slice 2).
 
 ---
 
@@ -176,6 +194,11 @@ today tests the claim.
 - A turn being generated when the pod died: the session is listed idle and the next prompt resumes
   the conversation; the lost partial reply is not recovered (live process memory).
 - Two daemons on one volume or two orchestrators: each owns its subdirectory; no record is shared.
+- Overlap while a pod is replaced: `kubectl delete pod` starts the replacement while the old process
+  is still terminating, so old and new may briefly share a data directory. The terminating process
+  MUST NOT overwrite state its replacement loaded (an exclusive lock on the data directory, or
+  writes stop at the termination signal). Observable: once the replacement is Ready, no task, note
+  or session record made after its start is lost to a late write of the old process.
 - A terminal session's process: listed, and relaunched on attach as today; its screen is live memory.
 - Concurrency (Principle II, multi-session): a settings change and a restart racing never leave a
   half-written record, and one session's write never blocks another's prompt.
@@ -199,14 +222,14 @@ today tests the claim.
   projects are listed on it.
 - **FR-006**: A task running before the orchestrator was replaced MUST be shown as running, or as
   interrupted when its daemon restarted, never forgotten.
-- **FR-007**: Each daemon outside local mode MUST keep one record per session on its volume (id, kind,
-  model, effort, permission mode, main flag, unread mark, label), written atomically at creation and on
+- **FR-007**: Each daemon outside local mode MUST keep one record per session on its volume (id, project, worktree or
+  location path, AI CLI, kind, model, effort, permission mode, main flag, unread mark, label), written atomically at creation and on
   every change to those fields, and removed when the session is closed or its project is removed.
   A project registry, `projects.json` and per-project settings stay off the daemon (FR-023 of 2126
   otherwise unchanged).
 - **FR-008**: At start and when a project is relisted, a daemon MUST restore its sessions from the
   records first, then adopt conversations that have no record (FR-001). A recovered session keeps its
-  own mode, model and effort; it is never reset to Auto.
+  own mode, model and effort, never reset to Auto, and shows its earlier conversation history.
 - **FR-009**: Sessions never prompted (no conversation record) MUST be restored from their records.
 - **FR-010**: The orchestrator's handover notes of running tasks (token and upstream credential ids and
   names only, never a value) MUST be on its volume, loaded at start, and removed when the task ends.
@@ -222,14 +245,20 @@ today tests the claim.
   projects, worktrees, sessions (working structured sessions that resume, with their settings), project
   settings and Claude sign-in are back. The behaviors it guards MUST also have cargo or jest tests
   that run in CI's diff coverage, since e2e does not count there.
+- **FR-015**: A process that is terminating MUST NOT overwrite state that its replacement loaded
+  from the same volume (see the overlap edge case); the observable is that no state made after the
+  replacement's start is lost.
 - **FR-014**: The change MUST ship in slices, the first being FR-001 to FR-006, FR-011's guards for
   the volumes, and the pod-deletion e2e for them, so the reported bug is fixed before the new session
-  store (FR-007 to FR-010) lands.
+  store (FR-007 to FR-010) lands. FR-014 is a delivery constraint, not a behavior. Slice 1's e2e
+  asserts what slice 1 can deliver (a structured Auto session recovered from its conversation, with
+  its history; projects, worktrees, project settings, sign-in, task book); the assertions on
+  non-default settings and never-prompted sessions are added in slice 2.
 
 ### Key Entities
 
-- **Session record**: the daemon's durable description of one session: id, project, kind, model,
-  effort, mode, main flag, unread mark, label. Not a transcript (the AI CLI owns that).
+- **Session record**: the daemon's durable description of one session: id, project, worktree or
+  location path, AI CLI, kind, model, effort, mode, main flag, unread mark, label. Not a transcript (the AI CLI owns that).
 - **Task book**: the orchestrator's durable list of tasks handed to daemons and each daemon's last boot id.
 - **Handover note**: which token and upstream credential names a running task holds.
 - **State inventory**: the table of every piece of state, its place and whether it survives.
@@ -241,8 +270,9 @@ today tests the claim.
 - **SC-001**: After the orchestrator pod is deleted, once the replacement is Ready and each daemon is
   online, 100% of the projects, worktrees, project settings and Claude sign-in states are present.
 - **SC-002**: In the same run, 100% of sessions with a record or a conversation are listed, every one
-  with its recorded kind, model, effort and mode, and every Claude session answers its next prompt as
-  a continuation of its conversation.
+  with its recorded kind, model, effort and mode (once the session store of slice 2 lands; in slice 1
+  every Claude conversation is listed as structured Auto), its earlier messages shown, and every
+  Claude session answers its next prompt as a continuation of its conversation.
 - **SC-003**: The same holds after restarting only the orchestrator and after restarting only a daemon.
 - **SC-004**: A task running before the replacement is listed as running or interrupted afterwards in
   100% of runs; none disappears.

@@ -564,6 +564,8 @@ script that print their environment do not show it; add it to the allowlist and 
   token). Outside local mode the daemon MUST be stateless: it keeps no project registry, no
   `projects.json` and no per-project settings, and acts only on work orders. Local mode without an
   orchestrator keeps the daemon's own files (Constitution IV).
+  _(#2309: a daemon outside local mode now keeps a per-session record file on its own volume; the
+  project registry, `projects.json` and per-project settings stay off it. See `specs/2309-state-survives-pod-loss/spec.md`.)_
 - **FR-024**: On the first connection of an upgraded pair the daemon MUST upload, in one migration
   message over the authenticated link, its projects (`projects.json`: path, name, repository from its
   git remote), their per-project Jira settings, and its M5d2 token (FR-012). The
