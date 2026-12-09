@@ -4,16 +4,7 @@
 // starts a background run that reports finished a moment after its turn ends; a new structured
 // session's first prompt is delivered as the daemon delivers it.
 import { expect, test, type Page } from "@playwright/test";
-import { signIn, storePromptTemplate } from "./helpers";
-
-type Seed = "seedToolRun" | "seedToolEdgeCases";
-
-/** Opens the first (structured) session after the mock gave it a seeded history (2296 M1). */
-async function openSeeded(page: Page, seed: Seed): Promise<void> {
-  await signIn(page);
-  await page.evaluate((name) => (globalThis as unknown as { __micoldMock: Record<string, (session: string) => void> }).__micoldMock[name]!("d1-p1-l1-s1"), seed);
-  await page.getByTestId("session-row").first().click();
-}
+import { openSeeded, signIn, storePromptTemplate } from "./helpers";
 
 async function send(page: Page, text: string): Promise<void> {
   await page.getByTestId("session-row").first().click();
@@ -95,8 +86,11 @@ test("a card shows a visible focus ring when focused from the keyboard", async (
   await card.focus();
   await page.keyboard.press("Enter");
   await expect(card).toHaveAttribute("aria-expanded", "true");
-  const ring = await card.evaluate((el) => getComputedStyle(el).borderTopWidth);
-  expect(parseFloat(ring)).toBeGreaterThanOrEqual(3);
+  const colour = () => card.evaluate((el) => getComputedStyle(el).borderTopColor);
+  const focusedColour = await colour();
+  await card.blur();
+  expect(focusedColour).not.toBe(await colour());
+  expect(focusedColour).not.toBe("rgba(0, 0, 0, 0)");
 });
 
 test("a call without a result, a result without a call, a failed and a truncated result all stay visible", async ({ page }) => {

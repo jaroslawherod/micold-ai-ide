@@ -3,7 +3,7 @@
 // and its arrow keys swap, the breadcrumb runs right to left, the rail's expand icon flips, and the
 // phone's modal drawer opens on the right.
 import { expect, test, type Page } from "@playwright/test";
-import { signIn } from "./helpers";
+import { openSeeded, signIn } from "./helpers";
 
 // The init script runs before the page's own document element exists in some browsers: set `dir` the
 // moment one does, ahead of the first render.
@@ -125,9 +125,7 @@ test("on a phone the modal drawer opens on the right", async ({ page }) => {
 // right to left swaps the sides.
 test("the user's bubble and the assistant's avatar swap sides under right-to-left", async ({ page }) => {
   const sides = async () => {
-    await signIn(page);
-    await page.evaluate(() => (globalThis as unknown as { __micoldMock: { seedToolRun(session: string): void } }).__micoldMock.seedToolRun("d1-p1-l1-s1"));
-    await page.getByTestId("session-row").first().click();
+    await openSeeded(page, "seedToolRun");
     const user = (await page.getByRole("group", { name: "You" }).last().boundingBox())!;
     const avatar = (await page.getByTestId("avatar-mark").last().boundingBox())!;
     return { user: centre(user), avatar: centre(avatar) };
@@ -138,9 +136,7 @@ test("the user's bubble and the assistant's avatar swap sides under right-to-lef
 });
 
 test("the user's bubble is at the end and the avatar at the start in left-to-right", async ({ page }) => {
-  await signIn(page);
-  await page.evaluate(() => (globalThis as unknown as { __micoldMock: { seedToolRun(session: string): void } }).__micoldMock.seedToolRun("d1-p1-l1-s1"));
-  await page.getByTestId("session-row").first().click();
+  await openSeeded(page, "seedToolRun");
   const user = (await page.getByRole("group", { name: "You" }).last().boundingBox())!;
   const avatar = (await page.getByTestId("avatar-mark").last().boundingBox())!;
   expect(centre(user)).toBeGreaterThan(centre(avatar));

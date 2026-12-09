@@ -1,7 +1,6 @@
 // 2296 T003 (FR-002, FR-010): the card's accessible name and expanded state, and its body.
 import React from "react";
 import { act, fireEvent, screen } from "@testing-library/react-native";
-import { AvatarMark } from "../../src/components/AvatarMark";
 import { ToolCard } from "../../src/components/ToolCard";
 import { localeStore } from "../../src/i18n/localeStore";
 import { renderWithApi } from "../support/renderWithApi";
@@ -28,7 +27,7 @@ describe("ToolCard", () => {
     const header = screen.getByRole("button", { name: "Bash, Running" });
     expect(header.props.accessibilityState).toMatchObject({ busy: true });
     await act(async () => fireEvent.press(header));
-    expect(screen.getByText("No result")).toBeTruthy();
+    expect(screen.getByText("No result yet")).toBeTruthy();
   });
 
   it("shows the status word in Polish", async () => {
@@ -36,14 +35,5 @@ describe("ToolCard", () => {
     const { view } = renderWithApi(<ToolCard name="Bash" summary="ls" status="done" input="Bash ls" results={["x"]} />);
     await view;
     expect(screen.getByRole("button", { name: "Bash, Gotowe" })).toBeTruthy();
-  });
-});
-
-describe("AvatarMark", () => {
-  it("is hidden from the accessibility tree", async () => {
-    const { view } = renderWithApi(<AvatarMark />);
-    await view;
-    expect(screen.getByTestId("avatar-mark", { includeHiddenElements: true }).props.accessibilityElementsHidden).toBe(true);
-    expect(screen.queryByRole("image")).toBeNull();
   });
 });

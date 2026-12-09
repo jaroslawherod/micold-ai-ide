@@ -865,5 +865,6 @@
   "toolCard.running": "Running",
   "toolCard.done": "Done",
   "toolCard.failed": "Failed",
-  "toolCard.noResult": "No result"
+  "toolCard.noResult": "No result",
+  "toolCard.noResultYet": "No result yet"
 }

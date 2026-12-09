@@ -865,5 +865,6 @@
   "toolCard.running": "W toku",
   "toolCard.done": "Gotowe",
   "toolCard.failed": "Błąd",
-  "toolCard.noResult": "Brak wyniku"
+  "toolCard.noResult": "Brak wyniku",
+  "toolCard.noResultYet": "Brak wyniku jeszcze"
 }

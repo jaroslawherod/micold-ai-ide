@@ -45,3 +45,10 @@ export async function storePromptTemplate(page: Page, text: string): Promise<voi
 export async function setStartupEditable(page: Page, editable: boolean): Promise<void> {
   await page.evaluate((e) => (globalThis as unknown as { __micoldMock: Mock }).__micoldMock.setStartupEditable("d1", e), editable);
 }
+
+/** Opens the first (structured) session after the mock gave it a seeded history (2296 M1). */
+export async function openSeeded(page: Page, seed: "seedToolRun" | "seedToolEdgeCases"): Promise<void> {
+  await signIn(page);
+  await page.evaluate((name) => (globalThis as unknown as { __micoldMock: Record<string, (session: string) => void> }).__micoldMock[name]!("d1-p1-l1-s1"), seed);
+  await page.getByTestId("session-row").first().click();
+}

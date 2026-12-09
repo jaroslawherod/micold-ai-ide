@@ -8,7 +8,7 @@
 - **Worktree branch**: claude/project-thread-v88w7g
 - **Started**: 2026-12-09
 - **Phase**: implement
-- **Next step**: M1 reviews A and B (orchestrator), CI, merge; then M2
+- **Next step**: M1 CI, merge; then M2
 
 ## Pull requests
 
@@ -38,8 +38,8 @@
 | Spec review | 1 | spec.md (rev 2: composer, A6/A7) | - | 23d84c208c2b6c8e2efa353fef5d781eccf373f1:e7db61f77c1194c0ed331536ac26c46582583d17 | CHANGES (F1-F4: checklist tick, send options named, FR-005 wording, assumptions ordered); fixed, prose only |
 | Plan review | 1 | plan.md, research.md, data-model.md, contracts/client-ui.md | - | - | PASS (fresh opus, run by orchestrator); advisories applied: FR-005 wording, quickstart colours note, no-hex jest scan, RunHeader renamed TranscriptHeader, composer e2e named as "+" regression; prose only |
 | Tasks review | 1 | tasks.md | - | - | PASS (fresh opus, run by orchestrator); advisories applied: T003 scan ignores comments, T011 RTL bubble mirror, T008 truncated result (moved before T006), T019 Disconnected and Ended pills, T007/T009 focus ring and muted thinking/raw notes, M4 pseudo/rtl/axe coverage, verify steps name three browsers and run jest |
-| Diff review A (code-review, high) | M1 | origin/main...HEAD | - | - | PENDING: the unit has no Agent tool; the orchestrator runs it |
-| Conformance review B (sonnet) | M1 | origin/main...HEAD | - | - | PENDING: as above |
+| Diff review A (code-review, high) | M1 | origin/main...HEAD | - | - | round 1: CLEAN (fresh opus, run by orchestrator); advisory A1 applied: "No result" only for status noResult, new key `toolCard.noResultYet` (en, pl) for a running call |
+| Conformance review B (fresh opus) | M1 | origin/main...HEAD | - | - | round 1: CHANGES (B1 focus-ring e2e could not fail: now compares borderTopColor focused vs blurred; B2 AvatarMark test moved to its own file; B3 `openSeeded` moved to e2e/helpers, reused by rtl.spec.ts); all fixed, jest 1541, chromium transcript-state and rtl specs green |
 
 ## Decisions (M1)
 
@@ -49,6 +49,8 @@
 - Mock gained `seedToolRun` and `seedToolEdgeCases` controls (packages/protocol) for SC-001 and FR-003 e2e.
 - `session.role.*` stay as the groups' accessible names; the visible captions are gone. Thinking stays a visible muted italic note, raw lines stay collapsed behind "Show details".
 - Local gate: no Rust changed (scoped gate: SCOPE none); a cold Rust workspace gate was skipped, CI validates. Client: typecheck, lint, jest (1541) green; Playwright chromium (system chrome, PW browsers 1255 absent) green for the whole suite; Firefox and WebKit not run locally (browsers not installed), left to CI.
+
+- Accepted limit (review A2): a render-window boundary can split a call and its result into two cards; each stays visible and truthful, and the next window merges them.
 
 ## Declined review findings
 

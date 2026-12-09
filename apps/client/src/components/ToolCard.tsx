@@ -81,7 +81,7 @@ export function ToolCard({ name, summary, status, input, results, truncated }: T
           ) : null}
           {results.length === 0 && input ? (
             <Text variant="bodySmall" style={{ color: theme.colors.onSurfaceVariant }}>
-              {t("toolCard.noResult")}
+              {t(status === "noResult" ? "toolCard.noResult" : "toolCard.noResultYet")}
             </Text>
           ) : null}
           {results.map((text, i) => (
