@@ -263,8 +263,33 @@ async fn a_replacement_waits_for_the_data_lock_and_then_sees_the_late_write() {
         !dir.path().join("second.sock").exists(),
         "nothing is served while the lock is held elsewhere"
     );
-    // The terminating process's last write, made before it lets go.
-    std::fs::write(dir.path().join("late-write"), "kept").unwrap();
+    // The terminating process's last write, made before it lets go: a task-book row committed
+    // through the store the first process holds open.
+    let book = || {
+        // The store blocks: opened off the runtime's thread.
+        std::thread::scope(|s| {
+            s.spawn(|| {
+                micold_daemon::orchestrator::db::task_book::SqlTaskBookStore::new(
+                    micold_daemon::orchestrator::db::StoreHandle::open_sqlite(dir.path()).unwrap(),
+                    micold_core::orchestrator::TenantId::default(),
+                )
+            })
+            .join()
+            .unwrap()
+        })
+    };
+    let late = micold_daemon::orchestrator::task_book::TaskRow {
+        daemon: "d1".into(),
+        task: micold_core::work_order::TaskId::for_location("late"),
+        project: "d1:p".into(),
+        identity: micold_core::project_identity::ProjectIdentity::default(),
+        path: "/p".into(),
+        dir: "w1".into(),
+        state: micold_daemon::orchestrator::task_book::TaskState::Running,
+        restarted: false,
+    };
+    let first_book = book();
+    std::thread::scope(|s| s.spawn(|| first_book.put(&late).unwrap()).join().unwrap());
     first.abort();
     let _ = first.await;
     within("the second becomes ready", async {
@@ -273,9 +298,10 @@ async fn a_replacement_waits_for_the_data_lock_and_then_sees_the_late_write() {
         }
     })
     .await;
-    assert_eq!(
-        std::fs::read_to_string(dir.path().join("late-write")).unwrap(),
-        "kept"
-    );
+    // The second process loaded the book after the first let go: the late row is there, as it
+    // was written, not lost to a read made before the lock was won.
+    let after = book();
+    let saved = std::thread::scope(|s| s.spawn(|| after.load().unwrap()).join().unwrap());
+    assert_eq!(saved.rows, vec![late], "the late write is kept");
     second.abort();
 }

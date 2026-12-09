@@ -85,6 +85,8 @@ enum Write {
     Put(TaskRow),
     Delete(String, TaskId),
     Boot(String, String),
+    /// The daemon is forgotten: queued behind its earlier changes, so none lands after it.
+    Forget(String),
     /// Answered once every change before it is written.
     Flush(mpsc::Sender<()>),
 }
@@ -105,6 +107,7 @@ impl Writer {
                     Write::Put(row) => store.put(&row),
                     Write::Delete(daemon, task) => store.delete(&daemon, &task),
                     Write::Boot(daemon, boot) => store.put_boot(&daemon, &boot),
+                    Write::Forget(daemon) => store.forget_daemon(&daemon),
                     Write::Flush(answer) => {
                         let _ = answer.send(());
                         Ok(())
@@ -279,12 +282,14 @@ impl TaskBook {
         (interrupted, resend, true)
     }
 
-    /// Forget `daemon`'s rows and boot id (the daemon is forgotten); the store drops them with its
-    /// own cascade (`SqlSetupStore::forget_daemon`).
+    /// Forget `daemon`'s rows and boot id (the daemon is forgotten). The store's rows go through
+    /// the writer queue, behind the changes already queued, so a late `Put` or `Boot` cannot
+    /// bring them back after the cascade of `SqlSetupStore::forget_daemon`.
     pub fn forget_daemon(&self, daemon: &str) {
         let mut inner = self.lock();
         inner.rows.retain(|(d, _), _| d != daemon);
         inner.boots.remove(daemon);
+        self.write(Write::Forget(daemon.to_owned()));
     }
 
     /// The tasks of `daemon` that a restart interrupted (every daemon with `None`).
@@ -334,6 +339,22 @@ impl TaskBook {
         }
     }
 
+    /// A restart of `row`'s task failed: put the row back, interrupted, for another try, unless
+    /// the book holds a row under that id again (`hold_location` began the location's live task
+    /// before the failure), which it must not overwrite.
+    pub fn restore_interrupted(&self, row: &TaskRow) {
+        let mut inner = self.lock();
+        let k = key(&row.daemon, &row.task);
+        if inner.rows.contains_key(&k) {
+            return;
+        }
+        let mut row = row.clone();
+        row.state = TaskState::Interrupted;
+        row.restarted = false;
+        self.put(&row);
+        inner.rows.insert(k, row);
+    }
+
     /// Setup-phase rows of `daemon` still pending, for a re-send after a restart.
     pub fn resend(&self, daemon: &str) -> Vec<TaskRow> {
         self.lock()
@@ -366,6 +387,25 @@ mod tests {
             Path::new("/p"),
             dir,
         );
+    }
+
+    #[test]
+    fn a_failed_restart_puts_the_row_back_but_never_over_a_live_one() {
+        let book = TaskBook::default();
+        begin(&book, "d1", "a", "d1:p", "w1");
+        book.running("d1", &task("a"));
+        book.observe_boot("d1", Some("boot-1"));
+        book.observe_boot("d1", Some("boot-2"));
+        let row = book.restart("d1", &task("a")).unwrap();
+        book.end("d1", &task("a"));
+        // the live task of the location began under the same id before the failure
+        begin(&book, "d1", "a", "d1:p", "w1");
+        book.running("d1", &task("a"));
+        book.restore_interrupted(&row);
+        assert!(book.interrupted(Some("d1")).is_empty());
+        book.end("d1", &task("a"));
+        book.restore_interrupted(&row);
+        assert_eq!(book.interrupted(Some("d1")).len(), 1);
     }
 
     #[test]
@@ -504,6 +544,26 @@ mod tests {
         drop(book);
         // The interruption was written too.
         assert_eq!(kept(dir.path()).interrupted(None).len(), 1);
+    }
+
+    #[test]
+    fn a_forgotten_daemon_is_dropped_behind_the_changes_already_queued() {
+        let dir = tempfile::tempdir().unwrap();
+        let book = kept(dir.path());
+        for n in 0..20 {
+            begin(&book, "d1", &format!("t{n}"), "d1:p", "w");
+            book.running("d1", &task(&format!("t{n}")));
+        }
+        book.observe_boot("d1", Some("boot-1"));
+        book.forget_daemon("d1");
+        book.flush();
+        drop(book);
+        let book = kept(dir.path());
+        assert!(book.resend("d1").is_empty() && book.interrupted(None).is_empty());
+        assert!(
+            book.observe_restart("d1", Some("boot-1")).2,
+            "no row and no boot id survive"
+        );
     }
 
     #[test]

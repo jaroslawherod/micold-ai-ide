@@ -2368,20 +2368,15 @@ impl InProcess {
         .await;
         match started {
             Ok(_) => {
-                // A generated id is not the location's task: its note would stay for good.
-                self.shared.handovers().forget_task(daemon, &id);
+                // A generated id is not the location's task: its note would stay for good. The
+                // location's own id is the task `create` just held, with the live note.
+                if !id.is_location() {
+                    self.shared.handovers().forget_task(daemon, &id);
+                }
                 Ok(())
             }
             Err(e) => {
-                self.shared.tasks().begin(
-                    daemon,
-                    &id,
-                    &row.project,
-                    &row.identity,
-                    &row.path,
-                    &row.dir,
-                );
-                self.shared.tasks().interrupted_again(daemon, &id);
+                self.shared.tasks().restore_interrupted(&row);
                 Err(e)
             }
         }

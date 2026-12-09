@@ -17,13 +17,13 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
-| #2319 | Design (open, head 4f7b18853, CI running, not merged; M1 commits stay local until it merges) | open | - |
+| #2319 | Design | merged | ac897a81d8c7629b78627f97da0534bad60358a0 |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001-T020 | full | The reported bug: structured Auto discovery and Restart, task book and boot ids in the SQL store, orchestrator data lock, pod_recovery e2e, chart check, docs | to open (unpushed) | implemented, reviews pending |
+| M1 | T001-T020 | full | The reported bug: structured Auto discovery and Restart, task book and boot ids in the SQL store, orchestrator data lock, pod_recovery e2e, chart check, docs | to open (unpushed) | review round 1 fixed, round 2 pending |
 | M2 | T021-T028, T034-T035 | full | Daemon session records, restore before discovery, daemon lock, e2e for settings and never-prompted sessions | - | pending |
 | M3 | T029-T033, T036-T037 | full | Handover notes in the store (migration 0014), e2e for a replaced token | - | pending |
 
@@ -67,9 +67,9 @@ None.
 ## Follow-ups not done
 
 - T001 red on main: `assertion left == right failed ... left: Terminal, right: Structured` (`discovered_claude_conversation_is_structured_auto`), green after T009.
-- T008: the earlier messages shown on a recovered session (US1 AS1, FR-008) is not asserted; the existing transcript-history path was not exercised by a new test.
-- T010: Restart tests cover the structured session and the failed-Restart row put back (`ws_stateless_restart.rs`); a generated-id worktree-order Restart ending with one live task, and `hold_location` returning `Ok(None)`, have no test.
-- T013: no explicit `ws_registry_sync.rs` both-processes-restart test; the existing suite passes with the first-seen rule.
+- T008: earlier messages on a recovered session: exempt at daemon level, asserted in pod_recovery (drift-M1.md, round 1).
+- T010: round 1 added the generated-id, removed-token, terminal-provider and note-kept tests; the `welcomed() == None` branch is unreachable on the wire (drift-M1.md).
+- T013: `both_processes_restart_and_the_placements_are_listed_once` added in round 1.
 - T017 (`restart/pod_recovery.rs`) and the Postgres data-lock test run only in CI (no kind, kubectl, helm or Postgres here); the kind test was compiled, not run. Its discovery trigger (`list_sessions` polling until the recorded conversation is adopted) is unverified.
 - T018, T019 (`chart-check.sh` emptyDir rule): helm and kubeconform are not installed here; the awk volume extraction was checked on a hand-made render, the script test only with `bash -n`.
 - Gate (cloud): fmt, clippy and `cargo test --workspace --no-fail-fast` ran; failures are all environmental: the six root-only permission tests that scripts/gate.sh skips under root (`settings_refuses_save_over_failed_read`, `settings_write_is_logged`, two `worktree_leftovers`, `mutation_semantics::worktree_delete_blocked...`, `settings_service_write_refuses_failed_read`) and `session_extras::tests::a_signed_commit_succeeds_with_the_delivered_key` (no ssh-keygen). `scripts/tests/container-runtime.test.sh` (`rm: command not found`) and `local-stack-kind.test.sh` (port overrides) fail here and touch no file of this diff.
