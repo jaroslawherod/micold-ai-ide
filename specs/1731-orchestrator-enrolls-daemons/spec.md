@@ -136,7 +136,7 @@ state, plus an orchestrator test that the daemon list detail carries the state.
 ### Edge Cases
 
 - Provisioning the same daemon id twice: the second call is refused while an unexpired unused token
-  exists unless the Owner chooses to replace it, which revokes the first token first; two
+  exists only by revoking that unused token first (FR-011: the new provision revokes it, no separate choice); two
   concurrent provisions of one id yield exactly one live token.
 - Delivery fails half way (file copied, token not): nothing usable is left; the Owner sees the
   failing step, and a retry replaces both files.
@@ -187,13 +187,16 @@ state, plus an orchestrator test that the daemon list detail carries the state.
   reply already has) or the web page.
 - **FR-004**: In a container or pod, the daemon's `key_file` and `enrollment_token_file` MUST NOT be
   readable by the agent sessions the daemon starts, and a test MUST fail when they become readable.
-- **FR-005**: The delivered key and token files MUST be mode 0600 and owned by the daemon process's
-  user on every placement.
+- **FR-005**: The delivered token file and the key file the daemon writes MUST be mode 0600 and
+  owned by the daemon process's user on every placement where ownership is observable (host,
+  SSH, container file owner, pod Secret `defaultMode` with the pod's `runAsUser`/`fsGroup`).
 - **FR-006**: Settings → Daemons MUST show, for a daemon being provisioned, an enrollment state
   (pending with expiry, enrolled, expired, revoked, refused with the reason, delivery failed) and, for an unspent token,
-  how to provision again.
+  how to provision again (for expired, revoked, refused and delivery-failed rows; never for pending or enrolled).
 - **FR-007**: Provisioning MUST be refused for any role below Owner, when the orchestrator has no
-  enrollment address, and when the id is already enrolled, each with a stable error reason.
+  enrollment address, when the id is already enrolled, when the placement is invalid
+  (`invalid_placement`: unknown kind, missing field, an SSH target or namespace the Owner's own
+  settings do not allow) and when delivery fails (`delivery_failed`), each with a stable error reason.
 - **FR-008**: Provisioning MUST be recorded in the audit log naming the actor, the daemon id, the
   placement kind and the outcome, never the token.
 - **FR-009**: A failed or partial delivery MUST leave no usable token; a retry MUST replace what
@@ -207,7 +210,7 @@ state, plus an orchestrator test that the daemon list detail carries the state.
   provisioning an id that is already enrolled is refused with `daemon_enrolled` until the Owner
   revokes the daemon in Settings → Daemons, as the token API does today (no "replace identity").
 - **FR-012**: The web client MUST offer the provisioning action in Settings → Daemons.
-  The action takes the placement (kind, SSH target, container name, cluster and namespace) in the
+  The action takes the placement (kind: host = the orchestrator's own machine, ssh, container, pod; SSH target, container runtime and name, cluster context, namespace and pod name) in the
   request and the orchestrator stores nothing beyond the token and the audit entry; it keeps no
   managed-daemon list.
 
@@ -217,7 +220,7 @@ state, plus an orchestrator test that the daemon list detail carries the state.
   placement's address, supplied per request and not stored. Becomes an enrolled daemon (existing registry record) after enrollment.
 - **Enrollment token**: existing; one use, with an expiry, optionally bound to a daemon id (several
   live tokens may exist today). This feature requires at most one live token per provisioned daemon
-  id, and gives it a visible state, "unused", in the daemon list.
+  id, and gives it a visible state, "pending", in the daemon list.
 - **Delivered configuration**: the rendered `daemon.toml` and token file at the placement; secrets
   by path only.
 - **Enrollment state**: pending, enrolled, expired, revoked, refused (reason), delivery failed; derived from the token
@@ -235,7 +238,7 @@ state, plus an orchestrator test that the daemon list detail carries the state.
   or mode is loosened.
 - **SC-003**: a secret scan over the logs, audit log, client API replies and rendered
   `daemon.toml` of a full provisioning run finds no token or key material.
-- **SC-004**: the daemon's enrollment state in Settings → Daemons is correct for every state in
+- **SC-004**: the daemon's enrollment state in Settings → Daemons is correct (delivery failed only until the orchestrator restarts; the token store then still shows pending or expired) for every state in
   FR-006 within one feed update (no page reload), and each state is available as text to assistive
   technology.
 - **SC-005**: no existing enrollment, link or sandbox test changes behaviour; the default test
