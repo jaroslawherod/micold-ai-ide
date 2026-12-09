@@ -46,7 +46,105 @@ impl<T> fmt::Display for Secret<T> {
 /// `key: value` whose key names a token, secret, password, credential or key. Applied to failure
 /// texts, install output and request bodies before they are stored, logged or sent.
 pub fn scrub(text: &str) -> String {
-    text.to_owned()
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find("-----BEGIN ") {
+        out.push_str(&scrub_words(&rest[..start]));
+        out.push_str(REDACTED);
+        let tail = &rest[start..];
+        rest = match tail.find("-----END ") {
+            Some(end) => {
+                let after = &tail[end + "-----END ".len()..];
+                match after.find("-----") {
+                    Some(close) => &after[close + 5..],
+                    None => "",
+                }
+            }
+            None => "",
+        };
+    }
+    out.push_str(&scrub_words(rest));
+    out
+}
+
+/// Key names whose value is a secret.
+const SECRET_KEYS: [&str; 8] = [
+    "token",
+    "secret",
+    "password",
+    "passwd",
+    "credential",
+    "api_key",
+    "apikey",
+    "authorization",
+];
+
+/// Value prefixes of well-known tokens.
+const TOKEN_PREFIXES: [&str; 8] = [
+    "ghp_",
+    "gho_",
+    "ghs_",
+    "ghu_",
+    "github_pat_",
+    "sk-",
+    "xoxb-",
+    "glpat-",
+];
+
+fn names_secret(key: &str) -> bool {
+    let key = key
+        .trim_matches(|c: char| !c.is_alphanumeric() && c != '_')
+        .to_ascii_lowercase();
+    key == "key" || key.ends_with("_key") || SECRET_KEYS.iter().any(|k| key.contains(k))
+}
+
+/// Line by line, word by word: a word after a secret-naming key, after `Bearer`, or with a known
+/// token prefix becomes [`REDACTED`]; whitespace is kept.
+fn scrub_words(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for (n, line) in text.split('\n').enumerate() {
+        if n > 0 {
+            out.push('\n');
+        }
+        let mut hide_next = false;
+        let mut previous = "";
+        for (i, word) in line.split(' ').enumerate() {
+            if i > 0 {
+                out.push(' ');
+            }
+            let bare = word.trim_matches(|c: char| matches!(c, '"' | '\'' | ',' | ';'));
+            let after_bearer = previous.eq_ignore_ascii_case("bearer");
+            if let Some((key, value)) = word.split_once('=').filter(|(k, _)| names_secret(k)) {
+                out.push_str(key);
+                out.push('=');
+                if !value.is_empty() {
+                    out.push_str(REDACTED);
+                }
+                hide_next = value.is_empty();
+            } else if hide_next || after_bearer || is_token(bare) {
+                if bare.eq_ignore_ascii_case("bearer") {
+                    out.push_str(word);
+                } else {
+                    out.push_str(REDACTED);
+                    hide_next = false;
+                }
+            } else {
+                out.push_str(word);
+                hide_next = word.ends_with(':') && names_secret(word.trim_end_matches(':'));
+                if hide_next && bare.is_empty() {
+                    hide_next = false;
+                }
+            }
+            previous = word;
+        }
+    }
+    out
+}
+
+fn is_token(word: &str) -> bool {
+    TOKEN_PREFIXES
+        .iter()
+        .any(|p| word.starts_with(p) && word.len() > p.len() + 6)
 }
 
 #[cfg(test)]

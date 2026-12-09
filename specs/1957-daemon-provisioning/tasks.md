@@ -22,7 +22,7 @@ Pure rules (core), fast tests with `mise run test-core`.
 - [x] T007 Implement `state.rs` to pass T006
 - [x] T008 [P] Failing tests for the version rule (FR-007a: mismatch means `VersionMismatch`, `Replace` allowed only with no sessions) and the host-key pin rule ("`pinned_fingerprint` is set only by `ConfirmHostKey` with a fingerprint equal to one of `pending_fingerprints`") in `core/orchestrator/provisioning/rules.rs`
 - [x] T009 Implement `rules.rs` to pass T008
-- [ ] T010 [P] Failing tests that the failure texts and the new request bodies are redacted (no key, token or credential value, FR-023), then extend `core/orchestrator/redact.rs`
+- [x] T010 [P] Failing tests that the failure texts and the new request bodies are redacted (no key, token or credential value, FR-023), then extend `core/orchestrator/redact.rs`
 - [ ] T011 [P] Failing test that `provision::start_linked` writes `daemon.toml` and the token file only into the state directory, starts the daemon detached and records its pid (D1), then implement `start_linked` and split `Start` from the bridge handshake in `core/provision/mod.rs`; add causes `HostKeyNotConfirmed`, `LinkRefused(VersionMismatch)`, `LinkTimeout`, `NameClash`, `PlatformUnsupported`, `CloneFailed`, `RbacDenied`, `QuotaExceeded`, `StorageClassMissing` to `core/provision/failure.rs`
 - [ ] T012 Add the wire types to `core/client_api/messages.rs`: the eleven requests and replies of contracts/client-api.md, `ProvisionedSummary`, `Snapshot.provisioned`; classify them `Access::Write` in `classify.rs`; diff the provisioned list in `diff.rs`; tests for classification and diff first; regenerate `packages/protocol/src/generated/` with `scripts/api-types.sh`
 
