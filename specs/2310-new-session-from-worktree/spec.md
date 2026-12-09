@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-09
 
-**Status**: Draft
+**Status**: Closed 2026-12-09 — shipped in PRs #2316, #2321, #2324
 
 **Input**: User description: "GitHub issue #2310. jaro: 'I also can't add new session to existing worktree' — 'wait I can but I need to use top left and select it from list' — 'the list also looks bad and should be redesigned'. Approved design (Build A + B as mocked): https://claude.ai/artifact/36ZqzAz415y6J1Cqm3uMS7."
 
