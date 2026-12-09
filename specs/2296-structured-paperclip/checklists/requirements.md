@@ -6,9 +6,9 @@
 - [x] Focused on user value; mandatory sections complete
 - [x] Requirements testable; success criteria measurable
 - [x] Edge cases and assumptions identified; scope bounded
-- [ ] No [NEEDS CLARIFICATION] markers remain (three left on purpose, see Notes)
+- [x] No [NEEDS CLARIFICATION] markers remain
 
 ## Notes
 
-- Three markers are left on purpose for the clarify unit: which Paperclip parts, raw-events placement, bubble vs full-width user messages.
+- The three earlier questions (Paperclip parts, raw-events placement, bubble vs full-width) were resolved by default in A7; the user approved the intended mockup and the composer reference.
 - The Paperclip UI is described only by assumption A1: its README has no UI description.

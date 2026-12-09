@@ -62,7 +62,7 @@ The top of the session shows the session title with a status pill (running, wait
 
 ### User Story 4 - A calmer composer (Priority: P2)
 
-The composer is one bar, modelled on [mockups/reference-composer.png](mockups/reference-composer.png): a round "+" button at the start (opens a menu: attach file, slash commands, mode, effort, expand editor), a wide fully rounded pill text field with placeholder text, a row of quiet icon buttons inside the pill at its end (attach file, slash commands, expand editor), and outside the pill at its end a split Send button: a small dropdown chevron (send options: interrupt and send, queue) beside the send arrow. "Show raw events" moves out of the transcript's top into a "Raw events" toggle in the header.
+The composer is one bar, modelled on [mockups/reference-composer.png](mockups/reference-composer.png): a round "+" button at the start (opens a menu: attach file, slash commands, mode, effort, expand editor), a wide fully rounded pill text field with placeholder text, a row of quiet icon buttons inside the pill at its end (attach file, slash commands, expand editor), and outside the pill at its end a split Send button: the send arrow, with a small dropdown chevron for send options beside it only when more than one option exists (today only "Send", so the chevron is hidden). "Show raw events" moves out of the transcript's top into a "Raw events" toggle in the header.
 
 **Why this priority**: the composer works; this is polish and consistency.
 
@@ -72,7 +72,7 @@ The composer is one bar, modelled on [mockups/reference-composer.png](mockups/re
 
 1. **Given** the composer, **When** shown, **Then** it has the round "+" button, the pill field, the in-pill icon buttons and the split Send button in that order, each icon with an accessible name and tooltip, and the send hint shown only while the input is focused.
 2. **Given** the "Raw events" header toggle, **When** toggled, **Then** the transcript reopens with raw lines as before.
-3. **Given** the Send dropdown, **When** opened, **Then** it offers the send options the backend already supports; the arrow sends as before.
+3. **Given** the Send button, **When** only one send option exists (today), **Then** the chevron is hidden and the arrow sends as before; **Given** a second option is added later, **Then** the chevron opens a menu of the options.
 
 ---
 
@@ -110,7 +110,7 @@ A subagent run shows as a group line ("Explore · 14 entries · running") that f
 - **FR-002**: A tool call and its result MUST be one card with the tool name, a one-line input summary and a status (running, done, failed), collapsed by default, openable to the input and result in monospace.
 - **FR-003**: A result with no drawn call, and a call that never gets a result, MUST still be shown.
 - **FR-004**: The session MUST show a header with title, a status pill (running, needs your answer, ended, disconnected) and usage figures (tokens, cost, tool calls, subagents); it MUST stay in view while the transcript scrolls.
-- **FR-005**: The composer MUST look like [mockups/reference-composer.png](mockups/reference-composer.png): round "+" menu button, fully rounded pill input with in-pill icon buttons (attach file, slash commands, expand), and a split Send button (send-options chevron plus send arrow); mode and effort move into the "+" menu; every existing composer behaviour (Enter to send, Alt+Enter, command list, pictures, drop, large editor, refusals, failures) MUST be unchanged.
+- **FR-005**: The composer MUST have, in order: a round "+" menu button, a fully rounded pill input with in-pill icon buttons (attach file, slash commands, expand), and a split Send button (send-options chevron plus send arrow); [mockups/reference-composer.png](mockups/reference-composer.png) is a reference for the look only. The send options are those the client API exposes today: only "Send" (the daemon queues a message sent while a turn is open). The daemon has `TurnInterrupt` and queue-release messages, but the client API calls neither, and FR-012 forbids a protocol or orchestrator change, so "Interrupt and send" and "Send queued" are out of scope. The chevron therefore MUST be hidden whenever only one option exists (today: always) and shows when a second option is added later; mode and effort move into the "+" menu; every existing composer behaviour (Enter to send, Alt+Enter, command list, pictures, drop, large editor, refusals, failures) MUST be unchanged.
 - **FR-006**: "Show raw events" MUST become a "Raw events" toggle in the header with the same effect.
 - **FR-007**: Subagent runs MUST show as a group line (type, entry count, state) that folds open, with permission prompts visible while folded; a permission prompt MUST be an attention-styled card whose actions are unchanged.
 - **FR-008**: Every new or changed string MUST be a catalog message in every shipped locale; nothing is hard-coded, and layout MUST mirror in right-to-left locales.
@@ -143,9 +143,9 @@ A subagent run shows as a group line ("Explore · 14 entries · running") that f
 - **A2**: "Structured mode" is the structured-session transcript and its composer (`features/transcript`, the session header in `features/session/SessionContent.tsx`); terminal sessions are out of scope.
 - **A3**: the Material 3 theme tokens stay; Paperclip's look is reached with surfaces, borders, radii and layout, not a new palette.
 - **A4**: the title, breadcrumb and session menu in `SessionContent` stay; the status pill and figures join them.
-- **A6 (composer reference)**: the user supplied a dark composer screenshot ("make it more look like this"). Mapping to Micold: "+" = menu (attach file, slash commands, mode, effort, expand); upload icon = attach file; "/" icon = slash command list; expand = large editor; Send dropdown = send options (interrupt and send, queue) limited to what the backend supports today. Without a Micold backend, so dropped: text formatting (A), emoji, sticker and record/voice buttons; they may return later as separate issues. The screenshot's colours are the dark theme; the composer still uses theme tokens in every theme.
-- **A7 (clarifications resolved by default, no objection from the user)**: Paperclip's run/issue detail view is the model; raw events sit behind a "Raw events" toggle in the header; user messages are end-aligned bubbles.
 - **A5**: no new data is needed: tool name and input come from the existing entry text, and the card's status from call and result entries; if the entry text does not allow a one-line summary, the card shows the tool name alone.
+- **A6 (composer reference)**: the user supplied a dark composer screenshot ("make it more look like this"). Mapping to Micold: "+" = menu (attach file, slash commands, mode, effort, expand); upload icon = attach file; "/" icon = slash command list; expand = large editor; Send dropdown = send options, limited to what the client API exposes today (only "Send"; the chevron is hidden, see FR-005). Without a Micold backend, so dropped: text formatting (A), emoji, sticker and record/voice buttons; they may return later as separate issues. The screenshot's colours are the dark theme; the composer still uses theme tokens in every theme.
+- **A7 (clarifications resolved by default, no objection from the user)**: Paperclip's run/issue detail view is the model; raw events sit behind a "Raw events" toggle in the header; user messages are end-aligned bubbles.
 
 ## Out of Scope
 

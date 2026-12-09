@@ -7,8 +7,8 @@
 - **Issue**: #2296
 - **Worktree branch**: claude/project-thread-v88w7g
 - **Started**: 2026-12-09
-- **Phase**: spec
-- **Next step**: fresh-context spec review (opus, rubrics/spec.md) by the orchestrator, then plan. Clarifications resolved by default (spec A7); composer follows reference-composer.png (A6)
+- **Phase**: plan
+- **Next step**: plan review (fresh opus reviewer, rubrics/plan.md), then tasks unit
 
 ## Pull requests
 
@@ -29,7 +29,8 @@
 
 | Review | Round | Scope | Head | Snapshot | Verdict |
 |---|---|---|---|---|---|
-| Spec review | 1 | spec.md (rev 2: composer, A6/A7) | - | 23d84c208c2b6c8e2efa353fef5d781eccf373f1:e7db61f77c1194c0ed331536ac26c46582583d17 | NOT RUN: unit has no Agent tool; orchestrator dispatches (opus, rubrics/spec.md) |
+| Spec review | 1 | spec.md (rev 2: composer, A6/A7) | - | 23d84c208c2b6c8e2efa353fef5d781eccf373f1:e7db61f77c1194c0ed331536ac26c46582583d17 | CHANGES (F1-F4: checklist tick, send options named, FR-005 wording, assumptions ordered); fixed, prose only |
+| Plan review | 1 | plan.md, research.md, data-model.md, contracts/client-ui.md | - | - | NOT RUN: unit has no Agent tool; orchestrator dispatches (opus, rubrics/plan.md) |
 
 ## Declined review findings
 
