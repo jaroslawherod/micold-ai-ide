@@ -20,6 +20,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2278 | Design | merged | b7a7f81b6 |
 | #2281 | M1 | merged | e7db61f77 |
 | #2301 | M2 | merged | 18513a8c6 |
+| #2302 | M3 | open (draft) | |
 
 ## Milestones
 
@@ -27,7 +28,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|---|---|
 | M1 | T001–T020 | full | Registry follows the sidebar | #2281 | merged e7db61f77 |
 | M2 | T021–T029 | full | Full-screen cards and project card | #2301 | merged 18513a8c6 |
-| M3 | T030–T037a | full | Default prompt per project | #… | PR open |
+| M3 | T030–T037a | full | Default prompt per project | #2302 | PR open |
 | M4 | T038–T043 | full | MCP servers and tokens per project (last) | #… | pending |
 
 ## Decisions
