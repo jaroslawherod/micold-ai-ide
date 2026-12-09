@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-nt4ivh
 - **Started**: 2026-12-09
 - **Phase**: tasks
-- **Next step**: tasks review round 2 (sonnet, prompt /tmp/scratch-2309/tasks-review-r2-prompt.txt) by the orchestrator; when clean: record, specs-only gate, push, PR files in /tmp/scratch-2309
+- **Next step**: open the design PR (orchestrator), then milestone M1
 
 ## Pull requests
 
@@ -49,7 +49,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review plan 2309 | 5 | design | 0d361fbf0587047504505c72a489e4138261ae9b | 99f300535d19227fe00a116da3cf94d8a52f2084:80f42882efd723f0ab39c5c23ecab0ebee61252c | CLEAN (2 MINOR applied, prose only: generated-id note case in FR-003 test row, D6 accepted failure case) |
 | Review tasks 2309 | 1 | tasks.md and milestones | 296fa0f29ffb2ee31b3abd910f19a0f9b436bbc0 | 0bf37e2ac8ee03da840f56d2b0f14b3fb6ff0f68:34cd7ad23a25ac5dcd26bf6b95f88cc35c3e7ecd | CHANGES (F1 F2 MAJOR, F3-F5 MINOR; all fixed in 296fa0f29ffb2ee31b3abd910f19a0f9b436bbc0) |
 | Review tasks 2309 | 2 | tasks fix diff | a019544bb4d21ee6e5da8d7c049b679bcfecb4e7 | aca6f4fa05443acbe53e1b9f960b4782558b0c85:296fa0f29ffb2ee31b3abd910f19a0f9b436bbc0 | CHANGES (F1 MAJOR: Verify filters naming test binaries; fixed in a019544bb4d21ee6e5da8d7c049b679bcfecb4e7) |
-| Review tasks 2309 | 3 | tasks fix diff | - | ce770ef03c665c31654cb2bcfa4b41a6a35a7cad:a019544bb4d21ee6e5da8d7c049b679bcfecb4e7 | pending |
+| Review tasks 2309 | 3 | tasks fix diff | a019544bb4d21ee6e5da8d7c049b679bcfecb4e7 | ce770ef03c665c31654cb2bcfa4b41a6a35a7cad:a019544bb4d21ee6e5da8d7c049b679bcfecb4e7 | CLEAN (one MINOR applied: T025 test file named) |
 
 ## Declined review findings
 
