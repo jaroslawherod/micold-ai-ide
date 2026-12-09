@@ -3,6 +3,7 @@
 //! orchestrator applies before it acts. No I/O: the `Supervisor` and the per-kind adapters are in
 //! `micold-daemon`.
 
+pub mod container;
 pub mod kind;
 pub mod rules;
 pub mod settings;
