@@ -43,11 +43,11 @@ All paths are under `apps/client/` unless they start with `docs/`. Tests come fi
 
 ## Phase 4: M4 Subagents, prompts, docs (US5)
 
-- [ ] T029 [US5] e2e `e2e/background-subagent.spec.ts`: group line shows type, entry count and state, folds open; permission prompt visible while folded, attention-styled, same buttons (FR-007)
-- [ ] T030 [P] [US5] restyle `SpawnGroup` in `src/features/transcript/TranscriptView.tsx` (`spawnTree.ts` unchanged)
-- [ ] T031 [P] [US5] `src/features/transcript/PermissionCard.tsx`: attention style, same actions and testIDs
-- [ ] T032 [P] [US5] catalog keys for the group line and prompt labels in `en.json`, `pl.json`
-- [ ] T033 [US5] `e2e/pseudo.spec.ts` and `e2e/rtl.spec.ts`: new group-line and prompt strings fit, truncate cleanly and mirror; axe check on group line and permission card (SC-004); refresh `e2e/screenshots.spec.ts`; `docs/user-guide/web-client.md`: subagent lines and permission cards
+- [x] T029 [US5] e2e `e2e/background-subagent.spec.ts`: group line shows type, entry count and state, folds open; permission prompt visible while folded, attention-styled, same buttons (FR-007)
+- [x] T030 [P] [US5] restyle `SpawnGroup` in `src/features/transcript/TranscriptView.tsx` (`spawnTree.ts` unchanged)
+- [x] T031 [P] [US5] `src/features/transcript/PermissionCard.tsx`: attention style, same actions and testIDs
+- [x] T032 [P] [US5] catalog keys for the group line and prompt labels in `en.json`, `pl.json`
+- [x] T033 [US5] `e2e/pseudo.spec.ts` and `e2e/rtl.spec.ts`: new group-line and prompt strings fit, truncate cleanly and mirror; axe check on group line and permission card (SC-004); refresh `e2e/screenshots.spec.ts`; `docs/user-guide/web-client.md`: subagent lines and permission cards
 
 ## Dependencies and order
 

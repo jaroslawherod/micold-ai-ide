@@ -137,3 +137,17 @@ for (const scheme of ["light", "dark"] as const) {
     await page.screenshot({ path: `e2e/screenshots-out/new-session-details-${scheme}.png` });
   });
 }
+
+// 2296 M4: a folded subagent group line with its attention-styled permission card, both schemes.
+for (const scheme of ["light", "dark"] as const) {
+  test(`a subagent group line and permission card at 1280 px, ${scheme}`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await signIn(page);
+    await page.getByTestId("session-row").first().click();
+    await page.getByLabel("Prompt", { exact: true }).fill("subagent permission");
+    await page.getByRole("button", { name: "Send", exact: true }).click();
+    await expect(page.getByTestId("permission-card")).toBeVisible();
+    await page.screenshot({ path: `e2e/screenshots-out/subagent-permission-1280-${scheme}.png` });
+  });
+}

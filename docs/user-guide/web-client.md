@@ -183,6 +183,12 @@ already had keep the kind they were created with.
   offers **Approve and accept edits**, **Approve** or **Keep planning**; questions take one choice
   each, then **Answer**, or **Decline**. Once answered, here or in another window, the card says how
   it ended and the agent continues. A prompt the agent no longer needs says so.
+  A card that waits for you is marked **Needs your answer** with a tinted fill and a thick edge on
+  its start side; it keeps the same buttons.
+- **Subagent runs in the transcript**: a subagent the agent starts shows as one group line under its
+  call: its type, how many entries it has and its state (running, finished, failed, or ended when
+  the CLI exited). **Show the run** opens its entries; **Hide the run** folds them. A permission
+  card from inside a subagent shows under the group line even while it is folded.
 - **The composer**: one bar under the transcript. The round **More actions** (+) button opens a menu
   of **Attach**, **Slash commands**, **Permission mode**, **Effort** and **Expand editor**; **Permission
   mode** and **Effort** show their chip below the bar. The prompt field is a rounded pill with

@@ -98,6 +98,17 @@ test("the pseudo-locale transforms the structured choice, the transcript and the
   const card = page.getByRole("button", { name: /^Bash, / });
   await expect(card).toBeVisible();
   await expect(card).not.toHaveAccessibleName(/Running$/);
+  // 2296 M4 (T033): the subagent group line and the prompt's attention word come from the catalog.
+  await page.getByTestId("composer-input").fill("subagent permission");
+  await page.getByTestId("composer-send").click();
+  await expect(page.getByTestId("spawn-group-line")).toBeVisible();
+  await expect(page.getByTestId("permission-attention").last()).toBeVisible();
+  // Plain text left is the mock's own data (the subagent's description), never a catalog string.
+  expect(await plainTextIn(page, "spawn-group")).toEqual([]);
+  await expect(page.getByTestId("permission-attention").last()).not.toHaveText("Needs your answer");
+  // The group line keeps to one line however long the translation.
+  const line = (await page.getByTestId("spawn-group-line").boundingBox())!;
+  expect(line.height).toBeLessThan(30);
 });
 
 // #2061 T071: the add-project, forget-project and new-worktree dialogs show no untransformed string.
