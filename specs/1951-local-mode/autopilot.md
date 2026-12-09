@@ -18,12 +18,13 @@ finds this file by its **Worktree branch** line. Keep it true.
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
 | #2285 | design | merged | ea79c54aa91100a73e4725184bee7da1db99a95e |
+| #2329 | M1 | open | |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T014 | full | `--serve-web` serves the client on loopback and its link signs in on 3 engines | PR opened | in review |
+| M1 | T001–T014 | full | `--serve-web` serves the client on loopback and its link signs in on 3 engines | #2329 | in review |
 | M2 | T015–T024 | full | cookie replay and spent links grant nothing; refusals audited | | pending |
 | M3 | T025–T032 | full | `local link`/`reset` commands and systemd user unit | | pending |
 
