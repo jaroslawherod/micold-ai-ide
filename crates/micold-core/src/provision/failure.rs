@@ -11,7 +11,18 @@ pub const OUTPUT_LINES: usize = 40;
 
 /// One start step. `Acquire` and `CreateContainer` are a container runtime's own, reported in the
 /// same vocabulary so the row shows one list; the shared sequence starts at `Reach`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
 pub enum Step {
     /// Pull or load the image.
     Acquire,

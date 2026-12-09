@@ -5,8 +5,10 @@
 
 pub mod kind;
 pub mod settings;
+pub mod state;
 
 pub use kind::ProvisionKind;
 pub use settings::{
     validate, AllowedSecret, FieldError, ImageSelection, KindSettings, ResourceLimits,
 };
+pub use state::{FailureRecord, ProvisionState, StateKind, TransitionError};
