@@ -11,12 +11,13 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/2317_local-kind-stack-run-2-daemons-each-in-its-own-pod
 - **Started**: 2026-12-09
 - **Phase**: tasks
-- **Next step**: design PR open; after merge, milestone M1 (T001–T012)
+- **Next step**: design PR #2320 open; after merge, milestone M1 (T001–T012)
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
+| #2320 | design (spec, plan, tasks) | open | |
 
 ## Milestones
 
