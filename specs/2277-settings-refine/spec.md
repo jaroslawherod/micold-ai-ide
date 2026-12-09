@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-08
 
-**Status**: Draft
+**Status**: Closed 2026-12-09 — shipped in PRs #2278, #2281, #2301, #2302, #2305
 
 **Input**: User description: "refine settings. Add more per project settings like default prompt, mcp servers tokens . Right now it looks like it's a bit out of sync there are projects that I've removed but there is no project that I've added recently. Make it more usefull - improve user experience on how to see when sections starts when ends use material cards, make settings full screen"
 

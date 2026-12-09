@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2277
 - **Worktree branch**: claude/project-thread-9e4ba1
 - **Started**: 2026-12-08
-- **Phase**: implement
-- **Next step**: M4 PR open: CI, review B by the orchestrator, merge; then close-out
+- **Phase**: done
+- **Next step**: handoff
 
 ## Pull requests
 
@@ -21,7 +21,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2281 | M1 | merged | e7db61f77 |
 | #2301 | M2 | merged | 18513a8c6 |
 | #2302 | M3 | merged | b705fe6d5 |
-| #2305 | M4 | open | |
+| #2305 | M4 | merged | 927da14d4 |
+| close | Close | open | |
 
 ## Milestones
 
@@ -30,7 +31,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M1 | T001–T020 | full | Registry follows the sidebar | #2281 | merged e7db61f77 |
 | M2 | T021–T029 | full | Full-screen cards and project card | #2301 | merged 18513a8c6 |
 | M3 | T030–T037a | full | Default prompt per project | #2302 | merged |
-| M4 | T038–T043 | full | MCP servers and tokens per project (last) | #2305 | PR open |
+| M4 | T038–T043 | full | MCP servers and tokens per project (last) | #2305 | merged 927da14d4 |
 
 ## Decisions
 
@@ -110,6 +111,10 @@ Settings lists the orchestrator project registry (`project_registry`), not the s
 
 M3 PR #2302 squash-merged 2026-12-09 (b705fe6d5) under jaro's standing approval after review B (orchestrator, passed). CI needed a lint fix (unused import) and one rerun of the flaky real-stack e2e `structured-default.spec.ts:70` (new-session shortcut); mutants advisory red. Open from M3: D2 (project prompt replaces, not appends) provisional; audit event is `project.updated` with `default_prompt` field, not `project.default_prompt` as data-model.md names. Next: M4 in a fresh thread via `/speckit-autopilot resume`, branch from main and fetch this handover branch. Units lack Agent tool in cloud: orchestrator runs review B.
 
+## Close
+
+Close unit 2026-12-09 (cloud, low effort, orchestrator alone): every task in tasks.md is ticked; each milestone had a passing review B. `speckit-tdd-verify` and `speckit-converge` were not run (cloud thread, no Agent tool in units); M4 notes tests were written beside the code, not red first. The MCP-removal race was not fixed: it needs a server-side compare-and-remove (a new request flag in `client_api/messages.rs`, the orchestrator store, the client and a kind e2e that cloud cannot run), more than a small fix.
+
 ## Open escalation
 
 None. <or, one question:>
@@ -129,6 +134,11 @@ None. <or, one question:>
 Banner stay above them. `scripts/autopilot/run-status.sh` reads these fields.>
 
 ## Follow-ups not done
+
+- MCP server removal is two requests (`map_project_upstreams` without it, then `remove_upstream_credential`); a map of the same credential by another project in between still loses its token. Fix: a server-side remove-if-unmapped (or unmap-and-remove in one request) refused when another project maps it, with a kind e2e.
+- D2 (per-project default prompt replaces the daemon-wide default rather than appending) is still provisional, pending jaro.
+- Audit event for the default prompt is `project.updated` with a `default_prompt` field, not `project.default_prompt` as data-model.md names; align one with the other.
+- `speckit-tdd-verify` was not run for this epic (see *Close*).
 
 - `scripts/autopilot/plan-drift.sh` path regex lacks `ts|tsx|js|jsx` and `(`/`)` (Expo route groups), so every client path reports UNPLANNED (found in M2 review B).
 
