@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/1737_triage-web-composer
 - **Started**: 2026-12-08
 - **Phase**: tasks
-- **Next step**: tasks unit (plan done: 2 review rounds, CLEAN; no PR, artifacts ship in the design PR).
+- **Next step**: tasks unit: analyze, tasks review, checklists, design PR.
 
 ## Pull requests
 
@@ -22,6 +22,11 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
+| M1 | T001–T012 | full | `/api/ws` `set_model`, row `model`/`provider`, model list, markers; mock | — | pending |
+| M2 | T013–T020 | full | `create_session.model` stored before first launch (wire 110) | — | pending |
+| M3 | T021–T033 | full | composer model chip with listed models, refusals, markers, two clients | — | pending |
+| M4 | T034–T041 | full | **Other model…** typed name with client validation | — | pending |
+| M5 | T042–T045 | light | New session dialog model choice | — | pending |
 
 ## Decisions
 
@@ -32,6 +37,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | D3 | clarify | Model choice in the web New session dialog (FR-012)? | In this feature; #2250 closes with it (SC-005) | user | Open escalation Q1, answered 2026-12-09 |
 | D4 | clarify | `/model` in the web composer (FR-013)? | Left out; `/model` and `/effort` together in follow-up #2333 | user | Open escalation Q2, answered 2026-12-09 |
 | D5 | clarify | Dialog options and refusal at first launch? | Shortcut names + typed name; daemon's existing stored-choice handling, shown as FR-006 | agent-resolved | spec.md#Clarifications, NewSessionDialog.tsx:22-90 |
+| D6 | tasks | Plan's composer milestone (M3) had ~21 tasks: split? | Yes: typed name split off as M4, dialog becomes M5; plan Delivery updated | agent-resolved | milestones.md rule 3; plan.md#Delivery |
 
 ## Review rounds
 
