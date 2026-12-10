@@ -326,14 +326,14 @@ export function Composer({ daemon, sessionId, effort, permissionMode, autoUnavai
             { id: "composer-menu-expand", label: t("editor.open"), icon: "arrow-expand", disabled: idle, onPress: () => setEditing(true) },
           ]}
         />
-        <View style={{ flex: 1, flexDirection: "row", alignItems: "center", borderRadius: shape.full, borderWidth: 1, borderColor: focused ? theme.colors.primary : theme.colors.outline, backgroundColor: theme.colors.surfaceVariant, paddingStart: spacing.md }}>
+        <View testID="composer-pill" style={{ flex: 1, flexDirection: "row", alignItems: "center", minHeight: 48, borderRadius: shape.full, borderWidth: 1, borderColor: focused ? theme.colors.primary : theme.colors.outline, backgroundColor: theme.colors.surfaceVariant, paddingStart: spacing.md, paddingEnd: spacing.xs, gap: spacing.xs }}>
           <TextInput
             testID="composer-input"
             mode="flat"
             multiline
             dense
             underlineStyle={{ height: 0 }}
-            style={{ flex: 1, backgroundColor: "transparent" }}
+            style={{ flex: 1, backgroundColor: "transparent", paddingVertical: 0, alignSelf: "center" }}
             accessibilityLabel={t("composer.label")}
             placeholder={t("composer.placeholder")}
             value={text}
@@ -344,9 +344,9 @@ export function Composer({ daemon, sessionId, effort, permissionMode, autoUnavai
             onSelectionChange={(e) => setSelection(e.nativeEvent.selection)}
             {...(selection ? { selection } : {})}
           />
-          <IconAction testID="composer-attach" icon="paperclip" label={t("attach.action")} onPress={choosePicture} disabled={idle} />
-          <IconAction testID="composer-commands" icon="slash-forward" label={t("composer.commands")} onPress={slash} disabled={idle || text !== ""} />
-          <IconAction testID="composer-expand" icon="arrow-expand" label={t("editor.open")} onPress={() => setEditing(true)} disabled={idle} />
+          <IconAction compact testID="composer-attach" icon="paperclip" label={t("attach.action")} onPress={choosePicture} disabled={idle} />
+          <IconAction compact testID="composer-commands" icon="slash-forward" label={t("composer.commands")} onPress={slash} disabled={idle || text !== ""} />
+          <IconAction compact testID="composer-expand" icon="arrow-expand" label={t("editor.open")} onPress={() => setEditing(true)} disabled={idle} />
         </View>
         <SplitSendButton options={[{ id: "send", label: t("composer.send") }]} onSend={send} label={t("composer.send")} optionsLabel={t("composer.sendOptions")} busy={busy} disabled={!canSend} />
       </View>
