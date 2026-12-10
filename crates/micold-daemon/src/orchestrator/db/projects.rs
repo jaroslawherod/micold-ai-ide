@@ -74,16 +74,35 @@ pub enum RowUpdate {
     UnknownToken,
 }
 
+/// Whether a project holds something stored outside the database (#2341: a Jira token file), so
+/// its row is not empty whatever its columns say.
+type Holds = Arc<dyn Fn(&str) -> bool + Send + Sync>;
+
 /// The registry rows of one tenant.
 pub struct SqlProjectStore {
     db: Arc<StoreHandle>,
     tenant: TenantId,
+    holds: Holds,
 }
 
 impl SqlProjectStore {
     /// The rows of `tenant` in `db`.
     pub fn new(db: Arc<StoreHandle>, tenant: TenantId) -> Self {
-        Self { db, tenant }
+        Self {
+            db,
+            tenant,
+            holds: Arc::new(|_| false),
+        }
+    }
+
+    /// The same store, keeping every row for which `holds` answers `true` when it would otherwise
+    /// go as empty and unplaced (#2341, FR-015: a project's Jira token goes only with a delete).
+    #[must_use]
+    pub fn holding(self, holds: impl Fn(&str) -> bool + Send + Sync + 'static) -> Self {
+        Self {
+            holds: Arc::new(holds),
+            ..self
+        }
     }
 
     fn tenant(&self) -> String {
@@ -370,7 +389,15 @@ impl SqlProjectStore {
     ) -> Result<bool, StoreError> {
         self.db.run(async {
             let mut tx = self.db.begin_write().await?;
-            let gone = drop_in(&mut tx, &self.tenant(), identity, daemon, path).await?;
+            let gone = drop_in(
+                &mut tx,
+                &self.tenant(),
+                identity,
+                daemon,
+                path,
+                &*self.holds,
+            )
+            .await?;
             tx.commit().await?;
             Ok(gone)
         })
@@ -407,7 +434,7 @@ impl SqlProjectStore {
                         (row.try_get("identity")?, row.try_get("path")?);
                     let kept = listed.iter().any(|(i, p)| *i == identity && *p == path);
                     if !kept {
-                        drop_in(&mut tx, &tenant, &identity, daemon, &path).await?;
+                        drop_in(&mut tx, &tenant, &identity, daemon, &path, &*self.holds).await?;
                     }
                 }
             }
@@ -420,15 +447,20 @@ impl SqlProjectStore {
     pub fn prune_empty_unplaced(&self) -> Result<u64, StoreError> {
         self.db.run(async {
             let mut tx = self.db.begin_write().await?;
-            let gone = sqlx::query(&format!(
-                "DELETE FROM project_registry WHERE tenant_id = $1 AND identity IN \
-                 (SELECT r.identity FROM project_registry r WHERE r.tenant_id = $1 \
-                 AND {EMPTY} AND {UNPLACED})"
+            let empty = sqlx::query(&format!(
+                "SELECT r.identity FROM project_registry r WHERE r.tenant_id = $1 \
+                 AND {EMPTY} AND {UNPLACED}"
             ))
             .bind(self.tenant())
-            .execute(&mut *tx)
-            .await?
-            .rows_affected();
+            .fetch_all(&mut *tx)
+            .await?;
+            let mut gone = 0;
+            for row in empty {
+                let identity: String = row.try_get("identity")?;
+                if !(self.holds)(&identity) {
+                    gone += delete_row(&mut tx, &self.tenant(), &identity).await?;
+                }
+            }
             tx.commit().await?;
             Ok(gone)
         })
@@ -488,6 +520,7 @@ async fn ensure_in(
     identity: &str,
     daemon: &str,
     path: &str,
+    holds: &(dyn Fn(&str) -> bool + Send + Sync),
 ) -> Result<bool, sqlx::Error> {
     let created = sqlx::query(
         "INSERT INTO project_registry (tenant_id, identity, owner_user_id) \
@@ -522,6 +555,7 @@ async fn drop_in(
     identity: &str,
     daemon: &str,
     path: &str,
+    holds: &(dyn Fn(&str) -> bool + Send + Sync),
 ) -> Result<bool, sqlx::Error> {
     sqlx::query(
         "DELETE FROM project_placements \
@@ -533,17 +567,31 @@ async fn drop_in(
     .bind(path.to_owned())
     .execute(&mut **tx)
     .await?;
-    Ok(sqlx::query(&format!(
-        "DELETE FROM project_registry WHERE tenant_id = $1 AND identity = $2 AND identity IN \
-         (SELECT r.identity FROM project_registry r WHERE r.tenant_id = $1 \
-         AND {EMPTY} AND {UNPLACED})"
+    let empty = sqlx::query(&format!(
+        "SELECT 1 FROM project_registry r WHERE r.tenant_id = $1 AND r.identity = $2 \
+         AND {EMPTY} AND {UNPLACED}"
     ))
     .bind(tenant.to_owned())
     .bind(identity.to_owned())
-    .execute(&mut **tx)
+    .fetch_optional(&mut **tx)
     .await?
-    .rows_affected()
-        > 0)
+    .is_some();
+    if !empty || holds(identity) {
+        return Ok(false);
+    }
+    Ok(delete_row(tx, tenant, identity).await? > 0)
+}
+
+/// Delete row `identity` of `tenant`; how many went (0 or 1).
+async fn delete_row(tx: &mut WriteTx, tenant: &str, identity: &str) -> Result<u64, sqlx::Error> {
+    Ok(
+        sqlx::query("DELETE FROM project_registry WHERE tenant_id = $1 AND identity = $2")
+            .bind(tenant.to_owned())
+            .bind(identity.to_owned())
+            .execute(&mut **tx)
+            .await?
+            .rows_affected(),
+    )
 }
 
 fn allowlist_of(project: &str, kept: &str) -> Vec<String> {

@@ -458,3 +458,38 @@ fn the_tracker_is_stored_whole_with_the_jira_settings_and_unset_on_new_projects(
     );
     assert_eq!(row(only).tracker, Some(tracker("githubIssues")));
 }
+
+#[test]
+fn a_row_that_holds_a_credential_outside_the_database_is_neither_pruned_nor_dropped() {
+    use micold_core::orchestrator::TenantId;
+    use micold_daemon::orchestrator::db::projects::{Reconcile, RowChange, SqlProjectStore};
+    use micold_daemon::orchestrator::db::StoreHandle;
+
+    // #2341 (FR-015): a saved Jira token lives in a file, so the store asks before removing a row.
+    let held = "remote:github.com/acme-org/held";
+    let dir = tempfile::tempdir().unwrap();
+    let store = SqlProjectStore::new(
+        StoreHandle::open_sqlite(dir.path()).unwrap(),
+        TenantId::default(),
+    )
+    .holding(move |identity| identity == held);
+    let listed = |identity: &str| store.list().unwrap().iter().any(|r| r.identity == identity);
+    let unplaced = RowChange {
+        placements: Some(Vec::new()),
+        ..RowChange::default()
+    };
+    store.update(held, &unplaced).unwrap();
+    store.update(TOOL, &unplaced).unwrap();
+    assert_eq!(
+        store.prune_empty_unplaced().unwrap(),
+        1,
+        "only the empty one"
+    );
+    assert!(listed(held) && !listed(TOOL));
+
+    store.ensure(held, "d1", "/h").unwrap();
+    assert!(!store.drop_placement(held, "d1", "/h").unwrap(), "kept");
+    store.ensure(held, "d1", "/h").unwrap();
+    store.reconcile("d1", &[], Reconcile::Full).unwrap();
+    assert!(listed(held), "a full reconcile keeps it too");
+}

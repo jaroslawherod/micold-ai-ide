@@ -203,7 +203,10 @@ impl TokenService {
         let tenant = TenantId::default();
         let service = Self {
             rows: SqlTokenStore::new(Arc::clone(&db), tenant.clone()),
-            projects: SqlProjectStore::new(Arc::clone(&db), tenant.clone()),
+            projects: SqlProjectStore::new(Arc::clone(&db), tenant.clone()).holding({
+                let jira_tokens = super::jira_tokens::JiraTokenStore::new(data_dir);
+                move |identity| jira_tokens.saved(identity)
+            }),
             setups: SqlSetupStore::new(Arc::clone(&db), tenant.clone()),
             migrations: SqlMigrationStore::new(Arc::clone(&db), tenant.clone()),
             importing: std::sync::Mutex::new(()),

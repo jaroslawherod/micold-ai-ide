@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/2341_make-jira-and-github-issues-integration-a
 - **Started**: 2026-12-10
 - **Phase**: implement
-- **Next step**: M1 verify (scoped gate + review A), see Handover
+- **Next step**: M1 verify: scoped gate after review A r1 fixes, review B, full gate, PR
 
 ## Pull requests
 
@@ -62,6 +62,7 @@ table was updated to match (speckit-analyze I3, review F1).
 | Review tasks | 1 | design | 3b455a074f0b2626e8052dc1e821189388fa288c | 781fe80e1082d2338115f9d76eb4f4505405f1da:d9bd79480654a2f0909a860b0bfaecbecb8871ab | CHANGES: 2 MAJOR (fixed: NULL until M4 group, UI before migration; checklist ticked) |
 | Review tasks | 2 | design | c8d55bd17edcaefa6b979d2b5e98184da4bf9f91 | 2e786e3b183a97e96f5e37e573011d6611988a2b:3b455a074f0b2626e8052dc1e821189388fa288c | CLEAN (1 MINOR fixed) |
 | Review design | 1 | 2345 | a046849fa70b94fdfba18f8ff42669a2d19b79c8 | c447650eef2c536bcff75508bec56a38363b9ccc:a046849fa70b94fdfba18f8ff42669a2d19b79c8 | MINOR-ONLY: 2 MINOR (not fixed, see Declined) |
+| Review A M1 (code-review high) | 1 | origin/main...HEAD | 885ad3c84866eda26663682713fab0d4e267dc7d | b7d69f896301791d387bc2997db767cfbf8e74d4:885ad3c84866eda26663682713fab0d4e267dc7d | CHANGES: 5 MAJOR, 3 MINOR (F1-F4 fixed, F5 host fallback fixed, rest declined; F7, F8 fixed) |
 
 ## Declined review findings
 
@@ -69,33 +70,12 @@ table was updated to match (speckit-analyze I3, review F1).
 |---|---|---|---|
 | design | Review design r1 (PR 2345) | MINOR: SC-004 not named on any *Satisfies* line | MINOR, left so the verdict keeps its head; M1 unit adds SC-004 to M1's *Satisfies* (FR-014, which it measures, is already there); done in M1 |
 | design | Review design r1 (PR 2345) | MINOR: T062–T064 in no milestone | Documented convention: polish/docs tasks go to the close unit (Milestone notes) |
+| M1 | Review A r1 | MAJOR F5: refuse `githubIssues` with no repository override on a non-GitHub remote | Not in the spec or contract: `other_host` is "repository on another host than the remote" (contracts/client-api.md). A project without a GitHub repository is answered by the reads (M2), and M4's default tracker must not be refused by this check. The fallback to the identity's forge for an unsplittable URL was applied |
+| M1 | Review A r1 | MINOR F6: a non-Owner with a bad repository entry gets `invalid_input` before `forbidden` | The entry is read at parse time on purpose (research R7: a typed entry is not a malformed request); the contract sets no precedence, and the refusal names only the user's own input |
 
 ## Handover
 
-M1 unit, context over 100k after implement. **Done**: tasks T001–T012 all ticked, test-first, in
-commits 53b55045f (core types, check, `GithubRepo::parse_entry`), 8e818c06c (migration 0015,
-fixtures v0015, `JiraTokenStore` as `TokenService.jira_tokens`, DB read/write of `issue_tracker`,
-delete names "Jira API token"), 63a8ee90d (client messages, `ws_project_tracker.rs`, handlers),
-f61a9a5aa (protocol wrappers, mock, kind e2e `tokens::issue_tracker`, CI only). Red/green evidence
-in `tdd/cycle-log.md`. Not pushed; no PR yet.
-
-**Next step**: tasks/verify.md from step 1: scoped gate (detached) with review A (`code-review`
-high on `origin/main...HEAD`), then review B (conformance, sonnet), visual pass not needed (no
-visible change), full gate, PR (`feat(2341): ...`, `docs-not-needed`).
-
-**Open points for the reviews**:
-- Wire names follow the neighbours, not contracts/client-api.md: `set_project_jira_token {project,
-  token}` answering the existing `jira_token {saved}`, `dismiss_tracker_notice {project}` → `ok`,
-  `RegistryProject.tracker`/`jira_token_saved` snake_case (inner `ProjectTracker` camelCase). Fix
-  the contract text to match (prose) or the code.
-- `ws.rs` parses the repository entry before the Owner check: a non-Owner with a bad entry gets
-  `invalid_input`, not `forbidden` (FR-016 ordering; likely should be forbidden first).
-- A static mutex in `orchestrator/projects.rs` serialises save and dismiss (not the import lock).
-- `notice_dismissed` on save = stored OR client's.
-- `mise run test-core` showed 2 `process::tests` lib failures (process-group reaping) the worker
-  did not check against `origin/main`; check in the gate.
-- PostgreSQL migration path untested locally (no `MICOLD_TEST_POSTGRES_URL`); CI runs it.
-- Disk: 29 GB free.
+None.
 
 ## Open escalation
 

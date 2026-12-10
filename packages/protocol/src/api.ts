@@ -194,7 +194,7 @@ export interface OrchestratorApi {
   listProjectRegistry(): Promise<RegistryProjectEntry[]>;
   /** Changes one registry project, adding it when its identity is new; an absent field is kept, `token: null` clears the mapping. Refused `not_found` for an unknown token or identity, `forbidden` for a non-owner. */
   updateProject(project: string, patch: RegistryPatch): Promise<RegistryProjectEntry[]>;
-  /** Saves a project's Jira API token, or removes it with `null` or blank text; resolves with whether one is saved, never the value (#2341, FR-006). Refused `not_found` for an unknown project, `forbidden` for a non-owner. */
+  /** Saves a project's Jira API token, or removes it with `null` or blank text; resolves with whether one is saved, never the value (#2341, FR-006). Refused `refused` `unknown_project` for an unknown project, `forbidden` for a non-owner. */
   setProjectJiraToken(project: string, token: string | null): Promise<boolean>;
   /** Dismisses a project's one-time tracker notice so the migration never sets it again (#2341). */
   dismissTrackerNotice(project: string): Promise<void>;
@@ -310,6 +310,9 @@ export interface RegistryProjectEntry {
   placements: RegistryPlacement[];
 }
 
+/** How `deleteProject` names a project's saved Jira API token among the credentials it removes (#2341, FR-015); the orchestrator's `jira_tokens::CREDENTIAL_NAME`. */
+export const JIRA_TOKEN_CREDENTIAL = "Jira API token";
+
 /** A project's Jira settings in the registry (#2126 M8): its connection (never a token) and its issue-link base URL. */
 export interface ProjectJiraSettings {
   connection: { site: string; projectKey: string; email: string } | null;
@@ -329,8 +332,8 @@ export interface RegistryPatch {
   jira?: ProjectJiraSettings;
   /** Replaces the default prompt (#2277); null or empty clears it. A text that does not parse is refused `unknown_placeholder` or `unbalanced_brace`, one over `defaultPromptMax` `too_long`, and nothing is saved. */
   defaultPrompt?: string | null;
-  /** Replaces the issue tracker whole (#2341); null clears it. */
-  tracker?: ProjectTracker | null;
+  /** Replaces the issue tracker whole (#2341); a set tracker is changed, never cleared. */
+  tracker?: ProjectTracker;
 }
 
 export type GithubTokenRemoval = { kind: "removed"; tokens: GithubTokenEntry[] } | { kind: "confirm"; projects: string[] };
