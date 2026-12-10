@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: fix/2349_web-client-mcp-confirmation-follow-ups-late
 - **Started**: 2026-12-10
 - **Phase**: tasks
-- **Next step**: tasks unit (plan CLEAN after 2 rounds; plan, research, data-model, contracts, quickstart committed)
+- **Next step**: tasks unit: analyze, tasks review, checklists, design PR
 
 ## Pull requests
 
@@ -22,6 +22,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
+| M1 | T001–T015 | full | Late confirmation by follow-up call: `pending` with id, 10 min retained prompt, `confirmation_id` follow-up performs once after all re-checks | — | planned |
+| M2 | T016–T024 | full | Named confirmation outcomes with id and own message; retained prompts withdrawn on target/caller gone; audit; 034 contract | — | planned |
+| M3 | T025–T035 | full | Retained prompt in the client: `retained` on the wire (protocol 110), dialog wording and countdown | — | planned |
 
 ## Decisions
 
@@ -36,6 +39,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | D7 | plan | Restart-unique ids | seed next_id with wall-clock ms x 1000 (< 2^53), no persistence | agent-resolved | research.md R2 |
 | D8 | plan | Retained announcement | re-send ConfirmationRequested with `retained: true`, protocol 109 -> 110, client API PendingConfirmation.retained | agent-resolved | research.md R8 |
 | D9 | plan | Follow-up target/process binding | resolved target, pty/turn or loss compared at follow-up; mismatch -> conflict, allow spent (extends FR-017 to all tools) | agent-resolved | plan review round 1 F1/F2; data-model.md *Target and binding re-check* |
+| D10 | tasks | M1 has 15 tasks (> ~10): split US1? | Kept whole: scenarios 5-7 (re-checks, binding, loss) guard the allow itself; shipping the allow without them would let a late allow act on a restarted process or a changed worktree. Wire `retained` flag moved to M3 with the dialog (M1 re-announces with the existing message and a 10 min `expires_in_ms`) | agent-resolved | milestones.md rule 3; data-model.md *Target and binding re-check* |
 
 ## Review rounds
 
