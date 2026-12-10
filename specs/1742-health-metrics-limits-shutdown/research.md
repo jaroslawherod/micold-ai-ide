@@ -72,12 +72,14 @@ Each decision names what was chosen, why, and what was rejected.
     Every path toward a daemon goes through it, including the sync `Conversation::send`
     (`list.rs` ~204) and the terminal relay's `SessionInput`/`SessionResize` (`terminal.rs`
     ~248-268), so accounting is exact and no signature changes from sync to async.
-  - *Wait*: only a client connection's own reader waits. Before it takes the next frame from its
-    socket that is bound for daemon D (any request naming D, and `terminal_input` /
-    `terminal_resize` for a terminal open on D), the `/api/ws` connection loop in `ws.rs`, and the
-    local-socket client loop in `client.rs` (~295), await `hub.outbound_ready_at(D)`, the instant
-    the bucket's debt is paid. That stops reading the client's socket, so the client is slowed by
-    TCP back pressure.
+  - *Wait*: only a client connection's own reader waits. After the `/api/ws` connection loop in
+    `ws.rs` (`serve`, ~418) handles a frame, it records `pace_until = outbound_ready_at(D)` for
+    each daemon D the frame touched (a request naming D, or `terminal_input` / `terminal_resize`
+    for a terminal open on D), and gates its `socket.next()` `select!` arm on a `sleep_until`
+    of it. It never awaits inline, so the ticker and the auth-revalidation arms keep running. The
+    local-socket client loop in `client.rs` (~295) does the same. That stops reading the client's
+    socket, so the client is slowed by TCP back pressure. Terminal input is charged later, when
+    the relay sends it, so the gate can lag the reader by at most the frames in `CONTROL_QUEUE`.
   - Nothing waits in `Conversation::send`, in the terminal relay task, or under a lock. The relay's
     `select!` keeps draining `conversation.recv()`, so daemon output keeps flowing while input is
     paced, and its control queue (`CONTROL_QUEUE`, whose `Full` closes the terminal as `busy`,
