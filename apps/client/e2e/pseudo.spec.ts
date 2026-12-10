@@ -2,7 +2,7 @@
 // bracketed by the pseudo-locale), the text grows by about 40 percent, and no state indicator is
 // clipped by the growth.
 import { expect, test, type Page } from "@playwright/test";
-import { openSettings, pickLocale, signIn, startInLocale } from "./helpers";
+import { openSettings, pickFromComposerMenu, pickLocale, signIn, startInLocale } from "./helpers";
 
 /** The texts under `testId` that look like an untransformed English sentence. */
 function plainTextIn(page: Page, testId: string): Promise<string[]> {
@@ -45,8 +45,11 @@ test("the pseudo-locale transforms the new-session dialog, the terminal view and
   await page.getByTestId("new-session-fab").click();
   await expect(page.getByTestId("new-session-dialog")).toBeVisible();
   expect(await plainIn("new-session-dialog")).toEqual([]);
-  // The daemon's default kind is an agent (2174 FR-010): pick Terminal for the terminal view.
-  await page.getByTestId("new-session-dialog").getByRole("radio").first().click();
+  await page.getByTestId("new-session-next").click();
+  await expect(page.getByTestId("new-session-agent")).toBeVisible();
+  expect(await plainIn("new-session-dialog")).toEqual([]);
+  // The daemon's default kind is an agent (2174 FR-010): pick Terminal, the last segment, for the terminal view.
+  await page.getByTestId("new-session-dialog").getByRole("radio").last().click();
   await page.getByTestId("new-session-dialog").getByRole("button").last().click();
   await expect(page.getByTestId("terminal-view")).toBeVisible();
   await page.getByTestId("terminal-screen").click();
@@ -78,6 +81,7 @@ test("the pseudo-locale transforms the structured choice, the transcript and the
   await page.getByTestId("new-session-fab").click();
   const dialog = page.getByTestId("new-session-dialog");
   await expect(dialog).toBeVisible();
+  await page.getByTestId("new-session-next").click();
   await dialog.getByRole("radio", { name: "claude_code" }).click();
   // No checkbox: a structured-capable provider always starts structured (#2225).
   await expect(dialog.getByRole("checkbox")).toHaveCount(0);
@@ -94,6 +98,17 @@ test("the pseudo-locale transforms the structured choice, the transcript and the
   const card = page.getByRole("button", { name: /^Bash, / });
   await expect(card).toBeVisible();
   await expect(card).not.toHaveAccessibleName(/Running$/);
+  // 2296 M4 (T033): the subagent group line and the prompt's attention word come from the catalog.
+  await page.getByTestId("composer-input").fill("subagent permission");
+  await page.getByTestId("composer-send").click();
+  await expect(page.getByTestId("spawn-group-line")).toBeVisible();
+  await expect(page.getByTestId("permission-attention").last()).toBeVisible();
+  // Plain text left is the mock's own data (the subagent's description), never a catalog string.
+  expect(await plainTextIn(page, "spawn-group")).toEqual([]);
+  await expect(page.getByTestId("permission-attention").last()).not.toHaveText("Needs your answer");
+  // The group line keeps to one line however long the translation.
+  const line = (await page.getByTestId("spawn-group-line").boundingBox())!;
+  expect(line.height).toBeLessThan(30);
 });
 
 // #2061 T071: the add-project, forget-project and new-worktree dialogs show no untransformed string.
@@ -197,6 +212,8 @@ test("the pseudo-locale transforms the composer, the terminal frame and the Chan
   await signIn(page);
   // The mock's first session of a location is an agent session, the second a terminal (fixture.ts).
   await page.getByTestId("session-row").first().click();
+  await pickFromComposerMenu(page, "effort");
+  await page.getByTestId("composer-input").focus();
   await expect(page.getByTestId("composer-hint")).toBeVisible();
   await expect(page.getByTestId("composer-hint")).not.toHaveText(/^Enter to send/);
   await expect(page.getByTestId("effort-chip")).not.toContainText("Effort");

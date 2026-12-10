@@ -64,8 +64,8 @@ test("US2: add a repository, create a worktree, start a session in it, forget th
   await page.getByTestId("new-worktree-dialog").getByRole("button", { name: "Create" }).click();
   const session = page.getByTestId("new-session-dialog");
   await expect(session).toBeVisible({ timeout: 120_000 });
-  await expect(session.getByRole("radio", { name: `${name} / e2e-wt` })).toBeVisible({ timeout: 30_000 });
-  await expect(session.getByRole("radio", { name: `${name} / e2e-wt` })).toContainText("◉"); // the checked glyph (Choice)
+  // It opens on the Details step of the new worktree (2310 FR-003), whose header names it.
+  await expect(session.getByText(`${name} / e2e-wt`)).toBeVisible({ timeout: 30_000 });
   await session.getByRole("radio", { name: "Terminal" }).click();
   await session.getByRole("button", { name: "Start" }).click();
   await expect(page.getByTestId("terminal-view")).toBeVisible({ timeout: 10_000 });

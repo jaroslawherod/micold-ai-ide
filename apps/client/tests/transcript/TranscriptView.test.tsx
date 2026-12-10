@@ -7,6 +7,7 @@ import { createMockApi } from "@micold/protocol/mock";
 import { TranscriptView } from "../../src/features/transcript/TranscriptView";
 import { localeStore } from "../../src/i18n/localeStore";
 import { enterSends } from "../../src/platform/composerKeys";
+import { revealChips } from "../support/composerMenu";
 import { renderWithApi } from "../support/renderWithApi";
 
 // Components run as native, where Enter is a new line; the web rule is the default under test.
@@ -385,6 +386,7 @@ describe("TranscriptView", () => {
     await view;
     await act(async () => {});
     await send({ type: "opened", entries: [] });
+    await revealChips();
     // The effort chip opens the levels (2174 FR-028).
     const pick = async (level: string) => {
       await act(async () => fireEvent.press(screen.getByTestId("effort-chip")));
@@ -395,6 +397,38 @@ describe("TranscriptView", () => {
     await pick("Default");
     expect(efforts).toEqual(["max", null]);
     expect(screen.getByRole("button", { name: "Effort: High" })).toBeTruthy();
+  });
+
+  // #2296 FR-007 (T029-T031): a subagent run is a group line (type, entries, state); a prompt inside
+  // it shows while folded, attention-styled, with the same actions.
+  it("shows a subagent as a group line and its prompt while folded, attention-styled", async () => {
+    const mock = createMockApi();
+    const s = (await mock.api.orchestrator.getSnapshot()).sessions.find((x) => x.kind === "structured")!;
+    const { view } = renderWithApi(<TranscriptView daemon={ref.daemon} project={ref.project} sessionId={s.id} />, mock);
+    await view;
+    await act(async () => {});
+    await act(async () => fireEvent.changeText(screen.getByLabelText("Prompt"), "subagent permission"));
+    await act(async () => fireEvent.press(screen.getByRole("button", { name: "Send" })));
+    await settle();
+    expect(screen.getByTestId("spawn-group-line").props.children).toBe("Explore subagent · 2 entries · running");
+    expect(screen.queryByText("Running the tests.")).toBeNull();
+    expect(screen.getByTestId("permission-attention").props.children).toBe("Needs your answer");
+    expect(screen.getByRole("button", { name: "Allow" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Always allow" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Deny" })).toBeTruthy();
+    await act(async () => fireEvent.press(screen.getByRole("button", { name: "Show the run (2 entries)" })));
+    expect(screen.getByText("Running the tests.")).toBeTruthy();
+  });
+
+  it("names a failed and an untyped run on the group line", async () => {
+    const { mock, send } = scripted();
+    await show(mock);
+    const call = (seq: number, id: string, text: string, parent?: string) => ({ ...e(seq, "tool_call", text), tool_use_id: id, ...(parent ? { parent_tool_use_id: parent } : {}) });
+    await send({
+      type: "opened",
+      entries: [call(1, "a", "Task {}"), { ...e(2, "text", "inside"), parent_tool_use_id: "a" }, { ...e(3, "tool_result", "boom"), tool_use_id: "a", is_error: true }],
+    });
+    expect(screen.getByTestId("spawn-group-line").props.children).toBe("Agent subagent · 1 entry · failed");
   });
 
   it("asks for permission and continues once allowed (the mock API end to end)", async () => {
@@ -419,6 +453,7 @@ describe("TranscriptView", () => {
     await send({ type: "opened", entries: [], prompts: [toolPrompt(7, "toolu_x")] });
     expect(screen.getByRole("button", { name: "Zezwól" })).toBeTruthy();
     expect(screen.getByText("Bash prosi o pozwolenie")).toBeTruthy();
+    await revealChips();
     expect(screen.getByRole("button", { name: "Wysiłek: Domyślny" })).toBeTruthy();
   });
 });

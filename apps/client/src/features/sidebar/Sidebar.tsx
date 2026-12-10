@@ -15,6 +15,7 @@ import type { MessageId } from "../../i18n/catalog";
 import { useNow } from "../../platform/useNow";
 import { statusLabel } from "./daemonStatus";
 import { NewSessionDialog, type FirstPromptSource } from "../session/NewSessionDialog";
+import { isUsable } from "../session/worktreeChoices";
 import { AddProjectDialog } from "../projects/AddProjectDialog";
 import { ForgetProjectDialog } from "../projects/ForgetProjectDialog";
 import { NewWorktreeDialog } from "../projects/NewWorktreeDialog";
@@ -332,6 +333,7 @@ export function Sidebar({
             row={locationModel(row)}
             stale={stale}
             review={readingOf(reviews.get(row.project.id))?.rows.get(row.location.id)}
+            onNewSession={live && isUsable(row.location) ? () => setDialog({ kind: "session", location: row.location.id }) : undefined}
             onOpenChanges={onOpenChanges}
             onOpenSetup={live && group && !row.project.clone ? () => openSetup(row.project.id) : undefined}
           />
@@ -403,7 +405,7 @@ export function Sidebar({
           )
         : null}
       {dialog?.kind === "session" ? (
-        <NewSessionDialog visible locationId={dialog.location} preferredLocationId={selectedLocation} openSession={open} firstPrompt={dialog.firstPrompt} onDismiss={close} onCreated={created} />
+        <NewSessionDialog visible locationId={dialog.location} preferredLocationId={selectedLocation} openSession={open} firstPrompt={dialog.firstPrompt} onNewWorktree={(project) => setDialog({ kind: "new-worktree", project })} onDismiss={close} onCreated={created} />
       ) : null}
       {dialog?.kind === "add-project" ? <AddProjectDialog onDismiss={close} onAdded={close} /> : null}
       {dialog?.kind === "forget-project" ? <ForgetProjectDialog project={dialog.project} onDismiss={close} onForgotten={close} /> : null}

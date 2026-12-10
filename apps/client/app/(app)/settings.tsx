@@ -9,7 +9,7 @@ import type { SessionId } from "@micold/protocol";
 import { ShortcutSheet } from "../../src/components/ShortcutSheet";
 import { QuickSwitcher } from "../../src/features/navigation/QuickSwitcher";
 import { useShortcuts } from "../../src/features/navigation/shortcuts";
-import { NewSessionDialog } from "../../src/features/session/NewSessionDialog";
+import { NewSessionHost } from "../../src/features/session/NewSessionHost";
 import { SettingsPage, sectionOf, type SettingsSectionId } from "../../src/features/settings/SettingsPage";
 import { SnapshotProvider, useSnapshot } from "../../src/features/sidebar/SnapshotProvider";
 import { usePickedWorktree } from "../../src/features/sidebar/sidebarState";
@@ -46,7 +46,7 @@ function SettingsRoute() {
       <SettingsPage section={section} onSection={onSection} onBack={onBack} />
       <ShortcutSheet visible={sheet} onDismiss={() => setSheet(false)} />
       <QuickSwitcher visible={switcher} onDismiss={() => setSwitcher(false)} onOpen={openSession} />
-      {newSession ? <NewSessionDialog visible preferredLocationId={picked} onDismiss={() => setNewSession(false)} onCreated={openSession} /> : null}
+      {newSession ? <NewSessionHost preferredLocationId={picked} onDismiss={() => setNewSession(false)} onCreated={openSession} /> : null}
     </>
   );
 }

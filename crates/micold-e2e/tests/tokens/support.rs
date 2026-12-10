@@ -86,13 +86,15 @@ impl Api {
             let lines: Vec<&str> = text.lines().collect();
             lines[lines.len().saturating_sub(40)..].join("\n")
         };
-        let daemon = (0..DAEMONS.len())
-            .map(|i| {
+        let daemon = DAEMONS
+            .iter()
+            .map(|d| {
+                let container = container_of(d);
                 let log = self
                     .cluster
-                    .logs(&format!("daemon-{i}"), false)
+                    .logs(&container, false)
                     .map_or_else(|e| format!("unavailable: {e}"), tail);
-                format!("--- daemon-{i} log (tail) ---\n{log}")
+                format!("--- {container} log (tail) ---\n{log}")
             })
             .collect::<Vec<_>>()
             .join("\n");
@@ -200,10 +202,11 @@ impl Api {
             .cluster
             .orchestrator_pod()
             .expect("the orchestrator pod");
+        let container = container_of(DAEMONS[index]);
         let out = self
             .cluster
-            .exec(&pod, &format!("daemon-{index}"), command)
-            .unwrap_or_else(|e| panic!("exec {command:?} in daemon-{index}: {e}"));
+            .exec(&pod, &container, command)
+            .unwrap_or_else(|e| panic!("exec {command:?} in {container}: {e}"));
         String::from_utf8_lossy(&out.stdout).into_owned()
     }
 
@@ -236,6 +239,23 @@ pub const IDENTITY: &str = "remote:github.com/octo/repo";
 pub fn ok(reply: Value, what: &str) -> Value {
     assert_ne!(reply["type"], "error", "{what} was refused: {reply}");
     reply
+}
+
+/// Removes the tokens declared for `owner` that an earlier test left: two of them would make the
+/// project's token ambiguous (`github_token_ambiguous`).
+pub fn forget_tokens_of(api: &Api, ws: &mut Ws, owner: &str) {
+    let list = ws
+        .ask(json!({"type":"list_github_tokens"}))
+        .expect("list_github_tokens");
+    for token in list["tokens"].as_array().expect("tokens") {
+        if token["owner"] == owner {
+            api.check(
+                ws.ask(json!({"type":"remove_github_token","token":token["id"],"confirm":true}))
+                    .expect("remove_github_token"),
+                "remove_github_token",
+            );
+        }
+    }
 }
 
 pub fn token_id(list: &Value, name: &str) -> String {
@@ -305,6 +325,82 @@ pub fn cloned_project(api: &Api, ws: &mut Ws, daemon: &str, url: &str) -> String
         row["clone"].is_null().then_some(())
     });
     project
+}
+
+/// The sidecar container that runs daemon `daemon`: `DAEMONS[i]` runs in `daemon-<i>`.
+pub fn container_of(daemon: &str) -> String {
+    let index = DAEMONS
+        .iter()
+        .position(|d| *d == daemon)
+        .unwrap_or_else(|| panic!("{daemon} is not one of {DAEMONS:?}"));
+    format!("daemon-{index}")
+}
+
+/// `container`'s status in the orchestrator pod, by `kubectl` JSONPath field (`restartCount`).
+fn container_status(api: &Api, container: &str, field: &str) -> Result<String, String> {
+    api.cluster
+        .pod_value(&format!(
+            "{{.status.containerStatuses[?(@.name==\"{container}\")].{field}}}"
+        ))
+        .map_err(|e| e.to_string())
+}
+
+/// How often kubelet has restarted `container`.
+fn restart_count(api: &Api, container: &str) -> Option<u64> {
+    container_status(api, container, "restartCount")
+        .ok()?
+        .trim()
+        .parse()
+        .ok()
+}
+
+/// How long to wait for kubelet to restart a killed container. Each `kill -TERM` counts as a
+/// failed container, so kubelet's restart backoff doubles (10s, 20s, ... `CrashLoopBackOff`) up to
+/// its 5-minute cap and resets only after 10 minutes of running: by the 6th restart in the suite
+/// the backoff alone is 160s. 330s covers the cap plus the container start.
+const RESTART_WITHIN: Duration = Duration::from_secs(330);
+
+/// Stops `daemon`'s process and waits until the new one answers through the orchestrator.
+/// The proof of the restart is the container's `restartCount` passing its value from before the
+/// kill, not the orchestrator listing the daemon offline: kubelet may restart the container
+/// between two of the orchestrator's polls, so the drop is never listed. Nor is an `online` row
+/// proof of the new process: it may be the orchestrator's row from before the kill, and
+/// `list_daemons` carries no boot or link id. So the wait ends on a `list_providers` answer, which
+/// the orchestrator asks the daemon for over its link: once the old process is gone, only the new
+/// one can give it. Rows listed right after can still be the orchestrator's snapshot from before
+/// the kill (`reachable: false`).
+pub fn restart_daemon(api: &Api, daemon: &str) {
+    let container = container_of(daemon);
+    let before = restart_count(api, &container)
+        .unwrap_or_else(|| panic!("the restart count of container {container}"));
+    let _ = api.cluster.exec(
+        &api.cluster
+            .orchestrator_pod()
+            .expect("the orchestrator pod"),
+        &container,
+        &["sh", "-c", "kill -TERM 1"],
+    );
+    api.until_explained(
+        &format!("container {container} to restart (restartCount past {before})"),
+        RESTART_WITHIN,
+        || {
+            let status = container_status(api, &container, "state")
+                .unwrap_or_else(|e| format!("unavailable: {e}"));
+            format!("--- {container} state ---\n{status}")
+        },
+        || restart_count(api, &container).filter(|n| *n > before),
+    );
+    api.until(
+        &format!("the restarted {daemon} to answer list_providers"),
+        Duration::from_secs(180),
+        || {
+            let reply = api
+                .connect()
+                .ask(json!({"type":"list_providers","daemon":daemon}))
+                .ok()?;
+            (reply["type"] != "error").then_some(())
+        },
+    );
 }
 
 /// Waits for the orchestrator pod to be Ready; when it is not, panics with what says why: the

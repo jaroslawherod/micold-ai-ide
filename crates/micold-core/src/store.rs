@@ -265,7 +265,7 @@ struct StoredProject {
 /// `mode` is a second, independent feature 010 addition (FR-011;
 /// contracts/persistence-schema.md).
 #[derive(Debug, Serialize, Deserialize)]
-struct StoredSession {
+pub struct StoredSession {
     id: uuid::Uuid,
     #[serde(default)]
     worktree_dir: Option<String>,
@@ -463,8 +463,8 @@ impl StoredSession {
     }
 
     /// Build the persisted form of a live [`Session`] (shared by the catalog's legacy migration
-    /// path and the per-project state file).
-    fn from_session(session: &Session) -> Self {
+    /// path, the per-project state file and the daemon's per-session record file, #2309 FR-007).
+    pub fn from_session(session: &Session) -> Self {
         Self {
             id: session.id.0,
             worktree_dir: Self::location_to_stored(&session.location),
@@ -496,7 +496,7 @@ impl StoredSession {
 
     /// Restore a live [`Session`] from its persisted form (shared by the catalog's legacy
     /// migration path and the per-project state file).
-    fn into_session(self) -> Session {
+    pub fn into_session(self) -> Session {
         let label = match (self.title, self.label) {
             (Some(t), _) => SessionLabel::Named(t),
             (None, Some(l)) if !l.is_empty() => SessionLabel::Derived(l),
@@ -2398,5 +2398,51 @@ mod worktree_parent_tests {
         std::fs::write(&path, catalog).unwrap();
         let ws = JsonFileStore::at(path).load().workspace;
         assert!(ws.worktree_ids.is_empty() && ws.worktree_parents.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod session_record_tests {
+    //! #2309 (FR-007, research D4): the public conversion pair keeps every field a record needs.
+
+    use super::*;
+    use crate::structured::effort::EffortChoice;
+
+    #[test]
+    fn the_public_conversion_pair_round_trips_every_record_field() {
+        let id = uuid::Uuid::from_u128(0x2309);
+        let mut session = Session::restored_of_kind(
+            SessionId::from_uuid(id),
+            SessionLocation::Worktree("wt-a".into()),
+            SessionLabel::Named("a title".into()),
+            TerminalMode::AiCli,
+            AiCli::ClaudeCode,
+            SessionKind::Structured,
+        );
+        session.permission_mode = PermissionMode::Plan;
+        session.auto_unavailable = true;
+        session.model =
+            ModelChoice::Named(crate::structured::model::ModelName::parse("opus").unwrap());
+        session.effort =
+            EffortChoice::Level(crate::structured::effort::EffortLevel::parse("high").unwrap());
+        session.main = true;
+        session.unread = true;
+        session.conversation = Some(uuid::Uuid::from_u128(0x77));
+
+        let json = serde_json::to_string(&StoredSession::from_session(&session)).unwrap();
+        let back = serde_json::from_str::<StoredSession>(&json)
+            .unwrap()
+            .into_session();
+
+        assert_eq!(back.id, session.id);
+        assert_eq!(back.location, session.location);
+        assert_eq!(back.label, session.label);
+        assert_eq!(back.provider, session.provider);
+        assert_eq!(back.kind, session.kind);
+        assert_eq!(back.permission_mode, PermissionMode::Plan);
+        assert!(back.auto_unavailable && back.main && back.unread);
+        assert_eq!(back.model, session.model);
+        assert_eq!(back.effort, session.effort);
+        assert_eq!(back.conversation, session.conversation);
     }
 }

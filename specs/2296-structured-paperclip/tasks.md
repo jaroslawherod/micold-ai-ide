@@ -34,20 +34,20 @@ All paths are under `apps/client/` unless they start with `docs/`. Tests come fi
 
 ## Phase 3: M3 Composer (US4)
 
-- [ ] T023 [P] [US4] jest `src/components/SplitSendButton.test.tsx`: arrow always, chevron and menu only when `options.length > 1`, busy and disabled states (FR-005, FR-010)
-- [ ] T024 [US4] e2e `e2e/composer.spec.ts` and `e2e/composer-enter.spec.ts` kept as the "+" menu regression check (Enter, Alt+Enter, command list, pictures, drop, large editor, refusals, failures all unchanged); add: "+" menu holds attach, slash commands, mode, effort, expand; no send chevron today
-- [ ] T025 [P] [US4] `src/components/SplitSendButton.tsx`
-- [ ] T026 [US4] `src/features/transcript/Composer.tsx`: "+" menu via `OverflowMenu`, pill input with in-pill `IconAction`s, split send; mode and effort move into the menu; keep `composer-scroll`, `effort-chip` testIDs (FR-011)
-- [ ] T027 [P] [US4] catalog keys `composer.menu`, `composer.send`, `composer.sendOptions` in `en.json`, `pl.json`
-- [ ] T028 [US4] `e2e/pseudo.spec.ts`, `e2e/rtl.spec.ts`, `e2e/phone.spec.ts`: composer fits, mirrors and does not overflow at phone width with a long Polish string; refresh `e2e/screenshots.spec.ts`; `docs/user-guide/web-client.md`: composer
+- [x] T023 [P] [US4] jest `src/components/SplitSendButton.test.tsx`: arrow always, chevron and menu only when `options.length > 1`, busy and disabled states (FR-005, FR-010)
+- [x] T024 [US4] e2e `e2e/composer.spec.ts` and `e2e/composer-enter.spec.ts` kept as the "+" menu regression check (Enter, Alt+Enter, command list, pictures, drop, large editor, refusals, failures all unchanged); add: "+" menu holds attach, slash commands, mode, effort, expand; no send chevron today
+- [x] T025 [P] [US4] `src/components/SplitSendButton.tsx`
+- [x] T026 [US4] `src/features/transcript/Composer.tsx`: "+" menu via `OverflowMenu`, pill input with in-pill `IconAction`s, split send; mode and effort move into the menu; keep `composer-scroll`, `effort-chip` testIDs (FR-011)
+- [x] T027 [P] [US4] catalog keys `composer.menu`, `composer.send`, `composer.sendOptions` in `en.json`, `pl.json`
+- [x] T028 [US4] `e2e/pseudo.spec.ts`, `e2e/rtl.spec.ts`, `e2e/phone.spec.ts`: composer fits, mirrors and does not overflow at phone width with a long Polish string; refresh `e2e/screenshots.spec.ts`; `docs/user-guide/web-client.md`: composer
 
 ## Phase 4: M4 Subagents, prompts, docs (US5)
 
-- [ ] T029 [US5] e2e `e2e/background-subagent.spec.ts`: group line shows type, entry count and state, folds open; permission prompt visible while folded, attention-styled, same buttons (FR-007)
-- [ ] T030 [P] [US5] restyle `SpawnGroup` in `src/features/transcript/TranscriptView.tsx` (`spawnTree.ts` unchanged)
-- [ ] T031 [P] [US5] `src/features/transcript/PermissionCard.tsx`: attention style, same actions and testIDs
-- [ ] T032 [P] [US5] catalog keys for the group line and prompt labels in `en.json`, `pl.json`
-- [ ] T033 [US5] `e2e/pseudo.spec.ts` and `e2e/rtl.spec.ts`: new group-line and prompt strings fit, truncate cleanly and mirror; axe check on group line and permission card (SC-004); refresh `e2e/screenshots.spec.ts`; `docs/user-guide/web-client.md`: subagent lines and permission cards
+- [x] T029 [US5] e2e `e2e/background-subagent.spec.ts`: group line shows type, entry count and state, folds open; permission prompt visible while folded, attention-styled, same buttons (FR-007)
+- [x] T030 [P] [US5] restyle `SpawnGroup` in `src/features/transcript/TranscriptView.tsx` (`spawnTree.ts` unchanged)
+- [x] T031 [P] [US5] `src/features/transcript/PermissionCard.tsx`: attention style, same actions and testIDs
+- [x] T032 [P] [US5] catalog keys for the group line and prompt labels in `en.json`, `pl.json`
+- [x] T033 [US5] `e2e/pseudo.spec.ts` and `e2e/rtl.spec.ts`: new group-line and prompt strings fit, truncate cleanly and mirror; axe check on group line and permission card (SC-004); refresh `e2e/screenshots.spec.ts`; `docs/user-guide/web-client.md`: subagent lines and permission cards
 
 ## Dependencies and order
 
@@ -96,3 +96,18 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 - **Verify**: `pnpm --filter ./apps/client test -- transcript components`; `npx playwright test --project=chromium --project=firefox --project=webkit background-subagent pseudo rtl screenshots`; quickstart C (held permission prompt)
 - **Depends on**: M1
 - **Tier**: light
+
+## Phase 5: TDD remediation
+
+**Verdict FAIL (`tdd/verification.md`, audited at `c9cffc92f`): the feature is not done until T034 to T037 are cleared.** Tests below go in the existing files under `apps/client/tests/`; run with `apps/client/node_modules/.bin/jest --config apps/client/jest.config.js <path>` from the repo root (or `pnpm --filter ./apps/client test` where the script passes arguments).
+
+- [x] T034 [US5] Finding 2 (HIGH): in `tests/transcript/TranscriptView.test.tsx:431` replace `/(failed|finished)$/` with the exact line `"subagent · 1 entry · failed"` and add an untyped-run assertion; prove it by changing `src/features/transcript/TranscriptView.tsx:176` `"spawn.state.failed"` to `"spawn.state.finished"` and seeing the test fail, then restore.
+- [x] T035 [US5] Finding 3 (HIGH): in `tests/components/noColourLiterals.test.ts:26` replace the `existsSync` early return with `expect(fs.existsSync(full)).toBe(true)`, and add `features/transcript/Composer.tsx` and `features/transcript/PermissionCard.tsx` to `FILES` (fix `Composer.tsx:329` `borderRadius: 999` to `shape.full` first if the scan flags it); `jest tests/components/noColourLiterals.test.ts` green.
+- [ ] T036 (deferred to a follow-up issue at close, see autopilot.md) Finding 4 (HIGH): add `tests/transcript/TranscriptHeader.test.tsx` (pill, figures, Raw events switch name, `onShowRaw` call) as T015 states, or amend T015 to name `attachments.test.tsx` and `rawEvents.test.tsx`; add header coverage to `e2e/pseudo.spec.ts` and `e2e/rtl.spec.ts` (T022) and a composer case to `e2e/rtl.spec.ts` (T028), or untick T022 and T028 and record the gap in `autopilot.md`.
+- [ ] T037 (deferred to a follow-up issue at close, see autopilot.md) Finding 1 (HIGH): create `tdd/test-list.md` and `tdd/cycle-log.md` for the milestones shipped so far, marking each behavior as retroactive characterization so ordering is not claimed; for later work on this feature run `/speckit-tdd-run` so reds are recorded. Run `/speckit-tdd-setup` for the TypeScript client (Finding 13).
+- [x] T038 [US3] Finding 5 (MED): in `tests/components/StatusPill.test.tsx` assert the icon renders for each status (query the `AppIcon` by its name or testID); prove by deleting the `<AppIcon>` at `src/components/StatusPill.tsx:19` and seeing it fail.
+- [ ] T039 (deferred to a follow-up issue at close, see autopilot.md) [US5] Finding 6 (MED): add a jest assertion for the attention edge (start border width 4 against 1 once answered) in `tests/transcript/TranscriptView.test.tsx`; run `npx playwright test --project=chromium --project=firefox --project=webkit background-subagent rtl` and record the result.
+- [ ] T040 (deferred to a follow-up issue at close, see autopilot.md) Finding 7 (MED): add high-contrast and dark axe runs over tool cards, header, pill and composer in `e2e/rtl.spec.ts` or a new `e2e/a11y-transcript.spec.ts`, and make `e2e/screenshots.spec.ts` compare (`toHaveScreenshot`) or document that the images are for review only.
+- [ ] T041 (deferred to a follow-up issue at close, see autopilot.md) [US4] Finding 8 (MED): in `tests/transcript/composerLayout.test.tsx` assert the order "+", input, in-pill icons, send inside `composer-bar`, and the named in-pill buttons; `jest tests/transcript/composerLayout.test.tsx`.
+- [ ] T042 (deferred to a follow-up issue at close, see autopilot.md) Finding 9 (MED): in `tests/transcript/largeTranscript.test.tsx` add a test that the window still draws the newest 200 underlying entries when cards merge calls and results.
+- [ ] T043 (deferred to a follow-up issue at close, see autopilot.md) Findings 10 to 12 (LOW): pin summary key priority in `tests/transcript/toolCards.test.ts`; tighten the seed filter at `packages/protocol/tests/mock.test.ts:202`; anchor the id regex at `e2e/terminal.spec.ts:166` to the mock's id format constant.

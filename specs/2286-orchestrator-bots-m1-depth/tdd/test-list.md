@@ -1,0 +1,129 @@
+---
+feature: 2286-orchestrator-bots-m1-depth
+loop: outside-in
+profile: .specify/memory/tdd-profile.md
+spec_criteria: 17
+planned_at: faeb64a88
+updated_at: faeb64a88
+suite_baseline: unknown # not run in the tasks unit (specs-only); the first milestone records it in cycle-log.md
+---
+
+# Test List: Depth limit and roles on the worktree parent chain (orchestrator bots M1)
+
+Traces: `US<n>-<s>` is acceptance scenario `<s>` of User Story `<n>` in `spec.md`; `FR-*`, `SC-*`
+as in `spec.md`; `EC-<word>` an edge case of `spec.md` § Edge Cases (`EC-removed`, `EC-legacy`,
+`EC-livedefault`, `EC-unknown`, `EC-max1`, `EC-partial`, `EC-inflight`).
+
+## Outer loop: acceptance behaviors
+
+The real entry point is the daemon's MCP endpoint, driven in process
+(`crates/micold-daemon/tests/mcp/mcp_depth_limit.rs`, `config_reload.rs`) and, for A2 and A6, also
+through the real stack (`crates/micold-e2e/tests/tokens/mcp_depth.rs`). The profile's acceptance
+runner is the sandbox suite, which this feature does not touch; the in-process daemon tests are the
+highest level that exercises these tools without a cluster, the e2e test the real stack.
+
+| id  | behavior | traces | kind | state | test |
+| --- | --- | --- | --- | --- | --- |
+| A1  | Max 3: a session in a depth-2 worktree creates a worktree, which exists and is depth 3 | US1-1, FR-004 | example | PENDING | |
+| A2  | Max 3: a create from a depth-3 worktree is `depth_limit` naming depth 4, max 3 and `session.max_depth`, telling the caller to hand the work up; no worktree, branch, directory or parent link exists afterwards | US1-2, FR-004, FR-006, SC-001, SC-002, EC-partial | example | PENDING | |
+| A3  | Max 3: `default` naming `parent` at depth 3 is refused the same way (depth counts from the named parent) | US1-3, FR-004 | example | PENDING | |
+| A4  | A session in `default` creates a worktree at depth 1 under max 1 | US1-4, FR-009, EC-max1 | example | PENDING | |
+| A5  | Max lowered to 2 with C at depth 3: `create_session` in C is `depth_limit` (session form); `start_session` of C's existing session succeeds | US1-5, FR-005 | example | PENDING | |
+| A6  | `neighbourhood` from `default`: own entry depth 0, role `bot`, `parent` null, `max_depth` 3 | US2-1, FR-008, SC-003 | example | PENDING | |
+| A7  | `neighbourhood` from A and B (max 3): depth 1 and 2, role `lead` | US2-2, FR-008 | example | PENDING | |
+| A8  | `neighbourhood` from C (max 3): depth 3, role `worker` | US2-3, FR-007, FR-008 | example | PENDING | |
+| A9  | Every parent, sibling and child entry of `neighbourhood` carries its own depth and role; a removed parent carries caller depth − 1 and its role | US2-4, FR-008, EC-removed | example | PENDING | |
+| A10 | `neighbourhood` from an unparented worktree reports depth 1 | US2-5, FR-002 | example | PENDING | |
+| A11 | The orchestrator-bot skill text makes `depth=` optional (absent = daemon max, above max lowered with a note to the user) and tells a child at the bot's limit to act as a worker | US2-6, FR-010a | example | PENDING | skill text review (no runnable test: the skill is prose) |
+| A12 | No `max_depth` in `daemon.toml`: the daemon's maximum is 3 | US3-1, FR-001 | example | PENDING | |
+| A13 | `max_depth` 1 and 4 load and become the maximum | US3-2, FR-001 | example | PENDING | |
+| A14 | `max_depth` 0, 5, `"3"`, 2.5 stop start-up with V20 naming `session.max_depth` and 1 to 4 | US3-3, FR-001, SC-004 | example | PENDING | |
+| A15 | After the max is lowered below existing worktrees' depth, they and their sessions stay listed and untouched | US3-4 | example | PENDING | |
+| A16 | Live edit 3 → 2: within 5 s a create at depth 3 is `depth_limit` and `neighbourhood` reports `max_depth` 2 and C `worker` | US3-5, FR-001, SC-004 | example | PENDING | |
+| A17 | Live edit 2 → 5: ignored, max stays 2, `last_error` carries V20 | US3-6, FR-001, SC-004 | example | PENDING | |
+
+## Inner loop: unit behaviors
+
+### `crates/micold-core/src/depth.rs`
+
+| id  | behavior | traces | kind | state | test |
+| --- | --- | --- | --- | --- | --- |
+| U1  | `MaxDepth::try_from` accepts 1 and 4 (both ends of the range) | FR-001 | example | PENDING | |
+| U2  | `MaxDepth::try_from` refuses 0 and 5 (just outside both ends) and -1, the error naming `session.max_depth` and 1 to 4 | FR-001 | example | PENDING | |
+| U3  | `MaxDepth::default()` is 3 and `HARD_MAX` is 4 | FR-001 | example | PENDING | |
+| U4  | `Role::of(0, max)` is `Bot` for every max 1..=4 | FR-007 | example | PENDING | |
+| U5  | `Role::of(max - 1, max)` is `Lead` and `Role::of(max, max)` is `Worker` (both sides of the boundary) | FR-007 | example | PENDING | |
+| U6  | `Role::of(1, 1)` is `Worker` (max 1) | FR-007, EC-max1 | example | PENDING | |
+| U7  | `Role` serialises to `"bot"`, `"lead"`, `"worker"` | FR-008 | example | PENDING | |
+| U8  | `DepthRefusal::message()` gives the exact literal-worktree, derived (`a new worktree`) and session forms of `contracts/mcp-depth.md` | FR-006 | example | PENDING | |
+
+### `crates/micold-core/src/mcp/errors.rs`
+
+| id  | behavior | traces | kind | state | test |
+| --- | --- | --- | --- | --- | --- |
+| U9  | `ErrorCategory::DepthLimit` has wire text `depth_limit`; `ALL` has 7 distinct categories | FR-006 | example | PENDING | |
+
+### `crates/micold-core/src/worktree.rs`, `crates/micold-core/src/store.rs`
+
+| id  | behavior | traces | kind | state | test |
+| --- | --- | --- | --- | --- | --- |
+| U10 | A `ParentLink` without `depth` serialises with no `depth` key; an older JSON link without it reads as `None` | FR-003 | example | PENDING | |
+| U11 | A link's stored `depth` survives a store round trip and a project relocation | FR-003 | example | PENDING | |
+
+### `crates/micold-core/src/worktree_parent.rs`
+
+| id  | behavior | traces | kind | state | test |
+| --- | --- | --- | --- | --- | --- |
+| U12 | `depth_of`: root 0, unlinked worktree 1 (a live dir named `default` too), chain `default` → A → B → C gives 1, 2, 3 | FR-002, EC-livedefault | example | PENDING | |
+| U13 | A stored `depth` wins over derivation | FR-003 | example | PENDING | |
+| U14 | A link without `depth` whose parent was removed derives 2 | EC-legacy | example | PENDING | |
+| U15 | Renaming or removing an ancestor leaves a child's stored depth unchanged | FR-003, EC-removed | example | PENDING | |
+| U16 | `ParentView.parent_depth`: 0 for root, live parent's depth, stored − 1 for a removed parent, 1 when nothing stored | FR-008, EC-removed | example | PENDING | |
+| U17 | `reconcile` backfills `depth` on every link lacking it | FR-003, EC-legacy | example | PENDING | |
+| U18 | `retire` backfills before it forgets: deleting a parent before the first refresh keeps the child's depth | FR-003, EC-inflight | example | PENDING | |
+| U19 | `place(None, ..)` is `Ok(None)`, never refused | EC-unknown | example | PENDING | |
+| U20 | `place` admits parent depth + 1 == max and refuses parent depth + 1 == max + 1 with `attempted` = max + 1 (both sides) | FR-004 | example | PENDING | |
+| U21 | `record` stores the placement's depth on the link and still refuses self-parenting | FR-003 | example | PENDING | |
+
+### `crates/micold-core/src/daemon_config/{mod,validate,resolved}.rs`
+
+| id  | behavior | traces | kind | state | test |
+| --- | --- | --- | --- | --- | --- |
+| U22 | `[session]` without `max_depth` → `Session::max_depth()` 3; 1 and 4 apply | FR-001, US3-1, US3-2 | example | PENDING | |
+| U23 | `max_depth` 0, 5, -1, `"3"`, 2.5 fail V20 at `session.max_depth` with `` `session.max_depth` must be a whole number from 1 to 4 `` | FR-001, US3-3 | example | PENDING | |
+| U24 | Resolved print shows `session.max_depth: 3` when absent and the set value otherwise | FR-001, SC-004 | example | PENDING | |
+
+### `crates/micold-daemon/src/mcp/tools.rs` (daemon wiring; observed through MCP in process)
+
+| id  | behavior | traces | kind | state | test |
+| --- | --- | --- | --- | --- | --- |
+| U25 | The derived form of `create_worktree` refused for depth says `a new worktree` | FR-006 | example | PENDING | |
+| U26 | Max 1: a session in A creating a child is `depth_limit` (the limit binds every caller) | FR-009, EC-max1 | example | PENDING | |
+| U27 | A hidden or unknown explicit parent is `invalid_input`, not `depth_limit`; an invalid `name` at a too-deep parent is `invalid_input` | FR-009 | example | PENDING | |
+| U28 | `neighbourhood`'s unknown-worktree answer carries `max_depth` | FR-008 | example | PENDING | |
+| U29 | `neighbourhood` from a live directory named `default` reports depth 1, its children depth 2 | FR-002, EC-livedefault | example | PENDING | |
+| U30 | `neighbourhood` lists no entry that scope did not already allow | FR-009 | example | PENDING | |
+
+## Invariants and edge cases still to place
+
+- Concurrent creates under the same parent get the same depth answer as serial ones (spec edge
+  case, Principle II): guaranteed by construction (D4: the admitted `Placement` is what is
+  recorded); no deterministic test planned. Drop or place when the M1 review asks.
+
+## Out of scope
+
+- Bot registry, cross-project tools, question inbox, recovery, per-bot limits (M2 to M6 of the
+  epic): `spec.md` § Assumptions.
+- Any UI or browser behavior: the feature has no UI (Principle VI).
+- Limits on the user's own app actions (dialog, opening a session): spec Assumptions, D2.
+
+## Verification commands
+
+Copied verbatim from `.specify/memory/tdd-profile.md`:
+
+- Single test: `scripts/build-lock.sh cargo test --test {file} {name} -- --exact`
+- File: `scripts/build-lock.sh cargo test --test {file}`
+- Full suite: `scripts/build-lock.sh cargo test --workspace`
+- Fast subset: `scripts/build-lock.sh cargo test -p micold-core --all-targets`
+- Coverage: `mise run coverage-diff`
+- Mutation (changed files): `mise run mutants-diff`

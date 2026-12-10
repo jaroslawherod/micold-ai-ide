@@ -3,3 +3,4 @@
 //! Skips unless run by scripts/e2e-kind.sh.
 
 mod persistence;
+mod pod_recovery;

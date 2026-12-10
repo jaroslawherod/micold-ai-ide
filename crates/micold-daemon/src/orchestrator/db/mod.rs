@@ -26,11 +26,13 @@ mod audit;
 mod auth;
 pub mod daemon_migrations;
 pub mod env_notices;
+pub mod handovers;
 pub mod import;
 pub mod migrate;
 pub mod projects;
 mod registry;
 pub mod setup;
+pub mod task_book;
 pub mod tokens;
 pub mod upstreams;
 
@@ -92,6 +94,8 @@ pub struct StoreHandle {
     pool: AnyPool,
     /// Where the store connected: a file path, never a URL.
     target: String,
+    /// PostgreSQL rather than the SQLite file.
+    postgres: bool,
 }
 
 impl StoreHandle {
@@ -210,6 +214,7 @@ impl StoreHandle {
             rt: Some(rt),
             pool,
             target,
+            postgres: postgres_check,
         });
         handle.block_on(async {
             if postgres_check {
@@ -300,6 +305,11 @@ impl StoreHandle {
             target: self.target.clone(),
             reason: reason.into(),
         }
+    }
+
+    /// Whether the store is a PostgreSQL database (shared by pods), not the SQLite file.
+    pub fn is_postgres(&self) -> bool {
+        self.postgres
     }
 
     /// Where the store connected.

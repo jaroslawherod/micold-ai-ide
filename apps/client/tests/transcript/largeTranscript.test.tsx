@@ -84,4 +84,19 @@ describe("a long transcript (#2249)", () => {
     await send({ type: "permission_requested", prompt });
     expect(screen.getAllByRole("button", { name: /^Allow/ }).length).toBeGreaterThan(0);
   });
+
+  it("shows a jump-to-latest control with an unread marker while scrolled up, and hides it after the jump (#2251)", async () => {
+    const { send } = await openWith(history(40));
+    const scroll = screen.getByTestId("transcript-scroll");
+    const metrics = (y: number, height: number) => ({ nativeEvent: { contentOffset: { x: 0, y }, contentSize: { width: 300, height }, layoutMeasurement: { width: 300, height: 500 } } });
+    expect(screen.queryByTestId("transcript-jump")).toBeNull();
+    await act(async () => fireEvent.scroll(scroll, metrics(200, 3000)));
+    expect(screen.getByTestId("transcript-jump")).toBeTruthy();
+    expect(screen.queryByTestId("transcript-jump-unread")).toBeNull();
+    await send({ type: "entries", entries: [{ seq: 41, role: "assistant", kind: "text", text: "late news" }] });
+    await act(async () => fireEvent(scroll, "contentSizeChange", 300, 3100));
+    expect(screen.getByTestId("transcript-jump-unread")).toBeTruthy();
+    await act(async () => fireEvent.press(screen.getByTestId("transcript-jump")));
+    expect(screen.queryByTestId("transcript-jump")).toBeNull();
+  });
 });

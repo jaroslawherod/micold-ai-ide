@@ -17,6 +17,7 @@ pub mod config_check;
 pub mod config_load;
 pub mod config_watch;
 pub mod credential_config;
+pub mod data_lock;
 /// The kind e2e suites' test daemon: `e2e-link idle | register | list` (#1981).
 pub mod e2e_link;
 /// Tailing a provider's own append-only event log for busy/idle evidence (feature 026, T064).
@@ -57,6 +58,7 @@ pub mod runs;
 pub mod runtime_status;
 pub mod server;
 pub mod session_extras;
+pub mod session_records;
 pub mod settings;
 pub mod setup;
 pub mod singleton;

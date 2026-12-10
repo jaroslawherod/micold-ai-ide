@@ -356,7 +356,18 @@ pub async fn run(
         settings: config.auth,
         data_dir: config.data_dir.clone(),
     };
-    let opened = open_store(database, config.data_dir, Arc::new(SystemClock));
+    // The data lock is taken after the ops listener serves `/healthz` and before any state is
+    // read (#2309, FR-015, research D3): a replacement waits here, not ready, for the process it
+    // replaces to be gone.
+    let data_dir = config.data_dir;
+    let opened = async move {
+        let lock_path = data_dir.join(DATA_LOCK_FILE);
+        let lock =
+            tokio::task::spawn_blocking(move || crate::data_lock::DataLock::acquire(&lock_path))
+                .await
+                .map_err(io::Error::other)??;
+        open_store(database, data_dir, Arc::new(SystemClock), Some(lock)).await
+    };
     run_ops_first(config.endpoint, ops, api, enroll, link, auth, opened).await
 }
 
@@ -645,9 +656,14 @@ async fn open_store(
     database: Option<DatabaseConfig>,
     data_dir: PathBuf,
     clock: Arc<dyn Clock>,
+    mut lock: Option<crate::data_lock::DataLock>,
 ) -> io::Result<Opened> {
     tokio::task::spawn_blocking(move || {
         let handle = db::open(database.as_ref(), BindScope::LoopbackOnly, &data_dir)?;
+        // PostgreSQL's own fence, before anything is read or imported (research D3).
+        if let Some(lock) = lock.as_mut() {
+            lock.hold_postgres(&handle)?;
+        }
         db::import::import_registry_json(&handle, &data_dir, clock.wall_secs())
             .map_err(io::Error::other)?;
         let tokens = tokens::TokenService::open(Arc::clone(&handle), &data_dir, clock)
@@ -656,6 +672,7 @@ async fn open_store(
             store: Arc::new(db::SqlRegistryStore::new(Arc::clone(&handle))),
             handle,
             tokens: Arc::new(tokens),
+            _lock: lock,
         })
     })
     .await
@@ -668,7 +685,13 @@ struct Opened {
     /// The open database, for the enrollment endpoint's stores (#1729).
     handle: Arc<db::StoreHandle>,
     tokens: Arc<tokens::TokenService>,
+    /// Held for the orchestrator's life (#2309, FR-015).
+    _lock: Option<crate::data_lock::DataLock>,
 }
+
+/// The file under the data directory whose exclusive lock fences a terminating orchestrator
+/// from its replacement (#2309).
+pub const DATA_LOCK_FILE: &str = "orchestrator.lock";
 
 /// Run the orchestrator on `socket` with `clock`, on the store `database` and `data_dir` name, as
 /// [`run`] does after reading the configuration (tests pass their own).
@@ -678,7 +701,7 @@ pub async fn run_configured(
     database: Option<DatabaseConfig>,
     data_dir: PathBuf,
 ) -> io::Result<()> {
-    let opened = open_store(database, data_dir, Arc::clone(&clock)).await?;
+    let opened = open_store(database, data_dir, Arc::clone(&clock), None).await?;
     run_with(socket, clock, opened.store).await
 }
 
@@ -691,7 +714,7 @@ pub async fn run_configured_with_api(
     data_dir: PathBuf,
     api: ApiListener,
 ) -> io::Result<()> {
-    let opened = open_store(database, data_dir, Arc::clone(&clock)).await?;
+    let opened = open_store(database, data_dir, Arc::clone(&clock), None).await?;
     serve(
         config::endpoint_at(socket),
         clock,
@@ -953,7 +976,37 @@ async fn serve_all(
     }
     if let Some(tokens) = &tokens {
         shared.keep_env_notices_in(Arc::clone(tokens));
+        // The task book is read back before any link is served (#2309, FR-006); the store blocks
+        // on its own runtime, so on a blocking thread. A store that cannot be read starts empty.
+        let store = Arc::clone(&tokens.task_book);
+        let saved = tokio::task::spawn_blocking({
+            let store = Arc::clone(&store);
+            move || store.load()
+        })
+        .await
+        .map_err(io::Error::other)?
+        .unwrap_or_else(|error| {
+            tracing::warn!(%error, "the saved task book could not be read: starting with none");
+            db::task_book::SavedTaskBook::default()
+        });
+        shared.tasks().attach(store, saved);
+        // The handover notes of running tasks, likewise (FR-010).
+        let store = Arc::clone(&tokens.handover_notes);
+        let saved = tokio::task::spawn_blocking({
+            let store = Arc::clone(&store);
+            move || store.load()
+        })
+        .await
+        .map_err(io::Error::other)?
+        .unwrap_or_else(|error| {
+            tracing::warn!(%error, "the saved handover notes could not be read: starting with none");
+            Vec::new()
+        });
+        shared.handovers().attach(store, saved);
     }
+    // When this future ends (a stop), what the task book and the notes still have queued is
+    // written first, whoever else still holds `shared` (A-F3): dropped after the serving tasks.
+    let _flush_on_stop = tokens.as_ref().map(|_| FlushOnStop(Arc::clone(&shared)));
     // Served until this future ends.
     let _api = api.map(|api| {
         let has_tokens = tokens.is_some();
@@ -1012,6 +1065,16 @@ async fn serve_all(
                 tracing::warn!(error = %e, "orchestrator connection ended with an error");
             }
         });
+    }
+}
+
+/// Writes the task book and the handover notes still queued when dropped.
+struct FlushOnStop(Arc<Shared>);
+
+impl Drop for FlushOnStop {
+    fn drop(&mut self) {
+        self.0.tasks().flush();
+        self.0.handovers().flush();
     }
 }
 

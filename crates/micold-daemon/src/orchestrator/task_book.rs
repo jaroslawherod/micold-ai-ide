@@ -8,15 +8,20 @@
 //! - a task that was running becomes `Interrupted`: an agent re-run repeats prompts and costs
 //!   money, so the user is told which task needs a restart and restarts it ([`TaskBook::restart`]).
 //!
-//! Rows hold ids and names, never a token value. In memory only: a restarted orchestrator has no
-//! earlier `boot_id` to compare, so it sees no change and keeps no stale row.
+//! Rows hold ids and names, never a token value (#2309, FR-012). With a SQL store the book writes
+//! through to it on every change and is loaded from it at start ([`TaskBook::attach`]), so a
+//! replaced orchestrator still lists a running task and still tells a restarted daemon from a new
+//! one. Without one it is in memory only. A daemon whose boot id was never seen counts as
+//! restarted: its placed projects are listed again, as #2299 needs.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{mpsc, Arc, Mutex};
 
 use micold_core::project_identity::ProjectIdentity;
 use micold_core::work_order::TaskId;
+
+use super::db::task_book::{SavedTaskBook, SqlTaskBookStore};
 
 /// Where a task stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -27,6 +32,24 @@ pub enum TaskState {
     Running,
     /// The daemon restarted: nothing of the task is left there.
     Interrupted,
+}
+
+impl TaskState {
+    /// The name the SQL store keeps (migration 0013).
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Pending => "pending",
+            Self::Running => "running",
+            Self::Interrupted => "interrupted",
+        }
+    }
+
+    /// The state kept under `name`; `None` for a name no version wrote.
+    pub fn parse(name: &str) -> Option<Self> {
+        [Self::Pending, Self::Running, Self::Interrupted]
+            .into_iter()
+            .find(|state| state.as_str() == name)
+    }
 }
 
 /// One task of one daemon.
@@ -57,10 +80,69 @@ struct Inner {
     rows: BTreeMap<(String, String), TaskRow>,
 }
 
+/// One change on its way to the store.
+enum Write {
+    Put(TaskRow),
+    Delete(String, TaskId),
+    Boot(String, String),
+    /// The daemon is forgotten: queued behind its earlier changes, so none lands after it.
+    Forget(String),
+    /// Answered once every change before it is written.
+    Flush(mpsc::Sender<()>),
+}
+
+/// The thread that writes the changes in order: the store blocks on its own runtime, which the
+/// async tasks that change the book must not.
+struct Writer {
+    queue: mpsc::Sender<Write>,
+    thread: std::thread::JoinHandle<()>,
+}
+
+impl Writer {
+    fn start(store: Arc<SqlTaskBookStore>) -> Self {
+        let (queue, changes) = mpsc::channel::<Write>();
+        let thread = std::thread::spawn(move || {
+            for change in changes {
+                let done = match change {
+                    Write::Put(row) => store.put(&row),
+                    Write::Delete(daemon, task) => store.delete(&daemon, &task),
+                    Write::Boot(daemon, boot) => store.put_boot(&daemon, &boot),
+                    Write::Forget(daemon) => store.forget_daemon(&daemon),
+                    Write::Flush(answer) => {
+                        let _ = answer.send(());
+                        Ok(())
+                    }
+                };
+                // Not fatal: the next change to that row writes it again (research D6).
+                if let Err(error) = done {
+                    tracing::warn!(%error, "the task book was not saved");
+                }
+            }
+        });
+        Self { queue, thread }
+    }
+}
+
 /// See the module documentation.
 #[derive(Default)]
 pub struct TaskBook {
     inner: Mutex<Inner>,
+    writer: Mutex<Option<Writer>>,
+}
+
+impl Drop for TaskBook {
+    /// Writes what is still queued before the process lets go of the store.
+    fn drop(&mut self) {
+        let writer = self
+            .writer
+            .get_mut()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
+        if let Some(Writer { queue, thread }) = writer {
+            drop(queue);
+            let _ = thread.join();
+        }
+    }
 }
 
 impl TaskBook {
@@ -68,6 +150,46 @@ impl TaskBook {
         self.inner
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Keep the book in `store` from now on, starting from what it saved (FR-006). Called once,
+    /// at start, before any link is served; a second call changes nothing.
+    pub fn attach(&self, store: Arc<SqlTaskBookStore>, saved: SavedTaskBook) {
+        // Always `inner` before `writer`, as every change does.
+        let mut inner = self.lock();
+        let mut writer = self
+            .writer
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if writer.is_some() {
+            return;
+        }
+        for row in saved.rows {
+            inner.rows.insert(key(&row.daemon, &row.task), row);
+        }
+        inner.boots.extend(saved.boots);
+        *writer = Some(Writer::start(store));
+    }
+
+    /// Wait until every change made so far is written (tests, and a clean stop).
+    pub fn flush(&self) {
+        let (answer, done) = mpsc::channel();
+        if self.write(Write::Flush(answer)) {
+            let _ = done.recv();
+        }
+    }
+
+    /// Queue `change` for the store; `false` when the book has none.
+    fn write(&self, change: Write) -> bool {
+        self.writer
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()
+            .is_some_and(|writer| writer.queue.send(change).is_ok())
+    }
+
+    fn put(&self, row: &TaskRow) {
+        self.write(Write::Put(row.clone()));
     }
 
     /// An order for `task` was sent to `daemon`.
@@ -80,31 +202,35 @@ impl TaskBook {
         path: &Path,
         dir: &str,
     ) {
-        self.lock().rows.insert(
-            key(daemon, task),
-            TaskRow {
-                daemon: daemon.to_owned(),
-                task: task.clone(),
-                project: project.to_owned(),
-                identity: identity.clone(),
-                path: path.to_path_buf(),
-                dir: dir.to_owned(),
-                state: TaskState::Pending,
-                restarted: false,
-            },
-        );
+        let row = TaskRow {
+            daemon: daemon.to_owned(),
+            task: task.clone(),
+            project: project.to_owned(),
+            identity: identity.clone(),
+            path: path.to_path_buf(),
+            dir: dir.to_owned(),
+            state: TaskState::Pending,
+            restarted: false,
+        };
+        let mut inner = self.lock();
+        self.put(&row);
+        inner.rows.insert(key(daemon, task), row);
     }
 
     /// The daemon answered the order and holds the task.
     pub fn running(&self, daemon: &str, task: &TaskId) {
         if let Some(row) = self.lock().rows.get_mut(&key(daemon, task)) {
             row.state = TaskState::Running;
+            self.put(row);
         }
     }
 
     /// The task is over (or was refused): forget it.
     pub fn end(&self, daemon: &str, task: &TaskId) {
-        self.lock().rows.remove(&key(daemon, task));
+        let mut inner = self.lock();
+        if inner.rows.remove(&key(daemon, task)).is_some() {
+            self.write(Write::Delete(daemon.to_owned(), task.clone()));
+        }
     }
 
     /// `daemon` announced `boot_id`. A changed one means the daemon restarted: its running tasks
@@ -133,24 +259,37 @@ impl TaskBook {
         };
         let mut inner = self.lock();
         let previous = inner.boots.insert(daemon.to_owned(), boot_id.to_owned());
-        if previous.is_none_or(|p| p == boot_id) {
+        if previous.as_deref() == Some(boot_id) {
             return (Vec::new(), Vec::new(), false);
         }
+        self.write(Write::Boot(daemon.to_owned(), boot_id.to_owned()));
         let (mut interrupted, mut resend) = (Vec::new(), Vec::new());
         for row in inner.rows.values_mut().filter(|r| r.daemon == daemon) {
             match row.state {
                 TaskState::Running => {
                     row.state = TaskState::Interrupted;
+                    self.put(row);
                     interrupted.push(row.clone());
                 }
                 TaskState::Pending => {
                     row.restarted = true;
+                    self.put(row);
                     resend.push(row.clone());
                 }
                 TaskState::Interrupted => {}
             }
         }
         (interrupted, resend, true)
+    }
+
+    /// Forget `daemon`'s rows and boot id (the daemon is forgotten). The store's rows go through
+    /// the writer queue, behind the changes already queued, so a late `Put` or `Boot` cannot
+    /// bring them back after the cascade of `SqlSetupStore::forget_daemon`.
+    pub fn forget_daemon(&self, daemon: &str) {
+        let mut inner = self.lock();
+        inner.rows.retain(|(d, _), _| d != daemon);
+        inner.boots.remove(daemon);
+        self.write(Write::Forget(daemon.to_owned()));
     }
 
     /// The tasks of `daemon` that a restart interrupted (every daemon with `None`).
@@ -170,6 +309,7 @@ impl TaskBook {
         let row = inner.rows.get_mut(&key(daemon, task))?;
         (row.state == TaskState::Interrupted).then(|| {
             row.state = TaskState::Pending;
+            self.put(row);
             row.clone()
         })
     }
@@ -180,7 +320,13 @@ impl TaskBook {
         self.lock()
             .rows
             .get_mut(&key(daemon, task))
-            .is_some_and(|row| std::mem::take(&mut row.restarted))
+            .is_some_and(|row| {
+                let taken = std::mem::take(&mut row.restarted);
+                if taken {
+                    self.put(row);
+                }
+                taken
+            })
     }
 
     /// A restart of `task` failed before the daemon held it: it is interrupted again, so the user
@@ -189,7 +335,24 @@ impl TaskBook {
         if let Some(row) = self.lock().rows.get_mut(&key(daemon, task)) {
             row.state = TaskState::Interrupted;
             row.restarted = false;
+            self.put(row);
         }
+    }
+
+    /// A restart of `row`'s task failed: put the row back, interrupted, for another try, unless
+    /// the book holds a row under that id again (`hold_location` began the location's live task
+    /// before the failure), which it must not overwrite.
+    pub fn restore_interrupted(&self, row: &TaskRow) {
+        let mut inner = self.lock();
+        let k = key(&row.daemon, &row.task);
+        if inner.rows.contains_key(&k) {
+            return;
+        }
+        let mut row = row.clone();
+        row.state = TaskState::Interrupted;
+        row.restarted = false;
+        self.put(&row);
+        inner.rows.insert(k, row);
     }
 
     /// Setup-phase rows of `daemon` still pending, for a re-send after a restart.
@@ -224,6 +387,25 @@ mod tests {
             Path::new("/p"),
             dir,
         );
+    }
+
+    #[test]
+    fn a_failed_restart_puts_the_row_back_but_never_over_a_live_one() {
+        let book = TaskBook::default();
+        begin(&book, "d1", "a", "d1:p", "w1");
+        book.running("d1", &task("a"));
+        book.observe_boot("d1", Some("boot-1"));
+        book.observe_boot("d1", Some("boot-2"));
+        let row = book.restart("d1", &task("a")).unwrap();
+        book.end("d1", &task("a"));
+        // the live task of the location began under the same id before the failure
+        begin(&book, "d1", "a", "d1:p", "w1");
+        book.running("d1", &task("a"));
+        book.restore_interrupted(&row);
+        assert!(book.interrupted(Some("d1")).is_empty());
+        book.end("d1", &task("a"));
+        book.restore_interrupted(&row);
+        assert_eq!(book.interrupted(Some("d1")).len(), 1);
     }
 
     #[test]
@@ -318,5 +500,81 @@ mod tests {
         book.running("d1", &task("a"));
         book.end("d1", &task("a"));
         assert_eq!(book.observe_boot("d1", Some("boot-2")), (vec![], vec![]));
+    }
+
+    use micold_core::orchestrator::TenantId;
+
+    use crate::orchestrator::db::StoreHandle;
+
+    /// A book over a sqlite store in `dir`, loaded as an orchestrator start does.
+    fn kept(dir: &Path) -> TaskBook {
+        let store = Arc::new(SqlTaskBookStore::new(
+            StoreHandle::open_sqlite(dir).unwrap(),
+            TenantId::default(),
+        ));
+        let saved = store.load().unwrap();
+        let book = TaskBook::default();
+        book.attach(store, saved);
+        book
+    }
+
+    #[test]
+    fn a_change_is_written_through_and_a_start_loads_it_back() {
+        let dir = tempfile::tempdir().unwrap();
+        {
+            let book = kept(dir.path());
+            book.observe_boot("d1", Some("boot-1"));
+            begin(&book, "d1", "a", "d1:p", "w1");
+            book.running("d1", &task("a"));
+            begin(&book, "d1", "b", "d1:p", "w2");
+            book.end("d1", &task("b"));
+            book.flush();
+        }
+        let book = kept(dir.path());
+        assert!(book.interrupted(None).is_empty());
+        // The same boot id: nothing happened to the daemon; the running row is still running.
+        assert_eq!(book.observe_boot("d1", Some("boot-1")), (vec![], vec![]));
+        let (interrupted, _) = book.observe_boot("d1", Some("boot-2"));
+        assert_eq!(
+            interrupted.len(),
+            1,
+            "the running task, and not the ended one"
+        );
+        assert_eq!(interrupted[0].task, task("a"));
+        drop(book);
+        // The interruption was written too.
+        assert_eq!(kept(dir.path()).interrupted(None).len(), 1);
+    }
+
+    #[test]
+    fn a_forgotten_daemon_is_dropped_behind_the_changes_already_queued() {
+        let dir = tempfile::tempdir().unwrap();
+        let book = kept(dir.path());
+        for n in 0..20 {
+            begin(&book, "d1", &format!("t{n}"), "d1:p", "w");
+            book.running("d1", &task(&format!("t{n}")));
+        }
+        book.observe_boot("d1", Some("boot-1"));
+        book.forget_daemon("d1");
+        book.flush();
+        drop(book);
+        let book = kept(dir.path());
+        assert!(book.resend("d1").is_empty() && book.interrupted(None).is_empty());
+        assert!(
+            book.observe_restart("d1", Some("boot-1")).2,
+            "no row and no boot id survive"
+        );
+    }
+
+    #[test]
+    fn a_first_seen_boot_id_is_a_restart_and_the_same_one_is_not() {
+        let book = TaskBook::default();
+        assert!(book.observe_restart("d1", Some("boot-1")).2);
+        assert!(!book.observe_restart("d1", Some("boot-1")).2);
+        assert!(book.observe_restart("d1", Some("boot-2")).2);
+        assert!(
+            !book.observe_restart("d1", None).2,
+            "an older daemon announces none"
+        );
     }
 }

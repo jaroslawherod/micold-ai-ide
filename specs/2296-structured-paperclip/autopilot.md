@@ -7,8 +7,8 @@
 - **Issue**: #2296
 - **Worktree branch**: claude/project-thread-v88w7g
 - **Started**: 2026-12-09
-- **Phase**: implement
-- **Next step**: M2 CI, merge; then M3
+- **Phase**: done
+- **Next step**: handoff
 
 ## Pull requests
 
@@ -16,16 +16,19 @@
 |---|---|---|---|
 | #2303 | Design | merged | 5d108c0db878091b3621e68077f0391992b57eae |
 | #2304 | Milestone M1 | merged | f0a80ed27 |
-| (M2) | Milestone M2 | open | - |
+| #2307 | Milestone M2 | merged | 9638fc1 |
+| #2308 | Milestone M3 | merged | 9dd7c8a |
+| #2315 | Milestone M4 | merged | c9cffc92f |
+| #2322 | Close | open | - |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
 | M1 | T001–T012 | full | conversation view + tool cards | #2304 | merged |
-| M2 | T013–T022 | full | run header, status pill, Raw events | - | implemented, PR open |
-| M3 | T023–T028 | full | pill composer, + menu, split send | - | pending |
-| M4 | T029–T033 | light | subagent lines, attention prompts, docs | - | pending |
+| M2 | T013–T022 | full | run header, status pill, Raw events | #2307 | merged |
+| M3 | T023–T028 | full | pill composer, + menu, split send | #2308 | merged |
+| M4 | T029–T033 | light | subagent lines, attention prompts, docs | #2315 | merged |
 
 ## Decisions
 
@@ -70,6 +73,9 @@ None.
 
 ## Follow-ups not done
 
+- Close: tdd-verify FAIL (`tdd/verification.md`): no test list or cycle log, milestones squashed, so test-first order is unproven. Fixed at close: T034 (exact failed group line, mutant caught), T035 (colour scan fails on a missing file, covers Composer and PermissionCard, `borderRadius: shape.full`), T038 (StatusPill icon asserted, mutant caught). Deferred to a follow-up issue: T036 (TranscriptHeader test, header pseudo/rtl e2e, composer rtl e2e), T037 (retroactive test list, TS tdd profile), T039 (attention-edge jest + 3-browser run), T040 (dark/high-contrast axe, screenshot compare), T041 (composer order), T042 (200-entry window), T043 (low findings).
+- Close: speckit-converge and the close diff review were not run: this cloud unit has no Agent tool; all T001–T033 ticked, plan drift recorded as unplanned-only (`drift-M1..M4.md`).
+
 - Cloud: preflight failed (no mise, gh GraphQL refused); `scripts/gate.sh` and `gh api` REST only.
 - Mockups are static HTML (no node_modules, mock export not built); `mockups/current.html` is drawn from the code, not a screenshot of the app.
 
@@ -80,3 +86,10 @@ None.
 - `activityOf` in usage.ts counts tool calls and subagents.
 - Disconnected and Ended pill states are covered by jest (runStatus, StatusPill) only; the mock gives no e2e hook to drop the stream or close a transcript.
 - Local: typecheck, lint, jest (all), chromium e2e (transcript-state, screenshots, pseudo, rtl) green; reviews run by orchestrator below.
+
+## Decisions (M3)
+
+- Branch `claude/2296-m3-1796825547` from origin/main. Mode and effort chips (unchanged `ChoiceChip`s, same testIDs) open from the "+" menu items into `composer-actions` below the bar; no nested menus. The send chevron mounts only with more than one option (today none). The send hint shows only while the field is focused.
+- `composer-attach`/`composer-expand` are now in-pill icons; menu items are `composer-menu-<attach|commands|mode|effort|expand>`.
+- Mock gained `endTranscript(session)` (a `closed` event) so e2e covers the Disconnected and Ended header pills (transcript-state.spec.ts).
+- Local checks: tsc, eslint, jest 1562, Playwright chromium for composer, composer-enter, pseudo, rtl, phone, transcript-state; kind stack spec `structured.spec.ts` updated (menu step) but not runnable in cloud. Firefox/WebKit left to CI. `rtl.spec.ts` and `screenshots.spec.ts` got no composer-specific case (T028 partly: phone and pseudo cover it).

@@ -29,6 +29,8 @@ export interface IconActionProps {
   shortcut?: ShortcutId;
   /** False: out of the tab order (a tree row's button, reached with Shift+F10); still focusable by script. */
   tabbable?: boolean;
+  /** A 32 px target with a 20 px icon, for a control that sits inside a field (the composer's pill). */
+  compact?: boolean;
   testID?: string;
 }
 
@@ -38,8 +40,11 @@ export const BACK_ICON = "arrow-left";
 /** The touch target, in px (MD3: 48 for a 24 px icon). */
 export const ICON_TARGET = 48;
 
+/** The compact touch target, in px (inside a field, #2340). */
+export const COMPACT_TARGET = 32;
+
 export const IconAction = forwardRef<React.ComponentRef<typeof View>, IconActionProps>(function IconAction(
-  { icon, label, onPress, disabled = false, disabledReason, selected, expanded, mirrored = false, shortcut, tabbable = true, testID },
+  { icon, label, onPress, disabled = false, disabledReason, selected, expanded, mirrored = false, shortcut, tabbable = true, compact = false, testID },
   ref,
 ) {
   const theme = useTheme();
@@ -47,11 +52,12 @@ export const IconAction = forwardRef<React.ComponentRef<typeof View>, IconAction
   const ring = useFocusRing(theme.colors.primary);
   // No translator here: an IconAction may render in a portal outside the IntlProvider (a menu in a dialog).
   const tip = disabled && disabledReason ? `${label} — ${disabledReason}` : withShortcut(label, shortcut);
+  const target = compact ? COMPACT_TARGET : ICON_TARGET;
   const button = (
     <IconButton
       ref={ref as never}
       icon={mirrored ? { source: icon, direction: rtl ? "rtl" : "ltr" } : icon}
-      size={24}
+      size={compact ? 20 : 24}
       selected={selected}
       disabled={disabled}
       testID={testID}
@@ -63,7 +69,7 @@ export const IconAction = forwardRef<React.ComponentRef<typeof View>, IconAction
       onPress={disabled ? undefined : onPress}
       onFocus={ring.onFocus}
       onBlur={ring.onBlur}
-      style={[{ margin: 0, width: ICON_TARGET, height: ICON_TARGET }, ring.style]}
+      style={[{ margin: 0, width: target, height: target }, ring.style]}
     />
   );
   if (!disabled) return <Tooltip title={tip}>{button}</Tooltip>;

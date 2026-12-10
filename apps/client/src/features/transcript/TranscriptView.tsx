@@ -25,7 +25,7 @@ import { PermissionCard } from "./PermissionCard";
 import { Markdown } from "./Markdown";
 import { SubagentList, TranscriptHeader } from "./TranscriptHeader";
 import { groupByRole } from "./groups";
-import { spawnTree } from "./spawnTree";
+import { spawnTree, type SpawnRun } from "./spawnTree";
 import { firstCallIds, inputSummary, oneLine, toolCards, toolName, type ToolCardData, type TranscriptItem } from "./toolCards";
 import { runStatus } from "./runStatus";
 import { activityOf, usageOf } from "./usage";
@@ -167,19 +167,41 @@ function Group({ role, children }: { role: ContentEntry["role"]; children: React
 /** A run's entries under its call, folded until the user opens it. The permission prompts of the
  * calls inside it show under its header, open or folded, so a question is never hidden and a card
  * keeps its state when the run is opened or folded. */
-function RunFold({ count, cards, children }: { count: number; cards: React.ReactNode[]; children: () => React.ReactNode }) {
+function RunFold({ run, count, cards, children }: { run: SpawnRun | null; count: number; cards: React.ReactNode[]; children: () => React.ReactNode }) {
   const t = useT();
   const theme = useTheme();
   const [open, setOpen] = useState(false);
   if (count === 0) return null;
   const label = open ? t("spawn.hide") : t("spawn.show", { count });
+  const state: MessageId = !run ? "spawn.state.finished" : run.running ? "spawn.state.running" : run.end === "error" ? "spawn.state.failed" : run.end === "exited" ? "spawn.state.exited" : "spawn.state.finished";
+  const line = t("spawn.group", { type: run?.agentType ?? t("agents.untyped"), count, state: t(state) });
   return (
     <View style={{ gap: spacing.sm }}>
-      <FoldToggle open={open} label={label} onToggle={() => setOpen((o) => !o)} />
+      <View
+        testID="spawn-group"
+        role="group"
+        accessibilityLabel={line}
+        style={{ gap: spacing.xs, padding: spacing.sm, borderRadius: shape.small, backgroundColor: theme.colors.surfaceVariant }}
+      >
+        <Text testID="spawn-group-line" variant="labelMedium" numberOfLines={1} style={{ color: theme.colors.onSurfaceVariant }}>
+          {line}
+        </Text>
+        <FoldToggle open={open} label={label} onToggle={() => setOpen((o) => !o)} />
+      </View>
       {cards}
       {open ? <View style={{ gap: spacing.md, marginStart: spacing.md, paddingStart: spacing.sm, borderStartWidth: 1, borderStartColor: theme.colors.outlineVariant }}>{children()}</View> : null}
     </View>
   );
+}
+
+/** The run started by call `id`, anywhere in the tree. */
+function findRun(runs: readonly SpawnRun[], id: string): SpawnRun | null {
+  for (const r of runs) {
+    if (r.id === id) return r;
+    const inner = findRun(r.children, id);
+    if (inner) return inner;
+  }
+  return null;
 }
 
 const NOTICE: Partial<Record<TranscriptState["connection"], MessageId>> = {
@@ -302,7 +324,7 @@ export function TranscriptView({ daemon, project, sessionId, effort, permissionM
               {item.type === "card" ? <Card card={item.card} closed={closed} /> : <Entry entry={item.entry} />}
               {id && !nested ? promptsOf(id).map(card) : null}
               {id && head && tree.isRun(head) ? (
-                <RunFold count={tree.entriesOf(id).length} cards={nested ? [] : promptsIn(id).map(card)}>
+                <RunFold run={findRun(tree.roots, id)} count={tree.entriesOf(id).length} cards={nested ? [] : promptsIn(id).map(card)}>
                   {() => flow(tree.entriesOf(id), true)}
                 </RunFold>
               ) : null}
@@ -333,13 +355,14 @@ export function TranscriptView({ daemon, project, sessionId, effort, permissionM
         showRaw={showRaw}
         onShowRaw={setShowRaw}
       />
+      <View style={{ flex: 1, minHeight: TRANSCRIPT_MIN_HEIGHT }}>
       <ScrollView
         ref={bottom.ref}
         onScroll={bottom.onScroll}
         scrollEventThrottle={16}
         onContentSizeChange={bottom.onContentSizeChange}
         testID="transcript-scroll"
-        focusable role="log" accessibilityLabel={t("transcript.label")} style={{ flex: 1, minHeight: TRANSCRIPT_MIN_HEIGHT }} contentContainerStyle={{ gap: spacing.md }}>
+        focusable role="log" accessibilityLabel={t("transcript.label")} style={{ flex: 1 }} contentContainerStyle={{ gap: spacing.md }}>
         <SubagentList agents={agents} runs={tree.roots} />
         {hidden > 0 ? (
           <Button mode="text" compact testID="transcript-earlier" onPress={showEarlier} style={{ alignSelf: "flex-start" }}>
@@ -356,6 +379,13 @@ export function TranscriptView({ daemon, project, sessionId, effort, permissionM
           </View>
         ) : null}
       </ScrollView>
+      {bottom.away ? (
+        <Button mode="contained-tonal" compact testID="transcript-jump" onPress={bottom.follow} style={{ position: "absolute", bottom: spacing.md, alignSelf: "center" }}>
+          {bottom.unread ? <Text testID="transcript-jump-unread">{"● "}</Text> : null}
+          {t("transcript.jump")}
+        </Button>
+      ) : null}
+      </View>
       {/* Pictures, the command list and alerts can make the composer taller than the pane: it then
           shrinks and scrolls, the transcript keeping its minimum (Review A M1b F3). */}
       <ScrollView testID="composer-scroll" style={{ flexGrow: 0, flexShrink: 1 }}>

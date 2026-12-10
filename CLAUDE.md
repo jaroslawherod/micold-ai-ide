@@ -88,6 +88,12 @@ whose use is not obvious from that:
 The first `mise run <task>` in a fresh worktree/clone requires trusting the repo's `mise.toml`
 once via `mise trust` (mise refuses untrusted configs by default).
 
+If `cargo` is "not found" (the autopilot preflight says `missing tools: cargo`), it is installed through
+mise but not on the session's `PATH`. Do not install anything: run
+`export PATH="$HOME/.cargo/bin:$HOME/.local/share/mise/shims:$PATH"` in the shell, or prefix the
+command with `mise exec --` (e.g. `mise exec -- cargo --version`). `mise install` is only needed when
+`mise exec -- cargo --version` itself fails.
+
 ## Navigate Rust with the `LSP` tool before `grep`
 
 **Use `LSP` by default for every Rust symbol question — it is the first tool, not a fallback.** It is

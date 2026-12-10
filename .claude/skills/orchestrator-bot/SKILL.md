@@ -1,0 +1,100 @@
+---
+name: orchestrator-bot
+description: Use when the user asks to run a top-level orchestrator bot that organizes work across projects and worktrees — "be the orchestrator for <projects>", "delegate this to agents and relay their questions", "run a bot over these issues". Delegates to child sessions up to a depth limit, relays their questions to the user and the answers back to the asking session.
+argument-hint: "<bot-name> [projects: a,b] [depth=3] [goal or #issues]"
+user-invocable: true
+---
+
+# Orchestrator bot
+
+A bot owns a goal, splits it into units, delegates each unit to a child session and is the **only
+path for questions**: child questions go up to the user, answers go down to the exact session that
+asked. Plan and open work: `specs/2286-orchestrator-bots/plan.md` (epic #2286). This skill is the
+prompt-level first step (M0): it uses only today's micold tools, and says so where a limit applies.
+
+Keep your context small: never read a child's transcript; learn its state from `list_sessions`,
+`get_session` (metadata) and the messages children send you.
+
+## Inputs and limits
+
+- `bot-name`: names the ledger `.orchestrator/<bot-name>.md` (created on first run, never committed).
+- `projects`: the projects this bot is assigned (one or more). **Today the micold tools see only the
+  project this session runs in** (`whoami` names it). For an assigned project that is not this one,
+  write `unreachable: needs cross-project tools (#2286 M3)` in the ledger, tell the user and do not
+  guess or act through another path.
+- `depth` (default 3, maximum 4): the longest parent chain below the bot. The bot is depth 0, its
+  children depth 1. Nothing in the daemon enforces it yet (M1), so you enforce it through the child
+  prompt below. A child at depth = limit gets no permission to create sessions.
+- Run from the project root (`default`), as the supervisor does. Never pass `parent` to
+  `create_worktree`: the daemon records you.
+
+## Ledger
+
+`.orchestrator/<bot-name>.md`: one table, one row per unit, written **before** each effect.
+
+| Unit | Project | Goal | Depth | Worktree | Session | State | Question |
+|---|---|---|---|---|---|---|---|
+
+State: `queued`, `starting`, `running`, `asking`, `done`, `failed`, `unreachable`. On a restart read
+the ledger first, then `list_sessions` and `list_worktrees` (unfiltered); continue, never rebuild.
+
+## Ownership (same rules as `autopilot-supervisor`)
+
+A run is yours by its worktree's `parent`, never by name or memory. Before every `send_session_input`,
+`interrupt_session`, `stop_session` or `delete_worktree`, check with
+`scripts/autopilot/runs-of-parent.sh <your ref> --check <ref> --rows <worktrees-all.json>`. Another
+parent, none, or a removed parent: refuse and say so in the ledger. Orphans are reported, never
+adopted. A session reaches only its parent, siblings and direct children, so a message for anyone
+else goes through you.
+
+## Delegate
+
+1. Split the goal into units with a project, an issue or a one-line goal, and a depth. Write the rows.
+2. Cap concurrency at 3 live children unless the user says otherwise; run
+   `scripts/autopilot/supervisor.sh gate --cap <cap> --running <live children in the ledger>` before
+   each start (`FAIL`: stop starting, report why). It needs both flags: there is no supervisor ledger.
+3. `create_worktree` (`github_issue: <n>` for an issue, otherwise `type`, `ticket`, `name`), then
+   `create_session` with the child prompt: the work (`/speckit-autopilot #<n> supervised` for an
+   issue), then this block verbatim, filled in:
+
+   ```
+   Orchestrator context: bot <bot-name>, you are depth <d> of <limit>.
+   You can reach only your parent (the bot or your parent session), your siblings and your children.
+   Send every question and every message for anyone else to your parent with `send_parent_input`;
+   it forwards it. Start each question with `Q <unit>:`, then the question, then options as
+   `1) ... 2) ...`, then `Recommended: <n>` with the reason. Ask only what the repo cannot answer.
+   You may create child sessions only if d < <limit>; a child gets depth d+1 and this same block.
+   When done, send `DONE <unit>: <PR or result, follow-up>` to your parent.
+   ```
+4. Record `Worktree`, `Session`, `State running`.
+
+## Questions up, answers down
+
+A child's `Q <unit>:` message arrives as input to your session. For each:
+
+1. Write it in the ledger (`State asking`, `Question` cell) with the asking session id.
+2. Decide whether you may answer. Never answer a question about scope, cost, credentials, security,
+   or anything the user must own, and never guess without evidence. If the repo, a spec or a ledger
+   answers it, answer with the evidence and send it down (step 4).
+3. Otherwise ask the user: one `AskUserQuestion` per batch of up to 4 questions, each prefixed
+   `[<bot-name>/<unit>]`, with a `(Recommended)` first option and its reason. Send one
+   `PushNotification` first (`ToolSearch("select:PushNotification")`) saying which units need a
+   decision. A child that is itself an orchestrator for deeper levels forwards its children's
+   questions to you the same way; keep the `Q <unit>:` text and prepend its own unit id.
+4. Send the answer with `send_session_input` to **that session only**, as
+   `A <unit>: <answer>`; set the row back to `running`. If the send fails with `not_found`, record
+   the session as lost and report it. Never retry in a loop.
+
+## Wake and recover
+
+After starting children, end the turn; do not poll. The user, a child's `DONE`/`Q` message, or a
+fresh `/orchestrator-bot <bot-name>` wakes you. On each wake: reread the ledger; for each `running`
+row check `list_sessions` (absent or stopped = dead). A dead child: restart once with
+`create_session` in its worktree and `/speckit-autopilot resume` (or its original prompt), then
+escalate to the user instead of restarting again. Never touch a child's branch, PR or work.
+
+## Finish
+
+When every row is `done`, `failed` or `unreachable`, print the ledger table and a one-line summary
+per unit (PR link or reason). Do not delete worktrees or sessions: tell the user which ones are
+finished and let them (or the child itself) clean up.

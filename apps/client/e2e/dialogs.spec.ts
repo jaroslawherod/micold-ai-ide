@@ -1,7 +1,7 @@
 // 2174 T017 (US3; FR-009, FR-010, SC-004, SC-005): every dialog closes on Escape in three browsers, and
 // New session from a selected worktree starts the daemon's default kind there with Start alone.
 import { expect, test, type Page } from "@playwright/test";
-import { signIn } from "./helpers";
+import { signIn, startNewSession } from "./helpers";
 
 // A session in a worktree that is not the project's default one, so Rename is offered.
 const openSession = async (page: Page) => {
@@ -69,8 +69,7 @@ test("New session from a selected worktree starts the default kind there with St
   const worktree = (await row.getByTestId("location-name").textContent()) ?? "";
   await row.click();
   await page.getByTestId("new-session-fab").click();
-  const dialog = page.getByTestId("new-session-dialog");
-  await dialog.getByRole("button", { name: "Start" }).click();
+  await startNewSession(page);
   // The mock names a session after its kind: an agent of the default kind started, not a terminal.
   await expect(page.getByTestId("session-title")).toHaveText(/^claude_code \d+$/);
   await expect(page.getByTestId("breadcrumb")).toContainText(worktree);
@@ -86,7 +85,7 @@ test("the New session location search narrows the locations and says when none m
   expect(all).toBeGreaterThan(1);
   const search = dialog.getByTestId("new-session-location-search");
   await search.fill("feature-2");
-  // The checked location stays listed first, so the list holds it plus the matches.
+  // The checked location stays listed (2310: in Recent or its group) even when it does not match, so the list holds it plus the matches.
   await expect(options.filter({ hasText: "feature-2" }).first()).toBeVisible();
   expect(await options.count()).toBeLessThan(all);
   await search.fill("zzz-no-such-location");

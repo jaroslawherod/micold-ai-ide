@@ -494,14 +494,12 @@ where
     let ping_tx = out_tx.clone();
     // `LinkResume` first, then each held route's replay (#1730, contracts/resume.md).
     let generation = hub.link_up(daemon, out_tx, &announcement.streams);
-    // #2126 M9 (FR-023): a daemon back as another process holds nothing of its earlier tasks;
-    // the tokens noted as handed over for them are not told to it again.
-    let (interrupted, _, restarted) = shared
+    // #2126 M9 (FR-023): a daemon back as another process holds nothing of its earlier tasks.
+    // Their hand-over notes stay (#2309, FR-010): a token changed before Restart still names the
+    // task, and Restart hands the current token again, replacing the note.
+    let (_, _, restarted) = shared
         .tasks()
         .observe_restart(daemon.as_str(), announcement.boot_id.as_deref());
-    for row in &interrupted {
-        shared.handovers().forget_task(&row.daemon, &row.task);
-    }
     {
         // A stateless daemon back with an empty catalog lists its placed projects again, then the
         // registry follows what it lists (#2277, research R2): in one task, so the two never
