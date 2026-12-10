@@ -89,7 +89,7 @@ apps/client/src/features/
 └── session/errors.ts                  # changed: invalid_model reason
 apps/client/src/i18n/{en.json,pl.json}  # model.* keys, refusal.invalidModel
 apps/client/tests/transcript/          # modelChip.test.tsx new; composerLayout, modeChip, TranscriptView updated
-apps/client/tests/support/composerMenu.ts  # revealChips removed (used by modeChip.test.tsx, TranscriptView.test.tsx)
+apps/client/tests/support/composerMenu.ts  # revealChips removed (used by modeChip.test.tsx, composerLayout.test.tsx, TranscriptView.test.tsx)
 apps/client/e2e/{composer,pseudo,phone}.spec.ts, e2e/stack/structured.spec.ts, e2e/helpers.ts
 docs/user-guide/web-client.md
 ```
