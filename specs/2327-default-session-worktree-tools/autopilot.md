@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2327
 - **Worktree branch**: feat/2327_constitution-let-a-default-project-root-session
 - **Started**: 2026-12-10
-- **Phase**: plan
-- **Next step**: tasks unit
+- **Phase**: tasks
+- **Next step**: tasks review round 2
 
 ## Pull requests
 
@@ -22,6 +22,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
+| M1 | T001–T028 | full | A project-root session renames and deletes worktrees through the tool server (delete after the dialog); constitution 3.1.0 and user guide say so | | planned |
 
 ## Decisions
 
@@ -38,6 +39,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Spec | 2 | spec.md | 6c691be38895b729fce01024bce5dafedacb6504 | 60adb0fb80f92abca93a373f5c8449dcc2ebe3ab:564b1fbb374ec85c157a9f52a58cb8d781ca5572 | CLEAN: 2 MINOR (fixed, prose only) |
 | Plan | 1 | plan, research, data-model, contracts, quickstart | 01b8b4f26eafadd3cbe91211fb44c90edd76a2ca | 687a0c0f35a0e23395874dcd9caaa860a9550109:ec0852d0ad6ca80962f51afe60e6cee1571de9d7 | CHANGES: 2 MAJOR, 2 MINOR (all fixed) |
 | Plan | 2 | fix diff | 01b8b4f26eafadd3cbe91211fb44c90edd76a2ca | 19b37912b5911796d9eee50c4c7836b5e6b0e633:01b8b4f26eafadd3cbe91211fb44c90edd76a2ca | CLEAN |
+| Tasks | 1 | design | 35474a830f8479f279e5f1b0f908d80043cccf73 | a6f16136400eff1900f543ef4366d04e6de3af2f:3a861cc61ac1bfb44d3af640861a84d47078f455 | CHANGES: 1 MAJOR, 2 MINOR (all fixed; plan D3 test 3 corrected: fixture sessions are not live until started) |
 
 ## Declined review findings
 
