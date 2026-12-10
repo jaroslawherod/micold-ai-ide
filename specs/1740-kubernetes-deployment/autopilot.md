@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1740
 - **Worktree branch**: feat/1740_triage-kubernetes-deployment
 - **Started**: 2026-12-08
-- **Phase**: milestone M2 (PR)
-- **Next step**: M2 PR open; orchestrator waits on CI and merges
+- **Phase**: milestone M3 (review)
+- **Next step**: M3 review A and B, gate, PR
 
 ## Pull requests
 
@@ -108,9 +108,7 @@ quickstart.md Verify lines corrected). Cosign: installer v4.1.4 by commit, `cosi
 
 ## Handover
 
-Done: M2 implemented (T009-T020, T055 ticked; commits: golden+chart-defaults red, secrets/exposure red, implementation, review-A fixes, drift-M2). Render tests pass with helm v4.3.2/kubeconform from scratchpad; scripts/chart-check.sh ok (11 values sets); chart-local.test.sh ok with PyYAML on PYTHONPATH. Review A (code-review high): 1 important (inline client_secret regex) fixed, nits fixed or declined (shared harness not merged into chart-conformance; port-collision and unimplemented-route keys by design). Review B (sonnet): CLEAN.
-Open: the full gate `mise run gate` is RED for reasons outside this diff (no Rust changed): micold-core process::tests (2, red on origin/main), terminal_history_store, micold-daemon change_reads, git_credential, session_extras, supervisor::config_git_tests and others (environmental; this host), plus scripts/tests/check-criteria-observables.test.sh case "a row outside the section does not count" (red on origin/main from a git archive). Log: scratchpad gate-full.log. Scoped gate was otherwise green (chart tests, fmt). Not pushed, no PR.
-Next: orchestrator decides (see Open escalation); then verdict recording, push and PR (tasks/pr.md), title `feat(1740): link listener, secret files and Services in the Helm chart (#1740)`, body ends Refs #1740.
+None.
 
 ## Open escalation
 
