@@ -45,6 +45,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review plan | 2 | design | d20e8f4c27886688aab2fbb02b36026d31f2e504 | 5a4360305165c05519ea075a198c47097e44548d:2915f1182cee362e7904b0434d2bc197419c539a | CLEAN 1 MINOR fixed, prose only |
 | Review tasks | 1 | design | f9f1a34cd9f07437131df51f4b4edafb103d8b80 | 066b0e638a98870b036e8cdff6123c6a8b845e3c:f9f1a34cd9f07437131df51f4b4edafb103d8b80 | CHANGES 1 MAJOR (US3-2 test moved into T015/M1) 2 MINOR fixed |
 | Review tasks | 2 | design | 90f63ed6d3b56bc95b7fbbfd634101a3b10a5b35 | df0c6d8d5e4329c80594e7061baeddc7da7f2d64:90f63ed6d3b56bc95b7fbbfd634101a3b10a5b35 | CLEAN |
+| Review design PR | 1 | 2346 | fb54aa8dc2c0bf2f94d317584165307639fb44a4 | 5379d1649584ba27dac01f4c394528c6df0069b2:6c2fa254164e6812f5e6a2cad667ad970a4170f3 | CHANGES 1 MAJOR (M1 protocol jest Verify) fixed, 2 MINOR left |
+| Review design PR | 2 | 2346 | fb54aa8dc2c0bf2f94d317584165307639fb44a4 | 4fccf14f77e81d606ad20eb47ff36807b57b0e31:fb54aa8dc2c0bf2f94d317584165307639fb44a4 | CLEAN 1 MINOR left |
 
 ## Declined review findings
 
@@ -63,3 +65,4 @@ None.
 
 - Showing the CLI's own refusal text in the chips (client `ApiError` carries only a reason; plan research R3 keeps parity with effort and mode).
 - Offering the CLI's runtime-reported model list in the web client (needs the list relayed through the client API).
+- PR 2346 review MINORs left for the M1 unit to weigh: T026 (US3-1 chip-reads-row test) sits in M2 though T017/T019/T020 ship the behaviour in M1; M1 has no `e2e/phone.spec.ts` check of the new Model chip at 360 px (T023 adds it in M2).
