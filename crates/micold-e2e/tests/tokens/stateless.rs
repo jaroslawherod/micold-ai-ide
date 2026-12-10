@@ -10,7 +10,7 @@ use std::time::Duration;
 use micold_e2e::env::cluster_or_skip;
 use serde_json::{json, Value};
 
-use crate::support::{cloned_project, forget_tokens_of, ready, Api, DAEMONS};
+use crate::support::{cloned_project, forget_tokens_of, ready, restart_daemon, Api, DAEMONS};
 
 const OWN: &str = "fake-good-initech-0123456789";
 const URL: &str = "https://github.com/initech/core";
@@ -113,4 +113,52 @@ fn a_daemon_killed_with_a_running_task_lists_it_and_restart_hands_a_fresh_token(
     assert_eq!(restarted["type"], "ok", "{restarted}");
     assert_eq!(held(&api, daemon).len(), 1, "the task holds a fresh token");
     assert!(interrupted(&api).is_empty());
+}
+
+/// #2299: a project cloned after the daemon went stateless is listed again once daemon-0 restarts
+/// and the orchestrator container restarts (what `local-stack-down` then `local-stack` does): the
+/// orchestrator's registry places it, and lists it to the restarted daemon, which keeps no catalog.
+#[test]
+fn a_project_cloned_after_migration_is_listed_again_when_the_daemon_restarts() {
+    let Some(cluster) = cluster_or_skip("tokens::stateless") else {
+        return;
+    };
+    ready(&cluster);
+    let api = Api::open(&cluster);
+    let mut ws = api.connect();
+    let daemon = DAEMONS[0];
+    api.wait_online(daemon, Duration::from_secs(120));
+    forget_tokens_of(&api, &mut ws, "initech");
+    api.check(
+        ws.ask(json!({"type":"add_github_token","name":"initech","value":OWN,"owner":"initech"}))
+            .expect("add_github_token"),
+        "add_github_token",
+    );
+    let project = cloned_project(&api, &mut ws, daemon, URL);
+    api.until(
+        "the daemon to drop its project file",
+        Duration::from_secs(180),
+        || (!exists(&api, "projects.json")).then_some(()),
+    );
+
+    // #2299 is the whole stack: the daemon restarts (until the new process answers), then the
+    // orchestrator container, which forgets the daemon's earlier boot.
+    restart_daemon(&api, daemon);
+    let pod = cluster.orchestrator_pod().expect("the orchestrator pod");
+    let _ = cluster.exec(&pod, "orchestrator", &["sh", "-c", "kill -TERM 1"]);
+    ready(&cluster);
+    let api = Api::open(&cluster);
+    api.wait_online(daemon, Duration::from_secs(180));
+    // The orchestrator's cached view may list the row before the daemon does: ask the daemon.
+    api.until(
+        "the restarted daemon to list the project again",
+        Duration::from_secs(180),
+        || {
+            let reply = api
+                .connect()
+                .ask(json!({"type":"list_branches","daemon":daemon,"project":project}))
+                .ok()?;
+            (reply["type"] != "error").then_some(())
+        },
+    );
 }
