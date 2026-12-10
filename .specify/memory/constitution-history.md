@@ -366,3 +366,27 @@ Version change: 2.0.0 -> 3.0.0 (MAJOR: Principle I exception removed).
 - Added: Dependencies "latest stable" rule (owner, 2026-11-17).
 - Added: Diff-coverage gate (80% blocking, mutants advisory; #1931).
 - Added: Spec-driven workflow gate (spec-kit, /speckit-autopilot, PR title format).
+
+## 3.1.0 (2026-12-10)
+
+Version change: 3.0.0 -> 3.1.0 (MINOR: existing guidance materially expanded; #2327).
+
+- Changed: Principle III's project-root (Default) exception now lets a Default session create,
+  rename and delete a worktree through the application's tool server (`create_worktree`,
+  `rename_worktree`, `delete_worktree`); a deletion still waits for the user's confirmation. A
+  Default session still MUST NOT create, rename or remove a worktree by any other means, nor modify
+  one in any other way. The base rule defers to the exception, and the rationale says why.
+- Changed: the Isolation & lifecycle gate names creating, renaming and deleting worktrees through
+  the tool server as part of the Default exception the integration tests must cover.
+
+Dependent files checked:
+  - ✅ .specify/templates/plan-template.md — Principle III check (line 48) does not restate the
+       Default exception's verbs; no edit required.
+  - ✅ .specify/templates/spec-template.md, tasks-template.md, checklist-template.md — no
+       restatement of the Default exception; no edit required.
+  - ✅ docs/user-guide/agent-tools.md — says a session in the project folder can rename and
+       delete worktrees, with the delete dialog.
+  - ✅ crates/micold-core/src/mcp/policy.rs — the Default refusal and its Principle III message
+       removed.
+  - ✅ crates/micold-core/src/mcp/tools.rs — the `rename_worktree` and `delete_worktree`
+       descriptions no longer say a Default session is refused.

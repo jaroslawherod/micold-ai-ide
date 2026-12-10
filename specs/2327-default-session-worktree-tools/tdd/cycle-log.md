@@ -48,3 +48,12 @@ green, including `a_default_session_is_refused_rename_worktree` and `a_default_s
 - **Refactor**: the catalog test builds the banned phrase at run time, so the quickstart's `grep -rn "(Default) is refused" crates` has no hit.
   T022's greps: no hit for the phrase, no `Principle III` in `crates/*/src/mcp`, no `is_refused_rename|is_refused_delete|still_refused_rename`
   test, and the `FR-015a` hits left in `crates` are the unrelated session-close requirement of an older spec.
+
+## US3 — the constitution and the user guide say so (T023–T028)
+
+- **Red** (quickstart.md *Text checks*, T023): no `3.1.0` in either constitution file (`grep` exit 1);
+  `constitution.md:69: MUST NOT rename, modify, or remove a worktree by any means, the tool server included.` and
+  `:84: … Renaming and removing stay forbidden:`; `agent-tools.md:149: project folder is kept separate from the worktrees that exist, and an assistant there is refused`.
+  The `crates` check already had no hit after T022, as T023 says.
+- **Green** (T028): `3.1.0` in both files; the other three checks print nothing.
+- **Notes**: T025 found no template restating the Default exception's verbs; nothing edited there.

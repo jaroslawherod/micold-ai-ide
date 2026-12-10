@@ -57,16 +57,16 @@ as "Default". No session may run in any other unmanaged or arbitrary directory.
 - All file and version-control operations MUST be worktree-aware, operating against the
   worktree — or, for a Default session, the project root — bound to the active session.
 - The project root MAY host session(s) under the "Default" label, alongside its
-  worktrees. A Default session MUST NOT create, modify, or remove any git worktree, and
-  MUST NOT be presented or styled as one.
-- **Exception — creating a worktree through the application's tool server.** A Default
-  session MAY create a worktree, and only create one, by calling the application's own
-  agent tool server (the MCP `create_worktree` tool), because that call is the application
-  creating the worktree on the session's behalf: it runs the same operation as the
-  create-worktree dialog, records the worktree as created by the application, and shows it
-  in every window. The exception covers nothing else. A Default session MUST NOT create a
-  worktree by any other means (a `git worktree` command, a script, a file operation), and
-  MUST NOT rename, modify, or remove a worktree by any means, the tool server included.
+  worktrees. A Default session MUST NOT create, modify, or remove any git worktree, except
+  as the next bullet allows, and MUST NOT be presented or styled as one.
+- **Exception — creating, renaming and deleting a worktree through the application's tool
+  server.** A Default session MAY create, rename and delete a worktree by calling the
+  application's own agent tool server (the MCP `create_worktree`, `rename_worktree` and
+  `delete_worktree` tools), because each call is the application performing the operation on
+  the session's behalf after its own checks — and, for deletion, after the user confirms it —
+  exactly as the corresponding dialog would. A Default session MUST NOT create, rename or
+  remove a worktree by any other means (a `git worktree` command, a script, a file
+  operation), and MUST NOT modify a worktree in any other way.
 - This exception is scoped narrowly to the project's own root: it exists solely to let
   a session run directly against the project's current checkout when branch isolation
   is unnecessary or undesired. It does not extend to any other non-worktree directory.
@@ -81,9 +81,10 @@ branch-isolated (quick commands, inspecting the current checkout) without openin
 door to unmanaged, ad hoc session locations. A Default session may ask the application to
 create a worktree because that keeps the lifecycle where this principle puts it — inside
 the application — while letting a session in the project root hand work off to an isolated
-worktree instead of doing it in the shared checkout. Renaming and removing stay forbidden:
-they change or destroy a location other sessions run in, and the project root is the one
-place that hosts sessions with no worktree of their own to answer for.
+worktree instead of doing it in the shared checkout. The same holds for renaming and
+deleting: the tool server keeps the lifecycle inside the application, where the deletion
+dialog lets the user approve each removal, so a Default session that hands work to
+worktrees can also rename and clean them up without manual steps.
 
 ### IV. Local-First Storage (NON-NEGOTIABLE)
 
@@ -258,8 +259,9 @@ every call site — which itself removes a common excuse to fork a bespoke widge
   Review rejects a task that spans more than a day of work unless the reason it cannot be
   split is recorded.
 - **Isolation & lifecycle gate**: Session isolation (Principle II), worktree lifecycle,
-  and the project-root ("Default") session exception (Principle III) MUST be covered by
-  integration tests, not unit tests alone.
+  and the project-root ("Default") session exception (Principle III), including creating,
+  renaming and deleting worktrees through the tool server, MUST be covered by integration
+  tests, not unit tests alone.
 
 ## Governance
 
@@ -280,4 +282,4 @@ convention, or habit conflicts with it, this constitution prevails.
   principles. Complexity that violates a principle MUST be either removed or explicitly
   justified and recorded.
 
-**Version**: 3.0.0 | **Ratified**: 2026-07-13 | **Last Amended**: 2026-12-09
+**Version**: 3.1.0 | **Ratified**: 2026-07-13 | **Last Amended**: 2026-12-10
