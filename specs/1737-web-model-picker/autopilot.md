@@ -47,11 +47,13 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Spec | 2 | fix diff | 845ccc4a320ed247744762ab96a3c83ef2714a83 | 4e318dc04a88a90bdada3d331b36b7e6845ac2f6:845ccc4a320ed247744762ab96a3c83ef2714a83 | CLEAN |
 | Plan | 1 | design | 11cee66b5c37f38245e4a2eee64ef5526895d5fc | 296852cbb59e22a88a8bcd5afff9267cef6d414f:6f543d1031e586aeaa237174d0ac0c159632bf94 | CHANGES: 2 MAJOR, 2 MINOR (all fixed) |
 | Plan | 2 | design | 11cee66b5c37f38245e4a2eee64ef5526895d5fc | 3445af28765dccbbfd25409ab57bc3338f79e144:11cee66b5c37f38245e4a2eee64ef5526895d5fc | CLEAN |
+| Tasks | 1 | tasks.md, plan.md | b7bd6b4808dc3971c1a103b30b3ab62dceda7a11 | d47c0ab6998b0ecaa0f14aa9057ff59b613af0fa:b7bd6b4808dc3971c1a103b30b3ab62dceda7a11 | CHANGES: 2 MAJOR, 3 MINOR (F1, F2, F4, F5 fixed; F3 partly) |
 
 ## Declined review findings
 
 | Milestone | Review | Finding | Why declined |
 |---|---|---|---|
+| tasks | Tasks 1 | F3 MINOR: split T010, T011, T019 into test and code tasks | Partly: T011's `[P]` dropped (it depends on T010); the test-then-code order is stated in each task, and splitting would renumber all later tasks for a MINOR |
 
 ## Handover
 

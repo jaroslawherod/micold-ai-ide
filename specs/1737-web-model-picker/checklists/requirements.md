@@ -31,7 +31,7 @@
 
 ## Notes
 
-- Two markers stay open for the clarify unit: FR-012 (model at session creation, from #2250) and
-  FR-013 (`/model` in the web composer).
+- The two markers left for clarify, FR-012 (model at session creation, from #2250) and FR-013
+  (`/model` in the web composer), were resolved there (ledger D3, D4; spec.md *Clarifications*).
 - FR-011 (mock backend) and FR-014 (Playwright on three engines) name test tooling on purpose: the
   issue's acceptance criteria and constitution Principles I and VI require them.

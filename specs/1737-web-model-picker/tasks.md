@@ -53,7 +53,7 @@ them. No UI. Serves FR-003–FR-007 (daemon side), FR-009 (daemon side), FR-010,
 - [ ] T001 [P] Add failing contract round trips in the `#[cfg(test)]` module of `crates/micold-core/src/client_api/messages.rs` for every example of `contracts/model-ws.md`: `set_model` with `"model":"opus"` and without `model` (Default); the session row with `"provider":"claude_code","model":"opus"` and a row with neither (absent = Default or terminal, absent provider from an older orchestrator); `transcript_opened` with `models` (`ReportedModelRow { value, display_name?, description? }`, no effort field) and without it (skipped when empty); `models_reported { session, models, raw? }`; `transcript_entries` with kind `model_changed` and kind `model_refused` carrying `ContentEntry.model`. Add `set_model` to the write-request cases of `crates/micold-core/src/client_api/classify.rs` tests (`may_drive`).
 - [ ] T002 [P] Add failing tests in `crates/micold-core/src/client_api/content.rs`: `entries` maps `StructuredEvent::ModelChanged { model }` to a `Role::System` entry of kind `model_changed` (text = the resolved model) and `ModelRefused { model, message }` to kind `model_refused` (text = the reason, `model` = the refused name), both with and without `raw`; `reported_models(events)` returns the last `CommandsReported.models` as `ReportedModelRow`s (dropping `effort`) and `None` when never reported.
 - [ ] T003 [P] Add failing `set_model` cases to `crates/micold-daemon/tests/orchestrator/ws_structured.rs` against the stand-in CLI: idle accepted → `ok`, the row's `model` reaches a second socket within 1 s, a `model_changed` entry follows, the CLI process is the same; busy → `ok`, the turn is not interrupted and the change applies at the turn's end; not running → stored, the next launch's argv has `--model`; invalid names (`""`, `"a b"`, `"-x"`, 129 bytes) → `refused` `invalid_model` with the `ModelRefusal` sentence and nothing sent to the daemon; idle refused → `refused` `model_refused` with the CLI's text, row unchanged; busy refused → `ok`, then a `model_refused` entry and the row back on the previous model; terminal session → `refused` `model_refused` with `TERMINAL_MODEL_REFUSAL`; Default (no `model`) clears the row's `model`; two sockets pick in quick succession and both end on the last accepted pick (FR-010); another session's row is untouched (Constitution II).
-- [ ] T004 [P] Add failing row and list cases to `crates/micold-daemon/tests/orchestrator/ws_structured.rs`: a structured Claude Code row carries `provider: "claude_code"` and its `model`; a terminal row has no `model`; `transcript_opened` carries `models` once the stand-in reported a list and omits it before; a relaunch pushes `models_reported` to every socket following the transcript.
+- [ ] T004 Add failing row and list cases to `crates/micold-daemon/tests/orchestrator/ws_structured.rs`: a structured Claude Code row carries `provider: "claude_code"` and its `model`; a terminal row has no `model`; `transcript_opened` carries `models` once the stand-in reported a list and omits it before; a relaunch pushes `models_reported` to every socket following the transcript.
 
 ### Implementation
 
@@ -63,7 +63,7 @@ them. No UI. Serves FR-003–FR-007 (daemon side), FR-009 (daemon side), FR-010,
 - [ ] T008 Fill `TranscriptOpened.models` from `content::reported_models` in `crates/micold-daemon/src/orchestrator/directory.rs`, and have the relay step in `crates/micold-daemon/src/orchestrator/transcript.rs` yield the list beside the entries and push `models_reported` (with `raw` as `transcript_entries` does) after each `CommandsReported` (T004 green).
 - [ ] T009 Regenerate `packages/protocol/schema/client-api.schema.json` and `packages/protocol/src/generated/client-api.ts` with `mise run api-types`; update `crates/micold-core/tests/schema_hash.rs` if it pins the client-API schema.
 - [ ] T010 [P] Add failing tests, then the code: `packages/protocol/tests/wire.test.ts` maps `model`/`provider` on the row, `models` on `transcript_opened`, `models_reported`, and the two entry kinds; `packages/protocol/tests/api.test.ts` sends `set_model` with and without `model`. Implement in `packages/protocol/src/types.ts` (`Session.model?`, `Session.provider?`, `ReportedModel`), `packages/protocol/src/wire.ts`, `packages/protocol/src/api.ts` (`setModel(daemon, session, model?)`) and `packages/protocol/src/real/RealOrchestratorApi.ts`.
-- [ ] T011 [P] Add failing tests in `packages/protocol/tests/mock.test.ts` (and the `setModel` case in `packages/protocol/tests/mockContract.test.ts`), then implement in `packages/protocol/src/mock/index.ts`: `setModel` upserts the row's `model` (absent for Default) and appends a `model_changed` entry; the name `refuse-me` rejects with `refused` `model_refused` and a fixed reason, row unchanged; mock structured Claude Code rows carry `provider: "claude_code"`; a transcript open reports `sonnet`, `opus` and `refuse-me` as `models` (so the M3 e2e can pick a refused model from the list).
+- [ ] T011 After T010 (the mock implements its `OrchestratorApi` additions), add failing tests in `packages/protocol/tests/mock.test.ts` (and the `setModel` case in `packages/protocol/tests/mockContract.test.ts`), then implement in `packages/protocol/src/mock/index.ts`: `setModel` upserts the row's `model` (absent for Default) and appends a `model_changed` entry; the name `refuse-me` rejects with `refused` `model_refused` and a fixed reason, row unchanged; mock structured Claude Code rows carry `provider: "claude_code"`; a transcript open reports `sonnet`, `opus` and `refuse-me` as `models` (so the M3 e2e can pick a refused model from the list).
 - [ ] T012 Add `set_model` and the row's `model`/`provider` to the *Web API* bullet of *Structured agent sessions* in `docs/user-guide/web-client.md`.
 
 **Checkpoint**: `/api/ws` changes and reports a session's model; nothing in the UI changes yet.
@@ -107,7 +107,7 @@ change; the transcript marks it. The typed name follows in Phase 5.
 ### Tests (MANDATORY — Constitution I) ⚠️
 
 - [ ] T021 [P] [US1] Create `apps/client/tests/transcript/modelChip.test.tsx` with failing cases: the chip label is "Model: Default", the chosen name, or the reported display name; the options are Default, the reported rows (a `default` row merged into Default, never twice; label = display name else value; description shown), or `sonnet`/`opus`/`haiku` when none were reported, plus the current choice when not listed, with the current one marked; the chip is absent for a terminal row and for a structured row whose `provider` is not `claude_code` (FR-009); it is disabled when `enabled` is false and while its own request is in flight (FR-008); a pick calls `setModel` with the value, and Default with no model.
-- [ ] T022 [P] [US2] Add failing refusal cases to `apps/client/tests/transcript/modelChip.test.tsx`: a `model_refused` refusal shows its `message` verbatim under the chip and the chip keeps the row's model (FR-006, SC-003); a transport failure shows `model.failed` with the generic reason (US2 scenario 4).
+- [ ] T022 [US2] Add failing refusal cases to `apps/client/tests/transcript/modelChip.test.tsx`: a `model_refused` refusal shows its `message` verbatim under the chip and the chip keeps the row's model (FR-006, SC-003); a transport failure shows `model.failed` with the generic reason (US2 scenario 4).
 - [ ] T023 [P] [US1] Add a failing case to `apps/client/tests/components/ChoiceChip.test.tsx`: an option with a `description` renders it as a second line.
 - [ ] T024 [P] [US1] Add failing cases to `apps/client/tests/transcript/TranscriptView.test.tsx`: a `model_changed` entry renders "Model: {model}", a `model_refused` entry renders "Model {model} not used: {reason}", both through the status-line rendering.
 - [ ] T025 [P] [US1] Create `packages/protocol/tests/model.test.ts` with failing option-list cases (data-model.md *Reported model*): a `default` row merges into Default; an empty or absent list becomes `sonnet`, `opus`, `haiku`; a current choice not in the list is added. Add the FR-013 guard to `apps/client/tests/transcript/commands.test.ts`: the command list has no `/model` and no `/effort` (a regression guard: it passes today, so it has no Red phase and no implementation task).
@@ -203,8 +203,8 @@ No code. The close unit does these in the close PR.
 
 ### Parallel Opportunities
 
-- T001–T004 (different files or independent cases); T010 and T011 after T009.
-- T013–T015; T021–T025; T034–T036.
+- T001, T002 and T003 (different files); T004 after T003 (same file); T010 after T009, T011 after T010.
+- T013–T015; T021, T023, T024, T025 (T022 after T021, same file); T034–T036.
 - i18n (T030) beside the chip code.
 
 ## Parallel Example: Phase 4
@@ -254,7 +254,7 @@ Phase 3 M2, Phase 4 M3, Phase 5 M4, Phase 6 M5.
 - **Tasks**: T021–T033
 - **Deliverable**: the web composer of a structured Claude Code session shows a model chip; picking a listed model changes it, a refusal shows Claude Code's reason, a second window sees the change, and the transcript marks it.
 - **Satisfies**: US1 scenarios 1–3, 6 (without the typed name); US2 scenarios 1, 2, 4; US3 scenarios 1–2; FR-001, FR-002 (listed models), FR-005, FR-006, FR-008, FR-009, FR-013, FR-014 (composer cases); SC-002, SC-003, SC-004
-- **Verify**: `pnpm --filter @micold/client test -- modelChip ChoiceChip TranscriptView commands`; `mise run client-e2e` (`e2e/composer.spec.ts`); `mise run client-e2e-stack` (`e2e/stack/structured.spec.ts`)
+- **Verify**: `pnpm --filter @micold/protocol test -- model`; `pnpm --filter @micold/client test -- modelChip ChoiceChip TranscriptView commands`; `mise run client-e2e` (`e2e/composer.spec.ts`); `mise run client-e2e-stack` (`e2e/stack/structured.spec.ts`)
 - **Depends on**: M1
 - **Tier**: full
 
@@ -263,7 +263,7 @@ Phase 3 M2, Phase 4 M3, Phase 5 M4, Phase 6 M5.
 - **Tasks**: T034–T041
 - **Deliverable**: **Other model…** in the model chip opens a dialog that refuses invalid names with a reason and changes the model to a valid typed name.
 - **Satisfies**: US1 scenario 6 (typed name); US2 scenario 3; FR-002 (typed name), FR-007 (client); SC-001, SC-004
-- **Verify**: `pnpm --filter @micold/protocol test -- model`; `pnpm --filter @micold/client test -- modelChip TextEntryDialog`; `mise run client-e2e` (typed-name cases of `e2e/composer.spec.ts`)
+- **Verify**: `pnpm --filter @micold/protocol test -- model`; `pnpm --filter @micold/client test -- modelChip TextEntryDialog`; `mise run client-e2e` (typed-name cases of `e2e/composer.spec.ts`); `mise run client-e2e-stack` (typed-name case of `e2e/stack/structured.spec.ts`)
 - **Depends on**: M3
 - **Tier**: full
 
@@ -272,7 +272,7 @@ Phase 3 M2, Phase 4 M3, Phase 5 M4, Phase 6 M5.
 - **Tasks**: T042–T045
 - **Deliverable**: the web New session dialog offers a model for a structured Claude Code session, and the new session's first prompt runs on it.
 - **Satisfies**: US1 scenario 7; FR-012; FR-014 (dialog case); SC-004, SC-005
-- **Verify**: `pnpm --filter @micold/client test -- NewSessionDialog`; `mise run client-e2e` (`e2e/new-session-picker.spec.ts`)
+- **Verify**: `pnpm --filter @micold/client test -- NewSessionDialog`; `mise run client-e2e` (`e2e/new-session-picker.spec.ts`); `mise run client-e2e-stack` (create-with-model case of `e2e/stack/structured.spec.ts`: the first launch reports `opus`)
 - **Depends on**: M2, M4
 - **Tier**: light
 
