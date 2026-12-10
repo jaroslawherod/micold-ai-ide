@@ -28,6 +28,15 @@ async fn replaced_orchestrator() -> (Api, Arc<micold_daemon::state::DaemonState>
 async fn replaced_orchestrator_seeded(
     seed: impl FnOnce(&Path, &str, &Path) + Send,
 ) -> (Api, Arc<micold_daemon::state::DaemonState>, String, PathBuf) {
+    replaced_orchestrator_with(seed, false).await
+}
+
+/// As [`replaced_orchestrator_seeded`]; with `ended` the task's only session is ended before the
+/// first orchestrator stops, so the task is over when the second starts.
+async fn replaced_orchestrator_with(
+    seed: impl FnOnce(&Path, &str, &Path) + Send,
+    ended: bool,
+) -> (Api, Arc<micold_daemon::state::DaemonState>, String, PathBuf) {
     fake_stream_cli();
     let s = stand();
     crate::mcp::git(
@@ -59,6 +68,14 @@ async fn replaced_orchestrator_seeded(
         .await;
     assert_eq!(made["type"], "session_created", "{made}");
     assert_eq!(served(&d, &one).as_deref(), Some(ORG_TOKEN));
+    if ended {
+        let session = made["session"].as_str().expect("a session id");
+        let over = ws
+            .ask(json!({"id":5,"type":"end_session","daemon":"d1","session":session}))
+            .await;
+        assert_eq!(over["type"], "ok", "{over}");
+        assert_eq!(served(&d, &one), None, "the daemon ended the task");
+    }
     // The write to the store is queued behind the change; give it a moment.
     tokio::time::sleep(Duration::from_millis(300)).await;
     drop(ws);
@@ -128,6 +145,110 @@ async fn a_token_replaced_after_an_orchestrator_restart_reaches_the_running_task
         }
     })
     .await;
+}
+
+/// #2309 FR-013, FR-015 (T036, in process, the shape of the e2e): a note made after the first
+/// restart (the task ended and held again) survives the second, and a token replaced then reaches
+/// the task. No session is made after the last restart: the daemon's task is told only because the
+/// orchestrator loaded its note.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_note_made_after_a_restart_survives_the_next_one() {
+    let _quiet = crate::support::children_quiet().await;
+    let (api, state, one, _) = replaced_orchestrator().await;
+    let mut ws = api.client().await;
+    let d = Daemon::link_announcing(&api.orchestrator, "d1", Arc::clone(&state), |_| {});
+    d.listed_online(&api.orchestrator).await;
+    // The task ends and is held again: its note is written by the restarted orchestrator.
+    let session = state
+        .catalog_snapshot()
+        .projects
+        .iter()
+        .flat_map(|p| p.sessions.iter().map(|s| s.id.to_string()))
+        .next()
+        .expect("the session of the task");
+    let over = ws
+        .ask(json!({"id":5,"type":"end_session","daemon":"d1","session":session}))
+        .await;
+    assert_eq!(over["type"], "ok", "{over}");
+    let made = ws
+        .ask(
+            json!({"id":6,"type":"create_session","daemon":"d1","project":one,
+            "location":format!("{one}#"),"kind":"terminal"}),
+        )
+        .await;
+    assert_eq!(made["type"], "session_created", "{made}");
+    assert_eq!(served(&d, &one).as_deref(), Some(ORG_TOKEN));
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    drop((ws, d));
+    let dir = api.stop().await;
+    let api = Api::start_tokens_in(dir, fast(), |_, _| {}).await;
+    let mut ws = api.client().await;
+    let d = Daemon::link_announcing(&api.orchestrator, "d1", state, |_| {});
+    d.listed_online(&api.orchestrator).await;
+    let listed = ws.ask(json!({"id":21,"type":"list_github_tokens"})).await;
+    let token = listed["tokens"]
+        .as_array()
+        .and_then(|t| t.iter().find(|t| t["name"] == "org"))
+        .and_then(|t| t["id"].as_str())
+        .unwrap_or_else(|| panic!("no org token: {listed}"))
+        .to_owned();
+    let replaced = ws
+        .ask(json!({"id":22,"type":"replace_github_token","token":token,
+            "value":"fake-good-replacement-for-the-org","owner":"max-speed"}))
+        .await;
+    assert!(replaced["tokens"].is_array(), "{replaced}");
+    crate::support::within("the replaced token reaches the task", async {
+        while served(&d, &one).as_deref() != Some("fake-good-replacement-for-the-org") {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await;
+}
+
+/// #2309 US4 AS2, FR-010 (T032): a task that ended before the orchestrator stopped leaves no note
+/// and no row in the store, so the replacement does not restore it and a token replaced after is
+/// told to no daemon. The interrupted row of a daemon that restarted too is the same: its end
+/// (the last session of its location going) drops the note with the row.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_ended_task_is_not_restored_from_its_note() {
+    let _quiet = crate::support::children_quiet().await;
+    let (api, state, one, _) = replaced_orchestrator_with(|_, _, _| {}, true).await;
+    let mut ws = api.client().await;
+    let d = Daemon::link_announcing(&api.orchestrator, "d1", state, |_| {});
+    d.listed_online(&api.orchestrator).await;
+    let listed = ws.ask(json!({"id":21,"type":"list_github_tokens"})).await;
+    let token = listed["tokens"]
+        .as_array()
+        .and_then(|t| t.iter().find(|t| t["name"] == "org"))
+        .and_then(|t| t["id"].as_str())
+        .unwrap_or_else(|| panic!("no org token: {listed}"))
+        .to_owned();
+    let replaced = ws
+        .ask(json!({"id":22,"type":"replace_github_token","token":token,
+            "value":"fake-good-replacement-for-the-org","owner":"max-speed"}))
+        .await;
+    assert!(replaced["tokens"].is_array(), "{replaced}");
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(served(&d, &one), None, "the ended task was told a token");
+    assert!(interrupted(&mut ws, 23).await.is_empty());
+    drop((ws, d));
+    let dir = api.stop().await;
+    let (notes, rows) = std::thread::scope(|s| {
+        s.spawn(|| {
+            let db = micold_daemon::orchestrator::db::StoreHandle::open_sqlite(dir.path()).unwrap();
+            let notes = micold_daemon::orchestrator::db::handovers::SqlHandoverStore::new(
+                db,
+                micold_core::orchestrator::TenantId::default(),
+            )
+            .load()
+            .unwrap();
+            (notes, book_in(dir.path()).load().unwrap().rows)
+        })
+        .join()
+        .unwrap()
+    });
+    assert!(notes.is_empty(), "a note of the ended task: {notes:?}");
+    assert!(rows.is_empty(), "a row of the ended task: {rows:?}");
 }
 
 /// US2 AS1, SC-004: the daemon restarted while the orchestrator was down: the task is interrupted.
