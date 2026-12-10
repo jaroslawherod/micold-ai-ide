@@ -11,12 +11,13 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/1737_triage-web-composer
 - **Started**: 2026-12-08
 - **Phase**: milestones
-- **Next step**: after the design PR merges: milestone M1 (T001–T012). Tasks done: analyze fixed (C1–C3, C5–C10), tasks review 2 rounds CLEAN, checklist all ticked, specs-only gate green. Spec and plan verdict heads predate the rebase onto origin/main (2026-12-10).
+- **Next step**: after the design PR #2353 merges: milestone M1 (T001–T012). Tasks done: analyze fixed (C1–C3, C5–C10), tasks review 2 rounds CLEAN, checklist all ticked, specs-only gate green. Spec and plan verdict heads predate the rebase onto origin/main (2026-12-10).
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
+| #2353 | design (spec, plan, tasks) | open | — |
 
 ## Milestones
 
