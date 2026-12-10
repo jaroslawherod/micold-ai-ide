@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/2327_constitution-let-a-default-project-root-session
 - **Started**: 2026-12-10
 - **Phase**: spec
-- **Next step**: clarify unit: resolve the [NEEDS CLARIFICATION] in spec.md User Story 2 (rename confirmation for a Default caller)
+- **Next step**: clarify unit: resolve the two [NEEDS CLARIFICATION] markers in spec.md (US1 scenario 5 / FR-016 target set; US2 rename confirmation)
 
 ## Pull requests
 
@@ -31,8 +31,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 ## Review rounds
 
 | Review | Round | Scope | Head | Snapshot | Verdict |
-|---|---|---|---|---|---|
+| --- | --- | --- | --- | --- | --- |
 | Spec | 1 | spec.md | 47b388606ddc238af60c75104bca280e28555def | d6de0996c07fabe471795651fffd1f353e110d18:47b388606ddc238af60c75104bca280e28555def | CHANGES: 4 MAJOR, 3 MINOR (all fixed) |
+| Spec | 2 | spec.md | 6c691be38895b729fce01024bce5dafedacb6504 | 60adb0fb80f92abca93a373f5c8449dcc2ebe3ab:564b1fbb374ec85c157a9f52a58cb8d781ca5572 | CLEAN: 2 MINOR (fixed, prose only) |
 
 ## Declined review findings
 
