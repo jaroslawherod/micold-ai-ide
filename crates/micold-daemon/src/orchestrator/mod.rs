@@ -1131,7 +1131,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn sign_in_gives_the_listener_an_audit_store() {
         let dir = tempfile::tempdir().unwrap();
-        let opened = open_store(None, dir.path().to_path_buf(), Arc::new(SystemClock))
+        let opened = open_store(None, dir.path().to_path_buf(), Arc::new(SystemClock), None)
             .await
             .unwrap();
         let allow =
