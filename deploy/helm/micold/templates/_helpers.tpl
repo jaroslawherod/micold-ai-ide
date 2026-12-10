@@ -175,7 +175,7 @@ docker.io/library/busybox:1.37.0@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3
 {{- end }}
 
 {{/*
-Fail when a CRD is not installed (capabilityChecks): include "micold.requireCRD" (list . "<group>/<version>" "<what>" "<values key>").
+Fail when a CRD is not installed (capabilityChecks): include "micold.requireCRD" (list . "<group>/<version>/<Kind>" "<what>" "<values key>").
 */}}
 {{- define "micold.requireCRD" -}}
 {{- $root := index . 0 -}}
