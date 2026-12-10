@@ -1305,6 +1305,20 @@ impl Connection {
                 })
                 .await?
             }
+            RequestBody::SetProjectJiraToken { project, token } => {
+                let actor = self.actor();
+                self.token_store(id, move |s| {
+                    s.set_project_jira_token(&actor, &project, token.as_ref())
+                        .map(|saved| ServerBody::JiraToken { saved })
+                })
+                .await?
+            }
+            RequestBody::DismissTrackerNotice { project } => {
+                self.token_store(id, move |s| {
+                    s.dismiss_tracker_notice(&project).map(|()| ServerBody::Ok)
+                })
+                .await?
+            }
             RequestBody::GetStartupScript { daemon } => {
                 let (editable, script) = self
                     .directory
@@ -1965,6 +1979,12 @@ fn parse(text: &str) -> Result<ClientRequest, Box<ServerMessage>> {
             ErrorCode::UnknownType,
             format!("no request type '{kind}'"),
         )));
+    }
+    let mut value = value;
+    if let (Some(id), "update_project") = (id, kind.as_str()) {
+        super::projects::read_repository_entry(&mut value).map_err(|problem| {
+            Box::new(super::projects::tracker_refusal(&problem).to_message(id))
+        })?;
     }
     serde_json::from_value(value).map_err(|e| {
         Box::new(ServerMessage::error(

@@ -725,6 +725,21 @@ pub enum RequestBody {
         #[serde(default)]
         remove_credentials: Vec<String>,
     },
+    /// Store a registry project's Jira API token on the orchestrator, or remove it for `null`;
+    /// answered `jira_token`, never with the value (#2341, FR-006). Owner only, as
+    /// `update_project`; refused `unknown_project` for an identity the registry does not hold.
+    SetProjectJiraToken {
+        /// The project's identity.
+        project: String,
+        /// The token; `null` (or blank) removes the stored one.
+        token: Option<crate::protocol::messages::SecretText>,
+    },
+    /// Dismiss a registry project's tracker notice for good; answered `ok`, again `ok` when there
+    /// is none (#2341). Owner only, as `update_project`.
+    DismissTrackerNotice {
+        /// The project's identity.
+        project: String,
+    },
     /// The daemon's label-to-type mapping; answered `label_mapping` (#2061 M5c2).
     GetLabelMapping {
         /// The daemon's id.
@@ -1582,6 +1597,8 @@ impl RequestBody {
             | Self::ListInterruptedTasks
             | Self::UpdateProject { .. }
             | Self::DeleteProject { .. }
+            | Self::SetProjectJiraToken { .. }
+            | Self::DismissTrackerNotice { .. }
             | Self::CreateEnrollmentToken { .. }
             | Self::ListEnrollmentTokens
             | Self::RevokeEnrollmentToken { .. }
@@ -2290,6 +2307,12 @@ pub struct RegistryProject {
     /// The longest default prompt it may hold, in characters (FR-018), so the page shows the limit.
     #[serde(default)]
     pub default_prompt_max: u32,
+    /// Its issue tracker (#2341); absent: not set yet, the serving daemon's switches apply.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tracker: Option<crate::project_registry::ProjectTracker>,
+    /// A Jira API token is saved for it (#2341, FR-006); never the value.
+    #[serde(default)]
+    pub jira_token_saved: bool,
     /// Which token it would use (FR-006): `mapped`, `by_owner`, `ambiguous` or `none`.
     pub token_choice: String,
     /// The daemons that may run it, in daemon order.
@@ -2342,6 +2365,12 @@ pub struct ProjectPatch {
         skip_serializing_if = "Option::is_none"
     )]
     pub default_prompt: Option<Option<String>>,
+    /// The issue tracker, replacing the old one whole, in the same write as `jira` (#2341). Stored
+    /// with `origin` `user` and no notice whatever is sent; refused `refused` with the reason
+    /// `invalid_input` and the message naming `missing_jira_field:<field>`, `bad_repository` or
+    /// `other_host`, and nothing is saved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tracker: Option<crate::project_registry::ProjectTracker>,
 }
 
 /// A field that is present, `null` included: `Some(value)`; serde's `default` gives `None` when

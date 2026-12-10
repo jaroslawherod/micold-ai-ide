@@ -6,12 +6,16 @@
 //! Every method blocks on the store: call it from `spawn_blocking`.
 
 use micold_core::client_api::messages::{ProjectPatch, RegistryProject};
+use micold_core::github::{split_remote, GithubRepo, RepoEntryProblem};
 use micold_core::github_token_store::{TokenId, TokenOwner};
 use micold_core::project_identity::ProjectIdentity;
 use micold_core::project_registry::{
-    choose_project_token, GitIdentity, Placement, ProjectEntry, ProjectTokenChoice, TokenCandidate,
+    choose_project_token, GitIdentity, Placement, ProjectEntry, ProjectTokenChoice, ProjectTracker,
+    TokenCandidate, TrackerOrigin, TrackerProblem,
 };
 use micold_core::prompt_template::{validate_project_prompt, MAX_PROJECT_PROMPT_CHARS};
+use micold_core::protocol::messages::SecretText;
+use micold_core::scoped_credential::SecretToken;
 
 use micold_core::work_order::{
     build_clone_order, build_location_order, build_work_order, BuiltOrder, HandedToken,
@@ -31,6 +35,9 @@ pub const PROJECT_DELETED: &str = "project.deleted";
 /// Audit action for a token handed to a daemon with a work order; the detail is the project's
 /// identity, never the value (FR-016).
 pub const HANDED: &str = "token.handed";
+/// Audit action for a project's Jira token set or cleared (#2341); the detail says which, never
+/// the value (FR-006).
+pub const PROJECT_JIRA_TOKEN: &str = "project.jira_token";
 /// The most placements one project holds.
 pub const PLACEMENTS_MAX: usize = 64;
 /// The longest daemon id a placement names, in characters.
@@ -41,6 +48,17 @@ pub const PATH_MAX: usize = 1024;
 pub const URL_MAX: usize = 2048;
 /// The longest default branch name, in characters.
 pub const BRANCH_MAX: usize = 255;
+
+/// One tracker read-modify-write at a time (#2341): a save keeps the stored `notice_dismissed`
+/// and a dismissal rewrites the tracker whole, so neither may undo the other. Not the import's
+/// lock: the import calls `update_project` while it holds that one.
+static TRACKER_WRITES: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn tracker_writes() -> std::sync::MutexGuard<'static, ()> {
+    TRACKER_WRITES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
 
 /// An order with its token's value in it, and which token that was.
 pub struct Handed {
@@ -59,7 +77,10 @@ impl TokenService {
             .projects
             .list()?
             .into_iter()
-            .filter_map(|row| to_wire(row, &candidates))
+            .filter_map(|row| {
+                let jira_token_saved = self.jira_tokens.saved(&row.identity);
+                to_wire(row, &candidates, jira_token_saved)
+            })
             .collect())
     }
 
@@ -286,6 +307,13 @@ impl TokenService {
             Some(branch) => Some(default_branch(branch)?),
             None => None,
         };
+        // #2341: checked against the connection and remote the project will have, before the Jira
+        // settings' own check, so a blank part is named as the contract says.
+        let _tracker_write = patch.tracker.as_ref().map(|_| tracker_writes());
+        let tracker = match &patch.tracker {
+            Some(tracker) => Some(self.checked_tracker(&identity, tracker, patch)?),
+            None => None,
+        };
         let env_allowlist = match &patch.env_allowlist {
             Some(names) => Some(
                 micold_core::session_env::normalize_allowlist(names)
@@ -317,6 +345,7 @@ impl TokenService {
             ("default_prompt", default_prompt.is_some()),
             ("env_allowlist", env_allowlist.is_some()),
             ("jira", jira.is_some()),
+            ("tracker", tracker.is_some()),
             ("repository_url", repository_url.is_some()),
             ("default_branch", default_branch.is_some()),
             ("git_identity", git_author.is_some()),
@@ -336,7 +365,7 @@ impl TokenService {
             placements,
             env_allowlist,
             jira,
-            tracker: None,
+            tracker,
             default_prompt,
         };
         let outcome = self.projects.update(identity.as_str(), &change)?;
@@ -352,6 +381,145 @@ impl TokenService {
         }
         self.registry()
     }
+
+    /// `tracker` as it is stored (#2341): checked with the patch's Jira settings, or the stored
+    /// ones, against the host of the patch's repository URL, or the stored one, or the identity's
+    /// forge; `origin` `user` and no notice whatever the client sent, and a dismissal once made
+    /// is kept.
+    fn checked_tracker(
+        &self,
+        identity: &ProjectIdentity,
+        tracker: &ProjectTracker,
+        patch: &ProjectPatch,
+    ) -> Result<ProjectTracker, TokenFailure> {
+        let row = self
+            .projects
+            .list()?
+            .into_iter()
+            .find(|r| r.identity == identity.as_str());
+        let jira = patch
+            .jira
+            .as_ref()
+            .or_else(|| row.as_ref().and_then(|r| r.jira.as_ref()));
+        let url = patch
+            .repository_url
+            .as_deref()
+            .or_else(|| row.as_ref().and_then(|r| r.repository_url.as_deref()))
+            .map(str::trim)
+            .filter(|url| !url.is_empty());
+        let forge = ProjectEntry::new(identity.clone()).forge;
+        let host = match url {
+            Some(url) => split_remote(url).map(|(host, _, _)| host.to_owned()),
+            None => forge,
+        };
+        tracker
+            .check(jira, host.as_deref())
+            .map_err(|problem| tracker_refusal(&problem))?;
+        let dismissed = row
+            .and_then(|r| r.tracker)
+            .is_some_and(|kept| kept.notice_dismissed);
+        Ok(ProjectTracker {
+            origin: TrackerOrigin::User,
+            notice: None,
+            notice_dismissed: dismissed || tracker.notice_dismissed,
+            ..tracker.clone()
+        })
+    }
+
+    /// Store project `identity`'s Jira API token, or remove it for `None` or a blank text
+    /// (#2341, FR-006); whether one is saved now. The value is never logged or audited.
+    pub fn set_project_jira_token(
+        &self,
+        actor: &str,
+        identity: &str,
+        token: Option<&SecretText>,
+    ) -> Result<bool, TokenFailure> {
+        let identity = identity.trim();
+        self.registered(identity)?;
+        let value = token
+            .map(|t| t.expose().trim())
+            .filter(|value| !value.is_empty());
+        let written = match value {
+            Some(value) => self.jira_tokens.set(identity, &SecretToken::new(value)),
+            None => self.jira_tokens.clear(identity),
+        };
+        written.map_err(|e| super::tokens::io_failure(&e))?;
+        let detail = if value.is_some() { "set" } else { "cleared" };
+        self.audit(actor, PROJECT_JIRA_TOKEN, identity, detail);
+        Ok(self.jira_tokens.saved(identity))
+    }
+
+    /// Dismiss project `identity`'s tracker notice for good (#2341); nothing to do when none is
+    /// pending.
+    pub fn dismiss_tracker_notice(&self, identity: &str) -> Result<(), TokenFailure> {
+        let _tracker_write = tracker_writes();
+        let row = self.registered(identity.trim())?;
+        let Some(tracker) = row.tracker.filter(|t| t.notice.is_some()) else {
+            return Ok(());
+        };
+        let change = RowChange {
+            tracker: Some(ProjectTracker {
+                notice: None,
+                notice_dismissed: true,
+                ..tracker
+            }),
+            ..RowChange::default()
+        };
+        self.projects.update(&row.identity, &change)?;
+        Ok(())
+    }
+
+    /// The registry row of `identity`, or `unknown_project`.
+    fn registered(&self, identity: &str) -> Result<ProjectRow, TokenFailure> {
+        self.projects
+            .list()?
+            .into_iter()
+            .find(|r| r.identity == identity)
+            .ok_or(TokenFailure::ProjectRefused {
+                reason: "unknown_project",
+                names: Vec::new(),
+            })
+    }
+}
+
+/// A refused tracker as the client sees it (#2341, contracts/client-api.md): `invalid_input`,
+/// the message naming the code and then the host or entry.
+pub(super) fn tracker_refusal(problem: &TrackerProblem) -> TokenFailure {
+    let mut names = vec![problem.code()];
+    match problem {
+        TrackerProblem::OtherHost(detail) | TrackerProblem::BadRepository(detail) => {
+            names.push(detail.clone());
+        }
+        TrackerProblem::MissingJiraField(_) => {}
+    }
+    TokenFailure::ProjectRefused {
+        reason: "invalid_input",
+        names,
+    }
+}
+
+/// The GitHub repository of an `update_project` request's tracker as the user typed it (#2341,
+/// research R7): `owner/name`, an HTTPS or SSH URL, or the `{owner, name}` object, each rewritten
+/// to the object; `null` or absent is left alone. Read before the request is, so a bad entry is
+/// refused `bad_repository` (or `other_host`) rather than as a malformed request.
+pub(super) fn read_repository_entry(request: &mut serde_json::Value) -> Result<(), TrackerProblem> {
+    let Some(entry) = request.pointer_mut("/patch/tracker/github/repository") else {
+        return Ok(());
+    };
+    let repo = match &*entry {
+        serde_json::Value::Null => return Ok(()),
+        serde_json::Value::String(text) => {
+            GithubRepo::parse_entry(text).map_err(|problem| match problem {
+                RepoEntryProblem::OtherHost(host) => TrackerProblem::OtherHost(host),
+                RepoEntryProblem::NotARepository => TrackerProblem::BadRepository(text.clone()),
+            })?
+        }
+        other => serde_json::from_value::<GithubRepo>(other.clone())
+            .map_err(|e| TrackerProblem::BadRepository(e.to_string()))?,
+    };
+    *entry =
+        serde_json::to_value(repo).map_err(|e| TrackerProblem::BadRepository(e.to_string()))?;
+    Ok(())
 }
 
 /// A patch's repository URL, trimmed; empty clears it. Only `https://`, `ssh://`, `git://` and
@@ -442,7 +610,11 @@ fn candidates(parsed: &[(TokenId, Option<TokenOwner>)]) -> Vec<TokenCandidate<'_
 }
 
 /// A row as the client sees it; a row whose identity no longer parses is left out.
-fn to_wire(row: ProjectRow, tokens: &[TokenCandidate<'_>]) -> Option<RegistryProject> {
+fn to_wire(
+    row: ProjectRow,
+    tokens: &[TokenCandidate<'_>],
+    jira_token_saved: bool,
+) -> Option<RegistryProject> {
     let entry = ProjectEntry::new(ProjectIdentity::new(row.identity.clone()).ok()?);
     let mapped = row.token.as_deref().and_then(TokenId::parse);
     let choice = match choose_project_token(mapped.as_ref(), entry.repo_owner.as_deref(), tokens) {
@@ -468,6 +640,8 @@ fn to_wire(row: ProjectRow, tokens: &[TokenCandidate<'_>]) -> Option<RegistryPro
         jira: row.jira,
         default_prompt: row.default_prompt,
         default_prompt_max: MAX_PROJECT_PROMPT_CHARS as u32,
+        tracker: row.tracker,
+        jira_token_saved,
         token_choice: choice.to_owned(),
         placements: row
             .placements
