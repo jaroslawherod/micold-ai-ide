@@ -704,6 +704,67 @@ mod tests {
         ));
     }
 
+    /// #2284: what a worktree delete would lose is counted with the entries beyond the lists, and
+    /// every operation maps to its client-API name.
+    #[test]
+    fn a_worktree_delete_holds_what_it_would_lose_and_every_operation_is_named() {
+        let loss = micold_core::protocol::messages::LossSummary {
+            files: vec!["a".to_owned(), "b".to_owned()],
+            files_more: 3,
+            commits: Vec::new(),
+            commits_more: 4,
+            unreadable: false,
+        };
+        let mut msg = requested(
+            9,
+            ConfirmOperation::DeleteWorktree {
+                stop_sessions: true,
+                delete_branch: false,
+            },
+        );
+        if let DaemonMsg::ConfirmationRequested {
+            loss: slot,
+            self_targeted,
+            ..
+        } = &mut msg
+        {
+            *slot = Some(loss);
+            *self_targeted = true;
+        }
+        let mut held = Vec::new();
+        assert!(apply_confirmation(&mut held, &msg, Instant::now()));
+        assert_eq!(held[0].unsaved_files, Some(5));
+        assert_eq!(held[0].unpushed_commits, Some(4));
+        assert!(held[0].self_targeted);
+        for (operation, want) in [
+            (
+                ConfirmOperation::DeleteWorktree {
+                    stop_sessions: false,
+                    delete_branch: false,
+                },
+                ConfirmationOperation::DeleteWorktree,
+            ),
+            (
+                ConfirmOperation::DeleteSession,
+                ConfirmationOperation::DeleteSession,
+            ),
+            (
+                ConfirmOperation::StopSession,
+                ConfirmationOperation::StopSession,
+            ),
+            (
+                ConfirmOperation::InterruptSession,
+                ConfirmationOperation::InterruptSession,
+            ),
+            (
+                ConfirmOperation::SendInput,
+                ConfirmationOperation::SendInput,
+            ),
+        ] {
+            assert_eq!(operation_of(operation), want);
+        }
+    }
+
     /// A `SessionChanged` replaces the held summary of that session alone.
     #[test]
     fn a_session_changed_replaces_that_sessions_summary_only() {

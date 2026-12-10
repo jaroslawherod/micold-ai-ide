@@ -4959,6 +4959,8 @@ mod tests {
         );
         assert_unsupported(d.project_setup("d", "p", None).await);
         assert_unsupported(d.drive_setup("d", "p", "p#", false).await);
+        assert!(d.confirmations().is_empty());
+        assert_unsupported(d.answer_confirmation("d", 1, true).await);
     }
 
     /// A directory over no daemon and no store, for the setup lock tests.

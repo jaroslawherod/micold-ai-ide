@@ -51,4 +51,14 @@ describe("ConfirmationHost", () => {
     await act(async () => fireEvent.press(screen.getByRole("button", { name: "Deny" })));
     expect(screen.getByText("main wants to delete the session “old”.")).toBeTruthy();
   });
+
+  it("warns when the request ends the asker, and says so when the answer does not get through", async () => {
+    const mock = await open();
+    jest.spyOn(mock.api.orchestrator, "answerConfirmation").mockRejectedValueOnce(new Error("down"));
+    await act(async () => void mock.control.requestConfirmation({ ...stop, selfTargeted: true }));
+    expect(screen.getByText("This ends the session that asked.")).toBeTruthy();
+    await act(async () => fireEvent.press(screen.getByRole("button", { name: "Confirm" })));
+    expect(screen.getByRole("alert")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Confirm" })).toBeTruthy();
+  });
 });
