@@ -758,8 +758,8 @@ const TOOLS: &[Tool] = &[
             remote, or the derived inputs, never both. A derived name that collides with an \
             existing branch is refused: use branch with mode instead. The result carries the \
             worktree row plus branch, directory, and for derived inputs type and ticket. Any \
-            session may create, rename and delete a worktree, one running in the project root \
-            (Default) too. When the worktree is for an \
+            session may create, rename and delete a worktree (a delete after the user confirms), \
+            one running in the project root (Default) too. When the worktree is for an \
             issue or ticket, include the issue reference in its name: pass it as `ticket` (with \
             `type` and `name`) or as `github_issue`, not inside a literal `branch`, so the branch \
             is `${type}/${ticket}_${name}` and the directory `${type}-${ticket}_${name}`; the \
