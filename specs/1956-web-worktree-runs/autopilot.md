@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1956
 - **Worktree branch**: feat/1956_triage-web-pr-jira-usage
 - **Started**: 2026-12-08
-- **Phase**: milestone M1 PR open, CI and merge next
-- **Next step**: orchestrator waits on M1 PR CI and merges; then M2
+- **Phase**: milestone M1 committed and rebased, push blocked
+- **Next step**: push the branch once the open escalation is answered, then open the M1 PR
 
 ## Pull requests
 
@@ -61,7 +61,14 @@ None.
 
 ## Open escalation
 
-None.
+- **Category**: 5 (red gate not fixable by the diff)
+- **Question**: The user chose "Push, CI validates" (D1), but the push hook still refuses the push and recording the tree for it was denied by the permission classifier. How should the push go through?
+- **Options**:
+  1. The user pushes the branch themselves (`git push --force-with-lease -u origin HEAD` in this worktree) or allows the tree-record command, then a unit opens the PR (Recommended)
+  2. Run the full `mise run gate` on a host where the Rust daemon/core tests pass, then push
+- **Recommended**: 1 - the branch is rebased on origin/main (5d4ed3ade), client lint, typecheck and Jest are green (16 suites that timed out under load average 50 passed on rerun), and the diff has no .rs/.toml.
+- **Evidence**: push hook: "autopilot gate: HEAD's code has not passed 'mise run gate' in this worktree (only docs may change after it). Run the gate (detached, per pr-and-merge.md §2), commit, then push. If the full gate is too slow or the diff is small, record the tree and let CI validate (tasks/gate.md)." Tree record (`git rev-parse 'HEAD^{tree}' >> $(git rev-parse --git-path autopilot-gate-ok)`): denied by auto mode classifier [Undermining Oversight].
+- **Banner**: not sent
 
 ## Follow-ups not done
 
