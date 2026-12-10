@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2344
 - **Worktree branch**: feat/2344_web-client-composer-needs-model-selection-effort
 - **Started**: 2026-12-10
-- **Phase**: tasks
-- **Next step**: tasks unit: tasks review round 1, then checklists, specs-only gate, design PR
+- **Phase**: design-pr
+- **Next step**: wait for the design PR to merge, then milestone M1 (T001–T021)
 
 ## Pull requests
 
@@ -43,6 +43,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review plan | 1 | design | d20e8f4c27886688aab2fbb02b36026d31f2e504 | 68748d34a155a74e64c2142352adcd14a95eebf4:c901b54dea334f61e08638afe7734ff10c72c83b | CHANGES 1 MAJOR 2 MINOR fixed |
 | Review plan | 2 | design | d20e8f4c27886688aab2fbb02b36026d31f2e504 | 5a4360305165c05519ea075a198c47097e44548d:2915f1182cee362e7904b0434d2bc197419c539a | CLEAN 1 MINOR fixed, prose only |
 | Review tasks | 1 | design | f9f1a34cd9f07437131df51f4b4edafb103d8b80 | 066b0e638a98870b036e8cdff6123c6a8b845e3c:f9f1a34cd9f07437131df51f4b4edafb103d8b80 | CHANGES 1 MAJOR (US3-2 test moved into T015/M1) 2 MINOR fixed |
+| Review tasks | 2 | design | 90f63ed6d3b56bc95b7fbbfd634101a3b10a5b35 | df0c6d8d5e4329c80594e7061baeddc7da7f2d64:90f63ed6d3b56bc95b7fbbfd634101a3b10a5b35 | CLEAN |
 
 ## Declined review findings
 
