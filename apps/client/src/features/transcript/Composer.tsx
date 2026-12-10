@@ -333,7 +333,7 @@ export function Composer({ daemon, sessionId, effort, permissionMode, autoUnavai
             multiline
             dense
             underlineStyle={{ height: 0 }}
-            style={{ flex: 1, backgroundColor: "transparent", paddingVertical: 0, alignSelf: "center" }}
+            style={{ flex: 1, backgroundColor: "transparent", alignSelf: "center" }}
             accessibilityLabel={t("composer.label")}
             placeholder={t("composer.placeholder")}
             value={text}
