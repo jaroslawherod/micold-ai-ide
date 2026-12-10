@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-nt4ivh
 - **Started**: 2026-12-09
 - **Phase**: verify (M3)
-- **Next step**: CI on the M3 PR (kind e2e RED on 6d0a0da80: pod_recovery holder fetch timed out; the e2e now captures the terminal line's output and the task sockets, round 1 of red-ci); read the next failure's "the terminal's fetch said" block
+- **Next step**: CI on the M3 PR (red-ci attempt 2: kind e2e on 3bd4bac8e showed the holder's fetch ran, exit=0, but `octo/repo` is a public repo on the fake, served anonymously so git never asked the credential helper and the fake counted no token; pod_recovery now uses the private `octo/recovery` seeded in deploy/e2e/fake-github.yaml, and prints `git remote -v` and url/credential config keys); read the next failure if red
 
 ## Pull requests
 

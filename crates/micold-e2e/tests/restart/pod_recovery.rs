@@ -45,7 +45,9 @@ mod support;
 use support::{cloned_project, forget_tokens_of, ok, ready, token_id, Api, DAEMONS, IDENTITY};
 
 const DAEMON: &str = "daemon-0";
-const URL: &str = "https://github.com/octo/repo";
+// Private on the fake: git asks the credential helper for a token only when the fake answers 401,
+// and the fake counts only requests that carry one (a public repository is served anonymously).
+const URL: &str = "https://github.com/octo/recovery";
 const TOKEN: &str = "fake-good-octo-pod-recovery-0123456789";
 const REPLACED_TOKEN: &str = "fake-good-octo-pod-recovery-replaced-9876543210";
 const REPLACED_AGAIN: &str = "fake-good-octo-pod-recovery-again-5555555555";
@@ -452,12 +454,14 @@ fn assert_fetch_sees(cluster: &Cluster, terminal: &str, serial: u64, value: &str
             .expect("open_terminal"),
         "open_terminal",
     );
-    let before = api.git_tokens("octo/repo").len();
+    let before = api.git_tokens("octo/recovery").len();
     // The shell's own words go to a file in the daemon, so a fetch that never reached the fake says
     // why: whether the line ran at all (the file exists once it starts), and what git and its
     // credential helper said (no token value is ever printed by either).
     let out = format!("/tmp/pod-recovery-fetch-{}-{serial}", &terminal[..8]);
-    let line = format!("{{ echo started; git fetch origin; echo exit=$?; }} > {out} 2>&1\n");
+    let line = format!(
+        "{{ echo started; git remote -v; git config --show-origin --get-regexp '^(url\\.|credential\\.)'; git fetch origin; echo exit=$?; }} > {out} 2>&1\n"
+    );
     ws.tell(json!({
         "type":"terminal_input","session":terminal,"serial":serial,
         "data":base64::engine::general_purpose::STANDARD.encode(line),
@@ -467,9 +471,9 @@ fn assert_fetch_sees(cluster: &Cluster, terminal: &str, serial: u64, value: &str
         &format!("the terminal's git fetch to reach the fake ({what})"),
         Duration::from_secs(60),
         || fetch_diagnostics(cluster, &out),
-        || (api.git_tokens("octo/repo").len() > before).then_some(()),
+        || (api.git_tokens("octo/recovery").len() > before).then_some(()),
     );
-    let seen = api.git_tokens("octo/repo");
+    let seen = api.git_tokens("octo/recovery");
     assert!(
         seen[before..].iter().all(|t| t == value),
         "the task still held the old token after {what}: {:?}\n{}",
