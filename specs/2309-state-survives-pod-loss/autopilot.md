@@ -10,22 +10,22 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2309
 - **Worktree branch**: claude/project-thread-nt4ivh
 - **Started**: 2026-12-09
-- **Phase**: implement (M1)
-- **Next step**: wait for CI on #2330, squash-merge on green
+- **Phase**: verify (M2)
+- **Next step**: reviews A and B of M2 (no Agent tool in the unit; orchestrator dispatches), then CI on the M2 PR, squash-merge on green
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
 | #2319 | Design | merged | ac897a81d8c7629b78627f97da0534bad60358a0 |
-| #2330 | M1 | open | - |
+| #2330 | M1 | merged | 4429bf8490f24343a00b58a8bcf94093f422fc00 |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001-T020 | full | The reported bug: structured Auto discovery and Restart, task book and boot ids in the SQL store, orchestrator data lock, pod_recovery e2e, chart check, docs | to open (unpushed) | review A round 3 pending (round 2 fixed), B clean |
-| M2 | T021-T028, T034-T035 | full | Daemon session records, restore before discovery, daemon lock, e2e for settings and never-prompted sessions | - | pending |
+| M1 | T001-T020 | full | The reported bug: structured Auto discovery and Restart, task book and boot ids in the SQL store, orchestrator data lock, pod_recovery e2e, chart check, docs | #2330 | merged (4429bf849) |
+| M2 | T021-T028, T034-T035 | full | Daemon session records, restore before discovery, daemon lock, e2e for settings and never-prompted sessions | to open | implemented, gate running, reviews A/B pending |
 | M3 | T029-T033, T036-T037 | full | Handover notes in the store (migration 0014), e2e for a replaced token | - | pending |
 
 ## Decisions
@@ -69,7 +69,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-M1 PR #2330 pushed at 3a702500a, waiting on CI; on green squash-merge (jaro approved 'merge each on green' 2026-12-09 on a card in the #2309 thread); kind e2e pod_recovery found and fixed two real gaps (structured adoption, earlier messages); then M2 (T021-T028, T034-T035), then M3. Scoped gate green (fmt, clippy -D warnings core+daemon, discover_claude_structured, ai_cli_provider); two micold-core `--test main` settings tests (settings_refuses_save_over_failed_read, settings_write_is_logged) fail as root and also fail on origin/main (196f49f71).
+None.
 
 ## Open escalation
 

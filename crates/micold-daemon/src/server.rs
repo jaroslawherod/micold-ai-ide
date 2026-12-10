@@ -220,18 +220,36 @@ pub async fn run() -> io::Result<()> {
 
     // #2126 M9: a daemon outside local mode whose migration step 2 is confirmed keeps no catalog
     // on disk; one upgraded from M8 deletes the files it kept, here, before it reads them.
-    let stateless = micold_core::paths::data_dir().is_some_and(|data| {
-        let orchestrated =
-            crate::config_watch::peek_startup_file(crate::orchestrator_link::orchestrated)
-                .unwrap_or(false);
+    let orchestrated =
+        crate::config_watch::peek_startup_file(crate::orchestrator_link::orchestrated)
+            .unwrap_or(false);
+    // #2309 (FR-015): a replaced daemon may still be writing for a moment, so an orchestrated
+    // daemon reads no state until the old one has let go of its data lock. Held for the process's
+    // life.
+    let _daemon_lock = match micold_core::paths::data_dir().filter(|_| orchestrated) {
+        Some(data) => {
+            let path = data.join("daemon.lock");
+            Some(
+                tokio::task::spawn_blocking(move || crate::data_lock::DataLock::acquire(&path))
+                    .await
+                    .map_err(io::Error::other)??,
+            )
+        }
+        None => None,
+    };
+    let data_dir = micold_core::paths::data_dir();
+    let stateless = data_dir.as_deref().is_some_and(|data| {
         micold_core::github_tokens::dir()
-            .is_some_and(|tokens| crate::stateless::retire_if_due(&data, &tokens, orchestrated))
+            .is_some_and(|tokens| crate::stateless::retire_if_due(data, &tokens, orchestrated))
     });
-    let catalog = if stateless {
+    let mut catalog = if stateless {
         Catalog::ephemeral()
     } else {
         Catalog::load_default()
     };
+    if let (true, Some(data)) = (stateless, &data_dir) {
+        catalog.enable_session_records(data);
+    }
     // A recovered (corrupt) catalog is surfaced, not swallowed (data-model C4). At `warn`, because
     // that is the floor of the diagnostics ring a client's "recent issues" request reads: at `info`
     // the only record of a reset project list was a line nobody is shown (002 BUG-007). A launch

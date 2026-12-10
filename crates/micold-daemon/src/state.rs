@@ -3625,7 +3625,15 @@ impl DaemonState {
     /// Run stateless (#2126 M9, FR-023): the catalog and settings stop reaching the disk, then the
     /// files go. Asked once step 2 is confirmed outside local mode ([`crate::stateless`]).
     pub fn go_stateless(&self, data_dir: &Path) {
-        self.lock().catalog.stop_persisting();
+        {
+            let mut inner = self.lock();
+            inner.catalog.stop_persisting();
+            // #2309 (FR-007): what the daemon no longer keeps in `projects.json` goes to one
+            // record file per session on its volume.
+            if inner.catalog.session_records().is_none() {
+                inner.catalog.enable_session_records(data_dir);
+            }
+        }
         let removed = crate::stateless::retire(data_dir);
         tracing::info!(
             removed,
@@ -7211,6 +7219,9 @@ impl DaemonState {
     ///
     /// Returns how many sessions were adopted (`0` ⇒ no write happened).
     pub fn discover_external_sessions(&self, project: &Path) -> usize {
+        // The session records come first (#2309, FR-008): a recorded session keeps its settings,
+        // and its conversation is then known, so it is not adopted a second time below.
+        let restored = self.restore_session_records(project);
         // Locations, and the ids we already know — both read under the lock, once.
         let (locations, known, occupied) = {
             let inner = self.lock();
@@ -7289,14 +7300,43 @@ impl DaemonState {
         }
 
         if found.is_empty() {
-            return 0;
+            return restored;
         }
         // Newest first: the catalog keeps the first session of each location (FR-012).
         found.sort_by_key(|a| std::cmp::Reverse(a.0));
         let found = found.into_iter().map(|(_, session)| session).collect();
+        restored
+            + self
+                .lock()
+                .catalog
+                .adopt_discovered_sessions(project, found)
+    }
+
+    /// Wait until the session records queued so far are on disk (the end of a process, and tests).
+    pub fn flush_session_records(&self) {
+        let records = self.lock().catalog.session_records();
+        if let Some(records) = records {
+            records.flush();
+        }
+    }
+
+    /// Add the sessions `project`'s record files hold that the catalog does not know yet (#2309,
+    /// FR-007, FR-008). A project whose folder is gone lists none and keeps its files. The files
+    /// are read off the state lock. **Blocking.**
+    fn restore_session_records(&self, project: &Path) -> usize {
+        let Some(records) = self.lock().catalog.session_records() else {
+            return 0;
+        };
+        if !project.exists() {
+            return 0;
+        }
+        let recorded = records.load(project);
+        if recorded.is_empty() {
+            return 0;
+        }
         self.lock()
             .catalog
-            .adopt_discovered_sessions(project, found)
+            .adopt_recorded_sessions(project, recorded)
     }
 
     /// Record the origin each provider reports for the open sessions of `project` that have none,

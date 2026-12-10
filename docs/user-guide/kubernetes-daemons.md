@@ -285,6 +285,14 @@ yourself: your next prompt continues that conversation. Conversations of the oth
 cannot run this way stay terminal sessions. A session already listed is not changed. When Claude
 Code cannot start in Auto, the session says so and runs in its default mode.
 
+Each session also has a small record file under `sessions/` on the daemon's volume (owner-only,
+replaced atomically, holding no token). A restarted daemon restores them first, so a session comes
+back with its own id, model, effort, permission mode, main flag and unread mark, also one you never
+prompted, and in Plan mode it stays in Plan mode rather than becoming Auto. A conversation with no
+record is recovered as above. A record whose project folder is gone is kept and not listed. The
+daemon takes `daemon.lock` in its data directory before it reads them, so a daemon that is still
+shutting down cannot overwrite what its replacement wrote.
+
 **Restart** on a task that a daemon restart interrupted opens a Claude session the same way (not a
 terminal) and hands the task a fresh token.
 

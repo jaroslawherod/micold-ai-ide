@@ -218,6 +218,8 @@ pub struct Catalog {
     /// The SSH host aliases of github.com the user's machine resolved (#1475), shared with
     /// [`crate::state::DaemonState`], for the repository a project row names (#2126).
     github_aliases: Arc<Mutex<std::collections::BTreeSet<String>>>,
+    /// The per-session record files of a daemon that keeps no catalog on disk (#2309, FR-007).
+    records: Option<crate::session_records::RecordSync>,
 }
 
 /// What a project's git config says about it: its identity and its GitHub repository.
@@ -377,6 +379,7 @@ impl Catalog {
             daemon: WireDaemonId::local(),
             identities: Mutex::default(),
             github_aliases: Arc::default(),
+            records: None,
         }
     }
 
@@ -405,7 +408,62 @@ impl Catalog {
             daemon: WireDaemonId::local(),
             identities: Mutex::default(),
             github_aliases: Arc::default(),
+            records: None,
         }
+    }
+
+    /// Keep one record file per session under `data_dir/sessions` from now on (#2309, FR-007),
+    /// for a daemon that keeps no catalog on disk. Returns the store, to restore from.
+    pub fn enable_session_records(
+        &mut self,
+        data_dir: &Path,
+    ) -> Arc<crate::session_records::SessionRecords> {
+        let records = Arc::new(crate::session_records::SessionRecords::at(data_dir));
+        self.records = Some(crate::session_records::RecordSync::new(Arc::clone(
+            &records,
+        )));
+        records
+    }
+
+    /// The record store, when this daemon keeps one.
+    pub fn session_records(&self) -> Option<Arc<crate::session_records::SessionRecords>> {
+        self.records.as_ref().map(|r| Arc::clone(r.records()))
+    }
+
+    /// Queue the differences between the sessions held and their record files (#2309). Never
+    /// touches the disk itself: a writer thread does.
+    fn sync_records(&self) {
+        if let Some(records) = &self.records {
+            records.sync(
+                self.workspace
+                    .sessions
+                    .iter()
+                    .flat_map(|(project, list)| list.iter().map(move |s| (project.as_path(), s))),
+            );
+        }
+    }
+
+    /// Add the sessions a daemon's record files hold for `project` that this catalog does not
+    /// know, with the settings they were stored with and without claiming a main (the record
+    /// holds the flag). Returns how many were added (#2309, FR-008).
+    pub fn adopt_recorded_sessions(&mut self, project: &Path, recorded: Vec<Session>) -> usize {
+        let known = self.known_session_ids(project);
+        let list = self
+            .workspace
+            .sessions
+            .entry(project.to_path_buf())
+            .or_default();
+        let before = list.len();
+        for session in recorded {
+            if !session.archived && !known.contains(&session.id.0) {
+                list.push(session);
+            }
+        }
+        let added = list.len() - before;
+        if list.is_empty() {
+            self.workspace.sessions.remove(project);
+        }
+        added
     }
 
     /// Whether the catalog is written to disk: not once the daemon runs stateless (#2126 M9).
@@ -1916,6 +1974,9 @@ impl Catalog {
     pub fn forget_project(&mut self, path: &Path) -> io::Result<Vec<SessionId>> {
         let ids = self.workspace.session_ids_of_project(path);
         self.workspace.forget(path);
+        if let Some(records) = &self.records {
+            records.records().remove_project(path);
+        }
         self.persist()?;
         // Delete the project's per-project state file so its session records are durably discarded
         // and cannot be reloaded if the folder is re-opened (feature 014, FR-005/FR-012). A no-op for
@@ -2408,6 +2469,7 @@ impl Catalog {
 
     /// Persist the project catalog atomically (temp + rename). A no-op for an ephemeral catalog.
     pub fn persist(&self) -> io::Result<()> {
+        self.sync_records();
         if let Some(store) = &self.project_store {
             store.save(&self.workspace)?;
         }
@@ -2418,6 +2480,7 @@ impl Catalog {
     /// this catalog (feature 039, BUG-567). `None` for an ephemeral catalog. A snapshot that a later
     /// write has overtaken is not written: see [`PendingWrite::write`].
     pub fn pending_write(&self) -> Option<PendingWrite> {
+        self.sync_records();
         let store = self.project_store.as_ref()?;
         Some(PendingWrite {
             seq: store.issue(),
