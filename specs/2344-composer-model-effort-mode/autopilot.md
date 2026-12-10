@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2344
 - **Worktree branch**: feat/2344_web-client-composer-needs-model-selection-effort
 - **Started**: 2026-12-10
-- **Phase**: plan
-- **Next step**: plan unit (clarify CLEAN: round 1 FR-002 placement decided by user; round 2 found no critical ambiguity)
+- **Phase**: tasks
+- **Next step**: tasks unit (plan reviewed CLEAN in round 2; milestones proposed in plan.md: M1 client API model, M2 composer chips)
 
 ## Pull requests
 
@@ -36,6 +36,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review | Round | Scope | Head | Snapshot | Verdict |
 | --- | --- | --- | --- | --- | --- |
 | Review spec | 1 | design | 1f2300ef0829864ec277448422f74fdcaf04c164 | c1a893771d203ac32adefb743b10e90f21e3213c:15522af77bf928af2aaf5807d129207271e78a6a | MINOR-ONLY 3 MINOR fixed, prose only |
+| Review plan | 1 | design | d20e8f4c27886688aab2fbb02b36026d31f2e504 | 68748d34a155a74e64c2142352adcd14a95eebf4:c901b54dea334f61e08638afe7734ff10c72c83b | CHANGES 1 MAJOR 2 MINOR fixed |
+| Review plan | 2 | design | d20e8f4c27886688aab2fbb02b36026d31f2e504 | 5a4360305165c05519ea075a198c47097e44548d:2915f1182cee362e7904b0434d2bc197419c539a | CLEAN 1 MINOR fixed, prose only |
 
 ## Declined review findings
 
@@ -52,4 +54,5 @@ None.
 
 ## Follow-ups not done
 
+- Showing the CLI's own refusal text in the chips (client `ApiError` carries only a reason; plan research R3 keeps parity with effort and mode).
 - Offering the CLI's runtime-reported model list in the web client (needs the list relayed through the client API).
