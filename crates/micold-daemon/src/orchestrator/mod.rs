@@ -480,7 +480,7 @@ async fn run_ops_first(
         None => None,
     };
     let provisioning = match (&enrollment, auth.provisioning.enabled) {
-        (Some(service), true) => build_provisioning(service, &opened.handle),
+        (Some(service), true) => build_provisioning(service, &opened.handle, &auth),
         _ => None,
     };
     serve_all(
@@ -503,6 +503,7 @@ async fn run_ops_first(
 fn build_provisioning(
     enrollment: &Arc<EnrollmentService>,
     handle: &Arc<db::StoreHandle>,
+    auth: &AuthParts,
 ) -> Option<Arc<provisioning::ProvisioningService>> {
     let tenant = TenantId::default();
     let endpoints = enrollment.endpoints()?.clone();
@@ -515,12 +516,25 @@ fn build_provisioning(
         actor,
         Arc::clone(&clock),
     ));
+    // The container kind is offered when a container runtime answers.
+    let host_home = std::env::var_os("HOME").map(PathBuf::from)?;
+    let container = provisioning::container::ContainerProvisioner::detect(
+        provisioning::container::ContainerConfig {
+            root: auth.data_dir.join("provisioning"),
+            advertise_url: auth.provisioning.advertise_url.clone(),
+            host_home,
+        },
+    );
+    let provisioners: Vec<Arc<dyn provisioning::Provisioner>> = container
+        .into_iter()
+        .map(|c| Arc::new(c) as Arc<dyn provisioning::Provisioner>)
+        .collect();
     Some(Arc::new(provisioning::ProvisioningService::new(
         Arc::new(db::provisioned::SqlProvisionedStore::new(
             Arc::clone(handle),
             tenant.clone(),
         )),
-        Vec::new(),
+        provisioners,
         minter,
         links,
         Arc::new(db::SqlAuditStore::new(Arc::clone(handle), tenant)),

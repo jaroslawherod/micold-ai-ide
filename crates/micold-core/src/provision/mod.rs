@@ -897,6 +897,41 @@ where
     .await
 }
 
+/// [`ensure_build`] and, on an app-owned target, the AI CLI install: everything before a daemon
+/// that dials the orchestrator is started with [`start_linked`] (#1957). Returns the probe (its
+/// `dir` is what [`LinkedStart`] needs) and the CLIs whose install failed.
+pub async fn prepare_linked(
+    host: &dyn SshHost,
+    target: &ProvisionTarget,
+    opts: &ProvisionOptions,
+    cancel: &CancelToken,
+    sink: &EventSink,
+) -> Result<(Probe, Vec<ProvisionWarning>), ProvisionFailure> {
+    let (probe, _) = ensure_build(host, target, opts, cancel, sink).await?;
+    let warnings = match &target.owned {
+        Ownership::AppOwned {
+            ai_clis,
+            table,
+            state_dir,
+            egress,
+        } => {
+            install_step_with(
+                host,
+                target,
+                opts,
+                cancel,
+                sink,
+                (ai_clis, table, state_dir, egress),
+                relay::Relay::start,
+            )
+            .await?
+        }
+        Ownership::UserHost => Vec::new(),
+    };
+    sink(ProvisionEvent::Entered(Step::Start));
+    Ok((probe, warnings))
+}
+
 /// The whole sequence: [`ensure_build`], then the daemon. A refused handshake is returned as
 /// `Ok` with [`Connected::Refused`] (after `Entered(VersionCheck)`): explaining it, and replacing
 /// the daemon only when no session runs, is the caller's (489 FR-011).

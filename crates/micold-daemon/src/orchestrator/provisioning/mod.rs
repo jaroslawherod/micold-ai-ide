@@ -3,6 +3,7 @@
 //! `micold_core::orchestrator::provisioning`.
 
 pub mod audit;
+pub mod container;
 pub mod fake;
 pub mod link_outcome;
 pub mod secrets;
