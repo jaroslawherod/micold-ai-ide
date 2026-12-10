@@ -186,6 +186,8 @@ pub struct TokenService {
     pub(super) files: ValueFiles,
     /// The upstream credentials of the MCP relay (#2175 M16), on the same store.
     pub upstreams: super::upstreams::UpstreamService,
+    /// Each project's Jira API token (#2341, research R2), under `<data_dir>/jira-tokens`.
+    pub(super) jira_tokens: super::jira_tokens::JiraTokenStore,
     audit: SqlAuditStore,
     clock: Arc<dyn Clock>,
 }
@@ -214,6 +216,7 @@ impl TokenService {
                 data_dir,
                 Arc::clone(&clock),
             )?,
+            jira_tokens: super::jira_tokens::JiraTokenStore::new(data_dir),
             audit: SqlAuditStore::new(db, tenant),
             clock,
         };

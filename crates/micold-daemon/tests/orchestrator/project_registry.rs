@@ -382,3 +382,79 @@ fn a_full_reconcile_keeps_placements_added_beside_it() {
     let app = rows.iter().find(|r| r.identity == APP).unwrap();
     assert_eq!(app.placements, [("d1".to_owned(), "/a".to_owned())]);
 }
+
+/// #2341 T009 (FR-014, FR-015, research R6): the issue tracker setting is read and written with
+/// the Jira settings; a project registered by a placement or saved without a tracker (the step 1
+/// migration import's path) keeps it unset; a row holding only a tracker is not empty.
+#[test]
+fn the_tracker_is_stored_whole_with_the_jira_settings_and_unset_on_new_projects() {
+    use micold_core::orchestrator::TenantId;
+    use micold_core::project_registry::{ProjectJira, ProjectTracker};
+    use micold_daemon::orchestrator::db::projects::{RowChange, SqlProjectStore};
+    use micold_daemon::orchestrator::db::StoreHandle;
+
+    let dir = tempfile::tempdir().unwrap();
+    let store = SqlProjectStore::new(
+        StoreHandle::open_sqlite(dir.path()).unwrap(),
+        TenantId::default(),
+    );
+    let row = |identity: &str| {
+        store
+            .list()
+            .unwrap()
+            .into_iter()
+            .find(|r| r.identity == identity)
+            .unwrap()
+    };
+    let jira = |key: &str| -> ProjectJira {
+        serde_json::from_value(json!({"connection":{"site":"https://acme.atlassian.net",
+            "project_key":key,"email":"ada@example.org"}}))
+        .unwrap()
+    };
+    let tracker = |kind: &str| -> ProjectTracker {
+        serde_json::from_value(json!({"kind":kind,"github":{},"origin":"user"})).unwrap()
+    };
+
+    store.ensure(APP, "d1", "/a").unwrap();
+    assert_eq!(row(APP).tracker, None, "registered: not set yet");
+    let imported = RowChange {
+        placements: Some(vec![("d1".to_owned(), "/t".to_owned())]),
+        jira: Some(jira("TOOL")),
+        ..RowChange::default()
+    };
+    store.update(TOOL, &imported).unwrap();
+    assert_eq!(row(TOOL).tracker, None, "imported: not set yet");
+    assert_eq!(row(TOOL).jira, Some(jira("TOOL")));
+
+    let save = RowChange {
+        jira: Some(jira("APP")),
+        tracker: Some(tracker("jira")),
+        ..RowChange::default()
+    };
+    store.update(APP, &save).unwrap();
+    assert_eq!(row(APP).tracker, Some(tracker("jira")));
+    assert_eq!(row(APP).jira, Some(jira("APP")));
+    let switched = RowChange {
+        jira: Some(jira("APP")),
+        tracker: Some(tracker("none")),
+        ..RowChange::default()
+    };
+    store.update(APP, &switched).unwrap();
+    assert_eq!(row(APP).tracker, Some(tracker("none")));
+    assert_eq!(row(APP).jira, Some(jira("APP")), "the connection is kept");
+    assert_eq!(row(TOOL).tracker, None, "another project is unchanged");
+
+    let only = "remote:github.com/acme-org/only";
+    let tracked = RowChange {
+        placements: Some(Vec::new()),
+        tracker: Some(tracker("githubIssues")),
+        ..RowChange::default()
+    };
+    store.update(only, &tracked).unwrap();
+    assert_eq!(
+        store.prune_empty_unplaced().unwrap(),
+        0,
+        "a tracker is a setting"
+    );
+    assert_eq!(row(only).tracker, Some(tracker("githubIssues")));
+}

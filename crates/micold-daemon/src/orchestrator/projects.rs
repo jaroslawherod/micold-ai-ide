@@ -19,6 +19,7 @@ use micold_core::work_order::{
 };
 
 use super::db::projects::{ProjectRow, RowChange, RowDelete};
+use super::jira_tokens::CREDENTIAL_NAME as JIRA_TOKEN;
 use super::tokens::{mapping_changed, TokenFailure, TokenService, MAPPED};
 
 /// Audit action for a change to a project's other fields; the detail names the fields, never
@@ -215,7 +216,13 @@ impl TokenService {
         if !row.placements.is_empty() {
             return Err(refused("still_placed", Vec::new()));
         }
-        let sole = self.upstreams.sole_use_names(identity)?;
+        let mut sole = self.upstreams.sole_use_names(identity)?;
+        // #2341 (FR-015): the project's Jira token is its own credential.
+        let jira_token = self.jira_tokens.saved(identity);
+        if jira_token {
+            sole.push(JIRA_TOKEN.to_owned());
+            sole.sort();
+        }
         let mut confirmed = remove_credentials.to_vec();
         confirmed.sort();
         confirmed.dedup();
@@ -227,7 +234,12 @@ impl TokenService {
             RowDelete::Unknown => return Err(refused("unknown_project", Vec::new())),
             RowDelete::StillPlaced => return Err(refused("still_placed", Vec::new())),
         }
-        for name in &sole {
+        if jira_token {
+            if let Err(error) = self.jira_tokens.clear(identity) {
+                tracing::warn!(project = %identity, error = %error, "a deleted project's Jira token was not removed");
+            }
+        }
+        for name in sole.iter().filter(|name| *name != JIRA_TOKEN) {
             // The row is gone; a credential that cannot be removed now is logged by name and left
             // for the user, as an upstream removal leaves its file (#2175).
             if let Err(error) = self.upstreams.remove(actor, name) {
@@ -324,6 +336,7 @@ impl TokenService {
             placements,
             env_allowlist,
             jira,
+            tracker: None,
             default_prompt,
         };
         let outcome = self.projects.update(identity.as_str(), &change)?;
