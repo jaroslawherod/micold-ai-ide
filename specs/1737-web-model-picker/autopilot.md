@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/1737_triage-web-composer
 - **Started**: 2026-12-08
 - **Phase**: milestones
-- **Next step**: after the design PR #2353 merges: milestone M1 (T001–T012). Tasks done: analyze fixed (C1–C3, C5–C10), tasks review 2 rounds CLEAN, checklist all ticked, specs-only gate green. Spec and plan verdict heads predate the rebase onto origin/main (2026-12-10).
+- **Next step**: after the design PR #2353 merges: milestone M1 (T001–T012). Tasks done: analyze fixed (C1–C3, C5–C10), tasks review 2 rounds CLEAN, checklist all ticked, specs-only gate green. Design re-reviewed at the rebased head under scope 2353 (2026-12-10): spec MINOR-only, plan CLEAN, tasks CHANGES then MINOR-only (protocol version is now `N` = next free when M2 starts; 2349 also claims 110).
 
 ## Pull requests
 
@@ -24,7 +24,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
 | M1 | T001–T012 | full | `/api/ws` `set_model`, row `model`/`provider`, model list, markers; mock | — | pending |
-| M2 | T013–T020 | full | `create_session.model` stored before first launch (wire 110) | — | pending |
+| M2 | T013–T020 | full | `create_session.model` stored before first launch (wire N) | — | pending |
 | M3 | T021–T033 | full | composer model chip with listed models, refusals, markers, two clients | — | pending |
 | M4 | T034–T041 | full | **Other model…** typed name with client validation | — | pending |
 | M5 | T042–T045 | light | New session dialog model choice | — | pending |
@@ -50,6 +50,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Plan | 2 | design | 11cee66b5c37f38245e4a2eee64ef5526895d5fc | 3445af28765dccbbfd25409ab57bc3338f79e144:11cee66b5c37f38245e4a2eee64ef5526895d5fc | CLEAN |
 | Tasks | 1 | tasks.md, plan.md | b7bd6b4808dc3971c1a103b30b3ab62dceda7a11 | d47c0ab6998b0ecaa0f14aa9057ff59b613af0fa:b7bd6b4808dc3971c1a103b30b3ab62dceda7a11 | CHANGES: 2 MAJOR, 3 MINOR (F1, F2, F4, F5 fixed; F3 partly) |
 | Tasks | 2 | design | 61681c0b819f7898a0ce0bcf43c26e1a8f9b362f | cc66d4cce55d3b75a08887437882993ef0b1eaa2:61681c0b819f7898a0ce0bcf43c26e1a8f9b362f | CLEAN |
+| Spec | 1 | 2353 | 5409efce85a4d5f2cdc6939242b4f014b22a636b | 474b4d0c1da27e78f34128af3559414726d84ea8:89812ac9006e76c4724e16ca06ba1161c25459c7 | MINOR-ONLY: 1 MINOR (FR-014 wrap, fixed) |
+| Plan | 1 | 2353 | 5409efce85a4d5f2cdc6939242b4f014b22a636b | 474b4d0c1da27e78f34128af3559414726d84ea8:89812ac9006e76c4724e16ca06ba1161c25459c7 | CLEAN |
+| Tasks | 1 | 2353 | 5409efce85a4d5f2cdc6939242b4f014b22a636b | 474b4d0c1da27e78f34128af3559414726d84ea8:89812ac9006e76c4724e16ca06ba1161c25459c7 | CHANGES: 1 MAJOR (protocol 110 collides with 2349; fixed) |
+| Tasks | 2 | 2353 | 5409efce85a4d5f2cdc6939242b4f014b22a636b | 9e600e1e0d61dd2807876e0dc222aeb98d1a1cf2:3aa59c2d5b2ac291e8282dc9066ee8add91d1830 | MINOR-ONLY: 2 MINOR (fixed) |
 
 ## Declined review findings
 
