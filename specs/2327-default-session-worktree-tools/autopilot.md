@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/2327_constitution-let-a-default-project-root-session
 - **Started**: 2026-12-10
 - **Phase**: milestone M1
-- **Next step**: M1 implement (T001–T028)
+- **Next step**: M1 verify (tasks/verify.md step 1: scoped gate + review A)
 
 ## Pull requests
 
@@ -51,7 +51,17 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-None.
+M1 implement done: T001–T028 ticked, committed in three commits (US1, US2, US3) on top of origin/main
+f419ec1fd; nothing pushed, no PR yet. Red/green evidence in specs/2327-default-session-worktree-tools/tdd/cycle-log.md
+(no tdd/test-list.md exists; tasks.md's own red steps T011/T018/T023 were the loop).
+Next: tasks/verify.md from step 1 (scoped gate detached + review A `high` on origin/main...HEAD), then review B
+(sonnet, conformance rubric), visual pass not needed (no UI change), full gate (`unset GH_TOKEN GITHUB_TOKEN` in the
+same Bash call), then pr.md (milestone PR, title `feat(2327): ... (#2327)`).
+Notes for the reviewers/PR body: (1) `an_accepted_self_delete_is_audited_...` in mcp_audit_log.rs shared caller sid(76)
+with another test on main and failed every run; it now uses sid(78) (assertions unchanged). (2) `mise run test-core`
+baseline had 2 failures in micold-core process::tests (process-group kill) when launched under setsid; unrelated
+to this diff, re-check them in the gate. (3) `Caller::is_default` in policy.rs now has no caller; kept (pub API).
+Open findings: none yet.
 
 ## Open escalation
 
