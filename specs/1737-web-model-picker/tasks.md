@@ -80,7 +80,7 @@ spawns with `--model opus` before the first prompt.
 
 ### Tests (MANDATORY — Constitution I) ⚠️
 
-- [ ] T013 [P] [US1] Add failing tests: `SessionCreate.model` round-trips in `crates/micold-core/tests/protocol_roundtrip.rs` (Default and `Named`), `MODEL_AT_CREATE_PROTOCOL_VERSION == PROTOCOL_VERSION` and `PROTOCOL_VERSION` one above the value on `origin/main` when M2 starts (no literal: 2349 also claims 110) in `crates/micold-core/tests/schema_hash.rs` or the version tests beside it; the contract example `create_session` with `"model":"opus"` round-trips in `crates/micold-core/src/client_api/messages.rs` tests.
+- [ ] T013 [P] [US1] Add failing tests: `SessionCreate.model` round-trips in `crates/micold-core/tests/protocol_roundtrip.rs` (Default and `Named`), `MODEL_AT_CREATE_PROTOCOL_VERSION == PROTOCOL_VERSION` (no literal: 2349 also claims 110; T016 picks the number) in `crates/micold-core/tests/schema_hash.rs` or the version tests beside it; the contract example `create_session` with `"model":"opus"` round-trips in `crates/micold-core/src/client_api/messages.rs` tests.
 - [ ] T014 [P] [US1] Add failing cases to `crates/micold-daemon/tests/structured_model.rs`: a create with `opus` stores it before the spawn, the first argv has `--model opus` and the first prompt follows it; a Default create has no `--model`.
 - [ ] T015 [P] [US1] Add failing `create_session.model` cases to `crates/micold-daemon/tests/orchestrator/ws_structured.rs`: stored (the new row names `opus`); invalid name → `invalid_model`; `kind: "terminal"` or a provider other than `claude_code` → `not_structured`; a daemon announcing protocol < `MODEL_AT_CREATE_PROTOCOL_VERSION` → `daemon_outdated` when not Default, accepted when Default.
 
