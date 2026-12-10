@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2349
 - **Worktree branch**: fix/2349_web-client-mcp-confirmation-follow-ups-late
 - **Started**: 2026-12-10
-- **Phase**: clarify
-- **Next step**: clarify unit: spec.md has no [NEEDS CLARIFICATION] markers; check D4/D5 and Assumptions
+- **Phase**: plan
+- **Next step**: plan unit (clarify CLEAN: 1 round, D4/D5 confirmed from the repo, no new requirement)
 
 ## Pull requests
 
@@ -30,8 +30,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | D1 | bug | Late confirmation | Option B: timeout reply carries the request id; prompt stays confirmable for a retained period after the unchanged 60 s timeout; agent polls once | decided by user | orchestrator prompt; specs/quick/2026-12-10-2349-mcp-confirmation-follow-ups.autopilot.md |
 | D2 | bug | Denied/expired reporting | Yes: distinct error text per outcome, request id and outcome kind in the structured result | decided by user | same |
 | D3 | bug | Kind e2e | Split to #2354, out of scope | decided by user | same |
-| D4 | spec | Who performs a late-allowed operation | The agent's follow-up call with the id, after all checks re-run; a late Allow alone changes nothing | agent-resolved | specs/034-daemon-mcp-server/contracts/mcp-tools.md (check order, Results); crates/micold-daemon/src/state.rs DaemonState::confirm |
-| D5 | spec | Retained period and follow-up shape | 10 min after the 60 s wait; same tool call with the id added, follow-up waits up to 60 s | agent-resolved | spec.md#Assumptions |
+| D4 | spec | Who performs a late-allowed operation | The agent's follow-up call with the id, after all checks re-run; a late Allow alone changes nothing | agent-resolved | specs/034-daemon-mcp-server/contracts/mcp-tools.md (check order, Results); crates/micold-daemon/src/state.rs DaemonState::confirm; confirmed in clarify: contracts/mcp-tools.md "abandoned: nothing changes" when no caller waits |
+| D5 | spec | Retained period and follow-up shape | 10 min after the 60 s wait; same tool call with the id added, follow-up waits up to 60 s | agent-resolved | spec.md#Assumptions; confirmed in clarify: 10 min expiry precedent specs/1733 FR-005, specs/1951 FR-010; no polling tool in specs/034 contracts/mcp-tools.md |
 
 ## Review rounds
 

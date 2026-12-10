@@ -36,6 +36,15 @@ Extends feature 034 (`specs/034-daemon-mcp-server`, FR-013, FR-014 and
   effect, the operation's result can only reach the agent as a tool-call reply, and an operation
   performed with no caller waiting would also contradict "a failure changes nothing" for an agent
   that has moved on)_
+- Q: How long does a prompt stay answerable after the 60 s wait, and what is the follow-up? → A:
+  10 minutes (one constant); the follow-up is the same tool call with the same arguments plus the
+  request id, and it waits up to 60 s for an unanswered prompt. _(agent-resolved: the user's
+  decision above fixes a retained period and a single follow-up by id; 10 minutes is the repo's
+  existing expiry for a pending user action (specs/1733-always-authenticated-access/spec.md#FR-005,
+  specs/1951-local-mode/spec.md#FR-010); the tool list in
+  specs/034-daemon-mcp-server/contracts/mcp-tools.md has no polling tool, and a repeat of the same
+  call reruns its checks in the contract's order; the 60 s follow-up wait is the unchanged
+  confirmation wait of that contract's **confirm**)_
 
 ## User Scenarios & Testing *(mandatory)*
 
