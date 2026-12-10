@@ -270,7 +270,7 @@ their PRs carry the `docs-not-needed` label; the user guide changes with M4, M5 
 
 - **Tasks**: T001–T012
 - **Deliverable**: over the client API, a project's tracker, Jira connection and Jira API token are saved once per project on the orchestrator, read back without the token value, isolated from other projects, and removed with the project.
-- **Satisfies**: US1 scenarios 5 and 6 (storage); FR-001, FR-002, FR-003 (repository stored and validated), FR-004, FR-005, FR-006, FR-014, FR-015, FR-016
+- **Satisfies**: US1 scenarios 5 and 6 (storage); FR-001, FR-002, FR-003 (repository stored and validated), FR-004, FR-005, FR-006, FR-014, FR-015, FR-016; SC-004
 - **Verify**: `mise run test-core`; `scripts/build-lock.sh cargo test -p micold-daemon --test orchestrator ws_project_tracker`; `MICOLD_E2E_SUITES=tokens mise run e2e-kind` (`issue_tracker`)
 - **Depends on**: —
 - **Tier**: full

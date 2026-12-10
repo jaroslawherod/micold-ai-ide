@@ -10,20 +10,20 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2341
 - **Worktree branch**: feat/2341_make-jira-and-github-issues-integration-a
 - **Started**: 2026-12-10
-- **Phase**: tasks
-- **Next step**: orchestrator: wait on CI and merge design PR #2345; then M1
+- **Phase**: implement
+- **Next step**: M1 (T001–T012) in progress
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
-| #2345 | design (spec, plan, tasks) | open | |
+| #2345 | design (spec, plan, tasks) | merged | c3b204eca29c65a9164591ea88a3d7eec7ddf038 |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T012 | full | Tracker setting and Jira token saved per project over the client API | | pending |
+| M1 | T001–T012 | full | Tracker setting and Jira token saved per project over the client API | | in progress |
 | M2 | T013–T022 | full | Issue and ticket lists follow a set tracker; new refusal codes | | pending |
 | M3 | T023–T031 | full | Work orders carry the tracker; daemon MCP/prompt facts follow it | | pending |
 | M4 | T032–T047 | full | *Issue tracker* group on the project card; *New worktree* gating; default tracker for new projects | | pending |
@@ -67,7 +67,7 @@ table was updated to match (speckit-analyze I3, review F1).
 
 | Milestone | Review | Finding | Why declined |
 |---|---|---|---|
-| design | Review design r1 (PR 2345) | MINOR: SC-004 not named on any *Satisfies* line | MINOR, left so the verdict keeps its head; M1 unit adds SC-004 to M1's *Satisfies* (FR-014, which it measures, is already there) |
+| design | Review design r1 (PR 2345) | MINOR: SC-004 not named on any *Satisfies* line | MINOR, left so the verdict keeps its head; M1 unit adds SC-004 to M1's *Satisfies* (FR-014, which it measures, is already there); done in M1 |
 | design | Review design r1 (PR 2345) | MINOR: T062–T064 in no milestone | Documented convention: polish/docs tasks go to the close unit (Milestone notes) |
 
 ## Handover
