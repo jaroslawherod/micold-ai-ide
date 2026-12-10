@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2309
 - **Worktree branch**: claude/project-thread-nt4ivh
 - **Started**: 2026-12-09
-- **Phase**: verify (M3)
-- **Next step**: CI on the M3 PR (red-ci attempt 3: pod_recovery used the tokens suite's octo/repo identity after the switch to octo/recovery, so the conversation was recorded under the wrong project path; it now has its own IDENTITY); read the next failure if red
+- **Phase**: done
+- **Next step**: handoff
 
 ## Pull requests
 
@@ -20,7 +20,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2319 | Design | merged | ac897a81d8c7629b78627f97da0534bad60358a0 |
 | #2330 | M1 | merged | 4429bf8490f24343a00b58a8bcf94093f422fc00 |
 | #2336 | M2 | merged | e10030e4c |
-| #2337 | M3 | draft | - |
+| #2337 | M3 | merged | 34b3e9054 |
+| #2338 | Close | draft | - |
 
 ## Milestones
 
@@ -28,7 +29,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|---|---|
 | M1 | T001-T020 | full | The reported bug: structured Auto discovery and Restart, task book and boot ids in the SQL store, orchestrator data lock, pod_recovery e2e, chart check, docs | #2330 | merged (4429bf849) |
 | M2 | T021-T028, T034-T035 | full | Daemon session records, restore before discovery, daemon lock, e2e for settings and never-prompted sessions | #2336 | merged (e10030e4c) |
-| M3 | T029-T033, T036-T037 | full | Handover notes in the store (migration 0014), e2e for a replaced token | #2337 | implemented, gate green, reviews A/B pending |
+| M3 | T029-T033, T036-T037 | full | Handover notes in the store (migration 0014), e2e for a replaced token | #2337 | merged (34b3e9054) |
 
 ## Decisions
 
@@ -100,3 +101,12 @@ None.
 - CI kind red on a181cb17d (pod_recovery, "recorded conversation to be listed after kubectl delete pod"): cause is the test, not the daemon. M2 restores the never-prompted session of the project root, and FR-012 (one session per location) then leaves the conversation recorded for that same root unadopted; before M2 the catalog was empty after the replacement, so the conversation took the root. Fixed: the e2e records the conversation in the worktree (its own location) and the root session is the never-prompted one; daemon test `a_conversation_beside_a_restored_never_prompted_session_is_adopted_in_its_own_location` covers both placements. Not run on kind here.
 - CI build+test red `ws_terminal::input_after_the_daemon_link_went_is_refused_as_ended` ("a project", registry.json could not be saved): passes 3 of 3 here on the branch; the diff touches no orchestrator file or test; judged a flake. `sandbox_real_provision_two_concurrent_starts...` (sandbox_real_provision.rs:615): the diff touches no sandbox file; judged unrelated.
 - CI sandbox-real red on a181cb17d and 9430fbb93 (`two_concurrent_starts`, "one daemon"): cause found from code. `run()` took the orchestrated `daemon.lock` before claiming the endpoint, so a second daemon of the same endpoint waited on the lock its twin holds for life instead of exiting on the failed bind. The endpoint (TCP listener or singleton) is now claimed first; test `second_daemon_exits` fails without the change, passes with it. The real-runtime test itself did not run here.
+- Open MINORs, M2 review round 2 (a181cb17d): seed-after-main-clear leaves main=true on disk; schema check runs after the full parse (a newer schema goes to .bad); ghp_ label fixture unasserted; double canonicalize in load; SIGKILL comment in pod_recovery.
+- Open MINORs, M2 review round 3 (9430fbb93): ledger wording "covers both placements" is wrong (only root-restored plus worktree conversation); no assert that a hidden same-location conversation returns after the root session is archived.
+- Open MINORs, M3 review round 2 (6d0a0da80): doc comment claims the interrupted-row case is untested; pod_recovery step-2 `held+interrupted>=2` bound may be wrong (holder at the same location as custom); module doc line length.
+- Model setting is not asserted in the kind e2e (no API setter).
+- An interrupted task that is never restarted keeps its handover note until restart or daemon forget (orchestrator-decided reading of FR-010).
+- A /clear successor whose record write was lost in a pod crash is archived (hidden from the list, kept on disk).
+- The local cloud gate never ran nextest.
+- `orchestrator_resume` `two_clients_each_resume::tls` failed once on 615607a69, then passed.
+- Close unit: `speckit-tdd-verify`, `speckit-converge` and `plan-drift.sh` were not run (no Agent tool in this unit); the orchestrator runs them.

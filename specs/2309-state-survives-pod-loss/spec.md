@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-09
 
-**Status**: Draft
+**Status**: Closed 2026-12-10 — shipped in PRs #2319, #2330, #2336, #2337
 
 **Input**: Issue #2309, jaro, 2026-12-09, local kind stack (docker), verbatim:
 "when I added the project back it noticed the past sessions but I've added them as terminal which
