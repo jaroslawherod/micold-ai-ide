@@ -393,7 +393,7 @@ async fn back_to_back_creates_from_one_caller_all_succeed() {
     );
 }
 
-/// U219 (constitution 1.7.0, FR-015a; the isolation & lifecycle gate): a session in the project
+/// U219 (constitution 1.7.0; the isolation & lifecycle gate): a session in the project
 /// root (Default) creates a worktree through the tool server and gets exactly what a session in
 /// a worktree gets: the dialog's worktree, recorded as created by the app, in every window.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -437,33 +437,24 @@ async fn a_default_session_creates_a_worktree_as_any_session_does() {
     assert_eq!(who["worktree"], "default", "{who}");
 }
 
-/// The exception is create-only: a Default session that just created a worktree is still refused
-/// renaming it, or any other, and the refusal no longer says it may not create.
+/// #2327 (US2 s1; constitution 3.1.0): a Default session renames the worktree it just created; only
+/// its display name changes, never its folder or branch.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_default_session_is_still_refused_rename_after_creating() {
+async fn a_default_session_renames_the_worktree_it_created() {
     let f = Fixture::new().await;
-    f.ok(sid(1), json!({"branch": "feat-x"})).await;
-    let before = f.snapshot().await;
-    for worktree in ["feat-x", "b"] {
-        let error = call_err(
-            f.addr,
-            &credential(&f.state, sid(1)),
-            "rename_worktree",
-            json!({"worktree": worktree, "display_name": "Renamed"}),
-        )
-        .await;
-        assert_eq!(
-            error["category"], "refused_by_policy",
-            "{worktree}: {error}"
-        );
-        let message = error["message"].as_str().unwrap();
-        assert!(message.contains("Principle III"), "{worktree}: {error}");
-        assert!(
-            !message.contains("create"),
-            "{worktree}: creating is allowed, so the refusal must not name it: {error}"
-        );
-    }
-    f.assert_unchanged(&before).await;
+    let created = f.ok(sid(1), json!({"branch": "feat-x"})).await;
+    let row = call_ok(
+        f.addr,
+        &credential(&f.state, sid(1)),
+        "rename_worktree",
+        json!({"worktree": "feat-x", "display_name": "Renamed"}),
+    )
+    .await;
+    assert_eq!(row["display_name"], "Renamed", "{row}");
+    assert_eq!(row["ref"], "feat-x", "{row}");
+    assert_eq!(row["branch"], created["branch"], "{row}");
+    assert_eq!(row["path"], created["path"], "{row}");
+    assert_eq!(f.on_disk(), ["b", "feat-x"]);
 }
 
 /// A create the dialog would refuse is refused for a Default session the same way, by the same

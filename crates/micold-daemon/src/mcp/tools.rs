@@ -1497,7 +1497,7 @@ async fn resolve_naming(
     Ok((naming, details))
 }
 
-/// A literal branch: scope, then the naming rules and git's ref check, then policy (FR-015a), then
+/// A literal branch: scope, then the naming rules and git's ref check, then policy, then
 /// the dialog's pre-flight, then the dialog's own create (FR-009).
 #[allow(clippy::too_many_arguments)]
 async fn create_literal_worktree(
@@ -1777,7 +1777,7 @@ async fn worktree_row(
     .await
 }
 
-/// `rename_worktree` (contracts/mcp-tools.md): scope, then policy (FR-015a), then the sidebar's own
+/// `rename_worktree` (contracts/mcp-tools.md): scope, then policy, then the sidebar's own
 /// rename, which every window receives (FR-009, SC-003). The name was checked and trimmed by
 /// `parse_call`, as the rename dialog does.
 async fn rename_worktree(

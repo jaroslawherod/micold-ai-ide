@@ -89,24 +89,20 @@ fn tools_list_names_exactly_the_shipped_tools() {
     assert_eq!(names, SHIPPED);
 }
 
-/// Constitution 1.7.0: the catalog tells an agent in the project root (Default) what it is
-/// refused, which is renaming and deleting a worktree, and no longer creating one.
+/// Constitution 3.1.0 (#2327, FR-006): a session in the project root (Default) may use every
+/// worktree tool, so no description tells it otherwise. The phrase is built at run time so that
+/// `grep -rn` for it over `crates` finds no hit (quickstart.md *Text checks*).
 #[test]
-fn only_rename_and_delete_worktree_say_a_default_session_is_refused() {
-    let says_refused = |name: &str| {
-        let tools = tools_list();
-        let tool = tools
-            .iter()
-            .find(|t| t["name"] == name)
-            .unwrap_or_else(|| panic!("{name} is not listed"));
-        let description = tool["description"].as_str().unwrap();
-        description.contains("(Default) is refused")
-    };
-    assert!(
-        !says_refused("create_worktree"),
-        "a Default session may create a worktree"
-    );
-    assert!(says_refused("rename_worktree"));
+fn no_tool_description_says_a_default_session_is_refused() {
+    let refusal = ["(Default) is", "refused"].join(" ");
+    for tool in tools_list() {
+        let description = tool["description"].as_str().unwrap_or_default();
+        assert!(
+            !description.contains(&refusal),
+            "{}: {description}",
+            tool["name"]
+        );
+    }
 }
 
 #[test]

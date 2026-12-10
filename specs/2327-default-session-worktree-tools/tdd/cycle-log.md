@@ -30,3 +30,21 @@ green, including `a_default_session_is_refused_rename_worktree` and `a_default_s
 - **Notes**: `an_accepted_self_delete_is_audited_and_a_failed_deferred_step_adds_an_error_line` shared caller `sid(76)` with
   `a_text_sent_to_the_parent_never_reaches_the_log_and_the_line_names_the_session` on `origin/main`, so it counted the other
   test's `send_parent_input` line and failed in both runs above; it now calls as `sid(78)`, its assertions unchanged.
+
+## US2 — a Default caller renames a worktree; no tool says it is refused (T013–T022)
+
+- **Tests**: `mcp_policy.rs` `a_default_caller_and_a_worktree_caller_may_rename_a_worktree` (U106′; the leftover
+  `the_default_refusal_names_rename_and_delete_and_not_create` deleted, folded into U106′/U107′);
+  `mcp_tools_catalog.rs` `no_tool_description_says_a_default_session_is_refused`;
+  `mcp_lifecycle_tools.rs` `a_default_session_renames_a_worktree_without_a_dialog`;
+  `mcp_create_worktree.rs` `a_default_session_renames_the_worktree_it_created`;
+  `mcp_audit_log.rs` `a_default_callers_rename_worktree_is_audited_once`.
+- **Red** (same three commands): core 2 failed — U106′ `assertion \`left == right\` failed` (a `Refuse` for Principle III),
+  the catalog test `"rename_worktree": … "default" cannot be renamed. A session running in the project root (Default) is refused.`;
+  daemon mcp 2 failed — `rename_worktree failed: {… "refused_by_policy: a session running in the project root (Default) may not rename or delete worktrees (Constitution Principle III) …"}`;
+  audit 1 failed — `op=rename_worktree target=c outcome=refused_by_policy`.
+- **Green**: the last Default arm of `policy::decide` and the `PRINCIPLE_III` constant deleted; the refusal sentence dropped from the
+  `rename_worktree` and `delete_worktree` descriptions; doc comments reworded. Core `mcp_` 128 passed; daemon mcp `default` 29 passed; audit 10 passed.
+- **Refactor**: the catalog test builds the banned phrase at run time, so the quickstart's `grep -rn "(Default) is refused" crates` has no hit.
+  T022's greps: no hit for the phrase, no `Principle III` in `crates/*/src/mcp`, no `is_refused_rename|is_refused_delete|still_refused_rename`
+  test, and the `FR-015a` hits left in `crates` are the unrelated session-close requirement of an older spec.

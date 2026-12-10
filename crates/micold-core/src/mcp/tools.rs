@@ -820,8 +820,7 @@ const TOOLS: &[Tool] = &[
     Tool {
         name: "rename_worktree",
         description: "Give a worktree a new display name, as the sidebar's rename does; its \
-            directory and branch are unchanged. \"default\" cannot be renamed. A session running \
-            in the project root (Default) is refused.",
+            directory and branch are unchanged. \"default\" cannot be renamed.",
         properties: || {
             json!({
                 "worktree": worktree_property(),
@@ -838,8 +837,8 @@ const TOOLS: &[Tool] = &[
         name: "delete_worktree",
         description: "Delete a worktree and, unless delete_branch is false, its branch, after the \
             user confirms in an app window. A worktree with live sessions is refused unless \
-            stop_sessions is true. \"default\" cannot be deleted; a session running in the project root \
-            (Default) is refused. A session may delete its own worktree with stop_sessions true: \
+            stop_sessions is true. \"default\" cannot be deleted. A session may delete its own \
+            worktree with stop_sessions true: \
             after the user confirms, the result says the stop and removal are scheduled, then the \
             app ends the session and removes the worktree.",
         properties: || {
