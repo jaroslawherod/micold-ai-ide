@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1737
 - **Worktree branch**: feat/1737_triage-web-composer
 - **Started**: 2026-12-08
-- **Phase**: tasks
-- **Next step**: tasks unit: analyze, tasks review, checklists, design PR.
+- **Phase**: milestones
+- **Next step**: after the design PR merges: milestone M1 (T001–T012). Tasks done: analyze fixed (C1–C3, C5–C10), tasks review 2 rounds CLEAN, checklist all ticked, specs-only gate green. Spec and plan verdict heads predate the rebase onto origin/main (2026-12-10).
 
 ## Pull requests
 
@@ -48,6 +48,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Plan | 1 | design | 11cee66b5c37f38245e4a2eee64ef5526895d5fc | 296852cbb59e22a88a8bcd5afff9267cef6d414f:6f543d1031e586aeaa237174d0ac0c159632bf94 | CHANGES: 2 MAJOR, 2 MINOR (all fixed) |
 | Plan | 2 | design | 11cee66b5c37f38245e4a2eee64ef5526895d5fc | 3445af28765dccbbfd25409ab57bc3338f79e144:11cee66b5c37f38245e4a2eee64ef5526895d5fc | CLEAN |
 | Tasks | 1 | tasks.md, plan.md | b7bd6b4808dc3971c1a103b30b3ab62dceda7a11 | d47c0ab6998b0ecaa0f14aa9057ff59b613af0fa:b7bd6b4808dc3971c1a103b30b3ab62dceda7a11 | CHANGES: 2 MAJOR, 3 MINOR (F1, F2, F4, F5 fixed; F3 partly) |
+| Tasks | 2 | design | 61681c0b819f7898a0ce0bcf43c26e1a8f9b362f | cc66d4cce55d3b75a08887437882993ef0b1eaa2:61681c0b819f7898a0ce0bcf43c26e1a8f9b362f | CLEAN |
 
 ## Declined review findings
 
