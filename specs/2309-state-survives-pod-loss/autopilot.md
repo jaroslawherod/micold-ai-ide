@@ -65,6 +65,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review A M2 2309 | 1 | M2 | 9ffc60c63 | - | CHANGES (F1 F2 MAJOR, F3 F4 MINOR; all fixed in the next commit: flush in unwind and on Drop, seed after restore, one main per location, newer schema left alone and paths compared canonical) |
 | Review B M2 2309 | 1 | M2 | 9ffc60c63 | - | CHANGES (F1 F2 F3 MAJOR, F4 F5 MINOR; fixed in the next commit: restore tests for AS1/AS3/AS4, mid-turn, gone conversation, late-write fence test, Principle II, atomic-reader test, token field allowlist, pod_recovery late session and sessions/ assert; model in e2e declined, see below) |
 | Review A M2 2309 | 4 | M2 fix 4ffec80ff | 4ffec80ff | CHANGES (F1 MAJOR: the early-claimed endpoint accepts nothing, so a dial hung in the handshake through the lock wait and restore; F2 F3 F4 MINOR; fixed in the next commit: client handshake bounded by a 10 s timeout read as not-yet-up so connect_or_spawn keeps polling, test `a_handshake_with_a_listener_that_never_answers_times_out`; claim comment moved, pid written at claim time, second_daemon_exits asserts daemon.lock and a success exit) |
+| Review A M2 2309 | 5 | M2 fix f25404d52 | f25404d52 | - | CHANGES (F1 MAJOR: the 10 s handshake bound also capped the SSH provision handshake; F2 MINOR: no connect_at timeout test; fixed in the next commit: handshake_with is unbounded again, only connect_at bounds it via connect_at_within, test dialling a silent listener asserts Ok(None)) |
 
 ## Declined review findings
 
