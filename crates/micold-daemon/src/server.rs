@@ -70,6 +70,29 @@ pub fn listen_tcp_of(settings: &crate::settings::DaemonSettings) -> Option<Strin
     settings.listen_tcp.clone()
 }
 
+/// What `run` claimed before it read any state: the sandbox's TCP listener, or the endpoint.
+enum Claim {
+    Tcp(String, tokio::net::TcpListener),
+    Socket(endpoint::Endpoint, Box<singleton::BoundListener>),
+}
+
+/// Record our pid in the lock file so a version-mismatched client can stop us for its "restart
+/// service" action (FR-022): a mismatched client can't handshake, so a control message can't reach
+/// us, and a recorded pid is the version-agnostic stop handle. Written at claim time, while the
+/// socket is already bound. Writing through a separate fd does not disturb the held `flock`
+/// (advisory, per-OFD). On Windows the record is the only stop handle there is (feature 030, R4).
+fn record_pid(endpoint: &endpoint::Endpoint) {
+    if let Err(e) = std::fs::write(&endpoint.lock_path, format!("{}\n", std::process::id())) {
+        tracing::error!(error = %e, path = %endpoint.lock_path.display(), "could not record daemon pid");
+    }
+}
+
+async fn bind_tcp(addr: &str) -> io::Result<tokio::net::TcpListener> {
+    tokio::net::TcpListener::bind(addr).await.inspect_err(|e| {
+        tracing::error!(addr = %addr, error = %e, "failed to bind the sandbox listener");
+    })
+}
+
 /// Serve over loopback TCP (feature 027).
 ///
 /// Binds `0.0.0.0` **inside the container**, which sounds alarming and is not: the container's
@@ -79,10 +102,11 @@ pub fn listen_tcp_of(settings: &crate::settings::DaemonSettings) -> Option<Strin
 ///
 /// What actually guards this listener is the shared secret — see `protocol::auth`. That is not a
 /// second line of defence; on this transport it is the only one.
-async fn serve_tcp(state: Arc<DaemonState>, addr: &str) -> io::Result<()> {
-    let listener = tokio::net::TcpListener::bind(addr).await.inspect_err(|e| {
-        tracing::error!(addr = %addr, error = %e, "failed to bind the sandbox listener");
-    })?;
+async fn serve_tcp(
+    state: Arc<DaemonState>,
+    addr: &str,
+    listener: tokio::net::TcpListener,
+) -> io::Result<()> {
     tracing::info!(addr = %addr, "listening (sandboxed)");
     serve_configured_projects(&state);
     // Not awaited: serving clients never waits for the orchestrator (#1725, FR-001).
@@ -220,18 +244,71 @@ pub async fn run() -> io::Result<()> {
 
     // #2126 M9: a daemon outside local mode whose migration step 2 is confirmed keeps no catalog
     // on disk; one upgraded from M8 deletes the files it kept, here, before it reads them.
-    let stateless = micold_core::paths::data_dir().is_some_and(|data| {
-        let orchestrated =
-            crate::config_watch::peek_startup_file(crate::orchestrator_link::orchestrated)
-                .unwrap_or(false);
+    let orchestrated =
+        crate::config_watch::peek_startup_file(crate::orchestrator_link::orchestrated)
+            .unwrap_or(false);
+    // The single-instance claim comes before the data lock: a second daemon of the same endpoint
+    // must exit at once, not wait on the lock its twin holds for life (#2309 M2). Clients that dial
+    // meanwhile wait on a handshake that times out (`connect::HANDSHAKE_TIMEOUT`) and poll again.
+    // Feature 027: inside a container there is no socket to bind and no host to share one with, so
+    // the client reaches us over loopback TCP (research R1). Checked first, before the endpoint,
+    // because in this placement neither exists: `endpoint::resolve()` would try to create a
+    // directory under a home the container has no business having, and fail with a permission
+    // error that says nothing about the real cause.
+    let claim = match tcp_listen_addr() {
+        Some(addr) => {
+            let listener = bind_tcp(&addr).await?;
+            Claim::Tcp(addr, listener)
+        }
+        None => {
+            let endpoint = endpoint::resolve().inspect_err(|e| {
+                tracing::error!(error = %e, "could not resolve the endpoint to bind");
+            })?;
+            match singleton::acquire(&endpoint).await.inspect_err(|e| {
+                // Endpoint bind failure, logged with its reason before it propagates (FR-045).
+                tracing::error!(endpoint = %endpoint.socket_path.display(), error = %e, "failed to bind the endpoint");
+            })? {
+                Acquisition::AlreadyRunning => {
+                    tracing::info!(
+                        endpoint = %endpoint.socket_path.display(),
+                        "another daemon already owns the endpoint; exiting"
+                    );
+                    return Ok(());
+                }
+                Acquisition::Bound(bound) => {
+                    record_pid(&endpoint);
+                    Claim::Socket(endpoint, bound)
+                }
+            }
+        }
+    };
+    // #2309 (FR-015): a replaced daemon may still be writing for a moment, so an orchestrated
+    // daemon reads no state until the old one has let go of its data lock. Held for the process's
+    // life.
+    let _daemon_lock = match micold_core::paths::data_dir().filter(|_| orchestrated) {
+        Some(data) => {
+            let path = data.join("daemon.lock");
+            Some(
+                tokio::task::spawn_blocking(move || crate::data_lock::DataLock::acquire(&path))
+                    .await
+                    .map_err(io::Error::other)??,
+            )
+        }
+        None => None,
+    };
+    let data_dir = micold_core::paths::data_dir();
+    let stateless = data_dir.as_deref().is_some_and(|data| {
         micold_core::github_tokens::dir()
-            .is_some_and(|tokens| crate::stateless::retire_if_due(&data, &tokens, orchestrated))
+            .is_some_and(|tokens| crate::stateless::retire_if_due(data, &tokens, orchestrated))
     });
-    let catalog = if stateless {
+    let mut catalog = if stateless {
         Catalog::ephemeral()
     } else {
         Catalog::load_default()
     };
+    if let (true, Some(data)) = (stateless, &data_dir) {
+        catalog.enable_session_records(data);
+    }
     // A recovered (corrupt) catalog is surfaced, not swallowed (data-model C4). At `warn`, because
     // that is the floor of the diagnostics ring a client's "recent issues" request reads: at `info`
     // the only record of a reset project list was a line nobody is shown (002 BUG-007). A launch
@@ -392,42 +469,11 @@ pub async fn run() -> io::Result<()> {
         }
     }
 
-    // Feature 027: inside a container there is no socket to bind and no host to share one with —
-    // the client reaches us over loopback TCP, published from the container (research R1). Checked
-    // before socket activation and before the endpoint, because in this placement neither exists:
-    // `endpoint::resolve()` would try to create a directory under a home the container has no
-    // business having, and fail with a permission error that says nothing about the real cause.
-    if let Some(addr) = tcp_listen_addr() {
-        return serve_tcp(state, &addr).await;
-    }
-
-    let endpoint = endpoint::resolve().inspect_err(|e| {
-        tracing::error!(error = %e, "could not resolve the endpoint to bind");
-    })?;
-    let acquisition = singleton::acquire(&endpoint).await.inspect_err(|e| {
-        // Endpoint bind failure, logged with its reason before it propagates (FR-045).
-        tracing::error!(endpoint = %endpoint.socket_path.display(), error = %e, "failed to bind the endpoint");
-    })?;
-    match acquisition {
-        Acquisition::AlreadyRunning => {
-            tracing::info!(
-                endpoint = %endpoint.socket_path.display(),
-                "another daemon already owns the endpoint; exiting"
-            );
-            Ok(())
-        }
-        Acquisition::Bound(bound) => {
+    // The claim (above) is served now that state is restored.
+    match claim {
+        Claim::Tcp(addr, listener) => serve_tcp(state, &addr, listener).await,
+        Claim::Socket(endpoint, bound) => {
             tracing::info!(endpoint = %bound.socket_path().display(), "listening");
-            // Record our pid in the lock file so a version-mismatched client can stop us for its
-            // "restart service" action (FR-022): a mismatched client can't handshake, so a control
-            // message can't reach us — a recorded pid is the version-agnostic stop handle. Writing
-            // through a separate fd does not disturb the daemon's held `flock` (advisory, per-OFD).
-            // On Windows the record is the only stop handle there is, so a failed write is an error:
-            // "Restart service" cannot work without it (feature 030, R4).
-            if let Err(e) = std::fs::write(&endpoint.lock_path, format!("{}\n", std::process::id()))
-            {
-                tracing::error!(error = %e, path = %endpoint.lock_path.display(), "could not record daemon pid");
-            }
             serve_configured_projects(&state);
             // Not awaited: serving clients never waits for the orchestrator (#1725, FR-001).
             let link = crate::orchestrator_link::spawn_for(&state);
@@ -890,6 +936,11 @@ pub async fn unwind(state: &Arc<DaemonState>, reason: StopReason) {
     })
     .await
     .unwrap_or((0, 0));
+
+    // #2309 (FR-007): the session records queued for the writer thread reach the disk before the
+    // process ends, off the async threads.
+    let flusher = Arc::clone(state);
+    let _ = tokio::task::spawn_blocking(move || flusher.flush_session_records()).await;
 
     tracing::info!(
         sessions_marked = marked,

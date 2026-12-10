@@ -217,6 +217,10 @@ name = "ai_cli_config"
 path = "tests/ai_cli_config.rs"
 
 [[test]]
+name = "session_records_restore"
+path = "tests/session_records_restore.rs"
+
+[[test]]
 name = "discover_claude_structured"
 path = "tests/discover_claude_structured.rs"
 
@@ -255,6 +259,10 @@ path = "tests/codex_opencode_start.rs"
 [[test]]
 name = "codex_resume"
 path = "tests/codex_resume.rs"
+
+[[test]]
+name = "second_daemon_exits"
+path = "tests/second_daemon_exits.rs"
 
 [[test]]
 name = "config_wiring"

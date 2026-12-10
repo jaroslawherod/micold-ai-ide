@@ -10,22 +10,23 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2309
 - **Worktree branch**: claude/project-thread-nt4ivh
 - **Started**: 2026-12-09
-- **Phase**: implement (M1)
-- **Next step**: wait for CI on #2330, squash-merge on green
+- **Phase**: verify (M2)
+- **Next step**: reviews A and B of M2 (no Agent tool in the unit; orchestrator dispatches), then CI on the M2 PR, squash-merge on green
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
 | #2319 | Design | merged | ac897a81d8c7629b78627f97da0534bad60358a0 |
-| #2330 | M1 | open | - |
+| #2330 | M1 | merged | 4429bf8490f24343a00b58a8bcf94093f422fc00 |
+| #2336 | M2 | draft | - |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001-T020 | full | The reported bug: structured Auto discovery and Restart, task book and boot ids in the SQL store, orchestrator data lock, pod_recovery e2e, chart check, docs | to open (unpushed) | review A round 3 pending (round 2 fixed), B clean |
-| M2 | T021-T028, T034-T035 | full | Daemon session records, restore before discovery, daemon lock, e2e for settings and never-prompted sessions | - | pending |
+| M1 | T001-T020 | full | The reported bug: structured Auto discovery and Restart, task book and boot ids in the SQL store, orchestrator data lock, pod_recovery e2e, chart check, docs | #2330 | merged (4429bf849) |
+| M2 | T021-T028, T034-T035 | full | Daemon session records, restore before discovery, daemon lock, e2e for settings and never-prompted sessions | to open | implemented, gate running, reviews A/B pending |
 | M3 | T029-T033, T036-T037 | full | Handover notes in the store (migration 0014), e2e for a replaced token | - | pending |
 
 ## Decisions
@@ -61,15 +62,20 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review A M1 2309 | 6 | CI-red fix diff (registry_prompt, round 5 fix) | 7794914393f6f1e08673de951cba26ebb19003bc | 4fd21805a5ba24654c23fbc70b52258295383ffc:f73cb1ec2ba4f8deb6a33bd913884035de1b1876 | CLEAN |
 | Review A M1 2309 | 7 | M1 fix 3fb018c7a (recorded history) | 3fb018c7a0d25e608e2ed369390cc3738b4689a0 | 575a9c94ae8551975201e06e406b017453416983:3fb018c7a0d25e608e2ed369390cc3738b4689a0 | CHANGES (F1 MAJOR: unbounded transcript read, F2 MINOR: compact-summary and transcript-only lines replayed, F3 MINOR: repeated lookup for a never-run session; all fixed in the next commit) |
 | Review A M1 2309 | 8 | M1 round 7 fix d344c4d22 | d344c4d22cc4c1778ec1d03b35d1ef8190336766 | 5013385d0aaa9561c26de234f7c4103e0fd420e9:d344c4d22cc4c1778ec1d03b35d1ef8190336766 | CLEAN (optional MINOR: first_turn.rs:211 read_suffix_bounded keeps an unterminated last line; benign, left) |
+| Review A M2 2309 | 1 | M2 | 9ffc60c63 | - | CHANGES (F1 F2 MAJOR, F3 F4 MINOR; all fixed in the next commit: flush in unwind and on Drop, seed after restore, one main per location, newer schema left alone and paths compared canonical) |
+| Review B M2 2309 | 1 | M2 | 9ffc60c63 | - | CHANGES (F1 F2 F3 MAJOR, F4 F5 MINOR; fixed in the next commit: restore tests for AS1/AS3/AS4, mid-turn, gone conversation, late-write fence test, Principle II, atomic-reader test, token field allowlist, pod_recovery late session and sessions/ assert; model in e2e declined, see below) |
+| Review A M2 2309 | 4 | M2 fix 4ffec80ff | 4ffec80ff | CHANGES (F1 MAJOR: the early-claimed endpoint accepts nothing, so a dial hung in the handshake through the lock wait and restore; F2 F3 F4 MINOR; fixed in the next commit: client handshake bounded by a 10 s timeout read as not-yet-up so connect_or_spawn keeps polling, test `a_handshake_with_a_listener_that_never_answers_times_out`; claim comment moved, pid written at claim time, second_daemon_exits asserts daemon.lock and a success exit) |
+| Review A M2 2309 | 5 | M2 fix f25404d52 | f25404d52 | - | CHANGES (F1 MAJOR: the 10 s handshake bound also capped the SSH provision handshake; F2 MINOR: no connect_at timeout test; fixed in the next commit: handshake_with is unbounded again, only connect_at bounds it via connect_at_within, test dialling a silent listener asserts Ok(None)) |
 
 ## Declined review findings
 
 | Milestone | Review | Finding | Why declined |
 |---|---|---|---|
+| M2 | B round 1 | F3 part: model never set in pod_recovery | The orchestrator API (`RequestBody`, client_api/messages.rs) has no request that sets a model, so the e2e cannot; the daemon test `model_effort_and_the_unread_mark_survive_a_restart` covers it |
 
 ## Handover
 
-M1 PR #2330 pushed at 3a702500a, waiting on CI; on green squash-merge (jaro approved 'merge each on green' 2026-12-09 on a card in the #2309 thread); kind e2e pod_recovery found and fixed two real gaps (structured adoption, earlier messages); then M2 (T021-T028, T034-T035), then M3. Scoped gate green (fmt, clippy -D warnings core+daemon, discover_claude_structured, ai_cli_provider); two micold-core `--test main` settings tests (settings_refuses_save_over_failed_read, settings_write_is_logged) fail as root and also fail on origin/main (196f49f71).
+None.
 
 ## Open escalation
 
@@ -77,6 +83,7 @@ None.
 
 ## Follow-ups not done
 
+- CI kind red on 9430fbb93 (pod_recovery.rs:350, 0 session records): cause is the test, not the daemon. The e2e counted `/var/lib/micold-daemon*/sessions`, but the seeded daemon.toml sets `data_dir = <daemon dir>/daemon`, so records live in `/var/lib/micold-daemons/daemon-0/daemon/sessions` (tokens/stateless.rs uses the same DATA). Fixed: the e2e counts that directory and the volume dump prints the data dir and its `sessions/` listing. Not run on kind here.
 - T001 red on main: `assertion left == right failed ... left: Terminal, right: Structured` (`discovered_claude_conversation_is_structured_auto`), green after T009.
 - T008: earlier messages on a recovered session: implemented in round 7 (CI-red cause): `recorded_events` provider method, seeded in `event_stream_loading`; test `a_recovered_session_shows_its_earlier_messages_after_a_daemon_restart`.
 - T010: round 1 added the generated-id, removed-token, terminal-provider and note-kept tests; the `welcomed() == None` branch is unreachable on the wire (drift-M1.md).
@@ -87,3 +94,6 @@ None.
 
 - CI kind red on d8cab60ac (restart suite, daemon killed mid-turn: earlier messages gone): recorded_history now falls back from the reported conversation to the adopted one; test added in discover_claude_structured.rs.
 - CI kind red on 643aa9cdb (restart suite, step 3, daemon container restart: transcript ""): cause NOT reproduced or found. Traced from code: HOME is on the daemon's volume (deployment.yaml), so the CLI transcript persists across a container restart; `event_stream_loading` reads the saved `.events` file first, else `recorded_history`; a save-then-reload round trip passes in a unit test (`earlier_messages_survive_a_second_restart_through_the_saved_history`). Added: info logs of which source fed the stream, a 20 s settle loop and a volume + daemon-log dump (`volume_dump`) on the failing e2e assertion. Next: read that dump from the next kind run.
+- CI kind red on a181cb17d (pod_recovery, "recorded conversation to be listed after kubectl delete pod"): cause is the test, not the daemon. M2 restores the never-prompted session of the project root, and FR-012 (one session per location) then leaves the conversation recorded for that same root unadopted; before M2 the catalog was empty after the replacement, so the conversation took the root. Fixed: the e2e records the conversation in the worktree (its own location) and the root session is the never-prompted one; daemon test `a_conversation_beside_a_restored_never_prompted_session_is_adopted_in_its_own_location` covers both placements. Not run on kind here.
+- CI build+test red `ws_terminal::input_after_the_daemon_link_went_is_refused_as_ended` ("a project", registry.json could not be saved): passes 3 of 3 here on the branch; the diff touches no orchestrator file or test; judged a flake. `sandbox_real_provision_two_concurrent_starts...` (sandbox_real_provision.rs:615): the diff touches no sandbox file; judged unrelated.
+- CI sandbox-real red on a181cb17d and 9430fbb93 (`two_concurrent_starts`, "one daemon"): cause found from code. `run()` took the orchestrated `daemon.lock` before claiming the endpoint, so a second daemon of the same endpoint waited on the lock its twin holds for life instead of exiting on the failed bind. The endpoint (TCP listener or singleton) is now claimed first; test `second_daemon_exits` fails without the change, passes with it. The real-runtime test itself did not run here.

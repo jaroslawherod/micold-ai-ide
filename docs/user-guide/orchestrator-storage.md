@@ -80,10 +80,16 @@ sockets and temporary files.
 | The task book: which task each daemon holds, and the tasks a daemon restart interrupted | Yes, in the database. A task that was running is listed as running again, or as interrupted when its daemon restarted too |
 | The last boot id seen of each daemon | Yes, in the database. A daemon whose id was never seen counts as restarted, so its placed projects are listed on it again once |
 | Git clones, worktrees, Claude conversations and the Claude sign-in of a daemon | Yes, on the daemon's volume |
+| Each session's model, effort, permission mode, main flag, unread mark and label, also for a session never prompted | Yes, one record file per session in `sessions/` of the daemon's volume. A closed session or a removed project loses its record. The files hold ids, names, paths and settings, never a token value |
 | Terminal and shell sessions' running processes and live output | No: a process does not outlive its container |
 | Sockets, `/run/micold`, `/tmp` | No: scratch, rebuilt at start (task tokens are issued again) |
 
 The task book holds ids, names and paths, never a token value.
+
+A daemon outside local mode keeps no project list of its own (the orchestrator owns it), but it does
+write these session records. That amends the earlier rule that such a daemon writes no state file
+beside its tokens and clones (#2126 FR-023): without them, a session never prompted and the model,
+effort and mode of every session would be lost with the pod.
 
 ### The pod being replaced
 
@@ -91,7 +97,9 @@ While the old pod is still shutting down, its process may write for a moment. Th
 therefore waits, before it reads anything, for an exclusive lock on `orchestrator.lock` in the data
 directory (with PostgreSQL, also for a database lock), and reads its state only once the old process
 is gone. While it waits, `/healthz` answers and `/readyz` does not, and it logs which lock it waits
-for every 10 seconds, so the kubelet leaves it alone. The lock needs the volume on one node, which
+for every 10 seconds, so the kubelet leaves it alone. Each daemon takes the same kind of lock, `daemon.lock` in its own data
+directory, before it reads its session records, so the old daemon's late write never replaces a
+record made after its replacement started. The lock needs the volume on one node, which
 is how the chart deploys (one replica, recreated rather than rolled).
 
 `helm uninstall` of a non-local install may delete the volume claim, and the state with it. A local

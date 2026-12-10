@@ -248,8 +248,45 @@ pub fn route_ended(e: &io::Error) -> Option<crate::protocol::routing::StreamEndR
     e.get_ref()?.downcast_ref::<RouteEnded>().map(|r| r.0)
 }
 
-/// Perform the handshake, presenting the token and fingerprint policy in `credentials`.
+/// How long [`connect_at`] waits for the daemon's answer. A daemon claims its endpoint before it
+/// reads its state (#2309: so a twin exits), and the kernel completes a dial from then on, so a
+/// daemon still waiting on its data lock or restoring sessions has a listener nobody accepts from.
+/// Past this a client reads "not up yet" and polls again, instead of hanging until the daemon is.
+/// Only a dial carries it: the SSH provision handshake spans the connect, auth and remote daemon
+/// start, so its caller bounds it by its own timeout.
+const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Perform the handshake, presenting the token and fingerprint policy in `credentials`. It waits
+/// as long as the daemon takes; [`connect_at`] bounds it.
 pub async fn handshake_with(
+    stream: Transport,
+    client_build: &str,
+    credentials: &Credentials,
+) -> io::Result<Connected> {
+    handshake_unbounded(stream, client_build, credentials).await
+}
+
+/// [`handshake_with`] that gives up after `limit` with an [`io::ErrorKind::TimedOut`] error.
+async fn handshake_within(
+    stream: Transport,
+    client_build: &str,
+    credentials: &Credentials,
+    limit: Duration,
+) -> io::Result<Connected> {
+    tokio::time::timeout(
+        limit,
+        handshake_unbounded(stream, client_build, credentials),
+    )
+    .await
+    .unwrap_or_else(|_| {
+        Err(io::Error::new(
+            io::ErrorKind::TimedOut,
+            "the daemon accepted the connection but did not answer the handshake",
+        ))
+    })
+}
+
+async fn handshake_unbounded(
     stream: Transport,
     client_build: &str,
     credentials: &Credentials,
@@ -313,12 +350,23 @@ pub async fn connect_at(
     client_build: &str,
     credentials: &Credentials,
 ) -> io::Result<Option<Connected>> {
+    connect_at_within(address, client_build, credentials, HANDSHAKE_TIMEOUT).await
+}
+
+async fn connect_at_within(
+    address: &DialAddress,
+    client_build: &str,
+    credentials: &Credentials,
+    limit: Duration,
+) -> io::Result<Option<Connected>> {
     match dial_address(address).await? {
-        Some(stream) => match handshake_with(stream, client_build, credentials).await {
+        Some(stream) => match handshake_within(stream, client_build, credentials, limit).await {
             Ok(connected) => Ok(Some(connected)),
             // Not a failure to report: see [`vanished_mid_handshake`]. Reported as absence so
             // every caller absorbs it the way it already absorbs a cold endpoint.
             Err(e) if vanished_mid_handshake(&e) => Ok(None),
+            // A daemon that has claimed its endpoint but not begun to accept (#2309): not up yet.
+            Err(e) if e.kind() == io::ErrorKind::TimedOut => Ok(None),
             Err(e) => Err(e),
         },
         None => Ok(None),
@@ -476,6 +524,44 @@ where
 mod tests {
     use super::*;
     use crate::protocol::codec::CodecError;
+
+    /// A daemon that bound its endpoint but does not accept yet (it waits on the data lock) leaves
+    /// a dial that succeeds and a handshake that never answers: that must end, as `TimedOut`.
+    #[tokio::test]
+    async fn a_handshake_with_a_listener_that_never_answers_times_out() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let stream = tokio::net::TcpStream::connect(listener.local_addr().unwrap())
+            .await
+            .unwrap();
+        let err = handshake_within(
+            Transport::Loopback(stream),
+            "t",
+            &Credentials::default(),
+            Duration::from_millis(100),
+        )
+        .await
+        .err()
+        .expect("a silent listener cannot welcome");
+        assert_eq!(err.kind(), io::ErrorKind::TimedOut);
+    }
+
+    /// The same silent listener, dialled: a daemon that has not begun to accept is "not up yet".
+    #[tokio::test]
+    async fn dialling_a_listener_that_never_answers_reads_as_not_up_yet() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = DialAddress::Loopback {
+            port: listener.local_addr().unwrap().port(),
+        };
+        let connected = connect_at_within(
+            &address,
+            "t",
+            &Credentials::default(),
+            Duration::from_millis(100),
+        )
+        .await
+        .expect("a timed-out handshake is absence, not an error");
+        assert!(connected.is_none());
+    }
 
     /// FR-016, §4.14: a reset that arrives through the codec is still a reset.
     ///
