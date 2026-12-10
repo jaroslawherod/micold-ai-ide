@@ -5,6 +5,7 @@
 //!
 //! Unix only, like `ai_cli_config.rs` (a `#!/bin/sh` stand-in for `claude`); a separate target
 //! because it sets `PATH`.
+// unix-only: the stand-in is a `#!/bin/sh` script, made executable with `PermissionsExt`.
 #![cfg(unix)]
 
 use std::collections::BTreeMap;
