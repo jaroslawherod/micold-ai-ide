@@ -686,3 +686,13 @@ async fn a_default_callers_delete_worktree_is_audited_once_allowed_or_declined()
         assert_eq!(field(&line, "outcome"), Some(outcome), "{line}");
     }
 }
+
+/// #2327 FR-008: a Default caller's rename writes one `ok` line naming the caller and the worktree.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_default_callers_rename_worktree_is_audited_once() {
+    let caller = sid(83);
+    let f = fixture(caller).await;
+    let args = json!({"worktree": "c", "display_name": "Audited"});
+    let line = the_one_audit_line(&f, sibling(caller, ROOT), "rename_worktree", args, "c").await;
+    assert_eq!(field(&line, "outcome"), Some("ok"), "{line}");
+}

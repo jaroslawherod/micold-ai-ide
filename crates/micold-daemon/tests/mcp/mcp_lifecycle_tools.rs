@@ -1,4 +1,5 @@
-//! Feature 034 (contracts/mcp-tools.md; US3; FR-009, FR-011, FR-012a, FR-014, FR-015, FR-015a):
+//! Feature 034 (contracts/mcp-tools.md; US3; FR-009, FR-011, FR-012a, FR-014, FR-015) and #2327
+//! (a Default session renames and deletes worktrees as any session does):
 //! an agent starts, stops, interrupts and deletes sessions and renames and deletes worktrees
 //! through `POST /mcp`, exactly as the sidebar would.
 //!
@@ -407,24 +408,47 @@ async fn rename_worktree_on_an_unknown_worktree_is_not_found() {
     assert_eq!(error["category"], "not_found", "{error}");
 }
 
-/// US3 s6 (FR-015a): a Default session's agent may not rename a worktree, and nothing changes.
+/// #2327 (US2 s1–s2; FR-002, FR-004): a Default session renames a worktree with no dialog, and is
+/// refused `default` and an empty name as any caller is; only the display name ever changes.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_default_session_is_refused_rename_worktree() {
+async fn a_default_session_renames_a_worktree_without_a_dialog() {
     let f = Fixture::new().await;
-    let before = f.display_name_of("b").await;
-    let error = f
-        .err(
+    let asked = answering_window(&f.state, true);
+    let mut window = fake_window(&f.state);
+
+    let row = f
+        .ok(
             ROOT,
             "rename_worktree",
-            json!({"worktree": "b", "display_name": "X"}),
+            json!({"worktree": "b", "display_name": "Login fix"}),
         )
         .await;
-    assert_eq!(error["category"], "refused_by_policy", "{error}");
+
+    assert_eq!(row["display_name"], "Login fix", "{row}");
+    assert_eq!(f.display_name_of("b").await, "Login fix");
     assert!(
-        error["message"].as_str().unwrap().contains("Principle III"),
-        "{error}"
+        window_sees(&mut window, WINDOW_BOUND, |c| {
+            c.projects
+                .iter()
+                .flat_map(|p| p.worktrees.iter())
+                .any(|w| w.dir_name == "b" && w.display_name == "Login fix")
+        })
+        .await,
+        "every window sees the new name"
     );
-    assert_eq!(f.display_name_of("b").await, before, "nothing changed");
+    assert!(f.worktree_dir("b").is_dir(), "the folder is unchanged");
+    assert!(f.has_branch("b"), "the branch is unchanged");
+
+    for args in [
+        json!({"worktree": "default", "display_name": "X"}),
+        json!({"worktree": "b", "display_name": ""}),
+        json!({"worktree": "b", "display_name": "   "}),
+    ] {
+        let error = f.err(ROOT, "rename_worktree", args.clone()).await;
+        assert_eq!(error["category"], "invalid_input", "{args}: {error}");
+    }
+    assert_eq!(f.display_name_of("b").await, "Login fix", "nothing changed");
+    assert_eq!(asked.load(Ordering::SeqCst), 0, "a rename asks nobody");
 }
 
 // ---------------------------------------------------------------------------------------------

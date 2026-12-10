@@ -1,5 +1,6 @@
-//! The tool server's policy table (feature 034, data-model TM4/TM7; FR-014, FR-015, FR-015a,
-//! FR-016).
+//! The tool server's policy table (feature 034, data-model TM4/TM7; FR-014, FR-015, FR-016). A
+//! session in the project root (Default) may use every worktree operation (#2327, constitution
+//! 3.1.0): its create, rename and delete go through the same rows as a worktree session's.
 //!
 //! [`decide`] is evaluated after the call's input is validated and its target resolved, and before
 //! anything changes (contracts/mcp-tools.md *Order of checks*). It is pure, so every rule is pinned
@@ -20,7 +21,7 @@ pub struct Caller {
     pub session: SessionId,
     /// The project that holds the caller; every target is resolved inside it (FR-010).
     pub project: PathBuf,
-    /// Where the caller runs: `Default` (the project root) is what FR-015a restricts.
+    /// Where the caller runs: `Default` (the project root) or a worktree.
     pub location: SessionLocation,
     pub provider: AiCli,
 }
@@ -101,12 +102,6 @@ pub enum ConfirmedOp {
     SendInput,
 }
 
-/// The refusal a Default session gets for renaming or deleting a worktree (FR-015a). Creating one
-/// is allowed: constitution 1.7.0 names that as Principle III's exception, because the tool
-/// server's create is the application creating the worktree on the session's behalf.
-const PRINCIPLE_III: &str = "a session running in the project root (Default) may not rename or \
-    delete worktrees (Constitution Principle III); ask from a session that runs in a worktree";
-
 /// The refusal both cross-session tools get while the FR-016 option is Off.
 const CROSS_SESSION_OFF: &str = "reading and typing into other sessions is turned off in Settings \
     (\"Let agents read and type into other sessions\")";
@@ -127,8 +122,8 @@ pub fn is_self_targeted(caller: &Caller, operation: &Operation) -> bool {
     }
 }
 
-/// Decide `operation` for `caller`. The refusals come first: Principle III for a Default caller
-/// (FR-015a), then the caller's own session (FR-015), then the cross-session
+/// Decide `operation` for `caller`. The refusals come first: the caller's own session (FR-015),
+/// then the cross-session
 /// option at Off (FR-016); only then does an operation wait for the user (FR-014). `access` is the
 /// FR-016 option as it is for this request.
 pub fn decide(
@@ -142,7 +137,6 @@ pub fn decide(
     };
     let is_me = |session: &SessionRef| session.0 == caller.session.0;
     match operation {
-        Operation::RenameWorktree { .. } if caller.is_default() => refused(PRINCIPLE_III),
         Operation::InterruptSession { session } if is_me(session) => {
             PolicyDecision::Refuse(OpError::invalid_input(
                 "a session may not interrupt itself: the interrupt would abort the turn waiting \

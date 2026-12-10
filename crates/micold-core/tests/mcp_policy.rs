@@ -2,9 +2,9 @@
 //! U106–U114 for milestone M4).
 //!
 //! `policy::decide` is evaluated before anything changes. A Default session (one running in the
-//! project root) may not rename or delete a worktree, because Principle III forbids a Default
-//! session to modify or remove any git worktree (FR-015a). It may create one: since constitution
-//! 1.7.0 that call is the application creating the worktree on the session's behalf. An agent may not stop,
+//! project root) is restricted by no worktree operation of the tool server: since constitution
+//! 3.1.0 it creates, renames and deletes worktrees through it, each call being the application
+//! acting on the session's behalf, a delete after the user confirms it (#2327). An agent may not stop,
 //! delete or interrupt its own session, nor delete the worktree it runs in (FR-015). The other
 //! destructive operations wait for the user's confirmation (FR-014), and a refusal is always
 //! decided before any confirmation.
@@ -113,24 +113,6 @@ fn a_worktree_caller_may_create_a_worktree() {
     );
 }
 
-/// The exception is one verb wide: the refusal a Default caller still gets names what it may not
-/// do, rename and delete, and no longer says it may not create.
-#[test]
-fn the_default_refusal_names_rename_and_delete_and_not_create() {
-    for operation in [rename_worktree("b")] {
-        let error = refusal(decide_for(SessionLocation::Default, &operation));
-        assert_eq!(error.category, ErrorCategory::RefusedByPolicy);
-        assert!(error.message.contains("Principle III"), "{}", error.message);
-        assert!(error.message.contains("rename"), "{}", error.message);
-        assert!(error.message.contains("delete"), "{}", error.message);
-        assert!(
-            !error.message.contains("create"),
-            "a Default session may create a worktree: {}",
-            error.message
-        );
-    }
-}
-
 #[test]
 fn a_default_caller_keeps_every_operation_that_touches_no_worktree() {
     for operation in [
@@ -148,7 +130,7 @@ fn a_default_caller_keeps_every_operation_that_touches_no_worktree() {
         assert_eq!(
             decide_for(SessionLocation::Default, &operation),
             PolicyDecision::Proceed,
-            "FR-015a: every other operation stays available to a Default session: {operation:?}"
+            "every operation stays available to a Default session: {operation:?}"
         );
     }
 }
@@ -209,12 +191,14 @@ fn refusal(decision: PolicyDecision) -> micold_core::mcp::errors::OpError {
     }
 }
 
-/// U106
+/// U106′ (#2327, constitution 3.1.0): a Default caller renames a worktree as a worktree caller
+/// does, with no refusal and no confirmation.
 #[test]
-fn a_default_caller_is_refused_rename_worktree_and_a_worktree_caller_may_rename() {
-    let error = refusal(decide_for(SessionLocation::Default, &rename_worktree("b")));
-    assert_eq!(error.category, ErrorCategory::RefusedByPolicy);
-    assert!(error.message.contains("Principle III"), "{}", error.message);
+fn a_default_caller_and_a_worktree_caller_may_rename_a_worktree() {
+    assert_eq!(
+        decide_for(SessionLocation::Default, &rename_worktree("b")),
+        PolicyDecision::Proceed
+    );
     assert_eq!(
         decide_for(in_worktree("a"), &rename_worktree("b")),
         PolicyDecision::Proceed
@@ -293,7 +277,7 @@ fn a_default_caller_gets_the_same_decision_as_a_worktree_caller_for_session_oper
         assert_eq!(
             decide_for(SessionLocation::Default, &operation),
             decide_for(in_worktree("b"), &operation),
-            "FR-015a restricts only worktree mutations: {operation:?}"
+            "a Default caller is decided as a worktree caller: {operation:?}"
         );
     }
 }
@@ -551,7 +535,7 @@ fn the_option_changes_no_decision_but_the_cross_session_tools() {
     }
 }
 
-/// FR-015a restricts worktree mutations only: a Default caller reads and types like any other.
+/// A Default caller reads and types like any other caller.
 #[test]
 fn a_default_caller_gets_the_same_cross_session_decisions_as_a_worktree_caller() {
     for access in EVERY_ACCESS {
