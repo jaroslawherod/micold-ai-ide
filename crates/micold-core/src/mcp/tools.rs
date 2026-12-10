@@ -1498,3 +1498,119 @@ fn optional_ai_cli(args: &Map<String, Value>, key: &str) -> Result<Option<AiCli>
         ))),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mcp::errors::ErrorCategory;
+
+    const SESSION: &str = "5f0c3e1a-8b7d-4c2e-9a61-0d4b2f6e7a90";
+
+    /// The six confirming tools, each with arguments that parse.
+    fn confirming_calls() -> [(&'static str, Value); 6] {
+        [
+            ("delete_worktree", json!({"worktree": "feature-x"})),
+            ("stop_session", json!({"session": SESSION})),
+            ("delete_session", json!({})),
+            ("interrupt_session", json!({"session": SESSION})),
+            (
+                "send_session_input",
+                json!({"session": SESSION, "text": "hello"}),
+            ),
+            ("send_parent_input", json!({"text": "hello"})),
+        ]
+    }
+
+    fn listed(name: &str) -> Value {
+        list_result()["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["name"] == name)
+            .unwrap_or_else(|| panic!("{name} is listed"))
+            .clone()
+    }
+
+    #[test]
+    fn the_confirming_tools_take_an_optional_confirmation_id() {
+        for (name, _) in confirming_calls() {
+            let tool = listed(name);
+            let property = &tool["inputSchema"]["properties"]["confirmation_id"];
+            assert_eq!(property["type"], "integer", "{name}");
+            assert_eq!(property["minimum"], 1, "{name}");
+            assert!(property["description"].is_string(), "{name}");
+            let required = tool["inputSchema"]["required"].as_array().unwrap();
+            assert!(!required.contains(&json!("confirmation_id")), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_confirmation_id_parses_beside_the_unchanged_operation() {
+        for (name, arguments) in confirming_calls() {
+            let plain = parse_tool_call(name, &arguments).unwrap();
+            assert_eq!(plain.follow_up, None, "{name}");
+            let mut with_id = arguments.clone();
+            with_id["confirmation_id"] = json!(17);
+            let parsed = parse_tool_call(name, &with_id).unwrap();
+            assert_eq!(parsed.follow_up, Some(17), "{name}");
+            assert_eq!(parsed.operation, plain.operation, "{name}");
+            assert_eq!(
+                parse_call(name, &with_id).unwrap(),
+                plain.operation,
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_confirmation_id_that_is_not_an_integer_of_at_least_one_is_invalid_input() {
+        let bad = [
+            json!("17"),
+            json!(17.5),
+            json!(1.0),
+            json!(0),
+            json!(-3),
+            json!(null),
+            json!(""),
+        ];
+        for (name, arguments) in confirming_calls() {
+            for value in &bad {
+                let mut with_id = arguments.clone();
+                with_id["confirmation_id"] = value.clone();
+                let error = parse_tool_call(name, &with_id).unwrap_err();
+                assert_eq!(
+                    error.category,
+                    ErrorCategory::InvalidInput,
+                    "{name} {value}"
+                );
+                assert!(error.message.contains("confirmation_id"), "{name}: {error}");
+                assert_eq!(
+                    parse_call(name, &with_id).unwrap_err().category,
+                    ErrorCategory::InvalidInput,
+                    "{name} {value}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn another_tool_given_a_confirmation_id_fails_as_an_unknown_argument() {
+        let confirming: Vec<&str> = confirming_calls().iter().map(|(n, _)| *n).collect();
+        for tool in TOOLS.iter().filter(|t| t.shipped) {
+            if confirming.contains(&tool.name) {
+                continue;
+            }
+            assert!(
+                (tool.properties)().get("confirmation_id").is_none(),
+                "{}",
+                tool.name
+            );
+            let error = parse_tool_call(tool.name, &json!({"confirmation_id": 17})).unwrap_err();
+            assert_eq!(error.category, ErrorCategory::InvalidInput, "{}", tool.name);
+            assert_eq!(
+                error.message,
+                format!("{} has no argument \"confirmation_id\"", tool.name)
+            );
+        }
+    }
+}

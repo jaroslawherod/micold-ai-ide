@@ -111,3 +111,95 @@ pub fn tool_failure(error: &OpError) -> Value {
         "isError": true,
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PENDING_17: &str = "no answer in an application window within 60 seconds; the user can \
+        still answer request 17 for 10 minutes: repeat this call with \"confirmation_id\": 17 to \
+        get the answer";
+    const EXPIRED_17: &str = "request 17 expired: it was not answered in time, or its answer was \
+        already used; make the call again without confirmation_id to ask again";
+
+    #[test]
+    fn outcome_kinds_serialise_snake_case() {
+        let kinds = [
+            (ConfirmOutcomeKind::Pending, "pending"),
+            (ConfirmOutcomeKind::Declined, "declined"),
+            (ConfirmOutcomeKind::Expired, "expired"),
+            (ConfirmOutcomeKind::NoWindow, "no_window"),
+            (ConfirmOutcomeKind::TargetGone, "target_gone"),
+        ];
+        for (kind, wire) in kinds {
+            assert_eq!(serde_json::to_value(kind).unwrap(), json!(wire));
+        }
+    }
+
+    #[test]
+    fn a_confirmation_failure_carries_its_outcome_and_id_inside_the_error() {
+        let error = OpError::pending(17);
+        let result = tool_failure(&error);
+        assert_eq!(
+            result,
+            json!({
+                "content": [{"type": "text", "text": format!("needs_confirmation: {PENDING_17}")}],
+                "structuredContent": {"error": {
+                    "category": "needs_confirmation",
+                    "message": PENDING_17,
+                    "confirmation": {"outcome": "pending", "id": 17},
+                }},
+                "isError": true,
+            })
+        );
+    }
+
+    #[test]
+    fn a_confirmation_failure_without_an_id_has_no_id_key() {
+        let mut error = OpError::new(
+            ErrorCategory::NeedsConfirmation,
+            "no application window is open to confirm it",
+        );
+        error.confirmation = Some(ConfirmationFailure {
+            outcome: ConfirmOutcomeKind::NoWindow,
+            id: None,
+        });
+        let result = tool_failure(&error);
+        assert_eq!(
+            result["structuredContent"]["error"]["confirmation"],
+            json!({"outcome": "no_window"})
+        );
+    }
+
+    #[test]
+    fn an_error_without_a_confirmation_has_no_confirmation_key() {
+        let result = tool_failure(&OpError::invalid_input("bad"));
+        let error = result["structuredContent"]["error"].as_object().unwrap();
+        assert!(!error.contains_key("confirmation"), "{error:?}");
+        assert_eq!(OpError::not_found("x").confirmation, None);
+    }
+
+    #[test]
+    fn pending_and_expired_carry_the_contract_messages() {
+        let pending = OpError::pending(17);
+        assert_eq!(pending.category, ErrorCategory::NeedsConfirmation);
+        assert_eq!(pending.message, PENDING_17);
+        assert_eq!(
+            pending.confirmation,
+            Some(ConfirmationFailure {
+                outcome: ConfirmOutcomeKind::Pending,
+                id: Some(17)
+            })
+        );
+        let expired = OpError::expired(17);
+        assert_eq!(expired.category, ErrorCategory::NeedsConfirmation);
+        assert_eq!(expired.message, EXPIRED_17);
+        assert_eq!(
+            expired.confirmation,
+            Some(ConfirmationFailure {
+                outcome: ConfirmOutcomeKind::Expired,
+                id: Some(17)
+            })
+        );
+    }
+}
