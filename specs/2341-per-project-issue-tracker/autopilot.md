@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/2341_make-jira-and-github-issues-integration-a
 - **Started**: 2026-12-10
 - **Phase**: tasks
-- **Next step**: tasks unit
+- **Next step**: tasks unit (handover): specs-only gate, design PR
 
 ## Pull requests
 
@@ -59,6 +59,7 @@ table was updated to match (speckit-analyze I3, review F1).
 | Review plan | 1 | plan, research, data model, contracts | 6082ef879be4532272b05f1f75a29b65b607a2b9 | b7e86ee3b4f080309055893a15645b1236b85ea9:6082ef879be4532272b05f1f75a29b65b607a2b9 | CHANGES: 3 MAJOR, 3 MINOR (all fixed) |
 | Review plan | 2 | plan fix diff | 81547ccd80bac7f076d9e4c35f441c1baf4c80d3 | b6fa1bd24962c830e56d44aae3852e724864fd40:81547ccd80bac7f076d9e4c35f441c1baf4c80d3 | CLEAN |
 | Review tasks | 1 | design | 3b455a074f0b2626e8052dc1e821189388fa288c | 781fe80e1082d2338115f9d76eb4f4505405f1da:d9bd79480654a2f0909a860b0bfaecbecb8871ab | CHANGES: 2 MAJOR (fixed: NULL until M4 group, UI before migration; checklist ticked) |
+| Review tasks | 2 | design | c8d55bd17edcaefa6b979d2b5e98184da4bf9f91 | 2e786e3b183a97e96f5e37e573011d6611988a2b:3b455a074f0b2626e8052dc1e821189388fa288c | CLEAN (1 MINOR fixed) |
 
 ## Declined review findings
 
@@ -67,7 +68,14 @@ table was updated to match (speckit-analyze I3, review F1).
 
 ## Handover
 
-None.
+Tasks unit, over the 150k context cap after the tasks review. Done: tasks.md written with
+milestones M1 to M6 (ledger *Milestones*); speckit-analyze run and its HIGH/MEDIUM findings fixed
+(plan milestone table aligned); tasks review round 1 CHANGES (2 MAJOR fixed), round 2 CLEAN (1 MINOR
+fixed); checklists/requirements.md fully ticked. Next: specs-only gate
+(`scripts/check-criteria-observables.sh specs/2341-per-project-issue-tracker/spec.md`), then push
+(branch not yet pushed since branch-start rebased it; `git push --force-with-lease -u origin HEAD`)
+and open the design PR per tasks/pr.md (`docs(2341): specify and plan per-project issue tracker
+(#2341)`, `Refs #2341`), record it in *Pull requests*. No open findings.
 
 ## Open escalation
 
