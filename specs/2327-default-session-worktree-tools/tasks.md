@@ -42,8 +42,7 @@ Test commands (plan.md *Technical Context*):
 
 No foundational tasks: the feature adds no type, wire field, stored record or fixture (data-model.md).
 The integration `Fixture` in `crates/micold-daemon/tests/mcp/mcp_lifecycle_tools.rs` already has
-worktrees `b`, `c`, `d` (parent `b`), with session records only: a test that needs a live session starts one with `f.start(..)` under `#[cfg(unix)]`, as `delete_worktree_with_live_sessions_and_no_stop_sessions_is_a_conflict_naming_them` does with `IN_C` and two Default sessions, `ROOT` and
-`DEFAULT_SHELL`.
+worktrees `b`, `c`, `d` (parent `b`), with session records only: a test that needs a live session starts one with `f.start(..)` under `#[cfg(unix)]`, as `delete_worktree_with_live_sessions_and_no_stop_sessions_is_a_conflict_naming_them` does with `IN_C`. The fixture also has two Default sessions, `ROOT` and `DEFAULT_SHELL`.
 
 ---
 
