@@ -13,7 +13,7 @@
 
 ## Requirement Completeness
 
-- [ ] No [NEEDS CLARIFICATION] markers remain
+- [x] No [NEEDS CLARIFICATION] markers remain
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
@@ -31,7 +31,8 @@
 
 ## Notes
 
-- Three [NEEDS CLARIFICATION] markers are left for the clarify unit: standalone daemon (Edge Cases),
-  GitHub issues and Jira together (FR-001), where the Jira API token lives (FR-005).
+- Clarify resolved the three markers: one tracker per project (FR-001, decided by the user); the
+  Jira API token is held by the orchestrator (FR-005); a local-mode daemon keeps its switches
+  (Edge Cases). No marker remains.
 - Product terms (daemon, orchestrator, project registry, MCP tools) name parts of the product the
   user sees and configures, not implementation choices.
