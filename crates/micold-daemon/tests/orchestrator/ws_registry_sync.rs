@@ -282,6 +282,49 @@ async fn a_restarted_stateless_daemon_keeps_its_placements() {
     assert!(placed(&rows, "d1", &repo), "{rows:?}");
 }
 
+/// #2299: the whole stack restarts (`local-stack-down`, then `local-stack`): the orchestrator
+/// comes back with no memory of the daemon's earlier boot, and the stateless daemon with an empty
+/// catalog. A project added before the restart is still listed, from the registry's placement.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_project_added_is_listed_again_when_orchestrator_and_daemon_both_restart() {
+    let home = tempfile::tempdir().unwrap();
+    let repo = app_repo(home.path());
+    let api = Api::start_with_tokens(fast(), |_, _| {}).await;
+    let d1 = Daemon::link_announcing(
+        &api.orchestrator,
+        "d1",
+        Arc::new(DaemonState::new(Catalog::ephemeral())),
+        |a| a.boot_id = Some("boot-1".to_owned()),
+    );
+    d1.listed_online(&api.orchestrator).await;
+    let mut ws = api.client().await;
+    let added = ws
+        .ask(json!({"id":2,"type":"add_project","daemon":"d1","path":repo}))
+        .await;
+    assert_eq!(added["type"], "ok", "{added}");
+    drop(ws);
+    d1.drop_link();
+    let dir = api.stop().await;
+
+    let api = Api::start_tokens_in(dir, fast(), |_, _| {}).await;
+    let state = Arc::new(DaemonState::new(Catalog::ephemeral()));
+    let again = Daemon::link_announcing(&api.orchestrator, "d1", Arc::clone(&state), |a| {
+        a.boot_id = Some("boot-2".to_owned());
+    });
+    again.listed_online(&api.orchestrator).await;
+    within("the added project is listed again", async {
+        while !state
+            .catalog_snapshot()
+            .projects
+            .iter()
+            .any(|p| p.path == repo)
+        {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await;
+}
+
 /// T005 (data-model.md *prune_empty_unplaced*): an empty unplaced entry goes when the orchestrator
 /// starts; one with a stored setting stays, placed nowhere.
 #[tokio::test]
