@@ -11,19 +11,20 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/2317_local-kind-stack-run-2-daemons-each-in-its-own-pod
 - **Started**: 2026-12-09
 - **Phase**: implement
-- **Next step**: M1 rebase, push and PR (D9: push approved, full gate left to CI)
+- **Next step**: orchestrator waits on CI for PR #2356 (M1) and merges
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
 | #2320 | design (spec, plan, tasks) | merged | f1e1827ebafd1eab1c3b83241e16a5e46705f61c |
+| #2356 | M1 two daemon sidecars | open | |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T012 | full | `mise run local-stack` runs daemon-0 and daemon-1, both registered as local-0/local-1 | | in progress |
+| M1 | T001–T012 | full | `mise run local-stack` runs daemon-0 and daemon-1, both registered as local-0/local-1 | #2356 | PR open |
 | M2 | T013–T023 | full | every daemon container bounded by daemons.resources (local, tokens), overridable | | pending |
 | M3 | T024–T029 | light | MICOLD_LOCAL_DAEMONS 1..8 (default 2), bad value refused before any change | | pending |
 | M4 | T030–T033 | light | one sign-in line per daemon; doctor names each unsigned daemon | | pending |
@@ -56,6 +57,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Tasks | 3 | 2320 | 5d3221460b5dac19e058aa6c6eecc59670eac842 | 700e2c1c872fbfa03349430e59d6148e616bf41f:5d3221460b5dac19e058aa6c6eecc59670eac842 | CLEAN: rebase onto main, feature.json conflict resolved, design content unchanged |
 | M1 review A (code-review high) | 1 | M1 diff | 016feb18d | (none, skill review) | 6 findings: F1, F4 fixed; F2, F3, F5, F6 declined |
 | M1 review B (conformance, sonnet) | 1 | M1 | e56d429f376b3934a420a66012583224f5360501 | 5833be58594e9ab4a03d65a61a4b7e73d721363b:e56d429f376b3934a420a66012583224f5360501 | CLEAN: plan-drift none; session-probe and local-stack-kind tests green; chart-local not runnable here (no PyYAML), helm template checked by hand |
+| M1 review A (code-review high) | 1 | 2356 | b3cf9789e139b23a1ec8baba3d7840f7c664ef0a | (none, skill review) | CLEAN: findings of round 1 fixed or declined; rebase onto main a clean replay (range-diff identical patches) |
+| M1 review B (conformance, sonnet) | 1 | 2356 | b3cf9789e139b23a1ec8baba3d7840f7c664ef0a | (rebase replay of e56d429f3) | CLEAN: rebase onto main a clean replay (range-diff identical patches), verdict carried |
 
 ## Declined review findings
 
