@@ -520,7 +520,6 @@ async fn ensure_in(
     identity: &str,
     daemon: &str,
     path: &str,
-    holds: &(dyn Fn(&str) -> bool + Send + Sync),
 ) -> Result<bool, sqlx::Error> {
     let created = sqlx::query(
         "INSERT INTO project_registry (tenant_id, identity, owner_user_id) \
