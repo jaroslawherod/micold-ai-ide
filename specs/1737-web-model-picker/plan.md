@@ -61,7 +61,7 @@ unchanged.
 | **IV. Local-First** | PASS | No new storage or service; the model name goes only to the local Claude Code CLI, as today. |
 | **V. TS client, Rust core** | PASS | The client talks only to `/api/ws`; new types come from `client_api` through `scripts/api-types.sh`; every label goes through `en.json`/`pl.json`; names are validated by `ModelName` in Rust (orchestrator and daemon) and mirrored, not replaced, in the client. |
 | **VI. Linux daemons, web reach** | PASS | Playwright runs FR-014 on Chromium, Firefox and WebKit; the typed-name field uses `TextEncoder`, no browser branch; Part B covers keyboard use per engine. |
-| **VII. Documentation** | PASS | `docs/user-guide/web-client.md` *The composer* gains **Model** (chip, list, typed name, refusals) in M3 and the dialog's choice in M4; the *Web API* bullet names `set_model` and `create_session.model` in M1. |
+| **VII. Documentation** | PASS | `docs/user-guide/web-client.md` *The composer* gains **Model** (chip, list, typed name, refusals) in M3, the typed name in M4 and the dialog's choice in M5; the *Web API* bullet names `set_model` and `create_session.model` in M1. |
 | **VIII. Reusable UI** | PASS | The chip is the shared `ChoiceChip` (gains an optional typed `description` per option); the typed name is a new shared `components/TextEntryDialog.tsx` with typed props, used by the composer and the dialog; the dialog's list is the shared `SelectField`. |
 
 No violations; Complexity Tracking is empty.
@@ -175,14 +175,17 @@ Part B.
 
 ## Delivery
 
-Four milestones, each merging to `main` on its own and leaving the app working.
+Five milestones, each merging to `main` on its own and leaving the app working. The composer was
+one milestone in the first cut; the tasks unit split off the typed name (M4) because the composer
+had over 20 tasks (milestone rule: split along an acceptance scenario).
 
 | M | Delivers | Depends on |
 |---|---|---|
 | M1 | Client API: `set_model`, `Session.model`/`provider`, `models` on open + `models_reported`, the two entry kinds; orchestrator handlers and relay; regenerated TS types and `api.ts`/`wire.ts`/mock `setModel`; guide *Web API* bullet. No UI | — |
 | M2 | Model at create: `SessionCreate.model`, wire 110, daemon stores before launch, `create_session.model` with its refusals; mock `createSession` model | M1 |
-| M3 | Composer: `ModelChip`, `ChoiceChip` description, `TextEntryDialog`, `validateModelName`, `ChipFailure` detail, transcript markers, i18n, Jest, mock e2e (FR-014 composer cases), stack fake CLI `set_model` + stack e2e; guide *Model* | M1 |
-| M4 | New session dialog: model `SelectField` + typed name, i18n, Jest, e2e (dialog case); guide | M2, M3 |
+| M3 | Composer chip: `ModelChip` with the listed models, `ChoiceChip` description, `ChipFailure` detail, transcript markers, i18n, Jest, mock e2e (FR-014 composer cases), stack fake CLI `set_model` + stack e2e; guide *Model* | M1 |
+| M4 | Typed name: `validateModelName`, shared `TextEntryDialog`, **Other model…** in the chip, Jest, e2e; guide | M3 |
+| M5 | New session dialog: model `SelectField` + typed name, i18n, Jest, e2e (dialog case); guide | M2, M4 |
 
 ## Complexity Tracking
 
