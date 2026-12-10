@@ -111,9 +111,9 @@ them with the tool server's behaviour for a Default caller.
 
 - A Default session deletes a worktree that hosts the session that created it, or any other
   session: the live-session guard (`stop_sessions`) applies unchanged.
-- Two Default sessions ask to delete the same worktree: each request shows its own dialog; once one
-  is approved and the worktree is removed, the other request, approved or not, fails with not found
-  and removes nothing else.
+- Two Default sessions ask to delete the same worktree: once one request is approved and the
+  worktree is removed, the other request's dialog closes by itself and that request fails with not
+  found; nothing else is removed. How the two dialogs queue follows the existing dialog rules.
 - A Default session deletes a worktree while a worktree session renames it: whichever finishes
   first wins; a rename after the removal fails with not found, and a deletion after the rename
   removes the worktree under its new name.
@@ -123,7 +123,7 @@ them with the tool server's behaviour for a Default caller.
 - The delete dialog appears in every open app window, desktop and web client alike; the first answer
   from any window counts and the dialog closes in the others. With no window open, or no answer
   within 60 seconds, the request fails with `needs_confirmation` and nothing changes.
-- An empty or `default` target, or an empty new name, is refused before any dialog.
+- An empty or `default` target, or an empty new name, is refused without asking the user.
 - A Default session targets a worktree of another project: it is reported as not found, as today.
 - A Default session targets a worktree that does not exist: not found, as today; the user is not
   asked.
