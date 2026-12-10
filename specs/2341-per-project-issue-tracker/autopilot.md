@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/2341_make-jira-and-github-issues-integration-a
 - **Started**: 2026-12-10
 - **Phase**: implement
-- **Next step**: M1 (T001–T012) in progress
+- **Next step**: M1 verify (scoped gate + review A), see Handover
 
 ## Pull requests
 
@@ -72,7 +72,30 @@ table was updated to match (speckit-analyze I3, review F1).
 
 ## Handover
 
-None.
+M1 unit, context over 100k after implement. **Done**: tasks T001–T012 all ticked, test-first, in
+commits 53b55045f (core types, check, `GithubRepo::parse_entry`), 8e818c06c (migration 0015,
+fixtures v0015, `JiraTokenStore` as `TokenService.jira_tokens`, DB read/write of `issue_tracker`,
+delete names "Jira API token"), 63a8ee90d (client messages, `ws_project_tracker.rs`, handlers),
+f61a9a5aa (protocol wrappers, mock, kind e2e `tokens::issue_tracker`, CI only). Red/green evidence
+in `tdd/cycle-log.md`. Not pushed; no PR yet.
+
+**Next step**: tasks/verify.md from step 1: scoped gate (detached) with review A (`code-review`
+high on `origin/main...HEAD`), then review B (conformance, sonnet), visual pass not needed (no
+visible change), full gate, PR (`feat(2341): ...`, `docs-not-needed`).
+
+**Open points for the reviews**:
+- Wire names follow the neighbours, not contracts/client-api.md: `set_project_jira_token {project,
+  token}` answering the existing `jira_token {saved}`, `dismiss_tracker_notice {project}` → `ok`,
+  `RegistryProject.tracker`/`jira_token_saved` snake_case (inner `ProjectTracker` camelCase). Fix
+  the contract text to match (prose) or the code.
+- `ws.rs` parses the repository entry before the Owner check: a non-Owner with a bad entry gets
+  `invalid_input`, not `forbidden` (FR-016 ordering; likely should be forbidden first).
+- A static mutex in `orchestrator/projects.rs` serialises save and dismiss (not the import lock).
+- `notice_dismissed` on save = stored OR client's.
+- `mise run test-core` showed 2 `process::tests` lib failures (process-group reaping) the worker
+  did not check against `origin/main`; check in the gate.
+- PostgreSQL migration path untested locally (no `MICOLD_TEST_POSTGRES_URL`); CI runs it.
+- Disk: 29 GB free.
 
 ## Open escalation
 
