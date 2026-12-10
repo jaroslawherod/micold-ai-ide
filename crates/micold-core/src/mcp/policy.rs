@@ -26,13 +26,6 @@ pub struct Caller {
     pub provider: AiCli,
 }
 
-impl Caller {
-    /// Whether the caller runs in the project root rather than a worktree.
-    pub fn is_default(&self) -> bool {
-        matches!(self.location, SessionLocation::Default)
-    }
-}
-
 /// What the service knows about a call's target when policy is decided. Empty until a row needs a
 /// fact.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

@@ -95,10 +95,11 @@ fn tools_list_names_exactly_the_shipped_tools() {
 #[test]
 fn no_tool_description_says_a_default_session_is_refused() {
     let refusal = ["(Default) is", "refused"].join(" ");
+    let from_there = ["refused from", "there"].join(" ");
     for tool in tools_list() {
         let description = tool["description"].as_str().unwrap_or_default();
         assert!(
-            !description.contains(&refusal),
+            !description.contains(&refusal) && !description.contains(&from_there),
             "{}: {description}",
             tool["name"]
         );
