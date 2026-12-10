@@ -13,7 +13,7 @@
 
 ## Requirement Completeness
 
-- [ ] No [NEEDS CLARIFICATION] markers remain
+- [x] No [NEEDS CLARIFICATION] markers remain
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
@@ -31,7 +31,7 @@
 
 ## Notes
 
-- One marker remains (FR-002, placement and look of the controls): the reporter's design is
-  missing. It goes to the clarify unit.
+- The FR-002 marker (placement and look of the controls) was settled in clarify on 2026-12-10:
+  a chip row under the pill bar (decided by user). No marker remains.
 - FR-009 names the client API boundary on purpose: the feature amends 2296 FR-012, which is itself
   a constraint on that boundary, so the scope limit has to be stated.

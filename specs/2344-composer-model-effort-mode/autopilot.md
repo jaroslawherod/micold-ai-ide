@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/2344_web-client-composer-needs-model-selection-effort
 - **Started**: 2026-12-10
 - **Phase**: tasks
-- **Next step**: tasks unit (plan reviewed CLEAN in round 2; milestones proposed in plan.md: M1 client API model, M2 composer chips)
+- **Next step**: tasks unit: tasks review round 1, then checklists, specs-only gate, design PR
 
 ## Pull requests
 
@@ -22,6 +22,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
+| M1 | T001–T021 | full | Always-visible Model chip under the pill bar sets the session's model through the new `set_model`; session row carries `model`; user guide | — | pending |
+| M2 | T022–T026 | light | Model, Effort, Mode always visible under the bar; "+" menu trimmed; cross-window model test | — | pending |
 
 ## Decisions
 
@@ -30,6 +32,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | D1 | spec | Can the web client set a model without a daemon change? | Yes: add a client-API set-model request and the model on the session row; the orchestrator forwards to the daemon's existing `SetSessionModel` | agent-resolved | crates/micold-core/src/protocol/messages.rs (SetSessionModel), crates/micold-daemon/src/orchestrator/directory.rs (set_effort forwards `ClientMsg::SetSessionEffort`), packages/protocol/src/generated/client-api.ts (no set_model, no model field) |
 | D2 | spec | Which models does the control offer? | Default + MODEL_SHORTCUTS (sonnet, opus, haiku) + the current non-shortcut choice; no free-form entry | agent-resolved | crates/micold-core/src/structured/model.rs (MODEL_SHORTCUTS); client API does not relay the CLI's reported models |
 | D3 | clarify | Placement of the three controls | Always-visible row of three chips (Model, Effort, Mode) under the pill bar, left-aligned, wrapping at narrow widths, existing ChoiceChip look (option 1); applied to FR-002 | decided by user | specs/2296-structured-paperclip/mockups/reference-composer.png has no model/effort/mode controls; issue says the reporter supplies the design |
+| D4 | tasks | How to cut milestones | M1 = Foundational (client API) + US1 (Model chip mounted in the row, effort/mode keep the menu toggle); M2 = US2 + US3. Plan's proposed API-only M1 dropped: milestones.md rule 1 (Foundational alone is never a milestone, M1 includes P1). M1 has 21 tasks (over ~10): the API foundation has no acceptance-scenario split from US1; plan.md *Milestones* updated (plan fix) | agent-resolved | .claude/skills/speckit-autopilot/tasks/milestones.md rules 1, 3; tasks.md *Milestones* |
+| D5 | tasks | User input mid-run: "inspire a bit how Orca input looks like" | Recorded as a styling cue in T024 and contracts/client-ui.md *Layout*: take Orca's look where a reference is available, within theme tokens and `ChoiceChip`; placement (FR-002) unchanged; acceptance stays the existing ChoiceChip look. No Orca reference in the repo | decided by user (cue), agent-resolved (scope) | grep -rni orca docs apps specs: no composer reference |
 
 ## Review rounds
 
@@ -38,6 +42,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review spec | 1 | design | 1f2300ef0829864ec277448422f74fdcaf04c164 | c1a893771d203ac32adefb743b10e90f21e3213c:15522af77bf928af2aaf5807d129207271e78a6a | MINOR-ONLY 3 MINOR fixed, prose only |
 | Review plan | 1 | design | d20e8f4c27886688aab2fbb02b36026d31f2e504 | 68748d34a155a74e64c2142352adcd14a95eebf4:c901b54dea334f61e08638afe7734ff10c72c83b | CHANGES 1 MAJOR 2 MINOR fixed |
 | Review plan | 2 | design | d20e8f4c27886688aab2fbb02b36026d31f2e504 | 5a4360305165c05519ea075a198c47097e44548d:2915f1182cee362e7904b0434d2bc197419c539a | CLEAN 1 MINOR fixed, prose only |
+| Review tasks | 1 | design | f9f1a34cd9f07437131df51f4b4edafb103d8b80 | 066b0e638a98870b036e8cdff6123c6a8b845e3c:f9f1a34cd9f07437131df51f4b4edafb103d8b80 | CHANGES 1 MAJOR (US3-2 test moved into T015/M1) 2 MINOR fixed |
 
 ## Declined review findings
 

@@ -15,6 +15,10 @@ for the composer's mode and effort chips; everything else there stands.
   hint and disconnected note. `flexWrap: "wrap"`: at 360 px the chips wrap onto further lines and
   never overflow or clip the input.
 - Each chip is the shared `ChoiceChip` (compact Paper Chip opening a Menu); no new widget.
+- Styling cue (user input, 2026-12-10): take the look of Orca's prompt input for chip spacing and
+  alignment where a reference to it is available, within the existing theme tokens and
+  `ChoiceChip`. The placement above is decided and does not change. No Orca reference is in the
+  repository; without one, the existing `ChoiceChip` look stands.
 - The "+" menu (`composer-menu`) lists `composer-menu-attach`, `composer-menu-commands`,
   `composer-menu-expand` only. `composer-menu-mode` and `composer-menu-effort` are removed.
 
