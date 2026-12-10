@@ -18,12 +18,13 @@ finds this file by its **Worktree branch** line. Keep it true.
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
 | #2292 | Design PR | merged | ce407c0c8fddf738b8242b5d681e8762013f384f |
+| #2357 | M1 | open | |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T012 | full | Users screen (list, role, remove) | | in review |
+| M1 | T001–T012 | full | Users screen (list, role, remove) | #2357 | in review |
 | M2 | T013–T021 | full | Invites | | pending |
 | M3 | T022–T028 | full | Link and unlink identities | | pending |
 | M4 | T029–T035 | full | Audit log | | pending |
