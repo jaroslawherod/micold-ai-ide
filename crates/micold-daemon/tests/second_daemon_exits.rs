@@ -66,13 +66,21 @@ async fn a_second_orchestrated_daemon_exits_instead_of_waiting_on_the_data_lock(
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
 
+    assert!(
+        dir.path().join("data/daemon.lock").exists(),
+        "the first daemon holds the orchestrated data lock"
+    );
     let mut second = start();
     let began = Instant::now();
-    while second.0.try_wait().unwrap().is_none() {
+    let status = loop {
+        if let Some(status) = second.0.try_wait().unwrap() {
+            break status;
+        }
         assert!(
             began.elapsed() < Duration::from_secs(15),
             "the second daemon is still running: it waits on the data lock, not on the endpoint"
         );
         tokio::time::sleep(Duration::from_millis(100)).await;
-    }
+    };
+    assert!(status.success(), "the twin exits cleanly, got {status}");
 }

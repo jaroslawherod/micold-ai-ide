@@ -76,6 +76,17 @@ enum Claim {
     Socket(endpoint::Endpoint, Box<singleton::BoundListener>),
 }
 
+/// Record our pid in the lock file so a version-mismatched client can stop us for its "restart
+/// service" action (FR-022): a mismatched client can't handshake, so a control message can't reach
+/// us, and a recorded pid is the version-agnostic stop handle. Written at claim time, while the
+/// socket is already bound. Writing through a separate fd does not disturb the held `flock`
+/// (advisory, per-OFD). On Windows the record is the only stop handle there is (feature 030, R4).
+fn record_pid(endpoint: &endpoint::Endpoint) {
+    if let Err(e) = std::fs::write(&endpoint.lock_path, format!("{}\n", std::process::id())) {
+        tracing::error!(error = %e, path = %endpoint.lock_path.display(), "could not record daemon pid");
+    }
+}
+
 async fn bind_tcp(addr: &str) -> io::Result<tokio::net::TcpListener> {
     tokio::net::TcpListener::bind(addr).await.inspect_err(|e| {
         tracing::error!(addr = %addr, error = %e, "failed to bind the sandbox listener");
@@ -237,7 +248,13 @@ pub async fn run() -> io::Result<()> {
         crate::config_watch::peek_startup_file(crate::orchestrator_link::orchestrated)
             .unwrap_or(false);
     // The single-instance claim comes before the data lock: a second daemon of the same endpoint
-    // must exit at once, not wait on the lock its twin holds for life (#2309 M2).
+    // must exit at once, not wait on the lock its twin holds for life (#2309 M2). Clients that dial
+    // meanwhile wait on a handshake that times out (`connect::HANDSHAKE_TIMEOUT`) and poll again.
+    // Feature 027: inside a container there is no socket to bind and no host to share one with, so
+    // the client reaches us over loopback TCP (research R1). Checked first, before the endpoint,
+    // because in this placement neither exists: `endpoint::resolve()` would try to create a
+    // directory under a home the container has no business having, and fail with a permission
+    // error that says nothing about the real cause.
     let claim = match tcp_listen_addr() {
         Some(addr) => {
             let listener = bind_tcp(&addr).await?;
@@ -258,7 +275,10 @@ pub async fn run() -> io::Result<()> {
                     );
                     return Ok(());
                 }
-                Acquisition::Bound(bound) => Claim::Socket(endpoint, bound),
+                Acquisition::Bound(bound) => {
+                    record_pid(&endpoint);
+                    Claim::Socket(endpoint, bound)
+                }
             }
         }
     };
@@ -449,25 +469,11 @@ pub async fn run() -> io::Result<()> {
         }
     }
 
-    // Feature 027: inside a container there is no socket to bind and no host to share one with —
-    // the client reaches us over loopback TCP, published from the container (research R1). Checked
-    // before socket activation and before the endpoint, because in this placement neither exists:
-    // `endpoint::resolve()` would try to create a directory under a home the container has no
-    // business having, and fail with a permission error that says nothing about the real cause.
+    // The claim (above) is served now that state is restored.
     match claim {
         Claim::Tcp(addr, listener) => serve_tcp(state, &addr, listener).await,
         Claim::Socket(endpoint, bound) => {
             tracing::info!(endpoint = %bound.socket_path().display(), "listening");
-            // Record our pid in the lock file so a version-mismatched client can stop us for its
-            // "restart service" action (FR-022): a mismatched client can't handshake, so a control
-            // message can't reach us — a recorded pid is the version-agnostic stop handle. Writing
-            // through a separate fd does not disturb the daemon's held `flock` (advisory, per-OFD).
-            // On Windows the record is the only stop handle there is, so a failed write is an error:
-            // "Restart service" cannot work without it (feature 030, R4).
-            if let Err(e) = std::fs::write(&endpoint.lock_path, format!("{}\n", std::process::id()))
-            {
-                tracing::error!(error = %e, path = %endpoint.lock_path.display(), "could not record daemon pid");
-            }
             serve_configured_projects(&state);
             // Not awaited: serving clients never waits for the orchestrator (#1725, FR-001).
             let link = crate::orchestrator_link::spawn_for(&state);

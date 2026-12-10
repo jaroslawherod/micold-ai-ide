@@ -64,6 +64,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review A M1 2309 | 8 | M1 round 7 fix d344c4d22 | d344c4d22cc4c1778ec1d03b35d1ef8190336766 | 5013385d0aaa9561c26de234f7c4103e0fd420e9:d344c4d22cc4c1778ec1d03b35d1ef8190336766 | CLEAN (optional MINOR: first_turn.rs:211 read_suffix_bounded keeps an unterminated last line; benign, left) |
 | Review A M2 2309 | 1 | M2 | 9ffc60c63 | - | CHANGES (F1 F2 MAJOR, F3 F4 MINOR; all fixed in the next commit: flush in unwind and on Drop, seed after restore, one main per location, newer schema left alone and paths compared canonical) |
 | Review B M2 2309 | 1 | M2 | 9ffc60c63 | - | CHANGES (F1 F2 F3 MAJOR, F4 F5 MINOR; fixed in the next commit: restore tests for AS1/AS3/AS4, mid-turn, gone conversation, late-write fence test, Principle II, atomic-reader test, token field allowlist, pod_recovery late session and sessions/ assert; model in e2e declined, see below) |
+| Review A M2 2309 | 4 | M2 fix 4ffec80ff | 4ffec80ff | CHANGES (F1 MAJOR: the early-claimed endpoint accepts nothing, so a dial hung in the handshake through the lock wait and restore; F2 F3 F4 MINOR; fixed in the next commit: client handshake bounded by a 10 s timeout read as not-yet-up so connect_or_spawn keeps polling, test `a_handshake_with_a_listener_that_never_answers_times_out`; claim comment moved, pid written at claim time, second_daemon_exits asserts daemon.lock and a success exit) |
 
 ## Declined review findings
 
