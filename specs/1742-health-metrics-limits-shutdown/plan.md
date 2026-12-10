@@ -106,6 +106,8 @@ Re-checked after Phase 1 design: unchanged. No violations; Complexity Tracking e
 ### Daemon link side (`crates/micold-daemon/src/orchestrator_link/`)
 
 - `mod.rs` / `tls.rs`: a close 1012 yields a jittered 0 to 1 s redial, not a failure status.
+- Unix-socket links (local mode) have no close code: the socket close is their reconnect notice
+  for FR-007/SC-004, and the daemon redials as it does today (contracts/client-api.md).
 
 ### Wire and client
 
