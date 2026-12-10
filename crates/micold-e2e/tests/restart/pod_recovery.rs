@@ -44,6 +44,9 @@ const BRANCH: &str = "pod-recovery-worktree";
 const BRANCH_LATE: &str = "pod-recovery-late";
 /// The conversation recorded before the first deletion.
 const CONVERSATION: &str = "00000000-0000-4000-8000-0000002309c1";
+/// The daemon's data directory: `data_dir` of the seeded daemon.toml (`<daemon dir>/daemon`), where its
+/// session records live under `sessions/` (#2309, FR-007). Not the daemon dir itself.
+const DAEMON_DATA: &str = "/var/lib/micold-daemons/daemon-0/daemon";
 const CLAUDE_HOME: &str = "$HOME/.claude";
 const SIGN_IN_FILE: &str = "$HOME/.claude/.credentials.json";
 const ORCHESTRATOR_DATA: &str = "/var/lib/micold";
@@ -116,7 +119,9 @@ fn volume_dump(cluster: &Cluster) -> String {
     let files = in_daemon(
         cluster,
         &format!(
-            "echo HOME=$HOME; ls -laR {CLAUDE_HOME}/projects 2>&1 | head -60; \
+            "echo HOME=$HOME; echo DATA_DIR={DAEMON_DATA}; ls -la {DAEMON_DATA} 2>&1 | head -40; \
+             echo sessions/:; ls -la {DAEMON_DATA}/sessions 2>&1 | head -40; \
+             ls -laR {CLAUDE_HOME}/projects 2>&1 | head -60; \
              find $HOME/.local/share /var/lib/micold-daemon* -name '*.events' -o -name '*.history' \
              2>/dev/null | head -40"
         ),
@@ -344,7 +349,7 @@ fn assert_back(cluster: &Cluster, project: &str, tasks: usize, customs: &[Custom
     // listed above that is not the recorded conversation.
     let records = in_daemon(
         cluster,
-        "ls -1 /var/lib/micold-daemon*/sessions/*.json 2>/dev/null | wc -l",
+        &format!("ls -1 {DAEMON_DATA}/sessions/*.json 2>/dev/null | wc -l"),
     );
     let records: usize = records.trim().parse().unwrap_or(0);
     assert!(

@@ -83,6 +83,7 @@ None.
 
 ## Follow-ups not done
 
+- CI kind red on 9430fbb93 (pod_recovery.rs:350, 0 session records): cause is the test, not the daemon. The e2e counted `/var/lib/micold-daemon*/sessions`, but the seeded daemon.toml sets `data_dir = <daemon dir>/daemon`, so records live in `/var/lib/micold-daemons/daemon-0/daemon/sessions` (tokens/stateless.rs uses the same DATA). Fixed: the e2e counts that directory and the volume dump prints the data dir and its `sessions/` listing. Not run on kind here.
 - T001 red on main: `assertion left == right failed ... left: Terminal, right: Structured` (`discovered_claude_conversation_is_structured_auto`), green after T009.
 - T008: earlier messages on a recovered session: implemented in round 7 (CI-red cause): `recorded_events` provider method, seeded in `event_stream_loading`; test `a_recovered_session_shows_its_earlier_messages_after_a_daemon_restart`.
 - T010: round 1 added the generated-id, removed-token, terminal-provider and note-kept tests; the `welcomed() == None` branch is unreachable on the wire (drift-M1.md).
