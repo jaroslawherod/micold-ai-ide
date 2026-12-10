@@ -42,7 +42,9 @@ use serde_json::{json, Value};
 #[path = "../tokens/support.rs"]
 mod support;
 
-use support::{cloned_project, forget_tokens_of, ok, ready, token_id, Api, DAEMONS};
+use support::{
+    cloned_project, forget_tokens_of, ok, ready, restart_daemon, token_id, Api, DAEMONS,
+};
 
 const DAEMON: &str = "daemon-0";
 // Private on the fake: git asks the credential helper for a token only when the fake answers 401,
@@ -276,25 +278,34 @@ fn assert_back(
         "after {what}"
     );
 
-    // SC-005: the recorded conversation is a structured Auto session, never a terminal one.
-    let recovered = api.until(
-        &format!("the recorded conversation to be listed after {what}"),
+    // SC-005: the recorded conversation is a structured Auto session, never a terminal one. Only
+    // rows the daemon answered count: until it has, the orchestrator lists its rows from before the
+    // restart, `reachable: false`, with any session ended just before it (FR-014a).
+    let is_recovered = |s: &Value| {
+        s["id"]
+            .as_str()
+            .is_some_and(|id| id.ends_with(CONVERSATION))
+    };
+    let all = api.until(
+        &format!("the daemon to list the recorded conversation after {what}"),
         Duration::from_secs(120),
         || {
-            sessions(&api).into_iter().find(|s| {
-                s["id"]
-                    .as_str()
-                    .is_some_and(|id| id.ends_with(CONVERSATION))
-            })
+            let all = sessions(&api);
+            all.iter()
+                .any(|s| is_recovered(s) && s["reachable"] == true)
+                .then_some(all)
         },
     );
+    let recovered = all
+        .iter()
+        .find(|s| is_recovered(s))
+        .expect("the recorded conversation");
     assert_eq!(recovered["kind"], "structured", "after {what}: {recovered}");
     assert_eq!(
         recovered["permission_mode"], "auto",
         "after {what}: {recovered}"
     );
     let prefix = format!("{project}#");
-    let all = sessions(&api);
     let mine: Vec<&Value> = all
         .iter()
         .filter(|s| {
@@ -676,8 +687,8 @@ fn a_deleted_pod_a_restarted_orchestrator_and_a_restarted_daemon_lose_nothing() 
     end_terminal(&cluster, &holder);
 
     // 3. A daemon container alone restarts: its task is interrupted, its conversation comes back.
-    let pod = cluster.orchestrator_pod().expect("the orchestrator pod");
-    let _ = cluster.exec(&pod, DAEMON, &["sh", "-c", "kill -TERM 1"]);
+    // Seen to drop first, so no answer of the daemon from before the kill is taken for its rows.
+    restart_daemon(&Api::open(&cluster), DAEMONS[0]);
     assert_back(
         &cluster,
         &project,
@@ -719,9 +730,9 @@ fn a_deleted_pod_a_restarted_orchestrator_and_a_restarted_daemon_lose_nothing() 
         .expect("send_prompt"),
         "send_prompt",
     );
-    drop((ws, api));
-    let pod = cluster.orchestrator_pod().expect("the orchestrator pod");
-    let _ = cluster.exec(&pod, DAEMON, &["sh", "-c", "kill -TERM 1"]);
+    drop(ws);
+    restart_daemon(&api, DAEMONS[0]);
+    drop(api);
     assert_back(
         &cluster,
         &project,
