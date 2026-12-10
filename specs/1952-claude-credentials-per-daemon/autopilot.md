@@ -50,6 +50,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | tasks | 2 | design | 802dad8e116640ca46ad6ea6a00a3c29c6bcbec9 | 8c41f9d071d1b8c22c4a5161d198c89f7c118ddd:802dad8e116640ca46ad6ea6a00a3c29c6bcbec9 | MINOR-ONLY (rebased onto main, spec files checked against #2277 changes: no conflict) |
 | A (code-review) | 1 | M1 | d0830c1337ff97841a9caec99467453c15d9cdc5 | c9f0afd8aba574ee6ade446be0d97b4236003ffd:d0830c1337ff97841a9caec99467453c15d9cdc5 | CHANGES: F1/F2/F4 fixed, F3 declined |
 | B (conformance) | 1 | M1 | d0830c1337ff97841a9caec99467453c15d9cdc5 | c9f0afd8aba574ee6ade446be0d97b4236003ffd:d0830c1337ff97841a9caec99467453c15d9cdc5 | CHANGES: drift and tests fixed, cycle-log declined, Verify run (gate output) |
+| A | 2 | M1 | 028c939ac2ca9b31260e387cb19201f53502e649 | 67289e1a932d380dc9e6b606e0f4cd69eeb7d063:028c939ac2ca9b31260e387cb19201f53502e649 | CLEAN (full round after rebase: snapshot stale; round-1 fixes confirmed) |
+| B | 2 | M1 | 028c939ac2ca9b31260e387cb19201f53502e649 | 67289e1a932d380dc9e6b606e0f4cd69eeb7d063:028c939ac2ca9b31260e387cb19201f53502e649 | CLEAN (full round after rebase; Verify not run, build lock held; 1 MINOR accepted gap) |
 
 ## Declined review findings
 
