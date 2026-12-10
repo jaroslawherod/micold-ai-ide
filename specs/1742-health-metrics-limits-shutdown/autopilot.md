@@ -11,19 +11,24 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/1742_triage-health-metrics
 - **Started**: 2026-12-08
 - **Phase**: tasks
-- **Next step**: tasks unit
+- **Next step**: tasks unit: review tasks.md
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
-| #… | Design | open / merged | … |
+| — | Design | pending | — |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T018 | full | … | #… | pending / in-progress / in-review / ci / merged |
+| M1 | T001–T014 | full | Metrics on the ops listener | — | pending |
+| M2 | T015–T025 | full | Per-session request limit (rate_limited) | — | pending |
+| M3 | T026–T037 | full | Upgrade limit (4429) and link bandwidth cap | — | pending |
+| M4 | T038–T050 | full | Graceful shutdown on SIGTERM | — | pending |
+
+US2 split along its scenarios (2.1–2.4/2.6 vs 2.5/2.7): ~23 tasks. US3 kept whole (13 tasks): its scenarios share one drain sequence and the client/daemon reconnect handling must ship with the 1012 notice. Polish T051 (quickstart §B, no code) is left to the close unit.
 
 ## Decisions
 
@@ -58,5 +63,7 @@ snapshots. The next unit sets it back to None.>
 None.
 
 ## Follow-ups not done
+
+- speckit-analyze F6: plan.md now states unix-socket links get the socket close as their reconnect notice (no 1012); spec unchanged.
 
 <Defects found outside this flow's work, scope deliberately cut, etc. Copied into the handoff.>
