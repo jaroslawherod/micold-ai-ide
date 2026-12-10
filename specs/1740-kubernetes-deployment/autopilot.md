@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1740
 - **Worktree branch**: feat/1740_triage-kubernetes-deployment
 - **Started**: 2026-12-08
-- **Phase**: milestone M3 (review)
-- **Next step**: M3 review A and B, gate, PR
+- **Phase**: milestone M3 (gate)
+- **Next step**: orchestrator decides the escalation; then record tree, push, open the PR (title `feat(1740): HTTPRoute, Ingress, TLSRoute and Certificates in the Helm chart (#1740)`, body ends Refs #1740)
 
 ## Pull requests
 
@@ -95,6 +95,9 @@ quickstart.md Verify lines corrected). Cosign: installer v4.1.4 by commit, `cosi
 | Review A M2 | 1 | M2 | 031ab6f7ee553e3f18edd6eed82001750e72d4af | 7c626b5caf78464673372287642e0ce6b143b162:031ab6f7ee553e3f18edd6eed82001750e72d4af | CHANGES: 1 important (inline client_secret regex) fixed in fd8a958a0, nits fixed or declined; see round 2 |
 | Review A M2 | 2 | M2 | 031ab6f7ee553e3f18edd6eed82001750e72d4af | 7c626b5caf78464673372287642e0ce6b143b162:031ab6f7ee553e3f18edd6eed82001750e72d4af | CLEAN (fix commit fd8a958a0 re-reviewed by sonnet; 1 MINOR regex hardening, accepted as a guard not a boundary) |
 | Review B M2 | 1 | M2 | 031ab6f7ee553e3f18edd6eed82001750e72d4af | 7c626b5caf78464673372287642e0ce6b143b162:031ab6f7ee553e3f18edd6eed82001750e72d4af | CLEAN |
+| Review A M3 | 1 | M3 | f04efd0c0cf10244cc521c2bdd31652575e8e799 | f8730e3e018e8d2bc8b23b447744b6df4887f066:66b8ede5b56abf5c4dba91b6d81559593e0d5ba6 | CHANGES: 1 MAJOR (empty route-host guard), 1 MAJOR (vacuous mount test), 2 MINOR (priority, kind-level CRD check), all fixed |
+| Review A M3 | 2 | M3 | f04efd0c0cf10244cc521c2bdd31652575e8e799 | 30ea824f14889ff0115c20e92f1276552d33d1db:f04efd0c0cf10244cc521c2bdd31652575e8e799 | CLEAN (fix diff re-reviewed by sonnet; 1 MINOR comment fixed, prose only) |
+| Review B M3 | 1 | M3 | f04efd0c0cf10244cc521c2bdd31652575e8e799 | f8730e3e018e8d2bc8b23b447744b6df4887f066:66b8ede5b56abf5c4dba91b6d81559593e0d5ba6 | CHANGES: 1 MAJOR (stray evals files from a test run, restored), 1 MINOR; Verify passed (exposure 88 checks, chart-check ok); fix covered by round-2 re-review |
 
 ## Declined review findings
 
@@ -112,7 +115,10 @@ None.
 
 ## Open escalation
 
-None.
+- **Category**: 5 (gate red outside the diff)
+- **Question**: M3 is chart, test-script and docs only (no Rust). `mise run gate` is red in `cargo test --workspace` on tests outside this diff (process::tests, unix 0700 file mode, git_credential, session_extras, supervisor, gh_token shims and others; environmental on this host, two also red on origin/main), so the script tests after it did not run in the full gate. Scoped gate: chart-exposure 91 checks, chart-conformance, chart-secrets, chart-defaults, chart-check (12 values sets, kubeconform with CRD catalogue) green; chart-local.test.sh needs PyYAML, absent on this host. Push anyway?
+- **Options**: (1) (Recommended) record HEAD tree in autopilot-gate-ok and push with "Local gate: scoped only, full gate left to CI", as decided for M1 and M2. (2) Fix the host's environment first.
+- **Evidence**: full gate log /tmp/m3-scratch/full.log (GATE_EXIT=100, 96 FAILED lines, none in chart files); diff has no `.rs` file.
 
 ## Follow-ups not done
 
