@@ -54,7 +54,7 @@ Container kind (US1 s1, s3, s4, s5, s6):
 - [ ] T061 [US1] Failing test then implementation: a new session on a `VersionMismatch` daemon is refused naming both versions (FR-007a), on the session-start path in `daemon/` (find with `grep -n` for the session-start dispatch)
 - [ ] T028 [US1] Edit refused unless `Stopped` or `Failed` (US1 s4, `not_stopped`); failing test first in `crates/micold-daemon/tests/provisioning_edit.rs`
 - [ ] T029 [US1] `micold-e2e` test: client API against a real orchestrator and a fake target, two connections see one change, add then start reaches Running, in `crates/micold-e2e/tests/provisioning_api.rs`
-- [ ] T030 [US1] Create `docs/user-guide/provisioned-daemons.md` (container kind, API-level add/start) and link it from `docs/SUMMARY.md` (Constitution VII; CI user-guide gate)
+- [x] T030 [US1] Create `docs/user-guide/provisioned-daemons.md` (container kind, API-level add/start) and link it from `docs/SUMMARY.md` (Constitution VII; CI user-guide gate)
 - [ ] T065 [US1] Update `docs/user-guide/provisioned-daemons.md`: failed starts and their causes, version mismatch and Replace, editing a stopped daemon (ships in M2 with the behaviour)
 
 SSH-host kind (US1 s2):

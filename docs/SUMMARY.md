@@ -19,6 +19,7 @@
 - [The orchestrator's certificate authority: backup, restore and loss](user-guide/orchestrator-ca.md)
 - [Running the session service in a Kubernetes cluster](user-guide/kubernetes-daemons.md)
 - [Installing the orchestrator in a Kubernetes cluster](user-guide/kubernetes-install.md)
+- [Provisioned daemons: the orchestrator creates the daemon for you](user-guide/provisioned-daemons.md)
 
 # The session service
 
