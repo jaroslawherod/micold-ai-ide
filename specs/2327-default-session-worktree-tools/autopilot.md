@@ -47,6 +47,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review A (code-review high) | 1 | M1 | 20a13724a06e8d1e0717a8161da9e3f8be3a4559 | 9afd543fb9ffd34e9098c81ff52f7e6d321fa96f:da5f2f6085a30d51a2042d17c8490283ee31c9e9 | CHANGES: 1 MAJOR, 3 MINOR (all fixed) |
 | Review A (code-review high) | 2 | M1 | 8114154d1434258eb0f0cec0145fac16ace966fa | c3011a68ee70852c3a90539f7283d412a4e170a7:20a13724a06e8d1e0717a8161da9e3f8be3a4559 | MINOR-ONLY: 4 MINOR (3 fixed; 1 declined: exact-phrase guard is enough) |
 | Review B (conformance, sonnet) | 1 | M1 | 8114154d1434258eb0f0cec0145fac16ace966fa | c3011a68ee70852c3a90539f7283d412a4e170a7:20a13724a06e8d1e0717a8161da9e3f8be3a4559 | CLEAN: 1 MINOR (plan-drift MISSING x3, recorded in drift-M1.md) |
+| Review A (code-review high) | 3 | M1 | 69299c2853e1c1c23587379477cb0ee488eec429 | 03e2409d675371e39c14fe5116ff74140bdfbd58:323198bc5ecf8d712d282334640be7d130cd97fe | CLEAN: diff since 8114154d1 is drift-M1.md (prose only, checked) and the ledger |
+| Review B (conformance, sonnet) | 2 | M1 | 69299c2853e1c1c23587379477cb0ee488eec429 | 03e2409d675371e39c14fe5116ff74140bdfbd58:323198bc5ecf8d712d282334640be7d130cd97fe | CLEAN: drift-M1.md records B's MINOR (prose only, checked); rest is ledger |
 
 ## Declined review findings
 
