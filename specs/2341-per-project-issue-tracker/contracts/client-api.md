@@ -12,7 +12,7 @@ generated into `packages/protocol/src/generated/client-api.ts`; wrappers in
 ```json
 {
   "tracker": { "kind": "jira", "github": { "repository": null },
-               "origin": "user", "notice": null },
+               "origin": "user", "notice": null, "noticeDismissed": false },
   "jira": { "connection": { "site": "acme.atlassian.net", "projectKey": "APP",
             "email": "dev@acme.test" }, "baseUrl": null },
   "jiraTokenSaved": true,

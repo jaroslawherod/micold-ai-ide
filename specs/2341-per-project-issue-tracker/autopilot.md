@@ -22,6 +22,21 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
+| M1 | T001–T012 | full | Tracker setting and Jira token saved per project over the client API | | pending |
+| M2 | T013–T022 | full | Issue and ticket lists follow a set tracker; new refusal codes | | pending |
+| M3 | T023–T031 | full | Work orders carry the tracker; daemon MCP/prompt facts follow it | | pending |
+| M4 | T032–T047 | full | *Issue tracker* group on the project card; *New worktree* gating; default tracker for new projects | | pending |
+| M5 | T048–T057 | full | Migration step 3 (switches and Jira tokens into project settings), one-time notice | | pending |
+| M6 | T058–T061 | light | *Integrations* without tracker switches for capable daemons | | pending |
+
+Milestone notes (tasks unit): US1 is split along its scenarios into M1 (storage), M2 (reads), M4
+(UI); US3 into M3 (scenario 3) and M6 (scenario 1). Every project keeps `tracker = NULL` until M4
+ships the group (review tasks round 1 F1: no half-wired setting), so M1 to M3 change nothing a user
+reaches and carry `docs-not-needed`; US2's migration (M5) follows the UI so migrated settings are
+editable at once, and needs `issue-tracker/1` from M3. M4 has 16 tasks: the group, the gating and
+the texts naming the group have no deliverable apart (four of the 16 are user-guide edits). The
+plan's docs-pass milestone changes no code: T062–T064 go to the close unit. The plan's milestone
+table was updated to match (speckit-analyze I3, review F1).
 
 ## Decisions
 

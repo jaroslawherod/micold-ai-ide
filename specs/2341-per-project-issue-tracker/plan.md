@@ -180,16 +180,21 @@ unchanged (D2).
 
 ## Milestones
 
-Each is one PR, sized for one session, and ships its own real-path test and docs.
+Each is one PR, sized for one session, and ships its own real-path test. Until M4 ships the group,
+every project keeps `tracker = NULL` (today's per-daemon path), so M1 to M3 change nothing a user
+can reach and carry the `docs-not-needed` label; the user guide changes with M4 to M6.
 
 | ID | Deliverable | FR | Real-path test |
 |---|---|---|---|
 | M1 | Registry `tracker` + Jira token store + client API (`UpdateProject`, `SetProjectJiraToken`, `ListProjects` fields), Owner gate, delete removes token; no UI yet | FR-001 to FR-006, FR-014 to FR-016 | kind e2e: save a tracker and a token over the API, read back, other project unchanged, delete removes the file |
 | M2 | Orchestrator reads follow the tracker: GitHub override, orchestrator Jira reads, refusals (R9); fake Jira | FR-003, FR-005, FR-010, FR-011 | kind e2e against fake GitHub and fake Jira: each project lists only its tracker's items |
 | M3 | Work orders carry the tracker; daemon MCP and prompt facts follow it | FR-010, FR-013 (fallback) | kind e2e: MCP `create_worktree` with `github_issue` refused for a *Jira* project, naming its setting |
-| M4 | Migration step 3 | FR-012, FR-013 | kind e2e: an old-format daemon data dir links, the project gets *Jira*, token moved and deleted on the daemon; relink changes nothing |
-| M5 | Client: *Issue tracker* group, notices, *New worktree* gating, *Integrations* without switches; user guide | FR-007 to FR-009, FR-011, FR-017 | Playwright stack spec in three browsers (US1 independent test, US3) |
-| M6 | Docs pass over all four pages and quickstart §B by hand | FR-017 | `mise run gate` link checks; quickstart §B |
+| M4 | Client: *Issue tracker* group, *New worktree* gating; origin `default` on registration; refusal texts name the group; user guide | FR-007, FR-009, FR-011, FR-017 | Playwright stack spec in three browsers (US1 independent test) |
+| M5 | Migration step 3, with the one-time notice in the group | FR-012, FR-013 | kind e2e: an old-format daemon data dir links, the project gets *Jira*, token moved and deleted on the daemon; relink changes nothing |
+| M6 | Client: *Integrations* without switches for capable daemons; user guide | FR-008, FR-017 | Playwright stack spec in three browsers (US3) |
+
+The docs pass over all four pages and quickstart §B by hand change no code; the close unit does
+them in the close PR (tasks.md, Phase 9).
 
 ## Test strategy
 
