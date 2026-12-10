@@ -188,3 +188,40 @@ async fn a_project_s_mcp_servers_go_with_its_entry_and_leave_no_value_behind() {
         );
     }
 }
+
+/// #2341 T009 (FR-015, data-model.md *Project Jira credential*): a project's saved Jira token is
+/// named in its credential list and its file goes with the entry; another project's stays.
+#[tokio::test]
+async fn a_project_s_jira_token_is_named_and_removed_with_its_entry() {
+    use micold_core::scoped_credential::SecretToken;
+    use micold_daemon::orchestrator::jira_tokens::{JiraTokenStore, CREDENTIAL_NAME};
+
+    let api = Api::start_with_tokens(fast(), |_, _| {}).await;
+    let mut ws = api.client().await;
+    for (id, project) in [(1, GONE), (2, OTHER)] {
+        ws.ask(json!({"id":id,"type":"update_project","project":project,"patch":{}}))
+            .await;
+    }
+    let jira = JiraTokenStore::new(api.orchestrator.dir.path());
+    jira.set(GONE, &SecretToken::new("jira-gone-value"))
+        .unwrap();
+    jira.set(OTHER, &SecretToken::new("jira-other-value"))
+        .unwrap();
+
+    let changed = ws.ask(delete(3, GONE, &[])).await;
+    assert_eq!(reason(&changed), "credentials_changed");
+    assert!(
+        changed["message"]
+            .as_str()
+            .unwrap()
+            .contains(CREDENTIAL_NAME),
+        "names the Jira token: {changed}"
+    );
+    assert!(!changed.to_string().contains("jira-gone-value"));
+    assert!(jira.saved(GONE), "a refused delete removes nothing");
+
+    let deleted = ws.ask(delete(4, GONE, &[CREDENTIAL_NAME])).await;
+    assert_eq!(deleted["type"], "project_registry", "{deleted}");
+    assert!(!jira.saved(GONE), "the token file goes with the entry");
+    assert!(jira.saved(OTHER), "another project's token stays");
+}

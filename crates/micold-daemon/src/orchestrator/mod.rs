@@ -41,6 +41,7 @@ pub mod handovers;
 pub mod http_min;
 pub mod hub;
 pub mod idp;
+pub mod jira_tokens;
 pub mod link;
 pub mod link_listener;
 pub mod list;

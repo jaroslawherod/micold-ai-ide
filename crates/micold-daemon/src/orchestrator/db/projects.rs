@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use micold_core::orchestrator::{StoreError, TenantId, UNOWNED};
-use micold_core::project_registry::ProjectJira;
+use micold_core::project_registry::{ProjectJira, ProjectTracker};
 use sqlx::Row as _;
 
 use super::StoreHandle;
@@ -31,6 +31,8 @@ pub struct ProjectRow {
     pub jira: Option<ProjectJira>,
     /// The default prompt (#2277, migration 0012); `None`: the daemon-wide one applies.
     pub default_prompt: Option<String>,
+    /// The issue tracker setting (#2341, migration 0015); `None`: not set yet.
+    pub tracker: Option<ProjectTracker>,
     /// `(daemon, path)` pairs, in daemon then path order.
     pub placements: Vec<(String, String)>,
 }
@@ -53,6 +55,9 @@ pub struct RowChange {
     pub env_allowlist: Option<Vec<String>>,
     /// The Jira settings, replacing the old ones.
     pub jira: Option<ProjectJira>,
+    /// The issue tracker setting, replacing the old one; written in the same statement as `jira`,
+    /// so a save of both is whole.
+    pub tracker: Option<ProjectTracker>,
     /// The default prompt; `Some(None)` clears it.
     pub default_prompt: Option<Option<String>>,
 }
@@ -91,7 +96,7 @@ impl SqlProjectStore {
             let pool = self.db.pool();
             let rows = sqlx::query(
                 "SELECT r.identity, r.name, r.repository_url, r.default_branch, \
-                 r.git_author_name, r.git_author_email, r.env_allowlist, r.jira_settings, r.default_prompt, m.token_id \
+                 r.git_author_name, r.git_author_email, r.env_allowlist, r.jira_settings, r.issue_tracker, r.default_prompt, m.token_id \
                  FROM project_registry r \
                  LEFT JOIN project_tokens m \
                  ON m.tenant_id = r.tenant_id AND m.project_identity = r.identity \
@@ -131,6 +136,7 @@ impl SqlProjectStore {
                     default_prompt: row
                         .try_get::<Option<String>, _>("default_prompt")?
                         .filter(|text| !text.is_empty()),
+                    tracker: tracker_of(&identity, row.try_get("issue_tracker")?),
                     placements: placed,
                     identity,
                 });
@@ -234,16 +240,35 @@ impl SqlProjectStore {
                 .execute(&mut *tx)
                 .await?;
             }
+            // #2341: the Jira settings and the tracker in one statement, so a save of both is whole.
+            let mut sets: Vec<(&str, Option<String>)> = Vec::new();
             if let Some(jira) = &change.jira {
-                sqlx::query(
-                    "UPDATE project_registry SET jira_settings = $1 \
-                     WHERE tenant_id = $2 AND identity = $3",
-                )
-                .bind(serde_json::to_string(jira).ok())
-                .bind(tenant.clone())
-                .bind(identity.clone())
-                .execute(&mut *tx)
-                .await?;
+                sets.push(("jira_settings", serde_json::to_string(jira).ok()));
+            }
+            if let Some(tracker) = &change.tracker {
+                sets.push(("issue_tracker", serde_json::to_string(tracker).ok()));
+            }
+            if !sets.is_empty() {
+                let assignments: Vec<String> = sets
+                    .iter()
+                    .enumerate()
+                    .map(|(n, (column, _))| format!("{column} = ${}", n + 1))
+                    .collect();
+                let sql = format!(
+                    "UPDATE project_registry SET {} WHERE tenant_id = ${} AND identity = ${}",
+                    assignments.join(", "),
+                    sets.len() + 1,
+                    sets.len() + 2
+                );
+                let mut update = sqlx::query(&sql);
+                for (_, value) in sets {
+                    update = update.bind(value);
+                }
+                update
+                    .bind(tenant.clone())
+                    .bind(identity.clone())
+                    .execute(&mut *tx)
+                    .await?;
             }
             if let Some(prompt) = &change.default_prompt {
                 sqlx::query(
@@ -307,10 +332,11 @@ pub enum RowDelete {
 }
 
 /// The rows that hold nothing but their identity (data-model.md, *Entry is "empty"*): no token or
-/// upstream mapping, repository URL, default branch, git author, Jira settings, default prompt or allowlist.
+/// upstream mapping, repository URL, default branch, git author, Jira settings, issue tracker, default
+/// prompt or allowlist.
 const EMPTY: &str = "(r.repository_url IS NULL OR r.repository_url = '') \
      AND (r.default_branch IS NULL OR r.default_branch = '') \
-     AND r.git_author_name IS NULL AND r.jira_settings IS NULL \
+     AND r.git_author_name IS NULL AND r.jira_settings IS NULL AND r.issue_tracker IS NULL \
      AND (r.default_prompt IS NULL OR r.default_prompt = '') \
      AND (r.env_allowlist = '[]' OR r.env_allowlist = '') \
      AND NOT EXISTS (SELECT 1 FROM project_tokens t \
@@ -533,20 +559,51 @@ fn allowlist_of(project: &str, kept: &str) -> Vec<String> {
 /// A project's kept Jira settings. A row that does not parse yields none (so an order leaves the
 /// daemon's own as they are), and the project is named in the log, never the row's contents.
 fn jira_of(project: &str, kept: Option<String>) -> Option<ProjectJira> {
-    let kept = kept?;
-    serde_json::from_str(&kept)
-        .map_err(|_| {
-            tracing::warn!(
-                project,
-                "a project's kept Jira settings do not parse; none are applied"
-            );
-        })
+    kept_json(
+        project,
+        kept,
+        "a project's kept Jira settings do not parse; none are applied",
+    )
+}
+
+/// A project's kept tracker setting (#2341). A row that does not parse yields none ("not set
+/// yet"), and the project is named in the log, never the row's contents.
+fn tracker_of(project: &str, kept: Option<String>) -> Option<ProjectTracker> {
+    kept_json(
+        project,
+        kept,
+        "a project's kept issue tracker does not parse; none is applied",
+    )
+}
+
+/// `kept` parsed as JSON; `None` when absent or unparseable, the latter logged as `warning`.
+fn kept_json<T: serde::de::DeserializeOwned>(
+    project: &str,
+    kept: Option<String>,
+    warning: &'static str,
+) -> Option<T> {
+    serde_json::from_str(&kept?)
+        .map_err(|_| tracing::warn!(project, "{warning}"))
         .ok()
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{allowlist_of, jira_of};
+    use super::{allowlist_of, jira_of, tracker_of};
+
+    #[test]
+    fn a_kept_tracker_that_does_not_parse_is_not_set() {
+        assert_eq!(tracker_of("p", None), None);
+        assert_eq!(tracker_of("p", Some("{not json".to_owned())), None);
+        let kept = tracker_of(
+            "p",
+            Some(r#"{"kind":"jira","github":{},"origin":"user"}"#.to_owned()),
+        );
+        assert_eq!(
+            kept.map(|t| t.kind),
+            Some(micold_core::project_registry::TrackerKind::Jira)
+        );
+    }
 
     #[test]
     fn kept_jira_settings_that_do_not_parse_apply_none() {
