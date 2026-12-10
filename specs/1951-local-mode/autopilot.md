@@ -73,7 +73,7 @@ None.
 
 ## Open escalation
 
-None.
+Local gate cannot go green here. With GH_TOKEN, GITHUB_TOKEN, MICOLD_DAEMON_CONFIG, MICOLD_*, GIT_CONFIG_* unset and a throwaway git identity, 24 of 8148 tests still fail (was 48). Ten are stable and the same on origin/main (archive of 5d4ed3ad): process-group kills (process::tests x2, supervisor x2, startup_script), terminal_history_store 0700 (dir comes out 0o2700), two orchestrator ws_review tests, missing ssh-keygen, git-identity test (my identity config defeats it). The rest are load flakes behind other worktrees' builds. Question: push on the strength of CI instead of a green local gate (needs the user to record the tree)? Recommended: yes.
 
 ## Follow-ups not done
 
