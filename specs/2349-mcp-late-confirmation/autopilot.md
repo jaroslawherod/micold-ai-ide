@@ -1,0 +1,57 @@
+# Autopilot ledger — #2349 mcp-late-confirmation
+
+Kept by the `speckit-autopilot` skill. Records what this flow owns and how far it got. `resume`
+finds this file by its **Worktree branch** line. Keep it true.
+
+- **Input**: Issue #2349 "Web client: MCP confirmation follow-ups (late confirm, denied/expired reporting, kind e2e)" (switched from the bug flow: new behaviour past the bug cap; old ledger specs/quick/2026-12-10-2349-mcp-confirmation-follow-ups.autopilot.md); labels: bug (now flow:feature)
+- **Kind**: feature
+- **Effort**: default
+- **Supervised**: no
+- **Issue**: #2349
+- **Worktree branch**: fix/2349_web-client-mcp-confirmation-follow-ups-late
+- **Started**: 2026-12-10
+- **Phase**: spec
+- **Next step**: review spec.md (round 1)
+
+## Pull requests
+
+| PR | Purpose | Status | Merge SHA |
+|---|---|---|---|
+
+## Milestones
+
+| ID | Tasks | Tier | Deliverable | PR | Status |
+|---|---|---|---|---|---|
+
+## Decisions
+
+| # | Phase | Question | Answer | By | Evidence |
+|---|---|---|---|---|---|
+| D1 | bug | Late confirmation | Option B: timeout reply carries the request id; prompt stays confirmable for a retained period after the unchanged 60 s timeout; agent polls once | decided by user | orchestrator prompt; specs/quick/2026-12-10-2349-mcp-confirmation-follow-ups.autopilot.md |
+| D2 | bug | Denied/expired reporting | Yes: distinct error text per outcome, request id and outcome kind in the structured result | decided by user | same |
+| D3 | bug | Kind e2e | Split to #2354, out of scope | decided by user | same |
+| D4 | spec | Who performs a late-allowed operation | The agent's follow-up call with the id, after all checks re-run; a late Allow alone changes nothing | agent-resolved | specs/034-daemon-mcp-server/contracts/mcp-tools.md (check order, Results); crates/micold-daemon/src/state.rs DaemonState::confirm |
+| D5 | spec | Retained period and follow-up shape | 10 min after the 60 s wait; same tool call with the id added, follow-up waits up to 60 s | agent-resolved | spec.md#Assumptions |
+
+## Review rounds
+
+| Review | Round | Scope | Head | Snapshot | Verdict |
+|---|---|---|---|---|---|
+| Spec | 1 | spec.md | 1fc4d963c3f0d68e42c8413419773e0634a24164 | cd2c3d96b4e066105385aede47b422e6fc762d74:1fc4d963c3f0d68e42c8413419773e0634a24164 | CHANGES: 3 MAJOR, 3 MINOR (all fixed: arg match FR-011, unique ids + restart, id check order FR-005, FR-017 loss changed, follow-up connection close) |
+
+## Declined review findings
+
+| Milestone | Review | Finding | Why declined |
+|---|---|---|---|
+
+## Handover
+
+None.
+
+## Open escalation
+
+None.
+
+## Follow-ups not done
+
+- Kind e2e of the confirmation flow: #2354.
