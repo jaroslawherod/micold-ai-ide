@@ -107,7 +107,7 @@ docs/user-guide/agent-tools.md                # project-folder paragraph
 **Structure Decision**: Existing crates and files only. The policy change sits in `micold-core`
 (render-free, unit-tested by `mise run test-core`); the tool-server behaviour is proved in the
 existing `mcp` integration-test binary of `micold-daemon`, whose `Fixture` already has worktrees
-`b` (live sessions), `c`, `d` and two Default sessions (`ROOT`, `DEFAULT_SHELL`).
+`b`, `c`, `d` (session records; `f.start` makes one live) and two Default sessions (`ROOT`, `DEFAULT_SHELL`).
 
 ## Design
 
@@ -157,8 +157,8 @@ Integration (`mcp_lifecycle_tools.rs`, real tool server, `ROOT` as the Default c
    catalog every window sees, branch deleted (US1 s1, FR-001).
 2. Same, window declines → `refused_by_policy` (declined by the user), `d` untouched; no window →
    `needs_confirmation`, `d` untouched (US1 s2, FR-003).
-3. Delete `b` (live sessions) from `ROOT` without `stop_sessions` → conflict naming the sessions,
-   no prompt counted, `b` untouched (US1 s3, FR-005).
+3. Delete `c` with `IN_C` started (live) from `ROOT` without `stop_sessions` → conflict naming the sessions,
+   no prompt counted, `c` untouched (US1 s3, FR-005).
 4. Delete `default` from `ROOT` → `invalid_input`, no prompt (US1 s4).
 5. Rename `b` from `ROOT` → success without a prompt, display name changed, folder and branch
    unchanged (US2 s1); rename `default` or empty name → refused as for any caller (US2 s2).
