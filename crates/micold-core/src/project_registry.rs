@@ -4,6 +4,7 @@
 //!
 //! `ProjectTokenChoice`, not `TokenChoice`, which is `scoped_credential::token_choice`'s.
 
+use crate::github::GithubRepo;
 use crate::github_token_store::{TokenId, TokenOwner};
 use crate::project_identity::ProjectIdentity;
 
@@ -198,6 +199,150 @@ impl ProjectJira {
     }
 }
 
+/// Which issue tracker a project uses: exactly one (FR-001), so a two-tracker state cannot be built.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
+#[serde(rename_all = "camelCase")]
+pub enum TrackerKind {
+    /// The project's GitHub repository (or the override in [`GithubIssuesLink`]).
+    GithubIssues,
+    /// The project's Jira connection.
+    Jira,
+    /// No tracker.
+    None,
+}
+
+/// Who decided a project's tracker (data-model.md).
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
+#[serde(rename_all = "camelCase")]
+pub enum TrackerOrigin {
+    /// A project created outside the migration; the first migration report replaces it whole.
+    Default,
+    /// Decided by the migration (FR-012).
+    Migrated,
+    /// Saved through the API; the migration never changes it again.
+    User,
+}
+
+/// A one-time notice about the tracker.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
+#[serde(rename_all = "camelCase")]
+pub enum TrackerNotice {
+    /// The migration chose Jira over GitHub issues (FR-012).
+    GithubIssuesTurnedOff,
+}
+
+/// The GitHub issues side of a tracker setting; kept when another tracker is chosen (FR-015).
+#[derive(
+    Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
+#[serde(rename_all = "camelCase")]
+pub struct GithubIssuesLink {
+    /// The repository to read issues from; `None` = the project remote's repository (FR-003).
+    #[serde(default)]
+    pub repository: Option<GithubRepo>,
+}
+
+/// A required Jira connection part, named by its wire code.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JiraField {
+    /// The Jira site.
+    Site,
+    /// The Jira project key.
+    ProjectKey,
+    /// The account email.
+    Email,
+}
+
+impl JiraField {
+    /// The wire name of the field.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Site => "site",
+            Self::ProjectKey => "projectKey",
+            Self::Email => "email",
+        }
+    }
+}
+
+/// Why a [`ProjectTracker`] is refused by [`ProjectTracker::check`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TrackerProblem {
+    /// Jira is chosen and this part of its connection is blank or absent.
+    MissingJiraField(JiraField),
+    /// The GitHub repository is on a host other than the project remote's (the host named).
+    OtherHost(String),
+    /// The repository text could not be read (the reason).
+    BadRepository(String),
+}
+
+impl TrackerProblem {
+    /// The refusal code the orchestrator reports.
+    pub fn code(&self) -> String {
+        match self {
+            Self::MissingJiraField(field) => format!("missing_jira_field:{}", field.name()),
+            Self::OtherHost(_) => "other_host".to_owned(),
+            Self::BadRepository(_) => "bad_repository".to_owned(),
+        }
+    }
+}
+
+/// A project's issue tracker setting (#2341): one tracker, plus what each side keeps.
+#[derive(
+    Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectTracker {
+    /// The chosen tracker.
+    pub kind: TrackerKind,
+    /// The GitHub issues side.
+    pub github: GithubIssuesLink,
+    /// Who decided `kind`.
+    pub origin: TrackerOrigin,
+    /// A pending one-time notice.
+    #[serde(default)]
+    pub notice: Option<TrackerNotice>,
+    /// Set once the notice was dismissed; the migration then never sets it again.
+    #[serde(default)]
+    pub notice_dismissed: bool,
+}
+
+impl ProjectTracker {
+    /// Refuses a setting the project cannot serve: Jira without a full connection (blank text is
+    /// "not entered"; the first missing of site, project key, email is named), or a GitHub
+    /// repository on another host than `remote_host` (compared ignoring case).
+    pub fn check(
+        &self,
+        jira: Option<&ProjectJira>,
+        remote_host: Option<&str>,
+    ) -> Result<(), TrackerProblem> {
+        if self.kind == TrackerKind::Jira {
+            let link = jira.and_then(|j| j.connection.as_ref());
+            let part = |pick: fn(&JiraLink) -> &str| link.map_or("", |l| pick(l).trim());
+            let parts = [
+                (JiraField::Site, part(|l| &l.site)),
+                (JiraField::ProjectKey, part(|l| &l.project_key)),
+                (JiraField::Email, part(|l| &l.email)),
+            ];
+            if let Some((field, _)) = parts.into_iter().find(|(_, text)| text.is_empty()) {
+                return Err(TrackerProblem::MissingJiraField(field));
+            }
+        }
+        if let (Some(_), Some(host)) = (&self.github.repository, remote_host) {
+            // A `GithubRepo` is always on github.com (its constructors accept no other host).
+            if !host.trim().eq_ignore_ascii_case("github.com") {
+                return Err(TrackerProblem::OtherHost("github.com".to_owned()));
+            }
+        }
+        Ok(())
+    }
+}
+
 /// One project in the orchestrator's registry (FR-023), keyed by its identity.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProjectEntry {
@@ -224,6 +369,8 @@ pub struct ProjectEntry {
     /// Its Jira settings, once the registry holds them (#2126 M8): `None` until migration step 2
     /// or an edit set them, so an order then leaves the daemon's own as they are.
     pub jira: Option<ProjectJira>,
+    /// Its issue tracker (#2341): `None` until one is set.
+    pub tracker: Option<ProjectTracker>,
     /// Its default prompt (#2277): the text a new session there starts from, in place of the
     /// daemon-wide one; `None` when none is set.
     pub default_prompt: Option<String>,
@@ -271,6 +418,7 @@ impl ProjectEntry {
             token: None,
             env_allowlist: Vec::new(),
             jira: None,
+            tracker: None,
             default_prompt: None,
             placements: Vec::new(),
         }

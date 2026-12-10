@@ -107,6 +107,7 @@ mod plan_usage_status_line;
 mod plan_usage_user_status_line;
 mod pr_diff_split;
 mod project;
+mod project_tracker;
 mod prompt_template;
 mod prompt_text_is_never_logged;
 mod protocol_auth;

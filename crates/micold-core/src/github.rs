@@ -13,12 +13,23 @@ use serde::{Deserialize, Serialize};
 
 use crate::git::GitRemote;
 
+/// Why [`GithubRepo::parse_entry`] refused a text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RepoEntryProblem {
+    /// A URL on a host other than github.com (the host).
+    OtherHost(String),
+    /// Not `owner/name` and not a GitHub URL.
+    NotARepository,
+}
+
 /// A repository on github.com, as `owner/name` (data-model §1).
 ///
 /// Constructed only by [`GithubRepo::from_remote_url`], so an Enterprise or non-GitHub repository
 /// is unrepresentable and a token in a remote URL can never reach the display (FR-022). It also
 /// crosses the wire (#1002), where a receiver trusts nothing it did not derive itself.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, schemars::JsonSchema,
+)]
 #[serde(try_from = "RepoParts")]
 pub struct GithubRepo {
     owner: String,
@@ -45,6 +56,30 @@ impl GithubRepo {
         let path = path.strip_suffix(".git").unwrap_or(path);
         let (owner, name) = path.split_once('/')?;
         Self::checked(owner, name)
+    }
+
+    /// The repository a user typed: `owner/name`, or an HTTPS or SSH URL, each with an optional
+    /// `.git` (research R7). The result is always on github.com (the type cannot hold another
+    /// host), so whether it matches the project remote's host is [`ProjectTracker::check`]'s job.
+    ///
+    /// [`ProjectTracker::check`]: crate::project_registry::ProjectTracker::check
+    pub fn parse_entry(entry: &str) -> Result<GithubRepo, RepoEntryProblem> {
+        let entry = entry.trim();
+        if let Some(repo) = Self::from_remote_url(entry) {
+            return Ok(repo);
+        }
+        if let Some((host, _, _)) = split_remote(entry) {
+            return Err(if host.eq_ignore_ascii_case("github.com") {
+                RepoEntryProblem::NotARepository
+            } else {
+                RepoEntryProblem::OtherHost(host.to_owned())
+            });
+        }
+        let short = entry.strip_suffix(".git").unwrap_or(entry);
+        short
+            .split_once('/')
+            .and_then(|(owner, name)| Self::checked(owner, name))
+            .ok_or(RepoEntryProblem::NotARepository)
     }
 
     /// The repository `owner/name` when both are plain names (never empty, `.` or `..`).
@@ -85,7 +120,7 @@ impl GithubRepo {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, schemars::JsonSchema)]
 struct RepoParts {
     owner: String,
     name: String,
