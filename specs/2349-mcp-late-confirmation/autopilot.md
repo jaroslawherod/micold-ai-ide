@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2349
 - **Worktree branch**: fix/2349_web-client-mcp-confirmation-follow-ups-late
 - **Started**: 2026-12-10
-- **Phase**: plan
-- **Next step**: plan unit (clarify CLEAN: 1 round, D4/D5 confirmed from the repo, no new requirement)
+- **Phase**: tasks
+- **Next step**: tasks unit (plan CLEAN after 2 rounds; plan, research, data-model, contracts, quickstart committed)
 
 ## Pull requests
 
@@ -32,6 +32,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 | D3 | bug | Kind e2e | Split to #2354, out of scope | decided by user | same |
 | D4 | spec | Who performs a late-allowed operation | The agent's follow-up call with the id, after all checks re-run; a late Allow alone changes nothing | agent-resolved | specs/034-daemon-mcp-server/contracts/mcp-tools.md (check order, Results); crates/micold-daemon/src/state.rs DaemonState::confirm; confirmed in clarify: contracts/mcp-tools.md "abandoned: nothing changes" when no caller waits |
 | D5 | spec | Retained period and follow-up shape | 10 min after the 60 s wait; same tool call with the id added, follow-up waits up to 60 s | agent-resolved | spec.md#Assumptions; confirmed in clarify: 10 min expiry precedent specs/1733 FR-005, specs/1951 FR-010; no polling tool in specs/034 contracts/mcp-tools.md |
+| D6 | plan | Follow-up argument | `confirmation_id` (integer >= 1) on the six confirming tools incl. send_parent_input, parsed beside `Operation` | agent-resolved | research.md R1 |
+| D7 | plan | Restart-unique ids | seed next_id with wall-clock ms x 1000 (< 2^53), no persistence | agent-resolved | research.md R2 |
+| D8 | plan | Retained announcement | re-send ConfirmationRequested with `retained: true`, protocol 109 -> 110, client API PendingConfirmation.retained | agent-resolved | research.md R8 |
+| D9 | plan | Follow-up target/process binding | resolved target, pty/turn or loss compared at follow-up; mismatch -> conflict, allow spent (extends FR-017 to all tools) | agent-resolved | plan review round 1 F1/F2; data-model.md *Target and binding re-check* |
 
 ## Review rounds
 
@@ -39,6 +43,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | --- | --- | --- | --- | --- | --- |
 | Spec | 1 | design | 539e88e1da2410ec7da9f5f3ba8881108ef61eaa | cd2c3d96b4e066105385aede47b422e6fc762d74:1fc4d963c3f0d68e42c8413419773e0634a24164 | CHANGES: 3 MAJOR 3 MINOR, all fixed (FR-011 arg match, unique ids, id check order FR-005, FR-017, follow-up connection close) |
 | Spec | 2 | design | 0d39560a9c50391cf7435de5e96e6691ac64bb1f | 9b1cf7ccdb4caad9262f58fb46e199d6c9a48909:539e88e1da2410ec7da9f5f3ba8881108ef61eaa | CLEAN: 2 MINOR fixed, prose only (FR-004 wording, failed re-check leaves allow unused) |
+| Plan | 1 | design | fc508800e58c1849c6b65d9646a292d63859c1b6 | 7b11bdafd9504f95522e2949d55279c954f1c085:915837a8e965351e43bc9beae9c21d7cc050bf67 | CHANGES: 2 MAJOR 2 MINOR, all fixed (target re-check for send_parent_input, pty/turn binding across retention, policy-no-longer-confirms ends request, FR-016 audit test) |
+| Plan | 2 | design | fc508800e58c1849c6b65d9646a292d63859c1b6 | 145c22272373bd7b301911e4be283b71f0ec44d0:fc508800e58c1849c6b65d9646a292d63859c1b6 | CLEAN |
 
 ## Declined review findings
 
