@@ -162,10 +162,10 @@ signing_key_file = "/etc/micold/signing/signing-key.pem"
 docker.io/library/busybox:1.37.0@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
 {{- end }}
 
-{{/* The link listener's TLS Secret: link.tls.secret, else the one certManager.link writes. */}}
+{{/* The link listener's TLS Secret: the one certManager.link writes when it is enabled (it replaces link.tls.secret), else link.tls.secret. */}}
 {{- define "micold.linkTlsSecret" -}}
-{{- if .Values.link.tls.secret -}}{{ .Values.link.tls.secret }}
-{{- else -}}{{ default (printf "%s-link-tls" (include "micold.fullname" .)) .Values.certManager.link.secretName }}
+{{- if .Values.certManager.link.enabled -}}{{ default (printf "%s-link-tls" (include "micold.fullname" .)) .Values.certManager.link.secretName }}
+{{- else -}}{{ .Values.link.tls.secret }}
 {{- end -}}
 {{- end }}
 
@@ -193,7 +193,7 @@ Fail when a CRD is not installed (capabilityChecks): include "micold.requireCRD"
 {{/* The gateway.* prerequisites of the HTTPRoute (FR-004). */}}
 {{- define "micold.gatewayChecks" -}}
 {{- if .Values.gateway.enabled -}}
-{{- include "micold.requireCRD" (list . "gateway.networking.k8s.io/v1" "the Gateway API" "gateway.enabled") -}}
+{{- include "micold.requireCRD" (list . "gateway.networking.k8s.io/v1/HTTPRoute" "the Gateway API HTTPRoute" "gateway.enabled") -}}
 {{- if not .Values.gateway.host -}}{{- fail "gateway.enabled needs gateway.host" -}}{{- end -}}
 {{- if not .Values.gateway.parentRefs -}}{{- fail "gateway.enabled needs gateway.parentRefs (the Gateway the route attaches to)" -}}{{- end -}}
 {{- end -}}
@@ -204,5 +204,5 @@ Fail when a CRD is not installed (capabilityChecks): include "micold.requireCRD"
 {{- $hosts := list -}}
 {{- if and .Values.gateway.enabled .Values.gateway.host -}}{{- $hosts = append $hosts .Values.gateway.host -}}{{- end -}}
 {{- if and .Values.ingress.enabled .Values.ingress.host -}}{{- $hosts = append $hosts .Values.ingress.host -}}{{- end -}}
-{{- $hosts | uniq | toYaml -}}
+{{- join "\n" ($hosts | uniq) -}}
 {{- end }}

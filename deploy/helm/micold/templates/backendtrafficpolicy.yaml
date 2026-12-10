@@ -1,6 +1,6 @@
 {{- if and .Values.gateway.enabled .Values.gateway.backendTrafficPolicy.enabled }}
 {{- /* R8: /api/ws is a long-lived WebSocket; Envoy Gateway's default timeouts would cut it. */}}
-{{- include "micold.requireCRD" (list . "gateway.envoyproxy.io/v1alpha1" "Envoy Gateway" "gateway.backendTrafficPolicy.enabled") }}
+{{- include "micold.requireCRD" (list . "gateway.envoyproxy.io/v1alpha1/BackendTrafficPolicy" "Envoy Gateway" "gateway.backendTrafficPolicy.enabled") }}
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: BackendTrafficPolicy
 metadata:

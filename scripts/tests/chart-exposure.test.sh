@@ -91,7 +91,7 @@ rejects "ingress.enabled without a provider names auth.config" ingauth 'auth/con
 rejects "ingress.enabled without the API is refused" ingapi 'api' --set ingress.enabled=true
 
 # --- Routes (#1740 M3: FR-004, FR-005, US2-1, US2-2, US2-4): HTTPRoute, Ingress, TLSRoute -------
-GWCRD=(--api-versions gateway.networking.k8s.io/v1 --api-versions gateway.networking.k8s.io/v1alpha2)
+GWCRD=(--api-versions gateway.networking.k8s.io/v1/HTTPRoute --api-versions gateway.networking.k8s.io/v1alpha2/TLSRoute)
 REF='gateway.parentRefs[0].name=eg'
 ROUTE=(--set web.enabled=true --set gateway.enabled=true --set gateway.host=micold.example
   --set "$REF" --set gateway.parentRefs[0].namespace=infra "${API[@]}")
@@ -160,7 +160,7 @@ if render tlsr "${TLSR[@]}" "${GWCRD[@]}"; then
 else
   fail "tlsRoute values render ($(cat "$work/tlsr.err"))"
 fi
-if render tlsrv --set link.tlsRoute.apiVersion=v1 "${TLSR[@]}" "${GWCRD[@]}" --api-versions gateway.networking.k8s.io/v1; then
+if render tlsrv --set link.tlsRoute.apiVersion=v1 "${TLSR[@]}" "${GWCRD[@]}" --api-versions gateway.networking.k8s.io/v1/TLSRoute; then
   check "tlsRoute.apiVersion is a value" "$work/tlsrv.yaml" 'apiVersion: gateway\.networking\.k8s\.io/v1$'
 fi
 rejects "link.tlsRoute without link.enabled names it" tlsnolink 'link\.enabled' \
@@ -169,7 +169,7 @@ rejects "link.tlsRoute without a host names it" tlshost 'link\.tlsRoute\.host' "
 rejects "link.tlsRoute without the TLSRoute CRD says so" tlscrd 'TLSRoute|v1alpha2' "${TLSR[@]}"
 
 # The WebSocket timeout policy (Envoy Gateway): only on request.
-if render btp "${ROUTE[@]}" "${GWCRD[@]}" --api-versions gateway.envoyproxy.io/v1alpha1 \
+if render btp "${ROUTE[@]}" "${GWCRD[@]}" --api-versions gateway.envoyproxy.io/v1alpha1/BackendTrafficPolicy \
   --set gateway.backendTrafficPolicy.enabled=true; then
   doc "$work/btp.yaml" BackendTrafficPolicy >"$work/btp.doc"
   check "BackendTrafficPolicy targets the HTTPRoute" "$work/btp.doc" 'kind: HTTPRoute$'
@@ -180,7 +180,7 @@ refute "no BackendTrafficPolicy by default" "$work/gw.yaml" 'kind: BackendTraffi
 
 # --- Certificates (#1740 M3: FR-005, US2-5, R3) ---------------------------------------------
 CERT=(--set certManager.gateway.enabled=true --set certManager.gateway.issuerRef.name=letsencrypt
-  --set certManager.gateway.issuerRef.kind=ClusterIssuer --api-versions cert-manager.io/v1)
+  --set certManager.gateway.issuerRef.kind=ClusterIssuer --api-versions cert-manager.io/v1/Certificate --api-versions cert-manager.io/v1/Issuer)
 if render gwcert "${ING[@]}" "${CERT[@]}"; then
   doc "$work/gwcert.yaml" Certificate >"$work/gwcert.doc"
   check "gateway Certificate is cert-manager.io/v1" "$work/gwcert.doc" 'apiVersion: cert-manager\.io/v1$'
@@ -193,12 +193,12 @@ else
   fail "gateway certificate values render ($(cat "$work/gwcert.err"))"
 fi
 rejects "certManager.gateway without an issuer names it" certnoissuer 'issuerRef' "${ING[@]}" \
-  --set certManager.gateway.enabled=true --api-versions cert-manager.io/v1
+  --set certManager.gateway.enabled=true --api-versions cert-manager.io/v1/Certificate --api-versions cert-manager.io/v1/Issuer
 rejects "certManager without the cert-manager CRDs says so" certcrd 'cert-manager' "${ING[@]}" \
   --set certManager.gateway.enabled=true --set certManager.gateway.issuerRef.name=i
 
 LCERT=("${LINK[@]}" --set link.tls.secret= --set certManager.link.enabled=true
-  --set certManager.link.caSecret=link-ca --set certManager.link.host=link.example --api-versions cert-manager.io/v1)
+  --set certManager.link.caSecret=link-ca --set certManager.link.host=link.example --api-versions cert-manager.io/v1/Certificate --api-versions cert-manager.io/v1/Issuer)
 if render lcert "${LCERT[@]}"; then
   doc "$work/lcert.yaml" Certificate >"$work/lcert.doc"
   check "link Certificate has the public host" "$work/lcert.doc" '- "?link\.example"?'
@@ -207,12 +207,19 @@ if render lcert "${LCERT[@]}"; then
   check "link Certificate renews 720h before" "$work/lcert.doc" 'renewBefore: 720h'
   check "link Certificate is issued by the CA Issuer" "$work/lcert.doc" 'name: micold-link-ca$'
   check "link Certificate writes the Secret the pod mounts" "$work/lcert.doc" 'secretName: micold-link-tls$'
-  check "the pod mounts the Certificate's Secret" "$work/lcert.yaml" '^ +secretName: micold-link-tls$'
+  doc "$work/lcert.yaml" Deployment >"$work/lcert.dep"
+  check "the pod mounts the Certificate's Secret" "$work/lcert.dep" '^ +secretName: micold-link-tls$'
   doc "$work/lcert.yaml" Issuer >"$work/lcert.issuer"
   check "the CA Issuer is named micold-link-ca" "$work/lcert.issuer" 'name: micold-link-ca$'
   check "the CA Issuer uses certManager.link.caSecret" "$work/lcert.issuer" 'secretName: link-ca$'
 else
   fail "link certificate values render ($(cat "$work/lcert.err"))"
+fi
+rejects "certManager.gateway without any route host is refused" certnohost 'host' --set certManager.gateway.enabled=true \
+  --set certManager.gateway.issuerRef.name=i --api-versions cert-manager.io/v1/Certificate
+if render lcertboth "${LCERT[@]}" --set link.tls.secret=manual; then
+  check "certManager.link replaces link.tls.secret in the pod" "$work/lcertboth.yaml" '^ +secretName: micold-link-tls$'
+  refute "link.tls.secret is not used when certManager.link is enabled" "$work/lcertboth.yaml" 'secretName: manual'
 fi
 rejects "certManager.link without caSecret names it" lcertca 'certManager\.link\.caSecret' "${LCERT[@]}" --set certManager.link.caSecret=
 rejects "certManager.link without a host names it" lcerthost 'certManager\.link\.host' "${LCERT[@]}" --set certManager.link.host=
