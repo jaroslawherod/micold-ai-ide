@@ -63,6 +63,7 @@ mod ws_plan_usage;
 mod ws_project_delete;
 mod ws_project_prompt;
 mod ws_project_settings;
+mod ws_project_tracker;
 mod ws_projects;
 mod ws_prompt_prefill;
 mod ws_protocol;

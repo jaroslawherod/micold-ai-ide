@@ -66,3 +66,38 @@ fn the_schema_names_the_session_command_types_and_the_commands_push() {
         "the transcript_commands tag"
     );
 }
+
+/// The `oneOf` arm of `ClientRequest` whose `type` is `kind`.
+fn request_arm(value: &serde_json::Value, kind: &str) -> serde_json::Value {
+    value["definitions"]["ClientRequest"]["oneOf"]
+        .as_array()
+        .expect("oneOf")
+        .iter()
+        .find(|arm| arm["properties"]["type"]["const"] == kind)
+        .cloned()
+        .unwrap_or_else(|| panic!("no request type {kind}"))
+}
+
+/// #2341 T010 (contracts/client-api.md): a registry project carries its tracker and whether a
+/// Jira token is saved (never a value); a patch carries the tracker; the token is set, and the
+/// notice dismissed, by identity.
+#[test]
+fn a_project_carries_its_tracker_and_its_jira_token_is_set_by_identity() {
+    let value = schema::value();
+    let definitions = &value["definitions"];
+    let project = &definitions["RegistryProject"]["properties"];
+    assert!(project.get("tracker").is_some(), "{project}");
+    assert_eq!(project["jira_token_saved"]["type"], "boolean", "{project}");
+    assert!(
+        definitions["ProjectPatch"]["properties"]
+            .get("tracker")
+            .is_some(),
+        "{}",
+        definitions["ProjectPatch"]
+    );
+    let set = request_arm(&value, "set_project_jira_token");
+    assert!(set["properties"].get("project").is_some(), "{set}");
+    assert!(set["properties"].get("token").is_some(), "{set}");
+    let dismiss = request_arm(&value, "dismiss_tracker_notice");
+    assert!(dismiss["properties"].get("project").is_some(), "{dismiss}");
+}

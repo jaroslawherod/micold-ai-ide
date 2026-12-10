@@ -95,6 +95,8 @@ pub const KINDS: &[&str] = &[
     "list_project_registry",
     "update_project",
     "delete_project",
+    "set_project_jira_token",
+    "dismiss_tracker_notice",
     "create_enrollment_token",
     "list_enrollment_tokens",
     "revoke_enrollment_token",
@@ -194,6 +196,9 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::MapProjectUpstreams { .. }
         | RequestBody::UpdateProject { .. }
         | RequestBody::DeleteProject { .. }
+        // A project's Jira token and tracker notice (#2341, FR-016).
+        | RequestBody::SetProjectJiraToken { .. }
+        | RequestBody::DismissTrackerNotice { .. }
         // The orchestrator's CA (#1729, FR-019): Owner only, the list included.
         | RequestBody::CreateEnrollmentToken { .. }
         | RequestBody::ListEnrollmentTokens
@@ -312,6 +317,8 @@ mod tests {
             "map_project_token" => r#","project":"remote:x/y","token":null"#,
             "update_project" => r#","project":"remote:x/y","patch":{}"#,
             "delete_project" => r#","project":"remote:x/y""#,
+            "set_project_jira_token" => r#","project":"remote:x/y","token":null"#,
+            "dismiss_tracker_notice" => r#","project":"remote:x/y""#,
             "revoke_enrollment_token" => r#","token_id":"i""#,
             "revoke_daemon" => r#","daemon_id":"d","reason":"r""#,
             "invite_create" => r#","role":"viewer""#,
@@ -380,6 +387,8 @@ mod tests {
             "map_project_upstreams",
             "update_project",
             "delete_project",
+            "set_project_jira_token",
+            "dismiss_tracker_notice",
             "create_enrollment_token",
             "list_enrollment_tokens",
             "revoke_enrollment_token",

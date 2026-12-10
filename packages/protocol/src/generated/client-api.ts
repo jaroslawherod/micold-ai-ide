@@ -1003,6 +1003,24 @@ export type ClientRequest1 =
     }
   | {
       /**
+       * The project's identity.
+       */
+      project: string;
+      /**
+       * The token; `null` (or blank) removes the stored one.
+       */
+      token?: SecretText | null;
+      type: "set_project_jira_token";
+    }
+  | {
+      /**
+       * The project's identity.
+       */
+      project: string;
+      type: "dismiss_tracker_notice";
+    }
+  | {
+      /**
        * The daemon's id.
        */
       daemon: string;
@@ -1289,6 +1307,18 @@ export type StartupScriptSource =
  * encoded as the `String` it holds.
  */
 export type SecretText = string;
+/**
+ * Which issue tracker a project uses: exactly one (FR-001), so a two-tracker state cannot be built.
+ */
+export type TrackerKind = "githubIssues" | "jira" | "none";
+/**
+ * A one-time notice about the tracker.
+ */
+export type TrackerNotice = "githubIssuesTurnedOff";
+/**
+ * Who decided a project's tracker (data-model.md).
+ */
+export type TrackerOrigin = "default" | "migrated" | "user";
 /**
  * The Conventional-Commits type vocabulary offered by the add-worktree form (FR-005a).
  *
@@ -2456,6 +2486,13 @@ export interface ProjectPatch {
    * The token id to map it to; `null` clears the mapping.
    */
   token?: string | null;
+  /**
+   * The issue tracker, replacing the old one whole, in the same write as `jira` (#2341). Stored
+   * with `origin` `user` and no notice whatever is sent; refused `refused` with the reason
+   * `invalid_input` and the message naming `missing_jira_field:<field>`, `bad_repository` or
+   * `other_host`, and nothing is saved.
+   */
+  tracker?: ProjectTracker | null;
 }
 /**
  * A project's git author (FR-023): trimmed, one line each; the email has an `@` and no space.
@@ -2515,6 +2552,51 @@ export interface Placement {
    * The project's path on that daemon (empty: the daemon chooses).
    */
   path: string;
+}
+/**
+ * A project's issue tracker setting (#2341): one tracker, plus what each side keeps.
+ */
+export interface ProjectTracker {
+  /**
+   * The GitHub issues side.
+   */
+  github: GithubIssuesLink;
+  /**
+   * The chosen tracker.
+   */
+  kind: TrackerKind;
+  /**
+   * A pending one-time notice.
+   */
+  notice?: TrackerNotice | null;
+  /**
+   * Set once the notice was dismissed; the migration then never sets it again.
+   */
+  noticeDismissed?: boolean;
+  /**
+   * Who decided `kind`.
+   */
+  origin: TrackerOrigin;
+}
+/**
+ * The GitHub issues side of a tracker setting; kept when another tracker is chosen (FR-015).
+ */
+export interface GithubIssuesLink {
+  /**
+   * The repository to read issues from; `None` = the project remote's repository (FR-003).
+   */
+  repository?: GithubRepo | null;
+}
+/**
+ * A repository on github.com, as `owner/name` (data-model §1).
+ *
+ * Constructed only by [`GithubRepo::from_remote_url`], so an Enterprise or non-GitHub repository
+ * is unrepresentable and a token in a remote URL can never reach the display (FR-022). It also
+ * crosses the wire (#1002), where a receiver trusts nothing it did not derive itself.
+ */
+export interface GithubRepo {
+  name: string;
+  owner: string;
 }
 /**
  * One mapping entry: an issue label and the worktree type it selects. Stored as
@@ -3687,6 +3769,10 @@ export interface RegistryProject {
    */
   jira?: ProjectJira | null;
   /**
+   * A Jira API token is saved for it (#2341, FR-006); never the value.
+   */
+  jira_token_saved?: boolean;
+  /**
    * Its display name.
    */
   name: string;
@@ -3706,6 +3792,10 @@ export interface RegistryProject {
    * Which token it would use (FR-006): `mapped`, `by_owner`, `ambiguous` or `none`.
    */
   token_choice: string;
+  /**
+   * Its issue tracker (#2341); absent: not set yet, the serving daemon's switches apply.
+   */
+  tracker?: ProjectTracker | null;
 }
 /**
  * A location's latest setup run as the client sees it (#2061 M6a2).

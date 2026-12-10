@@ -2575,6 +2575,53 @@
           "type": "object"
         },
         {
+          "description": "Store a registry project's Jira API token on the orchestrator, or remove it for `null`;\nanswered `jira_token`, never with the value (#2341, FR-006). Owner only, as\n`update_project`; refused `unknown_project` for an identity the registry does not hold.",
+          "properties": {
+            "project": {
+              "description": "The project's identity.",
+              "type": "string"
+            },
+            "token": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/SecretText"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The token; `null` (or blank) removes the stored one."
+            },
+            "type": {
+              "const": "set_project_jira_token",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "project"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Dismiss a registry project's tracker notice for good; answered `ok`, again `ok` when there\nis none (#2341). Owner only, as `update_project`.",
+          "properties": {
+            "project": {
+              "description": "The project's identity.",
+              "type": "string"
+            },
+            "type": {
+              "const": "dismiss_tracker_notice",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "project"
+          ],
+          "type": "object"
+        },
+        {
           "description": "The daemon's label-to-type mapping; answered `label_mapping` (#2061 M5c2).",
           "properties": {
             "daemon": {
@@ -3856,6 +3903,40 @@
       ],
       "type": "object"
     },
+    "GithubIssuesLink": {
+      "description": "The GitHub issues side of a tracker setting; kept when another tracker is chosen (FR-015).",
+      "properties": {
+        "repository": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/GithubRepo"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The repository to read issues from; `None` = the project remote's repository (FR-003)."
+        }
+      },
+      "type": "object"
+    },
+    "GithubRepo": {
+      "description": "A repository on github.com, as `owner/name` (data-model §1).\n\nConstructed only by [`GithubRepo::from_remote_url`], so an Enterprise or non-GitHub repository\nis unrepresentable and a token in a remote URL can never reach the display (FR-022). It also\ncrosses the wire (#1002), where a receiver trusts nothing it did not derive itself.",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "owner": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "owner",
+        "name"
+      ],
+      "type": "object"
+    },
     "GithubTokenRow": {
       "description": "One of the orchestrator's GitHub tokens as a client sees it (#2126, contracts/client-api.md):\nnever its value.",
       "properties": {
@@ -4853,8 +4934,71 @@
             "string",
             "null"
           ]
+        },
+        "tracker": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ProjectTracker"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The issue tracker, replacing the old one whole, in the same write as `jira` (#2341). Stored\nwith `origin` `user` and no notice whatever is sent; refused `refused` with the reason\n`invalid_input` and the message naming `missing_jira_field:<field>`, `bad_repository` or\n`other_host`, and nothing is saved."
         }
       },
+      "type": "object"
+    },
+    "ProjectTracker": {
+      "description": "A project's issue tracker setting (#2341): one tracker, plus what each side keeps.",
+      "properties": {
+        "github": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/GithubIssuesLink"
+            }
+          ],
+          "description": "The GitHub issues side."
+        },
+        "kind": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/TrackerKind"
+            }
+          ],
+          "description": "The chosen tracker."
+        },
+        "notice": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/TrackerNotice"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A pending one-time notice."
+        },
+        "noticeDismissed": {
+          "default": false,
+          "description": "Set once the notice was dismissed; the migration then never sets it again.",
+          "type": "boolean"
+        },
+        "origin": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/TrackerOrigin"
+            }
+          ],
+          "description": "Who decided `kind`."
+        }
+      },
+      "required": [
+        "kind",
+        "github",
+        "origin"
+      ],
       "type": "object"
     },
     "PromptAnswer": {
@@ -5141,6 +5285,11 @@
           ],
           "description": "Its Jira settings (#2126 M8, FR-026), once migration step 2 or an edit stored them."
         },
+        "jira_token_saved": {
+          "default": false,
+          "description": "A Jira API token is saved for it (#2341, FR-006); never the value.",
+          "type": "boolean"
+        },
         "name": {
           "description": "Its display name.",
           "type": "string"
@@ -5169,6 +5318,17 @@
         "token_choice": {
           "description": "Which token it would use (FR-006): `mapped`, `by_owner`, `ambiguous` or `none`.",
           "type": "string"
+        },
+        "tracker": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ProjectTracker"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Its issue tracker (#2341); absent: not set yet, the serving daemon's switches apply."
         }
       },
       "required": [
@@ -8018,6 +8178,56 @@
         {
           "const": "cli",
           "description": "Marked terminal-only by the session's Claude Code.",
+          "type": "string"
+        }
+      ]
+    },
+    "TrackerKind": {
+      "description": "Which issue tracker a project uses: exactly one (FR-001), so a two-tracker state cannot be built.",
+      "oneOf": [
+        {
+          "const": "githubIssues",
+          "description": "The project's GitHub repository (or the override in [`GithubIssuesLink`]).",
+          "type": "string"
+        },
+        {
+          "const": "jira",
+          "description": "The project's Jira connection.",
+          "type": "string"
+        },
+        {
+          "const": "none",
+          "description": "No tracker.",
+          "type": "string"
+        }
+      ]
+    },
+    "TrackerNotice": {
+      "description": "A one-time notice about the tracker.",
+      "oneOf": [
+        {
+          "const": "githubIssuesTurnedOff",
+          "description": "The migration chose Jira over GitHub issues (FR-012).",
+          "type": "string"
+        }
+      ]
+    },
+    "TrackerOrigin": {
+      "description": "Who decided a project's tracker (data-model.md).",
+      "oneOf": [
+        {
+          "const": "default",
+          "description": "A project created outside the migration; the first migration report replaces it whole.",
+          "type": "string"
+        },
+        {
+          "const": "migrated",
+          "description": "Decided by the migration (FR-012).",
+          "type": "string"
+        },
+        {
+          "const": "user",
+          "description": "Saved through the API; the migration never changes it again.",
           "type": "string"
         }
       ]
