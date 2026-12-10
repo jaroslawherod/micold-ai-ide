@@ -49,9 +49,8 @@ window; decline it, and check nothing changed.
    folder), **Then** the call is refused as it is for every caller, and nothing changes.
 5. **Given** a worktree `H` the user created by hand in the app (its recorded parent is not a
    session of the caller), **When** a Default session calls `delete_worktree` for `H`, **Then** the
-   outcome follows FR-016 [NEEDS CLARIFICATION: may a Default session delete and rename every
-   worktree of the project it can see (including ones the user or another orchestrator made), with
-   the delete dialog as the only safeguard, or only worktrees whose recorded parent is `default`?].
+   request goes through the same checks and the same delete dialog as for a worktree it made (FR-016):
+   a Default session may target every worktree of the project, and the dialog is the user's safeguard.
 
 ---
 
@@ -70,10 +69,8 @@ check the new name appears in the sidebar of every window while the folder and b
 
 1. **Given** a Default session and a worktree `W`, **When** the session calls `rename_worktree` for
    `W` with a valid new name, **Then** `W` shows the new name, its folder and branch are unchanged,
-   and the call succeeds under the same rules as for a worktree caller
-   [NEEDS CLARIFICATION: should a rename from a Default session ask the user first, as the issue's
-   acceptance wording "after the user confirms" could be read, or proceed without a dialog as a
-   rename from a worktree session does today?].
+   and the call succeeds under the same rules as for a worktree caller: no dialog, as a rename from
+   a worktree session today; only deletion asks the user.
 2. **Given** a Default session, **When** it calls `rename_worktree` for `default` or with an empty
    name, **Then** the call is refused exactly as it is for any other caller.
 
@@ -136,6 +133,21 @@ them with the tool server's behaviour for a Default caller.
   the application does not gain a new way to stop that, but the rule text and agent guidance keep
   forbidding it.
 
+## Clarifications
+
+### Session 2026-12-10
+
+- Q: Which worktrees may a Default session rename and delete: every worktree it can see, or only
+  worktrees whose recorded parent is `default`? → A: Every worktree of the project. A caller's
+  targets are its address scope (spec 1857 FR-015, spec 1945 FR-001), which for a Default caller is
+  the whole project; a worktree caller may already delete any worktree in its neighbourhood, not
+  only its children, and changing visibility is out of scope. The delete dialog is the safeguard.
+  _(agent-resolved: crates/micold-daemon/src/mcp/tools.rs#Scope)_
+- Q: Should a rename from a Default session ask the user first? → A: No. Rename proceeds without a
+  dialog for every caller (`decide` returns `Proceed`; `ConfirmedOp` has no rename), the issue asks
+  to "keep the user confirmation for delete" only, and adding a rename dialog is out of scope.
+  _(agent-resolved: crates/micold-core/src/mcp/policy.rs#decide; issue #2327 Wanted)_
+
 ## Requirements *(mandatory)*
 
 ### Functional Requirements
@@ -144,7 +156,7 @@ them with the tool server's behaviour for a Default caller.
   through the same checks, the same user confirmation and the same removal as a request from a
   worktree session.
 - **FR-002**: The tool server MUST let a Default session call `rename_worktree`, under the same
-  checks as a request from a worktree session (see the clarification in User Story 2).
+  checks as a request from a worktree session, and without a confirmation dialog.
 - **FR-003**: A Default session's `delete_worktree` request MUST still wait for the user's approval;
   a declined request MUST fail as declined by the user and an unanswered one with
   `needs_confirmation`, leaving the worktree untouched in both cases.
@@ -185,9 +197,10 @@ them with the tool server's behaviour for a Default caller.
   other not found).
 - **FR-015**: The project's test suite MUST verify the new rule, and no test MUST still expect a
   Default caller to be refused these two tools.
-- **FR-016**: The set of worktrees a Default session may rename and delete MUST be stated and
-  enforced: by default every worktree of the project the Default session can see (it sees all of
-  them), with the delete dialog as the user's safeguard (see User Story 1, scenario 5).
+- **FR-016**: A Default session MAY rename and delete every worktree of its project, whoever made
+  it or whatever its recorded parent: the target set is the caller's existing address scope, which for
+  a Default caller is the whole project, with the delete dialog as the user's safeguard (see User
+  Story 1, scenario 5). No parent-based restriction is added.
 
 ### Key Entities
 
@@ -228,8 +241,8 @@ them with the tool server's behaviour for a Default caller.
 
 - The version bump is MINOR (3.1.0): the amendment widens an existing exception rather than
   removing or redefining the principle, as the 1.7.0 amendment that added the create exception did.
-- Renaming from a worktree session proceeds without a dialog today; unless clarified otherwise, a
-  Default session's rename follows the same rule.
+- Renaming from a worktree session proceeds without a dialog today; a Default session's rename
+  follows the same rule (see Clarifications).
 - The issue's note that sessions deleting their own worktree time out waiting for the app's
   confirmation describes an unanswered dialog, which the existing `needs_confirmation` handling
   covers; changing confirmation timing is out of scope.
