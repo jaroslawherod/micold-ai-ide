@@ -198,10 +198,28 @@ another dialog at that moment (say, halfway through a new-worktree form), the re
 you close it, so nothing you typed is lost.
 
 Nothing changes until you allow it. The request fails with *needs confirmation* if no window is open
-to ask, or if nobody answers within 60 seconds. It fails with *not found* if the session or worktree,
-or the session that asked, goes away while the dialog is open; the dialog then closes by itself. If
-the assistant gives up waiting (its session is stopped, or it cancels the request), the dialog closes
-and nothing is done.
+to ask. It fails with *not found* if the session or worktree, or the session that asked, goes away
+while the dialog is open; the dialog then closes by itself. If the assistant gives up waiting during
+those first 60 seconds (its session is stopped, or it cancels the request), the dialog closes and
+nothing is done.
+
+#### Answering after the 60 seconds
+
+The assistant waits 60 seconds for your answer. If you have not answered by then, it is told the
+request is still open (*needs confirmation*, outcome `pending`) and given the request's number, and
+the dialog stays open, also in windows you open later: you can still answer it for another 10
+minutes. After that the request expires and the dialog closes.
+
+An answer given after the 60 seconds does nothing by itself. The operation runs only when the
+assistant repeats the same call with that number (`confirmation_id`), as its tools tell it to; if you
+have not answered yet, the repeated call waits up to another 60 seconds. If you declined, the
+repeated call is told so. An allow is used once: a later repeat, or one after the 10 minutes, is told
+the request expired, and only a new call without the number asks you again.
+
+If the target changed between the dialog and the repeated call (the session was restarted, its turn
+ended, the parent resolves to another session, or the worktree now has other uncommitted files or
+unpushed commits than the dialog listed), nothing is done and the assistant has to ask again, so you
+see the dialog for what it would really do.
 
 Requests that would be refused anyway never show a dialog. A session cannot interrupt itself, or
 read or type into itself.
@@ -400,7 +418,7 @@ type into other sessions**
 | Value | Reading | Typing |
 |---|---|---|
 | **Auto** (the default) | Allowed | Allowed |
-| **Confirm each send** | Allowed | Each message waits for you to allow it in an app window. If you decline, or no window is open, or you do not answer within 60 seconds, nothing is typed |
+| **Confirm each send** | Allowed | Each message waits for you to allow it in an app window. If you decline, or no window is open, nothing is typed. If you do not answer within 60 seconds, the dialog stays open for 10 minutes, and a later allow types the message only when the assistant repeats the send with `confirmation_id` (see [Answering after the 60 seconds](#answering-after-the-60-seconds)); a session that changed in between asks again |
 | **Off** | Refused | Refused |
 
 A change applies to the very next request, also from sessions that are already running. A refused
