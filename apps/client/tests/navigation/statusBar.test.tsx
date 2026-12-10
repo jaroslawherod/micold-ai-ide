@@ -54,7 +54,7 @@ describe("Need you jump", () => {
   it("leaves out the open session", async () => {
     const mock = await bar();
     await screen.unmount();
-    const { snap, opened } = await bar(mock.snap.sessions[1]!.id);
+    const { opened } = await bar(mock.snap.sessions[1]!.id);
     expect(jump()).toHaveTextContent("Need you: 12");
     await act(async () => fireEvent.press(jump()));
     expect(opened).toEqual([sessionId("d1-p1-l2-s5")]);
