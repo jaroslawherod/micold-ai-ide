@@ -217,14 +217,14 @@ export function createMockApi(): { api: Api; control: MockControl } {
   };
   // The orchestrator's project registry (#2126 M4): one project to map, with no daemon involved.
   let registry: RegistryProjectEntry[] = [
-    { identity: "remote:github.com/acme-org/app", name: "app", repositoryUrl: null, defaultBranch: null, gitIdentity: null, token: null, tokenChoice: "none", envAllowlist: [], jira: null, defaultPrompt: null, defaultPromptMax: MOCK_PROMPT_MAX, placements: [] },
+    { identity: "remote:github.com/acme-org/app", name: "app", repositoryUrl: null, defaultBranch: null, gitIdentity: null, token: null, tokenChoice: "none", envAllowlist: [], jira: null, defaultPrompt: null, defaultPromptMax: MOCK_PROMPT_MAX, tracker: null, jiraTokenSaved: false, placements: [] },
   ];
   // #2277: the registry follows the sidebar. Each project the mock adds is placed in it; a forget
   // drops the placement, and the entry when nothing else is stored for it (data-model.md).
   const placedAt = new Map<string, { identity: string; daemon: string; path: string }>();
   const registryEntry = (identity: string): RegistryProjectEntry => {
     const name = identity.split(/[/:]/).filter((s) => s !== "").pop() ?? identity;
-    return { identity, name, repositoryUrl: null, defaultBranch: null, gitIdentity: null, token: null, tokenChoice: "none", envAllowlist: [], jira: null, defaultPrompt: null, defaultPromptMax: MOCK_PROMPT_MAX, placements: [] };
+    return { identity, name, repositoryUrl: null, defaultBranch: null, gitIdentity: null, token: null, tokenChoice: "none", envAllowlist: [], jira: null, defaultPrompt: null, defaultPromptMax: MOCK_PROMPT_MAX, tracker: null, jiraTokenSaved: false, placements: [] };
   };
   const ensurePlaced = (project: string, identity: string, daemon: string, path: string) => {
     placedAt.set(project, { identity, daemon, path });
@@ -238,7 +238,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
     }
   };
   const storesNothing = (p: RegistryProjectEntry) =>
-    !p.repositoryUrl && !p.defaultBranch && !p.gitIdentity && p.token === null && p.envAllowlist.length === 0 && !p.jira && p.defaultPrompt === null && !upstreamStore.some((u) => u.mappedProjects.includes(p.identity));
+    !p.repositoryUrl && !p.defaultBranch && !p.gitIdentity && p.token === null && p.envAllowlist.length === 0 && !p.jira && p.defaultPrompt === null && p.tracker === null && !p.jiraTokenSaved && !upstreamStore.some((u) => u.mappedProjects.includes(p.identity));
   const dropPlaced = (project: string) => {
     const at = placedAt.get(project);
     if (!at) return;
@@ -1093,7 +1093,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
         let entry = registry.find((p) => p.identity === identity);
         if (!entry) {
           const name = identity.split(/[/:]/).filter((s) => s !== "").pop() ?? identity;
-          entry = { identity, name, repositoryUrl: null, defaultBranch: null, gitIdentity: null, token: null, tokenChoice: "none", envAllowlist: [], jira: null, defaultPrompt: null, defaultPromptMax: MOCK_PROMPT_MAX, placements: [] };
+          entry = { identity, name, repositoryUrl: null, defaultBranch: null, gitIdentity: null, token: null, tokenChoice: "none", envAllowlist: [], jira: null, defaultPrompt: null, defaultPromptMax: MOCK_PROMPT_MAX, tracker: null, jiraTokenSaved: false, placements: [] };
           registry = [...registry, entry].sort((a, b) => a.identity.localeCompare(b.identity));
         }
         if (patch.token !== undefined) {
@@ -1109,10 +1109,23 @@ export function createMockApi(): { api: Api; control: MockControl } {
         if (patch.envAllowlist !== undefined) entry.envAllowlist = mockEnvNames(patch.envAllowlist);
         if (patch.jira !== undefined) entry.jira = mockJira(patch.jira);
         if (patch.defaultPrompt !== undefined) entry.defaultPrompt = mockProjectPrompt(patch.defaultPrompt);
+        if (patch.tracker !== undefined) entry.tracker = patch.tracker && { ...patch.tracker, github: { ...patch.tracker.github } };
         if (patch.placements !== undefined) {
           entry.placements = [...patch.placements].sort((a, b) => a.daemon.localeCompare(b.daemon) || a.path.localeCompare(b.path));
         }
         return registryCopy();
+      },
+      async setProjectJiraToken(project, token) {
+        // As the orchestrator: blank or null removes the stored token; the value is never read back (#2341, FR-006).
+        const entry = registry.find((p) => p.identity === project.trim());
+        if (!entry) throw new ApiError("not_found");
+        entry.jiraTokenSaved = token !== null && token.trim() !== "";
+        return entry.jiraTokenSaved;
+      },
+      async dismissTrackerNotice(project) {
+        const entry = registry.find((p) => p.identity === project.trim());
+        if (!entry) throw new ApiError("not_found");
+        if (entry.tracker) entry.tracker = { ...entry.tracker, notice: null, noticeDismissed: true };
       },
       async deleteProject(project, removeCredentials) {
         if (!isOwner) throw new ApiError("forbidden");

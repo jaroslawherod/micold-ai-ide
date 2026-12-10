@@ -1,6 +1,6 @@
 // The orchestrator API boundary (#1735, contracts/orchestrator-api.md and transport.md). The app gets
 // an `Api` only from its `ApiProvider`; the mock and the real client (#1732, #1733) both implement it.
-import type { ChecksState, ContentEntry, ErrorCode, PermissionChoice, PermissionPrompt, PermissionResolution, PromptAnswer, PromptImage, PullRequestState, ReviewDecision, TurnUsage } from "./generated/client-api";
+import type { ChecksState, ContentEntry, ErrorCode, PermissionChoice, ProjectTracker, PermissionPrompt, PermissionResolution, PromptAnswer, PromptImage, PullRequestState, ReviewDecision, TurnUsage } from "./generated/client-api";
 import type { AuthProvider, Change, ConnectionState, DaemonId, DaemonStatus, LocationId, PermissionMode, ProjectId, SessionId, Snapshot } from "./types";
 
 export type Unsubscribe = () => void;
@@ -194,6 +194,10 @@ export interface OrchestratorApi {
   listProjectRegistry(): Promise<RegistryProjectEntry[]>;
   /** Changes one registry project, adding it when its identity is new; an absent field is kept, `token: null` clears the mapping. Refused `not_found` for an unknown token or identity, `forbidden` for a non-owner. */
   updateProject(project: string, patch: RegistryPatch): Promise<RegistryProjectEntry[]>;
+  /** Saves a project's Jira API token, or removes it with `null` or blank text; resolves with whether one is saved, never the value (#2341, FR-006). Refused `not_found` for an unknown project, `forbidden` for a non-owner. */
+  setProjectJiraToken(project: string, token: string | null): Promise<boolean>;
+  /** Dismisses a project's one-time tracker notice so the migration never sets it again (#2341). */
+  dismissTrackerNotice(project: string): Promise<void>;
   /** Deletes a registry project placed nowhere with its mappings and `removeCredentials`, which must be exactly the upstream credentials only it uses (#2277, FR-003). Refused `still_placed`, `unknown_project`, `credentials_changed`; `forbidden` for a non-owner. */
   deleteProject(project: string, removeCredentials: string[]): Promise<RegistryProjectEntry[]>;
   /** The daemon's issue label to commit type mapping, in order. */
@@ -299,6 +303,10 @@ export interface RegistryProjectEntry {
   defaultPrompt: string | null;
   /** The longest default prompt it may hold, in characters (FR-018). */
   defaultPromptMax: number;
+  /** Its issue tracker (#2341); null until set, when the serving daemon's switches apply. */
+  tracker: ProjectTracker | null;
+  /** A Jira API token is saved for it (#2341, FR-006); never the value. */
+  jiraTokenSaved: boolean;
   placements: RegistryPlacement[];
 }
 
@@ -321,6 +329,8 @@ export interface RegistryPatch {
   jira?: ProjectJiraSettings;
   /** Replaces the default prompt (#2277); null or empty clears it. A text that does not parse is refused `unknown_placeholder` or `unbalanced_brace`, one over `defaultPromptMax` `too_long`, and nothing is saved. */
   defaultPrompt?: string | null;
+  /** Replaces the issue tracker whole (#2341); null clears it. */
+  tracker?: ProjectTracker | null;
 }
 
 export type GithubTokenRemoval = { kind: "removed"; tokens: GithubTokenEntry[] } | { kind: "confirm"; projects: string[] };
