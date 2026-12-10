@@ -83,10 +83,11 @@ recording, because the daemon's model switching (#943) is reused unchanged (spec
 - **Decision**: append `model: ModelChoice` (`#[serde(default)]`) to `ClientMsg::SessionCreate`; the
   daemon stores it in the new record before the first launch (`server.rs` unpacks it and passes it
   through `state.rs` and `catalog.rs` `create_session_in_mode`, beside `permission_mode`), so the first spawn passes `--model` through the existing #943 launch
-  argv and the first prompt runs on it. `PROTOCOL_VERSION` 109 → 110, new
-  `MODEL_AT_CREATE_PROTOCOL_VERSION = 110`; `MIN_COMPATIBLE_PROTOCOL_VERSION` stays 97. The client
+  argv and the first prompt runs on it. `PROTOCOL_VERSION` → `N` (the next free version
+  when M2 starts: 110 today, unless 2349's bump lands first), new
+  `MODEL_AT_CREATE_PROTOCOL_VERSION = N`; `MIN_COMPATIBLE_PROTOCOL_VERSION` stays 97. The client
   API's `create_session` gains `model?` (validated `invalid_model` as R1). The orchestrator refuses a
-  non-Default `model` for a daemon below 110 with `daemon_outdated`, as `predates_first_prompt` does;
+  non-Default `model` for a daemon below `N` with `daemon_outdated`, as `predates_first_prompt` does;
   `model` with a terminal kind or another provider is refused `not_structured`.
 - **Rationale**: a postcard frame read by an older daemon drops the trailing field silently, so the
   version check is what stops a choice from vanishing. Storing before launch is the only order that
