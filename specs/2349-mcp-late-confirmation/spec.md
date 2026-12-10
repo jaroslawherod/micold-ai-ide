@@ -229,7 +229,8 @@ native builds) and check the prompt's wording and expiry shown.
 - **Confirmation request**: one agent request awaiting the user; has an id, the calling session,
   the tool, the operation and its target, and a state: pending (call waiting), retained (call
   returned, still answerable), answered (allowed or declined, not yet used), or ended (used,
-  expired, withdrawn).
+  expired, withdrawn). The outcome kind `pending` is what the agent is told while the request is
+  retained; the plan's registry calls the states `Waiting`, `Retained` and `Allowed`.
 - **Confirmation outcome**: what the agent is told: `pending`, `declined`, `expired`, `no_window`,
   `target_gone`; or the operation's own result when allowed.
 
