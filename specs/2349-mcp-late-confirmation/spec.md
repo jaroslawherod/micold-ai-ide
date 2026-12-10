@@ -81,7 +81,7 @@ session is deleted, no second prompt is shown, and the call succeeds.
 5. **Given** the user allowed a retained prompt, **When** the agent repeats the request with the
    id, **Then** every check of the original request (scope, input, policy, state conflicts) runs
    again first, and a check that now fails returns its own failure, performs nothing and leaves the
-   allow unused until the retained period ends.
+   allow unused until the retained period ends (except scenarios 7 and 8).
 6. **Given** the user allowed a `delete_worktree` prompt that showed `delete_branch: false`,
    **When** the agent repeats the request with the id but `delete_branch: true`, **Then** the call
    fails `invalid_input` and nothing is performed.
@@ -89,6 +89,11 @@ session is deleted, no second prompt is shown, and the call succeeds.
    uncommitted files or unpushed commits differ, at the follow-up, from those the prompt listed,
    **Then** the call fails `conflict` saying the worktree changed since the prompt, nothing is
    performed, and the allow is used up.
+8. **Given** the user allowed a retained prompt for a session target, **When** at the follow-up the
+   target resolves to another session (`send_parent_input`'s parent moved) or the target session's
+   process or open structured turn is no longer the one the prompt was about, **Then** the call
+   fails `conflict` saying the target changed since the prompt, nothing is performed, and the allow
+   is used up.
 
 ---
 
@@ -194,7 +199,7 @@ native builds) and check the prompt's wording and expiry shown.
   in the contract's order (scope, input, policy, state conflicts); then the answer. No new prompt
   opens for it. So a follow-up whose prompt was withdrawn because its target went away answers
   `target_gone` from the id check, before the scope check. A later check that fails leaves an
-  allow unused (except FR-017).
+  allow unused (except FR-017 and FR-018).
 - **FR-006**: A repeated request whose prompt was allowed MUST perform the operation and return its
   normal result; the allow MUST be used once.
 - **FR-007**: A repeated request whose prompt is still unanswered MUST wait up to 60 seconds for an
@@ -223,6 +228,9 @@ native builds) and check the prompt's wording and expiry shown.
 - **FR-017**: A repeated `delete_worktree` request MUST fail `conflict`, perform nothing and use up
   the allow when the worktree's uncommitted files or unpushed commits differ from those the prompt
   listed.
+- **FR-018**: A repeated request MUST fail `conflict`, perform nothing and use up the allow when its
+  target resolves to another session or worktree than the prompt named, or the target session's
+  process or open structured turn is not the one the prompt was about.
 
 ### Key Entities
 

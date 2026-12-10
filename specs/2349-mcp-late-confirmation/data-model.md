@@ -25,7 +25,7 @@ daemon state's lock.
 | Field | Type | Notes |
 |---|---|---|
 | `request` | `ConfirmRequest` | Unchanged: project, caller, caller label, operation, target, target label, loss, self-targeted |
-| `key` | `CallKey` | Tool name + SHA-256 of the parsed `Operation` (research R4) |
+| `key` | `CallKey` | Tool name + SHA-256 of a canonical encoding of the parsed `Operation`, text included (research R4) |
 | `phase` | `Phase` | Below |
 | `binding` | `Binding` | What the allow is bound to beyond the arguments, read when the prompt opens (below) |
 
@@ -96,7 +96,7 @@ Retained ──follow-up's connection closed──▶ Retained       (waiter det
 
 Allowed ──follow-up reaches the confirmation step──▶ Ended(Expired: used); operation performed
 Allowed ──follow-up, delete_worktree loss changed──▶ Ended(Expired: used); conflict (FR-017)
-Allowed ──follow-up, resolved target or binding changed──▶ Ended(Expired: used); conflict
+Allowed ──follow-up, resolved target or binding changed──▶ Ended(Expired: used); conflict (FR-018)
 Live ──follow-up whose re-run policy needs no confirmation now──▶ Ended(Expired: used); withdrawn;
         operation performed
 Allowed ──follow-up fails an earlier check──▶ Allowed      (unused, FR-005)
@@ -116,7 +116,7 @@ A second follow-up while one waits replaces the waiter; the earlier call returns
 | `Ended` | its outcome's failure with the id (FR-012) |
 | `Live` | a `FollowUp { id }` token; the tool's checks run, then `DaemonState::follow_up` |
 
-## Target and binding re-check
+## Target and binding re-check (FR-018)
 
 Before an allow is used by a follow-up, the resolved `ConfirmTarget` and the `Binding` are compared
 with the stored ones. A difference spends the allow and fails `conflict` ("the target changed since

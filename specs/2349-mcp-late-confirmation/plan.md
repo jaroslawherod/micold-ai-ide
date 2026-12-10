@@ -70,7 +70,8 @@ run (a few bytes each).
   from another session with the same id fails `invalid_input` and reveals nothing (FR-011); two
   agents on the same target get two prompts.
 - [x] **III. Worktree Integration**: PASS. No new worktree operation; `delete_worktree`'s follow-up
-  re-reads the worktree's loss and refuses on change (FR-017).
+  re-reads the worktree's loss and refuses on change (FR-017); a changed target or process
+  refuses too (FR-018).
 - [x] **IV. Local-First Storage (NON-NEGOTIABLE)**: PASS. In-memory only; no new service.
 - [x] **V. TypeScript + React Native Client, Rust Core**: PASS. The client reads the new field
   through the generated types (`scripts/api-types.sh`); registry states are an enum, so an allowed
@@ -115,7 +116,7 @@ crates/micold-core/src/
 
 crates/micold-daemon/src/
 ├── mcp/confirm.rs             # Registry: id seed, phases, ended outcomes, follow-up lookup
-├── mcp/tools.rs               # call(): id check first; ask_user() uses the follow-up; FR-017;
+├── mcp/tools.rs               # call(): id check first; ask_user() uses the follow-up; FR-017, FR-018;
 │                              #   audit fields
 ├── state.rs                   # DaemonState::confirm / follow_up / expiry timer / answer
 └── orchestrator/watch.rs      # HeldConfirmation.retained → PendingConfirmation.retained

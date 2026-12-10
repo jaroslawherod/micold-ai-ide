@@ -35,7 +35,7 @@ today).
    allow used up. `delete_worktree`: a changed loss → `conflict` (below).
    If the policy no longer needs a confirmation, the operation runs and the request ends as used.
 
-A failure in step 3 leaves an allowed answer unused. Without `confirmation_id` a call is new and
+A failure in step 3 leaves an allowed answer unused; the step 4 conflicts use it up (FR-017, FR-018). Without `confirmation_id` a call is new and
 opens a new prompt, as today.
 
 ## Failure result
@@ -58,8 +58,8 @@ for `no_window`.
 | `no_window` | `needs_confirmation` | `no application window is open to confirm it` (unchanged) |
 | `target_gone` | `not_found` | `the target or the calling session went away while waiting for confirmation (request <id>)` |
 
-A follow-up's `pending` repeats the same id; its time left is the rest of the 10 minutes, and the
-message says the same.
+A follow-up's `pending` repeats the same id; its time left is the rest of the 10 minutes; the
+message is the same fixed text.
 
 `delete_worktree` follow-up whose worktree changed: `conflict` "the worktree changed since the
 prompt (uncommitted files or unpushed commits differ); make the call again without
