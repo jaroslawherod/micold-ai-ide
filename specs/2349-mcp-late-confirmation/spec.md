@@ -71,7 +71,8 @@ session is deleted, no second prompt is shown, and the call succeeds.
    answer's result (performed, or declined).
 5. **Given** the user allowed a retained prompt, **When** the agent repeats the request with the
    id, **Then** every check of the original request (scope, input, policy, state conflicts) runs
-   again first, and a check that now fails returns its own failure and performs nothing.
+   again first, and a check that now fails returns its own failure, performs nothing and leaves the
+   allow unused until the retained period ends.
 6. **Given** the user allowed a `delete_worktree` prompt that showed `delete_branch: false`,
    **When** the agent repeats the request with the id but `delete_branch: true`, **Then** the call
    fails `invalid_input` and nothing is performed.
@@ -178,12 +179,13 @@ native builds) and check the prompt's wording and expiry shown.
 - **FR-003**: When the retained period ends unanswered, the prompt MUST be withdrawn from every
   window, and the request MUST count as expired.
 - **FR-004**: An agent MUST be able to repeat a request that needs confirmation with the id a
-  previous reply gave it, on the same tool with the same target and operation.
+  previous reply gave it, with the same tool and the same arguments.
 - **FR-005**: A repeated request with an id MUST be checked in this order: the arguments alone
   (`invalid_input`); then the id (FR-011, FR-012); then every other check of the original request
   in the contract's order (scope, input, policy, state conflicts); then the answer. No new prompt
   opens for it. So a follow-up whose prompt was withdrawn because its target went away answers
-  `target_gone` from the id check, before the scope check.
+  `target_gone` from the id check, before the scope check. A later check that fails leaves an
+  allow unused (except FR-017).
 - **FR-006**: A repeated request whose prompt was allowed MUST perform the operation and return its
   normal result; the allow MUST be used once.
 - **FR-007**: A repeated request whose prompt is still unanswered MUST wait up to 60 seconds for an

@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2349
 - **Worktree branch**: fix/2349_web-client-mcp-confirmation-follow-ups-late
 - **Started**: 2026-12-10
-- **Phase**: spec
-- **Next step**: review spec.md (round 1)
+- **Phase**: clarify
+- **Next step**: clarify unit: spec.md has no [NEEDS CLARIFICATION] markers; check D4/D5 and Assumptions
 
 ## Pull requests
 
@@ -38,6 +38,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review | Round | Scope | Head | Snapshot | Verdict |
 |---|---|---|---|---|---|
 | Spec | 1 | spec.md | 1fc4d963c3f0d68e42c8413419773e0634a24164 | cd2c3d96b4e066105385aede47b422e6fc762d74:1fc4d963c3f0d68e42c8413419773e0634a24164 | CHANGES: 3 MAJOR, 3 MINOR (all fixed: arg match FR-011, unique ids + restart, id check order FR-005, FR-017 loss changed, follow-up connection close) |
+| Spec | 2 | fix diff | 539e88e1da2410ec7da9f5f3ba8881108ef61eaa | 9b1cf7ccdb4caad9262f58fb46e199d6c9a48909:539e88e1da2410ec7da9f5f3ba8881108ef61eaa | CLEAN: 2 MINOR fixed, prose only (FR-004 wording; failed re-check leaves allow unused, FR-005/US1 s5) |
 
 ## Declined review findings
 
