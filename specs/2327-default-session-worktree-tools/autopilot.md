@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2327
 - **Worktree branch**: feat/2327_constitution-let-a-default-project-root-session
 - **Started**: 2026-12-10
-- **Phase**: clarify
-- **Next step**: plan unit
+- **Phase**: plan
+- **Next step**: tasks unit
 
 ## Pull requests
 
@@ -36,6 +36,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | --- | --- | --- | --- | --- | --- |
 | Spec | 1 | spec.md | 47b388606ddc238af60c75104bca280e28555def | d6de0996c07fabe471795651fffd1f353e110d18:47b388606ddc238af60c75104bca280e28555def | CHANGES: 4 MAJOR, 3 MINOR (all fixed) |
 | Spec | 2 | spec.md | 6c691be38895b729fce01024bce5dafedacb6504 | 60adb0fb80f92abca93a373f5c8449dcc2ebe3ab:564b1fbb374ec85c157a9f52a58cb8d781ca5572 | CLEAN: 2 MINOR (fixed, prose only) |
+| Plan | 1 | plan, research, data-model, contracts, quickstart | 01b8b4f26eafadd3cbe91211fb44c90edd76a2ca | 687a0c0f35a0e23395874dcd9caaa860a9550109:ec0852d0ad6ca80962f51afe60e6cee1571de9d7 | CHANGES: 2 MAJOR, 2 MINOR (all fixed) |
+| Plan | 2 | fix diff | 01b8b4f26eafadd3cbe91211fb44c90edd76a2ca | 19b37912b5911796d9eee50c4c7836b5e6b0e633:01b8b4f26eafadd3cbe91211fb44c90edd76a2ca | CLEAN |
 
 ## Declined review findings
 
