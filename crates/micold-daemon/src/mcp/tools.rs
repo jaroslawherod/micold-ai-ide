@@ -1032,8 +1032,8 @@ async fn perform_delete_session(
     Ok(json!({}))
 }
 
-/// `delete_worktree` (contracts/mcp-tools.md): scope, then policy (Principle III for a Default
-/// caller, FR-015a; the caller's own worktree, FR-015), then the live-session conflict unless
+/// `delete_worktree` (contracts/mcp-tools.md): scope, then policy (the caller's own worktree,
+/// FR-015), then the live-session conflict unless
 /// `stop_sessions` (US3 s3), then the user's confirmation, then the sidebar's own delete.
 async fn delete_worktree(
     state: &Arc<DaemonState>,

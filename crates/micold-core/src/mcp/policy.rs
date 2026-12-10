@@ -142,11 +142,7 @@ pub fn decide(
     };
     let is_me = |session: &SessionRef| session.0 == caller.session.0;
     match operation {
-        Operation::RenameWorktree { .. } | Operation::DeleteWorktree { .. }
-            if caller.is_default() =>
-        {
-            refused(PRINCIPLE_III)
-        }
+        Operation::RenameWorktree { .. } if caller.is_default() => refused(PRINCIPLE_III),
         Operation::InterruptSession { session } if is_me(session) => {
             PolicyDecision::Refuse(OpError::invalid_input(
                 "a session may not interrupt itself: the interrupt would abort the turn waiting \

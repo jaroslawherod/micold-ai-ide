@@ -117,7 +117,7 @@ fn a_worktree_caller_may_create_a_worktree() {
 /// do, rename and delete, and no longer says it may not create.
 #[test]
 fn the_default_refusal_names_rename_and_delete_and_not_create() {
-    for operation in [rename_worktree("b"), delete_worktree("b")] {
+    for operation in [rename_worktree("b")] {
         let error = refusal(decide_for(SessionLocation::Default, &operation));
         assert_eq!(error.category, ErrorCategory::RefusedByPolicy);
         assert!(error.message.contains("Principle III"), "{}", error.message);
@@ -136,6 +136,7 @@ fn a_default_caller_keeps_every_operation_that_touches_no_worktree() {
     for operation in [
         Operation::Whoami,
         Operation::ListWorktrees { parent: None },
+        create_worktree(),
         Operation::CreateSession {
             worktree: WorktreeRef::Named("b".into()),
             ai_cli: None,
@@ -225,12 +226,28 @@ fn a_default_caller_is_refused_rename_worktree_and_a_worktree_caller_may_rename(
     );
 }
 
-/// U107: refused, not confirmed — the user is never asked about a request policy refuses.
+/// U107′ (#2327, constitution 3.1.0): a Default caller's delete waits for the user's confirmation,
+/// with both options carried, exactly as a worktree caller's does.
 #[test]
-fn a_default_caller_is_refused_delete_worktree_before_any_confirmation() {
-    let error = refusal(decide_for(SessionLocation::Default, &delete_worktree("b")));
-    assert_eq!(error.category, ErrorCategory::RefusedByPolicy);
-    assert!(error.message.contains("Principle III"), "{}", error.message);
+fn a_default_callers_delete_worktree_waits_for_confirmation_like_a_worktree_callers() {
+    for stop_sessions in [false, true] {
+        for delete_branch in [false, true] {
+            let operation = Operation::DeleteWorktree {
+                worktree: WorktreeRef::Named("b".into()),
+                stop_sessions,
+                delete_branch,
+            };
+            let decision = decide_for(SessionLocation::Default, &operation);
+            assert_eq!(
+                decision,
+                PolicyDecision::Confirm(ConfirmedOp::DeleteWorktree {
+                    stop_sessions,
+                    delete_branch,
+                })
+            );
+            assert_eq!(decision, decide_for(in_worktree("a"), &operation));
+        }
+    }
 }
 
 /// U108: the session operations are decided the same from the project root as from a worktree.
@@ -262,6 +279,16 @@ fn a_default_caller_gets_the_same_decision_as_a_worktree_caller_for_session_oper
         Operation::GetSession {
             session: session(OTHER),
         },
+        Operation::CreateSession {
+            worktree: WorktreeRef::Named("b".into()),
+            ai_cli: None,
+            prompt: None,
+            additional: Additional::No,
+            parameters: Default::default(),
+        },
+        Operation::ListSessions { worktree: None },
+        read_output(OTHER),
+        send_input(OTHER),
     ] {
         assert_eq!(
             decide_for(SessionLocation::Default, &operation),
