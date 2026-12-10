@@ -19,7 +19,7 @@ returns no refusal message, and no test asserts a Default caller is refused thes
 ```bash
 grep -n "3.1.0" .specify/memory/constitution.md .specify/memory/constitution-history.md
 grep -n -i "the tool server included\|Renaming and removing stay forbidden" .specify/memory/constitution.md   # no hits
-grep -rn -e "(Default) is refused" -e "refused from there" crates                                                                       # no hits
+grep -rn -e "(Default) is refused" -e "refused from there" crates                                            # no hits
 grep -n -i "is refused$\|refused with that reason" docs/user-guide/agent-tools.md                            # no hits
 ```
 

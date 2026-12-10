@@ -130,7 +130,7 @@ fn a_default_caller_proceeds_on_every_operation_that_needs_no_confirmation() {
         assert_eq!(
             decide_for(SessionLocation::Default, &operation),
             PolicyDecision::Proceed,
-            "every operation stays available to a Default session: {operation:?}"
+            "a Default caller proceeds on an operation that needs no confirmation: {operation:?}"
         );
     }
 }
