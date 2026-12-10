@@ -17,6 +17,14 @@ FR-012 forbids a protocol or orchestrator change. Placement needs a design from 
 (where mode and effort live) and, for this feature only, FR-012 (no client API or orchestrator
 change). Every other 2296 requirement stands.
 
+## Clarifications
+
+### Session 2026-12-10
+
+- Q: Where and how should the composer show the Model, Effort and Mode controls (FR-002)? → A: An
+  always visible row of three compact chips (Model, Effort, Mode) directly under the pill bar,
+  left-aligned, wrapping at narrow widths, with the existing choice-chip look _(decided by user)_
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - See and change the model from the composer (Priority: P1)
@@ -118,10 +126,10 @@ the other updates within 2 seconds.
 
 - **FR-001**: The composer of a structured session MUST show three controls, each displaying its
   current value without opening any menu: model, reasoning effort and permission mode.
-- **FR-002**: The controls MUST be placed [NEEDS CLARIFICATION: placement and look of the three
-  controls; the reporter has not supplied the design the issue asks for. Recommended: an always
-  visible row of three compact chips (Model, Effort, Mode, in that order) directly under the pill
-  bar, left-aligned, wrapping on narrow widths, reusing the existing chip look].
+- **FR-002**: The controls MUST be an always visible row of three compact chips (Model, Effort,
+  Mode, in that order) directly under the pill bar, left-aligned, wrapping onto further lines at
+  narrow widths rather than overflowing, with the existing choice-chip look the effort and mode
+  chips use today.
 - **FR-003**: The model control MUST offer Default (the CLI's own default) and the model shortcuts
   the app already accepts (Sonnet, Opus, Haiku), plus the session's current choice when it is any
   other name. Entering a free-form model name is out of scope.
@@ -184,5 +192,5 @@ the other updates within 2 seconds.
 - The daemon already persists the model choice per session, defers a change past a running turn,
   and reports a CLI refusal; this feature relies on that behaviour unchanged.
 - The desktop app's model picker is unaffected.
-- The design for the controls' placement and look comes from the reporter (see FR-002); until then
-  the recommended placement is the working assumption.
+- No mockup exists for the controls; the placement and look in FR-002 were decided by the user in
+  clarification (2026-12-10).
