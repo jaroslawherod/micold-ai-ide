@@ -11,12 +11,13 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/2341_make-jira-and-github-issues-integration-a
 - **Started**: 2026-12-10
 - **Phase**: tasks
-- **Next step**: tasks unit (handover): specs-only gate, design PR
+- **Next step**: orchestrator: wait on CI and merge design PR #2345; then M1
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
+| #2345 | design (spec, plan, tasks) | open | |
 
 ## Milestones
 
@@ -68,14 +69,7 @@ table was updated to match (speckit-analyze I3, review F1).
 
 ## Handover
 
-Tasks unit, over the 150k context cap after the tasks review. Done: tasks.md written with
-milestones M1 to M6 (ledger *Milestones*); speckit-analyze run and its HIGH/MEDIUM findings fixed
-(plan milestone table aligned); tasks review round 1 CHANGES (2 MAJOR fixed), round 2 CLEAN (1 MINOR
-fixed); checklists/requirements.md fully ticked. Next: specs-only gate
-(`scripts/check-criteria-observables.sh specs/2341-per-project-issue-tracker/spec.md`), then push
-(branch not yet pushed since branch-start rebased it; `git push --force-with-lease -u origin HEAD`)
-and open the design PR per tasks/pr.md (`docs(2341): specify and plan per-project issue tracker
-(#2341)`, `Refs #2341`), record it in *Pull requests*. No open findings.
+None.
 
 ## Open escalation
 
