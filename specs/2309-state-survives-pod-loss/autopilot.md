@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-nt4ivh
 - **Started**: 2026-12-09
 - **Phase**: verify (M3)
-- **Next step**: M3 gate and reviews A/B (orchestrator dispatches; no Agent tool in the unit), then CI on the M3 PR
+- **Next step**: CI on the M3 PR (kind e2e RED on 6d0a0da80: pod_recovery holder fetch timed out; the e2e now captures the terminal line's output and the task sockets, round 1 of red-ci); read the next failure's "the terminal's fetch said" block
 
 ## Pull requests
 

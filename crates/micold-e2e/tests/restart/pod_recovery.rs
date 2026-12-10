@@ -453,14 +453,20 @@ fn assert_fetch_sees(cluster: &Cluster, terminal: &str, serial: u64, value: &str
         "open_terminal",
     );
     let before = api.git_tokens("octo/repo").len();
+    // The shell's own words go to a file in the daemon, so a fetch that never reached the fake says
+    // why: whether the line ran at all (the file exists once it starts), and what git and its
+    // credential helper said (no token value is ever printed by either).
+    let out = format!("/tmp/pod-recovery-fetch-{}-{serial}", &terminal[..8]);
+    let line = format!("{{ echo started; git fetch origin; echo exit=$?; }} > {out} 2>&1\n");
     ws.tell(json!({
         "type":"terminal_input","session":terminal,"serial":serial,
-        "data":base64::engine::general_purpose::STANDARD.encode("git fetch origin\n"),
+        "data":base64::engine::general_purpose::STANDARD.encode(line),
     }))
     .expect("terminal_input");
-    api.until(
-        "the terminal's git fetch to reach the fake",
+    api.until_explained(
+        &format!("the terminal's git fetch to reach the fake ({what})"),
         Duration::from_secs(60),
+        || fetch_diagnostics(cluster, &out),
         || (api.git_tokens("octo/repo").len() > before).then_some(()),
     );
     let seen = api.git_tokens("octo/repo");
@@ -470,6 +476,23 @@ fn assert_fetch_sees(cluster: &Cluster, terminal: &str, serial: u64, value: &str
         &seen[before..],
         api.diagnostics()
     );
+}
+
+/// What explains a fetch that did not reach the fake: the shell's output file (absent when the
+/// input never ran), and the task sockets the daemon holds (a shell made before the orchestrator
+/// restarted must still find its own).
+fn fetch_diagnostics(cluster: &Cluster, out: &str) -> String {
+    let said = in_daemon(
+        cluster,
+        &format!("if [ -e {out} ]; then cat {out}; else echo 'NO OUTPUT FILE: the terminal never ran the line'; fi"),
+    );
+    let sockets = in_daemon(
+        cluster,
+        "ls -ld /tmp/micold-tasks-*/* /run/user/*/micold-tasks-*/* 2>&1 | head -20",
+    );
+    format!(
+        "--- the terminal's fetch said ---\n{said}\n--- task sockets in the daemon ---\n{sockets}"
+    )
 }
 
 /// Ends `terminal`.
