@@ -61,11 +61,14 @@ table was updated to match (speckit-analyze I3, review F1).
 | Review plan | 2 | plan fix diff | 81547ccd80bac7f076d9e4c35f441c1baf4c80d3 | b6fa1bd24962c830e56d44aae3852e724864fd40:81547ccd80bac7f076d9e4c35f441c1baf4c80d3 | CLEAN |
 | Review tasks | 1 | design | 3b455a074f0b2626e8052dc1e821189388fa288c | 781fe80e1082d2338115f9d76eb4f4505405f1da:d9bd79480654a2f0909a860b0bfaecbecb8871ab | CHANGES: 2 MAJOR (fixed: NULL until M4 group, UI before migration; checklist ticked) |
 | Review tasks | 2 | design | c8d55bd17edcaefa6b979d2b5e98184da4bf9f91 | 2e786e3b183a97e96f5e37e573011d6611988a2b:3b455a074f0b2626e8052dc1e821189388fa288c | CLEAN (1 MINOR fixed) |
+| Review design | 1 | 2345 | a046849fa70b94fdfba18f8ff42669a2d19b79c8 | c447650eef2c536bcff75508bec56a38363b9ccc:a046849fa70b94fdfba18f8ff42669a2d19b79c8 | MINOR-ONLY: 2 MINOR (not fixed, see Declined) |
 
 ## Declined review findings
 
 | Milestone | Review | Finding | Why declined |
 |---|---|---|---|
+| design | Review design r1 (PR 2345) | MINOR: SC-004 not named on any *Satisfies* line | MINOR, left so the verdict keeps its head; M1 unit adds SC-004 to M1's *Satisfies* (FR-014, which it measures, is already there) |
+| design | Review design r1 (PR 2345) | MINOR: T062–T064 in no milestone | Documented convention: polish/docs tasks go to the close unit (Milestone notes) |
 
 ## Handover
 
