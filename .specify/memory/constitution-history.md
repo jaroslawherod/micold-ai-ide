@@ -388,5 +388,5 @@ Dependent files checked:
        delete worktrees, with the delete dialog.
   - ✅ crates/micold-core/src/mcp/policy.rs — the Default refusal and its Principle III message
        removed.
-  - ✅ crates/micold-core/src/mcp/tools.rs — the `rename_worktree` and `delete_worktree`
-       descriptions no longer say a Default session is refused.
+  - ✅ crates/micold-core/src/mcp/tools.rs — the `rename_worktree`, `delete_worktree` and
+       `create_worktree` descriptions no longer say a Default session is refused.

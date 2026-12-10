@@ -114,7 +114,7 @@ fn a_worktree_caller_may_create_a_worktree() {
 }
 
 #[test]
-fn a_default_caller_keeps_every_operation_that_touches_no_worktree() {
+fn a_default_caller_proceeds_on_every_operation_that_needs_no_confirmation() {
     for operation in [
         Operation::Whoami,
         Operation::ListWorktrees { parent: None },
