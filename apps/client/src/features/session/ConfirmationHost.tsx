@@ -9,6 +9,15 @@ import { AppDialog } from "../../components/AppDialog";
 import { useApi } from "../../api/ApiProvider";
 import { useT } from "../../i18n/IntlProvider";
 
+/** Catalog keys are area.camelCase, so each operation maps to its own literal key. */
+const OPERATION_KEY = {
+  delete_worktree: "confirmation.deleteWorktree",
+  delete_session: "confirmation.deleteSession",
+  stop_session: "confirmation.stopSession",
+  interrupt_session: "confirmation.interruptSession",
+  send_input: "confirmation.sendInput",
+} as const;
+
 export function ConfirmationHost() {
   const t = useT();
   const { orchestrator } = useApi();
@@ -37,7 +46,7 @@ export function ConfirmationHost() {
     <AppDialog visible onDismiss={() => answer(false)} busy={busy} testID="confirmation-dialog">
       <Dialog.Title>{t("confirmation.title")}</Dialog.Title>
       <Dialog.Content>
-        <Text variant="bodyMedium">{t(`confirmation.${current.operation}`, { requester: current.requester, target: current.target })}</Text>
+        <Text variant="bodyMedium">{t(OPERATION_KEY[current.operation], { requester: current.requester, target: current.target })}</Text>
         <Text variant="bodySmall">{t("confirmation.tool", { tool: current.operation })}</Text>
         {current.unsavedFiles !== undefined || current.unpushedCommits !== undefined ? (
           <Text variant="bodySmall">{t("confirmation.loss", { files: current.unsavedFiles ?? 0, commits: current.unpushedCommits ?? 0 })}</Text>
