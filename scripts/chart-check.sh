@@ -77,6 +77,21 @@ done
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
+# The volumes a render may back with an emptyDir (#2309, FR-011): scratch only. Everything else
+# (data, the daemons' state, postgres) is on a volume, so a dropped pod comes back with it. The
+# no-persistence render is the documented exception: it asks for no volume.
+emptydir_exception="ci/no-persistence.yaml"
+
+# emptydir_volumes <rendered.yaml>: the name of every volume that is an emptyDir, one per line.
+# A volume is `- name: <n>` followed on the next line by its type.
+emptydir_volumes() {
+  awk '
+    /^[[:space:]]*- name:[[:space:]]/ { name = $0; sub(/^[[:space:]]*- name:[[:space:]]*/, "", name); gsub(/"/, "", name); next }
+    /^[[:space:]]*emptyDir:/ && name != "" { print name }
+    { name = "" }
+  ' "$1"
+}
+
 # One run per values file under ci/; ci/default.yaml (`{}`) is the chart's defaults, and required.
 [ -f "$CHART/ci/default.yaml" ] || {
   echo "chart-check: $CHART/ci/default.yaml is missing (the defaults' values set, '{}')" >&2
@@ -108,7 +123,18 @@ for set in "${sets[@]}"; do
   if ! kubeconform -strict -summary -kubernetes-version "$K8S_VERSION" "$work/rendered.yaml"; then
     echo "chart-check: kubeconform rejected the manifests rendered with $set" >&2
     failed=1
+    continue
   fi
+  [ "$set" = "$emptydir_exception" ] && continue
+  while IFS= read -r volume; do
+    case "$volume" in
+      run | tmp | tmp-daemon-[0-9]*) ;;
+      *)
+        echo "chart-check: the volume '$volume' is an emptyDir with $set: state must be on a volume (emptyDir is for run, tmp and tmp-daemon-*)" >&2
+        failed=1
+        ;;
+    esac
+  done < <(emptydir_volumes "$work/rendered.yaml")
 done
 [ "$failed" = 0 ] || exit 1
 

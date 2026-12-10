@@ -10,20 +10,21 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2309
 - **Worktree branch**: claude/project-thread-nt4ivh
 - **Started**: 2026-12-09
-- **Phase**: tasks
-- **Next step**: open the design PR (orchestrator), then milestone M1
+- **Phase**: implement (M1)
+- **Next step**: wait for CI on #2330, squash-merge on green
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
-| none yet | Design | - | - |
+| #2319 | Design | merged | ac897a81d8c7629b78627f97da0534bad60358a0 |
+| #2330 | M1 | open | - |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001-T020 | full | The reported bug: structured Auto discovery and Restart, task book and boot ids in the SQL store, orchestrator data lock, pod_recovery e2e, chart check, docs | - | pending |
+| M1 | T001-T020 | full | The reported bug: structured Auto discovery and Restart, task book and boot ids in the SQL store, orchestrator data lock, pod_recovery e2e, chart check, docs | to open (unpushed) | review A round 3 pending (round 2 fixed), B clean |
 | M2 | T021-T028, T034-T035 | full | Daemon session records, restore before discovery, daemon lock, e2e for settings and never-prompted sessions | - | pending |
 | M3 | T029-T033, T036-T037 | full | Handover notes in the store (migration 0014), e2e for a replaced token | - | pending |
 
@@ -50,6 +51,16 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review tasks 2309 | 1 | tasks.md and milestones | 296fa0f29ffb2ee31b3abd910f19a0f9b436bbc0 | 0bf37e2ac8ee03da840f56d2b0f14b3fb6ff0f68:34cd7ad23a25ac5dcd26bf6b95f88cc35c3e7ecd | CHANGES (F1 F2 MAJOR, F3-F5 MINOR; all fixed in 296fa0f29ffb2ee31b3abd910f19a0f9b436bbc0) |
 | Review tasks 2309 | 2 | tasks fix diff | a019544bb4d21ee6e5da8d7c049b679bcfecb4e7 | aca6f4fa05443acbe53e1b9f960b4782558b0c85:296fa0f29ffb2ee31b3abd910f19a0f9b436bbc0 | CHANGES (F1 MAJOR: Verify filters naming test binaries; fixed in a019544bb4d21ee6e5da8d7c049b679bcfecb4e7) |
 | Review tasks 2309 | 3 | tasks fix diff | a019544bb4d21ee6e5da8d7c049b679bcfecb4e7 | ce770ef03c665c31654cb2bcfa4b41a6a35a7cad:a019544bb4d21ee6e5da8d7c049b679bcfecb4e7 | CLEAN (one MINOR applied: T025 test file named) |
+| Review A M1 2309 | 1 | M1 | 2d1f37eedad77cc6638c01c2be66dfe202f813a3 | 22d3a786c95cd1fcaeafd68f4fb6cc88f2f3ac49:0ac24e62ef1ef8672cd84daed298d7563cb60a68 | CHANGES (A-F1 F2 MAJOR, F3 F4 MINOR; all fixed in 2d1f37eedad77cc6638c01c2be66dfe202f813a3) |
+| Review B M1 2309 | 1 | M1 | 2d1f37eedad77cc6638c01c2be66dfe202f813a3 | 22d3a786c95cd1fcaeafd68f4fb6cc88f2f3ac49:0ac24e62ef1ef8672cd84daed298d7563cb60a68 | CHANGES (B-F1 F2 F3 MAJOR, F4 F5 MINOR; all fixed in 2d1f37eedad77cc6638c01c2be66dfe202f813a3, exemptions in drift-M1.md) |
+| Review A M1 2309 | 2 | M1 | b4d36845ed1e440ae72697f7545f9044b918b7f7 | 7d4d510aac1459a78bb455e0e77de0d4f4d0b4ec:3b9c12557ab15627c01610d22f3f53bca67df658 | CHANGES (A2-F1 MAJOR: late-write test asserted through a fresh store; fixed in b4d36845ed1e440ae72697f7545f9044b918b7f7) |
+| Review B M1 2309 | 2 | M1 | b4d36845ed1e440ae72697f7545f9044b918b7f7 | 7d4d510aac1459a78bb455e0e77de0d4f4d0b4ec:3b9c12557ab15627c01610d22f3f53bca67df658 | CLEAN (B2-F1 MINOR: child-count test order-dependent; test files that spawn sessions now hold children_quiet, fixed in b4d36845ed1e440ae72697f7545f9044b918b7f7) |
+| Review A M1 2309 | 3 | M1 | b4d36845ed1e440ae72697f7545f9044b918b7f7 | 3d2f61719be2517ad1eae737e871dafc4aaf6a5b:b4d36845ed1e440ae72697f7545f9044b918b7f7 | CLEAN |
+| Review A M1 2309 | 4 | CI-red fix diff (pod_recovery token setup) | dbcfb175c0be95f2c9b93a0562d03f24cf674cdf | 29e6612b8fe53bffa2287ef094e14580c4e765b8:dbcfb175c0be95f2c9b93a0562d03f24cf674cdf | CLEAN (follow-up: tokens suites leave terminal sessions, so assert_back's global no-terminal check could fail; narrowed to the test's own project in the next commit, selection only, no new round) |
+| Review A M1 2309 | 5 | CI-red fix diff (registry_prompt) | 7794914393f6f1e08673de951cba26ebb19003bc | e34f68598bde2197971d48d5ab060131335f8a06:92e44e45b2e33497f8d0e090a1348fd526d06049 | CHANGES (F1 MAJOR: no-terminal filter read a nonexistent session.project, fixed in 7794914393f6f1e08673de951cba26ebb19003bc by location_id prefix + non-empty assert; F2 MAJOR declined: RegistryProject.placements exists, messages.rs:2194, Placement{daemon,path}). CI flakes judged, not fixed: a_cut_loses_and_repeats_nothing::tls, sandbox ssh test; every other pod_recovery field checked against its reply struct (ProjectRegistry.projects, Sessions.rows, TranscriptOpened.entries[].text, HeldTokens.tokens, InterruptedTasks.tasks, WorktreeCreated.location, Snapshot.projects[].id) |
+| Review A M1 2309 | 6 | CI-red fix diff (registry_prompt, round 5 fix) | 7794914393f6f1e08673de951cba26ebb19003bc | 4fd21805a5ba24654c23fbc70b52258295383ffc:f73cb1ec2ba4f8deb6a33bd913884035de1b1876 | CLEAN |
+| Review A M1 2309 | 7 | M1 fix 3fb018c7a (recorded history) | 3fb018c7a0d25e608e2ed369390cc3738b4689a0 | 575a9c94ae8551975201e06e406b017453416983:3fb018c7a0d25e608e2ed369390cc3738b4689a0 | CHANGES (F1 MAJOR: unbounded transcript read, F2 MINOR: compact-summary and transcript-only lines replayed, F3 MINOR: repeated lookup for a never-run session; all fixed in the next commit) |
+| Review A M1 2309 | 8 | M1 round 7 fix d344c4d22 | d344c4d22cc4c1778ec1d03b35d1ef8190336766 | 5013385d0aaa9561c26de234f7c4103e0fd420e9:d344c4d22cc4c1778ec1d03b35d1ef8190336766 | CLEAN (optional MINOR: first_turn.rs:211 read_suffix_bounded keeps an unterminated last line; benign, left) |
 
 ## Declined review findings
 
@@ -58,7 +69,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-None.
+M1 PR #2330 pushed at 3a702500a, waiting on CI; on green squash-merge (jaro approved 'merge each on green' 2026-12-09 on a card in the #2309 thread); kind e2e pod_recovery found and fixed two real gaps (structured adoption, earlier messages); then M2 (T021-T028, T034-T035), then M3. Scoped gate green (fmt, clippy -D warnings core+daemon, discover_claude_structured, ai_cli_provider); two micold-core `--test main` settings tests (settings_refuses_save_over_failed_read, settings_write_is_logged) fail as root and also fail on origin/main (196f49f71).
 
 ## Open escalation
 
@@ -66,4 +77,13 @@ None.
 
 ## Follow-ups not done
 
-None.
+- T001 red on main: `assertion left == right failed ... left: Terminal, right: Structured` (`discovered_claude_conversation_is_structured_auto`), green after T009.
+- T008: earlier messages on a recovered session: implemented in round 7 (CI-red cause): `recorded_events` provider method, seeded in `event_stream_loading`; test `a_recovered_session_shows_its_earlier_messages_after_a_daemon_restart`.
+- T010: round 1 added the generated-id, removed-token, terminal-provider and note-kept tests; the `welcomed() == None` branch is unreachable on the wire (drift-M1.md).
+- T013: `both_processes_restart_and_the_placements_are_listed_once` added in round 1.
+- T017 (`restart/pod_recovery.rs`) and the Postgres data-lock test run only in CI (no kind, kubectl, helm or Postgres here); the kind test was compiled, not run. Its discovery trigger (`list_sessions` polling until the recorded conversation is adopted) is unverified.
+- T018, T019 (`chart-check.sh` emptyDir rule): helm and kubeconform are not installed here; the awk volume extraction was checked on a hand-made render, the script test only with `bash -n`.
+- Gate (cloud): fmt, clippy and `cargo test --workspace --no-fail-fast` ran; failures are all environmental: the six root-only permission tests that scripts/gate.sh skips under root (`settings_refuses_save_over_failed_read`, `settings_write_is_logged`, two `worktree_leftovers`, `mutation_semantics::worktree_delete_blocked...`, `settings_service_write_refuses_failed_read`) and `session_extras::tests::a_signed_commit_succeeds_with_the_delivered_key` (no ssh-keygen). `scripts/tests/container-runtime.test.sh` (`rm: command not found`) and `local-stack-kind.test.sh` (port overrides) fail here and touch no file of this diff.
+
+- CI kind red on d8cab60ac (restart suite, daemon killed mid-turn: earlier messages gone): recorded_history now falls back from the reported conversation to the adopted one; test added in discover_claude_structured.rs.
+- CI kind red on 643aa9cdb (restart suite, step 3, daemon container restart: transcript ""): cause NOT reproduced or found. Traced from code: HOME is on the daemon's volume (deployment.yaml), so the CLI transcript persists across a container restart; `event_stream_loading` reads the saved `.events` file first, else `recorded_history`; a save-then-reload round trip passes in a unit test (`earlier_messages_survive_a_second_restart_through_the_saved_history`). Added: info logs of which source fed the stream, a 20 s settle loop and a volume + daemon-log dump (`volume_dump`) on the failing e2e assertion. Next: read that dump from the next kind run.

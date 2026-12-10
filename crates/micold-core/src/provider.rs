@@ -324,6 +324,14 @@ pub trait AiCliProvider {
         None
     }
 
+    /// The lines of this provider's recorded conversation that a structured session replays as
+    /// its earlier messages (#2309, FR-008), each one a stream-json line. Best-effort like
+    /// [`Self::read_title`]: nothing recorded, or unreadable, is empty. Defaults to empty, the
+    /// answer for a CLI whose sessions are never structured.
+    fn recorded_events(&self, _config_dir: &Path, _cwd: &Path, _session_id: Uuid) -> Vec<String> {
+        Vec::new()
+    }
+
     /// The latest title this provider has recorded, read from disk (best-effort I/O). NEVER
     /// errors: any missing file / read / parse failure yields `None`, so a title read never fails
     /// the session (FR-017).
@@ -838,6 +846,28 @@ impl AiCliProvider for ClaudeProvider {
         let contents =
             std::fs::read_to_string(self.transcript_path(config_dir, cwd, session_id)).ok()?;
         self.parse_title(&contents)
+    }
+
+    fn recorded_events(&self, config_dir: &Path, cwd: &Path, session_id: Uuid) -> Vec<String> {
+        // Only the tail a stream can hold: the last MAX_EVENTS_FILE_BYTES, whole lines, newest
+        // MAX_EVENTS kept (the stream would trim to its bounds anyway).
+        let Some(bytes) = crate::first_turn::read_suffix_bounded(
+            &self.transcript_path(config_dir, cwd, session_id),
+            crate::structured::MAX_EVENTS_FILE_BYTES,
+        ) else {
+            return Vec::new();
+        };
+        let mut kept: Vec<String> = String::from_utf8_lossy(&bytes)
+            .lines()
+            .filter(|line| {
+                serde_json::from_str::<serde_json::Value>(line)
+                    .is_ok_and(|value| crate::first_turn::claude_is_replayed_message(&value))
+            })
+            .map(str::to_owned)
+            .collect();
+        let excess = kept.len().saturating_sub(crate::structured::MAX_EVENTS);
+        kept.drain(..excess);
+        kept
     }
 
     fn read_label(&self, config_dir: &Path, cwd: &Path, session_id: Uuid) -> Option<String> {

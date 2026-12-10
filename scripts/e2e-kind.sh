@@ -132,7 +132,7 @@ install_chart() {
     -f "$CHART/ci/e2e.yaml" --set image.tag="$IMAGE_TAG" "$@" ${wait_args[@]+"${wait_args[@]}"} --timeout "$timeout"
 }
 
-# run_suite <suite>: the suite's test target against the current release.
+# run_suite <suite> [test filter]: the suite's test target against the current release.
 run_suite() {
   for p in $PLACEHOLDERS; do
     [ "${p%%:*}" = "$1" ] && { say "suite $1: skipped, blocked on ${p#*:}"; return 0; }
@@ -142,8 +142,8 @@ run_suite() {
     MICOLD_E2E_FRESH_NAMESPACE="$ns-fresh" MICOLD_E2E_FRESH_REINSTALL="$ROOT/scripts/e2e-fresh-release.sh" \
     MICOLD_E2E_SIGNIN_NAMESPACE="$ns-signin" MICOLD_E2E_SIGNIN_REINSTALL="$ROOT/scripts/e2e-signin-release.sh" \
     MICOLD_E2E_BINDRULE_NAMESPACE="$ns-bindrule" MICOLD_E2E_BINDRULE_INSTALL="$ROOT/scripts/e2e-bindrule-release.sh" \
-    MICOLD_E2E_IMAGE_TAG="$IMAGE_TAG" \
-    "$ROOT/scripts/build-lock.sh" cargo test -p micold-e2e --test "$1" -- --test-threads=1
+    MICOLD_E2E_IMAGE_TAG="$IMAGE_TAG" MICOLD_E2E_DAEMONS="${MICOLD_E2E_DAEMONS:-}" \
+    "$ROOT/scripts/build-lock.sh" cargo test -p micold-e2e --test "$1" -- --test-threads=1 ${2:+"$2"}
 }
 
 # The tokens suite needs two more images (#2126): the daemon image (git, gh) and the fake GitHub.
@@ -220,6 +220,11 @@ if [ "$want_tokens" = 1 ]; then
   kubectl --context "kind-$cluster" -n "$ns" wait pod/fake-github --for=condition=Ready --timeout=120s || note_rc $?
   if install_chart wait 300s -f "$CHART/ci/tokens.yaml"; then
     run_suite tokens || note_rc $?
+    # #2309: the pod-recovery test of the restart suite needs the real daemons this release has;
+    # on the plain e2e release it skips.
+    case " ${suites[*]} " in
+      *" restart "*) MICOLD_E2E_DAEMONS=1 run_suite restart pod_recovery || note_rc $? ;;
+    esac
   else
     say "the tokens release did not become ready; pods:" >&2
     kubectl --context "kind-$cluster" -n "$ns" get pods -o wide >&2 || true

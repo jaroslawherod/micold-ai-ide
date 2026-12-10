@@ -19,8 +19,9 @@ use crate::ws_clone_token::{add_org_token, daemon, stand, ORG_TOKEN};
 use crate::ws_support::{fast, Api, Ws};
 
 const REPLACED_ORG_TOKEN: &str = "fake-good-replacement-for-the-org";
+const SECOND_REPLACEMENT: &str = "fake-good-second-replacement-for-the-org";
 
-async fn project(ws: &mut Ws) -> String {
+pub(crate) async fn project(ws: &mut Ws) -> String {
     let reply = ws.ask(json!({"id":1,"type":"subscribe"})).await;
     reply["snapshot"]["projects"]
         .as_array()
@@ -33,7 +34,7 @@ async fn project(ws: &mut Ws) -> String {
 }
 
 /// Daemon `d1` restarted: its link dropped as a crash does and dialled again with `boot`.
-async fn restart(api: &Api, d: &Daemon, boot: &'static str) -> Daemon {
+pub(crate) async fn restart(api: &Api, d: &Daemon, boot: &'static str) -> Daemon {
     d.drop_link();
     let again = Daemon::link_announcing(&api.orchestrator, "d1", Arc::clone(&d.state), |a| {
         a.boot_id = Some(boot.to_owned());
@@ -42,7 +43,7 @@ async fn restart(api: &Api, d: &Daemon, boot: &'static str) -> Daemon {
     again
 }
 
-fn served(d: &Daemon, project: &str) -> Option<String> {
+pub(crate) fn served(d: &Daemon, project: &str) -> Option<String> {
     match d.state.task_tokens().answer_at(
         &TaskId::for_location(&format!("{project}#")),
         Instant::now(),
@@ -52,7 +53,7 @@ fn served(d: &Daemon, project: &str) -> Option<String> {
     }
 }
 
-async fn interrupted(ws: &mut Ws, id: u64) -> Vec<Value> {
+pub(crate) async fn interrupted(ws: &mut Ws, id: u64) -> Vec<Value> {
     let reply = ws
         .ask(json!({"id":id,"type":"list_interrupted_tasks"}))
         .await;
@@ -64,6 +65,7 @@ async fn interrupted(ws: &mut Ws, id: u64) -> Vec<Value> {
 /// sent to the restarted daemon again; Restart hands it a fresh one.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_running_task_is_interrupted_by_a_restart_and_restarted_with_a_fresh_token() {
+    let _quiet = crate::support::children_quiet().await;
     fake_stream_cli();
     let s = stand();
     crate::mcp::git(
@@ -111,21 +113,184 @@ async fn a_running_task_is_interrupted_by_a_restart_and_restarted_with_a_fresh_t
         .await;
     assert_eq!(restarted["type"], "ok", "{restarted}");
     assert_eq!(served(&d, &one).as_deref(), Some(REPLACED_ORG_TOKEN));
+    // #2309 FR-003: the session Restart opened is a structured Auto one, not a terminal.
+    let opened: Vec<_> = d
+        .state
+        .catalog_snapshot()
+        .projects
+        .iter()
+        .flat_map(|p| p.sessions.clone())
+        .filter(|s| s.kind == micold_core::session::SessionKind::Structured)
+        .collect();
+    assert_eq!(opened.len(), 1, "one structured session: {opened:?}");
+    assert_eq!(
+        opened[0].permission_mode,
+        micold_core::session::PermissionMode::Auto
+    );
     // The restart's own conversation is closed by now: a location with no session ends its task,
     // so the token stays held only because a session was started there.
     tokio::time::sleep(Duration::from_millis(500)).await;
     assert_eq!(served(&d, &one).as_deref(), Some(REPLACED_ORG_TOKEN));
     assert!(interrupted(&mut ws, 9).await.is_empty(), "restarted once");
+    // FR-010: the location task's hand-over note outlives the Restart, so a later replacement of
+    // the token still reaches the restarted session.
+    let replaced = ws
+        .ask(json!({"id":11,"type":"replace_github_token","token":org,
+            "value":SECOND_REPLACEMENT,"owner":"max-speed"}))
+        .await;
+    assert_eq!(replaced["type"], "github_token_list", "{replaced}");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while served(&d, &one).as_deref() != Some(SECOND_REPLACEMENT) {
+        assert!(
+            Instant::now() < deadline,
+            "the restarted session never heard of the replaced token"
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
     let again = ws
         .ask(json!({"id":10,"type":"restart_task","daemon":"d1","task":task}))
         .await;
     assert_eq!(again["type"], "error", "a second click is refused: {again}");
 }
 
+/// #2309 FR-003: a Restart that fails (the daemon is not there) puts the interrupted row back, so
+/// the user can try again; it is not lost and no pending row is left.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_restart_puts_the_interrupted_task_back() {
+    let _quiet = crate::support::children_quiet().await;
+    fake_stream_cli();
+    let s = stand();
+    crate::mcp::git(
+        s.home.path(),
+        &[
+            "remote",
+            "add",
+            "origin",
+            "https://github.com/max-speed/max-speed.git",
+        ],
+    );
+    let api = Api::start_with_tokens(fast(), |_, _| {}).await;
+    let d = daemon(&api, &s, false).await;
+    let mut ws = api.client().await;
+    let one = project(&mut ws).await;
+    add_org_token(&mut ws, "org", ORG_TOKEN).await;
+    let made = ws
+        .ask(
+            json!({"id":4,"type":"create_session","daemon":"d1","project":one,
+            "location":format!("{one}#"),"kind":"terminal"}),
+        )
+        .await;
+    assert_eq!(made["type"], "session_created", "{made}");
+    assert_eq!(served(&d, &one).as_deref(), Some(ORG_TOKEN));
+    let d = restart(&api, &d, "boot-2").await;
+    let task = interrupted(&mut ws, 6).await[0]["task"]
+        .as_str()
+        .expect("task")
+        .to_owned();
+    d.drop_link();
+    let failed = ws
+        .ask(json!({"id":8,"type":"restart_task","daemon":"d1","task":task}))
+        .await;
+    assert_eq!(failed["type"], "error", "{failed}");
+    let listed = interrupted(&mut ws, 9).await;
+    assert_eq!(listed.len(), 1, "the row is back: {listed:?}");
+    assert_eq!(listed[0]["task"], task.as_str());
+}
+
+/// A stack whose daemon restarted under one running location task: the task is listed
+/// interrupted. Returns the stack, the daemon, a client, the project id, the org token id and the
+/// task id.
+async fn interrupted_stack() -> (Api, Daemon, Ws, String, String, String) {
+    fake_stream_cli();
+    let s = stand();
+    crate::mcp::git(
+        s.home.path(),
+        &[
+            "remote",
+            "add",
+            "origin",
+            "https://github.com/max-speed/max-speed.git",
+        ],
+    );
+    let api = Api::start_with_tokens(fast(), |_, _| {}).await;
+    let d = daemon(&api, &s, false).await;
+    let mut ws = api.client().await;
+    let one = project(&mut ws).await;
+    let org = add_org_token(&mut ws, "org", ORG_TOKEN).await;
+    let made = ws
+        .ask(
+            json!({"id":4,"type":"create_session","daemon":"d1","project":one,
+            "location":format!("{one}#"),"kind":"terminal"}),
+        )
+        .await;
+    assert_eq!(made["type"], "session_created", "{made}");
+    let d = restart(&api, &d, "boot-2").await;
+    let task = interrupted(&mut ws, 6).await[0]["task"]
+        .as_str()
+        .expect("task")
+        .to_owned();
+    std::mem::forget(s);
+    (api, d, ws, one, org, task)
+}
+
+fn sessions_of(d: &Daemon) -> Vec<micold_core::protocol::messages::SessionSummary> {
+    d.state
+        .catalog_snapshot()
+        .projects
+        .iter()
+        .flat_map(|p| p.sessions.clone())
+        .collect()
+}
+
+/// #2309 FR-003: a location whose token was removed since holds nothing on Restart
+/// (`hold_location` sends no order): the interrupted row is gone all the same, and the session
+/// starts.
+#[tokio::test(flavor = "multi_thread")]
+async fn restarting_a_task_whose_token_was_removed_leaves_no_row() {
+    let _quiet = crate::support::children_quiet().await;
+    let (_api, d, mut ws, _one, org, task) = interrupted_stack().await;
+    let removed = ws
+        .ask(json!({"id":7,"type":"remove_github_token","token":org,"confirm":true}))
+        .await;
+    assert!(removed["tokens"].is_array(), "{removed}");
+    let restarted = ws
+        .ask(json!({"id":8,"type":"restart_task","daemon":"d1","task":task}))
+        .await;
+    assert_eq!(restarted["type"], "ok", "{restarted}");
+    assert!(interrupted(&mut ws, 9).await.is_empty(), "the row is gone");
+    let structured = sessions_of(&d)
+        .into_iter()
+        .filter(|s| s.kind == micold_core::session::SessionKind::Structured)
+        .count();
+    assert_eq!(structured, 1, "the session started");
+}
+
+/// #2309 FR-003: Restart opens the daemon's own default provider; a terminal-only provider stays
+/// a terminal session, never a structured one.
+#[tokio::test(flavor = "multi_thread")]
+async fn restart_keeps_a_terminal_provider_terminal() {
+    let _quiet = crate::support::children_quiet().await;
+    let (_api, d, mut ws, _one, _org, task) = interrupted_stack().await;
+    d.state
+        .set_default_ai_cli(micold_core::session::AiCli::Copilot)
+        .unwrap();
+    let restarted = ws
+        .ask(json!({"id":8,"type":"restart_task","daemon":"d1","task":task}))
+        .await;
+    assert_eq!(restarted["type"], "ok", "{restarted}");
+    let opened: Vec<_> = sessions_of(&d)
+        .into_iter()
+        .filter(|s| s.provider == micold_core::session::AiCli::Copilot)
+        .collect();
+    assert_eq!(opened.len(), 1, "{opened:?}");
+    assert_eq!(opened[0].kind, micold_core::session::SessionKind::Terminal);
+}
+
 /// A worktree order whose link is cut before the daemon answers is sent again, with a fresh
 /// token, once the daemon is back with another `boot_id`.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_worktree_order_cut_by_a_restart_is_sent_again() {
+    let _quiet = crate::support::children_quiet().await;
     let s = stand();
     let api = Api::start_with_tokens(fast(), |_, _| {}).await;
     let d = daemon(&api, &s, false).await;
@@ -170,6 +335,7 @@ async fn a_worktree_order_cut_by_a_restart_is_sent_again() {
 /// on it, so it lists them again without the user adding them; no session comes back with them.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_restarted_daemon_with_an_empty_catalog_lists_its_placed_projects_again() {
+    let _quiet = crate::support::children_quiet().await;
     let s = stand();
     let api = Api::start_with_tokens(fast(), |_, _| {}).await;
     let d = daemon(&api, &s, false).await;

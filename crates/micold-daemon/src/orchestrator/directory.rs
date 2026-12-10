@@ -2321,10 +2321,15 @@ impl InProcess {
     }
 
     /// The user restarts `task`, which a restart of `daemon` interrupted (#2126 M9, FR-023): a
-    /// terminal session starts at its location with a fresh token. The sessions it held are gone
-    /// with the daemon's process (it keeps no record of them), and the daemon ends a location's
+    /// structured session starts at its location with a fresh token (#2309, FR-003), of the
+    /// daemon's own default provider (a terminal session cannot continue a Claude conversation).
+    /// The sessions it held are gone with the daemon's process, and the daemon ends a location's
     /// task once no session is there, so the order alone would be dropped as soon as its
     /// conversation closed: the session is what keeps the token held.
+    ///
+    /// The restarted row is ended at once and `create` begins the one live task of the location
+    /// (`hold_location`), so a worktree order's generated id leaves no pending orphan beside it;
+    /// a failed restart puts the row back, interrupted, for another try (research D6).
     async fn restart_task_of(&self, daemon: &str, task: &str) -> Result<(), ApiError> {
         let id = TaskId::new(task);
         let row = self.shared.tasks().restart(daemon, &id).ok_or_else(|| {
@@ -2333,10 +2338,21 @@ impl InProcess {
                 format!("no interrupted task {task} on {daemon}"),
             )
         })?;
+        self.shared.tasks().end(daemon, &id);
         let started = async {
             // The daemon keeps no projects between runs: the orchestrator placed them again when
             // the link came back, so the catalog names the project.
             let (mut conversation, _) = self.welcome(daemon).await?;
+            let provider = match conversation.welcomed() {
+                Some((_, settings)) => provider_id(settings.default_ai_cli),
+                None => {
+                    tracing::warn!(
+                        daemon,
+                        "no settings read for a restart: the default provider"
+                    );
+                    provider_id(AiCli::default())
+                }
+            };
             self.send_setup(&mut conversation, daemon, &row.project, &row.path)
                 .await?;
             drop(conversation);
@@ -2344,16 +2360,23 @@ impl InProcess {
                 daemon,
                 &row.project,
                 &format!("{}#{}", row.project, row.dir),
-                &NewSessionKind::Terminal,
+                &NewSessionKind::Provider(provider),
                 CreateOptions::default(),
             )
             .await
         }
         .await;
         match started {
-            Ok(_) => Ok(()),
+            Ok(_) => {
+                // A generated id is not the location's task: its note would stay for good. The
+                // location's own id is the task `create` just held, with the live note.
+                if !id.is_location() {
+                    self.shared.handovers().forget_task(daemon, &id);
+                }
+                Ok(())
+            }
             Err(e) => {
-                self.shared.tasks().interrupted_again(daemon, &id);
+                self.shared.tasks().restore_interrupted(&row);
                 Err(e)
             }
         }
@@ -3412,6 +3435,7 @@ impl InProcess {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .retain(|(d, _), _| d != daemon);
+        self.shared.tasks().forget_daemon(daemon);
         let Some(store) = self.tokens.clone() else {
             return;
         };

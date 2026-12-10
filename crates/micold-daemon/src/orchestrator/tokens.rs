@@ -23,6 +23,7 @@ use super::db::daemon_migrations::SqlMigrationStore;
 use super::db::env_notices::SqlEnvNoticeStore;
 use super::db::projects::{RowChange, RowUpdate, SqlProjectStore};
 use super::db::setup::SqlSetupStore;
+use super::db::task_book::SqlTaskBookStore;
 use super::db::tokens::{Removal, SqlTokenStore, TokenRow};
 use super::db::{SqlAuditStore, StoreHandle};
 use super::Clock;
@@ -177,6 +178,8 @@ pub struct TokenService {
     pub(super) importing: std::sync::Mutex<()>,
     /// Each daemon's pending upgrade notice (#2175, FR-046), on the same store.
     pub(super) env_notices: SqlEnvNoticeStore,
+    /// The task book and each daemon's last boot id (#2309, migration 0013), on the same store.
+    pub(super) task_book: Arc<SqlTaskBookStore>,
     pub(super) files: ValueFiles,
     /// The upstream credentials of the MCP relay (#2175 M16), on the same store.
     pub upstreams: super::upstreams::UpstreamService,
@@ -200,6 +203,7 @@ impl TokenService {
             migrations: SqlMigrationStore::new(Arc::clone(&db), tenant.clone()),
             importing: std::sync::Mutex::new(()),
             env_notices: SqlEnvNoticeStore::new(Arc::clone(&db), tenant.clone()),
+            task_book: Arc::new(SqlTaskBookStore::new(Arc::clone(&db), tenant.clone())),
             files: ValueFiles::new(github_token_store::dir_in(data_dir)),
             upstreams: super::upstreams::UpstreamService::open(
                 Arc::clone(&db),

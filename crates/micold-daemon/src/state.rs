@@ -7268,16 +7268,22 @@ impl DaemonState {
                     let at = provider
                         .last_activity(&config_dir, &cwd, id)
                         .unwrap_or(std::time::SystemTime::UNIX_EPOCH);
-                    found.push((
-                        at,
-                        Session::restored(
-                            SessionId::from_uuid(id),
-                            location.clone(),
-                            label,
-                            TerminalMode::AiCli,
-                            which,
-                        ),
-                    ));
+                    // The kind a new session of this CLI is (#2309, FR-001): a recovered Claude
+                    // Code conversation is structured in Auto and resumes, any other CLI's stays
+                    // a terminal session. A CLI that cannot run Auto reports it on its `init`.
+                    let Ok((kind, mode)) = crate::catalog::new_session_kind(which, None) else {
+                        continue;
+                    };
+                    let mut session = Session::restored_of_kind(
+                        SessionId::from_uuid(id),
+                        location.clone(),
+                        label,
+                        TerminalMode::AiCli,
+                        which,
+                        kind,
+                    );
+                    session.permission_mode = mode;
+                    found.push((at, session));
                 }
             }
         }
@@ -8571,6 +8577,39 @@ impl DaemonState {
         self.lock().event_streams.get(&id).cloned()
     }
 
+    /// The earlier messages of `id`'s recorded conversation, as events: what its AI CLI wrote
+    /// before this daemon had a history for it (#2309, FR-008). Empty when it recorded none.
+    /// **Blocking**.
+    fn recorded_history(&self, id: SessionId) -> Vec<micold_core::structured::StructuredEvent> {
+        let found = self
+            .lock()
+            .catalog
+            .workspace()
+            .find_session(id)
+            .map(|(project, s)| (s.provider, s.location.cwd(project), s.resume_handle()));
+        let Some((cli, cwd, handle)) = found else {
+            return Vec::new();
+        };
+        let provider = cli.provider();
+        let Some(config) = provider.config_dir() else {
+            return Vec::new();
+        };
+        // The conversation the CLI last reported, else the one the session was adopted with: a
+        // CLI that resumes under a new conversation id has not always written it yet when the
+        // daemon dies (#2309, FR-008).
+        let Some(handle) = [handle, id.0]
+            .into_iter()
+            .find(|h| provider.has_recorded_conversation(&config, &cwd, *h))
+        else {
+            return Vec::new();
+        };
+        provider
+            .recorded_events(&config, &cwd, handle)
+            .iter()
+            .map(|line| micold_core::structured::parse_line(line))
+            .collect()
+    }
+
     /// `id`'s event stream, made when this daemon run has none yet: restored from the saved event
     /// history when there is one, else empty when `create` (the structured spawn), else `None`
     /// (a viewer of a session that never ran); `None` also when the session was removed or archived
@@ -8597,6 +8636,12 @@ impl DaemonState {
         let mut damaged = false;
         let loaded = match self.history_store.get().map(|store| store.load_events(id)) {
             Some(EventsLoad::Events { omitted, events }) => {
+                tracing::info!(
+                    session = %id.0,
+                    omitted,
+                    events = events.len(),
+                    "restored the session's event history from its saved file"
+                );
                 let stream = crate::structured::EventStream::restored(omitted, events, bounds);
                 restored_at = Some(stream.next_seq());
                 Some(stream)
@@ -8611,7 +8656,21 @@ impl DaemonState {
                 Some(crate::structured::EventStream::with_bounds(bounds))
             }
             Some(EventsLoad::None) | None => {
-                create.then(|| crate::structured::EventStream::with_bounds(bounds))
+                let recorded = self.recorded_history(id);
+                tracing::info!(
+                    session = %id.0,
+                    recorded = recorded.len(),
+                    create,
+                    "no saved event history; read the CLI's recorded conversation"
+                );
+                if recorded.is_empty() {
+                    create.then(|| crate::structured::EventStream::with_bounds(bounds))
+                } else {
+                    // A recovered conversation shows its earlier messages (#2309, FR-008).
+                    Some(crate::structured::EventStream::restored(
+                        0, recorded, bounds,
+                    ))
+                }
             }
         }?;
         // The queue saved with it (#941 R9), restored on hold; a damaged one is not restored.

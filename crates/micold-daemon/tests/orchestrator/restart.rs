@@ -6,8 +6,8 @@ use std::sync::Arc;
 use serde_json::Value;
 
 use crate::support::{
-    announcement, child_count, children_quiet, children_quiet_blocking, record_when, FakeDaemon,
-    Orchestrator,
+    announcement, child_count, children_quiet, children_quiet_blocking, record_when, within,
+    FakeDaemon, Orchestrator,
 };
 
 fn online(record: &Value) -> bool {
@@ -194,4 +194,136 @@ async fn a_failed_local_save_is_reported_on_stderr() {
     let _link = FakeDaemon::link(&orchestrator, &announcement("box")).await;
     record_when(&orchestrator, "box", online).await;
     stderr_until(&logged, "a registry change could not be saved");
+}
+
+/// A plain `GET path` on `addr`: the status line.
+async fn http_status(addr: std::net::SocketAddr, path: &str) -> String {
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+    // Nothing listens yet: no status.
+    let Ok(mut stream) = tokio::net::TcpStream::connect(addr).await else {
+        return String::new();
+    };
+    let _ = stream
+        .write_all(
+            format!("GET {path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n").as_bytes(),
+        )
+        .await;
+    let mut reply = String::new();
+    let _ = stream.read_to_string(&mut reply).await;
+    reply.lines().next().unwrap_or_default().to_owned()
+}
+
+fn free_addr() -> std::net::SocketAddr {
+    std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+}
+
+/// #2309 FR-015: an orchestrator started while the one it replaces still runs on the same data
+/// directory serves `/healthz`, is not ready, loads nothing, and reads what the first wrote
+/// before it let go.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_replacement_waits_for_the_data_lock_and_then_sees_the_late_write() {
+    use micold_daemon::orchestrator::config::{OrchestratorConfig, SystemDefaults};
+    const ORIGIN: &str = "http://127.0.0.1:8731";
+    let dir = Arc::new(tempfile::tempdir().unwrap());
+    let api = free_addr();
+    let start = |name: &str, ops: std::net::SocketAddr, extra: &[String]| {
+        let mut args: Vec<std::ffi::OsString> = vec![
+            "--data-dir".into(),
+            dir.path().into(),
+            "--socket".into(),
+            dir.path().join(name).into(),
+            format!("--ops-addr={ops}").into(),
+        ];
+        args.extend(extra.iter().map(std::ffi::OsString::from));
+        let config = OrchestratorConfig::from_args_env(&args, &|_| None, &SystemDefaults).unwrap();
+        tokio::spawn(micold_daemon::orchestrator::run(config, None))
+    };
+    let (ops1, ops2) = (free_addr(), free_addr());
+    let first = start("first.sock", ops1, &[]);
+    within("the first orchestrator is ready", async {
+        while !http_status(ops1, "/readyz").await.contains(" 200 ") {
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+    })
+    .await;
+    let second = start(
+        "second.sock",
+        ops2,
+        &[
+            format!("--api-addr={api}"),
+            format!("--allow-origin={ORIGIN}"),
+        ],
+    );
+    within("the second answers /healthz", async {
+        loop {
+            if tokio::net::TcpStream::connect(ops2).await.is_ok() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    })
+    .await;
+    tokio::time::sleep(std::time::Duration::from_millis(600)).await;
+    assert!(http_status(ops2, "/healthz").await.contains(" 200 "));
+    assert!(http_status(ops2, "/readyz").await.contains(" 503 "));
+    assert!(
+        !dir.path().join("second.sock").exists(),
+        "nothing is served while the lock is held elsewhere"
+    );
+    // The terminating process's last write, made before it lets go: a task-book row committed
+    // through the store the first process holds open.
+    let book = || {
+        // The store blocks: opened off the runtime's thread.
+        std::thread::scope(|s| {
+            s.spawn(|| {
+                micold_daemon::orchestrator::db::task_book::SqlTaskBookStore::new(
+                    micold_daemon::orchestrator::db::StoreHandle::open_sqlite(dir.path()).unwrap(),
+                    micold_core::orchestrator::TenantId::default(),
+                )
+            })
+            .join()
+            .unwrap()
+        })
+    };
+    let late = micold_daemon::orchestrator::task_book::TaskRow {
+        daemon: "d1".into(),
+        task: micold_core::work_order::TaskId::for_location("late"),
+        project: "d1:p".into(),
+        identity: micold_core::project_identity::ProjectIdentity::default(),
+        path: "/p".into(),
+        dir: "w1".into(),
+        state: micold_daemon::orchestrator::task_book::TaskState::Running,
+        restarted: false,
+    };
+    let first_book = book();
+    std::thread::scope(|s| s.spawn(|| first_book.put(&late).unwrap()).join().unwrap());
+    first.abort();
+    let _ = first.await;
+    within("the second becomes ready", async {
+        while !http_status(ops2, "/readyz").await.contains(" 200 ") {
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+    })
+    .await;
+    // What the second orchestrator serves, not what the store holds: its daemon `d1` links with a
+    // boot id the book never saw, so every task of `d1` in the book it loaded is listed
+    // interrupted. The late row is there only if the book was read after the lock was won.
+    let second_orchestrator =
+        Orchestrator::external(Arc::clone(&dir), dir.path().join("second.sock")).await;
+    let state = Arc::new(micold_daemon::state::DaemonState::new(
+        micold_daemon::catalog::Catalog::ephemeral(),
+    ));
+    let d1 = crate::linked_daemon::Daemon::link_state(&second_orchestrator, "d1", state);
+    d1.listed_online(&second_orchestrator).await;
+    let token = crate::ws_support::local_sign_in(api, dir.path(), ORIGIN).await;
+    let mut ws = crate::ws_support::Ws::connect_with_token(api, Some(ORIGIN), &token)
+        .await
+        .unwrap();
+    let listed = crate::ws_stateless_restart::interrupted(&mut ws, 1).await;
+    assert_eq!(listed.len(), 1, "the late write is served: {listed:?}");
+    assert_eq!(listed[0]["task"], late.task.to_string());
+    second.abort();
 }

@@ -39,6 +39,7 @@ mod store_scan;
 mod store_slow;
 mod store_sql_errors;
 mod store_suite;
+mod task_book_persist;
 mod task_tokens_git;
 mod version_mismatch;
 mod ws_admission;

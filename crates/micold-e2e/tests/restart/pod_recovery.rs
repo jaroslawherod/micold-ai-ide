@@ -1,0 +1,441 @@
+//! #2309 M1 (US5, FR-013, FR-014, SC-001 to SC-006): a dropped pod comes back intact. On the stack
+//! with real daemon sidecars (`ci/tokens.yaml`: postgres, `local-0`, the fake GitHub), the test
+//! makes what a developer makes: a project, a Claude Code conversation recorded on the daemon's
+//! volume, a project setting, a Claude sign-in file and a task handed to the daemon. Then it
+//! deletes the orchestrator pod, restarts the orchestrator container alone and restarts the
+//! daemon container alone, and after each asserts all of it is back: the conversation is a
+//! structured Auto session (never a terminal one), the setting and the sign-in are there, the task
+//! is running or interrupted, and the token's value is in no file of the orchestrator's state.
+//! The recovered session shows its earlier messages and a prompt sent to it continues the recorded
+//! conversation; a daemon killed mid-turn comes back with the session listed; a task started after
+//! the orchestrator was replaced is kept by the replacement.
+//!
+//! The suite's first run (the `ci/e2e.yaml` release) has no real daemon: the test skips there and
+//! `scripts/e2e-kind.sh` runs it again on the tokens release (`MICOLD_E2E_DAEMONS=1`). Before the
+//! change, the conversation came back as a terminal session and the task was forgotten.
+
+use std::time::{Duration, Instant};
+
+use micold_e2e::cluster::Cluster;
+use micold_e2e::env::cluster_or_skip;
+use micold_e2e::secret_scan::SecretScan;
+use serde_json::{json, Value};
+
+// The tokens suite's helpers, shared: this test runs on the same release.
+#[allow(dead_code)]
+#[path = "../tokens/support.rs"]
+mod support;
+
+use support::{cloned_project, forget_tokens_of, ok, ready, Api, DAEMONS, IDENTITY};
+
+const DAEMON: &str = "daemon-0";
+const URL: &str = "https://github.com/octo/repo";
+const TOKEN: &str = "fake-good-octo-pod-recovery-0123456789";
+const PROMPT: &str = "pod recovery default prompt";
+const FOLLOW_UP: &str = "pod recovery follow-up prompt";
+const BRANCH: &str = "pod-recovery-worktree";
+/// The conversation recorded before the first deletion.
+const CONVERSATION: &str = "00000000-0000-4000-8000-0000002309c1";
+const CLAUDE_HOME: &str = "$HOME/.claude";
+const SIGN_IN_FILE: &str = "$HOME/.claude/.credentials.json";
+const ORCHESTRATOR_DATA: &str = "/var/lib/micold";
+
+fn in_daemon(cluster: &Cluster, script: &str) -> String {
+    let pod = cluster.orchestrator_pod().expect("the orchestrator pod");
+    let out = cluster
+        .exec(&pod, DAEMON, &["sh", "-c", script])
+        .expect("kubectl exec into the daemon");
+    String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
+fn in_orchestrator(cluster: &Cluster, script: &str) -> String {
+    let pod = cluster.orchestrator_pod().expect("the orchestrator pod");
+    let out = cluster
+        .exec(&pod, "orchestrator", &["sh", "-c", script])
+        .expect("kubectl exec into the orchestrator");
+    String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
+/// The path the project is placed at on the daemon.
+fn placed_path(api: &Api) -> String {
+    let reply = api
+        .connect()
+        .ask(json!({"type":"list_project_registry"}))
+        .expect("list_project_registry");
+    reply["projects"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|p| p["identity"] == IDENTITY)
+        .flat_map(|p| p["placements"].as_array().cloned().unwrap_or_default())
+        .find(|pl| pl["daemon"] == DAEMONS[0])
+        .and_then(|pl: Value| pl["path"].as_str().map(str::to_owned))
+        .unwrap_or_else(|| panic!("no placement of {IDENTITY} on {}", DAEMONS[0]))
+}
+
+/// The project's default prompt as the registry lists it (the subscribe snapshot's rows carry no
+/// settings).
+fn registry_prompt(api: &Api) -> Option<String> {
+    let reply = api
+        .connect()
+        .ask(json!({"type":"list_project_registry"}))
+        .expect("list_project_registry");
+    reply["projects"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|p| p["identity"] == IDENTITY)
+        .and_then(|p| p["default_prompt"].as_str().map(str::to_owned))
+}
+
+/// A Claude Code conversation recorded on the daemon's volume, as the CLI writes it, with two
+/// earlier messages.
+fn record_conversation(cluster: &Cluster, project_path: &str) {
+    let script = format!(
+        "dir={CLAUDE_HOME}/projects/$(printf %s '{project_path}' | sed 's/[^A-Za-z0-9]/-/g'); \
+         mkdir -p \"$dir\" && printf '%s\\n%s\\n%s\\n' \
+         '{{\"type\":\"ai-title\",\"aiTitle\":\"Pod recovery\"}}' \
+         '{{\"type\":\"user\",\"message\":{{\"role\":\"user\",\"content\":\"hello\"}}}}' \
+         '{{\"type\":\"assistant\",\"message\":{{\"role\":\"assistant\",\"content\":[{{\"type\":\"text\",\"text\":\"hi\"}}]}}}}' \
+         > \"$dir/{CONVERSATION}.jsonl\""
+    );
+    in_daemon(cluster, &script);
+}
+
+/// What the daemon's volume and logs hold, for a failure that needs them: the CLI's transcripts,
+/// the saved histories, and the daemon's log (this run's and the one before its last restart).
+fn volume_dump(cluster: &Cluster) -> String {
+    let files = in_daemon(
+        cluster,
+        &format!(
+            "echo HOME=$HOME; ls -laR {CLAUDE_HOME}/projects 2>&1 | head -60; \
+             find $HOME/.local/share /var/lib/micold-daemon* -name '*.events' -o -name '*.history' \
+             2>/dev/null | head -40"
+        ),
+    );
+    let tail = |previous| {
+        cluster.logs(DAEMON, previous).map_or_else(
+            |e| format!("unavailable: {e}"),
+            |text| {
+                let lines: Vec<&str> = text.lines().collect();
+                lines[lines.len().saturating_sub(80)..].join("\n")
+            },
+        )
+    };
+    format!(
+        "--- daemon volume ---\n{files}\n--- daemon log (tail) ---\n{}\n--- daemon log before its last restart (tail) ---\n{}",
+        tail(false),
+        tail(true)
+    )
+}
+
+fn sessions(api: &Api) -> Vec<Value> {
+    let reply = api
+        .connect()
+        .ask(json!({"type":"list_sessions"}))
+        .expect("list_sessions");
+    reply["rows"].as_array().cloned().unwrap_or_default()
+}
+
+/// The earlier messages the session shows: the text of every entry of its transcript.
+fn transcript_texts(api: &Api, project: &str, session: &str) -> String {
+    let reply = api
+        .connect()
+        .ask(
+            json!({"type":"open_transcript","daemon":DAEMONS[0],"project":project,
+        "session":session}),
+        )
+        .expect("open_transcript");
+    reply["entries"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|e| e["text"].as_str())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// The id of the recorded conversation's session, once listed.
+fn recovered_id(api: &Api) -> String {
+    api.until(
+        "the recorded conversation to be listed",
+        Duration::from_secs(120),
+        || {
+            sessions(api).into_iter().find_map(|s| {
+                let id = s["id"].as_str()?;
+                id.ends_with(CONVERSATION).then(|| id.to_owned())
+            })
+        },
+    )
+}
+
+/// A prompt to the recovered session continues the recorded conversation: the daemon starts the
+/// CLI on that conversation (`--resume`), and the transcript keeps the earlier messages beside
+/// the new one.
+fn assert_continues(api: &Api, project: &str, what: &str) {
+    let session = recovered_id(api);
+    let sent = api
+        .connect()
+        .ask(
+            json!({"type":"send_prompt","daemon":DAEMONS[0],"session":session,
+        "text":FOLLOW_UP}),
+        )
+        .expect("send_prompt");
+    assert_eq!(sent["type"], "ok", "send_prompt after {what}: {sent}");
+    api.until(
+        &format!("the recovered session to resume the recorded conversation after {what}"),
+        Duration::from_secs(120),
+        || {
+            let texts = transcript_texts(api, project, &session);
+            let started = api.scan_processes(0);
+            (texts.contains(FOLLOW_UP) && texts.contains("hello") && started.contains(CONVERSATION))
+                .then_some(())
+        },
+    );
+}
+
+fn held(api: &Api) -> usize {
+    let reply = api
+        .connect()
+        .ask(json!({"type":"get_held_tokens","daemon":DAEMONS[0]}))
+        .expect("get_held_tokens");
+    reply["tokens"].as_array().map_or(0, Vec::len)
+}
+
+fn interrupted(api: &Api) -> usize {
+    let reply = api
+        .connect()
+        .ask(json!({"type":"list_interrupted_tasks"}))
+        .expect("list_interrupted_tasks");
+    reply["tasks"].as_array().map_or(0, Vec::len)
+}
+
+/// Everything the developer made is there, after `what`.
+fn assert_back(cluster: &Cluster, project: &str, tasks: usize, what: &str) {
+    ready(cluster);
+    let api = Api::open(cluster);
+    api.wait_online(DAEMONS[0], Duration::from_secs(180));
+
+    // SC-001: the project and its setting.
+    let snapshot = api
+        .connect()
+        .ask(json!({"type":"subscribe"}))
+        .expect("subscribe");
+    assert!(
+        snapshot["snapshot"]["projects"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|p| p["id"] == json!(project)),
+        "the project is gone after {what}: {snapshot}"
+    );
+    assert_eq!(
+        registry_prompt(&api),
+        Some(PROMPT.to_owned()),
+        "after {what}"
+    );
+
+    // SC-005: the recorded conversation is a structured Auto session, never a terminal one.
+    let recovered = api.until(
+        &format!("the recorded conversation to be listed after {what}"),
+        Duration::from_secs(120),
+        || {
+            sessions(&api).into_iter().find(|s| {
+                s["id"]
+                    .as_str()
+                    .is_some_and(|id| id.ends_with(CONVERSATION))
+            })
+        },
+    );
+    assert_eq!(recovered["kind"], "structured", "after {what}: {recovered}");
+    assert_eq!(
+        recovered["permission_mode"], "auto",
+        "after {what}: {recovered}"
+    );
+    let prefix = format!("{project}#");
+    let all = sessions(&api);
+    let mine: Vec<&Value> = all
+        .iter()
+        .filter(|s| {
+            s["location_id"]
+                .as_str()
+                .is_some_and(|l| l.starts_with(&prefix))
+        })
+        .collect();
+    assert!(
+        !mine.is_empty(),
+        "no session of {project} after {what}: {all:?}"
+    );
+    assert!(
+        mine.iter().all(|s| s["kind"] != "terminal"),
+        "a terminal session after {what}: {mine:?}"
+    );
+    // US1 AS1: its earlier messages are shown.
+    let session = recovered_id(&api);
+    let mut shown = transcript_texts(&api, project, &session);
+    // A moment for a daemon that only just listed the session; a transcript that stays empty is
+    // reported with what the volume and the daemon hold.
+    let settle = Instant::now() + Duration::from_secs(20);
+    while !(shown.contains("hello") && shown.contains("hi")) && Instant::now() < settle {
+        std::thread::sleep(Duration::from_secs(2));
+        shown = transcript_texts(&api, project, &session);
+    }
+    assert!(
+        shown.contains("hello") && shown.contains("hi"),
+        "the earlier messages are gone after {what}: {shown:?}\n{}",
+        volume_dump(cluster)
+    );
+
+    // SC-001: the worktree is on the daemon's volume.
+    let worktrees = in_daemon(
+        cluster,
+        &format!("git -C {} worktree list", placed_path(&api)),
+    );
+    assert!(
+        worktrees.contains(BRANCH),
+        "the worktree is gone after {what}: {worktrees}"
+    );
+
+    // The Claude sign-in is on the daemon's volume.
+    let signed_in = in_daemon(cluster, &format!("test -s {SIGN_IN_FILE} && echo yes"));
+    assert_eq!(signed_in.trim(), "yes", "the sign-in is gone after {what}");
+
+    // SC-004: the task is running or interrupted, never forgotten.
+    assert!(
+        held(&api) + interrupted(&api) >= tasks,
+        "a task was forgotten after {what}\n{}",
+        api.diagnostics()
+    );
+
+    // SC-006: no token value in the orchestrator's state files (its token store holds the values).
+    let scan = SecretScan::new().secret("project token", TOKEN);
+    let found = in_orchestrator(
+        cluster,
+        &format!(
+            "grep -rIl -F -- '{TOKEN}' {ORCHESTRATOR_DATA} --exclude-dir=github-tokens 2>/dev/null; true"
+        ),
+    );
+    scan.assert_none(&[("the orchestrator's state files", &found)]);
+}
+
+#[test]
+fn a_deleted_pod_a_restarted_orchestrator_and_a_restarted_daemon_lose_nothing() {
+    let Some(cluster) = cluster_or_skip("restart::pod_recovery") else {
+        return;
+    };
+    if std::env::var("MICOLD_E2E_DAEMONS").as_deref() != Ok("1") {
+        eprintln!("restart::pod_recovery: skipped, it needs the release with real daemons (ci/tokens.yaml)");
+        return;
+    }
+    ready(&cluster);
+    let api = Api::open(&cluster);
+    let mut ws = api.connect();
+    api.wait_online(DAEMONS[0], Duration::from_secs(180));
+
+    // What the developer made. The tokens suite ran before on this stack: its tokens for the
+    // owner would make the project's token ambiguous (`github_token_ambiguous`).
+    forget_tokens_of(&api, &mut ws, "octo");
+    ok(
+        ws.ask(json!({"type":"add_github_token","name":"recovery","value":TOKEN,"owner":"octo"}))
+            .expect("add_github_token"),
+        "add_github_token",
+    );
+    let project = cloned_project(&api, &mut ws, DAEMONS[0], URL);
+    ok(
+        ws.ask(
+            json!({"type":"update_project","project":IDENTITY,"patch":{"default_prompt":PROMPT}}),
+        )
+        .expect("update_project"),
+        "update_project",
+    );
+    // A worktree beside the project's own checkout.
+    let made = ok(
+        ws.ask(
+            json!({"type":"create_worktree","daemon":DAEMONS[0],"project":project,
+        "branch":BRANCH,"from":"new"}),
+        )
+        .expect("create_worktree"),
+        "create_worktree",
+    );
+    let worktree = made["location"]
+        .as_str()
+        .expect("a worktree location")
+        .to_owned();
+    record_conversation(&cluster, &placed_path(&api));
+    in_daemon(
+        &cluster,
+        &format!("mkdir -p {CLAUDE_HOME} && echo '{{\"sentinel\":true}}' > {SIGN_IN_FILE}"),
+    );
+    // A task handed to the daemon: a Claude session at the project holds its location's token.
+    ok(
+        ws.ask(
+            json!({"type":"create_session","daemon":DAEMONS[0],"project":project,
+            "location":format!("{project}#"),"kind":{"provider":"claude_code"}}),
+        )
+        .expect("create_session"),
+        "create_session",
+    );
+    assert!(held(&api) >= 1, "the task is held before any deletion");
+    drop((ws, api));
+
+    // 1. The pod is deleted: the orchestrator and every sidecar are replaced.
+    cluster
+        .delete_orchestrator_pod()
+        .expect("delete the orchestrator pod");
+    assert_back(&cluster, &project, 1, "kubectl delete pod");
+
+    // 2. The orchestrator container alone restarts.
+    let pod = cluster.orchestrator_pod().expect("the orchestrator pod");
+    let _ = cluster.exec(&pod, "orchestrator", &["sh", "-c", "kill -TERM 1"]);
+    assert_back(
+        &cluster,
+        &project,
+        1,
+        "a restart of the orchestrator container",
+    );
+
+    // FR-014: a write made after the replacement started is kept by the next one: a task handed
+    // to the daemon now is still listed after the daemon restarts below.
+    let api = Api::open(&cluster);
+    let mut ws = api.connect();
+    ok(
+        ws.ask(
+            json!({"type":"create_session","daemon":DAEMONS[0],"project":project,
+            "location":worktree,"kind":{"provider":"claude_code"}}),
+        )
+        .expect("create_session in the worktree"),
+        "create_session in the worktree",
+    );
+    drop((ws, api));
+
+    // 3. A daemon container alone restarts: its task is interrupted, its conversation comes back.
+    let pod = cluster.orchestrator_pod().expect("the orchestrator pod");
+    let _ = cluster.exec(&pod, DAEMON, &["sh", "-c", "kill -TERM 1"]);
+    assert_back(&cluster, &project, 2, "a restart of the daemon container");
+    let api = Api::open(&cluster);
+    assert_continues(&api, &project, "a restart of the daemon container");
+
+    // 4. The daemon is killed in the middle of a turn: the session is listed again, structured in
+    // Auto, and its next prompt continues the conversation.
+    let session = recovered_id(&api);
+    let mut ws = api.connect();
+    ok(
+        ws.ask(
+            json!({"type":"send_prompt","daemon":DAEMONS[0],"session":session,
+        "text":"a turn the daemon does not finish"}),
+        )
+        .expect("send_prompt"),
+        "send_prompt",
+    );
+    drop((ws, api));
+    let pod = cluster.orchestrator_pod().expect("the orchestrator pod");
+    let _ = cluster.exec(&pod, DAEMON, &["sh", "-c", "kill -TERM 1"]);
+    assert_back(
+        &cluster,
+        &project,
+        2,
+        "a daemon killed in the middle of a turn",
+    );
+    let api = Api::open(&cluster);
+    assert_continues(&api, &project, "a daemon killed in the middle of a turn");
+}
