@@ -21,6 +21,7 @@ use micold_core::scoped_credential::SecretToken;
 
 use super::db::daemon_migrations::SqlMigrationStore;
 use super::db::env_notices::SqlEnvNoticeStore;
+use super::db::handovers::SqlHandoverStore;
 use super::db::projects::{RowChange, RowUpdate, SqlProjectStore};
 use super::db::setup::SqlSetupStore;
 use super::db::task_book::SqlTaskBookStore;
@@ -180,6 +181,8 @@ pub struct TokenService {
     pub(super) env_notices: SqlEnvNoticeStore,
     /// The task book and each daemon's last boot id (#2309, migration 0013), on the same store.
     pub(super) task_book: Arc<SqlTaskBookStore>,
+    /// The handover notes of running tasks (#2309, migration 0014), on the same store.
+    pub(super) handover_notes: Arc<SqlHandoverStore>,
     pub(super) files: ValueFiles,
     /// The upstream credentials of the MCP relay (#2175 M16), on the same store.
     pub upstreams: super::upstreams::UpstreamService,
@@ -204,6 +207,7 @@ impl TokenService {
             importing: std::sync::Mutex::new(()),
             env_notices: SqlEnvNoticeStore::new(Arc::clone(&db), tenant.clone()),
             task_book: Arc::new(SqlTaskBookStore::new(Arc::clone(&db), tenant.clone())),
+            handover_notes: Arc::new(SqlHandoverStore::new(Arc::clone(&db), tenant.clone())),
             files: ValueFiles::new(github_token_store::dir_in(data_dir)),
             upstreams: super::upstreams::UpstreamService::open(
                 Arc::clone(&db),

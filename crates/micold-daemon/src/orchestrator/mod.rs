@@ -990,7 +990,23 @@ async fn serve_all(
             db::task_book::SavedTaskBook::default()
         });
         shared.tasks().attach(store, saved);
+        // The handover notes of running tasks, likewise (FR-010).
+        let store = Arc::clone(&tokens.handover_notes);
+        let saved = tokio::task::spawn_blocking({
+            let store = Arc::clone(&store);
+            move || store.load()
+        })
+        .await
+        .map_err(io::Error::other)?
+        .unwrap_or_else(|error| {
+            tracing::warn!(%error, "the saved handover notes could not be read: starting with none");
+            Vec::new()
+        });
+        shared.handovers().attach(store, saved);
     }
+    // When this future ends (a stop), what the task book and the notes still have queued is
+    // written first, whoever else still holds `shared` (A-F3): dropped after the serving tasks.
+    let _flush_on_stop = tokens.as_ref().map(|_| FlushOnStop(Arc::clone(&shared)));
     // Served until this future ends.
     let _api = api.map(|api| {
         let has_tokens = tokens.is_some();
@@ -1049,6 +1065,16 @@ async fn serve_all(
                 tracing::warn!(error = %e, "orchestrator connection ended with an error");
             }
         });
+    }
+}
+
+/// Writes the task book and the handover notes still queued when dropped.
+struct FlushOnStop(Arc<Shared>);
+
+impl Drop for FlushOnStop {
+    fn drop(&mut self) {
+        self.0.tasks().flush();
+        self.0.handovers().flush();
     }
 }
 

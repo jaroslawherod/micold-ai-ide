@@ -99,14 +99,16 @@ async fn a_running_task_is_interrupted_by_a_restart_and_restarted_with_a_fresh_t
     assert_eq!(listed[0]["project"], one);
     let task = listed[0]["task"].as_str().expect("task").to_owned();
 
-    // The interrupted task gets no `TokenUpdate`: the daemon holds nothing for it.
+    // The interrupted task keeps its note (#2309, FR-010), so the daemon is told of the change
+    // (a real restarted daemon ignores it: it holds nothing for the task). This stand's daemon
+    // process kept its state, so it takes the update.
     let replaced = ws
         .ask(json!({"id":7,"type":"replace_github_token","token":org,
             "value":REPLACED_ORG_TOKEN,"owner":"max-speed"}))
         .await;
     assert_eq!(replaced["type"], "github_token_list", "{replaced}");
     tokio::time::sleep(Duration::from_millis(300)).await;
-    assert_eq!(served(&d, &one).as_deref(), Some(ORG_TOKEN));
+    assert_eq!(served(&d, &one).as_deref(), Some(REPLACED_ORG_TOKEN));
 
     let restarted = ws
         .ask(json!({"id":8,"type":"restart_task","daemon":"d1","task":task}))

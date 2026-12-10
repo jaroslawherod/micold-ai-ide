@@ -77,18 +77,18 @@ milestone extends the `pod_recovery` e2e with the assertions that would have cau
 
 **Independent test**: quickstart §A (`handover`), §B step 4.
 
-- [ ] T029 [P] [US4] Test in `crates/micold-daemon/tests/orchestrator/store_migrations.rs` with fixtures `tests/fixtures/orchestrator/{sqlite,postgres}/v0014.sql`: migration `0014` applies on top of `v0013`, both backends
-- [ ] T030 [US4] Add `crates/micold-daemon/migrations/{sqlite,postgres}/0014_handover_notes.sql` (`handover_notes` per data-model.md), so T029 passes
-- [ ] T031 [US4] Tests in new `crates/micold-daemon/src/orchestrator/db/handovers.rs` and `orchestrator/handovers.rs` (`#[cfg(test)]`): a note survives reopen; it is removed at task end and by `forget_daemon`; a daemon restart (`observe_restart` interrupting the row) keeps the note and its upstreams entry so `holders` still names the task; the table holds ids and names only (FR-010, FR-012)
-- [ ] T032 [US4] Test in `crates/micold-daemon/tests/orchestrator/restart.rs`: a running task holds token T, the orchestrator alone restarts, T is then replaced; the new token reaches the daemon; an ended task's note is not restored (US4 AS1, AS2)
-- [ ] T033 [US4] Add `SqlHandoverStore` in new `crates/micold-daemon/src/orchestrator/db/handovers.rs`, write-through and load in `orchestrator/handovers.rs`, delete in `forget_task` and where `SqlSetupStore::forget_daemon` is called, and remove the `forget_task` loop at `orchestrator/link.rs:502-504`, so T031 passes (research D6)
+- [x] T029 [P] [US4] Test in `crates/micold-daemon/tests/orchestrator/store_migrations.rs` with fixtures `tests/fixtures/orchestrator/{sqlite,postgres}/v0014.sql`: migration `0014` applies on top of `v0013`, both backends
+- [x] T030 [US4] Add `crates/micold-daemon/migrations/{sqlite,postgres}/0014_handover_notes.sql` (`handover_notes` per data-model.md), so T029 passes
+- [x] T031 [US4] Tests in new `crates/micold-daemon/src/orchestrator/db/handovers.rs` and `orchestrator/handovers.rs` (`#[cfg(test)]`): a note survives reopen; it is removed at task end and by `forget_daemon`; a daemon restart (`observe_restart` interrupting the row) keeps the note and its upstreams entry so `holders` still names the task; the table holds ids and names only (FR-010, FR-012)
+- [x] T032 [US4] Test in `crates/micold-daemon/tests/orchestrator/task_book_persist.rs`: a running task holds token T, the orchestrator alone restarts, T is then replaced; the new token reaches the daemon; an ended task's note is not restored (US4 AS1, AS2)
+- [x] T033 [US4] Add `SqlHandoverStore` in new `crates/micold-daemon/src/orchestrator/db/handovers.rs`, write-through and load in `orchestrator/handovers.rs`, delete in `forget_task` and where `SqlSetupStore::forget_daemon` is called, and remove the `forget_task` loop at `orchestrator/link.rs:502-504`, so T031 passes (research D6)
 
 ## Phase 8: Slice 2 proof and docs (M2 and M3)
 
 - [x] T034 [US5] Extend `crates/micold-e2e/tests/restart/pod_recovery.rs` (M2): sessions with a non-default model, effort and mode and one never prompted are back with the same id and settings after the three restarts; a late write of the terminating daemon loses no session record made after the replacement's start; the secret scan covers `sessions/` (FR-013, SC-002, SC-003, SC-006, US5 AS4, AS6)
 - [x] T035 [P] [US3] Docs in `docs/user-guide/orchestrator-storage.md` and `docs/user-guide/kubernetes-daemons.md` (M2): session records and `daemon.lock`; note the 2126 FR-023 amendment (a daemon outside local mode writes session record files) in `docs/user-guide/` and the `specs/2126-orchestrator-github-tokens` spec (Complexity Tracking, Constitution VII)
-- [ ] T036 [US4] Extend `crates/micold-e2e/tests/restart/pod_recovery.rs` (M3): a token replaced after an orchestrator-only restart reaches the running task; the secret scan covers the `handover_notes` table and a late write of the terminating orchestrator loses no note made after the replacement's start (FR-013, FR-010, FR-015, SC-006, US5 AS5, AS6)
-- [ ] T037 [P] [US4] Docs in `docs/user-guide/orchestrator-storage.md` (M3): handover notes persist, removed at task end and with the daemon, inventory row updated (FR-010, Constitution VII)
+- [x] T036 [US4] Extend `crates/micold-e2e/tests/restart/pod_recovery.rs` (M3): a token replaced after an orchestrator-only restart reaches the running task; the secret scan covers the `handover_notes` table and a late write of the terminating orchestrator loses no note made after the replacement's start (FR-013, FR-010, FR-015, SC-006, US5 AS5, AS6)
+- [x] T037 [P] [US4] Docs in `docs/user-guide/orchestrator-storage.md` (M3): handover notes persist, removed at task end and with the daemon, inventory row updated (FR-010, Constitution VII)
 
 **Checkpoint (M2)**: session-record cargo tests green, `pod_recovery` settings and never-prompted assertions pass in CI. **Checkpoint (M3)**: notes tests green, `pod_recovery` token assertion passes.
 

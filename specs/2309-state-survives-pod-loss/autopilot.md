@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2309
 - **Worktree branch**: claude/project-thread-nt4ivh
 - **Started**: 2026-12-09
-- **Phase**: verify (M2)
-- **Next step**: reviews A and B of M2 (no Agent tool in the unit; orchestrator dispatches), then CI on the M2 PR, squash-merge on green
+- **Phase**: verify (M3)
+- **Next step**: CI on the M3 PR (red-ci attempt 3: pod_recovery used the tokens suite's octo/repo identity after the switch to octo/recovery, so the conversation was recorded under the wrong project path; it now has its own IDENTITY); read the next failure if red
 
 ## Pull requests
 
@@ -19,15 +19,16 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|
 | #2319 | Design | merged | ac897a81d8c7629b78627f97da0534bad60358a0 |
 | #2330 | M1 | merged | 4429bf8490f24343a00b58a8bcf94093f422fc00 |
-| #2336 | M2 | draft | - |
+| #2336 | M2 | merged | e10030e4c |
+| #2337 | M3 | draft | - |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
 | M1 | T001-T020 | full | The reported bug: structured Auto discovery and Restart, task book and boot ids in the SQL store, orchestrator data lock, pod_recovery e2e, chart check, docs | #2330 | merged (4429bf849) |
-| M2 | T021-T028, T034-T035 | full | Daemon session records, restore before discovery, daemon lock, e2e for settings and never-prompted sessions | to open | implemented, gate running, reviews A/B pending |
-| M3 | T029-T033, T036-T037 | full | Handover notes in the store (migration 0014), e2e for a replaced token | - | pending |
+| M2 | T021-T028, T034-T035 | full | Daemon session records, restore before discovery, daemon lock, e2e for settings and never-prompted sessions | #2336 | merged (e10030e4c) |
+| M3 | T029-T033, T036-T037 | full | Handover notes in the store (migration 0014), e2e for a replaced token | #2337 | implemented, gate green, reviews A/B pending |
 
 ## Decisions
 
@@ -66,6 +67,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review B M2 2309 | 1 | M2 | 9ffc60c63 | - | CHANGES (F1 F2 F3 MAJOR, F4 F5 MINOR; fixed in the next commit: restore tests for AS1/AS3/AS4, mid-turn, gone conversation, late-write fence test, Principle II, atomic-reader test, token field allowlist, pod_recovery late session and sessions/ assert; model in e2e declined, see below) |
 | Review A M2 2309 | 4 | M2 fix 4ffec80ff | 4ffec80ff | CHANGES (F1 MAJOR: the early-claimed endpoint accepts nothing, so a dial hung in the handshake through the lock wait and restore; F2 F3 F4 MINOR; fixed in the next commit: client handshake bounded by a 10 s timeout read as not-yet-up so connect_or_spawn keeps polling, test `a_handshake_with_a_listener_that_never_answers_times_out`; claim comment moved, pid written at claim time, second_daemon_exits asserts daemon.lock and a success exit) |
 | Review A M2 2309 | 5 | M2 fix f25404d52 | f25404d52 | - | CHANGES (F1 MAJOR: the 10 s handshake bound also capped the SSH provision handshake; F2 MINOR: no connect_at timeout test; fixed in the next commit: handshake_with is unbounded again, only connect_at bounds it via connect_at_within, test dialling a silent listener asserts Ok(None)) |
+| Review A M3 2309 | 1 | M3 | 17250192d | - | CHANGES (F1 MAJOR: the e2e made a new session after the token was replaced, so a fresh order carried it; F2 MINOR: interrupted-never-restarted note; F3 MINOR: flush on stop; fixed in the next commit: the e2e fetches through a terminal made before the restart, in-process test `a_token_replaced_after_an_orchestrator_restart_reaches_the_running_task` and the new `a_note_made_after_a_restart_survives_the_next_one` run red with `handovers().attach` disabled (timeout) and green with it; F2: every path that removes a book row (end, forget_vacant, restart, forget_daemon) already drops its note and the API has no dismissal of an interrupted row, so no code change, pinned by `an_ended_task_is_not_restored_from_its_note`; F3: `FlushOnStop` guard flushes task book and notes) |
+| Review B M3 2309 | 1 | M3 | 17250192d | - | CHANGES (F1 MAJOR: late-write step added to pod_recovery (note made after the first restart survives the second) and in process; F2 MAJOR same as A-F1; F3 MINOR: scan uses `grep -rla`, binary SQLite included; F4 MINOR: T032 AS2 covered by `an_ended_task_is_not_restored_from_its_note` in task_book_persist.rs; T032's AS1 test is `a_token_replaced_after_an_orchestrator_restart_reaches_the_running_task` there, both in M3 not M1) |
 
 ## Declined review findings
 

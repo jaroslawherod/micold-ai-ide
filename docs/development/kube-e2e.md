@@ -259,7 +259,7 @@ and `kx mise --version` prove them in daemon-0. arm64 is checked at release only
 data dir `/var/lib/micold-daemons/daemon-<i>`, each with its own `/tmp`) in the real daemon image. The suite never starts a fake `claude`:
 sessions are terminals, started through `create_session`, so only GitHub is faked. The fake takes
 `--seed owner/repo` (public) and `--seed-private owner/repo` (git answers only a `fake-good*` token;
-`deploy/e2e/fake-github.yaml` seeds `acme/lib`, `globex/app`, `initech/core`), and the suite reads
+`deploy/e2e/fake-github.yaml` seeds `acme/lib`, `globex/app`, `initech/core`, `octo/recovery`; `octo/repo` is public, git serves it without asking the credential helper, so a test that counts tokens needs a private one), and the suite reads
 which token each git request carried from `GET /__requests` (`micold_e2e::fake_github::git_token`).
 
 - `tests/tokens/flow.rs` (A, M3): tokens, mapping, reads through the orchestrator, on `local-0`.

@@ -17,11 +17,20 @@
 //! sets a model, so the model of a record is tested on the daemon
 //! (`session_records_restore.rs`).
 //!
+//! M3 replaces the token after the orchestrator alone restarted: a terminal made before the
+//! restart (never a new session, which would be handed the current token anyway) runs `git fetch`
+//! and the fake GitHub must see the replacement, which only reaches the task when the
+//! orchestrator remembers its hand-over note across the restart (US4, FR-010). A note made after
+//! that restart survives the next one (FR-013, FR-015). The secret scan covers both values and the database, so also the
+//! `handover_notes` table.
+//!
 //! The suite's first run (the `ci/e2e.yaml` release) has no real daemon: the test skips there and
 //! `scripts/e2e-kind.sh` runs it again on the tokens release (`MICOLD_E2E_DAEMONS=1`). Before the
 //! change, the conversation came back as a terminal session and the task was forgotten.
 
 use std::time::{Duration, Instant};
+
+use base64::Engine as _;
 
 use micold_e2e::cluster::Cluster;
 use micold_e2e::env::cluster_or_skip;
@@ -33,11 +42,17 @@ use serde_json::{json, Value};
 #[path = "../tokens/support.rs"]
 mod support;
 
-use support::{cloned_project, forget_tokens_of, ok, ready, Api, DAEMONS, IDENTITY};
+use support::{cloned_project, forget_tokens_of, ok, ready, token_id, Api, DAEMONS};
 
 const DAEMON: &str = "daemon-0";
-const URL: &str = "https://github.com/octo/repo";
+// Private on the fake: git asks the credential helper for a token only when the fake answers 401,
+// and the fake counts only requests that carry one (a public repository is served anonymously).
+const URL: &str = "https://github.com/octo/recovery";
+// The project's identity in the registry (the tokens suite owns `octo/repo`'s).
+const IDENTITY: &str = "remote:github.com/octo/recovery";
 const TOKEN: &str = "fake-good-octo-pod-recovery-0123456789";
+const REPLACED_TOKEN: &str = "fake-good-octo-pod-recovery-replaced-9876543210";
+const REPLACED_AGAIN: &str = "fake-good-octo-pod-recovery-again-5555555555";
 const PROMPT: &str = "pod recovery default prompt";
 const FOLLOW_UP: &str = "pod recovery follow-up prompt";
 const BRANCH: &str = "pod-recovery-worktree";
@@ -228,7 +243,16 @@ fn interrupted(api: &Api) -> usize {
 type Custom<'a> = (&'a str, &'a str, &'a str);
 
 /// `customs`: the never-prompted sessions made with their own settings (M2), once they exist.
-fn assert_back(cluster: &Cluster, project: &str, tasks: usize, customs: &[Custom<'_>], what: &str) {
+///
+/// `terminals`: the terminal sessions the test holds on purpose (US4); any other is a failure.
+fn assert_back(
+    cluster: &Cluster,
+    project: &str,
+    tasks: usize,
+    customs: &[Custom<'_>],
+    terminals: &[&str],
+    what: &str,
+) {
     ready(cluster);
     let api = Api::open(cluster);
     api.wait_online(DAEMONS[0], Duration::from_secs(180));
@@ -284,7 +308,8 @@ fn assert_back(cluster: &Cluster, project: &str, tasks: usize, customs: &[Custom
         "no session of {project} after {what}: {all:?}"
     );
     assert!(
-        mine.iter().all(|s| s["kind"] != "terminal"),
+        mine.iter().all(|s| s["kind"] != "terminal"
+            || s["id"].as_str().is_some_and(|id| terminals.contains(&id))),
         "a terminal session after {what}: {mine:?}"
     );
     // US1 AS1: its earlier messages are shown.
@@ -337,11 +362,14 @@ fn assert_back(cluster: &Cluster, project: &str, tasks: usize, customs: &[Custom
     );
 
     // SC-006: no token value in the orchestrator's state files (its token store holds the values).
-    let scan = SecretScan::new().secret("project token", TOKEN);
+    let scan = SecretScan::new()
+        .secret("project token", TOKEN)
+        .secret("replaced token", REPLACED_TOKEN)
+        .secret("second replaced token", REPLACED_AGAIN);
     let found = in_orchestrator(
         cluster,
         &format!(
-            "grep -rIl -F -- '{TOKEN}' {ORCHESTRATOR_DATA} --exclude-dir=github-tokens 2>/dev/null; true"
+            "grep -rla -F -e '{TOKEN}' -e '{REPLACED_TOKEN}' -e '{REPLACED_AGAIN}' {ORCHESTRATOR_DATA} --exclude-dir=github-tokens 2>/dev/null; true"
         ),
     );
     // SC-006: nor in the daemon's volume, its session records included. The scan is only worth
@@ -360,13 +388,128 @@ fn assert_back(cluster: &Cluster, project: &str, tasks: usize, customs: &[Custom
     let in_daemon_volume = in_daemon(
         cluster,
         &format!(
-            "grep -rIl -F -- '{TOKEN}' /var/lib/micold-daemon* $HOME/.local/share/micold* 2>/dev/null; true"
+            "grep -rla -F -e '{TOKEN}' -e '{REPLACED_TOKEN}' -e '{REPLACED_AGAIN}' /var/lib/micold-daemon* $HOME/.local/share/micold* 2>/dev/null; true"
         ),
     );
     scan.assert_none(&[
         ("the orchestrator's state files", &found),
         ("the daemon's volume", &in_daemon_volume),
     ]);
+}
+
+/// A terminal session at `location`, made now: it holds the location's task with the token the
+/// project has now. Opened once so its shell runs.
+fn hold_terminal(cluster: &Cluster, project: &str, location: &str) -> String {
+    let api = Api::open(cluster);
+    let mut ws = api.connect();
+    let created = ok(
+        ws.ask(
+            json!({"type":"create_session","daemon":DAEMONS[0],"project":project,
+            "location":location,"kind":"terminal"}),
+        )
+        .expect("create_session"),
+        "create_session",
+    );
+    let terminal = created["session"]
+        .as_str()
+        .expect("a session id")
+        .to_owned();
+    ok(
+        ws.ask(json!({"type":"open_terminal","daemon":DAEMONS[0],"session":terminal}))
+            .expect("open_terminal"),
+        "open_terminal",
+    );
+    terminal
+}
+
+/// Replaces the project's token by `value`.
+fn replace_token(cluster: &Cluster, value: &str) {
+    let api = Api::open(cluster);
+    let mut ws = api.connect();
+    let list = ws
+        .ask(json!({"type":"list_github_tokens"}))
+        .expect("list_github_tokens");
+    ok(
+        ws.ask(
+            json!({"type":"replace_github_token","token":token_id(&list, "recovery"),
+            "value":value,"owner":"octo"}),
+        )
+        .expect("replace_github_token"),
+        "replace_github_token",
+    );
+}
+
+/// US4 AS1 (FR-010, FR-013, FR-015): `terminal` was made before the orchestrator last restarted
+/// and the token was replaced after, by `replace_token`. It is NOT a new session: a session made
+/// now would be handed the current token with a fresh order and prove nothing. The terminal asks
+/// its task for a token when it fetches, so the fake GitHub sees `value` only if the orchestrator
+/// remembered, from its note on the volume, that the task holds the token and told the daemon of
+/// the replacement. Without the note the daemon's task still holds the old value and the fetch
+/// presents it.
+fn assert_fetch_sees(cluster: &Cluster, terminal: &str, serial: u64, value: &str, what: &str) {
+    ready(cluster);
+    let api = Api::open(cluster);
+    api.wait_online(DAEMONS[0], Duration::from_secs(180));
+    let mut ws = api.connect();
+    ok(
+        ws.ask(json!({"type":"open_terminal","daemon":DAEMONS[0],"session":terminal}))
+            .expect("open_terminal"),
+        "open_terminal",
+    );
+    let before = api.git_tokens("octo/recovery").len();
+    // The shell's own words go to a file in the daemon, so a fetch that never reached the fake says
+    // why: whether the line ran at all (the file exists once it starts), and what git and its
+    // credential helper said (no token value is ever printed by either).
+    let out = format!("/tmp/pod-recovery-fetch-{}-{serial}", &terminal[..8]);
+    let line = format!(
+        "{{ echo started; git remote -v; git config --show-origin --get-regexp '^(url\\.|credential\\.)'; git fetch origin; echo exit=$?; }} > {out} 2>&1\n"
+    );
+    ws.tell(json!({
+        "type":"terminal_input","session":terminal,"serial":serial,
+        "data":base64::engine::general_purpose::STANDARD.encode(line),
+    }))
+    .expect("terminal_input");
+    api.until_explained(
+        &format!("the terminal's git fetch to reach the fake ({what})"),
+        Duration::from_secs(60),
+        || fetch_diagnostics(cluster, &out),
+        || (api.git_tokens("octo/recovery").len() > before).then_some(()),
+    );
+    let seen = api.git_tokens("octo/recovery");
+    assert!(
+        seen[before..].iter().all(|t| t == value),
+        "the task still held the old token after {what}: {:?}\n{}",
+        &seen[before..],
+        api.diagnostics()
+    );
+}
+
+/// What explains a fetch that did not reach the fake: the shell's output file (absent when the
+/// input never ran), and the task sockets the daemon holds (a shell made before the orchestrator
+/// restarted must still find its own).
+fn fetch_diagnostics(cluster: &Cluster, out: &str) -> String {
+    let said = in_daemon(
+        cluster,
+        &format!("if [ -e {out} ]; then cat {out}; else echo 'NO OUTPUT FILE: the terminal never ran the line'; fi"),
+    );
+    let sockets = in_daemon(
+        cluster,
+        "ls -ld /tmp/micold-tasks-*/* /run/user/*/micold-tasks-*/* 2>&1 | head -20",
+    );
+    format!(
+        "--- the terminal's fetch said ---\n{said}\n--- task sockets in the daemon ---\n{sockets}"
+    )
+}
+
+/// Ends `terminal`.
+fn end_terminal(cluster: &Cluster, terminal: &str) {
+    let api = Api::open(cluster);
+    ok(
+        api.connect()
+            .ask(json!({"type":"end_session","daemon":DAEMONS[0],"session":terminal}))
+            .expect("end_session"),
+        "end_session",
+    );
 }
 
 /// A session at `location` that is never prompted, with a permission mode and an effort of its own.
@@ -471,8 +614,13 @@ fn a_deleted_pod_a_restarted_orchestrator_and_a_restarted_daemon_lose_nothing() 
         &project,
         1,
         &[(&custom, "plan", "high")],
+        &[],
         "kubectl delete pod",
     );
+    // US4: a terminal at the project's location holds its task, made now that the pod is replaced
+    // and before the orchestrator container restarts: only a note can then tell the daemon of a
+    // token replaced after the restart.
+    let holder = hold_terminal(&cluster, &project, &format!("{project}#"));
 
     // 2. The orchestrator container alone restarts.
     let pod = cluster.orchestrator_pod().expect("the orchestrator pod");
@@ -480,10 +628,52 @@ fn a_deleted_pod_a_restarted_orchestrator_and_a_restarted_daemon_lose_nothing() 
     assert_back(
         &cluster,
         &project,
-        1,
+        2,
         &[(&custom, "plan", "high")],
+        &[&holder],
         "a restart of the orchestrator container",
     );
+    // US4 AS1: a token replaced now reaches the task the terminal holds, through the note on the
+    // volume; the terminal is the one made before the restart, no new session.
+    replace_token(&cluster, REPLACED_TOKEN);
+    assert_fetch_sees(
+        &cluster,
+        &holder,
+        1,
+        REPLACED_TOKEN,
+        "the orchestrator container restarted",
+    );
+
+    // FR-013, FR-015: a note made after that restart survives the next one. A terminal at the
+    // worktree holds a task whose note is written now; the orchestrator stops again.
+    let late_holder = hold_terminal(&cluster, &project, &worktree);
+    let pod = cluster.orchestrator_pod().expect("the orchestrator pod");
+    let _ = cluster.exec(&pod, "orchestrator", &["sh", "-c", "kill -TERM 1"]);
+    assert_back(
+        &cluster,
+        &project,
+        3,
+        &[(&custom, "plan", "high")],
+        &[&holder, &late_holder],
+        "a second restart of the orchestrator container",
+    );
+    replace_token(&cluster, REPLACED_AGAIN);
+    assert_fetch_sees(
+        &cluster,
+        &late_holder,
+        1,
+        REPLACED_AGAIN,
+        "a second restart (the note made after the first)",
+    );
+    assert_fetch_sees(
+        &cluster,
+        &holder,
+        2,
+        REPLACED_AGAIN,
+        "a second restart (the note made before the first)",
+    );
+    end_terminal(&cluster, &late_holder);
+    end_terminal(&cluster, &holder);
 
     // 3. A daemon container alone restarts: its task is interrupted, its conversation comes back.
     let pod = cluster.orchestrator_pod().expect("the orchestrator pod");
@@ -493,6 +683,7 @@ fn a_deleted_pod_a_restarted_orchestrator_and_a_restarted_daemon_lose_nothing() 
         &project,
         2,
         &[(&custom, "plan", "high")],
+        &[],
         "a restart of the daemon container",
     );
     let api = Api::open(&cluster);
@@ -536,6 +727,7 @@ fn a_deleted_pod_a_restarted_orchestrator_and_a_restarted_daemon_lose_nothing() 
         &project,
         2,
         &[(&custom, "plan", "high"), (&late, "plan", "low")],
+        &[],
         "a daemon killed in the middle of a turn",
     );
     let api = Api::open(&cluster);
