@@ -908,5 +908,17 @@
   "composer.sendOptions": "Opcje wysyłania",
   "composer.commands": "Polecenia ukośnikowe",
   "composer.menuMode": "Tryb uprawnień",
-  "composer.menuEffort": "Wysiłek"
+  "composer.menuEffort": "Wysiłek",
+  "confirmation.title": "Agent prosi o potwierdzenie",
+  "confirmation.tool": "Narzędzie: {tool}",
+  "confirmation.deleteWorktree": "{requester} chce usunąć worktree „{target}”.",
+  "confirmation.deleteSession": "{requester} chce usunąć sesję „{target}”.",
+  "confirmation.stopSession": "{requester} chce zatrzymać sesję „{target}”.",
+  "confirmation.interruptSession": "{requester} chce przerwać sesję „{target}”.",
+  "confirmation.sendInput": "{requester} chce wpisać tekst w sesji „{target}”.",
+  "confirmation.loss": "Niezapisane pliki: {files}. Niewypchnięte commity: {commits}.",
+  "confirmation.self": "To kończy sesję, która o to poprosiła.",
+  "confirmation.allow": "Potwierdź",
+  "confirmation.deny": "Odrzuć",
+  "confirmation.failed": "Odpowiedź nie została dostarczona. Prośba mogła wygasnąć."
 }

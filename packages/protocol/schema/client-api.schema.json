@@ -1142,6 +1142,36 @@
           "type": "object"
         },
         {
+          "description": "Answer an agent's pending confirmation (`confirmations`, #2284): `allow` performs the\noperation, else it is refused. Answered `ok`; a prompt no longer pending is ignored by the\ndaemon, as it is the first answer that decides.",
+          "properties": {
+            "allow": {
+              "description": "Perform the operation (`true`) or refuse it.",
+              "type": "boolean"
+            },
+            "daemon": {
+              "description": "The daemon's id.",
+              "type": "string"
+            },
+            "prompt": {
+              "description": "The prompt's id, from `confirmations`.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "answer_confirmation",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon",
+            "prompt",
+            "allow"
+          ],
+          "type": "object"
+        },
+        {
           "description": "Switch a structured session's permission mode; answered `ok`, or `refused` with the CLI's\nor the daemon's reason (#2206, FR-003). `auto` for a daemon without `permission-auto/1` is\nrefused `daemon_needs_upgrade`.",
           "properties": {
             "daemon": {
@@ -2856,6 +2886,36 @@
         }
       ]
     },
+    "ConfirmationOperation": {
+      "description": "The destructive operation an agent asked the user to confirm (#2284).",
+      "oneOf": [
+        {
+          "const": "delete_worktree",
+          "description": "`delete_worktree`.",
+          "type": "string"
+        },
+        {
+          "const": "delete_session",
+          "description": "`delete_session`.",
+          "type": "string"
+        },
+        {
+          "const": "stop_session",
+          "description": "`stop_session`.",
+          "type": "string"
+        },
+        {
+          "const": "interrupt_session",
+          "description": "`interrupt_session`.",
+          "type": "string"
+        },
+        {
+          "const": "send_input",
+          "description": "`send_session_input`.",
+          "type": "string"
+        }
+      ]
+    },
     "ContentEntry": {
       "description": "One entry of a structured session's content. No terminal bytes (FR-006).",
       "properties": {
@@ -4120,6 +4180,75 @@
           "type": "object"
         }
       ]
+    },
+    "PendingConfirmation": {
+      "description": "An agent's request waiting for the user's answer (#2284).",
+      "properties": {
+        "daemon": {
+          "description": "The daemon the agent runs on.",
+          "type": "string"
+        },
+        "expires_in_ms": {
+          "description": "Milliseconds left of the daemon's wait when this list was sent.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "id": {
+          "description": "The prompt's id, echoed by `answer_confirmation`.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "operation": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/ConfirmationOperation"
+            }
+          ],
+          "description": "What the agent asks to do."
+        },
+        "requester": {
+          "description": "The asking session's label.",
+          "type": "string"
+        },
+        "self_targeted": {
+          "description": "The requester is among the sessions the operation ends.",
+          "type": "boolean"
+        },
+        "target": {
+          "description": "The worktree's display name, or the session's label.",
+          "type": "string"
+        },
+        "unpushed_commits": {
+          "description": "For a worktree delete: commits on no remote-tracking branch that would be lost.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "unsaved_files": {
+          "description": "For a worktree delete: changed and untracked files that would be lost.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "daemon",
+        "id",
+        "operation",
+        "target",
+        "requester",
+        "expires_in_ms",
+        "self_targeted"
+      ],
+      "type": "object"
     },
     "PermissionChoice": {
       "description": "The user's answer to a [`PermissionPrompt`].",
@@ -6871,6 +7000,27 @@
           "required": [
             "type",
             "location"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Every agent confirmation waiting for the user across all daemons, unsolicited and whole:\nsent when the set changes and once when the socket is ready (#2284). Each is answered with\n`answer_confirmation`; one that leaves the list was answered, expired or withdrawn.",
+          "properties": {
+            "items": {
+              "description": "The pending confirmations, oldest first per daemon.",
+              "items": {
+                "$ref": "#/definitions/PendingConfirmation"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "confirmations",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "items"
           ],
           "type": "object"
         },

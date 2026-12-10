@@ -908,5 +908,17 @@
   "composer.sendOptions": "Send options",
   "composer.commands": "Slash commands",
   "composer.menuMode": "Permission mode",
-  "composer.menuEffort": "Effort"
+  "composer.menuEffort": "Effort",
+  "confirmation.title": "An agent asks for your confirmation",
+  "confirmation.tool": "Tool: {tool}",
+  "confirmation.deleteWorktree": "{requester} wants to delete the worktree “{target}”.",
+  "confirmation.deleteSession": "{requester} wants to delete the session “{target}”.",
+  "confirmation.stopSession": "{requester} wants to stop the session “{target}”.",
+  "confirmation.interruptSession": "{requester} wants to interrupt the session “{target}”.",
+  "confirmation.sendInput": "{requester} wants to type into the session “{target}”.",
+  "confirmation.loss": "Unsaved files: {files}. Unpushed commits: {commits}.",
+  "confirmation.self": "This ends the session that asked.",
+  "confirmation.allow": "Confirm",
+  "confirmation.deny": "Deny",
+  "confirmation.failed": "The answer was not delivered. The request may have expired."
 }

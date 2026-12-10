@@ -13,11 +13,11 @@ use micold_core::client_api::messages::{
     AgentRow, Branch, BranchSource, ChangeBase, ChangeBaseUnknown, ChangedFile, ChangedFileStatus,
     ChecksState, ClientPermissionMode, ContentEntry, Daemon, DaemonDetail, DaemonStatus, DiffLine,
     DiffLineKind, ErrorCode, FileDiff, GithubIssue, Hunk, InterruptedTask, IssueStatus, JiraTicket,
-    Location, LocationReview, LocationStatus, NewSessionKind, PlanUsage, PlanWindow, PrHead,
-    Project, PullRequest, PullRequestState, ReviewComment, ReviewDecision, ReviewEdit, ReviewMark,
-    ServerBody, ServerMessage, Session, SessionKind, SessionState, Settings, SettingsChange,
-    Snapshot, StartupRun, StartupRunOutcome, StartupRunReason, StartupRunReasonKind, StartupState,
-    TerminalPosition,
+    Location, LocationReview, LocationStatus, NewSessionKind, PendingConfirmation, PlanUsage,
+    PlanWindow, PrHead, Project, PullRequest, PullRequestState, ReviewComment, ReviewDecision,
+    ReviewEdit, ReviewMark, ServerBody, ServerMessage, Session, SessionKind, SessionState,
+    Settings, SettingsChange, Snapshot, StartupRun, StartupRunOutcome, StartupRunReason,
+    StartupRunReasonKind, StartupState, TerminalPosition,
 };
 use micold_core::client_api::permission::PermissionChoice;
 use micold_core::issue_types::LabelTypeEntry;
@@ -171,6 +171,21 @@ pub trait LinkDirectory: Send + Sync {
     fn start_watching(&self) {}
     /// Nobody subscribes to the feed any more: end the watches `list` started (BUG-2213).
     fn stop_watching(&self) {}
+    /// The agent confirmations the daemons wait on the user for (#2284); empty where nothing
+    /// watches them.
+    fn confirmations(&self) -> Vec<PendingConfirmation> {
+        Vec::new()
+    }
+    /// Answer `daemon`'s confirmation `prompt` (#2284): `allow` performs the operation.
+    fn answer_confirmation<'a>(
+        &'a self,
+        daemon: &'a str,
+        prompt: u64,
+        allow: bool,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        let _ = (daemon, prompt, allow);
+        async { Err(unsupported()) }.boxed()
+    }
     /// The AI CLIs `daemon` can start, as provider ids (#2061).
     fn list_providers<'a>(
         &'a self,
@@ -3823,6 +3838,36 @@ impl LinkDirectory for InProcess {
         self.end(daemon, session).boxed()
     }
 
+    fn confirmations(&self) -> Vec<PendingConfirmation> {
+        self.watches.confirmations()
+    }
+
+    fn answer_confirmation<'a>(
+        &'a self,
+        daemon: &'a str,
+        prompt: u64,
+        allow: bool,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        async move {
+            let (mut conversation, _) = self.welcome(daemon).await?;
+            // The daemon decides on the first answer and ignores one for a prompt that is gone.
+            conversation
+                .send(&ClientMsg::ConfirmationAnswer { id: prompt, allow })
+                .map_err(missing)?;
+            // Leaving drops the link: wait until the daemon has read the answer.
+            let _ = conversation.send(&ClientMsg::Ping { nonce: 1 });
+            let _ = within(
+                LIST_DEADLINE,
+                answer(&mut conversation, |m| {
+                    matches!(m, DaemonMsg::Pong { .. }).then_some(())
+                }),
+            )
+            .await;
+            Ok(())
+        }
+        .boxed()
+    }
+
     fn rename_session<'a>(
         &'a self,
         daemon: &'a str,
@@ -4914,6 +4959,8 @@ mod tests {
         );
         assert_unsupported(d.project_setup("d", "p", None).await);
         assert_unsupported(d.drive_setup("d", "p", "p#", false).await);
+        assert!(d.confirmations().is_empty());
+        assert_unsupported(d.answer_confirmation("d", 1, true).await);
     }
 
     /// A directory over no daemon and no store, for the setup lock tests.
