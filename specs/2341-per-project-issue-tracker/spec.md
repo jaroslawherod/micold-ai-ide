@@ -44,6 +44,13 @@ project alone, and removes the daemon-level switches and token entry it replaces
   docs/user-guide/daemon-configuration.md#a-stateless-daemon-and-what-a-restart-does (local mode
   keeps its files); spec.md#assumptions (the web client, which reaches daemons only through the
   orchestrator, is the only settings UI updated))_
+- Q: Must a project be able to use GitHub issues and Jira at the same time, as a daemon with both
+  switches on allows today? → A: No. Exactly one tracker per project: *GitHub issues*, *Jira* or
+  *None*. A project that had both migrates to *Jira*, and its card shows a one-time notice that
+  GitHub issues were turned off. _(decided by user)_
+- Q: Does a worktree made from an issue of a tracker its project no longer uses keep a live issue
+  status? → A: No. It keeps its issue link and the last status read; that tracker is not read again
+  for the project. _(agent-resolved: spec.md#functional-requirements FR-010, US1 scenario 1)_
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -117,8 +124,7 @@ connection, and that *From a Jira ticket* lists the same tickets as before.
    **When** A migrates before B, **Then** the project still ends with B's token as its Jira
    credential, and B keeps its token until the project holds it.
 8. **Given** a daemon with both switches on and a project with a Jira connection and a GitHub
-   remote, **When** the upgrade migrates, **Then** the project keeps both GitHub issues and Jira
-   tickets if FR-001 allows both trackers; otherwise its tracker is *Jira*, and its project card shows
+   remote, **When** the upgrade migrates, **Then** its tracker is *Jira*, and its project card shows
    once that GitHub issues were turned off for it by the upgrade and can be chosen instead.
 
 ---
@@ -157,8 +163,9 @@ switch and no Jira token field, and that each project card has an *Issue tracker
 - Switching a project from *Jira* to *GitHub issues* or *None* keeps its Jira connection and
   credential stored (hidden), so switching back does not need them typed again; deleting the project
   removes them, as other project credentials are removed today.
-- Existing worktrees made from issues of the previous tracker keep their issue link and status; only
-  new worktrees use the new choice.
+- Existing worktrees made from issues of the previous tracker keep their issue link and the last
+  status read; that tracker is not read again for the project (FR-010). Only new worktrees use the
+  new choice.
 - A repository entered as a URL, `owner/name`, or with trailing `.git`: accepted as one repository;
   anything else is refused with the reason, and nothing is saved.
 - A daemon older than this feature, linked to an upgraded orchestrator, keeps using its own switches
@@ -189,9 +196,7 @@ switch and no Jira token field, and that each project card has an *Issue tracker
 ### Functional Requirements
 
 - **FR-001**: Each project MUST have an issue tracker setting with exactly one of the values
-  *GitHub issues*, *Jira* or *None*. [NEEDS CLARIFICATION: must a project be able to use GitHub
-  issues and Jira at the same time, as a daemon with both switches on allows today? The issue lists
-  the choice as "Jira, GitHub issues, or none".]
+  *GitHub issues*, *Jira* or *None*; a project cannot use GitHub issues and Jira at the same time.
 - **FR-002**: A project's tracker setting, connection details and credential reference MUST be stored
   with the project, held once for the project whatever number of daemons it is placed on, and MUST
   NOT be read from any daemon-level or global setting.
@@ -226,10 +231,11 @@ switch and no Jira token field, and that each project card has an *Issue tracker
 - **FR-012**: On upgrade, each project with no tracker setting yet MUST get one from the daemon
   settings of every daemon placing it, whatever order they link in: *Jira* when any of them had Jira
   on and the project had a Jira connection; *GitHub issues* when any of them had GitHub issues on and
-  the project has a GitHub remote; both when both hold and FR-001 allows both, otherwise *Jira* with
-  a one-time notice on the project's card that GitHub issues were turned off by the upgrade; *None*
-  when neither holds. A setting the migration chose MAY be widened by a daemon that migrates later by
-  this same rule; a setting the user saved is never changed by the migration. The Jira connection
+  the project has a GitHub remote; *Jira* when both hold, with a one-time notice on the project's
+  card that GitHub issues were turned off by the upgrade; *None* when neither holds. A setting the
+  migration chose MAY be changed by a daemon that migrates later by this same rule, applied to what
+  every placing daemon has reported so far (so *None* may become *GitHub issues* or *Jira*, and
+  *GitHub issues* may become *Jira* with the notice); a setting the user saved is never changed by the migration. The Jira connection
   and link base URL MUST be carried over unchanged. When the project holds no Jira API token, the
   token saved on any placing daemon MUST become the project's Jira credential.
 - **FR-013**: The migration MUST be idempotent and resumable: a cut link or a restart retries it, and
