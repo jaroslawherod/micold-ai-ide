@@ -30,7 +30,11 @@ fn home() -> &'static Path {
 
 /// A Claude Code conversation on the volume, as the CLI writes it, for the root of `project`.
 fn seed_claude(project: &Path, id: uuid::Uuid) {
-    let cwd = SessionLocation::Default.cwd(project);
+    seed_claude_at(&SessionLocation::Default.cwd(project), id);
+}
+
+/// [`seed_claude`] for the conversation of the folder `cwd`.
+fn seed_claude_at(cwd: &Path, id: uuid::Uuid) {
     let encoded: String = cwd
         .to_string_lossy()
         .chars()
@@ -427,4 +431,69 @@ fn a_late_write_of_the_terminating_daemon_does_not_overwrite_the_replacements_re
     let check = SessionRecords::at(data.path());
     let back = check.load(repo.path());
     assert_eq!(back[0].label, SessionLabel::Named("replacement".into()));
+}
+
+/// A git repository with one commit and a worktree `wt` under `.claude/worktrees`, as a daemon
+/// lists it.
+fn project_with_worktree() -> tempfile::TempDir {
+    let repo = tempfile::tempdir().unwrap();
+    let git = |args: &[&str]| {
+        let out = std::process::Command::new("git")
+            .current_dir(repo.path())
+            .args([
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                "-c",
+                "commit.gpgsign=false",
+            ])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "git {args:?}: {out:?}");
+    };
+    git(&["init", "-q"]);
+    git(&["commit", "-q", "--allow-empty", "-m", "first"]);
+    git(&["worktree", "add", "-q", ".claude/worktrees/wt", "-b", "wt"]);
+    repo
+}
+
+/// The e2e's regression (#2309, M2 CI): a session never prompted holds its location, so a
+/// conversation recorded for the same location is not a second session there (FR-012); one
+/// recorded for another location is adopted, structured, in Auto, beside the restored session.
+#[test]
+fn a_conversation_beside_a_restored_never_prompted_session_is_adopted_in_its_own_location() {
+    home();
+    let (repo, data) = (project_with_worktree(), tempfile::tempdir().unwrap());
+    let (conversation, same_place) = (uuid::Uuid::from_u128(0xc0e0), uuid::Uuid::from_u128(0xc0e1));
+    seed_claude_at(
+        &SessionLocation::Worktree("wt".into()).cwd(repo.path()),
+        conversation,
+    );
+    let before = start(data.path(), repo.path());
+    let id = create(&before, repo.path(), "", PermissionMode::Plan);
+    settle(&before);
+    drop(before);
+
+    let after = start(data.path(), repo.path());
+    after.refresh_worktrees(repo.path());
+    after.discover_external_sessions(repo.path());
+    let listed = sessions(&after, repo.path());
+    assert_eq!(listed.len(), 2, "{listed:?}");
+    let back = listed.iter().find(|s| s.id.0 == id).expect("restored");
+    assert_eq!(back.permission_mode, PermissionMode::Plan);
+    let found = listed
+        .iter()
+        .find(|s| s.id.0 == conversation)
+        .expect("adopted");
+    assert_eq!(found.kind, SessionKind::Structured);
+    assert_eq!(found.permission_mode, PermissionMode::Auto);
+
+    // The same location: the restored session keeps it, the conversation is not a second one.
+    seed_claude(repo.path(), same_place);
+    after.discover_external_sessions(repo.path());
+    assert!(sessions(&after, repo.path())
+        .iter()
+        .all(|s| s.id.0 != same_place));
 }

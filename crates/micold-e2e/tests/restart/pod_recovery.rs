@@ -440,23 +440,21 @@ fn a_deleted_pod_a_restarted_orchestrator_and_a_restarted_daemon_lose_nothing() 
         .as_str()
         .expect("a worktree location")
         .to_owned();
-    record_conversation(&cluster, &placed_path(&api));
+    // The conversation gets a location of its own: a session never prompted holds the one it is
+    // made in, and a conversation recorded for the same location is not a second session there.
+    let recorded_in = worktree.rsplit('#').next().expect("the worktree's name");
+    record_conversation(
+        &cluster,
+        &format!("{}/.claude/worktrees/{recorded_in}", placed_path(&api)),
+    );
     in_daemon(
         &cluster,
         &format!("mkdir -p {CLAUDE_HOME} && echo '{{\"sentinel\":true}}' > {SIGN_IN_FILE}"),
     );
-    // A task handed to the daemon: a Claude session at the project holds its location's token.
-    ok(
-        ws.ask(
-            json!({"type":"create_session","daemon":DAEMONS[0],"project":project,
-            "location":format!("{project}#"),"kind":{"provider":"claude_code"}}),
-        )
-        .expect("create_session"),
-        "create_session",
-    );
+    // A task handed to the daemon: a Claude session at the project holds its location's token. It
+    // is also the session never prompted, with settings only its record holds (US3).
+    let custom = never_prompted(&mut ws, &project, &format!("{project}#"), "plan", "high");
     assert!(held(&api) >= 1, "the task is held before any deletion");
-    // A session never prompted, in the worktree, with settings only its record holds (US3).
-    let custom = never_prompted(&mut ws, &project, &worktree, "plan", "high");
     drop((ws, api));
 
     // 1. The pod is deleted: the orchestrator and every sidecar are replaced.
