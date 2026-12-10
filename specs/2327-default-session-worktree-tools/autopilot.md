@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2327
 - **Worktree branch**: feat/2327_constitution-let-a-default-project-root-session
 - **Started**: 2026-12-10
-- **Phase**: spec
-- **Next step**: clarify unit: resolve the two [NEEDS CLARIFICATION] markers in spec.md (US1 scenario 5 / FR-016 target set; US2 rename confirmation)
+- **Phase**: clarify
+- **Next step**: plan unit
 
 ## Pull requests
 
@@ -24,6 +24,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|---|---|
 
 ## Decisions
+
+- Clarify round 1 (2026-12-10): both markers agent-resolved from the repo, no requirement added, so the unit ends. FR-016: a Default session may rename/delete every worktree of the project (its scope is the whole project; no parent-based restriction), delete dialog as safeguard. Rename: no dialog, as for worktree callers (policy.rs `decide`; issue keeps confirmation for delete only).
 
 | # | Phase | Question | Answer | By | Evidence |
 |---|---|---|---|---|---|
