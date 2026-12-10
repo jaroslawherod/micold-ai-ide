@@ -18,12 +18,13 @@ finds this file by its **Worktree branch** line. Keep it true.
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
 | #2347 | design | merged | f419ec1fde5f782a7ae04fe9f1f758c3d9e4bcb8 |
+| #2348 | M1 | open | |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T028 | full | A project-root session renames and deletes worktrees through the tool server (delete after the dialog); constitution 3.1.0 and user guide say so | | in progress |
+| M1 | T001–T028 | full | A project-root session renames and deletes worktrees through the tool server (delete after the dialog); constitution 3.1.0 and user guide say so | #2348 | PR open |
 
 ## Decisions
 
