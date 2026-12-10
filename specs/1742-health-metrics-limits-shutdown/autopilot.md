@@ -47,6 +47,7 @@ US2 split along its scenarios (2.1–2.4/2.6 vs 2.5/2.7): ~23 tasks. US3 kept wh
 | Plan | 1 | plan | n/a | b736a099def214fc80f556d40afc4a677cc3e390:efdbe3bace1605f4a0bd3f2aabad2a8ee51361d3 | CHANGES: 2 MAJOR (outbound cap placement vs slow-consumer; terminal frames vs request budget), 3 MINOR — all fixed |
 | Plan | 2 | fix diff | n/a | 7eb0e2152966011c62efac03de982f036aeb5def:e24912c0ab431e9ee7dcc551aa71794cb38657cd | CHANGES: 1 MAJOR (outbound pacing missed sync Conversation::send / terminal relay; fixed: charge in sync to_daemon, wait only in client readers), 1 MINOR fixed |
 | Plan | 3 | fix diff | 3c71e7a50bb63869acf2d4f2acc785ae29f1d2fd | 5a66ad7ed68d48f858a7062c298f21e92bbec1f2:ee85b23aa0eb50160f05a581b905e3b118abe6af | CLEAN (1 MINOR, fixed prose only) |
+| Tasks | 1 | tasks | n/a | cc0b7cfe7e5b7d73b9624a6a8d820b948779ccf6:f7b75608ae52e6dad70bc41e98b973bc191f0a48 | CHANGES: 2 MAJOR (e2e Verify needs e2e-kind; M3 Verify two cargo filters), 3 MINOR — all fixed |
 
 ## Declined review findings
 
