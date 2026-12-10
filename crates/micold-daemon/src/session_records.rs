@@ -41,6 +41,16 @@ fn file_name(id: uuid::Uuid) -> String {
     format!("{id}.json")
 }
 
+/// Whether `a` and `b` name one folder: equal, or the same once symlinks and `.` are resolved
+/// (the catalog compares projects the same way, `Workspace` canonicalises on rename).
+fn same_project(a: &Path, b: &Path) -> bool {
+    a == b
+        || match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
+            (Ok(a), Ok(b)) => a == b,
+            _ => false,
+        }
+}
+
 /// The record store: reads synchronously, writes through a thread of its own.
 pub struct SessionRecords {
     dir: PathBuf,
@@ -104,7 +114,11 @@ impl SessionRecords {
                 .map_err(|e| e.to_string())
                 .and_then(|b| serde_json::from_slice::<Record>(&b).map_err(|e| e.to_string()))
             {
-                Ok(record) if record.project == project => {
+                Ok(record) if record.schema_version > SCHEMA_VERSION => {
+                    // A newer build wrote it: left alone, so a rollback does not destroy it.
+                    tracing::warn!(file = %path.display(), version = record.schema_version, "a session record is of a newer build; not restored");
+                }
+                Ok(record) if same_project(&record.project, project) => {
                     found.push(record.session.into_session());
                 }
                 Ok(_) => {}
@@ -124,6 +138,14 @@ impl SessionRecords {
     }
 }
 
+impl Drop for SessionRecords {
+    /// What is queued reaches the disk before the store goes (#2309, FR-007): the process ending
+    /// or the catalog being dropped never loses a write still in the queue.
+    fn drop(&mut self) {
+        self.flush();
+    }
+}
+
 fn apply(dir: &Path, op: Op) {
     match op {
         Op::Save { id, bytes } => {
@@ -140,7 +162,7 @@ fn apply(dir: &Path, op: Op) {
                 let mine = std::fs::read(&path)
                     .ok()
                     .and_then(|b| serde_json::from_slice::<Record>(&b).ok())
-                    .is_some_and(|r| r.project == project);
+                    .is_some_and(|r| same_project(&r.project, &project));
                 if mine {
                     let _ = std::fs::remove_file(path);
                 }
@@ -176,6 +198,21 @@ impl RecordSync {
 
     pub fn records(&self) -> &std::sync::Arc<SessionRecords> {
         &self.records
+    }
+
+    /// Note that `session` is already on disk as it is, so its first sync queues nothing and a
+    /// later archive or removal of it still queues the removal. Called for each session a record
+    /// restored.
+    pub fn seed(&self, project: &Path, session: &Session) {
+        let record = Record {
+            schema_version: SCHEMA_VERSION,
+            project: project.to_path_buf(),
+            session: StoredSession::from_session(session),
+        };
+        if let Ok(bytes) = serde_json::to_vec_pretty(&record) {
+            let mut last = self.last.lock().unwrap_or_else(|e| e.into_inner());
+            last.insert(session.id.0, bytes);
+        }
     }
 
     /// Queue what differs between `sessions` (each with its project) and the last call: a save
@@ -334,15 +371,157 @@ mod tests {
     }
 
     #[test]
-    fn a_record_holds_no_token_value() {
+    fn a_record_holds_only_the_fields_of_a_session_and_no_token_value() {
         let data = tempfile::tempdir().unwrap();
         let (records, sync) = store(data.path());
-        let s = session(8);
+        let mut s = session(8);
+        s.label = SessionLabel::Named("ghp_0123456789abcdefghijklmnopqrstuvwxyz".into());
         sync.sync([(Path::new("/p"), &s)].into_iter());
         records.flush();
         let text = std::fs::read_to_string(data.path().join(DIR).join(file_name(s.id.0))).unwrap();
-        for word in ["token", "secret", "password", "api_key"] {
-            assert!(!text.to_lowercase().contains(word), "{word} in {text}");
+        let value: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let mut keys: Vec<String> = value["session"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect();
+        keys.sort();
+        // A field added to a record is a decision about secrets (FR-012): it is listed here.
+        let known = [
+            "id",
+            "worktree_dir",
+            "title",
+            "label",
+            "mode",
+            "archived",
+            "provider",
+            "attention_seq",
+            "unread",
+            "origin",
+            "origin_rejected",
+            "agents",
+            "main",
+            "kind",
+            "permission_mode",
+            "auto_unavailable",
+            "model",
+            "effort",
+            "conversation",
+        ];
+        for key in &keys {
+            assert!(known.contains(&key.as_str()), "{key} is not a known field");
+            assert!(!is_secret_word(key), "{key} looks like a secret field");
         }
+    }
+
+    fn is_secret_word(key: &str) -> bool {
+        ["token", "secret", "password", "api_key", "credential"]
+            .iter()
+            .any(|w| key.to_lowercase().contains(w))
+    }
+
+    #[test]
+    fn a_reader_never_sees_a_half_written_record() {
+        let data = tempfile::tempdir().unwrap();
+        let (records, sync) = store(data.path());
+        let mut s = session(9);
+        sync.sync([(Path::new("/p"), &s)].into_iter());
+        records.flush();
+        for i in 0..300 {
+            s.label = SessionLabel::Named(format!("{i} {}", "x".repeat(4096)));
+            sync.sync([(Path::new("/p"), &s)].into_iter());
+            // The writer replaces the file while this reads it.
+            assert_eq!(records.load(Path::new("/p")).len(), 1, "round {i}");
+        }
+        records.flush();
+        let bad = std::fs::read_dir(data.path().join(DIR))
+            .unwrap()
+            .flatten()
+            .any(|e| e.file_name().to_string_lossy().ends_with(".bad"));
+        assert!(!bad, "a record was read half written and moved aside");
+    }
+
+    #[test]
+    fn a_write_is_queued_without_waiting_for_the_disk() {
+        // Principle II: the catalog syncs under the state lock, so a slow writer must not slow it.
+        let data = tempfile::tempdir().unwrap();
+        let (records, sync) = store(data.path());
+        let (stall, release) = mpsc::sync_channel::<()>(0);
+        // The writer blocks on this until it is released below.
+        records.send(Op::Flush(stall));
+        let s = session(10);
+        let started = std::time::Instant::now();
+        sync.sync([(Path::new("/p"), &s)].into_iter());
+        assert!(started.elapsed() < std::time::Duration::from_secs(1));
+        assert!(
+            !data.path().join(DIR).join(file_name(s.id.0)).exists(),
+            "the write waited for the stalled writer"
+        );
+        release.recv().unwrap();
+        records.flush();
+        assert!(data.path().join(DIR).join(file_name(s.id.0)).exists());
+    }
+
+    #[test]
+    fn a_record_of_a_newer_build_is_not_restored_and_not_moved_aside() {
+        let data = tempfile::tempdir().unwrap();
+        let (records, _sync) = store(data.path());
+        let dir = data.path().join(DIR);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("future.json"),
+            r#"{"schema_version":99,"project":"/p","session":{"id":"00000000-0000-0000-0000-000000000011"}}"#,
+        )
+        .unwrap();
+        assert!(records.load(Path::new("/p")).is_empty());
+        assert!(dir.join("future.json").exists());
+    }
+
+    #[test]
+    fn a_project_named_by_another_path_to_the_same_folder_is_found() {
+        let data = tempfile::tempdir().unwrap();
+        let repo = tempfile::tempdir().unwrap();
+        let (records, sync) = store(data.path());
+        let s = session(12);
+        let dotted = repo.path().join(".");
+        sync.sync([(dotted.as_path(), &s)].into_iter());
+        records.flush();
+        assert_eq!(records.load(repo.path()).len(), 1);
+        records.remove_project(repo.path());
+        records.flush();
+        assert!(records.load(repo.path()).is_empty());
+    }
+
+    #[test]
+    fn dropping_the_store_writes_what_is_queued() {
+        let data = tempfile::tempdir().unwrap();
+        let s = session(13);
+        {
+            let (_records, sync) = store(data.path());
+            sync.sync([(Path::new("/p"), &s)].into_iter());
+        }
+        assert!(data.path().join(DIR).join(file_name(s.id.0)).exists());
+    }
+
+    #[test]
+    fn a_seeded_session_is_not_written_again_but_is_removed_when_closed() {
+        let data = tempfile::tempdir().unwrap();
+        let (records, sync) = store(data.path());
+        let mut s = session(14);
+        sync.sync([(Path::new("/p"), &s)].into_iter());
+        records.flush();
+        let file = data.path().join(DIR).join(file_name(s.id.0));
+        // A restart: a new sync knows nothing of what is on disk until it is told.
+        let (records, sync) = store(data.path());
+        sync.seed(Path::new("/p"), &s);
+        std::fs::write(&file, "marker").unwrap();
+        sync.sync([(Path::new("/p"), &s)].into_iter());
+        records.flush();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "marker");
+        s.archived = true;
+        sync.sync([(Path::new("/p"), &s)].into_iter());
+        records.flush();
+        assert!(!file.exists(), "closed before any other change");
     }
 }

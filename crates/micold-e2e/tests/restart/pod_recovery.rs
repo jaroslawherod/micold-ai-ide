@@ -9,9 +9,13 @@
 //! The recovered session shows its earlier messages and a prompt sent to it continues the recorded
 //! conversation; a daemon killed mid-turn comes back with the session listed; a task started after
 //! the orchestrator was replaced is kept by the replacement. M2 adds a session never prompted, in
-//! Plan mode with a chosen effort, made after the orchestrator was replaced: after each later
-//! restart it is listed with the same id and settings (FR-007, FR-009, US3, US5 AS4) and the
-//! daemon's volume holds no token value (`sessions/` records, SC-006).
+//! Plan mode with a chosen effort, made before the first deletion: after each restart it is listed
+//! with the same id and settings (FR-007, FR-009, US3, US5 AS4). A second one is made after the
+//! daemon was replaced and must survive that daemon's own termination (FR-015: the late write of a
+//! terminating daemon loses no record made after its replacement started). The daemon's volume
+//! holds session records and no token value (SC-006). The orchestrator's API has no request that
+//! sets a model, so the model of a record is tested on the daemon
+//! (`session_records_restore.rs`).
 //!
 //! The suite's first run (the `ci/e2e.yaml` release) has no real daemon: the test skips there and
 //! `scripts/e2e-kind.sh` runs it again on the tokens release (`MICOLD_E2E_DAEMONS=1`). Before the
@@ -37,6 +41,7 @@ const TOKEN: &str = "fake-good-octo-pod-recovery-0123456789";
 const PROMPT: &str = "pod recovery default prompt";
 const FOLLOW_UP: &str = "pod recovery follow-up prompt";
 const BRANCH: &str = "pod-recovery-worktree";
+const BRANCH_LATE: &str = "pod-recovery-late";
 /// The conversation recorded before the first deletion.
 const CONVERSATION: &str = "00000000-0000-4000-8000-0000002309c1";
 const CLAUDE_HOME: &str = "$HOME/.claude";
@@ -214,8 +219,11 @@ fn interrupted(api: &Api) -> usize {
 }
 
 /// Everything the developer made is there, after `what`.
-/// `custom`: the id of the never-prompted session made with its own settings (M2), once it exists.
-fn assert_back(cluster: &Cluster, project: &str, tasks: usize, custom: Option<&str>, what: &str) {
+/// A session never prompted, made with its own settings: its id, permission mode and effort.
+type Custom<'a> = (&'a str, &'a str, &'a str);
+
+/// `customs`: the never-prompted sessions made with their own settings (M2), once they exist.
+fn assert_back(cluster: &Cluster, project: &str, tasks: usize, customs: &[Custom<'_>], what: &str) {
     ready(cluster);
     let api = Api::open(cluster);
     api.wait_online(DAEMONS[0], Duration::from_secs(180));
@@ -291,14 +299,14 @@ fn assert_back(cluster: &Cluster, project: &str, tasks: usize, custom: Option<&s
     );
 
     // US3 AS1, AS2, AS6: the session never prompted is back with its id and settings, not reset.
-    if let Some(id) = custom {
+    for (id, mode, effort) in customs {
         let back = api.until(
             &format!("the session with its own settings to be listed after {what}"),
             Duration::from_secs(120),
             || sessions(&api).into_iter().find(|s| s["id"] == json!(id)),
         );
-        assert_eq!(back["permission_mode"], "plan", "after {what}: {back}");
-        assert_eq!(back["effort"], "high", "after {what}: {back}");
+        assert_eq!(back["permission_mode"], *mode, "after {what}: {back}");
+        assert_eq!(back["effort"], *effort, "after {what}: {back}");
         assert_eq!(back["kind"], "structured", "after {what}: {back}");
     }
 
@@ -331,7 +339,19 @@ fn assert_back(cluster: &Cluster, project: &str, tasks: usize, custom: Option<&s
             "grep -rIl -F -- '{TOKEN}' {ORCHESTRATOR_DATA} --exclude-dir=github-tokens 2>/dev/null; true"
         ),
     );
-    // SC-006: nor in the daemon's volume, its session records included.
+    // SC-006: nor in the daemon's volume, its session records included. The scan is only worth
+    // something when there are records to scan: the directory exists and holds one per session
+    // listed above that is not the recorded conversation.
+    let records = in_daemon(
+        cluster,
+        "ls -1 /var/lib/micold-daemon*/sessions/*.json 2>/dev/null | wc -l",
+    );
+    let records: usize = records.trim().parse().unwrap_or(0);
+    assert!(
+        records > customs.len(),
+        "the daemon's volume holds {records} session records after {what}, expected the sessions it listed\n{}",
+        volume_dump(cluster)
+    );
     let in_daemon_volume = in_daemon(
         cluster,
         &format!(
@@ -342,6 +362,39 @@ fn assert_back(cluster: &Cluster, project: &str, tasks: usize, custom: Option<&s
         ("the orchestrator's state files", &found),
         ("the daemon's volume", &in_daemon_volume),
     ]);
+}
+
+/// A session at `location` that is never prompted, with a permission mode and an effort of its own.
+fn never_prompted(
+    ws: &mut micold_e2e::ws::Ws,
+    project: &str,
+    location: &str,
+    mode: &str,
+    effort: &str,
+) -> String {
+    let created = ok(
+        ws.ask(
+            json!({"type":"create_session","daemon":DAEMONS[0],"project":project,
+            "location":location,"kind":{"provider":"claude_code"}}),
+        )
+        .expect("create_session"),
+        "create_session",
+    );
+    let id = created["session"]
+        .as_str()
+        .expect("the new session's id")
+        .to_owned();
+    ok(
+        ws.ask(json!({"type":"set_permission_mode","daemon":DAEMONS[0],"session":id,"mode":mode}))
+            .expect("set_permission_mode"),
+        "set_permission_mode",
+    );
+    ok(
+        ws.ask(json!({"type":"set_effort","daemon":DAEMONS[0],"session":id,"effort":effort}))
+            .expect("set_effort"),
+        "set_effort",
+    );
+    id
 }
 
 #[test]
@@ -402,13 +455,21 @@ fn a_deleted_pod_a_restarted_orchestrator_and_a_restarted_daemon_lose_nothing() 
         "create_session",
     );
     assert!(held(&api) >= 1, "the task is held before any deletion");
+    // A session never prompted, in the worktree, with settings only its record holds (US3).
+    let custom = never_prompted(&mut ws, &project, &worktree, "plan", "high");
     drop((ws, api));
 
     // 1. The pod is deleted: the orchestrator and every sidecar are replaced.
     cluster
         .delete_orchestrator_pod()
         .expect("delete the orchestrator pod");
-    assert_back(&cluster, &project, 1, None, "kubectl delete pod");
+    assert_back(
+        &cluster,
+        &project,
+        1,
+        &[(&custom, "plan", "high")],
+        "kubectl delete pod",
+    );
 
     // 2. The orchestrator container alone restarts.
     let pod = cluster.orchestrator_pod().expect("the orchestrator pod");
@@ -417,40 +478,9 @@ fn a_deleted_pod_a_restarted_orchestrator_and_a_restarted_daemon_lose_nothing() 
         &cluster,
         &project,
         1,
-        None,
+        &[(&custom, "plan", "high")],
         "a restart of the orchestrator container",
     );
-
-    // FR-014: a write made after the replacement started is kept by the next one: a task handed
-    // to the daemon now is still listed after the daemon restarts below.
-    let api = Api::open(&cluster);
-    let mut ws = api.connect();
-    let created = ok(
-        ws.ask(
-            json!({"type":"create_session","daemon":DAEMONS[0],"project":project,
-            "location":worktree,"kind":{"provider":"claude_code"}}),
-        )
-        .expect("create_session in the worktree"),
-        "create_session in the worktree",
-    );
-    let custom = created["session"]
-        .as_str()
-        .expect("the new session's id")
-        .to_owned();
-    // Settings the session must keep, and never a prompt: only its record holds them (US3).
-    ok(
-        ws.ask(
-            json!({"type":"set_permission_mode","daemon":DAEMONS[0],"session":custom,"mode":"plan"}),
-        )
-        .expect("set_permission_mode"),
-        "set_permission_mode",
-    );
-    ok(
-        ws.ask(json!({"type":"set_effort","daemon":DAEMONS[0],"session":custom,"effort":"high"}))
-            .expect("set_effort"),
-        "set_effort",
-    );
-    drop((ws, api));
 
     // 3. A daemon container alone restarts: its task is interrupted, its conversation comes back.
     let pod = cluster.orchestrator_pod().expect("the orchestrator pod");
@@ -459,11 +489,29 @@ fn a_deleted_pod_a_restarted_orchestrator_and_a_restarted_daemon_lose_nothing() 
         &cluster,
         &project,
         2,
-        Some(&custom),
+        &[(&custom, "plan", "high")],
         "a restart of the daemon container",
     );
     let api = Api::open(&cluster);
     assert_continues(&api, &project, "a restart of the daemon container");
+
+    // FR-015: a record made after the replacement daemon started is kept when that daemon ends in
+    // turn: its late write must not take it back.
+    let mut ws = api.connect();
+    let late_tree = ok(
+        ws.ask(
+            json!({"type":"create_worktree","daemon":DAEMONS[0],"project":project,
+        "branch":BRANCH_LATE,"from":"new"}),
+        )
+        .expect("create_worktree"),
+        "create_worktree",
+    );
+    let late_tree = late_tree["location"]
+        .as_str()
+        .expect("a worktree location")
+        .to_owned();
+    let late = never_prompted(&mut ws, &project, &late_tree, "plan", "low");
+    drop(ws);
 
     // 4. The daemon is killed in the middle of a turn: the session is listed again, structured in
     // Auto, and its next prompt continues the conversation.
@@ -484,7 +532,7 @@ fn a_deleted_pod_a_restarted_orchestrator_and_a_restarted_daemon_lose_nothing() 
         &cluster,
         &project,
         2,
-        Some(&custom),
+        &[(&custom, "plan", "high"), (&late, "plan", "low")],
         "a daemon killed in the middle of a turn",
     );
     let api = Api::open(&cluster);

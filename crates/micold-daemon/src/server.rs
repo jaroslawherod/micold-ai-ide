@@ -909,6 +909,11 @@ pub async fn unwind(state: &Arc<DaemonState>, reason: StopReason) {
     .await
     .unwrap_or((0, 0));
 
+    // #2309 (FR-007): the session records queued for the writer thread reach the disk before the
+    // process ends, off the async threads.
+    let flusher = Arc::clone(state);
+    let _ = tokio::task::spawn_blocking(move || flusher.flush_session_records()).await;
+
     tracing::info!(
         sessions_marked = marked,
         sessions_stopped = dropped,

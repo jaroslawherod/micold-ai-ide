@@ -62,11 +62,14 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review A M1 2309 | 6 | CI-red fix diff (registry_prompt, round 5 fix) | 7794914393f6f1e08673de951cba26ebb19003bc | 4fd21805a5ba24654c23fbc70b52258295383ffc:f73cb1ec2ba4f8deb6a33bd913884035de1b1876 | CLEAN |
 | Review A M1 2309 | 7 | M1 fix 3fb018c7a (recorded history) | 3fb018c7a0d25e608e2ed369390cc3738b4689a0 | 575a9c94ae8551975201e06e406b017453416983:3fb018c7a0d25e608e2ed369390cc3738b4689a0 | CHANGES (F1 MAJOR: unbounded transcript read, F2 MINOR: compact-summary and transcript-only lines replayed, F3 MINOR: repeated lookup for a never-run session; all fixed in the next commit) |
 | Review A M1 2309 | 8 | M1 round 7 fix d344c4d22 | d344c4d22cc4c1778ec1d03b35d1ef8190336766 | 5013385d0aaa9561c26de234f7c4103e0fd420e9:d344c4d22cc4c1778ec1d03b35d1ef8190336766 | CLEAN (optional MINOR: first_turn.rs:211 read_suffix_bounded keeps an unterminated last line; benign, left) |
+| Review A M2 2309 | 1 | M2 | 9ffc60c63 | - | CHANGES (F1 F2 MAJOR, F3 F4 MINOR; all fixed in the next commit: flush in unwind and on Drop, seed after restore, one main per location, newer schema left alone and paths compared canonical) |
+| Review B M2 2309 | 1 | M2 | 9ffc60c63 | - | CHANGES (F1 F2 F3 MAJOR, F4 F5 MINOR; fixed in the next commit: restore tests for AS1/AS3/AS4, mid-turn, gone conversation, late-write fence test, Principle II, atomic-reader test, token field allowlist, pod_recovery late session and sessions/ assert; model in e2e declined, see below) |
 
 ## Declined review findings
 
 | Milestone | Review | Finding | Why declined |
 |---|---|---|---|
+| M2 | B round 1 | F3 part: model never set in pod_recovery | The orchestrator API (`RequestBody`, client_api/messages.rs) has no request that sets a model, so the e2e cannot; the daemon test `model_effort_and_the_unread_mark_survive_a_restart` covers it |
 
 ## Handover
 

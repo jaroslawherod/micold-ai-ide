@@ -454,10 +454,24 @@ impl Catalog {
             .entry(project.to_path_buf())
             .or_default();
         let before = list.len();
-        for session in recorded {
-            if !session.archived && !known.contains(&session.id.0) {
-                list.push(session);
+        for mut session in recorded {
+            if session.archived || known.contains(&session.id.0) {
+                continue;
             }
+            // One main per location: a record never takes a main another session already holds.
+            if session.main
+                && list
+                    .iter()
+                    .any(|s| s.main && !s.archived && s.location == session.location)
+            {
+                session.main = false;
+            }
+            // What the record holds is on disk: the first sync need not write it, a later
+            // removal still removes it.
+            if let Some(records) = &self.records {
+                records.seed(project, &session);
+            }
+            list.push(session);
         }
         let added = list.len() - before;
         if list.is_empty() {
