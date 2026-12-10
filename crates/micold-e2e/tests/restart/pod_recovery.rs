@@ -42,12 +42,14 @@ use serde_json::{json, Value};
 #[path = "../tokens/support.rs"]
 mod support;
 
-use support::{cloned_project, forget_tokens_of, ok, ready, token_id, Api, DAEMONS, IDENTITY};
+use support::{cloned_project, forget_tokens_of, ok, ready, token_id, Api, DAEMONS};
 
 const DAEMON: &str = "daemon-0";
 // Private on the fake: git asks the credential helper for a token only when the fake answers 401,
 // and the fake counts only requests that carry one (a public repository is served anonymously).
 const URL: &str = "https://github.com/octo/recovery";
+// The project's identity in the registry (the tokens suite owns `octo/repo`'s).
+const IDENTITY: &str = "remote:github.com/octo/recovery";
 const TOKEN: &str = "fake-good-octo-pod-recovery-0123456789";
 const REPLACED_TOKEN: &str = "fake-good-octo-pod-recovery-replaced-9876543210";
 const REPLACED_AGAIN: &str = "fake-good-octo-pod-recovery-again-5555555555";
