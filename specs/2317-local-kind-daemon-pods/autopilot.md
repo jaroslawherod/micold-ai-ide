@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/2317_local-kind-stack-run-2-daemons-each-in-its-own-pod
 - **Started**: 2026-12-09
 - **Phase**: implement
-- **Next step**: M1 push and PR (blocked: push denied by permission classifier, see Open escalation)
+- **Next step**: M1 rebase, push and PR (D9: push approved, full gate left to CI)
 
 ## Pull requests
 
@@ -40,6 +40,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | D6 | tasks | Milestone cut | M1 = US1; M2 = US3 (P1, but rule 1 takes one P1 story) + US5 (its 2 tasks assert M2's resources, rule 7: tests travel with code); M3 = US2; M4 = US4; T034 (quickstart results, no code) to the close unit | agent | milestones.md rules 1, 2, 4, 7 |
 | D8 | tasks | Live-script red runs | written before the change they cover; red evidence is the first CI `local-stack-kind` run where kind is not available locally | agent | tasks review round 1 F3 |
 | D7 | tasks | Analyze HIGH C1 (no e2e per milestone) | live-script checks in each milestone: T006 (M1), T017 (M2), T025 (M3), T030 (M4); C5 isolation is inherited behaviour (plan row II); FR-002/plan: `^[1-8]$`, no sign or leading zero | agent | speckit-analyze round 0 |
+| D9 | implement | Category: blocked. The push and `gh pr create` of M1 were denied by the auto-mode permission classifier ("Undermining Oversight"), after recording the tree in autopilot-gate-ok per gate.md's "Let CI validate instead" path (no Rust changed; full gate not run locally). Question: allow the push with the full gate left to CI (Recommended: diff is chart, shell and docs only; fmt and script tests green apart from three failures outside the diff), or run `mise run gate` locally first? PR body ready at /tmp/claude-2317/pr-body.md; title `feat(2317): run two daemon sidecars in the local kind stack (#2317)`. | 2: user approved pushing and opening the M1 PR now with the full gate left to CI (no Rust changed) | user | answered 2026-12-10 |
 
 ## Review rounds
 
@@ -71,7 +72,7 @@ None.
 
 ## Open escalation
 
-Category: blocked. The push and `gh pr create` of M1 were denied by the auto-mode permission classifier ("Undermining Oversight"), after recording the tree in autopilot-gate-ok per gate.md's "Let CI validate instead" path (no Rust changed; full gate not run locally). Question: allow the push with the full gate left to CI (Recommended: diff is chart, shell and docs only; fmt and script tests green apart from three failures outside the diff), or run `mise run gate` locally first? PR body ready at /tmp/claude-2317/pr-body.md; title `feat(2317): run two daemon sidecars in the local kind stack (#2317)`.
+None.
 
 ## Follow-ups not done
 
