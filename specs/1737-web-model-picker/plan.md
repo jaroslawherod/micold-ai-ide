@@ -121,7 +121,9 @@ packages/protocol/
 ├── schema/client-api.schema.json, src/generated/client-api.ts   # regenerated (mise run api-types)
 ├── src/types.ts, src/wire.ts     # Session.model/provider, ReportedModel, entry kinds
 ├── src/api.ts                    # setModel; createSession option model
-├── src/model.ts                  # NEW validateModelName, SHORTCUT_MODELS
+├── src/model.ts                  # NEW validateModelName, SHORTCUT_MODELS, option list
+├── src/index.ts                  # exports model.ts
+├── tests/model.test.ts           # NEW; wire, api, mock, mockContract tests extended
 ├── src/real/RealOrchestratorApi.ts
 └── src/mock/index.ts             # setModel, create model, reported list, refuse-me
 
@@ -129,12 +131,15 @@ apps/client/src/
 ├── components/ChoiceChip.tsx     # optional option description
 ├── components/TextEntryDialog.tsx  # NEW shared dialog
 ├── features/transcript/Composer.tsx       # ModelChip, ChipFailure detail
-├── features/transcript/TranscriptView.tsx # models + provider/model to the composer
-├── features/transcript/…                  # model_changed / model_refused markers
+├── features/transcript/TranscriptView.tsx # models + provider/model to the composer;
+│                                          #   model_changed / model_refused markers
+├── features/transcript/stream.ts           # TranscriptState.models
 ├── features/session/NewSessionDialog.tsx, NewSessionDetails.tsx  # model choice
 ├── features/session/SessionContent.tsx    # pass model, provider
 └── i18n/en.json, pl.json         # model.* keys
-apps/client/tests/transcript/modelChip.test.tsx   # NEW
+apps/client/tests/transcript/modelChip.test.tsx   # NEW; TranscriptView, commands tests extended
+apps/client/tests/components/TextEntryDialog.test.tsx  # NEW; ChoiceChip test extended
+apps/client/tests/session/NewSessionDialog.test.tsx
 apps/client/e2e/composer.spec.ts, new-session-picker.spec.ts
 apps/client/e2e/stack/structured.spec.ts, stack/fake-cli/claude   # set_model answers
 docs/user-guide/web-client.md
@@ -177,7 +182,7 @@ Part B.
 
 Five milestones, each merging to `main` on its own and leaving the app working. The composer was
 one milestone in the first cut; the tasks unit split off the typed name (M4) because the composer
-had over 20 tasks (milestone rule: split along an acceptance scenario).
+would have had about 20 tasks (milestone rule: split along an acceptance scenario).
 
 | M | Delivers | Depends on |
 |---|---|---|

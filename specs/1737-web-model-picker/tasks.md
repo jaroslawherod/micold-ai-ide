@@ -110,17 +110,17 @@ change; the transcript marks it. The typed name follows in Phase 5.
 - [ ] T022 [P] [US2] Add failing refusal cases to `apps/client/tests/transcript/modelChip.test.tsx`: a `model_refused` refusal shows its `message` verbatim under the chip and the chip keeps the row's model (FR-006, SC-003); a transport failure shows `model.failed` with the generic reason (US2 scenario 4).
 - [ ] T023 [P] [US1] Add a failing case to `apps/client/tests/components/ChoiceChip.test.tsx`: an option with a `description` renders it as a second line.
 - [ ] T024 [P] [US1] Add failing cases to `apps/client/tests/transcript/TranscriptView.test.tsx`: a `model_changed` entry renders "Model: {model}", a `model_refused` entry renders "Model {model} not used: {reason}", both through the status-line rendering.
-- [ ] T025 [P] Add the FR-013 assertion to `apps/client/tests/transcript/commands.test.ts`: the command list has no `/model` and no `/effort`.
+- [ ] T025 [P] [US1] Create `packages/protocol/tests/model.test.ts` with failing option-list cases (data-model.md *Reported model*): a `default` row merges into Default; an empty or absent list becomes `sonnet`, `opus`, `haiku`; a current choice not in the list is added. Add the FR-013 guard to `apps/client/tests/transcript/commands.test.ts`: the command list has no `/model` and no `/effort` (a regression guard: it passes today, so it has no Red phase and no implementation task).
 
 ### Implementation
 
 - [ ] T026 [US1] Add an optional typed `description` per option to `apps/client/src/components/ChoiceChip.tsx` (T023 green).
-- [ ] T027 [US1] Create `packages/protocol/src/model.ts` with `SHORTCUT_MODELS = ["sonnet", "opus", "haiku"]` and the option-list rule of data-model.md *Reported model* (export it from the package index); hold `models` in the transcript state (from `transcript_opened.models`, replaced by each `models_reported`) and pass it, with the row's `model` and `provider`, from `apps/client/src/features/session/SessionContent.tsx` and `apps/client/src/features/transcript/TranscriptView.tsx` to the composer.
+- [ ] T027 [US1] Create `packages/protocol/src/model.ts` with `SHORTCUT_MODELS = ["sonnet", "opus", "haiku"]` and the option-list rule of data-model.md *Reported model*, exported from `packages/protocol/src/index.ts` (T025 green); hold `models` in `TranscriptState` in `apps/client/src/features/transcript/stream.ts` (from `transcript_opened.models`, replaced by each `models_reported`) and pass it, with the row's `model` and `provider`, from `apps/client/src/features/session/SessionContent.tsx` and `apps/client/src/features/transcript/TranscriptView.tsx` to the composer.
 - [ ] T028 [US1] Add `ModelChip` to `apps/client/src/features/transcript/Composer.tsx`, first in the `composer-actions` row, shown without the + menu for a structured `claude_code` row, on `ChoiceChip` and `useChipRequest` with the effort chip's `enabled`; give `ChipFailure` an optional `detail` shown verbatim (the `message` of a `model_refused` refusal) (T021, T022 green).
 - [ ] T029 [US1] Render `model_changed` and `model_refused` entries as one-line markers in `apps/client/src/features/transcript/TranscriptView.tsx` through the status-line path (T024 green).
 - [ ] T030 [P] [US1] Add the `model.*` keys (chip label, Default, failure, markers) to `apps/client/src/i18n/en.json` and `apps/client/src/i18n/pl.json`.
 - [ ] T031 [US3] Add Playwright cases to `apps/client/e2e/composer.spec.ts` (mock, Chromium, Firefox, WebKit; FR-014): the chip names the session's model; picking `opus` updates it and a marker appears; picking `refuse-me` shows the reason and the chip keeps the previous model; a second browser context on the same session sees the change; keyboard: arrows move, Enter picks, Escape closes.
-- [ ] T032 [US1] Make the stack fake CLI `apps/client/e2e/stack/fake-cli/claude` answer `set_model` (success with the name, an error for `refuse-me`), and add a case to `apps/client/e2e/stack/structured.spec.ts`: a pick updates the chip and adds the marker through the real orchestrator and daemon (Constitution I).
+- [ ] T032 [US1] Make the stack fake CLI `apps/client/e2e/stack/fake-cli/claude` report its model as the real CLI does (the launch's `--model`, then what a `set_model` request switched to, as it does for `--permission-mode`) and answer `set_model` with an error for `refuse-me`, and add a case to `apps/client/e2e/stack/structured.spec.ts`: a pick updates the chip and adds the marker through the real orchestrator and daemon (Constitution I).
 - [ ] T033 [US1] Add **Model** to *The composer* in `docs/user-guide/web-client.md`: the chip, its list, Default, refusals and the transcript markers.
 
 **Checkpoint**: a web user sees and changes a session's model from the listed ones.
@@ -137,7 +137,7 @@ typed-name case of `e2e/composer.spec.ts`.
 
 ### Tests (MANDATORY — Constitution I) ⚠️
 
-- [ ] T034 [P] [US2] Create `packages/protocol/tests/model.test.ts` with a failing `validateModelName` table: `""` and `"   "` → `blank`; `"my model"` and a tab → `whitespace`; `"-x"` → `flag`; 128 UTF-8 bytes (with multibyte characters) → `null`, 129 bytes → `too_long`; `"opus"` → `null`.
+- [ ] T034 [P] [US2] Add to `packages/protocol/tests/model.test.ts` a failing `validateModelName` table: `""` and `"   "` → `blank`; `"my model"` and a tab → `whitespace`; `"-x"` → `flag`; 128 UTF-8 bytes (with multibyte characters) → `null`, 129 bytes → `too_long`; `"opus"` → `null`.
 - [ ] T035 [P] [US2] Create `apps/client/tests/components/TextEntryDialog.test.tsx` with failing cases: shows `initial`; `validate` returning a message id shows that message and disables confirm; confirm calls `onConfirm` with the value; dismiss calls `onDismiss`.
 - [ ] T036 [P] [US2] Add failing cases to `apps/client/tests/transcript/modelChip.test.tsx`: the options end with **Other model…**; it opens the dialog; `my model` shows the whitespace reason with confirm disabled and calls nothing; a valid name calls `setModel` with it.
 
@@ -146,7 +146,7 @@ typed-name case of `e2e/composer.spec.ts`.
 - [ ] T037 [US2] Add `validateModelName(name)` to `packages/protocol/src/model.ts`, returning `blank`, `whitespace`, `flag` (leading `-`) or `too_long` (> 128 bytes by `TextEncoder`), else `null` (T034 green).
 - [ ] T038 [US2] Create the shared `apps/client/src/components/TextEntryDialog.tsx` (`AppDialog` + `TextInput`; typed props `visible, title, label, initial, validate(value) → MessageId | null, confirmLabel, onConfirm, onDismiss, testID`) (T035 green).
 - [ ] T039 [US2] Add **Other model…** to `ModelChip` in `apps/client/src/features/transcript/Composer.tsx`, opening a `ModelNameDialog` built on `TextEntryDialog` with `validateModelName`; add the validation and dialog keys to `apps/client/src/i18n/en.json` and `apps/client/src/i18n/pl.json` (T036 green).
-- [ ] T040 [US2] Add Playwright cases to `apps/client/e2e/composer.spec.ts` (three engines): typing `my model` shows the reason and confirm stays disabled; typing a valid name updates the chip.
+- [ ] T040 [US2] Add Playwright cases to `apps/client/e2e/composer.spec.ts` (three engines): typing `my model` shows the reason and confirm stays disabled; typing a valid name updates the chip. Add a typed-name case to `apps/client/e2e/stack/structured.spec.ts` (the real path, Constitution I).
 - [ ] T041 [US2] Add the typed name and its rules to **Model** in *The composer* of `docs/user-guide/web-client.md`.
 
 **Checkpoint**: any model name can be chosen from the composer; invalid names never leave the client.
@@ -168,7 +168,7 @@ session's model.
 ### Implementation
 
 - [ ] T043 [US1] Add the model `SelectField` and the `ModelNameDialog` to `apps/client/src/features/session/NewSessionDetails.tsx` and the `model: string | null` state (null = Default) to `apps/client/src/features/session/NewSessionDialog.tsx`, following the permission-mode field; add its keys to `apps/client/src/i18n/en.json` and `apps/client/src/i18n/pl.json` (T042 green).
-- [ ] T044 [US1] Add a Playwright case to `apps/client/e2e/new-session-picker.spec.ts` (three engines; FR-014): picking `opus` in the dialog and creating the session shows a chip naming `opus`.
+- [ ] T044 [US1] Add a Playwright case to `apps/client/e2e/new-session-picker.spec.ts` (three engines; FR-014): picking `opus` in the dialog and creating the session shows a chip naming `opus`. Add the same case with a first prompt to `apps/client/e2e/stack/structured.spec.ts`: the fake CLI's first launch reports `opus` (the real path, Constitution I).
 - [ ] T045 [US1] Add the dialog's model choice to `docs/user-guide/web-client.md`.
 
 **Checkpoint**: #1737 and #2250 are both met (SC-005).
@@ -212,7 +212,7 @@ No code. The close unit does these in the close PR.
 ```bash
 # Failing tests together:
 T021 modelChip.test.tsx (US1 cases)   T023 ChoiceChip.test.tsx
-T024 TranscriptView.test.tsx          T025 commands.test.ts
+T024 TranscriptView.test.tsx          T025 model.test.ts, commands.test.ts
 ```
 
 ## Implementation Strategy
@@ -228,14 +228,15 @@ of the create next, then the chip, the typed name, the dialog.
 
 ## Milestones
 
-Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
+Each milestone merges to `main` on its own, through one PR (speckit-autopilot). Phase 2 is M1,
+Phase 3 M2, Phase 4 M3, Phase 5 M4, Phase 6 M5.
 
 ### M1 — The model on `/api/ws` 🎯 MVP
 
 - **Tasks**: T001–T012
 - **Deliverable**: a client of `/api/ws` changes a structured session's model with `set_model`, sees it on the session row of every socket, and gets the reported model list, the `model_changed`/`model_refused` markers and Claude Code's refusal text; the mock backend does the same.
-- **Satisfies**: US1 scenarios 3–5 (API); US2 scenarios 1–2 (API); US3 scenarios 1–2; FR-003, FR-004, FR-005, FR-006, FR-007 (daemon), FR-009 (daemon), FR-010, FR-011
-- **Verify**: `scripts/build-lock.sh cargo test -p micold-core --lib -- client_api`; `scripts/build-lock.sh cargo test -p micold-daemon --test orchestrator ws_structured`; `pnpm --filter @micold/protocol test`
+- **Satisfies**: US1 scenarios 3–5 (API); US2 scenarios 1–2 (API); US3 scenarios 1–2; FR-003, FR-004, FR-005, FR-006, FR-007 (daemon), FR-009 (daemon), FR-010, FR-011; SC-002, SC-003 (API)
+- **Verify**: `scripts/build-lock.sh cargo test -p micold-core --lib -- client_api`; `scripts/build-lock.sh cargo test -p micold-daemon --test orchestrator ws_structured`; `pnpm --filter @micold/protocol test`. The end-to-end test (Constitution I) is `ws_structured.rs`: a client on `/api/ws` through the real orchestrator and daemon, only the CLI stood in; the web client has no change in this milestone, so it has no web e2e.
 - **Depends on**: —
 - **Tier**: full
 
@@ -244,7 +245,7 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 - **Tasks**: T013–T020
 - **Deliverable**: `create_session` with `model` stores the model before the first launch, so the first prompt runs on it; older daemons, terminal sessions and other CLIs are refused.
 - **Satisfies**: US1 scenario 7 (API); FR-012 (server side)
-- **Verify**: `scripts/build-lock.sh cargo test -p micold-daemon --test structured_model`; `scripts/build-lock.sh cargo test -p micold-core --test protocol_roundtrip --test schema_hash`; the `create_session.model` cases of `--test orchestrator ws_structured`
+- **Verify**: `scripts/build-lock.sh cargo test -p micold-daemon --test structured_model`; `scripts/build-lock.sh cargo test -p micold-core --test protocol_roundtrip --test schema_hash`; the `create_session.model` cases of `--test orchestrator ws_structured`, which are this milestone's end-to-end test through the real orchestrator and daemon (no web client change; the web path follows in M5).
 - **Depends on**: M1
 - **Tier**: full
 
@@ -252,7 +253,7 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 
 - **Tasks**: T021–T033
 - **Deliverable**: the web composer of a structured Claude Code session shows a model chip; picking a listed model changes it, a refusal shows Claude Code's reason, a second window sees the change, and the transcript marks it.
-- **Satisfies**: US1 scenarios 1–3, 6 (without the typed name); US2 scenarios 1, 2, 4; US3 scenarios 1–2; FR-001, FR-002 (listed models), FR-005, FR-006, FR-008, FR-009, FR-013, FR-014 (composer cases)
+- **Satisfies**: US1 scenarios 1–3, 6 (without the typed name); US2 scenarios 1, 2, 4; US3 scenarios 1–2; FR-001, FR-002 (listed models), FR-005, FR-006, FR-008, FR-009, FR-013, FR-014 (composer cases); SC-002, SC-003, SC-004
 - **Verify**: `pnpm --filter @micold/client test -- modelChip ChoiceChip TranscriptView commands`; `mise run client-e2e` (`e2e/composer.spec.ts`); `mise run client-e2e-stack` (`e2e/stack/structured.spec.ts`)
 - **Depends on**: M1
 - **Tier**: full
@@ -261,7 +262,7 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 
 - **Tasks**: T034–T041
 - **Deliverable**: **Other model…** in the model chip opens a dialog that refuses invalid names with a reason and changes the model to a valid typed name.
-- **Satisfies**: US1 scenario 6 (typed name); US2 scenario 3; FR-002 (typed name), FR-007 (client); SC-001
+- **Satisfies**: US1 scenario 6 (typed name); US2 scenario 3; FR-002 (typed name), FR-007 (client); SC-001, SC-004
 - **Verify**: `pnpm --filter @micold/protocol test -- model`; `pnpm --filter @micold/client test -- modelChip TextEntryDialog`; `mise run client-e2e` (typed-name cases of `e2e/composer.spec.ts`)
 - **Depends on**: M3
 - **Tier**: full
@@ -270,7 +271,7 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 
 - **Tasks**: T042–T045
 - **Deliverable**: the web New session dialog offers a model for a structured Claude Code session, and the new session's first prompt runs on it.
-- **Satisfies**: US1 scenario 7; FR-012; FR-014 (dialog case); SC-005
+- **Satisfies**: US1 scenario 7; FR-012; FR-014 (dialog case); SC-004, SC-005
 - **Verify**: `pnpm --filter @micold/client test -- NewSessionDialog`; `mise run client-e2e` (`e2e/new-session-picker.spec.ts`)
 - **Depends on**: M2, M4
 - **Tier**: light
