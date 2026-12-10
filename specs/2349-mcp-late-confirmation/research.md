@@ -54,17 +54,21 @@ choices the spec leaves to the plan, from the code as it is on `main`
 
 ## R4 — What "same arguments" compares
 
-- **Decision**: The tool name plus a SHA-256 digest of the parsed `Operation`'s `Debug` text,
-  stored as a 32-byte `CallKey` on the live and the ended entry.
+- **Decision**: The tool name plus a SHA-256 digest of a canonical encoding of the parsed
+  `Operation` (`CallKey::of`, which feeds every field in a fixed order, including the full text
+  inside `NonEmptyText`), stored as a 32-byte `CallKey` on the live and the ended entry. Not the
+  `Debug` text: `NonEmptyText`'s `Debug` shows only the length (`crates/micold-core/src/mcp/tools.rs`),
+  so two texts of equal length would share a key.
 - **Rationale**: FR-011 compares the target and every flag. `Operation` holds `text` for
   `send_session_input`; storing a digest keeps the agent's text out of a map that lives until the
-  daemon stops. `Debug` is stable within one build, and ids never survive a restart, so the key
-  never crosses builds. A follow-up that names the target differently (`stop_session` with the
+  daemon stops. The encoding is stable within one build, and ids never survive a restart, so the
+  key never crosses builds. A follow-up that names the target differently (`stop_session` with the
   session omitted versus its own id) is a different call: the agent repeats the call it made.
   The key covers the arguments only. What they resolve to is checked later, at the confirmation
   step (R5): `send_parent_input` has no target argument and resolves its parent session on every
   call, and a target session may restart while the prompt is retained.
-- **Alternatives**: storing the `Operation` (keeps the text in memory for the daemon's life);
+- **Alternatives**: hashing the `Operation`'s `Debug` text (hides `text` behind its length, so a
+  changed text of equal length would pass); storing the `Operation` (keeps the text in memory for the daemon's life);
   comparing only target and flags (a changed `text` would be typed under an allow given for other
   text the user never saw either way, but the spec says the arguments must match).
 
