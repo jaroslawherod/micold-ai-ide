@@ -42,6 +42,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Plan | 2 | fix diff | 01b8b4f26eafadd3cbe91211fb44c90edd76a2ca | 19b37912b5911796d9eee50c4c7836b5e6b0e633:01b8b4f26eafadd3cbe91211fb44c90edd76a2ca | CLEAN |
 | Tasks | 1 | design | 35474a830f8479f279e5f1b0f908d80043cccf73 | a6f16136400eff1900f543ef4366d04e6de3af2f:3a861cc61ac1bfb44d3af640861a84d47078f455 | CHANGES: 1 MAJOR, 2 MINOR (all fixed; plan D3 test 3 corrected: fixture sessions are not live until started) |
 | Tasks | 2 | design | 03c2421841210a9e449d938a11a47057de3705f6 | a11f975934ea24d2fc4bdbdbaccd20019054b85c:6cd5aa6ad0476483a537c8fba9e0ca4f61d8e041 | CLEAN: 1 MINOR (fixed, prose only) |
+| Tasks | 3 | design | a8dcbdf305150bc043aea231055a4a0a52ecc2d1 | b02d2d1c987eaf311076d6d10538ceb27ebfa454:a8dcbdf305150bc043aea231055a4a0a52ecc2d1 | CLEAN (full round after rebase onto c3b204eca; replay only, plan/tasks fit main) |
 
 ## Declined review findings
 
