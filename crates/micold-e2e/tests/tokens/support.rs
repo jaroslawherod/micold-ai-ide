@@ -324,6 +324,31 @@ pub fn cloned_project(api: &Api, ws: &mut Ws, daemon: &str, url: &str) -> String
     project
 }
 
+/// Stops daemon-0's process and waits until the orchestrator has seen it go and come back: until
+/// the drop is seen, `list_daemons` still says `online` and a request is refused `offline`.
+pub fn restart_daemon(api: &Api, daemon: &str) {
+    let _ = api.cluster.exec(
+        &api.cluster
+            .orchestrator_pod()
+            .expect("the orchestrator pod"),
+        "daemon-0",
+        &["sh", "-c", "kill -TERM 1"],
+    );
+    api.until(
+        &format!("daemon {daemon} to drop"),
+        Duration::from_secs(60),
+        || {
+            let reply = api.connect().ask(json!({"type":"list_daemons"})).ok()?;
+            let online = reply["rows"]
+                .as_array()?
+                .iter()
+                .any(|d| d["id"] == daemon && d["status"] == "online");
+            (!online).then_some(())
+        },
+    );
+    api.wait_online(daemon, Duration::from_secs(180));
+}
+
 /// Waits for the orchestrator pod to be Ready; when it is not, panics with what says why: the
 /// pods, their description and the tail of every container's log.
 pub fn ready(cluster: &Cluster) {

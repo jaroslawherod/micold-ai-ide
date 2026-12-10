@@ -10,7 +10,7 @@ use std::time::Duration;
 use micold_e2e::env::cluster_or_skip;
 use serde_json::{json, Value};
 
-use crate::support::{cloned_project, forget_tokens_of, ready, Api, DAEMONS};
+use crate::support::{cloned_project, forget_tokens_of, ready, restart_daemon, Api, DAEMONS};
 
 const OWN: &str = "fake-good-initech-0123456789";
 const URL: &str = "https://github.com/initech/core";
@@ -116,8 +116,8 @@ fn a_daemon_killed_with_a_running_task_lists_it_and_restart_hands_a_fresh_token(
 }
 
 /// #2299: a project cloned after the daemon went stateless is listed again once daemon-0 restarts
-/// (what `local-stack-down` then `local-stack` does to it): the orchestrator's registry places it,
-/// and lists it to the restarted daemon, which keeps no catalog.
+/// and the orchestrator container restarts (what `local-stack-down` then `local-stack` does): the
+/// orchestrator's registry places it, and lists it to the restarted daemon, which keeps no catalog.
 #[test]
 fn a_project_cloned_after_migration_is_listed_again_when_the_daemon_restarts() {
     let Some(cluster) = cluster_or_skip("tokens::stateless") else {
@@ -141,14 +141,14 @@ fn a_project_cloned_after_migration_is_listed_again_when_the_daemon_restarts() {
         || (!exists(&api, "projects.json")).then_some(()),
     );
 
-    let _ = api.cluster.exec(
-        &api.cluster
-            .orchestrator_pod()
-            .expect("the orchestrator pod"),
-        "daemon-0",
-        &["sh", "-c", "kill -TERM 1"],
-    );
-    api.wait_online(daemon, Duration::from_secs(120));
+    // #2299 is the whole stack: the daemon restarts (and is seen to drop, so no pre-kill link
+    // answers), then the orchestrator container, which forgets the daemon's earlier boot.
+    restart_daemon(&api, daemon);
+    let pod = cluster.orchestrator_pod().expect("the orchestrator pod");
+    let _ = cluster.exec(&pod, "orchestrator", &["sh", "-c", "kill -TERM 1"]);
+    ready(&cluster);
+    let api = Api::open(&cluster);
+    api.wait_online(daemon, Duration::from_secs(180));
     // The orchestrator's cached view may list the row before the daemon does: ask the daemon.
     api.until(
         "the restarted daemon to list the project again",

@@ -247,6 +247,21 @@ async fn a_connect_reconciles_the_daemons_placements() {
     assert_eq!(rows.len(), 1, "{rows:?}");
 }
 
+/// Waits until the restarted daemon's catalog lists `repo` again.
+async fn listed_again(state: &DaemonState, repo: &std::path::Path) {
+    within("the placed project is listed again", async {
+        while !state
+            .catalog_snapshot()
+            .projects
+            .iter()
+            .any(|p| p.path == repo)
+        {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await;
+}
+
 /// T005 (research R2): a stateless daemon back after a restart with an empty catalog gets its
 /// placed projects again and keeps its placements.
 #[tokio::test(flavor = "multi_thread")]
@@ -270,12 +285,7 @@ async fn a_restarted_stateless_daemon_keeps_its_placements() {
         a.boot_id = Some("boot-2".to_owned());
     });
     again.listed_online(&api.orchestrator).await;
-    within("the placed project is listed again", async {
-        while state.catalog_snapshot().projects.is_empty() {
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
-    })
-    .await;
+    listed_again(&state, &repo).await;
     // Give the add-only reconcile its turn; the placement is never pruned.
     tokio::time::sleep(Duration::from_millis(300)).await;
     let rows = registry(&mut ws).await;
@@ -283,8 +293,9 @@ async fn a_restarted_stateless_daemon_keeps_its_placements() {
 }
 
 /// #2299: the whole stack restarts (`local-stack-down`, then `local-stack`): the orchestrator
-/// comes back with no memory of the daemon's earlier boot, and the stateless daemon with an empty
-/// catalog. A project added before the restart is still listed, from the registry's placement.
+/// comes back with the registry's persisted placements (#2277 M1) and the stateless daemon with an
+/// empty catalog. A project added before the restart is listed again, from the registry's persisted
+/// placement.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_project_added_is_listed_again_when_orchestrator_and_daemon_both_restart() {
     let home = tempfile::tempdir().unwrap();
@@ -312,17 +323,7 @@ async fn a_project_added_is_listed_again_when_orchestrator_and_daemon_both_resta
         a.boot_id = Some("boot-2".to_owned());
     });
     again.listed_online(&api.orchestrator).await;
-    within("the added project is listed again", async {
-        while !state
-            .catalog_snapshot()
-            .projects
-            .iter()
-            .any(|p| p.path == repo)
-        {
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
-    })
-    .await;
+    listed_again(&state, &repo).await;
 }
 
 /// T005 (data-model.md *prune_empty_unplaced*): an empty unplaced entry goes when the orchestrator
