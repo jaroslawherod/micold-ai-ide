@@ -202,7 +202,7 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 - **Tasks**: T001–T021
 - **Deliverable**: a structured session's composer shows an always-visible **Model** chip under the pill bar that reads the session's model and changes it through the new `set_model` request (invalid names refused `invalid_model`, refusals shown); every client's session row carries `model`; the user guide describes the chip and the API addition.
 - **Satisfies**: US1 acceptance scenarios 1–6; US3 acceptance scenario 2; FR-003, FR-004, FR-005, FR-006, FR-009; FR-001 and FR-010 for the model; SC-003 after a reload
-- **Verify**: `scripts/build-lock.sh cargo test -p micold-daemon --test orchestrator a_sessions_model`; `mise run test-core`; `mise run api-types -- --check`; `cd packages/protocol && npx jest && npm run typecheck`; `cd apps/client && npm run typecheck && npx jest tests/transcript`; `cd apps/client && npx playwright test e2e/composer.spec.ts e2e/pseudo.spec.ts`; `cd apps/client && npx playwright test -c playwright.stack.config.ts e2e/stack/structured.spec.ts`
+- **Verify**: `scripts/build-lock.sh cargo test -p micold-daemon --test orchestrator a_sessions_model`; `mise run test-core`; `mise run api-types -- --check`; `cd packages/protocol && npm run typecheck`; `cd apps/client && npx jest --selectProjects protocol`; `cd apps/client && npm run typecheck && npx jest tests/transcript`; `cd apps/client && npx playwright test e2e/composer.spec.ts e2e/pseudo.spec.ts`; `cd apps/client && npx playwright test -c playwright.stack.config.ts e2e/stack/structured.spec.ts`
 - **Depends on**: —
 - **Tier**: full
 
