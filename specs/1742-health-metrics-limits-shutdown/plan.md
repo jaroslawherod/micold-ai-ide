@@ -50,7 +50,7 @@ per-identity metric labels (FR-010); no daemon protocol version bump.
 | FR-003 | `TokenBucket` owned per `/api/ws` connection in `ws.rs` | R2, contracts/client-api.md |
 | FR-003a | upgrade limiter in `ws::serve`; shared forwarded-address fn with `auth_http.rs` | R3 |
 | FR-004 | `ErrorCode::RateLimited`, reason `session_rate`; client copy | contracts/client-api.md |
-| FR-005 | two `ByteBucket`s per link: `link.rs` read loop (in), `Hub::to_daemon_paced` before the route queue (out) | R4, data-model |
+| FR-005 | two `ByteBucket`s per link: `link.rs` read loop (in), charged in `Hub::to_daemon`, awaited by client readers in `ws.rs`/`client.rs` (out) | R4, data-model |
 | FR-006 | `[limits]` → `LimitSettings`, `Limit = Off \| On(NonZeroU32)` | R5, contracts/client-api.md |
 | FR-007 | `shutdown.rs`, `Readiness::draining`, accept loops select on the token, `going_away` + 1012 | R7 |
 | FR-008 | `TaskTracker` wait, `pool.close()`, std-thread watchdog at 25 s, second signal ignored | R7, data-model *Shutdown* |
@@ -92,9 +92,12 @@ Re-checked after Phase 1 design: unchanged. No violations; Complexity Tracking e
   `terminal_resize`, R2), client gauge guard and byte counts, `going_away` + 1012 on drain.
 - `link.rs` / `link_listener.rs`: link gauge guard, inbound `ByteBucket` in the read loop, byte
   counts, 1012 on drain, stop accepting.
-- `hub.rs`: per-link outbound `ByteBucket` in the link entry; new async `to_daemon_paced` awaits it
-  then calls `to_daemon`; `client.rs` (~295) and `list.rs` (~213) call the paced form, so a client
-  over the cap is slowed and its route is never ended as `slow-consumer` by the cap (R4).
+- `hub.rs`: per-link outbound `ByteBucket` in the link entry; the sync `to_daemon` charges it;
+  new `outbound_ready_at(daemon)`. No signature changes: `Conversation::send` (`list.rs`) and the
+  terminal relay (`terminal.rs`) stay sync and never wait.
+- `ws.rs` connection loop and `client.rs` (~295) loop: before taking the next frame bound for
+  daemon D (requests and terminal input/resize), await `outbound_ready_at(D)`, so a client over
+  the cap is slowed by TCP back pressure and neither ends as `slow-consumer` nor as `busy` (R4).
 - `ops.rs` tests: the existing test asserting `/metrics` is 404 now asserts 200 and the text.
 - `auth_http.rs`: forwarded-address fn extracted and shared; limiter behind `KeyedLimiter`;
   refusals counted as `sign_in_rate`.
@@ -136,6 +139,7 @@ Re-checked after Phase 1 design: unchanged. No violations; Complexity Tracking e
 | US2.5, FR-003a | orchestrator integration | upgrades from one address over limit → 4429; another address served |
 | US2.7, D2 | orchestrator integration | daemon over cap: inbound slowed; outbound has its own cap; second link unaffected; a client sending toward the daemon over the cap is slowed and its route stays open (no `slow-consumer`) |
 | R2 terminal exemption | orchestrator integration | 100 `terminal_input` frames in 1 s on one connection: none refused, and later requests still have their budget |
+| R4 terminal input paced | orchestrator integration | terminal input sent above the outbound cap: slowed to the cap, never `busy`; terminal output from the daemon keeps arriving meanwhile |
 | US3.1–3.4, SC-003/004, second signal | orchestrator integration (`Shutdown` driven by a test trigger) + e2e (real SIGTERM to the image, `crates/micold-e2e/tests/ops/`) | readyz 503, notices received, write completes, stuck peer → exit < 25 s |
 | FR-009 sign-in refusal counted | orchestrator integration | over sign-in limit → `sign_in_rate` grows |
 | US2.6, client reconnect on 1012 | client jest (`packages/protocol`), Playwright Chromium/Firefox/WebKit, quickstart §B visual pass (steps 4, 4a, 6) | refusal copy shown; `going_away` reconnects without banner |
@@ -166,7 +170,7 @@ specs/1742-health-metrics-limits-shutdown/
 crates/micold-core/src/orchestrator/{limits.rs,metrics.rs}          # new
 crates/micold-core/src/client_api/messages.rs
 crates/micold-daemon/src/orchestrator/{shutdown.rs}                  # new
-crates/micold-daemon/src/orchestrator/{mod.rs,config.rs,ops.rs,ws.rs,link.rs,link_listener.rs,hub.rs,client.rs,list.rs,auth_http.rs,enroll_http.rs}
+crates/micold-daemon/src/orchestrator/{mod.rs,config.rs,ops.rs,ws.rs,link.rs,link_listener.rs,hub.rs,client.rs,auth_http.rs,enroll_http.rs}
 Cargo.toml                                                           # tokio-util "rt"
 crates/micold-daemon/src/orchestrator_link/{mod.rs,tls.rs}
 crates/micold-daemon/tests/orchestrator/
