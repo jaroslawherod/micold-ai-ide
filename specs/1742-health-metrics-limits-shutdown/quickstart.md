@@ -11,7 +11,7 @@ Prerequisites: `mise trust`, a built workspace, and for §B a `:dev` image (`mis
 | Schema and types | `scripts/api-types.sh` then `git diff --exit-code packages/protocol` | generated TS matches the Rust types |
 | Client | `pnpm --filter @micold/client test` | `rate_limited` copy, `going_away` / 1012 reconnect |
 | Browser parity | Playwright on Chromium, Firefox, WebKit (`apps/client/e2e`) | US2.6 refusal shown the same on all three |
-| End to end | `scripts/build-lock.sh cargo test -p micold-e2e --test ops` | real orchestrator image: metrics, shutdown under 25 s |
+| End to end | `MICOLD_E2E_SUITES=ops,restart mise run e2e-kind` | real orchestrator image: metrics, shutdown under 25 s |
 | Gate | `mise run gate` | all of the above that CI runs |
 
 ## B. Manual run
