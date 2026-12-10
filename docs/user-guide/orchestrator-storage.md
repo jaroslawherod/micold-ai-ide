@@ -79,12 +79,13 @@ sockets and temporary files.
 | GitHub token values, signing keys, the certificate authority | Yes, as files under the data directory |
 | The task book: which task each daemon holds, and the tasks a daemon restart interrupted | Yes, in the database. A task that was running is listed as running again, or as interrupted when its daemon restarted too |
 | The last boot id seen of each daemon | Yes, in the database. A daemon whose id was never seen counts as restarted, so its placed projects are listed on it again once |
+| The handover notes: which token (id and name) and which upstream credential names the orchestrator handed to each running task | Yes, in the database. A token replaced or removed after only the orchestrator restarted still reaches the task that holds it. A note goes when its task ends and when its daemon is forgotten; a daemon restart keeps it, and Restart hands the current token again. A clone's note is not kept |
 | Git clones, worktrees, Claude conversations and the Claude sign-in of a daemon | Yes, on the daemon's volume |
 | Each session's model, effort, permission mode, main flag, unread mark and label, also for a session never prompted | Yes, one record file per session in `sessions/` of the daemon's volume. A closed session or a removed project loses its record. The files hold ids, names, paths and settings, never a token value |
 | Terminal and shell sessions' running processes and live output | No: a process does not outlive its container |
 | Sockets, `/run/micold`, `/tmp` | No: scratch, rebuilt at start (task tokens are issued again) |
 
-The task book holds ids, names and paths, never a token value.
+The task book and the handover notes hold ids, names and paths, never a token value.
 
 A daemon outside local mode keeps no project list of its own (the orchestrator owns it), but it does
 write these session records. That amends the earlier rule that such a daemon writes no state file

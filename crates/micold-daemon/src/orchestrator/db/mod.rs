@@ -26,6 +26,7 @@ mod audit;
 mod auth;
 pub mod daemon_migrations;
 pub mod env_notices;
+pub mod handovers;
 pub mod import;
 pub mod migrate;
 pub mod projects;

@@ -77,11 +77,16 @@ impl SqlSetupStore {
     }
 
     /// Forget everything kept for `daemon`: the command of each of its projects and, with them,
-    /// its task book rows and boot id (#2309).
+    /// its task book rows, boot id and handover notes (#2309).
     pub fn forget_daemon(&self, daemon: &str) -> Result<(), StoreError> {
         self.db.run(async {
             let mut tx = self.db.begin_write().await?;
-            for table in ["project_setup", "task_book_rows", "daemon_boots"] {
+            for table in [
+                "project_setup",
+                "task_book_rows",
+                "daemon_boots",
+                "handover_notes",
+            ] {
                 sqlx::query(&format!(
                     "DELETE FROM {table} WHERE tenant_id = $1 AND daemon_id = $2"
                 ))

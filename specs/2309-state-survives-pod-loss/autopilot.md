@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2309
 - **Worktree branch**: claude/project-thread-nt4ivh
 - **Started**: 2026-12-09
-- **Phase**: verify (M2)
-- **Next step**: reviews A and B of M2 (no Agent tool in the unit; orchestrator dispatches), then CI on the M2 PR, squash-merge on green
+- **Phase**: verify (M3)
+- **Next step**: M3 gate and reviews A/B (orchestrator dispatches; no Agent tool in the unit), then CI on the M3 PR
 
 ## Pull requests
 
@@ -19,15 +19,15 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|
 | #2319 | Design | merged | ac897a81d8c7629b78627f97da0534bad60358a0 |
 | #2330 | M1 | merged | 4429bf8490f24343a00b58a8bcf94093f422fc00 |
-| #2336 | M2 | draft | - |
+| #2336 | M2 | merged | e10030e4c |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
 | M1 | T001-T020 | full | The reported bug: structured Auto discovery and Restart, task book and boot ids in the SQL store, orchestrator data lock, pod_recovery e2e, chart check, docs | #2330 | merged (4429bf849) |
-| M2 | T021-T028, T034-T035 | full | Daemon session records, restore before discovery, daemon lock, e2e for settings and never-prompted sessions | to open | implemented, gate running, reviews A/B pending |
-| M3 | T029-T033, T036-T037 | full | Handover notes in the store (migration 0014), e2e for a replaced token | - | pending |
+| M2 | T021-T028, T034-T035 | full | Daemon session records, restore before discovery, daemon lock, e2e for settings and never-prompted sessions | #2336 | merged (e10030e4c) |
+| M3 | T029-T033, T036-T037 | full | Handover notes in the store (migration 0014), e2e for a replaced token | to open | implemented, gate running |
 
 ## Decisions
 

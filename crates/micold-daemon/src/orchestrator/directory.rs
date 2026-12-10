@@ -3436,6 +3436,7 @@ impl InProcess {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .retain(|(d, _), _| d != daemon);
         self.shared.tasks().forget_daemon(daemon);
+        self.shared.handovers().forget_daemon(daemon);
         let Some(store) = self.tokens.clone() else {
             return;
         };

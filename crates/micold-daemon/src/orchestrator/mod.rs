@@ -990,6 +990,19 @@ async fn serve_all(
             db::task_book::SavedTaskBook::default()
         });
         shared.tasks().attach(store, saved);
+        // The handover notes of running tasks, likewise (FR-010).
+        let store = Arc::clone(&tokens.handover_notes);
+        let saved = tokio::task::spawn_blocking({
+            let store = Arc::clone(&store);
+            move || store.load()
+        })
+        .await
+        .map_err(io::Error::other)?
+        .unwrap_or_else(|error| {
+            tracing::warn!(%error, "the saved handover notes could not be read: starting with none");
+            Vec::new()
+        });
+        shared.handovers().attach(store, saved);
     }
     // Served until this future ends.
     let _api = api.map(|api| {

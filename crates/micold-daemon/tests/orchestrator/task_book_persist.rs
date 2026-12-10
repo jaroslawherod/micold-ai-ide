@@ -99,6 +99,37 @@ async fn a_replaced_orchestrator_lists_the_running_task_while_its_daemon_did_not
     drop(d);
 }
 
+/// #2309 US4 AS1, AS2 (FR-010): the orchestrator alone restarts while a task holds token T, and T
+/// is then replaced: the daemon holding the task gets the new value. A task that had ended is not
+/// restored from its note.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_token_replaced_after_an_orchestrator_restart_reaches_the_running_task() {
+    let _quiet = crate::support::children_quiet().await;
+    let (api, state, one, _) = replaced_orchestrator().await;
+    let mut ws = api.client().await;
+    let d = Daemon::link_announcing(&api.orchestrator, "d1", state, |_| {});
+    d.listed_online(&api.orchestrator).await;
+    assert!(interrupted(&mut ws, 20).await.is_empty(), "not a restart");
+    let listed = ws.ask(json!({"id":21,"type":"list_github_tokens"})).await;
+    let token = listed["tokens"]
+        .as_array()
+        .and_then(|t| t.iter().find(|t| t["name"] == "org"))
+        .and_then(|t| t["id"].as_str())
+        .unwrap_or_else(|| panic!("no org token: {listed}"))
+        .to_owned();
+    let replaced = ws
+        .ask(json!({"id":22,"type":"replace_github_token","token":token,
+            "value":"fake-good-replacement-for-the-org","owner":"max-speed"}))
+        .await;
+    assert!(replaced["tokens"].is_array(), "{replaced}");
+    crate::support::within("the replaced token reaches the task", async {
+        while served(&d, &one).as_deref() != Some("fake-good-replacement-for-the-org") {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await;
+}
+
 /// US2 AS1, SC-004: the daemon restarted while the orchestrator was down: the task is interrupted.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_replaced_orchestrator_lists_the_task_interrupted_when_its_daemon_restarted_too() {

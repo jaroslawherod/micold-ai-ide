@@ -17,11 +17,19 @@
 //! sets a model, so the model of a record is tested on the daemon
 //! (`session_records_restore.rs`).
 //!
+//! M3 replaces the token after the orchestrator alone restarted: a terminal opened at the
+//! project's location then runs `git fetch` and the fake GitHub must see the replacement, which
+//! only reaches the task when the orchestrator remembers its hand-over note across the restart
+//! (US4, FR-010). The secret scan covers both values and the database, so also the
+//! `handover_notes` table.
+//!
 //! The suite's first run (the `ci/e2e.yaml` release) has no real daemon: the test skips there and
 //! `scripts/e2e-kind.sh` runs it again on the tokens release (`MICOLD_E2E_DAEMONS=1`). Before the
 //! change, the conversation came back as a terminal session and the task was forgotten.
 
 use std::time::{Duration, Instant};
+
+use base64::Engine as _;
 
 use micold_e2e::cluster::Cluster;
 use micold_e2e::env::cluster_or_skip;
@@ -33,11 +41,12 @@ use serde_json::{json, Value};
 #[path = "../tokens/support.rs"]
 mod support;
 
-use support::{cloned_project, forget_tokens_of, ok, ready, Api, DAEMONS, IDENTITY};
+use support::{cloned_project, forget_tokens_of, ok, ready, token_id, Api, DAEMONS, IDENTITY};
 
 const DAEMON: &str = "daemon-0";
 const URL: &str = "https://github.com/octo/repo";
 const TOKEN: &str = "fake-good-octo-pod-recovery-0123456789";
+const REPLACED_TOKEN: &str = "fake-good-octo-pod-recovery-replaced-9876543210";
 const PROMPT: &str = "pod recovery default prompt";
 const FOLLOW_UP: &str = "pod recovery follow-up prompt";
 const BRANCH: &str = "pod-recovery-worktree";
@@ -337,11 +346,13 @@ fn assert_back(cluster: &Cluster, project: &str, tasks: usize, customs: &[Custom
     );
 
     // SC-006: no token value in the orchestrator's state files (its token store holds the values).
-    let scan = SecretScan::new().secret("project token", TOKEN);
+    let scan = SecretScan::new()
+        .secret("project token", TOKEN)
+        .secret("replaced token", REPLACED_TOKEN);
     let found = in_orchestrator(
         cluster,
         &format!(
-            "grep -rIl -F -- '{TOKEN}' {ORCHESTRATOR_DATA} --exclude-dir=github-tokens 2>/dev/null; true"
+            "grep -rIl -F -e '{TOKEN}' -e '{REPLACED_TOKEN}' {ORCHESTRATOR_DATA} --exclude-dir=github-tokens 2>/dev/null; true"
         ),
     );
     // SC-006: nor in the daemon's volume, its session records included. The scan is only worth
@@ -360,13 +371,74 @@ fn assert_back(cluster: &Cluster, project: &str, tasks: usize, customs: &[Custom
     let in_daemon_volume = in_daemon(
         cluster,
         &format!(
-            "grep -rIl -F -- '{TOKEN}' /var/lib/micold-daemon* $HOME/.local/share/micold* 2>/dev/null; true"
+            "grep -rIl -F -e '{TOKEN}' -e '{REPLACED_TOKEN}' /var/lib/micold-daemon* $HOME/.local/share/micold* 2>/dev/null; true"
         ),
     );
     scan.assert_none(&[
         ("the orchestrator's state files", &found),
         ("the daemon's volume", &in_daemon_volume),
     ]);
+}
+
+/// US4 AS1 (FR-010): the token is replaced while the task holds it, after the orchestrator alone
+/// restarted. A terminal at the project's location asks its task for a token when it fetches, so
+/// the fake GitHub sees the replacement only if the daemon was told of it.
+fn assert_replaced_token_reaches_task(cluster: &Cluster, project: &str) {
+    ready(cluster);
+    let api = Api::open(cluster);
+    api.wait_online(DAEMONS[0], Duration::from_secs(180));
+    let mut ws = api.connect();
+    let list = ws
+        .ask(json!({"type":"list_github_tokens"}))
+        .expect("list_github_tokens");
+    ok(
+        ws.ask(
+            json!({"type":"replace_github_token","token":token_id(&list, "recovery"),
+            "value":REPLACED_TOKEN,"owner":"octo"}),
+        )
+        .expect("replace_github_token"),
+        "replace_github_token",
+    );
+    let created = ok(
+        ws.ask(
+            json!({"type":"create_session","daemon":DAEMONS[0],"project":project,
+            "location":format!("{project}#"),"kind":"terminal"}),
+        )
+        .expect("create_session"),
+        "create_session",
+    );
+    let terminal = created["session"]
+        .as_str()
+        .expect("a session id")
+        .to_owned();
+    ok(
+        ws.ask(json!({"type":"open_terminal","daemon":DAEMONS[0],"session":terminal}))
+            .expect("open_terminal"),
+        "open_terminal",
+    );
+    let before = api.git_tokens("octo/repo").len();
+    ws.tell(json!({
+        "type":"terminal_input","session":terminal,"serial":1,
+        "data":base64::engine::general_purpose::STANDARD.encode("git fetch origin\n"),
+    }))
+    .expect("terminal_input");
+    api.until(
+        "the terminal's git fetch to reach the fake",
+        Duration::from_secs(60),
+        || (api.git_tokens("octo/repo").len() > before).then_some(()),
+    );
+    let seen = api.git_tokens("octo/repo");
+    assert!(
+        seen[before..].iter().all(|t| t == REPLACED_TOKEN),
+        "the task still held the old token after the orchestrator restarted: {:?}\n{}",
+        &seen[before..],
+        api.diagnostics()
+    );
+    ok(
+        ws.ask(json!({"type":"end_session","daemon":DAEMONS[0],"session":terminal}))
+            .expect("end_session"),
+        "end_session",
+    );
 }
 
 /// A session at `location` that is never prompted, with a permission mode and an effort of its own.
@@ -484,6 +556,8 @@ fn a_deleted_pod_a_restarted_orchestrator_and_a_restarted_daemon_lose_nothing() 
         &[(&custom, "plan", "high")],
         "a restart of the orchestrator container",
     );
+    // US4: a token replaced now reaches the running task through the note on the volume.
+    assert_replaced_token_reaches_task(&cluster, &project);
 
     // 3. A daemon container alone restarts: its task is interrupted, its conversation comes back.
     let pod = cluster.orchestrator_pod().expect("the orchestrator pod");
