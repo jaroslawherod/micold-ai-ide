@@ -89,6 +89,8 @@ function stubApi(): Api {
     listProjectRegistry: async () => [],
     updateProject: async () => [],
     deleteProject: async () => [],
+    setProjectJiraToken: async () => false,
+    dismissTrackerNotice: async () => undefined,
     getLabelMapping: async () => [],
     setLabelMapping: async (_daemon, entries) => entries,
     connection: { get: () => state, subscribe: () => () => undefined },

@@ -932,7 +932,19 @@ export class RealOrchestratorApi implements OrchestratorApi {
     if (patch.envAllowlist !== undefined) wire.env_allowlist = [...patch.envAllowlist];
     if (patch.jira !== undefined) wire.jira = jiraToWire(patch.jira);
     if (patch.defaultPrompt !== undefined) wire.default_prompt = patch.defaultPrompt;
+    if (patch.tracker !== undefined) wire.tracker = patch.tracker;
     return this.registry({ type: "update_project", project, patch: wire });
+  }
+
+  async setProjectJiraToken(project: string, token: string | null): Promise<boolean> {
+    const reply = await this.request({ type: "set_project_jira_token", project, token });
+    if (reply.type !== "jira_token") throw new ApiError("internal");
+    return reply.saved;
+  }
+
+  async dismissTrackerNotice(project: string): Promise<void> {
+    const reply = await this.request({ type: "dismiss_tracker_notice", project });
+    if (reply.type !== "ok") throw new ApiError("internal");
   }
 
   async deleteProject(project: string, removeCredentials: string[]): Promise<RegistryProjectEntry[]> {
@@ -1372,6 +1384,8 @@ function registryEntry(row: Wire.RegistryProject): RegistryProjectEntry {
     jira: row.jira ? jiraFromWire(row.jira) : null,
     defaultPrompt: row.default_prompt ?? null,
     defaultPromptMax: row.default_prompt_max ?? 0,
+    tracker: row.tracker ?? null,
+    jiraTokenSaved: row.jira_token_saved ?? false,
     placements: row.placements.map((p) => ({ daemon: p.daemon, path: p.path })),
   };
 }
