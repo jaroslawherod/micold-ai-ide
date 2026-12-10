@@ -28,6 +28,23 @@ off for every project of its daemon.
 This feature makes the choice of tracker, its connection and its credential a setting of the
 project alone, and removes the daemon-level switches and token entry it replaces.
 
+## Clarifications
+
+### Session 2026-12-10
+
+- Q: Once a project's Jira API token is entered, does the orchestrator keep it and hand it to a
+  daemon only with the work that needs it, or copy it to every daemon the project is placed on? → A:
+  The orchestrator keeps it and hands it over per piece of work, as it does named GitHub tokens; no
+  daemon stores it. _(agent-resolved: docs/user-guide/daemon-configuration.md#tokens-a-daemon-is-handed,
+  #a-stateless-daemon-and-what-a-restart-does: with an orchestrator, tokens belong to the
+  orchestrator and a linked daemon keeps nothing of its own)_
+- Q: Does a daemon with no orchestrator link need a per-project tracker setting of its own? → A: No.
+  A daemon in local mode keeps its own settings and today's switches and Jira tokens; FR-008 and US3
+  apply to daemons linked to an orchestrator. _(agent-resolved:
+  docs/user-guide/daemon-configuration.md#a-stateless-daemon-and-what-a-restart-does (local mode
+  keeps its files); spec.md#assumptions (the web client, which reaches daemons only through the
+  orchestrator, is the only settings UI updated))_
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Choose a project's issue tracker in its settings (Priority: P1)
@@ -110,7 +127,7 @@ connection, and that *From a Jira ticket* lists the same tickets as before.
 
 A user looking for where to set up Jira or GitHub issues finds it only under the project. The
 *Integrations* group of a daemon linked to an orchestrator no longer has *GitHub issues* or *Jira*
-switches or Jira token fields (a standalone daemon: see *Edge Cases*).
+switches or Jira token fields (a daemon in local mode keeps them: see *Edge Cases*).
 
 **Why this priority**: two places to set the same thing is the confusion the issue reports; it
 matters once US1 and US2 work.
@@ -147,11 +164,10 @@ switch and no Jira token field, and that each project card has an *Issue tracker
 - A daemon older than this feature, linked to an upgraded orchestrator, keeps using its own switches
   and Jira tokens until it is upgraded; the project's settings page says the daemon is too old to
   follow the project's tracker setting.
-- A daemon not linked to any orchestrator has no project registry: [NEEDS CLARIFICATION: does a
-  standalone daemon (no orchestrator) need a per-project tracker setting of its own, or is the
-  orchestrator-held setting enough, with a standalone daemon keeping today's behavior? The answer
-  sets whether FR-008 and US3 also apply to a standalone daemon; until it is answered they apply to
-  daemons linked to an orchestrator only.]
+- A daemon not linked to any orchestrator (local mode) has no project registry: it keeps today's
+  behavior, its own *GitHub issues* and *Jira* switches and its own Jira tokens. FR-008 and US3 apply
+  to daemons linked to an orchestrator only; when a local-mode daemon later links, FR-012 migrates
+  its settings as for any other daemon.
 - A project set to *GitHub issues* whose token cannot read the repository entered (another owner, no
   access): the picker says the token has no access to that repository, naming the project's token
   mapping and repository as the settings to fix.
@@ -188,18 +204,17 @@ switch and no Jira token field, and that each project card has an *Issue tracker
   base URL (the fields the project's *Jira* group holds today) and a Jira API token as the project's
   credential.
 - **FR-005**: The Jira API token MUST be entered once per project and be usable on every daemon the
-  project is placed on, without entering it on a daemon. [NEEDS CLARIFICATION: once entered, should
-  the orchestrator keep the token and hand it to a daemon only with each task that needs it (as named
-  GitHub tokens are), or copy it to every daemon the project is placed on, so a daemon can read Jira
-  while the orchestrator is down?]
+  project is placed on, without entering it on a daemon. The orchestrator MUST keep the token and hand
+  it to a daemon only for the work of that project that needs it, as it does named GitHub tokens; a
+  linked daemon MUST NOT write it to disk.
 - **FR-006**: A credential MUST be write-only in the UI: once saved the field is cleared, and the page
   shows only whether one is saved, never its value. It MUST never be written to a log.
 - **FR-007**: The web client's settings MUST show an *Issue tracker* group in each project's card,
   with the tracker choice and the fields of the chosen tracker, and a save button for the group.
   A refused save MUST show the reason in that group and store nothing.
 - **FR-008**: The web client's settings MUST NOT show a *GitHub issues* switch, a *Jira* switch or
-  Jira token fields at daemon level for a daemon linked to an orchestrator (a standalone daemon: see
-  the clarification in *Edge Cases*). The *Pull request status* switch and the *Branch type from issue
+  Jira token fields at daemon level for a daemon linked to an orchestrator (a daemon in local mode
+  keeps them: see *Edge Cases*). The *Pull request status* switch and the *Branch type from issue
   label* mapping are not part of this feature and stay where they are.
 - **FR-009**: The *New worktree* dialog MUST offer *From a GitHub issue* only for a project set to
   *GitHub issues*, and *From a Jira ticket* only for a project set to *Jira*.

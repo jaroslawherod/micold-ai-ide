@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/2341_make-jira-and-github-issues-integration-a
 - **Started**: 2026-12-10
 - **Phase**: clarify
-- **Next step**: clarify unit: resolve the three [NEEDS CLARIFICATION] markers in spec.md (FR-001 both trackers at once; FR-005 where the Jira token lives; Edge Cases standalone daemon)
+- **Next step**: clarify unit, continued with the user's answer to Q1 (FR-001): apply it to FR-001, FR-012 and US2 scenario 8, then run the next clarify round
 
 ## Pull requests
 
@@ -24,6 +24,11 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|---|---|
 
 ## Decisions
+
+| # | Phase | Question | Answer | By | Evidence |
+|---|---|---|---|---|---|
+| D1 | clarify | Jira API token: orchestrator hands it over per work, or copied to every placing daemon? | Orchestrator keeps it, hands it per piece of work like named GitHub tokens; a linked daemon never writes it to disk (FR-005) | agent-resolved | docs/user-guide/daemon-configuration.md#tokens-a-daemon-is-handed, #a-stateless-daemon-and-what-a-restart-does |
+| D2 | clarify | Does a daemon in local mode (no orchestrator) need its own per-project tracker setting? | No: it keeps today's switches and Jira tokens; FR-008/US3 apply to linked daemons; FR-012 migrates it when it links | agent-resolved | docs/user-guide/daemon-configuration.md#a-stateless-daemon-and-what-a-restart-does; spec.md#assumptions (web client only UI) |
 
 | # | Phase | Question | Answer | By | Evidence |
 |---|---|---|---|---|---|
@@ -46,7 +51,14 @@ None.
 
 ## Open escalation
 
-None.
+- **Category**: 1 Product or scope decision the repo does not settle
+- **Question**: Must a project be able to use GitHub issues and Jira at the same time, as a daemon with both switches on allows today?
+- **Options**:
+  1. Exactly one tracker per project (Recommended) — the setting is *GitHub issues*, *Jira* or *None*; on upgrade a project that had both gets *Jira* and its card says once that GitHub issues were turned off and can be chosen instead (FR-012, US2 scenario 8).
+  2. Both at once — a project may enable GitHub issues and Jira together; *New worktree* offers both pickers; the upgrade keeps both for a project that had both.
+- **Recommended**: Exactly one tracker per project — the issue states the choice as "Jira, GitHub issues, or none", and one choice keeps the setting, the picker and FR-010's readers simple; the spec already covers the upgrade loss with a notice.
+- **Evidence**: gh issue view 2341 (Expected: "Each project has its own issue tracker configuration (Jira, GitHub issues, or none)"); spec.md FR-001, FR-012, US2 scenario 8 (both outcomes drafted, conditional on this answer); docs/user-guide/daemon-configuration.md (today both daemon switches can be on at once).
+- **Banner**: sent 2026-12-10
 
 ## Follow-ups not done
 
