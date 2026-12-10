@@ -339,7 +339,7 @@ spec:
         {{- if .Values.link.enabled }}
         - name: link-tls
           secret:
-            secretName: {{ .Values.link.tls.secret }}
+            secretName: {{ include "micold.linkTlsSecret" . }}
             defaultMode: 0400
         {{- end }}
         {{- if eq .Values.state.mode "postgres" }}

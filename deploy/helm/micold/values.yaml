@@ -99,16 +99,67 @@ link:
     annotations: {}
     loadBalancerClass: ""
     externalTrafficPolicy: ""
+  # true: a TLSRoute that passes the link's TLS through to the link Service (the orchestrator
+  # terminates it, so the daemon's client certificate arrives). The Gateway listener must be
+  # `protocol: TLS`, `tls.mode: Passthrough`. Use link.service.type ClusterIP with it.
+  tlsRoute:
+    enabled: false
+    # The standard channel moved TLSRoute: v1alpha2 (experimental channel), or v1 on newer Gateway APIs.
+    apiVersion: v1alpha2
+    # The SNI host daemons dial.
+    host: ""
+    parentRefs: []
+
+# true: fail the render when a CRD a resource needs (Gateway API, cert-manager, Envoy Gateway) is
+# not installed. false for `helm template`/`helm lint` and GitOps renderers that see no cluster.
+capabilityChecks: true
 
 # Routes (#1740): they front the client API, so they need the API on every pod address and a
-# sign-in provider (FR-016). The route templates arrive with the next milestone.
+# sign-in provider (FR-016). The chart renders the route, not the Gateway it attaches to.
 gateway:
+  # true: an HTTPRoute for `host`: /api and /auth to the API Service, / to the web Service (when
+  # web.enabled). The ops port is never routed.
   enabled: false
+  host: ""
+  # The Gateways the route attaches to: a list of {name, namespace, sectionName}.
+  parentRefs: []
+  # Envoy Gateway's BackendTrafficPolicy: raises the timeouts that would cut a long-lived
+  # /api/ws WebSocket. Other gateways have their own setting (see the chart README).
+  backendTrafficPolicy:
+    enabled: false
+    requestTimeout: 0s
+    connectionIdleTimeout: 1h
 ingress:
+  # true: the same routes as a classic Ingress. Both may be on at once.
   enabled: false
+  host: ""
+  className: ""
+  annotations: {}
+  tls:
+    # The TLS Secret of the host. Empty: certManager.gateway's Secret when that is enabled, else no tls.
+    secretName: ""
 
 certManager:
+  gateway:
+    # true: a Certificate for the gateway and ingress hosts, written to `secretName`.
+    enabled: false
+    issuerRef:
+      name: ""
+      kind: ClusterIssuer
+      group: cert-manager.io
+    # Empty: <release>-gateway-tls. The Ingress references it; reference it from the Gateway's
+    # listener yourself.
+    secretName: ""
   link:
+    # true: a CA Issuer over `caSecret` and a Certificate for the link listener, written to
+    # `secretName` (empty: <release>-link-tls), which replaces link.tls.secret.
+    enabled: false
+    # A kubernetes.io/tls Secret (`tls.crt`, `tls.key`) holding the orchestrator CA: the daemon
+    # trusts only that CA.
+    caSecret: ""
+    # The link's public name; the in-cluster Service name is added.
+    host: ""
+    secretName: ""
     # The link certificate is read once at start: a renewal needs a pod restart.
     duration: 8760h
     renewBefore: 720h

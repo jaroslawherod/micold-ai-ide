@@ -62,3 +62,45 @@ The API Service (`<release>-orchestrator-api`, port 8080) exists only with
 `orchestrator.api.enabled`, `orchestrator.api.bindAll` and a sign-in provider in
 `orchestrator.auth.config` all set. The chart refuses `gateway.enabled` or `ingress.enabled`
 otherwise, naming the missing value.
+
+## Reach the web UI and API
+
+Pick a front door with a host name. Both need the API settings above.
+
+- **Gateway API**: `gateway.enabled=true`, `gateway.host=micold.example.com` and
+  `gateway.parentRefs` naming your Gateway. The chart renders an `HTTPRoute` (not the Gateway):
+  `/api` and `/auth` go to the API Service, `/` to the web UI when `web.enabled`. The ops port
+  (9090) is in no route.
+- **Ingress**: `ingress.enabled=true`, `ingress.host` and `ingress.className` render the same
+  paths as a classic `Ingress`. Turning on both renders both.
+
+The chart checks that the Gateway API CRDs are installed and says which are missing. Set
+`capabilityChecks=false` to render without a cluster (`helm template`, a GitOps tool).
+
+### WebSocket timeouts
+
+The client holds a WebSocket on `/api/ws` open for the whole session, so a proxy's idle or request
+timeout ends it. With Envoy Gateway set `gateway.backendTrafficPolicy.enabled=true` (request
+timeout `0s`, idle timeout `1h`, both values). With ingress-nginx add
+`nginx.ingress.kubernetes.io/proxy-read-timeout` and `proxy-send-timeout` (`"3600"`) to
+`ingress.annotations`. Other controllers have their own setting.
+
+### Daemon links through a TLSRoute
+
+Instead of a `LoadBalancer`, set `link.tlsRoute.enabled=true`, `link.tlsRoute.host` (the name
+daemons dial) and `link.tlsRoute.parentRefs`, and `link.service.type=ClusterIP`. The route passes
+TLS through: the Gateway listener must be `protocol: TLS` with `tls.mode: Passthrough`, because the
+orchestrator terminates the link's mutual TLS itself. `link.tlsRoute.apiVersion` is `v1alpha2` by
+default; use `v1` when your Gateway API release serves `TLSRoute` there.
+
+### Certificates with cert-manager
+
+- `certManager.gateway.enabled=true` and `certManager.gateway.issuerRef` create a `Certificate`
+  for the route hosts, stored in `<release>-gateway-tls`. The `Ingress` references that Secret;
+  add it to your Gateway listener's `certificateRefs` yourself.
+- `certManager.link.enabled=true` creates a CA `Issuer` over `certManager.link.caSecret` and a
+  `Certificate` for the link listener (names: `certManager.link.host` and the in-cluster link
+  Service), valid 8760h and renewed 720h early. `caSecret` is a `kubernetes.io/tls` Secret holding
+  the same CA as `orchestrator.ca.secret`, because daemons trust only that CA. It replaces
+  `link.tls.secret`. The listener reads the certificate once, so restart the pod after a renewal
+  (see above).

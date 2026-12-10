@@ -19,14 +19,14 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|
 | #2293 | Design | merged | f1439b894644badddebf8946292d7603f596dca0 |
 | #2323 | M1 | merged | 129e3214b0652d088d4a87c16ab7b5c025ed7303 |
-| #2334 | M2 | open | |
+| #2334 | M2 | merged | 96ee8979a78637f479d17ea54448262bfb42fead |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
 | M1 | T001–T008 | full | Signed orchestrator and web images; appVersion follows release | #2323 | merged |
-| M2 | T009–T020 | full | Link listener, secret files, CA seed, Services, checksum | #2334 | open |
+| M2 | T009–T020 | full | Link listener, secret files, CA seed, Services, checksum | #2334 | merged |
 | M3 | T021–T029 | full | HTTPRoute, Ingress, TLSRoute, Certificates | #… | pending |
 | M4 | T030–T037 | full | NetworkPolicy, ServiceMonitor, CloudNativePG | #… | pending |
 | M5 | T038–T048 | full | kind prod and policy CI jobs, daemon example (needs #1742 at T042/T048) | #… | pending |
@@ -68,6 +68,11 @@ quickstart.md Verify lines corrected). Cosign: installer v4.1.4 by commit, `cosi
 - SIGTERM: `platform/unix.rs` has a stop signal future; no drain constant found (drain is #1742), so the grace period stays 30 (Kubernetes default, not rendered).
 - **T020 decision**: no `--link-url` flag. The daemon example sets `[orchestrator] url` to the link Service itself (documented in `docs/user-guide/kubernetes-install.md`). T020 ticked as the ledger record.
 - M2 scope notes: `gateway.enabled`/`ingress.enabled` exist as booleans with the FR-016 schema rule; their other keys and templates are M3. `link.enabled` requires `link.tls.secret` until `certManager.link.enabled` exists (M3). `terminationGracePeriodSeconds` renders only when not 30, to keep the default render equal to the golden. helm/kubeconform were installed to the scratchpad with `scripts/install-kube-tools.sh` to run the render tests.
+
+## T021 record (R8: public API paths)
+
+- The API origin serves `/api/ws` (WebSocket) and `/auth/*`: `/auth/providers`, `/refresh`, `/logout`, `/local` (loopback only), `/start`, `/callback`, `/token`, `/link/start` (`auth_http.rs` ROUTES). The web client calls only `/auth/*` (`providers`, `start`, `token`, `refresh`, `logout`, `local`) and `/api/ws`; no other API-origin path. Routes: PathPrefix `/api` and `/auth` to the API Service, `/` to web.
+- M3 decisions: `capabilityChecks` (default true) gates the CRD checks because `helm lint` has no `--api-versions`; `ci/exposure.yaml` sets it false and the render test turns the checks on with `--api-versions`. `certManager.link.caSecret` is a separate `tls` Secret (cert-manager's CA Issuer needs `tls.crt`/`tls.key`, the orchestrator seed has `ca.crt`/`ca.key`). `link.tls.secret` is optional with `certManager.link.enabled`.
 
 ## Review rounds
 

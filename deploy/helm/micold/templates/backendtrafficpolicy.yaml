@@ -1,0 +1,19 @@
+{{- if and .Values.gateway.enabled .Values.gateway.backendTrafficPolicy.enabled }}
+{{- /* R8: /api/ws is a long-lived WebSocket; Envoy Gateway's default timeouts would cut it. */}}
+{{- include "micold.requireCRD" (list . "gateway.envoyproxy.io/v1alpha1" "Envoy Gateway" "gateway.backendTrafficPolicy.enabled") }}
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: {{ include "micold.fullname" . }}
+  labels:
+    {{- include "micold.labels" . | nindent 4 }}
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: {{ include "micold.fullname" . }}
+  timeout:
+    http:
+      requestTimeout: {{ .Values.gateway.backendTrafficPolicy.requestTimeout }}
+      connectionIdleTimeout: {{ .Values.gateway.backendTrafficPolicy.connectionIdleTimeout }}
+{{- end }}

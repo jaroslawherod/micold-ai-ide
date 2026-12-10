@@ -1,0 +1,55 @@
+{{- if .Values.certManager.gateway.enabled }}
+{{- /* US2-5: a Certificate for the route hosts; the Ingress (or the Gateway listener) names its Secret. */}}
+{{- include "micold.requireCRD" (list . "cert-manager.io/v1" "cert-manager" "certManager.gateway.enabled") }}
+{{- if not .Values.certManager.gateway.issuerRef.name }}{{ fail "certManager.gateway.enabled needs certManager.gateway.issuerRef.name" }}{{ end }}
+{{- $hosts := include "micold.routeHosts" . }}
+{{- if not $hosts }}{{ fail "certManager.gateway.enabled needs gateway.enabled or ingress.enabled with a host" }}{{ end }}
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: {{ include "micold.fullname" . }}-gateway
+  labels:
+    {{- include "micold.labels" . | nindent 4 }}
+spec:
+  secretName: {{ include "micold.gatewayTlsSecret" . }}
+  dnsNames:
+    {{- $hosts | nindent 4 }}
+  issuerRef:
+    {{- toYaml .Values.certManager.gateway.issuerRef | nindent 4 }}
+{{- end }}
+{{- if .Values.certManager.link.enabled }}
+{{- /* R3: the daemon trusts only the orchestrator CA, so the link certificate comes from a CA Issuer over it. */}}
+{{- include "micold.requireCRD" (list . "cert-manager.io/v1" "cert-manager" "certManager.link.enabled") }}
+{{- if not .Values.certManager.link.caSecret }}{{ fail "certManager.link.enabled needs certManager.link.caSecret (a tls Secret holding the orchestrator CA)" }}{{ end }}
+{{- if not .Values.certManager.link.host }}{{ fail "certManager.link.enabled needs certManager.link.host (the name daemons dial)" }}{{ end }}
+{{- if .Values.certManager.gateway.enabled }}
+---
+{{- end }}
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: {{ include "micold.fullname" . }}-link-ca
+  labels:
+    {{- include "micold.labels" . | nindent 4 }}
+spec:
+  ca:
+    secretName: {{ .Values.certManager.link.caSecret }}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: {{ include "micold.fullname" . }}-link
+  labels:
+    {{- include "micold.labels" . | nindent 4 }}
+spec:
+  secretName: {{ include "micold.linkTlsSecret" . }}
+  duration: {{ .Values.certManager.link.duration }}
+  renewBefore: {{ .Values.certManager.link.renewBefore }}
+  dnsNames:
+    - {{ .Values.certManager.link.host | quote }}
+    - {{ printf "%s-orchestrator-link.%s.svc" (include "micold.fullname" .) .Release.Namespace | quote }}
+  issuerRef:
+    name: {{ include "micold.fullname" . }}-link-ca
+    kind: Issuer
+    group: cert-manager.io
+{{- end }}
