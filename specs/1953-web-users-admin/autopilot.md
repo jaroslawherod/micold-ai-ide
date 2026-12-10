@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/1953_triage-web-users-daemons
 - **Started**: 2026-12-08
 - **Phase**: gate M1
-- **Next step**: full gate, then push and open the M1 PR.
+- **Next step**: wait for CI on the M1 PR.
 
 ## Pull requests
 
@@ -36,6 +36,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | # | Phase | Question | Answer | By | Evidence |
 |---|---|---|---|---|---|
+| 1 | gate M1 | May M1 be pushed CI-validated (tree recorded), a red CI counting as the gate failing? The local full gate is red only on 20 sandbox-specific tests outside this diff. | Push CI-validated | decided by user | gate-1796837489.log |
 
 ## Review rounds
 
@@ -57,12 +58,11 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-M1 implemented, reviewed (A clean, B drift fixed), rebased onto origin/main. The full `mise run gate` ran (log /tmp/claude-65532/s/673236774960/scratchpad/gate-1796837489.log) and was RED: fmt, clippy and doctests passed; 21 tests failed. One was ours (`ws_admin::a_role_change_shows_in_the_list_and_applies_on_the_next_message` asserted `forbidden` for a write to a daemon the rig does not have; fixed to prove the demotion through an owner-only `list_users`, committed, passes). The other 20 touch no file of this diff (process groups, gh_shim, git_credential, 0600 modes, journald, idle_stop, autospawn, daemon_stop, version_mismatch, spawn_fd_hygiene, ws_review, ws_review_pr) and fail in this sandbox the same way with the `MICOLD_*` variables unset; main's CI is green, so they are sandbox-specific. The gate hook records a tree only on a green `mise run gate`, so the push is blocked here.
-Next: the orchestrator's decision (Open escalation). If CI-validated is allowed: record the tree, push, open the PR per tasks/pr.md (title `feat(1953): users screen: list, change role, remove (#1953)`, body ends `Refs #1953`, lines A clean / B drift fixed, `Local gate: full gate red only on 20 sandbox-specific tests outside this diff, left to CI`).
+None.
 
 ## Open escalation
 
-Category: blocked. The local full gate cannot go green in this sandbox: 20 tests outside this diff fail here (listed in Handover) while main's CI is green, and each gate attempt waits over an hour on the shared build lock (holders: other worktrees' cargo runs, e.g. feat-1736 and fix-2284). Question: may M1 be pushed CI-validated (record the tree in autopilot-gate-ok), with a red CI treated as the gate failing? Options: (1, Recommended) yes: the diff is users-screen only, our one failing test is fixed and passing, the rest are sandbox failures; (2) run the gate on a host where those tests pass; (3) wait for a quieter lock and accept the same 20 red tests. Evidence: gate-1796837489.log, ws_review failing with `MICOLD_*` unset.
+None.
 
 ## Follow-ups not done
 
