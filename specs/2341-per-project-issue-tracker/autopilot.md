@@ -41,6 +41,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | --- | --- | --- | --- | --- | --- |
 | Review spec | 1 | spec | 4090d55c56de77b6aec25d2d0597f482c4c1cbc3 | 325f344cbff812fa79e18eef9175e3fddb451c16:15522af77bf928af2aaf5807d129207271e78a6a | CHANGES: 3 MAJOR, 3 MINOR (fixed) |
 | Review spec | 2 | spec fix diff | 4090d55c56de77b6aec25d2d0597f482c4c1cbc3 | 6c882fca02a06d8508fd2656849328b75c68dbf0:b901e83b2bd20ad96706c680af64f17d2be4cf3f | CLEAN (1 MINOR fixed, prose only) |
+| Review plan | 1 | plan, research, data model, contracts | 6082ef879be4532272b05f1f75a29b65b607a2b9 | b7e86ee3b4f080309055893a15645b1236b85ea9:6082ef879be4532272b05f1f75a29b65b607a2b9 | CHANGES: 3 MAJOR, 3 MINOR (all fixed) |
 
 ## Declined review findings
 
