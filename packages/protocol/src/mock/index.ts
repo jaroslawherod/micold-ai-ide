@@ -1,7 +1,7 @@
 // The mock orchestrator and auth service (FR-005), for dev, tests and the Playwright harness only.
 // The production export must never contain this module: the bundle check (scripts/client/
 // bundle-check.mjs) fails on the sentinel below.
-import { ApiError, createAuthSession, type Api, type AuthFailureReason, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type DaemonEnvAllowlist, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type HeldTokenEntry, type InterruptedTaskEntry, type UpstreamEntry, type UpstreamAuth, type RegistryProjectEntry, type ProjectJiraSettings, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type PendingConfirmation, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe, type DaemonCert, type EnrollmentToken, type UserRole, type UserIdentity } from "../api";
+import { ApiError, JIRA_TOKEN_CREDENTIAL, createAuthSession, type Api, type AuthFailureReason, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type DaemonEnvAllowlist, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type HeldTokenEntry, type InterruptedTaskEntry, type UpstreamEntry, type UpstreamAuth, type RegistryProjectEntry, type ProjectJiraSettings, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type PendingConfirmation, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe, type DaemonCert, type EnrollmentToken, type UserRole, type UserIdentity } from "../api";
 import { type LocationId, locationId as toLocationId, projectId as toProjectId, sessionId as toSessionId, type SessionId } from "../types";
 import type { AuthProvider, Change, CloneReason, ConnectionState, DaemonId, ProjectClone, ProjectId, Snapshot } from "../types";
 import { applyChanges } from "../order";
@@ -1109,7 +1109,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
         if (patch.envAllowlist !== undefined) entry.envAllowlist = mockEnvNames(patch.envAllowlist);
         if (patch.jira !== undefined) entry.jira = mockJira(patch.jira);
         if (patch.defaultPrompt !== undefined) entry.defaultPrompt = mockProjectPrompt(patch.defaultPrompt);
-        if (patch.tracker !== undefined) entry.tracker = patch.tracker && { ...patch.tracker, github: { ...patch.tracker.github } };
+        if (patch.tracker !== undefined) entry.tracker = { ...patch.tracker, github: { ...patch.tracker.github } };
         if (patch.placements !== undefined) {
           entry.placements = [...patch.placements].sort((a, b) => a.daemon.localeCompare(b.daemon) || a.path.localeCompare(b.path));
         }
@@ -1117,15 +1117,17 @@ export function createMockApi(): { api: Api; control: MockControl } {
       },
       async setProjectJiraToken(project, token) {
         // As the orchestrator: blank or null removes the stored token; the value is never read back (#2341, FR-006).
+        if (!isOwner) throw new ApiError("forbidden");
         const entry = registry.find((p) => p.identity === project.trim());
-        if (!entry) throw new ApiError("not_found");
+        if (!entry) throw new ApiError("refused", "unknown_project");
         entry.jiraTokenSaved = token !== null && token.trim() !== "";
         return entry.jiraTokenSaved;
       },
       async dismissTrackerNotice(project) {
+        if (!isOwner) throw new ApiError("forbidden");
         const entry = registry.find((p) => p.identity === project.trim());
-        if (!entry) throw new ApiError("not_found");
-        if (entry.tracker) entry.tracker = { ...entry.tracker, notice: null, noticeDismissed: true };
+        if (!entry) throw new ApiError("refused", "unknown_project");
+        if (entry.tracker?.notice) entry.tracker = { ...entry.tracker, notice: null, noticeDismissed: true };
       },
       async deleteProject(project, removeCredentials) {
         if (!isOwner) throw new ApiError("forbidden");
@@ -1133,12 +1135,13 @@ export function createMockApi(): { api: Api; control: MockControl } {
         const entry = registry.find((p) => p.identity === identity);
         if (!entry) throw new ApiError("refused", "unknown_project");
         if (entry.placements.length > 0) throw new ApiError("refused", "still_placed");
-        const sole = upstreamStore.filter((u) => u.mappedProjects.length > 0 && u.mappedProjects.every((p) => p === identity)).map((u) => u.name);
+        const upstreams = upstreamStore.filter((u) => u.mappedProjects.length > 0 && u.mappedProjects.every((p) => p === identity)).map((u) => u.name);
+        const sole = entry.jiraTokenSaved ? [...upstreams, JIRA_TOKEN_CREDENTIAL] : upstreams;
         const confirmed = [...new Set(removeCredentials)].sort();
         if (confirmed.join("\n") !== [...sole].sort().join("\n")) throw new ApiError("refused", "credentials_changed");
         registry = registry.filter((p) => p !== entry);
         for (const t of tokenStore) t.mappedProjects = t.mappedProjects.filter((p) => p !== identity);
-        upstreamStore = upstreamStore.filter((u) => !sole.includes(u.name));
+        upstreamStore = upstreamStore.filter((u) => !upstreams.includes(u.name));
         for (const u of upstreamStore) u.mappedProjects = u.mappedProjects.filter((p) => p !== identity);
         return registryCopy();
       },

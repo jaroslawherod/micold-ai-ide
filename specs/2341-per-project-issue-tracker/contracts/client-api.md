@@ -24,8 +24,9 @@ generated into `packages/protocol/src/generated/client-api.ts`; wrappers in
 
 ## Saving the group
 
-`UpdateProject { identity, patch: { tracker, jira } }`: the tracker and the Jira connection are
-written whole in one transaction; `origin` is stored as `user` and `notice` cleared whatever the
+`update_project { project, patch: { tracker, jira } }`: the tracker and the Jira connection are
+written whole in one transaction (a patch of `jira` or `repository_url` alone is checked against
+the stored tracker, and refused as below when it would break it); `origin` is stored as `user` and `notice` cleared whatever the
 client sends. Refusals (nothing stored, FR-007):
 
 | Code | When | Message names |
@@ -37,12 +38,14 @@ client sends. Refusals (nothing stored, FR-007):
 
 ## The Jira credential
 
-`SetProjectJiraToken { identity, token: string | null }` → `Ok { saved: bool }`. `null` clears.
+`set_project_jira_token { project, token: string | null }` → `jira_token { saved: bool }`. `null`
+or blank clears; an unknown project is refused `unknown_project`, a non-Owner `forbidden`. A saved
+token keeps the project in the registry until it is deleted, where it is named `Jira API token`.
 The value is never returned; the client clears the field after save (FR-006, `SecretInput`).
 
 ## The notice
 
-`DismissTrackerNotice { identity }` → `Ok`. Idempotent.
+`dismiss_tracker_notice { project }` → `ok`. Idempotent; nothing to do when no notice is pending.
 
 ## Reads that follow the setting (FR-009, FR-010, FR-011)
 

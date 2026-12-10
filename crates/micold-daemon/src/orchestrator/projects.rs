@@ -309,9 +309,19 @@ impl TokenService {
         };
         // #2341: checked against the connection and remote the project will have, before the Jira
         // settings' own check, so a blank part is named as the contract says.
-        let _tracker_write = patch.tracker.as_ref().map(|_| tracker_writes());
+        // A change of the connection or the remote alone is checked against the stored tracker, so
+        // it cannot leave one the check would refuse.
+        let touches_tracker =
+            patch.tracker.is_some() || patch.jira.is_some() || patch.repository_url.is_some();
+        let _tracker_write = touches_tracker.then(tracker_writes);
         let tracker = match &patch.tracker {
             Some(tracker) => Some(self.checked_tracker(&identity, tracker, patch)?),
+            None if touches_tracker => {
+                if let Some(kept) = self.stored_tracker(&identity)? {
+                    self.checked_tracker(&identity, &kept, patch)?;
+                }
+                None
+            }
             None => None,
         };
         let env_allowlist = match &patch.env_allowlist {
@@ -408,10 +418,10 @@ impl TokenService {
             .map(str::trim)
             .filter(|url| !url.is_empty());
         let forge = ProjectEntry::new(identity.clone()).forge;
-        let host = match url {
-            Some(url) => split_remote(url).map(|(host, _, _)| host.to_owned()),
-            None => forge,
-        };
+        let host = url
+            .and_then(split_remote)
+            .map(|(host, _, _)| host.to_owned())
+            .or(forge);
         tracker
             .check(jira, host.as_deref())
             .map_err(|problem| tracker_refusal(&problem))?;
@@ -424,6 +434,19 @@ impl TokenService {
             notice_dismissed: dismissed || tracker.notice_dismissed,
             ..tracker.clone()
         })
+    }
+
+    /// Project `identity`'s stored tracker, if any.
+    fn stored_tracker(
+        &self,
+        identity: &ProjectIdentity,
+    ) -> Result<Option<ProjectTracker>, TokenFailure> {
+        Ok(self
+            .projects
+            .list()?
+            .into_iter()
+            .find(|r| r.identity == identity.as_str())
+            .and_then(|r| r.tracker))
     }
 
     /// Store project `identity`'s Jira API token, or remove it for `None` or a blank text

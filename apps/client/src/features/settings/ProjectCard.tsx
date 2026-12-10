@@ -6,7 +6,7 @@
 import React, { useState } from "react";
 import { View } from "react-native";
 import { Button, Text, TextInput } from "react-native-paper";
-import type { GithubTokenEntry, RegistryProjectEntry } from "@micold/protocol";
+import { JIRA_TOKEN_CREDENTIAL, type GithubTokenEntry, type RegistryProjectEntry } from "@micold/protocol";
 import { useApi } from "../../api/ApiProvider";
 import { SettingsCard } from "../../components/SettingsCard";
 import { useT } from "../../i18n/IntlProvider";
@@ -234,7 +234,10 @@ function DeleteWhenNowhere({ project: p, onDeleted, onRetry }: { project: Regist
   // The credentials only this project uses go with it: the confirmation names them.
   const ask = () =>
     run(
-      async () => (await orchestrator.listUpstreamCredentials()).filter((u) => u.mappedProjects.length > 0 && u.mappedProjects.every((m) => m === p.identity)).map((u) => u.name),
+      async () => [
+        ...(await orchestrator.listUpstreamCredentials()).filter((u) => u.mappedProjects.length > 0 && u.mappedProjects.every((m) => m === p.identity)).map((u) => u.name),
+        ...(p.jiraTokenSaved ? [JIRA_TOKEN_CREDENTIAL] : []),
+      ],
       setConfirming,
     );
   return (

@@ -479,3 +479,34 @@ async fn concurrent_saves_stick_per_project_and_stay_whole_on_one() {
         );
     }
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_save_of_the_connection_or_remote_alone_is_checked_against_the_stored_tracker() {
+    let (_api, mut ws) = owner_api().await;
+    ws.ask(save(
+        1,
+        APP,
+        json!({"tracker":tracker("jira", json!({"owner":"acme-org","name":"issues"})),
+            "jira":jira("APP")}),
+    ))
+    .await;
+    let before = stored(&mut ws, 2, APP).await;
+    let mut blank = jira("APP");
+    blank["connection"]["site"] = json!("");
+    for (n, (patch, code)) in [
+        (json!({"jira":blank}), "missing_jira_field:site"),
+        (
+            json!({"repository_url":"https://gitlab.com/acme-org/app.git"}),
+            "other_host",
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let reply = ws.ask(save(10 + n as u64, APP, patch)).await;
+        let (reason, message) = refusal(&reply);
+        assert_eq!(reason, "invalid_input", "{code}: {reply}");
+        assert!(message.contains(code), "{code}: {reply}");
+    }
+    assert_eq!(stored(&mut ws, 20, APP).await, before, "nothing stored");
+}
