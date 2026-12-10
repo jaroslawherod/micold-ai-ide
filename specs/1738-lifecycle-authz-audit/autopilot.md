@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/1738_triage-web-lifecycle
 - **Started**: 2026-12-08
 - **Phase**: tasks
-- **Next step**: design PR #2314 open, rebased head re-reviewed (scope 2314, round 2 CLEAN) (tasks review CLEAN round 2; specs-only gate green, full gate left to CI); after it merges, milestone M1 (T001–T009)
+- **Next step**: design PR #2314 open, rebased head re-reviewed (scope 2314, round 3 CLEAN after rebase onto newer main) (tasks review CLEAN round 2; specs-only gate green, full gate left to CI); after it merges, milestone M1 (T001–T009)
 
 ## Pull requests
 
@@ -53,6 +53,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Tasks review | 2 | tasks | 3f3f780a143f782b39f9cfd3558b607346428986 | 8eb30cc507a4e406790e46c908886d3225955873:3827e801d8d3768cfdcf85fed03fb8345786c687 | CLEAN: 1 MINOR fixed prose only, 1 MINOR declined |
 | Design PR review | 1 | 2314 | 3be78b03353a47b3919b96ef6f1f9f651913235f | 791b73ded80eb9c1e22d3f6c9baff03983bace42:3be78b03353a47b3919b96ef6f1f9f651913235f | MINOR-ONLY: 1 MINOR declined |
 | Design PR review | 2 | 2314 | 4a6d7c753828c378b55e039d7cc52adc0c395d1b | 32e5ebd801e272ce4e03285f6fa562c2e1457064:4a6d7c753828c378b55e039d7cc52adc0c395d1b | CLEAN: rebase only, content identical to round 1 head |
+| Design PR review | 3 | 2314 | 813042043aac2cdaf165b8a37afeed3cc1118359 | f38d89a96052f64a2c98928ecb4c15083d94de64:813042043aac2cdaf165b8a37afeed3cc1118359 | CLEAN: rebase onto newer main, specs/1738-* content identical to round 2 head, diff vs main touches only specs/1738-* |
 
 ## Declined review findings
 
