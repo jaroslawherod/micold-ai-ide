@@ -10,20 +10,20 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2327
 - **Worktree branch**: feat/2327_constitution-let-a-default-project-root-session
 - **Started**: 2026-12-10
-- **Phase**: tasks
-- **Next step**: design PR open; after merge, milestone M1
+- **Phase**: milestone M1
+- **Next step**: M1 implement (T001–T028)
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
-| #2347 | design | open | |
+| #2347 | design | merged | f419ec1fde5f782a7ae04fe9f1f758c3d9e4bcb8 |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T028 | full | A project-root session renames and deletes worktrees through the tool server (delete after the dialog); constitution 3.1.0 and user guide say so | | planned |
+| M1 | T001–T028 | full | A project-root session renames and deletes worktrees through the tool server (delete after the dialog); constitution 3.1.0 and user guide say so | | in progress |
 
 ## Decisions
 
