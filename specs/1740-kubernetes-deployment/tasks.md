@@ -52,16 +52,16 @@
 
 **Goal**: the web UI and API are reachable through an `HTTPRoute` or an `Ingress`, the link through a `TLSRoute`, with certificates.
 
-- [ ] T021 [US2] Verify the public API paths (R8): `/api/ws` and `/auth/*` in `ws.rs` and sign-in, and any other path the web client calls on the API origin; record them in the ledger.
-- [ ] T022 [P] [US2] Test first: extend `scripts/tests/chart-exposure.test.sh` (routes): `HTTPRoute` host, `/api/` and `/auth/` to the API Service, `/` to web; `Ingress` equivalent and not both unless both are enabled; `TLSRoute` in Passthrough mode to the link Service; `9090` and the ops Service name appear in no route; Gateway API CRDs absent with `gateway.enabled` fails with a clear message; `web.enabled` required for the `/` rule (FR-004, FR-005, US2-1, US2-2, US2-4).
-- [ ] T023 [US2] Test first: the same file (certificates): `certManager.gateway` `Certificate` named by the route or ingress TLS; `certManager.link` `Certificate` with both `dnsNames`, `duration` 8760h and `renewBefore` 720h, and a CA `Issuer` over `certManager.link.caSecret` (US2-5, R3).
-- [ ] T024 [US2] `values.yaml`, `values.schema.json`, `contracts/chart-values.md`: `gateway.*`, `ingress.*`, `link.tlsRoute.*` (`apiVersion` defaulting to `v1alpha2`), `gateway.backendTrafficPolicy`, `certManager.*`, with the capability checks in `_helpers.tpl`.
-- [ ] T025 [P] [US2] `deploy/helm/micold/templates/httproute.yaml` and `ingress.yaml` (R8); T022 route assertions go green.
-- [ ] T026 [P] [US2] `deploy/helm/micold/templates/tlsroute.yaml` and `backendtrafficpolicy.yaml` (R8).
-- [ ] T027 [US2] `deploy/helm/micold/templates/certificate.yaml` (both `Certificate`s and the link CA `Issuer`); T023 goes green.
-- [ ] T028 [US2] `deploy/helm/micold/ci/exposure.yaml`; teach `scripts/chart-check.sh` to pass the public CRD schema catalogue to kubeconform and to name the CRD version it looked for (risk 5).
-- [ ] T029 [US2] Document the exposure values, the WebSocket timeout note and the gateway/ingress choice in `deploy/helm/micold/README.md`.
-- [ ] T056 [US2] Add the exposure section (gateway, ingress, TLSRoute, certificates, WebSocket timeouts) to `docs/user-guide/kubernetes-install.md`.
+- [X] T021 [US2] Verify the public API paths (R8): `/api/ws` and `/auth/*` in `ws.rs` and sign-in, and any other path the web client calls on the API origin; record them in the ledger.
+- [X] T022 [P] [US2] Test first: extend `scripts/tests/chart-exposure.test.sh` (routes): `HTTPRoute` host, `/api/` and `/auth/` to the API Service, `/` to web; `Ingress` equivalent and not both unless both are enabled; `TLSRoute` in Passthrough mode to the link Service; `9090` and the ops Service name appear in no route; Gateway API CRDs absent with `gateway.enabled` fails with a clear message; `web.enabled` required for the `/` rule (FR-004, FR-005, US2-1, US2-2, US2-4).
+- [X] T023 [US2] Test first: the same file (certificates): `certManager.gateway` `Certificate` named by the route or ingress TLS; `certManager.link` `Certificate` with both `dnsNames`, `duration` 8760h and `renewBefore` 720h, and a CA `Issuer` over `certManager.link.caSecret` (US2-5, R3).
+- [X] T024 [US2] `values.yaml`, `values.schema.json`, `contracts/chart-values.md`: `gateway.*`, `ingress.*`, `link.tlsRoute.*` (`apiVersion` defaulting to `v1alpha2`), `gateway.backendTrafficPolicy`, `certManager.*`, with the capability checks in `_helpers.tpl`.
+- [X] T025 [P] [US2] `deploy/helm/micold/templates/httproute.yaml` and `ingress.yaml` (R8); T022 route assertions go green.
+- [X] T026 [P] [US2] `deploy/helm/micold/templates/tlsroute.yaml` and `backendtrafficpolicy.yaml` (R8).
+- [X] T027 [US2] `deploy/helm/micold/templates/certificate.yaml` (both `Certificate`s and the link CA `Issuer`); T023 goes green.
+- [X] T028 [US2] `deploy/helm/micold/ci/exposure.yaml`; teach `scripts/chart-check.sh` to pass the public CRD schema catalogue to kubeconform and to name the CRD version it looked for (risk 5).
+- [X] T029 [US2] Document the exposure values, the WebSocket timeout note and the gateway/ingress choice in `deploy/helm/micold/README.md`.
+- [X] T056 [US2] Add the exposure section (gateway, ingress, TLSRoute, certificates, WebSocket timeouts) to `docs/user-guide/kubernetes-install.md`.
 
 **Checkpoint**: `mise run gate` green; kubeconform passes `ci/exposure.yaml`.
 

@@ -65,9 +65,16 @@ registry is `orchestrator/registry.json` inside it), `--socket=/run/micold/orche
 | `orchestrator.terminationGracePeriodSeconds` | `30` | 1 to 600; it must exceed the orchestrator's drain time (#1742). 30 is Kubernetes' default and renders nothing |
 | `link.enabled` / `port` | `false` / `8443` | the daemon-link listener (mTLS, terminated by the orchestrator) |
 | `link.tls.secret` | `""` | a Secret with `tls.crt` and `tls.key`, signed by the orchestrator CA and naming the link host; mounted read-only at `/etc/micold/link-tls` |
-| `link.service.type` / `annotations` / `loadBalancerClass` / `externalTrafficPolicy` | `LoadBalancer` / `{}` / `""` / `""` | the link Service. `ClusterIP` suits a `TLSRoute` (next milestone) |
-| `gateway.enabled` / `ingress.enabled` | `false` | refused unless the API is enabled, on every pod address, with a provider (FR-016); the routes themselves arrive in a later milestone |
-| `certManager.link.duration` / `renewBefore` | `8760h` / `720h` | the link certificate's lifetime and renewal window (used by the certificate resource of a later milestone) |
+| `link.service.type` / `annotations` / `loadBalancerClass` / `externalTrafficPolicy` | `LoadBalancer` / `{}` / `""` / `""` | the link Service. `ClusterIP` suits a `TLSRoute` |
+| `capabilityChecks` | `true` | fail the render when a CRD a resource needs is not installed; `false` for `helm template`, `helm lint` and GitOps renderers (`ci/exposure.yaml`) |
+| `gateway.enabled` / `host` / `parentRefs` | `false` / `""` / `[]` | an `HTTPRoute` for the host: `/api` and `/auth` to the API Service (8080), `/` to the web Service when `web.enabled`. Needs the API on every pod address and a provider (FR-016), the Gateway API CRDs, and a `parentRefs` list of `{name, namespace, sectionName}`. The chart renders the route, not the Gateway. The ops port is in no route |
+| `gateway.backendTrafficPolicy.enabled` / `requestTimeout` / `connectionIdleTimeout` | `false` / `0s` / `1h` | an Envoy Gateway `BackendTrafficPolicy` on the route, so `/api/ws` WebSockets are not cut by the default timeouts |
+| `ingress.enabled` / `host` / `className` / `annotations` | `false` / `""` / `""` / `{}` | the same paths as a classic `Ingress`; both exist only when both are enabled |
+| `ingress.tls.secretName` | `""` | the host's TLS Secret; empty uses `certManager.gateway`'s Secret when that is enabled, else no `tls` |
+| `certManager.gateway.enabled` / `issuerRef` / `secretName` | `false` / `{name: "", kind: ClusterIssuer, group: cert-manager.io}` / `""` | a `Certificate` for the gateway and ingress hosts, written to `<release>-gateway-tls` by default. The Ingress references it; set the Gateway listener's `certificateRefs` to it yourself |
+| `certManager.link.enabled` / `caSecret` / `host` / `secretName` | `false` / `""` / `""` / `""` | a CA `Issuer` over `caSecret` and a `Certificate` for the link listener with `dnsNames` `host` and `<release>-orchestrator-link.<namespace>.svc`, written to `<release>-link-tls` by default; replaces `link.tls.secret`. `caSecret` is a `tls` Secret (`tls.crt`, `tls.key`) holding the same CA as `orchestrator.ca.secret`: the daemon trusts only that CA |
+| `certManager.link.duration` / `renewBefore` | `8760h` / `720h` | the link certificate's lifetime and renewal window; a renewal needs a pod restart |
+| `link.tlsRoute.enabled` / `host` / `parentRefs` / `apiVersion` | `false` / `""` / `[]` / `v1alpha2` | a `TLSRoute` passing the link's TLS through to the link Service (the orchestrator terminates it, so the daemon's client certificate arrives). Needs `link.enabled`; the Gateway listener must be `protocol: TLS`, `tls.mode: Passthrough`; set `link.service.type=ClusterIP` to skip the LoadBalancer. `apiVersion` follows the installed Gateway API channel |
 | `orchestrator.allowOrigins` | `[]` | web origins allowed to open `/api/ws` |
 | `daemons.count` / `demo` / `seedImage` | `0` / `false` / pinned `alpine/git` | daemons as sidecars of the orchestrator pod (`ci/local.yaml` sets `count: 2` for `mise run local-stack`); `demo=true` seeds a demo project with two sessions on daemon 0 only (`seed-0`), for tests only |
 | `ops.enabled` / `ops.port` | `true` / `9090` | the ops listener, its Service and the probes |
@@ -88,6 +95,22 @@ for it: roll out (`kubectl rollout restart`) after changing one. The link listen
 certificate and key once at start, so a renewed link certificate needs a restart before
 `renewBefore` too; add a reloader annotation in `orchestrator.podAnnotations` to automate it.
 Secrets are mounted by name as files, never as values or environment variables.
+
+## Exposing it
+
+Choose one front door for the web UI and API: `gateway.enabled` (Gateway API) or `ingress.enabled`
+(classic); both render when both are on. Each needs `orchestrator.api.enabled`, `bindAll` and a
+provider in `orchestrator.auth.config`, and refuses to render otherwise. The route paths are `/api`
+(including the `/api/ws` WebSocket) and `/auth` to the API Service, and `/` to the web Service.
+
+**WebSocket timeouts.** `/api/ws` is a long-lived connection. Envoy Gateway's default request
+timeout cuts it: set `gateway.backendTrafficPolicy.enabled=true`. With ingress-nginx add
+`nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"` and `proxy-send-timeout` to
+`ingress.annotations`; other controllers have their own idle-timeout setting.
+
+`ci/exposure.yaml` renders every route and certificate; `scripts/chart-check.sh` validates them
+with kubeconform against the public CRD schema catalogue (override with `CRD_CATALOGUE`) and, on a
+failure, says which CRD versions it looked for.
 
 ## Checking it
 

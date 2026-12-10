@@ -1,0 +1,22 @@
+{{- if .Values.link.tlsRoute.enabled }}
+{{- /* FR-005: the link's TLS passes through (Passthrough listener); the orchestrator terminates it. */}}
+{{- if not .Values.link.enabled }}{{ fail "link.tlsRoute.enabled needs link.enabled" }}{{ end }}
+{{- if not .Values.link.tlsRoute.host }}{{ fail "link.tlsRoute.enabled needs link.tlsRoute.host (the SNI name)" }}{{ end }}
+{{- if not .Values.link.tlsRoute.parentRefs }}{{ fail "link.tlsRoute.enabled needs link.tlsRoute.parentRefs" }}{{ end }}
+{{- include "micold.requireCRD" (list . (printf "gateway.networking.k8s.io/%s" .Values.link.tlsRoute.apiVersion) (printf "the Gateway API TLSRoute (%s)" .Values.link.tlsRoute.apiVersion) "link.tlsRoute.enabled") }}
+apiVersion: gateway.networking.k8s.io/{{ .Values.link.tlsRoute.apiVersion }}
+kind: TLSRoute
+metadata:
+  name: {{ include "micold.fullname" . }}-link
+  labels:
+    {{- include "micold.labels" . | nindent 4 }}
+spec:
+  parentRefs:
+    {{- toYaml .Values.link.tlsRoute.parentRefs | nindent 4 }}
+  hostnames:
+    - {{ .Values.link.tlsRoute.host | quote }}
+  rules:
+    - backendRefs:
+        - name: {{ include "micold.fullname" . }}-orchestrator-link
+          port: {{ .Values.link.port }}
+{{- end }}

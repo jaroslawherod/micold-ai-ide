@@ -161,3 +161,48 @@ signing_key_file = "/etc/micold/signing/signing-key.pem"
 {{- define "micold.busybox" -}}
 docker.io/library/busybox:1.37.0@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
 {{- end }}
+
+{{/* The link listener's TLS Secret: link.tls.secret, else the one certManager.link writes. */}}
+{{- define "micold.linkTlsSecret" -}}
+{{- if .Values.link.tls.secret -}}{{ .Values.link.tls.secret }}
+{{- else -}}{{ default (printf "%s-link-tls" (include "micold.fullname" .)) .Values.certManager.link.secretName }}
+{{- end -}}
+{{- end }}
+
+{{/* The gateway/ingress host's Certificate Secret. */}}
+{{- define "micold.gatewayTlsSecret" -}}
+{{- default (printf "%s-gateway-tls" (include "micold.fullname" .)) .Values.certManager.gateway.secretName -}}
+{{- end }}
+
+{{/*
+Fail when a CRD is not installed (capabilityChecks): include "micold.requireCRD" (list . "<group>/<version>" "<what>" "<values key>").
+*/}}
+{{- define "micold.requireCRD" -}}
+{{- $root := index . 0 -}}
+{{- if and $root.Values.capabilityChecks (not ($root.Capabilities.APIVersions.Has (index . 1))) -}}
+{{- fail (printf "%s is enabled but %s is not installed in the cluster (the CRD %s was not found); install it, or set capabilityChecks=false when rendering without a cluster" (index . 3) (index . 2) (index . 1)) -}}
+{{- end -}}
+{{- end }}
+
+{{/* The `rules` backends: the API paths, then the web UI at / when web.enabled. Neither routes the ops port. */}}
+{{- define "micold.apiPaths" -}}
+- /api
+- /auth
+{{- end }}
+
+{{/* The gateway.* prerequisites of the HTTPRoute (FR-004). */}}
+{{- define "micold.gatewayChecks" -}}
+{{- if .Values.gateway.enabled -}}
+{{- include "micold.requireCRD" (list . "gateway.networking.k8s.io/v1" "the Gateway API" "gateway.enabled") -}}
+{{- if not .Values.gateway.host -}}{{- fail "gateway.enabled needs gateway.host" -}}{{- end -}}
+{{- if not .Values.gateway.parentRefs -}}{{- fail "gateway.enabled needs gateway.parentRefs (the Gateway the route attaches to)" -}}{{- end -}}
+{{- end -}}
+{{- end }}
+
+{{/* The Certificate's dnsNames of the gateway and ingress hosts. */}}
+{{- define "micold.routeHosts" -}}
+{{- $hosts := list -}}
+{{- if and .Values.gateway.enabled .Values.gateway.host -}}{{- $hosts = append $hosts .Values.gateway.host -}}{{- end -}}
+{{- if and .Values.ingress.enabled .Values.ingress.host -}}{{- $hosts = append $hosts .Values.ingress.host -}}{{- end -}}
+{{- $hosts | uniq | toYaml -}}
+{{- end }}

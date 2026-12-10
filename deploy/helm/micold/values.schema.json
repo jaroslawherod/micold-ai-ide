@@ -439,32 +439,194 @@
               ]
             }
           }
+        },
+        "tlsRoute": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "apiVersion": {
+              "type": "string",
+              "enum": [
+                "v1alpha2",
+                "v1"
+              ]
+            },
+            "host": {
+              "type": "string"
+            },
+            "parentRefs": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "namespace": {
+                    "type": "string"
+                  },
+                  "sectionName": {
+                    "type": "string"
+                  },
+                  "group": {
+                    "type": "string"
+                  },
+                  "kind": {
+                    "type": "string"
+                  },
+                  "port": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "name"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
         }
       }
     },
     "gateway": {
       "type": "object",
+      "additionalProperties": false,
       "properties": {
         "enabled": {
           "type": "boolean"
+        },
+        "host": {
+          "type": "string"
+        },
+        "parentRefs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "namespace": {
+                "type": "string"
+              },
+              "sectionName": {
+                "type": "string"
+              },
+              "group": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "port": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "name"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "backendTrafficPolicy": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "requestTimeout": {
+              "type": "string",
+              "pattern": "^[0-9]+(h|m|s)$"
+            },
+            "connectionIdleTimeout": {
+              "type": "string",
+              "pattern": "^[0-9]+(h|m|s)$"
+            }
+          }
         }
       }
     },
     "ingress": {
       "type": "object",
+      "additionalProperties": false,
       "properties": {
         "enabled": {
           "type": "boolean"
+        },
+        "host": {
+          "type": "string"
+        },
+        "className": {
+          "type": "string"
+        },
+        "annotations": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "tls": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "secretName": {
+              "type": "string"
+            }
+          }
         }
       }
     },
     "certManager": {
       "type": "object",
+      "additionalProperties": false,
       "properties": {
+        "gateway": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "issuerRef": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "group": {
+                  "type": "string"
+                }
+              }
+            },
+            "secretName": {
+              "type": "string"
+            }
+          }
+        },
         "link": {
           "type": "object",
           "additionalProperties": false,
           "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "caSecret": {
+              "type": "string"
+            },
+            "host": {
+              "type": "string"
+            },
+            "secretName": {
+              "type": "string"
+            },
             "duration": {
               "type": "string",
               "pattern": "^[0-9]+h$"
@@ -476,6 +638,9 @@
           }
         }
       }
+    },
+    "capabilityChecks": {
+      "type": "boolean"
     }
   },
   "required": [
@@ -545,29 +710,61 @@
             "required": [
               "ca"
             ]
-          },
-          "link": {
+          }
+        },
+        "required": [
+          "orchestrator"
+        ],
+        "anyOf": [
+          {
             "properties": {
-              "tls": {
+              "link": {
                 "properties": {
-                  "secret": {
-                    "type": "string",
-                    "minLength": 1
+                  "tls": {
+                    "properties": {
+                      "secret": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "secret"
+                    ]
                   }
                 },
                 "required": [
-                  "secret"
+                  "tls"
                 ]
               }
             },
             "required": [
-              "tls"
+              "link"
+            ]
+          },
+          {
+            "properties": {
+              "certManager": {
+                "properties": {
+                  "link": {
+                    "properties": {
+                      "enabled": {
+                        "const": true
+                      }
+                    },
+                    "required": [
+                      "enabled"
+                    ]
+                  }
+                },
+                "required": [
+                  "link"
+                ]
+              }
+            },
+            "required": [
+              "certManager"
             ]
           }
-        },
-        "required": [
-          "orchestrator",
-          "link"
         ]
       }
     },
