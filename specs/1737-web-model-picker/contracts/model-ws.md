@@ -21,7 +21,7 @@ Additions to `specs/2061-web-desktop-parity/contracts/structured-ws.md`. JSON, s
   next structured launch).
 - `create_session.model` (absent = Default) is stored before the first launch. Refused
   `invalid_model` as above, `not_structured` with `kind: "terminal"` or a provider other than
-  `claude_code`, and `daemon_outdated` for a daemon announcing protocol < 110 when not Default.
+  `claude_code`, and `daemon_outdated` for a daemon announcing protocol < `MODEL_AT_CREATE_PROTOCOL_VERSION` (the next free version when M2 starts) when not Default.
 
 ```json
 {"id":1,"type":"ok"}

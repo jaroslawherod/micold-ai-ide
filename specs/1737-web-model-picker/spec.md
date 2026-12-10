@@ -199,7 +199,8 @@ other's chip updates.
   leaving out the app's own commands. Handling `/model` and `/effort` together is follow-up #2333.
 - **FR-014**: Playwright e2e tests MUST cover: the chip shows the current model; a pick updates it;
   a refusal is shown with its reason and the chip keeps the previous model; a second browser context
-  sees the change; a model picked in the New session dialog is the new session's model. They MUST run on Chromium, Firefox and WebKit.
+  sees the change; a model picked in the New session dialog is the new session's model. They MUST
+  run on Chromium, Firefox and WebKit.
 
 ### Key Entities
 

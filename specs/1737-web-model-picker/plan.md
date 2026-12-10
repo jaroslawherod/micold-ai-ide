@@ -11,7 +11,7 @@ the gap is the client API and the web client. The plan adds `set_model` to `/api
 `set_effort` (R1), `model` and `provider` on the session row so every client sees the choice and
 only Claude Code sessions get a chip (R2), the reported model list on the transcript open and a
 `models_reported` push (R3), `model_changed`/`model_refused` transcript entries (R4), and `model` on
-`create_session` carried to the daemon by a new `SessionCreate.model` field (wire 110) so a model
+`create_session` carried to the daemon by a new `SessionCreate.model` field (wire `N`, the next free protocol version when M2 starts; 110 today) so a model
 picked in the New session dialog is stored before the first launch (R5). The web composer gets an
 always-visible model chip on the shared `ChoiceChip` with an **Other model…** entry that opens a
 new shared `TextEntryDialog` (R6, R7), client validation mirroring `ModelName::parse` (R8), and the
@@ -100,7 +100,7 @@ crates/micold-core/src/
 ├── client_api/classify.rs        # set_model is a write request
 ├── client_api/content.rs         # map ModelChanged/ModelRefused; reported_models(events)
 ├── protocol/messages.rs          # SessionCreate.model
-└── protocol/version.rs           # PROTOCOL_VERSION 110, MODEL_AT_CREATE_PROTOCOL_VERSION
+└── protocol/version.rs           # PROTOCOL_VERSION N, MODEL_AT_CREATE_PROTOCOL_VERSION = N
 crates/micold-core/tests/
 └── protocol_roundtrip.rs, schema_hash.rs
 
@@ -187,7 +187,7 @@ would have had about 20 tasks (milestone rule: split along an acceptance scenari
 | M | Delivers | Depends on |
 |---|---|---|
 | M1 | Client API: `set_model`, `Session.model`/`provider`, `models` on open + `models_reported`, the two entry kinds; orchestrator handlers and relay; regenerated TS types and `api.ts`/`wire.ts`/mock `setModel`; guide *Web API* bullet. No UI | — |
-| M2 | Model at create: `SessionCreate.model`, wire 110, daemon stores before launch, `create_session.model` with its refusals; mock `createSession` model | M1 |
+| M2 | Model at create: `SessionCreate.model`, wire `N`, daemon stores before launch, `create_session.model` with its refusals; mock `createSession` model | M1 |
 | M3 | Composer chip: `ModelChip` with the listed models, `ChoiceChip` description, `ChipFailure` detail, transcript markers, i18n, Jest, mock e2e (FR-014 composer cases), stack fake CLI `set_model` + stack e2e; guide *Model* | M1 |
 | M4 | Typed name: `validateModelName`, shared `TextEntryDialog`, **Other model…** in the chip, Jest, e2e; guide | M3 |
 | M5 | New session dialog: model `SelectField` + typed name, i18n, Jest, e2e (dialog case); guide | M2, M4 |

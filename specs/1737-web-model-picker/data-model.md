@@ -27,7 +27,7 @@ list is replaced by `sonnet`, `opus`, `haiku`; a current choice not in the list 
 |---|---|---|
 | `invalid_model` (NEW) | the `ModelRefusal` sentence | name fails `ModelName::parse` (orchestrator) |
 | `model_refused` (NEW) | Claude Code's text, or `TERMINAL_MODEL_REFUSAL` | the daemon's `OperationError` |
-| `daemon_outdated` | fixed sentence | `create_session.model` for a daemon < protocol 110 |
+| `daemon_outdated` | fixed sentence | `create_session.model` for a daemon < protocol `N` |
 | `not_structured` | fixed sentence | `create_session.model` with a terminal kind or another CLI |
 
 ## Client API additions (`crates/micold-core/src/client_api/messages.rs`)
@@ -51,7 +51,9 @@ option `model`).
 ## Daemon wire (`crates/micold-core/src/protocol/messages.rs`)
 
 `ClientMsg::SessionCreate.model: ModelChoice` NEW, appended, `#[serde(default)]`, always written.
-`PROTOCOL_VERSION` 110; `MODEL_AT_CREATE_PROTOCOL_VERSION = 110` NEW in `protocol/version.rs`.
+`PROTOCOL_VERSION` `N`; `MODEL_AT_CREATE_PROTOCOL_VERSION = N` NEW in `protocol/version.rs`. `N` is the
+current `PROTOCOL_VERSION` + 1 when M2 starts (110 today; the 2349 design on main also claims 110,
+so whichever lands second takes the next number).
 
 ## Client state
 
