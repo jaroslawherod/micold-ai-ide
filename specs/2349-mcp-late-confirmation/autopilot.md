@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2349
 - **Worktree branch**: fix/2349_web-client-mcp-confirmation-follow-ups-late
 - **Started**: 2026-12-10
-- **Phase**: tasks
-- **Next step**: tasks unit: analyze, tasks review, checklists, design PR
+- **Phase**: design-pr
+- **Next step**: after the design PR merges: milestone M1 (T001–T015)
 
 ## Pull requests
 
@@ -49,6 +49,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Spec | 2 | design | 0d39560a9c50391cf7435de5e96e6691ac64bb1f | 9b1cf7ccdb4caad9262f58fb46e199d6c9a48909:539e88e1da2410ec7da9f5f3ba8881108ef61eaa | CLEAN: 2 MINOR fixed, prose only (FR-004 wording, failed re-check leaves allow unused) |
 | Plan | 1 | design | fc508800e58c1849c6b65d9646a292d63859c1b6 | 7b11bdafd9504f95522e2949d55279c954f1c085:915837a8e965351e43bc9beae9c21d7cc050bf67 | CHANGES: 2 MAJOR 2 MINOR, all fixed (target re-check for send_parent_input, pty/turn binding across retention, policy-no-longer-confirms ends request, FR-016 audit test) |
 | Plan | 2 | design | fc508800e58c1849c6b65d9646a292d63859c1b6 | 145c22272373bd7b301911e4be283b71f0ec44d0:fc508800e58c1849c6b65d9646a292d63859c1b6 | CLEAN |
+| Tasks | 1 | design | 9c144c3c52119949e5fec7752b471f21c00ab356 | 00e11d7d7e5c6b770128b8b2ce675bbb46f3ed85:922f765d0a06b61c45d2c31a4ef3f2b8a128ad05 | CLEAN: 3 MINOR fixed, prose only (M3 Verify, M1 checkpoint wording, T014 test-first, T017 s3 dedupe); analyze: 0 CRITICAL/HIGH, 3 MEDIUM 6 LOW fixed in 922f765d0 |
 
 ## Declined review findings
 
