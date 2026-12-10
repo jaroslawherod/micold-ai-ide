@@ -286,14 +286,18 @@ fn assert_back(
             .as_str()
             .is_some_and(|id| id.ends_with(CONVERSATION))
     };
-    let all = api.until(
+    let last = std::cell::RefCell::new(Vec::new());
+    let all = api.until_explained(
         &format!("the daemon to list the recorded conversation after {what}"),
         Duration::from_secs(120),
+        || format!("--- last listed sessions ---\n{}", json!(*last.borrow())),
         || {
             let all = sessions(&api);
-            all.iter()
-                .any(|s| is_recovered(s) && s["reachable"] == true)
-                .then_some(all)
+            let found = all
+                .iter()
+                .any(|s| is_recovered(s) && s["reachable"] == true);
+            last.replace(all.clone());
+            found.then_some(all)
         },
     );
     let recovered = all

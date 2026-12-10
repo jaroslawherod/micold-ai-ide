@@ -324,27 +324,58 @@ pub fn cloned_project(api: &Api, ws: &mut Ws, daemon: &str, url: &str) -> String
     project
 }
 
-/// Stops daemon-0's process and waits until the orchestrator has seen it go and come back: until
-/// the drop is seen, `list_daemons` still says `online` and a request is refused `offline`.
+/// The sidecar container that runs daemon `daemon`: `DAEMONS[i]` runs in `daemon-<i>`.
+pub fn container_of(daemon: &str) -> String {
+    let index = DAEMONS
+        .iter()
+        .position(|d| *d == daemon)
+        .unwrap_or_else(|| panic!("{daemon} is not one of {DAEMONS:?}"));
+    format!("daemon-{index}")
+}
+
+/// `container`'s status in the orchestrator pod, by `kubectl` JSONPath field (`restartCount`).
+fn container_status(api: &Api, container: &str, field: &str) -> Result<String, String> {
+    api.cluster
+        .pod_value(&format!(
+            "{{.status.containerStatuses[?(@.name==\"{container}\")].{field}}}"
+        ))
+        .map_err(|e| e.to_string())
+}
+
+/// How often kubelet has restarted `container`.
+fn restart_count(api: &Api, container: &str) -> Option<u64> {
+    container_status(api, container, "restartCount")
+        .ok()?
+        .trim()
+        .parse()
+        .ok()
+}
+
+/// Stops `daemon`'s process and waits until a new one runs and the orchestrator lists it `online`.
+/// The proof of the restart is the container's `restartCount` passing its value from before the
+/// kill, not the orchestrator listing the daemon offline: kubelet may restart the container
+/// between two of the orchestrator's polls, so the drop is never listed. Rows listed right after
+/// can still be the orchestrator's snapshot from before the kill (`reachable: false`).
 pub fn restart_daemon(api: &Api, daemon: &str) {
+    let container = container_of(daemon);
+    let before = restart_count(api, &container)
+        .unwrap_or_else(|| panic!("the restart count of container {container}"));
     let _ = api.cluster.exec(
         &api.cluster
             .orchestrator_pod()
             .expect("the orchestrator pod"),
-        "daemon-0",
+        &container,
         &["sh", "-c", "kill -TERM 1"],
     );
-    api.until(
-        &format!("daemon {daemon} to drop"),
-        Duration::from_secs(60),
+    api.until_explained(
+        &format!("container {container} to restart (restartCount past {before})"),
+        Duration::from_secs(120),
         || {
-            let reply = api.connect().ask(json!({"type":"list_daemons"})).ok()?;
-            let online = reply["rows"]
-                .as_array()?
-                .iter()
-                .any(|d| d["id"] == daemon && d["status"] == "online");
-            (!online).then_some(())
+            let status = container_status(api, &container, "state")
+                .unwrap_or_else(|e| format!("unavailable: {e}"));
+            format!("--- {container} state ---\n{status}")
         },
+        || restart_count(api, &container).filter(|n| *n > before),
     );
     api.wait_online(daemon, Duration::from_secs(180));
 }
