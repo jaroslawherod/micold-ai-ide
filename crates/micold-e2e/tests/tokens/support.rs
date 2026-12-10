@@ -354,6 +354,12 @@ fn restart_count(api: &Api, container: &str) -> Option<u64> {
         .ok()
 }
 
+/// How long to wait for kubelet to restart a killed container. Each `kill -TERM` counts as a
+/// failed container, so kubelet's restart backoff doubles (10s, 20s, ... `CrashLoopBackOff`) up to
+/// its 5-minute cap and resets only after 10 minutes of running: by the 6th restart in the suite
+/// the backoff alone is 160s. 330s covers the cap plus the container start.
+const RESTART_WITHIN: Duration = Duration::from_secs(330);
+
 /// Stops `daemon`'s process and waits until the new one answers through the orchestrator.
 /// The proof of the restart is the container's `restartCount` passing its value from before the
 /// kill, not the orchestrator listing the daemon offline: kubelet may restart the container
@@ -376,7 +382,7 @@ pub fn restart_daemon(api: &Api, daemon: &str) {
     );
     api.until_explained(
         &format!("container {container} to restart (restartCount past {before})"),
-        Duration::from_secs(120),
+        RESTART_WITHIN,
         || {
             let status = container_status(api, &container, "state")
                 .unwrap_or_else(|e| format!("unavailable: {e}"));
