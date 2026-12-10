@@ -23,9 +23,10 @@ All in memory, per replica. Nothing is persisted.
   itself). `Limited` carries the time until a token is free.
 - **`ByteBucket`**: `capacity = rate / 4`, `refill = rate`, may go negative (debt).
   `charge(bytes, now_ms) -> Duration` returns how long to wait before the next frame; never
-  refuses. Two per link: `inbound` (charged in the `link.rs` read loop), `outbound` (charged by
-  `Hub::to_daemon_paced` before a client frame enters the route queue, research R4). Held in the
-  hub's per-link entry behind a `tokio::sync::Mutex`, so all routes of one link share them.
+  refuses. Two per link: `inbound` (charged and awaited in the `link.rs` read loop), `outbound`
+  (charged in the sync `Hub::to_daemon`; awaited only by client connection readers via
+  `Hub::outbound_ready_at(daemon) -> Instant`, research R4). Held in the hub's per-link entry
+  behind a `std::sync::Mutex` never held across an await, so all routes of one link share them.
 - **Request kinds**: every `/api/ws` request takes a session token except `terminal_input` and
   `terminal_resize` (research R2).
 - **`KeyedLimiter<K>`** trait: `hit(&mut self, key, now_ms) -> Result<(), Limited>`. Implemented

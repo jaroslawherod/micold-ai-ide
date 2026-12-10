@@ -24,7 +24,8 @@ Each decision names what was chosen, why, and what was rejected.
   connection's state in `ws.rs` owns its own `TokenBucket` (new, in
   `micold_core::orchestrator::limits`). Every client request frame takes one token, except the
   terminal stream frames (`terminal_input`, `terminal_resize`): the client sends one per keystroke
-  chunk, so key auto-repeat (about 30/s) or a long paste would empty any request budget sized for
+  chunk (`packages/protocol/src/real/RealOrchestratorApi.ts`, `write` fires `terminal_input`), so
+  key auto-repeat (an estimate: typically 25 to 33/s) or a long paste would empty any request budget sized for
   user actions. Those frames are bounded by the link bandwidth cap (R4) instead, which is what
   protects the daemon from them. An empty
   bucket refuses the request with `ServerBody::Error { code: rate_limited, reason:
@@ -65,13 +66,24 @@ Each decision names what was chosen, why, and what was rejected.
 - **Decision**: Each daemon link gets two `ByteBucket`s (token bucket counted in bytes), one per
   direction, both from the one configured value. Inbound: the link read loop in `link.rs` awaits
   the bucket for each frame's length after reading it and before reading the next, so a fast daemon
-  is slowed by TCP back pressure. Outbound: the bucket is charged **before** a frame enters the
-  hub, not at the link writer. A new async `Hub::to_daemon_paced` awaits the link's outbound
-  bucket for the frame's length and then calls the existing `Hub::to_daemon`; its two callers
-  (`client.rs` ~295, the local-socket client loop, and `list.rs` ~213, the path `/api/ws` requests
-  take to a daemon) call it instead. The waiting caller is the client connection's own task, so it
-  stops reading its socket and the client is slowed by TCP back pressure. Frames the orchestrator
-  originates (pings, `LinkResume`) are counted but not delayed. A frame larger than the bucket is
+  is slowed by TCP back pressure. Outbound: **charging and waiting are split**.
+  - *Charge*: the existing sync `Hub::to_daemon` charges the link's outbound bucket for every
+    frame it queues (a `std::sync::Mutex` held only for the arithmetic, never across an await).
+    Every path toward a daemon goes through it, including the sync `Conversation::send`
+    (`list.rs` ~204) and the terminal relay's `SessionInput`/`SessionResize` (`terminal.rs`
+    ~248-268), so accounting is exact and no signature changes from sync to async.
+  - *Wait*: only a client connection's own reader waits. Before it takes the next frame from its
+    socket that is bound for daemon D (any request naming D, and `terminal_input` /
+    `terminal_resize` for a terminal open on D), the `/api/ws` connection loop in `ws.rs`, and the
+    local-socket client loop in `client.rs` (~295), await `hub.outbound_ready_at(D)`, the instant
+    the bucket's debt is paid. That stops reading the client's socket, so the client is slowed by
+    TCP back pressure.
+  - Nothing waits in `Conversation::send`, in the terminal relay task, or under a lock. The relay's
+    `select!` keeps draining `conversation.recv()`, so daemon output keeps flowing while input is
+    paced, and its control queue (`CONTROL_QUEUE`, whose `Full` closes the terminal as `busy`,
+    `ws.rs` ~1897) does not fill, because the reader stops feeding it.
+  - Frames the orchestrator originates (pings, `LinkResume`, background `Conversation` requests)
+    are charged but do not wait; they are small and bounded. A frame larger than the bucket is
   let through and puts the bucket in debt, so no frame is ever refused (traffic is slowed, not
   refused). Burst = cap / 4 (250 ms of traffic), which keeps a 10 s window within 2.5% of the cap
   (SC-005 allows 10%). Default 32 MiB/s per direction.
@@ -84,7 +96,10 @@ Each decision names what was chosen, why, and what was rejected.
   queues stay short and `slow-consumer` keeps meaning only "the daemon stopped reading".
 - **Alternatives rejected (outbound placement)**: in the link writer task (`link.rs` `out_rx` loop)
   or per-route forwarders (both end routes as `slow-consumer` under sustained load, see above);
-  raising `ROUTE_QUEUE` (delays the failure, does not remove it, and buffers in memory).
+  raising `ROUTE_QUEUE` (delays the failure, does not remove it, and buffers in memory); an async
+  paced `to_daemon` awaited by `Conversation::send` (about 23 sync callers would turn async, and the
+  terminal relay would wait under its serial lock and stop reading daemon output); waiting inside
+  the terminal relay (fills `CONTROL_QUEUE`, which closes the terminal as `busy`, a refusal).
 - **Alternatives rejected**: one bucket for both directions (rejected by D2); refusing or dropping
   frames over the cap (FR-005 says slowed); a global cap across links (one daemon would starve
   others, the thing FR-005 forbids).
