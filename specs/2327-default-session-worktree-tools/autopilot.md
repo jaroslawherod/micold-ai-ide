@@ -43,6 +43,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Tasks | 1 | design | 35474a830f8479f279e5f1b0f908d80043cccf73 | a6f16136400eff1900f543ef4366d04e6de3af2f:3a861cc61ac1bfb44d3af640861a84d47078f455 | CHANGES: 1 MAJOR, 2 MINOR (all fixed; plan D3 test 3 corrected: fixture sessions are not live until started) |
 | Tasks | 2 | design | 03c2421841210a9e449d938a11a47057de3705f6 | a11f975934ea24d2fc4bdbdbaccd20019054b85c:6cd5aa6ad0476483a537c8fba9e0ca4f61d8e041 | CLEAN: 1 MINOR (fixed, prose only) |
 | Tasks | 3 | design | a8dcbdf305150bc043aea231055a4a0a52ecc2d1 | b02d2d1c987eaf311076d6d10538ceb27ebfa454:a8dcbdf305150bc043aea231055a4a0a52ecc2d1 | CLEAN (full round after rebase onto c3b204eca; replay only, plan/tasks fit main) |
+| Review A (code-review high) | 1 | M1 | 20a13724a06e8d1e0717a8161da9e3f8be3a4559 | 9afd543fb9ffd34e9098c81ff52f7e6d321fa96f:da5f2f6085a30d51a2042d17c8490283ee31c9e9 | CHANGES: 1 MAJOR, 3 MINOR (all fixed) |
+| Review A (code-review high) | 2 | M1 | 8114154d1434258eb0f0cec0145fac16ace966fa | c3011a68ee70852c3a90539f7283d412a4e170a7:20a13724a06e8d1e0717a8161da9e3f8be3a4559 | MINOR-ONLY: 4 MINOR (3 fixed; 1 declined: exact-phrase guard is enough) |
+| Review B (conformance, sonnet) | 1 | M1 | 8114154d1434258eb0f0cec0145fac16ace966fa | c3011a68ee70852c3a90539f7283d412a4e170a7:20a13724a06e8d1e0717a8161da9e3f8be3a4559 | CLEAN: 1 MINOR (plan-drift MISSING x3, recorded in drift-M1.md) |
 
 ## Declined review findings
 
