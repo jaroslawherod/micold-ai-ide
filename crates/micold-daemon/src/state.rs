@@ -8636,6 +8636,12 @@ impl DaemonState {
         let mut damaged = false;
         let loaded = match self.history_store.get().map(|store| store.load_events(id)) {
             Some(EventsLoad::Events { omitted, events }) => {
+                tracing::info!(
+                    session = %id.0,
+                    omitted,
+                    events = events.len(),
+                    "restored the session's event history from its saved file"
+                );
                 let stream = crate::structured::EventStream::restored(omitted, events, bounds);
                 restored_at = Some(stream.next_seq());
                 Some(stream)
@@ -8651,6 +8657,12 @@ impl DaemonState {
             }
             Some(EventsLoad::None) | None => {
                 let recorded = self.recorded_history(id);
+                tracing::info!(
+                    session = %id.0,
+                    recorded = recorded.len(),
+                    create,
+                    "no saved event history; read the CLI's recorded conversation"
+                );
                 if recorded.is_empty() {
                     create.then(|| crate::structured::EventStream::with_bounds(bounds))
                 } else {

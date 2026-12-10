@@ -14,7 +14,7 @@
 //! `scripts/e2e-kind.sh` runs it again on the tokens release (`MICOLD_E2E_DAEMONS=1`). Before the
 //! change, the conversation came back as a terminal session and the task was forgotten.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use micold_e2e::cluster::Cluster;
 use micold_e2e::env::cluster_or_skip;
@@ -100,6 +100,33 @@ fn record_conversation(cluster: &Cluster, project_path: &str) {
          > \"$dir/{CONVERSATION}.jsonl\""
     );
     in_daemon(cluster, &script);
+}
+
+/// What the daemon's volume and logs hold, for a failure that needs them: the CLI's transcripts,
+/// the saved histories, and the daemon's log (this run's and the one before its last restart).
+fn volume_dump(cluster: &Cluster) -> String {
+    let files = in_daemon(
+        cluster,
+        &format!(
+            "echo HOME=$HOME; ls -laR {CLAUDE_HOME}/projects 2>&1 | head -60; \
+             find $HOME/.local/share /var/lib/micold-daemon* -name '*.events' -o -name '*.history' \
+             2>/dev/null | head -40"
+        ),
+    );
+    let tail = |previous| {
+        cluster.logs(DAEMON, previous).map_or_else(
+            |e| format!("unavailable: {e}"),
+            |text| {
+                let lines: Vec<&str> = text.lines().collect();
+                lines[lines.len().saturating_sub(80)..].join("\n")
+            },
+        )
+    };
+    format!(
+        "--- daemon volume ---\n{files}\n--- daemon log (tail) ---\n{}\n--- daemon log before its last restart (tail) ---\n{}",
+        tail(false),
+        tail(true)
+    )
 }
 
 fn sessions(api: &Api) -> Vec<Value> {
@@ -245,10 +272,18 @@ fn assert_back(cluster: &Cluster, project: &str, tasks: usize, what: &str) {
     );
     // US1 AS1: its earlier messages are shown.
     let session = recovered_id(&api);
-    let shown = transcript_texts(&api, project, &session);
+    let mut shown = transcript_texts(&api, project, &session);
+    // A moment for a daemon that only just listed the session; a transcript that stays empty is
+    // reported with what the volume and the daemon hold.
+    let settle = Instant::now() + Duration::from_secs(20);
+    while !(shown.contains("hello") && shown.contains("hi")) && Instant::now() < settle {
+        std::thread::sleep(Duration::from_secs(2));
+        shown = transcript_texts(&api, project, &session);
+    }
     assert!(
         shown.contains("hello") && shown.contains("hi"),
-        "the earlier messages are gone after {what}: {shown:?}"
+        "the earlier messages are gone after {what}: {shown:?}\n{}",
+        volume_dump(cluster)
     );
 
     // SC-001: the worktree is on the daemon's volume.

@@ -220,6 +220,49 @@ fn a_session_whose_cli_resumed_under_a_new_conversation_still_shows_its_earlier_
 }
 
 #[test]
+fn earlier_messages_survive_a_second_restart_through_the_saved_history() {
+    // The kind e2e: the first daemon run shows the recorded conversation and saves its history; the
+    // next run loads that file, not the transcript, and must show the same messages.
+    home();
+    let project = PathBuf::from("/repo/discover-history-saved");
+    let id = Uuid::from_u128(0xc8);
+    seed_claude(&project, id);
+    let (state, data) = state_for(&project);
+    let history = tempfile::tempdir().unwrap();
+    let store =
+        || micold_core::terminal_history::HistoryStore::new(history.path().to_path_buf(), true);
+    state.set_history_store(store());
+    assert_eq!(state.discover_external_sessions(&project), 1);
+    let shown = |state: &DaemonState| {
+        let stream = state
+            .structured_read(&project, SessionId(id))
+            .expect("the recovered session is readable")
+            .expect("it has a history");
+        format!("{:?}", stream.subscribe().1)
+    };
+    assert!(shown(&state).contains("hello"));
+    state.save_due_at(std::time::Instant::now() + std::time::Duration::from_secs(120));
+    assert!(
+        history.path().join(format!("{id}.events")).is_file(),
+        "the history was not saved"
+    );
+    drop(state);
+    let catalog = Catalog::load(
+        Box::new(JsonFileStore::at(data.join("projects.json"))),
+        Box::new(JsonFileSettingsStore::at(data.join("settings.json"))),
+    );
+    let restarted = DaemonState::new(catalog);
+    restarted.set_history_store(store());
+    let after = shown(&restarted);
+    assert!(
+        after.contains("hello") && after.contains("\"hi\""),
+        "earlier messages missing after the restart: {after}; files: {:?}",
+        std::fs::read_dir(history.path())
+            .map(|d| d.flatten().map(|e| e.file_name()).collect::<Vec<_>>())
+    );
+}
+
+#[test]
 fn the_auto_unavailable_notice_follows_a_cli_that_starts_in_default() {
     home();
     let project = PathBuf::from("/repo/discover-auto-unavailable");
