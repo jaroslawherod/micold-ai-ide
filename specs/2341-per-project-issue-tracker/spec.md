@@ -235,7 +235,8 @@ switch and no Jira token field, and that each project card has an *Issue tracker
 ### Key Entities
 
 - **Project issue tracker setting**: belongs to one project. Holds the tracker kind (GitHub issues,
-  Jira, None) and the connection details of each kind the project has set.
+  Jira, None), the connection details of each kind the project has set, and whether the setting was
+  chosen by the migration or saved by a user (FR-012).
 - **GitHub issues connection**: an optional repository (`owner/name`); the credential is the
   project's existing GitHub token choice.
 - **Jira connection**: site, project key, account email, link base URL, and a reference to the
