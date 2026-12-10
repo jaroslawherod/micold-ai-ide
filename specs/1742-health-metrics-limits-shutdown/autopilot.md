@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1742
 - **Worktree branch**: feat/1742_triage-health-metrics
 - **Started**: 2026-12-08
-- **Phase**: clarify
-- **Next step**: Run the clarify unit on the 2 NEEDS CLARIFICATION markers in spec.md
+- **Phase**: plan
+- **Next step**: Run the plan unit (clarify done: 2 rounds, round 2 found no critical ambiguities)
 
 ## Pull requests
 
@@ -29,7 +29,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | # | Phase | Question | Answer | By | Evidence |
 |---|---|---|---|---|---|
-| D1 | clarify | … | … | agent-resolved / user | <path#section, or "AskUserQuestion YYYY-MM-DD"> |
+| D1 | clarify | Over-limit client on request-rate limits: delay, refuse, or per request kind? | Refuse with a reason the client can show; never delay (FR-004, US2.1) | user | AskUserQuestion 2026-12-10 |
+| D2 | clarify | Bandwidth cap: both directions together or each separately? | Each direction separately; one configured value applies to each (FR-005, US2.7, SC-005) | user | AskUserQuestion 2026-12-10 |
 
 ## Review rounds
 
@@ -51,25 +52,7 @@ snapshots. The next unit sets it back to None.>
 
 ## Open escalation
 
-- **Category**: 5 Product decision (clarify)
-- **Banner**: sent 2026-12-08
-
-### Q1
-- **Question**: For request-rate limits, is an over-limit client refused outright, delayed, or per request kind?
-- **Options**:
-  1. Refuse with a reason (Recommended) — simple, FR-004 and scenario 2.6 need a reason the client can show; delay hides the cause and holds connections open.
-  2. Delay (back pressure) — no errors, but no reason shown and ties up resources.
-  3. Per request kind — refuse interactive requests, delay bulk; more config.
-- **Recommended**: Refuse with a reason. Bandwidth (FR-005, scenario 2.7) is already "slowed", so the two limits differ in kind.
-- **Evidence**: spec.md FR-004, US2 scenarios 1, 6, 7; repo has no rate-limit constitution rule (docs/ and 1722 spec FR-029R say only "enforce").
-
-### Q2
-- **Question**: Does the per-daemon bandwidth cap count both directions together or each separately?
-- **Options**:
-  1. Each direction separately (Recommended) — matches FR-002 metrics per direction; a heavy download cannot starve uploads.
-  2. Both together — one budget, simpler config.
-- **Recommended**: Each direction separately, one configured value applied to each.
-- **Evidence**: spec.md FR-002, FR-005, SC-005; 1722 spec FR-029R is silent.
+None.
 
 ## Follow-ups not done
 

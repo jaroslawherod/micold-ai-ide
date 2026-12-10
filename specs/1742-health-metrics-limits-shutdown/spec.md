@@ -34,7 +34,7 @@ data, trigger a refusal, then `GET /metrics` and read the values.
 
 ### User Story 2 - A noisy client is limited, others are not (Priority: P1)
 
-A client that exceeds its request rate is slowed or refused with a stated reason. Other clients, and
+A client that exceeds its request rate is refused with a stated reason. Other clients, and
 other daemons' traffic, keep their normal service.
 
 **Why this priority**: One misbehaving client must not degrade a shared orchestrator.
@@ -44,8 +44,8 @@ limited and told why, the second sees no change.
 
 **Acceptance Scenarios**:
 
-1. **Given** a client over its rate limit, **When** it sends another request, **Then** it is refused or
-   delayed, and a refusal carries a reason that names the limit.
+1. **Given** a client over its rate limit, **When** it sends another request, **Then** it is refused, and
+   the refusal carries a reason that names the limit.
 2. **Given** client A over its limit and client B within it, **When** both send requests, **Then** B's are
    served as normal.
 3. **Given** a limited client stops sending for the limit window, **When** it sends again, **Then** it is
@@ -57,7 +57,8 @@ limited and told why, the second sees no change.
 6. **Given** a refusal, **When** the web client receives it, **Then** it shows the reason the same way on
    Chromium, Firefox and Safari.
 7. **Given** a daemon whose link carries more than its bandwidth cap, **When** it keeps sending,
-   **Then** its traffic is slowed to the cap and other daemons' links are unaffected.
+   **Then** its traffic in that direction is slowed to the cap, the other direction keeps its own
+   cap, and other daemons' links are unaffected.
 
 ---
 
@@ -109,10 +110,12 @@ readiness, the reconnect notice, the completed write and process exit time.
   limited per source address with their own limit; behind a trusted proxy the forwarded address is used,
   as the existing sign-in rate limiter does. That limiter stays and counts as the pre-auth limit for
   sign-in and token exchange; the plan decides what the new limit adds for the connection upgrade.
-- **FR-004**: A client over its limit MUST be slowed or refused, and a refusal MUST state a reason the
-  client can show. Other clients MUST NOT be affected.
+- **FR-004**: A request from a client over its request-rate limit MUST be refused, not delayed, and the
+  refusal MUST state a reason the client can show. Other clients MUST NOT be affected.
 - **FR-005**: The orchestrator MUST enforce a per-daemon bandwidth cap on each daemon link, so one
-  daemon cannot starve others.
+  daemon cannot starve others. The cap counts each direction separately: one configured value applies
+  to daemon-to-orchestrator and, independently, to orchestrator-to-daemon traffic, and traffic over the
+  cap is slowed, not refused.
 - **FR-006**: Limits and caps MUST be configurable and apply per replica. Zero is rejected at startup;
   disabling a limit is an explicit setting.
 - **FR-007**: On SIGTERM the orchestrator MUST make `/readyz` fail, stop accepting new links and
@@ -127,7 +130,8 @@ readiness, the reconnect notice, the completed write and process exit time.
 ### Key Entities
 
 - **Limit policy**: the rate and bandwidth values in force, per replica.
-- **Limiter**: decides, per key (client identity, daemon link), whether to allow, delay or refuse.
+- **Limiter**: decides, per key (client session or source address, daemon link and direction), whether
+  to allow or refuse a request, or how long to delay link traffic.
 - **Shutdown**: the state from SIGTERM until exit, with a deadline.
 
 ## Success Criteria *(mandatory)*
@@ -139,7 +143,8 @@ readiness, the reconnect notice, the completed write and process exit time.
 - **SC-002**: With one client at 10x its limit, a second client's request success rate stays 100%.
 - **SC-003**: From SIGTERM to process exit is under 25 s with connected peers and a stuck write.
 - **SC-004**: Every connected peer gets a reconnect notice before exit in the normal (non-stuck) case.
-- **SC-005**: A daemon sending above its cap is held to within 10% of the cap over a 10 s window.
+- **SC-005**: A daemon sending above its cap, in either direction, is held to within 10% of the cap in
+  that direction over a 10 s window.
 
 ## Assumptions
 
@@ -158,8 +163,9 @@ readiness, the reconnect notice, the completed write and process exit time.
 - ServiceMonitor chart template changes unless the plan finds one missing.
 - The retired desktop app.
 
-## Open Questions
+## Clarifications
 
-- [NEEDS CLARIFICATION: should an over-limit client be delayed (back pressure) or refused outright for
-  request-rate limits, or is that per request kind?]
-- [NEEDS CLARIFICATION: does the bandwidth cap count both directions together or each separately?]
+### Session 2026-12-10
+
+- Q: Is a client over its request-rate limit delayed (back pressure), refused outright, or handled per request kind? → A: Refused with a reason the client can show; never delayed. _(decided by user)_
+- Q: Does the per-daemon bandwidth cap count both directions together or each separately? → A: Each direction separately; one configured value applies to each direction. _(decided by user)_
