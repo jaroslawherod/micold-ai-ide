@@ -691,7 +691,7 @@ fn a_deleted_pod_a_restarted_orchestrator_and_a_restarted_daemon_lose_nothing() 
     end_terminal(&cluster, &holder);
 
     // 3. A daemon container alone restarts: its task is interrupted, its conversation comes back.
-    // Seen to drop first, so no answer of the daemon from before the kill is taken for its rows.
+    // Waited for until the new process answers, so no pre-kill row passes for one it answered.
     restart_daemon(&Api::open(&cluster), DAEMONS[0]);
     assert_back(
         &cluster,

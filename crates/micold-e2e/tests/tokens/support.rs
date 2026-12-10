@@ -86,13 +86,15 @@ impl Api {
             let lines: Vec<&str> = text.lines().collect();
             lines[lines.len().saturating_sub(40)..].join("\n")
         };
-        let daemon = (0..DAEMONS.len())
-            .map(|i| {
+        let daemon = DAEMONS
+            .iter()
+            .map(|d| {
+                let container = container_of(d);
                 let log = self
                     .cluster
-                    .logs(&format!("daemon-{i}"), false)
+                    .logs(&container, false)
                     .map_or_else(|e| format!("unavailable: {e}"), tail);
-                format!("--- daemon-{i} log (tail) ---\n{log}")
+                format!("--- {container} log (tail) ---\n{log}")
             })
             .collect::<Vec<_>>()
             .join("\n");
@@ -200,10 +202,11 @@ impl Api {
             .cluster
             .orchestrator_pod()
             .expect("the orchestrator pod");
+        let container = container_of(DAEMONS[index]);
         let out = self
             .cluster
-            .exec(&pod, &format!("daemon-{index}"), command)
-            .unwrap_or_else(|e| panic!("exec {command:?} in daemon-{index}: {e}"));
+            .exec(&pod, &container, command)
+            .unwrap_or_else(|e| panic!("exec {command:?} in {container}: {e}"));
         String::from_utf8_lossy(&out.stdout).into_owned()
     }
 
@@ -351,11 +354,15 @@ fn restart_count(api: &Api, container: &str) -> Option<u64> {
         .ok()
 }
 
-/// Stops `daemon`'s process and waits until a new one runs and the orchestrator lists it `online`.
+/// Stops `daemon`'s process and waits until the new one answers through the orchestrator.
 /// The proof of the restart is the container's `restartCount` passing its value from before the
 /// kill, not the orchestrator listing the daemon offline: kubelet may restart the container
-/// between two of the orchestrator's polls, so the drop is never listed. Rows listed right after
-/// can still be the orchestrator's snapshot from before the kill (`reachable: false`).
+/// between two of the orchestrator's polls, so the drop is never listed. Nor is an `online` row
+/// proof of the new process: it may be the orchestrator's row from before the kill, and
+/// `list_daemons` carries no boot or link id. So the wait ends on a `list_providers` answer, which
+/// the orchestrator asks the daemon for over its link: once the old process is gone, only the new
+/// one can give it. Rows listed right after can still be the orchestrator's snapshot from before
+/// the kill (`reachable: false`).
 pub fn restart_daemon(api: &Api, daemon: &str) {
     let container = container_of(daemon);
     let before = restart_count(api, &container)
@@ -377,7 +384,17 @@ pub fn restart_daemon(api: &Api, daemon: &str) {
         },
         || restart_count(api, &container).filter(|n| *n > before),
     );
-    api.wait_online(daemon, Duration::from_secs(180));
+    api.until(
+        &format!("the restarted {daemon} to answer list_providers"),
+        Duration::from_secs(180),
+        || {
+            let reply = api
+                .connect()
+                .ask(json!({"type":"list_providers","daemon":daemon}))
+                .ok()?;
+            (reply["type"] != "error").then_some(())
+        },
+    );
 }
 
 /// Waits for the orchestrator pod to be Ready; when it is not, panics with what says why: the
