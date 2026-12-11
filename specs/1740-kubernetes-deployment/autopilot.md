@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/1740_triage-kubernetes-deployment
 - **Started**: 2026-12-08
 - **Phase**: milestone M4 (gate)
-- **Next step**: full gate, then push and open the M4 PR
+- **Next step**: answer the open escalation (push M4 with a scoped gate), then push and open the M4 PR
 
 ## Pull requests
 
@@ -125,7 +125,9 @@ None.
 
 ## Open escalation
 
-None.
+Category 5 (gate): push M4 with "Local gate: scoped only, full gate left to CI"?
+- Options: (Recommended) record the tree and push with that line, as approved for M1-M3; or wait for the full gate.
+- Evidence: `mise run gate` sat 25+ minutes on `build-lock.sh: another build holds the lock (feat-1738_triage-web-lifecycle, pid 672651)` and never started; killed. The scoped gate's only failures are `scripts/tests/chart-local.test.sh` (20 FAIL, all `ModuleNotFoundError: No module named 'yaml'` in this environment, same on main, not in the diff; the one line M4 touches there, the postgres-without-db refusal text, was updated). `chart-policy` 85, `chart-exposure` 91, `chart-conformance` 75, `chart-secrets` 28, `chart-defaults` 5, `chart-check` 13 values sets all pass. The diff has no Rust, cfg, sandbox or visual change.
 
 ## Follow-ups not done
 
