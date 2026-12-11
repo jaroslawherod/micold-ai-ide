@@ -43,6 +43,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Spec 2383 | 1 | spec | a18880a9b4c7fd341c397d2d98090d8d8293658f | 2eb2db634899ec0db5959b4cab0d0d3f94d1deff:42c0013e4defe0de485dd3990490208caa494a04 | CHANGES: 4 MAJOR (fixed) |
 | Spec 2383 | 2 | spec | a18880a9b4c7fd341c397d2d98090d8d8293658f | bee99db8149b3eaca5c4110d8b76b97826d8f011:a18880a9b4c7fd341c397d2d98090d8d8293658f | CHANGES: 2 MAJOR (fixed; self-checked, not re-reviewed) |
 | Plan 2383 | 1 | plan | a680f3610ce388d353c5e01fe2fa7e06322648a7 | d44c3856e0037e3d156b43dd1300b1b88114d4bc:8851f607654f225d68b6b4f86394bd69ea7207d0 | CHANGES: 4 MAJOR (fixed); round 2 CLEAN |
+| Tasks 2383 | 1 | tasks | 17e907c9b3df0175bb2af35df9c29a802f129ef8 | 85744f6b4a3c04c1d368775193e949e70c93de68:c490d09e2a88effeec72895fad328e9a55965046 | CHANGES: 3 MAJOR (fixed) |
+| Tasks 2383 | 2 | tasks | 17e907c9b3df0175bb2af35df9c29a802f129ef8 | ec66ea43e8dd9ccbc4933d24700779d8568b31a4:c490d09e2a88effeec72895fad328e9a55965046 | CLEAN |
 
 ## Declined review findings
 
