@@ -36,6 +36,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | D2 | clarify | FR-008: may the link go to the systemd user journal, or an owner-only file? | Neither: print the link at start only when stdout is a terminal; otherwise print a line naming the link command (no link created at start, never written to a file). Round 2: no critical ambiguities. | agent-resolved | spec.md#FR-009, #SC-004 (no secret in logs or stored records) |
 | D3 | plan | #1733 merged: what does #1951 still build? | Reuse #1733's link create/redeem (10-min TTL), `/auth/local`, loopback cookie rule, WS auth, client `?link=` redemption. #1951 adds --serve-web/bind/default port, same-origin static serving, link at start (TTY) + `local link`/`reset` over the Unix socket, supersede/restart discard of pending links, per-origin refresh binding (FR-013), unit install, strings. Spec FR-010 aligned to 10 min. | agent-resolved | research.md#R1; crates/micold-core/src/orchestrator/signin.rs LOCAL_LINK_TTL_SECS |
 | D4 | tasks | Milestones: M1 = Setup+Foundational+US1, M2 = US2, M3 = US3 (two P1 stories) | US2 is its own milestone; M1 ships on #1733's auth (loopback, one-time link) and M2 adds the binding. Plan file table and test locations aligned to tasks after analyze (F1, F2, A2). | agent-resolved | tasks.md#milestones |
+| D5 | M1 | Push M1 on CI instead of a green local gate? | Yes: CI is the gate for M1; the 10 stable local failures reproduce on origin/main | decided by user | Open escalation, 2026-12-11 |
 
 ## Review rounds
 
@@ -73,7 +74,7 @@ None.
 
 ## Open escalation
 
-Local gate cannot go green here. With GH_TOKEN, GITHUB_TOKEN, MICOLD_DAEMON_CONFIG, MICOLD_*, GIT_CONFIG_* unset and a throwaway git identity, 24 of 8148 tests still fail (was 48). Ten are stable and the same on origin/main (archive of 5d4ed3ad): process-group kills (process::tests x2, supervisor x2, startup_script), terminal_history_store 0700 (dir comes out 0o2700), two orchestrator ws_review tests, missing ssh-keygen, git-identity test (my identity config defeats it). The rest are load flakes behind other worktrees' builds. Question: push on the strength of CI instead of a green local gate (needs the user to record the tree)? Recommended: yes.
+None.
 
 ## Follow-ups not done
 
