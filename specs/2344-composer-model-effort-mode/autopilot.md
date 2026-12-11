@@ -18,12 +18,13 @@ finds this file by its **Worktree branch** line. Keep it true.
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
 | #2346 | design (spec, clarify, plan, tasks) | merged | 19f824d4fe57e35923993851ce4cc4665241fd7a |
+| #2372 | M1 Model chip and set_model | open | — |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T021 | full | Always-visible Model chip under the pill bar sets the session's model through the new `set_model`; session row carries `model`; user guide | — | in progress |
+| M1 | T001–T021 | full | Always-visible Model chip under the pill bar sets the session's model through the new `set_model`; session row carries `model`; user guide | #2372 | PR open |
 | M2 | T022–T026 | light | Model, Effort, Mode always visible under the bar; "+" menu trimmed; cross-window model test | — | pending |
 
 ## Decisions
