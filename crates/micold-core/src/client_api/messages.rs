@@ -1662,6 +1662,19 @@ impl ServerMessage {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ServerBody {
+    /// The answer to a socket's first `auth` frame: who signed in, with their role as of now.
+    /// Unsolicited, so it has no `id` (#1736 FR-001).
+    AuthOk {
+        /// The signed-in user.
+        user: SignedInUser,
+    },
+    /// The signed-in user's role changed while the socket is open: sent within 5 s of the change,
+    /// once per change, from the revalidation tick, the user's auth event or before the reply to
+    /// the next request. Unsolicited, so it has no `id` (#1736 FR-001, SC-004).
+    RoleChanged {
+        /// The role now.
+        role: UserRole,
+    },
     /// The answer to `ping`.
     Pong,
     /// The answer to `list_daemons`.
@@ -2378,6 +2391,17 @@ pub enum UserRole {
     Viewer,
 }
 
+/// The user a socket signed in as, in its `auth_ok` (#1736).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct SignedInUser {
+    /// The user's id.
+    pub id: String,
+    /// The user's display name.
+    pub name: String,
+    /// The user's role at sign-in.
+    pub role: UserRole,
+}
+
 /// A created invite: the token appears here and nowhere else (#1733, FR-012). Its `Debug` hides
 /// the secret.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -3030,6 +3054,19 @@ mod tests {
         );
         round_trips_server(json!({"id":5,"type":"error","code":"unknown_type",
             "message":"no request type 'foo'"}));
+    }
+
+    /// #1736 T001: the sign-in reply and the role push are unsolicited (no `id`) and typed.
+    #[test]
+    fn auth_ok_and_role_changed_round_trip_without_an_id() {
+        let auth_ok = json!({"type":"auth_ok","user":{"id":"u1","name":"Ada","role":"viewer"}});
+        let role_changed = json!({"type":"role_changed","role":"operator"});
+        round_trips_server(auth_ok.clone());
+        round_trips_server(role_changed.clone());
+        let parsed: ServerMessage = serde_json::from_value(auth_ok).unwrap();
+        assert_eq!(parsed.id, None);
+        let parsed: ServerMessage = serde_json::from_value(role_changed).unwrap();
+        assert_eq!(parsed.id, None);
     }
 
     #[test]

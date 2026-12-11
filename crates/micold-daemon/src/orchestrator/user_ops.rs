@@ -95,6 +95,15 @@ pub fn role_of(role: UserRole) -> Role {
     }
 }
 
+/// The store's role as the wire's: the reverse of [`role_of`].
+pub fn wire_role(role: Role) -> UserRole {
+    match role {
+        Role::Owner => UserRole::Owner,
+        Role::Operator => UserRole::Operator,
+        Role::Viewer => UserRole::Viewer,
+    }
+}
+
 /// The user operations over one store.
 pub struct UserOps {
     store: Arc<dyn AuthStore>,

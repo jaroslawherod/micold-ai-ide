@@ -5502,6 +5502,50 @@
       "description": "A message from the orchestrator: a reply (its request's `id`) or unsolicited (no `id`).",
       "oneOf": [
         {
+          "description": "The answer to a socket's first `auth` frame: who signed in, with their role as of now.\nUnsolicited, so it has no `id` (#1736 FR-001).",
+          "properties": {
+            "type": {
+              "const": "auth_ok",
+              "type": "string"
+            },
+            "user": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/SignedInUser"
+                }
+              ],
+              "description": "The signed-in user."
+            }
+          },
+          "required": [
+            "type",
+            "user"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The signed-in user's role changed while the socket is open: sent within 5 s of the change,\nonce per change, from the revalidation tick, the user's auth event or before the reply to\nthe next request. Unsolicited, so it has no `id` (#1736 FR-001, SC-004).",
+          "properties": {
+            "role": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/UserRole"
+                }
+              ],
+              "description": "The role now."
+            },
+            "type": {
+              "const": "role_changed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "role"
+          ],
+          "type": "object"
+        },
+        {
           "description": "The answer to `ping`.",
           "properties": {
             "type": {
@@ -7394,6 +7438,33 @@
         "state",
         "started_at",
         "output_lines"
+      ],
+      "type": "object"
+    },
+    "SignedInUser": {
+      "description": "The user a socket signed in as, in its `auth_ok` (#1736).",
+      "properties": {
+        "id": {
+          "description": "The user's id.",
+          "type": "string"
+        },
+        "name": {
+          "description": "The user's display name.",
+          "type": "string"
+        },
+        "role": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/UserRole"
+            }
+          ],
+          "description": "The user's role at sign-in."
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "role"
       ],
       "type": "object"
     },

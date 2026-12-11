@@ -161,13 +161,13 @@ async fn a_renewal_frame_with_a_bad_token_closes_4401() {
 }
 
 /// The real authenticator over a memory store, with `/auth/*` on the listener.
-struct Real {
-    api: Api,
-    store: Arc<MemoryAuthStore>,
-    authenticator: Arc<TokenAuthenticator>,
+pub(crate) struct Real {
+    pub(crate) api: Api,
+    pub(crate) store: Arc<MemoryAuthStore>,
+    pub(crate) authenticator: Arc<TokenAuthenticator>,
 }
 
-async fn real(loopback: bool) -> Real {
+pub(crate) async fn real(loopback: bool) -> Real {
     let store = Arc::new(MemoryAuthStore::new(TenantId::default()));
     let issuer = Arc::new(TokenIssuer::new(KeySet::generate().unwrap().1, 900, 3600));
     let clock: Arc<dyn Fn() -> u64 + Send + Sync> = Arc::new(unix_now);
@@ -198,7 +198,8 @@ async fn real(loopback: bool) -> Real {
     }
 }
 
-async fn redeem(real: &Real) -> (Value, String) {
+/// Redeem a fresh local link (the owner): its token response and refresh cookie.
+pub(crate) async fn redeem(real: &Real) -> (Value, String) {
     let link = create_local_link(real.store.as_ref(), unix_now()).unwrap();
     let (status, head, body) = http_post(
         real.api.addr,

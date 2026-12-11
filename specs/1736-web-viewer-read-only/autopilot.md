@@ -10,20 +10,21 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1736
 - **Worktree branch**: feat/1736_triage-web-live-transcript
 - **Started**: 2026-12-08
-- **Phase**: tasks (done)
-- **Next step**: after the design PR merges: milestone M1
+- **Phase**: milestone M1 (PR)
+- **Next step**: M1 PR CI, then merge; then M2
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
-| #2313 | Design | open | - |
+| #2313 | Design | merged | 8ef57b124df15520b94a7ff65c1afe050094e6ce |
+| #2331 | M1 | open | - |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T015 | full | Server refuses viewer writes, pushes auth_ok/role_changed; first viewer.spec.ts | - | pending |
+| M1 | T001–T015 | full | Server refuses viewer writes, pushes auth_ok/role_changed; first viewer.spec.ts | #2331 | PR open |
 | M2 | T016–T024 | full | Viewer's session view read only, role change live | - | pending |
 | M3 | T025–T031 | full | No app-wide changing entry point for a viewer | - | pending |
 
@@ -51,6 +52,14 @@ US1 (16 tasks) split along its scenarios: M2 session view (scenarios 1-5), M3 re
 | Plan | 3 | design | d1caa743b4b798fdf9657bc48e843ea4d181466a | df02c84b9e559a0569b60a278361159bc66647c9:7162579a0d1ef352ee82a5901b24b23c7811b37e | CLEAN |
 | Tasks | 1 | design | b0c1f0b81962b054e412386624074430e57dd735 | 0657dbb44f88ecf1505759a19785117e32514ae9:81712b0a572ae905a3a73162204d67297cff54ce | MINOR-ONLY 3 MINOR (T028 handler file, M3 tier to full, T029 review components), fixed prose only |
 | Plan | 4 | design | 2e757681a7bcc01219953150b414632c17767848 | af504127b2f127937ac981900bed08850c8dc7ba:2e757681a7bcc01219953150b414632c17767848 | MINOR-ONLY 1 MINOR (plan M1 omits user guide), declined; fix diff since d1caa743 |
+| Review A M1 (code-review high) | 1 | origin/main...HEAD | 2263e3f5a | - (WIP head, no snapshot taken) | CHANGES: 3 important (api types not generated: fixed by T006; report_view Follow: declined; demoted terminal streams: declined), 3 nits (fmt fixed, refuse_drive doc fixed, forbidden text declined) |
+| Review A M1 (code-review high) | 2 | origin/main...HEAD | 1305cd1bc | b42ab46871e5a3df0cebe6b64a2124e5ea397097:1305cd1bc3c14a723af2ca10f44ca948207312da | CHANGES only by the declined report_view finding (spec FR-006); its misleading comment and guide wording fixed prose only; 4 nits: guide operator/projects fixed prose only, terminal streams and forbidden text declined (round 1), setRole unused declined (T010 adds it for M2) |
+| Review B M1 (conformance, sonnet) | 1 | origin/main...HEAD | 126d51f71 | 3acc31e44b86b44b6cbae6d8fabb3897dd0e154c:126d51f71aad1fcd54483afeb50c8717594d3447 | CHANGES: F1 MAJOR plan drift unrecorded (fixed: drift-M1.md); F2 MINOR T008/T011 red not observed (noted, CI e2e); F3 MINOR setRole unused (declined, M2) |
+| Review B M1 | 2 | fix diff | efc535d17871e408cf280ce6f28a769bfab71006 | 3acc31e44b86b44b6cbae6d8fabb3897dd0e154c:126d51f71aad1fcd54483afeb50c8717594d3447 | CLEAN |
+| CI fix (client-e2e-stack) | 1 | PR 2331 fix diff | 3ebfc2b29d92381b79060d110fca425353be2e3f | 3ebfc2b29^:3ebfc2b29 | CLEAN |
+| CI fix (client-e2e-stack) | 2 | PR 2331 fix diff (rebased head; Next click) | 8e2edc4f7e4d65e9a3559656f241a60deac6de85 | HEAD^:8e2edc4f7e4d65e9a3559656f241a60deac6de85 | CLEAN |
+| Review A M1 (rebase onto main) | 3 | origin/main...HEAD | 9562ff7d1c0679d691f247a9bde6ee1c6378d22c | a5eadf2bccf076c5578f7aa4dddd43811a27fa06:9562ff7d1c0679d691f247a9bde6ee1c6378d22c | CLEAN |
+| Review B M1 (rebase onto main) | 3 | origin/main...HEAD | 9562ff7d1c0679d691f247a9bde6ee1c6378d22c | a5eadf2bccf076c5578f7aa4dddd43811a27fa06:9562ff7d1c0679d691f247a9bde6ee1c6378d22c | CLEAN |
 
 ## Declined review findings
 
@@ -61,16 +70,30 @@ US1 (16 tasks) split along its scenarios: M2 session view (scenarios 1-5), M3 re
 | tasks | analyze | U2 whole Settings page replaced loses preferences | Decision D3 (plan review): nearly every section writes; per-form gating is a follow-up |
 | tasks | analyze | U5/U6 old client spurious writes, stale-UI error surface | M1 e2e (T011) covers the stale UI's refusal on the existing error surface |
 | design | Plan r4 | F1 MINOR plan *Suggested milestones* M1 omits the user guide | Suggestions for the tasks unit only; tasks.md M1 (the binding list) carries the user guide. Editing plan.md now would stale the Tasks verdict for a MINOR |
+| M1 | A r1 | report_view as Follow lets a viewer clear shared unread/attention | Contradicts spec FR-006 and its Clarification (report_view is viewer-allowed); recorded as a follow-up |
+| M1 | A r1 | a demoted operator's open terminal/setup streams keep sending output | FR-008 scopes a demotion to the next request; input stays refused (Write). Follow-up recorded |
+| M1 | A r1 | viewer refusal shows the owner-only `error.forbidden` text | Spec edge case: the existing error surface shows the refusal; M2 hides the composer. Follow-up recorded |
 
 ## Handover
 
-None. <or, when a unit handed over: what is done, the next step, open findings with their review
-snapshots. The next unit sets it back to None.>
+None.
 
 ## Open escalation
 
-None.
+```
+- **Category**: 5 blocked (CI red after the third attempt, failure outside this flow's code)
+- **Question**: PR #2331 head ef696f0e5: only structured-default.spec.ts:71 (new-session shortcut, chromium) fails the web client e2e on the real stack. Re-run the job, or fix that spec on main?
+- **Options**:
+  1. Re-run the failed e2e job (Recommended) — viewer.spec.ts passes on all three browsers; build+test passes; the failing test is another feature's spec on its own stack and this diff changes only e2e helpers (fixtures.ts, signin.spec.ts) and viewer.spec.ts.
+  2. Harden the shortcut test in this PR — guess-fix without a local repro (the stack e2e cannot run here, the build lock is contended; gh lost its login).
+- **Recommended**: Re-run the failed job; if it fails again on a PR that changes no app code, treat it as a flake on main and open a chore issue.
+- **Evidence**: /tmp/pr-2331-failed.log: chromium only, test never saw getByTestId('new-session-dialog').getByTestId('new-session-next') for 180 s, both attempts; the same test failed once and passed on retry in the earlier run 48401726988; webkit and firefox pass. The test presses Alt+KeyN after clicking the sidebar.
+- **Banner**: sent 2026-12-11
+```
 
 ## Follow-ups not done
 
 Read-only terminal/setup view for viewers (refused for now).
+`report_view` from a viewer marks a session read for everyone (unread/attention are not per user): scope it per user or ignore a viewer's report (review A M1).
+Close a demoted user's open terminal/setup streams at the role change, not only refuse its next request (review A M1).
+A viewer-specific refusal text instead of `error.forbidden` ("Only the orchestrator's owner may change this.") (review A M1).
