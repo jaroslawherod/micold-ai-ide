@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1740
 - **Worktree branch**: feat/1740_triage-kubernetes-deployment
 - **Started**: 2026-12-08
-- **Phase**: milestone M3 (gate)
-- **Next step**: orchestrator decides the escalation; then record tree, push, open the PR (title `feat(1740): HTTPRoute, Ingress, TLSRoute and Certificates in the Helm chart (#1740)`, body ends Refs #1740)
+- **Phase**: milestone M3 (PR open, CI)
+- **Next step**: orchestrator waits on CI for #2361 and merges
 
 ## Pull requests
 
@@ -20,6 +20,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2293 | Design | merged | f1439b894644badddebf8946292d7603f596dca0 |
 | #2323 | M1 | merged | 129e3214b0652d088d4a87c16ab7b5c025ed7303 |
 | #2334 | M2 | merged | 96ee8979a78637f479d17ea54448262bfb42fead |
+| #2361 | M3 | open | |
 
 ## Milestones
 
@@ -27,7 +28,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|---|---|
 | M1 | T001–T008 | full | Signed orchestrator and web images; appVersion follows release | #2323 | merged |
 | M2 | T009–T020 | full | Link listener, secret files, CA seed, Services, checksum | #2334 | merged |
-| M3 | T021–T029 | full | HTTPRoute, Ingress, TLSRoute, Certificates | #… | pending |
+| M3 | T021–T029 | full | HTTPRoute, Ingress, TLSRoute, Certificates | #2361 | open |
 | M4 | T030–T037 | full | NetworkPolicy, ServiceMonitor, CloudNativePG | #… | pending |
 | M5 | T038–T048 | full | kind prod and policy CI jobs, daemon example (needs #1742 at T042/T048) | #… | pending |
 | M6 | T049–T054 | full | Compose example and user-guide docs | #… | pending |
