@@ -1,6 +1,7 @@
 //! #943 T013 — the command palette's render-free half (FR-007, FR-008, FR-008a; SC-002, SC-003;
 //! research R10): when it is open, what it lists in which order, and what accepting fills in.
 
+use micold_core::client_api::commands::{session_commands, CommandTracker};
 use micold_core::structured::commands::palette::{accept, filter, palette_query, PaletteSelection};
 use micold_core::structured::commands::{CommandKind, CommandList};
 use micold_core::structured::{parse_line, ReportedCommand, StructuredEvent};
@@ -176,8 +177,8 @@ fn assert_sc_002(list: &CommandList, what: &str) {
     );
 }
 
-#[test]
-fn every_recorded_command_is_first_for_its_unique_prefix_and_its_full_name() {
+/// The daemon's note at spawn, then the `command-initialize` fixture's lines, as a history holds them.
+fn spawned_history() -> Vec<StructuredEvent> {
     let (commands, models) = micold_core::structured::commands::parse_initialize(
         &events_of(&lines_of("command-initialize"))
             .into_iter()
@@ -193,8 +194,13 @@ fn every_recorded_command_is_first_for_its_unique_prefix_and_its_full_name() {
             .into_iter()
             .map(|e| e.event),
     );
+    history
+}
+
+#[test]
+fn every_recorded_command_is_first_for_its_unique_prefix_and_its_full_name() {
     assert_sc_002(
-        &CommandList::from_history(&sequenced(history)),
+        &CommandList::from_history(&sequenced(spawned_history())),
         "initialize",
     );
     for name in ["command-initialize", "command-skill", "auth-failure"] {
@@ -202,6 +208,32 @@ fn every_recorded_command_is_first_for_its_unique_prefix_and_its_full_name() {
             &CommandList::from_history(&events_of(&lines_of(name))),
             name,
         );
+    }
+}
+
+/// #2351 T004 (FR-002, research R4): an open's relay sees a history cut into batches anywhere;
+/// the list it ends with is the one the whole history gives.
+#[test]
+fn the_tracker_ends_with_the_whole_historys_list_for_every_split() {
+    let mut events = spawned_history();
+    events.push(StructuredEvent::CommandsReported {
+        commands: vec![reported("after-restart")],
+        models: vec![],
+    });
+    for whole in [sequenced(spawned_history()), sequenced(events)] {
+        let expected = session_commands(&CommandList::from_history(&whole));
+        assert!(expected.is_some(), "a session list");
+        for split in 0..=whole.len() {
+            let (first, second) = whole.split_at(split);
+            let mut tracker = CommandTracker::default();
+            let mut last = None;
+            for batch in [first, second] {
+                if let Some((_, list)) = tracker.observe(batch) {
+                    last = Some(list);
+                }
+            }
+            assert_eq!(last, expected, "split at {split} of {}", whole.len());
+        }
     }
 }
 

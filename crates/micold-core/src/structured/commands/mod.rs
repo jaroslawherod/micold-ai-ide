@@ -4,7 +4,9 @@
 pub mod palette;
 mod terminal_only;
 
-pub use terminal_only::{TerminalOnly, BUILT_INS, CHECKED_AGAINST, CLI_MARKED_WHY, TERMINAL_ONLY};
+pub use terminal_only::{
+    TerminalMark, TerminalOnly, BUILT_INS, CHECKED_AGAINST, CLI_MARKED_WHY, TERMINAL_ONLY,
+};
 
 use super::effort::{EffortLevel, EffortSupport};
 use super::{ControlOutcome, ReportedCommand, ReportedModel, SequencedEvent, StructuredEvent};
@@ -61,8 +63,9 @@ pub struct Command {
     pub description: Option<String>,
     pub argument_hint: Option<String>,
     pub aliases: Vec<String>,
-    /// `Some(why)` for a command that opens in the terminal (FR-010).
-    pub terminal_only: Option<&'static str>,
+    /// `Some(mark)` for a command that opens in the terminal (FR-010); [`TerminalMark::why`]
+    /// says why.
+    pub terminal_only: Option<TerminalMark>,
 }
 
 impl Command {
@@ -243,19 +246,19 @@ fn completed(
                     .chain(t.aliases)
                     .any(|name| command.answers_to(name))
             })
-            .map(|t| t.why)
+            .map(TerminalMark::Documented)
             .or_else(|| {
                 cli_terminal
                     .iter()
                     .any(|name| command.answers_to(name))
-                    .then_some(CLI_MARKED_WHY)
+                    .then_some(TerminalMark::Cli)
             });
     }
     for entry in TERMINAL_ONLY {
         if !commands.iter().any(|c| c.answers_to(entry.name)) {
             let mut command = bare(entry.name.to_string(), CommandKind::BuiltIn);
             command.aliases = entry.aliases.iter().map(|a| a.to_string()).collect();
-            command.terminal_only = Some(entry.why);
+            command.terminal_only = Some(TerminalMark::Documented(entry));
             commands.push(command);
         }
     }

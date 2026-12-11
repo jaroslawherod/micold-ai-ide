@@ -48,6 +48,25 @@ pub const TERMINAL_ONLY: &[TerminalOnly] = &[
 /// The reason given for a command the CLI itself marks terminal-only (`terminal_slash_commands`).
 pub const CLI_MARKED_WHY: &str = "Claude Code runs this command only in its terminal interface.";
 
+/// Why a command needs the terminal, by identity (#2351 research R3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TerminalMark {
+    /// One of [`TERMINAL_ONLY`], matched by name or alias.
+    Documented(&'static TerminalOnly),
+    /// Named in the session's `terminal_slash_commands`.
+    Cli,
+}
+
+impl TerminalMark {
+    /// Why it needs the terminal, in words a user reads (FR-010).
+    pub fn why(&self) -> &'static str {
+        match self {
+            Self::Documented(entry) => entry.why,
+            Self::Cli => CLI_MARKED_WHY,
+        }
+    }
+}
+
 /// The Claude Code version [`TERMINAL_ONLY`] was last checked against.
 pub const CHECKED_AGAINST: &str = "2.1.307";
 
