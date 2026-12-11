@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2383
 - **Worktree branch**: fix/2383_daemon-host-6-gib-cgroup-is-oom-killed-when
 - **Started**: 2026-12-11
-- **Phase**: spec
-- **Next step**: clarify unit: no open markers in spec.md; confirm milestone split, then plan
+- **Phase**: clarify
+- **Next step**: plan unit (clarify round 1 found no critical ambiguities)
 
 ## Pull requests
 
