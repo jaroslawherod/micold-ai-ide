@@ -84,8 +84,8 @@ list exactly as before this feature.
 ### User Story 3 - The list follows the session (Priority: P2)
 
 Each session has its own list: two sessions in different worktrees, or on different CLIs, show
-different menus. When a session reports a new list (for example after `/reload-skills`, or after its
-Claude Code restarts with other skills), the menu of that session shows the new list.
+different menus. When a session reports a new list (for example after its Claude Code restarts with
+other skills), the menu of that session shows the new list.
 
 **Why this priority**: Without it a stale or another session's list misleads the owner, but the P1
 stories already deliver discovery for the common case.
