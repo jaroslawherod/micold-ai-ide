@@ -50,11 +50,37 @@ impl ErrorCategory {
     }
 }
 
+/// How a confirmation ended, when a call failed for want of one (spec 2349 FR-009).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConfirmOutcomeKind {
+    /// Unanswered within the wait; the user can still answer the request.
+    Pending,
+    /// The user declined it.
+    Declined,
+    /// Unanswered within the retained period, or its allow was already used.
+    Expired,
+    /// No application window was open to ask in.
+    NoWindow,
+    /// The target or the calling session went away while waiting.
+    TargetGone,
+}
+
+/// The confirmation part of a failure: its outcome and, when a request was opened, its id.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct ConfirmationFailure {
+    pub outcome: ConfirmOutcomeKind,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub id: Option<u64>,
+}
+
 /// A failed operation: its category and a message for the agent.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OpError {
     pub category: ErrorCategory,
     pub message: String,
+    /// Set when the call failed for want of a confirmation.
+    pub confirmation: Option<ConfirmationFailure>,
 }
 
 impl OpError {
@@ -62,7 +88,51 @@ impl OpError {
         Self {
             category,
             message: message.into(),
+            confirmation: None,
         }
+    }
+
+    fn confirmation(
+        category: ErrorCategory,
+        message: String,
+        outcome: ConfirmOutcomeKind,
+        id: u64,
+    ) -> Self {
+        Self {
+            category,
+            message,
+            confirmation: Some(ConfirmationFailure {
+                outcome,
+                id: Some(id),
+            }),
+        }
+    }
+
+    /// Request `id` was not answered within the wait; the user can still answer it.
+    pub fn pending(id: u64) -> Self {
+        Self::confirmation(
+            ErrorCategory::NeedsConfirmation,
+            format!(
+                "no answer in an application window within 60 seconds; the user can still \
+                 answer request {id} for 10 minutes: repeat this call with \"confirmation_id\": \
+                 {id} to get the answer"
+            ),
+            ConfirmOutcomeKind::Pending,
+            id,
+        )
+    }
+
+    /// Request `id` expired unanswered, or its allow was already used.
+    pub fn expired(id: u64) -> Self {
+        Self::confirmation(
+            ErrorCategory::NeedsConfirmation,
+            format!(
+                "request {id} expired: it was not answered in time, or its answer was already \
+                 used; make the call again without confirmation_id to ask again"
+            ),
+            ConfirmOutcomeKind::Expired,
+            id,
+        )
     }
 
     pub fn not_found(message: impl Into<String>) -> Self {
@@ -103,11 +173,14 @@ pub fn tool_success(output: &Value) -> Value {
 
 /// The `CallToolResult` of a failed call.
 pub fn tool_failure(error: &OpError) -> Value {
+    let mut detail = json!({"category": error.category.as_str(), "message": error.message});
+    if let Some(confirmation) = error.confirmation {
+        detail["confirmation"] =
+            serde_json::to_value(confirmation).expect("a confirmation always serialises");
+    }
     json!({
         "content": [{"type": "text", "text": error.to_string()}],
-        "structuredContent": {
-            "error": {"category": error.category.as_str(), "message": error.message}
-        },
+        "structuredContent": {"error": detail},
         "isError": true,
     })
 }

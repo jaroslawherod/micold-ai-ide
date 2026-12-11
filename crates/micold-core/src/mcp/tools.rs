@@ -1055,10 +1055,10 @@ fn listing<'a>(tools: impl Iterator<Item = &'a Tool>) -> Value {
         .map(|tool| {
             json!({
                 "name": tool.name,
-                "description": tool.description,
+                "description": description_of(tool),
                 "inputSchema": {
                     "type": "object",
-                    "properties": (tool.properties)(),
+                    "properties": properties_of(tool),
                     "required": tool.required,
                     "additionalProperties": false,
                 },
@@ -1069,13 +1069,84 @@ fn listing<'a>(tools: impl Iterator<Item = &'a Tool>) -> Value {
     json!({ "tools": tools })
 }
 
+/// The tools whose operation asks the user first; they take an optional `confirmation_id`
+/// (spec 2349 FR-004).
+pub const CONFIRMING_TOOLS: [&str; 6] = [
+    "delete_worktree",
+    "stop_session",
+    "delete_session",
+    "interrupt_session",
+    "send_session_input",
+    "send_parent_input",
+];
+
+const CONFIRMATION_ID: &str = "confirmation_id";
+
+/// A tool's input properties, with `confirmation_id` added to the confirming tools.
+fn properties_of(tool: &Tool) -> Value {
+    let mut properties = (tool.properties)();
+    if CONFIRMING_TOOLS.contains(&tool.name) {
+        properties[CONFIRMATION_ID] = json!({
+            "type": "integer",
+            "minimum": 1,
+            "description": "The id of an earlier request of this same call that returned \
+                needs_confirmation with outcome pending: repeat the call with it, unchanged \
+                otherwise, once the user may have answered, to get that answer instead of \
+                asking again.",
+        });
+    }
+    properties
+}
+
+/// What a confirming tool's description adds: how to follow up a `pending` reply (spec 2349).
+const FOLLOW_UP_NOTE: &str = " A needs_confirmation reply with outcome pending means the user \
+    can still answer: repeat the same call with its confirmation_id once the user may have \
+    answered.";
+
+/// A tool's description, with [`FOLLOW_UP_NOTE`] added to the confirming tools'.
+fn description_of(tool: &Tool) -> String {
+    let mut description = tool.description.to_string();
+    if CONFIRMING_TOOLS.contains(&tool.name) {
+        description.push_str(FOLLOW_UP_NOTE);
+    }
+    description
+}
+
+/// A validated `tools/call`: its operation and, for a follow-up, the confirmation it repeats.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ParsedCall {
+    pub operation: Operation,
+    /// The `confirmation_id` of a confirming tool's follow-up call.
+    pub follow_up: Option<u64>,
+}
+
 /// Validate a `tools/call` into an [`Operation`]. An unknown tool, a tool whose handler has not
 /// shipped, an unknown argument, or an argument of the wrong type fails `invalid_input`.
 pub fn parse_call(name: &str, arguments: &Value) -> Result<Operation, OpError> {
+    parse_tool_call(name, arguments).map(|parsed| parsed.operation)
+}
+
+/// [`parse_call`], keeping a confirming tool's `confirmation_id` beside the operation.
+pub fn parse_tool_call(name: &str, arguments: &Value) -> Result<ParsedCall, OpError> {
     if !TOOLS.iter().any(|t| t.name == name && t.shipped) {
         return Err(unknown_tool(name));
     }
-    parse_operation(name, arguments)
+    let operation = parse_operation(name, arguments)?;
+    let follow_up = match arguments.get(CONFIRMATION_ID) {
+        None => None,
+        Some(value) => match value.as_u64() {
+            Some(id) if id >= 1 && value.is_u64() => Some(id),
+            _ => {
+                return Err(OpError::invalid_input(
+                    "confirmation_id must be an integer of at least 1",
+                ))
+            }
+        },
+    };
+    Ok(ParsedCall {
+        operation,
+        follow_up,
+    })
 }
 
 fn unknown_tool(name: &str) -> OpError {
@@ -1093,7 +1164,7 @@ pub fn parse_operation(name: &str, arguments: &Value) -> Result<Operation, OpErr
         Value::Null => &empty,
         _ => return Err(OpError::invalid_input("arguments must be an object")),
     };
-    let allowed = (tool.properties)();
+    let allowed = properties_of(tool);
     if let Some(unknown) = args.keys().find(|k| allowed.get(k.as_str()).is_none()) {
         return Err(OpError::invalid_input(format!(
             "{name} has no argument \"{unknown}\""
@@ -1541,6 +1612,18 @@ mod tests {
             assert!(property["description"].is_string(), "{name}");
             let required = tool["inputSchema"]["required"].as_array().unwrap();
             assert!(!required.contains(&json!("confirmation_id")), "{name}");
+        }
+    }
+
+    #[test]
+    fn the_instructions_and_the_confirming_tools_say_how_to_follow_up_a_pending_reply() {
+        let instructions = crate::mcp::jsonrpc::INSTRUCTIONS;
+        assert!(instructions.contains("confirmation_id"), "{instructions}");
+        assert!(instructions.contains("pending"), "{instructions}");
+        for (name, _) in confirming_calls() {
+            let description = listed(name)["description"].as_str().unwrap().to_string();
+            assert!(description.contains("confirmation_id"), "{name}: {description}");
+            assert!(description.contains("pending"), "{name}: {description}");
         }
     }
 

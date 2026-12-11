@@ -1,0 +1,43 @@
+# TDD cycle log: 2349 M1 (T001-T015)
+
+There is no `tdd/test-list.md` for this feature: tasks.md orders each step test-first (2327
+convention). Each entry is one cycle, recorded from the runs.
+
+## Foundation: outcome on the wire, `confirmation_id` (T001, T002, T004, T005)
+
+- **Tests**: `crates/micold-core/src/mcp/errors.rs` tests (outcome kinds, `confirmation` object,
+  `pending`/`expired` messages); `crates/micold-core/src/mcp/tools.rs` tests (schema property,
+  `parse_tool_call`, bad ids, unknown on other tools). Committed alone in 8c0ed91bd.
+- **Red**: did not compile: `ConfirmOutcomeKind`, `ConfirmationFailure`, `OpError::pending/expired`,
+  `parse_tool_call` did not exist (commit message of 8c0ed91bd).
+- **Green**: `cargo test -p micold-core --lib mcp::`: 12 passed.
+
+## Registry and id seed (T003, T006, T007, T011)
+
+- **Tests**: `crates/micold-daemon/src/mcp/confirm.rs` `mod tests` (18 tests: seed, retain, allow
+  with and without a waiter, waiter replacement, expiry at `until`, claim, ended outcomes, abandon,
+  detach, replay, `CallKey` full text, loss binding).
+- **Red**: not recorded. The previous unit was interrupted with tests and implementation written
+  together and uncommitted; this unit found them side by side.
+- **Green**: compiled and passed with the daemon suites below.
+
+## US1 glue and follow-up (T008, T009, T010, T012, T013)
+
+- **Tests**: `tests/mcp/mcp_confirmations.rs` (13 new: s1-s4, FR-003, FR-008, FR-011, connection
+  closes, SC-001 both sides of the boundary, two agents, T009 s6/s7); `tests/mcp_cross_session.rs`
+  (6 new: follow-up typed once, target restarted, parent moved, other text, policy Off, policy Auto);
+  updated for SC-004: the 60 s withdrawal tests and `tests/orchestrator/ws_confirmations.rs`.
+- **Red**: not recorded (implementation already present, see above). The first cross-session run
+  failed 7 tests on an exact `expires_in_ms == 600000` assertion (599998 over real HTTP); the test
+  now accepts a range.
+- **Green**: `--test mcp confirmations` 34 passed; `--test mcp_cross_session` 35 passed;
+  `--test orchestrator ws_confirmations` 1 passed.
+
+## Agent guidance (T014)
+
+- **Red**: `the_instructions_and_the_confirming_tools_say_how_to_follow_up_a_pending_reply` failed
+  at tools.rs:1607 (instructions lacked `confirmation_id`).
+- **Green**: instructions sentence in `jsonrpc.rs`; `FOLLOW_UP_NOTE` appended to the six
+  confirming tools' descriptions by `description_of`.
+
+T015 (user guide) is docs only, committed in 88de6fa0a.

@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: fix/2349_web-client-mcp-confirmation-follow-ups-late
 - **Started**: 2026-12-10
 - **Phase**: milestone M1
-- **Next step**: implement M1 (T001–T015); see *Handover*
+- **Next step**: verify M1 (review A, review B, full gate), then the PR; see *Handover*
 
 ## Pull requests
 
@@ -61,51 +61,21 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-**Done**: branch-start on origin/main (5d4ed3ade, #2355 merged); ledger records the merge. No code yet:
-the unit spent its context reading the code paths and fixing the design below. No PR.
-
-**Next step**: implement M1 T001–T015 (speckit-implement with `Feature directory:
-specs/2349-mcp-late-confirmation`; the tdd.run hook: there is no `tdd/test-list.md`, follow the
-2327 convention, i.e. tasks.md is test-first and each story's cycle goes in `tdd/cycle-log.md`).
-Then verify.md (review A high, review B, full gate) and pr.md.
-
-**Code map** (read these ranges, not whole files): `crates/micold-daemon/src/mcp/confirm.rs` (209
-lines, whole registry); `crates/micold-core/src/mcp/errors.rs` (113); core `mcp/tools.rs` TOOLS 836-1020,
-`parse_call`/`parse_operation` 1072-1177 (30+ test call sites in `crates/micold-core/tests/mcp_tools_catalog.rs`
-use `parse_call` -> `Operation`); daemon `mcp/tools.rs` `call()` 68-163, `ask_user` 744-779,
-`confirm_session_op` 811-836, `session_lifecycle` 866-930, `interrupt_session` 952-1008,
-`delete_worktree` 1038-1151 (`worktree_loss` 1155), `deliver_input`/`deliver_structured`/`send_parent_input`
-2059-2221; `state.rs` `confirm` 5431-5490, `answer_confirmation`..`resolve_confirmation` 6526-6582,
-replay at 3987, `open_turn` 10802 (`Option<(u64, TurnId)>`), `primary_pty` 10864 (`Option<Arc<PtySession>>`).
-`sha2` is already a daemon dependency. Test harness: `tests/mcp/mcp_confirmations.rs` (helpers 32-110,
-paused-time registry tests, `mod through_the_tool_server` 411+ over real MCP HTTP).
-
-**Design worked out (follow unless the code disagrees)**:
-- core: keep `parse_call -> Result<Operation>` for its callers; add `parse_tool_call -> Result<ParsedCall
-  { operation, follow_up: Option<u64> }>` used by daemon `call()`. `confirmation_id` goes in the six tools'
-  properties (so `parse_operation`'s unknown-key check passes it there and rejects it elsewhere) and is
-  read in `parse_tool_call` (integer >= 1 else `invalid_input`).
-- `ConfirmOutcome`: `TimedOut` becomes `Pending(u64)`; add `Expired(u64)`; `into_result` maps them to
-  `OpError::pending(id)` / `OpError::expired(id)`; Declined/TargetGone keep today's text (M2 adds ids).
-- Registry methods take `now: Instant`: `open(request, key, binding, now)`, `retain(id) -> Option<(prompt,
-  until)>` (Waiting -> Retained{until = deadline + RETAIN_PERIOD}), `answer(id, allow)`, `expire(id, now)`
-  (no-op unless until <= now), `abandon(id)` (Waiting only: the Drop guard in `confirm` must not withdraw
-  a Retained prompt), `claim(id, caller, &key)`, `follow(id, now) -> Use{target,binding} | Wait{rx, until,
-  target, binding} | Pending | Ended(OpError)` (a new waiter replaces the old, which gets `Pending(id)`),
-  `detach(id, now)` on a follow-up's timeout (expire if past until, else waiter None -> pending),
-  `spend(id)` when the re-run policy no longer confirms, `session_gone`/`caller_stopped`/`worktree_gone`
-  (TargetGone; no withdrawal broadcast for an Allowed entry, it is not shown), `replay`.
-- `CallKey::of(tool, &Operation)`: explicit encoding for the six confirming variants (full `text`),
-  `Debug` for the rest (none hides data except `NonEmptyText`).
-- `Binding::{Process(Weak<PtySession>), Turn((u64, TurnId)), Loss(LossSummary), None}` plus a recheck fn
-  (target equality, `Weak::ptr_eq`, turn equality, loss fields with the `unreadable` rule) giving the two
-  contract `conflict` messages. Structured `send_session_input` binds `None`.
-- daemon tools: replace the `hangup: &CancellationToken` parameter threading with an `Asking { hangup,
-  key: CallKey, follow_up: Option<FollowUp> }` built in `call()` after `claim`; `ask_user` takes
-  `Option<ConfirmedOp>` and the binding: `None` + follow-up -> `state.spend`; follow-up -> `state.follow_up`
-  (select with hangup); else `state.confirm(request, key, binding)`. `confirm`/`ask_user`/`confirm_session_op`
-  take `&Arc<DaemonState>` (the expiry task holds a `Weak`). Compute `worktree_loss` only when confirming.
-- `DaemonState::follow_up` checks `rx.try_recv()` before `detach` on timeout (allow at the same instant).
+**Done** (unit part 3): branch-start rebased the branch onto origin/main 698d6b712 (#2355 merge
+5d4ed3ade recorded). M1 T001-T015 implemented and ticked, committed: core `ConfirmOutcomeKind`,
+`ConfirmationFailure`, `OpError::pending/expired`, `parse_tool_call`/`ParsedCall`, `CONFIRMING_TOOLS`,
+`confirmation_id` schema, follow-up note in instructions and six descriptions; daemon registry
+(confirm.rs), state glue, tools follow-up wiring kept from part 2 as sound; integration tests T008-T010
+written and green (`--test mcp confirmations` 34 ok, `--test mcp_cross_session` 35 ok, `--test
+orchestrator ws_confirmations` 1 ok); core lib `mcp::` green. `tdd/cycle-log.md` written. No PR.
+Core all-targets run: only the two known `process::tests` setsid failures (see 2327 cycle log); the
+`--no-fail-fast` rerun of the other core targets did not finish before the hand-over: re-run it.
+**Next step**: verify.md: scoped gate with review A (`code-review` high on origin/main...HEAD), review
+B (conformance, sonnet), full gate (`mise run gate`), then pr.md (milestone PR M1 of 3).
+**Open notes**: `tests/mcp/mcp_lifecycle_tools.rs:1101` asserts "declined by the user" exactly; T020 (M2)
+must update it. Test files were formatted with `rustfmt --edition 2021` per file; the gate's fmt check
+will confirm. Red evidence for the registry and glue tests was not recorded (written with the code in
+the interrupted part 2); tdd-verify may flag it.
 
 ## Open escalation
 
