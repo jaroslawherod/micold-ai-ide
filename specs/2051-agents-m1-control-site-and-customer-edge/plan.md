@@ -10,8 +10,8 @@ Four independent pieces, in dependency order:
 
 1. **Daemon env defaults** (US4, FR-009): one layer in `micold_core::session_env::build`; smallest, no dependencies.
 2. **Credential volume and sign-in** (US3, FR-007, FR-008, FR-010): the control-site chart mounts the CLI config dir on `emptyDir{medium: Memory}`; the web terminal shows a guided sign-in banner and starts `claude` login; the SC-002 test searches the token-absence set.
-3. **Edge CRD and controller** (FR-005, FR-012): a new `Edge` CRD (`micold.dev/v1`), generated from a Rust type, and a minimal reconciler in the orchestrator that writes `status` only. This is the first CRD and the first Kubernetes API client in the workspace (no `kube` crate yet, research R1).
-4. **Edge chart, edge link, MCP proxy** (US1, US2, FR-001 to FR-004, FR-006): `deploy/helm/micold-edge` (MCP servers + tunnel client), the `micold-daemon edge` subcommand that enrolls and dials like a daemon and announces the `edge-mcp` capability, and an orchestrator-side proxy that serves `edge/<name>/<server>` to sessions through the existing session MCP endpoint of the daemon.
+3. **Edge CRD and controller** (FR-005, FR-012): a new `Edge` CRD (`micold.dev/v1`), generated from a Rust type, and a minimal reconciler in the orchestrator that writes `status` only. This is the first CRD and the first `kube`-crate client in the workspace (the existing `micold_core::kube` port is left alone, research R1).
+4. **Edge chart, edge link, MCP proxy** (US1, US2, FR-001 to FR-004, FR-006): `deploy/helm/micold-edge` (MCP servers + tunnel client), the `micold-daemon edge` subcommand that enrolls and dials like a daemon and announces the `edge-mcp` capability, and an orchestrator-side HTTP endpoint that the daemon's existing `mcp_relay` exposes to sessions as upstream `edge/<name>/<server>`.
 
 The edge reuses the daemon link wholesale (enrollment `enroll.rs`, `orchestrator_link::dial`/`renew`/backoff, `link_listener`, `cert_identity`); the new logic is: which `Edge` a certificate maps to, the MCP multiplexing frames on the link, and the chart.
 
@@ -88,8 +88,8 @@ crates/micold-daemon/src/
 │   └── upstream.rs                 # HTTP client to the in-pod MCP servers (loopback)
 ├── orchestrator/edge_controller.rs # NEW: watch Edge, write status
 ├── orchestrator/edge_registry.rs   # NEW: certificate id -> Edge, online/last-seen, refusal reasons
-├── orchestrator/edge_proxy.rs      # NEW: serve edge/<n>/<s> to session MCP, route frames
-├── mcp/server.rs                   # lists and routes edge/<n>/<s> (existing session MCP endpoint)
+├── orchestrator/edge_proxy.rs      # NEW: /v1/edge-mcp/<n>/<s> endpoint, route frames
+├── mcp_relay.rs                    # edge/<n>/<s> as relay upstreams (existing; extended)
 ├── orchestrator/enroll_api.rs      # token bound to an Edge name (FR-012)
 ├── orchestrator/link_listener.rs   # route edge-mcp announcements to edge_registry
 └── supervisor.rs                   # applies the env defaults (existing build call)
@@ -119,5 +119,7 @@ docs/user-guide/edge.md
 | FR-010 | `crates/micold-e2e/tests/edge/token_absence.rs` |
 | FR-011 | i18n keys in `apps/client/src/i18n`, lint enforces |
 | FR-012 | `enroll_api.rs` token-to-Edge binding, `edge_registry` second-enrollment refusal |
+
+Test layer per FR: FR-002 and FR-012 refusals (invalid, unmatched, second, kind-mismatched certificate): daemon integration tests with the real link, plus core unit for refusal reasons; FR-005 RBAC (users hold no `edges/status`): `helm template` test; FR-003/FR-004: chart test plus kind e2e; FR-006: integration test (real link, fake MCP server) and kind e2e.
 
 Test layer per SC: SC-001, SC-003, SC-005 kind e2e; SC-002 token_absence e2e; SC-004 kind e2e restart test plus Jest for the banner state; browser parity quickstart §B.
