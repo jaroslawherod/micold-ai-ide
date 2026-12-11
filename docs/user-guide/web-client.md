@@ -309,9 +309,9 @@ goes back to the Overview.
 **Opening it**: when two or more of a worktree's sessions are running in parallel, its Overview card
 and its sidebar row show that number as a small count. Press the count to open the Runs screen. The
 count follows the sessions as they start and finish and disappears at one or none; sessions on an
-offline daemon are not counted. Pressing the count does not open the card's changes or select the
-sidebar row. With the keyboard, **Tab** reaches the card's count; on a sidebar row it is one of the
-row's buttons (**Shift+F10**).
+offline daemon are not counted, and a card or row showing last-known data has no count. Pressing the
+count does not open the card's changes or select the sidebar row. With the keyboard, **Tab** reaches
+the card's count, right after the card itself.
 
 - **A row** shows the session's name, its kind (structured or terminal), its state and, when it has
   one, its effort. A session in error is marked with the word **Error** and a cross, so it is not
