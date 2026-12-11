@@ -189,6 +189,8 @@ one report a new list and check its menu changes while the other's does not.
 
 ## Assumptions
 
+- "The daemon" in the requirements means the server side the web client talks to (the orchestrator
+  in front of the session's daemon); where in it the list is computed is a plan decision.
 - The daemon's existing per-session list (spec 943) is the single source
   of truth; the web client does not parse Claude Code events itself.
 - "Reports none" means the daemon holds the fallback for that session (no reported list and no start
