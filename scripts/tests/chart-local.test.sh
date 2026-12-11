@@ -185,7 +185,7 @@ for mode in sqlite bogus; do
 done
 render --set state.mode=postgres --set postgres.enabled=true >/dev/null && pass "state.mode=postgres renders" || fail "state.mode=postgres"
 out="$(render --set state.mode=postgres)"
-grep -q "state.mode=postgres needs postgres.enabled=true or database.existingSecret" <<<"$out" && pass "postgres without a database is refused" || fail "postgres without db: $out"
+grep -q "state.mode=postgres needs exactly one of postgres.enabled" <<<"$out" && pass "postgres without a database is refused" || fail "postgres without db: $out"
 
 # hostData.path (#2071, FR-003, FR-004): every volume of state on the node's directory, no PVC.
 python3 - "$tmp/local.yaml" <<'PY2' && pass "hostData.path puts postgres, orchestrator and daemon-0 on hostPath subdirectories, no PVC" || fail "hostData volumes: $(doc "$tmp/local.yaml" StatefulSet micold-postgres)"

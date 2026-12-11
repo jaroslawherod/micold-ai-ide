@@ -76,20 +76,28 @@ if render npcidr "${NP[@]}" --set 'networkPolicy.clusterCIDRs={100.64.0.0/10,10.
   check "clusterCIDRs is settable (first)" "$work/npcidr.yaml" '- "?100\.64\.0\.0/10"?'
   check "clusterCIDRs is settable (second)" "$work/npcidr.yaml" '- "?10\.244\.0\.0/16"?'
   refute "set clusterCIDRs replace the defaults" "$work/npcidr.yaml" '192\.168\.0\.0/16'
+else
+  fail "npcidr renders ($(cat "$work/npcidr.err"))"
 fi
 if render npdns "${NP[@]}" --set networkPolicy.dns.podSelector.matchLabels.app=coredns \
   --set networkPolicy.dns.namespaceSelector.matchLabels.ns=dns; then
   check "dns pod selector is settable" "$work/npdns.yaml" 'app: coredns'
   check "dns namespace selector is settable" "$work/npdns.yaml" 'ns: dns'
+else
+  fail "npdns renders ($(cat "$work/npdns.err"))"
 fi
 if render npext "${NP[@]}" --set state.mode=postgres --set database.existingSecret=db \
   --set networkPolicy.database.cidr=10.9.8.7/32 --set networkPolicy.database.port=6432; then
   check "existingSecret database comes from networkPolicy.database cidr" "$work/npext.yaml" 'cidr: 10\.9\.8\.7/32'
   check "existingSecret database port is settable" "$work/npext.yaml" 'port: 6432$'
+else
+  fail "npext renders ($(cat "$work/npext.err"))"
 fi
 if render npextpod "${NP[@]}" --set state.mode=postgres --set database.existingSecret=db \
   --set networkPolicy.database.podSelector.matchLabels.db=x; then
   check "existingSecret database may be a pod selector" "$work/npextpod.yaml" 'db: x'
+else
+  fail "npextpod renders ($(cat "$work/npextpod.err"))"
 fi
 rejects "existingSecret needs networkPolicy.database" npextnone 'networkPolicy\.database' "${NP[@]}" \
   --set state.mode=postgres --set database.existingSecret=db
@@ -122,6 +130,8 @@ if render smset --set serviceMonitor.enabled=true --set serviceMonitor.interval=
   --set-string serviceMonitor.labels.release=prom "${SMCRD[@]}"; then
   check "ServiceMonitor interval is a value" "$work/smset.yaml" 'interval: 10s'
   check "ServiceMonitor labels are settable" "$work/smset.yaml" 'release: "?prom"?'
+else
+  fail "smset renders ($(cat "$work/smset.err"))"
 fi
 rejects "serviceMonitor.enabled without the CRD names it" smcrd 'monitoring\.coreos\.com/v1' --set serviceMonitor.enabled=true
 if render smskip --set serviceMonitor.enabled=true --set capabilityChecks=false; then
@@ -154,10 +164,14 @@ if render cnset "${CNPG[@]}" "${PGCRD[@]}" --set cloudnativepg.instances=3 \
   check "instances is a value" "$work/cnset.yaml" 'instances: 3$'
   check "storage size is a value" "$work/cnset.yaml" 'size: 20Gi'
   check "storage class is a value" "$work/cnset.yaml" 'storageClass: fast'
+else
+  fail "cnset renders ($(cat "$work/cnset.err"))"
 fi
 if render cnnp "${CNPG[@]}" "${PGCRD[@]}" "${NP[@]}"; then
   check "network policy allows the CNPG pods" "$work/cnnp.yaml" 'cnpg\.io/cluster: micold-db'
   check "network policy allows 5432 to them" "$work/cnnp.yaml" 'port: 5432$'
+else
+  fail "cnnp renders ($(cat "$work/cnnp.err"))"
 fi
 rejects "cloudnativepg.enabled without the CRD names it" cncrd 'postgresql\.cnpg\.io/v1' "${CNPG[@]}"
 rejects "cloudnativepg.enabled needs state.mode=postgres" cnmode 'state\.mode' --set cloudnativepg.enabled=true "${PGCRD[@]}"

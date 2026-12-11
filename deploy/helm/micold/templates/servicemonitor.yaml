@@ -9,10 +9,8 @@ kind: ServiceMonitor
 metadata:
   name: {{ include "micold.fullname" . }}
   labels:
-    {{- include "micold.labels" . | nindent 4 }}
-    {{- with .Values.serviceMonitor.labels }}
-    {{- toYaml . | nindent 4 }}
-    {{- end }}
+    {{- $labels := include "micold.labels" . | fromYaml }}
+    {{- toYaml (merge (deepCopy $labels) (deepCopy .Values.serviceMonitor.labels)) | nindent 4 }}
 spec:
   namespaceSelector:
     matchNames:

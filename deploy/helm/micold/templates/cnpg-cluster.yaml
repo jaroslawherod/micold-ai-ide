@@ -12,6 +12,9 @@ metadata:
   labels:
     {{- include "micold.labels" . | nindent 4 }}
     app.kubernetes.io/component: database
+  annotations:
+    # The operator's volumes belong to the Cluster: keep it, and the data, past `helm uninstall`.
+    helm.sh/resource-policy: keep
 spec:
   instances: {{ .Values.cloudnativepg.instances }}
   storage:

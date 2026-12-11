@@ -30,7 +30,7 @@ app.kubernetes.io/component: {{ index . 1 }}
 
 {{/*
 FR-003, FR-020 of #1732: the chart runs `state.mode=file` (a JSON registry on the data volume) and
-`state.mode=postgres` (the #1948 store, with `postgres.enabled` or `database.existingSecret`).
+`state.mode=postgres` (the #1948 store, with exactly one of `postgres.enabled`, `database.existingSecret` and `cloudnativepg.enabled`).
 Anything else, `sqlite` included (the store's local-only mode), fails rather than deploying
 something that ignores the setting.
 */}}
@@ -294,7 +294,7 @@ Fail when a CRD is not installed (capabilityChecks): include "micold.requireCRD"
 {{- if and .Values.ops.enabled (not (or $np.monitoring.namespaceSelector $np.monitoring.podSelector)) -}}
 {{- fail "networkPolicy.enabled needs networkPolicy.monitoring (a namespaceSelector or podSelector of Prometheus) for the ops port; set ops.enabled=false to close it" -}}
 {{- end -}}
-{{- if and (eq .Values.state.mode "postgres") .Values.database.existingSecret (not (or $np.database.cidr $np.database.podSelector)) -}}
+{{- if and (eq .Values.state.mode "postgres") .Values.database.existingSecret (not (or $np.database.cidr $np.database.podSelector $np.database.namespaceSelector)) -}}
 {{- fail "networkPolicy.enabled with database.existingSecret needs networkPolicy.database (a cidr or a podSelector): the policy cannot read the Secret's URL" -}}
 {{- end -}}
 {{- end }}
