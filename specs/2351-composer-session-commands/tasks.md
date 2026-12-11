@@ -89,17 +89,17 @@ Phase 3 (contract *Compatibility*). Blocks every user story.
   `crates/micold-core/tests/client_api_schema.rs` `the_schema_names_both_frame_types_and_the_feed_types`
   (or a new `#[test]` in that file) to require `SessionCommand`, `TerminalReason` and the
   `transcript_commands` tag in the schema.
-- [ ] T006 Failing orchestrator integration tests (open) in
+- [X] T006 Failing orchestrator integration tests (open) in
   `crates/micold-daemon/tests/orchestrator/ws_structured.rs`, driving the stand-in CLI of
   `crates/micold-daemon/tests/support/structured.rs`: a first spawn without the `initialize`
   directive → `transcript_opened.commands` holds the `init` names (no descriptions) with
   `commands_seq`; a session that has reported nothing → `transcript_opened` without `commands`
   (FR-001, FR-005). Add a stand-in directive only if the existing ones cannot produce these.
-- [ ] T007 Failing orchestrator integration tests (push) in the same file: a relaunch with
+- [X] T007 Failing orchestrator integration tests (push) in the same file: a relaunch with
   `initialize` → a `transcript_commands` push with the recorded list and a `seq` above the open's
   `commands_seq`; a further relaunch with `initialize` and the same list → no `transcript_commands`;
   the push carries the open's `raw` (omitted when false) (FR-002).
-- [ ] T008 Failing orchestrator integration test (isolation) in the same file: two sessions with
+- [X] T008 Failing orchestrator integration test (isolation) in the same file: two sessions with
   different lists on one socket → each open and push carries only its own session's entries
   (FR-011, SC-005, Constitution II).
 
@@ -128,10 +128,10 @@ Phase 3 (contract *Compatibility*). Blocks every user story.
   `packages/protocol/src/generated/client-api.ts` with `scripts/api-types.sh`; T005's schema tests
   pass and the protocol package still type-checks (`pnpm --filter @micold/protocol typecheck` or the
   package's existing check).
-- [ ] T014 In `crates/micold-daemon/src/orchestrator/directory.rs` (`transcript`, where it builds `ServerBody::TranscriptOpened`) build a
+- [X] T014 In `crates/micold-daemon/src/orchestrator/directory.rs` (`transcript`, where it builds `ServerBody::TranscriptOpened`) build a
   `CommandTracker`, `observe` the opening history, put the result into
   `TranscriptOpened.commands`/`commands_seq`, and move the tracker into the `transcript::Relay`.
-- [ ] T015 In `crates/micold-daemon/src/orchestrator/transcript.rs` give `Relay` a
+- [X] T015 In `crates/micold-daemon/src/orchestrator/transcript.rs` give `Relay` a
   `commands: CommandTracker`; for each `StructuredEvents` batch send `transcript_entries` (when
   non-empty) and then `transcript_commands` with the open's `raw` (when `observe` returns a list),
   each through the existing `send_timeout` path, so a full socket still ends in `transcript_reset`.

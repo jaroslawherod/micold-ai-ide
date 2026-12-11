@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex};
 
 use futures_util::future::{BoxFuture, FutureExt};
 use micold_core::agent_run::{AgentRun, AgentRunState};
+use micold_core::client_api::commands::CommandTracker;
 use micold_core::client_api::content::entries;
 use micold_core::client_api::messages::{
     AgentRow, Branch, BranchSource, ChangeBase, ChangeBaseUnknown, ChangedFile, ChangedFileStatus,
@@ -1646,6 +1647,10 @@ impl InProcess {
         .await??;
         let mut cursor = transcript::Cursor::new(raw);
         let entries = cursor.next(&history).unwrap_or_default();
+        // The session's own command list as the opening history gives it; the relay pushes a
+        // later one (#2351 research R4).
+        let mut commands = CommandTracker::default();
+        let (commands_seq, commands_list) = commands.observe(&history).unzip();
         let mut prompts = transcript::Pending::default();
         for msg in &seen {
             prompts.apply(id, msg);
@@ -1654,6 +1659,7 @@ impl InProcess {
             conversation,
             session: id,
             cursor,
+            commands,
             sink,
         }
         .spawn();
@@ -1662,8 +1668,8 @@ impl InProcess {
             entries,
             prompts: prompts.into_prompts(),
             raw,
-            commands: None,
-            commands_seq: None,
+            commands: commands_list,
+            commands_seq,
         };
         Ok((opened, handle))
     }

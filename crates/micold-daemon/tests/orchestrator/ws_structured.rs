@@ -823,3 +823,324 @@ async fn a_terminal_session_row_never_carries_permission_auto_unavailable() {
         .unwrap_or_else(|| panic!("no row for {id}: {listed}"));
     assert!(row.get("auto_unavailable").is_none(), "{row}");
 }
+
+// #2351 M1 (FR-001, FR-002, FR-011, SC-005, contracts/commands-ws.md): a structured session's own
+// command list on `/api/ws`.
+
+use micold_core::occupancy::Additional;
+
+/// Wait, within 10 s, until `sid`'s history holds `count` events matching `which`.
+async fn history_holds(
+    state: &micold_daemon::state::DaemonState,
+    sid: micold_core::session::SessionId,
+    count: usize,
+    which: fn(&StructuredEvent) -> bool,
+) {
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        let held = state
+            .event_stream(sid)
+            .map(|s| {
+                s.saved_snapshot()
+                    .1
+                    .iter()
+                    .filter(|e| which(&e.event))
+                    .count()
+            })
+            .unwrap_or(0);
+        if held >= count {
+            return;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "history holds {held} of {count}"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+fn is_init(event: &StructuredEvent) -> bool {
+    matches!(event, StructuredEvent::Init { .. })
+}
+
+fn is_report(event: &StructuredEvent) -> bool {
+    matches!(event, StructuredEvent::CommandsReported { .. })
+}
+
+fn command_names(commands: &Value) -> Vec<String> {
+    commands
+        .as_array()
+        .expect("commands")
+        .iter()
+        .map(|c| c["name"].as_str().expect("a name").to_owned())
+        .collect()
+}
+
+fn one_command(name: &str) -> StructuredEvent {
+    StructuredEvent::CommandsReported {
+        commands: vec![micold_core::structured::ReportedCommand {
+            name: name.into(),
+            description: Some(format!("{name} described")),
+            argument_hint: None,
+            aliases: vec![],
+            builtin: false,
+        }],
+        models: vec![],
+    }
+}
+
+/// Stop `sid` and start it again with `script`, within 10 s.
+async fn relaunch(
+    state: &micold_daemon::state::DaemonState,
+    dir: &std::path::Path,
+    sid: micold_core::session::SessionId,
+    script: &str,
+) {
+    state.stop_session(sid);
+    stream_script(dir, script);
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    while state.start_session(sid, LaunchMode::Fresh).is_err() {
+        assert!(std::time::Instant::now() < deadline, "never started again");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+/// T006 (FR-001, FR-005): a first spawn whose `initialize` goes unanswered still lists the
+/// `init` names in the open; a session that reported nothing opens without a list.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_open_carries_the_sessions_init_names_or_no_list() {
+    let dir = tempfile::tempdir().unwrap();
+    fake_stream_cli();
+    let listed = structured_session(SessionLocation::Default);
+    let silent = structured_session(SessionLocation::Default);
+    let (listed_id, silent_id) = (listed.id, silent.id);
+    let api = Api::start().await;
+    let daemon = api
+        .daemon("d1", catalog(dir.path(), vec![listed, silent]))
+        .await;
+    stream_script(
+        dir.path(),
+        &format!(
+            "replay {}\nawait-stdin\n",
+            crate::structured::fixture("command-skill.jsonl").display()
+        ),
+    );
+    daemon
+        .state
+        .start_session(listed_id, LaunchMode::Fresh)
+        .expect("starts");
+    history_holds(&daemon.state, listed_id, 1, is_init).await;
+    stream_script(dir.path(), "");
+    daemon
+        .state
+        .start_session_gated(silent_id, LaunchMode::Fresh, Additional::Yes)
+        .expect("starts");
+    daemon
+        .state
+        .event_stream(silent_id)
+        .expect("a stream")
+        .push(line(0));
+
+    let mut ws = api.client().await;
+    let (project, _) = project_and_root(&mut ws).await;
+    let opened = ws
+        .ask(
+            json!({"id":1,"type":"open_transcript","daemon":"d1","project":project,
+            "session":listed_id.to_string()}),
+        )
+        .await;
+    assert_eq!(opened["type"], "transcript_opened", "{opened}");
+    let names = command_names(&opened["commands"]);
+    for name in ["greet", "hello", "doctor", "model", "config"] {
+        assert!(names.iter().any(|n| n == name), "{name} in {names:?}");
+    }
+    let greet = opened["commands"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == "greet")
+        .unwrap();
+    assert_eq!(greet["kind"], "skill", "{greet}");
+    assert!(
+        greet.get("description").is_none(),
+        "init names only: {greet}"
+    );
+    assert!(opened["commands_seq"].is_u64(), "{opened}");
+
+    let bare = ws
+        .ask(
+            json!({"id":2,"type":"open_transcript","daemon":"d1","project":project,
+            "session":silent_id.to_string()}),
+        )
+        .await;
+    assert_eq!(bare["type"], "transcript_opened", "{bare}");
+    assert!(bare.get("commands").is_none(), "{bare}");
+    assert!(bare.get("commands_seq").is_none(), "{bare}");
+    daemon.state.stop_session(listed_id);
+    daemon.state.stop_session(silent_id);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_relaunch_that_reports_another_list_pushes_it_once() {
+    relaunch_pushes(false).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_raw_opens_commands_push_says_so() {
+    relaunch_pushes(true).await;
+}
+
+/// T007 (FR-002): a relaunch whose `initialize` reports a list other than the open's is pushed,
+/// above the open's `seq` and with the open's `raw`; a further relaunch with the same list is not.
+async fn relaunch_pushes(raw: bool) {
+    let dir = tempfile::tempdir().unwrap();
+    fake_stream_cli();
+    let structured = structured_session(SessionLocation::Default);
+    let sid = structured.id;
+    let id = sid.to_string();
+    let api = Api::start().await;
+    let daemon = api
+        .daemon("d1", catalog(dir.path(), vec![structured]))
+        .await;
+    stream_script(
+        dir.path(),
+        &format!(
+            "replay {}\nawait-stdin\n",
+            crate::structured::fixture("command-skill.jsonl").display()
+        ),
+    );
+    daemon
+        .state
+        .start_session(sid, LaunchMode::Fresh)
+        .expect("starts");
+    history_holds(&daemon.state, sid, 1, is_init).await;
+
+    let mut ws = api.client().await;
+    let (project, _) = project_and_root(&mut ws).await;
+    let mut open =
+        json!({"id":1,"type":"open_transcript","daemon":"d1","project":project,"session":id});
+    if raw {
+        open["raw"] = json!(true);
+    }
+    let opened = ws.ask(open).await;
+    let opened_seq = opened["commands_seq"].as_u64().expect("a list");
+
+    relaunch(&daemon.state, dir.path(), sid, "initialize\nawait-stdin\n").await;
+    let push = pushed_of(&mut ws, "transcript_commands").await;
+    assert_eq!(push["session"], id.as_str(), "{push}");
+    assert!(
+        push["seq"].as_u64().unwrap() > opened_seq,
+        "{push} after {opened_seq}"
+    );
+    let names = command_names(&push["commands"]);
+    assert!(
+        names.iter().any(|n| n == "compact"),
+        "the recorded answer: {names:?}"
+    );
+    let compact = push["commands"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == "compact")
+        .unwrap();
+    assert!(compact["description"].is_string(), "{compact}");
+    if raw {
+        assert_eq!(push["raw"], true, "{push}");
+    } else {
+        assert!(push.get("raw").is_none(), "{push}");
+    }
+
+    relaunch(&daemon.state, dir.path(), sid, "initialize\nawait-stdin\n").await;
+    history_holds(&daemon.state, sid, 2, is_report).await;
+    let stream = daemon.state.event_stream(sid).expect("a stream");
+    stream.push(line(99));
+    let next = tokio::time::timeout(Duration::from_secs(15), async {
+        loop {
+            let message = ws.next().await;
+            let entries = message["type"] == "transcript_entries"
+                && texts(&message["entries"]).contains(&"line 99".to_owned());
+            if message["type"] == "transcript_commands" || entries {
+                return message;
+            }
+        }
+    })
+    .await
+    .expect("line 99 pushed");
+    assert_eq!(
+        next["type"], "transcript_entries",
+        "the same list again: {next}"
+    );
+    daemon.state.stop_session(sid);
+}
+
+/// T008 (FR-011, SC-005, Constitution II): two sessions on one socket each get only their own list,
+/// in the open and in every push.
+#[tokio::test(flavor = "multi_thread")]
+async fn two_sessions_on_one_socket_each_get_only_their_own_list() {
+    let dir = tempfile::tempdir().unwrap();
+    fake_stream_cli();
+    let sessions = vec![
+        structured_session(SessionLocation::Default),
+        structured_session(SessionLocation::Default),
+    ];
+    let sids = [sessions[0].id, sessions[1].id];
+    let api = Api::start().await;
+    let daemon = api.daemon("d1", catalog(dir.path(), sessions)).await;
+    stream_script(dir.path(), "");
+    let streams: Vec<_> = sids
+        .iter()
+        .zip(["alpha-only", "beta-only"])
+        .map(|(sid, name)| {
+            daemon
+                .state
+                .start_session_gated(*sid, LaunchMode::Fresh, Additional::Yes)
+                .expect("starts");
+            let stream = daemon.state.event_stream(*sid).expect("a stream");
+            stream.push(one_command(name));
+            stream
+        })
+        .collect();
+
+    let mut ws = api.client().await;
+    let (project, _) = project_and_root(&mut ws).await;
+    for (n, (sid, (own, other))) in sids
+        .iter()
+        .zip([("alpha-only", "beta-only"), ("beta-only", "alpha-only")])
+        .enumerate()
+    {
+        let opened = ws
+            .ask(
+                json!({"id":n + 1,"type":"open_transcript","daemon":"d1","project":project,
+                "session":sid.to_string()}),
+            )
+            .await;
+        let names = command_names(&opened["commands"]);
+        assert!(names.iter().any(|x| x == own), "{own} in {names:?}");
+        assert!(
+            !names.iter().any(|x| x == other),
+            "{other} not in {names:?}"
+        );
+    }
+    streams[0].push(one_command("alpha-next"));
+    streams[1].push(one_command("beta-next"));
+    let mut seen = std::collections::HashMap::new();
+    while seen.len() < 2 {
+        let push = pushed_of(&mut ws, "transcript_commands").await;
+        let session = push["session"].as_str().unwrap().to_owned();
+        seen.insert(session, command_names(&push["commands"]));
+    }
+    for (sid, (own, other)) in sids
+        .iter()
+        .zip([("alpha-next", "beta-next"), ("beta-next", "alpha-next")])
+    {
+        let names = &seen[&sid.to_string()];
+        assert!(names.iter().any(|x| x == own), "{own} in {names:?}");
+        assert!(
+            !names.iter().any(|x| x == other || x.ends_with("-only")),
+            "only its own latest list: {names:?}"
+        );
+    }
+    for sid in sids {
+        daemon.state.stop_session(sid);
+    }
+}
