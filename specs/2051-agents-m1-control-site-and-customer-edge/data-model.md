@@ -4,7 +4,7 @@
 
 | Field | Type | Rules |
 |---|---|---|
-| `metadata.name` | `EdgeName` | DNS-1123 label, <= 40 chars; the id the enrolled certificate carries; unique per namespace (FR-012) |
+| `metadata.name` | `EdgeName` | DNS-1123 label, <= 40 chars, no `--` (relay-name join, research R4); the id the enrolled certificate carries; unique per namespace (FR-012) |
 | `spec.customer` | string | 1..=80 chars, shown in UI |
 | `spec.servers` | list of `ServerName` | subset of `grafana`, `kubernetes`; default both; becomes `edge/<name>/<server>` |
 | `spec.certificateRef` | optional `{secretName}` | reserved, M1 refuses a value (no operator-supplied certificate, FR-012) |

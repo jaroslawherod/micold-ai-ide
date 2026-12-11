@@ -89,7 +89,7 @@ crates/micold-daemon/src/
 ├── orchestrator/edge_controller.rs # NEW: watch Edge, write status
 ├── orchestrator/edge_registry.rs   # NEW: certificate id -> Edge, online/last-seen, refusal reasons
 ├── orchestrator/edge_proxy.rs      # NEW: /v1/edge-mcp/<n>/<s> endpoint, route frames
-├── mcp_relay.rs                    # edge/<n>/<s> as relay upstreams (existing; extended)
+├── mcp_relay.rs                    # edge-<n>-<s> relay upstreams (existing; extended); work-order builder adds per-task edge UpstreamGrants
 ├── orchestrator/enroll_api.rs      # token bound to an Edge name (FR-012)
 ├── orchestrator/link_listener.rs   # route edge-mcp announcements to edge_registry
 └── supervisor.rs                   # applies the env defaults (existing build call)
@@ -120,6 +120,6 @@ docs/user-guide/edge.md
 | FR-011 | i18n keys in `apps/client/src/i18n`, lint enforces |
 | FR-012 | `enroll_api.rs` token-to-Edge binding, `edge_registry` second-enrollment refusal |
 
-Test layer per FR: FR-002 and FR-012 refusals (invalid, unmatched, second, kind-mismatched certificate): daemon integration tests with the real link, plus core unit for refusal reasons; FR-005 RBAC (users hold no `edges/status`): `helm template` test; FR-003/FR-004: chart test plus kind e2e; FR-006: integration test (real link, fake MCP server) and kind e2e.
+Test layer per FR: FR-002 and FR-012 refusals (invalid, unmatched, second, kind-mismatched certificate): daemon integration tests with the real link, plus core unit for refusal reasons; FR-005 RBAC (users hold no `edges/status`): `helm template` test; FR-003/FR-004: chart test plus kind e2e; FR-006: integration test (real link, fake MCP server), a test driving `mcp_relay` against the `edge_proxy` endpoint (grant check, relay name, `Mcp-Session-Id`), and kind e2e.
 
 Test layer per SC: SC-001, SC-003, SC-005 kind e2e; SC-002 token_absence e2e; SC-004 kind e2e restart test plus Jest for the banner state; browser parity quickstart §B.
