@@ -51,6 +51,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Tasks | 2 | 2292 | 422592b26ecbe6947e764b72482bddb7739dcf3e | 3d3ea77048025f34e3f5880bdb6f28e1ddffc6a1:422592b26ecbe6947e764b72482bddb7739dcf3e | CLEAN (round-1 fixes verified; design PR spec, plan, tasks all reviewed, fixes in) |
 | Review A | M1 1 | origin/main...HEAD | see commit | 442a2a4c:9ce0153b | CLEAN (3 MINOR: pl wording fixed; double useUsers read and provider label left) |
 | Review B | M1 1 | M1 diff | see commit | same | CHANGES: 1 MAJOR plan drift (fixed: drift-M1.md), 1 MINOR no tdd dir (noted there); jest Verify green, Rust ws_admin proven by the full gate |
+| Review A | 2 | 2357 | f57cb5160f9521d7495aa052382ba528479d836c | 46d47a022ee89b81e921157e664eee8f0d844483:f57cb5160f9521d7495aa052382ba528479d836c | CLEAN (fresh sonnet reviewer on the rebased M1 diff; 2 MINOR notes, double useUsers fetch) |
+| Review B | 2 | 2357 | f57cb5160f9521d7495aa052382ba528479d836c | 46d47a022ee89b81e921157e664eee8f0d844483:f57cb5160f9521d7495aa052382ba528479d836c | CLEAN (round 1 found 1 MAJOR: e2e spec missing from drift-M1.md, fixed in this head, plan-drift reports 0 UNPLANNED; jest Users 11 and protocol 324 green) |
 
 ## Declined review findings
 
