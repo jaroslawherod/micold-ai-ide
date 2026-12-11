@@ -64,7 +64,8 @@ check "nothing queued: nothing printed, exit 0" 0 '^$' bash -c '"$0" next --ledg
 
 # --- T011: gate --------------------------------------------------------------------------------
 mk 2 12 14
-export AUTOPILOT_SUP_MEM_MIB=8000 AUTOPILOT_SUP_LOAD=1.5 AUTOPILOT_SUP_CORES=8
+HOSTFC="$tmp/hostfc"; mkdir -p "$HOSTFC"; echo 6442450944 > "$HOSTFC/memory.max"; echo 1073741824 > "$HOSTFC/memory.current"; echo "inactive_file 0" > "$HOSTFC/memory.stat"
+export AUTOPILOT_SUP_CGROUP_DIR="$HOSTFC" AUTOPILOT_SUP_MEM_MIB=8000 AUTOPILOT_SUP_LOAD=1.5 AUTOPILOT_SUP_CORES=8
 check "gate PASS" 0 '^PASS$' gt
 check "gate FAIL cap" 1 '^FAIL cap' gt --running 2
 check "gate cap from --cap" 1 '^FAIL cap' gt --cap 1 --running 1
@@ -146,6 +147,8 @@ check "cap: 2 GiB gives 1" 0 '^1$' "$SUP" cap --limit-mib 2048
 check "cap: a limit under the reserve gives 1" 0 '^1$' "$SUP" cap --limit-mib 1000
 check "cap: --reserve-mib and --per-unit-mib override" 0 '^5$' "$SUP" cap --limit-mib 6144 --reserve-mib 1024 --per-unit-mib 1024
 check "cap: environment overrides" 0 '^2$' env AUTOPILOT_SUP_RESERVE_MIB=3072 AUTOPILOT_SUP_PER_UNIT_MIB=1536 "$SUP" cap --limit-mib 6144
+check "cap: leading zeros are decimal" 0 '^3$' "$SUP" cap --limit-mib 6144 --per-unit-mib 01536
+check "cap: a 20-digit value exits 2" 2 'too large' "$SUP" cap --limit-mib 99999999999999999999
 check "cap: an option beats the environment" 0 '^4$' env AUTOPILOT_SUP_RESERVE_MIB=3072 "$SUP" cap --limit-mib 6144 --reserve-mib 0
 check "cap: a non-numeric option exits 2" 2 'numeric' "$SUP" cap --limit-mib abc
 check "cap: a zero per-unit exits 2" 2 'per-unit' "$SUP" cap --limit-mib 6144 --per-unit-mib 0

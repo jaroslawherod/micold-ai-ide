@@ -200,7 +200,11 @@ cap_cmd() {
     esac
   done
   [ -n "$lim" ] || lim="$(mem_limit_mib 2>&1)" || die "cannot read the memory limit: $lim"
-  case "$lim$res$per" in *[!0-9]*) die "cap needs numeric MiB values (limit '$lim', reserve '$res', per-unit '$per')" ;; esac
+  local x; for x in "$lim" "$res" "$per"; do
+    case "$x" in ''|*[!0-9]*) die "cap needs numeric MiB values (limit '$lim', reserve '$res', per-unit '$per')" ;; esac
+    [ "${#x}" -le 18 ] || die "cap value too large: $x"
+  done
+  lim=$((10#$lim)); res=$((10#$res)); per=$((10#$per))
   [ "$per" -gt 0 ] 2>/dev/null || die "per-unit must be above 0"
   local n=$(((lim - res) / per)); [ "$lim" -gt "$res" ] && [ "$n" -ge 1 ] || n=1
   echo "$n"
