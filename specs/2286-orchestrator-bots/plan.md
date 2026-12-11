@@ -28,6 +28,7 @@ path for questions: up to the user, answers back down to the asking session.
 | Cross-project reach | none: MCP tools see only the caller's project | project-qualified refs (M3, builds on #1727, #2126) |
 | User sees questions | `AskUserQuestion` in the bot's own session | no web inbox; MCP confirmations never shown (#2284) |
 | Answer routing | `send_session_input` by session id | no request id; breaks when a session id changes (resume, `/clear`) |
+| Bot learns a child stopped, went idle, asked, finished or its PR changed | none: a bot wakes only on user input or a child's own message; a silently dead child goes unnoticed | event channel to the bot (M7); until then the skill's periodic heartbeat |
 | Assignment of projects to bots | none | registry in the orchestrator (M2) |
 | Policy | roles planned (#1734) | per-bot limits, audit (M6) |
 
@@ -56,9 +57,20 @@ path for questions: up to the user, answers back down to the asking session.
   that restarts a daemon mid-run.
 - **M6 policy.** Roles for bot and child actions, append-only audit entries for delegation and
   answers, per-bot limits (live children, depth, spend).
+- **M7 bot events (event driven, replaces polling).** The daemon pushes an event to the owning bot
+  session when a child session stops or dies, goes idle, asks a question, reports done, or when a
+  child's PR changes state (merged, conflicting, checks finished). An event wakes the bot with a
+  short structured message (unit, session, kind, one line of detail); the bot acts on it instead of
+  rereading everything. Events are delivered at least once and carry an id, so a restarted bot
+  skips what it handled. Session events reuse the daemon's existing session lifecycle signal and add
+  only the delivery to the bot. When it ships, the skill's heartbeat is removed (kept only as a long fallback, 1h+).
+  *Test:* daemon test that kills a child and asserts the bot gets one `stopped` event; kind e2e
+  with a merged PR.
 
-Order: M0 now; M1 and M4 next (smallest, unblock safe use); then M2, M3, M5, M6. M1 needs no
-orchestrator; M2 to M6 need the orchestrator (#1722) and its web client.
+Order: M0 now; M1 and M4 next (smallest, unblock safe use); then M7 (it removes the polling the M0
+skill needs to notice dead children; M5 builds on it), then M2, M3, M5, M6. M1 needs no
+orchestrator; M2 to M6 need the orchestrator (#1722) and its web client. M7 needs the daemon only
+for session events and the orchestrator for PR events.
 
 ## Open questions
 
@@ -69,3 +81,6 @@ orchestrator; M2 to M6 need the orchestrator (#1722) and its web client.
 3. Overlap with #2046 (agents with roles on Kubernetes): same tree-and-questions shape, different
    runtime. Decide whether M2 and M4 are shared with #2046 M3 and M4 or kept separate.
 4. Where do budgets live (per bot, per project, per user)? Needed for M6.
+5. M7: how does an event reach a bot session that is itself idle or has no process (queue until
+   the next start, or start it)? Who watches PR state (orchestrator webhook or a poll on the
+   orchestrator side, not in the bot)?
