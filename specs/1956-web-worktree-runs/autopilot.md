@@ -10,7 +10,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1956
 - **Worktree branch**: feat/1956_triage-web-pr-jira-usage
 - **Started**: 2026-12-08
-- **Phase**: milestone M2 PR open, waiting on CI
+- **Phase**: milestone M2 PR open, red-CI fix 1 pushed, waiting on CI
 - **Next step**: orchestrator waits on CI for the M2 PR and merges; then M3
 
 ## Pull requests
@@ -26,7 +26,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
 | M1 | T001–T015 | full | Runs screen at `?runs=` (two groups, details, open) | #2359 | CLEAN (3 MINOR, fixed prose only; US3 before US2 because the count is the only entry point) |
-| M2 | T016–T025 | full | Parallel-count badge on card and row opens the screen | #2364 | PR open, review A MINOR-ONLY, review B CLEAN |
+| M2 | T016–T025 | full | Parallel-count badge on card and row opens the screen | #2364 | PR open; red CI attempt 1 fixed (e2e row-centre clicks hit the + button after the badge narrowed the name; overview tab walk now counts card-runs) |
 | M3 | T026–T031 | light | End a run from the screen | #… | pending |
 
 ## Decisions
@@ -54,6 +54,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review A M2 | 1 | code-review high | d3bc6d70a | 748f40ab79667250b82b87ded0d0ee10a80a9e18:f6b6b9e90ab0165c1b399e6d7c64571c795f2b86 | 2 important + 3 nits: stale card count and focus order fixed (f6b6b9e90), sidebar keyboard reach fixed in the guide; 2 nits declined |
 | Review A M2 | 1 | M2 | 5930af6018f266055c8b9386f0dba93ed035ab90 | 9b9e8b40121ee60c7da08678679a99a4f81f1096:5930af6018f266055c8b9386f0dba93ed035ab90 | MINOR-ONLY: carried over after rebase onto main; its fixes are f650e0359, re-checked by review B |
 | Review B M2 | 1 | M2 | 5930af6018f266055c8b9386f0dba93ed035ab90 | 9b9e8b40121ee60c7da08678679a99a4f81f1096:5930af6018f266055c8b9386f0dba93ed035ab90 | CLEAN: Verify 15 suites / 106 Jest tests pass; plan drift covered by drift-M2.md; 1 MINOR (no tdd/cycle-log.md, git history shows red before green) accepted |
+| Review A M2 | 2 | M2 | b5b60db869587d8b7ac038dae85a418bd4afb28b | 3ba64ce82e1923a93de503f2bf038316a1e7daf9:3dfb4ab74959c029653036ea401eef5c06419bea | MINOR-ONLY: red-CI e2e fix diff (test-only) re-reviewed by the sonnet re-review; product code unchanged |
+| Review B M2 | 2 | M2 | b5b60db869587d8b7ac038dae85a418bd4afb28b | 3ba64ce82e1923a93de503f2bf038316a1e7daf9:3dfb4ab74959c029653036ea401eef5c06419bea | CLEAN: red-CI fix (e2e clicks row name; overview tab walk counts card-runs) holds; tsc green; 1 MINOR (modal-drawer row click) fixed |
 
 ## Declined review findings
 
