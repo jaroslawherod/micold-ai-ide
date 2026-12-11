@@ -139,6 +139,10 @@ pub enum LinkVerdict {
 /// challenges it before the verdict, and it may renew over the link (#1729, contracts/link-renew.md).
 pub const CERT_RENEW_CAPABILITY: &str = "cert-renew";
 
+/// The capability an edge announces (#2051, contracts/edge-mcp-link.md). Informational: the
+/// orchestrator routes by whether an `Edge` of the announced id exists, never by this alone.
+pub const EDGE_MCP: &str = "edge-mcp";
+
 /// `CertChallenge`, sent before the verdict to a daemon announcing [`CERT_RENEW_CAPABILITY`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CertChallenge {
@@ -460,4 +464,10 @@ mod tests {
         let words: std::collections::BTreeSet<_> = all.iter().map(|r| r.word()).collect();
         assert_eq!(words.len(), all.len());
     }
+
+    #[test]
+    fn the_edge_capability_is_the_documented_word() {
+        assert_eq!(EDGE_MCP, "edge-mcp");
+    }
 }
+

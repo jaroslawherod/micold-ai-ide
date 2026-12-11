@@ -23,7 +23,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T019 | full | Edge installs and shows Online | #… | pending |
+| M1 | T001–T019 | full | Edge installs and shows Online | #… | in progress (handover 1) |
 | M2 | T020–T026 | full | Sessions use edge MCP servers | #… | pending |
 | M3 | T027–T036 | full | Guided sign-in, token in memory only | #… | pending |
 | M4 | T037–T039 | full | Daemon CLI traffic defaults | #… | pending |
@@ -53,7 +53,18 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-None.
+M1 unit 1 stopped for context. Branch reset to origin/main (design PR #2360 merged, c11196feb). Uncommitted work is committed as WIP on this branch (not pushed, no PR yet).
+
+Done (written, NOT yet verified green; core tests were still building): T001 (kube 5.3.0 + k8s-openapi 0.29.0 v1_36 in micold-daemon Cargo.toml, features client/rustls-tls/ring/runtime/derive; `cargo tree -i aws-lc-rs` and `-i openssl-sys` find nothing, so ring-only: record in research.md R1), T004/T005/T006/T008 code and unit tests in `crates/micold-core/src/edge/{mod,crd,frame}.rs` + `EDGE_MCP` in announce.rs + `pub mod edge` in lib.rs (run `scripts/build-lock.sh cargo test -p micold-core --lib edge::` and `announce`; crd.rs uses schemars openapi3 + inline_subschemas, check the structural test passes). Chart worker did T003, T007 helm part, T009, T010, T011, T018 chart part, T019 (see files: deploy/helm/micold-edge/, deploy/helm/micold/templates/edge-controller-rbac.yaml, scripts/tests/chart-edge-*.test.sh, docs/user-guide/edge.md); its tests pass with `PATH=/tmp/kt:$PATH` (helm via scripts/install-kube-tools.sh).
+Facts to record in research: kubernetes-mcp-server image is `quay.io/containers/kubernetes_mcp_server` v0.2.0 (digest in chart values); grafana tag is `2.7.0` (no v). Edge chart is ONE Deployment with sidecars; controller in micold chart is opt-in `orchestrator.edgeController.enabled` (default false; e2e T018 must enable it via ci/edge-controller.yaml). Edge container runs `/micold-daemon edge --token-file=/etc/micold/enroll/token` with env MICOLD_EDGE_NAME, MICOLD_EDGE_LINK_URL, MICOLD_EDGE_ENROLL_URL, MICOLD_EDGE_CA_SHA256, MICOLD_EDGE_UPSTREAMS; orchestrator gets `--edge-controller` and MICOLD_EDGE_NAMESPACE.
+
+Remaining: T002 module skeletons in daemon (orchestrator/{edge_controller,edge_registry}.rs, edge/mod.rs), T007 crds/edge.yaml (generate from `micold_core::edge::crd::crd()` as YAML; core test comparing committed file), T012-T018 daemon. Design decisions found while reading code:
+- Tokens already bind to a daemon id (`CreateToken.bound_daemon_id`, enroll_api.rs; `CreateRefusal::DaemonEnrolled` refuses a second one). Avoid a DB migration: an id is an edge iff an `Edge` CR of that name is known to `edge_registry` (set by the controller; set directly in tests). Deviation from research R3 (kind stored at enrollment): update R3. Minting clash check: refuse a daemon token for an id that is a known Edge and the reverse via the daemon enrolled check.
+- Reuse the daemon link wholesale: edge dial = `orchestrator_link::spawn_certified(config, announcement{id=edge, caps {edge-mcp}}, None, cert)` with a DaemonConfig whose `[orchestrator]` has url/ca/cert/key. Enrollment via `enroll.rs`.
+- Orchestrator: in `crates/micold-daemon/src/orchestrator/link.rs::link()` after `certify`, branch: announcement has `edge-mcp` -> require known Edge (else refuse CertificateNotEnrolled), no live link (else DuplicateName); known Edge id announcing without edge-mcp -> KindMismatch. Needs new RefuseReason variants in core announce.rs (word + message; check exhaustive matches). In `steady()` call edge_registry link_up/link_down (guard on drop). The edge shows in the daemon list too (follow-up: hide).
+- Controller: `EdgeStore` trait + in-memory fake for tests; kube impl with `Api<DynamicObject>`, server-side apply status, field manager `micold-orchestrator`, lastSeen throttle 15 s; start only with `--edge-controller`.
+- T017 needs a test before it (add a test task or note) and T025/T034 notes on registering in tests/edge/main.rs (tasks.md fixes). T018 e2e needs kind (likely cannot run here: say so).
+- Process: tdd per-cycle evidence not kept yet (tests written beside code); reviews A/B, scoped gate, full gate, PR still to do.
 
 ## Open escalation
 
