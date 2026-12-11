@@ -85,6 +85,18 @@ describe("menuCommands", () => {
   it("keeps both `review` rows with their kinds (US1-6)", () => {
     expect(narrow(menuCommands(session), "rev").map((c) => c.kind)).toEqual(["skill", "custom"]);
   });
+  it("sorts names ignoring case (FR-008)", () => {
+    const list = [{ name: "Zeta", kind: "custom" }, { name: "alpha", kind: "custom" }] as SessionCommand[];
+    expect(menuCommands(list).map((c) => c.name)).toEqual(["alpha", "Zeta"]);
+  });
+  it("keeps one row, the first, for a kind and name reported twice (a user and a project command)", () => {
+    const list = [
+      { name: "review", kind: "custom", description: "user" },
+      { name: "review", kind: "custom", description: "project" },
+      { name: "zeta", kind: "custom" },
+    ] as SessionCommand[];
+    expect(menuCommands(list).map((c) => `${c.name}:${c.description ?? ""}`)).toEqual(["review:user", "zeta:"]);
+  });
 });
 
 describe("narrow and terminalOnlyOf over a session's rows", () => {

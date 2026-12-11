@@ -193,8 +193,8 @@ already had keep the kind they were created with.
   **Tab** (or a click) fills `/<name> `; **Escape** closes the list. Text that matches no row is sent
   as written. Commands that need Claude Code's terminal (`/config`, `/mcp`, `/agents`, `/login`,
   `/logout`, and any command Claude Code itself marks as terminal-only) are listed with the reason,
-  fill nothing, and are not sent. Before the session has reported its list (or when its daemon is
-  older), the list is the fixed one: `/clear`, `/compact`, `/context`, `/init` and `/usage`, plus the
+  fill nothing, and are not sent. The list is the one the session had reported when its transcript
+  was opened; until then (or when its daemon is older), the list is the fixed one: `/clear`, `/compact`, `/context`, `/init` and `/usage`, plus the
   terminal-only commands above.
 - **Lost connection**: prompts cannot be sent while disconnected, and the client says so. Once the
   connection is back, the transcript is read again from the daemon and continues live.

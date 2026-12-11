@@ -46,12 +46,23 @@ const answersTo = (c: SlashCommand, name: string) => c.name === name || (c.alias
 const GROUP = { skill: 0, custom: 1, built_in: 2 } as const;
 type MenuKind = keyof typeof GROUP;
 
+const byName = (a: SlashCommand, b: SlashCommand) =>
+  a.name.localeCompare(b.name, "en", { sensitivity: "base" }) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+
 /** The menu's rows for a session's list: app commands left out, grouped skill, custom, built-in and
- * alphabetical within each (FR-004, FR-008); the fixed list while the session has reported none. */
+ * alphabetical (ignoring case) within each (FR-004, FR-008); the fixed list while the session has
+ * reported none. A kind and name reported twice (a user and a project `review`) is one row, the first. */
 export function menuCommands(list: readonly SessionCommand[] | null): readonly SlashCommand[] {
   if (list === null) return FALLBACK_COMMANDS;
+  const seen = new Set<string>();
   return list
     .filter((c): c is SessionCommand & { kind: MenuKind } => c.kind !== "app")
+    .filter((c) => {
+      const key = `${c.kind}:${c.name}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
     .map((c): SlashCommand => ({
       name: c.name,
       kind: c.kind,
@@ -59,7 +70,7 @@ export function menuCommands(list: readonly SessionCommand[] | null): readonly S
       ...(c.description ? { description: c.description } : {}),
       ...(c.terminal_only ? { terminalOnly: `commands.why.${c.terminal_only}` as MessageId } : {}),
     }))
-    .sort((a, b) => GROUP[a.kind!] - GROUP[b.kind!] || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    .sort((a, b) => GROUP[a.kind!] - GROUP[b.kind!] || byName(a, b));
 }
 
 /** The rows whose name or alias starts with `query`, any case, in the rows' order. */

@@ -158,7 +158,13 @@ test("#2206 US1: a new structured session runs in Auto, keeps it after the CLI's
 // (the recorded `initialize` answer has the `greet` command); picking one and sending sends that text.
 test("the / menu lists the session's own commands; a picked one is sent as shown", async ({ page }) => {
   await signIn(page);
-  await startStructured(page);
+  const name = await startStructured(page);
+  // The transcript opened at Start may come before the CLI's `initialize` answer, and in M2 the
+  // client takes the list only from the open (M3 follows `transcript_commands`): open it again.
+  await page.reload();
+  await signIn(page);
+  await page.getByTestId("session-row").filter({ hasText: name }).click({ timeout: 60_000 });
+  await expect(page.getByTestId("transcript-view")).toBeVisible({ timeout: 30_000 });
   const box = page.getByLabel("Prompt", { exact: true });
   await box.click();
   await box.fill("/gre");

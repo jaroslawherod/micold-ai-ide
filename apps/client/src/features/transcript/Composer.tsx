@@ -287,7 +287,11 @@ export function Composer({ daemon, sessionId, effort, permissionMode, autoUnavai
       if (rows.length > 0) {
         if (key === "ArrowDown" || key === "ArrowUp") {
           stop();
-          setHighlight(commandKey(rows[(highlighted + (key === "ArrowDown" ? 1 : rows.length - 1)) % rows.length]!));
+          const step = key === "ArrowDown" ? 1 : rows.length - 1;
+          setHighlight((h) => {
+            const at = Math.max(0, rows.findIndex((r) => commandKey(r) === h));
+            return commandKey(rows[(at + step) % rows.length]!);
+          });
           return;
         }
         if ((key === "Enter" && !altKey && !shiftKey) || key === "Tab") {
