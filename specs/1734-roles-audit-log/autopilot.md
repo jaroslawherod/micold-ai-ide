@@ -18,12 +18,13 @@ finds this file by its **Worktree branch** line. Keep it true.
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
 | #2289 | Design | merged | c6002138fc080b6dc11e67bc153cec9d93b017f6 |
+| #2363 | M1 | open | |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T010 | full | Role decision for every request (MVP) | pending PR | in review |
+| M1 | T001–T010 | full | Role decision for every request (MVP) | #2363 | in review |
 | M2 | T011–T018, T021 | full | One audit entry before every changing action | | pending |
 | M3 | T019–T020 | full | Self-audited kinds append before the change | | pending |
 | M4 | T022–T028 | full | Owner reads the audit log | | pending |
