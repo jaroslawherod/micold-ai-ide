@@ -10,7 +10,21 @@ const held = (s: { prompts: { prompt: PermissionPrompt; resolution: string | nul
 
 describe("transcript stream", () => {
   it("starts opening and empty", () => {
-    expect(initialTranscript()).toEqual({ entries: [], connection: "opening", refused: null, early: [], prompts: [], earlyPrompts: [], earlyResolutions: [] });
+    expect(initialTranscript()).toEqual({ entries: [], connection: "opening", refused: null, early: [], prompts: [], earlyPrompts: [], earlyResolutions: [], commands: null });
+  });
+
+  it("holds the session's command list from the open, or none without one (#2351 T020)", () => {
+    const commands = [{ name: "speckit-autopilot", kind: "skill" as const }];
+    expect(onTranscriptEvent(initialTranscript(), { type: "opened", entries: [], commands, commandsSeq: 7 }).state.commands).toEqual({ seq: 7, list: commands });
+    const held = onTranscriptEvent(initialTranscript(), { type: "opened", entries: [], commands, commandsSeq: 7 }).state;
+    expect(onTranscriptEvent(held, { type: "opened", entries: [] }).state.commands).toBeNull();
+  });
+
+  it("keeps the command list over a reset and a disconnect (#2351 T020)", () => {
+    const commands = [{ name: "speckit-autopilot", kind: "skill" as const }];
+    const s = onTranscriptEvent(initialTranscript(), { type: "opened", entries: [], commands, commandsSeq: 7 }).state;
+    expect(onTranscriptEvent(s, { type: "reset" }).state.commands).toEqual({ seq: 7, list: commands });
+    expect(onTranscriptEvent(s, { type: "disconnected" }).state.commands).toEqual({ seq: 7, list: commands });
   });
 
   it("takes the history on open, then appends live entries by seq", () => {

@@ -1,12 +1,12 @@
 // The mock orchestrator and auth service (FR-005), for dev, tests and the Playwright harness only.
 // The production export must never contain this module: the bundle check (scripts/client/
 // bundle-check.mjs) fails on the sentinel below.
-import { ApiError, createAuthSession, type Api, type AuthFailureReason, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type DaemonEnvAllowlist, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type HeldTokenEntry, type InterruptedTaskEntry, type UpstreamEntry, type UpstreamAuth, type RegistryProjectEntry, type ProjectJiraSettings, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type PendingConfirmation, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe, type DaemonCert, type EnrollmentToken, type UserRole, type UserIdentity } from "../api";
+import { ApiError, createAuthSession, type Api, type AuthFailureReason, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type DaemonEnvAllowlist, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type HeldTokenEntry, type InterruptedTaskEntry, type UpstreamEntry, type UpstreamAuth, type RegistryProjectEntry, type ProjectJiraSettings, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type PendingConfirmation, type SessionCommand, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe, type DaemonCert, type EnrollmentToken, type UserRole, type UserIdentity } from "../api";
 import { type LocationId, locationId as toLocationId, projectId as toProjectId, sessionId as toSessionId, type SessionId } from "../types";
 import type { AuthProvider, Change, CloneReason, ConnectionState, DaemonId, ProjectClone, ProjectId, Snapshot } from "../types";
 import { applyChanges } from "../order";
 import { parsePromptTemplate } from "../promptTemplate";
-import { buildFixture, mockChanges, mockDiff, mockContent, mockPrChanges, shownContent } from "./fixture";
+import { buildFixture, COMMANDS_SESSION, MOCK_COMMANDS, mockChanges, mockDiff, mockContent, mockPrChanges, shownContent } from "./fixture";
 
 export const MOCK_SENTINEL = "__MICOLD_MOCK__";
 
@@ -50,6 +50,8 @@ export interface MockControl {
   setPlanUsage(daemon: DaemonId, usage: PlanUsage | null): void;
   /** Sets the names a daemon reported in its one-time upgrade notice (#2175, FR-046); none clears it. */
   setEnvNotice(daemon: DaemonId, names: string[]): void;
+  /** Sets the command list a session reports on its next transcript open (#2351); `null`: it has reported none. */
+  setSessionCommands(session: SessionId, commands: SessionCommand[] | null): void;
   /** Gives a session a long existing history of `LONG_TRANSCRIPT_ENTRIES` entries (prompts, replies, tool calls and results) that ends with the reply "Echo: long history" and a finished turn, as a session opened long after it ran has (#2249). */
   seedLongTranscript(session: SessionId): void;
   /** Gives a session a 30-entry history of one prompt, then ten tool calls each answered by a result, with a text entry before most of them (2296 SC-001). */
@@ -321,6 +323,9 @@ export function createMockApi(): { api: Api; control: MockControl } {
   const transcriptOf = (id: SessionId) => transcripts.get(id) ?? mockContent(id);
   /** Pending permission prompts by session (#2061 M3c): a prompt that mentions "permission" asks one. */
   const prompts = new Map<SessionId, PermissionPrompt[]>();
+  /** Each session's reported command list and the event `seq` it came from (#2351); absent: none reported. */
+  const commandLists = new Map<SessionId, { seq: number; list: SessionCommand[] }>([[toSessionId(COMMANDS_SESSION), { seq: 1, list: MOCK_COMMANDS }]]);
+  let commandsSeq = 1;
   let confirmations: PendingConfirmation[] = [];
   let confirmationId = 0;
   const confirmationListeners = new Set<(items: PendingConfirmation[]) => void>();
@@ -439,7 +444,10 @@ export function createMockApi(): { api: Api; control: MockControl } {
         followers.set(ref.session, new Set([...(followers.get(ref.session) ?? []), follower]));
         queueMicrotask(() => {
           if (!snap.sessions.some((s) => s.id === ref.session)) follower({ type: "refused", code: "not_found" });
-          else follower({ type: "opened", entries: shownContent(transcriptOf(ref.session), raw).map(([, e]) => e), prompts: prompts.get(ref.session) ?? [] });
+          else {
+            const commands = commandLists.get(ref.session);
+            follower({ type: "opened", entries: shownContent(transcriptOf(ref.session), raw).map(([, e]) => e), prompts: prompts.get(ref.session) ?? [], ...(commands ? { commands: commands.list, commandsSeq: commands.seq } : {}) });
+          }
         });
         return {
           close: () => followers.get(ref.session)?.delete(follower),
@@ -1180,6 +1188,10 @@ export function createMockApi(): { api: Api; control: MockControl } {
       addEntry(session, "assistant", "tool_call", 'Read {"file_path":"/big.log"}', "toolu_mock_edge_cut");
       const cut = addEntry(session, "user", "tool_result", "first lines of the log", "toolu_mock_edge_cut");
       cut.truncated = true;
+    },
+    setSessionCommands: (session, commands) => {
+      if (commands) commandLists.set(session, { seq: (commandsSeq += 1), list: commands });
+      else commandLists.delete(session);
     },
     seedLongTranscript: (session) => {
       addEntry(session, "user", "text", "Start the long job");

@@ -1,6 +1,6 @@
 // The mock's fixture (SC-001 data): 2 daemons, 6 projects, 30 worktrees, 64 sessions (one worktree holds six).
 import type { ChangeList, ChangedFile, DiffLine, FileDiff, PrChangeList } from "../api";
-import type { ContentEntry } from "../generated/client-api";
+import type { ContentEntry, SessionCommand } from "../generated/client-api";
 import { daemonId, locationId, projectId, sessionId, type LocationId, type Snapshot, type SessionState } from "../types";
 
 const STATES: SessionState[] = ["working", "waiting", "idle", "error", "stopped"];
@@ -56,6 +56,24 @@ function addRunsWorktree(snap: Snapshot) {
     snap.sessions.push({ id: sessionId(`${lid}-s${i + 3}`), locationId: lid, name: `session ${snap.sessions.length + 1}`, kind, state });
   });
 }
+
+/** The session that reports its own command list on open (#2351 T026): the first structured one. */
+export const COMMANDS_SESSION = "d1-p1-l1-s1";
+
+/** Its list, as a Claude Code with project skills reports it: two skills with descriptions, a skill and
+ * a custom command both named `review`, a command Claude Code itself marks terminal-only (`doctor`),
+ * one the fixed list knows (`config`, with its alias) and an app command (`model`) the menu leaves out. */
+export const MOCK_COMMANDS: SessionCommand[] = [
+  { name: "speckit-autopilot", kind: "skill", description: "Run a feature end to end with as little involvement as possible" },
+  { name: "orchestrator-bot", kind: "skill", description: "Organize work across projects and worktrees" },
+  { name: "review", kind: "skill", description: "Review the current diff" },
+  { name: "review", kind: "custom", description: "The project's review checklist" },
+  { name: "clear", kind: "built_in", description: "Clear the conversation" },
+  { name: "compact", kind: "built_in", description: "Summarize the conversation so far" },
+  { name: "doctor", kind: "built_in", terminal_only: "cli" },
+  { name: "config", kind: "built_in", aliases: ["settings"], terminal_only: "config" },
+  { name: "model", kind: "app" },
+];
 
 /** A short canned conversation for any session of the mock (FR-014b). */
 export function mockContent(id: string): ContentEntry[] {

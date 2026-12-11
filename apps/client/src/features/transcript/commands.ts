@@ -1,7 +1,9 @@
-// The commands fallback of the composer (#2061 M6b T231): the slash commands Claude Code always has,
-// offered while a draft is `/name`. The web has no session command list on the wire, so this is the
-// only list. It mirrors `micold-core` `BUILT_INS` and `TERMINAL_ONLY` (structured/commands); the
-// app's own commands (`model`, `effort`, `shortcuts`) are left out, see plan.md *M6b design*.
+// The slash commands of the composer's `/` menu. A session's own list (#2351), as Claude Code reports
+// it: skills, then custom commands, then built-ins, the app's own commands (`model`, `effort`,
+// `shortcuts`) left out. Until the session has reported one, the fixed list (#2061 M6b T231): the
+// commands Claude Code always has. It mirrors `micold-core` `BUILT_INS` and `TERMINAL_ONLY`
+// (structured/commands), see plan.md *M6b design*.
+import type { SessionCommand } from "@micold/protocol";
 import type { MessageId } from "../../i18n/catalog";
 
 export interface SlashCommand {
@@ -11,6 +13,10 @@ export interface SlashCommand {
   aliases?: readonly string[];
   /** Present for a command that needs Claude Code's terminal: why, as a message id. */
   terminalOnly?: MessageId;
+  /** A session row's kind; absent on a fixed-list row. */
+  kind?: "skill" | "custom" | "built_in";
+  /** What it does, when the session says. */
+  description?: string;
 }
 
 export const FALLBACK_COMMANDS: readonly SlashCommand[] = [
@@ -32,18 +38,40 @@ export function paletteQuery(draft: string): string | null {
   return m ? m[1]! : null;
 }
 
+/** A row's identity in the menu: a session may report a skill and a custom command of one name. */
+export const commandKey = (c: SlashCommand) => `${c.kind ?? "fixed"}:${c.name}`;
+
 const answersTo = (c: SlashCommand, name: string) => c.name === name || (c.aliases?.includes(name) ?? false);
 
-/** The rows whose name or alias starts with `query`, any case, in the list's order. */
-export function narrow(query: string): SlashCommand[] {
-  const q = query.toLowerCase();
-  return FALLBACK_COMMANDS.filter((c) => [c.name, ...(c.aliases ?? [])].some((n) => n.startsWith(q)));
+const GROUP = { skill: 0, custom: 1, built_in: 2 } as const;
+type MenuKind = keyof typeof GROUP;
+
+/** The menu's rows for a session's list: app commands left out, grouped skill, custom, built-in and
+ * alphabetical within each (FR-004, FR-008); the fixed list while the session has reported none. */
+export function menuCommands(list: readonly SessionCommand[] | null): readonly SlashCommand[] {
+  if (list === null) return FALLBACK_COMMANDS;
+  return list
+    .filter((c): c is SessionCommand & { kind: MenuKind } => c.kind !== "app")
+    .map((c): SlashCommand => ({
+      name: c.name,
+      kind: c.kind,
+      ...(c.aliases?.length ? { aliases: c.aliases } : {}),
+      ...(c.description ? { description: c.description } : {}),
+      ...(c.terminal_only ? { terminalOnly: `commands.why.${c.terminal_only}` as MessageId } : {}),
+    }))
+    .sort((a, b) => GROUP[a.kind!] - GROUP[b.kind!] || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 }
 
-/** The terminal-only command a draft is, by name or alias (`/login now` too), or null. */
-export function terminalOnlyOf(draft: string): SlashCommand | null {
+/** The rows whose name or alias starts with `query`, any case, in the rows' order. */
+export function narrow(rows: readonly SlashCommand[], query: string): SlashCommand[] {
+  const q = query.toLowerCase();
+  return rows.filter((c) => [c.name, ...(c.aliases ?? [])].some((n) => n.toLowerCase().startsWith(q)));
+}
+
+/** The terminal-only row a draft is, by name or alias (`/login now` too), or null. */
+export function terminalOnlyOf(rows: readonly SlashCommand[], draft: string): SlashCommand | null {
   const m = /^\/([^\s/]+)(?:\s|$)/.exec(draft);
   if (!m) return null;
   const name = m[1]!.toLowerCase();
-  return FALLBACK_COMMANDS.find((c) => c.terminalOnly && answersTo(c, name)) ?? null;
+  return rows.find((c) => c.terminalOnly && answersTo(c, name)) ?? null;
 }

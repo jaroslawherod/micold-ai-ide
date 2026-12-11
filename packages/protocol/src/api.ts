@@ -1,6 +1,6 @@
 // The orchestrator API boundary (#1735, contracts/orchestrator-api.md and transport.md). The app gets
 // an `Api` only from its `ApiProvider`; the mock and the real client (#1732, #1733) both implement it.
-import type { ChecksState, ContentEntry, ErrorCode, PermissionChoice, PermissionPrompt, PermissionResolution, PromptAnswer, PromptImage, PullRequestState, ReviewDecision, TurnUsage } from "./generated/client-api";
+import type { ChecksState, ContentEntry, ErrorCode, PermissionChoice, PermissionPrompt, PermissionResolution, PromptAnswer, PromptImage, PullRequestState, ReviewDecision, SessionCommand, TurnUsage } from "./generated/client-api";
 import type { AuthProvider, Change, ConnectionState, DaemonId, DaemonStatus, LocationId, PermissionMode, ProjectId, SessionId, Snapshot } from "./types";
 
 export type Unsubscribe = () => void;
@@ -726,8 +726,10 @@ export type WorktreeSource = "new" | "local" | { remote: string };
 
 /** What one open transcript delivers, in order (#2061 M3b, contracts/structured-ws.md). */
 export type TranscriptEvent =
-  /** The history so far and the prompts pending now; they replace whatever the view held. */
-  | { type: "opened"; entries: ContentEntry[]; prompts?: PermissionPrompt[] }
+  /** The history so far and the prompts pending now; they replace whatever the view held. With
+   * them, the session's own command list and the daemon event `seq` it was built from, when the
+   * session has reported one (#2351, contracts/commands-ws.md); absent, the menu shows its fixed list. */
+  | { type: "opened"; entries: ContentEntry[]; prompts?: PermissionPrompt[]; commands?: SessionCommand[]; commandsSeq?: number }
   /** The agent asks the user (#2061 M3c). */
   | { type: "permission_requested"; prompt: PermissionPrompt }
   /** A prompt ended: answered here or elsewhere, or withdrawn. */
@@ -829,7 +831,7 @@ export interface TerminalHandle {
   onOutput(cb: (event: TerminalEvent) => void): Unsubscribe;
 }
 
-export type { ChecksState, ContentEntry, PermissionChoice, PermissionPrompt, PermissionResolution, PromptAnswer, PromptImage, PullRequestState, ReviewDecision, TurnUsage };
+export type { ChecksState, ContentEntry, PermissionChoice, PermissionPrompt, PermissionResolution, PromptAnswer, PromptImage, PullRequestState, ReviewDecision, SessionCommand, TurnUsage };
 
 /** What a transcript shows (#2061 T266). `raw`: also thinking and the CLI lines no other entry
  * shows (kinds `thinking` and `raw`); entries are numbered within what is shown. */

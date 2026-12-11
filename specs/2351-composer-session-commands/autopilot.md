@@ -12,22 +12,22 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2351
 - **Worktree branch**: fix/2351_web-client-typing-in-the-composer-lists-a-fixed
 - **Started**: 2026-12-11
-- **Phase**: milestone M1
-- **Next step**: M1: PR #2373 open, CI (local full gate left to CI; host-environmental test failures only)
+- **Phase**: milestone M2
+- **Next step**: M2: continue from *Handover* (T022–T024, T033–T036 open)
 
 ## Pull requests
 
 | PR | Kind | Status |
 |---|---|---|
 | #2366 | design | merged 1d17c659ae697f9b50eb3ff1059fcad1a23dd72f |
-| #2373 | M1 | open |
+| #2373 | M1 | merged 4fe172cdd50a0e4d467cc51919821833536af618 |
 
 ## Milestones
 
 | Milestone | Tasks | Tier | Status | PR |
 |---|---|---|---|---|
-| M1 — session command list on the transcript wire | T001–T016 | full | PR open | #2373 |
-| M2 — web `/` menu lists the session's commands (MVP) | T017–T036 | full | pending | — |
+| M1 — session command list on the transcript wire | T001–T016 | full | merged | #2373 |
+| M2 — web `/` menu lists the session's commands (MVP) | T017–T036 | full | in progress | — |
 | M3 — the menu follows the session's latest list | T037–T048 | full | pending | — |
 
 ## Decisions
@@ -74,7 +74,11 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-None.
+M2, first unit (2026-12-11), WIP commit on the branch, not pushed, no PR.
+- Done and ticked, Jest green (red seen first each step): T017/T025 (`opened.commands`/`commandsSeq`), T018/T026 (mock list on `d1-p1-l1-s1` from `fixture.ts` `MOCK_COMMANDS`; new control `setSessionCommands(session, list|null)`), T019/T028 (`menuCommands`, `narrow(rows,q)`, `terminalOnlyOf(rows,draft)`, `commandKey`), T020/T027 (`state.commands`, kept over reset/disconnect), T021/T031 (kind label, description, `ScrollView` `command-list` max 320, `useKeepVisible`), T029 (`components/keepVisible.ts`, `PickerRow` re-exports `reveal`), T030 (i18n en/pl), T032 (Composer `commands` prop, highlight by `commandKey`; TranscriptView passes `state.commands?.list ?? null`). Client and protocol `tsc` clean.
+- Written, not yet run: T022, T023, T036 (end of `apps/client/e2e/composer.spec.ts`), T024 (end of `apps/client/e2e/stack/structured.spec.ts`, `greet` from the recorded `initialize`). This host cannot launch Playwright browsers (`libglib-2.0.so.0` missing; all 724 mock e2e failed at launch, not a code fault): T033/T034 are proven by CI's e2e jobs. Note `pnpm e2e -- composer` runs the whole suite; use `pnpm e2e composer`.
+- Next: T035 (user guide *Slash commands*), run the client Jest suite whole, tick T022–T024/T033/T034/T036 once CI is green, then verify.md (scoped gate + review A high, review B, full gate or CI), drift-M2.md, PR.
+- No review rounds run yet for M2.
 
 ## Open escalation
 

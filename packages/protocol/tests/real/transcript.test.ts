@@ -45,18 +45,23 @@ describe("RealOrchestratorApi transcript (#2061 M3b)", () => {
     ]);
   });
 
-  it("ignores the session's command list on open and its unsolicited updates (#2351, new orchestrator, old client)", async () => {
+  it("passes the session's command list on with the open, and opens without one as before (#2351 T017)", async () => {
+    const { transport, lastId, events } = await opened();
+    const commands = [{ name: "new-skill", kind: "skill", description: "Does it" }];
+    transport.deliver({ id: lastId(), type: "transcript_opened", session: "s9", entries: [entry(1, "hi")], commands, commands_seq: 3 });
+    const without = await opened();
+    without.transport.deliver({ id: without.lastId(), type: "transcript_opened", session: "s9", entries: [] });
+    expect(events).toEqual([{ type: "opened", entries: [entry(1, "hi")], commands, commandsSeq: 3 }]);
+    expect(without.events).toHaveLength(1);
+    expect(without.events[0]).not.toHaveProperty("commands");
+    expect(without.events[0]).not.toHaveProperty("commandsSeq");
+  });
+
+  it("ignores the session's unsolicited command list updates (#2351, new orchestrator, old client)", async () => {
     const { transport, lastId, events } = await opened();
     const commands = [{ name: "new-skill", kind: "skill" }];
     expect(() => {
-      transport.deliver({
-        id: lastId(),
-        type: "transcript_opened",
-        session: "s9",
-        entries: [entry(1, "hi")],
-        commands,
-        commands_seq: 3,
-      });
+      transport.deliver({ id: lastId(), type: "transcript_opened", session: "s9", entries: [entry(1, "hi")] });
       transport.deliver({ type: "transcript_commands", session: "s9", seq: 4, commands });
       transport.deliver({ type: "transcript_entries", session: "s9", entries: [entry(2, "hello")] });
     }).not.toThrow();

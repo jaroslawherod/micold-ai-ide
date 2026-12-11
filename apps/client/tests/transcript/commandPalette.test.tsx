@@ -1,7 +1,7 @@
 // #2061 T232: the slash-command palette in the composer (fallback list, plan.md *M6b design*).
 import React from "react";
-import { act, fireEvent, screen } from "@testing-library/react-native";
-import { daemonId, sessionId } from "@micold/protocol";
+import { act, fireEvent, screen, within } from "@testing-library/react-native";
+import { daemonId, sessionId, type SessionCommand } from "@micold/protocol";
 import { createMockApi } from "@micold/protocol/mock";
 import { Composer } from "../../src/features/transcript/Composer";
 import { localeStore } from "../../src/i18n/localeStore";
@@ -14,13 +14,13 @@ const settle = () =>
     for (let i = 0; i < 5; i++) await Promise.resolve();
   });
 
-async function open() {
+async function open(commands?: SessionCommand[] | null) {
   const mock = createMockApi();
   const sent: string[] = [];
   mock.api.orchestrator.sendPrompt = async (_ref, text) => {
     sent.push(text);
   };
-  const { view } = renderWithApi(<Composer daemon={daemonId("d1")} sessionId={sessionId("s1")} enabled connected />, mock);
+  const { view } = renderWithApi(<Composer daemon={daemonId("d1")} sessionId={sessionId("s1")} enabled connected commands={commands} />, mock);
   await view;
   return sent;
 }
@@ -158,5 +158,105 @@ describe("command palette", () => {
     expect(screen.getByText("Żadne polecenie nie pasuje. Tekst zostanie wysłany bez zmian.")).toBeTruthy();
     await act(async () => fireEvent.changeText(screen.getByLabelText("Polecenie"), "/mcp"));
     expect(screen.getByText("wymaga terminala")).toBeTruthy();
+  });
+});
+
+// #2351 T021: the session's own rows, with their kind and description.
+const SESSION: SessionCommand[] = [
+  { name: "speckit-autopilot", kind: "skill", description: "Run a feature end to end" },
+  { name: "orchestrator-bot", kind: "skill", description: "Organize work" },
+  { name: "review", kind: "skill", description: "Review the diff" },
+  { name: "review", kind: "custom" },
+  { name: "doctor", kind: "built_in", terminal_only: "cli" },
+  { name: "config", kind: "built_in", aliases: ["settings"], terminal_only: "config" },
+  { name: "model", kind: "app" },
+];
+
+describe("command palette over a session's own list (#2351)", () => {
+  beforeEach(() => localeStore.getState().setLocale("en"));
+
+  it("shows each row's name, kind and description, skills first, and no app command", async () => {
+    await open(SESSION);
+    await type("/");
+    expect(rows()).toEqual(["orchestrator-bot", "review", "speckit-autopilot", "review", "config", "doctor"]);
+    const row = within(screen.getByTestId("command-row-speckit-autopilot"));
+    expect(row.getByText("/speckit-autopilot")).toBeTruthy();
+    expect(row.getByText("skill")).toBeTruthy();
+    expect(row.getByText("Run a feature end to end")).toBeTruthy();
+  });
+
+  it("shows only the name and kind for a row without a description", async () => {
+    await open(SESSION);
+    await type("/rev");
+    const custom = within(screen.getAllByTestId("command-row-review")[1]!);
+    expect(custom.getByText("custom command")).toBeTruthy();
+    expect(custom.queryByText("Review the diff")).toBeNull();
+  });
+
+  it("renders a skill and a custom command of one name as two rows, with no key warning (US1-6)", async () => {
+    const error = jest.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      await open(SESSION);
+      await type("/rev");
+      expect(screen.getAllByTestId("command-row-review")).toHaveLength(2);
+      expect(error.mock.calls.flat().join(" ")).not.toMatch(/same key|unique "key"/);
+    } finally {
+      error.mockRestore();
+    }
+  });
+
+  it("marks a command Claude Code itself keeps to the terminal, with the generic reason, in English and Polish", async () => {
+    await open(SESSION);
+    await type("/doc");
+    const row = within(screen.getByTestId("command-row-doctor"));
+    expect(row.getByText("needs the terminal")).toBeTruthy();
+    expect(row.getByText("Claude Code runs this command only in its terminal.")).toBeTruthy();
+    await key("Enter");
+    expect(screen.getByLabelText("Prompt").props.value).toBe("/doc");
+    expect(screen.getByText("/doctor needs Claude Code's terminal and was not sent. Claude Code runs this command only in its terminal.")).toBeTruthy();
+    await act(async () => localeStore.getState().setLocale("pl"));
+    expect(within(screen.getByTestId("command-row-doctor")).getByText("Claude Code uruchamia to polecenie tylko w swoim terminalu.")).toBeTruthy();
+    expect(within(screen.getByTestId("command-row-doctor")).getByText("wbudowane")).toBeTruthy();
+  });
+
+  it("refuses to send a terminal-only command of the session by its alias", async () => {
+    const sent = await open(SESSION);
+    await type("/settings now");
+    await act(async () => fireEvent.press(screen.getByTestId("composer-send")));
+    await settle();
+    expect(sent).toEqual([]);
+  });
+
+  it("picking a row makes the draft `/<name> ` and closes the menu (FR-009)", async () => {
+    const sent = await open(SESSION);
+    await type("/spe");
+    await act(async () => fireEvent.press(screen.getByTestId("command-row-speckit-autopilot")));
+    expect(screen.getByLabelText("Prompt").props.value).toBe("/speckit-autopilot ");
+    expect(screen.queryByTestId("command-palette")).toBeNull();
+    await type("/speckit-autopilot #2351");
+    await act(async () => fireEvent.press(screen.getByTestId("composer-send")));
+    await settle();
+    expect(sent).toEqual(["/speckit-autopilot #2351"]);
+  });
+
+  it("holds the highlight by kind and name, so the second `review` row is a row of its own", async () => {
+    await open(SESSION);
+    await type("/");
+    await key("ArrowDown");
+    await key("ArrowDown");
+    expect(screen.getByTestId("command-row-speckit-autopilot").props.accessibilityState).toMatchObject({ selected: true });
+    await key("ArrowDown");
+    const [skill, custom] = screen.getAllByTestId("command-row-review");
+    expect(custom!.props.accessibilityState).toMatchObject({ selected: true });
+    expect(skill!.props.accessibilityState).toMatchObject({ selected: false });
+    await key("Tab");
+    expect(screen.getByLabelText("Prompt").props.value).toBe("/review ");
+  });
+
+  it("shows the fixed list without kinds or descriptions while the session has reported none", async () => {
+    await open(null);
+    await type("/cl");
+    expect(rows()).toEqual(["clear"]);
+    expect(screen.queryByText("built-in")).toBeNull();
   });
 });

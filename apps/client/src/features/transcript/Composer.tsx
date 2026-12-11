@@ -6,10 +6,10 @@
 // One bar (#2296 FR-005): a round "+" menu (attach, slash commands, mode, effort, expand), a pill field with
 // quiet icon buttons, and a split Send. The mode and effort chips open from the menu into a row below the bar;
 // the hint naming the keys shows only while the field is focused (2174 FR-028).
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { View, type TextInputKeyPressEvent } from "react-native";
 import { Chip, Text, TextInput, useTheme } from "react-native-paper";
-import type { DaemonId, PermissionMode, SessionId } from "@micold/protocol";
+import type { DaemonId, PermissionMode, SessionCommand, SessionId } from "@micold/protocol";
 import { useApi } from "../../api/ApiProvider";
 import { useT } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
@@ -25,7 +25,7 @@ import { BypassConfirmDialog } from "../session/BypassConfirmDialog";
 import { modeChoice, PERMISSION_MODES, ROW_DEFAULT_MODE } from "../session/permissionModes";
 import { onFileDrop, pickFiles as browserPick, type PickedFile } from "../../platform/files";
 import { admitPicture, promptImages, type Picture } from "./attachments";
-import { narrow, paletteQuery, terminalOnlyOf, type SlashCommand } from "./commands";
+import { commandKey, menuCommands, narrow, paletteQuery, terminalOnlyOf, type SlashCommand } from "./commands";
 import { CommandPalette } from "./CommandPalette";
 import { LargeEditor } from "./LargeEditor";
 
@@ -167,9 +167,11 @@ export interface ComposerProps {
   pickFiles?: () => Promise<PickedFile[]>;
   /** Called when a prompt is sent, before the orchestrator answers. */
   onSend?: () => void;
+  /** The session's own command list (#2351); null or absent while it has reported none: the fixed list. */
+  commands?: readonly SessionCommand[] | null | undefined;
 }
 
-export function Composer({ daemon, sessionId, effort, permissionMode, autoUnavailable, enabled, connected, pickFiles = browserPick, onSend }: ComposerProps) {
+export function Composer({ daemon, sessionId, effort, permissionMode, autoUnavailable, enabled, connected, pickFiles = browserPick, onSend, commands = null }: ComposerProps) {
   const t = useT();
   const theme = useTheme();
   const { orchestrator } = useApi();
@@ -184,12 +186,15 @@ export function Composer({ daemon, sessionId, effort, permissionMode, autoUnavai
   const [focused, setFocused] = useState(false);
   // Which of the "+" menu's mode and effort chips is open below the bar.
   const [settings, setSettings] = useState<{ mode: boolean; effort: boolean }>({ mode: false, effort: false });
-  const [highlight, setHighlight] = useState(0);
+  // The highlighted row, by `commandKey`: a list that changes under the menu keeps it where it still is.
+  const [highlight, setHighlight] = useState<string | null>(null);
   // Escape closes the list for the text it was pressed on; typing opens it again.
   const [closedFor, setClosedFor] = useState<string | null>(null);
   const [terminalRefused, setTerminalRefused] = useState<Refused | null>(null);
   const query = closedFor === text ? null : paletteQuery(text);
-  const rows = query === null ? [] : narrow(query);
+  const menu = useMemo(() => menuCommands(commands), [commands]);
+  const rows = query === null ? [] : narrow(menu, query);
+  const highlighted = Math.max(0, rows.findIndex((r) => commandKey(r) === highlight));
   const sendsOnEnter = enterSends();
   const canSend = enabled && !busy && text.trim() !== "";
   // The caret, so Alt+Enter can add a line where it is; unknown until the field reports it.
@@ -220,7 +225,7 @@ export function Composer({ daemon, sessionId, effort, permissionMode, autoUnavai
 
   const edit = (next: string) => {
     setText(next);
-    setHighlight(0);
+    setHighlight(null);
     setTerminalRefused(null);
   };
   const pick = (c: SlashCommand) => {
@@ -235,7 +240,7 @@ export function Composer({ daemon, sessionId, effort, permissionMode, autoUnavai
   const send = () => {
     if (!canSend) return;
     const prompt = text;
-    const terminal = terminalOnlyOf(prompt);
+    const terminal = terminalOnlyOf(menu, prompt);
     if (terminal?.terminalOnly) {
       setTerminalRefused({ name: terminal.name, why: terminal.terminalOnly });
       return;
@@ -282,12 +287,12 @@ export function Composer({ daemon, sessionId, effort, permissionMode, autoUnavai
       if (rows.length > 0) {
         if (key === "ArrowDown" || key === "ArrowUp") {
           stop();
-          setHighlight((h) => (h + (key === "ArrowDown" ? 1 : rows.length - 1)) % rows.length);
+          setHighlight(commandKey(rows[(highlighted + (key === "ArrowDown" ? 1 : rows.length - 1)) % rows.length]!));
           return;
         }
         if ((key === "Enter" && !altKey && !shiftKey) || key === "Tab") {
           stop();
-          const row = rows[Math.min(highlight, rows.length - 1)];
+          const row = rows[highlighted];
           if (row) pick(row);
           return;
         }
@@ -350,7 +355,7 @@ export function Composer({ daemon, sessionId, effort, permissionMode, autoUnavai
         </View>
         <SplitSendButton options={[{ id: "send", label: t("composer.send") }]} onSend={send} label={t("composer.send")} optionsLabel={t("composer.sendOptions")} busy={busy} disabled={!canSend} />
       </View>
-      {query !== null ? <CommandPalette rows={rows} highlighted={Math.min(highlight, Math.max(rows.length - 1, 0))} onPick={pick} /> : null}
+      {query !== null ? <CommandPalette rows={rows} highlighted={highlighted} onPick={pick} /> : null}
       {pictures.length > 0 ? (
         <View testID="composer-pictures" style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.xs }}>
           {pictures.map((p, i) => (
