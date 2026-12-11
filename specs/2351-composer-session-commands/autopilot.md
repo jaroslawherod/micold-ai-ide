@@ -13,7 +13,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: fix/2351_web-client-typing-in-the-composer-lists-a-fixed
 - **Started**: 2026-12-11
 - **Phase**: spec
-- **Next step**: spec review
+- **Next step**: clarify unit
 
 ## Pull requests
 
@@ -31,8 +31,9 @@ None yet.
 ## Review rounds
 
 | Review | Round | Scope | Head | Snapshot | Verdict |
-|---|---|---|---|---|---|
-| Review spec | 1 | spec.md | 03f61a8ce70bd0a9aa2ac7bfa452adb5c3eafa6c | 87ead2ace78159c923490f991b584ebde322e21e:03f61a8ce70bd0a9aa2ac7bfa452adb5c3eafa6c | pending |
+| --- | --- | --- | --- | --- | --- |
+| Review spec | 1 | design | ad4450cc1066ee28a680514b2689db5b04722220 | 87ead2ace78159c923490f991b584ebde322e21e:03f61a8ce70bd0a9aa2ac7bfa452adb5c3eafa6c | CHANGES: 2 MAJOR, 2 MINOR (all fixed) |
+| Review spec | 2 | design | ad4450cc1066ee28a680514b2689db5b04722220 | e7858d932b516b174ded19fa8850dfb77503791a:be5c996c612a2fdcdfbb83666781a078f69aea9b | CLEAN |
 
 ## Declined review findings
 
