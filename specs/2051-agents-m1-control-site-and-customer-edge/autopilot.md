@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2051
 - **Worktree branch**: feat/2051_agents-m1-control-site-and-customer-edge
 - **Started**: 2026-12-11
-- **Phase**: spec
-- **Next step**: clarify unit: resolve the 3 [NEEDS CLARIFICATION] markers in spec.md
+- **Phase**: clarify
+- **Next step**: plan unit (clarify done: 3 markers resolved, 1 round)
 
 ## Pull requests
 
