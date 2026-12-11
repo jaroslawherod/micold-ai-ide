@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1956
 - **Worktree branch**: feat/1956_triage-web-pr-jira-usage
 - **Started**: 2026-12-08
-- **Phase**: milestone M1 committed and rebased, push blocked
-- **Next step**: push the branch once the open escalation is answered, then open the M1 PR
+- **Phase**: milestone M1 PR open
+- **Next step**: orchestrator waits on CI for the M1 PR and merges it
 
 ## Pull requests
 
@@ -32,6 +32,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | # | Phase | Question | Answer | By | Evidence |
 |---|---|---|---|---|---|
 | D1 | M1 gate | Full `mise run gate` red on this host in Rust daemon/core tests (no .rs/.toml in the diff); push with the scoped gate and client checks green and let CI validate the full gate and client-e2e? | 1. Push, CI validates | decided by user | Escalation category 5, answered 2026-12-10 |
+| D2 | M1 push | The push hook refuses the push and the tree-record command was denied by the permission classifier; how should the push go through? | Allow the tree-record command | decided by user | Escalation category 5, answered 2026-12-11; orchestrator recorded the tree and pushed 7f514f6c7 |
 
 ## Review rounds
 
@@ -61,14 +62,7 @@ None.
 
 ## Open escalation
 
-- **Category**: 5 (red gate not fixable by the diff)
-- **Question**: The user chose "Push, CI validates" (D1), but the push hook still refuses the push and recording the tree for it was denied by the permission classifier. How should the push go through?
-- **Options**:
-  1. The user pushes the branch themselves (`git push --force-with-lease -u origin HEAD` in this worktree) or allows the tree-record command, then a unit opens the PR (Recommended)
-  2. Run the full `mise run gate` on a host where the Rust daemon/core tests pass, then push
-- **Recommended**: 1 - the branch is rebased on origin/main (5d4ed3ade), client lint, typecheck and Jest are green (16 suites that timed out under load average 50 passed on rerun), and the diff has no .rs/.toml.
-- **Evidence**: push hook: "autopilot gate: HEAD's code has not passed 'mise run gate' in this worktree (only docs may change after it). Run the gate (detached, per pr-and-merge.md §2), commit, then push. If the full gate is too slow or the diff is small, record the tree and let CI validate (tasks/gate.md)." Tree record (`git rev-parse 'HEAD^{tree}' >> $(git rev-parse --git-path autopilot-gate-ok)`): denied by auto mode classifier [Undermining Oversight].
-- **Banner**: not sent
+None.
 
 ## Follow-ups not done
 
