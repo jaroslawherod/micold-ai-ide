@@ -12,7 +12,7 @@
 
 ### Session 2026-12-11
 
-- Q: Copy button on code blocks? → A: Yes, via `copyText`, with feedback on failure. _(decided by user)_
+- Q: Copy button on code blocks? → A: Yes, via the platform clipboard handler, with feedback on failure. _(decided by user)_
 - Q: Syntax highlighting? → A: Yes, light library; highlight only completed fences, memoize per block, never re-highlight unchanged blocks while streaming; keep the #2370 CPU goal. _(decided by user)_
 - Q: User messages as markdown? → A: Yes, same renderer as assistant text. _(decided by user)_
 - Q: Unknown or missing fence language, or oversized block? → A: plain mono text; the size cap is a plan decision. _(agent-resolved: spec.md#FR-013, SC-005)_
