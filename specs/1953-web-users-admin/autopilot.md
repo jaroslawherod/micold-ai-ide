@@ -73,6 +73,8 @@ PR #2357 attempt 2 (run 48732895504): `web client e2e` failed on two real regres
 
 PR #2357 attempt 3 (run 48739696279): the web e2e failures are gone. `local stack on kind (linux)` failed with "the node has no micold-daemon:local after kind load" (image built and smoke-tested, then absent on the node; infra, main's kind job passes at the same base and no file of this diff touches the stack or images): failed jobs rerun. `mutants on the diff` hit its 30 min job cap again; it is advisory (`GUARDRAIL_MUTANTS_BLOCK: "false"`, so `ci complete` does not gate on it) and only runs on pull requests, so main has no run to compare. Nothing changed in code.
 
+PR #2357 went CONFLICTING: rebased onto origin/main again; one conflict (the i18n `en.json` and `pl.json` key blocks, both sides additions, kept both, no duplicate keys). Local: `jest tests/settings tests/i18n` green apart from one `daemons.test.tsx` timing flake that passes alone.
+
 ## Follow-ups not done
 
 None yet.
