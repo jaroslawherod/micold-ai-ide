@@ -33,6 +33,9 @@ pub mod client;
 pub mod config;
 pub mod db;
 pub mod directory;
+pub mod edge_controller;
+pub mod edge_proxy;
+pub mod edge_registry;
 pub mod enroll_api;
 pub mod enroll_http;
 pub mod feed;
@@ -132,6 +135,8 @@ pub struct Shared {
     handovers: handovers::Handovers,
     /// The tasks handed to daemons and what a daemon restart did to them (#2126 M9, FR-023).
     tasks: task_book::TaskBook,
+    /// The `Edge` resources and their links (#2051).
+    edges: Arc<edge_registry::EdgeRegistry>,
 }
 
 impl Shared {
@@ -149,7 +154,13 @@ impl Shared {
             memories: Mutex::default(),
             handovers: handovers::Handovers::default(),
             tasks: task_book::TaskBook::default(),
+            edges: Arc::default(),
         }
+    }
+
+    /// The `Edge` resources and their links (#2051).
+    pub(crate) fn edges(&self) -> &Arc<edge_registry::EdgeRegistry> {
+        &self.edges
     }
 
     /// The tokens handed to daemons for work in hand.
@@ -405,6 +416,9 @@ pub async fn run(
     };
     run_ops_first(config.endpoint, ops, api, enroll, link, auth, opened).await
 }
+
+/// Set by `--edge-controller` (#2051): this orchestrator reads `Edge` resources and writes their status.
+static EDGE_CONTROLLER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// The client API's listener (#1732), bound, and who may use it.
 pub struct ApiListener {
@@ -774,7 +788,15 @@ pub fn main(args: &[OsString]) -> io::Result<()> {
     if args.first().is_some_and(|arg| arg == "config") {
         return auth_check::main(&args[1..]);
     }
-    let mut args = config::OrchestratorArgs::parse(args)?;
+    // `--edge-controller` takes no value, so it is taken out before the valued flags are parsed.
+    let edge_controller = args.iter().any(|arg| arg == "--edge-controller");
+    EDGE_CONTROLLER.store(edge_controller, std::sync::atomic::Ordering::Relaxed);
+    let args: Vec<OsString> = args
+        .iter()
+        .filter(|arg| *arg != "--edge-controller")
+        .cloned()
+        .collect();
+    let mut args = config::OrchestratorArgs::parse(&args)?;
     let env_data_dir = std::env::var_os(config::DATA_DIR_ENV);
     let default = implicit_config(
         args.data_dir.as_deref().map(std::path::Path::as_os_str),
@@ -1008,6 +1030,12 @@ async fn serve_all(
     let (_saving, shared) = started(clock, store, Registry::restore(loaded))?;
     if let Some(enrollment) = enrollment {
         shared.attach_enrollment(enrollment);
+    }
+    if EDGE_CONTROLLER.load(std::sync::atomic::Ordering::Relaxed) {
+        // Only with `--edge-controller`: no other orchestrator calls the Kubernetes API (R6).
+        edge_controller::start_in_cluster(Arc::clone(shared.edges()))
+            .await
+            .map_err(io::Error::other)?;
     }
     if let Some(tokens) = &tokens {
         shared.keep_env_notices_in(Arc::clone(tokens));
