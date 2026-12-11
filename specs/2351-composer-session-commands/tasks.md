@@ -62,7 +62,7 @@ Phase 3 (contract *Compatibility*). Blocks every user story.
   `Documented` and `CLI_MARKED_WHY` for `Cli` (today's text, unchanged); `classify_draft` results are
   unchanged (research R3).
 - [ ] T002 [P] Create `crates/micold-core/src/client_api/commands.rs` with stub items (`todo!()`
-  bodies) and declare `pub mod commands;` in `crates/micold-core/src/client_api/mod.rs`, so the
+  bodies, `CommandTracker::observe` included) and declare `pub mod commands;` in `crates/micold-core/src/client_api/mod.rs`, so the
   tests compile and fail on their assertions; then failing unit tests in its `#[cfg(test)]` module: `TerminalReason::from(TerminalMark)` maps every
   `TERMINAL_ONLY` entry to the variant named like it and none of them to `Cli`, and `Cli` → `Cli`;
   `SessionCommand` from a `Command` copies `name`, `kind` (`skill`, `custom`, `built_in`, `app`,
@@ -117,7 +117,7 @@ Phase 3 (contract *Compatibility*). Blocks every user story.
 - [ ] T011 Add `CommandTracker { init, reported, sent }` with
   `observe(&mut self, events: &[SequencedEvent]) -> Option<(u64, Vec<SessionCommand>)>` to
   `crates/micold-core/src/client_api/commands.rs`, built on `CommandList::from_history(&[init, reported])`
-  (no second rule). T003 and T004 pass.
+  (no second rule). replacing T002's stub. T003 and T004 pass.
 - [ ] T012 In `crates/micold-core/src/client_api/messages.rs` add to `TranscriptOpened`
   `commands: Option<Vec<SessionCommand>>` and `commands_seq: Option<u64>` (both
   `serde(default, skip_serializing_if = "Option::is_none")`, set together) and the variant
