@@ -34,8 +34,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 ## Review rounds
 
 | Review | Round | Scope | Head | Snapshot | Verdict |
-|---|---|---|---|---|---|
+| --- | --- | --- | --- | --- | --- |
 | Spec | 1 | spec.md | (see commit) | 0e98a6e2d3617cbf77fd36a9eb9cc2dcedb86225:11ac7dc2ab6c82e43c357f0e7600fb42b8652d97 | CHANGES: 3 MAJOR (frame cap vs limits, sandbox, SC-005), all fixed; MINORs fixed; fixes checked against the findings, no round 2 (wording and clarify options only) |
+| Spec | 1 | spec.md | 06a51e5c9c57a85b97664fb9334490f308d0bf6d | 13a9d6b844cfec365c643678c30beccd200b338e:11ac7dc2ab6c82e43c357f0e7600fb42b8652d97 | CHANGES fixed |
 
 ## Declined review findings
 
