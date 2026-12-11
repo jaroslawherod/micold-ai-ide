@@ -345,7 +345,7 @@ jobs:
           # The e2e build exposes each terminal's buffer to the tests (TerminalView.web.tsx).
           EXPO_PUBLIC_E2E: "1"
         run: pnpm --filter @micold/client web:export
-      - name: Web export for local mode (no orchestrator URL: the page's own origin)
+      - name: "Web export for local mode (no orchestrator URL, so the page's own origin)"
         run: env -u EXPO_PUBLIC_ORCHESTRATOR_URL pnpm --filter @micold/client web:export:local
       - name: Build the daemon (with the invite hook) and the fake identity provider
         run: |
