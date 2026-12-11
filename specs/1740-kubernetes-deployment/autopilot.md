@@ -105,6 +105,9 @@ quickstart.md Verify lines corrected). Cosign: installer v4.1.4 by commit, `cosi
 | Review B M3 | 2 | M3 | ef7b315ee3b9f105494879b96ff88923da40e355 | f970378bb05426a5604785547ba25d3d8a042265:ef7b315ee3b9f105494879b96ff88923da40e355 | CLEAN |
 | Review A M3 | 2 | M3 | 6f13fcf60e34b181939702013c255a0233e0a878 | f970378bb05426a5604785547ba25d3d8a042265:6f13fcf60e34b181939702013c255a0233e0a878 | CLEAN |
 | Review B M3 | 2 | M3 | 6f13fcf60e34b181939702013c255a0233e0a878 | f970378bb05426a5604785547ba25d3d8a042265:6f13fcf60e34b181939702013c255a0233e0a878 | CLEAN |
+| Review A M4 | 1 | M4 | 35e358a0f127765e089824770f79eafc3eee0cf0 | ed918c145116b4f44bc1907864044cf820a19a6e:d28b68aa5545cf2652df0c87006e2da62e992794 | CHANGES (opus): 1 BLOCKER (stale refusal text in chart-local test), 1 MAJOR (CNPG Cluster kept on uninstall), 3 MINOR; BLOCKER and MAJOR fixed in 55a9861d7, MINORs fixed or declined |
+| Review A M4 | 2 | M4 | 35e358a0f127765e089824770f79eafc3eee0cf0 | b5c7ce891cba15c798c6f269e168bd85e0ad2e84:35e358a0f127765e089824770f79eafc3eee0cf0 | CLEAN (sonnet; 1 MINOR message wording fixed after) |
+| Review B M4 | 1 | M4 | 35e358a0f127765e089824770f79eafc3eee0cf0 | ed918c145116b4f44bc1907864044cf820a19a6e:d28b68aa5545cf2652df0c87006e2da62e992794 | CLEAN (sonnet; Verify: chart-policy 85 checks, chart-check ok 13 sets; drift in drift-M4.md; 1 MINOR enroll port hardcoded, declined, same as deployment.yaml and service-enroll.yaml) |
 
 ## Declined review findings
 
