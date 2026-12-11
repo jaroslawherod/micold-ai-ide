@@ -29,6 +29,8 @@ every TypeScript file the M1 tasks name shows as `UNPLANNED`. Each is named by a
 | packages/protocol/tests/wire.test.ts | T005 | named; `.ts` not matched |
 | apps/client/src/features/transcript/SessionChoiceChips.tsx (EffortChip) | review A | `EffortChip` now drops a shown failure when the effort changes elsewhere, as ModeChip and ModelChip do (FR-006's rule); review A finding, a one-line fix to code T017 moved |
 | docs/development/kube-e2e.md | review A | lists `set_model` among the kinds the kube probe skips |
+| apps/client/tests/i18n/refusal-reasons.test.ts | red CI (#2372) | `invalid_model` is a new refusal reason (T018, `errors.ts`), and this test lists every known reason exactly; one list entry added |
+| crates/micold-daemon/tests/orchestrator/ws_drive.rs | red CI (#2372) | diff coverage: one `set_model` row in the structured-request loop runs the default `LinkDirectory::set_model` (T008/T009) and asserts `unsupported` |
 
 `MISSING`:
 
