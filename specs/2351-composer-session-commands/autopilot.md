@@ -13,7 +13,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: fix/2351_web-client-typing-in-the-composer-lists-a-fixed
 - **Started**: 2026-12-11
 - **Phase**: milestone M1
-- **Next step**: M1: T016 (protocol compat test), then verify.md (scoped gate + review A high, review B, full gate), PR
+- **Next step**: M1: verify.md (scoped gate + review A high, review B, full gate), PR
 
 ## Pull requests
 
@@ -25,7 +25,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | Milestone | Tasks | Tier | Status | PR |
 |---|---|---|---|---|
-| M1 — session command list on the transcript wire | T001–T016 | full | in progress | — |
+| M1 — session command list on the transcript wire | T001–T016 | full | in progress (T001–T016 done) | — |
 | M2 — web `/` menu lists the session's commands (MVP) | T017–T036 | full | pending | — |
 | M3 — the menu follows the session's latest list | T037–T048 | full | pending | — |
 
@@ -63,15 +63,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-Milestone M1 unit handed over at the 150k context cap. Done and committed: T001–T015 (core
-`TerminalMark`; `client_api::commands` with `SessionCommand`, `TerminalReason`, `CommandTracker`; the
-wire fields and `transcript_commands`; regenerated schema and TS; the orchestrator open and relay).
-Green: `cargo test -p micold-core` (lib `client_api::*`, test `main`), `cargo test -p micold-daemon
---test orchestrator ws_structured::` (20 passed), `pnpm --filter @micold/protocol typecheck`. The
-branch is local only: no push, no PR yet. Next: T016 (compat test in
-`packages/protocol/tests/real/transcript.test.ts`: the old `RealOrchestratorApi` ignores `commands`
-and `transcript_commands`), tick it, then verify.md from step 1 (no review has run yet). `pnpm
-install` was run in this worktree (needed for `scripts/api-types.sh`).
+None.
 
 ## Open escalation
 
