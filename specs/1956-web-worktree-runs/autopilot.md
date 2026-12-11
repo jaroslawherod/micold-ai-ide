@@ -19,13 +19,14 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|
 | #2291 | Design | MERGED | 7e4a7ad8dd0cd67dd76cfa0c33c4e36357f5da56 |
 | #2359 | M1 | MERGED | 4de91592abddc0e2750d3cb030e5bdca33bdb5fc |
+| #2364 | M2 | OPEN | |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
 | M1 | T001–T015 | full | Runs screen at `?runs=` (two groups, details, open) | #2359 | CLEAN (3 MINOR, fixed prose only; US3 before US2 because the count is the only entry point) |
-| M2 | T016–T025 | full | Parallel-count badge on card and row opens the screen | #… | in progress |
+| M2 | T016–T025 | full | Parallel-count badge on card and row opens the screen | #2364 | PR open, review A MINOR-ONLY, review B CLEAN |
 | M3 | T026–T031 | light | End a run from the screen | #… | pending |
 
 ## Decisions
