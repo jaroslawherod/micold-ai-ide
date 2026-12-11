@@ -229,7 +229,7 @@ terminal-only reason), narrowed by prefix, grouped and sorted; picking one inser
   `apps/client/src/features/transcript/TranscriptView.tsx`.
 - [ ] T033 [US1] Make T022 and T023 pass on all three engines (`pnpm --filter @micold/client e2e -- composer`).
 - [ ] T034 [US1] Make T024 pass (`pnpm --filter @micold/client e2e:stack -- structured`).
-- [ ] T035 [US1] Rewrite *Slash commands* in `docs/user-guide/web-client.md`: the menu lists the
+- [X] T035 [US1] Rewrite *Slash commands* in `docs/user-guide/web-client.md`: the menu lists the
   session's own commands and skills with kind and description, skills first then custom then
   built-in, app commands (`model`, `effort`, `shortcuts`) left out, terminal-only rows and their
   reasons (including commands Claude Code itself marks), and the fixed list before a session has
