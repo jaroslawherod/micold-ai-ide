@@ -275,7 +275,9 @@ change, without a reload. Sessions on an offline daemon stay on their (dimmed) c
 counted; a line under the counts says how many.
 
 - **A session line** on a card opens that session.
-- **The card** itself (anywhere outside its session lines) opens that worktree's changes.
+- **The card** itself (anywhere outside its session lines and its count) opens that worktree's changes.
+- **The count** in the card's top corner appears when two or more of the worktree's sessions are
+  running in parallel (working or waiting for you); pressing it opens that worktree's Runs screen.
 - **Keyboard**: **Tab** moves through each card and each of its session lines with a visible focus
   ring; **Enter** or **Space** opens what has focus.
 - With no session at all, the Overview says so and offers **New session** and **Add project**.
@@ -286,6 +288,13 @@ The Runs screen lists one worktree's sessions in two groups: **Running in parall
 waiting for you) and **Not running** (idle, errored or stopped), each with its count. It opens at
 `?runs=<worktree>` in the address, so reload and Back/Forward return to it; the arrow at its top
 goes back to the Overview.
+
+**Opening it**: when two or more of a worktree's sessions are running in parallel, its Overview card
+and its sidebar row show that number as a small count. Press the count to open the Runs screen. The
+count follows the sessions as they start and finish and disappears at one or none; sessions on an
+offline daemon are not counted. Pressing the count does not open the card's changes or select the
+sidebar row. With the keyboard, **Tab** reaches the card's count; on a sidebar row it is one of the
+row's buttons (**Shift+F10**).
 
 - **A row** shows the session's name, its kind (structured or terminal), its state and, when it has
   one, its effort. A session in error is marked with the word **Error** and a cross, so it is not

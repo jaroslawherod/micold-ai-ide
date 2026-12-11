@@ -4,7 +4,7 @@
 // session FAB, the detail level a session or a worktree's Changes alone, and the navigation icon opens
 // the drawer's contents in a modal drawer. What the pane shows is in the address (history.ts).
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import type { SessionId } from "@micold/protocol";
+import type { LocationId, SessionId } from "@micold/protocol";
 import { ScrollView, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 import { Snackbar } from "react-native-paper";
 import { RAIL_WIDTH } from "../../src/components/NavigationRail";
@@ -78,6 +78,13 @@ function Home() {
       history.openChanges(row.location.id);
     },
     [history.openChanges, leaveList],
+  );
+  const openRuns = useCallback(
+    (id: LocationId) => {
+      leaveList();
+      history.openRuns(id);
+    },
+    [history.openRuns, leaveList],
   );
   // Only a session the snapshot listed and then dropped has ended: a new one may not be listed yet.
   // The set outlives the page's remount for each `?session=` entry (2198 FR-004).
@@ -201,6 +208,7 @@ function Home() {
     onOverview: showOverview,
     onOpenSession: openSession,
     onOpenChanges: openChanges,
+    onOpenRuns: openRuns,
     modalOpen: history.drawer && !wide,
     onModalOpen: history.openDrawer,
     onModalClose: history.closeDrawer,
@@ -244,6 +252,7 @@ function Home() {
         estimatedWidth={estimatedWidth}
         onOpenSession={openSession}
         onOpenChanges={openChanges}
+        onOpenRuns={openRuns}
         onAddProject={() => setOverviewDialog("add-project")}
         onNewSession={() => setOverviewDialog("session")}
       />

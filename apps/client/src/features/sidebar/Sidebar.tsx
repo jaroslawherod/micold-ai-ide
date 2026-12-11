@@ -27,6 +27,7 @@ import { useApi } from "../../api/ApiProvider";
 import { useRequest } from "../projects/useRequest";
 import { useSnapshot } from "./SnapshotProvider";
 import { usePickedWorktree, useSidebarState } from "./sidebarState";
+import { parallelCount } from "../runs/runs";
 import { isStale, locationModel, sidebarTree, type LocationRowModel, type ProjectGroup } from "./store";
 import { ancestorKeys, buildTree, defaultExpanded, visibleRows, worktreesInOrder, type DaemonTreeRow, type ProjectTreeRow, type TreeRow, type VisibleRow } from "./tree";
 
@@ -224,11 +225,14 @@ export function Sidebar({
   onOpenSession,
   open,
   onOpenChanges,
+  onOpenRuns,
   filter = "",
 }: {
   onOpenSession?: (id: SessionId) => void;
   open?: SessionId;
   onOpenChanges?: (row: LocationRowModel) => void;
+  /** Opens a worktree's Runs screen from its row's count (#1956 FR-007). */
+  onOpenRuns?: (id: LocationId) => void;
   /** The filter box's text (2174 FR-020); the box itself is in the drawer's header. */
   filter?: string;
 } = {}) {
@@ -301,7 +305,10 @@ export function Sidebar({
   const staleOf = (key: RowKey) => staleDaemons.has(key.split("/")[0]!);
   // A memoised row renders again when its own entity changes, or when one of these does.
   const daemonStates = tree.map((d) => `${d.key}:${d.daemon.status}:${staleDaemons.has(d.key)}`).join("\n");
-  const rowDeps = useMemo(() => ({}), [reviews, daemonStates, t, onOpenChanges]);
+  // Each worktree's parallel count: a session's state changes it, not the worktree row's own entity.
+  const runCounts = useMemo(() => new Map(snapshot ? snapshot.locations.map((l) => [l.id as string, parallelCount(snapshot, l.id)] as const) : []), [snapshot]);
+  const countsKey = [...runCounts].map(([id, n]) => `${id}:${n}`).join("\n");
+  const rowDeps = useMemo(() => ({}), [reviews, daemonStates, t, onOpenChanges, onOpenRuns, countsKey]);
   // Setup opens on the project's group as it is when pressed, not as it was when the row last rendered.
   const groupsRef = React.useRef(groups);
   groupsRef.current = groups;
@@ -336,6 +343,8 @@ export function Sidebar({
             onNewSession={live && isUsable(row.location) ? () => setDialog({ kind: "session", location: row.location.id }) : undefined}
             onOpenChanges={onOpenChanges}
             onOpenSetup={live && group && !row.project.clone ? () => openSetup(row.project.id) : undefined}
+            runCount={runCounts.get(row.location.id) ?? 0}
+            onOpenRuns={onOpenRuns ? (r) => onOpenRuns(r.location.id) : undefined}
           />
         );
       }
