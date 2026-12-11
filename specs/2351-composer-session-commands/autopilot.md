@@ -13,7 +13,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: fix/2351_web-client-typing-in-the-composer-lists-a-fixed
 - **Started**: 2026-12-11
 - **Phase**: milestone M2
-- **Next step**: M2: continue from *Handover* (T022–T024, T033–T036 open)
+- **Next step**: M2: PR open, waiting on CI; once CI's e2e jobs are green, tick T022–T024, T033, T034, T036 in tasks.md before the merge
 
 ## Pull requests
 
@@ -27,7 +27,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Milestone | Tasks | Tier | Status | PR |
 |---|---|---|---|---|
 | M1 — session command list on the transcript wire | T001–T016 | full | merged | #2373 |
-| M2 — web `/` menu lists the session's commands (MVP) | T017–T036 | full | in progress | — |
+| M2 — web `/` menu lists the session's commands (MVP) | T017–T036 | full | PR open | — |
 | M3 — the menu follows the session's latest list | T037–T048 | full | pending | — |
 
 ## Decisions
@@ -71,14 +71,11 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M1 | A (high) | `commands_seq` absent when the open has no list | the contract (contracts/commands-ws.md, T005) says an open without a list has neither field; R5 orders pushes against `commands_seq` only when present |
 | M1 | A (high) | `unreachable!` in `From<TerminalMark> for TerminalReason` | nit: the unit test in `client_api::commands` maps every `TERMINAL_ONLY` entry, run by the gate |
 | M1 | A (high) | `CommandTracker` re-holds latest Init/report like `hold_command_source` | nit: the tracker also dedups what it sent per open; a shared holder is a refactor across three crates' call sites, out of M1's scope |
+| M2 | A (high) | F5: `reveal` may scroll the composer's scrolling ancestor when the menu does not overflow | it scrolls only when the highlighted row lies outside that ancestor's window, which brings the visible row into view; round 2 confirmed the decline |
 
 ## Handover
 
-M2, first unit (2026-12-11), WIP commit on the branch, not pushed, no PR.
-- Done and ticked, Jest green (red seen first each step): T017/T025 (`opened.commands`/`commandsSeq`), T018/T026 (mock list on `d1-p1-l1-s1` from `fixture.ts` `MOCK_COMMANDS`; new control `setSessionCommands(session, list|null)`), T019/T028 (`menuCommands`, `narrow(rows,q)`, `terminalOnlyOf(rows,draft)`, `commandKey`), T020/T027 (`state.commands`, kept over reset/disconnect), T021/T031 (kind label, description, `ScrollView` `command-list` max 320, `useKeepVisible`), T029 (`components/keepVisible.ts`, `PickerRow` re-exports `reveal`), T030 (i18n en/pl), T032 (Composer `commands` prop, highlight by `commandKey`; TranscriptView passes `state.commands?.list ?? null`). Client and protocol `tsc` clean.
-- Written, not yet run: T022, T023, T036 (end of `apps/client/e2e/composer.spec.ts`), T024 (end of `apps/client/e2e/stack/structured.spec.ts`, `greet` from the recorded `initialize`). This host cannot launch Playwright browsers (`libglib-2.0.so.0` missing; all 724 mock e2e failed at launch, not a code fault): T033/T034 are proven by CI's e2e jobs. Note `pnpm e2e -- composer` runs the whole suite; use `pnpm e2e composer`.
-- Next: T035 (user guide *Slash commands*), run the client Jest suite whole, tick T022–T024/T033/T034/T036 once CI is green, then verify.md (scoped gate + review A high, review B, full gate or CI), drift-M2.md, PR.
-- No review rounds run yet for M2.
+None.
 
 ## Open escalation
 
@@ -87,3 +84,5 @@ None.
 ## Follow-ups not done
 
 - Review A M1: a session whose Init and CommandsReported fall out of the bounded history (`MAX_EVENTS`) opens with no list until its next relaunch; pinning the latest of each in the daemon history would fix it (pre-existing).
+- M2: `scripts/autopilot/plan-drift.sh` has no `ts`/`tsx` in its extension list, so every TypeScript path reads `UNPLANNED` (recorded in drift-M2.md).
+- M2 local gate on this host: 94 Rust tests (git credential, gh shim, file modes, process groups, history) and `check-criteria-observables` case *a row outside the section does not count* fail with no Rust, script or build file changed against origin/main (host environment: a real credential/token file, setgid dirs). Not this feature's code.
