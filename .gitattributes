@@ -257,3 +257,11 @@ packages/protocol/**                  micold-rust
 /specs/orchestrator/contracts/client-routing.md            micold-rust
 /docs/user-guide/worktrees-and-sessions.md                 micold-rust
 /docs/user-guide/reviewing-changes.md                      micold-rust
+# Read by shell suites under scripts/tests (site stage and checks, docs and skill greps, the token
+# drift check, the autopilot eval, this file itself), so a change to them can change a result.
+/docs/user-guide/**                   micold-rust
+.claude/skills/**                     micold-rust
+site/**                               micold-rust
+evals/**                              micold-rust
+/.gitattributes                       micold-rust
+apps/client/src/theme/tokens.generated.ts micold-rust
