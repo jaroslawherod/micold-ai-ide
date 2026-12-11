@@ -18,12 +18,13 @@ finds this file by its **Worktree branch** line. Keep it true.
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
 | #2384 | Design | merged | ac184affd2a3eea7c7b6f15c932a9b2697ebb0e9 |
+| #2385 | M1 | open | - |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T008 | full | Memory gate and unit cap (`supervisor.sh gate`, `cap`, orchestrator-bot skill) | - | in progress |
+| M1 | T001–T008 | full | Memory gate and unit cap (`supervisor.sh gate`, `cap`, orchestrator-bot skill) | #2385 | in review |
 | M2 | T009–T015 | full | Memory-derived `CARGO_BUILD_JOBS`, measured peaks, sizing table, ops example units | - | pending |
 | M3 | T016–T021 | full | Daemon memory sampler, log deltas, memory wire message | - | pending |
 | M4 | T022–T026 | full | Client memory warning banner above 85% | - | pending |
