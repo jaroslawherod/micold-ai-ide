@@ -32,6 +32,8 @@ test("the composer stays in the viewport while a long transcript scrolls", async
   await scroll.evaluate((el) => (el.scrollTop = el.scrollHeight));
   expect(await inViewport(page, composer)).toBe(true);
 
+  // The model chip shows below the bar without the menu (#2344 FR-001).
+  await expect(page.getByTestId("composer-actions").getByTestId("model-chip")).toBeVisible();
   // The effort chip opens from the "+" menu below the bar; the hint shows while the field is focused.
   await pickFromComposerMenu(page, "effort");
   await expect(page.getByTestId("composer-actions").getByTestId("effort-chip")).toBeVisible();

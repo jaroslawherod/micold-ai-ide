@@ -199,3 +199,20 @@ test("the composer fits the phone width in English and Polish", async ({ page })
   await open();
   await fits();
 });
+
+// #2344 (Principle VI): at 360 px the Model chip shows under the bar and does not clip the prompt field.
+test("at 360 px the model chip is visible and leaves the prompt field whole", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.getByTestId("nav-toggle").click();
+  await page.getByTestId("modal-drawer").getByTestId("session-row").first().click();
+  const chip = page.getByTestId("model-chip");
+  await expect(chip).toBeVisible();
+  const chipBox = (await chip.boundingBox())!;
+  const input = (await page.getByTestId("composer-input").boundingBox())!;
+  expect(chipBox.x).toBeGreaterThanOrEqual(0);
+  expect(chipBox.x + chipBox.width).toBeLessThanOrEqual(360);
+  // The chip sits below the field, not over it.
+  expect(chipBox.y).toBeGreaterThanOrEqual(input.y + input.height);
+  expect(input.x + input.width).toBeLessThanOrEqual(360);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+});
