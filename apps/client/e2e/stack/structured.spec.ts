@@ -161,19 +161,17 @@ async function askToStopItself(page: Page) {
   const dialog = page.getByTestId("confirmation-dialog");
   await expect(dialog).toBeVisible({ timeout: 30_000 });
   await expect(dialog).toContainText("stop the session");
-  // The daemon renames the session after launch, so read the title now, not at start.
-  const name = ((await page.getByTestId("session-title").textContent()) ?? "").trim();
-  expect(name).not.toBe("");
-  await expect(dialog).toContainText(name);
+  // The dialog quotes the daemon's session name, which can differ from the header's fallback label.
+  await expect(dialog).toContainText(/stop the session “[^”]+”/);
   await expect(dialog).toContainText("stop_session");
   await expect(dialog).toContainText("This ends the session that asked.");
-  return { dialog, name };
+  return dialog;
 }
 
 test("#2354: an agent's stop_session is confirmed in the web client and the session stops", async ({ page }) => {
   await signIn(page);
-  await startStructured(page);
-  const { dialog, name } = await askToStopItself(page);
+  const name = await startStructured(page);
+  const dialog = await askToStopItself(page);
   await dialog.getByRole("button", { name: "Confirm" }).click();
   await expect(dialog).toHaveCount(0);
   // The daemon replies "scheduled" and ends the session: its row leaves the working state, which the
@@ -184,7 +182,7 @@ test("#2354: an agent's stop_session is confirmed in the web client and the sess
 test("#2354: denying an agent's stop_session returns a refusal to the agent and the session keeps running", async ({ page }) => {
   await signIn(page);
   await startStructured(page);
-  const { dialog } = await askToStopItself(page);
+  const dialog = await askToStopItself(page);
   await dialog.getByRole("button", { name: "Deny" }).click();
   await expect(dialog).toHaveCount(0);
   const transcript = page.getByTestId("transcript-view");
