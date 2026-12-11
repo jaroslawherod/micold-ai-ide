@@ -54,14 +54,14 @@ Phase 3 (contract *Compatibility*). Blocks every user story.
 
 ### Tests (write first, see them fail)
 
-- [ ] T001 [P] Failing tests for `TerminalMark` in `crates/micold-core/tests/structured_commands.rs`:
+- [X] T001 [P] Failing tests for `TerminalMark` in `crates/micold-core/tests/structured_commands.rs`:
   a command matched by name or by alias against `TERMINAL_ONLY` gets
   `Some(TerminalMark::Documented(entry))`; a command named in `terminal_slash_commands` (and not in
   `TERMINAL_ONLY`) gets `Some(TerminalMark::Cli)`; a command that is both gets `Documented`
   (documented wins, today's order in `completed()`); `why()` returns the entry's `why` for
   `Documented` and `CLI_MARKED_WHY` for `Cli` (today's text, unchanged); `classify_draft` results are
   unchanged (research R3).
-- [ ] T002 [P] Create `crates/micold-core/src/client_api/commands.rs` with stub items (`todo!()`
+- [X] T002 [P] Create `crates/micold-core/src/client_api/commands.rs` with stub items (`todo!()`
   bodies, `CommandTracker::observe` included) and declare `pub mod commands;` in `crates/micold-core/src/client_api/mod.rs`, so the
   tests compile and fail on their assertions; then failing unit tests in its `#[cfg(test)]` module: `TerminalReason::from(TerminalMark)` maps every
   `TERMINAL_ONLY` entry to the variant named like it and none of them to `Cli`, and `Cli` → `Cli`;
@@ -70,12 +70,12 @@ Phase 3 (contract *Compatibility*). Blocks every user story.
   `description`/`argument_hint`/`terminal_only` when `None` and without `aliases` when empty;
   `session_commands(&CommandList::fallback())` is `None`; a session list gives `Some` with every
   command in list order, `app` commands, aliases and hints included (FR-001, FR-003, FR-005).
-- [ ] T003 Failing unit tests for `CommandTracker` in the same module of
+- [X] T003 Failing unit tests for `CommandTracker` in the same module of
   `crates/micold-core/src/client_api/commands.rs`: init only → the `Init` names; report only → the
   report; both → `from_history` of the two; returned `seq` is the higher `seq` of the held `Init` and
   `CommandsReported`; a batch with neither event → `None`; the same list again → `None` (dedupe); a
   later report with another list → `Some(new)`; a fallback result → `None` (data-model *CommandTracker*).
-- [ ] T004 Failing split test in `crates/micold-core/tests/command_palette.rs` (it already loads
+- [X] T004 Failing split test in `crates/micold-core/tests/command_palette.rs` (it already loads
   the `command-initialize` fixture with `lines_of`/`events_of`): for every split point of the
   fixture's events into two batches (and the one-batch case), feeding the batches to one
   `CommandTracker` ends with the list `session_commands(&CommandList::from_history(whole))` (FR-002,
@@ -105,16 +105,16 @@ Phase 3 (contract *Compatibility*). Blocks every user story.
 
 ### Implementation
 
-- [ ] T009 Add `TerminalMark { Documented(&'static TerminalOnly), Cli }` with `why()` in
+- [X] T009 Add `TerminalMark { Documented(&'static TerminalOnly), Cli }` with `why()` in
   `crates/micold-core/src/structured/commands/terminal_only.rs`; change `Command.terminal_only` from
   `Option<&'static str>` to `Option<TerminalMark>` in `crates/micold-core/src/structured/commands/mod.rs`,
   set it in `completed()` (documented first, then `Cli`), keep `classify_draft` on `is_some()`, and
   move every reader of the old text to `.why()` (LSP `findReferences` first). T001 passes.
-- [ ] T010 Add `SessionCommand`, `CommandKindName`, `TerminalReason` (serde snake_case + `JsonSchema`)
+- [X] T010 Add `SessionCommand`, `CommandKindName`, `TerminalReason` (serde snake_case + `JsonSchema`)
   and `session_commands(&CommandList) -> Option<Vec<SessionCommand>>` (`None` when
   `list.source() == ListSource::Fallback`) in `crates/micold-core/src/client_api/commands.rs`;
   replacing T002's stubs. T002 passes.
-- [ ] T011 Add `CommandTracker { init, reported, sent }` with
+- [X] T011 Add `CommandTracker { init, reported, sent }` with
   `observe(&mut self, events: &[SequencedEvent]) -> Option<(u64, Vec<SessionCommand>)>` to
   `crates/micold-core/src/client_api/commands.rs`, built on `CommandList::from_history(&[init, reported])`
   (no second rule). replacing T002's stub. T003 and T004 pass.
