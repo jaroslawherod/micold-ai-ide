@@ -180,7 +180,8 @@ daemons:
   # (tests only, #2126 M7: ci/tokens.yaml makes daemon 2 announce an older capability set).
   envByIndex: {}
   # Requests and limits of every daemon sidecar container (#2317), and of no other container (the
-  # orchestrator's are the top-level `resources`). A key set to null removes it.
+  # orchestrator's are the top-level `resources`). A key set to null removes it (a request removed
+  # while its limit stays becomes equal to the limit).
   resources:
     requests:
       cpu: 500m

@@ -140,7 +140,7 @@ the `tokens` suite's three (`ci/tokens.yaml`), is bounded by the chart's `daemon
 `500m` CPU and `512Mi`, limits `4` CPUs and `6Gi` by default; no other container gets them (#2317).
 Change them with `daemons.resources` in a values file (`ci/local.yaml` for the local stack) or
 `--set daemons.resources.limits.memory=4Gi`; `chart-local.test.sh` asserts the render and the live
-run asserts the running pod. Its script tests run with stub
+run asserts the running pod. The local stack's script tests run with stub
 binaries and need no cluster (`scripts/tests/local-stack-kind.test.sh`,
 `scripts/tests/chart-local.test.sh`, `scripts/tests/local-stack-probe.test.sh`); the live run is
 the `local-stack-kind` CI job (`scripts/local-stack-kind-live.sh`), which requires `local-0` and
