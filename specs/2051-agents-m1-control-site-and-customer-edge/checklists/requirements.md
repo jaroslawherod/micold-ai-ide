@@ -5,4 +5,4 @@
 - [x] Success criteria are measurable.
 - [x] Edge cases cover failure, concurrency and browser differences.
 - [x] Out-of-scope items are listed.
-- [ ] Three `[NEEDS CLARIFICATION]` markers remain (FR-012, MCP addressing, sign-in flow); the clarify unit resolves them.
+- [x] No `[NEEDS CLARIFICATION]` markers remain (three resolved in Clarifications 2026-12-11)
