@@ -26,6 +26,14 @@ controller's agent reconcile and admission webhook (#2052); daemon adapter, plug
 supervised review and tree UI (#2054); production HA, multi-tenancy inside one install, team access, more
 MCP servers than Grafana and Kubernetes, air-gapped customers.
 
+## Clarifications
+
+### Session 2026-12-11
+
+- Q: Edge certificate source and `Edge` CR creation? → A: built-in CA and enrollment tokens of #1729; operator creates the `Edge` CR first, token bound to it; unmatched certificate refused; no self-registration. _(agent-resolved: specs/2051-agents-m1-control-site-and-customer-edge/spec.md#Functional Requirements, FR-002 reuses the daemon link; specs/1729-enrollment-ca/spec.md#Decisions)_
+- Q: How are edge MCP servers addressed before #2052? → A: fixed `edge/<name>/<server>` naming served by the daemon. _(agent-resolved: specs/2051-agents-m1-control-site-and-customer-edge/spec.md#Key Entities, "addressed by edge name and server name")_
+- Q: Which sign-in flow does the web terminal drive? → A: interactive `claude` login only, no `setup-token`. _(agent-resolved: specs/2051-agents-m1-control-site-and-customer-edge/spec.md#Edge Cases, token-absence set and FR-007)_
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Install an edge in a customer cluster and see it online (Priority: P1)
@@ -120,7 +128,7 @@ Every CLI process the daemon starts has `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFI
 - **FR-009**: The daemon MUST set `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` and `DISABLE_FEEDBACK_COMMAND=1` for CLI processes by default; an explicit operator setting MUST override.
 - **FR-010**: An automated test MUST verify the token is absent from the whole token-absence set (parent SC-002).
 - **FR-011**: User-visible strings added to the web client MUST be internationalised.
-- **FR-012**: Edge enrollment: [NEEDS CLARIFICATION: is the edge client certificate issued by the built-in CA and enrollment tokens of #1729, or supplied by the operator as a Secret in M1? And does the operator create the `Edge` CR first (an edge whose certificate matches no `Edge` is refused), or does the edge self-register on enrollment? The duplicate-name edge case and FR-005 follow the answer.]
+- **FR-012**: Edge enrollment MUST use the built-in CA and one-time enrollment tokens of #1729: the edge chart takes an enrollment token (and the CA pin), generates its own key and enrolls like a daemon. The operator creates the `Edge` CR first; the token is bound to that `Edge`, and a certificate matching no `Edge` is refused. An `Edge` name already bound to an enrolled edge MUST refuse a second enrollment (no self-registration, no operator-supplied certificate Secret in M1).
 
 ### Key Entities
 
@@ -141,6 +149,6 @@ Every CLI process the daemon starts has `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFI
 
 - The control site chart (#1740) and the daemon link (#1725, #1730) exist and are reused; the edge is a daemon-link client with MCP servers behind it.
 - The control site is a Kubernetes cluster only the user can access; customers allow outbound traffic from the edge.
-- [NEEDS CLARIFICATION: how are edge MCP servers addressed in a session's MCP config before the `MCPServer` CRD of #2052 exists — a fixed `edge/<name>/<server>` naming served by the daemon, or a static config in M1?]
-- [NEEDS CLARIFICATION: which Anthropic sign-in flow does the web terminal drive — `claude` interactive login (browser URL plus pasted code) only, or also `claude setup-token`? The latter prints a long-lived token the user would see.]
+- Edge MCP servers appear in a session's MCP config under a fixed `edge/<name>/<server>` naming served by the daemon; the `MCPServer` CRD of #2052 later supplies the same names, so M1 needs no static config.
+- The web terminal drives only the interactive `claude` login (browser URL plus pasted code); `claude setup-token` is not offered, because it prints a long-lived token that would reach terminal scrollback.
 - Dependency versions (MCP server images, Helm/Kubernetes API) are checked at planning time before pinning.
