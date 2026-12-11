@@ -1,0 +1,57 @@
+# Research: Agents M1
+
+Versions checked 2026-12-11 against crates.io and GitHub releases.
+
+## R1. Kubernetes API client and CRD generation
+
+**Decision**: `kube` 5.3.0 (released 2026-12-05) with `kube-runtime` features (watcher), `k8s-openapi` 0.29.0 (the version `kube` 5.3.0 requires), `schemars` 1 for the CRD schema. The `Edge` type derives `kube::CustomResource`; a unit test renders the CRD and compares it to `deploy/helm/micold/crds/edge.yaml`.
+**Why**: the controller needs watch with resync and status-subresource patch; parent FR-001 names a controller in the orchestrator. `Cargo.lock` has no `kube` today (comments in the daemon's `Cargo.toml` mention it, stale), so this is a new dependency, vetted: Apache-2.0, kube-rs is a CNCF sandbox project, release two weeks old.
+**Rejected**: `kubectl` shell-out (no watch, extra binary); hand-written `ureq` client (re-implements auth, watch, reconnect); waiting for #2052 (Edge CRD is this milestone's scope).
+**Open check for the first task**: the `kube` TLS feature that keeps rustls on `ring` (workspace rule: no OpenSSL, no C TLS). If 5.3.0 forces `aws-lc-rs`, the task records it and picks the feature set without it.
+
+## R2. MCP server images
+
+**Decision**: Grafana: `grafana/mcp-grafana` v2.7.0, run with `--transport streamable-http --address 0.0.0.0:8000`-style loopback binding in the pod and `--disable-write` by default (value `grafana.allowWrite` removes it). Kubernetes: `containers/kubernetes-mcp-server` v0.2.0 with `--read-only` by default (value `kubernetes.allowWrite`); image path under `ghcr.io/containers/` to be confirmed against the release's published image list by the first chart task, which must fail the chart test when the digest does not resolve.
+**Why**: both are upstream, maintained, support HTTP transports and a read-only switch. RBAC (FR-003) is the enforced boundary; the flag is defence in depth, so a flag rename cannot grant writes.
+**Rejected**: writing our own MCP servers (maintenance, not the product); stdio inside the tunnel client (couples lifecycle, one process per call).
+**Note**: Grafana over `sse` drops per-request headers; use `streamable-http`.
+
+## R3. How the edge dials
+
+**Decision**: a new subcommand `micold-daemon edge` in the existing image: enroll via the `enroll.rs` flow (token + CA pin from values/Secret, key generated in the pod's memory-backed volume, not persisted beyond it), then run `orchestrator_link` dial/renew with an announcement carrying capability `edge-mcp` and id = Edge name. The orchestrator's `link_listener` routes `edge-mcp` announcements to a new `edge_registry` instead of the daemon registry.
+**Why**: reuses the certificate check (`check_link_certificate`), backoff and renewal (FR-002, SC-005); no new wire protocol or port.
+**Rejected**: a new `Kind::Edge` (every exhaustive `Kind` match, config schema and UI gain a variant for no benefit); a separate gRPC tunnel (second protocol, second security review); inbound NodePort on the edge (violates FR-001).
+**Enrollment binding (FR-012)**: the operator creates the `Edge` CR; the enrollment token is minted for that Edge name (`enroll_api` takes the name as the daemon id the certificate will carry). A second enrollment for a name that already holds a certificate is refused. First task verifies how #1729 binds a token to a daemon id and extends it only if it does not.
+
+## R4. MCP proxy and naming
+
+**Decision**: the daemon's session MCP endpoint (`crates/micold-daemon/src/mcp`) already serves a session its own tools. Edge servers appear as namespaced servers `edge/<name>/<server>`; the orchestrator holds the edge link, so the proxy sits in the orchestrator (`edge_proxy`) and the session's MCP config gets one entry per online-or-known Edge server, pointing at the daemon's local endpoint with the path `/edge/<name>/<server>`; the daemon forwards to the orchestrator over the existing link as a virtual connection (`orchestrator_link::virtual_conn`). Frames carry a call id so concurrent calls from several sessions interleave (contracts/edge-mcp-link.md). Names are fixed in M1 by the Edge CR's `spec.servers` list (`grafana`, `kubernetes`); #2052's `MCPServer` CRD later supplies the same names.
+**Rejected**: static MCP config files per session (spec Assumption: M1 needs none); one HTTP port per edge on the control site (port management, auth per port).
+**Risk**: how the session's CLI is given the MCP config (`--mcp-config`, `provider.rs:898`) is existing behaviour; the task extends the generated file, and a test asserts the entry shape.
+
+## R5. SC-002 test (token absence)
+
+**Decision**: kind e2e `token_absence.rs`. A fake issuer (a stand-in for Anthropic's flow only) lets the real `claude`-less CLI stub write a recognisable token (`sk-ant-oat-TEST-<random>`) into `CLAUDE_CONFIG_DIR`; then the test searches every member of the token-absence set: PVC contents (mounted in a scanner pod), `docker save`/image layers of the running images, edge pod filesystems and `/proc/*/environ` (except the CLI's), pod logs, a Postgres dump, orchestrator data dir and stored terminal scrollback. The one allowed hit is the Memory volume; the test also asserts it IS there (so the search cannot pass vacuously), and that after `kubectl delete pod` the volume is empty.
+**Constitution I note**: the CLI stub is a fake of the real CLI, which the constitution says must not hide absence of the real component; the gate is the real storage and logging path, and a second test (nightly or opt-in, `CLAUDE_BIN` present) runs the same search with the real `claude --version` binary present to prove the CLI honours `CLAUDE_CONFIG_DIR`. Recorded so reviewers see the limit.
+**Rejected**: only grepping logs (misses disk); using the real Anthropic sign-in in CI (needs a human).
+
+## R6. Controller and edge gating
+
+**Decision**: the controller starts only when the orchestrator runs in-cluster with `--edge-controller` (the chart sets it) and its ServiceAccount token exists; otherwise it logs once and does nothing. Local and process modes never touch it (Principle IV). No leader election in M1: one replica; #2052 adds it with the rest of the controller RBAC.
+**Status rules**: online when `edge_registry` holds a live link; reason strings from a closed enum (`NeverConnected`, `LinkClosed`, `CertificateExpired`, `CertificateNotEnrolled`, `DuplicateName`); `lastSeen` updated at most every 15 s to bound API writes. Only the orchestrator's ServiceAccount has `patch edges/status`.
+
+## R7. Memory-backed credential volume and sign-in guide
+
+**Decision**: Memory `emptyDir` mounted at the daemon's `CLAUDE_CONFIG_DIR` (default `~/.claude` of the control-site daemon; value `credentials.path`), `sizeLimit: 16Mi`. Terminal scrollback persistence for the sign-in session is disabled by the guided flow: the orchestrator marks the guided terminal `transient` so its output is not stored (the token-absence set includes stored scrollback); the interactive login prints an OAuth URL and takes a pasted code, not a long-lived token (no `setup-token`, spec clarification). Detection of "no credential": the existing daemon sign-in check (`micold-doctor` logic "signed in" per provider) exposed as a `SigninGuide` message to the web client.
+**Rejected**: tmpfs through `/dev/shm` hacks; encrypting a PVC (token still on disk, fails SC-002).
+**Risk**: Claude Code may write the credential outside `CLAUDE_CONFIG_DIR` (home `.claude.json`). The kind test fails if the token appears anywhere but the volume, and the first task confirms the paths with the real binary.
+
+## R8. Daemon env defaults
+
+**Decision**: `session_env::build` gains a first layer `CLI_TRAFFIC_DEFAULTS = [(CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC,"1"),(DISABLE_FEEDBACK_COMMAND,"1")]`, below the allowlist: an allowlisted name present in the daemon's inherited environment overrides it (the operator's explicit setting, spec US4 scenario 2); the names are not reserved. All spawns already go through `build` (`supervisor.rs:529`); a test greps no spawn bypasses it.
+**Rejected**: a new config table (the allowlist is the existing operator override path).
+
+## R9. Chart conventions
+
+**Decision**: `deploy/helm/micold-edge` mirrors `deploy/helm/micold`: `values.schema.json`, `ci/*.yaml` scenarios, `helm template` tests under `scripts/tests/`, kubeconform in the existing tool installer. Required values fail with `required` (empty enrollment secret fails the install). NetworkPolicy default-deny ingress is included. Cluster-wide Kubernetes scope renders a `ClusterRole` with `get,list,watch` only, behind `kubernetes.clusterWide=true`.
+**Rejected**: Helm hooks for enrollment (partial release on failure).
