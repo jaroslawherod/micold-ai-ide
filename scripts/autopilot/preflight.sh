@@ -94,8 +94,9 @@ if have git; then
   # user.useConfigOnly needs both; the daemon names where the identity comes from (#2248).
   hint=""
   [ -z "${MICOLD_GIT_IDENTITY_MISSING:-}" ] || hint=": ${MICOLD_GIT_IDENTITY_MISSING}"
-  [ -n "$(git config user.name 2>/dev/null)" ] || add "git config user.name is not set${hint}"
-  [ -n "$(git config user.email 2>/dev/null)" ] || add "git config user.email is not set${hint}"
+  # The daemon may deliver the author as GIT_AUTHOR_*/GIT_COMMITTER_* env vars with no git config (#2342).
+  [ -n "$(git config user.name 2>/dev/null)" ] || { [ -n "${GIT_AUTHOR_NAME:-}" ] && [ -n "${GIT_COMMITTER_NAME:-}" ]; } || add "git config user.name is not set${hint}"
+  [ -n "$(git config user.email 2>/dev/null)" ] || { [ -n "${GIT_AUTHOR_EMAIL:-}" ] && [ -n "${GIT_COMMITTER_EMAIL:-}" ]; } || add "git config user.email is not set${hint}"
 fi
 
 if have gh; then
