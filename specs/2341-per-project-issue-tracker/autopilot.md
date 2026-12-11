@@ -10,22 +10,22 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2341
 - **Worktree branch**: feat/2341_make-jira-and-github-issues-integration-a
 - **Started**: 2026-12-10
-- **Phase**: implement (M1 PR open)
-- **Next step**: M1 PR CI and merge (orchestrator)
+- **Phase**: implement (M2)
+- **Next step**: M2 implement T013–T022
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
 | #2345 | design (spec, plan, tasks) | merged | c3b204eca29c65a9164591ea88a3d7eec7ddf038 |
-| #2367 | M1 | open | |
+| #2367 | M1 | merged | 42c0013e4defe0de485dd3990490208caa494a04 |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T012 | full | Tracker setting and Jira token saved per project over the client API | #2367 | PR open |
-| M2 | T013–T022 | full | Issue and ticket lists follow a set tracker; new refusal codes | | pending |
+| M1 | T001–T012 | full | Tracker setting and Jira token saved per project over the client API | #2367 | merged |
+| M2 | T013–T022 | full | Issue and ticket lists follow a set tracker; new refusal codes | | in progress |
 | M3 | T023–T031 | full | Work orders carry the tracker; daemon MCP/prompt facts follow it | | pending |
 | M4 | T032–T047 | full | *Issue tracker* group on the project card; *New worktree* gating; default tracker for new projects | | pending |
 | M5 | T048–T057 | full | Migration step 3 (switches and Jira tokens into project settings), one-time notice | | pending |
