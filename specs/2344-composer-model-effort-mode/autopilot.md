@@ -47,6 +47,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review tasks | 2 | design | 90f63ed6d3b56bc95b7fbbfd634101a3b10a5b35 | df0c6d8d5e4329c80594e7061baeddc7da7f2d64:90f63ed6d3b56bc95b7fbbfd634101a3b10a5b35 | CLEAN |
 | Review design PR | 1 | 2346 | fb54aa8dc2c0bf2f94d317584165307639fb44a4 | 5379d1649584ba27dac01f4c394528c6df0069b2:6c2fa254164e6812f5e6a2cad667ad970a4170f3 | CHANGES 1 MAJOR (M1 protocol jest Verify) fixed, 2 MINOR left |
 | Review design PR | 2 | 2346 | fb54aa8dc2c0bf2f94d317584165307639fb44a4 | 4fccf14f77e81d606ad20eb47ff36807b57b0e31:fb54aa8dc2c0bf2f94d317584165307639fb44a4 | CLEAN 1 MINOR left |
+| Review design PR | 3 | 2346 | 5ba82f28be43c67f5228033a75934ec13af21234 | 28c49b2499bf4dc2d4633a359dbedd9052ebc7ba:5ba82f28be43c67f5228033a75934ec13af21234 | CLEAN rebase replay, artifacts unchanged |
 
 ## Declined review findings
 
