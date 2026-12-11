@@ -17,7 +17,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Pull requests
 
-None.
+| PR | Kind | Status |
+|---|---|---|
+| #2366 | design | open |
 
 ## Milestones
 
