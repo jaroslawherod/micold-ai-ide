@@ -32,4 +32,4 @@
 ## Notes
 
 - FR-009 and SC-004 are phrased as reuse of output, not as parsing.
-- Library candidates appear only in Assumptions as a plan decision.
+- No library is named in the spec; the choice is a plan decision.
