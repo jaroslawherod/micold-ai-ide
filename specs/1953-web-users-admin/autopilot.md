@@ -71,6 +71,8 @@ PR #2357 attempt 1: `web client e2e` failed in `playwright install --with-deps` 
 
 PR #2357 attempt 2 (run 48732895504): `web client e2e` failed on two real regressions of ours. `pseudo.spec.ts` "transforms the Settings page" flagged the mock user name "Second user" (data that looks like a sentence, now visible in the Users card): renamed the mock user to "Ada Lovelace" (and the jest test). `settings-layout.spec.ts` Tab order: the owner mock now has a seventh index entry, Users: the spec waits for it and expects it. `mutants on the diff` was cancelled at its 30 min budget (cargo-mutants auto timeout, no missed mutant reported): left to a rerun, nothing to fix in code. Local check: `jest tests/settings` green (183).
 
+PR #2357 attempt 3 (run 48739696279): the web e2e failures are gone. `local stack on kind (linux)` failed with "the node has no micold-daemon:local after kind load" (image built and smoke-tested, then absent on the node; infra, main's kind job passes at the same base and no file of this diff touches the stack or images): failed jobs rerun. `mutants on the diff` hit its 30 min job cap again; it is advisory (`GUARDRAIL_MUTANTS_BLOCK: "false"`, so `ci complete` does not gate on it) and only runs on pull requests, so main has no run to compare. Nothing changed in code.
+
 ## Follow-ups not done
 
 None yet.
