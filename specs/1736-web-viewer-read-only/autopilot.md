@@ -80,7 +80,16 @@ None.
 
 ## Open escalation
 
-None.
+```
+- **Category**: 5 blocked (CI red after the third attempt, failure outside this flow's code)
+- **Question**: PR #2331 head ef696f0e5: only structured-default.spec.ts:71 (new-session shortcut, chromium) fails the web client e2e on the real stack. Re-run the job, or fix that spec on main?
+- **Options**:
+  1. Re-run the failed e2e job (Recommended) — viewer.spec.ts passes on all three browsers; build+test passes; the failing test is another feature's spec on its own stack and this diff changes only e2e helpers (fixtures.ts, signin.spec.ts) and viewer.spec.ts.
+  2. Harden the shortcut test in this PR — guess-fix without a local repro (the stack e2e cannot run here, the build lock is contended; gh lost its login).
+- **Recommended**: Re-run the failed job; if it fails again on a PR that changes no app code, treat it as a flake on main and open a chore issue.
+- **Evidence**: /tmp/pr-2331-failed.log: chromium only, test never saw getByTestId('new-session-dialog').getByTestId('new-session-next') for 180 s, both attempts; the same test failed once and passed on retry in the earlier run 48401726988; webkit and firefox pass. The test presses Alt+KeyN after clicking the sidebar.
+- **Banner**: sent 2026-12-11
+```
 
 ## Follow-ups not done
 
