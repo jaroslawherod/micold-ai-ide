@@ -12,8 +12,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2351
 - **Worktree branch**: fix/2351_web-client-typing-in-the-composer-lists-a-fixed
 - **Started**: 2026-12-11
-- **Phase**: spec
-- **Next step**: clarify unit
+- **Phase**: clarify
+- **Next step**: plan unit
 
 ## Pull requests
 
@@ -25,6 +25,7 @@ None yet.
 
 ## Decisions
 
+- Clarify round 1 (2026-12-11): coverage scan found no critical ambiguities; wire shape, transport and history replay are plan-level. No spec change.
 | # | Phase | Question | Answer | By | Evidence |
 |---|---|---|---|---|---|
 
