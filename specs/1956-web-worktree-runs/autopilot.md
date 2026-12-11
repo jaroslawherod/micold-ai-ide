@@ -10,7 +10,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1956
 - **Worktree branch**: feat/1956_triage-web-pr-jira-usage
 - **Started**: 2026-12-08
-- **Phase**: milestone M1 PR open
+- **Phase**: milestone M1 PR open, red-CI fix 1 pushed (e2e runs.spec.ts sign-in race)
 - **Next step**: orchestrator waits on CI for the M1 PR and merges it
 
 ## Pull requests
@@ -49,6 +49,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review tasks | 3 | 2291 | 34d914b8bcf18c02e94ee798d858283d17510f4d | b9ec2fb6332a48a8cd1eca4a1110aeb50d75f6d1:34d914b8bcf18c02e94ee798d858283d17510f4d | CLEAN |
 | Review B M1 | 1 | conformance | b61ea9575729fd4906ad10ac29c254907d1baf01 | 20142beac154522fec103f02c0253dc8fd419a2c:b61ea9575729fd4906ad10ac29c254907d1baf01 | CLEAN (3 MINOR: no tdd log; plan-drift.sh lacks ts/tsx, all UNPLANNED, no real drift; openRuns decision recorded) |
 | Review A M1 | 1 | code-review high | b61ea9575729fd4906ad10ac29c254907d1baf01 | 20142beac154522fec103f02c0253dc8fd419a2c:b61ea9575729fd4906ad10ac29c254907d1baf01 | MINOR-ONLY (1 important home-link finding fixed with a test; rest declined) |
+| Review A M1 red-CI fix | 2 | 2359 | 7f7398d3cae3a04d18f477bf5fc50f9c786dd6bc | 95e312f9f3c1afa2109ff44ec3b6baaf4005445b:7f7398d3cae3a04d18f477bf5fc50f9c786dd6bc | CLEAN (scoped re-review, sonnet: e2e runs spec opens ?runs= before sign-in) |
 
 ## Declined review findings
 
