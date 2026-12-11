@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2377
 - **Worktree branch**: feat/2377_web-client-structured-session-view-render-markdown
 - **Started**: 2026-12-11
-- **Phase**: plan
-- **Next step**: tasks unit
+- **Phase**: tasks
+- **Next step**: tasks unit: analyze, review tasks, close checklists, design PR
 
 ## Pull requests
 
@@ -23,7 +23,11 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T018 | full | … | #… | pending / in-progress / in-review / ci / merged |
+| M1 | T001–T025 | full | Safe markdown renderer (US1 + US2) | #… | pending |
+| M2 | T026–T034 | full | Code block copy and highlighting (FR-012, FR-013) | #… | pending |
+| M3 | T035–T043 | full | Steady streaming and transcript reuse (US3 + US4) | #… | pending |
+
+M1 holds US1 and US2 (25 tasks, over the split size): the renderer swap cannot reach `main` without its link and image safety rules, and the safety rules have nothing to protect without the renderer. Phase 8 (T044, T045) changes no code: close unit.
 
 ## Decisions
 
