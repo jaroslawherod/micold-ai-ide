@@ -6,7 +6,8 @@
 // that mentions "permission" (#2061 T057) makes a Bash tool call, asks the daemon's permission tool
 // (named by --mcp-config) as the real CLI does, and replies with the answer it got. One that mentions
 // "subagent" (#2061 T268) runs an Explore subagent first: a Task call, the subagent's own message
-// under it (`parent_tool_use_id`), and the call's result.
+// under it (`parent_tool_use_id`), and the call's result. One that mentions "stop yourself" (#2354)
+// calls the daemon's `stop_session` tool on its own session and replies with the outcome.
 "use strict";
 const { readFileSync } = require("node:fs");
 const { join } = require("node:path");
@@ -51,6 +52,10 @@ readline.createInterface({ input: process.stdin }).on("line", (raw) => {
     return;
   }
   if (message.type !== "user") return;
+  if (/stop yourself/i.test(textOf(message))) {
+    stopSelf();
+    return;
+  }
   if (/permission/i.test(textOf(message))) {
     askPermission();
     return;
@@ -87,21 +92,37 @@ function askPermission() {
   const input = { command: "npm test" };
   const content = [{ type: "tool_use", id: toolUseId, name: "Bash", input }];
   write(JSON.stringify({ type: "assistant", message: { id: `msg_web_${calls}`, type: "message", role: "assistant", content }, parent_tool_use_id: null, session_id: sessionId }));
+  callTool("permission_prompt", { tool_name: "Bash", input, tool_use_id: toolUseId }, { "claudecode/toolUseId": toolUseId }, (result) => {
+    let behavior = "no answer";
+    try {
+      behavior = JSON.parse(result.content[0].text).behavior;
+    } catch {}
+    echo(`permission ${behavior}`);
+  });
+}
+
+/** The agent stops its own session through the MCP tool (#2354); the reply says how the call ended. */
+function stopSelf() {
+  callTool("stop_session", {}, undefined, (result) => {
+    const text = result?.content?.[0]?.text ?? "no answer";
+    echo(result?.isError ? `stop_session refused: ${text}` : `stop_session ${text}`);
+  });
+}
+
+/** One MCP `tools/call` on the daemon's server (named by the CLI's MCP config); `done` gets its `result`, or none on a failure. */
+function callTool(name, toolArguments, meta, done) {
+  calls += 1;
   // `--mcp-config <file>`, or `--additional-mcp-config @<file>` (crates/micold-core/src/mcp/binding.rs).
   const at = Math.max(args.indexOf("--mcp-config"), args.indexOf("--additional-mcp-config"));
   let server;
   try {
     server = Object.values(JSON.parse(readFileSync(args[at + 1].replace(/^@/, ""), "utf8")).mcpServers)[0];
   } catch {
-    echo("permission call failed");
+    done(undefined);
     return;
   }
-  const body = JSON.stringify({
-    jsonrpc: "2.0",
-    id: calls,
-    method: "tools/call",
-    params: { name: "permission_prompt", arguments: { tool_name: "Bash", input, tool_use_id: toolUseId }, _meta: { "claudecode/toolUseId": toolUseId } },
-  });
+  const params = { name, arguments: toolArguments, ...(meta ? { _meta: meta } : {}) };
+  const body = JSON.stringify({ jsonrpc: "2.0", id: calls, method: "tools/call", params });
   const url = new URL(server.url);
   const request = http.request(
     { host: url.hostname, port: url.port, path: url.pathname, method: "POST", headers: { ...server.headers, "Content-Type": "application/json", Accept: "application/json, text/event-stream" } },
@@ -109,15 +130,14 @@ function askPermission() {
       let text = "";
       response.on("data", (chunk) => (text += chunk));
       response.on("end", () => {
-        const json = text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1);
-        let behavior = "no answer";
         try {
-          behavior = JSON.parse(JSON.parse(json).result.content[0].text).behavior;
-        } catch {}
-        echo(`permission ${behavior}`);
+          done(JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1)).result);
+        } catch {
+          done(undefined);
+        }
       });
     },
   );
-  request.on("error", () => echo("permission call failed"));
+  request.on("error", () => done(undefined));
   request.end(body);
 }

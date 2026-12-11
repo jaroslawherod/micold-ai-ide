@@ -169,3 +169,43 @@ test("#2206 US1: a new structured session runs in Auto, keeps it after the CLI's
   await page.getByRole("menuitem", { name: "Plan", exact: true }).click();
   await expect(chip).toHaveText("Mode: Plan", { timeout: 30_000 });
 });
+
+/** The agent calls MCP `stop_session` on its own session; returns the confirmation dialog the web client shows. */
+async function askToStopItself(page: Page) {
+  await page.getByLabel("Prompt").fill("please stop yourself");
+  await page.getByRole("button", { name: "Send" }).click();
+  const dialog = page.getByTestId("confirmation-dialog");
+  await expect(dialog).toBeVisible({ timeout: 30_000 });
+  await expect(dialog).toContainText("stop the session");
+  // The dialog quotes the daemon's session name, which can differ from the header's fallback label.
+  await expect(dialog).toContainText(/stop the session “[^”]+”/);
+  await expect(dialog).toContainText("stop_session");
+  await expect(dialog).toContainText("This ends the session that asked.");
+  return dialog;
+}
+
+test("#2354: an agent's stop_session is confirmed in the web client and the session stops", async ({ page }) => {
+  await signIn(page);
+  const name = await startStructured(page);
+  const dialog = await askToStopItself(page);
+  await dialog.getByRole("button", { name: "Confirm" }).click();
+  await expect(dialog).toHaveCount(0);
+  // The daemon replies "scheduled" and ends the session: its row leaves the working state, which the
+  // open turn (the agent waited on the tool call) held until the stop.
+  await expect(page.getByTestId("session-row").filter({ hasText: name }).getByTestId("state-text")).not.toHaveText("Working", { timeout: 30_000 });
+});
+
+test("#2354: denying an agent's stop_session returns a refusal to the agent and the session keeps running", async ({ page }) => {
+  await signIn(page);
+  await startStructured(page);
+  const dialog = await askToStopItself(page);
+  await dialog.getByRole("button", { name: "Deny" }).click();
+  await expect(dialog).toHaveCount(0);
+  const transcript = page.getByTestId("transcript-view");
+  await expect(transcript).toContainText("stop_session refused", { timeout: 30_000 });
+  await expect(transcript).toContainText("declined by the user");
+  // Still running: a next prompt is answered by the same session.
+  await page.getByLabel("Prompt").fill("still there?");
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(transcript).toContainText("Echo: still there?", { timeout: 30_000 });
+});
