@@ -136,6 +136,11 @@ describe("Markdown edge cases", () => {
     expect(allText()).toBe("a * b, see 1) here, x < y");
   });
 
+  it("resolves common character references and leaves unknown ones as written", async () => {
+    await show("Done &mdash; see &rarr; next &amp; &#39;q&#x27; &bogus;");
+    expect(allText()).toBe("Done — see → next & 'q' &bogus;");
+  });
+
   it("renders a 12-level nested list and quote without throwing", async () => {
     const list = Array.from({ length: 12 }, (_, i) => `${"  ".repeat(i)}- level ${i + 1}`).join("\n");
     await show(list);

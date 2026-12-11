@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/2377_web-client-structured-session-view-render-markdown
 - **Started**: 2026-12-11
 - **Phase**: implement
-- **Next step**: M1 implement (T010 onward), then gate, reviews, PR
+- **Next step**: M1 verify: review B (conformance) and visual pass, full gate, PR (see Handover)
 
 ## Pull requests
 
@@ -57,6 +57,8 @@ M1 holds US1 and US2 (25 tasks, over the split size): the renderer swap cannot r
 | Design PR | 1 | 2380 | 3945bcc439af0de6af5a7b4ec90a76c896aeb768 | 9f6fd031361b32f3a6493da1f7c808968287b554:3f02a787f2bab068db9c411f4b402e8fecb2170f | CHANGES: 2 MAJOR 3 MINOR, fixed |
 | Design PR | 2 | 2380 | 3945bcc439af0de6af5a7b4ec90a76c896aeb768 | eb0bd2b857c264ca07f0b6aeb5132d914853f7af:30e3dd036277068b31969b11262aa71129b2c7e5 | CLEAN (2 MINOR fixed, prose only) |
 
+| Review A M1 | 1 | origin/main...e9029b6cd (code-review high) | - | - | 3 important 4 nit, all fixed |
+
 ## Declined review findings
 
 | Milestone | Review | Finding | Why declined |
@@ -64,7 +66,19 @@ M1 holds US1 and US2 (25 tasks, over the split size): the renderer swap cannot r
 
 ## Handover
 
-None.
+M1 unit 1 (context cap). Done: branch rebased on origin/main (2380 merged, 841f11aec); T001-T025 all
+ticked and committed (renderer `apps/client/src/components/markdown/{Markdown,blocks,inline}.tsx`,
+safety and component tests, `e2e/markdown.spec.ts`, i18n, user guide, bundle +19.6 KB gzip in
+`tdd/cycle-log.md`). Scoped gate green (SCOPE none: client-only diff). Review A (code-review high) run
+once: 7 findings (keyboard Enter on links, decode href entities before the policy, image inside a link,
+alt from tokens, checkbox focusable/variant, more named entities, column width from plain text), all
+fixed with tests; client typecheck, lint and `tests/markdown tests/transcript` green (230 passed).
+Next: verify.md step 2: review B (conformance, sonnet) and the visual pass. Playwright browsers cannot
+start on this host (missing libglib-2.0), so `markdown.spec.ts` and screenshots run only in CI: say so
+in the PR body. Then full gate (`mise run gate`, or scoped-only + CI per gate.md: client-only diff),
+PR per pr.md (title `feat(2377): render markdown safely in the session view (#2377)`).
+Open: T010's per-instance copy-feedback clause deferred to M2 T027 (no copy action in M1).
+No PR opened yet.
 
 ## Open escalation
 
