@@ -68,6 +68,7 @@ const WRITE: &[&str] = &[
     "terminal_resize",
     "send_prompt",
     "answer_permission",
+    "answer_confirmation",
     "set_effort",
     "set_permission_mode",
     "add_project",
