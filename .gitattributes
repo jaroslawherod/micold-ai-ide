@@ -215,3 +215,45 @@ packages/protocol/**                  micold-client
 # No path is declared `micold-user-facing` since the desktop app was retired (#1959), so the gate does
 # not fire until the web client's screens are declared.
 docs/user-guide/** micold-user-guide
+
+# `micold-rust` marks paths that can change the Rust build, lint or tests (#2382): the `rust` output
+# of scripts/classify-change.sh is true when ANY touched path carries it. It errs towards true, so the
+# set is deliberately wider than `crates/**`: every file a Rust test or a shell suite under
+# `scripts/tests` can read is in it. A path in no set (apps/client/**, docs, most of .claude) cannot
+# change a Rust result; a new path that does must be added here, and `scripts/tests/classify-change.test.sh`
+# pins the classes. The docs a test reads are the `-micold-docs` exceptions above.
+crates/**                             micold-rust
+/Cargo.toml                           micold-rust
+/Cargo.lock                           micold-rust
+/clippy.toml                          micold-rust
+/rustfmt.toml                         micold-rust
+/rust-toolchain*                      micold-rust
+/mise.toml                            micold-rust
+.cargo/**                             micold-rust
+.config/**                            micold-rust
+/.dockerignore                        micold-rust
+/Dockerfile*                          micold-rust
+/package.json                         micold-rust
+/release-please-config.json           micold-rust
+/.release-please-manifest.json        micold-rust
+/CHANGELOG.md                         micold-rust
+deploy/**                             micold-rust
+packaging/**                          micold-rust
+assets/**                             micold-rust
+scripts/**                            micold-rust
+.github/workflows/**                  micold-rust
+.github/actions/**                    micold-rust
+.claude/settings.json                 micold-rust
+.claude/agents/**                     micold-rust
+# Generated from the Rust API types and checked against them (`api-types.test.sh`).
+packages/protocol/**                  micold-rust
+# Docs a Rust test or shell suite reads (the `-micold-docs` exceptions above).
+/specs/027-sandboxed-daemon-runtime/quickstart.md          micold-rust
+/specs/028-client-managed-daemon/quickstart.md             micold-rust
+/specs/003-material-design-layout/contracts/settings-schema.md micold-rust
+/specs/006-real-terminal-emulator/contracts/settings-schema.md micold-rust
+/specs/027-sandboxed-daemon-runtime/contracts/sandbox-settings-schema.md micold-rust
+/specs/orchestrator/contracts/routed-envelope.md           micold-rust
+/specs/orchestrator/contracts/client-routing.md            micold-rust
+/docs/user-guide/worktrees-and-sessions.md                 micold-rust
+/docs/user-guide/reviewing-changes.md                      micold-rust

@@ -140,7 +140,7 @@ Two rules govern it:
 
 ## Path-gated jobs
 
-Beyond the docs-only verdict, `classify change` publishes two more booleans. The first, `packaging`, is true when
+Beyond the docs-only verdict, `classify change` publishes more booleans. The first, `packaging`, is true when
 **any** touched path is declared `micold-packaging` in `.gitattributes` (`packaging/**`, the
 workspace `Cargo.toml` and `Cargo.lock`, `release.yml`, `LICENSE`, `remote-daemon-bundle.sh`,
 `build-lock.sh` and the toolchain pins). It is written to the run summary; since the Windows ARM64
@@ -166,6 +166,17 @@ diff coverage of the changed lines, the static web export; under ten minutes). `
 in the `micold-daemon-runtime` set, not this one, so an edit to the job rides on that verdict only
 through a `full-ci` label or a client path. Every failure path lands on `client=true`.
 `scripts/tests/client-pins.test.sh` keeps the job's node and pnpm pins equal to `mise.toml`.
+
+A fourth, `rust` (#2382), is true when **any** touched path is declared `micold-rust`: `crates/**`,
+the root Rust and tool pins (`Cargo.toml`, `Cargo.lock`, `clippy.toml`, `rustfmt.toml`,
+`rust-toolchain*`, `mise.toml`, `.cargo/**`, `.config/**`), `scripts/**`, `deploy/**`,
+`packaging/**`, `Dockerfile*`, `assets/**`, every workflow and local action, `packages/protocol/**`
+(generated from the Rust API types), `CHANGELOG.md` and the few docs a test reads. The set is
+deliberately wider than the crates, because it must cover everything a Rust test or a shell suite
+can read. A client-only or documentation-only change leaves it false. Every failure path (a missing
+base, an unreadable diff, the `full-ci` label) lands on `rust=true`. It is a declared `classify`
+output only: no job reads it yet, so no check is skipped by it. The follow-up under #2382 gates the
+Rust jobs on it and makes `ci complete` fail a skip taken while it is true.
 
 To gate another job the same way: declare an attribute in `.gitattributes`, emit one more boolean
 from `scripts/classify-change.sh` (the `packaging` block is the pattern), pin it in

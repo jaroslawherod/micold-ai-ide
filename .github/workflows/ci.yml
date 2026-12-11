@@ -58,6 +58,8 @@ jobs:
       kube_paths: ${{ steps.verdict.outputs.kube_paths }}
       # #1735: the change touches the TypeScript web client or its pnpm workspace files.
       client: ${{ steps.verdict.outputs.client }}
+      # #2382: a path declared `micold-rust` changed (declared only; no job reads it yet).
+      rust: ${{ steps.verdict.outputs.rust }}
       # #956: the `full-ci` label as a boolean.
       full_ci: ${{ steps.verdict.outputs.full_ci }}
       # #959: a push to main whose tree a merged pull request's run already proved. True skips what

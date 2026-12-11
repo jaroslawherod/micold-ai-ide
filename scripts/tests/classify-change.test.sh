@@ -87,6 +87,7 @@ run_pkg() { run_gate packaging "$@"; }
 run_dr() { run_gate daemon_runtime "$@"; }
 run_kube() { run_gate kube_paths "$@"; }
 run_client() { run_gate client "$@"; }
+run_rust() { run_gate rust "$@"; }
 
 # --- documentation-only ------------------------------------------------------------------------
 
@@ -368,6 +369,74 @@ rm -rf "$d"
 
 d="$(new_repo)"
 run_client "empty diff" false "$d" HEAD HEAD
+rm -rf "$d"
+
+# --- rust paths (#2382) --------------------------------------------------------------------------
+# `micold-rust` marks every path that can change the Rust build, lint or tests; a change touching
+# none of them (a client-only or docs-only change) leaves `rust=false`. Every failure path lands on
+# `true`, so a lost verdict runs the Rust jobs.
+
+rust_case() { # <name> <want> <path>
+  local d
+  d="$(new_repo)"
+  mkdir -p "$d/$(dirname "$3")"; printf 'a\n' > "$d/$3"; commit_in "$d" rust
+  run_rust "$1" "$2" "$d" HEAD~1 HEAD
+  rm -rf "$d"
+}
+rust_case "client-only source"           false apps/client/src/a.ts
+rust_case "client-only test"             false apps/client/tests/a.test.ts
+rust_case "pnpm lockfile only"           false pnpm-lock.yaml
+rust_case "documentation only"           false docs/page.md
+rust_case "spec only"                    false specs/001-x/spec.md
+rust_case "README.md only"               false README.md
+rust_case "skill doc only"               false .claude/skills/x/SKILL.md
+rust_case "unknown top-level file"       false unknown.txt
+rust_case "Cargo.lock only"              true  Cargo.lock
+rust_case "workspace Cargo.toml"         true  Cargo.toml
+rust_case "crate source"                 true  crates/micold-core/src/a.rs
+rust_case "crate test fixture"           true  crates/micold-core/tests/fixtures/a.json
+rust_case "crate Cargo.toml"             true  crates/micold-e2e/Cargo.toml
+rust_case "clippy.toml"                  true  clippy.toml
+rust_case "rust-toolchain.toml"          true  rust-toolchain.toml
+rust_case "mise.toml"                    true  mise.toml
+rust_case ".cargo/config.toml"           true  .cargo/config.toml
+rust_case "ci.yml (workflow file only)"  true  .github/workflows/ci.yml
+rust_case "release.yml"                  true  .github/workflows/release.yml
+rust_case "workflow-local action"        true  .github/actions/x/action.yml
+rust_case "script"                       true  scripts/anything.sh
+rust_case "shell suite"                  true  scripts/tests/anything.test.sh
+rust_case "chart"                        true  deploy/helm/micold/values.yaml
+rust_case "Dockerfile"                   true  Dockerfile.web
+rust_case "packaging image"              true  packaging/basic/Containerfile
+rust_case "protocol package"             true  packages/protocol/src/index.ts
+rust_case "CHANGELOG.md (compiled in)"   true  CHANGELOG.md
+rust_case "doc read by a test"           true  docs/user-guide/reviewing-changes.md
+
+d="$(new_repo)"
+mkdir -p "$d/apps/client/src"
+printf 'a\n' > "$d/apps/client/src/a.ts"; printf 'fn a() {}\n' > "$d/crates/micold-core/src/a.rs"
+commit_in "$d" mixed
+run_rust "Rust among client" true "$d" HEAD~1 HEAD
+rm -rf "$d"
+
+d="$(new_repo)"
+mkdir -p "$d/apps/client/src"; printf 'a\n' > "$d/apps/client/src/a.ts"; commit_in "$d" client
+run_rust "unresolvable base ref" true "$d" origin/nope HEAD
+run_rust "all-zero base" true "$d" 0000000000000000000000000000000000000000 HEAD
+run_rust "FORCE_FULL_CI over client-only" true "$d" HEAD~1 HEAD FORCE_FULL_CI=1
+run_rust "FORCE_FULL_CI=false over client-only" false "$d" HEAD~1 HEAD FORCE_FULL_CI=false
+rm -rf "$d"
+
+# An unreadable diff: a corrupt object makes `git diff` fail after the refs resolve.
+d="$(new_repo)"
+printf 'a\n' > "$d/docs/page.md"; commit_in "$d" docs
+tree="$(git -C "$d" rev-parse HEAD^{tree})"
+rm -f "$d/.git/objects/${tree:0:2}/${tree:2}"
+run_rust "unreadable diff" true "$d" HEAD~1 HEAD
+rm -rf "$d"
+
+d="$(new_repo)"
+run_rust "empty diff" false "$d" HEAD HEAD
 rm -rf "$d"
 
 echo
