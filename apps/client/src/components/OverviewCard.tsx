@@ -44,7 +44,6 @@ export function OverviewCard({ row, stale, width, sessions = row.sessions, onOpe
   const theme = useTheme() as AppTheme;
   const ring = useFocusRing(theme.colors.primary);
   const { location, project } = row;
-  const badge = onOpenRuns !== undefined && runCount >= PARALLEL_MIN;
   return (
     <View
       testID="overview-card"
@@ -62,8 +61,15 @@ export function OverviewCard({ row, stale, width, sessions = row.sessions, onOpe
         onPress={() => onOpenChanges?.(row)}
         style={[StyleSheet.absoluteFill, { borderRadius: 12 }, ring.style]}
       />
+      {onOpenRuns && !stale && runCount >= PARALLEL_MIN ? (
+        // A sibling above the card's button, not inside it, and before the lines so focus follows the
+        // visual order; out of the flow, so the card keeps its height. A stale card's count is not live.
+        <View testID="card-runs-corner" style={{ position: "absolute", top: spacing.md, end: spacing.md, zIndex: 1 }}>
+          <RunCountBadge count={runCount} onPress={() => onOpenRuns(location.id)} testID="card-runs" />
+        </View>
+      ) : null}
       <View pointerEvents="box-none" style={{ padding: spacing.md, gap: spacing.xs }}>
-        <View pointerEvents="none" style={badge ? { paddingEnd: BADGE_RESERVE } : null}>
+        <View pointerEvents="none" style={{ paddingEnd: BADGE_RESERVE }}>
           <Text variant="labelMedium" numberOfLines={1} style={{ color: theme.colors.onSurfaceVariant }}>
             {project.name}
           </Text>
@@ -83,12 +89,6 @@ export function OverviewCard({ row, stale, width, sessions = row.sessions, onOpe
           <SessionLine key={s.key} line={s} onOpen={onOpenSession} />
         ))}
       </View>
-      {onOpenRuns && badge ? (
-        // A sibling above the card's button, not inside it: out of the flow, so the card keeps its height.
-        <View testID="card-runs-corner" style={{ position: "absolute", top: spacing.md, end: spacing.md }}>
-          <RunCountBadge count={runCount} onPress={() => onOpenRuns(location.id)} testID="card-runs" />
-        </View>
-      ) : null}
     </View>
   );
 }

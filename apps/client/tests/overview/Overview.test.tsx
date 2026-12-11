@@ -149,6 +149,13 @@ describe("Overview triage board", () => {
       expect(within(cardOf("project-11: default worktree")).queryByTestId("card-runs")).toBeNull();
     });
 
+    it("hides the count on a stale card when the connection drops", async () => {
+      const { mock } = await board();
+      await act(async () => mock.control.dropConnection());
+      expect(screen.getAllByTestId("card-stale").length).toBeGreaterThan(0);
+      expect(screen.queryAllByTestId("card-runs")).toHaveLength(0);
+    });
+
     it("does not count an offline daemon's sessions", async () => {
       const mock = createMockApi();
       const snap = await mock.api.orchestrator.getSnapshot();

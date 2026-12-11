@@ -936,6 +936,7 @@
   "runs.unavailable": "Niedostępna",
   "runs.end": "Zakończ",
   "runs.badge.open": "Otwórz uruchomienia, równolegle działa: {count}",
+  "runs.badge.count": "{count}",
   "runs.row": "Otwórz {name}, {kind}, {state}",
   "runs.back": "Wróć do przeglądu",
   "runs.attention": "Czeka na ciebie"

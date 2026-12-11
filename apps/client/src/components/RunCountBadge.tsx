@@ -39,7 +39,7 @@ export function RunCountBadge({ count, onPress, tabbable = true, testID }: RunCo
       ]}
     >
       <Text variant="labelMedium" style={{ color: theme.colors.onPrimary }}>
-        {count}
+        {t("runs.badge.count", { count })}
       </Text>
     </Pressable>
   );

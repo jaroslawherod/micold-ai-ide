@@ -936,6 +936,7 @@
   "runs.unavailable": "Unavailable",
   "runs.end": "End",
   "runs.badge.open": "Open runs, {count} running in parallel",
+  "runs.badge.count": "{count}",
   "runs.row": "Open {name}, {kind}, {state}",
   "runs.back": "Back to the Overview",
   "runs.attention": "Needs you"
