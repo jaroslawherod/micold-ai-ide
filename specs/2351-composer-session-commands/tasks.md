@@ -61,20 +61,21 @@ Phase 3 (contract *Compatibility*). Blocks every user story.
   (documented wins, today's order in `completed()`); `why()` returns the entry's `why` for
   `Documented` and `CLI_MARKED_WHY` for `Cli` (today's text, unchanged); `classify_draft` results are
   unchanged (research R3).
-- [ ] T002 [P] Failing unit tests in a `#[cfg(test)]` module of the new
-  `crates/micold-core/src/client_api/commands.rs`: `TerminalReason::from(TerminalMark)` maps every
+- [ ] T002 [P] Create `crates/micold-core/src/client_api/commands.rs` with stub items (`todo!()`
+  bodies) and declare `pub mod commands;` in `crates/micold-core/src/client_api/mod.rs`, so the
+  tests compile and fail on their assertions; then failing unit tests in its `#[cfg(test)]` module: `TerminalReason::from(TerminalMark)` maps every
   `TERMINAL_ONLY` entry to the variant named like it and none of them to `Cli`, and `Cli` → `Cli`;
   `SessionCommand` from a `Command` copies `name`, `kind` (`skill`, `custom`, `built_in`, `app`,
   snake_case), `description`, `argument_hint`, `aliases`, `terminal_only`, and serializes without
   `description`/`argument_hint`/`terminal_only` when `None` and without `aliases` when empty;
   `session_commands(&CommandList::fallback())` is `None`; a session list gives `Some` with every
   command in list order, `app` commands, aliases and hints included (FR-001, FR-003, FR-005).
-- [ ] T003 [P] Failing unit tests for `CommandTracker` in the same module of
+- [ ] T003 Failing unit tests for `CommandTracker` in the same module of
   `crates/micold-core/src/client_api/commands.rs`: init only → the `Init` names; report only → the
   report; both → `from_history` of the two; returned `seq` is the higher `seq` of the held `Init` and
   `CommandsReported`; a batch with neither event → `None`; the same list again → `None` (dedupe); a
   later report with another list → `Some(new)`; a fallback result → `None` (data-model *CommandTracker*).
-- [ ] T004 [P] Failing split test in `crates/micold-core/tests/command_palette.rs` (it already loads
+- [ ] T004 Failing split test in `crates/micold-core/tests/command_palette.rs` (it already loads
   the `command-initialize` fixture with `lines_of`/`events_of`): for every split point of the
   fixture's events into two batches (and the one-batch case), feeding the batches to one
   `CommandTracker` ends with the list `session_commands(&CommandList::from_history(whole))` (FR-002,
@@ -112,7 +113,7 @@ Phase 3 (contract *Compatibility*). Blocks every user story.
 - [ ] T010 Add `SessionCommand`, `CommandKindName`, `TerminalReason` (serde snake_case + `JsonSchema`)
   and `session_commands(&CommandList) -> Option<Vec<SessionCommand>>` (`None` when
   `list.source() == ListSource::Fallback`) in `crates/micold-core/src/client_api/commands.rs`;
-  declare `pub mod commands;` in `crates/micold-core/src/client_api/mod.rs`. T002 passes.
+  replacing T002's stubs. T002 passes.
 - [ ] T011 Add `CommandTracker { init, reported, sent }` with
   `observe(&mut self, events: &[SequencedEvent]) -> Option<(u64, Vec<SessionCommand>)>` to
   `crates/micold-core/src/client_api/commands.rs`, built on `CommandList::from_history(&[init, reported])`
@@ -188,7 +189,7 @@ terminal-only reason), narrowed by prefix, grouped and sorted; picking one inser
   reason and **Enter** on `/doctor` is refused with it (US1-5, FR-010); `/rev` shows two `review` rows
   with their kinds (US1-6); `/zzz` shows an empty menu and the draft can still be sent as typed (edge
   case *No match*). IME composition is covered by the existing composer scenarios, unchanged.
-- [ ] T023 [P] [US1] Failing Playwright scenario in `apps/client/e2e/composer.spec.ts` (three engines):
+- [ ] T023 [US1] Failing Playwright scenario in `apps/client/e2e/composer.spec.ts` (three engines):
   with a list of dozens of rows, **ArrowDown** to the last row keeps it visible in the scrolled menu
   (edge case *Long lists*).
 - [ ] T024 [P] [US1] Failing stack e2e in `apps/client/e2e/stack/structured.spec.ts` (real orchestrator
@@ -245,7 +246,7 @@ terminal-only reason), narrowed by prefix, grouped and sorted; picking one inser
 **Independent Test**: open a session with no reported list and type `/`: today's rows in today's
 order.
 
-- [ ] T036 [P] [US2] Regression Playwright scenario (written before T032; passes today and must keep
+- [ ] T036 [US2] Regression Playwright scenario (written before T032; passes today and must keep
   passing through it; US2's unit cases are in T019) in `apps/client/e2e/composer.spec.ts` (three engines): a mock
   session without `commands` (as an older orchestrator sends) shows exactly today's fixed rows and
   refuses `/config` as today (US2-1, US2-3, FR-012); the composer scenarios that existed before this
@@ -332,14 +333,14 @@ changes, the other session's does not; reload: the latest list shows.
   and the composer prop) and runs with US1 in one milestone. **US3 (Phase 5)** depends on US1's state, rows
   and palette.
 - Within each phase: tests → implementation; in Phase 2, core (T009–T013) before the orchestrator
-  (T014–T015); T025 → T026; T027, T028, T029, T030 → T031 → T032 → T033, T034.
+  (T014–T015); T025 → T026; T027, T028, T029, T030 → T031 → T032 → T033, T034; T036 is written before T032.
 - **Polish** after all stories.
 
 ### Parallel opportunities
 
-- Phase 2: T001–T005 together (different files); T006–T008 and T016 beside them.
-- Phase 3: T017–T024 together; then T029 and T030 beside T025–T028.
-- Phase 5: T037–T042 together.
+- Phase 2: T001, T002, T005 together (different files); T003 and T004 after T002 (they use its stubs); T006–T008 and T016 beside them.
+- Phase 3: T017–T022 and T024 together (T023 after T022, same file); then T029 and T030 beside T025–T028.
+- Phase 5: T037–T042 together (T041 and T036 share `composer.spec.ts`: not at once).
 
 ```text
 # Phase 3 tests, in parallel:
@@ -397,7 +398,7 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 - **Satisfies**: US3 acceptance scenarios 1–3; US2 acceptance scenario 2; FR-002 (client side),
   FR-011; SC-003, SC-005
 - **Verify**: `pnpm --filter @micold/client e2e -- composer` (the US3 scenarios);
-  `pnpm --filter @micold/client test -- transcript`
+  `pnpm --filter @micold/client e2e:stack -- structured`; `pnpm --filter @micold/client test -- transcript`
 - **Depends on**: M2
 - **Tier**: full
 
