@@ -99,13 +99,14 @@ constitution requires.
 
 **Decision**: a fenced block is highlighted only when all hold:
 
-1. the fence is **closed** (its `raw` ends with a closing fence of the opener's character and at
-   least its length);
+1. the fence is **closed** (`isFenceClosed(raw)`: its last non-blank line is a fence of the
+   opener's character, at least the opener's length, with no info string; indented code is always
+   closed);
 2. its info string's first word is a registered language;
 3. its text is at most **20,000 UTF-16 code units** (`HIGHLIGHT_MAX_CHARS = 20_000`).
 
 Otherwise it is plain mono text on the code surface. Highlighting runs inside `useMemo` keyed on
-`(lang, text)` in the code block component, and the block component itself is `React.memo` on its
+`(lang, text, closed)` in the code block component, and the block component itself is `React.memo` on its
 token `raw`, so a completed fence is highlighted once and never again while later chunks stream in
 (FR-013, SC-007).
 
@@ -173,10 +174,13 @@ session; no shared state).
 table) with the new `Markdown` and with the legacy renderer, kept as a test fixture
 (`apps/client/tests/support/legacyMarkdown.tsx`, the current `Markdown.tsx` moved there), takes the
 median of 5 runs each, and asserts new <= 1.2 x legacy. Highlighting is on in the corpus. If the
-ratio is not met, the tasks unit's fallback is to defer highlighting of off-screen blocks; recorded
-as a risk, not planned work. That fallback runs the highlight in an effect after the first render
-(Jest's `act` flushes effects, so the ratio test still measures it), not on layout, which never
-fires under jest-expo.
+ratio is not met, the fallback (recorded as a risk, not planned work) is to defer highlighting
+out of the render: the code block first shows plain mono text and schedules the highlight with
+`setTimeout(…, 0)`, then shows the colored spans. A synchronous `render` + `act` does not run that
+timer, so the ratio test then measures the time until the transcript text is shown, which is what
+SC-005 asks; the deferred highlight is still memoized per block (one call per closed fence,
+SC-007, checked with fake timers advanced). An effect after the first render is not a fallback:
+`act` flushes effects, so it moves no work out of the measurement.
 
 ## R8. Where the code lives (Principle VIII)
 

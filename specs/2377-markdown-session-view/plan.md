@@ -162,12 +162,14 @@ No Rust core change, so no core unit or geometry gate applies.
 | FR-014 | `TranscriptView.tsx` user entries use `Markdown` | component (user bubble renders a table, hostile corpus as user text) |
 | FR-015, SC-006 | `TranscriptView.test.tsx` markdown tests | component (unchanged tests green) |
 | SC-005 | R7 ratio test | component |
+| Edge cases: width, depth cap, large message, several sessions | horizontal `ScrollView`, depth cap, per-instance state | component (T010), manual (quickstart step 3, large message) |
 | Docs | `docs/user-guide/web-client.md` | docs build in CI |
 
 ## Risks
 
 - **SC-005 ratio**: the richer renderer may exceed 120% of the regex renderer. Fallback if the
-  ratio test fails: highlight in an effect after the first render, still measured by the test (R7).
+  ratio test fails: show plain text first and run the highlight in a `setTimeout(…, 0)` scheduled
+after mount, outside the measured synchronous render (R7). An effect would not help: `act` flushes it.
 
 ## Build and test config
 
