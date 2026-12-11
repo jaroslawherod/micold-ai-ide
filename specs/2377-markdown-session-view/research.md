@@ -33,10 +33,11 @@ The marked HTML parser/renderer is never called.
   - `**x` with no closer is plain text, shown as written (AS3.5).
   - `[text](http://ex` with no `)` is not a link, but GFM's bare-URL autolink would turn the
     `http://ex` part into a live link to a truncated URL. **Rule (AS3.4)**: in the inline
-    renderer, an autolink (a `link` token whose `raw` equals its `href`, no brackets) that directly
-    follows a text token ending in `](` renders as plain text. The whole run then shows as written,
-    literally, with no link; the label `text` is plain. Tested with the `[text](http://ex` prefix:
-    zero `md-link`.
+    renderer, an autolink (a `link` token whose `raw` does not start with `[` or `<`: the bare
+    `http://`, `https://` and `www.` forms) that directly follows a text token ending in `](`
+    renders as plain text. The whole run then shows as written, literally, with no link; the label
+    `text` is plain. Tested with the `[text](http://ex` and `[text](www.ex` prefixes: zero
+    `md-link`.
 - **Streaming tail rule (AS3.1, SC-003)**: a chunk may end inside a fence line. Before lexing,
   `trimStreamingTail(source)` looks only at the last line when it has no terminating newline:
   - outside a fence, a last line of only 1 or 2 backticks or tildes (up to 3 spaces of indent) is
