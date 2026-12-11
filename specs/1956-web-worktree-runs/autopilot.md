@@ -18,12 +18,13 @@ finds this file by its **Worktree branch** line. Keep it true.
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
 | #2291 | Design | MERGED | 7e4a7ad8dd0cd67dd76cfa0c33c4e36357f5da56 |
+| #2359 | M1 | OPEN | |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T015 | full | Runs screen at `?runs=` (two groups, details, open) | #… | CLEAN (3 MINOR, fixed prose only; US3 before US2 because the count is the only entry point) |
+| M1 | T001–T015 | full | Runs screen at `?runs=` (two groups, details, open) | #2359 | CLEAN (3 MINOR, fixed prose only; US3 before US2 because the count is the only entry point) |
 | M2 | T016–T025 | full | Parallel-count badge on card and row opens the screen | #… | pending |
 | M3 | T026–T031 | light | End a run from the screen | #… | pending |
 
