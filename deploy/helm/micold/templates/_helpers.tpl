@@ -295,6 +295,6 @@ Fail when a CRD is not installed (capabilityChecks): include "micold.requireCRD"
 {{- fail "networkPolicy.enabled needs networkPolicy.monitoring (a namespaceSelector or podSelector of Prometheus) for the ops port; set ops.enabled=false to close it" -}}
 {{- end -}}
 {{- if and (eq .Values.state.mode "postgres") .Values.database.existingSecret (not (or $np.database.cidr $np.database.podSelector $np.database.namespaceSelector)) -}}
-{{- fail "networkPolicy.enabled with database.existingSecret needs networkPolicy.database (a cidr or a podSelector): the policy cannot read the Secret's URL" -}}
+{{- fail "networkPolicy.enabled with database.existingSecret needs networkPolicy.database (a cidr, a podSelector or a namespaceSelector): the policy cannot read the Secret's URL" -}}
 {{- end -}}
 {{- end }}
