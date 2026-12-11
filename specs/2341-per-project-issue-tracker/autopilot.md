@@ -10,7 +10,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2341
 - **Worktree branch**: feat/2341_make-jira-and-github-issues-integration-a
 - **Started**: 2026-12-10
-- **Phase**: implement
+- **Phase**: implement (M1 PR open)
 - **Next step**: M1 PR CI and merge (orchestrator)
 
 ## Pull requests
@@ -18,12 +18,13 @@ finds this file by its **Worktree branch** line. Keep it true.
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
 | #2345 | design (spec, plan, tasks) | merged | c3b204eca29c65a9164591ea88a3d7eec7ddf038 |
+| #2367 | M1 | open | |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T012 | full | Tracker setting and Jira token saved per project over the client API | | in progress |
+| M1 | T001–T012 | full | Tracker setting and Jira token saved per project over the client API | #2367 | PR open |
 | M2 | T013–T022 | full | Issue and ticket lists follow a set tracker; new refusal codes | | pending |
 | M3 | T023–T031 | full | Work orders carry the tracker; daemon MCP/prompt facts follow it | | pending |
 | M4 | T032–T047 | full | *Issue tracker* group on the project card; *New worktree* gating; default tracker for new projects | | pending |
