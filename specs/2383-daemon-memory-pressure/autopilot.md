@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: fix/2383_daemon-host-6-gib-cgroup-is-oom-killed-when
 - **Started**: 2026-12-11
 - **Phase**: milestone M1
-- **Next step**: M1 reviews, gate, PR
+- **Next step**: M1 PR merge, then M2
 
 ## Pull requests
 
@@ -37,6 +37,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|---|---|
 
 ## Review rounds
+
+- R1 (e74976a9): A CHANGES (2 MAJOR, 2 MINOR, all fixed); B CLEAN. R2 (fix commit): A CLEAN. Gate: scripts-only diff, supervisor.test.sh green; other test-scripts reds (check-criteria-observables, kind, retired-env-release, tokens-ts-drift) are in files this diff does not touch.
 
 | Review | Round | Scope | Head | Snapshot | Verdict |
 | --- | --- | --- | --- | --- | --- |
