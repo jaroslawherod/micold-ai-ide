@@ -52,3 +52,17 @@ fn a_location_has_an_optional_parent_id() {
         "optional: {location}"
     );
 }
+
+/// #2351 T005: a session's commands are in the schema, and so their generated TypeScript types.
+#[test]
+fn the_schema_names_the_session_command_types_and_the_commands_push() {
+    let value = schema::value();
+    let definitions = value["definitions"].as_object().expect("definitions");
+    for name in ["SessionCommand", "TerminalReason"] {
+        assert!(definitions.contains_key(name), "missing definition {name}");
+    }
+    assert!(
+        schema::document().contains("\"transcript_commands\""),
+        "the transcript_commands tag"
+    );
+}

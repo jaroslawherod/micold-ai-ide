@@ -2861,6 +2861,31 @@
         }
       ]
     },
+    "CommandKindName": {
+      "description": "A command's kind on the wire.",
+      "oneOf": [
+        {
+          "const": "skill",
+          "description": "A skill.",
+          "type": "string"
+        },
+        {
+          "const": "custom",
+          "description": "A custom command.",
+          "type": "string"
+        },
+        {
+          "const": "built_in",
+          "description": "A built-in command of Claude Code.",
+          "type": "string"
+        },
+        {
+          "const": "app",
+          "description": "Handled by the app, never sent (`model`, `effort`, `shortcuts`).",
+          "type": "string"
+        }
+      ]
+    },
     "CommentStatus": {
       "description": "What a review comment's state means to the user (#2061 M5e2).",
       "oneOf": [
@@ -6044,6 +6069,25 @@
         {
           "description": "The answer to `open_transcript`: the entries so far; `transcript_entries` follow (#2061).",
           "properties": {
+            "commands": {
+              "description": "The session's own command list, when it has one (#2351 FR-001); absent means the\nclient shows its fixed list. Present with `commands_seq`.",
+              "items": {
+                "$ref": "#/definitions/SessionCommand"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "commands_seq": {
+              "description": "The daemon event `seq` the list was built from, to order it against\n`transcript_commands` (#2351).",
+              "format": "uint64",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
             "entries": {
               "description": "Its entries, oldest first.",
               "items": {
@@ -6105,6 +6149,43 @@
             "type",
             "session",
             "entries"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The session's command list changed, unsolicited: the whole new list (#2351 FR-002).",
+          "properties": {
+            "commands": {
+              "description": "The list.",
+              "items": {
+                "$ref": "#/definitions/SessionCommand"
+              },
+              "type": "array"
+            },
+            "raw": {
+              "description": "The `raw` of the open whose relay sent it, as on `transcript_entries`.",
+              "type": "boolean"
+            },
+            "seq": {
+              "description": "The daemon event `seq` the list was built from, as `commands_seq`.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "session": {
+              "description": "The session.",
+              "type": "string"
+            },
+            "type": {
+              "const": "transcript_commands",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "session",
+            "seq",
+            "commands"
           ],
           "type": "object"
         },
@@ -7198,6 +7279,60 @@
       ],
       "type": "object"
     },
+    "SessionCommand": {
+      "description": "One command of a session's own list, as the web menu gets it (FR-003).",
+      "properties": {
+        "aliases": {
+          "description": "Other names it answers to.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "argument_hint": {
+          "description": "Its argument hint, when known.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "description": {
+          "description": "What it does, when known.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/CommandKindName"
+            }
+          ],
+          "description": "Its kind."
+        },
+        "name": {
+          "description": "The name, without the `/`.",
+          "type": "string"
+        },
+        "terminal_only": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/TerminalReason"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Why it needs the terminal; absent for a command that can be sent."
+        }
+      },
+      "required": [
+        "name",
+        "kind"
+      ],
+      "type": "object"
+    },
     "SessionKind": {
       "description": "How a session runs.",
       "oneOf": [
@@ -7748,6 +7883,41 @@
         "pos"
       ],
       "type": "object"
+    },
+    "TerminalReason": {
+      "description": "Why a command needs the terminal, by identity: the client words it (FR-003).",
+      "oneOf": [
+        {
+          "const": "config",
+          "description": "The documented `config`.",
+          "type": "string"
+        },
+        {
+          "const": "mcp",
+          "description": "The documented `mcp`.",
+          "type": "string"
+        },
+        {
+          "const": "agents",
+          "description": "The documented `agents`.",
+          "type": "string"
+        },
+        {
+          "const": "login",
+          "description": "The documented `login`.",
+          "type": "string"
+        },
+        {
+          "const": "logout",
+          "description": "The documented `logout`.",
+          "type": "string"
+        },
+        {
+          "const": "cli",
+          "description": "Marked terminal-only by the session's Claude Code.",
+          "type": "string"
+        }
+      ]
     },
     "TurnUsage": {
       "description": "What a finished turn used (#2061 M3d), as far as the agent reported it.",
