@@ -10,20 +10,20 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2383
 - **Worktree branch**: fix/2383_daemon-host-6-gib-cgroup-is-oom-killed-when
 - **Started**: 2026-12-11
-- **Phase**: tasks
-- **Next step**: design PR merge, then milestone M1
+- **Phase**: milestone M1
+- **Next step**: M1 reviews, gate, PR
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
-| #2384 | Design | open | - |
+| #2384 | Design | merged | ac184affd2a3eea7c7b6f15c932a9b2697ebb0e9 |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T008 | full | Memory gate and unit cap (`supervisor.sh gate`, `cap`, orchestrator-bot skill) | - | pending |
+| M1 | T001–T008 | full | Memory gate and unit cap (`supervisor.sh gate`, `cap`, orchestrator-bot skill) | - | in progress |
 | M2 | T009–T015 | full | Memory-derived `CARGO_BUILD_JOBS`, measured peaks, sizing table, ops example units | - | pending |
 | M3 | T016–T021 | full | Daemon memory sampler, log deltas, memory wire message | - | pending |
 | M4 | T022–T026 | full | Client memory warning banner above 85% | - | pending |

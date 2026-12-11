@@ -52,7 +52,8 @@ else goes through you.
 ## Delegate
 
 1. Split the goal into units with a project, an issue or a one-line goal, and a depth. Write the rows.
-2. Cap concurrency at 3 live children unless the user says otherwise; run
+2. Cap concurrency at `scripts/autopilot/supervisor.sh cap` live children (memory-derived: 3 on a 6 GiB
+   cgroup) unless the user names a cap; run
    `scripts/autopilot/supervisor.sh gate --cap <cap> --running <live children in the ledger>` before
    each start (`FAIL`: stop starting, report why). It needs both flags: there is no supervisor ledger.
 3. `create_worktree` (`github_issue: <n>` for an issue, otherwise `type`, `ticket`, `name`), then

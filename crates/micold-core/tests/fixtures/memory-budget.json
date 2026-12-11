@@ -1,0 +1,270 @@
+{
+ "_doc": "Shared by scripts/tests/supervisor.test.sh and the Rust memory tests (contracts/memory-budget.md). files: file name -> content written verbatim into the fake cgroup dir; 'meminfo' is the fake /proc/meminfo. All sizes in MiB in expect.",
+ "rows": [
+  {
+   "name": "6gib-5.5gib-used-205mib-reclaimable",
+   "files": {
+    "memory.max": "6442450944\n",
+    "memory.current": "5905580032\n",
+    "memory.stat": "anon 1000\nfile 220200960\nactive_file 5242880\ninactive_file 214958080\n"
+   },
+   "nproc": 8,
+   "expect": {
+    "limit": 6144,
+    "available": 717,
+    "threshold": 1536,
+    "cap": 3,
+    "jobs": 4,
+    "used_percent": 91,
+    "gate": "FAIL"
+   }
+  },
+  {
+   "name": "6gib-2gib-used",
+   "files": {
+    "memory.max": "6442450944\n",
+    "memory.current": "2147483648\n",
+    "memory.stat": "anon 1000\nfile 5242880\nactive_file 5242880\ninactive_file 0\n"
+   },
+   "nproc": 8,
+   "expect": {
+    "limit": 6144,
+    "available": 4096,
+    "threshold": 1536,
+    "cap": 3,
+    "jobs": 4,
+    "used_percent": 33,
+    "gate": "PASS"
+   }
+  },
+  {
+   "name": "memory-max-is-max-uses-memtotal",
+   "files": {
+    "memory.max": "max\n",
+    "memory.current": "1073741824\n",
+    "memory.stat": "anon 1000\nfile 5242880\nactive_file 5242880\ninactive_file 0\n",
+    "meminfo": "MemTotal:        8388608 kB\nMemAvailable:    1000000 kB\n"
+   },
+   "nproc": 8,
+   "expect": {
+    "limit": 8192,
+    "available": 7168,
+    "threshold": 1536,
+    "cap": 4,
+    "jobs": 6,
+    "used_percent": 12,
+    "gate": "PASS"
+   }
+  },
+  {
+   "name": "v1-only",
+   "files": {
+    "memory.limit_in_bytes": "4294967296\n",
+    "memory.usage_in_bytes": "1073741824\n",
+    "memory.stat": "cache 1\ninactive_file 0\n"
+   },
+   "nproc": 8,
+   "expect": {
+    "limit": 4096,
+    "available": 3072,
+    "threshold": 1536,
+    "cap": 1,
+    "jobs": 2,
+    "used_percent": 25,
+    "gate": "PASS"
+   }
+  },
+  {
+   "name": "limit-2-pow-62-is-unlimited",
+   "files": {
+    "memory.max": "4611686018427387904\n",
+    "memory.current": "1073741824\n",
+    "memory.stat": "anon 1000\nfile 5242880\nactive_file 5242880\ninactive_file 0\n",
+    "meminfo": "MemTotal:        8388608 kB\n"
+   },
+   "nproc": 8,
+   "expect": {
+    "limit": 8192,
+    "available": 7168,
+    "threshold": 1536,
+    "cap": 4,
+    "jobs": 6,
+    "used_percent": 12,
+    "gate": "PASS"
+   }
+  },
+  {
+   "name": "32gib",
+   "files": {
+    "memory.max": "34359738368\n",
+    "memory.current": "4294967296\n",
+    "memory.stat": "anon 1000\nfile 5242880\nactive_file 5242880\ninactive_file 0\n"
+   },
+   "nproc": 8,
+   "expect": {
+    "limit": 32768,
+    "available": 28672,
+    "threshold": 4915,
+    "cap": 20,
+    "jobs": 8,
+    "used_percent": 12,
+    "gate": "PASS"
+   }
+  },
+  {
+   "name": "2gib-cap-1",
+   "files": {
+    "memory.max": "2147483648\n",
+    "memory.current": "536870912\n",
+    "memory.stat": "anon 1000\nfile 5242880\nactive_file 5242880\ninactive_file 0\n"
+   },
+   "nproc": 8,
+   "expect": {
+    "limit": 2048,
+    "available": 1536,
+    "threshold": 1536,
+    "cap": 1,
+    "jobs": 1,
+    "used_percent": 25,
+    "gate": "PASS"
+   }
+  },
+  {
+   "name": "64gib-16-cores",
+   "files": {
+    "memory.max": "68719476736\n",
+    "memory.current": "8589934592\n",
+    "memory.stat": "anon 1000\nfile 5242880\nactive_file 5242880\ninactive_file 0\n"
+   },
+   "nproc": 16,
+   "expect": {
+    "limit": 65536,
+    "available": 57344,
+    "threshold": 9830,
+    "cap": 41,
+    "jobs": 16,
+    "used_percent": 12,
+    "gate": "PASS"
+   }
+  },
+  {
+   "name": "exactly-at-threshold",
+   "files": {
+    "memory.max": "6442450944\n",
+    "memory.current": "4831838208\n",
+    "memory.stat": "anon 1000\nfile 5242880\nactive_file 5242880\ninactive_file 0\n"
+   },
+   "nproc": 8,
+   "expect": {
+    "limit": 6144,
+    "available": 1536,
+    "threshold": 1536,
+    "cap": 3,
+    "jobs": 4,
+    "used_percent": 75,
+    "gate": "PASS"
+   }
+  },
+  {
+   "name": "one-under-threshold",
+   "files": {
+    "memory.max": "6442450944\n",
+    "memory.current": "4832886784\n",
+    "memory.stat": "anon 1000\nfile 5242880\nactive_file 5242880\ninactive_file 0\n"
+   },
+   "nproc": 8,
+   "expect": {
+    "limit": 6144,
+    "available": 1535,
+    "threshold": 1536,
+    "cap": 3,
+    "jobs": 4,
+    "used_percent": 75,
+    "gate": "FAIL"
+   }
+  },
+  {
+   "name": "reclaim-from-file-minus-active",
+   "files": {
+    "memory.max": "6442450944\n",
+    "memory.current": "5905580032\n",
+    "memory.stat": "file 1048576000\nactive_file 838860800\n"
+   },
+   "nproc": 8,
+   "expect": {
+    "limit": 6144,
+    "available": 712,
+    "threshold": 1536,
+    "cap": 3,
+    "jobs": 4,
+    "used_percent": 91,
+    "gate": "FAIL"
+   }
+  },
+  {
+   "name": "malformed-memory-max",
+   "files": {
+    "memory.max": "lots\n",
+    "memory.current": "2147483648\n",
+    "memory.stat": "anon 1000\nfile 5242880\nactive_file 5242880\ninactive_file 0\n"
+   },
+   "nproc": 8,
+   "expect": {
+    "gate": "FAIL",
+    "unreadable": "memory.max"
+   }
+  },
+  {
+   "name": "empty-memory-max",
+   "files": {
+    "memory.max": "",
+    "memory.current": "2147483648\n",
+    "memory.stat": "anon 1000\nfile 5242880\nactive_file 5242880\ninactive_file 0\n"
+   },
+   "nproc": 8,
+   "expect": {
+    "gate": "FAIL",
+    "unreadable": "memory.max"
+   }
+  },
+  {
+   "name": "empty-memory-current",
+   "files": {
+    "memory.max": "6442450944\n",
+    "memory.current": "",
+    "memory.stat": "anon 1000\nfile 5242880\nactive_file 5242880\ninactive_file 0\n"
+   },
+   "nproc": 8,
+   "expect": {
+    "gate": "FAIL",
+    "unreadable": "memory.current"
+   }
+  },
+  {
+   "name": "malformed-memory-current",
+   "files": {
+    "memory.max": "6442450944\n",
+    "memory.current": "12x\n",
+    "memory.stat": "anon 1000\nfile 5242880\nactive_file 5242880\ninactive_file 0\n"
+   },
+   "nproc": 8,
+   "expect": {
+    "gate": "FAIL",
+    "unreadable": "memory.current"
+   }
+  },
+  {
+   "name": "malformed-memory-stat",
+   "files": {
+    "memory.max": "6442450944\n",
+    "memory.current": "2147483648\n",
+    "memory.stat": "garbage\n"
+   },
+   "nproc": 8,
+   "expect": {
+    "gate": "FAIL",
+    "unreadable": "memory.stat"
+   }
+  }
+ ]
+}
