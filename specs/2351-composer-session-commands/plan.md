@@ -147,8 +147,12 @@ unchanged.
 
 - **M1 — wire**: core (`TerminalMark`, `client_api::commands`, messages, regenerated schema/TS),
   orchestrator open + relay, integration tests. The client ignores the new data (compatible).
-- **M2 — web menu**: protocol mapping, mock, reducer, rows, palette (with `keepVisible` extraction),
-  composer, i18n, user guide, Jest, Playwright mock and stack e2e.
+- **M2 — web menu**: protocol mapping of `transcript_opened.commands`, mock list, reducer, rows,
+  palette (with `keepVisible` extraction), composer, i18n, user guide, Jest, Playwright mock and stack
+  e2e (US1, US2).
+- **M3 — live list**: `transcript_commands` mapping, mock push control, `seq` ordering and early
+  pushes in the reducer, highlight across a row change, Playwright US3 scenarios, user-guide addition
+  (US3). Split from M2 by the tasks unit (one milestone per story).
 
 ## Project Structure
 
