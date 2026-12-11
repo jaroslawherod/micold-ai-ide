@@ -59,7 +59,7 @@ from drifting ([contracts/memory-budget.md](contracts/memory-budget.md)).
 | Deviation | Why needed | Simpler alternative rejected because |
 |---|---|---|
 | Reverses feature 010 FR-006b ("never auto-relaunched after a restart") | Issue #2383 and spec FR-010 require it | Keeping 010 leaves every OOM restart a manual step. Recorded in research D4; 010 stays as history, `docs/daemon.md` is updated in M5, and a config switch `auto_resume_on_restart` (default on) keeps the old behaviour available |
-| Daemon, not orchestrator, owns resume, run record and OOM flag (spec Part D said orchestrator; amended) | The daemon owns the processes and its cgroup; the hub cannot start a daemon's session. Precedent: `session_records.rs` (#2309) already persists per-session records on the daemon volume | A hub-driven resume needs a hub that is present at every daemon restart and cannot satisfy US4 scenario 1 for a standalone daemon. The record fields sit in `StoredSession`, the one per-session persistence path, so the orchestrator-owned store of stateless mode is unchanged |
+| Daemon, not orchestrator, owns resume, run record and OOM flag (spec Part D amended) | The daemon owns the processes and its cgroup; the hub cannot start a daemon's session. Precedent: `session_records.rs` (#2309) already persists per-session records on the daemon volume | A hub-driven resume needs a hub that is present at every daemon restart and cannot satisfy US4 scenario 1 for a standalone daemon. The record fields sit in `StoredSession`, the one per-session persistence path, so the orchestrator-owned store of stateless mode is unchanged |
 | Same formula in bash and Rust | The gate runs before any daemon exists; the resume throttle runs inside the daemon | One implementation cannot serve both: the daemon cannot shell out to `supervisor.sh` (not shipped in the image), and the gate cannot link Rust. Shared fixture table instead of shared code |
 | New non-persisted lifecycle `WaitingForMemory` | US4 scenario 4 needs "queued, marked waiting" visible to the client | A flag on `InterruptedResumable` would let two states mean one thing. A new variant makes the invalid combination unrepresentable (Principle V) |
 
@@ -162,4 +162,4 @@ M1 first and alone: it needs no daemon change and protects every later milestone
 gate and `cap` protect this feature's own implementation). M2 follows (its measurements replace the
 1.5 GiB per-unit default, so M2 edits M1's defaults in one place: `supervisor.sh`). M3 before M4 and
 M5 (M4 renders M3's type; M5 reads M3's `oom_kill` detection). M6 last (acceptance run needs the
-rest). Wire changes (M3, M4) regenerate the checked-in client types in the same PR.
+rest). Wire changes (M3, M5) regenerate the checked-in client types in the same PR.

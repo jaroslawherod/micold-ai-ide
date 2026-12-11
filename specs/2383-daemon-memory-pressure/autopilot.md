@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2383
 - **Worktree branch**: fix/2383_daemon-host-6-gib-cgroup-is-oom-killed-when
 - **Started**: 2026-12-11
-- **Phase**: plan
-- **Next step**: tasks unit
+- **Phase**: tasks
+- **Next step**: design PR merge, then milestone M1
 
 ## Pull requests
 
@@ -23,7 +23,13 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | tbd | full | Memory gate, cap, tests, orchestrator-bot skill | - | pending |
+| M1 | T001–T008 | full | Memory gate and unit cap (`supervisor.sh gate`, `cap`, orchestrator-bot skill) | - | pending |
+| M2 | T009–T015 | full | Memory-derived `CARGO_BUILD_JOBS`, measured peaks, sizing table, ops example units | - | pending |
+| M3 | T016–T021 | full | Daemon memory sampler, log deltas, memory wire message | - | pending |
+| M4 | T022–T026 | full | Client memory warning banner above 85% | - | pending |
+| M5a | T027–T034b | full | Auto-resume after daemon restart, OOM flag (daemon side) | - | pending |
+| M5b | T035–T036b | full | Sidebar "lost to OOM" marker and waiting badge | - | pending |
+| M6 | T038–T041 | full | Build sub-cgroup, per-child oom_score_adj, three-unit acceptance run | - | pending |
 
 ## Decisions
 
@@ -60,4 +66,5 @@ None.
 - Resume counter reset (deferred item): persisted `resume_attempts`, reset on RESTART_STABLE_AFTER uptime, clean exit or user action; never on daemon restart; exactly 3 launches (research D7).
 - Daemon, not orchestrator, owns resume, run record fields and OOM flag; spec Part D, FR-010, FR-011 amended (plan Complexity Tracking).
 - Memory state served over the daemon wire protocol, not the orchestrator ops listener (research D8).
+- Tasks unit: US4 split into M5a (daemon) and M5b (client) because 11 tasks and wire, persistence and client changes exceed one PR; M3 and M5b each regenerate client types. M1/M2/M3/M6 touch no user-guide path (docs-not-needed label); M4 and M5b carry guide tasks.
 - Reverses 010 FR-006b behind `auto_resume_on_restart` (default on); existing tests listed in plan.md.

@@ -7,6 +7,6 @@
 - [x] No `[NEEDS CLARIFICATION]` markers
 - [x] Host/ops config separated from repo code (see "Where each part lives")
 - [x] Out-of-scope items listed
-- [x] Orchestrator owns resume and run record; daemon only reports memory (FR-010 to FR-012)
+- [x] Daemon owns resume, run record fields and the OOM flag (spec Part D amended, plan Complexity Tracking); FR-010 to FR-012
 - [x] Resume goes through gate and cap (FR-010, SC-003)
 - [x] FR-014 limited to FR-011 to FR-013; FR-015 mapped to M6 and a test
