@@ -40,3 +40,10 @@ runs as they happened.
 - **Tests**: `e2e/composer.spec.ts` (model-chip under the bar, no menu), `e2e/pseudo.spec.ts` (model-chip label localised), `e2e/stack/structured.spec.ts` "FR-003: the model is switched and the session keeps it" (pick Opus, reload, still Opus), `e2e/phone.spec.ts` "at 360 px the model chip is visible and leaves the prompt field whole", `modelChip.test.tsx` "follows a model changed elsewhere, sending nothing (US3-1, T026)".
 - **Red**: not observed. T017-T020 had already shipped the chip and the row path, so these are characterisation tests written after the code; the US3-1 jest test passed on first run (11 passed).
 - **Green**: jest 11 passed; `npm run typecheck` and eslint clean; Playwright runs in verify (`mise run client-e2e`).
+
+## Effort and Mode chips always visible, "+" menu trimmed (T022-T025, M2)
+
+- **Tests**: `composerLayout.test.tsx` "shows the model, effort and mode chips in that order…" and "lists only attach, slash commands and expand…"; `revealChips` removed from the chip tests; Playwright specs updated (composer, phone, pseudo, stack/structured).
+- **Red** (new tests against `origin/main`'s Composer.tsx, `npx jest tests/transcript/composerLayout.test.tsx`): 5 failed, 5 passed — `Unable to find an element with testID: effort-chip` (chips hidden behind the menu), and `composer-menu-mode` still present in the menu.
+- **Green**: `Composer.tsx` renders Model, Effort, Mode unconditionally and drops the two menu items and `settings` state; `npx jest tests/transcript` 17 suites, 153 passed; tsc and eslint clean. Playwright left to CI (no browser on this host).
+- **Refactor**: none needed.
