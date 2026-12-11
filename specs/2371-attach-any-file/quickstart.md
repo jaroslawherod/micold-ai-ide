@@ -5,7 +5,7 @@
 1. `mise run test-core` (limits, names, store, line encoding, saved queue, wire).
 2. `scripts/build-lock.sh cargo test -p micold-daemon --test structured_input --test structured_input_saved` (delivery, refusal, restart, delete).
 3. `mise run api-types -- --check` (generated schema and types current).
-4. Client: `pnpm --filter client test -- transcript/attachments` (picture tests unedited).
+4. Client: `pnpm --filter @micold/client test -- transcript/attachments` (picture tests unedited).
 5. `mise run test-sandbox` (file readable in the container).
 6. `mise run gate` before pushing.
 

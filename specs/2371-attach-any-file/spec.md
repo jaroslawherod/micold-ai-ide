@@ -14,7 +14,7 @@
 
 - Q: Where is a non-picture attachment stored and who can read it (FR-005)? → A: Per-session folder `<data_local_dir>/attachments/<session uuid>/` in the daemon's data directory; sandbox mounts it already, outside worktrees, removed with the session. _(agent-resolved: specs/041-terminal-scrollback-persistence/contracts/saved-history-file.md#1-location; crates/micold-core/src/sandbox/mod.rs StateMount)_
 - Q: Are archives unpacked (FR-010)? → A: No, the session unpacks them. _(agent-resolved: specs/2371-attach-any-file/spec.md#assumptions, out of scope; issue #2371 expected behaviour)_
-- Q: What are the limits for non-picture files (FR-006)? → A: One frame: about 9 MiB per message, at most 10 files, no new upload path; the refusal names the limit. _(decided by user)_
+- Q: What are the limits for non-picture files (FR-006)? → A: One frame: about 9 MiB per message, at most 10 non-picture files (pictures keep their own cap), no new upload path; the refusal names the limit. _(decided by user)_
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -79,7 +79,7 @@ Users who attach pictures see no change: same chips, same limits, same refusals 
 - Two sessions on the same worktree or project: one session's attachments are not visible to, listed in, or overwritten by the other (Principle II).
 - A file that cannot be read in the browser (permission, removed after picking): refused with the file's name and a reason.
 - Chromium, Firefox and Safari: the attach control accepts any file type and the drop works the same on all three (Principle VI); Safari does not drop its file-type filter.
-- Removing an attachment chip before sending leaves nothing behind for the session.
+- Removing an attachment chip before sending leaves nothing behind for the session. A file already stored (a taken message, or a queue entry edited away) stays in the session folder until the session is deleted.
 - Attachments of a session that is deleted are deleted with it.
 
 ## Requirements *(mandatory)*
@@ -89,9 +89,9 @@ Users who attach pictures see no change: same chips, same limits, same refusals 
 - **FR-001**: The attach control (picker and drop) MUST accept files of any type, not only PNG, JPEG, GIF and WebP pictures.
 - **FR-002**: A file whose bytes are a PNG, JPEG, GIF or WebP picture MUST keep reaching the session as a picture, with today's picture limits and refusals unchanged. A file is a picture by its bytes, never its name.
 - **FR-003**: Every other file MUST reach the session as a file the session can read from disk, byte for byte, at a location the session can access, and the prompt MUST tell the session the file's name and location.
-- **FR-004**: Small text-like files (logs, CSV, JSON, plain text) MAY also be handed over inline as text; whichever form is used, the session MUST be able to read the full content.
+- **FR-004**: (satisfied by the path form only, plan R4) Small text-like files (logs, CSV, JSON, plain text) MAY also be handed over inline as text; whichever form is used, the session MUST be able to read the full content.
 - **FR-005**: The location of a non-picture attachment MUST be private to the session it was sent in: another session MUST NOT be able to see, list or overwrite it through Micold (this is Micold-level isolation, not OS-level: sessions of one daemon run as the same user), and it MUST NOT be inside a place that git would commit by accident. It MUST be readable by the session's agent also when the daemon is sandboxed. The folder is `<data_local_dir>/attachments/<session uuid>/`, owned by that one session, in the daemon's per-user data directory (the same place as the saved terminal history); a sandboxed daemon already mounts that directory at its own path, and it is outside every worktree, so git never sees it. Its files are created owner-only.
-- **FR-006**: The system MUST enforce a per-file size limit and a per-message total limit for non-picture files. Today a prompt, pictures included, travels as base64 in one control frame capped at 16 MiB, which is why pictures are capped at 9 MiB per message in all. The limits are one control frame: about 9 MiB of non-picture files per message in all (counted with any pictures, as today) and at most 10 files, with no new upload path. Pictures keep their current limits.
+- **FR-006**: The system MUST enforce a per-file size limit and a per-message total limit for non-picture files. Today a prompt, pictures included, travels as base64 in one control frame capped at 16 MiB, which is why pictures are capped at 9 MiB per message in all. The limits are one control frame: about 9 MiB of non-picture files per message in all (counted with any pictures, as today) and at most 10 non-picture files (pictures keep their own cap), with no new upload path. Pictures keep their current limits.
 - **FR-007**: A refused file MUST produce a message that names the file and the specific limit passed (file size, file count or message total) in human units, before anything is sent. The composer MUST NOT send a message that omits a refused file without showing the refusal.
 - **FR-008**: A file's name MUST be made safe before it is used on disk (no path separators, no `..`, no control characters, bounded length) while keeping its extension; two files with the same name in one message or one session MUST NOT overwrite each other.
 - **FR-009**: Attachments MUST survive what messages survive today: a queued message keeps its files across a daemon restart, and a file is delivered once.

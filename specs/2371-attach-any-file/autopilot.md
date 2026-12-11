@@ -10,20 +10,22 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2371
 - **Worktree branch**: feat/2371_web-client-composer-allow-attaching-files-other
 - **Started**: 2026-12-11
-- **Phase**: plan
-- **Next step**: tasks unit
+- **Phase**: tasks
+- **Next step**: wait for design PR merge, then milestone M1
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
-| #… | Design | open / merged | … |
+| #PR | Design | open | … |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T018 | full | … | #… | pending / in-progress / in-review / ci / merged |
+| M1 | T001–T015, T008a | full | backend: files judged, stored, delivered to the agent; composer unchanged | #… | pending |
+| M2 | T016–T021, T019a, T019b | full | queued files survive restart; history and ContentEntry carry file name and size | #… | pending |
+| M3 | T022–T030, T023a | full | composer attaches any file, chips, refusals, user guide | #… | pending |
 
 ## Decisions
 
@@ -42,6 +44,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Plan | 1 | plan.md, research.md, data-model.md, contracts/wire.md, quickstart.md | (see commit) | d6594270bacb846601c6b61d5301b33a3d78c8d5:433dba264b7b1cdf889d21fca744d3cba0bc3276 | CHANGES: 4 MAJOR (saved events format, saved queue format, capability gate, take/resend), all fixed |
 | Plan | 2 | fix diff | (see commit) | 6e6beea03219c072c36356c459d6471601af32fc:433dba264b7b1cdf889d21fca744d3cba0bc3276 | CLEAN; 2 MINOR fixed, prose only |
 | Plan | 2 | fix diff | af0a15924b65034931924b66fdf8746a91e61028 | 6e6beea03219c072c36356c459d6471601af32fc:433dba264b7b1cdf889d21fca744d3cba0bc3276 | CLEAN |
+| Tasks | 1 | tasks.md, milestones | (see commit) | c0df461b9e81e1c276382a7c6b9d279445257ed6:47ae7e785c7c3c6b2aecb599942fc55acc9a7c62 | CHANGES: 1 BLOCKER (ContentEntry carries no files), 2 MAJOR (client API has no queue or take; wrong capability paths), 3 MINOR; all fixed, plus speckit-analyze findings (e2e task, api-types in M1, limits merged into M3, queue refusal in M1); fixes checked against the findings, no round 2 |
 
 ## Declined review findings
 
