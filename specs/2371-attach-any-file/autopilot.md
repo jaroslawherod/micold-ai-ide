@@ -41,6 +41,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Spec | 1 | spec.md | 06a51e5c9c57a85b97664fb9334490f308d0bf6d | 13a9d6b844cfec365c643678c30beccd200b338e:11ac7dc2ab6c82e43c357f0e7600fb42b8652d97 | CHANGES fixed |
 | Plan | 1 | plan.md, research.md, data-model.md, contracts/wire.md, quickstart.md | (see commit) | d6594270bacb846601c6b61d5301b33a3d78c8d5:433dba264b7b1cdf889d21fca744d3cba0bc3276 | CHANGES: 4 MAJOR (saved events format, saved queue format, capability gate, take/resend), all fixed |
 | Plan | 2 | fix diff | (see commit) | 6e6beea03219c072c36356c459d6471601af32fc:433dba264b7b1cdf889d21fca744d3cba0bc3276 | CLEAN; 2 MINOR fixed, prose only |
+| Plan | 2 | fix diff | af0a15924b65034931924b66fdf8746a91e61028 | 6e6beea03219c072c36356c459d6471601af32fc:433dba264b7b1cdf889d21fca744d3cba0bc3276 | CLEAN |
 
 ## Declined review findings
 
