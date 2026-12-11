@@ -94,7 +94,7 @@ describe("safe links and images (FR-005, FR-006)", () => {
     expect(link.props.accessibilityRole).toBe("link");
     expect(StyleSheet.flatten(link.props.style as never)?.color).toBe(theme.colors.primary);
     expect("href" in link.props).toBe(false);
-    fireEvent.press(link);
+    await fireEvent.press(link);
     expect(openExternalLink).toHaveBeenCalledTimes(1);
     expect(openExternalLink).toHaveBeenCalledWith("https://e.x");
   });
@@ -117,7 +117,7 @@ describe("safe links and images (FR-005, FR-006)", () => {
     const links = screen.getAllByTestId("md-link");
     expect(links).toHaveLength(1);
     expect(links[0]!.props.accessibilityLabel).toBe("Image source: alt");
-    fireEvent.press(links[0]!);
+    await fireEvent.press(links[0]!);
     expect(openExternalLink).toHaveBeenCalledWith("https://e.x/i.png");
     expect(nodes().filter((n) => n.type === "Image" || n.type === "RCTImageView")).toHaveLength(0);
   });
@@ -126,6 +126,38 @@ describe("safe links and images (FR-005, FR-006)", () => {
     await show("![](https://e.x/i.png)");
     expect(allText()).toContain("Image");
     expect(screen.getAllByTestId("md-link")).toHaveLength(1);
+  });
+
+  // Review A M1: keyboard activation, decoded destinations, badges, alt text from tokens.
+  it("opens a focused link on Enter", async () => {
+    await show("[x](https://e.x)");
+    const preventDefault = jest.fn();
+    await fireEvent(screen.getByTestId("md-link"), "keyDown", { key: "Tab", preventDefault });
+    expect(openExternalLink).not.toHaveBeenCalled();
+    await fireEvent(screen.getByTestId("md-link"), "keyDown", { key: "Enter", preventDefault });
+    expect(openExternalLink).toHaveBeenCalledWith("https://e.x");
+    expect(preventDefault).toHaveBeenCalledTimes(1);
+  });
+
+  it("decodes character references in a destination before the policy checks it", async () => {
+    await show("[r](https://e.x/r?a=1&amp;b=2) [bad](&#106;avascript:alert(1))");
+    expect(screen.getAllByTestId("md-link")).toHaveLength(1);
+    await fireEvent.press(screen.getByTestId("md-link"));
+    expect(openExternalLink).toHaveBeenCalledWith("https://e.x/r?a=1&b=2");
+  });
+
+  it("shows an image inside a link as alt text, with only the outer link", async () => {
+    await show("[![CI](https://b.x/x.svg)](https://ci.x/run)");
+    const links = screen.getAllByTestId("md-link");
+    expect(links).toHaveLength(1);
+    expect(allText()).toBe("CI");
+    await fireEvent.press(links[0]!);
+    expect(openExternalLink).toHaveBeenCalledWith("https://ci.x/run");
+  });
+
+  it("takes an image's alt from its parsed text, not its markup", async () => {
+    await show("![the *new* flow \\[v2\\]](https://e.x/i.png)");
+    expect(screen.getByTestId("md-link").props.accessibilityLabel).toBe("Image source: the new flow [v2]");
   });
 
   it("gives an image with a mailto or javascript source no link", async () => {

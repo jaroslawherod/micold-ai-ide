@@ -7,7 +7,7 @@ import { ScrollView, StyleSheet, View } from "react-native";
 import { Text } from "react-native-paper";
 import { monoFamily } from "../../platform/fonts";
 import { shape, spacing } from "../../theme/tokens.generated";
-import { inlineNodes, type InlineContext } from "./inline";
+import { inlineNodes, plainText, type InlineContext } from "./inline";
 
 /** Nested containers (quotes, lists) rendered before the rest shows as plain source (plan, *Never throw*). */
 export const MAX_DEPTH = 32;
@@ -108,7 +108,7 @@ function List({ list, ctx, depth }: { list: Tokens.List; ctx: InlineContext; dep
           <View key={i} style={{ gap: spacing.xs }}>
             <View testID="md-list-item" style={{ flexDirection: "row", gap: spacing.xs }}>
               {item.task ? (
-                <Text accessibilityRole="checkbox" accessibilityState={{ checked: !!item.checked }} selectable style={{ color: theme.colors.onSurface }}>
+                <Text variant="bodyMedium" accessibilityRole="checkbox" accessibilityState={{ checked: !!item.checked }} {...{ focusable: false }} selectable style={{ color: theme.colors.onSurface }}>
                   {item.checked ? "☑" : "☐"}
                 </Text>
               ) : (
@@ -134,7 +134,7 @@ function Table({ table, ctx }: { table: Tokens.Table; ctx: InlineContext }) {
   const { theme } = ctx;
   const rows = [table.header, ...table.rows];
   const widths = table.header.map((_, c) => {
-    const chars = Math.max(...rows.map((r) => r[c]?.text.length ?? 0));
+    const chars = Math.max(...rows.map((r) => plainText(r[c]?.tokens).length));
     return Math.min(MAX_COLUMN, Math.max(MIN_COLUMN, chars * CHAR_WIDTH + 2 * spacing.sm));
   });
   const border = { borderColor: theme.colors.outlineVariant, borderWidth: StyleSheet.hairlineWidth };
