@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2051
 - **Worktree branch**: feat/2051_agents-m1-control-site-and-customer-edge
 - **Started**: 2026-12-11
-- **Phase**: clarify
-- **Next step**: plan unit (clarify done: 3 markers resolved, 1 round)
+- **Phase**: plan
+- **Next step**: tasks unit (plan reviewed, 3 rounds, CLEAN)
 
 ## Pull requests
 
@@ -54,3 +54,5 @@ None.
 ## Follow-ups not done
 
 None.
+
+- Plan review: round 1 opus CHANGES (3 MAJOR), round 2 sonnet CHANGES (2 MAJOR), round 3 sonnet CLEAN; all fixed. Snapshot a64edf6a:5ce08662.
