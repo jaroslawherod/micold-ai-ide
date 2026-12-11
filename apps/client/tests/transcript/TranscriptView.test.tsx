@@ -1,7 +1,7 @@
 // The transcript view and composer (#2061 T052): history and live entries with rich text, tool calls
 // and results collapsed, status lines; the composer sends on Enter (Alt/Shift+Enter add a line) and not while disconnected.
 import React from "react";
-import { act, fireEvent, screen } from "@testing-library/react-native";
+import { act, fireEvent, screen, within } from "@testing-library/react-native";
 import { ApiError, daemonId, projectId, sessionId, type ContentEntry, type PermissionChoice, type PermissionPrompt, type TranscriptEvent } from "@micold/protocol";
 import { createMockApi } from "@micold/protocol/mock";
 import { TranscriptView } from "../../src/features/transcript/TranscriptView";
@@ -128,6 +128,16 @@ describe("TranscriptView", () => {
     await send({ type: "opened", entries: [e(1, "text", "1. Build\n   1. fetch\n   2. compile\n   - note\n2. Test")] });
     const items = screen.getAllByTestId("md-list-item");
     ["1. Build", "1. fetch", "2. compile", "• note", "2. Test"].forEach((text, i) => expect(items[i]).toHaveTextContent(text));
+  });
+
+  // 2377 T012 (FR-014): the user's own message renders as markdown, inside the user bubble.
+  it("renders the user's own message as markdown", async () => {
+    const { mock, send } = scripted();
+    await show(mock);
+    await send({ type: "opened", entries: [e(1, "text", "| a | b |\n|---|---|\n| 1 | 2 |\n\n```sh\nls\n```", "user")] });
+    const bubble = screen.getByLabelText("You");
+    expect(within(bubble).getByTestId("md-table")).toBeTruthy();
+    expect(within(bubble).getByTestId("md-code-block")).toHaveTextContent("ls");
   });
 
   it("opens again after a refusal once the connection is back", async () => {
@@ -368,6 +378,16 @@ describe("TranscriptView", () => {
       { prompt: 1, choice: { kind: "approve_plan", accept_edits: true } },
       { prompt: 2, choice: { kind: "answer", answers: [{ labels: ["sqlite"] }] } },
     ]);
+  });
+
+  // 2377 T013 (FR-010, US1 scenario 5): the plan on the permission card renders tables and code.
+  it("renders a plan's table and code block", async () => {
+    const { mock, send } = scripted();
+    await show(mock);
+    const plan: PermissionPrompt = { id: 1, tool_name: "ExitPlanMode", input_preview: "{}", ask: { kind: "plan_approval", plan: "| step | file |\n|---|---|\n| 1 | a.ts |\n\n```ts\nfix();\n```" } };
+    await send({ type: "opened", entries: [], prompts: [plan] });
+    expect(screen.getByTestId("md-table")).toBeTruthy();
+    expect(screen.getByTestId("md-code-block")).toHaveTextContent("fix();");
   });
 
   it("says so when an answer is refused", async () => {
