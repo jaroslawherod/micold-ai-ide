@@ -136,7 +136,7 @@ Phase 3 (contract *Compatibility*). Blocks every user story.
   non-empty) and then `transcript_commands` with the open's `raw` (when `observe` returns a list),
   each through the existing `send_timeout` path, so a full socket still ends in `transcript_reset`.
   T006, T007 and T008 pass.
-- [ ] T016 [P] Compatibility test in `packages/protocol/tests/real/transcript.test.ts`: the current
+- [X] T016 [P] Compatibility test in `packages/protocol/tests/real/transcript.test.ts`: the current
   `RealOrchestratorApi` given a `transcript_opened` with `commands` and an unsolicited
   `transcript_commands` emits the same events as without them and throws nothing (contract
   *Compatibility*, new orchestrator ↔ old client).
