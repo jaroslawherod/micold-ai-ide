@@ -389,7 +389,6 @@ rust_case "pnpm lockfile only"           false pnpm-lock.yaml
 rust_case "documentation only"           false docs/page.md
 rust_case "spec only"                    false specs/001-x/spec.md
 rust_case "README.md only"               false README.md
-rust_case "skill doc only"               false .claude/skills/x/SKILL.md
 rust_case "unknown top-level file"       false unknown.txt
 rust_case "Cargo.lock only"              true  Cargo.lock
 rust_case "workspace Cargo.toml"         true  Cargo.toml
@@ -411,6 +410,12 @@ rust_case "packaging image"              true  packaging/basic/Containerfile
 rust_case "protocol package"             true  packages/protocol/src/index.ts
 rust_case "CHANGELOG.md (compiled in)"   true  CHANGELOG.md
 rust_case "doc read by a test"           true  docs/user-guide/reviewing-changes.md
+rust_case "user guide page a suite reads" true  docs/user-guide/web-client.md
+rust_case "skill a suite reads"          true  .claude/skills/x/SKILL.md
+rust_case "site stage"                   true  site/stage.sh
+rust_case "autopilot eval"               true  evals/autopilot/x.json
+rust_case "the attributes file itself"   true  .gitattributes
+rust_case "generated client tokens"      true  apps/client/src/theme/tokens.generated.ts
 
 d="$(new_repo)"
 mkdir -p "$d/apps/client/src"
