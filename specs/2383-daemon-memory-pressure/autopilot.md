@@ -10,22 +10,22 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2383
 - **Worktree branch**: fix/2383_daemon-host-6-gib-cgroup-is-oom-killed-when
 - **Started**: 2026-12-11
-- **Phase**: milestone M1
-- **Next step**: M1 PR merge, then M2
+- **Phase**: milestone M2
+- **Next step**: M2 reviews, gate, PR
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
 | #2384 | Design | merged | ac184affd2a3eea7c7b6f15c932a9b2697ebb0e9 |
-| #2385 | M1 | open | - |
+| #2385 | M1 | merged | c8ad76d39ba266e7292073d94c32eda0c7732350 |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T008 | full | Memory gate and unit cap (`supervisor.sh gate`, `cap`, orchestrator-bot skill) | #2385 | in review |
-| M2 | T009–T015 | full | Memory-derived `CARGO_BUILD_JOBS`, measured peaks, sizing table, ops example units | - | pending |
+| M1 | T001–T008 | full | Memory gate and unit cap (`supervisor.sh gate`, `cap`, orchestrator-bot skill) | #2385 | merged |
+| M2 | T009–T015 | full | Memory-derived `CARGO_BUILD_JOBS`, measured peaks, sizing table, ops example units | - | in progress |
 | M3 | T016–T021 | full | Daemon memory sampler, log deltas, memory wire message | - | pending |
 | M4 | T022–T026 | full | Client memory warning banner above 85% | - | pending |
 | M5a | T027–T034b | full | Auto-resume after daemon restart, OOM flag (daemon side) | - | pending |
@@ -33,6 +33,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M6 | T038–T041 | full | Build sub-cgroup, per-child oom_score_adj, three-unit acceptance run | - | pending |
 
 ## Decisions
+
+- M2 T012/T014: `mise run gate` could not be measured to completion on the 6 GiB host: a sampler guard aborts at 5.2 GiB anon+kernel to protect the daemon, and it tripped twice (jobs 4 at 154 s, jobs 3 at 40 s, tree RSS 5200 and 5098 MiB). The gate row in `shared-build.md` is a lower bound. Fewer jobs did not lower the peak (a single rustc reaches 2.6 to 3.2 GiB), so the 1024 MiB per-job and 1536 MiB per-unit figures and the fixture table are unchanged (the spec's 4 jobs on 6 GiB stands). T012 stays unticked and is escalated (its own text requires it): accept a lower bound for the gate row, or measure on a larger host.
+- M2 `build-lock.sh` reads the core count from `AUTOPILOT_SUP_CORES` when set (same override as the supervisor), the reserve and per-job figures from `MICOLD_BUILD_RESERVE_MIB` and `MICOLD_BUILD_PER_JOB_MIB`.
 
 | # | Phase | Question | Answer | By | Evidence |
 |---|---|---|---|---|---|
@@ -62,11 +65,13 @@ None.
 
 ## Open escalation
 
-None.
+M2 is committed locally, not pushed. Two decisions:
+1. T012 (tasks.md, unticked): the real `mise run gate` peak cannot be measured on this 6 GiB host without risking the daemon (sampler guard tripped at 5.2 GiB twice). Recommended: accept the recorded lower bound (5200 MiB) for the gate row and amend T012/SC-005 to say so, with the follow-up to measure on a larger host. Alternative: measure on a bigger host.
+2. Push: the push hook requires a green `mise run gate`, which cannot run safely here (same memory reason). I did not forge the gate record. Recommended: run the full gate where memory allows, or let CI validate this scripts/docs-only diff (scoped gate: build-lock, shared-build-doc, supervisor suites green; check-criteria-observables red on main too, script untouched).
 
 ## Follow-ups not done
 
-None.
+- Measure the real `mise run gate` peak RSS on a host with 12 GiB or more and replace the lower bound in `docs/development/shared-build.md` (SC-005 asks for a measured number; M2 has a lower bound only).
 
 ## Plan decisions (unit plan)
 

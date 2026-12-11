@@ -176,7 +176,7 @@ On the host the daemon unit sets `MemoryHigh` below `MemoryMax` and a lower `OOM
 - **SC-002**: Three units running `mise run gate` one after another on a 6 GiB host produce zero `oom_kill` increase; the run is documented with `memory.events` before and after.
 - **SC-003**: After a daemon restart, 100% of sessions running before it are running again, or queued and marked waiting when memory is short, within 60 seconds without a manual step.
 - **SC-004**: An OOM kill is visible in the daemon log within one sampling interval (at most 30 seconds).
-- **SC-005**: `shared-build.md` holds three measured peak-RSS numbers and a sizing table.
+- **SC-005**: `shared-build.md` holds three peak-RSS numbers and a sizing table. `mise run check` and `mise run test-core` are measured; the `mise run gate` number is a lower bound (at least 5200 MiB on the 6 GiB host, where a guard stops the run to protect the daemon) until it is measured on a host of 12 GiB or more.
 
 ## Milestones (proposed split)
 

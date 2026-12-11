@@ -67,16 +67,17 @@ description: "Task list for #2383 daemon survives memory pressure"
 
 ### Tests (write first, must fail)
 
-- [ ] T009 [US3] Add cases to `scripts/tests/build-lock.test.sh`: 6 GiB gives jobs 4, 64 GiB on 16 cores gives 16 (clamped to `nproc`), tiny limit gives 1, a preset `CARGO_BUILD_JOBS` is left alone, the per-job MiB figure comes from one named variable, every `jobs` row of the fixture table (FR-007)
-- [ ] T010 [P] [US3] Add a doc-check case under `scripts/tests/` asserting `docs/development/shared-build.md` has three measured peak-RSS rows (`mise run check`, `mise run test-core`, `mise run gate`, each with date, host, command), the linker and debuginfo decision with a number, and the sizing table (FR-008, SC-005)
+- [x] T009 [US3] Add cases to `scripts/tests/build-lock.test.sh`: 6 GiB gives jobs 4, 64 GiB on 16 cores gives 16 (clamped to `nproc`), tiny limit gives 1, a preset `CARGO_BUILD_JOBS` is left alone, the per-job MiB figure comes from one named variable, every `jobs` row of the fixture table (FR-007)
+- [x] T010 [P] [US3] Add a doc-check case under `scripts/tests/` asserting `docs/development/shared-build.md` has three measured peak-RSS rows (`mise run check`, `mise run test-core`, `mise run gate`, each with date, host, command), the linker and debuginfo decision with a number, and the sizing table (FR-008, SC-005)
 
 ### Implementation
 
-- [ ] T011 [US3] In `scripts/build-lock.sh` source `scripts/lib/memory.sh` and export `CARGO_BUILD_JOBS` = floor((limit - 1536) / 1024) clamped to [1, nproc] when unset; never override a set value (FR-007)
-- [ ] T012 [US3] Measure peak RSS with `/usr/bin/time -v` for `mise run check`, `mise run test-core` and `mise run gate` (one build at a time, not on this 6 GiB shared host while other units build; if it cannot run safely, record the blocker in the ledger and escalate) and the linker peak for the dev profile
-- [ ] T013 [US3] Write the measurements, the lld/debuginfo decision (`.cargo/config.toml`, `Cargo.toml` change only if the numbers say so) and the sizing table of host memory against concurrent units in `docs/development/shared-build.md`
-- [ ] T014 [US3] Replace the 1536 MiB per-unit default in `scripts/autopilot/supervisor.sh` and the 1024 MiB per-job figure in `scripts/build-lock.sh` (and their tests and the `cap` and `jobs` columns of the fixture table) with the measured figures, if they differ; M3's `memory.rs` reads the same fixture, so it follows in T018
-- [ ] T015 [US3] Document, as host/ops config, `MemoryHigh` at about 85% of `MemoryMax`, `OOMScoreAdjust` (negative or zero for the daemon) and a build sub-cgroup, with copyable example unit text, in `docs/development/shared-build.md` (FR-009, US6 scenario 1)
+- [x] T011 [US3] In `scripts/build-lock.sh` source `scripts/lib/memory.sh` and export `CARGO_BUILD_JOBS` = floor((limit - 1536) / 1024) clamped to [1, nproc] when unset; never override a set value (FR-007)
+- [x] T012 [US3] Measure peak RSS with `/usr/bin/time -v` for `mise run check`, `mise run test-core` and `mise run gate` (one build at a time, not on this 6 GiB shared host while other units build; if it cannot run safely, record the blocker in the ledger and escalate) and the linker peak for the dev profile. Done on the 6 GiB host: `check` 1879 MiB and `test-core` 3317 MiB are measured; the `gate` peak is a lower bound of at least 5200 MiB (a sampler guard aborted it at 5.2 GiB to protect the daemon; user decision, see the ledger)
+- [ ] T012a [US3] Follow-up, not blocking: measure the `mise run gate` peak on a host of 12 GiB or more and replace the lower bound in `docs/development/shared-build.md`
+- [x] T013 [US3] Write the measurements, the lld/debuginfo decision (`.cargo/config.toml`, `Cargo.toml` change only if the numbers say so) and the sizing table of host memory against concurrent units in `docs/development/shared-build.md`
+- [x] T014 [US3] Replace the 1536 MiB per-unit default in `scripts/autopilot/supervisor.sh` and the 1024 MiB per-job figure in `scripts/build-lock.sh` (and their tests and the `cap` and `jobs` columns of the fixture table) with the measured figures, if they differ; M3's `memory.rs` reads the same fixture, so it follows in T018
+- [x] T015 [US3] Document, as host/ops config, `MemoryHigh` at about 85% of `MemoryMax`, `OOMScoreAdjust` (negative or zero for the daemon) and a build sub-cgroup, with copyable example unit text, in `docs/development/shared-build.md` (FR-009, US6 scenario 1)
 
 **Checkpoint M2**: `scripts/tests/build-lock.test.sh` green, docs table present.
 

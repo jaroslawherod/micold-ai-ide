@@ -73,6 +73,61 @@ else
 fi
 rm -rf "$d"
 
+# --- memory-derived CARGO_BUILD_JOBS (feature 2383, FR-007) ---------------------------------------
+
+FIX="$ROOT/crates/micold-core/tests/fixtures/memory-budget.json"
+
+# jobs_for <cgroup dir> <cores> [extra env...]: what a build under the wrapper sees; `unset` when none.
+jobs_for() {
+  local cg="$1" cores="$2"
+  shift 2
+  (cd "$ROOT" && env -u CARGO_BUILD_JOBS AUTOPILOT_SUP_CGROUP_DIR="$cg" AUTOPILOT_SUP_CORES="$cores" "$@" \
+    "$SCRIPT" --no-lock bash -c 'echo "${CARGO_BUILD_JOBS-unset}"' 2>/dev/null)
+}
+# fake_cgroup <dir> <limit bytes>: a cgroup that holds `limit` and uses 1 GiB.
+fake_cgroup() {
+  mkdir -p "$1"
+  printf '%s\n' "$2" >"$1/memory.max"
+  printf '1073741824\n' >"$1/memory.current"
+  printf 'anon 1000\nfile 0\nactive_file 0\ninactive_file 0\n' >"$1/memory.stat"
+}
+want_jobs() { # <name> <want> <got>
+  cases=$((cases + 1))
+  if [ "$3" = "$2" ]; then pass "$1"; else fail "$1" "want CARGO_BUILD_JOBS=$2, got $3"; fi
+}
+
+tmp="$(mktemp -d)"
+fake_cgroup "$tmp/6g" 6442450944
+want_jobs "6 GiB on 8 cores exports jobs 4" 4 "$(jobs_for "$tmp/6g" 8)"
+fake_cgroup "$tmp/64g" 68719476736
+want_jobs "64 GiB on 16 cores is clamped to nproc (16)" 16 "$(jobs_for "$tmp/64g" 16)"
+want_jobs "64 GiB on 4 cores is clamped to nproc (4)" 4 "$(jobs_for "$tmp/64g" 4)"
+fake_cgroup "$tmp/tiny" 1073741824
+want_jobs "a limit under the reserve gives jobs 1" 1 "$(jobs_for "$tmp/tiny" 8)"
+want_jobs "a preset CARGO_BUILD_JOBS is left alone" 7 \
+  "$(cd "$ROOT" && AUTOPILOT_SUP_CGROUP_DIR="$tmp/6g" CARGO_BUILD_JOBS=7 "$SCRIPT" --no-lock bash -c 'echo "${CARGO_BUILD_JOBS-unset}"' 2>/dev/null)"
+want_jobs "the per-job figure comes from MICOLD_BUILD_PER_JOB_MIB" 2 "$(jobs_for "$tmp/6g" 8 MICOLD_BUILD_PER_JOB_MIB=2048)"
+want_jobs "the reserve comes from MICOLD_BUILD_RESERVE_MIB" 5 "$(jobs_for "$tmp/6g" 8 MICOLD_BUILD_RESERVE_MIB=1024)"
+mkdir -p "$tmp/bad"
+printf 'lots\n' >"$tmp/bad/memory.max"
+want_jobs "an unreadable limit leaves jobs to cargo's config" unset "$(jobs_for "$tmp/bad" 8)"
+
+# Every row of the shared fixture table: `jobs` for the readable rows, none for the malformed ones.
+nrows="$(jq '.rows | length' "$FIX")"
+for i in $(seq 0 $((nrows - 1))); do
+  name="$(jq -r ".rows[$i].name" "$FIX")"
+  fc="$tmp/fx.$i"
+  mkdir -p "$fc"
+  jq -r ".rows[$i].files | to_entries[] | select(.value != null) | .key" "$FIX" | while IFS= read -r k; do
+    jq -j ".rows[$i].files[\"$k\"]" "$FIX" >"$fc/$k"
+  done
+  extra=()
+  if [ -f "$fc/meminfo" ]; then extra=(AUTOPILOT_SUP_MEMINFO="$fc/meminfo"); fi
+  want="$(jq -r ".rows[$i].expect.jobs // \"unset\"" "$FIX")"
+  want_jobs "fixture $name: jobs $want" "$want" "$(jobs_for "$fc" "$(jq -r ".rows[$i].nproc" "$FIX")" ${extra[@]+"${extra[@]}"})"
+done
+rm -rf "$tmp"
+
 # -----------------------------------------------------------------------------------------------
 
 printf '\n%d case(s), %d failure(s)\n' "$cases" "$failures"
