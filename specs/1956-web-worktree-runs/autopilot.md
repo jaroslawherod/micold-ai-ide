@@ -10,22 +10,22 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1956
 - **Worktree branch**: feat/1956_triage-web-pr-jira-usage
 - **Started**: 2026-12-08
-- **Phase**: milestone M1 PR open, red-CI fix 1 pushed (e2e runs.spec.ts sign-in race)
-- **Next step**: orchestrator waits on CI for the M1 PR and merges it
+- **Phase**: milestone M2 implementing (T016–T025)
+- **Next step**: implement M2, gate, reviews A and B, open the M2 PR
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
 | #2291 | Design | MERGED | 7e4a7ad8dd0cd67dd76cfa0c33c4e36357f5da56 |
-| #2359 | M1 | OPEN | |
+| #2359 | M1 | MERGED | 4de91592abddc0e2750d3cb030e5bdca33bdb5fc |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
 | M1 | T001–T015 | full | Runs screen at `?runs=` (two groups, details, open) | #2359 | CLEAN (3 MINOR, fixed prose only; US3 before US2 because the count is the only entry point) |
-| M2 | T016–T025 | full | Parallel-count badge on card and row opens the screen | #… | pending |
+| M2 | T016–T025 | full | Parallel-count badge on card and row opens the screen | #… | in progress |
 | M3 | T026–T031 | light | End a run from the screen | #… | pending |
 
 ## Decisions
