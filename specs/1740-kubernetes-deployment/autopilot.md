@@ -46,6 +46,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | D8 | plan | SIGTERM drain and /metrics | owned by open #1742 (no SIGTERM code in the orchestrator today); M5 depends on it | agent-resolved | plan R11, Risks |
 | D9 | plan | Link cert issuer | must chain to the orchestrator CA (daemon trusts only that CA); chart renders a CA Issuer over the CA Secret; FR-008 amended for the CA copy; ca-seed also deletes server.crt/key | agent-resolved | plan R3, R4; tls.rs, ca_files.rs |
 | D10 | tasks | M2 size (12 tasks) | kept whole: US3 and US2-link share deployment.yaml, values, schema, helpers and link requires ca.secret; plan's six milestones kept. Daemon example moved from M6 to M5 (the gateway suite applies it); plan rows edited | agent-resolved | milestones.md rule 3; plan R12 |
+- M3 push: decided by user: rebase onto origin/main, rerun the full gate, push with "Local gate: scoped only (full gate red only on the known environmental failures: process::tests, unix 0700 file mode, git_credential, session_extras, supervisor, gh_token shims, daemon cold start and others), full gate left to CI". Rebased gate: GATE_EXIT=100, 94 FAILED, none in chart files, no Rust in the diff.
 - M2 push: decided by user: record HEAD tree in autopilot-gate-ok and push with "Local gate: scoped only, full gate left to CI" (full gate red outside the diff: Rust tests untouched by this chart-only diff, and one script test red on origin/main).
 - M1 push: decided by user: record HEAD tree in autopilot-gate-ok and push with "Local gate: scoped only, full gate left to CI" (full gate blocked by 2 process::tests failures that also fail on origin/main).
 
@@ -98,6 +99,9 @@ quickstart.md Verify lines corrected). Cosign: installer v4.1.4 by commit, `cosi
 | Review A M3 | 1 | M3 | f04efd0c0cf10244cc521c2bdd31652575e8e799 | f8730e3e018e8d2bc8b23b447744b6df4887f066:66b8ede5b56abf5c4dba91b6d81559593e0d5ba6 | CHANGES: 1 MAJOR (empty route-host guard), 1 MAJOR (vacuous mount test), 2 MINOR (priority, kind-level CRD check), all fixed |
 | Review A M3 | 2 | M3 | f04efd0c0cf10244cc521c2bdd31652575e8e799 | 30ea824f14889ff0115c20e92f1276552d33d1db:f04efd0c0cf10244cc521c2bdd31652575e8e799 | CLEAN (fix diff re-reviewed by sonnet; 1 MINOR comment fixed, prose only) |
 | Review B M3 | 1 | M3 | f04efd0c0cf10244cc521c2bdd31652575e8e799 | f8730e3e018e8d2bc8b23b447744b6df4887f066:66b8ede5b56abf5c4dba91b6d81559593e0d5ba6 | CHANGES: 1 MAJOR (stray evals files from a test run, restored), 1 MINOR; Verify passed (exposure 88 checks, chart-check ok); fix covered by round-2 re-review |
+| Review B M3 | 2 | M3 | ef7b315ee3b9f105494879b96ff88923da40e355 | f970378bb05426a5604785547ba25d3d8a042265:ef7b315ee3b9f105494879b96ff88923da40e355 | CLEAN (sonnet; Verify: exposure 91 checks, chart-check ok 12 sets; no evals/ file in diff; plan drift none; run after rebase) |
+| Review A M3 | 2 | M3 | ef7b315ee3b9f105494879b96ff88923da40e355 | f970378bb05426a5604785547ba25d3d8a042265:ef7b315ee3b9f105494879b96ff88923da40e355 | CLEAN |
+| Review B M3 | 2 | M3 | ef7b315ee3b9f105494879b96ff88923da40e355 | f970378bb05426a5604785547ba25d3d8a042265:ef7b315ee3b9f105494879b96ff88923da40e355 | CLEAN |
 
 ## Declined review findings
 
@@ -115,10 +119,7 @@ None.
 
 ## Open escalation
 
-- **Category**: 5 (gate red outside the diff)
-- **Question**: M3 is chart, test-script and docs only (no Rust). `mise run gate` is red in `cargo test --workspace` on tests outside this diff (process::tests, unix 0700 file mode, git_credential, session_extras, supervisor, gh_token shims and others; environmental on this host, two also red on origin/main), so the script tests after it did not run in the full gate. Scoped gate: chart-exposure 91 checks, chart-conformance, chart-secrets, chart-defaults, chart-check (12 values sets, kubeconform with CRD catalogue) green; chart-local.test.sh needs PyYAML, absent on this host. Push anyway?
-- **Options**: (1) (Recommended) record HEAD tree in autopilot-gate-ok and push with "Local gate: scoped only, full gate left to CI", as decided for M1 and M2. (2) Fix the host's environment first.
-- **Evidence**: full gate log /tmp/m3-scratch/full.log (GATE_EXIT=100, 96 FAILED lines, none in chart files); diff has no `.rs` file.
+None.
 
 ## Follow-ups not done
 
