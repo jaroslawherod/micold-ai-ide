@@ -6,7 +6,6 @@ import { join } from "node:path";
 import { type Page } from "@playwright/test";
 import { expect, test, chooseLocalSignIn } from "./fixtures";
 import { STACK_WEB_PORT, startStack, type Stack } from "./stackProcess";
-import { pickFromComposerMenu } from "../helpers";
 
 let stack: Stack;
 
@@ -99,7 +98,6 @@ test("FR-030: the effort is switched and the session keeps it", async ({ page })
   await signIn(page);
   await startStructured(page);
   // The effort chip beside Send opens the levels (2174 FR-028).
-  await pickFromComposerMenu(page, "effort");
   const chip = page.getByTestId("effort-chip");
   await chip.click();
   await page.getByRole("menuitem", { name: "High", exact: true }).click();
@@ -155,7 +153,6 @@ test("#2206 US1: a new structured session runs in Auto, keeps it after the CLI's
   await signIn(page);
   await startStructured(page);
   // The dialog sends Auto untouched; the chip shows the mode the daemon stored for the launch.
-  await pickFromComposerMenu(page, "mode");
   const chip = page.getByTestId("mode-chip");
   await expect(chip).toHaveText("Mode: Auto", { timeout: 30_000 });
   // The CLI's `init` reports the launched mode: a build that launched without `--permission-mode auto`

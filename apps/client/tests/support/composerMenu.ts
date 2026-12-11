@@ -6,12 +6,6 @@ export async function pickFromComposerMenu(item: string) {
   await act(async () => fireEvent.press(screen.getByTestId(item)));
 }
 
-/** Shows the mode and effort chips below the bar. */
-export async function revealChips() {
-  await pickFromComposerMenu("composer-menu-mode");
-  await pickFromComposerMenu("composer-menu-effort");
-}
-
 export async function focusPrompt() {
   await act(async () => fireEvent(screen.getByTestId("composer-input"), "focus"));
 }

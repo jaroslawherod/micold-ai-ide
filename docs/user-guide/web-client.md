@@ -207,12 +207,12 @@ already had keep the kind they were created with.
   the CLI exited). **Show the run** opens its entries; **Hide the run** folds them. A permission
   card from inside a subagent shows under the group line even while it is folded.
 - **The composer**: one bar under the transcript. The round **More actions** (+) button opens a menu
-  of **Attach**, **Slash commands**, **Permission mode**, **Effort** and **Expand editor**; **Permission
-  mode** and **Effort** show their chip below the bar. The **Model** chip always shows below the bar,
-  without the menu. The prompt field is a rounded pill with
+  of **Attach**, **Slash commands** and **Expand editor**. Under the bar, three chips always show the
+  session's **Model**, **Effort** and **Mode**, in that order, wrapping onto a further line on a
+  narrow screen; none needs the menu. The prompt field is a rounded pill with
   attach, slash-command and expand icons at its end, and the round **Send** arrow sits beside it. The
   line naming the send keys shows while the field has the focus.
-- **Effort**: the **Effort** chip (from the + menu) names how hard the agent reasons and opens the
+- **Effort**: the **Effort** chip names how hard the agent reasons and opens the
   choices: **Default** (the agent's own), **Low**, **Medium**, **High**, **Extra high** or **Max**.
   **Escape** closes the choices without changing anything. The choice is kept with the session and
   every window shows it.
@@ -233,7 +233,7 @@ already had keep the kind they were created with.
     mode** dropdown shows **Auto** with its one-line description; open it to see the five modes and pick
     another to start the session in it (**Bypass** asks first). The list is not shown for a terminal session, which has no
     permission mode.
-  - **Changing it later**: the **Mode** chip (from the + menu) names the
+  - **Changing it later**: the **Mode** chip names the
     session's mode; choose another from its list at any time. The change takes effect for the next
     request without a restart and without losing the conversation, and every window shows it. If the
     change is refused, the chip says the mode was not changed and why.

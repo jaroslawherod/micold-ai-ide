@@ -200,19 +200,21 @@ test("the composer fits the phone width in English and Polish", async ({ page })
   await fits();
 });
 
-// #2344 (Principle VI): at 360 px the Model chip shows under the bar and does not clip the prompt field.
-test("at 360 px the model chip is visible and leaves the prompt field whole", async ({ page }) => {
+// #2344 (Principle VI, SC-002): at 360 px the Model, Effort and Mode chips show under the bar, wrap, and do not clip the prompt field.
+test("at 360 px the model, effort and mode chips are visible and leave the prompt field whole", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 });
   await page.getByTestId("nav-toggle").click();
   await page.getByTestId("modal-drawer").getByTestId("session-row").first().click();
-  const chip = page.getByTestId("model-chip");
-  await expect(chip).toBeVisible();
-  const chipBox = (await chip.boundingBox())!;
   const input = (await page.getByTestId("composer-input").boundingBox())!;
-  expect(chipBox.x).toBeGreaterThanOrEqual(0);
-  expect(chipBox.x + chipBox.width).toBeLessThanOrEqual(360);
-  // The chip sits below the field, not over it.
-  expect(chipBox.y).toBeGreaterThanOrEqual(input.y + input.height);
+  for (const id of ["model-chip", "effort-chip", "mode-chip"]) {
+    const chip = page.getByTestId(id);
+    await expect(chip).toBeVisible();
+    const box = (await chip.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(360);
+    // The chip sits below the field, not over it.
+    expect(box.y).toBeGreaterThanOrEqual(input.y + input.height);
+  }
   expect(input.x + input.width).toBeLessThanOrEqual(360);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
 });

@@ -60,8 +60,8 @@ export async function startNewSession(page: Page): Promise<void> {
   await dialog.getByTestId("new-session-start").click();
 }
 
-/** Picks an item of the composer's "+" menu (#2296): `mode` and `effort` show their chip below the bar. */
-export async function pickFromComposerMenu(page: Page, item: "attach" | "commands" | "mode" | "effort" | "expand"): Promise<void> {
+/** Picks an item of the composer's "+" menu (#2296); mode and effort are chips under the bar since #2344. */
+export async function pickFromComposerMenu(page: Page, item: "attach" | "commands" | "expand"): Promise<void> {
   await page.getByTestId("composer-menu").click();
   await page.getByTestId(`composer-menu-${item}`).click();
 }
