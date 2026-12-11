@@ -12,6 +12,7 @@ naming. Each is part of the task named beside it.
 - `packages/protocol/src/api.ts`, `src/real/RealOrchestratorApi.ts`, `src/mock/index.ts`: T009, named by name only.
 - `packages/protocol/schema/client-api.schema.json`, `packages/protocol/src/generated/client-api.ts`: T009, the output of `mise run api-types`.
 - `packages/protocol/tests/api.test.ts`, `tests/mockContract.test.ts`, `tests/real/users.test.ts`: T008, protocol jest.
+- `apps/client/e2e/settings-layout.spec.ts`: T011, a CI fix. The owner mock gains a seventh index entry (Users, FR-011), so the Tab-order e2e waits for it and expects it.
 
 No `tdd/` directory: this feature's tasks were driven test-first by the tasks' order (tests T001, T003, T006, T008, T010 before their code); no cycle-log is kept.
 
