@@ -45,8 +45,8 @@ test.afterAll(() => {
 
 /** A fresh sign-in link for the running orchestrator's store. */
 function mintLink(): string {
-  const url = execFileSync(need("MICOLD_LOCAL_DAEMON_BIN"), ["orchestrator", "auth", "local-link", "--data-dir", join(dir, "data")], { encoding: "utf8" }).trim();
-  return new URL(url).searchParams.get("link") ?? url;
+  // The command prints the bare link token on one line.
+  return execFileSync(need("MICOLD_LOCAL_DAEMON_BIN"), ["orchestrator", "auth", "local-link", "--data-dir", join(dir, "data")], { encoding: "utf8" }).trim();
 }
 
 test("a fresh link opens the home view with no link in the address bar, and a reload keeps the session", async ({ page }) => {
