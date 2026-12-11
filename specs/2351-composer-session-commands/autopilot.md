@@ -12,20 +12,20 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2351
 - **Worktree branch**: fix/2351_web-client-typing-in-the-composer-lists-a-fixed
 - **Started**: 2026-12-11
-- **Phase**: tasks
-- **Next step**: orchestrator merges design PR #2366 (verdicts scoped to 2366 recorded), then milestone M1 (T001–T016)
+- **Phase**: milestone M1
+- **Next step**: M1: T016 (protocol compat test), then verify.md (scoped gate + review A high, review B, full gate), PR
 
 ## Pull requests
 
 | PR | Kind | Status |
 |---|---|---|
-| #2366 | design | open |
+| #2366 | design | merged 1d17c659ae697f9b50eb3ff1059fcad1a23dd72f |
 
 ## Milestones
 
 | Milestone | Tasks | Tier | Status | PR |
 |---|---|---|---|---|
-| M1 — session command list on the transcript wire | T001–T016 | full | pending | — |
+| M1 — session command list on the transcript wire | T001–T016 | full | in progress | — |
 | M2 — web `/` menu lists the session's commands (MVP) | T017–T036 | full | pending | — |
 | M3 — the menu follows the session's latest list | T037–T048 | full | pending | — |
 
@@ -38,6 +38,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 - Analyze (2026-12-11): fixed C1 (M3 stack e2e for reopen; real path per milestone stated in tasks and plan Constitution I), C2 (stand-in CLI note in plan), C3 (US2 unit cases folded into T019, T036 a regression guard, no-op task dropped), C4 (orchestrator tests split T006–T008, long-list scenario T023), I1 (spec Assumptions: "daemon" = server side), I3, U1 (2000 ms), U2, U3, U4. E2 not needed: no path is declared `micold-user-facing`. Tasks renumbered T001–T050.
 | # | Phase | Question | Answer | By | Evidence |
 |---|---|---|---|---|---|
+
+- M1 (2026-12-11): the `tdd.run` pre-hook stops without `tdd/test-list.md` (not planned, see Tasks decision); tasks.md orders each failing test before its code, and that order was followed with red observed per step (T001 type mismatch on `terminal_only`; T002-T004 `todo!` stubs; T005 commands dropped on round trip and `SessionCommand` missing from the schema; T006-T008 `a list` / no list on open). T008 pushes `CommandsReported` straight into each event stream (two sessions share one cwd, so one stand-in script); T007 relaunches the stand-in with `initialize`.
+- M1: `process::tests` (2 tests, `crates/micold-core/src/process.rs`, untouched) fail on this host ("descendant outlived the tree kill"): environmental, so the local full gate may go red there; CI is the judge.
 
 ## Review rounds
 
@@ -60,7 +63,15 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-None.
+Milestone M1 unit handed over at the 150k context cap. Done and committed: T001–T015 (core
+`TerminalMark`; `client_api::commands` with `SessionCommand`, `TerminalReason`, `CommandTracker`; the
+wire fields and `transcript_commands`; regenerated schema and TS; the orchestrator open and relay).
+Green: `cargo test -p micold-core` (lib `client_api::*`, test `main`), `cargo test -p micold-daemon
+--test orchestrator ws_structured::` (20 passed), `pnpm --filter @micold/protocol typecheck`. The
+branch is local only: no push, no PR yet. Next: T016 (compat test in
+`packages/protocol/tests/real/transcript.test.ts`: the old `RealOrchestratorApi` ignores `commands`
+and `transcript_commands`), tick it, then verify.md from step 1 (no review has run yet). `pnpm
+install` was run in this worktree (needed for `scripts/api-types.sh`).
 
 ## Open escalation
 
