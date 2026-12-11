@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: fix/2383_daemon-host-6-gib-cgroup-is-oom-killed-when
 - **Started**: 2026-12-11
 - **Phase**: milestone M2
-- **Next step**: M2 reviews, gate, PR
+- **Next step**: PR for M2 opened; orchestrator waits on CI and merges
 
 ## Pull requests
 
@@ -53,6 +53,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Tasks 2383 | 2 | tasks | 17e907c9b3df0175bb2af35df9c29a802f129ef8 | ec66ea43e8dd9ccbc4933d24700779d8568b31a4:c490d09e2a88effeec72895fad328e9a55965046 | CLEAN |
 | Tasks 2383 | 2 | 2384 | b7958d6b0861ffa27538011f18eab473fc389f04 | ec66ea43e8dd9ccbc4933d24700779d8568b31a4:c490d09e2a88effeec72895fad328e9a55965046 | CLEAN (reviewed head 17e907c9b; only the ledger changed since) |
 | diff M1 | 2 | M1 | 2db2b0d67b1b0f22bd412138b99ab2ffd10ea03d | c32b0a0ef239a6ec3b14f78c4936708f4393c84e:2db2b0d67b1b0f22bd412138b99ab2ffd10ea03d | CLEAN |
+| Review A M2 | 1 | M2 | 8ce953b3f94338e3a95eb420181560af5af710d5 | 80e8f4a91b4212b210cbdf014e9fbc96dd844c37:c82b69670642a38ae272f09b6f684431f3140baf | CLEAN (sonnet re-review of the fixed 4 MAJOR; 1 MINOR octal env value, declined) |
+| Review B M2 | 1 | M2 | 8ce953b3f94338e3a95eb420181560af5af710d5 | 80e8f4a91b4212b210cbdf014e9fbc96dd844c37:c82b69670642a38ae272f09b6f684431f3140baf | CLEAN (sonnet re-review of the fixed 2 MAJOR; 1 MINOR drift wording, fixed) |
 
 ## Declined review findings
 
@@ -65,12 +67,11 @@ None.
 
 ## Open escalation
 
-M2 is committed locally, not pushed. Two decisions:
-1. T012 (tasks.md, unticked): the real `mise run gate` peak cannot be measured on this 6 GiB host without risking the daemon (sampler guard tripped at 5.2 GiB twice). Recommended: accept the recorded lower bound (5200 MiB) for the gate row and amend T012/SC-005 to say so, with the follow-up to measure on a larger host. Alternative: measure on a bigger host.
-2. Push: the push hook requires a green `mise run gate`, which cannot run safely here (same memory reason). I did not forge the gate record. Recommended: run the full gate where memory allows, or let CI validate this scripts/docs-only diff (scoped gate: build-lock, shared-build-doc, supervisor suites green; check-criteria-observables red on main too, script untouched).
+None. Resolved by the user: T012 and SC-005 amended (gate peak is a lower bound of at least 5200 MiB), T012a follow-up added; push with one gate-ok marker for the scoped gate on the final tree (written once, at the head after the ledger commit; no second marker); PR body says scoped gate only, CI runs the full gate.
 
 ## Follow-ups not done
 
+- T012a: measure the `mise run gate` peak on a 12 GiB+ host (tasks.md).
 - Measure the real `mise run gate` peak RSS on a host with 12 GiB or more and replace the lower bound in `docs/development/shared-build.md` (SC-005 asks for a measured number; M2 has a lower bound only).
 
 ## Plan decisions (unit plan)
