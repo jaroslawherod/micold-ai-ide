@@ -224,6 +224,7 @@ mod tests {
             display_name: None,
             exit_status: None,
             effort: None,
+            model: None,
             permission_mode: None,
             reachable: true,
             attention: false,
@@ -305,6 +306,24 @@ mod tests {
             }
         );
         assert_eq!(apply(&old, &changes), new);
+    }
+
+    /// #2344 T003 (FR-006, research R4): a model change alone upserts the whole row, so every
+    /// client sees it.
+    #[test]
+    fn a_model_change_alone_upserts_the_row() {
+        let old = snap(vec![], vec![session("s", SessionState::Idle)]);
+        let mut picked = session("s", SessionState::Idle);
+        picked.model = Some("opus".into());
+        let new = snap(vec![], vec![picked.clone()]);
+        assert_eq!(
+            diff(&old, &new),
+            [ChangeKind::Upsert {
+                entity: Entity::Session(picked),
+                after_key: None
+            }],
+            "a model change is not a state-only change"
+        );
     }
 
     /// A small deterministic generator, so the property runs the same cases every time.

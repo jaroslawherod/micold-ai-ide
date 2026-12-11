@@ -66,6 +66,8 @@ export interface OrchestratorApi {
   setPermissionMode(ref: TerminalRef, mode: PermissionMode): Promise<void>;
   /** Sets a session's reasoning effort, or the agent's default with `null`; the feed upserts it. */
   setEffort(ref: TerminalRef, effort: string | null): Promise<void>;
+  /** Sets a session's model (`sonnet`, `opus`, ...), or the CLI's default with `null`; rejects `refused` with the reason, `invalid_model` for a name the app does not accept (#2344 FR-004, FR-005); the feed upserts the row. */
+  setModel(ref: TerminalRef, model: string | null): Promise<void>;
   /** Reports the session this window has in view with keyboard focus, or `null` when none: the daemon then reads the session, so its `attention` clears, and counts no attention event for it. Replaces the last report; best effort, so a failure is only a stale report (#2061 M5g1). */
   reportView(ref: TerminalRef | null): Promise<void>;
   /** Adds a git repository root on a daemon as a project; the feed upserts it (#2061 M4b). */

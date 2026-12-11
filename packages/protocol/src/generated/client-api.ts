@@ -383,6 +383,21 @@ export type ClientRequest1 =
     }
   | {
       /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
+       * The model name; absent or `null` is the CLI's default.
+       */
+      model?: string | null;
+      /**
+       * The session's id.
+       */
+      session: string;
+      type: "set_model";
+    }
+  | {
+      /**
        * The session's daemon.
        */
       daemon?: string | null;
@@ -2665,6 +2680,11 @@ export interface Session {
    * Its location.
    */
   location_id: string;
+  /**
+   * The model chosen for it: absent for the CLI's default, else the model name. Older rows
+   * without it read as the default (#2344, FR-006).
+   */
+  model?: string | null;
   /**
    * Its label.
    */

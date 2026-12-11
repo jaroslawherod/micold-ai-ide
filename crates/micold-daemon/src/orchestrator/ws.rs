@@ -999,6 +999,17 @@ impl Connection {
                     .map_err(|e| Box::new(e.to_message(id)))?;
                 ServerBody::Ok
             }
+            RequestBody::SetModel {
+                daemon,
+                session,
+                model,
+            } => {
+                self.directory
+                    .set_model(&daemon, &session, model.as_deref())
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::Ok
+            }
             RequestBody::ReportView { daemon, session } => {
                 // Replaced first: a refused or empty report leaves nothing in view.
                 terminals.view = None;

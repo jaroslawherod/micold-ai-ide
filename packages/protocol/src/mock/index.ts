@@ -642,6 +642,13 @@ export function createMockApi(): { api: Api; control: MockControl } {
         const value = effort ? { ...rest, effort } : rest;
         pushBatch([{ kind: "upsert", entity: { type: "session", value } }]);
       },
+      async setModel(ref, model) {
+        const found = snap.sessions.find((s) => s.id === ref.session);
+        if (!found) return;
+        const { model: _old, ...rest } = found;
+        const value = model ? { ...rest, model } : rest;
+        pushBatch([{ kind: "upsert", entity: { type: "session", value } }]);
+      },
       // The mock has no daemon to tell: a window's report changes nothing (#2061 M5g1).
       async reportView() {},
       // Projects and worktrees (#2061 M4b). A path must be absolute with no `..`; one with a

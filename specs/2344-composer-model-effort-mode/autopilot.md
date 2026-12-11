@@ -10,20 +10,20 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2344
 - **Worktree branch**: feat/2344_web-client-composer-needs-model-selection-effort
 - **Started**: 2026-12-10
-- **Phase**: design-pr
-- **Next step**: wait for the design PR to merge, then milestone M1 (T001–T021)
+- **Phase**: milestone M1
+- **Next step**: M1: finish T014, T016, T021 and the two follow-ups, then verify.md (gate, reviews), PR
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
-| #2346 | design (spec, clarify, plan, tasks) | open | — |
+| #2346 | design (spec, clarify, plan, tasks) | merged | 19f824d4fe57e35923993851ce4cc4665241fd7a |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T021 | full | Always-visible Model chip under the pill bar sets the session's model through the new `set_model`; session row carries `model`; user guide | — | pending |
+| M1 | T001–T021 | full | Always-visible Model chip under the pill bar sets the session's model through the new `set_model`; session row carries `model`; user guide | — | in progress |
 | M2 | T022–T026 | light | Model, Effort, Mode always visible under the bar; "+" menu trimmed; cross-window model test | — | pending |
 
 ## Decisions
@@ -56,7 +56,13 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-None.
+M1 unit 1 handed over at 150k context. Done and committed: T001–T013, T015, T017–T020 (tests red then green; see tdd/cycle-log.md).
+Branch reset onto origin/main (19f824d4f), not pushed, no PR yet. pnpm deps installed in the worktree.
+Next: T014 and T021 (docs/user-guide/web-client.md), T016 (Playwright composer/pseudo/stack specs), then the two ledger follow-ups:
+cover US3-1 (T026's re-render test, now shippable in M1: re-render TranscriptView with `model` undefined→"opus", chip reads "Model: Opus", no request) and add a 360 px
+`apps/client/e2e/phone.spec.ts` check that `model-chip` is visible and does not clip the input; tick T026 or note it in tasks.md.
+Then run the client jest suite and `npm run typecheck` in apps/client, and continue with tasks/verify.md (scoped gate + review A high, review B, `mise run client-e2e`, full gate, PR).
+Scratch: /tmp/claude-2344-m1. Open findings: none.
 
 ## Open escalation
 

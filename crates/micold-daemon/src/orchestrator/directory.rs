@@ -39,6 +39,7 @@ use micold_core::session::ModeRefusal;
 use micold_core::session::{AiCli, SessionId, ShellInstanceId};
 use micold_core::structured::attachment::ImageAttachment;
 use micold_core::structured::effort::{EffortChoice, EffortLevel};
+use micold_core::structured::model::{ModelChoice, ModelName};
 use micold_core::work_order::{
     build_work_order, OrderRequest, TaskId, WorkOrder, CAP_PERMISSION_AUTO, CAP_WORK_ORDER,
 };
@@ -292,6 +293,16 @@ pub trait LinkDirectory: Send + Sync {
         effort: Option<&'a str>,
     ) -> BoxFuture<'a, Result<(), ApiError>> {
         let _ = (daemon, session, effort);
+        async { Err(unsupported()) }.boxed()
+    }
+    /// Set a session's model: a model name, or `None` for the CLI's default (#2344, FR-004).
+    fn set_model<'a>(
+        &'a self,
+        daemon: &'a str,
+        session: &'a str,
+        model: Option<&'a str>,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        let _ = (daemon, session, model);
         async { Err(unsupported()) }.boxed()
     }
     /// Report `session` as in view of a window with keyboard focus, for as long as the handle
@@ -1773,6 +1784,28 @@ impl InProcess {
                 req: REQ,
                 session,
                 effort,
+            }
+        })
+        .await
+    }
+
+    async fn model(
+        &self,
+        daemon: &str,
+        session: &str,
+        model: Option<&str>,
+    ) -> Result<(), ApiError> {
+        let model = match model.map(ModelName::parse).transpose() {
+            Ok(name) => name.map_or(ModelChoice::Default, ModelChoice::Named),
+            Err(e) => return Err(ApiError::refused("invalid_model", e.to_string())),
+        };
+        // As `effort`: an idle session's CLI is asked first, a busy one's choice waits for the
+        // turn's end, and a terminal session's choice is kept and answered refused (#2344 FR-004).
+        self.operate(daemon, session, false, CREATE_DEADLINE, |session| {
+            ClientMsg::SetSessionModel {
+                req: REQ,
+                session,
+                model,
             }
         })
         .await
@@ -4019,6 +4052,15 @@ impl LinkDirectory for InProcess {
         self.effort(daemon, session, effort).boxed()
     }
 
+    fn set_model<'a>(
+        &'a self,
+        daemon: &'a str,
+        session: &'a str,
+        model: Option<&'a str>,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        self.model(daemon, session, model).boxed()
+    }
+
     fn report_view(
         &self,
         daemon: &str,
@@ -4669,6 +4711,10 @@ fn add_project(out: &mut Snapshot, project: &ProjectSnapshot, daemon_id: &str) {
             effort: match &session.effort {
                 EffortChoice::Default => None,
                 EffortChoice::Level(level) => Some(level.as_str().to_owned()),
+            },
+            model: match &session.model {
+                ModelChoice::Default => None,
+                ModelChoice::Named(name) => Some(name.as_str().to_owned()),
             },
             reachable: true,
             attention: session.unread,

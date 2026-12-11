@@ -435,6 +435,59 @@ async fn a_sessions_effort_is_set_and_carried_on_its_row() {
     );
 }
 
+/// #2344 T004 (FR-004, FR-005, FR-006, contracts/client-api.md): `set_model` reaches the daemon's
+/// existing model handling, and the session row carries the choice to every client.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sessions_model_is_set_and_carried_on_its_row() {
+    let dir = tempfile::tempdir().unwrap();
+    let structured = structured_session(SessionLocation::Default);
+    let id = structured.id.to_string();
+    let api = Api::start().await;
+    let _daemon = api
+        .daemon("d1", catalog(dir.path(), vec![structured]))
+        .await;
+    let mut ws = api.client().await;
+    let _ = project_and_root(&mut ws).await;
+
+    let set = ws
+        .ask(json!({"id":2,"type":"set_model","daemon":"d1","session":id,"model":"opus"}))
+        .await;
+    assert_eq!(set["type"], "ok", "{set}");
+    let upsert = change_where(&mut ws, |c| {
+        c["kind"] == "upsert"
+            && c["entity"]["value"]["id"] == id.as_str()
+            && c["entity"]["value"]["model"] == "opus"
+    })
+    .await;
+    assert_eq!(upsert["entity"]["value"]["model"], "opus", "{upsert}");
+
+    for (ask, bad) in [(3, "--max"), (4, "two words")] {
+        let refused = ws
+            .ask(json!({"id":ask,"type":"set_model","daemon":"d1","session":id,"model":bad}))
+            .await;
+        assert_eq!(
+            (&refused["type"], &refused["code"], &refused["reason"]),
+            (&json!("error"), &json!("refused"), &json!("invalid_model")),
+            "a name the app does not accept is refused before the daemon: {refused}"
+        );
+    }
+
+    let default = ws
+        .ask(json!({"id":5,"type":"set_model","daemon":"d1","session":id}))
+        .await;
+    assert_eq!(default["type"], "ok", "{default}");
+    let cleared = change_where(&mut ws, |c| {
+        c["kind"] == "upsert"
+            && c["entity"]["value"]["id"] == id.as_str()
+            && c["entity"]["value"].get("model").is_none()
+    })
+    .await;
+    assert_eq!(
+        cleared["entity"]["value"]["kind"], "structured",
+        "the default model clears the key, not the row: {cleared}"
+    );
+}
+
 /// The texts of `entries` of kind `raw`.
 fn raw_lines(entries: &Value) -> Vec<String> {
     entries

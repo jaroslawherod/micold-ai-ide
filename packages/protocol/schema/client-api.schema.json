@@ -1234,6 +1234,36 @@
           "type": "object"
         },
         {
+          "description": "Set a structured session's model: a name such as `sonnet`, `opus` or `haiku`, or absent\nfor the CLI's default; answered `ok`, or `refused` with the daemon's reason, `invalid_model`\nfor a name the app does not accept (#2344, FR-004, FR-009).",
+          "properties": {
+            "daemon": {
+              "description": "The daemon's id.",
+              "type": "string"
+            },
+            "model": {
+              "description": "The model name; absent or `null` is the CLI's default.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "session": {
+              "description": "The session's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "set_model",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon",
+            "session"
+          ],
+          "type": "object"
+        },
+        {
           "description": "What this socket's window has in view (#2061 M5g1): `daemon` and `session` together name\nthe session in a window that has keyboard focus, so the daemon reads it and counts no\nattention event for it; both absent means none (the window lost focus, or shows no\nsession). Replaces this socket's last report; answered `ok`. A report names a session or\nnothing: one field alone is `malformed`.",
           "properties": {
             "daemon": {
@@ -7152,6 +7182,13 @@
         "location_id": {
           "description": "Its location.",
           "type": "string"
+        },
+        "model": {
+          "description": "The model chosen for it: absent for the CLI's default, else the model name. Older rows\nwithout it read as the default (#2344, FR-006).",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "name": {
           "description": "Its label.",
