@@ -12,6 +12,7 @@
     "web:export": "EXPO_PUBLIC_API_MODE=real expo export --platform web",
     "e2e": "playwright test",
     "e2e:stack": "playwright test --config playwright.stack.config.ts",
+    "web:export:local": "EXPO_PUBLIC_API_MODE=real EXPO_PUBLIC_E2E=1 expo export --platform web --output-dir dist-local",
     "web:export:e2e": "EXPO_PUBLIC_API_MODE=real EXPO_PUBLIC_E2E=1 expo export --platform web --output-dir dist-e2e",
     "web:export:mock": "EXPO_PUBLIC_API_MODE=mock expo export --platform web --output-dir dist-mock"
   },

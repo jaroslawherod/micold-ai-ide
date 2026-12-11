@@ -26,6 +26,11 @@ pub const API_ADDR_ENV: &str = "MICOLD_ORCHESTRATOR_API_ADDR";
 /// given (#1732).
 pub const ALLOW_ORIGINS_ENV: &str = "MICOLD_ORCHESTRATOR_ALLOW_ORIGINS";
 
+/// The variable that sets the web client bundle's directory when `--web-dir` is absent (#1951).
+pub const WEB_DIR_ENV: &str = "MICOLD_WEB_DIR";
+/// The client API address local mode listens on when none is given (#1951, FR-002).
+pub const LOCAL_DEFAULT_ADDR: &str = "127.0.0.1:8737";
+
 /// The variable that sets the enrollment listener's address when `--enroll-listen` is absent
 /// (#1729).
 pub const ENROLL_LISTEN_ENV: &str = "MICOLD_ORCHESTRATOR_ENROLL_LISTEN";
@@ -59,6 +64,16 @@ pub struct OrchestratorConfig {
     pub link_listener: Option<LinkListenerSettings>,
     /// How people sign in (#1733).
     pub auth: AuthSettings,
+    /// Local mode (#1951): `Some` with `--serve-web`.
+    pub local: Option<LocalSettings>,
+}
+
+/// Local mode's settings (#1951): the orchestrator serves the web client from `web_dir` on its
+/// loopback client API listener.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LocalSettings {
+    /// The directory holding the web client bundle; it has a readable `index.html`.
+    pub web_dir: PathBuf,
 }
 
 /// The sign-in settings (#1733): the file's `[auth]` table with its defaults filled in.
@@ -321,6 +336,9 @@ pub trait Defaults {
     fn data_dir(&self) -> io::Result<PathBuf>;
     /// The endpoint.
     fn endpoint(&self) -> io::Result<Endpoint>;
+    /// The web client bundle's directory when neither `--web-dir` nor its variable gives it
+    /// (#1951): `<exe dir>/../share/micold/web`.
+    fn web_dir(&self) -> io::Result<PathBuf>;
 }
 
 /// Today's defaults: [`micold_core::paths::data_dir`] and
@@ -341,6 +359,14 @@ impl Defaults for SystemDefaults {
 
     fn endpoint(&self) -> io::Result<Endpoint> {
         micold_core::endpoint::orchestrator_endpoint()
+    }
+
+    fn web_dir(&self) -> io::Result<PathBuf> {
+        let exe = std::env::current_exe()?;
+        let bin = exe.parent().ok_or_else(|| {
+            io::Error::new(io::ErrorKind::NotFound, "the executable has no directory")
+        })?;
+        Ok(bin.join("../share/micold/web"))
     }
 }
 
@@ -385,6 +411,13 @@ pub struct OrchestratorArgs {
     pub link_listener_file: Option<micold_core::daemon_config::LinkListenerConfig>,
     /// The configuration file's `[auth]` table, filled in from the file, not a flag (#1733).
     pub auth_file: Option<micold_core::daemon_config::Auth>,
+    /// `--serve-web`: local mode (#1951).
+    pub serve_web: bool,
+    /// `--web-dir`: the web client bundle's directory (#1951).
+    pub web_dir: Option<PathBuf>,
+    /// Whether the configuration file has a `[database]` table, filled in from the file (#1951):
+    /// local mode keeps its state in SQLite and refuses one.
+    pub database_configured: bool,
 }
 
 impl OrchestratorArgs {
@@ -398,6 +431,10 @@ impl OrchestratorArgs {
             let text = arg
                 .to_str()
                 .ok_or_else(|| invalid(format!("orchestrator argument {arg:?} is not UTF-8")))?;
+            if text == "--serve-web" {
+                out.serve_web = true;
+                continue;
+            }
             let (name, inline) = match text.split_once('=') {
                 Some((name, value)) if name.starts_with("--") => {
                     (name, Some(OsString::from(value)))
@@ -416,9 +453,10 @@ impl OrchestratorArgs {
                     | "--public-url"
                     | "--cert-lifetime"
                     | "--link-listen"
+                    | "--web-dir"
             ) {
                 return Err(invalid(format!(
-                    "unknown orchestrator argument {name:?} (expected --data-dir, --socket, --config, --ops-addr, --api-addr, --allow-origin, --enroll-listen, --public-url, --cert-lifetime or --link-listen)"
+                    "unknown orchestrator argument {name:?} (expected --data-dir, --socket, --config, --ops-addr, --api-addr, --allow-origin, --enroll-listen, --public-url, --cert-lifetime, --link-listen, --serve-web or --web-dir)"
                 )));
             }
             let value = match inline {
@@ -443,6 +481,7 @@ impl OrchestratorArgs {
                 "--public-url" => out.public_url = Some(value),
                 "--cert-lifetime" => out.cert_lifetime = Some(value),
                 "--link-listen" => out.link_listen = Some(value),
+                "--web-dir" => out.web_dir = Some(PathBuf::from(value)),
                 _ => out.ops_addr = Some(value),
             }
         }
@@ -483,6 +522,17 @@ impl OrchestratorConfig {
         };
         let ops_addr = addr_of(args.ops_addr, "--ops-addr", env, OPS_ADDR_ENV)?;
         let api_addr = addr_of(args.api_addr, "--api-addr", env, API_ADDR_ENV)?;
+        let (api_addr, local) = if args.serve_web {
+            Self::local_of(
+                api_addr,
+                args.database_configured,
+                args.web_dir,
+                env,
+                defaults,
+            )?
+        } else {
+            (api_addr, None)
+        };
         let auth = AuthSettings::from_file(args.auth_file.as_ref())?;
         if let Some(addr) = api_addr.filter(|addr| !addr.ip().is_loopback()) {
             if auth.providers.is_empty() {
@@ -549,6 +599,13 @@ impl OrchestratorConfig {
         } else {
             args.allow_origins
         };
+        let mut origins = origins;
+        if local.is_some() {
+            // FR-005: local mode accepts exactly its own origin without it being configured.
+            if let Some(addr) = api_addr {
+                origins.push(format!("http://{addr}"));
+            }
+        }
         let allow_origins = OriginAllowList::new(&origins).map_err(invalid)?;
         let link_listener = Self::link_listener_of(args.link_listen, args.link_listener_file)?;
         Ok(Self {
@@ -562,7 +619,57 @@ impl OrchestratorConfig {
             cert_lifetime,
             link_listener,
             auth,
+            local,
         })
+    }
+
+    /// Local mode's address and settings (#1951): the listen address defaults to
+    /// [`LOCAL_DEFAULT_ADDR`], must be loopback, and the state must be SQLite; the web client
+    /// bundle must have a readable `index.html` (FR-001 to FR-003, FR-006).
+    fn local_of(
+        api_addr: Option<std::net::SocketAddr>,
+        database_configured: bool,
+        web_dir: Option<PathBuf>,
+        env: &dyn Fn(&str) -> Option<OsString>,
+        defaults: &dyn Defaults,
+    ) -> io::Result<(Option<std::net::SocketAddr>, Option<LocalSettings>)> {
+        let addr = api_addr.unwrap_or_else(|| {
+            LOCAL_DEFAULT_ADDR
+                .parse()
+                .expect("the default local address parses")
+        });
+        if !addr.ip().is_loopback() {
+            return Err(invalid(format!(
+                "--serve-web listens on loopback only, but --api-addr {addr} is not loopback; \
+                 drop one of them"
+            )));
+        }
+        if database_configured {
+            return Err(invalid(
+                "--serve-web keeps its state in SQLite, but the configuration file has a \
+                 [database] table; remove the table or drop --serve-web"
+                    .to_owned(),
+            ));
+        }
+        let web_dir = match web_dir.or_else(|| {
+            env(WEB_DIR_ENV)
+                .filter(|v| !v.is_empty())
+                .map(PathBuf::from)
+        }) {
+            Some(dir) => dir,
+            None => defaults.web_dir()?,
+        };
+        let index = web_dir.join("index.html");
+        std::fs::File::open(&index).map_err(|e| {
+            io::Error::new(
+                e.kind(),
+                format!(
+                    "--serve-web needs the web client bundle: cannot read {}: {e} (pass --web-dir or set {WEB_DIR_ENV})",
+                    index.display()
+                ),
+            )
+        })?;
+        Ok((Some(addr), Some(LocalSettings { web_dir })))
     }
 
     /// The link listener `flag` (`--link-listen`) and the file's `[link_listener]` give: the flag's
@@ -694,6 +801,11 @@ mod tests {
                 lock_path: PathBuf::from("/default/orchestrator.lock"),
             })
         }
+
+        fn web_dir(&self) -> io::Result<PathBuf> {
+            self.asked.set(self.asked.get() + 1);
+            Ok(PathBuf::from("/default/share/micold/web"))
+        }
     }
 
     /// Defaults that cannot be resolved, as in a container with no `HOME`.
@@ -706,6 +818,10 @@ mod tests {
 
         fn endpoint(&self) -> io::Result<Endpoint> {
             Err(io::Error::new(io::ErrorKind::NotFound, "no runtime dir"))
+        }
+
+        fn web_dir(&self) -> io::Result<PathBuf> {
+            Err(io::Error::new(io::ErrorKind::NotFound, "no exe dir"))
         }
     }
 
@@ -926,6 +1042,134 @@ mod tests {
         );
         let env = resolve(&[], &[(API_ADDR_ENV, "[::1]:8730")]);
         assert_eq!(env.unwrap().api_addr, Some("[::1]:8730".parse().unwrap()));
+    }
+
+    /// A temp web dir with an `index.html`, for `--serve-web`.
+    fn web_dir_with_index() -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("index.html"), "<html></html>").unwrap();
+        dir
+    }
+
+    fn serve_web(extra: &[&str], env: &[(&str, &str)]) -> io::Result<OrchestratorConfig> {
+        let dir = web_dir_with_index();
+        let mut list = vec!["--serve-web", "--web-dir", dir.path().to_str().unwrap()];
+        list.extend_from_slice(extra);
+        resolve(&list, env)
+    }
+
+    #[test]
+    fn serve_web_turns_on_local_mode_with_the_fixed_loopback_address() {
+        assert!(resolve(&[], &[]).unwrap().local.is_none());
+        let config = serve_web(&[], &[]).unwrap();
+        assert!(config.local.is_some());
+        assert_eq!(config.api_addr, Some("127.0.0.1:8737".parse().unwrap()));
+        let given = serve_web(&["--api-addr", "127.0.0.1:9000"], &[]).unwrap();
+        assert_eq!(given.api_addr, Some("127.0.0.1:9000".parse().unwrap()));
+        let v6 = serve_web(&[], &[(API_ADDR_ENV, "[::1]:9001")]).unwrap();
+        assert_eq!(v6.api_addr, Some("[::1]:9001".parse().unwrap()));
+    }
+
+    #[test]
+    fn serve_web_with_a_non_loopback_address_is_refused_naming_both() {
+        let error = serve_web(&["--api-addr", "0.0.0.0:8737"], &[]).unwrap_err();
+        let text = error.to_string();
+        assert!(
+            text.contains("--serve-web") && text.contains("--api-addr"),
+            "{text}"
+        );
+        assert!(text.contains("0.0.0.0:8737"), "{text}");
+    }
+
+    #[test]
+    fn serve_web_with_a_configured_database_is_refused() {
+        let dir = web_dir_with_index();
+        let mut args = OrchestratorArgs::parse(&args(&[
+            "--serve-web",
+            "--web-dir",
+            dir.path().to_str().unwrap(),
+        ]))
+        .unwrap();
+        args.database_configured = true;
+        let error =
+            OrchestratorConfig::resolve(args, &env_of(&[]), &FakeDefaults::default()).unwrap_err();
+        assert!(error.to_string().contains("[database]"), "{error}");
+    }
+
+    #[test]
+    fn a_web_dir_without_a_readable_index_is_refused_naming_the_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let error = resolve(
+            &["--serve-web", "--web-dir", dir.path().to_str().unwrap()],
+            &[],
+        )
+        .unwrap_err();
+        let want = dir.path().join("index.html");
+        assert!(
+            error.to_string().contains(&want.display().to_string()),
+            "{error}"
+        );
+        // The default location is named the same way.
+        let error = resolve(&["--serve-web"], &[]).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("/default/share/micold/web/index.html"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn the_web_dir_is_flag_then_variable_then_the_default() {
+        let flag_dir = web_dir_with_index();
+        let env_dir = web_dir_with_index();
+        let env = [(WEB_DIR_ENV, env_dir.path().to_str().unwrap())];
+        let by_env = resolve(&["--serve-web"], &env).unwrap();
+        assert_eq!(by_env.local.unwrap().web_dir, env_dir.path());
+        let by_flag = resolve(
+            &[
+                "--serve-web",
+                "--web-dir",
+                flag_dir.path().to_str().unwrap(),
+            ],
+            &env,
+        )
+        .unwrap();
+        assert_eq!(by_flag.local.unwrap().web_dir, flag_dir.path());
+        // Neither: the default is the one looked at (and missing here).
+        let error = resolve(&["--serve-web"], &[]).unwrap_err();
+        assert!(
+            error.to_string().contains("/default/share/micold/web"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn local_mode_allows_its_own_origin_without_allow_origin() {
+        let config = serve_web(&["--api-addr", "127.0.0.1:9000"], &[]).unwrap();
+        assert!(config
+            .allow_origins
+            .allows(Some("http://127.0.0.1:9000"), true));
+        assert!(!config
+            .allow_origins
+            .allows(Some("http://127.0.0.1:9001"), true));
+        assert!(!config
+            .allow_origins
+            .allows(Some("http://localhost:9000"), true));
+        let extra = serve_web(&["--allow-origin", "http://127.0.0.1:5173"], &[]).unwrap();
+        assert!(extra
+            .allow_origins
+            .allows(Some("http://127.0.0.1:5173"), true));
+        assert!(extra
+            .allow_origins
+            .allows(Some("http://127.0.0.1:8737"), true));
+    }
+
+    #[test]
+    fn serve_web_and_web_dir_are_known_arguments() {
+        let parsed = OrchestratorArgs::parse(&args(&["--serve-web", "--web-dir=/w"])).unwrap();
+        assert!(parsed.serve_web);
+        assert_eq!(parsed.web_dir, Some(PathBuf::from("/w")));
     }
 
     #[test]

@@ -11,8 +11,24 @@ import { BrowserTransport } from "./BrowserTransport";
 import { createHttpAuth } from "./httpAuth";
 import { RealOrchestratorApi } from "./RealOrchestratorApi";
 
+/**
+ * The orchestrator's socket address: `configured` (`EXPO_PUBLIC_ORCHESTRATOR_URL`) when set, else the
+ * page's own origin (local mode serves the client from the API's origin, #1951 R5), else the local
+ * stack's default for a page that is not served over http(s).
+ */
+export function orchestratorUrl(
+  configured: string | undefined,
+  page: { protocol: string; host: string } | undefined = typeof window === "undefined" ? undefined : window.location,
+): string {
+  if (configured) return configured;
+  if (page?.protocol === "http:" || page?.protocol === "https:") {
+    return `${page.protocol === "https:" ? "wss" : "ws"}://${page.host}/api/ws`;
+  }
+  return DEFAULT_ORCHESTRATOR_URL;
+}
+
 /** The real `Api` for the orchestrator at `url`; it connects at once so the banner tells the truth. */
-export function createRealApi(url: string = DEFAULT_ORCHESTRATOR_URL): Api {
+export function createRealApi(url: string = orchestratorUrl(undefined)): Api {
   let auth: AuthService | undefined;
   const orchestrator = new RealOrchestratorApi(
     new BrowserTransport(url),

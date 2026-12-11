@@ -25,6 +25,7 @@ mod github_tokens_authz;
 mod heartbeat;
 mod link;
 mod link_and_list;
+mod local_mode;
 mod netns;
 mod no_outbound;
 mod not_hosted;

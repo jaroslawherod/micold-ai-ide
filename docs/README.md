@@ -20,6 +20,8 @@ follows describes the version you are reading it from (constitution, Principle V
   Pi, Codex and OpenCode have no known signal, and `claude --bg` is not covered).
 - [The daemon configuration file](user-guide/daemon-configuration.md) — every key of a daemon's
   `daemon.toml`, its default per kind, the rules a file must meet, and `micold-daemon config check`.
+- [Local mode: the orchestrator serves the client and signs you in](user-guide/local-mode.md) — `orchestrator
+  --serve-web`: one process on loopback serves the client and signs you in with a one-time link.
 - [Running the session service in a container](user-guide/sandboxed-daemon.md) — turning the
   container placement on, which runtimes work (and how Podman differs), what the container can and
   cannot see, credentials, limits, network posture, working offline, what happens across restarts

@@ -72,7 +72,7 @@ alias = "web"
 dir = "{{config_root}}"
 run = """
 pnpm install --frozen-lockfile
-pnpm --filter @micold/client start
+EXPO_PUBLIC_ORCHESTRATOR_URL="${EXPO_PUBLIC_ORCHESTRATOR_URL:-ws://127.0.0.1:8730/api/ws}" pnpm --filter @micold/client start
 """
 
 [tasks.client-web-mock]
@@ -134,11 +134,14 @@ run = """
 set -euo pipefail
 pnpm install --frozen-lockfile
 EXPO_PUBLIC_E2E=1 EXPO_PUBLIC_ORCHESTRATOR_URL=ws://127.0.0.1:8730/api/ws pnpm --filter @micold/client web:export
+# Local mode (#1951): the same client built with no orchestrator URL, served by `--serve-web`.
+env -u EXPO_PUBLIC_ORCHESTRATOR_URL pnpm --filter @micold/client web:export:local
 scripts/build-lock.sh cargo build -p micold-daemon --features auth-test-control
 scripts/build-lock.sh cargo build -p micold-e2e --bin micold-fake-idp
 export MICOLD_LOCAL_DAEMON_BIN="$(scripts/build-lock.sh --print-target-dir)/debug/micold-daemon"
 export MICOLD_LOCAL_FAKE_IDP_BIN="$(scripts/build-lock.sh --print-target-dir)/debug/micold-fake-idp"
 export MICOLD_LOCAL_WEB_DIR="$PWD/apps/client/dist"
+export MICOLD_LOCAL_WEB_DIR_LOCAL="$PWD/apps/client/dist-local"
 pnpm --filter @micold/client exec playwright install chromium firefox webkit
 pnpm --filter @micold/client e2e:stack
 """

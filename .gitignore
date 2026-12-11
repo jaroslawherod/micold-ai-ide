@@ -53,6 +53,7 @@ node_modules/
 apps/client/dist/
 apps/client/dist-mock/
 apps/client/dist-e2e/
+apps/client/dist-local/
 apps/client/coverage/
 apps/client/test-results/
 apps/client/playwright-report/

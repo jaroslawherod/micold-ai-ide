@@ -37,7 +37,7 @@ user unit. Storage is the default SQLite store (#1948).
 (no new HTTP framework); `std::io::IsTerminal`; `systemctl --user` invoked as a process
 
 **Storage**: SQLite in the orchestrator's data directory through #1948's store traits; one new
-migration `0013_local_binding.sql` (SQLite and Postgres, kept in step)
+migration `0015_local_binding.sql` (SQLite and Postgres, kept in step)
 
 **Testing**: `cargo test` (unit in `auth_http.rs`, `config.rs`, new `local.rs`/`web.rs`, the store suite `tests/orchestrator/store_suite.rs`;
 integration in `crates/micold-daemon/tests/orchestrator/`), Playwright on Chromium, Firefox and
@@ -104,7 +104,7 @@ crates/micold-core/src/
 ├── orchestrator/auth.rs    AuthStore: discard_pending_local_links, binding hash, sessions_valid_after
 ├── orchestrator/signin.rs  typed redeem refusal; binding issue and check
 └── orchestrator/announce.rs FirstFrame::LocalControl
-crates/micold-daemon/migrations/{sqlite,postgres}/0013_local_binding.sql
+crates/micold-daemon/migrations/{sqlite,postgres}/0015_local_binding.sql
 packages/protocol/src/real/{index.ts,tokenSession.ts,localAuth.ts,httpAuth.ts}   URL from location, binding
 apps/client/app/sign-in.tsx, apps/client/src/i18n/{en,pl}.json
 docs/daemon.md, docs/user-guide/local-mode.md (NEW)

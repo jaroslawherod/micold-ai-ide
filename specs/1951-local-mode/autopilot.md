@@ -11,19 +11,20 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/1951_triage-local-mode
 - **Started**: 2026-12-07
 - **Phase**: tasks
-- **Next step**: design PR #2285 open; after its merge, milestone M1. Checklists all ticked; specs-only gate passed at 2e9f03e0c. Rebased on main 2026-12-09: only conflict `.specify/feature.json` (feature pointer), resolved to main's value so the PR is specs-only; verdicts did not carry (conflict resolution); round 3 re-review of spec, plan and tasks at the rebased head found migration 0012 taken on main (renumbered to 0013) and prose fixes; round 4 CLEAN at 49b355bc.
+- **Next step**: M1 in progress (see Handover); design PR #2285 merged; after its merge, milestone M1. Checklists all ticked; specs-only gate passed at 2e9f03e0c. Rebased on main 2026-12-09: only conflict `.specify/feature.json` (feature pointer), resolved to main's value so the PR is specs-only; verdicts did not carry (conflict resolution); round 3 re-review of spec, plan and tasks at the rebased head found migration 0012 taken on main (renumbered to 0013) and prose fixes; round 4 CLEAN at 49b355bc.
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
-| #2285 | design | open | |
+| #2285 | design | merged | ea79c54aa91100a73e4725184bee7da1db99a95e |
+| #2329 | M1 | open | |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T014 | full | `--serve-web` serves the client on loopback and its link signs in on 3 engines | | pending |
+| M1 | T001–T014 | full | `--serve-web` serves the client on loopback and its link signs in on 3 engines | #2329 | in review |
 | M2 | T015–T024 | full | cookie replay and spent links grant nothing; refusals audited | | pending |
 | M3 | T025–T032 | full | `local link`/`reset` commands and systemd user unit | | pending |
 
@@ -35,6 +36,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | D2 | clarify | FR-008: may the link go to the systemd user journal, or an owner-only file? | Neither: print the link at start only when stdout is a terminal; otherwise print a line naming the link command (no link created at start, never written to a file). Round 2: no critical ambiguities. | agent-resolved | spec.md#FR-009, #SC-004 (no secret in logs or stored records) |
 | D3 | plan | #1733 merged: what does #1951 still build? | Reuse #1733's link create/redeem (10-min TTL), `/auth/local`, loopback cookie rule, WS auth, client `?link=` redemption. #1951 adds --serve-web/bind/default port, same-origin static serving, link at start (TTY) + `local link`/`reset` over the Unix socket, supersede/restart discard of pending links, per-origin refresh binding (FR-013), unit install, strings. Spec FR-010 aligned to 10 min. | agent-resolved | research.md#R1; crates/micold-core/src/orchestrator/signin.rs LOCAL_LINK_TTL_SECS |
 | D4 | tasks | Milestones: M1 = Setup+Foundational+US1, M2 = US2, M3 = US3 (two P1 stories) | US2 is its own milestone; M1 ships on #1733's auth (loopback, one-time link) and M2 adds the binding. Plan file table and test locations aligned to tasks after analyze (F1, F2, A2). | agent-resolved | tasks.md#milestones |
+| D5 | M1 | Push M1 on CI instead of a green local gate? | Yes: CI is the gate for M1; the 10 stable local failures reproduce on origin/main | decided by user | Open escalation, 2026-12-11 |
 
 ## Review rounds
 
@@ -52,6 +54,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Spec | 4 | design | 49b355bcbfa771bd5647c9db26c2440fde79ed75 | 93c43fd175fb6f537b811857f806e5ec2e0621c9:49b355bcbfa771bd5647c9db26c2440fde79ed75 | CLEAN: scoped re-review of round 3 fixes |
 | Plan | 4 | design | 49b355bcbfa771bd5647c9db26c2440fde79ed75 | 93c43fd175fb6f537b811857f806e5ec2e0621c9:49b355bcbfa771bd5647c9db26c2440fde79ed75 | CLEAN: scoped re-review of round 3 fixes |
 | Tasks | 4 | design | 49b355bcbfa771bd5647c9db26c2440fde79ed75 | 93c43fd175fb6f537b811857f806e5ec2e0621c9:49b355bcbfa771bd5647c9db26c2440fde79ed75 | CLEAN: scoped re-review of round 3 fixes |
+| Review A | 1 | 2329 | 4ee854278036e484a0d776b788ac2bc85cb9955f | 70453d3950c0be919a21125523d1cd001962eecb:a400971de72efe6f3e517ae74dbb71b8ac74e3bc | CHANGES: 2 important fixed (hashed asset 404, superseded refusal), 4 nits left; see rounds 2-3 |
+| Review B | 1 | 2329 | 4ee854278036e484a0d776b788ac2bc85cb9955f | 70453d3950c0be919a21125523d1cd001962eecb:a400971de72efe6f3e517ae74dbb71b8ac74e3bc | CHANGES: drift-M1.md written, Verify covered by gate, TDD dir declined; fixes re-reviewed in rounds 2-3 |
+| Re-review of fixes | 2 | 2329 | 4ee854278036e484a0d776b788ac2bc85cb9955f | c10df89af79cee2b5019eae4cf734bf2e7ea1ad1:be642d305a04962cdddf79f3197b5747233c50ad | CHANGES: MAJOR no test for superseded message, fixed in 4ee85427 |
+| Re-review of fixes | 3 | 2329 | 4ee854278036e484a0d776b788ac2bc85cb9955f | ad0adaae2abdc0ed020edab2ee2ea762fec3ef2e:4ee854278036e484a0d776b788ac2bc85cb9955f | CLEAN |
 
 ## Declined review findings
 
@@ -73,3 +79,7 @@ None.
 ## Follow-ups not done
 
 None.
+
+## M1 review notes
+
+Review A (code-review high): 6 findings; fixed the missing hashed asset 404 / no-cache shell and the superseded-link refusal; the rest (nits: ready-line names `local link`, which M3 adds; web.rs Response type; e2e flag in the local bundle; docs of the same-origin default) left. Review B (sonnet): F1 Verify covered by the gate's lib run; F2 drift-M1.md written; F3 no TDD artifacts kept. Full gate: fmt and clippy green; tests 8097 passed, 48 failed in unrelated environment-bound tests (process groups, git credentials, daemon stop, review git tests); every local_mode, store and auth test passed; CI validates.

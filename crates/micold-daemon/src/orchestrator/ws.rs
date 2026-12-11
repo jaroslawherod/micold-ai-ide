@@ -92,6 +92,9 @@ pub struct ApiOptions {
     pub users: Option<Arc<super::user_ops::UserOps>>,
     /// How long a socket may take to send its first frame (FR-002), then it is closed 4408.
     pub auth_timeout: Duration,
+    /// The web client bundle served on this listener (#1951, local mode); without one every path
+    /// but `/api/ws` and `/auth/*` is the upgrade's 404.
+    pub web: Option<Arc<super::web::WebRoot>>,
     /// Where the orchestrator reads GitHub for the web client (#2126, FR-018):
     /// `MICOLD_GITHUB_API_URL`, else `https://api.github.com`; tests serve a loopback fake.
     pub github_api: String,
@@ -109,6 +112,7 @@ impl Default for ApiOptions {
             auth_http: None,
             users: None,
             auth_timeout: AUTH_TIMEOUT,
+            web: None,
             github_api: super::github_api::base_url(),
         }
     }
@@ -157,6 +161,7 @@ pub async fn serve(
         let allow = Arc::clone(&allow);
         let handshake = options.handshake;
         let auth_http = options.auth_http.clone();
+        let web = options.web.clone();
         sockets.spawn(async move {
             let _slot = slot;
             let target = tokio::time::timeout(handshake, peek_path(&stream)).await;
@@ -174,6 +179,13 @@ pub async fn serve(
                         }
                     }
                     return;
+                }
+                if let Some(web) = &web {
+                    if path != PATH && super::web::is_bundle_path(path) {
+                        let _ =
+                            tokio::time::timeout(handshake, super::web::serve(web, stream)).await;
+                        return;
+                    }
                 }
             }
             match tokio::time::timeout(handshake, upgrade(stream, peer, &allow)).await {

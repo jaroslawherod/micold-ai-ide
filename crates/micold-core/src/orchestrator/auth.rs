@@ -609,6 +609,10 @@ pub trait AuthStore: Send + Sync {
         created_at: u64,
         expires_at: u64,
     ) -> Result<(), StoreError>;
+    /// Supersede every pending local link (unredeemed, not yet superseded) at `at`, so none can
+    /// be redeemed any more (#1951, FR-010: a restart, and a newer link, drop earlier ones); how
+    /// many were. Redeemed and already superseded rows are left as they are.
+    fn discard_pending_local_links(&self, at: u64) -> Result<u64, StoreError>;
     /// Redeem a local link once, atomically, and return the owner it signs in: the earliest
     /// created active owner, or, when there is none, a local owner made from `new_owner` (forced
     /// to the owner role, no identity) in the same transaction. Refused, and nothing created,
@@ -717,6 +721,8 @@ pub struct LocalLink {
     pub expires_at: u64,
     /// Unix seconds it was redeemed.
     pub redeemed_at: Option<u64>,
+    /// Unix seconds a newer link or a restart replaced it (#1951); it can no longer be redeemed.
+    pub superseded_at: Option<u64>,
 }
 
 /// An issued certificate as the memory store keeps it.
@@ -1227,9 +1233,23 @@ impl AuthStore for MemoryAuthStore {
                     created_at,
                     expires_at,
                     redeemed_at: None,
+                    superseded_at: None,
                 },
             );
             Ok(())
+        })
+    }
+
+    fn discard_pending_local_links(&self, at: u64) -> Result<u64, StoreError> {
+        self.with(|rows| {
+            let mut count = 0;
+            for link in rows.local_links.values_mut() {
+                if link.redeemed_at.is_none() && link.superseded_at.is_none() {
+                    link.superseded_at = Some(at);
+                    count += 1;
+                }
+            }
+            Ok(count)
         })
     }
 
@@ -1244,6 +1264,9 @@ impl AuthStore for MemoryAuthStore {
                 None => return refused("the local link is unknown"),
                 Some(link) if link.redeemed_at.is_some() => {
                     return refused("the local link was already used")
+                }
+                Some(link) if link.superseded_at.is_some() => {
+                    return refused("the local link was replaced by a newer one")
                 }
                 Some(link) if at >= link.expires_at => {
                     return refused("the local link has expired")

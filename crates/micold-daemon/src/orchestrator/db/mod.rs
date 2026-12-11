@@ -62,6 +62,10 @@ pub mod refusal {
     pub fn token_redeemed(what: &str) -> String {
         format!("the {what} was already redeemed")
     }
+    /// A one-shot token replaced by a newer one (a local link after a restart).
+    pub fn token_superseded(what: &str) -> String {
+        format!("the {what} was replaced by a newer one")
+    }
     /// A one-shot token past its expiry.
     pub fn token_expired(what: &str) -> String {
         format!("the {what} has expired")
