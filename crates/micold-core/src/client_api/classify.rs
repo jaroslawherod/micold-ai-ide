@@ -41,6 +41,7 @@ pub const KINDS: &[&str] = &[
     "answer_permission",
     "answer_confirmation",
     "set_effort",
+    "set_model",
     "set_permission_mode",
     "report_view",
     "add_project",
@@ -156,6 +157,7 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::AnswerPermission { .. }
         | RequestBody::AnswerConfirmation { .. }
         | RequestBody::SetEffort { .. }
+        | RequestBody::SetModel { .. }
         | RequestBody::SetPermissionMode { .. }
         | RequestBody::ReportView { .. }
         | RequestBody::AddProject { .. }
@@ -252,6 +254,7 @@ mod tests {
             }
             "answer_confirmation" => r#","daemon":"d","prompt":1,"allow":true"#,
             "set_effort" => r#","daemon":"d","session":"s","effort":"high""#,
+            "set_model" => r#","daemon":"d","session":"s","model":"opus""#,
             "set_permission_mode" => r#","daemon":"d","session":"s","mode":"auto""#,
             "report_view" => r#","daemon":"d","session":"s""#,
             "list_providers"
@@ -397,6 +400,19 @@ mod tests {
                 Access::Write
             };
             assert_eq!(classify(&sample(kind)), expected, "{kind}");
+        }
+    }
+
+    /// #2344 T002 (research R7): picking a model drives the session as effort and mode do.
+    #[test]
+    fn set_model_takes_the_same_write_access_as_effort_and_mode() {
+        assert!(KINDS.contains(&"set_model"), "set_model is a known request kind");
+        for kind in ["set_effort", "set_permission_mode"] {
+            assert_eq!(
+                classify(&sample("set_model")),
+                classify(&sample(kind)),
+                "set_model needs what {kind} needs"
+            );
         }
     }
 }

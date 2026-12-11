@@ -186,6 +186,19 @@ describe("RealOrchestratorApi transcript (#2061 M3b)", () => {
     transport.deliver({ id: lastId(), type: "error", code: "refused", reason: "invalid_effort", message: "x" });
     await expect(cleared).rejects.toEqual(new ApiError("refused", "invalid_effort"));
   });
+
+  it("sets the model, or the default with no model key (#2344 FR-009)", async () => {
+    const { api, transport, lastId } = await connected();
+    const set = api.setModel({ daemon: d1, session: s9 }, "opus");
+    expect(transport.sent.at(-1)).toMatchObject({ type: "set_model", daemon: "d1", session: "s9", model: "opus" });
+    transport.deliver({ id: lastId(), type: "ok" });
+    await expect(set).resolves.toBeUndefined();
+    const cleared = api.setModel({ daemon: d1, session: s9 }, null);
+    expect(transport.sent.at(-1)).toMatchObject({ type: "set_model", daemon: "d1", session: "s9" });
+    expect(transport.sent.at(-1)).not.toHaveProperty("model");
+    transport.deliver({ id: lastId(), type: "error", code: "refused", reason: "invalid_model", message: "x" });
+    await expect(cleared).rejects.toEqual(new ApiError("refused", "invalid_model"));
+  });
 });
 
 describe("RealOrchestratorApi report_view (#2061 M5g1)", () => {

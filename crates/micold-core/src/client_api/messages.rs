@@ -289,6 +289,18 @@ pub enum RequestBody {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         effort: Option<String>,
     },
+    /// Set a structured session's model: a name such as `sonnet`, `opus` or `haiku`, or absent
+    /// for the CLI's default; answered `ok`, or `refused` with the daemon's reason, `invalid_model`
+    /// for a name the app does not accept (#2344, FR-004, FR-009).
+    SetModel {
+        /// The daemon's id.
+        daemon: String,
+        /// The session's id.
+        session: String,
+        /// The model name; absent or `null` is the CLI's default.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        model: Option<String>,
+    },
     /// What this socket's window has in view (#2061 M5g1): `daemon` and `session` together name
     /// the session in a window that has keyboard focus, so the daemon reads it and counts no
     /// attention event for it; both absent means none (the window lost focus, or shows no
@@ -1512,6 +1524,7 @@ impl RequestBody {
             | Self::SendPrompt { daemon, .. }
             | Self::AnswerPermission { daemon, .. }
             | Self::SetEffort { daemon, .. }
+            | Self::SetModel { daemon, .. }
             | Self::SetPermissionMode { daemon, .. }
             | Self::AddProject { daemon, .. }
             | Self::ForgetProject { daemon, .. }
@@ -2680,6 +2693,10 @@ pub struct Session {
     /// The reasoning effort level chosen for it; absent for the agent's default (#2061 M3c).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effort: Option<String>,
+    /// The model chosen for it: absent for the CLI's default, else the model name. Older rows
+    /// without it read as the default (#2344, FR-006).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
     /// The permission mode of a structured session (#2206); absent for a terminal session.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub permission_mode: Option<ClientPermissionMode>,
@@ -3277,6 +3294,63 @@ mod tests {
             "prompts":[{"id":7,"tool_name":"ExitPlanMode","input_preview":"{}",
             "ask":{"kind":"plan_approval","plan":"1. fix"}}]}),
         );
+    }
+
+    /// #2344 T001: `set_model` names a model, or none for the CLI's default (FR-009).
+    #[test]
+    fn set_model_parses_a_name_or_the_default() {
+        assert_eq!(
+            request(r#"{"id":7,"type":"set_model","daemon":"d1","session":"s9","model":"opus"}"#)
+                .body,
+            RequestBody::SetModel {
+                daemon: "d1".into(),
+                session: "s9".into(),
+                model: Some("opus".into()),
+            },
+            "a named model is carried as is"
+        );
+        for text in [
+            r#"{"id":8,"type":"set_model","daemon":"d1","session":"s9"}"#,
+            r#"{"id":8,"type":"set_model","daemon":"d1","session":"s9","model":null}"#,
+        ] {
+            let body = request(text).body;
+            assert_eq!(
+                body,
+                RequestBody::SetModel {
+                    daemon: "d1".into(),
+                    session: "s9".into(),
+                    model: None,
+                },
+                "no model, or null, is the CLI's default: {text}"
+            );
+            assert_eq!(body.daemon(), Some("d1"), "set_model is routed by its daemon");
+        }
+        let value = json!({"id":8,"type":"set_model","daemon":"d1","session":"s9"});
+        let request: ClientRequest = serde_json::from_value(value.clone()).unwrap();
+        assert_eq!(
+            serde_json::to_value(&request).unwrap(),
+            value,
+            "the default model is sent without a `model` key"
+        );
+    }
+
+    /// #2344 T001: the session row carries its model choice, absent for the default.
+    #[test]
+    fn a_sessions_model_is_absent_for_the_default() {
+        let row = json!({"id":"s9","location_id":"d1:p1#main","name":"s","kind":"structured",
+            "state":"idle","reachable":true});
+        let session: Session = serde_json::from_value(row.clone()).unwrap();
+        assert_eq!(session.model, None, "an older row without `model` reads as the default");
+        assert_eq!(
+            serde_json::to_value(&session).unwrap(),
+            row,
+            "the default model is serialised without the key"
+        );
+        let mut named = row;
+        named["model"] = json!("opus");
+        let session: Session = serde_json::from_value(named.clone()).unwrap();
+        assert_eq!(session.model.as_deref(), Some("opus"), "a named model reads as is");
+        assert_eq!(serde_json::to_value(&session).unwrap(), named);
     }
 
     /// #2081 T004: each JSON example of contracts/add-project-url-ws.md parses and serializes

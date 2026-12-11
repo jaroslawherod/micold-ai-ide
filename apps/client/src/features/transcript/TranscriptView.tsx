@@ -215,6 +215,8 @@ export interface TranscriptViewProps {
   daemon: DaemonId;
   project: ProjectId;
   sessionId: SessionId;
+  /** The session row's model; absent is the CLI's default (#2344 FR-003). */
+  model?: string;
   /** The session row's effort level; absent is the agent's default (#2061 T057). */
   effort?: string;
   /** The session row's permission mode and whether Auto fell back to Default (#2206 FR-009, FR-013). */
@@ -235,7 +237,7 @@ export const ENTRY_PAGE = 200;
 /** The transcript's least height above a tall composer, in px. */
 const TRANSCRIPT_MIN_HEIGHT = 96;
 
-export function TranscriptView({ daemon, project, sessionId, effort, permissionMode, autoUnavailable, agents = NO_AGENTS, title }: TranscriptViewProps) {
+export function TranscriptView({ daemon, project, sessionId, model, effort, permissionMode, autoUnavailable, agents = NO_AGENTS, title }: TranscriptViewProps) {
   const t = useT();
   const { orchestrator } = useApi();
   const [state, setState] = useState<TranscriptState>(initialTranscript);
@@ -389,7 +391,7 @@ export function TranscriptView({ daemon, project, sessionId, effort, permissionM
       {/* Pictures, the command list and alerts can make the composer taller than the pane: it then
           shrinks and scrolls, the transcript keeping its minimum (Review A M1b F3). */}
       <ScrollView testID="composer-scroll" style={{ flexGrow: 0, flexShrink: 1 }}>
-        <Composer daemon={daemon} sessionId={sessionId} effort={effort} permissionMode={permissionMode} autoUnavailable={autoUnavailable} enabled={connected && state.connection !== "closed"} connected={connected} onSend={bottom.follow} />
+        <Composer daemon={daemon} sessionId={sessionId} model={model} effort={effort} permissionMode={permissionMode} autoUnavailable={autoUnavailable} enabled={connected && state.connection !== "closed"} connected={connected} onSend={bottom.follow} />
       </ScrollView>
     </View>
   );

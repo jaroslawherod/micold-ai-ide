@@ -66,6 +66,8 @@ export interface Session {
   displayName?: string;
   /** Its reasoning effort level (#2061 M3c); absent for the agent's default. */
   effort?: string;
+  /** Its model choice (#2344); absent for the CLI's default. */
+  model?: string;
   /** Its permission mode (#2206); absent for a terminal session. */
   permissionMode?: PermissionMode;
   /** The CLI fell back from Auto to Default when it launched (#2206 FR-009); absent means not. */

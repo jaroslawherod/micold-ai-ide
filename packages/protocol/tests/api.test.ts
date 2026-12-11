@@ -24,6 +24,7 @@ function stubApi(): Api {
     answerConfirmation: async () => undefined,
     setPermissionMode: async () => undefined,
     setEffort: async () => undefined,
+    setModel: async () => undefined,
     reportView: async () => undefined,
     addProject: async () => undefined,
     addProjectByUrl: async () => projectId("d1:p1"),

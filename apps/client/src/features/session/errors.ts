@@ -66,6 +66,7 @@ const REFUSALS: Readonly<Record<string, MessageId>> = {
   needs_terminal: "refusal.needsTerminal",
   not_a_terminal: "refusal.notATerminal",
   invalid_effort: "refusal.invalidEffort",
+  invalid_model: "refusal.invalidModel",
   // Auto on a daemon that predates it (#2206 FR-011).
   daemon_needs_upgrade: "refusal.daemonNeedsUpgrade",
   attachment_refused: "refusal.attachmentRefused",
