@@ -216,8 +216,8 @@ have not answered yet, the repeated call waits up to another 60 seconds. If you 
 repeated call is told so. An allow is used once: a later repeat, or one after the 10 minutes, is told
 the request expired, and only a new call without the number asks you again.
 
-If the target changed between the dialog and the repeated call (the session was restarted, its turn
-ended, the parent resolves to another session, or the worktree now has other uncommitted files or
+If the target changed between the dialog and the repeated call (the terminal session you were asked
+to interrupt or type into was restarted, the turn you were asked to interrupt ended, the parent resolves to another session, or the worktree now has other uncommitted files or
 unpushed commits than the dialog listed), nothing is done and the assistant has to ask again, so you
 see the dialog for what it would really do.
 

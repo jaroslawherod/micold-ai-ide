@@ -5592,7 +5592,10 @@ impl DaemonState {
         &self,
         follow_up: crate::mcp::confirm::FollowUp,
     ) -> Result<
-        (crate::mcp::confirm::ConfirmTarget, crate::mcp::confirm::Binding),
+        (
+            crate::mcp::confirm::ConfirmTarget,
+            crate::mcp::confirm::Binding,
+        ),
         micold_core::mcp::errors::OpError,
     > {
         use crate::mcp::confirm::{Follow, CONFIRM_TIMEOUT};
@@ -5613,23 +5616,26 @@ impl DaemonState {
                 binding,
             } => (answer, until, target, binding),
         };
-        let outcome = match tokio::time::timeout_at(until.min(now + CONFIRM_TIMEOUT), &mut answer)
-            .await
-        {
-            Ok(Ok(outcome)) => outcome,
-            Ok(Err(_)) | Err(_) => match answer.try_recv() {
-                // An answer in the same instant the wait ended wins.
-                Ok(outcome) => outcome,
-                Err(_) => {
+        let outcome =
+            match tokio::time::timeout_at(until.min(now + CONFIRM_TIMEOUT), &mut answer).await {
+                Ok(Ok(outcome)) => outcome,
+                Ok(Err(_)) | Err(_) => {
+                    // Answers are sent under the lock: closing the receiver under it means no answer
+                    // can arrive between this check and the detach, and one already sent wins.
                     let mut inner = self.lock();
-                    let (outcome, withdrawn) = inner
-                        .confirmations
-                        .detach(follow_up.id(), tokio::time::Instant::now());
-                    Self::broadcast_locked(&inner, withdrawn.into_iter().collect());
-                    outcome
+                    answer.close();
+                    match answer.try_recv() {
+                        Ok(outcome) => outcome,
+                        Err(_) => {
+                            let (outcome, withdrawn) = inner
+                                .confirmations
+                                .detach(follow_up.id(), tokio::time::Instant::now());
+                            Self::broadcast_locked(&inner, withdrawn.into_iter().collect());
+                            outcome
+                        }
+                    }
                 }
-            },
-        };
+            };
         outcome.into_result().map(|()| (target, binding))
     }
 

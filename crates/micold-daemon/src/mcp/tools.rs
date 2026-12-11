@@ -118,8 +118,8 @@ pub async fn call(
     let result = match parsed {
         Ok((
             Operation::DeleteWorktree {
-            worktree,
-            stop_sessions,
+                worktree,
+                stop_sessions,
                 delete_branch,
             },
             asking,
@@ -946,6 +946,10 @@ async fn session_lifecycle(
     let confirm = policy_for(&who, &operation)?;
     let own = policy::is_self_targeted(&who, &operation);
     if !delete && !state.session_has_process(session) {
+        // Nothing to stop: a follow-up's request is used by this call, and its prompt withdrawn.
+        if let Some(follow_up) = asking.follow_up {
+            state.spend_confirmation(follow_up);
+        }
         return Ok((
             json!({ "lifecycle": lifecycle_name(&summary.lifecycle) }),
             None,

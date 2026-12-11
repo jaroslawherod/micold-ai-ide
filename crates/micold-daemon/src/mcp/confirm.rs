@@ -392,7 +392,8 @@ impl Registry {
     /// Check a follow-up's id against `caller` and its call `key` (FR-011, FR-012). Unknown ids,
     /// another caller's and another call's all fail with the same `invalid_input`.
     pub fn claim(&self, id: u64, caller: SessionId, key: &CallKey) -> Result<FollowUp, OpError> {
-        let unknown = || OpError::invalid_input(format!("no confirmation request {id} for this call"));
+        let unknown =
+            || OpError::invalid_input(format!("no confirmation request {id} for this call"));
         if let Some(live) = self.live.get(&id) {
             if live.request.caller != caller || live.key != *key {
                 return Err(unknown());
@@ -444,14 +445,18 @@ impl Registry {
 
     /// A follow-up's wait on request `id` ended at `now` without an answer: it expires when its
     /// retained period is over, else the waiter is detached and the follow-up answers `pending`.
-    /// Returns that answer and, when it expired, the withdrawal to broadcast.
+    /// The caller closes its receiver first, so only its own (closed) waiter is dropped, never one
+    /// a later follow-up installed meanwhile. Returns that answer and, when it expired, the
+    /// withdrawal to broadcast.
     pub fn detach(&mut self, id: u64, now: Instant) -> (ConfirmOutcome, Option<DaemonMsg>) {
         if let Some(withdrawn) = self.expire(id, now) {
             return (ConfirmOutcome::Expired(id), Some(withdrawn));
         }
         match self.live.get_mut(&id).map(|live| &mut live.phase) {
             Some(Phase::Retained { waiter, .. }) => {
-                *waiter = None;
+                if waiter.as_ref().is_some_and(oneshot::Sender::is_closed) {
+                    *waiter = None;
+                }
                 (ConfirmOutcome::Pending(id), None)
             }
             Some(_) => (ConfirmOutcome::Pending(id), None),
@@ -657,7 +662,11 @@ mod tests {
         assert!(registry.retain(opened.id, opened.deadline).is_none());
         let replay = registry.replay(opened.deadline + Duration::from_secs(60));
         assert_eq!(replay.len(), 1);
-        assert_eq!(expires_in(&replay[0]), 540_000, "the time left of the retained period");
+        assert_eq!(
+            expires_in(&replay[0]),
+            540_000,
+            "the time left of the retained period"
+        );
     }
 
     #[test]
@@ -665,8 +674,14 @@ mod tests {
         let t0 = Instant::now();
         let (mut registry, id, until) = retained(t0);
         assert!(registry.answer(id, true).is_some());
-        assert!(registry.replay(t0).is_empty(), "an allowed prompt is not shown");
-        assert!(registry.answer(id, false).is_none(), "the first answer wins");
+        assert!(
+            registry.replay(t0).is_empty(),
+            "an allowed prompt is not shown"
+        );
+        assert!(
+            registry.answer(id, false).is_none(),
+            "the first answer wins"
+        );
         let follow_up = registry.claim(id, sid(1), &key(9)).unwrap();
         assert!(matches!(
             registry.follow(follow_up, until - Duration::from_secs(1)),
@@ -719,10 +734,15 @@ mod tests {
         let Follow::Wait { answer, .. } = registry.follow(follow_up, t0) else {
             panic!("waits");
         };
-        assert!(registry.expire(id, until - Duration::from_millis(1)).is_none());
+        assert!(registry
+            .expire(id, until - Duration::from_millis(1))
+            .is_none());
         assert!(registry.expire(id, until).is_some(), "withdrawn at until");
         assert_eq!(answer.await.unwrap(), ConfirmOutcome::Expired(id));
-        assert!(registry.expire(id, until).is_none(), "first transition wins");
+        assert!(
+            registry.expire(id, until).is_none(),
+            "first transition wins"
+        );
 
         let (mut registry, id, until) = retained(t0);
         registry.answer(id, true);
@@ -811,6 +831,31 @@ mod tests {
         let (outcome, withdrawn) = registry.detach(id, until);
         assert_eq!(outcome, ConfirmOutcome::Expired(id));
         assert!(withdrawn.is_some());
+    }
+
+    #[test]
+    fn a_detach_keeps_the_waiter_of_a_later_follow_up() {
+        let t0 = Instant::now();
+        let (mut registry, id, until) = retained(t0);
+        let follow_up = registry.claim(id, sid(1), &key(9)).unwrap();
+        let Follow::Wait {
+            answer: mut first, ..
+        } = registry.follow(follow_up, t0)
+        else {
+            panic!("a retained request is waited on");
+        };
+        let Follow::Wait {
+            answer: mut second, ..
+        } = registry.follow(follow_up, t0)
+        else {
+            panic!("a retained request is waited on");
+        };
+        assert_eq!(first.try_recv(), Ok(ConfirmOutcome::Pending(id)));
+        first.close();
+        let (outcome, _) = registry.detach(id, until - Duration::from_secs(1));
+        assert_eq!(outcome, ConfirmOutcome::Pending(id));
+        registry.answer(id, true);
+        assert_eq!(second.try_recv(), Ok(ConfirmOutcome::Allowed));
     }
 
     #[test]

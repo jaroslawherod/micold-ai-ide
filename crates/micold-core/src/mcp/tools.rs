@@ -1622,7 +1622,10 @@ mod tests {
         assert!(instructions.contains("pending"), "{instructions}");
         for (name, _) in confirming_calls() {
             let description = listed(name)["description"].as_str().unwrap().to_string();
-            assert!(description.contains("confirmation_id"), "{name}: {description}");
+            assert!(
+                description.contains("confirmation_id"),
+                "{name}: {description}"
+            );
             assert!(description.contains("pending"), "{name}: {description}");
         }
     }
