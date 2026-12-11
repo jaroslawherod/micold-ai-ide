@@ -406,7 +406,10 @@ mod tests {
     /// #2344 T002 (research R7): picking a model drives the session as effort and mode do.
     #[test]
     fn set_model_takes_the_same_write_access_as_effort_and_mode() {
-        assert!(KINDS.contains(&"set_model"), "set_model is a known request kind");
+        assert!(
+            KINDS.contains(&"set_model"),
+            "set_model is a known request kind"
+        );
         for kind in ["set_effort", "set_permission_mode"] {
             assert_eq!(
                 classify(&sample("set_model")),

@@ -2,6 +2,7 @@
 // choice that opens a Menu of the options. The open menu registers in the overlay stack, so Escape
 // closes it alone, and a dialog under it stays open.
 import React from "react";
+import { StyleSheet } from "react-native";
 import { Chip, Menu, useTheme } from "react-native-paper";
 import { useMenuOverlay } from "./useMenuOverlay";
 import { useFocusRing } from "../platform/focusRing";
@@ -36,7 +37,7 @@ export function ChoiceChip({ label, value, options, onChange, repick = false, di
     if (repick || next !== value) onChange(next);
   };
   const chip = (
-    <Chip ref={chipRef} testID={testID} compact disabled={disabled} onPress={() => setOpen(true)} onFocus={ring.onFocus} onBlur={ring.onBlur} style={ring.style} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ expanded: open, disabled }}>
+    <Chip ref={chipRef} testID={testID} compact disabled={disabled} onPress={() => setOpen(true)} onFocus={ring.onFocus} onBlur={ring.onBlur} style={[styles.fit, ring.style]} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ expanded: open, disabled }}>
       {label}
     </Chip>
   );
@@ -49,3 +50,6 @@ export function ChoiceChip({ label, value, options, onChange, repick = false, di
     </Menu>
   );
 }
+
+// A long label (a full model name set elsewhere, #2344) ends in an ellipsis rather than overflowing a phone.
+const styles = StyleSheet.create({ fit: { maxWidth: "100%" } });

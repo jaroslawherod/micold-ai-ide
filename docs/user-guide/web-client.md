@@ -221,7 +221,8 @@ already had keep the kind they were created with.
   name, shows as is and is listed too. The choice is kept with the session, also after a restart, and
   applies from the next turn: a turn already running finishes on the model it started with. Every
   window shows the change. If the change is refused, the chip says the model was not changed and why,
-  and keeps naming the session's model. With the client in Polish the chip reads **Model: ...** and the
+  and keeps naming the session's model. A choice made while a turn runs is accepted at once; if Claude
+  Code refuses it when the turn ends, the chip goes back to the previous model without a message. With the client in Polish the chip reads **Model: ...** and the
   default is **Domyślny**.
 - **Permission mode and Auto**: a structured Claude session runs in one permission mode: **Auto**,
   **Default** (asks as your rules say), **Accept edits**, **Plan** or **Bypass** (never asks). **A new

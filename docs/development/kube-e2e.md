@@ -225,7 +225,7 @@ project is cloned and the fake `claude` session runs:
   `set_github_tokens`, `set_github_token`, `get_label_mapping`, `set_label_mapping` (settings
   writes that need their own persistence check); `forget_project` (it would drop the probe's
   project from later restart checks); the structured-session requests `open_transcript`,
-  `close_transcript`, `send_prompt`, `answer_permission`, `set_effort` (a fake `claude` speaking
+  `close_transcript`, `send_prompt`, `answer_permission`, `set_effort`, `set_model` (a fake `claude` speaking
   stream-json; only the launch and permission mode of structured sessions are covered, above); `terminal_input`, `terminal_resize`, `close_terminal`; the other `edit_review`
   operations, `send_review` and `file_diff` with `force_large`.
 

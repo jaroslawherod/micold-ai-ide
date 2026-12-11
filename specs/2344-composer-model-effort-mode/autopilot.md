@@ -48,8 +48,13 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review design PR | 1 | 2346 | fb54aa8dc2c0bf2f94d317584165307639fb44a4 | 5379d1649584ba27dac01f4c394528c6df0069b2:6c2fa254164e6812f5e6a2cad667ad970a4170f3 | CHANGES 1 MAJOR (M1 protocol jest Verify) fixed, 2 MINOR left |
 | Review design PR | 2 | 2346 | fb54aa8dc2c0bf2f94d317584165307639fb44a4 | 4fccf14f77e81d606ad20eb47ff36807b57b0e31:fb54aa8dc2c0bf2f94d317584165307639fb44a4 | CLEAN 1 MINOR left |
 | Review design PR | 3 | 2346 | 5ba82f28be43c67f5228033a75934ec13af21234 | 28c49b2499bf4dc2d4633a359dbedd9052ebc7ba:5ba82f28be43c67f5228033a75934ec13af21234 | CLEAN rebase replay, artifacts unchanged |
+| Review A M1 (code-review high) | 1 | origin/main...HEAD | f02629b8b2156cb01537204dcbbd8b5abc7c78b1 | e981d94514cc5e287b5fa6b4f5e0c56d10d97356:f02629b8b2156cb01537204dcbbd8b5abc7c78b1 | 1 important (guide on deferred refusal: fixed, prose only), 4 nits (long label ellipsis, effort chip clears failure, kube doc fixed; "default" name and duplication declined) |
 
 ## Declined review findings
+
+- Review A M1 (important, code part): a busy pick the CLI refuses at the turn's end reverts the chip without a message. Declined for code: research.md *Deferred refusal* chose this (matches effort, no new wire); the user guide now says so.
+- Review A M1 (nit): `set_model` with `"default"` is stored as a named model. The client sends null for Default; `ModelName` is shared with the desktop app and `default` is a CLI alias; not in M1's scope.
+- Review A M1 (nit): ModelChip/EffortChip and setModel/setEffort duplication. Small and parallel by design (contracts/client-ui.md); `mise run duplication` budget is not in the gate.
 
 | Milestone | Review | Finding | Why declined |
 |---|---|---|---|
