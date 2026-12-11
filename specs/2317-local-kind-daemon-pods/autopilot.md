@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/2317_local-kind-stack-run-2-daemons-each-in-its-own-pod
 - **Started**: 2026-12-09
 - **Phase**: implement
-- **Next step**: orchestrator waits on CI for the M2 PR and merges
+- **Next step**: open escalation: CI red in a daemon test outside the diff; on "re-run", orchestrator re-runs run 48742495352 --failed, waits and merges
 
 ## Pull requests
 
@@ -85,7 +85,14 @@ None.
 
 ## Open escalation
 
-None.
+- **Category**: 5 Non-convergence (CI red outside this flow's code; red-ci.md covers only this flow's code)
+- **Question**: PR #2362's only red check is a Rust daemon test this diff does not touch; re-run the failed job, or treat it as this flow's to fix?
+- **Options**:
+  1. Re-run the failed job (Recommended) — `gh run rerun 48742495352 --failed`; file the flaky test as a separate issue if it fails again
+  2. Investigate and fix the test in this flow — out of #2317's scope (no Rust in M2, D9)
+- **Recommended**: Re-run the failed job — the failure is in code outside the diff
+- **Evidence**: run 48742495352 job `build + test (ubuntu-latest)`: 8298/8299 passed, 1 FAIL `micold-daemon::structured_model of_two_picks_the_last_one_wins` (crates/micold-daemon/tests/structured_model.rs:509, 0.149s). `git diff --name-only origin/main...HEAD` lists no `.rs` or Cargo file. The suspected chart-local.test.sh Python checks ran in `helm chart and orchestrator image (linux)`: SUCCESS. main's CI also failed at 7e8c10bd and f541dfba.
+- **Banner**: sent 2026-12-11
 
 ## Follow-ups not done
 
