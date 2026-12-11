@@ -69,15 +69,15 @@
 
 **Goal**: policies, a `ServiceMonitor` and a CloudNativePG `Cluster` render and validate.
 
-- [ ] T030 [P] [US4] Test first: `scripts/tests/chart-policy.test.sh` (policy part): orchestrator and web policies with the egress and ingress rules of R9, the ops port allowed only from `networkPolicy.monitoring.namespaceSelector`, `clusterCIDRs` as the 443 `except`, and nothing rendered when `networkPolicy.enabled` is false (FR-006, US4-1, US4-2).
-- [ ] T031 [US4] Test first: same file (monitoring and database): `ServiceMonitor` selects the ops Service endpoint `ops` path `/metrics` and fails with the CRD named when `monitoring.coreos.com/v1` is absent; the CNPG `Cluster` renders, `database` volume projects key `uri` as `url`, `state.mode=postgres` needs exactly one of `postgres.enabled`, `database.existingSecret`, `cloudnativepg.enabled` (FR-007, US4-3, US4-4).
-- [ ] T032 [US4] `values.yaml`, `values.schema.json`, `contracts/chart-values.md`: `networkPolicy.*`, `serviceMonitor.*`, `cloudnativepg.*`, the exactly-one database rule.
-- [ ] T033 [P] [US4] `deploy/helm/micold/templates/networkpolicy.yaml` (R9).
-- [ ] T034 [P] [US4] `deploy/helm/micold/templates/servicemonitor.yaml` with the capability `fail` (R10).
-- [ ] T035 [US4] `deploy/helm/micold/templates/cnpg-cluster.yaml`, the `micold.databaseSecret` helper change and the `database` volume projection in `deployment.yaml`; T031 goes green.
-- [ ] T036 [US4] `deploy/helm/micold/ci/policy.yaml` (policies, CNPG, ServiceMonitor) for `chart-check.sh`.
-- [ ] T037 [US4] Document the policy, ServiceMonitor and CloudNativePG values and the `clusterCIDRs` caveat in `deploy/helm/micold/README.md`.
-- [ ] T057 [US4] Add the network policy, monitoring and CloudNativePG sections to `docs/user-guide/kubernetes-install.md`.
+- [x] T030 [P] [US4] Test first: `scripts/tests/chart-policy.test.sh` (policy part): orchestrator and web policies with the egress and ingress rules of R9, the ops port allowed only from `networkPolicy.monitoring.namespaceSelector`, `clusterCIDRs` as the 443 `except`, and nothing rendered when `networkPolicy.enabled` is false (FR-006, US4-1, US4-2).
+- [x] T031 [US4] Test first: same file (monitoring and database): `ServiceMonitor` selects the ops Service endpoint `ops` path `/metrics` and fails with the CRD named when `monitoring.coreos.com/v1` is absent; the CNPG `Cluster` renders, `database` volume projects key `uri` as `url`, `state.mode=postgres` needs exactly one of `postgres.enabled`, `database.existingSecret`, `cloudnativepg.enabled` (FR-007, US4-3, US4-4).
+- [x] T032 [US4] `values.yaml`, `values.schema.json`, `contracts/chart-values.md`: `networkPolicy.*`, `serviceMonitor.*`, `cloudnativepg.*`, the exactly-one database rule.
+- [x] T033 [P] [US4] `deploy/helm/micold/templates/networkpolicy.yaml` (R9).
+- [x] T034 [P] [US4] `deploy/helm/micold/templates/servicemonitor.yaml` with the capability `fail` (R10).
+- [x] T035 [US4] `deploy/helm/micold/templates/cnpg-cluster.yaml`, the `micold.databaseSecret` helper change and the `database` volume projection in `deployment.yaml`; T031 goes green.
+- [x] T036 [US4] `deploy/helm/micold/ci/policy.yaml` (policies, CNPG, ServiceMonitor) for `chart-check.sh`.
+- [x] T037 [US4] Document the policy, ServiceMonitor and CloudNativePG values and the `clusterCIDRs` caveat in `deploy/helm/micold/README.md`.
+- [x] T057 [US4] Add the network policy, monitoring and CloudNativePG sections to `docs/user-guide/kubernetes-install.md`.
 
 **Checkpoint**: `mise run gate` green.
 

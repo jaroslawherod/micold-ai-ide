@@ -39,14 +39,37 @@ something that ignores the setting.
 {{- if not (has $mode (list "file" "postgres")) -}}
 {{- fail (printf "state.mode=%s is not supported by this chart: use file or postgres" $mode) -}}
 {{- end -}}
-{{- if and (eq $mode "postgres") (not .Values.postgres.enabled) (not .Values.database.existingSecret) -}}
-{{- fail "state.mode=postgres needs postgres.enabled=true or database.existingSecret" -}}
+{{- if eq $mode "postgres" -}}
+{{- $sources := 0 -}}
+{{- if .Values.postgres.enabled -}}{{- $sources = add1 $sources -}}{{- end -}}
+{{- if .Values.database.existingSecret -}}{{- $sources = add1 $sources -}}{{- end -}}
+{{- if .Values.cloudnativepg.enabled -}}{{- $sources = add1 $sources -}}{{- end -}}
+{{- if ne (int $sources) 1 -}}
+{{- fail "state.mode=postgres needs exactly one of postgres.enabled, database.existingSecret and cloudnativepg.enabled" -}}
+{{- end -}}
+{{- else if .Values.cloudnativepg.enabled -}}
+{{- fail "cloudnativepg.enabled needs state.mode=postgres" -}}
 {{- end -}}
 {{- end -}}
 
-{{/* The Secret whose `url` key holds the database URL: the given one, else the chart's Postgres. */}}
+{{/* The CloudNativePG Cluster's name. */}}
+{{- define "micold.cnpgName" -}}
+{{- printf "%s-db" (include "micold.fullname" .) -}}
+{{- end -}}
+
+{{/*
+The Secret that holds the database URL: CloudNativePG's app Secret `<cluster>-app` (key `uri`), else
+the given one, else the chart's Postgres (key `url`).
+*/}}
 {{- define "micold.databaseSecret" -}}
-{{- default (printf "%s-postgres" (include "micold.fullname" .)) .Values.database.existingSecret -}}
+{{- if .Values.cloudnativepg.enabled -}}{{ printf "%s-app" (include "micold.cnpgName" .) }}
+{{- else -}}{{ default (printf "%s-postgres" (include "micold.fullname" .)) .Values.database.existingSecret }}
+{{- end -}}
+{{- end -}}
+
+{{/* The key of the database Secret that holds the URL. */}}
+{{- define "micold.databaseSecretKey" -}}
+{{- if .Values.cloudnativepg.enabled -}}uri{{- else -}}url{{- end -}}
 {{- end -}}
 
 {{/*
@@ -240,4 +263,38 @@ Fail when a CRD is not installed (capabilityChecks): include "micold.requireCRD"
 {{- if and .Values.gateway.enabled .Values.gateway.host -}}{{- $hosts = append $hosts .Values.gateway.host -}}{{- end -}}
 {{- if and .Values.ingress.enabled .Values.ingress.host -}}{{- $hosts = append $hosts .Values.ingress.host -}}{{- end -}}
 {{- join "\n" ($hosts | uniq) -}}
+{{- end }}
+
+{{/* One NetworkPolicy peer from a {namespaceSelector, podSelector} value (one list item). */}}
+{{- define "micold.npPeer" -}}
+{{- with .namespaceSelector }}
+- namespaceSelector:
+    {{- toYaml . | nindent 4 }}
+  {{- with $.podSelector }}
+  podSelector:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+{{- else }}
+{{- with .podSelector }}
+- podSelector:
+    {{- toYaml . | nindent 4 }}
+{{- end }}
+{{- end }}
+{{- end }}
+
+{{/* The networkPolicy.* prerequisites (FR-006): the peers whose port is in use must be named. */}}
+{{- define "micold.networkPolicyChecks" -}}
+{{- $np := .Values.networkPolicy -}}
+{{- if and (include "micold.apiExposed" .) (not (or $np.gateway.namespaceSelector $np.gateway.podSelector)) -}}
+{{- fail "networkPolicy.enabled needs networkPolicy.gateway (a namespaceSelector or podSelector of the gateway or ingress controller) for the API port" -}}
+{{- end -}}
+{{- if and .Values.web.enabled (not (or $np.gateway.namespaceSelector $np.gateway.podSelector)) -}}
+{{- fail "networkPolicy.enabled needs networkPolicy.gateway (a namespaceSelector or podSelector of the gateway or ingress controller) for the web port" -}}
+{{- end -}}
+{{- if and .Values.ops.enabled (not (or $np.monitoring.namespaceSelector $np.monitoring.podSelector)) -}}
+{{- fail "networkPolicy.enabled needs networkPolicy.monitoring (a namespaceSelector or podSelector of Prometheus) for the ops port; set ops.enabled=false to close it" -}}
+{{- end -}}
+{{- if and (eq .Values.state.mode "postgres") .Values.database.existingSecret (not (or $np.database.cidr $np.database.podSelector)) -}}
+{{- fail "networkPolicy.enabled with database.existingSecret needs networkPolicy.database (a cidr or a podSelector): the policy cannot read the Secret's URL" -}}
+{{- end -}}
 {{- end }}
