@@ -42,7 +42,7 @@ describe("Users section (#1953 US1)", () => {
     expect(owner.getByRole("radio", { name: "Owner" })).toBeChecked();
     expect(screen.getByTestId("user-identity-owner-0")).toHaveTextContent("github: owner@example.com");
     const second = within(screen.getByTestId("user-row-u2"));
-    expect(second.getByText("Second user")).toBeTruthy();
+    expect(second.getByText("Ada Lovelace")).toBeTruthy();
     expect(second.getByRole("radio", { name: "Viewer" })).toBeChecked();
     expect(screen.getByTestId("user-identity-u2-0")).toHaveTextContent("google: u2@example.com · not verified");
   });
@@ -56,13 +56,13 @@ describe("Users section (#1953 US1)", () => {
 
   it("removes a user only after a confirmation that names them", async () => {
     const mock = await openUsers();
-    await press(screen.getByRole("button", { name: "Remove Second user" }));
-    expect(screen.getByTestId("users-remove-dialog-body")).toHaveTextContent(/Remove Second user\?/);
+    await press(screen.getByRole("button", { name: "Remove Ada Lovelace" }));
+    expect(screen.getByTestId("users-remove-dialog-body")).toHaveTextContent(/Remove Ada Lovelace\?/);
     expect(screen.getByTestId("user-row-u2")).toBeTruthy();
     await press(screen.getByTestId("users-remove-dialog-cancel"));
     expect(screen.queryByTestId("users-remove-dialog")).toBeNull();
     expect((await mock.api.orchestrator.listUsers()).length).toBe(2);
-    await press(screen.getByRole("button", { name: "Remove Second user" }));
+    await press(screen.getByRole("button", { name: "Remove Ada Lovelace" }));
     await press(screen.getByTestId("users-remove-dialog-confirm"));
     await waitFor(() => expect(screen.queryByTestId("user-row-u2")).toBeNull());
     expect(screen.queryByTestId("users-remove-dialog")).toBeNull();
