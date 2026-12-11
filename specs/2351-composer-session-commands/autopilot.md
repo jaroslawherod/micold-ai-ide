@@ -12,8 +12,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2351
 - **Worktree branch**: fix/2351_web-client-typing-in-the-composer-lists-a-fixed
 - **Started**: 2026-12-11
-- **Phase**: plan
-- **Next step**: tasks unit
+- **Phase**: tasks
+- **Next step**: analyze, tasks review, design PR
 
 ## Pull requests
 
@@ -21,13 +21,18 @@ None.
 
 ## Milestones
 
-None yet.
+| Milestone | Tasks | Tier | Status | PR |
+|---|---|---|---|---|
+| M1 — session command list on the transcript wire | T001–T014 | full | pending | — |
+| M2 — web `/` menu lists the session's commands (MVP) | T015–T035 | full | pending | — |
+| M3 — the menu follows the session's latest list | T036–T046 | full | pending | — |
 
 ## Decisions
 
 - Clarify round 1 (2026-12-11): coverage scan found no critical ambiguities; wire shape, transport and history replay are plan-level. No spec change.
 - Plan (2026-12-11): list rides on the transcript (`transcript_opened.commands`+`commands_seq`, push `transcript_commands{seq}`), computed in the orchestrator by core `CommandTracker` over latest Init/CommandsReported; no daemon wire bump (research R1-R5).
 - Plan review F1 (2026-12-11): `/reload-skills` does not change the list (one CommandsReported per spawn, #943 rule); spec US3 prose example changed to a restart, acceptance scenarios unchanged.
+- Tasks (2026-12-11): plan's two milestones cut into three: M1 wire (foundational, observable on `/api/ws`: kept as its own milestone because wire + client together is far over 800 lines), M2 US1+US2 client menu, M3 US3 live list (one milestone per story). M2 keeps 21 tasks: US1's six scenarios share one pipeline (protocol, reducer, rows, palette, composer), no scenario split gives a deliverable alone; US2 is the null branch of the same rows. Plan *Milestones* updated. Polish T047–T048 change no code: close unit. Optional after_tasks hook `speckit.tdd.plan` not run (tests already precede implementation in every phase).
 | # | Phase | Question | Answer | By | Evidence |
 |---|---|---|---|---|---|
 
