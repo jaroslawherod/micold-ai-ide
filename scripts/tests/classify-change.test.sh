@@ -379,7 +379,7 @@ rm -rf "$d"
 rust_case() { # <name> <want> <path>
   local d
   d="$(new_repo)"
-  mkdir -p "$d/$(dirname "$3")"; printf 'a\n' > "$d/$3"; commit_in "$d" rust
+  mkdir -p "$d/$(dirname "$3")"; printf '# a\n' >> "$d/$3"; commit_in "$d" rust
   run_rust "$1" "$2" "$d" HEAD~1 HEAD
   rm -rf "$d"
 }
@@ -414,6 +414,19 @@ rust_case "user guide page a suite reads" true  docs/user-guide/web-client.md
 rust_case "skill a suite reads"          true  .claude/skills/x/SKILL.md
 rust_case "site stage"                   true  site/stage.sh
 rust_case "autopilot eval"               true  evals/autopilot/x.json
+rust_case "spec a quickstart test reads"  true  specs/027-sandboxed-daemon-runtime/quickstart.md
+rust_case "spec contract a test reads"    true  specs/orchestrator/contracts/routed-envelope.md
+rust_case "spec the 552 suite reads"      true  specs/014-hide-agent-worktrees/spec.md
+rust_case "spec checker fixture (010)"    true  specs/010-daemon-session-persistence/spec.md
+rust_case ".config/nextest.toml"          true  .config/nextest.toml
+rust_case "rustfmt.toml"                  true  rustfmt.toml
+rust_case "root package.json"             true  package.json
+rust_case "release-please config"         true  release-please-config.json
+rust_case "release-please manifest"       true  .release-please-manifest.json
+rust_case ".dockerignore"                 true  .dockerignore
+rust_case "assets"                        true  assets/icon.svg
+rust_case ".claude/settings.json"         true  .claude/settings.json
+rust_case ".claude/agents"                true  .claude/agents/x.md
 rust_case "the attributes file itself"   true  .gitattributes
 rust_case "generated client tokens"      true  apps/client/src/theme/tokens.generated.ts
 
