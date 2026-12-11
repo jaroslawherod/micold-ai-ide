@@ -59,6 +59,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M1 review B (conformance, sonnet) | 1 | M1 | e56d429f376b3934a420a66012583224f5360501 | 5833be58594e9ab4a03d65a61a4b7e73d721363b:e56d429f376b3934a420a66012583224f5360501 | CLEAN: plan-drift none; session-probe and local-stack-kind tests green; chart-local not runnable here (no PyYAML), helm template checked by hand |
 | M1 review A (code-review high) | 1 | 2356 | b3cf9789e139b23a1ec8baba3d7840f7c664ef0a | (none, skill review) | CLEAN: findings of round 1 fixed or declined; rebase onto main a clean replay (range-diff identical patches) |
 | M1 review B (conformance, sonnet) | 1 | 2356 | b3cf9789e139b23a1ec8baba3d7840f7c664ef0a | (rebase replay of e56d429f3) | CLEAN: rebase onto main a clean replay (range-diff identical patches), verdict carried |
+| M1 review A (code-review high) | 2 | M1 | b3cf9789e139b23a1ec8baba3d7840f7c664ef0a | (none, skill review) | CLEAN: round 1 findings fixed or declined; rebase onto main a clean replay (range-diff identical patches) |
+| M1 review B (conformance, sonnet) | 2 | M1 | b3cf9789e139b23a1ec8baba3d7840f7c664ef0a | (rebase replay of e56d429f3) | CLEAN: rebase onto main a clean replay (range-diff identical patches), round 1 verdict carried |
 
 ## Declined review findings
 
