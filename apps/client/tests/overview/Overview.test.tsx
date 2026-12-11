@@ -2,9 +2,9 @@
 // cards open their worktree's Changes and whose session lines open their session.
 import React from "react";
 import { AccessibilityInfo } from "react-native";
-import { act, fireEvent, screen } from "@testing-library/react-native";
+import { act, fireEvent, screen, within } from "@testing-library/react-native";
 import { createMockApi } from "@micold/protocol/mock";
-import type { SessionId } from "@micold/protocol";
+import type { LocationId, SessionId } from "@micold/protocol";
 import { Overview } from "../../src/features/overview/Overview";
 import { SnapshotProvider } from "../../src/features/sidebar/SnapshotProvider";
 import type { LocationRowModel } from "../../src/features/sidebar/store";
@@ -14,18 +14,30 @@ import { renderWithApi } from "../support/renderWithApi";
 async function board(mock = createMockApi()) {
   const opened: SessionId[] = [];
   const changes: LocationRowModel[] = [];
+  const runs: LocationId[] = [];
   const addProject = jest.fn();
   const newSession = jest.fn();
   const { view } = renderWithApi(
     <SnapshotProvider>
-      <Overview wide estimatedWidth={1000} onOpenSession={(id) => opened.push(id)} onOpenChanges={(row) => changes.push(row)} onAddProject={addProject} onNewSession={newSession} />
+      <Overview
+        wide
+        estimatedWidth={1000}
+        onOpenSession={(id) => opened.push(id)}
+        onOpenChanges={(row) => changes.push(row)}
+        onOpenRuns={(id) => runs.push(id)}
+        onAddProject={addProject}
+        onNewSession={newSession}
+      />
     </SnapshotProvider>,
     mock,
   );
   await view;
   await act(async () => {});
-  return { mock, opened, changes, addProject, newSession };
+  return { mock, opened, changes, runs, addProject, newSession };
 }
+
+/** The card of a worktree, by the start of its label. */
+const cardOf = (label: string) => screen.getAllByTestId("overview-card").find((c) => (c.props.accessibilityLabel as string).startsWith(label))!;
 
 type Host = { props: { testID?: string; accessibilityLabel?: string } };
 /** Group headers and card labels in board order: the grid's children. */
@@ -105,6 +117,45 @@ describe("Overview triage board", () => {
     await board(mock);
     expect(screen.getByTestId("triage-counts")).toHaveTextContent(/Needs you: 7/);
     expect(screen.getByTestId("triage-offline")).toHaveTextContent("30 sessions on offline daemons are not counted.");
+  });
+
+  // #1956 T017 (US3 scenarios 1-3; FR-007): the parallel-count badge on the card.
+  describe("parallel-count badge", () => {
+    it("shows the count on a card with two or more running sessions, none below", async () => {
+      await board();
+      // feature-2 (l2) holds two working and one waiting session; default (l1) one working, one waiting.
+      expect(within(cardOf("project-11: feature-2")).getByTestId("card-runs").props.accessibilityLabel).toBe("Open runs, 3 running in parallel");
+      expect(within(cardOf("project-11: feature-2")).getByText("3")).toBeTruthy();
+      expect(within(cardOf("project-11: default worktree")).getByTestId("card-runs")).toBeTruthy();
+      // feature-3 (l3) holds a stopped and a working session: one running.
+      expect(within(cardOf("project-11: feature-3")).queryByTestId("card-runs")).toBeNull();
+    });
+
+    it("opens Runs and not Changes from the badge; the rest of the card still opens Changes", async () => {
+      const { runs, changes } = await board();
+      const card = cardOf("project-11: feature-2");
+      await act(async () => fireEvent.press(within(card).getByTestId("card-runs")));
+      expect(runs).toEqual(["d1-p1-l2"]);
+      expect(changes).toHaveLength(0);
+      await act(async () => fireEvent.press(within(card).getByTestId("overview-card-open")));
+      expect(changes).toHaveLength(1);
+      expect(runs).toHaveLength(1);
+    });
+
+    it("follows the snapshot: gone at one running session", async () => {
+      const { mock } = await board();
+      const snap = await mock.api.orchestrator.getSnapshot();
+      await act(async () => mock.control.pushChange({ kind: "session-state", sessionId: snap.sessions[1]!.id, state: "idle" }));
+      expect(within(cardOf("project-11: default worktree")).queryByTestId("card-runs")).toBeNull();
+    });
+
+    it("does not count an offline daemon's sessions", async () => {
+      const mock = createMockApi();
+      const snap = await mock.api.orchestrator.getSnapshot();
+      mock.control.pushChange({ kind: "daemon-status", daemonId: snap.daemons[0]!.id, status: "offline" });
+      await board(mock);
+      expect(within(cardOf("project-11: feature-2")).queryByTestId("card-runs")).toBeNull();
+    });
   });
 
   it("speaks Polish", async () => {

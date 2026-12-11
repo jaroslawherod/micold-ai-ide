@@ -1,7 +1,7 @@
 // The Overview grid and the stacking breakpoint (FR-012, SC-003, US3 scenarios 1-3; Edge Cases, Viewport).
 import React from "react";
 import { AccessibilityInfo, StyleSheet } from "react-native";
-import { act, fireEvent, screen } from "@testing-library/react-native";
+import { act, fireEvent, screen, within } from "@testing-library/react-native";
 import Index from "../../app/(app)/index";
 import { localeStore } from "../../src/i18n/localeStore";
 import { CARD_GAP, CARD_MIN_WIDTH, gridColumns } from "../../src/theme/layout";
@@ -88,6 +88,32 @@ describe("home layout", () => {
     const snap = await mock.api.orchestrator.getSnapshot();
     await act(async () => mock.control.pushChange({ kind: "session-state", sessionId: snap.sessions[2]!.id, state: "error" }));
     expect(screen.getAllByTestId("overview-card").map((c) => c.props.accessibilityLabel)).toEqual(order);
+  });
+
+  // #1956 T018 (FR-007): the badge takes no room in the card's flow, so a card's height and its
+  // session lines' height of 32 are the same with and without it.
+  it("keeps card and line geometry with the parallel-count badge", async () => {
+    await at(1280);
+    const cards = screen.getAllByTestId("overview-card");
+    const withBadge = cards.filter((c) => within(c).queryByTestId("card-runs"));
+    const without = cards.filter((c) => !within(c).queryByTestId("card-runs"));
+    expect(withBadge.length).toBeGreaterThan(0);
+    expect(without.length).toBeGreaterThan(0);
+    const style = (el: { props: { style?: unknown } }) => StyleSheet.flatten(el.props.style as never) as Record<string, unknown>;
+    // The badge sits out of the flow, in the header corner.
+    for (const card of withBadge) {
+      const corner = within(card).getByTestId("card-runs-corner");
+      expect(style(corner)).toMatchObject({ position: "absolute", top: expect.any(Number) });
+    }
+    // The card's own box and its lines are styled alike either way: no height grows with the badge.
+    const box = ({ width, borderRadius, padding, height, minHeight }: Record<string, unknown>) => ({ width, borderRadius, padding, height, minHeight });
+    expect(box(style(withBadge[0]!))).toEqual(box(style(without[0]!)));
+    const lineHeights = (c: (typeof cards)[number]) =>
+      within(c)
+        .getAllByTestId("overview-session")
+        .map((l) => StyleSheet.flatten((typeof l.props.style === "function" ? l.props.style({ pressed: false }) : l.props.style) as never) as { height?: number })
+        .map((s) => s.height);
+    for (const c of [withBadge[0]!, without[0]!]) for (const h of lineHeights(c)) expect(h).toBe(32);
   });
 
   it("shows an empty Overview with a message", async () => {
