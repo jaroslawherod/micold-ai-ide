@@ -1,0 +1,52 @@
+# Autopilot ledger — #2351 composer-session-commands
+
+Kept by the `speckit-autopilot` skill. Records what this flow owns and how far it got. `resume`
+finds this file by its **Worktree branch** line. Keep it true.
+
+- **Input**: /speckit-autopilot #2351 (labels: bug). Started as the bug flow; switched to feature
+  because the daemon's per-session `CommandList` has no wire path to the web client. Earlier bug
+  ledger: `specs/quick/2026-12-11-2351-composer-session-commands.autopilot.md` (gitignored).
+- **Kind**: feature
+- **Supervised**: yes
+- **Effort**: default
+- **Issue**: #2351
+- **Worktree branch**: fix/2351_web-client-typing-in-the-composer-lists-a-fixed
+- **Started**: 2026-12-11
+- **Phase**: spec
+- **Next step**: spec review
+
+## Pull requests
+
+None.
+
+## Milestones
+
+None yet.
+
+## Decisions
+
+| # | Phase | Question | Answer | By | Evidence |
+|---|---|---|---|---|---|
+
+## Review rounds
+
+| Review | Round | Scope | Head | Snapshot | Verdict |
+|---|---|---|---|---|---|
+| Review spec | 1 | spec.md | 03f61a8ce70bd0a9aa2ac7bfa452adb5c3eafa6c | 87ead2ace78159c923490f991b584ebde322e21e:03f61a8ce70bd0a9aa2ac7bfa452adb5c3eafa6c | pending |
+
+## Declined review findings
+
+| Milestone | Review | Finding | Why declined |
+|---|---|---|---|
+
+## Handover
+
+None.
+
+## Open escalation
+
+None.
+
+## Follow-ups not done
+
+None.
