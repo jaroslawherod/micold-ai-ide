@@ -23,16 +23,17 @@ None.
 
 | Milestone | Tasks | Tier | Status | PR |
 |---|---|---|---|---|
-| M1 — session command list on the transcript wire | T001–T014 | full | pending | — |
-| M2 — web `/` menu lists the session's commands (MVP) | T015–T035 | full | pending | — |
-| M3 — the menu follows the session's latest list | T036–T046 | full | pending | — |
+| M1 — session command list on the transcript wire | T001–T016 | full | pending | — |
+| M2 — web `/` menu lists the session's commands (MVP) | T017–T036 | full | pending | — |
+| M3 — the menu follows the session's latest list | T037–T048 | full | pending | — |
 
 ## Decisions
 
 - Clarify round 1 (2026-12-11): coverage scan found no critical ambiguities; wire shape, transport and history replay are plan-level. No spec change.
 - Plan (2026-12-11): list rides on the transcript (`transcript_opened.commands`+`commands_seq`, push `transcript_commands{seq}`), computed in the orchestrator by core `CommandTracker` over latest Init/CommandsReported; no daemon wire bump (research R1-R5).
 - Plan review F1 (2026-12-11): `/reload-skills` does not change the list (one CommandsReported per spawn, #943 rule); spec US3 prose example changed to a restart, acceptance scenarios unchanged.
-- Tasks (2026-12-11): plan's two milestones cut into three: M1 wire (foundational, observable on `/api/ws`: kept as its own milestone because wire + client together is far over 800 lines), M2 US1+US2 client menu, M3 US3 live list (one milestone per story). M2 keeps 21 tasks: US1's six scenarios share one pipeline (protocol, reducer, rows, palette, composer), no scenario split gives a deliverable alone; US2 is the null branch of the same rows. Plan *Milestones* updated. Polish T047–T048 change no code: close unit. Optional after_tasks hook `speckit.tdd.plan` not run (tests already precede implementation in every phase).
+- Tasks (2026-12-11): plan's two milestones cut into three: M1 wire (foundational, observable on `/api/ws`: kept as its own milestone because wire + client together is far over 800 lines), M2 US1+US2 client menu, M3 US3 live list (one milestone per story). M2 keeps 20 tasks: US1's six scenarios share one pipeline (protocol, reducer, rows, palette, composer), no scenario split gives a deliverable alone; US2 is the null branch of the same rows. Plan *Milestones* updated. Polish T049–T050 change no code: close unit. Optional after_tasks hook `speckit.tdd.plan` not run (tests already precede implementation in every phase).
+- Analyze (2026-12-11): fixed C1 (M3 stack e2e for reopen; real path per milestone stated in tasks and plan Constitution I), C2 (stand-in CLI note in plan), C3 (US2 unit cases folded into T019, T036 a regression guard, no-op task dropped), C4 (orchestrator tests split T006–T008, long-list scenario T023), I1 (spec Assumptions: "daemon" = server side), I3, U1 (2000 ms), U2, U3, U4. E2 not needed: no path is declared `micold-user-facing`. Tasks renumbered T001–T050.
 | # | Phase | Question | Answer | By | Evidence |
 |---|---|---|---|---|---|
 
