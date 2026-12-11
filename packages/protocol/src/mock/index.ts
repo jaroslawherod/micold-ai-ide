@@ -287,7 +287,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
   // What the users screen shows besides the role (#1953 FR-001); only the signed-in owner's own identity carries its subject.
   const mockUserInfo = new Map<string, { name: string; createdAt: number; identities: UserIdentity[] }>([
     ["owner", { name: "Owner", createdAt: MOCK_NOW - 86_400 * 30, identities: [{ provider: "github", email: "owner@example.com", verified: true, subject: "1" }] }],
-    ["u2", { name: "Second user", createdAt: MOCK_NOW - 86_400 * 3, identities: [{ provider: "google", email: "u2@example.com", verified: false }] }],
+    ["u2", { name: "Ada Lovelace", createdAt: MOCK_NOW - 86_400 * 3, identities: [{ provider: "google", email: "u2@example.com", verified: false }] }],
   ]);
   const ownersLeft = (without: string) => [...mockUsers].filter(([id, role]) => role === "owner" && id !== without).length;
   const daemonCerts = new Map<DaemonId, DaemonCert>(buildFixture().daemons.map((d) => [d.id, { state: "valid", expiresAt: MOCK_NOW + 86_400 }]));

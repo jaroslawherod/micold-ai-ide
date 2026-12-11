@@ -69,6 +69,8 @@ None.
 
 PR #2357 attempt 1: `web client e2e` failed in `playwright install --with-deps` (apt packages not found; main's run 48657929540 failed the same way at the same base, a rerun passed). `web client e2e on the real stack` timed out on `structured-default.spec.ts` (new-session dialog; no file of this diff touches it). Mutants cancelled. No code change; failed jobs rerun.
 
+PR #2357 attempt 2 (run 48732895504): `web client e2e` failed on two real regressions of ours. `pseudo.spec.ts` "transforms the Settings page" flagged the mock user name "Second user" (data that looks like a sentence, now visible in the Users card): renamed the mock user to "Ada Lovelace" (and the jest test). `settings-layout.spec.ts` Tab order: the owner mock now has a seventh index entry, Users: the spec waits for it and expects it. `mutants on the diff` was cancelled at its 30 min budget (cargo-mutants auto timeout, no missed mutant reported): left to a rerun, nothing to fix in code. Local check: `jest tests/settings` green (183).
+
 ## Follow-ups not done
 
 None yet.
