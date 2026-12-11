@@ -19,13 +19,14 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|
 | #2346 | design (spec, clarify, plan, tasks) | merged | 19f824d4fe57e35923993851ce4cc4665241fd7a |
 | #2372 | M1 Model chip and set_model | merged | 4edac63be7510cd92dabd9d5fb48394292644c4f |
+| #2378 | M2 Effort and Mode chips | open | — |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
 | M1 | T001–T021 | full | Always-visible Model chip under the pill bar sets the session's model through the new `set_model`; session row carries `model`; user guide | #2372 | merged |
-| M2 | T022–T025 | light | Model, Effort, Mode always visible under the bar; "+" menu trimmed; cross-window model test | PR-M2 | PR open |
+| M2 | T022–T025 | light | Model, Effort, Mode always visible under the bar; "+" menu trimmed; cross-window model test | #2378 | PR open |
 
 ## Decisions
 
