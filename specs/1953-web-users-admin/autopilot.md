@@ -65,6 +65,10 @@ None.
 
 None.
 
+## CI
+
+PR #2357 attempt 1: `web client e2e` failed in `playwright install --with-deps` (apt packages not found; main's run 48657929540 failed the same way at the same base, a rerun passed). `web client e2e on the real stack` timed out on `structured-default.spec.ts` (new-session dialog; no file of this diff touches it). Mutants cancelled. No code change; failed jobs rerun.
+
 ## Follow-ups not done
 
 None yet.
