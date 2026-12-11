@@ -11,13 +11,13 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/2051_agents-m1-control-site-and-customer-edge
 - **Started**: 2026-12-11
 - **Phase**: tasks
-- **Next step**: gate, design PR
+- **Next step**: wait CI, merge design PR #2360, then M1
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
-| #… | Design | open / merged | … |
+| #2360 | Design | open | … |
 
 ## Milestones
 
