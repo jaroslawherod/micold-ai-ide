@@ -14,7 +14,8 @@ const openPicker = async (page: Page) => {
   await expect(picker(page)).toBeVisible();
 };
 /** Selects the `feature-2` worktree of project-11 in the drawer, as the user does before New session. */
-const selectFeature2 = (page: Page) => tree(page).getByRole("treeitem", { name: /^feature-2, branch/ }).first().click();
+// The name, not the row's middle: feature-2 runs three sessions in parallel, so its row has a count badge (#1956).
+const selectFeature2 = (page: Page) => tree(page).getByRole("treeitem", { name: /^feature-2, branch/ }).first().getByTestId("location-name").click();
 
 test("start from the picker: a branch fragment, Down, Enter, then Start, no pointer on the list", async ({ page }) => {
   await signIn(page);

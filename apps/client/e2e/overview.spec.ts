@@ -18,16 +18,23 @@ test("Tab reaches every card and session line with a visible focus ring", async 
   const lines = await page.getByTestId("overview-session").count();
   expect(cards).toBe(30);
   expect(lines).toBe(64);
+  // A card with parallel runs has its count badge in the tab order too (#1956 FR-007).
+  const counts = await page.getByTestId("card-runs").count();
+  expect(counts).toBeGreaterThan(0);
+  const stops = cards + counts + lines;
   await page.getByTestId("overview-card-open").first().focus();
   const seen = new Set<string>();
-  for (let i = 0; i < cards + lines; i += 1) {
+  let card = "";
+  for (let i = 0; i < stops; i += 1) {
     const now = await active(page);
-    expect(now.id).toMatch(/^overview-(card-open|session)$/);
+    expect(now.id).toMatch(/^(overview-(card-open|session)|card-runs)$/);
     expect(now.ring).toBe(true);
-    seen.add(`${now.id}:${now.label}`);
+    // Two counts can read the same: a count is told apart by the card it sits on.
+    if (now.id === "overview-card-open") card = now.label;
+    seen.add(now.id === "card-runs" ? `${now.id}:${card}` : `${now.id}:${now.label}`);
     await page.keyboard.press(tab);
   }
-  expect(seen.size).toBe(cards + lines);
+  expect(seen.size).toBe(stops);
 });
 
 test("Enter on a session line opens the session, Space on a card opens its Changes", async ({ page }) => {
