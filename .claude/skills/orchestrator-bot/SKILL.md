@@ -93,6 +93,26 @@ row check `list_sessions` (absent or stopped = dead). A dead child: restart once
 `create_session` in its worktree and `/speckit-autopilot resume` (or its original prompt), then
 escalate to the user instead of restarting again. Never touch a child's branch, PR or work.
 
+## Heartbeat: check progress periodically and report
+
+Stopgap: the intended design is event driven (the daemon wakes the bot when a child stops, goes idle,
+asks, finishes, or its PR changes state), after which this heartbeat should go. Until the daemon
+sends those events, nothing wakes a bot when a child dies silently, so after the first child starts, schedule a
+heartbeat (`ScheduleWakeup`, or `/loop 30m /orchestrator-bot <bot-name>`; default every 30 minutes,
+at least 20, since each wake re-reads the context). Never poll faster. Each tick:
+
+1. Reread the ledger, then `list_sessions` and `list_worktrees` (unfiltered). For each live row note
+   `lifecycle` and `activity`; a child `idle` or without a process is dead or stalled.
+2. Recover as in "Wake and recover": restart a dead child once, then escalate. Re-send the
+   orchestrator block when a restarted child lost it.
+3. For `done` rows with a PR, check it once with `gh pr view <n> --json state,mergeable` (no CI
+   polling) and note merged, open or conflicting in the ledger.
+4. Report back in one short block: a table of unit, state, and one line of news (PR, blocker,
+   restarted). Say "no change" in one line when nothing moved; send a `PushNotification` only for a
+   dead child, a question waiting for the user, or a finished unit.
+5. When every row is `done`, `failed` or `unreachable`, stop the heartbeat (`ScheduleWakeup` with
+   `stop: true`, or end the loop) and run Finish.
+
 ## Finish
 
 When every row is `done`, `failed` or `unreachable`, print the ledger table and a one-line summary
