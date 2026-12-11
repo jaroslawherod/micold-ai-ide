@@ -10,20 +10,20 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1734
 - **Worktree branch**: feat/1734_triage-roles-audit-log
 - **Started**: 2026-12-08
-- **Phase**: tasks
-- **Next step**: M1 implementation (after design PR merges)
+- **Phase**: milestone M1
+- **Next step**: M1 PR CI and merge, then M2
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
-| #2289 | Design | open | |
+| #2289 | Design | merged | c6002138fc080b6dc11e67bc153cec9d93b017f6 |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T010 | full | Role decision for every request (MVP) | | pending |
+| M1 | T001–T010 | full | Role decision for every request (MVP) | pending PR | in review |
 | M2 | T011–T018, T021 | full | One audit entry before every changing action | | pending |
 | M3 | T019–T020 | full | Self-audited kinds append before the change | | pending |
 | M4 | T022–T028 | full | Owner reads the audit log | | pending |
@@ -31,6 +31,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M6 | T031–T033 | full | Append-only guarantee and MCP actor convention | | pending |
 
 ## Decisions
+
+- M1 gate: `Local gate: scoped only, full gate left to CI` (decided by the user, "Push, CI as gate"). Full local gate was red only from 48 environmental failures plus ws_review::an_unchanged_file_cannot_be_marked... and ws_review_pr::a_comment_is_anchored...
 
 - Tasks: analyze F1 resolved by having the gate skip SelfAudited kinds in M2 (they keep their single entry), M3 reorders them. Spec reworded (FR-004 owner-read exception, US2 sc.3, clarification ref). Polish has no code; left to the close unit.
 
@@ -64,7 +66,7 @@ None.
 
 ## Open escalation
 
-M1 is rebased onto origin/main (2 conflict-free fixes: classify.rs sample row + ws_roles row for `delete_project`), reviewed (A: CLEAN, 3 MINOR; B: only Verify starved on the build lock, Verify run by the unit: ws_roles/ws_audit pass), and committed locally, not pushed. The full `mise run gate` is red here for 48 environmental failures (process groups, file modes, git_credential/gh_shim, journald, autospawn) plus ws_review::an_unchanged_file_cannot_be_marked... and ws_review_pr::a_comment_is_anchored... (daemon `send_review` path, untouched by this diff; not compared against main). The push hook needs a green gate or a recorded tree; recording the tree was denied by the permission classifier. Needs the user: allow pushing with CI as the gate (`Local gate: scoped only, full gate left to CI`), or run the gate on a host where those tests pass.
+None.
 
 ## Follow-ups not done
 
