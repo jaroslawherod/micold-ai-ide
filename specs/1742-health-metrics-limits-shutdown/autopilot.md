@@ -10,20 +10,20 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1742
 - **Worktree branch**: feat/1742_triage-health-metrics
 - **Started**: 2026-12-08
-- **Phase**: design-pr
-- **Next step**: orchestrator: wait on CI and merge the design PR; then milestone M1
+- **Phase**: M1
+- **Next step**: M1: continue from *Handover*
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
-| #2358 | Design | open | — |
+| #2358 | Design | merged | 7b222c32a92daa24ea680f617b8217018c7f3b71 |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T014 | full | Metrics on the ops listener | — | pending |
+| M1 | T001–T014 | full | Metrics on the ops listener | — | in progress |
 | M2 | T015–T025 | full | Per-session request limit (rate_limited) | — | pending |
 | M3 | T026–T037 | full | Upgrade limit (4429) and link bandwidth cap | — | pending |
 | M4 | T038–T050 | full | Graceful shutdown on SIGTERM | — | pending |
@@ -58,8 +58,33 @@ US2 split along its scenarios (2.1–2.4/2.6 vs 2.5/2.7): ~23 tasks. US3 kept wh
 
 ## Handover
 
-None. <or, when a unit handed over: what is done, the next step, open findings with their review
-snapshots. The next unit sets it back to None.>
+M1 unit 1 handed over at the 150k context cap. Branch reset onto origin/main (7b222c32a); WIP commit
+`wip(1742): M1 metrics wiring, not yet compiled`. No PR yet. No tasks ticked yet.
+
+Done in the tree (written, NOT yet compiled or tested; a shared-build lock held the build the whole time):
+- T001 `rt` on tokio-util; T002 `limits.rs` (doc only) + `metrics.rs` registered in core `orchestrator/mod.rs`.
+- T003+T004 `crates/micold-core/src/orchestrator/metrics.rs`: `Metrics`, `Channel`, `Direction`,
+  `RefusalKind`, `Gauge {LinkedDaemons, ConnectedClients}`, `ConnectedGuard` (via
+  `Metrics::connected(self: &Arc<Self>, Gauge)`), `add_bytes`, `refused`, `set_shutting_down`,
+  `render`, plus 5 unit tests (golden text, label exhaustiveness, counted values, guard + panic,
+  8-thread exactness). TDD note for the cycle log: tests and code were written together; red is to be
+  shown by a deliberate mutant (render returns early, guard Drop no-op, add_bytes halves n) — not run yet.
+- T005 one `Arc<Metrics>`: `Shared.metrics` (+ `Shared::metrics()`), `Ops`/`RunningOps.metrics`,
+  `ws::ApiOptions.metrics`, `AuthHttp::with_metrics`. `run()` builds one and gives it to Ops and
+  ApiListener; `start_authn` passes `api.options.metrics`; `serve_all` takes ops' else api's else default.
+- T007+T009 `ops.rs`: `serve_ops(listener, readiness, metrics)`, `GET /metrics` 200 with
+  `METRICS_CONTENT_TYPE`, other methods 405; test `metrics_answers_200_with_the_rendered_text`.
+- T010 `link.rs` steady(): LinkedDaemons guard (dropped in `end`), Link/In on each read payload,
+  Link/Out in the writer task. T011 `ws.rs`: ConnectedClients guard after auth, Client/In on
+  text/binary frames, Client/Out via new `Connection::send`/`send_text`. T012 counted inside
+  `AuthHttp::limited()` (covers the 429 and the callback refusal).
+
+Next step: `mise run check`, fix compile errors; run the core metrics tests and the mutant; then
+T006 (`crates/micold-daemon/tests/orchestrator/metrics.rs`, register in `main.rs`; harness idea:
+`ws_support::Api::start_with(ApiOptions{metrics,..})` and spawn `ops::serve_ops` with the same Arc,
+daemons via `Api::daemon`, sign-in limit via a minimal `AuthHttp::with_sign_in(..).with_metrics(..)`
+and `http_post` to `/auth/start` — the limiter runs before routing), T008 e2e, T013 chart, T014 docs,
+`tdd/cycle-log.md`, tick T001–T014; then verify.md. Scratch: /tmp/s1742.
 
 ## Open escalation
 
