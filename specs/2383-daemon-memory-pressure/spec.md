@@ -67,10 +67,11 @@ Build memory is bounded by `CARGO_BUILD_JOBS` derived from the memory budget, an
 
 **Acceptance Scenarios**:
 
-1. **Given** a 6 GiB budget, **When** `scripts/build-lock.sh` starts a build with no `CARGO_BUILD_JOBS` set, **Then** it exports a jobs value from a documented formula (4 on 6 GiB, never above `nproc`, at least 1).
-2. **Given** `CARGO_BUILD_JOBS` already set, **When** the wrapper runs, **Then** it leaves the value alone.
-3. **Given** `docs/development/shared-build.md`, **When** read, **Then** it holds peak RSS for `mise run check`, `mise run test-core` and `mise run gate` (each measured, with date, host and command) and a table of recommended host size and concurrent units per memory size.
-4. **Given** the dev profile, **When** evaluated, **Then** the `mold` or lld choice and debuginfo setting are recorded with a measured linker peak, or recorded as already in place (lld with capped threads, `line-tables-only`) with the number.
+1. **Given** a 6 GiB limit (budget 4608 MiB), **When** `scripts/build-lock.sh` starts a build with no `CARGO_BUILD_JOBS` set, **Then** it exports a jobs value from a documented formula (4 on 6 GiB, never above `nproc`, at least 1).
+2. **Given** a 64 GiB limit on a 16-core host, **When** the wrapper runs, **Then** jobs is 16 (clamped to `nproc`).
+3. **Given** `CARGO_BUILD_JOBS` already set, **When** the wrapper runs, **Then** it leaves the value alone.
+4. **Given** `docs/development/shared-build.md`, **When** read, **Then** it holds peak RSS for `mise run check`, `mise run test-core` and `mise run gate` (each measured, with date, host and command) and a table of recommended host size and concurrent units per memory size.
+5. **Given** the dev profile, **When** evaluated, **Then** the `mold` or lld choice and debuginfo setting are recorded with a measured linker peak, or recorded as already in place (lld with capped threads, `line-tables-only`) with the number.
 
 ---
 
@@ -88,7 +89,7 @@ After the daemon restarts, every session that was running is restarted with `res
 2. **Given** a session the user stopped before the restart, **When** the daemon restarts, **Then** it is not restarted.
 3. **Given** the previous daemon run ended with `oom_kill` increased in `memory.events`, **When** the sessions are restarted, **Then** the sidebar shows a "lost to OOM" marker on them, cleared when the user dismisses it or the session next ends normally.
 4. **Given** the restart followed an `oom_kill` and available memory is under the gate threshold, **When** the orchestrator resumes sessions, **Then** it starts them through the gate and cap of US1 and US2 (one at a time when over the cap), queues the rest and marks them as waiting, not all at once.
-5. **Given** a restart loop (the session dies again at once), **When** the daemon restarts it, **Then** it stops after a bounded number of attempts and shows the session as failed, not looping.
+5. **Given** a restart loop (the session dies again at once), **When** the daemon restarts it, **Then** it stops after 3 attempts (default) and shows the session as failed, not looping.
 
 ---
 
@@ -144,15 +145,15 @@ On the host the daemon unit sets `MemoryHigh` below `MemoryMax` and a lower `OOM
 - **FR-004**: The gate MUST fail closed on an unreadable or non-numeric cgroup value, and the existing `--min-mem-mib` option MUST keep working as an explicit threshold override. `AUTOPILOT_SUP_MEM_MIB` keeps overriding the computed available MiB (a test hook); on macOS the limit is `hw.memsize` and used comes from `vm_stat`.
 - **FR-005**: Tests MUST cover the gate with a fake cgroup directory (path overridable by environment): v2, v1, `MemTotal` fallback, unlimited, threshold boundary, malformed input.
 - **FR-006**: `supervisor.sh cap` MUST print `max(1, floor((limit - reserve) / per_unit))`, defaults reserve 1536 MiB and per-unit 1536 MiB, both overridable; the orchestrator-bot skill MUST use it.
-- **FR-007**: `scripts/build-lock.sh` MUST export `CARGO_BUILD_JOBS` = floor(budget MiB / 1024) clamped to [1, nproc] (4 on 6 GiB, per-job figure replaced by M2's measurement) when unset, and MUST NOT override a set value.
+- **FR-007**: `scripts/build-lock.sh` MUST export `CARGO_BUILD_JOBS` = floor(budget MiB / 1024) clamped to [1, nproc], where budget = memory limit minus the 1536 MiB daemon reserve (4608 MiB on 6 GiB gives 4; the per-job 1024 MiB figure is replaced by M2's measurement) when unset, and MUST NOT override a set value.
 - **FR-008**: `docs/development/shared-build.md` MUST record measured peak RSS of `mise run check`, `mise run test-core` and `mise run gate`, the linker and debuginfo decision with its number, and a table of recommended host memory and concurrent units.
 - **FR-009**: The repo MUST document, as host/ops config, `MemoryHigh`, `OOMScoreAdjust` and a build sub-cgroup with example unit text, and `scripts/build-lock.sh` MAY place the build in a sub-cgroup when it can, skipping silently otherwise.
-- **FR-010**: After a daemon restart the orchestrator MUST resume every session recorded as running at the previous shutdown, except sessions the user stopped; attempts MUST be bounded, and after an `oom_kill` the resumes MUST pass the gate and cap of FR-002/FR-006 so they do not restart the overload. Resume runs whether or not cgroup files exist.
+- **FR-010**: After a daemon restart the orchestrator MUST resume every session recorded as running at the previous shutdown, except sessions the user stopped; attempts MUST be bounded (default 3 per session, overridable, asserted by a test), and after an `oom_kill` the resumes MUST pass the gate and cap of FR-002/FR-006 so they do not restart the overload. Resume runs whether or not cgroup files exist.
 - **FR-011**: The orchestrator MUST record whether the previous run ended with a cgroup `oom_kill` increase and expose a "lost to OOM" flag per affected session; the sidebar MUST show it.
 - **FR-012**: The daemon MUST sample cgroup `memory.events` and `memory.current`, log non-zero deltas of `oom`, `oom_kill`, `max`, and serve limit, current, available and counters on a health endpoint.
 - **FR-013**: The client MUST show a warning when `memory.current` exceeds 85% of the limit.
-- **FR-015**: `scripts/build-lock.sh` and the e2e browser launcher MUST set a positive `oom_score_adj` on the processes they start, silently skipping when not permitted.
 - **FR-014**: Without cgroup files, FR-011 to FR-013 MUST degrade to "unavailable" with no error shown.
+- **FR-015**: `scripts/build-lock.sh` and the e2e browser launcher MUST set a positive `oom_score_adj` on the processes they start, silently skipping when not permitted.
 
 ### Key Entities
 
@@ -175,8 +176,8 @@ On the host the daemon unit sets `MemoryHigh` below `MemoryMax` and a lower `OOM
 2. **M2 Build limits and sizing docs** (US3): jobs from budget, measurements, sizing table, ops example units for US6 (docs only).
 3. **M3 Memory sampling and health** (US5 daemon side): sampler, log, health endpoint.
 4. **M4 UI warning** (US5 client side).
-5. **M5 Auto-resume and OOM marker** (US4), using M3's OOM detection.
-6. **M6 Build sub-cgroup in the wrapper and the three-unit acceptance run** (US6 code part, SC-002).
+5. **M5 Auto-resume and OOM marker** (US4), using M3's OOM detection; resume goes through the M1 gate and cap (depends on M1 and M3).
+6. **M6 Build sub-cgroup, per-child `oom_score_adj` (FR-015, wrapper and e2e launcher, with its `scripts/tests/` case) and the three-unit acceptance run** (US6 code part, SC-002).
 
 ## Assumptions
 
