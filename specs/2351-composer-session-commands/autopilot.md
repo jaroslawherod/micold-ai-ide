@@ -20,12 +20,13 @@ finds this file by its **Worktree branch** line. Keep it true.
 | PR | Kind | Status |
 |---|---|---|
 | #2366 | design | merged 1d17c659ae697f9b50eb3ff1059fcad1a23dd72f |
+| #2373 | M1 | open |
 
 ## Milestones
 
 | Milestone | Tasks | Tier | Status | PR |
 |---|---|---|---|---|
-| M1 — session command list on the transcript wire | T001–T016 | full | in progress (T001–T016 done) | — |
+| M1 — session command list on the transcript wire | T001–T016 | full | PR open | #2373 |
 | M2 — web `/` menu lists the session's commands (MVP) | T017–T036 | full | pending | — |
 | M3 — the menu follows the session's latest list | T037–T048 | full | pending | — |
 
@@ -57,6 +58,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review tasks | 2 | 2366 | 45e926a102414978f799dd02fab3bc9b7488974e | b348fef6bca893b295a25720365b9ab7cadce6ad:2cc6db671ec50641cc0b0c463d97d480c3a2d36e | CLEAN (round 2 design verdict, scoped to PR 2366) |
 | Review A M1 (code-review high) | 1 | M1 | 2c5e6441ea04eaf3538d7a9dd57bc105dd820220 | 59aa1b6964f9b687b3dd7f9b5dbe01d8cf4a535d:2c5e6441ea04eaf3538d7a9dd57bc105dd820220 | CLEAN: 0 BLOCKER/MAJOR; 2 pre-existing, 3 nits, all declined |
 | Review B M1 (conformance) | 1 | M1 | 2c5e6441ea04eaf3538d7a9dd57bc105dd820220 | 59aa1b6964f9b687b3dd7f9b5dbe01d8cf4a535d:2c5e6441ea04eaf3538d7a9dd57bc105dd820220 | CLEAN: 2 MINOR (plan drift recorded in drift-M1.md; core integration targets covered by the workspace test run) |
+| Review A M1 (code-review high) | 1 | 2373 | 2c5e6441ea04eaf3538d7a9dd57bc105dd820220 | 59aa1b6964f9b687b3dd7f9b5dbe01d8cf4a535d:2c5e6441ea04eaf3538d7a9dd57bc105dd820220 | CLEAN 0 BLOCKER/MAJOR; 5 declined (2 pre-existing, 3 nits) |
+| Review B M1 (conformance) | 1 | 2373 | 2c5e6441ea04eaf3538d7a9dd57bc105dd820220 | 59aa1b6964f9b687b3dd7f9b5dbe01d8cf4a535d:2c5e6441ea04eaf3538d7a9dd57bc105dd820220 | CLEAN 2 MINOR (drift-M1.md; workspace run) |
 
 ## Declined review findings
 
