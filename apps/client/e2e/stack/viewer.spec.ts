@@ -35,6 +35,7 @@ async function startStructured(page: Page): Promise<string> {
   await expect(page.getByTestId("new-session-fab")).toBeVisible({ timeout: 60_000 });
   await page.getByTestId("new-session-fab").click();
   const dialog = page.getByTestId("new-session-dialog");
+  await dialog.getByTestId("new-session-next").click();
   await dialog.getByRole("radio", { name: "claude_code" }).click({ timeout: 60_000 });
   await dialog.getByRole("button", { name: "Start" }).click();
   await expect(page.getByTestId("transcript-view")).toBeVisible({ timeout: 30_000 });
