@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/2317_local-kind-stack-run-2-daemons-each-in-its-own-pod
 - **Started**: 2026-12-09
 - **Phase**: implement
-- **Next step**: M2 scoped gate + review A, review B, then PR
+- **Next step**: orchestrator waits on CI for the M2 PR and merges
 
 ## Pull requests
 
@@ -25,7 +25,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
 | M1 | T001–T012 | full | `mise run local-stack` runs daemon-0 and daemon-1, both registered as local-0/local-1 | #2356 | merged |
-| M2 | T013–T023 | full | every daemon container bounded by daemons.resources (local, tokens), overridable | | implemented, in review |
+| M2 | T013–T023 | full | every daemon container bounded by daemons.resources (local, tokens), overridable | | PR open |
 | M3 | T024–T029 | light | MICOLD_LOCAL_DAEMONS 1..8 (default 2), bad value refused before any change | | pending |
 | M4 | T030–T033 | light | one sign-in line per daemon; doctor names each unsigned daemon | | pending |
 
@@ -61,6 +61,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M1 review B (conformance, sonnet) | 1 | 2356 | b3cf9789e139b23a1ec8baba3d7840f7c664ef0a | (rebase replay of e56d429f3) | CLEAN: rebase onto main a clean replay (range-diff identical patches), verdict carried |
 | M1 review A (code-review high) | 2 | M1 | b3cf9789e139b23a1ec8baba3d7840f7c664ef0a | (none, skill review) | CLEAN: round 1 findings fixed or declined; rebase onto main a clean replay (range-diff identical patches) |
 | M1 review B (conformance, sonnet) | 2 | M1 | b3cf9789e139b23a1ec8baba3d7840f7c664ef0a | (rebase replay of e56d429f3) | CLEAN: rebase onto main a clean replay (range-diff identical patches), round 1 verdict carried |
+| M2 review A (code-review high) | 1 | M2 | 3f5f80e0c7b484ebe65f33b5b8d71c1517411d8b | 1df22f412739f7a37ef8e8d1636987d03585b7f0:87af6e835e3888f56cc8afc485666d6ec92aedb6 | MINOR-ONLY: 9 findings; 3 important declined (FR-007/FR-008/D2, docs reworded), 4 nits fixed (docs, live check), F7/F9 declined |
+| M2 review B (conformance, sonnet) | 1 | M2 | 3f5f80e0c7b484ebe65f33b5b8d71c1517411d8b | 1f175d5db6c42c3cfef176cdd4775417c12ff16b:3f5f80e0c7b484ebe65f33b5b8d71c1517411d8b | CLEAN: no plan drift; chart-check ok; render checked; Python checks and live job left to CI |
 
 ## Declined review findings
 
@@ -68,6 +70,11 @@ finds this file by its **Worktree branch** line. Keep it true.
 - M1 review A F3 (DAEMONS=2 not passed as --set daemons.count): T009 sets DAEMONS once, M3 (T024–T029) passes it to helm per contracts/cli.md.
 - M1 review A F6 (header and mise.toml wording "a daemon sidecar"): planned in M3 (T027/T028).
 - M1 review A F5 (daemon-1 dir non-empty from seed): covered by F1's fix, both_daemons after each rerun.
+- M2 review A F1 (orchestrator gets no CPU request, so less weight than the daemons): FR-007 and US3-4 put resources on the daemon containers only; the docs claim was reworded instead (fixed, prose). Orchestrator requests: follow-up.
+- M2 review A F2 (6Gi limit can OOM-kill a daemon with its sessions): FR-008 / D2 fix the 6Gi limit (user); the user guide now says so and how to raise it.
+- M2 review A F3 (count x 500m requests may not schedule on a 2-CPU VM): FR-008 / D2 fix the 500m request; overridable in values.
+- M2 review A F7 (Python checks not run locally): PyYAML absent and its install denied on this host; CI's chart job runs them (as in M1).
+- M2 review A F9 (schema accepts any string/number, no `claims`): the shape is contracts/chart-values.md's; the API server validates quantities.
 | Milestone | Review | Finding | Why declined |
 |---|---|---|---|
 
@@ -82,3 +89,4 @@ None.
 ## Follow-ups not done
 
 - Separate daemon pods with enrollment (`--enroll-listen`, Service, per-daemon tokens): out of scope by the scope change; the orchestrator tracks the follow-up issue.
+- Orchestrator container CPU/memory requests, so it keeps CPU weight next to the bounded daemons (M2 review A F1); not in this spec.
