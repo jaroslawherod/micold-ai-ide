@@ -107,6 +107,22 @@ test("FR-030: the effort is switched and the session keeps it", async ({ page })
   await expect(chip).toHaveText("Effort: High", { timeout: 30_000 });
 });
 
+test("FR-003: the model is switched and the session keeps it", async ({ page }) => {
+  await signIn(page);
+  await startStructured(page);
+  // The model chip shows under the bar without the "+" menu (#2344 FR-001).
+  const chip = page.getByTestId("model-chip");
+  await expect(chip).toHaveText("Model: Default");
+  await chip.click();
+  await page.getByRole("menuitem", { name: "Opus", exact: true }).click();
+  // The label follows the session row the feed upserts, so the daemon kept the choice (US1-3).
+  await expect(chip).toHaveText("Model: Opus", { timeout: 30_000 });
+  // A reload reads the row again from the daemon (SC-003).
+  await page.reload();
+  await expect(page.getByTestId("transcript-view")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId("model-chip")).toHaveText("Model: Opus", { timeout: 30_000 });
+});
+
 test("US3-3: a session that asks for the user while elsewhere is listed in the attention list", async ({ page }) => {
   await signIn(page);
   await startStructured(page);

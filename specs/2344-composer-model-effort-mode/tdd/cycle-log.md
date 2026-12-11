@@ -34,3 +34,9 @@ runs as they happened.
 - **Red** (`npx jest tests/transcript/modelChip.test.tsx tests/transcript/composerLayout.test.tsx`): 11 failed, 8 passed — `Unable to find an element with testID: model-chip`.
 - **Green**: `SessionChoiceChips.tsx` (chips moved from Composer.tsx, `ModelChip` added), catalog keys, `invalid_model` mapping, `model` prop through SessionContent/TranscriptView/Composer; 19 passed.
 - **Notes**: the first-child test checked with a mutant (ModelChip moved after the spacer): `Received: null`, then restored.
+
+## Playwright specs, US3-1 and the 360 px check (T016, T026, M1 follow-ups)
+
+- **Tests**: `e2e/composer.spec.ts` (model-chip under the bar, no menu), `e2e/pseudo.spec.ts` (model-chip label localised), `e2e/stack/structured.spec.ts` "FR-003: the model is switched and the session keeps it" (pick Opus, reload, still Opus), `e2e/phone.spec.ts` "at 360 px the model chip is visible and leaves the prompt field whole", `modelChip.test.tsx` "follows a model changed elsewhere, sending nothing (US3-1, T026)".
+- **Red**: not observed. T017-T020 had already shipped the chip and the row path, so these are characterisation tests written after the code; the US3-1 jest test passed on first run (11 passed).
+- **Green**: jest 11 passed; `npm run typecheck` and eslint clean; Playwright runs in verify (`mise run client-e2e`).

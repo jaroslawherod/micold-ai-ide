@@ -75,6 +75,14 @@ describe("model chip", () => {
     expect(models).toEqual(["opus", null]);
   });
 
+  it("follows a model changed elsewhere, sending nothing (US3-1, T026)", async () => {
+    const { models, rerender } = await show();
+    expect(screen.getByRole("button", { name: "Model: Default" })).toBeTruthy();
+    await rerender("opus");
+    expect(screen.getByRole("button", { name: "Model: Opus" })).toBeTruthy();
+    expect(models).toEqual([]);
+  });
+
   it("says an invalid model was not changed, with the reason, and keeps the row's model (US1-6)", async () => {
     await show("sonnet", { refuse: new ApiError("refused", "invalid_model") });
     await pick("opus");

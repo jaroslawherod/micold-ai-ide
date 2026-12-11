@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/2344_web-client-composer-needs-model-selection-effort
 - **Started**: 2026-12-10
 - **Phase**: milestone M1
-- **Next step**: M1: finish T014, T016, T021 and the two follow-ups, then verify.md (gate, reviews), PR
+- **Next step**: M1: verify.md (scoped gate, review A high, review B, client-e2e, full gate), then PR
 
 ## Pull requests
 
@@ -56,13 +56,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-M1 unit 1 handed over at 150k context. Done and committed: T001–T013, T015, T017–T020 (tests red then green; see tdd/cycle-log.md).
-Branch reset onto origin/main (19f824d4f), not pushed, no PR yet. pnpm deps installed in the worktree.
-Next: T014 and T021 (docs/user-guide/web-client.md), T016 (Playwright composer/pseudo/stack specs), then the two ledger follow-ups:
-cover US3-1 (T026's re-render test, now shippable in M1: re-render TranscriptView with `model` undefined→"opus", chip reads "Model: Opus", no request) and add a 360 px
-`apps/client/e2e/phone.spec.ts` check that `model-chip` is visible and does not clip the input; tick T026 or note it in tasks.md.
-Then run the client jest suite and `npm run typecheck` in apps/client, and continue with tasks/verify.md (scoped gate + review A high, review B, `mise run client-e2e`, full gate, PR).
-Scratch: /tmp/claude-2344-m1. Open findings: none.
+None.
 
 ## Open escalation
 
@@ -72,4 +66,4 @@ None.
 
 - Showing the CLI's own refusal text in the chips (client `ApiError` carries only a reason; plan research R3 keeps parity with effort and mode).
 - Offering the CLI's runtime-reported model list in the web client (needs the list relayed through the client API).
-- PR 2346 review MINORs left for the M1 unit to weigh: T026 (US3-1 chip-reads-row test) sits in M2 though T017/T019/T020 ship the behaviour in M1; M1 has no `e2e/phone.spec.ts` check of the new Model chip at 360 px (T023 adds it in M2).
+- PR 2346 review MINORs: done in M1 (T026 test in modelChip.test.tsx; 360 px model-chip check in e2e/phone.spec.ts).

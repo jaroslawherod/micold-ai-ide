@@ -208,13 +208,21 @@ already had keep the kind they were created with.
   card from inside a subagent shows under the group line even while it is folded.
 - **The composer**: one bar under the transcript. The round **More actions** (+) button opens a menu
   of **Attach**, **Slash commands**, **Permission mode**, **Effort** and **Expand editor**; **Permission
-  mode** and **Effort** show their chip below the bar. The prompt field is a rounded pill with
+  mode** and **Effort** show their chip below the bar. The **Model** chip always shows below the bar,
+  without the menu. The prompt field is a rounded pill with
   attach, slash-command and expand icons at its end, and the round **Send** arrow sits beside it. The
   line naming the send keys shows while the field has the focus.
 - **Effort**: the **Effort** chip (from the + menu) names how hard the agent reasons and opens the
   choices: **Default** (the agent's own), **Low**, **Medium**, **High**, **Extra high** or **Max**.
   **Escape** closes the choices without changing anything. The choice is kept with the session and
   every window shows it.
+- **Model**: the **Model** chip names the model the session runs on and opens the choices: **Default**
+  (Claude Code's own), **Sonnet**, **Opus** or **Haiku**; a name set elsewhere, such as a full model
+  name, shows as is and is listed too. The choice is kept with the session, also after a restart, and
+  applies from the next turn: a turn already running finishes on the model it started with. Every
+  window shows the change. If the change is refused, the chip says the model was not changed and why,
+  and keeps naming the session's model. With the client in Polish the chip reads **Model: ...** and the
+  default is **Domyślny**.
 - **Permission mode and Auto**: a structured Claude session runs in one permission mode: **Auto**,
   **Default** (asks as your rules say), **Accept edits**, **Plan** or **Bypass** (never asks). **A new
   structured session starts in Auto**, so it can run unattended without Bypass: Claude's own
@@ -246,8 +254,10 @@ already had keep the kind they were created with.
     `set_permission_mode`; a `create_session` of a Claude session (structured unless it sends
     `structured: false`) that names none starts in Auto
     on a daemon that supports it, in Default on one that does not. The session's row carries
-    `auto_unavailable` after a fallback, and choosing a mode clears it.
-- Every signed-in user may start sessions, send prompts, answer permission prompts, set the permission mode and set effort.
+    `auto_unavailable` after a fallback, and choosing a mode clears it. A client sets a session's
+    model with `set_model`: a name such as `sonnet`, `opus` or `haiku`, or none for Claude Code's
+    default. The session's row carries `model`, absent for the default.
+- Every signed-in user may start sessions, send prompts, answer permission prompts, set the permission mode, set effort and set the model.
 - **Usage and subagents**: the header above the transcript shows the session's tokens (input and
   output) and cost so far, and the subagents the agent started, with their state (running or
   finished). They show as a tree: each subagent with the type and description the agent gave it,
