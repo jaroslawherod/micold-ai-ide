@@ -55,11 +55,18 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review spec | 2 | 2366 | 45e926a102414978f799dd02fab3bc9b7488974e | e7858d932b516b174ded19fa8850dfb77503791a:be5c996c612a2fdcdfbb83666781a078f69aea9b | CLEAN (round 2 design verdict, scoped to PR 2366) |
 | Review plan | 2 | 2366 | 45e926a102414978f799dd02fab3bc9b7488974e | 6be8ae345c17cf6a60048dc813b21cd11d326577:0baf848901a5c0399ae2f1bf4a35faa8feff8d95 | CLEAN (round 2 design verdict, scoped to PR 2366) |
 | Review tasks | 2 | 2366 | 45e926a102414978f799dd02fab3bc9b7488974e | b348fef6bca893b295a25720365b9ab7cadce6ad:2cc6db671ec50641cc0b0c463d97d480c3a2d36e | CLEAN (round 2 design verdict, scoped to PR 2366) |
+| Review A M1 (code-review high) | 1 | M1 | 2c5e6441ea04eaf3538d7a9dd57bc105dd820220 | 59aa1b6964f9b687b3dd7f9b5dbe01d8cf4a535d:2c5e6441ea04eaf3538d7a9dd57bc105dd820220 | CLEAN: 0 BLOCKER/MAJOR; 2 pre-existing, 3 nits, all declined |
+| Review B M1 (conformance) | 1 | M1 | 2c5e6441ea04eaf3538d7a9dd57bc105dd820220 | 59aa1b6964f9b687b3dd7f9b5dbe01d8cf4a535d:2c5e6441ea04eaf3538d7a9dd57bc105dd820220 | CLEAN: 2 MINOR (plan drift recorded in drift-M1.md; core integration targets covered by the workspace test run) |
 
 ## Declined review findings
 
 | Milestone | Review | Finding | Why declined |
 |---|---|---|---|
+| M1 | A (high) | `CommandTracker::observe` pairs a relaunch's new `CommandsReported` with the old `Init` | pre-existing: the daemon's `EventStream::command_list` and the transcript's `hold_command_source` build the same latest-of-each list; FR/R4 define the list that way |
+| M1 | A (high) | Open loses the list once Init and CommandsReported are evicted past `MAX_EVENTS` | pre-existing history bound, not this diff; noted in *Follow-ups not done* |
+| M1 | A (high) | `commands_seq` absent when the open has no list | the contract (contracts/commands-ws.md, T005) says an open without a list has neither field; R5 orders pushes against `commands_seq` only when present |
+| M1 | A (high) | `unreachable!` in `From<TerminalMark> for TerminalReason` | nit: the unit test in `client_api::commands` maps every `TERMINAL_ONLY` entry, run by the gate |
+| M1 | A (high) | `CommandTracker` re-holds latest Init/report like `hold_command_source` | nit: the tracker also dedups what it sent per open; a shared holder is a refactor across three crates' call sites, out of M1's scope |
 
 ## Handover
 
@@ -71,4 +78,4 @@ None.
 
 ## Follow-ups not done
 
-None.
+- Review A M1: a session whose Init and CommandsReported fall out of the bounded history (`MAX_EVENTS`) opens with no list until its next relaunch; pinning the latest of each in the daemon history would fix it (pre-existing).
