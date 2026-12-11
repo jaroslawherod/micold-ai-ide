@@ -1,0 +1,405 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Direction A: Quiet focus (#2381 mockup)</title><style>
+*{box-sizing:border-box;margin:0}
+body{font-family:"Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;background:#888;color:#222;padding:24px}
+.sheet{display:grid;grid-template-columns:repeat(2,780px);gap:32px;justify-content:center}
+.sheet>h1{grid-column:1/3;font:600 22px "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;color:#fff}
+.sheet>p.lead{grid-column:1/3;font:14px/1.5 "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;color:#eee;max-width:900px;margin-top:-20px}
+.col>h2{font:600 15px "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;color:#fff;margin:0 0 12px}
+.cap{font:12px "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;color:#f2f2f2;margin:18px 0 6px}
+.board{width:780px;height:470px;overflow:hidden;position:relative;border-radius:6px}
+.board[data-theme=light]{--bg:#faf9f6;--surface:#ffffff;--surface2:#f2f0ea;--border:#e7e4dc;--text:#2b2925;--muted:#79746b;--accent:#4a6b60;--accent-ink:#ffffff;--accent-soft:#e3ece8;--ok:#4a8a58;--warn:#a8741a;--err:#b0433a;--err-soft:#f8e7e4;--add-bg:#e6f2e8;--del-bg:#f8e6e3;--scrim:rgba(30,28,24,.38)}
+.board[data-theme=dark]{--bg:#1d1c1a;--surface:#252421;--surface2:#2d2c28;--border:#3a3833;--text:#ece9e2;--muted:#9b968b;--accent:#8fb8a8;--accent-ink:#14211c;--accent-soft:#2a3a34;--ok:#7ab887;--warn:#d4a24e;--err:#e0796f;--err-soft:#3b2724;--add-bg:#243528;--del-bg:#3a2622;--scrim:rgba(0,0,0,.55)}
+.app{--u:5px;--fs:14px;--fs-s:12.5px;--r-s:6px;--r-m:10px;--r-l:16px;--r-pill:999px;--shadow:0 8px 28px rgba(0,0,0,.14);--row:34px;
+  width:100%;height:100%;display:flex;background:var(--bg);color:var(--text);font:var(--fs)/1.45 "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;position:relative}
+.mono{font-family:ui-monospace, "SF Mono", Menlo, Consolas, monospace}
+.muted{color:var(--muted)}.sm{font-size:var(--fs-s)}
+.side{width:224px;flex:none;background:var(--surface2);border-right:1px solid var(--border);padding:calc(var(--u)*2);display:flex;flex-direction:column;gap:calc(var(--u)*.5)}
+.side .brand{font-weight:600;padding:var(--u) var(--u) calc(var(--u)*2)}
+.side .grp{font-size:var(--fs-s);color:var(--muted);padding:calc(var(--u)*2) var(--u) var(--u);letter-spacing:.02em}
+.item{height:var(--row);display:flex;align-items:center;gap:calc(var(--u)*1.5);padding:0 calc(var(--u)*1.5);border-radius:var(--r-s);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.item.sel{background:var(--accent-soft)}
+.item .dot{width:7px;height:7px;border-radius:50%;background:var(--muted);flex:none}
+.dot.ok{background:var(--ok)!important}.dot.warn{background:var(--warn)!important}.dot.err{background:var(--err)!important}
+.main{flex:1;min-width:0;display:flex;flex-direction:column}
+.top{height:calc(var(--u)*10);border-bottom:1px solid var(--border);display:flex;align-items:center;gap:calc(var(--u)*2);padding:0 calc(var(--u)*3);flex:none}
+.top .title{font-weight:600}
+.spacer{flex:1}
+.body{flex:1;min-height:0;overflow:hidden;padding:calc(var(--u)*4);display:flex;flex-direction:column;gap:calc(var(--u)*3)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:var(--u);height:calc(var(--u)*7.5);padding:0 calc(var(--u)*3);border-radius:var(--r-m);border:1px solid transparent;font:inherit;font-weight:500;white-space:nowrap}
+.btn.primary{background:var(--accent);color:var(--accent-ink)}
+.btn.tonal{background:var(--accent-soft);color:var(--text)}
+.btn.outline{border-color:var(--border);color:var(--text);background:transparent}
+.btn.text{color:var(--accent);padding:0 calc(var(--u)*2)}
+.btn.danger{background:var(--err);color:#fff}
+.btn.sm{height:calc(var(--u)*6)}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-l);padding:calc(var(--u)*3)}
+.card h3{font-size:var(--fs);font-weight:600}
+.cards{display:grid;grid-template-columns:repeat(2,1fr);gap:calc(var(--u)*3)}
+.pill{display:inline-flex;align-items:center;gap:calc(var(--u)*1);height:calc(var(--u)*4.5);padding:0 calc(var(--u)*1.75);border-radius:var(--r-pill);background:var(--surface2);font-size:var(--fs-s);color:var(--muted);border:1px solid var(--border)}
+.pill.ok{color:var(--ok)}.pill.err{color:var(--err);background:var(--err-soft)}.pill.warn{color:var(--warn)}
+.msg{display:flex;flex-direction:column;gap:var(--u);max-width:560px}
+.msg.user{align-self:flex-end;background:var(--surface2);border-radius:var(--r-l);padding:calc(var(--u)*2) calc(var(--u)*3)}
+.tool{border:1px solid var(--border);border-radius:var(--r-m);background:var(--surface);overflow:hidden}
+.tool .hd{display:flex;align-items:center;gap:calc(var(--u)*2);padding:calc(var(--u)*1.5) calc(var(--u)*2.5);background:var(--surface2);font-size:var(--fs-s)}
+.tool .bd{padding:calc(var(--u)*2) calc(var(--u)*2.5);font:var(--fs-s)/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace}
+.tool.fail{border-color:var(--err)}
+.composer{margin:0 calc(var(--u)*4) calc(var(--u)*4);border:1px solid var(--border);border-radius:var(--r-l);background:var(--surface);padding:calc(var(--u)*2.5) calc(var(--u)*3);display:flex;flex-direction:column;gap:calc(var(--u)*2);box-shadow:var(--shadow)}
+.composer .ph{color:var(--muted);min-height:calc(var(--u)*7)}
+.composer .row{display:flex;align-items:center;gap:calc(var(--u)*2)}
+.icon{width:calc(var(--u)*6.5);height:calc(var(--u)*6.5);border-radius:var(--r-m);display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--border);color:var(--muted)}
+.send{background:var(--accent);color:var(--accent-ink);border-color:transparent}
+.menu{position:absolute;background:var(--surface);border:1px solid var(--border);border-radius:var(--r-l);box-shadow:var(--shadow);padding:var(--u);min-width:200px}
+.field{display:flex;flex-direction:column;gap:var(--u)}
+.input{height:calc(var(--u)*8.5);border:1px solid var(--border);border-radius:var(--r-m);padding:0 calc(var(--u)*2.5);display:flex;align-items:center;background:var(--surface)}
+.seg{display:inline-flex;border:1px solid var(--border);border-radius:var(--r-m);overflow:hidden}
+.seg span{padding:0 calc(var(--u)*3);height:calc(var(--u)*7);display:flex;align-items:center}
+.seg span.on{background:var(--accent-soft);font-weight:500}
+.toggle{width:34px;height:18px;border-radius:99px;background:var(--accent);position:relative}
+.toggle:after{content:"";position:absolute;right:2px;top:2px;width:14px;height:14px;border-radius:50%;background:var(--accent-ink)}
+.scrim{position:absolute;inset:0;background:var(--scrim);display:flex;align-items:center;justify-content:center}
+.dialog{width:380px;background:var(--surface);border:1px solid var(--border);border-radius:var(--r-l);box-shadow:var(--shadow);padding:calc(var(--u)*5);display:flex;flex-direction:column;gap:calc(var(--u)*3.5)}
+.dialog h3{font-size:calc(var(--fs)*1.2);font-weight:600}
+.actions{display:flex;justify-content:flex-end;gap:calc(var(--u)*2)}
+.banner{display:flex;align-items:center;gap:calc(var(--u)*2.5);padding:calc(var(--u)*2) calc(var(--u)*4);background:var(--err-soft);color:var(--err);border-bottom:1px solid var(--border)}
+.center{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:calc(var(--u)*3);text-align:center;padding:calc(var(--u)*6)}
+.glyph{width:calc(var(--u)*14);height:calc(var(--u)*14);border-radius:var(--r-l);background:var(--surface2);border:1px solid var(--border);display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:calc(var(--fs)*1.6)}
+.files{width:220px;flex:none;border-right:1px solid var(--border);padding:calc(var(--u)*2);display:flex;flex-direction:column;gap:calc(var(--u)*.5)}
+.diff{flex:1;font:var(--fs-s)/1.6 ui-monospace, "SF Mono", Menlo, Consolas, monospace;overflow:hidden}
+.diff div{padding:0 calc(var(--u)*3);white-space:pre}
+.diff .add{background:var(--add-bg)}.diff .del{background:var(--del-bg)}.diff .hunk{color:var(--muted);background:var(--surface2)}
+.settings{display:flex;flex:1;min-height:0}
+.snav{width:180px;flex:none;border-right:1px solid var(--border);padding:calc(var(--u)*3) calc(var(--u)*2);display:flex;flex-direction:column;gap:calc(var(--u)*.5)}
+.srow{display:flex;align-items:center;justify-content:space-between;gap:calc(var(--u)*4);padding:calc(var(--u)*2.5) 0;border-bottom:1px solid var(--border)}
+</style></head><body><div class="sheet"><h1>Direction A: Quiet focus</h1><p class="lead">Conversation first. Warm neutrals, one muted accent, soft radii, relaxed spacing, the transcript and composer carry the screen. Sample content only.</p><div class="col"><h2>Light</h2><div class="cap">Shell: sidebar and session list</div><div class="board" id="shell-light" data-theme="light"><div class="app">
+<div class="side">
+  <div class="brand">micold</div>
+  <div class="item">New session</div>
+  <div class="grp">PROJECTS</div>
+  <div class="item">▾ atlas-api</div>
+  <div class="item " style="padding-left:calc(var(--u)*4)"><span class="dot ok"></span> main</div>
+  <div class="item " style="padding-left:calc(var(--u)*4)"><span class="dot warn"></span> feature-login</div>
+  <div class="item" style="padding-left:calc(var(--u)*4)"><span class="dot "></span> fix-paging</div>
+  <div class="item">▸ docs-site</div>
+  <div class="grp">SESSIONS</div>
+  <div class="item"><span class="dot ok"></span> Add retry to client</div>
+  <div class="item sel"><span class="dot warn"></span> Login form review</div>
+  <div class="item"><span class="dot "></span> Paging bug</div>
+  <div class="spacer"></div>
+  <div class="item muted sm">Settings</div>
+</div><div class="main"><div class="top"><span class="title">Overview</span><span class="pill">feature-login</span><span class="spacer"></span><span class="btn primary sm">New session</span><span class="icon">⋯</span></div>
+    <div class="body"><div class="cards">
+      <div class="card"><div style="display:flex;justify-content:space-between;gap:8px"><h3>Login form review</h3><span class="pill warn">Waiting for you</span></div><div class="muted sm mono" style="margin-top:calc(var(--u)*1)">feature-login</div><div class="muted sm" style="margin-top:calc(var(--u)*3)">Updated 2 min ago</div></div><div class="card"><div style="display:flex;justify-content:space-between;gap:8px"><h3>Add retry to client</h3><span class="pill ok">Running</span></div><div class="muted sm mono" style="margin-top:calc(var(--u)*1)">main</div><div class="muted sm" style="margin-top:calc(var(--u)*3)">Updated now ago</div></div><div class="card"><div style="display:flex;justify-content:space-between;gap:8px"><h3>Paging bug</h3><span class="pill ">Idle</span></div><div class="muted sm mono" style="margin-top:calc(var(--u)*1)">fix-paging</div><div class="muted sm" style="margin-top:calc(var(--u)*3)">Updated 1 h ago</div></div><div class="card"><div style="display:flex;justify-content:space-between;gap:8px"><h3>Docs search index</h3><span class="pill ok">Running</span></div><div class="muted sm mono" style="margin-top:calc(var(--u)*1)">docs-site</div><div class="muted sm" style="margin-top:calc(var(--u)*3)">Updated now ago</div></div>
+    </div></div></div></div></div><div class="cap">Transcript with tool cards</div><div class="board" id="transcript-light" data-theme="light"><div class="app">
+<div class="side">
+  <div class="brand">micold</div>
+  <div class="item">New session</div>
+  <div class="grp">PROJECTS</div>
+  <div class="item">▾ atlas-api</div>
+  <div class="item " style="padding-left:calc(var(--u)*4)"><span class="dot ok"></span> main</div>
+  <div class="item " style="padding-left:calc(var(--u)*4)"><span class="dot warn"></span> feature-login</div>
+  <div class="item" style="padding-left:calc(var(--u)*4)"><span class="dot "></span> fix-paging</div>
+  <div class="item">▸ docs-site</div>
+  <div class="grp">SESSIONS</div>
+  <div class="item"><span class="dot ok"></span> Add retry to client</div>
+  <div class="item sel"><span class="dot warn"></span> Login form review</div>
+  <div class="item"><span class="dot "></span> Paging bug</div>
+  <div class="spacer"></div>
+  <div class="item muted sm">Settings</div>
+</div><div class="main"><div class="top"><span class="title">Login form review</span><span class="pill">feature-login</span><span class="spacer"></span><span class="icon">⋯</span></div>
+    <div class="body" style="gap:calc(var(--u)*3.5)">
+      <div class="msg user">Add validation to the login form and show the error under the field.</div>
+      <div class="msg">I'll read the form first, then add the check.
+        <div class="tool"><div class="hd"><span class="dot ok" style="width:7px;height:7px;border-radius:50%"></span><b>Read</b><span class="mono muted">src/login/Form.tsx</span><span class="spacer"></span><span class="muted">48 lines</span></div></div>
+        <div class="tool"><div class="hd"><span class="dot ok" style="width:7px;height:7px;border-radius:50%"></span><b>Edit</b><span class="mono muted">src/login/Form.tsx</span><span class="spacer"></span><span class="pill ok">+6 -1</span></div>
+          <div class="bd"><div style="background:var(--del-bg)">- if (!email) return;</div><div style="background:var(--add-bg)">+ if (!isEmail(email)) {</div><div style="background:var(--add-bg)">+   setError(t("login.emailInvalid"));</div><div style="background:var(--add-bg)">+   return;</div><div style="background:var(--add-bg)">+ }</div></div></div>
+        <div class="tool fail"><div class="hd"><span class="dot err" style="width:7px;height:7px;border-radius:50%"></span><b>Bash</b><span class="mono muted">pnpm test login</span><span class="spacer"></span><span class="pill err">exit 1</span></div></div>
+      </div>
+    </div>
+<div class="composer" style="position:relative">
+  <div class="ph">Ask the agent to work on feature-login</div>
+  <div class="row"><span class="icon">+</span><span class="pill">Plan mode</span><span class="pill">Effort: medium</span><span class="spacer"></span><span class="muted sm">Enter to send</span><span class="icon send">↑</span></div>
+  
+</div></div></div></div><div class="cap">Composer with its menu open</div><div class="board" id="composer-light" data-theme="light"><div class="app">
+<div class="side">
+  <div class="brand">micold</div>
+  <div class="item">New session</div>
+  <div class="grp">PROJECTS</div>
+  <div class="item">▾ atlas-api</div>
+  <div class="item " style="padding-left:calc(var(--u)*4)"><span class="dot ok"></span> main</div>
+  <div class="item " style="padding-left:calc(var(--u)*4)"><span class="dot warn"></span> feature-login</div>
+  <div class="item" style="padding-left:calc(var(--u)*4)"><span class="dot "></span> fix-paging</div>
+  <div class="item">▸ docs-site</div>
+  <div class="grp">SESSIONS</div>
+  <div class="item"><span class="dot ok"></span> Add retry to client</div>
+  <div class="item sel"><span class="dot warn"></span> Login form review</div>
+  <div class="item"><span class="dot "></span> Paging bug</div>
+  <div class="spacer"></div>
+  <div class="item muted sm">Settings</div>
+</div><div class="main"><div class="top"><span class="title">Login form review</span><span class="pill">feature-login</span><span class="spacer"></span><span class="icon">⋯</span></div><div class="body"><div class="msg">Tests failed on the empty password case. Want me to fix it?</div></div>
+<div class="composer" style="position:relative">
+  <div class="ph">Ask the agent to work on feature-login</div>
+  <div class="row"><span class="icon">+</span><span class="pill">Plan mode</span><span class="pill">Effort: medium</span><span class="spacer"></span><span class="muted sm">Enter to send</span><span class="icon send">↑</span></div>
+  <div class="menu" style="left:calc(var(--u)*3);bottom:calc(var(--u)*20)"><div class="item ">Attach file</div><div class="item ">Commands</div><div class="item sel">Mode</div><div class="item ">Effort</div><div class="item ">Expand</div></div>
+</div></div></div></div><div class="cap">Changes and diff view</div><div class="board" id="changes-light" data-theme="light"><div class="app">
+<div class="side">
+  <div class="brand">micold</div>
+  <div class="item">New session</div>
+  <div class="grp">PROJECTS</div>
+  <div class="item">▾ atlas-api</div>
+  <div class="item " style="padding-left:calc(var(--u)*4)"><span class="dot ok"></span> main</div>
+  <div class="item sel" style="padding-left:calc(var(--u)*4)"><span class="dot warn"></span> feature-login</div>
+  <div class="item" style="padding-left:calc(var(--u)*4)"><span class="dot "></span> fix-paging</div>
+  <div class="item">▸ docs-site</div>
+  <div class="grp">SESSIONS</div>
+  <div class="item"><span class="dot ok"></span> Add retry to client</div>
+  <div class="item "><span class="dot warn"></span> Login form review</div>
+  <div class="item"><span class="dot "></span> Paging bug</div>
+  <div class="spacer"></div>
+  <div class="item muted sm">Settings</div>
+</div><div class="main"><div class="top"><span class="title">Changes</span><span class="pill">feature-login</span><span class="spacer"></span><span class="muted sm mono">against main · 2 ahead</span><span class="icon">⋯</span></div>
+    <div style="display:flex;flex:1;min-height:0"><div class="files">
+      <div class="item sel mono sm"><span class="muted">M</span>Form.tsx</div><div class="item  mono sm"><span class="muted">M</span>api.ts</div><div class="item  mono sm"><span class="muted">A</span>validate.ts</div><div class="item  mono sm"><span class="muted">?</span>login.md</div></div>
+      <div class="diff"><div class="hunk">@@ -12,7 +12,10 @@ export function LoginForm()</div><div> const [email, setEmail] = useState("");</div><div class="del">-  if (!email) return;</div><div class="add">+  if (!isEmail(email)) {</div><div class="add">+    setError(t("login.emailInvalid"));</div><div class="add">+    return;</div><div class="add">+  }</div><div> await signIn(email, password);</div><div> </div><div class="hunk">@@ -40,4 +43,6 @@</div><div> return (</div><div class="add">+  <ErrorText id="email-error" text={error} /></div><div>   <Field value={email} /></div></div></div></div></div></div><div class="cap">Settings</div><div class="board" id="settings-light" data-theme="light"><div class="app">
+<div class="side">
+  <div class="brand">micold</div>
+  <div class="item">New session</div>
+  <div class="grp">PROJECTS</div>
+  <div class="item">▾ atlas-api</div>
+  <div class="item " style="padding-left:calc(var(--u)*4)"><span class="dot ok"></span> main</div>
+  <div class="item " style="padding-left:calc(var(--u)*4)"><span class="dot warn"></span> feature-login</div>
+  <div class="item" style="padding-left:calc(var(--u)*4)"><span class="dot "></span> fix-paging</div>
+  <div class="item">▸ docs-site</div>
+  <div class="grp">SESSIONS</div>
+  <div class="item"><span class="dot ok"></span> Add retry to client</div>
+  <div class="item "><span class="dot warn"></span> Login form review</div>
+  <div class="item"><span class="dot "></span> Paging bug</div>
+  <div class="spacer"></div>
+  <div class="item muted sm">Settings</div>
+</div><div class="main"><div class="top"><span class="title">Settings</span><span class="pill">feature-login</span><span class="spacer"></span><span class="icon">⋯</span></div>
+    <div class="settings"><div class="snav"><div class="item ">Account</div><div class="item sel">Appearance</div><div class="item ">Projects</div><div class="item ">Daemons</div><div class="item ">Integrations</div><div class="item ">Tokens</div></div>
+      <div class="body" style="padding-top:calc(var(--u)*2)"><h3 style="font-size:calc(var(--fs)*1.2);font-weight:600">Appearance</h3>
+        <div class="srow"><div><div>Theme</div><div class="muted sm">Follow the system or pick one.</div></div><div class="seg"><span>System</span><span class="on">Light</span><span>Dark</span></div></div>
+        <div class="srow"><div><div>Language</div><div class="muted sm">Applies at once.</div></div><div class="input" style="width:180px">English</div></div>
+        <div class="srow"><div><div>Compact transcript</div><div class="muted sm">Fold tool output by default.</div></div><div class="toggle"></div></div>
+        <div class="actions"><span class="btn text">Reset</span><span class="btn primary">Save</span></div></div></div></div></div></div><div class="cap">Dialog</div><div class="board" id="dialog-light" data-theme="light"><div class="app">
+<div class="side">
+  <div class="brand">micold</div>
+  <div class="item">New session</div>
+  <div class="grp">PROJECTS</div>
+  <div class="item">▾ atlas-api</div>
+  <div class="item " style="padding-left:calc(var(--u)*4)"><span class="dot ok"></span> main</div>
+  <div class="item " style="padding-left:calc(var(--u)*4)"><span class="dot warn"></span> feature-login</div>
+  <div class="item" style="padding-left:calc(var(--u)*4)"><span class="dot "></span> fix-paging</div>
+  <div class="item">▸ docs-site</div>
+  <div class="grp">SESSIONS</div>
+  <div class="item"><span class="dot ok"></span> Add retry to client</div>
+  <div class="item sel"><span class="dot warn"></span> Login form review</div>
+  <div class="item"><span class="dot "></span> Paging bug</div>
+  <div class="spacer"></div>
+  <div class="item muted sm">Settings</div>
+</div><div class="main"><div class="top"><span class="title">Overview</span><span class="pill">feature-login</span><span class="spacer"></span><span class="icon">⋯</span></div><div class="body"><div class="cards"><div class="card"><h3>Login form review</h3></div><div class="card"><h3>Paging bug</h3></div></div></div></div>
+    <div class="scrim"><div class="dialog"><h3>New session</h3><div class="field"><span class="sm muted">Worktree</span><div class="input">feature-login</div></div><div class="field"><span class="sm muted">Agent</span><div class="seg" style="align-self:flex-start"><span class="on">Claude</span><span>Codex</span></div></div><div class="actions"><span class="btn text">Cancel</span><span class="btn primary">Start</span></div></div></div></div></div><div class="cap">Empty state</div><div class="board" id="empty-light" data-theme="light"><div class="app">
+<div class="side">
+  <div class="brand">micold</div>
+  <div class="item">New session</div>
+  <div class="grp">PROJECTS</div>
+  <div class="item">▾ atlas-api</div>
+  <div class="item " style="padding-left:calc(var(--u)*4)"><span class="dot ok"></span> main</div>
+  <div class="item " style="padding-left:calc(var(--u)*4)"><span class="dot warn"></span> feature-login</div>
+  <div class="item" style="padding-left:calc(var(--u)*4)"><span class="dot "></span> fix-paging</div>
+  <div class="item">▸ docs-site</div>
+  <div class="grp">SESSIONS</div>
+  <div class="item"><span class="dot ok"></span> Add retry to client</div>
+  <div class="item "><span class="dot warn"></span> Login form review</div>
+  <div class="item"><span class="dot "></span> Paging bug</div>
+  <div class="spacer"></div>
+  <div class="item muted sm">Settings</div>
+</div><div class="main"><div class="top"><span class="title">Overview</span><span class="pill">feature-login</span><span class="spacer"></span><span class="icon">⋯</span></div><div class="center"><div class="glyph">◌</div><h3 style="font-weight:600">No sessions yet</h3><div class="muted" style="max-width:320px">Start a session in a worktree and it shows up here, with its status and the last change.</div><span class="btn primary">New session</span></div></div></div></div><div class="cap">Error state</div><div class="board" id="error-light" data-theme="light"><div class="app">
+<div class="side">
+  <div class="brand">micold</div>
+  <div class="item">New session</div>
+  <div class="grp">PROJECTS</div>
+  <div class="item">▾ atlas-api</div>
+  <div class="item " style="padding-left:calc(var(--u)*4)"><span class="dot ok"></span> main</div>
+  <div class="item " style="padding-left:calc(var(--u)*4)"><span class="dot warn"></span> feature-login</div>
+  <div class="item" style="padding-left:calc(var(--u)*4)"><span class="dot "></span> fix-paging</div>
+  <div class="item">▸ docs-site</div>
+  <div class="grp">SESSIONS</div>
+  <div class="item"><span class="dot ok"></span> Add retry to client</div>
+  <div class="item sel"><span class="dot warn"></span> Login form review</div>
+  <div class="item"><span class="dot "></span> Paging bug</div>
+  <div class="spacer"></div>
+  <div class="item muted sm">Settings</div>
+</div><div class="main"><div class="banner"><b>Connection lost.</b> Reconnecting to the daemon in 4 s.<span class="spacer"></span><span class="btn outline sm">Retry now</span></div><div class="top"><span class="title">Login form review</span><span class="pill">feature-login</span><span class="spacer"></span><span class="icon">⋯</span></div>
+    <div class="body"><div class="msg">Running the tests.<div class="tool fail"><div class="hd"><span class="dot err" style="width:7px;height:7px;border-radius:50%"></span><b>Bash</b><span class="mono muted">pnpm test login</span><span class="spacer"></span><span class="pill err">exit 1</span></div><div class="bd">FAIL src/login/Form.test.tsx<br>  ✕ rejects an empty password (12 ms)<br>Expected: "Enter a password"<br>Received: undefined</div></div></div></div>
+<div class="composer" style="position:relative">
+  <div class="ph">Ask the agent to work on feature-login</div>
+  <div class="row"><span class="icon">+</span><span class="pill">Plan mode</span><span class="pill">Effort: medium</span><span class="spacer"></span><span class="muted sm">Enter to send</span><span class="icon send">↑</span></div>
+  
+</div></div></div></div></div><div class="col"><h2>Dark</h2><div class="cap">Shell: sidebar and session list</div><div class="board" id="shell-dark" data-theme="dark"><div class="app">
+<div class="side">
+  <div class="brand">micold</div>
+  <div class="item">New session</div>
+  <div class="grp">PROJECTS</div>
+  <div class="item">▾ atlas-api</div>
+  <div class="item " style="padding-left:calc(var(--u)*4)"><span class="dot ok"></span> main</div>
+  <div class="item " style="padding-left:calc(var(--u)*4)"><span class="dot warn"></span> feature-login</div>
+  <div class="item" style="padding-left:calc(var(--u)*4)"><span class="dot "></span> fix-paging</div>
+  <div class="item">▸ docs-site</div>
+  <div class="grp">SESSIONS</div>
+  <div class="item"><span class="dot ok"></span> Add retry to client</div>
+  <div class="item sel"><span class="dot warn"></span> Login form review</div>
+  <div class="item"><span class="dot "></span> Paging bug</div>
+  <div class="spacer"></div>
+  <div class="item muted sm">Settings</div>
+</div><div class="main"><div class="top"><span class="title">Overview</span><span class="pill">feature-login</span><span class="spacer"></span><span class="btn primary sm">New session</span><span class="icon">⋯</span></div>
+    <div class="body"><div class="cards">
+      <div class="card"><div style="display:flex;justify-content:space-between;gap:8px"><h3>Login form review</h3><span class="pill warn">Waiting for you</span></div><div class="muted sm mono" style="margin-top:calc(var(--u)*1)">feature-login</div><div class="muted sm" style="margin-top:calc(var(--u)*3)">Updated 2 min ago</div></div><div class="card"><div style="display:flex;justify-content:space-between;gap:8px"><h3>Add retry to client</h3><span class="pill ok">Running</span></div><div class="muted sm mono" style="margin-top:calc(var(--u)*1)">main</div><div class="muted sm" style="margin-top:calc(var(--u)*3)">Updated now ago</div></div><div class="card"><div style="display:flex;justify-content:space-between;gap:8px"><h3>Paging bug</h3><span class="pill ">Idle</span></div><div class="muted sm mono" style="margin-top:calc(var(--u)*1)">fix-paging</div><div class="muted sm" style="margin-top:calc(var(--u)*3)">Updated 1 h ago</div></div><div class="card"><div style="display:flex;justify-content:space-between;gap:8px"><h3>Docs search index</h3><span class="pill ok">Running</span></div><div class="muted sm mono" style="margin-top:calc(var(--u)*1)">docs-site</div><div class="muted sm" style="margin-top:calc(var(--u)*3)">Updated now ago</div></div>
+    </div></div></div></div></div><div class="cap">Transcript with tool cards</div><div class="board" id="transcript-dark" data-theme="dark"><div class="app">
+<div class="side">
+  <div class="brand">micold</div>
+  <div class="item">New session</div>
+  <div class="grp">PROJECTS</div>
+  <div class="item">▾ atlas-api</div>
+  <div class="item " style="padding-left:calc(var(--u)*4)"><span class="dot ok"></span> main</div>
+  <div class="item " style="padding-left:calc(var(--u)*4)"><span class="dot warn"></span> feature-login</div>
+  <div class="item" style="padding-left:calc(var(--u)*4)"><span class="dot "></span> fix-paging</div>
+  <div class="item">▸ docs-site</div>
+  <div class="grp">SESSIONS</div>
+  <div class="item"><span class="dot ok"></span> Add retry to client</div>
+  <div class="item sel"><span class="dot warn"></span> Login form review</div>
+  <div class="item"><span class="dot "></span> Paging bug</div>
+  <div class="spacer"></div>
+  <div class="item muted sm">Settings</div>
+</div><div class="main"><div class="top"><span class="title">Login form review</span><span class="pill">feature-login</span><span class="spacer"></span><span class="icon">⋯</span></div>
+    <div class="body" style="gap:calc(var(--u)*3.5)">
+      <div class="msg user">Add validation to the login form and show the error under the field.</div>
+      <div class="msg">I'll read the form first, then add the check.
+        <div class="tool"><div class="hd"><span class="dot ok" style="width:7px;height:7px;border-radius:50%"></span><b>Read</b><span class="mono muted">src/login/Form.tsx</span><span class="spacer"></span><span class="muted">48 lines</span></div></div>
+        <div class="tool"><div class="hd"><span class="dot ok" style="width:7px;height:7px;border-radius:50%"></span><b>Edit</b><span class="mono muted">src/login/Form.tsx</span><span class="spacer"></span><span class="pill ok">+6 -1</span></div>
+          <div class="bd"><div style="background:var(--del-bg)">- if (!email) return;</div><div style="background:var(--add-bg)">+ if (!isEmail(email)) {</div><div style="background:var(--add-bg)">+   setError(t("login.emailInvalid"));</div><div style="background:var(--add-bg)">+   return;</div><div style="background:var(--add-bg)">+ }</div></div></div>
+        <div class="tool fail"><div class="hd"><span class="dot err" style="width:7px;height:7px;border-radius:50%"></span><b>Bash</b><span class="mono muted">pnpm test login</span><span class="spacer"></span><span class="pill err">exit 1</span></div></div>
+      </div>
+    </div>
+<div class="composer" style="position:relative">
+  <div class="ph">Ask the agent to work on feature-login</div>
+  <div class="row"><span class="icon">+</span><span class="pill">Plan mode</span><span class="pill">Effort: medium</span><span class="spacer"></span><span class="muted sm">Enter to send</span><span class="icon send">↑</span></div>
+  
+</div></div></div></div><div class="cap">Composer with its menu open</div><div class="board" id="composer-dark" data-theme="dark"><div class="app">
+<div class="side">
+  <div class="brand">micold</div>
+  <div class="item">New session</div>
+  <div class="grp">PROJECTS</div>
+  <div class="item">▾ atlas-api</div>
+  <div class="item " style="padding-left:calc(var(--u)*4)"><span class="dot ok"></span> main</div>
+  <div class="item " style="padding-left:calc(var(--u)*4)"><span class="dot warn"></span> feature-login</div>
+  <div class="item" style="padding-left:calc(var(--u)*4)"><span class="dot "></span> fix-paging</div>
+  <div class="item">▸ docs-site</div>
+  <div class="grp">SESSIONS</div>
+  <div class="item"><span class="dot ok"></span> Add retry to client</div>
+  <div class="item sel"><span class="dot warn"></span> Login form review</div>
+  <div class="item"><span class="dot "></span> Paging bug</div>
+  <div class="spacer"></div>
+  <div class="item muted sm">Settings</div>
+</div><div class="main"><div class="top"><span class="title">Login form review</span><span class="pill">feature-login</span><span class="spacer"></span><span class="icon">⋯</span></div><div class="body"><div class="msg">Tests failed on the empty password case. Want me to fix it?</div></div>
+<div class="composer" style="position:relative">
+  <div class="ph">Ask the agent to work on feature-login</div>
+  <div class="row"><span class="icon">+</span><span class="pill">Plan mode</span><span class="pill">Effort: medium</span><span class="spacer"></span><span class="muted sm">Enter to send</span><span class="icon send">↑</span></div>
+  <div class="menu" style="left:calc(var(--u)*3);bottom:calc(var(--u)*20)"><div class="item ">Attach file</div><div class="item ">Commands</div><div class="item sel">Mode</div><div class="item ">Effort</div><div class="item ">Expand</div></div>
+</div></div></div></div><div class="cap">Changes and diff view</div><div class="board" id="changes-dark" data-theme="dark"><div class="app">
+<div class="side">
+  <div class="brand">micold</div>
+  <div class="item">New session</div>
+  <div class="grp">PROJECTS</div>
+  <div class="item">▾ atlas-api</div>
+  <div class="item " style="padding-left:calc(var(--u)*4)"><span class="dot ok"></span> main</div>
+  <div class="item sel" style="padding-left:calc(var(--u)*4)"><span class="dot warn"></span> feature-login</div>
+  <div class="item" style="padding-left:calc(var(--u)*4)"><span class="dot "></span> fix-paging</div>
+  <div class="item">▸ docs-site</div>
+  <div class="grp">SESSIONS</div>
+  <div class="item"><span class="dot ok"></span> Add retry to client</div>
+  <div class="item "><span class="dot warn"></span> Login form review</div>
+  <div class="item"><span class="dot "></span> Paging bug</div>
+  <div class="spacer"></div>
+  <div class="item muted sm">Settings</div>
+</div><div class="main"><div class="top"><span class="title">Changes</span><span class="pill">feature-login</span><span class="spacer"></span><span class="muted sm mono">against main · 2 ahead</span><span class="icon">⋯</span></div>
+    <div style="display:flex;flex:1;min-height:0"><div class="files">
+      <div class="item sel mono sm"><span class="muted">M</span>Form.tsx</div><div class="item  mono sm"><span class="muted">M</span>api.ts</div><div class="item  mono sm"><span class="muted">A</span>validate.ts</div><div class="item  mono sm"><span class="muted">?</span>login.md</div></div>
+      <div class="diff"><div class="hunk">@@ -12,7 +12,10 @@ export function LoginForm()</div><div> const [email, setEmail] = useState("");</div><div class="del">-  if (!email) return;</div><div class="add">+  if (!isEmail(email)) {</div><div class="add">+    setError(t("login.emailInvalid"));</div><div class="add">+    return;</div><div class="add">+  }</div><div> await signIn(email, password);</div><div> </div><div class="hunk">@@ -40,4 +43,6 @@</div><div> return (</div><div class="add">+  <ErrorText id="email-error" text={error} /></div><div>   <Field value={email} /></div></div></div></div></div></div><div class="cap">Settings</div><div class="board" id="settings-dark" data-theme="dark"><div class="app">
+<div class="side">
+  <div class="brand">micold</div>
+  <div class="item">New session</div>
+  <div class="grp">PROJECTS</div>
+  <div class="item">▾ atlas-api</div>
+  <div class="item " style="padding-left:calc(var(--u)*4)"><span class="dot ok"></span> main</div>
+  <div class="item " style="padding-left:calc(var(--u)*4)"><span class="dot warn"></span> feature-login</div>
+  <div class="item" style="padding-left:calc(var(--u)*4)"><span class="dot "></span> fix-paging</div>
+  <div class="item">▸ docs-site</div>
+  <div class="grp">SESSIONS</div>
+  <div class="item"><span class="dot ok"></span> Add retry to client</div>
+  <div class="item "><span class="dot warn"></span> Login form review</div>
+  <div class="item"><span class="dot "></span> Paging bug</div>
+  <div class="spacer"></div>
+  <div class="item muted sm">Settings</div>
+</div><div class="main"><div class="top"><span class="title">Settings</span><span class="pill">feature-login</span><span class="spacer"></span><span class="icon">⋯</span></div>
+    <div class="settings"><div class="snav"><div class="item ">Account</div><div class="item sel">Appearance</div><div class="item ">Projects</div><div class="item ">Daemons</div><div class="item ">Integrations</div><div class="item ">Tokens</div></div>
+      <div class="body" style="padding-top:calc(var(--u)*2)"><h3 style="font-size:calc(var(--fs)*1.2);font-weight:600">Appearance</h3>
+        <div class="srow"><div><div>Theme</div><div class="muted sm">Follow the system or pick one.</div></div><div class="seg"><span>System</span><span class="on">Light</span><span>Dark</span></div></div>
+        <div class="srow"><div><div>Language</div><div class="muted sm">Applies at once.</div></div><div class="input" style="width:180px">English</div></div>
+        <div class="srow"><div><div>Compact transcript</div><div class="muted sm">Fold tool output by default.</div></div><div class="toggle"></div></div>
+        <div class="actions"><span class="btn text">Reset</span><span class="btn primary">Save</span></div></div></div></div></div></div><div class="cap">Dialog</div><div class="board" id="dialog-dark" data-theme="dark"><div class="app">
+<div class="side">
+  <div class="brand">micold</div>
+  <div class="item">New session</div>
+  <div class="grp">PROJECTS</div>
+  <div class="item">▾ atlas-api</div>
+  <div class="item " style="padding-left:calc(var(--u)*4)"><span class="dot ok"></span> main</div>
+  <div class="item " style="padding-left:calc(var(--u)*4)"><span class="dot warn"></span> feature-login</div>
+  <div class="item" style="padding-left:calc(var(--u)*4)"><span class="dot "></span> fix-paging</div>
+  <div class="item">▸ docs-site</div>
+  <div class="grp">SESSIONS</div>
+  <div class="item"><span class="dot ok"></span> Add retry to client</div>
+  <div class="item sel"><span class="dot warn"></span> Login form review</div>
+  <div class="item"><span class="dot "></span> Paging bug</div>
+  <div class="spacer"></div>
+  <div class="item muted sm">Settings</div>
+</div><div class="main"><div class="top"><span class="title">Overview</span><span class="pill">feature-login</span><span class="spacer"></span><span class="icon">⋯</span></div><div class="body"><div class="cards"><div class="card"><h3>Login form review</h3></div><div class="card"><h3>Paging bug</h3></div></div></div></div>
+    <div class="scrim"><div class="dialog"><h3>New session</h3><div class="field"><span class="sm muted">Worktree</span><div class="input">feature-login</div></div><div class="field"><span class="sm muted">Agent</span><div class="seg" style="align-self:flex-start"><span class="on">Claude</span><span>Codex</span></div></div><div class="actions"><span class="btn text">Cancel</span><span class="btn primary">Start</span></div></div></div></div></div><div class="cap">Empty state</div><div class="board" id="empty-dark" data-theme="dark"><div class="app">
+<div class="side">
+  <div class="brand">micold</div>
+  <div class="item">New session</div>
+  <div class="grp">PROJECTS</div>
+  <div class="item">▾ atlas-api</div>
+  <div class="item " style="padding-left:calc(var(--u)*4)"><span class="dot ok"></span> main</div>
+  <div class="item " style="padding-left:calc(var(--u)*4)"><span class="dot warn"></span> feature-login</div>
+  <div class="item" style="padding-left:calc(var(--u)*4)"><span class="dot "></span> fix-paging</div>
+  <div class="item">▸ docs-site</div>
+  <div class="grp">SESSIONS</div>
+  <div class="item"><span class="dot ok"></span> Add retry to client</div>
+  <div class="item "><span class="dot warn"></span> Login form review</div>
+  <div class="item"><span class="dot "></span> Paging bug</div>
+  <div class="spacer"></div>
+  <div class="item muted sm">Settings</div>
+</div><div class="main"><div class="top"><span class="title">Overview</span><span class="pill">feature-login</span><span class="spacer"></span><span class="icon">⋯</span></div><div class="center"><div class="glyph">◌</div><h3 style="font-weight:600">No sessions yet</h3><div class="muted" style="max-width:320px">Start a session in a worktree and it shows up here, with its status and the last change.</div><span class="btn primary">New session</span></div></div></div></div><div class="cap">Error state</div><div class="board" id="error-dark" data-theme="dark"><div class="app">
+<div class="side">
+  <div class="brand">micold</div>
+  <div class="item">New session</div>
+  <div class="grp">PROJECTS</div>
+  <div class="item">▾ atlas-api</div>
+  <div class="item " style="padding-left:calc(var(--u)*4)"><span class="dot ok"></span> main</div>
+  <div class="item " style="padding-left:calc(var(--u)*4)"><span class="dot warn"></span> feature-login</div>
+  <div class="item" style="padding-left:calc(var(--u)*4)"><span class="dot "></span> fix-paging</div>
+  <div class="item">▸ docs-site</div>
+  <div class="grp">SESSIONS</div>
+  <div class="item"><span class="dot ok"></span> Add retry to client</div>
+  <div class="item sel"><span class="dot warn"></span> Login form review</div>
+  <div class="item"><span class="dot "></span> Paging bug</div>
+  <div class="spacer"></div>
+  <div class="item muted sm">Settings</div>
+</div><div class="main"><div class="banner"><b>Connection lost.</b> Reconnecting to the daemon in 4 s.<span class="spacer"></span><span class="btn outline sm">Retry now</span></div><div class="top"><span class="title">Login form review</span><span class="pill">feature-login</span><span class="spacer"></span><span class="icon">⋯</span></div>
+    <div class="body"><div class="msg">Running the tests.<div class="tool fail"><div class="hd"><span class="dot err" style="width:7px;height:7px;border-radius:50%"></span><b>Bash</b><span class="mono muted">pnpm test login</span><span class="spacer"></span><span class="pill err">exit 1</span></div><div class="bd">FAIL src/login/Form.test.tsx<br>  ✕ rejects an empty password (12 ms)<br>Expected: "Enter a password"<br>Received: undefined</div></div></div></div>
+<div class="composer" style="position:relative">
+  <div class="ph">Ask the agent to work on feature-login</div>
+  <div class="row"><span class="icon">+</span><span class="pill">Plan mode</span><span class="pill">Effort: medium</span><span class="spacer"></span><span class="muted sm">Enter to send</span><span class="icon send">↑</span></div>
+  
+</div></div></div></div></div></div></body></html>

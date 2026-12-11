@@ -1,0 +1,89 @@
+files scanned: 184
+
+## Radius
+borderRadius literal numbers:  18
+  by value:
+          6 4
+          6 8
+          3 12
+          2 16
+          1 20
+borderRadius from shape.*:     11
+corner radius shorthands (borderTopLeftRadius etc.) literal: 0
+
+## Spacing
+spacing.* uses:                305
+  by step:
+        132 spacing.sm
+        118 spacing.xs
+         43 spacing.md
+         12 spacing.lg
+raw padding/margin/gap literals (non-zero): 8
+  by value:
+          4 2
+          2 8
+          1 6
+          1 48
+
+## Raw colors and font sizes
+hex color literals (#rgb/#rrggbb[aa]): 0
+rgb()/rgba() literals:                 1
+fontSize literals:                     0
+fontWeight literals:                   3
+fontFamily literals:                   17
+elevation/shadow literals:             0
+
+## Typography roles (variant="...")
+        189 variant="bodySmall"
+         60 variant="labelSmall"
+         59 variant="bodyMedium"
+         23 variant="labelMedium"
+         18 variant="titleSmall"
+         15 variant="labelLarge"
+          7 variant="titleMedium"
+          5 variant="bodyLarge"
+          3 variant="titleLarge"
+<Text uses with variant:   367
+<Text uses, all:           377
+
+## Components
+<Button            132
+<TextInput         44
+<Dialog            43
+<IconButton        2
+<Chip              3
+<Menu              6
+<Card              2
+<Divider           1
+<List.Item         1
+<Snackbar          0
+<Banner            0
+<Switch            5
+<RadioButton       0
+<Checkbox          0
+<Surface           3
+<Portal            2
+<SegmentedButtons  4
+<Tooltip           5
+<ActivityIndicator 0
+
+Button modes:
+         81 (none)
+         23 text
+         13 outlined
+         11 contained
+          4 contained-tonal
+custom components in src/components: 42
+feature components importing react-native-paper directly: 105
+files importing react-native-paper: 105
+
+## Icons
+icon="..." / name="..." string literal uses: 23
+distinct icon sizes (size={N}):
+          2 size={24}
+          2 size={18}
+          1 size={20}
+          1 size={16}
+
+## Opacity
+opacity literals: 0
