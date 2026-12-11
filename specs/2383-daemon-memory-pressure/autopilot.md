@@ -56,6 +56,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | diff M1 | 2 | M1 | 2db2b0d67b1b0f22bd412138b99ab2ffd10ea03d | c32b0a0ef239a6ec3b14f78c4936708f4393c84e:2db2b0d67b1b0f22bd412138b99ab2ffd10ea03d | CLEAN |
 | Review A M2 | 1 | M2 | 8ce953b3f94338e3a95eb420181560af5af710d5 | 80e8f4a91b4212b210cbdf014e9fbc96dd844c37:c82b69670642a38ae272f09b6f684431f3140baf | CLEAN (sonnet re-review of the fixed 4 MAJOR; 1 MINOR octal env value, declined) |
 | Review B M2 | 1 | M2 | 8ce953b3f94338e3a95eb420181560af5af710d5 | 80e8f4a91b4212b210cbdf014e9fbc96dd844c37:c82b69670642a38ae272f09b6f684431f3140baf | CLEAN (sonnet re-review of the fixed 2 MAJOR; 1 MINOR drift wording, fixed) |
+| Review A M2 | 1 | 2386 | 8571fad98379ed60af94283354efdf39329781d3 | 80e8f4a91b4212b210cbdf014e9fbc96dd844c37:c82b69670642a38ae272f09b6f684431f3140baf | CLEAN (carried from 8ce953b3f; only ledger and drift-M2.md prose changed since) |
+| Review B M2 | 1 | 2386 | 8571fad98379ed60af94283354efdf39329781d3 | 80e8f4a91b4212b210cbdf014e9fbc96dd844c37:c82b69670642a38ae272f09b6f684431f3140baf | CLEAN (carried from 8ce953b3f; only ledger and drift-M2.md prose changed since) |
 
 ## Declined review findings
 
