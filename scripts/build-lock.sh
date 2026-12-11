@@ -4,7 +4,8 @@
 # unless --no-lock is given, hold a repo-wide lock so that only one build runs
 # at a time across every worktree.
 #
-# `jobs = 4` in .cargo/config.toml caps one cargo process. It does not compose:
+# `jobs = 4` in .cargo/config.toml caps one cargo process (the wrapper replaces it with a
+# memory-derived value below). It does not compose:
 # four agent worktrees building at once means sixteen jobs, which oversubscribes
 # RAM, spills to the swap file on the same NVMe as the target dirs, and stalls
 # the whole machine on I/O. This wrapper makes the cap compose.
@@ -73,6 +74,43 @@ export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$repo_root/target-shared}"
 if [ "$print_target_dir" -eq 1 ]; then
 	echo "$CARGO_TARGET_DIR"
 	exit 0
+fi
+
+# Bound the build's memory (feature 2383, FR-007): jobs = clamp(floor((limit - reserve) / per_job),
+# 1, cores), where limit is the cgroup or host memory in MiB (scripts/lib/memory.sh). A preset
+# CARGO_BUILD_JOBS wins. Anything unreadable leaves cargo to `jobs` in .cargo/config.toml.
+# Measured figures and the sizing table: docs/development/shared-build.md.
+MICOLD_BUILD_RESERVE_MIB="${MICOLD_BUILD_RESERVE_MIB:-1536}" # the daemon's share of the limit
+MICOLD_BUILD_PER_JOB_MIB="${MICOLD_BUILD_PER_JOB_MIB:-1024}" # one cargo job's peak
+if [ -z "${CARGO_BUILD_JOBS:-}" ]; then
+	if jobs=$(
+		# shellcheck source=lib/memory.sh
+		. "$(dirname "$0")/lib/memory.sh" 2>/dev/null || exit 1
+		# A process in a nested cgroup (a systemd service) has no memory.max at the root: read the
+		# nearest limit on its own path instead of falling back to the host's MemTotal.
+		if [ -z "${AUTOPILOT_SUP_CGROUP_DIR:-}" ] && [ -r /proc/self/cgroup ]; then
+			cg=$(sed -n 's/^0:://p' /proc/self/cgroup 2>/dev/null)
+			while [ -n "$cg" ] && [ "$cg" != / ]; do
+				if [ -r "/sys/fs/cgroup$cg/memory.max" ] && [ "$(cat "/sys/fs/cgroup$cg/memory.max")" != max ]; then
+					export AUTOPILOT_SUP_CGROUP_DIR="/sys/fs/cgroup$cg"
+					break
+				fi
+				cg="${cg%/*}"
+			done
+		fi
+		limit=$(mem_limit_mib 2>/dev/null) || exit 1
+		cores="${AUTOPILOT_SUP_CORES:-$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 1)}"
+		case "$cores$MICOLD_BUILD_RESERVE_MIB$MICOLD_BUILD_PER_JOB_MIB" in '' | *[!0-9]*) exit 1 ;; esac
+		[ "${#MICOLD_BUILD_RESERVE_MIB}" -le 18 ] && [ "${#MICOLD_BUILD_PER_JOB_MIB}" -le 18 ] && [ "${#cores}" -le 18 ] || exit 1
+		[ "$MICOLD_BUILD_PER_JOB_MIB" -gt 0 ] || exit 1
+		n=$(((limit - MICOLD_BUILD_RESERVE_MIB) / MICOLD_BUILD_PER_JOB_MIB))
+		[ "$limit" -gt "$MICOLD_BUILD_RESERVE_MIB" ] || n=1
+		[ "$n" -le "$cores" ] || n="$cores"
+		[ "$n" -ge 1 ] || n=1
+		echo "$n"
+	) 2>/dev/null && [ -n "$jobs" ]; then
+		export CARGO_BUILD_JOBS="$jobs"
+	fi
 fi
 
 # A host may have no flock. The lock only protects many worktrees on one machine, and

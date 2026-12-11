@@ -85,3 +85,116 @@ under `tests/` must be a `mod` of `tests/main.rs` or a `[[test]]`; `every_test_f
 fails otherwise. CI's all-platform architecture-gate step runs the merged ones by module filter
 (`--test main -- <file>::`), since a merged file is no longer a target of its own. Run one test of the merged set with
 `cargo test -p <crate> --test main <file>::<test> -- --exact`.
+
+## Build memory: jobs, measured peaks and sizing
+
+`scripts/build-lock.sh` exports `CARGO_BUILD_JOBS` when it is unset (a value you set is never
+changed): `jobs = clamp(floor((limit - 1536) / 1024), 1, nproc)`, where `limit` is the cgroup (or host)
+memory in MiB read by `scripts/lib/memory.sh`, 1536 MiB is the daemon's reserve
+(`MICOLD_BUILD_RESERVE_MIB`) and 1024 MiB is the per-job figure (`MICOLD_BUILD_PER_JOB_MIB`). A 6 GiB
+limit gives 4 jobs, 64 GiB on 16 cores gives 16, a limit under the reserve gives 1. If the limit
+cannot be read the wrapper exports nothing and `jobs = 4` in `.cargo/config.toml` applies. In a nested cgroup the nearest `memory.max` on `/proc/self/cgroup`'s path is used; the derived value replaces `jobs = 4`, so on a large host builds use up to `nproc` jobs. The same
+fixture table as the supervisor's memory gate (`crates/micold-core/tests/fixtures/memory-budget.json`,
+`jobs` column) pins the formula, and `scripts/tests/build-lock.test.sh` checks every row.
+
+### Measured peak RSS
+
+Peak is the sum of resident set sizes of the command's whole process tree, sampled every 0.3 s from
+`/proc` (`/usr/bin/time -v` is not installed on the host and reports only the largest single
+process). Host: 12th Gen Intel i7-12800H, 20 threads, 6 GiB cgroup (`memory.max` 6442450944) on a
+31 GiB machine, warm `target-shared/`, `jobs = 4`, no other build running. One command at a time.
+
+| Command | Peak tree RSS | Date | Host | Measured with |
+|---|---|---|---|---|
+| `mise run check` | 1879 MiB | 2026-12-11 | 6 GiB cgroup, 20 threads | `python3 peak.py mise run check` (sampler, 24 s, exit 0; the sampler walks `/proc` from the command's pid every 0.3 s, sums `VmRSS` over its descendants and keeps the maximum; it is a scratch script, not kept in the repo) |
+| `mise run test-core` | 3317 MiB | 2026-12-11 | 6 GiB cgroup, 20 threads | `python3 peak.py mise run test-core` (sampler, 45 s; exit 101, see below) |
+| `mise run gate` | 5200 MiB (lower bound) | 2026-12-11 | 6 GiB cgroup, 20 threads | `python3 peak.py mise run gate` (sampler, aborted at 154 s, see below) |
+
+- `test-core` finished compiling, linking and running 2595 tests (peak reached while compiling
+  `micold-core`: one `rustc` at 3219 MiB). Two `process::tests` that kill a process tree failed
+  because the sampler launches the command in its own session; the peak does not depend on them.
+- `gate` is a **lower bound**. The sampler aborts the run when anonymous plus kernel memory of the
+  cgroup passes 5.2 GiB, so a measurement cannot take the daemon down with it. It stopped in the
+  workspace clippy step with a `rustc` at 2642 MiB and a `clippy-driver` at 2259 MiB running
+  together. A second attempt with `CARGO_BUILD_JOBS=3` stopped at 5098 MiB after 40 s, with one
+  `rustc` at 2995 MiB: fewer jobs did not lower the peak, because the big crates (`micold-core`,
+  `micold-daemon`) dominate it. The real gate peak needs a host with more memory and is still to be
+  measured (tracked in the ledger of #2383); do not treat 5200 MiB as a ceiling.
+- Peak cgroup `memory.current` reached the 6144 MiB limit in every run: the rest is page cache, which
+  the kernel reclaims, so use anonymous memory and the RSS sum, not `memory.current`, to size a host.
+
+### Linker and debuginfo decision
+
+Decision: `rust-lld` stays the linker (already the default on `x86_64-unknown-linux-gnu`, with `--threads=4`), and `debug = "line-tables-only"` stays for `profile.dev` and `profile.test`. Linker peak: a `rust-lld` at 522 MiB RSS in the gate run (485 MiB in `test-core`).
+
+That is far below the 2.3 to 3.2 GiB of the largest `rustc` and `clippy-driver` processes, so switching to `mold` cannot move the peak; `.cargo/config.toml` keeps the #1632 notes (stripping debuginfo cut a test binary from 7.2 MB to 1.1 MB but lost panic line numbers). Full debuginfo would raise both memory and binary size, so it stays off.
+
+### Per-job and per-unit figures
+
+The 1024 MiB per-job and 1536 MiB per-unit figures are unchanged. The measured peaks are set by a few
+large compiler processes, not by the job count (3 jobs and 4 jobs both reached about 5.1 to 5.2 GiB), so a per-job
+figure only approximates them. The 1536 MiB per-unit figure is an estimate that no run here measured. Revisit when the gate is measured on a larger host.
+
+### Sizing table
+
+This table is an estimate until the gate is measured. It assumes one gate peaks at about 5.5 GiB (extrapolated from the lower bound), the daemon reserve is 1.5 GiB and
+each other unit idles at about 1.5 GiB. The build lock lets one build run at a time, so the units
+that fit beside one running gate are `1 + floor((host - 7 GiB) / 1.5 GiB)`. `jobs` and `cap` are the
+formulas above (`supervisor.sh cap`), with 20 cores.
+
+| Host memory | `CARGO_BUILD_JOBS` | `supervisor.sh cap` | Concurrent units beside one gate |
+|---|---|---|---|
+| 6 GiB | 4 | 3 | 0 (a gate alone needs about 7 GiB with the daemon) |
+| 8 GiB | 6 | 4 | 1 |
+| 12 GiB | 10 | 7 | 4 |
+| 16 GiB | 14 | 9 | 7 |
+| 32 GiB | 20 | 20 | 17 |
+
+On a 6 GiB host run `mise run check` and a targeted test while iterating and leave the full gate to
+CI, or run units one at a time. The supervisor's memory gate keeps further units from starting while
+available memory is below its threshold.
+
+## Host and ops configuration for the daemon
+
+None of this is applied by the repository; an operator sets it on the host. It keeps the daemon alive
+when a build runs out of memory (spec 2383, FR-009). Example unit for a 6 GiB daemon host:
+
+```ini
+# /etc/systemd/system/micold-daemon.service.d/memory.conf
+[Service]
+MemoryMax=6G
+# About 85% of MemoryMax: the kernel throttles and reclaims before it has to kill anything.
+MemoryHigh=5200M
+# Negative or zero. A unit value applies to every child too, so it cannot rank children against the
+# daemon; the build gets its own limit through the sub-cgroup below.
+OOMScoreAdjust=-200
+# Lets the daemon (and the wrapper) manage cgroups below the unit's own.
+Delegate=yes
+```
+
+A build sub-cgroup bounds the build on its own, so the kernel kills the build and not the daemon.
+With cgroup v2 a cgroup that holds processes cannot hand `memory` to children (no internal
+processes), so the daemon runs in a leaf and the build gets a sibling, both under the unit's cgroup
+(systemd places a system service at `/sys/fs/cgroup/system.slice/<unit>`). The build limit is the
+unit's limit minus the 1536 MiB reserve (4608 MiB on 6 GiB):
+
+```sh
+unit=/sys/fs/cgroup/system.slice/micold-daemon.service
+mkdir "$unit/daemon" && echo "$DAEMON_PID" > "$unit/daemon/cgroup.procs"   # move the daemon (and its other processes) to a leaf
+echo +memory > "$unit/cgroup.subtree_control"
+mkdir "$unit/build"
+echo 4608M > "$unit/build/memory.max"
+echo 4000M > "$unit/build/memory.high"
+echo "$$" > "$unit/build/cgroup.procs"   # this shell, then run the build from it
+echo 500 > /proc/self/oom_score_adj     # optional: a positive score ranks the build above the daemon
+```
+
+This needs root or a delegated unit. A `systemd-run --user --scope` does not do the same job: it
+lands under `user.slice`, outside the daemon's `MemoryMax`, and needs a user manager the service
+account usually lacks.
+
+With no writable cgroup (CI, macOS, a rootless host) skip this; the memory gate and
+`CARGO_BUILD_JOBS` still apply. Verify by hand: run a build that exceeds the sub-cgroup `memory.max`
+and confirm only the build is killed (the sub-cgroup's `memory.events.local` counts `oom_kill`; the
+parent's `memory.events` also counts descendants, so compare the daemon's pid and
+`systemctl show -p NRestarts` instead). Not covered in CI.
