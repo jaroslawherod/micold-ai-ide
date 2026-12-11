@@ -37,7 +37,7 @@ description: "Task list for attach any file in the web client composer (#2371)"
 - [ ] T012 [US1] `SessionUserMessage` in `crates/micold-daemon/src/server.rs`: judge, store off the connection loop (`spawn_blocking`), check `stored_files` with `AttachmentStore::contains`, then submit; a message with files that would be queued behind an open turn is refused until M2 persists queued files (T017); wire the store root in `crates/micold-daemon/src/state.rs`; never log file content (FR-013)
 - [ ] T013 [US1] Test first: deleting a session removes `attachments/<session>`, and the start-up sweep removes an orphan folder, in `crates/micold-daemon/tests/structured_input.rs`
 - [ ] T014 [US1] `delete_session` and the start-up sweep call `AttachmentStore::remove` and `sweep` in `crates/micold-daemon/src/state.rs`
-- [ ] T015 [P] [US1] Sandbox real-runtime test: a file sent to a sandboxed daemon is readable at its path inside the container, in a new `crates/micold-daemon/tests/sandbox_real_attachments.rs` (name matches `sandbox_real_`)
+- [ ] T015 [P] [US1] Sandbox real-runtime test: a file sent to a sandboxed daemon is readable at its path inside the container, in a new `crates/micold-daemon/tests/sandbox_real_attachments.rs` (test function names start with `sandbox_real_`; run by `mise run test-sandbox`)
 
 ## Phase 3: User Story 1, persistence: queue, history, take (P1)
 
@@ -106,7 +106,7 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 - **Tasks**: T001–T015
 - **Deliverable**: a `SendPrompt` or `SessionUserMessage` with files is judged, stored owner-only under the session's attachment folder and delivered to the agent with a line naming each file's path; a refused file stores nothing; deleting the session removes the folder. The composer is unchanged and still picture-only.
 - **Satisfies**: US1 acceptance scenarios 2 and 4 (backend); FR-002, FR-003, FR-004, FR-005, FR-006, FR-007, FR-008, FR-010, FR-012, FR-013
-- **Verify**: `mise run test-core`; `scripts/build-lock.sh cargo test -p micold-daemon --test structured_input`
+- **Verify**: `mise run test-core`; `scripts/build-lock.sh cargo test -p micold-daemon --test structured_input`; `mise run test-sandbox` (T015)
 - **Depends on**: —
 - **Tier**: full
 
