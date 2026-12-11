@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2383
 - **Worktree branch**: fix/2383_daemon-host-6-gib-cgroup-is-oom-killed-when
 - **Started**: 2026-12-11
-- **Phase**: clarify
-- **Next step**: plan unit (clarify round 1 found no critical ambiguities)
+- **Phase**: plan
+- **Next step**: tasks unit
 
 ## Pull requests
 
@@ -53,3 +53,10 @@ None.
 ## Follow-ups not done
 
 None.
+
+## Plan decisions (unit plan)
+
+- Resume counter reset (deferred item): persisted `resume_attempts`, reset on RESTART_STABLE_AFTER uptime, clean exit or user action; never on daemon restart; exactly 3 launches (research D7).
+- Daemon, not orchestrator, owns resume, run record fields and OOM flag; spec Part D, FR-010, FR-011 amended (plan Complexity Tracking).
+- Memory state served over the daemon wire protocol, not the orchestrator ops listener (research D8).
+- Reverses 010 FR-006b behind `auto_resume_on_restart` (default on); existing tests listed in plan.md.
