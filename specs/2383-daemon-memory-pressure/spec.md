@@ -104,7 +104,7 @@ The daemon logs `memory.events` deltas, exposes memory state on a health endpoin
 **Acceptance Scenarios**:
 
 1. **Given** `memory.events` where `oom_kill` rose by 1 between samples, **When** the sampler runs, **Then** the daemon log holds one line with the deltas of `oom`, `oom_kill` and `max`, and none when all deltas are 0.
-2. **Given** the health endpoint, **When** requested, **Then** its body holds `limit`, `current`, `available`, percent used and the cumulative event counters.
+2. **Given** the daemon's memory message (plan D8), **When** requested, **Then** its body holds `limit`, `current`, `available`, percent used and the cumulative event counters.
 3. **Given** `memory.current` above 85% of the limit, **When** the client receives the memory state, **Then** it shows a warning banner; at or below 85% it shows none.
 4. **Given** no cgroup (macOS, or a host without cgroup files), **When** the sampler runs, **Then** it reports memory as unavailable, logs once, and neither the log nor the UI shows an error.
 
@@ -128,7 +128,7 @@ On the host the daemon unit sets `MemoryHigh` below `MemoryMax` and a lower `OOM
 ### Edge Cases
 
 - Several gate calls at the same instant (concurrency, Principle II): each reads current memory, so two units may both pass; the cap (US2) bounds that, and the docs say the gate is a point-in-time check.
-- `memory.current` includes page cache: only reclaimable file cache (`inactive_file`, or `file` minus `active_file` as stated in the plan) is subtracted, never swap.
+- `memory.current` includes page cache: only reclaimable file cache (`inactive_file`, see research D1 and `contracts/memory-budget.md`) is subtracted, never swap.
 - Swap in use does not raise available memory; the gate reads cgroup memory only.
 - cgroup v1 hosts, hybrid hosts, containers where `/sys/fs/cgroup` is the container's own cgroup, and macOS (no cgroup, `MemTotal` replaced by `hw.memsize`).
 - Empty or zero-length `memory.max`, `memory.events` or `memory.stat`: the gate fails closed, the sampler reports unavailable.
@@ -158,7 +158,7 @@ On the host the daemon unit sets `MemoryHigh` below `MemoryMax` and a lower `OOM
 - **FR-009**: The repo MUST document, as host/ops config, `MemoryHigh`, `OOMScoreAdjust` and a build sub-cgroup with example unit text, and `scripts/build-lock.sh` MAY place the build in a sub-cgroup when it can, skipping silently otherwise.
 - **FR-010**: After a daemon restart the daemon MUST resume every session recorded as running at the previous shutdown, except sessions the user stopped; attempts MUST be bounded (default 3 per session, overridable, asserted by a test), and after an `oom_kill` the resumes MUST pass the gate and cap of FR-002/FR-006 so they do not restart the overload. Resume runs whether or not cgroup files exist.
 - **FR-011**: The daemon MUST record whether the previous run ended with a cgroup `oom_kill` increase and expose a "lost to OOM" flag per affected session; the sidebar MUST show it.
-- **FR-012**: The daemon MUST sample cgroup `memory.events` and `memory.current`, log non-zero deltas of `oom`, `oom_kill`, `max`, and serve limit, current, available and counters on a health endpoint.
+- **FR-012**: The daemon MUST sample cgroup `memory.events` and `memory.current`, log non-zero deltas of `oom`, `oom_kill`, `max`, and serve limit, current, available and counters to clients (plan D8: a message on the daemon wire protocol, not the ops listener).
 - **FR-013**: The client MUST show a warning when `memory.current` exceeds 85% of the limit.
 - **FR-014**: Without cgroup files, FR-011 to FR-013 MUST degrade to "unavailable" with no error shown.
 - **FR-015**: `scripts/build-lock.sh` and the e2e browser launcher MUST set a positive `oom_score_adj` on the processes they start, silently skipping when not permitted.
