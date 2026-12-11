@@ -3,7 +3,8 @@
 //! reports `jira_token_saved` true without the value; another project is unchanged; the token value
 //! appears nowhere in the orchestrator's log (`secret_scan`); deleting the project must name the
 //! "Jira API token" credential, and then the token file under the orchestrator's data directory is
-//! gone (counted in `jira-tokens/`, one file per saved token).
+//! gone (counted in `jira-tokens/`, one file per saved token, through daemon-0: the orchestrator's
+//! distroless image has no shell, and the daemons mount the same data volume).
 
 use std::time::Duration;
 
@@ -20,8 +21,10 @@ const OTHER: &str = "remote:github.com/olden/tracker-other";
 const TOKEN_VALUE: &str = "jira-e2e-token-4f9a1c7d2b";
 /// The credential name a delete must echo (`jira_tokens::CREDENTIAL_NAME`).
 const CREDENTIAL: &str = "Jira API token";
-/// The orchestrator's data directory in its pod (`ci/tokens.yaml`).
-const ORCHESTRATOR_DATA: &str = "/var/lib/micold";
+/// The orchestrator's data directory as the daemon containers see it: the persistent data volume
+/// (`ci/tokens.yaml`) is mounted at `/var/lib/micold` in the orchestrator, which has no shell to
+/// list it, and at `/var/lib/micold-daemons` in each daemon (`micold.daemonMount`).
+const ORCHESTRATOR_DATA: &str = "/var/lib/micold-daemons";
 
 fn row_of(reply: &Value, identity: &str) -> Value {
     reply["projects"]
@@ -45,12 +48,15 @@ fn token_files(cluster: &Cluster) -> usize {
     let pod = cluster.orchestrator_pod().expect("the orchestrator pod");
     let script = format!("ls -A '{ORCHESTRATOR_DATA}/jira-tokens' 2>/dev/null | wc -l");
     let out = cluster
-        .exec(&pod, "orchestrator", &["sh", "-c", &script])
-        .expect("exec in the orchestrator");
-    String::from_utf8_lossy(&out.stdout)
-        .trim()
-        .parse()
-        .expect("a file count")
+        .exec(&pod, "daemon-0", &["sh", "-c", &script])
+        .expect("exec in daemon-0");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    stdout.trim().parse().unwrap_or_else(|e| {
+        panic!(
+            "a file count ({e}): stdout {stdout:?}, stderr {:?}",
+            String::from_utf8_lossy(&out.stderr)
+        )
+    })
 }
 
 #[test]
