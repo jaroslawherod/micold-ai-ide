@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/2344_web-client-composer-needs-model-selection-effort
 - **Started**: 2026-12-10
 - **Phase**: milestone M1
-- **Next step**: M1: red CI fixed (fcb3cbb00), PR #2372 open, orchestrator waits on CI and merges
+- **Next step**: M1: red CI fixed, reviews A and B round 2 recorded at 0dcd4cbf8, PR #2372 open, orchestrator waits on CI and merges
 
 ## Pull requests
 
@@ -55,6 +55,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review B M1 (conformance) | 1 | M1 | f6c96f68e94b1c30af7bd0efe4b1ca8d065fe3da | 059e1e4afb057b1a7135a2d9271ad64b74e9dde6:f02629b8b2156cb01537204dcbbd8b5abc7c78b1 | MINOR-ONLY 3 MINOR: EffortChip change recorded in drift-M1.md; red not observed for characterisation tests, accepted; doc line wrapped |
 | Review A M1 (code-review high) | 1 | M1 | f6c96f68e94b1c30af7bd0efe4b1ca8d065fe3da | e981d94514cc5e287b5fa6b4f5e0c56d10d97356:f02629b8b2156cb01537204dcbbd8b5abc7c78b1 | MINOR-ONLY after fixes in 732fd3e81 |
 | Review A M1 red-CI fix | 1 | 2372 | fcb3cbb006c740baa138d786f38e590cb3d30f21 | 63b62bed45f5516f14943f33f2ed931691515804:09f2e9b6718c67d2a436c5a3c71bacffb04a95ae | CLEAN (refusal-reasons list, set_model default coverage) |
+| Review B M1 (conformance) | 2 | M1 | 0dcd4cbf8fb8596c9f970e6429d4d58342c31fb2 | d093bbc0f406dae2a83c154f226483c513ee28a7:df383e3f35e1a42097f7711dcc60daa2b84b1024 | MINOR-ONLY after fix: 1 MAJOR (red-CI test files unrecorded in drift-M1.md) fixed, prose only; 1 MINOR (no red for list entry: CI failure is the red) accepted; Verify jest 286+323 pass, orchestrator a_sessions_model ok |
+| Review A M1 (code-review high) | 2 | M1 | 0dcd4cbf8fb8596c9f970e6429d4d58342c31fb2 | 63b62bed45f5516f14943f33f2ed931691515804:09f2e9b6718c67d2a436c5a3c71bacffb04a95ae | CLEAN red-CI fix diff (refusal-reasons list, set_model default coverage); drift-M1.md rows since are docs |
 
 ## Declined review findings
 
