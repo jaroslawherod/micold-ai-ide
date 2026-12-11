@@ -46,6 +46,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Plan | 2 | fix diff | af0a15924b65034931924b66fdf8746a91e61028 | 6e6beea03219c072c36356c459d6471601af32fc:433dba264b7b1cdf889d21fca744d3cba0bc3276 | CLEAN |
 | Tasks | 1 | tasks.md, milestones | (see commit) | c0df461b9e81e1c276382a7c6b9d279445257ed6:47ae7e785c7c3c6b2aecb599942fc55acc9a7c62 | CHANGES: 1 BLOCKER (ContentEntry carries no files), 2 MAJOR (client API has no queue or take; wrong capability paths), 3 MINOR; all fixed, plus speckit-analyze findings (e2e task, api-types in M1, limits merged into M3, queue refusal in M1); fixes checked against the findings, no round 2 |
 | Tasks | 1 | tasks.md | 456167854e67e93bd8bd64c606903ffbeb7f3b35 | c0df461b9e81e1c276382a7c6b9d279445257ed6:47ae7e785c7c3c6b2aecb599942fc55acc9a7c62 | CLEAN |
+| Tasks | 2 | 2374 | 44b08da4f86985fd877fe49542258b33f2ab5a67 | fdad03654c5c2ad99c56193a517f6d6efe78aaad:44b08da4f86985fd877fe49542258b33f2ab5a67 | CLEAN |
 
 ## Declined review findings
 
