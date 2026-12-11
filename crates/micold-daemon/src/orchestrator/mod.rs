@@ -492,6 +492,7 @@ async fn start_authn(
         arm_bootstrap(&store, auth.settings.bootstrap_code_file.as_deref()).await?;
     }
     let audit_hook = Arc::clone(&audit);
+    api.options.audit = Some(Arc::clone(&audit));
     let http = auth_http::AuthHttp::new(
         issuer,
         Arc::clone(&store),
@@ -1124,6 +1125,28 @@ mod tests {
             implicit_config(None, Some(OsString::new().as_os_str()), None),
             None
         );
+    }
+
+    /// #1734 D7: the options sign-in builds carry the audit store the gate appends to.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn sign_in_gives_the_listener_an_audit_store() {
+        let dir = tempfile::tempdir().unwrap();
+        let opened = open_store(None, dir.path().to_path_buf(), Arc::new(SystemClock), None)
+            .await
+            .unwrap();
+        let allow =
+            micold_core::client_api::origin::OriginAllowList::new(["http://127.0.0.1:8731"])
+                .unwrap();
+        let mut api = ApiListener::bind("127.0.0.1:0".parse().unwrap(), allow)
+            .await
+            .unwrap();
+        assert!(api.options.audit.is_none());
+        let auth = AuthParts {
+            settings: config::AuthSettings::default(),
+            data_dir: dir.path().to_path_buf(),
+        };
+        start_authn(&mut api, &opened, &auth).await.unwrap();
+        assert!(api.options.audit.is_some());
     }
 
     /// A store whose every save waits for the gate to open (or close), then records the

@@ -87,7 +87,7 @@ impl NewAuditEntry {
 }
 
 /// Where the audit trail is kept. A value acts within the tenant it was built for.
-pub trait AuditStore: Send + Sync {
+pub trait AuditStore: Send + Sync + std::fmt::Debug {
     /// Append an entry; the stored entry comes back with its `seq`.
     fn append(&self, entry: &NewAuditEntry) -> Result<AuditEntry, StoreError>;
     /// Up to `limit` entries, newest first; with `before`, only those with a smaller `seq`.
