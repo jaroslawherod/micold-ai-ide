@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: fix/2349_web-client-mcp-confirmation-follow-ups-late
 - **Started**: 2026-12-10
 - **Phase**: milestone M1
-- **Next step**: verify M1 (review A, review B, full gate), then the PR; see *Handover*
+- **Next step**: push and open the M1 PR (blocked: local full gate red from the sandbox environment); see *Handover*
 
 ## Pull requests
 
@@ -53,8 +53,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Tasks | 1 | design | 9c144c3c52119949e5fec7752b471f21c00ab356 | 00e11d7d7e5c6b770128b8b2ce675bbb46f3ed85:922f765d0a06b61c45d2c31a4ef3f2b8a128ad05 | CLEAN: 3 MINOR fixed, prose only (M3 Verify, M1 checkpoint wording, T014 test-first, T017 s3 dedupe); analyze: 0 CRITICAL/HIGH, 3 MEDIUM 6 LOW fixed in 922f765d0 |
 | Design PR | 1 | 2355 | b3ba9692af8a0e0aa5b049f021ac4937d62474c6 | 955cedd4ad4c8353d1167e2c315945d6b3954349:6a93d51b539fb87feda1f68eba45acad61faad2e | CHANGES: 2 MAJOR 3 MINOR, all fixed in b3ba9692a (CallKey hashes full text not Debug; FR-018 + US1 s8 target/binding re-check spends allow; T030 version pins; pending message; M1 Verify whole mcp_cross_session) |
 | Design PR | 2 | 2355 | b3ba9692af8a0e0aa5b049f021ac4937d62474c6 | 71f62125186639f3e18420b061f42847f274820a:b3ba9692af8a0e0aa5b049f021ac4937d62474c6 | CLEAN |
-| A M1 | 1 | origin/main...HEAD | 6ad597d2ed9b20cda37cf54afa0f318953232e61 | 44542d7cb5e2e9fed7869f4f375b392c5d97005c:6ad597d2ed9b20cda37cf54afa0f318953232e61 | 2 important 4 nit: fixed in 7cfddda56 the follow-up wait-end race (try_recv under the lock after close), detach dropping a later waiter, no-op stop follow-up leaving its prompt; user-guide restart wording narrowed (prose only); 1 important + 2 nits declined (below) |
-| B M1 | 1 | origin/main...HEAD | 7cfddda5635673f413f49bec87875fd4bb534b47 | bd2fb0727da0ae96e5b2897900dfaa1c6818f628:7cfddda5635673f413f49bec87875fd4bb534b47 | running |
+| A | 1 | M1 | 843516c213876673f90bc6be8935d51852d34f93 | 44542d7cb5e2e9fed7869f4f375b392c5d97005c:6ad597d2ed9b20cda37cf54afa0f318953232e61 | CLEAN 2 important 4 nit; 3 fixed in 7cfddda56 (follow-up wait-end race, detach keeps a later waiter, no-op stop follow-up spends), guide wording narrowed (prose only), 3 declined (see below) |
+| B | 1 | M1 | 843516c213876673f90bc6be8935d51852d34f93 | bd2fb0727da0ae96e5b2897900dfaa1c6818f628:7cfddda5635673f413f49bec87875fd4bb534b47 | CLEAN 1 MAJOR fixed (plan drift: drift-M1.md, record only, no new round) 2 MINOR (red evidence not recorded for registry/glue, noted; MISSING spec refs recorded in drift-M1.md) |
 
 ## Declined review findings
 
@@ -62,11 +62,19 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|
 | M1 | A | stop_session/delete_session and structured send bind `Binding::None`, so a restart is not a changed target | data-model.md *Binding* table binds stop/delete to `None` by design: they act on the session record, which a restart does not change; a structured message goes to the same conversation. The user guide over-promised and was narrowed to terminal process / turn |
 | M1 | A (nit) | an allow is spent when `running()` fails after the binding check (same Arc, PTY exited) | FR-018: a target process that is not the one the prompt was about spends the allow; an exited process is that case |
-| M1 | A (nit) | `pending` message says 60 s / 10 min on a follow-up's `pending` | M2 T016-T018 give each outcome its own message (FR-010); left to M2 |
+| M1 | A (nit) | `pending` message says 60 s / 10 min on a follow-up's `pending` | MINOR: the message is a fixed text today; M2's per-outcome messages (T016-T018, FR-010) are the place to word a follow-up's `pending` by the time left |
 
 ## Handover
 
-None.
+**Done** (unit part 4): rebased onto origin/main; review A (high) and B (sonnet) done and recorded, fixes in
+7cfddda56, drift-M1.md written. PR body drafted (agent scratch, not committed). Full `mise run gate`: fmt and
+clippy green; nextest 8226 passed, 47 failed, none in the diff's area (mcp_cross_session 35/35, mcp confirmations
+34/34, mcp::confirm green). The failures come from the agent sandbox: an inherited GitHub token and Claude Code
+env vars in tests expecting a clean env (gh_shim, git_credential*, structured_session), setsid/process-group and
+file-mode checks, daemon spawn/idle tests. Recording the tree to let CI validate was refused by the permission
+classifier, so nothing is pushed.
+**Next step**: run `mise run gate` in a clean environment (or get the user's OK to let CI validate), then push
+and open `feat(2349): answer a confirmation late by repeating the call with confirmation_id (#2349)` per pr.md.
 
 ## Open escalation
 
