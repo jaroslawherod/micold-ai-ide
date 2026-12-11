@@ -71,7 +71,6 @@ export function Composer({ daemon, sessionId, model, effort, permissionMode, aut
   const [failure, setFailure] = useState<MessageId | null>(null);
   const [editing, setEditing] = useState(false);
   const [focused, setFocused] = useState(false);
-  // Which of the "+" menu's mode and effort chips is open below the bar.
   const [highlight, setHighlight] = useState(0);
   // Escape closes the list for the text it was pressed on; typing opens it again.
   const [closedFor, setClosedFor] = useState<string | null>(null);
