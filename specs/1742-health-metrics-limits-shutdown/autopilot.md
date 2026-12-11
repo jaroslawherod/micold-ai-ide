@@ -36,6 +36,7 @@ US2 split along its scenarios (2.1–2.4/2.6 vs 2.5/2.7): ~23 tasks. US3 kept wh
 |---|---|---|---|---|---|
 | D1 | clarify | Over-limit client on request-rate limits: delay, refuse, or per request kind? | Refuse with a reason the client can show; never delay (FR-004, US2.1) | user | AskUserQuestion 2026-12-10 |
 | D2 | clarify | Bandwidth cap: both directions together or each separately? | Each direction separately; one configured value applies to each (FR-005, US2.7, SC-005) | user | AskUserQuestion 2026-12-10 |
+| D3 | M1 | T006: test `/metrics` absent on link and enrollment ports in the `orchestrator` suite? | Only the client API port is probed in process; the link and enrollment listeners are mTLS servers in the `orchestrator_tls` harness and take no `Metrics` render path (served by construction); the kind ops suite has no API port, so T008 checks the ops port only | unit | crates/micold-daemon/tests/orchestrator/metrics.rs |
 
 ## Review rounds
 
@@ -50,41 +51,31 @@ US2 split along its scenarios (2.1–2.4/2.6 vs 2.5/2.7): ~23 tasks. US3 kept wh
 | Tasks | 1 | tasks | n/a | cc0b7cfe7e5b7d73b9624a6a8d820b948779ccf6:f7b75608ae52e6dad70bc41e98b973bc191f0a48 | CHANGES: 2 MAJOR (e2e Verify needs e2e-kind; M3 Verify two cargo filters), 3 MINOR — all fixed |
 | Tasks | 2 | fix diff | 28e5376b74fb50563a3f1d7e5c2900216f78da77 | dfbdc95ff88a479b16c98fce28d84f5ad2e43df4:aaa0e1e14ddaf28b3555be0193c77e0a4e3da586 | CLEAN (1 MINOR, fixed prose only) |
 | Tasks | 2 | 2358 | 28e5376b74fb50563a3f1d7e5c2900216f78da77 | dfbdc95ff88a479b16c98fce28d84f5ad2e43df4:aaa0e1e14ddaf28b3555be0193c77e0a4e3da586 | CLEAN: design PR verdict; spec, plan and tasks reviews all ended CLEAN, tasks round 2 covered the final artifacts, head differs only in ledger since |
+| Review A M1 | 1 | origin/main...HEAD (code-review high) | e72f610ca3d6151fe5ad7d0476c30fc07b745d73 | afb7842e734be53f7dc96317e007371e104ab767:e72f610ca3d6151fe5ad7d0476c30fc07b745d73 | CHANGES: 1 BLOCKER (rustfmt; fixed by cargo fmt), 1 MAJOR (scrape annotations duplicate podAnnotations keys; fixed: each key yields to podAnnotations, chart test added), 3 MINOR (F4 bytes out counted before send: fixed; F3, F5 declined) |
 
 ## Declined review findings
+
+- Review A M1 F3 (MINOR): an expired-but-open link keeps its `linked_daemons` count until its loop sees `Stale`; the gauge counts open transports (contract: links currently welcomed), and the window is one liveness period.
+- Review A M1 F5 (MINOR): the guide documents `shutting_down` and the session/upgrade refusals before M2–M4 set them; the feature ships as one release and the series already render (0), so the guide stays as the finished feature describes it.
 
 | Milestone | Review | Finding | Why declined |
 |---|---|---|---|
 
 ## Handover
 
-M1 unit 1 handed over at the 150k context cap. Branch reset onto origin/main (7b222c32a); WIP commit
-`wip(1742): M1 metrics wiring, not yet compiled`. No PR yet. No tasks ticked yet.
-
-Done in the tree (written, NOT yet compiled or tested; a shared-build lock held the build the whole time):
-- T001 `rt` on tokio-util; T002 `limits.rs` (doc only) + `metrics.rs` registered in core `orchestrator/mod.rs`.
-- T003+T004 `crates/micold-core/src/orchestrator/metrics.rs`: `Metrics`, `Channel`, `Direction`,
-  `RefusalKind`, `Gauge {LinkedDaemons, ConnectedClients}`, `ConnectedGuard` (via
-  `Metrics::connected(self: &Arc<Self>, Gauge)`), `add_bytes`, `refused`, `set_shutting_down`,
-  `render`, plus 5 unit tests (golden text, label exhaustiveness, counted values, guard + panic,
-  8-thread exactness). TDD note for the cycle log: tests and code were written together; red is to be
-  shown by a deliberate mutant (render returns early, guard Drop no-op, add_bytes halves n) — not run yet.
-- T005 one `Arc<Metrics>`: `Shared.metrics` (+ `Shared::metrics()`), `Ops`/`RunningOps.metrics`,
-  `ws::ApiOptions.metrics`, `AuthHttp::with_metrics`. `run()` builds one and gives it to Ops and
-  ApiListener; `start_authn` passes `api.options.metrics`; `serve_all` takes ops' else api's else default.
-- T007+T009 `ops.rs`: `serve_ops(listener, readiness, metrics)`, `GET /metrics` 200 with
-  `METRICS_CONTENT_TYPE`, other methods 405; test `metrics_answers_200_with_the_rendered_text`.
-- T010 `link.rs` steady(): LinkedDaemons guard (dropped in `end`), Link/In on each read payload,
-  Link/Out in the writer task. T011 `ws.rs`: ConnectedClients guard after auth, Client/In on
-  text/binary frames, Client/Out via new `Connection::send`/`send_text`. T012 counted inside
-  `AuthHttp::limited()` (covers the 429 and the callback refusal).
-
-Next step: `mise run check`, fix compile errors; run the core metrics tests and the mutant; then
-T006 (`crates/micold-daemon/tests/orchestrator/metrics.rs`, register in `main.rs`; harness idea:
-`ws_support::Api::start_with(ApiOptions{metrics,..})` and spawn `ops::serve_ops` with the same Arc,
-daemons via `Api::daemon`, sign-in limit via a minimal `AuthHttp::with_sign_in(..).with_metrics(..)`
-and `http_post` to `/auth/start` — the limiter runs before routing), T008 e2e, T013 chart, T014 docs,
-`tdd/cycle-log.md`, tick T001–T014; then verify.md. Scratch: /tmp/s1742.
+M1 unit 2 handed over: the shared build lock (held by other worktrees, ~45 min) blocked every test
+run after `mise run check` passed (CHECK_EXIT=0, no warnings). No PR yet. T001–T014 ticked.
+Done since unit 1: `mise run check` green; T006 `crates/micold-daemon/tests/orchestrator/metrics.rs`
+(4 tests; `ws_signin::rig_with` added for the sign-in case), T008 e2e case in
+`crates/micold-e2e/tests/ops/endpoints.rs`, T013 chart annotations + golden + chart test, T014 docs,
+`tdd/cycle-log.md`. Review A round 1 done and its fixes applied (see *Review rounds*).
+NOT yet run: any test. A detached job may still be running: `grep -E "test result|RC=|EXIT=" /tmp/s1742/t1.log`
+(core metrics tests, `--lib orchestrator::ops`, `--test orchestrator -- metrics ws_signin`).
+Next step: get those green (fix if red); run the three core mutants in the cycle log (render returns
+after the first family; `add_bytes` adds `n / 2`; `ConnectedGuard::drop` no-op), each must fail
+`cargo test -p micold-core --lib orchestrator::metrics`, then revert; then verify.md from step 1
+(scoped gate; Review A round 2 is a scoped re-review on `review-snapshot.sh diff afb7842e…:e72f610…`),
+Review B, full gate, PR. Scratch: /tmp/s1742.
 
 ## Open escalation
 

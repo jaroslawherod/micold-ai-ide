@@ -950,7 +950,10 @@ fn started(
     metrics: Arc<Metrics>,
 ) -> io::Result<(SaveWorker, Arc<Shared>)> {
     let (saving, saves) = SaveWorker::start(store)?;
-    Ok((saving, Arc::new(Shared::new(clock, registry, saves, metrics))))
+    Ok((
+        saving,
+        Arc::new(Shared::new(clock, registry, saves, metrics)),
+    ))
 }
 
 /// An orchestrator with no listener: the caller hands it each connection, which is served by the
@@ -1273,7 +1276,12 @@ mod tests {
         let (store, open) = gated();
         drop(open);
         let (_saving, saves) = SaveWorker::start(store).unwrap();
-        let shared = Shared::new(Arc::new(SystemClock), Registry::default(), saves, Arc::default());
+        let shared = Shared::new(
+            Arc::new(SystemClock),
+            Registry::default(),
+            saves,
+            Arc::default(),
+        );
         shared.save_quietly(Some(snapshot(1)));
         let asleep = tokio::time::timeout(Duration::from_millis(50), shared.changed()).await;
         assert!(asleep.is_err(), "a last-seen change woke the feed");
@@ -1325,7 +1333,12 @@ mod tests {
         store.fail_saves(true);
         let (saving, saves) =
             SaveWorker::start(Arc::clone(&store) as Arc<dyn RegistryStore>).unwrap();
-        let shared = Shared::new(Arc::new(SystemClock), Registry::default(), saves, Arc::default());
+        let shared = Shared::new(
+            Arc::new(SystemClock),
+            Registry::default(),
+            saves,
+            Arc::default(),
+        );
         let announcement = LinkAnnouncement {
             format: 1,
             id: WireDaemonId::new("a").unwrap(),

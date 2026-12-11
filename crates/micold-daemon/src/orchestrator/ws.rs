@@ -326,15 +326,16 @@ impl Connection {
         self.send_text(socket, text).await
     }
 
-    /// Send `text` as a text frame, counting its bytes as client out (#1742).
+    /// Send `text` as a text frame, counting its bytes as client out once sent (#1742).
     async fn send_text(
         &self,
         socket: &mut WebSocketStream<TcpStream>,
         text: String,
     ) -> Result<(), tokio_tungstenite::tungstenite::Error> {
-        self.metrics
-            .add_bytes(Channel::Client, Direction::Out, text.len() as u64);
-        socket.send(Message::text(text)).await
+        let n = text.len() as u64;
+        socket.send(Message::text(text)).await?;
+        self.metrics.add_bytes(Channel::Client, Direction::Out, n);
+        Ok(())
     }
 
     /// The role of the connection's user as of the last check.
@@ -2036,7 +2037,6 @@ fn parse(text: &str) -> Result<ClientRequest, Box<ServerMessage>> {
         ))
     })
 }
-
 
 /// The answer to a GitHub tokens request: the opt-in and whether a token is stored, never the
 /// token (#2061 M5d2).

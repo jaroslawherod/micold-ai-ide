@@ -106,10 +106,18 @@ async fn links_and_clients_are_counted_while_connected() {
     let mut first = api.client().await;
     let mut second = api.client().await;
     // Each socket has its hello once it is authenticated, so both are counted by now.
-    let _ = first.ask(json!({"id":1,"type":"list_daemon_details"})).await;
-    let _ = second.ask(json!({"id":1,"type":"list_daemon_details"})).await;
+    let _ = first
+        .ask(json!({"id":1,"type":"list_daemon_details"}))
+        .await;
+    let _ = second
+        .ask(json!({"id":1,"type":"list_daemon_details"}))
+        .await;
     let both = scrape(ops).await;
-    assert_eq!((value(&both, LINKS), value(&both, CLIENTS)), (1, 2), "{both}");
+    assert_eq!(
+        (value(&both, LINKS), value(&both, CLIENTS)),
+        (1, 2),
+        "{both}"
+    );
 
     drop(second);
     until_reads(ops, CLIENTS, 1).await;

@@ -111,7 +111,9 @@ pub struct ConnectedGuard {
 
 impl Drop for ConnectedGuard {
     fn drop(&mut self) {
-        self.metrics.gauge(self.gauge).fetch_sub(1, Ordering::Relaxed);
+        self.metrics
+            .gauge(self.gauge)
+            .fetch_sub(1, Ordering::Relaxed);
     }
 }
 
@@ -392,10 +394,7 @@ micold_orchestrator_shutting_down 0
             metrics.bytes(Channel::Link, Direction::In),
             THREADS * ROUNDS * 3
         );
-        assert_eq!(
-            metrics.refusals(RefusalKind::SessionRate),
-            THREADS * ROUNDS
-        );
+        assert_eq!(metrics.refusals(RefusalKind::SessionRate), THREADS * ROUNDS);
         assert_eq!(metrics.current(Gauge::ConnectedClients), 0);
     }
 }

@@ -93,11 +93,9 @@ async fn answer(
     let (status, content_type, body) =
         match tokio::time::timeout(read_timeout, read_head(&mut stream)).await {
             Err(_) => plain(("408 Request Timeout", "request timeout")),
-            Ok(Ok(Some(line))) if is_metrics_get(&line) => (
-                "200 OK",
-                METRICS_CONTENT_TYPE,
-                Cow::Owned(metrics.render()),
-            ),
+            Ok(Ok(Some(line))) if is_metrics_get(&line) => {
+                ("200 OK", METRICS_CONTENT_TYPE, Cow::Owned(metrics.render()))
+            }
             Ok(Ok(Some(line))) => plain(respond(&line, readiness)),
             Ok(Ok(None)) => plain(("400 Bad Request", "bad request")),
             Ok(Err(e)) => return Err(e),
