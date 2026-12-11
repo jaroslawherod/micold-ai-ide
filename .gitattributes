@@ -217,8 +217,8 @@ packages/protocol/**                  micold-client
 docs/user-guide/** micold-user-guide
 
 # `micold-rust` marks paths that can change the Rust build, lint or tests (#2382): the `rust` output
-# of scripts/classify-change.sh is true when ANY touched path carries it. It errs towards true, so the
-# set is deliberately wider than `crates/**`: every file a Rust test or a shell suite under
+# of scripts/classify-change.sh is true when ANY touched path carries it. The set is deliberately wide (an
+# undeclared path is false, so add a new Rust-affecting path here), wider than `crates/**`: every file a Rust test or a shell suite under
 # `scripts/tests` can read is in it. A path in no set (apps/client/**, docs, most of .claude) cannot
 # change a Rust result; a new path that does must be added here, and `scripts/tests/classify-change.test.sh`
 # pins the classes. The docs a test reads are the `-micold-docs` exceptions above.
@@ -255,6 +255,10 @@ packages/protocol/**                  micold-rust
 /specs/027-sandboxed-daemon-runtime/contracts/sandbox-settings-schema.md micold-rust
 /specs/orchestrator/contracts/routed-envelope.md           micold-rust
 /specs/orchestrator/contracts/client-routing.md            micold-rust
+/specs/010-daemon-session-persistence/spec.md             micold-rust
+/specs/014-hide-agent-worktrees/spec.md                   micold-rust
+/specs/029-worktree-provenance/spec.md                    micold-rust
+/specs/582-attach-provider-worktrees-sessions/spec.md     micold-rust
 /docs/user-guide/worktrees-and-sessions.md                 micold-rust
 /docs/user-guide/reviewing-changes.md                      micold-rust
 # Read by shell suites under scripts/tests (site stage and checks, docs and skill greps, the token
