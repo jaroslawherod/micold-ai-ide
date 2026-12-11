@@ -8,6 +8,16 @@
 
 **Input**: User description: "Web client structured session view: render markdown with a proper component (#2377)"
 
+## Clarifications
+
+### Session 2026-12-11
+
+- Q: Copy button on code blocks? → A: Yes, via `copyText`, with feedback on failure. _(decided by user)_
+- Q: Syntax highlighting? → A: Yes, light library; highlight only completed fences, memoize per block, never re-highlight unchanged blocks while streaming; keep the #2370 CPU goal. _(decided by user)_
+- Q: User messages as markdown? → A: Yes, same renderer as assistant text. _(decided by user)_
+- Q: Unknown or missing fence language, or oversized block? → A: plain mono text; the size cap is a plan decision. _(agent-resolved: spec.md#FR-013, SC-005)_
+- Q: Do the safety rules apply to user messages? → A: Yes, identically. _(agent-resolved: spec.md#User Story 2)_
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Read agent text with its full formatting (Priority: P1)
@@ -107,9 +117,9 @@ A long session holds hundreds of messages. Re-rendering must not parse every mes
 - **FR-009**: The rendered output of an unchanged message MUST be reused, not rebuilt, when its transcript or parent re-renders.
 - **FR-010**: The same rendering MUST apply to assistant text and to the plan on the permission card.
 - **FR-011**: The system MUST keep rendered text selectable.
-- **FR-012**: Code blocks [MUST / MUST NOT] offer a copy action that places the block's exact text on the clipboard. [NEEDS CLARIFICATION: copy button on code blocks: yes (small button, shown on every fenced block) or no (out of scope)? Default if unanswered: yes.]
-- **FR-013**: Code blocks [MUST / MUST NOT] be syntax highlighted. [NEEDS CLARIFICATION: syntax highlighting: yes or no? It adds bundle weight and per-chunk cost. Default if unanswered: no, plain mono text.]
-- **FR-014**: The user's own messages [MUST / MUST NOT] render as markdown. [NEEDS CLARIFICATION: render the user's own messages as markdown too, or keep them as plain text? Default if unanswered: plain text, unchanged.]
+- **FR-012**: Every fenced code block MUST offer a copy action that places the block's exact text on the clipboard through the platform `copyText` helper (`apps/client/src/platform/clipboard.ts`), and MUST show visible feedback on success and on failure (clipboard unavailable).
+- **FR-013**: Fenced code blocks MUST be syntax highlighted using a light library with the app theme tokens. Only completed fences are highlighted; a still-open fence shows plain mono text. Highlighting MUST be memoized per block and MUST NOT re-run for an unchanged block while later chunks stream in. A block with no or an unknown language, or one over a size cap set in the plan, shows plain mono text. Highlighting MUST NOT make any block's output interpret HTML or create unsafe elements (FR-004).
+- **FR-014**: The user's own messages MUST render as markdown with the same renderer and the same safety rules (FR-004 to FR-006) as assistant text.
 - **FR-015**: The existing markdown tests MUST still pass or be replaced by tests covering the same behaviors.
 
 ### Key Entities
@@ -126,6 +136,7 @@ A long session holds hundreds of messages. Re-rendering must not parse every mes
 - **SC-003**: While a message streams, in 100% of chunk steps of a streaming test run no complete block is re-created, and a still-open fence never shows its fence characters.
 - **SC-004**: Updating one message in a 500-message transcript rebuilds the output of none of the other 499.
 - **SC-005**: Rendering a 500-message transcript is not measurably slower than the current renderer on the same content (within 20%).
+- **SC-007**: Streaming a message with a completed fence highlights that fence once; later chunks trigger no re-highlight of it.
 - **SC-006**: Every behavior the existing tests check (headings, fenced code, lists, numbering, inline styles, safety) is still checked and passing.
 
 ## Assumptions
@@ -138,6 +149,5 @@ A long session holds hundreds of messages. Re-rendering must not parse every mes
 
 ## Out of scope
 
-- Markdown in user messages, syntax highlighting and the copy button are open (see markers) and, if answered no, out of scope.
 - Rich embeds (video, math, diagrams), footnotes and raw HTML support.
 - The CPU problem in #2370 beyond not adding to it.

@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/2377_web-client-structured-session-view-render-markdown
 - **Started**: 2026-12-11
 - **Phase**: spec
-- **Next step**: clarify unit: apply user's answers to FR-012, FR-013, FR-014 (escalated)
+- **Next step**: plan unit
 
 ## Pull requests
 
@@ -30,6 +30,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 | # | Phase | Question | Answer | By | Evidence |
 |---|---|---|---|---|---|
 | D1 | clarify | … | … | agent-resolved / user | <path#section, or "AskUserQuestion YYYY-MM-DD"> |
+| D2 | spec | FR-012: should fenced code blocks offer a copy button? | Yes: copy button on code blocks using copyText from apps/client/src/platform/clipboard.ts, with feedback on failure. | user | answered 2026-12-11, Q1 |
+| D3 | spec | FR-013: syntax-highlight code blocks? | Yes: syntax highlighting in code blocks. Choose a light library and keep the #2370 CPU goal: highlight only completed code fences, memoize per block, never re-highlight unchanged chunks while streaming. | user | answered 2026-12-11, Q2 |
+| D4 | spec | FR-014: render the user's own messages as markdown? | Yes: render the user's own messages as markdown with the same renderer as assistant text. | user | answered 2026-12-11, Q3 |
 
 ## Review rounds
 
@@ -50,32 +53,7 @@ None.
 
 ## Open escalation
 
-- **Category**: 1 Product or scope decision the repo does not settle
-- **Banner**: sent 2026-12-11
-
-### Q1
-- **Question**: FR-012: should fenced code blocks offer a copy button?
-- **Options**:
-  1. Yes (Recommended) — small button on every fenced block, using `apps/client/src/platform/clipboard.ts` `copyText` (already handles insecure-origin fallback); visible failure feedback if it returns false.
-  2. No — out of scope.
-- **Recommended**: Yes — the helper exists, cost is small, the spec's default is yes.
-- **Evidence**: issue #2377 lists it as open; `apps/client/src/platform/clipboard.ts`, `apps/client/src/components/CopyField.tsx`.
-
-### Q2
-- **Question**: FR-013: syntax-highlight code blocks?
-- **Options**:
-  1. No (Recommended) — plain mono text on the code surface; no bundle weight, no per-chunk cost while streaming.
-  2. Yes — adds a highlighter dependency and per-chunk work, against SC-004/SC-005 and #2370.
-- **Recommended**: No — no highlighter in `apps/client/package.json` today; highlighting can follow as its own issue.
-- **Evidence**: grep of package.json files finds no prism/shiki/hljs; spec SC-005.
-
-### Q3
-- **Question**: FR-014: render the user's own messages as markdown?
-- **Options**:
-  1. No, plain text unchanged (Recommended) — users type literal text (code, `*`, `<`); avoids surprising reformatting of their input.
-  2. Yes — same renderer as assistant text.
-- **Recommended**: No — keeps user input verbatim; easy to add later.
-- **Evidence**: `TranscriptView.tsx` Group renders user role in a bubble; issue #2377 leaves it open.
+None.
 
 ## Follow-ups not done
 
