@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1956
 - **Worktree branch**: feat/1956_triage-web-pr-jira-usage
 - **Started**: 2026-12-08
-- **Phase**: milestone M2 implementing (T016–T025)
-- **Next step**: implement M2, gate, reviews A and B, open the M2 PR
+- **Phase**: milestone M2 implemented, review A done, review B outstanding
+- **Next step**: re-dispatch review B M2 (sonnet), then gate (CI validates, D1/D2), push, open the M2 PR
 
 ## Pull requests
 
@@ -50,6 +50,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review B M1 | 1 | conformance | b61ea9575729fd4906ad10ac29c254907d1baf01 | 20142beac154522fec103f02c0253dc8fd419a2c:b61ea9575729fd4906ad10ac29c254907d1baf01 | CLEAN (3 MINOR: no tdd log; plan-drift.sh lacks ts/tsx, all UNPLANNED, no real drift; openRuns decision recorded) |
 | Review A M1 | 1 | code-review high | b61ea9575729fd4906ad10ac29c254907d1baf01 | 20142beac154522fec103f02c0253dc8fd419a2c:b61ea9575729fd4906ad10ac29c254907d1baf01 | MINOR-ONLY (1 important home-link finding fixed with a test; rest declined) |
 | Review A M1 red-CI fix | 2 | 2359 | 7f7398d3cae3a04d18f477bf5fc50f9c786dd6bc | 95e312f9f3c1afa2109ff44ec3b6baaf4005445b:7f7398d3cae3a04d18f477bf5fc50f9c786dd6bc | CLEAN (scoped re-review, sonnet: e2e runs spec opens ?runs= before sign-in) |
+| Review A M2 | 1 | code-review high | d3bc6d70a | 748f40ab79667250b82b87ded0d0ee10a80a9e18:f6b6b9e90ab0165c1b399e6d7c64571c795f2b86 | 2 important + 3 nits: stale card count and focus order fixed (f6b6b9e90), sidebar keyboard reach fixed in the guide; 2 nits declined |
+| Review B M2 | 1 | conformance | 722adac60 | 748f40ab79667250b82b87ded0d0ee10a80a9e18:f6b6b9e90ab0165c1b399e6d7c64571c795f2b86 | pending |
 
 ## Declined review findings
 
@@ -57,10 +59,14 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|
 | M1 | A | RunsView group header counts unavailable runs | The header counts the rows listed in the group (what the user sees); the badge counts available ones by design (FR badge rule) |
 | M1 | A | unavailable run grouped under Running; RunRow not focusable; parallelCount unused; runs.end/badge.open keys early; multi-key URL precedence | Nits; spec lists unavailable rows in their state group with an Unavailable tag; parallelCount and the keys are consumed by M2/M3 tasks; URL precedence matches existing session/changes behaviour |
+| M2 | A | per-render O(locations x sessions) count recompute; 24 px badge without hitSlop | Nits: dozens of sessions per plan *Scale*; a hitSlop on the sidebar row would overlap the adjacent 48 px Changes button |
 
 ## Handover
 
-None.
+- **Done**: T016–T025 implemented and ticked (commits 5629b23e1 red tests, d3bc6d70a feat, f6b6b9e90 review A fixes, 722adac60 drift-M2.md). Review A (high) done: stale-card count, focus order and catalog text fixed; sidebar Shift+F10 claim removed from the guide; 2 nits declined (see table). `mise run client-test`: lint and typecheck green; full Jest runs hit only timeouts at load average 47–63, and every failed suite passed alone (172/172). Rust scoped gate: no crate in the diff (SCOPE none).
+- **Next**: review B M2 was dispatched at 722adac60, but the unit had to hand back before it returned. Re-dispatch it (snapshot 748f40ab…:f6b6b9e90…, or take a new one). Fix any BLOCKER or MAJOR. Then record the tree in autopilot-gate-ok with CI as the full gate (owner permission, D1/D2), `git push --force-with-lease -u origin HEAD`, and open the PR `feat(1956): open the Runs screen from a worktree's parallel count (#1956)` with body `Local gate: scoped only, full gate left to CI`.
+- **Open findings**: none from review A. The e2e (T025, runs.spec.ts) has not run locally; CI runs it.
+- **PR**: none yet.
 
 ## Open escalation
 
