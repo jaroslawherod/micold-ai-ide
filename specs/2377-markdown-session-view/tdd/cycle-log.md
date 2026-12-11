@@ -47,3 +47,9 @@ lost to a daemon restart (OOM); targeted runs only, the full suite runs in `mise
   tests/components/noColourLiterals.test.ts tests/i18n`: 446 passed.
 - **E2E**: the browsers cannot start on this host (`libglib-2.0.so.0: cannot open shared object file`,
   Playwright "Host system is missing dependencies"); `markdown.spec.ts` runs in CI's client-e2e job.
+
+## Bundle growth (T025)
+
+`pnpm --filter @micold/client web:export:mock` on this branch and with `apps/client/src` of `origin/main`
+(same `node_modules`), every JS bundle gzipped with `gzip -9`: 738,739 B against 718,618 B, so
+**+20,121 B (19.6 KB) gzip** for M1 (`marked` plus the renderer). Budget: 75 KB for the whole feature.
