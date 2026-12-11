@@ -13,7 +13,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: fix/2351_web-client-typing-in-the-composer-lists-a-fixed
 - **Started**: 2026-12-11
 - **Phase**: tasks
-- **Next step**: after the design PR merges, milestone M1 (T001–T016)
+- **Next step**: orchestrator merges design PR #2366 (verdicts scoped to 2366 recorded), then milestone M1 (T001–T016)
 
 ## Pull requests
 
@@ -49,6 +49,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review plan | 2 | design | 6310cfb07652a9f03fa041d33ffc3b4f20c3c035 | 6be8ae345c17cf6a60048dc813b21cd11d326577:0baf848901a5c0399ae2f1bf4a35faa8feff8d95 | CLEAN (1 MINOR fixed, prose only) |
 | Review tasks | 1 | design | 45e926a102414978f799dd02fab3bc9b7488974e | dab53bb04147262173c92de210b3fb6c7d47502a:67c628759b5e2290037b83465fe3f95ad1d7d4d0 | CHANGES: 1 MAJOR, 3 MINOR (all fixed) |
 | Review tasks | 2 | design | 45e926a102414978f799dd02fab3bc9b7488974e | b348fef6bca893b295a25720365b9ab7cadce6ad:2cc6db671ec50641cc0b0c463d97d480c3a2d36e | CLEAN (1 MINOR fixed, prose only) |
+| Review spec | 2 | 2366 | 45e926a102414978f799dd02fab3bc9b7488974e | e7858d932b516b174ded19fa8850dfb77503791a:be5c996c612a2fdcdfbb83666781a078f69aea9b | CLEAN (round 2 design verdict, scoped to PR 2366) |
+| Review plan | 2 | 2366 | 45e926a102414978f799dd02fab3bc9b7488974e | 6be8ae345c17cf6a60048dc813b21cd11d326577:0baf848901a5c0399ae2f1bf4a35faa8feff8d95 | CLEAN (round 2 design verdict, scoped to PR 2366) |
+| Review tasks | 2 | 2366 | 45e926a102414978f799dd02fab3bc9b7488974e | b348fef6bca893b295a25720365b9ab7cadce6ad:2cc6db671ec50641cc0b0c463d97d480c3a2d36e | CLEAN (round 2 design verdict, scoped to PR 2366) |
 
 ## Declined review findings
 
