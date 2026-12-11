@@ -48,6 +48,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Tasks 2383 | 1 | tasks | 17e907c9b3df0175bb2af35df9c29a802f129ef8 | 85744f6b4a3c04c1d368775193e949e70c93de68:c490d09e2a88effeec72895fad328e9a55965046 | CHANGES: 3 MAJOR (fixed) |
 | Tasks 2383 | 2 | tasks | 17e907c9b3df0175bb2af35df9c29a802f129ef8 | ec66ea43e8dd9ccbc4933d24700779d8568b31a4:c490d09e2a88effeec72895fad328e9a55965046 | CLEAN |
 | Tasks 2383 | 2 | 2384 | b7958d6b0861ffa27538011f18eab473fc389f04 | ec66ea43e8dd9ccbc4933d24700779d8568b31a4:c490d09e2a88effeec72895fad328e9a55965046 | CLEAN (reviewed head 17e907c9b; only the ledger changed since) |
+| diff M1 | 2 | M1 | 2db2b0d67b1b0f22bd412138b99ab2ffd10ea03d | c32b0a0ef239a6ec3b14f78c4936708f4393c84e:2db2b0d67b1b0f22bd412138b99ab2ffd10ea03d | CLEAN |
 
 ## Declined review findings
 
