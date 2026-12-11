@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/2344_web-client-composer-needs-model-selection-effort
 - **Started**: 2026-12-10
 - **Phase**: milestone M1
-- **Next step**: M1: verify.md (scoped gate, review A high, review B, client-e2e, full gate), then PR
+- **Next step**: M1: PR open, orchestrator waits on CI and merges
 
 ## Pull requests
 
@@ -35,6 +35,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | D3 | clarify | Placement of the three controls | Always-visible row of three chips (Model, Effort, Mode) under the pill bar, left-aligned, wrapping at narrow widths, existing ChoiceChip look (option 1); applied to FR-002 | decided by user | specs/2296-structured-paperclip/mockups/reference-composer.png has no model/effort/mode controls; issue says the reporter supplies the design |
 | D4 | tasks | How to cut milestones | M1 = Foundational (client API) + US1 (Model chip mounted in the row, effort/mode keep the menu toggle); M2 = US2 + US3. Plan's proposed API-only M1 dropped: milestones.md rule 1 (Foundational alone is never a milestone, M1 includes P1). M1 has 21 tasks (over ~10): the API foundation has no acceptance-scenario split from US1; plan.md *Milestones* updated (plan fix) | agent-resolved | .claude/skills/speckit-autopilot/tasks/milestones.md rules 1, 3; tasks.md *Milestones* |
 | D5 | tasks | User input mid-run: "inspire a bit how Orca input looks like" | Recorded as a styling cue in T024 and contracts/client-ui.md *Layout*: take Orca's look where a reference is available, within theme tokens and `ChoiceChip`; placement (FR-002) unchanged; acceptance stays the existing ChoiceChip look. No Orca reference in the repo | decided by user (cue), agent-resolved (scope) | grep -rni orca docs apps specs: no composer reference |
+| D6 | M1 | Full gate red locally: 90 tests fail, none in the diff's modules (process groups, file modes, gh/git shims, env forwarding), and Playwright cannot start a browser (`libglib-2.0.so.0` missing) | Host-environmental, as spec 1952 D4: fmt and clippy green, the changed crates' own tests pass (client_api, ws_structured, jest 279). CI runs the full gate and `client-e2e`; tree recorded with `Local gate: environmental failures only, full gate and client-e2e left to CI` | agent-resolved | /tmp gate.log: 0 FAIL lines match client_api, ws_structured or orchestrator; e2e.log `error while loading shared libraries: libglib-2.0.so.0` |
 
 ## Review rounds
 

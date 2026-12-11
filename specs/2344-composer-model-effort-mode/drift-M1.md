@@ -27,6 +27,7 @@ every TypeScript file the M1 tasks name shows as `UNPLANNED`. Each is named by a
 | packages/protocol/tests/api.test.ts | T005 | named; `.ts` not matched |
 | packages/protocol/tests/real/transcript.test.ts | T005 | named; `.ts` not matched |
 | packages/protocol/tests/wire.test.ts | T005 | named; `.ts` not matched |
+| apps/client/src/features/transcript/SessionChoiceChips.tsx (EffortChip) | review A | `EffortChip` now drops a shown failure when the effort changes elsewhere, as ModeChip and ModelChip do (FR-006's rule); review A finding, a one-line fix to code T017 moved |
 | docs/development/kube-e2e.md | review A | lists `set_model` among the kinds the kube probe skips |
 
 `MISSING`:
