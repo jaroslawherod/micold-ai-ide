@@ -82,19 +82,19 @@ container; `mise run chart-check` passes.
 
 ### Tests for User Story 3 (write first, each failing) ⚠️
 
-- [ ] T013 [US3] In `scripts/tests/chart-local.test.sh`, add a python block asserting over `-f ci/local.yaml` and over `-f ci/local.yaml --set daemons.count=3`: each `daemon-<i>` has `limits.cpu == "4"`, `limits.memory == "6Gi"`, `requests.cpu == "500m"`, `requests.memory == "512Mi"` (quantities compared as strings), and no other container or init container has `resources` (contract rows 2 and 5; US3-1, US3-4). Fails today: no `resources` on any daemon.
-- [ ] T014 [US3] In `scripts/tests/chart-local.test.sh`, assert over `-f ci/local.yaml --set-string daemons.resources.limits.cpu=2 --set daemons.resources.requests.memory=1Gi`: every daemon container carries `"2"` and `1Gi` for those keys and the other two defaults (contract row 4; US3-2).
-- [ ] T015 [US3] In `scripts/tests/chart-local.test.sh`, assert `helm template --set daemons.resources.cpu=4` is refused by the values schema (contract row 7; FR-009).
-- [ ] T016 [US3] In `scripts/tests/chart-local.test.sh`, assert over `-f ci/e2e.yaml -f ci/tokens.yaml`: three daemon containers, each with the four default `daemons.resources` values, and no `resources` on any other container or init container (contract row 3; US5-1, FR-010). Fails today: no daemon has `resources`.
-- [ ] T017 [US3] In `scripts/local-stack-kind-live.sh`, after the first up, read each running `daemon-<i>` container's `resources` with `kubectl --context kind-micold-local -n micold get pod -l app.kubernetes.io/component=orchestrator -o jsonpath=...` and fail unless every one shows limits cpu `4`, memory `6Gi`, requests `500m`, `512Mi` and the `orchestrator` container shows none (US3-3, SC-003 "running"; run by CI's `local-stack-kind` job).
+- [X] T013 [US3] In `scripts/tests/chart-local.test.sh`, add a python block asserting over `-f ci/local.yaml` and over `-f ci/local.yaml --set daemons.count=3`: each `daemon-<i>` has `limits.cpu == "4"`, `limits.memory == "6Gi"`, `requests.cpu == "500m"`, `requests.memory == "512Mi"` (quantities compared as strings), and no other container or init container has `resources` (contract rows 2 and 5; US3-1, US3-4). Fails today: no `resources` on any daemon.
+- [X] T014 [US3] In `scripts/tests/chart-local.test.sh`, assert over `-f ci/local.yaml --set-string daemons.resources.limits.cpu=2 --set daemons.resources.requests.memory=1Gi`: every daemon container carries `"2"` and `1Gi` for those keys and the other two defaults (contract row 4; US3-2).
+- [X] T015 [US3] In `scripts/tests/chart-local.test.sh`, assert `helm template --set daemons.resources.cpu=4` is refused by the values schema (contract row 7; FR-009).
+- [X] T016 [US3] In `scripts/tests/chart-local.test.sh`, assert over `-f ci/e2e.yaml -f ci/tokens.yaml`: three daemon containers, each with the four default `daemons.resources` values, and no `resources` on any other container or init container (contract row 3; US5-1, FR-010). Fails today: no daemon has `resources`.
+- [X] T017 [US3] In `scripts/local-stack-kind-live.sh`, after the first up, read each running `daemon-<i>` container's `resources` with `kubectl --context kind-micold-local -n micold get pod -l app.kubernetes.io/component=orchestrator -o jsonpath=...` and fail unless every one shows limits cpu `4`, memory `6Gi`, requests `500m`, `512Mi` and the `orchestrator` container shows none (US3-3, SC-003 "running"; run by CI's `local-stack-kind` job).
 
 ### Implementation for User Story 3
 
-- [ ] T018 [US3] In `deploy/helm/micold/values.yaml`, add `daemons.resources` exactly as contracts/chart-values.md gives it (requests `cpu: 500m`, `memory: 512Mi`; limits `cpu: "4"`, `memory: 6Gi`), with a comment: applies to the daemon sidecars only; a key set to `null` removes it.
-- [ ] T019 [P] [US3] In `deploy/helm/micold/values.schema.json`, add `daemons.properties.resources` in the shape the contract gives (`resources` has `additionalProperties: false` and only `requests`/`limits`, so `daemons.resources.cpu` is refused; T015 passes).
-- [ ] T020 [US3] In `deploy/helm/micold/templates/deployment.yaml`, sidecar `daemon-<i>`: render `{{- with $.Values.daemons.resources }} resources: {{ toYaml . | nindent 12 }}{{- end }}` after `securityContext`, the pattern the orchestrator container uses for `.Values.resources` (T013, T014 pass).
-- [ ] T021 [P] [US3] In `deploy/helm/micold/README.md`, add a `daemons.resources` row (defaults, applies to every daemon sidecar and no other container).
-- [ ] T022 [US3] In `docs/user-guide/web-client.md` and `docs/development/kube-e2e.md`, describe each daemon's requests and limits and how to change them (`daemons.resources` in a values file), including that the `tokens` suite's three daemons are bounded too.
+- [X] T018 [US3] In `deploy/helm/micold/values.yaml`, add `daemons.resources` exactly as contracts/chart-values.md gives it (requests `cpu: 500m`, `memory: 512Mi`; limits `cpu: "4"`, `memory: 6Gi`), with a comment: applies to the daemon sidecars only; a key set to `null` removes it.
+- [X] T019 [P] [US3] In `deploy/helm/micold/values.schema.json`, add `daemons.properties.resources` in the shape the contract gives (`resources` has `additionalProperties: false` and only `requests`/`limits`, so `daemons.resources.cpu` is refused; T015 passes).
+- [X] T020 [US3] In `deploy/helm/micold/templates/deployment.yaml`, sidecar `daemon-<i>`: render `{{- with $.Values.daemons.resources }} resources: {{ toYaml . | nindent 12 }}{{- end }}` after `securityContext`, the pattern the orchestrator container uses for `.Values.resources` (T013, T014 pass).
+- [X] T021 [P] [US3] In `deploy/helm/micold/README.md`, add a `daemons.resources` row (defaults, applies to every daemon sidecar and no other container).
+- [X] T022 [US3] In `docs/user-guide/web-client.md` and `docs/development/kube-e2e.md`, describe each daemon's requests and limits and how to change them (`daemons.resources` in a values file), including that the `tokens` suite's three daemons are bounded too.
 
 **Checkpoint**: every daemon container is bounded in every render.
 
@@ -106,7 +106,7 @@ container; `mise run chart-check` passes.
 
 **Independent Test**: `scripts/tests/chart-local.test.sh` and `mise run chart-check` pass.
 
-- [ ] T023 [US5] Run `mise run chart-check` (helm lint + kubeconform over every `ci/*.yaml`) and the four suites of T001; fix any render the new value breaks (US5-2, FR-013).
+- [X] T023 [US5] Run `mise run chart-check` (helm lint + kubeconform over every `ci/*.yaml`) and the four suites of T001; fix any render the new value breaks (US5-2, FR-013).
 
 **Checkpoint**: no existing suite regressed.
 

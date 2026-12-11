@@ -271,6 +271,10 @@ spec:
             {{- end }}
           securityContext:
             {{- include "micold.containerSecurityContext" $ | nindent 12 }}
+          {{- with $.Values.daemons.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
           volumeMounts:
             {{- include "micold.daemonMount" (list $ $i) | nindent 12 }}
             - name: run

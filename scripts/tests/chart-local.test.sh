@@ -76,6 +76,42 @@ for i in (0, 1):
     home = {e["name"]: e.get("value") for e in containers[name]["env"]}["HOME"]
     assert home.startswith(mounts[0]["mountPath"].rstrip("/") + "/"), (name, home, mounts[0]["mountPath"])
 PY8
+# #2317 FR-007, FR-008, FR-010: every daemon-<i> container carries daemons.resources, and no other
+# container or init container of any workload has resources.
+# bounded <render> <daemons> <limits.cpu> <limits.memory> <requests.cpu> <requests.memory>
+bounded() {
+  python3 - "$@" <<'PY9'
+import sys, yaml
+f, count = sys.argv[1], int(sys.argv[2])
+lcpu, lmem, rcpu, rmem = sys.argv[3:7]
+want = {"limits": {"cpu": lcpu, "memory": lmem}, "requests": {"cpu": rcpu, "memory": rmem}}
+daemons = []
+for d in (d for d in yaml.safe_load_all(open(f)) if d):
+    spec = d.get("spec", {})
+    spec = spec.get("template", {}).get("spec", spec)
+    for c in spec.get("containers", []):
+        if c["name"].startswith("daemon-"):
+            # Quantities compared as strings: `4` and "4" are the same quantity.
+            got = {k: {q: str(v) for q, v in c.get("resources", {}).get(k, {}).items()} for k in ("limits", "requests")}
+            assert got == want, (c["name"], got, want)
+            daemons.append(c["name"])
+        else:
+            assert "resources" not in c, (d["kind"], d["metadata"]["name"], c["name"], c["resources"])
+    for c in spec.get("initContainers", []):
+        assert "resources" not in c, (d["kind"], d["metadata"]["name"], c["name"], c["resources"])
+assert sorted(daemons) == [f"daemon-{i}" for i in range(count)], daemons
+PY9
+}
+bounded "$tmp/local.yaml" 2 4 6Gi 500m 512Mi && pass "ci/local.yaml: daemon-0 and daemon-1 bounded by the default daemons.resources, no other container has resources" || fail "daemon resources: $(doc "$tmp/local.yaml" Deployment micold-orchestrator)"
+render -f "$CHART/ci/local.yaml" --set daemons.count=3 >"$tmp/three.yaml"
+bounded "$tmp/three.yaml" 3 4 6Gi 500m 512Mi && pass "daemons.count=3: all three daemons bounded" || fail "three daemons' resources: $(doc "$tmp/three.yaml" Deployment micold-orchestrator)"
+render -f "$CHART/ci/local.yaml" --set-string daemons.resources.limits.cpu=2 --set daemons.resources.requests.memory=1Gi >"$tmp/res-set.yaml"
+bounded "$tmp/res-set.yaml" 2 2 6Gi 500m 1Gi && pass "daemons.resources values replace the defaults on every daemon" || fail "daemons.resources override: $(doc "$tmp/res-set.yaml" Deployment micold-orchestrator)"
+out="$(render --set daemons.resources.cpu=4)" && fail "daemons.resources.cpu=4 renders: the schema accepts it" || { grep -q "daemons/resources" <<<"$out" && pass "daemons.resources.cpu=4 refused by the values schema" || fail "daemons.resources.cpu=4: $out"; }
+# US5-1: the tokens suite's three daemons are bounded too.
+render -f "$CHART/ci/e2e.yaml" -f "$CHART/ci/tokens.yaml" >"$tmp/tokens.yaml" || fail "ci/tokens.yaml does not render: $(cat "$tmp/tokens.yaml")"
+bounded "$tmp/tokens.yaml" 3 4 6Gi 500m 512Mi && pass "ci/tokens.yaml: three daemons, each bounded, no other container has resources" || fail "tokens daemons' resources: $(doc "$tmp/tokens.yaml" Deployment micold-orchestrator)"
+
 # #2115: ci/local-fakes.yaml (MICOLD_LOCAL_FAKES=1) adds the fake-GitHub and fake-CLI environment to the
 # daemon sidecar only, and the default values add none.
 render -f "$CHART/ci/local.yaml" -f "$CHART/ci/local-fakes.yaml" >"$tmp/fakes.yaml"
