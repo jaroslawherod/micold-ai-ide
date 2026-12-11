@@ -37,6 +37,8 @@ const REASONS = [
   "needs_terminal",
   "not_a_terminal",
   "invalid_effort",
+  // Model chip (#2344, FR-004).
+  "invalid_model",
   "daemon_needs_upgrade",
   "attachment_refused",
   // Projects and worktrees (#2061 M4b, contracts/projects-ws.md).
