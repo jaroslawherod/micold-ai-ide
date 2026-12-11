@@ -132,7 +132,7 @@ unchanged.
 | FR-003, R3 | core unit | `TerminalMark` set by name, alias, CLI list; documented wins; every `TERMINAL_ONLY` → its `TerminalReason` |
 | FR-001, FR-005 | core unit | `session_commands(fallback()) == None`; session list → all entries incl. `app`, aliases, hints |
 | FR-002, R4 | core unit | `CommandTracker`: init only, report only, both; dedupe; later report replaces; equals `from_history(whole)` for every split of `command-initialize.jsonl` |
-| Wire | core | `client_api_schema`, `client_api_vectors` (opened with/without `commands`, `transcript_commands` with `raw`) |
+| Wire | core | `client_api_schema`, `client_api_vectors` (opened with/without `commands` + `commands_seq`, `transcript_commands` with `seq` and `raw`) |
 | FR-001, FR-002, FR-011, SC-005 | orchestrator integration | `ws_structured.rs` with the stand-in of `tests/support/structured.rs`: a first spawn without the `initialize` directive gives the `init` names as the list (open carries it); a relaunch with `initialize` reports the recorded list and pushes `transcript_commands` with a higher `seq`; a further relaunch with `initialize` (same list) pushes nothing; two sessions with different lists stay apart; a session with no report has no `commands` |
 | FR-004, FR-005, FR-007, FR-008, FR-010 | client unit | `commands.test.ts`: fallback unchanged; `app` dropped; order; prefix/alias/case; terminal-only by alias and `cli` |
 | FR-002, US3-3, R4, R5 | client unit | `stream.test.ts`: opened with/without list; early push newer/older than the open's list; late push from a closed relay (lower `seq`) ignored; reset keeps; reopen clears early; raw filter (in `RealOrchestratorApi` tests) |
