@@ -33,3 +33,28 @@ chart job runs the test itself.
 
 Refactor: T004's test merges its `-d` and `stat` checks into one condition (no stderr from `stat` on a
 missing directory). T011/T012 are docs.
+
+# TDD cycle log: 2317 M2 (T013-T023)
+
+**Local environment.** As in M1: helm and kubeconform are the pinned ones from
+`scripts/install-kube-tools.sh` (into a scratch directory), PyYAML is not installed, so
+`chart-local.test.sh`'s Python checks (`bounded`, PY9) run in CI's chart job; their red is shown on
+the `helm template` output they parse, and the heredoc compiles (`python3 -m py_compile`). The
+schema check (T015) is shell only and ran here. Port 8730 is held on the run host, so
+`local-stack-kind.test.sh` stops at `local-stack.sh` `check_ports` (file not changed by M2); CI runs it.
+
+## Cycles
+
+| Task | Test | Red (before the change) | Change | Green |
+|---|---|---|---|---|
+| T013 | chart-local.test.sh `bounded` "ci/local.yaml: daemon-0 and daemon-1 bounded …", "daemons.count=3: all three daemons bounded" | `helm template -f ci/local.yaml` and `--set daemons.count=3`: `resources:` 0 matches in the whole render | T018 values, T020 template | 2 (local) and 3 (count=3) container `resources:` blocks, each `limits: cpu: "4", memory: 6Gi; requests: cpu: 500m, memory: 512Mi`; CI runs the Python check |
+| T014 | `bounded` "daemons.resources values replace the defaults on every daemon" | same render: no `resources` | T018, T020 | `--set-string daemons.resources.limits.cpu=2 --set daemons.resources.requests.memory=1Gi`: `cpu: "2"`, `memory: 6Gi`, `cpu: 500m`, `memory: 1Gi` |
+| T015 | "daemons.resources.cpu=4 refused by the values schema" (greps `daemons/resources`) | `- at '/daemons': additional properties 'resources' not allowed` (refused, but for the whole key, so the test's grep fails) | T019 schema | `- at '/daemons/resources': additional properties 'cpu' not allowed`; `ok    daemons.resources.cpu=4 refused by the values schema` |
+| T016 | `bounded` "ci/tokens.yaml: three daemons, each bounded …" | `helm template -f ci/e2e.yaml -f ci/tokens.yaml`: `resources:` only on the PVC and the Postgres volumeClaimTemplate | T018, T020 | 3 daemon `resources:` blocks with the defaults; PVC/claim template unchanged (not containers) |
+| T017 | `local-stack-kind-live.sh` daemon-resources check after the first up | needs kind: the check's `awk` over an unbounded pod's jsonpath lines (`daemon-0    `) exits 1; over bounded lines exits 0 | T018, T020 | CI `local-stack-kind` job |
+
+T021/T022 are docs. T023: `scripts/chart-check.sh` exit 0 (`chart-check: ok (11 values set(s))`);
+`local-stack-doctor.test.sh` exit 0, `local-stack-session-probe.test.sh` 40 ok, exit 0;
+`chart-local.test.sh` shell checks ok, Python checks CI; `local-stack-kind.test.sh` CI (port, above).
+`--set daemons.resources.limits.memory=null` removes that key; `daemons.resources=null` renders none.
+Refactor: none needed (one `bounded` helper serves T013, T014 and T016).

@@ -104,6 +104,13 @@ up
 fresh_s=$up_s
 probe first
 both_daemons
+# #2317 US3-3, SC-003: each running daemon container carries daemons.resources' defaults, and the
+# orchestrator container has no resources.
+res="$(kubectl --context "$CTX" -n micold get pod -l app.kubernetes.io/component=orchestrator -o jsonpath='{range .items[0].spec.containers[*]}{.name} {.resources.limits.cpu} {.resources.limits.memory} {.resources.requests.cpu} {.resources.requests.memory}{"\n"}{end}')"
+awk '$1 ~ /^daemon-[0-9]+$/ { n++; if ($2 != "4" || $3 != "6Gi" || $4 != "500m" || $5 != "512Mi") bad = 1 }
+     $1 == "orchestrator" { o = 1; if (NF != 1) bad = 1 }
+     END { exit !(n >= 2 && o && !bad) }' <<<"$res" || { say "daemon resources are not limits 4/6Gi, requests 500m/512Mi on every daemon with none on the orchestrator: $res"; exit 1; }
+say "every daemon container is bounded (limits 4/6Gi, requests 500m/512Mi), the orchestrator is not"
 # Black box (#2115): a project created from a fake GitHub repository by URL is cloned by the daemon,
 # and a fake Claude CLI session runs in it, all over /api/ws.
 t=$SECONDS

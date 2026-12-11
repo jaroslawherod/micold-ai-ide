@@ -26,6 +26,20 @@ orchestrator**, and both daemons are listed; add your own project to either from
 to open, so they set `MICOLD_LOCAL_DEMO=1`, which seeds a demo project with a second worktree and
 two sessions on `local-0`; you do not need it.
 
+Each daemon container is bounded, so one busy daemon cannot starve the orchestrator, the other
+daemon or your computer: it requests 500m CPU and 512Mi of memory and is limited to 4 CPUs and
+6Gi. The orchestrator container has no limits. To change them, set `daemons.resources` in a values
+file the chart reads, for the local stack `deploy/helm/micold/ci/local.yaml`:
+
+```yaml
+daemons:
+  resources:
+    requests: {cpu: 500m, memory: 512Mi}
+    limits: {cpu: "2", memory: 4Gi}
+```
+
+A key set to `null` removes that request or limit.
+
 Press `Ctrl+C` to stop: the cluster is kept. Running the command again reuses it, rebuilds the
 images and restarts the pods on them, and the web client lists the same projects, worktrees and
 sessions as before. Only one copy runs at a time; a second one says

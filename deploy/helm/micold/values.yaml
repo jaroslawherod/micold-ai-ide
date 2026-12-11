@@ -128,6 +128,15 @@ daemons:
   # Extra environment of one daemon container, by its index as a string: {"2": [{name, value}]}
   # (tests only, #2126 M7: ci/tokens.yaml makes daemon 2 announce an older capability set).
   envByIndex: {}
+  # Requests and limits of every daemon sidecar container (#2317), and of no other container (the
+  # orchestrator's are the top-level `resources`). A key set to null removes it.
+  resources:
+    requests:
+      cpu: 500m
+      memory: 512Mi
+    limits:
+      cpu: "4"
+      memory: 6Gi
   # The daemon sidecars' image. It needs `git` and ca-certificates (adding a project by GitHub URL
   # clones it): Dockerfile.orchestrator `--target daemon`. Empty: the orchestrator image, which has
   # no git, so such clones fail.

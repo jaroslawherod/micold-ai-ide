@@ -74,6 +74,7 @@ registry is `orchestrator/registry.json` inside it), `--socket=/run/micold/orche
 | `web.enabled` | `false` | renders nothing when false |
 | `web.image.repository` / `tag` / `pullPolicy` | `ghcr.io/jaroslawherod/micold-web` / `appVersion` / `IfNotPresent` | |
 | `web.containerPort` / `web.service.port` | `8080` / `80` | |
+| `daemons.resources` | requests `cpu: 500m`, `memory: 512Mi`; limits `cpu: "4"`, `memory: 6Gi` | requests and limits of every daemon sidecar container (`daemon-<i>`) and of no other container; a key set to `null` removes it (#2317) |
 | `resources` | `{}` | the orchestrator container's requests and limits |
 
 | `testDaemon.enabled` | `false` | test only (`ci/e2e.yaml`): a second container, same image, running `micold-daemon e2e-link idle` on the shared `/run/micold` volume |
