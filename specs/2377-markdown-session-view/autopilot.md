@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/2377_web-client-structured-session-view-render-markdown
 - **Started**: 2026-12-11
 - **Phase**: implement
-- **Next step**: M1 PR CI and merge (orchestrator); then M2
+- **Next step**: M1: resolve Open escalation (gate), then push and open the PR per pr.md
 
 ## Pull requests
 
@@ -23,7 +23,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T025 | full | Safe markdown renderer (US1 + US2) | #… | PR open |
+| M1 | T001–T025 | full | Safe markdown renderer (US1 + US2) | #… | in progress |
 | M2 | T026–T034 | full | Code block copy and highlighting (FR-012, FR-013) | #… | pending |
 | M3 | T035–T043, T046 | full | Steady streaming and transcript reuse (US3 + US4) | #… | pending |
 
@@ -70,7 +70,14 @@ None.
 
 ## Open escalation
 
-None.
+- **Category**: 5 Non-convergence, blocked by work outside my flow
+- **Question**: The local full gate fails on this host in Rust crates M1 does not touch; may M1 be pushed with the scoped gate only, leaving the full gate to CI?
+- **Options**:
+  1. Scoped gate + CI (Recommended): approve recording the tree in `autopilot-gate-ok` (gate.md *Let CI validate instead*) and push; CI runs the full gate, e2e and screenshots.
+  2. Fix the host first: the user repairs the environment so `mise run gate` passes here, then the unit reruns it and pushes.
+- **Recommended**: Scoped gate + CI: the diff touches no crate (`git diff --stat origin/main...HEAD -- crates Cargo.toml Cargo.lock` is empty), and the 45 failures are host-level (process groups, file modes, daemon spawn, signing) in micold-core and micold-daemon.
+- **Evidence**: `mise run gate` at 10087a1c7: fmt and clippy green, `cargo test --workspace` 8289 run, 8244 passed, 45 failed (6 micold-core, rest micold-daemon, e.g. `spawn_fd_hygiene`, `idle_stop`, `process::tests::terminate_also_ends_a_descendant_in_its_own_process_group`). Scoped gate green; client jest 442/442, typecheck and lint green (review B). Recording the tree for CI was denied by the auto-mode permission classifier, so it needs the user's approval.
+- **Banner**: sent 2026-12-11
 
 ## Follow-ups not done
 
