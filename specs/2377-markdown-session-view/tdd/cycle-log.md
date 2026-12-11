@@ -20,3 +20,30 @@ lost to a daemon restart (OOM); targeted runs only, the full suite runs in `mise
 - **Red** (`pnpm --filter @micold/client test -- tests/platform/openLink.test.ts`, empty stub): `Tests: 3 failed, 6 passed` — `Expected number of calls: 1 Received number of calls: 0`.
 - **Green**: `openExternalLink` re-checks with `safeLinkTarget`; `openLink` keeps its http/https check and delegates; 9 passed.
 - **Refactor**: none needed.
+
+## Renderer (T003, T010-T016)
+
+- **Tests**: `apps/client/tests/markdown/Markdown.test.tsx` (elements, edge cases, theme and selection),
+  `apps/client/tests/transcript/TranscriptView.test.tsx` (user message as markdown, plan table and code).
+- **Red** (`pnpm --filter @micold/client test -- tests/markdown/Markdown.test.tsx tests/transcript/TranscriptView.test.tsx`,
+  `Markdown` stub returning `null` after the T003 move): `Tests: 31 failed, 22 passed` —
+  `Unable to find an element with testID: md-table`; the three kept markdown cases of TranscriptView failed too.
+- **Green**: `inline.tsx`, `blocks.tsx` (depth cap 32, horizontal `ScrollView` for code and tables),
+  `Markdown.tsx` (`React.memo`, `useMemo` over `lexSafely`); 20 of 21 passed, the SC-001 case waiting on
+  `md-link` (T022). TranscriptView: all passed, the three kept markdown cases unchanged (FR-015).
+- **Refactor**: the RNTL 14 host tree replaced `UNSAFE_queryAllByType` in the test helpers; inline
+  nodes flattened so a `text` token's spans join their parent `Text`; logical `borderStart*`/`paddingStart` (lint FR-016).
+- **Deferred**: T010's "pressing copy in one shows feedback only in that one" needs the copy action of
+  M2; T027 covers it ("each block keeps its own feedback state").
+
+## Safety, links and images (T017-T023)
+
+- **Tests**: `apps/client/tests/markdown/safety.test.tsx`, `apps/client/e2e/markdown.spec.ts`.
+- **Red** (`pnpm --filter @micold/client test -- tests/markdown/safety.test.tsx`, links rendered as their
+  label only): `Tests: 4 failed, 15 passed` — `Unable to find an element with testID: md-link`;
+  `Expected substring: "Image"`. The 12-input hostile corpus and the user-entry path passed already (T021 confirmed).
+- **Green**: `linkText` (no `href`, `onPress` → `openExternalLink`), images as alt text plus an
+  http(s) source link, i18n `markdown.image`/`markdown.imageLink`; `tests/markdown tests/transcript tests/platform
+  tests/components/noColourLiterals.test.ts tests/i18n`: 446 passed.
+- **E2E**: the browsers cannot start on this host (`libglib-2.0.so.0: cannot open shared object file`,
+  Playwright "Host system is missing dependencies"); `markdown.spec.ts` runs in CI's client-e2e job.

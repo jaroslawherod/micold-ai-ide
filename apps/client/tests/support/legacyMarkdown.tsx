@@ -1,11 +1,12 @@
+// 2377 T003: the renderer before #2377, kept as the SC-005 render-cost baseline (research R7). Not used by the app.
 // The markdown an agent writes, rendered with the app's own text (#2061 T052): headings, fenced code
 // blocks, list items, paragraphs, and **bold**, *italic* and `code` inline. Anything else stays as
 // written. No HTML is interpreted and no link is followed, so agent text cannot run in the page.
 import React from "react";
 import { View } from "react-native";
 import { Text, useTheme } from "react-native-paper";
-import { monoFamily as MONO } from "../../platform/fonts";
-import { spacing } from "../../theme/tokens.generated";
+import { monoFamily as MONO } from "../../src/platform/fonts";
+import { spacing } from "../../src/theme/tokens.generated";
 
 export type Block =
   | { type: "heading"; level: number; text: string }
@@ -103,7 +104,7 @@ function Inline({ text }: { text: string }) {
   );
 }
 
-export function Markdown({ source }: { source: string }) {
+export function LegacyMarkdown({ source }: { source: string }) {
   const theme = useTheme();
   return (
     <View style={{ gap: spacing.xs }}>

@@ -461,6 +461,8 @@
   "copy.action": "Kopiuj",
   "copy.copied": "Skopiowano.",
   "copy.failed": "Przeglądarka nie pozwoliła skopiować. Zaznacz tekst i skopiuj go samodzielnie.",
+  "markdown.image": "Obraz",
+  "markdown.imageLink": "Źródło obrazu: {alt}",
   "refusal.notPending": "Unieważnić można tylko oczekujący token: ten został użyty, unieważniony lub wygasł.",
   "refusal.ttlOutOfRange": "Token żyje od 5 minut do 24 godzin.",
   "refusal.invalidLabel": "Etykieta ma najwyżej 80 znaków i nie zawiera znaków sterujących.",

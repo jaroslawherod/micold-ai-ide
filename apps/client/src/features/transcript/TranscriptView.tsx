@@ -22,7 +22,7 @@ import { streamRefusalMessage } from "../session/errors";
 import { Composer } from "./Composer";
 import { useFollowBottom } from "./followBottom";
 import { PermissionCard } from "./PermissionCard";
-import { Markdown } from "./Markdown";
+import { Markdown } from "../../components/markdown";
 import { SubagentList, TranscriptHeader } from "./TranscriptHeader";
 import { groupByRole } from "./groups";
 import { spawnTree, type SpawnRun } from "./spawnTree";
