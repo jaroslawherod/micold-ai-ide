@@ -1,7 +1,8 @@
 // The sidebar tree's worktree and session rows (FR-010, FR-011, FR-019; 2174 FR-018, FR-024): the
 // content inside a TreeView row, whose accessible label (`worktreeLabel`, `sessionLabelText`) holds
-// the full text. A worktree's Changes is an icon button on its own row; the row's buttons are out of
-// the tab order (TreeView: Shift+F10 reaches them).
+// the full text. A worktree's Changes is an icon button on its own row, and from two sessions running
+// in parallel a count badge opens its Runs screen (#1956 FR-007); the row's buttons are out of the tab
+// order (TreeView: Shift+F10 reaches them).
 import React from "react";
 import { View } from "react-native";
 import { Text, useTheme } from "react-native-paper";
@@ -18,6 +19,7 @@ import { spacing } from "../theme/tokens.generated";
 import { SetupTag } from "../features/setup/SetupTag";
 import { IconAction } from "./IconAction";
 import { ReviewBadges } from "./ReviewBadges";
+import { RunCountBadge } from "./RunCountBadge";
 import { StateIndicator } from "./StateIndicator";
 
 /** A worktree that is not clean shows a glyph and a word for it (#2061 M4b, FR-021). */
@@ -131,6 +133,10 @@ export interface WorktreeRowContentProps {
   onOpenChanges?: (row: LocationRowModel) => void;
   /** Follows the location's setup runs for its tag (#2061 M6a2b); no tag without it. */
   onOpenSetup?: (row: LocationRowModel) => void;
+  /** Sessions running in parallel now; the badge shows from two. */
+  runCount?: number;
+  /** Opens the location's Runs screen (#1956); the count badge is absent without it. */
+  onOpenRuns?: (row: LocationRowModel) => void;
 }
 
 export function WorktreeRowContent({
@@ -140,6 +146,8 @@ export function WorktreeRowContent({
   onNewSession,
   onOpenChanges,
   onOpenSetup,
+  runCount = 0,
+  onOpenRuns,
 }: WorktreeRowContentProps) {
   const t = useT();
   const theme = useTheme();
@@ -184,6 +192,14 @@ export function WorktreeRowContent({
             onPress={() => onOpenChanges(row)}
             tabbable={false}
             testID="location-changes"
+          />
+        ) : null}
+        {onOpenRuns && !stale ? (
+          <RunCountBadge
+            count={runCount}
+            onPress={() => onOpenRuns(row)}
+            tabbable={false}
+            testID="location-runs"
           />
         ) : null}
       </View>

@@ -1,22 +1,29 @@
 // One Overview card per worktree (FR-012; 2174 FR-001): its project, name, branch and every session's
 // state. The card opens the worktree's Changes; each session line opens its session. The card's
 // button lies behind its content rather than around it, so no button nests inside another. Each
-// line is one line high, so a state change never resizes the card or moves its neighbours.
+// line is one line high, so a state change never resizes the card or moves its neighbours. From two
+// sessions running in parallel a count badge sits in the header's corner, out of the flow, and opens
+// the worktree's Runs screen (#1956 FR-007).
 import React from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { Text, useTheme } from "react-native-paper";
-import type { SessionId } from "@micold/protocol";
+import type { LocationId, SessionId } from "@micold/protocol";
 import type { LocationRowModel, SessionRowModel } from "../features/sidebar/store";
 import { sessionLabel } from "../features/session/label";
 import { useT } from "../i18n/IntlProvider";
 import { useFocusRing } from "../platform/focusRing";
 import type { AppTheme } from "../theme/buildTheme";
 import { spacing } from "../theme/tokens.generated";
+import { RunCountBadge } from "./RunCountBadge";
 import { stateLabel, StateIndicator } from "./StateIndicator";
 import { locationTitle } from "../features/sidebar/worktreeLabel";
+import { PARALLEL_MIN } from "../features/runs/runs";
 
 /** A session line's fixed height: a line never grows when its state text changes. */
 const LINE_HEIGHT = 32;
+
+/** Room kept at the header's end for the count badge, so a long name ends before it. */
+const BADGE_RESERVE = 40;
 
 export interface OverviewCardProps {
   row: LocationRowModel;
@@ -26,13 +33,18 @@ export interface OverviewCardProps {
   sessions?: SessionRowModel[];
   onOpenSession?: (id: SessionId) => void;
   onOpenChanges?: (row: LocationRowModel) => void;
+  /** Sessions running in parallel now; the badge shows from two. */
+  runCount?: number;
+  /** Opens the worktree's Runs screen; no badge without it. */
+  onOpenRuns?: (id: LocationId) => void;
 }
 
-export function OverviewCard({ row, stale, width, sessions = row.sessions, onOpenSession, onOpenChanges }: OverviewCardProps) {
+export function OverviewCard({ row, stale, width, sessions = row.sessions, onOpenSession, onOpenChanges, runCount = 0, onOpenRuns }: OverviewCardProps) {
   const t = useT();
   const theme = useTheme() as AppTheme;
   const ring = useFocusRing(theme.colors.primary);
   const { location, project } = row;
+  const badge = onOpenRuns !== undefined && runCount >= PARALLEL_MIN;
   return (
     <View
       testID="overview-card"
@@ -51,7 +63,7 @@ export function OverviewCard({ row, stale, width, sessions = row.sessions, onOpe
         style={[StyleSheet.absoluteFill, { borderRadius: 12 }, ring.style]}
       />
       <View pointerEvents="box-none" style={{ padding: spacing.md, gap: spacing.xs }}>
-        <View pointerEvents="none">
+        <View pointerEvents="none" style={badge ? { paddingEnd: BADGE_RESERVE } : null}>
           <Text variant="labelMedium" numberOfLines={1} style={{ color: theme.colors.onSurfaceVariant }}>
             {project.name}
           </Text>
@@ -71,6 +83,12 @@ export function OverviewCard({ row, stale, width, sessions = row.sessions, onOpe
           <SessionLine key={s.key} line={s} onOpen={onOpenSession} />
         ))}
       </View>
+      {onOpenRuns && badge ? (
+        // A sibling above the card's button, not inside it: out of the flow, so the card keeps its height.
+        <View testID="card-runs-corner" style={{ position: "absolute", top: spacing.md, end: spacing.md }}>
+          <RunCountBadge count={runCount} onPress={() => onOpenRuns(location.id)} testID="card-runs" />
+        </View>
+      ) : null}
     </View>
   );
 }

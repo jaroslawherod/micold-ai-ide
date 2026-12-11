@@ -56,16 +56,16 @@ description: "Task list for web client worktree runs"
 
 **Independent Test**: quickstart §B steps 2 to 4 (badge `3`, press, count follows state changes, gone below two).
 
-- [ ] T016 [P] [US3] Test (red): `apps/client/tests/components/RunCountBadge.test.tsx`, renders nothing below 2, role `button` with `runs.badge.open` label, press calls `onPress`
-- [ ] T017 [P] [US3] Test (red): `apps/client/tests/overview/Overview.test.tsx` extended, card badge shown at 2+ running, pressing it opens Runs and not Changes, pressing the rest of the card still opens Changes
-- [ ] T018 [P] [US3] Test (red): `apps/client/tests/overview/layout.test.tsx` extended, card height and session line height 32 equal with and without the badge
-- [ ] T019 [P] [US3] Test (red): `apps/client/tests/sidebar/Sidebar.test.tsx` extended, row badge at 2+, hidden at one or none, pressing it opens Runs without selecting the row, offline sessions not counted, the Default location row gets the badge too
-- [ ] T020 [US3] Implement `apps/client/src/components/RunCountBadge.tsx`
-- [ ] T021 [US3] Edit `apps/client/src/components/OverviewCard.tsx` (badge in the header corner, `onOpenRuns`) and `apps/client/src/features/overview/Overview.tsx` (pass `onOpenRuns`)
-- [ ] T022 [US3] Edit `apps/client/src/components/LocationRow.tsx` (badge in `WorktreeRowContent`, `onOpenRuns`) and `apps/client/src/features/sidebar/Sidebar.tsx` (pass the count and `onOpenRuns`)
-- [ ] T023 [US3] Wire `apps/client/app/(app)/index.tsx`: pass `openRuns` to `Overview` and `Sidebar`
-- [ ] T024 [US3] User guide: how to open the Runs screen from the count, in `docs/user-guide/web-client.md`
-- [ ] T025 [P] [US3] E2E: `apps/client/e2e/runs.spec.ts` extended, badge shown on card and row, press opens `?runs=`
+- [X] T016 [P] [US3] Test (red): `apps/client/tests/components/RunCountBadge.test.tsx`, renders nothing below 2, role `button` with `runs.badge.open` label, press calls `onPress`
+- [X] T017 [P] [US3] Test (red): `apps/client/tests/overview/Overview.test.tsx` extended, card badge shown at 2+ running, pressing it opens Runs and not Changes, pressing the rest of the card still opens Changes
+- [X] T018 [P] [US3] Test (red): `apps/client/tests/overview/layout.test.tsx` extended, card height and session line height 32 equal with and without the badge
+- [X] T019 [P] [US3] Test (red): `apps/client/tests/sidebar/Sidebar.test.tsx` extended, row badge at 2+, hidden at one or none, pressing it opens Runs without selecting the row, offline sessions not counted, the Default location row gets the badge too
+- [X] T020 [US3] Implement `apps/client/src/components/RunCountBadge.tsx`
+- [X] T021 [US3] Edit `apps/client/src/components/OverviewCard.tsx` (badge in the header corner, `onOpenRuns`) and `apps/client/src/features/overview/Overview.tsx` (pass `onOpenRuns`)
+- [X] T022 [US3] Edit `apps/client/src/components/LocationRow.tsx` (badge in `WorktreeRowContent`, `onOpenRuns`) and `apps/client/src/features/sidebar/Sidebar.tsx` (pass the count and `onOpenRuns`)
+- [X] T023 [US3] Wire `apps/client/app/(app)/index.tsx`: pass `openRuns` to `Overview` and `Sidebar`
+- [X] T024 [US3] User guide: how to open the Runs screen from the count, in `docs/user-guide/web-client.md`
+- [X] T025 [P] [US3] E2E: `apps/client/e2e/runs.spec.ts` extended, badge shown on card and row, press opens `?runs=`
 
 **Checkpoint**: M2 deliverable.
 
