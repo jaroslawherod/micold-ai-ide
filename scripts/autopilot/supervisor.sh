@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Decisions of the autopilot supervisor skill, reproducible from fixtures: the supervisor ledger
 # (.autopilot/supervisor.md) and the start gate and queue. Prints; never calls gh or MCP.
-# Usage: supervisor.sh <ledger init|owner|set|get|table | next | touches | overlap | gate | map | retry | check-owner | route add|next|state|answer|gate|compose|sent|overdue|target|drop|table | recover limits|classify|record|escalation> [--ledger <file>] ...
+# Usage: supervisor.sh <ledger init|owner|set|get|table | next | touches | overlap | gate | cap | map | retry | check-owner | route add|next|state|answer|gate|compose|sent|overdue|target|drop|table | recover limits|classify|record|escalation> [--ledger <file>] ...
 # Exit: 0 answered, 1 gate FAIL, 2 usage error or malformed ledger.
 # Contract: specs/1813-supervisor-skill/contracts/supervisor-cli.md (bash 3.2: no associative arrays);
 # recover: specs/1814-supervisor-watch-recovery/contracts/recover-cli.md
@@ -179,15 +179,6 @@ next_cmd() {
   done <<< "$rowt"
 }
 
-mem_mib() {
-  [ -n "${AUTOPILOT_SUP_MEM_MIB:-}" ] && { echo "$AUTOPILOT_SUP_MEM_MIB"; return; }
-  if [ "$(uname)" = Darwin ]; then
-    local ps; ps="$(sysctl -n hw.pagesize 2>/dev/null || echo 4096)"
-    vm_stat | awk -v ps="$ps" '/^Pages (free|inactive|speculative):/ { gsub(/\./, "", $NF); p += $NF } END { printf "%d\n", p * ps / 1048576 }'
-  else
-    awk '/^MemAvailable:/ { printf "%d\n", $2 / 1024 }' /proc/meminfo
-  fi
-}
 load1() {
   [ -n "${AUTOPILOT_SUP_LOAD:-}" ] && { echo "$AUTOPILOT_SUP_LOAD"; return; }
   if [ -r /proc/loadavg ]; then awk '{ print $1 }' /proc/loadavg; return; fi
@@ -198,8 +189,25 @@ cores() {
   nproc 2>/dev/null || sysctl -n hw.ncpu
 }
 
+# cap [--limit-mib N] [--reserve-mib N] [--per-unit-mib N]: max(1, floor((limit - reserve) / per_unit)).
+cap_cmd() {
+  local lim="" res="${AUTOPILOT_SUP_RESERVE_MIB:-1536}" per="${AUTOPILOT_SUP_PER_UNIT_MIB:-1536}"
+  while [ $# -gt 0 ]; do
+    case "$1" in --limit-mib|--reserve-mib|--per-unit-mib) [ $# -ge 2 ] || die "$1 needs a value" ;; esac
+    case "$1" in
+      --limit-mib) lim="$2"; shift 2 ;; --reserve-mib) res="$2"; shift 2 ;; --per-unit-mib) per="$2"; shift 2 ;;
+      *) die "unknown cap option $1" ;;
+    esac
+  done
+  [ -n "$lim" ] || lim="$(mem_limit_mib 2>&1)" || die "cannot read the memory limit: $lim"
+  case "$lim$res$per" in *[!0-9]*) die "cap needs numeric MiB values (limit '$lim', reserve '$res', per-unit '$per')" ;; esac
+  [ "$per" -gt 0 ] 2>/dev/null || die "per-unit must be above 0"
+  local n=$(((lim - res) / per)); [ "$lim" -gt "$res" ] && [ "$n" -ge 1 ] || n=1
+  echo "$n"
+}
+
 gate_cmd() {
-  local cap="" running="" minmem=4096 maxload=""
+  local cap="" running="" minmem="" maxload=""
   while [ $# -gt 0 ]; do
     case "$1" in --cap|--running|--min-mem-mib|--max-load) [ $# -ge 2 ] || die "$1 needs a value" ;; esac
     case "$1" in
@@ -219,9 +227,16 @@ gate_cmd() {
   isnum() { case "$1" in ''|*[!0-9]*) return 1 ;; esac; }
   isnum "$cap" && isnum "$running" || { echo "FAIL cap: unreadable cap or running ($cap, $running)"; return 1; }
   if [ "$running" -ge "$cap" ]; then echo "FAIL cap: $running running, cap $cap"; return 1; fi
-  local m l; m="$(mem_mib)"; l="$(load1)"; [ -n "$maxload" ] || maxload="$(cores)"
-  isnum "$minmem" && isnum "$m" || { echo "FAIL memory: unreadable ('$m', min '$minmem')"; return 1; }
-  if [ "$m" -lt "$minmem" ]; then echo "FAIL memory: $m MiB free, need $minmem"; return 1; fi
+  local l st lim="n/a" used="n/a" rec="n/a" m="" thr="$minmem"
+  if st="$(mem_stats_mib 2>&1)"; then set -- $st; lim="$1"; used="$2"; rec="$3"; m="$4"
+  elif [ -z "${AUTOPILOT_SUP_MEM_MIB:-}" ] || [ -z "$thr" ]; then echo "FAIL memory: $st"; return 1; fi
+  [ -z "${AUTOPILOT_SUP_MEM_MIB:-}" ] || m="$AUTOPILOT_SUP_MEM_MIB"
+  [ -n "$thr" ] || thr="$(mem_threshold_mib "$lim")" || { echo "FAIL memory: unreadable limit"; return 1; }
+  l="$(load1)"; [ -n "$maxload" ] || maxload="$(cores)"
+  isnum "$thr" && isnum "$m" || { echo "FAIL memory: unreadable ('$m', min '$thr')"; return 1; }
+  if [ "$m" -lt "$thr" ]; then
+    echo "FAIL memory: limit $lim MiB, used $used, reclaimable $rec, available $m, threshold $thr"; return 1
+  fi
   isfloat() { case "$1" in ''|*[!0-9.]*|*.*.*|.) return 1 ;; esac; }
   isfloat "$l" && isfloat "$maxload" || { echo "FAIL load: unreadable ('$l', max '$maxload')"; return 1; }
   if awk -v l="$l" -v m="$maxload" 'BEGIN { exit !(l > m) }'; then echo "FAIL load: load $l above $maxload"; return 1; fi
@@ -291,6 +306,7 @@ owner_cmd() {
   echo FREE
 }
 
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/memory.sh"
 . "$(dirname "${BASH_SOURCE[0]}")/supervisor-route.sh"
 . "$(dirname "${BASH_SOURCE[0]}")/supervisor-recover.sh"
 
@@ -305,5 +321,6 @@ case "$cmd" in
   touches) touches_cmd "$@" ;;
   overlap) overlap_cmd "$@" ;;
   gate) gate_cmd "$@" ;;
+  cap) cap_cmd "$@" ;;
   *) die "unknown subcommand $cmd" ;;
 esac

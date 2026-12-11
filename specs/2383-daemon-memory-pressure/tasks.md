@@ -24,11 +24,11 @@ description: "Task list for #2383 daemon survives memory pressure"
 
 ## Phase 1: Setup (shared infrastructure)
 
-- [ ] T001 Create the shared fixture table `crates/micold-core/tests/fixtures/memory-budget.json` from the rows of `specs/2383-daemon-memory-pressure/contracts/memory-budget.md` (limit, current, reclaimable, expected available, threshold, cap, jobs), read by both the shell and the Rust tests
+- [x] T001 Create the shared fixture table `crates/micold-core/tests/fixtures/memory-budget.json` from the rows of `specs/2383-daemon-memory-pressure/contracts/memory-budget.md` (limit, current, reclaimable, expected available, threshold, cap, jobs), read by both the shell and the Rust tests
 
 ## Phase 2: Foundational
 
-- [ ] T002 Create `scripts/lib/memory.sh` (new directory): a sourced library with `mem_limit_mib` (v2 `memory.max`, else v1 `memory.limit_in_bytes`, else `MemTotal`; `max` and values at or above 2^62 are unlimited; `hw.memsize` and used from `vm_stat` on macOS, verified by a stubbed `vm_stat`/`sysctl` case in T003), `mem_available_mib` (limit - `memory.current` + `inactive_file`), `mem_threshold_mib` (max(1536, 15% of limit)); every unreadable or non-numeric value returns non-zero naming the file (fail closed). Root overridable by `AUTOPILOT_SUP_CGROUP_DIR`. Per `contracts/memory-budget.md` and research D1
+- [x] T002 Create `scripts/lib/memory.sh` (new directory): a sourced library with `mem_limit_mib` (v2 `memory.max`, else v1 `memory.limit_in_bytes`, else `MemTotal`; `max` and values at or above 2^62 are unlimited; `hw.memsize` and used from `vm_stat` on macOS, verified by a stubbed `vm_stat`/`sysctl` case in T003), `mem_available_mib` (limit - `memory.current` + `inactive_file`), `mem_threshold_mib` (max(1536, 15% of limit)); every unreadable or non-numeric value returns non-zero naming the file (fail closed). Root overridable by `AUTOPILOT_SUP_CGROUP_DIR`. Per `contracts/memory-budget.md` and research D1
 
 ## Phase 3: User Story 1 - A unit does not start when memory is short (P1) 🎯 MVP
 
@@ -37,12 +37,12 @@ description: "Task list for #2383 daemon survives memory pressure"
 
 ### Tests (write first, must fail)
 
-- [ ] T003 [US1] Add gate cases to `scripts/tests/supervisor.test.sh` using a fake cgroup dir: v2 6 GiB with 5.5 GiB used and 0.2 GiB reclaimable gives `FAIL memory:` with limit, used, reclaimable, available, threshold in MiB and exit 1; 2 GiB used gives PASS; `max` and absent `memory.max` fall back to v1 then `MemTotal`; threshold 1536 on 6 GiB and about 4915 on 32 GiB; the exact boundary; malformed and empty `memory.max`, `memory.current`, `memory.stat` give `FAIL memory: unreadable` naming the file and never PASS; `--min-mem-mib` and `AUTOPILOT_SUP_MEM_MIB` still override (FR-001 to FR-005)
-- [ ] T004 [US1] Add a test in `scripts/tests/supervisor.test.sh` that iterates every row of `crates/micold-core/tests/fixtures/memory-budget.json` and asserts available and threshold match
+- [x] T003 [US1] Add gate cases to `scripts/tests/supervisor.test.sh` using a fake cgroup dir: v2 6 GiB with 5.5 GiB used and 0.2 GiB reclaimable gives `FAIL memory:` with limit, used, reclaimable, available, threshold in MiB and exit 1; 2 GiB used gives PASS; `max` and absent `memory.max` fall back to v1 then `MemTotal`; threshold 1536 on 6 GiB and about 4915 on 32 GiB; the exact boundary; malformed and empty `memory.max`, `memory.current`, `memory.stat` give `FAIL memory: unreadable` naming the file and never PASS; `--min-mem-mib` and `AUTOPILOT_SUP_MEM_MIB` still override (FR-001 to FR-005)
+- [x] T004 [US1] Add a test in `scripts/tests/supervisor.test.sh` that iterates every row of `crates/micold-core/tests/fixtures/memory-budget.json` and asserts available and threshold match
 
 ### Implementation
 
-- [ ] T005 [US1] Make `gate` in `scripts/autopilot/supervisor.sh` (around the `--min-mem-mib` handling, line ~204 to 224) source `scripts/lib/memory.sh`, replace the fixed 4096 MiB host-wide default by the cgroup-aware threshold, and print the `FAIL memory:` line with the five numbers (FR-002, FR-003, FR-004)
+- [x] T005 [US1] Make `gate` in `scripts/autopilot/supervisor.sh` (around the `--min-mem-mib` handling, line ~204 to 224) source `scripts/lib/memory.sh`, replace the fixed 4096 MiB host-wide default by the cgroup-aware threshold, and print the `FAIL memory:` line with the five numbers (FR-002, FR-003, FR-004)
 
 ## Phase 4: User Story 2 - The orchestrator caps units from the same numbers (P1)
 
@@ -51,12 +51,12 @@ description: "Task list for #2383 daemon survives memory pressure"
 
 ### Tests (write first, must fail)
 
-- [ ] T006 [US2] Add `cap` cases to `scripts/tests/supervisor.test.sh`: 6 GiB gives 3, 2 GiB gives 1, reserve and per-unit overridden by option and by environment, every row of the fixture table (FR-006)
+- [x] T006 [US2] Add `cap` cases to `scripts/tests/supervisor.test.sh`: 6 GiB gives 3, 2 GiB gives 1, reserve and per-unit overridden by option and by environment, every row of the fixture table (FR-006)
 
 ### Implementation
 
-- [ ] T007 [US2] Add the `cap` subcommand to `scripts/autopilot/supervisor.sh` printing `max(1, floor((limit - reserve) / per_unit))`, defaults reserve 1536 and per-unit 1536 MiB, options and `AUTOPILOT_SUP_*` environment overrides per `contracts/supervisor-cli.md`; extend the usage line at the top of the file
-- [ ] T008 [US2] Edit `.claude/skills/orchestrator-bot/SKILL.md` so the child cap comes from `scripts/autopilot/supervisor.sh cap` unless the user names a cap (replace the fixed "3")
+- [x] T007 [US2] Add the `cap` subcommand to `scripts/autopilot/supervisor.sh` printing `max(1, floor((limit - reserve) / per_unit))`, defaults reserve 1536 and per-unit 1536 MiB, options and `AUTOPILOT_SUP_*` environment overrides per `contracts/supervisor-cli.md`; extend the usage line at the top of the file
+- [x] T008 [US2] Edit `.claude/skills/orchestrator-bot/SKILL.md` so the child cap comes from `scripts/autopilot/supervisor.sh cap` unless the user names a cap (replace the fixed "3")
 
 **Checkpoint M1**: `scripts/tests/supervisor.test.sh` green; `supervisor.sh gate` and `cap` work on a fake cgroup dir.
 
