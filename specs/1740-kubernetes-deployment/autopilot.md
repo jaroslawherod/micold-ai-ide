@@ -102,6 +102,8 @@ quickstart.md Verify lines corrected). Cosign: installer v4.1.4 by commit, `cosi
 | Review B M3 | 2 | M3 | ef7b315ee3b9f105494879b96ff88923da40e355 | f970378bb05426a5604785547ba25d3d8a042265:ef7b315ee3b9f105494879b96ff88923da40e355 | CLEAN (sonnet; Verify: exposure 91 checks, chart-check ok 12 sets; no evals/ file in diff; plan drift none; run after rebase) |
 | Review A M3 | 2 | M3 | ef7b315ee3b9f105494879b96ff88923da40e355 | f970378bb05426a5604785547ba25d3d8a042265:ef7b315ee3b9f105494879b96ff88923da40e355 | CLEAN |
 | Review B M3 | 2 | M3 | ef7b315ee3b9f105494879b96ff88923da40e355 | f970378bb05426a5604785547ba25d3d8a042265:ef7b315ee3b9f105494879b96ff88923da40e355 | CLEAN |
+| Review A M3 | 2 | M3 | 6f13fcf60e34b181939702013c255a0233e0a878 | f970378bb05426a5604785547ba25d3d8a042265:6f13fcf60e34b181939702013c255a0233e0a878 | CLEAN |
+| Review B M3 | 2 | M3 | 6f13fcf60e34b181939702013c255a0233e0a878 | f970378bb05426a5604785547ba25d3d8a042265:6f13fcf60e34b181939702013c255a0233e0a878 | CLEAN |
 
 ## Declined review findings
 
