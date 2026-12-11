@@ -53,29 +53,20 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Tasks | 1 | design | 9c144c3c52119949e5fec7752b471f21c00ab356 | 00e11d7d7e5c6b770128b8b2ce675bbb46f3ed85:922f765d0a06b61c45d2c31a4ef3f2b8a128ad05 | CLEAN: 3 MINOR fixed, prose only (M3 Verify, M1 checkpoint wording, T014 test-first, T017 s3 dedupe); analyze: 0 CRITICAL/HIGH, 3 MEDIUM 6 LOW fixed in 922f765d0 |
 | Design PR | 1 | 2355 | b3ba9692af8a0e0aa5b049f021ac4937d62474c6 | 955cedd4ad4c8353d1167e2c315945d6b3954349:6a93d51b539fb87feda1f68eba45acad61faad2e | CHANGES: 2 MAJOR 3 MINOR, all fixed in b3ba9692a (CallKey hashes full text not Debug; FR-018 + US1 s8 target/binding re-check spends allow; T030 version pins; pending message; M1 Verify whole mcp_cross_session) |
 | Design PR | 2 | 2355 | b3ba9692af8a0e0aa5b049f021ac4937d62474c6 | 71f62125186639f3e18420b061f42847f274820a:b3ba9692af8a0e0aa5b049f021ac4937d62474c6 | CLEAN |
+| A M1 | 1 | origin/main...HEAD | 6ad597d2ed9b20cda37cf54afa0f318953232e61 | 44542d7cb5e2e9fed7869f4f375b392c5d97005c:6ad597d2ed9b20cda37cf54afa0f318953232e61 | 2 important 4 nit: fixed in 7cfddda56 the follow-up wait-end race (try_recv under the lock after close), detach dropping a later waiter, no-op stop follow-up leaving its prompt; user-guide restart wording narrowed (prose only); 1 important + 2 nits declined (below) |
+| B M1 | 1 | origin/main...HEAD | 7cfddda5635673f413f49bec87875fd4bb534b47 | bd2fb0727da0ae96e5b2897900dfaa1c6818f628:7cfddda5635673f413f49bec87875fd4bb534b47 | running |
 
 ## Declined review findings
 
 | Milestone | Review | Finding | Why declined |
 |---|---|---|---|
+| M1 | A | stop_session/delete_session and structured send bind `Binding::None`, so a restart is not a changed target | data-model.md *Binding* table binds stop/delete to `None` by design: they act on the session record, which a restart does not change; a structured message goes to the same conversation. The user guide over-promised and was narrowed to terminal process / turn |
+| M1 | A (nit) | an allow is spent when `running()` fails after the binding check (same Arc, PTY exited) | FR-018: a target process that is not the one the prompt was about spends the allow; an exited process is that case |
+| M1 | A (nit) | `pending` message says 60 s / 10 min on a follow-up's `pending` | M2 T016-T018 give each outcome its own message (FR-010); left to M2 |
 
 ## Handover
 
-**Done** (unit part 3): branch-start rebased the branch onto origin/main 698d6b712 (#2355 merge
-5d4ed3ade recorded). M1 T001-T015 implemented and ticked, committed: core `ConfirmOutcomeKind`,
-`ConfirmationFailure`, `OpError::pending/expired`, `parse_tool_call`/`ParsedCall`, `CONFIRMING_TOOLS`,
-`confirmation_id` schema, follow-up note in instructions and six descriptions; daemon registry
-(confirm.rs), state glue, tools follow-up wiring kept from part 2 as sound; integration tests T008-T010
-written and green (`--test mcp confirmations` 34 ok, `--test mcp_cross_session` 35 ok, `--test
-orchestrator ws_confirmations` 1 ok); core lib `mcp::` green. `tdd/cycle-log.md` written. No PR.
-Core all-targets run: only the two known `process::tests` setsid failures (see 2327 cycle log); the
-`--no-fail-fast` rerun of the other core targets did not finish before the hand-over: re-run it.
-**Next step**: verify.md: scoped gate with review A (`code-review` high on origin/main...HEAD), review
-B (conformance, sonnet), full gate (`mise run gate`), then pr.md (milestone PR M1 of 3).
-**Open notes**: `tests/mcp/mcp_lifecycle_tools.rs:1101` asserts "declined by the user" exactly; T020 (M2)
-must update it. Test files were formatted with `rustfmt --edition 2021` per file; the gate's fmt check
-will confirm. Red evidence for the registry and glue tests was not recorded (written with the code in
-the interrupted part 2); tdd-verify may flag it.
+None.
 
 ## Open escalation
 
