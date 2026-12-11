@@ -106,7 +106,9 @@ apps/client/
 │   │   └── PermissionCard.tsx           # import from components/markdown
 │   └── i18n/{en,pl}.json                # markdown.* keys
 ├── tests/
-│   ├── markdown/                        # new: linkPolicy, lex, highlight (.test.ts); Markdown, CodeBlock, streaming, safety, perf (.test.tsx)
+│   ├── markdown/                        # new: linkPolicy, lex, highlight (.test.ts); Markdown, CodeBlock, streaming, safety, reuse, perf (.test.tsx)
+│   ├── platform/openLink.test.ts        # new: openExternalLink scheme rule and no opener
+│   ├── components/noColourLiterals.test.ts  # + scans components/markdown/
 │   ├── support/legacyMarkdown.tsx       # the current renderer, moved, as the SC-005 baseline
 │   └── transcript/TranscriptView.test.tsx  # existing markdown tests kept green
 └── e2e/markdown.spec.ts                 # links open in a new context, copy feedback, on 3 engines
@@ -158,7 +160,7 @@ No Rust core change, so no core unit or geometry gate applies.
 | FR-012 | `CodeBlock.tsx` copy action | component (mocked `copyText` true/false), e2e (feedback on each engine) |
 | FR-013 | `highlight.ts`, `isFenceClosed`, cap R3 | pure (eligibility, closed fence), component (SC-007 spy, no HTML from hast) |
 | FR-014 | `TranscriptView.tsx` user entries use `Markdown` | component (user bubble renders a table, hostile corpus as user text) |
-| FR-015 | `TranscriptView.test.tsx` markdown tests | component (unchanged tests green) |
+| FR-015, SC-006 | `TranscriptView.test.tsx` markdown tests | component (unchanged tests green) |
 | SC-005 | R7 ratio test | component |
 | Docs | `docs/user-guide/web-client.md` | docs build in CI |
 

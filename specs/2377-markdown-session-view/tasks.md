@@ -17,6 +17,8 @@ description: "Task list for full markdown in the structured session view (#2377)
 
 **Organization**: Tasks are grouped by user story. Code blocks (FR-012, FR-013) extend US1 scenario 4 and get their own phase.
 
+**Red evidence for characterization tests**: T017, T021, T041 and some cases of T010 guard behavior an earlier task already produces (inert HTML, the per-message memo), so they may pass on first run. For each, show Red by mutation instead: temporarily break the guard (render `html` tokens through a stub that returns an element, drop `React.memo` from `Markdown`, drop the `safeLinkTarget` check), see the test fail, restore, and record the mutation in the commit message.
+
 ## Format: `[ID] [P?] [Story] Description`
 
 - **[P]**: Can run in parallel (different files, no dependencies)
@@ -33,7 +35,7 @@ Test layers (plan.md, *Requirement map*): **pure** = Jest `web` project, `apps/c
 
 - [ ] T001 Add `marked` `18.4.1` to `dependencies` in `apps/client/package.json` (research R1) and run `pnpm install` at the repository root so `pnpm-lock.yaml` updates.
 - [ ] T002 Add `marked|lowlight|devlop` to the allow-list group of `transformIgnorePatterns` in `apps/client/jest.config.js` (all three ship ESM only; research R1). Prove it with T005 importing `marked` under Jest.
-- [ ] T003 Move the current renderer `apps/client/src/features/transcript/Markdown.tsx` to `apps/client/tests/support/legacyMarkdown.tsx` with `git mv` (kept as the SC-005 baseline, research R7); export its `Markdown` as `LegacyMarkdown`. Until T016 lands, point `TranscriptView.tsx` and `PermissionCard.tsx` at nothing new: do this task in the same commit as T016.
+- [ ] T003 Move the current renderer `apps/client/src/features/transcript/Markdown.tsx` to `apps/client/tests/support/legacyMarkdown.tsx` with `git mv` (kept as the SC-005 baseline, research R7) and rename its export `Markdown` to `LegacyMarkdown`. This breaks the two imports in `TranscriptView.tsx` and `PermissionCard.tsx`, which T016 repoints: do T003 as the first step of T016 and commit them together (the only Setup task done late).
 
 ---
 
@@ -65,9 +67,9 @@ Test layers (plan.md, *Requirement map*): **pure** = Jest `web` project, `apps/c
 > Write these first and see them fail.
 
 - [ ] T010 [P] [US1] Component test `apps/client/tests/markdown/Markdown.test.tsx`, one `it` per element (FR-001, FR-002, US1 scenarios 1 to 3): a GFM table has a header row and body rows under `md-table` with cell text in order; a blockquote is under `md-blockquote`; a task list shows a checked and an unchecked item with their state exposed (`accessibilityState.checked`); a two-level nested list gives `md-list-item` items with the inner list indented under its parent; `~~struck~~` has `textDecorationLine: "line-through"`; a horizontal rule renders a rule view; a hard line break (two trailing spaces and `\` forms) keeps the break; `3. a\n4. b` numbers from 3; headings level 1 to 6; emphasis, strong and inline code; an indented code block and a fenced block show under `md-code-block` in `monoFamily`. Plus SC-001: the combined message of the Independent Test leaves none of `|`, `> `, `- [ ]`, `[x]`, `](` visible in the rendered text. Plus: empty and whitespace-only source render nothing; a lone `*`, `1)` mid-sentence and `<` in prose show as written; a 12-level nested list and a 12-level nested quote render without throwing and content past the 32-container depth cap shows as its plain `raw` text (plan, *Never throw*).
-- [ ] T011 [P] [US1] Component test in `apps/client/tests/markdown/Markdown.test.tsx` for theme and selection (FR-003, FR-011): body text color is `theme.colors.onSurface`, the code surface is `theme.colors.surfaceVariant`, code uses `monoFamily`, rules and the quote bar use `theme.colors.outlineVariant`, safe links use `theme.colors.primary`; every rendered `Text` has `selectable` true. Add `apps/client/src/components/markdown/` to the scanned paths of `apps/client/tests/components/noColourLiterals.test.ts` so no colour literal enters the new files.
-- [ ] T012 [P] [US1] Component test `apps/client/tests/transcript/TranscriptView.test.tsx`: add a case where a **user** entry holding a table and a fenced block renders `md-table` and `md-code-block` inside the user bubble (FR-014), and keep the three existing markdown cases (`renders markdown: headings, code blocks, list items, bold and inline code`, `numbers a list from its first number`, `numbers a nested list on its own`) unchanged and passing (FR-015).
-- [ ] T013 [P] [US1] Component test for the permission card plan (FR-010, US1 scenario 5) in the existing permission-card test file under `apps/client/tests/transcript/` (find it with `grep -ln PermissionCard apps/client/tests`): a plan holding a table and a fenced block renders `md-table` and `md-code-block`.
+- [ ] T011 [P] [US1] Component test in `apps/client/tests/markdown/Markdown.test.tsx` for theme and selection (FR-003, FR-011): body text color is `theme.colors.onSurface`, the code surface is `theme.colors.surfaceVariant`, code uses `monoFamily`, rules and the quote bar use `theme.colors.outlineVariant`; every rendered `Text` has `selectable` true. Add `apps/client/src/components/markdown/` to the scanned paths of `apps/client/tests/components/noColourLiterals.test.ts` so no colour literal enters the new files.
+- [ ] T012 [US1] Component test `apps/client/tests/transcript/TranscriptView.test.tsx`: add a case where a **user** entry holding a table and a fenced block renders `md-table` and `md-code-block` inside the user bubble (FR-014), and keep the three existing markdown cases (`renders markdown: headings, code blocks, list items, bold and inline code`, `numbers a list from its first number`, `numbers a nested list on its own`) unchanged and passing (FR-015).
+- [ ] T013 [US1] Component test for the permission card plan (FR-010, US1 scenario 5) in `apps/client/tests/transcript/TranscriptView.test.tsx`, beside `answers a plan and a question prompt` (same file as T012: write them in sequence): a plan holding a table and a fenced block renders `md-table` and `md-code-block`.
 
 ### Implementation for User Story 1
 
@@ -88,7 +90,7 @@ Test layers (plan.md, *Requirement map*): **pure** = Jest `web` project, `apps/c
 ### Tests for User Story 2 (MANDATORY — Constitution Principle I) ⚠️
 
 - [ ] T017 [P] [US2] Component test `apps/client/tests/markdown/safety.test.tsx`, the SC-002 hostile corpus of at least 10 inputs: `<script>alert(1)</script>`, `<img src=x onerror=alert(1)>`, `<iframe src="https://e.x">`, `<a href="javascript:alert(1)">x</a>`, `[x](javascript:alert(1))`, `[x](JaVaScRiPt:alert(1))`, `[x](data:text/html,<script>alert(1)</script>)`, `[x](vbscript:msgbox(1))`, `[x](java&#9;script:alert(1))`, `![a](javascript:alert(1))`, `![a](data:image/png;base64,AAA)`, `<style>*{display:none}</style>`. For each, rendered as assistant text: zero `md-link`, no `Image` element (`UNSAFE_queryAllByType(Image)` empty), the HTML appears as literal text, and no element has an `href` prop. Also run the corpus through the user-entry path of `TranscriptView` (FR-014).
-- [ ] T018 [P] [US2] Component test in `apps/client/tests/markdown/safety.test.tsx` for safe links and images (FR-005, FR-006, US2 scenarios 2 to 4): `[x](https://e.x)` renders one `md-link` with `accessibilityRole="link"` and no `href`; pressing it calls a mocked `openExternalLink` once with `https://e.x`; `[m](mailto:a@b.c)` is a link; `[r](./rel)` and `[a](#top)` are plain text with no handler; `![alt](https://e.x/i.png)` shows `alt` and one link to the source with accessible name from `markdown.imageLink`; `![](https://e.x/i.png)` shows the `markdown.image` placeholder; `![alt](mailto:a@b.c)` and `![alt](javascript:x)` show `alt` with no link; a GFM bare autolink `https://e.x` is a link.
+- [ ] T018 [P] [US2] Component test in `apps/client/tests/markdown/safety.test.tsx` for safe links and images (FR-005, FR-006, US2 scenarios 2 to 4): `[x](https://e.x)` renders one `md-link` with `accessibilityRole="link"`, color `theme.colors.primary` (FR-003) and no `href`; pressing it calls a mocked `openExternalLink` once with `https://e.x`; `[m](mailto:a@b.c)` is a link; `[r](./rel)` and `[a](#top)` are plain text with no handler; `![alt](https://e.x/i.png)` shows `alt` and one link to the source with accessible name from `markdown.imageLink`; `![](https://e.x/i.png)` shows the `markdown.image` placeholder; `![alt](mailto:a@b.c)` and `![alt](javascript:x)` show `alt` with no link; a GFM bare autolink `https://e.x` is a link.
 - [ ] T019 [P] [US2] E2E test `apps/client/e2e/markdown.spec.ts` (mock API, send a prompt and read the echo, following `apps/client/e2e/composer.spec.ts`): clicking a safe `https` link opens a new page (`context.waitForEvent("page")`) whose `window.opener` is `null`; clicking a `javascript:` link opens no page and runs nothing (a `page.on("dialog")` handler fails the test); a message with `![a](https://e.x/i.png)` makes no request to `e.x` (`page.on("request")` log). Runs on Chromium, Firefox and WebKit.
 
 ### Implementation for User Story 2
@@ -138,12 +140,14 @@ Test layers (plan.md, *Requirement map*): **pure** = Jest `web` project, `apps/c
 ### Tests (MANDATORY — Constitution Principle I) ⚠️
 
 - [ ] T035 [P] [US3] Pure test in `apps/client/tests/markdown/lex.test.ts` for `trimStreamingTail` (research R1, *Streaming tail rule*): outside a fence, a last unterminated line of `` ` ``, ` `` `, `~`, `~~` (with up to 3 spaces of indent) is dropped; ` ``` ` and `x`` ` are kept; inside an open ` ```` ` fence, a last unterminated line of ` `` ` or ` ``` ` is dropped and ` ```` ` is kept; any line ending in `\n` is kept; every other source is returned unchanged. Plus a fuzz case: every prefix of a fixed mixed document (fence, table, link, emphasis, nested list, reference link) passes through `trimStreamingTail` and `lexSafely` without throwing, and for every pair of prefixes `a` ⊂ `b` each non-space top-level token of `a` except the last has the same `blockKey` at the same index in `b` (data-model, *Invariant*).
-- [ ] T036 [P] [US3] Component test `apps/client/tests/markdown/streaming.test.tsx`, re-rendering `Markdown` with growing prefixes of one document, one character at a time (SC-003): count renders and mounts per block (wrap the block component with a `jest.mock` spy or a render counter on a `testID` prop); at every step no block before the last re-renders or remounts; at no step does the rendered text contain a fence line (` ``` ` or `~~~`); US3 scenarios: an open fence shows as a growing `md-code-block` (AS1); complete table rows keep their cells while the last row arrives (AS2); `[text](http://ex` and `[text](www.ex` render zero `md-link` and show as written (AS4); `**x` shows `**x` literally (AS5); a header row without its delimiter row is a paragraph, then a `md-table` once the delimiter arrives (AS6); a reference definition arriving later turns an earlier `[x]` into a link (`refsKey`, research R4).
+- [ ] T036 [P] [US3] Component test `apps/client/tests/markdown/streaming.test.tsx`, re-rendering `Markdown` with growing prefixes of one document, one character at a time (SC-003): count renders and mounts per block (wrap the block component with a `jest.mock` spy or a render counter on a `testID` prop); at every step no block before the last re-renders or remounts; at no step does the rendered text contain a fence line (` ``` ` or `~~~`); US3 scenarios: an open fence shows as a growing `md-code-block` (scenario 1); complete table rows keep their cells while the last row arrives (scenario 2); `[text](http://ex` and `[text](www.ex` render zero `md-link` and show as written (scenario 4); `**x` shows `**x` literally (scenario 5); a header row without its delimiter row is a paragraph, then a `md-table` once the delimiter arrives (scenario 6); a reference definition arriving later turns an earlier `[x]` into a link (`refsKey`, research R4).
+
+- [ ] T046 [P] [US3] E2E test in `apps/client/e2e/markdown.spec.ts` through the mock API on the three engines: send a prompt that ends inside an unclosed fence (`` ```ts\nconst a = 1\n` ``) and one that ends in `[text](http://ex`; the echo shows a `md-code-block` holding `const a = 1` and no fence characters anywhere in the transcript, and `text` with zero `md-link`. This is the last-chunk state of a stream through the real path (the mock agent echoes whole messages, so it cannot stream).
 
 ### Implementation
 
 - [ ] T037 [US3] Implement `trimStreamingTail(source)` in `apps/client/src/components/markdown/lex.ts` and call it before `lexSafely` in `apps/client/src/components/markdown/Markdown.tsx`. Until T035 passes.
-- [ ] T038 [US3] Implement the autolink-after-`](` rule in `apps/client/src/components/markdown/inline.tsx` (research R1, AS3.4): a `link` token whose `raw` starts with neither `[` nor `<` and that directly follows a text token ending in `](` renders as plain text.
+- [ ] T038 [US3] Implement the autolink-after-`](` rule in `apps/client/src/components/markdown/inline.tsx` (research R1; US3 scenario 4): a `link` token whose `raw` starts with neither `[` nor `<` and that directly follows a text token ending in `](` renders as plain text.
 - [ ] T039 [US3] Make each top-level block a `React.memo` component in `apps/client/src/components/markdown/blocks.tsx`, keyed by its index among non-space tokens, with props `token` and `refsKey`, and a comparator equal when `blockKey(token)` and `refsKey` are unchanged (research R4); compute `refsKey` once per message in `Markdown.tsx`. Until T036 passes.
 - [ ] T040 [US3] Update `docs/user-guide/web-client.md`, section *Structured agent sessions*: while the agent writes, an open code block grows as code, and a link or emphasis shows as typed until it is complete.
 
@@ -160,7 +164,7 @@ Test layers (plan.md, *Requirement map*): **pure** = Jest `web` project, `apps/c
 ### Tests (MANDATORY — Constitution Principle I) ⚠️
 
 - [ ] T041 [P] [US4] Component test `apps/client/tests/markdown/reuse.test.tsx` (FR-009, SC-004, US4 scenarios 1 and 2): render 500 `Markdown` elements from an array of strings, then change one string and re-render the parent: the lexer (spy on `lexSafely`) runs once and the block renderers of the other 499 messages do not render; re-rendering the parent with an equal but newly built array of the same strings renders none. Plus SC-007: stream a message whose first block is a closed ` ```ts ` fence followed by growing text; `highlight` (spied) is called exactly once for that fence over all steps.
-- [ ] T042 [P] [US4] Component test `apps/client/tests/markdown/perf.test.tsx` (SC-005, research R7): a fixed 500-message corpus (paragraphs, nested lists, a table, inline styles, fenced `ts` and `rust` code under the cap), rendered 5 times with `Markdown` and 5 times with `LegacyMarkdown` from `apps/client/tests/support/legacyMarkdown.tsx`; assert median new <= 1.2 x median legacy. Highlighting is on.
+- [ ] T042 [P] [US4] Component test `apps/client/tests/markdown/perf.test.tsx` (SC-005, research R7): a fixed 500-message corpus (paragraphs, nested lists, a table, inline styles, fenced `ts` and `rust` code under the cap), rendered with `Markdown` and with `LegacyMarkdown` from `apps/client/tests/support/legacyMarkdown.tsx`, interleaved (new, legacy, new, ...): one discarded warm-up render each, then 5 measured renders each, each a fresh mount timed with `performance.now()` around `render` + `act`; assert median new <= 1.2 x median legacy. Highlighting is on (legacy has none; research R7 accepts that). A failure that does not reproduce on two reruns is noise: record the three ratios in the PR body and keep the test; a reproducible failure triggers T043's fallback.
 
 ### Implementation
 
@@ -201,10 +205,10 @@ Test layers (plan.md, *Requirement map*): **pure** = Jest `web` project, `apps/c
 ### Parallel Opportunities
 
 - T004 and T005 together; T006 and T007 together.
-- T010 to T013 together (T010 and T011 share a file: write T010 first or merge them).
+- T010 and T011 (one file, in sequence) beside T012 then T013 (one file, in sequence).
 - T017, T018, T019, T020 together.
 - T026, T027, T028, T031 together.
-- T035 and T036 together; T041 and T042 together.
+- T035, T036 and T046 together; T041 and T042 together.
 
 ## Parallel Example: User Story 2
 
@@ -241,7 +245,7 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 
 - **Tasks**: T001–T025
 - **Deliverable**: assistant text, the user's own messages and the permission-card plan render tables, task lists, strikethrough, quotes, nested lists, links and code as formatted, themed text, with raw HTML literal, only http/https/mailto links opening in a new tab with no opener, and no image ever fetched.
-- **Satisfies**: US1 acceptance scenarios 1–5; US2 acceptance scenarios 1–4; FR-001, FR-002, FR-003, FR-004, FR-005, FR-006, FR-010, FR-011, FR-014, FR-015; SC-001, SC-002, SC-006
+- **Satisfies**: US1 acceptance scenarios 1–5; US2 acceptance scenarios 1–4; FR-001, FR-002, FR-003, FR-004, FR-005, FR-006, FR-007 (never throws: `lexSafely`, depth cap), FR-010, FR-011, FR-014, FR-015; SC-001, SC-002, SC-006
 - **Verify**: `pnpm --filter @micold/client test -- tests/markdown tests/transcript tests/platform tests/components/noColourLiterals.test.ts` and `pnpm --filter @micold/client e2e -- markdown.spec.ts`
 - **Depends on**: —
 - **Tier**: full
@@ -257,10 +261,10 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 
 ### M3 — Steady streaming and transcript reuse
 
-- **Tasks**: T035–T043
+- **Tasks**: T035–T043, T046
 - **Deliverable**: while a message streams, complete blocks never re-render, an open fence never shows fence characters, partial links and emphasis show as written; updating one message of 500 rebuilds none of the others, and a 500-message transcript renders within 120% of the legacy renderer's time.
-- **Satisfies**: US3 acceptance scenarios 1–6; US4 acceptance scenarios 1–2; FR-007, FR-008, FR-009, FR-013 (memoized highlight); SC-003, SC-004, SC-005, SC-007
-- **Verify**: `pnpm --filter @micold/client test -- tests/markdown/lex.test.ts tests/markdown/streaming.test.tsx tests/markdown/reuse.test.tsx tests/markdown/perf.test.tsx`
+- **Satisfies**: US3 acceptance scenarios 1–6; US4 acceptance scenarios 1–2; FR-007 (streaming outcomes), FR-008, FR-009, FR-013 (memoized highlight); SC-003, SC-004, SC-005, SC-007
+- **Verify**: `pnpm --filter @micold/client test -- tests/markdown/lex.test.ts tests/markdown/streaming.test.tsx tests/markdown/reuse.test.tsx tests/markdown/perf.test.tsx` and `pnpm --filter @micold/client e2e -- markdown.spec.ts`
 - **Depends on**: M1, M2
 - **Tier**: full
 

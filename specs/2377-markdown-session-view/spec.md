@@ -113,7 +113,7 @@ A long session holds hundreds of messages. Re-rendering must not parse every mes
 - **FR-005**: The system MUST open links only for http, https and mailto targets, only through the platform link handler; any other scheme MUST render as inert text.
 - **FR-006**: The system MUST NOT fetch any image automatically when a message renders (Principle IV: no transmission off-device without opt-in, and no exfiltration through image URLs). An image MUST show its alt text plus a link that follows FR-005, where the link target is shown only for http and https sources.
 - **FR-007**: The system MUST render a partial message while it streams without throwing, with the outcomes of User Story 3 for an unclosed fence, table, link and emphasis span.
-- **FR-008**: The system MUST keep already complete blocks of a streaming message stable when a chunk arrives (no re-creation of any complete block).
+- **FR-008**: The system MUST keep already complete blocks of a streaming message stable when a chunk arrives (no re-creation of any complete block). A block is complete once another block follows it; the last block may still grow or change kind (a paragraph becoming a table).
 - **FR-009**: The rendered output of an unchanged message MUST be reused, not rebuilt, when its transcript or parent re-renders.
 - **FR-010**: The same rendering MUST apply to assistant text and to the plan on the permission card.
 - **FR-011**: The system MUST keep rendered text selectable.
@@ -136,8 +136,8 @@ A long session holds hundreds of messages. Re-rendering must not parse every mes
 - **SC-003**: While a message streams, in 100% of chunk steps of a streaming test run no complete block is re-created, and a still-open fence never shows its fence characters.
 - **SC-004**: Updating one message in a 500-message transcript rebuilds the output of none of the other 499.
 - **SC-005**: Rendering a 500-message transcript is not measurably slower than the current renderer on the same content (within 20%).
-- **SC-007**: Streaming a message with a completed fence highlights that fence once; later chunks trigger no re-highlight of it.
 - **SC-006**: Every behavior the existing tests check (headings, fenced code, lists, numbering, inline styles, safety) is still checked and passing.
+- **SC-007**: Streaming a message with a completed fence highlights that fence once; later chunks trigger no re-highlight of it.
 
 ## Assumptions
 

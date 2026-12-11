@@ -54,6 +54,7 @@ Highlights only when `closed`, `lang` registered and `text.length <= HIGHLIGHT_M
 | `highlight(lang: string, text: string): HastRoot` | lowlight output; called only when `highlightable`. |
 | `trimStreamingTail(source: string): string` | drops an unterminated last line of 1-2 backticks or tildes outside a fence, or of the open fence's character shorter than its opener inside one; otherwise returns `source`. |
 | `blockKey(token: Token): string` | `type` + `raw` with trailing newlines removed. |
+| `refsKey(links: TokensList["links"]): string` | sorted `label=href` pairs of the reference definitions, joined; `""` when none. |
 | `lexSafely(source: string): TokensList` | `Lexer.lex(source, { gfm: true })`; on exception a single paragraph token of `source`. |
 
 ## Platform
