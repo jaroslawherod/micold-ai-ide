@@ -7,7 +7,7 @@
 // the process cwd, so `pnpm test` runs Jest from the repository root (package.json).
 const path = require("path");
 const transformIgnorePatterns = [
-  "node_modules/(?!\\.pnpm/|((jest-)?react-native|@react-native(-community)?|expo(nent)?|@expo(nent)?/.*|@expo-google-fonts/.*|react-navigation|@react-navigation/.*|@sentry/react-native|native-base|react-native-svg|react-native-paper|react-native-safe-area-context|@formatjs/.*|intl-messageformat|zustand))",
+  "node_modules/(?!\\.pnpm/|((jest-)?react-native|@react-native(-community)?|expo(nent)?|@expo(nent)?/.*|@expo-google-fonts/.*|react-navigation|@react-navigation/.*|@sentry/react-native|native-base|react-native-svg|react-native-paper|react-native-safe-area-context|@formatjs/.*|intl-messageformat|zustand|marked|lowlight|devlop))",
 ];
 const shared = {
   rootDir: __dirname,
