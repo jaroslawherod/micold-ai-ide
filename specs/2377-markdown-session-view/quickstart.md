@@ -25,5 +25,7 @@
    image and a fenced `ts` block. Expect: your message and the echo render formatted; the
    `javascript:` link is plain text; the image shows alt text and a link; the code is colored and
    its copy button says *Copied.*
-3. Open the client over plain http on a LAN address and press copy: expect the *did not allow
+3. Paste a message of a few hundred KB (a long log in a fence plus paragraphs) and scroll the
+   transcript: expect the page to stay responsive and the long lines to scroll inside the message.
+4. Open the client over plain http on a LAN address and press copy: expect the *did not allow
    copying* message.

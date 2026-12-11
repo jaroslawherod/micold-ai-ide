@@ -117,8 +117,8 @@ A long session holds hundreds of messages. Re-rendering must not parse every mes
 - **FR-009**: The rendered output of an unchanged message MUST be reused, not rebuilt, when its transcript or parent re-renders.
 - **FR-010**: The same rendering MUST apply to assistant text and to the plan on the permission card.
 - **FR-011**: The system MUST keep rendered text selectable.
-- **FR-012**: Every fenced code block MUST offer a copy action that places the block's exact text on the clipboard through the platform `copyText` helper (`apps/client/src/platform/clipboard.ts`), and MUST show visible feedback on success and on failure (clipboard unavailable).
-- **FR-013**: Fenced code blocks MUST be syntax highlighted using a light library with the app theme tokens. Only completed fences are highlighted; a still-open fence shows plain mono text. Highlighting MUST be memoized per block and MUST NOT re-run for an unchanged block while later chunks stream in. A block with no or an unknown language, or one over a size cap set in the plan, shows plain mono text. Highlighting MUST NOT make any block's output interpret HTML or create unsafe elements (FR-004).
+- **FR-012**: Every fenced code block MUST offer a copy action that places the block's exact text on the clipboard through the app's platform clipboard handler, and MUST show visible feedback on success and on failure (clipboard unavailable).
+- **FR-013**: Fenced code blocks MUST be syntax highlighted in the app theme colors. Only completed fences are highlighted; a still-open fence shows plain mono text. Highlighting MUST be memoized per block and MUST NOT re-run for an unchanged block while later chunks stream in. A block with no or an unknown language, or one over a size cap set in the plan, shows plain mono text. Highlighting MUST NOT make any block's output interpret HTML or create unsafe elements (FR-004).
 - **FR-014**: The user's own messages MUST render as markdown with the same renderer and the same safety rules (FR-004 to FR-006) as assistant text.
 - **FR-015**: The existing markdown tests MUST still pass or be replaced by tests covering the same behaviors.
 
@@ -141,7 +141,7 @@ A long session holds hundreds of messages. Re-rendering must not parse every mes
 
 ## Assumptions
 
-- The library choice is a plan decision: it must work in React Native Web with react-native-paper, be maintained, and have a small bundle cost. Candidates: `react-native-markdown-display`, `react-markdown` with a native-text renderer.
+- The library choice is a plan decision: it must work in React Native Web with react-native-paper, be maintained, and have a small bundle cost.
 - Safe link schemes are http, https and mailto; relative and anchor links are treated as unsafe and shown as text.
 - Streaming is handled by rendering the current text as a whole each time, with per-block stability, not by a separate streaming protocol.
 - The transcript feed and daemon protocol do not change; this is a client-only change.
