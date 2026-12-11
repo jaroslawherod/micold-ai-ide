@@ -224,6 +224,7 @@ pub fn sample(kind: &str) -> ClientRequest {
         "answer_permission" => {
             r#","daemon":"d","session":"s","prompt":1,"choice":{"kind":"allow"}"#
         }
+        "answer_confirmation" => r#","daemon":"d","prompt":1,"allow":true"#,
         "set_effort" => r#","daemon":"d","session":"s","effort":"high""#,
         "set_permission_mode" => r#","daemon":"d","session":"s","mode":"auto""#,
         "report_view" => r#","daemon":"d","session":"s""#,
@@ -329,90 +330,6 @@ mod tests {
         let mut out = BTreeSet::new();
         walk(&schema, &mut out);
         out
-    }
-
-    /// One request of `kind`, read from its JSON as a client sends it.
-    fn sample(kind: &str) -> ClientRequest {
-        let fields = match kind {
-            "read_session" | "open_transcript" => r#","daemon":"d","project":"p","session":"s""#,
-            "send_prompt" => r#","daemon":"d","session":"s","text":"t""#,
-            "answer_permission" => {
-                r#","daemon":"d","session":"s","prompt":1,"choice":{"kind":"allow"}"#
-            }
-            "answer_confirmation" => r#","daemon":"d","prompt":1,"allow":true"#,
-            "set_effort" => r#","daemon":"d","session":"s","effort":"high""#,
-            "set_permission_mode" => r#","daemon":"d","session":"s","mode":"auto""#,
-            "report_view" => r#","daemon":"d","session":"s""#,
-            "list_providers"
-            | "get_settings"
-            | "get_plan_usage"
-            | "get_startup"
-            | "get_startup_script"
-            | "update_settings"
-            | "get_label_mapping"
-            | "get_daemon_env_allowlist"
-            | "dismiss_env_notice"
-            | "get_github_tokens"
-            | "get_held_tokens" => r#","daemon":"d""#,
-            "restart_task" => r#","daemon":"d","task":"t""#,
-            "set_startup_script" => r#","daemon":"d","script":null"#,
-            "set_daemon_env_allowlist" => r#","daemon":"d","names":[]"#,
-            "set_label_mapping" => r#","daemon":"d","entries":[]"#,
-            "set_github_tokens" => r#","daemon":"d","enabled":true"#,
-            "set_github_token" => r#","daemon":"d","token":null"#,
-            "get_jira_token" => r#","daemon":"d","project":"p""#,
-            "set_jira_token" => r#","daemon":"d","project":"p","token":null"#,
-            "create_session" => r#","daemon":"d","project":"p","location":"l","kind":"terminal""#,
-            "render_prompt_template" => r#","daemon":"d","project":"p","location":"l""#,
-            "end_session" | "open_terminal" => r#","daemon":"d","session":"s""#,
-            "rename_session" => r#","daemon":"d","session":"s","name":"n""#,
-            "close_terminal" | "close_transcript" => r#","session":"s""#,
-            "terminal_input" => r#","session":"s","serial":1,"data":"AA==""#,
-            "terminal_resize" => r#","session":"s","cols":80,"rows":24"#,
-            "add_project" => r#","daemon":"d","path":"/r""#,
-            "forget_daemon" | "reconnect_daemon" => r#","daemon":"d""#,
-            "forget_project" | "list_branches" | "list_issues" | "review_status"
-            | "list_tickets" | "get_project_setup" | "set_project_setup" => {
-                r#","daemon":"d","project":"p""#
-            }
-            "run_setup" | "stop_setup" | "open_setup" => {
-                r#","daemon":"d","project":"p","location":"p#""#
-            }
-            "close_setup" => r#","location":"p#""#,
-            "list_changes" | "get_review" | "send_review" => {
-                r#","daemon":"d","project":"p","location":"p#""#
-            }
-            "set_reviewed" => {
-                r#","daemon":"d","project":"p","location":"p#","path":"a","reviewed":true"#
-            }
-            "edit_review" => {
-                r#","daemon":"d","project":"p","location":"p#","edit":{"kind":"clear_sent"}"#
-            }
-            "file_diff" => r#","daemon":"d","project":"p","location":"p#","path":"a""#,
-            "list_pr_changes" => r#","daemon":"d","project":"p","pr":1"#,
-            "pr_file_diff" => r#","daemon":"d","project":"p","location":"p#","pr":1,"path":"a""#,
-            "create_worktree" => r#","daemon":"d","project":"p","branch":"b","from":"new""#,
-            "add_github_token" => r#","name":"n","value":"v""#,
-            "replace_github_token" => r#","token":"i","value":"v""#,
-            "remove_github_token" => r#","token":"i""#,
-            "map_project_token" => r#","project":"remote:x/y","token":null"#,
-            "update_project" => r#","project":"remote:x/y","patch":{}"#,
-            "delete_project" => r#","project":"remote:x/y""#,
-            "revoke_enrollment_token" => r#","token_id":"i""#,
-            "revoke_daemon" => r#","daemon_id":"d","reason":"r""#,
-            "invite_create" => r#","role":"viewer""#,
-            "user_set_role" => r#","user":"u","role":"viewer""#,
-            "user_remove" => r#","user":"u""#,
-            "identity_unlink" => r#","provider":"github","subject":"1""#,
-            "add_upstream_credential" => {
-                r#","name":"n","url":"https://x.example/mcp","auth":{"header":"h"},"value":"v""#
-            }
-            "replace_upstream_credential" | "remove_upstream_credential" => r#","name":"n""#,
-            "map_project_upstreams" => r#","project":"remote:x/y","names":[]"#,
-            _ => "",
-        };
-        let text = format!(r#"{{"id":1,"type":"{kind}"{fields}}}"#);
-        serde_json::from_str(&text).unwrap_or_else(|e| panic!("{kind} does not parse: {e}"))
     }
 
     /// What a viewer may do beyond reading (#1736 FR-006): follow a transcript and report its own
