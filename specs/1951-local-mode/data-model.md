@@ -5,7 +5,7 @@
 Fields unchanged: `tenant_id`, `token_hash`, `created_at`, `expires_at` (created + 600 s),
 `redeemed_at`.
 
-New column (migration `0013_local_binding.sql`): `superseded_at` INTEGER NULL.
+New column (migration `0015_local_binding.sql`): `superseded_at` INTEGER NULL.
 
 New rule: `discard_pending_local_links(at)` sets `superseded_at = at` on every row with
 `redeemed_at IS NULL AND superseded_at IS NULL`. Called at local-mode start and before each
@@ -25,7 +25,7 @@ NULL AND expires_at > now`) | expired (time) | superseded. A refused redeem repo
 
 ## Owner session binding (new column on #1733's `refresh_tokens`)
 
-Migration `0013_local_binding.sql` (SQLite and Postgres):
+Migration `0015_local_binding.sql` (SQLite and Postgres):
 
 | Column | Type | Rule |
 |---|---|---|

@@ -20,7 +20,7 @@ SQL stores `crates/micold-daemon/src/orchestrator/db/auth.rs`, daemon integratio
 
 ## Phase 1: Setup
 
-- [x] T001 Add migration `0013_local_binding.sql` in both `crates/micold-daemon/migrations/sqlite/` and `crates/micold-daemon/migrations/postgres/`, kept in step: `local_links.superseded_at INTEGER NULL`; `users.sessions_valid_after INTEGER NULL`; `refresh_tokens.binding_hash TEXT NULL` ("SHA-256 of the 256-bit binding secret"). Add the matching schema fixtures `crates/micold-daemon/tests/fixtures/orchestrator/{sqlite,postgres}/v0013.sql` as for v0010–v0012 (if main has taken 0013 by then, use the next free number throughout). Run the existing store migration tests (`tests/orchestrator/store_migrations.rs`) green
+- [x] T001 Add migration `0015_local_binding.sql` in both `crates/micold-daemon/migrations/sqlite/` and `crates/micold-daemon/migrations/postgres/`, kept in step: `local_links.superseded_at INTEGER NULL`; `users.sessions_valid_after INTEGER NULL`; `refresh_tokens.binding_hash TEXT NULL` ("SHA-256 of the 256-bit binding secret"). Add the matching schema fixtures `crates/micold-daemon/tests/fixtures/orchestrator/{sqlite,postgres}/v0015.sql` as for v0010–v0012 (main took 0013 and 0014; renumbered to 0015). Run the existing store migration tests (`tests/orchestrator/store_migrations.rs`) green
 
 ---
 
