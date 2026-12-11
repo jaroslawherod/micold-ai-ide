@@ -12,22 +12,23 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2351
 - **Worktree branch**: fix/2351_web-client-typing-in-the-composer-lists-a-fixed
 - **Started**: 2026-12-11
-- **Phase**: milestone M1
-- **Next step**: M1: PR #2373 open, CI (local full gate left to CI; host-environmental test failures only)
+- **Phase**: milestone M2
+- **Next step**: M2: PR #2375 open, waiting on CI; once CI's e2e jobs are green, tick T022–T024, T033, T034, T036 in tasks.md before the merge
 
 ## Pull requests
 
 | PR | Kind | Status |
 |---|---|---|
 | #2366 | design | merged 1d17c659ae697f9b50eb3ff1059fcad1a23dd72f |
-| #2373 | M1 | open |
+| #2373 | M1 | merged 4fe172cdd50a0e4d467cc51919821833536af618 |
+| #2375 | M2 | open |
 
 ## Milestones
 
 | Milestone | Tasks | Tier | Status | PR |
 |---|---|---|---|---|
-| M1 — session command list on the transcript wire | T001–T016 | full | PR open | #2373 |
-| M2 — web `/` menu lists the session's commands (MVP) | T017–T036 | full | pending | — |
+| M1 — session command list on the transcript wire | T001–T016 | full | merged | #2373 |
+| M2 — web `/` menu lists the session's commands (MVP) | T017–T036 | full | PR open | #2375 |
 | M3 — the menu follows the session's latest list | T037–T048 | full | pending | — |
 
 ## Decisions
@@ -61,6 +62,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review B M1 (conformance) | 1 | 2373 | 2c5e6441ea04eaf3538d7a9dd57bc105dd820220 | 59aa1b6964f9b687b3dd7f9b5dbe01d8cf4a535d:2c5e6441ea04eaf3538d7a9dd57bc105dd820220 | CLEAN 2 MINOR (drift-M1.md; workspace run) |
 | Review A M1 (code-review high) | 2 | 2373 | 13746b6487c1b191772d49c0f15f505faa460fce | 5f1f8c7100b47b6dc10ce3da504577cd21d65059:13746b6487c1b191772d49c0f15f505faa460fce | CLEAN fix diff since 2c5e644 is specs only (drift-M1.md, prose; ledger excluded), no code: carried, prose only |
 | Review B M1 (conformance) | 2 | 2373 | 13746b6487c1b191772d49c0f15f505faa460fce | 5f1f8c7100b47b6dc10ce3da504577cd21d65059:13746b6487c1b191772d49c0f15f505faa460fce | CLEAN fix diff since 2c5e644 is specs only (drift-M1.md answers B's MINOR F1), no code: carried, prose only |
+| Review A M2 (code-review high) | 1 | 2375 | e054e709a64584b28fea8349b3a7eb2acaf98935 | 8dacaa08538bbb7f949cb48160997c2677adb859:3a62d7f3d6500f0f2b62beeaa111a165f187b5d7 | CHANGES 2 MAJOR 3 MINOR: 4 fixed in f9bc4ee49, 1 declined |
+| Review B M2 (conformance) | 1 | 2375 | e054e709a64584b28fea8349b3a7eb2acaf98935 | 8dacaa08538bbb7f949cb48160997c2677adb859:3a62d7f3d6500f0f2b62beeaa111a165f187b5d7 | CLEAN 2 MINOR (sort fixed; test-first not provable from one WIP commit) |
+| Review A M2 (code-review high) | 2 | 2375 | e054e709a64584b28fea8349b3a7eb2acaf98935 | 23e5f0bbbc723d149da263c851381564dfb37a87:f9bc4ee49c87d394a94561f96a9a4758caaffceb | CLEAN 1 MINOR (no case-only name pair test) |
 
 ## Declined review findings
 
@@ -71,6 +75,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M1 | A (high) | `commands_seq` absent when the open has no list | the contract (contracts/commands-ws.md, T005) says an open without a list has neither field; R5 orders pushes against `commands_seq` only when present |
 | M1 | A (high) | `unreachable!` in `From<TerminalMark> for TerminalReason` | nit: the unit test in `client_api::commands` maps every `TERMINAL_ONLY` entry, run by the gate |
 | M1 | A (high) | `CommandTracker` re-holds latest Init/report like `hold_command_source` | nit: the tracker also dedups what it sent per open; a shared holder is a refactor across three crates' call sites, out of M1's scope |
+| M2 | A (high) | F5: `reveal` may scroll the composer's scrolling ancestor when the menu does not overflow | it scrolls only when the highlighted row lies outside that ancestor's window, which brings the visible row into view; round 2 confirmed the decline |
 
 ## Handover
 
@@ -83,3 +88,5 @@ None.
 ## Follow-ups not done
 
 - Review A M1: a session whose Init and CommandsReported fall out of the bounded history (`MAX_EVENTS`) opens with no list until its next relaunch; pinning the latest of each in the daemon history would fix it (pre-existing).
+- M2: `scripts/autopilot/plan-drift.sh` has no `ts`/`tsx` in its extension list, so every TypeScript path reads `UNPLANNED` (recorded in drift-M2.md).
+- M2 local gate on this host: 94 Rust tests (git credential, gh shim, file modes, process groups, history) and `check-criteria-observables` case *a row outside the section does not count* fail with no Rust, script or build file changed against origin/main (host environment: a real credential/token file, setgid dirs). Not this feature's code.

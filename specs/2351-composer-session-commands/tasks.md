@@ -156,15 +156,15 @@ terminal-only reason), narrowed by prefix, grouped and sorted; picking one inser
 
 ### Tests (write first, see them fail)
 
-- [ ] T017 [P] [US1] Failing tests in `packages/protocol/tests/real/transcript.test.ts`:
+- [X] T017 [P] [US1] Failing tests in `packages/protocol/tests/real/transcript.test.ts`:
   `transcript_opened.commands`/`commands_seq` map to the `opened` event's `commands`/`commandsSeq`;
   without them both are `undefined` (replaces T016's "ignored" expectation for `opened`).
-- [ ] T018 [P] [US1] Failing test in `packages/protocol/tests/mock.test.ts`: opening the mock's
+- [X] T018 [P] [US1] Failing test in `packages/protocol/tests/mock.test.ts`: opening the mock's
   structured fixture session yields `opened.commands` with skills `speckit-autopilot` and
   `orchestrator-bot` (with descriptions), a `review` skill and a `review` custom command, `doctor`
   with `terminal_only: "cli"`, `config` with alias `settings` and `terminal_only: "config"`, and an
   `app` command `model`, plus a `commandsSeq`.
-- [ ] T019 [P] [US1] Failing tests in `apps/client/tests/transcript/commands.test.ts`:
+- [X] T019 [P] [US1] Failing tests in `apps/client/tests/transcript/commands.test.ts`:
   `menuCommands(list)` drops `app` (FR-004); orders skills, then custom, then built_in, alphabetical
   within each (FR-008); maps `terminal_only` to `commands.why.<reason>` including `commands.why.cli`;
   keeps both `review` rows with their kinds; `narrow(rows, q)` keeps rows whose name or an alias
@@ -172,10 +172,10 @@ terminal-only reason), narrowed by prefix, grouped and sorted; picking one inser
   terminal-only row by name, by alias and for a `cli`-marked command (FR-010); `menuCommands(null)`
   returns `FALLBACK_COMMANDS` unchanged, in order, with no `kind` or `description` (US2-1, SC-002),
   and every existing fixed-list case of `narrow` and `terminalOnlyOf` is kept, now over those rows.
-- [ ] T020 [P] [US1] Failing tests in `apps/client/tests/transcript/stream.test.ts`: `opened` with
+- [X] T020 [P] [US1] Failing tests in `apps/client/tests/transcript/stream.test.ts`: `opened` with
   `commands`/`commandsSeq` sets `state.commands` to `{ seq, list }`; `opened` without them sets
   `null`; `reset` and `disconnected` keep `state.commands`.
-- [ ] T021 [P] [US1] Failing tests in `apps/client/tests/transcript/commandPalette.test.tsx`: a session
+- [X] T021 [P] [US1] Failing tests in `apps/client/tests/transcript/commandPalette.test.tsx`: a session
   row shows `/name`, its kind label (`commands.kind.skill|custom|builtIn`) and its description; a row
   without a description shows the name only; a terminal-only row keeps today's marking and shows the
   reason in English and in Polish, including `commands.why.cli`; the `review` clash renders two rows
@@ -198,38 +198,38 @@ terminal-only reason), narrowed by prefix, grouped and sorted; picking one inser
 
 ### Implementation
 
-- [ ] T025 [US1] In `packages/protocol/src/api.ts` re-export `SessionCommand` from
+- [X] T025 [US1] In `packages/protocol/src/api.ts` re-export `SessionCommand` from
   `packages/protocol/src/generated/client-api.ts` (not hand-written, Constitution V) and add
   `commands?: SessionCommand[]` and `commandsSeq?: number` to the `opened` `TranscriptEvent`; map
   them in `packages/protocol/src/real/RealOrchestratorApi.ts`. T017 passes.
-- [ ] T026 [US1] Give the structured fixture session in `packages/protocol/src/mock/fixture.ts` the
+- [X] T026 [US1] Give the structured fixture session in `packages/protocol/src/mock/fixture.ts` the
   T018 list (plus enough extra skills for the *Long lists* scenario, or a second fixture session for
   it) and return it on `opened` from `packages/protocol/src/mock/index.ts`. T018 passes.
-- [ ] T027 [US1] In `apps/client/src/features/transcript/stream.ts` add
+- [X] T027 [US1] In `apps/client/src/features/transcript/stream.ts` add
   `commands: { seq: number; list: SessionCommand[] } | null` to `TranscriptState` (initial `null`);
   `opened` sets it from `commandsSeq`/`commands` or `null`; `reset`/`disconnected` keep it. T020 passes.
-- [ ] T028 [US1] In `apps/client/src/features/transcript/commands.ts` add optional
+- [X] T028 [US1] In `apps/client/src/features/transcript/commands.ts` add optional
   `kind?: "skill" | "custom" | "built_in"` and `description?: string` to `SlashCommand`, add
   `menuCommands(list: SessionCommand[] | null)` (`null` → `FALLBACK_COMMANDS` unchanged), and change
   `narrow` and `terminalOnlyOf` to take the rows instead of reading `FALLBACK_COMMANDS`; drop "the only
   list" from the header comment. T019 passes.
-- [ ] T029 [P] [US1] Extract the scroll-into-view logic private to
+- [X] T029 [P] [US1] Extract the scroll-into-view logic private to
   `apps/client/src/components/PickerRow.tsx` (`isScrollList` and its caller) into a shared hook in
   `apps/client/src/components/keepVisible.ts`, and make `PickerRow.tsx` use it; its existing tests pass
   unchanged (Constitution VIII, no copy).
-- [ ] T030 [P] [US1] Add `commands.why.cli`, `commands.kind.skill`, `commands.kind.custom` and
+- [X] T030 [P] [US1] Add `commands.why.cli`, `commands.kind.skill`, `commands.kind.custom` and
   `commands.kind.builtIn` to `apps/client/src/i18n/en.json` and `apps/client/src/i18n/pl.json`.
-- [ ] T031 [US1] In `apps/client/src/features/transcript/CommandPalette.tsx` show the kind label and
+- [X] T031 [US1] In `apps/client/src/features/transcript/CommandPalette.tsx` show the kind label and
   description per row, key rows `${kind ?? "fixed"}:${name}`, bound the list height with scrolling,
   and keep the highlighted row visible with `keepVisible`. T021 passes.
-- [ ] T032 [US1] In `apps/client/src/features/transcript/Composer.tsx` add the optional prop
+- [X] T032 [US1] In `apps/client/src/features/transcript/Composer.tsx` add the optional prop
   `commands?: SessionCommand[] | null`, build rows with `menuCommands`, use `narrow`/`terminalOnlyOf`
   over those rows for the menu, pick and send refusal, and hold the highlight as `kind:name` (row 0
   when absent); pass `state.commands?.list ?? null` from
   `apps/client/src/features/transcript/TranscriptView.tsx`.
 - [ ] T033 [US1] Make T022 and T023 pass on all three engines (`pnpm --filter @micold/client e2e -- composer`).
 - [ ] T034 [US1] Make T024 pass (`pnpm --filter @micold/client e2e:stack -- structured`).
-- [ ] T035 [US1] Rewrite *Slash commands* in `docs/user-guide/web-client.md`: the menu lists the
+- [X] T035 [US1] Rewrite *Slash commands* in `docs/user-guide/web-client.md`: the menu lists the
   session's own commands and skills with kind and description, skills first then custom then
   built-in, app commands (`model`, `effort`, `shortcuts`) left out, terminal-only rows and their
   reasons (including commands Claude Code itself marks), and the fixed list before a session has

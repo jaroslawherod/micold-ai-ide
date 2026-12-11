@@ -2,7 +2,7 @@
 // Pure: the history on open replaces what is held (a new relay numbers from 1 again), live entries
 // append in `seq` order with repeats dropped, and a reset asks the view to open again. Permission
 // prompts (#2061 T057) are held with their resolution once one arrives; the open's list replaces them.
-import type { ApiErrorCode, ContentEntry, PermissionPrompt, PermissionResolution, TranscriptEvent } from "@micold/protocol";
+import type { ApiErrorCode, ContentEntry, PermissionPrompt, PermissionResolution, SessionCommand, TranscriptEvent } from "@micold/protocol";
 
 /** A permission prompt as shown: pending while `resolution` is null. */
 export interface HeldPrompt {
@@ -25,6 +25,9 @@ export interface TranscriptState {
   earlyPrompts: HeldPrompt[];
   /** Resolutions that arrived before the history, applied after `earlyPrompts`. */
   earlyResolutions: { id: number; resolution: PermissionResolution }[];
+  /** The session's own command list and the daemon event `seq` it came from (#2351); null while it
+   * has reported none, and the menu shows its fixed list. Kept over a reset and a disconnect. */
+  commands: { seq: number; list: SessionCommand[] } | null;
 }
 
 export interface TranscriptStep {
@@ -34,7 +37,7 @@ export interface TranscriptStep {
 }
 
 export function initialTranscript(): TranscriptState {
-  return { entries: [], connection: "opening", refused: null, early: [], prompts: [], earlyPrompts: [], earlyResolutions: [] };
+  return { entries: [], connection: "opening", refused: null, early: [], prompts: [], earlyPrompts: [], earlyResolutions: [], commands: null };
 }
 
 /** At most this many live entries are held while the history is awaited. */
@@ -92,6 +95,7 @@ export function onTranscriptEvent(state: TranscriptState, event: TranscriptEvent
         prompts: withEarlyPrompts(event.prompts ?? [], state),
         earlyPrompts: [],
         earlyResolutions: [],
+        commands: event.commands && event.commandsSeq !== undefined ? { seq: event.commandsSeq, list: event.commands } : null,
       });
     case "permission_requested":
       if (state.connection === "opening") return step({ ...state, earlyPrompts: withPrompt(state.earlyPrompts, event.prompt).slice(0, MAX_EARLY) });
@@ -111,7 +115,7 @@ export function onTranscriptEvent(state: TranscriptState, event: TranscriptEvent
       if (state.connection !== "live") return step(state);
       return step({ ...state, entries: merge(state.entries, event.entries) });
     case "reset":
-      return step(initialTranscript(), true);
+      return step({ ...initialTranscript(), commands: state.commands }, true);
     case "refused":
       return step({ ...state, connection: "refused", refused: event.reason === undefined ? { code: event.code } : { code: event.code, reason: event.reason }, early: [] });
     case "closed":

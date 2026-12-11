@@ -184,12 +184,18 @@ already had keep the kind they were created with.
 - **Large editor**: choose **Large editor** beside **Send** to edit the prompt in a tall dialog. **Done**
   (or **Ctrl+Enter** / **Cmd+Enter**) puts the text back in the box; **Cancel** (or **Escape**) leaves
   the box as it was. Only the text is in the dialog; attached pictures stay where they are.
-- **Slash commands**: while the box holds only `/` and a name, a list shows Claude Code's own commands
-  that start with it: `/clear`, `/compact`, `/context`, `/init` and `/usage`. The arrow keys move the
-  highlight; **Enter** or **Tab** (or a click) fills `/<name> `; **Escape** closes the list. The client
-  does not know a session's own command list, so only these are offered, and any other text is sent
+- **Slash commands**: while the box holds only `/` and a name, a list shows the session's own
+  commands and skills whose name or an alias starts with it, ignoring case: its skills first, then
+  its custom commands, then Claude Code's built-in commands, alphabetical within each. Each row shows
+  its kind and, when known, its description; a skill and a custom command with the same name are two
+  rows. Commands the app handles itself (`/model`, `/effort`, `/shortcuts`) are left out. A long list
+  scrolls and keeps the highlighted row in view. The arrow keys move the highlight; **Enter** or
+  **Tab** (or a click) fills `/<name> `; **Escape** closes the list. Text that matches no row is sent
   as written. Commands that need Claude Code's terminal (`/config`, `/mcp`, `/agents`, `/login`,
-  `/logout`) are listed with the reason, fill nothing, and are not sent.
+  `/logout`, and any command Claude Code itself marks as terminal-only) are listed with the reason,
+  fill nothing, and are not sent. The list is the one the session had reported when its transcript
+  was opened; until then (or when its daemon is older), the list is the fixed one: `/clear`, `/compact`, `/context`, `/init` and `/usage`, plus the
+  terminal-only commands above.
 - **Lost connection**: prompts cannot be sent while disconnected, and the client says so. Once the
   connection is back, the transcript is read again from the daemon and continues live.
 - **Daemon gone, session ended**: when the session's daemon goes offline the transcript says it has

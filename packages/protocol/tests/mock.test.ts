@@ -183,6 +183,30 @@ describe("mock echo agent", () => {
 
   const ref = { daemon: daemonIdOf("d1"), project: projectIdOf("d1-p1"), session: sessionId("d1-p1-l1-s1") };
 
+  it("opens the structured fixture session with its own command list (#2351 T018)", async () => {
+    const { api } = createMockApi();
+    const opened = await new Promise<TranscriptEvent>((resolve) => api.orchestrator.openTranscript(ref).onEvent(resolve));
+    const commands = opened.type === "opened" ? (opened.commands ?? []) : [];
+    const find = (name: string, kind: string) => commands.find((c) => c.name === name && c.kind === kind);
+    expect(find("speckit-autopilot", "skill")?.description).toBeTruthy();
+    expect(find("orchestrator-bot", "skill")?.description).toBeTruthy();
+    expect(find("review", "skill")).toBeDefined();
+    expect(find("review", "custom")).toBeDefined();
+    expect(find("doctor", "built_in")?.terminal_only).toBe("cli");
+    expect(find("config", "built_in")).toMatchObject({ aliases: ["settings"], terminal_only: "config" });
+    expect(find("model", "app")).toBeDefined();
+    expect(opened.type === "opened" ? opened.commandsSeq : undefined).toEqual(expect.any(Number));
+  });
+
+  it("sets or clears a session's command list for its next open (#2351)", async () => {
+    const { api, control } = createMockApi();
+    const open = () => new Promise<TranscriptEvent>((resolve) => api.orchestrator.openTranscript(ref).onEvent(resolve));
+    control.setSessionCommands(ref.session, [{ name: "only", kind: "skill" }]);
+    expect(await open()).toMatchObject({ commands: [{ name: "only", kind: "skill" }] });
+    control.setSessionCommands(ref.session, null);
+    expect(await open()).not.toHaveProperty("commands");
+  });
+
   it("seeds a long finished history on request (#2249)", async () => {
     const { api, control } = createMockApi();
     control.seedLongTranscript(ref.session);

@@ -1082,7 +1082,12 @@ export class RealOrchestratorApi implements OrchestratorApi {
         if (typeof message.id === "number" && this.transcripts.get(message.session) !== opener) return;
         const current = this.transcripts.get(message.session);
         if (current) current.raw = message.raw ?? false;
-        this.toTranscript(message.session, message.prompts?.length ? { type: "opened", entries: message.entries, prompts: message.prompts } : { type: "opened", entries: message.entries });
+        this.toTranscript(message.session, {
+          type: "opened",
+          entries: message.entries,
+          ...(message.prompts?.length ? { prompts: message.prompts } : {}),
+          ...(message.commands && typeof message.commands_seq === "number" ? { commands: message.commands, commandsSeq: message.commands_seq } : {}),
+        });
         return;
       }
       case "transcript_entries":

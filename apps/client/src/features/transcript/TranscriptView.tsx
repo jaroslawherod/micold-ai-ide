@@ -389,7 +389,7 @@ export function TranscriptView({ daemon, project, sessionId, effort, permissionM
       {/* Pictures, the command list and alerts can make the composer taller than the pane: it then
           shrinks and scrolls, the transcript keeping its minimum (Review A M1b F3). */}
       <ScrollView testID="composer-scroll" style={{ flexGrow: 0, flexShrink: 1 }}>
-        <Composer daemon={daemon} sessionId={sessionId} effort={effort} permissionMode={permissionMode} autoUnavailable={autoUnavailable} enabled={connected && state.connection !== "closed"} connected={connected} onSend={bottom.follow} />
+        <Composer daemon={daemon} sessionId={sessionId} effort={effort} permissionMode={permissionMode} autoUnavailable={autoUnavailable} enabled={connected && state.connection !== "closed"} connected={connected} onSend={bottom.follow} commands={state.commands?.list ?? null} />
       </ScrollView>
     </View>
   );

@@ -153,3 +153,25 @@ test("#2206 US1: a new structured session runs in Auto, keeps it after the CLI's
   await page.getByRole("menuitem", { name: "Plan", exact: true }).click();
   await expect(chip).toHaveText("Mode: Plan", { timeout: 30_000 });
 });
+
+// #2351 T024 (SC-004): the `/` menu lists the session's own commands as its Claude Code reported them
+// (the recorded `initialize` answer has the `greet` command); picking one and sending sends that text.
+test("the / menu lists the session's own commands; a picked one is sent as shown", async ({ page }) => {
+  await signIn(page);
+  const name = await startStructured(page);
+  // The transcript opened at Start may come before the CLI's `initialize` answer, and in M2 the
+  // client takes the list only from the open (M3 follows `transcript_commands`): open it again.
+  await page.reload();
+  await signIn(page);
+  await page.getByTestId("session-row").filter({ hasText: name }).click({ timeout: 60_000 });
+  await expect(page.getByTestId("transcript-view")).toBeVisible({ timeout: 30_000 });
+  const box = page.getByLabel("Prompt", { exact: true });
+  await box.click();
+  await box.fill("/gre");
+  await expect(page.getByTestId("command-row-greet")).toBeVisible({ timeout: 30_000 });
+  await page.getByTestId("command-row-greet").click();
+  await expect(box).toHaveValue("/greet ");
+  await box.pressSequentially("hello");
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(page.getByTestId("transcript-view")).toContainText("/greet hello", { timeout: 30_000 });
+});
