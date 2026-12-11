@@ -35,8 +35,9 @@ Keep your context small: never read a child's transcript; learn its state from `
 | Unit | Project | Goal | Depth | Worktree | Session | State | Question |
 |---|---|---|---|---|---|---|---|
 
-State: `queued`, `starting`, `running`, `asking`, `done`, `failed`, `unreachable`. A cleaned unit also
-gets `worktree deleted` in its row (see "Cleanup of done units"). On a restart read
+State: `queued`, `starting`, `running`, `asking`, `done`, `failed`, `unreachable`. A unit whose child sent
+`DONE <unit>: ...` gets `DONE received` in its row (write the message there); a cleaned unit also
+gets `worktree deleted` (see "Cleanup of done units"). On a restart read
 the ledger first, then `list_sessions` and `list_worktrees` (unfiltered); continue, never rebuild.
 
 ## Ownership (same rules as `autopilot-supervisor`)
@@ -101,16 +102,19 @@ On every wake and every heartbeat tick, for each ledger row that is `done` and n
 `worktree deleted`:
 
 1. **Merged.** Confirm the unit's PR is merged: `gh pr view <n> --json state` must say `MERGED`. A unit
-   with no PR counts when its child sent `DONE` with a result. An open, red or unmerged PR is never
-   cleaned.
-2. **Owned.** Confirm the worktree's `parent` is your ref:
+   with no PR needs only the `DONE` of step 2. An open, red or unmerged PR is never cleaned.
+2. **Handed off.** The row says `DONE received`: the child sent `DONE <unit>: ...` to you. A merged PR
+   alone is not enough. If the PR is merged but no `DONE` arrived, ask that session once with
+   `send_session_input`: "send DONE <unit>: <PR or result, follow-up> when your handoff is complete",
+   note the ask in the row, and do not delete until `DONE` arrives or the user says to delete.
+3. **Owned.** Confirm the worktree's `parent` is your ref:
    `scripts/autopilot/runs-of-parent.sh <your ref> --check <ref> --rows <worktrees-all.json>`. A
    worktree with another parent, no parent or a removed parent is reported to the user and never
    deleted.
-3. **Clean.** Confirm the worktree status is clean (`list_worktrees`). Uncommitted changes: report,
+4. **Clean.** Confirm the worktree status is clean (`list_worktrees`). Uncommitted changes: report,
    do not delete.
-4. **Delete.** `delete_worktree` with `stop_sessions: true` (the branch is deleted too).
-5. **Record.** Write `worktree deleted` in the ledger row.
+5. **Delete.** `delete_worktree` with `stop_sessions: true` (the branch is deleted too).
+6. **Record.** Write `worktree deleted` in the ledger row, next to `DONE received`.
 
 If `delete_worktree` needs user confirmation (`needs_confirmation`) and nobody answers, note it in the
 row and retry on the next tick: once per tick, never in a loop.
@@ -131,8 +135,8 @@ at least 20, since each wake re-reads the context). Never poll faster. Each tick
    polling) and note merged, open or conflicting in the ledger.
 4. Run "Cleanup of done units" for every `done` row that is merged and not yet cleaned.
 5. Report back in one short block: a table of unit, state, and one line of news (PR, blocker,
-   restarted, cleaned). List the worktrees you deleted this tick, and the ones you refused to delete
-   and why. Say "no change" in one line when nothing moved; send a `PushNotification` only for a
+   restarted, cleaned). Show `DONE received` per unit, list the worktrees you deleted this tick, and
+   the ones you left and why (including merged units still waiting for `DONE`). Say "no change" in one line when nothing moved; send a `PushNotification` only for a
    dead child, a question waiting for the user, or a finished unit.
 6. When every row is `failed`, `unreachable`, or `done` and either `worktree deleted` or reported to
    the user as not deletable, stop the heartbeat (`ScheduleWakeup` with `stop: true`, or end the
@@ -142,4 +146,4 @@ at least 20, since each wake re-reads the context). Never poll faster. Each tick
 
 When every row is `done`, `failed` or `unreachable`, print the ledger table and a one-line summary
 per unit (PR link or reason). Finished units are cleaned as in "Cleanup of done units": delete only
-merged, owned, clean worktrees, and list the ones you deleted and the ones you left, with the reason.
+merged, handed-off (`DONE received`), owned, clean worktrees, and list the ones you deleted and the ones you left, with the reason.
