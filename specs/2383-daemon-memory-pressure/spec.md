@@ -135,6 +135,14 @@ On the host the daemon unit sets `MemoryHigh` below `MemoryMax` and a lower `OOM
 - Daemon restart while a session was mid-write, with no resumable id: the session is shown as lost, not restarted.
 - The client runs in several browsers (Principle VI): the warning banner is plain DOM, no browser-specific behaviour.
 
+## Clarifications
+
+### Session 2026-12-11
+
+- Q: What sampling interval for `memory.events`? → A: at most 30 seconds, the bound SC-004 sets; the plan picks the exact value. _(agent-resolved: specs/2383-daemon-memory-pressure/spec.md#Success Criteria)_
+- Q: Is the milestone split final? → A: yes, M1 to M6 as proposed; the tasks unit fixes the task ids. _(agent-resolved: specs/2383-daemon-memory-pressure/spec.md#Milestones)_
+- Q: When does the resume attempt counter reset? → A: deferred to the plan (FR-010 fixes only the bound of 3). _(agent-resolved: specs/2383-daemon-memory-pressure/spec.md#Functional Requirements)_
+
 ## Requirements *(mandatory)*
 
 ### Functional Requirements
