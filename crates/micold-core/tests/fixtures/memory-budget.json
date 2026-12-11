@@ -265,6 +265,32 @@
     "gate": "FAIL",
     "unreadable": "memory.stat"
    }
+  },
+  {
+   "name": "overflowing-memory-current",
+   "files": {
+    "memory.max": "6442450944\n",
+    "memory.current": "18446744073709551615\n",
+    "memory.stat": "anon 1000\nfile 5242880\nactive_file 5242880\ninactive_file 0\n"
+   },
+   "nproc": 8,
+   "expect": {
+    "gate": "FAIL",
+    "unreadable": "memory.current"
+   }
+  },
+  {
+   "name": "overflowing-inactive-file",
+   "files": {
+    "memory.max": "6442450944\n",
+    "memory.current": "2147483648\n",
+    "memory.stat": "inactive_file 99999999999999999999\n"
+   },
+   "nproc": 8,
+   "expect": {
+    "gate": "FAIL",
+    "unreadable": "memory.stat"
+   }
   }
  ]
 }

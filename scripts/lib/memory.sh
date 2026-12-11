@@ -6,11 +6,19 @@
 # /proc/meminfo). An unreadable or non-numeric value prints `unreadable <file>` on stderr and
 # returns 1: callers fail closed.
 
-# _mem_num <file>: the file's content when it is only digits; else non-zero.
+# _mem_digits <text> [big]: the digits without leading zeros; non-zero when empty, not all digits,
+# or (unless "big") longer than 18 digits, which bash arithmetic could wrap into a small number.
+_mem_digits() {
+  local v="$1"
+  case "$v" in ''|*[!0-9]*) return 1 ;; esac
+  v="${v#"${v%%[!0]*}"}"; v="${v:-0}"
+  [ -n "${2:-}" ] || [ "${#v}" -le 18 ] || return 1
+  printf '%s\n' "$v"
+}
+# _mem_num <file> [big]: the file's content when it is only digits; else non-zero.
 _mem_num() {
   local v; v="$(tr -d ' \t\r\n' < "$1" 2>/dev/null)" || return 1
-  case "$v" in ''|*[!0-9]*) return 1 ;; esac
-  v="${v#"${v%%[!0]*}"}"; printf '%s\n' "${v:-0}"
+  _mem_digits "$v" "${2:-}"
 }
 # _mem_unlimited <digits>: at or above 2^62 (compared as text: bash arithmetic overflows past 2^63).
 _mem_unlimited() {
@@ -19,9 +27,7 @@ _mem_unlimited() {
 }
 # _mem_key <file> <key>: the number after <key> in a memory.stat style file, if any.
 _mem_key() {
-  local v; v="$(awk -v k="$2" '$1 == k { print $2; exit }' "$1" 2>/dev/null)"
-  case "$v" in ''|*[!0-9]*) return 1 ;; esac
-  printf '%s\n' "$v"
+  _mem_digits "$(awk -v k="$2" '$1 == k { print $2; exit }' "$1" 2>/dev/null)"
 }
 _mem_first() { local f; for f in "$@"; do [ -e "$f" ] && { printf '%s\n' "$f"; return 0; }; done; return 1; }
 
@@ -41,20 +47,19 @@ mem_stats_mib() {
   f="$root/memory.max"
   if [ -e "$f" ]; then
     if [ "$(tr -d ' \t\r\n' < "$f" 2>/dev/null)" = max ]; then :
-    elif v="$(_mem_num "$f")"; then _mem_unlimited "$v" || lim=$((v / 1048576))
+    elif v="$(_mem_num "$f" big)"; then _mem_unlimited "$v" || lim=$((v / 1048576))
     else echo "unreadable $f" >&2; return 1; fi
   fi
   if [ -z "$lim" ]; then
     for f in "$root/memory.limit_in_bytes" "$root/memory/memory.limit_in_bytes"; do
       [ -e "$f" ] || continue
-      v="$(_mem_num "$f")" || { echo "unreadable $f" >&2; return 1; }
+      v="$(_mem_num "$f" big)" || { echo "unreadable $f" >&2; return 1; }
       _mem_unlimited "$v" || lim=$((v / 1048576))
       break
     done
   fi
   if [ -z "$lim" ]; then
-    v="$(awk '/^MemTotal:/ { print $2; exit }' "$mi" 2>/dev/null)"
-    case "$v" in ''|*[!0-9]*) echo "unreadable $mi" >&2; return 1 ;; esac
+    v="$(_mem_digits "$(awk '/^MemTotal:/ { print $2; exit }' "$mi" 2>/dev/null)")" || { echo "unreadable $mi" >&2; return 1; }
     lim=$((v / 1024)); host=1
   fi
   [ "$lim" -gt 0 ] || { echo "unreadable ${f:-$mi}" >&2; return 1; }
@@ -68,8 +73,7 @@ mem_stats_mib() {
     else echo "unreadable $statf" >&2; return 1; fi
     rec=$((rec / 1048576))
   elif [ "$host" = 1 ]; then
-    v="$(awk '/^MemAvailable:/ { print $2; exit }' "$mi" 2>/dev/null)"
-    case "$v" in ''|*[!0-9]*) echo "unreadable $mi" >&2; return 1 ;; esac
+    v="$(_mem_digits "$(awk '/^MemAvailable:/ { print $2; exit }' "$mi" 2>/dev/null)")" || { echo "unreadable $mi" >&2; return 1; }
     cur=$((lim - v / 1024)); rec=0
   else
     echo "unreadable $root/memory.current" >&2; return 1
