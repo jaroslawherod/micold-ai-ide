@@ -57,6 +57,7 @@ US1 (16 tasks) split along its scenarios: M2 session view (scenarios 1-5), M3 re
 | Review B M1 (conformance, sonnet) | 1 | origin/main...HEAD | 126d51f71 | 3acc31e44b86b44b6cbae6d8fabb3897dd0e154c:126d51f71aad1fcd54483afeb50c8717594d3447 | CHANGES: F1 MAJOR plan drift unrecorded (fixed: drift-M1.md); F2 MINOR T008/T011 red not observed (noted, CI e2e); F3 MINOR setRole unused (declined, M2) |
 | Review B M1 | 2 | fix diff | efc535d17871e408cf280ce6f28a769bfab71006 | 3acc31e44b86b44b6cbae6d8fabb3897dd0e154c:126d51f71aad1fcd54483afeb50c8717594d3447 | CLEAN |
 | CI fix (client-e2e-stack) | 1 | PR 2331 fix diff | 3ebfc2b29d92381b79060d110fca425353be2e3f | 3ebfc2b29^:3ebfc2b29 | CLEAN |
+| CI fix (client-e2e-stack) | 2 | PR 2331 fix diff (rebased head; Next click) | 8e2edc4f7e4d65e9a3559656f241a60deac6de85 | HEAD^:8e2edc4f7e4d65e9a3559656f241a60deac6de85 | CLEAN |
 
 ## Declined review findings
 
