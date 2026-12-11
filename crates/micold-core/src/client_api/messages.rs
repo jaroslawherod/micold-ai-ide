@@ -2793,6 +2793,9 @@ pub struct Change {
 /// What a [`Change`] does. A change never moves an existing row (the #1735 reducer, `order.ts`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case")]
+// Most changes are upserts, so boxing the row would add an allocation per change and save nothing
+// (#2344: the row's `model` field took it past clippy's threshold).
+#[allow(clippy::large_enum_variant)]
 pub enum ChangeKind {
     /// A session's state changed, nothing else.
     SessionState {
@@ -3241,7 +3244,11 @@ mod tests {
                 },
                 "no model, or null, is the CLI's default: {text}"
             );
-            assert_eq!(body.daemon(), Some("d1"), "set_model is routed by its daemon");
+            assert_eq!(
+                body.daemon(),
+                Some("d1"),
+                "set_model is routed by its daemon"
+            );
         }
         let value = json!({"id":8,"type":"set_model","daemon":"d1","session":"s9"});
         let request: ClientRequest = serde_json::from_value(value.clone()).unwrap();
@@ -3258,7 +3265,10 @@ mod tests {
         let row = json!({"id":"s9","location_id":"d1:p1#main","name":"s","kind":"structured",
             "state":"idle","reachable":true});
         let session: Session = serde_json::from_value(row.clone()).unwrap();
-        assert_eq!(session.model, None, "an older row without `model` reads as the default");
+        assert_eq!(
+            session.model, None,
+            "an older row without `model` reads as the default"
+        );
         assert_eq!(
             serde_json::to_value(&session).unwrap(),
             row,
@@ -3267,7 +3277,11 @@ mod tests {
         let mut named = row;
         named["model"] = json!("opus");
         let session: Session = serde_json::from_value(named.clone()).unwrap();
-        assert_eq!(session.model.as_deref(), Some("opus"), "a named model reads as is");
+        assert_eq!(
+            session.model.as_deref(),
+            Some("opus"),
+            "a named model reads as is"
+        );
         assert_eq!(serde_json::to_value(&session).unwrap(), named);
     }
 

@@ -63,8 +63,10 @@ export function ChipFailure({ title, failure }: { title: MessageId; failure: Mes
 export function EffortChip({ daemon, sessionId, effort, enabled }: { daemon: DaemonId; sessionId: SessionId; effort: string | undefined; enabled: boolean }) {
   const t = useT();
   const { orchestrator } = useApi();
-  const { busy, failure, run } = useChipRequest();
+  const { busy, failure, run, clear } = useChipRequest();
   const current = effort ?? DEFAULT_EFFORT;
+  // A failure belongs to the effort it was shown for: a change from elsewhere drops it.
+  useEffect(clear, [effort]);
   const choose = (value: string) => {
     if (busy) return;
     run(() => orchestrator.setEffort({ daemon, session: sessionId }, value === DEFAULT_EFFORT ? null : value));
