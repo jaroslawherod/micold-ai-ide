@@ -80,7 +80,7 @@ Phase 3 (contract *Compatibility*). Blocks every user story.
   fixture's events into two batches (and the one-batch case), feeding the batches to one
   `CommandTracker` ends with the list `session_commands(&CommandList::from_history(whole))` (FR-002,
   research R4).
-- [ ] T005 [P] Failing wire tests in a `#[cfg(test)]` module of
+- [X] T005 [P] Failing wire tests in a `#[cfg(test)]` module of
   `crates/micold-core/src/client_api/messages.rs`: `transcript_opened` without a list has neither
   `commands` nor `commands_seq`; with one it has both; the contract's `transcript_opened` example and
   `{"type":"transcript_commands","session":"s9","seq":40,"commands":[{"name":"new-skill","kind":"skill"}]}`
@@ -118,13 +118,13 @@ Phase 3 (contract *Compatibility*). Blocks every user story.
   `observe(&mut self, events: &[SequencedEvent]) -> Option<(u64, Vec<SessionCommand>)>` to
   `crates/micold-core/src/client_api/commands.rs`, built on `CommandList::from_history(&[init, reported])`
   (no second rule). replacing T002's stub. T003 and T004 pass.
-- [ ] T012 In `crates/micold-core/src/client_api/messages.rs` add to `TranscriptOpened`
+- [X] T012 In `crates/micold-core/src/client_api/messages.rs` add to `TranscriptOpened`
   `commands: Option<Vec<SessionCommand>>` and `commands_seq: Option<u64>` (both
   `serde(default, skip_serializing_if = "Option::is_none")`, set together) and the variant
   `ServerBody::TranscriptCommands { session: String, seq: u64, commands: Vec<SessionCommand>, raw: bool }`
   (tag `transcript_commands`, `raw` skipped when false); fill the new fields with `None` at every
   existing `TranscriptOpened` construction until T014. T005's serde tests pass.
-- [ ] T013 Regenerate `packages/protocol/schema/client-api.schema.json` and
+- [X] T013 Regenerate `packages/protocol/schema/client-api.schema.json` and
   `packages/protocol/src/generated/client-api.ts` with `scripts/api-types.sh`; T005's schema tests
   pass and the protocol package still type-checks (`pnpm --filter @micold/protocol typecheck` or the
   package's existing check).

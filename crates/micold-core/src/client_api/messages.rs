@@ -1821,6 +1821,14 @@ pub enum ServerBody {
         /// know `raw`, whose pushes then carry none either.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         raw: bool,
+        /// The session's own command list, when it has one (#2351 FR-001); absent means the
+        /// client shows its fixed list. Present with `commands_seq`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        commands: Option<Vec<super::commands::SessionCommand>>,
+        /// The daemon event `seq` the list was built from, to order it against
+        /// `transcript_commands` (#2351).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        commands_seq: Option<u64>,
     },
     /// New transcript entries, unsolicited, in `seq` order (#2061).
     TranscriptEntries {
@@ -1831,6 +1839,18 @@ pub enum ServerBody {
         /// The `raw` its `open_transcript` asked: a client that opened the transcript again with
         /// the other value drops what the earlier relay still had in flight, numbered otherwise
         /// (#2061 T266).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        raw: bool,
+    },
+    /// The session's command list changed, unsolicited: the whole new list (#2351 FR-002).
+    TranscriptCommands {
+        /// The session.
+        session: String,
+        /// The daemon event `seq` the list was built from, as `commands_seq`.
+        seq: u64,
+        /// The list.
+        commands: Vec<super::commands::SessionCommand>,
+        /// The `raw` of the open whose relay sent it, as on `transcript_entries`.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         raw: bool,
     },
@@ -3636,5 +3656,38 @@ mod tests {
         assert!(long.truncated);
         assert!(long.text.len() <= MAX_ENTRY_TEXT);
         assert!(long.text.len() > MAX_ENTRY_TEXT - 2);
+    }
+
+    /// #2351 T005: a session's commands on the wire (contracts/commands-ws.md).
+    #[test]
+    fn the_session_commands_contract_round_trips() {
+        let opened = json!({"id":4,"type":"transcript_opened","session":"s9","entries":[],
+        "commands_seq":12,"commands":[
+            {"name":"greet","kind":"skill","description":"Say hello"},
+            {"name":"review","kind":"skill","description":"Review the diff"},
+            {"name":"review","kind":"custom","argument_hint":"<pr>"},
+            {"name":"compact","kind":"built_in","description":"Clear history but keep a summary"},
+            {"name":"config","kind":"built_in","aliases":["settings"],"terminal_only":"config"},
+            {"name":"doctor","kind":"built_in","terminal_only":"cli"},
+            {"name":"model","kind":"app","description":"Choose the model for this session"}
+        ]});
+        round_trips_server(opened);
+        let push = json!({"type":"transcript_commands","session":"s9","seq":40,
+            "commands":[{"name":"new-skill","kind":"skill"}]});
+        round_trips_server(push.clone());
+        let mut raw = push;
+        raw["raw"] = json!(true);
+        round_trips_server(raw);
+    }
+
+    #[test]
+    fn an_open_without_a_list_has_neither_commands_nor_their_seq() {
+        let msg: ServerMessage = serde_json::from_value(
+            json!({"id":4,"type":"transcript_opened","session":"s9","entries":[]}),
+        )
+        .unwrap();
+        let value = serde_json::to_value(&msg).unwrap();
+        assert!(value.get("commands").is_none(), "{value}");
+        assert!(value.get("commands_seq").is_none(), "{value}");
     }
 }

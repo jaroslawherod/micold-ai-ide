@@ -1524,6 +1524,16 @@ export type ServerMessage1 =
     }
   | {
       /**
+       * The session's own command list, when it has one (#2351 FR-001); absent means the
+       * client shows its fixed list. Present with `commands_seq`.
+       */
+      commands?: SessionCommand[] | null;
+      /**
+       * The daemon event `seq` the list was built from, to order it against
+       * `transcript_commands` (#2351).
+       */
+      commands_seq?: number | null;
+      /**
        * Its entries, oldest first.
        */
       entries: ContentEntry[];
@@ -1558,6 +1568,25 @@ export type ServerMessage1 =
        */
       session: string;
       type: "transcript_entries";
+    }
+  | {
+      /**
+       * The list.
+       */
+      commands: SessionCommand[];
+      /**
+       * The `raw` of the open whose relay sent it, as on `transcript_entries`.
+       */
+      raw?: boolean;
+      /**
+       * The daemon event `seq` the list was built from, as `commands_seq`.
+       */
+      seq: number;
+      /**
+       * The session.
+       */
+      session: string;
+      type: "transcript_commands";
     }
   | {
       /**
@@ -2096,6 +2125,14 @@ export type EntityRef =
  * Why a resume cannot be served.
  */
 export type ResyncReason = "epoch_changed" | "too_old" | "ahead";
+/**
+ * A command's kind on the wire.
+ */
+export type CommandKindName = "skill" | "custom" | "built_in" | "app";
+/**
+ * Why a command needs the terminal, by identity: the client words it (FR-003).
+ */
+export type TerminalReason = "config" | "mcp" | "agents" | "login" | "logout" | "cli";
 /**
  * What a [`PermissionPrompt`] asks.
  */
@@ -2926,6 +2963,35 @@ export interface Project {
    * Its display name.
    */
   name: string;
+}
+/**
+ * One command of a session's own list, as the web menu gets it (FR-003).
+ */
+export interface SessionCommand {
+  /**
+   * Other names it answers to.
+   */
+  aliases?: string[];
+  /**
+   * Its argument hint, when known.
+   */
+  argument_hint?: string | null;
+  /**
+   * What it does, when known.
+   */
+  description?: string | null;
+  /**
+   * Its kind.
+   */
+  kind: CommandKindName;
+  /**
+   * The name, without the `/`.
+   */
+  name: string;
+  /**
+   * Why it needs the terminal; absent for a command that can be sent.
+   */
+  terminal_only?: TerminalReason | null;
 }
 /**
  * A pending permission prompt, shown under its tool call.

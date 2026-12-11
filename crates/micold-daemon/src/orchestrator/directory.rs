@@ -1662,6 +1662,8 @@ impl InProcess {
             entries,
             prompts: prompts.into_prompts(),
             raw,
+            commands: None,
+            commands_seq: None,
         };
         Ok((opened, handle))
     }
