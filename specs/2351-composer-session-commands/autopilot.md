@@ -13,7 +13,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: fix/2351_web-client-typing-in-the-composer-lists-a-fixed
 - **Started**: 2026-12-11
 - **Phase**: milestone M1
-- **Next step**: M1: verify.md (scoped gate + review A high, review B, full gate), PR
+- **Next step**: M1: PR #2373 open, CI (local full gate left to CI; host-environmental test failures only)
 
 ## Pull requests
 
@@ -41,6 +41,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|---|---|
 
 - M1 (2026-12-11): the `tdd.run` pre-hook stops without `tdd/test-list.md` (not planned, see Tasks decision); tasks.md orders each failing test before its code, and that order was followed with red observed per step (T001 type mismatch on `terminal_only`; T002-T004 `todo!` stubs; T005 commands dropped on round trip and `SessionCommand` missing from the schema; T006-T008 `a list` / no list on open). T008 pushes `CommandsReported` straight into each event stream (two sessions share one cwd, so one stand-in script); T007 relaunches the stand-in with `initialize`.
+- M1 gate (2026-12-11): scoped gate fmt + clippy green; `cargo test --workspace --no-fail-fast` fails only host-environmental tests outside the diff (process kills, gh/git credentials, file modes, daemons refusing to start inside a session: `MICOLD_DAEMON_CONFIG is set`); all 20 `ws_structured` and the diff's core/protocol tests pass. Full gate left to CI.
 - M1: `process::tests` (2 tests, `crates/micold-core/src/process.rs`, untouched) fail on this host ("descendant outlived the tree kill"): environmental, so the local full gate may go red there; CI is the judge.
 
 ## Review rounds
@@ -56,8 +57,6 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review spec | 2 | 2366 | 45e926a102414978f799dd02fab3bc9b7488974e | e7858d932b516b174ded19fa8850dfb77503791a:be5c996c612a2fdcdfbb83666781a078f69aea9b | CLEAN (round 2 design verdict, scoped to PR 2366) |
 | Review plan | 2 | 2366 | 45e926a102414978f799dd02fab3bc9b7488974e | 6be8ae345c17cf6a60048dc813b21cd11d326577:0baf848901a5c0399ae2f1bf4a35faa8feff8d95 | CLEAN (round 2 design verdict, scoped to PR 2366) |
 | Review tasks | 2 | 2366 | 45e926a102414978f799dd02fab3bc9b7488974e | b348fef6bca893b295a25720365b9ab7cadce6ad:2cc6db671ec50641cc0b0c463d97d480c3a2d36e | CLEAN (round 2 design verdict, scoped to PR 2366) |
-| Review A M1 (code-review high) | 1 | M1 | 2c5e6441ea04eaf3538d7a9dd57bc105dd820220 | 59aa1b6964f9b687b3dd7f9b5dbe01d8cf4a535d:2c5e6441ea04eaf3538d7a9dd57bc105dd820220 | CLEAN: 0 BLOCKER/MAJOR; 2 pre-existing, 3 nits, all declined |
-| Review B M1 (conformance) | 1 | M1 | 2c5e6441ea04eaf3538d7a9dd57bc105dd820220 | 59aa1b6964f9b687b3dd7f9b5dbe01d8cf4a535d:2c5e6441ea04eaf3538d7a9dd57bc105dd820220 | CLEAN: 2 MINOR (plan drift recorded in drift-M1.md; core integration targets covered by the workspace test run) |
 | Review A M1 (code-review high) | 1 | 2373 | 2c5e6441ea04eaf3538d7a9dd57bc105dd820220 | 59aa1b6964f9b687b3dd7f9b5dbe01d8cf4a535d:2c5e6441ea04eaf3538d7a9dd57bc105dd820220 | CLEAN 0 BLOCKER/MAJOR; 5 declined (2 pre-existing, 3 nits) |
 | Review B M1 (conformance) | 1 | 2373 | 2c5e6441ea04eaf3538d7a9dd57bc105dd820220 | 59aa1b6964f9b687b3dd7f9b5dbe01d8cf4a535d:2c5e6441ea04eaf3538d7a9dd57bc105dd820220 | CLEAN 2 MINOR (drift-M1.md; workspace run) |
 
