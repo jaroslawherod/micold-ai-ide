@@ -50,6 +50,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review design PR | 2 | 2346 | fb54aa8dc2c0bf2f94d317584165307639fb44a4 | 4fccf14f77e81d606ad20eb47ff36807b57b0e31:fb54aa8dc2c0bf2f94d317584165307639fb44a4 | CLEAN 1 MINOR left |
 | Review design PR | 3 | 2346 | 5ba82f28be43c67f5228033a75934ec13af21234 | 28c49b2499bf4dc2d4633a359dbedd9052ebc7ba:5ba82f28be43c67f5228033a75934ec13af21234 | CLEAN rebase replay, artifacts unchanged |
 | Review A M1 (code-review high) | 1 | origin/main...HEAD | f02629b8b2156cb01537204dcbbd8b5abc7c78b1 | e981d94514cc5e287b5fa6b4f5e0c56d10d97356:f02629b8b2156cb01537204dcbbd8b5abc7c78b1 | 1 important (guide on deferred refusal: fixed, prose only), 4 nits (long label ellipsis, effort chip clears failure, kube doc fixed; "default" name and duplication declined) |
+| Review B M1 (conformance) | 1 | M1 | f6c96f68e94b1c30af7bd0efe4b1ca8d065fe3da | 059e1e4afb057b1a7135a2d9271ad64b74e9dde6:f02629b8b2156cb01537204dcbbd8b5abc7c78b1 | MINOR-ONLY 3 MINOR: EffortChip change recorded in drift-M1.md; red not observed for characterisation tests, accepted; doc line wrapped |
+| Review A M1 (code-review high) | 1 | M1 | f6c96f68e94b1c30af7bd0efe4b1ca8d065fe3da | e981d94514cc5e287b5fa6b4f5e0c56d10d97356:f02629b8b2156cb01537204dcbbd8b5abc7c78b1 | MINOR-ONLY after fixes in 732fd3e81 |
 
 ## Declined review findings
 
