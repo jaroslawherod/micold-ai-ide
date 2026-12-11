@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/2341_make-jira-and-github-issues-integration-a
 - **Started**: 2026-12-10
 - **Phase**: implement
-- **Next step**: M1 verify, see Handover
+- **Next step**: M1 PR CI and merge (orchestrator)
 
 ## Pull requests
 
@@ -65,6 +65,8 @@ table was updated to match (speckit-analyze I3, review F1).
 | Review A M1 (code-review high) | 1 | origin/main...HEAD | 885ad3c84866eda26663682713fab0d4e267dc7d | b7d69f896301791d387bc2997db767cfbf8e74d4:885ad3c84866eda26663682713fab0d4e267dc7d | CHANGES: 5 MAJOR, 3 MINOR (F1-F4 fixed, F5 host fallback fixed, rest declined; F7, F8 fixed) |
 | Review A M1 (sonnet re-review) | 2 | fix diff | 9a08640d72b8a66fa4ded8675ac1ebdd51ef85ef | a8a00a769ad2589b839627b65a020f4adf84851f:9a08640d72b8a66fa4ded8675ac1ebdd51ef85ef | CHANGES: 1 BLOCKER (stray `holds` param on `ensure_in`, did not compile; fixed); all r1 fixes and declines confirmed |
 | Review B M1 (conformance, sonnet) | 1 | origin/main...HEAD | 9a08640d72b8a66fa4ded8675ac1ebdd51ef85ef | a8a00a769ad2589b839627b65a020f4adf84851f:9a08640d72b8a66fa4ded8675ac1ebdd51ef85ef | CHANGES: 1 MAJOR (plan drift unrecorded; fixed, prose only: drift-M1.md), 2 MINOR (ProjectCard UI change recorded in drift-M1.md; cycle-log green column for r1 rows still "scoped gate"). Verify: TS 324 passed, tsc clean; Rust pending gate |
+| Review A M1 (code-review high, opus; full round: r2 snapshot stale after rebase) | 3 | M1 | 693f8d837d70b317b64967d48dfc0fa711fa460e | 5228efd9dce84ac2290180d8363935ed3f97445c:693f8d837d70b317b64967d48dfc0fa711fa460e | CLEAN: 3 MINOR (token write/delete race, token file kept when its removal fails, mock stores the tracker unchecked), in Follow-ups |
+| Review B M1 (conformance, sonnet) | 1 | M1 | 693f8d837d70b317b64967d48dfc0fa711fa460e | a8a00a769ad2589b839627b65a020f4adf84851f:9a08640d72b8a66fa4ded8675ac1ebdd51ef85ef | MINOR-ONLY: r1 MAJOR fixed prose only (drift-M1.md), MINORs fixed (cycle-log green column filled); bound to the rebased head, no code change of B's own since |
 
 ## Declined review findings
 
@@ -77,26 +79,7 @@ table was updated to match (speckit-analyze I3, review F1).
 
 ## Handover
 
-M1 unit (part 2), context at the cap. **Done**: review A r1 (5 MAJOR: F1-F4 fixed, F5 declined
-with forge fallback applied, F6 declined, F7/F8 fixed), commit 9a08640d7; review A r2 found one
-BLOCKER (stray parameter on `ensure_in`), fixed in the next commit with `drift-M1.md` (review B r1
-MAJOR, prose only). `mise run check` clean after the fix. Review B: done, needs no re-run.
-**Next step**: (1) review A r3 on `model: "sonnet"`, fix diff = `review-snapshot.sh diff
-a8a00a769ad2589b839627b65a020f4adf84851f:9a08640d72b8a66fa4ded8675ac1ebdd51ef85ef` (one line in
-`db/projects.rs`: `ensure_in` lost the `holds` parameter); counted round 3 of 3. (2) Fill the
-cycle-log green column of the three "Review A r1" rows with the test run result (B r1 F3, MINOR).
-(3) Gate: the scoped gate is red only on `micold-core` `process::tests::{terminate_also_ends_a_descendant_in_its_own_process_group,
-a_child_exiting_between_the_look_and_the_reap_still_loses_its_tree}` ("outlived the tree
-kill"). Environmental: `process.rs` is unchanged on the branch, they fail alone too, and PID 1 in
-this container is `micold-daemon` (orphans are not reaped by an init). The daemon and other suites
-did not run after it. Run them with those two skipped
-(`scripts/build-lock.sh cargo nextest run --workspace --no-fail-fast -- --skip <both names>`,
-plus clippy `-D warnings`), then take gate.md's "Let CI validate instead" path (record the tree in
-`autopilot-gate-ok`, say `Local gate: scoped only, full gate left to CI` and why in the PR body).
-(4) Record verdicts with `record-verdict.sh`, then PR per pr.md (`feat(2341): save a project's
-issue tracker and Jira token over the client API (#2341)`, label `docs-not-needed`).
-Disk: build with `CARGO_INCREMENTAL=0`; the shared target's `debug/incremental` was deleted when
-the disk hit 0 bytes (73 GB free after).
+None.
 
 ## Open escalation
 
@@ -104,4 +87,7 @@ None.
 
 ## Follow-ups not done
 
-None.
+- M1 review A r3 MINOR F1: `set_project_jira_token` checks `registered()` then writes the token with no lock shared with `delete_project`; a delete in between leaves a token file with no row (crates/micold-daemon/src/orchestrator/projects.rs). Take one lock, or re-check after the write. Candidate for M2.
+- M1 review A r3 MINOR F2: `delete_project` only logs a failed token-file removal after deleting the row; clear the file first, or sweep orphan token files when the store opens.
+- M1 review A r3 MINOR F3: the protocol mock's `updateProject` stores the tracker as sent; the orchestrator forces `origin: "user"`, `notice: null` and checks the Jira fields (packages/protocol/src/mock/index.ts).
+- M1 local gate in this container: environmental failures outside the diff (a real gh token in the environment for `gh_shim`, setgid directories for the 0700 checks, `check-criteria-observables` case "a row outside the section", Jest timeouts at load average 30, PID 1 not an init for 2 `process::tests`); full gate left to CI.
