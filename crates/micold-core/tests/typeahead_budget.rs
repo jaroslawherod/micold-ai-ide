@@ -210,7 +210,9 @@ const SOURCE: &str = include_str!("typeahead_budget.rs");
 
 /// The attribute every frame-budget measurement carries, and the command that runs them.
 const RELEASE_ONLY: &str = "#[cfg_attr(debug_assertions, ignore";
-const RELEASE_COMMAND: &str = "cargo test --release -p micold-core --test typeahead_budget";
+/// #2382: CI runs it under nextest, so the step's command line starts with this and names the binary.
+const RELEASE_COMMAND: &str = "cargo nextest run --release -p micold-core";
+const RELEASE_BINARY: &str = "--test typeahead_budget";
 
 /// The names of the `#[test]` functions in this file whose body checks against a frame budget —
 /// [`BUDGET_MS`] or [`ISSUE_BUDGET_MS`] — each with the attribute lines written above it.
@@ -280,11 +282,12 @@ fn ci_runs_the_frame_budget_in_a_release_build() {
     let workflow =
         std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
     assert!(
-        workflow
-            .lines()
-            .any(|l| l.trim_start().trim_start_matches("run: ") == RELEASE_COMMAND),
-        "`.github/workflows/ci.yml` must run `{RELEASE_COMMAND}`, or SC-002 is measured in no \
-         build at all (BUG-003)"
+        workflow.lines().any(|l| {
+            let l = l.trim_start().trim_start_matches("run: ");
+            l.starts_with(RELEASE_COMMAND) && l.contains(RELEASE_BINARY)
+        }),
+        "`.github/workflows/ci.yml` must run `{RELEASE_COMMAND} … {RELEASE_BINARY}`, or SC-002 is \
+         measured in no build at all (BUG-003)"
     );
 }
 
