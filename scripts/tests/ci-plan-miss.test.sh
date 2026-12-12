@@ -104,6 +104,11 @@ jobs "build + test (ubuntu-latest, shard 3/4)=failure" "remote daemon over a rea
 run "$plan_none"
 filed "a shard and the sshd job, both skipped by the plan" create "build + test (ubuntu-latest, shard 3/4)"
 
+reset
+jobs "shell suites=failure"
+run "$plan_none"
+filed "#2463: shell suites the plan skips are a miss" create "shell suites"
+
 # Every job of ci.yml is known to the mapping: a renamed job would otherwise go unchecked.
 unknown=""
 while IFS= read -r name; do

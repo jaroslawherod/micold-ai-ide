@@ -89,6 +89,27 @@ plan "script with a suite" '.shell == ["alpha.test.sh"]' scripts/alpha.sh
 plan "script another script calls" '.shell == ["alpha.test.sh","beta.test.sh","lib.test.sh"]' scripts/lib.sh
 plan "suite file" '.shell == ["beta.test.sh"]' scripts/tests/beta.test.sh
 plan "script without a suite" '.shell == ["alpha.test.sh","beta.test.sh","lib.test.sh"]' scripts/gamma.sh
+# #2463: a path only the shell suites read selects no crate, unless a crate names it.
+plan "script alone builds no crate" '.rust.crates == [] and .rust.shards == 0 and (.full | not)' scripts/alpha.sh
+for f in site/index.html evals/a.yaml .claude/agents/a.md; do
+  plan "shell-only path: $f" '.rust.crates == [] and (.shell | length) == 3 and (.full | not)' "$f"
+done
+plan "mise.toml still builds the workspace" '.rust.crates == ["core","daemon","e2e","tool"]' mise.toml
+# seeded <name> <expr> <seed-path> <seed-text> <changed-path>: commit a seed file first, then change a path.
+seeded() {
+  local d out
+  d="$(new_repo)"; mkdir -p "$d/$(dirname "$3")"; printf '%s\n' "$4" >"$d/$3"
+  git -C "$d" add -A; git -C "$d" commit -qm seed2
+  mkdir -p "$d/$(dirname "$5")"; echo "$RANDOM" >>"$d/$5"; git -C "$d" add -A; git -C "$d" commit -qm change
+  out="$(cd "$d" && CI_PLAN_METADATA="$work/metadata.json" "$PLAN" HEAD~1 HEAD 2>/dev/null)"
+  check "$1" "$2" "$out"
+}
+seeded "a script a crate reads builds the workspace" '.rust.crates == ["core","daemon","e2e","tool"]' \
+  crates/core/tests/t.rs 'include_str!("../../../scripts/alpha.sh")' scripts/alpha.sh
+seeded "a crate change runs the suites naming it" '.shell == ["beta.test.sh"] and .rust.crates == ["tool"]' \
+  scripts/tests/beta.test.sh 'cargo build -p tool # crates/tool' crates/tool/src/lib.rs
+seeded "a crate change runs the suites naming a dependent" '.shell == ["beta.test.sh"]' \
+  scripts/tests/beta.test.sh 'reads crates/e2e' crates/core/src/lib.rs
 # A rename selects the crate it left. A mixed known and unknown diff is full.
 d="$(new_repo)"; mkdir -p "$d/crates/tool/src" "$d/crates/core/src"; echo "fn a() {}" >"$d/crates/tool/src/lib.rs"
 git -C "$d" add -A; git -C "$d" commit -qm tool
