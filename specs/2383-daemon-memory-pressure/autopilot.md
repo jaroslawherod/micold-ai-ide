@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: fix/2383_daemon-host-6-gib-cgroup-is-oom-killed-when
 - **Started**: 2026-12-11
 - **Phase**: milestone M5a
-- **Next step**: M5a handover: continue at Handover step 1 (commit, verify, reviews, PR).
+- **Next step**: M5a push and PR (blocked on the gate-ok marker, see Open escalation).
 
 ## Pull requests
 
@@ -31,7 +31,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M2 | T009–T015 | full | Memory-derived `CARGO_BUILD_JOBS`, measured peaks, sizing table, ops example units | #2386 | merged |
 | M3 | T016–T021 | full | Daemon memory sampler, log deltas, memory wire message | #2396 | merged |
 | M4 | T022–T026 | full | Client memory warning banner above 85% | #2399 | in review |
-| M5a | T027–T034b | full | Auto-resume after daemon restart, OOM flag (daemon side) | - | in progress (handover) |
+| M5a | T027–T034b | full | Auto-resume after daemon restart, OOM flag (daemon side) | - | reviewed, not pushed |
 | M5b | T035–T036b | full | Sidebar "lost to OOM" marker and waiting badge | - | pending |
 | M6 | T038–T041 | full | Build sub-cgroup, per-child oom_score_adj, three-unit acceptance run | - | pending |
 
@@ -76,8 +76,12 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review B M4 | 2 | M4 | 3173abb0556814cc4a816a90c20f6f7b92009594 | c29eea100016adc318e868977710316a04f11a32:3173abb0556814cc4a816a90c20f6f7b92009594 | CLEAN |
 | Review A M4 | 2 | 2399 | 3173abb0556814cc4a816a90c20f6f7b92009594 | c29eea100016adc318e868977710316a04f11a32:3173abb0556814cc4a816a90c20f6f7b92009594 | CLEAN |
 | Review B M4 | 2 | 2399 | 3173abb0556814cc4a816a90c20f6f7b92009594 | c29eea100016adc318e868977710316a04f11a32:3173abb0556814cc4a816a90c20f6f7b92009594 | CLEAN |
+| Review A M5a | 2 | M5a | 660b24d35f8b5f885b369b12a291f70de2bb677f | 8ce07a1b7b19fdd2c702d38e0b72927044ea588c:660b24d35f8b5f885b369b12a291f70de2bb677f | CLEAN (R1 CHANGES: 1 MAJOR fsync fixed, F2 fixed, F3/F4 MINOR declined) |
+| Review B M5a | 1 | M5a | 660b24d35f8b5f885b369b12a291f70de2bb677f | 8ce07a1b7b19fdd2c702d38e0b72927044ea588c:660b24d35f8b5f885b369b12a291f70de2bb677f | CHANGES fixed (drift-M5a.md, T034b unticked; records only, F3 limit stated in PR) |
 
 ## Declined review findings
+
+- M5a A-F3 (counter reset while Restarting) and A-F4 (sort by uuid; spec T028 says by session id): MINOR, declined. B-F3 (planner ignores overridden reserve/per-unit): known limit, state in the PR. T034b left unticked (SC-003 not measured).
 
 - M4 review A F1 (MINOR): compare raw `current_mib`/`limit_mib` instead of `percent_used`: declined; T024 and the contract define the rule on `percent_used`, the daemon floors it. Review A F2 / B F2 (N polls): offline skip fixed; one poll per daemon row kept (few daemons).
 
@@ -86,17 +90,11 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-M5a implementation done and committed locally on branch `fix/2383_daemon-host-6-gib-cgroup-is-oom-killed-when` (not pushed, no PR yet). Previous PR #2399 merge SHA f685b6b7c0b0090ad9779ad3fff862b80a67b3dc. Tasks T027-T034b ticked.
-
-Done: catalog setters and run-record persistence (`mark_session_running` sets `was_running` durably; user stop and clean exit clear flags via `Session::end_run`; `give_up_resume`, `queue_resume`, `flag_lost_to_oom`, `begin_resume_attempt` + `DaemonState` wrappers); `crates/micold-daemon/src/resume.rs` (`startup`, `pass`, `run_waiting`, `ResumeConfig`, `launch_resume`; 10 s stability reset); wired in `server.rs::resume_after_restart` before the sampler; config keys `daemon.auto_resume_on_restart`, `daemon.resume_max_attempts` (core `Daemon`, `DaemonSettings`); `ops::start_session` clears the budget on a user start; `tests/auto_resume.rs` (8 tests, pass, registered in Cargo.toml); docs/daemon.md paragraph; comments at state.rs/server.rs. `cargo clippy -p micold-core -p micold-daemon --all-targets -D warnings` clean; core lib tests pass.
-
-Deviations to state in the PR: (1) T027: `version_recovery.rs` and `idle_stop.rs` in-process tests assert the unwind and the presentation, not the sweep, and still pass unchanged, so no `auto_resume_on_restart = false` edit was made; the default twin is `switched_off_the_sweep_resumes_nothing_and_the_default_is_on`. (2) T029 uses a recording launcher and a new `DaemonState` over reloaded files as the "restart" (no real daemon or AI CLI, no real SIGKILL); written after the code, so no red evidence. (3) T034b: the 60 s SC-003 run was not measured on the 6 GiB host; docs/daemon.md says it is exercised by the tests. (4) `idle_stop.rs` process-spawning tests (3) fail here only because `MICOLD_DAEMON_CONFIG` is set in this session; they are environmental. (5) The M1 memory gate is not in `start_session_gated`; the sweep throttles through `plan_resume` only. (6) Not yet checked: the `lifecycle`-derived `WaitingForMemory` is not on the wire (M5b).
-
-Next: (1) `git add -A; git commit` (not committed yet: fmt, clippy done; ledger set). (2) verify.md (TDD verify, bugfix not needed), review A (`high`, opus) and B per review.md and review-rounds.md. (3) scoped gate only (`mise run check`, clippy on core+daemon done, never `mise run gate`). (4) push, PR per pr.md; if the push hook needs a gate-ok marker, return ESCALATE. Review rounds counted: none for M5a. Open findings: none.
+None.
 
 ## Open escalation
 
-None. Resolved by the user: T026 deferred to CI or a later visual pass (no browser on the host); noted in the PR body. M4 review B round 2 (sonnet) CLEAN.
+M5a push blocked by the gate hook: HEAD's code has no green `mise run gate`, and the run forbids it (OOM). Parent decides whether to record the tree marker (`git rev-parse 'HEAD^{tree}' >> $(git rev-parse --git-path autopilot-gate-ok)`) so CI validates. Scoped gate was green (fmt, clippy core+daemon, auto_resume 8/8, idle_stop 6/6, core lib except 2 process::tests that fail in this sandbox and are untouched by the diff). Previously: None.  Resolved by the user: T026 deferred to CI or a later visual pass (no browser on the host); noted in the PR body. M4 review B round 2 (sonnet) CLEAN.
 
 ## Follow-ups not done
 
