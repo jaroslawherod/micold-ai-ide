@@ -358,10 +358,11 @@ tests are built once and run in parallel legs (#2382):
   compiles nothing, and writes `lcov-<shard>.info` with `cargo llvm-cov report
   --nextest-archive-file`. `--no-tests=warn` keeps an empty partition green. The leg creates
   `target/llvm-cov-target` first: nextest extracts the archive there and fails when it is missing.
-  The extracted binaries land in `target/llvm-cov-target/target/debug`, while tests that spawn a
-  binary through `env!("CARGO_BIN_EXE_<name>")` carry the build's path,
-  `target/llvm-cov-target/debug`, so the leg links that path to the extracted one. Without the link
-  those tests fail with `NotFound`.
+  The archive's files land under `target/llvm-cov-target/target`, while tests that spawn a binary
+  through `env!("CARGO_BIN_EXE_<name>")` carry the build's path, `target/llvm-cov-target/debug`.
+  The leg links `target/llvm-cov-target/target` to `.` so the files land at the build's real paths.
+  Without the link those tests fail with `NotFound`; a `debug -> target/debug` link instead fails
+  `spawn_fd_hygiene`, which compares `/proc/<pid>/exe` (the resolved path) with the compiled one.
   This needs cargo-llvm-cov v0.9.3 or later: older versions find no test binaries in an archive
   built with Cargo 1.100's `build-dir` layout.
 - **`test-extra`** (`core alone, doctests and release budgets`) runs what is not the coverage run,

@@ -607,10 +607,11 @@ jobs:
           # target/llvm-cov-target (cargo-llvm-cov's `--extract-to`) and fails when that directory
           # does not exist, as on a fresh runner, so create it first. The archive's target dir lands
           # in target/llvm-cov-target/target, but the `env!("CARGO_BIN_EXE_…")` paths compiled into
-          # the tests name target/llvm-cov-target/debug: link that to the extracted binaries.
+          # the tests name target/llvm-cov-target/debug. Linking `target` to `.` extracts the files to
+          # those real paths; a link the other way breaks tests that compare /proc/<pid>/exe with them.
           if [ "$SHARDS" -gt 1 ]; then
             mkdir -p target/llvm-cov-target
-            ln -sfn target/debug target/llvm-cov-target/debug
+            ln -sfn . target/llvm-cov-target/target
             run=(cargo llvm-cov nextest --archive-file nextest-archive.tar.zst --partition "count:$SHARD/$SHARDS" --no-tests=warn)
             report=(--nextest-archive-file nextest-archive.tar.zst)
           else
