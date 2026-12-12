@@ -321,8 +321,8 @@ M7 events → M7, M8.
 | M25 budgets, audit | M11, M21 | |
 
 Order: M1a, M1b, M2, M3, M23, M4, M5, M6, M7, then M9, M10, M22, M11, M8; state and placement
-(M12 to M19) only after the roles and events exist; M20 and M21 last in their line. Do not start
-the git server, lease or scheduler before M7 and M22. In the single-daemon first shortcut, M12 to
+(M12a to M19) only after the roles and events exist; M20 and M21 last in their line. Do not start
+the git server, lease or scheduler before M7 and M22. In the single-daemon first shortcut, M12a to
 M16 give a coordinator durable state before M17 to M19 give distribution.
 
 ## Wake design (spec details for M7)
@@ -343,6 +343,7 @@ MCP, so the wake is a short typed nudge and the body is read with `read_inbox`.
 | Core unit and table tests (`micold-core`) | role and depth rules, policy rows and warn mode, start gate arithmetic, placement selection, envelope and refusal table, template validation, lease and epoch rules |
 | In-process daemon tests (`crates/micold-daemon/tests`, wired in `every_test_file_is_wired.rs`) | binding, refusals, `neighbourhood`, restart ladder, events, `read_inbox` replay, fencing |
 | In-process orchestrator tests | store tables, queue, approvals, state repo push rules, credentials |
+| Local-mode orchestrator tests (default SQLite, no `[database]` table, no Kubernetes, local git backend) | the Test line of each of M5 to M14, M16, M18 (single-daemon start), M20 and M22 is also run on this store |
 | Link tests with fake daemons | registry facts, two-daemon fencing, move |
 | Kind e2e (`crates/micold-e2e`, `deploy/kind`) | merged PR event, lost daemon, git server, web inbox |
 | Manual | skill shrink run on the kind stack; web visual pass for M21 |
@@ -357,15 +358,15 @@ Every milestone writes its failing test first (constitution I).
 - Phase 1 (M1 to M4): roles, binding, gate; skills unchanged except the depth sentences. Phase 2
   (M5 to M11, M22): epic, messages, events, restarts, cleanup, merge; the `orchestrator-bot` and
   `autopilot-supervisor` skills lose the matching sections; a bot started from the old skill keeps
-  working with the file ledger until M14. Phase 3 (M12 to M19): state repo, templates, placement;
+  working with the file ledger until M14. Phase 3 (M12a to M19): state repo, templates, placement;
   existing single-project bots are re-created from a template by the user, who selects the bot's
   one project (today's skill reaches only its own project, so the selection is that project; M12a
   gives the same effect from day one); no automatic import;
   `.orchestrator/<bot>.md` stays readable as history). Phase 4 (M20, M21): preambles, rename,
   delete `autopilot-supervisor`, web inbox.
-- Local mode (constitution IV): M1 to M4 and M23 work in a daemon alone. M5 to M12b and M22 run
+- Local mode (constitution IV): M1 to M4 and M23 work in a daemon alone. M5 to M14, M16, M18 (single-daemon start), M20, M21 and M22 run
   against the orchestrator's default SQLite store (`docs/user-guide/orchestrator-storage.md`), so
-  they need no remote service; each adds a local-mode test on that store. Kubernetes is required
+  they need no remote service; each Test line also runs on that store (Test strategy, local-mode row). Kubernetes is required
   only for placement across pods (M17 to M19) and the move (M15). M13 gives the git server a local
   backend (a bare repo on disk behind the same trait) so M14 works on one machine; only a server in
   the cluster is optional, so no Principle IV exception remains for it.
@@ -391,7 +392,7 @@ Every milestone writes its failing test first (constitution I).
 | I. Test-first | Each milestone names its failing tests (above); fencing and restart tests use two fake daemons, not stubs of the rule. |
 | II. Multi-session | Binding (M2), generation and attempt fencing (M22) and the single-writer lease (M15) are the multi-session guarantees; concurrent creates answer as serial ones. |
 | III. Worktrees | The runtime, not a session, creates and deletes worktrees; the coordinator's area is a worktree of its own state repo; the `default` exception disappears for coordinators (an amendment to III, named in M2 and M14). |
-| IV. Local-first | M1 to M4 need no orchestrator; M5 to M14 and M22 run on the local SQLite orchestrator and a local git backend; only cross-pod placement and move need Kubernetes: a justified violation, see below. |
+| IV. Local-first | M1 to M4 need no orchestrator; M5 to M14, M16, M18 (single-daemon), M20, M21 and M22 run on the local SQLite orchestrator and a local git backend; only cross-pod placement and move need Kubernetes: a justified violation, see below. |
 | V. Rust core, typed | Roles, generations, attempts and envelope kinds are enums and newtypes in core; wire changes bump the protocol version. |
 | VI. Linux, browsers | Daemons are Linux pods; M21 reaches the user through the web client only. |
 | VII. Docs | Each milestone updates `agent-tools.md`, `daemon-configuration.md`, orchestrator docs and the skills in its own PR. |
