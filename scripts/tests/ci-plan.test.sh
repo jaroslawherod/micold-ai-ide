@@ -34,7 +34,9 @@ new_repo() {
   mkdir -p "$d/scripts/tests"
   : >"$d/scripts/tests/alpha.test.sh"
   : >"$d/scripts/tests/beta.test.sh"
-  : >"$d/scripts/alpha.sh"
+  echo './lib.sh' >"$d/scripts/alpha.sh"
+  : >"$d/scripts/lib.sh"
+  : >"$d/scripts/tests/lib.test.sh"
   git -C "$d" add -A
   git -C "$d" commit -qm seed
   echo "$d"
@@ -79,8 +81,17 @@ plan "client e2e spec only" '.client.jest == [] and .client.e2e == ["apps/client
 plan "client config" '.client.jest == ["*"] and .client.e2e == ["*"] and .rust.crates == []' apps/client/package.json
 # Shell suites by path.
 plan "script with a suite" '.shell == ["alpha.test.sh"]' scripts/alpha.sh
+plan "script another script calls" '.shell == ["alpha.test.sh","beta.test.sh","lib.test.sh"]' scripts/lib.sh
 plan "suite file" '.shell == ["beta.test.sh"]' scripts/tests/beta.test.sh
-plan "script without a suite" '.shell == ["alpha.test.sh","beta.test.sh"]' scripts/gamma.sh
+plan "script without a suite" '.shell == ["alpha.test.sh","beta.test.sh","lib.test.sh"]' scripts/gamma.sh
+# A rename selects the crate it left. A mixed known and unknown diff is full.
+d="$(new_repo)"; mkdir -p "$d/crates/tool/src" "$d/crates/core/src"; echo "fn a() {}" >"$d/crates/tool/src/lib.rs"
+git -C "$d" add -A; git -C "$d" commit -qm tool
+git -C "$d" mv crates/tool/src/lib.rs crates/core/src/lib.rs; git -C "$d" commit -qm mv
+out="$(cd "$d" && CI_PLAN_METADATA="$work/metadata.json" "$PLAN" HEAD~1 HEAD 2>/dev/null)"
+check "rename selects both crates" '.rust.crates == ["core","daemon","e2e","tool"]' "$out"
+plan "known plus unknown path" '.full and (.reason | startswith("unknown path"))' crates/tool/src/lib.rs mystery/x
+plan "path with a space" '.rust.crates == ["tool"]' "crates/tool/src/a b.rs"
 # Documentation only.
 plan "docs only" '.docs_only and (.full | not) and .rust.crates == [] and .shell == [] and (.sandbox | not)' docs/a.md
 # Gates by attribute.
