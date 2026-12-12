@@ -97,9 +97,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 | B | 2 | M5b | db73def0dd260147d01f4e1f835f06ac4403e3ab | 0912b468d01269d303b1569a00d02a625f1a47f7:db73def0dd260147d01f4e1f835f06ac4403e3ab | MINOR-ONLY (tests-only review of the red-CI fix: flake poll and is_dir guard fixed; 2 MINOR declined: thin lifecycle_name table test, no idempotent-dismiss ws test) |
 | B | 3 | 2443 | db73def0dd260147d01f4e1f835f06ac4403e3ab | 0912b468d01269d303b1569a00d02a625f1a47f7:db73def0dd260147d01f4e1f835f06ac4403e3ab | MINOR-ONLY (tests-only review of the red-CI fix: flake poll and is_dir guard fixed; 2 MINOR declined: thin lifecycle_name table test, no idempotent-dismiss ws test) |
 | A | 3 | M5b | b7a42526c5ed4deaa8e5feb0e69e0728067620c2 | a0a57a571ad63af625c17872a373f23bcc234677:b7a42526c5ed4deaa8e5feb0e69e0728067620c2 | CLEAN (tests-only: waiting_for_memory mutant test, mutants 3/4) |
-| A | 3 | 2443 | b7a42526c5ed4deaa8e5feb0e69e0728067620c2 | a0a57a571ad63af625c17872a373f23bcc234677:b7a42526c5ed4deaa8e5feb0e69e0728067620c2 | CLEAN (tests-only: waiting_for_memory mutant test, mutants 3/4) |
+| A | 4 | 2443 | b7a42526c5ed4deaa8e5feb0e69e0728067620c2 | a0a57a571ad63af625c17872a373f23bcc234677:b7a42526c5ed4deaa8e5feb0e69e0728067620c2 | CLEAN (tests-only: waiting_for_memory mutant test, mutants 3/4) |
 | B | 3 | M5b | b7a42526c5ed4deaa8e5feb0e69e0728067620c2 | a0a57a571ad63af625c17872a373f23bcc234677:b7a42526c5ed4deaa8e5feb0e69e0728067620c2 | CLEAN (tests-only: waiting_for_memory mutant test, mutants 3/4) |
-| B | 3 | 2443 | b7a42526c5ed4deaa8e5feb0e69e0728067620c2 | a0a57a571ad63af625c17872a373f23bcc234677:b7a42526c5ed4deaa8e5feb0e69e0728067620c2 | CLEAN (tests-only: waiting_for_memory mutant test, mutants 3/4) |
+| B | 4 | 2443 | b7a42526c5ed4deaa8e5feb0e69e0728067620c2 | a0a57a571ad63af625c17872a373f23bcc234677:b7a42526c5ed4deaa8e5feb0e69e0728067620c2 | CLEAN (tests-only: waiting_for_memory mutant test, mutants 3/4) |
 
 ## Declined review findings
 
