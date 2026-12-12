@@ -20,8 +20,8 @@ Keep your context small: never read a child's transcript; learn its state from `
 Every task the user hands over (an issue, a bug, a chore or a skill change) runs as a worktree plus a
 child session, never in the bot's own session. A task without an issue gets one filed first
 (`gh issue create`). Record it as a `queued N` row, then start it as in "Queue" with
-`/speckit-autopilot #<n> supervised` and the orchestrator block. The bot itself only merges PRs the
-user approved, keeps the ledger and runs the queue.
+`/speckit-autopilot #<n> supervised` and the orchestrator block. The bot never merges a PR the user
+has not approved, keeps the ledger and runs the queue.
 
 ## Inputs and limits
 
