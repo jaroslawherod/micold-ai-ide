@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/2377_web-client-structured-session-view-render-markdown
 - **Started**: 2026-12-11
 - **Phase**: implement
-- **Next step**: M1: resolve Open escalation (gate), then push and open the PR per pr.md
+- **Next step**: M1 PR CI and merge (orchestrator); then M2
 
 ## Pull requests
 
@@ -42,6 +42,7 @@ M1 holds US1 and US2 (25 tasks, over the split size): the renderer swap cannot r
 | D8 | tasks | Analyze fixes to plan/spec? | Spec FR-008 defines a complete block (followed by another block); SC-006/SC-007 reordered; contract gains `refsKey`; plan structure lists reuse/openLink/noColourLiterals tests. | agent-resolved | tasks.md; speckit-analyze I4, I5, I6, U1 |
 | D9 | implement | `tdd.run` pre-hook without `tdd/test-list.md`? | Follow tasks.md's test-first order and record each red in `tdd/cycle-log.md` (precedent: 2344, 2351). | agent-resolved | specs/2351-composer-session-commands/autopilot.md M1 |
 | D7 | plan | Highlight size cap? | 20,000 UTF-16 code units per block (`HIGHLIGHT_MAX_CHARS`); closed fence and known language also required. | agent-resolved | research.md#R3 |
+| D10 | implement | The local full gate fails on this host in Rust crates M1 does not touch; may M1 be pushed with the scoped gate only, leaving the full gate to CI? | Option 1: scoped gate + CI. User allowed recording the gate tree (git rev-parse 'HEAD^{tree}' >> autopilot-gate-ok) via /update-config. | user | answered 2026-12-12 |
 
 ## Review rounds
 
@@ -70,14 +71,7 @@ None.
 
 ## Open escalation
 
-- **Category**: 5 Non-convergence, blocked by work outside my flow
-- **Question**: The local full gate fails on this host in Rust crates M1 does not touch; may M1 be pushed with the scoped gate only, leaving the full gate to CI?
-- **Options**:
-  1. Scoped gate + CI (Recommended): approve recording the tree in `autopilot-gate-ok` (gate.md *Let CI validate instead*) and push; CI runs the full gate, e2e and screenshots.
-  2. Fix the host first: the user repairs the environment so `mise run gate` passes here, then the unit reruns it and pushes.
-- **Recommended**: Scoped gate + CI: the diff touches no crate (`git diff --stat origin/main...HEAD -- crates Cargo.toml Cargo.lock` is empty), and the 45 failures are host-level (process groups, file modes, daemon spawn, signing) in micold-core and micold-daemon.
-- **Evidence**: `mise run gate` at 10087a1c7: fmt and clippy green, `cargo test --workspace` 8289 run, 8244 passed, 45 failed (6 micold-core, rest micold-daemon, e.g. `spawn_fd_hygiene`, `idle_stop`, `process::tests::terminate_also_ends_a_descendant_in_its_own_process_group`). Scoped gate green; client jest 442/442, typecheck and lint green (review B). Recording the tree for CI was denied by the auto-mode permission classifier, so it needs the user's approval.
-- **Banner**: sent 2026-12-11
+None.
 
 ## Follow-ups not done
 
