@@ -3066,3 +3066,18 @@ mod parent_target_tests {
         assert_eq!(parent_target(sessions, None), None);
     }
 }
+
+#[cfg(test)]
+mod lifecycle_name_tests {
+    use super::*;
+
+    /// #2383: the waiting lifecycle has its own name in the MCP session rows.
+    #[test]
+    fn a_session_waiting_for_memory_is_named_so() {
+        assert_eq!(
+            lifecycle_name(&WireLifecycle::WaitingForMemory),
+            "waiting_for_memory"
+        );
+        assert_eq!(lifecycle_name(&WireLifecycle::Running), "running");
+    }
+}

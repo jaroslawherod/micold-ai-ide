@@ -478,3 +478,19 @@ fn the_catalog_snapshot_carries_the_marker_and_the_waiting_state() {
     assert_eq!(row(2).lifecycle, WireLifecycle::WaitingForMemory);
     assert_ne!(row(1).lifecycle, WireLifecycle::WaitingForMemory);
 }
+
+/// A dismissal whose write fails still clears the marker in memory and reports it (the warning is
+/// the only trace): the projects file is made unwritable by replacing it with a directory.
+#[test]
+fn a_dismissal_that_cannot_be_saved_still_clears_the_marker() {
+    let (store, project) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    seed(store.path(), project.path(), &[id(1)]);
+    let mut catalog = load(store.path());
+    assert_eq!(catalog.flag_lost_to_oom(&[id(1)]), 1);
+    let file = store.path().join("projects.json");
+    std::fs::remove_file(&file).unwrap();
+    std::fs::create_dir(&file).unwrap();
+    assert!(catalog.persists() && file.is_dir());
+    assert!(catalog.dismiss_lost_to_oom(id(1)));
+    assert!(!catalog.dismiss_lost_to_oom(id(1)));
+}
