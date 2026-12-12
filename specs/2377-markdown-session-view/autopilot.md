@@ -61,6 +61,7 @@ M1 holds US1 and US2 (25 tasks, over the split size): the renderer swap cannot r
 | Design PR | 2 | 2380 | 3945bcc439af0de6af5a7b4ec90a76c896aeb768 | eb0bd2b857c264ca07f0b6aeb5132d914853f7af:30e3dd036277068b31969b11262aa71129b2c7e5 | CLEAN (2 MINOR fixed, prose only) |
 | Review A M1 | 1 | origin/main...e9029b6cd (code-review high) | - | - | 3 important 4 nit, all fixed |
 | Review B M1 | 1 | conformance (sonnet) | 4d61dfb86a988beb56b3e53226ac9af8aa433d9e | ad9796e437fa21fa6fdf0a09a3804295b4ce6b48:f4b4c5cd4fd45087132d74ea9c6827abb1748a17 | CLEAN (1 MINOR fixed, prose only) |
+| Review B M1 | 2 | 2389 | 32c8a6820e27a939d926ae39c43bc1cf4274a2c0 | 9a955c631710232a3bc6b89e4c6c5726a0d5ac8f:32c8a6820e27a939d926ae39c43bc1cf4274a2c0 | CLEAN (1 MINOR: large-message timing unchecked, follow-up) |
 
 ## Declined review findings
 
