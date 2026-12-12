@@ -8,12 +8,12 @@
 - **Worktree branch**: docs/2286_implementation-plan-for-coordinator-and-worker-roles
 - **Started**: 2026-12-12
 - **Phase**: plan written, review round 1 fixed
-- **Next step**: record verdict, open docs PR (title ends (#2286), body ends `Refs #2286`), push, return DONE. Round 2 (sonnet): F1 fixed (local-mode test row), F2 and F3 fixed, prose only.
+- **Next step**: see Handover.
 
 ## Handover
 
-Paused by the bot (user request). Nothing but this ledger is written. Previous PR: none.
-
+Done: plan.md written (Decisions, M0..M25, dependency table, gap traceability for all 13 Orca gaps, open questions Q1-Q5, project selection M12a/M12b with `project_not_assigned`); review rounds 1 and 2 fixed and recorded. Last commit e36f366cd (gap coverage), snapshot 0530f537048ec91e5e631de0ab08b4127f475334:e36f366cd7fc32dcc326f70e04b0fce79f55744f, not yet reviewed.
+Next: (1) dispatch round 3, autopilot-reviewer, model sonnet, on the fix diff `scripts/autopilot/review-snapshot.sh diff 6dc4656dd2984e8fa6bd4625cea9ed6dd45bdca5:b759d34caf1265ea886c1256156e367b0ef9e5ce` plus the new traceability and open-questions sections; check all 13 gaps of origin/main:docs/design/orca-agent-communication.md (PR #2410 merged) are traced; (2) fix, record verdict with record-verdict.sh (args: ledger review round scope snapshot head verdict); (3) `git fetch origin`, rebase if needed, push --force-with-lease, open PR (title `docs(2286): implementation plan for coordinator and worker roles (#2286)`, body ends `Refs #2286`, no gate needed: docs only), record PR number, return DONE. PR #2407 (analysis) still open; M22 to M25 are added by this plan and should be adopted by it.
 ## Findings (state at pause)
 
 - Epic dir has only plan.md (86 lines: Goal, Model, gap table, M0..M7, open questions 1-5). Spec text lives in the #2286 issue body. M0 skill merged (#2287), M7 added (#2365), M1 depth design merged (#2328, sibling dir specs/2286-orchestrator-bots-m1-depth, tasks done, ledger "Next: M1"); no `max_depth`/`depth_limit` in main code yet, so M1 code is NOT built.
