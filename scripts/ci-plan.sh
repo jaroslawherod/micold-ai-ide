@@ -1,0 +1,266 @@
+#!/usr/bin/env bash
+# The CI build plan (#2382): what a change needs built and tested, as one JSON document.
+#
+#   ci-plan.sh [<base-ref> [<head-ref>]]      (defaults: origin/main HEAD)
+#
+# Prints, on stdout:
+#   {rust:{crates,shards,run_lint,run_mutants}, client:{jest,e2e,run_real_stack}, shell, kube, sshd,
+#    sandbox, docs_only, reason, full}
+# and the reason for every decision on stderr. No workflow reads it yet (a later milestone wires it).
+#
+# Environment (all optional):
+#   EVENT / GITHUB_EVENT_NAME   anything but `pull_request` (push to main, schedule, release) is `full`.
+#                               Unset means a local run, planned as a pull request.
+#   FORCE_FULL_CI               1|true|TRUE|yes forces `full` (the `ci:full` label), as in classify-change.sh.
+#   CI_PLAN_METADATA            a `cargo metadata --no-deps` JSON file to use instead of running cargo
+#                               (the test suite's fixture).
+#
+# Safety, one rule: every doubt selects everything. Any error, an unreadable or empty diff, a path this
+# script cannot place, or `cargo metadata` failing prints the full plan (`full: true`) and exits 0. The
+# script never prints a plan that skips work because something went wrong.
+#
+# Placement reuses the declarations in .gitattributes (scripts/classify-change.sh): `micold-docs`,
+# `micold-rust`, `micold-client`, `micold-kube`, `micold-daemon-runtime`. This script adds only what an
+# attribute cannot say: which crate a path belongs to (from `cargo metadata`), which crates depend on it,
+# and which shell suite and client test a path maps to.
+#
+# Selection:
+#   crates       changed workspace crates plus their reverse dependencies (path dependencies, dev included).
+#                Whole workspace: any micold-rust path outside a crate (Cargo.lock, Cargo.toml, toolchain,
+#                clippy.toml, .cargo/**, scripts/**, deploy/**, ...) or a build.rs in a crate.
+#   shards       0 with no crates, else 1 (sharding lands with a later milestone).
+#   run_lint     crates is not empty.   run_mutants: a .rs file changed.
+#   client.jest  changed files under apps/client/{src,app,tests}, for `jest --findRelatedTests`; "*" for
+#                config, packages/** or the pnpm files. client.e2e: changed spec files only when nothing
+#                else of the client changed, else "*". run_real_stack: any client change, or a path that
+#                can change the daemon it drives.
+#   shell        the suites in scripts/tests: the suite of a changed script or test; all of them for
+#                shared helpers, site/**, .gitattributes, mise.toml, workflows, and any script with no suite.
+#   kube / sandbox / sshd   the existing micold-kube / micold-daemon-runtime attributes.
+#   full         forced, a non-PR event, a .github/workflows or .github/actions change, or any doubt.
+set -uo pipefail
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+base="${1:-origin/main}"
+head="${2:-HEAD}"
+event="${EVENT:-${GITHUB_EVENT_NAME:-pull_request}}"
+
+crates_json='["*"]'
+suites_json='[]'
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+
+# full_plan <reason>: everything on. The fallback of every failure path.
+full_plan() {
+  jq -n --argjson crates "$crates_json" --argjson shell "$suites_json" --arg reason "$1" '{
+    rust: {crates: $crates, shards: 1, run_lint: true, run_mutants: true},
+    client: {jest: ["*"], e2e: ["*"], run_real_stack: true},
+    shell: $shell, kube: true, sshd: true, sandbox: true, docs_only: false, reason: $reason, full: true}'
+  echo "plan: full ($1)" >&2
+  exit 0
+}
+fail() { full_plan "plan error: $1"; }
+
+command -v jq >/dev/null 2>&1 || {
+  # No jq: print the full plan by hand.
+  printf '{"rust":{"crates":["*"],"shards":1,"run_lint":true,"run_mutants":true},"client":{"jest":["*"],"e2e":["*"],"run_real_stack":true},"shell":[],"kube":true,"sshd":true,"sandbox":true,"docs_only":false,"reason":"plan error: jq missing","full":true}\n'
+  exit 0
+}
+
+root="$(git rev-parse --show-toplevel 2>/dev/null)" || fail "not inside a git repository"
+cd "$root" || fail "cannot enter the repository root"
+
+# Every suite of the checkout, so the full plan lists them.
+if [ -d scripts/tests ]; then
+  suites_json="$(cd scripts/tests && ls -1 -- *.test.sh 2>/dev/null | jq -R . | jq -s .)" || suites_json='[]'
+  [ -n "$suites_json" ] || suites_json='[]'
+fi
+
+# Workspace crates and their path dependencies, from cargo metadata (no compile).
+if [ -n "${CI_PLAN_METADATA:-}" ]; then
+  cp -- "$CI_PLAN_METADATA" "$work/metadata.json" 2>/dev/null || fail "cannot read $CI_PLAN_METADATA"
+else
+  cargo metadata --no-deps --format-version 1 >"$work/metadata.json" 2>"$work/metadata.err" \
+    || fail "cargo metadata failed"
+fi
+jq -r '.workspace_root as $r | .packages[] |
+  [.name, ((.manifest_path | sub("/Cargo.toml$"; "") | ltrimstr($r + "/"))),
+   ([.dependencies[] | select(.path != null) | .name] | join(","))] | @tsv' \
+  "$work/metadata.json" >"$work/crates.tsv" 2>/dev/null || fail "cargo metadata output unreadable"
+[ -s "$work/crates.tsv" ] || fail "cargo metadata lists no crates"
+crates_json="$(cut -f1 "$work/crates.tsv" | jq -R . | jq -s .)" || fail "cannot list crates"
+
+case "${FORCE_FULL_CI:-}" in 1 | true | TRUE | yes) full_plan "forced by ci:full" ;; esac
+[ "$event" = "pull_request" ] || full_plan "$event runs everything"
+
+zero='0000000000000000000000000000000000000000'
+{ [ -n "$base" ] && [ "$base" != "$zero" ] && git rev-parse --verify --quiet "$base^{commit}" >/dev/null; } \
+  || full_plan "base ref unavailable"
+git rev-parse --verify --quiet "$head^{commit}" >/dev/null || full_plan "head ref unavailable"
+git merge-base "$base" "$head" >/dev/null 2>&1 || full_plan "no merge base"
+
+git -c core.quotePath=false diff --name-only -z "$base...$head" >"$work/changed" 2>/dev/null \
+  || full_plan "could not read the diff"
+[ -s "$work/changed" ] || full_plan "empty diff"
+mapfile -d '' paths <"$work/changed"
+[ "${#paths[@]}" -gt 0 ] || full_plan "empty diff"
+
+# The attribute answers, one check-attr call: attrs["path|attribute"]=value.
+git check-attr --stdin -z micold-docs micold-rust micold-client micold-kube micold-daemon-runtime \
+  <"$work/changed" >"$work/attrs" 2>/dev/null || full_plan "could not read the path attributes"
+declare -A attrs=()
+while IFS= read -r -d '' p && IFS= read -r -d '' a && IFS= read -r -d '' v; do
+  attrs["$p|$a"]="$v"
+done <"$work/attrs"
+is() { [ "${attrs["$1|$2"]:-}" = "set" ]; }
+
+# Booleans the existing classifier already owns.
+cls="$("$here/classify-change.sh" "$base" "$head" 2>/dev/null)" || full_plan "classify-change.sh failed"
+cval() { printf '%s\n' "$cls" | sed -n "s/^$1=//p" | head -n1; }
+for k in docs_only daemon_runtime kube_paths; do
+  case "$(cval "$k")" in true | false) ;; *) full_plan "classify-change.sh gave no $k" ;; esac
+done
+
+if [ "$(cval docs_only)" = "true" ]; then
+  jq -n --arg reason "documentation only" '{
+    rust: {crates: [], shards: 0, run_lint: false, run_mutants: false},
+    client: {jest: [], e2e: [], run_real_stack: false},
+    shell: [], kube: false, sshd: false, sandbox: false, docs_only: true, reason: $reason, full: false}'
+  echo "plan: documentation only" >&2
+  exit 0
+fi
+
+# Crate ownership: the longest package directory that prefixes the path.
+mapfile -t crate_rows <"$work/crates.tsv"
+owner() { # <path> -> crate name, or nothing
+  local best="" bestlen=-1 row name dir
+  for row in "${crate_rows[@]}"; do
+    IFS=$'\t' read -r name dir _ <<<"$row"
+    [ -n "$dir" ] || continue
+    case "$1" in "$dir"/*) [ "${#dir}" -gt "$bestlen" ] && { best="$name"; bestlen="${#dir}"; } ;; esac
+  done
+  printf '%s' "$best"
+}
+
+whole_rust=false
+rust_src=false
+client_any=false
+client_all=false
+jest_files=()
+e2e_specs=()
+e2e_other=false
+shell_all=false
+suite_list=()
+changed_crates=()
+notes=()
+unknown=()
+
+add_suite() { suite_list+=("$1"); }
+
+for p in "${paths[@]}"; do
+  case "$p" in *.rs) rust_src=true ;; esac
+  placed=false
+
+  # CI configuration: the plan cannot judge what a workflow change affects.
+  case "$p" in .github/workflows/* | .github/actions/*) full_plan "CI configuration changed: $p" ;; esac
+
+  if is "$p" micold-docs; then placed=true; fi
+
+  c="$(owner "$p")"
+  if [ -n "$c" ]; then
+    placed=true
+    case "$(basename -- "$p")" in
+      build.rs) whole_rust=true; notes+=("build script $p selects the whole workspace") ;;
+      *) changed_crates+=("$c") ;;
+    esac
+  elif is "$p" micold-rust; then
+    placed=true
+    case "$p" in
+      scripts/tests/*.test.sh) add_suite "$(basename -- "$p")" ;;
+      scripts/*.sh)
+        s="$(basename -- "$p" .sh).test.sh"
+        if [ -f "scripts/tests/$s" ]; then add_suite "$s"; else shell_all=true; fi ;;
+      *) shell_all=true ;;
+    esac
+    # A client path that the Rust side also owns (packages/protocol, package.json) is handled below.
+    case "$p" in
+      apps/client/*) ;;
+      *) whole_rust=true ;;
+    esac
+  fi
+
+  if is "$p" micold-client; then
+    placed=true
+    client_any=true
+    case "$p" in
+      apps/client/src/* | apps/client/app/* | apps/client/tests/*) jest_files+=("$p")
+        case "$p" in *.test.ts | *.test.tsx) ;; *) e2e_other=true ;; esac ;;
+      apps/client/e2e/*.spec.ts) e2e_specs+=("$p") ;;
+      *) client_all=true ;;
+    esac
+  fi
+  for a in micold-kube micold-daemon-runtime; do is "$p" "$a" && placed=true; done
+
+  case "$p" in
+    site/*) placed=true; shell_all=true ;;
+    .gitattributes | mise.toml) placed=true; shell_all=true; whole_rust=true ;;
+    .github/ISSUE_TEMPLATE/* | .github/dependabot.yml | .gitignore | .specify/* | evals/*) placed=true ;;
+  esac
+
+  $placed || unknown+=("$p")
+done
+
+if [ "${#unknown[@]}" -gt 0 ]; then
+  { echo "paths the plan cannot place:"; printf '  %s\n' "${unknown[@]}"; } >&2
+  full_plan "unknown path: ${unknown[0]}"
+fi
+
+# Crates: the changed ones plus everything that depends on them, or the whole workspace.
+if $whole_rust; then
+  sel_json="$crates_json"
+  notes+=("whole workspace selected")
+else
+  changed_json="$(printf '%s\n' "${changed_crates[@]:-}" | sed '/^$/d' | jq -R . | jq -s 'unique')" \
+    || fail "cannot list changed crates"
+  sel_json="$(jq -R 'split("\t") | {name: .[0], deps: ((.[2] // "") | split(",") | map(select(. != "")))}' \
+      <"$work/crates.tsv" | jq -s --argjson changed "$changed_json" '
+      . as $pk
+      | def step: . as $s | ($s + [$pk[] | select(any(.deps[]; IN($s[]))) | .name]) | unique;
+      $changed | until(. == step; step)')" || fail "cannot compute reverse dependencies"
+fi
+n_crates="$(jq 'length' <<<"$sel_json")"
+
+# Client selection.
+if $client_all; then
+  jest_json='["*"]'
+  e2e_json='["*"]'
+else
+  jest_json="$(printf '%s\n' "${jest_files[@]:-}" | sed '/^$/d' | jq -R . | jq -s 'unique')"
+  if $e2e_other; then
+    e2e_json='["*"]'
+  else
+    e2e_json="$(printf '%s\n' "${e2e_specs[@]:-}" | sed '/^$/d' | jq -R . | jq -s 'unique')"
+  fi
+fi
+real_stack=false
+{ $client_any || [ "$(cval daemon_runtime)" = "true" ]; } && real_stack=true
+
+# Shell suites.
+if $shell_all; then
+  shell_json="$suites_json"
+else
+  shell_json="$(printf '%s\n' "${suite_list[@]:-}" | sed '/^$/d' | jq -R . | jq -s 'unique')"
+fi
+
+reason="$(printf '%s; ' "${notes[@]:-}")"
+reason="${reason%; }"
+[ -n "$reason" ] || reason="selected by changed paths"
+
+jq -n --argjson crates "$sel_json" --argjson n "$n_crates" --argjson jest "$jest_json" \
+  --argjson e2e "$e2e_json" --argjson shell "$shell_json" --arg reason "$reason" \
+  --argjson rust_src "$rust_src" --argjson real_stack "$real_stack" \
+  --argjson kube "$(cval kube_paths)" --argjson runtime "$(cval daemon_runtime)" '{
+    rust: {crates: $crates, shards: (if $n == 0 then 0 else 1 end), run_lint: ($n > 0), run_mutants: $rust_src},
+    client: {jest: $jest, e2e: $e2e, run_real_stack: $real_stack},
+    shell: $shell, kube: $kube, sshd: $runtime, sandbox: $runtime, docs_only: false, reason: $reason, full: false}'
+echo "plan: $reason" >&2

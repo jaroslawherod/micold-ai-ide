@@ -201,6 +201,41 @@ from `scripts/classify-change.sh` (the `packaging` block is the pattern), pin it
 `scripts/tests/classify-change.test.sh`, expose it as a `classify` output, and put it in the
 job's `if:`.
 
+## The build plan (`ci-plan.sh`)
+
+`scripts/ci-plan.sh [<base> [<head>]]` (`mise run ci-plan`, defaults `origin/main` and `HEAD`) prints
+what a change needs as one JSON document, and the reason on stderr (#2382). No workflow reads it yet;
+a later milestone wires it into `ci.yml` and the job matrix.
+
+```json
+{"rust": {"crates": [], "shards": 0, "run_lint": false, "run_mutants": false},
+ "client": {"jest": [], "e2e": [], "run_real_stack": false},
+ "shell": [], "kube": false, "sshd": false, "sandbox": false,
+ "docs_only": false, "reason": "...", "full": false}
+```
+
+- **crates**: the workspace crates (from `cargo metadata --no-deps`) that own a changed path, plus
+  every crate that depends on them by path. A micold-rust path outside any crate (`Cargo.lock`,
+  `Cargo.toml`, `rust-toolchain.toml`, `clippy.toml`, `.cargo/**`, `scripts/**`, `deploy/**`, ...) or a
+  `build.rs` selects the whole workspace. `shards` is 0 without crates, else 1 until sharding lands.
+  `run_mutants` needs a changed `.rs` file.
+- **client**: `jest` lists changed files under `apps/client/{src,app,tests}` (for
+  `jest --findRelatedTests`); `e2e` lists changed specs when nothing else of the client changed;
+  `"*"` means all (client config, `packages/**`, the pnpm files, or source changes for `e2e`).
+  `run_real_stack` is true for any client change or a daemon-runtime path.
+- **shell**: the suite of a changed script (`scripts/x.sh` runs `scripts/tests/x.test.sh`) or test file;
+  every suite for shared helpers, `site/**`, `.gitattributes`, `mise.toml` or a script with no suite.
+- **kube**, **sshd**, **sandbox**: the `micold-kube` and `micold-daemon-runtime` attributes.
+- **docs_only**: every path is documentation; everything else is then off.
+
+It places paths with the `.gitattributes` declarations and `scripts/classify-change.sh`, so a new
+crate or suite needs no edit here. Every doubt selects everything (`full: true`, crates `["*"]` when
+`cargo metadata` itself failed): an error, an empty or unreadable diff, a path no rule places, a
+`.github/workflows` or `.github/actions` change, `FORCE_FULL_CI` (the `ci:full` label), and any event
+but `pull_request` (push to main, schedule, release). The script never prints a smaller plan after an
+error. `scripts/tests/ci-plan.test.sh` pins it with fixtures (leaf and shared crate, lockfile,
+client-only, workflow change, unreadable diff, unknown path), stubbing `cargo metadata`.
+
 ## Red on main is reported
 
 **Notification.** When `ci complete` fails on a push to `main` or on the nightly run, its last step
