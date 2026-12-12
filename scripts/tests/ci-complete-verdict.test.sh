@@ -19,7 +19,7 @@ run() {
   local name="$1" want="$2"; shift 2
   local out got
   out="$(env CLASSIFY=success LINT=success CLIENT=skipped CLIENTE2E=skipped CLIENTE2ESTACK=skipped \
-    TEST=success LINUXDAEMONS=success SANDBOX=skipped SSHREMOTE=skipped KUBECHART=skipped \
+    TEST=success TESTBUILD=skipped TESTEXTRA=success FAILFAST=skipped SHARDS=1 LINUXDAEMONS=success SANDBOX=skipped SSHREMOTE=skipped KUBECHART=skipped \
     KUBEE2E=skipped LOCALSTACKKIND=skipped DOCS=success ASSERTIONS=success DIFFCOVERAGE=success \
     MUTANTS=success EVENT=pull_request RUST=true DOCS_ONLY=false FULL_CI=false PR_PROVEN=false \
     PLAN="$plan_rust" GITHUB_STEP_SUMMARY=/dev/null "$@" "$V" 2>&1)"
@@ -60,6 +60,20 @@ run "schedule, test skipped" 1 EVENT=schedule TEST=skipped
 run "docs only, Rust jobs skipped" 0 DOCS_ONLY=true RUST=false EVENT=push LINT=skipped TEST=skipped LINUXDAEMONS=skipped
 run "proven push, lint skipped" 0 EVENT=push PR_PROVEN=true LINT=skipped
 run "proven push, test skipped" 1 EVENT=push PR_PROVEN=true TEST=skipped
+
+# Sharding (#2382 M4b): the archive job runs exactly when the plan shards the tests.
+run "sharded, archive built" 0 SHARDS=4 TESTBUILD=success
+run "sharded, archive skipped while rust=true" 1 SHARDS=4 TESTBUILD=skipped
+run "sharded, archive failed" 1 SHARDS=4 TESTBUILD=failure TEST=skipped
+run "unsharded, archive skipped" 0 SHARDS=1 TESTBUILD=skipped
+run "no shard count, archive skipped" 0 SHARDS= TESTBUILD=skipped
+run "rust=true, core/doctests/budgets skipped" 1 TESTEXTRA=skipped
+run "core/doctests/budgets failed" 1 TESTEXTRA=failure
+run "rust=false, core/doctests/budgets skipped" 0 "${rust_off[@]}" TESTEXTRA=skipped
+# Fail fast (#2382 M4b): the cancel job is information only; the red cheap check blocks.
+run "fail-fast cancelled the run, lint red" 1 FAILFAST=success LINT=failure TEST=cancelled
+run "fail-fast cancelled itself" 0 FAILFAST=cancelled
+run "fail-fast could not cancel" 0 FAILFAST=failure
 
 # Guardrails stay advisory unless their switch is true.
 run "advisory mutants red" 0 MUTANTS=failure

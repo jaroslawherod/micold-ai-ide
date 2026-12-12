@@ -41,6 +41,11 @@ env:
   # of the same caches had pushed the repository past GitHub's 10 GB limit, which evicted main's.
   # `mutants` runs on pull requests only, so it keeps the default and saves its own.
   CARGO_TARGET_DIR: target
+  # The wall-clock budget tests: instrumentation slows them past their bounds (PR #1933's first run:
+  # ten_busy_sessions_are_all_saved_within_the_bound lost a session's save), so `test` leaves them out
+  # of the coverage run and `test-extra` runs them uninstrumented. Add a budget test here when it only
+  # fails under coverage.
+  NEXTEST_TIMED: 'package(micold-daemon) & (binary(=history_timing) | (binary(=history_stop_request) & test(=ten_busy_sessions_are_all_saved_within_the_bound)))'
 
 jobs:
   # Which paths did this change touch? (Feature 023.) Every skip below keys off this verdict, and
@@ -76,6 +81,10 @@ jobs:
       plan: ${{ steps.verdict.outputs.plan }}
       plan_rust: ${{ steps.verdict.outputs.plan_rust }}
       plan_client: ${{ steps.verdict.outputs.plan_client }}
+      # #2382 M4b: how many partitions the `test` job runs in (1: one job that builds and tests; more:
+      # `test-build` archives the tests once and `test` runs a partition of the archive per shard).
+      shards: ${{ steps.verdict.outputs.shards }}
+      shard_matrix: ${{ steps.verdict.outputs.shard_matrix }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -113,6 +122,7 @@ jobs:
           echo "plan=$plan" >> "$GITHUB_OUTPUT"
           if scripts/ci-plan-select.sh rust-needed; then echo "plan_rust=true"; else echo "plan_rust=false"; fi >> "$GITHUB_OUTPUT"
           if scripts/ci-plan-select.sh client-needed; then echo "plan_client=true"; else echo "plan_client=false"; fi >> "$GITHUB_OUTPUT"
+          { echo "shards=$(scripts/ci-plan-select.sh shards)"; echo "shard_matrix=$(scripts/ci-plan-select.sh shard-matrix)"; } >> "$GITHUB_OUTPUT"
       # #959: a push to main repeats the PR run unless the merged PR's head tree is the pushed tree.
       # Only a push can be proven; the nightly schedule and pull requests are always false, so the
       # nightly keeps running everything. Any doubt in the script is false. `test_os` is the matrix
@@ -432,6 +442,31 @@ jobs:
 
   # Feature 806 (FR-009): the two static Linux daemons every package carries, built once here on
   # Linux and handed to the jobs that need them as an artifact.
+  # #2382 M4b: fail fast. The cheap checks (`fmt + clippy`, and the web client's lint, typecheck and
+  # Jest) no longer gate the slow jobs through `needs:`: everything starts at once, and a red cheap
+  # check cancels the rest of the run instead. `ci complete` still runs (`if: always()`) and blocks on
+  # the red check by name. Pull requests only: main pushes and the nightly keep running, so a red
+  # there shows every failure. A fork's token cannot cancel; the run then simply goes on.
+  fail-fast:
+    name: cancel the run on a red cheap check
+    needs: [classify, lint, client]
+    if: ${{ failure() && github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Cancel the slow jobs of this run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          LINT: ${{ needs.lint.result }}
+          CLIENT: ${{ needs.client.result }}
+          CLASSIFY: ${{ needs.classify.result }}
+        run: |
+          echo "A cheap check failed (classify \`$CLASSIFY\`, fmt + clippy \`$LINT\`, web client \`$CLIENT\`): the slow jobs of this run were cancelled." | tee -a "$GITHUB_STEP_SUMMARY"
+          gh run cancel "$RUN_ID" --repo "$REPO" || echo "::warning::could not cancel run $RUN_ID; the slow jobs run on"
+
   linux-daemons:
     name: static Linux daemons (musl)
     needs: classify
@@ -454,27 +489,68 @@ jobs:
           path: target/remote-daemon/micold-daemon-linux-*
           retention-days: 7
 
-  # Linux is the only supported platform (#1897), so the matrix has one leg (`test_os` in `classify`).
-  test:
-    name: build + test (${{ matrix.os }})
-    # Fail fast (#957): wait on `lint` (fmt + clippy, ~95 s) so a red lint ends the run in about 2 min
-    # instead of ~25. A `needs` job is skipped, not failed, when lint fails; `ci-complete` reads
-    # lint's own `failure` and goes red. #959: lint is also skipped on a push its pull request
-    # proved, and a plain `if:` would then skip this job too, so the condition spells out what
-    # success() implied: every need succeeded, except that lint may be skipped (never failed).
-    needs: [classify, lint, linux-daemons]
+  # #2382 M4b: the Rust tests start at once, in parallel with the cheap checks (`fail-fast` cancels
+  # them when one goes red); they no longer wait on `lint`, or on the musl daemons, whose artifact
+  # they never read. Three jobs:
+  # - `test-build`, only when the plan shards the tests (`shards` > 1, a large affected set): builds
+  #   the instrumented tests once into a nextest archive.
+  # - `test`, one leg per shard: with one shard it builds and runs the selected suites itself; with
+  #   more, each leg runs its partition of the archive and compiles nothing. Every leg writes an lcov
+  #   file for `diff-coverage`.
+  # - `test-extra`: what is not the coverage run (the core alone, the build of the selected crates,
+  #   the timed tests, the doctests and the release budgets), in parallel with the two above.
+  test-build:
+    name: build the test archive
+    needs: classify
     if: >-
       ${{ !cancelled()
       && needs.classify.result == 'success'
-      && needs.lint.result != 'failure'
-      && needs.linux-daemons.result == 'success'
       && needs.classify.outputs.docs_only != 'true'
+      && fromJSON(needs.classify.outputs.shards || '1') > 1
+      && (github.event_name != 'pull_request' || needs.classify.outputs.rust == 'true' || needs.classify.outputs.plan_rust == 'true') }}
+    runs-on: ubuntu-latest
+    env:
+      # #1948: read at build time (micold-daemon's build.rs), so the archive's PostgreSQL cases run.
+      MICOLD_TEST_POSTGRES_URL: postgres://micold:micold-ci@localhost:5432/micold
+      PLAN: ${{ needs.classify.outputs.plan }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
+        with:
+          components: llvm-tools-preview
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: ./.github/actions/install-test-tools
+        with:
+          system: "false"
+      - name: Build and archive the instrumented tests
+        run: cargo llvm-cov nextest-archive $(scripts/ci-plan-select.sh cargo-args) --archive-file nextest-archive.tar.zst
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nextest-archive
+          path: nextest-archive.tar.zst
+          retention-days: 1
+          compression-level: 0 # zstd already
+
+  # Linux is the only supported platform (#1897), so the `os` axis has one leg (`test_os` in `classify`).
+  test:
+    name: build + test (${{ matrix.os }}, shard ${{ matrix.shard }}/${{ needs.classify.outputs.shards || '1' }})
+    # #959: lint is skipped on a push its pull request proved; this job no longer needs it (#2382 M4b),
+    # and `test-build` is skipped unless the plan shards, so the condition is spelled out.
+    needs: [classify, test-build]
+    if: >-
+      ${{ !cancelled()
+      && needs.classify.result == 'success'
+      && needs.classify.outputs.docs_only != 'true'
+      && (fromJSON(needs.classify.outputs.shards || '1') < 2 || needs.test-build.result == 'success')
       && (github.event_name != 'pull_request' || needs.classify.outputs.rust == 'true' || needs.classify.outputs.plan_rust == 'true') }}
     strategy:
       fail-fast: false
       matrix:
         # #959: the Ubuntu leg is dropped on a push its pull request proved (its full test ran there).
         os: ${{ fromJSON(needs.classify.outputs.test_os || '["ubuntu-latest"]') }}
+        shard: ${{ fromJSON(needs.classify.outputs.shard_matrix || '[1]') }}
     runs-on: ${{ matrix.os }}
     # #1948: the orchestrator's shared store suite runs on PostgreSQL too. The cases are ignored
     # when MICOLD_TEST_POSTGRES_URL is unset at build time (micold-daemon's build.rs); set here,
@@ -488,6 +564,8 @@ jobs:
       MICOLD_REQUIRE_POSTGRES: "1"
       # #2382: the build plan; the steps below test the crates it selects.
       PLAN: ${{ needs.classify.outputs.plan }}
+      SHARD: ${{ matrix.shard }}
+      SHARDS: ${{ needs.classify.outputs.shards || '1' }}
     services:
       postgres:
         image: postgres:17
@@ -507,121 +585,103 @@ jobs:
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
         with:
           components: llvm-tools-preview # cargo-llvm-cov, below
+      # A shard compiles nothing: its tests come from the archive.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: env.SHARDS == '1'
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: ./.github/actions/install-test-tools
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: env.SHARDS != '1'
+        with:
+          name: nextest-archive
+      - name: Test (selected crates, with coverage)
+        shell: bash
+        run: |
+          # --no-fail-fast: unlike `cargo test`, nextest stops the whole run after the first failing
+          # test by default, which would hide every later failure.
+          # #1931: nextest runs instrumented (`cargo llvm-cov nextest`) and writes lcov for the
+          # `diff-coverage` job. NEXTEST_TIMED (workflow env) stays out; `test-extra` runs it.
+          # #2382 M4b: with shards, this leg runs partition SHARD of SHARDS of `test-build`'s archive;
+          # `--no-tests=warn` because a partition can be empty. nextest extracts the archive into
+          # target/llvm-cov-target (cargo-llvm-cov's `--extract-to`) and fails when that directory
+          # does not exist, as on a fresh runner, so create it first. The archive's target dir lands
+          # in target/llvm-cov-target/target, but the `env!("CARGO_BIN_EXE_…")` paths compiled into
+          # the tests name target/llvm-cov-target/debug. Linking `target` to `.` extracts the files to
+          # those real paths; a link the other way breaks tests that compare /proc/<pid>/exe with them.
+          # nextest refuses to extract onto an existing `target`, so `--extract-overwrite`.
+          if [ "$SHARDS" -gt 1 ]; then
+            mkdir -p target/llvm-cov-target
+            ln -sfn . target/llvm-cov-target/target
+            run=(cargo llvm-cov nextest --archive-file nextest-archive.tar.zst --extract-overwrite --partition "count:$SHARD/$SHARDS" --no-tests=warn)
+            report=(--nextest-archive-file nextest-archive.tar.zst)
+          else
+            run=(cargo llvm-cov nextest $(scripts/ci-plan-select.sh cargo-args))
+            report=()
+          fi
+          rc=0
+          # One raw profile of one test binary (module signature 17540017307748215547 on PR #2033, both
+          # runs) is written with a corrupt header, and llvm-profdata then refuses the whole merge
+          # ("no profile can be merged") after every test passed. So run without the report, drop any
+          # profile llvm-profdata cannot read (one test's counters, named below), then report.
+          "${run[@]}" --no-report --no-fail-fast -E "not ($NEXTEST_TIMED)" || rc=$?
+          PROFDATA="$(rustc --print sysroot)/lib/rustlib/x86_64-unknown-linux-gnu/bin/llvm-profdata"
+          while IFS= read -r -d '' f; do
+            "$PROFDATA" merge -sparse "$f" -o /dev/null > /dev/null 2>&1 || { echo "::warning::dropping unreadable profile $f"; rm -f "$f"; }
+          done < <(find target/llvm-cov-target -name '*.profraw' -print0)
+          cargo llvm-cov report "${report[@]}" --lcov --output-path "lcov-$SHARD.info" || rc=$?
+          exit "$rc"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && hashFiles('lcov-*.info') != '' }}
+        with:
+          name: lcov-${{ matrix.shard }}
+          path: lcov-${{ matrix.shard }}.info
+          retention-days: 7
+
+  test-extra:
+    name: core alone, doctests and release budgets
+    needs: classify
+    if: >-
+      ${{ !cancelled()
+      && needs.classify.result == 'success'
+      && needs.classify.outputs.docs_only != 'true'
+      && (github.event_name != 'pull_request' || needs.classify.outputs.rust == 'true' || needs.classify.outputs.plan_rust == 'true') }}
+    runs-on: ubuntu-latest
+    env:
+      PLAN: ${{ needs.classify.outputs.plan }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-        id: rust-cache
-      - name: Install test system dependencies (Linux)
-        if: runner.os == 'Linux'
-        run: |
-          # Drop the vendor apt repositories the runner image preconfigures (Microsoft's
-          # `azure-cli` and `prod`, Google Chrome) before updating. Every package installed below
-          # comes from the Ubuntu archive; none has ever come from those. But `apt-get update`
-          # exits 100 if *any* configured repository fails, so an outage in software this project
-          # does not use fails the job -- as one did on 2026-08-27, when packages.microsoft.com
-          # answered 403 for both of its repositories and the only consequence was a red build
-          # that a re-run cleared.
-          #
-          # Emptying `sources.list.d` except for `ubuntu.sources` leaves the archive itself alone on
-          # both runner generations: jammy keeps it in `/etc/apt/sources.list`, noble in
-          # `sources.list.d/ubuntu.sources`. Deleting by exception rather than by `*.list` matters
-          # because the vendor repositories are defined as `.list` on one image generation and as
-          # deb822 `.sources` on the other. If a future image moved the archive somewhere this does
-          # remove, the install below would fail immediately on a missing package rather than
-          # silently install the wrong thing.
-          sudo find /etc/apt/sources.list.d -mindepth 1 -not -name ubuntu.sources -delete
-          sudo apt-get update
-          sudo apt-get install -y strace
-          # The orchestrator's FR-008 proof (crates/micold-daemon/tests/orchestrator/netns.rs) runs
-          # under `unshare -rn` and `strace`, and fails in CI rather than skipping. ubuntu-24.04
-          # restricts unprivileged user namespaces through AppArmor; lift that (absent on 22.04).
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
-      # Issue #1649: the "Test (full workspace)" step below runs with nextest, matching
-      # `mise run gate`/`mise run test` (docs/development/shared-build.md, mise.toml's
-      # `github:nextest-rs/nextest` tool comment). Downloaded straight from the project's pinned
-      # GitHub release and checksummed, rather than through a third-party action, so this trusts
-      # only GitHub's own release host for a binary CI would otherwise need ~4 minutes to build
-      # from source with `cargo install cargo-nextest --locked`.
-      - name: Install cargo-nextest
-        if: runner.os == 'Linux'
-        run: |
-          set -euo pipefail
-          ver=cargo-nextest-0.9.150
-          asset="$ver-x86_64-unknown-linux-gnu.tar.gz"
-          curl -sSLO "https://github.com/nextest-rs/nextest/releases/download/$ver/$asset"
-          echo "b0959bc64232974224cf9fb22c915845398c0e8668fa7831eb5b43fb1eef781f  $asset" | sha256sum -c -
-          tar xzf "$asset" cargo-nextest
-          # /usr/local/bin is root-owned on the runner image, like the kind/kubectl and lychee
-          # installs elsewhere in this workflow.
-          sudo install -m 0755 cargo-nextest /usr/local/bin/
-      # #1931: the full-workspace step runs through `cargo llvm-cov nextest`, so the suite runs once
-      # and also writes the lcov file the `diff-coverage` job reads. Pinned and checksummed like
-      # nextest above.
-      - name: Install cargo-llvm-cov
-        if: runner.os == 'Linux'
-        run: |
-          set -euo pipefail
-          ver=v0.9.1
-          asset="cargo-llvm-cov-x86_64-unknown-linux-gnu.tar.gz"
-          curl -sSLO "https://github.com/taiki-e/cargo-llvm-cov/releases/download/$ver/$asset"
-          echo "b3f68e625481fed9b16444174f3fa5ebcdbde4a1878803a35eabe2dcefcdc41a  $asset" | sha256sum -c -
-          tar xzf "$asset" cargo-llvm-cov
-          sudo install -m 0755 cargo-llvm-cov /usr/local/bin/
+      - uses: ./.github/actions/install-test-tools
+        with:
+          llvm-cov: "false"
       # Principle I: the render-free core compiles and passes with no PTY (FR-040). #2382: under
-      # nextest, like the workspace step below; `--all-targets` has no doctests either way.
+      # nextest; `--all-targets` has no doctests either way.
       - name: Test (render-free core, no GUI)
         run: |
           if scripts/ci-plan-select.sh has-crate micold-core; then cargo nextest run -p micold-core --all-targets --no-fail-fast; else echo "micold-core is not in the plan"; fi
       # Ensure the selected crates (the workspace unless the plan narrows it) compile.
       - name: Build (selected crates)
         run: cargo build $(scripts/ci-plan-select.sh cargo-args)
-      # Run the core + daemon test suites. Issue #1649:
-      # nextest does not run doctests at all, so `cargo test --doc` still runs them on its own --
-      # dropping it would silently stop testing every `/// ```rust` example.
-      - name: Test (full workspace)
-        if: runner.os == 'Linux'
+      # The wall-clock budget tests, uninstrumented (NEXTEST_TIMED), and the doctests. Issue #1649:
+      # nextest does not run doctests at all, so `cargo test --doc` still runs them; dropping it
+      # would silently stop testing every `/// ```rust` example. Both run even if one fails.
+      - name: Test (timed history tests, doctests)
         shell: bash
         run: |
-          # Both run even if one fails, so a single failing test does not hide a doctest failure
-          # (or vice versa) behind set -e / shell && (issue #1649 review finding). --no-fail-fast:
-          # unlike `cargo test`, nextest stops the whole run after the first failing test by
-          # default, which would hide every later failure.
-          # #1931: nextest runs instrumented (`cargo llvm-cov nextest`) and writes lcov.info for the
-          # `diff-coverage` job. The doctests and the release frame-budget step below stay outside
-          # the instrumented run. So do the wall-clock budget tests in TIMED: instrumentation slows
-          # them past their bounds (PR #1933's first run: ten_busy_sessions_are_all_saved_within_the_bound
-          # lost a session's save). They run right after, uninstrumented; add a budget test here when
-          # it only fails under coverage.
-          TIMED='package(micold-daemon) & (binary(=history_timing) | (binary(=history_stop_request) & test(=ten_busy_sessions_are_all_saved_within_the_bound)))'
-          nextest_rc=0
-          # One raw profile of one test binary (module signature 17540017307748215547 on PR #2033, both
-          # runs) is written with a corrupt header, and llvm-profdata then refuses the whole merge
-          # ("no profile can be merged") after every test passed. So run without the report, drop any
-          # profile llvm-profdata cannot read (one test's counters, named below), then report.
-          SEL="$(scripts/ci-plan-select.sh cargo-args)"
-          cargo llvm-cov nextest --no-report $SEL --no-fail-fast -E "not ($TIMED)" || nextest_rc=$?
-          PROFDATA="$(rustc --print sysroot)/lib/rustlib/x86_64-unknown-linux-gnu/bin/llvm-profdata"
-          while IFS= read -r -d '' f; do
-            "$PROFDATA" merge -sparse "$f" -o /dev/null > /dev/null 2>&1 || { echo "::warning::dropping unreadable profile $f"; rm -f "$f"; }
-          done < <(find target/llvm-cov-target -name '*.profraw' -print0)
-          cargo llvm-cov report --lcov --output-path lcov.info || nextest_rc=$?
           timed_rc=0
           if scripts/ci-plan-select.sh has-crate micold-daemon; then
-            cargo nextest run -p micold-daemon --test history_timing --test history_stop_request --no-fail-fast -E "$TIMED" || timed_rc=$?
+            cargo nextest run -p micold-daemon --test history_timing --test history_stop_request --no-fail-fast -E "$NEXTEST_TIMED" || timed_rc=$?
           fi
-          doc_rc=0; cargo test --doc $SEL || doc_rc=$?
-          for rc in "$nextest_rc" "$timed_rc" "$doc_rc"; do [ "$rc" -eq 0 ] || exit "$rc"; done
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ !cancelled() && runner.os == 'Linux' && hashFiles('lcov.info') != '' }}
-        with:
-          name: lcov
-          path: lcov.info
-          retention-days: 7
+          doc_rc=0; cargo test --doc $(scripts/ci-plan-select.sh cargo-args) || doc_rc=$?
+          for rc in "$timed_rc" "$doc_rc"; do [ "$rc" -eq 0 ] || exit "$rc"; done
       # Feature 021's frame budget (SC-002) is a release-build number, so its measurements are
-      # ignored in the debug suite above and run here instead (BUG-003). #2382: one nextest run
+      # ignored in the debug suite and run here instead (BUG-003). #2382: one nextest run
       # over the three targets, one test at a time so the wall-clock budgets do not share the CPU.
       - name: Test (type-ahead frame budget, release)
-        if: runner.os == 'Linux'
         run: |
           scripts/ci-plan-select.sh has-crate micold-core || { echo "micold-core is not in the plan"; exit 0; }
           cargo nextest run --release -p micold-core --lib --test typeahead_budget --test main \
@@ -645,13 +705,17 @@ jobs:
         env:
           BASE: ${{ github.base_ref }}
         run: git fetch --no-tags origin "$BASE:refs/remotes/origin/$BASE"
+      # #2382 M4b: one lcov file per `test` leg (shard); the reader adds their hit counts up.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: lcov
+          pattern: lcov-*
+          merge-multiple: true
       - name: Check the changed lines
         env:
           BASE: ${{ github.base_ref }}
-        run: scripts/diff-coverage.py --lcov lcov.info --base "origin/$BASE" --summary diff-coverage.md
+        run: |
+          cat lcov-*.info > lcov.info
+          scripts/diff-coverage.py --lcov lcov.info --base "origin/$BASE" --summary diff-coverage.md
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
@@ -719,17 +783,15 @@ jobs:
 
   sandbox-runtime:
     name: sandbox against a real runtime (linux)
-    # Waits on `lint` (#957), see the `test` job.
-    needs: [classify, lint]
+    # #2382 M4b: starts at once; a red cheap check cancels it (`fail-fast`).
+    needs: classify
     # Pull requests run it only when a path declared `micold-daemon-runtime` changed (or the
     # `full-ci` label forces `daemon_runtime=true`); main pushes and the nightly schedule always run
     # it. A skipped job satisfies `ci-complete`. An unset output (classify failed) is not 'true',
     # but then `docs_only` is unset too and `classify` itself is red, which blocks `ci-complete`.
-    # #959: lint may be skipped on a proven push, so the condition names its needs (see `test`).
     if: >-
       ${{ !cancelled()
       && needs.classify.result == 'success'
-      && needs.lint.result != 'failure'
       && needs.classify.outputs.docs_only != 'true'
       && (github.event_name != 'pull_request' || needs.classify.outputs.daemon_runtime == 'true') }}
     runs-on: ubuntu-latest
@@ -822,17 +884,15 @@ jobs:
   # builders are covered by the `test` job.
   ssh-remote:
     name: remote daemon over a real sshd (linux)
-    # Waits on `lint` (#957), see the `test` job.
-    needs: [classify, lint]
+    # #2382 M4b: starts at once; a red cheap check cancels it (`fail-fast`).
+    needs: classify
     # Pull requests run it only when a path declared `micold-daemon-runtime` changed (or the
     # `full-ci` label forces `daemon_runtime=true`); main pushes and the nightly schedule always run
     # it. A skipped job satisfies `ci-complete`. An unset output (classify failed) is not 'true',
     # but then `docs_only` is unset too and `classify` itself is red, which blocks `ci-complete`.
-    # #959: lint may be skipped on a proven push, so the condition names its needs (see `test`).
     if: >-
       ${{ !cancelled()
       && needs.classify.result == 'success'
-      && needs.lint.result != 'failure'
       && needs.classify.outputs.docs_only != 'true'
       && (github.event_name != 'pull_request' || needs.classify.outputs.daemon_runtime == 'true') }}
     runs-on: ubuntu-latest
@@ -1107,7 +1167,7 @@ jobs:
   # repository.
   ci-complete:
     name: ci complete
-    needs: [classify, lint, client, client-e2e, client-e2e-stack, test, linux-daemons, sandbox-runtime, ssh-remote, kube-chart, kube-e2e, local-stack-kind, assertions, docs, diff-coverage, mutants]
+    needs: [classify, lint, fail-fast, client, client-e2e, client-e2e-stack, test-build, test, test-extra, linux-daemons, sandbox-runtime, ssh-remote, kube-chart, kube-e2e, local-stack-kind, assertions, docs, diff-coverage, mutants]
     # Load-bearing. Without it the implicit `success()` applies, so this job would be *skipped*
     # whenever a covered job failed -- and a skipped check reports success. The gate would go green
     # exactly when the run went red. `crates/micold-core/tests/ci_gate_covers_every_job.rs` asserts
@@ -1130,8 +1190,12 @@ jobs:
           CLIENTE2E: ${{ needs.client-e2e.result }}
           CLIENTE2ESTACK: ${{ needs.client-e2e-stack.result }}
           TEST: ${{ needs.test.result }}
-          # A red `linux-daemons` skips `test` (it needs its artifact), and a skip reads as
-          # satisfied, so it is gated by name too.
+          # #2382 M4b: the archive job is a Rust job when the plan shards (SHARDS > 1); `fail-fast`
+          # is information only (the red check it reacted to blocks by name).
+          TESTBUILD: ${{ needs.test-build.result }}
+          TESTEXTRA: ${{ needs.test-extra.result }}
+          FAILFAST: ${{ needs.fail-fast.result }}
+          SHARDS: ${{ needs.classify.outputs.shards }}
           LINUXDAEMONS: ${{ needs.linux-daemons.result }}
           SANDBOX: ${{ needs.sandbox-runtime.result }}
           SSHREMOTE: ${{ needs.ssh-remote.result }}

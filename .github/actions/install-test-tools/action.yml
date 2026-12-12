@@ -1,0 +1,75 @@
+name: Install the Rust test tools
+description: >-
+  What the Rust test jobs of ci.yml need beyond the toolchain (#2382): the system packages of the
+  namespace tests, cargo-nextest and, optionally, cargo-llvm-cov. One place for the pins, so the
+  test, test-build and test-extra jobs install the same versions.
+inputs:
+  system:
+    description: Install strace and lift the user-namespace restriction (the tests that run need them).
+    default: "true"
+  llvm-cov:
+    description: Install cargo-llvm-cov (the coverage run and the archive build).
+    default: "true"
+runs:
+  using: composite
+  steps:
+    - name: Install test system dependencies
+      if: inputs.system == 'true'
+      shell: bash
+      run: |
+        # Drop the vendor apt repositories the runner image preconfigures (Microsoft's
+        # `azure-cli` and `prod`, Google Chrome) before updating. Every package installed below
+        # comes from the Ubuntu archive; none has ever come from those. But `apt-get update`
+        # exits 100 if *any* configured repository fails, so an outage in software this project
+        # does not use fails the job -- as one did on 2026-08-27, when packages.microsoft.com
+        # answered 403 for both of its repositories and the only consequence was a red build
+        # that a re-run cleared.
+        #
+        # Emptying `sources.list.d` except for `ubuntu.sources` leaves the archive itself alone on
+        # both runner generations: jammy keeps it in `/etc/apt/sources.list`, noble in
+        # `sources.list.d/ubuntu.sources`. Deleting by exception rather than by `*.list` matters
+        # because the vendor repositories are defined as `.list` on one image generation and as
+        # deb822 `.sources` on the other. If a future image moved the archive somewhere this does
+        # remove, the install below would fail immediately on a missing package rather than
+        # silently install the wrong thing.
+        sudo find /etc/apt/sources.list.d -mindepth 1 -not -name ubuntu.sources -delete
+        sudo apt-get update
+        sudo apt-get install -y strace
+        # The orchestrator's FR-008 proof (crates/micold-daemon/tests/orchestrator/netns.rs) runs
+        # under `unshare -rn` and `strace`, and fails in CI rather than skipping. ubuntu-24.04
+        # restricts unprivileged user namespaces through AppArmor; lift that (absent on 22.04).
+        sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+    # Issue #1649: the tests run with nextest, matching `mise run gate`/`mise run test`
+    # (docs/development/shared-build.md, mise.toml's `github:nextest-rs/nextest` tool comment).
+    # Downloaded straight from the project's pinned GitHub release and checksummed, rather than
+    # through a third-party action, so this trusts only GitHub's own release host for a binary CI
+    # would otherwise need ~4 minutes to build from source with `cargo install cargo-nextest --locked`.
+    - name: Install cargo-nextest
+      shell: bash
+      run: |
+        set -euo pipefail
+        ver=cargo-nextest-0.9.150
+        asset="$ver-x86_64-unknown-linux-gnu.tar.gz"
+        curl -sSLO "https://github.com/nextest-rs/nextest/releases/download/$ver/$asset"
+        echo "b0959bc64232974224cf9fb22c915845398c0e8668fa7831eb5b43fb1eef781f  $asset" | sha256sum -c -
+        tar xzf "$asset" cargo-nextest
+        # /usr/local/bin is root-owned on the runner image, like the kind/kubectl and lychee
+        # installs in ci.yml.
+        sudo install -m 0755 cargo-nextest /usr/local/bin/
+        rm -f "$asset" cargo-nextest
+    # #1931: the workspace suite runs through `cargo llvm-cov nextest`, so it runs once and also
+    # writes the lcov file the `diff-coverage` job reads. Pinned and checksummed like nextest above.
+    # #2382 M4b: at least v0.9.3, whose `report --nextest-archive-file` finds the test binaries of an
+    # archive built with Cargo 1.100's v2 `build-dir` layout (v0.9.1: "not found object files").
+    - name: Install cargo-llvm-cov
+      if: inputs.llvm-cov == 'true'
+      shell: bash
+      run: |
+        set -euo pipefail
+        ver=v0.9.4
+        asset="cargo-llvm-cov-x86_64-unknown-linux-gnu.tar.gz"
+        curl -sSLO "https://github.com/taiki-e/cargo-llvm-cov/releases/download/$ver/$asset"
+        echo "d01fe75620737e7319bedcee93cd3a44d312ed0c0702cff6d4ea3e1a1f98b482  $asset" | sha256sum -c -
+        tar xzf "$asset" cargo-llvm-cov
+        sudo install -m 0755 cargo-llvm-cov /usr/local/bin/
+        rm -f "$asset" cargo-llvm-cov
