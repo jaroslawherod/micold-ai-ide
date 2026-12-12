@@ -22,7 +22,7 @@ vl_vocab_ok "$verdict" || die "verdict must start with CLEAN, MINOR-ONLY, CHANGE
 [[ "$round" =~ ^[0-9]+$ ]] || die "round must be an integer, got '$round'"
 [ -f "$ledger" ] || die "no ledger at $ledger"
 grep -qxF '## Review rounds' "$ledger" || die "$ledger has no '## Review rounds' section"
-[ -n "$(vl_table "$ledger" "Review rounds" | head -1)" ] || die "$ledger: the Review rounds section has no table"
+[ -n "$(vl_table "$ledger" "Review rounds" | awk 'NR == 1')" ] || die "$ledger: the Review rounds section has no table"
 
 tmp="$(mktemp "$ledger.XXXXXX")" || die "cannot write beside $ledger"
 trap 'rm -f "$tmp"' EXIT
