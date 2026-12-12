@@ -11,21 +11,21 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/2377_web-client-structured-session-view-render-markdown
 - **Started**: 2026-12-11
 - **Phase**: implement
-- **Next step**: M1 PR CI and merge (orchestrator); then M2
+- **Next step**: M2 implement (T026–T034)
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
 | #2380 | Design | merged | 841f11aecc6c61a7cd4aba74f6a6dbe8f9460e47 |
-| #2389 | M1 | open | |
+| #2389 | M1 | merged | 1952854800a60122572331638b91f240fb44f02e |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T025 | full | Safe markdown renderer (US1 + US2) | #2389 | PR open |
-| M2 | T026–T034 | full | Code block copy and highlighting (FR-012, FR-013) | #… | pending |
+| M1 | T001–T025 | full | Safe markdown renderer (US1 + US2) | #2389 | merged |
+| M2 | T026–T034 | full | Code block copy and highlighting (FR-012, FR-013) | #… | in progress |
 | M3 | T035–T043, T046 | full | Steady streaming and transcript reuse (US3 + US4) | #… | pending |
 
 M1 holds US1 and US2 (25 tasks, over the split size): the renderer swap cannot reach `main` without its link and image safety rules, and the safety rules have nothing to protect without the renderer. Phase 8 (T044, T045) changes no code: close unit.
@@ -45,6 +45,7 @@ M1 holds US1 and US2 (25 tasks, over the split size): the renderer swap cannot r
 | D7 | plan | Highlight size cap? | 20,000 UTF-16 code units per block (`HIGHLIGHT_MAX_CHARS`); closed fence and known language also required. | agent-resolved | research.md#R3 |
 | D10 | implement | The local full gate fails on this host in Rust crates M1 does not touch; may M1 be pushed with the scoped gate only, leaving the full gate to CI? | Option 1: scoped gate + CI. User allowed recording the gate tree (git rev-parse 'HEAD^{tree}' >> autopilot-gate-ok) via /update-config. | user | answered 2026-12-12 |
 | D11 | implement | CI red on #2389 (run 48952568209), attempt 1: why? | `web client`: the 300 KB case in `Markdown.test.tsx` ran past jest's 5 s default under coverage (4.5 s alone locally). Fix: `jest.setTimeout(30_000)` for that file (repo convention). `build + test`: `micold-daemon::structured_permission a_pending_request_marks_its_session_waiting_until_the_last_is_decided` (Unknown vs AwaitingInput), outside this flow's code (no crate in the diff): a flaky race, left to the rerun. | agent-resolved | CI log; local jest --coverage 22/22 |
+| D12 | implement | `import { createLowlight } from "lowlight"` bundled every highlight.js grammar (+327 KB gzip, budget 75 KB): how to keep the 14? | `apps/client/metro.config.js` resolves `lowlight` to `lowlight/lib/index.js` (the module that defines `createLowlight` alone); grammars stay imported one by one. M2 +25.3 KB, feature 44.9 KB. | agent-resolved | tdd/cycle-log.md *Bundle growth (T034)* |
 
 ## Review rounds
 

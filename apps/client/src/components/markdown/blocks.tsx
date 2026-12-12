@@ -5,9 +5,10 @@ import React from "react";
 import type { Token, Tokens } from "marked";
 import { ScrollView, StyleSheet, View } from "react-native";
 import { Text } from "react-native-paper";
-import { monoFamily } from "../../platform/fonts";
-import { shape, spacing } from "../../theme/tokens.generated";
+import { spacing } from "../../theme/tokens.generated";
+import { CodeBlock } from "./CodeBlock";
 import { inlineNodes, plainText, type InlineContext } from "./inline";
+import { isFenceClosed } from "./lex";
 
 /** Nested containers (quotes, lists) rendered before the rest shows as plain source (plan, *Never throw*). */
 export const MAX_DEPTH = 32;
@@ -58,14 +59,11 @@ export function renderBlock(token: Token, ctx: InlineContext, depth: number, key
     case "def":
     case "checkbox":
       return null;
-    case "code":
-      return (
-        <ScrollView key={key} horizontal style={{ borderRadius: shape.small }}>
-          <Text testID="md-code-block" selectable style={{ fontFamily: monoFamily, color: theme.colors.onSurface, backgroundColor: theme.colors.surfaceVariant, padding: spacing.sm }}>
-            {(token as Tokens.Code).text}
-          </Text>
-        </ScrollView>
-      );
+    case "code": {
+      const code = token as Tokens.Code;
+      const lang = code.lang?.trim().split(/\s+/)[0]?.toLowerCase() || undefined;
+      return <CodeBlock key={key} text={code.text} lang={lang} closed={isFenceClosed(code.raw)} />;
+    }
     case "hr":
       return <View key={key} testID="md-hr" style={{ height: StyleSheet.hairlineWidth, backgroundColor: theme.colors.outlineVariant, marginVertical: spacing.xs }} />;
     case "blockquote":

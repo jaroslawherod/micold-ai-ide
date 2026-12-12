@@ -45,3 +45,34 @@ test("an image in a message is never requested", async ({ page }) => {
   await page.waitForTimeout(300);
   expect(requested).toEqual([]);
 });
+
+// 2377 T028 (FR-012): a code block's copy action reports what happened, on every engine.
+const CODE = "```ts\nconst answer = 42;\n```";
+const lastCopy = (page: Page) => page.getByTestId("transcript-scroll").getByTestId("md-code-copy").last();
+const lastFeedback = (page: Page) => page.getByTestId("transcript-scroll").getByTestId("md-code-feedback").last();
+
+test("copying a code block says Copied. when the browser grants the clipboard", async ({ page, context, browserName }) => {
+  test.skip(browserName !== "chromium", "only Chromium takes a clipboard-write permission grant");
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await sendEcho(page, CODE);
+  await lastCopy(page).click();
+  await expect(lastFeedback(page)).toHaveText("Copied.");
+});
+
+test("copying a code block says so when the browser refuses the clipboard", async ({ page }) => {
+  // Refuse both ways `copyText` tries, as an insecure origin with no fallback would.
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "clipboard", { value: { writeText: () => Promise.reject(new Error("denied")) }, configurable: true });
+    document.execCommand = () => false;
+  });
+  await sendEcho(page, CODE);
+  await lastCopy(page).click();
+  await expect(lastFeedback(page)).toHaveText(/Select the text and copy it yourself/);
+});
+
+test("copying a code block shows some feedback on every engine", async ({ page }) => {
+  await sendEcho(page, CODE);
+  await expect(lastCopy(page)).toBeVisible();
+  await lastCopy(page).click();
+  await expect(lastFeedback(page)).toHaveText(/Copied\.|Select the text and copy it yourself/);
+});

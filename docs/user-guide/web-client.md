@@ -172,6 +172,13 @@ already had keep the kind they were created with.
   `mailto` links open, each in a new tab that cannot reach back into the client; any other link
   shows as plain text. Images are never loaded: an image shows as its description, with a link to
   its address when that is an `http` or `https` one.
+- **Code blocks**: each code block has a **Copy** button that copies the code exactly as written,
+  without the fence lines, and then says **Copied.** Where the browser refuses the clipboard, as it
+  may when you reach the client over plain `http` on a LAN address, the button says so instead:
+  select the code and copy it yourself. A finished block in one of these languages is colored:
+  shell (`bash`, `sh`, `shell`, `zsh`), TypeScript, JavaScript, JSON, Rust, Python, YAML, TOML and
+  INI, diff, Go, HTML and XML, CSS, SQL and Markdown. A block still being written, a block with no
+  or another language, and a block over 20,000 characters stay plain.
 - **Tool cards**: each tool call and its result are one card with the tool's name, a one-line summary
   of what it was asked to do, and a status: **Running** while the result has not arrived, **Done**, or
   **Failed** when the result is an error (an icon and the word, not colour alone). Cards start

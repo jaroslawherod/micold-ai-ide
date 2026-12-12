@@ -53,3 +53,29 @@ lost to a daemon restart (OOM); targeted runs only, the full suite runs in `mise
 `pnpm --filter @micold/client web:export:mock` on this branch and with `apps/client/src` of `origin/main`
 (same `node_modules`), every JS bundle gzipped with `gzip -9`: 738,739 B against 718,618 B, so
 **+20,121 B (19.6 KB) gzip** for M1 (`marked` plus the renderer). Budget: 75 KB for the whole feature.
+
+## Code block copy and highlighting (T026-T034)
+
+- **Tests**: `apps/client/tests/markdown/highlight.test.ts` (T026), `apps/client/tests/markdown/CodeBlock.test.tsx`
+  (T027), `apps/client/e2e/markdown.spec.ts` copy cases (T028), T010's deferred per-instance copy case in
+  `apps/client/tests/markdown/Markdown.test.tsx`, `CodeBlock.tsx` in `noColourLiterals.test.ts`.
+- **Red** (`pnpm --filter @micold/client test -- tests/markdown/highlight.test.ts tests/markdown/CodeBlock.test.tsx
+  tests/markdown/Markdown.test.tsx tests/components/noColourLiterals.test.ts`, stubs: `HIGHLIGHT_MAX_CHARS = 0`,
+  `highlightable` false, `isFenceClosed` false, `CodeBlock` returning `null`): `Tests: 46 failed, 45 passed` —
+  `Expected: 20000 Received: 0`; `Expected value: "hljs-keyword" Received array: []`;
+  `Unable to find an element with testID: md-code-copy`; `Unable to find an element with accessibility label: Code block, rust`.
+- **Green**: `highlight.ts` (lowlight with 14 grammars and the R2 aliases, `classStyle` theme mapping),
+  `isFenceClosed` in `lex.ts`, `CodeBlock.tsx`, `blocks.tsx` renders `code` through it; `tests/markdown`: 132 passed.
+  Two fixes on the way: highlighted spans are React Native `Text` (Paper's `Text` reset the inherited mono
+  font and color, so an unmapped class did not inherit), and the "every Text selectable" case skips the copy
+  button's icon glyph (plan, *Selection*: the copy action is outside the text).
+- **Refactor**: none needed. `tsc --noEmit` and eslint clean.
+- **E2E**: browsers cannot start on this host (as in M1); the T028 cases run in CI's client-e2e job.
+
+## Bundle growth (T034)
+
+`pnpm --filter @micold/client web:export:mock` on this branch and with `apps/client/src` of `origin/main`
+(M1 merged, same `node_modules`), JS gzipped with `gzip -9`: 764,172 B against 738,265 B, so **+25,907 B
+(25.3 KB)** for M2. Feature total with M1's +20,121 B: **46,028 B (44.9 KB)**, within the 75 KB budget.
+First try was +327 KB: `lowlight`'s only export re-exports all of highlight.js's grammars and Metro does
+not drop unused exports; `apps/client/metro.config.js` resolves `lowlight` to `lowlight/lib/index.js` (D12).
