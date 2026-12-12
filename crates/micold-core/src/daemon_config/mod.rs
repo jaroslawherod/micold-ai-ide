@@ -601,6 +601,35 @@ pub struct Session {
     pub secret_env: BTreeMap<String, SecretPath>,
     #[serde(default)]
     pub files: Vec<SessionFile>,
+    /// `max_depth` as written (spec 2286 FR-001): kept raw so any wrong type or value reaches V20.
+    #[serde(default)]
+    pub max_depth: Option<toml::Value>,
+}
+
+impl Session {
+    /// The maximum worktree depth in force: the value set, else 3. On a config that failed V20
+    /// it is the default too; only a validated config is ever put in force.
+    pub fn max_depth(&self) -> crate::depth::MaxDepth {
+        self.max_depth_set()
+            .and_then(Result::ok)
+            .unwrap_or_default()
+    }
+
+    /// `max_depth` when present: the maximum, or V20's message.
+    pub(crate) fn max_depth_set(&self) -> Option<Result<crate::depth::MaxDepth, String>> {
+        let value = self.max_depth.as_ref()?;
+        Some(
+            value
+                .as_integer()
+                .and_then(|n| crate::depth::MaxDepth::try_from(n).ok())
+                .ok_or_else(|| {
+                    format!(
+                        "`session.max_depth` must be a whole number from 1 to {}",
+                        crate::depth::MaxDepth::HARD_MAX
+                    )
+                }),
+        )
+    }
 }
 
 /// `[[session.files]]`: `{ file, as, mode }`.

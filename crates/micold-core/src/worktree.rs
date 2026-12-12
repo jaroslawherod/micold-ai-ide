@@ -64,6 +64,10 @@ pub struct ParentLink {
     #[serde(default)]
     pub removed: bool,
     pub last_name: String,
+    /// The child's depth (spec 2286 FR-003): set by `record`, backfilled by `reconcile`; never
+    /// changed afterwards, so renaming or removing an ancestor leaves it as it was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub depth: Option<u8>,
 }
 
 impl ParentLink {
@@ -1285,5 +1289,26 @@ fn run_rollback(git: &dyn Git, repo: &Path, target_path: &Path, branch: &str, mo
             }
             CleanupStep::RemoveDir => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod parent_link_tests {
+    use super::*;
+
+    #[test]
+    fn a_link_without_depth_has_no_depth_key_and_an_older_link_reads_as_none() {
+        let link = ParentLink {
+            parent: ParentRef::Default,
+            removed: false,
+            last_name: "default".into(),
+            depth: None,
+        };
+        let json = serde_json::to_value(&link).unwrap();
+        assert!(json.get("depth").is_none(), "an unknown depth is omitted: {json}");
+        let old: ParentLink =
+            serde_json::from_str(r#"{"parent":"default","removed":false,"last_name":"default"}"#)
+                .expect("a link written before spec 2286 still loads");
+        assert_eq!(old.depth, None, "an older link has no stored depth");
     }
 }
