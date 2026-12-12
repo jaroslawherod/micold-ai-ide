@@ -7,13 +7,13 @@
 - **Issue**: #2286
 - **Worktree branch**: docs/2286_implementation-plan-for-coordinator-and-worker-roles
 - **Started**: 2026-12-12
-- **Phase**: plan written, review round 1 fixed
-- **Next step**: see Handover.
+- **Phase**: plan reviewed (3 rounds), docs PR open
+- **Next step**: orchestrator: user review and merge of the docs PR; then tasks unit for the first wave (M1a, M1b, M2, M3, M23).
 
 ## Handover
 
-Done: plan.md written (Decisions, M0..M25, dependency table, gap traceability for all 13 Orca gaps, open questions Q1-Q5, project selection M12a/M12b with `project_not_assigned`); review rounds 1 and 2 fixed and recorded. Last commit e36f366cd (gap coverage), snapshot 0530f537048ec91e5e631de0ab08b4127f475334:e36f366cd7fc32dcc326f70e04b0fce79f55744f, not yet reviewed.
-Next: (1) dispatch round 3, autopilot-reviewer, model sonnet, on the fix diff `scripts/autopilot/review-snapshot.sh diff 6dc4656dd2984e8fa6bd4625cea9ed6dd45bdca5:b759d34caf1265ea886c1256156e367b0ef9e5ce` plus the new traceability and open-questions sections; check all 13 gaps of origin/main:docs/design/orca-agent-communication.md (PR #2410 merged) are traced; (2) fix, record verdict with record-verdict.sh (args: ledger review round scope snapshot head verdict); (3) `git fetch origin`, rebase if needed, push --force-with-lease, open PR (title `docs(2286): implementation plan for coordinator and worker roles (#2286)`, body ends `Refs #2286`, no gate needed: docs only), record PR number, return DONE. PR #2407 (analysis) still open; M22 to M25 are added by this plan and should be adopted by it.
+None.
+
 ## Findings (state at pause)
 
 - Epic dir has only plan.md (86 lines: Goal, Model, gap table, M0..M7, open questions 1-5). Spec text lives in the #2286 issue body. M0 skill merged (#2287), M7 added (#2365), M1 depth design merged (#2328, sibling dir specs/2286-orchestrator-bots-m1-depth, tasks done, ledger "Next: M1"); no `max_depth`/`depth_limit` in main code yet, so M1 code is NOT built.
@@ -28,7 +28,7 @@ Next: (1) dispatch round 3, autopilot-reviewer, model sonnet, on the fix diff `s
   - tests: `crates/micold-daemon/tests/` (+ `mcp/` subdir, `every_test_file_is_wired.rs`), `crates/micold-e2e/tests/`, core table tests in `mcp/policy.rs`.
 - Cost notes to carry: worktree ~270 MB, coordinator state repo few hundred KB, cap 3 live on 6 GiB, coordinator weight 1/3 worker (interim; parking later).
 - Open points for the plan: M1a/M1b order vs depth merged design; wake-event design (which events wake, batching, cost of waking a parked coordinator) needs the #2409 doc; rollout via per-rule warn mode vs the decided scope; migration steps from prompt-level skills (shrink skill per milestone as rules move).
-- Not yet done: no review rounds, no snapshot, no PR.
+- Round 3 (sonnet) fixed prose only. PR #2407 checked at e77e74310: numbering matches except the M1a/M1b and M12a/M12b splits and creation moved from 21 to M12a; noted in plan.md Gap traceability. Not rebased: main (3 commits ahead) does not touch this dir, merge-tree clean, so the verdict head stays valid.
 
 ## Review rounds
 
@@ -36,3 +36,4 @@ Next: (1) dispatch round 3, autopilot-reviewer, model sonnet, on the fix diff `s
 | --- | --- | --- | --- | --- | --- |
 | Plan | 1 | design | b759d34caf1265ea886c1256156e367b0ef9e5ce | df9608054529ce4bc81784be2a0eb3293f1b0021:3e16d496b78d22696f27f169a6b85c5d305c6ca1 | CHANGES: 3 MAJOR, 3 MINOR (all fixed) |
 | Plan | 2 | design | f90cc6690e4f25b7268a4465ac4f457ebef4170a | 6dc4656dd2984e8fa6bd4625cea9ed6dd45bdca5:b759d34caf1265ea886c1256156e367b0ef9e5ce | CHANGES: 1 MAJOR, 2 MINOR (fixed; test-plan wording only, no new behavior claim) |
+| Plan | 3 | design | b1ea88d3c324aa0360f1be416e79b89ab2f7ec48 | c9f76ecc54a75589c722445eaf13e7e2887e4678:996e35a721c64d341e5c221ae32f6b72cd2d1233 | CHANGES: 1 MAJOR, 2 MINOR (all fixed, prose only: Layer column and test cases added to plan text, no behavior claim changed) |
