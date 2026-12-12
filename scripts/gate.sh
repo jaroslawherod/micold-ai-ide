@@ -78,7 +78,19 @@ scripts/build-lock.sh bash -c '
   # `cargo test`, nextest stops the whole run after the first failing test by default, which would
   # hide every later failure; `cargo test --workspace` never did that, so this keeps the gate
   # reporting the same failures it always did.
-  isolated() { env -u GH_TOKEN -u GITHUB_TOKEN -u GH_ENTERPRISE_TOKEN HOME="$GATE_HOME" TMPDIR="$GATE_HOME/tmp" XDG_CONFIG_HOME="$GATE_HOME/.config" "$@"; }
+  # A session on the daemon host carries its git credential helper in GIT_CONFIG_* and its task
+  # wiring in MICOLD_*; a test that spawns git or the daemon would otherwise be answered with the
+  # host token. Drop all of them but the gate'"'"'s own switches.
+  isolated() {
+    local unset=() v
+    for v in $(compgen -e); do
+      case "$v" in
+        MICOLD_SKIP_* | MICOLD_BUILD_* | MICOLD_NO_BUILD_LOCK) ;;
+        GIT_* | MICOLD_* | GH_* | GITHUB_*) unset+=(-u "$v") ;;
+      esac
+    done
+    env "${unset[@]}" HOME="$GATE_HOME" TMPDIR="$GATE_HOME/tmp" XDG_CONFIG_HOME="$GATE_HOME/.config" "$@"
+  }
   nextest_rc=0; isolated cargo nextest run --workspace --no-fail-fast -- "$@" || nextest_rc=$?
   doc_rc=0; isolated cargo test --doc --workspace || doc_rc=$?
   exit $((nextest_rc == 0 ? doc_rc : nextest_rc))' gate "${skip[@]}"

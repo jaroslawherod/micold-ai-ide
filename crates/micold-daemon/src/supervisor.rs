@@ -1325,10 +1325,9 @@ mod tests {
         (session, grandchild, dir)
     }
 
-    /// Whether a process with `pid` exists.
+    /// Whether a process with `pid` is running (a zombie has ended).
     fn exists(pid: i32) -> bool {
-        // SAFETY: `kill(pid, 0)` sends no signal; it only probes whether the process exists.
-        unsafe { libc::kill(pid, 0) == 0 }
+        micold_core::process::pid_is_running(pid)
     }
 
     /// Wait (bounded — reparenting + reaping is not instantaneous) for `pid` to be gone.

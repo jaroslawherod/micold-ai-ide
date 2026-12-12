@@ -626,8 +626,7 @@ mod tests {
                 .parse()
                 .unwrap();
             let deadline = std::time::Instant::now() + Duration::from_secs(10);
-            // SAFETY: signal 0 only tests that the process exists.
-            while unsafe { libc::kill(pid, 0) } == 0 {
+            while micold_core::process::pid_is_running(pid) {
                 assert!(
                     std::time::Instant::now() < deadline,
                     "the child outlived the timeout"

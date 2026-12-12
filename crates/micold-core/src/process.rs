@@ -524,6 +524,27 @@ fn exit_kind(status: std::process::ExitStatus) -> ExitKind {
     ExitKind::WaitFailed(format!("no exit status: {status}"))
 }
 
+/// Whether `pid` names a process that is still running. A zombie counts as gone: it has ended and
+/// only waits to be reaped. Where PID 1 does not reap (the daemon host's container runs the daemon
+/// as init), an orphan stays a zombie forever, and `kill(pid, 0)` keeps answering for it (#2418).
+/// For tests that wait for a process to end.
+#[cfg(all(unix, any(test, feature = "test-support")))]
+#[must_use]
+pub fn pid_is_running(pid: i32) -> bool {
+    // SAFETY: signal 0 only checks that the process exists.
+    if unsafe { libc::kill(pid, 0) } != 0 {
+        return false;
+    }
+    match std::fs::read_to_string(format!("/proc/{pid}/stat")) {
+        // The state follows the parenthesised command name.
+        Ok(stat) => !stat
+            .rsplit_once(')')
+            .is_some_and(|(_, rest)| rest.trim_start().starts_with('Z')),
+        // No /proc (macOS): the signal answered, so it runs.
+        Err(_) => true,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -586,12 +607,10 @@ mod tests {
         terminator.terminate();
         run.join().unwrap();
         let deadline = Instant::now() + Duration::from_secs(5);
-        // SAFETY: signal 0 only checks that the process exists.
-        while unsafe { libc::kill(pid, 0) } == 0 && Instant::now() < deadline {
+        while pid_is_running(pid) && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(20));
         }
-        // SAFETY: as above.
-        let alive = unsafe { libc::kill(pid, 0) } == 0;
+        let alive = pid_is_running(pid);
         if alive {
             // SAFETY: clean up the leaked sleep.
             unsafe { libc::kill(pid, libc::SIGKILL) };
@@ -637,12 +656,10 @@ mod tests {
         assert_eq!(exit, ExitKind::Code(0));
         let pid: libc::pid_t = out.trim().parse().expect("the sleep's pid");
         let deadline = Instant::now() + Duration::from_secs(5);
-        // SAFETY: signal 0 only checks that the process exists.
-        while unsafe { libc::kill(pid, 0) } == 0 && Instant::now() < deadline {
+        while pid_is_running(pid) && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(20));
         }
-        // SAFETY: as above.
-        let alive = unsafe { libc::kill(pid, 0) } == 0;
+        let alive = pid_is_running(pid);
         if alive {
             // SAFETY: clean up the leaked sleep.
             unsafe { libc::kill(pid, libc::SIGKILL) };
