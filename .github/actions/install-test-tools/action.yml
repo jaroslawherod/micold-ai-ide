@@ -59,15 +59,17 @@ runs:
         rm -f "$asset" cargo-nextest
     # #1931: the workspace suite runs through `cargo llvm-cov nextest`, so it runs once and also
     # writes the lcov file the `diff-coverage` job reads. Pinned and checksummed like nextest above.
+    # #2382 M4b: at least v0.9.3, whose `report --nextest-archive-file` finds the test binaries of an
+    # archive built with Cargo 1.100's v2 `build-dir` layout (v0.9.1: "not found object files").
     - name: Install cargo-llvm-cov
       if: inputs.llvm-cov == 'true'
       shell: bash
       run: |
         set -euo pipefail
-        ver=v0.9.1
+        ver=v0.9.4
         asset="cargo-llvm-cov-x86_64-unknown-linux-gnu.tar.gz"
         curl -sSLO "https://github.com/taiki-e/cargo-llvm-cov/releases/download/$ver/$asset"
-        echo "b3f68e625481fed9b16444174f3fa5ebcdbde4a1878803a35eabe2dcefcdc41a  $asset" | sha256sum -c -
+        echo "d01fe75620737e7319bedcee93cd3a44d312ed0c0702cff6d4ea3e1a1f98b482  $asset" | sha256sum -c -
         tar xzf "$asset" cargo-llvm-cov
         sudo install -m 0755 cargo-llvm-cov /usr/local/bin/
         rm -f "$asset" cargo-llvm-cov

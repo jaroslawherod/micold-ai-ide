@@ -356,7 +356,10 @@ tests are built once and run in parallel legs (#2382):
 - **`test`** has one leg per shard (`shard_matrix`, `[1, 2, 3, 4]` by default). Each leg downloads
   the archive, runs `cargo llvm-cov nextest --archive-file … --partition count:<shard>/<shards>`,
   compiles nothing, and writes `lcov-<shard>.info` with `cargo llvm-cov report
-  --nextest-archive-file`. `--no-tests=warn` keeps an empty partition green.
+  --nextest-archive-file`. `--no-tests=warn` keeps an empty partition green. The leg creates
+  `target/llvm-cov-target` first: nextest extracts the archive there and fails when it is missing.
+  This needs cargo-llvm-cov v0.9.3 or later: older versions find no test binaries in an archive
+  built with Cargo 1.100's `build-dir` layout.
 - **`test-extra`** (`core alone, doctests and release budgets`) runs what is not the coverage run,
   beside the two above: the core alone, the build of the selected crates, the timed history tests,
   the doctests and the release budgets.

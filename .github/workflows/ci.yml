@@ -603,8 +603,11 @@ jobs:
           # #1931: nextest runs instrumented (`cargo llvm-cov nextest`) and writes lcov for the
           # `diff-coverage` job. NEXTEST_TIMED (workflow env) stays out; `test-extra` runs it.
           # #2382 M4b: with shards, this leg runs partition SHARD of SHARDS of `test-build`'s archive;
-          # `--no-tests=warn` because a partition can be empty.
+          # `--no-tests=warn` because a partition can be empty. nextest extracts the archive into
+          # target/llvm-cov-target (cargo-llvm-cov's `--extract-to`) and fails when that directory
+          # does not exist, as on a fresh runner, so create it first.
           if [ "$SHARDS" -gt 1 ]; then
+            mkdir -p target/llvm-cov-target
             run=(cargo llvm-cov nextest --archive-file nextest-archive.tar.zst --partition "count:$SHARD/$SHARDS" --no-tests=warn)
             report=(--nextest-archive-file nextest-archive.tar.zst)
           else
