@@ -2,8 +2,9 @@
 // CommonMark and GFM as themed, selectable text, never throws, and keeps wide content scrollable.
 import React from "react";
 import { StyleSheet } from "react-native";
-import { screen } from "@testing-library/react-native";
+import { act, fireEvent, screen, within } from "@testing-library/react-native";
 import { Markdown } from "../../src/components/markdown";
+import * as clipboard from "../../src/platform/clipboard";
 import { monoFamily } from "../../src/platform/fonts";
 import { buildTheme } from "../../src/theme/buildTheme";
 import { renderWithApi } from "../support/renderWithApi";
@@ -184,6 +185,21 @@ describe("Markdown edge cases", () => {
     expect(screen.getByTestId("a")).toHaveTextContent("first one");
     expect(screen.getByTestId("b")).toHaveTextContent("second two");
   });
+
+  it("shows copy feedback only in the instance whose copy was pressed", async () => {
+    const copy = jest.spyOn(clipboard, "copyText").mockResolvedValue(true);
+    await renderWithApi(
+      <>
+        <Markdown source={"```\none\n```"} testID="a" />
+        <Markdown source={"```\ntwo\n```"} testID="b" />
+      </>,
+    ).view;
+    await act(async () => fireEvent.press(within(screen.getByTestId("b")).getByTestId("md-code-copy")));
+    expect(copy).toHaveBeenCalledWith("two");
+    expect(within(screen.getByTestId("b")).getByTestId("md-code-feedback")).toHaveTextContent("Copied.");
+    expect(within(screen.getByTestId("a")).queryByTestId("md-code-feedback")).toBeNull();
+    copy.mockRestore();
+  });
 });
 
 describe("Markdown theme and selection", () => {
@@ -201,6 +217,11 @@ describe("Markdown theme and selection", () => {
     await show("# H\n\npara *em* `c` ~~d~~\n\n- [x] t\n\n| a |\n|---|\n| b |\n\n> q\n\n```\nx\n```\n\n<b>raw</b>");
     const all = texts();
     expect(all.length).toBeGreaterThan(5);
-    all.forEach((t) => expect(t.props.selectable).toBe(true));
+    // The copy action's icon glyph is a control, not text (plan, *Selection*).
+    const inCopyAction = (n: Node) => {
+      for (let p: Node | null = n; p; p = p.parent) if (p.props.testID === "md-code-copy") return true;
+      return false;
+    };
+    all.filter((t) => !inCopyAction(t)).forEach((t) => expect(t.props.selectable).toBe(true));
   });
 });

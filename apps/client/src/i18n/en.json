@@ -461,6 +461,7 @@
   "copy.action": "Copy",
   "copy.copied": "Copied.",
   "copy.failed": "The browser did not allow copying. Select the text and copy it yourself.",
+  "markdown.codeLanguage": "Code block, {lang}",
   "markdown.image": "Image",
   "markdown.imageLink": "Image source: {alt}",
   "refusal.notPending": "Only a pending token can be revoked: this one was used, revoked or has expired.",

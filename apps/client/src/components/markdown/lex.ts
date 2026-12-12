@@ -24,3 +24,18 @@ export function refsKey(links: Links): string {
     .map((label) => `${label}=${links[label]!.href}`)
     .join("\n");
 }
+
+const FENCE = /^ {0,3}(`{3,}|~{3,})/;
+
+/**
+ * A code block's closing fence has arrived (research R3): its last non-blank line is a fence of the
+ * opener's character, at least as long, with no info string. Indented code is always closed.
+ */
+export function isFenceClosed(raw: string): boolean {
+  const lines = raw.replace(/\s+$/, "").split("\n");
+  const opener = FENCE.exec(lines[0] ?? "")?.[1];
+  if (!opener) return true;
+  if (lines.length < 2) return false;
+  const closer = /^ {0,3}(`+|~+)[ \t]*$/.exec(lines[lines.length - 1]!)?.[1];
+  return !!closer && closer[0] === opener[0] && closer.length >= opener.length;
+}

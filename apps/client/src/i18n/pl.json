@@ -461,6 +461,7 @@
   "copy.action": "Kopiuj",
   "copy.copied": "Skopiowano.",
   "copy.failed": "Przeglądarka nie pozwoliła skopiować. Zaznacz tekst i skopiuj go samodzielnie.",
+  "markdown.codeLanguage": "Blok kodu, {lang}",
   "markdown.image": "Obraz",
   "markdown.imageLink": "Źródło obrazu: {alt}",
   "refusal.notPending": "Unieważnić można tylko oczekujący token: ten został użyty, unieważniony lub wygasł.",
