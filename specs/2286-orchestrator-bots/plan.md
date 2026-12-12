@@ -124,7 +124,7 @@ M7 events → M7, M8.
   until then each row carries `code` and `reason` in the existing `OpError`.
 - **M23 refusal-code table (built right after M3).** One shared table of refusal codes
   (`code`, `reason`, `next`) for all tools: `depth_limit`, `no_capacity`, `fenced`,
-  `project_not_assigned`, `request_mismatch`, `dispatch_inactive`, `template_unavailable`, and so on; every refusal says
+  `project_not_assigned`, `request_mismatch`, `dispatch_inactive`, `worker_identity_changed`, `template_unavailable`, and so on; every refusal says
   what to do next. Touches: core `mcp/errors.rs` (`ErrorCategory`), `mcp/jsonrpc.rs`, daemon
   `mcp/tools.rs`; docs `agent-tools.md`. *Test:* a test that every `ErrorCategory` has a row and
   every tool refusal carries `code` and `next`. *Depends:* M3.
@@ -151,7 +151,8 @@ M7 events → M7, M8.
   `orchestrator_link`. Touches: core `protocol/messages.rs` (bump `PROTOCOL_VERSION` by hand),
   `orchestrator/route.rs`; daemon `idle.rs`, `supervisor.rs`, `orchestrator_link/*`, orch `hub.rs`,
   `watch.rs`. *Test:* kill a child, assert one `stopped`; park the coordinator, finish a worker,
-  assert one batched wake; fill the cap, assert the wake queues and the event is kept. Removes the
+  assert one batched wake; fill the cap, assert the wake queues and the event is kept; a silent
+  worker raises one `stalled`; a worker stopped at a prompt raises one `permission`. Removes the
   skill's heartbeat. *Depends:* M5, M6 (events are messages of kind `event`).
 
 ### Messages, restarts, approvals
@@ -171,7 +172,9 @@ M7 events → M7, M8.
   user's typing only. Touches: core `orchestrator/record.rs`, NEW `orchestrator/mailbox.rs`,
   `mcp/tools.rs`, `protocol/messages.rs`; daemon `mcp/tools.rs` (`send_parent_input`),
   `input_driver.rs`, orch `db/*` NEW `db/mail.rs`. *Test:* routing, resume, replayed request,
-  replay until ack, priority order, oversize refusal. *Depends:* M3, M5, M23. The data model is the
+  replay until ack, priority order, oversize refusal; a question whose taker stops gives the asker
+  one notice; `done` carries `outcome` and a succeeded unit with problems is delivered with them; an
+  answer after `done` reaches the coordinator as a notice; `progress` does not wake. *Depends:* M3, M5, M23. The data model is the
   one shared with #2046 (see Risks).
 - **M8 PR events.** Merged, conflicting, checks finished, from the orchestrator side (GitHub reads
   already in `orch/github_api.rs`), as `event` messages. *Test:* kind e2e with a merged PR.
@@ -184,11 +187,11 @@ M7 events → M7, M8.
   action with the four preconditions, preamble re-injection; a question whose taker was reset
   notifies the asker. Touches: daemon `supervisor.rs`, `supervision.rs`, `ops.rs`;
   orch unit table. *Test:* daemon test with a killed child, a reset, and an escalation ignored while
-  alive. *Depends:* M5, M7.
+  alive; reset the coordinator while a worker waits on its answer: the worker gets one notice. *Depends:* M5, M7.
 - **M10 cleanup after done.** The four checks (PR merged, `DONE` received, owned, clean), then
   `delete_worktree`; the unit's per-attempt capability and credentials are revoked at release.
-  *Test:* unmerged PR, dirty worktree and foreign parent each refused; after release the unit's
-  capability is rejected.
+  *Test:* unmerged PR, dirty worktree and foreign parent each refused; a `failed` unit is not
+  cleaned as merged; after release the unit's capability is rejected.
   *Depends:* M5, M6. Retires `runs-of-parent.sh` and `safe-to-remove.sh` duplicates.
 - **M11 approvals and runtime merge.** An approval request is an `escalation` message with an id,
   first answer wins, secrets masked; per-PR user approval stored in the orchestrator, plus a
@@ -347,25 +350,30 @@ MCP, so the wake is a short typed nudge and the body is read with `read_inbox`.
 
 ## Gap traceability (Orca source analysis, `orca-agent-communication.md`, *Impact on our design*)
 
-All 13 gaps are covered. Names and milestone numbers M1 to M21 match the analysis (PR #2407, which
-is being amended with the same coverage); M22 to M25 are added by this plan and the analysis should
-adopt them. If that PR later renumbers, this table is the mapping to follow.
+All 13 gaps are covered. Milestone numbers M1 to M21 match the analysis's *Proposed milestones* 1
+to 21 (PR #2407, checked at its head e77e74310), with three differences: the analysis's 1 (role and
+depth fields) is split here into M1a (depth, already specified) and M1b (stored role); its 12
+(coordinator assignments and project-less parent) is split into M12a (creation and project
+selection) and M12b (enforcement, `project_not_assigned`); and its 21 (coordinator registry,
+creation and question inbox) loses creation to M12a, so M21 here is the registry and question inbox
+pages. M22 to M25 are added by this plan and the analysis should adopt them. If that PR later
+renumbers, this table is the mapping to follow.
 
-| # | Gap | Design rule | Milestone | Test |
-|---|---|---|---|---|
-| 1 | Fencing of message consumers | A mailbox `generation` is bumped on restart, reset or move; read and ack check it; a replaced reader gets `fenced` and the mail stays; the coordinator's lease epoch is its generation | M22 (M6 carries the field, M15 sets it from the epoch) | an old reader after restart cannot read or ack; after a move the old coordinator's outstanding batch is fenced |
-| 2 | Replay until acknowledged | One outstanding batch (50 messages, 16 KiB) replayed on the next read until `ack`; ack of an acked batch is a no-op | M6 | replay after a missed ack; double ack is a no-op |
-| 3 | Notice when a question's taker dies | A question whose taker stops, is reset or is moved without an answer produces a notice to the asker | M6 (rule), M9 and M15 (the triggers) | reset the coordinator while a worker waits: the worker gets one notice |
-| 4 | Fence the old attempt (largest gap) | A silent or timed-out worker is fenced, never assumed dead; new attempt bumps `attempt`; old credentials revoked; a push or `done` from a stale attempt refused | **M22** (own milestone), used by M19 | a new attempt on a second fake daemon while the first still runs: the first's push and `done` are refused |
-| 5 | Resume the same conversation, or a new attempt | One resume of the same conversation in the same worktree keeps the attempt; a new attempt only after a daemon loss | M9 (resume), M19 (new attempt); counting rule is Q4 | kill a child: it resumes once with the same attempt id; a lost daemon gives attempt + 1 |
-| 6 | Report only from the current attempt and process | `done` admitted only from the unit's current attempt, process and parent; refusal `dispatch_inactive` or `worker_identity_changed` with `next` | M22, codes in M23 | `done` from a stale child after `/clear` or restart is refused |
-| 7 | Outcome semantics | `done.outcome` is `succeeded` or `failed` (could not finish); problems in a succeeded unit go in the body | M6, read by M10 | `failed` unit is not cleaned as merged; a succeeded unit with problems is delivered with them |
-| 8 | Permission prompts as events | A worker stopped at a prompt becomes a `permission` event and an `escalation` with an id; first answer wins; secrets masked; coordinator allow only if the user enabled it (Q3) | M7 (event), M11 (record and answer) | prompt raises one event; second answer refused; secret masked |
-| 9 | Follow-up to a finished worker | Workers end; a late answer after `done` goes to the coordinator as a notice; a follow-up is a new unit on the same branch (Q1) | M6 (notice), M5 (follow-up unit) | answer after `done` reaches the coordinator, not a dead session |
-| 10 | Progress without a wake, `stalled` event | `progress` records (500 characters) never wake; `stalled` (no output for a set time, model wait, usage limit) wakes | M6, M7 (threshold is Q5) | progress does not wake; a silent worker raises one `stalled` |
-| 11 | Task dependencies and gates as data | Optional `deps` edges on units; a decision gate with first answer wins; a conflicting answer is an error (scope Q2) | M5, M11 | blocked unit not started; gate second answer refused |
-| 12 | Per-attempt capability, revoked on release | Each attempt gets its own capability and credential; revoked at release, abandon and cleanup | M22 (revoke), M10 (release) | after release or abandon the capability and a push with it are rejected |
-| 13 | Typed refusals with a next step, and priority | Every refusal has `code`, `reason`, `next` from one table; `urgent` before `normal`, FIFO within a level | M23 (table), M6 (priority) | every `ErrorCategory` has a row; an urgent message overtakes a queue of normal ones |
+| # | Gap | Design rule | Milestone | Test | Layer |
+|---|---|---|---|---|---|
+| 1 | Fencing of message consumers | A mailbox `generation` is bumped on restart, reset or move; read and ack check it; a replaced reader gets `fenced` and the mail stays; the coordinator's lease epoch is its generation | M22 (M6 carries the field, M15 sets it from the epoch) | an old reader after restart cannot read or ack; after a move the old coordinator's outstanding batch is fenced | in-process daemon; link with fake daemons (move) |
+| 2 | Replay until acknowledged | One outstanding batch (50 messages, 16 KiB) replayed on the next read until `ack`; ack of an acked batch is a no-op | M6 | replay after a missed ack; double ack is a no-op | in-process daemon |
+| 3 | Notice when a question's taker dies | A question whose taker stops, is reset or is moved without an answer produces a notice to the asker | M6 (rule), M9 and M15 (the triggers) | reset the coordinator while a worker waits: the worker gets one notice | in-process orchestrator |
+| 4 | Fence the old attempt (largest gap) | A silent or timed-out worker is fenced, never assumed dead; new attempt bumps `attempt`; old credentials revoked; a push or `done` from a stale attempt refused | **M22** (own milestone), used by M19 | a new attempt on a second fake daemon while the first still runs: the first's push and `done` are refused | link with fake daemons |
+| 5 | Resume the same conversation, or a new attempt | One resume of the same conversation in the same worktree keeps the attempt; a new attempt only after a daemon loss | M9 (resume), M19 (new attempt); counting rule is Q4 | kill a child: it resumes once with the same attempt id; a lost daemon gives attempt + 1 | in-process daemon (resume); kind e2e (lost daemon) |
+| 6 | Report only from the current attempt and process | `done` admitted only from the unit's current attempt, process and parent; refusal `dispatch_inactive` or `worker_identity_changed` with `next` | M22, codes in M23 | `done` from a stale child after `/clear` or restart is refused | in-process daemon |
+| 7 | Outcome semantics | `done.outcome` is `succeeded` or `failed` (could not finish); problems in a succeeded unit go in the body | M6, read by M10 | `failed` unit is not cleaned as merged; a succeeded unit with problems is delivered with them | in-process orchestrator |
+| 8 | Permission prompts as events | A worker stopped at a prompt becomes a `permission` event and an `escalation` with an id; first answer wins; secrets masked; coordinator allow only if the user enabled it (Q3) | M7 (event), M11 (record and answer) | prompt raises one event; second answer refused; secret masked | in-process daemon |
+| 9 | Follow-up to a finished worker | Workers end; a late answer after `done` goes to the coordinator as a notice; a follow-up is a new unit on the same branch (Q1) | M6 (notice), M5 (follow-up unit) | answer after `done` reaches the coordinator, not a dead session | in-process orchestrator |
+| 10 | Progress without a wake, `stalled` event | `progress` records (500 characters) never wake; `stalled` (no output for a set time, model wait, usage limit) wakes | M6, M7 (threshold is Q5) | progress does not wake; a silent worker raises one `stalled` | in-process daemon |
+| 11 | Task dependencies and gates as data | Optional `deps` edges on units; a decision gate with first answer wins; a conflicting answer is an error (scope Q2) | M5, M11 | blocked unit not started; gate second answer refused | in-process orchestrator |
+| 12 | Per-attempt capability, revoked on release | Each attempt gets its own capability and credential; revoked at release, abandon and cleanup | M22 (revoke), M10 (release) | after release or abandon the capability and a push with it are rejected | in-process orchestrator |
+| 13 | Typed refusals with a next step, and priority | Every refusal has `code`, `reason`, `next` from one table; `urgent` before `normal`, FIFO within a level | M23 (table), M6 (priority) | every `ErrorCategory` has a row; an urgent message overtakes a queue of normal ones | core unit (table); in-process orchestrator (priority) |
 
 ## Test strategy
 
@@ -374,7 +382,7 @@ adopt them. If that PR later renumbers, this table is the mapping to follow.
 | Core unit and table tests (`micold-core`) | role and depth rules, policy rows and warn mode, start gate arithmetic, placement selection, envelope and refusal table, template validation, lease and epoch rules |
 | In-process daemon tests (`crates/micold-daemon/tests`, wired in `every_test_file_is_wired.rs`) | binding, refusals, `neighbourhood`, restart ladder, events, `read_inbox` replay, fencing |
 | In-process orchestrator tests | store tables, queue, approvals, state repo push rules, credentials |
-| Local-mode orchestrator tests (default SQLite, no `[database]` table, no Kubernetes, local git backend) | the Test line of each of M5 to M14, M16, M18 (single-daemon start), M20 and M22 is also run on this store |
+| Local-mode orchestrator tests (default SQLite, no `[database]` table, no Kubernetes, local git backend) | the Test line of each of M5 to M14, M16, M18 (single-daemon start), M20, M21 and M22 is also run on this store |
 | Link tests with fake daemons | registry facts, two-daemon fencing, move |
 | Kind e2e (`crates/micold-e2e`, `deploy/kind`) | merged PR event, lost daemon, git server, web inbox |
 | Manual | skill shrink run on the kind stack; web visual pass for M21 |
