@@ -40,10 +40,10 @@ spec:
       automountServiceAccountToken: false
       securityContext:
         {{- include "micold.podSecurityContext" . | nindent 8 }}
-      {{- if or .Values.testing.corruptRegistry.enabled .Values.orchestrator.ca.secret (gt (int .Values.daemons.count) 0) }}
+      {{- if or .Values.testing.corruptRegistry.enabled .Values.orchestrator.ca.secret (gt (int (include "micold.sidecarCount" .)) 0) }}
       initContainers:
       {{- end }}
-      {{- range $i, $_ := until (int .Values.daemons.count) }}
+      {{- range $i, $_ := until (int (include "micold.sidecarCount" .)) }}
         # FR-021: seed daemon-{{ $i }}'s catalog (files/seed-catalog.sh needs sh and git).
         {{- $ddir := include "micold.daemonDir" (list $ $i) }}
         - name: seed-{{ $i }}
@@ -247,7 +247,7 @@ spec:
               mountPath: /etc/micold/link-tls
               readOnly: true
             {{- end }}
-        {{- range $i, $_ := until (int .Values.daemons.count) }}
+        {{- range $i, $_ := until (int (include "micold.sidecarCount" .)) }}
         # FR-021 (#1732 M5): a seeded daemon dialling the orchestrator's socket on the shared
         # /run/micold (the link is a local socket, so the daemons live in the orchestrator's pod).
         - name: daemon-{{ $i }}
@@ -313,7 +313,7 @@ spec:
           emptyDir: {}
         - name: tmp
           emptyDir: {}
-        {{- range $i, $_ := until (int .Values.daemons.count) }}
+        {{- range $i, $_ := until (int (include "micold.sidecarCount" .)) }}
         - name: tmp-daemon-{{ $i }}
           emptyDir: {}
         {{- end }}
@@ -355,7 +355,7 @@ spec:
               - key: url
                 path: url
         {{- end }}
-        {{- range $i, $_ := until (int .Values.daemons.count) }}
+        {{- range $i, $_ := until (int (include "micold.sidecarCount" .)) }}
         {{- /* On the persistent claim the daemon's directory is a subdirectory of the data volume. */}}
         {{- if not (include "micold.persistent" $) }}
         - name: daemon-{{ $i }}
@@ -366,7 +366,7 @@ spec:
           {{- end }}
         {{- end }}
         {{- end }}
-        {{- if gt (int .Values.daemons.count) 0 }}
+        {{- if gt (int (include "micold.sidecarCount" .)) 0 }}
         - name: seed
           configMap:
             name: {{ include "micold.fullname" . }}-seed
