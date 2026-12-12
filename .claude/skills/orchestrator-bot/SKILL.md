@@ -15,6 +15,14 @@ prompt-level first step (M0): it uses only today's micold tools, and says so whe
 Keep your context small: never read a child's transcript; learn its state from `list_sessions`,
 `get_session` (metadata) and the messages children send you.
 
+## Every task starts as an autopilot unit
+
+Every task the user hands over (an issue, a bug, a chore or a skill change) runs as a worktree plus a
+child session, never in the bot's own session. A task without an issue gets one filed first
+(`gh issue create`). Record it as a `queued N` row, then start it as in "Queue" with
+`/speckit-autopilot #<n> supervised` and the orchestrator block. The bot itself only merges PRs the
+user approved, keeps the ledger and runs the queue.
+
 ## Inputs and limits
 
 - `bot-name`: names the ledger `.orchestrator/<bot-name>.md` (created on first run, never committed).
