@@ -8,8 +8,8 @@
 - **Worktree branch**: docs/2286_implementation-plan-for-coordinator-and-worker-roles
 - **Started**: 2026-12-12
 - **PR**: #2411 (docs, plan; open, not merged)
-- **Phase**: plan reviewed (3 rounds), docs PR open
-- **Next step**: orchestrator: user review and merge of the docs PR; then tasks unit for the first wave (M1a, M1b, M2, M3, M23).
+- **Phase**: plan reviewed (3 rounds), open questions decided, docs PR open
+- **Next step**: orchestrator: merge the docs PR (the user chose to merge after the prose fixes, no round 4); then tasks unit for the first wave (M1a, M1b, M2, M3, M23).
 
 ## Handover
 
@@ -31,6 +31,8 @@ None.
 - Open points for the plan: M1a/M1b order vs depth merged design; wake-event design (which events wake, batching, cost of waking a parked coordinator) needs the #2409 doc; rollout via per-rule warn mode vs the decided scope; migration steps from prompt-level skills (shrink skill per milestone as rules move).
 - Round 3 (sonnet) fixed prose only. PR #2407 checked at e77e74310: numbering matches except the M1a/M1b and M12a/M12b splits and creation moved from 21 to M12a; noted in plan.md Gap traceability. Not rebased: main (3 commits ahead) does not touch this dir, merge-tree clean, so the verdict head stays valid.
 
+- Part 3 (2026-12-12): the user decided Q1 to Q5 (Q1 a, Q2 a, Q3, Q4 yes, Q5); recorded verbatim as plan.md Decisions item 9, open-questions section now "None", M5/M6/M7/M9/M11 and the gap table updated. No round 4 review: the user chose to merge after the prose fixes.
+
 ## Review rounds
 
 | Review | Round | Scope | Head | Snapshot | Verdict |
@@ -38,3 +40,4 @@ None.
 | Plan | 1 | design | b759d34caf1265ea886c1256156e367b0ef9e5ce | df9608054529ce4bc81784be2a0eb3293f1b0021:3e16d496b78d22696f27f169a6b85c5d305c6ca1 | CHANGES: 3 MAJOR, 3 MINOR (all fixed) |
 | Plan | 2 | design | f90cc6690e4f25b7268a4465ac4f457ebef4170a | 6dc4656dd2984e8fa6bd4625cea9ed6dd45bdca5:b759d34caf1265ea886c1256156e367b0ef9e5ce | CHANGES: 1 MAJOR, 2 MINOR (fixed; test-plan wording only, no new behavior claim) |
 | Plan | 3 | design | b1ea88d3c324aa0360f1be416e79b89ab2f7ec48 | c9f76ecc54a75589c722445eaf13e7e2887e4678:996e35a721c64d341e5c221ae32f6b72cd2d1233 | CHANGES: 1 MAJOR, 2 MINOR (all fixed, prose only: Layer column and test cases added to plan text, no behavior claim changed) |
+| Plan | 4 | design | - | - | SKIPPED: the user chose to merge after the prose fixes (2026-12-12); decisions Q1 to Q5 recorded verbatim, no review run |
