@@ -44,6 +44,7 @@ M1 holds US1 and US2 (25 tasks, over the split size): the renderer swap cannot r
 | D9 | implement | `tdd.run` pre-hook without `tdd/test-list.md`? | Follow tasks.md's test-first order and record each red in `tdd/cycle-log.md` (precedent: 2344, 2351). | agent-resolved | specs/2351-composer-session-commands/autopilot.md M1 |
 | D7 | plan | Highlight size cap? | 20,000 UTF-16 code units per block (`HIGHLIGHT_MAX_CHARS`); closed fence and known language also required. | agent-resolved | research.md#R3 |
 | D10 | implement | The local full gate fails on this host in Rust crates M1 does not touch; may M1 be pushed with the scoped gate only, leaving the full gate to CI? | Option 1: scoped gate + CI. User allowed recording the gate tree (git rev-parse 'HEAD^{tree}' >> autopilot-gate-ok) via /update-config. | user | answered 2026-12-12 |
+| D11 | implement | CI red on #2389 (run 48952568209), attempt 1: why? | `web client`: the 300 KB case in `Markdown.test.tsx` ran past jest's 5 s default under coverage (4.5 s alone locally). Fix: `jest.setTimeout(30_000)` for that file (repo convention). `build + test`: `micold-daemon::structured_permission a_pending_request_marks_its_session_waiting_until_the_last_is_decided` (Unknown vs AwaitingInput), outside this flow's code (no crate in the diff): a flaky race, left to the rerun. | agent-resolved | CI log; local jest --coverage 22/22 |
 
 ## Review rounds
 
