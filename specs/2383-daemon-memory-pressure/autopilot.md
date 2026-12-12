@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2383
 - **Worktree branch**: fix/2383_daemon-host-6-gib-cgroup-is-oom-killed-when
 - **Started**: 2026-12-11
-- **Phase**: milestone M2
-- **Next step**: PR #2386 open (M2); orchestrator waits on CI and merges. Gate-ok marker written once for tree of c-HEAD (user approved one write).
+- **Phase**: milestone M3
+- **Next step**: M3 reviews running; then commit, push and open the M3 PR. Scoped gate only (the full gate OOM-kills the daemon host); CI runs the full gate.
 
 ## Pull requests
 
@@ -19,15 +19,15 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|
 | #2384 | Design | merged | ac184affd2a3eea7c7b6f15c932a9b2697ebb0e9 |
 | #2385 | M1 | merged | c8ad76d39ba266e7292073d94c32eda0c7732350 |
-| #2386 | M2 | open | - |
+| #2386 | M2 | merged | 448706c8dea7310d7ca0d3b47353b9517849cbb3 |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
 | M1 | T001–T008 | full | Memory gate and unit cap (`supervisor.sh gate`, `cap`, orchestrator-bot skill) | #2385 | merged |
-| M2 | T009–T015 | full | Memory-derived `CARGO_BUILD_JOBS`, measured peaks, sizing table, ops example units | #2386 | in review |
-| M3 | T016–T021 | full | Daemon memory sampler, log deltas, memory wire message | - | pending |
+| M2 | T009–T015 | full | Memory-derived `CARGO_BUILD_JOBS`, measured peaks, sizing table, ops example units | #2386 | merged |
+| M3 | T016–T021 | full | Daemon memory sampler, log deltas, memory wire message | - | in review |
 | M4 | T022–T026 | full | Client memory warning banner above 85% | - | pending |
 | M5a | T027–T034b | full | Auto-resume after daemon restart, OOM flag (daemon side) | - | pending |
 | M5b | T035–T036b | full | Sidebar "lost to OOM" marker and waiting badge | - | pending |

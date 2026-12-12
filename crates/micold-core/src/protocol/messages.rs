@@ -25,6 +25,7 @@ use crate::attention::{NotificationKind, NotificationKinds};
 use crate::cli_reason::SpawnEnv;
 use crate::jira::{JiraBaseUrl, JiraConnection};
 use crate::mcp::policy::CrossSessionAccess;
+use crate::memory::MemorySnapshot;
 use crate::naming::WorktreeNaming;
 use crate::plan_usage::UsageReading;
 use crate::protocol::grid::{LineId, WireLine, WireStyle};
@@ -712,6 +713,8 @@ pub enum ClientMsg {
     /// The person has been told what [`DaemonMsg::EnvNotice`] says (#2175, FR-046): the daemon
     /// stops sending it, once.
     EnvNoticeAck,
+    /// Ask for the daemon's memory state (#2383, FR-012); answered with [`DaemonMsg::Memory`].
+    MemoryRequest,
     /// Classify what stands between the user and a new worktree on `branch`, so the client can
     /// offer reuse/overwrite instead of failing (feature 016, FR-001). Read-only — the daemon
     /// mutates nothing while answering this.
@@ -1747,6 +1750,14 @@ pub enum DaemonMsg {
     EnvNotice {
         /// The names, sorted.
         names: Vec<String>,
+    },
+    /// The memory state of the daemon's cgroup (#2383, FR-012): pushed when a sample differs in
+    /// `percent_used`, `events` or availability from the last one pushed, sent once on connect
+    /// when the daemon holds a sample, and the answer to [`ClientMsg::MemoryRequest`]. `None` is
+    /// "unavailable" (no cgroup files), never a snapshot of zeros (FR-014).
+    Memory {
+        /// The state, or `None` when this host has no memory figures.
+        snapshot: Option<MemorySnapshot>,
     },
     /// Handshake or attach refused.
     Refused {
