@@ -308,8 +308,8 @@ own jq:
 
 A Rust or client job also runs when the plan needs it (`plan_rust`, `plan_client`), on top of the existing
 `rust` and `client` outputs, so the plan can add work but never remove what those outputs select. Not
-touched here: nextest sharding, caching, the shell suites in `lint` (all run), `mutants`, and the
-`kube`, `sandbox` and `ssh-remote` jobs.
+touched here: nextest sharding, the shell suites in `lint` (all run), `mutants`, and the `kube`,
+`sandbox` and `ssh-remote` jobs. Caching: [Caches and superseded runs](#caches-and-superseded-runs).
 
 **Safety.** An error or an unparsable plan is empty, and every consumer reads an empty plan as
 everything: the whole workspace, the whole Jest suite, every spec, both job groups needed. `main`,
@@ -321,6 +321,27 @@ client job (`client`, `client-e2e`, `client-e2e-stack`) that the plan needs and 
 is BLOCKED, as is every such job when the plan is missing or unparsable. A job the plan selected that
 did not run at all (no result, cancelled) is already blocked. A documentation-only change needs neither.
 `scripts/tests/ci-complete-verdict.test.sh` pins it.
+
+## Caches and superseded runs
+
+- **Superseded runs are cancelled.** `ci.yml`'s `concurrency` group is the pull request number, with
+  `cancel-in-progress` on `pull_request` events only: a new push to a PR cancels that PR's older run.
+  Main pushes and the nightly key on their own run id, so they are never cancelled.
+- **Rust caches save on main only (#2382).** Every `Swatinem/rust-cache` step but `mutants` sets
+  `save-if: github.ref == 'refs/heads/main'`. The cache key is the job, the toolchain and
+  `Cargo.lock`; a pull request restores main's entry and writes none. Before, each PR saved its own
+  copy (up to 1 GB for `test`), which pushed the repository past GitHub's 10 GB cache limit and
+  evicted main's entries. `mutants` runs on pull requests only, so it keeps saving its own.
+- **pnpm and Playwright.** `setup-node` caches the pnpm store and `actions/cache` the Playwright
+  browsers, both keyed on `pnpm-lock.yaml`; a hit saves nothing, so a PR no longer duplicates them
+  once main's entry stays resident.
+- **No cache shared between jobs.** `lint` builds clippy metadata, `test` an instrumented
+  (`llvm-cov`) build, `linux-daemons` musl targets: no two produce the same artifacts, so each job
+  keeps its own cache.
+- **nextest in `build + test`.** The core suite, the workspace suite (under `cargo llvm-cov
+  nextest`), the timed history tests and the release budgets all run under nextest; the release
+  budgets one test at a time (`--test-threads 1`), because they measure wall-clock time. Doctests
+  still run with `cargo test --doc`: nextest does not run them.
 
 ## The merge gate
 

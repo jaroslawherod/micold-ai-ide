@@ -6,7 +6,8 @@
 # Prints, on stdout:
 #   {rust:{crates,shards,run_lint,run_mutants}, client:{jest,e2e,run_real_stack}, shell, kube, sshd,
 #    sandbox, docs_only, reason, full}
-# and the reason for every decision on stderr. No workflow reads it yet (a later milestone wires it).
+# and the reason for every decision on stderr. ci.yml's `classify` job runs it and exposes the JSON as
+# its `plan` output; the jobs read it through scripts/ci-plan-select.sh.
 #
 # Environment (all optional):
 #   EVENT / GITHUB_EVENT_NAME   anything but `pull_request` (push to main, schedule, release) is `full`.

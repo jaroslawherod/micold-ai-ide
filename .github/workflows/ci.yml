@@ -36,6 +36,10 @@ env:
   # See the matching note in release.yml. The shared target directory in .cargo/config.toml is a
   # local-machine concession to many concurrent worktrees; on a runner it only breaks
   # Swatinem/rust-cache, which caches ./target and would restore and save nothing.
+  # #2382: every rust-cache step saves only on main (pushes and the nightly) with `save-if`; a pull
+  # request restores main's cache, keyed by job, toolchain and Cargo.lock, and writes none. PR copies
+  # of the same caches had pushed the repository past GitHub's 10 GB limit, which evicted main's.
+  # `mutants` runs on pull requests only, so it keeps the default and saves its own.
   CARGO_TARGET_DIR: target
 
 jobs:
@@ -207,6 +211,8 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: rustfmt
         run: cargo fmt --all -- --check
       # FR-040: the render-free core must lint clean on its own (no iced/PTY in scope).
@@ -380,6 +386,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: corepack enable
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -433,6 +441,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: ./.github/actions/install-zigbuild
       - name: Build the Linux daemons
         run: |
@@ -498,6 +508,8 @@ jobs:
         with:
           components: llvm-tools-preview # cargo-llvm-cov, below
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
         id: rust-cache
       - name: Install test system dependencies (Linux)
         if: runner.os == 'Linux'
@@ -555,10 +567,11 @@ jobs:
           echo "b3f68e625481fed9b16444174f3fa5ebcdbde4a1878803a35eabe2dcefcdc41a  $asset" | sha256sum -c -
           tar xzf "$asset" cargo-llvm-cov
           sudo install -m 0755 cargo-llvm-cov /usr/local/bin/
-      # Principle I: the render-free core compiles and passes with no PTY (FR-040).
+      # Principle I: the render-free core compiles and passes with no PTY (FR-040). #2382: under
+      # nextest, like the workspace step below; `--all-targets` has no doctests either way.
       - name: Test (render-free core, no GUI)
         run: |
-          if scripts/ci-plan-select.sh has-crate micold-core; then cargo test -p micold-core --all-targets; else echo "micold-core is not in the plan"; fi
+          if scripts/ci-plan-select.sh has-crate micold-core; then cargo nextest run -p micold-core --all-targets --no-fail-fast; else echo "micold-core is not in the plan"; fi
       # Ensure the selected crates (the workspace unless the plan narrows it) compile.
       - name: Build (selected crates)
         run: cargo build $(scripts/ci-plan-select.sh cargo-args)
@@ -605,14 +618,15 @@ jobs:
           path: lcov.info
           retention-days: 7
       # Feature 021's frame budget (SC-002) is a release-build number, so its measurements are
-      # ignored in the debug suite above and run here instead (BUG-003).
+      # ignored in the debug suite above and run here instead (BUG-003). #2382: one nextest run
+      # over the three targets, one test at a time so the wall-clock budgets do not share the CPU.
       - name: Test (type-ahead frame budget, release)
         if: runner.os == 'Linux'
         run: |
           scripts/ci-plan-select.sh has-crate micold-core || { echo "micold-core is not in the plan"; exit 0; }
-          cargo test --release -p micold-core --test typeahead_budget
-          cargo test --release -p micold-core --test main -- jira_site_release::
-          cargo test --release -p micold-core --lib review::anchor::tests::two_hundred_comments_locate_inside_the_budget
+          cargo nextest run --release -p micold-core --lib --test typeahead_budget --test main \
+            --no-fail-fast --test-threads 1 \
+            -E 'binary(=typeahead_budget) | (binary(=main) & test(jira_site_release::)) | (kind(lib) & test(review::anchor::tests::two_hundred_comments_locate_inside_the_budget))'
 
   # #1931: do the tests run the lines this pull request changed? Reads the lcov file the `test` job
   # wrote and checks the changed executable lines in scope (scripts/guardrails-scope.conf) against
@@ -723,6 +737,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Runtime version
         run: docker version --format '{{.Server.Version}}' && docker info --format '{{.Driver}}'
       # Every test behind `sandbox-real-runtime` starts from `micold-basic:dev` (feature 806): the
@@ -824,6 +840,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Install the OpenSSH server
         run: sudo apt-get update && sudo apt-get install -y openssh-server
       - name: Run the real-sshd tests
@@ -886,6 +904,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Install kind, kubectl and helm at pinned versions
         run: |
           set -euo pipefail
