@@ -78,6 +78,49 @@ one-pod topology or the cross-pod wake, so those stay our own risk, not a proven
 Evidence: findings 3 (consumer generation, replay), 4 (wake, edge), 7 (unproven stop, restart
 resume, circuit breaker), 8 (runtime-checked authority, depth); sources in the sections below.
 
+## Could micold's goal be met with Orca today?
+
+Goal: a Kubernetes deployment with coordinators and 24/7 agents that run tests, long-running,
+unattended and restart-safe, with questions escalated to the user. Checked against a second shallow
+clone at commit `5b1d152db951` (2026-12-12, version 1.4.214, `package.json:3`); earlier sections cite
+`0a9c7d831b2c`. Docs paths are under `docs/site/content/docs/` (published at orca.dev/docs).
+Nothing was installed or run, so "works today" means "documented and present in source", not "tested".
+
+| Capability | Verdict | Evidence |
+|---|---|---|
+| Headless, server-side | **Works today** | `orca-ide serve` runs without a window; a server-only Linux x64/arm64 release (orcad, Node, CLI, about 60 MB) "needs no desktop packages (GTK, X11, Xvfb), so it suits your own headless Linux servers, VMs and containers" (`remote-servers.mdx:137,206`). Needs glibc 2.28 or newer (line 218). It has no browser panes, dictation or web client (line 220). |
+| Container or pod use | **Partly** | Containers are named as a target (line 206) and `serve --supervise` is meant for "a container [that] already restarts the process" (line 234). No Dockerfile, Helm chart or Kubernetes manifest exists: a search for `kubernetes`, `k8s` and `helm` found none in docs or code (only unrelated hits). Needs a persistent user-data directory (`ORCA_USER_DATA`, line 349) and a reachable port with pairing. |
+| Local git, local CLI agents | **Works today, needs setup** | Agents run as CLIs on the server host; "the remote already has your repo, tools, and credentials" (`ways-to-run.mdx`, SSH section). Git must be present (same page). Each agent CLI must be installed on the pod. |
+| Credentials for agents | **Partly** | On a headless server, managed Claude and Codex accounts are registered "from the server shell" (`remote-servers.mdx:32`); account switching on a usage limit exists (`settings.mdx:102`). Nothing models short-lived, orchestrator-issued credentials. |
+| Multi-host or multi-node | **Partly** | Hosts are paired by a human (Tailscale link, `orca pair`, lines 289-298); one client can drive several. A worker is placed with `--on <environment>` or runs on the Orca the command reaches: "Without --on a start never picks a server" (`src/cli/specs/orchestration-worker-specs.ts`, see the earlier study). |
+| Scheduler, capacity-aware placement | **Not at all** | No scheduler, no registry of capacity, no health-based selection; placement is the caller's choice (above). The only cap is `maxConcurrent` and nested depth. This is micold's M17 and M18. |
+| Unattended 24/7: process restart | **Works today** | `orca serve --supervise` restarts with growing delays; `service install` writes a systemd user unit or LaunchAgent (`remote-servers.mdx:224-234`); not on Windows (line 369). Needs `loginctl enable-linger` (line 232). |
+| Unattended: agents survive a restart | **Partly** | Working chats resume after a restart "on new installs" (`agents/native-chat.mdx:50`); a terminal worker keeps its Dispatch and resumes once, with a 120 s wait (`terminal-worker-restart-resume.ts:1-25`, commit `0a9c7d831b2c`). Both depend on a setting and on the provider session being resumable; agents that are not resumable are left as they are (`agents/hibernation.mdx:56`). **[U]** behavior on a pod whose disk is lost. |
+| State persistence | **Partly** | One SQLite file `orchestration.sqlite` plus the user-data folder, local to the host, with 56 migrations (`db/schema/migrate-v56.ts`). No replication, no external database, no failover; a lost volume loses all runs. |
+| Memory growth, long-running leaks | **Unknown** | Idle chat agents can be stopped and hibernated (`settings.mdx:46`, `agents/hibernation.mdx`, off by default). No data on server memory over weeks, and no automatic restart on growth was found. **[U]** |
+| Rate limits and retries | **Partly** | Usage tracking per provider (`agents/usage-tracking.mdx`), automatic account switch (`settings.mdx:102`) and "a usage-limited chat continues automatically after its limit resets" (`settings.mdx:46`); circuit breaker 3 and a backoff ladder (section 3 above). Not a global budget or a queue of units waiting for quota. |
+| Tests: environment per task | **Works today** | One git worktree per task with `orca.yaml` setup scripts; per-workspace environments from a recipe (sandbox, VM, local Docker; providers Vercel Sandbox, Fly, Modal, SSH) (`ways-to-run.mdx`, section 4); the feature is under Settings, Experimental (`settings.mdx:224`). |
+| Tests: parallel runs, isolation, limits | **Partly** | Parallel by worktrees; per-terminal memory cap on Linux via systemd cgroup v2 (`ORCA_TERMINAL_MEMORY_MAX`, `remote-servers.mdx:238-249`), off by default and skipped if the host cannot enforce it. No CPU, disk or network limits, no resource accounting per unit. Ports, databases and shared services are not isolated by Orca. |
+| Coordinator owns workers for a long time | **Partly** | A coordinator is an agent session; a Run is a durable namespace (`orchestration.mdx:32`), workers report with ids, nesting depth 4. The orchestration feature is labeled "Experimental" and its panel "temporarily unavailable" (docs lines 12-16, commit `0a9c7d831b2c`; `default-experimental-settings.ts:22` `experimentalOrchestrationPanel: false`). Orca's own coordinator loop is retired (docs line 18). |
+| Wake on events | **Works today** | Wake on report, ask and stop (section 4 above). In-process; **[U]** whether it runs the same on orcad without a desktop client. |
+| Report and escalate to the user | **Partly** | Permission prompts are shown to the user (Allow or Deny), notifications on idle, "Needs you" items in a bot's chat and Slack, GitHub and Linear connectors (`bots/use-cases.mdx`, `bots/security.mdx`). The user must have an Orca client attached or a connector configured. No generic "question to a user's inbox" that works without those. **[U]** how a coordinator's question reaches a connector. |
+| Licence, embedding, reuse | **Works today** | MIT, copyright Lovecast Inc. (`LICENSE:1-3`; `README.md:338-340`). Reuse and embedding are allowed. It is a TypeScript and Electron code base with a Node server; micold is Rust. Reuse means running orcad as a process, or copying patterns; linking is not possible. |
+
+### Conclusion
+
+**Conclusion: build in micold and reuse patterns only.** Orca can run headless in a container
+today (orcad, MIT, supervised restart, per-terminal memory caps, restart-resume), and it could carry
+single-host unattended work, but it has no scheduler, no cluster or pod model, one local SQLite
+database per host, no replication, and an orchestration feature still marked experimental, so it
+does not give micold's three hard parts (an in-cluster orchestrator that routes and places, a git
+state repo per coordinator that can move, and a fenced restart on another node). As a base it would
+also put a second runtime (Node, with its own schema that changes every release) beside our Rust
+daemon, so the cost of adapting it is close to the cost of building the communication layer with the
+patterns in this document. One cheap check could change this: run `orca-ide serve` in a container
+with one agent CLI and drive a coordinator and a worker through `orca orchestration`, to see whether
+the whole loop works without a desktop client (unverified; not done here). If it does, Orca is a
+credible worker-host runtime inside a pod, still driven by our orchestrator.
+
 ## Scope and method
 
 - Source: `stablyai/orca`, shallow clone at commit `0a9c7d831b2c` (2026-12-12). The earlier study in
