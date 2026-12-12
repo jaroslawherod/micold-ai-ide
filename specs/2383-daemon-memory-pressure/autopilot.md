@@ -92,6 +92,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review B M5a | 5 | 2408 | 6f65aae402e33f5672ffffdd4871e06b4da3a4df | 02f9aa3833fee57d8f21113607e6f1c5aed8c833:6f65aae402e33f5672ffffdd4871e06b4da3a4df | MINOR-ONLY (opus re-review of 6f65aae40, fsync split; 4 MINOR declined: save_issued durable overtaken write, per-project sync in save_with, weak durable test, no test that begin_resume_attempt takes the durable path) |
 | A | 1 | M5b | ce8b66c1148dfdb09c56739c8fdc974c1766733e | 9d0e1d0aba572939c07436f5a8c11e75f3d14f59:ce8b66c1148dfdb09c56739c8fdc974c1766733e | CLEAN |
 | B | 1 | M5b | ce8b66c1148dfdb09c56739c8fdc974c1766733e | 9d0e1d0aba572939c07436f5a8c11e75f3d14f59:ce8b66c1148dfdb09c56739c8fdc974c1766733e | CLEAN |
+| A | 2 | M5b | db73def0dd260147d01f4e1f835f06ac4403e3ab | 0912b468d01269d303b1569a00d02a625f1a47f7:db73def0dd260147d01f4e1f835f06ac4403e3ab | MINOR-ONLY (tests-only review of the red-CI fix: flake poll and is_dir guard fixed; 2 MINOR declined: thin lifecycle_name table test, no idempotent-dismiss ws test) |
+| A | 3 | 2443 | db73def0dd260147d01f4e1f835f06ac4403e3ab | 0912b468d01269d303b1569a00d02a625f1a47f7:db73def0dd260147d01f4e1f835f06ac4403e3ab | MINOR-ONLY (tests-only review of the red-CI fix: flake poll and is_dir guard fixed; 2 MINOR declined: thin lifecycle_name table test, no idempotent-dismiss ws test) |
+| B | 2 | M5b | db73def0dd260147d01f4e1f835f06ac4403e3ab | 0912b468d01269d303b1569a00d02a625f1a47f7:db73def0dd260147d01f4e1f835f06ac4403e3ab | MINOR-ONLY (tests-only review of the red-CI fix: flake poll and is_dir guard fixed; 2 MINOR declined: thin lifecycle_name table test, no idempotent-dismiss ws test) |
+| B | 3 | 2443 | db73def0dd260147d01f4e1f835f06ac4403e3ab | 0912b468d01269d303b1569a00d02a625f1a47f7:db73def0dd260147d01f4e1f835f06ac4403e3ab | MINOR-ONLY (tests-only review of the red-CI fix: flake poll and is_dir guard fixed; 2 MINOR declined: thin lifecycle_name table test, no idempotent-dismiss ws test) |
 
 ## Declined review findings
 
