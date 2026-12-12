@@ -4976,12 +4976,17 @@ mod tests {
                 },
             ),
             summary(2, WireLifecycle::Running),
+            summary(3, WireLifecycle::WaitingForMemory),
         ];
         let mut out = Snapshot::default();
         add_project(&mut out, &project, "d1");
         assert_eq!(out.sessions[0].state, SessionState::Error);
         assert_eq!(out.sessions[0].start_failure.as_deref(), Some(reason));
         assert_eq!(out.sessions[1].start_failure, None);
+        // #2383: only a session parked for memory carries the waiting badge.
+        assert!(!out.sessions[0].waiting_for_memory);
+        assert!(!out.sessions[1].waiting_for_memory);
+        assert!(out.sessions[2].waiting_for_memory);
     }
 
     /// #2174 T038 (FR-022, contracts/location-parent.md Hop 2): one location per Hop 1 row; only a
