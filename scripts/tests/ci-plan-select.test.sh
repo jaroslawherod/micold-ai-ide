@@ -70,12 +70,26 @@ expect "e2e: none" "" 0 "$jest" "$stub" e2e-specs
 expect "e2e: * is every spec" "*" 0 "$star" "$stub" e2e-specs
 expect "e2e: no plan is every spec" "*" 0 "" "$stub" e2e-specs
 expect "e2e: full is every spec" "*" 0 "$(mk '[]' '[]' '["a"]' true)" "$stub" e2e-specs
+# Sharding (#2382 M4b): the test job's partition count and matrix; every doubt is one unsharded job.
+sharded='{"rust":{"crates":["*"],"shards":4},"client":{"jest":[],"e2e":[]},"shell":[],"reason":"r","full":true}'
+expect "shards: the plan's count" "4" 0 "$sharded" "$stub" shards
+expect "shards: no count is one" "1" 0 "$leaf" "$stub" shards
+expect "shards: zero is one" "1" 0 "$(sed 's/"shards":4/"shards":0/' <<<"$sharded")" "$stub" shards
+expect "shards: a string is one" "1" 0 "$(sed 's/"shards":4/"shards":"4"/' <<<"$sharded")" "$stub" shards
+expect "shards: no plan is one" "1" 0 "" "$stub" shards
+expect "shards: garbage is one" "1" 0 "x" "$stub" shards
+expect "shard-matrix: one leg per shard" "[1,2,3,4]" 0 "$sharded" "$stub" shard-matrix
+expect "shard-matrix: no plan is one leg" "[1]" 0 "" "$stub" shard-matrix
 expect "an unknown command fails" "" 2 "$leaf" "$stub" nonsense
 
 out="$(PLAN="$leaf" "$S" summary)"
 cases=$((cases + 1))
 if grep -q 'micold' <<<"$out" || grep -q 'Skipped: Jest' <<<"$out"; then echo "ok   summary names the skips"
 else failures=$((failures + 1)); echo "FAIL summary names the skips"; echo "$out"; fi
+out="$(PLAN="$sharded" "$S" summary)"
+cases=$((cases + 1))
+if grep -q '4 shards' <<<"$out"; then echo "ok   summary names the shards"
+else failures=$((failures + 1)); echo "FAIL summary names the shards"; echo "$out"; fi
 
 echo
 if [ "$failures" -ne 0 ]; then echo "ci-plan-select: $failures of $cases case(s) failed"; exit 1; fi

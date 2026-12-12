@@ -217,8 +217,9 @@ jobs below read it ([How the jobs use the plan](#how-the-jobs-use-the-plan)).
 - **crates**: the workspace crates (from `cargo metadata --no-deps`) that own a changed path, plus
   every crate that depends on them by path. A micold-rust path outside any crate (`Cargo.lock`,
   `Cargo.toml`, `rust-toolchain.toml`, `clippy.toml`, `.cargo/**`, `scripts/**`, `deploy/**`, ...) or a
-  `build.rs` selects the whole workspace. `shards` is 0 without crates, else 1 until sharding lands.
-  `run_mutants` needs a changed `.rs` file.
+  `build.rs` selects the whole workspace. `shards` is 0 without crates, `CI_PLAN_SHARDS` (default 4)
+  when the selection is every crate of the workspace (a full plan included), else 1
+  ([Sharded Rust tests](#sharded-rust-tests)). `run_mutants` needs a changed `.rs` file.
 - **client**: `jest` lists changed files under `apps/client/{src,app,tests}` (for
   `jest --findRelatedTests`); `e2e` lists changed specs when nothing else of the client changed;
   `"*"` means all (client config, `packages/**`, the pnpm files, or source changes for `e2e`).
@@ -261,8 +262,8 @@ keeps what pull requests may skip:
 | Job on a proven push | |
 |---|---|
 | `fmt + clippy`, `assertion freeze` | **skipped** (lint and the shell suites ran on the PR) |
-| `build + test (ubuntu-latest)` | runs (`test_os` is the Linux leg on a proven push too) |
-| `static Linux daemons` | runs (`test` needs its artifact) |
+| `build + test (ubuntu-latest)`, `build the test archive`, `core alone, doctests and release budgets` | run (`test_os` is the Linux leg on a proven push too) |
+| `static Linux daemons` | runs (it proves the musl build; no job reads its artifact) |
 | sandbox, sshd | run |
 | `docs check` | runs (cheap, and deliberately unconditional) |
 
@@ -281,12 +282,12 @@ a PR run that was red and merged anyway (admin bypass) would be taken as proven.
 request that skipped jobs by path (docs-only, no daemon-runtime paths) skipped them on the push too:
 `classify` still reads the push's own diff, so the path gates behave as before.
 
-**How the skipped jobs keep `ci complete` honest.** `fmt + clippy` is skipped, not failed, so the
-heavy jobs that `needs: lint` use an explicit condition (`!cancelled()`, `classify` succeeded,
-`lint` is not `failure`, `static Linux daemons` succeeded, then the path gates) instead of the
-implicit `success()`, which would skip them with lint. On a pull request a failed lint still skips
-them. The `test` matrix takes its legs from the `test_os` output of `classify change`. `ci
-complete` and its name are unchanged and treat skipped as satisfied.
+**How the skipped jobs keep `ci complete` honest.** `fmt + clippy` is skipped, not failed. The heavy
+jobs no longer need it (#2382, [Fail fast on a red cheap check](#fail-fast-on-a-red-cheap-check)), and
+they spell their condition out (`!cancelled()`, `classify` succeeded, then the path gates) instead of
+the implicit `success()`, which would skip `test` with a skipped `test-build`. The `test` matrix takes
+its legs from the `test_os` and `shard_matrix` outputs of `classify change`. `ci complete` and its
+name are unchanged and treat skipped as satisfied.
 
 **Notification.** The nightly run's tracking issue now mentions the author of the commit it tested,
 as a direct push's does.
@@ -302,14 +303,15 @@ own jq:
 | Job step | Takes from the plan |
 | --- | --- |
 | `lint`: clippy | `-p <crate>` for the selected crates; `--workspace` when the plan is full, names `*`, or names every crate. `cargo fmt` and clippy of `micold-core` stay workspace-wide. |
-| `test`: build, nextest, doctests | the same selection; the `micold-core` and `micold-daemon` steps (core tests, release budgets, timed history tests) run when the selection has that crate |
+| `test-build`, `test`: the coverage run under nextest | the same selection; `shards` and `shard-matrix` set the number of `test` legs |
+| `test-extra`: build, doctests, core, timed, release budgets | the same selection; the `micold-core` and `micold-daemon` steps (core tests, release budgets, timed history tests) run when the selection has that crate |
 | `client`: Jest | `--findRelatedTests <changed files>`; the whole suite for `*`, an empty list, main and the nightly |
 | `client-e2e`: Playwright | the changed spec files; every spec for `*`; none when the plan lists none |
 
 A Rust or client job also runs when the plan needs it (`plan_rust`, `plan_client`), on top of the existing
 `rust` and `client` outputs, so the plan can add work but never remove what those outputs select. Not
-touched here: nextest sharding, the shell suites in `lint` (all run), `mutants`, and the `kube`,
-`sandbox` and `ssh-remote` jobs. Caching: [Caches and superseded runs](#caches-and-superseded-runs).
+touched here: the shell suites in `lint` (all run), `mutants`, and the `kube`, `sandbox` and
+`ssh-remote` jobs. Caching: [Caches and superseded runs](#caches-and-superseded-runs).
 
 **Safety.** An error or an unparsable plan is empty, and every consumer reads an empty plan as
 everything: the whole workspace, the whole Jest suite, every spec, both job groups needed. `main`,
@@ -335,13 +337,37 @@ did not run at all (no result, cancelled) is already blocked. A documentation-on
 - **pnpm and Playwright.** `setup-node` caches the pnpm store and `actions/cache` the Playwright
   browsers, both keyed on `pnpm-lock.yaml`; a hit saves nothing, so a PR no longer duplicates them
   once main's entry stays resident.
-- **No cache shared between jobs.** `lint` builds clippy metadata, `test` an instrumented
-  (`llvm-cov`) build, `linux-daemons` musl targets: no two produce the same artifacts, so each job
-  keeps its own cache.
-- **nextest in `build + test`.** The core suite, the workspace suite (under `cargo llvm-cov
-  nextest`), the timed history tests and the release budgets all run under nextest; the release
-  budgets one test at a time (`--test-threads 1`), because they measure wall-clock time. Doctests
-  still run with `cargo test --doc`: nextest does not run them.
+- **No cache shared between jobs.** `lint` builds clippy metadata, `test-build` (or `test` with one
+  shard) an instrumented (`llvm-cov`) build, `test-extra` a plain debug and release build,
+  `linux-daemons` musl targets: no two produce the same artifacts, so each job keeps its own cache.
+  A sharded `test` leg restores no cache: it compiles nothing.
+- **nextest.** The core suite, the workspace suite (under `cargo llvm-cov nextest`), the timed
+  history tests and the release budgets all run under nextest; the release budgets one test at a
+  time (`--test-threads 1`), because they measure wall-clock time. Doctests still run with
+  `cargo test --doc`: nextest does not run them.
+
+## Sharded Rust tests
+
+When the plan's `shards` is above 1 (every crate selected, so every full plan), the instrumented
+tests are built once and run in parallel legs (#2382):
+
+- **`test-build`** (`build the test archive`) runs `cargo llvm-cov nextest-archive` over the plan's
+  crates and uploads `nextest-archive.tar.zst` as the `nextest-archive` artifact (one day).
+- **`test`** has one leg per shard (`shard_matrix`, `[1, 2, 3, 4]` by default). Each leg downloads
+  the archive, runs `cargo llvm-cov nextest --archive-file … --partition count:<shard>/<shards>`,
+  compiles nothing, and writes `lcov-<shard>.info` with `cargo llvm-cov report
+  --nextest-archive-file`. `--no-tests=warn` keeps an empty partition green.
+- **`test-extra`** (`core alone, doctests and release budgets`) runs what is not the coverage run,
+  beside the two above: the core alone, the build of the selected crates, the timed history tests,
+  the doctests and the release budgets.
+- **`diff-coverage`** downloads every `lcov-*` artifact and concatenates them; the reader adds up the
+  hit counts of a line across records, so the merged file counts a line run by any leg.
+
+With one shard (a narrower selection) `test-build` is skipped and the single `test` leg builds and
+runs its crates itself, as before. `CI_PLAN_SHARDS` in `ci-plan.sh` sets the count for a large
+selection. The shared helper `.github/actions/install-test-tools` installs strace, nextest and
+(optionally) `cargo-llvm-cov` in all three jobs. `ci complete` treats `test-build` as a Rust job
+when `SHARDS` is above 1, and `test-extra` as a Rust job always.
 
 ## The merge gate
 
@@ -365,24 +391,22 @@ Two properties are load-bearing, and both are asserted by
 Renaming the `ci complete` job breaks the merge gate for every pull request, and no pull request
 can fix it — the ruleset lives in repository settings, not in the repo.
 
-## Fail fast on lint
+## Fail fast on a red cheap check
 
-`build + test`, `sandbox against a real runtime`
-and `remote daemon over a real sshd` list `fmt + clippy` in `needs:` (#957). A formatting or clippy
-failure now shows red at about 2 minutes instead of the ~25 the heavy jobs took to report. The run
-itself closes when `static Linux daemons` finishes (about 3 minutes), because that job does not wait
-on lint; a green run starts those jobs about 95 s later. `static Linux daemons` and `assertion freeze` stay
-parallel with lint: they are short and the daemons job feeds `test`, so gating it would serialise
-the two.
+Until #2382 the heavy jobs (`build + test`, sandbox, sshd) listed `fmt + clippy` in `needs:` (#957),
+and `build + test` also waited on `static Linux daemons`. A red lint then showed in about 2 minutes,
+but a green run started the tests about 8 minutes late. Now every heavy job needs only `classify`
+and starts at once, beside the cheap checks; the `fail-fast` job (`cancel the run on a red cheap
+check`) undoes the cost when one of them goes red:
 
-- **Red lint still blocks.** A job that `needs: lint` is *skipped*, not failed, when lint fails.
-  `ci complete` reads lint's own result (`failure` is `BLOCKED`), so the required check goes red.
-- **The `if:` clauses keep their meaning.** Lint skipped on a docs-only run skips these jobs, as
-  `docs_only` already did. Lint skipped on a [proven main push](#main-pushes-that-repeat-the-pull-request-run)
-  must not, so `test`, sandbox and sshd spell their conditions out (lint is not
-  `failure`) rather than rely on `success()`.
-- Why not cancel siblings on first failure: it needs a token with `actions: write`, and a cancelled
-  run reports `cancelled`, which is less legible than a red lint.
+- It `needs: [classify, lint, client]` and runs on `failure()` of any of them, on pull requests
+  only. It calls `gh run cancel` for its own run with a token holding `actions: write` (that job's
+  permission alone). Main pushes and the nightly run on, so their red shows every failure.
+- **The red check still blocks.** `ci complete` runs on `always()` and reads lint's and the
+  client's own results (`failure` is `BLOCKED`). The cancelled jobs report `cancelled`, also
+  `BLOCKED`. `fail-fast` itself is listed in `ci complete`'s `needs:` but is information only: its
+  result never decides the verdict.
+- A fork's token cannot cancel. The step then warns and the run goes on, as before #2382.
 
 ## The user-guide gate
 

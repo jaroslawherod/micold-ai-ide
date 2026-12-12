@@ -16,6 +16,11 @@
 # was skipped is BLOCKED, and so is every such job when the plan is missing or unparsable (that plan
 # selects everything). A documentation-only change needs neither. A job the plan selected that did
 # not run at all (no result, cancelled) is already BLOCKED by `check`.
+#
+# Sharding and fail fast (#2382 M4b): `test-build` (the nextest archive) is a Rust job when $SHARDS > 1
+# and may only be skipped otherwise; `test-extra` (core alone, doctests, budgets) is a Rust job.
+# `fail-fast` (it cancels the run after a red cheap check) is shown for information and never blocks:
+# the red check itself does.
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
@@ -82,6 +87,9 @@ client_check client "${CLIENT:-}"
 client_check client-e2e "${CLIENTE2E:-}"
 client_check client-e2e-stack "${CLIENTE2ESTACK:-}"
 rust_check test "${TEST:-}"
+if [ "${SHARDS:-1}" -gt 1 ] 2>/dev/null; then rust_check test-build "${TESTBUILD:-}"; else check test-build "${TESTBUILD:-}"; fi
+rust_check test-extra "${TESTEXTRA:-}"
+printf 'info     %-18s %s\n' fail-fast "${FAILFAST:-}"
 rust_check linux-daemons "${LINUXDAEMONS:-}"
 check sandbox "${SANDBOX:-}"
 check ssh-remote "${SSHREMOTE:-}"
@@ -107,12 +115,13 @@ if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     echo "| job | result | gated |"
     echo "| --- | --- | --- |"
     for row in "classify:${CLASSIFY:-}" "lint:${LINT:-}" "client:${CLIENT:-}" "client-e2e:${CLIENTE2E:-}" \
-      "client-e2e-stack:${CLIENTE2ESTACK:-}" "test:${TEST:-}" "linux-daemons:${LINUXDAEMONS:-}" \
+      "client-e2e-stack:${CLIENTE2ESTACK:-}" "test:${TEST:-}" "test-build:${TESTBUILD:-}" "test-extra:${TESTEXTRA:-}" "linux-daemons:${LINUXDAEMONS:-}" \
       "sandbox-runtime:${SANDBOX:-}" "ssh-remote:${SSHREMOTE:-}" "kube-chart:${KUBECHART:-}" \
       "kube-e2e:${KUBEE2E:-}" "local-stack-kind:${LOCALSTACKKIND:-}" "docs:${DOCS:-}" \
       "assertions:${ASSERTIONS:-}"; do
       echo "| ${row%%:*} | \`${row#*:}\` | yes |"
     done
+    echo "| fail-fast | \`${FAILFAST:-}\` | no |"
     echo "| diff-coverage | \`${DIFFCOVERAGE:-}\` | ${GUARDRAIL_COVERAGE_BLOCK:-false} |"
     echo "| mutants | \`${MUTANTS:-}\` | ${GUARDRAIL_MUTANTS_BLOCK:-false} |"
   } >> "$GITHUB_STEP_SUMMARY"

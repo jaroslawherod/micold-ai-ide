@@ -7,6 +7,9 @@
 #   ci-plan-select.sh client-needed     exit 0 when the plan needs the client jobs
 #   ci-plan-select.sh jest-args         `--findRelatedTests <files>`, or nothing (the whole suite)
 #   ci-plan-select.sh e2e-specs         spec files, one per line; `*` for every spec; nothing for none
+#   ci-plan-select.sh shards            the number of test partitions: the plan's `rust.shards`; 1 (one
+#                                       job) when it is missing, below 1 or not a number, or no plan
+#   ci-plan-select.sh shard-matrix      the `test` job's shard matrix: `[1,...,shards]`
 #   ci-plan-select.sh summary           the plan as markdown, with the reason for each skip
 #
 # One rule, as in ci-plan.sh: every doubt selects everything. An empty, unparsable or malformed plan,
@@ -60,6 +63,12 @@ case "${1:-}" in
   e2e-specs)
     if ! valid || yes '.full or (.client.e2e | index("*") != null)'; then echo '*'; exit 0; fi
     q '.client.e2e[]' ;;
+  shards)
+    # Sharding changes how the selection runs, not what: a doubt is the one job that always worked.
+    valid || { echo 1; exit 0; }
+    q '.rust.shards | if type == "number" and . >= 1 then floor else 1 end' 2>/dev/null || echo 1 ;;
+  shard-matrix)
+    jq -nc --argjson n "$("$0" shards)" '[range(1; $n + 1)]' ;;
   summary)
     if ! valid; then echo "Plan unusable or missing: every job is selected."; exit 0; fi
     q '
@@ -70,6 +79,7 @@ case "${1:-}" in
        else
          (if (.rust.crates | length) == 0 then "- Skipped: clippy, tests and the musl daemons (no Rust crate affected)."
           else "- Clippy and tests: " + (if .rust.crates | index("*") then "whole workspace" else (.rust.crates | list) end) end),
+         (if (.rust.shards | type) == "number" and .rust.shards > 1 then "- Tests: \(.rust.shards) shards, run from one nextest archive." else empty end),
          (if (.client.jest | length) == 0 then "- Skipped: Jest (no client source changed)."
           else "- Jest: " + (if .client.jest | index("*") then "whole suite" else (.client.jest | length | tostring) + " changed file(s), related tests only" end) end),
          (if (.client.e2e | length) == 0 then "- Skipped: Playwright specs (no client change reaches them)."
@@ -78,6 +88,6 @@ case "${1:-}" in
          (if .sandbox then empty else "- Skipped: sandbox and ssh-remote runtime jobs (no daemon-runtime path changed)." end)
        end)' ;;
   *)
-    echo "usage: ci-plan-select.sh cargo-args|has-crate <name>|rust-needed|client-needed|jest-args|e2e-specs|summary" >&2
+    echo "usage: ci-plan-select.sh cargo-args|has-crate <name>|rust-needed|client-needed|jest-args|e2e-specs|shards|shard-matrix|summary" >&2
     exit 2 ;;
 esac
