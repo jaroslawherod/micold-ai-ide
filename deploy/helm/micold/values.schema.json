@@ -325,6 +325,39 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "mode": {
+          "type": "string",
+          "enum": [
+            "sidecar",
+            "pod"
+          ]
+        },
+        "storage": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "size": {
+              "type": "string",
+              "minLength": 1
+            },
+            "storageClass": {
+              "type": "string"
+            }
+          }
+        },
+        "enroll": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "tokenSecret": {
+              "type": "string"
+            },
+            "caSha256": {
+              "type": "string",
+              "pattern": "^([0-9a-f]{64})?$"
+            }
+          }
+        },
         "count": {
           "type": "integer",
           "minimum": 0,

@@ -49,6 +49,15 @@ name. A daemon pod runs `micold-daemon enroll` against that URL and sets its own
 url` to the link Service, `https://<release>-orchestrator-link.<namespace>.svc:8443`: the
 enrollment reply carries no link address.
 
+### Daemons in pods of their own
+
+`daemons.mode=pod` runs the daemons as a StatefulSet `<release>-daemon` instead of sidecars: each pod
+has its own volume, the name `local-<ordinal>`, and dials `<release>-orchestrator-link` over mTLS.
+It needs `link.enabled`, `orchestrator.enroll.enabled`, `daemons.image` and a Secret
+(`daemons.enroll.tokenSecret`) with one enrollment token per pod, keys `token-0`, `token-1`, and the
+CA fingerprint in `daemons.enroll.caSha256`. The pod enrolls on its first start only. Deleting a
+pod leaves the others and the orchestrator running. The default stays `sidecar`.
+
 ### Link certificate renewal restarts the pod
 
 The link listener reads its certificate and key once when it starts. A renewed certificate reaches
