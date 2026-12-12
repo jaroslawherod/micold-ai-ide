@@ -82,6 +82,19 @@ expect "shard-matrix: one leg per shard" "[1,2,3,4]" 0 "$sharded" "$stub" shard-
 expect "shard-matrix: no plan is one leg" "[1]" 0 "" "$stub" shard-matrix
 expect "an unknown command fails" "" 2 "$leaf" "$stub" nonsense
 
+# #2463: the `shell suites` job runs the plan's suites; every doubt runs every suite.
+all_suites="$(cd "$ROOT" && ls -1 scripts/tests/*.test.sh)"
+one='{"full":false,"rust":{"crates":[]},"client":{"jest":[],"e2e":[]},"shell":["ci-plan.test.sh"]}'
+none='{"full":false,"rust":{"crates":["a"]},"client":{"jest":[],"e2e":[]},"shell":[]}'
+odd='{"full":false,"rust":{"crates":[]},"client":{"jest":[],"e2e":[]},"shell":["../x.sh"]}'
+expect "shell-suites: the plan's suites" "scripts/tests/ci-plan.test.sh" 0 "$one" "$stub" shell-suites
+expect "shell-suites: no plan is every suite" "$all_suites" 0 "" "$stub" shell-suites
+expect "shell-suites: a full plan is every suite" "$all_suites" 0 "${one/\"full\":false/\"full\":true}" "$stub" shell-suites
+expect "shell-suites: an odd name is every suite" "$all_suites" 0 "$odd" "$stub" shell-suites
+expect "shell-needed: a suite" "" 0 "$one" "$stub" shell-needed
+expect "shell-needed: no suite" "" 1 "$none" "$stub" shell-needed
+expect "shell-needed: no plan" "" 0 "" "$stub" shell-needed
+
 out="$(PLAN="$leaf" "$S" summary)"
 cases=$((cases + 1))
 if grep -q 'micold' <<<"$out" || grep -q 'Skipped: Jest' <<<"$out"; then echo "ok   summary names the skips"

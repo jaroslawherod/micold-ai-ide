@@ -5,6 +5,9 @@
 #   ci-plan-select.sh has-crate <name>  exit 0 when that crate is selected (always, for the workspace)
 #   ci-plan-select.sh rust-needed       exit 0 when the plan needs the Rust jobs (lint, test, linux-daemons)
 #   ci-plan-select.sh client-needed     exit 0 when the plan needs the client jobs
+#   ci-plan-select.sh shell-needed      exit 0 when the plan needs the `shell suites` job (#2463)
+#   ci-plan-select.sh shell-suites      the suites to run, one scripts/tests/<name> per line; every
+#                                       suite of the checkout for a full, missing or malformed plan
 #   ci-plan-select.sh jest-args         `--findRelatedTests <files>`, or nothing (the whole suite)
 #   ci-plan-select.sh e2e-specs         spec files, one per line; `*` for every spec; nothing for none
 #   ci-plan-select.sh shards            the number of test partitions: the plan's `rust.shards`; 1 (one
@@ -55,6 +58,17 @@ case "${1:-}" in
   client-needed)
     valid || exit 0
     yes '.full or (.client.jest | length > 0) or (.client.e2e | length > 0)' ;;
+  shell-needed)
+    valid || exit 0
+    yes '.full or (.shell | length > 0)' ;;
+  shell-suites)
+    # A name that is not a plain suite file name is a doubt: every suite.
+    if valid && ! yes '.full' \
+      && ! q '.shell[]' | grep -qvE '^[A-Za-z0-9._-]+\.test\.sh$'; then
+      q '.shell[] | "scripts/tests/" + .'
+    else
+      (cd "$(dirname "${BASH_SOURCE[0]}")/.." && ls -1 scripts/tests/*.test.sh)
+    fi ;;
   jest-args)
     valid || exit 0
     # Nothing to select (or `*`) is the whole suite: an empty --findRelatedTests would not be.
@@ -84,10 +98,12 @@ case "${1:-}" in
           else "- Jest: " + (if .client.jest | index("*") then "whole suite" else (.client.jest | length | tostring) + " changed file(s), related tests only" end) end),
          (if (.client.e2e | length) == 0 then "- Skipped: Playwright specs (no client change reaches them)."
           else "- Playwright: " + (if .client.e2e | index("*") then "every spec" else (.client.e2e | list) end) end),
+         (if (.shell | length) == 0 then "- Skipped: shell suites (no script, or crate a suite names, changed)."
+          else "- Shell suites: " + (.shell | length | tostring) end),
          (if .kube then empty else "- Skipped: kube jobs (no kube path changed)." end),
          (if .sandbox then empty else "- Skipped: sandbox and ssh-remote runtime jobs (no daemon-runtime path changed)." end)
        end)' ;;
   *)
-    echo "usage: ci-plan-select.sh cargo-args|has-crate <name>|rust-needed|client-needed|jest-args|e2e-specs|shards|shard-matrix|summary" >&2
+    echo "usage: ci-plan-select.sh cargo-args|has-crate <name>|rust-needed|client-needed|shell-needed|shell-suites|jest-args|e2e-specs|shards|shard-matrix|summary" >&2
     exit 2 ;;
 esac

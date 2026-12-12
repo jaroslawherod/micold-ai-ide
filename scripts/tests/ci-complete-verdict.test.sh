@@ -18,7 +18,7 @@ all_ran=(CLIENT=success CLIENTE2E=success CLIENTE2ESTACK=success)
 run() {
   local name="$1" want="$2"; shift 2
   local out got
-  out="$(env CLASSIFY=success LINT=success CLIENT=skipped CLIENTE2E=skipped CLIENTE2ESTACK=skipped \
+  out="$(env CLASSIFY=success LINT=success SHELLSUITES=success CLIENT=skipped CLIENTE2E=skipped CLIENTE2ESTACK=skipped \
     TEST=success TESTBUILD=skipped TESTEXTRA=success FAILFAST=skipped SHARDS=1 LINUXDAEMONS=success SANDBOX=skipped SSHREMOTE=skipped KUBECHART=skipped \
     KUBEE2E=skipped LOCALSTACKKIND=skipped DOCS=success ASSERTIONS=success DIFFCOVERAGE=success \
     MUTANTS=success EVENT=pull_request RUST=true DOCS_ONLY=false FULL_CI=false PR_PROVEN=false \
@@ -94,6 +94,20 @@ run "no plan, rust=false, lint skipped" 1 "${rust_off[@]}" PLAN=
 run "no plan, everything ran" 0 PLAN= "${all_ran[@]}"
 run "docs only, no plan, everything skipped" 0 DOCS_ONLY=true RUST=false EVENT=push PLAN= LINT=skipped TEST=skipped LINUXDAEMONS=skipped
 run "proven push, full plan, lint skipped" 0 EVENT=push PR_PROVEN=true PLAN="$plan_full" LINT=skipped "${all_ran[@]}"
+
+# #2463: the plan, not the `rust` attribute, decides. A path only the shell suites read (rust=true)
+# skips the Rust jobs when the plan selects no crate; the `shell suites` job is checked like a Rust job.
+plan_shell='{"rust":{"crates":[]},"client":{"jest":[],"e2e":[]},"shell":["a.test.sh"],"full":false}'
+shell_only=(PLAN="$plan_shell" RUST=true LINT=skipped TEST=skipped TESTEXTRA=skipped LINUXDAEMONS=skipped)
+run "plan selects no crate, rust=true, Rust jobs skipped" 0 "${shell_only[@]}"
+run "plan selects no crate, ci:full, lint skipped" 1 "${shell_only[@]}" FULL_CI=true
+run "plan needs suites, suites skipped" 1 "${shell_only[@]}" SHELLSUITES=skipped
+run "plan needs suites, suites failed" 1 "${shell_only[@]}" SHELLSUITES=failure
+run "plan needs no suite, suites skipped" 0 SHELLSUITES=skipped
+run "no plan, suites skipped" 1 PLAN= "${all_ran[@]}" SHELLSUITES=skipped
+run "docs only, suites skipped" 0 DOCS_ONLY=true RUST=false PLAN= LINT=skipped TEST=skipped LINUXDAEMONS=skipped SHELLSUITES=skipped
+run "proven push, suites skipped" 0 EVENT=push PR_PROVEN=true PLAN="$plan_full" LINT=skipped SHELLSUITES=skipped "${all_ran[@]}"
+run "push, suites skipped" 1 EVENT=push PLAN="$plan_full" SHELLSUITES=skipped "${all_ran[@]}"
 
 # The summary names what was selected.
 tmp="$(mktemp)"
