@@ -15,6 +15,8 @@
 #   FORCE_FULL_CI               1|true|TRUE|yes forces `full` (the `ci:full` label), as in classify-change.sh.
 #   CI_PLAN_METADATA            a `cargo metadata --no-deps` JSON file to use instead of running cargo
 #                               (the test suite's fixture).
+#   CI_PLAN_SHARDS              how many partitions a large test selection runs in (default 4; not a
+#                               positive number: the default; 0: one job).
 #
 # Safety, one rule: every doubt selects everything. Any error, an unreadable or empty diff, a path this
 # script cannot place, or `cargo metadata` failing prints the full plan (`full: true`) and exits 0. The
@@ -29,7 +31,9 @@
 #   crates       changed workspace crates plus their reverse dependencies (path dependencies, dev included).
 #                Whole workspace: any micold-rust path outside a crate (Cargo.lock, Cargo.toml, toolchain,
 #                clippy.toml, .cargo/**, scripts/**, deploy/**, ...) or a build.rs in a crate.
-#   shards       0 with no crates, else 1 (sharding lands with a later milestone).
+#   shards       0 with no crates; CI_PLAN_SHARDS (4) when the selection is every crate of the workspace
+#                (a large set: ci.yml builds one nextest archive and runs it in that many partitions);
+#                else 1 (one test job).
 #   run_lint     crates is not empty.   run_mutants: a .rs file changed.
 #   client.jest  changed files under apps/client/{src,app,tests}, for `jest --findRelatedTests`; "*" for
 #                config, packages/** or the pnpm files. client.e2e: changed spec files only when nothing
@@ -47,14 +51,17 @@ head="${2:-HEAD}"
 event="${EVENT:-${GITHUB_EVENT_NAME:-pull_request}}"
 
 crates_json='["*"]'
+case "${CI_PLAN_SHARDS:-4}" in '' | *[!0-9]*) shards_large=4 ;; *) shards_large="$((10#${CI_PLAN_SHARDS:-4}))" ;; esac
+[ "$shards_large" -ge 1 ] || shards_large=1
 suites_json='[]'
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
 # full_plan <reason>: everything on. The fallback of every failure path.
 full_plan() {
-  jq -n --argjson crates "$crates_json" --argjson shell "$suites_json" --arg reason "$1" '{
-    rust: {crates: $crates, shards: 1, run_lint: true, run_mutants: true},
+  jq -n --argjson crates "$crates_json" --argjson shell "$suites_json" --arg reason "$1" \
+    --argjson shards "$shards_large" '{
+    rust: {crates: $crates, shards: $shards, run_lint: true, run_mutants: true},
     client: {jest: ["*"], e2e: ["*"], run_real_stack: true},
     shell: $shell, kube: true, sshd: true, sandbox: true, docs_only: false, reason: $reason, full: true}'
   echo "plan: full ($1)" >&2
@@ -233,6 +240,7 @@ else
       $changed | until(. == step; step)')" || fail "cannot compute reverse dependencies"
 fi
 n_crates="$(jq 'length' <<<"$sel_json")" || fail "cannot count crates"
+n_total="$(jq 'length' <<<"$crates_json")" || fail "cannot count crates"
 
 # Client selection.
 if $client_all; then
@@ -260,11 +268,12 @@ reason="$(printf '%s; ' "${notes[@]:-}")"
 reason="${reason%; }"
 [ -n "$reason" ] || reason="selected by changed paths"
 
-plan_json="$(jq -n --argjson crates "$sel_json" --argjson n "$n_crates" --argjson jest "$jest_json" \
+plan_json="$(jq -n --argjson crates "$sel_json" --argjson n "$n_crates" --argjson total "$n_total" \
+  --argjson large "$shards_large" --argjson jest "$jest_json" \
   --argjson e2e "$e2e_json" --argjson shell "$shell_json" --arg reason "$reason" \
   --argjson rust_src "$rust_src" --argjson real_stack "$real_stack" \
   --argjson kube "$(cval kube_paths)" --argjson runtime "$(cval daemon_runtime)" '{
-    rust: {crates: $crates, shards: (if $n == 0 then 0 else 1 end), run_lint: ($n > 0), run_mutants: $rust_src},
+    rust: {crates: $crates, shards: (if $n == 0 then 0 elif $n >= $total then $large else 1 end), run_lint: ($n > 0), run_mutants: $rust_src},
     client: {jest: $jest, e2e: $e2e, run_real_stack: $real_stack},
     shell: $shell, kube: $kube, sshd: $runtime, sandbox: $runtime, docs_only: false, reason: $reason, full: false}')" || fail "cannot assemble the plan"
 printf '%s\n' "$plan_json"

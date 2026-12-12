@@ -2,6 +2,7 @@
 # Drives scripts/ci-plan.sh (#2382) over crafted diffs, each in a throwaway repository whose
 # .gitattributes is copied from this one. `cargo metadata` is stubbed by a fixture
 # (CI_PLAN_METADATA): core <- daemon <- e2e, and a leaf crate `tool`. Nothing is compiled.
+# `shards` is 1 below the whole workspace, CI_PLAN_SHARDS (4) at it.
 #
 # The invariant: every doubt (error, unknown path, empty or unreadable diff, a non-PR event,
 # ci:full) prints the full plan, never a smaller one.
@@ -65,14 +66,18 @@ check() {
 plan "leaf crate" '.full == false and .rust.crates == ["tool"] and .rust.run_lint and .rust.shards == 1
   and .rust.run_mutants and .client.jest == [] and .shell == [] and .kube == false' crates/tool/src/lib.rs
 # Shared crate: its reverse dependencies follow.
-plan "shared crate" '.rust.crates == ["core","daemon","e2e"] and (.full | not)' crates/core/src/lib.rs
+plan "shared crate" '.rust.crates == ["core","daemon","e2e"] and (.full | not) and .rust.shards == 1' crates/core/src/lib.rs
 plan "middle crate" '.rust.crates == ["daemon","e2e"]' crates/daemon/tests/x.rs
 # Non-source file of a crate: selected, no mutants.
 plan "crate non-source" '.rust.crates == ["tool"] and (.rust.run_mutants | not)' crates/tool/README.txt
 # Whole-workspace triggers.
 for f in Cargo.lock Cargo.toml rust-toolchain.toml clippy.toml .cargo/config.toml crates/tool/build.rs; do
-  plan "whole workspace: $f" '.rust.crates == ["core","daemon","e2e","tool"] and (.full | not)' "$f"
+  plan "whole workspace: $f" '.rust.crates == ["core","daemon","e2e","tool"] and (.full | not) and .rust.shards == 4' "$f"
 done
+# Sharding (#2382 M4b): a selection of every crate is large and runs in CI_PLAN_SHARDS partitions (4).
+ENVV="CI_PLAN_SHARDS=6" plan "shards from CI_PLAN_SHARDS" '.rust.shards == 6' Cargo.lock
+ENVV="CI_PLAN_SHARDS=many" plan "a malformed CI_PLAN_SHARDS is the default" '.rust.shards == 4' Cargo.lock
+ENVV="CI_PLAN_SHARDS=0" plan "CI_PLAN_SHARDS=0 is one job" '.rust.shards == 1' Cargo.lock
 # Client only: no Rust, jest and e2e selected by file.
 plan "client source" '.rust.crates == [] and .rust.shards == 0 and (.rust.run_lint | not) and (.rust.run_mutants | not)
   and .client.jest == ["apps/client/src/a/b.ts"] and .client.e2e == ["*"] and .client.run_real_stack and (.full | not)' apps/client/src/a/b.ts
@@ -98,7 +103,7 @@ plan "docs only" '.docs_only and (.full | not) and .rust.crates == [] and .shell
 plan "kube path" '.kube and (.sandbox | not) and (.full | not)' deploy/helm/Chart.yaml
 plan "daemon runtime" '.sandbox and .sshd and .client.run_real_stack and (.kube | not)' packaging/sandbox/Dockerfile
 # Workflow change, and unknown path: full.
-plan "workflow change" '.full and .reason != "" and .rust.crates == ["core","daemon","e2e","tool"]' .github/workflows/ci.yml
+plan "workflow change" '.full and .reason != "" and .rust.crates == ["core","daemon","e2e","tool"] and .rust.shards == 4' .github/workflows/ci.yml
 plan "unknown path" '.full and (.reason | startswith("unknown path"))' mystery/new.bin
 # Events and ci:full.
 ENVV="EVENT=push" plan "push runs everything" '.full and .client.jest == ["*"]' crates/tool/src/lib.rs
@@ -115,7 +120,7 @@ out="$(cd "$d" && CI_PLAN_METADATA="$work/metadata.json" "$PLAN" HEAD no-such-re
 check "unreadable diff (bad head)" '.full' "$out"
 # Metadata missing or garbage: full, with a crate list that cannot be wrong.
 out="$(cd "$d" && CI_PLAN_METADATA="$work/none.json" "$PLAN" HEAD HEAD 2>/dev/null)"
-check "metadata unreadable" '.full and .rust.crates == ["*"]' "$out"
+check "metadata unreadable" '.full and .rust.crates == ["*"] and .rust.shards == 4' "$out"
 echo '{' >"$work/bad.json"
 out="$(cd "$d" && CI_PLAN_METADATA="$work/bad.json" "$PLAN" HEAD HEAD 2>/dev/null)"
 check "metadata garbage" '.full and .rust.crates == ["*"]' "$out"
