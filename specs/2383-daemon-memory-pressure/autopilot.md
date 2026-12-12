@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: fix/2383_daemon-host-6-gib-cgroup-is-oom-killed-when
 - **Started**: 2026-12-11
 - **Phase**: milestone M4
-- **Next step**: M4 T026 (Playwright visual check) needs a browser: see Open escalation; then PR.
+- **Next step**: M4 PR open; orchestrator waits on CI and merges; next M5a.
 
 ## Pull requests
 
@@ -29,7 +29,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M1 | T001–T008 | full | Memory gate and unit cap (`supervisor.sh gate`, `cap`, orchestrator-bot skill) | #2385 | merged |
 | M2 | T009–T015 | full | Memory-derived `CARGO_BUILD_JOBS`, measured peaks, sizing table, ops example units | #2386 | merged |
 | M3 | T016–T021 | full | Daemon memory sampler, log deltas, memory wire message | #2396 | merged |
-| M4 | T022–T026 | full | Client memory warning banner above 85% | - | T022-T025 done, T026 awaits decision |
+| M4 | T022–T026 | full | Client memory warning banner above 85% | - | in review |
 | M5a | T027–T034b | full | Auto-resume after daemon restart, OOM flag (daemon side) | - | pending |
 | M5b | T035–T036b | full | Sidebar "lost to OOM" marker and waiting badge | - | pending |
 | M6 | T038–T041 | full | Build sub-cgroup, per-child oom_score_adj, three-unit acceptance run | - | pending |
@@ -85,7 +85,7 @@ None.
 
 ## Open escalation
 
-Category: scope/heavy tooling. M4 T026 requires the web client Playwright screenshots (`mise run client-e2e`), which needs a browser; the run forbids browsers on the 6 GiB host. T022-T025 are done, scoped gate (lint, typecheck, Jest sidebar/settings/i18n/protocol) green, reviews A (CLEAN) and B (one MAJOR, fixed: shared NoticeBanner in `components/`) done. Options: (1) (Recommended) leave T026 to CI/a later visual pass, tick it with a note, open the PR; (2) run client-e2e here with an approved browser.
+None. Resolved by the user: T026 deferred to CI or a later visual pass (no browser on the host); noted in the PR body. M4 review B round 2 (sonnet) CLEAN.
 
 ## Follow-ups not done
 
