@@ -45,7 +45,7 @@ verdict() {
     if printf '%s\n' "$line" | grep -qx success; then continue; fi
     case "$(printf '%s\n' "$line" | head -1)" in
       pending) pending=1 ;;
-      skipped | cancelled) missing=1 ;;
+      skipped) missing=1 ;;
       *) echo "red: '$name' is $(printf '%s\n' "$line" | head -1) on $SHA" >&2; echo red; return ;;
     esac
   done
@@ -62,7 +62,7 @@ deadline=$((SECONDS + WAIT_MINUTES * 60))
 while [ "$v" = pending ]; do
   if [ "$SECONDS" -ge "$deadline" ]; then echo "timed out waiting for the e2e jobs on $SHA" >&2; exit 1; fi
   sleep "$POLL_SECONDS"
-  v="$(verdict)"
+  v="$(verdict)" || v=pending # a transient API failure while waiting is not a verdict
   # A dispatched run that has not created its jobs yet reads as missing: keep waiting.
   [ "$v" = missing ] && v=pending
 done
