@@ -241,6 +241,7 @@ export function Sidebar({
   filter?: string;
 } = {}) {
   const t = useT();
+  const { orchestrator } = useApi();
   const snapshot = useSnapshot((s) => s.snapshot);
   const failed = useSnapshot((s) => s.failed);
   const connection = useSnapshot((s) => s.connection);

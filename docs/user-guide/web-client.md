@@ -1042,3 +1042,14 @@ falls to 85% or below. The figure is read from the orchestrator every 30 seconds
 
 A daemon that has no cgroup memory figures (macOS, or a host without cgroup files) shows no
 warning and no error.
+
+### Sessions after a daemon restart
+
+When a daemon restarts, it resumes the sessions that were running, with the same id and worktree.
+Two things can show on a session's row in the sidebar:
+
+- **Waiting for memory.** The daemon holds a session back while the host has too little free memory
+  to start it, and starts it once memory frees up. Nothing to do; the badge goes away on its own.
+- **Lost to an out-of-memory kill.** The kernel killed the session's process because the cgroup ran
+  out of memory. Choose the dismiss button on the row to clear the marker. The marker also clears
+  when the session ends normally, and it stays through further daemon restarts until you dismiss it.
