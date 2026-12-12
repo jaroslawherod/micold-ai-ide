@@ -397,11 +397,16 @@ Today every MCP tool resolves its target inside the caller's own project (`Calle
 FR-010 of spec 034), and the worktree `parent` link and scope (spec 1857) are inside one project.
 Both must open up for a coordinator, and only for a coordinator.
 
-- **Assignment as permission.** The orchestrator stores `coordinator_projects` (coordinator,
-  project, allowed actions). A coordinator's tool call names a project; the orchestrator checks
-  the assignment before the call reaches a daemon. A project may opt out. An unassigned project is
-  refused with a reason. Workers get no assignment: they act only in the project they were created
-  in (fixed at creation).
+- **Assignment as permission (decided).** When the user creates a coordinator, the user selects
+  the projects accessible to it, that is, the projects on which it may create workers, from the
+  projects the user can access. The orchestrator stores the selection as `coordinator_projects`
+  (coordinator, project, allowed actions). A coordinator's tool call names a project; the
+  orchestrator checks the selection before the call reaches a daemon, so the coordinator can create
+  workers only in the selected projects. **Only the user can change the selection later, never the
+  coordinator**: no coordinator tool writes it, a role policy row refuses any attempt, and a change
+  by the user is audited. A project may opt out. An unselected project is refused with a reason.
+  Workers get no assignment: they act only in the project they were created in (fixed at
+  creation).
 - **Refs.** Tool refs become `project / worktree` and **never name a daemon**; the orchestrator
   resolves the daemon from the placement record. Plain `worktree` refs keep meaning "my project".
 - **Parent link across projects.** A worker in project B has the coordinator's state area (no
@@ -441,7 +446,8 @@ project worktrees and their usual issue branches.
     skips what it did (at-least-once delivery, epic M7).
   - `memory.md`: durable facts and the user's standing decisions (Orca's `MEMORY.md` analogue).
   - `decisions.md` and `notes/`: answered questions and scratch.
-  - `coordinator.toml`: role, assigned projects, caps, and the provenance of the copy (template
+  - `coordinator.toml`: role, the projects the user selected (a mirror of the orchestrator's
+    `coordinator_projects`, which is the authority), caps, and the provenance of the copy (template
     URL and the commit it was copied from, see *Templates*). Written by the runtime; informational
     only, nothing re-reads it.
   - `template/`: the files copied once from the template reference at creation (preamble, skills,
@@ -551,7 +557,7 @@ What the runtime must do to resolve, read and copy the reference:
    Template text is not run and must not hold secrets (the secret check of the state repo applies
    to the copy too).
 5. **Copy once.** Write the files into the new state repo under `template/` (history stripped),
-   fill `coordinator.toml` with the parameters (name, assigned projects, caps), and make the first
+   fill `coordinator.toml` with the parameters (name, the projects the user selected, caps), and make the first
    commit with a trailer `template: <url>@<commit>` as provenance. Nothing is written back to the
    reference. The coordinator preamble is injected at every start, resume and reset from the copy
    in the state repo, not from the external repository.
@@ -660,7 +666,7 @@ component.
 | 22 | OB (Ledger) | Write the ledger before each effect | Runtime commits the state repo before the effect and pushes; epic rows are write-ahead in the store | coordinator, E |
 | 23 | OB (Heartbeat) | Report in one short block, notify only on dead, asking, finished | Daemon notifications from events (existing attention path) | coordinator |
 | 24 | AS (Restart) | A restarted supervisor re-reads state, never rebuilds the queue | Store-backed epic state; a restarted coordinator re-reads its state repo, no file queue to rebuild | E, coordinator |
-| 25 | OB (Inputs and limits) | Projects other than this one are unreachable (today); the prompt lists assigned projects | Orchestrator: coordinator assignments per project (permission) and placement; workers get one project, no daemon | coordinator |
+| 25 | OB (Inputs and limits) | Projects other than this one are unreachable (today); the prompt lists assigned projects | Orchestrator: the user's project selection at coordinator creation (permission, changed only by the user) and placement; workers get one project, no daemon | coordinator |
 | 26 | OB, AS (Delegate) | Run from the project root (`default`), start each child on this daemon | Runtime creates each role's own area on the daemon the scheduler chose; the agent starts a unit, not a place | coordinator |
 
 Stays in the skills (judgment, owned by the coordinator): how to split a goal or epic into units,
@@ -707,14 +713,16 @@ They are code and store rows, not an agent's context.
   the user's approval for that PR or a standing auto-merge permission (per coordinator and
   project) the user granted; both are checked and audited by the daemon.
 - Is created **only by the user**, from a template (decided); no coordinator or worker creates
-  one.
+  one. At creation the user **selects the projects** it may use (from the projects the user can
+  access); only the user can change that selection later, never the coordinator (decided).
 - Receives events: worker stopped, idle, asked, done, PR changed, orphan found, escalation, epic
   done. They wake it promptly if it is parked (see *Event-driven wake*).
 - Runtime does for it: the state repo (commit per change, push, lease and epoch, move), the
   template copy made at creation, registry of coordinators and projects, the user-facing question inbox,
   notifications, a summary of units per epic, approval records.
-- Belongs to **no project**. It holds assignments (permissions) for the projects it may act in,
-  and may create workers in any of them. It is placed on a daemon by the orchestrator; it never
+- Belongs to **no project**. It holds assignments (permissions) for the projects the user selected
+  for it, and may create workers in any of them and in no other; the runtime enforces this and
+  only the user can change the selection. It is placed on a daemon by the orchestrator; it never
   names or sees a daemon, and is restarted or moved by the scheduler.
 - Its tool calls carry a project; the orchestrator authorizes each against the assignment. Its
   ledger spans projects and epics; its inbox shows every project's questions.
@@ -864,8 +872,8 @@ is built, and Orca ships.
   Markdown-and-prompt bot cannot offer. It also fits several projects and several daemons.
 - **Risks**: cross-project reach widens the blast radius of one wrong coordinator; a project can
   lose its coordinators (opt-out, open question 3); credentials differ per project.
-- **Improvement**: assignment carries a mode per project (read, delegate), no project until the user
-  grants it; every cross-project call is audited (epic M6).
+- **Improvement**: assignment carries a mode per project (read, delegate), no project until the
+  user selects it at creation (only the user changes it later, decided); every cross-project call is audited (epic M6).
 
 ### 5. Each role has its own place: a state area for the coordinator, a worktree for the worker
 
@@ -1050,9 +1058,10 @@ and plan for #2404 will refine them. Numbering is new (21 milestones, see *Chang
     refused without either, done with a PR approval, done with a standing permission, refused
     after the permission is revoked.
 12. **Coordinator assignments and project-less parent.** Orchestrator store: coordinator record
-    (no owner project), `coordinator_projects` as permission, unit rows keyed by epic, project
-    and unit; the parent link and `neighbourhood` accept a project-less parent. Test: store
-    tests; a worker in any project reports the right parent.
+    (no owner project), `coordinator_projects` as the permission the user sets at creation and is the
+    only one to change, unit rows keyed by epic, project and unit; the parent link and
+    `neighbourhood` accept a project-less parent. Test: store tests; a worker in any project reports
+    the right parent; a coordinator call that would change its own project selection is refused.
 13. **Internal git server and coordinator state repo.** An internal git server deployed in the
     cluster with the orchestrator (Kubernetes assumed); one repo per coordinator or a branch per
     coordinator, whichever is simpler; per-daemon short-lived credentials from the orchestrator;
@@ -1091,8 +1100,12 @@ and plan for #2404 will refine them. Numbering is new (21 milestones, see *Chang
     skills to the judgment parts (rules 1 to 26 above removed from them); rename the
     `orchestrator-bot` skill to the coordinator name and delete `autopilot-supervisor`. Test:
     skill length and a manual run on the kind stack.
-21. **Coordinator registry and question inbox.** Epic M2 and M4 re-scoped to the role model.
-    Test: store tests and web e2e.
+21. **Coordinator registry, creation and question inbox.** Epic M2 and M4 re-scoped to the role
+    model. Creating a coordinator is a user action in the web client: choose the template, the name
+    and the projects it may use (a multi-select of the projects the user can access); the runtime
+    stores the selection as `coordinator_projects`, and only the user edits it afterwards. Test:
+    store tests and web e2e: create with two projects selected, the coordinator creates a worker
+    in each and is refused in a third, the user changes the selection, the coordinator cannot.
 
 Cross-project tools (epic M3), budgets and audit (epic M6) follow unchanged.
 
@@ -1138,6 +1151,9 @@ None. The last four were answered by the user:
 - **Coordinator writes outside the layout:** the runtime reports it and refuses the next
   delegation until fixed; it does not block milestone 3.
 - **Worker reassignment:** never, a worker stays in its project.
+- **Project selection:** when the user creates a coordinator, the user selects the projects on
+  which it may create workers; the runtime enforces it; only the user can change it later, never
+  the coordinator (from the user's decision on #2404 at 14:32 UTC, relayed by the parent).
 - **memory.md and decisions.md:** the user edits only the latest versions; git history is for the
   coordinator's own use, hidden from the user at first.
 - **Git server for coordinator state:** an internal server in the cluster (Kubernetes assumed);
@@ -1252,6 +1268,12 @@ and the user's words are logged in `orchestrator-roles-decisions.md`. Structure 
   (template reader and one-time copy, replaces the template milestone). Re-scoped: 1, 6, 7, 9, 12, 13 to
   15, 20, 21 (coordinator and worker only; pointer delivery, receipts, edge-triggered events,
   circuit breaker).
+- **Project selection at coordinator creation (relayed decision, 14:32 UTC).** The user selects
+  the projects accessible to a new coordinator, that is, where it may create workers; the runtime
+  enforces it; only the user can change the selection later, never the coordinator. Applied to
+  cross-project work (assignment as permission), the coordinator responsibilities, the template
+  parameters (allowed projects), rule 25, comparison 4, milestones 12 and 21 and the *Decided*
+  list; logged as decision 26 in `orchestrator-roles-decisions.md`.
 - **Decisions log and source of truth.** The review copy of this document (a Claude doc) is
   dropped; the repository is the only source of truth. Added `orchestrator-roles-decisions.md`
   (every user comment verbatim with its outcome, plus the earlier instructions from #2404) and a

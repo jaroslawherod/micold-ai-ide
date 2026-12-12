@@ -42,6 +42,7 @@ the outcome of the first points to the second.
 | 23 | Events wake the coordinator promptly (event-driven), not held | entry 26 (14:23:08) |
 | 24 | Project opt-out covers new units; existing ones finish | entry 27 (14:23:23) |
 | 25 | Source of truth: state repo for decisions and memory; orchestrator database for units and status | entry 28 (14:24:10) |
+| 26 | When the user creates a coordinator, the user selects the projects it may use (where it may create workers); the runtime enforces it; only the user changes it later, never the coordinator | entry 29 (14:32:48, relayed, not a doc comment) |
 
 ## Log of the user's comments on the Claude doc (chronological)
 
@@ -325,6 +326,26 @@ the outcome of the first points to the second.
 
 - **Outcome:** Decided as recommended (after clarification): the git state repo for what the coordinator decides and remembers; the orchestrator database for where units run and their status.
 - **Landed in** `orchestrator-roles-orca-analysis.md`: Open questions; Gaps found.
+
+### 29. 14:32:48 (relayed by the parent, not a doc comment)
+
+- **Source:** a comment on issue #2404, posted by the orchestrator bot on the user's behalf, and the
+  parent session's relay of the user's message to this unit. It is not a comment on the Claude doc,
+  so it has no anchored text (the same kind of entry as entry 3's template correction).
+- **Issue comment (verbatim):**
+
+> Added decision from the user (2026-12-12): **when the user creates a coordinator (bot), the user selects the projects that are accessible to the coordinator, that is, the projects on which it may create workers.** The selection is part of creation, from the projects the user can access. The coordinator can create workers only in those projects; the runtime enforces it (see the assignment or permission of projects in the analysis). To be reflected in the analysis, the decisions file, the template parameters (allowed projects) and the plan.
+
+- **Parent's relay (verbatim):**
+
+> When the user creates a coordinator (bot), the user selects the projects accessible to it, that is, the projects on which it may create workers; the runtime enforces this, and only the user can change the selection later, never the coordinator.
+
+- **Outcome:** Decided (new). The user selects the projects at coordinator creation; the runtime
+  enforces them; only the user can change the selection, never the coordinator.
+- **Landed in** `orchestrator-roles-orca-analysis.md`: Projects, daemons and placement (Cross-project
+  work, Assignment as permission); Runtime responsibilities per role and for the epic (Coordinator);
+  Templates (parameters); Prompt rules (rule 25); Comparison 4; Proposed milestones (12, 21); Open
+  questions (Decided).
 
 ## Earlier instructions from the issue #2404 comments
 
