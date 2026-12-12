@@ -117,7 +117,7 @@ the 6 GiB host figure is set anywhere in the repo (only test fixtures use it:
 - The cluster-wide live-unit cap is the sum over healthy pods, from M17 facts; M18 places on the pod
   with headroom and refuses with `no_capacity` when none has it. The "three live units" rule of the
   6 GiB host daemon stays only for a single host daemon.
-- With one pod per coordinator and per worker (Pods 5) the cap becomes the namespace's quota, and a
+- With one pod per coordinator and per worker (P5) the cap becomes the namespace's quota, and a
   coordinator pod gets a small limit, a worker pod a build-sized one.
 
 ### Steps, in safe order
