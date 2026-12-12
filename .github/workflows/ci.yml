@@ -958,8 +958,8 @@ jobs:
     # against it by scripts/e2e-kind.sh, which deletes the cluster at exit. Gated like kube-chart.
     # The image build uses the Dockerfile's BuildKit cache mounts only (cold on every run).
     # #2427: one serial run took ~34 min (builds 8.5, suites 24.6). Three shards, each its own
-    # cluster, run in parallel, and scripts/e2e-kind.sh creates the cluster and builds the images at
-    # the same time. Every suite and the seeded-breakage matrix still run, in exactly one shard:
+    # cluster, run in parallel, and scripts/e2e-kind.sh creates the cluster while the images build
+    # (the images build one after the other: side by side they were slower, see e2e-kind.sh). Every suite and the seeded-breakage matrix still run, in exactly one shard:
     #   base    ops restart link refusal + the matrix (the placeholders network, ui are listed)
     #   auth    auth (the longest suite, ~9 min)
     #   tokens  tokens + the pod-recovery case of restart (restart runs whole here: ~35 s more)
@@ -971,7 +971,7 @@ jobs:
       && (needs.classify.outputs.pr_proven != 'true' || needs.classify.outputs.kube_paths != 'true')
       && (github.event_name != 'pull_request' || needs.classify.outputs.kube_paths == 'true') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30 # #2427: a shard runs ~13 to 18 min; was 40 for the serial job (#2277)
+    timeout-minutes: 30 # #2427: a shard runs ~13 to 19 min; was 40 for the serial job (#2277)
     strategy:
       fail-fast: false
       matrix:

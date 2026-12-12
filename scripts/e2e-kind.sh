@@ -157,18 +157,28 @@ image_build() {
   fi
 }
 
+# One job builds the images one after the other: they share the Dockerfile's cargo cache mounts,
+# so the daemon and fake images reuse what the orchestrator build compiled (2:11 for the daemon
+# image against 10 min when the builds ran side by side on the 4-core runner, #2427: they split the
+# cores and could not share a mount, which also fails with "File exists" in the registry).
+build_images() {
+  image_build "$IMAGE" || return 1
+  if [ "$want_tokens" = 1 ]; then
+    image_build "$DAEMON_IMAGE" daemon || return 1
+    image_build "$FAKE_IMAGE" fake-github || return 1
+  fi
+  # The auth suite's sign-in release needs the fake identity provider (#1733 M2).
+  if [ "$want_auth" = 1 ]; then
+    image_build "$IDP_IMAGE" fake-idp || return 1
+  fi
+}
+
 extra=""
 [ "$want_tokens" = 1 ] && extra="$extra, $DAEMON_IMAGE, $FAKE_IMAGE"
 [ "$want_auth" = 1 ] && extra="$extra, $IDP_IMAGE"
-say "creating kind cluster $cluster and building $IMAGE (with the auth-test-control feature: the e2e image only)$extra in parallel"
+say "creating kind cluster $cluster while building $IMAGE (with the auth-test-control feature: the e2e image only)$extra"
 par_start cluster kind create cluster --name "$cluster" --wait 300s
-par_start orchestrator image_build "$IMAGE"
-if [ "$want_tokens" = 1 ]; then
-  par_start daemon image_build "$DAEMON_IMAGE" daemon
-  par_start fake-github image_build "$FAKE_IMAGE" fake-github
-fi
-# The auth suite's sign-in release needs the fake identity provider (#1733 M2).
-[ "$want_auth" = 1 ] && par_start fake-idp image_build "$IDP_IMAGE" fake-idp
+par_start images build_images
 par_rc=0
 for i in "${!par_pids[@]}"; do
   step_rc=0

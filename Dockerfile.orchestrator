@@ -16,11 +16,9 @@ COPY . .
 ENV CARGO_TARGET_DIR=/build/target
 # #1733: the e2e build passes `--build-arg CARGO_FEATURES=auth-test-control` (the AUTH_TEST_CONTROL
 # hook, scripts/e2e-kind.sh); the release image is built with none.
-# #2427: sharing=private on every cache mount: e2e-kind.sh builds the images at the same time, and
-# concurrent cargo runs in one shared registry mount fail ("failed to unpack ... File exists").
 ARG CARGO_FEATURES=""
-RUN --mount=type=cache,sharing=private,target=/usr/local/cargo/registry \
-    --mount=type=cache,sharing=private,target=/build/target \
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/build/target \
     cargo build --release --locked -p micold-daemon --bin micold-daemon ${CARGO_FEATURES:+--features "$CARGO_FEATURES"} \
     && install -m 0755 /build/target/release/micold-daemon /micold-daemon
 
@@ -74,8 +72,8 @@ ENTRYPOINT ["/micold-daemon"]
 # The fake GitHub (`--target fake-github`; scripts/local-stack-kind.sh with MICOLD_LOCAL_FAKES=1 and
 # scripts/e2e-kind.sh, #2126): tests only, never a release image. `git http-backend` serves clones.
 FROM builder AS fake-github-build
-RUN --mount=type=cache,sharing=private,target=/usr/local/cargo/registry \
-    --mount=type=cache,sharing=private,target=/build/target \
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/build/target \
     cargo build --release --locked -p micold-e2e --bin micold-fake-github \
     && install -m 0755 /build/target/release/micold-fake-github /micold-fake-github
 
@@ -90,8 +88,8 @@ ENTRYPOINT ["/micold-fake-github"]
 # The fake identity provider (`--target fake-idp`; scripts/e2e-kind.sh, #1733 M2, FR-024): GitHub-
 # and Google-shaped sign-in for the `auth` suite. Tests only, never a release image.
 FROM builder AS fake-idp-build
-RUN --mount=type=cache,sharing=private,target=/usr/local/cargo/registry \
-    --mount=type=cache,sharing=private,target=/build/target \
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/build/target \
     cargo build --release --locked -p micold-e2e --bin micold-fake-idp \
     && install -m 0755 /build/target/release/micold-fake-idp /micold-fake-idp
 
