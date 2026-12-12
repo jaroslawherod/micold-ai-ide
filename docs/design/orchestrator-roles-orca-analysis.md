@@ -6,11 +6,13 @@ source. Facts about Orca come from its public docs and, where marked **source**,
 anything neither showed is marked **unverified**.
 
 **Naming.** micold has two roles: **coordinator** and **worker**. The coordinator is what earlier
-drafts and the issue body call the "bot" (top level, the only role that talks to the user). The
+drafts and the issue body call the "bot" (top level, the only role that talks to the user, and
+the only role created by the user, from a template). The
 `orchestrator-bot` skill keeps its name as the *current implementation name* of the coordinator
 skill; it is renamed when the skill is rewritten (milestone 20). Orca has its own "coordinator"
 and its own "Orca bots"; in this document **Orca coordinator** and **Orca bot** always name
-Orca's, and an unqualified "coordinator" is micold's.
+Orca's, and an unqualified "coordinator" is micold's. **"Bot" stays the name the user sees**,
+as in Orca; "coordinator" is the role in the runtime and in this document.
 
 ## Which Orca
 
@@ -294,6 +296,13 @@ session; a worker has a project, the coordinator has none.
 a daemon. The agent never chooses, names or learns its daemon: tools take no daemon argument, and
 `whoami` and `neighbourhood` do not report one beyond what scope needs.
 
+**Target topology (user decision).** Build the simplest version first, but design for
+distribution. The end target is **one daemon pod per coordinator and per worker instance**, all
+communicating in an event-driven way **through the orchestrator**: no direct pod-to-pod channel.
+Consequences for the milestones: every message and event is an orchestrator record (milestones 6
+and 7); no role may assume a shared disk or a shared daemon; the "same daemon" preferences below
+are early shortcuts, not rules.
+
 ### What the daemon registry needs
 
 - Per daemon: id, online state and last heartbeat, memory limit and use (the cgroup figures
@@ -312,7 +321,8 @@ a daemon. The agent never chooses, names or learns its daemon: tools take no dae
 - **Inputs:** unit (project, role, issue), registry facts above, current placements, the queue.
 - **Rule order:** daemons that hold or may clone the repo; healthy; under cap and above the memory
   threshold; then least loaded. A tie breaks on the coordinator's own daemon to keep a tree
-  together (a preference, not a rule; open question 6).
+  together (an early shortcut for the single-daemon start, not a rule, since the target is one pod
+  per instance; open question 6).
 - **Output:** a placement written before the effect (write-ahead), a refusal with a reason, or a
   queue position. The queue (rule 4) is per epic and global: a unit waits for a slot anywhere
   eligible.
@@ -353,9 +363,10 @@ messages, notifications or errors.
   (b) **create the worktree** there (clone first if the repo is absent); (c) **start the session**
   bound to that worktree; (d) **confirm**: the daemon reports the session running and the
   placement turns `active`. A step that fails releases the reservation and retries on the next
-  candidate; after the candidates run out the unit queues. Orca's start has a readiness timeout
-  (60 s, `orchestration-timing-budgets.ts`) and a client grace on top; the reservation timeout
-  (open question 19) plays that role.
+  candidate; after the candidates run out the unit queues. A reservation waits at most **120 s**
+  (decided, open question 19) for the worktree and session to confirm, then is released and the
+  next candidate is tried. Orca's start has a 60 s readiness timeout and a client grace on top
+  (`orchestration-timing-budgets.ts`, source).
 - **What the user sees instead:** the unit's state (`queued`, `starting`, `running`), never a
   place. Errors say capacity or availability: "no capacity right now, queued at position 3",
   "this project is unavailable, retrying". Support and audit keep the daemon id in logs only.
@@ -627,7 +638,7 @@ component.
 | 17 | OB (Context reset) | After `/clear`, resend the orchestrator block | Daemon injects the preamble at every (re)start and after reset | all |
 | 18 | OB (Cleanup) | Delete a worktree only when PR merged, `DONE` received, owned, clean | Epic cleanup: same four checks, then `delete_worktree` | E |
 | 19 | OB (Every task starts as a unit) | The coordinator never does a task in its own session; every task is a worktree plus a worker | Role policy: a coordinator has no repo-file edits | coordinator |
-| 20 | OB | The coordinator never merges a PR the user has not approved | Runtime merge action, allowed only with a user approval record; the coordinator requests it | coordinator |
+| 20 | OB | The coordinator never merges a PR the user has not approved | Runtime merge action, allowed only with the user's approval for that PR, or with a **standing auto-merge permission** the user granted for that coordinator and project; the daemon checks and audits both; the coordinator requests it | coordinator |
 | 21 | OB (Inputs) | Cross-project reach is refused (today) | Daemon policy plus coordinator registry (epic M2, M3) | coordinator |
 | 22 | OB (Ledger) | Write the ledger before each effect | Runtime commits the state repo before the effect and pushes; epic rows are write-ahead in the store | coordinator, E |
 | 23 | OB (Heartbeat) | Report in one short block, notify only on dead, asking, finished | Daemon notifications from events (existing attention path) | coordinator |
@@ -675,7 +686,11 @@ They are code and store rows, not an agent's context.
 - Is the **only** role that talks to the user: the daemon sends user notifications and questions
   only for the coordinator; workers have no `AskUserQuestion` path to the user.
 - Creates epics and asks the runtime for workers; cannot edit repo files, run git writes or open
-  PRs, and cannot merge: it requests a merge and the runtime performs it with an approval record.
+  PRs, and cannot merge on its own authority: it requests a merge and the runtime performs it with
+  the user's approval for that PR or a standing auto-merge permission (per coordinator and
+  project) the user granted; both are checked and audited by the daemon.
+- Is created **only by the user**, from a template (decided); no coordinator or worker creates
+  one.
 - Receives events: worker stopped, idle, asked, done, PR changed, orphan found, escalation, epic
   done.
 - Runtime does for it: the state repo (commit per change, push, lease and epoch, move), the
@@ -913,8 +928,8 @@ is built, and Orca ships.
    answers (6)**: copy Orca's pattern (source); it closes duplicate answers and lost mail.
 4. **Restart ladder, reset and cleanup (9, 10)**: bounded backoff with a 3-attempt circuit breaker
    keeps long runs alive; cleanup keeps disk under the 6 GiB limit.
-5. **Approval records and runtime merge (11)**: the coordinator never merges; this is what lets
-   the supervisor go.
+5. **Approval records and runtime merge (11)**: the coordinator never merges on its own authority;
+   this is what lets the supervisor go.
 6. **State repo in git, without the lease first (13, 14)**: durable coordinator memory with local
    write-ahead and `state-unsynced`; the lease and move (15) only when a second daemon is real.
 7. **Registry and scheduler (17, 18)** with capacity-phrased errors and no user-facing daemon, then
@@ -973,9 +988,11 @@ and plan for #2404 will refine them. Numbering is new (21 milestones, see *Chang
    preconditions and preamble re-injection. Test: daemon test with a killed child and a reset.
 10. **Cleanup after done.** The four checks, then `delete_worktree`. Test: unmerged PR, dirty
     worktree and foreign parent are each refused.
-11. **Approval records and runtime merge.** The user's approval is stored; the runtime performs
-    the merge for a coordinator's request only with that record. Test: merge refused without a
-    record, done with one.
+11. **Approval records and runtime merge.** The user's approval is stored per PR, and the user
+    may grant a standing auto-merge permission per coordinator and project; the runtime performs
+    the merge for a coordinator's request only with one of them, and audits it. Test: merge
+    refused without either, done with a PR approval, done with a standing permission, refused
+    after the permission is revoked.
 12. **Coordinator assignments and project-less parent.** Orchestrator store: coordinator record
     (no owner project), `coordinator_projects` as permission, unit rows keyed by epic, project
     and unit; the parent link and `neighbourhood` accept a project-less parent. Test: store
@@ -1028,17 +1045,21 @@ Renumbered; the old numbering is gone (see *Changelog* for what was dropped and 
 2. When one coordinator's ledger or context gets too big, is the scaling step a second coordinator
    (own state repo, no nesting) or only runtime-built epic summaries? Recommended: summaries
    first; allow several independent coordinators; never a nested layer.
-3. Does the runtime merge a PR on the coordinator's request, given that the coordinator never
-   merges? Recommended: yes, only with a user approval record the daemon checks.
-4. Share the tree and question store with #2046 (Kubernetes agents with roles), or keep it
-   separate? Recommended: share the model; keep the daemons' code paths separate.
-5. Should an event for an idle or absent coordinator queue until its next start, or start it?
-   Recommended: queue, and start only for an `escalated` or `asked` event.
-6. Placement preference: keep a coordinator's tree on one daemon when possible, or spread for
-   capacity? Recommended: prefer one daemon per tree (shared repo clone, cheaper events), spread
-   only when the cap or memory gate says no.
-7. Which daemon runs the coordinator itself: the one that holds a project, or any? Recommended:
-   any healthy daemon, chosen by the scheduler, since the coordinator edits no product code.
+3. **Decided.** May the coordinator merge a PR? By default only with the user's approval for
+   that PR; the user can grant a standing auto-merge permission per coordinator and project, and
+   then it merges without asking. The daemon checks and audits both.
+4. #2046 (agents with roles on Kubernetes) must also track who started whom, each agent's role,
+   and the questions and answers between agents. Should both features use one data model for
+   these, or each build its own? Recommended: share the model; keep the code that runs agents
+   separate.
+5. When a coordinator is not running (parked to save memory, or stopped) and a worker finishes
+   or asks something, should the runtime wake the coordinator at once, or hold the event until
+   it next starts? Recommended: hold routine events; wake it only for escalations and questions.
+6. **Decided.** Placement preference: start with whatever is simpler to implement, but plan the
+   architecture as distributed. The end target is one daemon pod per coordinator and per worker,
+   communicating event-driven through the orchestrator (see *Target topology*).
+7. **Decided.** Which daemon runs the coordinator itself: any healthy daemon, chosen by the
+   scheduler, since it edits no product code; in the target topology it is its own pod.
 8. Restart on another daemon needs pushed work. Should a worker be required to push on every
    commit (the supervised flow already pushes at gates)? Recommended: yes, as a runtime reminder
    at each checkpoint, and unpushed work is reported as at risk.
@@ -1066,9 +1087,9 @@ Renumbered; the old numbering is gone (see *Changelog* for what was dropped and 
     one setting per rule, default block after one release.
 18. Operator override: may an operator pin a unit to a daemon for debugging, outside the user's
     UI? Recommended: yes, an admin-only setting that is logged; never exposed to agents or users.
-19. Reservation timeout: how long may a reserved slot wait for the worktree and session to confirm
-    before it is released? Recommended: 120 s, then retry on the next candidate (Orca uses a 60 s
-    readiness timeout, source).
+19. **Decided.** Reservation timeout: how long may a reserved slot wait for the worktree and session to confirm
+    before it is released? 120 s, then retry on the next candidate (Orca uses a 60 s readiness
+    timeout, source).
 20. Template commit: does the operator choose a `ref` that is resolved once at creation (the
     commit then recorded as provenance), or must the operator name a commit? Recommended: a
     `ref`, resolved once at creation and logged; the recorded commit is provenance only.
@@ -1120,6 +1141,14 @@ comment on the Claude doc). Structure kept; text revised throughout.
   a reader and copy milestone and added open questions 20 to 22. Amended after the user's
   correction: the first revision of this revision dropped copy-in; it is back. Why: one external
   source of truth at creation, and no drift-management feature to build.
+- **Later comments on the Claude doc (applied here too).** "Bot" stays the user-facing name and
+  "coordinator" is the role; only the user creates coordinators, from a template; the coordinator
+  merges with the user's approval per PR or under a standing auto-merge permission the user grants
+  (rule 20, milestone 11, question 3); target topology of one daemon pod per coordinator and
+  worker, event-driven through the orchestrator, simplest first (new *Target topology*, questions
+  6 and 7 decided); 120 s reservation timeout decided (question 19); questions 4 and 5 reworded
+  plainly. The Claude doc's template wording (pinned tag, opt-in update merges) is **not**
+  carried over: the later user decision (copy once, no update policy) stands.
 - **Decision 4 (study Orca's source).** Added *Orca source study* (cross-agent communication, wake
   and retry, depth and limits, hosts, bots and templates, with paths, what each shows, and what
   was not verified). Changed verdicts where the source differs from the docs: Orca does have a
