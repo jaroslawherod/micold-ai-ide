@@ -19,8 +19,10 @@ shapes:
 | Job | Code-affecting | Documentation-only |
 |-----|----------------|--------------------|
 | `classify change` | runs | runs |
-| `fmt + clippy` | runs; skipped on a [proven main push](#main-pushes-that-repeat-the-pull-request-run) | **skipped** |
-| `build + test (ubuntu-latest)` | runs | **skipped** |
+| `fmt + clippy` | runs; skipped on a [proven main push](#main-pushes-that-repeat-the-pull-request-run), and on a pull request with [no Rust-affecting path](#rust-only-jobs-follow-the-rust-output) | **skipped** |
+| `build + test (ubuntu-latest)` | runs; skipped on a pull request with no Rust-affecting path | **skipped** |
+| `static Linux daemons (musl)` | runs; skipped on a pull request with no Rust-affecting path | **skipped** |
+| `mutants on the diff` | pull requests only, and only with a Rust-affecting path | **skipped** |
 | `assertion freeze (advisory)` | runs; skipped on a proven main push | **skipped** |
 | `sandbox against a real runtime (linux)` | runs on main pushes and nightly; on a pull request only with [daemon-runtime paths](#path-gated-jobs) or `full-ci` | **skipped** |
 | `remote daemon over a real sshd (linux)` | runs on main pushes and nightly; on a pull request only with [daemon-runtime paths](#path-gated-jobs) or `full-ci` | **skipped** |
@@ -174,9 +176,25 @@ the root Rust and tool pins (`Cargo.toml`, `Cargo.lock`, `clippy.toml`, `rustfmt
 (generated from the Rust API types), `CHANGELOG.md` and the few docs a test reads. The set is
 deliberately wider than the crates, because it must cover everything a Rust test or a shell suite
 can read. A client-only or documentation-only change leaves it false. Every failure path (a missing
-base, an unreadable diff, the `full-ci` label) lands on `rust=true`. It is a declared `classify`
-output only: no job reads it yet, so no check is skipped by it. The follow-up under #2382 gates the
-Rust jobs on it and makes `ci complete` fail a skip taken while it is true.
+base, an unreadable diff, the `full-ci` label) lands on `rust=true`. Jobs read it as described in
+[Rust-only jobs follow the `rust` output](#rust-only-jobs-follow-the-rust-output).
+
+## Rust-only jobs follow the `rust` output
+
+`fmt + clippy`, `static Linux daemons (musl)`, `build + test` and `mutants on the diff` (#2382) run
+on a pull request only when `rust` is true. Pushes to `main` and the nightly always run them, so a
+break no pull request's paths exposed is still caught. The sandbox and sshd jobs keep their own
+`daemon_runtime` gate, the web client jobs their `client` gate, and `web client e2e on the real
+stack` builds the daemon itself under that client gate, so none of them depends on the Rust jobs
+having run.
+
+`ci complete` checks the skip itself (`scripts/ci-complete-verdict.sh`, driven by
+`scripts/tests/ci-complete-verdict.test.sh`). A skipped `fmt + clippy`, `build + test` or
+`static Linux daemons (musl)` is success only when the change is documentation-only, or the push was
+proven by its pull request (`fmt + clippy` only), or it is a pull request whose `rust` is `false`
+and that `full-ci` does not force. A Rust job skipped while `rust` is true, or unset because
+`classify` failed, is **BLOCKED**. The job summary states `rust`, `docs_only`, `full_ci` and why a
+skip was or was not expected.
 
 To gate another job the same way: declare an attribute in `.gitattributes`, emit one more boolean
 from `scripts/classify-change.sh` (the `packaging` block is the pattern), pin it in
@@ -407,8 +425,8 @@ build passed. The skipped jobs are shown as skipped precisely so the two are nev
 
 ## Forcing the full pipeline
 
-Label the pull request **`full-ci`**. Applying it starts a fresh run that ignores the
-classification and runs everything.
+Label the pull request **`full-ci`** (alias **`ci:full`**, #2382). Applying it starts a fresh run that ignores the
+classification, sets `rust=true` and runs everything.
 
 It has to be a fresh run: re-running an existing one replays the original event payload, which
 would not contain a label added afterwards. Removing the label is deliberately not a trigger — the
