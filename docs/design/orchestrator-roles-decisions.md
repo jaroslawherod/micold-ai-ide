@@ -45,6 +45,11 @@ Gaps found in Orca's source (PR #2410) and how the design covers them: see the t
 | 24 | Project opt-out covers new units; existing ones finish | entry 27 (14:23:23) |
 | 25 | Source of truth: state repo for decisions and memory; orchestrator database for units and status | entry 28 (14:24:10) |
 | 26 | When the user creates a coordinator, the user selects the projects it may use (where it may create workers); the runtime enforces it; only the user changes it later, never the coordinator | entry 29 (14:32:48, relayed, not a doc comment) |
+| 27 | A late answer to a finished worker reaches the coordinator as a notice; a follow-up is a new unit on the same branch; workers end | entry 30 (relayed, 2026-12-12) |
+| 28 | Task dependencies as data now: `deps` edges and one decision gate type; edges optional | entry 31 (relayed, 2026-12-12) |
+| 29 | Only the user answers a worker's permission prompt, unless coordinator allow is enabled for that coordinator and project; never for secrets, cost or security prompts | entry 32 (relayed, 2026-12-12) |
+| 30 | The one resume counts as attempt 1 of the 3-failure ladder; a stale-base refusal does not count | entry 33 (relayed, 2026-12-12) |
+| 31 | Stall means no output for 10 minutes, or a provider usage-limit or model-wait signal; a setting | entry 34 (relayed, 2026-12-12) |
 
 ## Log of the user's comments on the Claude doc (chronological)
 
@@ -348,6 +353,66 @@ Gaps found in Orca's source (PR #2410) and how the design covers them: see the t
   work, Assignment as permission); Runtime responsibilities per role and for the epic (Coordinator);
   Templates (parameters); Prompt rules (rule 25); Comparison 4; Proposed milestones (M12a, M12b, M21); Open
   questions (Decided).
+
+### 30. 2026-12-12 (relayed by the parent, not a doc comment)
+
+- **Source:** the parent session's relay of the user's answer to question Q1 on the plan in PR #2411
+  (`specs/2286-orchestrator-bots/plan.md`). It is not a comment on the Claude doc and has no
+  anchored text, and no time of day was relayed.
+- **Parent's relay (verbatim):**
+
+> Q1: a late answer to a finished worker reaches the coordinator as a notice and a follow-up is a new unit on the same branch (workers end)
+
+- **Outcome:** Decided (decision 27).
+- **Landed in** `orchestrator-roles-orca-analysis.md`: Message model (rule 10); Orca gaps (gap 9); Runtime responsibilities (Worker); Open questions (Decided on the plan).
+
+### 31. 2026-12-12 (relayed by the parent, not a doc comment)
+
+- **Source:** the parent session's relay of the user's answer to question Q2 on the plan in PR #2411
+  (`specs/2286-orchestrator-bots/plan.md`). It is not a comment on the Claude doc and has no
+  anchored text, and no time of day was relayed.
+- **Parent's relay (verbatim):**
+
+> Q2: task dependencies as data now (deps edges and one decision gate type, edges optional)
+
+- **Outcome:** Decided (decision 28).
+- **Landed in** `orchestrator-roles-orca-analysis.md`: Runtime responsibilities (The epic as a runtime object); Orca gaps (gap 11); Proposed milestones (M5); Open questions (Decided on the plan).
+
+### 32. 2026-12-12 (relayed by the parent, not a doc comment)
+
+- **Source:** the parent session's relay of the user's answer to question Q3 on the plan in PR #2411
+  (`specs/2286-orchestrator-bots/plan.md`). It is not a comment on the Claude doc and has no
+  anchored text, and no time of day was relayed.
+- **Parent's relay (verbatim):**
+
+> Q3: only the user answers a worker's permission prompt, unless coordinator allow is enabled for that coordinator and project, never for secrets, cost or security prompts
+
+- **Outcome:** Decided (decision 29).
+- **Landed in** `orchestrator-roles-orca-analysis.md`: Message model (permission prompt); Orca gaps (gap 8); Open questions (4); Open questions (Decided on the plan).
+
+### 33. 2026-12-12 (relayed by the parent, not a doc comment)
+
+- **Source:** the parent session's relay of the user's answer to question Q4 on the plan in PR #2411
+  (`specs/2286-orchestrator-bots/plan.md`). It is not a comment on the Claude doc and has no
+  anchored text, and no time of day was relayed.
+- **Parent's relay (verbatim):**
+
+> Q4: the one resume counts as attempt 1 of the 3-failure ladder; a stale-base refusal does not count
+
+- **Outcome:** Decided (decision 30).
+- **Landed in** `orchestrator-roles-orca-analysis.md`: Attempt fencing (rule 5); Orca gaps (gap 5); Open questions (1, 3); Open questions (Decided on the plan).
+
+### 34. 2026-12-12 (relayed by the parent, not a doc comment)
+
+- **Source:** the parent session's relay of the user's answer to question Q5 on the plan in PR #2411
+  (`specs/2286-orchestrator-bots/plan.md`). It is not a comment on the Claude doc and has no
+  anchored text, and no time of day was relayed.
+- **Parent's relay (verbatim):**
+
+> Q5: stall means no output for 10 minutes or a provider usage-limit or model-wait signal, as a setting
+
+- **Outcome:** Decided (decision 31).
+- **Landed in** `orchestrator-roles-orca-analysis.md`: Message model (rule 11); Orca gaps (gap 10); Open questions (6); Open questions (Decided on the plan).
 
 ## Earlier instructions from the issue #2404 comments
 

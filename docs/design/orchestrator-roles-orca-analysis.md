@@ -19,18 +19,16 @@ as in Orca; "coordinator" is the role in the runtime and in this document.
 
 ## Answer next
 
-**Eight questions are open**, all from the gaps found in Orca's source (see *Orca gaps and where the
+**Five questions are open**, from the gaps found in Orca's source (see *Orca gaps and where the
 design covers them*); each has a **Recommended** answer that is a proposal, not a decision. The
-earlier questions are answered and applied throughout (see *Open questions*).
+other three of the eight are decided (decisions 27, 29, 31), as are task dependencies (28) and the
+counting of a resume (30); see *Open questions*.
 
 1. Resume or new attempt after a crash (open question 1).
 2. How a stale attempt's push is refused (2).
 3. Outcome semantics of `done` (3).
-4. Who answers a worker's permission prompt (4).
-5. Follow-up after `done` (5).
-6. Stall threshold (6).
-7. Mail limits (7).
-8. Message priority levels (8).
+4. Mail limits (7).
+5. Message priority levels (8).
 
 The spec and plan for #2404 follow once the user approves this analysis; the epic plan
 (`specs/2286-orchestrator-bots/plan.md`) is updated in a separate unit.
@@ -704,8 +702,8 @@ They are code and store rows, not an agent's context.
 - **What the coordinator decides on an epic:** how to split it, the order of PRs, whether a
   question needs the user, whether a review is enough, and what to tell the user.
 - **Dependencies and gates:** units carry dependency edges (`blocked` until their dependencies are
-  done, then `ready`) and may wait on a gate, one question to the user whose first answer wins
-  (milestone 5).
+  done, then `ready`) and may wait on a gate, one decision gate (the only gate type) whose first answer wins; edges are optional
+  (decision 28; M5).
 - **When an epic ends:** all units done and cleaned; the runtime emits `epic done` and the
   coordinator reports.
 - **Why this answers "is a supervisor needed":** a supervisor agent pays off only when one
@@ -839,14 +837,15 @@ Delivery rules:
    open for the next holder.
 10. **Late answer:** an answer addressed to a unit that has already sent `done` is delivered to its
     coordinator as a `late_answer` with the original thread; the finished worker is not reopened
-    (open question 5).
+    (decision 27).
 11. No timers for liveness: a stuck unit is found by the `stalled` event (no output for the stall
-    threshold, a model wait, a usage limit or a provider death; open question 6), not by polling.
+    threshold, a model wait, a usage limit or a provider death; decision 31), not by polling.
 12. The audit record sits in the orchestrator store, outside the agent's reach.
 
 A **permission prompt** of a worker (it stopped at a tool permission) is an `escalation` with an id:
 the first answer wins, a conflicting one is refused (`answer_conflict`), and secrets in the prompt
-text are masked in the summary the coordinator and the user see. Who may answer is open question 4.
+text are masked in the summary the coordinator and the user see. Who may answer is decision 29: only the user, unless coordinator allow is enabled for that
+coordinator and project, and never for secrets, cost or security prompts.
 
 ## Attempt fencing: no proof of exit means no duplicate
 
@@ -871,8 +870,8 @@ and M19) while the old process might still run and push. Rules:
    session and reports the worktree as an orphan; the orphan is never adopted (rule 8).
 5. **Resume or new attempt.** After a crash where the daemon is alive and reports the exit, the
    runtime resumes the worker once in its own conversation and keeps attempt N (a new terminal
-   would run the work twice); a resume that fails or is dismissed becomes a failed attempt and
-   counts toward the circuit breaker. When exit is `unknown`, only a new, fenced attempt is
+   would run the work twice); the one resume counts as attempt 1 of the 3-failure ladder
+   (decision 30), and a stale-base refusal does not count. When exit is `unknown`, only a new, fenced attempt is
    allowed (open question 1).
 6. **One result.** At most one attempt may close the unit; the first accepted `done` from the
    current attempt wins.
@@ -894,13 +893,13 @@ has not decided it (see *Open questions*).
 | 2 | Replay until acknowledged | Message model rules 2 and 3: one outstanding batch, replayed until `ack`, `read_inbox` tool | M6 | An unacked batch is replayed; an ack of an acked batch is a no-op | Limits (open question 7); Recommended: 16 KiB, 50 messages |
 | 3 | Notice when a question's taker dies | Message model rule 9: one `question_orphaned` notice to the asker, the question stays open | M6 (rule), M9 and M15 (the triggers) | Kill a coordinator with a question open: the worker gets one notice | none |
 | 4 | No proof of exit means no duplicate (largest gap) | *Attempt fencing*: attempt capability, fence before a new attempt, stale-attempt push refused, `unknown` is not `dead` | M22 (own milestone), used by M19; push check in M13 | Two fake daemons: drop one mid-unit, start attempt 2, bring the first back: its push, `done` and mail reads are refused and the unit has one result | How the push refusal is enforced (open question 2); Recommended: per-attempt git credential plus a server-side attempt check |
-| 5 | Resume the same conversation instead of a new attempt | *Attempt fencing* rule 5: resume once when exit is proven, new fenced attempt when unknown | M9 (resume), M19 and M22 (new attempt) | A crashed worker on a live daemon resumes once and keeps its attempt; with unknown exit a new attempt is made | Open question 1; Recommended: resume once when exit is proven, otherwise a new fenced attempt |
+| 5 | Resume the same conversation instead of a new attempt | *Attempt fencing* rule 5: resume once when exit is proven, new fenced attempt when unknown | M9 (resume), M19 and M22 (new attempt) | A crashed worker on a live daemon resumes once and keeps its attempt; with unknown exit a new attempt is made | Open question 1; Recommended: resume once when exit is proven, otherwise a new fenced attempt. Decided (decision 30): the one resume counts as attempt 1 of the 3-failure ladder; a stale-base refusal does not count |
 | 6 | A report is admitted only from the current attempt and process | Message model rule 6 and *Attempt fencing* rule 3: `done` carries the attempt; refusal `attempt_changed` | M22, codes in M23 | `done` from attempt N after N+1 started is refused with `attempt_changed`; a worker after `/clear` cannot close a unit | none |
 | 7 | Outcome semantics (`failed` means could not finish) | Message envelope `outcome`; a `failed` outcome counts as an attempt toward the 3-attempt breaker, a `succeeded` outcome with listed problems goes to the coordinator for judgment | M6, read by M10 | `failed` counts toward the breaker; `succeeded` with problems does not and reaches the coordinator | Open question 3; Recommended: as stated |
-| 8 | Permission prompts as events with id, first answer wins, secrets masked | *Message model* (permission prompt) and the `permission` event in *Event-driven wake*; same approval record as merge | M7 (event), M11 (record and answer) | Two answers to one prompt, the second refused; a token in a prompt is masked | Who answers (open question 4); Recommended: only the user, or the coordinator under a standing permission the user granted |
-| 9 | Follow-up to a finished worker | Message model rule 10: an answer after `done` reaches the coordinator as `late_answer`; the worker is not reopened | M6 (late answer), M5 (follow-up unit) | An answer to a finished unit arrives at the coordinator as `late_answer` with its thread | Open question 5; Recommended: a new follow-up unit, not a reopened worker |
-| 10 | Progress without a wake; the `stalled` event | `progress` kind never wakes (500 characters); `stalled` and `permission` join the wake list | M6, M7 | A silent unit past the threshold gives one `stalled`; a progress note gives no wake | Stall threshold (open question 6); Recommended: 15 minutes without output, per epic |
-| 11 | Task dependencies and gates as data | Epic units have dependency edges (`blocked`, then `ready`) and an optional gate on a question to the user; first answer wins | M5, M11 | A unit starts only after its dependency is done; a gate is released by the first answer and a second is refused | none |
+| 8 | Permission prompts as events with id, first answer wins, secrets masked | *Message model* (permission prompt) and the `permission` event in *Event-driven wake*; same approval record as merge | M7 (event), M11 (record and answer) | Two answers to one prompt, the second refused; a token in a prompt is masked | Decided (decision 29): only the user answers; coordinator allow only if enabled for that coordinator and project, never for secrets, cost or security prompts |
+| 9 | Follow-up to a finished worker | Message model rule 10: an answer after `done` reaches the coordinator as `late_answer`; the worker is not reopened | M6 (late answer), M5 (follow-up unit) | An answer to a finished unit arrives at the coordinator as `late_answer` with its thread | Decided (decision 27): a late answer reaches the coordinator as a notice; a follow-up is a new unit on the same branch; workers end |
+| 10 | Progress without a wake; the `stalled` event | `progress` kind never wakes (500 characters); `stalled` and `permission` join the wake list | M6, M7 | A silent unit past the threshold gives one `stalled`; a progress note gives no wake | Decided (decision 31): no output for 10 minutes, or a provider usage-limit or model-wait signal; a setting |
+| 11 | Task dependencies and gates as data | Epic units have dependency edges (`blocked`, then `ready`) and an optional gate on a question to the user; first answer wins | M5, M11 | A unit starts only after its dependency is done; a gate is released by the first answer and a second is refused | Decided (decision 28): dependency edges as data now, one decision gate type, edges optional |
 | 12 | Per-dispatch capability, revoked on release | *Attempt fencing* rules 1, 3 and 7: capability per attempt, revoked at release and at fence | M22 (revoke), M10 (release) | A released unit's capability and credentials are rejected | none |
 | 13 | Typed refusals with a next step, and priority | Every refusal has `code`, `reason`, `next` (one table for all tools); `urgent` is delivered before `normal` | M23 (table), M6 (priority) | Every refusal in the table has a non-empty `next`; an `urgent` message overtakes a queued `normal` one | Open question 8; Recommended: `urgent` and `normal` only |
 
@@ -1314,8 +1313,10 @@ renumbers, follow the plan.
 
 ## Open questions
 
-Eight questions, all new from the Orca source study (gaps 1 to 13). Each has a **Recommended**
-answer; none is decided.
+Eight questions, all new from the Orca source study (gaps 1 to 13). Questions 4, 5 and 6 are
+decided (decisions 29, 27, 31; the numbers are kept); 1, 2, 3, 7 and 8 are open, each with a
+**Recommended** answer that is not a decision. Two more answers (decisions 28 and 30) settle
+dependencies and the counting of a resume.
 
 1. **Resume or new attempt.** When a worker's process exits and the daemon is alive, may the
    runtime resume the same conversation once? 1) Resume once when exit is proven, otherwise a
@@ -1327,14 +1328,13 @@ answer; none is decided.
 3. **Outcome of `done`.** Is `failed` only "could not finish", with problems in finished work
    reported as `succeeded` plus a list? Recommended: yes; `failed` counts toward the 3-attempt
    breaker.
-4. **Permission prompt, who answers.** 1) Only the user. 2) The user, or the coordinator under a
-   standing permission the user granted per coordinator and project. 3) The coordinator.
-   Recommended: 2 (the same model as the merge rule).
-5. **Follow-up after `done`.** 1) The coordinator starts a new follow-up unit; the late answer
-   goes to it. 2) Reopen the finished worker. Recommended: 1 (a finished worker's attempt and
-   capability are revoked).
-6. **Stall threshold for `stalled`.** Recommended: 15 minutes without output, set per epic; a
-   usage-limit wait or a model wait is reported with its reason instead.
+4. **Permission prompt, who answers.** **Decided (decision 29):** only the user answers, unless
+   coordinator allow is enabled for that coordinator and project; never for secrets, cost or
+   security prompts.
+5. **Follow-up after `done`.** **Decided (decision 27):** a late answer reaches the coordinator as
+   a notice; a follow-up is a new unit on the same branch; workers end.
+6. **Stall threshold for `stalled`.** **Decided (decision 31):** no output for 10 minutes, or a
+   provider usage-limit or model-wait signal; a setting.
 7. **Mail limits.** Recommended: 16 KiB per message, 50 messages per batch; larger content as a
    file path.
 8. **Priority levels.** Recommended: `urgent` and `normal` only.
@@ -1354,6 +1354,22 @@ The previous four questions were answered by the user:
 4. **State area, source of truth:** the git state repo for what the coordinator decides and
    remembers; the orchestrator database for where units run and their status. Only the daemon
    holding the coordinator's lease writes the state repo.
+
+### Decided on the plan (relayed from the parent, 2026-12-12)
+
+The user's answers on the plan in PR #2411, relayed by the parent (decisions 27 to 31 in
+`orchestrator-roles-decisions.md`):
+
+- **Late answer and follow-up (27):** a late answer to a finished worker reaches the coordinator as
+  a notice; a follow-up is a new unit on the same branch; workers end.
+- **Dependencies (28):** task dependencies are data now: `deps` edges and one decision gate type;
+  edges are optional.
+- **Permission prompts (29):** only the user answers a worker's prompt, unless coordinator allow
+  is enabled for that coordinator and project; never for secrets, cost or security prompts.
+- **Resume counting (30):** the one resume counts as attempt 1 of the 3-failure ladder; a
+  stale-base refusal does not count.
+- **Stall (31):** no output for 10 minutes, or a provider usage-limit or model-wait signal; a
+  setting.
 
 ### Decided earlier (removed from the open list)
 
@@ -1521,4 +1537,10 @@ and the user's words are logged in `orchestrator-roles-decisions.md`. Structure 
   (budgets and audit). Every milestone reference in this document and in
   `orchestrator-roles-decisions.md` uses these numbers; entries of earlier revisions below use the
   numbers of the first revision (M1 to M21), which are unchanged except as listed.
+- **Five decisions on the plan (relayed).** Added decisions 27 to 31 to the decisions log and
+  applied them: late answer and follow-up (message model rule 10, gap 9), dependencies and one gate
+  type (epic duties, gap 11), permission prompts answered by the user only unless coordinator allow
+  is enabled (gap 8, open question 4 closed), resume counting (attempt fencing rule 5, gap 5), stall
+  threshold 10 minutes (message model rule 11, gap 10, open question 6 closed; the earlier
+  Recommended 15 minutes is replaced).
 - **Not done here:** any spec, plan or code.
