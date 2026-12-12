@@ -7,8 +7,8 @@
 - **Issue**: #2286
 - **Worktree branch**: docs/2286_implementation-plan-for-coordinator-and-worker-roles
 - **Started**: 2026-12-12
-- **Phase**: paused (reading done, plan.md not written)
-- **Next step**: on resume, fold in docs/design/orca-agent-communication.md (#2409), then write plan.md (Decisions section on top, as no spec.md exists), review by fresh autopilot-reviewer (opus round 1), open docs PR.
+- **Phase**: plan written, review round 1 fixed
+- **Next step**: round-2 review (sonnet) of the fix diff, record verdict, open docs PR (title ends (#2286), body ends `Refs #2286`), push, return DONE.
 
 ## Handover
 
@@ -18,7 +18,7 @@ Paused by the bot (user request). Nothing but this ledger is written. Previous P
 
 - Epic dir has only plan.md (86 lines: Goal, Model, gap table, M0..M7, open questions 1-5). Spec text lives in the #2286 issue body. M0 skill merged (#2287), M7 added (#2365), M1 depth design merged (#2328, sibling dir specs/2286-orchestrator-bots-m1-depth, tasks done, ledger "Next: M1"); no `max_depth`/`depth_limit` in main code yet, so M1 code is NOT built.
 - Analysis (1187 lines, read from origin/docs/2404_...): 21 proposed milestones, gaps table, 26 prompt rules to move, decisions. Open-questions list in the file is stale versus the bot's scope: treat all as decided.
-- Planned numbering: keep analysis numbers M1..M21 exactly; M1 = M1a (depth, sibling dir, as designed) + M1b (stored role `coordinator|worker`, replaces derived bot/lead/worker `Role::of`); M0 stays; old M2 -> M21, old M3 -> M22 (cross-project), old M4 -> M21 (inbox), old M5 -> M10/M11/M20, old M6 -> M4 (role rows) + M23 (budgets, audit), old M7 -> M8/M9. Table old->new needed. First wave: M1-M3, then M5, M6, M8.
+- Numbering: see the old-to-new mapping in plan.md (M1a..M25; M22 fencing, M23 refusal codes, M24 cross-project, M25 budgets).
 - Decisions to record at top of plan.md: roles, runtime-owned list, one worktree per session, state repo (own repo, 60 s lease + epoch fence, user edits only latest memory.md/decisions.md), templates copied once, daemons invisible (orchestrator selects, 120 s reservation, target one pod per role event-driven via orchestrator, events wake coordinator promptly: design which events/batching/cost), merge rule, #2046 shared data model, opt-out new units only, state repo vs orchestrator DB precedence, operator override out of scope.
 - Real modules to name (verified by ls/grep):
   - core: `crates/micold-core/src/mcp/policy.rs` (`Caller` has session, project, location, provider; `decide` pure, no role; add `role`), `mcp/errors.rs`, `mcp/tools.rs`, `mcp/jsonrpc.rs`, `session.rs` (`SessionLocation` line 442), `worktree.rs`, `worktree_parent.rs` (ParentLink, neighbourhood line 209), `depth.rs` (NEW from M1a), `daemon_config/*`, `daemon_resources.rs`, `work_order.rs`, `attention.rs`, `orchestrator/{store,registry,liveness,audit,route,record}.rs`, `kube/*` (#2046 runtime), `protocol/version.rs` (PROTOCOL_VERSION 110; bump by hand for wire changes), `protocol/messages.rs`.

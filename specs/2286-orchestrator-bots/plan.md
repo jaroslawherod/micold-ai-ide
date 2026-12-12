@@ -95,11 +95,11 @@ one autopilot unit (about 5 files and 200 lines at `effort:medium`, more at `hig
 `crates/micold-core/src`, "daemon" is `crates/micold-daemon/src`, "orch" is
 `crates/micold-daemon/src/orchestrator`. New files are marked NEW; all other paths exist.
 
-**Old epic milestone to new:** M1 depth and roles → M1a, M1b, M3; M2 registry → M12 + M21;
+**Old epic milestone to new:** M1 depth and roles → M1a, M1b, M3; M2 registry → M12a + M21;
 M3 cross-project → M24; M4 inbox → M6 + M21; M5 recovery → M9, M10, M20; M6 policy → M3 + M25;
 M7 events → M7, M8.
 
-### First wave (recommended order: M1 to M3, then M4, M5, M7)
+### First wave (recommended order: M1a, M1b, M2, M3, M23, M4, M5, M6, M7)
 
 - **M1a depth limit.** Already specified and tasked in `specs/2286-orchestrator-bots-m1-depth`
   (`core/depth.rs` NEW, `worktree_parent.rs`, `mcp/errors.rs`, `daemon_config`, daemon `state.rs`,
@@ -137,11 +137,11 @@ M7 events → M7, M8.
   order; lowest starts on a free slot; `Touches:` overlap hold; user-only reorder; unit carries
   `attempt`. Touches: core `orchestrator/store.rs`, NEW `orchestrator/epic.rs`; orch `db/mod.rs`,
   NEW `db/epics.rs`, `ops.rs`. *Test:* in-process orchestrator test (queue order, overlap hold,
-  coordinator cannot reorder). *Depends:* M4, M13 for the owning coordinator (until then a
+  coordinator cannot reorder). *Depends:* M4 (the coordinator record comes with M12a; until then a
   single implicit coordinator row).
 - **M7 events to the coordinator.** `stopped`, `idle` (as an edge), `asked`, `done`, `stalled`,
   `permission`, `escalated`, `state-unsynced`, queue-slot-free, delivered by the orchestrator with
-  ids, at least once, edge triggered, no timers. Wake table per the analysis and
+  ids, at least once, edge triggered, no liveness timers or polling (the only timer is the failed-wake backoff). Wake table per the analysis and
   `orca-agent-communication.md` (question, done, stopped, escalated, stalled, permission, PR events
   and an urgent user answer wake; `progress` and heartbeat never do). Bursts are batched into one
   delivery; a wake waits for a free slot and the event stays in the store. Source: existing
@@ -201,32 +201,35 @@ M7 events → M7, M8.
 
 ### Coordinator state, templates, placement
 
-- **M12 coordinator creation, project selection and project-less parent.** The user creates a
-  coordinator and selects, as part of creation, the projects it may use: only projects the user can
-  access, and the only ones where it may create workers. Creation API (orchestrator, user path
-  only; a coordinator or worker call is refused): `create_coordinator {name, template, projects[]}`;
+- **M12a coordinator creation and project selection.** The user creates a coordinator and
+  selects, as part of creation, the projects it may use: only projects the user can access, and the
+  only ones where it may create workers. Creation API (orchestrator, user path only; a coordinator
+  or worker call is refused): `create_coordinator {name, template, projects[]}`;
   `set_coordinator_projects {coordinator, projects[]}` is also user-only, so the selection changes
   later by the user and never by the coordinator. Store: coordinator record (no owner project),
-  `coordinator_projects` as the permission, unit rows keyed by epic, project and unit. Enforcement:
-  the orchestrator checks the permission at worker creation and refuses with `project_not_assigned`
-  (and `next`: ask the user to add the project) when the project is not selected or not accessible
-  to the creating user; an opt-out of a project applies to new units only; existing units finish
-  after a deselection. The parent link and `neighbourhood` accept a project-less parent. Touches:
-  core `worktree_parent.rs`, `orchestrator/store.rs`, `orchestrator/auth.rs`; orch `db/projects.rs`,
-  NEW `db/coordinators.rs`, `authz.rs`, `ops.rs`, `user_ops.rs`; daemon `mcp/tools.rs`. *Test:*
-  store tests; a worker in a selected project reports the right parent; **a worker in a project
-  that was not selected is refused with `project_not_assigned`; a project the user cannot access
-  cannot be selected; the selection changed by the user takes effect for new units only; a
-  coordinator's attempt to change its selection is refused.** *Depends:* M5, M23.
+  `coordinator_projects` as the permission, unit rows keyed by epic, project and unit; M5's
+  implicit coordinator row is backfilled. Touches: core `orchestrator/store.rs`,
+  `orchestrator/auth.rs`; orch `db/projects.rs`, NEW `db/coordinators.rs`, `ops.rs`, `user_ops.rs`.
+  *Test:* store tests; a project the user cannot access cannot be selected; the selection changed by
+  the user is stored and audited; a coordinator's or worker's attempt to create a coordinator or
+  change a selection is refused. *Depends:* M5, M23.
+- **M12b selection enforcement and project-less parent.** The orchestrator checks the permission at
+  worker creation and refuses with `project_not_assigned` (`next`: ask the user to add the project)
+  when the project is not selected or not accessible to the creating user; an opt-out applies to new
+  units only, existing units finish after a deselection; the parent link and `neighbourhood` accept
+  a project-less parent. Touches: core `worktree_parent.rs`; orch `authz.rs`, `ops.rs`; daemon
+  `mcp/tools.rs`. *Test:* **a worker in a project that was not selected is refused with
+  `project_not_assigned`; a worker in a selected project reports the right parent; a deselection
+  affects new units only.** *Depends:* M12a.
 - **M13 internal git server and coordinator state repo.** A git server in the cluster beside the
-  orchestrator; one repo per coordinator (a shared repo would let one daemon's credential read
+  orchestrator, plus a local disk backend for local mode; one repo per coordinator (a shared repo would let one daemon's credential read
   every coordinator); short-lived per-daemon credentials from the orchestrator; secret check on
   push; no force-push; epoch check on push (a trait first; the server product, Gitea or an
   orchestrator-hosted smart HTTP endpoint, is chosen in this unit's research with the rejected
   alternative recorded). Touches: NEW `orch/state_repo.rs`, `orch/git_http.rs`, `git_credential.rs`,
   `deploy/helm`, `deploy/kind`, `docs/user-guide/orchestrator-storage.md`. *Test:* in-process
   orchestrator test: create, clone, push, refused secret, refused force-push; helm render.
-  *Depends:* M12.
+  *Depends:* M12a.
 - **M14 coordinator state worktree.** Runtime creates the state area from the state repo: layout
   (`ledger.md` runtime mirror, `tasks.md`, `activity.log`, `memory.md`, `decisions.md`, `notes/`,
   `coordinator.toml`, `template/`); a write outside the layout is reported and the next delegation
@@ -270,17 +273,17 @@ M7 events → M7, M8.
   skill line counts, a manual run on the kind stack. Touches: `.claude/skills/*`, daemon
   `session_extras`, `ops.rs`, `scripts/autopilot/supervisor.sh` (deleted). *Depends:* M6, M9, M10.
 - **M21 coordinator registry and question inbox.** Web pages to create a coordinator from a
-  template with its project selection (the creation form of the M12 API; only accessible projects
+  template with its project selection (the creation form of the M12a API; only accessible projects
   are offered), change the selection later (user only), see its tree and epics; every pending question with request id;
   answering routes by request id; attention notification; fixes #2284. *Test:* store tests, web
-  e2e. *Depends:* M6, M12, M16.
+  e2e. *Depends:* M6, M12a, M16.
 
 ### Later
 
 - **M24 cross-project tools** (old M3): project-qualified refs `project / worktree`, authorized
-  against the user's selection of M12 (a call naming an unselected project is refused with
+  against the user's selection of M12a (a call naming an unselected project is refused with
   `project_not_assigned`), never a daemon; routing of questions and answers carries the project but
-  the coordinator's inbox spans all selected projects; two-daemon test. *Depends:* M12, M18.
+  the coordinator's inbox spans all selected projects; two-daemon test. *Depends:* M12b, M18.
 - **M25 budgets and audit** (old M6 remainder): per-coordinator limits (live workers, spend),
   append-only audit of delegation and answers. *Depends:* M11, M21.
 
@@ -293,9 +296,9 @@ M7 events → M7, M8.
 | M1b stored role | M1a | M2, M3 |
 | M2 binding | M1b | M14 |
 | M3 role rows | M1b | M23, M4, M6 |
-| M23 refusal codes | M3 | M6 |
+| M23 refusal codes | M3 | M6, M12a |
 | M4 gate | M3 | M5, M17 |
-| M5 epic, queue | M4 | M7, M9, M10, M12 |
+| M5 epic, queue | M4 | M6, M7, M9, M10, M12a, M18 |
 | M6 messages | M3, M5, M23 | M7, M10, M11, M22 |
 | M7 events | M5, M6 | M8, M9 |
 | M8 PR events | M7 | |
@@ -303,8 +306,9 @@ M7 events → M7, M8.
 | M10 cleanup | M5, M6 | M20 |
 | M11 approvals, merge | M6 | M25 |
 | M22 fencing | M6, M9 | M15, M19 |
-| M12 creation, project selection | M5, M23 | M13, M21, M24 |
-| M13 git server | M12 | M14, M16, M18 |
+| M12a coordinator creation, selection | M5, M23 | M12b, M13, M21 |
+| M12b enforcement, project-less parent | M12a | M24 |
+| M13 git server | M12a | M14, M16, M18 |
 | M14 state worktree | M13, M2 | M15 |
 | M15 lease, move | M14, M22 | |
 | M16 templates | M13 | M18, M21 |
@@ -312,8 +316,8 @@ M7 events → M7, M8.
 | M18 selection, start | M17, M5, M13, M16 | M19, M24 |
 | M19 restart elsewhere | M18, M22 | |
 | M20 preambles, skill shrink | M6, M9, M10 | |
-| M21 registry, inbox | M6, M12, M16 | M25 |
-| M24 cross-project | M12, M18 | |
+| M21 registry, inbox | M6, M12a, M16 | M25 |
+| M24 cross-project | M12b, M18 | |
 | M25 budgets, audit | M11, M21 | |
 
 Order: M1a, M1b, M2, M3, M23, M4, M5, M6, M7, then M9, M10, M22, M11, M8; state and placement
@@ -355,13 +359,16 @@ Every milestone writes its failing test first (constitution I).
   `autopilot-supervisor` skills lose the matching sections; a bot started from the old skill keeps
   working with the file ledger until M14. Phase 3 (M12 to M19): state repo, templates, placement;
   existing single-project bots are re-created from a template by the user, who selects the bot's
-  one project (today's skill reaches only its own project, so the selection is that project; M12
+  one project (today's skill reaches only its own project, so the selection is that project; M12a
   gives the same effect from day one); no automatic import;
   `.orchestrator/<bot>.md` stays readable as history). Phase 4 (M20, M21): preambles, rename,
   delete `autopilot-supervisor`, web inbox.
-- Local mode: M1 to M4 and M23 work in a daemon without an orchestrator. Everything that holds
-  coordinator state, mail between coordinators and workers, or placement needs the orchestrator and
-  Kubernetes (justified in Complexity Tracking).
+- Local mode (constitution IV): M1 to M4 and M23 work in a daemon alone. M5 to M12b and M22 run
+  against the orchestrator's default SQLite store (`docs/user-guide/orchestrator-storage.md`), so
+  they need no remote service; each adds a local-mode test on that store. Kubernetes is required
+  only for placement across pods (M17 to M19) and the move (M15). M13 gives the git server a local
+  backend (a bare repo on disk behind the same trait) so M14 works on one machine; only a server in
+  the cluster is optional, so no Principle IV exception remains for it.
 - Wire changes bump `PROTOCOL_VERSION` (110 today, `core/protocol/version.rs`) by hand; an older
   daemon that does not announce the capability gets the prompt-level behavior.
 
@@ -384,19 +391,19 @@ Every milestone writes its failing test first (constitution I).
 | I. Test-first | Each milestone names its failing tests (above); fencing and restart tests use two fake daemons, not stubs of the rule. |
 | II. Multi-session | Binding (M2), generation and attempt fencing (M22) and the single-writer lease (M15) are the multi-session guarantees; concurrent creates answer as serial ones. |
 | III. Worktrees | The runtime, not a session, creates and deletes worktrees; the coordinator's area is a worktree of its own state repo; the `default` exception disappears for coordinators (an amendment to III, named in M2 and M14). |
-| IV. Local-first | M1 to M4 work with no remote service. Coordinator state, mail and placement need the orchestrator and a git server: a justified violation, see below. |
+| IV. Local-first | M1 to M4 need no orchestrator; M5 to M14 and M22 run on the local SQLite orchestrator and a local git backend; only cross-pod placement and move need Kubernetes: a justified violation, see below. |
 | V. Rust core, typed | Roles, generations, attempts and envelope kinds are enums and newtypes in core; wire changes bump the protocol version. |
 | VI. Linux, browsers | Daemons are Linux pods; M21 reaches the user through the web client only. |
 | VII. Docs | Each milestone updates `agent-tools.md`, `daemon-configuration.md`, orchestrator docs and the skills in its own PR. |
 | VIII. UI components | Only M21 touches UI; it reuses the existing components. |
-| Task-size gate | Every milestone is one autopilot unit; M6, M13 and M22 run at `effort:high` and may split into two. |
+| Task-size gate | Every milestone is one autopilot unit; M6, M13, M12a and M22 run at `effort:high` and may split into two; M12 is already split. |
 | Isolation and lifecycle gate | Covered by in-process daemon and orchestrator tests plus the kind e2e, not unit tests alone. |
 
 ## Complexity Tracking
 
 | Violation | Why needed | Simpler option rejected |
 |---|---|---|
-| Orchestrator and an internal git server required for coordinator state (IV) | The user requires state that survives a move to any daemon | State only on the daemon disk: lost with the daemon |
+| Cross-pod placement and move (M15, M17 to M19) need Kubernetes and the in-cluster git server (IV) | The user requires one pod per instance and state that survives a move to any daemon | Daemon-disk state only: lost with the daemon; local mode keeps one daemon and a local git backend |
 | Fencing across attempts, generations and epochs (M22, M15) | Two processes may run one unit or coordinator after a restart or move | Treat a timeout as death: duplicates pushes and answers |
 | Per-rule warn mode | Moving enforcement from prompts to the runtime must not break running bots | Block at once: breaks running bots |
 
