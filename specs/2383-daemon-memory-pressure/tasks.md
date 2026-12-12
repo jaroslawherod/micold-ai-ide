@@ -137,7 +137,7 @@ description: "Task list for #2383 daemon survives memory pressure"
 - [x] T033 [US4] Create `crates/micold-daemon/src/resume.rs`, the startup sweep of `contracts/resume.md`: set `lost_to_oom`, plan, increment `resume_attempts` synchronously and durably (write-rename plus fsync, outside the state lock, bypassing the async record writer) before `start_session_gated`, queue `wait` sessions and re-plan on every sampler tick; call it from `crates/micold-daemon/src/server.rs` after `present_interrupted_resumable_at_startup`; add the config switch `auto_resume_on_restart` (default on) and the attempt max (default 3, overridable)
 - [ ] T034 [US4] In `crates/micold-daemon/src/supervision.rs` reset `resume_attempts` when a resumed session recovers (stable for `RESTART_STABLE_AFTER`), on clean exit or user action, never on daemon restart (research D7); rewrite the doc comment at `crates/micold-daemon/src/state.rs:8107`
 - [ ] T034a [US4] Rewrite the restart paragraph of `docs/daemon.md` (supersedes 010 FR-006b, names the `auto_resume_on_restart` switch and the attempt max)
-- [x] T034b [US4] Run quickstart M5 (three sessions, `kill -9` the daemon, restart) and record the 60 s result (SC-003) in `docs/daemon.md`
+- [ ] T034b [US4] Run quickstart M5 (three sessions, `kill -9` the daemon, restart) and record the 60 s result (SC-003) in `docs/daemon.md` (deferred: not measured on the 6 GiB host, see drift-M5a.md)
 
 **Checkpoint M5a**: `cargo test -p micold-daemon --test auto_resume` green; SC-003 result recorded in `docs/daemon.md`.
 

@@ -936,14 +936,26 @@ fn write_project_state(path: &Path, state: &StoredProjectState) -> io::Result<()
 /// failure the staging file is removed rather than left behind: staging paths are unique per write
 /// now (T153), so a leaked one is a file nobody will ever reuse or clean up.
 pub fn write_atomic(target: &Path, json: &str) -> io::Result<()> {
+    use std::io::Write;
     let temp = &temp_path_for(target);
-    if let Err(err) = std::fs::write(temp, json) {
+    // On disk before the name points at it, so a power loss leaves the old whole file or the new
+    // one, never a lost resume-attempt count (#2383, contracts/resume.md step 4).
+    let staged = std::fs::File::create(temp).and_then(|mut f| {
+        f.write_all(json.as_bytes())?;
+        f.sync_all()
+    });
+    if let Err(err) = staged {
         let _ = std::fs::remove_file(temp);
         return Err(err);
     }
     if let Err(err) = std::fs::rename(temp, target) {
         let _ = std::fs::remove_file(temp);
         return Err(err);
+    }
+    // The rename itself is durable only once the directory is synced (Unix; Windows cannot open one).
+    #[cfg(unix)]
+    if let Some(dir) = target.parent().filter(|d| !d.as_os_str().is_empty()) {
+        std::fs::File::open(dir).and_then(|d| d.sync_all())?;
     }
     Ok(())
 }
