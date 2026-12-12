@@ -2,6 +2,82 @@
 
 Input to the orchestrator roles plan (#2404, PR #2407) and epic #2286. Issue #2409.
 
+## Impact on our design
+
+Compared against `orchestrator-roles-orca-analysis.md` in PR #2407 (its milestones M1 to M21 and the
+"Decided" lists). The Claude doc with the 15 decisions was not readable from this session, so the
+decisions used are the ones recorded in that analysis (supervisor, role branches, templates,
+who creates coordinators, merge approval, topology, depth, push at checkpoints, credentials,
+coordinator weight, worker reassignment, state files, git server, lease TTL, warn mode). Evidence
+sections are the numbered findings below.
+
+### 1. Gaps: Orca does this, our design does not mention it
+
+1. **Fencing of message consumers.** Orca bumps a `consumer_generation` when a Run or Dispatch is
+   re-pointed, so the old reader's outstanding batch is fenced and cannot ack or take mail (finding 3).
+   Our design has a lease epoch for the coordinator's *state push* (M15) but nothing for *mail
+   readers*. After a restart, reset or move, a stale session could still read or answer.
+2. **Replay until acknowledged.** Orca keeps one outstanding Delivery per mailbox and replays it
+   until acked. M7 says "at least once" but names no ack, replay or batch.
+3. **A notice when a question's taker dies.** Orca's reconciler tells the asker when the party
+   holding its question stopped without answering. Our design has no rule for a question whose
+   coordinator is reset or moved while a worker waits.
+4. **No proof of exit means no duplicate.** Orca refuses to treat silence or a timeout as proof a
+   worker is gone: `stop_unknown`, `lost`, `worker-abandon` fence the assignment without
+   claiming it is dead (finding 7). M9 and M19 start a new attempt on another daemon after a lost
+   daemon; the old process may still run and push. **This is the largest gap.** A fence on the old
+   attempt (generation, revoked credentials, push refused for a stale attempt) is not in the design.
+5. **Resume the same conversation instead of a new attempt.** After a crash Orca resumes the worker
+   once in its own provider session and keeps the same Dispatch; a new terminal "would run it twice".
+   Our design restarts from the pushed branch as a new attempt.
+6. **A report is admitted only from the current attempt and process.** Orca refuses `worker_done`
+   from a stopping or replaced process (`dispatch_inactive`, `worker_identity_changed`). Our design
+   has the parent link but no attempt check on `done`.
+7. **Outcome semantics.** `failed` means only "could not finish"; finished work with bad results is
+   `succeeded` and the body lists the problems. We have DONE with free text.
+8. **Permission prompts as events.** A worker stopped at a prompt becomes an escalation with an id,
+   first answer wins, secrets masked. Our M11 covers merge approval only, and M7's event list has no
+   worker permission prompt.
+9. **Follow-up to a finished worker.** `send --to dispatch:<id>` reuses, reopens or starts a
+   follow-up task; a worker that reports with unread mail is flagged (`follow_up_mail_at`). Our
+   design: workers end. A coordinator answer that arrives after DONE has no route.
+10. **Progress without a wake** (`task-update --note`, 500 characters) and a **`stalled` event**
+    (stall, usage limit, provider death, model wait). Neither is in M7.
+11. **Task dependencies and gates as data.** Orca stores `deps` and blocks a task on a decision
+    gate (first answer wins, conflict is an error). Our epic units queue by `queued N` and `Touches:`
+    overlap; no dependency edges.
+12. **Per-dispatch capability, revoked on release.** Orca stores a capability hash per Dispatch and
+    revokes it at release or abandon. Our design hands over credentials at worktree creation
+    (decision "credentials") but no revoke on unit end is stated.
+13. **Typed refusals with a next step**, and **priority** (Orca stores it but does not use it, so
+    ours should do better). Not in the design.
+
+### 2. Contradictions: Orca's evidence against one of our decisions
+
+Honest result: **no decision is contradicted by Orca's source.** Where Orca gives no evidence the
+decision is untested by Orca, not confirmed. Per decision:
+
+| Decision | What Orca shows | Status |
+|---|---|---|
+| Event-driven wake of the coordinator | Orca wakes on worker report, ask and stop; no timers for liveness (findings 3, 4). | **Confirmed.** Risk: wake delivery to a live agent is Orca's most complex code (about 14 pointer files, hibernation obligations, 500 ms Enter delay); our "type a pointer" has the same fragility, and Orca never crosses a process boundary, so the cross-pod wake is unproven. |
+| Questions up, answers down through the orchestrator | A worker's `ask` goes to its coordinator, the answer returns as mail with `reply_to`; one gate answer wins. | **Confirmed.** Not shown: how a coordinator's question reaches the user (unverified). |
+| Coordinator state in its own git repo | Orca keeps task, dispatch and mail state in a database the agent cannot write; a bot home is a folder; the audit history sits outside the agent's reach. | **No evidence for or against git.** Risk: our ledger is agent-written while the runtime also holds unit state (queue, attempts); two sources of truth can drift. Orca avoids it by making the runtime the single authority. Keep the repo for the coordinator's notes and decisions, not for unit status the runtime already knows. |
+| One daemon pod per instance | Orca is one process on one host; federation pairs desktops and forwards records to the owner. | **No evidence.** Orca solves none of cross-pod mail, fencing or placement. Our M7, M15, M18 are on their own; gap 1 and 4 matter most here. |
+| No supervisor role | Orca has coordinator, worker and the runtime; nothing supervises coordinators. | **Confirmed.** |
+| A worker never creates sessions | Orca allows nesting, default depth 4, raised from 1 by a one-time migration, with runtime-owned depth so a worker cannot raise it. Its bot policy refuses a worker handing off a job: "that is the call of the bot that started you". | **Not contradicted, but a signal:** Orca users wanted nesting. Our rule (ask the coordinator, which starts a sibling) is stricter and consistent with the bot policy. Revisit only if units routinely need helpers. |
+| Runtime owns routing, retries, caps, permissions | Orca does: mail routing, owner checks, circuit breaker at 3, backoff ladder, depth, approval rights. | **Confirmed.** Caveat: Orca still relies on the agent to call `worker_done` and `ask`; the runtime only backstops with "exited without report". Ours must keep that backstop (M7 `stopped`) and not assume the agent reports. |
+
+### 3. Verdict
+
+**Verdict: minor changes.** Orca confirms the core of our design (durable mail, runtime-owned routing
+and retries, edge-triggered wake, circuit breaker, no supervisor) and contradicts none of the
+decisions, but it exposes gaps in M6, M7, M9, M15 and M19, the largest being fencing of an old
+attempt and old mail readers after a restart or move. Orca cannot validate the git state repo, the
+one-pod topology or the cross-pod wake, so those stay our own risk, not a proven choice.
+
+Evidence: findings 3 (consumer generation, replay), 4 (wake, edge), 7 (unproven stop, restart
+resume, circuit breaker), 8 (runtime-checked authority, depth); sources in the sections below.
+
 ## Scope and method
 
 - Source: `stablyai/orca`, shallow clone at commit `0a9c7d831b2c` (2026-12-12). The earlier study in
