@@ -24,6 +24,26 @@ cd "$(dirname "$0")/.."
 # runs wherever a launch finds `gh`, and CI ignores the variable.
 export MICOLD_SKIP_GH_LAUNCH_TEST="${MICOLD_SKIP_GH_LAUNCH_TEST:-1}"
 
+# The test steps run in a throwaway HOME and TMPDIR (#2418), so the verdict does not depend on the
+# host they run on:
+#  - TMPDIR is a fresh directory with the setgid bit cleared. A host whose /tmp is setgid (the daemon
+#    host's is) hands every directory a test creates in it mode 02700, so 0700 assertions fail.
+#  - HOME holds only a git identity: no ~/.git-credentials, gh config or token, so credential tests
+#    see none and cannot print the host's.
+# The toolchain finds its own homes through the variables exported first, so the new HOME costs it
+# nothing. The scripts suites below keep the real environment: they only need PATH.
+export CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}" RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}"
+export MISE_DATA_DIR="${MISE_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/mise}"
+export MISE_CONFIG_DIR="${MISE_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/mise}"
+export MISE_CACHE_DIR="${MISE_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/mise}"
+export MISE_STATE_DIR="${MISE_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/mise}"
+GATE_HOME=$(mktemp -d "${TMPDIR:-/tmp}/micold-gate-home.XXXXXX")
+trap 'rm -rf -- "$GATE_HOME"' EXIT
+mkdir "$GATE_HOME/tmp"
+chmod g-s "$GATE_HOME" "$GATE_HOME/tmp"
+printf '[user]\n\tname = Gate\n\temail = gate@localhost\n' >"$GATE_HOME/.gitconfig"
+export GATE_HOME
+
 # The tree this gate saw; recorded on success.
 snap=$(scripts/autopilot/review-snapshot.sh)
 
@@ -58,8 +78,9 @@ scripts/build-lock.sh bash -c '
   # `cargo test`, nextest stops the whole run after the first failing test by default, which would
   # hide every later failure; `cargo test --workspace` never did that, so this keeps the gate
   # reporting the same failures it always did.
-  nextest_rc=0; cargo nextest run --workspace --no-fail-fast -- "$@" || nextest_rc=$?
-  doc_rc=0; cargo test --doc --workspace || doc_rc=$?
+  isolated() { env -u GH_TOKEN -u GITHUB_TOKEN -u GH_ENTERPRISE_TOKEN HOME="$GATE_HOME" TMPDIR="$GATE_HOME/tmp" XDG_CONFIG_HOME="$GATE_HOME/.config" "$@"; }
+  nextest_rc=0; isolated cargo nextest run --workspace --no-fail-fast -- "$@" || nextest_rc=$?
+  doc_rc=0; isolated cargo test --doc --workspace || doc_rc=$?
   exit $((nextest_rc == 0 ? doc_rc : nextest_rc))' gate "${skip[@]}"
 
 if [ "$split" = 1 ]; then
