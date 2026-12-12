@@ -165,7 +165,10 @@ pub fn spawn(mut sampler: Sampler, interval: Duration) -> tokio::task::JoinHandl
             .await;
             match ran {
                 Ok(back) => sampler = back,
-                Err(_) => return,
+                Err(e) => {
+                    tracing::warn!(target: "micold_daemon::memory", error = %e, "the memory sampler stopped");
+                    return;
+                }
             }
         }
     })
