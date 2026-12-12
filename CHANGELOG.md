@@ -1,5 +1,91 @@
 # Changelog
 
+## [0.19.0](https://github.com/jaroslawherod/micold-ai-ide/compare/micold-ai-ide-v0.18.0...micold-ai-ide-v0.19.0) (2026-12-12)
+
+
+### Features
+
+* **1740:** HTTPRoute, Ingress, TLSRoute and Certificates in the Helm chart ([a2abe7c](https://github.com/jaroslawherod/micold-ai-ide/commit/a2abe7ce9a6da8b05d46772100cf4e6725d85ade))
+* **1740:** link listener, secret files and Services in the chart ([2bc84e9](https://github.com/jaroslawherod/micold-ai-ide/commit/2bc84e9c49bc2e3d67fc8138a77580d039cc1aa9))
+* **1740:** sign the orchestrator and web release images, appVersion follows release ([17cbac6](https://github.com/jaroslawherod/micold-ai-ide/commit/17cbac6088c13ca1bd437f71af41085b36c72f60))
+* **1952:** Claude provider routes (WIP, M1 pending gate and review B) ([189b608](https://github.com/jaroslawherod/micold-ai-ide/commit/189b6089cf1085acf66dfe1b693535edc878d1ca))
+* **1953:** users screen in the web client (T001, T002, T010-T012) ([29740a5](https://github.com/jaroslawherod/micold-ai-ide/commit/29740a5224f5c9edac69dc273e04f2c2d3078628))
+* **1953:** users screen on the single-column settings page (T010, T011) ([ae5e32f](https://github.com/jaroslawherod/micold-ai-ide/commit/ae5e32fb9b453055192828229fb1ac8102546f5f))
+* **1953:** users screen: unavailable state for an old orchestrator, refresh on last_owner (T010, T011) ([3fbfb0f](https://github.com/jaroslawherod/micold-ai-ide/commit/3fbfb0f4aa6ce5dcbde34f06b7f63d2d31255173))
+* **1956:** add the worktree Runs screen at ?runs= (M1) ([c8110ab](https://github.com/jaroslawherod/micold-ai-ide/commit/c8110abfa8dae8141affdf417b9c8a1bcf29798e))
+* **1956:** the parallel count on the card and the row opens the Runs screen ([63dd0fe](https://github.com/jaroslawherod/micold-ai-ide/commit/63dd0fe970776a22f202ec0c9a0df2fd5a493850))
+* **2317:** bound every daemon sidecar by daemons.resources ([5a37313](https://github.com/jaroslawherod/micold-ai-ide/commit/5a37313577c051db5fa591a04c7788d6813110aa))
+* **2317:** run two daemon sidecars in the local kind stack ([fef17ec](https://github.com/jaroslawherod/micold-ai-ide/commit/fef17ecb8a4a552e0f3f9c817dcd1f05bd603cb8))
+* **2327:** a Default session deletes a worktree after the dialog ([e770917](https://github.com/jaroslawherod/micold-ai-ide/commit/e770917a7a3426d179d73492bc1db2303662d93b))
+* **2327:** a Default session renames a worktree; no tool says it is refused ([6e16acb](https://github.com/jaroslawherod/micold-ai-ide/commit/6e16acb7b3916e8e9826c2c0e2e6178c1a063ccb))
+* **2341:** issue tracker column, tracker reports table and per-project Jira token store (T001, T007-T009) ([2dc731e](https://github.com/jaroslawherod/micold-ai-ide/commit/2dc731e74c4a1229e94b356f0ba60fd5f54e1781))
+* **2341:** project tracker types, check and repository entry parsing (T002-T004) ([753bb47](https://github.com/jaroslawherod/micold-ai-ide/commit/753bb477b55c933ea4f8b99548bcbb63ea53da45))
+* **2341:** protocol wrappers and kind e2e for the project tracker (T006, T012) ([af4a9db](https://github.com/jaroslawherod/micold-ai-ide/commit/af4a9dbf6c612841fbae6da631111019616307c4))
+* **2341:** save a project's tracker and Jira token over the client API (T005, T010, T011) ([8924278](https://github.com/jaroslawherod/micold-ai-ide/commit/89242785bd9f506c7c13c77f9c058b45c536df80))
+* **2344:** set_model client API and the composer Model chip (M1 T001-T020) ([56d8b10](https://github.com/jaroslawherod/micold-ai-ide/commit/56d8b10cdb8be3decc5e7afaa6691b041ff1314f))
+* **2351:** orchestrator sends a session's command list on open and on change ([a6ecf5c](https://github.com/jaroslawherod/micold-ai-ide/commit/a6ecf5ccc9359f41e300ca92982cfe82ef909c4b))
+* **2351:** session command list in core: TerminalMark, SessionCommand, CommandTracker ([54c8d4a](https://github.com/jaroslawherod/micold-ai-ide/commit/54c8d4a3da2c22135e07cb4aac95dd523912f20b))
+* **2351:** transcript_opened.commands and transcript_commands on the wire ([2b19384](https://github.com/jaroslawherod/micold-ai-ide/commit/2b19384d4110bebefe18944e0717e69feaa6b080))
+* **2377:** copy and highlight code blocks in the session view ([b20e885](https://github.com/jaroslawherod/micold-ai-ide/commit/b20e885c5e633a819c8061eb046f67099fb93dc5))
+* **2377:** link policy, safe lexing and openExternalLink (M1 T001-T009) ([84bb6e2](https://github.com/jaroslawherod/micold-ai-ide/commit/84bb6e24afadc679b31d9d8bdb1d2ed663941058))
+* **2377:** render markdown with marked tokens, safe links and text-only images (M1 T003, T010-T024) ([4c002b9](https://github.com/jaroslawherod/micold-ai-ide/commit/4c002b971868364027d52bb4428a19a41dc3df2c))
+* **2383:** client memory warning banner above 85 percent ([#2383](https://github.com/jaroslawherod/micold-ai-ide/issues/2383)) ([b2ebb6a](https://github.com/jaroslawherod/micold-ai-ide/commit/b2ebb6a0b16ce8b72bf7f0a2a06a6a8968aa9a84))
+* **2383:** daemon memory sampler, events log and memory wire message ([#2383](https://github.com/jaroslawherod/micold-ai-ide/issues/2383)) ([423f98c](https://github.com/jaroslawherod/micold-ai-ide/commit/423f98ccf17ea9dda8af9fc91bc202fc8c0486c3))
+* **2383:** memory gate and unit cap in supervisor.sh ([0a84e9e](https://github.com/jaroslawherod/micold-ai-ide/commit/0a84e9e1ed2a95e99cf1110809971b45bf84a54e))
+* **2383:** memory-derived CARGO_BUILD_JOBS, sizing doc and ops units ([797066f](https://github.com/jaroslawherod/micold-ai-ide/commit/797066f6769286840bf978d2da6db4455b3de855))
+
+
+### Bug Fixes
+
+* **1740:** refuse inline client secrets anywhere, reset CA files in ca-seed, scope ca-seed assertions ([69705bd](https://github.com/jaroslawherod/micold-ai-ide/commit/69705bdb2a654742b346f24e7f48011dbca21131))
+* **1740:** review fixes: route-host guard, kind-level CRD checks, certManager.link Secret wins, restore eval corpus ([0472cc5](https://github.com/jaroslawherod/micold-ai-ide/commit/0472cc541d2368913ad2eef3d76bfb3eff3c5467))
+* **1953:** e2e: Users entry in the Tab order, mock user name is not a sentence ([a6b70f5](https://github.com/jaroslawherod/micold-ai-ide/commit/a6b70f5c3c148ede02f8b97ea09419b1ac5c3aca))
+* **1956:** drop an unused binding in the status bar test; record the gate decision ([a567565](https://github.com/jaroslawherod/micold-ai-ide/commit/a5675653a435101a15fb93279faf9a2db705956d))
+* **1956:** keep the home link working on the Runs screen ([589d04f](https://github.com/jaroslawherod/micold-ai-ide/commit/589d04fe196719cc50490c6265a07465339f0f95))
+* **1956:** no count on a stale card, card count first in focus order, count text in the catalog ([f24b41a](https://github.com/jaroslawherod/micold-ai-ide/commit/f24b41afe4cd21652eecd93106cb5609edb9083b))
+* **2317:** daemon resources docs state what the limits guarantee; live check reports kubectl errors ([55dcaf8](https://github.com/jaroslawherod/micold-ai-ide/commit/55dcaf8c09ff135a7c754e6ecb5ebfa89fedea96))
+* **2317:** live check requires local-0 and local-1 online after every restart ([1c5a78e](https://github.com/jaroslawherod/micold-ai-ide/commit/1c5a78edf676a51a694a1c3f9fcc1c6180c203f2))
+* **2327:** create_worktree no longer says a Default session is refused rename and delete ([3f15375](https://github.com/jaroslawherod/micold-ai-ide/commit/3f1537561d009bd80fb9850994f9a0b498c8a63a))
+* **2327:** review A round 2 nits: delete waits for the user; test message ([6c0990b](https://github.com/jaroslawherod/micold-ai-ide/commit/6c0990bbd0218bb859afe5ccc6d136728d14d524))
+* **2341:** drop the stray parameter of ensure_in; record M1 plan drift ([dee28cf](https://github.com/jaroslawherod/micold-ai-ide/commit/dee28cf8ec5e0d5d1617a81fc449087a0b5c814a))
+* **2341:** keep a project holding a Jira token, check connection-only saves, name the token in the client's delete (T005, T009, T012) ([0869eb6](https://github.com/jaroslawherod/micold-ai-ide/commit/0869eb65e6d84d21fa156e68256a3dc11f4f30b1))
+* **2344:** review A M1: chip width, effort failure clears, clippy, guide on deferred refusal ([58dfb5d](https://github.com/jaroslawherod/micold-ai-ide/commit/58dfb5ddf2e18e38af055ebaf78726d43788c102))
+* **2377:** keep a failing highlighter and stale copy feedback out of code blocks ([7ab4cda](https://github.com/jaroslawherod/micold-ai-ide/commit/7ab4cdad4867fff7383ce5a296a790a053ce600b))
+* **2377:** review A M1 fixes: keyboard links, decoded destinations, badge images, alt text ([0112be3](https://github.com/jaroslawherod/micold-ai-ide/commit/0112be3f2625a2ff8139076bfebe30a314d98437))
+* **2383:** compose the memory banner from a shared NoticeBanner ([03d9795](https://github.com/jaroslawherod/micold-ai-ide/commit/03d979533e3167bc48ef1adecfa29144c554bdb1))
+* **2383:** log when the memory sampler stops ([03f8e0f](https://github.com/jaroslawherod/micold-ai-ide/commit/03f8e0f3e65919078c364f7bd3c0fe4d1e3de6f4))
+* **2383:** reject overflowing memory values, make gate tests host independent ([079cef0](https://github.com/jaroslawherod/micold-ai-ide/commit/079cef041641742654b4ca09d3b56bcf171680d6))
+* **autopilot:** preflight accepts a git identity delivered as GIT_AUTHOR_*/GIT_COMMITTER_* env vars ([#2342](https://github.com/jaroslawherod/micold-ai-ide/issues/2342)) ([b90a575](https://github.com/jaroslawherod/micold-ai-ide/commit/b90a57529b0b9dd27bb128a3ebe241e59635d118))
+* **ci:** retry the NoOutbound name-resolution probe ([#2393](https://github.com/jaroslawherod/micold-ai-ide/issues/2393)) ([63032cb](https://github.com/jaroslawherod/micold-ai-ide/commit/63032cbe29a6daa5639feb0f6c23ddcb4daec09c))
+* **client:** center the composer placeholder and compact the in-pill icon buttons ([#2340](https://github.com/jaroslawherod/micold-ai-ide/issues/2340)) ([d338c77](https://github.com/jaroslawherod/micold-ai-ide/commit/d338c7751c8c29d28e93809abd048a6f91cc4011))
+* **client:** drop a no-op input padding ([#2340](https://github.com/jaroslawherod/micold-ai-ide/issues/2340)) ([47b3886](https://github.com/jaroslawherod/micold-ai-ide/commit/47b388606ddc238af60c75104bca280e28555def))
+* **client:** jump-to-latest control with unread marker for the transcript ([#2251](https://github.com/jaroslawherod/micold-ai-ide/issues/2251)) ([c0f6f45](https://github.com/jaroslawherod/micold-ai-ide/commit/c0f6f452e57d4d3daf6ef18150380c2f8730f2ac))
+* **client:** show an assistant message once, not again as the result line ([#2350](https://github.com/jaroslawherod/micold-ai-ide/issues/2350)) ([#2430](https://github.com/jaroslawherod/micold-ai-ide/issues/2430)) ([7124cfd](https://github.com/jaroslawherod/micold-ai-ide/commit/7124cfdefefe2dd636ed896cb4c4c55dda339308))
+* **daemon:** push registry Jira settings to the daemon before list_tickets ([#2279](https://github.com/jaroslawherod/micold-ai-ide/issues/2279)) ([698d6b7](https://github.com/jaroslawherod/micold-ai-ide/commit/698d6b712f29337f2d23afc9864594e9a3c1b1cc))
+* **orchestrator:** show agent confirmations in the web client ([#2284](https://github.com/jaroslawherod/micold-ai-ide/issues/2284)) ([#2325](https://github.com/jaroslawherod/micold-ai-ide/issues/2325)) ([9ec71e1](https://github.com/jaroslawherod/micold-ai-ide/commit/9ec71e10a51279b23146de01112a3299c378b58f))
+
+
+### Dependencies
+
+* bump notify from 8.2.1 to 9.0.0 ([f3b4ed7](https://github.com/jaroslawherod/micold-ai-ide/commit/f3b4ed72b8f2c3c85bbcef25b9dc2c17e0dfff64))
+* bump tokio-tungstenite from 0.29.0 to 0.30.0 ([8de010d](https://github.com/jaroslawherod/micold-ai-ide/commit/8de010d1d2e7258aa1edc7fe92c4738eb6c8ab15))
+
+
+### Build & CI
+
+* add scripts/ci-plan.sh, the build plan the pipeline will decide by ([#2382](https://github.com/jaroslawherod/micold-ai-ide/issues/2382)) ([d6a719f](https://github.com/jaroslawherod/micold-ai-ide/commit/d6a719fa3ce7ea983a1370b7ea568b48dbd41091))
+* **autopilot:** show run status on a Projects v2 board or one status comment ([#2433](https://github.com/jaroslawherod/micold-ai-ide/issues/2433)) ([#2436](https://github.com/jaroslawherod/micold-ai-ide/issues/2436)) ([aeec872](https://github.com/jaroslawherod/micold-ai-ide/commit/aeec8720bec50d15f4ed6f2c283fac56f05fb380))
+* **autopilot:** shrink tasks/merge.md to the 60-line ceiling ([#2425](https://github.com/jaroslawherod/micold-ai-ide/issues/2425)) ([d4e5c02](https://github.com/jaroslawherod/micold-ai-ide/commit/d4e5c0206b69d9a0192ebaac268c716884644c98))
+* bump actions/setup-node ([a77a405](https://github.com/jaroslawherod/micold-ai-ide/commit/a77a40594946119bd2f2152a1efedf6dec568797))
+* bump the site-checks group across 1 directory with 2 updates ([fd5ffde](https://github.com/jaroslawherod/micold-ai-ide/commit/fd5ffde28f44fae8d45323948329dd48e7e5b99c))
+* ci-plan review fixes (renames, jq failures, shared scripts) ([#2382](https://github.com/jaroslawherod/micold-ai-ide/issues/2382)) ([32ae865](https://github.com/jaroslawherod/micold-ai-ide/commit/32ae86555406996a7268316af726822768710366))
+* **classify:** add the rust output and the micold-rust attribute ([#2382](https://github.com/jaroslawherod/micold-ai-ide/issues/2382)) ([b00299b](https://github.com/jaroslawherod/micold-ai-ide/commit/b00299b233e02dce5aebf53affd1f3ededb0dc92))
+* **classify:** cover the docs, skills and site paths shell suites read ([#2382](https://github.com/jaroslawherod/micold-ai-ide/issues/2382)) ([6cd794c](https://github.com/jaroslawherod/micold-ai-ide/commit/6cd794c871e8542d561745ee6266e0f14d541891))
+* **classify:** declare the specs the shell suites read and pin every path class ([#2382](https://github.com/jaroslawherod/micold-ai-ide/issues/2382)) ([d8dfe7f](https://github.com/jaroslawherod/micold-ai-ide/commit/d8dfe7f3ef287cb227c1af48a7a253ce150c74ac))
+* gate the Rust-only jobs on the rust output ([#2382](https://github.com/jaroslawherod/micold-ai-ide/issues/2382)) ([ec172a1](https://github.com/jaroslawherod/micold-ai-ide/commit/ec172a149d63ad840a458d0a430cb5ec74ae7f2a))
+* save Rust caches on main only, run the core and budget tests under nextest ([#2382](https://github.com/jaroslawherod/micold-ai-ide/issues/2382)) ([0d96055](https://github.com/jaroslawherod/micold-ai-ide/commit/0d96055b0ebe79ad6d9f648a8a4f72739933bf0b))
+* wire the build plan into ci.yml and ci complete ([#2382](https://github.com/jaroslawherod/micold-ai-ide/issues/2382)) ([6c9696e](https://github.com/jaroslawherod/micold-ai-ide/commit/6c9696e0142d069fe56e13ba7b3b94b0b5456093))
+
 ## [0.18.0](https://github.com/jaroslawherod/micold-ai-ide/compare/micold-ai-ide-v0.17.0...micold-ai-ide-v0.18.0) (2026-10-12)
 
 
