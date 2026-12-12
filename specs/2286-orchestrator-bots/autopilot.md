@@ -32,5 +32,5 @@ Paused by the bot (user request). Nothing but this ledger is written. Previous P
 
 ## Review rounds
 
-- Round 1 (opus) df9608054529ce4bc81784be2a0eb3293f1b0021:3e16d496b78d22696f27f169a6b85c5d305c6ca1: CHANGES (3 MAJOR, 3 MINOR), all fixed.
-- Round 2 (sonnet) 6dc4656dd2984e8fa6bd4625cea9ed6dd45bdca5:b759d34caf1265ea886c1256156e367b0ef9e5ce: CHANGES (1 MAJOR: local-mode test not carried into the test strategy; 2 MINOR), fixed, test-plan wording only (a row added to Test strategy, ranges aligned); no new behavior claim.
+| Review | Round | Scope | Head | Snapshot | Verdict |
+| --- | --- | --- | --- | --- | --- |
