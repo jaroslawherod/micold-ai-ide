@@ -99,7 +99,7 @@ zero='0000000000000000000000000000000000000000'
 git rev-parse --verify --quiet "$head^{commit}" >/dev/null || full_plan "head ref unavailable"
 git merge-base "$base" "$head" >/dev/null 2>&1 || full_plan "no merge base"
 
-git -c core.quotePath=false diff --name-only -z "$base...$head" >"$work/changed" 2>/dev/null \
+git -c core.quotePath=false diff --no-renames --name-only -z "$base...$head" >"$work/changed" 2>/dev/null \
   || full_plan "could not read the diff"
 [ -s "$work/changed" ] || full_plan "empty diff"
 mapfile -d '' paths <"$work/changed"
@@ -179,7 +179,10 @@ for p in "${paths[@]}"; do
       scripts/tests/*.test.sh) add_suite "$(basename -- "$p")" ;;
       scripts/*.sh)
         s="$(basename -- "$p" .sh).test.sh"
-        if [ -f "scripts/tests/$s" ]; then add_suite "$s"; else shell_all=true; fi ;;
+        # A script another script mentions (calls, sources) can break that one's suite: all suites.
+        users="$(grep -rlF -- "$(basename -- "$p")" scripts --include='*.sh' 2>/dev/null \
+          | grep -vxF -e "$p" -e "scripts/tests/$s")"
+        if [ -f "scripts/tests/$s" ] && [ -z "$users" ]; then add_suite "$s"; else shell_all=true; fi ;;
       *) shell_all=true ;;
     esac
     # A client path that the Rust side also owns (packages/protocol, package.json) is handled below.
@@ -228,18 +231,18 @@ else
       | def step: . as $s | ($s + [$pk[] | select(any(.deps[]; IN($s[]))) | .name]) | unique;
       $changed | until(. == step; step)')" || fail "cannot compute reverse dependencies"
 fi
-n_crates="$(jq 'length' <<<"$sel_json")"
+n_crates="$(jq 'length' <<<"$sel_json")" || fail "cannot count crates"
 
 # Client selection.
 if $client_all; then
   jest_json='["*"]'
   e2e_json='["*"]'
 else
-  jest_json="$(printf '%s\n' "${jest_files[@]:-}" | sed '/^$/d' | jq -R . | jq -s 'unique')"
+  jest_json="$(printf '%s\n' "${jest_files[@]:-}" | sed '/^$/d' | jq -R . | jq -s 'unique')" || fail "cannot list jest files"
   if $e2e_other; then
     e2e_json='["*"]'
   else
-    e2e_json="$(printf '%s\n' "${e2e_specs[@]:-}" | sed '/^$/d' | jq -R . | jq -s 'unique')"
+    e2e_json="$(printf '%s\n' "${e2e_specs[@]:-}" | sed '/^$/d' | jq -R . | jq -s 'unique')" || fail "cannot list e2e specs"
   fi
 fi
 real_stack=false
@@ -249,18 +252,19 @@ real_stack=false
 if $shell_all; then
   shell_json="$suites_json"
 else
-  shell_json="$(printf '%s\n' "${suite_list[@]:-}" | sed '/^$/d' | jq -R . | jq -s 'unique')"
+  shell_json="$(printf '%s\n' "${suite_list[@]:-}" | sed '/^$/d' | jq -R . | jq -s 'unique')" || fail "cannot list suites"
 fi
 
 reason="$(printf '%s; ' "${notes[@]:-}")"
 reason="${reason%; }"
 [ -n "$reason" ] || reason="selected by changed paths"
 
-jq -n --argjson crates "$sel_json" --argjson n "$n_crates" --argjson jest "$jest_json" \
+plan_json="$(jq -n --argjson crates "$sel_json" --argjson n "$n_crates" --argjson jest "$jest_json" \
   --argjson e2e "$e2e_json" --argjson shell "$shell_json" --arg reason "$reason" \
   --argjson rust_src "$rust_src" --argjson real_stack "$real_stack" \
   --argjson kube "$(cval kube_paths)" --argjson runtime "$(cval daemon_runtime)" '{
     rust: {crates: $crates, shards: (if $n == 0 then 0 else 1 end), run_lint: ($n > 0), run_mutants: $rust_src},
     client: {jest: $jest, e2e: $e2e, run_real_stack: $real_stack},
-    shell: $shell, kube: $kube, sshd: $runtime, sandbox: $runtime, docs_only: false, reason: $reason, full: false}'
+    shell: $shell, kube: $kube, sshd: $runtime, sandbox: $runtime, docs_only: false, reason: $reason, full: false}')" || fail "cannot assemble the plan"
+printf '%s\n' "$plan_json"
 echo "plan: $reason" >&2
