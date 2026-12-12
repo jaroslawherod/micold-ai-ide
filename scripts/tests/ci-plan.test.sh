@@ -1,0 +1,116 @@
+#!/usr/bin/env bash
+# Drives scripts/ci-plan.sh (#2382) over crafted diffs, each in a throwaway repository whose
+# .gitattributes is copied from this one. `cargo metadata` is stubbed by a fixture
+# (CI_PLAN_METADATA): core <- daemon <- e2e, and a leaf crate `tool`. Nothing is compiled.
+#
+# The invariant: every doubt (error, unknown path, empty or unreadable diff, a non-PR event,
+# ci:full) prints the full plan, never a smaller one.
+set -uo pipefail
+ROOT="$(git rev-parse --show-toplevel)"
+PLAN="$ROOT/scripts/ci-plan.sh"
+ATTRS="$ROOT/.gitattributes"
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+failures=0
+cases=0
+
+cat >"$work/metadata.json" <<'JSON'
+{"workspace_root":"/ws","packages":[
+ {"name":"core","manifest_path":"/ws/crates/core/Cargo.toml","dependencies":[{"name":"serde","path":null}]},
+ {"name":"daemon","manifest_path":"/ws/crates/daemon/Cargo.toml","dependencies":[{"name":"core","path":"/ws/crates/core"}]},
+ {"name":"e2e","manifest_path":"/ws/crates/e2e/Cargo.toml","dependencies":[{"name":"daemon","path":"/ws/crates/daemon"}]},
+ {"name":"tool","manifest_path":"/ws/crates/tool/Cargo.toml","dependencies":[]}]}
+JSON
+
+# new_repo: a seeded repository; echoes its path.
+new_repo() {
+  local d
+  d="$(mktemp -d -p "$work")"
+  git -C "$d" init -q
+  git -C "$d" config user.email t@example.com
+  git -C "$d" config user.name t
+  git -C "$d" config commit.gpgsign false
+  cp "$ATTRS" "$d/.gitattributes"
+  mkdir -p "$d/scripts/tests"
+  : >"$d/scripts/tests/alpha.test.sh"
+  : >"$d/scripts/tests/beta.test.sh"
+  : >"$d/scripts/alpha.sh"
+  git -C "$d" add -A
+  git -C "$d" commit -qm seed
+  echo "$d"
+}
+
+# plan <name> <jq-expression-that-must-be-true> <path>... : commit the paths, run the plan, check it.
+# EXTRA env words go in $ENVV (e.g. "EVENT=push").
+ENVV=""
+plan() {
+  local name="$1" expr="$2"; shift 2
+  local d out p
+  d="$(new_repo)"
+  for p in "$@"; do mkdir -p "$d/$(dirname "$p")"; echo "$RANDOM" >"$d/$p"; done
+  git -C "$d" add -A
+  git -C "$d" commit -qm change
+  out="$(cd "$d" && env $ENVV CI_PLAN_METADATA="$work/metadata.json" "$PLAN" HEAD~1 HEAD 2>/dev/null)"
+  check "$name" "$expr" "$out"
+}
+check() {
+  cases=$((cases + 1))
+  if jq -e "$2" <<<"$3" >/dev/null 2>&1; then printf 'ok   %s\n' "$1"
+  else failures=$((failures + 1)); printf 'FAIL %s: %s\n%s\n' "$1" "$2" "$3"; fi
+}
+
+# Leaf crate: only itself.
+plan "leaf crate" '.full == false and .rust.crates == ["tool"] and .rust.run_lint and .rust.shards == 1
+  and .rust.run_mutants and .client.jest == [] and .shell == [] and .kube == false' crates/tool/src/lib.rs
+# Shared crate: its reverse dependencies follow.
+plan "shared crate" '.rust.crates == ["core","daemon","e2e"] and (.full | not)' crates/core/src/lib.rs
+plan "middle crate" '.rust.crates == ["daemon","e2e"]' crates/daemon/tests/x.rs
+# Non-source file of a crate: selected, no mutants.
+plan "crate non-source" '.rust.crates == ["tool"] and (.rust.run_mutants | not)' crates/tool/README.txt
+# Whole-workspace triggers.
+for f in Cargo.lock Cargo.toml rust-toolchain.toml clippy.toml .cargo/config.toml crates/tool/build.rs; do
+  plan "whole workspace: $f" '.rust.crates == ["core","daemon","e2e","tool"] and (.full | not)' "$f"
+done
+# Client only: no Rust, jest and e2e selected by file.
+plan "client source" '.rust.crates == [] and .rust.shards == 0 and (.rust.run_lint | not) and (.rust.run_mutants | not)
+  and .client.jest == ["apps/client/src/a/b.ts"] and .client.e2e == ["*"] and .client.run_real_stack and (.full | not)' apps/client/src/a/b.ts
+plan "client jest test only" '.client.jest == ["apps/client/tests/a.test.ts"] and .client.e2e == []' apps/client/tests/a.test.ts
+plan "client e2e spec only" '.client.jest == [] and .client.e2e == ["apps/client/e2e/x.spec.ts"] and .client.run_real_stack' apps/client/e2e/x.spec.ts
+plan "client config" '.client.jest == ["*"] and .client.e2e == ["*"] and .rust.crates == []' apps/client/package.json
+# Shell suites by path.
+plan "script with a suite" '.shell == ["alpha.test.sh"]' scripts/alpha.sh
+plan "suite file" '.shell == ["beta.test.sh"]' scripts/tests/beta.test.sh
+plan "script without a suite" '.shell == ["alpha.test.sh","beta.test.sh"]' scripts/gamma.sh
+# Documentation only.
+plan "docs only" '.docs_only and (.full | not) and .rust.crates == [] and .shell == [] and (.sandbox | not)' docs/a.md
+# Gates by attribute.
+plan "kube path" '.kube and (.sandbox | not) and (.full | not)' deploy/helm/Chart.yaml
+plan "daemon runtime" '.sandbox and .sshd and .client.run_real_stack and (.kube | not)' packaging/sandbox/Dockerfile
+# Workflow change, and unknown path: full.
+plan "workflow change" '.full and .reason != "" and .rust.crates == ["core","daemon","e2e","tool"]' .github/workflows/ci.yml
+plan "unknown path" '.full and (.reason | startswith("unknown path"))' mystery/new.bin
+# Events and ci:full.
+ENVV="EVENT=push" plan "push runs everything" '.full and .client.jest == ["*"]' crates/tool/src/lib.rs
+ENVV="EVENT=schedule" plan "schedule runs everything" '.full' docs/a.md
+ENVV="FORCE_FULL_CI=true" plan "ci:full forces full" '.full and .rust.run_mutants' docs/a.md
+
+# Unreadable and empty diffs.
+d="$(new_repo)"
+out="$(cd "$d" && CI_PLAN_METADATA="$work/metadata.json" "$PLAN" HEAD HEAD 2>/dev/null)"
+check "empty diff" '.full and .reason == "empty diff"' "$out"
+out="$(cd "$d" && CI_PLAN_METADATA="$work/metadata.json" "$PLAN" no-such-ref HEAD 2>/dev/null)"
+check "unreadable diff (bad base)" '.full and .reason == "base ref unavailable"' "$out"
+out="$(cd "$d" && CI_PLAN_METADATA="$work/metadata.json" "$PLAN" HEAD no-such-ref 2>/dev/null)"
+check "unreadable diff (bad head)" '.full' "$out"
+# Metadata missing or garbage: full, with a crate list that cannot be wrong.
+out="$(cd "$d" && CI_PLAN_METADATA="$work/none.json" "$PLAN" HEAD HEAD 2>/dev/null)"
+check "metadata unreadable" '.full and .rust.crates == ["*"]' "$out"
+echo '{' >"$work/bad.json"
+out="$(cd "$d" && CI_PLAN_METADATA="$work/bad.json" "$PLAN" HEAD HEAD 2>/dev/null)"
+check "metadata garbage" '.full and .rust.crates == ["*"]' "$out"
+# Outside a repository.
+out="$(cd "$work" && CI_PLAN_METADATA="$work/metadata.json" "$PLAN" a b 2>/dev/null)"
+check "not a repository" '.full' "$out"
+
+printf '%s case(s), %s failure(s)\n' "$cases" "$failures"
+[ "$failures" -eq 0 ]
