@@ -500,6 +500,7 @@ export class RealOrchestratorApi implements OrchestratorApi {
       capabilities: r.capabilities,
       ...(r.cert ? { cert: { state: r.cert.state as CertState, ...(r.cert.expires_at != null ? { expiresAt: r.cert.expires_at } : {}) } } : {}),
       ...(r.env_notice?.length ? { envNotice: [...r.env_notice] } : {}),
+      ...(r.memory ? { memory: r.memory } : {}),
     }));
   }
 

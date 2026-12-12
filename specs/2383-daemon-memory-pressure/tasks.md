@@ -107,13 +107,13 @@ description: "Task list for #2383 daemon survives memory pressure"
 
 ### Tests (write first, must fail)
 
-- [ ] T022 [US5] Jest tests in `apps/client/src/features/sidebar/` (next to the banner component): 86% shows the banner, exactly 85% and below shows none, `None` snapshot shows nothing and no error (FR-013, FR-014)
+- [x] T022 [US5] Jest tests in `apps/client/src/features/sidebar/` (next to the banner component): 86% shows the banner, exactly 85% and below shows none, `None` snapshot shows nothing and no error (FR-013, FR-014)
 
 ### Implementation
 
-- [ ] T023 [US5] `grep -n` the client for the shared notice/banner primitive (Constitution VIII); reuse it, or add it to the shared UI library if missing, never feature-local
-- [ ] T024 [US5] Add the memory banner under `apps/client/src/features/sidebar/` rendering from the generated `packages/protocol` type, plain React Native `View`/`Text` (no browser-specific code), shown when `percent_used > 85`
-- [ ] T025 [P] [US5] User-guide page for the memory warning banner in `docs/user-guide/` (new page or the daemon status page), plus `docs/daemon.md` mention of the memory sampler and message
+- [x] T023 [US5] `grep -n` the client for the shared notice/banner primitive (Constitution VIII); reuse it, or add it to the shared UI library if missing, never feature-local
+- [x] T024 [US5] Add the memory banner under `apps/client/src/features/sidebar/` rendering from the generated `packages/protocol` type, plain React Native `View`/`Text` (no browser-specific code), shown when `percent_used > 85`
+- [x] T025 [P] [US5] User-guide page for the memory warning banner in `docs/user-guide/` (new page or the daemon status page), plus `docs/daemon.md` mention of the memory sampler and message
 - [ ] T026 [US5] Visual check of the banner at 86% on a fake snapshot via the web client Playwright screenshots (`mise run client-e2e`), per quickstart M4; run it only after `scripts/autopilot/supervisor.sh gate` passes
 
 **Checkpoint M4**: banner Jest green, `scripts/check-user-guide-updated.sh` satisfied.

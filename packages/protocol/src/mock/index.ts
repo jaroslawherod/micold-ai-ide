@@ -4,6 +4,7 @@
 import { ApiError, JIRA_TOKEN_CREDENTIAL, createAuthSession, type Api, type AuthFailureReason, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type DaemonEnvAllowlist, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type HeldTokenEntry, type InterruptedTaskEntry, type UpstreamEntry, type UpstreamAuth, type RegistryProjectEntry, type ProjectJiraSettings, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type PendingConfirmation, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe, type DaemonCert, type EnrollmentToken, type UserRole, type UserIdentity } from "../api";
 import { type LocationId, locationId as toLocationId, projectId as toProjectId, sessionId as toSessionId, type SessionId } from "../types";
 import type { AuthProvider, Change, CloneReason, ConnectionState, DaemonId, ProjectClone, ProjectId, Snapshot } from "../types";
+import type { MemorySnapshot } from "../generated/client-api";
 import { applyChanges } from "../order";
 import { parsePromptTemplate } from "../promptTemplate";
 import { buildFixture, mockChanges, mockDiff, mockContent, mockPrChanges, shownContent } from "./fixture";
@@ -50,6 +51,8 @@ export interface MockControl {
   setPlanUsage(daemon: DaemonId, usage: PlanUsage | null): void;
   /** Sets the names a daemon reported in its one-time upgrade notice (#2175, FR-046); none clears it. */
   setEnvNotice(daemon: DaemonId, names: string[]): void;
+  /** Sets the memory state a daemon reports (#2383, FR-013); `null` clears it. */
+  setMemory(daemon: DaemonId, memory: MemorySnapshot | null): void;
   /** Gives a session a long existing history of `LONG_TRANSCRIPT_ENTRIES` entries (prompts, replies, tool calls and results) that ends with the reply "Echo: long history" and a finished turn, as a session opened long after it ran has (#2249). */
   seedLongTranscript(session: SessionId): void;
   /** Gives a session a 30-entry history of one prompt, then ten tool calls each answered by a result, with a text entry before most of them (2296 SC-001). */
@@ -198,6 +201,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
   };
   const labelMappings = new Map<DaemonId, LabelType[]>();
   const envNotices = new Map<DaemonId, string[]>();
+  const memories = new Map<DaemonId, MemorySnapshot>();
   const githubTokens = new Map<DaemonId, GithubTokensState>();
   // #2126 M6: what each daemon holds; a daemon with no entry is too old to report it.
   const heldTokens = new Map<DaemonId, HeldTokenEntry[]>();
@@ -689,7 +693,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
       // Daemon connections (#2061 M5g3a). A fixture daemon is a linked host; a test turns one
       // offline with `pushChange` before it can be forgotten.
       async listDaemonDetails() {
-        return snap.daemons.map((d) => ({ id: d.id, name: d.name, status: d.status, kind: "host", protocolVersion: MOCK_PROTOCOL_VERSION, lastSeen: MOCK_LAST_SEEN, capabilities: [], ...(daemonCerts.has(d.id) ? { cert: { ...daemonCerts.get(d.id)! } } : {}), ...(envNotices.get(d.id)?.length ? { envNotice: [...(envNotices.get(d.id) ?? [])] } : {}) }));
+        return snap.daemons.map((d) => ({ id: d.id, name: d.name, status: d.status, kind: "host", protocolVersion: MOCK_PROTOCOL_VERSION, lastSeen: MOCK_LAST_SEEN, capabilities: [], ...(daemonCerts.has(d.id) ? { cert: { ...daemonCerts.get(d.id)! } } : {}), ...(envNotices.get(d.id)?.length ? { envNotice: [...(envNotices.get(d.id) ?? [])] } : {}), ...(memories.has(d.id) ? { memory: { ...memories.get(d.id)! } } : {}) }));
       },
       // Enrollment (#1729 FR-019): the Owner's tokens, kept in memory with their secrets dropped.
       async createEnrollmentToken(request = {}) {
@@ -1220,6 +1224,10 @@ export function createMockApi(): { api: Api; control: MockControl } {
     pushBatch,
     setEnvNotice: (daemon, names) => {
       envNotices.set(daemon, [...names]);
+    },
+    setMemory: (daemon, memory) => {
+      if (memory) memories.set(daemon, { ...memory });
+      else memories.delete(daemon);
     },
     setProviders: (next) => {
       providers = next.map((p) => ({ ...p }));

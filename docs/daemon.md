@@ -900,6 +900,15 @@ The daemon's `remote status` tells a certificate failure apart from an unreachab
 15 s). Certificate, key and CA files are read at every dial and, on the orchestrator, again whenever
 one changes on disk.
 
+## Memory sampler and the memory message (#2383)
+
+The daemon samples its cgroup's `memory.current`, `memory.max` and `memory.events` and logs the
+deltas of `oom`, `oom_kill` and `max` (target `micold_daemon::memory`). It pushes `DaemonMsg::Memory`
+when `percent_used`, the event counters or availability change, and answers `ClientMsg::MemoryRequest`
+with the same message. The orchestrator relays it as the `memory` field of `daemon_details`, and the
+web client shows a warning above 85% (see [the web client guide](user-guide/web-client.md)). Without
+cgroup files the snapshot is `None`: logged once, no error shown.
+
 ## Finding the logs and recent errors
 
 When something misbehaves, the overflow menu's **"Session service diagnostics"** asks the service two

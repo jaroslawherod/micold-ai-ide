@@ -43,6 +43,7 @@
   "sidebar.empty": "Żaden demon nie jest jeszcze połączony.",
   "sidebar.noProjects": "Ten demon nie ma projektów.",
   "sidebar.session": "{name}, {state}",
+  "sidebar.memoryWarning": "Pamięć na {daemon} jest prawie pełna: używane {percent}% z {limit} MiB.",
   "sidebar.stale": "Ostatnie znane dane, zaktualizowane {when}",
   "sidebar.location": "{name}, gałąź {branch}",
   "sidebar.locationStale": "{name}, gałąź {branch}, ostatni znany stan",

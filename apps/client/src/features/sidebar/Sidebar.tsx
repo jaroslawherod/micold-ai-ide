@@ -14,6 +14,8 @@ import { useT, useTranslator } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
 import { useNow } from "../../platform/useNow";
 import { statusLabel } from "./daemonStatus";
+import { MemoryBanner } from "./MemoryBanner";
+import { useDaemonMemory } from "./useDaemonMemory";
 import { NewSessionDialog, type FirstPromptSource } from "../session/NewSessionDialog";
 import { isUsable } from "../session/worktreeChoices";
 import { AddProjectDialog } from "../projects/AddProjectDialog";
@@ -121,6 +123,7 @@ function DaemonRowContent({ row, stale }: { row: DaemonTreeRow; stale: boolean }
   const theme = useTheme();
   const updatedAt = useSnapshot((s) => s.updatedAt);
   const now = useNow();
+  const memory = useDaemonMemory(row.daemon.id, row.daemon.status);
   return (
     <View style={{ flex: 1, minWidth: 0, paddingVertical: spacing.xs }}>
       <View testID="daemon-header" style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
@@ -131,6 +134,7 @@ function DaemonRowContent({ row, stale }: { row: DaemonTreeRow; stale: boolean }
           {STATUS_GLYPH[row.daemon.status]} {t(statusLabel(row.daemon.status))}
         </Text>
       </View>
+      <MemoryBanner daemonName={row.daemon.name} memory={memory} />
       {stale && updatedAt !== null ? (
         <Text testID="stale-note" variant="bodySmall" style={{ color: theme.colors.onSurfaceVariant }}>
           {t("sidebar.stale", {

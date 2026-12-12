@@ -71,6 +71,23 @@ describe("RealOrchestratorApi environment notice and daemon-wide allowlist (#217
     await expect(done).resolves.toBeUndefined();
   });
 
+  it("carries a daemon's memory state in its details, and none when it reported none (#2383 FR-013, FR-014)", async () => {
+    const { api, transport, lastId } = await connected();
+    const memory = { available_mib: 10, current_mib: 5000, events: { high: 0, max: 0, oom: 0, oom_kill: 0 }, limit_mib: 6144, percent_used: 86, reclaimable_mib: 0, taken_at: 1 };
+    const rows = api.listDaemonDetails();
+    transport.deliver({
+      id: lastId(),
+      type: "daemon_details",
+      rows: [
+        { id: "d1", name: "box", status: "online", kind: "host", protocol_version: 106, last_seen: 1, capabilities: [], memory },
+        { id: "d2", name: "mac", status: "online", kind: "host", protocol_version: 106, last_seen: 1, capabilities: [], memory: null },
+      ],
+    });
+    const [a, b] = await rows;
+    expect(a?.memory).toEqual(memory);
+    expect(b).not.toHaveProperty("memory");
+  });
+
   it("lists the tasks a daemon restart interrupted and restarts one (#2126 M9)", async () => {
     const { api, transport, lastId } = await connected();
     const rows = api.listInterruptedTasks();
