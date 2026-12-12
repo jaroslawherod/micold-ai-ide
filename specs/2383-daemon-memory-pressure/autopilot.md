@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: fix/2383_daemon-host-6-gib-cgroup-is-oom-killed-when
 - **Started**: 2026-12-11
 - **Phase**: milestone M3
-- **Next step**: M3 reviews running; then commit, push and open the M3 PR. Scoped gate only (the full gate OOM-kills the daemon host); CI runs the full gate.
+- **Next step**: M3 committed and reviewed (A, B CLEAN); push blocked by the gate hook (no gate record); ESCALATED for approval to write the gate-ok marker for the tree of HEAD; then push and open the M3 PR. Scoped gate only (the full gate OOM-kills the daemon host); CI runs the full gate.
 
 ## Pull requests
 
@@ -62,6 +62,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review B M2 | 2 | 2386 | 688950bd0e4ed13ea8d8e21312514291c7432ca1 | 80e8f4a91b4212b210cbdf014e9fbc96dd844c37:c82b69670642a38ae272f09b6f684431f3140baf | CLEAN (carried from 8ce953b3f; only ledger and drift-M2.md prose changed since) |
 | Review A M2 | 2 | M2 | f838d40873e01bf2178642ebe27d6292535b4a66 | 80e8f4a91b4212b210cbdf014e9fbc96dd844c37:c82b69670642a38ae272f09b6f684431f3140baf | CLEAN (carried from 8ce953b3f; only ledger and drift-M2.md prose changed since) |
 | Review B M2 | 2 | M2 | f838d40873e01bf2178642ebe27d6292535b4a66 | 80e8f4a91b4212b210cbdf014e9fbc96dd844c37:c82b69670642a38ae272f09b6f684431f3140baf | CLEAN (carried from 8ce953b3f; only ledger and drift-M2.md prose changed since) |
+| Review A M3 | 1 | M3 | cb9b648f447c1f354a63204836ff8cc12677145a | ad70661bad9abc35693c1b54f7e107b43b28368d:cb9b648f447c1f354a63204836ff8cc12677145a | CLEAN (3 MINOR: F3 sampler-stop log fixed; F1, F2 left as follow-ups) |
+| Review B M3 | 1 | M3 | cb9b648f447c1f354a63204836ff8cc12677145a | ad70661bad9abc35693c1b54f7e107b43b28368d:cb9b648f447c1f354a63204836ff8cc12677145a | CLEAN (Verify green: memory:: 7, sampler 6, api-types --check) |
 
 ## Declined review findings
 
@@ -74,9 +76,12 @@ None.
 
 ## Open escalation
 
+Push hook blocks M3: HEAD's code has no green `mise run gate` record because the full gate OOM-kills the host. Scoped gate green (fmt, clippy core+daemon all-targets, core memory/protocol_roundtrip/schema_hash/client_api tests, daemon sampler test, api-types --check). Question: approve writing one gate-ok marker for this tree? (Recommended: yes, as for M2; CI runs the full gate.)
 None. Resolved by the user: T012 and SC-005 amended (gate peak is a lower bound of at least 5200 MiB), T012a follow-up added; push with one gate-ok marker for the scoped gate on the final tree (written once, at the head after the ledger commit; no second marker); PR body says scoped gate only, CI runs the full gate.
 
 ## Follow-ups not done
+
+- M3 review MINORs: `memory::read` returns Unavailable without `memory.current` where memory.sh falls back to MemAvailable (add a fixture row or document); the orchestrator keeps a daemon's last memory snapshot after it goes offline or is forgotten (clear it before M4's banner relies on it).
 
 - T012a: measure the `mise run gate` peak on a 12 GiB+ host (tasks.md).
 - Measure the real `mise run gate` peak RSS on a host with 12 GiB or more and replace the lower bound in `docs/development/shared-build.md` (SC-005 asks for a measured number; M2 has a lower bound only).
