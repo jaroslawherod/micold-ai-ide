@@ -70,13 +70,15 @@ right `cargo` invocation each time. `mise tasks` lists every task with its descr
 whose use is not obvious from that:
 
 - `mise run gate` — CI's merge gate locally, in CI's order: `cargo fmt --check`, clippy (core, then
-  workspace, `-D warnings`), `cargo test --workspace`, then `scripts/tests/*.test.sh`. Run this, not
-  `mise run test`, before pushing — CI stops at fmt before any test runs.
+  workspace, `-D warnings`), `cargo test --workspace`, then `scripts/tests/*.test.sh`. **Optional**:
+  GitHub Actions on the PR is the gate, and nothing blocks a push on a local run. Autopilot units
+  never run it; before pushing they run only cheap checks (`mise run check`, `cargo fmt --check`, a
+  targeted test, the touched crate's tests, the changed scripts' suites).
 - `mise run check` — `cargo check --workspace`: no linking, so it is the fast loop while editing.
   `mise run test`/`mise run gate` link the test executables of every crate; a
   whole-workspace test run is heavy on disk and I/O. Iterate with `mise run check` or a single targeted test (`scripts/build-lock.sh cargo test
-  -p <crate> <test_name>`, or `mise run test-core` for the core crate); reserve a `--workspace` test
-  run for `mise run gate` before you push. See `docs/development/shared-build.md`.
+  -p <crate> <test_name>`, or `mise run test-core` for the core crate); leave the `--workspace`
+  test run to CI. See `docs/development/shared-build.md`.
 - `mise run test-core` — test only the render-free core (`cargo test -p micold-core
   --all-targets`); no GUI, no iced, so it is much faster for logic-only changes.
 - `mise run image` — build the `:dev` sandbox image from the working tree; `mise run test-sandbox`

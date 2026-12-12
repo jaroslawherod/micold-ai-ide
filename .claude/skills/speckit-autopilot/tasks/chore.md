@@ -21,7 +21,7 @@ When: the chore flow starts. The scope is the issue's text. No spec, plan or tas
    - Another code or script change: a test that fails for the reason of the change.
    - Docs or config only: no test.
 4. **Do it.** The red command now passes (a flaky test: the same number of runs, zero failures).
-5. **Gate, with review A in its shadow.** Start the gate that fits the diff ([gate.md](gate.md)).
+5. **Checks, with review A in their shadow.** Run the cheap checks that fit the diff ([gate.md](gate.md)).
    Meanwhile run the `code-review` skill at `low` on `origin/main...HEAD` in a fresh subagent. Fix
    real findings and a red gate, and repeat. A second round of fixes that still leaves a real
    finding: escalate (category 5). No review B.

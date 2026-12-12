@@ -35,7 +35,7 @@ limit with `AUTOPILOT_LIMIT_<STATE>` (`-` as `_`), in seconds.
 | `CHECKLESS` | 5 min | orchestrator | [ci.md](../tasks/ci.md), *A PR with no checks* |
 | `CI-RUNNING` | 60 min | orchestrator | `gh run cancel <run>` then `gh run rerun <run>` once; stuck again: escalate *blocked* |
 | `CI-RED` | 30 min | unit that opened it | [red-ci.md](../tasks/red-ci.md); outside this flow's code: [ci.md](../tasks/ci.md) |
-| `CONFLICTING` | 15 min | unit that opened it | `git fetch origin && git rebase origin/main`, gate, `git push --force-with-lease` |
+| `CONFLICTING` | 15 min | unit that opened it | `git fetch origin && git merge origin/main`, resolve, cheap checks, `git push` |
 | `ARMED` (auto-merge on, not merged) | 30 min | orchestrator | `wait-merge.sh`; still open: disarm and escalate *blocked* |
 | `GREEN` (not merged) | 10 min | orchestrator | `wait-merge.sh` |
 

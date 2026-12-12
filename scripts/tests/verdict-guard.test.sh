@@ -256,8 +256,8 @@ check "wait-merge --squash merges a verified head" 0 '^MERGED 8 abc123$' wm 8 --
 check "wait-merge --squash passes --squash and the head" 0 "pr merge 8 --squash --match-head-commit $P0\$" cat "$d/fx/merge.log"
 
 setup_pr; pr_json_at "$P0"; merged_json
-check "wait-merge rebases a verified head" 0 '^MERGED 8 abc123$' wm 8
-check "wait-merge rebase passes --match-head-commit" 0 "pr merge 8 --rebase --match-head-commit $P0\$" cat "$d/fx/merge.log"
+check "wait-merge squashes a verified head by default" 0 '^MERGED 8 abc123$' wm 8
+check "wait-merge squash by default passes --match-head-commit" 0 "pr merge 8 --squash --match-head-commit $P0\$" cat "$d/fx/merge.log"
 
 setup_pr; move_base; pr_json_at "$(head_of)"; merged_json
 check "wait-merge merges a carried verdict pinned to the new head" 0 '^MERGED 8 abc123$' wm 8

@@ -14,3 +14,7 @@ Who notifies: a supervised run sends no `PushNotification`; the supervisor sends
 The supervisor may restart a dead supervised run in its own worktree with `/speckit-autopilot resume`, and nudge or interrupt a stalled one (`supervisor.sh recover`); the run continues from its ledger as after any resume.
 
 What the supervisor does when a supervised run stops: [supervisor-close-out.md](supervisor-close-out.md).
+
+A run under an orchestrator bot is managed by its one worker end to end: the worker merges its own
+PR on green (`wait-merge.sh <n>`, squash), confirms the issue is closed, marks the ledger done, then
+sends `DONE <issue>: merged #<pr> <sha>, issue closed` to its parent. The bot does not merge for it.

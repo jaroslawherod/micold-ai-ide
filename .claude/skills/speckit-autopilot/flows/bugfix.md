@@ -12,8 +12,8 @@ The bugfix unit opens no PR: dispatch the milestone unit at once, with the BUG r
 task IDs. Continued with a red CI log, the milestone unit also reads [red-ci](../tasks/red-ci.md).
 
 - **Keeps:** the issue, the BUG record and spec patch (`speckit-bugfix-report`, `-patch`,
-  `-verify`), a reviewer on the patch, a regression test first, the scoped then the full local
-  gate, review A at `medium`, the visual pass when something visible changed, green CI.
+  `-verify`), a reviewer on the patch, a regression test first, cheap local checks (CI is the full
+  gate), review A at `medium`, the visual pass when something visible changed, green CI.
 - **Skips:** spec, clarify, plan and tasks units, review B, the close unit.
 - **Ledger:** `specs/<NNN>-*/bugs/BUG-<issue>.autopilot.md` beside the BUG record, **Kind** `bugfix`,
   one milestone row.

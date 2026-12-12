@@ -8,7 +8,7 @@ Broken behaviour that no spec covers, or whose spec is right and stays as it is.
 
 Continued with a red CI log, the unit also reads [red-ci](../tasks/red-ci.md).
 
-- **Keeps:** the issue, a red test first, the full local gate, review A at `medium`, green CI.
+- **Keeps:** the issue, a red test first, cheap local checks, review A at `medium`, green CI.
 - **Skips:** spec, clarify, plan, tasks, the BUG record and spec patch, review B, the scoped gate,
   the close unit (`speckit-tdd-verify`, `speckit-converge`).
 - **Ledger:** `specs/quick/<YYYY-MM-DD>-<issue>-<slug>.autopilot.md` (gitignored, never

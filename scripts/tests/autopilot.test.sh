@@ -17,8 +17,9 @@ d="$(new_repo)"; cd "$d/wt"
 echo a > a.txt; git add -A; git commit -qm "clarify round"
 (cd "$d" && git clone -q origin.git other && cd other && git config user.email t@e && git config user.name t \
   && echo b > b.txt && git add -A && git commit -qm other && git push -q origin main)
-check "branch-start rebases unmerged work" 0 '^REBASED 1 ' "$S/branch-start.sh"
-check "branch-start kept the unmerged commit" 0 'clarify round' git log --oneline -1
+mine="$(git rev-parse HEAD)"
+check "branch-start merges origin/main into unmerged work" 0 '^MERGED origin/main into wt, 1 unmerged' "$S/branch-start.sh"
+check "branch-start kept the unmerged commit unrewritten" 0 '^yes$' bash -c "git merge-base --is-ancestor $mine HEAD && echo yes"
 check "branch-start is on top of origin/main" 0 '^yes$' bash -c 'git merge-base --is-ancestor origin/main HEAD && echo yes'
 
 d="$(new_repo)"; cd "$d/wt"
@@ -30,7 +31,7 @@ echo mine > seed.txt; git commit -qam mine
 (cd "$d" && git clone -q origin.git other && cd other && git config user.email t@e && git config user.name t \
   && echo theirs > seed.txt && git commit -qam theirs && git push -q origin main)
 check "branch-start reports a conflict" 1 '^CONFLICT' "$S/branch-start.sh"
-git rebase --abort 2>/dev/null
+git merge --abort 2>/dev/null
 
 d="$(new_repo)"; cd "$d/wt"; git switch -q --detach
 check "branch-start refuses a detached HEAD" 1 '^DETACHED' "$S/branch-start.sh"
@@ -263,7 +264,7 @@ bypass_case() { # bypass_case <stamp: yes|no> <path...>
 bypass_case yes scripts/autopilot/wait-merge.sh docs/a.md
 check "wait-merge: tooling diff, red CI, green local gate merges with --admin" 0 '^SKIPPED-CI 5 [0-9a-f]{40} build \+ test,ci complete
 MERGED 5 abc123' "$S/wait-merge.sh" 5
-check "wait-merge: the bypass merge used --admin" 0 'pr merge 5 --rebase --admin --match-head-commit' cat "$d/fx/gh.log"
+check "wait-merge: the bypass merge used --admin" 0 'pr merge 5 --squash --admin --match-head-commit' cat "$d/fx/gh.log"
 check "wait-merge: the skipped checks are recorded in a file" 0 'build \+ test,ci complete' cat "$d/pr-5-skipped-checks.txt"
 check "wait-merge: the skipped checks are commented on the PR" 0 'pr comment 5 .*Skipped checks' cat "$d/fx/gh.log"
 bypass_case no scripts/autopilot/wait-merge.sh
@@ -637,14 +638,16 @@ check "hook blocks waiting on another flow's PR" 2 '#13 is not this flow' hook "
 check "hook blocks a merge through gh api" 2 'do not merge through gh api' hook "gh api -X PUT repos/o/r/pulls/11/merge"
 check "hook allows pushing docs without a gate" 0 '' hook "git push -u origin wt"
 echo 'fn main() {}' > main.rs; git add -A; git commit -qm code
-check "hook blocks pushing code no gate saw" 2 'has not passed .mise run gate' hook "git push -u origin wt"
-check "hook judges the repo git -C names" 0 '' hook "git -C $d push" "$d/wt"
-git rev-parse 'HEAD^{tree}' >> "$(git rev-parse --git-path autopilot-gate-ok)"
-check "hook allows pushing code the gate saw" 0 '' hook "git push -u origin wt"
-echo more >> specs/042-x/autopilot.md; git commit -qam "ledger after gate"
-check "hook allows docs committed after the gate" 0 '' hook "git push"
-echo 'fn x() {}' >> main.rs; git commit -qam "code after gate"
-check "hook blocks code committed after the gate" 2 'has not passed' hook "cd . && git push"
+check "hook allows pushing code no local gate saw: CI is the gate" 0 '' hook "git push -u origin wt"
+check "hook blocks --force-with-lease" 2 'never force-push' hook "git push --force-with-lease -u origin HEAD"
+check "hook blocks --force" 2 'never force-push' hook "git push --force origin wt"
+check "hook blocks -f" 2 'never force-push' hook "git push -uf origin wt"
+check "hook blocks a +refspec" 2 'never force-push' hook "git push origin +wt"
+check "hook blocks a force push through git -C" 2 'never force-push' hook "git -C $d/wt push -f" "$d/wt"
+check "hook allows a push whose branch name holds an f" 0 '' hook "git push -u origin fix-flag"
+check "hook blocks a force push chained after a plain one" 2 'never force-push' hook "git push origin wt && git push --force origin wt"
+check "hook blocks a force push after a git -c option" 2 'never force-push' hook "git -c push.default=current push -f"
+check "hook allows --follow-tags" 0 '' hook "git push --follow-tags origin wt"
 # The unit wait rule: a subagent's foreground call may not outlive its 5-minute prompt cache.
 thook() { jq -n --arg c "$1" --arg d "${4:-$PWD}" --arg a "$2" --argjson t "$3" --argjson b "${5:-false}" '{tool_input:{command:$c,timeout:$t,run_in_background:$b},cwd:$d} + (if $a == "" then {} else {agent_id:$a} end)' | "$S/gate-hook.sh"; }
 check "hook blocks a unit's long foreground call" 2 'may wait 250 s at most.*hold.sh' thook "mise run gate" u1 600000
