@@ -69,6 +69,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review B M3 | 2 | M3 | cb9b648f447c1f354a63204836ff8cc12677145a | ad70661bad9abc35693c1b54f7e107b43b28368d:cb9b648f447c1f354a63204836ff8cc12677145a | CLEAN (carried from round 1; rebase onto origin/main, patch-ids equal) |
 | Review A M3 | 2 | 2396 | cb9b648f447c1f354a63204836ff8cc12677145a | ad70661bad9abc35693c1b54f7e107b43b28368d:cb9b648f447c1f354a63204836ff8cc12677145a | CLEAN (carried from round 1; rebase onto origin/main, patch-ids equal) |
 | Review B M3 | 2 | 2396 | cb9b648f447c1f354a63204836ff8cc12677145a | ad70661bad9abc35693c1b54f7e107b43b28368d:cb9b648f447c1f354a63204836ff8cc12677145a | CLEAN (carried from round 1; rebase onto origin/main, patch-ids equal) |
+| Review A M4 | 1 | M4 | f232913430ffc45dafa10f9b0ace780c1c2f9c71 | 1adfe9cbc8a7d47be7b71cea7b2070bbb87c897a:f232913430ffc45dafa10f9b0ace780c1c2f9c71 | CLEAN |
+| Review B M4 | 1 | M4 | f232913430ffc45dafa10f9b0ace780c1c2f9c71 | 1adfe9cbc8a7d47be7b71cea7b2070bbb87c897a:f232913430ffc45dafa10f9b0ace780c1c2f9c71 | CHANGES fixed (NoticeBanner shared); prose/MINORs only after |
 
 ## Declined review findings
 
