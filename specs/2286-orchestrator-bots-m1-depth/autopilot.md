@@ -10,11 +10,11 @@ finds this file by its **Worktree branch** line. Keep it true.
   neighbourhood. M0 and M2 to M6 out of scope. labels: enhancement, effort:high, flow:feature
 - **Kind**: feature
 - **Effort**: high
-- **Supervised**: no
-- **Issue**: #2286
-- **Worktree branch**: feat/2286_m1-depth-limit
+- **Supervised**: yes
+- **Issue**: #2413 (M1a of epic #2286)
+- **Worktree branch**: feat/2413_depth-limit-for-orchestrator-roles
 - **Started**: 2026-12-09
-- **Phase**: tasks done
+- **Phase**: design PR #2328 merged; milestones M1-M3 then close (run under #2413 by bot-2341)
 - **Next step**: design PR #2328 reviewed CLEAN at a195b01b6 (scope 2328); after its merge, milestone M1.
 
 Note: PR #2287 (M0 skill, not this run's) squash-merged as 6e84226ec. The branch was recut on
@@ -27,7 +27,7 @@ commits cherry-picked; the old branch feat/2286_epic-... is abandoned. The untra
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
-| #2328 | design (spec, plan, tasks, milestones) | open | — |
+| #2328 | design (spec, plan, tasks, milestones) | merged | — |
 
 ## Milestones
 
