@@ -13,6 +13,8 @@ passage the comment was attached to; it is cut off with "…" by the connector, 
 times are 2026-12-12, UTC. Where an answer needed a clarification first, both comments are listed and
 the outcome of the first points to the second.
 
+Gaps found in Orca's source (PR #2410) and how the design covers them: see the table "Orca gap, design rule, milestone" in [the analysis](orchestrator-roles-orca-analysis.md#orca-gaps-and-where-the-design-covers-them). Milestone numbers in this log are as of the first revision; the old 10 to 21 are now 11 to 22.
+
 ## Decisions at a glance
 
 | # | Decision | Log entry (time, UTC) |
