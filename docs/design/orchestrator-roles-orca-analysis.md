@@ -65,6 +65,18 @@ Source: [bots](https://orca.dev/docs/bots), [bots security](https://orca.dev/doc
 - Each job or external conversation can get its own chat. For code changes the bot hands work to a
   worker: a Claude Code or Codex session in a new worktree. Workers appear under the bot, and their
   PRs return to it.
+- **State** (what the docs say): a bot "lives in a folder on one computer"; `MEMORY.md` is its
+  memory, tidied nightly with review and Undo restore; chats stay in Orca; turning bots off keeps
+  folders, memory and chats; local chats survive an Orca restart on macOS and Linux (tool calls in
+  flight may need a retry). Backup, version history, file ownership, the full folder layout and
+  moving a bot's folder to another computer are **not documented** (unverified); import from another
+  bot app creates a new bot and skips login files.
+- **Templates**: a bot starts from "one of 24 templates, or describe the job in plain words"
+  ([bots overview](https://orca.dev/bots)); examples: bug investigation, pull request review, CI
+  failures, meeting prep. Template schedules start turned off. What a template file contains
+  (instructions, skills, schedules, memory seed, permissions), where templates are stored, how they
+  are versioned and whether a change reaches existing bots are **not documented** in the pages
+  read (unverified).
 - The bot talks to the user through chat and a "Needs you" list on the bot's Home.
 - Permission modes: Ask for approval, Accept edits, Approve for me, Full access. Default is Full
   access.
@@ -116,7 +128,7 @@ above. Task state, mail, gates and wakes are runtime.
 
 | Orca concept | micold today | Target |
 |---|---|---|
-| Bot (named agent, memory, triggers) | `orchestrator-bot` skill run by hand in the project root (`default`); ledger `.orchestrator/<bot>.md`; heartbeat via `/loop` | Daemon-owned bot record (role `bot`), registry (epic M2); the bot gets its own runtime-created worktree and one session; the user's only counterpart |
+| Bot (named agent, memory, triggers) | `orchestrator-bot` skill run by hand in the project root (`default`); ledger `.orchestrator/<bot>.md`; heartbeat via `/loop` | Daemon-owned bot record (role `bot`), registry (epic M2); the bot gets a runtime-created state area (not a project checkout) and one session; the user's only counterpart |
 | Coordinator (starts workers, owns inbox) | `autopilot-supervisor` skill plus `scripts/autopilot/supervisor*.sh`, ledger `.autopilot/supervisor.md`, run in the project root | Role `supervisor`: one per epic, own worktree (child of the bot's) and one session; queue, cap and routing state in the daemon |
 | Worker (one task, `worker_done` once) | `speckit-autopilot` session started with `/speckit-autopilot #<n> supervised`; reports `DONE <unit>:` by message | Role `worker`: runtime-set permissions; a typed `done` event, not a prompt convention |
 | Run (inbox namespace) | none; worktree `parent` link (spec 1857) is the closest | A tree rooted at a bot; the parent chain is the namespace |
@@ -124,7 +136,7 @@ above. Task state, mail, gates and wakes are runtime.
 | Message and inbox (`send`, `check`) | `send_session_input`, `send_parent_input`, `neighbourhood` (typed into the session's terminal) | Typed messages (question, answer, done, status) with ids, routed by the daemon; terminal typing only as delivery |
 | Decision gate / `ask` | `Q <unit>:` text convention, `AskUserQuestion` in the bot session | Question records with a request id (epic M4); answer routes by id |
 | Wakes, heartbeat, trigger events | `ScheduleWakeup` heartbeat and `supervisor-watch.sh` (polling stopgap) | Daemon events to the owning bot or supervisor (epic M7); heartbeat only as a 1 h+ fallback |
-| Worktree per agent (`new-child`, nesting) | `create_worktree` with daemon-recorded `parent`; sessions may be many per worktree; bot and supervisor have none (they sit in `default`) | Every role has its own worktree and exactly one session, created and bound by the runtime; parent chain project, bot, supervisor, worker |
+| Worktree per agent (`new-child`, nesting) | `create_worktree` with daemon-recorded `parent`; sessions may be many per worktree; bot and supervisor have none (they sit in `default`) | Every role has its own place and exactly one session, created and bound by the runtime: bot state area, supervisor and worker worktrees; parent chain bot, supervisor, worker |
 | Nested depth limit (4) | prompt text, "depth" block in the child prompt (epic M1 not built) | `orchestrator.max_depth`, refused by the daemon; depth and role reported by `neighbourhood` |
 | Permission modes, who-can-ask | `CrossSessionAccess` setting, confirmations for delete/stop/interrupt; skill text for the rest | Per-role policy rows in `decide` (`crates/micold-core/src/mcp/policy.rs`) |
 | Worktree cleanup (off by default) | skill "Cleanup of done units" (merged, `DONE received`, owned, clean) | Daemon cleanup action after the same four checks |
@@ -134,6 +146,8 @@ above. Task state, mail, gates and wakes are runtime.
 | User picks "Run on" | User picks a daemon when creating a session in the web client; agents create on their own daemon | Orchestrator scheduler places the bot, supervisors and workers; no agent knows or names a daemon |
 | Worktree bound to its host | Worktree lives on one daemon's disk; work orders (`work_orders.rs`) create a worktree on a named daemon | Affinity recorded: a worktree and its session belong to one daemon; a move is a new worktree from the branch |
 | Host offline, agents keep running | Daemon offline keeps its rows marked unreachable (orchestrator list) | Health state drives restart or hold; restart on another daemon only from pushed state |
+| Bot folder with `MEMORY.md` (on one computer) | `.orchestrator/<bot>.md` ledger on the daemon that runs the bot, never committed | Bot state repo in git, pushed to an internal git server; a lease and epoch make one daemon the writer; resume anywhere by cloning |
+| Bot templates (24; contents undocumented) | none; the skill text is the template | Versioned template repo (tags); create a bot by copying a tag into its state repo; opt-in update by merge; supervisor and worker templates too, the autopilot worker first |
 | Audit trail (chat history, run logs) | `.mcp` audit log; orchestrator audit table (spec 1734) | Delegation and answer entries (epic M6) |
 
 ## What micold has today
@@ -226,8 +240,9 @@ argument, and `whoami` and `neighbourhood` do not report one beyond what scope n
   worktree on another daemon from the **pushed** branch and start a worker there with the unit's
   ledger; unpushed work is lost, so a worker must push often. This is a new unit attempt, not a
   moved session. The old worktree is orphaned and reported, never adopted (rule 8).
-- A **bot or supervisor** is cheap to move (its state is the store, not the disk) once its ledger
-  moves into the store (epic M5); until then it is bound like a worker.
+- A **bot** moves by its state repo (clone on the new daemon, context reset as the resume point, lease
+  and epoch fencing; see *Bot state area*). A **supervisor** is cheap to move once its ledger is
+  in the store (epic M5); until then it is bound like a worker.
 - No live migration of a running session. Orca documents none either (unverified).
 
 ### Cross-project work (epic #2286 M3)
@@ -251,52 +266,176 @@ Both must open up for a bot, and only for a bot.
   bot (any project). The message record carries `bot / project / unit` and a request id; the
   daemon routes by id, so the answer reaches the asking session whatever project, daemon or
   session id it has now. The user sees one inbox per bot, entries tagged with their project.
-- **A ledger across projects.** Unit state lives in the orchestrator store keyed by bot, project
-  and unit, not in a file per project. The bot's `.orchestrator/<bot>.md` table gains a project
-  column today (an interim) and is replaced by the store (epic M5). The bot's worktree holds only
-  an export and scratch.
-- **Where the bot's own worktree lives.** Options: (a) a **home project** chosen at creation, one
-  of its assigned projects, so the worktree has a repo to be a checkout of; (b) a **dedicated
-  orchestrator repo** (an empty or docs-only repository the user creates for bots), owned by no
-  product project. Recommended (b) when the user has one, else (a); open question 1. In both, the
-  home is a hosting detail: the bot's authority comes from its assignments, not from its home.
+- **A ledger across projects.** The bot's `ledger.md` in its state repo spans projects (bot,
+  project, unit); the orchestrator store keeps the registry rows for scheduling (see *Bot state area*). The interim `.orchestrator/<bot>.md`
+  table gains a project column until epic M5 replaces it.
+- **The bot's own place is not a project.** It has no home project: its session is bound to a
+  **bot state area** (next section), not to a checkout of any repo.
 - **Test (replaces the M3 test).** Two projects on different daemons; a bot with both assigned
   creates a supervisor in each; a question from a worker in each reaches the user tagged with its
   project; an answer returns to the asking session only; a third, unassigned project is refused.
   M3 moves after the placement milestones below, because it needs them.
 
+## Bot state area (a git repo per bot)
+
+The bot's place is a **state area**: a runtime-created worktree of the bot's own **state repo**,
+bound to the bot's single session. It is not a project, not a checkout of a product repo, and
+holds no product code. The state repo is versioned in git and pushed to an internal git server, so
+the bot can resume on any daemon by pulling its state (user requirement).
+
+- **Layout** (proposal), in the state repo:
+  - `ledger.md`: units across projects (bot, project, unit, state, worktree ref, session, PR).
+  - `tasks.md`: the goals and issues the user handed over, with queue order.
+  - `activity.log`: append-only events handled (id, kind, unit, time), so a restarted bot skips
+    what it did (at-least-once delivery, epic M7).
+  - `memory.md`: durable facts and the user's standing decisions (Orca's `MEMORY.md` analogue).
+  - `decisions.md` and `notes/`: answered questions and scratch.
+  - `bot.toml`: role, assigned projects and caps, written by the runtime from the template (below).
+  Today's `.orchestrator/<bot>.md` ledger is the single-project ancestor of `ledger.md`.
+- **Internal git server: none exists today.** The repo has only a git credential helper that
+  serves GitHub tokens from the orchestrator to a daemon's task (`git_credential.rs`, spec 2126)
+  and GitHub API reads; no code hosts git repositories (checked: no `git http-backend`, Gitea or
+  similar in the crates, charts or docs). Options, with the cost of each:
+  1. **Orchestrator-hosted bare repos** over git smart HTTP, authenticated with the daemon's
+     existing enrollment identity (the orchestrator link already authenticates every daemon, spec
+     2061). Needs a small server component, storage and backup; no new account system.
+  2. **A private repository on GitHub** (or the user's git host), reached with the token the
+     orchestrator already hands daemons per project (spec 2126). No new server; depends on the
+     host and its rate limits, and on a token that can write a state repo.
+  3. **A bundled Forgejo or Gitea** in the Kubernetes chart. Complete, but a second system to
+     secure and back up.
+  Recommended: option 1 for the first milestone behind a small trait, so option 2 can replace it
+  (open question 19).
+- **One repo per bot, or one shared repo with a branch per bot?** Recommended: **one repo per
+  bot**. A bot's history and size stay separate, access is per repo (a daemon gets a credential
+  for the bots placed on it, nothing more), deleting a bot deletes its repo, and a shared repo
+  would let one daemon's credential read every bot's memory.
+- **Owner.** The orchestrator owns the server, the repo list and the credentials; it hands a
+  daemon a short-lived credential for the bot's repo when it places the bot there (the shape of
+  spec 2126). The daemon only clones, commits and pushes.
+- **What is committed and when.** Commit on every state change the bot makes through the runtime
+  (a unit started, a state changed, a question asked or answered, a decision), as a small commit
+  with a structured message (`unit #N: running`). Not per tick: a tick without a change commits
+  nothing. `activity.log` appends are committed with the change they record. Memory and notes
+  are committed when the bot writes them. **Push** after each commit with a short debounce (about
+  a few seconds, coalescing a burst), and always before a stop, a move, a context reset and a
+  restart of the daemon.
+- **Push failure.** A failed push (server down, token expired, rejected) never blocks the bot: the
+  commit stays local, the runtime retries with backoff, marks the bot `state-unsynced` in the
+  registry and notifies the user after a limit. A move is refused while unsynced unless the user
+  accepts losing the unpushed commits.
+- **Two daemons running one bot: single writer, lease and fence.** The orchestrator holds a
+  **lease** per bot (owner daemon, epoch number, expiry), renewed on every heartbeat. Every push
+  carries the epoch (in the commit trailer and checked by the server, a pre-receive hook or the
+  orchestrator proxy); a push with a stale epoch is refused. A takeover (daemon lost, lease
+  expired) increments the epoch, so the old daemon, if it comes back, is **fenced**: its pushes
+  fail, it stops the bot's session and discards its local commits after saving them to a side
+  branch for review. Branch protection forbids force-push on the bot's branch.
+- **Secrets never committed.** No token, key, credential file, `.env` or connection URL in the
+  state repo. Credentials reach a daemon in memory and through the credential helper only
+  (spec 2126, D4); `bot.toml` holds project ids, not secrets. A server-side check (and a
+  pre-commit check in the runtime) rejects secret-looking lines and files such as `*.pem`, `.env`
+  and `*token*`; Orca's own import filter does the same, best effort (bots security page).
+  Memory and notes are free text, so the preamble also tells the bot never to write a secret.
+- **Size and history growth.** Text only, a few hundred KB working size (estimate). Commit per
+  change makes many small commits: `activity.log` is rotated into dated files, and a periodic
+  **squash of history older than 30 days** into one commit per week keeps clones small (the
+  squash needs the lease; rewriting history is the one allowed non-fast-forward, done by the
+  orchestrator only). Shallow clone (depth 1) is used when a bot moves, so history size does not
+  slow a move.
+- **Bot restart and context reset.** The session starts in the same worktree; the preamble tells it
+  to read `ledger.md`, `tasks.md` and the activity log tail first. `/clear` drops the
+  conversation, not the files, which is why state is committed before each effect.
+- **Move flow (stop on A, resume on B).**
+  1. The scheduler decides to move (daemon lost, draining, capacity) or the user asks.
+  2. A: stop the session, commit and push (refused if unsynced, see above); release the lease.
+     If A is lost, B waits for the lease to expire and then takes over with a higher epoch.
+  3. Orchestrator: choose daemon B, give it a credential for the repo, increment the epoch.
+  4. B: shallow clone or pull into a new state worktree; check the epoch matches.
+  5. B: start the session in it with a **context reset as the resume point**: a fresh session
+     (no prior conversation) plus the role preamble plus "resume from your state files".
+  6. Orchestrator: mark the old area stale on A; A deletes it when it is next reachable.
+  Supervisors' and workers' own worktrees do not move with the bot: they stay on their daemons,
+  and the bot's ledger refers to them by id, so the bot keeps working after the move.
+- **Backup and versions.** The git server is the history: every change is a commit, memory and
+  decisions can be reverted by `git revert` (Orca offers Undo for memory tidy-ups; here it is the
+  commit log), and the orchestrator's storage backup covers the repos
+  (`docs/user-guide/orchestrator-storage.md`).
+- **Relation to one session per worktree.** The rule is "one session, one runtime-made worktree".
+  For the bot the worktree belongs to its state repo, not to a project. Tools that take a worktree
+  ref accept the bot's own state-worktree ref for scope calls (`neighbourhood`, the parent of its
+  supervisors); the area has no PR and no product branch.
+- **Cost.** A few hundred KB, no product checkout: the 270 MB figure below does not apply to the bot.
+
+## Templates
+
+The initial state of a bot (and of a supervisor or worker) is defined by a **template**: a git
+repository or a directory in one, copied into a new state repo at creation.
+
+- **Contents of a bot template** (proposal, since Orca's are undocumented): `ledger.md` and
+  `tasks.md` skeletons; a `memory.md` seed (standing rules such as "never answer scope, cost,
+  credentials or security questions"); the role preamble and the skills the bot may use
+  (`orchestrator-bot` reduced to judgment, see *Prompt rules*); `bot.toml` defaults: role,
+  permissions (a bot cannot edit repo files, cannot create workers without a supervisor, cannot
+  merge without a user approval record), default caps (live units, depth, queue), and a list of
+  allowed projects left empty or given as a parameter.
+- **Where templates live.** In a template repo on the internal git server (a `templates` repo,
+  tags per version), seeded at install from the micold repo (`.claude/skills` and a new
+  `templates/` directory). A template is therefore versioned by git tags, reviewed by pull
+  request, and readable by the user. Not in the daemon (it would differ per daemon).
+- **Create a bot from a template.** The orchestrator clones the template at a tag, strips its
+  history, applies parameters (bot name, assigned projects, caps) to `bot.toml` and the ledger
+  skeleton, makes the first commit in the new state repo with a trailer `template: <name>@<tag>`,
+  and places the bot (scheduler). Parameters are validated by the orchestrator; assigned projects
+  are checked against the user's permissions.
+- **Template changes and existing bots.** Recommended: **opt-in update**. The bot's state records
+  its template and tag. When a newer tag exists the user sees "update available"; accepting runs a
+  three-way merge of the template diff into the bot's repo (a git merge from the new tag), with
+  conflicts shown to the user, never auto-resolved. Memory and ledger files are marked
+  user-owned and skipped by the merge. No update: `none` is the safe default and is what a bot
+  created before this feature has.
+- **Supervisors and workers.** Yes. A supervisor template carries its ledger and route-table
+  skeleton and its preamble; the **worker template is the autopilot worker**: it carries the
+  `speckit-autopilot` unit rules, the worker permissions (no session creation, no delete, no
+  stop) and the done-event rule, so the worker preamble the runtime injects comes from a
+  versioned template, not from a skill pasted into a prompt. The autopilot worker is the first
+  template to build, because it replaces the orchestrator block that today is pasted into every
+  child prompt. Supervisor and worker templates live in the same `templates` repo; their
+  worktrees are product checkouts, so a template there is a set of files overlaid at creation
+  (never committed to the product branch; **proposal**: kept in an ignored directory).
+
 ## Role worktrees: bot, supervisor and worker
 
-User correction: **each** of the bot, the supervisor and the worker gets its own worktree with one
-session. The runtime creates and binds the worktree when it creates the role; no agent calls
-`create_worktree` for itself or for its own role.
+User correction: **each** of the bot, the supervisor and the worker gets its own working area with
+one session. The runtime creates and binds it when it creates the role; no agent calls
+`create_worktree` for itself or for its own role. The supervisor and worker areas are git
+worktrees of the project they work on. The **bot's area is a worktree of the bot's own state repo**, not of any project (below).
 
-| | Bot worktree | Supervisor worktree | Worker worktree |
+| | Bot state area | Supervisor worktree | Worker worktree |
 |---|---|---|---|
-| Holds | bot ledger and state notes (today `.orchestrator/<bot>.md`), the unit table export, no product edits | supervisor ledger (today `.autopilot/supervisor.md`), route table, scratch, no product edits | the task's code, spec files, its autopilot ledger |
+| Holds | the bot's own data: ledger, task list, activity log, memory, notes, decisions; no code, no repo | supervisor ledger (today `.autopilot/supervisor.md`), route table, scratch, no product edits | the task's code, spec files, its autopilot ledger |
 | Writes product code | never | never | yes, in its branch |
-| Branch | `bot/<name>`, from the default branch; never has commits, never pushed (**proposal**) | `sup/<epic>-<n>` likewise | `<type>/<issue>_<slug>` as today |
-| Parent link | none (the bot is the top of the tree); lives in its home project | the bot's worktree | the supervisor's worktree |
-| Project | its home project or orchestrator repo (see *Cross-project work*) | the project of its epic, which may differ from the bot's home | the project of its task, same as its supervisor's |
-| Created | with the bot record, on the daemon the scheduler chooses | when the bot starts a supervisor | when the supervisor starts a unit |
-| Cleaned | when the bot is retired by the user, after its children are cleaned | when its epic is `done` and every worker is cleaned | after the four cleanup checks |
+| Branch | `main` of the bot's own state repo (never a product branch) | `sup/<epic>-<n>`, never pushed (**proposal**) | `<type>/<issue>_<slug>` as today |
+| Parent link | none (top of the tree); a project-less **state-worktree ref** | the bot's state area, a project-qualified ref (spec 1857 change) | the supervisor's worktree |
+| Project | none (its own state repo) | the project of its epic | the project of its task, same as its supervisor's |
+| Created | with the bot record, from a template, on the daemon the scheduler chose (cloned from the state repo) | when the bot starts a supervisor | when the supervisor starts a unit |
+| Cleaned | when the bot is retired by the user, after its children are cleaned; the state repo is archived on the git server | when its epic is `done` and every worker is cleaned | after the four cleanup checks |
 
 Notes:
 
-- **Why a worktree at all for a role with no product edits.** It gives the session a scoped
-  directory for ledgers and scratch, a `parent` link the daemon already understands (spec 1857),
-  scope by parent, siblings and children, and one uniform rule: one session, one worktree.
-  The alternative (a state-only session with no worktree) breaks that rule; open question 1.
-- **Enforcement of "no product edits".** The daemon cannot sandbox a terminal's file writes today,
-  so the policy rows cover the MCP tools (a bot cannot create a worker in itself, cannot open
-  PRs). The file rule is enforced by a git check: the role's branch must stay equal to its base
-  plus ignored files (ledgers are gitignored, as today), checked at each event; a dirty tracked file
-  is reported (**proposal**; a real filesystem lock is out of scope).
-- **State is not in the worktree long term.** Ledgers move to the store (epic M5); the worktree then
-  holds scratch only, so losing it costs nothing and a bot or supervisor can be recreated on any
-  daemon (see *Affinity, move and restart*).
+- **Why an area at all for the bot, and why a worktree for the supervisor.** One rule: a session is
+  bound to exactly one place the runtime made for it. The bot's place is a state area; the
+  supervisor needs a checkout to read its epic's specs and run `gh`/git reads, so it keeps a
+  worktree. Both give a `parent` link the daemon understands and scope by parent, siblings and
+  children.
+- **"No product edits" is structural for the bot**: its area has no repo, so there is nothing to
+  edit. For the supervisor it is a git check: the branch must equal its base plus ignored files,
+  verified at each event, a dirty tracked file is reported (**proposal**; a filesystem lock is out
+  of scope). MCP policy rows stop a bot from opening PRs or creating a worker in itself.
+- **Supervisor state** moves to the store (epic M5); its worktree then holds scratch only, so losing
+  it costs nothing and a supervisor can be recreated on any daemon (see *Affinity, move and restart*).
 - **Cleanup** uses the same four checks as a worker where they apply (owned, clean, handed off);
-  "merged PR" does not apply, so a role worktree is cleaned on retire or epic done.
+  "merged PR" does not apply, so a supervisor worktree is cleaned on epic done.
 - The constitution III limit (a root session may not delete or rename worktrees) disappears for
   the bot: the runtime, not the session, creates and deletes.
 
@@ -306,11 +445,11 @@ All figures are **estimates**, from this repo (9,052 tracked files, about 269 MB
 measured for one checkout; `.git` metadata for a worktree about 1 MB), not measurements of a
 running tree.
 
-- **Disk.** A fresh worktree is about 270 MB before any build. Bot plus supervisor plus 3 workers is
-  5 checkouts, about 1.4 GB, plus the shared object store. Builds go to the shared target dir
+- **Disk.** A fresh worktree is about 270 MB before any build. One supervisor plus 3 workers is
+  4 checkouts, about 1.1 GB, plus the shared object store. Builds go to the shared target dir
   (`docs/development/shared-build.md`), which is the large cost and is unchanged by role
-  worktrees. A bot or supervisor never builds, so its extra cost is the 270 MB checkout only.
-  Sparse checkout of a role worktree (docs and scripts only) would cut it; not needed first.
+  worktrees. A supervisor never builds, so its extra cost is the 270 MB checkout only; the bot has none
+  (state area). Sparse checkout for a supervisor (docs and scripts only) would cut it; not needed first.
 - **Memory.** A worktree costs no memory by itself. Each session's agent process does: estimate
   300 to 500 MB resident for an idle CLI session (**unverified**, measure on the daemon). The
   cap formula today is `(limit - reserve) / per_unit = (6144 - 1536) / 1536 = 3` live units
@@ -349,7 +488,7 @@ Skill files: `OB` = `.claude/skills/orchestrator-bot/SKILL.md`, `AS` =
 | 19 | OB (Every task starts as a unit) | The bot never does a task in its own session; every task is a worktree plus a child | Role policy: a bot has no repo-file edits | bot |
 | 20 | OB | The bot never merges a PR the user has not approved | Policy: merge allowed only for a supervisor with a user approval record | bot, supervisor |
 | 21 | OB (Inputs) | Cross-project reach is refused (today) | Daemon policy plus bot registry (epic M2, M3) | bot |
-| 22 | OB (Ledger) | Write the ledger before each effect | Store write-ahead in the unit record | bot, supervisor |
+| 22 | OB (Ledger) | Write the ledger before each effect | Runtime commits the state repo before the effect and pushes (bot); store write-ahead (supervisor) | bot, supervisor |
 | 23 | OB (Heartbeat) | Report in one short block, notify only on dead, asking, finished | Daemon notifications from events (existing attention path) | bot |
 | 24 | AS (Restart) | A restarted supervisor re-reads state, never rebuilds the queue | Store-backed state; no file ledger to reread | supervisor |
 | 25 | OB (Inputs and limits) | Projects other than this one are unreachable (today); the prompt lists assigned projects | Orchestrator: bot assignments per project (permission) and placement; supervisors and workers get one project, no daemon | bot |
@@ -373,7 +512,8 @@ policy; every message and delegation is audited.
 - Can create supervisors (and, for a single issue, a worker under a supervisor it owns); cannot
   edit repo files, run git writes or open PRs.
 - Receives events: child stopped, idle, asked, done, PR changed, orphan found, escalation.
-- Runtime does: registry of bots and projects, user-facing question inbox, notifications, summary
+- Runtime does: the bot's state repo (commit per change, push, lease and epoch, move), its template,
+  registry of bots and projects, user-facing question inbox, notifications, summary
   of units, user-approval records for merges.
 - Belongs to **no project**. It holds assignments (permissions) for the projects it may act in,
   and may create supervisors and workers in any of them. It is placed on a daemon by the
@@ -415,10 +555,12 @@ Epic plan: `specs/2286-orchestrator-bots/plan.md`.
 | M1 depth and roles in the daemon | **Change**: grow into the role and policy base | Depth is not enough; add role (`bot`, `supervisor`, `worker`; the plan's `lead` is renamed), session-to-worktree binding, and per-role policy rows. Everything else depends on it |
 | M2 bot registry | **Stays** | Needed for several bots and projects; add supervisor and unit records |
 | M3 cross-project tools | **Change** and later | Refs are `project / worktree`, never a daemon; assignment (`bot_projects`) is the permission; the parent link and `neighbourhood` become project-qualified; needs the placement milestones first; add a two-daemon test |
-| Bot above projects (user requirement) | **Change** | The plan says a bot has "assigned projects" and a project can be assigned to several bots: kept as assignment, but the bot is top-level and owned by no project; the bot's own worktree needs a home (open question 1) |
+| Bot above projects (user requirement) | **Change** | The plan says a bot has "assigned projects" and a project can be assigned to several bots: kept as assignment, but the bot is top-level and owned by no project; the bot's own place is a project-less state area (*Bot state area*) |
 | Placement (user requirement) | **Added** | Not in the plan: daemon registry with capacity and health, scheduler, affinity, restart on another daemon |
 | M4 question inbox | **Stays**, extend | Add typed messages for `done` and `status`, not only questions; request ids as planned |
-| M5 recovery | **Change** | Moves ahead of the registry for the restart ladder and cleanup; uses M7 events |
+| Bot state in git (user requirement) | **Added** | Not in the plan: internal git server, one state repo per bot, lease and fencing, move flow, secret checks, history squash |
+| Templates (user requirement) | **Added** | Not in the plan: template repo, create-from-template, opt-in update, worker and supervisor templates |
+| M5 recovery | **Change** | Moves ahead of the registry for the restart ladder and cleanup; the bot's file ledger moves into its git state repo, not the store; uses M7 events |
 | M6 policy | **Change**: split | Per-role action policy moves into M1; budgets and audit stay as M6 |
 | M7 events | **Stays**, higher priority | It removes the heartbeat and the bot's polling; the daemon already has session lifecycle signals |
 | Order (M1, M4, then M7) | **Change** | New order below: roles and binding first, then gate and queue, events, cleanup, question inbox |
@@ -461,29 +603,40 @@ and plan for #2404 will refine them.
 11. **Bot assignments and project-qualified parent.** Orchestrator store: bot record (no owner
     project), `bot_projects` as permission, unit rows keyed by bot, project and unit; the parent link
     and `neighbourhood` accept a project-qualified parent. Test: store tests; a supervisor in
-    another project than its bot's home reports the right parent.
-12. **Daemon registry facts.** Each daemon reports memory, live sessions, load and the repos it
+    another project than any bot home reports the right parent (the bot has none).
+12. **Internal git server and bot state repo.** Orchestrator-hosted bare repos over smart HTTP,
+    one per bot, per-daemon short-lived credentials, secret check on push, no force-push. Test:
+    in-process orchestrator test: create, clone, push, refused secret, refused force-push.
+13. **Bot state worktree.** Runtime creates the bot's state worktree from the state repo: layout,
+    commit per change, debounced push, push-failure handling and `state-unsynced`, preamble that
+    rereads state after restart or reset. Test: restart and reset keep the ledger; push failure
+    keeps the bot running.
+14. **Lease, epoch and move.** Per-bot lease and epoch, fenced push, takeover after expiry, the
+    move flow with a context reset as resume point. Test: two fake daemons; stale-epoch push
+    refused; bot resumes on the second daemon.
+15. **Templates.** Template repo with tags; create a bot from a template with parameters; the
+    autopilot worker template first (replaces the pasted orchestrator block), then bot and
+    supervisor templates; opt-in update by merge. Test: create from a tag, update, conflict shown.
+16. **Daemon registry facts.** Each daemon reports memory, live sessions, load and the repos it
     holds; the orchestrator stores them with health. Test: link test with two fake daemons.
-13. **Placement scheduler.** Pure core function (eligible, healthy, under cap, least loaded) and a
+17. **Placement scheduler.** Pure core function (eligible, healthy, under cap, least loaded) and a
     write-ahead placement record; `create_session` and worktree creation by a bot, supervisor or
     worker go through it; the global queue uses it. Test: table tests; refusal reason.
-14. **Restart on another daemon.** Daemon lost: new attempt from the pushed branch on another
+18. **Restart on another daemon.** Daemon lost: new attempt from the pushed branch on another
     daemon, old worktree reported as orphan. Test: kind e2e that drops a daemon mid-unit.
-15. **Role preambles and skill shrink.** Inject the preamble per role; cut the skills to the
+19. **Role preambles and skill shrink.** Inject the preamble per role; cut the skills to the
     judgment parts (rules 1 to 26 above removed from them). Test: skill length and a manual
     run on the kind stack.
-16. **Bot and supervisor registry and question inbox.** Epic M2 and M4 re-scoped to the role
+20. **Bot and supervisor registry and question inbox.** Epic M2 and M4 re-scoped to the role
     model, with approval records for merges. Test: store tests and web e2e.
 
 Cross-project tools (epic M3), budgets and audit (epic M6) follow unchanged.
 
 ## Open questions
 
-1. Answered by the user: the bot has its own worktree. Open: in which project (a home project of
-   its assignments, or a dedicated orchestrator repo)? Recommended: a dedicated repo when the user
-   has one, else a home project chosen at creation. Also: may the runtime skip the
-   checkout for bot and supervisor (state-only sessions) to save 270 MB each? Recommended: no,
-   keep one rule; revisit with a sparse checkout if disk matters.
+1. Answered by the user: the bot's place is a project-less state area, not a project worktree. Open: may
+   a supervisor also be state-only (no checkout, saves 270 MB)? Recommended: no, it reads its
+   epic's specs and git state; keep a worktree.
 2. Who creates supervisors: the bot on the user's request, or the user directly in the web client?
    Recommended: the bot, from the user's issue list, as today.
 3. May a supervisor merge a PR, given that the bot never does? Recommended: yes, only with a
@@ -517,3 +670,7 @@ Cross-project tools (epic M3), budgets and audit (epic M6) follow unchanged.
     Recommended: yes for new units, existing ones finish.
 16. May a supervisor or worker ever be reassigned to another project? Recommended: no; a unit
     belongs to the project of its worktree for life.
+17. State area: do the orchestrator store and the daemon copy both accept writes, or only the
+    orchestrator? Recommended: write through the orchestrator link, daemon copy read-mostly.
+18. How many revisions of `memory.md` and `decisions.md` does the store keep, and does the user
+    edit them in the web client? Recommended: 20, editable by the user, like Orca's editable memory.
