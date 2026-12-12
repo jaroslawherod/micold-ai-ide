@@ -97,7 +97,9 @@ Source: [ways to run](https://orca.dev/docs/ways-to-run), [worktrees](https://or
   and agent processes"; clients are UI only); a per-worktree cloud VM that "dies with the
   worktree". Modes can be mixed in one install.
 - **Who places.** The **user** picks the host under "Run on" when creating a worktree. The CLI
-  federated start takes `--on <host>`. No automatic choice is documented.
+  federated start takes `--on <host>`. No automatic choice is documented. Hosts are therefore
+  **exposed**, not hidden: the user sees and names them (unverified: whether a "pick for me"
+  default exists).
 - **Affinity.** A worktree is bound to the host it was created on; session state lives there.
 - **Failure.** SSH and server agents keep running when the laptop disconnects and the client
   reattaches. What happens to a worktree whose host is unreachable for good, and any move or
@@ -143,7 +145,7 @@ above. Task state, mail, gates and wakes are runtime.
 | Bot memory files | `.orchestrator/<bot>.md` ledger, never committed | Store tables for state; Markdown notes remain for judgment |
 | Project (repo opened in the app) | A daemon's project (a repo path); MCP tools see only the caller's project; orchestrator `projects.rs` lists projects per daemon | A project is a **place of work**, not an owner: supervisors, workers and their worktrees live in a project; the bot sits above projects and holds an assignment (permission) for each |
 | Host (local, SSH, Remote Orca Server, cloud VM) | Daemon (local, SSH, container, Kubernetes), registered with the orchestrator (`orchestrator_link`, `directory.rs`) | Same daemons; a daemon registry with capacity, health and repo presence |
-| User picks "Run on" | User picks a daemon when creating a session in the web client; agents create on their own daemon | Orchestrator scheduler places the bot, supervisors and workers; no agent knows or names a daemon |
+| User picks "Run on" | User picks a daemon when creating a session in the web client; agents create on their own daemon | Orchestrator selects the daemon when a bot, supervisor or worker is created, then starts it there; daemons are internal and transparent: no agent and no user picks, sees or manages one |
 | Worktree bound to its host | Worktree lives on one daemon's disk; work orders (`work_orders.rs`) create a worktree on a named daemon | Affinity recorded: a worktree and its session belong to one daemon; a move is a new worktree from the branch |
 | Host offline, agents keep running | Daemon offline keeps its rows marked unreachable (orchestrator list) | Health state drives restart or hold; restart on another daemon only from pushed state |
 | Bot folder with `MEMORY.md` (on one computer) | `.orchestrator/<bot>.md` ledger on the daemon that runs the bot, never committed | Bot state repo in git, pushed to an internal git server; a lease and epoch make one daemon the writer; resume anywhere by cloning |
@@ -244,6 +246,37 @@ argument, and `whoami` and `neighbourhood` do not report one beyond what scope n
   and epoch fencing; see *Bot state area*). A **supervisor** is cheap to move once its ledger is
   in the store (epic M5); until then it is bound like a worker.
 - No live migration of a running session. Orca documents none either (unverified).
+
+### Selecting a daemon and starting there (transparent to the user)
+
+Daemons are an internal concept. The user deals with projects, bots, supervisors, workers and
+their results; no daemon name appears in the web client, MCP tool arguments or results, bot
+messages, notifications or errors.
+
+- **When:** at creation of every role instance (bot, supervisor, worker), the orchestrator selects
+  the daemon, then starts the instance there. The choice is made once; afterwards affinity rules.
+- **Selection policy**, in order: (1) **eligible**: the project's repo is cloned there, or the
+  project allows a clone there; (2) **healthy**: recent heartbeat, not draining; (3) **capacity**:
+  live sessions under the cap and memory headroom above the threshold (cgroup figures, rule 3);
+  (4) **affinity**: if the unit's parent tree or an existing worktree for the unit already lives
+  on a daemon, prefer it; (5) **load**: least loaded wins; ties go to the daemon that already holds
+  the repo (cheaper than a clone). Rules 1 to 3 filter, 4 and 5 rank.
+- **Start flow:** (a) **reserve**: write the placement and a slot on the chosen daemon (write-ahead);
+  (b) **create the worktree** there (clone first if the repo is absent); (c) **start the session**
+  bound to that worktree; (d) **confirm**: the daemon reports the session running and the
+  placement turns `active`. A step that fails releases the reservation and retries on the next
+  candidate; after the candidates run out the unit queues.
+- **What the user sees instead:** the unit's state (`queued`, `starting`, `running`), never a
+  place. Errors say capacity or availability: "no capacity right now, queued at position 3",
+  "this project is unavailable, retrying". Support and audit keep the daemon id in logs only.
+  A daemon id may appear in operator views (orchestrator admin, logs), not in the user's UI.
+- **Failure and rebalancing:** a daemon that misses heartbeats is marked unhealthy and takes no
+  new units. Its units are restarted as new attempts on another daemon from the **pushed**
+  branch (bot: from its state repo); the old worktree is reported as an orphan and is never
+  adopted. A running unit is never moved live; rebalancing happens only through new placements
+  (new units go to the least loaded daemon), not by migration.
+- **Orca**: exposes hosts (see *Projects and hosts*); the user picks. So transparency is a
+  deliberate departure, not something to copy.
 
 ### Cross-project work (epic #2286 M3)
 
@@ -499,7 +532,8 @@ the wording of reports and the escalation banner.
 
 ## Runtime responsibilities per role
 
-Common to all roles: each session has a role and depth recorded at creation; the daemon injects a
+Common to all roles: the orchestrator selects the daemon when the instance is created and starts it
+there; no role, tool result or message names a daemon; each session has a role and depth recorded at creation; the daemon injects a
 short role preamble at every start, resume and reset; every tool call is checked against role
 policy; every message and delegation is audited.
 
@@ -655,23 +689,29 @@ Orca ships.
   detached state-only area (open question 1); measure before committing to full trees. Count
   bots and supervisors as a fraction in the cap.
 
-### 6. The orchestrator assigns roles to daemons
+### 6. The orchestrator selects the daemon when a role instance is created, transparently
 
-- **Orca**: the user picks the host ("Run on"); the CLI takes `--on <host>`. No scheduler, queue,
-  load balancing or capacity model is documented. A worktree stays on its host; what happens
-  when a host is gone for good is not documented (unverified).
-- **Design**: daemon registry with capacity and health, a pure scheduler, write-ahead placement,
-  affinity, restart on another daemon from pushed state.
-- **Verdict: better, if built; Orca does more today.** Placement is a decision the agent should
-  not make; Orca leaves it to the human, which does not scale to a supervisor starting workers
-  alone. But Orca has working remote hosts, SSH and cloud VMs now, and its user-picks model has
-  no scheduler bugs.
-- **Risks**: the orchestrator becomes a single point of failure for starts; a stale capacity
-  report places a unit on a full daemon; restart on another daemon needs the work to be pushed,
-  and an unpushed worktree is lost.
-- **Improvement**: the daemon keeps the final say (it refuses when its own gate fails, and the
-  scheduler retries elsewhere); a manual pin ("run on daemon X") stays available, as in Orca;
-  report unpushed work as at risk at every checkpoint (open question 11).
+- **Orca**: hosts are exposed. The user picks the host ("Run on"); the CLI takes `--on <host>`.
+  No scheduler, queue, load balancing or capacity model is documented, and no "pick for me"
+  default (unverified). A worktree stays on its host; what happens when a host is gone for good
+  is not documented (unverified).
+- **Design**: at creation of a bot, supervisor or worker the orchestrator selects a daemon
+  (eligible repo, health, capacity and memory headroom, affinity, load), reserves, creates the
+  worktree there, starts the session and confirms. Daemons are internal: the user never picks,
+  sees or manages one; errors speak of capacity and availability. See *Selecting a daemon and
+  starting there*.
+- **Verdict: better for the user, if built; Orca does more today.** Hiding daemons removes a
+  decision users cannot make well and lets a supervisor start workers alone. Orca's exposure is
+  honest and simple, and it already runs SSH, server and cloud-VM hosts; ours is a design.
+- **Risks**: the orchestrator is a single point of failure for starts; a stale capacity report
+  places a unit on a full daemon (the daemon's own gate refuses, the scheduler retries);
+  transparency makes problems harder to diagnose for the user (a slow start has no visible
+  cause); restart elsewhere needs pushed work and an unpushed worktree is lost; clones cost disk
+  and time on the first placement.
+- **Improvement**: show the unit's *reason* in capacity terms ("waiting for memory", "cloning the
+  project") so hiding the daemon does not hide the cause; keep the daemon id in logs and an
+  operator view; report unpushed work as at risk at every checkpoint (open question 11); no
+  user-facing pin (an operator-only override exists for debugging, open question 23).
 
 ### 7. The bot's state is a git repo, pushed to an internal server, so it can resume elsewhere
 
@@ -722,7 +762,8 @@ Orca ships.
 - Its bot memory is user-editable Markdown with Undo; ours is the same idea behind more machinery.
 - Its answer gate has a conflict rule (`answer_conflict`) that the design should copy (see the
   ranked list).
-- Its user picks the host; ours automates it before the manual pin exists.
+- Its hosts work today and the user can always see where an agent runs; ours hides daemons, so a
+  stuck start needs a visible capacity reason before the user can trust it.
 
 ## Ranked improvements
 
@@ -735,7 +776,7 @@ Orca ships.
 4. **Cleanup and reset (9, 10)**: keeps disk under the 6 GiB limit and keeps long runs alive.
 5. **State repo in git, without the lease first (12, 13)**: durable bot memory with local
    write-ahead and `state-unsynced`; the lease and move (14) only when a second daemon is real.
-6. **Registry and scheduler (16, 17)** with a manual pin, then restart on another daemon (18).
+6. **Registry and scheduler (16, 17)** with capacity-phrased errors and no user-facing daemon, then restart on another daemon (18).
 7. **Templates (15)**: autopilot worker template first.
 8. **Sparse or state-only supervisor tree**: decide after measuring (open question 1).
 
@@ -804,9 +845,12 @@ and plan for #2404 will refine them.
     supervisor templates; opt-in update by merge. Test: create from a tag, update, conflict shown.
 16. **Daemon registry facts.** Each daemon reports memory, live sessions, load and the repos it
     holds; the orchestrator stores them with health. Test: link test with two fake daemons.
-17. **Placement scheduler.** Pure core function (eligible, healthy, under cap, least loaded) and a
-    write-ahead placement record; `create_session` and worktree creation by a bot, supervisor or
-    worker go through it; the global queue uses it. Test: table tests; refusal reason.
+17. **Daemon selection and start flow.** Pure core function (eligible, healthy, capacity and
+    memory headroom, affinity, least loaded); reserve, create worktree, start session, confirm,
+    with release and retry on the next candidate; creation of a bot, supervisor or worker goes
+    through it; the global queue uses it. User-facing text and tool results carry no daemon name
+    and phrase refusals as capacity or availability. Test: table tests; a failing start retries
+    elsewhere; a test that scans tool results and messages for daemon ids.
 18. **Restart on another daemon.** Daemon lost: new attempt from the pushed branch on another
     daemon, old worktree reported as orphan. Test: kind e2e that drops a daemon mid-unit.
 19. **Role preambles and skill shrink.** Inject the preamble per role; cut the skills to the
@@ -844,9 +888,9 @@ Cross-project tools (epic M3), budgets and audit (epic M6) follow unchanged.
 11. Restart on another daemon needs pushed work. Should a worker be required to push on every
     commit (the supervised flow already pushes at gates)? Recommended: yes, as a runtime reminder
     at each checkpoint, and unpushed work is reported as at risk.
-12. A project on several daemons: does the user declare which daemons may hold it, or may the
-    scheduler clone it anywhere (cost, credentials)? Recommended: user declares the allowed
-    daemons per project.
+12. A project on several daemons: may the scheduler clone it on any daemon (cost, credentials)?
+    Daemons are invisible to the user, so the user cannot declare them. Recommended: an operator
+    (not the user) sets the allowed daemons per project; default is any daemon with credentials.
 13. Weight of a bot or supervisor session in the cap: full unit, a fraction, or parked when idle?
     Recommended: fraction (one third) now, parked once events and the store exist.
 14. Should the runtime fail a bot or supervisor whose role worktree gains tracked changes, or
@@ -868,3 +912,7 @@ Cross-project tools (epic M3), budgets and audit (epic M6) follow unchanged.
     the user approves a merge shown as a diff, per bot.
 22. Warn mode: may a runtime rule run as "warn" for a release before it blocks? Recommended:
     yes, one setting per rule, default block after one release.
+23. Operator override: may an operator pin a unit to a daemon for debugging, outside the user's
+    UI? Recommended: yes, an admin-only setting that is logged; never exposed to bots or users.
+24. Reservation timeout: how long may a reserved slot wait for the worktree and session to
+    confirm before it is released? Recommended: 120 s, then retry on the next candidate.
