@@ -38,6 +38,10 @@ case "$1 $2" in
   "run list") jq -r "$(q "$@")" "$F/runs.json" ;;
   "run view") echo "error[E0308]: mismatched types" ;;
   "api user") echo me ;;
+  "api graphql") echo "$*" >> "$F/gh.log"; [ -f "$F/graphql.fail" ] && { cat "$F/graphql.fail" >&2; exit 1; }
+    case "$*" in *"query=query"*) cat "$F/board.json" ;; *addProjectV2ItemById*) echo PVTI_1 ;; esac ;;
+  "api -X") echo "$*" >> "$F/gh.log" ;;
+  "api repos/"*) echo "$*" >> "$F/gh.log"; [ -f "$F/comments.json" ] && jq -r "$(q "$@")" "$F/comments.json" ;;
   "issue view") jq -r "$(q "$@")" "$F/issue-$3.json" ;;
   "issue create") echo "$*" >> "$F/gh.log"; echo "https://github.com/o/r/issues/42" ;;
   "issue "*|"label create") echo "$*" >> "$F/gh.log" ;;
