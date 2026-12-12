@@ -233,7 +233,7 @@ versus driving `worker-start` by hand was not determined.
 | Worktree bound to its host | Worktree lives on one daemon's disk; work orders (`work_orders.rs`) create a worktree on a named daemon | Affinity recorded: a worktree and its session belong to one daemon; a move is a new worktree from the branch |
 | Host offline, agents keep running; restart-resume of a cut worker (source) | Daemon offline keeps its rows marked unreachable (orchestrator list) | Health state drives restart or hold; a unit keeps its record across a restart and resumes once; another daemon only from pushed state |
 | Orca bot folder (on one computer) | `.orchestrator/<bot>.md` ledger on the daemon that runs the bot, never committed | Coordinator state repo in git, pushed to an internal git server; a lease and epoch make one daemon the writer; resume anywhere by cloning |
-| Bot templates (compiled-in catalog, applied once, source) | none; the skill text is the template | A **reference to an external template repository**, read-only for micold: the runtime resolves it, pins the commit and reads files from it; nothing is copied into the state repo and no update policy exists |
+| Bot templates (compiled-in catalog, applied once, source) | none; the skill text is the template | A **reference to an external template repository**, read-only for micold: the runtime resolves it, pins the commit, reads it and **copies its files once** into the new coordinator's state repo at creation; later template changes never reach existing coordinators (no merge, no update flow) |
 | Version-matched guide served by the binary (source) | Skill text pasted into prompts and child prompts | The runtime serves the role preamble and the template files it read; skills shrink to judgment |
 | Audit trail (chat history, run logs) | `.mcp` audit log; orchestrator audit table (spec 1734) | Delegation and answer entries (epic M6) |
 
@@ -277,7 +277,7 @@ versus driving `worker-start` by hand was not determined.
    circuit breaker, request-id receipts, an audit trail outside the agent's reach.
 8. **Do not adopt**: Orca's Full-access default, its cloud trigger relay, bot-per-computer
    residence, `--worktree current`, user-picked hosts, and compiled-in templates (micold reads an
-   external repository, decision 3). Triggers from Slack or GitHub are out of scope for #2286.
+   external repository and copies from it once, decision 3). Triggers from Slack or GitHub are out of scope for #2286.
 9. **Keep in prompts** only what needs judgment: splitting an epic into units, ordering PRs,
    deciding whether a question needs the user (never answer scope, cost, credentials, security),
    whether a review is enough, what to report.
@@ -417,8 +417,11 @@ project worktrees and their usual issue branches.
     skips what it did (at-least-once delivery, epic M7).
   - `memory.md`: durable facts and the user's standing decisions (Orca's `MEMORY.md` analogue).
   - `decisions.md` and `notes/`: answered questions and scratch.
-  - `coordinator.toml`: role, assigned projects, caps, and the **template reference** it was
-    created from (URL and pinned commit, see *Templates*). Written by the runtime.
+  - `coordinator.toml`: role, assigned projects, caps, and the provenance of the copy (template
+    URL and the commit it was copied from, see *Templates*). Written by the runtime; informational
+    only, nothing re-reads it.
+  - `template/`: the files copied once from the template reference at creation (preamble, skills,
+    defaults); from then on they are the coordinator's own and live in its history.
   Today's `.orchestrator/<bot>.md` ledger is the single-project ancestor of `ledger.md`. Epic
   state that scheduling needs (queue, cap, gate, restarts) lives in the orchestrator store, not
   in files; `ledger.md` is the readable mirror the coordinator reasons over.
@@ -497,45 +500,53 @@ project worktrees and their usual issue branches.
   the parent of its workers); the area has no PR and no product branch.
 - **Cost.** A few hundred KB, no product checkout: the 270 MB figure below does not apply to it.
 
-## Templates (a read-only reference to an external repository)
+## Templates (a read-only reference, copied once at creation)
 
-Decision 3: a template is **only a reference** to an **external repository** that micold reads in
-**read-only mode**. micold does not copy a template into a state repo or a worktree, does not
-version it, and has **no template update policy**. What the template defines (the coordinator
-preamble and skills, the autopilot worker rules, default caps and permissions) is read by the
-runtime from that repository when it starts an instance.
+Decision 3 (as amended by the user): a template is a **reference to an external repository** that
+micold reads in **read-only mode**. When a coordinator is created, the runtime **copies the
+template's files once into the coordinator's state repo**. After that the copy is the
+coordinator's own. There is **no template update policy**: a later change to the template never
+reaches an existing coordinator, and there is no merge, "update available" or update flow. What a
+template defines (the coordinator preamble and skills, the autopilot worker rules, default caps
+and permissions) is therefore read from the external repository only at creation.
 
-What the runtime must do to resolve and read the reference:
+What the runtime must do to resolve, read and copy the reference:
 
 1. **Configure.** The reference is `{url, ref}` set by an operator (not by an agent or the user's
-   prompt), plus an optional path inside the repository. A coordinator record stores the reference
-   it was created with (`coordinator.toml`).
-2. **Resolve.** Turn `ref` (a tag or branch) into a **commit id** at instance creation and record
-   it, so a later read names an exact commit.
-3. **Fetch read-only.** Shallow, no-checkout-of-history fetch of that commit into an
-   orchestrator-side cache, using a **read-only credential** (deploy key or token with read scope
-   only). micold never pushes to it; the credential cannot.
+   prompt), plus an optional path inside the repository.
+2. **Resolve.** Turn `ref` (a tag or branch) into a **commit id** at creation, so the copy names
+   an exact commit.
+3. **Fetch read-only.** Shallow fetch of that commit into an orchestrator-side scratch area, using
+   a **read-only credential** (deploy key or token with read scope only). micold never pushes to
+   the reference; the credential cannot.
 4. **Read and validate.** Read the named files as **data**: parse the structured file, check a
    schema and size caps, reject executables and path escapes (`..`, symlinks out of the tree).
-   Template text is not trusted to hold secrets and is not run.
-5. **Hand over.** Inject the preamble and expose skill files to the session **read-only** (an
-   injected text or a read-only path), per role: the coordinator preamble at every start, resume
-   and reset; the worker preamble from the same repository. Nothing lands in the state repo or a
-   product branch, which also removes the "never committed to the product branch" problem of the
-   earlier draft.
-6. **Failure.** Reference unreachable or commit missing at start: use the cached pinned commit; if
-   none is cached, refuse the creation with a reason in availability terms ("template
-   unavailable"), never start from an empty preamble.
-7. **Audit.** Log the URL and commit used for each instance start.
+   Template text is not run and must not hold secrets (the secret check of the state repo applies
+   to the copy too).
+5. **Copy once.** Write the files into the new state repo under `template/` (history stripped),
+   fill `coordinator.toml` with the parameters (name, assigned projects, caps), and make the first
+   commit with a trailer `template: <url>@<commit>` as provenance. Nothing is written back to the
+   reference. The coordinator preamble is injected at every start, resume and reset from the copy
+   in the state repo, not from the external repository.
+6. **Failure.** Reference unreachable or commit missing: **only creating a new coordinator is
+   affected**; the creation is refused with a reason in availability terms ("template
+   unavailable"). Existing coordinators never read the reference again, so they keep running and
+   moving (restart, reset, move to another daemon) while it is down.
+7. **Audit.** Log the URL and commit used for each creation.
 
-The **autopilot worker** is the first thing to read through a reference: it replaces the
-orchestrator block that is pasted into every child prompt today. Whether the reference is pinned
-or floats, which repositories are allowed and what happens on an unreachable reference are open
-questions 20 to 22.
+**Workers.** The **autopilot worker** is the first thing to copy through a reference: it replaces
+the orchestrator block pasted into every child prompt today. A worker's worktree is a product
+checkout, so its template files are copied once at worker creation into an **ignored directory**
+of the worktree (never committed to the product branch; **proposal**), from the same reference.
+The worker preamble the runtime injects comes from that copy. A worker is short-lived, so a
+template change reaches only workers created afterwards, which is the same no-update rule.
 
-Orca, for comparison (source): templates are a catalog compiled into the app, applied once at
-creation. micold's reference model is different on purpose: one external source of truth, nothing
-to migrate, and the cost is a dependency on that repository's availability and trust.
+What is left open: whether the template's commit is chosen at creation by the operator's `ref`
+(open question 20), which repositories are allowed (21), and how a refused creation is shown (22).
+
+Orca, for comparison (source): templates are a catalog compiled into the app and applied once at
+creation, with no update path found. micold's model is the same shape (copy once, no update) with
+a different source: an external repository read read-only instead of a catalog inside the binary.
 
 ## Role worktrees: coordinator and worker
 
@@ -632,7 +643,7 @@ of reports and the escalation banner.
 
 Common to all roles: the orchestrator selects the daemon when the instance is created and starts it
 there; no role, tool result or message names a daemon; each session has a role recorded at
-creation; the daemon injects a short role preamble (read from the template reference) at every
+creation; the daemon injects a short role preamble (read from the coordinator's state-repo copy of the template, or the worker's copy) at every
 start, resume and reset; every tool call is checked against role policy; every message and
 delegation is audited.
 
@@ -668,7 +679,7 @@ They are code and store rows, not an agent's context.
 - Receives events: worker stopped, idle, asked, done, PR changed, orphan found, escalation, epic
   done.
 - Runtime does for it: the state repo (commit per change, push, lease and epoch, move), the
-  template reference, registry of coordinators and projects, the user-facing question inbox,
+  template copy made at creation, registry of coordinators and projects, the user-facing question inbox,
   notifications, a summary of units per epic, approval records.
 - Belongs to **no project**. It holds assignments (permissions) for the projects it may act in,
   and may create workers in any of them. It is placed on a daemon by the orchestrator; it never
@@ -679,8 +690,8 @@ They are code and store rows, not an agent's context.
 ### Worker (depth 1)
 
 - Bound to exactly one worktree for exactly one task; follows `speckit-autopilot` (the unit rules
-  stay prompt-level, they are judgment and file-based; the preamble is read from the template
-  reference).
+  stay prompt-level, they are judgment and file-based; the preamble comes from the one-time template
+  copy).
 - Daemon enforces: no `create_session`, `create_worktree`, `delete_*`, `stop_*` or `interrupt_*`;
   reach is parent and siblings only; one `done` event closes the unit; its questions go to its
   parent only.
@@ -705,7 +716,7 @@ Epic plan: `specs/2286-orchestrator-bots/plan.md`.
 | Placement (user requirement) | **Added** | Not in the plan: daemon registry with capacity and health, scheduler, affinity, restart on another daemon |
 | M4 question inbox | **Stays**, extend | Add durable typed messages for `done` and `status`, pointer delivery; request ids as planned |
 | Coordinator state in git (user requirement) | **Added** | Not in the plan: internal git server, one state repo per coordinator, lease and fencing, move flow, secret checks, history squash |
-| Templates (user requirement) | **Added**, narrowed by decision 3 | A read-only reference to an external repository: resolve, pin, read, validate, hand over. No copy-in, no update policy |
+| Templates (user requirement) | **Added**, narrowed by decision 3 | A reference to an external repository, read-only for micold: resolve, pin, read, validate, **copy once** at creation. No update policy |
 | M5 recovery | **Change** | Moves ahead of the registry for the restart ladder and cleanup; the coordinator's file ledger moves into its state repo; epic state in the store; uses M7 events |
 | M6 policy | **Change**: split | Per-role action policy moves into M1; budgets and audit stay as M6 |
 | M7 events | **Stays**, higher priority | It removes the heartbeat and the polling; edge-triggered like Orca's reconciler (source) |
@@ -855,24 +866,28 @@ is built, and Orca ships.
   fenced push (the epoch checked by a server hook), commit per effect but push on a timer and at
   every handoff, and make the lease renewal a daemon heartbeat, not a coordinator action.
 
-### 8. Templates are a read-only reference to an external repository
+### 8. Templates are a read-only reference, copied once at creation
 
 - **Orca**: a catalog of templates compiled into the app; creating a bot applies a package once
   (skills, schedules off, setup note); no update path found; a host without the template creates
   the bot from the seed alone (source).
-- **Design (decision 3)**: a reference `{url, ref}` to an external repository that micold reads
-  read-only: resolve to a commit, fetch with a read-only credential, validate as data, hand the
-  text to the session read-only. No copy-in, no update policy.
-- **Verdict: same in intent, better in single source and no drift, worse in availability.** There
-  is nothing to migrate and nothing to update; the cost is a runtime dependency on a repository
-  and its trust. Orca ships 24 templates and a plain-words path; the design has none yet.
-- **Risks**: the reference is unreachable at start (cache and refuse path); a malicious or broken
-  repository changes what every new instance reads (allow-list, pinned commit, read as data,
-  size caps); a floating ref changes behaviour between starts of one coordinator (open question
-  20).
-- **Improvement**: pin the commit at creation and log it per start; treat template files as data
-  (instructions, skills, defaults), never code; read the autopilot worker through the reference
-  first, since it removes the pasted orchestrator block today.
+- **Design (decision 3, amended)**: a reference `{url, ref}` to an external repository that micold
+  reads read-only: resolve to a commit, fetch with a read-only credential, validate as data, copy
+  the files once into the new state repo. No update policy: later template changes never reach
+  existing coordinators.
+- **Verdict: same in idea and in lifecycle (copy once, no update), better in source of truth,
+  worse in reach.** Orca copies once from a catalog shipped in the binary; the design copies once
+  from a repository the operator controls, so a template can change without a release. Orca ships
+  24 templates and a plain-words path; the design has none yet.
+- **Risks**: the reference is unreachable (only new coordinators are blocked); a malicious or
+  broken repository changes what every *new* coordinator starts with (allow-list, commit logged,
+  read as data, size caps); coordinators drift from the template over time, by design, and a
+  template fix never reaches them; the copy can hold a secret or a bad rule that stays in the
+  coordinator's history (secret check on the copy).
+- **Improvement**: log the commit of every creation so an operator can tell which coordinators
+  started from a bad template; treat template files as data (instructions, skills, defaults),
+  never code; copy the autopilot worker first, since it removes the pasted orchestrator block
+  today. A fix for an existing coordinator is a manual edit or a new coordinator, not a flow.
 
 ## Where Orca does it better
 
@@ -904,14 +919,14 @@ is built, and Orca ships.
    write-ahead and `state-unsynced`; the lease and move (15) only when a second daemon is real.
 7. **Registry and scheduler (17, 18)** with capacity-phrased errors and no user-facing daemon, then
    restart on another daemon (19).
-8. **Template reference reader (16)**: autopilot worker first, with a pinned commit and a cache.
+8. **Template reader and one-time copy (16)**: autopilot worker first, commit logged at creation.
 
 ## Gaps found
 
 - No answer to a partitioned daemon that still holds a lease (TTL, open question 16).
 - The git server is not chosen (open question 15); backup and restore of it are not designed.
 - No rollout switch for runtime rules (warn mode) in the milestones (open question 17).
-- The template reference has no chosen trust model or pin policy (open questions 20 to 22).
+- The template reference has no chosen trust model, commit policy or refusal display (open questions 20 to 22).
 - Whether one coordinator scales to many epics is untested (open question 2).
 - Orca's host or session cap by memory, any one-session-per-worktree rule and bot moves are
   unverified even after reading the source (see *Not verified*).
@@ -976,12 +991,15 @@ and plan for #2404 will refine them. Numbering is new (21 milestones, see *Chang
 15. **Lease, epoch and move.** Per-coordinator lease and epoch, fenced push, takeover after
     expiry, the move flow with a context reset as resume point. Test: two fake daemons;
     stale-epoch push refused; coordinator resumes on the second daemon.
-16. **Template reference reader.** Configure `{url, ref}`; resolve to a commit; read-only shallow
-    fetch into a cache; validate as data; hand the preamble and skills to the session read-only;
-    log the commit per start; refuse with a reason when nothing is cached. The autopilot worker
-    preamble first (replaces the pasted orchestrator block). Test: resolve and read from a local
-    fixture repository, a write attempt fails, an unreachable reference uses the cache, a path
-    escape is rejected.
+16. **Template reader and one-time copy.** Configure `{url, ref}`; resolve to a commit; read-only
+    shallow fetch; validate as data; at coordinator creation copy the files once into the new
+    state repo (`template/`, provenance trailer `template: <url>@<commit>`); at worker creation
+    copy the worker files once into an ignored directory of the worktree; refuse creation with a
+    reason when the reference is unreachable. No update flow. The autopilot worker preamble first
+    (replaces the pasted orchestrator block). Test: from a local fixture repository, creation
+    copies the files and records the commit; a write to the reference fails; a later change to the
+    fixture does not alter an existing coordinator; an unreachable reference refuses only a new
+    creation while an existing coordinator restarts; a path escape is rejected.
 17. **Daemon registry facts.** Each daemon reports memory, live sessions, load and the repos it
     holds; the orchestrator stores them with health. Test: link test with two fake daemons.
 18. **Daemon selection and start flow.** Pure core function (eligible, healthy, capacity and
@@ -1051,13 +1069,15 @@ Renumbered; the old numbering is gone (see *Changelog* for what was dropped and 
 19. Reservation timeout: how long may a reserved slot wait for the worktree and session to confirm
     before it is released? Recommended: 120 s, then retry on the next candidate (Orca uses a 60 s
     readiness timeout, source).
-20. Template reference pin: is the commit pinned at instance creation, or does a floating `ref` get
-    re-resolved at each session start? Recommended: pinned at creation; changing the pin is an
-    operator edit of the reference, not a feature of micold.
+20. Template commit: does the operator choose a `ref` that is resolved once at creation (the
+    commit then recorded as provenance), or must the operator name a commit? Recommended: a
+    `ref`, resolved once at creation and logged; the recorded commit is provenance only.
 21. Template reference trust: who may set the URL and which repositories are allowed? Recommended:
-    an operator allow-list, a read-only deploy credential, content read as data with size caps.
-22. Template reference unreachable at start: use the cached pinned commit, and refuse creation
-    when none is cached? Recommended: yes, with a capacity-style reason ("template unavailable").
+    an operator allow-list, a read-only deploy credential, content read as data with size caps and
+    the state repo's secret check on the copy.
+22. Template reference unreachable at creation: refuse only the new coordinator or worker, with a
+    capacity-style reason ("template unavailable"), and leave existing ones untouched?
+    Recommended: yes; no cache of the reference is needed because nothing re-reads it.
 23. Retry policy for a dead worker: keep "restart once, then escalate", or adopt Orca's
     3-attempt circuit breaker with bounded backoff? Recommended: adopt it; a stale-base refusal
     does not count as an attempt.
@@ -1089,12 +1109,17 @@ comment on the Claude doc). Structure kept; text revised throughout.
   role worktrees. The state area is a worktree of the coordinator's own state repo (single
   `main`), unrelated to any project; workers keep project worktrees and issue branches. Why:
   roles that edit no product code need no branch, and a separate repo removes branch bookkeeping.
-- **Decision 3 (templates are a read-only external reference).** Rewrote *Templates*: removed
-  copy-in, create-from-tag, the template update policy and the old open question on it, and the
-  supervisor and worker overlay files. Kept what the runtime must do: configure, resolve and pin,
-  fetch read-only, validate as data, hand over read-only, handle failure, audit. Replaced the
-  template milestone with a reader milestone and added open questions 20 to 22. Why: one external
-  source of truth with nothing to copy or migrate.
+- **Decision 3 (templates are a read-only external reference, copied once).** Rewrote
+  *Templates*: a template is a reference to an external repository that micold reads read-only;
+  its files are **copied once** into the coordinator's state repo at creation. Removed the
+  template update policy, the merge flow, "update available", the create-from-tag history strip
+  and the old open question on updates. Kept what the runtime must do: configure, resolve to a
+  commit, fetch read-only, validate as data, copy once, handle an unreachable reference (only new
+  creations are blocked), audit. The worker files are copied once into an ignored directory of the
+  worker worktree (the overlay wording, unchanged in spirit). Replaced the template milestone with
+  a reader and copy milestone and added open questions 20 to 22. Amended after the user's
+  correction: the first revision of this revision dropped copy-in; it is back. Why: one external
+  source of truth at creation, and no drift-management feature to build.
 - **Decision 4 (study Orca's source).** Added *Orca source study* (cross-agent communication, wake
   and retry, depth and limits, hosts, bots and templates, with paths, what each shows, and what
   was not verified). Changed verdicts where the source differs from the docs: Orca does have a
@@ -1113,7 +1138,7 @@ comment on the Claude doc). Structure kept; text revised throughout.
   (unverified Orca facts).
 - **Milestones renumbered (20 became 21).** New: 5 (epic and unit queue, from the old queue
   milestone), 11 (approval records and runtime merge, split from the old registry milestone), 16
-  (template reference reader, replaces the template milestone). Re-scoped: 1, 6, 7, 9, 12, 13 to
+  (template reader and one-time copy, replaces the template milestone). Re-scoped: 1, 6, 7, 9, 12, 13 to
   15, 20, 21 (coordinator and worker only; pointer delivery, receipts, edge-triggered events,
   circuit breaker).
 - **Not done here:** republishing to the Claude doc, and any spec, plan or code.
