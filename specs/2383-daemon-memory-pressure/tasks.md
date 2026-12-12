@@ -160,16 +160,16 @@ description: "Task list for #2383 daemon survives memory pressure"
 
 ### Tests (write first, must fail)
 
-- [ ] T038 [US6] Add cases to `scripts/tests/build-lock.test.sh`: a child started by the wrapper has a positive `oom_score_adj`; `oom_score_adj` not writable skips silently; a fake writable cgroup dir gets a sub-cgroup with `memory.max`; no writable cgroup skips the sub-cgroup silently and the build proceeds (FR-015, US6 scenarios 2 and 4)
-- [ ] T038a [US6] Find the e2e browser launcher (`grep -n` under `crates/micold-e2e/` and `e2e/`), then add a `scripts/tests/` case that its child has a positive `oom_score_adj` and that a non-writable value is skipped silently
+- [x] T038 [US6] Add cases to `scripts/tests/build-lock.test.sh`: a child started by the wrapper has a positive `oom_score_adj`; `oom_score_adj` not writable skips silently; a fake writable cgroup dir gets a sub-cgroup with `memory.max`; no writable cgroup skips the sub-cgroup silently and the build proceeds (FR-015, US6 scenarios 2 and 4)
+- [ ] T038a [US6] (moved to follow-up issue #2445) Find the e2e browser launcher (`grep -n` under `crates/micold-e2e/` and `e2e/`), then add a `scripts/tests/` case that its child has a positive `oom_score_adj` and that a non-writable value is skipped silently
 
 ### Implementation
 
-- [ ] T039 [US6] In `scripts/build-lock.sh` set a positive `oom_score_adj` on the build process and place it in a sub-cgroup with its own `memory.max` when writable, both fail-soft
-- [ ] T040 [US6] In the launcher found by T038a, set a positive `oom_score_adj` on the processes it starts, silently skipping when not permitted
-- [ ] T041 [US6] Three-unit acceptance run on the 6 GiB host, started only after `supervisor.sh gate` passes (SC-002): record `memory.events` before and after three `mise run gate` units one after another in `docs/development/shared-build.md`; record the sub-cgroup kill check (US6 scenario 3) and state that it and `MemoryHigh` are not covered in CI
+- [x] T039 [US6] In `scripts/build-lock.sh` set a positive `oom_score_adj` on the build process and place it in a sub-cgroup with its own `memory.max` when writable, both fail-soft
+- [ ] T040 [US6] (moved to follow-up issue #2445) In the launcher found by T038a, set a positive `oom_score_adj` on the processes it starts, silently skipping when not permitted
+- [ ] T041 [US6] (moved to follow-up issue #2445) Three-unit acceptance run on the 6 GiB host, started only after `supervisor.sh gate` passes (SC-002): record `memory.events` before and after three `mise run gate` units one after another in `docs/development/shared-build.md`; record the sub-cgroup kill check (US6 scenario 3) and state that it and `MemoryHigh` are not covered in CI
 
-**Checkpoint M6**: `scripts/tests/build-lock.test.sh` green; acceptance numbers recorded.
+**Checkpoint M6**: `scripts/tests/build-lock.test.sh` green; acceptance numbers moved to #2445.
 
 ## Dependencies & execution order
 

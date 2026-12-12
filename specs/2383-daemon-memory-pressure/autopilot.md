@@ -22,6 +22,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2386 | M2 | merged | 448706c8dea7310d7ca0d3b47353b9517849cbb3 |
 | #2396 | M3 | merged | d94242e1d2f151dc38e5e651ce6b3598c4c507e2 |
 | #2399 | M4 | merged | f685b6b7c0b0090ad9779ad3fff862b80a67b3dc |
+| #2443 | M5b | merged | 489d68c5f4df7557757d65367d1852b197fe4d3d |
 
 ## Milestones
 
@@ -33,7 +34,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M4 | T022–T026 | full | Client memory warning banner above 85% | #2399 | in review |
 | M5a | T027–T034b | full | Auto-resume after daemon restart, OOM flag (daemon side) | #2408 | in review |
 | M5b | T035–T036b | full | Sidebar "lost to OOM" marker and waiting badge | #2443 | in review |
-| M6 | T038–T041 | full | Build sub-cgroup, per-child oom_score_adj, three-unit acceptance run | - | pending |
+| M6 | T038, T039 | minimal | Per-build oom_score_adj in build-lock.sh (sub-cgroup, browser launcher, acceptance run moved to #2445) | - | in review |
 
 ## Decisions
 
