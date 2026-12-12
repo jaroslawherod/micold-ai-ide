@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: fix/2383_daemon-host-6-gib-cgroup-is-oom-killed-when
 - **Started**: 2026-12-11
 - **Phase**: milestone M5a
-- **Next step**: M5a push and PR (blocked on the gate-ok marker, see Open escalation).
+- **Next step**: M5a PR #2408 open; orchestrator waits on CI and the user's merge approval.
 
 ## Pull requests
 
@@ -31,7 +31,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M2 | T009–T015 | full | Memory-derived `CARGO_BUILD_JOBS`, measured peaks, sizing table, ops example units | #2386 | merged |
 | M3 | T016–T021 | full | Daemon memory sampler, log deltas, memory wire message | #2396 | merged |
 | M4 | T022–T026 | full | Client memory warning banner above 85% | #2399 | in review |
-| M5a | T027–T034b | full | Auto-resume after daemon restart, OOM flag (daemon side) | - | reviewed, not pushed |
+| M5a | T027–T034b | full | Auto-resume after daemon restart, OOM flag (daemon side) | #2408 | in review |
 | M5b | T035–T036b | full | Sidebar "lost to OOM" marker and waiting badge | - | pending |
 | M6 | T038–T041 | full | Build sub-cgroup, per-child oom_score_adj, three-unit acceptance run | - | pending |
 
@@ -78,6 +78,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review B M4 | 2 | 2399 | 3173abb0556814cc4a816a90c20f6f7b92009594 | c29eea100016adc318e868977710316a04f11a32:3173abb0556814cc4a816a90c20f6f7b92009594 | CLEAN |
 | Review A M5a | 2 | M5a | 660b24d35f8b5f885b369b12a291f70de2bb677f | 8ce07a1b7b19fdd2c702d38e0b72927044ea588c:660b24d35f8b5f885b369b12a291f70de2bb677f | CLEAN (R1 CHANGES: 1 MAJOR fsync fixed, F2 fixed, F3/F4 MINOR declined) |
 | Review B M5a | 1 | M5a | 660b24d35f8b5f885b369b12a291f70de2bb677f | 8ce07a1b7b19fdd2c702d38e0b72927044ea588c:660b24d35f8b5f885b369b12a291f70de2bb677f | CHANGES fixed (drift-M5a.md, T034b unticked; records only, F3 limit stated in PR) |
+| Review A M5a | 3 | 2408 | 660b24d35f8b5f885b369b12a291f70de2bb677f | 8ce07a1b7b19fdd2c702d38e0b72927044ea588c:660b24d35f8b5f885b369b12a291f70de2bb677f | CLEAN (carried from round 2) |
+| Review B M5a | 2 | 2408 | 660b24d35f8b5f885b369b12a291f70de2bb677f | 8ce07a1b7b19fdd2c702d38e0b72927044ea588c:660b24d35f8b5f885b369b12a291f70de2bb677f | CLEAN (carried; round 1 findings were records only) |
 
 ## Declined review findings
 
@@ -94,9 +96,11 @@ None.
 
 ## Open escalation
 
-M5a push blocked by the gate hook: HEAD's code has no green `mise run gate`, and the run forbids it (OOM). Parent decides whether to record the tree marker (`git rev-parse 'HEAD^{tree}' >> $(git rev-parse --git-path autopilot-gate-ok)`) so CI validates. Scoped gate was green (fmt, clippy core+daemon, auto_resume 8/8, idle_stop 6/6, core lib except 2 process::tests that fail in this sandbox and are untouched by the diff). Previously: None.  Resolved by the user: T026 deferred to CI or a later visual pass (no browser on the host); noted in the PR body. M4 review B round 2 (sonnet) CLEAN.
+None. Resolved by the user: gate-ok marker for tree bc883aa97 approved, M5a pushed as #2408 (scoped gate only, CI runs the full gate). T026 earlier deferred to CI or a later visual pass.
 
 ## Follow-ups not done
+
+- Confirm on main whether `core process::tests::terminate_also_ends_a_descendant_in_its_own_process_group` and `a_child_exiting_between_the_look_and_the_reap_still_loses_its_tree` fail there too (they fail in the unit's sandbox; `process.rs` untouched by M5a). T034b (SC-003 60 s run) is still open.
 
 - M3 review MINORs: `memory::read` returns Unavailable without `memory.current` where memory.sh falls back to MemAvailable (add a fixture row or document); the orchestrator keeps a daemon's last memory snapshot after it goes offline or is forgotten (clear it before M4's banner relies on it).
 
