@@ -663,14 +663,20 @@ jobs:
 
   # #1931: do the tests notice a change to the lines this pull request changed? `cargo mutants
   # --in-diff` mutates only those lines (scripts/mutants-diff.sh), each mutant tested by its own
-  # crate's tests under nextest. Slow, so it is capped at 30 minutes and skipped on a
-  # documentation-only change. Whether red blocks is GUARDRAIL_MUTANTS_BLOCK (advisory by default).
+  # crate's tests under nextest. Slow (#2417: the baseline alone took ~11 minutes cold, so one job
+  # timed out before testing a mutant), so the mutants are split over 4 shards, each capped at 45
+  # minutes, and it is skipped on a documentation-only change. Whether red blocks is
+  # GUARDRAIL_MUTANTS_BLOCK (advisory by default).
   mutants:
-    name: mutants on the diff
+    name: mutants on the diff (${{ matrix.shard }}/4)
     needs: classify
     if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.classify.result == 'success' && needs.classify.outputs.docs_only != 'true' && needs.classify.outputs.rust == 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -705,11 +711,12 @@ jobs:
       - name: Mutate the changed lines
         env:
           BASE: ${{ github.base_ref }}
+          MUTANTS_SHARD: ${{ matrix.shard }}/4
         run: scripts/mutants-diff.sh "origin/$BASE" mutants-diff-out
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
-          name: mutants-diff
+          name: mutants-diff-${{ matrix.shard }}
           path: mutants-diff-out
           retention-days: 7
 
