@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/2377_web-client-structured-session-view-render-markdown
 - **Started**: 2026-12-11
 - **Phase**: implement
-- **Next step**: M3: implement T035–T043, T046
+- **Next step**: M3: answer the SC-005 escalation, then finish T040, T042, T043 per *M3 state*, verify, PR
 
 ## Pull requests
 
@@ -78,7 +78,11 @@ M1 holds US1 and US2 (25 tasks, over the split size): the renderer swap cannot r
 
 ## Handover
 
-M3 unit 1 handed over at the 150k context cap (2026-12-12). Branch reset onto origin/main at the M2 merge (2eaa89b80, recorded). Nothing pushed, no PR.
+None.
+
+### M3 state
+
+M3 unit 1 handed over at the 150k cap; unit 2 (2026-12-12) rebased the work onto origin/main (969b5b4ec; M2 merge 2eaa89b80 recorded), ran the steady-state probes and escalated SC-005. Nothing pushed, no PR.
 
 **Done** (committed, ticked): T035 `lex.test.ts` (trimStreamingTail cases + prefix fuzz/invariant), T036 `streaming.test.tsx`, T037 `trimStreamingTail` in `lex.ts` + called in `Markdown.tsx`, T038 autolink-after-`](` / `](<` rule in `inline.tsx`, T039 memo `Block` (in `Markdown.tsx`, not `blocks.tsx`: it must call `blocks.renderBlock` across the module boundary so tests can spy on it; record in `drift-M3.md`), T041 `reuse.test.tsx`, T046 two e2e cases in `e2e/markdown.spec.ts` (not run: no browsers on this host). Carry-in (1) done: `useCopyOutcome` drops a pending copy via a per-press token; test in `CodeBlock.test.tsx`. `tests/support/renderWithApi.tsx` now builds the theme once per call (a new theme on each rerender re-rendered every block and made SC-007 count 39 highlights). Red/green: lex, streaming, reuse, CodeBlock reds were "trimStreamingTail is not a function", 1 md-link for `[text](http://ex`, renderBlock calls `[]`, 39 highlight calls, stale "Copied."; then lex+streaming+reuse 39/39 green. Not yet recorded in `tdd/cycle-log.md`.
 
@@ -90,17 +94,20 @@ M3 unit 1 handed over at the 150k context cap (2026-12-12). Branch reset onto or
 - Per kind, 100 messages each, real timers: paragraphs 38/16, lists 102/44, tables 58/12, ts code 191/10, rust code 150/10. The copy `IconAction` (with Tooltip) costs ~1.4 ms per code block (~140 of 190 ms); lexing the corpus costs 35 ms alone (legacy total ~90-115 ms).
 - The 300 KB case (carry-in 2) in `perf.test.tsx` runs out of the 768 MB heap at 6+ mounts; a steady-state probe (update one of 500 / append to 300 KB, `/tmp/autopilot-2377-m3/zz_probe.test.tsx` probe4) also OOMed: run each scenario in its own jest process.
 
-**Next step**: finish the steady-state evidence (probe4 split per scenario), then write *Open escalation*, category 6 (plan proved false; fixing changes SC-005), and return ESCALATE. Draft options:
-1. (Recommended) Restate SC-005 as the steady state #2370 is about: updating one message of a 500-message transcript, and appending a chunk to a 300 KB message, costs at most 1.2x the legacy renderer for the same update (the memo design makes it O(changed block); legacy re-parses everything). Record the first-mount ratio (~3-4x) in the PR as information; keep the deferred highlight only if it helps.
-2. Keep a first-mount ratio with a looser bound (e.g. <= 5x), deferred highlight and copy action, fake timers in the test. Risk: flaky (3.1-6.6 measured).
-3. Keep 1.2x first mount: not reachable even without highlight and copy action (3.08 best case).
-4. Drop SC-005 and the perf test.
-Then T040, T042/T043 per the answer, cycle-log, verify.md (scoped gate per D10, review A high, review B), pr.md.
-
+**Next step after the answer**: deferred-highlight decision (revert unless the answer keeps it), T040, T042/T043 per the answer, cycle-log entries for the reds above, verify.md (scoped gate per D10, review A high, review B), pr.md.
 
 ## Open escalation
 
-None.
+- **Category**: 6 The plan proved false, and the fix changes requirements
+- **Question**: SC-005 (500-message transcript within 20% of the legacy renderer) cannot be met on first mount; what should SC-005 measure?
+- **Options**:
+  1. Restate SC-005 as steady state (Recommended) — An update (one message of 500 changed, or a chunk appended to a large message) costs at most 1.2x the legacy renderer for the same update; T042 tests that. First-mount numbers go in the PR as information, and a follow-up issue covers first mount of large messages. Revert the deferred highlight (it does not help under RNTL and measured worse).
+  2. Option 1 plus a size budget now — Above a per-message threshold (e.g. 50 KB or N fences), render fences as plain mono text without highlight or copy action. Adds a task and an FR-013 change to M3.
+  3. Keep first mount with a looser bound (<= 5x) — Fake timers, deferred highlight. Flaky: 3.08-6.60x measured on the 500 corpus, and a 100 KB message is 6.2x.
+  4. Drop SC-005 and the perf test — No performance guard at all.
+- **Recommended**: Restate SC-005 as steady state — the issue (#2370 streaming) is about updates, where the memo design is 4-7x faster than legacy; no first-mount design reaches 1.2x (best case 3.08x with highlight and copy action removed).
+- **Evidence**: Jest, one scenario per process, `-w 1`, 768 MB heap, probes in /tmp/autopilot-2377-m3/p5 (run.sh, run2.sh, *.log). Update one of 500: new 10.0 ms, legacy 74.0 ms (median of 5). Append to 100 KB message: new ~60 ms, legacy ~230 ms. First mount 500 messages: 3.85x (no deferral), 6.60x (deferral), 3.08x best case (fake timers, copy action mocked). First mount 100 KB message: new 2138 ms / 448 MB heap, legacy 343 ms / 163 MB. 300 KB message: new renderer runs out of the 768 MB heap on first mount (both mount-only and append runs); legacy mounts in 851 ms / 292 MB, appends in ~690 ms. Cost per fence: copy IconAction ~1.4 ms, highlight the rest.
+- **Banner**: sent 2026-12-12
 
 ## Follow-ups not done
 
