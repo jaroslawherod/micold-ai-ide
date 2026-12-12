@@ -5,6 +5,9 @@ it applies the user's four decisions of 2026-12-12 (comment on #2404) and adds a
 source. Facts about Orca come from its public docs and, where marked **source**, from its code;
 anything neither showed is marked **unverified**.
 
+Review comments on this document now go on the pull request. Every decision, with the user's
+words verbatim, is logged in [orchestrator-roles-decisions.md](orchestrator-roles-decisions.md).
+
 **Naming.** micold has two roles: **coordinator** and **worker**. The coordinator is what earlier
 drafts and the issue body call the "bot" (top level, the only role that talks to the user, and
 the only role created by the user, from a template). The
@@ -16,7 +19,7 @@ as in Orca; "coordinator" is the role in the runtime and in this document.
 
 ## Answer next
 
-**No open questions are left.** The user answered the last four on the Claude doc; the answers
+**No open questions are left.** The user answered the last four; the answers
 are in *Open questions* and applied throughout. The spec and plan for #2404 follow once the user
 approves this analysis; the epic plan (`specs/2286-orchestrator-bots/plan.md`) is updated in a
 separate pull request.
@@ -1095,7 +1098,7 @@ Cross-project tools (epic M3), budgets and audit (epic M6) follow unchanged.
 
 ## Open questions
 
-None. The last four were answered by the user on the Claude doc:
+None. The last four were answered by the user:
 
 1. **Overlap with #2046** (agents with roles on Kubernetes): one shared data model for the agent
    tree, roles and questions; the code that runs agents on a daemon or on Kubernetes stays
@@ -1164,8 +1167,8 @@ document takes the recommended answer and the user may overrule any of them.
 
 ## Changelog
 
-Revision 2, applying the user's decisions of 2026-12-12 on #2404 (decisions 1 to 4, from the
-comment on the Claude doc). Structure kept; text revised throughout.
+Revision 2, applying the user's decisions of 2026-12-12 on #2404 (decisions 1 to 4). The decisions
+and the user's words are logged in `orchestrator-roles-decisions.md`. Structure kept; text revised throughout.
 
 - **Decision 1 (no supervisor, bot renamed coordinator).** Removed the supervisor role and every
   section built on it: the three-role table column, the supervisor runtime duties, the
@@ -1195,7 +1198,7 @@ comment on the Claude doc). Structure kept; text revised throughout.
   a reader and copy milestone and added questions on the template reference (later turned into defaults). Amended after the user's
   correction: the first revision of this revision dropped copy-in; it is back. Why: one external
   source of truth at creation, and no drift-management feature to build.
-- **Later comments on the Claude doc (14:00 to 14:06, applied here).** Decided and applied: 120 s
+- **Later review comments (14:00 to 14:06, applied here).** Decided and applied: 120 s
   reservation timeout (start flow); only the user creates coordinators, from a template
   (coordinator responsibilities); merge by the user's approval per PR or under a standing
   auto-merge permission per coordinator and project, checked and audited by the daemon (rule 20,
@@ -1204,10 +1207,10 @@ comment on the Claude doc). Structure kept; text revised throughout.
   orchestrator; the same-daemon tie-break is an early shortcut); the coordinator runs on any
   healthy daemon; "bot" stays the user-facing name (*What to adapt*, item 2). The decided
   questions left the open list. The questions on sharing the model with #2046 and on events for
-  an idle or absent coordinator stay open, reworded plainly (questions 3 and 4). The Claude doc's
+  an idle or absent coordinator stay open, reworded plainly (questions 3 and 4). An earlier
   template wording (pinned tag, opt-in update merges) is not carried over: the user's later
   decision (copy once, no update policy) stands.
-- **Comments of 14:08 to 14:18 on the Claude doc (applied here).** Decided and applied: workers
+- **Review comments of 14:08 to 14:18 (applied here).** Decided and applied: workers
   never create sessions and ask their coordinator for a sibling (rule 13, worker section); a
   worker pushes at every checkpoint and uses a modified autopilot skill installed in it or provided
   by the runtime (worker section); a project may be cloned on any daemon with credentials handed
@@ -1221,7 +1224,7 @@ comment on the Claude doc). Structure kept; text revised throughout.
   mode, one setting per rule (comparison 3, milestone 3); operator override out of scope
   (comparison 6). Removed stale prose ("the git server is not chosen", "plain bare repo on the
   orchestrator host", the git server options list). Added *Answer next*, the *Decided* list and
-  the *Design defaults* list; four questions stay open with the Claude doc's wording.
+  the *Design defaults* list; four questions stay open, worded as in *Answer next*.
 - **Last four questions answered (applied here).** Shared model with #2046; events wake the
   coordinator promptly, not hold-until-next-start (new *Event-driven wake* section, rule 15, the
   coordinator event bullet, comparison 2 risks, milestone 7 and its test, plan-table row);
@@ -1249,4 +1252,8 @@ comment on the Claude doc). Structure kept; text revised throughout.
   (template reader and one-time copy, replaces the template milestone). Re-scoped: 1, 6, 7, 9, 12, 13 to
   15, 20, 21 (coordinator and worker only; pointer delivery, receipts, edge-triggered events,
   circuit breaker).
-- **Not done here:** republishing to the Claude doc, and any spec, plan or code.
+- **Decisions log and source of truth.** The review copy of this document (a Claude doc) is
+  dropped; the repository is the only source of truth. Added `orchestrator-roles-decisions.md`
+  (every user comment verbatim with its outcome, plus the earlier instructions from #2404) and a
+  header note that review comments go on the pull request.
+- **Not done here:** any spec, plan or code.
