@@ -1,6 +1,9 @@
 # Task: wait for CI and merge (orchestrator)
 
 When: a unit returned `DONE` with a PR. Every PR merges on green before the next unit starts.
+The orchestrator merges on green itself and never asks the user whether to merge; a supervising bot
+holds the same standing permission (orchestrator-bot, "Merging green PRs"). Only the limits below and
+in `wait-merge.sh` stop a merge.
 
 Run `scripts/autopilot/wait-merge.sh <n>` detached, and wait on its last line (it runs as long as
 CI does):
