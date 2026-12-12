@@ -10,22 +10,23 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2344
 - **Worktree branch**: feat/2344_web-client-composer-needs-model-selection-effort
 - **Started**: 2026-12-10
-- **Phase**: milestone M1
-- **Next step**: M1: red CI fixed, reviews A and B round 2 recorded at 0dcd4cbf8, PR #2372 open, orchestrator waits on CI and merges
+- **Phase**: milestone M2
+- **Next step**: M2 PR open, orchestrator waits on CI and merges; then close unit (T027)
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
 | #2346 | design (spec, clarify, plan, tasks) | merged | 19f824d4fe57e35923993851ce4cc4665241fd7a |
-| #2372 | M1 Model chip and set_model | open | — |
+| #2372 | M1 Model chip and set_model | merged | 4edac63be7510cd92dabd9d5fb48394292644c4f |
+| #2378 | M2 Effort and Mode chips | open | — |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T021 | full | Always-visible Model chip under the pill bar sets the session's model through the new `set_model`; session row carries `model`; user guide | #2372 | PR open |
-| M2 | T022–T026 | light | Model, Effort, Mode always visible under the bar; "+" menu trimmed; cross-window model test | — | pending |
+| M1 | T001–T021 | full | Always-visible Model chip under the pill bar sets the session's model through the new `set_model`; session row carries `model`; user guide | #2372 | merged |
+| M2 | T022–T025 | light | Model, Effort, Mode always visible under the bar; "+" menu trimmed; cross-window model test | #2378 | PR open |
 
 ## Decisions
 
@@ -58,6 +59,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review B M1 (conformance) | 2 | M1 | 0dcd4cbf8fb8596c9f970e6429d4d58342c31fb2 | d093bbc0f406dae2a83c154f226483c513ee28a7:df383e3f35e1a42097f7711dcc60daa2b84b1024 | MINOR-ONLY after fix: 1 MAJOR (red-CI test files unrecorded in drift-M1.md) fixed, prose only; 1 MINOR (no red for list entry: CI failure is the red) accepted; Verify jest 286+323 pass, orchestrator a_sessions_model ok |
 | Review A M1 (code-review high) | 2 | M1 | 0dcd4cbf8fb8596c9f970e6429d4d58342c31fb2 | 63b62bed45f5516f14943f33f2ed931691515804:09f2e9b6718c67d2a436c5a3c71bacffb04a95ae | CLEAN red-CI fix diff (refusal-reasons list, set_model default coverage); drift-M1.md rows since are docs |
 | Review A M1 red-CI fix | 2 | 2372 | 0dcd4cbf8fb8596c9f970e6429d4d58342c31fb2 | 63b62bed45f5516f14943f33f2ed931691515804:09f2e9b6718c67d2a436c5a3c71bacffb04a95ae | CLEAN carried: only drift-M1.md rows added since round 1 (reviewed by Review B round 2) |
+| Review A M2 (code-review high) | 1 | M2 | 4034b3a870737b1c97ca02cae951dad77660bae3 | d0e3e8c1701922833d46f50f77bed88cadd2aab9:4034b3a870737b1c97ca02cae951dad77660bae3 | MINOR-ONLY: stale comment and unused jest helper fixed |
+| Review B M2 (conformance) | 1 | M2 | 4034b3a870737b1c97ca02cae951dad77660bae3 | d0e3e8c1701922833d46f50f77bed88cadd2aab9:4034b3a870737b1c97ca02cae951dad77660bae3 | CHANGES: 2 MAJOR (drift-M2.md, red evidence in cycle-log) fixed, prose/evidence only; MINOR comment fixed |
+| Review B M2 (conformance) | 2 | M2 | 4034b3a870737b1c97ca02cae951dad77660bae3 | d0e3e8c1701922833d46f50f77bed88cadd2aab9:4034b3a870737b1c97ca02cae951dad77660bae3 | CLEAN: plan-drift clean, jest 153 pass; Playwright left to CI (D6/D7) |
 
 ## Declined review findings
 

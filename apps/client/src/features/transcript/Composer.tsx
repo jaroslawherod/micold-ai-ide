@@ -71,8 +71,6 @@ export function Composer({ daemon, sessionId, model, effort, permissionMode, aut
   const [failure, setFailure] = useState<MessageId | null>(null);
   const [editing, setEditing] = useState(false);
   const [focused, setFocused] = useState(false);
-  // Which of the "+" menu's mode and effort chips is open below the bar.
-  const [settings, setSettings] = useState<{ mode: boolean; effort: boolean }>({ mode: false, effort: false });
   const [highlight, setHighlight] = useState(0);
   // Escape closes the list for the text it was pressed on; typing opens it again.
   const [closedFor, setClosedFor] = useState<string | null>(null);
@@ -210,8 +208,6 @@ export function Composer({ daemon, sessionId, model, effort, permissionMode, aut
           items={[
             { id: "composer-menu-attach", label: t("attach.action"), icon: "paperclip", disabled: idle, onPress: choosePicture },
             { id: "composer-menu-commands", label: t("composer.commands"), icon: "slash-forward", disabled: idle, onPress: slash },
-            { id: "composer-menu-mode", label: t("composer.menuMode"), icon: "shield-check-outline", onPress: () => setSettings((v) => ({ ...v, mode: !v.mode })) },
-            { id: "composer-menu-effort", label: t("composer.menuEffort"), icon: "speedometer", onPress: () => setSettings((v) => ({ ...v, effort: !v.effort })) },
             { id: "composer-menu-expand", label: t("editor.open"), icon: "arrow-expand", disabled: idle, onPress: () => setEditing(true) },
           ]}
         />
@@ -265,8 +261,8 @@ export function Composer({ daemon, sessionId, model, effort, permissionMode, aut
       {/* Always mounted, so a blur (a click on Send) does not shift the bar under the pointer. */}
       <View testID="composer-actions" style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: spacing.sm, minHeight: 32 }}>
           <ModelChip daemon={daemon} sessionId={sessionId} model={model} enabled={enabled} />
-          {settings.mode ? <ModeChip daemon={daemon} sessionId={sessionId} mode={permissionMode} autoUnavailable={autoUnavailable ?? false} enabled={enabled} /> : null}
-          {settings.effort ? <EffortChip daemon={daemon} sessionId={sessionId} effort={effort} enabled={enabled} /> : null}
+          <EffortChip daemon={daemon} sessionId={sessionId} effort={effort} enabled={enabled} />
+          <ModeChip daemon={daemon} sessionId={sessionId} mode={permissionMode} autoUnavailable={autoUnavailable ?? false} enabled={enabled} />
           <View style={{ flex: 1 }} />
           {sendsOnEnter && focused ? (
             <Text testID="composer-hint" variant="bodySmall" style={{ color: theme.colors.onSurfaceVariant }}>

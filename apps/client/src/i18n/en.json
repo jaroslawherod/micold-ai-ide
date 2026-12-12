@@ -917,8 +917,6 @@
   "composer.menu": "More actions",
   "composer.sendOptions": "Send options",
   "composer.commands": "Slash commands",
-  "composer.menuMode": "Permission mode",
-  "composer.menuEffort": "Effort",
   "confirmation.title": "An agent asks for your confirmation",
   "confirmation.tool": "Tool: {tool}",
   "confirmation.deleteWorktree": "{requester} wants to delete the worktree “{target}”.",

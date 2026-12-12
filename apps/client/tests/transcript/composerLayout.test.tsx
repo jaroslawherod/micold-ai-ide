@@ -10,7 +10,7 @@ import { TranscriptView } from "../../src/features/transcript/TranscriptView";
 import { localeStore } from "../../src/i18n/localeStore";
 import { enterSends } from "../../src/platform/composerKeys";
 import { isMac } from "../../src/platform/keyboard";
-import { focusPrompt, revealChips } from "../support/composerMenu";
+import { focusPrompt } from "../support/composerMenu";
 import { renderWithApi } from "../support/renderWithApi";
 
 jest.mock("../../src/platform/keyboard", () => {
@@ -21,7 +21,7 @@ jest.mock("../../src/platform/composerKeys", () => ({ enterSends: jest.fn(() => 
 
 const ref = { daemon: daemonId("d1"), project: projectId("p1"), session: sessionId("s9") };
 
-async function show(effort?: string, reveal = true) {
+async function show(effort?: string) {
   const mock = createMockApi();
   const efforts: (string | null)[] = [];
   let emit: (e: TranscriptEvent) => void = () => undefined;
@@ -31,7 +31,6 @@ async function show(effort?: string, reveal = true) {
   await view;
   await act(async () => {});
   await act(async () => emit({ type: "opened", entries: [{ seq: 1, role: "assistant", kind: "text", text: "hello" }] }));
-  if (reveal) await revealChips();
   await focusPrompt();
   return { efforts };
 }
@@ -68,14 +67,23 @@ describe("composer layout", () => {
     expect(pillStyle.minHeight).toBeGreaterThanOrEqual(48);
   });
 
-  it("shows the model chip first under the bar with no menu opened (#2344 US1-1, FR-001)", async () => {
-    await show(undefined, false);
+  it("shows the model, effort and mode chips in that order under the bar with no menu opened (#2344 US2-1, FR-002)", async () => {
+    await show();
     const row = screen.getByTestId("composer-actions");
-    const first = row.children[0];
-    expect(typeof first === "string" ? null : within(first!).queryByTestId("model-chip")).toBe(within(row).getByTestId("model-chip"));
+    const ids = ["model-chip", "effort-chip", "mode-chip"];
+    const slots = row.children.slice(0, 3).map((c) => (typeof c === "string" ? null : ids.find((id) => within(c).queryByTestId(id)) ?? null));
+    expect(slots).toEqual(ids);
   });
 
-  it("opens the effort chip from the + menu, naming the current level", async () => {
+  it("lists only attach, slash commands and expand in the + menu (#2344 US2-3, FR-008)", async () => {
+    await show();
+    await act(async () => fireEvent.press(screen.getByTestId("composer-menu")));
+    for (const id of ["composer-menu-attach", "composer-menu-commands", "composer-menu-expand"]) expect(screen.getByTestId(id)).toBeTruthy();
+    expect(screen.queryByTestId("composer-menu-mode")).toBeNull();
+    expect(screen.queryByTestId("composer-menu-effort")).toBeNull();
+  });
+
+  it("shows the effort chip, naming the current level", async () => {
     await show("high");
     expect(within(screen.getByTestId("composer-actions")).getByTestId("effort-chip")).toBeTruthy();
     expect(within(screen.getByTestId("composer-bar")).getByTestId("composer-send")).toBeTruthy();

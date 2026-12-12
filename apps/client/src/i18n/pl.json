@@ -917,8 +917,6 @@
   "composer.menu": "Więcej działań",
   "composer.sendOptions": "Opcje wysyłania",
   "composer.commands": "Polecenia ukośnikowe",
-  "composer.menuMode": "Tryb uprawnień",
-  "composer.menuEffort": "Wysiłek",
   "confirmation.title": "Agent prosi o potwierdzenie",
   "confirmation.tool": "Narzędzie: {tool}",
   "confirmation.deleteWorktree": "{requester} chce usunąć worktree „{target}”.",
