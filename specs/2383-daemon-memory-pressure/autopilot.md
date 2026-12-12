@@ -82,6 +82,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review B M5a | 2 | 2408 | 660b24d35f8b5f885b369b12a291f70de2bb677f | 8ce07a1b7b19fdd2c702d38e0b72927044ea588c:660b24d35f8b5f885b369b12a291f70de2bb677f | CLEAN (carried; round 1 findings were records only) |
 | Review A M5a | 4 | 2408 | 660b24d35f8b5f885b369b12a291f70de2bb677f | 8ce07a1b7b19fdd2c702d38e0b72927044ea588c:660b24d35f8b5f885b369b12a291f70de2bb677f | CLEAN (carried; 891df923a adds tests only, red-CI coverage fix) |
 | Review B M5a | 3 | 2408 | 660b24d35f8b5f885b369b12a291f70de2bb677f | 8ce07a1b7b19fdd2c702d38e0b72927044ea588c:660b24d35f8b5f885b369b12a291f70de2bb677f | CLEAN (carried; 891df923a adds tests only, red-CI coverage fix) |
+| Review A M5a | 3 | M5a | 541ee39d3c5c1576ec19ae2d547fdb1b6ee8e152 | 02f9aa3833fee57d8f21113607e6f1c5aed8c833:541ee39d3c5c1576ec19ae2d547fdb1b6ee8e152 | MINOR-ONLY (sonnet review of 660b24d35..541ee39d3, tests only; 3 MINOR test-assert gaps, declined) |
+| Review B M5a | 2 | M5a | 541ee39d3c5c1576ec19ae2d547fdb1b6ee8e152 | 02f9aa3833fee57d8f21113607e6f1c5aed8c833:541ee39d3c5c1576ec19ae2d547fdb1b6ee8e152 | MINOR-ONLY (sonnet review of 660b24d35..541ee39d3, tests only; 3 MINOR test-assert gaps, declined) |
+| Review A M5a | 5 | 2408 | 541ee39d3c5c1576ec19ae2d547fdb1b6ee8e152 | 02f9aa3833fee57d8f21113607e6f1c5aed8c833:541ee39d3c5c1576ec19ae2d547fdb1b6ee8e152 | MINOR-ONLY (sonnet review of 660b24d35..541ee39d3, tests only; 3 MINOR test-assert gaps, declined) |
+| Review B M5a | 4 | 2408 | 541ee39d3c5c1576ec19ae2d547fdb1b6ee8e152 | 02f9aa3833fee57d8f21113607e6f1c5aed8c833:541ee39d3c5c1576ec19ae2d547fdb1b6ee8e152 | MINOR-ONLY (sonnet review of 660b24d35..541ee39d3, tests only; 3 MINOR test-assert gaps, declined) |
 
 ## Declined review findings
 
