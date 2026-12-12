@@ -193,9 +193,9 @@ test("#2354: an agent's stop_session is confirmed in the web client and the sess
   // Working and Stopped states before the stop: this session's row moves from the one to the other.
   const titled = page.getByTestId("session-row").filter({ hasText: name });
   const inState = (state: string) => titled.filter({ has: page.getByTestId("state-text").filter({ hasText: new RegExp(`^${state}$`) }) });
+  await expect.poll(() => inState("Working").count(), { timeout: 30_000 }).toBeGreaterThan(0);
   const workingBefore = await inState("Working").count();
   const stoppedBefore = await inState("Stopped").count();
-  expect(workingBefore).toBeGreaterThan(0);
   await dialog.getByRole("button", { name: "Confirm" }).click();
   await expect(dialog).toHaveCount(0);
   // The daemon replies "scheduled" and ends the session: its row leaves the working state, which the
