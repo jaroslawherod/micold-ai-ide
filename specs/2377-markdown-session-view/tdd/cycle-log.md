@@ -79,3 +79,11 @@ lost to a daemon restart (OOM); targeted runs only, the full suite runs in `mise
 (25.3 KB)** for M2. Feature total with M1's +20,121 B: **46,028 B (44.9 KB)**, within the 75 KB budget.
 First try was +327 KB: `lowlight`'s only export re-exports all of highlight.js's grammars and Metro does
 not drop unused exports; `apps/client/metro.config.js` resolves `lowlight` to `lowlight/lib/index.js` (D12).
+
+## Review A fixes (M2)
+
+- Highlighter errors: `CodeBlock` catches a `highlight` throw and shows plain text (test: `highlight` mocked to throw).
+- Copy outcome shared with `CopyField` as `useCopyOutcome` (`apps/client/src/components/useCopyOutcome.ts`); it clears
+  when the text changes and on each press (test: feedback gone after the block's text grows).
+- `isFenceClosed` reads closers as marked does (`[~`]*` after the fence, a trailing tab is not a closer; two cases added).
+- `tests/markdown tests/components tests/settings tests/i18n`: 595 passed; `tsc --noEmit`, eslint clean.

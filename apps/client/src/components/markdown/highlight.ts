@@ -24,7 +24,8 @@ import type { AppTheme } from "../../theme/buildTheme";
 export const HIGHLIGHT_MAX_CHARS = 20_000;
 
 const lowlight = createLowlight({ bash, css, diff, go, ini, javascript, json, markdown, python, rust, sql, typescript, xml, yaml });
-// The aliases of research R2, registered by name so none depends on a grammar's own alias list.
+// The aliases of research R2, registered by name so none depends on a grammar's own alias list. The
+// grammars' own aliases (`golang`, `jsonc`, `mjs`, `xhtml`, ...) stay registered too.
 lowlight.registerAlias({
   bash: ["sh", "shell", "zsh"],
   typescript: ["ts", "tsx"],

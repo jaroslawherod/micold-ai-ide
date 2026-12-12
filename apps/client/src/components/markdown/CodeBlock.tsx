@@ -2,12 +2,12 @@
 // surface, colored when `highlightable`, and a copy action that says whether the browser let it copy.
 // The highlight runs once per (lang, text, closed): a finished fence is not re-highlighted while later
 // chunks of its message stream in.
-import React, { useMemo, useState } from "react";
+import React, { useMemo } from "react";
 import { ScrollView, Text as Span, View } from "react-native";
 import { Text, useTheme, type MD3Theme } from "react-native-paper";
 import { IconAction } from "../IconAction";
+import { useCopyOutcome } from "../useCopyOutcome";
 import { useT } from "../../i18n/IntlProvider";
-import { copyText } from "../../platform/clipboard";
 import { monoFamily } from "../../platform/fonts";
 import { shape, spacing } from "../../theme/tokens.generated";
 import { classStyle, highlight, highlightable, type HastRoot } from "./highlight";
@@ -40,16 +40,22 @@ function spans(children: readonly HastChild[], theme: MD3Theme, prefix: string):
   });
 }
 
-type Outcome = "idle" | "copied" | "failed";
+/** The block's spans, or its plain text when it is not highlightable or the highlighter fails. */
+function highlighted(lang: string | undefined, text: string, closed: boolean, theme: MD3Theme): React.ReactNode {
+  if (!highlightable(lang, text, closed)) return text;
+  try {
+    return spans(highlight(lang, text).children, theme, "");
+  } catch {
+    // lowlight rethrows a grammar's internal error (e.g. highlight.js's loop guard): never fail the message.
+    return text;
+  }
+}
 
 export const CodeBlock = React.memo(function CodeBlock({ text, lang, closed }: CodeBlockProps) {
   const theme = useTheme();
   const t = useT();
-  const [outcome, setOutcome] = useState<Outcome>("idle");
-  const body = useMemo(() => (highlightable(lang, text, closed) ? spans(highlight(lang, text).children, theme, "") : text), [lang, text, closed, theme]);
-  const copy = () => {
-    copyText(text).then((ok) => setOutcome(ok ? "copied" : "failed"));
-  };
+  const { outcome, copy } = useCopyOutcome(text);
+  const body = useMemo(() => highlighted(lang, text, closed, theme), [lang, text, closed, theme]);
   return (
     <View testID="md-code" accessibilityLabel={lang ? t("markdown.codeLanguage", { lang }) : undefined} style={{ gap: spacing.xs }}>
       <View style={{ flexDirection: "row", alignItems: "flex-start", gap: spacing.xs }}>

@@ -63,8 +63,11 @@ M1 holds US1 and US2 (25 tasks, over the split size): the renderer swap cannot r
 | Review A M1 | 1 | origin/main...e9029b6cd (code-review high) | - | - | 3 important 4 nit, all fixed |
 | Review B M1 | 1 | conformance (sonnet) | 4d61dfb86a988beb56b3e53226ac9af8aa433d9e | ad9796e437fa21fa6fdf0a09a3804295b4ce6b48:f4b4c5cd4fd45087132d74ea9c6827abb1748a17 | CLEAN (1 MINOR fixed, prose only) |
 | Review B M1 | 2 | 2389 | 32c8a6820e27a939d926ae39c43bc1cf4274a2c0 | 9a955c631710232a3bc6b89e4c6c5726a0d5ac8f:32c8a6820e27a939d926ae39c43bc1cf4274a2c0 | CLEAN (1 MINOR: large-message timing unchecked, follow-up) |
+| Review A M2 | 1 | origin/main...859eef536 (code-review high) | - | - | 1 important 6 nit: 6 fixed, 1 declined |
 
 ## Declined review findings
+
+- Review A M2 nit 3 (copy button labelled bare `copy.action`, identical for several blocks): the contract (CodeBlock) and T032 fix the label at `copy.action`, and the button sits inside the block's group labelled `markdown.codeLanguage` ("Code block, {lang}"), which names it for a screen reader.
 
 | Milestone | Review | Finding | Why declined |
 |---|---|---|---|
