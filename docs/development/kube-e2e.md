@@ -2,7 +2,7 @@
 
 The orchestrator's end-to-end suites run against the real image and the real Helm chart on a
 throwaway [kind](https://kind.sigs.k8s.io/) cluster. `scripts/e2e-kind.sh` does the whole run, and
-CI's `kube-e2e` job runs the same script on every change to a `micold-kube` path
+CI's `kube-e2e` job (three shards: `base`, `auth`, `tokens`, #2427) runs the same script on every change to a `micold-kube` path
 (`.gitattributes`).
 
 ## Run it locally
@@ -48,7 +48,7 @@ The script:
    cannot leak), installs it with `--set testing.breakage=<v>` and runs `ops`, `restart` and
    `link` until one fails. A breakage no suite catches fails the run;
 8. on failure, writes pods, `describe`, events and container logs to
-   `target/e2e-logs/<cluster>/` (CI uploads that directory as the `kube-e2e-logs` artifact);
+   `target/e2e-logs/<cluster>/` (CI uploads that directory as the `kube-e2e-logs-<shard>` artifact);
 9. deletes the cluster.
 
 The `link` and `restart` suites reach the orchestrator's link socket through the chart's test
