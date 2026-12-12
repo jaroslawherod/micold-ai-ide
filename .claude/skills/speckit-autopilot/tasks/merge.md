@@ -1,12 +1,11 @@
 # Task: wait for CI and merge (orchestrator)
 
-When: a unit returned `DONE` with a PR. Every PR merges on green before the next unit starts.
-The orchestrator merges on green itself and never asks the user whether to merge; a supervising bot
-holds the same standing permission (orchestrator-bot, "Merging green PRs"), unconditional on green. Only
-red, pending, conflicting or draft PRs and the checks in `wait-merge.sh` stop a merge; never bypass or force.
-
-Run `scripts/autopilot/wait-merge.sh <n>` detached, and wait on its last line (it runs as long as
-CI does):
+When: a unit returned `DONE` with a PR. Every PR merges on green before the next unit starts. The
+orchestrator merges on green itself, never asking the user; a supervising bot holds the same standing
+permission (orchestrator-bot, "Merging green PRs"). Only red, pending, conflicting or draft PRs and
+the checks in `wait-merge.sh` stop a merge; never bypass or force. **CI is the gate**: a push needs
+no local gate record. Branches take `main` by `git merge origin/main` and fast-forward pushes, never
+a rebase or force push. Run `scripts/autopilot/wait-merge.sh <n>` detached; wait on its last line:
 
 ```bash
 log="$SCRATCHPAD/pr-<n>.log"
@@ -19,10 +18,8 @@ until grep -q '^WAIT_EXIT=' "$log" || ! kill -0 "$(cat "$log.pid")" 2>/dev/null;
 tail -6 "$log"
 ```
 
-The script waits for the `ci complete` check, the only required one, runs the verdict guard, and
-merges with `gh pr merge <n> --rebase --match-head-commit <head>` (`wait-merge.sh <n> --squash`
-squash-merges instead): never `--delete-branch`, never `--admin` by hand. A direct `gh pr merge` is
-denied by `gate-hook.sh`; `wait-merge.sh` is the only merge path. Tooling-only diffs: [ci.md](ci.md).
+It waits for `ci complete`, runs the verdict guard and squash-merges pinned to the head; never merge
+by hand (`gate-hook.sh` denies it), `--delete-branch` or `--admin`. Tooling-only diffs: [ci.md](ci.md).
 
 ## A verdict belongs to one head
 
@@ -42,13 +39,13 @@ the review, no row, `CHANGES` or `pending`, an unreadable PR head or ledger, or 
 
 ### Carrying a verdict over a clean replay
 
-A rebase or an amended message leaves the code unchanged, so an **approved** verdict carries from
-`H` to the new head `P` when, ledger files excluded, neither `merge-base(X,base)..X` range has a
-merge commit or is empty, the ordered `git patch-id --stable` lists are equal and the
-`git diff --name-status -M` path sets are equal. Anything else, a conflict resolution included,
-does not carry; `CHANGES` and `pending` never do. The guard posts the PR comment
-`verdict carried <H> -> <P>` once per pair and prints `CARRIED <n> <H> <P>` (the last carried `H`);
-the branch is untouched. `H` is the original SHA in the ledger, so chains do not drift.
+A replay (rebase, amended message; units no longer make them) leaves the code unchanged, so an
+**approved** verdict carries from `H` to the new head `P` when, ledger files excluded, neither
+`merge-base(X,base)..X` range has a merge commit or is empty, the ordered `git patch-id --stable`
+lists and the `git diff --name-status -M` path sets are equal. Anything else (a conflict resolution,
+a merge of `main` after the review: re-review its fix diff) does not carry; `CHANGES` and `pending`
+never do. The guard comments `verdict carried <H> -> <P>` once per pair and prints `CARRIED <n> <H>
+<P>`; `H` stays the ledger's original SHA, so chains do not drift.
 
 | Last line | Do |
 |---|---|

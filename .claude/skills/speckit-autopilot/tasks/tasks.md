@@ -14,7 +14,7 @@ When: the plan unit committed the plan and it passed its review. Read the plan w
    - a reviewer subagent confirms the artifacts satisfy it, and you tick it; or
    - you fix the spec or plan until they do; or
    - it needs a decision, and you escalate.
-4. Local gate: [gate.md](gate.md), *Specs-only*.
+4. Local check: [gate.md](gate.md), only `specs/`.
 5. Open the **design PR** per [pr.md](pr.md), with the spec, its clarifications, plan, research,
    contracts and tasks.
 

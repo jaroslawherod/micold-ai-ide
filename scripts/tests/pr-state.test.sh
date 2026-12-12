@@ -59,7 +59,7 @@ AUTOPILOT_LIMIT_CI_RED=1000 expect "ci red past limit" 1 "PR 7 STATE CI-RED DWEL
 fixture OPEN false CONFLICTING null "$LATE" "$OK_CHECK"
 expect "conflicting beats green checks; dwell from the later of push and check" 0 "PR 7 STATE CONFLICTING DWELL 600 LIMIT 900 OK"
 fixture OPEN false CONFLICTING null "$LATE" '[]'
-expect "conflicting past 15 min" 1 "PR 7 STATE CONFLICTING DWELL 1200 LIMIT 900 STUCK ACTION rebase"
+expect "conflicting past 15 min" 1 "PR 7 STATE CONFLICTING DWELL 1200 LIMIT 900 STUCK ACTION update: git merge origin/main"
 fixture OPEN false MERGEABLE '{"mergeMethod":"REBASE"}' "$PUSH" "$OK_CHECK"
 expect "armed" 0 "PR 7 STATE ARMED DWELL 600 LIMIT 1800 OK"
 fixture OPEN false MERGEABLE null "$LATE" '[{"name":"ci complete","status":"COMPLETED","conclusion":"SUCCESS","completedAt":"'$LATE'"}]'

@@ -1,4 +1,4 @@
-# Task: gate and review a milestone's diff (milestone unit)
+# Task: check and review a milestone's diff (milestone unit)
 
 When: [implement.md](implement.md) is done and every task in the range is ticked.
 
@@ -18,11 +18,11 @@ When: [implement.md](implement.md) is done and every task in the range is ticked
    visual pass do not re-run it. Visual pass: the web client's Playwright
    screenshots (`mise run client-e2e`); there is no `visual-pass` skill any more.
    - **B or the visual pass found something real:** fix, run the scoped gate, and go on.
-3. **Full gate, once**, on the final tree ([gate.md](gate.md)). Red: fix, and run it again.
+3. **No full gate locally.** CI on the PR runs it; a red CI comes back as [red-ci.md](red-ci.md).
 4. Update the ledger, commit, push and open the PR: [pr.md](pr.md). When this PR is the run's last
    (a bugfix), finish the ledger in it: **Phase** `done`, **Next step** `handoff`.
 
-Findings and rounds: [review-rounds.md](review-rounds.md). Red gates for one cause: after the third
+Findings and rounds: [review-rounds.md](review-rounds.md). Red checks for one cause: after the third
 failed fix, escalate (category 5). A unit on a cheaper model (**Tier** `light` or `docs`) instead
 writes *Handover* after the second failed fix and returns `FAILED`, so the orchestrator retries it
 with `model: "opus"`.

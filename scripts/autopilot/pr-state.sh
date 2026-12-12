@@ -41,7 +41,7 @@ case "$state" in
   CHECKLESS)   limit=300;  action="unblock: tasks/ci.md, no-checks section" ;;
   CI-RUNNING)  limit=3600; action="cancel and rerun: gh run cancel <run>, gh run rerun <run>, else escalate blocked" ;;
   CI-RED)      limit=1800; action="fix: tasks/red-ci.md, else escalate blocked" ;;
-  CONFLICTING) limit=900;  action="rebase: git rebase origin/main, gate, push --force-with-lease" ;;
+  CONFLICTING) limit=900;  action="update: git merge origin/main, resolve, cheap checks, fast-forward push" ;;
   ARMED)       limit=1800; action="merge: wait-merge.sh, else disarm and escalate blocked" ;;
   GREEN)       limit=600;  action="merge: wait-merge.sh" ;;
   *)           echo "PR $pr STATE $state DWELL 0 LIMIT 0 OK ACTION none"; exit 0 ;;

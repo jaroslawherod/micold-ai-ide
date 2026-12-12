@@ -8,7 +8,7 @@
 # what the change can break, in CI's order: fmt over the whole workspace, then clippy and tests of
 # the changed crates (all of them when micold-core or the workspace's own files changed, since
 # every crate builds on those), then the shell suites when scripts/ or mise.toml changed. It does
-# not record a green gate: `git push` still needs a green `mise run gate` on the final tree.
+# not record a green gate, and a push needs none: CI on the PR is the full gate (tasks/gate.md).
 #
 # Changed = differs from the merge base with origin/main: commits, staged, unstaged and untracked.
 # Prints `SCOPE <crate>...`, `SCOPE workspace` or `SCOPE none`, then runs. --dry-run prints the

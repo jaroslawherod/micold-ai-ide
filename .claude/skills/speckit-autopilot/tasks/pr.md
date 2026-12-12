@@ -1,13 +1,15 @@
 # Task: commit, push and open the PR
 
-When: the gate for this diff is green ([gate.md](gate.md)) and its reviews are done. Use **this
+When: the local checks for this diff are green ([gate.md](gate.md)) and its reviews are done. Use **this
 worktree's own branch** for every PR. Never create other branches.
 
 1. **Commit.** Conventional commits: `feat(NNN): …` (behaviour), `fix(NNN): … (BUG-<issue>)`,
    `test(NNN): …`, `docs(NNN): …` (spec artifacts); a bug or chore flow scopes by area
    (`fix(terminal): …`). End each message with the session attribution line from the system
    reminder. Update the ledger in the same commit that finishes the step.
-2. **Push:** `git push --force-with-lease -u origin HEAD`.
+2. **Push:** `git push -u origin HEAD`, a fast-forward. Never force-push (the hook refuses it): a
+   branch behind `main` takes it with `git merge origin/main`. No local gate record is needed: CI
+   on the PR is the gate.
 3. **Open it:** `gh pr create --base main --title "<title>" --body-file "$SCRATCHPAD/pr-body.md"`.
    The body ends with `Refs #<issue>`, never `Closes`: the first merge would close the issue.
 4. Record the PR number in the ledger at once.
@@ -42,8 +44,8 @@ Milestone and bugfix body (bug and chore: *Why* and how it was proven, then the 
 - Review A (code-review, <level>): <n findings, n fixed, n declined — one line each>
 - Review B (conformance, sonnet): <verdict; Verify output excerpt, or "not run in this flow">
 
-## Local gate
-`mise run gate` passed at <sha>. <macOS cross-check / sandbox lines, if run> Or, when CI validates instead: `Local gate: scoped only, full gate left to CI`.
+## Local checks
+<the cheap checks run, e.g. `scoped-gate.sh` green at <sha>; macOS cross-check if run>. Full gate: CI.
 
 Refs #<issue>
 <session attribution URL>
