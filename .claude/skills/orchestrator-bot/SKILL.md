@@ -35,7 +35,7 @@ Keep your context small: never read a child's transcript; learn its state from `
 | Unit | Project | Goal | Depth | Worktree | Session | State | Question |
 |---|---|---|---|---|---|---|---|
 
-State: `queued`, `starting`, `running`, `asking`, `done`, `failed`, `unreachable`. A unit whose child sent
+State: `queued N` (N is the start order, see "Queue"), `starting`, `running`, `asking`, `done`, `failed`, `unreachable`. A unit whose child sent
 `DONE <unit>: ...` gets `DONE received` in its row (write the message there); a cleaned unit also
 gets `worktree deleted` (see "Cleanup of done units"). A context reset gets `reset requested`, then
 `reset done <date>` (see "Context reset on request"). On a restart read
@@ -73,6 +73,25 @@ else goes through you.
    your ledger; the parent sends /clear and then resumes you.
    ```
 4. Record `Worktree`, `Session`, `State running`.
+
+## Queue
+
+Decided by the user on 2026-12-12.
+
+1. Waiting units are ledger rows in state `queued N` (N is the order). A parked unit that is queued
+   again keeps its worktree and session id: resume it with `start_session`, then
+   `/speckit-autopilot resume` plus the orchestrator block (a restart keeps the context only if the
+   session resumes). A new unit is started as in "Delegate" (`create_worktree`, child prompt).
+2. On every wake, every heartbeat tick and as soon as a child sends `DONE`, if a slot is free start
+   the lowest `queued N` row. Do it on your own, without asking the user.
+3. Slots: the cap from "Delegate" (`supervisor.sh cap`/`gate`). Default 2 live units; 3 only while the
+   cgroup's anonymous memory (`/sys/fs/cgroup/memory.stat`) is under 3 GiB and no `rustc` (`ps`) is
+   above 1.5 GiB. Run the gate before every start; on `FAIL` leave the row `queued` and say why in
+   the heartbeat report.
+4. A unit is live while its session runs and it is not `done`, `asking`-parked or paused. A unit
+   waiting on the user (`asking`) keeps its slot unless the user says otherwise.
+5. Only the user reorders, adds or removes rows ("queue #N", "drop #N", "move #N first"); on "queue
+   #N" append the issue at the end. Never start anything that is not in the queue.
 
 ## Questions up, answers down
 
@@ -164,14 +183,15 @@ at least 20, since each wake re-reads the context). Never poll faster. Each tick
 3. For `done` rows with a PR, check it once with `gh pr view <n> --json state,mergeable` (no CI
    polling) and note merged, open or conflicting in the ledger.
 4. Run "Cleanup of done units" for every `done` row that is merged and not yet cleaned.
-5. Report back in one short block: a table of unit, state, and one line of news (PR, blocker,
-   restarted, cleaned). Show `DONE received` per unit, list the worktrees you deleted this tick, and
+5. Run "Queue": start the lowest `queued N` row if a slot is free and the gate passes.
+6. Report back in one short block: a table of unit, state, and one line of news (PR, blocker,
+   restarted, cleaned), the queue (next 3) and the units started this tick. Show `DONE received` per unit, list the worktrees you deleted this tick, and
    the ones you left and why (including merged units still waiting for `DONE`). Show resets done or
    refused this tick, and any unit with more than 3 resets in 24 hours. Say "no change" in one line when nothing moved; send a `PushNotification` only for a
    dead child, a question waiting for the user, or a finished unit.
-6. When every row is `failed`, `unreachable`, or `done` and either `worktree deleted` or reported to
+7. When every row is `failed`, `unreachable`, or `done` and either `worktree deleted` or reported to
    the user as not deletable, stop the heartbeat (`ScheduleWakeup` with `stop: true`, or end the
-   loop) and run Finish. A `done` row whose PR is still open keeps the heartbeat running.
+   loop) and run Finish. A `done` row whose PR is still open, or any `queued` row, keeps the heartbeat running.
 
 ## Finish
 
