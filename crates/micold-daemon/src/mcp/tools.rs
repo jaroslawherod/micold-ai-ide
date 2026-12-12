@@ -1631,7 +1631,19 @@ async fn create_with_optional_session(
         let setup = ops::create_worktree(state, project.to_path_buf(), names, mode, None)
             .await
             .map_err(|failure| create_failure(scope, failure))?;
-        state.record_worktree_parent(project, &dir_name, parent);
+        // The depth limit counts from the link (spec 2286): a link asked for must be recorded,
+        // as in the path that starts a session.
+        match parent {
+            Some(_) => state
+                .try_record_worktree_parent(project, &dir_name, parent)
+                .map_err(|e| {
+                    OpError::service_error(format!(
+                        "worktree \"{dir_name}\" was created, but its parent link could not be \
+                         recorded: {e}"
+                    ))
+                })?,
+            None => state.record_worktree_parent(project, &dir_name, None),
+        }
         return Ok(Some(serde_json::json!({ "setup": setup_word(setup) })));
     };
     let cli = start.ai_cli.unwrap_or_else(|| state.default_ai_cli());

@@ -15,7 +15,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/2413_depth-limit-for-orchestrator-roles
 - **Started**: 2026-12-09
 - **Phase**: design PR #2328 merged; milestones M1-M3 then close (run under #2413 by bot-2341)
-- **Next step**: milestone M1 verify: scoped gate, review A, review B, then PR.
+- **Next step**: milestone M1 verify continues: review A round 2, review B, PR (see *Handover*).
 
 Note: PR #2287 (M0 skill, not this run's) squash-merged as 6e84226ec. The branch was recut on
 2026-12-09 as feat/2286_m1-depth-limit from origin/main with this run's spec, clarify and plan
@@ -62,14 +62,22 @@ of `tdd/test-list.md` mark the tasks (speckit-tdd-plan); the suite baseline is l
 | Plan | 1 | design | e619a047c973383957bd4736157bbefc7f027f89 | 65663575de8eb6277145f84db5f4c3d71d723636:c4a1274f5e6e1b82baf8ee590fb55e5fc2050c52 | MINOR-ONLY (re-recorded after cherry-pick, content identical) |
 | PR review | 1 | 2328 | a195b01b62c7ba9b3b5a251ce7bca4f6427b8ef4 | ac21b1f11a9878b6dc5f9362a3437152b974588e:a195b01b62c7ba9b3b5a251ce7bca4f6427b8ef4 | CLEAN (tasks rubric, PR head check) |
 
+- M1 review A (code-review high, opus) round 1, snapshot `c15577a9756443661fee66b39ef6c7b68a6110d2:9d57a2e5450ed5a1909c93c2e64b8d9318140faa`: CHANGES. F1 MAJOR fixed (no-session create_worktree now fails when a requested parent link cannot be written, `try_record_worktree_parent` -> service_error); F3 MINOR fixed (e2e test renamed); F2, F4 MINOR declined (see below). Round 2 (sonnet, scoped on the fix diff) not run yet.
+
 ## Declined review findings
+
+- M1 A1 F2 (unresolvable caller worktree placed unlinked at depth 1): matches spec FR-002 and `place` doc: an unknown caller worktree is depth 1 and never refused.
+- M1 A1 F4 (e2e leaves depth-* worktrees in the shared clone): MINOR; same as `mcp_structured.rs`, which also leaves its worktrees; stamped names never collide.
 
 | Milestone | Review | Finding | Why declined |
 |---|---|---|---|
 
 ## Handover
 
-None.
+M1 unit 2 handed over at ~150k context (2026-12-12). Not pushed, no PR yet.
+- Done: T001–T016, T028 all ticked; commits 0e8859df5 (T010–T014), 9d57a2e54 (T012, T015, T016, T028), plus the review A F1/F3 fix commit.
+- Scoped gate at 9d57a2e54: red only on `micold-core` `terminal_history_store unix::the_directory_is_0700_and_the_file_0600` (umask of this host, file untouched by the diff); also seen locally, unrelated: `git_credential::tests::get_without_a_file_prints_nothing_and_exits_zero` (session credential env) and a load flake `orchestrator restart::the_orchestrator_hosts_no_session...` (passes alone). Say so in the PR body; CI decides.
+- Next: review A round 2 (sonnet, scoped: `scripts/autopilot/review-snapshot.sh diff c15577a9756443661fee66b39ef6c7b68a6110d2:9d57a2e5450ed5a1909c93c2e64b8d9318140faa`), then review B (conformance, sonnet, runs the Verify), record verdicts, PR per pr.md (title `feat(2286): refuse worktrees and sessions deeper than session.max_depth (#2413)`, body ends `Refs #2413`). The e2e `tokens::mcp_depth` runs only on kind (CI).
 
 ## Open escalation
 

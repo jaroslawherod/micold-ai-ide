@@ -11,7 +11,7 @@ use crate::relay::in_daemon;
 use crate::support::{claude_sessions_lock, Api};
 
 #[test]
-fn a_worktree_below_the_maximum_depth_is_refused_and_not_created() {
+fn a_worktree_beyond_the_maximum_depth_is_refused_and_not_created() {
     let Some(cluster) = cluster_or_skip("tokens::mcp_depth") else {
         return;
     };
