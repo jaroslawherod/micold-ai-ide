@@ -308,6 +308,11 @@ export class RealOrchestratorApi implements OrchestratorApi {
     if (reply.type !== "ok") throw new ApiError("internal");
   }
 
+  async dismissLostToOom(ref: TerminalRef): Promise<void> {
+    const reply = await this.request({ type: "dismiss_lost_to_oom", daemon: ref.daemon, session: ref.session });
+    if (reply.type !== "ok") throw new ApiError("internal");
+  }
+
   async renameSession(ref: TerminalRef, name: string | null): Promise<void> {
     const reply = await this.request({ type: "rename_session", daemon: ref.daemon, session: ref.session, name });
     if (reply.type !== "ok") throw new ApiError("internal");

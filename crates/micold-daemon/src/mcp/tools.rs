@@ -3014,6 +3014,7 @@ fn lifecycle_name(lifecycle: &WireLifecycle) -> &'static str {
         WireLifecycle::Restarting { .. } => "restarting",
         WireLifecycle::Failed { .. } => "failed",
         WireLifecycle::InterruptedResumable => "interrupted_resumable",
+        WireLifecycle::WaitingForMemory => "waiting_for_memory",
     }
 }
 
@@ -3063,5 +3064,20 @@ mod parent_target_tests {
         let sessions = [(sid(1), Some("P"), &IDLE), (sid(2), Some("P"), &failed)];
         assert_eq!(parent_target(sessions, Some("P")), None);
         assert_eq!(parent_target(sessions, None), None);
+    }
+}
+
+#[cfg(test)]
+mod lifecycle_name_tests {
+    use super::*;
+
+    /// #2383: the waiting lifecycle has its own name in the MCP session rows.
+    #[test]
+    fn a_session_waiting_for_memory_is_named_so() {
+        assert_eq!(
+            lifecycle_name(&WireLifecycle::WaitingForMemory),
+            "waiting_for_memory"
+        );
+        assert_eq!(lifecycle_name(&WireLifecycle::Running), "running");
     }
 }

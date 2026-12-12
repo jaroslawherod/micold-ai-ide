@@ -1654,6 +1654,10 @@ where
                 // unknown, archived or already-main id.
                 state.set_main(id);
             }
+            ClientMsg::SessionDismissLostToOom { session } => {
+                // Fire-and-forget: the catalog update is the answer (#2383, FR-011).
+                state.dismiss_lost_to_oom(session);
+            }
             ClientMsg::SessionRestart {
                 session,
                 allow_additional_session,

@@ -2353,6 +2353,19 @@ impl Catalog {
         changed
     }
 
+    /// Clear the lost-to-OOM marker of `id` because the user dismissed it (#2383, FR-011) and
+    /// persist; whether it was set. An unknown or unflagged session changes nothing.
+    pub fn dismiss_lost_to_oom(&mut self, id: SessionId) -> bool {
+        match self.workspace.find_session_mut(id) {
+            Some((_, session)) if session.lost_to_oom => session.lost_to_oom = false,
+            _ => return false,
+        }
+        if let Err(err) = self.persist() {
+            tracing::warn!(%err, "could not persist the dismissed lost-to-OOM marker");
+        }
+        true
+    }
+
     /// Spend one resume launch of `id` (#2383, FR-010): `resume_attempts + 1` in memory, and the
     /// snapshot to write once the caller has released the lock. `None` for an unknown session or an
     /// ephemeral catalog (nothing to write).
@@ -2749,6 +2762,7 @@ fn session_summary(
         effort: session.effort.clone(),
         // Only a structured session has a mode to fall back from (SessionSummary.auto_unavailable).
         auto_unavailable: session.auto_unavailable && !session.kind.is_terminal(),
+        lost_to_oom: session.lost_to_oom,
         env_received: Vec::new(),
         lifecycle: wire_lifecycle(session.lifecycle.clone()),
         activity: ActivitySignal::Unknown,
@@ -2803,10 +2817,8 @@ fn wire_lifecycle(lifecycle: SessionLifecycle) -> WireLifecycle {
         SessionLifecycle::Running => WireLifecycle::Running,
         SessionLifecycle::Restarting { attempts } => WireLifecycle::Restarting { attempts },
         SessionLifecycle::Failed { reason, attempts } => WireLifecycle::Failed { reason, attempts },
-        // The waiting badge is M5b's wire change; until then it reads as resumable.
-        SessionLifecycle::InterruptedResumable | SessionLifecycle::WaitingForMemory => {
-            WireLifecycle::InterruptedResumable
-        }
+        SessionLifecycle::InterruptedResumable => WireLifecycle::InterruptedResumable,
+        SessionLifecycle::WaitingForMemory => WireLifecycle::WaitingForMemory,
     }
 }
 

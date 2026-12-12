@@ -146,10 +146,10 @@ description: "Task list for #2383 daemon survives memory pressure"
 **Goal**: the sidebar shows "lost to OOM" (with dismiss) and "waiting for memory".
 **Independent test**: client Jest; daemon dismiss test in `auto_resume.rs`.
 
-- [ ] T035 [US4] Jest tests first in `apps/client/src/features/sidebar/`: the marker shows when `lost_to_oom` is set and disappears after dismiss, the badge shows for `WaitingForMemory`, neither when unset
-- [ ] T036 [US4] Daemon test in `crates/micold-daemon/tests/auto_resume.rs` first, then add a client-to-daemon dismiss message that clears `lost_to_oom`; relay `lost_to_oom` and `WaitingForMemory` in `crates/micold-core/src/client_api/messages.rs`; regenerate `packages/protocol/**` with `scripts/api-types.sh`
-- [ ] T036a [US4] Render the "lost to OOM" marker with a dismiss action and the "waiting for memory" badge on the session row in `apps/client/src/features/sidebar/` (reuse shared primitives)
-- [ ] T036b [P] [US4] User-guide text for the marker and badge in `docs/user-guide/`
+- [x] T035 [US4] Jest tests first in `apps/client/src/features/sidebar/`: the marker shows when `lost_to_oom` is set and disappears after dismiss, the badge shows for `WaitingForMemory`, neither when unset
+- [x] T036 [US4] Daemon test in `crates/micold-daemon/tests/auto_resume.rs` first, then add a client-to-daemon dismiss message that clears `lost_to_oom`; relay `lost_to_oom` and `WaitingForMemory` in `crates/micold-core/src/client_api/messages.rs`; regenerate `packages/protocol/**` with `scripts/api-types.sh`
+- [x] T036a [US4] Render the "lost to OOM" marker with a dismiss action and the "waiting for memory" badge on the session row in `apps/client/src/features/sidebar/` (reuse shared primitives)
+- [x] T036b [P] [US4] User-guide text for the marker and badge in `docs/user-guide/`
 
 **Checkpoint M5b**: client Jest green, `scripts/check-user-guide-updated.sh` satisfied.
 

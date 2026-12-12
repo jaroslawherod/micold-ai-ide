@@ -62,15 +62,28 @@ export function sessionRowLabel(
     name: sessionLabel(session, t),
     state: t(`state.${session.state}`),
   };
-  return t(
+  const label = t(
     session.reachable === false
       ? "sidebar.sessionUnreachable"
       : "sidebar.session",
     values,
   );
+  // What the row shows as text besides its name, so a screen reader hears it too (#2383).
+  const extra = [
+    ...(session.waitingForMemory ? [t("session.waitingForMemory")] : []),
+    ...(session.lostToOom ? [t("session.lostToOom")] : []),
+  ];
+  return [label, ...extra].join(", ");
 }
 
-export function SessionRowContent({ row }: { row: SessionRowModel }) {
+export function SessionRowContent({
+  row,
+  onDismissLostToOom,
+}: {
+  row: SessionRowModel;
+  /** Clears the "lost to OOM" marker (#2383 FR-011); the dismiss action is absent without it. */
+  onDismissLostToOom?: (row: SessionRowModel) => void;
+}) {
   const t = useT();
   const theme = useTheme();
   const { session } = row;
@@ -102,6 +115,36 @@ export function SessionRowContent({ row }: { row: SessionRowModel }) {
         >
           {t("attention.flag")}
         </Text>
+      ) : null}
+      {session.waitingForMemory ? (
+        <Text
+          testID="session-waiting-memory"
+          variant="labelSmall"
+          style={{ color: theme.colors.onSurfaceVariant, flexShrink: 0 }}
+        >
+          {t("session.waitingForMemory")}
+        </Text>
+      ) : null}
+      {session.lostToOom ? (
+        <>
+          <Text
+            testID="session-lost-to-oom"
+            variant="labelSmall"
+            style={{ color: theme.colors.error, flexShrink: 0 }}
+          >
+            {t("session.lostToOom")}
+          </Text>
+          {onDismissLostToOom ? (
+            <IconAction
+              icon="close"
+              label={t("session.lostToOom.dismiss", { name: sessionLabel(session, t) })}
+              onPress={() => onDismissLostToOom(row)}
+              tabbable={false}
+              compact
+              testID="session-lost-to-oom-dismiss"
+            />
+          ) : null}
+        </>
       ) : null}
       {session.reachable === false ? (
         <Text

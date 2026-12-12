@@ -53,6 +53,8 @@ export interface MockControl {
   setEnvNotice(daemon: DaemonId, names: string[]): void;
   /** Sets the memory state a daemon reports (#2383, FR-013); `null` clears it. */
   setMemory(daemon: DaemonId, memory: MemorySnapshot | null): void;
+  /** Marks a session "lost to OOM" and/or "waiting for memory", as a daemon restart after an OOM kill does (#2383); the feed upserts it. */
+  setSessionMemoryState(session: SessionId, state: { lostToOom?: boolean; waitingForMemory?: boolean }): void;
   /** Gives a session a long existing history of `LONG_TRANSCRIPT_ENTRIES` entries (prompts, replies, tool calls and results) that ends with the reply "Echo: long history" and a finished turn, as a session opened long after it ran has (#2249). */
   seedLongTranscript(session: SessionId): void;
   /** Gives a session a 30-entry history of one prompt, then ten tool calls each answered by a result, with a text entry before most of them (2296 SC-001). */
@@ -390,6 +392,12 @@ export function createMockApi(): { api: Api; control: MockControl } {
         followers.delete(ref.session);
         transcripts.delete(ref.session);
         if (snap.sessions.some((s) => s.id === ref.session)) pushBatch([{ kind: "remove", entity: { type: "session", id: ref.session } }]);
+      },
+      async dismissLostToOom(ref) {
+        const found = snap.sessions.find((s) => s.id === ref.session);
+        if (!found) return;
+        const { lostToOom: _lost, ...rest } = found;
+        pushBatch([{ kind: "upsert", entity: { type: "session", value: rest } }]);
       },
       async renameSession(ref, name) {
         const found = snap.sessions.find((s) => s.id === ref.session);
@@ -1224,6 +1232,13 @@ export function createMockApi(): { api: Api; control: MockControl } {
     pushBatch,
     setEnvNotice: (daemon, names) => {
       envNotices.set(daemon, [...names]);
+    },
+    setSessionMemoryState: (session, state) => {
+      const found = snap.sessions.find((s) => s.id === session);
+      if (!found) return;
+      const { lostToOom: _lost, waitingForMemory: _wait, ...rest } = found;
+      const value = { ...rest, ...(state.lostToOom ? { lostToOom: true } : {}), ...(state.waitingForMemory ? { waitingForMemory: true } : {}) };
+      pushBatch([{ kind: "upsert", entity: { type: "session", value } }]);
     },
     setMemory: (daemon, memory) => {
       if (memory) memories.set(daemon, { ...memory });

@@ -8044,6 +8044,16 @@ impl DaemonState {
         self.lock().catalog.flag_lost_to_oom(ids)
     }
 
+    /// The user dismissed `id`'s lost-to-OOM marker (#2383, FR-011): clear it and tell the clients
+    /// when it was set. Returns whether it was.
+    pub fn dismiss_lost_to_oom(&self, id: SessionId) -> bool {
+        let changed = self.lock().catalog.dismiss_lost_to_oom(id);
+        if changed {
+            self.broadcast_catalog();
+        }
+        changed
+    }
+
     /// Settle `id` `Failed` for a spent resume budget (#2383, research D7) and tell the clients.
     pub fn give_up_resume(&self, id: SessionId, reason: String, attempts: u8) {
         if self.lock().catalog.give_up_resume(id, reason, attempts) {
