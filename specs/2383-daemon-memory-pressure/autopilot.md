@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2383
 - **Worktree branch**: fix/2383_daemon-host-6-gib-cgroup-is-oom-killed-when
 - **Started**: 2026-12-11
-- **Phase**: milestone M3
-- **Next step**: M3 PR #2396 open (scoped gate only, CI runs the full gate); orchestrator waits on CI and merges; next M4.
+- **Phase**: milestone M4
+- **Next step**: M4 T026 (Playwright visual check) needs a browser: see Open escalation; then PR.
 
 ## Pull requests
 
@@ -20,6 +20,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2384 | Design | merged | ac184affd2a3eea7c7b6f15c932a9b2697ebb0e9 |
 | #2385 | M1 | merged | c8ad76d39ba266e7292073d94c32eda0c7732350 |
 | #2386 | M2 | merged | 448706c8dea7310d7ca0d3b47353b9517849cbb3 |
+| #2396 | M3 | merged | d94242e1d2f151dc38e5e651ce6b3598c4c507e2 |
 
 ## Milestones
 
@@ -27,8 +28,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|---|---|
 | M1 | T001–T008 | full | Memory gate and unit cap (`supervisor.sh gate`, `cap`, orchestrator-bot skill) | #2385 | merged |
 | M2 | T009–T015 | full | Memory-derived `CARGO_BUILD_JOBS`, measured peaks, sizing table, ops example units | #2386 | merged |
-| M3 | T016–T021 | full | Daemon memory sampler, log deltas, memory wire message | #2396 | in review |
-| M4 | T022–T026 | full | Client memory warning banner above 85% | - | pending |
+| M3 | T016–T021 | full | Daemon memory sampler, log deltas, memory wire message | #2396 | merged |
+| M4 | T022–T026 | full | Client memory warning banner above 85% | - | T022-T025 done, T026 awaits decision |
 | M5a | T027–T034b | full | Auto-resume after daemon restart, OOM flag (daemon side) | - | pending |
 | M5b | T035–T036b | full | Sidebar "lost to OOM" marker and waiting badge | - | pending |
 | M6 | T038–T041 | full | Build sub-cgroup, per-child oom_score_adj, three-unit acceptance run | - | pending |
@@ -71,6 +72,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Declined review findings
 
+- M4 review A F1 (MINOR): compare raw `current_mib`/`limit_mib` instead of `percent_used`: declined; T024 and the contract define the rule on `percent_used`, the daemon floors it. Review A F2 / B F2 (N polls): offline skip fixed; one poll per daemon row kept (few daemons).
+
 | Milestone | Review | Finding | Why declined |
 |---|---|---|---|
 
@@ -80,7 +83,7 @@ None.
 
 ## Open escalation
 
-None. Resolved by the user: T012 and SC-005 amended (gate peak is a lower bound of at least 5200 MiB), T012a follow-up added; push with one gate-ok marker for the scoped gate on the final tree (written once, at the head after the ledger commit; no second marker); PR body says scoped gate only, CI runs the full gate.
+Category: scope/heavy tooling. M4 T026 requires the web client Playwright screenshots (`mise run client-e2e`), which needs a browser; the run forbids browsers on the 6 GiB host. T022-T025 are done, scoped gate (lint, typecheck, Jest sidebar/settings/i18n/protocol) green, reviews A (CLEAN) and B (one MAJOR, fixed: shared NoticeBanner in `components/`) done. Options: (1) (Recommended) leave T026 to CI/a later visual pass, tick it with a note, open the PR; (2) run client-e2e here with an approved browser.
 
 ## Follow-ups not done
 

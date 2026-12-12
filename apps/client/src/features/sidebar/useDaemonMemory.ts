@@ -11,10 +11,14 @@ export function useDaemonMemory(daemon: DaemonId, status: DaemonStatus): MemoryS
   const { orchestrator } = useApi();
   const [memory, setMemory] = useState<MemorySnapshot | null>(null);
   useEffect(() => {
+    if (status === "offline") {
+      setMemory(null);
+      return;
+    }
     let current = true;
     const read = () =>
       orchestrator.listDaemonDetails().then(
-        (rows) => current && setMemory(status === "offline" ? null : (rows.find((r) => r.id === daemon)?.memory ?? null)),
+        (rows) => current && setMemory(rows.find((r) => r.id === daemon)?.memory ?? null),
         () => {},
       );
     void read();
