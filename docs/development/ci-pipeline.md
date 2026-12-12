@@ -360,7 +360,8 @@ tests are built once and run in parallel legs (#2382):
   `target/llvm-cov-target` first: nextest extracts the archive there and fails when it is missing.
   The archive's files land under `target/llvm-cov-target/target`, while tests that spawn a binary
   through `env!("CARGO_BIN_EXE_<name>")` carry the build's path, `target/llvm-cov-target/debug`.
-  The leg links `target/llvm-cov-target/target` to `.` so the files land at the build's real paths.
+  The leg links `target/llvm-cov-target/target` to `.` so the files land at the build's real paths,
+  and passes `--extract-overwrite`, since nextest refuses to extract onto an existing `target`.
   Without the link those tests fail with `NotFound`; a `debug -> target/debug` link instead fails
   `spawn_fd_hygiene`, which compares `/proc/<pid>/exe` (the resolved path) with the compiled one.
   This needs cargo-llvm-cov v0.9.3 or later: older versions find no test binaries in an archive

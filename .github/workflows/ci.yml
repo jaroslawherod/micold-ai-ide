@@ -609,10 +609,11 @@ jobs:
           # in target/llvm-cov-target/target, but the `env!("CARGO_BIN_EXE_…")` paths compiled into
           # the tests name target/llvm-cov-target/debug. Linking `target` to `.` extracts the files to
           # those real paths; a link the other way breaks tests that compare /proc/<pid>/exe with them.
+          # nextest refuses to extract onto an existing `target`, so `--extract-overwrite`.
           if [ "$SHARDS" -gt 1 ]; then
             mkdir -p target/llvm-cov-target
             ln -sfn . target/llvm-cov-target/target
-            run=(cargo llvm-cov nextest --archive-file nextest-archive.tar.zst --partition "count:$SHARD/$SHARDS" --no-tests=warn)
+            run=(cargo llvm-cov nextest --archive-file nextest-archive.tar.zst --extract-overwrite --partition "count:$SHARD/$SHARDS" --no-tests=warn)
             report=(--nextest-archive-file nextest-archive.tar.zst)
           else
             run=(cargo llvm-cov nextest $(scripts/ci-plan-select.sh cargo-args))
