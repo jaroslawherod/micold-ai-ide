@@ -21,7 +21,8 @@ Every task the user hands over (an issue, a bug, a chore or a skill change) runs
 child session, never in the bot's own session. A task without an issue gets one filed first
 (`gh issue create`). Record it as a `queued N` row, then start it as in "Queue" with
 `/speckit-autopilot #<n> supervised` and the orchestrator block. The bot keeps the ledger, runs the
-queue and merges green PRs itself (see "Merging green PRs"); it never asks the user whether to merge.
+queue. It never merges a PR and never closes an issue: the unit does both. It never asks the user
+whether to merge.
 
 ## Inputs and limits
 
@@ -111,7 +112,7 @@ A child's `Q <unit>:` message arrives as input to your session. For each:
 2. Decide whether you may answer. Never answer a question about scope, cost, credentials, security,
    or anything the user must own, and never guess without evidence. If the repo, a spec or a ledger
    answers it, answer with the evidence and send it down (step 4). "May I merge this green PR?" is
-   answered by "Merging green PRs": merge it, do not ask.
+   answered `A <unit>: yes, merge it yourself per autopilot`; the bot does not merge, do not ask the user.
 3. Otherwise ask the user: one `AskUserQuestion` per batch of up to 4 questions, each prefixed
    `[<bot-name>/<unit>]`, with a `(Recommended)` first option and its reason. Send one
    `PushNotification` first (`ToolSearch("select:PushNotification")`) saying which units need a
@@ -156,27 +157,13 @@ as in the recover rule above, then escalate to the user. Never send /clear on yo
 a child that did not ask, nor to a session you do not own. More than 3 resets for one unit in 24
 hours go to the user in the heartbeat report.
 
-## Merging green PRs (fallback)
+## Merging and closing: the unit's job
 
-A single task is fully managed by ONE worker, the autopilot unit. The worker merges its own PR on
-green (`scripts/autopilot/wait-merge.sh <n> --squash`, `tasks/merge.md`), closes its issue, marks the
-task done (`scripts/autopilot/issue.sh done`), and only then sends `DONE <unit>: merged <PR> <SHA>,
-issue closed`. The bot does none of this while the worker lives and is working.
-
-The bot merges or closes only for a dead or stuck unit that it could not restart (see "Wake and
-recover"), and never before the worker had the chance. Standing permission then: do not ask the user.
-Green means all required checks, `ci complete` included, are `success`; the PR is mergeable, not a
-draft; and no review verdict is unresolved. Merge with `wait-merge.sh <n> --squash`, record the merge
-SHA in the ledger row, then check the issue with `gh issue view <n> --json state`. If it is still open
-and the PR fully resolves it, close it:
-`gh issue close <n> --comment "Resolved by PR #<pr>, merged as <sha>."`. A PR for one milestone of
-an epic leaves the epic open; say so in the report.
-
-Limits, none of which the permission lifts:
-
-- Never merge a red, pending, conflicting or draft PR. Never bypass a failed check, use `--admin`,
-  or force-merge.
-- Report each merge in the heartbeat block.
+The worker (the autopilot unit) merges its own PR on green (`scripts/autopilot/wait-merge.sh <n>
+--squash`, `tasks/merge.md`), closes its issue, marks the task done (`scripts/autopilot/issue.sh
+done`), and only then sends `DONE <unit>: merged <PR> <SHA>, issue closed`. The bot never merges a PR
+and never closes an issue. For a dead or stuck unit it restarts the unit once (see "Wake and
+recover"), then escalates to the user; the restarted unit finishes its own merge.
 
 ## Cleanup of done units
 
@@ -192,8 +179,8 @@ merged and its issue closed. Steps 1 to 3 verify that.
    complete", note the ask in the row, and do not delete until `DONE` arrives or the user says to
    delete.
 3. **Resolved.** `gh issue view <n> --json state` must say `CLOSED`. If it is open, the worker did
-   not finish: ask it once as in step 2 (the worker closes it); close it yourself only for a dead or
-   stuck unit, as in "Merging green PRs (fallback)". An epic issue left open for later milestones
+   not finish: ask it once as in step 2 (the worker closes it); never close it yourself. For a dead or
+   stuck unit, restart it as in "Wake and recover". An epic issue left open for later milestones
    does not block cleaning a milestone unit whose PR merged and whose `DONE` arrived; say in the
    report that the epic stays open.
 4. **Owned.** Confirm the worktree's `parent` is your ref:
@@ -221,12 +208,12 @@ at least 20, since each wake re-reads the context). Never poll faster. Each tick
 2. Recover as in "Wake and recover": restart a dead child once, then escalate. Re-send the
    orchestrator block when a restarted child lost it.
 3. For `done` rows with a PR, check it once with `gh pr view <n> --json state,mergeable,isDraft,statusCheckRollup` (no CI
-   polling) and note merged, open or conflicting in the ledger. Green and open: merge it as in
-   "Merging green PRs".
+   polling) and note merged, open or conflicting in the ledger. Green and open: leave it; the unit merges it. If the
+   unit is dead or stalled, restart it as in step 2.
 4. Run "Cleanup of done units" for every `done` row that is merged and not yet cleaned.
 5. Run "Queue": start the lowest `queued N` row if a slot is free and the gate passes.
 6. Report back in one short block: a table of unit, state, and one line of news (PR, blocker,
-   restarted, cleaned), the queue (next 3), the units started this tick and each PR merged this tick (number, SHA). Show `DONE received` per unit, list the worktrees you deleted this tick, and
+   restarted, cleaned), the queue (next 3), the units started this tick and each merge a unit reported this tick (number, SHA, from its `DONE`). Show `DONE received` per unit, list the worktrees you deleted this tick, and
    the ones you left and why (including merged units still waiting for `DONE`). Show resets done or
    refused this tick, and any unit with more than 3 resets in 24 hours. Say "no change" in one line when nothing moved; send a `PushNotification` only for a
    dead child, a question waiting for the user, or a finished unit.
