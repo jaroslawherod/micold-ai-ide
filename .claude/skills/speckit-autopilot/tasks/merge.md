@@ -30,12 +30,11 @@ fixes committed (before the ledger commit), `verdict` starts with `CLEAN`, `MINO
 or `pending`. The *Review rounds* table has the columns `Review | Round | Scope | Head | Snapshot | Verdict`.
 
 Before merging, `scripts/autopilot/verdict-guard.sh <n>` (run by `wait-merge.sh`) reads the PR's
-head fresh and finds the ledger of the PR's head branch. It allows the merge only when the latest
-round of every review whose scope names the PR is `CLEAN` or `MINOR-ONLY` for that head, or for a
-head that differs only in ledger files (`specs/*/autopilot*.md`, bugs and quick ledgers). A PR whose
-branch no ledger names is not guarded (`UNGUARDED`). Anything else is refused: a head changed since
-the review, no row, `CHANGES` or `pending`, an unreadable PR head or ledger, or a ledger with no
-`Head` column (a run started before this rule re-reviews once). `gh` failing is a refusal.
+head fresh and finds the ledger of its head branch. It allows the merge only when the latest round of
+every review whose scope names the PR is `CLEAN` or `MINOR-ONLY` for that head, or for a head that
+differs only in ledger files (`specs/*/autopilot*.md`, bugs and quick ledgers). A PR whose branch
+no ledger names is not guarded (`UNGUARDED`). Anything else is refused: a head changed since the
+review, no row, `CHANGES` or `pending`, an unreadable PR head or ledger, or a ledger with no `Head` column (a run started before this rule re-reviews once). `gh` failing is a refusal.
 
 ### Carrying a verdict over a clean replay
 

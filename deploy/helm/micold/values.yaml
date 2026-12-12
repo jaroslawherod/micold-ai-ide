@@ -188,7 +188,7 @@ daemons:
       memory: 512Mi
     limits:
       cpu: "4"
-      memory: 6Gi
+      memory: 8Gi
   # The daemon sidecars' image. It needs `git` and ca-certificates (adding a project by GitHub URL
   # clones it): Dockerfile.orchestrator `--target daemon`. Empty: the orchestrator image, which has
   # no git, so such clones fail.
