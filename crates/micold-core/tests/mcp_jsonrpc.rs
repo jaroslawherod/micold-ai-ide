@@ -197,7 +197,11 @@ fn every_category_serialises_as_its_snake_case_name() {
         "ALL lists every category once"
     );
     let distinct: std::collections::HashSet<_> = ErrorCategory::ALL.iter().collect();
-    assert_eq!(distinct.len(), ErrorCategory::ALL.len(), "ALL has no duplicate");
+    assert_eq!(
+        distinct.len(),
+        ErrorCategory::ALL.len(),
+        "ALL has no duplicate"
+    );
     for (category, name) in expected {
         assert_eq!(category.as_str(), name);
         assert_eq!(serde_json::to_value(category).unwrap(), json!(name));

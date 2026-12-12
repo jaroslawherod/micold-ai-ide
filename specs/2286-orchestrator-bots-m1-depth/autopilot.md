@@ -15,7 +15,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/2413_depth-limit-for-orchestrator-roles
 - **Started**: 2026-12-09
 - **Phase**: design PR #2328 merged; milestones M1-M3 then close (run under #2413 by bot-2341)
-- **Next step**: milestone M1, T012, T015, T016, T028, then verify (unit 2).
+- **Next step**: milestone M1 verify: scoped gate, review A, review B, then PR.
 
 Note: PR #2287 (M0 skill, not this run's) squash-merged as 6e84226ec. The branch was recut on
 2026-12-09 as feat/2286_m1-depth-limit from origin/main with this run's spec, clarify and plan
@@ -33,7 +33,7 @@ commits cherry-picked; the old branch feat/2286_epic-... is abandoned. The untra
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T016, T028 | full | agent tools refuse worktrees/sessions deeper than `session.max_depth` with `depth_limit`; links store depth | — | in progress (T001–T011, T013, T014 done) |
+| M1 | T001–T016, T028 | full | agent tools refuse worktrees/sessions deeper than `session.max_depth` with `depth_limit`; links store depth | — | in progress (T001–T016, T028 done; verify) |
 | M2 | T017–T021, T029 | full | `neighbourhood` reports `max_depth`, `depth`, `role`; bot skill uses them | — | todo |
 | M3 | T022–T025, T030 | light | live edit of `session.max_depth` in force within 5 s; invalid edit kept out, `last_error` V20 | — | todo |
 

@@ -2420,7 +2420,11 @@ mod worktree_parent_tests {
         assert_eq!(link.parent, ParentRef::Worktree(parent));
         assert!(!link.removed);
         assert_eq!(link.last_name, "p");
-        assert_eq!(link.depth, Some(2), "the stored depth survives a round trip");
+        assert_eq!(
+            link.depth,
+            Some(2),
+            "the stored depth survives a round trip"
+        );
     }
 
     #[test]

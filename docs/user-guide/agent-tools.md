@@ -500,6 +500,24 @@ When the session service runs [in a container](sandboxed-daemon.md), the session
 so does the tool server: it listens inside the container, its port is not published, and nothing
 on your computer outside the container can reach it. The assistant sees the same tools either way.
 
+### How deep a tree of worktrees can grow
+
+Each worktree has a depth: the project root (`default`) is 0, a worktree created from it is 1, a
+worktree created from that one is 2, and so on. A worktree with no recorded parent counts as depth 1.
+The daemon setting `session.max_depth` caps the depth (default 3, from 1 to 4; see
+[daemon configuration](daemon-configuration.md#session-and-network)).
+
+- `create_worktree` is refused with `depth_limit` when the new worktree would be deeper than the
+  maximum, whether its parent is the caller's own worktree or one named with `parent`. Nothing is
+  created: no branch, no directory, no recorded parent. The message names the depth, the maximum
+  and `session.max_depth`, and tells the assistant to hand the work to its parent session
+  (`send_parent_input`) instead.
+- `create_session` is refused with `depth_limit` in a worktree deeper than the maximum. That
+  happens only to worktrees made before the maximum was lowered: they stay, with their sessions,
+  and `start_session` and resuming still work in them.
+- The limit binds the agent tools only, for every caller, the session in `default` too. What you
+  do in the app is never refused for depth.
+
 ## Which sessions are connected
 
 | AI CLI | Connected |

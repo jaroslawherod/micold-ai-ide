@@ -82,7 +82,9 @@ fn depth_by_id(ids: &Ids, links: &Links, child: WorktreeId) -> u8 {
         }
         match link.parent {
             ParentRef::Default => return above.saturating_add(1),
-            ParentRef::Worktree(parent) if !link.removed && ids.values().any(|id| *id == parent) => {
+            ParentRef::Worktree(parent)
+                if !link.removed && ids.values().any(|id| *id == parent) =>
+            {
                 above = above.saturating_add(1);
                 current = parent;
             }
@@ -184,7 +186,11 @@ impl Placement {
 pub fn depth_of(views: &BTreeMap<String, ParentView>, dir: Option<&str>) -> Depth {
     match dir {
         None => Depth(0),
-        Some(dir) => Depth(views.get(dir).map_or(1, |v| v.parent_depth.saturating_add(1))),
+        Some(dir) => Depth(
+            views
+                .get(dir)
+                .map_or(1, |v| v.parent_depth.saturating_add(1)),
+        ),
     }
 }
 
@@ -422,7 +428,12 @@ mod tests {
     fn a_vanished_parent_tombstones_its_children_and_a_same_name_worktree_adopts_none() {
         let (mut ids, mut links) = (Ids::new(), Links::new());
         reconcile(&mut ids, &mut links, &live(&["w"]));
-        record_under(&mut ids, &mut links, "c", ParentChoice::Worktree("w".into()));
+        record_under(
+            &mut ids,
+            &mut links,
+            "c",
+            ParentChoice::Worktree("w".into()),
+        );
         assert_eq!(name_of(&views(&ids, &links), "c").1, ParentState::Known);
 
         assert!(reconcile(&mut ids, &mut links, &live(&["c"])));
@@ -454,10 +465,20 @@ mod tests {
     fn forgetting_a_child_drops_its_entries_and_a_parent_tombstones() {
         let (mut ids, mut links) = (Ids::new(), Links::new());
         reconcile(&mut ids, &mut links, &live(&["w"]));
-        record_under(&mut ids, &mut links, "c", ParentChoice::Worktree("w".into()));
+        record_under(
+            &mut ids,
+            &mut links,
+            "c",
+            ParentChoice::Worktree("w".into()),
+        );
         forget(&mut ids, &mut links, "c");
         assert!(!ids.contains_key("c") && links.is_empty());
-        record_under(&mut ids, &mut links, "d", ParentChoice::Worktree("w".into()));
+        record_under(
+            &mut ids,
+            &mut links,
+            "d",
+            ParentChoice::Worktree("w".into()),
+        );
         forget(&mut ids, &mut links, "w");
         assert_eq!(name_of(&views(&ids, &links), "d").1, ParentState::Removed);
         let child = ids["d"];
@@ -471,7 +492,12 @@ mod tests {
     fn recording_over_a_stale_id_replaces_it_and_tombstones_its_children() {
         let (mut ids, mut links) = (Ids::new(), Links::new());
         reconcile(&mut ids, &mut links, &live(&["w"]));
-        record_under(&mut ids, &mut links, "c", ParentChoice::Worktree("w".into()));
+        record_under(
+            &mut ids,
+            &mut links,
+            "c",
+            ParentChoice::Worktree("w".into()),
+        );
         let stale = ids["w"];
         record(&mut ids, &mut links, "w", None);
         assert_ne!(ids["w"], stale);
@@ -630,7 +656,12 @@ mod tests {
         assert_eq!(view("gone", ParentState::Removed).live_dir(), None);
 
         let (mut ids, mut links) = (Ids::new(), Links::new());
-        record_under(&mut ids, &mut links, "c", ParentChoice::Worktree("p".into()));
+        record_under(
+            &mut ids,
+            &mut links,
+            "c",
+            ParentChoice::Worktree("p".into()),
+        );
         ids.remove("p");
         let unknown = &views(&ids, &links)["c"];
         assert_eq!(unknown.live_dir(), None, "{unknown:?}");
@@ -703,8 +734,16 @@ mod tests {
     #[test]
     fn depth_is_zero_at_the_root_one_unlinked_and_parent_plus_one_along_a_chain() {
         let (mut ids, mut links) = chain();
-        reconcile(&mut ids, &mut links, &live(&["a", "b", "c", "solo", "default"]));
-        assert_eq!(depth_of(&views(&ids, &links), None), Depth(0), "default is depth 0");
+        reconcile(
+            &mut ids,
+            &mut links,
+            &live(&["a", "b", "c", "solo", "default"]),
+        );
+        assert_eq!(
+            depth_of(&views(&ids, &links), None),
+            Depth(0),
+            "default is depth 0"
+        );
         assert_eq!(
             depths(&ids, &links, &["solo", "default", "a", "b", "c"]),
             [1, 1, 1, 2, 3],
@@ -716,21 +755,39 @@ mod tests {
     fn a_stored_depth_wins_over_derivation() {
         let (mut ids, mut links) = (Ids::new(), Links::new());
         linked(&mut ids, &mut links, "x", ParentRef::Default, Some(3));
-        assert_eq!(depths(&ids, &links, &["x"]), [3], "the stored depth is the depth");
+        assert_eq!(
+            depths(&ids, &links, &["x"]),
+            [3],
+            "the stored depth is the depth"
+        );
     }
 
     #[test]
     fn a_legacy_link_whose_parent_was_removed_derives_two() {
         let (mut ids, mut links) = (Ids::new(), Links::new());
-        linked(&mut ids, &mut links, "c", ParentRef::Worktree(WorktreeId::mint()), None);
-        assert_eq!(depths(&ids, &links, &["c"]), [2], "a removed parent counts as depth 1");
+        linked(
+            &mut ids,
+            &mut links,
+            "c",
+            ParentRef::Worktree(WorktreeId::mint()),
+            None,
+        );
+        assert_eq!(
+            depths(&ids, &links, &["c"]),
+            [2],
+            "a removed parent counts as depth 1"
+        );
     }
 
     #[test]
     fn removing_an_ancestor_leaves_the_stored_depths_unchanged() {
         let (mut ids, mut links) = chain();
         reconcile(&mut ids, &mut links, &live(&["b", "c"]));
-        assert_eq!(depths(&ids, &links, &["b", "c"]), [2, 3], "after a is removed");
+        assert_eq!(
+            depths(&ids, &links, &["b", "c"]),
+            [2, 3],
+            "after a is removed"
+        );
         reconcile(&mut ids, &mut links, &live(&["c", "b2"]));
         assert_eq!(depths(&ids, &links, &["c"]), [3], "after b is renamed away");
     }
@@ -739,13 +796,31 @@ mod tests {
     fn a_views_parent_depth_is_the_parents_depth() {
         let (mut ids, mut links) = chain();
         let v = views(&ids, &links);
-        assert_eq!((v["a"].parent_depth, v["c"].parent_depth), (0, 2), "root and live parent");
+        assert_eq!(
+            (v["a"].parent_depth, v["c"].parent_depth),
+            (0, 2),
+            "root and live parent"
+        );
         reconcile(&mut ids, &mut links, &live(&["a", "c"]));
-        assert_eq!(views(&ids, &links)["c"].parent_depth, 2, "removed: stored − 1");
+        assert_eq!(
+            views(&ids, &links)["c"].parent_depth,
+            2,
+            "removed: stored − 1"
+        );
         let (mut ids, mut links) = (Ids::new(), Links::new());
-        linked(&mut ids, &mut links, "x", ParentRef::Worktree(WorktreeId::mint()), None);
+        linked(
+            &mut ids,
+            &mut links,
+            "x",
+            ParentRef::Worktree(WorktreeId::mint()),
+            None,
+        );
         links.values_mut().for_each(|l| l.removed = true);
-        assert_eq!(views(&ids, &links)["x"].parent_depth, 1, "removed, nothing stored");
+        assert_eq!(
+            views(&ids, &links)["x"].parent_depth,
+            1,
+            "removed, nothing stored"
+        );
     }
 
     #[test]
@@ -754,7 +829,10 @@ mod tests {
         linked(&mut ids, &mut links, "a", ParentRef::Default, None);
         let a = parent_ref(&ids, "a");
         linked(&mut ids, &mut links, "b", a, None);
-        assert!(reconcile(&mut ids, &mut links, &live(&["a", "b"])), "a backfill is a change");
+        assert!(
+            reconcile(&mut ids, &mut links, &live(&["a", "b"])),
+            "a backfill is a change"
+        );
         let stored: Vec<_> = ["a", "b"].iter().map(|d| links[&ids[*d]].depth).collect();
         assert_eq!(stored, [Some(1), Some(2)], "derived depths are stored");
     }
@@ -768,12 +846,20 @@ mod tests {
             linked(&mut ids, &mut links, child, p, None);
         }
         forget(&mut ids, &mut links, "b");
-        assert_eq!(depths(&ids, &links, &["c", "d"]), [3, 4], "backfilled before b went");
+        assert_eq!(
+            depths(&ids, &links, &["c", "d"]),
+            [3, 4],
+            "backfilled before b went"
+        );
     }
 
     #[test]
     fn no_known_parent_is_never_refused() {
-        assert_eq!(place(None, &BTreeMap::new(), max(1)), Ok(None), "depth 1, any maximum");
+        assert_eq!(
+            place(None, &BTreeMap::new(), max(1)),
+            Ok(None),
+            "depth 1, any maximum"
+        );
     }
 
     #[test]
@@ -781,23 +867,40 @@ mod tests {
         let (ids, links) = chain();
         let v = views(&ids, &links);
         let admitted = place(Some(worktree("b")), &v, max(3)).unwrap().unwrap();
-        assert_eq!(admitted.depth(), Depth(3), "parent depth 2 + 1 == max is admitted");
+        assert_eq!(
+            admitted.depth(),
+            Depth(3),
+            "parent depth 2 + 1 == max is admitted"
+        );
         let refused = place(Some(worktree("c")), &v, max(3)).unwrap_err();
         assert_eq!(
             (refused.attempted, refused.max),
             (Depth(4), max(3)),
             "parent depth 3 + 1 > max is refused with the attempted depth"
         );
-        let top = place(Some(ParentChoice::Default), &v, max(1)).unwrap().unwrap();
-        assert_eq!(top.depth(), Depth(1), "default's child is depth 1 under max 1");
+        let top = place(Some(ParentChoice::Default), &v, max(1))
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            top.depth(),
+            Depth(1),
+            "default's child is depth 1 under max 1"
+        );
     }
 
     #[test]
     fn record_stores_the_placed_depth_and_still_refuses_self_parenting() {
         let (mut ids, mut links) = chain();
-        assert_eq!(links[&ids["c"]].depth, Some(3), "the admitted depth is on the link");
+        assert_eq!(
+            links[&ids["c"]].depth,
+            Some(3),
+            "the admitted depth is on the link"
+        );
         let own = place(Some(worktree("x")), &views(&ids, &links), max(4)).unwrap();
         record(&mut ids, &mut links, "x", own.as_ref());
-        assert!(!links.contains_key(&ids["x"]), "a worktree is never its own parent");
+        assert!(
+            !links.contains_key(&ids["x"]),
+            "a worktree is never its own parent"
+        );
     }
 }

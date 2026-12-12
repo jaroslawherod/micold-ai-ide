@@ -2024,7 +2024,11 @@ fn with_max_depth(value: &str) -> String {
 
 #[test]
 fn session_max_depth_defaults_to_three_and_takes_one_to_four() {
-    assert_eq!(ok(&host("")).session.max_depth().get(), 3, "absent is the default 3");
+    assert_eq!(
+        ok(&host("")).session.max_depth().get(),
+        3,
+        "absent is the default 3"
+    );
     for n in [1u8, 4] {
         let config = ok(&with_max_depth(&n.to_string()));
         assert_eq!(config.session.max_depth().get(), n, "1 and 4 are in range");
@@ -2034,7 +2038,14 @@ fn session_max_depth_defaults_to_three_and_takes_one_to_four() {
 #[test]
 fn v20_session_max_depth_is_a_whole_number_from_one_to_four() {
     for bad in ["0", "5", "-1", "\"3\"", "2.5"] {
-        let error = expect(&with_max_depth(bad), "V20", "max_depth", "session.max_depth", 8, 13);
+        let error = expect(
+            &with_max_depth(bad),
+            "V20",
+            "max_depth",
+            "session.max_depth",
+            8,
+            13,
+        );
         assert_eq!(
             error.message, "`session.max_depth` must be a whole number from 1 to 4",
             "V20 names the setting and the range for {bad}"
@@ -2045,7 +2056,13 @@ fn v20_session_max_depth_is_a_whole_number_from_one_to_four() {
 #[test]
 fn the_resolved_view_prints_the_maximum_depth_in_force() {
     let absent = resolved_view(&ok(&host(""))).to_string();
-    assert!(absent.contains("session.max_depth: 3\n"), "default printed: {absent}");
+    assert!(
+        absent.contains("session.max_depth: 3\n"),
+        "default printed: {absent}"
+    );
     let set = resolved_view(&ok(&with_max_depth("2"))).to_string();
-    assert!(set.contains("session.max_depth: 2\n"), "set value printed: {set}");
+    assert!(
+        set.contains("session.max_depth: 2\n"),
+        "set value printed: {set}"
+    );
 }

@@ -33,7 +33,9 @@ are reported as not found. Changes made here are the same operations the user pe
 and appear in its windows at once. Operations that stop, interrupt or delete another session or a \
 worktree ask the user in the app first and fail with needs_confirmation when nobody answers. When a worktree is for an issue or ticket, \
 include the issue reference in its name, by passing `ticket` (or `github_issue`) to \
-create_worktree, which names it `${type}/${ticket}_${name}`.";
+create_worktree, which names it `${type}/${ticket}_${name}`. A tree of worktrees grows at most \
+`session.max_depth` levels below the project root (default 3): create_worktree and create_session \
+refuse deeper with depth_limit, and the work then goes to your parent session.";
 
 /// One parsed JSON-RPC message.
 #[derive(Debug, Clone, PartialEq)]

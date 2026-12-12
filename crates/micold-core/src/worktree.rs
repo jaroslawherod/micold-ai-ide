@@ -1305,7 +1305,10 @@ mod parent_link_tests {
             depth: None,
         };
         let json = serde_json::to_value(&link).unwrap();
-        assert!(json.get("depth").is_none(), "an unknown depth is omitted: {json}");
+        assert!(
+            json.get("depth").is_none(),
+            "an unknown depth is omitted: {json}"
+        );
         let old: ParentLink =
             serde_json::from_str(r#"{"parent":"default","removed":false,"last_name":"default"}"#)
                 .expect("a link written before spec 2286 still loads");

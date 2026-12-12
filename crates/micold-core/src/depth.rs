@@ -150,15 +150,27 @@ mod tests {
     fn role_is_lead_below_the_maximum_and_worker_at_it() {
         for n in 2..=4u8 {
             let m = max(n as i64);
-            assert_eq!(Role::of(Depth(n - 1), m), Role::Lead, "below the maximum leads");
+            assert_eq!(
+                Role::of(Depth(n - 1), m),
+                Role::Lead,
+                "below the maximum leads"
+            );
             assert_eq!(Role::of(Depth(n), m), Role::Worker, "at the maximum works");
-            assert_eq!(Role::of(Depth(n + 1), m), Role::Worker, "beyond it works too");
+            assert_eq!(
+                Role::of(Depth(n + 1), m),
+                Role::Worker,
+                "beyond it works too"
+            );
         }
     }
 
     #[test]
     fn depth_one_is_a_worker_under_maximum_one() {
-        assert_eq!(Role::of(Depth(1), max(1)), Role::Worker, "max 1 has no leads");
+        assert_eq!(
+            Role::of(Depth(1), max(1)),
+            Role::Worker,
+            "max 1 has no leads"
+        );
     }
 
     #[test]
@@ -172,7 +184,11 @@ mod tests {
 
     #[test]
     fn refusal_messages_follow_the_contract() {
-        let refusal = |target| DepthRefusal { attempted: Depth(4), max: max(3), target };
+        let refusal = |target| DepthRefusal {
+            attempted: Depth(4),
+            max: max(3),
+            target,
+        };
         assert_eq!(
             refusal(RefusalTarget::NewWorktree(Some("feat-x".into()))).message(),
             "creating worktree \"feat-x\" would put it at depth 4, deeper than the maximum depth 3 \
