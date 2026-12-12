@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2383
 - **Worktree branch**: fix/2383_daemon-host-6-gib-cgroup-is-oom-killed-when
 - **Started**: 2026-12-11
-- **Phase**: milestone M4
-- **Next step**: M4 PR open; orchestrator waits on CI and merges; next M5a.
+- **Phase**: milestone M5a
+- **Next step**: M5a handover: continue at Handover step 1.
 
 ## Pull requests
 
@@ -21,7 +21,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2385 | M1 | merged | c8ad76d39ba266e7292073d94c32eda0c7732350 |
 | #2386 | M2 | merged | 448706c8dea7310d7ca0d3b47353b9517849cbb3 |
 | #2396 | M3 | merged | d94242e1d2f151dc38e5e651ce6b3598c4c507e2 |
-| #2399 | M4 | open | - |
+| #2399 | M4 | merged | f685b6b7c0b0090ad9779ad3fff862b80a67b3dc |
 
 ## Milestones
 
@@ -31,7 +31,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M2 | T009–T015 | full | Memory-derived `CARGO_BUILD_JOBS`, measured peaks, sizing table, ops example units | #2386 | merged |
 | M3 | T016–T021 | full | Daemon memory sampler, log deltas, memory wire message | #2396 | merged |
 | M4 | T022–T026 | full | Client memory warning banner above 85% | #2399 | in review |
-| M5a | T027–T034b | full | Auto-resume after daemon restart, OOM flag (daemon side) | - | pending |
+| M5a | T027–T034b | full | Auto-resume after daemon restart, OOM flag (daemon side) | - | in progress (handover) |
 | M5b | T035–T036b | full | Sidebar "lost to OOM" marker and waiting badge | - | pending |
 | M6 | T038–T041 | full | Build sub-cgroup, per-child oom_score_adj, three-unit acceptance run | - | pending |
 
@@ -86,7 +86,18 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-None.
+M5a in progress, unit handed over at ~100k context. Branch `fix/2383_daemon-host-6-gib-cgroup-is-oom-killed-when` is reset to origin/main (after M4 #2399 merged) with one local commit, not pushed, no PR yet. Previous PR #2399 merge SHA f685b6b7c0b0090ad9779ad3fff862b80a67b3dc.
+
+Done (commit "feat(2383): resume plan, run record fields, WaitingForMemory lifecycle"): T028, T030, T032 ticked; T031 half.
+- `crates/micold-core/src/resume.rs` (new, in lib.rs): `plan_resume(&[Session], Option<&MemorySnapshot>, oom_lost, max) -> ResumePlan`, `is_candidate`, `give_up_reason`; 9 tests pass (`scripts/build-lock.sh cargo test -p micold-core --lib resume`). Deviation: takes `&[Session]` (StoredSession fields are private), cap and threshold derived from the snapshot with the default reserve and per-unit; after an `oom_kill` admits at most one per plan (re-plan each sampler tick). Candidate = `was_running && !archived && lifecycle in {InterruptedResumable, WaitingForMemory}` (no recorded conversation means it stays Idle, shown lost).
+- `Session` and `StoredSession` carry `was_running`, `resume_attempts`, `lost_to_oom` (serde default, skipped when false/0). `SessionLifecycle::WaitingForMemory` added (`start()` accepts it); `location_state.rs` and `catalog.rs::wire_lifecycle` map it like `InterruptedResumable` (the wire badge is M5b, so no client type regeneration in M5a).
+
+Next (in order):
+1. T031 daemon side: catalog setters (`set_was_running`, `set_resume_attempts`, `set_lost_to_oom`, pattern of `Catalog::set_conversation`, catalog.rs:1203). Set `was_running` where the process start succeeds (`start_session_gated`, state.rs ~8230, and supervision respawn), clear on user stop (`stop_session_gated`, state.rs:5561) and clean exit; keep on kill and on shutdown (`mark_interrupted_by_shutdown`, catalog.rs:2365). Clear `lost_to_oom` on normal end; reset `resume_attempts` per research D7 (stable for `RESTART_STABLE_AFTER` at catalog.rs ~2243/2275, clean exit, user start/stop/dismiss).
+2. T033 `crates/micold-daemon/src/resume.rs`: sweep after `present_interrupted_resumable_at_startup` in server.rs:~390. Read `memory::read_last` (memory.rs:139) vs current `oom_kill` (MemoryHub snapshot, may need a direct `micold_core::memory::read`) to set `lost_to_oom`; `plan_resume`; give_up settles `Failed{reason: give_up_reason(max), attempts}`; for `start_now` bump `resume_attempts` durably before `start_session_gated(id, LaunchMode::Resume?, Additional::No)` on a blocking thread holding `hold_gate`. Durable write idea: mutate under lock, then outside the lock `catalog.pending_write()` `.write()` (local mode, `PendingWrite`) and `session_records().flush()` (stateless; the writer uses `owner_only::write` which fsyncs). For `wait`: set lifecycle `WaitingForMemory` and re-plan on every `Sampler::tick` (memory.rs:83; add a notify or call from the tick). Config switch `auto_resume_on_restart` (default on) and `resume_max_attempts` (default `MAX_RESTART_ATTEMPTS`=3) in the daemon config (`crates/micold-core/src/daemon_config/`, find how M3 added the sampler keys with grep `sample_secs`).
+3. T027 + T029: re-baseline `tests/connection/version_recovery.rs:128` and `tests/idle_stop.rs:329` with `auto_resume_on_restart = false` plus a twin asserting the default; write `tests/auto_resume.rs` (register it per `every_test_file_is_wired.rs`); rewrite the doc comment at state.rs:8007 and server.rs:385 comment. Tick T027, T029, T031, T033.
+4. T034b: docs/daemon.md restart paragraph rewrite and the SC-003 60 s result (cannot be measured on the 6 GiB host without risk: record it as run by the test, per the quickstart, or escalate).
+5. Then: scoped gate (`mise run check`, `scripts/build-lock.sh cargo test -p micold-daemon --test auto_resume`, clippy on touched crates only; never `mise run gate`), review A (`high`) and B, PR per pr.md. Open findings: none yet. Review rounds counted: none for M5a.
 
 ## Open escalation
 
