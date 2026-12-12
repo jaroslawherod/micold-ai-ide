@@ -166,8 +166,6 @@ Limits, none of which the permission lifts:
 
 - Never merge a red, pending, conflicting or draft PR. Never bypass a failed check, use `--admin`,
   or force-merge.
-- The permission is unconditional on green: no PR is held back for what it changes. Gate-ok markers
-  and permission settings edits are not PR merges and still need the user's specific approval.
 - Report each merge in the heartbeat block.
 
 Autopilot units (`speckit-autopilot`) already merge on green under `tasks/merge.md`; a unit's `DONE`
