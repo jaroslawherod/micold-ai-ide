@@ -3014,6 +3014,7 @@ fn lifecycle_name(lifecycle: &WireLifecycle) -> &'static str {
         WireLifecycle::Restarting { .. } => "restarting",
         WireLifecycle::Failed { .. } => "failed",
         WireLifecycle::InterruptedResumable => "interrupted_resumable",
+        WireLifecycle::WaitingForMemory => "waiting_for_memory",
     }
 }
 

@@ -353,7 +353,12 @@ export function Sidebar({
         );
       }
       case "session":
-        return <SessionRowContent row={{ key: row.key, session: row.session }} />;
+        return (
+          <SessionRowContent
+            row={{ key: row.key, session: row.session }}
+            onDismissLostToOom={!stale ? () => void orchestrator.dismissLostToOom({ daemon: row.daemon, session: row.session.id }).catch(() => {}) : undefined}
+          />
+        );
     }
   };
   const labelOf = (item: VisibleRow) => {

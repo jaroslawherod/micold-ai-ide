@@ -1050,6 +1050,13 @@ impl Connection {
                     .map_err(|e| Box::new(e.to_message(id)))?;
                 ServerBody::Ok
             }
+            RequestBody::DismissLostToOom { daemon, session } => {
+                self.directory
+                    .dismiss_lost_to_oom(&daemon, &session)
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::Ok
+            }
             RequestBody::AddProject { daemon, path, url } => match (path, url) {
                 (Some(path), None) => {
                     self.directory

@@ -102,7 +102,20 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-None.
+M5b (T035-T036b) in progress on branch `fix/2383_daemon-host-6-gib-cgroup-is-oom-killed-when`, based on origin/main 840d274d4 (M5a #2408 merged). Local `branch-start.sh` was the old rebase version and conflicted; aborted and reset to origin/main by hand (the merged script is now on main). Uncommitted work (committed in the handover commit, NOT pushed, no PR yet):
+
+Done:
+- Daemon wire: `SessionSummary.lost_to_oom`, `WireLifecycle::WaitingForMemory` (last variant), `ClientMsg::SessionDismissLostToOom`, PROTOCOL_VERSION 110 -> 111 (version.rs, schema_hash.rs, protocol_roundtrip.rs). Catalog `dismiss_lost_to_oom`, `DaemonState::dismiss_lost_to_oom`, server handler, `wire_lifecycle` maps WaitingForMemory, mcp `lifecycle_name`.
+- Client API: `Session.lost_to_oom`, `Session.waiting_for_memory`, `RequestBody::DismissLostToOom` (messages.rs, classify.rs Write + name list, ws.rs, directory.rs trait + impl `dismiss_oom` send+ping). api-types.sh was run (schema + client-api.ts regenerated).
+- `cargo test -p micold-daemon --test auto_resume`: 16 pass (T036 daemon tests added: dismiss, snapshot carries marker + waiting).
+- Client: types.ts `lostToOom`/`waitingForMemory`, wire.ts mapping, api.ts `dismissLostToOom`, Real + mock (mock control `setSessionMemoryState`), tree.ts `SessionTreeRow.daemon`, LocationRow.tsx marker + dismiss IconAction + badge + `sessionRowLabel`, Sidebar.tsx wiring, i18n en/pl keys `session.lostToOom`, `session.waitingForMemory`, `session.lostToOom.dismiss`, new test `apps/client/tests/sidebar/lostToOom.test.tsx` (T035, written, NOT yet run).
+
+Next:
+1. `export PATH="$HOME/.cargo/bin:$HOME/.local/share/mise/shims:$PATH"` (pnpm/cargo not on PATH otherwise; try `mise exec -- pnpm ...`). In `apps/client`: typecheck, lint, then jest for `tests/sidebar` and `tests/session` (a fake OrchestratorApi elsewhere may need `dismissLostToOom`; tsc will say). `packages/protocol` typecheck/tests too.
+2. T036b: user-guide text in `docs/user-guide/` (marker, dismiss, waiting badge; check which file lists the sidebar, e.g. web-client.md); CI's user-guide gate fires on feat. Mark T035, T036, T036a, T036b in tasks.md.
+3. Scoped gate: `cargo fmt --check`, clippy -D warnings on micold-core and micold-daemon, targeted tests (`schema_hash`, `protocol_roundtrip`, `client_api_schema`, `client_api_vectors` in micold-core; `codex_resume` and `auto_resume` in micold-daemon; orchestrator ws tests such as `ws_drive`), `scripts/api-types.sh --check`. No `mise run gate`, one cargo at a time.
+4. Reviews A (code-review high) and B (conformance, sonnet), then PR per pr.md; body says "Local gate: scoped only, full gate left to CI" and defers Playwright/e2e to CI. Check the push hook (#2428 is on main; if it still blocks, ESCALATE with HEAD and tree hash). Verdict rows A and B for scope M5b after the push, ledger-only commit.
+5. Drift file `specs/2383-daemon-memory-pressure/drift-M5b.md`: protocol bump 111, ClientMsg `SessionDismissLostToOom`, client `RequestBody::DismissLostToOom`, `SessionTreeRow.daemon`, mock `setSessionMemoryState`.
 
 ## Open escalation
 

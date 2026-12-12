@@ -227,6 +227,15 @@ pub trait LinkDirectory: Send + Sync {
         let _ = (daemon, session, name);
         async { Err(unsupported()) }.boxed()
     }
+    /// Clear a session's "lost to OOM" marker (#2383, FR-011).
+    fn dismiss_lost_to_oom<'a>(
+        &'a self,
+        daemon: &'a str,
+        session: &'a str,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        let _ = (daemon, session);
+        async { Err(unsupported()) }.boxed()
+    }
     /// Open a terminal session's output stream from `from`; its unsolicited messages go to `sink`
     /// until the handle drops (#2061, FR-012).
     fn open_terminal<'a>(
@@ -1529,6 +1538,29 @@ impl InProcess {
             display_name,
         };
         Self::operation(&mut conversation, &request, LIST_DEADLINE).await?;
+        Ok(())
+    }
+
+    /// Clear a session's "lost to OOM" marker on its daemon (#2383, FR-011). The daemon answers by
+    /// pushing the catalog, so the request is fire-and-forget once the session is known.
+    async fn dismiss_oom(&self, daemon: &str, session: &str) -> Result<(), ApiError> {
+        let (mut conversation, catalog) = self.welcome(daemon).await?;
+        let (_, summary) = find_session(&catalog, session)
+            .ok_or_else(|| ApiError::new(ErrorCode::NotFound, format!("no session {session}")))?;
+        conversation
+            .send(&ClientMsg::SessionDismissLostToOom {
+                session: summary.id,
+            })
+            .map_err(missing)?;
+        // Leaving drops the link: wait until the daemon has read the request.
+        let _ = conversation.send(&ClientMsg::Ping { nonce: 1 });
+        let _ = within(
+            LIST_DEADLINE,
+            answer(&mut conversation, |m| {
+                matches!(m, DaemonMsg::Pong { .. }).then_some(())
+            }),
+        )
+        .await;
         Ok(())
     }
 
@@ -4003,6 +4035,14 @@ impl LinkDirectory for InProcess {
         self.rename(daemon, session, name).boxed()
     }
 
+    fn dismiss_lost_to_oom<'a>(
+        &'a self,
+        daemon: &'a str,
+        session: &'a str,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        self.dismiss_oom(daemon, session).boxed()
+    }
+
     fn open_terminal<'a>(
         &'a self,
         daemon: &'a str,
@@ -4719,6 +4759,8 @@ fn add_project(out: &mut Snapshot, project: &ProjectSnapshot, daemon_id: &str) {
             exit_status: None,
             permission_mode: (!session.kind.is_terminal()).then(|| session.permission_mode.into()),
             auto_unavailable: session.auto_unavailable && !session.kind.is_terminal(),
+            lost_to_oom: session.lost_to_oom,
+            waiting_for_memory: session.lifecycle == WireLifecycle::WaitingForMemory,
             effort: match &session.effort {
                 EffortChoice::Default => None,
                 EffortChoice::Level(level) => Some(level.as_str().to_owned()),
@@ -4911,6 +4953,7 @@ mod tests {
             model: Default::default(),
             effort: Default::default(),
             env_received: Vec::new(),
+            lost_to_oom: false,
             input_serial: 0,
             live_shells: Vec::new(),
             attention_seq: 0,

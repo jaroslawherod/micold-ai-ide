@@ -31,6 +31,7 @@ pub const KINDS: &[&str] = &[
     "create_session",
     "end_session",
     "rename_session",
+    "dismiss_lost_to_oom",
     "open_terminal",
     "close_terminal",
     "terminal_input",
@@ -149,6 +150,7 @@ pub fn classify(request: &ClientRequest) -> Access {
         RequestBody::CreateSession { .. }
         | RequestBody::EndSession { .. }
         | RequestBody::RenameSession { .. }
+        | RequestBody::DismissLostToOom { .. }
         | RequestBody::OpenTerminal { .. }
         | RequestBody::CloseTerminal { .. }
         | RequestBody::TerminalInput { .. }
@@ -283,7 +285,9 @@ mod tests {
             "set_jira_token" => r#","daemon":"d","project":"p","token":null"#,
             "create_session" => r#","daemon":"d","project":"p","location":"l","kind":"terminal""#,
             "render_prompt_template" => r#","daemon":"d","project":"p","location":"l""#,
-            "end_session" | "open_terminal" => r#","daemon":"d","session":"s""#,
+            "end_session" | "open_terminal" | "dismiss_lost_to_oom" => {
+                r#","daemon":"d","session":"s""#
+            }
             "rename_session" => r#","daemon":"d","session":"s","name":"n""#,
             "close_terminal" | "close_transcript" => r#","session":"s""#,
             "terminal_input" => r#","session":"s","serial":1,"data":"AA==""#,
