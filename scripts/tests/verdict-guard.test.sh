@@ -143,6 +143,14 @@ check "guard refuses when any required review is not approved" 7 'Review A M1 ro
 d="$(new_repo)"; cd "$d/wt"; export GH_FIXTURES="$d/fx"; write_ledger specs/042-x/autopilot.md wt legacy; commit_all legacy; pr_json_at "$(head_of)"
 check "guard refuses a legacy ledger without a Head column" 7 're-review: ledger has no Head column' guard 8
 
+# A long Review rounds table (more than a pipe buffer): an early-exit reader under pipefail died of SIGPIPE
+# and the guard called the Head column missing (#2439).
+d="$(new_repo)"; cd "$d/wt"; export GH_FIXTURES="$d/fx"
+awk -v h="$(head_of)" '{ print } /^\|---\|---\|---\|---\|---\|---\|$/ { for (i = 0; i < 3000; i++) printf "| Filler %d | 1 | 8 | %s | %0100d | CLEAN |\n", i, h, i }' \
+  specs/042-x/autopilot.md > "$d/long.md" && mv "$d/long.md" specs/042-x/autopilot.md
+record "Review B M1" 1 8 "$(head_of)" CLEAN >/dev/null; commit_all long; pr_json_at "$(head_of)"
+check "guard reads the Head column of a long ledger" 0 '^ALLOWED 8 ' guard 8
+
 d="$(new_repo)"; cd "$d/wt"; export GH_FIXTURES="$d/fx"; git push -q origin wt:other; pr_json_at "$(head_of)" other
 check "guard leaves a PR whose branch no ledger names unguarded" 0 '^UNGUARDED 8 no ledger$' guard 8
 

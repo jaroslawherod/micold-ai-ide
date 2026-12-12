@@ -37,7 +37,7 @@ case "${#open[@]}" in
 esac
 
 git fetch -q origin
-if git cherry origin/main HEAD 2>/dev/null | grep -q '^+'; then
+if [ -n "$(git cherry origin/main HEAD 2>/dev/null | grep '^+')" ]; then
   done_ledger="$(ledgers | grep -v '^specs/quick/' | head -1)"  # a quick run commits no ledger
   if [ -n "$done_ledger" ]; then
     pr="$(final_pr_open "$b")"

@@ -44,7 +44,11 @@ insec && /^\|/ {
 }'
 vl_table() { awk -v sec="$2" "$VL_TABLE_AWK" "$1"; }
 
-vl_has_head() { vl_table "$1" "Review rounds" | head -1 | tr '\t' '\n' | grep -qxF Head; }
+# No early-exit reader (head -1, grep -q) on the pipe: under pipefail a long table makes the writer die of
+# SIGPIPE (141) and the column looks missing. The awk reads to the end.
+vl_has_head() {
+  [ "$(vl_table "$1" "Review rounds" | awk -F '\t' 'NR == 1 { for (i = 1; i <= NF; i++) if ($i == "Head") f = 1 } END { print f + 0 }')" = 1 ]
+}
 
 vl_rounds() {
   vl_table "$1" "Review rounds" | awk -F '\t' '
