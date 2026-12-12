@@ -47,6 +47,7 @@ M1 holds US1 and US2 (25 tasks, over the split size): the renderer swap cannot r
 | D10 | implement | The local full gate fails on this host in Rust crates M1 does not touch; may M1 be pushed with the scoped gate only, leaving the full gate to CI? | Option 1: scoped gate + CI. User allowed recording the gate tree (git rev-parse 'HEAD^{tree}' >> autopilot-gate-ok) via /update-config. | user | answered 2026-12-12 |
 | D11 | implement | CI red on #2389 (run 48952568209), attempt 1: why? | `web client`: the 300 KB case in `Markdown.test.tsx` ran past jest's 5 s default under coverage (4.5 s alone locally). Fix: `jest.setTimeout(30_000)` for that file (repo convention). `build + test`: `micold-daemon::structured_permission a_pending_request_marks_its_session_waiting_until_the_last_is_decided` (Unknown vs AwaitingInput), outside this flow's code (no crate in the diff): a flaky race, left to the rerun. | agent-resolved | CI log; local jest --coverage 22/22 |
 | D12 | implement | `import { createLowlight } from "lowlight"` bundled every highlight.js grammar (+327 KB gzip, budget 75 KB): how to keep the 14? | `apps/client/metro.config.js` resolves `lowlight` to `lowlight/lib/index.js` (the module that defines `createLowlight` alone); grammars stay imported one by one. M2 +25.3 KB, feature 44.9 KB. | agent-resolved | tdd/cycle-log.md *Bundle growth (T034)* |
+| D13 | implement | SC-005 (500-message transcript within 20% of the legacy renderer) cannot be met on first mount; what should SC-005 measure? | Option 1: SC-005 measures steady state (an update costs at most 1.2x legacy). Put first-mount numbers in the PR, file a follow-up issue for large first mounts, revert the deferred highlight. | user | answered 2026-12-12 |
 
 ## Review rounds
 
@@ -98,16 +99,7 @@ M3 unit 1 handed over at the 150k cap; unit 2 (2026-12-12) rebased the work onto
 
 ## Open escalation
 
-- **Category**: 6 The plan proved false, and the fix changes requirements
-- **Question**: SC-005 (500-message transcript within 20% of the legacy renderer) cannot be met on first mount; what should SC-005 measure?
-- **Options**:
-  1. Restate SC-005 as steady state (Recommended) — An update (one message of 500 changed, or a chunk appended to a large message) costs at most 1.2x the legacy renderer for the same update; T042 tests that. First-mount numbers go in the PR as information, and a follow-up issue covers first mount of large messages. Revert the deferred highlight (it does not help under RNTL and measured worse).
-  2. Option 1 plus a size budget now — Above a per-message threshold (e.g. 50 KB or N fences), render fences as plain mono text without highlight or copy action. Adds a task and an FR-013 change to M3.
-  3. Keep first mount with a looser bound (<= 5x) — Fake timers, deferred highlight. Flaky: 3.08-6.60x measured on the 500 corpus, and a 100 KB message is 6.2x.
-  4. Drop SC-005 and the perf test — No performance guard at all.
-- **Recommended**: Restate SC-005 as steady state — the issue (#2370 streaming) is about updates, where the memo design is 4-7x faster than legacy; no first-mount design reaches 1.2x (best case 3.08x with highlight and copy action removed).
-- **Evidence**: Jest, one scenario per process, `-w 1`, 768 MB heap, probes in /tmp/autopilot-2377-m3/p5 (run.sh, run2.sh, *.log). Update one of 500: new 10.0 ms, legacy 74.0 ms (median of 5). Append to 100 KB message: new ~60 ms, legacy ~230 ms. First mount 500 messages: 3.85x (no deferral), 6.60x (deferral), 3.08x best case (fake timers, copy action mocked). First mount 100 KB message: new 2138 ms / 448 MB heap, legacy 343 ms / 163 MB. 300 KB message: new renderer runs out of the 768 MB heap on first mount (both mount-only and append runs); legacy mounts in 851 ms / 292 MB, appends in ~690 ms. Cost per fence: copy IconAction ~1.4 ms, highlight the rest.
-- **Banner**: sent 2026-12-12
+None.
 
 ## Follow-ups not done
 
