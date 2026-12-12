@@ -21,6 +21,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2385 | M1 | merged | c8ad76d39ba266e7292073d94c32eda0c7732350 |
 | #2386 | M2 | merged | 448706c8dea7310d7ca0d3b47353b9517849cbb3 |
 | #2396 | M3 | merged | d94242e1d2f151dc38e5e651ce6b3598c4c507e2 |
+| #2399 | M4 | open | - |
 
 ## Milestones
 
@@ -29,7 +30,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M1 | T001–T008 | full | Memory gate and unit cap (`supervisor.sh gate`, `cap`, orchestrator-bot skill) | #2385 | merged |
 | M2 | T009–T015 | full | Memory-derived `CARGO_BUILD_JOBS`, measured peaks, sizing table, ops example units | #2386 | merged |
 | M3 | T016–T021 | full | Daemon memory sampler, log deltas, memory wire message | #2396 | merged |
-| M4 | T022–T026 | full | Client memory warning banner above 85% | - | in review |
+| M4 | T022–T026 | full | Client memory warning banner above 85% | #2399 | in review |
 | M5a | T027–T034b | full | Auto-resume after daemon restart, OOM flag (daemon side) | - | pending |
 | M5b | T035–T036b | full | Sidebar "lost to OOM" marker and waiting badge | - | pending |
 | M6 | T038–T041 | full | Build sub-cgroup, per-child oom_score_adj, three-unit acceptance run | - | pending |
@@ -71,6 +72,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review B M3 | 2 | 2396 | cb9b648f447c1f354a63204836ff8cc12677145a | ad70661bad9abc35693c1b54f7e107b43b28368d:cb9b648f447c1f354a63204836ff8cc12677145a | CLEAN (carried from round 1; rebase onto origin/main, patch-ids equal) |
 | Review A M4 | 1 | M4 | f232913430ffc45dafa10f9b0ace780c1c2f9c71 | 1adfe9cbc8a7d47be7b71cea7b2070bbb87c897a:f232913430ffc45dafa10f9b0ace780c1c2f9c71 | CLEAN |
 | Review B M4 | 1 | M4 | f232913430ffc45dafa10f9b0ace780c1c2f9c71 | 1adfe9cbc8a7d47be7b71cea7b2070bbb87c897a:f232913430ffc45dafa10f9b0ace780c1c2f9c71 | CHANGES fixed (NoticeBanner shared); prose/MINORs only after |
+| Review A M4 | 2 | M4 | 3173abb0556814cc4a816a90c20f6f7b92009594 | c29eea100016adc318e868977710316a04f11a32:3173abb0556814cc4a816a90c20f6f7b92009594 | CLEAN |
+| Review B M4 | 2 | M4 | 3173abb0556814cc4a816a90c20f6f7b92009594 | c29eea100016adc318e868977710316a04f11a32:3173abb0556814cc4a816a90c20f6f7b92009594 | CLEAN |
+| Review A M4 | 2 | 2399 | 3173abb0556814cc4a816a90c20f6f7b92009594 | c29eea100016adc318e868977710316a04f11a32:3173abb0556814cc4a816a90c20f6f7b92009594 | CLEAN |
+| Review B M4 | 2 | 2399 | 3173abb0556814cc4a816a90c20f6f7b92009594 | c29eea100016adc318e868977710316a04f11a32:3173abb0556814cc4a816a90c20f6f7b92009594 | CLEAN |
 
 ## Declined review findings
 
