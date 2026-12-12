@@ -7,6 +7,7 @@
 - **Issue**: #2286
 - **Worktree branch**: docs/2286_implementation-plan-for-coordinator-and-worker-roles
 - **Started**: 2026-12-12
+- **PR**: #2411 (docs, plan; open, not merged)
 - **Phase**: plan reviewed (3 rounds), docs PR open
 - **Next step**: orchestrator: user review and merge of the docs PR; then tasks unit for the first wave (M1a, M1b, M2, M3, M23).
 
