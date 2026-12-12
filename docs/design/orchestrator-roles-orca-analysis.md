@@ -571,6 +571,191 @@ Epic plan: `specs/2286-orchestrator-bots/plan.md`.
 | Bot as a project-root session (plan open question 1) | **Change** | Answered by the user: every role has its own worktree and one session, created by the runtime |
 | Dropped | none | Nothing in the plan conflicts; the `lead` name is replaced by `supervisor` |
 
+## Comparison: the design against Orca
+
+The eight design points of the issue, each against Orca as far as its docs show. Verdicts:
+**better**, **worse**, **same**, **unclear**. "Unverified" marks an Orca claim the docs did not
+settle. A verdict of "better" for the design is a claim about intent: none of it is built, and
+Orca ships.
+
+### 1. A session is bound to exactly one worktree
+
+- **Orca**: a worktree owns its files, branch and terminals; nothing forbids a second terminal or
+  chat in it, and a worker may reuse the coordinator's worktree (`--worktree current`). Binding is
+  a choice (unverified whether a stricter mode exists).
+- **Design**: one session per worktree, enforced by the daemon at `create_session` and
+  `start_session`; resume reuses the binding.
+- **Verdict: better for safety, worse for flexibility.** One writer per tree removes a class of
+  collisions (two agents editing one checkout) and gives every event one owner. Evidence: the
+  orchestrator skills today need ownership checks (`runs-of-parent.sh`) because the binding is
+  loose. The cost: a bot that only needs to read still pays for a tree, and an interactive user
+  who wants a second terminal in a worktree is refused.
+- **Risks**: users open a second session by habit and hit refusals; sessions that crash leave a
+  worktree "occupied" until the daemon clears the binding.
+- **Improvement**: refuse only a second *agent* session; allow plain shell terminals. Clear the
+  binding on session end, with a stale-binding check at daemon start (milestone 2).
+
+### 2. Three roles: bot, supervisor, worker
+
+- **Orca**: two roles, coordinator and worker. The coordinator is both the planner and the inbox
+  owner; the bot sits beside this layer and hands code work to a worker. Depth is nesting up to 4.
+- **Design**: bot (top level, talks to the user), supervisor (one epic), worker (one task, ends,
+  follows autopilot); role is a daemon field with policy rows.
+- **Verdict: better for long epics, same for single tasks.** The supervisor separates "talk to the
+  user" from "run one epic", so the bot's context does not fill with one epic's detail. Orca
+  covers this by letting a coordinator nest, which works but gives no named middle role.
+- **Risks**: three layers triple the hop count for a question (worker, supervisor, bot, user); a
+  supervisor is a second long-lived session per epic, so memory cost grows (see point 5).
+- **Improvement**: let the router answer from evidence at the supervisor and reach the bot only for
+  the four escalation categories; budget supervisors at a fraction of a unit (open question 13).
+
+### 3. The runtime provides as much as possible; the agent knows little about itself
+
+- **Orca**: the runtime owns task and dispatch state, mail, wakes, gates and permission handling;
+  the prompt owns a worker preamble. Bots rely on told-only rules for merging and mail, and the
+  docs admit a model "can't be forced".
+- **Design**: 26 rules move from skills to the daemon (see *Prompt rules*); a role preamble is
+  injected by the runtime; the agent starts a unit, not a place.
+- **Verdict: same in direction, better in scope.** Orca already does state, mail and gates in the
+  runtime. The design goes further: start gate, queue, cleanup, depth, cap and merge approval are
+  runtime rules, where Orca documents none of them (unverified; absence from docs is not proof).
+- **Risks**: runtime rules are code, so a wrong rule blocks every bot until a release; skills can
+  be edited in minutes. An agent that "knows little" is harder to debug from its transcript.
+- **Improvement**: make each rule a policy row with a reason string returned to the agent, and
+  ship a daemon setting to switch a rule to "warn" for rollout. Keep the judgment rules in
+  skills, as listed.
+
+### 4. The bot is top level, owned by no project, and spans projects
+
+- **Orca**: a bot is a folder on one computer; its work lands in the app's projects. The docs show
+  no per-project assignment or permission for a bot (unverified); a multi-repo project page was
+  not read.
+- **Design**: bot record owned by no project; `bot_projects` is the permission; supervisors and
+  workers live in one project for life.
+- **Verdict: better.** An explicit assignment is a permission the daemon can check, which Orca's
+  Markdown-and-prompt bot cannot offer. It also fits several projects and several daemons.
+- **Risks**: cross-project reach widens the blast radius of one wrong bot; a project can lose
+  its bots (opt-out, open question 15); credentials differ per project.
+- **Improvement**: assignment carries a mode per project (read, delegate), default delegate for no
+  project until the user grants it; every cross-project call is audited (epic M6).
+
+### 5. Each of bot, supervisor and worker has its own worktree
+
+- **Orca**: workers get a worktree (`new-child`, `new-top-level`) or share one; the bot's folder
+  is plain files, not a worktree. No per-role rule.
+- **Design**: every role has its own place: the bot a state area, supervisor and worker a
+  worktree each; named local branches.
+- **Verdict: unclear, leaning worse on cost.** It gives clean isolation and one rule for
+  everything (a place, a session, a parent), but it spends disk and memory on roles that edit
+  nothing. See *Cost of one worktree per role*: a supervisor tree is about 270 MB plus one more
+  session against a 6 GiB daemon with a cap of 3.
+- **Risks**: disk growth per epic; checkout time before the supervisor can start; a tree that
+  never changes is pure overhead; the 6 GiB limit already forces a cap of 3 live units.
+- **Improvement**: start with a sparse checkout for supervisors (specs and docs only), or a
+  detached state-only area (open question 1); measure before committing to full trees. Count
+  bots and supervisors as a fraction in the cap.
+
+### 6. The orchestrator assigns roles to daemons
+
+- **Orca**: the user picks the host ("Run on"); the CLI takes `--on <host>`. No scheduler, queue,
+  load balancing or capacity model is documented. A worktree stays on its host; what happens
+  when a host is gone for good is not documented (unverified).
+- **Design**: daemon registry with capacity and health, a pure scheduler, write-ahead placement,
+  affinity, restart on another daemon from pushed state.
+- **Verdict: better, if built; Orca does more today.** Placement is a decision the agent should
+  not make; Orca leaves it to the human, which does not scale to a supervisor starting workers
+  alone. But Orca has working remote hosts, SSH and cloud VMs now, and its user-picks model has
+  no scheduler bugs.
+- **Risks**: the orchestrator becomes a single point of failure for starts; a stale capacity
+  report places a unit on a full daemon; restart on another daemon needs the work to be pushed,
+  and an unpushed worktree is lost.
+- **Improvement**: the daemon keeps the final say (it refuses when its own gate fails, and the
+  scheduler retries elsewhere); a manual pin ("run on daemon X") stays available, as in Orca;
+  report unpushed work as at risk at every checkpoint (open question 11).
+
+### 7. The bot's state is a git repo, pushed to an internal server, so it can resume elsewhere
+
+- **Orca**: `MEMORY.md` in a folder on one computer, nightly tidy with Undo; chats stay in Orca.
+  Backup, history, ownership, folder layout and moving a bot to another computer are not
+  documented (unverified). Requests from Slack and Linear wait up to a day for the computer.
+- **Design**: one bare repo per bot on an orchestrator-hosted server; commit before each effect,
+  debounced push; a lease and an epoch make one daemon the writer; move flow resets the context
+  and clones elsewhere; secret check on push; history squashed when it grows.
+- **Verdict: better for continuity, worse for latency and simplicity.** Versioned state that
+  survives a lost daemon is something Orca does not document. Git gives history, diffs and merge
+  for free, and a review trail the user can read. Orca's plain folder is simpler and has no
+  network dependency.
+- **Risks**:
+  - Push latency: a push per effect adds a network round trip to every delegation. Debounce and
+    write-ahead locally, push in the background; a push failure must not stop the bot
+    (`state-unsynced`).
+  - Conflicts: two daemons writing the same repo after a lease race. The lease and epoch are the
+    fence; without them, git merges text files and quietly mixes two ledgers.
+  - Single-writer lease: a daemon that is alive but partitioned holds the lease past its TTL;
+    too short a TTL causes needless moves, too long delays recovery (open question 20).
+  - The git server is another service to run, back up and secure; credentials per daemon.
+  - Secrets: a ledger line can contain a token; the push check is a scan, not a proof.
+  - Growth: a commit per effect makes the log large; squash policy needed.
+- **Improvement**: start with a plain bare repo on the orchestrator host (open question 19), a
+  fenced push (the epoch is checked by a server hook), commit per effect but push on a timer and
+  at every handoff, and make the lease renewal a daemon heartbeat, not a bot action.
+
+### 8. Bot templates define the initial worktree state
+
+- **Orca**: 24 templates plus "describe the job"; schedules start off. Contents, storage,
+  versioning and update behaviour are undocumented (unverified).
+- **Design**: a versioned template repo with tags; create a bot by copying a tag into its state
+  repo; opt-in update by merge; supervisor and worker templates, the autopilot worker first.
+- **Verdict: same in idea, better in definition, worse in reach.** Orca ships 24 ready templates
+  and a plain-words path; the design defines storage, versions and updates but has zero
+  templates today.
+- **Risks**: a template update that rewrites a customized bot; template drift between bots; a
+  malicious or broken template running with the bot's permissions.
+- **Improvement**: templates are data (instructions, skills, schedules off by default, memory
+  seed), never code; update is a merge the user approves, with the diff shown; ship the
+  autopilot worker template first, since it removes the pasted orchestrator block today.
+
+## Where Orca does it better
+
+- It runs now, including remote hosts, SSH, cloud VMs and bot triggers (Slack, Linear, GitHub,
+  schedules); the design is a document.
+- Its bot memory is user-editable Markdown with Undo; ours is the same idea behind more machinery.
+- Its answer gate has a conflict rule (`answer_conflict`) that the design should copy (see the
+  ranked list).
+- Its user picks the host; ours automates it before the manual pin exists.
+
+## Ranked improvements
+
+1. **Roles, binding and policy first (milestones 1 to 3)**: nothing else works without the role
+   field and the per-role rows; cheapest, highest effect, and they delete skill text at once.
+2. **Start gate, queue and events (4, 5, 7)**: removes the heartbeat and the polling that costs
+   the most today.
+3. **Typed messages with ids and a conflict rule on answers (6)**: copy Orca's first-answer-wins
+   gate with `answer_conflict`; it closes duplicate answers from two relays.
+4. **Cleanup and reset (9, 10)**: keeps disk under the 6 GiB limit and keeps long runs alive.
+5. **State repo in git, without the lease first (12, 13)**: durable bot memory with local
+   write-ahead and `state-unsynced`; the lease and move (14) only when a second daemon is real.
+6. **Registry and scheduler (16, 17)** with a manual pin, then restart on another daemon (18).
+7. **Templates (15)**: autopilot worker template first.
+8. **Sparse or state-only supervisor tree**: decide after measuring (open question 1).
+
+## Gaps found
+
+- No answer to a partitioned daemon that still holds a lease (TTL, open question 20).
+- No policy for template updates to a customized bot (open question 21).
+- The git server is not chosen (open question 19); backup and restore of it are not designed.
+- No rollout switch for runtime rules (warn mode) in the milestones (open question 22).
+- No measurement of supervisor tree cost; the 270 MB figure is for one tree, not per epic.
+- Orca's source was not read; its wake, retry and remote-host behavior is unverified.
+
+## What to build first
+
+Milestones 1 to 3 (role and depth fields, session-to-worktree binding, role policy rows), then 4
+and 7 (start gate, session events). They are small, need no new service, and make every later
+milestone testable. Do not start the git server, lease or scheduler (12, 14, 17) before roles and
+events exist: they are the largest risk and depend on the role model. Build the state repo (12, 13)
+before the lease and the scheduler, since a bot with durable state is useful on one daemon.
+
 ## Proposed milestones
 
 Each is sized for one autopilot unit (about 5 files and 200 lines at `effort:medium`, more at
@@ -674,3 +859,12 @@ Cross-project tools (epic M3), budgets and audit (epic M6) follow unchanged.
     orchestrator? Recommended: write through the orchestrator link, daemon copy read-mostly.
 18. How many revisions of `memory.md` and `decisions.md` does the store keep, and does the user
     edit them in the web client? Recommended: 20, editable by the user, like Orca's editable memory.
+19. Git server for bot state: a bare repo on the orchestrator host with a push hook, or a hosted
+    service (Gitea, GitHub)? Recommended: bare repo with smart HTTP and a fencing hook; a hosted
+    service only when backup and access control need it.
+20. Lease TTL and renewal: how long may a daemon hold a bot's lease without renewing, and who
+    renews it? Recommended: 60 s TTL, renewed by the daemon's heartbeat, never by the bot.
+21. Template update policy: may an update reach existing bots on its own? Recommended: never;
+    the user approves a merge shown as a diff, per bot.
+22. Warn mode: may a runtime rule run as "warn" for a release before it blocks? Recommended:
+    yes, one setting per rule, default block after one release.
