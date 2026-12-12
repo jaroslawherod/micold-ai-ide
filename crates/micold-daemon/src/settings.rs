@@ -42,6 +42,10 @@ pub struct DaemonSettings {
     pub idle_stop: Option<String>,
     /// `daemon.log`: `tracing` directives.
     pub log: Option<String>,
+    /// `daemon.auto_resume_on_restart`; `None` = on (#2383).
+    pub auto_resume_on_restart: Option<bool>,
+    /// `daemon.resume_max_attempts`; `None` = the standard budget (#2383).
+    pub resume_max_attempts: Option<u8>,
     /// `listen.tcp`.
     pub listen_tcp: Option<String>,
     /// `auth.client_token_file` (the retired `MICOLD_TOKEN_PATH` fills in only in a `test-env` build).
@@ -120,6 +124,8 @@ impl DaemonSettings {
             image: text(env, "MICOLD_IMAGE_REFERENCE").unwrap_or_default(),
             idle_stop: text(env, IDLE_STOP_ENV),
             log: text(env, crate::logging::LOG_ENV),
+            auto_resume_on_restart: None,
+            resume_max_attempts: None,
             listen_tcp: text(env, crate::server::LISTEN_ADDR_ENV),
             token_file: path(env, micold_core::protocol::auth::TOKEN_PATH_ENV),
             clone_root: path(env, crate::repo_clone::ROOT_ENV),
@@ -154,6 +160,8 @@ impl DaemonSettings {
             image: daemon.image.clone().unwrap_or(from_env.image),
             idle_stop,
             log: daemon.log.clone().or(from_env.log),
+            auto_resume_on_restart: daemon.auto_resume_on_restart,
+            resume_max_attempts: daemon.resume_max_attempts,
             listen_tcp: listen.unwrap_or(from_env.listen_tcp),
             token_file: config
                 .auth

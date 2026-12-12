@@ -2219,6 +2219,16 @@ impl Catalog {
         // FR-005); the catalog change the exit already broadcasts carries it.
         micold_core::agent_run::stop_running(&mut session.agents);
         let action = supervise_exit(session, outcome);
+        // A clean exit ends the run normally; a spent crash-loop budget settles it `Failed`; neither
+        // is resumed by a later restart (#2383, FR-010, FR-011).
+        let ended = match action {
+            SupervisionAction::Stop => session.end_run(true),
+            SupervisionAction::GiveUp => session.end_run(false),
+            SupervisionAction::Restart => false,
+        };
+        if ended {
+            self.persist_run_record(id);
+        }
         Some((project, action, cwd, mode, provider))
     }
 
@@ -2236,7 +2246,21 @@ impl Catalog {
             session.lifecycle = SessionLifecycle::Idle;
         }
         micold_core::agent_run::stop_running(&mut session.agents);
+        // A user stop is not resumed after a restart, and ends the run normally (#2383, FR-010).
+        let changed = session.end_run(true);
+        if changed {
+            self.persist_run_record(id);
+        }
         Some(project)
+    }
+
+    /// Write the run record fields (`was_running`, `resume_attempts`, `lost_to_oom`) of `id` after
+    /// they changed in memory (#2383, T031). A failed write is logged: the process state it
+    /// describes already changed and the next write carries the same fields.
+    fn persist_run_record(&self, id: SessionId) {
+        if let Err(err) = self.persist() {
+            tracing::warn!(session = %id.0, %err, "could not persist the session's run record");
+        }
     }
 
     /// Mark a session `Running` **iff** it is currently `Restarting` — a respawned process that has
@@ -2269,11 +2293,90 @@ impl Catalog {
     /// `Restarting` is the only state that means anything.
     pub fn mark_session_running(&mut self, id: SessionId) -> Option<PathBuf> {
         let (project, session) = self.workspace.find_session_mut(id)?;
-        if matches!(session.lifecycle, SessionLifecycle::Running) {
-            return None;
-        }
+        let started = !session.was_running;
+        session.was_running = true;
+        let announced = !matches!(session.lifecycle, SessionLifecycle::Running);
         session.mark_running();
-        Some(project)
+        if started {
+            // Durable before anything can kill the daemon: a restart resumes what this says ran
+            // (#2383, FR-010).
+            self.persist_run_record(id);
+        }
+        announced.then_some(project)
+    }
+
+    /// Settle `id` `Failed` for a resume budget spent (#2383, research D7): it is not resumed by a
+    /// later restart either, and the reason is the one [`micold_core::resume::give_up_reason`]
+    /// words. `false` for an unknown or archived session.
+    pub fn give_up_resume(&mut self, id: SessionId, reason: String, attempts: u8) -> bool {
+        let Some((_, session)) = self.workspace.find_session_mut(id) else {
+            return false;
+        };
+        if session.archived {
+            return false;
+        }
+        session.lifecycle = SessionLifecycle::Failed { reason, attempts };
+        session.was_running = false;
+        self.persist_run_record(id);
+        true
+    }
+
+    /// Queue `id` for a resume that waits for memory (#2383, T031): only from
+    /// `InterruptedResumable`. `false` when it was not.
+    pub fn queue_resume(&mut self, id: SessionId) -> bool {
+        let Some((_, session)) = self.workspace.find_session_mut(id) else {
+            return false;
+        };
+        if !matches!(session.lifecycle, SessionLifecycle::InterruptedResumable) {
+            return false;
+        }
+        session.lifecycle = SessionLifecycle::WaitingForMemory;
+        true
+    }
+
+    /// Flag `ids` as lost to an OOM kill and persist once (#2383, FR-011); the ones changed.
+    pub fn flag_lost_to_oom(&mut self, ids: &[SessionId]) -> usize {
+        let mut changed = 0;
+        for &id in ids {
+            if let Some((_, session)) = self.workspace.find_session_mut(id) {
+                if !session.lost_to_oom {
+                    session.lost_to_oom = true;
+                    changed += 1;
+                }
+            }
+        }
+        if changed > 0 {
+            if let Err(err) = self.persist() {
+                tracing::warn!(%err, "could not persist the lost-to-OOM flags");
+            }
+        }
+        changed
+    }
+
+    /// Spend one resume launch of `id` (#2383, FR-010): `resume_attempts + 1` in memory, and the
+    /// snapshot to write once the caller has released the lock. `None` for an unknown session or an
+    /// ephemeral catalog (nothing to write).
+    pub fn begin_resume_attempt(&mut self, id: SessionId) -> Option<PendingWrite> {
+        let (_, session) = self.workspace.find_session_mut(id)?;
+        session.resume_attempts = session.resume_attempts.saturating_add(1);
+        self.pending_write()
+    }
+
+    /// The record writer's handle, so a caller can wait until queued record writes are on disk.
+    pub fn records_handle(&self) -> Option<std::sync::Arc<crate::session_records::SessionRecords>> {
+        self.records
+            .as_ref()
+            .map(|sync| std::sync::Arc::clone(sync.records()))
+    }
+
+    /// Reset the resume counter of `id` once it ran stably or ended on a user action (research D7).
+    pub fn reset_resume_attempts(&mut self, id: SessionId) {
+        if let Some((_, session)) = self.workspace.find_session_mut(id) {
+            if session.resume_attempts != 0 {
+                session.resume_attempts = 0;
+                self.persist_run_record(id);
+            }
+        }
     }
 
     /// Present interrupted-but-resumable sessions after a service restart (FR-006a/b).

@@ -1,0 +1,232 @@
+//! The startup resume sweep (#2383, FR-010, FR-011, `contracts/resume.md`).
+//!
+//! After a restart the sessions that were running (`was_running`) come back on their own: the sweep
+//! flags the ones an OOM kill took, plans with [`micold_core::resume::plan_resume`], spends one
+//! resume launch per session **durably** before launching it, and queues the rest
+//! (`WaitingForMemory`) until the memory gate lets them through. Everything is a pass over the
+//! catalog: [`pass`] is one planning round, [`startup`] the first, [`run_waiting`] the later ones.
+
+use std::future::Future;
+use std::path::Path;
+use std::pin::Pin;
+use std::sync::Arc;
+use std::time::Duration;
+
+use micold_core::memory::{MemorySnapshot, MemorySource};
+use micold_core::occupancy::Additional;
+use micold_core::resume::{give_up_reason, plan_resume};
+use micold_core::session::{
+    SessionId, SessionLifecycle, MAX_RESTART_ATTEMPTS, RESTART_STABLE_AFTER,
+};
+use micold_core::terminal::LaunchMode;
+
+use crate::state::DaemonState;
+
+/// What the sweep may do, from `daemon.auto_resume_on_restart` and `daemon.resume_max_attempts`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ResumeConfig {
+    /// Whether the sweep runs at all.
+    pub enabled: bool,
+    /// Launches per session before it settles `Failed`.
+    pub max_attempts: u8,
+}
+
+impl Default for ResumeConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            max_attempts: MAX_RESTART_ATTEMPTS,
+        }
+    }
+}
+
+impl ResumeConfig {
+    /// The installed settings' values, defaults where absent.
+    #[must_use]
+    pub fn from_settings(settings: &crate::settings::DaemonSettings) -> Self {
+        let default = Self::default();
+        Self {
+            enabled: settings.auto_resume_on_restart.unwrap_or(default.enabled),
+            max_attempts: settings.resume_max_attempts.unwrap_or(default.max_attempts),
+        }
+    }
+}
+
+/// What a launcher returns: true when the session started.
+pub type LaunchFuture = Pin<Box<dyn Future<Output = bool> + Send>>;
+
+/// Starts one session; true when it started. Production: [`launch_resume`].
+pub type Launch<'a> = &'a (dyn Fn(SessionId) -> LaunchFuture + Sync);
+
+/// What one pass did.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Outcome {
+    /// Launched (the attempt was written and the start was asked for).
+    pub started: Vec<SessionId>,
+    /// Queued as `WaitingForMemory`.
+    pub waiting: Vec<SessionId>,
+    /// Settled `Failed`.
+    pub gave_up: Vec<SessionId>,
+}
+
+/// Whether the counter rose from `previous` (kept by the earlier run) to `current`.
+#[must_use]
+pub fn oom_rose(previous: Option<u64>, current: Option<u64>) -> bool {
+    matches!((previous, current), (Some(p), Some(c)) if c > p)
+}
+
+/// The launcher the daemon uses: start `id` with `resume` under its gate, as the user's start
+/// does but without clearing the budget the sweep spends.
+pub fn launch_resume(state: &Arc<DaemonState>) -> impl Fn(SessionId) -> LaunchFuture + Sync {
+    let state = Arc::clone(state);
+    move |id| {
+        let state = Arc::clone(&state);
+        Box::pin(async move {
+            let _serialized = crate::ops::queue_for_gate(&state, id).await;
+            let started = crate::ops::start_holding_gate(
+                &state,
+                id,
+                LaunchMode::Resume,
+                Additional::default(),
+            )
+            .await
+            .is_ok();
+            if started {
+                forget_attempts_when_stable(state, id);
+            }
+            started
+        })
+    }
+}
+
+/// A resumed session that is still up after [`RESTART_STABLE_AFTER`] has recovered: its resume
+/// counter goes back to 0 (research D7). A daemon killed before then keeps the count.
+fn forget_attempts_when_stable(state: Arc<DaemonState>, id: SessionId) {
+    tokio::spawn(async move {
+        tokio::time::sleep(RESTART_STABLE_AFTER).await;
+        if state.is_hosted(id) {
+            let _ = tokio::task::spawn_blocking(move || state.reset_resume_attempts(id)).await;
+        }
+    });
+}
+
+/// One planning round over the catalog: settle the given-up, queue the waiting, launch the rest.
+/// `snapshot` is the memory now (`None` without cgroup files); `oom_lost` whether this restart
+/// followed an `oom_kill`.
+pub async fn pass(
+    state: &Arc<DaemonState>,
+    snapshot: Option<&MemorySnapshot>,
+    oom_lost: bool,
+    max_attempts: u8,
+    launch: Launch<'_>,
+) -> Outcome {
+    let sessions = state.sessions_for_resume();
+    let plan = plan_resume(&sessions, snapshot, oom_lost, max_attempts);
+    let mut outcome = Outcome::default();
+    for id in plan.give_up {
+        let attempts = sessions
+            .iter()
+            .find(|s| s.id == id)
+            .map_or(max_attempts, |s| s.resume_attempts);
+        tracing::warn!(session = %id.0, attempts, "resume budget spent; not resuming");
+        settle(state, id, attempts, max_attempts).await;
+        outcome.gave_up.push(id);
+    }
+    for id in plan.wait {
+        state.queue_resume(id);
+        outcome.waiting.push(id);
+    }
+    for id in plan.start_now {
+        let spend = Arc::clone(state);
+        let spent = tokio::task::spawn_blocking(move || spend.begin_resume_attempt(id)).await;
+        if !matches!(spent, Ok(Ok(()))) {
+            tracing::error!(session = %id.0, "could not record the resume attempt; not launching");
+            continue;
+        }
+        if launch(id).await {
+            tracing::info!(session = %id.0, "resumed after the daemon restarted");
+            outcome.started.push(id);
+        } else {
+            tracing::warn!(session = %id.0, "resume after the daemon restarted did not start");
+        }
+    }
+    outcome
+}
+
+async fn settle(state: &Arc<DaemonState>, id: SessionId, attempts: u8, max_attempts: u8) {
+    let state = Arc::clone(state);
+    let reason = give_up_reason(max_attempts);
+    let _ = tokio::task::spawn_blocking(move || state.give_up_resume(id, reason, attempts)).await;
+}
+
+/// The sweep at startup: flag the sessions an OOM kill took (when the counter rose over the one the
+/// earlier run kept in `data_dir`), then take the first pass. Returns whether this restart followed
+/// an OOM kill and how many sessions still wait. A disabled sweep does nothing.
+pub async fn startup(
+    state: &Arc<DaemonState>,
+    config: ResumeConfig,
+    source: &dyn MemorySource,
+    data_dir: Option<&Path>,
+    launch: Launch<'_>,
+) -> (bool, usize) {
+    if !config.enabled {
+        tracing::info!("resume after a restart is off (daemon.auto_resume_on_restart)");
+        return (false, 0);
+    }
+    let snapshot = source.snapshot().ok();
+    let previous = data_dir.and_then(crate::memory::read_last);
+    let oom_lost = oom_rose(previous, snapshot.as_ref().map(|s| s.events.oom_kill));
+    if oom_lost {
+        let ids: Vec<SessionId> = state
+            .sessions_for_resume()
+            .iter()
+            .filter(|s| s.was_running)
+            .map(|s| s.id)
+            .collect();
+        let flagged = state.flag_lost_to_oom(&ids);
+        tracing::info!(
+            flagged,
+            "the previous run ended with an oom_kill; sessions flagged"
+        );
+    }
+    let outcome = pass(
+        state,
+        snapshot.as_ref(),
+        oom_lost,
+        config.max_attempts,
+        launch,
+    )
+    .await;
+    (oom_lost, outcome.waiting.len())
+}
+
+/// Whether any session waits for memory.
+#[must_use]
+pub fn any_waiting(state: &DaemonState) -> bool {
+    state
+        .sessions_for_resume()
+        .iter()
+        .any(|s| s.was_running && s.lifecycle == SessionLifecycle::WaitingForMemory)
+}
+
+/// Plan again every `interval` (the sampler's) until no session waits (contract step 4).
+pub async fn run_waiting(
+    state: Arc<DaemonState>,
+    config: ResumeConfig,
+    source: Box<dyn MemorySource>,
+    interval: Duration,
+) {
+    let launch = launch_resume(&state);
+    while any_waiting(&state) {
+        tokio::time::sleep(interval).await;
+        let snapshot = source.snapshot().ok();
+        pass(
+            &state,
+            snapshot.as_ref(),
+            true,
+            config.max_attempts,
+            &launch,
+        )
+        .await;
+    }
+}

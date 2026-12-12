@@ -842,6 +842,19 @@ impl Session {
         }
     }
 
+    /// The run ended for a reason a restart must not undo (#2383, FR-010, FR-011): it is not
+    /// resumed again and no longer lost to an OOM kill. `reset_attempts` also clears the resume
+    /// counter (a clean exit or a user action, research D7). Returns whether a field changed.
+    pub fn end_run(&mut self, reset_attempts: bool) -> bool {
+        let before = (self.was_running, self.resume_attempts, self.lost_to_oom);
+        self.was_running = false;
+        self.lost_to_oom = false;
+        if reset_attempts {
+            self.resume_attempts = 0;
+        }
+        before != (self.was_running, self.resume_attempts, self.lost_to_oom)
+    }
+
     /// The process is up: `Starting`/`Restarting` → `Running` (resets the crash-loop counter).
     pub fn mark_running(&mut self) {
         self.lifecycle = SessionLifecycle::Running;

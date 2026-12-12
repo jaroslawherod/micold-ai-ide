@@ -1,7 +1,9 @@
 //! The startup resume plan (#2383, FR-010, research D7): which sessions a restarted daemon
 //! launches now, queues behind the memory gate and cap, or gives up on. Pure: no clock, no files.
 
-use crate::memory::{cap, threshold_mib, MemorySnapshot, DEFAULT_PER_UNIT_MIB, DEFAULT_RESERVE_MIB};
+use crate::memory::{
+    cap, threshold_mib, MemorySnapshot, DEFAULT_PER_UNIT_MIB, DEFAULT_RESERVE_MIB,
+};
 use crate::session::{Session, SessionId, SessionLifecycle};
 
 /// What the sweep does with each candidate session, in the order it should act.
@@ -64,7 +66,12 @@ pub fn plan_resume(
             continue;
         };
         let fits = snapshot.available_mib >= threshold_mib(snapshot.limit_mib)
-            && live < cap(snapshot.limit_mib, DEFAULT_RESERVE_MIB, DEFAULT_PER_UNIT_MIB);
+            && live
+                < cap(
+                    snapshot.limit_mib,
+                    DEFAULT_RESERVE_MIB,
+                    DEFAULT_PER_UNIT_MIB,
+                );
         if fits && !admitted_one {
             admitted_one = true;
             plan.start_now.push(session.id);
@@ -141,7 +148,10 @@ mod tests {
     fn an_overridden_max_takes_effect() {
         let mut one = resumable(1);
         one.resume_attempts = 1;
-        assert_eq!(plan_resume(&[one.clone()], None, false, 1).give_up, ids(&[1]));
+        assert_eq!(
+            plan_resume(&[one.clone()], None, false, 1).give_up,
+            ids(&[1])
+        );
         assert_eq!(plan_resume(&[one], None, false, 2).start_now, ids(&[1]));
     }
 
