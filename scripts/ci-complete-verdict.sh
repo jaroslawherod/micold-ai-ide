@@ -10,7 +10,14 @@
 # documentation-only, or (lint) a proven main push, or a pull request whose `rust` output is false
 # and that is not forced by `full-ci`. A Rust job skipped while `rust` is true (or unset, as when
 # classify failed) is BLOCKED: the gate checks its own skipping.
+#
+# The build plan (#2382, $PLAN, scripts/ci-plan.sh) is compared with what ran as well: a Rust job or
+# a client job that the plan needs (scripts/ci-plan-select.sh rust-needed, client-needed) and that
+# was skipped is BLOCKED, and so is every such job when the plan is missing or unparsable (that plan
+# selects everything). A documentation-only change needs neither. A job the plan selected that did
+# not run at all (no result, cancelled) is already BLOCKED by `check`.
 set -uo pipefail
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 status=0
 check() { # <name> <result>
@@ -31,9 +38,29 @@ elif [ "${EVENT:-}" = "pull_request" ] && [ "${RUST:-}" = "false" ] && [ "${FULL
   rust_skip_reason="no path declared micold-rust changed"
 fi
 
+# plan_needs <rust|client>: the plan needs these jobs (also when there is no usable plan).
+plan_needs() {
+  [ "${DOCS_ONLY:-}" = "true" ] && return 1
+  "$here/ci-plan-select.sh" "$1-needed"
+}
+
+client_check() { # <name> <result>
+  if [ "$2" = "skipped" ] && plan_needs client; then
+    printf 'BLOCKED  %-18s skipped, but the build plan needs it\n' "$1"
+    status=1
+    return
+  fi
+  check "$1" "$2"
+}
+
 rust_check() { # <name> <result> [allow-proven]
   if [ "$2" = "skipped" ]; then
     local why="$rust_skip_reason"
+    if [ -n "$why" ] && [ "$why" != "documentation-only change" ] && plan_needs rust; then
+      printf 'BLOCKED  %-18s skipped, but the build plan needs it (%s)\n' "$1" "$why"
+      status=1
+      return
+    fi
     if [ -z "$why" ] && [ "${3:-}" = "proven" ] && [ "${PR_PROVEN:-}" = "true" ]; then
       why="push proven by its pull request"
     fi
@@ -51,9 +78,9 @@ rust_check() { # <name> <result> [allow-proven]
 
 check classify "${CLASSIFY:-}"
 rust_check lint "${LINT:-}" proven
-check client "${CLIENT:-}"
-check client-e2e "${CLIENTE2E:-}"
-check client-e2e-stack "${CLIENTE2ESTACK:-}"
+client_check client "${CLIENT:-}"
+client_check client-e2e "${CLIENTE2E:-}"
+client_check client-e2e-stack "${CLIENTE2ESTACK:-}"
 rust_check test "${TEST:-}"
 rust_check linux-daemons "${LINUXDAEMONS:-}"
 check sandbox "${SANDBOX:-}"
