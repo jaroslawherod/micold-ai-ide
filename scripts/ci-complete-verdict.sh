@@ -7,8 +7,8 @@
 # prints one line per job, appends a markdown table to $GITHUB_STEP_SUMMARY when set, and exits 1
 # when anything blocks. A skipped job satisfies the gate, except a Rust job (lint, linux-daemons,
 # test): it may only be skipped when this run really has nothing for it, i.e. the change is
-# documentation-only, or (lint) a proven main push, or a pull request whose `rust` output is false
-# and that is not forced by `full-ci`. A Rust job skipped while `rust` is true (or unset, as when
+# documentation-only, or (lint) a proven main push, or a pull request not forced by `full-ci` whose
+# `rust` output is false or whose build plan selects no crate (#2463). A Rust job skipped while `rust` is true (or unset, as when
 # classify failed) is BLOCKED: the gate checks its own skipping.
 #
 # The build plan (#2382, $PLAN, scripts/ci-plan.sh) is compared with what ran as well: a Rust job or
@@ -41,6 +41,10 @@ if [ "${DOCS_ONLY:-}" = "true" ]; then
   rust_skip_reason="documentation-only change"
 elif [ "${EVENT:-}" = "pull_request" ] && [ "${RUST:-}" = "false" ] && [ "${FULL_CI:-}" != "true" ]; then
   rust_skip_reason="no path declared micold-rust changed"
+elif [ "${EVENT:-}" = "pull_request" ] && [ "${FULL_CI:-}" != "true" ] \
+  && ! "$here/ci-plan-select.sh" rust-needed; then
+  # #2463: a path only the shell suites read is micold-rust, yet the plan selects no crate for it.
+  rust_skip_reason="the build plan selects no crate"
 fi
 
 # plan_needs <rust|client>: the plan needs these jobs (also when there is no usable plan).
@@ -51,6 +55,19 @@ plan_needs() {
 
 client_check() { # <name> <result>
   if [ "$2" = "skipped" ] && plan_needs client; then
+    printf 'BLOCKED  %-18s skipped, but the build plan needs it\n' "$1"
+    status=1
+    return
+  fi
+  check "$1" "$2"
+}
+
+# #2463: the shell suites run in their own job, from the plan's list. Skipped is fine for a
+# documentation-only change, a proven main push, or a plan that lists no suite.
+shell_check() { # <name> <result>
+  if [ "$2" = "skipped" ] && [ "${DOCS_ONLY:-}" != "true" ] \
+    && ! { [ "${EVENT:-}" != "pull_request" ] && [ "${PR_PROVEN:-}" = "true" ]; } \
+    && "$here/ci-plan-select.sh" shell-needed; then
     printf 'BLOCKED  %-18s skipped, but the build plan needs it\n' "$1"
     status=1
     return
@@ -83,6 +100,7 @@ rust_check() { # <name> <result> [allow-proven]
 
 check classify "${CLASSIFY:-}"
 rust_check lint "${LINT:-}" proven
+shell_check "shell suites" "${SHELLSUITES:-}"
 client_check client "${CLIENT:-}"
 client_check client-e2e "${CLIENTE2E:-}"
 client_check client-e2e-stack "${CLIENTE2ESTACK:-}"
@@ -114,7 +132,7 @@ if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     echo
     echo "| job | result | gated |"
     echo "| --- | --- | --- |"
-    for row in "classify:${CLASSIFY:-}" "lint:${LINT:-}" "client:${CLIENT:-}" "client-e2e:${CLIENTE2E:-}" \
+    for row in "classify:${CLASSIFY:-}" "lint:${LINT:-}" "shell suites:${SHELLSUITES:-}" "client:${CLIENT:-}" "client-e2e:${CLIENTE2E:-}" \
       "client-e2e-stack:${CLIENTE2ESTACK:-}" "test:${TEST:-}" "test-build:${TESTBUILD:-}" "test-extra:${TESTEXTRA:-}" "linux-daemons:${LINUXDAEMONS:-}" \
       "sandbox-runtime:${SANDBOX:-}" "ssh-remote:${SSHREMOTE:-}" "kube-chart:${KUBECHART:-}" \
       "kube-e2e:${KUBEE2E:-}" "local-stack-kind:${LOCALSTACKKIND:-}" "docs:${DOCS:-}" \

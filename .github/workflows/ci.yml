@@ -81,6 +81,8 @@ jobs:
       plan: ${{ steps.verdict.outputs.plan }}
       plan_rust: ${{ steps.verdict.outputs.plan_rust }}
       plan_client: ${{ steps.verdict.outputs.plan_client }}
+      # #2463: whether the plan lists a shell suite (the `shell suites` job runs that list).
+      plan_shell: ${{ steps.verdict.outputs.plan_shell }}
       # #2382 M4b: how many partitions the `test` job runs in (1: one job that builds and tests; more:
       # `test-build` archives the tests once and `test` runs a partition of the archive per shard).
       shards: ${{ steps.verdict.outputs.shards }}
@@ -122,6 +124,7 @@ jobs:
           echo "plan=$plan" >> "$GITHUB_OUTPUT"
           if scripts/ci-plan-select.sh rust-needed; then echo "plan_rust=true"; else echo "plan_rust=false"; fi >> "$GITHUB_OUTPUT"
           if scripts/ci-plan-select.sh client-needed; then echo "plan_client=true"; else echo "plan_client=false"; fi >> "$GITHUB_OUTPUT"
+          if scripts/ci-plan-select.sh shell-needed; then echo "plan_shell=true"; else echo "plan_shell=false"; fi >> "$GITHUB_OUTPUT"
           { echo "shards=$(scripts/ci-plan-select.sh shards)"; echo "shard_matrix=$(scripts/ci-plan-select.sh shard-matrix)"; } >> "$GITHUB_OUTPUT"
       # #959: a push to main repeats the PR run unless the merged PR's head tree is the pushed tree.
       # Only a push can be proven; the nightly schedule and pull requests are always false, so the
@@ -213,7 +216,9 @@ jobs:
     needs: classify
     # #959: a push to main that its merged pull request already proved skips lint.
     # #2382: and a pull request that changed no Rust-affecting path skips it (`ci complete` checks the skip).
-    if: needs.classify.outputs.docs_only != 'true' && needs.classify.outputs.pr_proven != 'true' && (github.event_name != 'pull_request' || needs.classify.outputs.rust == 'true' || needs.classify.outputs.plan_rust == 'true')
+    # #2463: the plan decides, so a change only the shell suites read (scripts/**, site/**, .claude/**)
+    # skips it too; an unusable plan selects it.
+    if: needs.classify.outputs.docs_only != 'true' && needs.classify.outputs.pr_proven != 'true' && (github.event_name != 'pull_request' || needs.classify.outputs.plan_rust == 'true')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -235,17 +240,33 @@ jobs:
         env:
           PLAN: ${{ needs.classify.outputs.plan }}
         run: cargo clippy $(scripts/ci-plan-select.sh cargo-args) --all-targets -- -D warnings
-      # The shell-side suites: the documentation-set declaration, the change classifier, and the
-      # assertion-freeze gate. They gate what CI skips and what it blocks, so they are enforced
-      # here rather than only locally.
-      # Linux-only by design -- the classifier runs nowhere else (see plan.md's Complexity
-      # Tracking).
+  # The shell-side suites (scripts/tests): the documentation-set declaration, the change classifier,
+  # the assertion-freeze gate and the rest. Linux-only by design -- the classifier runs nowhere else.
+  # #2463: their own job, out of `fmt + clippy`, running the suites the build plan lists: the suite of a
+  # changed script, the suites that name a changed crate, or every suite (a shared helper, a full plan,
+  # main). Some build or stub cargo, so the toolchain is installed. `ci complete` checks the skip.
+  shell:
+    name: shell suites
+    needs: classify
+    if: needs.classify.outputs.docs_only != 'true' && needs.classify.outputs.pr_proven != 'true' && (github.event_name != 'pull_request' || needs.classify.outputs.plan_shell == 'true')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/peak-memory
+      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Test (shell suites)
+        env:
+          PLAN: ${{ needs.classify.outputs.plan }}
         run: |
-          for t in scripts/tests/*.test.sh; do
+          rc=0
+          for t in $(scripts/ci-plan-select.sh shell-suites); do
             echo "== $t"
-            "$t"
+            "$t" || rc=1
           done
+          exit "$rc"
 
   # #1735: the TypeScript web client (apps/client, packages/protocol): lint, typecheck, Jest with
   # coverage, diff coverage of the changed lines (scripts/guardrails-scope.conf `[web]`), and the
@@ -454,7 +475,7 @@ jobs:
   # there shows every failure. A fork's token cannot cancel; the run then simply goes on.
   fail-fast:
     name: cancel the run on a red cheap check
-    needs: [classify, lint, client]
+    needs: [classify, lint, shell, client]
     if: ${{ failure() && github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
     permissions:
@@ -466,16 +487,17 @@ jobs:
           REPO: ${{ github.repository }}
           RUN_ID: ${{ github.run_id }}
           LINT: ${{ needs.lint.result }}
+          SHELLSUITES: ${{ needs.shell.result }}
           CLIENT: ${{ needs.client.result }}
           CLASSIFY: ${{ needs.classify.result }}
         run: |
-          echo "A cheap check failed (classify \`$CLASSIFY\`, fmt + clippy \`$LINT\`, web client \`$CLIENT\`): the slow jobs of this run were cancelled." | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "A cheap check failed (classify \`$CLASSIFY\`, fmt + clippy \`$LINT\`, shell suites \`$SHELLSUITES\`, web client \`$CLIENT\`): the slow jobs of this run were cancelled." | tee -a "$GITHUB_STEP_SUMMARY"
           gh run cancel "$RUN_ID" --repo "$REPO" || echo "::warning::could not cancel run $RUN_ID; the slow jobs run on"
 
   linux-daemons:
     name: static Linux daemons (musl)
     needs: classify
-    if: needs.classify.outputs.docs_only != 'true' && (github.event_name != 'pull_request' || needs.classify.outputs.rust == 'true' || needs.classify.outputs.plan_rust == 'true')
+    if: needs.classify.outputs.docs_only != 'true' && (github.event_name != 'pull_request' || needs.classify.outputs.plan_rust == 'true')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -513,7 +535,7 @@ jobs:
       && needs.classify.result == 'success'
       && needs.classify.outputs.docs_only != 'true'
       && fromJSON(needs.classify.outputs.shards || '1') > 1
-      && (github.event_name != 'pull_request' || needs.classify.outputs.rust == 'true' || needs.classify.outputs.plan_rust == 'true') }}
+      && (github.event_name != 'pull_request' || needs.classify.outputs.plan_rust == 'true') }}
     runs-on: ubuntu-latest
     env:
       # #1948: read at build time (micold-daemon's build.rs), so the archive's PostgreSQL cases run.
@@ -551,7 +573,7 @@ jobs:
       && needs.classify.result == 'success'
       && needs.classify.outputs.docs_only != 'true'
       && (fromJSON(needs.classify.outputs.shards || '1') < 2 || needs.test-build.result == 'success')
-      && (github.event_name != 'pull_request' || needs.classify.outputs.rust == 'true' || needs.classify.outputs.plan_rust == 'true') }}
+      && (github.event_name != 'pull_request' || needs.classify.outputs.plan_rust == 'true') }}
     strategy:
       fail-fast: false
       matrix:
@@ -653,7 +675,7 @@ jobs:
       ${{ !cancelled()
       && needs.classify.result == 'success'
       && needs.classify.outputs.docs_only != 'true'
-      && (github.event_name != 'pull_request' || needs.classify.outputs.rust == 'true' || needs.classify.outputs.plan_rust == 'true') }}
+      && (github.event_name != 'pull_request' || needs.classify.outputs.plan_rust == 'true') }}
     runs-on: ubuntu-latest
     env:
       PLAN: ${{ needs.classify.outputs.plan }}
@@ -743,7 +765,7 @@ jobs:
   mutants:
     name: mutants on the diff (${{ matrix.shard }}/4)
     needs: classify
-    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.classify.result == 'success' && needs.classify.outputs.docs_only != 'true' && needs.classify.outputs.rust == 'true' }}
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.classify.result == 'success' && needs.classify.outputs.docs_only != 'true' && needs.classify.outputs.plan_rust == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
@@ -1189,7 +1211,7 @@ jobs:
   # repository.
   ci-complete:
     name: ci complete
-    needs: [classify, lint, fail-fast, client, client-e2e, client-e2e-stack, test-build, test, test-extra, linux-daemons, sandbox-runtime, ssh-remote, kube-chart, kube-e2e, local-stack-kind, assertions, docs, diff-coverage, mutants]
+    needs: [classify, lint, shell, fail-fast, client, client-e2e, client-e2e-stack, test-build, test, test-extra, linux-daemons, sandbox-runtime, ssh-remote, kube-chart, kube-e2e, local-stack-kind, assertions, docs, diff-coverage, mutants]
     # Load-bearing. Without it the implicit `success()` applies, so this job would be *skipped*
     # whenever a covered job failed -- and a skipped check reports success. The gate would go green
     # exactly when the run went red. `crates/micold-core/tests/ci_gate_covers_every_job.rs` asserts
@@ -1216,6 +1238,7 @@ jobs:
         env:
           CLASSIFY: ${{ needs.classify.result }}
           LINT: ${{ needs.lint.result }}
+          SHELLSUITES: ${{ needs.shell.result }}
           CLIENT: ${{ needs.client.result }}
           CLIENTE2E: ${{ needs.client-e2e.result }}
           CLIENTE2ESTACK: ${{ needs.client-e2e-stack.result }}

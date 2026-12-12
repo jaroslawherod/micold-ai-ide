@@ -20,6 +20,7 @@ shapes:
 |-----|----------------|--------------------|
 | `classify change` | runs | runs |
 | `fmt + clippy` | runs; skipped on a [proven main push](#main-pushes-that-repeat-the-pull-request-run), and on a pull request with [no Rust-affecting path](#rust-only-jobs-follow-the-rust-output) | **skipped** |
+| `shell suites` | runs the suites the [build plan](#the-build-plan-ci-plansh) lists (#2463); skipped on a proven main push, and on a pull request whose plan lists none | **skipped** |
 | `build + test (ubuntu-latest)` | runs; skipped on a pull request with no Rust-affecting path | **skipped** |
 | `static Linux daemons (musl)` | runs; skipped on a pull request with no Rust-affecting path | **skipped** |
 | `mutants on the diff` | pull requests only, and only with a Rust-affecting path | **skipped** |
@@ -182,7 +183,10 @@ base, an unreadable diff, the `full-ci` label) lands on `rust=true`. Jobs read i
 ## Rust-only jobs follow the `rust` output
 
 `fmt + clippy`, `static Linux daemons (musl)`, `build + test` and `mutants on the diff` (#2382) run
-on a pull request only when `rust` is true. Pushes to `main` and the nightly always run them, so a
+on a pull request only when the build plan selects a crate (`plan_rust`; #2463: before that, also
+whenever `rust` was true). A path only the shell suites read (`scripts/**`, `site/**`, `evals/**`,
+`.claude/**`, `docs/user-guide/**`) is `micold-rust`, yet selects no crate unless a file under
+`crates/` names it or its file name. Pushes to `main` and the nightly always run them, so a
 break no pull request's paths exposed is still caught. The sandbox and sshd jobs keep their own
 `daemon_runtime` gate, the web client jobs their `client` gate, and `web client e2e on the real
 stack` builds the daemon itself under that client gate, so none of them depends on the Rust jobs
@@ -191,8 +195,9 @@ having run.
 `ci complete` checks the skip itself (`scripts/ci-complete-verdict.sh`, driven by
 `scripts/tests/ci-complete-verdict.test.sh`). A skipped `fmt + clippy`, `build + test` or
 `static Linux daemons (musl)` is success only when the change is documentation-only, or the push was
-proven by its pull request (`fmt + clippy` only), or it is a pull request whose `rust` is `false`
-and that `full-ci` does not force. A Rust job skipped while `rust` is true, or unset because
+proven by its pull request (`fmt + clippy` only), or it is a pull request that `full-ci` does not
+force whose `rust` is `false` or whose plan selects no crate. A skipped `shell suites` is success
+only for a documentation-only change, a proven main push, or a plan that lists no suite. A Rust job skipped while `rust` is true, or unset because
 `classify` failed, is **BLOCKED**. The job summary states `rust`, `docs_only`, `full_ci` and why a
 skip was or was not expected.
 
@@ -261,7 +266,7 @@ keeps what pull requests may skip:
 
 | Job on a proven push | |
 |---|---|
-| `fmt + clippy`, `assertion freeze` | **skipped** (lint and the shell suites ran on the PR) |
+| `fmt + clippy`, `shell suites`, `assertion freeze` | **skipped** (lint and the shell suites ran on the PR) |
 | `build + test (ubuntu-latest)`, `build the test archive`, `core alone, doctests and release budgets` | run (`test_os` is the Linux leg on a proven push too) |
 | `static Linux daemons` | runs (it proves the musl build; no job reads its artifact) |
 | sandbox, sshd | run |
@@ -308,10 +313,12 @@ own jq:
 | `client`: Jest | `--findRelatedTests <changed files>`; the whole suite for `*`, an empty list, main and the nightly |
 | `client-e2e`: Playwright | the changed spec files; every spec for `*`; none when the plan lists none |
 
-A Rust or client job also runs when the plan needs it (`plan_rust`, `plan_client`), on top of the existing
-`rust` and `client` outputs, so the plan can add work but never remove what those outputs select. Not
-touched here: the shell suites in `lint` (all run), `mutants`, and the `kube`, `sandbox` and
-`ssh-remote` jobs. Caching: [Caches and superseded runs](#caches-and-superseded-runs).
+A client job also runs when the plan needs it (`plan_client`), on top of the existing `client`
+output. The Rust jobs and `mutants` run when the plan needs them (`plan_rust`, #2463), and an
+unusable plan needs them. `shell suites` runs `scripts/ci-plan-select.sh shell-suites`: the suite of
+a changed script, the suites that name a selected crate (its name or directory), or every suite for
+a shared helper, a whole-workspace change, a full plan or an unusable one. Not touched here: the
+`kube`, `sandbox` and `ssh-remote` jobs, which keep their attribute gates. Caching: [Caches and superseded runs](#caches-and-superseded-runs).
 
 **Safety.** An error or an unparsable plan is empty, and every consumer reads an empty plan as
 everything: the whole workspace, the whole Jest suite, every spec, both job groups needed. `main`,

@@ -27,6 +27,7 @@ need() {
     "fmt + clippy" | "static Linux daemons (musl)" | "build the test archive" | "build + test ("* \
       | "core alone, doctests and release budgets" | "diff coverage" | "mutants on the diff"*) echo rust ;;
     "web client" | "web client e2e") echo client ;;
+    "shell suites") echo shell ;;
     "web client e2e on the real stack") echo real_stack ;;
     "helm chart and orchestrator image (linux)" | "orchestrator end to end on kind (linux)" | "local stack on kind (linux)") echo kube ;;
     "sandbox against a real runtime (linux)") echo sandbox ;;
@@ -40,6 +41,7 @@ plan_needs() {
   case "$1" in
     rust) "$here/ci-plan-select.sh" rust-needed ;;
     client) "$here/ci-plan-select.sh" client-needed ;;
+    shell) "$here/ci-plan-select.sh" shell-needed ;;
     real_stack | kube | sandbox | sshd)
       local f=".$1"; [ "$1" = real_stack ] && f=".client.run_real_stack"
       jq -e ".full or ($f != false)" <<<"$PLAN" >/dev/null 2>&1; [ "$?" -ne 1 ] ;;

@@ -30,7 +30,9 @@
 # Selection:
 #   crates       changed workspace crates plus their reverse dependencies (path dependencies, dev included).
 #                Whole workspace: any micold-rust path outside a crate (Cargo.lock, Cargo.toml, toolchain,
-#                clippy.toml, .cargo/**, scripts/**, deploy/**, ...) or a build.rs in a crate.
+#                clippy.toml, .cargo/**, deploy/**, ...) or a build.rs in a crate. A path only the shell
+#                suites read (scripts/**, site/**, evals/**, .claude/**, docs/user-guide/**) selects no
+#                crate unless a file under crates/ names it or its file name (#2463).
 #   shards       0 with no crates; CI_PLAN_SHARDS (4) when the selection is every crate of the workspace
 #                (a large set: ci.yml builds one nextest archive and runs it in that many partitions);
 #                else 1 (one test job).
@@ -40,7 +42,9 @@
 #                else of the client changed, else "*". run_real_stack: any client change, or a path that
 #                can change the daemon it drives.
 #   shell        the suites in scripts/tests: the suite of a changed script or test; all of them for
-#                shared helpers, site/**, .gitattributes, mise.toml, workflows, and any script with no suite.
+#                shared helpers, site/**, .gitattributes, mise.toml, workflows, and any script with no suite;
+#                with selected crates, the suites that name one of them (#2463). ci.yml's `shell suites`
+#                job runs this list.
 #   kube / sandbox / sshd   the existing micold-kube / micold-daemon-runtime attributes.
 #   full         forced, a non-PR event, a .github/workflows or .github/actions change, or any doubt.
 set -uo pipefail
@@ -164,6 +168,11 @@ notes=()
 unknown=()
 
 add_suite() { suite_list+=("$1"); }
+# crate_reads <path>: a file under crates/ at the head names the path or its file name (a doubt is a yes).
+crate_reads() {
+  git grep -qF -e "$1" -e "$(basename -- "$1")" "$head" -- crates 2>/dev/null
+  [ "$?" -ne 1 ]
+}
 
 for p in "${paths[@]}"; do
   case "$p" in *.rs) rust_src=true ;; esac
@@ -184,7 +193,8 @@ for p in "${paths[@]}"; do
   elif is "$p" micold-rust; then
     placed=true
     case "$p" in
-      scripts/tests/*.test.sh) add_suite "$(basename -- "$p")" ;;
+      # A deleted suite has nothing to run.
+      scripts/tests/*.test.sh) if git cat-file -e "$head:$p" 2>/dev/null; then add_suite "$(basename -- "$p")"; fi ;;
       scripts/*.sh)
         s="$(basename -- "$p" .sh).test.sh"
         # A script another script mentions (calls, sources) can break that one's suite: all suites.
@@ -194,8 +204,11 @@ for p in "${paths[@]}"; do
       *) shell_all=true ;;
     esac
     # A client path that the Rust side also owns (packages/protocol, package.json) is handled below.
+    # #2463: a path the shell suites read builds no crate, unless a file under crates/ names it.
     case "$p" in
       apps/client/*) ;;
+      scripts/* | site/* | evals/* | .claude/* | docs/user-guide/*)
+        if crate_reads "$p"; then whole_rust=true; notes+=("a crate names $p"); fi ;;
       *) whole_rust=true ;;
     esac
   fi
@@ -256,6 +269,21 @@ else
 fi
 real_stack=false
 { $client_any || [ "$(cval daemon_runtime)" = "true" ]; } && real_stack=true
+
+# #2463: the suites that name a selected crate (its name or its directory) run with it.
+if ! $shell_all && [ "$n_crates" -gt 0 ]; then
+  pats=()
+  while IFS=$'\t' read -r name dir _; do
+    jq -e --arg n "$name" 'index($n) != null' <<<"$sel_json" >/dev/null 2>&1 || continue
+    pats+=(-e "$name"); [ -n "$dir" ] && pats+=(-e "$dir")
+  done <"$work/crates.tsv"
+  hits="$(git grep -lF "${pats[@]}" "$head" -- 'scripts/tests/*.test.sh' 2>/dev/null)"
+  case "$?" in
+    0) while IFS= read -r h; do add_suite "$(basename -- "${h#*:}")"; done <<<"$hits" ;;
+    1) ;;
+    *) shell_all=true ;;
+  esac
+fi
 
 # Shell suites.
 if $shell_all; then
