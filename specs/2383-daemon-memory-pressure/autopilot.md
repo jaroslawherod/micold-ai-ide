@@ -34,7 +34,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M4 | T022–T026 | full | Client memory warning banner above 85% | #2399 | in review |
 | M5a | T027–T034b | full | Auto-resume after daemon restart, OOM flag (daemon side) | #2408 | in review |
 | M5b | T035–T036b | full | Sidebar "lost to OOM" marker and waiting badge | #2443 | in review |
-| M6 | T038, T039 | minimal | Per-build oom_score_adj in build-lock.sh (sub-cgroup, browser launcher, acceptance run moved to #2445) | #2472 | in review |
+| M6 | T038, T039 | minimal | Per-build oom_score_adj in build-lock.sh (sub-cgroup, browser launcher, acceptance run moved to follow-up issue 2445) | #2472 | merged |
 
 ## Decisions
 
