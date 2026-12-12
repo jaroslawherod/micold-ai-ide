@@ -239,7 +239,12 @@ fn sandbox_real_no_outbound_blocks_egress_while_the_control_port_still_answers()
 fn sandbox_real_no_outbound_still_resolves_names() {
     let fx = Fixture::up("nooutdns", 17802, NetworkPosture::NoOutbound);
 
-    let (ok, out) = fx.probe("getent hosts example.com && echo RESOLVED");
+    // The lookup leaves the box through the host's resolver, which on a CI runner misses now and
+    // then (the 2026-12-12 nightly: one empty answer). Retry a few times so only a lookup that
+    // *never* answers fails; a posture that really blocked names still fails every attempt.
+    let (ok, out) = fx.probe(
+        "for i in 1 2 3 4 5; do getent hosts example.com && echo RESOLVED && exit 0; sleep 2; done; exit 1",
+    );
     assert!(
         ok && out.contains("RESOLVED"),
         "names no longer resolve under NoOutbound. The documented caveat says they do, so either \
