@@ -37,7 +37,8 @@ Keep your context small: never read a child's transcript; learn its state from `
 
 State: `queued`, `starting`, `running`, `asking`, `done`, `failed`, `unreachable`. A unit whose child sent
 `DONE <unit>: ...` gets `DONE received` in its row (write the message there); a cleaned unit also
-gets `worktree deleted` (see "Cleanup of done units"). On a restart read
+gets `worktree deleted` (see "Cleanup of done units"). A context reset gets `reset requested`, then
+`reset done <date>` (see "Context reset on request"). On a restart read
 the ledger first, then `list_sessions` and `list_worktrees` (unfiltered); continue, never rebuild.
 
 ## Ownership (same rules as `autopilot-supervisor`)
@@ -68,6 +69,8 @@ else goes through you.
    `1) ... 2) ...`, then `Recommended: <n>` with the reason. Ask only what the repo cannot answer.
    You may create child sessions only if d < <limit>; a child gets depth d+1 and this same block.
    When done, send `DONE <unit>: <PR or result, follow-up>` to your parent.
+   If your context is large, send `CLEAR <unit>: ...` to your parent after recording your state in
+   your ledger; the parent sends /clear and then resumes you.
    ```
 4. Record `Worktree`, `Session`, `State running`.
 
@@ -96,6 +99,32 @@ row check `list_sessions` (absent or stopped = dead). A dead child: restart once
 `create_session` in its worktree and `/speckit-autopilot resume` (or its original prompt), then
 escalate to the user instead of restarting again. Never touch a child's branch, PR or work. Then run
 "Cleanup of done units".
+
+## Context reset on request
+
+A child may ask for a reset: `CLEAR <unit>: <reason>; state recorded in <path of its ledger or
+autopilot.md>` (`send_parent_input`). The user authorized the bot to do this on its own (2026-12-11).
+Do it only when ALL hold; otherwise answer `A <unit>: reset refused: <reason>` in one line:
+
+- The session is yours (`scripts/autopilot/runs-of-parent.sh <your ref> --check <ref> ...`).
+- The request says its state is recorded.
+- It has no open `Q`, no pending approval, no push or merge in flight (`list_sessions` activity is
+  `awaiting_input`).
+- The unit has fewer than 3 resets in the last 24 hours in the ledger.
+
+Steps:
+
+1. Write `reset requested` in the ledger row.
+2. `send_session_input` `/clear`.
+3. On the next wake, or at once when `list_sessions` shows it idle or `awaiting_input`, send one
+   resume message: `/speckit-autopilot resume`, then the orchestrator block verbatim (a /clear drops
+   it, so it MUST be resent), then one line: the unit, the issue, the path of its ledger.
+4. Write `reset done <date>` in the ledger row.
+
+Never loop: if the session is not `awaiting_input` after /clear, restart it once with `start_session`
+as in the recover rule above, then escalate to the user. Never send /clear on your own initiative to
+a child that did not ask, nor to a session you do not own. More than 3 resets for one unit in 24
+hours go to the user in the heartbeat report.
 
 ## Cleanup of done units
 
@@ -137,7 +166,8 @@ at least 20, since each wake re-reads the context). Never poll faster. Each tick
 4. Run "Cleanup of done units" for every `done` row that is merged and not yet cleaned.
 5. Report back in one short block: a table of unit, state, and one line of news (PR, blocker,
    restarted, cleaned). Show `DONE received` per unit, list the worktrees you deleted this tick, and
-   the ones you left and why (including merged units still waiting for `DONE`). Say "no change" in one line when nothing moved; send a `PushNotification` only for a
+   the ones you left and why (including merged units still waiting for `DONE`). Show resets done or
+   refused this tick, and any unit with more than 3 resets in 24 hours. Say "no change" in one line when nothing moved; send a `PushNotification` only for a
    dead child, a question waiting for the user, or a finished unit.
 6. When every row is `failed`, `unreachable`, or `done` and either `worktree deleted` or reported to
    the user as not deletable, stop the heartbeat (`ScheduleWakeup` with `stop: true`, or end the
