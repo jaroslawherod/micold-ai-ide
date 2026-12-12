@@ -11831,7 +11831,12 @@ mod offered_tests {
         resolve_with(
             &state,
             store.path(),
-            &["HOME=/home/u".into(), "PATH=/usr/bin:/bin".into()],
+            &[
+                "HOME=/home/u".into(),
+                // Empty counts as unset, so this test process's own value cannot win (#2418).
+                "MISE_DATA_DIR=".into(),
+                "PATH=/usr/bin:/bin".into(),
+            ],
         );
         let cwd = tempfile::tempdir().unwrap();
         let vars = state.env_include_vars_for(cwd.path());

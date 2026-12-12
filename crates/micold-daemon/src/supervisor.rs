@@ -1449,7 +1449,8 @@ mod config_git_tests {
             ..Default::default()
         };
         patch(&mut settings);
-        let edits = config_git_edits(&settings, Some(Path::new(EXE)), None);
+        // The probe asks git from the temp dir, not the checkout whose own config may name an author.
+        let edits = config_git_edits(&settings, Some(Path::new(EXE)), Some(dir.path()));
         (dir, edits)
     }
 

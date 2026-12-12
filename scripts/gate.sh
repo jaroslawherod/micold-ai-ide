@@ -28,7 +28,7 @@ export MICOLD_SKIP_GH_LAUNCH_TEST="${MICOLD_SKIP_GH_LAUNCH_TEST:-1}"
 # host they run on:
 #  - TMPDIR is a fresh directory with the setgid bit cleared. A host whose /tmp is setgid (the daemon
 #    host's is) hands every directory a test creates in it mode 02700, so 0700 assertions fail.
-#  - HOME holds only a git identity: no ~/.git-credentials, gh config or token, so credential tests
+#  - HOME holds only a git identity and an empty .bashrc: no ~/.git-credentials, gh config or token, so credential tests
 #    see none and cannot print the host's.
 # The toolchain finds its own homes through the variables exported first, so the new HOME costs it
 # nothing. The scripts suites below keep the real environment: they only need PATH.
@@ -42,6 +42,9 @@ trap 'rm -rf -- "$GATE_HOME"' EXIT
 mkdir "$GATE_HOME/tmp"
 chmod g-s "$GATE_HOME" "$GATE_HOME/tmp"
 printf '[user]\n\tname = Gate\n\temail = gate@localhost\n' >"$GATE_HOME/.gitconfig"
+# The default env-include script (~/.bashrc): a missing one is logged as a failed resolution, which
+# tests that count warnings see; every CI runner has one.
+: >"$GATE_HOME/.bashrc"
 export GATE_HOME
 
 # The tree this gate saw; recorded on success.
@@ -86,7 +89,7 @@ scripts/build-lock.sh bash -c '
     for v in $(compgen -e); do
       case "$v" in
         MICOLD_SKIP_* | MICOLD_BUILD_* | MICOLD_NO_BUILD_LOCK) ;;
-        GIT_* | MICOLD_* | GH_* | GITHUB_*) unset+=(-u "$v") ;;
+        GIT_* | MICOLD_* | GH_* | GITHUB_* | CLAUDE*) unset+=(-u "$v") ;;
       esac
     done
     env "${unset[@]}" HOME="$GATE_HOME" TMPDIR="$GATE_HOME/tmp" XDG_CONFIG_HOME="$GATE_HOME/.config" "$@"
