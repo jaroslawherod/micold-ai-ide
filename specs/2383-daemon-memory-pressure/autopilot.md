@@ -31,9 +31,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M1 | T001–T008 | full | Memory gate and unit cap (`supervisor.sh gate`, `cap`, orchestrator-bot skill) | #2385 | merged |
 | M2 | T009–T015 | full | Memory-derived `CARGO_BUILD_JOBS`, measured peaks, sizing table, ops example units | #2386 | merged |
 | M3 | T016–T021 | full | Daemon memory sampler, log deltas, memory wire message | #2396 | merged |
-| M4 | T022–T026 | full | Client memory warning banner above 85% | #2399 | in review |
-| M5a | T027–T034b | full | Auto-resume after daemon restart, OOM flag (daemon side) | #2408 | in review |
-| M5b | T035–T036b | full | Sidebar "lost to OOM" marker and waiting badge | #2443 | in review |
+| M4 | T022–T026 | full | Client memory warning banner above 85% | #2399 | merged |
+| M5a | T027–T034b | full | Auto-resume after daemon restart, OOM flag (daemon side) | #2408 | merged |
+| M5b | T035–T036b | full | Sidebar "lost to OOM" marker and waiting badge | #2443 | merged |
 | M6 | T038, T039 | minimal | Per-build oom_score_adj in build-lock.sh (sub-cgroup, browser launcher, acceptance run moved to follow-up issue 2445) | #2472 | merged |
 
 ## Decisions
