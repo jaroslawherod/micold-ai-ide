@@ -665,7 +665,8 @@ jobs:
   # --in-diff` mutates only those lines (scripts/mutants-diff.sh), each mutant tested by its own
   # crate's tests under nextest. Slow (#2417: the baseline alone took ~11 minutes cold, so one job
   # timed out before testing a mutant), so the mutants are split over 4 shards, each capped at 45
-  # minutes, and it is skipped on a documentation-only change. Whether red blocks is GUARDRAIL_MUTANTS_BLOCK (advisory by default).
+  # minutes, and it is skipped on a documentation-only change. Whether red blocks is
+  # GUARDRAIL_MUTANTS_BLOCK (advisory by default).
   mutants:
     name: mutants on the diff (${{ matrix.shard }}/4)
     needs: classify

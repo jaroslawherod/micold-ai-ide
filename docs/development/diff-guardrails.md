@@ -37,8 +37,9 @@ lines to the autopilot reviewers (`review-facts.py --lcov`).
 
 ## Mutants on the diff
 
-`scripts/mutants-diff.sh` runs `cargo mutants --in-diff` on the diff, limited to the `[rust]` globs, CI splits the mutants over 4 shards (`MUTANTS_SHARD=k/n`, cargo-mutants `--shard`), 45 minutes each.
-testing each mutant with its own crate's tests under nextest. The job is capped at 30 minutes. A
+`scripts/mutants-diff.sh` runs `cargo mutants --in-diff` on the diff, limited to the `[rust]` globs,
+testing each mutant with its own crate's tests under nextest. CI splits the mutants over 4 shards
+(`MUTANTS_SHARD=k/n`, 0-indexed, cargo-mutants `--shard`), each job capped at 45 minutes. A
 mutant the tests do not catch is listed in the job summary and in `missed.txt`.
 
 ## Output
