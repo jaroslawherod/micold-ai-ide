@@ -12,7 +12,7 @@ words verbatim, is logged in [orchestrator-roles-decisions.md](orchestrator-role
 drafts and the issue body call the "bot" (top level, the only role that talks to the user, and
 the only role created by the user, from a template). The
 `orchestrator-bot` skill keeps its name as the *current implementation name* of the coordinator
-skill; it is renamed when the skill is rewritten (milestone 21). Orca has its own "coordinator"
+skill; it is renamed when the skill is rewritten (M20). Orca has its own "coordinator"
 and its own "Orca bots"; in this document **Orca coordinator** and **Orca bot** always name
 Orca's, and an unqualified "coordinator" is micold's. **"Bot" stays the name the user sees**,
 as in Orca; "coordinator" is the role in the runtime and in this document.
@@ -321,8 +321,8 @@ a daemon. The agent never chooses, names or learns its daemon: tools take no dae
 **Target topology (user decision).** Build the simplest version first, but design for
 distribution. The end target is **one daemon pod per coordinator and per worker instance**, all
 communicating in an event-driven way **through the orchestrator**: no direct pod-to-pod channel.
-Consequences for the milestones: every message and event is an orchestrator record (milestones 6
-and 7); no role may assume a shared disk or a shared daemon; the "same daemon" preferences below
+Consequences for the milestones: every message and event is an orchestrator record (M6
+and M7); no role may assume a shared disk or a shared daemon; the "same daemon" preferences below
 are early shortcuts, not rules.
 
 ### What the daemon registry needs
@@ -472,7 +472,7 @@ project worktrees and their usual issue branches.
   hosts git repositories (checked: no `git http-backend`, Gitea or similar in the crates, charts
   or docs). The server is deployed with the orchestrator in the Kubernetes chart and is not
   reachable from outside; which software it is (a small smart-HTTP service, or a bundled Forgejo
-  or Gitea) is an implementation choice of milestone 14, taken for simplicity. A daemon
+  or Gitea) is an implementation choice of M13, taken for simplicity. A daemon
   authenticates with the enrollment identity the orchestrator link already verifies (spec 2061).
   The lease-epoch check on push stays (see *Two daemons running one coordinator*).
 - **One repo per coordinator, or one repo with a branch per coordinator: whichever is simpler for
@@ -495,7 +495,7 @@ project worktrees and their usual issue branches.
 - **Layout check.** The state area has the known layout above. If the coordinator writes outside it
   (a new top-level file, a changed `coordinator.toml` field it does not own), the runtime reports
   it to the user and refuses the coordinator's next delegation until the area is fixed. This check
-  is part of milestone 15 and does not block milestone 3.
+  is part of M14 and does not block M3.
 - **Push failure.** A failed push never blocks the coordinator: the commit stays local, the runtime
   retries with bounded backoff (the Orca pattern), marks the coordinator `state-unsynced` and
   notifies the user after a limit. A move is refused while unsynced unless the user accepts losing
@@ -823,7 +823,7 @@ Delivery rules:
    refused (`request_mismatch`).
 5. **Consumer generation:** the receiver's generation is checked on read and ack; a replaced
    receiver gets `fenced` and the mail stays for the new one. The generation is bumped on
-   restart, reset and move (for a coordinator it equals the lease epoch, milestone 16).
+   restart, reset and move (for a coordinator it equals the lease epoch, M15).
 6. **Admission in the runtime:** `done` and other reports are accepted only from the unit's
    current attempt, process and parent (see *Attempt fencing*); a refusal has a `code`, a
    `reason` and a `next` step (for example `attempt_changed`: "your unit was restarted, stop and
@@ -852,8 +852,8 @@ text are masked in the summary the coordinator and the user see. Who may answer 
 
 The largest gap found in Orca's source (it never treats silence or a timeout as proof that a worker
 is gone: `stop_unknown`, `lost` and `worker-abandon` fence the assignment without claiming it is
-dead). The design so far started a new attempt on another daemon after a lost daemon (milestones 9
-and 20) while the old process might still run and push. Rules:
+dead). The design so far started a new attempt on another daemon after a lost daemon (M9
+and M19) while the old process might still run and push. Rules:
 
 1. **A unit has attempts.** Attempt N has a number, a generation and a **capability**: a per-attempt
    token the runtime checks on every tool call, report and git credential issue. Only the current
@@ -864,7 +864,7 @@ and 20) while the old process might still run and push. Rules:
 3. **Fence before a new attempt.** Before attempt N+1 starts: the orchestrator revokes attempt N's
    capability and its git credentials (the credential helper issues nothing for it), bumps the
    unit's generation, and registers N+1 as current. A **push from attempt N is refused** by the
-   in-cluster git server (the stale-attempt check next to the lease-epoch check, milestone 14);
+   in-cluster git server (the stale-attempt check next to the lease-epoch check, M13);
    `done`, `progress` and mail reads from N are refused with `attempt_changed` or `fenced`.
 4. **No wait for proof.** Because the fence works without proving exit, the new attempt need not
    wait for the old daemon. If the old daemon returns, it receives the revoke, stops the old
@@ -890,22 +890,22 @@ has not decided it (see *Open questions*).
 
 | # | Orca gap | Design rule | Milestone | Test | Decision needed |
 |---|---|---|---|---|---|
-| 1 | Mail consumers are fenced by a generation | Message model rule 5: generation checked on read and ack, bumped on restart, reset and move; for a coordinator it is the lease epoch | 6, 16 | A replaced reader gets `fenced` on read and ack, the mail stays; after a coordinator move the old one is fenced | none |
-| 2 | Replay until acknowledged | Message model rules 2 and 3: one outstanding batch, replayed until `ack`, `read_inbox` tool | 6 | An unacked batch is replayed; an ack of an acked batch is a no-op | Limits (open question 7); Recommended: 16 KiB, 50 messages |
-| 3 | Notice when a question's taker dies | Message model rule 9: one `question_orphaned` notice to the asker, the question stays open | 6 | Kill a coordinator with a question open: the worker gets one notice | none |
-| 4 | No proof of exit means no duplicate (largest gap) | *Attempt fencing*: attempt capability, fence before a new attempt, stale-attempt push refused, `unknown` is not `dead` | 10 (with 14, 20) | Two fake daemons: drop one mid-unit, start attempt 2, bring the first back: its push, `done` and mail reads are refused and the unit has one result | How the push refusal is enforced (open question 2); Recommended: per-attempt git credential plus a server-side attempt check |
-| 5 | Resume the same conversation instead of a new attempt | *Attempt fencing* rule 5: resume once when exit is proven, new fenced attempt when unknown | 9, 10 | A crashed worker on a live daemon resumes once and keeps its attempt; with unknown exit a new attempt is made | Open question 1; Recommended: resume once when exit is proven, otherwise a new fenced attempt |
-| 6 | A report is admitted only from the current attempt and process | Message model rule 6 and *Attempt fencing* rule 3: `done` carries the attempt; refusal `attempt_changed` | 6, 10 | `done` from attempt N after N+1 started is refused with `attempt_changed`; a worker after `/clear` cannot close a unit | none |
-| 7 | Outcome semantics (`failed` means could not finish) | Message envelope `outcome`; a `failed` outcome counts as an attempt toward the 3-attempt breaker, a `succeeded` outcome with listed problems goes to the coordinator for judgment | 6, 9 | `failed` counts toward the breaker; `succeeded` with problems does not and reaches the coordinator | Open question 3; Recommended: as stated |
-| 8 | Permission prompts as events with id, first answer wins, secrets masked | *Message model* (permission prompt) and the `permission` event in *Event-driven wake*; same approval record as merge | 7, 12 | Two answers to one prompt, the second refused; a token in a prompt is masked | Who answers (open question 4); Recommended: only the user, or the coordinator under a standing permission the user granted |
-| 9 | Follow-up to a finished worker | Message model rule 10: an answer after `done` reaches the coordinator as `late_answer`; the worker is not reopened | 6 | An answer to a finished unit arrives at the coordinator as `late_answer` with its thread | Open question 5; Recommended: a new follow-up unit, not a reopened worker |
-| 10 | Progress without a wake; the `stalled` event | `progress` kind never wakes (500 characters); `stalled` and `permission` join the wake list | 7 | A silent unit past the threshold gives one `stalled`; a progress note gives no wake | Stall threshold (open question 6); Recommended: 15 minutes without output, per epic |
-| 11 | Task dependencies and gates as data | Epic units have dependency edges (`blocked`, then `ready`) and an optional gate on a question to the user; first answer wins | 5 | A unit starts only after its dependency is done; a gate is released by the first answer and a second is refused | none |
-| 12 | Per-dispatch capability, revoked on release | *Attempt fencing* rules 1, 3 and 7: capability per attempt, revoked at release and at fence | 10, 11 | A released unit's capability and credentials are rejected | none |
-| 13 | Typed refusals with a next step, and priority | Every refusal has `code`, `reason`, `next` (one table for all tools); `urgent` is delivered before `normal` | 3, 6 | Every refusal in the table has a non-empty `next`; an `urgent` message overtakes a queued `normal` one | Open question 8; Recommended: `urgent` and `normal` only |
+| 1 | Mail consumers are fenced by a generation | Message model rule 5: generation checked on read and ack, bumped on restart, reset and move; for a coordinator it is the lease epoch | M22 (M6 carries the field, M15 sets it from the epoch) | A replaced reader gets `fenced` on read and ack, the mail stays; after a coordinator move the old one is fenced | none |
+| 2 | Replay until acknowledged | Message model rules 2 and 3: one outstanding batch, replayed until `ack`, `read_inbox` tool | M6 | An unacked batch is replayed; an ack of an acked batch is a no-op | Limits (open question 7); Recommended: 16 KiB, 50 messages |
+| 3 | Notice when a question's taker dies | Message model rule 9: one `question_orphaned` notice to the asker, the question stays open | M6 (rule), M9 and M15 (the triggers) | Kill a coordinator with a question open: the worker gets one notice | none |
+| 4 | No proof of exit means no duplicate (largest gap) | *Attempt fencing*: attempt capability, fence before a new attempt, stale-attempt push refused, `unknown` is not `dead` | M22 (own milestone), used by M19; push check in M13 | Two fake daemons: drop one mid-unit, start attempt 2, bring the first back: its push, `done` and mail reads are refused and the unit has one result | How the push refusal is enforced (open question 2); Recommended: per-attempt git credential plus a server-side attempt check |
+| 5 | Resume the same conversation instead of a new attempt | *Attempt fencing* rule 5: resume once when exit is proven, new fenced attempt when unknown | M9 (resume), M19 and M22 (new attempt) | A crashed worker on a live daemon resumes once and keeps its attempt; with unknown exit a new attempt is made | Open question 1; Recommended: resume once when exit is proven, otherwise a new fenced attempt |
+| 6 | A report is admitted only from the current attempt and process | Message model rule 6 and *Attempt fencing* rule 3: `done` carries the attempt; refusal `attempt_changed` | M22, codes in M23 | `done` from attempt N after N+1 started is refused with `attempt_changed`; a worker after `/clear` cannot close a unit | none |
+| 7 | Outcome semantics (`failed` means could not finish) | Message envelope `outcome`; a `failed` outcome counts as an attempt toward the 3-attempt breaker, a `succeeded` outcome with listed problems goes to the coordinator for judgment | M6, read by M10 | `failed` counts toward the breaker; `succeeded` with problems does not and reaches the coordinator | Open question 3; Recommended: as stated |
+| 8 | Permission prompts as events with id, first answer wins, secrets masked | *Message model* (permission prompt) and the `permission` event in *Event-driven wake*; same approval record as merge | M7 (event), M11 (record and answer) | Two answers to one prompt, the second refused; a token in a prompt is masked | Who answers (open question 4); Recommended: only the user, or the coordinator under a standing permission the user granted |
+| 9 | Follow-up to a finished worker | Message model rule 10: an answer after `done` reaches the coordinator as `late_answer`; the worker is not reopened | M6 (late answer), M5 (follow-up unit) | An answer to a finished unit arrives at the coordinator as `late_answer` with its thread | Open question 5; Recommended: a new follow-up unit, not a reopened worker |
+| 10 | Progress without a wake; the `stalled` event | `progress` kind never wakes (500 characters); `stalled` and `permission` join the wake list | M6, M7 | A silent unit past the threshold gives one `stalled`; a progress note gives no wake | Stall threshold (open question 6); Recommended: 15 minutes without output, per epic |
+| 11 | Task dependencies and gates as data | Epic units have dependency edges (`blocked`, then `ready`) and an optional gate on a question to the user; first answer wins | M5, M11 | A unit starts only after its dependency is done; a gate is released by the first answer and a second is refused | none |
+| 12 | Per-dispatch capability, revoked on release | *Attempt fencing* rules 1, 3 and 7: capability per attempt, revoked at release and at fence | M22 (revoke), M10 (release) | A released unit's capability and credentials are rejected | none |
+| 13 | Typed refusals with a next step, and priority | Every refusal has `code`, `reason`, `next` (one table for all tools); `urgent` is delivered before `normal` | M23 (table), M6 (priority) | Every refusal in the table has a non-empty `next`; an `urgent` message overtakes a queued `normal` one | Open question 8; Recommended: `urgent` and `normal` only |
 
-Also from that study, adopted without a decision: the 10, 30, 90, 270, 600 s backoff (milestone 9),
-the rule that an escalation about a still-living worker is ignored (milestone 9), bodies framed as
+Also from that study, adopted without a decision: the 10, 30, 90, 270, 600 s backoff (M9),
+the rule that an escalation about a still-living worker is ignored (M9), bodies framed as
 data from a unit, a coordinator broadcast reaching only its own units, and keeping the audit record
 outside the agent's reach (message model rule 12).
 
@@ -1114,29 +1114,29 @@ is built, and Orca ships.
 
 ## Ranked improvements
 
-1. **Roles, binding and policy first (milestones 1 to 3)**: nothing else works without the role
+1. **Roles, binding and policy first (M1a to M3)**: nothing else works without the role
    field and the per-role rows; cheapest, highest effect, and they delete skill text at once.
-2. **Epic, start gate and events (4, 5, 7)**: the epic object, gate and queue remove the
+2. **Epic, start gate and events (M4, M5, M7)**: the epic object, gate and queue remove the
    supervisor's mechanics, and edge-triggered events remove the heartbeat and polling that cost
    the most today.
 3. **Durable typed messages, pointer delivery, request-id receipts and a conflict rule on
-   answers (6)**: copy Orca's pattern (source); it closes duplicate answers and lost mail.
-4. **Restart ladder, attempt fencing, reset and cleanup (9, 10, 11)**: bounded backoff with a 3-attempt circuit breaker
+   answers (M6)**: copy Orca's pattern (source); it closes duplicate answers and lost mail.
+4. **Restart ladder, attempt fencing, reset and cleanup (M9, M22, M10)**: bounded backoff with a 3-attempt circuit breaker
    keeps long runs alive; cleanup keeps disk under the 6 GiB limit.
-5. **Approval records, permission prompts and runtime merge (12)**: the coordinator never merges on its own authority;
+5. **Approval records, permission prompts and runtime merge (M11)**: the coordinator never merges on its own authority;
    this is what lets the supervisor go.
-6. **State repo in git, without the lease first (14, 15)**: durable coordinator memory with local
-   write-ahead and `state-unsynced`; the lease and move (16) only when a second daemon is real.
-7. **Registry and scheduler (18, 19)** with capacity-phrased errors and no user-facing daemon, then
-   restart on another daemon (20).
-8. **Template reader and one-time copy (17)**: autopilot worker first, commit logged at creation.
+6. **State repo in git, without the lease first (M13, M14)**: durable coordinator memory with local
+   write-ahead and `state-unsynced`; the lease and move (M15) only when a second daemon is real.
+7. **Registry and scheduler (M17, M18)** with capacity-phrased errors and no user-facing daemon, then
+   restart on another daemon (M19).
+8. **Template reader and one-time copy (M16)**: autopilot worker first, commit logged at creation.
 
 ## Gaps found
 
 - A partitioned daemon that still holds a lease is handled by the 60 s TTL and the epoch check on
   push (decided); the right TTL for slow networks is untested.
-- Backup and restore of the in-cluster git server are not designed (milestone 14).
-- No rollout switch is built yet: each rule gets a warn-for-one-release setting (decided; milestone 3).
+- Backup and restore of the in-cluster git server are not designed (M13).
+- No rollout switch is built yet: each rule gets a warn-for-one-release setting (decided; M3).
 - Source of truth is decided: the state repo for what the coordinator decides and remembers, the
   orchestrator database for where units run and their status.
 - Whether one coordinator scales to many epics is untested (design default: epic summaries, then a
@@ -1146,149 +1146,171 @@ is built, and Orca ships.
 
 ## What to build first
 
-Milestones 1 to 3 (role and depth fields, session-to-worktree binding, role policy rows), then 4,
-5 and 7 (start gate, epic queue, session events). They are small, need no new service, and make
-every later milestone testable. Build attempt fencing (10) before restart on another daemon (20):
- it is the largest gap against Orca. Do not start the git server, lease or scheduler (14, 16, 19)
+M1a to M3 (depth, role fields, session-to-worktree binding, role policy rows) and M23 (refusal
+codes), then M4,
+M5 and M7 (start gate, epic queue, session events). They are small, need no new service, and make
+every later milestone testable. Build attempt fencing (M22) before restart on another daemon (M19):
+ it is the largest gap against Orca. Do not start the git server, lease or scheduler (M13, M15, M18)
 before roles and events exist: they are the largest risk and depend on the role model. Build the
-state repo (14, 15) before the lease and the scheduler, since a coordinator with durable state is
+state repo (M13, M14) before the lease and the scheduler, since a coordinator with durable state is
 useful on one daemon.
 
 ## Proposed milestones
 
 Each is sized for one autopilot unit (about 5 files and 200 lines at `effort:medium`, more at
 `high`), has a test named, and keeps `mise run gate` green. They amend the plan above; the spec
-and plan for #2404 will refine them. Numbering is new (22 milestones, see *Changelog*): the gaps
-found in Orca's source (*Orca gaps and where the design covers them*) added milestone 10 and
-amended 3, 5, 6, 7, 9, 12, 14, 16, 21; the old milestones 10 to 21 are now 11 to 22.
+and plan for #2404 will refine them. **The plan is the authority for milestone numbers:** `specs/2286-orchestrator-bots/plan.md`
+(PR #2411) numbers M0 to M25 and this list uses its numbers and order of build (first wave: M1a,
+M1b, M2, M3, M23, M4 to M7). Differences from the first revision of this document: M1 is split into
+M1a and M1b; M12 into M12a (creation and project selection) and M12b (enforcement,
+`project_not_assigned`); creation moved from M21 to M12a; M22 (attempt and reader fencing), M23
+(refusal-code table), M24 (cross-project tools) and M25 (budgets and audit) are added. If the plan
+renumbers, follow the plan.
 
-1. **Role and depth fields.** Store `role` (`coordinator`, `worker`) and `depth` on session and
-   worktree creation; agents cannot set them; `neighbourhood` reports both. Test: daemon test for
-   refusal and report.
-2. **Session-to-worktree binding.** One session per worktree enforced at `create_session` and
-   `start_session`; resume reuses the same binding. Test: second session in a worktree refused.
-3. **Role policy rows and typed refusals.** Add `role` to `Caller`; rows in `decide`: worker
-   cannot create sessions or worktrees, coordinator cannot write repo files or push; each row has
-   a setting that warns for one release and then blocks. Every refusal of every tool carries a
-   `code`, a `reason` and a `next` step (one shared refusal-code table). The coordinator layout
-   check is milestone 15, not part of this one. Test: table tests in `micold-core`, including a
-   row in warn mode and a test that every refusal in the table has a non-empty `next`.
-4. **Start gate and cap in the daemon.** Port `supervisor.sh cap` and `gate` (memory, load, count)
-   into a pure core function called by `create_session`. Test: table test plus refusal reason.
-   Then delete the script's duplicate in the skill.
-5. **Epic record, unit queue and dependencies.** Store epics and units; queue in `queued N`
-   order; start the lowest on a free slot; `Touches:` overlap hold; **dependency edges between
-   units** (a unit is `blocked` until its dependencies are done, then `ready`) and a **gate** (a
-   unit may wait on one question to the user); user-only reorder. Test: in-process daemon test,
-   including a unit that starts only after its dependency is done and a gate released by the first
-   answer.
-6. **Durable typed messages and routing.** The message envelope and delivery rules (*Message
-   model*): records with ids, `seq`, kinds, `priority`, `outcome` and size limit; one outstanding
-   batch per mailbox **replayed until acknowledged** (`read_inbox`, `ack`); **consumer
-   generation** fencing; `request_id` receipts so a retried mutation is replayed; router for
-   question up, answer down, `done`; pointer delivery; a **notice to the asker** when the party
-   holding its question stops; a **route for an answer that arrives after `done`**; typed
-   `progress` records that never wake; `send_parent_input` writes a record. Test: routing and
-   resume; an unacked batch is replayed and an ack of an acked batch is a no-op; a replaced reader
-   gets `fenced` and the mail stays; a replayed request does not repeat; killing a coordinator
-   with a question open produces one notice to the worker; an answer after `done` reaches the
-   coordinator as a `late_answer`.
-7. **Session events to the coordinator.** Stopped, idle, asked, done, **stalled** and
-   **permission** delivered to the owning coordinator with ids, at least once, edge-triggered (no
-   timers); a parked coordinator is woken promptly, with bursts batched into one delivery and a
-   wake that waits for a free slot when the cap is full (*Event-driven wake*); `progress` notes
-   never wake. Events and messages pass only through the orchestrator, never a direct channel
-   between daemons (target topology). Test: kill a child, assert one `stopped`; park the
-   coordinator, finish a worker, assert a wake with one batched delivery; fill the cap and assert
-   the wake queues and the event is kept; a silent unit past the stall threshold produces one
-   `stalled`; a progress note produces no wake. Removes the heartbeat from the skills.
-8. **PR events.** Merged, conflicting and checks-finished events from the orchestrator side. Test:
-   kind e2e with a merged PR.
-9. **Restart ladder, outcomes and reset.** Restart with bounded backoff (10, 30, 90, 270, 600 s),
-   3 attempts, then the unit fails and `escalated` fires; stale-base refusal is not an attempt;
-   an escalation about a worker that is still alive is ignored; **outcome semantics** (`failed`
-   means could not finish, finished work with bad results is `succeeded` and its body lists the
-   problems); **resume the same conversation once** when the daemon proves the process exited,
-   otherwise a new attempt (*Attempt fencing*); `reset` with the four preconditions and preamble
-   re-injection. Test: daemon test with a killed child and a reset; a crashed worker on a live
-   daemon resumes once in the same conversation and keeps its attempt; a `failed` outcome counts
-   toward the breaker and a `succeeded` one with problems does not.
-10. **Attempt fencing and capability revocation.** The design in *Attempt fencing*: an attempt
-    number and generation per unit; a per-attempt capability and credentials revoked at release or
-    when a new attempt starts; a push from a stale attempt refused; `done` accepted only from the
-    current attempt and process; a lost daemon is `unknown`, never `dead`; the old worktree
-    reported as an orphan. Test: with two fake daemons, drop one mid-unit, start attempt 2, bring
-    the first back: its push is refused, its `done` is refused with `attempt_changed`, its mail
-    reads return `fenced`, and the unit has exactly one result.
-11. **Cleanup after done.** The four checks, then `delete_worktree`; the unit's capability is
-    revoked at release. Test: unmerged PR, dirty worktree and foreign parent are each refused; a
-    released unit's capability is rejected.
-12. **Approval records, permission prompts and runtime merge.** The user's approval is stored per
-    PR, and the user may grant a standing auto-merge permission per coordinator and project; the
-    runtime performs the merge for a coordinator's request only with one of them, and audits it.
-    A worker stopped at a **permission prompt** becomes an `escalation` with an id: first answer
-    wins, a conflicting answer is refused (`answer_conflict`), secrets are masked in the summary.
-    Test: merge refused without either, done with a PR approval, done with a standing permission,
-    refused after the permission is revoked; two answers to one prompt, the second refused; a
-    token in a prompt is masked in the event.
-13. **Coordinator assignments and project-less parent.** Orchestrator store: coordinator record
-    (no owner project), `coordinator_projects` as the permission the user sets at creation and is the
-    only one to change, unit rows keyed by epic, project and unit; the parent link and
-    `neighbourhood` accept a project-less parent. Test: store tests; a worker in any project reports
-    the right parent; a coordinator call that would change its own project selection is refused.
-14. **Internal git server and coordinator state repo.** An internal git server deployed in the
-    cluster with the orchestrator (Kubernetes assumed); one repo per coordinator or a branch per
-    coordinator, whichever is simpler; per-daemon short-lived credentials from the orchestrator;
-    secret check on push; no force-push; the lease-epoch check on push, and the stale-attempt
-    check on unit branches (milestone 10). Test: in-process orchestrator test: create, clone, push,
-    refused secret, refused force-push, refused stale-attempt push.
-15. **Coordinator state worktree.** Runtime creates the state worktree from the state repo:
-    layout, layout check (a write outside it is reported and the next delegation refused until
-    fixed), commit per change, debounced push, push-failure handling and `state-unsynced`, user
-    edits to only the latest `memory.md` and `decisions.md`, preamble that rereads state after
-    restart or reset. Test: restart and reset keep the ledger; push failure keeps the coordinator
-    running.
-16. **Lease, epoch and move.** Per-coordinator lease and epoch (TTL 60 s, renewed by the daemon
-    heartbeat, never by the coordinator), fenced push, takeover after expiry; the epoch is also the
-    coordinator's mailbox generation, so after a move the old coordinator's outstanding batch is
-    fenced; the move flow with a context reset as resume point. Test: two fake daemons;
-    stale-epoch push refused; the old coordinator's read and ack return `fenced`; coordinator
-    resumes on the second daemon.
-17. **Template reader and one-time copy.** Configure `{url, ref}`; resolve to a commit; read-only
-    shallow fetch; validate as data; at coordinator creation copy the files once into the new
-    state repo (`template/`, provenance trailer `template: <url>@<commit>`); at worker creation
-    copy the worker files once into an ignored directory of the worktree; refuse creation with a
-    reason when the reference is unreachable. No update flow. The autopilot worker preamble first
-    (replaces the pasted orchestrator block). Test: from a local fixture repository, creation
-    copies the files and records the commit; a write to the reference fails; a later change to the
-    fixture does not alter an existing coordinator; an unreachable reference refuses only a new
-    creation while an existing coordinator restarts; a path escape is rejected.
-18. **Daemon registry facts.** Each daemon reports memory, live sessions, load and the repos it
-    holds; the orchestrator stores them with health. Test: link test with two fake daemons.
-19. **Daemon selection and start flow.** Pure core function (eligible, healthy, capacity and
-    memory headroom, affinity, least loaded); reserve, create worktree, start session, confirm,
-    with release and retry on the next candidate; creation of a coordinator or worker goes
-    through it; a reservation expires after 120 s; the single-daemon start is the first shortcut,
-    the one-pod-per-instance topology the target; the global queue uses it. User-facing text and
-    tool results carry no daemon name and phrase refusals as capacity or availability. Test: table
-    tests; a failing start retries elsewhere; a test that scans tool results and messages for
-    daemon ids.
-20. **Restart on another daemon.** Daemon lost: a new attempt from the pushed branch on another
-    daemon **after the old attempt is fenced** (milestone 10), old worktree reported as orphan.
-    Test: kind e2e that drops a daemon mid-unit and checks that the unit has one result.
-21. **Role preambles and skill shrink.** Serve the preamble per role from the runtime; it names
-    the ids and the three calls (`ask`, `done`, `read_inbox`) and the `Q`, `A`, `DONE`, `CLEAR`
-    text disappears from the skills; cut the skills to the judgment parts (rules 1 to 26 above
-    removed from them); rename the `orchestrator-bot` skill to the coordinator name and delete
-    `autopilot-supervisor`. Test: skill length and a manual run on the kind stack.
-22. **Coordinator registry, creation and question inbox.** Epic M2 and M4 re-scoped to the role
-    model. Creating a coordinator is a user action in the web client: choose the template, the name
-    and the projects it may use (a multi-select of the projects the user can access); the runtime
-    stores the selection as `coordinator_projects`, and only the user edits it afterwards. Test:
-    store tests and web e2e: create with two projects selected, the coordinator creates a worker
-    in each and is refused in a third, the user changes the selection, the coordinator cannot.
-
-Cross-project tools (epic M3), budgets and audit (epic M6) follow unchanged.
+- **M1a depth limit.** Already specified and tasked in `specs/2286-orchestrator-bots-m1-depth`;
+  its derived `bot|lead|worker` label is superseded by M1b. Test: as in that plan.
+- **M1b stored role.** Store `role` (`coordinator`, `worker`) and `depth` on session and worktree
+  creation; agents cannot set them; `neighbourhood` reports both. Test: daemon test for refusal and
+  report; a role an agent passes is ignored.
+- **M2 session-to-worktree binding.** One session per worktree enforced at `create_session` and
+  `start_session`; resume reuses the same binding. Test: second session in a worktree refused.
+- **M3 role policy rows.** Add `role` to `Caller`; rows in `decide`: worker
+  cannot create sessions or worktrees, coordinator cannot write repo files or push; each row has
+  a setting that warns for one release and then blocks. The coordinator layout check is M14, not
+  part of this one; the shared refusal-code table is M23. Test: table tests in `micold-core`,
+  including a row in warn mode.
+- **M23 refusal-code table (built right after M3).** One shared table of refusal codes
+  (`code`, `reason`, `next`) for all tools (`depth_limit`, `no_capacity`, `fenced`,
+  `project_not_assigned`, `request_mismatch`, `attempt_changed`, and so on); every refusal says what
+  to do next. Test: every refusal in the table has a non-empty `next`; every tool refusal carries
+  `code` and `next`.
+- **M4 start gate and cap in the daemon.** Port `supervisor.sh cap` and `gate` (memory, load, count)
+  into a pure core function called by `create_session`. Test: table test plus refusal reason.
+  Then delete the script's duplicate in the skill.
+- **M5 epic record, unit queue and dependencies.** Store epics and units; queue in `queued N`
+  order; start the lowest on a free slot; `Touches:` overlap hold; **dependency edges between
+  units** (a unit is `blocked` until its dependencies are done, then `ready`) and a **gate** (a
+  unit may wait on one question to the user); user-only reorder. Test: in-process daemon test,
+  including a unit that starts only after its dependency is done and a gate released by the first
+  answer.
+- **M6 durable typed messages and routing.** The message envelope and delivery rules (*Message
+  model*): records with ids, `seq`, kinds, `priority`, `outcome` and size limit; one outstanding
+  batch per mailbox **replayed until acknowledged** (`read_inbox`, `ack`); **consumer
+  generation** fencing; `request_id` receipts so a retried mutation is replayed; router for
+  question up, answer down, `done`; pointer delivery; a **notice to the asker** when the party
+  holding its question stops; a **route for an answer that arrives after `done`**; typed
+  `progress` records that never wake; `send_parent_input` writes a record. Test: routing and
+  resume; an unacked batch is replayed and an ack of an acked batch is a no-op; a replaced reader
+  gets `fenced` and the mail stays; a replayed request does not repeat; killing a coordinator
+  with a question open produces one notice to the worker; an answer after `done` reaches the
+  coordinator as a `late_answer`.
+- **M7 session events to the coordinator.** Stopped, idle, asked, done, **stalled** and
+  **permission** delivered to the owning coordinator with ids, at least once, edge-triggered (no
+  timers); a parked coordinator is woken promptly, with bursts batched into one delivery and a
+  wake that waits for a free slot when the cap is full (*Event-driven wake*); `progress` notes
+  never wake. Events and messages pass only through the orchestrator, never a direct channel
+  between daemons (target topology). Test: kill a child, assert one `stopped`; park the
+  coordinator, finish a worker, assert a wake with one batched delivery; fill the cap and assert
+  the wake queues and the event is kept; a silent unit past the stall threshold produces one
+  `stalled`; a progress note produces no wake. Removes the heartbeat from the skills.
+- **M8 PR events.** Merged, conflicting and checks-finished events from the orchestrator side. Test:
+  kind e2e with a merged PR.
+- **M9 restart ladder, outcomes and reset.** Restart with bounded backoff (10, 30, 90, 270, 600 s),
+  3 attempts, then the unit fails and `escalated` fires; stale-base refusal is not an attempt;
+  an escalation about a worker that is still alive is ignored; **outcome semantics** (`failed`
+  means could not finish, finished work with bad results is `succeeded` and its body lists the
+  problems); **resume the same conversation once** when the daemon proves the process exited,
+  otherwise a new attempt (*Attempt fencing*); `reset` with the four preconditions and preamble
+  re-injection. Test: daemon test with a killed child and a reset; a crashed worker on a live
+  daemon resumes once in the same conversation and keeps its attempt; a `failed` outcome counts
+  toward the breaker and a `succeeded` one with problems does not.
+- **M10 cleanup after done.** The four checks, then `delete_worktree`; the unit's capability is
+  revoked at release. Test: unmerged PR, dirty worktree and foreign parent are each refused; a
+  released unit's capability is rejected.
+- **M11 approval records, permission prompts and runtime merge.** The user's approval is stored per
+  PR, and the user may grant a standing auto-merge permission per coordinator and project; the
+  runtime performs the merge for a coordinator's request only with one of them, and audits it.
+  A worker stopped at a **permission prompt** becomes an `escalation` with an id: first answer
+  wins, a conflicting answer is refused (`answer_conflict`), secrets are masked in the summary.
+  Test: merge refused without either, done with a PR approval, done with a standing permission,
+  refused after the permission is revoked; two answers to one prompt, the second refused; a
+  token in a prompt is masked in the event.
+- **M22 attempt fencing and capability revocation.** The design in *Attempt fencing*: an attempt
+  number and generation per unit; a per-attempt capability and credentials revoked at release or
+  when a new attempt starts; a push from a stale attempt refused; `done` accepted only from the
+  current attempt and process; a lost daemon is `unknown`, never `dead`; the old worktree
+  reported as an orphan. Test: with two fake daemons, drop one mid-unit, start attempt 2, bring
+  the first back: its push is refused, its `done` is refused with `attempt_changed`, its mail
+  reads return `fenced`, and the unit has exactly one result.
+- **M12a coordinator creation and project selection.** The user creates a coordinator and
+  selects, as part of creation, the projects it may use (only projects the user can access; the only
+  ones where it may create workers). `create_coordinator` and `set_coordinator_projects` are user
+  only: the selection changes later by the user, never by the coordinator. Store: coordinator record
+  (no owner project), `coordinator_projects` as the permission, unit rows keyed by epic, project
+  and unit. Test: store tests; a project the user cannot access cannot be selected; a coordinator's
+  or worker's attempt to create a coordinator or change a selection is refused.
+- **M12b selection enforcement and project-less parent.** The orchestrator checks the permission
+  at worker creation and refuses with `project_not_assigned` (`next`: ask the user to add the
+  project); an opt-out applies to new units only; the parent link and `neighbourhood` accept a
+  project-less parent. Test: a worker in a project that was not selected is refused with
+  `project_not_assigned`; a worker in a selected project reports the right parent; a deselection
+  affects new units only.
+- **M13 internal git server and coordinator state repo.** An internal git server deployed in the
+  cluster with the orchestrator (Kubernetes assumed); one repo per coordinator or a branch per
+  coordinator, whichever is simpler; per-daemon short-lived credentials from the orchestrator;
+  secret check on push; no force-push; the lease-epoch check on push, and the stale-attempt
+  check on unit branches (M22). Test: in-process orchestrator test: create, clone, push,
+  refused secret, refused force-push, refused stale-attempt push.
+- **M14 coordinator state worktree.** Runtime creates the state worktree from the state repo:
+  layout, layout check (a write outside it is reported and the next delegation refused until
+  fixed), commit per change, debounced push, push-failure handling and `state-unsynced`, user
+  edits to only the latest `memory.md` and `decisions.md`, preamble that rereads state after
+  restart or reset. Test: restart and reset keep the ledger; push failure keeps the coordinator
+  running.
+- **M15 lease, epoch and move.** Per-coordinator lease and epoch (TTL 60 s, renewed by the daemon
+  heartbeat, never by the coordinator), fenced push, takeover after expiry; the epoch is also the
+  coordinator's mailbox generation, so after a move the old coordinator's outstanding batch is
+  fenced; the move flow with a context reset as resume point. Test: two fake daemons;
+  stale-epoch push refused; the old coordinator's read and ack return `fenced`; coordinator
+  resumes on the second daemon.
+- **M16 template reader and one-time copy.** Configure `{url, ref}`; resolve to a commit; read-only
+  shallow fetch; validate as data; at coordinator creation copy the files once into the new
+  state repo (`template/`, provenance trailer `template: <url>@<commit>`); at worker creation
+  copy the worker files once into an ignored directory of the worktree; refuse creation with a
+  reason when the reference is unreachable. No update flow. The autopilot worker preamble first
+  (replaces the pasted orchestrator block). Test: from a local fixture repository, creation
+  copies the files and records the commit; a write to the reference fails; a later change to the
+  fixture does not alter an existing coordinator; an unreachable reference refuses only a new
+  creation while an existing coordinator restarts; a path escape is rejected.
+- **M17 daemon registry facts.** Each daemon reports memory, live sessions, load and the repos it
+  holds; the orchestrator stores them with health. Test: link test with two fake daemons.
+- **M18 daemon selection and start flow.** Pure core function (eligible, healthy, capacity and
+  memory headroom, affinity, least loaded); reserve, create worktree, start session, confirm,
+  with release and retry on the next candidate; creation of a coordinator or worker goes
+  through it; a reservation expires after 120 s; the single-daemon start is the first shortcut,
+  the one-pod-per-instance topology the target; the global queue uses it. User-facing text and
+  tool results carry no daemon name and phrase refusals as capacity or availability. Test: table
+  tests; a failing start retries elsewhere; a test that scans tool results and messages for
+  daemon ids.
+- **M19 restart on another daemon.** Daemon lost: a new attempt from the pushed branch on another
+  daemon **after the old attempt is fenced** (M22), old worktree reported as orphan.
+  Test: kind e2e that drops a daemon mid-unit and checks that the unit has one result.
+- **M20 role preambles and skill shrink.** Serve the preamble per role from the runtime; it names
+  the ids and the three calls (`ask`, `done`, `read_inbox`) and the `Q`, `A`, `DONE`, `CLEAR`
+  text disappears from the skills; cut the skills to the judgment parts (rules 1 to 26 above
+  removed from them); rename the `orchestrator-bot` skill to the coordinator name and delete
+  `autopilot-supervisor`. Test: skill length and a manual run on the kind stack.
+- **M21 coordinator registry and question inbox.** Web pages to see coordinators, their
+  trees and epics and every pending question with its request id; answers route by request id;
+  creation is the form of the M12a API (a multi-select of the projects the user can access) and the
+  user alone changes the selection afterwards. Test: store tests and web e2e: create with two
+  projects selected, the coordinator creates a worker in each and is refused in a third, the user
+  changes the selection, the coordinator cannot.
+- **M24 cross-project tools** (old epic M3): project-qualified refs `project / worktree`,
+  authorized against the user's selection of M12a (a call naming an unselected project is refused
+  with `project_not_assigned`), never a daemon. Test: two-daemon test.
+- **M25 budgets and audit** (old epic M6 remainder): per-coordinator limits (live workers,
+  spend), append-only audit of delegation and answers.
 
 ## Open questions
 
@@ -1355,7 +1377,7 @@ The previous four questions were answered by the user:
 - **Coordinator weight in the cap:** one third of a worker now, parked when idle once events
   exist.
 - **Coordinator writes outside the layout:** the runtime reports it and refuses the next
-  delegation until fixed; it does not block milestone 3.
+  delegation until fixed; it does not block M3.
 - **Worker reassignment:** never, a worker stays in its project.
 - **Project selection:** when the user creates a coordinator, the user selects the projects on
   which it may create workers; the runtime enforces it; only the user can change it later, never
@@ -1490,7 +1512,13 @@ and the user's words are logged in `orchestrator-roles-decisions.md`. Structure 
   the design covers them* (table: gap, design rule, milestone, test, decision needed); runtime
   duties for the epic, coordinator and worker amended (dependencies and gates, attempt-bound
   reports, outcome, permission prompts, orphan notice, late answer, `stalled`); eight new open
-  questions with Recommended answers (none decided). **Milestones renumbered to 22:** new
-  milestone 10 (attempt fencing, capability revocation); 3, 5, 6, 7, 9, 12, 14, 16, 21 amended;
-  the old 10 to 21 are now 11 to 22. Entries of earlier revisions keep their old numbers.
+  questions with Recommended answers (none decided).
+- **Milestone numbers follow the plan.** The plan in PR #2411 (`specs/2286-orchestrator-bots/plan.md`)
+  is the authority. Proposed milestones now use its M0 to M25 and its build order: M1 split into
+  M1a and M1b; M12 split into M12a (coordinator creation and project selection) and M12b
+  (enforcement, `project_not_assigned`); creation moved from M21 to M12a; added M22 (attempt and
+  reader fencing), M23 (refusal-code table, right after M3), M24 (cross-project tools) and M25
+  (budgets and audit). Every milestone reference in this document and in
+  `orchestrator-roles-decisions.md` uses these numbers; entries of earlier revisions below use the
+  numbers of the first revision (M1 to M21), which are unchanged except as listed.
 - **Not done here:** any spec, plan or code.
