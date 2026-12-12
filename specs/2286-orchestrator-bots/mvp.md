@@ -47,7 +47,7 @@ per worktree (decision 3).
 | 13 | M24 cross-project tools (cut) | #2455 | (b) with (c) | M12b, M18 | Project-qualified refs for the coordinator's tools, forwarded by the orchestrator to the daemon holding the unit; worker replies routed back (D4). | L |
 
 The plan's edges M18 → M13, M16 and M12a → M5 (full) are replaced by the cuts above; M14 here
-depends on M12a instead of M13. Parallel lines: M17 can start after M4, beside M5 and M12a; the
+depends on M12a instead of M13. Parallel lines: M17 can start after M4, beside M5, M12a and M14; the
 pods line below can start at once.
 
 Total: 13 milestones, 4 already filed (#2413 to #2416), 9 new (#2447 to #2455). Two are L, five M,
@@ -98,7 +98,7 @@ daemon in a cluster already (`docs/user-guide/kubernetes-daemons.md`).
 | Daemon reaches the orchestrator through a Unix socket on the shared `/run/micold` | `deployment.yaml` (`run` volume, `SEED_ORCHESTRATOR_SOCKET`), `files/seed-catalog.sh`, `endpoint.rs` `orchestrator_beside` and `link_endpoint` | Use the link Service over mTLS; seed writes a URL and CA, not a socket. |
 | Daemon directories live on the orchestrator's PVC | `_helpers.tpl` `micold.daemonDir`, `micold.daemonMount`; `hostData` `daemon-<i>/` | One PVC per daemon pod (`volumeClaimTemplates`). |
 | Daemon identity is the sidecar index | `SEED_NAME=local-<i>` in `deployment.yaml` | StatefulSet ordinal, client certificate per pod through enrollment. |
-| Test daemon and e2e use the shared socket via `kubectl exec` into the orchestrator pod | `deployment.yaml` `test-daemon`, `crates/micold-daemon/tests/e2e_link.rs` | Dial the link Service from a test pod. |
+| Test daemon and e2e use the shared socket via `kubectl exec` into the orchestrator pod | `deployment.yaml` `test-daemon`, `crates/micold-daemon/src/e2e_link.rs` | Dial the link Service from a test pod. |
 | Builds share one `target-shared/` and one lock beside the root checkout | `scripts/build-lock.sh` (target dir from the common git dir; lock on the git dir) | Per-pod cache and lock; size each PVC for one cache (about 30 GB for this repo per the script's comments) or share a read-only cache. |
 | Worktrees under `<clone>/.claude/worktrees` of one clone root | `crates/micold-daemon/src/runs.rs`, `storage.clone_root` | Fine per pod (each pod clones); no cross-daemon worktree paths may be stored. |
 | One cgroup limit sets the number of live units (host daemon 6 GiB, three units) | `scripts/autopilot/supervisor.sh` cap and gate, `scripts/lib/memory.sh` | Per-pod cgroup: M4's gate is per daemon, M17 sums them; see below. |
