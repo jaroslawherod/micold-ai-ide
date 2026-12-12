@@ -204,8 +204,8 @@ job's `if:`.
 ## The build plan (`ci-plan.sh`)
 
 `scripts/ci-plan.sh [<base> [<head>]]` (`mise run ci-plan`, defaults `origin/main` and `HEAD`) prints
-what a change needs as one JSON document, and the reason on stderr (#2382). No workflow reads it yet;
-a later milestone wires it into `ci.yml` and the job matrix.
+what a change needs as one JSON document, and the reason on stderr (#2382). `classify` runs it and the
+jobs below read it ([How the jobs use the plan](#how-the-jobs-use-the-plan)).
 
 ```json
 {"rust": {"crates": [], "shards": 0, "run_lint": false, "run_mutants": false},
@@ -290,6 +290,37 @@ complete` and its name are unchanged and treat skipped as satisfied.
 
 **Notification.** The nightly run's tracking issue now mentions the author of the commit it tested,
 as a direct push's does.
+
+### How the jobs use the plan
+
+`classify` runs `ci-plan.sh` after the change classifier and exposes the JSON as its `plan` output, with
+`plan_rust` and `plan_client` (does the plan need the Rust jobs, the client jobs). The run summary prints
+what it selected and the reason for each skip, and the plan script's own reasons. The jobs read the plan
+through `scripts/ci-plan-select.sh` (tested by `scripts/tests/ci-plan-select.test.sh`), never with their
+own jq:
+
+| Job step | Takes from the plan |
+| --- | --- |
+| `lint`: clippy | `-p <crate>` for the selected crates; `--workspace` when the plan is full, names `*`, or names every crate. `cargo fmt` and clippy of `micold-core` stay workspace-wide. |
+| `test`: build, nextest, doctests | the same selection; the `micold-core` and `micold-daemon` steps (core tests, release budgets, timed history tests) run when the selection has that crate |
+| `client`: Jest | `--findRelatedTests <changed files>`; the whole suite for `*`, an empty list, main and the nightly |
+| `client-e2e`: Playwright | the changed spec files; every spec for `*`; none when the plan lists none |
+
+A Rust or client job also runs when the plan needs it (`plan_rust`, `plan_client`), on top of the existing
+`rust` and `client` outputs, so the plan can add work but never remove what those outputs select. Not
+touched here: nextest sharding, caching, the shell suites in `lint` (all run), `mutants`, and the
+`kube`, `sandbox` and `ssh-remote` jobs.
+
+**Safety.** An error or an unparsable plan is empty, and every consumer reads an empty plan as
+everything: the whole workspace, the whole Jest suite, every spec, both job groups needed. `main`,
+nightly and release runs are `full`. `ci-plan.test.sh` and `ci-plan-select.test.sh` must be green
+before `ci.yml` changes.
+
+**`ci complete` compares the plan with what ran.** On top of the `rust=false` check, a Rust job or a
+client job (`client`, `client-e2e`, `client-e2e-stack`) that the plan needs and that was skipped
+is BLOCKED, as is every such job when the plan is missing or unparsable. A job the plan selected that
+did not run at all (no result, cancelled) is already blocked. A documentation-only change needs neither.
+`scripts/tests/ci-complete-verdict.test.sh` pins it.
 
 ## The merge gate
 

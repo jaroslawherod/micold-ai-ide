@@ -7,6 +7,13 @@ V="$ROOT/scripts/ci-complete-verdict.sh"
 failures=0
 cases=0
 
+# The build plans (#2382): a Rust change with no client change, and a change that selects nothing.
+plan_rust='{"rust":{"crates":["micold-core"]},"client":{"jest":[],"e2e":[]},"shell":[],"full":false}'
+plan_none='{"rust":{"crates":[]},"client":{"jest":[],"e2e":[]},"shell":[],"full":false}'
+plan_client='{"rust":{"crates":[]},"client":{"jest":["apps/client/src/a.ts"],"e2e":[]},"shell":[],"full":false}'
+plan_full='{"rust":{"crates":["*"]},"client":{"jest":["*"],"e2e":["*"]},"shell":[],"full":true}'
+all_ran=(CLIENT=success CLIENTE2E=success CLIENTE2ESTACK=success)
+
 # run <name> <want-exit> <KEY=VAL>... : every job succeeded unless overridden.
 run() {
   local name="$1" want="$2"; shift 2
@@ -15,7 +22,7 @@ run() {
     TEST=success LINUXDAEMONS=success SANDBOX=skipped SSHREMOTE=skipped KUBECHART=skipped \
     KUBEE2E=skipped LOCALSTACKKIND=skipped DOCS=success ASSERTIONS=success DIFFCOVERAGE=success \
     MUTANTS=success EVENT=pull_request RUST=true DOCS_ONLY=false FULL_CI=false PR_PROVEN=false \
-    GITHUB_STEP_SUMMARY=/dev/null "$@" "$V" 2>&1)"
+    PLAN="$plan_rust" GITHUB_STEP_SUMMARY=/dev/null "$@" "$V" 2>&1)"
   got=$?
   cases=$((cases + 1))
   if [ "$got" -ne "$want" ]; then
@@ -31,7 +38,7 @@ run "a failed job blocks" 1 TEST=failure
 run "a cancelled job blocks" 1 CLIENT=cancelled
 
 # rust=false on a pull request: the Rust jobs are legitimately skipped.
-rust_off=(EVENT=pull_request RUST=false LINT=skipped TEST=skipped LINUXDAEMONS=skipped MUTANTS=skipped DIFFCOVERAGE=skipped)
+rust_off=(PLAN="$plan_none" EVENT=pull_request RUST=false LINT=skipped TEST=skipped LINUXDAEMONS=skipped MUTANTS=skipped DIFFCOVERAGE=skipped)
 run "rust=false, Rust jobs skipped" 0 "${rust_off[@]}"
 run "rust=false, a Rust job still failing" 1 "${rust_off[@]}" LINT=failure
 
@@ -57,6 +64,22 @@ run "proven push, test skipped" 1 EVENT=push PR_PROVEN=true TEST=skipped
 # Guardrails stay advisory unless their switch is true.
 run "advisory mutants red" 0 MUTANTS=failure
 run "blocking mutants red" 1 MUTANTS=failure GUARDRAIL_MUTANTS_BLOCK=true
+
+# The build plan is compared with what ran (#2382).
+run "plan needs Rust, rust=false, Rust jobs skipped" 1 "${rust_off[@]}" PLAN="$plan_rust"
+run "plan selects nothing, rust=false, skipped" 0 "${rust_off[@]}" PLAN="$plan_none"
+run "plan needs the client, client skipped" 1 PLAN="$plan_client" RUST=false LINT=skipped TEST=skipped LINUXDAEMONS=skipped
+run "plan needs the client, client ran" 0 PLAN="$plan_client" RUST=false LINT=skipped TEST=skipped LINUXDAEMONS=skipped "${all_ran[@]}"
+run "plan needs the client, e2e stack skipped" 1 PLAN="$plan_client" RUST=false LINT=skipped TEST=skipped LINUXDAEMONS=skipped CLIENT=success CLIENTE2E=success
+run "plan needs the client, e2e cancelled" 1 PLAN="$plan_client" RUST=false LINT=skipped TEST=skipped LINUXDAEMONS=skipped CLIENT=success CLIENTE2E=cancelled CLIENTE2ESTACK=success
+run "full plan, everything ran" 0 PLAN="$plan_full" "${all_ran[@]}"
+run "full plan, client skipped" 1 PLAN="$plan_full" CLIENT=skipped CLIENTE2E=success CLIENTE2ESTACK=success
+run "no plan, client skipped (selects everything)" 1 PLAN=
+run "garbage plan, client skipped" 1 PLAN="not json"
+run "no plan, rust=false, lint skipped" 1 "${rust_off[@]}" PLAN=
+run "no plan, everything ran" 0 PLAN= "${all_ran[@]}"
+run "docs only, no plan, everything skipped" 0 DOCS_ONLY=true RUST=false EVENT=push PLAN= LINT=skipped TEST=skipped LINUXDAEMONS=skipped
+run "proven push, full plan, lint skipped" 0 EVENT=push PR_PROVEN=true PLAN="$plan_full" LINT=skipped "${all_ran[@]}"
 
 # The summary names what was selected.
 tmp="$(mktemp)"

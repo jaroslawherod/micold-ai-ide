@@ -67,6 +67,11 @@ jobs:
       pr_proven: ${{ steps.proven.outputs.pr_proven }}
       test_os: ${{ steps.proven.outputs.test_os }}
       reason: ${{ steps.verdict.outputs.reason }}
+      # #2382: the build plan (scripts/ci-plan.sh, JSON; empty when unusable, which selects everything),
+      # and whether it needs the Rust jobs and the client jobs. Jobs read it through scripts/ci-plan-select.sh.
+      plan: ${{ steps.verdict.outputs.plan }}
+      plan_rust: ${{ steps.verdict.outputs.plan_rust }}
+      plan_client: ${{ steps.verdict.outputs.plan_client }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -97,6 +102,13 @@ jobs:
             | tee -a "$GITHUB_OUTPUT"
           echo "full_ci=$FORCE_FULL_CI" >> "$GITHUB_OUTPUT"
           cat "$RUNNER_TEMP/offenders.txt"
+          # #2382: the build plan. A plan that does not parse is dropped (empty), and every consumer
+          # reads an empty plan as "everything".
+          plan="$(scripts/ci-plan.sh "$BASE" HEAD 2> "$RUNNER_TEMP/plan-reasons.txt")" && plan="$(jq -c . <<<"$plan")" || plan=""
+          export PLAN="$plan"
+          echo "plan=$plan" >> "$GITHUB_OUTPUT"
+          if scripts/ci-plan-select.sh rust-needed; then echo "plan_rust=true"; else echo "plan_rust=false"; fi >> "$GITHUB_OUTPUT"
+          if scripts/ci-plan-select.sh client-needed; then echo "plan_client=true"; else echo "plan_client=false"; fi >> "$GITHUB_OUTPUT"
       # #959: a push to main repeats the PR run unless the merged PR's head tree is the pushed tree.
       # Only a push can be proven; the nightly schedule and pull requests are always false, so the
       # nightly keeps running everything. Any doubt in the script is false. `test_os` is the matrix
@@ -132,6 +144,7 @@ jobs:
           KUBE_PATHS: ${{ steps.verdict.outputs.kube_paths }}
           CLIENT: ${{ steps.verdict.outputs.client }}
           REASON: ${{ steps.verdict.outputs.reason }}
+          PLAN: ${{ steps.verdict.outputs.plan }}
         run: |
           if [ "$DOCS_ONLY" = "true" ]; then
             headline="**Documentation-only change** — lint, build and test are skipped."
@@ -162,6 +175,23 @@ jobs:
               echo '</details>'
             fi
           } >> "$GITHUB_STEP_SUMMARY"
+          # #2382: what the plan selected, and why each skip is a skip.
+          {
+            echo
+            echo "### build plan"
+            echo
+            scripts/ci-plan-select.sh summary
+            if [ -s "$RUNNER_TEMP/plan-reasons.txt" ]; then
+              echo
+              echo '<details><summary>Plan reasons</summary>'
+              echo
+              echo '```'
+              cat "$RUNNER_TEMP/plan-reasons.txt"
+              echo '```'
+              echo
+              echo '</details>'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
 
   # Formatting + lints run once on Linux (they are platform-independent).
   lint:
@@ -169,7 +199,7 @@ jobs:
     needs: classify
     # #959: a push to main that its merged pull request already proved skips lint.
     # #2382: and a pull request that changed no Rust-affecting path skips it (`ci complete` checks the skip).
-    if: needs.classify.outputs.docs_only != 'true' && needs.classify.outputs.pr_proven != 'true' && (github.event_name != 'pull_request' || needs.classify.outputs.rust == 'true')
+    if: needs.classify.outputs.docs_only != 'true' && needs.classify.outputs.pr_proven != 'true' && (github.event_name != 'pull_request' || needs.classify.outputs.rust == 'true' || needs.classify.outputs.plan_rust == 'true')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -182,8 +212,11 @@ jobs:
       # FR-040: the render-free core must lint clean on its own (no iced/PTY in scope).
       - name: clippy (render-free core)
         run: cargo clippy -p micold-core --all-targets -- -D warnings
-      - name: clippy (workspace)
-        run: cargo clippy --workspace --all-targets -- -D warnings
+      # #2382: the crates the plan selected (a change's crates and what depends on them), or the workspace.
+      - name: clippy (selected crates)
+        env:
+          PLAN: ${{ needs.classify.outputs.plan }}
+        run: cargo clippy $(scripts/ci-plan-select.sh cargo-args) --all-targets -- -D warnings
       # The shell-side suites: the documentation-set declaration, the change classifier, and the
       # assertion-freeze gate. They gate what CI skips and what it blocks, so they are enforced
       # here rather than only locally.
@@ -209,7 +242,7 @@ jobs:
       ${{ !cancelled()
       && needs.classify.result == 'success'
       && needs.classify.outputs.docs_only != 'true'
-      && (github.event_name != 'pull_request' || needs.classify.outputs.client == 'true') }}
+      && (github.event_name != 'pull_request' || needs.classify.outputs.client == 'true' || needs.classify.outputs.plan_client == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10 # SC-005: the job stays under ten minutes
     steps:
@@ -236,8 +269,12 @@ jobs:
         run: |
           scripts/api-types.sh --check --ts-only
           scripts/tests/api-types.test.sh
+      # #2382: the plan's changed files select the related tests (`--findRelatedTests`); main, the
+      # nightly, a config change and any doubt run the whole suite.
       - name: Jest with coverage
-        run: pnpm --filter @micold/client test --coverage
+        env:
+          PLAN: ${{ needs.classify.outputs.plan }}
+        run: pnpm --filter @micold/client test --coverage $(scripts/ci-plan-select.sh jest-args)
       # Jest runs from the repository root (apps/client/package.json), so its lcov paths are repository paths.
       - name: Check the changed lines
         if: github.event_name == 'pull_request'
@@ -279,7 +316,7 @@ jobs:
       ${{ !cancelled()
       && needs.classify.result == 'success'
       && needs.classify.outputs.docs_only != 'true'
-      && (github.event_name != 'pull_request' || needs.classify.outputs.client == 'true') }}
+      && (github.event_name != 'pull_request' || needs.classify.outputs.client == 'true' || needs.classify.outputs.plan_client == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30 # #2296: three browsers over the mock ran past 20 minutes (main's run was cancelled the same way)
     steps:
@@ -299,8 +336,21 @@ jobs:
         run: pnpm --filter @micold/client exec playwright install --with-deps chromium firefox webkit
       - name: Mock web export
         run: pnpm --filter @micold/client web:export:mock
+      # #2382: the specs the plan selected (changed spec files only), every spec for `*` or any doubt, none
+      # when the plan has no spec for this change.
       - name: Playwright
-        run: pnpm --filter @micold/client e2e
+        env:
+          PLAN: ${{ needs.classify.outputs.plan }}
+        run: |
+          specs="$(scripts/ci-plan-select.sh e2e-specs)"
+          if [ "$specs" = "*" ]; then
+            pnpm --filter @micold/client e2e
+          elif [ -n "$specs" ]; then
+            # Playwright takes file filters (regexes on the path), so the repository-relative paths work.
+            pnpm --filter @micold/client e2e $specs
+          else
+            echo "The plan selected no Playwright spec for this change."
+          fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
@@ -323,7 +373,7 @@ jobs:
       ${{ !cancelled()
       && needs.classify.result == 'success'
       && needs.classify.outputs.docs_only != 'true'
-      && (github.event_name != 'pull_request' || needs.classify.outputs.client == 'true') }}
+      && (github.event_name != 'pull_request' || needs.classify.outputs.client == 'true' || needs.classify.outputs.plan_client == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -377,7 +427,7 @@ jobs:
   linux-daemons:
     name: static Linux daemons (musl)
     needs: classify
-    if: needs.classify.outputs.docs_only != 'true' && (github.event_name != 'pull_request' || needs.classify.outputs.rust == 'true')
+    if: needs.classify.outputs.docs_only != 'true' && (github.event_name != 'pull_request' || needs.classify.outputs.rust == 'true' || needs.classify.outputs.plan_rust == 'true')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -409,7 +459,7 @@ jobs:
       && needs.lint.result != 'failure'
       && needs.linux-daemons.result == 'success'
       && needs.classify.outputs.docs_only != 'true'
-      && (github.event_name != 'pull_request' || needs.classify.outputs.rust == 'true') }}
+      && (github.event_name != 'pull_request' || needs.classify.outputs.rust == 'true' || needs.classify.outputs.plan_rust == 'true') }}
     strategy:
       fail-fast: false
       matrix:
@@ -426,6 +476,8 @@ jobs:
       POSTGRES_DB: micold
       MICOLD_TEST_POSTGRES_URL: postgres://micold:micold-ci@localhost:5432/micold
       MICOLD_REQUIRE_POSTGRES: "1"
+      # #2382: the build plan; the steps below test the crates it selects.
+      PLAN: ${{ needs.classify.outputs.plan }}
     services:
       postgres:
         image: postgres:17
@@ -505,10 +557,11 @@ jobs:
           sudo install -m 0755 cargo-llvm-cov /usr/local/bin/
       # Principle I: the render-free core compiles and passes with no PTY (FR-040).
       - name: Test (render-free core, no GUI)
-        run: cargo test -p micold-core --all-targets
-      # Ensure the full workspace compiles.
-      - name: Build (workspace)
-        run: cargo build --workspace
+        run: |
+          if scripts/ci-plan-select.sh has-crate micold-core; then cargo test -p micold-core --all-targets; else echo "micold-core is not in the plan"; fi
+      # Ensure the selected crates (the workspace unless the plan narrows it) compile.
+      - name: Build (selected crates)
+        run: cargo build $(scripts/ci-plan-select.sh cargo-args)
       # Run the core + daemon test suites. Issue #1649:
       # nextest does not run doctests at all, so `cargo test --doc` still runs them on its own --
       # dropping it would silently stop testing every `/// ```rust` example.
@@ -532,15 +585,18 @@ jobs:
           # runs) is written with a corrupt header, and llvm-profdata then refuses the whole merge
           # ("no profile can be merged") after every test passed. So run without the report, drop any
           # profile llvm-profdata cannot read (one test's counters, named below), then report.
-          cargo llvm-cov nextest --no-report --workspace --no-fail-fast -E "not ($TIMED)" || nextest_rc=$?
+          SEL="$(scripts/ci-plan-select.sh cargo-args)"
+          cargo llvm-cov nextest --no-report $SEL --no-fail-fast -E "not ($TIMED)" || nextest_rc=$?
           PROFDATA="$(rustc --print sysroot)/lib/rustlib/x86_64-unknown-linux-gnu/bin/llvm-profdata"
           while IFS= read -r -d '' f; do
             "$PROFDATA" merge -sparse "$f" -o /dev/null > /dev/null 2>&1 || { echo "::warning::dropping unreadable profile $f"; rm -f "$f"; }
           done < <(find target/llvm-cov-target -name '*.profraw' -print0)
           cargo llvm-cov report --lcov --output-path lcov.info || nextest_rc=$?
           timed_rc=0
-          cargo nextest run -p micold-daemon --test history_timing --test history_stop_request --no-fail-fast -E "$TIMED" || timed_rc=$?
-          doc_rc=0; cargo test --doc --workspace || doc_rc=$?
+          if scripts/ci-plan-select.sh has-crate micold-daemon; then
+            cargo nextest run -p micold-daemon --test history_timing --test history_stop_request --no-fail-fast -E "$TIMED" || timed_rc=$?
+          fi
+          doc_rc=0; cargo test --doc $SEL || doc_rc=$?
           for rc in "$nextest_rc" "$timed_rc" "$doc_rc"; do [ "$rc" -eq 0 ] || exit "$rc"; done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() && runner.os == 'Linux' && hashFiles('lcov.info') != '' }}
@@ -553,6 +609,7 @@ jobs:
       - name: Test (type-ahead frame budget, release)
         if: runner.os == 'Linux'
         run: |
+          scripts/ci-plan-select.sh has-crate micold-core || { echo "micold-core is not in the plan"; exit 0; }
           cargo test --release -p micold-core --test typeahead_budget
           cargo test --release -p micold-core --test main -- jira_site_release::
           cargo test --release -p micold-core --lib review::anchor::tests::two_hundred_comments_locate_inside_the_budget
@@ -1068,6 +1125,8 @@ jobs:
           MUTANTS: ${{ needs.mutants.result }}
           # #2382: what the run selected. `ci-complete-verdict.sh` fails a Rust job skipped while `rust` is true.
           RUST: ${{ needs.classify.outputs.rust }}
+          # And the plan: a job it needs that was skipped (or an unusable plan) fails the gate.
+          PLAN: ${{ needs.classify.outputs.plan }}
           DOCS_ONLY: ${{ needs.classify.outputs.docs_only }}
           FULL_CI: ${{ needs.classify.outputs.full_ci }}
           PR_PROVEN: ${{ needs.classify.outputs.pr_proven }}
