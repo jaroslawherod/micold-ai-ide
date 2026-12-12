@@ -41,3 +41,4 @@
 - [The web client](development/client.md)
 - [Autopilot token usage](development/autopilot-tokens.md)
 - [Autopilot evals](development/autopilot-evals.md)
+- [Orca agent communication](design/orca-agent-communication.md)
