@@ -355,6 +355,22 @@ pub struct StoredSession {
     /// resumes its own id and no `schema_version` bump is needed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     conversation: Option<uuid::Uuid>,
+    /// The daemon had this session's process running and the user did not stop it (#2383,
+    /// FR-010). Additive and defaulted, not written when false: no `schema_version` bump.
+    #[serde(default, skip_serializing_if = "is_false")]
+    was_running: bool,
+    /// Startup-resume launches without recovery (#2383, research D7). Additive and defaulted, not
+    /// written at 0.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    resume_attempts: u8,
+    /// The previous run ended with an `oom_kill` while this ran (#2383, FR-011). Additive and
+    /// defaulted, not written when false.
+    #[serde(default, skip_serializing_if = "is_false")]
+    lost_to_oom: bool,
+}
+
+fn is_zero(value: &u8) -> bool {
+    *value == 0
 }
 
 /// A stored effort choice, or `Default` when the stored value is not one the app accepts (#1554
@@ -491,6 +507,9 @@ impl StoredSession {
             model: session.model.clone(),
             effort: session.effort.clone(),
             conversation: session.conversation,
+            was_running: session.was_running,
+            resume_attempts: session.resume_attempts,
+            lost_to_oom: session.lost_to_oom,
         }
     }
 
@@ -533,6 +552,9 @@ impl StoredSession {
         session.model = self.model;
         session.effort = self.effort;
         session.conversation = self.conversation;
+        session.was_running = self.was_running;
+        session.resume_attempts = self.resume_attempts;
+        session.lost_to_oom = self.lost_to_oom;
         session
     }
 }

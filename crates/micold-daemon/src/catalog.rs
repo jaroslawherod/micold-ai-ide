@@ -2691,7 +2691,10 @@ fn wire_lifecycle(lifecycle: SessionLifecycle) -> WireLifecycle {
         SessionLifecycle::Running => WireLifecycle::Running,
         SessionLifecycle::Restarting { attempts } => WireLifecycle::Restarting { attempts },
         SessionLifecycle::Failed { reason, attempts } => WireLifecycle::Failed { reason, attempts },
-        SessionLifecycle::InterruptedResumable => WireLifecycle::InterruptedResumable,
+        // The waiting badge is M5b's wire change; until then it reads as resumable.
+        SessionLifecycle::InterruptedResumable | SessionLifecycle::WaitingForMemory => {
+            WireLifecycle::InterruptedResumable
+        }
     }
 }
 

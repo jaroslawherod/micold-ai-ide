@@ -50,7 +50,9 @@ pub fn session_state(session: &Session) -> LocationState {
     use LocationState::*;
     match &session.lifecycle {
         SessionLifecycle::Failed { .. } => Blocked(BlockedReason::Failed),
-        SessionLifecycle::InterruptedResumable => Blocked(BlockedReason::Resumable),
+        SessionLifecycle::InterruptedResumable | SessionLifecycle::WaitingForMemory => {
+            Blocked(BlockedReason::Resumable)
+        }
         SessionLifecycle::Starting | SessionLifecycle::Restarting { .. } => Running,
         SessionLifecycle::Idle => Idle,
         SessionLifecycle::Running => match session.activity {
