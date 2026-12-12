@@ -76,7 +76,9 @@ else goes through you.
    it forwards it. Start each question with `Q <unit>:`, then the question, then options as
    `1) ... 2) ...`, then `Recommended: <n>` with the reason. Ask only what the repo cannot answer.
    You may create child sessions only if d < <limit>; a child gets depth d+1 and this same block.
-   When done, send `DONE <unit>: <PR or result, follow-up>` to your parent.
+   You own the task end to end: merge your own PR on green, close its issue, mark the task done,
+   and only then send `DONE <unit>: merged <PR> <SHA>, issue closed` (or `DONE <unit>: <result,
+   follow-up>` when there is no PR) to your parent.
    If your context is large, send `CLEAR <unit>: ...` to your parent after recording your state in
    your ledger; the parent sends /clear and then resumes you.
    ```
@@ -154,16 +156,19 @@ as in the recover rule above, then escalate to the user. Never send /clear on yo
 a child that did not ask, nor to a session you do not own. More than 3 resets for one unit in 24
 hours go to the user in the heartbeat report.
 
-## Merging green PRs
+## Merging green PRs (fallback)
 
-Standing permission: never ask the user whether to merge. When a unit's PR is green, merge it.
+A single task is fully managed by ONE worker, the autopilot unit. The worker merges its own PR on
+green (`scripts/autopilot/wait-merge.sh <n> --squash`, `tasks/merge.md`), closes its issue, marks the
+task done (`scripts/autopilot/issue.sh done`), and only then sends `DONE <unit>: merged <PR> <SHA>,
+issue closed`. The bot does none of this while the worker lives and is working.
+
+The bot merges or closes only for a dead or stuck unit that it could not restart (see "Wake and
+recover"), and never before the worker had the chance. Standing permission then: do not ask the user.
 Green means all required checks, `ci complete` included, are `success`; the PR is mergeable, not a
-draft; and no review verdict is unresolved. Merge with `scripts/autopilot/wait-merge.sh <n> --squash`
-(the only merge path: it re-checks CI and the verdict guard), then record the merge SHA in the
-ledger row.
-
-After the merge (or on finding a unit's PR already merged), check the issue:
-`gh issue view <n> --json state`. If it is still open and the PR fully resolves it, close it:
+draft; and no review verdict is unresolved. Merge with `wait-merge.sh <n> --squash`, record the merge
+SHA in the ledger row, then check the issue with `gh issue view <n> --json state`. If it is still open
+and the PR fully resolves it, close it:
 `gh issue close <n> --comment "Resolved by PR #<pr>, merged as <sha>."`. A PR for one milestone of
 an epic leaves the epic open; say so in the report.
 
@@ -173,26 +178,24 @@ Limits, none of which the permission lifts:
   or force-merge.
 - Report each merge in the heartbeat block.
 
-Autopilot units (`speckit-autopilot`) already merge on green under `tasks/merge.md`; a unit's `DONE`
-with a merged PR needs no bot action. The bot merges only PRs that are still open and green.
-
 ## Cleanup of done units
 
 On every wake and every heartbeat tick, for each ledger row that is `done` and not yet marked
-`worktree deleted`. A worktree is deleted only when BOTH hold: the handoff is done (PR merged,
-`DONE received` in the row) AND its GitHub issue is resolved (closed). Steps 1 to 3 check them.
+`worktree deleted`. A worktree is deleted only after the worker's `DONE`, which implies its PR is
+merged and its issue closed. Steps 1 to 3 verify that.
 
 1. **Merged.** Confirm the unit's PR is merged: `gh pr view <n> --json state` must say `MERGED`. A unit
    with no PR needs only the `DONE` of step 2. An open, red or unmerged PR is never cleaned.
 2. **Handed off.** The row says `DONE received`: the child sent `DONE <unit>: ...` to you. A merged PR
    alone is not enough. If the PR is merged but no `DONE` arrived, ask that session once with
-   `send_session_input`: "send DONE <unit>: <PR or result, follow-up> when your handoff is complete",
-   note the ask in the row, and do not delete until `DONE` arrives or the user says to delete.
-3. **Resolved.** `gh issue view <n> --json state` must say `CLOSED`. If it is still open and the PR
-   fully resolves it, close it first as in *Merging green PRs*, then re-check. If it stays open
-   for another reason, do not delete: note it in the row and report it. Exception: an epic issue
-   left open for later milestones does not block cleaning a milestone unit whose PR merged and
-   whose `DONE` arrived; say in the report that the epic stays open.
+   `send_session_input`: "send DONE <unit>: merged <PR> <SHA>, issue closed when your handoff is
+   complete", note the ask in the row, and do not delete until `DONE` arrives or the user says to
+   delete.
+3. **Resolved.** `gh issue view <n> --json state` must say `CLOSED`. If it is open, the worker did
+   not finish: ask it once as in step 2 (the worker closes it); close it yourself only for a dead or
+   stuck unit, as in "Merging green PRs (fallback)". An epic issue left open for later milestones
+   does not block cleaning a milestone unit whose PR merged and whose `DONE` arrived; say in the
+   report that the epic stays open.
 4. **Owned.** Confirm the worktree's `parent` is your ref:
    `scripts/autopilot/runs-of-parent.sh <your ref> --check <ref> --rows <worktrees-all.json>`. A
    worktree with another parent, no parent or a removed parent is reported to the user and never
