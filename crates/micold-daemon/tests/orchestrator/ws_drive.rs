@@ -86,6 +86,7 @@ async fn a_structured_request_for_a_visible_daemon_reaches_the_directory() {
         json!({"id":4,"type":"create_session","daemon":"d1","project":"p","location":"l","kind":"terminal"}),
         json!({"id":5,"type":"rename_session","daemon":"d1","session":"s","name":"x"}),
         json!({"id":6,"type":"set_model","daemon":"d1","session":"s","model":"sonnet"}),
+        json!({"id":7,"type":"dismiss_lost_to_oom","daemon":"d1","session":"s"}),
     ] {
         let reply = ws.ask(request.clone()).await;
         assert_eq!(reply["reason"], "unsupported", "{request}: {reply}");

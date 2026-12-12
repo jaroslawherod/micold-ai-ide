@@ -213,6 +213,17 @@ export type ClientRequest1 =
        */
       daemon: string;
       /**
+       * The session's id.
+       */
+      session: string;
+      type: "dismiss_lost_to_oom";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
        * The new name.
        */
       name?: string | null;
@@ -2916,6 +2927,11 @@ export interface Session {
    */
   location_id: string;
   /**
+   * The previous run ended in an OOM kill and the user has not dismissed the marker (#2383,
+   * FR-011); absent when false.
+   */
+  lost_to_oom?: boolean;
+  /**
    * The model chosen for it: absent for the CLI's default, else the model name. Older rows
    * without it read as the default (#2344, FR-006).
    */
@@ -2942,6 +2958,11 @@ export interface Session {
    * What it is doing.
    */
   state: SessionState;
+  /**
+   * Queued after a daemon restart until memory allows it to start (#2383, FR-010); absent
+   * when false.
+   */
+  waiting_for_memory?: boolean;
 }
 /**
  * One subagent run of a session (#2061 M3d).

@@ -444,3 +444,53 @@ fn flagging_twice_changes_nothing_the_second_time_and_a_reset_is_written() {
     let state = restart(store.path());
     assert_eq!(session(&state, id(1)).resume_attempts, 0);
 }
+
+/// #2383 US4 scenario 3: the user dismisses the marker. The flag clears, survives no restart, and
+/// dismissing an unflagged or unknown session changes nothing.
+#[test]
+fn dismissing_the_marker_clears_the_flag_durably_and_is_a_no_op_otherwise() {
+    let (store, project) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    seed(store.path(), project.path(), &[id(1), id(2)]);
+    let state = restart(store.path());
+    assert_eq!(state.flag_lost_to_oom(&[id(1)]), 1);
+    assert!(session(&restart(store.path()), id(1)).lost_to_oom);
+
+    assert!(!state.dismiss_lost_to_oom(id(2)), "never flagged");
+    assert!(!state.dismiss_lost_to_oom(id(9)), "unknown session");
+    assert!(state.dismiss_lost_to_oom(id(1)));
+    assert!(!state.dismiss_lost_to_oom(id(1)), "second dismiss");
+    assert!(!session(&restart(store.path()), id(1)).lost_to_oom);
+}
+
+/// The sidebar reads both facts off the catalog snapshot: the marker and the waiting lifecycle.
+#[test]
+fn the_catalog_snapshot_carries_the_marker_and_the_waiting_state() {
+    use micold_core::protocol::messages::WireLifecycle;
+    let (store, project) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    seed(store.path(), project.path(), &[id(1), id(2)]);
+    let state = restart(store.path());
+    state.flag_lost_to_oom(&[id(1)]);
+    state.queue_resume(id(2));
+    let snapshot = state.catalog_snapshot();
+    let rows: Vec<_> = snapshot.projects.iter().flat_map(|p| &p.sessions).collect();
+    let row = |n| rows.iter().find(|s| s.id == id(n)).unwrap();
+    assert!(row(1).lost_to_oom && !row(2).lost_to_oom);
+    assert_eq!(row(2).lifecycle, WireLifecycle::WaitingForMemory);
+    assert_ne!(row(1).lifecycle, WireLifecycle::WaitingForMemory);
+}
+
+/// A dismissal whose write fails still clears the marker in memory and reports it (the warning is
+/// the only trace): the projects file is made unwritable by replacing it with a directory.
+#[test]
+fn a_dismissal_that_cannot_be_saved_still_clears_the_marker() {
+    let (store, project) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    seed(store.path(), project.path(), &[id(1)]);
+    let mut catalog = load(store.path());
+    assert_eq!(catalog.flag_lost_to_oom(&[id(1)]), 1);
+    let file = store.path().join("projects.json");
+    std::fs::remove_file(&file).unwrap();
+    std::fs::create_dir(&file).unwrap();
+    assert!(catalog.persists() && file.is_dir());
+    assert!(catalog.dismiss_lost_to_oom(id(1)));
+    assert!(!catalog.dismiss_lost_to_oom(id(1)));
+}

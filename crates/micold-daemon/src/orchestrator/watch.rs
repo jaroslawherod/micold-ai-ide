@@ -637,6 +637,7 @@ mod tests {
             model: Default::default(),
             effort: Default::default(),
             env_received: Vec::new(),
+            lost_to_oom: false,
             input_serial: 0,
             live_shells: Vec::new(),
             attention_seq: 0,

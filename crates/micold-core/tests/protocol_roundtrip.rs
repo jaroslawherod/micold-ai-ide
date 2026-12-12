@@ -682,6 +682,8 @@ fn sample_summary() -> SessionSummary {
         // `true` on purpose: a field that never encoded would read back `false` (#2206).
         auto_unavailable: true,
         env_received: Vec::new(),
+        // `true` on purpose, as above (#2383).
+        lost_to_oom: true,
         title: SessionLabel::Named("Fix login".into()),
         lifecycle: WireLifecycle::Failed {
             reason: "crash loop".into(),
@@ -1525,7 +1527,7 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
 
 #[test]
 fn the_protocol_version_is_the_one_the_schema_hash_pins() {
-    assert_eq!(micold_core::protocol::version::PROTOCOL_VERSION, 110);
+    assert_eq!(micold_core::protocol::version::PROTOCOL_VERSION, 111);
 }
 
 /// #943 T006: the daemon's command, model and kind notes and the new CLI events ride a
@@ -2971,6 +2973,7 @@ fn the_main_marker_and_set_main_round_trip() {
         effort: Default::default(),
         auto_unavailable: false,
         env_received: Vec::new(),
+        lost_to_oom: false,
         input_serial: 0,
         live_shells: Vec::new(),
         attention_seq: 0,

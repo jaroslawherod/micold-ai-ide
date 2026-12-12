@@ -170,6 +170,13 @@ pub enum RequestBody {
         /// The session's id.
         session: String,
     },
+    /// Clear a session's "lost to OOM" marker; answered `ok` (#2383, FR-011).
+    DismissLostToOom {
+        /// The daemon's id.
+        daemon: String,
+        /// The session's id.
+        session: String,
+    },
     /// Set or clear (`null` or `""`) a session's display name; answered `ok` (#2061, FR-013).
     RenameSession {
         /// The daemon's id.
@@ -1533,6 +1540,7 @@ impl RequestBody {
             | Self::CreateSession { daemon, .. }
             | Self::EndSession { daemon, .. }
             | Self::RenameSession { daemon, .. }
+            | Self::DismissLostToOom { daemon, .. }
             | Self::OpenTerminal { daemon, .. }
             | Self::OpenTranscript { daemon, .. }
             | Self::AnswerConfirmation { daemon, .. }
@@ -2737,6 +2745,14 @@ pub struct Session {
     /// when false.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub auto_unavailable: bool,
+    /// The previous run ended in an OOM kill and the user has not dismissed the marker (#2383,
+    /// FR-011); absent when false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub lost_to_oom: bool,
+    /// Queued after a daemon restart until memory allows it to start (#2383, FR-010); absent
+    /// when false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub waiting_for_memory: bool,
     /// What it is doing.
     pub state: SessionState,
     /// False while its daemon is offline (FR-014a).
@@ -3189,6 +3205,7 @@ mod tests {
             json!({"id":3,"type":"end_session","daemon":"d1","session":"s9"}),
             json!({"id":4,"type":"rename_session","daemon":"d1","session":"s9","name":"fix login"}),
             json!({"id":4,"type":"rename_session","daemon":"d1","session":"s9","name":null}),
+            json!({"id":4,"type":"dismiss_lost_to_oom","daemon":"d1","session":"s9"}),
             json!({"id":5,"type":"open_terminal","daemon":"d1","session":"s9",
                 "from":{"epoch":3,"pos":1200}}),
             json!({"id":5,"type":"open_terminal","daemon":"d1","session":"s9"}),

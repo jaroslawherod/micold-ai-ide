@@ -450,6 +450,12 @@ pub enum ClientMsg {
         /// The session to make main.
         id: SessionId,
     },
+    /// Clear `session`'s "lost to OOM" marker (#2383, FR-011). Fire-and-forget: the catalog update
+    /// is the answer. A no-op for an unknown or unflagged session.
+    SessionDismissLostToOom {
+        /// The session whose marker to clear.
+        session: SessionId,
+    },
     /// Graceful stop → `Idle`, no restart.
     SessionStop {
         /// Target session.
@@ -2713,6 +2719,10 @@ pub struct SessionSummary {
     /// means none.
     #[serde(default)]
     pub env_received: Vec<String>,
+    /// The previous run of the session ended in an OOM kill and the user has not dismissed the
+    /// marker (#2383, FR-011): durable, from the record. Absent on an older frame means `false`.
+    #[serde(default)]
+    pub lost_to_oom: bool,
 }
 
 /// One token a daemon holds for a task (#2126 M6, FR-017): what the held-tokens view shows. Never a
@@ -2768,6 +2778,9 @@ pub enum WireLifecycle {
     /// The daemon restarted and found a durable record of a running session. Never auto-relaunched
     /// (FR-006a/b).
     InterruptedResumable,
+    /// Queued by the resume sweep until the memory gate lets it start (#2383, FR-010). A new last
+    /// variant: the indexes of the others are unchanged.
+    WaitingForMemory,
 }
 
 /// Derived activity signal (data-model §ActivitySignal). `Unknown` MUST NEVER be rendered as
@@ -3948,6 +3961,7 @@ mod attention_wire_tests {
             effort: Default::default(),
             auto_unavailable: false,
             env_received: Vec::new(),
+            lost_to_oom: false,
             input_serial: 0,
             live_shells: Vec::new(),
             attention_seq: COUNTED,
@@ -3982,6 +3996,7 @@ mod attention_wire_tests {
             effort: Default::default(),
             auto_unavailable: false,
             env_received: Vec::new(),
+            lost_to_oom: false,
             input_serial: 0,
             live_shells: Vec::new(),
             attention_seq: 1,

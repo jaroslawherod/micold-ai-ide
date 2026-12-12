@@ -43,6 +43,8 @@ const session = (s: Wire.Session): Session => ({
   ...(s.model ? { model: s.model } : {}),
   ...(s.permission_mode ? { permissionMode: s.permission_mode } : {}),
   ...(s.auto_unavailable ? { autoUnavailable: true } : {}),
+  ...(s.lost_to_oom ? { lostToOom: true } : {}),
+  ...(s.waiting_for_memory ? { waitingForMemory: true } : {}),
   ...(s.attention ? { attention: true } : {}),
   ...(s.env_received?.length ? { envReceived: [...s.env_received] } : {}),
   ...(s.start_failure ? { startFailure: s.start_failure } : {}),

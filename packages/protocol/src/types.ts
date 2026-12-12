@@ -72,6 +72,10 @@ export interface Session {
   permissionMode?: PermissionMode;
   /** The CLI fell back from Auto to Default when it launched (#2206 FR-009); absent means not. */
   autoUnavailable?: boolean;
+  /** Its last run ended in an OOM kill and the marker is not dismissed (#2383 FR-011); absent means not. */
+  lostToOom?: boolean;
+  /** Queued after a daemon restart until memory allows it to start (#2383 FR-010); absent means not. */
+  waitingForMemory?: boolean;
   /** False while its daemon is offline (FR-014a); absent means reachable. */
   reachable?: boolean;
   /** It asked for the user while no window had it in view (#2061 M3d); absent means not. */

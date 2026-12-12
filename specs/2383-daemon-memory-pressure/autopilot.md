@@ -32,7 +32,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M3 | T016–T021 | full | Daemon memory sampler, log deltas, memory wire message | #2396 | merged |
 | M4 | T022–T026 | full | Client memory warning banner above 85% | #2399 | in review |
 | M5a | T027–T034b | full | Auto-resume after daemon restart, OOM flag (daemon side) | #2408 | in review |
-| M5b | T035–T036b | full | Sidebar "lost to OOM" marker and waiting badge | - | pending |
+| M5b | T035–T036b | full | Sidebar "lost to OOM" marker and waiting badge | #2443 | in review |
 | M6 | T038–T041 | full | Build sub-cgroup, per-child oom_score_adj, three-unit acceptance run | - | pending |
 
 ## Decisions
@@ -90,6 +90,16 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review B M5a | 3 | M5a | 6f65aae402e33f5672ffffdd4871e06b4da3a4df | 02f9aa3833fee57d8f21113607e6f1c5aed8c833:6f65aae402e33f5672ffffdd4871e06b4da3a4df | MINOR-ONLY (opus re-review of 6f65aae40, fsync split; 4 MINOR declined: save_issued durable overtaken write, per-project sync in save_with, weak durable test, no test that begin_resume_attempt takes the durable path) |
 | Review A M5a | 6 | 2408 | 6f65aae402e33f5672ffffdd4871e06b4da3a4df | 02f9aa3833fee57d8f21113607e6f1c5aed8c833:6f65aae402e33f5672ffffdd4871e06b4da3a4df | MINOR-ONLY (opus re-review of 6f65aae40, fsync split; 4 MINOR declined: save_issued durable overtaken write, per-project sync in save_with, weak durable test, no test that begin_resume_attempt takes the durable path) |
 | Review B M5a | 5 | 2408 | 6f65aae402e33f5672ffffdd4871e06b4da3a4df | 02f9aa3833fee57d8f21113607e6f1c5aed8c833:6f65aae402e33f5672ffffdd4871e06b4da3a4df | MINOR-ONLY (opus re-review of 6f65aae40, fsync split; 4 MINOR declined: save_issued durable overtaken write, per-project sync in save_with, weak durable test, no test that begin_resume_attempt takes the durable path) |
+| A | 1 | M5b | ce8b66c1148dfdb09c56739c8fdc974c1766733e | 9d0e1d0aba572939c07436f5a8c11e75f3d14f59:ce8b66c1148dfdb09c56739c8fdc974c1766733e | CLEAN |
+| B | 1 | M5b | ce8b66c1148dfdb09c56739c8fdc974c1766733e | 9d0e1d0aba572939c07436f5a8c11e75f3d14f59:ce8b66c1148dfdb09c56739c8fdc974c1766733e | CLEAN |
+| A | 2 | M5b | db73def0dd260147d01f4e1f835f06ac4403e3ab | 0912b468d01269d303b1569a00d02a625f1a47f7:db73def0dd260147d01f4e1f835f06ac4403e3ab | MINOR-ONLY (tests-only review of the red-CI fix: flake poll and is_dir guard fixed; 2 MINOR declined: thin lifecycle_name table test, no idempotent-dismiss ws test) |
+| A | 3 | 2443 | db73def0dd260147d01f4e1f835f06ac4403e3ab | 0912b468d01269d303b1569a00d02a625f1a47f7:db73def0dd260147d01f4e1f835f06ac4403e3ab | MINOR-ONLY (tests-only review of the red-CI fix: flake poll and is_dir guard fixed; 2 MINOR declined: thin lifecycle_name table test, no idempotent-dismiss ws test) |
+| B | 2 | M5b | db73def0dd260147d01f4e1f835f06ac4403e3ab | 0912b468d01269d303b1569a00d02a625f1a47f7:db73def0dd260147d01f4e1f835f06ac4403e3ab | MINOR-ONLY (tests-only review of the red-CI fix: flake poll and is_dir guard fixed; 2 MINOR declined: thin lifecycle_name table test, no idempotent-dismiss ws test) |
+| B | 3 | 2443 | db73def0dd260147d01f4e1f835f06ac4403e3ab | 0912b468d01269d303b1569a00d02a625f1a47f7:db73def0dd260147d01f4e1f835f06ac4403e3ab | MINOR-ONLY (tests-only review of the red-CI fix: flake poll and is_dir guard fixed; 2 MINOR declined: thin lifecycle_name table test, no idempotent-dismiss ws test) |
+| A | 3 | M5b | b7a42526c5ed4deaa8e5feb0e69e0728067620c2 | a0a57a571ad63af625c17872a373f23bcc234677:b7a42526c5ed4deaa8e5feb0e69e0728067620c2 | CLEAN (tests-only: waiting_for_memory mutant test, mutants 3/4) |
+| A | 4 | 2443 | b7a42526c5ed4deaa8e5feb0e69e0728067620c2 | a0a57a571ad63af625c17872a373f23bcc234677:b7a42526c5ed4deaa8e5feb0e69e0728067620c2 | CLEAN (tests-only: waiting_for_memory mutant test, mutants 3/4) |
+| B | 3 | M5b | b7a42526c5ed4deaa8e5feb0e69e0728067620c2 | a0a57a571ad63af625c17872a373f23bcc234677:b7a42526c5ed4deaa8e5feb0e69e0728067620c2 | CLEAN (tests-only: waiting_for_memory mutant test, mutants 3/4) |
+| B | 4 | 2443 | b7a42526c5ed4deaa8e5feb0e69e0728067620c2 | a0a57a571ad63af625c17872a373f23bcc234677:b7a42526c5ed4deaa8e5feb0e69e0728067620c2 | CLEAN (tests-only: waiting_for_memory mutant test, mutants 3/4) |
 
 ## Declined review findings
 
@@ -102,7 +112,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-None.
+None. M5b PR #2443 open, reviews A and B done (B's drift MAJOR fixed); waiting on CI.
 
 ## Open escalation
 
