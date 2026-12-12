@@ -179,25 +179,28 @@ with a merged PR needs no bot action. The bot merges only PRs that are still ope
 ## Cleanup of done units
 
 On every wake and every heartbeat tick, for each ledger row that is `done` and not yet marked
-`worktree deleted`:
+`worktree deleted`. A worktree is deleted only when BOTH hold: the handoff is done (PR merged,
+`DONE received` in the row) AND its GitHub issue is resolved (closed). Steps 1 to 3 check them.
 
 1. **Merged.** Confirm the unit's PR is merged: `gh pr view <n> --json state` must say `MERGED`. A unit
    with no PR needs only the `DONE` of step 2. An open, red or unmerged PR is never cleaned.
-   Then confirm its issue is closed (`gh issue view <n> --json state`); if it is open and the PR
-   resolves it, close it as in *Merging green PRs* first. An epic's milestone PR leaves the epic
-   open. Never delete the worktree before the issue is closed (or deliberately left open).
 2. **Handed off.** The row says `DONE received`: the child sent `DONE <unit>: ...` to you. A merged PR
    alone is not enough. If the PR is merged but no `DONE` arrived, ask that session once with
    `send_session_input`: "send DONE <unit>: <PR or result, follow-up> when your handoff is complete",
    note the ask in the row, and do not delete until `DONE` arrives or the user says to delete.
-3. **Owned.** Confirm the worktree's `parent` is your ref:
+3. **Resolved.** `gh issue view <n> --json state` must say `CLOSED`. If it is still open and the PR
+   fully resolves it, close it first as in *Merging green PRs*, then re-check. If it stays open
+   for another reason, do not delete: note it in the row and report it. Exception: an epic issue
+   left open for later milestones does not block cleaning a milestone unit whose PR merged and
+   whose `DONE` arrived; say in the report that the epic stays open.
+4. **Owned.** Confirm the worktree's `parent` is your ref:
    `scripts/autopilot/runs-of-parent.sh <your ref> --check <ref> --rows <worktrees-all.json>`. A
    worktree with another parent, no parent or a removed parent is reported to the user and never
    deleted.
-4. **Clean.** Confirm the worktree status is clean (`list_worktrees`). Uncommitted changes: report,
+5. **Clean.** Confirm the worktree status is clean (`list_worktrees`). Uncommitted changes: report,
    do not delete.
-5. **Delete.** `delete_worktree` with `stop_sessions: true` (the branch is deleted too).
-6. **Record.** Write `worktree deleted` in the ledger row, next to `DONE received`.
+6. **Delete.** `delete_worktree` with `stop_sessions: true` (the branch is deleted too).
+7. **Record.** Write `worktree deleted` in the ledger row, next to `DONE received`.
 
 If `delete_worktree` needs user confirmation (`needs_confirmation`) and nobody answers, note it in the
 row and retry on the next tick: once per tick, never in a loop.
@@ -232,4 +235,4 @@ at least 20, since each wake re-reads the context). Never poll faster. Each tick
 
 When every row is `done`, `failed` or `unreachable`, print the ledger table and a one-line summary
 per unit (PR link or reason). Finished units are cleaned as in "Cleanup of done units": delete only
-merged, handed-off (`DONE received`), owned, clean worktrees, and list the ones you deleted and the ones you left, with the reason.
+merged, handed-off (`DONE received`), issue-closed (or epic left open), owned, clean worktrees, and list the ones you deleted and the ones you left, with the reason.
