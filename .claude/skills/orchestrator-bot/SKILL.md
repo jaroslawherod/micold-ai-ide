@@ -20,8 +20,8 @@ Keep your context small: never read a child's transcript; learn its state from `
 Every task the user hands over (an issue, a bug, a chore or a skill change) runs as a worktree plus a
 child session, never in the bot's own session. A task without an issue gets one filed first
 (`gh issue create`). Record it as a `queued N` row, then start it as in "Queue" with
-`/speckit-autopilot #<n> supervised` and the orchestrator block. The bot never merges a PR the user
-has not approved, keeps the ledger and runs the queue.
+`/speckit-autopilot #<n> supervised` and the orchestrator block. The bot keeps the ledger, runs the
+queue and merges green PRs itself (see "Merging green PRs"); it never asks the user whether to merge.
 
 ## Inputs and limits
 
@@ -108,7 +108,8 @@ A child's `Q <unit>:` message arrives as input to your session. For each:
 1. Write it in the ledger (`State asking`, `Question` cell) with the asking session id.
 2. Decide whether you may answer. Never answer a question about scope, cost, credentials, security,
    or anything the user must own, and never guess without evidence. If the repo, a spec or a ledger
-   answers it, answer with the evidence and send it down (step 4).
+   answers it, answer with the evidence and send it down (step 4). "May I merge this green PR?" is
+   answered by "Merging green PRs": merge it, do not ask.
 3. Otherwise ask the user: one `AskUserQuestion` per batch of up to 4 questions, each prefixed
    `[<bot-name>/<unit>]`, with a `(Recommended)` first option and its reason. Send one
    `PushNotification` first (`ToolSearch("select:PushNotification")`) saying which units need a
@@ -153,6 +154,23 @@ as in the recover rule above, then escalate to the user. Never send /clear on yo
 a child that did not ask, nor to a session you do not own. More than 3 resets for one unit in 24
 hours go to the user in the heartbeat report.
 
+## Merging green PRs
+
+Standing permission: never ask the user whether to merge. When a unit's PR is green, merge it.
+Green means all required checks, `ci complete` included, are `success`; the PR is mergeable, not a
+draft; and no review verdict is unresolved. Merge with `scripts/autopilot/wait-merge.sh <n> --squash`
+(the only merge path: it re-checks CI and the verdict guard), then record the merge SHA in the
+ledger row.
+
+Limits, none of which the permission lifts:
+
+- Never merge a red, pending, conflicting or draft PR. Never bypass a failed check, use `--admin`,
+  or force-merge.
+- Report each merge in the heartbeat block.
+
+Autopilot units (`speckit-autopilot`) already merge on green under `tasks/merge.md`; a unit's `DONE`
+with a merged PR needs no bot action. The bot merges only PRs that are still open and green.
+
 ## Cleanup of done units
 
 On every wake and every heartbeat tick, for each ledger row that is `done` and not yet marked
@@ -188,12 +206,13 @@ at least 20, since each wake re-reads the context). Never poll faster. Each tick
    `lifecycle` and `activity`; a child `idle` or without a process is dead or stalled.
 2. Recover as in "Wake and recover": restart a dead child once, then escalate. Re-send the
    orchestrator block when a restarted child lost it.
-3. For `done` rows with a PR, check it once with `gh pr view <n> --json state,mergeable` (no CI
-   polling) and note merged, open or conflicting in the ledger.
+3. For `done` rows with a PR, check it once with `gh pr view <n> --json state,mergeable,isDraft,statusCheckRollup` (no CI
+   polling) and note merged, open or conflicting in the ledger. Green and open: merge it as in
+   "Merging green PRs".
 4. Run "Cleanup of done units" for every `done` row that is merged and not yet cleaned.
 5. Run "Queue": start the lowest `queued N` row if a slot is free and the gate passes.
 6. Report back in one short block: a table of unit, state, and one line of news (PR, blocker,
-   restarted, cleaned), the queue (next 3) and the units started this tick. Show `DONE received` per unit, list the worktrees you deleted this tick, and
+   restarted, cleaned), the queue (next 3), the units started this tick and each PR merged this tick (number, SHA). Show `DONE received` per unit, list the worktrees you deleted this tick, and
    the ones you left and why (including merged units still waiting for `DONE`). Show resets done or
    refused this tick, and any unit with more than 3 resets in 24 hours. Say "no change" in one line when nothing moved; send a `PushNotification` only for a
    dead child, a question waiting for the user, or a finished unit.
