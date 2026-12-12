@@ -128,6 +128,47 @@ for i in $(seq 0 $((nrows - 1))); do
 done
 rm -rf "$tmp"
 
+# --- oom_score_adj (feature 2383, T038) -----------------------------------------------------------
+
+d="$(mktemp -d)"
+git -C "$d" init --quiet
+cases=$((cases + 1))
+got="$(cd "$d" && "$SCRIPT" --no-lock bash -c 'cat /proc/self/oom_score_adj' 2>&1)"
+if [ "${got:-0}" -gt 0 ] 2>/dev/null; then
+  pass "a child started by the wrapper has a positive oom_score_adj ($got)"
+else
+  fail "a child started by the wrapper has a positive oom_score_adj" "got: $got"
+fi
+
+cases=$((cases + 1))
+printf '0\n' >"$d/adj"
+(cd "$d" && MICOLD_OOM_SCORE_ADJ_FILE="$d/adj" "$SCRIPT" --no-lock true)
+if [ "$(cat "$d/adj")" = 500 ]; then
+  pass "raises a lower oom_score_adj to 500"
+else
+  fail "raises a lower oom_score_adj to 500" "got: $(cat "$d/adj")"
+fi
+
+cases=$((cases + 1))
+printf '900\n' >"$d/adj"
+(cd "$d" && MICOLD_OOM_SCORE_ADJ_FILE="$d/adj" "$SCRIPT" --no-lock true)
+if [ "$(cat "$d/adj")" = 900 ]; then
+  pass "never lowers an already higher oom_score_adj"
+else
+  fail "never lowers an already higher oom_score_adj" "got: $(cat "$d/adj")"
+fi
+
+cases=$((cases + 1))
+mkdir "$d/readonly-adj" # a directory: reading and writing it fails, even for root
+out="$(cd "$d" && MICOLD_OOM_SCORE_ADJ_FILE="$d/readonly-adj" "$SCRIPT" --no-lock bash -c 'exit 4' 2>&1)"
+status=$?
+if [ "$status" -eq 4 ] && [ -z "$out" ]; then
+  pass "an unwritable oom_score_adj is skipped silently and the command still runs"
+else
+  fail "an unwritable oom_score_adj is skipped silently and the command still runs" "status $status, output: $out"
+fi
+rm -rf "$d"
+
 # -----------------------------------------------------------------------------------------------
 
 printf '\n%d case(s), %d failure(s)\n' "$cases" "$failures"

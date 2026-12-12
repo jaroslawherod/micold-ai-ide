@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2383
 - **Worktree branch**: fix/2383_daemon-host-6-gib-cgroup-is-oom-killed-when
 - **Started**: 2026-12-11
-- **Phase**: milestone M5a
-- **Next step**: M5a PR #2408: red-CI fix (diff coverage 71% < 80%) pushed (891df923a); waiting on CI; mutants timed out at 30 min (advisory, no mutant tested).
+- **Phase**: milestone M6
+- **Next step**: M6 PR #2472 open; reviews done; waiting on CI.
 
 ## Pull requests
 
@@ -22,6 +22,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2386 | M2 | merged | 448706c8dea7310d7ca0d3b47353b9517849cbb3 |
 | #2396 | M3 | merged | d94242e1d2f151dc38e5e651ce6b3598c4c507e2 |
 | #2399 | M4 | merged | f685b6b7c0b0090ad9779ad3fff862b80a67b3dc |
+| #2443 | M5b | merged | 489d68c5f4df7557757d65367d1852b197fe4d3d |
 
 ## Milestones
 
@@ -33,7 +34,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M4 | T022–T026 | full | Client memory warning banner above 85% | #2399 | in review |
 | M5a | T027–T034b | full | Auto-resume after daemon restart, OOM flag (daemon side) | #2408 | in review |
 | M5b | T035–T036b | full | Sidebar "lost to OOM" marker and waiting badge | #2443 | in review |
-| M6 | T038–T041 | full | Build sub-cgroup, per-child oom_score_adj, three-unit acceptance run | - | pending |
+| M6 | T038, T039 | minimal | Per-build oom_score_adj in build-lock.sh (sub-cgroup, browser launcher, acceptance run moved to #2445) | #2472 | in review |
 
 ## Decisions
 
@@ -100,6 +101,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | A | 4 | 2443 | b7a42526c5ed4deaa8e5feb0e69e0728067620c2 | a0a57a571ad63af625c17872a373f23bcc234677:b7a42526c5ed4deaa8e5feb0e69e0728067620c2 | CLEAN (tests-only: waiting_for_memory mutant test, mutants 3/4) |
 | B | 3 | M5b | b7a42526c5ed4deaa8e5feb0e69e0728067620c2 | a0a57a571ad63af625c17872a373f23bcc234677:b7a42526c5ed4deaa8e5feb0e69e0728067620c2 | CLEAN (tests-only: waiting_for_memory mutant test, mutants 3/4) |
 | B | 4 | 2443 | b7a42526c5ed4deaa8e5feb0e69e0728067620c2 | a0a57a571ad63af625c17872a373f23bcc234677:b7a42526c5ed4deaa8e5feb0e69e0728067620c2 | CLEAN (tests-only: waiting_for_memory mutant test, mutants 3/4) |
+| A | 1 | M6 | cd30899fadadbba3805614338caca8ec7cbcd2cb | 0827e24cab2d75dfbcc9b74987539da8f4596942:cd30899fadadbba3805614338caca8ec7cbcd2cb | CLEAN (one combined review, 3 MINOR, 1 fixed) |
+| B | 1 | M6 | cd30899fadadbba3805614338caca8ec7cbcd2cb | 0827e24cab2d75dfbcc9b74987539da8f4596942:cd30899fadadbba3805614338caca8ec7cbcd2cb | CLEAN (one combined review, 3 MINOR, 1 fixed) |
 
 ## Declined review findings
 
@@ -112,7 +115,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-None. M5b PR #2443 open, reviews A and B done (B's drift MAJOR fixed); waiting on CI.
+None. M6 PR #2472 open, review done; waiting on CI.
 
 ## Open escalation
 
