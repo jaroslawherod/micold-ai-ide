@@ -1,8 +1,9 @@
 // A fenced or indented code block (#2377 FR-012, FR-013; contract: CodeBlock): mono text on the code
 // surface, colored when `highlightable`, and a copy action that says whether the browser let it copy.
 // The highlight runs once per (lang, text, closed): a finished fence is not re-highlighted while later
-// chunks of its message stream in.
-import React, { useMemo } from "react";
+// chunks of its message stream in. It runs in a timer after mount, not during the render, so a long
+// transcript shows its text first and is colored right after (research R7, SC-005).
+import React, { useEffect, useState } from "react";
 import { ScrollView, Text as Span, View } from "react-native";
 import { Text, useTheme, type MD3Theme } from "react-native-paper";
 import { IconAction } from "../IconAction";
@@ -40,9 +41,8 @@ function spans(children: readonly HastChild[], theme: MD3Theme, prefix: string):
   });
 }
 
-/** The block's spans, or its plain text when it is not highlightable or the highlighter fails. */
-function highlighted(lang: string | undefined, text: string, closed: boolean, theme: MD3Theme): React.ReactNode {
-  if (!highlightable(lang, text, closed)) return text;
+/** The block's spans, or its plain text when the highlighter fails. */
+function highlighted(lang: string, text: string, theme: MD3Theme): React.ReactNode {
   try {
     return spans(highlight(lang, text).children, theme, "");
   } catch {
@@ -51,11 +51,34 @@ function highlighted(lang: string | undefined, text: string, closed: boolean, th
   }
 }
 
+interface Highlighted {
+  lang: string;
+  text: string;
+  theme: MD3Theme;
+  body: React.ReactNode;
+}
+
+/**
+ * The block's body: plain text until the highlight, scheduled with `setTimeout(…, 0)` once the block
+ * is shown, has colored it. Kept while `lang`, `text` and `theme` stay the same, so it runs once
+ * per closed fence (SC-007); a timer still pending is cleared on a change and on unmount.
+ */
+function useHighlighted(lang: string | undefined, text: string, closed: boolean, theme: MD3Theme): React.ReactNode {
+  const on = highlightable(lang, text, closed);
+  const [done, setDone] = useState<Highlighted | null>(null);
+  useEffect(() => {
+    if (!on || !lang) return;
+    const timer = setTimeout(() => setDone({ lang, text, theme, body: highlighted(lang, text, theme) }), 0);
+    return () => clearTimeout(timer);
+  }, [on, lang, text, theme]);
+  return on && done && done.lang === lang && done.text === text && done.theme === theme ? done.body : text;
+}
+
 export const CodeBlock = React.memo(function CodeBlock({ text, lang, closed }: CodeBlockProps) {
   const theme = useTheme();
   const t = useT();
   const { outcome, copy } = useCopyOutcome(text);
-  const body = useMemo(() => highlighted(lang, text, closed, theme), [lang, text, closed, theme]);
+  const body = useHighlighted(lang, text, closed, theme);
   return (
     <View testID="md-code" accessibilityLabel={lang ? t("markdown.codeLanguage", { lang }) : undefined} style={{ gap: spacing.xs }}>
       <View style={{ flexDirection: "row", alignItems: "flex-start", gap: spacing.xs }}>

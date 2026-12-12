@@ -15,8 +15,11 @@ function SessionSpy() {
 }
 
 export function renderWithApi(ui: ReactElement, mock = createMockApi()) {
+  // One theme for the render and every rerender, as in the app: a new one would re-render every
+  // theme consumer and defeat the memoization tests (#2377 FR-008, FR-009).
+  const theme = buildTheme("light");
   const wrap = (inner: ReactElement) => (
-    <PaperProvider theme={buildTheme("light")}>
+    <PaperProvider theme={theme}>
       <IntlProvider>
         <ApiProvider api={mock.api}>
           <SessionProvider>

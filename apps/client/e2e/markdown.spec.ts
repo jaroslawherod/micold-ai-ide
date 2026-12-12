@@ -76,3 +76,19 @@ test("copying a code block shows some feedback on every engine", async ({ page }
   await lastCopy(page).click();
   await expect(lastFeedback(page)).toHaveText(/Copied\.|Select the text and copy it yourself/);
 });
+
+// 2377 T046 (US3 scenarios 1 and 4, FR-007): the last-chunk state of a stream through the real path.
+// The mock agent echoes whole messages, so a prompt that ends mid-fence or mid-link stands in for it.
+test("a message ending inside an open fence shows a code block and no fence characters", async ({ page }) => {
+  await sendEcho(page, "```ts\nconst a = 1\n");
+  const scroll = page.getByTestId("transcript-scroll");
+  await expect(scroll.getByTestId("md-code-block").last()).toHaveText("const a = 1");
+  await expect(scroll).not.toContainText("```");
+});
+
+test("a message ending inside a link shows it as written, with no link", async ({ page }) => {
+  await sendEcho(page, "read [text](http://ex");
+  const scroll = page.getByTestId("transcript-scroll");
+  await expect(scroll.getByText("read [text](http://ex").last()).toBeVisible();
+  await expect(scroll.getByTestId("md-link")).toHaveCount(0);
+});

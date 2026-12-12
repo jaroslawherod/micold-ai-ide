@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/2377_web-client-structured-session-view-render-markdown
 - **Started**: 2026-12-11
 - **Phase**: implement
-- **Next step**: M2 PR #2398: CI and merge, then M3
+- **Next step**: M3: implement T035–T043, T046
 
 ## Pull requests
 
@@ -19,15 +19,15 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|
 | #2380 | Design | merged | 841f11aecc6c61a7cd4aba74f6a6dbe8f9460e47 |
 | #2389 | M1 | merged | 1952854800a60122572331638b91f240fb44f02e |
-| #2398 | M2 | open | |
+| #2398 | M2 | merged | 2eaa89b80fc5928bc3f1d309ebf569468c7621ac |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
 | M1 | T001–T025 | full | Safe markdown renderer (US1 + US2) | #2389 | merged |
-| M2 | T026–T034 | full | Code block copy and highlighting (FR-012, FR-013) | #2398 | PR open |
-| M3 | T035–T043, T046 | full | Steady streaming and transcript reuse (US3 + US4) | #… | pending |
+| M2 | T026–T034 | full | Code block copy and highlighting (FR-012, FR-013) | #2398 | merged |
+| M3 | T035–T043, T046 | full | Steady streaming and transcript reuse (US3 + US4) | #… | in progress |
 
 M1 holds US1 and US2 (25 tasks, over the split size): the renderer swap cannot reach `main` without its link and image safety rules, and the safety rules have nothing to protect without the renderer. Phase 8 (T044, T045) changes no code: close unit.
 
@@ -78,7 +78,25 @@ M1 holds US1 and US2 (25 tasks, over the split size): the renderer swap cannot r
 
 ## Handover
 
-None.
+M3 unit 1 handed over at the 150k context cap (2026-12-12). Branch reset onto origin/main at the M2 merge (2eaa89b80, recorded). Nothing pushed, no PR.
+
+**Done** (committed, ticked): T035 `lex.test.ts` (trimStreamingTail cases + prefix fuzz/invariant), T036 `streaming.test.tsx`, T037 `trimStreamingTail` in `lex.ts` + called in `Markdown.tsx`, T038 autolink-after-`](` / `](<` rule in `inline.tsx`, T039 memo `Block` (in `Markdown.tsx`, not `blocks.tsx`: it must call `blocks.renderBlock` across the module boundary so tests can spy on it; record in `drift-M3.md`), T041 `reuse.test.tsx`, T046 two e2e cases in `e2e/markdown.spec.ts` (not run: no browsers on this host). Carry-in (1) done: `useCopyOutcome` drops a pending copy via a per-press token; test in `CodeBlock.test.tsx`. `tests/support/renderWithApi.tsx` now builds the theme once per call (a new theme on each rerender re-rendered every block and made SC-007 count 39 highlights). Red/green: lex, streaming, reuse, CodeBlock reds were "trimStreamingTail is not a function", 1 md-link for `[text](http://ex`, renderBlock calls `[]`, 39 highlight calls, stale "Copied."; then lex+streaming+reuse 39/39 green. Not yet recorded in `tdd/cycle-log.md`.
+
+**Uncommitted-then-committed WIP to check first**: `CodeBlock.tsx` now defers the highlight (`useHighlighted`: plain text, then `setTimeout(…,0)` after mount, cleared on change/unmount) per T043's fallback. `CodeBlock.test.tsx`, `Markdown.test.tsx`, `safety.test.tsx` were NOT re-run after it: highlighted-span cases likely need `await act(() => new Promise((r) => setTimeout(r, 0)))` or fake timers. Revert the deferral if the escalation below drops it.
+
+**Open: T040 (docs), T042 (`perf.test.tsx` written, failing), T043.** SC-005 cannot be met; the plan's fallback proved false:
+- 500-message mount, new vs legacy (median of 5, `-w 1`, 768 MB): ratio 3.85 before the deferral, 6.60 after (noise on a loaded host).
+- RNTL 14 `render` is async (`await act`), which runs the `setTimeout(…,0)` inside the measurement, so R7's fallback moves nothing out. With fake timers (`doNotFake: ["performance"]`) and the copy `IconAction` mocked away, best case is still **3.08** (302 vs 98 ms).
+- Per kind, 100 messages each, real timers: paragraphs 38/16, lists 102/44, tables 58/12, ts code 191/10, rust code 150/10. The copy `IconAction` (with Tooltip) costs ~1.4 ms per code block (~140 of 190 ms); lexing the corpus costs 35 ms alone (legacy total ~90-115 ms).
+- The 300 KB case (carry-in 2) in `perf.test.tsx` runs out of the 768 MB heap at 6+ mounts; a steady-state probe (update one of 500 / append to 300 KB, `/tmp/autopilot-2377-m3/zz_probe.test.tsx` probe4) also OOMed: run each scenario in its own jest process.
+
+**Next step**: finish the steady-state evidence (probe4 split per scenario), then write *Open escalation*, category 6 (plan proved false; fixing changes SC-005), and return ESCALATE. Draft options:
+1. (Recommended) Restate SC-005 as the steady state #2370 is about: updating one message of a 500-message transcript, and appending a chunk to a 300 KB message, costs at most 1.2x the legacy renderer for the same update (the memo design makes it O(changed block); legacy re-parses everything). Record the first-mount ratio (~3-4x) in the PR as information; keep the deferred highlight only if it helps.
+2. Keep a first-mount ratio with a looser bound (e.g. <= 5x), deferred highlight and copy action, fake timers in the test. Risk: flaky (3.1-6.6 measured).
+3. Keep 1.2x first mount: not reachable even without highlight and copy action (3.08 best case).
+4. Drop SC-005 and the perf test.
+Then T040, T042/T043 per the answer, cycle-log, verify.md (scoped gate per D10, review A high, review B), pr.md.
+
 
 ## Open escalation
 
