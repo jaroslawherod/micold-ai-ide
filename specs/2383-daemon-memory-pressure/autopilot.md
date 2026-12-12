@@ -103,6 +103,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | B | 4 | 2443 | b7a42526c5ed4deaa8e5feb0e69e0728067620c2 | a0a57a571ad63af625c17872a373f23bcc234677:b7a42526c5ed4deaa8e5feb0e69e0728067620c2 | CLEAN (tests-only: waiting_for_memory mutant test, mutants 3/4) |
 | A | 1 | M6 | cd30899fadadbba3805614338caca8ec7cbcd2cb | 0827e24cab2d75dfbcc9b74987539da8f4596942:cd30899fadadbba3805614338caca8ec7cbcd2cb | CLEAN (one combined review, 3 MINOR, 1 fixed) |
 | B | 1 | M6 | cd30899fadadbba3805614338caca8ec7cbcd2cb | 0827e24cab2d75dfbcc9b74987539da8f4596942:cd30899fadadbba3805614338caca8ec7cbcd2cb | CLEAN (one combined review, 3 MINOR, 1 fixed) |
+| diff | 1 | 2483 | ab5b0150e633d98914d2758da8b2453140b6a378 | 53b49aa8c | CLEAN ledger-only |
+| diff | 1 | M6 | ab5b0150e633d98914d2758da8b2453140b6a378 | 53b49aa8c | CLEAN ledger-only |
 
 ## Declined review findings
 
