@@ -466,6 +466,21 @@ describe("TranscriptView", () => {
     expect(screen.getByText("Tests passed.")).toBeTruthy();
   });
 
+  it("shows a finished assistant message once: the turn's result line does not repeat it as plain text (#2350)", async () => {
+    const { mock, send } = scripted();
+    await show(mock);
+    const text = "Done: **two** items";
+    await send({
+      type: "opened",
+      entries: [
+        { seq: 1, role: "assistant", kind: "text", text },
+        { seq: 2, role: "system", kind: "status", text, turn_end: true },
+      ],
+    });
+    expect(screen.getAllByText(/two/)).toHaveLength(1);
+    expect(screen.queryByText(text)).toBeNull();
+  });
+
   it("shows the prompt card and effort picker in Polish", async () => {
     localeStore.getState().setLocale("pl");
     const { mock, send } = scripted();

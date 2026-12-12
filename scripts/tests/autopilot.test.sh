@@ -888,6 +888,27 @@ check "issue new names the branch" 0 'issue comment 42 --body .*`feat/x`' cat "$
 check "issue flow stops when the issue cannot be read" 2 '^$' bash -c "'$I' flow 99 bug 2>/dev/null"
 check "issue new needs the body file" 2 'issue.sh new' "$I" new feat/x "t" "$d/none.md" chore
 
+# Status: a board when configured, else one status comment that is posted, then edited.
+cd "$ROOT"; : > "$d/fx/gh.log"; unset AUTOPILOT_PROJECT_ID
+check "issue status posts the marked comment without a board" 0 '^ISSUE_STATUS #7 ci-waiting$' "$I" status 7 ci-waiting 11
+check "issue status comment carries the marker, state and PR" 0 'issue comment 7 --body <!-- autopilot-status --> .*waiting on CI.*PR: #11' bash -c "tr '\\n' ' ' < '$d/fx/gh.log'"
+echo '[{"id":55,"body":"<!-- autopilot-status -->\nold"}]' > "$d/fx/comments.json"; : > "$d/fx/gh.log"
+check "issue status edits the existing comment" 0 '^ISSUE_STATUS #7 ci-green$' "$I" status 7 ci-green 11
+check "issue status patches comment 55, posts no second" 0 'issues/comments/55' cat "$d/fx/gh.log"
+check "issue status posts no second comment" 0 '^ok$' bash -c "! grep -q 'issue comment' '$d/fx/gh.log' && echo ok"
+check "issue status refuses an unknown state" 2 "unknown state 'bogus'" "$I" status 7 bogus
+echo '{"data":{"node":{"field":{"id":"F1","options":[{"id":"O1","name":"Todo"},{"id":"O2","name":"In progress"},{"id":"O3","name":"Done"}]}}}}' > "$d/fx/board.json"
+: > "$d/fx/gh.log"; export AUTOPILOT_PROJECT_ID=PVT_1
+check "issue status moves the issue on the board" 0 '^ISSUE_STATUS #7 pr-open$' "$I" status 7 pr-open 11
+check "board: item added and In progress option set" 0 'addProjectV2ItemById.*updateProjectV2ItemFieldValue.* o=O2' bash -c "tr '\n' ' ' < '$d/fx/gh.log'"
+check "board: no status comment when a board is set" 0 '^ok$' bash -c "! grep -q 'issues/7/comments' '$d/fx/gh.log' && echo ok"
+: > "$d/fx/gh.log"
+check "issue done sets the board to Done" 0 '^ISSUE_CLOSED #7$' "$I" done 7 11
+check "board: done picks the Done option" 0 ' o=O3' cat "$d/fx/gh.log"
+echo 'GraphQL: Your token has not been granted the required scopes (INSUFFICIENT_SCOPES)' > "$d/fx/graphql.fail"
+check "board without the project scope escalates" 3 '^ISSUE_BOARD_NO_SCOPE' "$I" status 7 pr-open
+rm -f "$d/fx/graphql.fail" "$d/fx/comments.json"; unset AUTOPILOT_PROJECT_ID
+
 # The skill's own shape: SKILL.md routes, every step is a small file, each flow lists what it reads.
 cd "$ROOT"; k=.claude/skills/speckit-autopilot; MAX_LINES=60
 modules() { ls $k/SKILL.md $k/flows/*.md $k/tasks/*.md $k/rules/*.md $k/rubrics/*.md; }

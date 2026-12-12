@@ -24,7 +24,7 @@ import { useFollowBottom } from "./followBottom";
 import { PermissionCard } from "./PermissionCard";
 import { Markdown } from "../../components/markdown";
 import { SubagentList, TranscriptHeader } from "./TranscriptHeader";
-import { groupByRole } from "./groups";
+import { groupByRole, withoutEchoedResult } from "./groups";
 import { spawnTree, type SpawnRun } from "./spawnTree";
 import { firstCallIds, inputSummary, oneLine, toolCards, toolName, type ToolCardData, type TranscriptItem } from "./toolCards";
 import { runStatus } from "./runStatus";
@@ -315,7 +315,7 @@ export function TranscriptView({ daemon, project, sessionId, model, effort, perm
   };
   const closed = state.connection === "closed";
   const flow = (list: readonly ContentEntry[], nested: boolean): React.ReactNode =>
-    groupByRole(toolCards(list), itemRole).map((g) => (
+    groupByRole(toolCards(withoutEchoedResult(list)), itemRole).map((g) => (
       <Group key={`${showRaw}:${g.items[0] && (g.items[0].type === "card" ? g.items[0].card.seq : g.items[0].entry.seq)}`} role={g.role}>
         {g.items.map((item) => {
           const head = item.type === "card" ? item.card.calls[0] : item.entry;

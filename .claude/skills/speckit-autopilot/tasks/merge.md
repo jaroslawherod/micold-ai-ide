@@ -1,11 +1,12 @@
 # Task: wait for CI and merge (orchestrator)
 
-When: a unit returned `DONE` with a PR. Every PR merges on green before the next unit starts. The
-orchestrator merges on green itself, never asking the user; a supervising bot holds the same standing
-permission (orchestrator-bot, "Merging green PRs"). Only red, pending, conflicting or draft PRs and
-the checks in `wait-merge.sh` stop a merge; never bypass or force. **CI is the gate**: a push needs
-no local gate record. Branches take `main` by `git merge origin/main` and fast-forward pushes, never
-a rebase or force push. Run `scripts/autopilot/wait-merge.sh <n>` detached; wait on its last line:
+When: a unit returned `DONE` with a PR. Every PR merges on green before the next unit starts, and
+the orchestrator never asks the user whether to merge. A supervising bot never merges: the unit
+owns the merge. Only red, pending, conflicting or draft PRs and the `wait-merge.sh` checks stop a
+merge; never bypass or force. **CI is the gate**: a push needs no local gate record. Branches take
+`main` by `git merge origin/main` and fast-forward pushes, never a rebase or force push.
+
+Run `scripts/autopilot/wait-merge.sh <n>` detached (it runs as long as CI does), wait on its last line:
 
 ```bash
 log="$SCRATCHPAD/pr-<n>.log"
@@ -48,7 +49,7 @@ never do. The guard comments `verdict carried <H> -> <P>` once per pair and prin
 
 | Last line | Do |
 |---|---|
-| `MERGED <n> <sha>` | Run `AUTOPILOT_CONTEXT_CAP=80000 scripts/autopilot/context.py`; on `OVER`, tell the user in one line that `/clear` then `/speckit-autopilot resume` would restart you small, and carry on. Dispatch the next unit with the PR and SHA; it records them in the ledger. Never edit the ledger yourself between units: `branch-start.sh` refuses a dirty tree. After the run's last PR: [handoff.md](handoff.md). |
+| `MERGED <n> <sha>` | Run `AUTOPILOT_CONTEXT_CAP=80000 scripts/autopilot/context.py`; on `OVER`, tell the user in one line that `/clear` then `/speckit-autopilot resume` would restart you small, and carry on. Dispatch the next unit with the PR and SHA; it records them in the ledger. Never edit the ledger yourself between units: `branch-start.sh` refuses a dirty tree. The unit owns the task to the end: merge its own PR, confirm `gh issue view <n> --json state` is `CLOSED` (else `gh issue close <n> --comment` naming the PR and SHA; a milestone PR of an epic leaves the epic open), `scripts/autopilot/issue.sh done` where it applies, then under a supervising bot send `DONE <unit>: merged <PR> <SHA>, issue closed` ([handoff.md](handoff.md)). |
 | `CARRIED <n> <H> <P>` | The merge proceeds on its own (`wait-merge.sh` merges next); nothing to do. |
 | `SKIPPED-CI <n> <head> <checks>` | Printed above `MERGED`: record the skipped checks in the ledger and the epic checklist. |
 | `RED <n> <run> <log>` | In this flow's code: continue the unit that opened the PR ([dispatch.md](dispatch.md), *Continuing a unit*) with the log path and `tasks/red-ci.md` to read, at most 3 attempts. Outside it: [ci.md](ci.md). |

@@ -7,6 +7,7 @@
 #        issue.sh start <n> <branch> [<flow> [high|low]]     label it in-progress, assign @me, comment
 #        issue.sh flow <n> <flow> [high|low]                 the run switched flow: move the labels
 #        issue.sh done <n> <pr>...                           remove in-progress, close citing the PRs
+#        issue.sh status <n> <state> [<pr>]                  show the run's state on the issue
 #
 # <flow> is bug, bugfix, feature or chore. The flow is written as the label flow:<flow> and the
 # level as effort:<level>; an older flow:* or effort:* label that differs is removed, so the issue
@@ -15,8 +16,15 @@
 # start prints ISSUE_STARTED #<n>, or ISSUE_TAKEN #<n> (exit 1) when the issue is already labelled
 # in-progress or assigned to someone else: that is another flow's work. new prints ISSUE_NEW #<n>,
 # and also labels the issue bug (bug, bugfix flow) or enhancement (feature flow).
+#
+# Status (beside the labels): <state> is started, pr-open, ci-waiting, ci-green, ci-red, merged or
+# done. With a Projects v2 board configured (AUTOPILOT_PROJECT_ID, or the node id in the file
+# .github/autopilot-project) the issue is added to it and its Status field set: Done for done, else
+# In progress. Without a board, ONE comment (first line: the STATUS_MARKER) is posted, then edited.
+# start and done call it themselves. A token without the project scope prints ISSUE_BOARD_NO_SCOPE
+# and exits 3: escalate, never change scopes.
 set -uo pipefail
-usage() { sed -n '4,9p' "$0" | cut -c3- >&2; exit 2; }
+usage() { sed -n '4,10p' "$0" | cut -c3- >&2; exit 2; }
 cmd=${1:-}
 [ -n "$cmd" ] || usage
 shift
@@ -41,6 +49,48 @@ stale() { # <n> <flow> [level]: the issue's flow:* and effort:* labels the choic
   [ -n "${3:-}" ] && { keep="$keep|effort:$3"; drop='^(flow|effort):'; }
   local names; names=$(gh issue view "$1" --json labels -q '.labels[].name') || return 2
   echo "$names" | grep -E "$drop" | grep -vxE "$keep" | paste -sd, -; return 0
+}
+
+STATUS_MARKER='<!-- autopilot-status -->'
+board_id() { # the configured Projects v2 node id, or nothing
+  local f; f="$(git rev-parse --show-toplevel 2>/dev/null)/.github/autopilot-project"
+  echo "${AUTOPILOT_PROJECT_ID:-$(head -n1 "$f" 2>/dev/null)}"
+}
+board_set() { # <board> <n> <Status option name>
+  local out item field opt
+  out=$(gh api graphql -f query='query($p:ID!){node(id:$p){... on ProjectV2{field(name:"Status"){... on ProjectV2SingleSelectField{id options{id name}}}}}}' -f p="$1" 2>&1) || { board_fail "$out"; return; }
+  field=$(jq -r '.data.node.field.id // empty' <<<"$out")
+  opt=$(jq -r --arg o "$3" '.data.node.field.options[]? | select(.name==$o) | .id' <<<"$out")
+  [ -n "$field" ] && [ -n "$opt" ] || { echo "issue.sh: board has no Status option '$3'" >&2; return; }
+  item=$(gh api graphql -f query='mutation($p:ID!,$c:ID!){addProjectV2ItemById(input:{projectId:$p,contentId:$c}){item{id}}}' \
+    -f p="$1" -f c="$(gh issue view "$2" --json id -q .id)" -q .data.addProjectV2ItemById.item.id 2>&1) || { board_fail "$item"; return; }
+  out=$(gh api graphql -f query='mutation($p:ID!,$i:ID!,$f:ID!,$o:String!){updateProjectV2ItemFieldValue(input:{projectId:$p,itemId:$i,fieldId:$f,value:{singleSelectOptionId:$o}}){projectV2Item{id}}}' \
+    -f p="$1" -f i="$item" -f f="$field" -f o="$opt" 2>&1) || board_fail "$out"
+}
+board_fail() { # <gh output>: no project scope is an escalation, anything else a warning
+  case $1 in *scope*|*INSUFFICIENT_SCOPES*) echo "ISSUE_BOARD_NO_SCOPE: the token lacks the project scope"; exit 3 ;; esac
+  echo "issue.sh: board update failed: $1" >&2
+}
+status_comment() { # <n> <text>: post the one status comment, or edit it
+  local id; id=$(gh api "repos/{owner}/{repo}/issues/$1/comments" -q ".[] | select(.body | contains(\"$STATUS_MARKER\")) | .id" | head -n1)
+  local body="$STATUS_MARKER"$'\n'"$2"
+  if [ -n "$id" ]; then gh api -X PATCH "repos/{owner}/{repo}/issues/comments/$id" -f body="$body" >/dev/null
+  else gh issue comment "$1" --body "$body" >/dev/null; fi
+}
+report() { # <n> <state> [<pr>]: board when configured, else the status comment
+  local n=$1 state=$2 pr=${3:-} b text col
+  case $state in
+    started) text='in progress' ;; pr-open) text='in progress, PR open' ;; ci-waiting) text='waiting on CI' ;;
+    ci-green) text='CI green' ;; ci-red) text='CI red' ;; merged) text='merged' ;; done) text='done' ;;
+    *) echo "issue.sh: unknown state '$state'" >&2; exit 2 ;;
+  esac
+  b=$(board_id)
+  if [ -n "$b" ]; then
+    col='In progress'; [ "$state" = done ] && col=Done
+    board_set "$b" "$n" "$col"
+  else
+    status_comment "$n" "🤖 autopilot status: **$text**"$'\n'"Branch: \`$(git branch --show-current)\`"$'\n'"PR: ${pr:+#${pr#\#}}"$'\n'"Updated: $(date -u +%FT%TZ)" || true
+  fi
 }
 
 case $cmd in
@@ -75,7 +125,12 @@ case $cmd in
     ensure in-progress
     gh issue edit "$n" --add-label "$add" ${old:+--remove-label "$old"} --add-assignee @me >/dev/null || exit 2
     gh issue comment "$n" --body "🤖 autopilot: started on branch \`$branch\`." >/dev/null || exit 2
+    report "$n" started
     echo "ISSUE_STARTED #$n" ;;
+  status)
+    [ $# -ge 2 ] && [ $# -le 3 ] || usage
+    report "$1" "$2" "${3:-}"
+    echo "ISSUE_STATUS #$1 $2" ;;
   flow)
     [ $# -ge 2 ] && [ $# -le 3 ] || usage
     check_flow "$2" "${3:-}"
@@ -88,6 +143,7 @@ case $cmd in
     n=$1; shift
     prs=$(printf '#%s, ' "$@"); prs=${prs%, }
     gh issue edit "$n" --remove-label in-progress >/dev/null || exit 2
+    report "$n" done "${!#}"
     gh issue close "$n" --reason completed --comment "🤖 autopilot: merged to main in $prs." >/dev/null || exit 2
     echo "ISSUE_CLOSED #$n" ;;
   *) usage ;;
