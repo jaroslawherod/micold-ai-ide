@@ -63,3 +63,17 @@ holds the batch.
 - green: raw `Option<toml::Value>`, `Session::max_depth`, V20 in `validate.rs`, print in `resolved.rs`;
   `daemon_config::` -> 162 passed
 - refactor: none
+
+## Cycle 6: A1–A5, U25–U27 `depth_limit` in `create_worktree` and `create_session`
+
+- T010 first (no behaviour change): `DaemonState::{max_depth, place_worktree}`, `record_worktree_parent`
+  takes `Option<&Placement>`; the tools placed with `.ok().flatten()` until T013
+- test: 7 new in `crates/micold-daemon/tests/mcp/mcp_depth_limit.rs`
+- red: `cargo test -p micold-daemon --test mcp mcp_depth_limit` -> `2 passed; 5 failed`: the four
+  worktree refusals failed with `create_worktree succeeded`, A5 with `left: "conflict" right:
+  "depth_limit"` (occupancy answered first); A4 and U27 already held (guards for the order of checks)
+- green: `admit` (place + `DepthRefusal::naming` -> `ErrorCategory::DepthLimit`) after `parent_choice`
+  and, in the literal form, after the `dir_name` check, moved ahead of the repository check
+  (contract order); `create_session` refuses by `depth_of` after the scope check; -> 7 passed, and
+  `--lib --test mcp --test mcp_create_session --test mcp_cross_session` green
+- refactor: none

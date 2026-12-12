@@ -243,11 +243,13 @@ impl Sandbox {
 
     /// Record `parent` as the parent of S1's worktree `caller`.
     fn link_caller_to(&self, parent: &str) {
-        self.state.record_worktree_parent(
-            self._project.path(),
-            "caller",
-            Some(&ParentChoice::Worktree(parent.into())),
-        );
+        let project = self._project.path();
+        let placed = self
+            .state
+            .place_worktree(project, Some(ParentChoice::Worktree(parent.into())))
+            .unwrap();
+        self.state
+            .record_worktree_parent(project, "caller", placed.as_ref());
     }
 
     /// A started session in `worktree`, created by S1 as a child; `additional` beside another one.

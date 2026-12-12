@@ -136,7 +136,8 @@ impl Fixture {
             ("c", ParentChoice::Worktree("b".into())),
             ("d", ParentChoice::Worktree("b".into())),
         ] {
-            state.record_worktree_parent(project.path(), dir, Some(&parent));
+            let placed = state.place_worktree(project.path(), Some(parent)).unwrap();
+            state.record_worktree_parent(project.path(), dir, placed.as_ref());
         }
         let addr = serve_tool_server(&state, store.path().join("mcp")).await;
         Self {

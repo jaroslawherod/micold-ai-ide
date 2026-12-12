@@ -24,11 +24,11 @@ highest level that exercises these tools without a cluster, the e2e test the rea
 
 | id  | behavior | traces | kind | state | test |
 | --- | --- | --- | --- | --- | --- |
-| A1  | Max 3: a session in a depth-2 worktree creates a worktree, which exists and is depth 3 | US1-1, FR-004 | example | PENDING | |
-| A2  | Max 3: a create from a depth-3 worktree is `depth_limit` naming depth 4, max 3 and `session.max_depth`, telling the caller to hand the work up; no worktree, branch, directory or parent link exists afterwards | US1-2, FR-004, FR-006, SC-001, SC-002, EC-partial | example | PENDING | |
-| A3  | Max 3: `default` naming `parent` at depth 3 is refused the same way (depth counts from the named parent) | US1-3, FR-004 | example | PENDING | |
-| A4  | A session in `default` creates a worktree at depth 1 under max 1 | US1-4, FR-009, EC-max1 | example | PENDING | |
-| A5  | Max lowered to 2 with C at depth 3: `create_session` in C is `depth_limit` (session form); `start_session` of C's existing session succeeds | US1-5, FR-005 | example | PENDING | |
+| A1  | Max 3: a session in a depth-2 worktree creates a worktree, which exists and is depth 3 | US1-1, FR-004 | example | DONE | `mcp_depth_limit.rs::a_chain_grows_to_the_maximum_and_the_next_create_is_refused` |
+| A2  | Max 3: a create from a depth-3 worktree is `depth_limit` naming depth 4, max 3 and `session.max_depth`, telling the caller to hand the work up; no worktree, branch, directory or parent link exists afterwards | US1-2, FR-004, FR-006, SC-001, SC-002, EC-partial | example | DONE | `mcp_depth_limit.rs::a_chain_grows_to_the_maximum_and_the_next_create_is_refused` |
+| A3  | Max 3: `default` naming `parent` at depth 3 is refused the same way (depth counts from the named parent) | US1-3, FR-004 | example | DONE | `mcp_depth_limit.rs::naming_a_parent_at_the_maximum_is_refused` |
+| A4  | A session in `default` creates a worktree at depth 1 under max 1 | US1-4, FR-009, EC-max1 | example | DONE | `mcp_depth_limit.rs::default_creates_at_depth_one_under_maximum_one` |
+| A5  | Max lowered to 2 with C at depth 3: `create_session` in C is `depth_limit` (session form); `start_session` of C's existing session succeeds | US1-5, FR-005 | example | DONE | `mcp_depth_limit.rs::a_lowered_maximum_refuses_new_sessions_but_starts_existing_ones` |
 | A6  | `neighbourhood` from `default`: own entry depth 0, role `bot`, `parent` null, `max_depth` 3 | US2-1, FR-008, SC-003 | example | PENDING | |
 | A7  | `neighbourhood` from A and B (max 3): depth 1 and 2, role `lead` | US2-2, FR-008 | example | PENDING | |
 | A8  | `neighbourhood` from C (max 3): depth 3, role `worker` | US2-3, FR-007, FR-008 | example | PENDING | |
@@ -97,9 +97,9 @@ highest level that exercises these tools without a cluster, the e2e test the rea
 
 | id  | behavior | traces | kind | state | test |
 | --- | --- | --- | --- | --- | --- |
-| U25 | The derived form of `create_worktree` refused for depth says `a new worktree` | FR-006 | example | PENDING | |
-| U26 | Max 1: a session in A creating a child is `depth_limit` (the limit binds every caller) | FR-009, EC-max1 | example | PENDING | |
-| U27 | A hidden or unknown explicit parent is `invalid_input`, not `depth_limit`; an invalid `name` at a too-deep parent is `invalid_input` | FR-009 | example | PENDING | |
+| U25 | The derived form of `create_worktree` refused for depth says `a new worktree` | FR-006 | example | DONE | `mcp_depth_limit.rs::the_derived_form_refused_names_a_new_worktree` |
+| U26 | Max 1: a session in A creating a child is `depth_limit` (the limit binds every caller) | FR-009, EC-max1 | example | DONE | `mcp_depth_limit.rs::under_maximum_one_a_worktree_session_is_refused_a_child` |
+| U27 | A hidden or unknown explicit parent is `invalid_input`, not `depth_limit`; an invalid `name` at a too-deep parent is `invalid_input` | FR-009 | example | DONE | `mcp_depth_limit.rs::parent_and_name_errors_win_over_the_depth_limit` |
 | U28 | `neighbourhood`'s unknown-worktree answer carries `max_depth` | FR-008 | example | PENDING | |
 | U29 | `neighbourhood` from a live directory named `default` reports depth 1, its children depth 2 | FR-002, EC-livedefault | example | PENDING | |
 | U30 | `neighbourhood` lists no entry that scope did not already allow | FR-009 | example | PENDING | |

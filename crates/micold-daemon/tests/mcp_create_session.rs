@@ -1290,12 +1290,13 @@ async fn a_create_without_a_parent_retires_the_stale_id_of_a_reused_name() {
     let _guard = ENV.lock().await;
     let s = Sandbox::new().await;
     let project = s.project.path();
+    let placed = |choice| s.state.place_worktree(project, Some(choice)).unwrap();
     s.state
-        .record_worktree_parent(project, "feat-r", Some(&ParentChoice::Default));
+        .record_worktree_parent(project, "feat-r", placed(ParentChoice::Default).as_ref());
     s.state.record_worktree_parent(
         project,
         "feat-kid",
-        Some(&ParentChoice::Worktree("feat-r".into())),
+        placed(ParentChoice::Worktree("feat-r".into())).as_ref(),
     );
     let stale = s.state.worktree_ids(project)["feat-r"];
     let (_session, _typed, _setup) = micold_daemon::ops::create_worktree_with_session(
@@ -1342,8 +1343,12 @@ async fn an_unparented_create_retires_the_stale_id_and_survives_a_failed_write()
         let project = s.project.path();
         let name = if refuse { "feat-w2" } else { "feat-w" };
         if !refuse {
+            let placed = s
+                .state
+                .place_worktree(project, Some(ParentChoice::Default))
+                .unwrap();
             s.state
-                .record_worktree_parent(project, name, Some(&ParentChoice::Default));
+                .record_worktree_parent(project, name, placed.as_ref());
         }
         let stale = s.state.worktree_ids(project).get(name).copied();
         micold_daemon::ops::create_unparented_worktree(

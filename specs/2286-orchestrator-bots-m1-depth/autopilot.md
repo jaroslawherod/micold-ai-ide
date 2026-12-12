@@ -15,7 +15,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/2413_depth-limit-for-orchestrator-roles
 - **Started**: 2026-12-09
 - **Phase**: design PR #2328 merged; milestones M1-M3 then close (run under #2413 by bot-2341)
-- **Next step**: milestone M1, continue at T010 (see *Handover*).
+- **Next step**: milestone M1, T012, T015, T016, T028, then verify (unit 2).
 
 Note: PR #2287 (M0 skill, not this run's) squash-merged as 6e84226ec. The branch was recut on
 2026-12-09 as feat/2286_m1-depth-limit from origin/main with this run's spec, clarify and plan
@@ -33,7 +33,7 @@ commits cherry-picked; the old branch feat/2286_epic-... is abandoned. The untra
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T016, T028 | full | agent tools refuse worktrees/sessions deeper than `session.max_depth` with `depth_limit`; links store depth | — | in progress (T001–T009 done) |
+| M1 | T001–T016, T028 | full | agent tools refuse worktrees/sessions deeper than `session.max_depth` with `depth_limit`; links store depth | — | in progress (T001–T011, T013, T014 done) |
 | M2 | T017–T021, T029 | full | `neighbourhood` reports `max_depth`, `depth`, `role`; bot skill uses them | — | todo |
 | M3 | T022–T025, T030 | light | live edit of `session.max_depth` in force within 5 s; invalid edit kept out, `last_error` V20 | — | todo |
 
@@ -69,25 +69,7 @@ of `tdd/test-list.md` mark the tasks (speckit-tdd-plan); the suite baseline is l
 
 ## Handover
 
-M1 unit 1 handed over at 150k context (2026-12-12). Previous PR #2328 merged as 99799fb55;
-`branch-start.sh 2328` merged origin/main (c16b9c499).
-
-- Done (core, committed, not pushed, no PR): T001–T009 via speckit-tdd-run, cycles 1–5 in
-  `tdd/cycle-log.md`, U1–U24 DONE in `tdd/test-list.md`. `micold_core::depth` (`Depth`, `MaxDepth`,
-  `Role`, `RefusalTarget`, `DepthRefusal` with `message()` and `naming(dir)`), `ErrorCategory::DepthLimit`,
-  `ParentLink.depth`, `worktree_parent::{Placement, place, depth_of}` + backfill, `ParentView.parent_depth`,
-  `Session::max_depth()` + V20 + `session.max_depth:` print.
-- **The daemon crate does not compile yet**: `wp::record` now takes `Option<&Placement>`
-  (`crates/micold-daemon/src/catalog.rs:1854`). That is T010.
-- Next: T010 (plan: add `DaemonState::max_depth()` and a `DaemonState` helper that runs
-  `place(choice, &worktree_parent_views(project), max_depth())`, so daemon tests that call
-  `state.record_worktree_parent(.., Some(&ParentChoice))` (mcp_cross_session.rs:246,
-  mcp_create_session.rs:1294/1346, mcp/mcp_worktree_parent.rs:391, mcp_worktree_parent_visibility.rs:86,
-  mcp_lifecycle_tools.rs:139, catalog.rs tests ~3182) get a `Placement` from it), then T011–T016, T028,
-  then verify.md. Check that the new `session.max_depth:` print line does not break a pinned
-  `config check` output in daemon tests (`grep -rn "network.ca_file:\|session.files:" crates/*/tests`).
-- No review rounds run yet. Scratch runner: `/tmp/claude-2413/t.sh <log> cargo test ...` (detached,
-  `RUN_EXIT=`), wait with `scripts/autopilot/hold.sh <log> '^RUN_EXIT='`.
+None.
 
 ## Open escalation
 
