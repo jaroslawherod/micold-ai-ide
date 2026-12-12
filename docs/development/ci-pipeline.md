@@ -340,7 +340,9 @@ did not run at all (no result, cancelled) is already blocked. A documentation-on
   `save-if: github.ref == 'refs/heads/main'`. The cache key is the job, the toolchain and
   `Cargo.lock`; a pull request restores main's entry and writes none. Before, each PR saved its own
   copy (up to 1 GB for `test`), which pushed the repository past GitHub's 10 GB cache limit and
-  evicted main's entries. `mutants` runs on pull requests only, so it keeps saving its own.
+  evicted main's entries. `mutants` runs on pull requests only, so it keeps saving its own, with `save-if:
+  matrix.shard == 0` (#2441): the key is the job id, not the shard, so the 4 shards share one entry and
+  only shard 0 writes it (before, 3 of the 4 saves failed).
 - **pnpm and Playwright.** `setup-node` caches the pnpm store and `actions/cache` the Playwright
   browsers, both keyed on `pnpm-lock.yaml`; a hit saves nothing, so a PR no longer duplicates them
   once main's entry stays resident.
