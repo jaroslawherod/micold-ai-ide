@@ -50,6 +50,10 @@ Gaps found in Orca's source (PR #2410) and how the design covers them: see the t
 | 29 | Only the user answers a worker's permission prompt, unless coordinator allow is enabled for that coordinator and project; never for secrets, cost or security prompts | entry 32 (relayed, 2026-12-12) |
 | 30 | The one resume counts as attempt 1 of the 3-failure ladder; a stale-base refusal does not count | entry 33 (relayed, 2026-12-12) |
 | 31 | Stall means no output for 10 minutes, or a provider usage-limit or model-wait signal; a setting | entry 34 (relayed, 2026-12-12) |
+| 32 | Resume once when exit is proven, otherwise a new fenced attempt; silence is never proof of exit | entry 35 (relayed, 2026-12-12) |
+| 33 | A stale push is refused by a per-attempt credential, revoked when the attempt is fenced, plus a server-side attempt-id check | entry 36 (relayed, 2026-12-12) |
+| 34 | Outcome `failed` means could not finish and counts toward the 3-failure breaker; finished work with bad results is `succeeded` with the problems in the body | entry 37 (relayed, 2026-12-12) |
+| 35 | Mail limits 16 KiB per message, 50 messages per batch; priorities `urgent` and `normal` only; all as settings tuned after M6 | entry 38 (relayed, 2026-12-12) |
 
 ## Log of the user's comments on the Claude doc (chronological)
 
@@ -413,6 +417,58 @@ Gaps found in Orca's source (PR #2410) and how the design covers them: see the t
 
 - **Outcome:** Decided (decision 31).
 - **Landed in** `orchestrator-roles-orca-analysis.md`: Message model (rule 11); Orca gaps (gap 10); Open questions (6); Open questions (Decided on the plan).
+
+### 35. 2026-12-12 (relayed by the parent, not a doc comment)
+
+- **Source:** the parent session's relay of the user's answers to the open questions of the analysis
+  (this unit's questions 1 to 3, 7 and 8). It is not a comment on the Claude doc and has no anchored
+  text, and no time of day was relayed. The same relay confirms decisions 27 to 31 (entries 30 to
+  34) and that the stall threshold is 10 minutes, not 15 minutes per epic.
+- **Parent's relay (verbatim):**
+
+> (1) resume once when exit is proven, otherwise a new fenced attempt; silence is never proof.
+
+- **Outcome:** Decided (decision 32).
+- **Landed in** `orchestrator-roles-orca-analysis.md`: Attempt fencing (rule 5); Orca gaps (gaps 4, 5); Open questions (all answered; none open).
+
+### 36. 2026-12-12 (relayed by the parent, not a doc comment)
+
+- **Source:** the parent session's relay of the user's answers to the open questions of the analysis
+  (this unit's questions 1 to 3, 7 and 8). It is not a comment on the Claude doc and has no anchored
+  text, and no time of day was relayed. The same relay confirms decisions 27 to 31 (entries 30 to
+  34) and that the stall threshold is 10 minutes, not 15 minutes per epic.
+- **Parent's relay (verbatim):**
+
+> (2) a stale push is refused by a per-attempt credential, revoked when the attempt is fenced, plus a server-side attempt-id check.
+
+- **Outcome:** Decided (decision 33).
+- **Landed in** `orchestrator-roles-orca-analysis.md`: Attempt fencing (rule 3 and the push check); Orca gaps (gap 4); Open questions (all answered; none open).
+
+### 37. 2026-12-12 (relayed by the parent, not a doc comment)
+
+- **Source:** the parent session's relay of the user's answers to the open questions of the analysis
+  (this unit's questions 1 to 3, 7 and 8). It is not a comment on the Claude doc and has no anchored
+  text, and no time of day was relayed. The same relay confirms decisions 27 to 31 (entries 30 to
+  34) and that the stall threshold is 10 minutes, not 15 minutes per epic.
+- **Parent's relay (verbatim):**
+
+> (3) outcome failed = could not finish and it counts toward the 3-failure breaker; finished work with bad results is succeeded with the problems in the body.
+
+- **Outcome:** Decided (decision 34).
+- **Landed in** `orchestrator-roles-orca-analysis.md`: Message model (envelope); Orca gaps (gap 7); Open questions (all answered; none open).
+
+### 38. 2026-12-12 (relayed by the parent, not a doc comment)
+
+- **Source:** the parent session's relay of the user's answers to the open questions of the analysis
+  (this unit's questions 1 to 3, 7 and 8). It is not a comment on the Claude doc and has no anchored
+  text, and no time of day was relayed. The same relay confirms decisions 27 to 31 (entries 30 to
+  34) and that the stall threshold is 10 minutes, not 15 minutes per epic.
+- **Parent's relay (verbatim):**
+
+> (4) mail limits: 16 KiB per message, 50 messages per batch, priorities urgent and normal only, as settings tuned after M6.
+
+- **Outcome:** Decided (decision 35).
+- **Landed in** `orchestrator-roles-orca-analysis.md`: Message model (rules 2 and 3); Orca gaps (gaps 2, 13); Open questions (all answered; none open).
 
 ## Earlier instructions from the issue #2404 comments
 

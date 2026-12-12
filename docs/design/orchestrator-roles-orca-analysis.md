@@ -19,16 +19,9 @@ as in Orca; "coordinator" is the role in the runtime and in this document.
 
 ## Answer next
 
-**Five questions are open**, from the gaps found in Orca's source (see *Orca gaps and where the
-design covers them*); each has a **Recommended** answer that is a proposal, not a decision. The
-other three of the eight are decided (decisions 27, 29, 31), as are task dependencies (28) and the
-counting of a resume (30); see *Open questions*.
-
-1. Resume or new attempt after a crash (open question 1).
-2. How a stale attempt's push is refused (2).
-3. Outcome semantics of `done` (3).
-4. Mail limits (7).
-5. Message priority levels (8).
+**No open questions are left.** The questions from the Orca source study and the questions of the
+plan (PR #2411) were answered by the user (decisions 27 to 35, relayed by the parent) and are one
+list in *Open questions*. The stall threshold is 10 minutes, not the 15 proposed earlier.
 
 The spec and plan for #2404 follow once the user approves this analysis; the epic plan
 (`specs/2286-orchestrator-bots/plan.md`) is updated in a separate unit.
@@ -332,7 +325,7 @@ are early shortcuts, not rules.
   branches it has. A project may live on several daemons; a daemon may hold several projects.
 - A project may be cloned on **any** daemon. The orchestrator owns the credentials and hands them
   to a daemon when it creates a worktree there; there is no operator allow-list of daemons per
-  project. A project may opt out of coordinators (epic M3; open question 3).
+  project. A project may opt out of coordinators (epic M3; decision 24).
 - The orchestrator already keeps a registry and drops or marks offline daemons (spec 2061,
   `orchestrator/directory.rs`) and sends work orders that create a worktree or clone by URL on a
   named daemon (`work_orders.rs`, spec 2126). Capacity, health scoring and repo presence are not
@@ -804,7 +797,7 @@ agent supplies only `to`, `kind`, `subject`, `body`, `reply_to`, `options`, `req
 | `from`*, `to` | sender set by the runtime from the caller (session, role, depth), never from the body; receiver addressed by session, parent, coordinator or unit |
 | `kind` | `question`, `answer`, `done`, `progress`, `event`, `escalation`, `instruction`, `late_answer` |
 | `priority` | `urgent` (user instruction, `reset`, `stopped`) before `normal`; FIFO within a level |
-| `subject`, `body` | short line; text up to the size limit (open question 7), larger content as a file path |
+| `subject`, `body` | short line; text up to the size limit (decision 35), larger content as a file path |
 | `reply_to`, `thread`, `options` | the message answered or settled; root of a question; choices of a question |
 | `outcome` | `done` only: `succeeded` or `failed` (failed means could not finish; finished work with bad results is `succeeded` and the body lists the problems) |
 | `attempt`*, `generation`* | attempt of the unit that sent it; consumer generation of the receiver |
@@ -814,7 +807,7 @@ Delivery rules:
 
 1. Mail is a record in the orchestrator store before anything is sent; a send returns when stored.
 2. One mailbox per coordinator and per unit; FIFO by `seq`, `urgent` first; one outstanding batch
-   per mailbox (limits: open question 7).
+   per mailbox (limits: decision 35, settings tuned after M6).
 3. **At least once, replay until acknowledged:** the outstanding batch is replayed on the next
    read until `ack`; an `ack` of an acknowledged batch is a no-op.
 4. A mutation with the same `request_id` and the same input is replayed; with other input it is
@@ -872,36 +865,36 @@ and M19) while the old process might still run and push. Rules:
    runtime resumes the worker once in its own conversation and keeps attempt N (a new terminal
    would run the work twice); the one resume counts as attempt 1 of the 3-failure ladder
    (decision 30), and a stale-base refusal does not count. When exit is `unknown`, only a new, fenced attempt is
-   allowed (open question 1).
+   allowed (decision 32); silence is never proof of exit.
 6. **One result.** At most one attempt may close the unit; the first accepted `done` from the
    current attempt wins.
 7. **Release.** When a unit ends (done, failed, cleaned) its capability and credentials are
    revoked, so a worker left running after `done` can neither push nor read mail.
 
-Enforcing rule 3 on pushes: open question 2.
+Enforcing rule 3 on pushes (decision 33): a per-attempt git credential, revoked when the attempt
+is fenced, plus a server-side attempt-id check in the git server.
 
 ## Orca gaps and where the design covers them
 
 The 13 gaps listed under "Impact on our design" in `docs/design/orca-agent-communication.md`
 (PR #2410), each with the design rule, the milestone that carries it, the test that proves it and
-the decision it needs from the user. A decision marked **Recommended** is a proposal; the user
-has not decided it (see *Open questions*).
+and the user's decision where one was needed (all decided; see *Open questions*).
 
 | # | Orca gap | Design rule | Milestone | Test | Decision needed |
 |---|---|---|---|---|---|
 | 1 | Mail consumers are fenced by a generation | Message model rule 5: generation checked on read and ack, bumped on restart, reset and move; for a coordinator it is the lease epoch | M22 (M6 carries the field, M15 sets it from the epoch) | A replaced reader gets `fenced` on read and ack, the mail stays; after a coordinator move the old one is fenced | none |
-| 2 | Replay until acknowledged | Message model rules 2 and 3: one outstanding batch, replayed until `ack`, `read_inbox` tool | M6 | An unacked batch is replayed; an ack of an acked batch is a no-op | Limits (open question 7); Recommended: 16 KiB, 50 messages |
+| 2 | Replay until acknowledged | Message model rules 2 and 3: one outstanding batch, replayed until `ack`, `read_inbox` tool | M6 | An unacked batch is replayed; an ack of an acked batch is a no-op | Decided (decision 35): 16 KiB per message, 50 messages per batch, settings tuned after M6 |
 | 3 | Notice when a question's taker dies | Message model rule 9: one `question_orphaned` notice to the asker, the question stays open | M6 (rule), M9 and M15 (the triggers) | Kill a coordinator with a question open: the worker gets one notice | none |
-| 4 | No proof of exit means no duplicate (largest gap) | *Attempt fencing*: attempt capability, fence before a new attempt, stale-attempt push refused, `unknown` is not `dead` | M22 (own milestone), used by M19; push check in M13 | Two fake daemons: drop one mid-unit, start attempt 2, bring the first back: its push, `done` and mail reads are refused and the unit has one result | How the push refusal is enforced (open question 2); Recommended: per-attempt git credential plus a server-side attempt check |
-| 5 | Resume the same conversation instead of a new attempt | *Attempt fencing* rule 5: resume once when exit is proven, new fenced attempt when unknown | M9 (resume), M19 and M22 (new attempt) | A crashed worker on a live daemon resumes once and keeps its attempt; with unknown exit a new attempt is made | Open question 1; Recommended: resume once when exit is proven, otherwise a new fenced attempt. Decided (decision 30): the one resume counts as attempt 1 of the 3-failure ladder; a stale-base refusal does not count |
+| 4 | No proof of exit means no duplicate (largest gap) | *Attempt fencing*: attempt capability, fence before a new attempt, stale-attempt push refused, `unknown` is not `dead` | M22 (own milestone), used by M19; push check in M13 | Two fake daemons: drop one mid-unit, start attempt 2, bring the first back: its push, `done` and mail reads are refused and the unit has one result | Decided (decision 33): per-attempt credential revoked when fenced, plus a server-side attempt-id check; decision 32 |
+| 5 | Resume the same conversation instead of a new attempt | *Attempt fencing* rule 5: resume once when exit is proven, new fenced attempt when unknown | M9 (resume), M19 and M22 (new attempt) | A crashed worker on a live daemon resumes once and keeps its attempt; with unknown exit a new attempt is made | Decided (decision 32): resume once when exit is proven, otherwise a new fenced attempt; decision 30: the one resume counts as attempt 1 of the 3-failure ladder, a stale-base refusal does not count |
 | 6 | A report is admitted only from the current attempt and process | Message model rule 6 and *Attempt fencing* rule 3: `done` carries the attempt; refusal `attempt_changed` | M22, codes in M23 | `done` from attempt N after N+1 started is refused with `attempt_changed`; a worker after `/clear` cannot close a unit | none |
-| 7 | Outcome semantics (`failed` means could not finish) | Message envelope `outcome`; a `failed` outcome counts as an attempt toward the 3-attempt breaker, a `succeeded` outcome with listed problems goes to the coordinator for judgment | M6, read by M10 | `failed` counts toward the breaker; `succeeded` with problems does not and reaches the coordinator | Open question 3; Recommended: as stated |
+| 7 | Outcome semantics (`failed` means could not finish) | Message envelope `outcome`; a `failed` outcome counts as an attempt toward the 3-attempt breaker, a `succeeded` outcome with listed problems goes to the coordinator for judgment | M6, read by M10 | `failed` counts toward the breaker; `succeeded` with problems does not and reaches the coordinator | Decided (decision 34) |
 | 8 | Permission prompts as events with id, first answer wins, secrets masked | *Message model* (permission prompt) and the `permission` event in *Event-driven wake*; same approval record as merge | M7 (event), M11 (record and answer) | Two answers to one prompt, the second refused; a token in a prompt is masked | Decided (decision 29): only the user answers; coordinator allow only if enabled for that coordinator and project, never for secrets, cost or security prompts |
 | 9 | Follow-up to a finished worker | Message model rule 10: an answer after `done` reaches the coordinator as `late_answer`; the worker is not reopened | M6 (late answer), M5 (follow-up unit) | An answer to a finished unit arrives at the coordinator as `late_answer` with its thread | Decided (decision 27): a late answer reaches the coordinator as a notice; a follow-up is a new unit on the same branch; workers end |
 | 10 | Progress without a wake; the `stalled` event | `progress` kind never wakes (500 characters); `stalled` and `permission` join the wake list | M6, M7 | A silent unit past the threshold gives one `stalled`; a progress note gives no wake | Decided (decision 31): no output for 10 minutes, or a provider usage-limit or model-wait signal; a setting |
 | 11 | Task dependencies and gates as data | Epic units have dependency edges (`blocked`, then `ready`) and an optional gate on a question to the user; first answer wins | M5, M11 | A unit starts only after its dependency is done; a gate is released by the first answer and a second is refused | Decided (decision 28): dependency edges as data now, one decision gate type, edges optional |
 | 12 | Per-dispatch capability, revoked on release | *Attempt fencing* rules 1, 3 and 7: capability per attempt, revoked at release and at fence | M22 (revoke), M10 (release) | A released unit's capability and credentials are rejected | none |
-| 13 | Typed refusals with a next step, and priority | Every refusal has `code`, `reason`, `next` (one table for all tools); `urgent` is delivered before `normal` | M23 (table), M6 (priority) | Every refusal in the table has a non-empty `next`; an `urgent` message overtakes a queued `normal` one | Open question 8; Recommended: `urgent` and `normal` only |
+| 13 | Typed refusals with a next step, and priority | Every refusal has `code`, `reason`, `next` (one table for all tools); `urgent` is delivered before `normal` | M23 (table), M6 (priority) | Every refusal in the table has a non-empty `next`; an `urgent` message overtakes a queued `normal` one | Decided (decision 35): `urgent` and `normal` only, a setting |
 
 Also from that study, adopted without a decision: the 10, 30, 90, 270, 600 s backoff (M9),
 the rule that an escalation about a still-living worker is ignored (M9), bodies framed as
@@ -1009,7 +1002,7 @@ is built, and Orca ships.
 - **Verdict: better.** An explicit assignment is a permission the daemon can check, which Orca's
   Markdown-and-prompt bot cannot offer. It also fits several projects and several daemons.
 - **Risks**: cross-project reach widens the blast radius of one wrong coordinator; a project can
-  lose its coordinators (opt-out, open question 3); credentials differ per project.
+  lose its coordinators (opt-out, decision 24); credentials differ per project.
 - **Improvement**: assignment carries a mode per project (read, delegate), no project until the
   user selects it at creation (only the user changes it later, decided); every cross-project call is audited (epic M6).
 
@@ -1313,33 +1306,24 @@ renumbers, follow the plan.
 
 ## Open questions
 
-Eight questions, all new from the Orca source study (gaps 1 to 13). Questions 4, 5 and 6 are
-decided (decisions 29, 27, 31; the numbers are kept); 1, 2, 3, 7 and 8 are open, each with a
-**Recommended** answer that is not a decision. Two more answers (decisions 28 and 30) settle
-dependencies and the counting of a resume.
+None. One list: the questions of this analysis (raised from the Orca source study, numbered
+Q1 to Q8 in earlier text) and the plan's questions (PR #2411, `plan.md`, Q1 to Q5) were all
+answered by the user, relayed by the parent on 2026-12-12. Decisions are logged as entries in
+`orchestrator-roles-decisions.md`.
 
-1. **Resume or new attempt.** When a worker's process exits and the daemon is alive, may the
-   runtime resume the same conversation once? 1) Resume once when exit is proven, otherwise a
-   new fenced attempt. 2) Always a new attempt. 3) Always resume. Recommended: 1 (a resume does
-   not duplicate work and a fenced attempt is the only safe answer when exit is unknown).
-2. **Refusing a stale attempt's push.** 1) Per-attempt git credential issued by the orchestrator
-   plus a server-side attempt check in the in-cluster git server. 2) Credential only. 3) The
-   daemon refuses locally. Recommended: 1 (works when the old daemon is unreachable).
-3. **Outcome of `done`.** Is `failed` only "could not finish", with problems in finished work
-   reported as `succeeded` plus a list? Recommended: yes; `failed` counts toward the 3-attempt
-   breaker.
-4. **Permission prompt, who answers.** **Decided (decision 29):** only the user answers, unless
-   coordinator allow is enabled for that coordinator and project; never for secrets, cost or
-   security prompts.
-5. **Follow-up after `done`.** **Decided (decision 27):** a late answer reaches the coordinator as
-   a notice; a follow-up is a new unit on the same branch; workers end.
-6. **Stall threshold for `stalled`.** **Decided (decision 31):** no output for 10 minutes, or a
-   provider usage-limit or model-wait signal; a setting.
-7. **Mail limits.** Recommended: 16 KiB per message, 50 messages per batch; larger content as a
-   file path.
-8. **Priority levels.** Recommended: `urgent` and `normal` only.
+| Decision | Answer | Analysis question | Plan question |
+|---|---|---|---|
+| 27 | A late answer to a finished worker reaches the coordinator as a notice; a follow-up is a new unit on the same branch; workers end | 5 (follow-up after `done`) | Q1 |
+| 28 | Task dependencies as data now: `deps` edges and one decision gate type; edges optional | none | Q2 |
+| 29 | Only the user answers a worker's permission prompt, unless coordinator allow is enabled for that coordinator and project; never for secrets, cost or security prompts | 4 (permission prompt) | Q3 |
+| 30 | The one resume counts as attempt 1 of the 3-failure ladder; a stale-base refusal does not count | none | Q4 |
+| 31 | Stall: no output for 10 minutes, or a provider usage-limit or model-wait signal; a setting (not 15 minutes per epic) | 6 (stall threshold) | Q5 |
+| 32 | Resume once when exit is proven, otherwise a new fenced attempt; silence is never proof of exit | 1 (resume or new attempt) | none |
+| 33 | A stale push is refused by a per-attempt credential, revoked when the attempt is fenced, plus a server-side attempt-id check | 2 (stale push) | none |
+| 34 | `failed` means could not finish and counts toward the 3-failure breaker; finished work with bad results is `succeeded` with the problems in the body | 3 (outcome of `done`) | none |
+| 35 | Mail limits 16 KiB per message and 50 messages per batch; priorities `urgent` and `normal` only; all as settings tuned after M6 | 7 (mail limits), 8 (priorities) | none |
 
-The previous four questions were answered by the user:
+The four questions before these were answered by the user:
 
 1. **Overlap with #2046** (agents with roles on Kubernetes): one shared data model for the agent
    tree, roles and questions; the code that runs agents on a daemon or on Kubernetes stays
@@ -1543,4 +1527,11 @@ and the user's words are logged in `orchestrator-roles-decisions.md`. Structure 
   is enabled (gap 8, open question 4 closed), resume counting (attempt fencing rule 5, gap 5), stall
   threshold 10 minutes (message model rule 11, gap 10, open question 6 closed; the earlier
   Recommended 15 minutes is replaced).
+- **All questions answered (final).** The user's answers to the eight analysis questions and the
+  five plan questions (decisions 27 to 35, relayed by the parent) leave no open questions. New
+  decisions 32 to 35: resume once when exit is proven, otherwise a new fenced attempt (silence
+  never proof); stale push refused by a per-attempt credential plus a server-side attempt-id
+  check; `failed` counts toward the breaker; mail limits and priorities as settings. *Open
+  questions* is one list that maps the analysis' numbering to the plan's Q1 to Q5; the stall
+  threshold is 10 minutes (the 15-minute proposal is gone); *Answer next* says no questions remain.
 - **Not done here:** any spec, plan or code.
