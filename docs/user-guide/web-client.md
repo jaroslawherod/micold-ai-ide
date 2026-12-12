@@ -27,8 +27,8 @@ to open, so they set `MICOLD_LOCAL_DEMO=1`, which seeds a demo project with a se
 two sessions on `local-0`; you do not need it.
 
 Each daemon container is bounded: it requests 500m CPU and 512Mi of memory and can use at most 4
-CPUs and 6Gi, so one busy daemon cannot take the whole machine. Two busy daemons can still use 8
-CPUs together, and a daemon whose sessions (a large build, say) pass 6Gi is stopped by the cluster
+CPUs and 8Gi, so one busy daemon cannot take the whole machine. Two busy daemons can still use 8
+CPUs together, and a daemon whose sessions (a large build, say) pass 8Gi is stopped by the cluster
 and restarted, taking its running sessions with it: raise the limit for such work. The orchestrator
 container has no requests or limits. To change them, set `daemons.resources` in a values file the
 chart reads, for the local stack `deploy/helm/micold/ci/local.yaml`:

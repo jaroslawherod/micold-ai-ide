@@ -102,15 +102,15 @@ for d in (d for d in yaml.safe_load_all(open(f)) if d):
 assert sorted(daemons) == [f"daemon-{i}" for i in range(count)], daemons
 PY9
 }
-bounded "$tmp/local.yaml" 2 4 6Gi 500m 512Mi && pass "ci/local.yaml: daemon-0 and daemon-1 bounded by the default daemons.resources, no other container has resources" || fail "daemon resources: $(doc "$tmp/local.yaml" Deployment micold-orchestrator)"
+bounded "$tmp/local.yaml" 2 4 8Gi 500m 512Mi && pass "ci/local.yaml: daemon-0 and daemon-1 bounded by the default daemons.resources, no other container has resources" || fail "daemon resources: $(doc "$tmp/local.yaml" Deployment micold-orchestrator)"
 render -f "$CHART/ci/local.yaml" --set daemons.count=3 >"$tmp/three.yaml"
-bounded "$tmp/three.yaml" 3 4 6Gi 500m 512Mi && pass "daemons.count=3: all three daemons bounded" || fail "three daemons' resources: $(doc "$tmp/three.yaml" Deployment micold-orchestrator)"
+bounded "$tmp/three.yaml" 3 4 8Gi 500m 512Mi && pass "daemons.count=3: all three daemons bounded" || fail "three daemons' resources: $(doc "$tmp/three.yaml" Deployment micold-orchestrator)"
 render -f "$CHART/ci/local.yaml" --set-string daemons.resources.limits.cpu=2 --set daemons.resources.requests.memory=1Gi >"$tmp/res-set.yaml"
-bounded "$tmp/res-set.yaml" 2 2 6Gi 500m 1Gi && pass "daemons.resources values replace the defaults on every daemon" || fail "daemons.resources override: $(doc "$tmp/res-set.yaml" Deployment micold-orchestrator)"
+bounded "$tmp/res-set.yaml" 2 2 8Gi 500m 1Gi && pass "daemons.resources values replace the defaults on every daemon" || fail "daemons.resources override: $(doc "$tmp/res-set.yaml" Deployment micold-orchestrator)"
 out="$(render --set daemons.resources.cpu=4)" && fail "daemons.resources.cpu=4 renders: the schema accepts it" || { grep -q "daemons/resources" <<<"$out" && pass "daemons.resources.cpu=4 refused by the values schema" || fail "daemons.resources.cpu=4: $out"; }
 # US5-1: the tokens suite's three daemons are bounded too.
 render -f "$CHART/ci/e2e.yaml" -f "$CHART/ci/tokens.yaml" >"$tmp/tokens.yaml" || fail "ci/tokens.yaml does not render: $(cat "$tmp/tokens.yaml")"
-bounded "$tmp/tokens.yaml" 3 4 6Gi 500m 512Mi && pass "ci/tokens.yaml: three daemons, each bounded, no other container has resources" || fail "tokens daemons' resources: $(doc "$tmp/tokens.yaml" Deployment micold-orchestrator)"
+bounded "$tmp/tokens.yaml" 3 4 8Gi 500m 512Mi && pass "ci/tokens.yaml: three daemons, each bounded, no other container has resources" || fail "tokens daemons' resources: $(doc "$tmp/tokens.yaml" Deployment micold-orchestrator)"
 
 # #2115: ci/local-fakes.yaml (MICOLD_LOCAL_FAKES=1) adds the fake-GitHub and fake-CLI environment to the
 # daemon sidecar only, and the default values add none.

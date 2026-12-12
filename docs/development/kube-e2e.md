@@ -137,7 +137,7 @@ registered as `local-0` and `local-1`, each on its own data directory `daemon-<i
 client (`Dockerfile.web`). The demo project (`MICOLD_LOCAL_DEMO=1`) is seeded on daemon 0 only: its
 sessions have fixed ids, unique across the orchestrator's daemons. Every daemon sidecar, here and in
 the `tokens` suite's three (`ci/tokens.yaml`), is bounded by the chart's `daemons.resources`: requests
-`500m` CPU and `512Mi`, limits `4` CPUs and `6Gi` by default; no other container gets them (#2317).
+`500m` CPU and `512Mi`, limits `4` CPUs and `8Gi` by default; no other container gets them (#2317).
 Change them with `daemons.resources` in a values file (`ci/local.yaml` for the local stack) or
 `--set daemons.resources.limits.memory=4Gi`; `chart-local.test.sh` asserts the render and the live
 run asserts the running pod. The local stack's script tests run with stub
