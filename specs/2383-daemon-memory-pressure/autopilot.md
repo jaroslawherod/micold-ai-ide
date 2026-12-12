@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2383
 - **Worktree branch**: fix/2383_daemon-host-6-gib-cgroup-is-oom-killed-when
 - **Started**: 2026-12-11
-- **Phase**: milestone M4
-- **Next step**: M4 PR open; orchestrator waits on CI and merges; next M5a.
+- **Phase**: milestone M5a
+- **Next step**: M5a PR #2408: red-CI fix (diff coverage 71% < 80%) pushed (891df923a); waiting on CI; mutants timed out at 30 min (advisory, no mutant tested).
 
 ## Pull requests
 
@@ -21,7 +21,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2385 | M1 | merged | c8ad76d39ba266e7292073d94c32eda0c7732350 |
 | #2386 | M2 | merged | 448706c8dea7310d7ca0d3b47353b9517849cbb3 |
 | #2396 | M3 | merged | d94242e1d2f151dc38e5e651ce6b3598c4c507e2 |
-| #2399 | M4 | open | - |
+| #2399 | M4 | merged | f685b6b7c0b0090ad9779ad3fff862b80a67b3dc |
 
 ## Milestones
 
@@ -31,7 +31,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M2 | T009–T015 | full | Memory-derived `CARGO_BUILD_JOBS`, measured peaks, sizing table, ops example units | #2386 | merged |
 | M3 | T016–T021 | full | Daemon memory sampler, log deltas, memory wire message | #2396 | merged |
 | M4 | T022–T026 | full | Client memory warning banner above 85% | #2399 | in review |
-| M5a | T027–T034b | full | Auto-resume after daemon restart, OOM flag (daemon side) | - | pending |
+| M5a | T027–T034b | full | Auto-resume after daemon restart, OOM flag (daemon side) | #2408 | in review |
 | M5b | T035–T036b | full | Sidebar "lost to OOM" marker and waiting badge | - | pending |
 | M6 | T038–T041 | full | Build sub-cgroup, per-child oom_score_adj, three-unit acceptance run | - | pending |
 
@@ -76,8 +76,24 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review B M4 | 2 | M4 | 3173abb0556814cc4a816a90c20f6f7b92009594 | c29eea100016adc318e868977710316a04f11a32:3173abb0556814cc4a816a90c20f6f7b92009594 | CLEAN |
 | Review A M4 | 2 | 2399 | 3173abb0556814cc4a816a90c20f6f7b92009594 | c29eea100016adc318e868977710316a04f11a32:3173abb0556814cc4a816a90c20f6f7b92009594 | CLEAN |
 | Review B M4 | 2 | 2399 | 3173abb0556814cc4a816a90c20f6f7b92009594 | c29eea100016adc318e868977710316a04f11a32:3173abb0556814cc4a816a90c20f6f7b92009594 | CLEAN |
+| Review A M5a | 2 | M5a | 660b24d35f8b5f885b369b12a291f70de2bb677f | 8ce07a1b7b19fdd2c702d38e0b72927044ea588c:660b24d35f8b5f885b369b12a291f70de2bb677f | CLEAN (R1 CHANGES: 1 MAJOR fsync fixed, F2 fixed, F3/F4 MINOR declined) |
+| Review B M5a | 1 | M5a | 660b24d35f8b5f885b369b12a291f70de2bb677f | 8ce07a1b7b19fdd2c702d38e0b72927044ea588c:660b24d35f8b5f885b369b12a291f70de2bb677f | CHANGES fixed (drift-M5a.md, T034b unticked; records only, F3 limit stated in PR) |
+| Review A M5a | 3 | 2408 | 660b24d35f8b5f885b369b12a291f70de2bb677f | 8ce07a1b7b19fdd2c702d38e0b72927044ea588c:660b24d35f8b5f885b369b12a291f70de2bb677f | CLEAN (carried from round 2) |
+| Review B M5a | 2 | 2408 | 660b24d35f8b5f885b369b12a291f70de2bb677f | 8ce07a1b7b19fdd2c702d38e0b72927044ea588c:660b24d35f8b5f885b369b12a291f70de2bb677f | CLEAN (carried; round 1 findings were records only) |
+| Review A M5a | 4 | 2408 | 660b24d35f8b5f885b369b12a291f70de2bb677f | 8ce07a1b7b19fdd2c702d38e0b72927044ea588c:660b24d35f8b5f885b369b12a291f70de2bb677f | CLEAN (carried; 891df923a adds tests only, red-CI coverage fix) |
+| Review B M5a | 3 | 2408 | 660b24d35f8b5f885b369b12a291f70de2bb677f | 8ce07a1b7b19fdd2c702d38e0b72927044ea588c:660b24d35f8b5f885b369b12a291f70de2bb677f | CLEAN (carried; 891df923a adds tests only, red-CI coverage fix) |
+| Review A M5a | 3 | M5a | 541ee39d3c5c1576ec19ae2d547fdb1b6ee8e152 | 02f9aa3833fee57d8f21113607e6f1c5aed8c833:541ee39d3c5c1576ec19ae2d547fdb1b6ee8e152 | MINOR-ONLY (sonnet review of 660b24d35..541ee39d3, tests only; 3 MINOR test-assert gaps, declined) |
+| Review B M5a | 2 | M5a | 541ee39d3c5c1576ec19ae2d547fdb1b6ee8e152 | 02f9aa3833fee57d8f21113607e6f1c5aed8c833:541ee39d3c5c1576ec19ae2d547fdb1b6ee8e152 | MINOR-ONLY (sonnet review of 660b24d35..541ee39d3, tests only; 3 MINOR test-assert gaps, declined) |
+| Review A M5a | 5 | 2408 | 541ee39d3c5c1576ec19ae2d547fdb1b6ee8e152 | 02f9aa3833fee57d8f21113607e6f1c5aed8c833:541ee39d3c5c1576ec19ae2d547fdb1b6ee8e152 | MINOR-ONLY (sonnet review of 660b24d35..541ee39d3, tests only; 3 MINOR test-assert gaps, declined) |
+| Review B M5a | 4 | 2408 | 541ee39d3c5c1576ec19ae2d547fdb1b6ee8e152 | 02f9aa3833fee57d8f21113607e6f1c5aed8c833:541ee39d3c5c1576ec19ae2d547fdb1b6ee8e152 | MINOR-ONLY (sonnet review of 660b24d35..541ee39d3, tests only; 3 MINOR test-assert gaps, declined) |
+| Review A M5a | 4 | M5a | 6f65aae402e33f5672ffffdd4871e06b4da3a4df | 02f9aa3833fee57d8f21113607e6f1c5aed8c833:6f65aae402e33f5672ffffdd4871e06b4da3a4df | MINOR-ONLY (opus re-review of 6f65aae40, fsync split; 4 MINOR declined: save_issued durable overtaken write, per-project sync in save_with, weak durable test, no test that begin_resume_attempt takes the durable path) |
+| Review B M5a | 3 | M5a | 6f65aae402e33f5672ffffdd4871e06b4da3a4df | 02f9aa3833fee57d8f21113607e6f1c5aed8c833:6f65aae402e33f5672ffffdd4871e06b4da3a4df | MINOR-ONLY (opus re-review of 6f65aae40, fsync split; 4 MINOR declined: save_issued durable overtaken write, per-project sync in save_with, weak durable test, no test that begin_resume_attempt takes the durable path) |
+| Review A M5a | 6 | 2408 | 6f65aae402e33f5672ffffdd4871e06b4da3a4df | 02f9aa3833fee57d8f21113607e6f1c5aed8c833:6f65aae402e33f5672ffffdd4871e06b4da3a4df | MINOR-ONLY (opus re-review of 6f65aae40, fsync split; 4 MINOR declined: save_issued durable overtaken write, per-project sync in save_with, weak durable test, no test that begin_resume_attempt takes the durable path) |
+| Review B M5a | 5 | 2408 | 6f65aae402e33f5672ffffdd4871e06b4da3a4df | 02f9aa3833fee57d8f21113607e6f1c5aed8c833:6f65aae402e33f5672ffffdd4871e06b4da3a4df | MINOR-ONLY (opus re-review of 6f65aae40, fsync split; 4 MINOR declined: save_issued durable overtaken write, per-project sync in save_with, weak durable test, no test that begin_resume_attempt takes the durable path) |
 
 ## Declined review findings
+
+- M5a A-F3 (counter reset while Restarting) and A-F4 (sort by uuid; spec T028 says by session id): MINOR, declined. B-F3 (planner ignores overridden reserve/per-unit): known limit, state in the PR. T034b left unticked (SC-003 not measured).
 
 - M4 review A F1 (MINOR): compare raw `current_mib`/`limit_mib` instead of `percent_used`: declined; T024 and the contract define the rule on `percent_used`, the daemon floors it. Review A F2 / B F2 (N polls): offline skip fixed; one poll per daemon row kept (few daemons).
 
@@ -90,9 +106,13 @@ None.
 
 ## Open escalation
 
-None. Resolved by the user: T026 deferred to CI or a later visual pass (no browser on the host); noted in the PR body. M4 review B round 2 (sonnet) CLEAN.
+None. Resolved by the user: gate-ok marker for tree bc883aa97 approved, M5a pushed as #2408 (scoped gate only, CI runs the full gate). T026 earlier deferred to CI or a later visual pass.
 
 ## Follow-ups not done
+
+- Red CI run 48999849159 (`codex_resume two_sessions_in_one_directory_never_resume_each_others_conversation`) was this PR's: the fsync added to `write_atomic` (review R1 MAJOR) slowed every catalog write, so session 1's conversation bind ran before session 2 started and bound it. Failed 10 of 10 locally, passed with the fsync removed and after the fix (3 of 3). Fix: `write_atomic` is fast again; `ProjectStore::save_durable` / `PendingWrite::write_durable` fsync only `begin_resume_attempt`'s write. No flaky issue filed: not a flake.
+
+- Confirm on main whether `core process::tests::terminate_also_ends_a_descendant_in_its_own_process_group` and `a_child_exiting_between_the_look_and_the_reap_still_loses_its_tree` fail there too (they fail in the unit's sandbox; `process.rs` untouched by M5a). T034b (SC-003 60 s run) is still open.
 
 - M3 review MINORs: `memory::read` returns Unavailable without `memory.current` where memory.sh falls back to MemAvailable (add a fixture row or document); the orchestrator keeps a daemon's last memory snapshot after it goes offline or is forgotten (clear it before M4's banner relies on it).
 

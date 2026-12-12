@@ -54,6 +54,7 @@ pub mod progress;
 pub mod project_clone;
 pub mod remote;
 pub mod repo_clone;
+pub mod resume;
 pub mod review;
 pub mod runs;
 pub mod runtime_status;

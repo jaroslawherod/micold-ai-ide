@@ -94,8 +94,14 @@ Before anything is shut down, every live session is recorded as **interrupted-re
 state described under [interrupted-resumable sessions](#interrupted-resumable-sessions-after-any-service-restart)
 further down, and reached by the same path an ordinary service restart takes. Opening the session resumes the conversation where it left off.
 
-Nothing is auto-resumed when the next service starts. An agent brought back with nobody watching it
-is worse than a service that stopped, so the resume is always a deliberate action of yours.
+When the next service starts it resumes, on its own, every session that was running, except one you
+stopped. Each keeps its id and worktree. A session is resumed at most 3 times by restarts that follow
+each other without it staying up for 10 seconds; after that it shows as failed instead of looping.
+After a restart that followed an out-of-memory kill, sessions start one at a time while memory allows
+and the rest wait. Sessions an out-of-memory kill took are flagged as lost to OOM. Set
+`auto_resume_on_restart = false` under `[daemon]` to get the earlier behavior (every session
+interrupted-resumable until you open it), and `resume_max_attempts` to change the 3. The 60-second
+target (SC-003) is exercised by the `auto_resume` tests, not measured on a small host.
 
 ### Why 30 minutes, and why it is not a setting
 

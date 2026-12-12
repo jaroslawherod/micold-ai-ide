@@ -341,6 +341,10 @@ name = "hooks_receiver"
 path = "tests/hooks_receiver.rs"
 
 [[test]]
+name = "auto_resume"
+path = "tests/auto_resume.rs"
+
+[[test]]
 name = "idle_race"
 path = "tests/idle_race.rs"
 
