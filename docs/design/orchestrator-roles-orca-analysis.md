@@ -16,23 +16,10 @@ as in Orca; "coordinator" is the role in the runtime and in this document.
 
 ## Answer next
 
-Four questions are open; the rest of the design is decided (see *Open questions*, which lists
-what was decided and the defaults taken without asking). Answer these first.
-
-1. Open question 1, overlap with #2046: should both features share one data model for the agent
-   tree, roles and questions? Recommended: yes, one shared model; the code that runs agents on a
-   daemon or on Kubernetes stays separate. Blocks the shape of the role records.
-2. Open question 2, events while the coordinator is not running: wake the coordinator at once, or
-   hold events until its next start? Recommended: hold ordinary events (done, idle, PR changed)
-   until the next start, and wake at once only for an `escalated` or `asked` event. Blocks the
-   event delivery rules.
-3. Open question 3, project opt-out: does a project's opt-out of coordinators cover workers a
-   coordinator already started there? Recommended: yes for new units, existing ones finish.
-   Blocks the opt-out rule for projects.
-4. Open question 4, state area: if the coordinator's git state repo and the orchestrator database
-   disagree, which wins? Recommended: the state repo for what the coordinator decides and
-   remembers, the orchestrator database for where units run and their status. Blocks the state
-   area design (who writes what).
+**No open questions are left.** The user answered the last four on the Claude doc; the answers
+are in *Open questions* and applied throughout. The spec and plan for #2404 follow once the user
+approves this analysis; the epic plan (`specs/2286-orchestrator-bots/plan.md`) is updated in a
+separate pull request.
 
 ## Which Orca
 
@@ -660,7 +647,7 @@ component.
 | 12 | AS (Relay) | A worker reaches only parent and siblings | Daemon scope (exists) plus role rows | worker |
 | 13 | OB (Delegate) | A child at depth = limit may not create sessions | Daemon: a worker may not create sessions (role row); it asks its coordinator, which may start a sibling | worker |
 | 14 | OB (Wake and recover), AS (Recover) | Restart a dead child once, then escalate | Epic restart ladder: bounded backoff, 3 attempts, then the unit fails and the `escalated` event fires (the Orca circuit breaker, source) | E |
-| 15 | OB (Heartbeat), AS (Watcher) | Poll for dead, idle or stuck children | Daemon events: stopped, idle, asked, done, PR changed (epic M7), edge-triggered | coordinator |
+| 15 | OB (Heartbeat), AS (Watcher) | Poll for dead, idle or stuck children | Daemon events: stopped, idle, asked, done, PR changed (epic M7), edge-triggered; they wake a parked coordinator promptly, batched | coordinator |
 | 16 | OB (Context reset) | Reset only an owned session, state recorded, no open question or push, fewer than 3 resets in 24 h | Daemon `reset` action with these preconditions; resends the role preamble | coordinator |
 | 17 | OB (Context reset) | After `/clear`, resend the orchestrator block | Daemon injects the preamble at every (re)start and after reset | all |
 | 18 | OB (Cleanup) | Delete a worktree only when PR merged, `DONE` received, owned, clean | Epic cleanup: same four checks, then `delete_worktree` | E |
@@ -719,7 +706,7 @@ They are code and store rows, not an agent's context.
 - Is created **only by the user**, from a template (decided); no coordinator or worker creates
   one.
 - Receives events: worker stopped, idle, asked, done, PR changed, orphan found, escalation, epic
-  done.
+  done. They wake it promptly if it is parked (see *Event-driven wake*).
 - Runtime does for it: the state repo (commit per change, push, lease and epoch, move), the
   template copy made at creation, registry of coordinators and projects, the user-facing question inbox,
   notifications, a summary of units per epic, approval records.
@@ -728,6 +715,28 @@ They are code and store rows, not an agent's context.
   names or sees a daemon, and is restarted or moved by the scheduler.
 - Its tool calls carry a project; the orchestrator authorizes each against the assignment. Its
   ledger spans projects and epics; its inbox shows every project's questions.
+
+### Event-driven wake (design details for the spec)
+
+The user wants the coordinator to react to events more frequently, so a parked or stopped
+coordinator is woken promptly by events, not only for escalations. These are details for the
+spec, not open questions:
+
+- **Which events wake it.** Starting list, to be tuned: worker done, failed, stopped, idle for
+  longer than a threshold, asked, escalated, PR merged, PR conflicting, checks finished, epic done,
+  orphan found. Events about a unit the coordinator does not own never wake it.
+- **Burst batching.** A wake takes the events that arrived within a short window (a few seconds)
+  as one delivery, in order and with ids; events arriving during a running turn are queued behind
+  it and delivered as one batch at its end. A burst therefore costs one wake, not one per event.
+- **Memory cost of waking a parked coordinator.** A woken coordinator is a live session again
+  (estimate 300 to 500 MB, **unverified**, one third of a worker in the cap). A wake needs a free
+  slot; when none is free the wake queues behind the cap and the events stay in the store, so
+  nothing is lost. Frequent wakes also cost a context reload; the state repo makes it cheap to
+  read, and parking only happens after an idle period so a busy epic does not thrash.
+- **Delivery.** Events are durable records delivered at least once with ids (milestone 7); a
+  restarted or reset coordinator skips ids in `activity.log`.
+- **Idle and stopped.** A parked coordinator is resumed by the daemon; a stopped one (by the user)
+  is not woken, and its events wait for the user to start it.
 
 ### Worker (depth 1)
 
@@ -771,8 +780,8 @@ Epic plan: `specs/2286-orchestrator-bots/plan.md`.
 | M7 events | **Stays**, higher priority | It removes the heartbeat and the polling; edge-triggered like Orca's reconciler (source) |
 | Order (M1, M4, then M7) | **Change** | New order below: roles and binding first, then gate and queue, events, cleanup, question inbox |
 | Open question 1 (bot in `default` or own worktree) | **Answered** | Every role has its own area; the coordinator's is a state area |
-| Open question 3 (overlap with #2046) | **Open** | See open question 1 |
-| Open question 5 (event to an idle bot) | **Stays open** | Open question 2; proposed answer: hold routine events, wake for escalations and questions |
+| Open question 3 (overlap with #2046) | **Answered** | One shared data model; the code that runs agents stays separate |
+| Open question 5 (event to an idle bot) | **Answered** | Events wake the coordinator promptly (the user wants a more event-driven approach), batched; see *Event-driven wake* |
 | Not in the plan | **Added** | Epic object, start gate and queue in the daemon, cleanup, reset, role preambles, merge approval record, retry circuit breaker |
 | Dropped | none | Nothing in the plan conflicts; the `lead` name is replaced by `coordinator` |
 
@@ -815,7 +824,8 @@ is built, and Orca ships.
   long-lived session per epic. Orca keeps the state in a database and the agent light, as the
   design does.
 - **Risks**: one coordinator's context fills when many epics run; a coordinator that is busy
-  with a long judgment is slower to answer the user.
+  with a long judgment is slower to answer the user; prompt wakes raise the cost of a parked
+  coordinator (a context reload and a slot in the cap), which batching and a parking delay limit.
 - **Improvement**: runtime-built per-epic summaries, per-epic ledger sections, and a second
   coordinator with its own state repo as the scaling step (design default, see *Open questions*).
 
@@ -977,7 +987,8 @@ is built, and Orca ships.
   push (decided); the right TTL for slow networks is untested.
 - Backup and restore of the in-cluster git server are not designed (milestone 13).
 - No rollout switch is built yet: each rule gets a warn-for-one-release setting (decided; milestone 3).
-- Which store wins when the state repo and the orchestrator database disagree is open (question 4).
+- Source of truth is decided: the state repo for what the coordinator decides and remembers, the
+  orchestrator database for where units run and their status.
 - Whether one coordinator scales to many epics is untested (design default: epic summaries, then a
   second coordinator).
 - Orca's host or session cap by memory, any one-session-per-worktree rule and bot moves are
@@ -1018,8 +1029,11 @@ and plan for #2404 will refine them. Numbering is new (21 milestones, see *Chang
    receipts so a retried mutation is replayed; `send_parent_input` writes a record. Test: routing,
    resume and a replayed request.
 7. **Session events to the coordinator.** Stopped, idle, asked, done delivered to the owning
-   coordinator with ids, at least once, edge-triggered (no timers). Events and messages pass only through the orchestrator, never a direct channel between daemons (target topology). Test: kill a child, assert one
-   `stopped`. Removes the heartbeat from the skills.
+   coordinator with ids, at least once, edge-triggered (no timers); a parked coordinator is woken
+   promptly, with bursts batched into one delivery and a wake that waits for a free slot when the cap
+   is full (*Event-driven wake*). Events and messages pass only through the orchestrator, never a direct channel between daemons (target topology). Test: kill a child, assert one
+   `stopped`; park the coordinator, finish a worker, assert a wake with one batched delivery; fill
+   the cap and assert the wake queues and the event is kept. Removes the heartbeat from the skills.
 8. **PR events.** Merged, conflicting and checks-finished events from the orchestrator side. Test:
    kind e2e with a merged PR.
 9. **Restart ladder and reset.** Restart with bounded backoff, 3 attempts, then the unit fails
@@ -1081,31 +1095,25 @@ Cross-project tools (epic M3), budgets and audit (epic M6) follow unchanged.
 
 ## Open questions
 
-Four stay open (the same wording as in *Answer next*). Everything else was decided by the user's
-comments of 2026-12-12 (14:00 to 14:18) on the Claude doc, or is a default listed below.
+None. The last four were answered by the user on the Claude doc:
 
-1. Open question 1, overlap with #2046 (agents with roles on Kubernetes): that issue also needs to
-   record which agent started which (the parent tree), each agent's role, and questions and
-   answers between agents. Should both features share one data model for these, or each build its
-   own? Recommended: yes, one shared model; the code that runs agents on a daemon or on
-   Kubernetes stays separate. Blocks the shape of the role records.
-2. Open question 2, events while the coordinator is not running: a coordinator may be parked to
-   save memory (no process) or stopped. If a worker finishes, fails or asks something meanwhile,
-   should the daemon wake the coordinator at once, or hold the event and deliver it at the
-   coordinator's next start? Recommended: hold ordinary events (done, idle, PR changed) until the
-   next start, and wake at once only for an `escalated` or `asked` event. Blocks the event
-   delivery rules.
-3. Open question 3, project opt-out: does a project's opt-out of coordinators cover workers a
-   coordinator already started there? Recommended: yes for new units, existing ones finish.
-   Blocks the opt-out rule for projects.
-4. Open question 4, state area: a coordinator's state lives in two places, its git state repo
-   (ledger, tasks, memory), which the daemon running it commits and pushes, and the orchestrator's
-   database (unit states and placements, used for scheduling). If they disagree, which wins?
-   Recommended: the state repo for what the coordinator decides and remembers, the orchestrator
-   database for where units run and their status. Only the daemon holding the coordinator's lease
-   writes the state repo. Blocks the state area design (who writes what).
+1. **Overlap with #2046** (agents with roles on Kubernetes): one shared data model for the agent
+   tree, roles and questions; the code that runs agents on a daemon or on Kubernetes stays
+   separate.
+2. **Events while the coordinator is not running:** the user wants a more event-driven approach,
+   with the coordinator reacting to events more frequently. Events wake it promptly; ordinary
+   events (done, idle, PR changed) are **not** held until its next start. Which events wake it,
+   how bursts are batched and the memory cost of waking a parked coordinator are design details
+   for the spec (see *Event-driven wake*).
+3. **Project opt-out:** a project's opt-out of coordinators covers new units; workers already
+   started there finish.
+4. **State area, source of truth:** the git state repo for what the coordinator decides and
+   remembers; the orchestrator database for where units run and their status. Only the daemon
+   holding the coordinator's lease writes the state repo.
 
-### Decided (removed from the open list)
+### Decided earlier (removed from the open list)
+
+(The four answers above came last; the following were decided before them.)
 
 - **Supervisor role, role branches, template update policy, Orca source study** (decisions 1 to 4).
 - **Who creates coordinators:** only the user, from a template.
@@ -1214,6 +1222,11 @@ comment on the Claude doc). Structure kept; text revised throughout.
   (comparison 6). Removed stale prose ("the git server is not chosen", "plain bare repo on the
   orchestrator host", the git server options list). Added *Answer next*, the *Decided* list and
   the *Design defaults* list; four questions stay open with the Claude doc's wording.
+- **Last four questions answered (applied here).** Shared model with #2046; events wake the
+  coordinator promptly, not hold-until-next-start (new *Event-driven wake* section, rule 15, the
+  coordinator event bullet, comparison 2 risks, milestone 7 and its test, plan-table row);
+  project opt-out for new units only; source of truth split between the state repo and the
+  orchestrator database. *Open questions* is now empty and *Answer next* says so.
 - **Decision 4 (study Orca's source).** Added *Orca source study* (cross-agent communication, wake
   and retry, depth and limits, hosts, bots and templates, with paths, what each shows, and what
   was not verified). Changed verdicts where the source differs from the docs: Orca does have a
