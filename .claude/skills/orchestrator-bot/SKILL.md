@@ -162,6 +162,11 @@ draft; and no review verdict is unresolved. Merge with `scripts/autopilot/wait-m
 (the only merge path: it re-checks CI and the verdict guard), then record the merge SHA in the
 ledger row.
 
+After the merge (or on finding a unit's PR already merged), check the issue:
+`gh issue view <n> --json state`. If it is still open and the PR fully resolves it, close it:
+`gh issue close <n> --comment "Resolved by PR #<pr>, merged as <sha>."`. A PR for one milestone of
+an epic leaves the epic open; say so in the report.
+
 Limits, none of which the permission lifts:
 
 - Never merge a red, pending, conflicting or draft PR. Never bypass a failed check, use `--admin`,
@@ -178,6 +183,9 @@ On every wake and every heartbeat tick, for each ledger row that is `done` and n
 
 1. **Merged.** Confirm the unit's PR is merged: `gh pr view <n> --json state` must say `MERGED`. A unit
    with no PR needs only the `DONE` of step 2. An open, red or unmerged PR is never cleaned.
+   Then confirm its issue is closed (`gh issue view <n> --json state`); if it is open and the PR
+   resolves it, close it as in *Merging green PRs* first. An epic's milestone PR leaves the epic
+   open. Never delete the worktree before the issue is closed (or deliberately left open).
 2. **Handed off.** The row says `DONE received`: the child sent `DONE <unit>: ...` to you. A merged PR
    alone is not enough. If the PR is merged but no `DONE` arrived, ask that session once with
    `send_session_input`: "send DONE <unit>: <PR or result, follow-up> when your handoff is complete",
