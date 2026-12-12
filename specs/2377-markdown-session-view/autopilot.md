@@ -18,12 +18,13 @@ finds this file by its **Worktree branch** line. Keep it true.
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
 | #2380 | Design | merged | 841f11aecc6c61a7cd4aba74f6a6dbe8f9460e47 |
+| #2389 | M1 | open | |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T025 | full | Safe markdown renderer (US1 + US2) | #… | in progress |
+| M1 | T001–T025 | full | Safe markdown renderer (US1 + US2) | #2389 | PR open |
 | M2 | T026–T034 | full | Code block copy and highlighting (FR-012, FR-013) | #… | pending |
 | M3 | T035–T043, T046 | full | Steady streaming and transcript reuse (US3 + US4) | #… | pending |
 
