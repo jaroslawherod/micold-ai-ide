@@ -8071,7 +8071,7 @@ impl DaemonState {
             (pending, inner.catalog.records_handle())
         };
         if let Some(pending) = pending {
-            pending.write()?;
+            pending.write_durable()?;
         }
         if let Some(records) = records {
             records.flush();

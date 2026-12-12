@@ -2658,17 +2658,21 @@ impl OrderedStore {
     /// Write `workspace` now: the caller holds the state lock, so it is the newest.
     fn save(&self, workspace: &Workspace) -> io::Result<()> {
         let seq = self.issue();
-        self.save_issued(workspace, seq).map(|_| ())
+        self.save_issued(workspace, seq, false).map(|_| ())
     }
 
     /// Write `workspace`, issued as `seq`, unless a later write is already stored. Returns whether
     /// it wrote.
-    fn save_issued(&self, workspace: &Workspace, seq: u64) -> io::Result<bool> {
+    fn save_issued(&self, workspace: &Workspace, seq: u64, durable: bool) -> io::Result<bool> {
         let mut stored = self.stored.lock().unwrap_or_else(|e| e.into_inner());
         if *stored >= seq {
             return Ok(false);
         }
-        self.store.save(workspace)?;
+        if durable {
+            self.store.save_durable(workspace)?;
+        } else {
+            self.store.save(workspace)?;
+        }
         *stored = seq;
         Ok(true)
     }
@@ -2686,7 +2690,12 @@ impl PendingWrite {
     /// Write the snapshot. **Blocking.** `Ok(false)` when a write issued after it is already
     /// stored, which holds everything this one would have.
     pub fn write(self) -> io::Result<bool> {
-        self.store.save_issued(&self.workspace, self.seq)
+        self.store.save_issued(&self.workspace, self.seq, false)
+    }
+
+    /// [`Self::write`], synced to disk before it returns: the resume-attempt count (#2383).
+    pub fn write_durable(self) -> io::Result<bool> {
+        self.store.save_issued(&self.workspace, self.seq, true)
     }
 }
 

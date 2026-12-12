@@ -87,6 +87,13 @@ pub trait ProjectStore {
     /// cannot truncate the list (research R8).
     fn save(&self, workspace: &Workspace) -> io::Result<()>;
 
+    /// [`Self::save`], with the bytes and the rename on disk before it returns (#2383): for the one
+    /// write a power loss must not undo. Every other write stays without the fsync, which costs
+    /// milliseconds on a busy disk. A store that does not persist has nothing to sync.
+    fn save_durable(&self, workspace: &Workspace) -> io::Result<()> {
+        self.save(workspace)
+    }
+
     /// Delete a project's per-project persisted state when the project is forgotten (feature 014,
     /// FR-005). The default is a no-op — for stores that don't split state per project, or that
     /// don't persist at all — so only the file-backed store needs to implement it. Idempotent: an
@@ -923,26 +930,36 @@ fn lock_project_state(path: &Path) -> io::Result<std::fs::File> {
 
 /// Write `state` to `path` atomically (temp file in the same directory, then rename), creating
 /// the parent directory if needed. Shared by every per-project state write.
-fn write_project_state(path: &Path, state: &StoredProjectState) -> io::Result<()> {
+fn write_project_state(path: &Path, state: &StoredProjectState, durable: bool) -> io::Result<()> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
     let json = serde_json::to_string_pretty(state)
         .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))?;
-    write_atomic(path, &json)
+    write_atomic_with(path, &json, durable)
 }
 
 /// Write `json` to a fresh staging file beside `target`, then rename it over `target`. On either
 /// failure the staging file is removed rather than left behind: staging paths are unique per write
 /// now (T153), so a leaked one is a file nobody will ever reuse or clean up.
 pub fn write_atomic(target: &Path, json: &str) -> io::Result<()> {
+    write_atomic_with(target, json, false)
+}
+
+/// [`write_atomic`], and when `durable` the staged bytes and then the rename are synced to disk, so
+/// a power loss leaves the old whole file or the new one, never a lost resume-attempt count
+/// (#2383, contracts/resume.md step 4). Only that write asks for it: an fsync on every catalog
+/// write delayed the second of two back-to-back session starts past the conversation binder's
+/// first poll.
+pub fn write_atomic_with(target: &Path, json: &str, durable: bool) -> io::Result<()> {
     use std::io::Write;
     let temp = &temp_path_for(target);
-    // On disk before the name points at it, so a power loss leaves the old whole file or the new
-    // one, never a lost resume-attempt count (#2383, contracts/resume.md step 4).
     let staged = std::fs::File::create(temp).and_then(|mut f| {
         f.write_all(json.as_bytes())?;
-        f.sync_all()
+        if durable {
+            f.sync_all()?;
+        }
+        Ok(())
     });
     if let Err(err) = staged {
         let _ = std::fs::remove_file(temp);
@@ -954,9 +971,11 @@ pub fn write_atomic(target: &Path, json: &str) -> io::Result<()> {
     }
     // The rename itself is durable only once the directory is synced (Unix; Windows cannot open one).
     #[cfg(unix)]
-    if let Some(dir) = target.parent().filter(|d| !d.as_os_str().is_empty()) {
-        // Best effort: some mounts reject fsync on a directory, and the file is already in place.
-        let _ = std::fs::File::open(dir).and_then(|d| d.sync_all());
+    if durable {
+        if let Some(dir) = target.parent().filter(|d| !d.as_os_str().is_empty()) {
+            // Best effort: some mounts reject fsync on a directory, and the file is already in place.
+            let _ = std::fs::File::open(dir).and_then(|d| d.sync_all());
+        }
     }
     Ok(())
 }
@@ -1087,7 +1106,7 @@ impl JsonFileStore {
             }
         };
         edit(&mut state);
-        write_project_state(&path, &state)
+        write_project_state(&path, &state, false)
     }
 
     /// A store backed by an explicit file path (used by tests with a temp directory).
@@ -1501,7 +1520,7 @@ impl ProjectStore for JsonFileStore {
         if state.bindings.remove(key).is_none() {
             return Ok(());
         }
-        write_project_state(&path, &state)
+        write_project_state(&path, &state, false)
     }
 
     fn load(&self) -> LoadOutcome {
@@ -1676,6 +1695,16 @@ impl ProjectStore for JsonFileStore {
     }
 
     fn save(&self, workspace: &Workspace) -> io::Result<()> {
+        self.save_with(workspace, false)
+    }
+
+    fn save_durable(&self, workspace: &Workspace) -> io::Result<()> {
+        self.save_with(workspace, true)
+    }
+}
+
+impl JsonFileStore {
+    fn save_with(&self, workspace: &Workspace, durable: bool) -> io::Result<()> {
         // Each project's own state is written FIRST and independently (FR-012a): a failure
         // writing one project's file never prevents another project's file (or the catalog
         // below) from being written. Doing this before the catalog write (rather than after)
@@ -1716,7 +1745,7 @@ impl ProjectStore for JsonFileStore {
                 // Feature 533: likewise the issue source, which the client writes alone.
                 state.issue_source = on_disk.issue_source.or(state.issue_source);
             }
-            if let Err(err) = write_project_state(&path, &state) {
+            if let Err(err) = write_project_state(&path, &state, durable) {
                 first_err.get_or_insert(err);
                 state_write_failed[i] = true;
             }
@@ -1740,7 +1769,7 @@ impl ProjectStore for JsonFileStore {
             .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))?;
 
         // Atomic write: temp file in the same directory, then rename over the target.
-        write_atomic(&self.path, &json)?;
+        write_atomic_with(&self.path, &json, durable)?;
 
         match first_err {
             Some(err) => Err(err),
@@ -2479,5 +2508,34 @@ mod session_record_tests {
         assert_eq!(back.model, session.model);
         assert_eq!(back.effort, session.effort);
         assert_eq!(back.conversation, session.conversation);
+    }
+}
+
+#[cfg(test)]
+mod durable_write_tests {
+    //! #2383: only the resume-attempt write is fsynced; the plain write leaves no staging file and
+    //! the durable one writes the same bytes. (The fsync cost itself is not observable here: the
+    //! `codex_resume` two-session test is the regression guard for it.)
+    use super::*;
+
+    #[test]
+    fn both_writes_leave_the_same_bytes_and_no_staging_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let (plain, durable) = (dir.path().join("a.json"), dir.path().join("b.json"));
+        write_atomic(&plain, "{\"x\":1}").unwrap();
+        write_atomic_with(&durable, "{\"x\":1}", true).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&plain).unwrap(),
+            std::fs::read_to_string(&durable).unwrap()
+        );
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn save_durable_persists_the_catalog_like_save() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = JsonFileStore::at(dir.path().join("projects.json"));
+        store.save_durable(&Workspace::default()).unwrap();
+        assert!(dir.path().join("projects.json").exists());
     }
 }

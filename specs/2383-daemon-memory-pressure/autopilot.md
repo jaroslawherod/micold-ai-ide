@@ -106,6 +106,8 @@ None. Resolved by the user: gate-ok marker for tree bc883aa97 approved, M5a push
 
 ## Follow-ups not done
 
+- Red CI run 48999849159 (`codex_resume two_sessions_in_one_directory_never_resume_each_others_conversation`) was this PR's: the fsync added to `write_atomic` (review R1 MAJOR) slowed every catalog write, so session 1's conversation bind ran before session 2 started and bound it. Failed 10 of 10 locally, passed with the fsync removed and after the fix (3 of 3). Fix: `write_atomic` is fast again; `ProjectStore::save_durable` / `PendingWrite::write_durable` fsync only `begin_resume_attempt`'s write. No flaky issue filed: not a flake.
+
 - Confirm on main whether `core process::tests::terminate_also_ends_a_descendant_in_its_own_process_group` and `a_child_exiting_between_the_look_and_the_reap_still_loses_its_tree` fail there too (they fail in the unit's sandbox; `process.rs` untouched by M5a). T034b (SC-003 60 s run) is still open.
 
 - M3 review MINORs: `memory::read` returns Unavailable without `memory.current` where memory.sh falls back to MemAvailable (add a fixture row or document); the orchestrator keeps a daemon's last memory snapshot after it goes offline or is forgotten (clear it before M4's banner relies on it).
