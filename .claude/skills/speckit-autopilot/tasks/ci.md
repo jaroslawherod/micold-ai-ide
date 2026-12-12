@@ -17,17 +17,18 @@ Rerun once: `gh run rerun <run-id> --failed`. Passes: a flake, carry on. Fails a
 (`gh run list --branch main --status completed --limit 3`). Either way, do not fix it. Escalate as
 *blocked by work outside my flow*, with the evidence.
 
-## Tooling-only diffs: a green local gate replaces green CI
+## Tooling-only diffs: a recorded local gate may replace green CI
 
 When the PR's diff touches only autopilot tooling (`.claude/skills/**`, `.claude/agents/**`,
 `scripts/autopilot/**`, the autopilot suites `scripts/tests/autopilot*`, `run-status*`,
-`lib/autopilot*`, `docs/**`, `specs/**`), the merge condition is a green local gate for the head
-(`mise run gate`, recorded by the gate), not a green `ci complete`. `scripts/autopilot/diff-class.sh
+`lib/autopilot*`, `docs/**`, `specs/**`), a green local gate for the head
+(`mise run gate`, recorded by the gate; optional, run by a human, never by a unit) may stand in
+for a green `ci complete`. `scripts/autopilot/diff-class.sh
 <n>` classifies the diff (`TOOLING` or `PRODUCT`; an unreadable or 100+ file list is `PRODUCT`).
 `wait-merge.sh` applies the rule: on a **red** `ci complete` it merges with `--admin` only when the diff
 is `TOOLING` and the head's tree is in the local gate stamp (`autopilot-gate-ok`). It prints
 `SKIPPED-CI <n> <head> <checks>` before `MERGED`, writes `pr-<n>-skipped-checks.txt` and comments. **Record every skipped check** in the ledger (*Decisions*) and, for an epic, in
-its checklist. No recorded gate for the head: run the gate first. Any change under `crates/`, `.github/`
+its checklist. No recorded gate for the head (units do not run it): handle the red as above. Any change under `crates/`, `.github/`
 or other product code keeps the full CI requirement (`RED`, above). Branch protection is never bypassed
 any other way.
 
@@ -40,8 +41,8 @@ after about 5 minutes means the PR is checkless. Diagnose in this order:
 1. `gh pr view <n> --json state,mergeable`
    - `state` is `MERGED`: done.
    - `mergeable` is `CONFLICTING`: no workflow can fire. Have the unit that opened the PR run
-     `git fetch origin && git rebase origin/main`, resolve conflicts, re-run the gate, and
-     `git push --force-with-lease`.
+     `git fetch origin && git merge origin/main`, resolve conflicts, run the cheap checks, and
+     `git push` (a fast-forward; never force).
 2. `gh run list --branch <branch> --limit 5`: runs with conclusion `action_required` await
    approval. Approve **only runs on this flow's PR**:
    `gh api -X POST repos/{owner}/{repo}/actions/runs/<id>/approve`.
@@ -53,8 +54,7 @@ Trust `gh pr view <n> --json state -q .state`, not the exit status of `gh pr mer
 
 | Problem | Fix |
 |---|---|
-| `This branch can't be rebased` while the PR reads `MERGEABLE` | Commits already on `main`. Run `git rebase origin/main` (git skips them), `git push --force-with-lease`, wait for green. |
-| Branch has a merge commit from `main` | Squash the green head: `scripts/autopilot/wait-merge.sh <n> --squash` (it runs the verdict guard and pins the merge to the head it checked). |
+| `This branch can't be rebased` | Something asked for a rebase-merge; `wait-merge.sh` squash-merges. Run `scripts/autopilot/wait-merge.sh <n>` (it runs the verdict guard and pins the merge to the head it checked). |
 | "base branch policy prohibits the merge" | Usually a missing `workflow` token scope on a PR touching `.github/workflows`. Escalate (category 4) with the user's command: `gh auth refresh -s workflow`. |
 
 Next: run `wait-merge.sh` again ([merge.md](merge.md)).

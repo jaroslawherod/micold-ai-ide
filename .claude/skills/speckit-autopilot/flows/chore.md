@@ -9,7 +9,7 @@ user sees changes, and no spec requirement is touched. One unit, one PR.
 
 Continued with a red CI log, the unit also reads [red-ci](../tasks/red-ci.md).
 
-- **Keeps:** the issue, a red test first for a code change, the local gate that fits the diff,
+- **Keeps:** the issue, a red test first for a code change, the cheap local checks that fit the diff,
   review A at `low`, green CI.
 - **Skips:** every Spec Kit skill, the BUG record, review B, the scoped gate, the visual pass, the
   close unit.

@@ -2,7 +2,7 @@
 
 Other sessions work in this repo at the same time. A PreToolUse hook
 ([gate-hook.sh](../../../../scripts/autopilot/gate-hook.sh)) blocks the worst breaches: another
-flow's PR, `--delete-branch`, `--admin`, removing the worktree, and pushing code no green gate saw.
+flow's PR, `--delete-branch`, `--admin`, removing the worktree, and a force push.
 A block is a rule you broke, not an obstacle: never work around it.
 
 This flow owns:

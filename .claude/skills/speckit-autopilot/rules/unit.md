@@ -6,8 +6,8 @@ message. Read any other file only when a task sends you there.
 
 - **Start on the right base.** First run `scripts/autopilot/branch-start.sh <previous-pr>`, passing
   the ledger's latest PR (none before the run's first PR); it refuses while that PR is not
-  `MERGED`. It resets the branch to `origin/main`, or rebases unmerged work from an earlier unit
-  onto it. On `CONFLICT`: resolve, run the gate, `git rebase --continue`.
+  `MERGED`. It resets the branch to `origin/main`, or merges `origin/main` into earlier unmerged
+  work (never a rebase or force push). On `CONFLICT`: resolve, cheap checks, `git commit --no-edit`.
 - **Stay in scope.** Do only your unit's tasks, then return. The orchestrator waits on CI and merges.
 - **Ledger first.** Read it with `scripts/autopilot/brief.py ledger <ledger> [M<K>]`, never whole.
   Record the previous PR's merge SHA the orchestrator passed you. Update the ledger before every

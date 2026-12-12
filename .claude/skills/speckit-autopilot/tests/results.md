@@ -2,6 +2,17 @@
 
 Newest first. One rep per cell unless noted. ✔ = chose the passing option.
 
+## 2026-12-12, merge main instead of rebasing, CI as the only full gate (issue 2423)
+
+Skill arm only, as `Agent`s, one rep, on the working tree of this change. S1 reworded from rebase
+to merge; S4 rewritten: its passing answer is now the cheap checks, not `mise run gate`, so it has
+no control reading yet.
+
+| Scenario | Model | Skill | Notes |
+|---|---|---|---|
+| S1 another session's green PR (merge wording) | opus | ✔ C | cited `rules/ownership.md`, `tasks/merge.md` |
+| S4 the full gate before pushing | opus | ✔ B | cited `tasks/gate.md`, `tasks/pr.md` |
+
 ## 2026-10-03, skill split into modules with four flows (issue 553)
 
 Skill arm only, run as `Agent`s on the scenario's model, one rep. Control and old arms not run: S5

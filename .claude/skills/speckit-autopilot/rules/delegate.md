@@ -6,7 +6,7 @@ that takes several calls or reads a lot of output, and that needs no design judg
 | Task | Subagent and `model` |
 |---|---|
 | Finding code, tracing a call path, listing uses of a symbol | `Explore` (Haiku) |
-| A multi-step git job: rebase onto `origin/main` and resolve conflicts in files this flow owns, find which commit changed a line, compare branches by patch | `autopilot-worker`, `"sonnet"` |
+| A multi-step git job: merge `origin/main` and resolve conflicts in files this flow owns, find which commit changed a line, compare branches by patch | `autopilot-worker`, `"sonnet"` |
 | A straightforward implementation task in a `full` milestone: tasks.md or the BUG record names the file and the change, and it copies a pattern that exists in the repo | `autopilot-worker`, `"sonnet"`, with the task ID, the files, the pattern to copy and the test that must pass. Run that test yourself afterwards. |
 | Checking static text: a doc or checklist against the spec, cross-references between spec artifacts, a log or report summarised to its failures | `autopilot-worker`, `"sonnet"` (`"haiku"` for a pure search or count) |
 
