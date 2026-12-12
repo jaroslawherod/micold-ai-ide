@@ -20,3 +20,17 @@ export function groupByRole<T>(items: readonly T[], roleOf: (item: T) => Role): 
   }
   return groups;
 }
+
+/** The turn's closing status line carries the CLI's `result`, the text of the turn's last assistant
+ * message (#2350): its text is emptied when it only repeats that message, so the message shows once,
+ * formatted. The status line itself stays: it ends the turn and carries its usage. */
+export function withoutEchoedResult(entries: readonly ContentEntry[]): ContentEntry[] {
+  let last = "";
+  return entries.map((e) => {
+    if (e.kind === "text" && e.role === "assistant") last = e.text.trim();
+    if (e.kind !== "status") return e;
+    const echoed = last !== "" && e.text.trim() === last;
+    last = "";
+    return echoed ? { ...e, text: "" } : e;
+  });
+}
