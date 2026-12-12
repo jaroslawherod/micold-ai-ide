@@ -32,7 +32,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M3 | T016–T021 | full | Daemon memory sampler, log deltas, memory wire message | #2396 | merged |
 | M4 | T022–T026 | full | Client memory warning banner above 85% | #2399 | in review |
 | M5a | T027–T034b | full | Auto-resume after daemon restart, OOM flag (daemon side) | #2408 | in review |
-| M5b | T035–T036b | full | Sidebar "lost to OOM" marker and waiting badge | - | pending |
+| M5b | T035–T036b | full | Sidebar "lost to OOM" marker and waiting badge | #2443 | in review |
 | M6 | T038–T041 | full | Build sub-cgroup, per-child oom_score_adj, three-unit acceptance run | - | pending |
 
 ## Decisions
@@ -90,6 +90,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review B M5a | 3 | M5a | 6f65aae402e33f5672ffffdd4871e06b4da3a4df | 02f9aa3833fee57d8f21113607e6f1c5aed8c833:6f65aae402e33f5672ffffdd4871e06b4da3a4df | MINOR-ONLY (opus re-review of 6f65aae40, fsync split; 4 MINOR declined: save_issued durable overtaken write, per-project sync in save_with, weak durable test, no test that begin_resume_attempt takes the durable path) |
 | Review A M5a | 6 | 2408 | 6f65aae402e33f5672ffffdd4871e06b4da3a4df | 02f9aa3833fee57d8f21113607e6f1c5aed8c833:6f65aae402e33f5672ffffdd4871e06b4da3a4df | MINOR-ONLY (opus re-review of 6f65aae40, fsync split; 4 MINOR declined: save_issued durable overtaken write, per-project sync in save_with, weak durable test, no test that begin_resume_attempt takes the durable path) |
 | Review B M5a | 5 | 2408 | 6f65aae402e33f5672ffffdd4871e06b4da3a4df | 02f9aa3833fee57d8f21113607e6f1c5aed8c833:6f65aae402e33f5672ffffdd4871e06b4da3a4df | MINOR-ONLY (opus re-review of 6f65aae40, fsync split; 4 MINOR declined: save_issued durable overtaken write, per-project sync in save_with, weak durable test, no test that begin_resume_attempt takes the durable path) |
+| A | 1 | M5b | ce8b66c1148dfdb09c56739c8fdc974c1766733e | 9d0e1d0aba572939c07436f5a8c11e75f3d14f59:ce8b66c1148dfdb09c56739c8fdc974c1766733e | CLEAN |
+| B | 1 | M5b | ce8b66c1148dfdb09c56739c8fdc974c1766733e | 9d0e1d0aba572939c07436f5a8c11e75f3d14f59:ce8b66c1148dfdb09c56739c8fdc974c1766733e | CLEAN |
 
 ## Declined review findings
 
@@ -102,20 +104,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-M5b (T035-T036b) in progress on branch `fix/2383_daemon-host-6-gib-cgroup-is-oom-killed-when`, based on origin/main 840d274d4 (M5a #2408 merged). Local `branch-start.sh` was the old rebase version and conflicted; aborted and reset to origin/main by hand (the merged script is now on main). Uncommitted work (committed in the handover commit, NOT pushed, no PR yet):
-
-Done:
-- Daemon wire: `SessionSummary.lost_to_oom`, `WireLifecycle::WaitingForMemory` (last variant), `ClientMsg::SessionDismissLostToOom`, PROTOCOL_VERSION 110 -> 111 (version.rs, schema_hash.rs, protocol_roundtrip.rs). Catalog `dismiss_lost_to_oom`, `DaemonState::dismiss_lost_to_oom`, server handler, `wire_lifecycle` maps WaitingForMemory, mcp `lifecycle_name`.
-- Client API: `Session.lost_to_oom`, `Session.waiting_for_memory`, `RequestBody::DismissLostToOom` (messages.rs, classify.rs Write + name list, ws.rs, directory.rs trait + impl `dismiss_oom` send+ping). api-types.sh was run (schema + client-api.ts regenerated).
-- `cargo test -p micold-daemon --test auto_resume`: 16 pass (T036 daemon tests added: dismiss, snapshot carries marker + waiting).
-- Client: types.ts `lostToOom`/`waitingForMemory`, wire.ts mapping, api.ts `dismissLostToOom`, Real + mock (mock control `setSessionMemoryState`), tree.ts `SessionTreeRow.daemon`, LocationRow.tsx marker + dismiss IconAction + badge + `sessionRowLabel`, Sidebar.tsx wiring, i18n en/pl keys `session.lostToOom`, `session.waitingForMemory`, `session.lostToOom.dismiss`, new test `apps/client/tests/sidebar/lostToOom.test.tsx` (T035, written, NOT yet run).
-
-Next:
-1. `export PATH="$HOME/.cargo/bin:$HOME/.local/share/mise/shims:$PATH"` (pnpm/cargo not on PATH otherwise; try `mise exec -- pnpm ...`). In `apps/client`: typecheck, lint, then jest for `tests/sidebar` and `tests/session` (a fake OrchestratorApi elsewhere may need `dismissLostToOom`; tsc will say). `packages/protocol` typecheck/tests too.
-2. T036b: user-guide text in `docs/user-guide/` (marker, dismiss, waiting badge; check which file lists the sidebar, e.g. web-client.md); CI's user-guide gate fires on feat. Mark T035, T036, T036a, T036b in tasks.md.
-3. Scoped gate: `cargo fmt --check`, clippy -D warnings on micold-core and micold-daemon, targeted tests (`schema_hash`, `protocol_roundtrip`, `client_api_schema`, `client_api_vectors` in micold-core; `codex_resume` and `auto_resume` in micold-daemon; orchestrator ws tests such as `ws_drive`), `scripts/api-types.sh --check`. No `mise run gate`, one cargo at a time.
-4. Reviews A (code-review high) and B (conformance, sonnet), then PR per pr.md; body says "Local gate: scoped only, full gate left to CI" and defers Playwright/e2e to CI. Check the push hook (#2428 is on main; if it still blocks, ESCALATE with HEAD and tree hash). Verdict rows A and B for scope M5b after the push, ledger-only commit.
-5. Drift file `specs/2383-daemon-memory-pressure/drift-M5b.md`: protocol bump 111, ClientMsg `SessionDismissLostToOom`, client `RequestBody::DismissLostToOom`, `SessionTreeRow.daemon`, mock `setSessionMemoryState`.
+None. M5b PR #2443 open, reviews A and B done (B's drift MAJOR fixed); waiting on CI.
 
 ## Open escalation
 
