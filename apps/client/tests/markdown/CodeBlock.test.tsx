@@ -6,6 +6,7 @@ import { StyleSheet } from "react-native";
 import { act, fireEvent, screen, within } from "@testing-library/react-native";
 import { Markdown } from "../../src/components/markdown";
 import { CodeBlock } from "../../src/components/markdown/CodeBlock";
+import * as highlighter from "../../src/components/markdown/highlight";
 import * as clipboard from "../../src/platform/clipboard";
 import { monoFamily } from "../../src/platform/fonts";
 import { buildTheme } from "../../src/theme/buildTheme";
@@ -59,7 +60,31 @@ describe("CodeBlock copy", () => {
   });
 });
 
+describe("CodeBlock copy feedback over time", () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it("clears the feedback when the block's text changes", async () => {
+    jest.spyOn(clipboard, "copyText").mockResolvedValue(true);
+    const { view, rerender } = renderWithApi(<CodeBlock text="one" closed={false} />);
+    await view;
+    await press(screen.getByTestId("md-code-copy"));
+    expect(screen.getByTestId("md-code-feedback")).toHaveTextContent("Copied.");
+    await act(async () => rerender(<CodeBlock text={"one\ntwo"} closed={false} />));
+    expect(screen.queryByTestId("md-code-feedback")).toBeNull();
+  });
+});
+
 describe("CodeBlock highlighting", () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it("shows plain text when the highlighter throws", async () => {
+    jest.spyOn(highlighter, "highlight").mockImplementation(() => {
+      throw new Error("Could not highlight with Highlight.js");
+    });
+    await show(<CodeBlock lang="ts" closed text="const a = 1" />);
+    expect(block().children).toEqual(["const a = 1"]);
+  });
+
   it("colors highlight classes with theme foreground roles", async () => {
     await show(<CodeBlock lang="ts" closed text={'// note\nconst s: string = "str";\nconst n = 42, t = true;\nclass Foo {}'} />);
     const color = (text: string) => styleOf(span(text)!).color;

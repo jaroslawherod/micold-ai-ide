@@ -13,6 +13,7 @@ describe("isFenceClosed", () => {
     ["a tilde fence closed by tildes", "~~~\nx\n~~~"],
     ["a closer followed by blank lines", "```\nx\n```\n\n"],
     ["indented code", "    code line\n    more"],
+    ["a closer followed by fence characters, as marked reads it", "```ts\nx\n```~"],
   ])("is true for %s", (_, raw) => expect(isFenceClosed(raw)).toBe(true));
 
   it.each([
@@ -21,6 +22,7 @@ describe("isFenceClosed", () => {
     ["a closer shorter than the opener", "````\nx\n```"],
     ["a closer of the other character", "```\nx\n~~~"],
     ["a closer with an info string", "```\nx\n```ts"],
+    ["a closer followed by a tab, which marked does not read as a closer", "```\nx\n```\t"],
   ])("is false for %s", (_, raw) => expect(isFenceClosed(raw)).toBe(false));
 });
 

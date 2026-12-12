@@ -26,16 +26,19 @@ export function refsKey(links: Links): string {
 }
 
 const FENCE = /^ {0,3}(`{3,}|~{3,})/;
+/** A closing fence as marked reads one: the fence, then only backticks, tildes and spaces. */
+const CLOSER = /^ {0,3}(`{3,}|~{3,})[~`]* *$/;
 
 /**
  * A code block's closing fence has arrived (research R3): its last non-blank line is a fence of the
  * opener's character, at least as long, with no info string. Indented code is always closed.
  */
 export function isFenceClosed(raw: string): boolean {
-  const lines = raw.replace(/\s+$/, "").split("\n");
+  const lines = raw.split("\n");
+  while (lines.length > 1 && lines[lines.length - 1]!.trim() === "") lines.pop();
   const opener = FENCE.exec(lines[0] ?? "")?.[1];
   if (!opener) return true;
   if (lines.length < 2) return false;
-  const closer = /^ {0,3}(`+|~+)[ \t]*$/.exec(lines[lines.length - 1]!)?.[1];
+  const closer = CLOSER.exec(lines[lines.length - 1]!)?.[1];
   return !!closer && closer[0] === opener[0] && closer.length >= opener.length;
 }
