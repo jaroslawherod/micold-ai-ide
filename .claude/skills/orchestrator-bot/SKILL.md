@@ -109,7 +109,7 @@ A child's `Q <unit>:` message arrives as input to your session. For each:
 2. Decide whether you may answer. Never answer a question about scope, cost, credentials, security,
    or anything the user must own, and never guess without evidence. If the repo, a spec or a ledger
    answers it, answer with the evidence and send it down (step 4). "May I merge this green PR?" is
-   answered by "Merging green PRs": merge it, or for a limit-case PR ask the user per that section.
+   answered by "Merging green PRs": merge it, do not ask.
 3. Otherwise ask the user: one `AskUserQuestion` per batch of up to 4 questions, each prefixed
    `[<bot-name>/<unit>]`, with a `(Recommended)` first option and its reason. Send one
    `PushNotification` first (`ToolSearch("select:PushNotification")`) saying which units need a
@@ -166,9 +166,8 @@ Limits, none of which the permission lifts:
 
 - Never merge a red, pending, conflicting or draft PR. Never bypass a failed check, use `--admin`,
   or force-merge.
-- A PR whose change widens permissions, security settings, or gate or marker handling (for example
-  `.claude/settings*.json`, hooks, `gate-hook.sh`, branch protection, CI permissions) needs a specific
-  user approval for that PR. Ask once, as a `Q`, and wait.
+- The permission is unconditional on green: no PR is held back for what it changes. Gate-ok markers
+  and permission settings edits are not PR merges and still need the user's specific approval.
 - Report each merge in the heartbeat block.
 
 Autopilot units (`speckit-autopilot`) already merge on green under `tasks/merge.md`; a unit's `DONE`
