@@ -125,6 +125,9 @@ pub struct Shared {
     /// The store the notices are kept in until the owner dismisses them (A-F1): a notice is
     /// acknowledged to its daemon only once it is here.
     env_notice_store: std::sync::OnceLock<Arc<tokens::TokenService>>,
+    /// The last memory state each daemon pushed (#2383, FR-012), by daemon id; a daemon that has
+    /// no memory figures is absent. Held in memory only: a daemon pushes again when it links.
+    memories: Mutex<std::collections::BTreeMap<String, micold_core::memory::MemorySnapshot>>,
     /// The tokens handed to daemons for work in hand (#2126 M5b, FR-010).
     handovers: handovers::Handovers,
     /// The tasks handed to daemons and what a daemon restart did to them (#2126 M9, FR-023).
@@ -143,6 +146,7 @@ impl Shared {
             enrollment: std::sync::OnceLock::new(),
             env_notices: Mutex::default(),
             env_notice_store: std::sync::OnceLock::new(),
+            memories: Mutex::default(),
             handovers: handovers::Handovers::default(),
             tasks: task_book::TaskBook::default(),
         }
@@ -203,6 +207,36 @@ impl Shared {
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .clone(),
         }
+    }
+
+    /// Keep the memory state `daemon` pushed; `None` clears it (no figures on that host).
+    pub(crate) fn note_memory(
+        &self,
+        daemon: &str,
+        snapshot: Option<micold_core::memory::MemorySnapshot>,
+    ) {
+        let mut held = self
+            .memories
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        match snapshot {
+            Some(s) => {
+                held.insert(daemon.to_owned(), s);
+            }
+            None => {
+                held.remove(daemon);
+            }
+        }
+    }
+
+    /// The memory state each daemon last pushed.
+    pub(crate) fn memories(
+        &self,
+    ) -> std::collections::BTreeMap<String, micold_core::memory::MemorySnapshot> {
+        self.memories
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
     }
 
     /// Forget the notice of `daemon`: its owner has seen it, or the daemon is forgotten.

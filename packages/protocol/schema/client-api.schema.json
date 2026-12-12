@@ -3292,6 +3292,17 @@
           "minimum": 0,
           "type": "integer"
         },
+        "memory": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/MemorySnapshot"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Its last reported memory state (#2383, FR-012); absent when it reported none or has no\nmemory figures."
+        },
         "name": {
           "description": "Its name.",
           "type": "string"
@@ -4338,6 +4349,102 @@
           "type": "string"
         }
       ]
+    },
+    "MemoryEvents": {
+      "description": "The cumulative `memory.events` counters of a cgroup.",
+      "properties": {
+        "high": {
+          "description": "Times usage went over `memory.high`.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max": {
+          "description": "Times usage went over `memory.max` and was throttled.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "oom": {
+          "description": "Times the cgroup reached its limit and an OOM kill was considered.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "oom_kill": {
+          "description": "Processes killed by the OOM killer.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "oom",
+        "oom_kill",
+        "max",
+        "high"
+      ],
+      "type": "object"
+    },
+    "MemorySnapshot": {
+      "description": "The memory state of the daemon's cgroup at one moment.",
+      "properties": {
+        "available_mib": {
+          "description": "`limit - current + reclaimable`, floored at 0, in MiB.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "current_mib": {
+          "description": "`memory.current` in MiB.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "events": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/MemoryEvents"
+            }
+          ],
+          "description": "The cumulative event counters."
+        },
+        "limit_mib": {
+          "description": "The effective limit in MiB.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "percent_used": {
+          "description": "`current / limit` as a whole percent, rounded down, 0 to 100.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "reclaimable_mib": {
+          "description": "What the kernel can reclaim first (`inactive_file`) in MiB.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "taken_at": {
+          "description": "When it was taken, in Unix seconds.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "limit_mib",
+        "current_mib",
+        "reclaimable_mib",
+        "available_mib",
+        "percent_used",
+        "events",
+        "taken_at"
+      ],
+      "type": "object"
     },
     "NewSessionKind": {
       "description": "What a new session runs (#2061): a login shell, or an AI CLI by its provider id.",

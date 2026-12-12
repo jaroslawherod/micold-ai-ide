@@ -144,6 +144,8 @@ pub struct DaemonState {
     /// The one-time upgrade notice of the explicit session environment, once the data directory
     /// is known (#2175, FR-046).
     env_notice: std::sync::OnceLock<crate::env_notice::EnvNotice>,
+    /// The last memory sample (#2383), for a new client and for `MemoryRequest`.
+    memory: crate::memory::MemoryHub,
     /// The connection count the idle rule reads (feature 028, data-model G1).
     ///
     /// Its own mutex rather than a field on `Inner`, because it is read on a timer by the idle
@@ -1432,6 +1434,7 @@ impl DaemonState {
             task_allowlist: Mutex::default(),
             shared_tasks: Mutex::default(),
             env_notice: std::sync::OnceLock::new(),
+            memory: crate::memory::MemoryHub::default(),
             // Armed from construction: a daemon spawned by a client that dies before handshaking
             // must not outlive the machine (G1).
             presence: Mutex::new(Presence::new(micold_core::clock::now())),
@@ -2847,6 +2850,12 @@ impl DaemonState {
             tracing::warn!(error = %e, "could not record the session environment notice");
         }
         let _ = self.env_notice.set(notice);
+    }
+
+    /// The daemon's memory sampler state (#2383).
+    #[must_use]
+    pub fn memory(&self) -> &crate::memory::MemoryHub {
+        &self.memory
     }
 
     /// The upgrade notice a connecting client is sent while it is pending (FR-046).

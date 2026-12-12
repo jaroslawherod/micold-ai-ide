@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2383
 - **Worktree branch**: fix/2383_daemon-host-6-gib-cgroup-is-oom-killed-when
 - **Started**: 2026-12-11
-- **Phase**: milestone M2
-- **Next step**: PR #2386 open (M2); orchestrator waits on CI and merges. Gate-ok marker written once for tree of c-HEAD (user approved one write).
+- **Phase**: milestone M3
+- **Next step**: M3 PR #2396 open (scoped gate only, CI runs the full gate); orchestrator waits on CI and merges; next M4.
 
 ## Pull requests
 
@@ -19,15 +19,15 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|
 | #2384 | Design | merged | ac184affd2a3eea7c7b6f15c932a9b2697ebb0e9 |
 | #2385 | M1 | merged | c8ad76d39ba266e7292073d94c32eda0c7732350 |
-| #2386 | M2 | open | - |
+| #2386 | M2 | merged | 448706c8dea7310d7ca0d3b47353b9517849cbb3 |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
 | M1 | T001–T008 | full | Memory gate and unit cap (`supervisor.sh gate`, `cap`, orchestrator-bot skill) | #2385 | merged |
-| M2 | T009–T015 | full | Memory-derived `CARGO_BUILD_JOBS`, measured peaks, sizing table, ops example units | #2386 | in review |
-| M3 | T016–T021 | full | Daemon memory sampler, log deltas, memory wire message | - | pending |
+| M2 | T009–T015 | full | Memory-derived `CARGO_BUILD_JOBS`, measured peaks, sizing table, ops example units | #2386 | merged |
+| M3 | T016–T021 | full | Daemon memory sampler, log deltas, memory wire message | #2396 | in review |
 | M4 | T022–T026 | full | Client memory warning banner above 85% | - | pending |
 | M5a | T027–T034b | full | Auto-resume after daemon restart, OOM flag (daemon side) | - | pending |
 | M5b | T035–T036b | full | Sidebar "lost to OOM" marker and waiting badge | - | pending |
@@ -62,6 +62,12 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review B M2 | 2 | 2386 | 688950bd0e4ed13ea8d8e21312514291c7432ca1 | 80e8f4a91b4212b210cbdf014e9fbc96dd844c37:c82b69670642a38ae272f09b6f684431f3140baf | CLEAN (carried from 8ce953b3f; only ledger and drift-M2.md prose changed since) |
 | Review A M2 | 2 | M2 | f838d40873e01bf2178642ebe27d6292535b4a66 | 80e8f4a91b4212b210cbdf014e9fbc96dd844c37:c82b69670642a38ae272f09b6f684431f3140baf | CLEAN (carried from 8ce953b3f; only ledger and drift-M2.md prose changed since) |
 | Review B M2 | 2 | M2 | f838d40873e01bf2178642ebe27d6292535b4a66 | 80e8f4a91b4212b210cbdf014e9fbc96dd844c37:c82b69670642a38ae272f09b6f684431f3140baf | CLEAN (carried from 8ce953b3f; only ledger and drift-M2.md prose changed since) |
+| Review A M3 | 1 | M3 | cb9b648f447c1f354a63204836ff8cc12677145a | ad70661bad9abc35693c1b54f7e107b43b28368d:cb9b648f447c1f354a63204836ff8cc12677145a | CLEAN (3 MINOR: F3 sampler-stop log fixed; F1, F2 left as follow-ups) |
+| Review B M3 | 1 | M3 | cb9b648f447c1f354a63204836ff8cc12677145a | ad70661bad9abc35693c1b54f7e107b43b28368d:cb9b648f447c1f354a63204836ff8cc12677145a | CLEAN (Verify green: memory:: 7, sampler 6, api-types --check) |
+| Review A M3 | 2 | M3 | cb9b648f447c1f354a63204836ff8cc12677145a | ad70661bad9abc35693c1b54f7e107b43b28368d:cb9b648f447c1f354a63204836ff8cc12677145a | CLEAN (carried from round 1; rebase onto origin/main, patch-ids equal) |
+| Review B M3 | 2 | M3 | cb9b648f447c1f354a63204836ff8cc12677145a | ad70661bad9abc35693c1b54f7e107b43b28368d:cb9b648f447c1f354a63204836ff8cc12677145a | CLEAN (carried from round 1; rebase onto origin/main, patch-ids equal) |
+| Review A M3 | 2 | 2396 | cb9b648f447c1f354a63204836ff8cc12677145a | ad70661bad9abc35693c1b54f7e107b43b28368d:cb9b648f447c1f354a63204836ff8cc12677145a | CLEAN (carried from round 1; rebase onto origin/main, patch-ids equal) |
+| Review B M3 | 2 | 2396 | cb9b648f447c1f354a63204836ff8cc12677145a | ad70661bad9abc35693c1b54f7e107b43b28368d:cb9b648f447c1f354a63204836ff8cc12677145a | CLEAN (carried from round 1; rebase onto origin/main, patch-ids equal) |
 
 ## Declined review findings
 
@@ -77,6 +83,8 @@ None.
 None. Resolved by the user: T012 and SC-005 amended (gate peak is a lower bound of at least 5200 MiB), T012a follow-up added; push with one gate-ok marker for the scoped gate on the final tree (written once, at the head after the ledger commit; no second marker); PR body says scoped gate only, CI runs the full gate.
 
 ## Follow-ups not done
+
+- M3 review MINORs: `memory::read` returns Unavailable without `memory.current` where memory.sh falls back to MemAvailable (add a fixture row or document); the orchestrator keeps a daemon's last memory snapshot after it goes offline or is forgotten (clear it before M4's banner relies on it).
 
 - T012a: measure the `mise run gate` peak on a 12 GiB+ host (tasks.md).
 - Measure the real `mise run gate` peak RSS on a host with 12 GiB or more and replace the lower bound in `docs/development/shared-build.md` (SC-005 asks for a measured number; M2 has a lower bound only).

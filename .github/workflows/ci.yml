@@ -58,7 +58,7 @@ jobs:
       kube_paths: ${{ steps.verdict.outputs.kube_paths }}
       # #1735: the change touches the TypeScript web client or its pnpm workspace files.
       client: ${{ steps.verdict.outputs.client }}
-      # #2382: a path declared `micold-rust` changed (declared only; no job reads it yet).
+      # #2382: a path declared `micold-rust` changed. Gates the Rust-only jobs on pull requests.
       rust: ${{ steps.verdict.outputs.rust }}
       # #956: the `full-ci` label as a boolean.
       full_ci: ${{ steps.verdict.outputs.full_ci }}
@@ -76,8 +76,9 @@ jobs:
         env:
           # The escape hatch: label a pull request `full-ci` to force the whole pipeline. The
           # `labeled` trigger above exists so that applying it starts a fresh run -- re-running an
-          # existing run replays the original event payload and would not see the new label.
-          FORCE_FULL_CI: ${{ contains(github.event.pull_request.labels.*.name, 'full-ci') }}
+          # existing run replays the original event payload and would not see the new label. `ci:full`
+          # is an alias (#2382): it forces `rust=true` and every job on.
+          FORCE_FULL_CI: ${{ contains(github.event.pull_request.labels.*.name, 'full-ci') || contains(github.event.pull_request.labels.*.name, 'ci:full') }}
         run: |
           set -o pipefail
           if [ -n "${{ github.base_ref }}" ]; then
@@ -167,7 +168,8 @@ jobs:
     name: fmt + clippy
     needs: classify
     # #959: a push to main that its merged pull request already proved skips lint.
-    if: needs.classify.outputs.docs_only != 'true' && needs.classify.outputs.pr_proven != 'true'
+    # #2382: and a pull request that changed no Rust-affecting path skips it (`ci complete` checks the skip).
+    if: needs.classify.outputs.docs_only != 'true' && needs.classify.outputs.pr_proven != 'true' && (github.event_name != 'pull_request' || needs.classify.outputs.rust == 'true')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -375,7 +377,7 @@ jobs:
   linux-daemons:
     name: static Linux daemons (musl)
     needs: classify
-    if: needs.classify.outputs.docs_only != 'true'
+    if: needs.classify.outputs.docs_only != 'true' && (github.event_name != 'pull_request' || needs.classify.outputs.rust == 'true')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -406,7 +408,8 @@ jobs:
       && needs.classify.result == 'success'
       && needs.lint.result != 'failure'
       && needs.linux-daemons.result == 'success'
-      && needs.classify.outputs.docs_only != 'true' }}
+      && needs.classify.outputs.docs_only != 'true'
+      && (github.event_name != 'pull_request' || needs.classify.outputs.rust == 'true') }}
     strategy:
       fail-fast: false
       matrix:
@@ -594,7 +597,7 @@ jobs:
   mutants:
     name: mutants on the diff
     needs: classify
-    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.classify.result == 'success' && needs.classify.outputs.docs_only != 'true' }}
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.classify.result == 'success' && needs.classify.outputs.docs_only != 'true' && needs.classify.outputs.rust == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -1040,6 +1043,8 @@ jobs:
       pull-requests: write
       issues: write
     steps:
+      # #2382: the verdict is a script so a test can drive it (scripts/tests/ci-complete-verdict.test.sh).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Gate on every covered job
         env:
           CLASSIFY: ${{ needs.classify.result }}
@@ -1061,63 +1066,17 @@ jobs:
           # #1931: the guardrails; whether each blocks is the workflow-level GUARDRAIL_* switch.
           DIFFCOVERAGE: ${{ needs.diff-coverage.result }}
           MUTANTS: ${{ needs.mutants.result }}
-        run: |
-          status=0
-          check() {
-            case "$2" in
-              # `skipped` is satisfied: a job that did not need to run is not a failure. That is the
-              # whole point -- a documentation-only run skips lint and test, and this stays green.
-              success|skipped) printf 'ok       %-12s %s\n' "$1" "$2" ;;
-              *) printf 'BLOCKED  %-12s %s\n' "$1" "$2"; status=1 ;;
-            esac
-          }
-          # A guardrail whose switch is not "true" is advisory: its result is shown, never blocks.
-          guardrail() {
-            if [ "$3" = "true" ]; then check "$1" "$2"; else printf 'advisory %-12s %s\n' "$1" "$2"; fi
-          }
-          check classify "$CLASSIFY"
-          check lint "$LINT"
-          check client "$CLIENT"
-          check client-e2e "$CLIENTE2E"
-          check client-e2e-stack "$CLIENTE2ESTACK"
-          check test "$TEST"
-          check linux-daemons "$LINUXDAEMONS"
-          check sandbox "$SANDBOX"
-          check ssh-remote "$SSHREMOTE"
-          check kube-chart "$KUBECHART"
-          check kube-e2e "$KUBEE2E"
-          check local-stack-kind "$LOCALSTACKKIND"
-          check docs "$DOCS"
-          check assertions "$ASSERTIONS"
-          guardrail diff-coverage "$DIFFCOVERAGE" "$GUARDRAIL_COVERAGE_BLOCK"
-          guardrail mutants "$MUTANTS" "$GUARDRAIL_MUTANTS_BLOCK"
-          {
-            echo "### ci complete"
-            echo
-            echo "| job | result | gated |"
-            echo "| --- | --- | --- |"
-            echo "| classify | \`$CLASSIFY\` | yes |"
-            echo "| lint | \`$LINT\` | yes |"
-            echo "| client | \`$CLIENT\` | yes |"
-            echo "| client-e2e | \`$CLIENTE2E\` | yes |"
-            echo "| client-e2e-stack | \`$CLIENTE2ESTACK\` | yes |"
-            echo "| test | \`$TEST\` | yes |"
-            echo "| linux-daemons | \`$LINUXDAEMONS\` | yes |"
-            echo "| sandbox-runtime | \`$SANDBOX\` | yes |"
-            echo "| ssh-remote | \`$SSHREMOTE\` | yes |"
-            echo "| kube-chart | \`$KUBECHART\` | yes |"
-            echo "| kube-e2e | \`$KUBEE2E\` | yes |"
-            echo "| local-stack-kind | \`$LOCALSTACKKIND\` | yes |"
-            echo "| docs | \`$DOCS\` | yes |"
-            echo "| assertions | \`$ASSERTIONS\` | yes |"
-            echo "| diff-coverage | \`$DIFFCOVERAGE\` | $GUARDRAIL_COVERAGE_BLOCK |"
-            echo "| mutants | \`$MUTANTS\` | $GUARDRAIL_MUTANTS_BLOCK |"
-          } >> "$GITHUB_STEP_SUMMARY"
-          exit $status
+          # #2382: what the run selected. `ci-complete-verdict.sh` fails a Rust job skipped while `rust` is true.
+          RUST: ${{ needs.classify.outputs.rust }}
+          DOCS_ONLY: ${{ needs.classify.outputs.docs_only }}
+          FULL_CI: ${{ needs.classify.outputs.full_ci }}
+          PR_PROVEN: ${{ needs.classify.outputs.pr_proven }}
+          EVENT: ${{ github.event_name }}
+          GUARDRAIL_COVERAGE_BLOCK: ${{ env.GUARDRAIL_COVERAGE_BLOCK }}
+          GUARDRAIL_MUTANTS_BLOCK: ${{ env.GUARDRAIL_MUTANTS_BLOCK }}
+        run: scripts/ci-complete-verdict.sh
       # #956: a red `main` or nightly run must reach somebody. A pull request needs no notice (its author is watching the check).
       # `failure()` is true when the gate step above exited 1.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: failure() && github.event_name != 'pull_request'
       - name: Notify about the red run
         if: failure() && github.event_name != 'pull_request'
         env:

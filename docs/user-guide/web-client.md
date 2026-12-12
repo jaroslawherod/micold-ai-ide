@@ -161,10 +161,25 @@ already had keep the kind they were created with.
   the daemon's reason (the CLI not installed, its folder gone, or what the CLI said when it exited).
 
 - **Transcript**: the session reads as a conversation, shown as the messages arrive, without a reload.
-  Your prompts sit in a bubble at the end of the line; the agent's replies (formatted: headings,
-  lists, bold, inline code and code blocks) start at the other end beside one Micold avatar for each
-  run of replies, with no "You" or "Assistant" caption lines (screen readers still hear whose message
-  it is). Status lines are muted. A long entry may be shortened, and the client says so.
+  Your prompts sit in a bubble at the end of the line; the agent's replies start at the other end
+  beside one Micold avatar for each run of replies, with no "You" or "Assistant" caption lines
+  (screen readers still hear whose message it is). Status lines are muted. A long entry may be
+  shortened, and the client says so.
+- **Formatting**: the agent's replies, your own prompts and the plan on a permission card render
+  markdown: headings, bold, italic, strikethrough, inline code, code blocks, quotes, nested and
+  numbered lists, task lists with their checked state, and tables. A wide table or a long code line
+  scrolls sideways. Raw HTML shows as the text it is and never runs. Only `http`, `https` and
+  `mailto` links open, each in a new tab that cannot reach back into the client; any other link
+  shows as plain text. Images are never loaded: an image shows as its description, with a link to
+  its address when that is an `http` or `https` one.
+- **Code blocks**: each code block has a **Copy** button that copies the code exactly as written,
+  without the fence lines, and then says **Copied.** Where the browser refuses the clipboard, as it
+  may when you reach the client over plain `http` on a LAN address, the button says so instead:
+  select the code and copy it yourself. A finished block in one of these languages is colored:
+  shell (`bash`, `sh`, `shell`, `zsh`), TypeScript, JavaScript, JSON, Rust, Python, YAML, TOML and
+  INI, diff, Go, HTML and XML, CSS, SQL and Markdown, also under their usual short names (`ts`,
+  `py`, `golang`, `jsonc` and the like). A block still being written, a block with no or another
+  language, and a block over 20,000 characters stay plain.
 - **Tool cards**: each tool call and its result are one card with the tool's name, a one-line summary
   of what it was asked to do, and a status: **Running** while the result has not arrived, **Done**, or
   **Failed** when the result is an error (an icon and the word, not colour alone). Cards start

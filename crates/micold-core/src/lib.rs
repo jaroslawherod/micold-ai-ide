@@ -55,6 +55,7 @@ pub mod logout_survival;
 pub mod markdown;
 pub mod markup;
 pub mod mcp;
+pub mod memory;
 pub mod metadata;
 pub mod migration;
 pub mod naming;

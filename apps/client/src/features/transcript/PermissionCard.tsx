@@ -12,7 +12,7 @@ import { monoFamily } from "../../platform/fonts";
 import type { AppTheme } from "../../theme/buildTheme";
 import { shape, spacing } from "../../theme/tokens.generated";
 import { errorKeyOf } from "../session/errors";
-import { Markdown } from "./Markdown";
+import { Markdown } from "../../components/markdown";
 import type { HeldPrompt } from "./stream";
 
 const RESOLUTION: Record<PermissionResolution, MessageId> = {

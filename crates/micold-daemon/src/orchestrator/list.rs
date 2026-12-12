@@ -260,6 +260,11 @@ impl Conversation {
                     }
                     continue;
                 }
+                // The daemon's memory state (#2383, FR-012): kept for the daemon details.
+                DaemonMsg::Memory { snapshot } => {
+                    self.shared.note_memory(self.key.daemon.as_str(), snapshot);
+                    continue;
+                }
                 other => Ok(other),
             };
         }
