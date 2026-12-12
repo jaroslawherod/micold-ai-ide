@@ -8004,7 +8004,8 @@ impl DaemonState {
     }
 
     /// FR-006a/b: at service startup, present every session with a recorded AI-CLI conversation as
-    /// `InterruptedResumable` (never auto-relaunched — only an explicit `SessionStart` resumes it).
+    /// `InterruptedResumable`. This relaunches nothing; the resume sweep (`crate::resume`, #2383,
+    /// FR-010) does, for the sessions that were running, unless `auto_resume_on_restart` is off.
     /// **Blocking** (it stats the provider's conversation store), so the caller runs it off the async
     /// runtime. Runs exactly once, before the accept loop starts, so there is no other client to
     /// contend for the lock — the provider stat happening under the lock is safe here for that reason
@@ -8029,6 +8030,65 @@ impl DaemonState {
                     None => false,
                 }
             })
+    }
+
+    /// Every un-archived session the catalog holds, for the resume planner (#2383, T033).
+    pub fn sessions_for_resume(&self) -> Vec<Session> {
+        let inner = self.lock();
+        let all = inner.catalog.workspace().sessions.values().flatten();
+        all.filter(|s| !s.archived).cloned().collect()
+    }
+
+    /// Flag `ids` lost to an OOM kill (#2383, FR-011); how many changed.
+    pub fn flag_lost_to_oom(&self, ids: &[SessionId]) -> usize {
+        self.lock().catalog.flag_lost_to_oom(ids)
+    }
+
+    /// Settle `id` `Failed` for a spent resume budget (#2383, research D7) and tell the clients.
+    pub fn give_up_resume(&self, id: SessionId, reason: String, attempts: u8) {
+        if self.lock().catalog.give_up_resume(id, reason, attempts) {
+            self.broadcast_catalog();
+        }
+    }
+
+    /// Mark `id` as waiting for memory (#2383, T031) and tell the clients when it changed.
+    pub fn queue_resume(&self, id: SessionId) {
+        if self.lock().catalog.queue_resume(id) {
+            self.broadcast_catalog();
+        }
+    }
+
+    /// Spend one resume launch of `id` and write it to disk before returning (#2383, FR-010): the
+    /// write is made after the state lock is released and bypasses the asynchronous record writer,
+    /// so a daemon killed right after the launch finds the increment. Blocking.
+    ///
+    /// # Errors
+    /// The write's error; the caller must not launch then.
+    pub fn begin_resume_attempt(&self, id: SessionId) -> io::Result<()> {
+        let (pending, records) = {
+            let mut inner = self.lock();
+            let pending = inner.catalog.begin_resume_attempt(id);
+            (pending, inner.catalog.records_handle())
+        };
+        if let Some(pending) = pending {
+            pending.write_durable()?;
+        }
+        if let Some(records) = records {
+            records.flush();
+        }
+        Ok(())
+    }
+
+    /// Reset the resume counter of `id` (research D7): it ran stably, or the user acted.
+    pub fn reset_resume_attempts(&self, id: SessionId) {
+        self.lock().catalog.reset_resume_attempts(id);
+    }
+
+    /// Whether `id` has spent any resume launch (#2383).
+    pub fn resume_attempts_spent(&self, id: SessionId) -> bool {
+        let inner = self.lock();
+        let mut all = inner.catalog.workspace().sessions.values().flatten();
+        all.any(|s| s.id == id && s.resume_attempts > 0)
     }
 
     /// FR-008a (BUG-1852): at service startup, remove every `Named`/`Derived` AI-CLI session whose
@@ -8261,6 +8321,7 @@ impl DaemonState {
                             resumable: matches!(
                                 s.lifecycle,
                                 SessionLifecycle::InterruptedResumable
+                                    | SessionLifecycle::WaitingForMemory
                             ),
                             scrollback,
                             resume_handle: s.resume_handle(),

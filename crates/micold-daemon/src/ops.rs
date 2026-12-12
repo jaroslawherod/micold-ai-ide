@@ -397,6 +397,12 @@ pub fn start_session(
     let state = Arc::clone(state);
     tokio::spawn(async move {
         let _serialized = gate.await;
+        // The user (or an agent) starting a session is an action that clears the resume budget
+        // (#2383, research D7); the startup sweep starts through `start_holding_gate` instead.
+        if state.resume_attempts_spent(session) {
+            let reset = Arc::clone(&state);
+            let _ = tokio::task::spawn_blocking(move || reset.reset_resume_attempts(session)).await;
+        }
         start_holding_gate(&state, session, launch, additional)
             .await
             .is_ok()

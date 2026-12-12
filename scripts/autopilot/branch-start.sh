@@ -6,11 +6,11 @@
 #
 # Work already merged (all local commits have a patch-equal twin on origin/main): reset the branch to
 # origin/main. Unmerged work from an earlier unit (clarify rounds, a BUG record, close-phase
-# milestones): rebase it onto origin/main, which drops commits already merged. Never drops unmerged
-# commits.
+# milestones): merge origin/main into it. Never rebases: commits already pushed keep their SHAs, so
+# review verdicts and the PR's history stay valid and the next push is a fast-forward.
 #
-# Prints one line: RESET, REBASED <n>, or a refusal (DIRTY, DETACHED, PREVIOUS-PR-OPEN, FETCH-FAILED,
-# CHERRY-FAILED, RESET-FAILED, CONFLICT). Exit 0 on RESET/REBASED, 1 otherwise.
+# Prints one line: RESET, MERGED, or a refusal (DIRTY, DETACHED, PREVIOUS-PR-OPEN, FETCH-FAILED,
+# CHERRY-FAILED, RESET-FAILED, CONFLICT). Exit 0 on RESET/MERGED, 1 otherwise.
 set -uo pipefail
 
 branch="$(git branch --show-current)"
@@ -30,10 +30,10 @@ unmerged="$(grep -c '^+' <<<"$cherry" || true)"
 if [ "$unmerged" -eq 0 ]; then
   git switch -q -C "$branch" origin/main || { echo "RESET-FAILED"; exit 1; }
   echo "RESET $branch to origin/main"
-elif git rebase -q origin/main >/dev/null 2>&1; then
-  echo "REBASED $unmerged unmerged commit(s) of $branch onto origin/main"
+elif git merge -q --no-edit origin/main >/dev/null 2>&1; then
+  echo "MERGED origin/main into $branch, $unmerged unmerged commit(s) kept"
 else
-  echo "CONFLICT: rebase stopped. Resolve, run the gate, then git rebase --continue:"
+  echo "CONFLICT: merge stopped. Resolve, run the cheap checks, then git commit --no-edit:"
   git diff --name-only --diff-filter=U
   exit 1
 fi

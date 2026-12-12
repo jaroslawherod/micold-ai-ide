@@ -382,8 +382,8 @@ pub async fn run() -> io::Result<()> {
     adopt_auth_token(&state)?;
 
     // FR-006a/b: sessions that were running when the service last stopped come back as
-    // `InterruptedResumable` — never auto-relaunched, resumable by one explicit user action. This is
-    // the ONLY lifecycle daemon startup may produce (data-model L4). Blocking (stats the provider
+    // `InterruptedResumable`. The resume sweep (`resume_after_restart`, #2383) relaunches the ones
+    // that were running unless `daemon.auto_resume_on_restart` is off; this presents them. Blocking (stats the provider
     // store), so it runs off the async runtime; it completes before the accept loop starts.
     {
         let startup = Arc::clone(&state);
@@ -419,6 +419,9 @@ pub async fn run() -> io::Result<()> {
     // that crashes with no window open is restarted anyway (US4, FR-005).
     spawn_supervisor(Arc::clone(&state));
     spawn_history_saver(Arc::clone(&state));
+    // #2383 (FR-010, FR-011): the sessions that were running resume on their own. Before the
+    // sampler, which rewrites `memory-last.json` the sweep compares the `oom_kill` counter against.
+    resume_after_restart(Arc::clone(&state)).await;
     spawn_memory_sampler(Arc::clone(&state));
     spawn_plan_usage_feed(Arc::clone(&state));
     spawn_mode_reports(Arc::clone(&state));
@@ -518,15 +521,46 @@ fn spawn_history_saver(state: Arc<DaemonState>) {
     });
 }
 
-/// Spawn the memory sampler (#2383, FR-012): the daemon's cgroup on Linux, nothing elsewhere,
-/// which it reports once as unavailable (FR-014).
-fn spawn_memory_sampler(state: Arc<DaemonState>) {
-    let source: Box<dyn micold_core::memory::MemorySource> = if cfg!(target_os = "linux") {
+/// The memory source of this host: the daemon's cgroup on Linux, nothing elsewhere.
+fn memory_source() -> Box<dyn micold_core::memory::MemorySource> {
+    if cfg!(target_os = "linux") {
         Box::new(micold_core::memory::CgroupSource::host())
     } else {
         Box::new(micold_core::memory::NoSource)
-    };
-    let sampler = crate::memory::Sampler::new(source, state, micold_core::paths::data_dir());
+    }
+}
+
+/// The startup resume sweep (#2383, FR-010): resume what was running, and keep planning for the
+/// sessions queued behind the memory gate until none waits.
+async fn resume_after_restart(state: Arc<DaemonState>) {
+    let config = crate::resume::ResumeConfig::from_settings(&crate::settings::current());
+    let source = memory_source();
+    let launch = crate::resume::launch_resume(&state);
+    let data_dir = micold_core::paths::data_dir();
+    let (_, waiting) = crate::resume::startup(
+        &state,
+        config,
+        source.as_ref(),
+        data_dir.as_deref(),
+        &launch,
+    )
+    .await;
+    if waiting > 0 {
+        tracing::info!(waiting, "sessions wait for memory before they resume");
+        tokio::spawn(crate::resume::run_waiting(
+            state,
+            config,
+            source,
+            micold_core::memory::sample_interval(None),
+        ));
+    }
+}
+
+/// Spawn the memory sampler (#2383, FR-012): the daemon's cgroup on Linux, nothing elsewhere,
+/// which it reports once as unavailable (FR-014).
+fn spawn_memory_sampler(state: Arc<DaemonState>) {
+    let sampler =
+        crate::memory::Sampler::new(memory_source(), state, micold_core::paths::data_dir());
     crate::memory::spawn(sampler, micold_core::memory::sample_interval(None));
 }
 
