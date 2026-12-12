@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: fix/2383_daemon-host-6-gib-cgroup-is-oom-killed-when
 - **Started**: 2026-12-11
 - **Phase**: milestone M5a
-- **Next step**: M5a PR #2408: red-CI fix (diff coverage 71% < 80%) committed, push blocked pending a gate-ok marker; mutants timed out at 30 min (advisory, no mutant tested).
+- **Next step**: M5a PR #2408: red-CI fix (diff coverage 71% < 80%) pushed (891df923a); waiting on CI; mutants timed out at 30 min (advisory, no mutant tested).
 
 ## Pull requests
 
@@ -80,6 +80,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review B M5a | 1 | M5a | 660b24d35f8b5f885b369b12a291f70de2bb677f | 8ce07a1b7b19fdd2c702d38e0b72927044ea588c:660b24d35f8b5f885b369b12a291f70de2bb677f | CHANGES fixed (drift-M5a.md, T034b unticked; records only, F3 limit stated in PR) |
 | Review A M5a | 3 | 2408 | 660b24d35f8b5f885b369b12a291f70de2bb677f | 8ce07a1b7b19fdd2c702d38e0b72927044ea588c:660b24d35f8b5f885b369b12a291f70de2bb677f | CLEAN (carried from round 2) |
 | Review B M5a | 2 | 2408 | 660b24d35f8b5f885b369b12a291f70de2bb677f | 8ce07a1b7b19fdd2c702d38e0b72927044ea588c:660b24d35f8b5f885b369b12a291f70de2bb677f | CLEAN (carried; round 1 findings were records only) |
+| Review A M5a | 4 | 2408 | 660b24d35f8b5f885b369b12a291f70de2bb677f | 8ce07a1b7b19fdd2c702d38e0b72927044ea588c:660b24d35f8b5f885b369b12a291f70de2bb677f | CLEAN (carried; 891df923a adds tests only, red-CI coverage fix) |
+| Review B M5a | 3 | 2408 | 660b24d35f8b5f885b369b12a291f70de2bb677f | 8ce07a1b7b19fdd2c702d38e0b72927044ea588c:660b24d35f8b5f885b369b12a291f70de2bb677f | CLEAN (carried; 891df923a adds tests only, red-CI coverage fix) |
 
 ## Declined review findings
 
