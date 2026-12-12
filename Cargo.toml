@@ -43,7 +43,7 @@ similar = "3"
 # `Cargo.lock` (0.10.7, RustCrypto, MIT OR Apache-2.0), so it adds no crate.
 sha1 = "0.10"
 # #1948: the SHA-256 of a token (`orchestrator::auth::hash_of`), same RustCrypto family as sha1.
-sha2 = "0.10"
+sha2 = "0.11"
 directories = "6.0.0"
 # #1729 (research R1, R6): the built-in CA. `rcgen` signs CSRs and builds certificates on the `ring`
 # backend the workspace already uses (no OpenSSL, no C TLS); `x509-parser` reads presented
