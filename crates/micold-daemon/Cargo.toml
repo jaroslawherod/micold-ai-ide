@@ -663,3 +663,9 @@ path = "tests/startup_script.rs"
 [[test]]
 name = "stateless_order"
 path = "tests/stateless_order.rs"
+
+# #2383: the memory sampler's log lines, push and `MemoryRequest`; its own target so it can be run
+# alone (`cargo test -p micold-daemon --test sampler`) without linking the combined `main`.
+[[test]]
+name = "sampler"
+path = "tests/sampler.rs"

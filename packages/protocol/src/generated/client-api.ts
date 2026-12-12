@@ -2653,6 +2653,11 @@ export interface DaemonDetail {
    */
   last_seen: number;
   /**
+   * Its last reported memory state (#2383, FR-012); absent when it reported none or has no
+   * memory figures.
+   */
+  memory?: MemorySnapshot | null;
+  /**
    * Its name.
    */
   name: string;
@@ -2677,6 +2682,60 @@ export interface DaemonCert {
    * `valid`, `expired` or `revoked`.
    */
   state: string;
+}
+/**
+ * The memory state of the daemon's cgroup at one moment.
+ */
+export interface MemorySnapshot {
+  /**
+   * `limit - current + reclaimable`, floored at 0, in MiB.
+   */
+  available_mib: number;
+  /**
+   * `memory.current` in MiB.
+   */
+  current_mib: number;
+  /**
+   * The cumulative event counters.
+   */
+  events: MemoryEvents;
+  /**
+   * The effective limit in MiB.
+   */
+  limit_mib: number;
+  /**
+   * `current / limit` as a whole percent, rounded down, 0 to 100.
+   */
+  percent_used: number;
+  /**
+   * What the kernel can reclaim first (`inactive_file`) in MiB.
+   */
+  reclaimable_mib: number;
+  /**
+   * When it was taken, in Unix seconds.
+   */
+  taken_at: number;
+}
+/**
+ * The cumulative `memory.events` counters of a cgroup.
+ */
+export interface MemoryEvents {
+  /**
+   * Times usage went over `memory.high`.
+   */
+  high: number;
+  /**
+   * Times usage went over `memory.max` and was throttled.
+   */
+  max: number;
+  /**
+   * Times the cgroup reached its limit and an OOM kill was considered.
+   */
+  oom: number;
+  /**
+   * Processes killed by the OOM killer.
+   */
+  oom_kill: number;
 }
 /**
  * A created enrollment token and what a daemon needs to use it (#1729, contracts/client-api.md).

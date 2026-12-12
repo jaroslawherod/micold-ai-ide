@@ -419,6 +419,7 @@ pub async fn run() -> io::Result<()> {
     // that crashes with no window open is restarted anyway (US4, FR-005).
     spawn_supervisor(Arc::clone(&state));
     spawn_history_saver(Arc::clone(&state));
+    spawn_memory_sampler(Arc::clone(&state));
     spawn_plan_usage_feed(Arc::clone(&state));
     spawn_mode_reports(Arc::clone(&state));
     spawn_model_answers(Arc::clone(&state));
@@ -515,6 +516,18 @@ fn spawn_history_saver(state: Arc<DaemonState>) {
             .await;
         }
     });
+}
+
+/// Spawn the memory sampler (#2383, FR-012): the daemon's cgroup on Linux, nothing elsewhere,
+/// which it reports once as unavailable (FR-014).
+fn spawn_memory_sampler(state: Arc<DaemonState>) {
+    let source: Box<dyn micold_core::memory::MemorySource> = if cfg!(target_os = "linux") {
+        Box::new(micold_core::memory::CgroupSource::host())
+    } else {
+        Box::new(micold_core::memory::NoSource)
+    };
+    let sampler = crate::memory::Sampler::new(source, state, micold_core::paths::data_dir());
+    crate::memory::spawn(sampler, micold_core::memory::sample_interval(None));
 }
 
 /// Spawn the task that hands structured sessions' plan-limit readings to the service (feature
@@ -1045,6 +1058,10 @@ where
     if let Some(notice) = state.env_notice_pending() {
         state.send(id, notice);
     }
+    // The memory state, once the sampler has taken one (#2383, FR-012).
+    if let Some(memory) = state.memory().message() {
+        state.send(id, memory);
+    }
     let (mut sink, mut incoming) = framed.split();
 
     // Writer task: drain this client's push channel to the wire. The channel already carries fully
@@ -1196,6 +1213,14 @@ where
                 .revoke(&upstream_name, &task_ids),
             ClientMsg::EndTask { task_id } => state.end_task_asked(&task_id),
             ClientMsg::EnvNoticeAck => state.acknowledge_env_notice(),
+            // The answer carries `None` before the first sample, as "unavailable" (#2383).
+            ClientMsg::MemoryRequest => state.send(
+                id,
+                state
+                    .memory()
+                    .message()
+                    .unwrap_or(DaemonMsg::Memory { snapshot: None }),
+            ),
             // The first answer to an agent's destructive request decides (feature 034, FR-014).
             ClientMsg::ConfirmationAnswer { id: prompt, allow } => {
                 state.answer_confirmation(prompt, allow)

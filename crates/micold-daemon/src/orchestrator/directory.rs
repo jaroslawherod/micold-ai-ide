@@ -3816,6 +3816,7 @@ impl LinkDirectory for InProcess {
             let mut notices = tokio::task::spawn_blocking(move || shared.env_notices())
                 .await
                 .unwrap_or_default();
+            let mut memory = self.shared.memories();
             let details: Vec<DaemonDetail> = self
                 .shared
                 .registry()
@@ -3824,6 +3825,7 @@ impl LinkDirectory for InProcess {
                 .map(|record| {
                     let mut detail = detail_of(record);
                     detail.env_notice = notices.remove(&detail.id).unwrap_or_default();
+                    detail.memory = memory.remove(&detail.id);
                     detail
                 })
                 .collect();
@@ -4604,6 +4606,7 @@ fn detail_of(record: &DaemonRecord) -> DaemonDetail {
         capabilities: record.capabilities.iter().cloned().collect(),
         cert: None,
         env_notice: Vec::new(),
+        memory: None,
     }
 }
 
