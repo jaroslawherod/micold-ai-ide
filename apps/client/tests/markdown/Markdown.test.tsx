@@ -8,6 +8,10 @@ import { monoFamily } from "../../src/platform/fonts";
 import { buildTheme } from "../../src/theme/buildTheme";
 import { renderWithApi } from "../support/renderWithApi";
 
+// The 300 KB case mounts and unmounts about 30k test-renderer elements: 4.5 s alone under
+// coverage, past the 5 s default on CI's parallel run. The limit covers the cleanup hook too.
+jest.setTimeout(30_000);
+
 const theme = buildTheme("light");
 const show = async (source: string) => {
   await renderWithApi(<Markdown source={source} />).view;
