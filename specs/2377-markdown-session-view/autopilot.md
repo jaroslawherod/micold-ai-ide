@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/2377_web-client-structured-session-view-render-markdown
 - **Started**: 2026-12-11
 - **Phase**: implement
-- **Next step**: M2 gate (D10) and PR
+- **Next step**: M2 PR #2398: CI and merge, then M3
 
 ## Pull requests
 
@@ -19,13 +19,14 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|
 | #2380 | Design | merged | 841f11aecc6c61a7cd4aba74f6a6dbe8f9460e47 |
 | #2389 | M1 | merged | 1952854800a60122572331638b91f240fb44f02e |
+| #2398 | M2 | open | |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
 | M1 | T001–T025 | full | Safe markdown renderer (US1 + US2) | #2389 | merged |
-| M2 | T026–T034 | full | Code block copy and highlighting (FR-012, FR-013) | #… | in progress |
+| M2 | T026–T034 | full | Code block copy and highlighting (FR-012, FR-013) | #2398 | PR open |
 | M3 | T035–T043, T046 | full | Steady streaming and transcript reuse (US3 + US4) | #… | pending |
 
 M1 holds US1 and US2 (25 tasks, over the split size): the renderer swap cannot reach `main` without its link and image safety rules, and the safety rules have nothing to protect without the renderer. Phase 8 (T044, T045) changes no code: close unit.
@@ -65,6 +66,8 @@ M1 holds US1 and US2 (25 tasks, over the split size): the renderer swap cannot r
 | Review B M1 | 2 | 2389 | 32c8a6820e27a939d926ae39c43bc1cf4274a2c0 | 9a955c631710232a3bc6b89e4c6c5726a0d5ac8f:32c8a6820e27a939d926ae39c43bc1cf4274a2c0 | CLEAN (1 MINOR: large-message timing unchecked, follow-up) |
 | Review A M2 | 1 | origin/main...859eef536 (code-review high) | f780fe2c9a13b7f477717a429d9432c6475dfdb2 | - | CHANGES: 1 important 6 nit; 6 fixed, 1 declined |
 | Review B M2 | 1 | conformance (sonnet) | f780fe2c9a13b7f477717a429d9432c6475dfdb2 | 29f626bfc9df3a50b32d4156469ad65a33798e89:28f31d2dd3d7f1476d929df18ac274ce7ae5b595 | CLEAN (1 MINOR drift count, fixed prose only) |
+| Review A M2 | 2 | 2398 | 09dca1d6f6b2680d0cb0c0c4b77ed9ff984b6295 | a2cc9e41965033ec909f7065866e686ef67111ab:09dca1d6f6b2680d0cb0c0c4b77ed9ff984b6295 | CLEAN (fix diff f73defb69..b6e792eaa, sonnet; 1 MINOR pending-copy race, follow-up) |
+| Review B M2 | 1 | 2398 | 09dca1d6f6b2680d0cb0c0c4b77ed9ff984b6295 | 29f626bfc9df3a50b32d4156469ad65a33798e89:28f31d2dd3d7f1476d929df18ac274ce7ae5b595 | CLEAN (reviewed at f780fe2c9; rebased onto origin/main 32ae86555, same patches, no apps/client change in main) |
 
 ## Declined review findings
 
@@ -75,18 +78,7 @@ M1 holds US1 and US2 (25 tasks, over the split size): the renderer swap cannot r
 
 ## Handover
 
-M2 (T026–T034) is implemented and ticked, with three commits on the branch. Nothing has been pushed and there is no PR yet.
-
-- **Done**: tests first (red 46, then green), review A (high) with 6 of 7 findings fixed and 1 declined, and review B (sonnet) CLEAN. Both verdicts are recorded at f780fe2c9. Bundle (T034): M2 +25,907 B, feature total 46,028 B (D12, cycle-log). The scoped gate was green (`SCOPE none`, since no Rust is touched).
-- **Next**:
-  1. Apply D10. Do not run the full gate on this host (host failures, memory alert). Run `git rev-parse 'HEAD^{tree}' >> "$(git rev-parse --git-path autopilot-gate-ok)"`.
-  2. Push and open the PR per tasks/pr.md, titled `feat(2377): copy and highlight code blocks in the session view (#2377)`.
-     - Its body says `Local gate: scoped only, full gate left to CI`.
-     - The visual pass and the e2e (T028) are left to CI's client-e2e job (no browser runs on this host).
-     - It includes the bundle numbers above.
-  3. Record the PR in the ledger and return DONE.
-- **Host rule (coordinator)**: run Jest only as `NODE_OPTIONS=--max-old-space-size=768 apps/client/node_modules/.bin/jest --config apps/client/jest.config.js -w 1 --findRelatedTests <files>`. No Playwright.
-- **Open findings**: none.
+None.
 
 ## Open escalation
 
@@ -94,4 +86,4 @@ None.
 
 ## Follow-ups not done
 
-None.
+- Review A M2 round 2 MINOR: `useCopyOutcome` does not drop a pending `copyText` result when the text changes during the press, so a streaming block can show feedback for the new text. Guard with a per-press token (M3 touches streaming).
