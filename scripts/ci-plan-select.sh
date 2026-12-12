@@ -24,7 +24,8 @@ set -uo pipefail
 valid() {
   [ -n "${PLAN:-}" ] && command -v jq >/dev/null 2>&1 \
     && jq -e '(.full | type == "boolean") and (.rust.crates | type == "array") and (.client.jest | type == "array")
-      and (.client.e2e | type == "array") and (.shell | type == "array")' <<<"$PLAN" >/dev/null 2>&1
+      and (.client.e2e | type == "array") and (.shell | type == "array")
+      and (.shell | all(type == "string"))' <<<"$PLAN" >/dev/null 2>&1
 }
 # q <filter>: the jq filter's raw output.
 q() { jq -r "$1" <<<"$PLAN"; }

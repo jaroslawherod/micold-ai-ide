@@ -193,7 +193,8 @@ for p in "${paths[@]}"; do
   elif is "$p" micold-rust; then
     placed=true
     case "$p" in
-      scripts/tests/*.test.sh) add_suite "$(basename -- "$p")" ;;
+      # A deleted suite has nothing to run.
+      scripts/tests/*.test.sh) if git cat-file -e "$head:$p" 2>/dev/null; then add_suite "$(basename -- "$p")"; fi ;;
       scripts/*.sh)
         s="$(basename -- "$p" .sh).test.sh"
         # A script another script mentions (calls, sources) can break that one's suite: all suites.

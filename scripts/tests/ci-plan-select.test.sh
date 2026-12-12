@@ -91,6 +91,7 @@ expect "shell-suites: the plan's suites" "scripts/tests/ci-plan.test.sh" 0 "$one
 expect "shell-suites: no plan is every suite" "$all_suites" 0 "" "$stub" shell-suites
 expect "shell-suites: a full plan is every suite" "$all_suites" 0 "${one/\"full\":false/\"full\":true}" "$stub" shell-suites
 expect "shell-suites: an odd name is every suite" "$all_suites" 0 "$odd" "$stub" shell-suites
+expect "shell-suites: a non-string entry is every suite" "$all_suites" 0 "${odd/\"..\/x.sh\"/1}" "$stub" shell-suites
 expect "shell-needed: a suite" "" 0 "$one" "$stub" shell-needed
 expect "shell-needed: no suite" "" 1 "$none" "$stub" shell-needed
 expect "shell-needed: no plan" "" 0 "" "$stub" shell-needed
