@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: fix/2383_daemon-host-6-gib-cgroup-is-oom-killed-when
 - **Started**: 2026-12-11
 - **Phase**: milestone M5a
-- **Next step**: M5a PR #2408 open; orchestrator waits on CI and the user's merge approval.
+- **Next step**: M5a PR #2408: red-CI fix (diff coverage 71% < 80%) committed, push blocked pending a gate-ok marker; mutants timed out at 30 min (advisory, no mutant tested).
 
 ## Pull requests
 

@@ -18,7 +18,9 @@ use micold_core::settings::JsonFileSettingsStore;
 use micold_core::store::{JsonFileStore, ProjectStore};
 use micold_core::workspace::Workspace;
 use micold_daemon::catalog::Catalog;
-use micold_daemon::resume::{pass, startup, Launch, LaunchFuture, ResumeConfig};
+use micold_daemon::resume::{
+    any_waiting, launch_resume, pass, run_waiting, startup, Launch, LaunchFuture, ResumeConfig,
+};
 use micold_daemon::state::DaemonState;
 
 fn id(n: u128) -> SessionId {
@@ -326,4 +328,119 @@ async fn after_an_oom_kill_sessions_wait_for_memory_and_start_one_at_a_time() {
     let outcome = pass(&state, Some(&plenty), true, 3, &launch).await;
     assert_eq!(outcome.started, vec![id(1)]);
     assert_eq!(outcome.waiting, vec![id(2)]);
+}
+
+#[tokio::test]
+async fn a_launch_that_does_not_start_is_not_counted_as_started() {
+    let (store, project) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    seed(store.path(), project.path(), &[id(1)]);
+    let state = restart(store.path());
+    let launch = |_: SessionId| Box::pin(async { false }) as LaunchFuture;
+    let outcome = pass(&state, None, false, 3, &launch).await;
+    assert!(outcome.started.is_empty());
+    // The attempt was spent before the launch was asked for.
+    assert_eq!(session(&state, id(1)).resume_attempts, 1);
+}
+
+#[tokio::test]
+async fn any_waiting_is_true_only_while_a_running_session_waits_for_memory() {
+    let (store, project, data) = (
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+    );
+    seed(store.path(), project.path(), &[id(1)]);
+    let state = restart(store.path());
+    assert!(!any_waiting(&state));
+    std::fs::write(data.path().join("memory-last.json"), "{\"oom_kill\":0}\n").unwrap();
+    let (_, launch) = recorder();
+    let low = Source(Some(snap(500, 1)));
+    sweep(
+        &state,
+        ResumeConfig::default(),
+        &low,
+        Some(data.path()),
+        &launch,
+    )
+    .await;
+    assert!(any_waiting(&state));
+}
+
+#[tokio::test]
+async fn the_production_launcher_reports_a_start_that_failed() {
+    let (store, project) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    seed(store.path(), project.path(), &[id(1)]);
+    let state = restart(store.path());
+    // The project directory is gone, so the start cannot succeed.
+    drop(project);
+    let launch = launch_resume(&state);
+    assert!(!launch(id(1)).await);
+}
+
+#[tokio::test]
+async fn the_waiting_loop_ends_once_no_session_waits() {
+    let (store, project, data) = (
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+    );
+    seed(store.path(), project.path(), &[id(1)]);
+    std::fs::write(data.path().join("memory-last.json"), "{\"oom_kill\":0}\n").unwrap();
+    let state = restart(store.path());
+    let (_, launch) = recorder();
+    let low = Source(Some(snap(500, 1)));
+    sweep(
+        &state,
+        ResumeConfig::default(),
+        &low,
+        Some(data.path()),
+        &launch,
+    )
+    .await;
+    assert!(any_waiting(&state));
+    // Memory frees up; the production launcher cannot start here, so the budget runs out and the
+    // session settles, which ends the loop.
+    drop(project);
+    let source: Box<dyn MemorySource> = Box::new(Source(Some(snap(4000, 1))));
+    tokio::time::timeout(
+        std::time::Duration::from_secs(30),
+        run_waiting(
+            Arc::clone(&state),
+            ResumeConfig::default(),
+            source,
+            std::time::Duration::from_millis(1),
+        ),
+    )
+    .await
+    .expect("the loop ends");
+    assert!(!any_waiting(&state));
+}
+
+#[test]
+fn the_catalog_refuses_resume_changes_to_unknown_or_wrong_state_sessions() {
+    let (store, project) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    seed(store.path(), project.path(), &[id(1)]);
+    let mut catalog = load(store.path());
+    // Unknown session.
+    assert!(!catalog.give_up_resume(id(9), "spent".into(), 3));
+    assert!(!catalog.queue_resume(id(9)));
+    assert_eq!(catalog.flag_lost_to_oom(&[id(9)]), 0);
+    assert!(catalog.begin_resume_attempt(id(9)).is_none());
+    // A session that is not interrupted-resumable is not queued.
+    assert!(!catalog.queue_resume(id(1)));
+}
+
+#[test]
+fn flagging_twice_changes_nothing_the_second_time_and_a_reset_is_written() {
+    let (store, project) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    seed(store.path(), project.path(), &[id(1)]);
+    let mut catalog = load(store.path());
+    assert_eq!(catalog.flag_lost_to_oom(&[id(1)]), 1);
+    assert_eq!(catalog.flag_lost_to_oom(&[id(1)]), 0);
+    let _ = catalog.begin_resume_attempt(id(1));
+    catalog.give_up_resume(id(1), "spent".into(), 1);
+    // A counter at 0 needs no write; a raised one goes back to 0 on disk.
+    catalog.reset_resume_attempts(id(1));
+    let state = restart(store.path());
+    assert_eq!(session(&state, id(1)).resume_attempts, 0);
 }
