@@ -1325,10 +1325,9 @@ mod tests {
         (session, grandchild, dir)
     }
 
-    /// Whether a process with `pid` exists.
+    /// Whether a process with `pid` is running (a zombie has ended).
     fn exists(pid: i32) -> bool {
-        // SAFETY: `kill(pid, 0)` sends no signal; it only probes whether the process exists.
-        unsafe { libc::kill(pid, 0) == 0 }
+        micold_core::process::pid_is_running(pid)
     }
 
     /// Wait (bounded — reparenting + reaping is not instantaneous) for `pid` to be gone.
@@ -1450,7 +1449,8 @@ mod config_git_tests {
             ..Default::default()
         };
         patch(&mut settings);
-        let edits = config_git_edits(&settings, Some(Path::new(EXE)), None);
+        // The probe asks git from the temp dir, not the checkout whose own config may name an author.
+        let edits = config_git_edits(&settings, Some(Path::new(EXE)), Some(dir.path()));
         (dir, edits)
     }
 

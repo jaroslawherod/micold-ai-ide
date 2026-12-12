@@ -47,7 +47,9 @@ if [ -s "'"$work"'/breakage" ]; then
   exit 0
 fi
 exit "${STUB_CARGO_RC:-0}"'
-stub kubectl 'case "$*" in *"get pods"*) printf "%s\n" "${STUB_PODS:-micold-0 1/1 Running}" ;; *) echo "kubectl-out $*" ;; esac'
+# `apply -f -` reads its manifest: a stub that leaves the pipe unread lets `sed | kubectl` die of
+# SIGPIPE (141) when sed is slow to finish (#2418).
+stub kubectl 'case "$*" in *"get pods"*) printf "%s\n" "${STUB_PODS:-micold-0 1/1 Running}" ;; *) echo "kubectl-out $*"; case "$*" in *"apply -f -"*) cat >/dev/null ;; esac ;; esac'
 stub uname 'case "$1" in -s) echo "${STUB_OS:-Linux}" ;; -m) echo "${STUB_ARCH:-x86_64}" ;; esac'
 
 # run [env...]: runs the harness with only the stubs and the system basics on PATH.
