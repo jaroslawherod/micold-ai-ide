@@ -540,6 +540,34 @@ place to look when a change you expected to be cheap ran the full build.
 
 `ci complete` writes a table of every covered job's result, including whether each one was gated.
 
+### Job timings, critical path and peak memory (#2382)
+
+Below the verdict, `ci complete` writes *Job timings* (`scripts/ci-run-report.sh`, information
+only, never blocks): the wall time from the run's first job to `ci complete`, the critical path, and
+one row per job that ran with its result, minutes queued, minutes run, the minute it finished and
+its peak memory.
+
+- **Critical path**: from the job that finished last, step back along its `needs:` in ci.yml to the
+  needed job that finished last. A long *Queued* figure on a path job is runner wait, not work.
+- **Peak memory**: the heavy jobs (lint, client, e2e, test-build, test, test-extra, linux-daemons,
+  mutants, sandbox, ssh, kube) start `.github/actions/peak-memory` right after checkout. It samples
+  the VM's used memory (MemTotal minus MemAvailable, containers included) every 2 s with
+  `scripts/ci-peak-memory.sh`, and its post step, which runs even when the job fails, posts the peak
+  as a `peak memory` annotation. A job without the action shows `-`. These figures size the daemon's
+  memory budget (#2383).
+
+### The nightly plan-miss check (#2382)
+
+The nightly run selects everything. Its `ci complete` then runs `scripts/ci-plan-miss.sh`: it builds
+the plan (`scripts/ci-plan.sh`, as for a pull request) for the range from the previous nightly's
+commit to this one, and when a job failed or timed out that this plan would have skipped, it opens
+an issue labeled `ci-plan-miss` (or comments on the open one). A miss means one of two things: a
+path is missing from `.gitattributes` or `ci-plan.sh`, so a pull request with that change would
+have merged green; or the failure has nothing to do with the range (a flaky test, the runner), and
+the issue is closed. The check is per job: a failing test in a crate the plan left out, inside a
+job the plan needed, is not seen. Nothing to compare (no earlier nightly, no new commit, a full
+plan) prints the reason and files nothing.
+
 A green `ci complete` on a documentation-only run means **nothing needed building** — not that the
 build passed. The skipped jobs are shown as skipped precisely so the two are never confused.
 
