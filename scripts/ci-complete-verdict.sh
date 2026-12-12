@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+# The verdict of the `ci complete` merge gate (#2382), extracted from ci.yml so a test can drive it.
+#
+#   <JOB>=<result> ... CLASSIFY_* ... scripts/ci-complete-verdict.sh
+#
+# Reads each covered job's result from the environment (names in ci.yml's `ci-complete` step),
+# prints one line per job, appends a markdown table to $GITHUB_STEP_SUMMARY when set, and exits 1
+# when anything blocks. A skipped job satisfies the gate, except a Rust job (lint, linux-daemons,
+# test): it may only be skipped when this run really has nothing for it, i.e. the change is
+# documentation-only, or (lint) a proven main push, or a pull request whose `rust` output is false
+# and that is not forced by `full-ci`. A Rust job skipped while `rust` is true (or unset, as when
+# classify failed) is BLOCKED: the gate checks its own skipping.
+set -uo pipefail
+
+status=0
+check() { # <name> <result>
+  case "$2" in
+    success | skipped) printf 'ok       %-18s %s\n' "$1" "$2" ;;
+    *) printf 'BLOCKED  %-18s %s\n' "$1" "$2"; status=1 ;;
+  esac
+}
+guardrail() { # <name> <result> <blocking?>
+  if [ "$3" = "true" ]; then check "$1" "$2"; else printf 'advisory %-18s %s\n' "$1" "$2"; fi
+}
+
+# Why a skip of a Rust job is legitimate, or empty when it is not.
+rust_skip_reason=""
+if [ "${DOCS_ONLY:-}" = "true" ]; then
+  rust_skip_reason="documentation-only change"
+elif [ "${EVENT:-}" = "pull_request" ] && [ "${RUST:-}" = "false" ] && [ "${FULL_CI:-}" != "true" ]; then
+  rust_skip_reason="no path declared micold-rust changed"
+fi
+
+rust_check() { # <name> <result> [allow-proven]
+  if [ "$2" = "skipped" ]; then
+    local why="$rust_skip_reason"
+    if [ -z "$why" ] && [ "${3:-}" = "proven" ] && [ "${PR_PROVEN:-}" = "true" ]; then
+      why="push proven by its pull request"
+    fi
+    if [ -z "$why" ]; then
+      printf 'BLOCKED  %-18s skipped while rust=%s (docs_only=%s, event=%s)\n' \
+        "$1" "${RUST:-unset}" "${DOCS_ONLY:-unset}" "${EVENT:-unset}"
+      status=1
+      return
+    fi
+    printf 'ok       %-18s skipped (%s)\n' "$1" "$why"
+    return
+  fi
+  check "$1" "$2"
+}
+
+check classify "${CLASSIFY:-}"
+rust_check lint "${LINT:-}" proven
+check client "${CLIENT:-}"
+check client-e2e "${CLIENTE2E:-}"
+check client-e2e-stack "${CLIENTE2ESTACK:-}"
+rust_check test "${TEST:-}"
+rust_check linux-daemons "${LINUXDAEMONS:-}"
+check sandbox "${SANDBOX:-}"
+check ssh-remote "${SSHREMOTE:-}"
+check kube-chart "${KUBECHART:-}"
+check kube-e2e "${KUBEE2E:-}"
+check local-stack-kind "${LOCALSTACKKIND:-}"
+check docs "${DOCS:-}"
+check assertions "${ASSERTIONS:-}"
+guardrail diff-coverage "${DIFFCOVERAGE:-}" "${GUARDRAIL_COVERAGE_BLOCK:-false}"
+guardrail mutants "${MUTANTS:-}" "${GUARDRAIL_MUTANTS_BLOCK:-false}"
+
+if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+  {
+    echo "### ci complete"
+    echo
+    echo "Rust jobs selected: \`rust=${RUST:-unset}\`, \`docs_only=${DOCS_ONLY:-unset}\`, \`full_ci=${FULL_CI:-unset}\`, event \`${EVENT:-unset}\`."
+    if [ -n "$rust_skip_reason" ]; then
+      echo "A skipped Rust job is expected here: ${rust_skip_reason}."
+    else
+      echo "A skipped Rust job would be a failure here."
+    fi
+    echo
+    echo "| job | result | gated |"
+    echo "| --- | --- | --- |"
+    for row in "classify:${CLASSIFY:-}" "lint:${LINT:-}" "client:${CLIENT:-}" "client-e2e:${CLIENTE2E:-}" \
+      "client-e2e-stack:${CLIENTE2ESTACK:-}" "test:${TEST:-}" "linux-daemons:${LINUXDAEMONS:-}" \
+      "sandbox-runtime:${SANDBOX:-}" "ssh-remote:${SSHREMOTE:-}" "kube-chart:${KUBECHART:-}" \
+      "kube-e2e:${KUBEE2E:-}" "local-stack-kind:${LOCALSTACKKIND:-}" "docs:${DOCS:-}" \
+      "assertions:${ASSERTIONS:-}"; do
+      echo "| ${row%%:*} | \`${row#*:}\` | yes |"
+    done
+    echo "| diff-coverage | \`${DIFFCOVERAGE:-}\` | ${GUARDRAIL_COVERAGE_BLOCK:-false} |"
+    echo "| mutants | \`${MUTANTS:-}\` | ${GUARDRAIL_MUTANTS_BLOCK:-false} |"
+  } >> "$GITHUB_STEP_SUMMARY"
+fi
+exit "$status"
