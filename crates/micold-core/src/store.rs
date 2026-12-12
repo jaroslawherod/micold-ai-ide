@@ -955,7 +955,8 @@ pub fn write_atomic(target: &Path, json: &str) -> io::Result<()> {
     // The rename itself is durable only once the directory is synced (Unix; Windows cannot open one).
     #[cfg(unix)]
     if let Some(dir) = target.parent().filter(|d| !d.as_os_str().is_empty()) {
-        std::fs::File::open(dir).and_then(|d| d.sync_all())?;
+        // Best effort: some mounts reject fsync on a directory, and the file is already in place.
+        let _ = std::fs::File::open(dir).and_then(|d| d.sync_all());
     }
     Ok(())
 }
