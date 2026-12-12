@@ -1,6 +1,6 @@
 // The orchestrator API boundary (#1735, contracts/orchestrator-api.md and transport.md). The app gets
 // an `Api` only from its `ApiProvider`; the mock and the real client (#1732, #1733) both implement it.
-import type { ChecksState, ContentEntry, ErrorCode, PermissionChoice, ProjectTracker, PermissionPrompt, PermissionResolution, PromptAnswer, PromptImage, PullRequestState, ReviewDecision, TurnUsage } from "./generated/client-api";
+import type { ChecksState, ContentEntry, ErrorCode, PermissionChoice, ProjectTracker, PermissionPrompt, MemorySnapshot, PermissionResolution, PromptAnswer, PromptImage, PullRequestState, ReviewDecision, TurnUsage } from "./generated/client-api";
 import type { AuthProvider, Change, ConnectionState, DaemonId, DaemonStatus, LocationId, PermissionMode, ProjectId, SessionId, Snapshot } from "./types";
 
 export type Unsubscribe = () => void;
@@ -642,6 +642,8 @@ export interface DaemonDetail {
   envNotice?: string[];
   /** Its certificate, for a daemon that enrolled with one (#1729 FR-022). */
   cert?: DaemonCert;
+  /** Its last reported memory state (#2383, FR-013); absent when it reported none or has no cgroup figures. */
+  memory?: MemorySnapshot;
 }
 
 /** Where an enrolled daemon's certificate stands; "renewing" is a hint the UI derives from the expiry, never a state. */
@@ -844,7 +846,7 @@ export interface TerminalHandle {
   onOutput(cb: (event: TerminalEvent) => void): Unsubscribe;
 }
 
-export type { ChecksState, ContentEntry, PermissionChoice, PermissionPrompt, PermissionResolution, PromptAnswer, PromptImage, PullRequestState, ReviewDecision, TurnUsage };
+export type { ChecksState, ContentEntry, MemorySnapshot, PermissionChoice, PermissionPrompt, PermissionResolution, PromptAnswer, PromptImage, PullRequestState, ReviewDecision, TurnUsage };
 
 /** What a transcript shows (#2061 T266). `raw`: also thinking and the CLI lines no other entry
  * shows (kinds `thinking` and `raw`); entries are numbered within what is shown. */

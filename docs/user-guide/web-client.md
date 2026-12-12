@@ -1032,3 +1032,13 @@ is for design and testing work, not for your real sessions.
 
 Choose English or Polski in **Settings › Appearance**; every message of the client is translated.
 Until you choose, the client follows your browser's language.
+
+## The memory warning
+
+When a daemon uses more than 85% of the memory limit of the cgroup it runs in, the sidebar shows a
+warning under that daemon's name: `Memory is nearly full on <daemon>: <percent>% of <limit> MiB in
+use.` Free memory by stopping sessions or builds you do not need; the warning goes away once use
+falls to 85% or below. The figure is read from the orchestrator every 30 seconds.
+
+A daemon that has no cgroup memory figures (macOS, or a host without cgroup files) shows no
+warning and no error.
