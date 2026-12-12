@@ -8,7 +8,7 @@
 - **Worktree branch**: docs/2286_implementation-plan-for-coordinator-and-worker-roles
 - **Started**: 2026-12-12
 - **Phase**: plan written, review round 1 fixed
-- **Next step**: round-2 review (sonnet) of the fix diff, record verdict, open docs PR (title ends (#2286), body ends `Refs #2286`), push, return DONE.
+- **Next step**: record verdict, open docs PR (title ends (#2286), body ends `Refs #2286`), push, return DONE. Round 2 (sonnet): F1 fixed (local-mode test row), F2 and F3 fixed, prose only.
 
 ## Handover
 
@@ -29,3 +29,8 @@ Paused by the bot (user request). Nothing but this ledger is written. Previous P
 - Cost notes to carry: worktree ~270 MB, coordinator state repo few hundred KB, cap 3 live on 6 GiB, coordinator weight 1/3 worker (interim; parking later).
 - Open points for the plan: M1a/M1b order vs depth merged design; wake-event design (which events wake, batching, cost of waking a parked coordinator) needs the #2409 doc; rollout via per-rule warn mode vs the decided scope; migration steps from prompt-level skills (shrink skill per milestone as rules move).
 - Not yet done: no review rounds, no snapshot, no PR.
+
+## Review rounds
+
+- Round 1 (opus) df9608054529ce4bc81784be2a0eb3293f1b0021:3e16d496b78d22696f27f169a6b85c5d305c6ca1: CHANGES (3 MAJOR, 3 MINOR), all fixed.
+- Round 2 (sonnet) 6dc4656dd2984e8fa6bd4625cea9ed6dd45bdca5:b759d34caf1265ea886c1256156e367b0ef9e5ce: CHANGES (1 MAJOR: local-mode test not carried into the test strategy; 2 MINOR), fixed, test-plan wording only (a row added to Test strategy, ranges aligned); no new behavior claim.
