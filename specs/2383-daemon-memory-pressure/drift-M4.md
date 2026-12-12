@@ -7,3 +7,4 @@
 - `docs/user-guide/web-client.md`: T025's guide page (a section of the web client guide).
 - `scripts/autopilot/supervisor.sh`: planned by T026's gate precondition only; not edited.
 - T026 (Playwright visual check): see the ledger's *Open escalation*.
+- `apps/client/src/features/sidebar/MemoryBanner.tsx`: the banner component itself (T024 names the directory, not the file). No generic shared notice primitive exists (`Notice` is the sidebar's message-id-only block, `ConnectionBanner` is connection-specific), so it mirrors `ConnectionBanner`'s styling (T023).
