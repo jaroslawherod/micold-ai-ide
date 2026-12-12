@@ -605,9 +605,12 @@ jobs:
           # #2382 M4b: with shards, this leg runs partition SHARD of SHARDS of `test-build`'s archive;
           # `--no-tests=warn` because a partition can be empty. nextest extracts the archive into
           # target/llvm-cov-target (cargo-llvm-cov's `--extract-to`) and fails when that directory
-          # does not exist, as on a fresh runner, so create it first.
+          # does not exist, as on a fresh runner, so create it first. The archive's target dir lands
+          # in target/llvm-cov-target/target, but the `env!("CARGO_BIN_EXE_…")` paths compiled into
+          # the tests name target/llvm-cov-target/debug: link that to the extracted binaries.
           if [ "$SHARDS" -gt 1 ]; then
             mkdir -p target/llvm-cov-target
+            ln -sfn target/debug target/llvm-cov-target/debug
             run=(cargo llvm-cov nextest --archive-file nextest-archive.tar.zst --partition "count:$SHARD/$SHARDS" --no-tests=warn)
             report=(--nextest-archive-file nextest-archive.tar.zst)
           else
