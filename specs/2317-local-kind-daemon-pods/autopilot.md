@@ -8,10 +8,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default
 - **Supervised**: no
 - **Issue**: #2317
-- **Worktree branch**: feat/2317_local-kind-stack-run-2-daemons-each-in-its-own-pod
+- **Worktree branch**: feat/2317_local-kind-stack-m3-m4-and-daemon-memory-limit
 - **Started**: 2026-12-09
 - **Phase**: implement
-- **Next step**: open escalation: CI red in a daemon test outside the diff; on "re-run", orchestrator re-runs run 48742495352 --failed, waits and merges
+- **Next step**: issue reopened 2026-12-13; milestone M3 (T024–T029), then M4; memory limit stays 8Gi (#2420 reason: OOM kills, #2383), say so in the PR
 
 ## Pull requests
 
@@ -19,14 +19,14 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|
 | #2320 | design (spec, plan, tasks) | merged | f1e1827ebafd1eab1c3b83241e16a5e46705f61c |
 | #2356 | M1 two daemon sidecars | merged | 7e8c10bdbb2b65df020611673515aa0948c310a2 |
-| #2362 | M2 daemons.resources | open | |
+| #2362 | M2 daemons.resources | merged | 7ffd90f64865fdf3879b735b786ad8a96f02f7d6 |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
 | M1 | T001–T012 | full | `mise run local-stack` runs daemon-0 and daemon-1, both registered as local-0/local-1 | #2356 | merged |
-| M2 | T013–T023 | full | every daemon container bounded by daemons.resources (local, tokens), overridable | #2362 | PR open |
+| M2 | T013–T023 | full | every daemon container bounded by daemons.resources (local, tokens), overridable | #2362 | merged |
 | M3 | T024–T029 | light | MICOLD_LOCAL_DAEMONS 1..8 (default 2), bad value refused before any change | | pending |
 | M4 | T030–T033 | light | one sign-in line per daemon; doctor names each unsigned daemon | | pending |
 
@@ -85,14 +85,7 @@ None.
 
 ## Open escalation
 
-- **Category**: 5 Non-convergence (CI red outside this flow's code; red-ci.md covers only this flow's code)
-- **Question**: PR #2362's only red check is a Rust daemon test this diff does not touch; re-run the failed job, or treat it as this flow's to fix?
-- **Options**:
-  1. Re-run the failed job (Recommended) — `gh run rerun 48742495352 --failed`; file the flaky test as a separate issue if it fails again
-  2. Investigate and fix the test in this flow — out of #2317's scope (no Rust in M2, D9)
-- **Recommended**: Re-run the failed job — the failure is in code outside the diff
-- **Evidence**: run 48742495352 job `build + test (ubuntu-latest)`: 8298/8299 passed, 1 FAIL `micold-daemon::structured_model of_two_picks_the_last_one_wins` (crates/micold-daemon/tests/structured_model.rs:509, 0.149s). `git diff --name-only origin/main...HEAD` lists no `.rs` or Cargo file. The suspected chart-local.test.sh Python checks ran in `helm chart and orchestrator image (linux)`: SUCCESS. main's CI also failed at 7e8c10bd and f541dfba.
-- **Banner**: sent 2026-12-11
+None.
 
 ## Follow-ups not done
 
