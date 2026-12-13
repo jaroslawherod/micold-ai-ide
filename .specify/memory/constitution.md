@@ -109,7 +109,7 @@ default.
 
 The user interface MUST be one TypeScript + React Native client that talks only to the
 orchestrator's API, through generated types. Core logic, daemons and the orchestrator MUST be
-implemented in Rust. The iced framework is retired; no other GUI framework may be introduced.
+implemented in Rust. No other user interface framework may be introduced.
 
 - The client MUST NOT read or write application state except through the orchestrator's API,
   and its API types MUST be generated from the Rust definitions, not hand-written.
@@ -193,7 +193,7 @@ every call site — which itself removes a common excuse to fork a bespoke widge
 
 - **Language**: Rust, stable toolchain, managed via `mise`.
 - **Client**: TypeScript + React Native, talking only to the orchestrator API through generated
-  types. iced is retired; no other GUI framework is permitted.
+  types. No other user interface framework is permitted.
 - **Persistence**: Local mode uses plain files and/or an embedded store (SQLite); no external
   database and no separate server process may be required. An opt-in network deployment uses
   PostgreSQL, with owner/tenant recorded on records from the start.
@@ -282,4 +282,4 @@ convention, or habit conflicts with it, this constitution prevails.
   principles. Complexity that violates a principle MUST be either removed or explicitly
   justified and recorded.
 
-**Version**: 3.1.0 | **Ratified**: 2026-07-13 | **Last Amended**: 2026-12-10
+**Version**: 3.1.1 | **Ratified**: 2026-07-13 | **Last Amended**: 2026-12-13

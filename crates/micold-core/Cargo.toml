@@ -41,7 +41,6 @@ uuid = { workspace = true }
 # Feature 032: count a first-turn label in user-perceived characters (FR-003).
 unicode-segmentation = { workspace = true }
 # Feature 940: Edit, MultiEdit and Write tool inputs as line diffs (research R6).
-similar = { workspace = true }
 # Feature 1271: the digest of a file's change record (`review::marks::ChangeId`, research R1).
 sha1 = { workspace = true }
 # #1948: token hashes for the orchestrator auth store (`orchestrator::auth::TokenHash`).
@@ -188,10 +187,6 @@ path = "tests/terminal_history_store.rs"
 [[test]]
 name = "tests_never_write_the_real_data_directory"
 path = "tests/tests_never_write_the_real_data_directory.rs"
-
-[[test]]
-name = "typeahead_budget"
-path = "tests/typeahead_budget.rs"
 
 [[test]]
 name = "worktree_leftovers"

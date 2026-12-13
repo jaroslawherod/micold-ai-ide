@@ -7,7 +7,6 @@
 pub mod attachment;
 pub mod commands;
 pub mod control;
-pub mod edit_diff;
 pub mod effort;
 mod event;
 mod history;
@@ -20,7 +19,6 @@ pub mod permission;
 pub mod plain;
 mod saved;
 mod saved_queue;
-pub mod selection;
 pub(crate) mod sync;
 pub mod transcript;
 mod turn;
