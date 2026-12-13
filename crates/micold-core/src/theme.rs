@@ -1,7 +1,7 @@
 //! Theme selection: the user's preference, the OS-reported scheme, and the pure resolution
 //! from those two into a concrete [`ColorScheme`].
 //!
-//! No dependency on iced or on the OS-detection crate — the binary maps `dark_light::Mode`
+//! No dependency on a GUI crate or on the OS-detection crate — the binary maps `dark_light::Mode`
 //! into [`SystemScheme`] at the boundary and calls [`resolve`]. All logic here is pure and
 //! unit-tested (Constitution Principle I). See contracts/theme-behavior.md for the truth table.
 

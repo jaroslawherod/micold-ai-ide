@@ -3704,7 +3704,7 @@ export interface StartupRun {
   outcome: StartupRunOutcome;
   /**
    * The end of its output, only for `warned` and `failed`: a script that went well may have
-   * echoed what it read, so none of it is sent (as the desktop showed none).
+   * echoed what it read, so none of it is sent.
    */
   output?: string[];
   /**

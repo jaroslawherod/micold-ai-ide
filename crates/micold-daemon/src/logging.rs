@@ -194,7 +194,7 @@ impl io::Write for RotateHandle {
 /// The variable's **presence** does not answer that, and reading it as though it did is what left
 /// the auto-spawned daemon with no log at all (BUG-015). `JOURNAL_STREAM` is inherited: it survives
 /// every fork/exec down the tree, including into a child whose stderr the parent has redirected
-/// somewhere else entirely — which is exactly the desktop case, where the client is started by the
+/// somewhere else entirely — which is exactly the graphical-session case, where the client is started by the
 /// graphical session and points the daemon's stderr at `/dev/null`. Presence therefore means "some
 /// ancestor's stderr went to the journal", and choosing journald on it means discarding every line.
 ///
@@ -445,7 +445,7 @@ mod tests {
     fn an_inherited_journal_stream_is_not_our_own() {
         use std::os::fd::AsRawFd;
         // A real stream, named the way systemd names one, that simply is not the one we hold. This
-        // is the desktop case in miniature: the variable came down the tree, our fd 2 did not.
+        // is the graphical-session case in miniature: the variable came down the tree, our fd 2 did not.
         let dir = tempfile::tempdir().unwrap();
         let other = dir.path().join("someone-elses-stream");
         std::fs::write(&other, b"").unwrap();

@@ -2,7 +2,7 @@
 //!
 //! Lives in the core so the client and the daemon compile against **one** definition of where the
 //! endpoint is and how the handshake goes — a client and daemon can never disagree about either.
-//! (It is also what lets the headless suite test auto-spawn without pulling in iced.)
+//! (It is also what lets the headless suite test auto-spawn without pulling in a GUI crate.)
 //!
 //! The cold-start path (SC-003) is: try to connect → nothing listening → spawn a detached daemon →
 //! poll the endpoint until it answers → `Hello` → `Welcome`. No install step, no supervisor.
@@ -477,7 +477,7 @@ pub async fn connect_or_spawn_reading(
 }
 
 /// The loop under [`connect_or_spawn`], with what it connects and what it spawns as parameters
-/// (#1726, R6): the desktop app starts the orchestrator through it as it starts the host daemon.
+/// (#1726, R6): a client starts the orchestrator through it as it starts the host daemon.
 /// `connect` answers `None` while nothing accepts on `endpoint`; `spawn` starts one, again after
 /// [`RESPAWN_AFTER`] while nothing accepts (a start that lost the singleton race exits). `what` names
 /// the process in the timeout error.

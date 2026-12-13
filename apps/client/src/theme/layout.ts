@@ -16,7 +16,7 @@ export const insetStart = (value: number): ViewStyle => ({ start: value });
 export const marginInline = (value: number): ViewStyle => ({ marginStart: value, marginEnd: value });
 export const paddingInline = (value: number): ViewStyle => ({ paddingStart: value, paddingEnd: value });
 
-/** The iced Overview's grid (research R13): card min-width, gap, most cards per row. */
+/** The Overview's grid (research R13): card min-width, gap, most cards per row. */
 export const CARD_MIN_WIDTH = 280;
 export const CARD_GAP = 16;
 export const MAX_COLUMNS = 5;

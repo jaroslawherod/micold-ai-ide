@@ -1,5 +1,5 @@
 //! Micold session daemon — the user-space host that owns every PTY/VT session so they outlive the
-//! UI (feature 010). Headless by design: no iced, fully testable without a graphical environment
+//! UI (feature 010). Headless by design: no GUI, fully testable without a graphical environment
 //! (Constitution Principle I, FR-039).
 //!
 //! Phase 2 laid the transport spine — endpoint location, the single-instance startup sequence, and

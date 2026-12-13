@@ -213,8 +213,5 @@ fn a_name_with_no_emphasis_truncates_from_the_end() {
     assert!(spans.is_empty());
 }
 
-// The same rules against the **real** shaper live in
-// `crates/micold-client/tests/typeahead_fit_shaping.rs`, not here: `micold-core` is deliberately
-// iced-free (Principle V's crate split), and the shaper is iced's. `fit_around` takes its
-// measurement as a parameter precisely so the rule can be proved in both places — the arithmetic
-// here, the contact with real glyph widths there.
+// `fit_around` takes its measurement as a parameter, so the rule is proved here with fixed widths,
+// independent of any shaper.

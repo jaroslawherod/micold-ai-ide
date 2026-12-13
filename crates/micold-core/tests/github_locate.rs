@@ -1,4 +1,4 @@
-//! Finding `gh` the way a desktop-launched app must (feature 034, FR-026,
+//! Finding `gh` the way a process launched outside a shell must (feature 034, FR-026,
 //! contracts/github-issue-source.md §1, research R3).
 //!
 //! Every case names its `HostOs` explicitly and probes a fake file set, so the macOS, Linux and
@@ -207,7 +207,7 @@ fn linux_well_known_dirs() {
             exists: &exists,
         }),
         Some(local_gh.clone()),
-        "a `.desktop` launch without ~/.local/bin on PATH still finds gh there"
+        "a launch without ~/.local/bin on PATH still finds gh there"
     );
 }
 

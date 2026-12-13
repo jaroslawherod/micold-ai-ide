@@ -1,7 +1,7 @@
 // The Overview (2174 US1, FR-004): a triage board. Counts per group on top, then the groups in the
 // order needs you, errors, working, idle, each a header and its worktree cards. Headers and cards
 // share one wrapping container, keyed, so a card that changes group moves without remounting and its
-// focused line keeps focus. Card widths follow the iced column rule (FR-012, research R13).
+// focused line keeps focus. Card widths follow the column rule (FR-012, research R13).
 import React, { useState } from "react";
 import { View, type LayoutChangeEvent } from "react-native";
 import { Button, Text, useTheme } from "react-native-paper";

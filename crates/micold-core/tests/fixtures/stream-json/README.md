@@ -1,8 +1,7 @@
 # `claude` stream-json fixtures (feature 938, FR-024)
 
-All but three of these files are **recorded** (943's eleven in their own table below): the stdout of a real `claude` run, byte for byte, then
-scrubbed. Three are **synthetic**, written by hand: `tolerance.jsonl`, `insights-tolerance.jsonl` and
-`markdown-subset.md` (plain markdown, not stream-json; see below).
+All but two of these files are **recorded** (943's eleven in their own table below): the stdout of a real `claude` run, byte for byte, then
+scrubbed. Two are **synthetic**, written by hand: `tolerance.jsonl` and `insights-tolerance.jsonl`.
 
 - CLI: Claude Code `2.1.302`, model `claude-sonnet-5-5`; the four marked (944), the one marked
   (940) and the two marked (941) with `2.1.306` (the (940) one with `--model claude-sonnet-5-5` passed)
@@ -90,9 +89,3 @@ fields of the wrong type; and `result` lines with a `modelUsage` entry holding a
 that is a number, with no `usage` and no `modelUsage`, with `modelUsage` a list, with a negative
 `total_cost_usd`, and with a token count as a string.
 
-`markdown-subset.md` (940, synthetic) is plain markdown for the markdown model's tests
-(`tests/markdown_subset.rs`, `tests/markdown_stream.rs`): what a recording may not hold — raw HTML
-(block and inline), an image, `javascript:`, relative and `file:` links, a reference defined in a
-later block, a CRLF paragraph and list (kept as written by its `-text` line in `.gitattributes`), an
-indented code block, an unclosed fence (last), unmatched `**` and a table without its separator
-row — beside every element of the subset, including a `***bold italic***` run (1259).

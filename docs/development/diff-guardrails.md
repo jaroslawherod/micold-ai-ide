@@ -15,7 +15,7 @@ Both are Linux-only, pull-request-only, and skipped on a documentation-only chan
 language (`**` crosses directories, `*` does not), plus the coverage threshold (80%).
 
 - `[rust]` today: `crates/micold-daemon/src/**` and `crates/micold-core/src/orchestrator/**`.
-- `micold-client` and `micold-material` (the desktop app) are being sunset and are left out.
+- `micold-client` and `micold-material` (the desktop app) were removed in #1959.
 - `[web]` is empty. When the web client exists, list its sources there and point
   `scripts/diff-coverage.py --lang web --lcov <file>` at its lcov file (any tool that writes lcov).
   Nothing else in the scripts changes.

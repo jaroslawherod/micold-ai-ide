@@ -1,7 +1,7 @@
 //! The changed-file tree (feature 1273): laying out a list of paths as folder and file rows, and
 //! the per-view choices that steer it — which folders are collapsed, the filter, the sort.
 //!
-//! Render-free and iced-free (Principle I): the client draws the [`Row`]s this module returns and
+//! Render-free (Principle I): the client draws the [`Row`]s this module returns and
 //! decides nothing about grouping, chaining or order itself. The **Files** browser lays out its
 //! tree here too, without chaining and with folders closed by default (FR-017).
 //!
