@@ -3710,7 +3710,7 @@
         },
         {
           "const": "project_busy",
-          "description": "The daemon answered that another window holds the project.",
+          "description": "The daemon answered that another client holds the project.",
           "type": "string"
         },
         {

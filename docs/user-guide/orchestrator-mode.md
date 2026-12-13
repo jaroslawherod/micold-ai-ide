@@ -15,9 +15,11 @@ Running `micold-daemon` without the argument starts the ordinary daemon, exactly
 
 ## Daemons link to it
 
-A daemon whose `daemon.toml` has `[orchestrator_link] enabled = true` dials the orchestrator and
-links under its `[daemon] id`, such as `build-box-1a2b3c4d`. Host, container and Kubernetes daemons
-link the same way. The web client reaches every linked daemon through the orchestrator (see *Let a
+A daemon links under its `[daemon] id`, such as `build-box-1a2b3c4d` (or `local` when it sets
+none). A daemon on the orchestrator's host links over the local socket when its `daemon.toml` has
+`[orchestrator_link] enabled = true`. A remote or pod daemon links over TLS with `[orchestrator]`
+after `micold-daemon enroll` (see *Enroll daemons with certificates* and *Accept daemon links over
+TLS*). The web client reaches every linked daemon through the orchestrator (see *Let a
 web page use it*).
 
 If the orchestrator stops, your sessions keep running on their daemons. When it is running again

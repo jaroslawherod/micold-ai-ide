@@ -524,7 +524,7 @@ this section is the summary.
   request below.
 - **Reading a session's content (protocol 84).** `ClientMsg::ReadStructuredEvents { project,
   session }` asks for a structured session's history once. It takes no attachment, lock or view,
-  so it works while another window holds the project and never displaces it (`Attach` would be refused
+  so it works while another client holds the project and never displaces it (`Attach` would be refused
   `ProjectBusy`). The daemon answers with the history as `live: false` `StructuredEvents` messages
   (the first carries `omitted`; an empty history is one empty message) and pushes nothing
   afterwards, or with `StructuredEventsRefused { session, reason }`: `NotFound` (no such session in
