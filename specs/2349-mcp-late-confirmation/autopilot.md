@@ -67,6 +67,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | B | 2 | 2501 | c6ef19023f6e1403066845bc17bc184958093afd | 32c2b657ca6f2127bd78405641afdfbd3d7c032e:d78a8f194807f0dc29645ba2c72437839333d09f | CLEAN |
 | A | 2 | 2501 | c8f135b6efbf8d1e93264a34aba1b8a268dcc603 | 69dfc2c54a9753b59fc767ebd053deb4f1bff2ce:c8f135b6efbf8d1e93264a34aba1b8a268dcc603 | CLEAN: fix diff since c6ef19023 (46445a1fb retained expectation; rest is main merges), sonnet re-review |
 | B | 3 | 2501 | c8f135b6efbf8d1e93264a34aba1b8a268dcc603 | 69dfc2c54a9753b59fc767ebd053deb4f1bff2ce:c8f135b6efbf8d1e93264a34aba1b8a268dcc603 | CLEAN: fix diff since c6ef19023, sonnet re-review |
+| A | 3 | 2501 | e9aa330cc5c963db07eb1e2e91a9f783941e3dfe | 3092d01fc39997a1d2435a35fd8d023531ef9d45:e9aa330cc5c963db07eb1e2e91a9f783941e3dfe | CLEAN: fix diff since c8f135b6e (main merge only, PR 2499), sonnet re-review; tsc and 195 jest pass |
+| B | 4 | 2501 | e9aa330cc5c963db07eb1e2e91a9f783941e3dfe | 3092d01fc39997a1d2435a35fd8d023531ef9d45:e9aa330cc5c963db07eb1e2e91a9f783941e3dfe | CLEAN: fix diff since c8f135b6e (main merge only), sonnet re-review |
 
 ## Declined review findings
 
