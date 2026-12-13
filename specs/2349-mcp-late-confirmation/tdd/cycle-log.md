@@ -41,3 +41,15 @@ convention). Each entry is one cycle, recorded from the runs.
   confirming tools' descriptions by `description_of`.
 
 T015 (user guide) is docs only, committed in 88de6fa0a.
+
+## M2 outcomes (T016-T024)
+
+- **Red**: `declined_no_window_and_target_gone_carry_the_contract_messages` and the pairwise-distinct
+  test did not compile (no `OpError::declined`/`no_window`/`target_gone`); the audit tests found no
+  `confirmation=` field before `confirmation_audit`; `Declined`/`TargetGone` carried no id, so
+  `follow_up_after_a_late_decline` and `assert_target_gone` could not name one.
+- **Green**: constructors in `errors.rs`; `ConfirmOutcome::Declined(id)`/`TargetGone(id)`;
+  `confirmation_audit` in `tools.rs`. `--test mcp_cross_session` 41 passed, `--test mcp_audit_log`
+  12 passed, `--test mcp` 295 passed, `micold-core mcp::errors` and `mcp::confirm` green.
+- T021 needed no `state.rs` change: M1's registry already ends retained and allowed requests as
+  `TargetGone` (see drift-M2.md). T023-T024 are docs only.

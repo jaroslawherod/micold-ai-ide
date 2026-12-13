@@ -149,16 +149,16 @@ fn same_loss(asked: &LossSummary, now: &LossSummary) -> bool {
 pub enum ConfirmOutcome {
     /// The user allowed it: perform the operation.
     Allowed,
-    /// The user declined it.
-    Declined,
+    /// The user declined request `id`.
+    Declined(u64),
     /// No answer within this wait; the user can still answer request `id` (FR-001, FR-007).
     Pending(u64),
     /// Request `id` expired unanswered, or its allow was already used (FR-012).
     Expired(u64),
     /// No window was connected to ask.
     NoWindow,
-    /// The target or the calling session went away while the prompt was live.
-    TargetGone,
+    /// The target or the calling session went away while request `id` was live.
+    TargetGone(u64),
     /// The agent's connection closed while the prompt was pending; nothing is performed and no
     /// reply is sent.
     Abandoned,
@@ -171,15 +171,9 @@ impl ConfirmOutcome {
             Self::Allowed => return Ok(()),
             Self::Pending(id) => return Err(OpError::pending(id)),
             Self::Expired(id) => return Err(OpError::expired(id)),
-            Self::Declined => (ErrorCategory::RefusedByPolicy, "declined by the user"),
-            Self::NoWindow => (
-                ErrorCategory::NeedsConfirmation,
-                "no application window is open to confirm it",
-            ),
-            Self::TargetGone => (
-                ErrorCategory::NotFound,
-                "the target or the calling session went away while waiting for confirmation",
-            ),
+            Self::Declined(id) => return Err(OpError::declined(id)),
+            Self::NoWindow => return Err(OpError::no_window()),
+            Self::TargetGone(id) => return Err(OpError::target_gone(id)),
             Self::Abandoned => (
                 ErrorCategory::ServiceError,
                 "the request was abandoned before it was confirmed",
@@ -361,7 +355,7 @@ impl Registry {
             // The waiting call performs the operation: the allow is used.
             self.end_with(id, EndedOutcome::Expired, ConfirmOutcome::Allowed);
         } else {
-            self.end_with(id, EndedOutcome::Declined, ConfirmOutcome::Declined);
+            self.end_with(id, EndedOutcome::Declined, ConfirmOutcome::Declined(id));
         }
         Some(DaemonMsg::ConfirmationWithdrawn { id })
     }
@@ -502,7 +496,7 @@ impl Registry {
             .collect();
         ids.into_iter()
             .filter_map(|(id, shown)| {
-                self.end_with(id, EndedOutcome::TargetGone, ConfirmOutcome::TargetGone);
+                self.end_with(id, EndedOutcome::TargetGone, ConfirmOutcome::TargetGone(id));
                 shown.then_some(DaemonMsg::ConfirmationWithdrawn { id })
             })
             .collect()
@@ -562,8 +556,8 @@ impl Registry {
 fn ended_outcome(id: u64, outcome: EndedOutcome) -> ConfirmOutcome {
     match outcome {
         EndedOutcome::Expired => ConfirmOutcome::Expired(id),
-        EndedOutcome::Declined => ConfirmOutcome::Declined,
-        EndedOutcome::TargetGone => ConfirmOutcome::TargetGone,
+        EndedOutcome::Declined => ConfirmOutcome::Declined(id),
+        EndedOutcome::TargetGone => ConfirmOutcome::TargetGone(id),
     }
 }
 
@@ -723,7 +717,7 @@ mod tests {
         };
         assert_eq!(first.await.unwrap(), ConfirmOutcome::Pending(id));
         registry.answer(id, false);
-        assert_eq!(second.await.unwrap(), ConfirmOutcome::Declined);
+        assert_eq!(second.await.unwrap(), ConfirmOutcome::Declined(id));
     }
 
     #[tokio::test]
