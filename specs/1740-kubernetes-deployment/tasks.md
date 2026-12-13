@@ -104,11 +104,11 @@
 
 **Goal**: an operator can install, back up and upgrade from the docs, and run the compose example.
 
-- [ ] T049 [US6] Test first: `scripts/e2e-compose.sh` runs `docker compose config`, `up`, polls `/readyz` and tears down (US6-2).
-- [ ] T050 [US6] `deploy/examples/compose/compose.yaml` and `.env.example` (orchestrator and Postgres 18, secrets as files in `./secrets`, `/readyz` healthcheck); T049 goes green.
-- [ ] T051 [US6] `.github/workflows/ci.yml`: compose job running `scripts/e2e-compose.sh`.
-- [ ] T052 [P] [US6] Complete `docs/user-guide/kubernetes-install.md`: OAuth app setup and upgrade with the one-replica `Recreate` behaviour, checked against the sections of T055-T058 (FR-013, US6-3).
-- [ ] T053 [P] [US6] Backup section (database and CA key, noting the CA copy on the data volume) in `docs/user-guide/orchestrator-storage.md`; `docs/SUMMARY.md` links both pages.
+- [X] T049 [US6] Test first: `scripts/e2e-compose.sh` runs `docker compose config`, `up`, polls `/readyz` and tears down (US6-2).
+- [X] T050 [US6] `deploy/examples/compose/compose.yaml` and `.env.example` (orchestrator and Postgres 18, secrets as files in `./secrets`, `/readyz` healthcheck); T049 goes green.
+- [X] T051 [US6] `.github/workflows/ci.yml`: compose job running `scripts/e2e-compose.sh`.
+- [X] T052 [P] [US6] Complete `docs/user-guide/kubernetes-install.md`: OAuth app setup and upgrade with the one-replica `Recreate` behaviour, checked against the sections of T055-T058 (FR-013, US6-3).
+- [X] T053 [P] [US6] Backup section (database and CA key, noting the CA copy on the data volume) in `docs/user-guide/orchestrator-storage.md`; `docs/SUMMARY.md` links both pages.
 - [ ] T054 [US6] Run the docs link check and `quickstart.md` section A on a kind cluster, including a restore of the database dump and the CA key from the backup section; fix what fails.
 
 ## Dependencies

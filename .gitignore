@@ -13,6 +13,7 @@
 # swallow any source directory that happened to be named that.
 *.log
 .env*
+!.env.example
 
 # Editor / OS
 .idea/

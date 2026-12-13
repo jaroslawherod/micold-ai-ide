@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1740
 - **Worktree branch**: feat/1740_triage-kubernetes-deployment
 - **Started**: 2026-12-08
-- **Phase**: milestone M5 (implement)
-- **Next step**: wait for CI on the M5 PR, then merge; M6 next
+- **Phase**: milestone M6 (in review)
+- **Next step**: wait for CI on the M6 PR, then merge; then the T042/T048/T054 follow-ups, then close
 
 ## Pull requests
 
@@ -22,7 +22,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2334 | M2 | merged | 96ee8979a78637f479d17ea54448262bfb42fead |
 | #2361 | M3 | merged | 03f61a8ce70bd0a9aa2ac7bfa452adb5c3eafa6c |
 | #2498 | M4 | merged | 3091b0c08295f1313c5ca3c1cfb60bd70550673f |
-| #2504 | M5 | open | |
+| #2504 | M5 | merged | 7badca9b7b293ee8a850dbd3a4eaaa1e7b1da4f5 |
+| #2508 | M6 | open | |
 
 ## Milestones
 
@@ -32,8 +33,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M2 | T009–T020 | full | Link listener, secret files, CA seed, Services, checksum | #2334 | merged |
 | M3 | T021–T029 | full | HTTPRoute, Ingress, TLSRoute, Certificates | #2361 | merged |
 | M4 | T030–T037 | full | NetworkPolicy, ServiceMonitor, CloudNativePG | #2498 | merged |
-| M5 | T038–T048, T058 (T042, T048 deferred, see Follow-ups) | full | kind prod and policy CI jobs, daemon example (needs #1742 at T042/T048) | #2504 | in review |
-| M6 | T049–T054 | full | Compose example and user-guide docs | #… | pending |
+| M5 | T038–T048, T058 (T042, T048 deferred, see Follow-ups) | full | kind prod and policy CI jobs, daemon example (needs #1742 at T042/T048) | #2504 | merged |
+| M6 | T049–T053 (T054 open, see Follow-ups) | full | Compose example and user-guide docs | #2508 | in review |
 
 ## Decisions
 
@@ -130,6 +131,16 @@ quickstart.md Verify lines corrected). Cosign: installer v4.1.4 by commit, `cosi
 | Review A+B M5 fix diff | 3 | M5 | 045113b499d28ab2261c77039bc8344e9714c9dd | e79f8741369b6f806cd65fecaf951446820f69e1:045113b499d28ab2261c77039bc8344e9714c9dd | CLEAN (sonnet, 045113b49: round 2 and 3 findings fixed and confirmed) |
 | Review A+B M5 ci-plan-miss fix | 4 | 2504 | a0655281e4d47ca7f08563661683e7e1048e4c34 | bdb19ecba51a79efe23b36150fcd4fb28cc33b86:a0655281e4d47ca7f08563661683e7e1048e4c34 | CLEAN (sonnet, fresh reviewer, diff 8cc882156..HEAD plus ci-plan-miss mapping and test) |
 | Review A+B M5 ci-plan-miss fix | 4 | M5 | a0655281e4d47ca7f08563661683e7e1048e4c34 | bdb19ecba51a79efe23b36150fcd4fb28cc33b86:a0655281e4d47ca7f08563661683e7e1048e4c34 | CLEAN (sonnet, fresh reviewer, diff 8cc882156..HEAD plus ci-plan-miss mapping and test) |
+| Review A M6 | 1 | M6 | 734406a9b8ce0470b3288df0dd1cedf4e8c4ac8d | 6c0c2aab371c59873748980869dedd079c9c5267:734406a9b8ce0470b3288df0dd1cedf4e8c4ac8d | CHANGES (opus): 1 MAJOR pg_restore --no-owner, 2 MINOR; fixed in 806fe121b393ef49825b0ebab9d672f1a178aa37 |
+| Review B M6 | 1 | M6 | 734406a9b8ce0470b3288df0dd1cedf4e8c4ac8d | 6c0c2aab371c59873748980869dedd079c9c5267:734406a9b8ce0470b3288df0dd1cedf4e8c4ac8d | CLEAN (sonnet; plan drift clean) |
+| Review A+B M6 fix diff | 2 | M6 | 806fe121b393ef49825b0ebab9d672f1a178aa37 | 42e1ed464c4cb6a411f51854ab93a077e17dc52f:806fe121b393ef49825b0ebab9d672f1a178aa37 | CLEAN (sonnet; F1-F3 fixes confirmed) |
+| Review A M6 | 1 | 2508 | 734406a9b8ce0470b3288df0dd1cedf4e8c4ac8d | 6c0c2aab371c59873748980869dedd079c9c5267:734406a9b8ce0470b3288df0dd1cedf4e8c4ac8d | CHANGES (opus): 1 MAJOR pg_restore --no-owner, 2 MINOR; fixed in 806fe121b393ef49825b0ebab9d672f1a178aa37 |
+| Review B M6 | 1 | 2508 | 734406a9b8ce0470b3288df0dd1cedf4e8c4ac8d | 6c0c2aab371c59873748980869dedd079c9c5267:734406a9b8ce0470b3288df0dd1cedf4e8c4ac8d | CLEAN (sonnet; plan drift clean) |
+| Review A+B M6 fix diff | 2 | 2508 | 806fe121b393ef49825b0ebab9d672f1a178aa37 | 42e1ed464c4cb6a411f51854ab93a077e17dc52f:806fe121b393ef49825b0ebab9d672f1a178aa37 | CLEAN (sonnet; F1-F3 fixes confirmed) |
+| Review A M6 | 2 | 2508 | 178a926979088ec90b6f5a4f97f6310d5e8683dd | 7a8cfcb181c1e4ad29f3a361fce366baf37d423e:178a926979088ec90b6f5a4f97f6310d5e8683dd | CLEAN (sonnet; fix diff F1-F3 confirmed; 1 MINOR: double blank line in e2e-compose.sh, not fixed) |
+| Review A M6 | 2 | M6 | 178a926979088ec90b6f5a4f97f6310d5e8683dd | 7a8cfcb181c1e4ad29f3a361fce366baf37d423e:178a926979088ec90b6f5a4f97f6310d5e8683dd | CLEAN (sonnet; fix diff F1-F3 confirmed; 1 MINOR: double blank line in e2e-compose.sh, not fixed) |
+| Review B M6 | 2 | 2508 | b7e32fe54801b97ba2ce4f1447de67f22b868090 | 7a8cfcb181c1e4ad29f3a361fce366baf37d423e:b7e32fe54801b97ba2ce4f1447de67f22b868090 | CLEAN (sonnet; fix diff conforms, bash -n ok; 1 MINOR: compose() defined after trap, not fixed) |
+| Review B M6 | 2 | M6 | b7e32fe54801b97ba2ce4f1447de67f22b868090 | 7a8cfcb181c1e4ad29f3a361fce366baf37d423e:b7e32fe54801b97ba2ce4f1447de67f22b868090 | CLEAN (sonnet; fix diff conforms, bash -n ok; 1 MINOR: compose() defined after trap, not fixed) |
 
 ## Declined review findings
 
@@ -150,6 +161,9 @@ None.
 None.
 
 ## Follow-ups not done
+
+- **T054 left open (M6)**: its kind-cluster rehearsal (quickstart section A on kind, a restore of the database dump and the CA key from the backup section of orchestrator-storage.md) needs a container runtime; this host has none and no CI job rehearses the backup section. Done here: the docs link check (`scripts/tests/links.test.sh` skips without lychee; page-checks and documentation-set pass). Run it with T042/T048 on a host with kind, and fix what fails. The commands in the backup section were checked by reading against the chart templates and orchestrator-ca.md only.
+- The compose example is render-checked (`scripts/tests/compose-example.test.sh`) but its `docker compose up` run is CI's `compose-example` job, on demand (run-e2e label); first real run is on the M6 PR if labelled.
 
 <Defects found outside this flow's work, scope deliberately cut, etc. Copied into the handoff.>
 
