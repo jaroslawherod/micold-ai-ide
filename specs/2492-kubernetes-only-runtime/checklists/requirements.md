@@ -7,5 +7,5 @@
 - [x] CI savings are listed per job, with how they are measured.
 - [x] Edge cases cover empty input, failure, concurrency and browsers.
 - [x] Out-of-scope items are listed.
-- [x] Three open questions, each marked `[NEEDS CLARIFICATION]`, each with a recommendation.
-- [ ] Open questions Q1 to Q3 answered (clarify unit).
+- [x] Four open questions, each marked `[NEEDS CLARIFICATION]`, each with a recommendation.
+- [x] Open questions Q1 to Q4 answered (clarify unit).

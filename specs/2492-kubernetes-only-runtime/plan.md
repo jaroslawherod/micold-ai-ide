@@ -51,7 +51,7 @@ Test layer: CU core unit (`cargo test -p micold-core`), DT daemon test, SH `scri
 | FR-002 K2 moves (CU, moved tests) | M1, [data-model.md](data-model.md) table "K2 destinations" |
 | FR-003 start only `kubernetes` (DT) | M6, [contracts/daemon-startup.md](contracts/daemon-startup.md) |
 | FR-004 SSH subcommands refused (DT) | M9, contracts/daemon-startup.md |
-| FR-005 one runtime variant (CU) | test written in M2 (ignored until M10), contracts/daemon-startup.md |
+| FR-005 one runtime variant (CU) | test written in M2 (ignored until M6), contracts/daemon-startup.md |
 | FR-006 chart without sidecar (#2459) (SH chart tests, E2E `kube-chart`) | M5, [contracts/chart-values.md](contracts/chart-values.md) |
 | FR-019 no shared-pod assumption (#2457) (SH render assertion, E2E pod-mode) | M3 (additive), M5 (removal), contracts/chart-values.md |
 | FR-007 client and generated types (CL, CU `client_api_schema`/`client_api_vectors`) | M7, [contracts/client-api-removals.md](contracts/client-api-removals.md) |
@@ -78,20 +78,22 @@ Order is forced by three rules recorded here and copied to `tasks.md`:
 |---|---|---|---|
 | M0 | CI baseline: `ci-baseline.md` with three `main` runs (job minutes, runner minutes, shard count). Docs only. | none | no |
 | M1 | K2 moves, with tests, old paths re-export. Resolves the `MountSet`/`pathmap::reverse`/`STATE_CONTAINER_DIR` decision (R4). | none | no |
-| M2 | Pure additions: explicit `micold-daemon config --migrate` settings-key migration (never automatic before M6), FR-014 pod-unreachable proof test, runtime-variant test (`#[ignore]` with reason until M10), local-path-with-colon test (FR-017), keep-list check script (R1). | none | no |
+| M2 | Pure additions: explicit `micold-daemon config --migrate` settings-key migration (never automatic before M6), FR-014 pod-unreachable proof test, runtime-variant test (`#[ignore]` with reason until M6), local-path-with-colon test (FR-017), keep-list check script (R1). | none | no |
 | M3 | #2457, additive half: pod-mode kind e2e as a second matrix entry beside the shared-pod one; render assertion that no volume is in both pod specs. | none | no |
 | **G1** | **#2502 merged.** | | |
 | M4 | Rewrite K1 tests that run through a removed runtime so they no longer need it (FR-009), still green on the old runtime. Pure test change. | G1 | tests only |
-| M5 | (after M4) #2459 and #2457, removal half: delete chart sidecar mode (`daemons.mode`, `daemon-<i>` dirs, shared `run` emptyDir, socket-only seed path in `files/seed-catalog.sh`, `e2e_link.rs` shared socket, `test-daemon`), flip the e2e to pod-only. Closes #2459 and #2457 on merge. | G1 | chart, e2e |
+| M5a/M5b | (after M4; M5a flips chart default to `pod`, then a release (G3, default), then M5b) #2459 and #2457, removal half: delete chart sidecar mode (`daemons.mode`, `daemon-<i>` dirs, shared `run` emptyDir, socket-only seed path in `files/seed-catalog.sh`, `e2e_link.rs` shared socket, `test-daemon`), flip the e2e to pod-only. Closes #2459 and #2457 on merge. | G1 | chart, e2e |
 | **G2** | **M2's migration is released** (or waived by the owner in the ledger). | | |
-| M6 | Daemon starts only with `kind = kubernetes` (FR-003); retired settings keys fail start-up (FR-018); `Unsupported` registry entries round-trip (FR-008). | G1, G2, M4 | start-up paths |
+| M6 | Daemon starts only with `kind = kubernetes` (FR-003); retired settings keys fail start-up (FR-018); `Unsupported` registry entries round-trip (FR-008); FR-005 test un-ignored. | G1, G2, M4 | start-up paths |
 | M7 | Client API and web client surfaces (FR-007), generated types and schema. | G1 | client |
-| M8 | `sandbox/` (container) and daemon container branches, `sandbox_*` tests, feature `sandbox-real-runtime`, job `sandbox-runtime`. | G1, M1, M4 | ~15k lines |
-| M9 | `ssh/`, `remote.rs`, `remote_*` tests, subcommands (FR-004), `RemoteLocation` (FR-017), feature `ssh-real-runtime`, job `ssh-remote`. | G1, M1, M4 | ~8k lines |
-| M10 | `provision/` and `kube/` (K3), `kube-fake`, FR-005 test un-ignored. Re-runs the Q1 grep first. | G1, M1, M8, M9 | ~12k lines |
+| M8 | `sandbox/` (container) and daemon container branches, `sandbox_*` tests, feature `sandbox-real-runtime`, job `sandbox-runtime`, guide page `sandboxed-daemon.md`. | G1, M1, M4, M6, M7 | ~15k lines |
+| M9 | `ssh/`, `remote.rs`, `remote_*` tests, subcommands (FR-004), `RemoteLocation` (FR-017), feature `ssh-real-runtime`, job `ssh-remote`, guide pages `remote-daemons.md`, `remote-daemon-tailscale.md`. | G1, M1, M4, M6, M7 | ~8k lines |
+| M10 | `provision/` and `kube/` (K3), `kube-fake`. Re-runs the Q1 grep first. | G1, M1, M8, M9 | ~12k lines |
 | M11 | `packaging/`, `basic-image.yml`, scripts, mise tasks, jobs `linux-daemons`, release `image`, `image-manifest`, `daemon_runtime` classifier; `mise.sha256` pin moves. | G1, M8 to M10 | CI, scripts |
-| M12 | Docs, README, site, `docs/SUMMARY.md`, upgrade note and changelog (FR-013, FR-015). | G1 | docs |
+| M12 | README, site, `docs/SUMMARY.md`, upgrade note and changelog (FR-013, FR-015); each of M5-M9 carries the docs of what it removes (documentation gate). | G1, M5-M7, M11 | docs |
 | M13 | Close-out: three `main` runs after, SC-001 to SC-007 verified, ledger and issues. | all | no |
+
+Milestone e2e (Principle I): for M5 to M12 the kind e2e shards are the e2e test; M7 adds a client e2e check. **Open owner decisions** (conservative default holds until answered): G2 needs a real release tag containing M2 (alternative: owner waiver); R8 requires a release between the pod default flip and deleting sidecar mode (alternative: none, as written in research R8).
 
 A CI job is removed in the same PR as its test targets (M8 `sandbox-runtime`, M9 `ssh-remote`, M11 `linux-daemons` and release jobs) so `ci-complete` and `ci_gate_covers_every_job` never name a missing job.
 
