@@ -9,7 +9,7 @@
 //!
 //! The same reason the type scale and the palette do (feature 018's Phase 0): a number that only
 //! exists inside a widget is a number no test can see without a renderer. Held here, the whole
-//! anatomy is checkable in a crate that has never heard of iced, and a component that disagrees
+//! anatomy is checkable in a crate that has never heard of a renderer, and a component that disagrees
 //! with the contract fails the build in milliseconds rather than by eye.
 //!
 //! # Heights are derived, not restated

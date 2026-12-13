@@ -1390,7 +1390,7 @@ where
                 activation,
             } => state.reveal_session(id, project, session, activation),
             // #1732 R9: a one-shot read of a structured session's history. It needs no
-            // attachment and takes none, so a desktop holding the project is never displaced; the
+            // attachment and takes none, so a window holding the project is never displaced; the
             // saved history is read off the connection loop.
             ClientMsg::ReadStructuredEvents {
                 project,
@@ -1527,7 +1527,7 @@ where
             // same reason.
             //
             // *Which* environment: the one a session in `cwd` would be spawned with (FR-003b), not
-            // this process's own. A service started from the desktop has the login `PATH`, which
+            // this process's own. A service started from a graphical login has the login `PATH`, which
             // lacks a version manager's directories; its sessions get them from the
             // environment-include script. `None` (Settings) is answered for the home directory.
             //

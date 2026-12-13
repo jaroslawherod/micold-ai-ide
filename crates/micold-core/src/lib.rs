@@ -4,11 +4,11 @@
 //! daemon: application/session/worktree state, local-first persistence, project discovery,
 //! the AI-CLI provider abstraction, and (feature 010) the client<->daemon wire protocol.
 //!
-//! It has **no dependency on iced or on any PTY/VT crate** — that boundary is enforced by
+//! It has **no dependency on a GUI crate or on any PTY/VT crate** — that boundary is enforced by
 //! this crate's `Cargo.toml` (FR-040), so the entire core is unit-testable with
 //! `cargo test -p micold-core` without building the GUI stack (Constitution Principle I).
 //!
-//! The iced rendering layer lives in `micold-client`; the PTY/VT session host lives in
+//! The web client (`apps/client`) renders; the PTY/VT session host lives in
 //! `micold-daemon`.
 
 pub mod agent_run;

@@ -2,7 +2,7 @@
 //! list holds and in what order, which of them are available and chosen, where the keyboard stops,
 //! and what the closed control reads.
 //!
-//! Pure: no I/O, no clock (the stale flag arrives in [`PrRows::List`]), no iced. Every function is
+//! Pure: no I/O, no clock (the stale flag arrives in [`PrRows::List`]), no rendering. Every function is
 //! total: any [`MenuInput`] yields rows, stops and a label, and none panics or reports an error
 //! (FR-005, FR-010).
 

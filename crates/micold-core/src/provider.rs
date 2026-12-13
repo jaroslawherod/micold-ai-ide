@@ -548,8 +548,8 @@ pub fn available_here() -> Vec<AiCli> {
 /// Which AI CLIs resolve on `path`, a `PATH` value the caller supplies (feature 029, BUG-001,
 /// FR-003b).
 ///
-/// [`available_here`] asks about this process's own `PATH`. A session service started from the
-/// desktop inherits the login session's, which lacks the directories a version manager adds, while
+/// [`available_here`] asks about this process's own `PATH`. A session service started from a
+/// graphical login inherits the login session's, which lacks the directories a version manager adds, while
 /// the sessions it spawns get those directories from the environment-include script. So the
 /// service resolves the `PATH` a session *would be spawned with* and asks about that: a CLI is
 /// offered exactly when a session started on it would find it.

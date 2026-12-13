@@ -7,7 +7,7 @@
 //! again ([`Freshness`]), which session a location shows ([`ReviewTabs::session_for`]), and what
 //! the tab and the Changes button say ([`ReviewTabFace`], [`ChangesButton`]).
 //!
-//! Render-free and iced-free (FR-016), generic over the kept view `V`: the client keeps its
+//! Render-free (FR-016), generic over the kept view `V`: the client keeps its
 //! `features::changes::OpenView` here, the tests a plain number. Rules:
 //! `specs/1269-review-tab/contracts/review-tabs.md` T1–T8.
 

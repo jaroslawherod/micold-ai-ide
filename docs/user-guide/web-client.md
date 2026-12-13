@@ -417,7 +417,7 @@ report their own session.
   the one the header's name and actions belong to); click into the other pane, or its **Switch
   to** button, to make it the active one. **One pane** goes back to one terminal. Opening any other
   session shows it alone; coming back to one of the two shows both again.
-- **Dropping files**: unlike the desktop app, dropping a file onto a terminal does not paste its
+- **Dropping files**: dropping a file onto a terminal does not paste its
   path, because a browser does not tell the page where a dropped file lives. Paste a path as text
   instead.
 - **Switching sessions**: choosing another session in the list shows it at once; a terminal you
@@ -432,7 +432,7 @@ report their own session.
   text drawn over it.
 - **Rename worktree**: choose **Rename worktree** in the session header's ⋮ menu on a session to give it a name; clear the name to go back to its
   label, or **Untitled session**. The name belongs to the session's location (its worktree), so
-  sessions in the same worktree share it, as on the desktop. A session at the project root cannot
+  sessions in the same worktree share it. A session at the project root cannot
   be renamed.
 - **Lost connection**: the terminal says it is reconnecting, and typing while the connection is
   down is not sent: the client says so instead. Once it is back, the terminal resumes where it left
@@ -484,18 +484,18 @@ project added by path keeps its files. A private repository needs the daemon's o
   gets a local branch that tracks it.
 - **From a GitHub issue**: pick one of the project's open issues; type to narrow them by title or
   number (when the project has more open issues than the daemon holds, the search asks GitHub). The
-  branch is named from the issue as the desktop app named it, `<type>/<number>_<title>` (for example
+  branch is named from the issue, `<type>/<number>_<title>` (for example
   `fix/42_login-crashes-on-an-empty-password`; the type comes from the label: `bug` → `fix`,
   `documentation` → `docs`, otherwise `feat`), and you can change it before you create it.
 - **From a Jira ticket**: pick one of the open tickets of the project's Jira connection; type to
   narrow them by summary or key (when the daemon could not hold them all, the search asks Jira). The
-  branch is named as the desktop app named it, `<type>/<key>_<summary>` (for example
+  branch is named `<type>/<key>_<summary>` (for example
   `fix/abc-7_login-fails`; the type comes from the ticket's issue type or labels as for an issue), and
   you can change it.
 
   Jira is read by the daemon that owns the project, with the project's Jira connection from that
   daemon's settings and the API token in a file on the daemon's machine
-  (`<data dir>/jira/<project id>.token`, saved there by the desktop app); the web client never sees the
+  (`<data dir>/jira/<project id>.token`); the web client never sees the
   token. When Jira cannot be read the picker says why: Jira turned off on the daemon, no Jira
   connection for the project, no token file, the token refused, no access, offline, rate-limited, no
   answer in time, or an address that is not Jira Cloud.
@@ -521,8 +521,8 @@ the branch keeps the name made from the issue. A **Structured transcript** sessi
 first message at once, and it shows once at the top of the transcript. In a terminal the prompt is typed once the agent is ready for input; it is
 not typed when the agent would first ask whether to trust the folder, or when it is not ready within
 the daemon's first-prompt wait. No prompt is sent when the session fails to start. The daemon's log
-says why (as for the
-desktop's first prompt: [agent tools](agent-tools.md), *The first prompt*).
+says why (see
+[agent tools](agent-tools.md), *The first prompt*).
 
 A worktree that is not in a normal state shows it beside its name: **folder missing** (its
 directory is gone), **locked**, or **can be pruned**.
@@ -974,7 +974,7 @@ The orchestrator's own named GitHub tokens, then each online daemon's GitHub tok
   that repository.
 
 The GitHub API address, the container name and the GitHub tokens option of a Kubernetes deployment
-(which delivers the desktop's stored tokens into the pod) are daemon configuration and are not
+(which delivers stored GitHub tokens into the pod) are daemon configuration and are not
 changed from the web client.
 
 ### Users

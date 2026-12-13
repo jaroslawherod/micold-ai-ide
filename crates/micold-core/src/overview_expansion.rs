@@ -1368,7 +1368,7 @@ mod tests {
     }
 
     /// The two reports of a keyboard move on card `name` from `from` to `to`, in either order
-    /// (feature 1123, research R6): iced reports a move as one loss and one gain.
+    /// (feature 1123, research R6): a move is reported as one loss and one gain.
     fn moved(name: &str, from: Part, to: Part, gain_first: bool) -> Vec<Event> {
         if gain_first {
             vec![gain(name, to), loss(name, from)]

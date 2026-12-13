@@ -64,7 +64,6 @@ mod github_issue_lines;
 mod github_issue_lookup;
 mod github_load;
 mod github_locate;
-mod github_locate_desktop_launch;
 mod github_parse;
 mod github_privacy;
 mod github_remote;

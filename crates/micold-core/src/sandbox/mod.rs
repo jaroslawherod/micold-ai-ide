@@ -107,7 +107,7 @@ pub const MIN_PIDS: u32 = 64;
 pub const MIN_STORAGE: Bytes = Bytes::from_mib(1024);
 
 /// The default budget: generous enough that a user who never opens the section is not surprised by
-/// a limit, bounded enough that a runaway session cannot take the desktop down (FR-013).
+/// a limit, bounded enough that a runaway session cannot take the host down (FR-013).
 pub const DEFAULT_MILLI_CPUS: MilliCpus = MilliCpus(2000);
 /// See [`DEFAULT_MILLI_CPUS`].
 pub const DEFAULT_MEMORY: Bytes = Bytes::from_mib(4096);

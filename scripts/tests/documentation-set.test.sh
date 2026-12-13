@@ -90,7 +90,6 @@ expect rust-toolchain.toml                        unspecified
 expect scripts/build-lock.sh                      unspecified
 expect scripts/classify-change.sh                 unspecified
 expect assets/fonts/Roboto-Regular.ttf            unspecified
-expect packaging/micold-ai-ide.desktop            unspecified
 expect .gitattributes                             unspecified
 # Markdown is documentation only at the repository root; a .md that is part of a crate is not.
 expect crates/micold-core/README.md               unspecified
