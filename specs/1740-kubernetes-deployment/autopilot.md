@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1740
 - **Worktree branch**: feat/1740_triage-kubernetes-deployment
 - **Started**: 2026-12-08
-- **Phase**: milestone M6 (in review)
-- **Next step**: wait for CI on the M6 PR, then merge; then the T042/T048/T054 follow-ups, then close
+- **Phase**: close (T042, T048, T054 open per D11; #1740 stays open)
+- **Next step**: merge the close PR; then a later small unit finishes T042/T048/T054 after #1742 merges (owner, D11); #1740 stays open
 
 ## Pull requests
 
@@ -23,7 +23,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2361 | M3 | merged | 03f61a8ce70bd0a9aa2ac7bfa452adb5c3eafa6c |
 | #2498 | M4 | merged | 3091b0c08295f1313c5ca3c1cfb60bd70550673f |
 | #2504 | M5 | merged | 7badca9b7b293ee8a850dbd3a4eaaa1e7b1da4f5 |
-| #2508 | M6 | open | |
+| #2508 | M6 | merged | 256cb6173fda929a4cd3700572ea08a464fe156f |
+| #2510 | Close | open | |
 
 ## Milestones
 
@@ -34,7 +35,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M3 | T021–T029 | full | HTTPRoute, Ingress, TLSRoute, Certificates | #2361 | merged |
 | M4 | T030–T037 | full | NetworkPolicy, ServiceMonitor, CloudNativePG | #2498 | merged |
 | M5 | T038–T048, T058 (T042, T048 deferred, see Follow-ups) | full | kind prod and policy CI jobs, daemon example (needs #1742 at T042/T048) | #2504 | merged |
-| M6 | T049–T053 (T054 open, see Follow-ups) | full | Compose example and user-guide docs | #2508 | in review |
+| M6 | T049–T053 (T054 open, see Follow-ups) | full | Compose example and user-guide docs | #2508 | merged |
 
 ## Decisions
 
@@ -141,6 +142,10 @@ quickstart.md Verify lines corrected). Cosign: installer v4.1.4 by commit, `cosi
 | Review A M6 | 2 | M6 | 178a926979088ec90b6f5a4f97f6310d5e8683dd | 7a8cfcb181c1e4ad29f3a361fce366baf37d423e:178a926979088ec90b6f5a4f97f6310d5e8683dd | CLEAN (sonnet; fix diff F1-F3 confirmed; 1 MINOR: double blank line in e2e-compose.sh, not fixed) |
 | Review B M6 | 2 | 2508 | b7e32fe54801b97ba2ce4f1447de67f22b868090 | 7a8cfcb181c1e4ad29f3a361fce366baf37d423e:b7e32fe54801b97ba2ce4f1447de67f22b868090 | CLEAN (sonnet; fix diff conforms, bash -n ok; 1 MINOR: compose() defined after trap, not fixed) |
 | Review B M6 | 2 | M6 | b7e32fe54801b97ba2ce4f1447de67f22b868090 | 7a8cfcb181c1e4ad29f3a361fce366baf37d423e:b7e32fe54801b97ba2ce4f1447de67f22b868090 | CLEAN (sonnet; fix diff conforms, bash -n ok; 1 MINOR: compose() defined after trap, not fixed) |
+| Review A close | 1 | close | 37eb52b453401fe72f50a53c6abbfddee33f3ac0 | 8a7e298fe2a0b9641dbe689935df06325ff47375:37eb52b453401fe72f50a53c6abbfddee33f3ac0 | CLEAN (sonnet; MINORs fixed, prose only) |
+| Review B close | 1 | close | 37eb52b453401fe72f50a53c6abbfddee33f3ac0 | 8a7e298fe2a0b9641dbe689935df06325ff47375:37eb52b453401fe72f50a53c6abbfddee33f3ac0 | CLEAN (sonnet; MINORs fixed, prose only) |
+| Review A close | 1 | 2510 | 37eb52b453401fe72f50a53c6abbfddee33f3ac0 | 8a7e298fe2a0b9641dbe689935df06325ff47375:37eb52b453401fe72f50a53c6abbfddee33f3ac0 | CLEAN (sonnet; MINORs fixed, prose only) |
+| Review B close | 1 | 2510 | 37eb52b453401fe72f50a53c6abbfddee33f3ac0 | 8a7e298fe2a0b9641dbe689935df06325ff47375:37eb52b453401fe72f50a53c6abbfddee33f3ac0 | CLEAN (sonnet; MINORs fixed, prose only) |
 
 ## Declined review findings
 
