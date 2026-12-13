@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2317
 - **Worktree branch**: feat/2317_local-kind-stack-m3-m4-and-daemon-memory-limit
 - **Started**: 2026-12-09
-- **Phase**: close
-- **Next step**: close unit: tdd-verify, review, close PR
+- **Phase**: done
+- **Next step**: handoff
 
 ## Pull requests
 
@@ -22,6 +22,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2362 | M2 daemons.resources | merged | 7ffd90f64865fdf3879b735b786ad8a96f02f7d6 |
 | #2489 | M3 MICOLD_LOCAL_DAEMONS | merged | 4e4b2f2b9618892e48ec4e2f193bd092b83e608d |
 | #2495 | M4 sign-in hints and doctor | merged | 39f71e1c0806df26811277f48910bf1b2a230d1b |
+| #2496 | close (T034, TDD evidence, spec Closed) | open | |
 
 ## Milestones
 
@@ -68,6 +69,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M2 review B (conformance, sonnet) | 1 | M2 | 3f5f80e0c7b484ebe65f33b5b8d71c1517411d8b | 1f175d5db6c42c3cfef176cdd4775417c12ff16b:3f5f80e0c7b484ebe65f33b5b8d71c1517411d8b | CLEAN: no plan drift; chart-check ok; render checked; Python checks and live job left to CI |
 | Review B | 1 | 2489 | 1bd0df7c62ca993829c99b138a24f4b9821d10ad | 242ab22200593a4213f5d77b9273713c2047f8bc:50d89ca1b906963e463d4d08843ca641d342e019 | CLEAN |
 | Review B | 1 | 2495 | 54cc07c94203042e044cb2f2abc02d47bb296f8b | 00c667871dcc276de7ecf86c18b9d06f64b1b710:b52f03a2e276232f726067baf7f309af5e6466fe | CLEAN |
+| Close review | 1 | 2496 | 47d1a556e7adff47b553f93d64230332724b45b4 | 5f1f3ce6b981fd2d8f2a3337ae1245463c84d53b:1d47d8af72d4a96e0475fdc180b98b193414c73a | CHANGES: 1 MAJOR, 1 MINOR fixed; 1 MINOR declined |
+| Close review | 2 | 2496 | 47d1a556e7adff47b553f93d64230332724b45b4 | 995a18344c06c14c9df6f645948cd6ca6d1cfdfa:1d47d8af72d4a96e0475fdc180b98b193414c73a | CLEAN |
 
 ## Declined review findings
 
