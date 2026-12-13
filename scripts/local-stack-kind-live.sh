@@ -203,8 +203,13 @@ say "reset removed the data directory without sudo"
 "$ROOT/scripts/local-stack.sh" reset || { say "reset with nothing there failed"; exit 1; }
 say "reset with nothing there exits 0"
 
-up MICOLD_LOCAL_EPHEMERAL=1
+up MICOLD_LOCAL_EPHEMERAL=1 MICOLD_LOCAL_DAEMONS=3
 probe last
+# #2317 US2-1, SC-002: MICOLD_LOCAL_DAEMONS=3 runs three daemon containers, each with its own directory.
+names="$(kubectl --context "$CTX" -n micold get deployment micold-orchestrator -o jsonpath='{.spec.template.spec.containers[*].name}')"
+[ "$names" = "orchestrator daemon-0 daemon-1 daemon-2" ] || { say "MICOLD_LOCAL_DAEMONS=3: containers are '$names', not 'orchestrator daemon-0 daemon-1 daemon-2'"; exit 1; }
+[ -d "$MICOLD_LOCAL_DATA_DIR/daemon-2" ] || { say "MICOLD_LOCAL_DAEMONS=3 left no $MICOLD_LOCAL_DATA_DIR/daemon-2"; exit 1; }
+say "MICOLD_LOCAL_DAEMONS=3 runs orchestrator daemon-0 daemon-1 daemon-2"
 down
 if kind get clusters | grep -qx micold-local; then say "TERM with MICOLD_LOCAL_EPHEMERAL=1 left the cluster"; exit 1; fi
 say "ok in $((SECONDS - started)) s"

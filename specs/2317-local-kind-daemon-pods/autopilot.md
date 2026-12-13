@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/2317_local-kind-stack-m3-m4-and-daemon-memory-limit
 - **Started**: 2026-12-09
 - **Phase**: implement
-- **Next step**: issue reopened 2026-12-13; milestone M3 (T024–T029), then M4; memory limit stays 8Gi (#2420 reason: OOM kills, #2383), say so in the PR
+- **Next step**: M3 PR open; then M4 (T030–T033); memory limit stays 8Gi (#2420)
 
 ## Pull requests
 
@@ -27,7 +27,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|---|---|
 | M1 | T001–T012 | full | `mise run local-stack` runs daemon-0 and daemon-1, both registered as local-0/local-1 | #2356 | merged |
 | M2 | T013–T023 | full | every daemon container bounded by daemons.resources (local, tokens), overridable | #2362 | merged |
-| M3 | T024–T029 | light | MICOLD_LOCAL_DAEMONS 1..8 (default 2), bad value refused before any change | | pending |
+| M3 | T024–T029 | light | MICOLD_LOCAL_DAEMONS 1..8 (default 2), bad value refused before any change | | open |
 | M4 | T030–T033 | light | one sign-in line per daemon; doctor names each unsigned daemon | | pending |
 
 ## Decisions
@@ -35,7 +35,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | # | Phase | Question | Answer | By | Evidence |
 |---|---|---|---|---|---|
 | D1 | spec | Separate daemon pods or sidecars? | Sidecars of the orchestrator pod (interim); pod split is follow-up, out of scope | user (via orchestrator) | issue #2317 latest comment |
-| D2 | spec | Daemon resource limits | limits.cpu "4", limits.memory 6Gi in daemons.resources; requests 500m / 512Mi | user (via orchestrator); requests agent-resolved | issue #2317 comment |
+| D2 | spec | Daemon resource limits | limits.cpu "4", limits.memory 6Gi (later 8Gi per #2420, kept 2026-12-13) in daemons.resources; requests 500m / 512Mi | user (via orchestrator); requests agent-resolved | issue #2317 comment |
 | D3 | spec | Who creates separate daemon pods later? | The orchestrator as operator (#1957 Provisioner, #2142 resources, #1740), never the chart: no StatefulSets, enroll Service or tokens in the chart | user (via orchestrator) | issue #2317 latest comment |
 | D4 | plan | Upper bound of MICOLD_LOCAL_DAEMONS? | 1..8, the chart schema's existing daemons.count maximum; refused up front (FR-002 amended) | agent | values.schema.json daemons.count maximum 8 |
 | D5 | plan | Demo seed with 2+ daemons? | SEED_DEMO on seed-0 only (FR-006 amended) | agent | fixed demo session ids; sessions PK (tenant_id, id) in migrations/postgres/0001 |
@@ -91,3 +91,8 @@ None.
 
 - Separate daemon pods with enrollment (`--enroll-listen`, Service, per-daemon tokens): out of scope by the scope change; the orchestrator tracks the follow-up issue.
 - Orchestrator container CPU/memory requests, so it keeps CPU weight next to the bounded daemons (M2 review A F1); not in this spec.
+
+## M3 notes (2026-12-13)
+
+- Review B (sonnet) on snapshot 242ab222:50d89ca1b: CLEAN; one MINOR (no test that `down`/`reset` ignore a bad value) not done. Review A not run (light tier).
+- Spec/contract/plan text for 2317 changed 6Gi to 8Gi to match values.yaml; cycle-log left as historical evidence.

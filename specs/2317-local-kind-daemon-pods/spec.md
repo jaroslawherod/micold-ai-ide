@@ -87,7 +87,7 @@ limits.
 **Acceptance Scenarios**:
 
 1. **Given** the chart's default values and any daemon count, **When** the chart is rendered,
-   **Then** every daemon container has a CPU limit of `4` and a memory limit of `6Gi`, and a CPU and
+   **Then** every daemon container has a CPU limit of `4` and a memory limit of `8Gi`, and a CPU and
    a memory request no larger than those limits.
 2. **Given** an operator sets other values in `daemons.resources`, **When** the chart is rendered,
    **Then** every daemon container carries exactly those values.
@@ -186,11 +186,11 @@ and the `e2e-kind` suites; all pass.
   its values, `daemons.resources`, and MUST render them into every daemon container and no other
   container.
 - **FR-008**: The default `daemons.resources` MUST set a CPU limit of `"4"` and a memory limit of
-  `6Gi`, a CPU request of `500m` and a memory request of `512Mi`.
+  `8Gi`, a CPU request of `500m` and a memory request of `512Mi`.
 - **FR-009**: The chart's values schema MUST accept `daemons.resources` in the shape the cluster
   accepts for container resources.
 - **FR-010**: The chart tests MUST assert that every rendered daemon container has a CPU limit of `4`
-  and a memory limit of `6Gi` (and the default requests of FR-008) by default, for the local stack's values and for `ci/tokens.yaml`'s
+  and a memory limit of `8Gi` (and the default requests of FR-008) by default, for the local stack's values and for `ci/tokens.yaml`'s
   three daemons, and that values given for `daemons.resources` replace the defaults.
 - **FR-011**: The stack's start-up summary MUST print, for each daemon, the command that signs in to
   Claude in that daemon's container.
