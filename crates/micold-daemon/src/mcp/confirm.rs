@@ -297,7 +297,7 @@ impl Registry {
         let id = self.next_id;
         let deadline = now + CONFIRM_TIMEOUT;
         let (tx, rx) = oneshot::channel();
-        let prompt = prompt(id, &request, deadline, now);
+        let prompt = prompt(id, &request, deadline, false, now);
         self.live.insert(
             id,
             Live {
@@ -331,7 +331,7 @@ impl Registry {
             until,
             waiter: None,
         };
-        Some((prompt(id, &live.request, until, now), until))
+        Some((prompt(id, &live.request, until, true, now), until))
     }
 
     /// A window's answer to prompt `id`. Returns the withdrawal to broadcast; `None` when the
@@ -508,8 +508,12 @@ impl Registry {
         self.live
             .iter()
             .filter_map(|(id, live)| match &live.phase {
-                Phase::Waiting { deadline, .. } => Some(prompt(*id, &live.request, *deadline, now)),
-                Phase::Retained { until, .. } => Some(prompt(*id, &live.request, *until, now)),
+                Phase::Waiting { deadline, .. } => {
+                    Some(prompt(*id, &live.request, *deadline, false, now))
+                }
+                Phase::Retained { until, .. } => {
+                    Some(prompt(*id, &live.request, *until, true, now))
+                }
                 Phase::Allowed { .. } => None,
             })
             .collect()
@@ -561,7 +565,14 @@ fn ended_outcome(id: u64, outcome: EndedOutcome) -> ConfirmOutcome {
     }
 }
 
-fn prompt(id: u64, request: &ConfirmRequest, until: Instant, now: Instant) -> DaemonMsg {
+/// The prompt every window shows; `retained` once the agent's call has stopped waiting (#2349).
+fn prompt(
+    id: u64,
+    request: &ConfirmRequest,
+    until: Instant,
+    retained: bool,
+    now: Instant,
+) -> DaemonMsg {
     let left = until.saturating_duration_since(now);
     DaemonMsg::ConfirmationRequested {
         id,
@@ -573,6 +584,7 @@ fn prompt(id: u64, request: &ConfirmRequest, until: Instant, now: Instant) -> Da
         expires_in_ms: u32::try_from(left.as_millis()).unwrap_or(u32::MAX),
         loss: request.loss.clone(),
         self_targeted: request.self_targeted,
+        retained,
     }
 }
 

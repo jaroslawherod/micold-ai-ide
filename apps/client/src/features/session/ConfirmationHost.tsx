@@ -8,6 +8,7 @@ import type { PendingConfirmation } from "@micold/protocol";
 import { AppDialog } from "../../components/AppDialog";
 import { useApi } from "../../api/ApiProvider";
 import { useT } from "../../i18n/IntlProvider";
+import { useNow } from "../../platform/useNow";
 
 /** Catalog keys are area.camelCase, so each operation maps to its own literal key. */
 const OPERATION_KEY = {
@@ -18,14 +19,35 @@ const OPERATION_KEY = {
   send_input: "confirmation.sendInput",
 } as const;
 
+/** `m:ss` of the time left, never below zero. */
+function formatLeft(ms: number): string {
+  const total = Math.max(0, Math.ceil(ms / 1000));
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
+}
+
+/** A pending prompt with the wall-clock moment it expires, taken when the list arrived (#2349). */
+interface Held {
+  item: PendingConfirmation;
+  deadline: number;
+}
+
 export function ConfirmationHost() {
   const t = useT();
   const { orchestrator } = useApi();
-  const [items, setItems] = useState<PendingConfirmation[]>([]);
+  const [held, setHeld] = useState<Held[]>([]);
+  // A deadline from the wall clock stays right when a background tab throttles its timers.
+  const now = useNow(1000);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
-  useEffect(() => orchestrator.onConfirmations(setItems), [orchestrator]);
-  const current = items[0];
+  useEffect(
+    () =>
+      orchestrator.onConfirmations((list) => {
+        const received = Date.now();
+        setHeld(list.map((item) => ({ item, deadline: received + item.expiresInMs })));
+      }),
+    [orchestrator],
+  );
+  const current = held[0]?.item;
   const key = current ? `${current.daemon}/${current.id}` : "";
   // A failure belongs to the prompt it was shown for.
   useEffect(() => setFailed(false), [key]);
@@ -50,6 +72,12 @@ export function ConfirmationHost() {
         <Text variant="bodySmall">{t("confirmation.tool", { tool: current.operation })}</Text>
         {current.unsavedFiles !== undefined || current.unpushedCommits !== undefined ? (
           <Text variant="bodySmall">{t("confirmation.loss", { files: current.unsavedFiles ?? 0, commits: current.unpushedCommits ?? 0 })}</Text>
+        ) : null}
+        {current.retained ? (
+          <>
+            <Text variant="bodySmall">{t("confirmation.retained")}</Text>
+            <Text variant="bodySmall">{t("confirmation.expiresIn", { time: formatLeft((held[0]?.deadline ?? now) - now) })}</Text>
+          </>
         ) : null}
         {current.selfTargeted ? <Text variant="bodySmall">{t("confirmation.self")}</Text> : null}
         {failed ? (
