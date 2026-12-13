@@ -29,23 +29,36 @@ async fn ops(metrics: &Arc<Metrics>) -> SocketAddr {
     addr
 }
 
-/// `request_line` to `addr` as one HTTP/1.1 request: the status, the head and the body.
-async fn request(addr: SocketAddr, request_line: &str) -> (u16, String, String) {
+/// Plain HTTP: the server answers and closes.
+const CLOSE: &str = "Connection: close";
+
+/// A WebSocket upgrade: the client API port reads only these, and refuses the path before any
+/// frame; a request without them is dropped unanswered.
+const UPGRADE: &str = "Connection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\n\
+                       Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==";
+
+/// `request_line` with `headers` to `addr` as one HTTP/1.1 request: the status, the head and the
+/// body.
+async fn request(addr: SocketAddr, request_line: &str, headers: &str) -> (u16, String, String) {
     let mut stream = TcpStream::connect(addr).await.unwrap();
-    let request = format!("{request_line}\r\nHost: h\r\nConnection: close\r\n\r\n");
+    let request = format!("{request_line}\r\nHost: h\r\n{headers}\r\n\r\n");
     stream.write_all(request.as_bytes()).await.unwrap();
     let mut reply = String::new();
     within("the HTTP reply", stream.read_to_string(&mut reply))
         .await
         .unwrap();
     let (head, body) = reply.split_once("\r\n\r\n").unwrap_or((&reply, ""));
-    let status = head.split(' ').nth(1).and_then(|s| s.parse().ok()).unwrap();
+    let status = head
+        .split(' ')
+        .nth(1)
+        .and_then(|s| s.parse().ok())
+        .unwrap_or_else(|| panic!("no HTTP status in {reply:?}"));
     (status, head.to_owned(), body.to_owned())
 }
 
 /// `GET /metrics` on `addr`: the body, after checking the status and the type.
 async fn scrape(addr: SocketAddr) -> String {
-    let (status, head, body) = request(addr, "GET /metrics HTTP/1.1").await;
+    let (status, head, body) = request(addr, "GET /metrics HTTP/1.1", CLOSE).await;
     assert_eq!(status, 200, "{head}");
     assert!(
         head.contains(&format!("\r\nContent-Type: {METRICS_CONTENT_TYPE}")),
@@ -185,12 +198,23 @@ async fn each_sign_in_429_is_one_sign_in_rate_refusal() {
 #[tokio::test(flavor = "multi_thread")]
 async fn only_a_get_on_the_ops_port_is_served() {
     let (api, ops) = counted().await;
-    let unknown = request(api.addr, "GET /no-such-path HTTP/1.1").await;
-    let metrics = request(api.addr, "GET /metrics HTTP/1.1").await;
+    let unknown = request(api.addr, "GET /no-such-path HTTP/1.1", UPGRADE).await;
+    let metrics = request(api.addr, "GET /metrics HTTP/1.1", UPGRADE).await;
+    assert_eq!(unknown.0, 404, "{}", unknown.1);
     assert_eq!(metrics.0, unknown.0, "{}", metrics.1);
     assert!(!metrics.2.contains("micold_orchestrator_"), "{}", metrics.2);
 
-    let (status, head, _) = request(ops, "POST /metrics HTTP/1.1").await;
+    let (status, head, _) = request(ops, "POST /metrics HTTP/1.1", CLOSE).await;
     assert_eq!(status, 405, "{head}");
     assert!(scrape(ops).await.contains(LINKS));
+}
+
+/// "Ops listener not configured": with no ops address nothing serves `/metrics`; the client API
+/// port answers it as any unknown path.
+#[tokio::test(flavor = "multi_thread")]
+async fn without_an_ops_address_no_port_serves_metrics() {
+    let api = Api::start_with(fast()).await;
+    let (status, head, body) = request(api.addr, "GET /metrics HTTP/1.1", UPGRADE).await;
+    assert_eq!(status, 404, "{head}");
+    assert!(!body.contains("micold_orchestrator_"), "{body}");
 }

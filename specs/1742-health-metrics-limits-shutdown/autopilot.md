@@ -52,7 +52,8 @@ US2 split along its scenarios (2.1–2.4/2.6 vs 2.5/2.7): ~23 tasks. US3 kept wh
 | Tasks | 2 | fix diff | 28e5376b74fb50563a3f1d7e5c2900216f78da77 | dfbdc95ff88a479b16c98fce28d84f5ad2e43df4:aaa0e1e14ddaf28b3555be0193c77e0a4e3da586 | CLEAN (1 MINOR, fixed prose only) |
 | Tasks | 2 | 2358 | 28e5376b74fb50563a3f1d7e5c2900216f78da77 | dfbdc95ff88a479b16c98fce28d84f5ad2e43df4:aaa0e1e14ddaf28b3555be0193c77e0a4e3da586 | CLEAN: design PR verdict; spec, plan and tasks reviews all ended CLEAN, tasks round 2 covered the final artifacts, head differs only in ledger since |
 | Review A M1 | 1 | origin/main...HEAD (code-review high) | e72f610ca3d6151fe5ad7d0476c30fc07b745d73 | afb7842e734be53f7dc96317e007371e104ab767:e72f610ca3d6151fe5ad7d0476c30fc07b745d73 | CHANGES: 1 BLOCKER (rustfmt; fixed by cargo fmt), 1 MAJOR (scrape annotations duplicate podAnnotations keys; fixed: each key yields to podAnnotations, chart test added), 3 MINOR (F4 bytes out counted before send: fixed; F3, F5 declined) |
-| Review A M1 | 2 | origin/main...HEAD, full round (round-1 snapshot stale after rebase; code-review high, opus) | e433edf66e1eaf556d9f6df94493541c39bcc6d5 | f3371ed0f964e37c15f39333b54420fcd5a10c95:e433edf66e1eaf556d9f6df94493541c39bcc6d5 | CLEAN: 3 MINOR (F1 F3-decline wording corrected; F2 link bytes out now counted after the send; F3 unused tokio-util `rt` feature dropped) |
+| Review A M1 | 2 | origin/main...HEAD, full round (round-1 snapshot stale after rebase; code-review high, opus) | e433edf66e1eaf556d9f6df94493541c39bcc6d5 | f3371ed0f964e37c15f39333b54420fcd5a10c95:e433edf66e1eaf556d9f6df94493541c39bcc6d5 | CLEAN: 3 MINOR (F1 F3-decline wording corrected; F2 link bytes out now counted after the send; F3 unused tokio-util `rt` feature: dropped, then restored and declined after Review B F2, see *Declined*) |
+| Review B M1 | 1 | origin/main...HEAD (conformance, sonnet) | d2b0aa8dc (snapshot not taken: missed) | — | CHANGES: 2 BLOCKER (F1 `only_a_get…` red: the API port drops a non-upgrade request unanswered, test now sends upgrade headers; F2 T001 ticked but `rt` dropped: restored), 3 MAJOR (F3 plan drift: `drift-M1.md`; F4 no red for US1.1–1.3: daemon mutants run; F5 no-ops-address test added), 1 MINOR (F6 declined) |
 
 ## Declined review findings
 
@@ -61,6 +62,8 @@ US2 split along its scenarios (2.1–2.4/2.6 vs 2.5/2.7): ~23 tasks. US3 kept wh
 
 | Milestone | Review | Finding | Why declined |
 |---|---|---|---|
+- Review A M1 round 2 F3 (MINOR): drop the unused `rt` feature of `tokio-util`. T001 adds it for M4's `TaskTracker` (research R7) and is in M1's range; dropping it left T001 ticked and undone (Review B F2).
+- Review B M1 F6 (MINOR): client bytes in are counted per whole `Message` (`frame.len()`); contracts/metrics.md counts payload bytes of the frames read, and a text or binary message's `len()` is its payload, so the count is as specified.
 
 ## Handover
 
