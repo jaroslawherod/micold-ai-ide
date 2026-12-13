@@ -33,7 +33,7 @@ require_environment openssl curl
 
 work="$(mktemp -d "${TMPDIR:-/tmp}/micold-prod-XXXXXX")"
 kind delete cluster --name "$CLUSTER" >/dev/null 2>&1 || true
-trap 'rm -rf "$work"; finish_run $?' EXIT
+trap 'exit_rc=$?; rm -rf "$work"; finish_run "$exit_rc"' EXIT
 
 say "creating kind cluster $CLUSTER (deploy/kind/prod.yaml) while building the images"
 kind create cluster --name "$CLUSTER" --config "$ROOT/deploy/kind/prod.yaml" --wait 300s
@@ -97,9 +97,15 @@ fi
 # secret_scan: every random value is searched for in `helm get values`, a container's environment and
 # the logs; a hit names the label, never the value.
 secret_scan() {
-  local env_dump logs values label value
+  local env_dump logs values label value pod
   values="$(helm get values micold -n "$NS" --kube-context "kind-$CLUSTER" --all 2>&1)"
-  env_dump="$(k -n "$NS" exec deploy/micold-orchestrator -c orchestrator -- env 2>&1 || true)"
+  # The image is distroless (no `env`): read the process environment through an ephemeral busybox
+  # container that shares the process namespace, plus the pod spec's own env entries.
+  pod="$(k -n "$NS" get pods -l app.kubernetes.io/component=orchestrator --field-selector=status.phase=Running -o jsonpath='{.items[0].metadata.name}')"
+  env_dump="$(k -n "$NS" debug "pod/$pod" -q -i --image=docker.io/library/busybox:1.37.0 --target=orchestrator --profile=general -- \
+    sh -c 'for p in /proc/[0-9]*; do tr "\0" "\n" <"$p/environ" 2>/dev/null; done' 2>&1)" || { say "secret scan: cannot read the container environment" >&2; return 1; }
+  [ -n "$env_dump" ] || { say "secret scan: the container environment is empty" >&2; return 1; }
+  env_dump+="$(k -n "$NS" get pod "$pod" -o json 2>&1)"
   logs="$(k -n "$NS" logs --all-containers -l app.kubernetes.io/instance=micold --tail=-1 2>&1 || true)"
   for pair in "github-secret:$gh_secret" "google-secret:$google_secret" "enrollment-token:$token"; do
     label="${pair%%:*}"

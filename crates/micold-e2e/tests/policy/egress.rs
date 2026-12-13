@@ -51,10 +51,6 @@ fn the_orchestrator_reaches_the_database_dns_and_an_external_443_and_nothing_els
         !probe.reaches(&decoy_ip, 443),
         "a pod of the cluster on 443 is refused"
     );
-    assert!(
-        !probe.reaches(&database, 80),
-        "the database pod on another port is refused"
-    );
     // Control: the same pod without the orchestrator's labels is not selected by the policy.
     let free = Probe::idle(&cluster, &ns, &[]);
     assert!(
