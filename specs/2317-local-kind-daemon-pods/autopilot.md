@@ -67,7 +67,6 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M2 review A (code-review high) | 1 | M2 | 3f5f80e0c7b484ebe65f33b5b8d71c1517411d8b | 1df22f412739f7a37ef8e8d1636987d03585b7f0:87af6e835e3888f56cc8afc485666d6ec92aedb6 | MINOR-ONLY: 9 findings; 3 important declined (FR-007/FR-008/D2, docs reworded), 4 nits fixed (docs, live check), F7/F9 declined |
 | M2 review B (conformance, sonnet) | 1 | M2 | 3f5f80e0c7b484ebe65f33b5b8d71c1517411d8b | 1f175d5db6c42c3cfef176cdd4775417c12ff16b:3f5f80e0c7b484ebe65f33b5b8d71c1517411d8b | CLEAN: no plan drift; chart-check ok; render checked; Python checks and live job left to CI |
 | Review B | 1 | 2489 | 1bd0df7c62ca993829c99b138a24f4b9821d10ad | 242ab22200593a4213f5d77b9273713c2047f8bc:50d89ca1b906963e463d4d08843ca641d342e019 | CLEAN |
-| M4 review B (conformance, sonnet) | 1 | M4 | 00c667871dcc276de7ecf86c18b9d06f64b1b710:b52f03a2e276232f726067baf7f309af5e6466fe | CLEAN (1 MINOR declined: sign-in lines print consecutively) |
 | Review B | 1 | 2495 | 54cc07c94203042e044cb2f2abc02d47bb296f8b | 00c667871dcc276de7ecf86c18b9d06f64b1b710:b52f03a2e276232f726067baf7f309af5e6466fe | CLEAN |
 
 ## Declined review findings
