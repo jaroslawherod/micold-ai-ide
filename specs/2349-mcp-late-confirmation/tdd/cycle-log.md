@@ -53,3 +53,14 @@ T015 (user guide) is docs only, committed in 88de6fa0a.
   12 passed, `--test mcp` 295 passed, `micold-core mcp::errors` and `mcp::confirm` green.
 - T021 needed no `state.rs` change: M1's registry already ends retained and allowed requests as
   `TargetGone` (see drift-M2.md). T023-T024 are docs only.
+
+## M3 outcomes (T025-T035)
+
+- **Red**: the `retained` field did not exist on `ConfirmationRequested` or `PendingConfirmation`
+  (round-trip, defaulting and watch tests did not compile); the daemon tests' `is_retained` checks
+  failed to compile for the same reason, and once the field existed, `retained` was `false` until
+  `prompt()` took the flag; the Jest tests found no "no longer waiting" or "Expires in" text.
+- **Green**: `retained` on both types, protocol 111 -> 112 (main had moved on from the planned 109 -> 110),
+  `prompt(.., retained, ..)` in `confirm.rs`, `HeldConfirmation.retained`, regenerated schema and TS,
+  `ConfirmationHost` with a receipt-time deadline and `useNow(1000)`. `--test mcp confirmations` 34,
+  `orchestrator::watch` 8, `--test main client_api_schema` 5, Jest `ConfirmationHost` 7.

@@ -1,0 +1,155 @@
+# A micold daemon in pods of its own, linked to an orchestrator installed with the Helm chart in the
+# same cluster (#1740, FR-012). Each replica enrolls once with a one-time token from a Secret, keeps
+# its certificate on its own volume and dials the in-cluster link Service over mTLS. It needs no
+# secret of the orchestrator: only the token and the CA certificate's fingerprint, which is not
+# secret.
+#
+# Before you apply it (kubectl apply -n <namespace> -f this file), with the release `micold` in
+# <namespace> and `orchestrator.enroll.enabled` and `link.enabled` on:
+#   1. Make one enrollment token per replica in Settings > Daemons and store them, key `token-<ordinal>`:
+#        kubectl -n <namespace> create secret generic micold-daemon-tokens \
+#          --from-file=token-0=./token-0 --from-file=token-1=./token-1
+#   2. Set `daemonExample.caSha256` in the ConfigMap below to the SHA-256 of the orchestrator CA
+#      certificate (docs/user-guide/kubernetes-install.md, "Daemons you run yourself").
+#   3. Replace REPLACE-TAG with the micold release you installed (the daemon image's tag).
+# A release other than `micold` changes the two Service names below (`<release>-orchestrator-enroll`
+# and `<release>-orchestrator-link`).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: micold-daemon-example
+data:
+  # The SHA-256 (64 hex characters) the daemon pins for the orchestrator's CA certificate.
+  daemonExample.caSha256: "REPLACE-WITH-THE-CA-CERTIFICATE-SHA256"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: micold-daemon-example
+spec:
+  # The StatefulSet's governing Service: stable pod names, no address of its own.
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: micold-daemon-example
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: micold-daemon-example
+spec:
+  serviceName: micold-daemon-example
+  replicas: 2
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: micold-daemon-example
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: micold-daemon-example
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        # Enrolls once: a pod that already has its certificate (a restart) skips it, because the
+        # token is spent. Then writes the daemon's config; pod micold-daemon-example-<i> is `example-<i>`.
+        - name: enroll
+          image: ghcr.io/jaroslawherod/micold-daemon:REPLACE-TAG
+          command:
+            - sh
+            - -ec
+            - |
+              dir=/var/lib/micold-daemon
+              n="${POD_NAME##*-}"
+              mkdir -p "$dir/daemon" "$dir/repos" "$dir/home"
+              [ -s "$dir/enrollment/ca.crt" ] || /usr/local/bin/micold-daemon enroll \
+                --token-file "/etc/micold/enroll/token-$n" \
+                --enroll-url "https://micold-orchestrator-enroll.$NAMESPACE.svc:8444" --ca-sha256 "$CA_SHA256" --out-dir "$dir/enrollment"
+              cat >"$dir/daemon.toml" <<TOML
+              schema = 1
+
+              [daemon]
+              name = "example-$n"
+              id = "example-$n"
+              kind = "kubernetes"
+              data_dir = "$dir/daemon"
+
+              [storage]
+              clone_root = "$dir/repos"
+
+              [orchestrator]
+              # The link Service (link.enabled): the enrollment reply carries no link address.
+              url = "https://micold-orchestrator-link.$NAMESPACE.svc:8443"
+              ca_file = "$dir/enrollment/ca.crt"
+              cert_file = "$dir/enrollment/daemon.crt"
+              key_file = "$dir/enrollment/daemon.key"
+              TOML
+          env:
+            - name: HOME
+              value: /tmp
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: CA_SHA256
+              valueFrom:
+                configMapKeyRef:
+                  name: micold-daemon-example
+                  key: daemonExample.caSha256
+            - name: NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: daemon
+              mountPath: /var/lib/micold-daemon
+            - name: enroll-tokens
+              mountPath: /etc/micold/enroll
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      containers:
+        - name: daemon
+          image: ghcr.io/jaroslawherod/micold-daemon:REPLACE-TAG
+          command: ["/usr/local/bin/micold-daemon", "--config", "/var/lib/micold-daemon/daemon.toml"]
+          env:
+            - name: MICOLD_LOG_STDERR
+              value: "1"
+            - name: HOME
+              value: /var/lib/micold-daemon/home
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: daemon
+              mountPath: /var/lib/micold-daemon
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: enroll-tokens
+          secret:
+            secretName: micold-daemon-tokens
+            defaultMode: 0400
+  volumeClaimTemplates:
+    - metadata:
+        name: daemon
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 1Gi

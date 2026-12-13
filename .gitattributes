@@ -151,6 +151,12 @@ scripts/basic-image-hash.sh           micold-daemon-runtime
 deploy/helm/**                        micold-kube
 /Dockerfile.orchestrator              micold-kube
 scripts/e2e-kind.sh                   micold-kube
+# The production and policy kind jobs (#1740 M5): their scripts, clusters, Gateway and daemon example.
+scripts/e2e-kind-prod.sh              micold-kube
+scripts/e2e-kind-policy.sh            micold-kube
+scripts/e2e-kind-common.sh            micold-kube
+deploy/e2e/gateway.yaml               micold-kube
+deploy/examples/**                    micold-kube
 scripts/install-kube-tools.sh         micold-kube
 # The chart job's own check and the tests only it runs.
 scripts/chart-check.sh                micold-kube

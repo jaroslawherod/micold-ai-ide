@@ -936,6 +936,8 @@
   "confirmation.self": "To kończy sesję, która o to poprosiła.",
   "confirmation.allow": "Potwierdź",
   "confirmation.deny": "Odrzuć",
+  "confirmation.retained": "Agent już nie czeka. Zastosuje Twoją odpowiedź, gdy zapyta ponownie.",
+  "confirmation.expiresIn": "Wygasa za {time}.",
   "confirmation.failed": "Odpowiedź nie została dostarczona. Prośba mogła wygasnąć.",
   "runs.title": "Uruchomienia · {project} / {name}",
   "runs.scope": "Pokazuje sesje, które demon aktualnie śledzi. Starsze sesje i stan piaskownicy nie są wyświetlane.",
