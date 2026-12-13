@@ -14,6 +14,30 @@ pub const MAX_EVENTS: usize = 5_000;
 /// The most line text, in bytes, a history retains.
 pub const MAX_BYTES: usize = 64 * 1024 * 1024;
 
+/// Whether `events` end inside a turn: the last of the events that carry a turn is a message sent
+/// or a tool's answer (the agent had yet to go on), or an agent message ending in a call (its
+/// answer never came). A message of text alone may be the end of a turn.
+fn ends_mid_turn(events: &[StructuredEvent]) -> bool {
+    use super::ContentBlock;
+    let last = events.iter().rev().find(|e| {
+        matches!(
+            e,
+            StructuredEvent::Assistant { .. }
+                | StructuredEvent::User { .. }
+                | StructuredEvent::UserSent { .. }
+                | StructuredEvent::Result { .. }
+                | StructuredEvent::TurnEndedWithoutResult
+        )
+    });
+    match last {
+        Some(StructuredEvent::User { .. } | StructuredEvent::UserSent { .. }) => true,
+        Some(StructuredEvent::Assistant { blocks, .. }) => {
+            matches!(blocks.last(), Some(ContentBlock::ToolUse { .. }))
+        }
+        _ => false,
+    }
+}
+
 /// The bounded, sequenced history of one structured session.
 #[derive(Debug)]
 pub struct EventHistory {
@@ -62,8 +86,14 @@ impl EventHistory {
         let mut history = Self::with_bounds(max_events, max_bytes);
         history.omitted = omitted;
         history.next_seq = omitted;
+        let cut_off = ends_mid_turn(&events);
         for event in events {
             history.append(event);
+        }
+        // Nothing runs behind a restored history: a turn it ends in is over, and its calls without
+        // a result will get none (2487), as for a process that exited mid-turn.
+        if cut_off {
+            history.append(StructuredEvent::TurnEndedWithoutResult);
         }
         history
     }
@@ -132,6 +162,7 @@ impl EventHistory {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::structured::ContentBlock;
 
     fn line(text: &str) -> StructuredEvent {
         StructuredEvent::Unreadable {
@@ -248,5 +279,84 @@ mod tests {
             8,
         );
         assert_eq!((by_bytes.omitted(), seqs(&by_bytes)), (1, vec![1, 2]));
+    }
+    fn assistant(blocks: Vec<ContentBlock>) -> StructuredEvent {
+        StructuredEvent::Assistant {
+            message_id: None,
+            blocks,
+            parent_tool_use_id: None,
+            model: None,
+            error: None,
+            raw: String::new(),
+        }
+    }
+
+    fn ask_call() -> StructuredEvent {
+        assistant(vec![ContentBlock::ToolUse {
+            id: "q1".into(),
+            name: "AskUserQuestion".into(),
+            input: "{}".into(),
+        }])
+    }
+
+    fn user_sent() -> StructuredEvent {
+        StructuredEvent::UserSent {
+            text: "go".into(),
+            attachments: vec![],
+        }
+    }
+
+    fn kinds(history: &EventHistory) -> Vec<bool> {
+        history
+            .iter()
+            .map(|e| matches!(e.event, StructuredEvent::TurnEndedWithoutResult))
+            .collect()
+    }
+
+    /// 2487: a restored history ends with the turn its process died in: an unanswered call shows
+    /// as running forever, with no prompt to answer, unless the history says the turn ended.
+    #[test]
+    fn a_restored_history_cut_off_at_a_call_ends_its_turn() {
+        let history = EventHistory::restored(0, vec![user_sent(), ask_call()]);
+        assert_eq!(kinds(&history), vec![false, false, true]);
+        let after_result =
+            EventHistory::restored(0, vec![user_sent(), ask_call(), tool_result("q1")]);
+        assert_eq!(kinds(&after_result), vec![false, false, false, true]);
+    }
+
+    #[test]
+    fn a_restored_history_of_finished_turns_gets_no_note() {
+        let text = assistant(vec![ContentBlock::Text { text: "hi".into() }]);
+        for events in [
+            vec![],
+            vec![user_sent(), text.clone()],
+            vec![
+                user_sent(),
+                ask_call(),
+                StructuredEvent::TurnEndedWithoutResult,
+            ],
+            vec![
+                user_sent(),
+                ask_call(),
+                StructuredEvent::TurnEndedWithoutResult,
+                StructuredEvent::InterruptAsked,
+            ],
+        ] {
+            let n = events.len();
+            assert_eq!(EventHistory::restored(0, events).len(), n);
+        }
+    }
+
+    fn tool_result(id: &str) -> StructuredEvent {
+        StructuredEvent::User {
+            blocks: vec![ContentBlock::ToolResult {
+                tool_use_id: id.into(),
+                content: "x".into(),
+                is_error: false,
+            }],
+            parent_tool_use_id: None,
+            is_synthetic: false,
+            raw: String::new(),
+        }
     }
 }

@@ -1,0 +1,82 @@
+# Autopilot ledger — #2492 kubernetes-only-runtime
+
+Kept by the `speckit-autopilot` skill. Records what this flow owns and how far it got. `resume`
+finds this file by its **Worktree branch** line. Keep it true.
+
+- **Input**: Spec 2492 — issue #2492 "Kubernetes is the only runtime: remove the container sandbox, SSH daemons, sidecar and local modes"; labels: none (in-progress, flow:feature set by issue.sh start)
+- **Kind**: feature
+- **Effort**: default
+- **Supervised**: no
+- **Issue**: #2492
+- **Worktree branch**: chore/2492_kubernetes-is-the-only-runtime-remove-the
+- **Started**: 2026-12-13
+- **Phase**: milestone M0
+- **Next step**: design PR #2505 merges, then M0, M1, M3; G1 = #2502 merged before M4; G2 before M6; G3 before M5b
+
+## Pull requests
+
+| PR | Purpose | Status | Merge SHA |
+|---|---|---|---|
+| #2505 | design | merged | 803f728d36d2393206b20a815e621ab6db030c34 |
+| #2506 | M0 | open | - |
+
+## Milestones
+
+| ID | Tasks | Tier | Deliverable | PR | Status |
+|---|---|---|---|---|---|
+| M0 | T001-T002 | docs | ci-baseline.md before-measurements | #2506 | in review |
+| M1 | T003-T013, T004a | full | K2 moves, old paths re-export | - | todo |
+| M2 | T014-T021, T018a | full | config --migrate, proof tests, check-removed-paths.sh | - | todo |
+| M3 | T022-T024 | full | pod-mode e2e beside shared-pod | - | todo |
+| M4 | T025a, T025-T027 | full | K1 tests off removed runtime; spawn tests on kind=kubernetes (needs G1) | - | todo |
+| M5a | T028c-T028d | light | chart default flips to pod (needs G1) | - | todo |
+| M5b | T028, T028a, T029-T031 | full | remove sidecar mode (needs G3) | - | todo |
+| M6 | T032-T036, T033a, T034a | full | start only as kubernetes (needs G2) | - | todo |
+| M7 | T037-T039, T039a | full | client surface | - | todo |
+| M8 | T040-T042, T041a-d, T042a | full | remove sandbox/ | - | todo |
+| M9 | T043-T045, T044a-d, T045a | full | remove ssh/ | - | todo |
+| M10 | T046-T048, T047a-b | full | remove provision/, kube/ | - | todo |
+| M11 | T049-T051, T050a-b, T051a | full | packaging, scripts, CI | - | todo |
+| M12 | T052-T055 | docs | docs, upgrade note | - | todo |
+| M13 | T056-T057 | docs | close-out measurement (close unit) | - | todo |
+
+## Decisions
+
+| # | Phase | Question | Answer | By | Evidence |
+|---|---|---|---|---|---|
+| 1 | clarify | kube/ removed or kept | Remove if unused, K2 moved out first; checked no other caller | user | spec.md Clarifications Q1 |
+| 2 | clarify | retired settings keys | Migration removes them, then support dropped: start-up fails naming key and migration (FR-018) | user | Q2 |
+| 4 | plan | #2459/#2457 | Take over ("yes take over"): FR-006, FR-019, A2, M5 | user | spec.md Q4 |
+| 5 | tasks | G2 release tag vs owner waiver | real release tag (conservative default) | owner | owner answer to orchestrator, 2026-12-13 | tasks.md rule 3 |
+| 6 | tasks | R8 release between pod default flip and sidecar deletion | release required between M5a and M5b (G3) | owner | owner answer to orchestrator, 2026-12-13 | tasks.md rule 4 |
+| 3 | clarify | constitution | Separate issue #2502; first removal milestone waits for it (FR-016, A6) | user | Q3 |
+
+## Review rounds
+
+| Review | Round | Scope | Head | Snapshot | Verdict |
+| --- | --- | --- | --- | --- | --- |
+| Spec | 1 | spec.md | 0e5ea9ee9 | 746b120:0e5ea9ee9 | CHANGES: 1 BLOCKER, 1 MAJOR (fixed) |
+| Spec | 2 | fix diff | 96c616ef5 | 6b363f2:96c616e | CLEAN (2 MINOR fixed, prose only) |
+| Plan | 1 | plan, research, data-model, contracts | 960753dae+ | 72c4664:58853c4 | CHANGES: 5 MAJOR (fixed) |
+| Plan | 2 | fix diff | 8ca34c6 | f39888b:8ca34c6 | CLEAN (3 nits fixed, prose only) |
+| Tasks | 1 | design | 28e2c742c7be0646cfc82f1cd7cf5a147418baea | 56e2b42:3151ada | CHANGES: 4 MAJOR (fixed) |
+| Tasks | 2 | design | 28e2c742c7be0646cfc82f1cd7cf5a147418baea | 60ce8e3:3151ada | CHANGES: 2 MAJOR listing (fixed) |
+| Tasks | 3 | design | 28e2c742c7be0646cfc82f1cd7cf5a147418baea | 040c5e0:6514215 | CLEAN (1 MINOR: range IDs, accepted) |
+| B | 1 | M0 | 40d9d65d0f2c5f74eb68c73232f32135c1a63698 | ece201a:c5abd10 | CLEAN |
+
+## Declined review findings
+
+| Milestone | Review | Finding | Why declined |
+|---|---|---|---|
+
+## Handover
+
+None.
+
+## Open escalation
+
+None.
+
+## Follow-ups not done
+
+None.

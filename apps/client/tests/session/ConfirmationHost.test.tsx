@@ -52,6 +52,36 @@ describe("ConfirmationHost", () => {
     expect(screen.getByText("main wants to delete the session “old”.")).toBeTruthy();
   });
 
+  it("says a retained prompt is no longer waited on and counts down its time left", async () => {
+    jest.useFakeTimers();
+    try {
+      const mock = await open();
+      await act(async () => void mock.control.requestConfirmation({ ...stop, retained: true, expiresInMs: 599_000 }));
+      expect(screen.getByText("The agent is no longer waiting. It will apply your answer when it asks again.")).toBeTruthy();
+      expect(screen.getByText("Expires in 9:59.")).toBeTruthy();
+      await act(async () => void jest.advanceTimersByTime(1000));
+      expect(screen.getByText("Expires in 9:58.")).toBeTruthy();
+      // A background tab skips ticks: the next one is still right.
+      await act(async () => void jest.setSystemTime(Date.now() + 120_000));
+      await act(async () => void jest.advanceTimersByTime(1000));
+      expect(screen.getByText("Expires in 7:57.")).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Confirm" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Deny" })).toBeTruthy();
+      await act(async () => fireEvent.press(screen.getByRole("button", { name: "Confirm" })));
+      expect(mock.control.confirmationAnswers()).toEqual([{ id: 1, allow: true }]);
+      expect(screen.queryByTestId("confirmation-dialog")).toBeNull();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("shows neither retained line for a prompt the agent still waits on", async () => {
+    const mock = await open();
+    await act(async () => void mock.control.requestConfirmation(stop));
+    expect(screen.queryByText(/no longer waiting/)).toBeNull();
+    expect(screen.queryByText(/Expires in/)).toBeNull();
+  });
+
   it("warns when the request ends the asker, and says so when the answer does not get through", async () => {
     const mock = await open();
     jest.spyOn(mock.api.orchestrator, "answerConfirmation").mockRejectedValueOnce(new Error("down"));

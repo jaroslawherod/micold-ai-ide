@@ -278,7 +278,8 @@ client is told the request is withdrawn and an answer sent afterwards is refused
 - **A question with no options or an unknown shape**: shown as a generic request (allow or deny),
   never dropped.
 - **Daemon restart with a request pending**: the CLI process ends with the daemon; the turn ended
-  without a result (feature 938 edge cases), and no request is restored as pending.
+  without a result (feature 938 edge cases), and no request is restored as pending. The call's
+  card then reads as no result (2296 FR-003, BUG-2487), and a question call as the question card, read-only (2296 FR-002).
 - **The window closes mid-answer**: nothing is sent; the request stays pending for the next window.
 - **A sandboxed session** (its CLI runs in a container): requests reach the daemon and decisions
   reach the CLI exactly as for an unsandboxed one.
