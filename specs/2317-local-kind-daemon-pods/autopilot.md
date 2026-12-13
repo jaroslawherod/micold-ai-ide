@@ -8,10 +8,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default
 - **Supervised**: no
 - **Issue**: #2317
-- **Worktree branch**: feat/2317_local-kind-stack-run-2-daemons-each-in-its-own-pod
+- **Worktree branch**: feat/2317_local-kind-stack-m3-m4-and-daemon-memory-limit
 - **Started**: 2026-12-09
 - **Phase**: implement
-- **Next step**: open escalation: CI red in a daemon test outside the diff; on "re-run", orchestrator re-runs run 48742495352 --failed, waits and merges
+- **Next step**: M3 PR open; then M4 (T030–T033); memory limit stays 8Gi (#2420)
 
 ## Pull requests
 
@@ -19,15 +19,16 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|
 | #2320 | design (spec, plan, tasks) | merged | f1e1827ebafd1eab1c3b83241e16a5e46705f61c |
 | #2356 | M1 two daemon sidecars | merged | 7e8c10bdbb2b65df020611673515aa0948c310a2 |
-| #2362 | M2 daemons.resources | open | |
+| #2362 | M2 daemons.resources | merged | 7ffd90f64865fdf3879b735b786ad8a96f02f7d6 |
+| #2489 | M3 MICOLD_LOCAL_DAEMONS | open | |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
 | M1 | T001–T012 | full | `mise run local-stack` runs daemon-0 and daemon-1, both registered as local-0/local-1 | #2356 | merged |
-| M2 | T013–T023 | full | every daemon container bounded by daemons.resources (local, tokens), overridable | #2362 | PR open |
-| M3 | T024–T029 | light | MICOLD_LOCAL_DAEMONS 1..8 (default 2), bad value refused before any change | | pending |
+| M2 | T013–T023 | full | every daemon container bounded by daemons.resources (local, tokens), overridable | #2362 | merged |
+| M3 | T024–T029 | light | MICOLD_LOCAL_DAEMONS 1..8 (default 2), bad value refused before any change | | open |
 | M4 | T030–T033 | light | one sign-in line per daemon; doctor names each unsigned daemon | | pending |
 
 ## Decisions
@@ -35,7 +36,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | # | Phase | Question | Answer | By | Evidence |
 |---|---|---|---|---|---|
 | D1 | spec | Separate daemon pods or sidecars? | Sidecars of the orchestrator pod (interim); pod split is follow-up, out of scope | user (via orchestrator) | issue #2317 latest comment |
-| D2 | spec | Daemon resource limits | limits.cpu "4", limits.memory 6Gi in daemons.resources; requests 500m / 512Mi | user (via orchestrator); requests agent-resolved | issue #2317 comment |
+| D2 | spec | Daemon resource limits | limits.cpu "4", limits.memory 6Gi (later 8Gi per #2420, kept 2026-12-13) in daemons.resources; requests 500m / 512Mi | user (via orchestrator); requests agent-resolved | issue #2317 comment |
 | D3 | spec | Who creates separate daemon pods later? | The orchestrator as operator (#1957 Provisioner, #2142 resources, #1740), never the chart: no StatefulSets, enroll Service or tokens in the chart | user (via orchestrator) | issue #2317 latest comment |
 | D4 | plan | Upper bound of MICOLD_LOCAL_DAEMONS? | 1..8, the chart schema's existing daemons.count maximum; refused up front (FR-002 amended) | agent | values.schema.json daemons.count maximum 8 |
 | D5 | plan | Demo seed with 2+ daemons? | SEED_DEMO on seed-0 only (FR-006 amended) | agent | fixed demo session ids; sessions PK (tenant_id, id) in migrations/postgres/0001 |
@@ -64,6 +65,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M1 review B (conformance, sonnet) | 2 | M1 | b3cf9789e139b23a1ec8baba3d7840f7c664ef0a | (rebase replay of e56d429f3) | CLEAN: rebase onto main a clean replay (range-diff identical patches), round 1 verdict carried |
 | M2 review A (code-review high) | 1 | M2 | 3f5f80e0c7b484ebe65f33b5b8d71c1517411d8b | 1df22f412739f7a37ef8e8d1636987d03585b7f0:87af6e835e3888f56cc8afc485666d6ec92aedb6 | MINOR-ONLY: 9 findings; 3 important declined (FR-007/FR-008/D2, docs reworded), 4 nits fixed (docs, live check), F7/F9 declined |
 | M2 review B (conformance, sonnet) | 1 | M2 | 3f5f80e0c7b484ebe65f33b5b8d71c1517411d8b | 1f175d5db6c42c3cfef176cdd4775417c12ff16b:3f5f80e0c7b484ebe65f33b5b8d71c1517411d8b | CLEAN: no plan drift; chart-check ok; render checked; Python checks and live job left to CI |
+| Review B | 1 | 2489 | 1bd0df7c62ca993829c99b138a24f4b9821d10ad | 242ab22200593a4213f5d77b9273713c2047f8bc:50d89ca1b906963e463d4d08843ca641d342e019 | CLEAN |
 
 ## Declined review findings
 
@@ -85,16 +87,14 @@ None.
 
 ## Open escalation
 
-- **Category**: 5 Non-convergence (CI red outside this flow's code; red-ci.md covers only this flow's code)
-- **Question**: PR #2362's only red check is a Rust daemon test this diff does not touch; re-run the failed job, or treat it as this flow's to fix?
-- **Options**:
-  1. Re-run the failed job (Recommended) — `gh run rerun 48742495352 --failed`; file the flaky test as a separate issue if it fails again
-  2. Investigate and fix the test in this flow — out of #2317's scope (no Rust in M2, D9)
-- **Recommended**: Re-run the failed job — the failure is in code outside the diff
-- **Evidence**: run 48742495352 job `build + test (ubuntu-latest)`: 8298/8299 passed, 1 FAIL `micold-daemon::structured_model of_two_picks_the_last_one_wins` (crates/micold-daemon/tests/structured_model.rs:509, 0.149s). `git diff --name-only origin/main...HEAD` lists no `.rs` or Cargo file. The suspected chart-local.test.sh Python checks ran in `helm chart and orchestrator image (linux)`: SUCCESS. main's CI also failed at 7e8c10bd and f541dfba.
-- **Banner**: sent 2026-12-11
+None.
 
 ## Follow-ups not done
 
 - Separate daemon pods with enrollment (`--enroll-listen`, Service, per-daemon tokens): out of scope by the scope change; the orchestrator tracks the follow-up issue.
 - Orchestrator container CPU/memory requests, so it keeps CPU weight next to the bounded daemons (M2 review A F1); not in this spec.
+
+## M3 notes (2026-12-13)
+
+- Review B (sonnet) on snapshot 242ab222:50d89ca1b: CLEAN; one MINOR (no test that `down`/`reset` ignore a bad value) not done. Review A not run (light tier).
+- Spec/contract/plan text for 2317 changed 6Gi to 8Gi to match values.yaml; cycle-log left as historical evidence.

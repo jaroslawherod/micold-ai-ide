@@ -20,7 +20,7 @@ Expected: every line `ok`, exit 0. See [contracts/chart-values.md](contracts/cha
 2. Open the printed web client URL: `local-0` and `local-1` are online (US1-2).
 3. `ls <data>`: `daemon-0/` and `daemon-1/` (US1-3).
 4. `kubectl --context kind-micold-local -n micold get pod -l app.kubernetes.io/component=orchestrator -o jsonpath='{range .items[0].spec.containers[*]}{.name} {.resources}{"\n"}{end}'`:
-   each `daemon-<i>` shows limits cpu 4, memory 6Gi, requests 500m, 512Mi; `orchestrator` shows none (US3-3, US3-4).
+   each `daemon-<i>` shows limits cpu 4, memory 8Gi, requests 500m, 512Mi; `orchestrator` shows none (US3-3, US3-4).
 5. Sign in on `daemon-0` only, then `mise run doctor`: `daemon-1` is named as not signed in (US4-2).
 6. Ctrl+C, then `MICOLD_LOCAL_DAEMONS=3 mise run local-stack`: three containers, `local-2` online;
    `local-0` still signed in (US2-1, US4-3). Then `MICOLD_LOCAL_DAEMONS=1`: one container, `local-1`

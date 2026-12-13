@@ -33,4 +33,4 @@
 
 - The feature is developer tooling (a local Kubernetes stack and its Helm chart), so chart value
   names, container names and resource quantities are the user-facing surface, not implementation
-  detail. The 4 CPU / 6Gi limits are the issue owner's stated values.
+  detail. The 4 CPU / 8Gi limits are the issue owner's stated values.
