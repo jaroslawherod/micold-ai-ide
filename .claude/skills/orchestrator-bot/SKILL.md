@@ -50,6 +50,8 @@ gets `worktree deleted` (see "Cleanup of done units"). A context reset gets `res
 `reset done <date>` (see "Context reset on request"). On a restart read
 the ledger first, then `list_sessions` and `list_worktrees` (unfiltered); continue, never rebuild.
 
+The ledger header also holds `Cap`, `Priority` and the owner's focus; a `Note` column or line holds per-unit remarks and a `Removed` list the cleaned units (see "Cap, priority and monitoring").
+
 ## Ownership (same rules as `autopilot-supervisor`)
 
 A run is yours by its worktree's `parent`, never by name or memory. Before every `send_session_input`,
@@ -220,6 +222,42 @@ at least 20, since each wake re-reads the context). Never poll faster. Each tick
 7. When every row is `failed`, `unreachable`, or `done` and either `worktree deleted` or reported to
    the user as not deletable, stop the heartbeat (`ScheduleWakeup` with `stop: true`, or end the
    loop) and run Finish. A `done` row whose PR is still open, or any `queued` row, keeps the heartbeat running.
+
+**Context over the cap.** A child that is awaiting input and whose last output says its context is
+over the autopilot cap (or that asks for `/clear`) gets `/clear`, then `/speckit-autopilot resume`,
+as two separate `send_session_input` calls. This is not a restart and does not count toward the
+restart limit; the ledger is the handover, so no state is lost. Do it only for a session that is
+awaiting input, never one that is working. A child whose work is finished (issue closed, PR merged)
+gets neither: report it as ready to delete. "Finished" means every acceptance criterion and
+follow-up the issue needs is done, not only a merged PR or a closed issue: never tell a child to
+close or delete while work is left, and treat a `DONE` that lists "not done" items as unfinished
+(reopen, continue).
+
+## Cap, priority and monitoring (lessons from a long run)
+
+- **Cap.** Ask the owner for a cap on sessions running at once (the host can be OOM-killed; without
+  an answer use `supervisor.sh cap` from "Delegate", this session not counted) and write it in the
+  ledger header next to a `Priority` line (start order). Never start a session above the cap yourself; an owner order may exceed it, then say so.
+  To free a slot a session is stopped only with the owner's OK (`stop_session` asks them in the app).
+- **Queue.** Every worktree is a ledger row. Idle sessions are started in Priority order as slots
+  free up: `start_session`, then `/speckit-autopilot resume`. A unit with a worktree and no session
+  gets `create_session` only when a slot is free. Keep the owner's current focus (for example
+  "Kubernetes only") as a ledger line and order by it; defer, never drop, what falls outside it.
+- **Monitor every running session, not only `awaiting_input`.** `activity: working` can hide a
+  session that waits on an in-app dialog (those render as raw JSON until #2487 is fixed) or has
+  stalled. On each tick `read_session_output` (~12 lines) of every running session, and report in
+  two lines each: a question or decision (`Decision needed`, numbered options, `Reply`, `resume <n>`),
+  a request for `/clear` or a context over the cap, a blocked or finished session, and a session
+  whose last lines equal the previous tick's (record the last line in the ledger Note: not
+  progressing). Questions go to the owner as plain text here, never through `AskUserQuestion` while
+  that dialog is unreliable; answers go down as `A <unit>: ...` to that session only.
+- **Answers that repeat.** A decision the owner already gave (for example "CI is the full gate, an
+  agent may push its own branch") is passed down by you to the next session that asks, with the
+  owner's wording; anything new about scope, cost, credentials or security goes to the owner.
+- **Finished units.** A unit is finished only when every criterion of its issue is met (see above).
+  Then its own session deletes its worktree (`delete_worktree`, `stop_sessions: true`), or you do
+  from the project root when the constitution allows it; remove its ledger row and list it under
+  `Removed`. Reopen an issue a child closed early.
 
 ## Finish
 
