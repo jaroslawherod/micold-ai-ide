@@ -9,4 +9,4 @@
 Protocol version: main was already at 111, so the bump is 111 -> 112 (the plan said 109 -> 110).
 `MISSING crates/micold-daemon/src/state.rs`: the registry in `confirm.rs` builds the prompt, so T031 needed no change there. `MISSING scripts/*` and `contracts/protocol-delta.md` are read-only references.
 
-Recorded at close: `packages/protocol/tests/real/confirmations.test.ts` is UNPLANNED: CI went red after the main merge because its expectation lacked `retained: false`; the fix is test-only (see the ledger's *M2 notes* section (it holds the M3 red-fix line)). `scripts/api-types.sh` and `scripts/build-lock.sh` are MISSING: commands the tasks run, not files they change.
+Recorded at close: `packages/protocol/tests/real/confirmations.test.ts` is UNPLANNED: CI went red after the main merge because its expectation lacked `retained: false`; the fix is test-only (see the ledger's *Follow-ups not done* section (it holds the M3 red-fix line)). `scripts/api-types.sh` and `scripts/build-lock.sh` are MISSING: commands the tasks run, not files they change.
