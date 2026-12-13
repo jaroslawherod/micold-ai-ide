@@ -21,9 +21,9 @@ helm`) for the cluster parts; `pnpm install` for the web client.
 4. A second browser sees an add without reload. Stop with a running session names the session; remove names
    what is deleted.
 
-## C. Cluster (M2, M4)
+## C. Cluster (M2, M3, M4; through the client API until M5, then the web client)
 
-1. `scripts/local-stack-kind.sh` with `--set provisioner.enabled=true`: add a pod daemon in the web client; it
+1. `scripts/local-stack-kind.sh` with `--set provisioner.enabled=true`: add a pod daemon (client API request from the `micold-e2e` client until M5, the web client after); it
    reaches online; `kubectl -n <ns> get pods,pvc,secrets -l app.kubernetes.io/managed-by=micold` shows the
    attributable objects (FR-014); stop keeps the PVC; remove deletes all.
 2. Install with default values: no provisioning ServiceAccount, Role or RoleBinding; the pod kind is not

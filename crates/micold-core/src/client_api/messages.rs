@@ -1811,9 +1811,6 @@ pub enum ServerBody {
     ProvisionedDaemon {
         /// The stored row.
         row: ProvisionedSummary,
-        /// For SSH, the public key to authorize on the host.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        public_key: Option<String>,
     },
     /// The settings failed validation; nothing was stored.
     InvalidSettings {

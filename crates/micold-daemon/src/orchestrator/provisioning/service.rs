@@ -328,7 +328,6 @@ impl ProvisioningService {
         {
             Insert::Inserted => Ok(ServerBody::ProvisionedDaemon {
                 row: summary_of(&row),
-                public_key: None,
             }),
             Insert::NameTaken { existing_id } => Ok(ServerBody::NameInUse {
                 existing: existing_id,
@@ -375,7 +374,6 @@ impl ProvisioningService {
         row.settings = settings;
         Ok(ServerBody::ProvisionedDaemon {
             row: summary_of(&row),
-            public_key: None,
         })
     }
 

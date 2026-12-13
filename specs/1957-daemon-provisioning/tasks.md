@@ -50,7 +50,7 @@ Orchestrator side.
 
 ## Phase 5: Pod start (US1 s1, s2)
 
-- [ ] T026 [P] [US1] Failing core unit tests for the pod manifest builder: non-root, read-only root, labels `app.kubernetes.io/managed-by=micold` and per-daemon, one namespace, config and token in Secrets, `enroll` and optional `clone` init containers, allowed secrets mounted only when allowed and none otherwise (FR-014, FR-016, FR-016a), in `core/orchestrator/provisioning/pod.rs`
+- [ ] T026 [P] [US1] Failing core unit tests for the pod manifest builder: non-root, read-only root, labels `app.kubernetes.io/managed-by=micold` and per-daemon, one namespace, config and token in Secrets, a `seed` init container that writes `daemon.toml` from the config Secret and creates the data, home and clone-root directories on the PVC (writable; asserted), `enroll` and optional `clone` init containers, allowed secrets mounted only when allowed and none otherwise (FR-014, FR-016, FR-016a), in `core/orchestrator/provisioning/pod.rs`
 - [ ] T027 [US1] Implement the manifest builder to pass T026
 - [ ] T028 [P] [US1] Failing tests for the REST adapter with a stub HTTP server: ServiceAccount token read at call time, namespace pinned, RBAC/quota/storage-class denial named (US1 s2), UID precondition on delete; `crates/micold-daemon/tests/provisioning_cluster_rest.rs`
 - [ ] T029 [US1] Implement `daemon/provisioning/cluster_rest.rs` (`Cluster` port over `ureq`, `spawn_blocking`, D6)
@@ -63,7 +63,7 @@ Orchestrator side.
 - [ ] T033 [US1] Failing test first, then implementation: a running daemon with a version different from the orchestrator's shows `VersionMismatch` with both versions and `ReplaceProvisionedDaemon` works only with no sessions (FR-007a), in `crates/micold-daemon/tests/provisioning_version.rs`
 - [ ] T034 [US1] Failing test then implementation: a new session on a `VersionMismatch` daemon is refused naming both versions (FR-007a), on the session-start path in `daemon/`
 - [ ] T035 [US1] Failing 100-repeat failure injection over every step of the fake and pod paths leaving nothing behind (SC-003, FR-009), step-timeout injection (FR-007) and the isolation probe: median of at least 20 operations on daemon B with and without A starting differs at most 10% (SC-005), in `crates/micold-daemon/tests/provisioning_failure.rs`
-- [ ] T036 [US1] Edit refused unless `Stopped` or `Failed` (`not_stopped`); failing test first in `crates/micold-daemon/tests/provisioning_edit.rs`
+- [ ] T036 [US1] Edit refused unless `Stopped` or `Failed` (`not_stopped`; implemented in M1, this task adds the dedicated test file and the Replace interplay); failing test first in `crates/micold-daemon/tests/provisioning_edit.rs`
 - [ ] T037 [P] [US2] Failing daemon integration tests: stop with active sessions answers `confirmation_required { sessions }` first (FR-006); stop keeps the volume (FR-020); remove always confirms (`will_delete` names), removes the registry row even when the cluster is unreachable and reports `Removed { leftovers }` (FR-021); `crates/micold-daemon/tests/provisioning_stop_remove.rs`
 - [ ] T038 [US2] Implement Supervisor stop/remove flows, confirmations, `Leftovers` and audit with `leftovers` in `daemon/provisioning/{mod,supervisor,service}.rs`
 - [ ] T039 [US2] Failing `FakeCluster` tests then pod `stop` (delete pod, keep PVC) and `remove` (pod, PVC, Secrets by label, UID precondition) in `daemon/provisioning/pod.rs`
@@ -83,7 +83,7 @@ Orchestrator side.
 ## Phase 8: Restart, gate script, parity (US3, FR-025)
 
 - [ ] T047 [P] [US3] Failing `micold-e2e` restart test: running provisioned daemons re-link within 60 s with no re-provision (FR-022, SC-007), in `crates/micold-e2e/tests/provisioning_restart.rs`; make it pass
-- [ ] T048 [P] [US3] Failing `scripts/tests/no-client-provisioning.test.sh`: `apps/client` and `packages/protocol` reference no cluster client, `kubectl` or `kubeconfig`; only orchestrator crates use `micold_core::orchestrator::provisioning`; nothing under it imports `micold_core::{sandbox,ssh,provision,kube}` (FR-025, FR-026, D16); then make it pass, wired into `mise run gate`
+- [ ] T048 [P] [US3] Failing `scripts/tests/no-client-provisioning.test.sh`: `apps/client` and `packages/protocol` reference no cluster client, `kubectl` or `kubeconfig`; only orchestrator crates use `micold_core::orchestrator::provisioning`; no leftover container, SSH, upload, host-key or `public_key` names in the provisioning code and `packages/protocol`; nothing under it imports `micold_core::{sandbox,ssh,provision,kube}` (FR-025, FR-026, D16); then make it pass, wired into `mise run gate`
 - [ ] T049 [US3] Parity rows: each row of the parity matrix's "daemon provisioning" entry gets a named e2e spec (SC-006); update the matrix doc and `docs/SUMMARY.md` links
 
 ## Phase 9: Polish (close unit, no code)
@@ -106,9 +106,9 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot). 
 ### M1 — Provisioning core behind the client API 🎯 MVP
 
 - **Tasks**: T001–T022
-- **Deliverable**: through the client API an owner lists provisioners, adds, starts, stops and removes a daemon against a fake provisioner with progress in the snapshot; every request from a non-owner is refused and audited; nothing is offered in production until M3 registers the pod provisioner; user guide page exists.
+- **Deliverable**: through the client API an owner lists provisioners, adds, edits (only when stopped or failed) and starts a daemon against a fake provisioner with progress in the snapshot; stop and remove are refused as not yet supported until M4; every request from a non-owner is refused and audited; nothing is offered in production until M3 registers the pod provisioner; user guide page exists.
 - **Satisfies**: US1 acceptance scenario 5; FR-001..FR-004, FR-007 (fake), FR-008, FR-010, FR-011, FR-023, FR-024, FR-026; SC-002
-- **Verify**: `mise run test-core`; `scripts/build-lock.sh cargo test -p micold-daemon --test provisioned_store --test provisioning_supervisor --test provisioning_client_api --test provisioning_secret_scan`; `scripts/build-lock.sh cargo test -p micold-e2e --test provisioning_api`
+- **Verify**: `mise run test-core`; `scripts/build-lock.sh cargo test -p micold-daemon --test main provision --test provisioning_supervisor --test provisioning_client_api --test provisioning_secret_scan`; `scripts/build-lock.sh cargo test -p micold-e2e --test provisioning_api`
 - **Depends on**: —
 - **Tier**: full
 
@@ -126,7 +126,7 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot). 
 - **Tasks**: T026–T032
 - **Deliverable**: an owner adds and starts a pod daemon through the client API on a cluster with the provisioner on; it links in-cluster and shows online; cluster denials are named; the kind is offered only when available.
 - **Satisfies**: US1 acceptance scenarios 1, 2; FR-007, FR-009 (start path), FR-014..FR-016a
-- **Verify**: `scripts/build-lock.sh cargo test -p micold-daemon --test provisioning_cluster_rest --test provisioning_pod`; `mise run test-core`; quickstart §C1 (start)
+- **Verify**: `scripts/build-lock.sh cargo test -p micold-daemon --test provisioning_cluster_rest --test provisioning_pod`; `mise run test-core`; quickstart §C1 (start, via the client API)
 - **Depends on**: M2
 - **Tier**: full
 
@@ -144,7 +144,7 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot). 
 - **Tasks**: T042–T046
 - **Deliverable**: the owner adds, starts, stops and removes pod daemons in Settings > Daemons with live step progress; members and viewers see no controls.
 - **Satisfies**: US1 and US2 scenarios in the UI; US3 acceptance scenario 1; FR-005, FR-008; SC-001
-- **Verify**: `pnpm --filter client e2e` (provisioned-daemons spec), quickstart §B
+- **Verify**: `pnpm --filter client e2e` (provisioned-daemons spec), quickstart §B and §C1 through the web client (SC-001)
 - **Depends on**: M4
 - **Tier**: full
 

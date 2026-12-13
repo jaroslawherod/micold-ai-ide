@@ -6,17 +6,16 @@ and D16 are rewritten. Dropped decisions are listed in the ledger, "Dropped by t
 
 **Constraint**: #2492 removes `micold_core::{sandbox, ssh, provision, kube}`. Nothing here may call them
 (FR-026). Pod provisioning is new code in `micold_core::orchestrator::provisioning` (neutral) and the
-orchestrator crate. `CancelToken` comes from #2492's neutral `cancel.rs` once merged; until then the
-orchestrator module owns a small local `CancelToken`, which M1 of #2492 replaces by a re-export.
+orchestrator crate. `CancelToken` is #2492's neutral `micold_core::cancel::CancelToken` (already on main), re-exported from the failure module.
 
 ## D1 Start sequence: the pod runs the daemon image, nothing is copied
 
-- **Chosen**: no copy, no SSH, no `exec`. The pod is built like the chart's StatefulSet daemon: a Secret
+- **Chosen**: no copy, no SSH, no `exec`. The pod is built like the chart's StatefulSet daemon, including its `seed` init container (reusing `files/seed-catalog.sh` with kubernetes kind, no listener, the advertise URL and the daemon id) that writes `daemon.toml` and creates the data, home and clone-root directories on the PVC; the config Secret feeds the seed step. A Secret
   `<name>-enroll` holds the single-use token minted at start (`EnrollmentMinter`); an `enroll` init container
   runs `micold-daemon enroll --token-file ... --enroll-url ... --ca-sha256 ... --out-dir <volume>/enrollment`;
   an optional `clone` init container clones the project repository (FR-016a); the main container runs
   `micold-daemon --config <volume>/daemon.toml`, whose `[orchestrator]` keys come from a config Secret
-  `<name>-config`. The orchestrator then waits for the daemon id to link (`AwaitLink`, `LinkOutcomeSink`).
+  `<name>-config`. The enroll Secret is created only when the volume has no enrollment yet and is deleted once `AwaitLink` succeeds (a restart keeps the certificate). The orchestrator then waits for the daemon id to link (`AwaitLink`, `LinkOutcomeSink`).
   Steps: `CreateSecrets`, `CreateVolume`, `CreatePod`, `AwaitPod`, `AwaitLink`, `VersionCheck`.
 - **Why**: reuses the in-repo enrollment pattern; the only sequence needing neither `ssh/` nor `provision/`
   (removed by #2492); the daemon dials out (#1726/#1734) so no client or bridge holds it.

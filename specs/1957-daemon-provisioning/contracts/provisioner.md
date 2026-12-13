@@ -31,8 +31,8 @@ progress, which makes FR-002 true. The trait stays because tests need a second i
 1. Supervisor: CAS `state -> Starting`, open the attempt row. The enrollment token is minted at
    `CreateSecrets`, so a slow earlier step cannot outlive it.
 2. `CreateSecrets`: the config Secret (`daemon.toml`, `[orchestrator]` keys) and the enroll Secret (token),
-   plus only the Secrets the owner allowed (FR-016). `CreateVolume`: the PVC. `CreatePod`: pod with `enroll`
-   init container, optional `clone` init container (FR-016a, git credential only from allowed Secrets), main
+   plus only the Secrets the owner allowed (FR-016). `CreateVolume`: the PVC. `CreatePod`: pod with `seed` and `enroll`
+   init containers, optional `clone` init container (FR-016a, git credential only from allowed Secrets), main
    container. Every created object is appended to the ledger as it is created. A name clash with an object
    lacking our labels fails `NameClash`; it is never adopted.
 3. `AwaitPod`: wait for the pod to run, classifying scheduling, quota and storage-class failures from pod
@@ -41,7 +41,7 @@ progress, which makes FR-002 true. The trait stays because tests need a second i
    then `VersionCheck` passes and state `Running`; `Refused(VersionMismatch)` fails at `VersionCheck` with both
    versions.
 5. Any failure or cancel: `rollback(ledger)` deletes what this attempt created (pod, PVC, Secrets), revokes
-   the unused token, writes `Failed {step, cause, elapsed}` (FR-009). A failure that cannot be rolled back lists
+   the unused token (on success the enroll Secret is deleted once `AwaitLink` passes), writes `Failed {step, cause, elapsed}` (FR-009). A failure that cannot be rolled back lists
    the leftovers in the failure.
 
 ## Pod kind

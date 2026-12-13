@@ -12,11 +12,11 @@ every one calls `authz::may_provision(role)` = owner only, FR-004)
 | `ListProvisioners` | `Provisioners { kinds: [{kind, offered, reason?}] }` | read; any signed-in role may read so the client can hide actions; FR-024 |
 | `ListProvisionedDaemons` | `ProvisionedDaemons { rows }` | read; the same rows as `Snapshot.provisioned`, for first load |
 | `AddProvisionedDaemon { name, settings }` | `ProvisionedDaemon { row }` or `invalid_settings { fields: [{field, reason}] }` or `name_in_use { existing }` | validates, stores nothing on error |
-| `EditProvisionedDaemon { daemon, settings }` | `ProvisionedDaemon` | only in `Stopped` or `Failed`; refused `not_stopped` otherwise (US1 s4) |
+| `EditProvisionedDaemon { daemon, settings }` | `ProvisionedDaemon` | only in `Stopped` or `Failed`; refused `not_stopped` otherwise (US1 s3) |
 | `StartProvisionedDaemon { daemon }` | `Ok` | refused `already_starting`, `kind_unavailable { reason }`; progress via the snapshot |
 | `StopProvisionedDaemon { daemon, confirm_sessions: Vec<SessionRef> }` | `Ok` or `confirmation_required { sessions }` | with active sessions the first call answers the list; the client repeats with it (FR-006) |
 | `RemoveProvisionedDaemon { daemon, confirm: bool }` | `Removed { leftovers: [name] }` or `confirmation_required { will_delete: [name] }` | always confirms (FR-006); registry record removed even when the target is unreachable (FR-021) |
-| `GetStartAttempt { daemon }` | `StartAttempt { steps, output_tail, failure }` | detail view only |
+| `GetStartAttempt { daemon }` | `StartAttempt { steps, failure }` | detail view only |
 | `ReplaceProvisionedDaemon { daemon }` | `Ok` | only `VersionMismatch` with no sessions (FR-007a), else refused `has_sessions` |
 
 `Snapshot.provisioned: Vec<ProvisionedSummary { id, name, kind, desired, state, step?,

@@ -59,7 +59,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-None. Amendment unit state: artifacts trimmed (37b13be91), code trimmed to the pod path (0eb53c22e, e928753da, 1a2ea3148), origin/main merged. Next: reviews recorded below, push, open the design-amendment PR carrying artifacts and the M1 code, then M2.
+Done: rebase (merge) onto origin/main; artifacts trimmed; code trimmed (worker); ledger and "Dropped" section written; review round 1 of the amended artifacts (Opus, snapshot 4e50631de:33c43eb3e) returned CHANGES 5 MAJOR 3 MINOR. All eight fixed in the working tree, UNCOMMITTED when this was written, except F2/F8 code parts: removed `ServerBody::ProvisionedDaemon.public_key` (messages.rs, service.rs) and doc references to `output_tail`. Background job was running `scripts/api-types.sh` then `cargo check -p micold-core -p micold-daemon --all-targets` (logs /tmp/api-types.log, /tmp/chk.log; may be gone).
+Next: (1) `git status`; rerun `scripts/api-types.sh` and the check; `StartAttempt.output_tail` (messages.rs:1844) still exists in code: remove it (and regenerate, fix tests) or keep as pod condition message and say so in contracts/client-api.md; (2) cargo fmt --check, targeted tests (`cargo test -p micold-daemon --test main provision --test provisioning_client_api`, `-p micold-e2e --test provisioning_api`); (3) commit; (4) round 2 reviewer (sonnet, fix diff via review-snapshot.sh diff 4e50631de39a919111ea1ec14ace90b7aa28114d:33c43eb3e8f1bc4b1312319289e5fe74d1eb334b), record-verdict.sh, record rounds in *Review rounds*; (5) review B (code diff) per review.md if time; (6) push `git push -u origin HEAD`, open the design-amendment PR (title ends `(#1957)`, body ends `Refs #1957`, lists the dropped items, holds artifacts AND the M1 pod-path code, ~7k lines trimmed), wait for CI. Then M2.
 
 ## Dropped by the Kubernetes-only decision
 
