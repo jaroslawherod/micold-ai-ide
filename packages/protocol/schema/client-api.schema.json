@@ -3710,7 +3710,7 @@
         },
         {
           "const": "project_busy",
-          "description": "The daemon answered that a desktop holds the project.",
+          "description": "The daemon answered that another client holds the project.",
           "type": "string"
         },
         {
@@ -8020,7 +8020,7 @@
           "description": "How it ended."
         },
         "output": {
-          "description": "The end of its output, only for `warned` and `failed`: a script that went well may have\nechoed what it read, so none of it is sent (as the desktop showed none).",
+          "description": "The end of its output, only for `warned` and `failed`: a script that went well may have\nechoed what it read, so none of it is sent.",
           "items": {
             "type": "string"
           },

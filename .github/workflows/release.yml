@@ -2,7 +2,7 @@ name: release
 
 # Release automation:
 #  1. release-please watches `main` and opens/maintains a release PR from Conventional Commits,
-#     bumping the Cargo version + Cargo.lock and updating CHANGELOG.md (embedded in the app).
+#     bumping the Cargo version + Cargo.lock and updating CHANGELOG.md.
 #  2. When that PR is merged, release-please creates a DRAFT GitHub release and its tag (drafts
 #     are mutable, so this works even with immutable releases enabled); the
 #     `image` jobs build and push the sandbox image for amd64 and arm64; the `publish` job

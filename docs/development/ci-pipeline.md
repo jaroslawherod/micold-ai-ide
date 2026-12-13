@@ -96,7 +96,6 @@ specs/**      micold-docs
 /LICENSE      micold-docs
 /*.png        micold-docs
 .claude/skills/** micold-docs
-/CHANGELOG.md -micold-docs
 ```
 
 That file is the single source of truth. Two consumers read it, both through the same matcher
@@ -114,9 +113,8 @@ nothing in the build, the suite or the package opens them. The rest of that dire
 own runtime state — `worktrees/`, local settings — which is untracked, so it stays code by default
 rather than being declared prose it is not.
 
-**`CHANGELOG.md` is a build input, not documentation.** `micold-core`'s `metadata.rs` does
-`include_str!("../../../CHANGELOG.md")` so the app can show a "what's new" view offline, which
-means changing the changelog changes the binary. It takes the full pipeline.
+**`CHANGELOG.md` is documentation.** The desktop app compiled it into a "what's new" view
+(`metadata.rs`); nothing embeds it since that code went (#2491), so `/*.md` covers it.
 
 To check any path yourself:
 
@@ -174,7 +172,7 @@ A fourth, `rust` (#2382), is true when **any** touched path is declared `micold-
 the root Rust and tool pins (`Cargo.toml`, `Cargo.lock`, `clippy.toml`, `rustfmt.toml`,
 `rust-toolchain*`, `mise.toml`, `.cargo/**`, `.config/**`), `scripts/**`, `deploy/**`,
 `packaging/**`, `Dockerfile*`, `assets/**`, every workflow and local action, `packages/protocol/**`
-(generated from the Rust API types), `CHANGELOG.md` and the few docs a test reads. The set is
+(generated from the Rust API types) and the few docs a test reads. The set is
 deliberately wider than the crates, because it must cover everything a Rust test or a shell suite
 can read. A client-only or documentation-only change leaves it false. Every failure path (a missing
 base, an unreadable diff, the `full-ci` label) lands on `rust=true`. Jobs read it as described in

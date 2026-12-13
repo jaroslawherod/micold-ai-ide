@@ -75,7 +75,7 @@ start_stack() {
   local i
   for i in $(seq 1 100); do
     # The sign-in link is minted after the forwards start: wait for the line that prints it too.
-    [ "$(grep -c 'port-forward' "$log")" -ge 2 ] && grep -q 'web client' "$log.out" && break
+    [ "$(grep -c 'port-forward' "$log")" -ge 2 ] && grep -q 'local-stack: sign in' "$log.out" && break
     kill -0 "$stack" 2>/dev/null || break
     sleep 0.1
   done
@@ -114,7 +114,7 @@ has "$l" "docker build -f $ROOT/Dockerfile.orchestrator -t micold-orchestrator:l
 has "$l" "docker build -f $ROOT/Dockerfile.orchestrator --target daemon -t micold-daemon:local $ROOT" && pass "daemon image (with git) built" || fail "daemon image not built"
 has "$l" "docker build -f $ROOT/Dockerfile.web --build-arg EXPO_PUBLIC_ORCHESTRATOR_URL=ws://127.0.0.1:$api/api/ws -t micold-web:local $ROOT" && pass "web image built with the forwarded URL" || fail "web image not built"
 has "$l" "docker save -o " && [ "$(grep -c '^kind load image-archive --name micold-local ' "$l")" = 3 ] && pass "all three images loaded" || fail "images not loaded"
-has "$l" "helm upgrade --install micold $ROOT/deploy/helm/micold --kube-context kind-micold-local --namespace micold --create-namespace -f $ROOT/deploy/helm/micold/ci/local.yaml --set hostData.path=/var/micold-local --set-file postgres.password=$data/postgres-password --wait --timeout 10m" && pass "chart installed with ci/local.yaml" || fail "helm: $(grep helm "$l")"
+has "$l" "helm upgrade --install micold $ROOT/deploy/helm/micold --kube-context kind-micold-local --namespace micold --create-namespace -f $ROOT/deploy/helm/micold/ci/local.yaml --set hostData.path=/var/micold-local --set daemons.count=2 --set-file postgres.password=$data/postgres-password --wait --timeout 10m" && pass "chart installed with ci/local.yaml" || fail "helm: $(grep helm "$l")"
 has "$l" "kubectl --context kind-micold-local -n micold port-forward deployment/micold-orchestrator $api:8730" && pass "API forwarded to its port" || fail "no API forward"
 has "$l" "kubectl --context kind-micold-local -n micold port-forward service/micold-web $web:8731" && pass "web forwarded to its port" || fail "no web forward"
 # #1733: the link is made in the orchestrator pod against its Postgres store, and the URL is printed.
@@ -270,6 +270,34 @@ for bad in / "$tmp" "$(dirname "$tmp")" "$tmp/real/" "$tmp/real/."; do
   sub reset-bad reset MICOLD_LOCAL_DATA_DIR="$bad"
   [ $? = 1 ] && grep -q "refusing to remove" "$tmp/reset-bad.out" && [ -d "$tmp/real" ] && [ -d "$tmp/bin" ] && pass "reset refuses $bad" || fail "reset $bad: $(cat "$tmp/reset-bad.out")"
 done
+
+# #2317 FR-002: MICOLD_LOCAL_DAEMONS sets daemons.count (1 to 8, default 2); empty is the default.
+run_stack "$tmp/d-empty" MICOLD_LOCAL_DAEMONS=
+has "$tmp/d-empty" "--set daemons.count=2 " && pass "an empty MICOLD_LOCAL_DAEMONS is the default of 2" || fail "empty daemons: $(grep helm "$tmp/d-empty")"
+run_stack "$tmp/d-one" MICOLD_LOCAL_DAEMONS=1 MICOLD_LOCAL_DATA_DIR="$tmp/d-one-data"
+all "MICOLD_LOCAL_DAEMONS=1 gives daemons.count=1 and only daemon-0" \
+  'has "$tmp/d-one" "--set daemons.count=1 "' '[ -d "$tmp/d-one-data/daemon-0" ]' '[ ! -e "$tmp/d-one-data/daemon-1" ]'
+run_stack "$tmp/d-three" MICOLD_LOCAL_DAEMONS=3 MICOLD_LOCAL_DATA_DIR="$tmp/d-three-data"
+all "MICOLD_LOCAL_DAEMONS=3 gives daemons.count=3 and creates daemon-2" \
+  'has "$tmp/d-three" "--set daemons.count=3 "' '[ -d "$tmp/d-three-data/daemon-2" ]'
+for v in 0 9 02 -1 two 1.5; do
+  : >"$tmp/d-bad"
+  rm -rf "$tmp/d-bad-home"; mkdir "$tmp/d-bad-home"
+  rc=0
+  env -i "${ports[@]}" PATH="$tmp/bin:$base" HOME="$tmp/d-bad-home" XDG_RUNTIME_DIR="$tmp/run" STUB_LOG="$tmp/d-bad" MICOLD_LOCAL_DAEMONS="$v" timeout 60 "$SCRIPT" >"$tmp/d-bad.out" 2>&1 || rc=$?
+  [ "$rc" = 2 ] && grep -qxF "local-stack: MICOLD_LOCAL_DAEMONS=$v is not a whole number from 1 to 8" "$tmp/d-bad.out" && only_probe "$tmp/d-bad" && [ -z "$(ls -A "$tmp/d-bad-home")" ] \
+    && pass "MICOLD_LOCAL_DAEMONS=$v is refused before any change" || fail "MICOLD_LOCAL_DAEMONS=$v: rc=$rc $(cat "$tmp/d-bad.out" "$tmp/d-bad"; ls -A "$tmp/d-bad-home")"
+done
+
+# #2317 FR-011: one sign-in line per daemon after the web client line, in index order.
+exp2="local-stack: sign in      kubectl --context kind-micold-local -n micold exec -it deployment/micold-orchestrator -c daemon-0 -- claude auth login   (local-0, once; kept in $data/daemon-0)"
+exp2b="${exp2//daemon-0/daemon-1}"; exp2b="${exp2b//local-0/local-1}"
+grep -A2 '^local-stack: web client' "$tmp/d-empty.out" >"$tmp/si2"
+[ "$(sed -n 2p "$tmp/si2")" = "$exp2" ] && [ "$(sed -n 3p "$tmp/si2")" = "$exp2b" ] && [ "$(grep -c '^local-stack: sign in' "$tmp/d-empty.out")" = 2 ] \
+  && pass "the default run prints one sign-in line per daemon, daemon-0 then daemon-1" || fail "sign-in lines: $(cat "$tmp/d-empty.out")"
+all "MICOLD_LOCAL_DAEMONS=3 prints three sign-in lines in index order" \
+  '[ "$(grep -c "^local-stack: sign in" "$tmp/d-three.out")" = 3 ]' \
+  '[ "$(grep "^local-stack: sign in" "$tmp/d-three.out" | grep -o -- "-c daemon-[0-9]" | tr "\n" " ")" = "-c daemon-0 -c daemon-1 -c daemon-2 " ]'
 
 # Ports overridable.
 run_stack "$tmp/ports" MICOLD_LOCAL_API_PORT=9730 MICOLD_LOCAL_WEB_PORT=9731

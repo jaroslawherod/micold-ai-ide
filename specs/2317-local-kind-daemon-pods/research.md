@@ -69,7 +69,7 @@ code as it stands on `main`.
   daemons:
     resources:
       requests: {cpu: 500m, memory: 512Mi}
-      limits: {cpu: "4", memory: 6Gi}
+      limits: {cpu: "4", memory: 8Gi}
   ```
   rendered with `toYaml` under `resources:` in every `daemon-<i>` container only; not in `seed-<i>`,
   the orchestrator, `test-daemon` or the web container (FR-007, FR-008).

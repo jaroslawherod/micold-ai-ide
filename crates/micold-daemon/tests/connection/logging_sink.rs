@@ -72,7 +72,7 @@ fn spawn_daemon(
 
 #[test]
 fn an_inherited_journal_stream_does_not_silence_the_log_file() {
-    // The desktop case: the client was started by the graphical session, so it carries systemd's
+    // The graphical-session case: the client was started by the graphical session, so it carries systemd's
     // `JOURNAL_STREAM`, and it hands that variable to the daemon it spawns — whose stderr it has
     // already redirected to /dev/null. Reading the variable's *presence* as evidence about our own
     // fd 2 chooses journald, and every line is discarded (BUG-015).
