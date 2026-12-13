@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2349
 - **Worktree branch**: fix/2349_web-client-mcp-confirmation-follow-ups-late
 - **Started**: 2026-12-10
-- **Phase**: milestone M2
-- **Next step**: merge PR #2493 (reviews A and B recorded CLEAN), then M3 (T025–T035)
+- **Phase**: milestone M3
+- **Next step**: merge the M3 PR, then the close unit (T036–T037)
 
 ## Pull requests
 
@@ -19,15 +19,16 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|
 | #2355 | design (spec, plan, tasks) | merged | 5d4ed3adecdafa04b20e00995f4a2fd28d3373ca |
 | #2488 | M1 | merged | bd2195d93f74ab06eda514ef161979bffe56dee1 |
-| #2493 | M2 | open | — |
+| #2493 | M2 | merged | 53c5ec5b5b1290722e523267c443b89e6ebda15c |
+| #2501 | M3 | open | — |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
 | M1 | T001–T015 | full | Late confirmation by follow-up call: `pending` with id, 10 min retained prompt, `confirmation_id` follow-up performs once after all re-checks | #2488 | merged |
-| M2 | T016–T024 | full | Named confirmation outcomes with id and own message; retained prompts withdrawn on target/caller gone; audit; 034 contract | #2493 | PR open |
-| M3 | T025–T035 | full | Retained prompt in the client: `retained` on the wire (protocol 110), dialog wording and countdown | — | planned |
+| M2 | T016–T024 | full | Named confirmation outcomes with id and own message; retained prompts withdrawn on target/caller gone; audit; 034 contract | #2493 | merged |
+| M3 | T025–T035 | full | Retained prompt in the client: `retained` on the wire (protocol 110), dialog wording and countdown | #2501 | PR open |
 
 ## Decisions
 
@@ -61,6 +62,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 | A | 2 | 2493 | 8a81240c2f61a94cde39e99172a828c14063ee04 | 9b2bf8873336840630734d308315d2943bcb2ee6:8a81240c2f61a94cde39e99172a828c14063ee04 | CLEAN |
 | B | 1 | 2493 | 8a81240c2f61a94cde39e99172a828c14063ee04 | 9b2bf8873336840630734d308315d2943bcb2ee6:8a81240c2f61a94cde39e99172a828c14063ee04 | CHANGES 2 fixed in 9b68a9403 (cycle-log entry, drift-M2.md) |
 | B | 2 | 2493 | 8a81240c2f61a94cde39e99172a828c14063ee04 | 9b2bf8873336840630734d308315d2943bcb2ee6:8a81240c2f61a94cde39e99172a828c14063ee04 | CLEAN |
+| A (code-review high) | 1 | #2501 | c6ef19023f6e1403066845bc17bc184958093afd | 32c2b657ca6f2127bd78405641afdfbd3d7c032e:d78a8f194807f0dc29645ba2c72437839333d09f | CLEAN: 1 MAJOR (T028 daemon test) fixed, 1 MINOR fixed |
+| B (conformance) | 1 | #2501 | c6ef19023f6e1403066845bc17bc184958093afd | 32c2b657ca6f2127bd78405641afdfbd3d7c032e:d78a8f194807f0dc29645ba2c72437839333d09f | CLEAN after fixes: T028 test, drift-M3.md, cycle-log fixed; round 2 CLEAN |
+| B (conformance) | 2 | #2501 | c6ef19023f6e1403066845bc17bc184958093afd | 32c2b657ca6f2127bd78405641afdfbd3d7c032e:d78a8f194807f0dc29645ba2c72437839333d09f | CLEAN |
 
 ## Declined review findings
 
