@@ -44,7 +44,7 @@ whether to merge.
 | Unit | Project | Goal | Depth | Worktree | Session | State | Question |
 |---|---|---|---|---|---|---|---|
 
-State: `queued N` (N is the start order, see "Queue"), `starting`, `running`, `asking`, `done`, `failed`, `unreachable`. A unit whose child sent
+State: `queued N` (N is the start order, see "Queue"), `starting`, `running`, `asking`, `blocked`, `done`, `failed`, `unreachable`. A unit whose child sent
 `DONE <unit>: ...` (see "Message format") gets `DONE received` in its row (write the message there); a cleaned unit also
 gets `worktree deleted` (see "Cleanup of done units"). A context reset gets `reset requested`, then
 `reset done <date>` (see "Context reset on request"). On a restart read
@@ -273,6 +273,7 @@ close or delete while work is left, and treat a `DONE` that lists "not done" ite
   whose last lines equal the previous tick's (record the last line in the ledger Note: not
   progressing). Questions go to the owner as plain text here, never through `AskUserQuestion` while
   that dialog is unreliable; answers go down as `A <unit>: ...` to that session only.
+- **Blocked units do not hold a slot.** A session whose remaining work waits on something it cannot do itself (another issue or PR not merged, a red `main`, a host without a needed capability, an owner decision) is not progressing, so never wait on it. Record it in the ledger as `blocked` with the blocker (issue or PR number) in the Note, ask the owner once to stop it (`stop_session` needs their OK), and start the next unit in Priority order with the freed slot. If the blocker is itself a queued unit (for example #1740 waits on #1742), start that one first. Each tick check the blockers (`gh issue view`, `gh pr view`): when one clears, resume the blocked unit in Priority order. Do not repeat a blocked unit's question every tick: report it again only when it changes.
 - **Answers that repeat.** A decision the owner already gave (for example "CI is the full gate, an
   agent may push its own branch") is passed down by you to the next session that asks, with the
   owner's wording; anything new about scope, cost, credentials or security goes to the owner.
