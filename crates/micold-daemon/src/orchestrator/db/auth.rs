@@ -46,7 +46,7 @@ const USER: &str = "id, display_name, role, created_at, removed_at";
 const INVITE: &str = "id, token_hash, role, email, created_by, created_at, expires_at, \
     redeemed_by, redeemed_at";
 const ENROLLMENT: &str = "token_id, label, bound_daemon_id, created_by, created_at, expires_at, \
-    redeemed_daemon_id, redeemed_at, revoked_at";
+    redeemed_daemon_id, redeemed_at, revoked_at, refused_reason";
 const ENROLLED: &str = "daemon_id, enrolled_at, token_id, current_serial, current_expires_at, \
     revoked_at, revoke_reason";
 const REFRESH: &str = "token_hash, user_id, family, issued_at, expires_at, revoked_at";
@@ -211,6 +211,7 @@ fn enrollment_of(row: &AnyRow) -> Result<EnrollmentRow, Fail> {
             .transpose()?,
         redeemed_at: opt_time(row, "redeemed_at")?,
         revoked_at: opt_time(row, "revoked_at")?,
+        refused_reason: opt_text(row, "refused_reason")?,
     })
 }
 
@@ -1156,6 +1157,65 @@ impl AuthStore for SqlAuthStore {
             .bind(to_i64(enrollment.expires_at))
             .execute(self.db.pool())
             .await?;
+            Ok(Ok(()))
+        })
+    }
+
+    fn replace_pending_enrollment(
+        &self,
+        enrollment: &NewEnrollment,
+        at: u64,
+    ) -> Result<(), StoreError> {
+        self.run(async {
+            let mut tx = self.db.begin_write().await?;
+            if let Some(bound) = &enrollment.bound_daemon_id {
+                sqlx::query(
+                    "UPDATE enrollments SET revoked_at = $1 WHERE tenant_id = $2 \
+                     AND bound_daemon_id = $3 AND redeemed_at IS NULL AND revoked_at IS NULL",
+                )
+                .bind(to_i64(at))
+                .bind(self.t())
+                .bind(bound.as_str().to_owned())
+                .execute(&mut *tx)
+                .await?;
+            }
+            sqlx::query(
+                "INSERT INTO enrollments (tenant_id, token_hash, token_id, label, bound_daemon_id, \
+                 created_by, created_at, expires_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+            )
+            .bind(self.t())
+            .bind(enrollment.token_hash.as_str().to_owned())
+            .bind(enrollment.token_id.clone())
+            .bind(enrollment.label.clone())
+            .bind(
+                enrollment
+                    .bound_daemon_id
+                    .as_ref()
+                    .map(|id| id.as_str().to_owned()),
+            )
+            .bind(enrollment.created_by.as_ref().map(|user| user.as_str().to_owned()))
+            .bind(to_i64(enrollment.created_at))
+            .bind(to_i64(enrollment.expires_at))
+            .execute(&mut *tx)
+            .await?;
+            tx.commit().await?;
+            Ok(Ok(()))
+        })
+    }
+
+    fn record_enrollment_refusal(&self, token_id: &str, reason: &str) -> Result<(), StoreError> {
+        self.run(async {
+            let done = sqlx::query(
+                "UPDATE enrollments SET refused_reason = $1 WHERE tenant_id = $2 AND token_id = $3",
+            )
+            .bind(reason.to_owned())
+            .bind(self.t())
+            .bind(token_id.to_owned())
+            .execute(self.db.pool())
+            .await?;
+            if done.rows_affected() == 0 {
+                return refuse(refusal::token_unknown("enrollment"));
+            }
             Ok(Ok(()))
         })
     }

@@ -888,3 +888,68 @@ fn the_m1_mapping_moves_into_the_registry_without_loss() {
         1
     );
 }
+
+/// #1731 (FR-011): upgrading a version 14 database that holds several unused tokens for one daemon
+/// id keeps the newest and revokes the rest; a token bound to another id, a redeemed one and an
+/// unbound one are left alone.
+#[test]
+fn the_refusal_migration_keeps_one_pending_token_per_bound_daemon() {
+    for dialect in ["sqlite", "postgres"] {
+        let target = match dialect {
+            "sqlite" => Target::sqlite(),
+            _ => match Target::postgres() {
+                Some(target) => target,
+                None => continue,
+            },
+        };
+        target
+            .run_migrations(migration_dir(dialect, 14, &[]).path())
+            .unwrap();
+        let row = |hash: &str, id: &str, at: u32, bound: &str, redeemed: &str| {
+            format!(
+                "INSERT INTO enrollments (tenant_id, token_hash, token_id, created_at, expires_at, bound_daemon_id, redeemed_at) \
+                 VALUES ('default','{hash}','{id}',{at},9999999999,{bound},{redeemed});"
+            )
+        };
+        target.execute(
+            &[
+                row("a", "ta", 100, "'d1'", "NULL"),
+                row("b", "tb", 200, "'d1'", "NULL"),
+                row("c", "tc", 150, "'d2'", "NULL"),
+                row("d", "td", 100, "'d3'", "50"),
+                row("e", "te", 300, "'d3'", "NULL"),
+                row("f", "tf", 100, "NULL", "NULL"),
+                row("g", "tg", 101, "NULL", "NULL"),
+            ]
+            .concat(),
+        );
+        drop(target.open().unwrap());
+        let pending =
+            |sql: &str| target.int(&format!("SELECT count(*) FROM enrollments WHERE {sql}"));
+        assert_eq!(
+            pending("token_hash = 'a' AND revoked_at = 100"),
+            1,
+            "{dialect}: older revoked at its creation"
+        );
+        assert_eq!(
+            pending("token_hash = 'b' AND revoked_at IS NULL"),
+            1,
+            "{dialect}: newest kept"
+        );
+        assert_eq!(
+            pending("token_hash = 'c' AND revoked_at IS NULL"),
+            1,
+            "{dialect}"
+        );
+        assert_eq!(
+            pending("token_hash IN ('d','e','f','g') AND revoked_at IS NULL"),
+            4,
+            "{dialect}"
+        );
+        assert_eq!(
+            pending("refused_reason IS NOT NULL"),
+            0,
+            "{dialect}: the column starts empty"
+        );
+    }
+}

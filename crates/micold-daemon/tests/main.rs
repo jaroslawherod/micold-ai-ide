@@ -7,6 +7,9 @@
 
 #[path = "support/history.rs"]
 mod history;
+#[cfg(target_os = "linux")]
+#[path = "support/identity_probe.rs"]
+mod identity_probe;
 #[path = "support/mcp.rs"]
 mod mcp;
 #[path = "support/runs.rs"]
@@ -21,6 +24,7 @@ mod config_load;
 mod config_projects;
 mod config_reload;
 mod every_test_file_is_wired;
+mod identity_guard;
 mod image_binaries;
 mod log_redaction;
 mod mcp_relay;

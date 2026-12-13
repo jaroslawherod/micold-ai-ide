@@ -55,6 +55,18 @@ pub enum RequestBody {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         bound_daemon_id: Option<String>,
     },
+    /// Mint a token for a managed daemon, render its `daemon.toml` and deliver both to its
+    /// placement; answered `daemon_provisioned` (never the token), or refused with a stable reason
+    /// (#1731). Owner only.
+    ProvisionDaemon {
+        /// The daemon id the token is bound to.
+        daemon_id: String,
+        /// Where the daemon runs.
+        placement: ProvisionPlacement,
+        /// Seconds the token stays valid, 300 to 86400; 3600 when absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ttl_seconds: Option<u64>,
+    },
     /// Every enrollment token, newest first, never with its secret; answered `enrollment_tokens`
     /// (#1729 FR-019). Owner only.
     ListEnrollmentTokens,
@@ -1567,6 +1579,7 @@ impl RequestBody {
             | Self::UpdateProject { .. }
             | Self::DeleteProject { .. }
             | Self::CreateEnrollmentToken { .. }
+            | Self::ProvisionDaemon { .. }
             | Self::ListEnrollmentTokens
             | Self::RevokeEnrollmentToken { .. }
             | Self::RevokeDaemon { .. }
@@ -1676,6 +1689,8 @@ pub enum ServerBody {
     },
     /// The answer to `create_enrollment_token`: the secret, once (#1729 FR-019).
     EnrollmentTokenCreated(CreatedEnrollmentToken),
+    /// The answer to `provision_daemon`: what was delivered, never the token (#1731).
+    DaemonProvisioned(DaemonProvisioned),
     /// The answer to `list_enrollment_tokens`: newest first, never a secret.
     EnrollmentTokens {
         /// The tokens.
@@ -2364,6 +2379,62 @@ pub struct DaemonDetail {
     /// Its certificate, when it enrolled with one (#1729 FR-022).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cert: Option<DaemonCert>,
+    /// How far its enrollment has got, for a daemon the orchestrator provisioned or holds a token
+    /// for (#1731, FR-006).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enrollment: Option<EnrollmentStateView>,
+}
+
+/// Where a provisioned daemon runs (#1731): `kind` is `host`, `ssh`, `container` or `pod`, and the
+/// other fields are the ones that kind needs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ProvisionPlacement {
+    /// `host`, `ssh`, `container` or `pod`.
+    pub kind: String,
+    /// ssh: the SSH target (`user@host` or a configured name).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ssh_target: Option<String>,
+    /// container: the runtime (`docker` or `podman`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runtime: Option<String>,
+    /// container: the running container's name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub container: Option<String>,
+    /// pod: the kubeconfig context.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context: Option<String>,
+    /// pod: the namespace.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub namespace: Option<String>,
+}
+
+/// The reply to `provision_daemon`. It has no token field: the token is delivered, not shown (FR-003).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct DaemonProvisioned {
+    /// The daemon id.
+    pub daemon_id: String,
+    /// The public id of the token that was minted.
+    pub token_id: String,
+    /// Unix seconds after which the token cannot be redeemed.
+    pub expires_at: u64,
+    /// The paths that were delivered.
+    pub delivered: Vec<String>,
+}
+
+/// A daemon's enrollment state as the list shows it (#1731, FR-006).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct EnrollmentStateView {
+    /// `pending`, `enrolled`, `expired`, `revoked`, `refused` or `delivery_failed`.
+    pub state: String,
+    /// pending: Unix seconds the token expires.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<u64>,
+    /// refused or delivery_failed: why; never a secret.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    /// delivery_failed: the step that failed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step: Option<String>,
 }
 
 /// A user's role as the owner operations name it (#1733).
@@ -3012,6 +3083,30 @@ mod tests {
             "daemon":"d1","id":8,"operation":"delete_worktree","target":"fix/1",
             "requester":"main","expires_in_ms":1000,"self_targeted":true,
             "unsaved_files":2,"unpushed_commits":1}]}));
+    }
+
+    /// #1731 FR-003: the provisioning reply names what was delivered and has no token field.
+    #[test]
+    fn the_provisioning_reply_round_trips_and_cannot_carry_a_token() {
+        let reply = json!({"id":4,"type":"daemon_provisioned","daemon_id":"box-1",
+            "token_id":"ab12","expires_at":1000,"delivered":["/d/daemon.toml"]});
+        round_trips_server(reply.clone());
+        let with_token = json!({"id":4,"type":"daemon_provisioned","daemon_id":"box-1",
+            "token_id":"ab12","expires_at":1000,"delivered":[],"token":"mce_SECRET"});
+        let parsed: ServerMessage = serde_json::from_value(with_token).expect("extra key ignored");
+        assert!(!serde_json::to_string(&parsed)
+            .unwrap()
+            .contains("mce_SECRET"));
+        let ask = request(
+            r#"{"id":5,"type":"provision_daemon","daemon_id":"box-1","placement":{"kind":"host"}}"#,
+        );
+        assert!(matches!(
+            ask.body,
+            RequestBody::ProvisionDaemon {
+                ttl_seconds: None,
+                ..
+            }
+        ));
     }
 
     #[test]

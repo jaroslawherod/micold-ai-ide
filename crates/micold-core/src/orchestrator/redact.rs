@@ -41,6 +41,37 @@ impl<T> fmt::Display for Secret<T> {
     }
 }
 
+/// `text` with every enrollment token (`mce_...`) and PEM private-key block replaced by
+/// [`REDACTED`]: what a delivery failure's reason passes through before it is logged, audited or
+/// sent to a client (#1731, FR-003).
+pub fn scrub_secrets(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while !rest.is_empty() {
+        if let Some(after) = rest.strip_prefix("-----BEGIN ") {
+            let end = after.find("-----END ").and_then(|at| {
+                let from = at + "-----END ".len();
+                after[from..]
+                    .find("-----")
+                    .map(|close| from + close + "-----".len())
+            });
+            out.push_str(REDACTED);
+            rest = end.map_or("", |end| &after[end..]);
+        } else if rest.starts_with(super::enroll::TOKEN_PREFIX) {
+            let len = rest
+                .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '-'))
+                .unwrap_or(rest.len());
+            out.push_str(REDACTED);
+            rest = &rest[len..];
+        } else {
+            let c = rest.chars().next().unwrap_or_default();
+            out.push(c);
+            rest = &rest[c.len_utf8()..];
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -58,5 +89,24 @@ mod tests {
         let secret = Secret::new(vec![1u8, 2]);
         assert_eq!(secret.expose(), &[1, 2]);
         assert_eq!(secret.into_inner(), vec![1, 2]);
+    }
+    #[test]
+    fn scrub_secrets_removes_tokens_and_key_blocks_and_keeps_the_rest() {
+        let text = "write failed: token mce_AbC-12_x rejected, key -----BEGIN PRIVATE KEY-----\nMIIB\n-----END PRIVATE KEY-----\n done é";
+        let scrubbed = scrub_secrets(text);
+        assert!(
+            !scrubbed.contains("AbC") && !scrubbed.contains("MIIB"),
+            "{scrubbed}"
+        );
+        assert!(
+            scrubbed.starts_with("write failed: token [redacted] rejected"),
+            "{scrubbed}"
+        );
+        assert!(scrubbed.ends_with("done é"), "{scrubbed}");
+        assert_eq!(scrub_secrets("nothing here"), "nothing here");
+        assert_eq!(
+            scrub_secrets("-----BEGIN KEY-----\nunterminated"),
+            "[redacted]"
+        );
     }
 }

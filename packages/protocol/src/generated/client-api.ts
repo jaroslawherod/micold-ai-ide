@@ -53,6 +53,21 @@ export type ClientRequest1 =
       type: "create_enrollment_token";
     }
   | {
+      /**
+       * The daemon id the token is bound to.
+       */
+      daemon_id: string;
+      /**
+       * Where the daemon runs.
+       */
+      placement: ProvisionPlacement;
+      /**
+       * Seconds the token stays valid, 300 to 86400; 3600 when absent.
+       */
+      ttl_seconds?: number | null;
+      type: "provision_daemon";
+    }
+  | {
       type: "list_enrollment_tokens";
     }
   | {
@@ -1321,6 +1336,9 @@ export type ServerMessage1 =
   | (CreatedEnrollmentToken & {
       type: "enrollment_token_created";
     })
+  | (DaemonProvisioned & {
+      type: "daemon_provisioned";
+    })
   | {
       /**
        * The tokens.
@@ -2237,6 +2255,36 @@ export type ErrorCode =
   | "upstream_unsupported";
 
 /**
+ * Where a provisioned daemon runs (#1731): `kind` is `host`, `ssh`, `container` or `pod`, and the
+ * other fields are the ones that kind needs.
+ */
+export interface ProvisionPlacement {
+  /**
+   * container: the running container's name.
+   */
+  container?: string | null;
+  /**
+   * pod: the kubeconfig context.
+   */
+  context?: string | null;
+  /**
+   * `host`, `ssh`, `container` or `pod`.
+   */
+  kind: string;
+  /**
+   * pod: the namespace.
+   */
+  namespace?: string | null;
+  /**
+   * container: the runtime (`docker` or `podman`).
+   */
+  runtime?: string | null;
+  /**
+   * ssh: the SSH target (`user@host` or a configured name).
+   */
+  ssh_target?: string | null;
+}
+/**
  * A position in the change feed: the orchestrator's epoch and a sequence number in it.
  */
 export interface Position {
@@ -2492,6 +2540,11 @@ export interface DaemonDetail {
    */
   cert?: DaemonCert | null;
   /**
+   * How far its enrollment has got, for a daemon the orchestrator provisioned or holds a token
+   * for (#1731, FR-006).
+   */
+  enrollment?: EnrollmentStateView | null;
+  /**
    * The names of the variables it no longer passes on to sessions, from its one-time upgrade
    * notice (#2175, FR-046): names only; absent when it sent none or none is pending.
    */
@@ -2535,6 +2588,27 @@ export interface DaemonCert {
   state: string;
 }
 /**
+ * A daemon's enrollment state as the list shows it (#1731, FR-006).
+ */
+export interface EnrollmentStateView {
+  /**
+   * pending: Unix seconds the token expires.
+   */
+  expires_at?: number | null;
+  /**
+   * refused or delivery_failed: why; never a secret.
+   */
+  reason?: string | null;
+  /**
+   * `pending`, `enrolled`, `expired`, `revoked`, `refused` or `delivery_failed`.
+   */
+  state: string;
+  /**
+   * delivery_failed: the step that failed.
+   */
+  step?: string | null;
+}
+/**
  * A created enrollment token and what a daemon needs to use it (#1729, contracts/client-api.md).
  * Its `Debug` hides the secret.
  */
@@ -2571,6 +2645,27 @@ export interface CreatedEnrollmentToken {
    * The orchestrator's public base URL; empty when it has none.
    */
   url: string;
+}
+/**
+ * The reply to `provision_daemon`. It has no token field: the token is delivered, not shown (FR-003).
+ */
+export interface DaemonProvisioned {
+  /**
+   * The daemon id.
+   */
+  daemon_id: string;
+  /**
+   * The paths that were delivered.
+   */
+  delivered: string[];
+  /**
+   * Unix seconds after which the token cannot be redeemed.
+   */
+  expires_at: number;
+  /**
+   * The public id of the token that was minted.
+   */
+  token_id: string;
 }
 /**
  * An enrollment token as the list shows it: no secret, not even a hash (#1729 FR-019).

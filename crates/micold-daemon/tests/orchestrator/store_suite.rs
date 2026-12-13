@@ -772,6 +772,101 @@ pub(super) fn an_enrollment_token_is_refused_twice(backend: &mut impl FullBacken
     refused(auth.create_enrollment(&enrollment("e1", T + 50)));
 }
 
+fn bound(token: &str, daemon: &str, at: u64) -> NewEnrollment {
+    NewEnrollment {
+        bound_daemon_id: Some(wire(daemon)),
+        created_at: at,
+        ..enrollment(token, T + 500)
+    }
+}
+
+pub(super) fn a_bound_token_replaces_the_pending_one_for_its_daemon(
+    backend: &mut impl FullBackend,
+) {
+    let t = tenant("default");
+    let auth = backend.auth(&t);
+    auth.replace_pending_enrollment(&bound("b1", "box", T), T)
+        .unwrap();
+    auth.replace_pending_enrollment(&bound("o1", "other", T), T)
+        .unwrap();
+    auth.replace_pending_enrollment(&bound("b2", "box", T + 5), T + 5)
+        .unwrap();
+    let row = |token: &str| auth.enrollment_by_hash(&hash(token)).unwrap().unwrap();
+    assert_eq!(
+        row("b1").revoked_at,
+        Some(T + 5),
+        "the unused one is revoked"
+    );
+    assert_eq!(row("b2").revoked_at, None);
+    assert_eq!(row("o1").revoked_at, None, "another daemon's token stays");
+    // A redeemed token is not revoked by a later replace.
+    auth.redeem_enrollment_issuing(&hash("b2"), &redemption("box", "0a"), T + 6)
+        .unwrap();
+    auth.replace_pending_enrollment(&bound("b3", "box", T + 7), T + 7)
+        .unwrap();
+    assert_eq!(row("b2").revoked_at, None);
+}
+
+pub(super) fn a_second_pending_token_for_one_daemon_is_refused_by_the_store(
+    backend: &mut impl FullBackend,
+) {
+    let t = tenant("default");
+    let auth = backend.auth(&t);
+    auth.create_enrollment(&bound("b1", "box", T)).unwrap();
+    refused(auth.create_enrollment(&bound("b2", "box", T + 1)));
+    auth.create_enrollment(&enrollment("u1", T + 50)).unwrap();
+    auth.create_enrollment(&enrollment("u2", T + 50)).unwrap();
+}
+
+pub(super) fn a_refusal_is_recorded_on_its_token_and_an_unknown_one_is_refused(
+    backend: &mut impl FullBackend,
+) {
+    let t = tenant("default");
+    let auth = backend.auth(&t);
+    auth.create_enrollment(&enrollment("e1", T + 50)).unwrap();
+    assert_eq!(
+        auth.enrollment_by_hash(&hash("e1"))
+            .unwrap()
+            .unwrap()
+            .refused_reason,
+        None
+    );
+    auth.record_enrollment_refusal("id-e1", "token_expired")
+        .unwrap();
+    let row = auth.enrollment_by_hash(&hash("e1")).unwrap().unwrap();
+    assert_eq!(row.refused_reason.as_deref(), Some("token_expired"));
+    refused(auth.record_enrollment_refusal("id-nope", "token_expired"));
+}
+
+pub(super) fn concurrent_replaces_for_one_daemon_leave_one_live_token(
+    backend: &mut impl FullBackend,
+) {
+    let t = tenant("default");
+    let auth = backend.auth(&t);
+    for round in 0..10u64 {
+        let results: Vec<_> = (0..4u64)
+            .map(|n| {
+                let auth = Arc::clone(&auth);
+                let token = format!("r{round}-{n}");
+                std::thread::spawn(move || {
+                    auth.replace_pending_enrollment(&bound(&token, "box", T + round), T + round)
+                })
+            })
+            .collect::<Vec<_>>()
+            .into_iter()
+            .map(|handle| handle.join().unwrap())
+            .collect();
+        let live = auth
+            .enrollments()
+            .unwrap()
+            .into_iter()
+            .filter(|row| row.redeemed_at.is_none() && row.revoked_at.is_none())
+            .count();
+        assert_eq!(live, 1, "round {round}: {results:?}");
+        assert!(results.iter().any(Result::is_ok), "round {round}");
+    }
+}
+
 pub(super) fn an_unknown_or_expired_enrollment_is_refused(backend: &mut impl FullBackend) {
     let t = tenant("default");
     let auth = backend.auth(&t);
@@ -1167,6 +1262,10 @@ macro_rules! auth_tests {
             an_enrollment_token_is_refused_twice,
             an_unknown_or_expired_enrollment_is_refused,
             an_enrollment_is_redeemed_once_across_reopen,
+            a_bound_token_replaces_the_pending_one_for_its_daemon,
+            a_second_pending_token_for_one_daemon_is_refused_by_the_store,
+            a_refusal_is_recorded_on_its_token_and_an_unknown_one_is_refused,
+            concurrent_replaces_for_one_daemon_leave_one_live_token,
             two_tenants_on_one_backend_see_disjoint_rows,
             an_invite_creates_its_user_and_identity_once_with_the_invites_role,
             a_removed_users_identity_moves_to_the_user_a_new_invite_creates,

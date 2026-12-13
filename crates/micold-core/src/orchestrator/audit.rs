@@ -60,6 +60,28 @@ impl NewAuditEntry {
         })
     }
 
+    /// A provisioning of `daemon_id` on a `kind` placement by `actor`, with its outcome: never the
+    /// token (#1731, FR-008).
+    pub fn provisioned(
+        at: u64,
+        actor: &str,
+        daemon_id: &str,
+        kind: &str,
+        outcome: &str,
+    ) -> Result<Self, StoreError> {
+        let detail = format!(
+            "kind={kind} outcome={}",
+            super::redact::scrub_secrets(outcome)
+        );
+        Self::new(
+            at,
+            actor,
+            super::enroll::action::DAEMON_PROVISIONED,
+            daemon_id,
+            &detail,
+        )
+    }
+
     /// Unix seconds.
     pub fn at(&self) -> u64 {
         self.at
@@ -192,6 +214,21 @@ impl AuditStore for MemoryAuditStore {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_provisioning_entry_names_actor_daemon_kind_and_outcome_and_never_a_token() {
+        let entry =
+            NewAuditEntry::provisioned(5, "u1", "box", "ssh", "failed: mce_SECRET1 rejected")
+                .unwrap();
+        assert_eq!(
+            (entry.actor(), entry.action(), entry.target()),
+            ("u1", "daemon.provisioned", "box")
+        );
+        assert_eq!(
+            entry.detail(),
+            "kind=ssh outcome=failed: [redacted] rejected"
+        );
+    }
+
     use super::*;
 
     #[test]

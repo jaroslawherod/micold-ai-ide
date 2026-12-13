@@ -540,6 +540,42 @@
           "type": "object"
         },
         {
+          "description": "Mint a token for a managed daemon, render its `daemon.toml` and deliver both to its\nplacement; answered `daemon_provisioned` (never the token), or refused with a stable reason\n(#1731). Owner only.",
+          "properties": {
+            "daemon_id": {
+              "description": "The daemon id the token is bound to.",
+              "type": "string"
+            },
+            "placement": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/ProvisionPlacement"
+                }
+              ],
+              "description": "Where the daemon runs."
+            },
+            "ttl_seconds": {
+              "description": "Seconds the token stays valid, 300 to 86400; 3600 when absent.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "type": {
+              "const": "provision_daemon",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon_id",
+            "placement"
+          ],
+          "type": "object"
+        },
+        {
           "description": "Every enrollment token, newest first, never with its secret; answered `enrollment_tokens`\n(#1729 FR-019). Owner only.",
           "properties": {
             "type": {
@@ -3156,6 +3192,17 @@
           ],
           "description": "Its certificate, when it enrolled with one (#1729 FR-022)."
         },
+        "enrollment": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/EnrollmentStateView"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How far its enrollment has got, for a daemon the orchestrator provisioned or holds a token\nfor (#1731, FR-006)."
+        },
         "env_notice": {
           "description": "The names of the variables it no longer passes on to sessions, from its one-time upgrade\nnotice (#2175, FR-046): names only; absent when it sent none or none is pending.",
           "items": {
@@ -3204,6 +3251,39 @@
         "protocol_version",
         "last_seen",
         "capabilities"
+      ],
+      "type": "object"
+    },
+    "DaemonProvisioned": {
+      "description": "The reply to `provision_daemon`. It has no token field: the token is delivered, not shown (FR-003).",
+      "properties": {
+        "daemon_id": {
+          "description": "The daemon id.",
+          "type": "string"
+        },
+        "delivered": {
+          "description": "The paths that were delivered.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "expires_at": {
+          "description": "Unix seconds after which the token cannot be redeemed.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "token_id": {
+          "description": "The public id of the token that was minted.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "daemon_id",
+        "token_id",
+        "expires_at",
+        "delivered"
       ],
       "type": "object"
     },
@@ -3286,6 +3366,42 @@
           "type": "string"
         }
       ]
+    },
+    "EnrollmentStateView": {
+      "description": "A daemon's enrollment state as the list shows it (#1731, FR-006).",
+      "properties": {
+        "expires_at": {
+          "description": "pending: Unix seconds the token expires.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "reason": {
+          "description": "refused or delivery_failed: why; never a secret.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "state": {
+          "description": "`pending`, `enrolled`, `expired`, `revoked`, `refused` or `delivery_failed`.",
+          "type": "string"
+        },
+        "step": {
+          "description": "delivery_failed: the step that failed.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "state"
+      ],
+      "type": "object"
     },
     "EnrollmentTokenRow": {
       "description": "An enrollment token as the list shows it: no secret, not even a hash (#1729 FR-019).",
@@ -4902,6 +5018,54 @@
       ],
       "type": "object"
     },
+    "ProvisionPlacement": {
+      "description": "Where a provisioned daemon runs (#1731): `kind` is `host`, `ssh`, `container` or `pod`, and the\nother fields are the ones that kind needs.",
+      "properties": {
+        "container": {
+          "description": "container: the running container's name.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "context": {
+          "description": "pod: the kubeconfig context.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "description": "`host`, `ssh`, `container` or `pod`.",
+          "type": "string"
+        },
+        "namespace": {
+          "description": "pod: the namespace.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "runtime": {
+          "description": "container: the runtime (`docker` or `podman`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ssh_target": {
+          "description": "ssh: the SSH target (`user@host` or a configured name).",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "type": "object"
+    },
     "PullRequest": {
       "description": "The pull request a worktree's branch is shown with (#2061 M4c1).",
       "properties": {
@@ -5566,6 +5730,24 @@
           "properties": {
             "type": {
               "const": "enrollment_token_created",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "allOf": [
+            {
+              "$ref": "#/definitions/DaemonProvisioned"
+            }
+          ],
+          "description": "The answer to `provision_daemon`: what was delivered, never the token (#1731).",
+          "properties": {
+            "type": {
+              "const": "daemon_provisioned",
               "type": "string"
             }
           },

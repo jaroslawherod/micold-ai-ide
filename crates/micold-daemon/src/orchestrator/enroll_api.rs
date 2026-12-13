@@ -7,11 +7,14 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use micold_core::client_api::messages::{
-    CreatedEnrollmentToken, DaemonCert, DaemonDetail, EnrollmentTokenRow, ErrorCode,
+    CreatedEnrollmentToken, DaemonCert, DaemonDetail, DaemonStatus, EnrollmentStateView,
+    EnrollmentTokenRow, ErrorCode,
 };
+use micold_core::orchestrator::auth::EnrollmentRow;
 use micold_core::orchestrator::enroll::{
     CertState, CreateRefusal, CreateToken, EnrollmentService, RevokeTokenRefusal,
 };
+use micold_core::orchestrator::provisioning::{derive_state, DeliveryLog, EnrollmentState};
 use micold_core::orchestrator::UserId;
 use micold_core::protocol::routing::WireDaemonId;
 
@@ -28,7 +31,7 @@ pub struct NewToken {
 }
 
 /// Run `call` on a blocking thread.
-async fn blocking<T: Send + 'static>(
+pub(super) async fn blocking<T: Send + 'static>(
     call: impl FnOnce() -> Result<T, ApiError> + Send + 'static,
 ) -> Result<T, ApiError> {
     tokio::task::spawn_blocking(call).await.unwrap_or_else(|_| {
@@ -39,7 +42,7 @@ async fn blocking<T: Send + 'static>(
     })
 }
 
-fn store_failed(error: impl std::fmt::Display) -> ApiError {
+pub(super) fn store_failed(error: impl std::fmt::Display) -> ApiError {
     tracing::error!(%error, "the enrollment store failed");
     ApiError::new(ErrorCode::Internal, "the enrollment store failed")
 }
@@ -206,25 +209,100 @@ pub async fn revoke_daemon(
     .await
 }
 
-/// `details` with each enrolled daemon's certificate, as of `now`.
-pub async fn with_certs(
+/// `details` with each enrolled daemon's certificate and each provisioned daemon's enrollment
+/// state, as of `now`; a daemon that holds a token or a delivery attempt but is not linked yet gets
+/// a row of its own (#1731, FR-006).
+pub async fn with_enrollment(
     service: Option<Arc<EnrollmentService>>,
+    log: Option<Arc<DeliveryLog>>,
     mut details: Vec<DaemonDetail>,
     now: u64,
 ) -> Result<Vec<DaemonDetail>, ApiError> {
     let Some(service) = service else {
         return Ok(details);
     };
-    let states: HashMap<WireDaemonId, (CertState, u64)> =
-        blocking(move || service.cert_states(now).map_err(store_failed)).await?;
+    let (states, rows) = blocking(move || {
+        Ok((
+            service.cert_states(now).map_err(store_failed)?,
+            service.list().map_err(store_failed)?,
+        ))
+    })
+    .await?;
+    let states: HashMap<String, (CertState, u64)> = states
+        .into_iter()
+        .map(|(id, state)| (id.to_string(), state))
+        .collect();
+    // The list is newest first: the first row bound to an id is its newest token.
+    let mut newest: HashMap<String, EnrollmentRow> = HashMap::new();
+    for row in rows {
+        if let Some(bound) = row.bound_daemon_id.as_ref().map(ToString::to_string) {
+            newest.entry(bound).or_insert(row);
+        }
+    }
+    let view = |id: &str| {
+        let attempt = log.as_ref().and_then(|log| log.latest(id));
+        if newest.get(id).is_none() && attempt.is_none() {
+            return None;
+        }
+        derive_state(
+            states.contains_key(id),
+            newest.get(id),
+            attempt.as_ref(),
+            now,
+        )
+        .map(|state| state_view(&state))
+    };
     for detail in &mut details {
-        let known = detail.id.parse::<WireDaemonId>().ok();
-        if let Some((state, expires_at)) = known.and_then(|id| states.get(&id).copied()) {
+        if let Some((state, expires_at)) = states.get(&detail.id).copied() {
             detail.cert = Some(DaemonCert {
                 state: state.as_str().to_owned(),
                 expires_at: Some(expires_at),
             });
         }
+        detail.enrollment = view(&detail.id);
     }
+    let mut waiting: Vec<&String> = newest
+        .keys()
+        .filter(|id| !details.iter().any(|detail| &detail.id == *id))
+        .collect();
+    waiting.sort();
+    let added: Vec<DaemonDetail> = waiting
+        .into_iter()
+        .filter_map(|id| {
+            Some(DaemonDetail {
+                id: id.clone(),
+                name: id.clone(),
+                status: DaemonStatus::Offline,
+                kind: "unknown".to_owned(),
+                protocol_version: 0,
+                last_seen: 0,
+                capabilities: Vec::new(),
+                env_notice: Vec::new(),
+                cert: None,
+                enrollment: Some(view(id)?),
+            })
+        })
+        .collect();
+    details.extend(added);
     Ok(details)
+}
+
+/// The wire form of `state`.
+fn state_view(state: &EnrollmentState) -> EnrollmentStateView {
+    let mut view = EnrollmentStateView {
+        state: state.as_str().to_owned(),
+        expires_at: None,
+        reason: None,
+        step: None,
+    };
+    match state {
+        EnrollmentState::Pending { expires_at } => view.expires_at = Some(*expires_at),
+        EnrollmentState::Refused { reason } => view.reason = Some(reason.clone()),
+        EnrollmentState::DeliveryFailed { step, reason } => {
+            view.step = Some(step.clone());
+            view.reason = Some(reason.clone());
+        }
+        EnrollmentState::Enrolled | EnrollmentState::Expired | EnrollmentState::Revoked => {}
+    }
+    view
 }

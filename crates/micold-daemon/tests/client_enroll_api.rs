@@ -19,7 +19,7 @@ use micold_core::orchestrator::ca::{BuiltinCa, CertLifetime};
 use micold_core::orchestrator::enroll::{CreateToken, Endpoints, EnrollmentService};
 use micold_core::orchestrator::{MemoryAuthStore, Role, TenantId};
 use micold_daemon::orchestrator::authn::{StaticAuthenticator, STATIC_TOKEN};
-use micold_daemon::orchestrator::enroll_api::with_certs;
+use micold_daemon::orchestrator::enroll_api::with_enrollment;
 use micold_daemon::orchestrator::ws::{self, ApiOptions};
 use serde_json::{json, Value};
 use support::{enroll, now, orchestrator, owner, Ca};
@@ -253,12 +253,18 @@ async fn an_owner_revokes_an_enrolled_daemon_and_the_list_names_its_certificate_
         last_seen: 0,
         capabilities: Vec::new(),
         cert: None,
+        enrollment: None,
         env_notice: Vec::new(),
     };
     let service = Arc::clone(&rig.service);
-    let rows = with_certs(Some(service), vec![detail(&daemon), detail("plain")], now())
-        .await
-        .unwrap();
+    let rows = with_enrollment(
+        Some(service),
+        None,
+        vec![detail(&daemon), detail("plain")],
+        now(),
+    )
+    .await
+    .unwrap();
     let cert = rows[0]
         .cert
         .as_ref()
@@ -271,18 +277,28 @@ async fn an_owner_revokes_an_enrolled_daemon_and_the_list_names_its_certificate_
     );
     // Past its expiry and not renewed.
     let later = now() + 30 * 86_400;
-    let rows = with_certs(Some(Arc::clone(&rig.service)), vec![detail(&daemon)], later)
-        .await
-        .unwrap();
+    let rows = with_enrollment(
+        Some(Arc::clone(&rig.service)),
+        None,
+        vec![detail(&daemon)],
+        later,
+    )
+    .await
+    .unwrap();
     assert_eq!(rows[0].cert.as_ref().unwrap().state, "expired");
 
     let ok = ws
         .ask(json!({"id":1,"type":"revoke_daemon","daemon_id":daemon,"reason":"lost laptop"}))
         .await;
     assert_eq!(ok["type"], "ok", "{ok}");
-    let rows = with_certs(Some(Arc::clone(&rig.service)), vec![detail(&daemon)], now())
-        .await
-        .unwrap();
+    let rows = with_enrollment(
+        Some(Arc::clone(&rig.service)),
+        None,
+        vec![detail(&daemon)],
+        now(),
+    )
+    .await
+    .unwrap();
     assert_eq!(rows[0].cert.as_ref().unwrap().state, "revoked");
     let unknown = ws
         .ask(json!({"id":2,"type":"revoke_daemon","daemon_id":"no-such-daemon","reason":"x"}))
@@ -311,6 +327,7 @@ async fn an_operator_or_a_viewer_is_forbidden_every_enrollment_request_and_nothi
             json!({"id":2,"type":"list_enrollment_tokens"}),
             json!({"id":3,"type":"revoke_enrollment_token","token_id":pending}),
             json!({"id":4,"type":"revoke_daemon","daemon_id":daemon,"reason":"x"}),
+            json!({"id":5,"type":"provision_daemon","daemon_id":"box-9","placement":{"kind":"host"}}),
         ] {
             let reply = ws.ask(request).await;
             assert_eq!(reply["type"], "error", "{role:?} {reply}");

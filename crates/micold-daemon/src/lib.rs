@@ -35,6 +35,9 @@ pub mod history;
 pub mod hooks;
 /// Bounded HTTP/1.1 request handling shared by the loopback listeners (hooks, tool server).
 pub mod http;
+/// Hiding the daemon's identity directory from its sessions with Landlock (#1731, FR-004).
+#[cfg(target_os = "linux")]
+pub mod identity_guard;
 pub mod idle;
 pub mod input_driver;
 pub mod jira_reads;

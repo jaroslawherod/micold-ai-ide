@@ -88,6 +88,11 @@ sha2 = { workspace = true }
 # Ownership/mode verification for the `/tmp` endpoint fallback (protocol.md §1, FR-030).
 libc = { workspace = true }
 
+# #1731 (research R3): a session child is spawned with a Landlock deny of the daemon's identity
+# directory. Linux only; the Windows build keeps `win_job.rs`. MIT OR Apache-2.0.
+[target.'cfg(target_os = "linux")'.dependencies]
+landlock = "0.4"
+
 [dev-dependencies]
 postcard = { workspace = true }
 # `orchestrator/ws_clone_token.rs` serves a private repository from the e2e suite's fake GitHub (#2126 M5b).
@@ -168,6 +173,10 @@ path = "tests/client_enroll_api.rs"
 [[test]]
 name = "enroll_cli"
 path = "tests/enroll_cli.rs"
+
+[[test]]
+name = "provision_daemon"
+path = "tests/provision_daemon.rs"
 
 [[test]]
 name = "enroll_secret_scan"
@@ -447,6 +456,10 @@ path = "tests/sandbox_real_fingerprint.rs"
 [[test]]
 name = "sandbox_real_history"
 path = "tests/sandbox_real_history.rs"
+
+[[test]]
+name = "sandbox_real_identity_hidden"
+path = "tests/sandbox_real_identity_hidden.rs"
 
 [[test]]
 name = "sandbox_real_idle"

@@ -45,6 +45,24 @@ daemon again.
 3. For each daemon, create a new enrollment token and run `micold-daemon enroll` on its machine with
    the new `--ca-sha256` (or the new `ca.crt` as `--ca-file`). Each daemon gets a new id.
 
+## Provisioning a daemon from Settings
+
+An Owner starts a managed daemon with `provision_daemon` (Settings → Daemons). The orchestrator
+makes one enrollment token bound to the daemon id, renders the daemon's `daemon.toml` (only the
+`[orchestrator]` keys `url`, `enroll_url`, `ca_sha256` and `enrollment_token_file`) and delivers the
+file and the token to the placement. The token is never shown: it is in the delivered token file
+(mode `0600`, owned by the daemon's user) and nowhere else, not in the reply, a log line or the audit
+entry. Provisioning again before the daemon enrolls revokes the unused token first and replaces both
+files. A daemon id that is already enrolled is refused `daemon_enrolled` until you revoke it.
+
+A host daemon is delivered to `<data_dir>/managed/<daemon id>/`; start it with
+`micold-daemon --config <data_dir>/managed/<daemon id>/daemon.toml`.
+
+Refusals have a stable reason: `enroll_not_configured` (start the orchestrator with
+`--enroll-listen`), `invalid_placement` (an unknown kind or a missing field), `daemon_enrolled` and
+`delivery_failed` (the step that failed is named and its token is revoked). The daemon list shows
+each provisioned daemon as pending, enrolled, expired, revoked, refused or delivery failed.
+
 ## Rotating the CA
 
 Rotating on purpose (the key may have leaked, or policy says so) is the same as a loss: remove

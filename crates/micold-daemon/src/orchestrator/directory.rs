@@ -357,6 +357,9 @@ pub trait LinkDirectory: Send + Sync {
         None
     }
     /// The time the enrollment rules read, Unix seconds.
+    fn provisioner(&self) -> Option<Arc<super::provision_api::Provisioner>> {
+        None
+    }
     fn enrollment_now(&self) -> u64 {
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -912,6 +915,8 @@ pub struct InProcess {
     setup_locks: Mutex<std::collections::HashMap<(String, String), SetupLock>>,
     /// One watch per online daemon, the feed's source of rows (BUG-2213).
     watches: super::watch::Watches,
+    /// Provisioning (#1731): where host daemons are delivered and what was delivered.
+    provisioner: Option<Arc<super::provision_api::Provisioner>>,
 }
 
 impl InProcess {
@@ -926,7 +931,14 @@ impl InProcess {
             github_api: super::github_api::base_url(),
             setup_commands: Mutex::default(),
             setup_locks: Mutex::default(),
+            provisioner: None,
         }
+    }
+
+    /// This directory, delivering the host daemons it provisions under `dir` (#1731).
+    pub fn with_provision_dir(mut self, dir: Option<std::path::PathBuf>) -> Self {
+        self.provisioner = dir.map(|dir| Arc::new(super::provision_api::Provisioner::new(dir)));
+        self
     }
 
     /// This directory, serving the GitHub token store `tokens` (#2126).
@@ -3681,6 +3693,10 @@ impl LinkDirectory for InProcess {
         self.shared.enrollment().cloned()
     }
 
+    fn provisioner(&self) -> Option<Arc<super::provision_api::Provisioner>> {
+        self.provisioner.clone()
+    }
+
     fn enrollment_now(&self) -> u64 {
         self.shared.wall_secs()
     }
@@ -3703,8 +3719,13 @@ impl LinkDirectory for InProcess {
                     detail
                 })
                 .collect();
-            super::enroll_api::with_certs(self.enrollment_service(), details, self.enrollment_now())
-                .await
+            super::enroll_api::with_enrollment(
+                self.enrollment_service(),
+                self.provisioner().map(|p| Arc::clone(p.log())),
+                details,
+                self.enrollment_now(),
+            )
+            .await
         }
         .boxed()
     }
@@ -4470,6 +4491,7 @@ fn detail_of(record: &DaemonRecord) -> DaemonDetail {
         last_seen: record.last_seen,
         capabilities: record.capabilities.iter().cloned().collect(),
         cert: None,
+        enrollment: None,
         env_notice: Vec::new(),
     }
 }

@@ -85,6 +85,7 @@ impl Api {
             listener,
             allow: OriginAllowList::new([ALLOWED]).unwrap(),
             options,
+            provision_dir: None,
         };
         let task = tokio::spawn(micold_daemon::orchestrator::run_with_api(
             socket.clone(),
@@ -133,6 +134,7 @@ impl Api {
             listener,
             allow: OriginAllowList::new([ALLOWED]).unwrap(),
             options,
+            provision_dir: None,
         };
         let task = tokio::spawn(micold_daemon::orchestrator::run_configured_with_api(
             socket.clone(),

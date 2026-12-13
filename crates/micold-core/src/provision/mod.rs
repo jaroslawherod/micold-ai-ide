@@ -1323,6 +1323,22 @@ mod tests {
         assert_eq!(rotated[1].2, b"tok2");
     }
 
+    /// #1731 T013 (FR-005): the delivered token is written under `umask 077`, mode 0600, by the
+    /// connecting user and nobody else: neither upload changes owner or escalates, so the file
+    /// belongs to the user the daemon runs as.
+    #[tokio::test]
+    async fn the_delivered_token_is_private_and_owned_by_the_connecting_user() {
+        let runs = deliver(delivery(b"tok")).await;
+        for (kind, command, _) in &runs {
+            assert!(command.contains("umask 077"), "{kind}: {command}");
+            assert!(
+                !command.contains("chown") && !command.contains("sudo"),
+                "{kind}: {command}"
+            );
+        }
+        assert!(runs[1].1.contains("chmod 600"), "{}", runs[1].1);
+    }
+
     #[tokio::test]
     async fn a_target_without_a_configuration_uploads_nothing() {
         let fake = Fake::default().say("probe", ok(PROBE_HAVE));

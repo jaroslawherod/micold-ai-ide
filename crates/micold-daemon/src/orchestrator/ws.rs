@@ -40,6 +40,7 @@ use super::directory::{
 };
 use super::enroll_api;
 use super::feed::{Feed, Subscribed, Subscription, BACKLOG, POLL};
+use super::provision_api;
 use super::setup::SetupHandle;
 use super::terminal::{Control, Sent, TerminalHandle};
 use super::tokens::{TokenFailure, TokenService};
@@ -719,6 +720,34 @@ impl Connection {
                 .await
                 .map_err(|e| Box::new(e.to_message(id)))?;
                 ServerBody::EnrollmentTokenCreated(created)
+            }
+            RequestBody::ProvisionDaemon {
+                daemon_id,
+                placement,
+                ttl_seconds,
+            } => {
+                let service = self.enrollment(id)?;
+                let provisioner = self.directory.provisioner().ok_or_else(|| {
+                    Box::new(ServerMessage::refused(
+                        id,
+                        "provisioning_unavailable",
+                        "this orchestrator keeps no managed daemons",
+                    ))
+                })?;
+                let provisioned = provision_api::provision(
+                    service,
+                    &provisioner,
+                    &self.actor(),
+                    provision_api::Request {
+                        daemon_id,
+                        placement,
+                        ttl_seconds,
+                    },
+                    self.directory.enrollment_now(),
+                )
+                .await
+                .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::DaemonProvisioned(provisioned)
             }
             RequestBody::ListEnrollmentTokens => {
                 let service = self.enrollment(id)?;

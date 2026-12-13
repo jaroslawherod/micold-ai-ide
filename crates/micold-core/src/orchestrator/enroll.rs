@@ -50,6 +50,8 @@ pub mod action {
     pub const TOKEN_REVOKED: &str = "enrollment.revoked";
     /// A daemon enrolled.
     pub const DAEMON_ENROLLED: &str = "daemon.enrolled";
+    /// An Owner provisioned a managed daemon (#1731).
+    pub const DAEMON_PROVISIONED: &str = "daemon.provisioned";
     /// A daemon renewed its certificate over its link.
     pub const DAEMON_RENEWED: &str = "daemon.renewed";
     /// An Owner revoked a daemon.
@@ -364,7 +366,7 @@ impl EnrollmentService {
         let token = new_token().map_err(CreateRefusal::Failed)?;
         let token_id = random_hex(8).map_err(CreateRefusal::Failed)?;
         let expires_at = now + ttl;
-        self.store.create_enrollment(&super::auth::NewEnrollment {
+        let enrollment = super::auth::NewEnrollment {
             token_hash: TokenHash::hash_of(&token),
             token_id: token_id.clone(),
             label: label.map(str::to_owned),
@@ -372,13 +374,32 @@ impl EnrollmentService {
             created_by: Some(owner.clone()),
             created_at: now,
             expires_at,
-        })?;
+        };
+        // A token bound to a daemon id replaces that id's unused one in the same step (#1731, FR-011).
+        self.store.replace_pending_enrollment(&enrollment, now)?;
         self.audit_row(now, owner.as_str(), action::TOKEN_CREATED, &token_id, "")?;
         Ok(CreatedToken {
             token_id,
             token,
             expires_at,
         })
+    }
+
+    /// Record that `actor` provisioned `daemon` on a `kind` placement with `outcome`; the outcome
+    /// is scrubbed of token and key text (#1731, FR-008).
+    pub fn record_provisioned(
+        &self,
+        actor: &str,
+        daemon: &str,
+        kind: &str,
+        outcome: &str,
+        now: u64,
+    ) -> Result<(), StoreError> {
+        self.audit
+            .append(&NewAuditEntry::provisioned(
+                now, actor, daemon, kind, outcome,
+            )?)
+            .map(drop)
     }
 
     /// Every token, newest first, with its state computed by [`EnrollmentRow::state`].
@@ -444,9 +465,17 @@ impl EnrollmentService {
             .enrollment_by_hash(&hash)?
             .ok_or(EnrollError::Refused(EnrollRefusal::UnknownToken))?;
         if let Some(refusal) = token_refusal(&row, now) {
+            self.note_refusal(&row.token_id, refusal);
             return Err(EnrollError::Refused(refusal));
         }
-        let csr = ValidCsr::parse(csr).map_err(|e| EnrollError::Refused(e.into()))?;
+        let csr = match ValidCsr::parse(csr) {
+            Ok(csr) => csr,
+            Err(e) => {
+                let refusal = EnrollRefusal::from(e);
+                self.note_refusal(&row.token_id, refusal);
+                return Err(EnrollError::Refused(refusal));
+            }
+        };
         let daemon = match &row.bound_daemon_id {
             Some(bound) => {
                 if csr.subject_daemon().is_some_and(|named| named != bound) {
@@ -494,6 +523,14 @@ impl EnrollmentService {
             not_before: issued.not_before,
             not_after: issued.not_after,
         })
+    }
+
+    /// Remember why a token was refused, for the daemon list (#1731, FR-006). Best effort: the
+    /// refusal itself is what the caller returns.
+    fn note_refusal(&self, token_id: &str, refusal: EnrollRefusal) {
+        let _ = self
+            .store
+            .record_enrollment_refusal(token_id, refusal.as_str());
     }
 
     fn audit_row(

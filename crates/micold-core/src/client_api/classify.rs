@@ -98,6 +98,7 @@ pub const KINDS: &[&str] = &[
     "list_enrollment_tokens",
     "revoke_enrollment_token",
     "revoke_daemon",
+    "provision_daemon",
     "invite_create",
     "user_set_role",
     "user_remove",
@@ -193,6 +194,7 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::DeleteProject { .. }
         // The orchestrator's CA (#1729, FR-019): Owner only, the list included.
         | RequestBody::CreateEnrollmentToken { .. }
+        | RequestBody::ProvisionDaemon { .. }
         | RequestBody::ListEnrollmentTokens
         | RequestBody::RevokeEnrollmentToken { .. }
         | RequestBody::RevokeDaemon { .. }
@@ -309,6 +311,7 @@ mod tests {
             "delete_project" => r#","project":"remote:x/y""#,
             "revoke_enrollment_token" => r#","token_id":"i""#,
             "revoke_daemon" => r#","daemon_id":"d","reason":"r""#,
+            "provision_daemon" => r#","daemon_id":"d","placement":{"kind":"host"}"#,
             "invite_create" => r#","role":"viewer""#,
             "user_set_role" => r#","user":"u","role":"viewer""#,
             "user_remove" => r#","user":"u""#,
@@ -379,6 +382,7 @@ mod tests {
             "list_enrollment_tokens",
             "revoke_enrollment_token",
             "revoke_daemon",
+            "provision_daemon",
             "invite_create",
             "user_set_role",
             "user_remove",

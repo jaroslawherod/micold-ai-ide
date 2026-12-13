@@ -47,6 +47,7 @@ pub mod list;
 pub mod migrate_daemon;
 pub mod ops;
 pub mod projects;
+pub mod provision_api;
 pub mod query;
 mod review_relay;
 mod save;
@@ -379,6 +380,8 @@ pub struct ApiListener {
     pub allow: micold_core::client_api::origin::OriginAllowList,
     /// Its timings.
     pub options: ws::ApiOptions,
+    /// Where host daemons the Owner provisions are kept (#1731); none: provisioning is refused.
+    pub provision_dir: Option<PathBuf>,
 }
 
 impl ApiListener {
@@ -397,6 +400,7 @@ impl ApiListener {
             listener,
             allow,
             options: ws::ApiOptions::default(),
+            provision_dir: None,
         })
     }
 }
@@ -415,6 +419,9 @@ async fn run_ops_first(
     let running = ops.map(Ops::start);
     let opened = opened.await?;
     let mut api = api;
+    if let Some(api) = api.as_mut() {
+        api.provision_dir = Some(auth.data_dir.join("managed"));
+    }
     let _test_control = match api.as_mut() {
         Some(api) if api.options.authenticator.is_none() => {
             start_authn(api, &opened, &auth).await?
@@ -1013,7 +1020,8 @@ async fn serve_all(
         let directory = Arc::new(
             directory::InProcess::new(Arc::clone(&shared))
                 .with_tokens(tokens)
-                .with_github_api(api.options.github_api.clone()),
+                .with_github_api(api.options.github_api.clone())
+                .with_provision_dir(api.provision_dir),
         );
         // #2126 M6: each linked daemon's projects and token migrate into the registry.
         let migrating =

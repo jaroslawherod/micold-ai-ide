@@ -348,6 +348,8 @@ pub struct EnrollmentRow {
     pub redeemed_at: Option<u64>,
     /// Unix seconds it was revoked.
     pub revoked_at: Option<u64>,
+    /// Why the last enroll with this token was refused (#1731, FR-006); never a secret.
+    pub refused_reason: Option<String>,
 }
 
 impl EnrollmentRow {
@@ -635,6 +637,15 @@ pub trait AuthStore: Send + Sync {
     fn revocations(&self) -> Result<Vec<Revocation>, StoreError>;
     /// Create an enrollment; refused when its hash exists.
     fn create_enrollment(&self, enrollment: &NewEnrollment) -> Result<(), StoreError>;
+    /// Create `enrollment` after revoking, at `at`, every pending enrollment bound to the same
+    /// daemon id, in one step: at most one token per id is live (#1731, FR-011).
+    fn replace_pending_enrollment(
+        &self,
+        enrollment: &NewEnrollment,
+        at: u64,
+    ) -> Result<(), StoreError>;
+    /// Record why an enroll with the token `token_id` was refused (#1731, FR-006).
+    fn record_enrollment_refusal(&self, token_id: &str, reason: &str) -> Result<(), StoreError>;
     /// The enrollment whose token hashes to `hash`.
     fn enrollment_by_hash(&self, hash: &TokenHash) -> Result<Option<EnrollmentRow>, StoreError>;
     /// Every enrollment, newest first.
@@ -688,9 +699,15 @@ struct Enrollment {
     used_by_daemon: Option<WireDaemonId>,
     redeemed_at: Option<u64>,
     revoked_at: Option<u64>,
+    refused_reason: Option<String>,
 }
 
 impl Enrollment {
+    /// Neither redeemed nor revoked.
+    fn is_pending(&self) -> bool {
+        self.redeemed_at.is_none() && self.revoked_at.is_none()
+    }
+
     fn row(&self) -> EnrollmentRow {
         EnrollmentRow {
             token_id: self.token_id.clone(),
@@ -702,6 +719,7 @@ impl Enrollment {
             used_by_daemon: self.used_by_daemon.clone(),
             redeemed_at: self.redeemed_at,
             revoked_at: self.revoked_at,
+            refused_reason: self.refused_reason.clone(),
         }
     }
 }
@@ -850,6 +868,46 @@ impl TenantRows {
         }
         count
     }
+}
+
+/// Add `enrollment` to `rows`; refused when its hash or id exists, or when it is bound to a daemon
+/// id that already has a pending token (the SQL stores' unique index, #1731).
+fn insert_enrollment(rows: &mut TenantRows, enrollment: &NewEnrollment) -> Result<(), StoreError> {
+    if rows.enrollments.contains_key(&enrollment.token_hash) {
+        return refused("the enrollment exists");
+    }
+    if rows
+        .enrollments
+        .values()
+        .any(|existing| existing.token_id == enrollment.token_id)
+    {
+        return refused("the enrollment token id exists");
+    }
+    if let Some(bound) = &enrollment.bound_daemon_id {
+        if rows
+            .enrollments
+            .values()
+            .any(|old| old.bound_daemon_id.as_ref() == Some(bound) && old.is_pending())
+        {
+            return refused("the daemon already has a pending enrollment");
+        }
+    }
+    rows.enrollments.insert(
+        enrollment.token_hash.clone(),
+        Enrollment {
+            token_id: enrollment.token_id.clone(),
+            label: enrollment.label.clone(),
+            bound_daemon_id: enrollment.bound_daemon_id.clone(),
+            created_by: enrollment.created_by.clone(),
+            created_at: enrollment.created_at,
+            expires_at: enrollment.expires_at,
+            used_by_daemon: None,
+            redeemed_at: None,
+            revoked_at: None,
+            refused_reason: None,
+        },
+    );
+    Ok(())
 }
 
 impl AuthStore for MemoryAuthStore {
@@ -1334,31 +1392,38 @@ impl AuthStore for MemoryAuthStore {
     }
 
     fn create_enrollment(&self, enrollment: &NewEnrollment) -> Result<(), StoreError> {
+        self.with(|rows| insert_enrollment(rows, enrollment))
+    }
+
+    fn replace_pending_enrollment(
+        &self,
+        enrollment: &NewEnrollment,
+        at: u64,
+    ) -> Result<(), StoreError> {
         self.with(|rows| {
-            if rows.enrollments.contains_key(&enrollment.token_hash) {
-                return refused("the enrollment exists");
+            if let Some(bound) = &enrollment.bound_daemon_id {
+                for old in rows
+                    .enrollments
+                    .values_mut()
+                    .filter(|old| old.bound_daemon_id.as_ref() == Some(bound) && old.is_pending())
+                {
+                    old.revoked_at = Some(at);
+                }
             }
-            if rows
+            insert_enrollment(rows, enrollment)
+        })
+    }
+
+    fn record_enrollment_refusal(&self, token_id: &str, reason: &str) -> Result<(), StoreError> {
+        self.with(|rows| {
+            let Some(enrollment) = rows
                 .enrollments
-                .values()
-                .any(|existing| existing.token_id == enrollment.token_id)
-            {
-                return refused("the enrollment token id exists");
-            }
-            rows.enrollments.insert(
-                enrollment.token_hash.clone(),
-                Enrollment {
-                    token_id: enrollment.token_id.clone(),
-                    label: enrollment.label.clone(),
-                    bound_daemon_id: enrollment.bound_daemon_id.clone(),
-                    created_by: enrollment.created_by.clone(),
-                    created_at: enrollment.created_at,
-                    expires_at: enrollment.expires_at,
-                    used_by_daemon: None,
-                    redeemed_at: None,
-                    revoked_at: None,
-                },
-            );
+                .values_mut()
+                .find(|enrollment| enrollment.token_id == token_id)
+            else {
+                return refused("the enrollment is unknown");
+            };
+            enrollment.refused_reason = Some(reason.to_owned());
             Ok(())
         })
     }
