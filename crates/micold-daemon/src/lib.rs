@@ -15,6 +15,7 @@ pub mod catalog;
 pub mod change_reads;
 pub mod config_check;
 pub mod config_load;
+pub mod config_migrate;
 pub mod config_watch;
 pub mod credential_config;
 pub mod data_lock;

@@ -36,15 +36,15 @@
 
 ## Phase M2: Pure additions (US1, US5)
 
-- [ ] T014 [US1] Test `scripts/tests/check-removed-paths.test.sh` (R1): hit and no-hit cases, then `scripts/check-removed-paths.sh <module>...`.
-- [ ] T015 [US1] Tests in `crates/micold-daemon/tests/` FR-014 proof (R5), one test per item, each using the chart's rendered env (`scripts/chart-check.sh` render, not retyped): (a) `set_in_sandbox` false, (b) `offered_clis()` None, (c) `align_container_home` not called, (d) no setup turn, (e) `STATE_CONTAINER_DIR` not the pod data dir; (f) a case with non-empty `image` and `daemon.home`. T041 cites them in its removed-path statement.
-- [ ] T016 [US2] Test in `crates/micold-core/` enumerating runtime variants through one function, asserting exactly `[Kubernetes]` (+`Unsupported`); `#[ignore = "until M6 reduces Kind and DaemonRuntime"]`.
-- [ ] T017 [US1] Test that a local project path containing `:` works (FR-017), in the crate owning `project.rs`.
-- [ ] T018 [US5] Tests in `crates/micold-core/src/settings.rs` for `migrate_retired_settings(&Path)`: removes `sandbox`, `container_name`, image namespace; writes `.bak` once; idempotent; keeps registry entries (R10).
-- [ ] T018a [US5] Test in `crates/micold-daemon/tests/` running the binary: `config --migrate --dry-run` leaves the file unchanged and reports keys; `config --migrate` rewrites it, writes `.bak`, reports keys; exit codes; second run is a no-op.
-- [ ] T019 [US5] Implement `migrate_retired_settings` and the explicit `micold-daemon config --migrate [--dry-run]` subcommand in `crates/micold-daemon/src/main.rs`; never run automatically.
-- [ ] T020 [US1] Implement T015 support if needed and the `check-removed-paths.sh` script (R1); add the PR-template block listing removed paths and "none in K1 or K2".
-- [ ] T021 [US5] User guide: document `micold-daemon config --migrate` in `docs/user-guide/daemon-configuration.md`.
+- [x] T014 [US1] Test `scripts/tests/check-removed-paths.test.sh` (R1): hit and no-hit cases, then `scripts/check-removed-paths.sh <module>...`.
+- [x] T015 [US1] Tests in `crates/micold-daemon/tests/` FR-014 proof (R5), one test per item, each using the chart's rendered env (`scripts/chart-check.sh` render, not retyped): (a) `set_in_sandbox` false, (b) `offered_clis()` None, (c) `align_container_home` not called, (d) no setup turn, (e) `STATE_CONTAINER_DIR` not the pod data dir; (f) a case with non-empty `image` and `daemon.home`. T041 cites them in its removed-path statement.
+- [x] T016 [US2] Test in `crates/micold-core/` enumerating runtime variants through one function, asserting exactly `[Kubernetes]` (+`Unsupported`); `#[ignore = "until M6 reduces Kind and DaemonRuntime"]`.
+- [x] T017 [US1] Test that a local project path containing `:` works (FR-017), in the crate owning `project.rs`.
+- [x] T018 [US5] Tests in `crates/micold-core/src/settings.rs` for `migrate_retired_settings(&Path)`: removes `sandbox`, `container_name`, image namespace; writes `.bak` once; idempotent; keeps registry entries (R10).
+- [x] T018a [US5] Test in `crates/micold-daemon/tests/` running the binary: `config --migrate --dry-run` leaves the file unchanged and reports keys; `config --migrate` rewrites it, writes `.bak`, reports keys; exit codes; second run is a no-op.
+- [x] T019 [US5] Implement `migrate_retired_settings` and the explicit `micold-daemon config --migrate [--dry-run]` subcommand in `crates/micold-daemon/src/main.rs`; never run automatically.
+- [x] T020 [US1] Implement T015 support if needed and the `check-removed-paths.sh` script (R1); add the PR-template block listing removed paths and "none in K1 or K2".
+- [x] T021 [US5] User guide: document `micold-daemon config --migrate` in `docs/user-guide/daemon-configuration.md`.
 
 ## Phase M3: #2457 additive half (US2)
 

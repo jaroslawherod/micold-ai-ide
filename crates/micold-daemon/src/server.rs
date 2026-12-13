@@ -220,6 +220,12 @@ fn serve_configured_projects(state: &Arc<DaemonState>) {
     });
 }
 
+/// Whether `data_dir` is the state directory of an app-owned container (`sandbox::STATE_CONTAINER_DIR`),
+/// the only place a daemon has a setup turn and a container home. A pod's data directory is never it.
+pub fn in_app_owned_container(data_dir: &std::path::Path) -> bool {
+    data_dir == std::path::Path::new(micold_core::sandbox::STATE_CONTAINER_DIR)
+}
+
 /// Run the daemon: resolve the endpoint, acquire it as the single instance, then accept.
 ///
 /// One bind path, deliberately. Feature 028 removed the socket-activation branch that used to come
@@ -362,8 +368,7 @@ pub async fn run() -> io::Result<()> {
         state.set_ai_clis_dir(dir.join("ai-clis"));
         // #1439: the data directory is the container's state directory only in an app-owned
         // container; the host's is mounted there, so a host daemon reads the same `offered.json`.
-        state
-            .set_in_sandbox(dir == std::path::Path::new(micold_core::sandbox::STATE_CONTAINER_DIR));
+        state.set_in_sandbox(in_app_owned_container(&dir));
         state.init_env_notice(&dir);
         state.set_pasted_data_dir(dir);
         // #1439 FR-019: on an app-owned sandbox, tell the AI agent what persists and how to install

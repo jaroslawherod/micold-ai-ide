@@ -494,6 +494,16 @@ impl DaemonName {
 }
 
 impl DaemonRuntime {
+    /// The [`Self::label`] of every variant, for the one test that lists them (#2492, FR-003): M6
+    /// reduces it to `["Kubernetes", "Unsupported"]`.
+    pub const LABELS: [&'static str; 5] = [
+        "Host",
+        "Container",
+        SSH_RUNTIME_LABEL,
+        "Kubernetes",
+        "Unsupported",
+    ];
+
     /// The plain value shown in lists.
     pub fn label(&self) -> &'static str {
         match self {
