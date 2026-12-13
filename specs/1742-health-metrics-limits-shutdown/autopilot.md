@@ -11,19 +11,20 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/1742_triage-health-metrics
 - **Started**: 2026-12-08
 - **Phase**: M1
-- **Next step**: M1: continue from *Handover*
+- **Next step**: M1: PR open, wait for CI and merge
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
 | #2358 | Design | merged | 7b222c32a92daa24ea680f617b8217018c7f3b71 |
+| #2516 | M1 | open | — |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T014 | full | Metrics on the ops listener | — | in progress |
+| M1 | T001–T014 | full | Metrics on the ops listener | #2516 | PR open |
 | M2 | T015–T025 | full | Per-session request limit (rate_limited) | — | pending |
 | M3 | T026–T037 | full | Upgrade limit (4429) and link bandwidth cap | — | pending |
 | M4 | T038–T050 | full | Graceful shutdown on SIGTERM | — | pending |
@@ -54,6 +55,9 @@ US2 split along its scenarios (2.1–2.4/2.6 vs 2.5/2.7): ~23 tasks. US3 kept wh
 | Review A M1 | 1 | origin/main...HEAD (code-review high) | e72f610ca3d6151fe5ad7d0476c30fc07b745d73 | afb7842e734be53f7dc96317e007371e104ab767:e72f610ca3d6151fe5ad7d0476c30fc07b745d73 | CHANGES: 1 BLOCKER (rustfmt; fixed by cargo fmt), 1 MAJOR (scrape annotations duplicate podAnnotations keys; fixed: each key yields to podAnnotations, chart test added), 3 MINOR (F4 bytes out counted before send: fixed; F3, F5 declined) |
 | Review A M1 | 2 | origin/main...HEAD, full round (round-1 snapshot stale after rebase; code-review high, opus) | e433edf66e1eaf556d9f6df94493541c39bcc6d5 | f3371ed0f964e37c15f39333b54420fcd5a10c95:e433edf66e1eaf556d9f6df94493541c39bcc6d5 | CLEAN: 3 MINOR (F1 F3-decline wording corrected; F2 link bytes out now counted after the send; F3 unused tokio-util `rt` feature: dropped, then restored and declined after Review B F2, see *Declined*) |
 | Review B M1 | 1 | origin/main...HEAD (conformance, sonnet) | d2b0aa8dc (snapshot not taken: missed) | — | CHANGES: 2 BLOCKER (F1 `only_a_get…` red: the API port drops a non-upgrade request unanswered, test now sends upgrade headers; F2 T001 ticked but `rt` dropped: restored), 3 MAJOR (F3 plan drift: `drift-M1.md`; F4 no red for US1.1–1.3: daemon mutants run; F5 no-ops-address test added), 1 MINOR (F6 declined) |
+| Review B M1 | 2 | origin/main...HEAD, full round (round-1 snapshot missing; sonnet) | c50cff1d73abb2c13998d7355bbb1826b15c9108 | 92724a0a4ddc66b0713cdc0f678a549a1003ca6d:c50cff1d73abb2c13998d7355bbb1826b15c9108 | CHANGES: 1 MAJOR (drift-M1.md lacked `Cargo.lock`: row added, fixed, prose only), 1 MINOR (stale `Cargo.toml`/`e2e-kind.sh` MISSING rows dropped); Verify: metrics 5 passed, test-core 2176 passed, e2e-kind left to CI (no kind) |
+| Review A M1 | 2 | M1 | 1c555dee100ed2716a759ec14df23db864309068 | f3371ed0f964e37c15f39333b54420fcd5a10c95:e433edf66e1eaf556d9f6df94493541c39bcc6d5 | MINOR-ONLY 3 MINOR handled; later commits are Review B fixes |
+| Review B M1 | 2 | M1 | 1c555dee100ed2716a759ec14df23db864309068 | 92724a0a4ddc66b0713cdc0f678a549a1003ca6d:c50cff1d73abb2c13998d7355bbb1826b15c9108 | MINOR-ONLY after prose-only fix of its MAJOR (drift row) |
 
 ## Declined review findings
 
@@ -67,19 +71,7 @@ US2 split along its scenarios (2.1–2.4/2.6 vs 2.5/2.7): ~23 tasks. US3 kept wh
 
 ## Handover
 
-M1 unit 2 handed over: the shared build lock (held by other worktrees, ~45 min) blocked every test
-run after `mise run check` passed (CHECK_EXIT=0, no warnings). No PR yet. T001–T014 ticked.
-Done since unit 1: `mise run check` green; T006 `crates/micold-daemon/tests/orchestrator/metrics.rs`
-(4 tests; `ws_signin::rig_with` added for the sign-in case), T008 e2e case in
-`crates/micold-e2e/tests/ops/endpoints.rs`, T013 chart annotations + golden + chart test, T014 docs,
-`tdd/cycle-log.md`. Review A round 1 done and its fixes applied (see *Review rounds*).
-NOT yet run: any test. A detached job may still be running: `grep -E "test result|RC=|EXIT=" /tmp/s1742/t1.log`
-(core metrics tests, `--lib orchestrator::ops`, `--test orchestrator -- metrics ws_signin`).
-Next step: get those green (fix if red); run the three core mutants in the cycle log (render returns
-after the first family; `add_bytes` adds `n / 2`; `ConnectedGuard::drop` no-op), each must fail
-`cargo test -p micold-core --lib orchestrator::metrics`, then revert; then verify.md from step 1
-(scoped gate; Review A round 2 is a scoped re-review on `review-snapshot.sh diff afb7842e…:e72f610…`),
-Review B, full gate, PR. Scratch: /tmp/s1742.
+None.
 
 ## Open escalation
 
