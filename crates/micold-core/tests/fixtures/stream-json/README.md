@@ -1,8 +1,7 @@
 # `claude` stream-json fixtures (feature 938, FR-024)
 
-All but three of these files are **recorded** (943's eleven in their own table below): the stdout of a real `claude` run, byte for byte, then
-scrubbed. Three are **synthetic**, written by hand: `tolerance.jsonl`, `insights-tolerance.jsonl` and
-`markdown-subset.md` (plain markdown, not stream-json; see below).
+All but two of these files are **recorded** (943's eleven in their own table below): the stdout of a real `claude` run, byte for byte, then
+scrubbed. Two are **synthetic**, written by hand: `tolerance.jsonl` and `insights-tolerance.jsonl`.
 
 - CLI: Claude Code `2.1.302`, model `claude-sonnet-5-5`; the four marked (944), the one marked
   (940) and the two marked (941) with `2.1.306` (the (940) one with `--model claude-sonnet-5-5` passed)
