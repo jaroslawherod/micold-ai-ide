@@ -22,6 +22,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2334 | M2 | merged | 96ee8979a78637f479d17ea54448262bfb42fead |
 | #2361 | M3 | merged | 03f61a8ce70bd0a9aa2ac7bfa452adb5c3eafa6c |
 | #2498 | M4 | merged | 3091b0c08295f1313c5ca3c1cfb60bd70550673f |
+| #2504 | M5 | open | |
 
 ## Milestones
 
@@ -31,7 +32,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M2 | T009–T020 | full | Link listener, secret files, CA seed, Services, checksum | #2334 | merged |
 | M3 | T021–T029 | full | HTTPRoute, Ingress, TLSRoute, Certificates | #2361 | merged |
 | M4 | T030–T037 | full | NetworkPolicy, ServiceMonitor, CloudNativePG | #2498 | merged |
-| M5 | T038–T048, T058 (T042, T048 deferred, see Follow-ups) | full | kind prod and policy CI jobs, daemon example (needs #1742 at T042/T048) | #PRNUM | in review |
+| M5 | T038–T048, T058 (T042, T048 deferred, see Follow-ups) | full | kind prod and policy CI jobs, daemon example (needs #1742 at T042/T048) | #2504 | in review |
 | M6 | T049–T054 | full | Compose example and user-guide docs | #… | pending |
 
 ## Decisions
