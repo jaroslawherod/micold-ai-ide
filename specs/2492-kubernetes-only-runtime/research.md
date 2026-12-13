@@ -6,7 +6,7 @@ Decision: a script `scripts/check-removed-paths.sh <module>...` (new, M2, with a
 
 ## R2. Constitution gate (FR-016, Q3, A6)
 
-Decision: M0 to M3 are pure additions; M4 and later wait for #2502. Detect with `gh issue view 2502 --json state` plus a grep of `.specify/memory/constitution.md` on `origin/main` for the amended Principle IV; both MUST hold. Rejected: starting M5 on the owner's word (the gate is the owner's own rule, Q3); editing the constitution here (barred).
+Decision: M0 to M3 are pure additions; M4 and later wait for #2502. Detect with `gh issue view 2502 --json state` plus a grep of `.specify/memory/constitution.md` on `origin/main` for the amended Principle IV; both MUST hold. Rejected: starting M4 on the owner's word (the gate is the owner's own rule, Q3); editing the constitution here (barred).
 
 ## R3. K2 moves keep the old path alive (FR-002)
 
