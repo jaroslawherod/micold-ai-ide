@@ -45,10 +45,12 @@ whether to merge.
 |---|---|---|---|---|---|---|---|
 
 State: `queued N` (N is the start order, see "Queue"), `starting`, `running`, `asking`, `done`, `failed`, `unreachable`. A unit whose child sent
-`DONE <unit>: ...` gets `DONE received` in its row (write the message there); a cleaned unit also
+`DONE <unit>: ...` (see "Message format") gets `DONE received` in its row (write the message there); a cleaned unit also
 gets `worktree deleted` (see "Cleanup of done units"). A context reset gets `reset requested`, then
 `reset done <date>` (see "Context reset on request"). On a restart read
 the ledger first, then `list_sessions` and `list_worktrees` (unfiltered); continue, never rebuild.
+
+The ledger header also holds `Cap`, `Priority` and the owner's focus; a `Note` column or line holds per-unit remarks and a `Removed` list the cleaned units (see "Cap, priority and monitoring").
 
 ## Ownership (same rules as `autopilot-supervisor`)
 
@@ -74,12 +76,12 @@ else goes through you.
    Orchestrator context: bot <bot-name>, you are depth <d> of <limit>.
    You can reach only your parent (the bot or your parent session), your siblings and your children.
    Send every question and every message for anyone else to your parent with `send_parent_input`;
-   it forwards it. Start each question with `Q <unit>:`, then the question, then options as
-   `1) ... 2) ...`, then `Recommended: <n>` with the reason. Ask only what the repo cannot answer.
+   it forwards it. Use the formats of "Message format" below (kinds `Q`, `STATUS`, `DONE`, `BLOCKED`,
+   labelled lines, unit id `u<issue>`). Ask only what the repo cannot answer.
    You may create child sessions only if d < <limit>; a child gets depth d+1 and this same block.
    You own the task end to end: merge your own PR on green, close its issue, mark the task done,
-   and only then send `DONE <unit>: merged <PR> <SHA>, issue closed` (or `DONE <unit>: <result,
-   follow-up>` when there is no PR) to your parent.
+   and only then send `DONE <unit>: <summary>` with its labelled lines (Result, PR, Criteria,
+   Followups, Cleanup) to your parent. Send `STATUS` at each milestone and every ~30 min.
    If your context is large, send `CLEAR <unit>: ...` to your parent after recording your state in
    your ledger; the parent sends /clear and then resumes you.
    ```
@@ -104,22 +106,44 @@ Decided by the user on 2026-12-12.
 5. Only the user reorders, adds or removes rows ("queue #N", "drop #N", "move #N first"); on "queue
    #N" append the issue at the end. Never start anything that is not in the queue.
 
+## Message format
+
+Every message is plain text: line 1 is the header `<KIND> <unit>: <summary>` (summary at most 100
+characters, no markdown), then only labelled lines `Label: value` (one line each, in this order,
+omit what does not apply), no prose paragraphs. The unit id is `u<issue>` (for example `u2349`);
+sessions are never named by uuid in a header.
+
+- `Q` (worker -> bot -> owner): Context (one line), Options (`1) ... 2) ...`), Recommended
+  (`<n> because <reason>`), Blocks (what waits), Category (scope|cost|credentials|security|other).
+- `A` (bot -> worker, only to the asking session): Re (`Q <unit>`), Answer (`<n>` or text), By
+  (owner|bot), Evidence (path or command, when By is bot).
+- `STATUS` (worker -> bot, at each milestone and every ~30 min of work): State
+  (running|waiting-ci|waiting-owner), Done, Next, PR, CI (green|red|pending), Blockers.
+- `DONE` (worker -> bot): Result (merged|closed|dropped), PR, Criteria (met|not met: list),
+  Followups (issue numbers or none), Cleanup (worktree deleted|left, why).
+- `BLOCKED` (worker -> bot): Cause, Tried, Needs (owner|bot|ci), Since.
+- `ESC` (bot -> owner): Unit, Why, Options, Recommended; shown as plain text in the bot's session,
+  never through `AskUserQuestion` while #2487 is open.
+
+The bot's report to the owner is the same header, then at most 2 more lines. #2484 (structured,
+templated formats) will generalize this to ledgers and issue and PR bodies.
+
 ## Questions up, answers down
 
-A child's `Q <unit>:` message arrives as input to your session. For each:
+A child's `Q <unit>` message (see "Message format") arrives as input to your session. For each:
 
 1. Write it in the ledger (`State asking`, `Question` cell) with the asking session id.
 2. Decide whether you may answer. Never answer a question about scope, cost, credentials, security,
    or anything the user must own, and never guess without evidence. If the repo, a spec or a ledger
    answers it, answer with the evidence and send it down (step 4). "May I merge this green PR?" is
    answered `A <unit>: yes, merge it yourself per autopilot`; the bot does not merge, do not ask the user.
-3. Otherwise ask the user: one `AskUserQuestion` per batch of up to 4 questions, each prefixed
-   `[<bot-name>/<unit>]`, with a `(Recommended)` first option and its reason. Send one
+3. Otherwise escalate to the user with an `ESC` message as plain text in this session (never
+   `AskUserQuestion` while #2487 is open), one per question, with its `Recommended`. Send one
    `PushNotification` first (`ToolSearch("select:PushNotification")`) saying which units need a
    decision. A child that is itself an orchestrator for deeper levels forwards its children's
-   questions to you the same way; keep the `Q <unit>:` text and prepend its own unit id.
+   questions to you the same way; keep the `Q <unit>` text and prepend its own unit id.
 4. Send the answer with `send_session_input` to **that session only**, as
-   `A <unit>: <answer>`; set the row back to `running`. If the send fails with `not_found`, record
+   an `A` message (see "Message format"); set the row back to `running`. If the send fails with `not_found`, record
    the session as lost and report it. Never retry in a loop.
 
 ## Wake and recover
@@ -220,6 +244,42 @@ at least 20, since each wake re-reads the context). Never poll faster. Each tick
 7. When every row is `failed`, `unreachable`, or `done` and either `worktree deleted` or reported to
    the user as not deletable, stop the heartbeat (`ScheduleWakeup` with `stop: true`, or end the
    loop) and run Finish. A `done` row whose PR is still open, or any `queued` row, keeps the heartbeat running.
+
+**Context over the cap.** A child that is awaiting input and whose last output says its context is
+over the autopilot cap (or that asks for `/clear`) gets `/clear`, then `/speckit-autopilot resume`,
+as two separate `send_session_input` calls. This is not a restart and does not count toward the
+restart limit; the ledger is the handover, so no state is lost. Do it only for a session that is
+awaiting input, never one that is working. A child whose work is finished (issue closed, PR merged)
+gets neither: report it as ready to delete. "Finished" means every acceptance criterion and
+follow-up the issue needs is done, not only a merged PR or a closed issue: never tell a child to
+close or delete while work is left, and treat a `DONE` that lists "not done" items as unfinished
+(reopen, continue).
+
+## Cap, priority and monitoring (lessons from a long run)
+
+- **Cap.** Ask the owner for a cap on sessions running at once (the host can be OOM-killed; without
+  an answer use `supervisor.sh cap` from "Delegate", this session not counted) and write it in the
+  ledger header next to a `Priority` line (start order). Never start a session above the cap yourself; an owner order may exceed it, then say so.
+  To free a slot a session is stopped only with the owner's OK (`stop_session` asks them in the app).
+- **Queue.** Every worktree is a ledger row. Idle sessions are started in Priority order as slots
+  free up: `start_session`, then `/speckit-autopilot resume`. A unit with a worktree and no session
+  gets `create_session` only when a slot is free. Keep the owner's current focus (for example
+  "Kubernetes only") as a ledger line and order by it; defer, never drop, what falls outside it.
+- **Monitor every running session, not only `awaiting_input`.** `activity: working` can hide a
+  session that waits on an in-app dialog (those render as raw JSON until #2487 is fixed) or has
+  stalled. On each tick `read_session_output` (~12 lines) of every running session, and report in
+  two lines each: a question or decision (`Decision needed`, numbered options, `Reply`, `resume <n>`),
+  a request for `/clear` or a context over the cap, a blocked or finished session, and a session
+  whose last lines equal the previous tick's (record the last line in the ledger Note: not
+  progressing). Questions go to the owner as plain text here, never through `AskUserQuestion` while
+  that dialog is unreliable; answers go down as `A <unit>: ...` to that session only.
+- **Answers that repeat.** A decision the owner already gave (for example "CI is the full gate, an
+  agent may push its own branch") is passed down by you to the next session that asks, with the
+  owner's wording; anything new about scope, cost, credentials or security goes to the owner.
+- **Finished units.** A unit is finished only when every criterion of its issue is met (see above).
+  Then its own session deletes its worktree (`delete_worktree`, `stop_sessions: true`), or you do
+  from the project root when the constitution allows it; remove its ledger row and list it under
+  `Removed`. Reopen an issue a child closed early.
 
 ## Finish
 

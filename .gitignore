@@ -44,6 +44,9 @@ __pycache__/
 
 # The autopilot supervisor keeps its ledger local (specs/1813-supervisor-skill).
 /.autopilot/
+
+# Orchestrator bots keep their ledgers local (.claude/skills/orchestrator-bot, #2286).
+/.orchestrator/
 lcov.info
 mutants-diff-out/
 
