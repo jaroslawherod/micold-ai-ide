@@ -10,20 +10,20 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2492
 - **Worktree branch**: chore/2492_kubernetes-is-the-only-runtime-remove-the
 - **Started**: 2026-12-13
-- **Phase**: design-pr
+- **Phase**: milestone M0
 - **Next step**: design PR #2505 merges, then M0, M1, M3; G1 = #2502 merged before M4; G2 before M6; G3 before M5b
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
-| #2505 | design | open | - |
+| #2505 | design | merged | 803f728d36d2393206b20a815e621ab6db030c34 |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M0 | T001-T002 | docs | ci-baseline.md before-measurements | - | todo |
+| M0 | T001-T002 | docs | ci-baseline.md before-measurements | (this PR) | in review |
 | M1 | T003-T013, T004a | full | K2 moves, old paths re-export | - | todo |
 | M2 | T014-T021, T018a | full | config --migrate, proof tests, check-removed-paths.sh | - | todo |
 | M3 | T022-T024 | full | pod-mode e2e beside shared-pod | - | todo |
@@ -60,6 +60,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Plan | 2 | fix diff | 8ca34c6 | f39888b:8ca34c6 | CLEAN (3 nits fixed, prose only) |
 | Tasks | 1 | design | 28e2c742c7be0646cfc82f1cd7cf5a147418baea | 56e2b42:3151ada | CHANGES: 4 MAJOR (fixed) |
 | Tasks | 2 | design | 28e2c742c7be0646cfc82f1cd7cf5a147418baea | 60ce8e3:3151ada | CHANGES: 2 MAJOR listing (fixed) |
+| B M0 | 1 | ci-baseline.md | pending | ece201a:c5abd10 | CLEAN (1 MINOR declined: .rs counts are grep of git show --stat) |
 | Tasks | 3 | design | 28e2c742c7be0646cfc82f1cd7cf5a147418baea | 040c5e0:6514215 | CLEAN (1 MINOR: range IDs, accepted) |
 
 ## Declined review findings
