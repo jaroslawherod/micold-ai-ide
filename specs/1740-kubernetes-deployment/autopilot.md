@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1740
 - **Worktree branch**: feat/1740_triage-kubernetes-deployment
 - **Started**: 2026-12-08
-- **Phase**: milestone M3 (PR open, CI)
-- **Next step**: orchestrator waits on CI for #2361 and merges
+- **Phase**: milestone M4 (PR)
+- **Next step**: M4 PR open; wait for CI and merge
 
 ## Pull requests
 
@@ -20,7 +20,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2293 | Design | merged | f1439b894644badddebf8946292d7603f596dca0 |
 | #2323 | M1 | merged | 129e3214b0652d088d4a87c16ab7b5c025ed7303 |
 | #2334 | M2 | merged | 96ee8979a78637f479d17ea54448262bfb42fead |
-| #2361 | M3 | open | |
+| #2361 | M3 | merged | 03f61a8ce70bd0a9aa2ac7bfa452adb5c3eafa6c |
+| #2498 | M4 | open | |
 
 ## Milestones
 
@@ -28,8 +29,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|---|---|
 | M1 | T001–T008 | full | Signed orchestrator and web images; appVersion follows release | #2323 | merged |
 | M2 | T009–T020 | full | Link listener, secret files, CA seed, Services, checksum | #2334 | merged |
-| M3 | T021–T029 | full | HTTPRoute, Ingress, TLSRoute, Certificates | #2361 | open |
-| M4 | T030–T037 | full | NetworkPolicy, ServiceMonitor, CloudNativePG | #… | pending |
+| M3 | T021–T029 | full | HTTPRoute, Ingress, TLSRoute, Certificates | #2361 | merged |
+| M4 | T030–T037 | full | NetworkPolicy, ServiceMonitor, CloudNativePG | #2498 | pr |
 | M5 | T038–T048 | full | kind prod and policy CI jobs, daemon example (needs #1742 at T042/T048) | #… | pending |
 | M6 | T049–T054 | full | Compose example and user-guide docs | #… | pending |
 
@@ -47,6 +48,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | D8 | plan | SIGTERM drain and /metrics | owned by open #1742 (no SIGTERM code in the orchestrator today); M5 depends on it | agent-resolved | plan R11, Risks |
 | D9 | plan | Link cert issuer | must chain to the orchestrator CA (daemon trusts only that CA); chart renders a CA Issuer over the CA Secret; FR-008 amended for the CA copy; ca-seed also deletes server.crt/key | agent-resolved | plan R3, R4; tls.rs, ca_files.rs |
 | D10 | tasks | M2 size (12 tasks) | kept whole: US3 and US2-link share deployment.yaml, values, schema, helpers and link requires ca.secret; plan's six milestones kept. Daemon example moved from M6 to M5 (the gateway suite applies it); plan rows edited | agent-resolved | milestones.md rule 3; plan R12 |
+- M4 push: decided by user: rebase onto origin/main, push with "Local gate: scoped only, full gate left to CI" (`mise run gate` never started: build lock held by another worktree for 25+ minutes). Scoped chart tests after rebase: chart-policy 85, exposure 91, conformance 75, secrets 28, defaults 5, check 6 cases, daemon-pods 14, all pass (helm via `mise exec`); chart-local fails only on missing python yaml (same on main).
 - M3 push: decided by user: rebase onto origin/main, rerun the full gate, push with "Local gate: scoped only (full gate red only on the known environmental failures: process::tests, unix 0700 file mode, git_credential, session_extras, supervisor, gh_token shims, daemon cold start and others), full gate left to CI". Rebased gate: GATE_EXIT=100, 94 FAILED, none in chart files, no Rust in the diff.
 - M2 push: decided by user: record HEAD tree in autopilot-gate-ok and push with "Local gate: scoped only, full gate left to CI" (full gate red outside the diff: Rust tests untouched by this chart-only diff, and one script test red on origin/main).
 - M1 push: decided by user: record HEAD tree in autopilot-gate-ok and push with "Local gate: scoped only, full gate left to CI" (full gate blocked by 2 process::tests failures that also fail on origin/main).
@@ -105,6 +107,14 @@ quickstart.md Verify lines corrected). Cosign: installer v4.1.4 by commit, `cosi
 | Review B M3 | 2 | M3 | ef7b315ee3b9f105494879b96ff88923da40e355 | f970378bb05426a5604785547ba25d3d8a042265:ef7b315ee3b9f105494879b96ff88923da40e355 | CLEAN |
 | Review A M3 | 2 | M3 | 6f13fcf60e34b181939702013c255a0233e0a878 | f970378bb05426a5604785547ba25d3d8a042265:6f13fcf60e34b181939702013c255a0233e0a878 | CLEAN |
 | Review B M3 | 2 | M3 | 6f13fcf60e34b181939702013c255a0233e0a878 | f970378bb05426a5604785547ba25d3d8a042265:6f13fcf60e34b181939702013c255a0233e0a878 | CLEAN |
+| Review A M4 | 1 | M4 | 35e358a0f127765e089824770f79eafc3eee0cf0 | ed918c145116b4f44bc1907864044cf820a19a6e:d28b68aa5545cf2652df0c87006e2da62e992794 | CHANGES (opus): 1 BLOCKER (stale refusal text in chart-local test), 1 MAJOR (CNPG Cluster kept on uninstall), 3 MINOR; BLOCKER and MAJOR fixed in 55a9861d7, MINORs fixed or declined |
+| Review A M4 | 2 | M4 | 35e358a0f127765e089824770f79eafc3eee0cf0 | b5c7ce891cba15c798c6f269e168bd85e0ad2e84:35e358a0f127765e089824770f79eafc3eee0cf0 | CLEAN (sonnet; 1 MINOR message wording fixed after) |
+| Review B M4 | 1 | M4 | 35e358a0f127765e089824770f79eafc3eee0cf0 | ed918c145116b4f44bc1907864044cf820a19a6e:d28b68aa5545cf2652df0c87006e2da62e992794 | CLEAN (sonnet; Verify: chart-policy 85 checks, chart-check ok 13 sets; drift in drift-M4.md; 1 MINOR enroll port hardcoded, declined, same as deployment.yaml and service-enroll.yaml) |
+| Review B M4 (post-rebase) | 2 | M4 | 550362e528788590682c8813566aba70539ba9d4 | 57aa31a88a8a26cd513aea2c46010d07af55668e:8a1cf938a66e2008754f7b2072a1cb175207f8f2 | CLEAN (sonnet; rebase onto main with daemons.mode=pod; chart-policy 85, chart-daemon-pods 14; 1 MINOR README note on pod-mode daemons not selected by policy, fixed prose only) |
+| Review A M4 | 3 | 2498 | 8f4456dfc6aaff77753fc6bfbdaf928bf7e3281b | a234c5704db58ade59ff7e2be6faf83722637e41:8f4456dfc6aaff77753fc6bfbdaf928bf7e3281b | CLEAN (opus, full round: snapshot stale after rebase; 3 MINOR left: two weak greps in chart-policy.test.sh lines 37/41, docs omit namespaceSelector for networkPolicy.database; listed in Follow-ups) |
+| Review B M4 | 3 | 2498 | 550362e528788590682c8813566aba70539ba9d4 | 57aa31a88a8a26cd513aea2c46010d07af55668e:8a1cf938a66e2008754f7b2072a1cb175207f8f2 | CLEAN (sonnet post-rebase; head differs from PR head only in the ledger) |
+| Review A M4 | 3 | M4 | 8f4456dfc6aaff77753fc6bfbdaf928bf7e3281b | a234c5704db58ade59ff7e2be6faf83722637e41:8f4456dfc6aaff77753fc6bfbdaf928bf7e3281b | CLEAN (opus full round after rebase; 3 MINOR left, see Follow-ups) |
+| Review B M4 | 3 | M4 | 550362e528788590682c8813566aba70539ba9d4 | 57aa31a88a8a26cd513aea2c46010d07af55668e:8a1cf938a66e2008754f7b2072a1cb175207f8f2 | CLEAN (sonnet post-rebase; head differs from PR head only in the ledger) |
 
 ## Declined review findings
 
@@ -129,3 +139,4 @@ None.
 <Defects found outside this flow's work, scope deliberately cut, etc. Copied into the handoff.>
 
 - Web image `Dockerfile.web` bakes `EXPO_PUBLIC_ORCHESTRATOR_URL=ws://127.0.0.1:8730/api/ws`; release.yml passes no build arg. The web Deployment milestone must set the URL (Review A and B r2: decline stands for M1).
+- Review A M4 r3 MINORs, not fixed (a fix would change the reviewed head): scripts/tests/chart-policy.test.sh:37 and :41 greps match more than they claim ("orchestrator policy selects the orchestrator pod" matches metadata.labels; "egress allows DNS over TCP" matches any `protocol: TCP`); README and user guide say `cidr or podSelector` for networkPolicy.database but namespaceSelector alone is accepted.

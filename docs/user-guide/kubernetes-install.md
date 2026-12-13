@@ -113,3 +113,41 @@ default; use `v1` when your Gateway API release serves `TLSRoute` there.
   the same CA as `orchestrator.ca.secret`, because daemons trust only that CA. It replaces
   `link.tls.secret`. The listener reads the certificate once, so restart the pod after a renewal
   (see above).
+
+## Restrict the network
+
+Set `networkPolicy.enabled=true` on a cluster whose CNI enforces NetworkPolicy (Calico, Cilium; kind's
+default does not). The orchestrator may then reach DNS, its database and TCP 443 outside the cluster,
+and nothing else; only the gateway namespace reaches the API and web, anyone reaches the link port,
+and only the monitoring namespace reaches the ops port. Name those namespaces and your cluster's real
+pod and service ranges:
+
+```yaml
+networkPolicy:
+  enabled: true
+  clusterCIDRs: [10.244.0.0/16, 10.96.0.0/12]   # your pod and service CIDRs
+  gateway:
+    namespaceSelector:
+      matchLabels: {kubernetes.io/metadata.name: envoy-gateway-system}
+  monitoring:
+    namespaceSelector:
+      matchLabels: {kubernetes.io/metadata.name: monitoring}
+```
+
+`clusterCIDRs` defaults to the three private ranges. If your cluster uses other ranges, set them:
+otherwise pods in those ranges stay reachable on port 443. With `database.existingSecret`, also set
+`networkPolicy.database` (`cidr` or `podSelector`), because the chart cannot read the Secret's URL.
+
+## Monitor it
+
+With the Prometheus Operator installed, `serviceMonitor.enabled=true` scrapes the orchestrator's
+`/metrics` on the ops port every `serviceMonitor.interval` (30s). Add `serviceMonitor.labels` if your
+Prometheus selects ServiceMonitors by label. Without the CRD the install fails and names it.
+
+## Run the database with CloudNativePG
+
+With the CloudNativePG operator installed, set `state.mode=postgres` and `cloudnativepg.enabled=true`
+(`cloudnativepg.instances`, `cloudnativepg.storage.size`). The chart creates a `Cluster` and the
+orchestrator reads the URL from the Secret CloudNativePG generates, so `database.existingSecret` stays
+empty. Use exactly one of `postgres.enabled`, `database.existingSecret` and `cloudnativepg.enabled`.
+
