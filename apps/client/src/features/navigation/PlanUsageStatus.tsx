@@ -15,7 +15,7 @@ export const PLAN_USAGE_REFRESH_MS = 60_000;
 
 const NAMES: Readonly<Record<string, MessageId>> = { five_hour: "status.plan.fiveHour", seven_day: "status.plan.weekly" };
 
-/** The whole percent, rounded half up, as the desktop's indicator reads it. */
+/** The whole percent, rounded half up. */
 export function percentOf(window: PlanWindow): number {
   return Math.floor((window.usedTenths + 5) / 10);
 }
