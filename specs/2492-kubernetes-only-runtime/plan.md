@@ -6,7 +6,7 @@
 
 ## Summary
 
-Remove every way to start a daemon or session outside a Kubernetes pod, in thirteen milestones that never delete a K1 or K2 item. Order: (1) a pure-addition phase before the constitution amendment #2502 merges: baseline CI measurement, the K2 moves (old paths re-export, nothing deleted), the FR-014 "container-only items are unreachable in a pod" test, the retired-settings-key migration, and the additive half of #2457 (pod-mode e2e beside the shared-pod one); (2) **gate G1**: #2502 merged; (3) removals, smallest blast radius first: chart sidecar mode and shared-pod assumptions (takes over #2459 and #2457), then the daemon start-up failure and the unsupported-config failure (**gate G2**: the migration is released first), client surface, `sandbox/`, `ssh/`, `provision/` + `kube/`, packaging/scripts/CI/release, docs and upgrade note; (4) close-out CI savings measurement. Each milestone is one PR, and `kube-chart`, `kube-e2e`, `local-stack-kind` and `mise run gate` are green on each merge commit (FR-014, SC-002).
+Remove every way to start a daemon or session outside a Kubernetes pod, in thirteen milestones that never delete a K1 or K2 item. Order: (1) a pure-addition phase (M0 to M3) before the constitution amendment #2502 merges: baseline CI measurement, the K2 moves (old paths re-export, nothing deleted), the FR-014 "container-only items are unreachable in a pod" test, the retired-settings-key migration, and the additive half of #2457 (pod-mode e2e beside the shared-pod one); (2) **gate G1**: #2502 merged; (3) removals, smallest blast radius first: chart sidecar mode and shared-pod assumptions (takes over #2459 and #2457), then the daemon start-up failure and the unsupported-config failure (**gate G2**: the migration is released first), client surface, `sandbox/`, `ssh/`, `provision/` + `kube/`, packaging/scripts/CI/release, docs and upgrade note; (4) close-out CI savings measurement. Each milestone is one PR, and `kube-chart`, `kube-e2e`, `local-stack-kind` and `mise run gate` are green on each merge commit (FR-014, SC-002).
 
 ## Technical Context
 
@@ -43,32 +43,34 @@ Remove every way to start a daemon or session outside a Kubernetes pod, in thirt
 
 ## Requirement map
 
-| Requirement | Where |
+Test layer: CU core unit (`cargo test -p micold-core`), DT daemon test, SH `scripts/tests/*.test.sh`, E2E kind shard, CL client unit or `Client API types drift`, DOC docs job, MEAS manual measurement.
+
+| Requirement | Where (test layer) |
 |---|---|
-| FR-001 keep list, per-PR statement | spec K1/K2, [research.md](research.md) R1 (PR template block and `scripts/` check), every milestone |
-| FR-002 K2 moves | M1, [data-model.md](data-model.md) table "K2 destinations" |
-| FR-003 start only `kubernetes` | M6, [contracts/daemon-startup.md](contracts/daemon-startup.md) |
-| FR-004 SSH subcommands refused | M9, contracts/daemon-startup.md |
-| FR-005 one runtime variant | test written in M2 (ignored until M8, un-ignored by M10), contracts/daemon-startup.md |
-| FR-006 chart without sidecar (#2459) | M5, [contracts/chart-values.md](contracts/chart-values.md) |
-| FR-019 no shared-pod assumption (#2457) | M3 (additive), M5 (removal), contracts/chart-values.md |
-| FR-007 client and generated types | M7, [contracts/client-api-removals.md](contracts/client-api-removals.md) |
-| FR-008, SC-007 registry entries kept | M6 (`Unsupported` round trip test), data-model.md |
-| FR-009 test deletions listed | each removal PR: removed-test table, [research.md](research.md) R7 |
-| FR-010, FR-011 CI, packaging, scripts | M8 to M11, [research.md](research.md) R6 |
-| FR-012 features and lockfile | M8 (`sandbox-real-runtime`), M9 (`ssh-real-runtime`), M10 (`kube-fake`) |
-| FR-013, FR-015 docs, upgrade note | M12 |
-| FR-014 behaviour same at every milestone | M2 proof test, e2e gate on each milestone |
-| FR-016 constitution not edited here | gate G1, [research.md](research.md) R2 |
-| FR-017 `host:path` input forms | M9 (`RemoteLocation`), with a test that a local path containing `:` works (written in M2) |
-| FR-018 settings keys | M2 migration (addition), M6 support dropped; gate G2 |
-| SC-004 CI savings | M0 baseline, M13 after, [research.md](research.md) R6 |
+| FR-001 keep list, per-PR statement (SH `check-removed-paths`) | spec K1/K2, [research.md](research.md) R1 (PR template block and `scripts/` check), every milestone |
+| FR-002 K2 moves (CU, moved tests) | M1, [data-model.md](data-model.md) table "K2 destinations" |
+| FR-003 start only `kubernetes` (DT) | M6, [contracts/daemon-startup.md](contracts/daemon-startup.md) |
+| FR-004 SSH subcommands refused (DT) | M9, contracts/daemon-startup.md |
+| FR-005 one runtime variant (CU) | test written in M2 (ignored until M10), contracts/daemon-startup.md |
+| FR-006 chart without sidecar (#2459) (SH chart tests, E2E `kube-chart`) | M5, [contracts/chart-values.md](contracts/chart-values.md) |
+| FR-019 no shared-pod assumption (#2457) (SH render assertion, E2E pod-mode) | M3 (additive), M5 (removal), contracts/chart-values.md |
+| FR-007 client and generated types (CL, CU `client_api_schema`/`client_api_vectors`) | M7, [contracts/client-api-removals.md](contracts/client-api-removals.md) |
+| FR-008, SC-007 registry entries kept (CU round trip) | M6 (`Unsupported` round trip test), data-model.md |
+| FR-009 test deletions listed (MEAS `--list` diff, PR table) | each removal PR: removed-test table, [research.md](research.md) R7 |
+| FR-010, FR-011 CI, packaging, scripts (SH `ci_gate_covers_every_job`, classifier tests) | M8 to M11, [research.md](research.md) R6 |
+| FR-012 features and lockfile (CU `cargo tree -i`, gate) | M8 (`sandbox-real-runtime`), M9 (`ssh-real-runtime`), M10 (`kube-fake`) |
+| FR-013, FR-015 docs, upgrade note (DOC) | M12 |
+| FR-014 behaviour same at every milestone (DT proof test, E2E) | M2 proof test, e2e gate on each milestone |
+| FR-016 constitution not edited here (MEAS gate check) | gate G1, [research.md](research.md) R2 |
+| FR-017 `host:path` input forms (CU) | M9 (`RemoteLocation`), with a test that a local path containing `:` works (written in M2) |
+| FR-018 settings keys (CU migration, DT start-up failure) | M2 migration (addition), M6 support dropped; gate G2 |
+| SC-004 CI savings (MEAS) | M0 baseline, M13 after, [research.md](research.md) R6 |
 
 ## Milestones
 
 Order is forced by three rules recorded here and copied to `tasks.md`:
 
-1. **Gate G1 (FR-016, A6).** The first removal milestone (M5) MUST NOT start until the constitution amendment #2502 is merged (check `gh issue view 2502` and `git log origin/main` for the amending commit). M0 to M4 are limited to spec, clarify, plan, tasks, measurement and pure additions: new files, new tests, re-exports, a migration that only removes retired keys from files. No code path is deleted or made to fail.
+1. **Gate G1 (FR-016, A6).** The first non-addition milestone (M4, the first that changes existing tests; M5 is the first removal) MUST NOT start until the constitution amendment #2502 is merged (check `gh issue view 2502` and `git log origin/main` for the amending commit). M0 to M3 are limited to spec, clarify, plan, tasks, measurement and pure additions: new files, new tests, re-exports, a migration that only removes retired keys from files. No code path is deleted or made to fail; a milestone that cannot be shown to be a pure addition waits.
 2. **K2 moves before any removal (FR-002, US1).** M1 lands first and removes nothing; each K2 item gets a new home and the old path re-exports it (`pub use`) so the removal milestones delete the old module without touching callers twice. M5 and later touch `kube/`, `sandbox/`, `ssh/`, `provision/` only after M1 is merged.
 3. **Migration before failure (FR-018, Q2).** The settings-key migration (M2) merges and is **released** (a release tag that contains it, or the owner's recorded waiver in the ledger) before M6 makes a config with a retired key fail start-up. Gate **G2**.
 
@@ -76,16 +78,16 @@ Order is forced by three rules recorded here and copied to `tasks.md`:
 |---|---|---|---|
 | M0 | CI baseline: `ci-baseline.md` with three `main` runs (job minutes, runner minutes, shard count). Docs only. | none | no |
 | M1 | K2 moves, with tests, old paths re-export. Resolves the `MountSet`/`pathmap::reverse`/`STATE_CONTAINER_DIR` decision (R4). | none | no |
-| M2 | Pure additions: settings-key migration, FR-014 pod-unreachable proof test, runtime-variant test (`#[ignore]` with reason until M10), local-path-with-colon test (FR-017), keep-list check script (R1). | none | no |
+| M2 | Pure additions: explicit `micold-daemon config --migrate` settings-key migration (never automatic before M6), FR-014 pod-unreachable proof test, runtime-variant test (`#[ignore]` with reason until M10), local-path-with-colon test (FR-017), keep-list check script (R1). | none | no |
 | M3 | #2457, additive half: pod-mode kind e2e as a second matrix entry beside the shared-pod one; render assertion that no volume is in both pod specs. | none | no |
 | **G1** | **#2502 merged.** | | |
 | M4 | Rewrite K1 tests that run through a removed runtime so they no longer need it (FR-009), still green on the old runtime. Pure test change. | G1 | tests only |
-| M5 | #2459 and #2457, removal half: delete chart sidecar mode (`daemons.mode`, `daemon-<i>` dirs, shared `run` emptyDir, socket-only seed path in `files/seed-catalog.sh`, `e2e_link.rs` shared socket, `test-daemon`), flip the e2e to pod-only. Closes #2459 and #2457 on merge. | G1 | chart, e2e |
+| M5 | (after M4) #2459 and #2457, removal half: delete chart sidecar mode (`daemons.mode`, `daemon-<i>` dirs, shared `run` emptyDir, socket-only seed path in `files/seed-catalog.sh`, `e2e_link.rs` shared socket, `test-daemon`), flip the e2e to pod-only. Closes #2459 and #2457 on merge. | G1 | chart, e2e |
 | **G2** | **M2's migration is released** (or waived by the owner in the ledger). | | |
-| M6 | Daemon starts only with `kind = kubernetes` (FR-003); retired settings keys fail start-up (FR-018); `Unsupported` registry entries round-trip (FR-008). | G1, G2 | start-up paths |
+| M6 | Daemon starts only with `kind = kubernetes` (FR-003); retired settings keys fail start-up (FR-018); `Unsupported` registry entries round-trip (FR-008). | G1, G2, M4 | start-up paths |
 | M7 | Client API and web client surfaces (FR-007), generated types and schema. | G1 | client |
-| M8 | `sandbox/` (container) and daemon container branches, `sandbox_*` tests, feature `sandbox-real-runtime`, job `sandbox-runtime`. | G1, M1 | ~15k lines |
-| M9 | `ssh/`, `remote.rs`, `remote_*` tests, subcommands (FR-004), `RemoteLocation` (FR-017), feature `ssh-real-runtime`, job `ssh-remote`. | G1, M1 | ~8k lines |
+| M8 | `sandbox/` (container) and daemon container branches, `sandbox_*` tests, feature `sandbox-real-runtime`, job `sandbox-runtime`. | G1, M1, M4 | ~15k lines |
+| M9 | `ssh/`, `remote.rs`, `remote_*` tests, subcommands (FR-004), `RemoteLocation` (FR-017), feature `ssh-real-runtime`, job `ssh-remote`. | G1, M1, M4 | ~8k lines |
 | M10 | `provision/` and `kube/` (K3), `kube-fake`, FR-005 test un-ignored. Re-runs the Q1 grep first. | G1, M1, M8, M9 | ~12k lines |
 | M11 | `packaging/`, `basic-image.yml`, scripts, mise tasks, jobs `linux-daemons`, release `image`, `image-manifest`, `daemon_runtime` classifier; `mise.sha256` pin moves. | G1, M8 to M10 | CI, scripts |
 | M12 | Docs, README, site, `docs/SUMMARY.md`, upgrade note and changelog (FR-013, FR-015). | G1 | docs |
@@ -115,7 +117,7 @@ crates/micold-core/tests/ # removed: sandbox_*, daemons_ssh*, daemons_kube.rs, r
 crates/micold-daemon/src/ # removed: remote.rs, container branches (server.rs, supervisor.rs, state.rs); e2e_link.rs reworked (M5)
 crates/micold-e2e/        # pod-mode only after M5
 deploy/helm/micold/       # values.yaml, values.schema.json, templates/, files/seed-catalog.sh, ci/*.yaml
-client/                   # sandbox and SSH daemon views (listed in M7 by grep)
+apps/client/src, packages/protocol  # sandbox and SSH daemon views and shared types (listed in M7 by grep)
 packaging/, scripts/, .github/workflows/, mise.toml, docs/, site/
 ```
 

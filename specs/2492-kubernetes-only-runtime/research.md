@@ -6,7 +6,7 @@ Decision: a script `scripts/check-removed-paths.sh <module>...` (new, M2, with a
 
 ## R2. Constitution gate (FR-016, Q3, A6)
 
-Decision: M0 to M4 are pure additions or test rewrites; M5 and later wait for #2502. Detect with `gh issue view 2502 --json state` plus a grep of `.specify/memory/constitution.md` on `origin/main` for the amended Principle IV; both MUST hold. Rejected: starting M5 on the owner's word (the gate is the owner's own rule, Q3); editing the constitution here (barred).
+Decision: M0 to M3 are pure additions; M4 and later wait for #2502. Detect with `gh issue view 2502 --json state` plus a grep of `.specify/memory/constitution.md` on `origin/main` for the amended Principle IV; both MUST hold. Rejected: starting M5 on the owner's word (the gate is the owner's own rule, Q3); editing the constitution here (barred).
 
 ## R3. K2 moves keep the old path alive (FR-002)
 
@@ -38,4 +38,4 @@ Decision: before each removal, `cargo test -p <crate> -- --list` is saved (scrat
 
 ## R10. Settings-key migration (FR-018, Q2)
 
-Decision: new `migrate_retired_settings(&Path)` in `settings.rs` run at daemon and orchestrator start before the config is parsed: removes `sandbox`, `container_name`, `image` namespace keys from the TOML or JSON file, writes a `.bak` copy once, logs each key removed, and is idempotent. M6 deletes the read path for the keys; a file still holding one then fails with "unsupported config: key `<k>` was removed; run `micold-daemon config --migrate`". Rejected: silently ignoring unknown keys forever (hides the removed runtime from the user).
+Decision: new `migrate_retired_settings(&Path)` in `settings.rs`, reached only by a new explicit subcommand `micold-daemon config --migrate [--dry-run]` (added in M2, a pure addition: the container runtime still reads these keys until M8, so nothing strips them automatically before G1). It removes `sandbox`, `container_name`, `image` namespace keys from the file, writes a `.bak` copy once, reports each key removed, and is idempotent. M6 drops the read path; a file still holding a key then fails start-up with "unsupported config: key `<k>` was removed; run `micold-daemon config --migrate`" (the failure is therefore testable, and the command is the way out). Rejected: migrating automatically at start-up in M2 (switches off a live container sandbox profile before G1, and makes the M6 failure unreachable); silently ignoring unknown keys forever (hides the removed runtime from the user).
