@@ -49,11 +49,10 @@ expect specs/999-removed/spec.md                  set
 expect dialog-list.png                            set
 
 echo
-echo "== compiled into the binary, so NOT documentation =="
-# crates/micold-core/src/metadata.rs does `include_str!("../../../CHANGELOG.md")`: the changelog is
-# embedded so the app can show a "what's new" view offline. Changing it changes the built artifact,
-# which is exactly what FR-004 excludes. The `-micold-docs` line must therefore come after `/*.md`.
-expect CHANGELOG.md                               unset
+echo "== the changelog is documentation =="
+# It was compiled into the desktop app's "what's new" view (`metadata.rs`, retired with the app in
+# #1959 and #2491); nothing embeds it now, so `/*.md` covers it.
+expect CHANGELOG.md                               set
 
 echo
 echo "== read by a test, so NOT documentation =="

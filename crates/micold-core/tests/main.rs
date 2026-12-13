@@ -9,8 +9,6 @@
 mod attach_fixture;
 #[path = "support/file_security.rs"]
 mod file_security;
-#[path = "support/markdown.rs"]
-mod markdown;
 #[path = "support/review_comments.rs"]
 mod review_comments;
 #[path = "support/stream_json.rs"]
@@ -52,7 +50,6 @@ mod env_include_diff;
 mod every_test_file_is_wired;
 mod first_turn_label;
 mod folder_trust;
-mod frame_probe;
 mod fs_scan;
 mod git_containment;
 mod git_fake;
@@ -84,19 +81,13 @@ mod jira_parse;
 mod jira_query;
 mod jira_site_release;
 mod link_corpus;
-mod markdown_stream;
-mod markdown_subset;
 mod mcp_binding_plan;
 mod mcp_jsonrpc;
 mod mcp_name_collision;
 mod mcp_policy;
 mod mcp_tools_catalog;
-mod metadata;
 mod naming;
 mod naming_from_title;
-mod notify_queue;
-mod os_theme;
-mod overlay_dismissal;
 mod owner_only;
 mod pane_layout_store;
 mod path_insert_roundtrip;
@@ -143,8 +134,6 @@ mod sandbox_runtime;
 mod sandbox_state;
 mod sandbox_unmountable;
 mod schema_hash;
-mod script_path_check;
-mod selector;
 mod session_crash_restart;
 mod session_default_location;
 mod session_kind;
@@ -213,7 +202,6 @@ mod typeahead_match;
 mod typeahead_rank;
 mod workspace;
 mod workspace_lookup;
-mod worktree_branch_set;
 mod worktree_create;
 mod worktree_discovery;
 mod worktree_loss;
