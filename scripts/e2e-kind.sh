@@ -23,8 +23,8 @@
 #            must never be Ready), then `--test refusal`.
 #   pod      #2492 M3 (FR-019): with MICOLD_E2E_POD_MODE=1, after the other suites: random CA, link and
 #            enrollment Secrets, `helm upgrade` with ci/pod-mode.yaml (the daemons in a StatefulSet of
-#            their own, no volume shared with the orchestrator pod), and the pod must enroll, dial
-#            the link and become Ready. Beside the shared-pod releases, not in place of them.
+#            their own, no volume shared with the orchestrator pod; count 0 for now: minting an
+#            enrollment token is a follow-up), and the release must become Ready. Beside the shared-pod releases, not in place of them.
 #   matrix   SC-003, with the default selection or MICOLD_E2E_MATRIX=1: for each seeded breakage
 #            (command user volume dataDir opsPort) uninstall the release (this deletes its PVC, so a
 #            corrupt registry.json cannot leak), install it with `--set testing.breakage=<v>` and
@@ -326,9 +326,12 @@ if [ "$want_pod" = 1 ]; then
       podk create secret generic micold-daemon-tokens --from-literal=token-0="$(openssl rand -hex 16)"
   }; then
     ca_sha="$(openssl x509 -in "$podwork/ca.crt" -outform DER | sha256sum | cut -d' ' -f1)"
-    if install_chart wait 300s -f "$CHART/ci/pod-mode.yaml" --set "daemons.enroll.caSha256=$ca_sha" &&
-      podk rollout status statefulset/micold-daemon --timeout=300s; then
-      say "pod mode: the daemon pod enrolled and is Ready"
+    # daemons.count=0: the orchestrator's side of pod mode (link and enrollment listeners, CA, no
+    # sidecar, no test daemon) must come up. The orchestrator only redeems tokens it issued
+    # (crates/micold-core/src/orchestrator/enroll.rs), so a daemon pod needs a token minted over the
+    # client API first; that step is a follow-up of #2492 (ledger, M3), not faked with a random one.
+    if install_chart wait 300s -f "$CHART/ci/pod-mode.yaml" --set daemons.count=0 --set "daemons.enroll.caSha256=$ca_sha"; then
+      say "pod mode: the orchestrator is Ready with the link and enrollment listeners, no daemon in its pod"
     else
       say "the pod-mode release did not become ready; pods:" >&2
       podk get pods -o wide >&2 || true

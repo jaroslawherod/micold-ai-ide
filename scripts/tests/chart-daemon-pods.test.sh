@@ -67,6 +67,20 @@ if render e2e -f "$CHART/ci/e2e.yaml" -f "$CHART/ci/pod-mode.yaml"; then
   orchestrator_volumes="$(volume_names Deployment "$work/e2e.yaml")"
   daemon_volumes="$(volume_names StatefulSet "$work/e2e.yaml")"
   if [ -n "$orchestrator_volumes" ] && [ -n "$daemon_volumes" ]; then ok "both pod specs list volumes"; else fail "both pod specs list volumes (orchestrator: ${orchestrator_volumes:-none}; daemon: ${daemon_volumes:-none})"; fi
+  # Names are local to a pod; what a volume points at is what can be shared: no claim, Secret or
+  # ConfigMap may back both pods.
+  backing_refs() {
+    awk -v kind="$1" '
+      /^---/ { want = 0 }
+      $0 == "kind: " kind { want = 1 }
+      want && /^ +(claimName|secretName):/ { print $2 }
+      want && /^ +configMap:/ { cm = 1; next }
+      want && cm && /^ +name:/ { print "cm:" $2 }
+      want && !/^ +name:/ { cm = 0 }
+    ' "$2" | sort -u
+  }
+  shared_refs="$(comm -12 <(backing_refs Deployment "$work/e2e.yaml") <(backing_refs StatefulSet "$work/e2e.yaml") | tr '\n' ' ')"
+  if [ -z "$shared_refs" ]; then ok "no claim, Secret or ConfigMap backs a volume of both pod specs"; else fail "backing objects in both pod specs: $shared_refs"; fi
   shared="$(comm -12 <(printf '%s\n' "$orchestrator_volumes") <(printf '%s\n' "$daemon_volumes") | tr '\n' ' ')"
   if [ -z "$shared" ]; then ok "no volume name is in both the orchestrator and the daemon pod spec"; else fail "volumes in both pod specs: $shared"; fi
   check "the e2e pod-mode release has the daemon StatefulSet" "$work/e2e.yaml" '^kind: StatefulSet$'
