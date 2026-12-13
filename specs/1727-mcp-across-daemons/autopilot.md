@@ -50,6 +50,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Tasks review | 2 | design | b2616e28ed578e6d8804d3a5f2e7e74bb7ad7f14 | f938878819ddbc3777522875cfc0bc41369a0c9d:1a0135f5ca1665d25b6f6767afff89a53447fdff | CLEAN (1 MAJOR, 1 MINOR fixed, test scope and wording only) |
 | Tasks review | 3 | design | 7fc98d1ffa7c49ef3644eb47e938895981e38a77 | 1cf452e0e773e4a32c378638c514db03c832f3d0:7fc98d1ffa7c49ef3644eb47e938895981e38a77 | CLEAN (rebase onto main; feature artifacts unchanged) |
 | Tasks review | 4 | design | 0a2205ec99d952015125c1aa81ae1c4c74d0348f | 0f8ae3240de23e93b66a5acbe570803cd50a8a4b:0a2205ec99d952015125c1aa81ae1c4c74d0348f | CLEAN (second rebase; feature.json hunk dropped, artifacts unchanged) |
+| Review A | 1 | M1 | 444784cf48f4243cafdd1bc7e7ccc4d91c4151b2 | 1eeea1e273425f19b11e744c2c8584366934e100:444784cf48f4243cafdd1bc7e7ccc4d91c4151b2 | CHANGES: 3 MAJOR fixed (tenant scope, own-prefix refs, local get_session qualified); F4/F5 handled |
+| Review B | 1 | M1 | 444784cf48f4243cafdd1bc7e7ccc4d91c4151b2 | 1eeea1e273425f19b11e744c2c8584366934e100:444784cf48f4243cafdd1bc7e7ccc4d91c4151b2 | CHANGES: stale Verify log, thin T009 fixed; Verify re-run green on rebased tree |
 
 ## Declined review findings
 
@@ -62,11 +64,7 @@ Tasks review round 1 (opus): F1-F6 fixed. M1 stays whole (18 tasks, over the siz
 
 ## Handover
 
-M1 unit 4 (context cap hit). Branch squashed to ONE commit and rebased onto origin/main (local, unpushed, no PR). Protocol version is now 112 (main took 110, 111); version.rs, schema_hash.rs and protocol_roundtrip.rs conflicts resolved by hand.
-- Done: T001-T018 all ticked; docs, drift-M1.md; review A round 1 (3 MAJOR fixed: tenant scope, own-prefix refs, local get_session qualified); review B round 1 (CHANGES: stale Verify log, T009 thin, drift: drift-M1.md written, T009 reworded; re-run Verify on final tree).
-- In flight when stopped: `/tmp/u4/t7.log` (core `--test main`, daemon `--lib mcp`, daemon `--test mcp_peer mcp mcp_cross_session mcp_read_latency`); may be gone: rerun. Schema hash pin in `crates/micold-core/tests/schema_hash.rs` may need its hash updated after the rebase (run core main test).
-- Full gate (`mise run gate`) on the pre-rebase tree failed only on env tests (process tree-kill, daemon spawn, gh/git_credential shims, idle_stop, ws_review send, structured_session): sandbox-related, not ours; the two of ours (plan_usage tests, sample order) were fixed. Clippy workspace was green. No green gate exists: per tasks/gate.md, run the scoped gate, then record the tree (`git rev-parse 'HEAD^{tree}' >> "$(git rev-parse --git-path autopilot-gate-ok)"`), push, say `Local gate: scoped only (full gate has sandbox-environment failures), left to CI` in the PR body.
-- Next: verify tests above on the rebased tree, `scripts/autopilot/record-verdict.sh` for review A and B (B re-run not needed unless a fix of its own), push, open PR "feat(1727): sessions of every daemon of a project listed and read (#1727)", body ends `Refs #1727`. Left: ConfirmRequest.target_daemon/ConfirmTarget::Remote (M4); review MINORs F4, F5 declined (see Declined).
+None. M1 finished: tests green on the rebased tree (core main, daemon lib mcp, mcp/mcp_cross_session/mcp_read_latency/mcp_peer); PR opened, full gate left to CI.
 
 ## Open escalation
 
