@@ -4113,7 +4113,7 @@ impl DaemonState {
     /// Answer window `id`'s claim of attention event `seq` of `session` (feature 039, W1.4): send
     /// it `AttentionGranted` when no window has claimed that event before, and nothing otherwise.
     /// An unknown session, or a sequence the session has not reached, is not answered. Nor is a
-    /// claim whose event's kind does not notify now: the **Desktop notifications** setting or the
+    /// claim whose event's kind does not notify now: the **Notifications** setting or the
     /// kind's own switch is off (W4.2, FR-027; feature 613, C11). The grant names the kind.
     pub fn claim_attention(&self, id: ClientId, session: SessionId, seq: u64) {
         let granted = {

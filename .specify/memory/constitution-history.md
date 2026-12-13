@@ -390,3 +390,17 @@ Dependent files checked:
        removed.
   - ✅ crates/micold-core/src/mcp/tools.rs — the `rename_worktree`, `delete_worktree` and
        `create_worktree` descriptions no longer say a Default session is refused.
+
+## 3.1.1 (2026-12-13)
+
+Version change: 3.1.0 -> 3.1.1 (PATCH: wording only; #2491).
+
+- Changed: Principle V and the Client technology constraint no longer name the retired iced
+  framework; each says only that no other user interface framework may be introduced. What is
+  required and what is permitted are unchanged: the TypeScript + React Native client stays the
+  one user interface.
+
+Dependent files checked:
+  - ✅ .specify/templates/plan-template.md — its Principle V check names the React Native client,
+       not iced; no edit required.
+  - ✅ CLAUDE.md — the `mise run test-core` bullet no longer names iced.
