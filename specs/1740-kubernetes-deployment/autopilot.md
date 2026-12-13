@@ -113,6 +113,8 @@ quickstart.md Verify lines corrected). Cosign: installer v4.1.4 by commit, `cosi
 | Review B M4 (post-rebase) | 2 | M4 | 550362e528788590682c8813566aba70539ba9d4 | 57aa31a88a8a26cd513aea2c46010d07af55668e:8a1cf938a66e2008754f7b2072a1cb175207f8f2 | CLEAN (sonnet; rebase onto main with daemons.mode=pod; chart-policy 85, chart-daemon-pods 14; 1 MINOR README note on pod-mode daemons not selected by policy, fixed prose only) |
 | Review A M4 | 3 | 2498 | 8f4456dfc6aaff77753fc6bfbdaf928bf7e3281b | a234c5704db58ade59ff7e2be6faf83722637e41:8f4456dfc6aaff77753fc6bfbdaf928bf7e3281b | CLEAN (opus, full round: snapshot stale after rebase; 3 MINOR left: two weak greps in chart-policy.test.sh lines 37/41, docs omit namespaceSelector for networkPolicy.database; listed in Follow-ups) |
 | Review B M4 | 3 | 2498 | 550362e528788590682c8813566aba70539ba9d4 | 57aa31a88a8a26cd513aea2c46010d07af55668e:8a1cf938a66e2008754f7b2072a1cb175207f8f2 | CLEAN (sonnet post-rebase; head differs from PR head only in the ledger) |
+| Review A M4 | 3 | M4 | 8f4456dfc6aaff77753fc6bfbdaf928bf7e3281b | a234c5704db58ade59ff7e2be6faf83722637e41:8f4456dfc6aaff77753fc6bfbdaf928bf7e3281b | CLEAN (opus full round after rebase; 3 MINOR left, see Follow-ups) |
+| Review B M4 | 3 | M4 | 550362e528788590682c8813566aba70539ba9d4 | 57aa31a88a8a26cd513aea2c46010d07af55668e:8a1cf938a66e2008754f7b2072a1cb175207f8f2 | CLEAN (sonnet post-rebase; head differs from PR head only in the ledger) |
 
 ## Declined review findings
 
