@@ -1022,7 +1022,7 @@ fn log_container_home(id: SessionId, image: &str) {
     let home = std::env::var_os("HOME").map(PathBuf::from);
     let found = home
         .as_deref()
-        .map(|h| micold_core::ai_cli_sign_in::CredentialLayout::present_under(h, |p| p.is_file()));
+        .map(|h| micold_core::sandbox::CredentialLayout::present_under(h, |p| p.is_file()));
     tracing::info!(
         session = %id.0,
         home = ?home,
@@ -1656,9 +1656,9 @@ impl DaemonState {
     /// at all (SC-008 forbids ever touching a host/SSH session's real sign-in file). `None` too
     /// with no configuration file: a daemon that was never told its own kind cannot know which
     /// mount shape to recompute, so it relinks nothing rather than guessing.
-    fn ai_cli_secrets_base(&self) -> Option<micold_core::ai_cli_sign_in::SecretsBase> {
-        use micold_core::ai_cli_sign_in::SecretsBase;
+    fn ai_cli_secrets_base(&self) -> Option<micold_core::sandbox::SecretsBase> {
         use micold_core::daemon_config::Kind;
+        use micold_core::sandbox::SecretsBase;
         match self.config.get()?.current().daemon.kind {
             Kind::Container => Some(SecretsBase::ContainerAuth),
             Kind::Kubernetes => Some(SecretsBase::PodSignIn),
@@ -1685,7 +1685,7 @@ impl DaemonState {
             tracing::debug!(session = %id.0, "HOME is unset; no AI CLI sign-in relinked");
             return;
         };
-        for path in micold_core::ai_cli_sign_in::relink_ai_cli_sign_ins(&home, base) {
+        for path in micold_core::sandbox::relink_ai_cli_sign_ins(&home, base) {
             tracing::debug!(
                 session = %id.0,
                 sign_in = %path.display(),
