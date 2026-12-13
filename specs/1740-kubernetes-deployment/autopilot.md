@@ -141,6 +141,8 @@ quickstart.md Verify lines corrected). Cosign: installer v4.1.4 by commit, `cosi
 | Review A M6 | 2 | M6 | 178a926979088ec90b6f5a4f97f6310d5e8683dd | 7a8cfcb181c1e4ad29f3a361fce366baf37d423e:178a926979088ec90b6f5a4f97f6310d5e8683dd | CLEAN (sonnet; fix diff F1-F3 confirmed; 1 MINOR: double blank line in e2e-compose.sh, not fixed) |
 | Review B M6 | 2 | 2508 | b7e32fe54801b97ba2ce4f1447de67f22b868090 | 7a8cfcb181c1e4ad29f3a361fce366baf37d423e:b7e32fe54801b97ba2ce4f1447de67f22b868090 | CLEAN (sonnet; fix diff conforms, bash -n ok; 1 MINOR: compose() defined after trap, not fixed) |
 | Review B M6 | 2 | M6 | b7e32fe54801b97ba2ce4f1447de67f22b868090 | 7a8cfcb181c1e4ad29f3a361fce366baf37d423e:b7e32fe54801b97ba2ce4f1447de67f22b868090 | CLEAN (sonnet; fix diff conforms, bash -n ok; 1 MINOR: compose() defined after trap, not fixed) |
+| Review A close | 1 | close | 37eb52b453401fe72f50a53c6abbfddee33f3ac0 | 8a7e298fe2a0b9641dbe689935df06325ff47375:37eb52b453401fe72f50a53c6abbfddee33f3ac0 | CLEAN (sonnet; MINORs fixed, prose only) |
+| Review B close | 1 | close | 37eb52b453401fe72f50a53c6abbfddee33f3ac0 | 8a7e298fe2a0b9641dbe689935df06325ff47375:37eb52b453401fe72f50a53c6abbfddee33f3ac0 | CLEAN (sonnet; MINORs fixed, prose only) |
 
 ## Declined review findings
 
