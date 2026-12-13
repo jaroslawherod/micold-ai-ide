@@ -54,6 +54,7 @@ export function toolCards(entries: readonly ContentEntry[]): TranscriptItem[] {
       else items.push({ type: "card", card: { id, calls: [], results: [e], status: statusOf([], [e]), seq: e.seq } });
     } else items.push({ type: "entry", entry: e });
   }
+  // `entries` is one flow's list (the caller folds each run apart), so a turn outcome never ends another flow's call.
   const lastOutcome = entries.reduce((m, e) => (e.turn_end ? Math.max(m, e.seq) : m), -1);
   for (const card of cards.values()) {
     card.status = statusOf(card.calls, card.results);
