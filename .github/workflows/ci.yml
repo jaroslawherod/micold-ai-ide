@@ -15,6 +15,10 @@ on:
   # the default branch only.
   schedule:
     - cron: "17 3 * * *"
+  # #2475: the e2e jobs run on a pull request only on demand. Besides the `run-e2e` label, run this
+  # workflow on a branch by hand (`gh workflow run ci.yml --ref <branch>`): a dispatch runs every job,
+  # the e2e ones included. The release workflow dispatches it for a commit with no green e2e run.
+  workflow_dispatch: {}
 
 # One live run per pull request. `labeled` fires once per label, so a PR opened with labels already
 # attached -- every Dependabot PR -- started a full pipeline per label for the same commit and queued
@@ -87,6 +91,9 @@ jobs:
       # `test-build` archives the tests once and `test` runs a partition of the archive per shard).
       shards: ${{ steps.verdict.outputs.shards }}
       shard_matrix: ${{ steps.verdict.outputs.shard_matrix }}
+      # #2475: the e2e jobs (kube-e2e, local-stack-kind, client-e2e-stack) run when this is true: on
+      # every event but a pull request, and on a pull request labeled `run-e2e` (or `full-ci`/`ci:full`).
+      run_e2e: ${{ steps.verdict.outputs.run_e2e }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -98,6 +105,7 @@ jobs:
           # `labeled` trigger above exists so that applying it starts a fresh run -- re-running an
           # existing run replays the original event payload and would not see the new label. `ci:full`
           # is an alias (#2382): it forces `rust=true` and every job on.
+          E2E_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'run-e2e') }}
           FORCE_FULL_CI: ${{ contains(github.event.pull_request.labels.*.name, 'full-ci') || contains(github.event.pull_request.labels.*.name, 'ci:full') }}
         run: |
           set -o pipefail
@@ -116,6 +124,9 @@ jobs:
           scripts/classify-change.sh "$BASE" HEAD 2> "$RUNNER_TEMP/offenders.txt" \
             | tee -a "$GITHUB_OUTPUT"
           echo "full_ci=$FORCE_FULL_CI" >> "$GITHUB_OUTPUT"
+          # #2475: e2e on demand. Only a pull request without the label skips them.
+          if [ "${{ github.event_name }}" != pull_request ] || [ "$FORCE_FULL_CI" = true ] \
+            || [ "$E2E_LABEL" = true ]; then echo "run_e2e=true"; else echo "run_e2e=false"; fi >> "$GITHUB_OUTPUT"
           cat "$RUNNER_TEMP/offenders.txt"
           # #2382: the build plan. A plan that does not parse is dropped (empty), and every consumer
           # reads an empty plan as "everything".
@@ -414,7 +425,7 @@ jobs:
       ${{ !cancelled()
       && needs.classify.result == 'success'
       && needs.classify.outputs.docs_only != 'true'
-      && (github.event_name != 'pull_request' || needs.classify.outputs.client == 'true' || needs.classify.outputs.plan_client == 'true') }}
+      && needs.classify.outputs.run_e2e == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -1001,6 +1012,7 @@ jobs:
     # throwaway kind cluster, the chart installed with ci/e2e.yaml and the `micold-e2e` suites run
     # against it by scripts/e2e-kind.sh, which deletes the cluster at exit. Gated like kube-chart.
     # The image build uses the Dockerfile's BuildKit cache mounts only (cold on every run).
+    # #2475: on demand on a pull request (label `run-e2e` or a dispatch); main and the nightly always run it.
     # #2427: one serial run took ~34 min (builds 8.5, suites 24.6). Three shards, each its own
     # cluster, run in parallel, and scripts/e2e-kind.sh creates the cluster while the images build
     # (the images build one after the other: side by side they were slower, see e2e-kind.sh). Every suite and the seeded-breakage matrix still run, in exactly one shard:
@@ -1012,8 +1024,7 @@ jobs:
       ${{ !cancelled()
       && needs.classify.result == 'success'
       && needs.classify.outputs.docs_only != 'true'
-      && (needs.classify.outputs.pr_proven != 'true' || needs.classify.outputs.kube_paths != 'true')
-      && (github.event_name != 'pull_request' || needs.classify.outputs.kube_paths == 'true') }}
+      && needs.classify.outputs.run_e2e == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30 # #2427: a shard runs ~13 to 19 min; was 40 for the serial job (#2277)
     strategy:
@@ -1066,14 +1077,13 @@ jobs:
     # the state survived and probe, TERM it; `local-stack.sh down` then `reset` (twice) on the kept
     # cluster; then a last run with MICOLD_LOCAL_EPHEMERAL=1 whose TERM must delete the cluster. Gated like
     # kube-e2e: every pull request touching a `micold-kube` path (the chart, deploy/kind, the
-    # local-stack scripts and their tests) runs it. Times: SC-008's CI bound, 35 min, 120 s per probe.
+    # local-stack scripts and their tests) runs it. #2475: now on demand on a pull request (label `run-e2e`). Times: SC-008's CI bound, 35 min, 120 s per probe.
     needs: classify
     if: >-
       ${{ !cancelled()
       && needs.classify.result == 'success'
       && needs.classify.outputs.docs_only != 'true'
-      && (needs.classify.outputs.pr_proven != 'true' || needs.classify.outputs.kube_paths != 'true')
-      && (github.event_name != 'pull_request' || needs.classify.outputs.kube_paths == 'true') }}
+      && needs.classify.outputs.run_e2e == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
@@ -1284,6 +1294,8 @@ jobs:
           KUBECHART: ${{ needs.kube-chart.result }}
           KUBEE2E: ${{ needs.kube-e2e.result }}
           LOCALSTACKKIND: ${{ needs.local-stack-kind.result }}
+          # #2475: whether the e2e jobs were asked for; the verdict names the ones that were skipped.
+          RUN_E2E: ${{ needs.classify.outputs.run_e2e }}
           DOCS: ${{ needs.docs.result }}
           ASSERTIONS: ${{ needs.assertions.result }}
           # #1931: the guardrails; whether each blocks is the workflow-level GUARDRAIL_* switch.
@@ -1324,7 +1336,7 @@ jobs:
       # #956: a red `main` or nightly run must reach somebody. A pull request needs no notice (its author is watching the check).
       # `failure()` is true when the gate step above exited 1.
       - name: Notify about the red run
-        if: failure() && github.event_name != 'pull_request'
+        if: failure() && (github.event_name == 'push' || github.event_name == 'schedule')
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
