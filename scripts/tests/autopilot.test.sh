@@ -156,6 +156,23 @@ check "handoff tolerates a squash-merged branch" 0 '^OK$' "$S/handoff-check.sh" 
 echo three > f3.txt; git add -A; git commit -qm "after the squash"
 check "handoff still catches work added after the squash" 1 'commit\(s\) not on origin/main' "$S/handoff-check.sh" "$d/ledger.md"
 
+# Unmerged work under names a naive diff misses: non-ASCII (C-quoted), pathspec magic, a deletion.
+d="$(new_repo)"; cd "$d/wt"; export GH_FIXTURES="$d/fx"
+ledger "$d/ledger.md" wt done 10
+pr_json "$d/fx" 10 MERGED > "$d/fx/pr-10.json"
+echo u > "é.txt"; git add -A; git commit -qm "non-ascii name"
+check "handoff catches an unmerged non-ASCII file" 1 'commit\(s\) not on origin/main' "$S/handoff-check.sh" "$d/ledger.md"
+d="$(new_repo)"; cd "$d/wt"; export GH_FIXTURES="$d/fx"
+ledger "$d/ledger.md" wt done 10
+pr_json "$d/fx" 10 MERGED > "$d/fx/pr-10.json"
+echo u > ":(top)z"; git add -A; git commit -qm "magic name"
+check "handoff catches an unmerged pathspec-magic name" 1 'commit\(s\) not on origin/main' "$S/handoff-check.sh" "$d/ledger.md"
+d="$(new_repo)"; cd "$d/wt"; export GH_FIXTURES="$d/fx"
+ledger "$d/ledger.md" wt done 10
+pr_json "$d/fx" 10 MERGED > "$d/fx/pr-10.json"
+git rm -q seed.txt; git commit -qm "delete"
+check "handoff catches an unmerged deletion" 1 'commit\(s\) not on origin/main' "$S/handoff-check.sh" "$d/ledger.md"
+
 # --- wait-merge.sh -----------------------------------------------------------------------------
 export AUTOPILOT_POLL=0 AUTOPILOT_CHECKLESS_AFTER=0
 wm() { d="$(new_repo)"; export GH_FIXTURES="$d/fx" AUTOPILOT_LOG_DIR="$d"; }

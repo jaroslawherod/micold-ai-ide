@@ -19,14 +19,22 @@ elif ! base="$(git merge-base origin/main HEAD)"; then
 else
   # Compare trees, not commits: `git cherry` pairs commits one to one, so a squash-merged branch
   # shows every commit as unmerged. Work is on main when the paths this branch changed match it.
-  mapfile -t changed < <(git diff --name-only "$base" HEAD)
-  if [ "${#changed[@]}" -gt 0 ]; then
-    if ! differ="$(git diff --name-only origin/main HEAD -- "${changed[@]}")"; then
-      left+=("git diff origin/main HEAD failed")
-    elif [ -n "$differ" ]; then
-      left+=("$(git rev-list --count origin/main..HEAD) commit(s) not on origin/main")
+  # NUL-separated (a name may need quoting), literal pathspecs (a name may look like `:(top)x`), and
+  # a temp file because `$(...)` drops NULs.
+  tmp="$(mktemp)"
+  if ! git -c core.quotePath=false diff -z --name-only "$base" HEAD >"$tmp"; then
+    left+=("git diff $base HEAD failed")
+  else
+    mapfile -d '' changed <"$tmp"
+    if [ "${#changed[@]}" -gt 0 ]; then
+      if ! git --literal-pathspecs diff -z --name-only origin/main HEAD -- "${changed[@]}" >"$tmp"; then
+        left+=("git diff origin/main HEAD failed")
+      elif [ -s "$tmp" ]; then
+        left+=("$(git rev-list --count origin/main..HEAD) commit(s) not on origin/main")
+      fi
     fi
   fi
+  rm -f "$tmp"
 fi
 
 prs="$(ledger_prs "$ledger")"
