@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-13
 
-**Status**: Draft (one open dependency question, Q4)
+**Status**: Draft (no open questions; Q4 answered by the owner)
 
 **Input**: Issue #2492 "Kubernetes is the only runtime: remove the container sandbox, SSH daemons, sidecar and local modes". Owner decision (2026-12-13): Kubernetes is the only runtime. Daemons run as Kubernetes pods; the local setup is the kind stack. No container sandbox (Docker or Podman), no SSH daemon transport, no sidecar mode, no loopback local mode, no desktop app (#2491, closed).
 
@@ -14,7 +14,6 @@ It removes every way to start a daemon or a session outside a Kubernetes pod, an
 
 Out of scope (listed so nothing is dropped silently):
 
-- The Helm `daemons.mode: sidecar` removal itself and the shared-pod test and seed cleanup: #2459 and #2457 (both open). This feature depends on them (assumption A2) and only closes what they leave.
 - The desktop app: already retired (#2491, #1959).
 - Orchestrator features, the web client's behaviour other than the removed runtime surfaces, and the daemon's session, terminal and git behaviour (all kept).
 - The provisioning epic (#1957) and the remote-daemons epic (#2142) beyond marking their non-Kubernetes parts as dropped.
@@ -161,7 +160,7 @@ Someone with saved daemon entries for a removed runtime finds them kept but iner
 - **FR-003**: The daemon MUST start only with `kind = kubernetes`; any other or missing kind MUST make it exit non-zero with a message naming the kind and saying Kubernetes is the only runtime, before it binds a socket or a port.
 - **FR-004**: The daemon MUST NOT offer the subcommands that exist only for SSH (`remote bridge`, `status`, `stop`, `prune`, `prepare-link`, `hold-link`); running one MUST exit non-zero with a usage message.
 - **FR-005**: No code path MUST start a container runtime (`docker`, `podman`), an `ssh` or `sshd` process, or a daemon on the host. A test MUST enumerate the daemon runtime variants and assert exactly one.
-- **FR-006**: The Helm chart MUST have no sidecar mode and no `daemons.mode` value other than the pod runtime (through #2459); the chart's lint, schema and conformance checks MUST pass.
+- **FR-006**: The Helm chart MUST have no sidecar mode and no `daemons.mode` value other than the pod runtime: the sidecar `range`, the `run` emptyDir sharing, the `daemon-<i>` directories on the orchestrator's PVC and the socket-only seed path are removed (this feature takes over #2459); the chart's lint, schema and conformance checks MUST pass.
 - **FR-007**: The client API and web client MUST NOT expose sandbox status, container or SSH daemon creation, image choice or remote-host entry; the generated types and JSON Schema MUST match (`Client API types drift` job green).
 - **FR-008**: Saved daemon registries holding removed runtimes MUST load, be kept verbatim when saved, and never be started (US5). Retired settings keys are governed by FR-018, not this requirement.
 - **FR-009**: No test MAY be deleted unless it covers only a removed runtime. The removed-test list (files and counts) MUST be in the PR and checked against the K1 and K2 lists. Tests that cover kept behaviour through a removed runtime (for example a session test that runs in a container) MUST be rewritten to run without it, not deleted.
@@ -173,6 +172,7 @@ Someone with saved daemon entries for a removed runtime finds them kept but iner
 - **FR-015**: The change MUST ship an upgrade note (changelog entry and user-guide section) naming each removed runtime, what an existing install sees (US5) and the replacement (the kind stack or a chart install).
 - **FR-016**: This feature MUST NOT edit the constitution. Principle IV (and VI's wording) is amended in the separate issue #2502. The first removal milestone MUST NOT start until #2502's amendment is merged; before it only spec, clarify, plan, tasks and pure additions (no deletion or behaviour removal) are allowed. The plan and tasks record this as a dependency of the first removal milestone.
 - **FR-018**: A migration MUST remove the retired settings keys (`sandbox`, `container_name`, image namespace) from existing config files. After the migration is released, support for the keys MUST be dropped: a config that still has one MUST make start-up fail as an unsupported config, with a message naming the key and the migration. The migration lands as a pure addition before the removal milestones; dropping the support lands with them.
+- **FR-019**: Nothing MUST assume the daemon shares the orchestrator pod (this feature takes over #2457): the test daemon (`templates/deployment.yaml` `test-daemon`, `micold-daemon e2e-link`, `e2e_link.rs`), the seed init container `files/seed-catalog.sh`, the kind e2e values and `hostData` run in pod mode with no volume shared between the orchestrator and a daemon pod (asserted by rendering: no volume name appears in both pod specs); `status_relay.rs` posting to `127.0.0.1` within the daemon's own pod is verified. #2459 and #2457 are closed by the PRs that land this work, not before.
 - **FR-017**: The code that supported only the removed runtimes' *input forms* (`host:path` project paths, `RemoteLocation`, SSH config hosts) MUST be removed, and a project path containing `:` that is a valid local path MUST still work.
 
 ### Key Entities
@@ -224,7 +224,7 @@ The numbers (job minutes, runner minutes per run, shard count) are measured on t
 ## Assumptions
 
 - **A1**: Kubernetes e2e coverage on kind (`kube-e2e`, `local-stack-kind`) is the acceptance bar; no cluster beyond kind is needed.
-- **A2**: #2459 (remove sidecar) and #2457 (shared-pod assumptions) merge before or inside this feature's first deletion milestone; if not, this feature takes the sidecar removal over and closes them as duplicates (the owner decides; not assumed silently).
+- **A2**: This feature takes over #2459 (remove sidecar mode) and #2457 (shared-pod assumptions) (owner decision, Q4): they are in scope as requirements FR-006 and FR-019, with their own milestones, and they are closed when those milestones merge. Their issue text (safe order: both modes, then pod default, then delete) is followed only as far as the owner's decision allows: Kubernetes is the only runtime, so the plan records where the old staged release order is shortened and why.
 - **A3**: Only the keep list (K1, K2) is guaranteed by this spec; a module not on it and not in the removal set is decided in the plan with a `grep` of its callers.
 - **A4**: `micold-core` stays render-free and Linux-only code paths are not added.
 - **A6**: #2502 (constitution amendment, Principle IV) merges before the first removal milestone (FR-016).
@@ -237,7 +237,4 @@ The numbers (job minutes, runner minutes per run, shard count) are measured on t
 - Q1: Is `crates/micold-core/src/kube/` removed or kept? -> A: Removed if unused, after moving out what K2 needs. Checked on the branch: outside `kube/` only `daemons.rs` (`KubeSettings`), `sandbox/mod.rs` (`sign_in_dir`), `micold-daemon` `git_credential.rs` (`POD_ENV`), the tests `daemons_migration.rs`, `daemons_kube.rs` and the daemon's `sandbox_real_support` (`kube::manifest` mounts, `REPOS_ROOT`) reference it; no orchestrator code and no other crate reaches it (the orchestrator's pod provisioning of #1957 is a different path). `kube/start.rs`, `clone`, `fake*`, `kubeconfig`, `lifecycle`, `classify`, `access`, `names` go; `kube-fake` goes (FR-012). The plan re-runs this grep before the deletion. _(decided by owner)_
 - Q2: Retired settings keys (`sandbox`, `container_name`, image namespace)? -> A: A one-time migration removes them from existing config files; after it, support is dropped: a config that still has one MUST fail at start-up as an unsupported config, with a message naming the key and the migration (FR-018). This replaces the "kept verbatim" reading for settings keys; saved daemon registry entries of removed kinds keep FR-008. _(decided by owner)_
 - Q3: Amend the constitution here? -> A: No. A separate issue, #2502, amends Principle IV; this feature does not edit the constitution. The first removal milestone waits for #2502's amendment to merge; before it only spec, clarify, plan, tasks and pure additions (K2 moves, new tests, the migration) are allowed (FR-016, A6). _(decided by owner)_
-
-## Open dependency question
-
-- **Q4 [NEEDS CLARIFICATION: does this feature depend on #2459 / #2457 or take them over?]** Not answered; the owner will send the answer. Assumption A2 states the current default only. Nothing else in this spec depends on it.
+- Q4: Does this feature depend on #2459 / #2457 or take them over? -> A: Take them over ("yes take over"). The sidecar-mode removal (#2459) and the shared-pod assumption cleanup (#2457) are in scope here (FR-006, FR-019, A2); the plan gives them milestones and closes the issues when they merge. _(decided by owner)_
