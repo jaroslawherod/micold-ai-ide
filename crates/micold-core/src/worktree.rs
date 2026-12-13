@@ -411,8 +411,8 @@ impl BlockReason {
     /// The user-facing sentence explaining who holds `branch` (FR-021/FR-021a/FR-021b, SC-006).
     ///
     /// Lives in core, not in the two renderers, for two reasons. It is the part of the block a
-    /// user actually reads, so it needs tests, and Principle I keeps logic out of the `iced`
-    /// layer. And the client's pre-flight refusal and the daemon's create-time refusal describe
+    /// user actually reads, so it needs tests, and Principle I keeps logic out of the
+    /// rendering layer. And the client's pre-flight refusal and the daemon's create-time refusal describe
     /// the same fact — before BUG-001 they described it in two hand-written wordings that could
     /// drift apart, and did.
     ///

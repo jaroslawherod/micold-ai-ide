@@ -22,9 +22,6 @@ crates/micold-core/tests/fixtures/gh/pr_*.txt -text
 # the synthetic `tolerance.jsonl` carries one `\r\n` line on purpose: the line splitter is tested on
 # the bytes as written.
 crates/micold-core/tests/fixtures/stream-json/*.jsonl -text
-# #940's synthetic markdown fixture holds a CRLF paragraph and list on purpose: the markdown model
-# is tested on the bytes as written (CRLF text gives the blocks LF text gives).
-crates/micold-core/tests/fixtures/stream-json/markdown-subset.md -text
 
 # The documentation set (feature 023).
 #
@@ -52,12 +49,6 @@ specs/**      micold-docs
 # Scoped to `skills/` rather than all of `.claude/` because the rest of that directory is the app's
 # own runtime state (`worktrees/`, local settings), which is untracked and not prose.
 .claude/skills/** micold-docs
-
-# Compiled into the binary, so a build input rather than documentation: micold-core's
-# `metadata.rs` does `include_str!("../../../CHANGELOG.md")` so the app can show a "what's new"
-# view with no filesystem or network access (Constitution Principle IV). Changing it changes the
-# artifact, so it takes the full pipeline. Must stay after `/*.md`, which sets the attribute.
-/CHANGELOG.md -micold-docs
 
 # Read by a test, so a test input rather than documentation: feature 027's §A table is the list of
 # gates the three-platform matrix is claimed to run, and
@@ -190,7 +181,6 @@ crates/micold-daemon/**               micold-kube
 /Cargo.lock                           micold-kube
 /.cargo/config.toml                   micold-kube
 /.dockerignore                        micold-kube
-/CHANGELOG.md                         micold-kube
 crates/*/Cargo.toml                   micold-kube
 # The workflow itself: an edit to the job's steps is proven by the PR that makes it.
 /.github/workflows/ci.yml             micold-kube
@@ -236,7 +226,6 @@ crates/**                             micold-rust
 /package.json                         micold-rust
 /release-please-config.json           micold-rust
 /.release-please-manifest.json        micold-rust
-/CHANGELOG.md                         micold-rust
 deploy/**                             micold-rust
 packaging/**                          micold-rust
 assets/**                             micold-rust

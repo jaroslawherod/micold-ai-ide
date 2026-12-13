@@ -9,9 +9,6 @@
 //! `ungrouped`; the project root (Default) is never an item, and [`LayoutItem`] has no variant for
 //! it (FR-015); group names are trimmed, non-blank and unique case-insensitively (FR-004). No field
 //! names a session or card state, so no state can move a row (FR-013).
-//!
-//! The run-group state of feature 483 is a different thing and lives in
-//! [`crate::sidebar_groups`]; this module never reads it.
 
 use std::collections::HashSet;
 use std::fmt;

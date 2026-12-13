@@ -15,7 +15,7 @@ daemons:
       memory: 512Mi
     limits:
       cpu: "4"
-      memory: 6Gi
+      memory: 8Gi
 ```
 
 ## `values.schema.json`
@@ -46,7 +46,7 @@ For every `i < daemons.count`, container `daemon-<i>` of Deployment `<release>-o
 
 ```yaml
 resources:
-  limits: {cpu: "4", memory: 6Gi}
+  limits: {cpu: "4", memory: 8Gi}
   requests: {cpu: 500m, memory: 512Mi}
 ```
 
@@ -61,7 +61,7 @@ keeps the top-level `resources` (default `{}`, no `resources:` key).
 | Render | Assertion |
 |---|---|
 | `-f ci/local.yaml` | containers `daemon-0` and `daemon-1`, inits `seed-0` and `seed-1`, volumes `daemon-0`/`daemon-1` on `/var/micold-local/daemon-<i>`; each daemon container's own volume only; `HOME` inside its own directory |
-| `-f ci/local.yaml` | each `daemon-<i>`: `limits.cpu == "4"`, `limits.memory == "6Gi"`, `requests.cpu == "500m"`, `requests.memory == "512Mi"`; no `resources` on any other container or init container |
+| `-f ci/local.yaml` | each `daemon-<i>`: `limits.cpu == "4"`, `limits.memory == "8Gi"`, `requests.cpu == "500m"`, `requests.memory == "512Mi"`; no `resources` on any other container or init container |
 | `-f ci/e2e.yaml -f ci/tokens.yaml` | three daemon containers, each with the four default values |
 | `-f ci/local.yaml --set-string daemons.resources.limits.cpu=2 --set daemons.resources.requests.memory=1Gi` | every daemon container carries `"2"` and `1Gi` for those keys (quantities compared as strings), and the other two defaults |
 | `-f ci/local.yaml --set daemons.count=3` | three daemon containers, all bounded |

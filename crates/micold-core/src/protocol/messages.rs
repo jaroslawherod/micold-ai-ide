@@ -770,7 +770,7 @@ pub enum ClientMsg {
         project: PathBuf,
     },
     /// The project repository's open GitHub issues, most recently updated first, read with this
-    /// machine's own `gh` login (#2061 M4c1, decision D7): the desktop's listing, or GitHub's
+    /// machine's own `gh` login (#2061 M4c1, decision D7): the repository's listing, or GitHub's
     /// search for `search`. Answered [`OperationResult::Issues`], or an `OperationError` of kind
     /// `Refused` whose `detail` is the reason's code (`github_disabled`, `no_github_remote`,
     /// `gh_missing`, ...; see `micold_daemon::github_reads::GithubRefusal`).
@@ -1447,7 +1447,7 @@ pub enum ClientMsg {
         kind: ListKind,
     },
     /// Read a structured session's saved history once, without attaching, locking or viewing
-    /// (#1732 R9), so a read never displaces a desktop window holding the project. Answered by
+    /// (#1732 R9), so a read never displaces a window holding the project. Answered by
     /// the history as `live: false` [`DaemonMsg::StructuredEvents`] messages, or by
     /// [`DaemonMsg::StructuredEventsRefused`]. Nothing is pushed afterwards.
     ReadStructuredEvents {
@@ -1553,7 +1553,7 @@ pub enum ClientMsg {
         force_large: bool,
     },
     /// The files of pull request `number` of the project's GitHub repository and their change
-    /// ids (#2061 M5e4), read with this machine's own `gh` as the desktop read them. Read-only.
+    /// ids (#2061 M5e4), read with this machine's own `gh`. Read-only.
     /// Answered [`OperationResult::PrChanges`], or refused as [`ClientMsg::ReviewStatus`] is, plus
     /// `pr_too_large` (GitHub refuses the diff) and `github_disabled` (pull request status off).
     PrChanges {

@@ -232,7 +232,7 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: rustfmt
         run: cargo fmt --all -- --check
-      # FR-040: the render-free core must lint clean on its own (no iced/PTY in scope).
+      # FR-040: the render-free core must lint clean on its own (no GUI/PTY in scope).
       - name: clippy (render-free core)
         run: cargo clippy -p micold-core --all-targets -- -D warnings
       # #2382: the crates the plan selected (a change's crates and what depends on them), or the workspace.

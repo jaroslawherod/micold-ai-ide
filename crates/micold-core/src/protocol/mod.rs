@@ -2,7 +2,7 @@
 //!
 //! Render-free and shared: both `micold-daemon` and `micold-client` compile against this one
 //! definition, which is what makes the [`version::SCHEMA_HASH`] guard sound (contracts/protocol.md,
-//! messages.md). Nothing here touches iced, PTY, or alacritty — it lives in `micold-core` precisely
+//! messages.md). Nothing here touches a GUI crate, PTY, or alacritty — it lives in `micold-core` precisely
 //! so a wire type cannot smuggle a render dependency across the boundary (FR-040).
 //!
 //! - [`envelope`] — the 4-byte framing header and frame cap.
