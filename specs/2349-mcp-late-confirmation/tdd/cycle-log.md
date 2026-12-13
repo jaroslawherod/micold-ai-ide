@@ -64,3 +64,9 @@ T015 (user guide) is docs only, committed in 88de6fa0a.
   `prompt(.., retained, ..)` in `confirm.rs`, `HeldConfirmation.retained`, regenerated schema and TS,
   `ConfirmationHost` with a receipt-time deadline and `useNow(1000)`. `--test mcp confirmations` 34,
   `orchestrator::watch` 8, `--test main client_api_schema` 5, Jest `ConfirmationHost` 7.
+
+## Close: strength fixes (T039, T040)
+
+- **Tests**: `confirm.rs` `a_follow_up_on_an_allowed_request_is_too_late_exactly_at_until`; `packages/protocol/tests/real/confirmations.test.ts` `maps a retained prompt from the wire`.
+- **Red**: reasoned, not run: with `<` for `<=` at `confirm.rs` `Phase::Allowed`, a follow-up at `until` returns `Use`; with `retained` mapped to `false` the jest case fails. The tdd-verify mutant M4 is this case.
+- **Green**: `cargo test -p micold-daemon --lib mcp::confirm`: 16 passed. Jest runs in CI.
