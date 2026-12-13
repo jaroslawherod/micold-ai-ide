@@ -20,6 +20,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2320 | design (spec, plan, tasks) | merged | f1e1827ebafd1eab1c3b83241e16a5e46705f61c |
 | #2356 | M1 two daemon sidecars | merged | 7e8c10bdbb2b65df020611673515aa0948c310a2 |
 | #2362 | M2 daemons.resources | merged | 7ffd90f64865fdf3879b735b786ad8a96f02f7d6 |
+| #2489 | M3 MICOLD_LOCAL_DAEMONS | open | |
 
 ## Milestones
 
