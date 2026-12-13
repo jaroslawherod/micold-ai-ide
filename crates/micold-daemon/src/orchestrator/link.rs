@@ -490,8 +490,9 @@ where
     let writer_metrics = Arc::clone(&metrics);
     let mut writing = AbortOnDrop(tokio::spawn(async move {
         while let Some(payload) = out_rx.recv().await {
-            writer_metrics.add_bytes(Channel::Link, Direction::Out, payload.len() as u64);
+            let n = payload.len() as u64;
             send_bounded(&mut sink, payload).await?;
+            writer_metrics.add_bytes(Channel::Link, Direction::Out, n);
         }
         Ok::<(), io::Error>(())
     }));

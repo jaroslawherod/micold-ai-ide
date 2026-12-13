@@ -52,10 +52,11 @@ US2 split along its scenarios (2.1–2.4/2.6 vs 2.5/2.7): ~23 tasks. US3 kept wh
 | Tasks | 2 | fix diff | 28e5376b74fb50563a3f1d7e5c2900216f78da77 | dfbdc95ff88a479b16c98fce28d84f5ad2e43df4:aaa0e1e14ddaf28b3555be0193c77e0a4e3da586 | CLEAN (1 MINOR, fixed prose only) |
 | Tasks | 2 | 2358 | 28e5376b74fb50563a3f1d7e5c2900216f78da77 | dfbdc95ff88a479b16c98fce28d84f5ad2e43df4:aaa0e1e14ddaf28b3555be0193c77e0a4e3da586 | CLEAN: design PR verdict; spec, plan and tasks reviews all ended CLEAN, tasks round 2 covered the final artifacts, head differs only in ledger since |
 | Review A M1 | 1 | origin/main...HEAD (code-review high) | e72f610ca3d6151fe5ad7d0476c30fc07b745d73 | afb7842e734be53f7dc96317e007371e104ab767:e72f610ca3d6151fe5ad7d0476c30fc07b745d73 | CHANGES: 1 BLOCKER (rustfmt; fixed by cargo fmt), 1 MAJOR (scrape annotations duplicate podAnnotations keys; fixed: each key yields to podAnnotations, chart test added), 3 MINOR (F4 bytes out counted before send: fixed; F3, F5 declined) |
+| Review A M1 | 2 | origin/main...HEAD, full round (round-1 snapshot stale after rebase; code-review high, opus) | e433edf66e1eaf556d9f6df94493541c39bcc6d5 | f3371ed0f964e37c15f39333b54420fcd5a10c95:e433edf66e1eaf556d9f6df94493541c39bcc6d5 | CLEAN: 3 MINOR (F1 F3-decline wording corrected; F2 link bytes out now counted after the send; F3 unused tokio-util `rt` feature dropped) |
 
 ## Declined review findings
 
-- Review A M1 F3 (MINOR): an expired-but-open link keeps its `linked_daemons` count until its loop sees `Stale`; the gauge counts open transports (contract: links currently welcomed), and the window is one liveness period.
+- Review A M1 F3 (MINOR): an expired-but-open link keeps its `linked_daemons` count until the transport ends (a writer send times out or TCP gives up), not one liveness period as round 1 said (corrected after round 2 F1); the gauge counts open transports, as the guide documents it ("daemon links open now"), so the count is right by its definition.
 - Review A M1 F5 (MINOR): the guide documents `shutting_down` and the session/upgrade refusals before M2–M4 set them; the feature ships as one release and the series already render (0), so the guide stays as the finished feature describes it.
 
 | Milestone | Review | Finding | Why declined |
