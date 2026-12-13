@@ -29,7 +29,7 @@ need() {
     "web client" | "web client e2e") echo client ;;
     "shell suites") echo shell ;;
     "web client e2e on the real stack") echo real_stack ;;
-    "helm chart and orchestrator image (linux)" | "orchestrator end to end on kind (linux)" | "orchestrator end to end on kind ("*  | "local stack on kind (linux)" | "production path end to end on kind (linux)" | "network policy end to end on kind with Calico (linux)") echo kube ;;
+    "helm chart and orchestrator image (linux)" | "orchestrator end to end on kind (linux)" | "orchestrator end to end on kind ("*  | "local stack on kind (linux)" | "production path end to end on kind (linux)" | "network policy end to end on kind with Calico (linux)" | "compose example end to end (linux)") echo kube ;;
     "sandbox against a real runtime (linux)") echo sandbox ;;
     "remote daemon over a real sshd (linux)") echo sshd ;;
     "classify change" | "assertion freeze" | "docs check" | "ci complete" | "cancel the run on a red cheap check") echo always ;;

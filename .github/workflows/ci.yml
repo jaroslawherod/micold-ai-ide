@@ -1147,6 +1147,35 @@ jobs:
           path: target/e2e-logs
           if-no-files-found: ignore
 
+  compose-example:
+    name: compose example end to end (linux)
+    # #1740 M6 (FR-013, US6-2): deploy/examples/compose started with random secrets, /readyz polled until
+    # it answers 200, torn down, by scripts/e2e-compose.sh. Gated like kube-e2e.
+    needs: classify
+    if: >-
+      ${{ !cancelled()
+      && needs.classify.result == 'success'
+      && needs.classify.outputs.docs_only != 'true'
+      && needs.classify.outputs.run_e2e == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/peak-memory
+      - name: Run the compose example
+        env:
+          DOCKER_BUILDKIT: "1"
+          MICOLD_NO_BUILD_LOCK: "1"
+          MICOLD_COMPOSE_REQUIRED: "1"
+        run: scripts/e2e-compose.sh
+      - name: Upload the failure logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: compose-example-logs
+          path: target/e2e-logs/compose
+          if-no-files-found: ignore
+
   local-stack-kind:
     name: local stack on kind (linux)
     # #1732 M5 (FR-019..FR-023, SC-008): `mise run local-stack`'s kind mode for real, which no cloud
@@ -1328,7 +1357,7 @@ jobs:
   # repository.
   ci-complete:
     name: ci complete
-    needs: [classify, lint, shell, fail-fast, client, client-e2e, client-e2e-stack, test-build, test, test-extra, linux-daemons, sandbox-runtime, ssh-remote, kube-chart, kube-e2e, kube-prod-e2e, kube-policy, local-stack-kind, assertions, docs, diff-coverage, mutants]
+    needs: [classify, lint, shell, fail-fast, client, client-e2e, client-e2e-stack, test-build, test, test-extra, linux-daemons, sandbox-runtime, ssh-remote, kube-chart, kube-e2e, kube-prod-e2e, kube-policy, compose-example, local-stack-kind, assertions, docs, diff-coverage, mutants]
     # Load-bearing. Without it the implicit `success()` applies, so this job would be *skipped*
     # whenever a covered job failed -- and a skipped check reports success. The gate would go green
     # exactly when the run went red. `crates/micold-core/tests/ci_gate_covers_every_job.rs` asserts
@@ -1373,6 +1402,7 @@ jobs:
           KUBEE2E: ${{ needs.kube-e2e.result }}
           KUBEPRODE2E: ${{ needs.kube-prod-e2e.result }}
           KUBEPOLICY: ${{ needs.kube-policy.result }}
+          COMPOSEEXAMPLE: ${{ needs.compose-example.result }}
           LOCALSTACKKIND: ${{ needs.local-stack-kind.result }}
           # #2475: whether the e2e jobs were asked for; the verdict names the ones that were skipped.
           RUN_E2E: ${{ needs.classify.outputs.run_e2e }}

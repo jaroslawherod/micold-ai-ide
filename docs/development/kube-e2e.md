@@ -132,6 +132,10 @@ install pinned manifests with `scripts/install-kube-tools.sh` (sha256-checked, #
   stand-in and nothing else; only the gateway namespace reaches the API and web, and the ops port
   only the monitoring namespace.
 
+- `compose-example` runs `scripts/e2e-compose.sh` (no kind): it renders `deploy/examples/compose` with
+  `docker compose config`, starts it with random secret files, polls `/readyz` and tears it down.
+  Logs of a failed run are the `compose-example-logs` artifact.
+
 `scripts/e2e-kind.sh` skips the `policy` and `gateway` directories when it discovers suites: those
 run in their own jobs. Logs of a failed run are the `kube-prod-e2e-logs` and `kube-policy-logs`
 artifacts.

@@ -106,6 +106,53 @@ is how the chart deploys (one replica, recreated rather than rolled).
 `helm uninstall` of a non-local install may delete the volume claim, and the state with it. A local
 kind stack keeps its state in a host directory and is not affected.
 
+## Back up and restore
+
+Two things are the orchestrator's own and are not in each other's backup: the database, and the
+certificate authority key. Back up both, from the same time.
+
+**The database.** With the chart's CloudNativePG cluster (`cloudnativepg.enabled`), take a dump from
+its primary pod, here `<release>-db-1`, database `app`:
+
+```bash
+kubectl -n <namespace> exec <release>-db-1 -c postgres -- pg_dump -Fc -d app > micold-$(date +%F).dump
+```
+
+With `postgres.enabled` the pod is `<release>-postgres-0`, user and database `micold`
+(`pg_dump -Fc -U micold -d micold`). With your own server, run `pg_dump -Fc` against it as usual.
+Prefer your operator's scheduled backups (CloudNativePG `Backup`) for a production database; the dump
+is the portable copy. In local mode (no database) the registry is a file in the data directory: copy
+the volume.
+
+**The CA key.** `ca.key` and `ca.crt` are your `orchestrator.ca.secret`; keep them in your own
+secret store, not only in the cluster:
+
+```bash
+kubectl -n <namespace> get secret <ca-secret> -o jsonpath='{.data.ca\.key}' | base64 -d > ca.key
+kubectl -n <namespace> get secret <ca-secret> -o jsonpath='{.data.ca\.crt}' | base64 -d > ca.crt
+```
+
+Store them owner-only: anyone holding `ca.key` can issue a certificate for any daemon. With
+`orchestrator.ca.secret` the init container copies the pair onto the data volume
+(`/var/lib/micold/ca`) on every start, so a copy of the volume holds the key too and needs the same
+protection. Without `orchestrator.ca.secret` the CA is created on the data volume at the first start
+and that directory is its only copy: back up `<data_dir>/ca/` as
+[the certificate authority](orchestrator-ca.md#back-up) describes.
+
+**Restore.** Stop the orchestrator first, so nothing writes while you restore:
+
+1. `kubectl -n <namespace> scale deployment/<release>-orchestrator --replicas=0`.
+2. Restore the database from the dump into an empty database:
+   `kubectl -n <namespace> exec -i <release>-db-1 -c postgres -- pg_restore --clean --if-exists --no-owner -d app < micold-<date>.dump`.
+3. Put the CA back: recreate the Secret from `ca.key` and `ca.crt`
+   (`kubectl -n <namespace> create secret generic <ca-secret> --from-file=ca.key --from-file=ca.crt`,
+   deleting the old Secret first), or the `ca/` directory for an install without the Secret.
+4. `kubectl -n <namespace> scale deployment/<release>-orchestrator --replicas=1`.
+
+The orchestrator loads the restored CA, so its fingerprint is the old one and enrolled daemons link
+again. A database restored from before a revocation forgets it: revoke those daemons again
+([restore](orchestrator-ca.md#restore)).
+
 ## Upgrades and downgrades
 
 The orchestrator brings the database schema forward on start. A database whose
