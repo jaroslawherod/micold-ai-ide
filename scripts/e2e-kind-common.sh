@@ -58,6 +58,13 @@ collect_logs() {
   k get events -A --sort-by=.lastTimestamp >"$LOG_DIR/events.txt" 2>&1 || true
   k -n "$NS" describe pods >"$LOG_DIR/describe.txt" 2>&1 || true
   k -n "$NS" logs --all-containers --prefix --tail=500 -l app.kubernetes.io/instance=micold >"$LOG_DIR/logs.txt" 2>&1 || true
+  # The Gateway path, where the cluster has one: route and policy status, endpoints, Envoy's logs.
+  if k get crd httproutes.gateway.networking.k8s.io >/dev/null 2>&1; then
+    k get gateway,httproute,backendtrafficpolicy -A -o yaml >"$LOG_DIR/gateway.txt" 2>&1 || true
+    k -n "$NS" get endpointslices -o wide >>"$LOG_DIR/gateway.txt" 2>&1 || true
+    k -n envoy-gateway-system logs --all-containers --prefix --tail=300 -l 'app.kubernetes.io/name in (envoy,gateway-helm)' \
+      >"$LOG_DIR/envoy.txt" 2>&1 || true
+  fi
   say "failure logs in $LOG_DIR"
 }
 
