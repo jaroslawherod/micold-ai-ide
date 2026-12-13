@@ -24,6 +24,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2498 | M4 | merged | 3091b0c08295f1313c5ca3c1cfb60bd70550673f |
 | #2504 | M5 | merged | 7badca9b7b293ee8a850dbd3a4eaaa1e7b1da4f5 |
 | #2508 | M6 | merged | 256cb6173fda929a4cd3700572ea08a464fe156f |
+| #2510 | Close | open | |
 
 ## Milestones
 
@@ -143,6 +144,8 @@ quickstart.md Verify lines corrected). Cosign: installer v4.1.4 by commit, `cosi
 | Review B M6 | 2 | M6 | b7e32fe54801b97ba2ce4f1447de67f22b868090 | 7a8cfcb181c1e4ad29f3a361fce366baf37d423e:b7e32fe54801b97ba2ce4f1447de67f22b868090 | CLEAN (sonnet; fix diff conforms, bash -n ok; 1 MINOR: compose() defined after trap, not fixed) |
 | Review A close | 1 | close | 37eb52b453401fe72f50a53c6abbfddee33f3ac0 | 8a7e298fe2a0b9641dbe689935df06325ff47375:37eb52b453401fe72f50a53c6abbfddee33f3ac0 | CLEAN (sonnet; MINORs fixed, prose only) |
 | Review B close | 1 | close | 37eb52b453401fe72f50a53c6abbfddee33f3ac0 | 8a7e298fe2a0b9641dbe689935df06325ff47375:37eb52b453401fe72f50a53c6abbfddee33f3ac0 | CLEAN (sonnet; MINORs fixed, prose only) |
+| Review A close | 1 | 2510 | 37eb52b453401fe72f50a53c6abbfddee33f3ac0 | 8a7e298fe2a0b9641dbe689935df06325ff47375:37eb52b453401fe72f50a53c6abbfddee33f3ac0 | CLEAN (sonnet; MINORs fixed, prose only) |
+| Review B close | 1 | 2510 | 37eb52b453401fe72f50a53c6abbfddee33f3ac0 | 8a7e298fe2a0b9641dbe689935df06325ff47375:37eb52b453401fe72f50a53c6abbfddee33f3ac0 | CLEAN (sonnet; MINORs fixed, prose only) |
 
 ## Declined review findings
 
