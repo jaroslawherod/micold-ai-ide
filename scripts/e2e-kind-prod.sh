@@ -103,8 +103,9 @@ secret_scan() {
   # container that shares the process namespace, plus the pod spec's own env entries.
   pod="$(k -n "$NS" get pods -l app.kubernetes.io/component=orchestrator --field-selector=status.phase=Running -o jsonpath='{.items[0].metadata.name}')"
   env_dump="$(k -n "$NS" debug "pod/$pod" -q -i --image=docker.io/library/busybox:1.37.0 --target=orchestrator --profile=general -- \
-    sh -c 'for p in /proc/[0-9]*; do tr "\0" "\n" <"$p/environ" 2>/dev/null; done' 2>&1)" || { say "secret scan: cannot read the container environment" >&2; return 1; }
-  [ -n "$env_dump" ] || { say "secret scan: the container environment is empty" >&2; return 1; }
+    sh -c 'for p in /proc/[0-9]*; do tr "\0" "\n" <"$p/environ" 2>/dev/null; done' 2>&1)" || { say "secret scan: cannot read the container environment: ${env_dump:0:300}" >&2; return 1; }
+  # A marker of the orchestrator's own environment proves the read reached its process, not only busybox's.
+  grep -q '^MICOLD_' <<<"$env_dump" || { say "secret scan: the orchestrator's environment was not readable" >&2; return 1; }
   env_dump+="$(k -n "$NS" get pod "$pod" -o json 2>&1)"
   logs="$(k -n "$NS" logs --all-containers -l app.kubernetes.io/instance=micold --tail=-1 2>&1 || true)"
   for pair in "github-secret:$gh_secret" "google-secret:$google_secret" "enrollment-token:$token"; do
