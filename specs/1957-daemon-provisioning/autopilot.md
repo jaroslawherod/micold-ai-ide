@@ -23,14 +23,12 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T025, T062, T029, T030 | full | core and container daemon | #… | pending |
-| M2 | T026–T028, T061, T065 | full | failures, version mismatch, edit | #… | pending |
-| M3 | T031–T035 | full | SSH host and host-key pinning | #… | pending |
-| M4 | T036–T039, T063, T040 | full | stop and remove | #… | pending |
-| M5 | T041–T045 | full | web client | #… | pending |
-| M6 | T046–T047, T066 | full | chart provisioner RBAC | #… | pending |
-| M7 | T048–T055, T064 | full | pod daemon | #… | pending |
-| M8 | T056–T058 | full | restart, FR-025 script, parity | #… | pending |
+| M1 | T001–T022 | full | core behind the client API (fake provisioner), code ships in the design-amendment PR | amendment PR | in review |
+| M2 | T023–T025 | full | chart provisioner RBAC | #… | pending |
+| M3 | T026–T032 | full | pod start | #… | pending |
+| M4 | T033–T041 | full | failures, version, edit, stop, remove, kind e2e | #… | pending |
+| M5 | T042–T046 | full | web client | #… | pending |
+| M6 | T047–T049 | full | restart, FR-025/FR-026 script, parity | #… | pending |
 
 ## Decisions
 
@@ -61,9 +59,15 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-Branch rebased onto origin/main after #2295 (not pushed, no M1 PR yet). Committed: T001-T023, T025, T030, T062 (HEAD 7acaa3482 at handover). Worker a06b0b24be18bf7ef (autopilot-worker) was dispatched for T029 and may still be running: uncommitted crates/micold-e2e/{Cargo.toml,src/ws.rs,tests/provisioning_api.rs} are its work; check `ps` for cargo of this worktree and `git log` before starting a builder. T024 file crates/micold-daemon/tests/provisioning_container_sandbox.rs is untracked and has NEVER compiled: run `clippy -p micold-core -p micold-daemon --all-targets --features micold-core/sandbox-real-runtime,micold-daemon/sandbox-real-runtime -- -D warnings` under scripts/build-lock.sh, fix, tick T024, commit `test(1957): container sandbox test (T024)`. Build lock is held by other worktrees for hours: run builds detached.
-Next: finish T029 (e2e), T024; then scoped gate, review A (high) + review B, full gate, PR (pr.md; title ends `(#1957)`, body ends `Refs #1957`).
-Known deviations to carry into review: tests of T015-T019/T021-T023 were written with code not strictly red-first; store is at orchestrator/db/provisioned.rs; ssh_trust has no store methods yet (M3); created_resources is JSON text; ProvisionState allows Starting/Running -> VersionMismatch; audit action for upload is provision.add; GetStartAttempt elapsed_ms is 0; PostgreSQL store round trip ignored here (no MICOLD_TEST_POSTGRES_URL); `mise run test-core` had 2 environmental failures in process::tests (confirm on main); the container provisioner is registered only when a Docker/Podman runtime answers and the sandbox link end-to-end is untested.
+None. Amendment unit state: artifacts trimmed (37b13be91), code trimmed to the pod path (0eb53c22e, e928753da, 1a2ea3148), origin/main merged. Next: reviews recorded below, push, open the design-amendment PR carrying artifacts and the M1 code, then M2.
+
+## Dropped by the Kubernetes-only decision
+
+Owner decision 2026-12-13: Kubernetes is the only runtime; #2492 removes the rest. Requirements (spec.md table): FR-007 container/SSH parts, FR-012 (container kind, image choices, archive upload, limits), FR-013 (SSH host kind, host-key pinning), FR-016 container side and per-daemon AI CLI install selection, FR-020 SSH parts (key pair and pinned-key deletion, revoke notice), FR-024 "all three kinds", US1 scenarios 2/2a/2b (SSH start, host key confirm/change). Added FR-026 (no import of removed modules).
+Old tasks: T004/T005 container+SSH variants, T008/T009 host-key pin rule, T011 `provision::start_linked` and its causes (replaced by neutral T011), T021, T022, T023 (container rules, archive upload endpoint and route), T024 (container sandbox test), T025 (container provisioner), T062 (container limits/AI CLI), T031–T035 (SSH host kind, host key, ssh sandbox test, docs), T038 container stop/remove, T039 and T063 (SSH stop/remove, key revoke notice), D8, D11, D15 (adapting `kube::start`, replaced by D1/D7), AI CLI install selection, `ssh_trust` table, `max_archive_bytes`, `[provisioning]` archive cap, `test-sandbox`/`test-ssh` verifications.
+Code removed: core `orchestrator/provisioning/container.rs`; daemon `provisioning/{container.rs,upload.rs,secrets.rs}`; tests `provisioning_container_sandbox.rs`, `provisioning_upload.rs`; `RequestBody::{ScanHostKey,ConfirmHostKey}`, `ServerBody::HostKeys`, audit actions scan/confirm_host_key, upload route and `ApiOptions.provision_upload`; `ProvisionKind::{Container,Ssh}`, `KindSettings::{Container,Ssh}`, `ImageSelection`, `ResourceLimits`, `ai_clis`, `copy_percent`, `pin_fingerprint`/`require_pinned`/`PinRefusal`; `ssh_trust` table; `ProvisioningConfig.max_archive_bytes`; edits to `micold_core::{provision,sandbox,ssh}` reverted to origin/main. Renumbered tasks T001–T051, milestones M1–M6 (was M1–M8).
+Still done and kept (trimmed): T001–T003, T004–T010, T012–T020, e2e API test, user guide.
+Open risk: M1 proves everything against `FakeProvisioner`; `build_provisioning` registers no provisioner until M3.
 
 ## Open escalation
 
