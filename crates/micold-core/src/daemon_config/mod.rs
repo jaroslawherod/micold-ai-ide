@@ -81,7 +81,7 @@ pub struct DaemonConfig {
 }
 
 /// `[provisioning]` (#1957): where provisioned daemons reach the orchestrator, the pod namespace
-/// the Kubernetes adapter writes, the container-archive size cap and the enable switch.
+/// and image the Kubernetes adapter uses and the enable switch.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProvisioningConfig {
@@ -91,9 +91,9 @@ pub struct ProvisioningConfig {
     /// The only namespace the Kubernetes adapter writes (the chart's `provisioner.namespace`).
     #[serde(default)]
     pub pod_namespace: Option<String>,
-    /// The cap on an uploaded image archive, bytes; the default is 8 GiB.
+    /// The daemon image a pod starts from when the settings name none.
     #[serde(default)]
-    pub max_archive_bytes: Option<u64>,
+    pub pod_image: Option<String>,
     /// Whether provisioning is on when the table is present.
     #[serde(default = "default_provisioning_enabled")]
     pub enabled: bool,

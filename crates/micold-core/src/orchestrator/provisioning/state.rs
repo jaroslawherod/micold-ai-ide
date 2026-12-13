@@ -3,7 +3,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::provision::failure::Step;
+use super::failure::Step;
 
 /// The last failed attempt, as stored and shown.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -28,8 +28,6 @@ pub enum ProvisionState {
     Starting {
         /// The step it is on.
         step: Step,
-        /// Copy progress, 0 to 100, while copying.
-        copy_percent: Option<u8>,
         /// When the attempt began, unix seconds.
         since: u64,
     },
@@ -132,15 +130,14 @@ mod tests {
         match kind {
             Stopped => ProvisionState::Stopped,
             Starting => ProvisionState::Starting {
-                step: Step::Acquire,
-                copy_percent: None,
+                step: Step::CreatePod,
                 since: 1,
             },
             Running => ProvisionState::Running,
             Stopping => ProvisionState::Stopping,
             Failed => ProvisionState::Failed {
                 failure: FailureRecord {
-                    step: Step::Copy,
+                    step: Step::AwaitPod,
                     cause: "copy_failed".into(),
                     reason: "no".into(),
                     elapsed_ms: 5,
@@ -221,7 +218,7 @@ mod tests {
     fn state_round_trips_through_json_tagged_by_state() {
         let json = serde_json::to_value(sample(Starting)).unwrap();
         assert_eq!(json["state"], "starting");
-        assert_eq!(json["step"], "acquire");
+        assert_eq!(json["step"], "create_pod");
         for kind in ALL {
             let value = serde_json::to_value(sample(kind)).unwrap();
             let back: ProvisionState = serde_json::from_value(value).unwrap();

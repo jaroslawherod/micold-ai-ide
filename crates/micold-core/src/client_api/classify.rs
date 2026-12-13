@@ -117,8 +117,6 @@ pub const KINDS: &[&str] = &[
     "start_provisioned_daemon",
     "stop_provisioned_daemon",
     "remove_provisioned_daemon",
-    "scan_host_key",
-    "confirm_host_key",
     "get_start_attempt",
     "replace_provisioned_daemon",
 ];
@@ -171,8 +169,6 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::StartProvisionedDaemon { .. }
         | RequestBody::StopProvisionedDaemon { .. }
         | RequestBody::RemoveProvisionedDaemon { .. }
-        | RequestBody::ScanHostKey { .. }
-        | RequestBody::ConfirmHostKey { .. }
         | RequestBody::GetStartAttempt { .. }
         | RequestBody::ReplaceProvisionedDaemon { .. }
         | RequestBody::CloseTerminal { .. }
@@ -358,18 +354,16 @@ mod tests {
             "replace_upstream_credential" | "remove_upstream_credential" => r#","name":"n""#,
             "map_project_upstreams" => r#","project":"remote:x/y","names":[]"#,
             "add_provisioned_daemon" => {
-                r#","name":"n","settings":{"kind":"ssh","host":"h","port":22,"user":"u"}"#
+                r#","name":"n","settings":{"kind":"kubernetes","image":"i","storage_size":"1Gi","cpu_milli":1,"memory_bytes":1}"#
             }
             "edit_provisioned_daemon" => {
-                r#","daemon":"d","settings":{"kind":"ssh","host":"h","port":22,"user":"u"}"#
+                r#","daemon":"d","settings":{"kind":"kubernetes","image":"i","storage_size":"1Gi","cpu_milli":1,"memory_bytes":1}"#
             }
-            "start_provisioned_daemon"
-            | "scan_host_key"
-            | "get_start_attempt"
-            | "replace_provisioned_daemon" => r#","daemon":"d""#,
+            "start_provisioned_daemon" | "get_start_attempt" | "replace_provisioned_daemon" => {
+                r#","daemon":"d""#
+            }
             "stop_provisioned_daemon" => r#","daemon":"d","confirm_sessions":[]"#,
             "remove_provisioned_daemon" => r#","daemon":"d","confirm":false"#,
-            "confirm_host_key" => r#","daemon":"d","fingerprint":"SHA256:x""#,
             _ => "",
         };
         let text = format!(r#"{{"id":1,"type":"{kind}"{fields}}}"#);

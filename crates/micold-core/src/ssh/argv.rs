@@ -475,23 +475,6 @@ pub fn record_last(
     command(reach, platform, timeout, &remote, None)
 }
 
-/// Starts the build's daemon detached (`nohup`, no stdin, output to `daemon.log`) in the state
-/// directory beside the delivered `daemon.toml`, and records its pid in `daemon.pid` there, for a
-/// daemon that dials the orchestrator itself (#1957, research D1). Nothing is read from a bridge.
-pub fn start_detached(
-    reach: &Reach,
-    platform: ClientPlatform,
-    timeout: u32,
-    build: &str,
-) -> SshCommand {
-    let dir = remote_dir(build);
-    let remote = format!(
-        "sh -c 'd=\"$HOME/.micold/remote\"; mkdir -p \"$d\" && cd \"$d\" && \
-         {{ nohup \"{dir}/micold-daemon\" >\"$d/daemon.log\" 2>&1 </dev/null & echo $! > \"$d/daemon.pid\"; }}'"
-    );
-    command(reach, platform, timeout, &remote, None)
-}
-
 /// The probe script itself, a fixed string with only the build directory name substituted.
 pub fn probe_script(build: &str) -> String {
     let dir = remote_dir(build);

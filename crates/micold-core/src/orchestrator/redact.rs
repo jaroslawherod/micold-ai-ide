@@ -189,27 +189,22 @@ mod tests {
 
     #[test]
     fn scrub_keeps_text_without_secrets_unchanged() {
-        let plain = "copying the daemon failed: no space left on device (os error 28)\nstep 3 of 7";
+        let plain = "creating the pod failed: no space left on device (os error 28)\nstep 3 of 7";
         assert_eq!(scrub(plain), plain);
         assert_eq!(scrub("token count is 3"), "token count is 3");
     }
 
     #[test]
     fn a_provision_failure_reason_scrubbed_carries_no_credential() {
-        use crate::provision::failure::{FailureCause, ProvisionFailure, Step};
-        let failure = ProvisionFailure::new(Step::Copy, FailureCause::CopyFailed)
-            .with_output(format!("scp: denied\n{PEM}\nsecret=topsecret1"));
-        let reason = scrub(&failure.reason(&crate::ssh::ReasonContext {
-            host: "h".into(),
-            port: 22,
-            timeout_secs: 30,
-            platform: crate::ssh::argv::ClientPlatform::Linux,
-        }));
+        use crate::orchestrator::provisioning::{FailureCause, ProvisionFailure, Step};
+        let failure = ProvisionFailure::new(Step::CreatePod, FailureCause::CloneFailed)
+            .with_output(format!("git: denied\n{PEM}\nsecret=topsecret1"));
+        let reason = scrub(&failure.reason());
         assert!(
             !reason.contains("topsecret1") && !reason.contains("b3BlbnNz"),
             "{reason}"
         );
-        assert!(reason.contains("copying the daemon"), "{reason}");
+        assert!(reason.contains("creating the pod"), "{reason}");
     }
 
     #[test]

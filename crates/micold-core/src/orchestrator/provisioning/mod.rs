@@ -3,18 +3,16 @@
 //! orchestrator applies before it acts. No I/O: the `Supervisor` and the per-kind adapters are in
 //! `micold-daemon`.
 
-pub mod container;
+pub mod failure;
 pub mod kind;
 pub mod rules;
 pub mod settings;
 pub mod state;
 
+pub use failure::{
+    EventSink, FailureCause, LinkRefusedReason, ProvisionEvent, ProvisionFailure, Step,
+};
 pub use kind::ProvisionKind;
-pub use rules::{
-    check_version, may_replace, pin_fingerprint, require_pinned, PinRefusal, ReplaceRefusal,
-    VersionVerdict,
-};
-pub use settings::{
-    validate, AllowedSecret, FieldError, ImageSelection, KindSettings, ResourceLimits,
-};
+pub use rules::{check_version, may_replace, ReplaceRefusal, VersionVerdict};
+pub use settings::{validate, AllowedSecret, FieldError, KindSettings, KubernetesSettings};
 pub use state::{FailureRecord, ProvisionState, StateKind, TransitionError};

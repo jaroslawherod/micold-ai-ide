@@ -5,8 +5,9 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::orchestrator::provisioning::{FailureRecord, FieldError, KindSettings, ProvisionKind};
-use crate::provision::failure::Step;
+use crate::orchestrator::provisioning::{
+    FailureRecord, FieldError, KindSettings, ProvisionKind, Step,
+};
 
 /// The most text one [`ContentEntry`] carries; longer text is cut and flagged `truncated`.
 pub const MAX_ENTRY_TEXT: usize = 64 * 1024;
@@ -117,18 +118,6 @@ pub enum RequestBody {
         /// Whether the owner confirmed the deletion.
         #[serde(default)]
         confirm: bool,
-    },
-    /// Scan an SSH daemon's host keys; answered `host_keys` (#1957).
-    ScanHostKey {
-        /// The provisioned daemon's id.
-        daemon: String,
-    },
-    /// Pin one scanned host key; answered `ok` (#1957).
-    ConfirmHostKey {
-        /// The provisioned daemon's id.
-        daemon: String,
-        /// The fingerprint to pin.
-        fingerprint: String,
     },
     /// The last start attempt's steps and output; answered `start_attempt` (#1957).
     GetStartAttempt {
@@ -1684,8 +1673,6 @@ impl RequestBody {
             | Self::StartProvisionedDaemon { .. }
             | Self::StopProvisionedDaemon { .. }
             | Self::RemoveProvisionedDaemon { .. }
-            | Self::ScanHostKey { .. }
-            | Self::ConfirmHostKey { .. }
             | Self::GetStartAttempt { .. }
             | Self::ReplaceProvisionedDaemon { .. }
             | Self::ListEnrollmentTokens
@@ -1851,11 +1838,6 @@ pub enum ServerBody {
     Removed {
         /// What could not be cleaned up on the target.
         leftovers: Vec<String>,
-    },
-    /// The answer to `scan_host_key`.
-    HostKeys {
-        /// The fingerprints the host offered.
-        fingerprints: Vec<String>,
     },
     /// The answer to `get_start_attempt`.
     StartAttempt {
@@ -2587,9 +2569,6 @@ pub struct ProvisionedSummary {
     /// The step a start is on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub step: Option<Step>,
-    /// Copy progress, 0 to 100.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub copy_percent: Option<u8>,
     /// The last failure.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failure: Option<FailureRecord>,

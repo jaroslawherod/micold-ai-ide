@@ -6,35 +6,12 @@ use std::time::Duration;
 use crate::session::AiCli;
 use crate::ssh::{ReasonContext, SshFailure};
 
-/// Why the orchestrator refused a daemon's link.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum LinkRefusedReason {
-    /// The daemon's version is not one this orchestrator supports.
-    VersionMismatch {
-        /// What the daemon reports.
-        found: String,
-        /// The versions the orchestrator supports.
-        supported: Vec<String>,
-    },
-}
-
 /// How many trailing lines of a tool's output a reason carries.
 pub const OUTPUT_LINES: usize = 40;
 
 /// One start step. `Acquire` and `CreateContainer` are a container runtime's own, reported in the
 /// same vocabulary so the row shows one list; the shared sequence starts at `Reach`.
-#[derive(
-    Debug,
-    Clone,
-    Copy,
-    PartialEq,
-    Eq,
-    Hash,
-    serde::Serialize,
-    serde::Deserialize,
-    schemars::JsonSchema,
-)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Step {
     /// Pull or load the image.
     Acquire,
@@ -115,34 +92,6 @@ pub enum FailureCause {
     LinkForward(crate::ssh::argv::LinkRefusal),
     /// An SSH failure, with 489's reason text unchanged.
     Ssh(SshFailure),
-    /// The SSH host key is not pinned yet (#1957).
-    HostKeyNotConfirmed,
-    /// The orchestrator refused the daemon's link (#1957).
-    LinkRefused(LinkRefusedReason),
-    /// The daemon did not link within the bound (#1957).
-    LinkTimeout,
-    /// A cluster object of the name exists that this orchestrator did not create (#1957).
-    NameClash,
-    /// This app has no daemon build for the target's platform (#1957).
-    PlatformUnsupported {
-        /// The target's OS.
-        os: String,
-        /// The target's architecture.
-        arch: String,
-    },
-    /// The project repository could not be cloned into the pod (#1957).
-    CloneFailed,
-    /// The orchestrator's ServiceAccount may not do this (#1957).
-    RbacDenied {
-        /// The verb.
-        verb: String,
-        /// The resource.
-        resource: String,
-    },
-    /// The cluster's quota refused the pod or volume (#1957).
-    QuotaExceeded,
-    /// The named storage class does not exist (#1957).
-    StorageClassMissing,
 }
 
 impl FailureCause {
@@ -172,26 +121,6 @@ impl FailureCause {
                 format!("the orchestrator link could not be opened: {refusal}")
             }
             FailureCause::Ssh(failure) => failure.reason(ctx),
-            FailureCause::HostKeyNotConfirmed => {
-                "the host key is not confirmed yet; scan it and confirm the fingerprint first".into()
-            }
-            FailureCause::LinkRefused(LinkRefusedReason::VersionMismatch { found, supported }) => {
-                format!(
-                    "the daemon linked but runs version {found}; this orchestrator supports {}",
-                    supported.join(", ")
-                )
-            }
-            FailureCause::LinkTimeout => "the daemon started but did not link to the orchestrator in time".into(),
-            FailureCause::NameClash => "an object of that name exists that was not created by this orchestrator; it was left alone".into(),
-            FailureCause::PlatformUnsupported { os, arch } => {
-                format!("this app has no daemon build for {os}-{arch}")
-            }
-            FailureCause::CloneFailed => "the project repository could not be cloned".into(),
-            FailureCause::RbacDenied { verb, resource } => {
-                format!("the cluster refused to {verb} {resource} for the orchestrator's service account")
-            }
-            FailureCause::QuotaExceeded => "the cluster's quota refused the request".into(),
-            FailureCause::StorageClassMissing => "the storage class does not exist in the cluster".into(),
         }
     }
 
@@ -202,10 +131,6 @@ impl FailureCause {
             FailureCause::Cancelled
                 | FailureCause::TimedOut { .. }
                 | FailureCause::NoMatchingBuild { .. }
-                | FailureCause::PlatformUnsupported { .. }
-                | FailureCause::HostKeyNotConfirmed
-                | FailureCause::LinkTimeout
-                | FailureCause::LinkRefused(_)
         )
     }
 }
@@ -294,49 +219,6 @@ mod tests {
             timeout_secs: 15,
             platform: ClientPlatform::Linux,
         }
-    }
-
-    #[test]
-    fn orchestrator_provisioning_causes_name_themselves_and_hold_no_secret() {
-        let cases = [
-            (FailureCause::HostKeyNotConfirmed, "host key"),
-            (
-                FailureCause::LinkRefused(LinkRefusedReason::VersionMismatch {
-                    found: "1.0".into(),
-                    supported: vec!["2.0".into(), "2.1".into()],
-                }),
-                "1.0",
-            ),
-            (FailureCause::LinkTimeout, "link"),
-            (FailureCause::NameClash, "not created by this orchestrator"),
-            (
-                FailureCause::PlatformUnsupported {
-                    os: "Plan9".into(),
-                    arch: "mips".into(),
-                },
-                "Plan9-mips",
-            ),
-            (FailureCause::CloneFailed, "clone"),
-            (
-                FailureCause::RbacDenied {
-                    verb: "create".into(),
-                    resource: "pods".into(),
-                },
-                "create pods",
-            ),
-            (FailureCause::QuotaExceeded, "quota"),
-            (FailureCause::StorageClassMissing, "storage class"),
-        ];
-        for (cause, needle) in cases {
-            let text = cause.text(&ctx());
-            assert!(text.contains(needle), "{cause:?}: {text}");
-        }
-        let both = FailureCause::LinkRefused(LinkRefusedReason::VersionMismatch {
-            found: "1.0".into(),
-            supported: vec!["2.0".into()],
-        })
-        .text(&ctx());
-        assert!(both.contains("2.0"), "{both}");
     }
 
     #[test]

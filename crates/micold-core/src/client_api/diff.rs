@@ -264,11 +264,10 @@ mod tests {
         ProvisionedSummary {
             id: id.into(),
             name: format!("Provisioned {id}"),
-            kind: ProvisionKind::Ssh,
+            kind: ProvisionKind::Kubernetes,
             desired: desired.into(),
             state: "stopped".into(),
             step: None,
-            copy_percent: None,
             failure: None,
             daemon_version: None,
             supported_versions: Vec::new(),
@@ -359,7 +358,7 @@ mod tests {
         assert_eq!(
             diff(&old, &new),
             [ChangeKind::Upsert {
-                entity: Entity::Session(picked),
+                entity: Box::new(Entity::Session(picked)),
                 after_key: None
             }],
             "a model change is not a state-only change"

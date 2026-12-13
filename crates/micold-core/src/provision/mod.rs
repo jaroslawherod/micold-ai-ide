@@ -452,22 +452,10 @@ async fn deliver_config(
     cancel: &CancelToken,
     probe: &Probe,
 ) -> Result<(), ProvisionFailure> {
-    match &target.config {
-        Some(delivery) => deliver_files(host, target, opts, cancel, delivery, &probe.dir).await,
-        None => Ok(()),
-    }
-}
-
-/// [`deliver_config`]'s upload of `delivery`, the remote home read from `probe_dir`.
-async fn deliver_files(
-    host: &dyn SshHost,
-    target: &ProvisionTarget,
-    opts: &ProvisionOptions,
-    cancel: &CancelToken,
-    delivery: &ConfigDelivery,
-    probe_dir: &str,
-) -> Result<(), ProvisionFailure> {
-    let Some(config) = with_remote_home(&delivery.config, probe_dir) else {
+    let Some(delivery) = &target.config else {
+        return Ok(());
+    };
+    let Some(config) = with_remote_home(&delivery.config, &probe.dir) else {
         return Err(fail(Step::Copy, FailureCause::CopyFailed));
     };
     let bound = target.bounds.copy;
@@ -746,54 +734,6 @@ pub async fn hold_link(
     .await
 }
 
-/// What [`start_linked`] needs to start a daemon that dials the orchestrator itself.
-pub struct LinkedStart<'a> {
-    /// The `daemon.toml` and the token file, delivered into the state directory.
-    pub delivery: &'a ConfigDelivery,
-    /// The build directory the probe reported (the remote home is read from it).
-    pub probe_dir: &'a str,
-}
-
-/// Write the configuration and token file into the state directory, start the daemon detached
-/// and record its pid there (research D1). Returns once the daemon is started: whether it links
-/// is the orchestrator's to await.
-pub async fn start_linked(
-    host: &dyn SshHost,
-    target: &ProvisionTarget,
-    opts: &ProvisionOptions,
-    cancel: &CancelToken,
-    linked: &LinkedStart<'_>,
-) -> Result<(), ProvisionFailure> {
-    deliver_files(
-        host,
-        target,
-        opts,
-        cancel,
-        linked.delivery,
-        linked.probe_dir,
-    )
-    .await?;
-    let bound = target.bounds.start;
-    guard(Step::Start, Some(bound), cancel, async {
-        let cmd = argv::start_detached(
-            &target.reach,
-            opts.platform,
-            opts.timeout_secs,
-            &opts.build_id,
-        );
-        let out = host
-            .run(cmd, Vec::new(), Some(bound), None)
-            .await
-            .map_err(|e| io_fail(Step::Start, e))?;
-        if out.ok() {
-            Ok(())
-        } else {
-            Err(fail(Step::Start, FailureCause::DaemonStart).with_output(out.stderr))
-        }
-    })
-    .await
-}
-
 /// The CLIs of `selected` the table has a row for, in the table's order.
 fn selected_rows<'a>(
     table: &'a AiCliTable,
@@ -897,41 +837,6 @@ where
     .await
 }
 
-/// [`ensure_build`] and, on an app-owned target, the AI CLI install: everything before a daemon
-/// that dials the orchestrator is started with [`start_linked`] (#1957). Returns the probe (its
-/// `dir` is what [`LinkedStart`] needs) and the CLIs whose install failed.
-pub async fn prepare_linked(
-    host: &dyn SshHost,
-    target: &ProvisionTarget,
-    opts: &ProvisionOptions,
-    cancel: &CancelToken,
-    sink: &EventSink,
-) -> Result<(Probe, Vec<ProvisionWarning>), ProvisionFailure> {
-    let (probe, _) = ensure_build(host, target, opts, cancel, sink).await?;
-    let warnings = match &target.owned {
-        Ownership::AppOwned {
-            ai_clis,
-            table,
-            state_dir,
-            egress,
-        } => {
-            install_step_with(
-                host,
-                target,
-                opts,
-                cancel,
-                sink,
-                (ai_clis, table, state_dir, egress),
-                relay::Relay::start,
-            )
-            .await?
-        }
-        Ownership::UserHost => Vec::new(),
-    };
-    sink(ProvisionEvent::Entered(Step::Start));
-    Ok((probe, warnings))
-}
-
 /// The whole sequence: [`ensure_build`], then the daemon. A refused handshake is returned as
 /// `Ok` with [`Connected::Refused`] (after `Entered(VersionCheck)`): explaining it, and replacing
 /// the daemon only when no session runs, is the caller's (489 FR-011).
@@ -1023,8 +928,6 @@ mod tests {
             "prepare_link"
         } else if last == "true" {
             "reach"
-        } else if last.contains("daemon.pid") {
-            "start_linked"
         } else if last.contains("daemon.toml") {
             "config"
         } else if last.contains("/secrets/") {
@@ -1362,75 +1265,6 @@ mod tests {
                 )
             })
             .collect()
-    }
-
-    #[tokio::test]
-    async fn start_linked_writes_into_the_state_dir_and_starts_detached_with_a_pid() {
-        let token = b"enroll-token-value-123";
-        let delivery = ConfigDelivery {
-            config: b"[orchestrator]\nurl = \"https://o\"\n".to_vec(),
-            secrets: vec![("enrollment-token".into(), token.to_vec())],
-        };
-        let fake = Fake::default()
-            .say("config", ok(""))
-            .say("secret", ok(""))
-            .say("start_linked", ok(""));
-        let target = owned_target(StepBounds::container());
-        let linked = LinkedStart {
-            delivery: &delivery,
-            probe_dir: "/h/.micold/remote/b",
-        };
-        start_linked(&fake, &target, &opts(), &CancelToken::new(), &linked)
-            .await
-            .unwrap();
-        assert_eq!(fake.kinds(), ["config", "secret", "start_linked"]);
-        let runs = fake.runs.lock().unwrap();
-        for (k, cmd, stdin) in runs.iter() {
-            let line = cmd.args.last().unwrap();
-            if *k != "start_linked" {
-                assert!(line.contains("$HOME/.micold/remote/"), "{line}");
-                assert!(line.contains("chmod 600"), "{line}");
-            }
-            assert!(
-                !line.contains("enroll-token-value"),
-                "the token is on stdin, never in argv: {line}"
-            );
-            if *k == "secret" {
-                assert_eq!(stdin, token);
-            }
-        }
-        let start = runs.last().unwrap().1.args.last().unwrap().clone();
-        assert!(
-            start.contains("nohup") && start.contains("micold-daemon"),
-            "{start}"
-        );
-        assert!(start.contains("daemon.pid"), "{start}");
-        assert!(!start.contains("remote bridge"), "{start}");
-        assert!(
-            fake.opened.lock().unwrap().is_empty(),
-            "no bridge is opened"
-        );
-    }
-
-    #[tokio::test]
-    async fn start_linked_failure_is_a_daemon_start_failure_at_the_start_step() {
-        let delivery = ConfigDelivery {
-            config: b"x".to_vec(),
-            secrets: vec![],
-        };
-        let fake = Fake::default()
-            .say("config", ok(""))
-            .say("start_linked", bad("nohup: cannot run"));
-        let target = owned_target(StepBounds::container());
-        let linked = LinkedStart {
-            delivery: &delivery,
-            probe_dir: "/h/.micold/remote/b",
-        };
-        let f = start_linked(&fake, &target, &opts(), &CancelToken::new(), &linked)
-            .await
-            .unwrap_err();
-        assert_eq!((f.step, f.cause), (Step::Start, FailureCause::DaemonStart));
-        assert!(f.output.contains("cannot run"));
     }
 
     /// #1533 M4: a config naming the placeholder is not uploaded when the probe gave no home.
