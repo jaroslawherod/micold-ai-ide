@@ -46,8 +46,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | 1 | clarify | kube/ removed or kept | Remove if unused, K2 moved out first; checked no other caller | user | spec.md Clarifications Q1 |
 | 2 | clarify | retired settings keys | Migration removes them, then support dropped: start-up fails naming key and migration (FR-018) | user | Q2 |
 | 4 | plan | #2459/#2457 | Take over ("yes take over"): FR-006, FR-019, A2, M5 | user | spec.md Q4 |
-| 5 | tasks | G2 release tag vs owner waiver | OPEN: default real release tag | owner pending | tasks.md rule 3 |
-| 6 | tasks | R8 release between pod default flip and sidecar deletion | OPEN: default release required (M5a, G3, M5b) | owner pending | tasks.md rule 4 |
+| 5 | tasks | G2 release tag vs owner waiver | real release tag (conservative default) | owner | owner answer to orchestrator, 2026-12-13 | tasks.md rule 3 |
+| 6 | tasks | R8 release between pod default flip and sidecar deletion | release required between M5a and M5b (G3) | owner | owner answer to orchestrator, 2026-12-13 | tasks.md rule 4 |
 | 3 | clarify | constitution | Separate issue #2502; first removal milestone waits for it (FR-016, A6) | user | Q3 |
 
 ## Review rounds
@@ -58,8 +58,6 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Spec | 2 | fix diff | 96c616ef5 | 6b363f2:96c616e | CLEAN (2 MINOR fixed, prose only) |
 | Plan | 1 | plan, research, data-model, contracts | 960753dae+ | 72c4664:58853c4 | CHANGES: 5 MAJOR (fixed) |
 | Plan | 2 | fix diff | 8ca34c6 | f39888b:8ca34c6 | CLEAN (3 nits fixed, prose only) |
-| Tasks | 1 | tasks.md, plan.md | 3151ada1b+ | 56e2b42:3151ada | CHANGES: 4 MAJOR (fixed) |
-| Tasks | 2 | fix diff | 3151ada1b+ | 60ce8e3:3151ada | CHANGES: 2 MAJOR task-listing (fixed, prose only) |
 
 ## Declined review findings
 

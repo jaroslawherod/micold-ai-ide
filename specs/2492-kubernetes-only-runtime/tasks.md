@@ -8,8 +8,8 @@
 
 1. **Gate G1**: no task from M4 on starts until #2502 is merged (`gh issue view 2502 --json state -q .state` is `CLOSED` and the amended Principle IV is on `origin/main`). M0-M3 are pure additions (new files, tests, re-exports).
 2. **K2 moves first**: M1 merges before any of M5-M11; old paths re-export, nothing is deleted.
-3. **Gate G2**: M6 starts only when M2's `config --migrate` is in a **release tag**. **Open owner decision (not answered)**: accept a recorded owner waiver instead. Conservative default: a real release tag is required.
-4. **Open owner decision R8 (not answered)**: plan assumes no release is needed between flipping the pod default and deleting sidecar mode (M5). Conservative default (in force): a release is required between the two, so M5 is two milestones: M5a flips the chart default to `pod`, gate G3 (a release tag containing M5a, recorded in the ledger) follows, then M5b deletes sidecar mode. If the owner waives it, M5a and M5b merge into one PR.
+3. **Gate G2**: M6 starts only when M2's `config --migrate` is in a **release tag**. **Settled by the owner**: a real release tag is required (no waiver).
+4. **Settled by the owner (R8)**: the plan's earlier assumption was plan assumes no release is needed between flipping the pod default and deleting sidecar mode (M5). The owner chose: a release is required between the two, so M5 is two milestones: M5a flips the chart default to `pod`, gate G3 (a release tag containing M5a, recorded in the ledger) follows, then M5b deletes sidecar mode. If the owner waives it, M5a and M5b merge into one PR.
 5. Every removal PR lists removed paths, runs `scripts/check-removed-paths.sh` (from M2), states none is in K1/K2, and carries its removed-test table. `kube-chart`, `kube-e2e`, `local-stack-kind` green on each merge (SC-002). A removal PR that changes no user-visible behaviour uses a `refactor`/`chore` title or the `docs-not-needed` label; the user-guide gate fires on `feat`.
 6. **Docs travel with the milestone (Constitution documentation gate, same PR)**: M5b, M6, M7, M8, M9 each carry the doc edits for what they remove; M12 keeps the README, site, `docs/SUMMARY.md` and the upgrade note. **Milestone e2e (Principle I)**: for M5a-M12 the kind e2e shards (`kube-e2e`, `local-stack-kind`, `kube-chart`) are the milestone's e2e test; M7 adds a client e2e check (`mise run client-e2e`). Deletion milestones are not split by the 800-line rule: splitting would leave dead code on `main`; each is split into the task groups below instead.
 7. One cargo build or clippy at a time (`scripts/build-lock.sh`).
@@ -147,7 +147,7 @@
 
 M0 none; M1 none; M2 after M1; M3 none; G1 before M4-M12; M4 after M1, M2, G1; M5a after M3, M4; G3 after M5a; M5b after G3; M6 after M4, G2; M7 after M4, G1; M8 after M1, M4, M6, M7; M9 after M1, M4, M6, M7; M10 after M8, M9; M11 after M8-M10; M12 after M5b, M6, M7, M11; M13 after M5b, M6, M7, M11, M12.
 
-**Open owner tasks (blocking, owner = repository owner)**: (1) a release tag containing M2, or a recorded waiver (G2); (2) whether a release must sit between the pod default flip and deleting sidecar mode (R8). Neither is answered; the conservative default holds until answered.
+**Blocking release tasks (owner decisions settled)**: (1) a release tag containing M2 (G2); (2) a release tag containing M5a (G3).
 
 ## Implementation Strategy
 

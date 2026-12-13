@@ -93,7 +93,7 @@ Order is forced by three rules recorded here and copied to `tasks.md`:
 | M12 | README, site, `docs/SUMMARY.md`, upgrade note and changelog (FR-013, FR-015); each of M5-M9 carries the docs of what it removes (documentation gate). | G1, M5-M7, M11 | docs |
 | M13 | Close-out: three `main` runs after, SC-001 to SC-007 verified, ledger and issues. | all | no |
 
-Milestone e2e (Principle I): for M5 to M12 the kind e2e shards are the e2e test; M7 adds a client e2e check. **Open owner decisions** (conservative default holds until answered): G2 needs a real release tag containing M2 (alternative: owner waiver); R8 requires a release between the pod default flip and deleting sidecar mode (alternative: none, as written in research R8).
+Milestone e2e (Principle I): for M5 to M12 the kind e2e shards are the e2e test; M7 adds a client e2e check. **Owner decisions (settled)**: G2 needs a real release tag containing M2 (alternative: owner waiver); R8 requires a release between the pod default flip and deleting sidecar mode (alternative: none, as written in research R8).
 
 A CI job is removed in the same PR as its test targets (M8 `sandbox-runtime`, M9 `ssh-remote`, M11 `linux-daemons` and release jobs) so `ci-complete` and `ci_gate_covers_every_job` never name a missing job.
 
