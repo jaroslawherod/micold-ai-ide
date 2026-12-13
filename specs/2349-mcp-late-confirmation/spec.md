@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-10
 
-**Status**: Closed 2026-12-13 — shipped in PRs #2355, #2488, #2493, #2501
+**Status**: Closed 2026-12-13 — shipped in PRs #2355, #2488, #2493, #2501, #2509
 
 **Input**: Issue #2349 "Web client: MCP confirmation follow-ups (late confirm, denied/expired
 reporting, kind e2e)". Follow-up to #2284 (fixed in #2325: the web client shows the MCP
