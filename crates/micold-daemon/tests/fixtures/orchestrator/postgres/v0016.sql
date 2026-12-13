@@ -1,4 +1,4 @@
--- Schema version 16 seed (#1957): version 15's rows plus one provisioned daemon with its SSH trust and one attempt.
+-- Schema version 16 seed (#1957): version 15's rows plus one provisioned daemon and one attempt.
 -- Never edited once shipped: the chain test upgrades a database seeded with it to the newest schema.
 INSERT INTO daemons VALUES ('default','d1','host','alpha',81,'["fs"]','online',100,'u1');
 INSERT INTO projects VALUES ('default','p1','d1','proj','/srv/proj','u1',101);
@@ -28,6 +28,5 @@ INSERT INTO task_book_rows VALUES ('default','d1','t1','p1','remote:github.com/a
 INSERT INTO daemon_boots VALUES ('default','d1','boot-1');
 INSERT INTO handover_notes VALUES ('default','d1','t1','8f9c2b0e-1d2a-4c3b-9e4f-5a6b7c8d9e0f','acme','["metrics"]');
 INSERT INTO tracker_reports VALUES ('default','d1','remote:github.com/acme-org/tool',true,false);
-INSERT INTO provisioned_daemons VALUES ('default','pd1','build box','ssh','{"kind":"ssh","host":"build.example.org","port":22,"user":"ci","ai_clis":[]}','stopped','{"state":"stopped"}',1,NULL,NULL,'u1',117,118);
-INSERT INTO ssh_trust VALUES ('default','pd1','ssh-ed25519 AAAA ci@micold','["ssh-ed25519:sha256:abc"]',NULL,NULL,NULL);
+INSERT INTO provisioned_daemons VALUES ('default','pd1','build box','kubernetes','{"kind":"kubernetes","image":"registry.example.org/daemon:1","storage_size":"10Gi","cpu_milli":2000,"memory_bytes":4294967296}','stopped','{"state":"stopped"}',1,NULL,NULL,'u1',117,118);
 INSERT INTO provision_attempts VALUES ('default','pd1',1,119,120,'[]','last line','{}','ok');

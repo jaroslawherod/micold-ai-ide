@@ -39,11 +39,11 @@ struct Rig {
     _db: Option<SqliteBackend>,
 }
 
-/// An orchestrator serving `/api/ws` to a user of `role`; with `provisioning` it has a container
+/// An orchestrator serving `/api/ws` to a user of `role`; with `provisioning` it has a pod
 /// provisioner over a fake, else none (FR-024).
 async fn rig(role: Role, provisioning: bool) -> Rig {
     let audit = Arc::new(MemoryAuditStore::new(TenantId::default()));
-    let fake = FakeProvisioner::new(ProvisionKind::Container);
+    let fake = FakeProvisioner::new(ProvisionKind::Kubernetes);
     let mut orchestrator = Detached::new(
         Arc::new(SystemClock),
         Arc::new(micold_core::orchestrator::MemoryRegistryStore::default()),
@@ -140,12 +140,12 @@ impl Client {
     }
 }
 
-fn container(name: &str) -> Value {
-    json!({"name": name, "settings": {"kind": "container", "image": {"kind": "basic"}}})
+fn pod(name: &str) -> Value {
+    json!({"name": name, "settings": {"kind":"kubernetes","image":"registry.example/daemon:1","storage_size":"10Gi","cpu_milli":1000,"memory_bytes":1073741824}})
 }
 
 fn add(id: u64, name: &str) -> Value {
-    let mut request = container(name);
+    let mut request = pod(name);
     request["id"] = json!(id);
     request["type"] = json!("add_provisioned_daemon");
     request
@@ -166,9 +166,9 @@ async fn a_kind_without_a_provisioner_is_refused_with_its_reason() {
     let reply = ws.ask(json!({"id":1,"type":"list_provisioners"})).await;
     assert_eq!(reply["type"], "provisioners", "{reply}");
     let kinds = reply["kinds"].as_array().unwrap();
-    assert_eq!(kinds.len(), 3, "{reply}");
+    assert_eq!(kinds.len(), 1, "{reply}");
     for kind in kinds {
-        let offered = kind["kind"] == "container";
+        let offered = kind["kind"] == "kubernetes";
         assert_eq!(kind["offered"], offered, "{kind}");
         assert_eq!(kind["reason"].is_string(), !offered, "{kind}");
     }
@@ -212,7 +212,7 @@ async fn an_owner_adds_edits_starts_and_reads_the_attempt_of_a_daemon() {
     assert_eq!(added["type"], "provisioned_daemon", "{added}");
     let id = added["row"]["id"].as_str().unwrap().to_owned();
     assert_eq!(added["row"]["name"], "build box");
-    assert_eq!(added["row"]["kind"], "container");
+    assert_eq!(added["row"]["kind"], "kubernetes");
     assert_eq!(added["row"]["state"], "stopped");
     assert_eq!(added["row"]["desired"], "stopped");
 
@@ -221,20 +221,20 @@ async fn an_owner_adds_edits_starts_and_reads_the_attempt_of_a_daemon() {
     assert_eq!(same["existing"], id.as_str());
     let bad = ws
         .ask(json!({"id":3,"type":"add_provisioned_daemon","name":"",
-            "settings":{"kind":"container","image":{"kind":"basic"}}}))
+            "settings":{"kind":"kubernetes","image":"registry.example/daemon:1","storage_size":"10Gi","cpu_milli":1000,"memory_bytes":1073741824}}))
         .await;
     assert_eq!(bad["type"], "invalid_settings", "{bad}");
     assert_eq!(bad["fields"][0]["field"], "name");
 
     let edited = ws
         .ask(json!({"id":4,"type":"edit_provisioned_daemon","daemon":id,
-            "settings":{"kind":"container","image":{"kind":"reference","reference":"img:1"}}}))
+            "settings":{"kind":"kubernetes","image":"img:1","storage_size":"10Gi","cpu_milli":1000,"memory_bytes":1073741824}}))
         .await;
     assert_eq!(edited["type"], "provisioned_daemon", "{edited}");
     let unknown = ws
         .ask(
             json!({"id":5,"type":"edit_provisioned_daemon","daemon":"nope",
-            "settings":{"kind":"container","image":{"kind":"basic"}}}),
+            "settings":{"kind":"kubernetes","image":"registry.example/daemon:1","storage_size":"10Gi","cpu_milli":1000,"memory_bytes":1073741824}}),
         )
         .await;
     assert_eq!(unknown["reason"], "unknown_daemon", "{unknown}");
@@ -268,7 +268,7 @@ async fn an_owner_adds_edits_starts_and_reads_the_attempt_of_a_daemon() {
 
     let after = ws
         .ask(json!({"id":9,"type":"edit_provisioned_daemon","daemon":id,
-            "settings":{"kind":"container","image":{"kind":"basic"}}}))
+            "settings":{"kind":"kubernetes","image":"registry.example/daemon:1","storage_size":"10Gi","cpu_milli":1000,"memory_bytes":1073741824}}))
         .await;
     assert_eq!(after["reason"], "not_stopped", "{after}");
 
@@ -307,14 +307,6 @@ async fn stop_and_remove_are_refused_as_not_yet_supported_after_the_owner_check(
         (
             json!({"id":2,"type":"remove_provisioned_daemon","daemon":"d"}),
             "provision.remove",
-        ),
-        (
-            json!({"id":3,"type":"scan_host_key","daemon":"d"}),
-            "provision.scan_host_key",
-        ),
-        (
-            json!({"id":4,"type":"confirm_host_key","daemon":"d","fingerprint":"f"}),
-            "provision.confirm_host_key",
         ),
     ] {
         let reply = ws.ask(request).await;

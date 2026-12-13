@@ -8,11 +8,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use micold_core::orchestrator::provisioning::{
-    FailureRecord, ImageSelection, KindSettings, ProvisionKind, ProvisionState, ResourceLimits,
-    StateKind, TransitionError,
+    FailureCause, FailureRecord, KindSettings, KubernetesSettings, ProvisionFailure, ProvisionKind,
+    ProvisionState, StateKind, Step, TransitionError,
 };
 use micold_core::orchestrator::TenantId;
-use micold_core::provision::failure::{FailureCause, ProvisionFailure, Step};
 use micold_daemon::orchestrator::db::provisioned::{
     AttemptRow, Desired, ProvisionedRow, SqlProvisionedStore,
 };
@@ -33,10 +32,22 @@ struct Rig {
     supervisor: Supervisor,
 }
 
+fn settings() -> KindSettings {
+    KindSettings::Kubernetes(KubernetesSettings {
+        image: "registry.example/daemon:1".to_owned(),
+        storage_size: "10Gi".to_owned(),
+        storage_class: None,
+        cpu_milli: 1000,
+        memory_bytes: 1 << 30,
+        allowed_secrets: Vec::new(),
+        project_repo: None,
+    })
+}
+
 fn rig() -> Rig {
     let db = SqliteBackend::new();
     let store = Arc::new(SqlProvisionedStore::new(db.handle(), TenantId::default()));
-    let fake = FakeProvisioner::new(ProvisionKind::Container);
+    let fake = FakeProvisioner::new(ProvisionKind::Kubernetes);
     let minter = FakeMinter::new();
     let supervisor = Supervisor::new(
         Arc::clone(&store),
@@ -63,13 +74,8 @@ fn row(id: &str, state: ProvisionState, attempt: u64) -> ProvisionedRow {
     ProvisionedRow {
         id: id.to_owned(),
         name: format!("daemon {id}"),
-        kind: ProvisionKind::Container,
-        settings: KindSettings::Container {
-            image: ImageSelection::Basic,
-            limits: ResourceLimits::default(),
-            ai_clis: Vec::new(),
-            credential_shares: Vec::new(),
-        },
+        kind: ProvisionKind::Kubernetes,
+        settings: settings(),
         desired: Desired::Stopped,
         state,
         attempt,
@@ -115,10 +121,10 @@ impl Rig {
     }
 }
 
-fn container() -> CreatedResource {
+fn pod() -> CreatedResource {
     CreatedResource {
-        kind: "container".into(),
-        name: "ctr-d1".into(),
+        kind: "pod".into(),
+        name: "pod-d1".into(),
     }
 }
 
@@ -130,14 +136,14 @@ fn a_start_runs_to_running_and_records_its_attempt() {
     rig.idle("d1");
     assert_eq!(rig.state("d1"), ProvisionState::Running);
     let stored = rig.store.get("d1").unwrap().unwrap();
-    assert_eq!(stored.target_ref.as_deref(), Some("ctr-d1"));
+    assert_eq!(stored.target_ref.as_deref(), Some("pod-d1"));
     assert_eq!(stored.desired, Desired::Running);
     let attempts = rig.store.attempts("d1").unwrap();
     assert_eq!(
         (attempts[0].attempt, attempts[0].outcome.as_str()),
         (1, "ok")
     );
-    assert!(attempts[0].steps.contains("create_container"));
+    assert!(attempts[0].steps.contains("create_pod"));
     assert_eq!(rig.fake.start_count(), 1);
 }
 
@@ -182,8 +188,8 @@ fn a_failure_or_a_panic_in_one_daemon_touches_no_other() {
     rig.fake.behavior_for(
         "d1",
         Behavior::Fail(ProvisionFailure::new(
-            Step::CreateContainer,
-            FailureCause::ContainerStart,
+            Step::CreatePod,
+            FailureCause::QuotaExceeded,
         )),
     );
     rig.fake.behavior_for("d3", Behavior::Panic);
@@ -196,10 +202,10 @@ fn a_failure_or_a_panic_in_one_daemon_touches_no_other() {
     let failure = rig.failure("d1");
     assert_eq!(
         (failure.step, failure.cause.as_str()),
-        (Step::CreateContainer, "container_start")
+        (Step::CreatePod, "quota_exceeded")
     );
     assert_eq!(rig.state("d2"), ProvisionState::Running);
-    assert_eq!(rig.failure("d3").cause, "daemon_start");
+    assert_eq!(rig.failure("d3").cause, "internal");
     // The failed daemons rolled back what they created and revoked their token; d2 did neither.
     assert_eq!(rig.minter.revoked().len(), 2);
     assert!(!rig.minter.revoked().contains(&"d2".to_owned()));
@@ -211,15 +217,15 @@ fn a_failed_start_rolls_back_from_the_ledger_and_can_be_started_again() {
     rig.add("d1", ProvisionState::Stopped, 0);
     rig.fake
         .default_behavior(Behavior::Fail(ProvisionFailure::new(
-            Step::Copy,
-            FailureCause::CopyFailed,
+            Step::CreatePod,
+            FailureCause::CloneFailed,
         )));
     rig.run("d1");
-    assert_eq!(rig.fake.rollbacks(), vec![vec![container()]]);
+    assert_eq!(rig.fake.rollbacks(), vec![vec![pod()]]);
     let attempt = &rig.store.attempts("d1").unwrap()[0];
     assert_eq!(attempt.outcome, "failed");
     assert_eq!(attempt.created_resources, "[]");
-    assert_eq!(rig.failure("d1").step, Step::Copy);
+    assert_eq!(rig.failure("d1").step, Step::CreatePod);
     rig.fake.default_behavior(Behavior::Succeed);
     assert_eq!(rig.start("d1"), Ok(2));
     rig.idle("d1");
@@ -232,14 +238,14 @@ fn what_a_rollback_cannot_delete_stays_in_the_ledger_and_the_failure() {
     rig.add("d1", ProvisionState::Stopped, 0);
     rig.fake
         .default_behavior(Behavior::Fail(ProvisionFailure::new(
-            Step::Copy,
-            FailureCause::CopyFailed,
+            Step::CreatePod,
+            FailureCause::CloneFailed,
         )));
-    rig.fake.rollback_leaves(vec!["ctr-d1".into()]);
+    rig.fake.rollback_leaves(vec!["pod-d1".into()]);
     rig.run("d1");
-    assert!(rig.failure("d1").reason.contains("ctr-d1"));
+    assert!(rig.failure("d1").reason.contains("pod-d1"));
     let kept = &rig.store.attempts("d1").unwrap()[0].created_resources;
-    assert!(kept.contains("ctr-d1"), "{kept}");
+    assert!(kept.contains("pod-d1"), "{kept}");
 }
 
 #[test]
@@ -251,7 +257,7 @@ fn a_cancel_stops_the_start_and_rolls_back() {
     // The start is waiting once its ledger entry is on the row.
     for _ in 0..400 {
         let kept = &rig.store.attempts("d1").unwrap()[0].created_resources;
-        if kept.contains("ctr-d1") {
+        if kept.contains("pod-d1") {
             break;
         }
         std::thread::sleep(Duration::from_millis(10));
@@ -259,7 +265,7 @@ fn a_cancel_stops_the_start_and_rolls_back() {
     assert!(rig.supervisor.cancel("d1"));
     rig.idle("d1");
     assert_eq!(rig.failure("d1").cause, "cancelled");
-    assert_eq!(rig.fake.rollbacks(), vec![vec![container()]]);
+    assert_eq!(rig.fake.rollbacks(), vec![vec![pod()]]);
     assert_eq!(rig.store.attempts("d1").unwrap()[0].outcome, "cancelled");
     assert_eq!(rig.minter.revoked(), ["d1"]);
     assert!(!rig.supervisor.cancel("d1"), "nothing left to cancel");
@@ -271,8 +277,7 @@ fn restore_fails_a_start_under_way_and_leaves_a_running_daemon_alone() {
     rig.add(
         "s1",
         ProvisionState::Starting {
-            step: Step::Copy,
-            copy_percent: Some(40),
+            step: Step::AwaitPod,
             since: 900,
         },
         1,
@@ -286,7 +291,7 @@ fn restore_fails_a_start_under_way_and_leaves_a_running_daemon_alone() {
                 finished_at: None,
                 steps: "[]".into(),
                 output_tail: String::new(),
-                created_resources: r#"[{"kind":"container","name":"ctr-s1"}]"#.into(),
+                created_resources: r#"[{"kind":"pod","name":"pod-s1"}]"#.into(),
                 outcome: "running".into(),
             },
         )
@@ -296,13 +301,13 @@ fn restore_fails_a_start_under_way_and_leaves_a_running_daemon_alone() {
     let failure = rig.failure("s1");
     assert_eq!(
         (failure.step, failure.cause.as_str()),
-        (Step::Copy, "interrupted")
+        (Step::AwaitPod, "interrupted")
     );
     assert_eq!(failure.elapsed_ms, 100_000);
     let attempt = &rig.store.attempts("s1").unwrap()[0];
     assert_eq!(attempt.outcome, "interrupted");
     assert!(
-        attempt.created_resources.contains("ctr-s1"),
+        attempt.created_resources.contains("pod-s1"),
         "ledger intact"
     );
     assert_eq!(rig.state("r1"), ProvisionState::Running);

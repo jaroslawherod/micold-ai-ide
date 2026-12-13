@@ -1,5 +1,5 @@
 //! #1957 T029: the provisioning client API against a real orchestrator (its `/api/ws` server, store
-//! and supervisor) and a fake target: an owner adds and starts a container daemon and it reaches
+//! and supervisor) and a fake target: an owner adds and starts a pod daemon and it reaches
 //! Running, and a second connection sees the add as one change. In-process, so it needs no cluster.
 
 use std::net::SocketAddr;
@@ -39,7 +39,7 @@ fn orchestrator() -> Orchestrator {
         .unwrap();
     let dir = tempfile::tempdir().unwrap();
     let handle = StoreHandle::open_sqlite(dir.path()).unwrap();
-    let fake = FakeProvisioner::new(ProvisionKind::Container);
+    let fake = FakeProvisioner::new(ProvisionKind::Kubernetes);
     let audit = Arc::new(MemoryAuditStore::new(TenantId::default()));
     let (addr, ()) = runtime.block_on(async {
         let service = ProvisioningService::new(
@@ -86,13 +86,13 @@ fn connect(rig: &Orchestrator) -> Ws {
 }
 
 #[test]
-fn an_owner_adds_a_container_daemon_and_starts_it_to_running() {
+fn an_owner_adds_a_pod_daemon_and_starts_it_to_running() {
     let rig = orchestrator();
     let mut ws = connect(&rig);
     let added = ws
         .ask(
             json!({"type": "add_provisioned_daemon", "name": "build box",
-            "settings": {"kind": "container", "image": {"kind": "basic"}}}),
+            "settings": {"kind":"kubernetes","image":"registry.example/daemon:1","storage_size":"10Gi","cpu_milli":1000,"memory_bytes":1073741824}}),
         )
         .unwrap();
     assert_eq!(added["type"], "provisioned_daemon", "{added}");
@@ -128,7 +128,7 @@ fn a_second_connection_sees_one_change_for_an_added_daemon() {
 
     let added = owner
         .ask(json!({"type": "add_provisioned_daemon", "name": "shared",
-            "settings": {"kind": "container", "image": {"kind": "basic"}}}))
+            "settings": {"kind":"kubernetes","image":"registry.example/daemon:1","storage_size":"10Gi","cpu_milli":1000,"memory_bytes":1073741824}}))
         .unwrap();
     let id = added["row"]["id"].as_str().unwrap();
 

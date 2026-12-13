@@ -1,6 +1,6 @@
-//! FR-023, SC-005 (#1957, T019): after a provisioned daemon's key, token and credential were used,
+//! FR-023, SC-005 (#1957, T019): after a provisioned daemon's token and credential were used,
 //! nothing the orchestrator keeps or says holds them: not the rows, the attempts, the audit trail
-//! or the captured log lines. The key file is the one place the key is.
+//! or the captured log lines.
 
 #[path = "orchestrator/store_support.rs"]
 mod store_support;
@@ -9,14 +9,12 @@ use std::io::Write;
 use std::sync::{Arc, Mutex};
 
 use micold_core::orchestrator::provisioning::{
-    ImageSelection, KindSettings, ProvisionKind, ProvisionState, ResourceLimits,
+    FailureCause, KindSettings, KubernetesSettings, ProvisionFailure, ProvisionKind,
+    ProvisionState, Step,
 };
-use micold_core::orchestrator::redact::Secret;
 use micold_core::orchestrator::{AuditStore as _, MemoryAuditStore, Role, TenantId};
-use micold_core::provision::failure::{FailureCause, ProvisionFailure, Step};
 use micold_daemon::orchestrator::db::provisioned::{Desired, ProvisionedRow, SqlProvisionedStore};
 use micold_daemon::orchestrator::provisioning::audit::{authorize_request, ProvisionAction};
-use micold_daemon::orchestrator::provisioning::secrets::SecretFiles;
 use micold_daemon::orchestrator::provisioning::{
     Behavior, FakeMinter, FakeProvisioner, LinkOutcomeSink, Supervisor,
 };
@@ -49,6 +47,18 @@ const TOKEN: &str = "mce_0123456789abcdef0123456789abcdef";
 const BEARER: &str = "Authorization: Bearer abcdef0123456789abcdef";
 const CREDENTIAL: &str = "ghp_0123456789abcdefghijklmnopqrstuvwxyz";
 
+fn settings() -> KindSettings {
+    KindSettings::Kubernetes(KubernetesSettings {
+        image: "registry.example/daemon:1".to_owned(),
+        storage_size: "10Gi".to_owned(),
+        storage_class: None,
+        cpu_milli: 1000,
+        memory_bytes: 1 << 30,
+        allowed_secrets: Vec::new(),
+        project_repo: None,
+    })
+}
+
 fn assert_clean(what: &str, text: &str) {
     for secret in [KEY_BODY, TOKEN, CREDENTIAL, "abcdef0123456789abcdef"] {
         assert!(!text.contains(secret), "{what} holds {secret}: {text}");
@@ -70,7 +80,7 @@ fn nothing_the_orchestrator_keeps_or_says_holds_a_secret() {
     let db = SqliteBackend::new();
     let store = Arc::new(SqlProvisionedStore::new(db.handle(), TenantId::default()));
     let audit = MemoryAuditStore::new(TenantId::default());
-    let fake = FakeProvisioner::new(ProvisionKind::Container);
+    let fake = FakeProvisioner::new(ProvisionKind::Kubernetes);
     let supervisor = Supervisor::new(
         Arc::clone(&store),
         vec![fake.clone()],
@@ -78,24 +88,16 @@ fn nothing_the_orchestrator_keeps_or_says_holds_a_secret() {
         Arc::new(LinkOutcomeSink::new()),
         Arc::new(|| 1_000),
     );
-    let dir = tempfile::tempdir().unwrap();
-    let files = SecretFiles::new(dir.path().join("provisioning"));
     let pem = format!(
         "-----BEGIN OPENSSH PRIVATE KEY-----\n{KEY_BODY}\n-----END OPENSSH PRIVATE KEY-----\n"
     );
-    let key_path = files.write_key("d1", &Secret::new(pem.clone())).unwrap();
 
     store
         .insert(&ProvisionedRow {
             id: "d1".into(),
             name: "box".into(),
-            kind: ProvisionKind::Container,
-            settings: KindSettings::Container {
-                image: ImageSelection::Basic,
-                limits: ResourceLimits::default(),
-                ai_clis: Vec::new(),
-                credential_shares: Vec::new(),
-            },
+            kind: ProvisionKind::Kubernetes,
+            settings: settings(),
             desired: Desired::Stopped,
             state: ProvisionState::Stopped,
             attempt: 0,
@@ -106,15 +108,9 @@ fn nothing_the_orchestrator_keeps_or_says_holds_a_secret() {
             updated_at: 1,
         })
         .unwrap();
-    // A start whose installer output and failing tool output carry every kind of secret.
-    fake.install_lines(vec![
-        format!("token={TOKEN}"),
-        BEARER.to_owned(),
-        format!("cloned with {CREDENTIAL}"),
-        pem.clone(),
-    ]);
+    // A start whose failing tool output carries every kind of secret.
     fake.default_behavior(Behavior::Fail(
-        ProvisionFailure::new(Step::Copy, FailureCause::CopyFailed)
+        ProvisionFailure::new(Step::CreatePod, FailureCause::CloneFailed)
             .with_output(format!("{pem}\n{BEARER}\npassword={CREDENTIAL}\n{TOKEN}")),
     ));
     authorize_request(
@@ -150,13 +146,5 @@ fn nothing_the_orchestrator_keeps_or_says_holds_a_secret() {
     for (index, text) in seen.iter().enumerate() {
         assert_clean(&format!("output {index}"), text);
     }
-    assert!(seen[0].contains("copy_failed"));
-    // The key file is the one place the key is, and only this user reads it.
-    assert_eq!(std::fs::read_to_string(&key_path).unwrap(), pem);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        let mode = std::fs::metadata(&key_path).unwrap().permissions().mode() & 0o777;
-        assert_eq!(mode, 0o600);
-    }
+    assert!(seen[0].contains("clone_failed"));
 }

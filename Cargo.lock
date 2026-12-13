@@ -1233,10 +1233,13 @@ name = "micold-e2e"
 version = "0.18.0"
 dependencies = [
  "base64 0.23.1",
+ "micold-core",
+ "micold-daemon",
  "ring",
  "serde",
  "serde_json",
  "tempfile",
+ "tokio",
 ]
 
 [[package]]

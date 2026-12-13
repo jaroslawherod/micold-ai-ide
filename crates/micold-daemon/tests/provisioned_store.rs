@@ -8,7 +8,7 @@ mod store_support;
 use std::sync::Arc;
 
 use micold_core::orchestrator::provisioning::{
-    FailureRecord, ImageSelection, KindSettings, ProvisionKind, ProvisionState, ResourceLimits,
+    FailureRecord, KindSettings, KubernetesSettings, ProvisionKind, ProvisionState,
 };
 use micold_core::orchestrator::TenantId;
 use micold_daemon::orchestrator::db::provisioned::{
@@ -17,17 +17,24 @@ use micold_daemon::orchestrator::db::provisioned::{
 use micold_daemon::orchestrator::db::StoreHandle;
 use store_support::{PostgresDatabase, SqliteBackend};
 
+fn settings() -> KindSettings {
+    KindSettings::Kubernetes(KubernetesSettings {
+        image: "registry.example/daemon:1".to_owned(),
+        storage_size: "10Gi".to_owned(),
+        storage_class: None,
+        cpu_milli: 1000,
+        memory_bytes: 1 << 30,
+        allowed_secrets: Vec::new(),
+        project_repo: None,
+    })
+}
+
 fn row(id: &str, name: &str) -> ProvisionedRow {
     ProvisionedRow {
         id: id.to_owned(),
         name: name.to_owned(),
-        kind: ProvisionKind::Container,
-        settings: KindSettings::Container {
-            image: ImageSelection::Basic,
-            limits: ResourceLimits::default(),
-            ai_clis: vec!["claude".to_owned()],
-            credential_shares: Vec::new(),
-        },
+        kind: ProvisionKind::Kubernetes,
+        settings: settings(),
         desired: Desired::Stopped,
         state: ProvisionState::Stopped,
         attempt: 0,
@@ -61,7 +68,7 @@ fn cases(db: Arc<StoreHandle>) {
 
     // Round trip, with every field.
     let mut first = row("d1", "build box");
-    first.target_ref = Some("ctr-1".to_owned());
+    first.target_ref = Some("pod-1".to_owned());
     assert_eq!(acme.insert(&first).unwrap(), Insert::Inserted);
     assert_eq!(acme.get("d1").unwrap(), Some(first.clone()));
     assert_eq!(acme.list().unwrap(), vec![first.clone()]);
@@ -83,7 +90,7 @@ fn cases(db: Arc<StoreHandle>) {
 
     // The state and its failure are stored and read back.
     let failure = FailureRecord {
-        step: micold_core::provision::failure::Step::Start,
+        step: micold_core::orchestrator::provisioning::Step::AwaitLink,
         cause: "boom".to_owned(),
         reason: "it broke".to_owned(),
         elapsed_ms: 12,
@@ -103,11 +110,11 @@ fn cases(db: Arc<StoreHandle>) {
 
     // Desired and target are set on their own.
     assert!(acme.set_desired("d1", Desired::Running, 300).unwrap());
-    assert!(acme.set_target_ref("d1", Some("ctr-2"), 301).unwrap());
+    assert!(acme.set_target_ref("d1", Some("pod-2"), 301).unwrap());
     let read = acme.get("d1").unwrap().unwrap();
     assert_eq!(
         (read.desired, read.target_ref.as_deref()),
-        (Desired::Running, Some("ctr-2"))
+        (Desired::Running, Some("pod-2"))
     );
 
     // The compare-and-set on `attempt`: one of two claims of the same attempt wins.
@@ -123,7 +130,7 @@ fn cases(db: Arc<StoreHandle>) {
     let mut done = attempt(8);
     done.finished_at = Some(2000);
     done.outcome = "ok".to_owned();
-    done.created_resources = r#"{"created_container":"ctr-2"}"#.to_owned();
+    done.created_resources = r#"{"created_pod":"pod-2"}"#.to_owned();
     acme.save_attempt("d1", &done).unwrap();
     let kept = acme.attempts("d1").unwrap();
     assert_eq!(ATTEMPTS_KEPT, 5);
