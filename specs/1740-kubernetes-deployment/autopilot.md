@@ -23,6 +23,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2361 | M3 | merged | 03f61a8ce70bd0a9aa2ac7bfa452adb5c3eafa6c |
 | #2498 | M4 | merged | 3091b0c08295f1313c5ca3c1cfb60bd70550673f |
 | #2504 | M5 | merged | 7badca9b7b293ee8a850dbd3a4eaaa1e7b1da4f5 |
+| #2508 | M6 | open | |
 
 ## Milestones
 
@@ -33,7 +34,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M3 | T021–T029 | full | HTTPRoute, Ingress, TLSRoute, Certificates | #2361 | merged |
 | M4 | T030–T037 | full | NetworkPolicy, ServiceMonitor, CloudNativePG | #2498 | merged |
 | M5 | T038–T048, T058 (T042, T048 deferred, see Follow-ups) | full | kind prod and policy CI jobs, daemon example (needs #1742 at T042/T048) | #2504 | merged |
-| M6 | T049–T053 (T054 open, see Follow-ups) | full | Compose example and user-guide docs | PR_M6 | in review |
+| M6 | T049–T053 (T054 open, see Follow-ups) | full | Compose example and user-guide docs | #2508 | in review |
 
 ## Decisions
 
@@ -130,6 +131,12 @@ quickstart.md Verify lines corrected). Cosign: installer v4.1.4 by commit, `cosi
 | Review A+B M5 fix diff | 3 | M5 | 045113b499d28ab2261c77039bc8344e9714c9dd | e79f8741369b6f806cd65fecaf951446820f69e1:045113b499d28ab2261c77039bc8344e9714c9dd | CLEAN (sonnet, 045113b49: round 2 and 3 findings fixed and confirmed) |
 | Review A+B M5 ci-plan-miss fix | 4 | 2504 | a0655281e4d47ca7f08563661683e7e1048e4c34 | bdb19ecba51a79efe23b36150fcd4fb28cc33b86:a0655281e4d47ca7f08563661683e7e1048e4c34 | CLEAN (sonnet, fresh reviewer, diff 8cc882156..HEAD plus ci-plan-miss mapping and test) |
 | Review A+B M5 ci-plan-miss fix | 4 | M5 | a0655281e4d47ca7f08563661683e7e1048e4c34 | bdb19ecba51a79efe23b36150fcd4fb28cc33b86:a0655281e4d47ca7f08563661683e7e1048e4c34 | CLEAN (sonnet, fresh reviewer, diff 8cc882156..HEAD plus ci-plan-miss mapping and test) |
+| Review A M6 | 1 | M6 | 734406a9b8ce0470b3288df0dd1cedf4e8c4ac8d | 6c0c2aab371c59873748980869dedd079c9c5267:734406a9b8ce0470b3288df0dd1cedf4e8c4ac8d | CHANGES (opus): 1 MAJOR pg_restore --no-owner, 2 MINOR; fixed in 806fe121b393ef49825b0ebab9d672f1a178aa37 |
+| Review B M6 | 1 | M6 | 734406a9b8ce0470b3288df0dd1cedf4e8c4ac8d | 6c0c2aab371c59873748980869dedd079c9c5267:734406a9b8ce0470b3288df0dd1cedf4e8c4ac8d | CLEAN (sonnet; plan drift clean) |
+| Review A+B M6 fix diff | 2 | M6 | 806fe121b393ef49825b0ebab9d672f1a178aa37 | 42e1ed464c4cb6a411f51854ab93a077e17dc52f:806fe121b393ef49825b0ebab9d672f1a178aa37 | CLEAN (sonnet; F1-F3 fixes confirmed) |
+| Review A M6 | 1 | 2508 | 734406a9b8ce0470b3288df0dd1cedf4e8c4ac8d | 6c0c2aab371c59873748980869dedd079c9c5267:734406a9b8ce0470b3288df0dd1cedf4e8c4ac8d | CHANGES (opus): 1 MAJOR pg_restore --no-owner, 2 MINOR; fixed in 806fe121b393ef49825b0ebab9d672f1a178aa37 |
+| Review B M6 | 1 | 2508 | 734406a9b8ce0470b3288df0dd1cedf4e8c4ac8d | 6c0c2aab371c59873748980869dedd079c9c5267:734406a9b8ce0470b3288df0dd1cedf4e8c4ac8d | CLEAN (sonnet; plan drift clean) |
+| Review A+B M6 fix diff | 2 | 2508 | 806fe121b393ef49825b0ebab9d672f1a178aa37 | 42e1ed464c4cb6a411f51854ab93a077e17dc52f:806fe121b393ef49825b0ebab9d672f1a178aa37 | CLEAN (sonnet; F1-F3 fixes confirmed) |
 
 ## Declined review findings
 
