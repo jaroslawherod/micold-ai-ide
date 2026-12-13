@@ -121,6 +121,10 @@ quickstart.md Verify lines corrected). Cosign: installer v4.1.4 by commit, `cosi
 | Review B M5 | 1 | M5 | 0035f9066298014751d7e8628a25559cecd3bafe | 4bc5e13c546df0a62d1adaeab4298894bb1bf7e4:9a1d6ebe42179b79e1c2bf2dba70e05bb5a728d5 | CHANGES (sonnet): 2 MAJOR (no drift-M5.md; same env scan), 1 MAJOR trap exit status found by A; fixed; unproven spots judged OK |
 | Review A+B M5 fix diff | 2 | M5 | 0035f9066298014751d7e8628a25559cecd3bafe | 3776f7ff4ef89b5208dcffb701f527ef2ec612b4:48234d7b948c6d28fb38b6463453871a28cde727 | CHANGES (sonnet): 1 MAJOR drift-M5 paths not literal, fixed and plan-drift.sh prints no drift; 2 MINOR (env marker guard, error text) fixed; env scan and trap fixes confirmed; no round 3 (limit rule: prose/guard fixes only) |
 | Review A+B M5 ci-plan-miss fix | 3 | 2504 | 8cc882156c1c649b09b26821da422fb3545574c3 | 0886c23120981244656f1e900d0f1285ab62581e:8cc882156c1c649b09b26821da422fb3545574c3 | CLEAN (sonnet; red CI: ci-plan-miss maps the two new job names to kube; 1 MINOR long case line left) |
+| Review A M5 | 3 | 2504 | 5ea63ac9584d329791e3f0fbee31663b4c17067b | e79f8741369b6f806cd65fecaf951446820f69e1:5ea63ac9584d329791e3f0fbee31663b4c17067b | CHANGES (sonnet, fix diff since 48234d7b9): 1 MAJOR drift-M5 lacks ci-plan-miss row, 1 MINOR env marker; fixed in 045113b49 |
+| Review A M5 | 4 | 2504 | 045113b499d28ab2261c77039bc8344e9714c9dd | e79f8741369b6f806cd65fecaf951446820f69e1:045113b499d28ab2261c77039bc8344e9714c9dd | CLEAN (sonnet, fix diff 045113b49; plan-drift clean, RUST_LOG marker verified by helm template) |
+| Review B M5 | 3 | 2504 | 5ea63ac9584d329791e3f0fbee31663b4c17067b | e79f8741369b6f806cd65fecaf951446820f69e1:5ea63ac9584d329791e3f0fbee31663b4c17067b | CHANGES (sonnet, fix diff since 48234d7b9): 1 MAJOR drift-M5 lacks ci-plan-miss row, 1 MINOR env marker; fixed in 045113b49 |
+| Review B M5 | 4 | 2504 | 045113b499d28ab2261c77039bc8344e9714c9dd | e79f8741369b6f806cd65fecaf951446820f69e1:045113b499d28ab2261c77039bc8344e9714c9dd | CLEAN (sonnet, fix diff 045113b49; plan-drift clean, RUST_LOG marker verified by helm template) |
 
 ## Declined review findings
 
