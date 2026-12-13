@@ -72,6 +72,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | B | 4 | 2501 | e9aa330cc5c963db07eb1e2e91a9f783941e3dfe | 3092d01fc39997a1d2435a35fd8d023531ef9d45:e9aa330cc5c963db07eb1e2e91a9f783941e3dfe | CLEAN: fix diff since c8f135b6e (main merge only), sonnet re-review |
 | A | 1 | 2509 | 74eef20843b5c4c7661da13b549b48128a38d163 | 3a888914ed4c626eb618a0bec0c3be9ac20d8178:74eef20843b5c4c7661da13b549b48128a38d163 | CLEAN 3 MINOR: stale line refs and count label fixed, CI claim checked (ci complete SUCCESS on 2488, 2493, 2501) |
 | B | 1 | 2509 | 74eef20843b5c4c7661da13b549b48128a38d163 | 3a888914ed4c626eb618a0bec0c3be9ac20d8178:74eef20843b5c4c7661da13b549b48128a38d163 | CHANGES 1 MAJOR 3 MINOR, all fixed, prose only (Phase 7 disposition, quickstart command, drift pointer, red-reasoned notes) |
+| A | 2 | 2509 | bf3fa40100c0c4a2671489c7936615ed9df67fc2 | 5f53a31160c69177c176dd501487dc1244fc5fcf:bf3fa40100c0c4a2671489c7936615ed9df67fc2 | CLEAN: A round 1 CLEAN, carried |
+| B | 2 | 2509 | bf3fa40100c0c4a2671489c7936615ed9df67fc2 | 5f53a31160c69177c176dd501487dc1244fc5fcf:bf3fa40100c0c4a2671489c7936615ed9df67fc2 | CLEAN: sonnet re-review of fix diff, 1 MINOR fixed (drift-M3 pointer), prose only |
 
 ## Declined review findings
 
