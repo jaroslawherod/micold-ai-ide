@@ -1,6 +1,7 @@
 //! A pod's daemon sees the paths the host names (feature 2492, R4): nothing is mounted at a
 //! different path, so the path map is the identity. Pinned before the `MountSet`/`pathmap` call
-//! sites are simplified to it, so the simplification cannot change what a pod user sees.
+//! sites are simplified to it. It pins the `None` (no sandbox) arm a pod daemon resolves through:
+//! `LinkContext.sandbox` is `Some` only for a container session, which M8 removes.
 
 use std::path::Path;
 
