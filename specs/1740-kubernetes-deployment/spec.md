@@ -2,7 +2,7 @@
 
 **Feature Branch**: `feat/1740_triage-kubernetes-deployment`
 **Created**: 2026-12-08
-**Status**: Draft
+**Status**: In progress — M1–M6 shipped in PRs #2323, #2334, #2361, #2498, #2504, #2508; T042, T048 (wait on #1742) and T054 (needs a container runtime) open on #1740
 **Input**: Issue #1740 (part of #1722, milestone M5): orchestrator and web images released and signed, the chart's remaining templates (Services, Gateway API, Ingress, TLSRoute, Certificate, NetworkPolicies, ServiceMonitor, CloudNativePG), secrets as files, an in-cluster daemon example, a compose example and the operator docs. Covers FR-027R, FR-038, FR-039 of `specs/1722-rn-client-k8s/spec.md`.
 
 ## Background

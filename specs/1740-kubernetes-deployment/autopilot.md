@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1740
 - **Worktree branch**: feat/1740_triage-kubernetes-deployment
 - **Started**: 2026-12-08
-- **Phase**: milestone M6 (in review)
-- **Next step**: wait for CI on the M6 PR, then merge; then the T042/T048/T054 follow-ups, then close
+- **Phase**: close (T042, T048, T054 open per D11; #1740 stays open)
+- **Next step**: merge the close PR; then a later small unit finishes T042/T048/T054 after #1742 merges (owner, D11); #1740 stays open
 
 ## Pull requests
 
@@ -23,7 +23,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2361 | M3 | merged | 03f61a8ce70bd0a9aa2ac7bfa452adb5c3eafa6c |
 | #2498 | M4 | merged | 3091b0c08295f1313c5ca3c1cfb60bd70550673f |
 | #2504 | M5 | merged | 7badca9b7b293ee8a850dbd3a4eaaa1e7b1da4f5 |
-| #2508 | M6 | open | |
+| #2508 | M6 | merged | 256cb6173fda929a4cd3700572ea08a464fe156f |
 
 ## Milestones
 
@@ -34,7 +34,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M3 | T021–T029 | full | HTTPRoute, Ingress, TLSRoute, Certificates | #2361 | merged |
 | M4 | T030–T037 | full | NetworkPolicy, ServiceMonitor, CloudNativePG | #2498 | merged |
 | M5 | T038–T048, T058 (T042, T048 deferred, see Follow-ups) | full | kind prod and policy CI jobs, daemon example (needs #1742 at T042/T048) | #2504 | merged |
-| M6 | T049–T053 (T054 open, see Follow-ups) | full | Compose example and user-guide docs | #2508 | in review |
+| M6 | T049–T053 (T054 open, see Follow-ups) | full | Compose example and user-guide docs | #2508 | merged |
 
 ## Decisions
 
