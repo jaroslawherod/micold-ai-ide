@@ -63,7 +63,7 @@ Orchestrator side.
 - [ ] T033 [US1] Failing test first, then implementation: a running daemon with a version different from the orchestrator's shows `VersionMismatch` with both versions and `ReplaceProvisionedDaemon` works only with no sessions (FR-007a), in `crates/micold-daemon/tests/provisioning_version.rs`
 - [ ] T034 [US1] Failing test then implementation: a new session on a `VersionMismatch` daemon is refused naming both versions (FR-007a), on the session-start path in `daemon/`
 - [ ] T035 [US1] Failing 100-repeat failure injection over every step of the fake and pod paths leaving nothing behind (SC-003, FR-009), step-timeout injection (FR-007) and the isolation probe: median of at least 20 operations on daemon B with and without A starting differs at most 10% (SC-005), in `crates/micold-daemon/tests/provisioning_failure.rs`
-- [ ] T036 [US1] Edit refused unless `Stopped` or `Failed` (`not_stopped`; implemented in M1, this task adds the dedicated test file and the Replace interplay); failing test first in `crates/micold-daemon/tests/provisioning_edit.rs`
+- [ ] T036 [US1] Add the dedicated edit test file and the Replace interplay (the `not_stopped` refusal, edit allowed only when `Stopped` or `Failed`, ships in M1); failing test first in `crates/micold-daemon/tests/provisioning_edit.rs`
 - [ ] T037 [P] [US2] Failing daemon integration tests: stop with active sessions answers `confirmation_required { sessions }` first (FR-006); stop keeps the volume (FR-020); remove always confirms (`will_delete` names), removes the registry row even when the cluster is unreachable and reports `Removed { leftovers }` (FR-021); `crates/micold-daemon/tests/provisioning_stop_remove.rs`
 - [ ] T038 [US2] Implement Supervisor stop/remove flows, confirmations, `Leftovers` and audit with `leftovers` in `daemon/provisioning/{mod,supervisor,service}.rs`
 - [ ] T039 [US2] Failing `FakeCluster` tests then pod `stop` (delete pod, keep PVC) and `remove` (pod, PVC, Secrets by label, UID precondition) in `daemon/provisioning/pod.rs`
@@ -108,7 +108,7 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot). 
 - **Tasks**: T001–T022
 - **Deliverable**: through the client API an owner lists provisioners, adds, edits (only when stopped or failed) and starts a daemon against a fake provisioner with progress in the snapshot; stop and remove are refused as not yet supported until M4; every request from a non-owner is refused and audited; nothing is offered in production until M3 registers the pod provisioner; user guide page exists.
 - **Satisfies**: US1 acceptance scenario 5; FR-001..FR-004, FR-007 (fake), FR-008, FR-010, FR-011, FR-023, FR-024, FR-026; SC-002
-- **Verify**: `mise run test-core`; `scripts/build-lock.sh cargo test -p micold-daemon --test main provision --test provisioning_supervisor --test provisioning_client_api --test provisioning_secret_scan`; `scripts/build-lock.sh cargo test -p micold-e2e --test provisioning_api`
+- **Verify**: `mise run test-core`; `scripts/build-lock.sh cargo test -p micold-daemon --test main provision`; `scripts/build-lock.sh cargo test -p micold-daemon --test provisioning_supervisor --test provisioning_client_api --test provisioning_secret_scan`; `scripts/build-lock.sh cargo test -p micold-e2e --test provisioning_api`
 - **Depends on**: —
 - **Tier**: full
 
