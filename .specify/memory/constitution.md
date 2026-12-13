@@ -92,8 +92,9 @@ Kubernetes is the only runtime. The orchestrator and every daemon MUST run as Ku
 installed by the project's Helm chart. The local setup is the kind stack on one machine; there
 is no other local mode.
 
-- No other runtime MAY be introduced or kept: no host process, container sandbox (Docker or
-  Podman), SSH daemon transport, sidecar or loopback mode runs a session outside a pod.
+- Each daemon MUST run in its own pod. No other runtime MAY be introduced or kept: no host
+  process, container sandbox (Docker or Podman), SSH daemon transport, daemon sidecar in the
+  orchestrator pod, or loopback mode.
 - All application and session state MUST live in storage the user's cluster controls: plain
   files on a persistent volume, or PostgreSQL. The local kind stack MUST NOT require a cloud
   service or a database server outside the cluster.
@@ -124,12 +125,14 @@ implemented in Rust. No other user interface framework may be introduced.
 
 Rationale: One client over one typed API keeps the UI coherent and lets the same client serve
 every install, from the local kind stack to a shared cluster, while Rust keeps session and
-worktree invariants in the compiler. Generated types turn API drift between the two languages into build failures.
+worktree invariants in the compiler. Generated types turn API drift between the two languages
+into build failures.
 
 ### VI. Linux Daemons, Web Client Reach
 
 The daemons and the orchestrator MUST run on Linux, as Kubernetes pods (Principle IV). The
-client MUST run on current Chromium, Firefox and Safari with feature parity. No supported browser is a second-class target.
+client MUST run on current Chromium, Firefox and Safari with feature parity. No supported
+browser is a second-class target.
 
 - Every user-facing feature MUST behave equivalently on all three browsers; a feature is
   not "done" until it works on each.

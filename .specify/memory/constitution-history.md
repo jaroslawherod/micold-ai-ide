@@ -412,7 +412,7 @@ Version change: 3.1.1 -> 4.0.0 (MAJOR: Principle IV redefined; #2502, split from
 - Changed: Principle IV "Local-First Storage" (local mode MUST work fully offline on one machine)
   becomes "Kubernetes Runtime, User-Owned Data". Owner decision 2026-12-13: Kubernetes is the
   only runtime; the orchestrator and every daemon run as pods; the local setup is the kind stack.
-  No host, container sandbox, SSH, sidecar or loopback runtime. State lives in the user's cluster
+  Each daemon in its own pod; no host, container sandbox, SSH, sidecar or loopback runtime. State lives in the user's cluster
   (files on a persistent volume, or PostgreSQL); the kind stack needs no service outside it. Data
   ownership and opt-in transmission are kept, with "off-device" becoming "outside the user's
   cluster". Removing a mode the principle guaranteed is backward-incompatible, hence MAJOR.
@@ -426,3 +426,6 @@ Dependent files checked:
   - ✅ .specify/templates/spec-template.md, tasks-template.md — no Principle IV restatement.
   - ⚠ docs/, README.md — still describe local and sidecar modes; updated by #2492's removal
        milestones (FR-015), not here.
+  - ⚠ deploy/helm/micold/values.yaml (`daemons.mode: sidecar` default) and the host, container,
+       SSH and loopback code paths — not yet conforming; removed by #2492's milestones, which
+       start only after this amendment merges (FR-016, A6).
