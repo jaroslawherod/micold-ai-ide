@@ -61,7 +61,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-None.
+None. Open PR: #2521 (artifacts + M1 code); wait for CI, then M2.
 
 ## Dropped by the Kubernetes-only decision
 
