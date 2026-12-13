@@ -1019,6 +1019,7 @@ jobs:
     #   base    ops restart link refusal + the matrix (the placeholders network, ui are listed)
     #   auth    auth (the longest suite, ~9 min)
     #   tokens  tokens + the pod-recovery case of restart (restart runs whole here: ~35 s more)
+    #   pod     #2492 M3: ops on the shared-pod release, then the release with daemons.mode=pod (ci/pod-mode.yaml)
     needs: classify
     if: >-
       ${{ !cancelled()
@@ -1040,6 +1041,11 @@ jobs:
           - shard: tokens
             suites: restart,tokens
             matrix: "0"
+          # #2492 M3 (FR-019): the daemons in pods of their own, beside the shared-pod shards.
+          - shard: pod
+            suites: ops
+            matrix: "0"
+            pod_mode: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/peak-memory
@@ -1060,6 +1066,7 @@ jobs:
           MICOLD_NO_BUILD_LOCK: "1"
           MICOLD_E2E_SUITES: ${{ matrix.suites }}
           MICOLD_E2E_MATRIX: ${{ matrix.matrix }}
+          MICOLD_E2E_POD_MODE: ${{ matrix.pod_mode || '0' }}
         run: scripts/e2e-kind.sh
       - name: Upload the failure logs
         if: failure()

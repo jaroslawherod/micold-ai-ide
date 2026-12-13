@@ -21,6 +21,10 @@
 #            smoke-tested first (scripts/image-smoke.sh: every binary of scripts/image-binaries.list).
 #   refusal  after the other suites: `helm upgrade` with ci/corrupt-registry.yaml (no --wait: the pod
 #            must never be Ready), then `--test refusal`.
+#   pod      #2492 M3 (FR-019): with MICOLD_E2E_POD_MODE=1, after the other suites: random CA, link and
+#            enrollment Secrets, `helm upgrade` with ci/pod-mode.yaml (the daemons in a StatefulSet of
+#            their own, no volume shared with the orchestrator pod), and the pod must enroll, dial
+#            the link and become Ready. Beside the shared-pod releases, not in place of them.
 #   matrix   SC-003, with the default selection or MICOLD_E2E_MATRIX=1: for each seeded breakage
 #            (command user volume dataDir opsPort) uninstall the release (this deletes its PVC, so a
 #            corrupt registry.json cannot leak), install it with `--set testing.breakage=<v>` and
@@ -133,6 +137,11 @@ FAKE_IMAGE="micold-fake-github:$IMAGE_TAG"
 IDP_IMAGE="micold-fake-idp:$IMAGE_TAG"
 want_tokens=0
 case " ${suites[*]} " in *" tokens "*) want_tokens=1 ;; esac
+want_pod=0
+[ "${MICOLD_E2E_POD_MODE:-0}" = 1 ] && want_pod=1
+if [ "$want_pod" = 1 ]; then
+  command -v openssl >/dev/null 2>&1 || { say "openssl is not installed (needed for MICOLD_E2E_POD_MODE=1)" >&2; exit 1; }
+fi
 want_auth=0
 case " ${suites[*]} " in *" auth "*) want_auth=1 ;; esac
 
@@ -165,8 +174,10 @@ image_build() {
 # cores and could not share a mount, which also fails with "File exists" in the registry).
 build_images() {
   image_build "$IMAGE" || return 1
-  if [ "$want_tokens" = 1 ]; then
+  if [ "$want_tokens" = 1 ] || [ "$want_pod" = 1 ]; then
     image_build "$DAEMON_IMAGE" daemon || return 1
+  fi
+  if [ "$want_tokens" = 1 ]; then
     image_build "$FAKE_IMAGE" fake-github || return 1
   fi
   # The auth suite's sign-in release needs the fake identity provider (#1733 M2).
@@ -177,6 +188,7 @@ build_images() {
 
 extra=""
 [ "$want_tokens" = 1 ] && extra="$extra, $DAEMON_IMAGE, $FAKE_IMAGE"
+[ "$want_tokens" = 0 ] && [ "$want_pod" = 1 ] && extra="$extra, $DAEMON_IMAGE"
 [ "$want_auth" = 1 ] && extra="$extra, $IDP_IMAGE"
 say "creating kind cluster $cluster while building $IMAGE (with the auth-test-control feature: the e2e image only)$extra"
 par_start cluster kind create cluster --name "$cluster" --wait 300s
@@ -194,8 +206,10 @@ done
 [ "$par_rc" -eq 0 ] || { mkdir -p "$log_dir"; cp "$par_dir"/*.log "$log_dir"/ 2>/dev/null || true; exit 1; }
 rm -rf "$par_dir"; par_dir=""
 kind_load_image "$cluster" "$IMAGE"
-if [ "$want_tokens" = 1 ]; then
+if [ "$want_tokens" = 1 ] || [ "$want_pod" = 1 ]; then
   kind_load_image "$cluster" "$DAEMON_IMAGE"
+fi
+if [ "$want_tokens" = 1 ]; then
   kind_load_image "$cluster" "$FAKE_IMAGE"
 fi
 if [ "$want_auth" = 1 ]; then
@@ -294,6 +308,38 @@ if [ "$want_tokens" = 1 ]; then
       -l app.kubernetes.io/instance=micold >&2 || true
     note_rc 1
   fi
+fi
+
+# The daemons in pods of their own (#2492 M3, FR-019): the Secrets are the operator's, made here at
+# random, as scripts/e2e-kind-prod.sh does; the release enrolls its pod and the pod must be Ready.
+if [ "$want_pod" = 1 ]; then
+  say "upgrading with ci/pod-mode.yaml: the daemons in a StatefulSet of their own"
+  podk() { kubectl --context "kind-$cluster" -n "$ns" "$@"; }
+  podwork="$(mktemp -d "${TMPDIR:-/tmp}/micold-e2e-pod-XXXXXX")"
+  if {
+    openssl req -x509 -newkey rsa:2048 -nodes -keyout "$podwork/ca.key" -out "$podwork/ca.crt" -days 2 -subj "/CN=micold e2e CA" 2>/dev/null &&
+      openssl req -newkey rsa:2048 -nodes -keyout "$podwork/link.key" -out "$podwork/link.csr" -subj "/CN=micold-orchestrator-link" 2>/dev/null &&
+      printf 'subjectAltName=DNS:micold-orchestrator-link,DNS:micold-orchestrator-link.%s.svc,DNS:micold-orchestrator-link.%s.svc.cluster.local\n' "$ns" "$ns" >"$podwork/link.ext" &&
+      openssl x509 -req -in "$podwork/link.csr" -CA "$podwork/ca.crt" -CAkey "$podwork/ca.key" -CAcreateserial -out "$podwork/link.crt" -days 2 -extfile "$podwork/link.ext" 2>/dev/null &&
+      podk create secret generic micold-ca --from-file=ca.key="$podwork/ca.key" --from-file=ca.crt="$podwork/ca.crt" &&
+      podk create secret tls micold-link-tls --cert="$podwork/link.crt" --key="$podwork/link.key" &&
+      podk create secret generic micold-daemon-tokens --from-literal=token-0="$(openssl rand -hex 16)"
+  }; then
+    ca_sha="$(openssl x509 -in "$podwork/ca.crt" -outform DER | sha256sum | cut -d' ' -f1)"
+    if install_chart wait 300s -f "$CHART/ci/pod-mode.yaml" --set "daemons.enroll.caSha256=$ca_sha" &&
+      podk rollout status statefulset/micold-daemon --timeout=300s; then
+      say "pod mode: the daemon pod enrolled and is Ready"
+    else
+      say "the pod-mode release did not become ready; pods:" >&2
+      podk get pods -o wide >&2 || true
+      podk logs --all-containers --prefix --tail=100 -l app.kubernetes.io/instance=micold >&2 || true
+      note_rc 1
+    fi
+  else
+    say "pod mode: the Secrets could not be made" >&2
+    note_rc 1
+  fi
+  rm -rf "$podwork"
 fi
 
 case " ${suites[*]} " in

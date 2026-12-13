@@ -174,6 +174,14 @@ check "an unknown suite is refused before cluster work" '[ "$rc" -eq 2 ] && grep
 run MICOLD_E2E_SUITES=ops
 check "without tokens selected no extra image is built and ci/tokens.yaml is not installed" '! grep -q "ci/tokens.yaml\|--target daemon\|--target fake-github\|^docker run" "$calls"'
 
+run MICOLD_E2E_SUITES=ops MICOLD_E2E_POD_MODE=1
+check "pod mode (#2492 M3): the daemon image is built and loaded, the release installed with ci/pod-mode.yaml and the StatefulSet awaited" \
+  '[ "$rc" -eq 0 ] && grep -q "^docker build -f .*--target daemon -t micold-daemon:e2e" "$calls" && grep "^helm upgrade .*ci/pod-mode.yaml" "$calls" | grep -q -- "--wait" && grep "^helm upgrade .*ci/pod-mode.yaml" "$calls" | grep -q "daemons.enroll.caSha256=[0-9a-f]\{64\}" && grep -q "^kubectl .*rollout status statefulset/micold-daemon" "$calls" && ! grep -q "ci/tokens.yaml\|--target fake-github" "$calls"'
+run MICOLD_E2E_SUITES=ops MICOLD_E2E_POD_MODE=1 STUB_HELM_RC=1
+check "a pod-mode release that does not become ready fails the run" '[ "$rc" -ne 0 ]'
+run MICOLD_E2E_SUITES=ops
+check "pod mode is off by default: no pod-mode install" '! grep -q "ci/pod-mode.yaml" "$calls"'
+
 run STUB_RUN_RC=1 MICOLD_E2E_SUITES=tokens
 check "an image that fails the smoke test fails the run before any install" '[ "$rc" -ne 0 ] && grep -q "MISSING: git" <<<"$out" && ! grep -q "^helm upgrade" "$calls"'
 

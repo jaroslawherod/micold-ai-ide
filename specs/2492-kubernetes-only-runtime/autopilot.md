@@ -10,7 +10,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2492
 - **Worktree branch**: chore/2492_kubernetes-is-the-only-runtime-remove-the
 - **Started**: 2026-12-13
-- **Phase**: milestone M2
+- **Phase**: milestone M3
 - **Next step**: design PR #2505 merges, then M0, M1, M3; G1 = #2502 merged before M4; G2 before M6; G3 before M5b
 
 ## Pull requests
@@ -20,7 +20,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2505 | design | merged | 803f728d36d2393206b20a815e621ab6db030c34 |
 | #2506 | M0 | merged | f594a25b4d2d7c77a07475047b83a21ff9de453c |
 | #2507 | M1 | merged | 0018ed73ef83d24e3ccb63c9ff1a1b32fea8ab7f |
-| #2511 | M2 | open | - |
+| #2511 | M2 | merged | bb42ac3be208298ef76e9125a250c6ac96186804 |
 
 ## Milestones
 
@@ -28,8 +28,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|---|---|
 | M0 | T001-T002 | docs | ci-baseline.md before-measurements | #2506 | merged |
 | M1 | T003-T013, T004a | full | K2 moves, old paths re-export | #2507 | merged |
-| M2 | T014-T021, T018a | full | config --migrate, proof tests, check-removed-paths.sh | #2511 | in review |
-| M3 | T022-T024 | full | pod-mode e2e beside shared-pod | - | todo |
+| M2 | T014-T021, T018a | full | config --migrate, proof tests, check-removed-paths.sh | #2511 | merged |
+| M3 | T022-T024 | full | pod-mode e2e beside shared-pod | - | in review |
 | M4 | T025a, T025-T027 | full | K1 tests off removed runtime; spawn tests on kind=kubernetes (needs G1) | - | todo |
 | M5a | T028c-T028d | light | chart default flips to pod (needs G1) | - | todo |
 | M5b | T028, T028a, T029-T031 | full | remove sidecar mode (needs G3) | - | todo |
