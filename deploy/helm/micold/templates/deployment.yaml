@@ -352,7 +352,7 @@ spec:
             secretName: {{ include "micold.databaseSecret" . }}
             defaultMode: 0400
             items:
-              - key: url
+              - key: {{ include "micold.databaseSecretKey" . }}
                 path: url
         {{- end }}
         {{- range $i, $_ := until (int (include "micold.sidecarCount" .)) }}
