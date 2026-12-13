@@ -156,7 +156,7 @@ pub enum DaemonRuntime {
     /// A host reached through the user's own `ssh` (feature 489).
     Ssh(crate::ssh::SshSettings),
     /// A pod in a Kubernetes cluster reached through the API server's port-forward (feature 686).
-    Kubernetes(crate::kube::settings::KubeSettings),
+    Kubernetes(crate::kube_settings::KubeSettings),
     /// A runtime this build does not know: kept verbatim on save, never started.
     Unsupported {
         /// The `kind` the file named.
@@ -1365,7 +1365,7 @@ impl<'de> Deserialize<'de> for DaemonRuntime {
                 Err(_) => DaemonRuntime::Unsupported { kind, raw },
             },
             "kubernetes" => {
-                match serde_json::from_value::<crate::kube::settings::KubeSettings>(raw.clone()) {
+                match serde_json::from_value::<crate::kube_settings::KubeSettings>(raw.clone()) {
                     Ok(c) => DaemonRuntime::Kubernetes(c),
                     Err(_) => DaemonRuntime::Unsupported { kind, raw },
                 }

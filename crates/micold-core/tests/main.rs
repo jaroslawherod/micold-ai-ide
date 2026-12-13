@@ -92,6 +92,7 @@ mod plan_usage;
 mod plan_usage_rate_limit_event;
 mod plan_usage_status_line;
 mod plan_usage_user_status_line;
+mod pod_identity_path_map;
 mod pr_diff_split;
 mod project;
 mod project_tracker;
