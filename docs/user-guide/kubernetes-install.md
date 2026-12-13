@@ -58,6 +58,27 @@ It needs `link.enabled`, `orchestrator.enroll.enabled`, `daemons.image` and a Se
 CA fingerprint in `daemons.enroll.caSha256`. The pod enrolls on its first start only. Deleting a
 pod leaves the others and the orchestrator running. The default stays `sidecar`.
 
+### Daemons you run yourself
+
+`deploy/examples/daemon-statefulset.yaml` is a StatefulSet of daemons you manage apart from the
+chart, in the orchestrator's cluster. Each replica enrolls once with a one-time token, keeps its
+certificate on its own volume, dials the link Service over mTLS, and never mounts `ca.key`.
+
+1. Turn on `link.enabled` and `orchestrator.enroll.enabled`.
+2. Make one enrollment token per replica in Settings > Daemons and store them in a Secret, key
+   `token-<ordinal>`:
+   `kubectl -n <namespace> create secret generic micold-daemon-tokens --from-file=token-0=./token-0 --from-file=token-1=./token-1`.
+3. Set `daemonExample.caSha256` in the example's ConfigMap to the SHA-256 of the orchestrator CA
+   certificate. It is a fingerprint, not a secret. Compute it from the CA certificate you gave
+   `orchestrator.ca.secret`:
+   `openssl x509 -in ca.crt -outform DER | sha256sum` (use the first field, 64 hex characters).
+4. Replace `REPLACE-TAG` with the micold release you installed, then
+   `kubectl -n <namespace> apply -f deploy/examples/daemon-statefulset.yaml`.
+
+A release name other than `micold` changes the two Service names in the example
+(`<release>-orchestrator-enroll`, `<release>-orchestrator-link`). A pod that restarts keeps its
+certificate and does not enroll again, because its token is spent.
+
 ### Link certificate renewal restarts the pod
 
 The link listener reads its certificate and key once when it starts. A renewed certificate reaches
