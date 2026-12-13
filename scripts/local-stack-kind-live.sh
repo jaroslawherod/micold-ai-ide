@@ -104,6 +104,12 @@ up
 fresh_s=$up_s
 probe first
 both_daemons
+# #2317 FR-011: the first up's log holds one sign-in line per daemon (printed just after the orchestrator line).
+for d in daemon-0 daemon-1; do
+  for _ in 1 2 3 4 5; do grep -q "local-stack: sign in .* -c $d -- claude auth login" "$LOG" && break; sleep 1; done
+  grep -q "local-stack: sign in .* -c $d -- claude auth login" "$LOG" || { cat "$LOG"; say "no sign-in line for $d in the first up"; exit 1; }
+done
+say "the start-up summary has a sign-in line for daemon-0 and daemon-1"
 # #2317 US3-3, SC-003: each running daemon container carries daemons.resources' defaults, and the
 # orchestrator container has no resources.
 res="$(kubectl --context "$CTX" -n micold get pod -l app.kubernetes.io/component=orchestrator -o jsonpath='{range .items[0].spec.containers[*]}{.name} {.resources.limits.cpu} {.resources.limits.memory} {.resources.requests.cpu} {.resources.requests.memory}{"\n"}{end}' 2>&1 || true)"
