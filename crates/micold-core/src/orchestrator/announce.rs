@@ -114,7 +114,9 @@ pub fn refusal_message(
             format!("daemon {id} did not present a certificate this orchestrator accepts")
         }
         RefuseReason::KindMismatch => {
-            format!("{id} is an edge and a daemon at once: an edge announces edge-mcp, a daemon never")
+            format!(
+                "{id} is an edge and a daemon at once: an edge announces edge-mcp, a daemon never"
+            )
         }
         RefuseReason::CertificateNotEnrolled => {
             format!("{id} names no Edge on this control site; create the Edge first")
@@ -489,4 +491,3 @@ mod tests {
         assert_eq!(EDGE_MCP, "edge-mcp");
     }
 }
-

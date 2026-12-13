@@ -676,3 +676,11 @@ path = "tests/stateless_order.rs"
 [[test]]
 name = "sampler"
 path = "tests/sampler.rs"
+
+[[test]]
+name = "edge_controller"
+path = "tests/edge_controller.rs"
+
+[[test]]
+name = "edge_enroll"
+path = "tests/edge_enroll.rs"

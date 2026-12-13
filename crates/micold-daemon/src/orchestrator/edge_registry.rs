@@ -32,6 +32,8 @@ struct Entry {
 pub struct EdgeRegistry {
     edges: Mutex<BTreeMap<EdgeName, Entry>>,
     changed: watch::Sender<u64>,
+    /// Registry-wide link counter, so a recreated `Edge` never repeats a generation.
+    links: std::sync::atomic::AtomicU64,
 }
 
 impl Default for EdgeRegistry {
@@ -39,6 +41,7 @@ impl Default for EdgeRegistry {
         Self {
             edges: Mutex::default(),
             changed: watch::channel(0).0,
+            links: std::sync::atomic::AtomicU64::new(0),
         }
     }
 }
@@ -51,7 +54,7 @@ impl EdgeRegistry {
     }
 
     /// Make the registry know exactly `names`: new ones start `Offline(NeverConnected)`, gone ones
-    /// are forgotten (their link, if any, is refused at its next frame by the kind check).
+    /// are forgotten (their link, if any, stays up until it drops; only a new link is checked against the resources).
     pub fn set_known(&self, names: &[EdgeName]) {
         let known = self.edges.lock().expect("edge registry lock");
         if known.len() == names.len() && names.iter().all(|n| known.contains_key(n)) {
@@ -75,9 +78,12 @@ impl EdgeRegistry {
 
     /// Whether an `Edge` named like `id` exists.
     pub fn is_edge(&self, id: &WireDaemonId) -> bool {
-        id.as_str()
-            .parse::<EdgeName>()
-            .is_ok_and(|name| self.edges.lock().expect("edge registry lock").contains_key(&name))
+        id.as_str().parse::<EdgeName>().is_ok_and(|name| {
+            self.edges
+                .lock()
+                .expect("edge registry lock")
+                .contains_key(&name)
+        })
     }
 
     /// Every edge with its state, by name.
@@ -100,7 +106,10 @@ impl EdgeRegistry {
         let name: EdgeName = id.as_str().parse().ok()?;
         let generation = self.edit(|edges| {
             let entry = edges.get_mut(&name)?;
-            entry.generation += 1;
+            entry.generation = self
+                .links
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+                + 1;
             entry.state = EdgeState {
                 online: true,
                 last_seen: Some(now),

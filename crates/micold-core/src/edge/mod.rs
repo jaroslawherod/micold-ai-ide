@@ -126,7 +126,11 @@ impl FromStr for ServerName {
         Self::ALL
             .into_iter()
             .find(|server| server.as_str() == text)
-            .ok_or_else(|| NameError(format!("unknown MCP server {text:?}: grafana or kubernetes")))
+            .ok_or_else(|| {
+                NameError(format!(
+                    "unknown MCP server {text:?}: grafana or kubernetes"
+                ))
+            })
     }
 }
 
@@ -217,7 +221,10 @@ mod tests {
 
     #[test]
     fn a_server_is_grafana_or_kubernetes() {
-        assert_eq!("grafana".parse::<ServerName>().unwrap(), ServerName::Grafana);
+        assert_eq!(
+            "grafana".parse::<ServerName>().unwrap(),
+            ServerName::Grafana
+        );
         assert_eq!(ServerName::Kubernetes.to_string(), "kubernetes");
         assert!("postgres".parse::<ServerName>().is_err());
     }
@@ -227,7 +234,10 @@ mod tests {
         let name = ExposedName::parse("edge/acme-prod/kubernetes").unwrap();
         assert_eq!(name.to_string(), "edge/acme-prod/kubernetes");
         assert_eq!(name.relay_name(), "edge-acme-prod-kubernetes");
-        assert_eq!(ExposedName::from_relay_name(&name.relay_name()).unwrap(), name);
+        assert_eq!(
+            ExposedName::from_relay_name(&name.relay_name()).unwrap(),
+            name
+        );
     }
 
     #[test]

@@ -187,6 +187,11 @@ where
         tracing::warn!(id = %announcement.id, reason = reason.word(), "edge link refused");
         return refuse(&mut framed, reason, &announcement).await;
     }
+    if is_edge && identity.is_none() {
+        // No self-registration: an edge link carries a certificate issued for its `Edge` (FR-012).
+        tracing::warn!(id = %announcement.id, "edge link without a certificate refused");
+        return refuse(&mut framed, RefuseReason::BadCertificate, &announcement).await;
+    }
     let claim = shared.registry().claim(&announcement, shared.now());
     let link = match claim {
         Claim::Reserved { link, snapshot } => {

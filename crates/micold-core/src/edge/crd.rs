@@ -155,6 +155,26 @@ pub fn crd() -> Value {
 mod tests {
     use super::*;
 
+    /// The committed chart CRD is `crd()` as pretty JSON (valid YAML). Regenerate with
+    /// `MICOLD_UPDATE_CRD=1 cargo test -p micold-core committed_crd`.
+    #[test]
+    fn committed_crd_matches_the_generated_one() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../deploy/helm/micold/crds/edge.yaml"
+        );
+        let want = serde_json::to_string_pretty(&crd()).unwrap() + "\n";
+        if std::env::var_os("MICOLD_UPDATE_CRD").is_some() {
+            std::fs::create_dir_all(std::path::Path::new(path).parent().unwrap()).unwrap();
+            std::fs::write(path, &want).unwrap();
+        }
+        let have = std::fs::read_to_string(path).expect("deploy/helm/micold/crds/edge.yaml");
+        assert!(
+            have == want,
+            "edge.yaml is stale: rerun with MICOLD_UPDATE_CRD=1"
+        );
+    }
+
     #[test]
     fn the_spec_defaults_to_both_servers_and_camel_case() {
         let spec: EdgeSpec = serde_json::from_value(json!({"customer": "Acme"})).unwrap();
@@ -163,12 +183,19 @@ mod tests {
         let with_ref: EdgeSpec =
             serde_json::from_value(json!({"customer": "A", "certificateRef": {"secretName": "s"}}))
                 .unwrap();
-        assert_eq!(with_ref.refusal(), Some("spec.certificateRef is not supported yet"));
+        assert_eq!(
+            with_ref.refusal(),
+            Some("spec.certificateRef is not supported yet")
+        );
     }
 
     #[test]
     fn the_customer_is_one_to_eighty_characters() {
-        let spec = |customer: String| EdgeSpec { customer, servers: both_servers(), certificate_ref: None };
+        let spec = |customer: String| EdgeSpec {
+            customer,
+            servers: both_servers(),
+            certificate_ref: None,
+        };
         assert!(spec(String::new()).refusal().is_some());
         assert!(spec("x".repeat(81)).refusal().is_some());
         assert!(spec("x".repeat(80)).refusal().is_none());
@@ -203,7 +230,10 @@ mod tests {
             .collect();
         assert_eq!(columns, ["Customer", "Phase", "Last seen", "Reason"]);
         let spec = &version["schema"]["openAPIV3Schema"]["properties"]["spec"];
-        assert_eq!(spec["x-kubernetes-validations"][0]["rule"], "!has(self.certificateRef)");
+        assert_eq!(
+            spec["x-kubernetes-validations"][0]["rule"],
+            "!has(self.certificateRef)"
+        );
         assert_eq!(spec["properties"]["customer"]["maxLength"], 80);
     }
 

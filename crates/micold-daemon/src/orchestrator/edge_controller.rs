@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::future::BoxFuture;
-use micold_core::edge::crd::{EdgeStatus, Phase, Reason, GROUP, KIND, PLURAL, VERSION};
+use micold_core::edge::crd::{EdgeStatus, Phase, GROUP, KIND, PLURAL, VERSION};
 use micold_core::edge::EdgeName;
 
 use super::edge_registry::{EdgeRegistry, EdgeState};
@@ -248,11 +248,12 @@ pub async fn start_in_cluster(registry: Arc<EdgeRegistry>) -> Result<(), String>
 #[cfg(test)]
 mod tests {
     use super::*;
+    use micold_core::edge::crd::Reason;
 
     #[test]
     fn rfc3339_round_trips_and_matches_known_instants() {
         assert_eq!(rfc3339(0), "1970-01-01T00:00:00Z");
-        assert_eq!(rfc3339(1_781_000_000), "2026-06-09T09:33:20Z");
+        assert_eq!(rfc3339(1_781_000_000), "2026-06-09T10:13:20Z");
         for secs in [0, 59, 86_399, 951_782_400, 1_781_000_000, 4_102_444_799] {
             assert_eq!(parse_rfc3339(&rfc3339(secs)), Some(secs));
         }

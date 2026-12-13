@@ -970,6 +970,11 @@ impl Detached {
         self
     }
 
+    /// The control site's `Edge` registry; the controller fills it, a test may too (#2051).
+    pub fn edges(&self) -> Arc<edge_registry::EdgeRegistry> {
+        Arc::clone(self.shared.edges())
+    }
+
     /// The directory the client API serves from this orchestrator's links and enrollment
     /// service, for a test that drives `/api/ws` over it (#1729).
     pub fn directory(&self) -> Arc<directory::InProcess> {

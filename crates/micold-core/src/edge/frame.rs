@@ -114,7 +114,10 @@ mod tests {
     use super::*;
 
     fn round_trip(frame: McpFrame) {
-        assert_eq!(McpFrame::decode(&frame.clone().encode().unwrap()).unwrap(), frame);
+        assert_eq!(
+            McpFrame::decode(&frame.clone().encode().unwrap()).unwrap(),
+            frame
+        );
     }
 
     #[test]
@@ -124,7 +127,10 @@ mod tests {
             server: ServerName::Grafana,
             json: r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#.into(),
         });
-        round_trip(McpFrame::Response { call_id: 7, json: "{}".into() });
+        round_trip(McpFrame::Response {
+            call_id: 7,
+            json: "{}".into(),
+        });
         round_trip(McpFrame::Error {
             call_id: 7,
             code: FrameErrorCode::EdgeOffline,
@@ -135,17 +141,29 @@ mod tests {
 
     #[test]
     fn a_body_over_four_mib_becomes_a_too_large_error_of_the_same_call() {
-        let big = McpFrame::Response { call_id: 9, json: "x".repeat(MAX_FRAME_JSON + 1) };
+        let big = McpFrame::Response {
+            call_id: 9,
+            json: "x".repeat(MAX_FRAME_JSON + 1),
+        };
         let McpFrame::Error { call_id, code, .. } = big.clone().bounded() else {
             panic!("not an error");
         };
         assert_eq!((call_id, code), (9, FrameErrorCode::TooLarge));
         // The limit itself passes.
-        let at = McpFrame::Response { call_id: 9, json: "x".repeat(MAX_FRAME_JSON) };
+        let at = McpFrame::Response {
+            call_id: 9,
+            json: "x".repeat(MAX_FRAME_JSON),
+        };
         assert_eq!(at.clone().bounded(), at);
         // Encoding applies the bound.
         let decoded = McpFrame::decode(&big.encode().unwrap()).unwrap();
-        assert!(matches!(decoded, McpFrame::Error { code: FrameErrorCode::TooLarge, .. }));
+        assert!(matches!(
+            decoded,
+            McpFrame::Error {
+                code: FrameErrorCode::TooLarge,
+                ..
+            }
+        ));
     }
 
     #[test]
