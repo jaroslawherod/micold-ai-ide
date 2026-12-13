@@ -139,6 +139,8 @@ quickstart.md Verify lines corrected). Cosign: installer v4.1.4 by commit, `cosi
 | Review A+B M6 fix diff | 2 | 2508 | 806fe121b393ef49825b0ebab9d672f1a178aa37 | 42e1ed464c4cb6a411f51854ab93a077e17dc52f:806fe121b393ef49825b0ebab9d672f1a178aa37 | CLEAN (sonnet; F1-F3 fixes confirmed) |
 | Review A M6 | 2 | 2508 | 178a926979088ec90b6f5a4f97f6310d5e8683dd | 7a8cfcb181c1e4ad29f3a361fce366baf37d423e:178a926979088ec90b6f5a4f97f6310d5e8683dd | CLEAN (sonnet; fix diff F1-F3 confirmed; 1 MINOR: double blank line in e2e-compose.sh, not fixed) |
 | Review A M6 | 2 | M6 | 178a926979088ec90b6f5a4f97f6310d5e8683dd | 7a8cfcb181c1e4ad29f3a361fce366baf37d423e:178a926979088ec90b6f5a4f97f6310d5e8683dd | CLEAN (sonnet; fix diff F1-F3 confirmed; 1 MINOR: double blank line in e2e-compose.sh, not fixed) |
+| Review B M6 | 2 | 2508 | b7e32fe54801b97ba2ce4f1447de67f22b868090 | 7a8cfcb181c1e4ad29f3a361fce366baf37d423e:b7e32fe54801b97ba2ce4f1447de67f22b868090 | CLEAN (sonnet; fix diff conforms, bash -n ok; 1 MINOR: compose() defined after trap, not fixed) |
+| Review B M6 | 2 | M6 | b7e32fe54801b97ba2ce4f1447de67f22b868090 | 7a8cfcb181c1e4ad29f3a361fce366baf37d423e:b7e32fe54801b97ba2ce4f1447de67f22b868090 | CLEAN (sonnet; fix diff conforms, bash -n ok; 1 MINOR: compose() defined after trap, not fixed) |
 
 ## Declined review findings
 
