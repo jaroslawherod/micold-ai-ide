@@ -57,7 +57,11 @@ if render s "${S[@]}"; then
   check "ca-seed mounts the CA Secret" "$work/seed.txt" 'mountPath: /etc/micold/ca-seed'
   check "signing key Secret mounts at /etc/micold/signing" "$f" 'mountPath: /etc/micold/signing'
   check "link TLS Secret mounts at /etc/micold/link-tls" "$f" 'mountPath: /etc/micold/link-tls'
-  check "auth Secret volume is 0400" "$f" 'secretName: auth-secrets'
+  # defaultMode renders as written (0400); accept the decimal 256 too.
+  for v in auth-secrets signing-key; do
+    awk -v want="        - name: $v" '$0 == want { p = 1; print; next } p && /^        - name: / { exit } p' "$f" >"$work/vol-$v.txt"
+    check "$v Secret volume is 0400" "$work/vol-$v.txt" '^ +defaultMode: (0400|256)$'
+  done
   # Every secret-backed mount is read-only.
   mounts="$(grep -cE 'mountPath: /etc/micold/(auth|signing|link-tls|ca-seed)$' "$f")"
   ro="$(grep -A1 -E 'mountPath: /etc/micold/(auth|signing|link-tls|ca-seed)$' "$f" | grep -c 'readOnly: true')"

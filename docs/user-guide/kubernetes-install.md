@@ -24,6 +24,37 @@ in its log; with one, set `orchestrator.auth.bootstrapCodeFile` to the file in `
 After you change a Secret, run `kubectl rollout restart deployment/<release>-orchestrator`. A
 change to the chart's ConfigMap restarts the pod by itself.
 
+## Set up the OAuth apps
+
+The web UI signs people in with GitHub or Google (see
+[sign in with GitHub or Google](orchestrator-mode.md#sign-in-with-github-or-google)); nobody signs
+in without a provider. For each provider you use:
+
+1. Make an OAuth app at the provider. Register `https://<gateway.host>/auth/callback` as its
+   callback (redirect) URL.
+2. Put the client secret in the Secret `orchestrator.auth.secret` names, one key per provider, for
+   example
+   `kubectl -n <namespace> create secret generic micold-auth --from-file=github-secret=./github-secret --from-file=google-secret=./google-secret`.
+3. Name the provider in `orchestrator.auth.config`, with the secret as a file:
+
+```yaml
+orchestrator:
+  api: {enabled: true, bindAll: true}
+  auth:
+    secret: micold-auth
+    config: |
+      callback_url = "https://micold.example.com/auth/callback"
+      redirect_uris = ["https://micold.example.com/signin/complete"]
+
+      [auth.providers.github]
+      client_id = "Iv1.0123456789abcdef"
+      client_secret_file = "/etc/micold/auth/github-secret"
+```
+
+`callback_url` and `redirect_uris` use the host name of your gateway or ingress. Only invited people
+sign in: create the first account with the bootstrap code (the pod's log, or the Secret key named in
+`orchestrator.auth.bootstrapCodeFile`), then invite the rest from the web UI.
+
 ## The CA seed
 
 The orchestrator rewrites files beside its CA key, so the CA directory must be writable, and a
@@ -172,3 +203,22 @@ With the CloudNativePG operator installed, set `state.mode=postgres` and `cloudn
 orchestrator reads the URL from the Secret CloudNativePG generates, so `database.existingSecret` stays
 empty. Use exactly one of `postgres.enabled`, `database.existingSecret` and `cloudnativepg.enabled`.
 
+## Upgrade
+
+```bash
+helm upgrade <release> deploy/helm/micold -n <namespace> -f values.yaml --set image.tag=<version>
+```
+
+The orchestrator is one replica with the `Recreate` strategy: Kubernetes stops the old pod before it
+starts the new one, so the web UI and the daemon links are down for the length of the restart (a
+daemon reconnects by itself). This is deliberate. The orchestrator takes an exclusive lock on its
+data directory (and on the database) and must not run twice
+([the pod being replaced](orchestrator-storage.md#the-pod-being-replaced)); a rolling update would
+start the new pod beside the old one and leave it waiting for the lock. While the new pod waits,
+`/healthz` answers and `/readyz` does not.
+
+The new build brings the database schema forward on start. It refuses a database from a newer
+build, so a downgrade needs the backup from before the upgrade:
+[Back up and restore](orchestrator-storage.md#back-up-and-restore). Take that backup before you
+upgrade. The Secrets and the link and enrollment certificates stay as they are; a change to a Secret
+needs the `rollout restart` described above.

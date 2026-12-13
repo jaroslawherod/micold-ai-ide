@@ -763,6 +763,25 @@ mod tests {
     }
 
     #[test]
+    fn a_follow_up_on_an_allowed_request_is_too_late_exactly_at_until() {
+        let t0 = Instant::now();
+        let (mut registry, id, until) = retained(t0);
+        registry.answer(id, true);
+        let early = registry.claim(id, sid(1), &key(9)).unwrap();
+        assert!(matches!(
+            registry.follow(early, until - Duration::from_millis(1)),
+            Follow::Use { .. }
+        ));
+
+        let (mut registry, id, until) = retained(t0);
+        registry.answer(id, true);
+        let late = registry.claim(id, sid(1), &key(9)).unwrap();
+        assert!(
+            matches!(registry.follow(late, until), Follow::Answer(ConfirmOutcome::Expired(e)) if e == id)
+        );
+    }
+
+    #[test]
     fn claim_tells_nothing_about_unknown_ids_other_callers_or_other_calls() {
         let t0 = Instant::now();
         let (registry, id, _) = retained(t0);

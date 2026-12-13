@@ -40,6 +40,14 @@ describe("RealOrchestratorApi confirmations (#2284)", () => {
     expect(late).toHaveLength(2);
   });
 
+  it("maps a retained prompt from the wire", async () => {
+    const { api, transport } = await connected();
+    const seen: PendingConfirmation[][] = [];
+    api.onConfirmations((items) => seen.push(items));
+    transport.deliver({ type: "confirmations", items: [{ ...wire, retained: true }] });
+    expect(seen.at(-1)?.[0]?.retained).toBe(true);
+  });
+
   it("drops the held list when the socket goes", async () => {
     const { api, transport } = await connected();
     const seen: PendingConfirmation[][] = [];
