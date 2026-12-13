@@ -53,11 +53,14 @@ finds this file by its **Worktree branch** line. Keep it true.
 ## Review rounds
 
 | Review | Round | Scope | Head | Snapshot | Verdict |
-|---|---|---|---|---|---|
+| --- | --- | --- | --- | --- | --- |
 | Spec | 1 | spec.md | 0e5ea9ee9 | 746b120:0e5ea9ee9 | CHANGES: 1 BLOCKER, 1 MAJOR (fixed) |
 | Spec | 2 | fix diff | 96c616ef5 | 6b363f2:96c616e | CLEAN (2 MINOR fixed, prose only) |
 | Plan | 1 | plan, research, data-model, contracts | 960753dae+ | 72c4664:58853c4 | CHANGES: 5 MAJOR (fixed) |
 | Plan | 2 | fix diff | 8ca34c6 | f39888b:8ca34c6 | CLEAN (3 nits fixed, prose only) |
+| Tasks | 1 | design | 28e2c742c7be0646cfc82f1cd7cf5a147418baea | 56e2b42:3151ada | CHANGES: 4 MAJOR (fixed) |
+| Tasks | 2 | design | 28e2c742c7be0646cfc82f1cd7cf5a147418baea | 60ce8e3:3151ada | CHANGES: 2 MAJOR listing (fixed) |
+| Tasks | 3 | design | 28e2c742c7be0646cfc82f1cd7cf5a147418baea | 040c5e0:6514215 | CLEAN (1 MINOR: range IDs, accepted) |
 
 ## Declined review findings
 
