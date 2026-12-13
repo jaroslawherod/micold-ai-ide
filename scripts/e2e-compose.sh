@@ -31,18 +31,6 @@ command -v docker >/dev/null 2>&1 || absent "docker is not installed"
 docker compose version >/dev/null 2>&1 || absent "the docker compose plugin is not installed"
 
 work="$(mktemp -d "${TMPDIR:-/tmp}/micold-compose-XXXXXX")"
-cp -R "$SRC"/. "$work"/
-mkdir -p "$work/secrets" "$work/data"
-chmod 0700 "$work/secrets"
-password="$(head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9')"
-printf '%s' "$password" >"$work/secrets/postgres-password"
-printf 'postgres://micold:%s@postgres:5432/micold' "$password" >"$work/secrets/database-url"
-chmod 0600 "$work/secrets/"*
-
-export MICOLD_IMAGE="$IMAGE" MICOLD_UID MICOLD_GID MICOLD_OPS_PORT="$PORT"
-MICOLD_UID="$(id -u)" MICOLD_GID="$(id -g)"
-compose() { docker compose --project-name micold-compose-e2e -f "$work/compose.yaml" --project-directory "$work" "$@"; }
-
 finish() {
   local rc=$1
   if [ "$rc" -ne 0 ]; then
@@ -56,6 +44,18 @@ finish() {
   exit "$rc"
 }
 trap 'finish $?' EXIT
+cp -R "$SRC"/. "$work"/
+mkdir -p "$work/secrets" "$work/data"
+chmod 0700 "$work/secrets"
+password="$(head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9')"
+printf '%s' "$password" >"$work/secrets/postgres-password"
+printf 'postgres://micold:%s@postgres:5432/micold' "$password" >"$work/secrets/database-url"
+chmod 0600 "$work/secrets/"*
+
+export MICOLD_IMAGE="$IMAGE" MICOLD_UID MICOLD_GID MICOLD_OPS_PORT="$PORT"
+MICOLD_UID="$(id -u)" MICOLD_GID="$(id -g)"
+compose() { docker compose --project-name micold-compose-e2e -f "$work/compose.yaml" --project-directory "$work" "$@"; }
+
 
 say "docker compose config"
 compose config -q

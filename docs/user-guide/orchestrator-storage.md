@@ -142,8 +142,13 @@ and that directory is its only copy: back up `<data_dir>/ca/` as
 **Restore.** Stop the orchestrator first, so nothing writes while you restore:
 
 1. `kubectl -n <namespace> scale deployment/<release>-orchestrator --replicas=0`.
-2. Restore the database from the dump into an empty database:
-   `kubectl -n <namespace> exec -i <release>-db-1 -c postgres -- pg_restore --clean --if-exists --no-owner -d app < micold-<date>.dump`.
+2. Restore the database from the dump. The restore replaces the objects in the existing database
+   and keeps their owner, so run it as the superuser, as the dump was taken:
+   `kubectl -n <namespace> exec -i <release>-db-1 -c postgres -- pg_restore --clean --if-exists -d app < micold-<date>.dump`
+   (with `postgres.enabled`: pod `<release>-postgres-0`, `pg_restore --clean --if-exists -U micold -d micold`).
+   `<release>-db-1` is the primary unless a failover moved it: find it with
+   `kubectl -n <namespace> get cluster <release>-db -o jsonpath='{.status.currentPrimary}'`, and use
+   that pod for the dump as well.
 3. Put the CA back: recreate the Secret from `ca.key` and `ca.crt`
    (`kubectl -n <namespace> create secret generic <ca-secret> --from-file=ca.key --from-file=ca.crt`,
    deleting the old Secret first), or the `ca/` directory for an install without the Secret.
