@@ -404,3 +404,25 @@ Dependent files checked:
   - ✅ .specify/templates/plan-template.md — its Principle V check names the React Native client,
        not iced; no edit required.
   - ✅ CLAUDE.md — the `mise run test-core` bullet no longer names iced.
+
+## 4.0.0 (2026-12-13)
+
+Version change: 3.1.1 -> 4.0.0 (MAJOR: Principle IV redefined; #2502, split from #2492).
+
+- Changed: Principle IV "Local-First Storage" (local mode MUST work fully offline on one machine)
+  becomes "Kubernetes Runtime, User-Owned Data". Owner decision 2026-12-13: Kubernetes is the
+  only runtime; the orchestrator and every daemon run as pods; the local setup is the kind stack.
+  No host, container sandbox, SSH, sidecar or loopback runtime. State lives in the user's cluster
+  (files on a persistent volume, or PostgreSQL); the kind stack needs no service outside it. Data
+  ownership and opt-in transmission are kept, with "off-device" becoming "outside the user's
+  cluster". Removing a mode the principle guaranteed is backward-incompatible, hence MAJOR.
+- Changed: the Persistence constraint drops the SQLite, no-server local mode; V's rationale and
+  VI's first line now name the kind stack and pods.
+
+Dependent files checked:
+  - ✅ .specify/templates/plan-template.md — Principle IV check rewritten.
+  - ✅ .claude/skills/speckit-autopilot/rubrics/plan.md, rubrics/conformance.md — Principle IV
+       lines rewritten.
+  - ✅ .specify/templates/spec-template.md, tasks-template.md — no Principle IV restatement.
+  - ⚠ docs/, README.md — still describe local and sidecar modes; updated by #2492's removal
+       milestones (FR-015), not here.

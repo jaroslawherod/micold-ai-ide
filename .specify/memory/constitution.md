@@ -86,24 +86,28 @@ deleting: the tool server keeps the lifecycle inside the application, where the 
 dialog lets the user approve each removal, so a Default session that hands work to
 worktrees can also rename and clean them up without manual steps.
 
-### IV. Local-First Storage (NON-NEGOTIABLE)
+### IV. Kubernetes Runtime, User-Owned Data (NON-NEGOTIABLE)
 
-Local mode MUST work fully offline on one machine with no external service. All
-application and session state in local mode MUST live on the local filesystem.
+Kubernetes is the only runtime. The orchestrator and every daemon MUST run as Kubernetes pods,
+installed by the project's Helm chart. The local setup is the kind stack on one machine; there
+is no other local mode.
 
-- Local mode MUST NOT depend on any cloud service, network availability, or separately
-  installed database server.
-- A network deployment is an explicit, opt-in mode: it MAY use PostgreSQL for persistence and
-  GitHub or Google sign-in for identity. It MUST NOT be the default, and local mode MUST
-  keep working without it.
-- The user owns and controls all data. Nothing is transmitted off-device without the
-  user's explicit, informed opt-in.
+- No other runtime MAY be introduced or kept: no host process, container sandbox (Docker or
+  Podman), SSH daemon transport, sidecar or loopback mode runs a session outside a pod.
+- All application and session state MUST live in storage the user's cluster controls: plain
+  files on a persistent volume, or PostgreSQL. The local kind stack MUST NOT require a cloud
+  service or a database server outside the cluster.
+- Sign-in (GitHub or Google) is configured by the user's install. An API reachable beyond the
+  pod's loopback MUST NOT start without it.
+- The user owns and controls all data. Nothing is transmitted outside the user's cluster
+  without the user's explicit, informed opt-in, beyond the services the user configures (the
+  AI CLI's provider, the git host).
 
-Rationale: A developer's code and working state are sensitive and must remain under the
-developer's control. Local-first storage guarantees privacy, availability without
-connectivity, and full ownership of data; a shared network deployment serves teams that
-choose it, so any off-device transmission stays an explicit, auditable choice rather than a
-default.
+Rationale: One runtime is one code path to build, secure and test; the kind stack gives a
+single machine the same pods, chart and storage a team cluster runs, so local and shared
+installs no longer diverge. A developer's code and working state are sensitive, so they stay in
+storage the user's own cluster controls, and any transmission beyond it stays an explicit,
+auditable choice rather than a default.
 
 ### V. TypeScript + React Native Client, Rust Core
 
@@ -119,13 +123,13 @@ implemented in Rust. No other user interface framework may be introduced.
   and worktree states unrepresentable, rather than relying on runtime checks alone.
 
 Rationale: One client over one typed API keeps the UI coherent and lets the same client serve
-local and network deployments, while Rust keeps session and worktree invariants in the
-compiler. Generated types turn API drift between the two languages into build failures.
+every install, from the local kind stack to a shared cluster, while Rust keeps session and
+worktree invariants in the compiler. Generated types turn API drift between the two languages into build failures.
 
 ### VI. Linux Daemons, Web Client Reach
 
-The daemons and the orchestrator MUST run on Linux. The client MUST run on current Chromium,
-Firefox and Safari with feature parity. No supported browser is a second-class target.
+The daemons and the orchestrator MUST run on Linux, as Kubernetes pods (Principle IV). The
+client MUST run on current Chromium, Firefox and Safari with feature parity. No supported browser is a second-class target.
 
 - Every user-facing feature MUST behave equivalently on all three browsers; a feature is
   not "done" until it works on each.
@@ -194,9 +198,9 @@ every call site — which itself removes a common excuse to fork a bespoke widge
 - **Language**: Rust, stable toolchain, managed via `mise`.
 - **Client**: TypeScript + React Native, talking only to the orchestrator API through generated
   types. No other user interface framework is permitted.
-- **Persistence**: Local mode uses plain files and/or an embedded store (SQLite); no external
-  database and no separate server process may be required. An opt-in network deployment uses
-  PostgreSQL, with owner/tenant recorded on records from the start.
+- **Persistence**: State lives in the cluster: plain files on a persistent volume, or PostgreSQL
+  (the chart's own instance or one the user provides). No database outside the user's control may
+  be required. Owner/tenant is recorded on records from the start.
 - **Distribution**: The project is open source under an OSI-approved license. Every release
   MUST provide Linux builds of the daemons and orchestrator as `ghcr.io/jaroslawherod/micold-*`
   images built from this monorepo, and the web client.
@@ -282,4 +286,4 @@ convention, or habit conflicts with it, this constitution prevails.
   principles. Complexity that violates a principle MUST be either removed or explicitly
   justified and recorded.
 
-**Version**: 3.1.1 | **Ratified**: 2026-07-13 | **Last Amended**: 2026-12-13
+**Version**: 4.0.0 | **Ratified**: 2026-07-13 | **Last Amended**: 2026-12-13
