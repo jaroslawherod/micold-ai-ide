@@ -5507,6 +5507,9 @@ impl DaemonState {
                     .confirmations
                     .open(request, key, binding, tokio::time::Instant::now());
             for client in inner.clients.values() {
+                for withdrawn in &opened.withdrawn {
+                    let _ = client.tx.send(Frame::Control(withdrawn.clone()));
+                }
                 let _ = client.tx.send(Frame::Control(opened.prompt.clone()));
             }
             opened
