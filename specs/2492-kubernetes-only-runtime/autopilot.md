@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2492
 - **Worktree branch**: chore/2492_kubernetes-is-the-only-runtime-remove-the
 - **Started**: 2026-12-13
-- **Phase**: spec
-- **Next step**: clarify unit: answer Q1 to Q3 of specs/2492-kubernetes-only-runtime/spec.md
+- **Phase**: clarify
+- **Next step**: plan unit. Open: Q4 (#2459/#2457 depend or take over), owner will send; first removal milestone waits for #2502 merge (FR-016)
 
 ## Pull requests
 
@@ -28,6 +28,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | # | Phase | Question | Answer | By | Evidence |
 |---|---|---|---|---|---|
+| 1 | clarify | kube/ removed or kept | Remove if unused, K2 moved out first; checked no other caller | user | spec.md Clarifications Q1 |
+| 2 | clarify | retired settings keys | Migration removes them, then support dropped: start-up fails naming key and migration (FR-018) | user | Q2 |
+| 3 | clarify | constitution | Separate issue #2502; first removal milestone waits for it (FR-016, A6) | user | Q3 |
 
 ## Review rounds
 

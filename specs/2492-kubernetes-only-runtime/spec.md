@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-13
 
-**Status**: Draft
+**Status**: Draft (one open dependency question, Q4)
 
 **Input**: Issue #2492 "Kubernetes is the only runtime: remove the container sandbox, SSH daemons, sidecar and local modes". Owner decision (2026-12-13): Kubernetes is the only runtime. Daemons run as Kubernetes pods; the local setup is the kind stack. No container sandbox (Docker or Podman), no SSH daemon transport, no sidecar mode, no loopback local mode, no desktop app (#2491, closed).
 
@@ -46,9 +46,9 @@ These are used by kept production code, found by `grep` for `crate::sandbox`, `c
 | `sandbox::{Bytes, MilliCpus, DEFAULT_MEMORY, DEFAULT_MILLI_CPUS}` | `daemon_resources.rs`, `kube/manifest.rs` |
 | `sandbox::{SecretsBase (variant PodSignIn), relink_ai_cli_sign_ins, ai_cli_sign_in_links, CredentialLayout}` | `state.rs` `ai_cli_secrets_base`: runs for `Kind::Kubernetes` |
 | `kube::credentials::{sign_in_dir, POD_ENV}` | `sandbox/mod.rs:862` (the relink above), `micold-daemon` `git_credential.rs:42` (production) |
-| `kube::settings::KubeSettings` | `daemons.rs` `DaemonRuntime::Kubernetes` (kept variant; see Q1) |
+| `kube::settings::KubeSettings` | `daemons.rs` `DaemonRuntime::Kubernetes` (kept variant) |
 | `sandbox::{MountSet, pathmap::reverse}` | `path_insert/`, `link/resolve.rs`: the plan greps their callers and either keeps them or lists them removed |
-| `sandbox::AiCliSelection`, `sandbox::image::ImageRef`, `sandbox::basic_image` constants | `kube/start.rs`, `kube/settings.rs` (see Q1) |
+| `sandbox::AiCliSelection`, `sandbox::image::ImageRef`, `sandbox::basic_image` constants | `kube/start.rs`, `kube/settings.rs` (Q1: `kube/` is removed; these move) |
 | `ssh::argv::CONTAINER_DATA_DIR` | `micold-daemon` `supervisor.rs` |
 | `ssh::status::{LinkStatusReport, STATUS_FILE, STATUS_VERSION}` | `runtime_status.rs`, `orchestrator_link/mod.rs`: the link's status file, kept and moved (A5); `RemoteStatus` and the exit codes serve only `remote status` and are removed |
 | `ssh::reconnect::{Backoff, MAX_DELAY}` | `orchestrator/dial.rs` |
@@ -60,7 +60,7 @@ These are used by kept production code, found by `grep` for `crate::sandbox`, `c
 
 Checked against `deploy/helm/micold/templates/daemon-statefulset.yaml` and `Dockerfile.orchestrator`: the pod's data dir is `/var/lib/micold-daemon`, not `sandbox::STATE_CONTAINER_DIR` (`/var/lib/micold-ai-ide`), so `server.rs` `set_in_sandbox` is false in a pod; no file in the chart or the image writes `offered.json`, so `offered_clis()` is `None`. Therefore `STATE_CONTAINER_DIR`, `sandbox::toolchain_path`, `sandbox::agent_guide`, `provision::ai_cli` (`Offered`, `read_offered`) and the daemon's setup turn and `align_container_home` run only in the container sandbox and are removed. The plan MUST prove it with a test that starts the daemon with the chart's env and asserts none of them is reached, before deleting (FR-014). The test also covers a pod config with a non-empty `image` setting and a `daemon.home` (`align_container_home`, `state.rs` image reference); what the `image` setting becomes is decided in the plan with Q2. `STATE_CONTAINER_DIR` goes only if the plan also removes `MountSet` and its `path_insert` and `link/resolve.rs` uses (K2); otherwise it moves with `MountSet`.
 
-### K3. Open: client-driven pod start (see Q1)
+### K3. Client-driven pod start: removed (Q1)
 
 `crates/micold-core/src/kube/` (8k lines) is the feature 686 client that created a pod with an sshd (`SSH_PORT 2222`), port-forwarded to it and provisioned the daemon over SSH (`kube/start.rs` imports `ssh::provision`, `provision::run`). Its only callers are its own tests and `tests/daemons_kube.rs`: the client that called it (`micold-client`) was removed by #2048. The daemon crate uses `kube::credentials::POD_ENV` in production (`git_credential.rs:42`) and the `kube::manifest` startup mounts in tests; `sandbox/mod.rs` uses `kube::credentials::sign_in_dir`, and `daemons.rs` holds `KubeSettings`. Those stay (K2). The pods that exist today are the Helm statefulset pods, which use none of `kube/start.rs`.
 
@@ -132,16 +132,16 @@ A reader of the user guide, the README and the developer docs finds Kubernetes d
 
 ### User Story 5 - An existing install fails clearly, not silently (Priority: P3)
 
-Someone with saved settings or daemon entries for a removed runtime finds them kept but inert, with a message.
+Someone with saved daemon entries for a removed runtime finds them kept but inert, with a message; retired settings keys are migrated away, and a config still holding one fails clearly.
 
 **Why this priority**: data is never destroyed; the message prevents a support question.
 
-**Independent Test**: load a saved daemon registry and a settings file holding `host`, `container` and `ssh` entries.
+**Independent Test**: load a saved daemon registry holding `host`, `container` and `ssh` entries; start with a settings file holding a retired key and see the unsupported-config error.
 
 **Acceptance Scenarios**:
 
 1. **Given** saved daemon entries of removed kinds, **When** the settings load, **Then** they load as unsupported entries kept verbatim on save, shown as "runtime no longer supported", never started.
-2. **Given** settings keys of the sandbox (`sandbox`, `container_name`, `image`), **When** loaded, **Then** the file parses, the keys are kept or dropped as the plan decides (Q2), and no error blocks the daemon.
+2. **Given** a config file with the retired keys (`sandbox`, `container_name`, image namespace), **When** the migration runs, **Then** the keys are removed from the file; **and given** a config that still has one after support is dropped, **When** it starts, **Then** it fails as an unsupported config naming the key and the migration.
 
 ### Edge Cases
 
@@ -150,7 +150,7 @@ Someone with saved settings or daemon entries for a removed runtime finds them k
 - **Concurrency (Principle II)**: several sessions per pod and several pods per orchestrator keep working; the kind e2e shard with two daemons runs unchanged. Two milestones in flight touch the same file only through K2 moves, which land first.
 - **Browser differences (Principle VI)**: the web client loses its sandbox status and runtime views; the three-browser e2e (`client-e2e`) still passes in Chromium, Firefox and WebKit, and the generated client types match the schema.
 - **Windows and macOS**: the daemon is Linux only (Principle VI); `platform/windows.rs` and any non-Linux code path of a removed runtime go with it (checked in the plan, not assumed).
-- **Constitution**: Principle IV ("local mode MUST work fully offline on one machine") and Principle VI's wording describe a mode this feature removes. The constitution is amended before the first removal milestone (FR-016, Q3); the kind stack on one machine is the local setup.
+- **Constitution**: Principle IV ("local mode MUST work fully offline on one machine") and Principle VI's wording describe a mode this feature removes. The constitution is amended in #2502 before the first removal milestone (FR-016); the kind stack on one machine is the local setup.
 
 ## Requirements *(mandatory)*
 
@@ -163,22 +163,23 @@ Someone with saved settings or daemon entries for a removed runtime finds them k
 - **FR-005**: No code path MUST start a container runtime (`docker`, `podman`), an `ssh` or `sshd` process, or a daemon on the host. A test MUST enumerate the daemon runtime variants and assert exactly one.
 - **FR-006**: The Helm chart MUST have no sidecar mode and no `daemons.mode` value other than the pod runtime (through #2459); the chart's lint, schema and conformance checks MUST pass.
 - **FR-007**: The client API and web client MUST NOT expose sandbox status, container or SSH daemon creation, image choice or remote-host entry; the generated types and JSON Schema MUST match (`Client API types drift` job green).
-- **FR-008**: Saved settings and daemon registries holding removed runtimes MUST load, be kept verbatim when saved, and never be started (US5).
+- **FR-008**: Saved daemon registries holding removed runtimes MUST load, be kept verbatim when saved, and never be started (US5). Retired settings keys are governed by FR-018, not this requirement.
 - **FR-009**: No test MAY be deleted unless it covers only a removed runtime. The removed-test list (files and counts) MUST be in the PR and checked against the K1 and K2 lists. Tests that cover kept behaviour through a removed runtime (for example a session test that runs in a container) MUST be rewritten to run without it, not deleted.
 - **FR-010**: CI MUST drop `sandbox-runtime`, `ssh-remote` and `linux-daemons`, the `basic-image` workflow, the release `image` and `image-manifest` jobs, and the `daemon_runtime` classification, and MUST keep `kube-chart`, `kube-e2e`, `local-stack-kind` and the gate for the rest; `ci-complete` and `ci_gate_covers_every_job` MUST agree with the new job list.
 - **FR-011**: `packaging/sandbox/`, `packaging/basic/`, the `mise` tasks `image`, `test-sandbox`, `test-ssh`, and the cross-build task for remote daemons, and the scripts that serve only them (`basic-image-hash.sh`, `check-guide-own-image.sh`, `remote-daemon-bundle.sh`, `remote-daemon-tailscale-setup.sh`, their `scripts/tests/` cases) MUST be removed, unless the plan shows a kept consumer (`Dockerfile.orchestrator` reads `packaging/basic/mise.sha256`: that pin moves, it is not lost).
-- **FR-012**: The Cargo features `sandbox-real-runtime`, `ssh-real-runtime` and, per Q1, `kube-fake` MUST be removed with their tests, and `Cargo.lock` MUST lose any dependency only they used.
+- **FR-012**: The Cargo features `sandbox-real-runtime`, `ssh-real-runtime` and `kube-fake` MUST be removed with their tests, and `Cargo.lock` MUST lose any dependency only they used.
 - **FR-013**: `docs/user-guide/sandboxed-daemon.md`, `remote-daemons.md` and `remote-daemon-tailscale.md` MUST be deleted; `kubernetes-daemons.md`, `daemon-configuration.md`, `docs/daemon.md`, `README.md`, `docs/install.md`, `docs/SUMMARY.md` and the site MUST describe Kubernetes as the only runtime; the docs job MUST pass.
 - **FR-014**: The kept daemon image and chart MUST behave the same: the K1 e2e suites (`kube-e2e` shards, `local-stack-kind`) MUST pass at every milestone, not only the last.
 - **FR-015**: The change MUST ship an upgrade note (changelog entry and user-guide section) naming each removed runtime, what an existing install sees (US5) and the replacement (the kind stack or a chart install).
-- **FR-016**: The constitution (`.specify/memory/constitution.md`) MUST be amended, before the first removal milestone (Q3), so Principle IV and VI no longer require a local mode or a non-pod runtime, in a PR that names the owner decision of 2026-12-13 (see Q3).
+- **FR-016**: This feature MUST NOT edit the constitution. Principle IV (and VI's wording) is amended in the separate issue #2502. The first removal milestone MUST NOT start until #2502's amendment is merged; before it only spec, clarify, plan, tasks and pure additions (no deletion or behaviour removal) are allowed. The plan and tasks record this as a dependency of the first removal milestone.
+- **FR-018**: A migration MUST remove the retired settings keys (`sandbox`, `container_name`, image namespace) from existing config files. After the migration is released, support for the keys MUST be dropped: a config that still has one MUST make start-up fail as an unsupported config, with a message naming the key and the migration. The migration lands as a pure addition before the removal milestones; dropping the support lands with them.
 - **FR-017**: The code that supported only the removed runtimes' *input forms* (`host:path` project paths, `RemoteLocation`, SSH config hosts) MUST be removed, and a project path containing `:` that is a valid local path MUST still work.
 
 ### Key Entities
 
 - **Daemon runtime**: today `Host | Container | Ssh | Kubernetes | Unsupported` (`daemons.rs`, `daemon_config::Kind`). After: `Kubernetes`, plus `Unsupported` for kept-verbatim old entries.
 - **Keep list**: K1 (stays in place) and K2 (stays, moves).
-- **Removal set**: `sandbox/` minus K2, `ssh/` minus K2, `provision/` minus K2, their tests, `packaging/`, the listed scripts, docs, CI jobs and client surfaces; `kube/` per Q1.
+- **Removal set**: `sandbox/` minus K2, `ssh/` minus K2, `provision/` minus K2, their tests, `packaging/`, the listed scripts, docs, CI jobs and client surfaces; `kube/` minus K2 (Q1).
 
 ## Removal set and trace to the keep list
 
@@ -188,7 +189,7 @@ Sizes are `wc -l` on `origin/main` (0e5ea9ee9); the whole Rust code is 414,755 l
 |---|---|---|
 | `crates/micold-core/src/sandbox/` (docker/podman dialects, argv, exec, lifecycle, runtime, image, placement, parse, cli, hostile_host, pathmap) | 9.7k lines minus K2 | K2 rows 1-5 move out first; nothing in K1 imports the rest (grep above) |
 | `crates/micold-core/src/ssh/` (target, provision, reconnect-stdio, config_hosts, argv, classify, mismatch, remote_path, system, status) | 4.2k minus K2 | K2 rows 6-9 move out first |
-| `crates/micold-core/src/provision/` (container and SSH provisioning: attempt, relay, keys, login, failure, `run`) | 4.3k minus K2 | `ai_cli` `Offered` and `CancelToken` move; pod provisioning of #1957 is the chart, not this module (Q1) |
+| `crates/micold-core/src/provision/` (container and SSH provisioning: attempt, relay, keys, login, failure, `run`) | 4.3k minus K2 | `ai_cli` `Offered` and `CancelToken` move; pod provisioning of #1957 is the chart, not this module |
 | `connect.rs` `Placement`/`Ssh` variants, `endpoint.rs` `Ssh` target, `daemons.rs` runtime kinds, `settings.rs` sandbox profile | parts | settings migration read path stays (FR-008) |
 | Daemon: `remote.rs` (529), the SSH half of `runtime_status.rs`, container branches of `server.rs` (`serve_tcp`, `MICOLD_LISTEN_ADDR`), `supervisor.rs`/`state.rs` container branches | parts | `serve_interprocess` and the socket claim are used by the pod too (the daemon still serves its local endpoint to the link); stays |
 | Tests: core `sandbox_*` and `toolchain_path` (5.7k lines), daemon `sandbox_real_*` (8.1k), `ssh_real*`, `daemons_ssh*`, `container_over_ssh_without_data_dir`, `remote_*_link` (3.2k) | ~17k lines | each covers only a removed runtime; rewritten, not deleted, where it also covers a kept behaviour (FR-009) |
@@ -226,10 +227,17 @@ The numbers (job minutes, runner minutes per run, shard count) are measured on t
 - **A2**: #2459 (remove sidecar) and #2457 (shared-pod assumptions) merge before or inside this feature's first deletion milestone; if not, this feature takes the sidecar removal over and closes them as duplicates (the owner decides; not assumed silently).
 - **A3**: Only the keep list (K1, K2) is guaranteed by this spec; a module not on it and not in the removal set is decided in the plan with a `grep` of its callers.
 - **A4**: `micold-core` stays render-free and Linux-only code paths are not added.
+- **A6**: #2502 (constitution amendment, Principle IV) merges before the first removal milestone (FR-016).
 - **A5**: The daemon's local endpoint (unix socket and singleton lock) stays: the pod daemon and the link use it (`serve_interprocess`, `runtime_status`).
 
-## Open questions *(for the clarify unit)*
+## Clarifications
 
-- **Q1 [NEEDS CLARIFICATION: is `crates/micold-core/src/kube/` (the client-driven, SSH-provisioned pod start of feature 686) removed or kept?]** Recommended: remove `kube/start.rs`, `kube/clone.rs`, the client parts of `kube/credentials.rs`, `kube/fake*`, `kube/kubeconfig.rs`, `kube/lifecycle.rs`, `kube/classify.rs`, `kube/access.rs`, `kube/names.rs` and `daemons.rs` kinds, because it provisions through SSH-in-pod, which the decision removes, and no crate calls it since #2048. Keep what K2 lists (`sign_in_dir`, `POD_ENV`, `KubeSettings`) and the startup mounts the tests read, in a small module. The issue says "keep the Kubernetes pod provisioning of #1957"; read here as the chart's pods (orchestrator-owned), so #1957's remaining scope becomes an orchestrator creating pods through the Kubernetes API, a separate feature. If the owner meant `kube/start.rs`, it stays and `ssh::provision` and `provision::run` stay as its dependency, shrinking this feature by ~9k lines.
-- **Q2 [NEEDS CLARIFICATION: do retired settings keys (`sandbox`, `container_name`, image namespace) keep parsing and round-tripping, or become a start-up error?]** Recommended: keep parsing, ignore, and write back verbatim (matches FR-008 and the existing "Unsupported" entry), with a one-time notice.
-- **Q3 [NEEDS CLARIFICATION: amend the constitution here, or in a separate owner-approved PR?]** Principle IV is marked NON-NEGOTIABLE and says local mode must work offline on one machine. Recommended: a separate PR first, because the constitution's governance (`.specify/memory/constitution.md`, *Governance*) governs amendments; this feature's removal milestones wait on it.
+### Session 2026-12-13
+
+- Q1: Is `crates/micold-core/src/kube/` removed or kept? -> A: Removed if unused, after moving out what K2 needs. Checked on the branch: outside `kube/` only `daemons.rs` (`KubeSettings`), `sandbox/mod.rs` (`sign_in_dir`), `micold-daemon` `git_credential.rs` (`POD_ENV`), the tests `daemons_migration.rs`, `daemons_kube.rs` and the daemon's `sandbox_real_support` (`kube::manifest` mounts, `REPOS_ROOT`) reference it; no orchestrator code and no other crate reaches it (the orchestrator's pod provisioning of #1957 is a different path). `kube/start.rs`, `clone`, `fake*`, `kubeconfig`, `lifecycle`, `classify`, `access`, `names` go; `kube-fake` goes (FR-012). The plan re-runs this grep before the deletion. _(decided by owner)_
+- Q2: Retired settings keys (`sandbox`, `container_name`, image namespace)? -> A: A one-time migration removes them from existing config files; after it, support is dropped: a config that still has one MUST fail at start-up as an unsupported config, with a message naming the key and the migration (FR-018). This replaces the "kept verbatim" reading for settings keys; saved daemon registry entries of removed kinds keep FR-008. _(decided by owner)_
+- Q3: Amend the constitution here? -> A: No. A separate issue, #2502, amends Principle IV; this feature does not edit the constitution. The first removal milestone waits for #2502's amendment to merge; before it only spec, clarify, plan, tasks and pure additions (K2 moves, new tests, the migration) are allowed (FR-016, A6). _(decided by owner)_
+
+## Open dependency question
+
+- **Q4 [NEEDS CLARIFICATION: does this feature depend on #2459 / #2457 or take them over?]** Not answered; the owner will send the answer. Assumption A2 states the current default only. Nothing else in this spec depends on it.
