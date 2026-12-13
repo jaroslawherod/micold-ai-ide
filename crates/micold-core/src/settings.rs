@@ -1277,7 +1277,7 @@ pub const RETIRED_SETTINGS_KEYS: [&str; 3] = ["sandbox", "container_name", "imag
 /// What [`migrate_retired_settings`] found, or would remove.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct MigrationReport {
-    /// Each retired key present, as a dotted path (`daemon.sandbox`), in document order.
+    /// Each retired key present, as a dotted path (`daemon.sandbox`), in `RETIRED_SETTINGS_KEYS` order, top level before `daemon`.
     pub removed: Vec<String>,
     /// The copy of the original file, when this run wrote it.
     pub backup: Option<PathBuf>,

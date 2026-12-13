@@ -127,6 +127,23 @@ fn a_pod_with_an_image_and_a_daemon_home_reaches_none_either() {
     assert_unreachable(&pod, "example/daemon:1", Some(&pod.home));
 }
 
+/// What a pod still reaches today, pinned so M6 changes it on purpose: `main` calls
+/// `align_container_home` for every kind, so an `image` with a `daemon.home` that differs from the
+/// chart's `HOME` does rewrite `HOME`. The chart sets neither, so a rendered pod never gets here;
+/// M6 ignores `image` on a pod and this assertion goes with it.
+#[test]
+fn an_image_with_a_foreign_daemon_home_is_still_reachable_until_m6() {
+    let home = Path::new("/elsewhere");
+    assert_eq!(
+        container_home_fix(
+            "example/daemon:1",
+            Some(home.as_os_str()),
+            Some(Path::new("/var/lib/micold-daemon/home").as_os_str())
+        ),
+        Some(home.to_path_buf())
+    );
+}
+
 /// The probes can say yes: a container daemon's data directory, offer and home are seen.
 #[test]
 fn the_same_probes_see_a_container_daemon() {
