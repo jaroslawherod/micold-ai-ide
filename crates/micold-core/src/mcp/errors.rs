@@ -66,6 +66,19 @@ pub enum ConfirmOutcomeKind {
     TargetGone,
 }
 
+impl ConfirmOutcomeKind {
+    /// The outcome's wire name, as the agent and the audit line show it.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Pending => "pending",
+            Self::Declined => "declined",
+            Self::Expired => "expired",
+            Self::NoWindow => "no_window",
+            Self::TargetGone => "target_gone",
+        }
+    }
+}
+
 /// The confirmation part of a failure: its outcome and, when a request was opened, its id.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct ConfirmationFailure {
@@ -131,6 +144,41 @@ impl OpError {
                  used; make the call again without confirmation_id to ask again"
             ),
             ConfirmOutcomeKind::Expired,
+            id,
+        )
+    }
+
+    /// The user declined request `id`.
+    pub fn declined(id: u64) -> Self {
+        Self::confirmation(
+            ErrorCategory::RefusedByPolicy,
+            format!("declined by the user (request {id})"),
+            ConfirmOutcomeKind::Declined,
+            id,
+        )
+    }
+
+    /// No application window was open to ask in: no request was opened, so no id.
+    pub fn no_window() -> Self {
+        Self {
+            category: ErrorCategory::NeedsConfirmation,
+            message: "no application window is open to confirm it".to_string(),
+            confirmation: Some(ConfirmationFailure {
+                outcome: ConfirmOutcomeKind::NoWindow,
+                id: None,
+            }),
+        }
+    }
+
+    /// The target or the calling session went away while request `id` was live.
+    pub fn target_gone(id: u64) -> Self {
+        Self::confirmation(
+            ErrorCategory::NotFound,
+            format!(
+                "the target or the calling session went away while waiting for confirmation \
+                 (request {id})"
+            ),
+            ConfirmOutcomeKind::TargetGone,
             id,
         )
     }
@@ -274,5 +322,62 @@ mod tests {
                 id: Some(17)
             })
         );
+    }
+
+    #[test]
+    fn declined_no_window_and_target_gone_carry_the_contract_messages() {
+        let declined = OpError::declined(17);
+        assert_eq!(declined.category, ErrorCategory::RefusedByPolicy);
+        assert_eq!(declined.message, "declined by the user (request 17)");
+        assert_eq!(
+            declined.confirmation,
+            Some(ConfirmationFailure {
+                outcome: ConfirmOutcomeKind::Declined,
+                id: Some(17)
+            })
+        );
+        let no_window = OpError::no_window();
+        assert_eq!(no_window.category, ErrorCategory::NeedsConfirmation);
+        assert_eq!(
+            no_window.message,
+            "no application window is open to confirm it"
+        );
+        assert_eq!(
+            no_window.confirmation,
+            Some(ConfirmationFailure {
+                outcome: ConfirmOutcomeKind::NoWindow,
+                id: None
+            })
+        );
+        let gone = OpError::target_gone(17);
+        assert_eq!(gone.category, ErrorCategory::NotFound);
+        assert_eq!(
+            gone.message,
+            "the target or the calling session went away while waiting for confirmation \
+             (request 17)"
+        );
+        assert_eq!(
+            gone.confirmation,
+            Some(ConfirmationFailure {
+                outcome: ConfirmOutcomeKind::TargetGone,
+                id: Some(17)
+            })
+        );
+    }
+
+    #[test]
+    fn the_five_outcome_messages_are_pairwise_distinct() {
+        let messages = [
+            OpError::pending(17).message,
+            OpError::declined(17).message,
+            OpError::expired(17).message,
+            OpError::no_window().message,
+            OpError::target_gone(17).message,
+        ];
+        for (i, a) in messages.iter().enumerate() {
+            for b in &messages[i + 1..] {
+                assert_ne!(a, b);
+            }
+        }
     }
 }

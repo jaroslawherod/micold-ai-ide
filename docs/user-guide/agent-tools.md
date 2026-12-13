@@ -216,6 +216,22 @@ have not answered yet, the repeated call waits up to another 60 seconds. If you 
 repeated call is told so. An allow is used once: a later repeat, or one after the 10 minutes, is told
 the request expired, and only a new call without the number asks you again.
 
+#### What the assistant is told
+
+A request that is not performed because of the dialog fails with one of five outcomes, each with its
+own message and, except the third, the request's number:
+
+| Outcome | What happened |
+|---|---|
+| `declined` | You denied it (*refused by policy*); nothing was done. Also told to an assistant that repeats the call after you denied it late |
+| `pending` | You had not answered within 60 seconds (*needs confirmation*); the dialog stays open for 10 minutes and the assistant may repeat the call |
+| `expired` | Nobody answered within the 10 minutes, or your allow was already used (*needs confirmation*); only a new call asks you again |
+| `no_window` | No window was open to ask (*needs confirmation*); no dialog was shown and there is no number |
+| `target_gone` | The session or worktree, or the session that asked, went away while the request was open (*not found*); the dialog closes |
+
+If the session or worktree a dialog is about, or the session that asked, goes away, a dialog kept open
+after the 60 seconds closes too.
+
 If the target changed between the dialog and the repeated call (the terminal session you were asked
 to interrupt or type into was restarted, the turn you were asked to interrupt ended, the parent resolves to another session, or the worktree now has other uncommitted files or
 unpushed commits than the dialog listed), nothing is done and the assistant has to ask again, so you
@@ -565,6 +581,10 @@ succeeds or not: the calling session, the tool, what it acted on (a branch, work
 ```text
 INFO micold::mcp: tool call caller=6f1c… op=create_worktree target=feat-login outcome=ok
 ```
+
+When a request went through a dialog that was answered after the 60 seconds, the line also gives the
+request's number (`confirmation=`) and how it ended (`confirmation_outcome=`: `pending`, `declined`,
+`expired`, `target_gone` or `allowed`).
 
 A prompt, and anything else an assistant types into a session, is never written to the log.
 

@@ -167,6 +167,7 @@ pub async fn call(
             Ok(_) => "ok",
             Err(error) => error.category.as_str(),
         };
+        let (confirmation, confirmation_outcome) = confirmation_audit(&result, follow_up);
         tracing::info!(
             target: "micold::mcp",
             caller = %caller.0,
@@ -181,11 +182,29 @@ pub async fn call(
                 .as_ref()
                 .map(|p| p.permission_mode == Some(micold_core::session::PermissionMode::Bypass))
                 .filter(|bypass| *bypass),
+            confirmation = confirmation,
+            confirmation_outcome = confirmation_outcome.map(tracing::field::display),
             outcome = %outcome,
             "tool call"
         );
     }
     (result, deferred)
+}
+
+/// The request id a mutating call carried or produced, and how its confirmation ended, for its
+/// audit line (feature 2349 FR-016): `allowed` for a follow-up that was performed. Never the text.
+fn confirmation_audit(
+    result: &Result<Value, OpError>,
+    carried: Option<u64>,
+) -> (Option<u64>, Option<&'static str>) {
+    match result {
+        Err(OpError {
+            confirmation: Some(failure),
+            ..
+        }) => (failure.id, failure.id.map(|_| failure.outcome.as_str())),
+        Ok(_) => (carried, carried.map(|_| "allowed")),
+        Err(_) => (carried, None),
+    }
 }
 
 /// The value of audit field `name` among the session parameters a call gave (#2226, FR-013).
