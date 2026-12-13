@@ -21,6 +21,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2356 | M1 two daemon sidecars | merged | 7e8c10bdbb2b65df020611673515aa0948c310a2 |
 | #2362 | M2 daemons.resources | merged | 7ffd90f64865fdf3879b735b786ad8a96f02f7d6 |
 | #2489 | M3 MICOLD_LOCAL_DAEMONS | merged | 4e4b2f2b9618892e48ec4e2f193bd092b83e608d |
+| #2495 | M4 sign-in hints and doctor | open | |
 
 ## Milestones
 
@@ -29,7 +30,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M1 | T001–T012 | full | `mise run local-stack` runs daemon-0 and daemon-1, both registered as local-0/local-1 | #2356 | merged |
 | M2 | T013–T023 | full | every daemon container bounded by daemons.resources (local, tokens), overridable | #2362 | merged |
 | M3 | T024–T029 | light | MICOLD_LOCAL_DAEMONS 1..8 (default 2), bad value refused before any change | | merged |
-| M4 | T030–T033 | light | one sign-in line per daemon; doctor names each unsigned daemon | | in review |
+| M4 | T030–T033 | light | one sign-in line per daemon; doctor names each unsigned daemon | #2495 | open |
 
 ## Decisions
 
@@ -67,6 +68,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M2 review B (conformance, sonnet) | 1 | M2 | 3f5f80e0c7b484ebe65f33b5b8d71c1517411d8b | 1f175d5db6c42c3cfef176cdd4775417c12ff16b:3f5f80e0c7b484ebe65f33b5b8d71c1517411d8b | CLEAN: no plan drift; chart-check ok; render checked; Python checks and live job left to CI |
 | Review B | 1 | 2489 | 1bd0df7c62ca993829c99b138a24f4b9821d10ad | 242ab22200593a4213f5d77b9273713c2047f8bc:50d89ca1b906963e463d4d08843ca641d342e019 | CLEAN |
 | M4 review B (conformance, sonnet) | 1 | M4 | 00c667871dcc276de7ecf86c18b9d06f64b1b710:b52f03a2e276232f726067baf7f309af5e6466fe | CLEAN (1 MINOR declined: sign-in lines print consecutively) |
+| Review B | 1 | 2495 | 54cc07c94203042e044cb2f2abc02d47bb296f8b | 00c667871dcc276de7ecf86c18b9d06f64b1b710:b52f03a2e276232f726067baf7f309af5e6466fe | CLEAN |
 
 ## Declined review findings
 
