@@ -62,9 +62,11 @@ finds this file by its **Worktree branch** line. Keep it true.
 | A | 2 | 2493 | 8a81240c2f61a94cde39e99172a828c14063ee04 | 9b2bf8873336840630734d308315d2943bcb2ee6:8a81240c2f61a94cde39e99172a828c14063ee04 | CLEAN |
 | B | 1 | 2493 | 8a81240c2f61a94cde39e99172a828c14063ee04 | 9b2bf8873336840630734d308315d2943bcb2ee6:8a81240c2f61a94cde39e99172a828c14063ee04 | CHANGES 2 fixed in 9b68a9403 (cycle-log entry, drift-M2.md) |
 | B | 2 | 2493 | 8a81240c2f61a94cde39e99172a828c14063ee04 | 9b2bf8873336840630734d308315d2943bcb2ee6:8a81240c2f61a94cde39e99172a828c14063ee04 | CLEAN |
-| A (code-review high) | 1 | #2501 | c6ef19023f6e1403066845bc17bc184958093afd | 32c2b657ca6f2127bd78405641afdfbd3d7c032e:d78a8f194807f0dc29645ba2c72437839333d09f | CLEAN: 1 MAJOR (T028 daemon test) fixed, 1 MINOR fixed |
-| B (conformance) | 1 | #2501 | c6ef19023f6e1403066845bc17bc184958093afd | 32c2b657ca6f2127bd78405641afdfbd3d7c032e:d78a8f194807f0dc29645ba2c72437839333d09f | CLEAN after fixes: T028 test, drift-M3.md, cycle-log fixed; round 2 CLEAN |
-| B (conformance) | 2 | #2501 | c6ef19023f6e1403066845bc17bc184958093afd | 32c2b657ca6f2127bd78405641afdfbd3d7c032e:d78a8f194807f0dc29645ba2c72437839333d09f | CLEAN |
+| A | 1 | 2501 | c6ef19023f6e1403066845bc17bc184958093afd | 32c2b657ca6f2127bd78405641afdfbd3d7c032e:d78a8f194807f0dc29645ba2c72437839333d09f | CLEAN: 1 MAJOR (T028 daemon test) fixed, 1 MINOR fixed |
+| B | 1 | 2501 | c6ef19023f6e1403066845bc17bc184958093afd | 32c2b657ca6f2127bd78405641afdfbd3d7c032e:d78a8f194807f0dc29645ba2c72437839333d09f | CLEAN after fixes: T028 test, drift-M3.md, cycle-log fixed; round 2 CLEAN |
+| B | 2 | 2501 | c6ef19023f6e1403066845bc17bc184958093afd | 32c2b657ca6f2127bd78405641afdfbd3d7c032e:d78a8f194807f0dc29645ba2c72437839333d09f | CLEAN |
+| A | 2 | 2501 | c8f135b6efbf8d1e93264a34aba1b8a268dcc603 | 69dfc2c54a9753b59fc767ebd053deb4f1bff2ce:c8f135b6efbf8d1e93264a34aba1b8a268dcc603 | CLEAN: fix diff since c6ef19023 (46445a1fb retained expectation; rest is main merges), sonnet re-review |
+| B | 3 | 2501 | c8f135b6efbf8d1e93264a34aba1b8a268dcc603 | 69dfc2c54a9753b59fc767ebd053deb4f1bff2ce:c8f135b6efbf8d1e93264a34aba1b8a268dcc603 | CLEAN: fix diff since c6ef19023, sonnet re-review |
 
 ## Declined review findings
 
