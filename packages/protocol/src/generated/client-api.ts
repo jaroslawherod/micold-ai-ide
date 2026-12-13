@@ -3919,7 +3919,7 @@ export interface PendingConfirmation {
    */
   daemon: string;
   /**
-   * Milliseconds left of the daemon's wait when this list was sent.
+   * Milliseconds left of the daemon's wait, or of the retained period, when this list was sent.
    */
   expires_in_ms: number;
   /**
@@ -3934,6 +3934,11 @@ export interface PendingConfirmation {
    * The asking session's label.
    */
   requester: string;
+  /**
+   * The agent's call no longer waits; it applies the answer when it asks again, and
+   * `expires_in_ms` is the time left of the retained period (#2349).
+   */
+  retained?: boolean;
   /**
    * The requester is among the sessions the operation ends.
    */

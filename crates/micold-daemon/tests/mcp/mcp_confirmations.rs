@@ -248,6 +248,14 @@ fn prompt_id_and_time_left(msg: &DaemonMsg) -> (u64, u32) {
     }
 }
 
+/// Whether a prompt is marked as one the agent no longer waits on (#2349 FR-013).
+fn is_retained(msg: &DaemonMsg) -> bool {
+    match msg {
+        DaemonMsg::ConfirmationRequested { retained, .. } => *retained,
+        other => panic!("expected ConfirmationRequested, got {other:?}"),
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn no_answer_within_sixty_seconds_is_pending_and_the_prompt_is_retained() {
     // U178; 2349 US1 s1, s2 (FR-001, FR-002): the call answers `pending` with the prompt's id,
@@ -255,7 +263,12 @@ async fn no_answer_within_sixty_seconds_is_pending_and_the_prompt_is_retained() 
     let (state, _store) = empty_state();
     let mut a = window(&state);
     let pending = ask(&state, stop_request());
-    let id = prompt_id(&next(&mut a).await);
+    let first = next(&mut a).await;
+    let id = prompt_id(&first);
+    assert!(
+        !is_retained(&first),
+        "the first announcement is not retained"
+    );
 
     tokio::time::advance(Duration::from_secs(60)).await;
 
@@ -270,7 +283,9 @@ async fn no_answer_within_sixty_seconds_is_pending_and_the_prompt_is_retained() 
             id: Some(id)
         })
     );
-    assert_eq!(prompt_id_and_time_left(&next(&mut a).await), (id, 600_000));
+    let again = next(&mut a).await;
+    assert_eq!(prompt_id_and_time_left(&again), (id, 600_000));
+    assert!(is_retained(&again), "the re-announcement is retained");
     quiet(&mut a).await;
 }
 
@@ -287,10 +302,9 @@ async fn a_window_that_connects_after_sixty_seconds_is_shown_the_retained_prompt
     tokio::time::advance(Duration::from_secs(100)).await;
     let mut late = connect(&state).await;
 
-    assert_eq!(
-        prompt_id_and_time_left(&next_on_wire(&mut late).await),
-        (id, 500_000)
-    );
+    let replay = next_on_wire(&mut late).await;
+    assert_eq!(prompt_id_and_time_left(&replay), (id, 500_000));
+    assert!(is_retained(&replay), "the replay is retained");
 }
 
 #[tokio::test(start_paused = true)]
@@ -674,12 +688,22 @@ mod through_the_tool_server {
         a: &mut UnboundedReceiver<Frame<DaemonMsg>>,
         call: tokio::task::JoinHandle<Value>,
     ) -> u64 {
-        let id = prompt_id(&next_confirmation(a).await);
+        let first = next_confirmation(a).await;
+        let id = prompt_id(&first);
+        assert!(
+            !is_retained(&first),
+            "the first announcement is not retained"
+        );
         step(CONFIRM_TIMEOUT).await;
         let result = within("the pending reply", call).await.unwrap();
         assert_needs_confirmation(&result, "pending", id);
         assert_eq!(message(&result), pending_message(id), "{result}");
-        let (again, left) = prompt_id_and_time_left(&next_confirmation(a).await);
+        let re_announced = next_confirmation(a).await;
+        assert!(
+            is_retained(&re_announced),
+            "the re-announcement is retained"
+        );
+        let (again, left) = prompt_id_and_time_left(&re_announced);
         assert_eq!(again, id, "announced again with the same id");
         assert!(
             (599_000..=600_000).contains(&left),

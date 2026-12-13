@@ -4500,7 +4500,7 @@
           "type": "string"
         },
         "expires_in_ms": {
-          "description": "Milliseconds left of the daemon's wait when this list was sent.",
+          "description": "Milliseconds left of the daemon's wait, or of the retained period, when this list was sent.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
@@ -4522,6 +4522,11 @@
         "requester": {
           "description": "The asking session's label.",
           "type": "string"
+        },
+        "retained": {
+          "default": false,
+          "description": "The agent's call no longer waits; it applies the answer when it asks again, and\n`expires_in_ms` is the time left of the retained period (#2349).",
+          "type": "boolean"
         },
         "self_targeted": {
           "description": "The requester is among the sessions the operation ends.",

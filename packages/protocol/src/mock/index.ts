@@ -44,7 +44,7 @@ export interface MockControl {
   /** Stores a prompt template as written on the daemon's machine, past the orchestrator's parse check: a bad one renders nothing (1161 FR-013). */
   storePromptTemplate(daemon: DaemonId, text: string): void;
   /** An agent asks the user to confirm a destructive tool (#2284): every `onConfirmations` listener gets the list with it; returns its id. */
-  requestConfirmation(confirmation: Omit<PendingConfirmation, "id" | "expiresInMs" | "selfTargeted"> & Partial<Pick<PendingConfirmation, "expiresInMs" | "selfTargeted">>): number;
+  requestConfirmation(confirmation: Omit<PendingConfirmation, "id" | "expiresInMs" | "selfTargeted" | "retained"> & Partial<Pick<PendingConfirmation, "expiresInMs" | "selfTargeted" | "retained">>): number;
   /** The answers given through `answerConfirmation`, in order. */
   confirmationAnswers(): { id: number; allow: boolean }[];
   /** Sets the plan usage the mock daemon holds (`null`: none), as the status bar reads it (#2061 M6c2). */
@@ -1260,7 +1260,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
     markReviewSent: (location) => sendDrafts(location),
     requestConfirmation: (confirmation) => {
       confirmationId += 1;
-      confirmations = [...confirmations, { expiresInMs: 60_000, selfTargeted: false, ...confirmation, id: confirmationId }];
+      confirmations = [...confirmations, { expiresInMs: 60_000, selfTargeted: false, retained: false, ...confirmation, id: confirmationId }];
       publishConfirmations();
       return confirmationId;
     },

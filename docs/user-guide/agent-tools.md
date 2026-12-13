@@ -210,6 +210,12 @@ request is still open (*needs confirmation*, outcome `pending`) and given the re
 the dialog stays open, also in windows you open later: you can still answer it for another 10
 minutes. After that the request expires and the dialog closes.
 
+Once the 60 seconds have passed, the dialog says *The agent is no longer waiting. It will apply your
+answer when it asks again.* and shows how long it stays open (*Expires in 9:59.*), counting down to
+zero. Confirm and Deny keep their labels: Confirm does not run the operation at that moment, it
+allows it for when the assistant repeats the call. The dialog closes in every window when you
+answer in one of them.
+
 An answer given after the 60 seconds does nothing by itself. The operation runs only when the
 assistant repeats the same call with that number (`confirmation_id`), as its tools tell it to; if you
 have not answered yet, the repeated call waits up to another 60 seconds. If you declined, the
