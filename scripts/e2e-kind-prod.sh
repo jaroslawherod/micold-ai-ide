@@ -76,23 +76,24 @@ rc=0
 note_rc() { [ "$rc" -ne 0 ] || rc=$1; }
 status_through_gateway() { curl -s -o /dev/null -w '%{http_code}' -m 10 -H "Host: $HOST" "http://127.0.0.1:18080$1" || true; }
 
-# The route reaches the orchestrator: its own answer for a WebSocket path without an upgrade, never
-# the gateway's 404 (no route) or 503 (no healthy upstream).
+# The route reaches the orchestrator: a 200 from GET /auth/providers, which needs no credential.
+# Not /api/ws: the API closes a request that is no WebSocket upgrade without a reply, which Envoy
+# reports as 503, the same code as no healthy upstream.
 say "checking the HTTPRoute reaches the API through the Gateway"
 code="000"
 for _ in $(seq 1 30); do
-  code="$(status_through_gateway /api/ws)"
-  case "$code" in 000 | 404 | 503) sleep 2 ;; *) break ;; esac
+  code="$(status_through_gateway /auth/providers)"
+  [ "$code" = 200 ] && break
+  sleep 2
 done
-case "$code" in
-  000 | 404 | 503)
-    # Envoy's body names the cause (no route, no healthy upstream, connection refused or reset).
-    body="$(curl -s -m 10 -H "Host: $HOST" "http://127.0.0.1:18080/api/ws" 2>&1 | head -c 300 || true)"
-    say "GET /api/ws through the Gateway answered $code: $body" >&2
-    note_rc 1
-    ;;
-  *) say "GET /api/ws through the Gateway answered $code" ;;
-esac
+if [ "$code" = 200 ]; then
+  say "GET /auth/providers through the Gateway answered 200"
+else
+  # Envoy's body names the cause (no route, no healthy upstream, connection refused or reset).
+  body="$(curl -s -m 10 -H "Host: $HOST" "http://127.0.0.1:18080/auth/providers" 2>&1 | head -c 300 || true)"
+  say "GET /auth/providers through the Gateway answered $code: $body" >&2
+  note_rc 1
+fi
 
 # The gateway suite (T042): sign-in, a linked daemon and a structured session, then the pod delete.
 if [ -f "$ROOT/crates/micold-e2e/tests/gateway/main.rs" ]; then
