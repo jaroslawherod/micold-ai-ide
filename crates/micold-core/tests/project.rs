@@ -45,3 +45,29 @@ fn validate_rename_accepts_and_trims_valid_name() {
         Ok("My Project".to_string())
     );
 }
+
+/// #2492 FR-017: the input forms of the removed runtimes (`host:path`, `micold-remote://`) are
+/// going; a local path that holds a `:` is a valid local path and stays one.
+#[test]
+fn a_local_project_path_containing_a_colon_is_a_local_path() {
+    use micold_core::project::canonicalize_best_effort;
+    use std::path::PathBuf;
+
+    for text in [
+        "/home/u/a:b/repo",
+        "/srv/box:/data/./x/../repo",
+        "/home/u/c:",
+    ] {
+        let tidy = text.replace("/./x/..", "");
+        assert_eq!(
+            canonicalize_best_effort(Path::new(text)),
+            PathBuf::from(tidy),
+            "{text}"
+        );
+    }
+    assert_eq!(
+        canonicalize_best_effort(Path::new("box:relative/dir")),
+        PathBuf::from("box:relative/dir")
+    );
+    assert_eq!(default_display_name(Path::new("/home/u/a:b")), "a:b");
+}

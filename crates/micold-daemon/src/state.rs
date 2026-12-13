@@ -977,7 +977,7 @@ pub(crate) fn image_reference() -> String {
 /// (`image` non-empty) and `HOME` is something else. sshd resets `HOME` to the image user's passwd
 /// home, so a daemon started through it sent every session's conversations, sign-ins and config
 /// into the image's ephemeral layer, lost with the container (#1459). `None`: nothing to change.
-fn container_home_fix(
+pub fn container_home_fix(
     image: &str,
     micold_home: Option<&std::ffi::OsStr>,
     home: Option<&std::ffi::OsStr>,
@@ -1501,7 +1501,7 @@ impl DaemonState {
     /// daemon's. A host daemon meets one because the host's state directory is the container's,
     /// mounted (`sandbox::STATE_CONTAINER_DIR`); it must not take the container's CLIs or `PATH`
     /// (1289 FR-008).
-    fn offered_clis(&self) -> Option<micold_core::provision::ai_cli::Offered> {
+    pub fn offered_clis(&self) -> Option<micold_core::provision::ai_cli::Offered> {
         let dir = self.ai_clis_dir.get()?;
         match micold_core::provision::ai_cli::read_offered(dir) {
             Ok(Some(offered)) if offered.clis.iter().any(|c| !c.bin.starts_with(dir)) => None,
@@ -5369,7 +5369,7 @@ impl DaemonState {
     /// sandbox (in its container, [`Self::set_in_sandbox`], with an `offered.json` of its own),
     /// where concurrent installs into the one home break. Host and remote daemons run setups
     /// concurrently (1289), even a host daemon that sees the container's offer through the mount.
-    pub(crate) fn setup_turn(&self) -> Option<Arc<tokio::sync::Mutex<()>>> {
+    pub fn setup_turn(&self) -> Option<Arc<tokio::sync::Mutex<()>>> {
         if !self.in_sandbox.load(Ordering::Relaxed) {
             return None;
         }

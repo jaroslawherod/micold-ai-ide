@@ -10,7 +10,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2492
 - **Worktree branch**: chore/2492_kubernetes-is-the-only-runtime-remove-the
 - **Started**: 2026-12-13
-- **Phase**: milestone M0
+- **Phase**: milestone M2
 - **Next step**: design PR #2505 merges, then M0, M1, M3; G1 = #2502 merged before M4; G2 before M6; G3 before M5b
 
 ## Pull requests
@@ -19,15 +19,16 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|
 | #2505 | design | merged | 803f728d36d2393206b20a815e621ab6db030c34 |
 | #2506 | M0 | merged | f594a25b4d2d7c77a07475047b83a21ff9de453c |
-| #2507 | M1 | open | - |
+| #2507 | M1 | merged | 0018ed73ef83d24e3ccb63c9ff1a1b32fea8ab7f |
+| #2511 | M2 | open | - |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M0 | T001-T002 | docs | ci-baseline.md before-measurements | #2506 | in review |
-| M1 | T003-T013, T004a | full | K2 moves, old paths re-export | #2507 | in review |
-| M2 | T014-T021, T018a | full | config --migrate, proof tests, check-removed-paths.sh | - | todo |
+| M0 | T001-T002 | docs | ci-baseline.md before-measurements | #2506 | merged |
+| M1 | T003-T013, T004a | full | K2 moves, old paths re-export | #2507 | merged |
+| M2 | T014-T021, T018a | full | config --migrate, proof tests, check-removed-paths.sh | #2511 | in review |
 | M3 | T022-T024 | full | pod-mode e2e beside shared-pod | - | todo |
 | M4 | T025a, T025-T027 | full | K1 tests off removed runtime; spawn tests on kind=kubernetes (needs G1) | - | todo |
 | M5a | T028c-T028d | light | chart default flips to pod (needs G1) | - | todo |
@@ -71,6 +72,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 | A | 3 | M1 | 76600b1f7ae2874a63aff541bf3186dd4b8dbecd | 9737457e81eca698b423e7b8ee4c8d2c077d7cef:76600b1f7ae2874a63aff541bf3186dd4b8dbecd | CLEAN (fix diff: state.rs back to origin/main, reviewed at 371acb60a) |
 | B | 3 | M1 | 76600b1f7ae2874a63aff541bf3186dd4b8dbecd | 9737457e81eca698b423e7b8ee4c8d2c077d7cef:76600b1f7ae2874a63aff541bf3186dd4b8dbecd | CHANGES: 1 MAJOR at 371acb60a (drift row path spelled short), fixed, prose only, plan-drift.sh exit 0 checked |
 | B | 4 | M1 | a801e949a0e09018754c241d2695c184ef6c1de7 | 3eb650044b7380c1c18cb6d7c88563a8041f648b:a801e949a0e09018754c241d2695c184ef6c1de7 | CLEAN (fix diff of the drift row, re-reviewed) |
+| A | 1 | M2 | 593096129fa5a0e7594c53b14a158f4e282d34d5 | ed103eeeae61fa029931ba5e002798c7696e6bc4:1d18c41e252c212b8dcce3de445431650363ddd8 | CHANGES: 2 MAJOR (F1 declined: CI helm wiring is M11, follow-up; F2 fixed by a test pinning the foreign-home case), 3 MINOR |
+| B | 1 | M2 | 593096129fa5a0e7594c53b14a158f4e282d34d5 | dc01f0de534b74a679e1b477e6de0bba30d03261:593096129fa5a0e7594c53b14a158f4e282d34d5 | CLEAN (1 MINOR) |
+| A | 2 | M2 | 1d18c41e252c212b8dcce3de445431650363ddd8 | ed103eeeae61fa029931ba5e002798c7696e6bc4:1d18c41e252c212b8dcce3de445431650363ddd8 | CLEAN (fix diff) |
+| B | 2 | M2 | 1d18c41e252c212b8dcce3de445431650363ddd8 | ed103eeeae61fa029931ba5e002798c7696e6bc4:1d18c41e252c212b8dcce3de445431650363ddd8 | CLEAN (re-review of fix diff) |
 
 ## Declined review findings
 
@@ -87,5 +92,7 @@ None.
 
 ## Follow-ups not done
 
+- M11: pod_unreachable's rendered cases skip without helm; run `MICOLD_CHART_REQUIRED=1 cargo test -p micold-daemon --test main pod_unreachable` in a CI job that has helm (review A M2 F1, declined for M2).
+- Declined A M2 F3 (migration shares `settings.json.bak` with the corrupt-file recovery; no store lock) and F5 (FR-017 test goes through `canonicalize_best_effort` only): MINOR.
 - M8/M10: `ai_cli_sign_in.rs` still imports `sandbox::{CredentialShare, CONTAINER_SECRETS_DIR}`; `kube_settings.rs` still imports `kube::credentials` and `sandbox::image::ImageRef` (research.md R4 verdict). Untangle before deleting those modules.
 - Env-only test failures here, unrelated: `terminal_history_store` 0700 mode, daemon `git_credential` get test, daemon cold-start and journald tests.
