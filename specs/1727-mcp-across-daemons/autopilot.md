@@ -62,7 +62,11 @@ Tasks review round 1 (opus): F1-F6 fixed. M1 stays whole (18 tasks, over the siz
 
 ## Handover
 
-None.
+M1 unit 4 (context cap hit). Branch squashed to ONE commit and rebased onto origin/main (local, unpushed, no PR). Protocol version is now 112 (main took 110, 111); version.rs, schema_hash.rs and protocol_roundtrip.rs conflicts resolved by hand.
+- Done: T001-T018 all ticked; docs, drift-M1.md; review A round 1 (3 MAJOR fixed: tenant scope, own-prefix refs, local get_session qualified); review B round 1 (CHANGES: stale Verify log, T009 thin, drift: drift-M1.md written, T009 reworded; re-run Verify on final tree).
+- In flight when stopped: `/tmp/u4/t7.log` (core `--test main`, daemon `--lib mcp`, daemon `--test mcp_peer mcp mcp_cross_session mcp_read_latency`); may be gone: rerun. Schema hash pin in `crates/micold-core/tests/schema_hash.rs` may need its hash updated after the rebase (run core main test).
+- Full gate (`mise run gate`) on the pre-rebase tree failed only on env tests (process tree-kill, daemon spawn, gh/git_credential shims, idle_stop, ws_review send, structured_session): sandbox-related, not ours; the two of ours (plan_usage tests, sample order) were fixed. Clippy workspace was green. No green gate exists: per tasks/gate.md, run the scoped gate, then record the tree (`git rev-parse 'HEAD^{tree}' >> "$(git rev-parse --git-path autopilot-gate-ok)"`), push, say `Local gate: scoped only (full gate has sandbox-environment failures), left to CI` in the PR body.
+- Next: verify tests above on the rebased tree, `scripts/autopilot/record-verdict.sh` for review A and B (B re-run not needed unless a fix of its own), push, open PR "feat(1727): sessions of every daemon of a project listed and read (#1727)", body ends `Refs #1727`. Left: ConfirmRequest.target_daemon/ConfirmTarget::Remote (M4); review MINORs F4, F5 declined (see Declined).
 
 ## Open escalation
 
