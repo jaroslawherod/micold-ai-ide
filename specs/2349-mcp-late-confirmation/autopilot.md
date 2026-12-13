@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: fix/2349_web-client-mcp-confirmation-follow-ups-late
 - **Started**: 2026-12-10
 - **Phase**: milestone M2
-- **Next step**: wait for CI on the M2 PR and merge it, then M3 (T025–T035)
+- **Next step**: merge PR #2493 (reviews A and B recorded CLEAN), then M3 (T025–T035)
 
 ## Pull requests
 
@@ -57,6 +57,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Design PR | 2 | 2355 | b3ba9692af8a0e0aa5b049f021ac4937d62474c6 | 71f62125186639f3e18420b061f42847f274820a:b3ba9692af8a0e0aa5b049f021ac4937d62474c6 | CLEAN |
 | A | 1 | M1 | 843516c213876673f90bc6be8935d51852d34f93 | 44542d7cb5e2e9fed7869f4f375b392c5d97005c:6ad597d2ed9b20cda37cf54afa0f318953232e61 | CLEAN 2 important 4 nit; 3 fixed in 7cfddda56 (follow-up wait-end race, detach keeps a later waiter, no-op stop follow-up spends), guide wording narrowed (prose only), 3 declined (see below) |
 | B | 1 | M1 | 843516c213876673f90bc6be8935d51852d34f93 | bd2fb0727da0ae96e5b2897900dfaa1c6818f628:7cfddda5635673f413f49bec87875fd4bb534b47 | CLEAN 1 MAJOR fixed (plan drift: drift-M1.md, record only, no new round) 2 MINOR (red evidence not recorded for registry/glue, noted; MISSING spec refs recorded in drift-M1.md) |
+| A | 1 | 2493 | 8a81240c2f61a94cde39e99172a828c14063ee04 | 9b2bf8873336840630734d308315d2943bcb2ee6:8a81240c2f61a94cde39e99172a828c14063ee04 | CLEAN 3 MINOR fixed in 9b68a9403 (caller-stopped follow-up assertion, user-guide and contract audit wording) |
+| A | 2 | 2493 | 8a81240c2f61a94cde39e99172a828c14063ee04 | 9b2bf8873336840630734d308315d2943bcb2ee6:8a81240c2f61a94cde39e99172a828c14063ee04 | CLEAN |
+| B | 1 | 2493 | 8a81240c2f61a94cde39e99172a828c14063ee04 | 9b2bf8873336840630734d308315d2943bcb2ee6:8a81240c2f61a94cde39e99172a828c14063ee04 | CHANGES 2 fixed in 9b68a9403 (cycle-log entry, drift-M2.md) |
+| B | 2 | 2493 | 8a81240c2f61a94cde39e99172a828c14063ee04 | 9b2bf8873336840630734d308315d2943bcb2ee6:8a81240c2f61a94cde39e99172a828c14063ee04 | CLEAN |
 
 ## Declined review findings
 
