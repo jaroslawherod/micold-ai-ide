@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-09
 
-**Status**: Draft
+**Status**: Closed 2026-12-13 — shipped in PRs #2320, #2356, #2362, #2489, #2495
 
 **Input**: Issue #2317: "Local kind stack: run 2 daemons, each in its own pod separate from the
 orchestrator." Scope narrowed by the issue's owner (latest issue comment) to an interim step:
@@ -12,7 +12,7 @@ separate daemon pods are not possible yet, because the chart has no enrollment s
 daemons dial the orchestrator over a local socket on a volume the orchestrator pod shares. This
 feature keeps the daemons as containers of the orchestrator pod, runs 2 of them by default
 (`MICOLD_LOCAL_DAEMONS`, chart `daemons.count`), and bounds each daemon container's CPU and memory
-(a limit of 4 CPUs and 6 GiB per daemon container, chart `daemons.resources`). Separate daemon pods
+(a limit of 4 CPUs and 8 GiB per daemon container, chart `daemons.resources`). Separate daemon pods
 come later from the orchestrator itself (#1957), not the chart: see *Follow-up / Out of Scope*.
 
 ## Clarifications
@@ -75,7 +75,7 @@ three daemons are online.
 ### User Story 3 - Each daemon has bounded resources (Priority: P1)
 
 A developer runs the local stack on a laptop. Each daemon container asks for a modest share of the
-machine and can never use more than 4 CPUs and 6 GiB of memory, so one busy daemon (a large build, a
+machine and can never use more than 4 CPUs and 8 GiB of memory, so one busy daemon (a large build, a
 runaway session) cannot starve the orchestrator, the other daemons or the developer's desktop.
 
 **Why this priority**: With several daemons on one machine, unbounded containers compete for the
@@ -221,7 +221,7 @@ and the `e2e-kind` suites; all pass.
 - **SC-002**: With `MICOLD_LOCAL_DAEMONS=N` (N from 1 to 3 tried), exactly N daemon containers run
   and N daemons are online.
 - **SC-003**: Every daemon container, rendered or running, has a CPU limit of 4 CPUs and a memory
-  limit of 6 GiB by default; the chart tests check both.
+  limit of 8 GiB by default (#2420); the chart tests check both.
 - **SC-004**: The start-up summary shows one sign-in command per daemon, and doctor reports every
   daemon by name, flagging each one that is not signed in.
 - **SC-005**: After a pod restart or a stack restart, every daemon is online again with its earlier
@@ -243,7 +243,7 @@ and the `e2e-kind` suites; all pass.
 - Running each daemon in its own pod, separate from the orchestrator pod. Daemon pods will be
   created by the orchestrator acting as an operator, not by the chart: the Provisioner (#1957) with
   its resource settings (#2142), part of #1740. When #1957 lands, the orchestrator creates the 2
-  daemon pods with the same limits (4 CPUs, 6 GiB), and the daemon sidecars and `daemons.count` are
+  daemon pods with the same limits (4 CPUs, 8 GiB), and the daemon sidecars and `daemons.count` are
   removed from the chart.
 - The chart gets no daemon StatefulSets or Deployments, no enrollment Service, no `--enroll-listen`
   exposure and no enrollment tokens. It deploys only the orchestrator (the RBAC the orchestrator

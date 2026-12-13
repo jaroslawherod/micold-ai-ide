@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2317
 - **Worktree branch**: feat/2317_local-kind-stack-m3-m4-and-daemon-memory-limit
 - **Started**: 2026-12-09
-- **Phase**: implement
-- **Next step**: M4 reviewed, open PR; then close unit (T034); memory limit stays 8Gi (#2420)
+- **Phase**: close
+- **Next step**: close unit: tdd-verify, review, close PR
 
 ## Pull requests
 
@@ -21,7 +21,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2356 | M1 two daemon sidecars | merged | 7e8c10bdbb2b65df020611673515aa0948c310a2 |
 | #2362 | M2 daemons.resources | merged | 7ffd90f64865fdf3879b735b786ad8a96f02f7d6 |
 | #2489 | M3 MICOLD_LOCAL_DAEMONS | merged | 4e4b2f2b9618892e48ec4e2f193bd092b83e608d |
-| #2495 | M4 sign-in hints and doctor | open | |
+| #2495 | M4 sign-in hints and doctor | merged | 39f71e1c0806df26811277f48910bf1b2a230d1b |
 
 ## Milestones
 
@@ -29,8 +29,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|---|---|
 | M1 | T001–T012 | full | `mise run local-stack` runs daemon-0 and daemon-1, both registered as local-0/local-1 | #2356 | merged |
 | M2 | T013–T023 | full | every daemon container bounded by daemons.resources (local, tokens), overridable | #2362 | merged |
-| M3 | T024–T029 | light | MICOLD_LOCAL_DAEMONS 1..8 (default 2), bad value refused before any change | | merged |
-| M4 | T030–T033 | light | one sign-in line per daemon; doctor names each unsigned daemon | #2495 | open |
+| M3 | T024–T029 | light | MICOLD_LOCAL_DAEMONS 1..8 (default 2), bad value refused before any change | #2489 | merged |
+| M4 | T030–T033 | light | one sign-in line per daemon; doctor names each unsigned daemon | #2495 | merged |
 
 ## Decisions
 
@@ -82,6 +82,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 - M2 review A F9 (schema accepts any string/number, no `claims`): the shape is contracts/chart-values.md's; the API server validates quantities.
 | Milestone | Review | Finding | Why declined |
 |---|---|---|---|
+
+- Close, tdd-verify F5 (sign-in test pins the whole line): contracts/cli.md fixes the exact line and T030 asks for it; a reword is a contract change.
+- Close, tdd-verify F6 (`sleep 1` retry in local-stack-kind-live.sh): bounded loop in a CI-only live script; a change needs a live kind run, not a docs-only close PR.
 
 ## Handover
 
