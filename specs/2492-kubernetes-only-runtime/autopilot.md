@@ -29,7 +29,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M0 | T001-T002 | docs | ci-baseline.md before-measurements | #2506 | merged |
 | M1 | T003-T013, T004a | full | K2 moves, old paths re-export | #2507 | merged |
 | M2 | T014-T021, T018a | full | config --migrate, proof tests, check-removed-paths.sh | #2511 | merged |
-| M3 | T022-T024 | full | pod-mode e2e beside shared-pod | - | in review |
+| M3 | T022-T024 | full | pod-mode e2e beside shared-pod | #PR | in review |
 | M4 | T025a, T025-T027 | full | K1 tests off removed runtime; spawn tests on kind=kubernetes (needs G1) | - | todo |
 | M5a | T028c-T028d | light | chart default flips to pod (needs G1) | - | todo |
 | M5b | T028, T028a, T029-T031 | full | remove sidecar mode (needs G3) | - | todo |
@@ -76,6 +76,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 | B | 1 | M2 | 593096129fa5a0e7594c53b14a158f4e282d34d5 | dc01f0de534b74a679e1b477e6de0bba30d03261:593096129fa5a0e7594c53b14a158f4e282d34d5 | CLEAN (1 MINOR) |
 | A | 2 | M2 | 1d18c41e252c212b8dcce3de445431650363ddd8 | ed103eeeae61fa029931ba5e002798c7696e6bc4:1d18c41e252c212b8dcce3de445431650363ddd8 | CLEAN (fix diff) |
 | B | 2 | M2 | 1d18c41e252c212b8dcce3de445431650363ddd8 | ed103eeeae61fa029931ba5e002798c7696e6bc4:1d18c41e252c212b8dcce3de445431650363ddd8 | CLEAN (re-review of fix diff) |
+| A | 1 | M3 | c64389cd5793089bfd4ae807dc377ccfca124895 | 5b6f194acf51afa9ac2512b281a233c9d9108b0a:c64389cd5793089bfd4ae807dc377ccfca124895 | CHANGES: 1 BLOCKER (random enrollment token refused: install with count 0, minting is a ledger follow-up), 1 MAJOR (test could not fail: fixed), 1 MINOR fixed |
+| B | 1 | M3 | c64389cd5793089bfd4ae807dc377ccfca124895 | 5b6f194acf51afa9ac2512b281a233c9d9108b0a:c64389cd5793089bfd4ae807dc377ccfca124895 | CHANGES: 1 MAJOR (drift-M3.md added, fixed), 2 MINOR accepted (ledger follow-up) |
+| A | 2 | M3 | bf3af79ec67eb801b9e95c82b1841a77246ee862 | 64de8832d58ab7c9ab771254e193b01ebeef67ec:bf3af79ec67eb801b9e95c82b1841a77246ee862 | CLEAN (fix diff, after origin/main merge: already up to date) |
+| B | 2 | M3 | bf3af79ec67eb801b9e95c82b1841a77246ee862 | 64de8832d58ab7c9ab771254e193b01ebeef67ec:bf3af79ec67eb801b9e95c82b1841a77246ee862 | CLEAN (re-review of fix diff) |
 
 ## Declined review findings
 
