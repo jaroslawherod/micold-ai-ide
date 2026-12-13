@@ -96,3 +96,5 @@ None.
 ## Follow-ups not done
 
 - Kind e2e of the confirmation flow: #2354.
+
+- M3 PR #2501 red fix: confirmations.test.ts expectation gained `retained: false` (test-only; Jest 1948 pass locally). No new review round (test expectation only).
