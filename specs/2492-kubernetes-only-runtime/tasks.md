@@ -145,7 +145,7 @@
 
 ## Dependencies
 
-M0 none; M1 none; M2 after M1; M3 none; G1 before M4-M12; M4 after M1, M2, G1; M5a after M3, M4; G3 after M5a; M5b after G3; M6 after M4, G2; M7 after G1; M8 after M1, M4, M6, M7; M9 after M1, M4, M6, M7; M10 after M8, M9; M11 after M8-M10; M12 after M5b, M6, M7, M11; M13 after M5b, M6, M7, M11, M12.
+M0 none; M1 none; M2 after M1; M3 none; G1 before M4-M12; M4 after M1, M2, G1; M5a after M3, M4; G3 after M5a; M5b after G3; M6 after M4, G2; M7 after M4, G1; M8 after M1, M4, M6, M7; M9 after M1, M4, M6, M7; M10 after M8, M9; M11 after M8-M10; M12 after M5b, M6, M7, M11; M13 after M5b, M6, M7, M11, M12.
 
 **Open owner tasks (blocking, owner = repository owner)**: (1) a release tag containing M2, or a recorded waiver (G2); (2) whether a release must sit between the pod default flip and deleting sidecar mode (R8). Neither is answered; the conservative default holds until answered.
 
@@ -177,7 +177,7 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 
 ### M2 — Pure additions: migration, proofs, keep-list check
 
-- **Tasks**: T014–T021
+- **Tasks**: T014–T021 (T018a)
 - **Deliverable**: `micold-daemon config --migrate` works, the pod-unreachable proof test, runtime-variant test (ignored), `:` path test, `scripts/check-removed-paths.sh` exist.
 - **Satisfies**: US1 scenario 2; US5 scenario 2; FR-001, FR-014, FR-017, FR-018 (migration half)
 - **Verify**: `scripts/tests/check-removed-paths.test.sh`; targeted `cargo test` of the new tests; `micold-daemon config --migrate --dry-run` on a fixture
@@ -195,7 +195,7 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 
 ### M4 — K1 tests rewritten off the removed runtime (after G1)
 
-- **Tasks**: T025–T027
+- **Tasks**: T025a, T025–T027
 - **Deliverable**: no K1 test needs sandbox, SSH or provision, test counts unchanged.
 - **Satisfies**: FR-009, SC-003
 - **Verify**: before/after `cargo test -- --list` counts in the PR; CI green
@@ -213,7 +213,7 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 
 ### M5b — Remove chart sidecar mode (#2459, #2457)
 
-- **Tasks**: T028–T031 (T028a)
+- **Tasks**: T028, T028a, T029–T031 (not T028c, T028d: those are M5a)
 - **Deliverable**: the chart has no `daemons.mode`; e2e runs pod-only; #2459 and #2457 close.
 - **Satisfies**: US2 scenario 2; FR-006, FR-019
 - **Verify**: `scripts/chart-check.sh`, `scripts/tests/chart-*.test.sh`; CI `kube-chart`, `kube-e2e`
@@ -240,7 +240,7 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 
 ### M8 — Remove `sandbox/`
 
-- **Tasks**: T040–T042 (T041a–T041d)
+- **Tasks**: T040–T042 (T041a–T041d, T042a)
 - **Deliverable**: container runtime code, tests, feature and CI job gone; lockfile lost its dependencies.
 - **Satisfies**: US2; US3 scenario 1; FR-005 (part), FR-009, FR-012, FR-010
 - **Verify**: `scripts/check-removed-paths.sh crates/micold-core/src/sandbox`; `mise run check`; CI green
@@ -249,7 +249,7 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 
 ### M9 — Remove `ssh/`
 
-- **Tasks**: T043–T045 (T044a–T044d)
+- **Tasks**: T043–T045 (T044a–T044d, T045a)
 - **Deliverable**: SSH code, subcommands, `host:path` input, tests, feature and job gone; `:` local path still works.
 - **Satisfies**: US2; FR-004, FR-017, FR-012, FR-010
 - **Verify**: subcommand refusal test; T017 test; CI green
@@ -267,7 +267,7 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 
 ### M11 — Packaging, scripts, CI and release
 
-- **Tasks**: T049–T051 (T050a–T050b)
+- **Tasks**: T049–T051 (T050a–T050b, T051a)
 - **Deliverable**: removed jobs, workflow, packaging, scripts and mise tasks; classifier and `ci-complete` agree.
 - **Satisfies**: US3 scenarios 1–2; FR-010, FR-011
 - **Verify**: `bash scripts/tests/classify-change.test.sh`; `ci_gate_covers_every_job` test; CI green

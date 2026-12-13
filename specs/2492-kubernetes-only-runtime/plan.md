@@ -81,11 +81,11 @@ Order is forced by three rules recorded here and copied to `tasks.md`:
 | M2 | Pure additions: explicit `micold-daemon config --migrate` settings-key migration (never automatic before M6), FR-014 pod-unreachable proof test, runtime-variant test (`#[ignore]` with reason until M6), local-path-with-colon test (FR-017), keep-list check script (R1). | none | no |
 | M3 | #2457, additive half: pod-mode kind e2e as a second matrix entry beside the shared-pod one; render assertion that no volume is in both pod specs. | none | no |
 | **G1** | **#2502 merged.** | | |
-| M4 | Rewrite K1 tests that run through a removed runtime so they no longer need it (FR-009), still green on the old runtime. Pure test change. | G1 | tests only |
-| M5a/M5b | (after M4; M5a flips chart default to `pod`, then a release (G3, default), then M5b) #2459 and #2457, removal half: delete chart sidecar mode (`daemons.mode`, `daemon-<i>` dirs, shared `run` emptyDir, socket-only seed path in `files/seed-catalog.sh`, `e2e_link.rs` shared socket, `test-daemon`), flip the e2e to pod-only. Closes #2459 and #2457 on merge. | G1 | chart, e2e |
+| M4 | Rewrite K1 tests that run through a removed runtime so they no longer need it (FR-009), and move every daemon-spawning test to `kind = kubernetes`, still green on the old runtime. Pure test change. | G1, M1, M2 | tests only |
+| M5a/M5b | (after M4; M5a flips chart default to `pod`, then a release (G3, default), then M5b) #2459 and #2457, removal half: delete chart sidecar mode (`daemons.mode`, `daemon-<i>` dirs, shared `run` emptyDir, socket-only seed path in `files/seed-catalog.sh`, `e2e_link.rs` shared socket, `test-daemon`), flip the e2e to pod-only. Closes #2459 and #2457 on merge. | G1, M3, M4; M5b also G3 and M5a | chart, e2e |
 | **G2** | **M2's migration is released** (or waived by the owner in the ledger). | | |
 | M6 | Daemon starts only with `kind = kubernetes` (FR-003); retired settings keys fail start-up (FR-018); `Unsupported` registry entries round-trip (FR-008); FR-005 test un-ignored. | G1, G2, M4 | start-up paths |
-| M7 | Client API and web client surfaces (FR-007), generated types and schema. | G1 | client |
+| M7 | Client API and web client surfaces (FR-007), generated types and schema. | G1, M4 | client |
 | M8 | `sandbox/` (container) and daemon container branches, `sandbox_*` tests, feature `sandbox-real-runtime`, job `sandbox-runtime`, guide page `sandboxed-daemon.md`. | G1, M1, M4, M6, M7 | ~15k lines |
 | M9 | `ssh/`, `remote.rs`, `remote_*` tests, subcommands (FR-004), `RemoteLocation` (FR-017), feature `ssh-real-runtime`, job `ssh-remote`, guide pages `remote-daemons.md`, `remote-daemon-tailscale.md`. | G1, M1, M4, M6, M7 | ~8k lines |
 | M10 | `provision/` and `kube/` (K3), `kube-fake`. Re-runs the Q1 grep first. | G1, M1, M8, M9 | ~12k lines |
