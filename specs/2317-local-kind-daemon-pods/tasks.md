@@ -159,7 +159,7 @@ is not signed in.
 
 ## Phase 8: Polish & Cross-Cutting Concerns
 
-- [ ] T034 Run quickstart.md *Without a cluster* and, on a Linux host with kind, *With kind* steps 1 to 7; record the results in `specs/2317-local-kind-daemon-pods/quickstart.md` (SC-001..SC-006).
+- [X] T034 Run quickstart.md *Without a cluster* and, on a Linux host with kind, *With kind* steps 1 to 7; record the results in `specs/2317-local-kind-daemon-pods/quickstart.md` (SC-001..SC-006).
 
 ---
 
@@ -251,3 +251,15 @@ T034 (quickstart results, no code) is left to the close unit.
 
 - [P] = different files, no dependency on an incomplete task.
 - Commit after each task or logical group; stop at any checkpoint to validate the story alone.
+
+---
+
+## Phase 9: TDD remediation
+
+Added by `/speckit-tdd-verify` (verdict FAIL). The feature is not done until T035 and T036 are cleared. See `tdd/verification.md`.
+
+- [X] T035 [US2] Finding 1 (`scripts/tests/local-stack-kind.test.sh:292`, M3): record the red for T024. In a scratch copy, revert `scripts/local-stack-kind.sh` to before `1bd0df7c6`, run `scripts/tests/local-stack-kind.test.sh`, and append the failing `MICOLD_LOCAL_DAEMONS` lines to `tdd/cycle-log.md` as an M3 section. Done when the section shows each T024 assertion failing and then passing. Do the same for T025's live check from the first CI `local-stack-kind` run.
+- [X] T036 [US4] Finding 2 (`scripts/tests/local-stack-kind.test.sh:292-300`, M4): record the red for T030 the same way against the pre-`54cc07c94` `scripts/local-stack-kind.sh`, and add an M4 section to `tdd/cycle-log.md`. Done when it shows the sign-in assertions failing, then passing.
+- [X] T037 [US1] Finding 3 (`scripts/local-stack-kind-live.sh:60,104-111,116`): record the first CI `local-stack-kind` result (job URL and pass or fail) for T006, T017, T025 and T030 in `tdd/cycle-log.md`. Done when each live check has a CI run next to it.
+- [X] T038 [US3] Finding 4 (`scripts/tests/chart-local.test.sh:105-113`): run it with PyYAML (`pip install pyyaml`, or CI's chart job) and record `ok` counts for the `bounded` and PY7 to PY9 checks. Done when the log shows them passing.
+- [X] T039 [P] Finding 7 done (cycle-log note that the T013 limit became `8Gi` in #2420). ~~Finding 6~~ declined (see the ledger *Declined review findings*): the `sleep 1` retry stays. Original text: (`scripts/local-stack-kind-live.sh:108`, `tdd/cycle-log.md:50`): replace the `sleep 1` retry with a wait on the log line, and note in the cycle log that the T013 limit became `8Gi` in #2420. Done when `bash -n scripts/local-stack-kind-live.sh` passes.

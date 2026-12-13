@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2317
 - **Worktree branch**: feat/2317_local-kind-stack-m3-m4-and-daemon-memory-limit
 - **Started**: 2026-12-09
-- **Phase**: implement
-- **Next step**: M4 reviewed, open PR; then close unit (T034); memory limit stays 8Gi (#2420)
+- **Phase**: done
+- **Next step**: handoff
 
 ## Pull requests
 
@@ -21,7 +21,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2356 | M1 two daemon sidecars | merged | 7e8c10bdbb2b65df020611673515aa0948c310a2 |
 | #2362 | M2 daemons.resources | merged | 7ffd90f64865fdf3879b735b786ad8a96f02f7d6 |
 | #2489 | M3 MICOLD_LOCAL_DAEMONS | merged | 4e4b2f2b9618892e48ec4e2f193bd092b83e608d |
-| #2495 | M4 sign-in hints and doctor | open | |
+| #2495 | M4 sign-in hints and doctor | merged | 39f71e1c0806df26811277f48910bf1b2a230d1b |
+| #2496 | close (T034, TDD evidence, spec Closed) | open | |
 
 ## Milestones
 
@@ -29,8 +30,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|---|---|
 | M1 | T001–T012 | full | `mise run local-stack` runs daemon-0 and daemon-1, both registered as local-0/local-1 | #2356 | merged |
 | M2 | T013–T023 | full | every daemon container bounded by daemons.resources (local, tokens), overridable | #2362 | merged |
-| M3 | T024–T029 | light | MICOLD_LOCAL_DAEMONS 1..8 (default 2), bad value refused before any change | | merged |
-| M4 | T030–T033 | light | one sign-in line per daemon; doctor names each unsigned daemon | #2495 | open |
+| M3 | T024–T029 | light | MICOLD_LOCAL_DAEMONS 1..8 (default 2), bad value refused before any change | #2489 | merged |
+| M4 | T030–T033 | light | one sign-in line per daemon; doctor names each unsigned daemon | #2495 | merged |
 
 ## Decisions
 
@@ -68,6 +69,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M2 review B (conformance, sonnet) | 1 | M2 | 3f5f80e0c7b484ebe65f33b5b8d71c1517411d8b | 1f175d5db6c42c3cfef176cdd4775417c12ff16b:3f5f80e0c7b484ebe65f33b5b8d71c1517411d8b | CLEAN: no plan drift; chart-check ok; render checked; Python checks and live job left to CI |
 | Review B | 1 | 2489 | 1bd0df7c62ca993829c99b138a24f4b9821d10ad | 242ab22200593a4213f5d77b9273713c2047f8bc:50d89ca1b906963e463d4d08843ca641d342e019 | CLEAN |
 | Review B | 1 | 2495 | 54cc07c94203042e044cb2f2abc02d47bb296f8b | 00c667871dcc276de7ecf86c18b9d06f64b1b710:b52f03a2e276232f726067baf7f309af5e6466fe | CLEAN |
+| Close review | 1 | 2496 | 47d1a556e7adff47b553f93d64230332724b45b4 | 5f1f3ce6b981fd2d8f2a3337ae1245463c84d53b:1d47d8af72d4a96e0475fdc180b98b193414c73a | CHANGES: 1 MAJOR, 1 MINOR fixed; 1 MINOR declined |
+| Close review | 2 | 2496 | 47d1a556e7adff47b553f93d64230332724b45b4 | 995a18344c06c14c9df6f645948cd6ca6d1cfdfa:1d47d8af72d4a96e0475fdc180b98b193414c73a | CLEAN |
 
 ## Declined review findings
 
@@ -82,6 +85,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 - M2 review A F9 (schema accepts any string/number, no `claims`): the shape is contracts/chart-values.md's; the API server validates quantities.
 | Milestone | Review | Finding | Why declined |
 |---|---|---|---|
+
+- Close, tdd-verify F5 (sign-in test pins the whole line): contracts/cli.md fixes the exact line and T030 asks for it; a reword is a contract change.
+- Close, tdd-verify F6 (`sleep 1` retry in local-stack-kind-live.sh): bounded loop in a CI-only live script; a change needs a live kind run, not a docs-only close PR.
 
 ## Handover
 

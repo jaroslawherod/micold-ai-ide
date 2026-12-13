@@ -58,3 +58,39 @@ T021/T022 are docs. T023: `scripts/chart-check.sh` exit 0 (`chart-check: ok (11 
 `chart-local.test.sh` shell checks ok, Python checks CI; `local-stack-kind.test.sh` CI (port, above).
 `--set daemons.resources.limits.memory=null` removes that key; `daemons.resources=null` renders none.
 Refactor: none needed (one `bounded` helper serves T013, T014 and T016).
+
+Note (close unit, 2026-12-13): the M2 rows above record `memory: 6Gi`, the limit when they ran. #2420
+raised the default to `8Gi` (OOM kills, #2383); the tests now assert `8Gi`.
+
+# TDD cycle log: 2317 M3 (T024-T029)
+
+Red recorded after the fact by the close unit (T035): the merged test file of #2489 run against
+`scripts/local-stack-kind.sh` as it was before (`4e4b2f2b9^`), in a scratch copy.
+
+| Task | Test | Red (pre-change script) | Green |
+|---|---|---|---|
+| T024 | `local-stack-kind.test.sh` `MICOLD_LOCAL_DAEMONS` cases | 12 FAIL, exit 12: `helm` and `empty daemons` argv lack `--set daemons.count=2`; `=1` and `=3` give no `daemons.count` and wrong data dirs (2 each); `0`, `9`, `02`, `-1`, `two`, `1.5` not refused (`rc=124`: the old script runs on) | 69 ok at main 39f71e1c0 |
+| T025 | live check in `local-stack-kind-live.sh` | not run locally (no kind, D8) | CI `local stack on kind` on #2489: pass ([job](https://github.com/jaroslawherod/micold-ai-ide/actions/runs/49097947236/job/151030090700)) |
+
+# TDD cycle log: 2317 M4 (T030-T033)
+
+Red recorded the same way (T036): #2495's test file against `39f71e1c0^`.
+
+| Task | Test | Red (pre-change script) | Green |
+|---|---|---|---|
+| T030 | `local-stack-kind.test.sh` sign-in lines | 3 FAIL, exit 3: one line, `-c daemon-0 -- claude   (then /login, once)`, no `daemon-1` | 69 ok at main 39f71e1c0 |
+| T030 (live) | `local-stack-kind-live.sh` sign-in check | not run locally | CI on #2495: `the start-up summary has a sign-in line for daemon-0 and daemon-1` ([job](https://github.com/jaroslawherod/micold-ai-ide/actions/runs/49104567727/job/151050211051)) |
+| T031 | `local-stack-doctor.test.sh` | characterization, passed at once (research.md R1) | 6 ok |
+
+# Live checks in CI (T037)
+
+| Check | First CI run of its PR |
+|---|---|
+| T006 (M1) | #2356 `local stack on kind`: pass ([job](https://github.com/jaroslawherod/micold-ai-ide/actions/runs/48732675408/job/149805662532)) |
+| T017 (M2) | #2362: pass ([job](https://github.com/jaroslawherod/micold-ai-ide/actions/runs/48749416461/job/149862900722)) |
+| T025 (M3) | #2489: pass (above) |
+| T030 (M4) | #2495: pass (above) |
+
+`chart-local.test.sh` (T038: `bounded`, PY7 to PY9) needs PyYAML, absent on the close unit's host;
+its Python checks pass in CI's `local stack on kind` job (`ci/local.yaml: daemon-0 and daemon-1
+bounded by the default daemons.resources`, run 49104567727).
