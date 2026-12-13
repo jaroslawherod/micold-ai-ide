@@ -93,4 +93,20 @@ rejects "bootstrapCodeFile under /etc/micold/auth without auth.secret is refused
 # A persistent data volume alone is enough for enrollment (the CA is generated and kept).
 if render enrollpv --set orchestrator.enroll.enabled=true; then ok "enroll with persistence and no ca.secret renders"; else fail "enroll with persistence and no ca.secret renders ($(cat "$work/enrollpv.err"))"; fi
 
+# The in-cluster daemon example (#1740 M5, T041, FR-012, US6-1): a StatefulSet that enrolls with a token
+# from a Secret and the CA fingerprint from a ConfigMap key, links through the in-cluster link
+# Service, and never mounts the CA key.
+ex="$ROOT/deploy/examples/daemon-statefulset.yaml"
+if [ -f "$ex" ]; then ok "the daemon example exists"; else fail "the daemon example exists ($ex)"; fi
+if [ -f "$ex" ] && ! grep -q 'ca\.key' "$ex"; then ok "the daemon example never names ca.key"; else fail "the daemon example never names ca.key"; fi
+if [ -f "$ex" ] && grep -q 'kind: StatefulSet' "$ex" && grep -q -- '--ca-sha256' "$ex" \
+  && grep -q 'key: daemonExample.caSha256' "$ex" && grep -q -- '--token-file' "$ex"; then
+  ok "the daemon example enrolls with a token file and the pinned CA fingerprint"
+else fail "the daemon example enrolls with a token file and the pinned CA fingerprint"; fi
+if [ -f "$ex" ] && grep -qE 'url = "https://[a-z-]+-orchestrator-link\.[^ ]*\.svc:8443"' "$ex" \
+  && grep -q 'ghcr.io/jaroslawherod/micold-daemon:' "$ex"; then
+  ok "the daemon example links through the in-cluster link Service and names the daemon image"
+else fail "the daemon example links through the in-cluster link Service and names the daemon image"; fi
+if [ -f "$ex" ] && ! grep -qE '(token|password|secret)[A-Za-z]*: *[A-Za-z0-9+/=]{16,}$' "$ex"; then ok "the daemon example holds no secret value"; else fail "the daemon example holds no secret value"; fi
+
 finish chart-secrets

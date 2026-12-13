@@ -1,0 +1,149 @@
+#!/usr/bin/env bash
+# The production path end to end on kind (#1740 M5, T043, FR-009, FR-010, FR-015, US5, US3-3): CI's
+# `kube-prod-e2e` job runs this. A kind cluster (deploy/kind/prod.yaml) with Envoy Gateway,
+# CloudNativePG and the Gateway API CRDs from the pinned manifests (scripts/install-kube-tools.sh
+# gateway-api envoy-gateway cloudnative-pg), the Gateway of deploy/e2e/gateway.yaml, then the chart
+# with ci/prod.yaml and random OAuth, enrollment, CA and link Secrets. It checks:
+#   - the HTTPRoute reaches the API through the Gateway's NodePort (the sign-in, enrollment and session
+#     flow is the `gateway` suite, T042, which waits for #1742: it runs here once its directory exists);
+#   - the secret scan (SC-004, FR-009): no random Secret value in `helm get values`, a container's
+#     environment or the pod logs;
+#   - the config checksum rollout (FR-010): a changed ConfigMap changes the checksum annotation and
+#     rolls the pod;
+#   - Secret rotation (US3-3): a changed OAuth Secret and a rollout, and the new pod reads the new file.
+# Needs docker or podman, kind, kubectl, helm, cargo and openssl; Linux amd64 only (a skip line elsewhere).
+#
+#   MICOLD_E2E_CLUSTER  kind cluster name (micold-prod)   MICOLD_E2E_NAMESPACE  release namespace (micold)
+#   MICOLD_E2E_KEEP=1   keep the cluster afterwards        MICOLD_E2E_LOG_DIR    failure logs (target/e2e-logs/<cluster>)
+# Exit status is the first failing step's.
+
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+SCRIPT_NAME=e2e-kind-prod
+CLUSTER="${MICOLD_E2E_CLUSTER:-micold-prod}"
+NS="${MICOLD_E2E_NAMESPACE:-micold}"
+LOG_DIR="${MICOLD_E2E_LOG_DIR:-$ROOT/target/e2e-logs/$CLUSTER}"
+CHART="$ROOT/deploy/helm/micold"
+IMAGE_TAG=e2e
+HOST=micold.e2e.test
+# shellcheck source=e2e-kind-common.sh
+. "$ROOT/scripts/e2e-kind-common.sh"
+require_environment openssl curl
+
+work="$(mktemp -d "${TMPDIR:-/tmp}/micold-prod-XXXXXX")"
+kind delete cluster --name "$CLUSTER" >/dev/null 2>&1 || true
+trap 'rm -rf "$work"; finish_run $?' EXIT
+
+say "creating kind cluster $CLUSTER (deploy/kind/prod.yaml) while building the images"
+kind create cluster --name "$CLUSTER" --config "$ROOT/deploy/kind/prod.yaml" --wait 300s
+build_orchestrator_image "ghcr.io/jaroslawherod/micold-orchestrator:$IMAGE_TAG"
+"$ROOT/scripts/build-lock.sh" "$CONTAINER_RT" build -f "$ROOT/Dockerfile.orchestrator" --target fake-idp -t "micold-fake-idp:$IMAGE_TAG" "$ROOT"
+kind_load_image "$CLUSTER" "micold-fake-idp:$IMAGE_TAG"
+
+say "installing Gateway API, Envoy Gateway and CloudNativePG at their pinned versions"
+apply_server_side "$(manifest gateway-api)"
+apply_server_side "$(manifest envoy-gateway)"
+wait_deployment envoy-gateway-system envoy-gateway 300s
+apply_server_side "$(manifest cloudnative-pg)"
+wait_deployment cnpg-system cnpg-controller-manager 300s
+k apply -f "$ROOT/deploy/e2e/gateway.yaml" >/dev/null
+
+say "making the random Secrets"
+k create namespace "$NS"
+gh_secret="$(openssl rand -hex 16)"
+google_secret="$(openssl rand -hex 16)"
+token="$(openssl rand -hex 16)"
+openssl req -x509 -newkey rsa:2048 -nodes -keyout "$work/ca.key" -out "$work/ca.crt" -days 2 -subj "/CN=micold e2e CA" 2>/dev/null
+openssl req -newkey rsa:2048 -nodes -keyout "$work/link.key" -out "$work/link.csr" -subj "/CN=micold-orchestrator-link" 2>/dev/null
+printf 'subjectAltName=DNS:micold-orchestrator-link,DNS:micold-orchestrator-link.%s.svc,DNS:micold-orchestrator-link.%s.svc.cluster.local\n' "$NS" "$NS" >"$work/link.ext"
+openssl x509 -req -in "$work/link.csr" -CA "$work/ca.crt" -CAkey "$work/ca.key" -CAcreateserial -out "$work/link.crt" -days 2 -extfile "$work/link.ext" 2>/dev/null
+k -n "$NS" create secret generic micold-auth --from-literal=github-secret="$gh_secret" --from-literal=google-secret="$google_secret"
+k -n "$NS" create secret generic micold-daemon-tokens --from-literal=token-0="$token"
+k -n "$NS" create secret generic micold-ca --from-file=ca.key="$work/ca.key" --from-file=ca.crt="$work/ca.crt"
+k -n "$NS" create secret tls micold-link-tls --cert="$work/link.crt" --key="$work/link.key"
+sed "s|micold-fake-idp:local|micold-fake-idp:$IMAGE_TAG|" "$ROOT/deploy/e2e/fake-idp.yaml" | k -n "$NS" apply -f - >/dev/null
+k -n "$NS" wait pod/fake-idp --for=condition=Ready --timeout=120s >/dev/null
+
+install_chart() { helm upgrade --install micold "$CHART" -n "$NS" --kube-context "kind-$CLUSTER" -f "${1:-$CHART/ci/prod.yaml}" \
+  --set image.tag="$IMAGE_TAG" --set capabilityChecks=true --wait --timeout 420s; }
+say "installing the chart with ci/prod.yaml"
+install_chart
+
+rc=0
+note_rc() { [ "$rc" -ne 0 ] || rc=$1; }
+status_through_gateway() { curl -s -o /dev/null -w '%{http_code}' -m 10 -H "Host: $HOST" "http://127.0.0.1:18080$1" || true; }
+
+# The route reaches the orchestrator: its own answer for a WebSocket path without an upgrade, never
+# the gateway's 404 (no route) or 503 (no healthy upstream).
+say "checking the HTTPRoute reaches the API through the Gateway"
+code="000"
+for _ in $(seq 1 30); do
+  code="$(status_through_gateway /api/ws)"
+  case "$code" in 000 | 404 | 503) sleep 2 ;; *) break ;; esac
+done
+case "$code" in 000 | 404 | 503) say "GET /api/ws through the Gateway answered $code" >&2; note_rc 1 ;; *) say "GET /api/ws through the Gateway answered $code" ;; esac
+
+# The gateway suite (T042): sign-in, a linked daemon and a structured session, then the pod delete.
+if [ -f "$ROOT/crates/micold-e2e/tests/gateway/main.rs" ]; then
+  say "running the gateway suite"
+  MICOLD_E2E=1 MICOLD_E2E_REQUIRED=1 MICOLD_E2E_NAMESPACE="$NS" MICOLD_E2E_CONTEXT="kind-$CLUSTER" MICOLD_E2E_HOST="$HOST" \
+    MICOLD_E2E_GATEWAY_URL=http://127.0.0.1:18080 MICOLD_E2E_GH_SECRET="$gh_secret" MICOLD_E2E_ENROLL_TOKEN="$token" \
+    "$ROOT/scripts/build-lock.sh" cargo test -p micold-e2e --test gateway -- --test-threads=1 || note_rc $?
+else
+  say "gateway suite: skipped, crates/micold-e2e/tests/gateway is T042 and waits for #1742"
+fi
+
+# secret_scan: every random value is searched for in `helm get values`, a container's environment and
+# the logs; a hit names the label, never the value.
+secret_scan() {
+  local env_dump logs values label value
+  values="$(helm get values micold -n "$NS" --kube-context "kind-$CLUSTER" --all 2>&1)"
+  env_dump="$(k -n "$NS" exec deploy/micold-orchestrator -c orchestrator -- env 2>&1 || true)"
+  logs="$(k -n "$NS" logs --all-containers -l app.kubernetes.io/instance=micold --tail=-1 2>&1 || true)"
+  for pair in "github-secret:$gh_secret" "google-secret:$google_secret" "enrollment-token:$token"; do
+    label="${pair%%:*}"
+    value="${pair#*:}"
+    for corpus in values env_dump logs; do
+      if grep -qF -- "$value" <<<"${!corpus}"; then
+        say "secret scan: $label found in $corpus" >&2
+        return 1
+      fi
+    done
+  done
+}
+say "scanning helm values, the container environment and the logs for the random secrets"
+secret_scan && say "secret scan: clean" || note_rc 1
+
+# The pod's name and checksum annotation now, and again after a ConfigMap change.
+pod_uid() { k -n "$NS" get pods -l app.kubernetes.io/component=orchestrator -o jsonpath='{.items[0].metadata.uid}'; }
+checksum() { k -n "$NS" get deployment micold-orchestrator -o jsonpath='{.spec.template.metadata.annotations.checksum\/config}'; }
+say "checking a ConfigMap change restarts the pod"
+before_uid="$(pod_uid)"
+before_sum="$(checksum)"
+sed 's|10.0.0.0/8|10.0.0.0/8", "172.16.0.0/12|' "$CHART/ci/prod.yaml" >"$work/prod-changed.yaml"
+if ! install_chart "$work/prod-changed.yaml"; then note_rc 1; fi
+after_uid="$(pod_uid)"
+after_sum="$(checksum)"
+if [ -n "$before_sum" ] && [ "$before_sum" != "$after_sum" ] && [ "$before_uid" != "$after_uid" ]; then
+  say "config checksum changed and the pod was replaced"
+else
+  say "config checksum rollout: checksum $before_sum -> $after_sum, pod $before_uid -> $after_uid" >&2
+  note_rc 1
+fi
+
+# Secret rotation: the pod reads the OAuth Secret from a file, so a new value needs a rollout and the
+# new pod must read it. The file is read through an ephemeral container sharing the pod's processes.
+say "checking a rotated OAuth Secret reaches the restarted pod"
+rotated="$(openssl rand -hex 16)"
+k -n "$NS" patch secret micold-auth --type merge -p "{\"stringData\":{\"github-secret\":\"$rotated\"}}" >/dev/null
+k -n "$NS" rollout restart deployment/micold-orchestrator >/dev/null
+k -n "$NS" rollout status deployment/micold-orchestrator --timeout=300s
+pod="$(k -n "$NS" get pods -l app.kubernetes.io/component=orchestrator --field-selector=status.phase=Running -o jsonpath='{.items[0].metadata.name}')"
+seen="$(k -n "$NS" debug "pod/$pod" -q -i --image=docker.io/library/busybox:1.37.0 --target=orchestrator --profile=general -- \
+  sh -c 'for p in /proc/[0-9]*; do cat "$p/root/etc/micold/auth/github-secret" 2>/dev/null && break; done' 2>/dev/null || true)"
+if [ "$seen" = "$rotated" ]; then say "the new pod reads the rotated secret"; else say "the new pod does not read the rotated secret" >&2; note_rc 1; fi
+gh_secret="$rotated"
+secret_scan && say "secret scan after the rotation: clean" || note_rc 1
+
+exit "$rc"

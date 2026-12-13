@@ -1069,6 +1069,84 @@ jobs:
           path: target/e2e-logs
           if-no-files-found: ignore
 
+  kube-prod-e2e:
+    name: production path end to end on kind (linux)
+    # #1740 M5 (FR-009, FR-010, FR-015, SC-001, SC-004): Envoy Gateway and CloudNativePG on a throwaway
+    # kind cluster, the chart installed with ci/prod.yaml and random Secrets, the route checked through the
+    # Gateway's NodePort, the secret scan, the config checksum rollout and a Secret rotation, by
+    # scripts/e2e-kind-prod.sh. The sign-in, daemon and pod-delete flow is the `gateway` suite (#1740 T042,
+    # waiting for #1742). Gated like kube-e2e: on demand on a pull request (`run-e2e`), always on main.
+    needs: classify
+    if: >-
+      ${{ !cancelled()
+      && needs.classify.result == 'success'
+      && needs.classify.outputs.docs_only != 'true'
+      && needs.classify.outputs.run_e2e == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/peak-memory
+      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Install kind, kubectl, helm and the pinned cluster manifests
+        run: |
+          set -euo pipefail
+          scripts/install-kube-tools.sh kind kubectl helm gateway-api envoy-gateway cloudnative-pg
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Run the production-path end to end
+        env:
+          DOCKER_BUILDKIT: "1"
+          MICOLD_NO_BUILD_LOCK: "1"
+        run: scripts/e2e-kind-prod.sh
+      - name: Upload the failure logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kube-prod-e2e-logs
+          path: target/e2e-logs
+          if-no-files-found: ignore
+
+  kube-policy:
+    name: network policy end to end on kind with Calico (linux)
+    # #1740 M5 (FR-006, US4-1, US4-2): a kind cluster without its default CNI and with Calico, the chart
+    # installed with ci/policy-e2e.yaml, and the `policy` suite probing what the NetworkPolicies allow,
+    # by scripts/e2e-kind-policy.sh. Gated like kube-e2e.
+    needs: classify
+    if: >-
+      ${{ !cancelled()
+      && needs.classify.result == 'success'
+      && needs.classify.outputs.docs_only != 'true'
+      && needs.classify.outputs.run_e2e == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/peak-memory
+      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Install kind, kubectl, helm and Calico at their pinned versions
+        run: |
+          set -euo pipefail
+          scripts/install-kube-tools.sh kind kubectl helm calico
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Run the network policy end to end
+        env:
+          DOCKER_BUILDKIT: "1"
+          MICOLD_NO_BUILD_LOCK: "1"
+        run: scripts/e2e-kind-policy.sh
+      - name: Upload the failure logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kube-policy-logs
+          path: target/e2e-logs
+          if-no-files-found: ignore
+
   local-stack-kind:
     name: local stack on kind (linux)
     # #1732 M5 (FR-019..FR-023, SC-008): `mise run local-stack`'s kind mode for real, which no cloud
@@ -1250,7 +1328,7 @@ jobs:
   # repository.
   ci-complete:
     name: ci complete
-    needs: [classify, lint, shell, fail-fast, client, client-e2e, client-e2e-stack, test-build, test, test-extra, linux-daemons, sandbox-runtime, ssh-remote, kube-chart, kube-e2e, local-stack-kind, assertions, docs, diff-coverage, mutants]
+    needs: [classify, lint, shell, fail-fast, client, client-e2e, client-e2e-stack, test-build, test, test-extra, linux-daemons, sandbox-runtime, ssh-remote, kube-chart, kube-e2e, kube-prod-e2e, kube-policy, local-stack-kind, assertions, docs, diff-coverage, mutants]
     # Load-bearing. Without it the implicit `success()` applies, so this job would be *skipped*
     # whenever a covered job failed -- and a skipped check reports success. The gate would go green
     # exactly when the run went red. `crates/micold-core/tests/ci_gate_covers_every_job.rs` asserts
@@ -1293,6 +1371,8 @@ jobs:
           SSHREMOTE: ${{ needs.ssh-remote.result }}
           KUBECHART: ${{ needs.kube-chart.result }}
           KUBEE2E: ${{ needs.kube-e2e.result }}
+          KUBEPRODE2E: ${{ needs.kube-prod-e2e.result }}
+          KUBEPOLICY: ${{ needs.kube-policy.result }}
           LOCALSTACKKIND: ${{ needs.local-stack-kind.result }}
           # #2475: whether the e2e jobs were asked for; the verdict names the ones that were skipped.
           RUN_E2E: ${{ needs.classify.outputs.run_e2e }}
