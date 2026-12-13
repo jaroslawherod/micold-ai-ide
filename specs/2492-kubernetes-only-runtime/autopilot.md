@@ -68,6 +68,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | B | 1 | M1 | a57a97fea233030fd791d90e5cb70a0b096e923d | e37369c8b903517640864af26dbe1f36e0a80226:887c97936956de1aca19525e28fa1c5b544240df | CHANGES: 1 MAJOR (drift-M1.md added, fixed, doc only) |
 | B | 2 | M1 | 2b6c274704b6e7b03320b520f5df48400bb30d63 | 2abf15759e396ced584ec84072b8347ea53ffef2:2b6c274704b6e7b03320b520f5df48400bb30d63 | CLEAN (re-review after merge of origin/main and the drift record) |
 | A | 2 | M1 | f7e8ecef2cfdb59cedd7c56c6679a274f01c1943 | 77cec4164e3f139621d9a19396a8add032c9ca7a:f7e8ecef2cfdb59cedd7c56c6679a274f01c1943 | CLEAN (fresh review of the full diff at this head) |
+| A | 3 | M1 | 76600b1f7ae2874a63aff541bf3186dd4b8dbecd | 9737457e81eca698b423e7b8ee4c8d2c077d7cef:76600b1f7ae2874a63aff541bf3186dd4b8dbecd | CLEAN (fix diff: state.rs back to origin/main, reviewed at 371acb60a) |
+| B | 3 | M1 | 76600b1f7ae2874a63aff541bf3186dd4b8dbecd | 9737457e81eca698b423e7b8ee4c8d2c077d7cef:76600b1f7ae2874a63aff541bf3186dd4b8dbecd | CHANGES: 1 MAJOR at 371acb60a (drift row path spelled short), fixed, prose only, plan-drift.sh exit 0 checked |
 
 ## Declined review findings
 
