@@ -139,7 +139,7 @@ orchestrator out of the cluster if the ranges are the cluster's real pod and ser
 defaults are the three private ranges, which cover most clusters; a cluster that uses other ranges
 (for example `100.64.0.0/10`) must set them, or pods there stay reachable on 443.
 
-The `Cluster` carries `helm.sh/resource-policy: keep`, so `helm uninstall` leaves it and its data; delete it yourself. The policy confines the daemon sidecars too (`daemons.count>0` is a test setup) and the 443 rule is IPv4 (`0.0.0.0/0`).
+The `Cluster` carries `helm.sh/resource-policy: keep`, so `helm uninstall` leaves it and its data; delete it yourself. The policy confines the daemon sidecars too (`daemons.count>0` is a test setup); `daemons.mode=pod` pods are not selected by these policies and the 443 rule is IPv4 (`0.0.0.0/0`).
 
 `serviceMonitor.enabled` scrapes the ops port's `/metrics`; the endpoint itself is #1742, so the target stays down until it merges. Both it
 and `cloudnativepg.enabled` fail the render with the CRD named when the CRD is missing
