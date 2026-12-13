@@ -18,12 +18,13 @@ finds this file by its **Worktree branch** line. Keep it true.
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
 | #2505 | design | merged | 803f728d36d2393206b20a815e621ab6db030c34 |
+| #2506 | M0 | open | - |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M0 | T001-T002 | docs | ci-baseline.md before-measurements | (this PR) | in review |
+| M0 | T001-T002 | docs | ci-baseline.md before-measurements | #2506 | in review |
 | M1 | T003-T013, T004a | full | K2 moves, old paths re-export | - | todo |
 | M2 | T014-T021, T018a | full | config --migrate, proof tests, check-removed-paths.sh | - | todo |
 | M3 | T022-T024 | full | pod-mode e2e beside shared-pod | - | todo |
