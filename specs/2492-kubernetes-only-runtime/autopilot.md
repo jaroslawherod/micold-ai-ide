@@ -62,6 +62,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Tasks | 2 | design | 28e2c742c7be0646cfc82f1cd7cf5a147418baea | 60ce8e3:3151ada | CHANGES: 2 MAJOR listing (fixed) |
 | B M0 | 1 | ci-baseline.md | pending | ece201a:c5abd10 | CLEAN (1 MINOR declined: .rs counts are grep of git show --stat) |
 | Tasks | 3 | design | 28e2c742c7be0646cfc82f1cd7cf5a147418baea | 040c5e0:6514215 | CLEAN (1 MINOR: range IDs, accepted) |
+| B M0 | 1 | ci-baseline.md | 8dd342efb56f9937963e45cddabb25470d480a0b | ece201a:c5abd10 | CLEAN |
 
 ## Declined review findings
 
