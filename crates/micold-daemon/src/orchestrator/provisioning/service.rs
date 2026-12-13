@@ -391,7 +391,6 @@ impl ProvisioningService {
         if attempts.is_empty() {
             return Ok(ServerBody::StartAttempt {
                 steps: Vec::new(),
-                output_tail: Vec::new(),
                 failure: row.failure,
             });
         }
@@ -418,11 +417,7 @@ impl ProvisioningService {
             ProvisionState::Failed { failure } => Some(failure),
             _ => None,
         });
-        Ok(ServerBody::StartAttempt {
-            steps,
-            output_tail: latest.output_tail.lines().map(str::to_owned).collect(),
-            failure,
-        })
+        Ok(ServerBody::StartAttempt { steps, failure })
     }
 }
 

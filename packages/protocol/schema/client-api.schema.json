@@ -6575,13 +6575,6 @@
         {
           "description": "The answer to `add_provisioned_daemon` and `edit_provisioned_daemon`.",
           "properties": {
-            "public_key": {
-              "description": "For SSH, the public key to authorize on the host.",
-              "type": [
-                "string",
-                "null"
-              ]
-            },
             "row": {
               "allOf": [
                 {
@@ -6704,13 +6697,6 @@
               ],
               "description": "Why it failed, when it did."
             },
-            "output_tail": {
-              "description": "The last lines of the tool's output, scrubbed.",
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            },
             "steps": {
               "description": "The steps run so far, in order.",
               "items": {
@@ -6725,8 +6711,7 @@
           },
           "required": [
             "type",
-            "steps",
-            "output_tail"
+            "steps"
           ],
           "type": "object"
         },

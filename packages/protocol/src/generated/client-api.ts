@@ -1508,10 +1508,6 @@ export type ServerMessage1 =
     }
   | {
       /**
-       * For SSH, the public key to authorize on the host.
-       */
-      public_key?: string | null;
-      /**
        * The stored row.
        */
       row: ProvisionedSummary;
@@ -1554,10 +1550,6 @@ export type ServerMessage1 =
        * Why it failed, when it did.
        */
       failure?: FailureRecord | null;
-      /**
-       * The last lines of the tool's output, scrubbed.
-       */
-      output_tail: string[];
       /**
        * The steps run so far, in order.
        */

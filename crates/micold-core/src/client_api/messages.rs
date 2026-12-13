@@ -1840,8 +1840,6 @@ pub enum ServerBody {
     StartAttempt {
         /// The steps run so far, in order.
         steps: Vec<StartStepRow>,
-        /// The last lines of the tool's output, scrubbed.
-        output_tail: Vec<String>,
         /// Why it failed, when it did.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         failure: Option<FailureRecord>,
