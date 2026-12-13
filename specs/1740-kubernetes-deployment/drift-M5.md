@@ -11,5 +11,6 @@
 | `scripts/e2e-kind.sh` (UNPLANNED), `.gitattributes` (UNPLANNED) | the existing harness must skip the `policy` and `gateway` suite dirs; the new scripts are `micold-kube` paths for T044/T047 gating |
 | `scripts/ci-complete-verdict.sh` (UNPLANNED), `scripts/tests/ci-complete-verdict.test.sh` (UNPLANNED), `scripts/tests/install-kube-tools.test.sh` (UNPLANNED) | the two new jobs join `ci complete`; T039 changes the install script's test |
 | `crates/micold-e2e/tests/gateway/main.rs` (MISSING) | T042, deferred by D11 until #1742 merges |
+| `scripts/ci-plan-miss.sh` (UNPLANNED) | maps the two new job names to the `kube` group, so ci-plan-miss files a miss when the plan skips them |
 
 The example runs `/usr/local/bin/micold-daemon` (published daemon image); the e2e daemon image has `/micold-daemon`, so the later T042 unit seds the path when it applies the example.
