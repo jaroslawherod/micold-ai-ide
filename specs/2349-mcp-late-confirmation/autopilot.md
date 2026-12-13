@@ -18,12 +18,13 @@ finds this file by its **Worktree branch** line. Keep it true.
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
 | #2355 | design (spec, plan, tasks) | merged | 5d4ed3adecdafa04b20e00995f4a2fd28d3373ca |
+| #2488 | M1 | open | — |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T015 | full | Late confirmation by follow-up call: `pending` with id, 10 min retained prompt, `confirmation_id` follow-up performs once after all re-checks | — | in progress |
+| M1 | T001–T015 | full | Late confirmation by follow-up call: `pending` with id, 10 min retained prompt, `confirmation_id` follow-up performs once after all re-checks | #2488 | open |
 | M2 | T016–T024 | full | Named confirmation outcomes with id and own message; retained prompts withdrawn on target/caller gone; audit; 034 contract | — | planned |
 | M3 | T025–T035 | full | Retained prompt in the client: `retained` on the wire (protocol 110), dialog wording and countdown | — | planned |
 
@@ -73,8 +74,7 @@ clippy green; nextest 8226 passed, 47 failed, none in the diff's area (mcp_cross
 env vars in tests expecting a clean env (gh_shim, git_credential*, structured_session), setsid/process-group and
 file-mode checks, daemon spawn/idle tests. Recording the tree to let CI validate was refused by the permission
 classifier, so nothing is pushed.
-**Next step**: run `mise run gate` in a clean environment (or get the user's OK to let CI validate), then push
-and open `feat(2349): answer a confirmation late by repeating the call with confirmation_id (#2349)` per pr.md.
+**Next step**: PR #2488 open; wait on CI and merge (merge.md).
 
 ## Open escalation
 
