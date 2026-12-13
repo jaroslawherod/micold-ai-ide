@@ -45,7 +45,7 @@ whether to merge.
 |---|---|---|---|---|---|---|---|
 
 State: `queued N` (N is the start order, see "Queue"), `starting`, `running`, `asking`, `done`, `failed`, `unreachable`. A unit whose child sent
-`DONE <unit>: ...` gets `DONE received` in its row (write the message there); a cleaned unit also
+`DONE <unit>: ...` (see "Message format") gets `DONE received` in its row (write the message there); a cleaned unit also
 gets `worktree deleted` (see "Cleanup of done units"). A context reset gets `reset requested`, then
 `reset done <date>` (see "Context reset on request"). On a restart read
 the ledger first, then `list_sessions` and `list_worktrees` (unfiltered); continue, never rebuild.
@@ -76,12 +76,12 @@ else goes through you.
    Orchestrator context: bot <bot-name>, you are depth <d> of <limit>.
    You can reach only your parent (the bot or your parent session), your siblings and your children.
    Send every question and every message for anyone else to your parent with `send_parent_input`;
-   it forwards it. Start each question with `Q <unit>:`, then the question, then options as
-   `1) ... 2) ...`, then `Recommended: <n>` with the reason. Ask only what the repo cannot answer.
+   it forwards it. Use the formats of "Message format" below (kinds `Q`, `STATUS`, `DONE`, `BLOCKED`,
+   labelled lines, unit id `u<issue>`). Ask only what the repo cannot answer.
    You may create child sessions only if d < <limit>; a child gets depth d+1 and this same block.
    You own the task end to end: merge your own PR on green, close its issue, mark the task done,
-   and only then send `DONE <unit>: merged <PR> <SHA>, issue closed` (or `DONE <unit>: <result,
-   follow-up>` when there is no PR) to your parent.
+   and only then send `DONE <unit>: <summary>` with its labelled lines (Result, PR, Criteria,
+   Followups, Cleanup) to your parent. Send `STATUS` at each milestone and every ~30 min.
    If your context is large, send `CLEAR <unit>: ...` to your parent after recording your state in
    your ledger; the parent sends /clear and then resumes you.
    ```
@@ -106,22 +106,44 @@ Decided by the user on 2026-12-12.
 5. Only the user reorders, adds or removes rows ("queue #N", "drop #N", "move #N first"); on "queue
    #N" append the issue at the end. Never start anything that is not in the queue.
 
+## Message format
+
+Every message is plain text: line 1 is the header `<KIND> <unit>: <summary>` (summary at most 100
+characters, no markdown), then only labelled lines `Label: value` (one line each, in this order,
+omit what does not apply), no prose paragraphs. The unit id is `u<issue>` (for example `u2349`);
+sessions are never named by uuid in a header.
+
+- `Q` (worker -> bot -> owner): Context (one line), Options (`1) ... 2) ...`), Recommended
+  (`<n> because <reason>`), Blocks (what waits), Category (scope|cost|credentials|security|other).
+- `A` (bot -> worker, only to the asking session): Re (`Q <unit>`), Answer (`<n>` or text), By
+  (owner|bot), Evidence (path or command, when By is bot).
+- `STATUS` (worker -> bot, at each milestone and every ~30 min of work): State
+  (running|waiting-ci|waiting-owner), Done, Next, PR, CI (green|red|pending), Blockers.
+- `DONE` (worker -> bot): Result (merged|closed|dropped), PR, Criteria (met|not met: list),
+  Followups (issue numbers or none), Cleanup (worktree deleted|left, why).
+- `BLOCKED` (worker -> bot): Cause, Tried, Needs (owner|bot|ci), Since.
+- `ESC` (bot -> owner): Unit, Why, Options, Recommended; shown as plain text in the bot's session,
+  never through `AskUserQuestion` while #2487 is open.
+
+The bot's report to the owner is the same header, then at most 2 more lines. #2484 (structured,
+templated formats) will generalize this to ledgers and issue and PR bodies.
+
 ## Questions up, answers down
 
-A child's `Q <unit>:` message arrives as input to your session. For each:
+A child's `Q <unit>` message (see "Message format") arrives as input to your session. For each:
 
 1. Write it in the ledger (`State asking`, `Question` cell) with the asking session id.
 2. Decide whether you may answer. Never answer a question about scope, cost, credentials, security,
    or anything the user must own, and never guess without evidence. If the repo, a spec or a ledger
    answers it, answer with the evidence and send it down (step 4). "May I merge this green PR?" is
    answered `A <unit>: yes, merge it yourself per autopilot`; the bot does not merge, do not ask the user.
-3. Otherwise ask the user: one `AskUserQuestion` per batch of up to 4 questions, each prefixed
-   `[<bot-name>/<unit>]`, with a `(Recommended)` first option and its reason. Send one
+3. Otherwise escalate to the user with an `ESC` message as plain text in this session (never
+   `AskUserQuestion` while #2487 is open), one per question, with its `Recommended`. Send one
    `PushNotification` first (`ToolSearch("select:PushNotification")`) saying which units need a
    decision. A child that is itself an orchestrator for deeper levels forwards its children's
-   questions to you the same way; keep the `Q <unit>:` text and prepend its own unit id.
+   questions to you the same way; keep the `Q <unit>` text and prepend its own unit id.
 4. Send the answer with `send_session_input` to **that session only**, as
-   `A <unit>: <answer>`; set the row back to `running`. If the send fails with `not_found`, record
+   an `A` message (see "Message format"); set the row back to `running`. If the send fails with `not_found`, record
    the session as lost and report it. Never retry in a loop.
 
 ## Wake and recover
