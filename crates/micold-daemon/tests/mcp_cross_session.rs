@@ -796,6 +796,19 @@ async fn at_confirm_each_send_a_declined_send_is_refused_by_policy_and_s2_is_unt
         .await;
     assert_eq!(error["category"], "refused_by_policy", "{error}");
     assert_one_send_prompt(&shown, &s.label(s2));
+    let id = error["confirmation"]["id"]
+        .as_u64()
+        .expect("the request id");
+    assert_eq!(
+        error["confirmation"],
+        json!({"outcome": "declined", "id": id}),
+        "{error}"
+    );
+    assert_eq!(
+        error["message"],
+        format!("declined by the user (request {id})"),
+        "{error}"
+    );
     s.nothing_typed().await;
 }
 
@@ -926,6 +939,159 @@ fn assert_expired(error: &Value, id: u64) {
         json!({"outcome": "expired", "id": id}),
         "{error}"
     );
+    assert_eq!(
+        error["message"],
+        format!(
+            "request {id} expired: it was not answered in time, or its answer was already used; \
+             make the call again without confirmation_id to ask again"
+        ),
+        "{error}"
+    );
+}
+
+/// Step the paused-then-resumed clock over `by`.
+async fn advance_clock(by: Duration) {
+    tokio::time::pause();
+    tokio::time::advance(by).await;
+    tokio::time::resume();
+}
+
+/// Feature 2349 US2 s2 (FR-012): the user declines after the 60 s bound; the follow-up fails
+/// `declined` under the id and nothing is typed.
+#[tokio::test(flavor = "current_thread")]
+async fn follow_up_after_a_late_decline() {
+    let _guard = ENV.lock().await;
+    let (s, _window, s2, id) = s2_send_left_pending().await;
+    s.state.answer_confirmation(id, false);
+
+    let error = s
+        .err("send_session_input", following_up(to_s2(s2), id))
+        .await;
+    assert_eq!(error["category"], "refused_by_policy", "{error}");
+    assert_eq!(
+        error["confirmation"],
+        json!({"outcome": "declined", "id": id}),
+        "{error}"
+    );
+    assert_eq!(
+        error["message"],
+        format!("declined by the user (request {id})"),
+        "{error}"
+    );
+    s.nothing_typed().await;
+}
+
+/// Feature 2349 US2 s3 (FR-003, FR-012): nobody answers within the retained period; the prompt is
+/// withdrawn and the follow-up fails `expired` with its own message.
+#[tokio::test(flavor = "current_thread")]
+async fn follow_up_after_the_retained_period() {
+    let _guard = ENV.lock().await;
+    let (s, mut window, s2, id) = s2_send_left_pending().await;
+    advance_clock(micold_daemon::mcp::confirm::RETAIN_PERIOD).await;
+    assert_eq!(next_withdrawn(&mut window).await, id);
+
+    let error = s
+        .err("send_session_input", following_up(to_s2(s2), id))
+        .await;
+    assert_expired(&error, id);
+    s.nothing_typed().await;
+}
+
+/// The `target_gone` failure under request `id`.
+fn assert_target_gone(error: &Value, id: u64) {
+    assert_eq!(error["category"], "not_found", "{error}");
+    assert_eq!(
+        error["confirmation"],
+        json!({"outcome": "target_gone", "id": id}),
+        "{error}"
+    );
+    assert_eq!(
+        error["message"],
+        format!(
+            "the target or the calling session went away while waiting for confirmation \
+             (request {id})"
+        ),
+        "{error}"
+    );
+}
+
+/// Feature 2349 US2 s5 (FR-014): the target goes away while the first call waits.
+#[tokio::test(flavor = "current_thread")]
+async fn the_target_goes_away_while_the_first_call_waits() {
+    let _guard = ENV.lock().await;
+    let s = Sandbox::new().await;
+    let s2 = s.start_s2().await;
+    s.set_access(CrossSessionAccess::ConfirmEachSend);
+    let mut window = fake_window(&s.state);
+    let (addr, bearer) = (s.addr, full_view_credential(&s.state, sid(S1)));
+    let call = tokio::spawn(async move {
+        call_err_terminal(addr, &bearer, "send_session_input", to_s2(s2)).await
+    });
+    let (id, _, _) = next_prompt(&mut window).await;
+
+    s.state.confirmations_session_gone(s2);
+
+    let error = tokio::time::timeout(BOUND, call).await.unwrap().unwrap();
+    assert_target_gone(&error, id);
+    assert_eq!(next_withdrawn(&mut window).await, id);
+    s.nothing_typed().await;
+}
+
+/// Feature 2349 US2 s5 (FR-005, FR-014): a retained prompt whose target goes away is withdrawn and
+/// a follow-up fails `target_gone` from the id check, whether or not the target still resolves.
+#[tokio::test(flavor = "current_thread")]
+async fn a_retained_prompts_target_goes_away() {
+    let _guard = ENV.lock().await;
+    let (s, mut window, s2, id) = s2_send_left_pending().await;
+
+    s.state.confirmations_session_gone(s2);
+
+    assert_eq!(next_withdrawn(&mut window).await, id);
+    let error = s
+        .err("send_session_input", following_up(to_s2(s2), id))
+        .await;
+    assert_target_gone(&error, id);
+    s.nothing_typed().await;
+}
+
+/// Feature 2349 (FR-014): a retained prompt whose calling session is stopped is withdrawn.
+#[tokio::test(flavor = "current_thread")]
+async fn a_retained_prompts_caller_is_stopped() {
+    let _guard = ENV.lock().await;
+    let (s, mut window, s2, id) = s2_send_left_pending().await;
+
+    s.state.confirmations_caller_stopped(sid(S1));
+
+    assert_eq!(next_withdrawn(&mut window).await, id);
+    let error = s
+        .err("send_session_input", following_up(to_s2(s2), id))
+        .await;
+    assert_target_gone(&error, id);
+}
+
+/// Feature 2349 (FR-014): a follow-up waiting for the answer is woken `target_gone` when the
+/// target goes away.
+#[tokio::test(flavor = "current_thread")]
+async fn a_waiting_follow_up_is_woken_when_the_target_goes_away() {
+    let _guard = ENV.lock().await;
+    let (s, mut window, s2, id) = s2_send_left_pending().await;
+    let (addr, bearer) = (s.addr, full_view_credential(&s.state, sid(S1)));
+    let call = tokio::spawn(async move {
+        call_err_terminal(
+            addr,
+            &bearer,
+            "send_session_input",
+            following_up(to_s2(s2), id),
+        )
+        .await
+    });
+    tokio::time::sleep(Duration::from_millis(300)).await;
+
+    s.state.confirmations_session_gone(s2);
+
+    let error = tokio::time::timeout(BOUND, call).await.unwrap().unwrap();
+    assert_target_gone(&error, id);
+    assert_eq!(next_withdrawn(&mut window).await, id);
 }
 
 /// The `conflict` of a follow-up whose target changed since the prompt (FR-018).
@@ -1132,6 +1298,15 @@ async fn at_confirm_each_send_with_no_window_a_send_needs_confirmation_and_s2_is
         )
         .await;
     assert_eq!(error["category"], "needs_confirmation", "{error}");
+    assert_eq!(
+        error["confirmation"],
+        json!({"outcome": "no_window"}),
+        "{error}"
+    );
+    assert_eq!(
+        error["message"], "no application window is open to confirm it",
+        "{error}"
+    );
     s.nothing_typed().await;
 }
 

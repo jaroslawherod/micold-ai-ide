@@ -213,7 +213,7 @@ async fn an_answer_for_an_unknown_prompt_changes_nothing() {
     assert!(!pending.is_finished(), "the real prompt still waits");
 
     state.answer_confirmation(id, false);
-    assert_eq!(pending.await.unwrap(), ConfirmOutcome::Declined);
+    assert_eq!(pending.await.unwrap(), ConfirmOutcome::Declined(id));
 }
 
 #[tokio::test(start_paused = true)]
@@ -227,7 +227,7 @@ async fn a_decline_is_refused_by_policy_as_declined_by_the_user() {
     state.answer_confirmation(id, false);
 
     let outcome = pending.await.unwrap();
-    assert_eq!(outcome, ConfirmOutcome::Declined);
+    assert_eq!(outcome, ConfirmOutcome::Declined(id));
     let refusal = outcome.into_result().unwrap_err();
     assert_eq!(refusal.category, ErrorCategory::RefusedByPolicy);
     assert!(
@@ -366,7 +366,7 @@ async fn a_target_session_that_goes_away_while_pending_is_not_found() {
     state.confirmations_session_gone(sid(TARGET));
 
     let outcome = pending.await.unwrap();
-    assert_eq!(outcome, ConfirmOutcome::TargetGone);
+    assert_eq!(outcome, ConfirmOutcome::TargetGone(id));
     assert_eq!(
         outcome.into_result().unwrap_err().category,
         ErrorCategory::NotFound
@@ -389,7 +389,7 @@ async fn a_target_worktree_that_goes_away_while_pending_is_not_found() {
 
     state.confirmations_worktree_gone(&project(), "feat-x");
 
-    assert_eq!(pending.await.unwrap(), ConfirmOutcome::TargetGone);
+    assert_eq!(pending.await.unwrap(), ConfirmOutcome::TargetGone(id));
     assert_eq!(next(&mut a).await, DaemonMsg::ConfirmationWithdrawn { id });
 }
 
@@ -407,7 +407,7 @@ async fn a_caller_that_is_deleted_or_stopped_while_pending_is_not_found() {
 
     state.confirmations_session_gone(sid(CALLER));
 
-    assert_eq!(pending.await.unwrap(), ConfirmOutcome::TargetGone);
+    assert_eq!(pending.await.unwrap(), ConfirmOutcome::TargetGone(id));
     assert_eq!(next(&mut a).await, DaemonMsg::ConfirmationWithdrawn { id });
 }
 

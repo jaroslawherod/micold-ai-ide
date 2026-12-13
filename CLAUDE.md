@@ -80,7 +80,7 @@ whose use is not obvious from that:
   -p <crate> <test_name>`, or `mise run test-core` for the core crate); leave the `--workspace`
   test run to CI. See `docs/development/shared-build.md`.
 - `mise run test-core` — test only the render-free core (`cargo test -p micold-core
-  --all-targets`); no GUI, no iced, so it is much faster for logic-only changes.
+  --all-targets`); no GUI, so it is much faster for logic-only changes.
 - `mise run image` — build the `:dev` sandbox image from the working tree; `mise run test-sandbox`
   then runs the real-runtime sandbox suite against it (both crates, release, one at a time). Those
   tests are off by default, so `mise run test` does not need a container runtime installed.

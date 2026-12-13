@@ -3,31 +3,20 @@
 //! functions; nothing in this module draws or owns a PTY (FR-022).
 
 pub mod anchor;
-pub mod bar;
 pub mod base;
 pub mod browse;
 pub mod changes;
-pub mod chips;
 pub mod comment;
 pub mod diff;
-pub mod drag;
-pub mod drawer;
 pub mod expand;
 pub mod git;
-pub mod jump;
-pub mod keys;
 pub mod marks;
-pub mod navigate;
 pub mod pr_diff;
 pub mod prompt;
 pub mod reference;
-pub mod reply;
-pub mod source_menu;
 pub mod stale;
 pub mod store;
 pub mod target;
-pub mod tree;
-pub mod watch;
 
 use std::num::NonZeroU32;
 

@@ -10,22 +10,23 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2349
 - **Worktree branch**: fix/2349_web-client-mcp-confirmation-follow-ups-late
 - **Started**: 2026-12-10
-- **Phase**: milestone M1
-- **Next step**: push and open the M1 PR (blocked: local full gate red from the sandbox environment); see *Handover*
+- **Phase**: milestone M2
+- **Next step**: merge PR #2493 (reviews A and B recorded CLEAN), then M3 (T025–T035)
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
 | #2355 | design (spec, plan, tasks) | merged | 5d4ed3adecdafa04b20e00995f4a2fd28d3373ca |
-| #2488 | M1 | open | — |
+| #2488 | M1 | merged | bd2195d93f74ab06eda514ef161979bffe56dee1 |
+| #2493 | M2 | open | — |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T015 | full | Late confirmation by follow-up call: `pending` with id, 10 min retained prompt, `confirmation_id` follow-up performs once after all re-checks | #2488 | open |
-| M2 | T016–T024 | full | Named confirmation outcomes with id and own message; retained prompts withdrawn on target/caller gone; audit; 034 contract | — | planned |
+| M1 | T001–T015 | full | Late confirmation by follow-up call: `pending` with id, 10 min retained prompt, `confirmation_id` follow-up performs once after all re-checks | #2488 | merged |
+| M2 | T016–T024 | full | Named confirmation outcomes with id and own message; retained prompts withdrawn on target/caller gone; audit; 034 contract | #2493 | PR open |
 | M3 | T025–T035 | full | Retained prompt in the client: `retained` on the wire (protocol 110), dialog wording and countdown | — | planned |
 
 ## Decisions
@@ -56,6 +57,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Design PR | 2 | 2355 | b3ba9692af8a0e0aa5b049f021ac4937d62474c6 | 71f62125186639f3e18420b061f42847f274820a:b3ba9692af8a0e0aa5b049f021ac4937d62474c6 | CLEAN |
 | A | 1 | M1 | 843516c213876673f90bc6be8935d51852d34f93 | 44542d7cb5e2e9fed7869f4f375b392c5d97005c:6ad597d2ed9b20cda37cf54afa0f318953232e61 | CLEAN 2 important 4 nit; 3 fixed in 7cfddda56 (follow-up wait-end race, detach keeps a later waiter, no-op stop follow-up spends), guide wording narrowed (prose only), 3 declined (see below) |
 | B | 1 | M1 | 843516c213876673f90bc6be8935d51852d34f93 | bd2fb0727da0ae96e5b2897900dfaa1c6818f628:7cfddda5635673f413f49bec87875fd4bb534b47 | CLEAN 1 MAJOR fixed (plan drift: drift-M1.md, record only, no new round) 2 MINOR (red evidence not recorded for registry/glue, noted; MISSING spec refs recorded in drift-M1.md) |
+| A | 1 | 2493 | 8a81240c2f61a94cde39e99172a828c14063ee04 | 9b2bf8873336840630734d308315d2943bcb2ee6:8a81240c2f61a94cde39e99172a828c14063ee04 | CLEAN 3 MINOR fixed in 9b68a9403 (caller-stopped follow-up assertion, user-guide and contract audit wording) |
+| A | 2 | 2493 | 8a81240c2f61a94cde39e99172a828c14063ee04 | 9b2bf8873336840630734d308315d2943bcb2ee6:8a81240c2f61a94cde39e99172a828c14063ee04 | CLEAN |
+| B | 1 | 2493 | 8a81240c2f61a94cde39e99172a828c14063ee04 | 9b2bf8873336840630734d308315d2943bcb2ee6:8a81240c2f61a94cde39e99172a828c14063ee04 | CHANGES 2 fixed in 9b68a9403 (cycle-log entry, drift-M2.md) |
+| B | 2 | 2493 | 8a81240c2f61a94cde39e99172a828c14063ee04 | 9b2bf8873336840630734d308315d2943bcb2ee6:8a81240c2f61a94cde39e99172a828c14063ee04 | CLEAN |
 
 ## Declined review findings
 
@@ -74,7 +79,11 @@ clippy green; nextest 8226 passed, 47 failed, none in the diff's area (mcp_cross
 env vars in tests expecting a clean env (gh_shim, git_credential*, structured_session), setsid/process-group and
 file-mode checks, daemon spawn/idle tests. Recording the tree to let CI validate was refused by the permission
 classifier, so nothing is pushed.
-**Next step**: PR #2488 open; wait on CI and merge (merge.md).
+**Next step**: M3 after M2 merges.
+
+## M2 notes
+
+Review A (opus): CLEAN, 3 MINOR (audit docs wording, contract logging wording, follow-up in the caller-stopped test): fixed. Review B (sonnet): CHANGES, cycle-log and drift-M2.md missing: added; its Verify did not run (build lock held by another worktree), the unit ran the same suites itself: mcp 295, mcp_cross_session 41, mcp_audit_log 12 passed. Scoped gate: fmt, clippy green; micold-core `terminal_history_store` file-mode test fails in the agent sandbox (unrelated). Not done by design: a first call allowed within 60 s logs no confirmation id (Allowed carries none).
 
 ## Open escalation
 
