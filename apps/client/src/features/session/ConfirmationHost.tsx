@@ -29,6 +29,8 @@ function formatLeft(ms: number): string {
 interface Held {
   item: PendingConfirmation;
   deadline: number;
+  /** When the list arrived: `useNow` may lag behind it by up to a tick. */
+  received: number;
 }
 
 export function ConfirmationHost() {
@@ -43,7 +45,7 @@ export function ConfirmationHost() {
     () =>
       orchestrator.onConfirmations((list) => {
         const received = Date.now();
-        setHeld(list.map((item) => ({ item, deadline: received + item.expiresInMs })));
+        setHeld(list.map((item) => ({ item, deadline: received + item.expiresInMs, received })));
       }),
     [orchestrator],
   );
@@ -76,7 +78,7 @@ export function ConfirmationHost() {
         {current.retained ? (
           <>
             <Text variant="bodySmall">{t("confirmation.retained")}</Text>
-            <Text variant="bodySmall">{t("confirmation.expiresIn", { time: formatLeft((held[0]?.deadline ?? now) - now) })}</Text>
+            <Text variant="bodySmall">{t("confirmation.expiresIn", { time: formatLeft((held[0]?.deadline ?? now) - Math.max(now, held[0]?.received ?? now)) })}</Text>
           </>
         ) : null}
         {current.selfTargeted ? <Text variant="bodySmall">{t("confirmation.self")}</Text> : null}
