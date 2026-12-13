@@ -21,13 +21,14 @@ else
   # shows every commit as unmerged. Work is on main when the paths this branch changed match it.
   # NUL-separated (a name may need quoting), literal pathspecs (a name may look like `:(top)x`), and
   # a temp file because `$(...)` drops NULs.
-  tmp="$(mktemp)"
-  if ! git -c core.quotePath=false diff -z --name-only "$base" HEAD >"$tmp"; then
+  tmp="$(mktemp)"; trap 'rm -f "$tmp"' EXIT
+  if ! git -c core.quotePath=false diff -z --no-renames --name-only "$base" HEAD >"$tmp"; then
     left+=("git diff $base HEAD failed")
   else
-    mapfile -d '' changed <"$tmp"
-    if [ "${#changed[@]}" -gt 0 ]; then
-      if ! git --literal-pathspecs diff -z --name-only origin/main HEAD -- "${changed[@]}" >"$tmp"; then
+    if ! mapfile -d '' changed <"$tmp"; then
+      left+=("reading the changed paths failed")
+    elif [ "${#changed[@]}" -gt 0 ]; then
+      if ! git --literal-pathspecs diff -z --no-renames --name-only origin/main HEAD -- "${changed[@]}" >"$tmp"; then
         left+=("git diff origin/main HEAD failed")
       elif [ -s "$tmp" ]; then
         left+=("$(git rev-list --count origin/main..HEAD) commit(s) not on origin/main")
