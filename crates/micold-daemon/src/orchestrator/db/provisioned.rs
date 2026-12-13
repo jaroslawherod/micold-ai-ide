@@ -61,7 +61,7 @@ pub struct ProvisionedRow {
     pub attempt: u64,
     /// The last failed attempt.
     pub failure: Option<FailureRecord>,
-    /// The container id, remote state path or pod name the orchestrator created.
+    /// The pod name the orchestrator created.
     pub target_ref: Option<String>,
     /// The owner's user id.
     pub created_by: String,
@@ -401,15 +401,14 @@ impl SqlProvisionedStore {
         })
     }
 
-    /// Delete daemon `id` with its attempts and SSH trust in one transaction; `false` when there
+    /// Delete daemon `id` with its attempts in one transaction; `false` when there
     /// is none.
     pub fn delete(&self, id: &str) -> Result<bool, StoreError> {
         self.db.run(async {
             let mut tx = self.db.begin_write().await?;
-            for statement in [
-                "DELETE FROM provision_attempts WHERE tenant_id = $1 AND daemon_id = $2",
-                "DELETE FROM ssh_trust WHERE tenant_id = $1 AND daemon_id = $2",
-            ] {
+            for statement in
+                ["DELETE FROM provision_attempts WHERE tenant_id = $1 AND daemon_id = $2"]
+            {
                 sqlx::query(statement)
                     .bind(self.tenant())
                     .bind(id.to_owned())

@@ -37,8 +37,8 @@ pub fn may_manage_users(role: Role) -> bool {
     role == Role::Owner
 }
 
-/// Whether a user of `role` may add, edit, start, stop, replace or remove a provisioned daemon and
-/// scan or confirm an SSH host key (#1957, FR-024). Owner only: members and viewers are refused.
+/// Whether a user of `role` may add, edit, start, stop, replace or remove a provisioned daemon
+/// (#1957, FR-024). Owner only: members and viewers are refused.
 pub fn may_provision(role: Role) -> bool {
     role == Role::Owner
 }

@@ -1,21 +1,18 @@
 //! Daemon provisioning in the orchestrator (#1957, contracts/provisioner.md): the `Provisioner`
-//! trait, the `Supervisor` and one file per kind. The pure types are in
+//! trait, the `Supervisor` and one file per kind (the pod kind lands with M3). The pure types are in
 //! `micold_core::orchestrator::provisioning`.
 
 pub mod audit;
-pub mod container;
 pub mod fake;
 pub mod link_outcome;
-pub mod secrets;
 pub mod service;
 mod supervisor;
-pub mod upload;
 
 use futures_util::future::BoxFuture;
-use micold_core::orchestrator::provisioning::{FieldError, KindSettings, ProvisionKind};
-use micold_core::provision::attempt::CancelToken;
-use micold_core::provision::failure::ProvisionFailure;
-use micold_core::provision::EventSink;
+use micold_core::cancel::CancelToken;
+use micold_core::orchestrator::provisioning::{
+    EventSink, FieldError, KindSettings, ProvisionFailure, ProvisionKind,
+};
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex};
 use tokio::sync::mpsc::UnboundedSender;
@@ -59,7 +56,7 @@ pub struct Prepared {
 /// What a start left running.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Started {
-    /// The container id, remote state path or pod name; stored as the row's `target_ref`.
+    /// The pod name; stored as the row's `target_ref`.
     pub target_ref: Option<String>,
 }
 
@@ -70,7 +67,7 @@ pub struct Leftovers(pub Vec<String>);
 /// One thing a start attempt created on the target, so a rollback removes exactly that.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CreatedResource {
-    /// What it is (`container`, `pod`, `pvc`, `secret`, `state_dir`, ...).
+    /// What it is (`pod`, `pvc`, `secret`).
     pub kind: String,
     /// Its name or id on the target.
     pub name: String,

@@ -8,15 +8,13 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use futures_util::FutureExt as _;
+use micold_core::cancel::CancelToken;
 use micold_core::orchestrator::provisioning::{
-    FailureRecord, KindSettings, ProvisionKind, ProvisionState, StateKind, TransitionError,
+    FailureCause, FailureRecord, ProvisionEvent, ProvisionFailure, ProvisionKind, ProvisionState,
+    StateKind, Step, TransitionError,
 };
 use micold_core::orchestrator::redact::scrub;
 use micold_core::orchestrator::StoreError;
-use micold_core::provision::attempt::CancelToken;
-use micold_core::provision::failure::{FailureCause, ProvisionFailure, Step};
-use micold_core::provision::ProvisionEvent;
-use micold_core::ssh::{ClientPlatform, ReasonContext};
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver};
 
 use super::{
@@ -148,7 +146,6 @@ impl Inner {
 /// What the start has done so far, written down as it goes.
 struct Progress {
     step: Step,
-    percent: Option<u8>,
     steps: Vec<Step>,
     tail: Vec<String>,
     created: Vec<CreatedResource>,
@@ -158,7 +155,6 @@ impl Progress {
     fn new(first: Step) -> Self {
         Self {
             step: first,
-            percent: None,
             steps: Vec::new(),
             tail: Vec::new(),
             created: Vec::new(),
@@ -184,59 +180,36 @@ const TAIL_LINES: usize = 40;
 
 fn first_step(kind: ProvisionKind) -> Step {
     match kind {
-        ProvisionKind::Ssh => Step::Reach,
-        ProvisionKind::Container | ProvisionKind::Kubernetes => Step::Acquire,
+        ProvisionKind::Kubernetes => Step::CreateSecrets,
     }
 }
 
 /// The cause's short name, as the row stores it.
 fn cause_name(cause: &FailureCause) -> &'static str {
     match cause {
-        FailureCause::PullOrLoad { .. } => "pull_or_load",
-        FailureCause::ContainerStart => "container_start",
-        FailureCause::NoSshServer => "no_ssh_server",
-        FailureCause::AuthRefused => "auth_refused",
-        FailureCause::CopyFailed => "copy_failed",
-        FailureCause::NoMatchingBuild { .. } => "no_matching_build",
-        FailureCause::DaemonStart => "daemon_start",
-        FailureCause::VersionMismatch { .. } => "version_mismatch",
-        FailureCause::TimedOut { .. } => "timed_out",
-        FailureCause::Cancelled => "cancelled",
-        FailureCause::PostureBlocksDownload => "posture_blocks_download",
-        FailureCause::LinkForward(_) => "link_forward",
-        FailureCause::Ssh(_) => "ssh",
-        FailureCause::HostKeyNotConfirmed => "host_key_not_confirmed",
         FailureCause::LinkRefused(_) => "link_refused",
         FailureCause::LinkTimeout => "link_timeout",
-        FailureCause::NameClash => "name_clash",
-        FailureCause::PlatformUnsupported { .. } => "platform_unsupported",
-        FailureCause::CloneFailed => "clone_failed",
         FailureCause::RbacDenied { .. } => "rbac_denied",
         FailureCause::QuotaExceeded => "quota_exceeded",
         FailureCause::StorageClassMissing => "storage_class_missing",
-    }
-}
-
-fn reason_context(settings: &KindSettings) -> ReasonContext {
-    let (host, port) = match settings {
-        KindSettings::Ssh { host, port, .. } => (host.clone(), u16::try_from(*port).unwrap_or(22)),
-        _ => (String::new(), 22),
-    };
-    ReasonContext {
-        host,
-        port,
-        timeout_secs: 15,
-        platform: ClientPlatform::Linux,
+        FailureCause::CloneFailed => "clone_failed",
+        FailureCause::NameClash => "name_clash",
+        FailureCause::PodUnschedulable => "pod_unschedulable",
+        FailureCause::VersionMismatch { .. } => "version_mismatch",
+        FailureCause::TimedOut { .. } => "timed_out",
+        FailureCause::Interrupted => "interrupted",
+        FailureCause::Cancelled => "cancelled",
+        FailureCause::Unsupported => "unsupported",
+        FailureCause::Internal => "internal",
     }
 }
 
 fn failure_record(
-    row: &ProvisionedRow,
     failure: &ProvisionFailure,
     leftovers: &[String],
     began: Instant,
 ) -> FailureRecord {
-    let mut reason = scrub(&failure.reason(&reason_context(&row.settings)));
+    let mut reason = scrub(&failure.reason());
     if !leftovers.is_empty() {
         reason.push_str(&format!(
             "\nleft behind and not removed: {}",
@@ -320,7 +293,6 @@ impl Supervisor {
         row.attempt = attempt;
         row.state = ProvisionState::Starting {
             step: first_step(row.kind),
-            copy_percent: None,
             since: now,
         };
         row.failure = None;
@@ -494,10 +466,10 @@ async fn run_op(inner: Arc<Inner>, provisioner: Arc<dyn Provisioner>, row: Provi
     })
     .await
     .unwrap_or_else(|| {
-        Err(
-            ProvisionFailure::new(Step::Start, FailureCause::DaemonStart)
-                .with_output("the provisioning task failed unexpectedly"),
-        )
+        Err(ProvisionFailure::new(
+            Step::CreatePod,
+            FailureCause::Internal,
+        ))
     });
     let (id, now) = (row.id.clone(), inner.now());
     match (outcome, op) {
@@ -516,7 +488,7 @@ async fn run_op(inner: Arc<Inner>, provisioner: Arc<dyn Provisioner>, row: Provi
                 .await;
         }
         (Err(failure), _) => {
-            let record = failure_record(&row, &failure, &[], began);
+            let record = failure_record(&failure, &[], began);
             let state = ProvisionState::Failed {
                 failure: record.clone(),
             };
@@ -543,27 +515,12 @@ async fn forward(
             Update::Done => break,
             Update::Event(ProvisionEvent::Entered(step)) => {
                 progress.step = step;
-                progress.percent = None;
                 progress.steps.push(step);
             }
-            Update::Event(ProvisionEvent::CopyPercent(percent)) => {
-                if progress.percent == Some(percent) {
-                    continue;
-                }
-                progress.percent = Some(percent);
-            }
-            Update::Event(ProvisionEvent::InstallLine(line)) => {
-                progress.tail.push(line);
-                let excess = progress.tail.len().saturating_sub(TAIL_LINES);
-                progress.tail.drain(..excess);
-                continue;
-            }
-            Update::Event(_) => continue,
             Update::Ledger(created) => progress.created = created,
         }
         let state = ProvisionState::Starting {
             step: progress.step,
-            copy_percent: progress.percent,
             since: started_at,
         };
         let saved = progress.row(attempt, started_at, None);
@@ -612,12 +569,8 @@ async fn run_start(
     let mut progress = writer
         .await
         .unwrap_or_else(|_| Progress::new(first_step(row.kind)));
-    let result: Result<Started, ProvisionFailure> = result.unwrap_or_else(|| {
-        Err(
-            ProvisionFailure::new(progress.step, FailureCause::DaemonStart)
-                .with_output("the provisioning task failed unexpectedly"),
-        )
-    });
+    let result: Result<Started, ProvisionFailure> =
+        result.unwrap_or_else(|| Err(ProvisionFailure::new(progress.step, FailureCause::Internal)));
     let (id, now) = (row.id.clone(), inner.now());
     match result {
         Ok(started) => {
@@ -647,12 +600,17 @@ async fn run_start(
                 progress.created.retain(|c| leftovers.contains(&c.name));
             }
             inner.minter.revoke_unused(&id).await;
-            let record = failure_record(&row, &failure, &leftovers, began);
+            let record = failure_record(&failure, &leftovers, began);
             tracing::info!(
                 daemon = %id, attempt = row.attempt, step = ?record.step, cause = %record.cause,
                 reason = %record.reason, "provisioning: start failed"
             );
             let outcome = if cancelled { "cancelled" } else { "failed" };
+            let lines: Vec<&str> = failure.output.lines().collect();
+            progress.tail = lines[lines.len().saturating_sub(TAIL_LINES)..]
+                .iter()
+                .map(|line| (*line).to_owned())
+                .collect();
             let saved = progress.row(row.attempt, started_at, Some((now, outcome)));
             let state = ProvisionState::Failed {
                 failure: record.clone(),

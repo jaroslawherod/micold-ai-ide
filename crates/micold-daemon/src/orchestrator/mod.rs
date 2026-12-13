@@ -480,7 +480,7 @@ async fn run_ops_first(
         None => None,
     };
     let provisioning = match (&enrollment, auth.provisioning.enabled) {
-        (Some(service), true) => build_provisioning(service, &opened.handle, &auth),
+        (Some(service), true) => build_provisioning(service, &opened.handle),
         _ => None,
     };
     serve_all(
@@ -503,7 +503,6 @@ async fn run_ops_first(
 fn build_provisioning(
     enrollment: &Arc<EnrollmentService>,
     handle: &Arc<db::StoreHandle>,
-    auth: &AuthParts,
 ) -> Option<Arc<provisioning::ProvisioningService>> {
     let tenant = TenantId::default();
     let endpoints = enrollment.endpoints()?.clone();
@@ -516,19 +515,8 @@ fn build_provisioning(
         actor,
         Arc::clone(&clock),
     ));
-    // The container kind is offered when a container runtime answers.
-    let host_home = std::env::var_os("HOME").map(PathBuf::from)?;
-    let container = provisioning::container::ContainerProvisioner::detect(
-        provisioning::container::ContainerConfig {
-            root: auth.data_dir.join("provisioning"),
-            advertise_url: auth.provisioning.advertise_url.clone(),
-            host_home,
-        },
-    );
-    let provisioners: Vec<Arc<dyn provisioning::Provisioner>> = container
-        .into_iter()
-        .map(|c| Arc::new(c) as Arc<dyn provisioning::Provisioner>)
-        .collect();
+    // The pod provisioner joins here when it lands; until then no kind is offered.
+    let provisioners: Vec<Arc<dyn provisioning::Provisioner>> = Vec::new();
     Some(Arc::new(provisioning::ProvisioningService::new(
         Arc::new(db::provisioned::SqlProvisionedStore::new(
             Arc::clone(handle),
@@ -622,12 +610,6 @@ async fn start_authn(
         Arc::clone(&authenticator),
     )));
     api.options.auth_http = Some(Arc::new(http));
-    api.options.provision_upload = Some(Arc::new(provisioning::upload::UploadService::new(
-        Arc::clone(&authenticator) as Arc<dyn authn::Authenticator>,
-        Arc::clone(&audit_hook),
-        provisioning::secrets::SecretFiles::new(auth.data_dir.join("provisioning")),
-        auth.provisioning.max_archive_bytes,
-    )));
     api.options.auth_timeout = auth.settings.socket_auth_timeout;
     api.options.authenticator = Some(Arc::clone(&authenticator) as Arc<dyn authn::Authenticator>);
     #[cfg(feature = "auth-test-control")]

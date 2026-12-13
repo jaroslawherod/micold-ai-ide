@@ -19,23 +19,17 @@ pub enum ProvisionAction {
     Remove,
     /// Replace its daemon build.
     Replace,
-    /// Scan an SSH host's key.
-    ScanHostKey,
-    /// Confirm a scanned host key.
-    ConfirmHostKey,
 }
 
 impl ProvisionAction {
     /// Every action.
-    pub const ALL: [ProvisionAction; 8] = [
+    pub const ALL: [ProvisionAction; 6] = [
         Self::Add,
         Self::Edit,
         Self::Start,
         Self::Stop,
         Self::Remove,
         Self::Replace,
-        Self::ScanHostKey,
-        Self::ConfirmHostKey,
     ];
 
     /// The audit action text.
@@ -47,8 +41,6 @@ impl ProvisionAction {
             Self::Stop => "provision.stop",
             Self::Remove => "provision.remove",
             Self::Replace => "provision.replace",
-            Self::ScanHostKey => "provision.scan_host_key",
-            Self::ConfirmHostKey => "provision.confirm_host_key",
         }
     }
 }
@@ -111,7 +103,7 @@ mod tests {
             );
         }
         let rows = trail(&audit);
-        assert_eq!(rows.len(), 16);
+        assert_eq!(rows.len(), 12);
         assert_eq!(
             rows[0],
             ("provision.add".into(), "d1".into(), "allowed".into())
@@ -129,9 +121,7 @@ mod tests {
                 "provision.start",
                 "provision.stop",
                 "provision.remove",
-                "provision.replace",
-                "provision.scan_host_key",
-                "provision.confirm_host_key"
+                "provision.replace"
             ]
         );
     }

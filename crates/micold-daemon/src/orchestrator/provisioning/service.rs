@@ -8,10 +8,9 @@ use micold_core::client_api::messages::{
 };
 use micold_core::orchestrator::provisioning::settings;
 use micold_core::orchestrator::provisioning::{
-    FailureRecord, FieldError, KindSettings, ProvisionKind, ProvisionState, StateKind,
+    FailureRecord, FieldError, KindSettings, ProvisionKind, ProvisionState, StateKind, Step,
 };
 use micold_core::orchestrator::{AuditStore, Role, StoreError};
-use micold_core::provision::failure::Step;
 use tokio::sync::Notify;
 
 use super::audit::{authorize_request, ProvisionAction, RequestRefusal};
@@ -68,11 +67,9 @@ pub fn summary_of(row: &ProvisionedRow) -> ProvisionedSummary {
         .ok()
         .and_then(|v| v["state"].as_str().map(str::to_owned))
         .unwrap_or_default();
-    let (step, copy_percent) = match &row.state {
-        ProvisionState::Starting {
-            step, copy_percent, ..
-        } => (Some(*step), *copy_percent),
-        _ => (None, None),
+    let step = match &row.state {
+        ProvisionState::Starting { step, .. } => Some(*step),
+        _ => None,
     };
     let failure = match &row.state {
         ProvisionState::Failed { failure } => Some(failure.clone()),
@@ -96,7 +93,6 @@ pub fn summary_of(row: &ProvisionedRow) -> ProvisionedSummary {
         .to_owned(),
         state,
         step,
-        copy_percent,
         failure,
         daemon_version,
         supported_versions,
@@ -257,7 +253,7 @@ impl ProvisioningService {
         Ok(answer)
     }
 
-    /// Stop, remove, replace and the host key requests: owner-checked and audited, then refused.
+    /// Stop, remove, replace: owner-checked and audited, then refused.
     async fn not_yet_supported(
         &self,
         role: Role,
@@ -270,8 +266,6 @@ impl ProvisioningService {
                 (ProvisionAction::Remove, daemon)
             }
             RequestBody::ReplaceProvisionedDaemon { daemon } => (ProvisionAction::Replace, daemon),
-            RequestBody::ScanHostKey { daemon } => (ProvisionAction::ScanHostKey, daemon),
-            RequestBody::ConfirmHostKey { daemon, .. } => (ProvisionAction::ConfirmHostKey, daemon),
             _ => return Err(refused("unsupported", "this request is not served here")),
         };
         self.authorize(role, actor, action, &daemon).await?;

@@ -6,12 +6,14 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use futures_util::future::BoxFuture;
+use micold_core::cancel::CancelToken;
 use micold_core::orchestrator::enroll::{CreateToken, Endpoints, EnrollmentService};
+use micold_core::orchestrator::provisioning::{
+    FailureCause, LinkRefusedReason, ProvisionFailure, Step,
+};
 use micold_core::orchestrator::redact::Secret;
 use micold_core::orchestrator::UserId;
 use micold_core::protocol::routing::WireDaemonId;
-use micold_core::provision::attempt::CancelToken;
-use micold_core::provision::failure::{FailureCause, LinkRefusedReason, ProvisionFailure, Step};
 use tokio::sync::oneshot;
 
 use super::supervisor::Clock;
@@ -70,13 +72,13 @@ impl LinkWait {
     pub async fn wait(self, bound: Duration, cancel: &CancelToken) -> Result<(), ProvisionFailure> {
         let fail = |step, cause| ProvisionFailure::new(step, cause);
         tokio::select! {
-            () = cancel.cancelled() => Err(fail(Step::Start, FailureCause::Cancelled)),
+            () = cancel.cancelled() => Err(fail(Step::AwaitLink, FailureCause::Cancelled)),
             reported = tokio::time::timeout(bound, self.0) => match reported {
                 Ok(Ok(LinkOutcome::Accepted)) => Ok(()),
                 Ok(Ok(LinkOutcome::Refused(reason))) => {
                     Err(fail(Step::VersionCheck, FailureCause::LinkRefused(reason)))
                 }
-                Ok(Err(_)) | Err(_) => Err(fail(Step::Start, FailureCause::LinkTimeout)),
+                Ok(Err(_)) | Err(_) => Err(fail(Step::AwaitLink, FailureCause::LinkTimeout)),
             },
         }
     }
@@ -248,7 +250,7 @@ mod tests {
             .unwrap_err();
         assert_eq!(
             (failure.step, failure.cause),
-            (Step::Start, FailureCause::LinkTimeout)
+            (Step::AwaitLink, FailureCause::LinkTimeout)
         );
     }
 

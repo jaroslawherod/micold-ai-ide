@@ -7,10 +7,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use futures_util::future::BoxFuture;
-use micold_core::orchestrator::provisioning::{FieldError, KindSettings, ProvisionKind};
+use micold_core::orchestrator::provisioning::{
+    FailureCause, FieldError, KindSettings, ProvisionEvent, ProvisionFailure, ProvisionKind, Step,
+};
 use micold_core::orchestrator::redact::Secret;
-use micold_core::provision::failure::{FailureCause, ProvisionFailure, Step};
-use micold_core::provision::ProvisionEvent;
 use tokio::sync::Semaphore;
 
 use super::{
@@ -19,7 +19,7 @@ use super::{
 };
 use crate::orchestrator::db::provisioned::ProvisionedRow;
 
-/// What a fake start does after it created its "container".
+/// What a fake start does after it created its "pod".
 #[derive(Clone)]
 pub enum Behavior {
     /// Succeed.
@@ -39,7 +39,6 @@ pub struct FakeProvisioner {
     kind: ProvisionKind,
     default: Mutex<Behavior>,
     per_daemon: Mutex<HashMap<String, Behavior>>,
-    install_lines: Mutex<Vec<String>>,
     calls: Mutex<Vec<String>>,
     starts: AtomicUsize,
     rollbacks: Mutex<Vec<Vec<CreatedResource>>>,
@@ -53,7 +52,6 @@ impl FakeProvisioner {
             kind,
             default: Mutex::new(Behavior::Succeed),
             per_daemon: Mutex::default(),
-            install_lines: Mutex::default(),
             calls: Mutex::default(),
             starts: AtomicUsize::new(0),
             rollbacks: Mutex::default(),
@@ -72,11 +70,6 @@ impl FakeProvisioner {
             .lock()
             .unwrap()
             .insert(daemon_id.to_owned(), behavior);
-    }
-
-    /// Installer output lines every start reports.
-    pub fn install_lines(&self, lines: Vec<String>) {
-        *self.install_lines.lock().unwrap() = lines;
     }
 
     /// Resources a rollback cannot delete.
@@ -146,12 +139,8 @@ impl Provisioner for FakeProvisioner {
                 .get(&id)
                 .cloned()
                 .unwrap_or_else(|| self.default.lock().unwrap().clone());
-            (run.events)(ProvisionEvent::Entered(Step::Acquire));
-            (run.events)(ProvisionEvent::Entered(Step::CreateContainer));
-            for line in self.install_lines.lock().unwrap().iter() {
-                (run.events)(ProvisionEvent::InstallLine(line.clone()));
-            }
-            run.ledger.record("container", &format!("ctr-{id}"));
+            (run.events)(ProvisionEvent::Entered(Step::CreatePod));
+            run.ledger.record("pod", &format!("pod-{id}"));
             match behavior {
                 Behavior::Succeed => {}
                 Behavior::Fail(failure) => return Err(failure),
@@ -161,11 +150,11 @@ impl Provisioner for FakeProvisioner {
                 }
                 Behavior::WaitForCancel => {
                     run.cancel.cancelled().await;
-                    return Err(failed(Step::CreateContainer));
+                    return Err(failed(Step::CreatePod));
                 }
             }
             Ok(Started {
-                target_ref: Some(format!("ctr-{id}")),
+                target_ref: Some(format!("pod-{id}")),
             })
         })
     }

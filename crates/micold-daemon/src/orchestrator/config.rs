@@ -63,11 +63,8 @@ pub struct OrchestratorConfig {
     pub provisioning: ProvisioningSettings,
 }
 
-/// The default cap on an uploaded image archive: 8 GiB.
-pub const DEFAULT_MAX_ARCHIVE_BYTES: u64 = 8 * 1024 * 1024 * 1024;
-
 /// The `[provisioning]` table with its defaults filled in (#1957).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ProvisioningSettings {
     /// Whether the orchestrator provisions daemons.
     pub enabled: bool,
@@ -75,19 +72,8 @@ pub struct ProvisioningSettings {
     pub advertise_url: Option<String>,
     /// The only namespace the Kubernetes adapter writes.
     pub pod_namespace: Option<String>,
-    /// The cap on an uploaded image archive, bytes.
-    pub max_archive_bytes: u64,
-}
-
-impl Default for ProvisioningSettings {
-    fn default() -> Self {
-        Self {
-            enabled: false,
-            advertise_url: None,
-            pod_namespace: None,
-            max_archive_bytes: DEFAULT_MAX_ARCHIVE_BYTES,
-        }
-    }
+    /// The daemon image a pod starts from when the settings name none.
+    pub pod_image: Option<String>,
 }
 
 impl ProvisioningSettings {
@@ -98,16 +84,11 @@ impl ProvisioningSettings {
         let Some(file) = file else {
             return Ok(Self::default());
         };
-        if file.max_archive_bytes == Some(0) {
-            return Err(invalid(
-                "provisioning.max_archive_bytes must be at least 1".to_owned(),
-            ));
-        }
         Ok(Self {
             enabled: file.enabled,
             advertise_url: file.advertise_url.clone(),
             pod_namespace: file.pod_namespace.clone(),
-            max_archive_bytes: file.max_archive_bytes.unwrap_or(DEFAULT_MAX_ARCHIVE_BYTES),
+            pod_image: file.pod_image.clone(),
         })
     }
 }
@@ -1299,12 +1280,12 @@ mod tests {
         use micold_core::daemon_config::ProvisioningConfig;
         let off = resolve(&[], &[]).unwrap().provisioning;
         assert!(!off.enabled);
-        assert_eq!(off.max_archive_bytes, 8 * 1024 * 1024 * 1024);
+        assert_eq!(off.pod_image, None);
         let mut parsed = OrchestratorArgs::parse(&args(&[])).unwrap();
         parsed.provisioning_file = Some(ProvisioningConfig {
             advertise_url: Some("https://o.example".to_owned()),
             pod_namespace: Some("sessions".to_owned()),
-            max_archive_bytes: None,
+            pod_image: Some("registry.example/daemon:1".to_owned()),
             enabled: true,
         });
         let on = OrchestratorConfig::resolve(parsed, &env_of(&[]), &FakeDefaults::default())
@@ -1313,20 +1294,7 @@ mod tests {
         assert!(on.enabled);
         assert_eq!(on.advertise_url.as_deref(), Some("https://o.example"));
         assert_eq!(on.pod_namespace.as_deref(), Some("sessions"));
-        assert_eq!(on.max_archive_bytes, 8 * 1024 * 1024 * 1024);
-        let mut zero = OrchestratorArgs::parse(&args(&[])).unwrap();
-        zero.provisioning_file = Some(ProvisioningConfig {
-            advertise_url: None,
-            pod_namespace: None,
-            max_archive_bytes: Some(0),
-            enabled: true,
-        });
-        let error =
-            OrchestratorConfig::resolve(zero, &env_of(&[]), &FakeDefaults::default()).unwrap_err();
-        assert!(
-            error.to_string().contains("provisioning.max_archive_bytes"),
-            "{error}"
-        );
+        assert_eq!(on.pod_image.as_deref(), Some("registry.example/daemon:1"));
     }
 
     #[test]

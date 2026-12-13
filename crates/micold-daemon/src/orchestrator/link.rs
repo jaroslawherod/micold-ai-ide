@@ -13,6 +13,7 @@ use micold_core::orchestrator::announce::{CertChallenge, CertFrame, CERT_RENEW_C
 use micold_core::orchestrator::enroll::{
     EnrollError, EnrollRefusal, EnrollmentService, LinkIdentity,
 };
+use micold_core::orchestrator::provisioning::LinkRefusedReason;
 use micold_core::orchestrator::revocation::RevocationSource as _;
 use micold_core::orchestrator::{
     check_link_certificate, decode_first_frame, identity_of, refusal_message, Claim, ClaimFailure,
@@ -29,7 +30,6 @@ use micold_core::protocol::routing::{
     control_payload, decode_routed_payload, ConnectionId, RoutedBody, RoutedPayload, WireDaemonId,
 };
 use micold_core::protocol::version::{MIN_COMPATIBLE_PROTOCOL_VERSION, PROTOCOL_VERSION};
-use micold_core::provision::failure::LinkRefusedReason;
 use micold_core::settings::Settings;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::mpsc;
