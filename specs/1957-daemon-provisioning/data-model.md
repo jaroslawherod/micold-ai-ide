@@ -40,7 +40,7 @@ Steps: `CreateSecrets`, `CreateVolume`, `CreatePod`, `AwaitPod`, `AwaitLink`, `V
 `tenant_id`, `daemon_id`, `attempt`, `started_at`, `finished_at` nullable, `steps` JSON (ordered
 `{step, state: pending|running|done|failed, started_at, finished_at}`), `created_resources` JSON (the persisted
 `AttemptLedger`: pod, PVC, Secrets), `outcome` (`running|ok|failed|cancelled|interrupted`). Only the latest 5
-attempts per daemon are kept. Rollback reads `created_resources` and clears it.
+attempts per daemon are kept. Rollback reads `created_resources` and clears it. The scrubbed `output_tail` column stays internal (not on the wire; `StartAttempt` carries steps and failure only).
 
 ## Entities from the spec
 
