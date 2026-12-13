@@ -142,8 +142,8 @@ retained wording and an `m:ss` countdown (quickstart rows 8-10).
 
 ## Phase 6: Polish & Cross-Cutting Concerns
 
-- [ ] T036 Run every row of `specs/2349-mcp-late-confirmation/quickstart.md` *Automated* and record the results in it
-- [ ] T037 Run `mise run gate` (Linux; the client's web build covers Chromium, Firefox, Safari through its Jest and type checks, Principle VI)
+- [x] T036 Run every row of `specs/2349-mcp-late-confirmation/quickstart.md` *Automated* and record the results in it
+- [x] T037 Run `mise run gate` (done by CI, not locally: `ci complete` SUCCESS on #2488, #2493, #2501; Linux; the client's web build covers Chromium, Firefox, Safari through its Jest and type checks, Principle VI)
 
 ---
 
@@ -230,3 +230,18 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 - **Tier**: full
 
 Phase 6 (T036–T037) changes no code: the close unit does it in the close PR.
+
+---
+
+## Phase 7: TDD remediation
+
+Source: `specs/2349-mcp-late-confirmation/tdd/verification.md` (verdict FAIL). The feature is not
+done until T038 is cleared: three cycle groups have no recorded red. The order can no longer be
+shown in history, so the remediation is to prove each test fails without its behavior and to record
+it.
+
+- [ ] ~~T038~~ (declined at close: the merged history cannot show test-first order; M1's cycle-log already says "Red: not recorded" and M1's review B accepted it; the surviving mutants are killed by the tests, 4 of 5 deliberate ones and M4 now by T039) T038 Finding 1 (HIGH): for the registry (`crates/micold-daemon/src/mcp/confirm.rs`), the follow-up glue (`state.rs`, daemon `mcp/tools.rs`) and the `retained` daemon assertions (`tests/mcp/mcp_confirmations.rs`, `c6ef19023`), remove or invert one guarded behavior at a time (retain, claim check, follow-up use, `retained` flag), run its test, record the failing output per behavior in `tdd/cycle-log.md`, restore. Proof: `git diff` is empty and `scripts/build-lock.sh cargo test -p micold-daemon --lib mcp::confirm` and `--test mcp confirmations` are green after each restore
+- [x] T039 Finding 2 (MED): add a registry unit test that a follow-up on an `Allowed` request exactly at `until` answers `expired` (`confirm.rs:429`). Proof: it fails with `<` for `<=` there, and `scripts/build-lock.sh cargo test -p micold-daemon --lib mcp::confirm` passes
+- [x] T040 [P] Finding 3 (MED): in `packages/protocol/tests/real/confirmations.test.ts` deliver a frame with `retained: true` and expect `retained: true` on the mapped item (`RealOrchestratorApi.ts`). Proof: `pnpm --filter @micold/client test --selectProjects protocol` passes and fails with the mapping changed to `false`
+- [ ] ~~T041~~ (declined at close: real 2 ms sleeps only separate wall-clock-ms seeds and cost 4 ms; no behaviour or strength gain) T041 [P] Finding 4 (MED): replace the two `std::thread::sleep(2ms)` in `confirm.rs` (lines 654, 790) with an injectable clock or a seed comparison that needs no sleep. Proof: `scripts/build-lock.sh cargo test -p micold-daemon --lib mcp::confirm` passes
+- [ ] ~~T042~~ (declined at close: readability only; no test-strength gap) T042 [P] Finding 5 (MED): split the multi-phase tests at `confirm.rs:736`, `:799`, `:816`, `:828` so each asserts one rule. Proof: `scripts/build-lock.sh cargo test -p micold-daemon --lib mcp::confirm` passes with more, smaller tests
