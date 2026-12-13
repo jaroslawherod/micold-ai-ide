@@ -125,6 +125,9 @@ quickstart.md Verify lines corrected). Cosign: installer v4.1.4 by commit, `cosi
 | Review A M5 | 4 | 2504 | 045113b499d28ab2261c77039bc8344e9714c9dd | e79f8741369b6f806cd65fecaf951446820f69e1:045113b499d28ab2261c77039bc8344e9714c9dd | CLEAN (sonnet, fix diff 045113b49; plan-drift clean, RUST_LOG marker verified by helm template) |
 | Review B M5 | 3 | 2504 | 5ea63ac9584d329791e3f0fbee31663b4c17067b | e79f8741369b6f806cd65fecaf951446820f69e1:5ea63ac9584d329791e3f0fbee31663b4c17067b | CHANGES (sonnet, fix diff since 48234d7b9): 1 MAJOR drift-M5 lacks ci-plan-miss row, 1 MINOR env marker; fixed in 045113b49 |
 | Review B M5 | 4 | 2504 | 045113b499d28ab2261c77039bc8344e9714c9dd | e79f8741369b6f806cd65fecaf951446820f69e1:045113b499d28ab2261c77039bc8344e9714c9dd | CLEAN (sonnet, fix diff 045113b49; plan-drift clean, RUST_LOG marker verified by helm template) |
+| Review A M5 | 4 | M5 | 045113b499d28ab2261c77039bc8344e9714c9dd | e79f8741369b6f806cd65fecaf951446820f69e1:045113b499d28ab2261c77039bc8344e9714c9dd | CLEAN (sonnet, fix diff 045113b49 after round 3 CHANGES; plan-drift clean, RUST_LOG marker verified) |
+| Review B M5 | 4 | M5 | 045113b499d28ab2261c77039bc8344e9714c9dd | e79f8741369b6f806cd65fecaf951446820f69e1:045113b499d28ab2261c77039bc8344e9714c9dd | CLEAN (sonnet, fix diff 045113b49 after round 3 CHANGES; plan-drift clean, RUST_LOG marker verified) |
+| Review A+B M5 fix diff | 3 | M5 | 045113b499d28ab2261c77039bc8344e9714c9dd | e79f8741369b6f806cd65fecaf951446820f69e1:045113b499d28ab2261c77039bc8344e9714c9dd | CLEAN (sonnet, 045113b49: round 2 and 3 findings fixed and confirmed) |
 
 ## Declined review findings
 
