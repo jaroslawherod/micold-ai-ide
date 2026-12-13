@@ -128,6 +128,8 @@ quickstart.md Verify lines corrected). Cosign: installer v4.1.4 by commit, `cosi
 | Review A M5 | 4 | M5 | 045113b499d28ab2261c77039bc8344e9714c9dd | e79f8741369b6f806cd65fecaf951446820f69e1:045113b499d28ab2261c77039bc8344e9714c9dd | CLEAN (sonnet, fix diff 045113b49 after round 3 CHANGES; plan-drift clean, RUST_LOG marker verified) |
 | Review B M5 | 4 | M5 | 045113b499d28ab2261c77039bc8344e9714c9dd | e79f8741369b6f806cd65fecaf951446820f69e1:045113b499d28ab2261c77039bc8344e9714c9dd | CLEAN (sonnet, fix diff 045113b49 after round 3 CHANGES; plan-drift clean, RUST_LOG marker verified) |
 | Review A+B M5 fix diff | 3 | M5 | 045113b499d28ab2261c77039bc8344e9714c9dd | e79f8741369b6f806cd65fecaf951446820f69e1:045113b499d28ab2261c77039bc8344e9714c9dd | CLEAN (sonnet, 045113b49: round 2 and 3 findings fixed and confirmed) |
+| Review A+B M5 ci-plan-miss fix | 4 | 2504 | a0655281e4d47ca7f08563661683e7e1048e4c34 | bdb19ecba51a79efe23b36150fcd4fb28cc33b86:a0655281e4d47ca7f08563661683e7e1048e4c34 | CLEAN (sonnet, fresh reviewer, diff 8cc882156..HEAD plus ci-plan-miss mapping and test) |
+| Review A+B M5 ci-plan-miss fix | 4 | M5 | a0655281e4d47ca7f08563661683e7e1048e4c34 | bdb19ecba51a79efe23b36150fcd4fb28cc33b86:a0655281e4d47ca7f08563661683e7e1048e4c34 | CLEAN (sonnet, fresh reviewer, diff 8cc882156..HEAD plus ci-plan-miss mapping and test) |
 
 ## Declined review findings
 
