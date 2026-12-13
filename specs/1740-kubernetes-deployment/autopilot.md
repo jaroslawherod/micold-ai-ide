@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/1740_triage-kubernetes-deployment
 - **Started**: 2026-12-08
 - **Phase**: milestone M5 (implement)
-- **Next step**: continue M5 from Handover (docs T058, tick tasks, reviews, PR)
+- **Next step**: wait for CI on the M5 PR, then merge; M6 next
 
 ## Pull requests
 
@@ -31,7 +31,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M2 | T009–T020 | full | Link listener, secret files, CA seed, Services, checksum | #2334 | merged |
 | M3 | T021–T029 | full | HTTPRoute, Ingress, TLSRoute, Certificates | #2361 | merged |
 | M4 | T030–T037 | full | NetworkPolicy, ServiceMonitor, CloudNativePG | #2498 | merged |
-| M5 | T038–T048, T058 (T042, T048 deferred, see Follow-ups) | full | kind prod and policy CI jobs, daemon example (needs #1742 at T042/T048) | #… | in progress |
+| M5 | T038–T048, T058 (T042, T048 deferred, see Follow-ups) | full | kind prod and policy CI jobs, daemon example (needs #1742 at T042/T048) | #PRNUM | in review |
 | M6 | T049–T054 | full | Compose example and user-guide docs | #… | pending |
 
 ## Decisions
@@ -116,6 +116,9 @@ quickstart.md Verify lines corrected). Cosign: installer v4.1.4 by commit, `cosi
 | Review B M4 | 3 | 2498 | 550362e528788590682c8813566aba70539ba9d4 | 57aa31a88a8a26cd513aea2c46010d07af55668e:8a1cf938a66e2008754f7b2072a1cb175207f8f2 | CLEAN (sonnet post-rebase; head differs from PR head only in the ledger) |
 | Review A M4 | 3 | M4 | 8f4456dfc6aaff77753fc6bfbdaf928bf7e3281b | a234c5704db58ade59ff7e2be6faf83722637e41:8f4456dfc6aaff77753fc6bfbdaf928bf7e3281b | CLEAN (opus full round after rebase; 3 MINOR left, see Follow-ups) |
 | Review B M4 | 3 | M4 | 550362e528788590682c8813566aba70539ba9d4 | 57aa31a88a8a26cd513aea2c46010d07af55668e:8a1cf938a66e2008754f7b2072a1cb175207f8f2 | CLEAN (sonnet post-rebase; head differs from PR head only in the ledger) |
+| Review A M5 | 1 | M5 | 0035f9066298014751d7e8628a25559cecd3bafe | 4bc5e13c546df0a62d1adaeab4298894bb1bf7e4:9a1d6ebe42179b79e1c2bf2dba70e05bb5a728d5 | CHANGES (opus): 1 MAJOR vacuous env scan (distroless has no env), 1 MINOR port-80 assertion; fixed in 48234d7b9; five unproven spots judged OK as written |
+| Review B M5 | 1 | M5 | 0035f9066298014751d7e8628a25559cecd3bafe | 4bc5e13c546df0a62d1adaeab4298894bb1bf7e4:9a1d6ebe42179b79e1c2bf2dba70e05bb5a728d5 | CHANGES (sonnet): 2 MAJOR (no drift-M5.md; same env scan), 1 MAJOR trap exit status found by A; fixed; unproven spots judged OK |
+| Review A+B M5 fix diff | 2 | M5 | 0035f9066298014751d7e8628a25559cecd3bafe | 3776f7ff4ef89b5208dcffb701f527ef2ec612b4:48234d7b948c6d28fb38b6463453871a28cde727 | CHANGES (sonnet): 1 MAJOR drift-M5 paths not literal, fixed and plan-drift.sh prints no drift; 2 MINOR (env marker guard, error text) fixed; env scan and trap fixes confirmed; no round 3 (limit rule: prose/guard fixes only) |
 
 ## Declined review findings
 
@@ -129,9 +132,7 @@ quickstart.md Verify lines corrected). Cosign: installer v4.1.4 by commit, `cosi
 
 ## Handover
 
-M5 unit 1 stopped at 150k before review. Branch: merged origin/main (2fcdfc158); nothing pushed, no PR.
-Done (files written, uncommitted until the commit that carries this note): T039 `scripts/install-kube-tools.sh` (gateway-api v1.7.0, envoy-gateway v1.10.1, cloudnative-pg v1.31.0, calico v3.33.1 manifests, sha256-pinned, to `KUBE_MANIFESTS_DEST`; test cases added); T040 `deploy/kind/prod.yaml`, `deploy/helm/micold/ci/prod.yaml`, `deploy/e2e/gateway.yaml`; T041 test in `scripts/tests/chart-secrets.test.sh` (33 pass) and `deploy/examples/daemon-statefulset.yaml` (kubeconform valid; binary path `/usr/local/bin/micold-daemon` as the published sandbox image has it, it has `sh` and the `enroll` subcommand; the e2e daemon image `micold-daemon:e2e` has `/micold-daemon`: the (deferred) gateway suite seds it); T043 `scripts/e2e-kind-prod.sh` + `scripts/e2e-kind-common.sh` (route check, secret scan, checksum rollout, rotation via `kubectl debug`; the `gateway` suite runs only once `crates/micold-e2e/tests/gateway/main.rs` exists); T044 `kube-prod-e2e` job; T045 `deploy/kind/policy.yaml`, `scripts/e2e-kind-policy.sh`, `ci/policy-e2e.yaml`; T046 `crates/micold-e2e/tests/policy/` (+ `[[test]] policy`; `cargo clippy -p micold-e2e --tests -D warnings` clean); T047 `kube-policy` job; ci-complete wiring (ci.yml needs/env, `ci-complete-verdict.sh` and its test, 61 pass); `scripts/e2e-kind.sh` skips the `policy` and `gateway` dirs when discovering suites (e2e-kind test 48 pass); `.gitattributes` micold-kube paths (classify test 168 pass); `chart-check.sh` ok with 16 values sets.
-Next, in order: (1) T058 user-guide section in `docs/user-guide/kubernetes-install.md` ("Daemons you run yourself": StatefulSet example, token Secret, `daemonExample.caSha256` computation: `openssl x509 -in ca.crt -outform DER | sha256sum`); (2) `docs/development/kube-e2e.md`: both new jobs (the doc part of T048; the metrics check stays open); (3) tick T038 (satisfied by D11), T039-T041, T043-T047, T058 in tasks.md; leave T042 and T048 unticked; (4) `scripts/tests/chart-secrets.test.sh` and `scripts/chart-check.sh` via `mise exec helm@4.3.2 aqua:yannh/kubeconform@0.7.0 --`; `bash -n` all new scripts; (5) review A (high) and B per verify.md, round counting from 0; (6) commit, record verdicts at the final head, push as new (`git push -u origin HEAD`), open the PR (title ends (#1740), body ends Refs #1740) with "Local gate: scoped only, full gate left to CI" and say the kube jobs run on CI only (no container runtime here); (7) update the ledger PR table. Known risks to tell reviewers: busybox `nc -z -w`, `kubectl debug --profile=general` rotation read, Envoy `EnvoyProxy` NodePort patch, Calico CIDR sed: all unproven here, CI only.
+None.
 
 ## Open escalation
 
