@@ -16,7 +16,7 @@ use super::base::{Base, ReviewScope, Toggles};
 use super::changes::{ChangeKind, ChangedFile, NameStatus, Origin};
 use super::comment::Scope;
 use super::RelPath;
-use crate::task_progress::Ratio;
+use crate::hook_activity::Ratio;
 
 /// A file's change's identity (research R1): the SHA-1 of a canonical record of the change,
 /// written as 40 lowercase hex characters in JSON and on the wire.

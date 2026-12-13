@@ -9,8 +9,8 @@ use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex, OnceLock};
 
+pub use micold_core::cancel::CancelToken;
 use micold_core::protocol::messages::CloneFailureWire;
-pub use micold_core::provision::CancelToken;
 
 /// The retired environment variable that named the directory every clone must lie under (read only
 /// with `test-env`, #1537).

@@ -717,6 +717,25 @@ the daemon serves, and **Daemon details → Configuration** shows the failure as
 **Show output** and the same lines. The output is also in the daemon log under the `startup` target.
 The output can echo what the script read: do not print secrets.
 
+## Removing the settings keys of the retired runtimes
+
+Kubernetes is becoming the only runtime a daemon runs in. The container sandbox's settings keys
+(`sandbox`, `container_name` and the image it ran) in the application's `settings.json` are retired.
+`micold-daemon config --migrate` removes them, at the top of the file and inside its `daemon` block;
+it never runs by itself:
+
+```sh
+micold-daemon config --migrate --dry-run   # list what would go, change nothing
+micold-daemon config --migrate             # remove them
+micold-daemon config --migrate ~/.local/share/micold/settings.json   # a file you name
+```
+
+Without a file it takes `settings.json` in the application's data directory. Before it writes, it
+copies the original to `settings.json.bak` (only if that copy does not exist yet), and it prints each
+key it removed. Daemon entries you saved for a runtime that is going away stay in the file. Exit 0:
+migrated, or nothing to migrate (a second run changes nothing); exit 1: the file cannot be read or
+written; exit 2: wrong arguments.
+
 ## Loading and live reload
 
 `micold-daemon [--config <path>] [--kind host|ssh|container|kubernetes]` reads the file at start.

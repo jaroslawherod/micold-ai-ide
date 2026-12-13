@@ -46,9 +46,17 @@ out="$(KUBE_TOOLS_DEST="$work/dest" KUBE_TOOLS_URL_KIND="file://$work/kind" "$SC
 rc=$?
 if [ "$rc" -ne 0 ] && [ ! -e "$work/dest/kind" ] && grep -q 'kind' <<<"$out"; then ok "bare-binary mismatch exits non-zero, installs nothing"; else fail "bare-binary mismatch exits non-zero, installs nothing (exit $rc: $out)"; fi
 
+# The cluster manifests (#1740 M5) install under KUBE_MANIFESTS_DEST, never in the bin directory, and a
+# mismatch installs nothing there either.
+printf 'kind: Fake\n' >"$work/gw.yaml"
+out="$(KUBE_TOOLS_DEST="$work/dest" KUBE_MANIFESTS_DEST="$work/man" KUBE_TOOLS_URL_ENVOY_GATEWAY="file://$work/gw.yaml" \
+  "$SCRIPT" envoy-gateway 2>&1)"
+rc=$?
+if [ "$rc" -ne 0 ] && [ ! -e "$work/man/envoy-gateway.yaml" ] && grep -qi 'sha256' <<<"$out"; then ok "manifest mismatch exits non-zero, installs nothing"; else fail "manifest mismatch exits non-zero, installs nothing (exit $rc: $out)"; fi
+
 out="$("$SCRIPT" --print-pins 2>&1)"
 rc=$?
-for tool in helm kubeconform kind kubectl; do
+for tool in helm kubeconform kind kubectl gateway-api envoy-gateway cloudnative-pg calico; do
   line="$(grep "^$tool " <<<"$out")"
   if [ "$rc" -eq 0 ] && grep -qE "^$tool v[0-9]+\.[0-9]+\.[0-9]+ [0-9a-f]{64} https://" <<<"$line"; then
     ok "$tool has a version, a full sha256 and an https URL"

@@ -1,9 +1,9 @@
 //! The design system: the single source of every color, type size, spacing step, and
 //! corner radius the UI draws from (FR-002, FR-003, SC-007).
 //!
-//! Pure data with no iced dependency, so the values — notably the AA contrast invariant
-//! (SC-001) — are testable without building the GUI stack. The GUI layer (`src/ui/style.rs`)
-//! converts these into iced types. Values are the durable contract in
+//! Pure data with no GUI dependency, so the values — notably the AA contrast invariant
+//! (SC-001) — are testable without a renderer. The web client's tokens (`tokens::ts`) are
+//! generated from them. Values are the durable contract in
 //! `specs/018-material3-visual-system/contracts/design-tokens.md`.
 //!
 //! # Roles are palette-and-tone pairs
@@ -17,10 +17,8 @@
 use crate::naming::ConventionalType;
 use crate::theme::ColorScheme;
 
-pub mod anatomy;
 /// The tokens as a CSS custom-property sheet, for the published documentation site (feature 028).
 pub mod css;
-pub mod density;
 pub mod elevation;
 pub mod motion;
 pub mod palette;
@@ -30,7 +28,7 @@ pub mod tables;
 pub mod ts;
 pub mod typography;
 
-/// A plain 8-bit-per-channel sRGB color. The GUI maps this to `iced::Color`.
+/// A plain 8-bit-per-channel sRGB color. A renderer maps this to its own color type.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Rgb {
     pub r: u8,

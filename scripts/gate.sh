@@ -19,11 +19,6 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-# crates/micold-core/tests/github_locate_desktop_launch.rs fails where `gh` is on PATH only through a
-# version manager (mise), which a desktop launch cannot see. This opt-out skips it there; it still
-# runs wherever a launch finds `gh`, and CI ignores the variable.
-export MICOLD_SKIP_GH_LAUNCH_TEST="${MICOLD_SKIP_GH_LAUNCH_TEST:-1}"
-
 # The test steps run in a throwaway HOME and TMPDIR (#2418), so the verdict does not depend on the
 # host they run on:
 #  - TMPDIR is a fresh directory with the setgid bit cleared. A host whose /tmp is setgid (the daemon

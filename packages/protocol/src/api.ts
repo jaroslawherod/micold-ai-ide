@@ -24,6 +24,8 @@ export interface PendingConfirmation {
   /** A worktree delete: files and commits it would lose. */
   unsavedFiles?: number;
   unpushedCommits?: number;
+  /** The agent's call no longer waits; it applies the answer when it asks again, and `expiresInMs` is the retained period's time left (#2349). */
+  retained: boolean;
 }
 
 export interface OrchestratorApi {

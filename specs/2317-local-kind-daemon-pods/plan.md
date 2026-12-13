@@ -10,7 +10,7 @@ The daemons stay sidecars of the orchestrator pod. The chart already renders `da
 sidecars, each with its own seed, data volume, `HOME` and `/tmp` (`ci/tokens.yaml` runs three), and
 doctor already checks every `daemon-*` container ([research.md](research.md) R1). So the change is:
 
-1. **Chart**: a new `daemons.resources` value (requests 500m / 512Mi, limits `"4"` / 6Gi) rendered into
+1. **Chart**: a new `daemons.resources` value (requests 500m / 512Mi, limits `"4"` / 8Gi) rendered into
    every `daemon-<i>` container and no other, with a schema; `ci/local.yaml` sets `daemons.count: 2`;
    the demo seed goes to `seed-0` only (R5, R6).
 2. **`scripts/local-stack-kind.sh`**: reads and validates `MICOLD_LOCAL_DAEMONS` (default 2, 1..8)

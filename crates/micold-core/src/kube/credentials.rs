@@ -10,6 +10,8 @@ use serde::{Deserialize, Serialize};
 use crate::kube::classify::KubeFailure;
 use crate::session::AiCli;
 
+pub use crate::pod_env::{sign_in_dir, POD_ENV};
+
 /// Where the allowed secrets that are not single files are mounted.
 pub const CREDS_DIR: &str = "/run/micold/creds";
 
@@ -18,15 +20,6 @@ pub const HOME_DIR: &str = "/data/home";
 
 /// Where the daemon keeps its clones (research K8).
 pub const REPOS_ROOT: &str = "/data/repos";
-
-/// Where one CLI's sign-in Secret is mounted (T065, research D13): a directory of its own under
-/// `/run/micold/secrets`, read-only — never a single-file mount with a `subPath`, so
-/// the CLI's own refresh never has to write through a bind mount. The pod's daemon relinks the
-/// CLI's live sign-in path to the delivered file in here at every session start, the same relink
-/// the container kind runs (`sandbox::relink_ai_cli_sign_ins`, parameterised by this base).
-pub fn sign_in_dir(cli: AiCli) -> String {
-    format!("/run/micold/secrets/sign-in/{}", cli.tool_name())
-}
 
 /// The `type` of a registry pull secret.
 pub const DOCKER_CONFIG_TYPE: &str = "kubernetes.io/dockerconfigjson";
@@ -151,11 +144,6 @@ pub fn every_kind() -> Vec<KubeCredential> {
     all.extend(AiCli::ALL.map(|cli| KubeCredential::SignIn { cli }));
     all
 }
-
-/// The variable that told a pod's daemon it runs in a pod, so it holds credential files (#1522).
-/// The pod's `daemon.toml` says it now (`daemon.kind = "kubernetes"`); only a daemon without a file
-/// still reads this (issue 15 retires it).
-pub const POD_ENV: &str = "MICOLD_KUBERNETES_POD";
 
 /// The environment the daemon runs with (the pod's own env does not reach it: sshd starts sessions
 /// clean). Not one `MICOLD_*` variable (FR-005): the idle stop, the clone root and the pod kind come

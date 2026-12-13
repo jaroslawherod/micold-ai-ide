@@ -111,3 +111,9 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 - [ ] T041 (deferred to a follow-up issue at close, see autopilot.md) [US4] Finding 8 (MED): in `tests/transcript/composerLayout.test.tsx` assert the order "+", input, in-pill icons, send inside `composer-bar`, and the named in-pill buttons; `jest tests/transcript/composerLayout.test.tsx`.
 - [ ] T042 (deferred to a follow-up issue at close, see autopilot.md) Finding 9 (MED): in `tests/transcript/largeTranscript.test.tsx` add a test that the window still draws the newest 200 underlying entries when cards merge calls and results.
 - [ ] T043 (deferred to a follow-up issue at close, see autopilot.md) Findings 10 to 12 (LOW): pin summary key priority in `tests/transcript/toolCards.test.ts`; tighten the seed filter at `packages/protocol/tests/mock.test.ts:202`; anchor the id regex at `e2e/terminal.spec.ts:166` to the mock's id format constant.
+
+## BUG-2487
+
+- [x] T044 [US2] `tests/transcript/toolCards.test.ts`: a call with no result before a turn outcome is `noResult` (red first); `src/features/transcript/toolCards.ts` `toolCards` marks it.
+- [x] T045 [US2] `tests/components/ToolCard.test.tsx`, `toolCards.test.ts`: an AskUserQuestion call is a question card: answerable from its pending prompt (one card, no tool row), read-only with "Awaiting your answer" / "No answer" otherwise (en, pl), never JSON; `QuestionList.tsx` shared with `PermissionCard.tsx`, `AskCard.tsx`, `TranscriptView.tsx`, `parseQuestions`, `tests/transcript/TranscriptView.test.tsx`.
+- [x] T046 [US2] `TranscriptView.test.tsx` matrix of AskUserQuestion cases (prompt before/after the call row, reconnect, withdrawn/answered elsewhere/declined, turn ended, odd input, inside a folded run); `crates/micold-core/src/structured/history.rs`: a restored history cut off inside a turn ends it (`ends_mid_turn`), tests in the same file.

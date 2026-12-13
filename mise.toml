@@ -84,7 +84,7 @@ pnpm --filter @micold/client start:mock
 """
 
 [tasks.local-stack]
-description = "Run the orchestrator (Postgres state), one daemon and the web client in a kind cluster micold-local, forwarded to 127.0.0.1:8730/8731; Ctrl+C keeps it, and all state stays in MICOLD_LOCAL_DATA_DIR (~/.local/share/micold/local-stack), so a rerun shows the same projects; MICOLD_LOCAL_EPHEMERAL=1 deletes the cluster at exit; local-stack-down and local-stack-reset remove it (#2071). MICOLD_LOCAL_MODE=process runs them as local processes instead (#1732) [needs docker or podman (MICOLD_CONTAINER_RUNTIME picks); mise fetches kind, kubectl, helm]"
+description = "Run the orchestrator (Postgres state), two daemons (MICOLD_LOCAL_DAEMONS, 1 to 8) and the web client in a kind cluster micold-local, forwarded to 127.0.0.1:8730/8731; Ctrl+C keeps it, and all state stays in MICOLD_LOCAL_DATA_DIR (~/.local/share/micold/local-stack), so a rerun shows the same projects; MICOLD_LOCAL_EPHEMERAL=1 deletes the cluster at exit; local-stack-down and local-stack-reset remove it (#2071). MICOLD_LOCAL_MODE=process runs them as local processes instead (#1732) [needs docker or podman (MICOLD_CONTAINER_RUNTIME picks); mise fetches kind, kubectl, helm]"
 dir = "{{config_root}}"
 run = "scripts/local-stack.sh"
 # kind mode's tools, task-scoped so `mise run local-stack` on a fresh checkout fetches them and no

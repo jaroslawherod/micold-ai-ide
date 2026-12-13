@@ -937,7 +937,7 @@ pub struct PendingConfirmation {
     pub target: String,
     /// The asking session's label.
     pub requester: String,
-    /// Milliseconds left of the daemon's wait when this list was sent.
+    /// Milliseconds left of the daemon's wait, or of the retained period, when this list was sent.
     pub expires_in_ms: u32,
     /// The requester is among the sessions the operation ends.
     pub self_targeted: bool,
@@ -947,6 +947,10 @@ pub struct PendingConfirmation {
     /// For a worktree delete: commits on no remote-tracking branch that would be lost.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unpushed_commits: Option<u32>,
+    /// The agent's call no longer waits; it applies the answer when it asks again, and
+    /// `expires_in_ms` is the time left of the retained period (#2349).
+    #[serde(default)]
+    pub retained: bool,
 }
 
 /// A location's latest setup run as the client sees it (#2061 M6a2).
@@ -1206,7 +1210,7 @@ pub struct StartupRun {
     /// Unix seconds when it ended.
     pub finished_at: u64,
     /// The end of its output, only for `warned` and `failed`: a script that went well may have
-    /// echoed what it read, so none of it is sent (as the desktop showed none).
+    /// echoed what it read, so none of it is sent.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub output: Vec<String>,
 }
@@ -2327,7 +2331,7 @@ pub enum ErrorCode {
     Timeout,
     /// The orchestrator failed.
     Internal,
-    /// The daemon answered that a desktop holds the project.
+    /// The daemon answered that another client holds the project.
     ProjectBusy,
     /// Any other daemon refusal; the message names it.
     Refused,
@@ -3272,6 +3276,34 @@ mod tests {
     }
 
     #[test]
+    fn a_pending_confirmation_carries_retained_and_defaults_it_to_false() {
+        let pending = |retained: bool| PendingConfirmation {
+            daemon: "d".into(),
+            id: 4,
+            operation: ConfirmationOperation::StopSession,
+            target: "t".into(),
+            requester: "r".into(),
+            expires_in_ms: 599_000,
+            self_targeted: false,
+            unsaved_files: None,
+            unpushed_commits: None,
+            retained,
+        };
+        let json = serde_json::to_value(pending(true)).unwrap();
+        assert_eq!(json["retained"], true);
+        assert_eq!(
+            serde_json::from_value::<PendingConfirmation>(json.clone()).unwrap(),
+            pending(true)
+        );
+        let mut older = json;
+        older.as_object_mut().unwrap().remove("retained");
+        assert_eq!(
+            serde_json::from_value::<PendingConfirmation>(older).unwrap(),
+            pending(false)
+        );
+    }
+
+    #[test]
     fn list_users_and_its_rows_round_trip() {
         assert_eq!(
             request(r#"{"id":3,"type":"list_users"}"#).body,
@@ -3351,10 +3383,10 @@ mod tests {
         ));
         round_trips_server(json!({"type":"confirmations","items":[{
             "daemon":"d1","id":7,"operation":"stop_session","target":"fix login",
-            "requester":"main","expires_in_ms":59000,"self_targeted":false}]}));
+            "requester":"main","expires_in_ms":59000,"self_targeted":false,"retained":false}]}));
         round_trips_server(json!({"type":"confirmations","items":[{
             "daemon":"d1","id":8,"operation":"delete_worktree","target":"fix/1",
-            "requester":"main","expires_in_ms":1000,"self_targeted":true,
+            "requester":"main","expires_in_ms":1000,"self_targeted":true,"retained":true,
             "unsaved_files":2,"unpushed_commits":1}]}));
     }
 

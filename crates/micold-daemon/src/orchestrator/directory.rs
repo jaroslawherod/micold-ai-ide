@@ -1945,7 +1945,7 @@ impl InProcess {
         Ok((conversation, path))
     }
 
-    /// The desktop's open-project gate (FR-001a): the daemon's git must call `path` a repository
+    /// The open-project gate (FR-001a): the daemon's git must call `path` a repository
     /// root, because `ProjectAdd` itself takes any folder.
     async fn add(&self, daemon: &str, path: &str) -> Result<(), ApiError> {
         // Stored as given, so one repository typed two ways would be two projects: take only an
@@ -3412,8 +3412,8 @@ impl InProcess {
         Ok(web_diff(diff))
     }
 
-    /// The directory is named from the branch (`naming::dir_name_from_branch`), as the desktop
-    /// named it, so the new location's id is known before the feed shows it.
+    /// The directory is named from the branch (`naming::dir_name_from_branch`),
+    /// so the new location's id is known before the feed shows it.
     async fn worktree(
         &self,
         daemon: &str,
@@ -4448,7 +4448,7 @@ impl LinkDirectory for InProcess {
 }
 
 /// The web's plan usage: the windows of `reading` still current at `now`, with the headline the
-/// desktop's indicator picks; `None` once none is (#2061 M6c2).
+/// usage indicator picks; `None` once none is (#2061 M6c2).
 fn web_plan_usage(reading: Option<UsageReading>, warn_percent: u8, now: i64) -> Option<PlanUsage> {
     let current = reading?.current(now)?;
     Some(PlanUsage {

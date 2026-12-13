@@ -1,7 +1,7 @@
 //! `available_in` over a `PATH` value the caller supplies (feature 029, BUG-001, FR-003b).
 //!
 //! `available_here` answers from this process's own `PATH`. That is the wrong question on a host
-//! where the session service was started from the desktop: its `PATH` lacks the version-manager
+//! where the session service was started from a graphical login: its `PATH` lacks the version-manager
 //! directories that a session gets from the environment-include script, so a `pi` installed with
 //! `npm install -g` under mise or nvm runs in a session but was never offered. The daemon now
 //! resolves the `PATH` a session would be spawned with and asks `available_in` about *that*.

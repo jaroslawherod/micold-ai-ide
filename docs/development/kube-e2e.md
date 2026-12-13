@@ -112,6 +112,34 @@ harness list only:
    run it with the web URL from the harness.
 3. Set any chart values the suite needs (for `ui`, `web.enabled=true`) in `deploy/helm/micold/ci/e2e.yaml`.
 
+## The production and policy jobs
+
+Two more CI jobs run on the same `micold-kube` paths as `kube-e2e` and need no suite shard. Both
+install pinned manifests with `scripts/install-kube-tools.sh` (sha256-checked, #1740).
+
+- `kube-prod-e2e` runs `scripts/e2e-kind-prod.sh`.
+  It creates `deploy/kind/prod.yaml` with NodePorts published, installs Gateway API,
+  Envoy Gateway and CloudNativePG, then the chart with `deploy/helm/micold/ci/prod.yaml` (host,
+  CNPG database, two random OAuth Secrets, a random enrollment token) and `deploy/e2e/gateway.yaml`.
+  It checks the routes through the gateway, scans `helm get values`, the pod environment and the
+  logs for each random secret value (SC-004), checks that a changed config rolls the pod, and
+  rotates an OAuth Secret and reads the new file in the pod. The `gateway` suite
+  (`crates/micold-e2e/tests/gateway`, sign-in, a daemon through the in-cluster Services, orchestrator
+  pod delete, the `/metrics` scrape) runs once that directory exists; it waits on #1742 (T042, T048).
+- `kube-policy` runs `scripts/e2e-kind-policy.sh`: a kind cluster without the default CNI
+  (`deploy/kind/policy.yaml`) with Calico, the chart with `ci/policy-e2e.yaml`, and the `policy`
+  suite (`crates/micold-e2e/tests/policy`): a probe pod reaches the database, DNS and an external 443
+  stand-in and nothing else; only the gateway namespace reaches the API and web, and the ops port
+  only the monitoring namespace.
+
+- `compose-example` runs `scripts/e2e-compose.sh` (no kind): it renders `deploy/examples/compose` with
+  `docker compose config`, starts it with random secret files, polls `/readyz` and tears it down.
+  Logs of a failed run are the `compose-example-logs` artifact.
+
+`scripts/e2e-kind.sh` skips the `policy` and `gateway` directories when it discovers suites: those
+run in their own jobs. Logs of a failed run are the `kube-prod-e2e-logs` and `kube-policy-logs`
+artifacts.
+
 ## Debugging
 
 Keep the cluster with `MICOLD_E2E_KEEP=1 mise run e2e-kind`, then use the context `kind-micold-e2e`
