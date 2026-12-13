@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2349
 - **Worktree branch**: fix/2349_web-client-mcp-confirmation-follow-ups-late
 - **Started**: 2026-12-10
-- **Phase**: milestone M3
-- **Next step**: merge the M3 PR, then the close unit (T036–T037)
+- **Phase**: done
+- **Next step**: handoff
 
 ## Pull requests
 
@@ -20,7 +20,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2355 | design (spec, plan, tasks) | merged | 5d4ed3adecdafa04b20e00995f4a2fd28d3373ca |
 | #2488 | M1 | merged | bd2195d93f74ab06eda514ef161979bffe56dee1 |
 | #2493 | M2 | merged | 53c5ec5b5b1290722e523267c443b89e6ebda15c |
-| #2501 | M3 | open | — |
+| #2501 | M3 | merged | c4ef31e45484332b18cc6675d3ef73c479b5f69b |
+| #2509 | close | open | — |
 
 ## Milestones
 
@@ -28,7 +29,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|---|---|
 | M1 | T001–T015 | full | Late confirmation by follow-up call: `pending` with id, 10 min retained prompt, `confirmation_id` follow-up performs once after all re-checks | #2488 | merged |
 | M2 | T016–T024 | full | Named confirmation outcomes with id and own message; retained prompts withdrawn on target/caller gone; audit; 034 contract | #2493 | merged |
-| M3 | T025–T035 | full | Retained prompt in the client: `retained` on the wire (protocol 110), dialog wording and countdown | #2501 | PR open |
+| M3 | T025–T035 | full | Retained prompt in the client: `retained` on the wire (protocol 112, drift-M3.md), dialog wording and countdown | #2501 | merged |
 
 ## Decisions
 
@@ -69,6 +70,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | B | 3 | 2501 | c8f135b6efbf8d1e93264a34aba1b8a268dcc603 | 69dfc2c54a9753b59fc767ebd053deb4f1bff2ce:c8f135b6efbf8d1e93264a34aba1b8a268dcc603 | CLEAN: fix diff since c6ef19023, sonnet re-review |
 | A | 3 | 2501 | e9aa330cc5c963db07eb1e2e91a9f783941e3dfe | 3092d01fc39997a1d2435a35fd8d023531ef9d45:e9aa330cc5c963db07eb1e2e91a9f783941e3dfe | CLEAN: fix diff since c8f135b6e (main merge only, PR 2499), sonnet re-review; tsc and 195 jest pass |
 | B | 4 | 2501 | e9aa330cc5c963db07eb1e2e91a9f783941e3dfe | 3092d01fc39997a1d2435a35fd8d023531ef9d45:e9aa330cc5c963db07eb1e2e91a9f783941e3dfe | CLEAN: fix diff since c8f135b6e (main merge only), sonnet re-review |
+| A | 1 | 2509 | 74eef20843b5c4c7661da13b549b48128a38d163 | 3a888914ed4c626eb618a0bec0c3be9ac20d8178:74eef20843b5c4c7661da13b549b48128a38d163 | CLEAN 3 MINOR: stale line refs and count label fixed, CI claim checked (ci complete SUCCESS on 2488, 2493, 2501) |
+| B | 1 | 2509 | 74eef20843b5c4c7661da13b549b48128a38d163 | 3a888914ed4c626eb618a0bec0c3be9ac20d8178:74eef20843b5c4c7661da13b549b48128a38d163 | CHANGES 1 MAJOR 3 MINOR, all fixed, prose only (Phase 7 disposition, quickstart command, drift pointer, red-reasoned notes) |
 
 ## Declined review findings
 
@@ -80,14 +83,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-**Done** (unit part 4): rebased onto origin/main; review A (high) and B (sonnet) done and recorded, fixes in
-7cfddda56, drift-M1.md written. PR body drafted (agent scratch, not committed). Full `mise run gate`: fmt and
-clippy green; nextest 8226 passed, 47 failed, none in the diff's area (mcp_cross_session 35/35, mcp confirmations
-34/34, mcp::confirm green). The failures come from the agent sandbox: an inherited GitHub token and Claude Code
-env vars in tests expecting a clean env (gh_shim, git_credential*, structured_session), setsid/process-group and
-file-mode checks, daemon spawn/idle tests. Recording the tree to let CI validate was refused by the permission
-classifier, so nothing is pushed.
-**Next step**: M3 after M2 merges.
+None.
 
 ## M2 notes
 
@@ -98,6 +94,8 @@ Review A (opus): CLEAN, 3 MINOR (audit docs wording, contract logging wording, f
 None.
 
 ## Follow-ups not done
+
+- Close unit: tdd-verify FAIL on finding 1 (no recorded red for three cycle groups) accepted, T038/T041/T042 declined (tasks.md Phase 7). Jest `retained` case (T040) is verified by CI only.
 
 - Kind e2e of the confirmation flow: #2354.
 
