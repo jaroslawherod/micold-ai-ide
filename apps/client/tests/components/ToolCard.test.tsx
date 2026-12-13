@@ -36,4 +36,29 @@ describe("ToolCard", () => {
     await view;
     expect(screen.getByRole("button", { name: "Bash, Gotowe" })).toBeTruthy();
   });
+
+  const ASK = 'AskUserQuestion {"questions":[{"question":"Keep running?","header":"Run","options":[{"label":"Yes","description":"carry on"},{"label":"No"}]}]}';
+
+  it("shows a question call as its question, header and options, awaiting an answer, not as JSON (2487)", async () => {
+    const { view } = renderWithApi(<ToolCard name="AskUserQuestion" summary="Keep running?" status="running" input={ASK} results={[]} />);
+    await view;
+    const header = screen.getByRole("button", { name: "AskUserQuestion, Awaiting your answer" });
+    expect(screen.getByText("Keep running?")).toBeTruthy();
+    await act(async () => fireEvent.press(header));
+    expect(screen.getByText("Run")).toBeTruthy();
+    expect(screen.getByText("Yes")).toBeTruthy();
+    expect(screen.getByText(/carry on/)).toBeTruthy();
+    expect(screen.getByText("No")).toBeTruthy();
+    expect(screen.queryByText(/"questions"/)).toBeNull();
+    expect(screen.queryByText("No result yet")).toBeNull();
+  });
+
+  it("says an unanswered question ended without an answer, in Polish too (2487)", async () => {
+    const { view } = renderWithApi(<ToolCard name="AskUserQuestion" summary="Keep running?" status="noResult" input={ASK} results={[]} />);
+    await view;
+    expect(screen.getByRole("button", { name: "AskUserQuestion, No answer" })).toBeTruthy();
+    localeStore.getState().setLocale("pl");
+    await act(async () => {});
+    expect(screen.getByRole("button", { name: "AskUserQuestion, Brak odpowiedzi" })).toBeTruthy();
+  });
 });

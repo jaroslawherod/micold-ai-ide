@@ -1,6 +1,6 @@
 // 2296 T002 (FR-002, FR-003): a call and its result are one card, joined by tool_use_id.
 import type { ContentEntry } from "@micold/protocol";
-import { inputSummary, toolCards, toolName } from "../../src/features/transcript/toolCards";
+import { inputSummary, parseQuestions, toolCards, toolName } from "../../src/features/transcript/toolCards";
 
 const call = (seq: number, id: string | null, text = 'Bash {"command":"ls"}'): ContentEntry => ({ seq, role: "assistant", kind: "tool_call", text, tool_use_id: id });
 const result = (seq: number, id: string | null, extra: Partial<ContentEntry> = {}): ContentEntry => ({ seq, role: "system", kind: "tool_result", text: "out", tool_use_id: id, ...extra });
@@ -40,6 +40,15 @@ describe("toolCards", () => {
     expect(item!.type === "card" && item!.card.results).toHaveLength(2);
   });
 
+  it("shows a call with no result as no result once a turn outcome follows it (2487: a resumed session)", () => {
+    const outcome: ContentEntry = { seq: 3, role: "system", kind: "status", text: "", turn_end: true, cli_exited: true };
+    const [item, other] = toolCards([call(1, "a"), text(2), outcome, call(4, "b")]);
+    expect(item).toMatchObject({ type: "card", card: { status: "noResult" } });
+    expect(other).toMatchObject({ type: "entry" });
+    const last = toolCards([call(1, "a"), outcome, call(4, "b")])[2];
+    expect(last).toMatchObject({ card: { status: "running" } });
+  });
+
   it("gives a call without an id its own running card", () => {
     expect(toolCards([call(1, null), call(2, null)])).toHaveLength(2);
   });
@@ -53,5 +62,20 @@ describe("toolName and inputSummary", () => {
     expect(inputSummary('Foo {"x":3,"label":"first"}')).toBe("first");
     expect(inputSummary("Bash: ls -la")).toBe("ls -la");
     expect(inputSummary("Bash")).toBe("");
+  });
+});
+
+const ASK = 'AskUserQuestion {"questions":[{"question":"Keep running?","header":"Run","multiSelect":false,"options":[{"label":"Yes","description":"carry on"},{"label":"No"}]}]}';
+
+describe("AskUserQuestion input (2487)", () => {
+  it("reads every question with its header and options", () => {
+    expect(parseQuestions(ASK)).toEqual([{ question: "Keep running?", header: "Run", options: [{ label: "Yes", description: "carry on" }, { label: "No", description: "" }] }]);
+    expect(parseQuestions('Bash {"command":"ls"}')).toBeNull();
+    expect(parseQuestions('AskUserQuestion {"questions":[]}')).toBeNull();
+    expect(parseQuestions("AskUserQuestion {cut")).toBeNull();
+  });
+
+  it("summarises the call by its first question, never by the JSON", () => {
+    expect(inputSummary(ASK)).toBe("Keep running?");
   });
 });
