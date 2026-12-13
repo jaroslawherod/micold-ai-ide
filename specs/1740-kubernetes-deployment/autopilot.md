@@ -111,6 +111,8 @@ quickstart.md Verify lines corrected). Cosign: installer v4.1.4 by commit, `cosi
 | Review A M4 | 2 | M4 | 35e358a0f127765e089824770f79eafc3eee0cf0 | b5c7ce891cba15c798c6f269e168bd85e0ad2e84:35e358a0f127765e089824770f79eafc3eee0cf0 | CLEAN (sonnet; 1 MINOR message wording fixed after) |
 | Review B M4 | 1 | M4 | 35e358a0f127765e089824770f79eafc3eee0cf0 | ed918c145116b4f44bc1907864044cf820a19a6e:d28b68aa5545cf2652df0c87006e2da62e992794 | CLEAN (sonnet; Verify: chart-policy 85 checks, chart-check ok 13 sets; drift in drift-M4.md; 1 MINOR enroll port hardcoded, declined, same as deployment.yaml and service-enroll.yaml) |
 | Review B M4 (post-rebase) | 2 | M4 | 550362e528788590682c8813566aba70539ba9d4 | 57aa31a88a8a26cd513aea2c46010d07af55668e:8a1cf938a66e2008754f7b2072a1cb175207f8f2 | CLEAN (sonnet; rebase onto main with daemons.mode=pod; chart-policy 85, chart-daemon-pods 14; 1 MINOR README note on pod-mode daemons not selected by policy, fixed prose only) |
+| Review A M4 | 3 | 2498 | 8f4456dfc6aaff77753fc6bfbdaf928bf7e3281b | a234c5704db58ade59ff7e2be6faf83722637e41:8f4456dfc6aaff77753fc6bfbdaf928bf7e3281b | CLEAN (opus, full round: snapshot stale after rebase; 3 MINOR left: two weak greps in chart-policy.test.sh lines 37/41, docs omit namespaceSelector for networkPolicy.database; listed in Follow-ups) |
+| Review B M4 | 3 | 2498 | 550362e528788590682c8813566aba70539ba9d4 | 57aa31a88a8a26cd513aea2c46010d07af55668e:8a1cf938a66e2008754f7b2072a1cb175207f8f2 | CLEAN (sonnet post-rebase; head differs from PR head only in the ledger) |
 
 ## Declined review findings
 
@@ -135,3 +137,4 @@ None.
 <Defects found outside this flow's work, scope deliberately cut, etc. Copied into the handoff.>
 
 - Web image `Dockerfile.web` bakes `EXPO_PUBLIC_ORCHESTRATOR_URL=ws://127.0.0.1:8730/api/ws`; release.yml passes no build arg. The web Deployment milestone must set the URL (Review A and B r2: decline stands for M1).
+- Review A M4 r3 MINORs, not fixed (a fix would change the reviewed head): scripts/tests/chart-policy.test.sh:37 and :41 greps match more than they claim ("orchestrator policy selects the orchestrator pod" matches metadata.labels; "egress allows DNS over TCP" matches any `protocol: TCP`); README and user guide say `cidr or podSelector` for networkPolicy.database but namespaceSelector alone is accepted.
