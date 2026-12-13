@@ -1,0 +1,41 @@
+# Research: Kubernetes is the only runtime
+
+## R1. Keep-list enforcement per removal PR (FR-001, US1.2)
+
+Decision: a script `scripts/check-removed-paths.sh <module>...` (new, M2, with a `scripts/tests/` case) greps `crates/` outside the named modules for `crate::<module>`, `micold_core::<module>` and `use <module>::` and fails on a hit; each removal PR runs it and pastes the removed-path list and "none in K1 or K2" in its description. Rejected: relying on `cargo check` alone (it finds Rust references but not docs, scripts, chart or CI references to removed paths); a CODEOWNERS rule (no owner for "kept").
+
+## R2. Constitution gate (FR-016, Q3, A6)
+
+Decision: M0 to M4 are pure additions or test rewrites; M5 and later wait for #2502. Detect with `gh issue view 2502 --json state` plus a grep of `.specify/memory/constitution.md` on `origin/main` for the amended Principle IV; both MUST hold. Rejected: starting M5 on the owner's word (the gate is the owner's own rule, Q3); editing the constitution here (barred).
+
+## R3. K2 moves keep the old path alive (FR-002)
+
+Decision: each K2 item moves to a neutral module with its tests, and the old location gets `pub use <new path>` so M1 deletes nothing; the removal PRs delete the old module including the re-export. New homes: `Bytes`, `MilliCpus`, `DEFAULT_MEMORY`, `DEFAULT_MILLI_CPUS` into `daemon_resources.rs` (their user); `SecretsBase`, `relink_ai_cli_sign_ins`, `ai_cli_sign_in_links`, `CredentialLayout` into new `ai_cli_sign_in.rs`; `kube::credentials::{sign_in_dir, POD_ENV}` into new `pod_env.rs`; `KubeSettings` into new `kube_settings.rs` (used by `daemons.rs`); `ssh::argv::CONTAINER_DATA_DIR` into the daemon crate beside `supervisor.rs` (its only user; M1 re-greps whether the pod needs it, else it is K2b); `ssh::status::{LinkStatusReport, STATUS_FILE, STATUS_VERSION}` into new `link_status.rs`; `ssh::reconnect::{Backoff, MAX_DELAY}` into new `backoff.rs`; `provision::CancelToken` into new `cancel.rs`; `AiCliSelection`, `ImageRef`, `basic_image` constants are used only by `kube/start.rs` and `kube/settings.rs`: they are not moved but removed with `kube/` unless M1's grep finds another caller (then they follow the caller). Rejected: moving the callers to the old paths later (two touches per caller); a `kept/` umbrella module (a name that says nothing about what is inside).
+
+## R4. `MountSet`, `pathmap::reverse`, `STATE_CONTAINER_DIR` (spec K2, K2b)
+
+Facts: `link/resolve.rs`, `link/mod.rs` and `path_insert/mod.rs` call `MountSet`/`pathmap`. In a pod nothing is mounted at a different path than on the host (the daemon runs in the pod's own filesystem), so the path map is the identity there. Decision: M1 greps each caller and writes the verdict in the milestone's PR; default is that `MountSet` and `pathmap::reverse` are removed in M8 with their `link/` and `path_insert/` call sites simplified to the identity (a test in M1 pins that a pod config yields the identity map before the call sites change); `STATE_CONTAINER_DIR` goes with them. If a caller turns out to need the map, it moves to `link/mount_map.rs` and `STATE_CONTAINER_DIR` moves with it (the spec's K2b rule). Rejected: deciding now without the grep (the spec says the plan MUST grep; this plan records the method and default, M1 records the result).
+
+## R5. Proof that container-only items are unreachable in a pod (FR-014, K2b)
+
+Decision: a daemon-crate test starts the daemon state with the config the chart renders (`kind = kubernetes`, data dir `/var/lib/micold-daemon`, `HOME` under it, no `offered.json`) and asserts `set_in_sandbox` is false, `offered_clis()` is `None`, `align_container_home` is not called and no setup turn runs; a second case adds a non-empty `image` and a `daemon.home`. The chart's values are read from `deploy/helm/micold/templates/daemon-statefulset.yaml` through the existing `scripts/chart-check.sh` render, not retyped. The `image` setting on a pod config: **ignored with a warning in M6, dropped from the model with the migration key list** (Q2: it is one of the retired keys). Rejected: deleting first and relying on the kind e2e (a late failure in a 40-minute job).
+
+## R6. CI savings measurement (SC-004, M0, M13)
+
+Decision: `gh run list --workflow ci.yml --branch main --status success --limit 3 --json databaseId,createdAt,updatedAt` then `gh run view <id> --json jobs` per run gives per-job start and end; record job minutes, total runner minutes (sum of job durations, arm runners separate), longest-pole job and the shard count in `ci-baseline.md` (M0) and the same table after M11 (M13). Three runs each, median reported, runs chosen to contain a Rust change. Rejected: one run before and after (the issue's own jobs vary by cache state); estimating from the workflow files (the spec's table lists steps, not minutes).
+
+## R7. Removed-test list (FR-009, SC-003)
+
+Decision: before each removal, `cargo test -p <crate> -- --list` is saved (scratchpad); each removal PR carries a table `file | tests | covers only removed runtime? | reason`. A test that also covers K1 is rewritten in M4 (before the removal) to run without the runtime. M13 compares the K1 counts. Rejected: counting at the end only (a lost test then has no reason recorded).
+
+## R8. Sidecar removal order (#2459, Q4)
+
+#2459's staged order (both modes, default `pod`, drain, delete one release later) protects installs with running sidecar daemons. The owner's decision that Kubernetes pods are the only runtime and takeover of the issue lets this plan shorten it to: M3 adds pod-mode e2e, M5 deletes sidecar mode and its flags, and the upgrade note (M12) says an install with `daemons.mode: sidecar` must move to `pod` first; `values.schema.json` rejects the old value with a message naming the removed mode (US2.2). Whether the "one release with default `pod`" step is kept is an owner question if the release process requires it; the plan assumes not, and says so in the M5 PR. Rejected: waiting a release between default flip and deletion (two more milestones, no kept user: the chart default is already `pod` in the kind stack by M3).
+
+## R9. `Unsupported` registry entries (FR-008, SC-007)
+
+`DaemonRuntime::Unsupported` already exists (spec Key Entities). Decision: M6 keeps `Host`, `Container`, `Ssh` only as the serde input shape that deserialises into `Unsupported { original }`, which serialises back verbatim; the test loads a registry with all three, asserts none is started and the saved bytes equal the input. Rejected: dropping the entries on load (destroys data, the owner's rule in US5).
+
+## R10. Settings-key migration (FR-018, Q2)
+
+Decision: new `migrate_retired_settings(&Path)` in `settings.rs` run at daemon and orchestrator start before the config is parsed: removes `sandbox`, `container_name`, `image` namespace keys from the TOML or JSON file, writes a `.bak` copy once, logs each key removed, and is idempotent. M6 deletes the read path for the keys; a file still holding one then fails with "unsupported config: key `<k>` was removed; run `micold-daemon config --migrate`". Rejected: silently ignoring unknown keys forever (hides the removed runtime from the user).
