@@ -5,7 +5,7 @@
 use std::time::Duration;
 
 use super::announce::RefuseReason;
-use crate::ssh::reconnect::{Backoff, MAX_DELAY};
+use crate::backoff::{Backoff, MAX_DELAY};
 
 /// The most a jittered delay grows: up to 20 % (FR-006).
 pub const MAX_JITTER: f64 = 0.2;

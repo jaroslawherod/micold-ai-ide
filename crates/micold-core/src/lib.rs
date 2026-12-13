@@ -12,8 +12,11 @@
 //! `micold-daemon`.
 
 pub mod agent_run;
+pub mod ai_cli_sign_in;
 pub mod attach;
 pub mod attention;
+pub mod backoff;
+pub mod cancel;
 pub mod cli_reason;
 pub mod client_api;
 pub mod clock;
@@ -41,7 +44,9 @@ pub mod jira_filter;
 pub mod jira_query;
 pub mod jira_status;
 pub mod kube;
+pub mod kube_settings;
 pub mod link;
+pub mod link_status;
 pub mod local_time;
 pub mod markup;
 pub mod mcp;
@@ -56,6 +61,7 @@ pub mod pane_layout;
 pub mod path_insert;
 pub mod paths;
 pub mod plan_usage;
+pub mod pod_env;
 pub mod pr_list;
 pub mod process;
 pub mod project;

@@ -16,6 +16,20 @@ Decision: each K2 item moves to a neutral module with its tests, and the old loc
 
 Facts: `link/resolve.rs`, `link/mod.rs` and `path_insert/mod.rs` call `MountSet`/`pathmap`. In a pod nothing is mounted at a different path than on the host (the daemon runs in the pod's own filesystem), so the path map is the identity there. Decision: M1 greps each caller and writes the verdict in the milestone's PR; default is that `MountSet` and `pathmap::reverse` are removed in M8 with their `link/` and `path_insert/` call sites simplified to the identity (a test in M1 pins that a pod config yields the identity map before the call sites change); `STATE_CONTAINER_DIR` goes with them. If a caller turns out to need the map, it moves to `link/mount_map.rs` and `STATE_CONTAINER_DIR` moves with it (the spec's K2b rule). Rejected: deciding now without the grep (the spec says the plan MUST grep; this plan records the method and default, M1 records the result).
 
+### R4 verdict (M1, T003, grep of `crates/` and tests)
+
+| Item | Callers outside its own module | Verdict |
+|---|---|---|
+| `MountSet` | `path_insert/mod.rs` (container insert target), `link/resolve.rs` (doc only), tests of `sandbox_*`, `daemons_isolation`, `protocol_auth`, daemon `sandbox_real_*` | Container-only. Removed in M8 with its tests; `path_insert` simplified to the identity. Not K2. |
+| `pathmap::reverse` | `link/resolve.rs::file` (only when `ctx.sandbox` is `Some`), `link/mod.rs` (a comment), `sandbox_*` tests | Container-only. Removed in M8; the `Some(sandbox)` arm goes, the `None` arm is the identity. Pinned by `tests/pod_identity_path_map.rs`. Not K2. |
+| `STATE_CONTAINER_DIR` | `path_insert` (tests), daemon `server.rs` (`set_in_sandbox`), `state.rs` (comments) | Container-only (detects a container daemon). Removed with `server.rs`'s `in_sandbox` in M6/M8. Not K2. |
+| `AiCliSelection` | `kube/start.rs`, `provision/{mod,ai_cli}.rs`, tests | Used only by `kube/start.rs` and `provision/`: removed with them (M10). Not moved. |
+| `ImageRef` | `kube/settings.rs` (a field of `KubeSettings`), `daemons_kube` and daemon `session_start` tests | Follows `KubeSettings`: `kube_settings.rs` still imports `sandbox::image::ImageRef`; M8 must move `ImageRef` (and `basic_image`'s pinned default) with it or drop the field. Recorded as a follow-up. |
+| `basic_image` | `kube/settings.rs` (default image constants) | Same as `ImageRef`. |
+| `CONTAINER_DATA_DIR` | `supervisor.rs` `container_git_tests` only | K2b, container-only: the test module now holds its own literal; `ssh::argv`'s constant goes with `ssh/` (M9). |
+
+M1 also leaves two edges for later milestones, not K2 items themselves: `ai_cli_sign_in.rs` still imports `sandbox::{CredentialShare, CONTAINER_SECRETS_DIR}` (M8 moves `CredentialShare` and drops the container `SecretsBase::ContainerAuth` arm), and `kube_settings.rs` still imports `kube::credentials` and `sandbox::image::ImageRef` (M10/M8).
+
 ## R5. Proof that container-only items are unreachable in a pod (FR-014, K2b)
 
 Decision: a daemon-crate test starts the daemon state with the config the chart renders (`kind = kubernetes`, data dir `/var/lib/micold-daemon`, `HOME` under it, no `offered.json`) and asserts `set_in_sandbox` is false, `offered_clis()` is `None`, `align_container_home` is not called and no setup turn runs; a second case adds a non-empty `image` and a `daemon.home`. The chart's values are read from `deploy/helm/micold/templates/daemon-statefulset.yaml` through the existing `scripts/chart-check.sh` render, not retyped. The `image` setting on a pod config: **ignored with a warning in M6, dropped from the model with the migration key list** (Q2: it is one of the retired keys). Rejected: deleting first and relying on the kind e2e (a late failure in a 40-minute job).

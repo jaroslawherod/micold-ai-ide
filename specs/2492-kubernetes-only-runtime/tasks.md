@@ -21,18 +21,18 @@
 
 ## Phase M1: K2 moves (US1)
 
-- [ ] T003 [US1] Grep every caller of `MountSet`, `pathmap::reverse`, `STATE_CONTAINER_DIR`, `AiCliSelection`, `ImageRef`, `basic_image`, `CONTAINER_DATA_DIR` (R3, R4) and write the verdict table in the PR body and `research.md` R4 note.
-- [ ] T004 [US1] Test in `crates/micold-core/tests/` pinning that a pod config yields the identity path map (before call sites change, R4).
-- [ ] T004a [US1] Declare every new module in `crates/micold-core/src/lib.rs` (`ai_cli_sign_in`, `pod_env`, `kube_settings`, `link_status`, `backoff`, `cancel`) as empty modules; T005-T011 then fill them.
-- [ ] T005 [US1] Move tests with `Bytes`, `MilliCpus`, `DEFAULT_MEMORY`, `DEFAULT_MILLI_CPUS` to `crates/micold-core/src/daemon_resources.rs`; old `sandbox` path `pub use`.
-- [ ] T006 [US1] New `crates/micold-core/src/ai_cli_sign_in.rs`: `SecretsBase`, `relink_ai_cli_sign_ins`, `ai_cli_sign_in_links`, `CredentialLayout`, with tests; old path re-exports.
-- [ ] T007 [US1] New `crates/micold-core/src/pod_env.rs`: `sign_in_dir`, `POD_ENV`, with tests; `micold-daemon` `git_credential.rs` and old `kube::credentials` use/re-export it.
-- [ ] T008 [US1] New `crates/micold-core/src/kube_settings.rs`: `KubeSettings`; `daemons.rs` uses it; old path re-exports.
-- [ ] T009 [US1] New `crates/micold-core/src/link_status.rs`: `LinkStatusReport`, `STATUS_FILE`, `STATUS_VERSION`; `runtime_status.rs`, `orchestrator_link/mod.rs` use it.
-- [ ] T010 [US1] New `crates/micold-core/src/backoff.rs`: `Backoff`, `MAX_DELAY`; `orchestrator/dial.rs` uses it.
-- [ ] T011 [US1] New `crates/micold-core/src/cancel.rs`: `CancelToken`; `repo_clone.rs` uses it.
-- [ ] T012 [US1] Apply the T003 verdict: move `CONTAINER_DATA_DIR` beside `crates/micold-daemon/src/supervisor.rs` (or record it K2b), and any caller-bound item to its new home.
-- [ ] T013 [US1] `mise run check`, targeted tests of every moved item; confirm `git diff --stat` deletes no file (M1 removes nothing).
+- [x] T003 [US1] Grep every caller of `MountSet`, `pathmap::reverse`, `STATE_CONTAINER_DIR`, `AiCliSelection`, `ImageRef`, `basic_image`, `CONTAINER_DATA_DIR` (R3, R4) and write the verdict table in the PR body and `research.md` R4 note.
+- [x] T004 [US1] Test in `crates/micold-core/tests/` pinning that a pod config yields the identity path map (before call sites change, R4).
+- [x] T004a [US1] Declare every new module in `crates/micold-core/src/lib.rs` (`ai_cli_sign_in`, `pod_env`, `kube_settings`, `link_status`, `backoff`, `cancel`) as empty modules; T005-T011 then fill them.
+- [x] T005 [US1] Move tests with `Bytes`, `MilliCpus`, `DEFAULT_MEMORY`, `DEFAULT_MILLI_CPUS` to `crates/micold-core/src/daemon_resources.rs`; old `sandbox` path `pub use`.
+- [x] T006 [US1] New `crates/micold-core/src/ai_cli_sign_in.rs`: `SecretsBase`, `relink_ai_cli_sign_ins`, `ai_cli_sign_in_links`, `CredentialLayout`, with tests; old path re-exports.
+- [x] T007 [US1] New `crates/micold-core/src/pod_env.rs`: `sign_in_dir`, `POD_ENV`, with tests; `micold-daemon` `git_credential.rs` and old `kube::credentials` use/re-export it.
+- [x] T008 [US1] New `crates/micold-core/src/kube_settings.rs`: `KubeSettings`; `daemons.rs` uses it; old path re-exports.
+- [x] T009 [US1] New `crates/micold-core/src/link_status.rs`: `LinkStatusReport`, `STATUS_FILE`, `STATUS_VERSION`; `runtime_status.rs`, `orchestrator_link/mod.rs` use it.
+- [x] T010 [US1] New `crates/micold-core/src/backoff.rs`: `Backoff`, `MAX_DELAY`; `orchestrator/dial.rs` uses it.
+- [x] T011 [US1] New `crates/micold-core/src/cancel.rs`: `CancelToken`; `repo_clone.rs` uses it.
+- [x] T012 [US1] Apply the T003 verdict: move `CONTAINER_DATA_DIR` beside `crates/micold-daemon/src/supervisor.rs` (or record it K2b), and any caller-bound item to its new home.
+- [x] T013 [US1] `mise run check`, targeted tests of every moved item; confirm `git diff --stat` deletes no file (M1 removes nothing).
 
 ## Phase M2: Pure additions (US1, US5)
 
