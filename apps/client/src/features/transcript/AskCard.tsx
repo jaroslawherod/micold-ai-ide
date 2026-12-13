@@ -4,11 +4,10 @@
 import React from "react";
 import { View } from "react-native";
 import { Text, useTheme } from "react-native-paper";
-import type { PromptQuestion } from "./toolCards";
+import type { PromptQuestion, ToolStatus } from "./toolCards";
 import { useT } from "../../i18n/IntlProvider";
 import { shape, spacing } from "../../theme/tokens.generated";
 import { QuestionList } from "./QuestionList";
-import type { ToolStatus } from "./toolCards";
 
 export interface AskCardProps {
   name: string;
