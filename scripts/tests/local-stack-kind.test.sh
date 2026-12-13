@@ -75,7 +75,7 @@ start_stack() {
   local i
   for i in $(seq 1 100); do
     # The sign-in link is minted after the forwards start: wait for the line that prints it too.
-    [ "$(grep -c 'port-forward' "$log")" -ge 2 ] && grep -q 'web client' "$log.out" && break
+    [ "$(grep -c 'port-forward' "$log")" -ge 2 ] && grep -q 'local-stack: sign in' "$log.out" && break
     kill -0 "$stack" 2>/dev/null || break
     sleep 0.1
   done
@@ -288,6 +288,16 @@ for v in 0 9 02 -1 two 1.5; do
   [ "$rc" = 2 ] && grep -qxF "local-stack: MICOLD_LOCAL_DAEMONS=$v is not a whole number from 1 to 8" "$tmp/d-bad.out" && only_probe "$tmp/d-bad" && [ -z "$(ls -A "$tmp/d-bad-home")" ] \
     && pass "MICOLD_LOCAL_DAEMONS=$v is refused before any change" || fail "MICOLD_LOCAL_DAEMONS=$v: rc=$rc $(cat "$tmp/d-bad.out" "$tmp/d-bad"; ls -A "$tmp/d-bad-home")"
 done
+
+# #2317 FR-011: one sign-in line per daemon after the web client line, in index order.
+exp2="local-stack: sign in      kubectl --context kind-micold-local -n micold exec -it deployment/micold-orchestrator -c daemon-0 -- claude auth login   (local-0, once; kept in $data/daemon-0)"
+exp2b="${exp2//daemon-0/daemon-1}"; exp2b="${exp2b//local-0/local-1}"
+grep -A2 '^local-stack: web client' "$tmp/d-empty.out" >"$tmp/si2"
+[ "$(sed -n 2p "$tmp/si2")" = "$exp2" ] && [ "$(sed -n 3p "$tmp/si2")" = "$exp2b" ] && [ "$(grep -c '^local-stack: sign in' "$tmp/d-empty.out")" = 2 ] \
+  && pass "the default run prints one sign-in line per daemon, daemon-0 then daemon-1" || fail "sign-in lines: $(cat "$tmp/d-empty.out")"
+all "MICOLD_LOCAL_DAEMONS=3 prints three sign-in lines in index order" \
+  '[ "$(grep -c "^local-stack: sign in" "$tmp/d-three.out")" = 3 ]' \
+  '[ "$(grep "^local-stack: sign in" "$tmp/d-three.out" | grep -o -- "-c daemon-[0-9]" | tr "\n" " ")" = "-c daemon-0 -c daemon-1 -c daemon-2 " ]'
 
 # Ports overridable.
 run_stack "$tmp/ports" MICOLD_LOCAL_API_PORT=9730 MICOLD_LOCAL_WEB_PORT=9731

@@ -107,13 +107,16 @@ starts a structured Claude Code session in it with a short first prompt, as **Ne
 issue does, and prints what the transcript shows (it uses a little of your Claude plan, and keeps
 the worktree).
 
-Claude Code in the daemon must be signed in once. On the local stack:
+Claude Code in each daemon must be signed in once: every daemon keeps its own sign-in. The start-up
+summary prints one command per daemon; on the local stack, with two daemons, sign in to each:
 
 ```sh
 kubectl --context kind-micold-local -n micold exec -it deployment/micold-orchestrator -c daemon-0 -- claude auth login
+kubectl --context kind-micold-local -n micold exec -it deployment/micold-orchestrator -c daemon-1 -- claude auth login
 ```
 
-The sign-in is kept on the data volume for every later session.
+The sign-in is kept on the data volume for every later session. `mise run doctor` reports each daemon
+by name and names the ones that are not signed in.
 
 ## Without Kubernetes: local processes
 

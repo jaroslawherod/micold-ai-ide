@@ -145,13 +145,13 @@ is not signed in.
 
 ### Tests for User Story 4 (write first) ⚠️
 
-- [ ] T030 [P] [US4] In `scripts/tests/local-stack-kind.test.sh`, assert the default run prints, after the `web client` line, two lines exactly in the contracts/cli.md *Start-up summary* format, for `daemon-0` (`local-0`) and `daemon-1` (`local-1`), in index order, and `MICOLD_LOCAL_DAEMONS=3` prints three. Also, in `scripts/local-stack-kind-live.sh`, fail unless the first `up`'s log holds one `sign in` line naming each of `daemon-0` and `daemon-1` (the end-to-end check, run by CI's `local-stack-kind` job). Fails today: one `daemon-0` line in the old format.
-- [ ] T031 [P] [US4] In `scripts/tests/local-stack-doctor.test.sh`, make the kubectl stub list containers `daemon-0` and `daemon-1`, with `claude auth status` failing only in `daemon-1`; assert doctor prints `OK       daemon-0: Claude Code is signed in` and the `PROBLEM  daemon-1: Claude Code is not signed in` line with the `-c daemon-1 -- claude auth login` command (contracts/cli.md), and exits 1. A characterization test: expected to pass at once (research.md R1), so no red run is required; if it fails, fix `scripts/local-stack-doctor.sh` until it does.
+- [x] T030 [P] [US4] In `scripts/tests/local-stack-kind.test.sh`, assert the default run prints, after the `web client` line, two lines exactly in the contracts/cli.md *Start-up summary* format, for `daemon-0` (`local-0`) and `daemon-1` (`local-1`), in index order, and `MICOLD_LOCAL_DAEMONS=3` prints three. Also, in `scripts/local-stack-kind-live.sh`, fail unless the first `up`'s log holds one `sign in` line naming each of `daemon-0` and `daemon-1` (the end-to-end check, run by CI's `local-stack-kind` job). Fails today: one `daemon-0` line in the old format.
+- [x] T031 [P] [US4] In `scripts/tests/local-stack-doctor.test.sh`, make the kubectl stub list containers `daemon-0` and `daemon-1`, with `claude auth status` failing only in `daemon-1`; assert doctor prints `OK       daemon-0: Claude Code is signed in` and the `PROBLEM  daemon-1: Claude Code is not signed in` line with the `-c daemon-1 -- claude auth login` command (contracts/cli.md), and exits 1. A characterization test: expected to pass at once (research.md R1), so no red run is required; if it fails, fix `scripts/local-stack-doctor.sh` until it does.
 
 ### Implementation for User Story 4
 
-- [ ] T032 [US4] In `scripts/local-stack-kind.sh`, replace the single `sign in` line with a loop over `0..DAEMONS-1` printing the contracts/cli.md line for each daemon (T030 passes).
-- [ ] T033 [US4] In `docs/user-guide/web-client.md`, say each daemon keeps its own Claude sign-in: sign in once per daemon with `kubectl ... exec -it deployment/micold-orchestrator -c daemon-<i> -- claude auth login`, and `mise run doctor` names each daemon that is not signed in.
+- [x] T032 [US4] In `scripts/local-stack-kind.sh`, replace the single `sign in` line with a loop over `0..DAEMONS-1` printing the contracts/cli.md line for each daemon (T030 passes).
+- [x] T033 [US4] In `docs/user-guide/web-client.md`, say each daemon keeps its own Claude sign-in: sign in once per daemon with `kubectl ... exec -it deployment/micold-orchestrator -c daemon-<i> -- claude auth login`, and `mise run doctor` names each daemon that is not signed in.
 
 **Checkpoint**: every daemon has its sign-in hint and doctor line.
 

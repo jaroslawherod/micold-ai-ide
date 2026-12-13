@@ -273,6 +273,8 @@ if [ -n "$link" ]; then
 else
   say "web client    http://127.0.0.1:$WEB_PORT  (no sign-in link could be made; run mise run local-stack-link when the orchestrator pod is ready; Ctrl+C stops the forwards and keeps the cluster; MICOLD_LOCAL_EPHEMERAL=1 deletes it)"
 fi
-say "sign in      kubectl --context $CONTEXT -n $NS exec -it deployment/$RELEASE-orchestrator -c daemon-0 -- claude   (then /login, once)"
+for i in $(seq 0 $((DAEMONS - 1))); do
+  say "sign in      kubectl --context $CONTEXT -n $NS exec -it deployment/$RELEASE-orchestrator -c daemon-$i -- claude auth login   (local-$i, once; kept in $DATA/daemon-$i)"
+done
 wait -n || true
 say "a port-forward exited; stopping"
