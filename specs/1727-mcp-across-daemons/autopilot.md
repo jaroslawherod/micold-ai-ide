@@ -52,6 +52,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Tasks review | 4 | design | 0a2205ec99d952015125c1aa81ae1c4c74d0348f | 0f8ae3240de23e93b66a5acbe570803cd50a8a4b:0a2205ec99d952015125c1aa81ae1c4c74d0348f | CLEAN (second rebase; feature.json hunk dropped, artifacts unchanged) |
 | Review A | 1 | M1 | 444784cf48f4243cafdd1bc7e7ccc4d91c4151b2 | 1eeea1e273425f19b11e744c2c8584366934e100:444784cf48f4243cafdd1bc7e7ccc4d91c4151b2 | CHANGES: 3 MAJOR fixed (tenant scope, own-prefix refs, local get_session qualified); F4/F5 handled |
 | Review B | 1 | M1 | 444784cf48f4243cafdd1bc7e7ccc4d91c4151b2 | 1eeea1e273425f19b11e744c2c8584366934e100:444784cf48f4243cafdd1bc7e7ccc4d91c4151b2 | CHANGES: stale Verify log, thin T009 fixed; Verify re-run green on rebased tree |
+| Review A | 1 | 2490 | f3ed38e89ebe00848979a4bd0a83f08852a72f39 | bdcd00a9d168d020e669b6e0f119d1f9895494a6:f3ed38e89ebe00848979a4bd0a83f08852a72f39 | CHANGES: 3 MAJOR fixed; delta since 444784cf4 (link fragment) reviewed CLEAN |
+| Review B | 1 | 2490 | f3ed38e89ebe00848979a4bd0a83f08852a72f39 | bdcd00a9d168d020e669b6e0f119d1f9895494a6:f3ed38e89ebe00848979a4bd0a83f08852a72f39 | CHANGES: fixed; Verify green; delta since 444784cf4 reviewed CLEAN |
 
 ## Declined review findings
 
