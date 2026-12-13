@@ -145,6 +145,17 @@ echo z > z.txt; git add -A; git commit -qm unpushed
 check "handoff fails on a missing ledger" 1 'ledger nope.md not found' "$S/handoff-check.sh" nope.md
 check "handoff lists an unmerged commit" 1 '1 commit\(s\) not on origin/main' "$S/handoff-check.sh" "$d/ledger.md"
 
+# A squash-merged multi-commit branch has no one-to-one commits on main (git cherry shows `+`), but the trees match.
+d="$(new_repo)"; cd "$d/wt"; export GH_FIXTURES="$d/fx"
+ledger "$d/ledger.md" wt done 10
+pr_json "$d/fx" 10 MERGED > "$d/fx/pr-10.json"
+echo one > f1.txt; git add -A; git commit -qm "step one"; echo two > f2.txt; git add -A; git commit -qm "step two"
+(cd "$d" && git clone -q origin.git other && cd other && git config user.email t@e && git config user.name t \
+  && echo one > f1.txt && echo two > f2.txt && git add -A && git commit -qm "squash of the branch" && git push -q origin main)
+check "handoff tolerates a squash-merged branch" 0 '^OK$' "$S/handoff-check.sh" "$d/ledger.md"
+echo three > f3.txt; git add -A; git commit -qm "after the squash"
+check "handoff still catches work added after the squash" 1 'commit\(s\) not on origin/main' "$S/handoff-check.sh" "$d/ledger.md"
+
 # --- wait-merge.sh -----------------------------------------------------------------------------
 export AUTOPILOT_POLL=0 AUTOPILOT_CHECKLESS_AFTER=0
 wm() { d="$(new_repo)"; export GH_FIXTURES="$d/fx" AUTOPILOT_LOG_DIR="$d"; }

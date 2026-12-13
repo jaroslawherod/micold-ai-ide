@@ -14,11 +14,19 @@ dirty="$(git status --porcelain)"
 
 if ! git fetch -q origin; then
   left+=("git fetch origin failed")
-elif ! cherry="$(git cherry origin/main HEAD)"; then
-  left+=("git cherry origin/main HEAD failed")
+elif ! base="$(git merge-base origin/main HEAD)"; then
+  left+=("git merge-base origin/main HEAD failed")
 else
-  unmerged="$(grep -c '^+' <<<"$cherry" || true)"
-  [ "$unmerged" -gt 0 ] && left+=("$unmerged commit(s) not on origin/main")
+  # Compare trees, not commits: `git cherry` pairs commits one to one, so a squash-merged branch
+  # shows every commit as unmerged. Work is on main when the paths this branch changed match it.
+  mapfile -t changed < <(git diff --name-only "$base" HEAD)
+  if [ "${#changed[@]}" -gt 0 ]; then
+    if ! differ="$(git diff --name-only origin/main HEAD -- "${changed[@]}")"; then
+      left+=("git diff origin/main HEAD failed")
+    elif [ -n "$differ" ]; then
+      left+=("$(git rev-list --count origin/main..HEAD) commit(s) not on origin/main")
+    fi
+  fi
 fi
 
 prs="$(ledger_prs "$ledger")"
