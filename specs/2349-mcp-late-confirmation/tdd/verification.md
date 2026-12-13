@@ -123,3 +123,5 @@ Untested criteria: none. Tests tracing to nothing: none found among those read.
 ## Close-unit disposition
 
 Finding 2 fixed (T039: `a_follow_up_on_an_allowed_request_is_too_late_exactly_at_until`, 16/16 lib tests pass). Finding 3 fixed (T040: `maps a retained prompt from the wire`; jest is not available in the close sandbox, CI runs it). Finding 1 (no recorded red, history cannot be rewritten), findings 4 and 5 declined with reasons in tasks.md Phase 7. Findings 6 and 7 are LOW, no task.
+
+The FAIL verdict (finding 1) is accepted, not cleared: the spec closes with it deliberately (T038 declined).

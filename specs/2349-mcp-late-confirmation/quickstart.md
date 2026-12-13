@@ -10,7 +10,7 @@ waits for real minutes.
 
 ## Automated
 
-| Scenario (spec) | Command | Expect | Result (2026-12-13, Linux, head after M3) |
+| Scenario (spec) | Command | Expect | Result (2026-12-13, Linux, head after M3, before the close's T039 test) |
 |---|---|---|---|
 | Registry phases, retained period, ended outcomes, id seed (US1 s1-s2, US2 s3, FR-011, FR-012) | `scripts/build-lock.sh cargo test -p micold-daemon --lib mcp::confirm` | pass | 15 passed |
 | Over the wire: 60 s → `pending` with id; prompt re-announced `retained`; late allow; follow-up performs once; second follow-up `expired`; decline after 60 s; expiry withdraws; target gone; wrong id / other caller / other args → `invalid_input`; connection close after `pending` keeps the prompt (US1, US2, edge cases) | `scripts/build-lock.sh cargo test -p micold-daemon --test mcp confirmations` | pass | 34 passed |
@@ -20,7 +20,7 @@ waits for real minutes.
 | Audit line carries `confirmation=` and `confirmation_outcome=` on `pending` and on a follow-up (FR-016) | `scripts/build-lock.sh cargo test -p micold-daemon --test mcp_audit_log` | pass | 12 passed |
 | Error shape and argument parsing (FR-009, FR-010, *Empty input*) | `mise run test-core` | pass | 47 lib tests pass; the only failure is `terminal_history_store::unix::the_directory_is_0700_and_the_file_0600` (sandbox file modes, not this feature); `--no-fail-fast` ran all other core targets green |
 | Orchestrator relays `retained` (FR-013) | `scripts/build-lock.sh cargo test -p micold-daemon --lib orchestrator::watch` | pass | 8 passed |
-| Client API round trip and checked-in schema | `scripts/build-lock.sh cargo test -p micold-core --test client_api_schema` | pass | 5 passed (`--test main client_api_schema`; the schema test lives in the `main` binary, not its own) |
+| Client API round trip and checked-in schema | `scripts/build-lock.sh cargo test -p micold-core --test main client_api_schema` | pass | 5 passed (the schema test lives in the `main` binary) |
 | Dialog: retained wording and countdown (US3) | `pnpm --filter @micold/client test ConfirmationHost` | pass | 7 passed (`ConfirmationHost`) |
 | Everything, before push | `mise run gate` | green | CI `ci complete` SUCCESS on #2488, #2493 and #2501; not run locally (see T037) |
 
