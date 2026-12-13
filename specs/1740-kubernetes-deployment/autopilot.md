@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1740
 - **Worktree branch**: feat/1740_triage-kubernetes-deployment
 - **Started**: 2026-12-08
-- **Phase**: milestone M5 (implement)
-- **Next step**: wait for CI on the M5 PR, then merge; M6 next
+- **Phase**: milestone M6 (in review)
+- **Next step**: wait for CI on the M6 PR, then merge; then the T042/T048/T054 follow-ups, then close
 
 ## Pull requests
 
@@ -22,7 +22,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2334 | M2 | merged | 96ee8979a78637f479d17ea54448262bfb42fead |
 | #2361 | M3 | merged | 03f61a8ce70bd0a9aa2ac7bfa452adb5c3eafa6c |
 | #2498 | M4 | merged | 3091b0c08295f1313c5ca3c1cfb60bd70550673f |
-| #2504 | M5 | open | |
+| #2504 | M5 | merged | 7badca9b7b293ee8a850dbd3a4eaaa1e7b1da4f5 |
 
 ## Milestones
 
@@ -32,8 +32,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M2 | T009–T020 | full | Link listener, secret files, CA seed, Services, checksum | #2334 | merged |
 | M3 | T021–T029 | full | HTTPRoute, Ingress, TLSRoute, Certificates | #2361 | merged |
 | M4 | T030–T037 | full | NetworkPolicy, ServiceMonitor, CloudNativePG | #2498 | merged |
-| M5 | T038–T048, T058 (T042, T048 deferred, see Follow-ups) | full | kind prod and policy CI jobs, daemon example (needs #1742 at T042/T048) | #2504 | in review |
-| M6 | T049–T054 | full | Compose example and user-guide docs | #… | pending |
+| M5 | T038–T048, T058 (T042, T048 deferred, see Follow-ups) | full | kind prod and policy CI jobs, daemon example (needs #1742 at T042/T048) | #2504 | merged |
+| M6 | T049–T053 (T054 open, see Follow-ups) | full | Compose example and user-guide docs | PR_M6 | in review |
 
 ## Decisions
 
@@ -150,6 +150,9 @@ None.
 None.
 
 ## Follow-ups not done
+
+- **T054 left open (M6)**: its kind-cluster rehearsal (quickstart section A on kind, a restore of the database dump and the CA key from the backup section of orchestrator-storage.md) needs a container runtime; this host has none and no CI job rehearses the backup section. Done here: the docs link check (`scripts/tests/links.test.sh` skips without lychee; page-checks and documentation-set pass). Run it with T042/T048 on a host with kind, and fix what fails. The commands in the backup section were checked by reading against the chart templates and orchestrator-ca.md only.
+- The compose example is render-checked (`scripts/tests/compose-example.test.sh`) but its `docker compose up` run is CI's `compose-example` job, on demand (run-e2e label); first real run is on the M6 PR if labelled.
 
 <Defects found outside this flow's work, scope deliberately cut, etc. Copied into the handoff.>
 
