@@ -54,6 +54,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review B | 1 | M1 | 444784cf48f4243cafdd1bc7e7ccc4d91c4151b2 | 1eeea1e273425f19b11e744c2c8584366934e100:444784cf48f4243cafdd1bc7e7ccc4d91c4151b2 | CHANGES: stale Verify log, thin T009 fixed; Verify re-run green on rebased tree |
 | Review A | 1 | 2490 | f3ed38e89ebe00848979a4bd0a83f08852a72f39 | bdcd00a9d168d020e669b6e0f119d1f9895494a6:f3ed38e89ebe00848979a4bd0a83f08852a72f39 | CHANGES: 3 MAJOR fixed; delta since 444784cf4 (link fragment) reviewed CLEAN |
 | Review B | 1 | 2490 | f3ed38e89ebe00848979a4bd0a83f08852a72f39 | bdcd00a9d168d020e669b6e0f119d1f9895494a6:f3ed38e89ebe00848979a4bd0a83f08852a72f39 | CHANGES: fixed; Verify green; delta since 444784cf4 reviewed CLEAN |
+| Review A | 2 | 2490 | f3ed38e89ebe00848979a4bd0a83f08852a72f39 | bdcd00a9d168d020e669b6e0f119d1f9895494a6:f3ed38e89ebe00848979a4bd0a83f08852a72f39 | CLEAN (round 1 3 MAJOR fixed; delta since 444784cf4 reviewed CLEAN) |
+| Review B | 2 | 2490 | f3ed38e89ebe00848979a4bd0a83f08852a72f39 | bdcd00a9d168d020e669b6e0f119d1f9895494a6:f3ed38e89ebe00848979a4bd0a83f08852a72f39 | CLEAN (round 1 findings fixed; Verify green; delta reviewed CLEAN) |
 
 ## Declined review findings
 
