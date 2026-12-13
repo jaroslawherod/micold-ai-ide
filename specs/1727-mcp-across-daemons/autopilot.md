@@ -10,14 +10,14 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1727
 - **Worktree branch**: feat/1727_triage-mcp-across-daemons
 - **Started**: 2026-12-08
-- **Phase**: tasks
-- **Next step**: design PR, then M1
+- **Phase**: milestone M1
+- **Next step**: full gate, reviews A and B, PR
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
-| #2290 | Design | open | … |
+| #2290 | Design | merged | 6c0f2f4feb8cb77d6582d0a6182a4d1c08d011d9 |
 
 ## Milestones
 
@@ -34,6 +34,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | # | Phase | Question | Answer | By | Evidence |
 |---|---|---|---|---|---|
 | D1 | clarify | … | … | agent-resolved / user | <path#section, or "AskUserQuestion YYYY-MM-DD"> |
+| D2 | milestone M1 | May M1 use a fourth part (flow cap is three)? | Yes | decided by user | orchestrator prompt 2026-12-11 |
 
 ## Review rounds
 
@@ -51,6 +52,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Tasks review | 4 | design | 0a2205ec99d952015125c1aa81ae1c4c74d0348f | 0f8ae3240de23e93b66a5acbe570803cd50a8a4b:0a2205ec99d952015125c1aa81ae1c4c74d0348f | CLEAN (second rebase; feature.json hunk dropped, artifacts unchanged) |
 
 ## Declined review findings
+
+M1 review A round 1 (opus): F1 (tenant scope), F2 (own-prefix refs on every tool), F3 (local get_session qualified) fixed. F4 (differing not_found texts) and F5 (rows concatenated, not merge_lists) MINOR, left: the texts differ only in an error message, and arrival order is sorted by daemon id.
 
 Tasks review round 1 (opus): F1-F6 fixed. M1 stays whole (18 tasks, over the size rule): foundation (wire, relay, serve, gateway) has no observable split; the act-half refactor moved to M4 (T038) to shrink it. Analyze C1 (daemon name in prompt text, T027/T028), I1, I2, G1, A1 fixed.
 

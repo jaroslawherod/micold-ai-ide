@@ -1612,6 +1612,29 @@ pub enum ClientMsg {
         /// The names; sorted and deduplicated by the daemon.
         names: Vec<String>,
     },
+    /// A caller daemon asks the orchestrator to run `call` across the project's daemons (#1727,
+    /// contracts/peer.md). Sent only to an orchestrator that listed `mcp-peer/1`. The caller is the
+    /// link's daemon, never a field. Answered [`DaemonMsg::PeerAnswer`].
+    PeerCall {
+        /// Correlation id.
+        req: u64,
+        /// The project's identity, from the caller's catalogue.
+        identity: crate::project_identity::ProjectIdentity,
+        /// What to do.
+        call: crate::mcp::peer::PeerOp,
+    },
+    /// The orchestrator asks a target daemon to serve `call` for another daemon (#1727). Answered
+    /// [`DaemonMsg::PeerServed`] or [`DaemonMsg::PeerHidden`].
+    PeerServe {
+        /// Correlation id.
+        req: u64,
+        /// The caller's daemon, stamped by the orchestrator (advisory: audit only).
+        caller_daemon: crate::protocol::routing::WireDaemonId,
+        /// The project's identity.
+        identity: crate::project_identity::ProjectIdentity,
+        /// What to do.
+        call: crate::mcp::peer::PeerOp,
+    },
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -2052,6 +2075,10 @@ pub enum DaemonMsg {
         loss: Option<LossSummary>,
         /// The caller is one of the sessions the operation ends: the dialog says so (#1602).
         self_targeted: bool,
+        /// The daemon the target is on, when it is not this one (#1727); `None` for a target on
+        /// the caller's own daemon.
+        #[serde(default)]
+        target_daemon: Option<String>,
     },
     /// An accepted operation the daemon ran after replying to the agent failed (#1602, FR-009).
     /// Sent to every window, never replayed and never answered.
@@ -2256,6 +2283,25 @@ pub enum DaemonMsg {
         pos: u64,
         /// Its exit code, when it exited with one and was reaped in time.
         exit_status: Option<i32>,
+    },
+    /// The answer to [`ClientMsg::PeerCall`] (#1727).
+    PeerAnswer {
+        /// Correlation id.
+        req: u64,
+        /// The reply or the error the agent sees.
+        result: Result<crate::mcp::peer::PeerReply, crate::mcp::peer::PeerError>,
+    },
+    /// A target daemon's answer to [`ClientMsg::PeerServe`] (#1727).
+    PeerServed {
+        /// Correlation id.
+        req: u64,
+        /// The reply or the error.
+        result: Result<crate::mcp::peer::PeerReply, crate::mcp::peer::PeerError>,
+    },
+    /// A target daemon's refusal to serve peers: its `[mcp] hide_from_other_daemons` is on (#1727).
+    PeerHidden {
+        /// Correlation id.
+        req: u64,
     },
 }
 

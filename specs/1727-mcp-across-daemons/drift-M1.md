@@ -1,0 +1,14 @@
+# Plan drift, M1
+
+Paths changed that no M1 task names, and why:
+
+- `crates/micold-core/src/mcp/errors.rs`: `Deserialize` on the error category, for `PeerError` on the wire.
+- `crates/micold-core/tests/{protocol_roundtrip,schema_hash}.rs`: the new messages' round trip and the schema-hash bump.
+- `crates/micold-daemon/src/{e2e_link,mcp/confirm,orchestrator/watch}.rs`, `tests/orchestrator/support.rs`: struct-literal fixes for the new `target_daemon` field and rig changes.
+- `crates/micold-daemon/src/server.rs`: the `PeerServe` arm of the client-message dispatch (T012's "hook into the dispatch").
+- `crates/micold-daemon/src/orchestrator/mod.rs`, `orchestrator_link/dial.rs`: module wiring and the gateway install on link up (T014).
+- `tests/mcp_peer/{hidden,input,lifecycle,worktrees}.rs`: empty modules T002 creates for later milestones.
+
+Planned paths not touched: `hub.rs`, `tests/orchestrator_route/main.rs` and `tests/support/linked_daemon.rs` were reuse names; the rig reuses `tests/support/linked_daemon.rs` and the relay needs no hub change.
+
+T009 coverage: relay candidates by identity and tenant (registry unit test), the caller's own daemon left out, an offline daemon named in `unreachable` and another project not reached (`reads.rs`). A needs-update daemon and a timeout reason are not yet covered by an integration test; they are covered as reason text in core.

@@ -519,13 +519,29 @@ Settings → Environment (Settings). It
 applies to sessions started afterwards; running sessions keep their connection, and each new session
 logs `no tool server: disabled in settings`.
 
-## One tool server per daemon
+## One tool server per daemon, one project across daemons
 
-Each session service (daemon) runs its own tool server over its own worktrees and sessions. When
-you run a host daemon and container daemons together, the AI in a session sees and manages only the
-worktrees and sessions of the daemon that session runs on. It cannot list, create or read sessions
-on another daemon, and there is no cross-daemon tool. See [Running a host daemon and container
-daemons together](sandboxed-daemon.md#running-a-host-daemon-and-container-daemons-together).
+Each session service (daemon) runs its own tool server over its own worktrees and sessions. Its
+tools act on that daemon alone, except for reading sessions: when the daemon is connected to an
+orchestrator and other daemons of the same project are too, the AI sees the sessions of all of them.
+
+- `list_sessions` returns the sessions of every daemon of the project. Each row names its
+  `daemon`, and its `ref` is prefixed with the daemon: `host-1:3f2a...`. Give that `ref` back
+  unchanged to `get_session` or `read_session_output` to read a session on another daemon.
+- A ref with no prefix, or with the prefix of the daemon the AI runs on, is a session of that
+  daemon, as before.
+- The result carries an `unreachable` list: a daemon of the project that is offline, out of date or
+  did not answer in time, with the reason. The rows of the other daemons are still there. The list
+  is empty when every daemon answered.
+- Only daemons that hold the same project (the same identity) are reached. A session of another
+  project, or a prefix naming a daemon that is not of the project, is `not_found`.
+- Reading another session's output follows the same setting as on one daemon (**Let agents read and
+  type into other sessions** in Settings → Environment): when it is off, it is refused before any
+  other daemon is asked.
+
+Without an orchestrator, the tools behave as before: refs carry no prefix and there is no
+`unreachable` list. Creating, stopping and deleting still act on the daemon the AI runs on. See
+[Running a host daemon and container daemons together](sandboxed-daemon.md#running-a-host-daemon-and-container-daemons-together).
 
 ## Your configuration is left alone
 

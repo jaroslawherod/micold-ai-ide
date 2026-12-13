@@ -65,8 +65,16 @@ pub struct SessionRef(pub Uuid);
 
 /// How many of a session's most recent lines `read_session_output` returns (FR-012): 1 to
 /// [`LineCount::MAX`], after clamping.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize)]
+#[serde(transparent)]
 pub struct LineCount(u16);
+
+impl<'de> serde::Deserialize<'de> for LineCount {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let n = u64::deserialize(d)?;
+        LineCount::new(n).ok_or_else(|| serde::de::Error::custom("line count below 1"))
+    }
+}
 
 impl LineCount {
     /// What a call that names no count gets.
@@ -90,8 +98,16 @@ impl LineCount {
 
 /// Text an agent types into a session: never empty (FR-012a), only text, and never printed. Its
 /// `Debug` shows the length only, so no log line or panic message can carry input text (FR-018).
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(transparent)]
 pub struct NonEmptyText(String);
+
+impl<'de> serde::Deserialize<'de> for NonEmptyText {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(d)?;
+        NonEmptyText::new(text).ok_or_else(|| serde::de::Error::custom("not text to type"))
+    }
+}
 
 /// Why a string is not text to type into a session.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -235,7 +251,7 @@ pub enum Operation {
 
 /// The session `create_worktree` defines at the worktree's start (feature 776, FR-006): given when
 /// the call names `ai_cli` or `prompt`. A `prompt` alone takes the user's default AI CLI.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct StartSession {
     /// The session's AI CLI; `None` takes the default from Settings.
     pub ai_cli: Option<AiCli>,
@@ -243,6 +259,20 @@ pub struct StartSession {
     pub prompt: Option<String>,
     /// The model, effort and permission mode to start it with (#2226).
     pub parameters: SessionParameters,
+}
+
+impl std::fmt::Debug for StartSession {
+    /// The prompt is input text: its length only (FR-018).
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StartSession")
+            .field("ai_cli", &self.ai_cli)
+            .field(
+                "prompt",
+                &self.prompt.as_ref().map(|p| format!("<{} bytes>", p.len())),
+            )
+            .field("parameters", &self.parameters)
+            .finish()
+    }
 }
 
 /// The names `permission_mode` accepts, with the mode each stands for (#2226, FR-002).
@@ -255,7 +285,7 @@ const PERMISSION_MODE_NAMES: [(&str, PermissionMode); 5] = [
 ];
 
 /// What `create_session` and `create_worktree` may pick for the session they create (#2226).
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SessionParameters {
     /// `model`: a name, or `default`.
     pub model: Option<ModelChoice>,

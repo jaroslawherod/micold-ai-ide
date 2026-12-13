@@ -271,6 +271,18 @@ impl Conversation {
         Err(MissingReason::Offline)
     }
 
+    /// Store the project identities of a catalogue just read, so the daemon can be named for its
+    /// projects while it is offline (#1727).
+    fn refresh_identities(&self, catalog: &CatalogSnapshot) {
+        let identities = catalog.projects.iter().map(|p| p.identity.clone());
+        self.shared.update(|registry| {
+            (
+                (),
+                registry.set_project_identities(&self.key.daemon, identities),
+            )
+        });
+    }
+
     /// The catalogue the daemon's `Welcome` carries; the first thing to read after opening.
     pub(crate) async fn welcome(&mut self) -> Result<CatalogSnapshot, MissingReason> {
         self.welcome_keeping(|_| {}).await
@@ -317,6 +329,7 @@ impl Conversation {
                 DaemonMsg::Welcome {
                     catalog, settings, ..
                 } => {
+                    self.refresh_identities(&catalog);
                     self.welcomed = Some((catalog.clone(), settings));
                     return Ok(catalog);
                 }

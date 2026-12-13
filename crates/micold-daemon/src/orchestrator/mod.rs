@@ -47,6 +47,7 @@ pub mod link_listener;
 pub mod list;
 pub mod migrate_daemon;
 pub mod ops;
+pub mod peer;
 pub mod projects;
 pub mod query;
 mod review_relay;
@@ -1298,6 +1299,7 @@ mod tests {
             tenant: None,
             streams: Vec::new(),
             boot_id: None,
+            project_identities: Vec::new(),
         };
 
         let link = shared.update(

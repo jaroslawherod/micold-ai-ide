@@ -100,8 +100,29 @@ where
     assert_eq!(&back, value, "postcard round-trip mismatch");
 }
 
+pub(crate) fn peer_identity() -> micold_core::project_identity::ProjectIdentity {
+    micold_core::project_identity::ProjectIdentity::new("remote:github.com/o/r").unwrap()
+}
+
+fn peer_list() -> micold_core::mcp::peer::PeerOp {
+    micold_core::mcp::peer::PeerOp::List {
+        kind: micold_core::protocol::routing::ListKind::Sessions,
+    }
+}
+
 pub(crate) fn sample_client_msgs() -> Vec<ClientMsg> {
     vec![
+        ClientMsg::PeerCall {
+            req: 4,
+            identity: peer_identity(),
+            call: peer_list(),
+        },
+        ClientMsg::PeerServe {
+            req: 5,
+            caller_daemon: micold_core::protocol::routing::WireDaemonId::new("laptop").unwrap(),
+            identity: peer_identity(),
+            call: micold_core::mcp::peer::PeerOp::ListResumable,
+        },
         ClientMsg::RepoClone {
             url: "git@github.com:acme/app.git".into(),
             dest: "/data/repos/app-1a2b3c4d".into(),
@@ -1400,6 +1421,7 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
                 unreadable: false,
             }),
             self_targeted: true,
+            target_daemon: None,
         },
         DaemonMsg::ConfirmationRequested {
             id: 2,
@@ -1411,6 +1433,7 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
             expires_in_ms: 59_000,
             loss: None,
             self_targeted: false,
+            target_daemon: None,
         },
         DaemonMsg::ConfirmationRequested {
             id: 3,
@@ -1422,6 +1445,7 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
             expires_in_ms: 1,
             loss: None,
             self_targeted: false,
+            target_daemon: None,
         },
         DaemonMsg::ConfirmationRequested {
             id: 4,
@@ -1433,6 +1457,7 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
             expires_in_ms: 0,
             loss: None,
             self_targeted: false,
+            target_daemon: None,
         },
         DaemonMsg::ConfirmationRequested {
             id: 5,
@@ -1444,6 +1469,7 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
             expires_in_ms: 30_000,
             loss: None,
             self_targeted: false,
+            target_daemon: None,
         },
         DaemonMsg::DeferredActionFailed {
             project: PathBuf::from("/a"),
@@ -1522,12 +1548,91 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
             }),
         },
         DaemonMsg::Memory { snapshot: None },
+        DaemonMsg::PeerAnswer {
+            req: 4,
+            result: Ok(micold_core::mcp::peer::PeerReply::Done(
+                micold_core::mcp::peer::JsonBlob::new(&serde_json::json!({"ok": true})),
+            )),
+        },
+        DaemonMsg::PeerServed {
+            req: 5,
+            result: Err(micold_core::mcp::peer::PeerError {
+                category: micold_core::mcp::errors::ErrorCategory::NotFound,
+                message: "no such session".into(),
+                daemon: None,
+            }),
+        },
+        DaemonMsg::PeerHidden { req: 6 },
     ]
 }
 
 #[test]
+fn peer_messages_round_trip_on_the_postcard_wire_and_find_their_req() {
+    for msg in sample_client_msgs()
+        .iter()
+        .filter(|m| matches!(m, ClientMsg::PeerCall { .. } | ClientMsg::PeerServe { .. }))
+    {
+        postcard_roundtrip(msg);
+    }
+    for msg in sample_daemon_msgs().iter().filter(|m| {
+        matches!(
+            m,
+            DaemonMsg::PeerAnswer { .. }
+                | DaemonMsg::PeerServed { .. }
+                | DaemonMsg::PeerHidden { .. }
+        )
+    }) {
+        postcard_roundtrip(msg);
+        let value = serde_json::to_value(msg).unwrap();
+        assert!(micold_core::protocol::routing::message_req(&value).is_some());
+    }
+    let call = serde_json::to_value(ClientMsg::PeerCall {
+        req: 4,
+        identity: peer_identity(),
+        call: peer_list(),
+    })
+    .unwrap();
+    assert_eq!(micold_core::protocol::routing::message_req(&call), Some(4));
+}
+
+#[test]
+fn a_confirmation_without_target_daemon_reads_back_none() {
+    let mut value = serde_json::to_value(DaemonMsg::ConfirmationRequested {
+        id: 1,
+        project: PathBuf::from("/a"),
+        caller: sid(),
+        caller_label: "p".into(),
+        operation: ConfirmOperation::DeleteSession,
+        target_label: "t".into(),
+        expires_in_ms: 1,
+        loss: None,
+        self_targeted: false,
+        target_daemon: Some("box".into()),
+    })
+    .unwrap();
+    value["ConfirmationRequested"]
+        .as_object_mut()
+        .unwrap()
+        .remove("target_daemon");
+    let DaemonMsg::ConfirmationRequested { target_daemon, .. } =
+        serde_json::from_value(value).unwrap()
+    else {
+        panic!("wrong variant");
+    };
+    assert_eq!(target_daemon, None);
+}
+
+#[test]
+fn the_minimum_compatible_version_stays_97() {
+    assert_eq!(
+        micold_core::protocol::version::MIN_COMPATIBLE_PROTOCOL_VERSION,
+        97
+    );
+}
+
+#[test]
 fn the_protocol_version_is_the_one_the_schema_hash_pins() {
-    assert_eq!(micold_core::protocol::version::PROTOCOL_VERSION, 111);
+    assert_eq!(micold_core::protocol::version::PROTOCOL_VERSION, 112);
 }
 
 /// #943 T006: the daemon's command, model and kind notes and the new CLI events ride a

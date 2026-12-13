@@ -8,5 +8,7 @@
 
 pub mod confirm;
 pub mod credentials;
+pub mod peer;
+pub mod peer_serve;
 pub mod server;
 pub mod tools;

@@ -48,6 +48,10 @@ pub struct LinkAnnouncement {
     /// restarted and holds nothing of its earlier tasks. Absent from an older daemon.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub boot_id: Option<String>,
+    /// The identities of the daemon's projects (#1727): lets the orchestrator name the daemons of a
+    /// project, offline ones too. Absent from an older daemon.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub project_identities: Vec<crate::project_identity::ProjectIdentity>,
 }
 
 /// Why the orchestrator refused a link.
@@ -266,6 +270,28 @@ mod tests {
             announcement(std::str::from_utf8(&bytes).unwrap()).unwrap(),
             bare
         );
+    }
+
+    #[test]
+    fn project_identities_ride_the_announcement_and_default_to_empty() {
+        let identity =
+            crate::project_identity::ProjectIdentity::new("remote:github.com/o/r").unwrap();
+        let with = LinkAnnouncement {
+            project_identities: vec![identity.clone()],
+            ..announcement(OLD).unwrap()
+        };
+        let bytes = encode_announcement(&with);
+        assert_eq!(
+            announcement(std::str::from_utf8(&bytes).unwrap())
+                .unwrap()
+                .project_identities,
+            vec![identity]
+        );
+        assert!(announcement(OLD).unwrap().project_identities.is_empty());
+        let bare = encode_announcement(&announcement(OLD).unwrap());
+        assert!(!std::str::from_utf8(&bare)
+            .unwrap()
+            .contains("project_identities"));
     }
 
     #[test]
