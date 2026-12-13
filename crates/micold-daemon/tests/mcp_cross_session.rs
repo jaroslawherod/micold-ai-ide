@@ -1058,11 +1058,15 @@ async fn a_retained_prompts_target_goes_away() {
 #[tokio::test(flavor = "current_thread")]
 async fn a_retained_prompts_caller_is_stopped() {
     let _guard = ENV.lock().await;
-    let (s, mut window, _s2, id) = s2_send_left_pending().await;
+    let (s, mut window, s2, id) = s2_send_left_pending().await;
 
     s.state.confirmations_caller_stopped(sid(S1));
 
     assert_eq!(next_withdrawn(&mut window).await, id);
+    let error = s
+        .err("send_session_input", following_up(to_s2(s2), id))
+        .await;
+    assert_target_gone(&error, id);
 }
 
 /// Feature 2349 (FR-014): a follow-up waiting for the answer is woken `target_gone` when the

@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2349
 - **Worktree branch**: fix/2349_web-client-mcp-confirmation-follow-ups-late
 - **Started**: 2026-12-10
-- **Phase**: milestone M1
-- **Next step**: push and open the M1 PR (blocked: local full gate red from the sandbox environment); see *Handover*
+- **Phase**: milestone M2
+- **Next step**: wait for CI on the M2 PR and merge it, then M3 (T025–T035)
 
 ## Pull requests
 
@@ -25,7 +25,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
 | M1 | T001–T015 | full | Late confirmation by follow-up call: `pending` with id, 10 min retained prompt, `confirmation_id` follow-up performs once after all re-checks | #2488 | merged |
-| M2 | T016–T024 | full | Named confirmation outcomes with id and own message; retained prompts withdrawn on target/caller gone; audit; 034 contract | — | planned |
+| M2 | T016–T024 | full | Named confirmation outcomes with id and own message; retained prompts withdrawn on target/caller gone; audit; 034 contract | PR open | review done |
 | M3 | T025–T035 | full | Retained prompt in the client: `retained` on the wire (protocol 110), dialog wording and countdown | — | planned |
 
 ## Decisions
@@ -74,7 +74,11 @@ clippy green; nextest 8226 passed, 47 failed, none in the diff's area (mcp_cross
 env vars in tests expecting a clean env (gh_shim, git_credential*, structured_session), setsid/process-group and
 file-mode checks, daemon spawn/idle tests. Recording the tree to let CI validate was refused by the permission
 classifier, so nothing is pushed.
-**Next step**: M2 (T016–T024), M1 merged (#2488).
+**Next step**: M3 after M2 merges.
+
+## M2 notes
+
+Review A (opus): CLEAN, 3 MINOR (audit docs wording, contract logging wording, follow-up in the caller-stopped test): fixed. Review B (sonnet): CHANGES, cycle-log and drift-M2.md missing: added; its Verify did not run (build lock held by another worktree), the unit ran the same suites itself: mcp 295, mcp_cross_session 41, mcp_audit_log 12 passed. Scoped gate: fmt, clippy green; micold-core `terminal_history_store` file-mode test fails in the agent sandbox (unrelated). Not done by design: a first call allowed within 60 s logs no confirmation id (Allowed carries none).
 
 ## Open escalation
 

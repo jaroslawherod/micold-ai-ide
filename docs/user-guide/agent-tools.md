@@ -582,7 +582,7 @@ succeeds or not: the calling session, the tool, what it acted on (a branch, work
 INFO micold::mcp: tool call caller=6f1c… op=create_worktree target=feat-login outcome=ok
 ```
 
-When a request went through a dialog that was answered after the 60 seconds, the line also gives the
+When a request went through a dialog (except one you allowed within the 60 seconds), the line also gives the
 request's number (`confirmation=`) and how it ended (`confirmation_outcome=`: `pending`, `declined`,
 `expired`, `target_gone` or `allowed`).
 
