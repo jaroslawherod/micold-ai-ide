@@ -16,8 +16,8 @@
 
 ## Phase M0: CI baseline
 
-- [ ] T001 [US3] Write `specs/2492-kubernetes-only-runtime/ci-baseline.md` with three successful `main` runs that contain a Rust change: per-job minutes, runner minutes (arm separate), longest-pole job, shard count, via the `gh run` commands of research R6.
-- [ ] T002 [US3] Record the method and the median in the same file, and the SC-005 line count baseline (`git ls-files 'crates/*.rs' | xargs cat | wc -l`) and the `cargo test -- --list` counts per kept crate (SC-003 baseline).
+- [x] T001 [US3] Write `specs/2492-kubernetes-only-runtime/ci-baseline.md` with three successful `main` runs that contain a Rust change: per-job minutes, runner minutes (arm separate), longest-pole job, shard count, via the `gh run` commands of research R6.
+- [x] T002 [US3] Record the method and the median in the same file, and the SC-005 line count baseline (`git ls-files 'crates/*.rs' | xargs cat | wc -l`) and the `cargo test -- --list` counts per kept crate (SC-003 baseline).
 
 ## Phase M1: K2 moves (US1)
 
