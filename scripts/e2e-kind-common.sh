@@ -33,6 +33,21 @@ k() { kubectl --context "kind-$CLUSTER" "$@"; }
 # apply_server_side <file>: the big operator manifests exceed the client-side annotation limit.
 apply_server_side() { k apply --server-side --force-conflicts -f "$1" >/dev/null; }
 
+# without_gateway_api_crds <file>: the manifest without Gateway API's own CRDs (group
+# gateway.networking.k8s.io) and its safe-upgrades policy. Envoy Gateway's install.yaml bundles an
+# older experimental channel of them, which the pinned standard channel's policy refuses (#2486).
+without_gateway_api_crds() {
+  awk '
+    function flush() {
+      if (doc !~ /\n  group: gateway\.networking\.k8s\.io\n/ && doc !~ /\n  name: "?safe-upgrades\.gateway\.networking\.k8s\.io"?\n/) printf "%s", doc
+      doc = ""
+    }
+    /^---$/ { flush() }
+    { doc = doc $0 "\n" }
+    END { flush() }
+  ' "$1"
+}
+
 # wait_deployment <namespace> <name> [timeout]
 wait_deployment() { k -n "$1" wait "deployment/$2" --for=condition=Available --timeout="${3:-300s}"; }
 

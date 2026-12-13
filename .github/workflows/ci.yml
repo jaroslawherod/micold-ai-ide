@@ -1096,6 +1096,8 @@ jobs:
           set -euo pipefail
           scripts/install-kube-tools.sh kind kubectl helm gateway-api envoy-gateway cloudnative-pg
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: The harness's own cases
+        run: scripts/tests/e2e-kind-common.test.sh
       - name: Run the production-path end to end
         env:
           DOCKER_BUILDKIT: "1"

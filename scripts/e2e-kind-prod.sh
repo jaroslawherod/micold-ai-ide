@@ -43,7 +43,9 @@ kind_load_image "$CLUSTER" "micold-fake-idp:$IMAGE_TAG"
 
 say "installing Gateway API, Envoy Gateway and CloudNativePG at their pinned versions"
 apply_server_side "$(manifest gateway-api)"
-apply_server_side "$(manifest envoy-gateway)"
+without_gateway_api_crds "$(manifest envoy-gateway)" >"${TMPDIR:-/tmp}/micold-envoy-gateway-$$.yaml"
+apply_server_side "${TMPDIR:-/tmp}/micold-envoy-gateway-$$.yaml"
+rm -f "${TMPDIR:-/tmp}/micold-envoy-gateway-$$.yaml"
 wait_deployment envoy-gateway-system envoy-gateway 300s
 apply_server_side "$(manifest cloudnative-pg)"
 wait_deployment cnpg-system cnpg-controller-manager 300s

@@ -428,4 +428,49 @@ client_secret_file = "{secret}"
             assert_eq!(problems.is_empty(), ok, "{uri}");
         }
     }
+
+    /// The `orchestrator.auth.config` block of a chart values file, unindented, if it has one.
+    fn auth_config_block(values: &str) -> Option<String> {
+        let mut lines = values.lines();
+        let head = lines.find(|line| line.trim_end().ends_with("config: |"))?;
+        let outer = head.len() - head.trim_start().len();
+        let body: Vec<&str> = lines
+            .take_while(|line| {
+                line.trim().is_empty() || line.len() - line.trim_start().len() > outer
+            })
+            .collect();
+        let indent = body
+            .iter()
+            .filter(|line| !line.trim().is_empty())
+            .map(|line| line.len() - line.trim_start().len())
+            .min()?;
+        Some(
+            body.iter()
+                .map(|line| format!("{}\n", line.get(indent..).unwrap_or("")))
+                .collect(),
+        )
+    }
+
+    /// #2486: the kind jobs deploy the chart's CI values, and an `[auth]` table the orchestrator
+    /// refuses crash-loops its pod. Only the secret files (mounted in the cluster) are absent here.
+    #[test]
+    fn every_chart_ci_auth_config_passes_the_check() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../deploy/helm/micold/ci");
+        let mut checked = 0;
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            let Some(block) = auth_config_block(&std::fs::read_to_string(&path).unwrap()) else {
+                continue;
+            };
+            checked += 1;
+            let text =
+                format!("schema = 1\n[daemon]\nname = \"o\"\nkind = \"host\"\n[auth]\n{block}");
+            let found: Vec<Problem> = check_text(&text, &path.display().to_string(), None)
+                .into_iter()
+                .filter(|p| !p.key.ends_with("_file"))
+                .collect();
+            assert!(found.is_empty(), "{}: {found:?}", path.display());
+        }
+        assert!(checked > 0, "no auth config found under {}", dir.display());
+    }
 }
