@@ -18,14 +18,15 @@ finds this file by its **Worktree branch** line. Keep it true.
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
 | #2505 | design | merged | 803f728d36d2393206b20a815e621ab6db030c34 |
-| #2506 | M0 | open | - |
+| #2506 | M0 | merged | f594a25b4d2d7c77a07475047b83a21ff9de453c |
+| #2507 | M1 | open | - |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
 | M0 | T001-T002 | docs | ci-baseline.md before-measurements | #2506 | in review |
-| M1 | T003-T013, T004a | full | K2 moves, old paths re-export | PR | in review |
+| M1 | T003-T013, T004a | full | K2 moves, old paths re-export | #2507 | in review |
 | M2 | T014-T021, T018a | full | config --migrate, proof tests, check-removed-paths.sh | - | todo |
 | M3 | T022-T024 | full | pod-mode e2e beside shared-pod | - | todo |
 | M4 | T025a, T025-T027 | full | K1 tests off removed runtime; spawn tests on kind=kubernetes (needs G1) | - | todo |
