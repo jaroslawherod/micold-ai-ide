@@ -4,7 +4,7 @@
 import React, { useState } from "react";
 import { Pressable, View } from "react-native";
 import { Text, useTheme } from "react-native-paper";
-import { parseQuestions, type ToolStatus } from "../features/transcript/toolCards";
+import type { ToolStatus } from "../features/transcript/toolCards";
 import { useT } from "../i18n/IntlProvider";
 import { monoFamily } from "../platform/fonts";
 import { shape, spacing, state } from "../theme/tokens.generated";
@@ -35,10 +35,7 @@ export function ToolCard({ name, summary, status, input, results, truncated }: T
   const theme = useTheme();
   const [open, setOpen] = useState(false);
   const [focused, setFocused] = useState(false);
-  // An AskUserQuestion call reads as its questions and options, not as JSON (2487).
-  const questions = parseQuestions(input);
-  const asking = questions !== null;
-  const word = t(asking && status === "running" ? "toolCard.awaitingAnswer" : asking && status === "noResult" ? "toolCard.noAnswer" : `toolCard.${status}`);
+  const word = t(`toolCard.${status}`);
   const colour = status === "failed" ? theme.colors.error : status === "done" ? theme.colors.primary : theme.colors.onSurfaceVariant;
   const mono = { fontFamily: monoFamily, color: theme.colors.onSurface };
   return (
@@ -77,35 +74,14 @@ export function ToolCard({ name, summary, status, input, results, truncated }: T
       </Pressable>
       {open ? (
         <View style={{ gap: spacing.sm, padding: spacing.sm, borderTopWidth: 1, borderTopColor: theme.colors.outlineVariant }}>
-          {asking
-            ? questions.map((q, i) => (
-                <View key={i} style={{ gap: spacing.xs }}>
-                  {q.header ? (
-                    <Text variant="labelMedium" style={{ color: theme.colors.onSurfaceVariant }}>
-                      {q.header}
-                    </Text>
-                  ) : null}
-                  <Text variant="bodyMedium" selectable style={{ color: theme.colors.onSurface }}>
-                    {q.question}
-                  </Text>
-                  {q.options.map((o, j) => (
-                    <Text key={j} variant="bodySmall" style={{ color: theme.colors.onSurfaceVariant }}>
-                      <Text variant="labelLarge" style={{ color: theme.colors.onSurface }}>
-                        {o.label}
-                      </Text>
-                      {o.description ? ` - ${o.description}` : ""}
-                    </Text>
-                  ))}
-                </View>
-              ))
-            : input ? (
-                <Text variant="bodySmall" selectable style={mono}>
-                  {input}
-                </Text>
-              ) : null}
-          {results.length === 0 && input && !(asking && status === "running") ? (
+          {input ? (
+            <Text variant="bodySmall" selectable style={mono}>
+              {input}
+            </Text>
+          ) : null}
+          {results.length === 0 && input ? (
             <Text variant="bodySmall" style={{ color: theme.colors.onSurfaceVariant }}>
-              {t(status === "noResult" ? (asking ? "toolCard.noAnswer" : "toolCard.noResult") : "toolCard.noResultYet")}
+              {t(status === "noResult" ? "toolCard.noResult" : "toolCard.noResultYet")}
             </Text>
           ) : null}
           {results.map((text, i) => (

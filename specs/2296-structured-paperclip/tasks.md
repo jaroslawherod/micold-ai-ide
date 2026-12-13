@@ -115,4 +115,4 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 ## BUG-2487
 
 - [x] T044 [US2] `tests/transcript/toolCards.test.ts`: a call with no result before a turn outcome is `noResult` (red first); `src/features/transcript/toolCards.ts` `toolCards` marks it.
-- [x] T045 [US2] `tests/components/ToolCard.test.tsx`, `toolCards.test.ts`: an AskUserQuestion call shows question, header, options, "Awaiting your answer" / "No answer" (en, pl), not JSON; `parseQuestions`, `ToolCard.tsx`, `i18n/en.json`, `i18n/pl.json`.
+- [x] T045 [US2] `tests/components/ToolCard.test.tsx`, `toolCards.test.ts`: an AskUserQuestion call is a question card: answerable from its pending prompt (one card, no tool row), read-only with "Awaiting your answer" / "No answer" otherwise (en, pl), never JSON; `QuestionList.tsx` shared with `PermissionCard.tsx`, `AskCard.tsx`, `TranscriptView.tsx`, `parseQuestions`, `tests/transcript/TranscriptView.test.tsx`.

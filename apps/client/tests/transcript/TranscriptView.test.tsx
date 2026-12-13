@@ -380,6 +380,53 @@ describe("TranscriptView", () => {
     ]);
   });
 
+  // 2487: an AskUserQuestion call is one question card, answerable while its prompt is pending.
+  const ASK = 'AskUserQuestion {"questions":[{"question":"Which db?","header":"Db","multiSelect":false,"options":[{"label":"pg","description":"Postgres"},{"label":"sqlite"}]}]}';
+  const askPrompt: PermissionPrompt = {
+    id: 9,
+    tool_use_id: "q1",
+    tool_name: "AskUserQuestion",
+    input_preview: ASK,
+    ask: { kind: "question", questions: [{ header: "Db", text: "Which db?", multi_select: false, options: [{ label: "pg", description: "Postgres" }, { label: "sqlite", description: "" }] }] },
+  };
+  const askCall = { ...e(1, "tool_call", ASK), tool_use_id: "q1" };
+
+  it("draws a pending AskUserQuestion call as one answerable question card, not a row and a card (2487)", async () => {
+    const { mock, send, answers } = scripted();
+    await show(mock);
+    await send({ type: "opened", entries: [askCall], prompts: [askPrompt] });
+    expect(screen.getAllByText("Which db?")).toHaveLength(1);
+    expect(screen.getAllByTestId("permission-card")).toHaveLength(1);
+    expect(screen.queryByTestId("transcript-entry")).toBeNull();
+    expect(screen.queryByText(/"questions"/)).toBeNull();
+    await act(async () => fireEvent.press(screen.getByLabelText("sqlite")));
+    await act(async () => fireEvent.press(screen.getByRole("button", { name: "Answer" })));
+    await settle();
+    expect(answers).toEqual([{ prompt: 9, choice: { kind: "answer", answers: [{ labels: ["sqlite"] }] } }]);
+  });
+
+  it("draws an orphaned AskUserQuestion call as the same card, read-only, saying no answer (2487)", async () => {
+    const { mock, send } = scripted();
+    await show(mock);
+    const outcome: ContentEntry = { ...e(2, "status", "", "system"), turn_end: true, cli_exited: true };
+    await send({ type: "opened", entries: [askCall, outcome] });
+    expect(screen.getByText("Which db?")).toBeTruthy();
+    expect(screen.getByLabelText("pg: Postgres").props.accessibilityState?.disabled).toBe(true);
+    expect(screen.getByTestId("ask-status").props.children).toBe("No answer");
+    expect(screen.queryByRole("button", { name: "Answer" })).toBeNull();
+    expect(screen.queryByText(/"questions"/)).toBeNull();
+  });
+
+  it("draws a running call with no prompt as awaiting an answer, and a result as read-only text (2487)", async () => {
+    const { mock, send } = scripted();
+    await show(mock);
+    await send({ type: "opened", entries: [askCall] });
+    expect(screen.getByTestId("ask-status").props.children).toBe("Awaiting your answer");
+    await send({ type: "entries", entries: [{ ...e(2, "tool_result", 'User answered: "Which db?"="pg"', "system"), tool_use_id: "q1" }] });
+    expect(screen.getByTestId("ask-status").props.children).toBe("Done");
+    expect(screen.getByText(/="pg"/)).toBeTruthy();
+  });
+
   // 2377 T013 (FR-010, US1 scenario 5): the plan on the permission card renders tables and code.
   it("renders a plan's table and code block", async () => {
     const { mock, send } = scripted();

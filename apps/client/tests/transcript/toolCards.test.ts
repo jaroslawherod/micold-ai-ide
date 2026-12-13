@@ -69,7 +69,7 @@ const ASK = 'AskUserQuestion {"questions":[{"question":"Keep running?","header":
 
 describe("AskUserQuestion input (2487)", () => {
   it("reads every question with its header and options", () => {
-    expect(parseQuestions(ASK)).toEqual([{ question: "Keep running?", header: "Run", options: [{ label: "Yes", description: "carry on" }, { label: "No", description: "" }] }]);
+    expect(parseQuestions(ASK)).toEqual([{ text: "Keep running?", header: "Run", multi_select: false, options: [{ label: "Yes", description: "carry on" }, { label: "No", description: "" }] }]);
     expect(parseQuestions('Bash {"command":"ls"}')).toBeNull();
     expect(parseQuestions('AskUserQuestion {"questions":[]}')).toBeNull();
     expect(parseQuestions("AskUserQuestion {cut")).toBeNull();

@@ -2,7 +2,10 @@
 // `tool_use_id`; the first call of an id owns the card, a repeated call of the same id joins it; a
 // call with no result is running; a result with no call in the list is a card of its own, so nothing
 // is hidden; a call with no result before a turn outcome will get none (`noResult`, 2487). The text of a call entry is `<name> <input JSON>` (spawnTree.ts).
-import type { ContentEntry } from "@micold/protocol";
+import type { ContentEntry, PermissionPrompt } from "@micold/protocol";
+
+/** One question of a question prompt, as the permission card and the AskUserQuestion card show it. */
+export type PromptQuestion = Extract<PermissionPrompt["ask"], { kind: "question" }>["questions"][number];
 
 /** `noResult`: the call has no result and its turn has ended, so none will come (2487). */
 export type ToolStatus = "running" | "done" | "failed" | "noResult";
@@ -63,14 +66,8 @@ export function toolCards(entries: readonly ContentEntry[]): TranscriptItem[] {
   return items;
 }
 
-export interface AskQuestion {
-  question: string;
-  header: string;
-  options: { label: string; description: string }[];
-}
-
 /** The questions of an AskUserQuestion call's text, or null when it is another call, cut or has none. */
-export function parseQuestions(text: string): AskQuestion[] | null {
+export function parseQuestions(text: string): PromptQuestion[] | null {
   if (toolName(text) !== "AskUserQuestion") return null;
   let value: unknown;
   try {
@@ -84,8 +81,9 @@ export function parseQuestions(text: string): AskQuestion[] | null {
   const questions = list
     .filter((q): q is Record<string, unknown> => !!q && typeof q === "object" && str((q as Record<string, unknown>).question) !== "")
     .map((q) => ({
-      question: str(q.question),
+      text: str(q.question),
       header: str(q.header),
+      multi_select: q.multiSelect === true,
       options: (Array.isArray(q.options) ? q.options : []).filter((o) => o && typeof o === "object" && str((o as Record<string, unknown>).label) !== "").map((o) => ({ label: str((o as Record<string, unknown>).label), description: str((o as Record<string, unknown>).description) })),
     }));
   return questions.length > 0 ? questions : null;
@@ -103,7 +101,7 @@ export function toolName(text: string): string {
  * string, else the text as written. */
 export function inputSummary(text: string): string {
   const asked = parseQuestions(text);
-  if (asked) return oneLine(asked[0]!.question);
+  if (asked) return oneLine(asked[0]!.text);
   const space = text.indexOf(" ");
   const rest = space < 0 ? "" : text.slice(space + 1).trim();
   let value: unknown = rest;
