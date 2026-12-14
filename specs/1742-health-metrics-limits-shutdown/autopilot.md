@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/1742_triage-health-metrics
 - **Started**: 2026-12-08
 - **Phase**: M2
-- **Next step**: M2: scoped gate, review A/B, PR
+- **Next step**: M2: PR opened, orchestrator waits on CI
 
 ## Pull requests
 
@@ -25,7 +25,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
 | M1 | T001–T014 | full | Metrics on the ops listener | #2516 | merged |
-| M2 | T015–T025 | full | Per-session request limit (rate_limited) | — | in progress |
+| M2 | T015–T025 | full | Per-session request limit (rate_limited) | PR | in review |
 | M3 | T026–T037 | full | Upgrade limit (4429) and link bandwidth cap | — | pending |
 | M4 | T038–T050 | full | Graceful shutdown on SIGTERM | — | pending |
 
@@ -61,6 +61,8 @@ US2 split along its scenarios (2.1–2.4/2.6 vs 2.5/2.7): ~23 tasks. US3 kept wh
 | Review B M1 | 2 | M1 | 1c555dee100ed2716a759ec14df23db864309068 | 92724a0a4ddc66b0713cdc0f678a549a1003ca6d:c50cff1d73abb2c13998d7355bbb1826b15c9108 | MINOR-ONLY after prose-only fix of its MAJOR (drift row) |
 | Review B M1 | 3 | M1 | 2cedd1af1623f08b68c007328d40840308ca6642 | a69b577d6285be805f97612941f98e51f9be24b2:9b40f5eae54427f80ee475bd081c616c0bc5ae8e | CLEAN (fix diff 9b40f5eae..HEAD, mutant bytes_index test, sonnet): 1 MINOR (reviewer could not run the test under the build lock; unit ran it: metrics 6 passed, red against the + -> * mutant) |
 | Review A M1 | 3 | M1 | 2cedd1af1623f08b68c007328d40840308ca6642 | a69b577d6285be805f97612941f98e51f9be24b2:9b40f5eae54427f80ee475bd081c616c0bc5ae8e | CLEAN (fix diff 9b40f5eae..HEAD, mutant bytes_index test, scoped, sonnet): 1 MINOR (render-order assertion; declined, GOLDEN pins render order) |
+| Review A M2 | 1 | M2 | 1bd22318ccadeb0d35356ddfae97e743d2691729 | 179e165037fe7cc8c00a610c38671525237255c8:c101a93a5b631ec0a2ccef0266d76ffdce11f05b | MINOR-ONLY: 1 important declined (malformed counter semantics unchanged), 5 nits declined or fixed prose |
+| Review B M2 | 1 | M2 | 1bd22318ccadeb0d35356ddfae97e743d2691729 | 179e165037fe7cc8c00a610c38671525237255c8:c101a93a5b631ec0a2ccef0266d76ffdce11f05b | MINOR-ONLY after prose-only fixes: drift-M2.md, gates, cycle-log rows; ws_rate_limit 6 passed run by unit |
 
 ## Declined review findings
 
