@@ -65,6 +65,8 @@ of `tdd/test-list.md` mark the tasks (speckit-tdd-plan); the suite baseline is l
 | M1 review A | 2 | M1 | 15a9fac920326d7f4b69b02199810a39fbf2b899 | 3d1daf0a73ccac6d4ed5b7934dcea4dd2f4429c2:b3a8d7d430171f5d9a639bcab6bf0f37ff715519 | MINOR-ONLY: 1 MINOR (link error names next step), fixed |
 | M1 review B | 1 | M1 | 15a9fac920326d7f4b69b02199810a39fbf2b899 | 3d1daf0a73ccac6d4ed5b7934dcea4dd2f4429c2:b3a8d7d430171f5d9a639bcab6bf0f37ff715519 | CHANGES: 1 MAJOR (no drift-M1.md), 2 MINOR; all fixed in drift-M1.md |
 | M1 review B | 2 | M1 | 15a9fac920326d7f4b69b02199810a39fbf2b899 | f68bbf0e37e994bcf6f17ef6c47b8c94d68eeb06:15a9fac920326d7f4b69b02199810a39fbf2b899 | CLEAN: plan-drift clean, mcp_depth_limit 7 passed |
+| M1 review A | 3 | M1 | 59697837705d184371fcbe203c62e189ef732bf3 | 06a31225865b31d441e3ba7e037285e70bc74f47:59697837705d184371fcbe203c62e189ef732bf3 | CLEAN: CI red fix (test call site from main adapted to Placement), not counted |
+| M1 review B | 2 | M1 | 59697837705d184371fcbe203c62e189ef732bf3 | 06a31225865b31d441e3ba7e037285e70bc74f47:59697837705d184371fcbe203c62e189ef732bf3 | CLEAN: re-bound after CI test-compile fix; plan-drift clean at this head |
 
 - M1 review A (code-review high, opus) round 1, snapshot `c15577a9756443661fee66b39ef6c7b68a6110d2:9d57a2e5450ed5a1909c93c2e64b8d9318140faa`: CHANGES. F1 MAJOR fixed (no-session create_worktree now fails when a requested parent link cannot be written, `try_record_worktree_parent` -> service_error); F3 MINOR fixed (e2e test renamed); F2, F4 MINOR declined (see below). Round 2 (sonnet): MINOR-ONLY, fixed. Review B (sonnet) round 1: F1 MAJOR (no drift-M1.md) fixed by drift-M1.md; round 2 CLEAN.
 
