@@ -170,7 +170,11 @@ unknown=()
 add_suite() { suite_list+=("$1"); }
 # crate_reads <path>: a file under crates/ at the head names the path or its file name (a doubt is a yes).
 crate_reads() {
-  git grep -qF -e "$1" -e "$(basename -- "$1")" "$head" -- crates 2>/dev/null
+  # The full path counts anywhere under crates/. The bare file name (a join of segments) counts only in
+  # Rust sources: a fixture or README that says "SKILL.md" reads nothing (#2570).
+  git grep -qF -e "$1" "$head" -- crates 2>/dev/null
+  [ "$?" -ne 1 ] && return 0
+  git grep -qF -e "$(basename -- "$1")" "$head" -- 'crates/*.rs' 2>/dev/null
   [ "$?" -ne 1 ]
 }
 
