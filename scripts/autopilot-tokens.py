@@ -362,6 +362,28 @@ def token_rows(text):
     return out
 
 
+# the YAML ledger's `tokens` fields (schemas/ledger.yml) for the columns above
+YAML_TOKEN_FIELDS = {"Model": "model_name", "Effort": "effort_level", "Cache read": "cache_read",
+                     "Cache write": "cache_write", "Wall s": "wall_s", "Tool calls": "tool_calls"}
+
+
+def yaml_ledger(text):
+    """A YAML ledger (schemas/ledger.yml) as the view the report reads, or None for Markdown."""
+    if re.search(r"^## ", text, re.M):
+        return None
+    sys.path.insert(0, str(Path(__file__).resolve().parent / "autopilot"))
+    import schema
+    doc = schema.parse(text)
+    rows = []
+    for t in doc.get("tokens", []):
+        r = {c: t.get(YAML_TOKEN_FIELDS.get(c, c.lower().replace(" ", "_")), "-") for c in TOKEN_COLS}
+        for k in NUM:
+            r[k] = int(r[k]) if isinstance(r[k], int) else 0
+        rows.append(r)
+    return dict(rows=rows, flow=doc.get("flow", ""), issue="#%s" % doc["issue"] if "issue" in doc else "",
+                started=str(doc.get("started", "")), reviews=doc.get("reviews", []))
+
+
 def meta(text, key):
     m = re.search(rf"^- \*\*{key}\*\*:\s*(.+)$", text, re.M)
     return m.group(1).strip() if m else ""
@@ -411,6 +433,8 @@ def fmt_row(vals):
 
 def append_ledger(ledger, phase, effort, paths):
     text = Path(ledger).read_text()
+    if yaml_ledger(text):
+        sys.exit(f"{ledger}: a YAML ledger's tokens are read, not yet appended by --ledger")
     before = token_rows(text)
     seen = defaultdict(lambda: dict.fromkeys(NUM, 0))
     for r in before:
@@ -473,9 +497,11 @@ def sums(rows):
 
 def done_line(ledger):
     text = Path(ledger).read_text()
-    t = sums(r for r in token_rows(text) if r["Kind"] == "unit")
-    issue = meta(text, "Issue") or "#?"
-    print(f"Tokens: {issue} flow={meta(text, 'Kind') or '?'} input={t['Input']} "
+    y = yaml_ledger(text)
+    t = sums(r for r in (y["rows"] if y else token_rows(text)) if r["Kind"] == "unit")
+    issue = (y["issue"] if y else meta(text, "Issue")) or "#?"
+    flow = (y["flow"] if y else meta(text, "Kind")) or "?"
+    print(f"Tokens: {issue} flow={flow} input={t['Input']} "
           f"cache_read={t['Cache read']} cache_write={t['Cache write']} output={t['Output']} "
           f"cost_eq={t['Cost eq']}")
 
@@ -497,20 +523,23 @@ def load_runs(paths, done_texts):
     runs = []
     files = []
     for p in map(Path, paths):
-        files += sorted(set(p.rglob("*autopilot.md"))) if p.is_dir() else [p]
+        files += sorted(set(p.rglob("*autopilot.md")) | set(p.rglob("*autopilot.yml"))) if p.is_dir() else [p]
     for f in files:
         text = f.read_text()
-        rows = token_rows(text)
+        y = yaml_ledger(text)
+        rows = y["rows"] if y else token_rows(text)
         if not rows:
             continue
-        started = meta(text, "Started")
+        started = y["started"] if y else meta(text, "Started")
         try:
             week = date.fromisoformat(started).strftime("%G-W%V")
         except ValueError:
             week = "-"
-        reviews = [dict(zip(("Review", "Round", "Scope", "Head", "Snapshot", "Verdict"), c))
-                   for c in section_rows(text, "Review rounds") if len(c) >= 6]
-        runs.append(dict(flow=meta(text, "Kind") or "?", issue=meta(text, "Issue") or "#?",
+        reviews = [{k.capitalize(): v for k, v in r.items()} for r in y["reviews"]] if y else [
+            dict(zip(("Review", "Round", "Scope", "Head", "Snapshot", "Verdict"), c))
+            for c in section_rows(text, "Review rounds") if len(c) >= 6]
+        runs.append(dict(flow=(y["flow"] if y else meta(text, "Kind")) or "?",
+                         issue=(y["issue"] if y else meta(text, "Issue")) or "#?",
                          week=week, rows=[r for r in rows if r["Kind"] == "unit"], reviews=reviews))
     have = {r["issue"] for r in runs}
     for text in done_texts:

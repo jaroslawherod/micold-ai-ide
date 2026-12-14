@@ -73,6 +73,27 @@ fields:
       review: {type: string, example: A}
       finding: {type: string, example: "the finding"}
       why: {type: string, example: "why declined"}
+  tokens:
+    type: list
+    min: 0
+    required: false
+    about: "token rows, read by token-report.sh; sum only the `unit` rows"
+    fields:
+      phase: {type: string, example: chore}
+      kind: {type: string, example: unit, about: "unit, total or model"}
+      unit: {type: string, example: orchestrator}
+      model_name: {type: string, example: sonnet-4-6}
+      effort_level: {type: string, example: medium}
+      executes: {type: string, example: self}
+      input: {type: int, example: 100}
+      cache_read: {type: int, example: 8000}
+      cache_write: {type: int, example: 1000}
+      output: {type: int, example: 200}
+      cost_eq: {type: int, example: 3150}
+      wall_s: {type: int, example: 60}
+      tool_calls: {type: int, example: 10}
+      rebuilds: {type: int, example: 0}
+      review_rounds: {type: string, required: false, example: "-"}
   handover: {type: text, example: None., about: "what is done and next, or None."}
   escalation: {type: text, example: None., about: "the open question, or None."}
   followups: {type: list, of: string, min: 0, example: []}
