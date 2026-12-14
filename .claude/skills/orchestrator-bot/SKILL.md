@@ -241,6 +241,9 @@ at least 20, since each wake re-reads the context). Never poll faster. Each tick
    the ones you left and why (including merged units still waiting for `DONE`). Show resets done or
    refused this tick, and any unit with more than 3 resets in 24 hours. Say "no change" in one line when nothing moved; send a `PushNotification` only for a
    dead child, a question waiting for the user, or a finished unit.
+   Add one line: `Tokens: +<n> since the last tick, <total> running` per live unit, from the
+   `Tokens:` line of its `STATUS`/`DONE` (input + cache read + cache write + output; `unknown` when
+   it sent none).
 7. When every row is `failed`, `unreachable`, or `done` and either `worktree deleted` or reported to
    the user as not deletable, stop the heartbeat (`ScheduleWakeup` with `stop: true`, or end the
    loop) and run Finish. A `done` row whose PR is still open, or any `queued` row, keeps the heartbeat running.
