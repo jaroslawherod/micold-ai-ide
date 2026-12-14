@@ -344,6 +344,14 @@ did not run at all (no result, cancelled) is already blocked. A documentation-on
 - **Superseded runs are cancelled.** `ci.yml`'s `concurrency` group is the pull request number, with
   `cancel-in-progress` on `pull_request` events only: a new push to a PR cancels that PR's older run.
   Main pushes and the nightly key on their own run id, so they are never cancelled.
+- **A timeout reads as `cancelled` (#2572).** GitHub reports a job that hits `timeout-minutes` as
+  `cancelled`, which turns `ci complete` red with no failing step. So every job carries a
+  `timeout-minutes` (the default is six hours, which a hung job used until a newer push or a
+  `labeled` run superseded it), and the two Playwright steps (`web client e2e`, `web client e2e on
+  the real stack`) carry a shorter step `timeout-minutes` than their job: the step then fails with
+  its log. Time spent queued for a runner does not count against any timeout; a run whose jobs never
+  start is a runner shortage, not a workflow fault. Do not close and reopen: push, or re-run the
+  failed jobs.
 - **Rust caches save on main only (#2382).** Every `Swatinem/rust-cache` step but `mutants` sets
   `save-if: github.ref == 'refs/heads/main'`. The cache key is the job, the toolchain and
   `Cargo.lock`; a pull request restores main's entry and writes none. Before, each PR saved its own
