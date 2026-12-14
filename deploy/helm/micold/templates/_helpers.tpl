@@ -185,11 +185,14 @@ capabilities:
 
 {{/*
 Whether the orchestrator gets a daemon.toml (`--config`): for state.mode=postgres ([database]), an
-[auth] table (#1733 M2, or a signing key file, #1740) or the link listener (#1740 [link_listener]).
-Non-empty text means yes.
+[auth] table (#1733 M2, or a signing key file, #1740), the link listener (#1740 [link_listener]) or
+a [limits] value other than the built-in default (#1742; the defaults need no file). Non-empty text
+means yes.
 */}}
 {{- define "micold.orchestratorConfig" -}}
-{{- if or (eq .Values.state.mode "postgres") .Values.orchestrator.auth.config .Values.orchestrator.signingKey.secret .Values.link.enabled -}}yes{{- end -}}
+{{- $rate := dig "limits" "sessionRequestsPerSecond" 20 .Values.orchestrator | toString -}}
+{{- $burst := dig "limits" "sessionRequestBurst" 100 .Values.orchestrator | toString -}}
+{{- if or (eq .Values.state.mode "postgres") .Values.orchestrator.auth.config .Values.orchestrator.signingKey.secret .Values.link.enabled (ne $rate "20") (ne $burst "100") -}}yes{{- end -}}
 {{- end }}
 
 {{/*

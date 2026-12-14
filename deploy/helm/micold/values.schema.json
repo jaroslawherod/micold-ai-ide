@@ -327,6 +327,22 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 600
+        },
+        "limits": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "sessionRequestsPerSecond": {
+              "oneOf": [
+                { "type": "integer", "minimum": 1 },
+                { "enum": ["off"] }
+              ]
+            },
+            "sessionRequestBurst": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
         }
       }
     },

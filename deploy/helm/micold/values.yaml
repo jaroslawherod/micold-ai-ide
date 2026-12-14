@@ -88,6 +88,14 @@ orchestrator:
   # Must exceed the orchestrator's drain time (#1742). 30 is Kubernetes' own default and is not
   # rendered.
   terminationGracePeriodSeconds: 30
+  # The [limits] table of the orchestrator's daemon.toml (#1742). Per replica: the aggregate limit
+  # is the value times the replicas. Each /api/ws connection (one browser tab) has its own budget.
+  limits:
+    # Requests a second one connection may send: a positive integer, or "off" for no limit. A
+    # request over the budget gets a `rate_limited` error and the connection stays open.
+    sessionRequestsPerSecond: 20
+    # The burst a connection may spend at once; ignored with "off". A positive integer.
+    sessionRequestBurst: 100
 
 link:
   # true: the daemon-link listener `[link_listener]` on `port` (mTLS, terminated by the
