@@ -18,11 +18,9 @@ report() {
   local f="$1"
   echo "LEDGER $f"
   echo "PHASE $(phase_of "$f")"
-  echo "NEXT $(sed -n 's/^- \*\*Next step\*\*: //p' "$f" | head -1)"
-  sed -n '/^## Open escalation/,/^## /p' "$f" | grep -v '^## ' | grep -vE '^\s*$|^None\.' \
-    | sed 's/^/ESCALATION /' | head -5
-  sed -n '/^## Handover/,/^## /p' "$f" | grep -v '^## ' | grep -vE '^\s*$|^None\.' \
-    | sed 's/^/HANDOVER /' | head -5
+  echo "NEXT $(next_step_of "$f")"
+  ledger_note "$f" escalation | sed 's/^/ESCALATION /' | head -5
+  ledger_note "$f" handover | sed 's/^/HANDOVER /' | head -5
   for pr in $(ledger_prs "$f"); do
     echo "PR #$pr $(pr_state_of "$pr")"
   done

@@ -1,0 +1,14 @@
+kind: queue
+about: The bot's queue as the status shows it: waiting units in start order and what blocks each start.
+fields:
+  bot: {type: string, example: bot-1}
+  queued: {type: int, example: 1}
+  gate: {type: "enum:gate_result", example: PASS, about: "supervisor.sh gate"}
+  order:
+    type: list
+    min: 0
+    fields:
+      order: {type: int, example: 1}
+      unit: {type: string, example: u2490}
+      issue: {type: int, example: 2490}
+      blocked_by: {type: text, example: none}

@@ -6904,7 +6904,15 @@ impl DaemonState {
                 }
                 // Spec 1857: a worktree is live while discovery lists it or its directory is still
                 // there (the guard above also keeps a failed git query from retiring everyone).
-                if repo.is_dir() {
+                // #2478: a refresh that finds no worktree while some are recorded and the
+                // worktrees directory cannot be read (a restart before it is mounted) proves no
+                // deletion, and retiring every id would drop every parent link; the next refresh
+                // that sees them reconciles. A delete through the daemon forgets its own entries,
+                // and an external delete leaves the directory readable.
+                let blind = discovered.is_empty()
+                    && !root.is_dir()
+                    && !inner.catalog.worktree_ids(project).is_empty();
+                if repo.is_dir() && !blind {
                     let mut live: BTreeSet<String> =
                         discovered.iter().map(|w| w.dir_name.clone()).collect();
                     live.extend(

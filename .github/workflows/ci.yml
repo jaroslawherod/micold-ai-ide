@@ -43,7 +43,7 @@ env:
   # #2382: every rust-cache step saves only on main (pushes and the nightly) with `save-if`; a pull
   # request restores main's cache, keyed by job, toolchain and Cargo.lock, and writes none. PR copies
   # of the same caches had pushed the repository past GitHub's 10 GB limit, which evicted main's.
-  # `mutants` runs on pull requests only, so it keeps the default and saves its own.
+  # `mutants` runs on pull requests only, so it saves its own, from shard 0 only (#2441).
   CARGO_TARGET_DIR: target
   # The wall-clock budget tests: instrumentation slows them past their bounds (PR #1933's first run:
   # ten_busy_sessions_are_all_saved_within_the_bound lost a session's save), so `test` leaves them out
@@ -799,6 +799,10 @@ jobs:
       - uses: ./.github/actions/peak-memory
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          # #2441: the key is the job id, not the shard, so all 4 shards share one entry; only
+          # shard 0 saves it, the others would fail to reserve the same key.
+          save-if: ${{ matrix.shard == 0 }}
       - name: Fetch the base branch
         env:
           BASE: ${{ github.base_ref }}
