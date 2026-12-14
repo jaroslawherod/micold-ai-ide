@@ -103,7 +103,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "callTimeoutSeconds": { "type": "integer", "minimum": 1, "maximum": 600 }
+        "callTimeoutSeconds": { "type": "integer", "minimum": 1, "maximum": 70 }
       }
     },
     "resources": { "type": "object" }

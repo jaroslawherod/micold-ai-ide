@@ -23,7 +23,7 @@ const PATH: &str = "/v1/edge-mcp/acme/kubernetes";
 fn grant(rig: &EdgeRig, task: &str) -> String {
     let grant = rig
         .proxy
-        .mint(task, &acme(), ServerName::Kubernetes)
+        .mint("daemon-1", task, &acme(), ServerName::Kubernetes)
         .unwrap();
     format!("Bearer {}", grant.value.expose())
 }
@@ -173,7 +173,7 @@ async fn the_session_id_and_the_bearer_are_checked_and_an_ended_task_loses_its_g
     assert_eq!(ended.status, 200, "{ended:?}");
     assert_eq!(post(&rig, &auth, Some(&id), &list).await.status, 404);
 
-    rig.proxy.revoke_task("task-1");
+    rig.proxy.revoke_task("daemon-1", "task-1");
     let revoked = post(&rig, &auth, None, &rpc(1, "initialize", json!({}))).await;
     assert_eq!(revoked.status, 401, "{revoked:?}");
     assert_eq!(rig.proxy.grant_count(), 0);

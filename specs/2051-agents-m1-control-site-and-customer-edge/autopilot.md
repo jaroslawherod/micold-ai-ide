@@ -52,12 +52,16 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review B (conformance) | 3 | 2526 | d5c65a9b3bbeedd0455e0d23c3ad476e1d26149e | 9750b5939602b97d257bb052be716a712c21071e:441ec6efddfbd4ad0663c24b50f4ade76430148d | CLEAN: 1 MINOR fixed, prose only (drift-M1.md); kind/helm unrun here |
 | Review A (correctness) | 4 | 2526 | 32a160327c256a02728f46788b86f50cc8778649 | ea782f764cd0715a18ff774640628db7cc2e8d8c:03450737b9c544d9c9e1c8fe92cd918f22211e05 | CLEAN: round 4 on merges and coverage tests, no findings |
 | Review B (conformance) | 4 | 2526 | 32a160327c256a02728f46788b86f50cc8778649 | ea782f764cd0715a18ff774640628db7cc2e8d8c:03450737b9c544d9c9e1c8fe92cd918f22211e05 | CLEAN: 1 MAJOR fixed prose only (edge_cli.rs and stubs recorded in drift-M1.md), 1 MINOR fixed |
+| Review A (correctness) | 1 | M2 | 304caf39bb9a1f8f9bf3e549299a306463b02d62 | 1b6e19ebc3163bc314f515a6e89d87078bc9a0e1:304caf39bb9a1f8f9bf3e549299a306463b02d62 | CHANGES: 8 MAJOR +1 more; F1 F2 F3 F5 F8 fixed, F4 growth fixed (rest declined), F6 F7 deferred |
 
 ## Declined review findings
 
 | Milestone | Review | Finding | Why declined |
 |---|---|---|---|
 | M1 | Tasks review 1 | F4 M1 too large | see D1: chart-only half has no observable deliverable |
+| M2 | Review A 1 | F4 every location hold sends a WorkOrder once an edge exists | intended: a session's order carries its edge grants (FR-006); the unbounded growth is fixed (a re-sent order replaces the task's grants) |
+| M2 | Review A 1 | F6 loopback default edge MCP base URL | research R4: M2 serves daemons that reach the orchestrator API (the chart's sidecar daemons share its pod and loopback); pod-mode daemons need a reachable URL and a network policy rule: follow-up |
+| M2 | Review A 1 | F7 grants in memory are lost on an orchestrator restart | research R4 keeps grants with the task in memory; re-minting on relink needs a hand-over path for running tasks: follow-up |
 
 ## Tasks
 
@@ -79,6 +83,8 @@ None.
 
 - M2 T025: the kind `edge/mcp.rs` test makes no proxied MCP call (pods listed via Kubernetes MCP, Grafana call, a call failing and recovering across a link drop). No e2e path mints an edge `UpstreamGrant` without a session running a task; covered over a real link by `edge_mcp_proxy`/`edge_relay`. Needs a kind session with a work order.
 - M2: edge grants are minted for `ServerName::ALL`, not from the `Edge.spec.servers` the edge announced; mint only the announced servers.
+- M2 Review A F6: `MICOLD_EDGE_MCP_URL` defaults to the orchestrator's loopback; daemons in their own pods (`daemons.mode: pod`, #2456) need the chart to set a cluster-local API URL and a network policy rule letting daemon pods reach it.
+- M2 Review A F7: edge grants live in the orchestrator's memory; after its restart running tasks get 401 on `/v1/edge-mcp/…` until their next order, and an edge registered after an order was built is not granted to running tasks. Re-mint and hand over on relink, or persist with the task book.
 - M2 (optional): regression test for the link.rs certificate-expiry deadline fix (cert expires while frames keep arriving); unit tests for `frame_handler` Cancel.
 
 - Plan review: round 1 opus CHANGES (3 MAJOR), round 2 sonnet CHANGES (2 MAJOR), round 3 sonnet CLEAN; all fixed. Snapshot a64edf6a:5ce08662.

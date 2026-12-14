@@ -26,7 +26,7 @@ async fn a_session_reaches_an_edge_server_through_its_relay_with_the_minted_gran
     let rig = EdgeRig::start().await;
     let grant = rig
         .proxy
-        .mint("task-1", &acme(), ServerName::Kubernetes)
+        .mint("daemon-1", "task-1", &acme(), ServerName::Kubernetes)
         .unwrap();
     assert_eq!(grant.credential.name.as_str(), "edge-acme-kubernetes");
     assert_eq!(
@@ -94,7 +94,7 @@ async fn a_session_reaches_an_edge_server_through_its_relay_with_the_minted_gran
         .file_contents
         .contains("\"micold-edge-acme-kubernetes\""));
 
-    rig.proxy.revoke_task("task-1");
+    rig.proxy.revoke_task("daemon-1", "task-1");
     let ended = http(
         &addr,
         "POST",

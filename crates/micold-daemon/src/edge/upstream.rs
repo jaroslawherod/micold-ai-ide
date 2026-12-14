@@ -8,7 +8,7 @@
 use std::collections::BTreeMap;
 use std::io::Read as _;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use micold_core::edge::frame::{FrameErrorCode, MAX_FRAME_JSON};
 use micold_core::edge::ServerName;
@@ -75,9 +75,12 @@ impl Upstreams {
         let id = serde_json::from_str::<Value>(json)
             .ok()
             .and_then(|v| v.get("id").cloned());
+        // One deadline for the whole call, initialisation and a retry included, so the edge
+        // answers within `callTimeoutSeconds` and before the orchestrator gives up.
+        let deadline = Instant::now() + self.timeout;
         for attempt in 0..2 {
-            let session = self.session(server, url)?;
-            match self.post(url, Some(&session), json, id.as_ref()) {
+            let session = self.session(server, url, deadline)?;
+            match self.post(url, Some(&session), json, id.as_ref(), deadline) {
                 Ok((200..=299, _, body)) => return Ok(body),
                 // The server forgot the session (a restart): initialise again, once.
                 Ok((404 | 400, _, _)) if attempt == 0 => {
@@ -89,14 +92,14 @@ impl Upstreams {
                         format!("the {server} MCP server answered {status}"),
                     ))
                 }
-                Err(_) if attempt == 0 => {
-                    self.sessions.lock().expect("sessions lock").remove(&server);
-                }
+                // Not sent again: the server may have run the call already, and a tool that writes
+                // would run twice. The next call initialises a fresh session.
                 Err(e) => {
+                    self.sessions.lock().expect("sessions lock").remove(&server);
                     return Err((
                         FrameErrorCode::Upstream,
                         format!("the {server} MCP server: {e}"),
-                    ))
+                    ));
                 }
             }
         }
@@ -107,7 +110,7 @@ impl Upstreams {
     }
 
     /// The server's session id, initialising one when there is none.
-    fn session(&self, server: ServerName, url: &str) -> Result<String, Failure> {
+    fn session(&self, server: ServerName, url: &str, deadline: Instant) -> Result<String, Failure> {
         if let Some(id) = self.sessions.lock().expect("sessions lock").get(&server) {
             return Ok(id.clone());
         }
@@ -124,14 +127,15 @@ impl Upstreams {
             )
         };
         let (status, session, _) = self
-            .post(url, None, &init, Some(&json!(0)))
+            .post(url, None, &init, Some(&json!(0)), deadline)
             .map_err(&fail)?;
         if !(200..=299).contains(&status) {
             return Err(fail(format!("initialize answered {status}")));
         }
         let session = session.unwrap_or_default();
         let note = json!({"jsonrpc": "2.0", "method": "notifications/initialized"}).to_string();
-        self.post(url, Some(&session), &note, None).map_err(&fail)?;
+        self.post(url, Some(&session), &note, None, deadline)
+            .map_err(&fail)?;
         self.sessions
             .lock()
             .expect("sessions lock")
@@ -139,16 +143,22 @@ impl Upstreams {
         Ok(session)
     }
 
-    /// POST `body`; the status, the session id header and the JSON-RPC response matching `id`.
+    /// POST `body` before `deadline`; the status, the session id header and the JSON-RPC
+    /// response matching `id`.
     fn post(
         &self,
         url: &str,
         session: Option<&str>,
         body: &str,
         id: Option<&Value>,
+        deadline: Instant,
     ) -> Result<(u16, Option<String>, String), String> {
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(format!("no answer within {}s", self.timeout.as_secs()));
+        }
         let agent: ureq::Agent = ureq::Agent::config_builder()
-            .timeout_global(Some(self.timeout))
+            .timeout_global(Some(left))
             .max_redirects(0)
             .http_status_as_error(false)
             .build()
@@ -193,6 +203,8 @@ impl Upstreams {
 /// The `data:` payload of the event stream `text` whose JSON-RPC id is `id` (the last one with
 /// any data when `id` is none or nothing matches).
 pub fn pick_event(text: &str, id: Option<&Value>) -> String {
+    // Events end at a blank line, whichever line ending the server uses.
+    let text = text.replace("\r\n", "\n").replace('\r', "\n");
     let mut last = String::new();
     for event in text.split("\n\n") {
         let data: Vec<&str> = event
@@ -237,5 +249,13 @@ mod tests {
                     event: message\ndata: {\"jsonrpc\":\"2.0\",\"id\":7,\"result\":{}}\n\n";
         assert!(pick_event(text, Some(&json!(7))).contains("\"id\":7"));
         assert!(pick_event(text, None).contains("\"id\":7"));
+    }
+
+    #[test]
+    fn a_crlf_event_stream_is_split_into_its_events() {
+        let text = "data: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/x\"}\r\n\r\n\
+                    data: {\"jsonrpc\":\"2.0\",\"id\":7,\"result\":{}}\r\n\r\n";
+        let picked = pick_event(text, Some(&json!(7)));
+        assert_eq!(picked, "{\"jsonrpc\":\"2.0\",\"id\":7,\"result\":{}}");
     }
 }

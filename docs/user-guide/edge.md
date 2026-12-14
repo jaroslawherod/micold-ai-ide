@@ -65,7 +65,7 @@ behind. The edge is online when `kubectl get edge acme` on the control site show
 | `kubernetes.namespaces` | the release namespace | one read-only `Role` and `RoleBinding` each |
 | `kubernetes.clusterWide`, `.acknowledgeClusterWide` | false | a read-only `ClusterRole`; refused unless both are true |
 | `kubernetes.allowWrite`, `.writeVerbs` | false, none | drops `--read-only`; RBAC write verbs come only from `writeVerbs` |
-| `mcp.callTimeoutSeconds` | 60 | how long the edge waits for one MCP server call before it answers with an error |
+| `mcp.callTimeoutSeconds` | 60 | how long the edge waits for one MCP server call before it answers with an error; at most 70, since the control site gives up on a call after 75 s |
 
 ## What it renders, and what it does not
 

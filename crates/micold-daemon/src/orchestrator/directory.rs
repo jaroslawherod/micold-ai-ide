@@ -1113,9 +1113,11 @@ impl InProcess {
         if self.announced(daemon, micold_core::work_order::CAP_MCP_RELAY) {
             let proxy = self.shared.edges().proxy();
             let mut grants = std::mem::take(&mut order.upstreams);
+            // A task handed an order again (a location hold per session) replaces its grants.
+            proxy.revoke_task(daemon, &task);
             for edge in self.shared.edges().names() {
                 for server in micold_core::edge::ServerName::ALL {
-                    grants.extend(proxy.mint(&task, &edge, server));
+                    grants.extend(proxy.mint(daemon, &task, &edge, server));
                 }
             }
             order = order.with_upstreams(grants);

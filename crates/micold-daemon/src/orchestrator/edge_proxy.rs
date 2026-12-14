@@ -52,6 +52,7 @@ struct Slot {
 
 #[derive(Debug)]
 struct Grant {
+    daemon: String,
     task: String,
     edge: EdgeName,
     server: ServerName,
@@ -175,8 +176,14 @@ impl EdgeProxy {
         }
     }
 
-    /// A grant for `task` to call `server` of `edge`, for the task's work order.
-    pub fn mint(&self, task: &str, edge: &EdgeName, server: ServerName) -> Option<UpstreamGrant> {
+    /// A grant for `task` on `daemon` to call `server` of `edge`, for the task's work order.
+    pub fn mint(
+        &self,
+        daemon: &str,
+        task: &str,
+        edge: &EdgeName,
+        server: ServerName,
+    ) -> Option<UpstreamGrant> {
         let base = self.base_url.lock().expect("proxy lock").clone()?;
         let exposed = micold_core::edge::ExposedName {
             edge: edge.clone(),
@@ -197,6 +204,7 @@ impl EdgeProxy {
         self.grants.lock().expect("proxy lock").insert(
             bearer.clone(),
             Grant {
+                daemon: daemon.to_owned(),
                 task: task.to_owned(),
                 edge: edge.clone(),
                 server,
@@ -215,12 +223,13 @@ impl EdgeProxy {
         })
     }
 
-    /// The task is over: its grants stop working.
-    pub fn revoke_task(&self, task: &str) {
+    /// `task` on `daemon` is over (or is handed new grants): its grants stop working. Task ids
+    /// such as `location:<dir>` repeat across daemons, so the daemon is part of the key.
+    pub fn revoke_task(&self, daemon: &str, task: &str) {
         self.grants
             .lock()
             .expect("proxy lock")
-            .retain(|_, grant| grant.task != task);
+            .retain(|_, grant| grant.daemon != daemon || grant.task != task);
     }
 
     /// How many grants are live.
@@ -476,10 +485,21 @@ mod tests {
     fn a_grant_dies_with_its_task() {
         let proxy = EdgeProxy::default();
         proxy.set_base_url("http://127.0.0.1:1".into());
-        let grant = proxy.mint("t1", &edge(), ServerName::Grafana).unwrap();
+        let grant = proxy
+            .mint("d1", "t1", &edge(), ServerName::Grafana)
+            .unwrap();
         assert_eq!(grant.credential.name.as_str(), "edge-acme-grafana");
-        assert_eq!(proxy.grant_count(), 1);
-        proxy.revoke_task("t1");
+        proxy
+            .mint("d2", "t1", &edge(), ServerName::Grafana)
+            .unwrap();
+        assert_eq!(proxy.grant_count(), 2);
+        proxy.revoke_task("d1", "t1");
+        assert_eq!(
+            proxy.grant_count(),
+            1,
+            "the same task id on another daemon keeps its grant"
+        );
+        proxy.revoke_task("d2", "t1");
         assert_eq!(proxy.grant_count(), 0);
     }
 }

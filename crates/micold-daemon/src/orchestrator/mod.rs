@@ -153,7 +153,7 @@ impl Shared {
         let edges: Arc<edge_registry::EdgeRegistry> = Arc::default();
         let tasks = task_book::TaskBook::default();
         let proxy = Arc::clone(edges.proxy());
-        tasks.on_end(move |task| proxy.revoke_task(task));
+        tasks.on_end(move |daemon, task| proxy.revoke_task(daemon, task));
         Self {
             registry: Mutex::new(registry),
             clock,
