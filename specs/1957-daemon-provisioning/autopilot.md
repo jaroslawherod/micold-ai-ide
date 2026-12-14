@@ -61,7 +61,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-None. Open PR: #2521 (artifacts + M1 code); wait for CI, then M2. Red CI 49166295918 (web client diff coverage, wire.ts provisioned mapping) fixed by tests in packages/protocol/tests/wire.test.ts (attempt 1).
+None. Open PR: #2521 (artifacts + M1 code); wait for CI, then M2. Red CI 49166295918 (web client diff coverage, wire.ts provisioned mapping) fixed by tests in packages/protocol/tests/wire.test.ts (attempt 1). Red CI 49245985368 (attempt 2): flake outside this flow, micold-daemon mcp `mcp_lifecycle_tools::a_hangup_after_the_accept_still_runs_the_removal` (15 s gone_within timeout, #1602 R2 path, untouched here; passes 5/5 locally); failed jobs rerun per tasks/ci.md, no code change. Fails again: escalate blocked (outside flow).
 
 ## Dropped by the Kubernetes-only decision
 
