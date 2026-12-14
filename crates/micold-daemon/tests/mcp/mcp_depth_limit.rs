@@ -249,6 +249,23 @@ async fn parent_and_name_errors_win_over_the_depth_limit() {
     assert_eq!(bad_name["category"], "invalid_input", "{bad_name}");
 }
 
+/// FR-005 boundary: under maximum 2 a session in `b`, at depth 2, is not refused for depth (the
+/// call goes on to the later checks); one deeper, in `c`, is.
+#[tokio::test]
+async fn a_session_at_exactly_the_maximum_is_not_refused_for_depth() {
+    let f = Fixture::new(None).await;
+    f.chain_by_hand();
+    set_max_depth(&f.state, 2);
+    let at_max = f
+        .err(DEFAULT, "create_session", json!({"worktree": "b"}))
+        .await;
+    assert_ne!(at_max["category"], "depth_limit", "{at_max}");
+    let deeper = f
+        .err(DEFAULT, "create_session", json!({"worktree": "c"}))
+        .await;
+    assert_eq!(deeper["category"], "depth_limit", "{deeper}");
+}
+
 /// A5 (US1 s5, FR-005): with `c` at depth 3 and the maximum lowered to 2, no new session may be
 /// created in `c`, but its existing session still starts.
 #[tokio::test]
