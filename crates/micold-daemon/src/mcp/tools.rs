@@ -29,7 +29,7 @@ use micold_core::mcp::policy::{
     self, Caller, ConfirmedOp, CrossSessionAccess, PolicyDecision, TargetFacts,
 };
 use micold_core::mcp::tools::{
-    is_mutating_tool, parse_call, CreateWorktreeRequest, LineCount, NonEmptyText, Operation,
+    is_mutating_tool, parse_tool_call, CreateWorktreeRequest, LineCount, NonEmptyText, Operation,
     SessionRef, StartSession, WorktreeRef,
 };
 use micold_core::naming::{self, DerivedNames, NamingError};
@@ -50,7 +50,9 @@ use micold_core::worktree_parent::{neighbourhood, ParentChoice, ParentSide, Pare
 use serde_json::{json, Value};
 use tokio_util::sync::CancellationToken;
 
-use crate::mcp::confirm::{ConfirmOutcome, ConfirmRequest, ConfirmTarget};
+use crate::mcp::confirm::{
+    Binding, CallKey, ConfirmOutcome, ConfirmRequest, ConfirmTarget, FollowUp,
+};
 use crate::ops;
 use crate::state::DaemonState;
 
@@ -63,8 +65,10 @@ const DEFAULT_DISPLAY_NAME: &str = "Default";
 /// A mutating tool writes exactly one audit line here, whatever its outcome (FR-018): the caller,
 /// the operation, its target and `ok` or the failure's category. Never its input text.
 ///
-/// `hangup` is cancelled when the agent's connection closes: a request still waiting for the
-/// user's confirmation is then abandoned, withdrawn from every window, and changes nothing.
+/// `hangup` is cancelled when the agent's connection closes: a request whose first call still
+/// waits for the user's confirmation is then abandoned, withdrawn from every window, and changes
+/// nothing. A call with `confirmation_id` has the id checked before the tool's own checks (feature
+/// 2349, FR-005).
 pub async fn call(
     state: Arc<DaemonState>,
     caller: SessionId,
@@ -74,7 +78,10 @@ pub async fn call(
 ) -> (Result<Value, OpError>, Option<Deferred>) {
     // The first-prompt bound is counted from here, the request (FR-017).
     let asked = tokio::time::Instant::now();
-    let parsed = parse_call(&name, &arguments);
+    let (parsed, follow_up) = match parse_tool_call(&name, &arguments) {
+        Ok(call) => (Ok(call.operation), call.follow_up),
+        Err(error) => (Err(error), None),
+    };
     let audited = is_mutating_tool(&name).then(|| {
         parsed
             .as_ref()
@@ -92,44 +99,63 @@ pub async fn call(
     let mut deferred = None;
     // `send_parent_input`'s session and parent ref, once chosen (FR-018).
     let mut reached = None;
+    let claimed = match (&parsed, follow_up) {
+        (Ok(operation), Some(id)) => state
+            .claim_confirmation(id, caller, &CallKey::of(&name, operation))
+            .map(Some),
+        _ => Ok(None),
+    };
+    let parsed = claimed.and_then(|follow_up| {
+        parsed.map(|operation| {
+            let asking = Asking {
+                hangup,
+                key: CallKey::of(&name, &operation),
+                follow_up,
+            };
+            (operation, asking)
+        })
+    });
     let result = match parsed {
-        Ok(Operation::DeleteWorktree {
-            worktree,
-            stop_sessions,
-            delete_branch,
-        }) => delete_worktree(
+        Ok((
+            Operation::DeleteWorktree {
+                worktree,
+                stop_sessions,
+                delete_branch,
+            },
+            asking,
+        )) => delete_worktree(
             &state,
             caller,
             worktree,
             stop_sessions,
             delete_branch,
-            &hangup,
+            &asking,
         )
         .await
         .map(|(value, later)| {
             deferred = later;
             value
         }),
-        Ok(Operation::StopSession { session }) => {
-            session_lifecycle(&state, caller, session, false, &hangup)
+        Ok((Operation::StopSession { session }, asking)) => {
+            session_lifecycle(&state, caller, session, false, &asking)
                 .await
                 .map(|(value, later)| {
                     deferred = later;
                     value
                 })
         }
-        Ok(Operation::DeleteSession { session }) => {
-            session_lifecycle(&state, caller, session, true, &hangup)
+        Ok((Operation::DeleteSession { session }, asking)) => {
+            session_lifecycle(&state, caller, session, true, &asking)
                 .await
                 .map(|(value, later)| {
                     deferred = later;
                     value
                 })
         }
-        Ok(Operation::SendParentInput { text }) => {
-            send_parent_input(&state, caller, text, &hangup, &mut reached).await
+        Ok((Operation::SendParentInput { text }, asking)) => {
+            send_parent_input(&state, caller, text, &asking, &mut reached).await
         }
-        Ok(operation) => dispatch(state, caller, operation, asked, &hangup).await,
+        Ok((operation, asking)) => dispatch(state, caller, operation, asked, &asking).await,
         Err(error) => Err(error),
     };
     if let Some(mut object) = audited {
@@ -141,6 +167,7 @@ pub async fn call(
             Ok(_) => "ok",
             Err(error) => error.category.as_str(),
         };
+        let (confirmation, confirmation_outcome) = confirmation_audit(&result, follow_up);
         tracing::info!(
             target: "micold::mcp",
             caller = %caller.0,
@@ -155,11 +182,29 @@ pub async fn call(
                 .as_ref()
                 .map(|p| p.permission_mode == Some(micold_core::session::PermissionMode::Bypass))
                 .filter(|bypass| *bypass),
+            confirmation = confirmation,
+            confirmation_outcome = confirmation_outcome.map(tracing::field::display),
             outcome = %outcome,
             "tool call"
         );
     }
     (result, deferred)
+}
+
+/// The request id a mutating call carried or produced, and how its confirmation ended, for its
+/// audit line (feature 2349 FR-016): `allowed` for a follow-up that was performed. Never the text.
+fn confirmation_audit(
+    result: &Result<Value, OpError>,
+    carried: Option<u64>,
+) -> (Option<u64>, Option<&'static str>) {
+    match result {
+        Err(OpError {
+            confirmation: Some(failure),
+            ..
+        }) => (failure.id, failure.id.map(|_| failure.outcome.as_str())),
+        Ok(_) => (carried, carried.map(|_| "allowed")),
+        Err(_) => (carried, None),
+    }
 }
 
 /// The value of audit field `name` among the session parameters a call gave (#2226, FR-013).
@@ -325,7 +370,7 @@ async fn dispatch(
     caller: SessionId,
     operation: Operation,
     asked: tokio::time::Instant,
-    hangup: &CancellationToken,
+    asking: &Asking,
 ) -> Result<Value, OpError> {
     match operation {
         Operation::CreateWorktree(request) => create_worktree(&state, caller, request, asked).await,
@@ -353,10 +398,10 @@ async fn dispatch(
             display_name,
         } => rename_worktree(&state, caller, worktree, display_name).await,
         Operation::InterruptSession { session } => {
-            interrupt_session(&state, caller, session, hangup).await
+            interrupt_session(&state, caller, session, asking).await
         }
         Operation::SendSessionInput { session, text } => {
-            send_session_input(&state, caller, session, text, hangup).await
+            send_session_input(&state, caller, session, text, asking).await
         }
         Operation::ReadSessionOutput { session, lines } => {
             blocking(move || read_session_output(&state, caller, session, lines)).await
@@ -741,27 +786,64 @@ fn wire_operation(op: ConfirmedOp) -> ConfirmOperation {
     }
 }
 
+/// How a call asks for the user's confirmation (feature 034 FR-014; feature 2349).
+struct Asking {
+    /// Cancelled when the agent's connection closes.
+    hangup: CancellationToken,
+    /// The tool and its arguments, which a prompt's answer is bound to (FR-011).
+    key: CallKey,
+    /// The request this call repeats with `confirmation_id`, its id already checked.
+    follow_up: Option<FollowUp>,
+}
+
 /// Ask the user, in every window, to allow `op` on `target` (FR-014), naming the calling session,
 /// the operation and the target. `Ok` means allowed; every other answer is the call's failure. An
-/// agent that hangs up meanwhile abandons the request: the prompt is withdrawn and nothing is done.
-#[allow(clippy::too_many_arguments)] // one confirmation: caller, target, loss, grace and hangup are all distinct inputs
+/// agent that hangs up while its first call waits abandons the request: the prompt is withdrawn
+/// and nothing is done.
+///
+/// A follow-up opens no prompt: it gets the answer to the request it repeats (feature 2349,
+/// FR-005 to FR-007). An allow is used only while `target` and `binding`, read for this call, are
+/// still what the prompt was about; otherwise it is used up and the call fails `conflict` (FR-017,
+/// FR-018). With `op` `None` the policy asks nothing now, and a follow-up's request is used by this
+/// call.
+#[allow(clippy::too_many_arguments)] // one confirmation: caller, target, binding and asking are all distinct inputs
 async fn ask_user(
-    state: &DaemonState,
+    state: &Arc<DaemonState>,
+    asking: &Asking,
     who: &Caller,
     project: &ProjectSnapshot,
-    op: ConfirmedOp,
+    op: Option<ConfirmedOp>,
     target: ConfirmTarget,
     target_label: String,
-    loss: Option<LossSummary>,
+    binding: Binding,
     self_targeted: bool,
-    hangup: &CancellationToken,
 ) -> Result<(), OpError> {
+    let Some(op) = op else {
+        if let Some(follow_up) = asking.follow_up {
+            state.spend_confirmation(follow_up);
+        }
+        return Ok(());
+    };
+    if let Some(follow_up) = asking.follow_up {
+        let (asked_target, asked_binding) = tokio::select! {
+            answer = state.follow_up(follow_up) => answer?,
+            () = asking.hangup.cancelled() => return ConfirmOutcome::Abandoned.into_result(),
+        };
+        if asked_target != target || !asked_binding.holds(&binding) {
+            return Err(asked_binding.changed());
+        }
+        return Ok(());
+    }
     let caller_label = project
         .sessions
         .iter()
         .find(|s| s.id == who.session)
         .map(|s| s.title.display().to_string())
         .unwrap_or_default();
+    let loss = match &binding {
+        Binding::Loss(loss) => Some(loss.clone()),
+        _ => None,
+    };
     let request = ConfirmRequest {
         project: project.path.clone(),
         caller: who.session,
@@ -772,7 +854,7 @@ async fn ask_user(
         loss,
         self_targeted,
     };
-    unless_hung_up(state.confirm(request), hangup)
+    unless_hung_up(state.confirm(request, asking.key, binding), &asking.hangup)
         .await
         .into_result()
 }
@@ -821,29 +903,28 @@ async fn session_target(
     Ok((session, who, project, summary))
 }
 
-/// Ask the user to allow the operation policy named, when it named one, on the session `summary`.
+/// Ask the user to allow the operation policy named, when it named one, on the session `summary`,
+/// the allow bound to `binding` ([`ask_user`]).
 async fn confirm_session_op(
-    state: &DaemonState,
+    state: &Arc<DaemonState>,
+    asking: &Asking,
     who: &Caller,
     project: &ProjectSnapshot,
     summary: &SessionSummary,
     confirm: Option<ConfirmedOp>,
-    hangup: &CancellationToken,
+    binding: Binding,
 ) -> Result<(), OpError> {
-    let Some(op) = confirm else {
-        return Ok(());
-    };
     let label = summary.title.display().to_string();
     ask_user(
         state,
+        asking,
         who,
         project,
-        op,
+        confirm,
         ConfirmTarget::Session(summary.id),
         label,
-        None,
+        binding,
         false,
-        hangup,
     )
     .await
 }
@@ -881,7 +962,7 @@ async fn session_lifecycle(
     caller: SessionId,
     target: Option<SessionRef>,
     delete: bool,
-    hangup: &CancellationToken,
+    asking: &Asking,
 ) -> Result<(Value, Option<Deferred>), OpError> {
     let target = target.unwrap_or(SessionRef(caller.0));
     let (session, who, project, summary) = session_target(state, caller, target).await?;
@@ -897,26 +978,28 @@ async fn session_lifecycle(
     let confirm = policy_for(&who, &operation)?;
     let own = policy::is_self_targeted(&who, &operation);
     if !delete && !state.session_has_process(session) {
+        // Nothing to stop: a follow-up's request is used by this call, and its prompt withdrawn.
+        if let Some(follow_up) = asking.follow_up {
+            state.spend_confirmation(follow_up);
+        }
         return Ok((
             json!({ "lifecycle": lifecycle_name(&summary.lifecycle) }),
             None,
         ));
     }
-    if let Some(op) = confirm {
-        let label = summary.title.display().to_string();
-        ask_user(
-            state,
-            &who,
-            &project,
-            op,
-            ConfirmTarget::Session(summary.id),
-            label,
-            None,
-            own,
-            hangup,
-        )
-        .await?;
-    }
+    let label = summary.title.display().to_string();
+    ask_user(
+        state,
+        asking,
+        &who,
+        &project,
+        confirm,
+        ConfirmTarget::Session(summary.id),
+        label,
+        Binding::None,
+        own,
+    )
+    .await?;
     if own {
         let label = summary.title.display().to_string();
         let later = if delete {
@@ -966,7 +1049,7 @@ async fn interrupt_session(
     state: &Arc<DaemonState>,
     caller: SessionId,
     target: SessionRef,
-    hangup: &CancellationToken,
+    asking: &Asking,
 ) -> Result<Value, OpError> {
     let (session, who, project, summary) = session_target(state, caller, target).await?;
     let confirm = policy_for(&who, &Operation::InterruptSession { session: target })?;
@@ -1000,7 +1083,16 @@ async fn interrupt_session(
         // Refused before anyone is asked; the process and turn the user is asked about are the
         // ones interrupted, as the terminal path binds its process.
         let asked_about = state.open_turn(session).ok_or_else(no_turn)?;
-        confirm_session_op(state, &who, &project, &summary, confirm, hangup).await?;
+        confirm_session_op(
+            state,
+            asking,
+            &who,
+            &project,
+            &summary,
+            confirm,
+            Binding::Turn(asked_about),
+        )
+        .await?;
         let pending = state
             .ask_open_turn_interrupt(session, asked_about)
             .ok_or_else(no_turn)?;
@@ -1010,7 +1102,16 @@ async fn interrupt_session(
     // The process the user is asked about: a restart while the prompt waits is another process,
     // and the approval does not carry over to it.
     let asked_about = state.primary_pty(session).ok_or_else(not_running)?;
-    confirm_session_op(state, &who, &project, &summary, confirm, hangup).await?;
+    confirm_session_op(
+        state,
+        asking,
+        &who,
+        &project,
+        &summary,
+        confirm,
+        Binding::Process(Arc::downgrade(&asked_about)),
+    )
+    .await?;
     let pty = state.primary_pty(session).ok_or_else(not_running)?;
     if !Arc::ptr_eq(&pty, &asked_about) {
         return Err(not_running());
@@ -1054,7 +1155,7 @@ async fn delete_worktree(
     worktree: WorktreeRef,
     stop_sessions: bool,
     delete_branch: bool,
-    hangup: &CancellationToken,
+    asking: &Asking,
 ) -> Result<(Value, Option<Deferred>), OpError> {
     let WorktreeRef::Named(dir_name) = worktree.clone() else {
         return Err(OpError::invalid_input(
@@ -1092,23 +1193,26 @@ async fn delete_worktree(
         }
         return Err(error);
     }
-    if let Some(op) = confirm {
-        let loss = worktree_loss(wt.path.clone()).await;
-        ask_user(
-            state,
-            &who,
-            &project,
-            op,
-            ConfirmTarget::Worktree {
-                dir_name: dir_name.clone(),
-            },
-            wt.display_name.clone(),
-            Some(loss),
-            own,
-            hangup,
-        )
-        .await?;
-    }
+    // What the delete would lose is read only when the user is asked, or a follow-up's allow is
+    // re-checked against it (FR-017).
+    let binding = match confirm {
+        Some(_) => Binding::Loss(worktree_loss(wt.path.clone()).await),
+        None => Binding::None,
+    };
+    ask_user(
+        state,
+        asking,
+        &who,
+        &project,
+        confirm,
+        ConfirmTarget::Worktree {
+            dir_name: dir_name.clone(),
+        },
+        wt.display_name.clone(),
+        binding,
+        own,
+    )
+    .await?;
     // The caller is a session of this worktree: answer first, and let the connection handler end
     // it afterwards (FR-003).
     if own {
@@ -2082,10 +2186,10 @@ async fn send_session_input(
     caller: SessionId,
     target: SessionRef,
     text: NonEmptyText,
-    hangup: &CancellationToken,
+    asking: &Asking,
 ) -> Result<Value, OpError> {
     let (_, who, project, summary) = session_target(state, caller, target).await?;
-    deliver_input(state, &who, &project, &summary, text, hangup).await
+    deliver_input(state, &who, &project, &summary, text, asking).await
 }
 
 /// [`send_session_input`] past its resolution: `summary` is the target session of `project`, in
@@ -2096,7 +2200,7 @@ async fn deliver_input(
     project: &ProjectSnapshot,
     summary: &SessionSummary,
     text: NonEmptyText,
-    hangup: &CancellationToken,
+    asking: &Asking,
 ) -> Result<Value, OpError> {
     let session = summary.id;
     let confirm = cross_session_policy(
@@ -2109,7 +2213,7 @@ async fn deliver_input(
     )?;
 
     if state.session_kind(session) == Some(SessionKind::Structured) {
-        return deliver_structured(state, who, project, summary, confirm, text, hangup).await;
+        return deliver_structured(state, who, project, summary, confirm, text, asking).await;
     }
     let running = || {
         state
@@ -2146,7 +2250,16 @@ async fn deliver_input(
             ),
         ));
     }
-    confirm_session_op(state, who, project, summary, confirm, hangup).await?;
+    confirm_session_op(
+        state,
+        asking,
+        who,
+        project,
+        summary,
+        confirm,
+        Binding::Process(Arc::downgrade(&asked_about)),
+    )
+    .await?;
     let pty = running()?;
     if !Arc::ptr_eq(&pty, &asked_about) {
         return Err(not_running(session));
@@ -2167,14 +2280,14 @@ async fn deliver_structured(
     summary: &SessionSummary,
     confirm: Option<ConfirmedOp>,
     text: NonEmptyText,
-    hangup: &CancellationToken,
+    asking: &Asking,
 ) -> Result<Value, OpError> {
     use crate::structured::UserMessageUndelivered::{Refused, WriteFailed};
     let session = summary.id;
     if !state.structured_running(session) {
         return Err(not_running(session));
     }
-    confirm_session_op(state, who, project, summary, confirm, hangup).await?;
+    confirm_session_op(state, asking, who, project, summary, confirm, Binding::None).await?;
     let st = Arc::clone(state);
     blocking(move || {
         st.send_user_message(session, text.as_str())
@@ -2200,7 +2313,7 @@ async fn send_parent_input(
     state: &Arc<DaemonState>,
     caller: SessionId,
     text: NonEmptyText,
-    hangup: &CancellationToken,
+    asking: &Asking,
     reached: &mut Option<(SessionId, String)>,
 ) -> Result<Value, OpError> {
     let st = Arc::clone(state);
@@ -2227,7 +2340,7 @@ async fn send_parent_input(
     })
     .await?;
     *reached = Some((summary.id, parent.clone()));
-    let mut reply = deliver_input(state, &who, &project, &summary, text, hangup).await?;
+    let mut reply = deliver_input(state, &who, &project, &summary, text, asking).await?;
     reply["session"] = json!(summary.id.0.to_string());
     reply["parent_worktree"] = json!(parent);
     Ok(reply)

@@ -641,7 +641,7 @@ mod tests {
         assert_eq!(views.focus_order(), [FIRST_WINDOW]);
     }
 
-    /// #2061 M5g1: a web window's relay counts as in view, but a desktop window keeps the reveals
+    /// #2061 M5g1: a web window's relay counts as in view, but an attached window keeps the reveals
     /// and Session error notices, and the session counts again once the relay ends.
     #[test]
     fn a_view_relay_counts_as_in_view_but_is_no_notice_or_reveal_target() {

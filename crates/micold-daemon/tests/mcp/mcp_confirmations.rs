@@ -7,6 +7,11 @@
 //! and the replay to a window that connects later go through `serve_connection` over a duplex.
 //!
 //! The 60 s run on tokio's paused clock, so no test waits in real time.
+//!
+//! Feature 2349 (T008, T009): a prompt nobody answers in 60 s is retained for 10 minutes, the
+//! call answers `pending` with its id, and a follow-up with `confirmation_id` gets the answer.
+//! Tests through the tool server that step over 60 s or 10 min run on one thread, wait for the
+//! prompt in real time, then pause the clock only to step over the bound.
 
 use crate::mcp_support;
 
@@ -19,13 +24,16 @@ use std::time::Duration;
 use conn::{connect, Client};
 use futures_util::{SinkExt, StreamExt};
 use mcp_support::{sid, state_over};
-use micold_core::mcp::errors::ErrorCategory;
+use micold_core::mcp::errors::{ConfirmOutcomeKind, ConfirmationFailure, ErrorCategory};
+use micold_core::mcp::tools::{Operation, SessionRef};
 use micold_core::protocol::codec::Frame;
 use micold_core::protocol::messages::{
     ClientIdentity, ClientInstance, ClientMsg, ConfirmOperation, DaemonMsg,
 };
 use micold_core::session::SessionId;
-use micold_daemon::mcp::confirm::{ConfirmOutcome, ConfirmRequest, ConfirmTarget};
+use micold_daemon::mcp::confirm::{
+    Binding, CallKey, ConfirmOutcome, ConfirmRequest, ConfirmTarget, CONFIRM_TIMEOUT, RETAIN_PERIOD,
+};
 use micold_daemon::state::DaemonState;
 use tokio::sync::mpsc::UnboundedReceiver;
 
@@ -79,13 +87,23 @@ fn delete_worktree_request() -> ConfirmRequest {
     }
 }
 
+/// The call [`stop_request`] stands for: `stop_session` of TARGET.
+fn stop_key() -> CallKey {
+    CallKey::of(
+        "stop_session",
+        &Operation::StopSession {
+            session: Some(SessionRef(uuid::Uuid::from_u128(TARGET))),
+        },
+    )
+}
+
 /// Ask on a task of its own, as the tool handler will, so the test can answer meanwhile.
 fn ask(
     state: &Arc<DaemonState>,
     request: ConfirmRequest,
 ) -> tokio::task::JoinHandle<ConfirmOutcome> {
     let state = Arc::clone(state);
-    tokio::spawn(async move { state.confirm(request).await })
+    tokio::spawn(async move { state.confirm(request, stop_key(), Binding::None).await })
 }
 
 /// The next control message a window received, waiting for it.
@@ -195,7 +213,7 @@ async fn an_answer_for_an_unknown_prompt_changes_nothing() {
     assert!(!pending.is_finished(), "the real prompt still waits");
 
     state.answer_confirmation(id, false);
-    assert_eq!(pending.await.unwrap(), ConfirmOutcome::Declined);
+    assert_eq!(pending.await.unwrap(), ConfirmOutcome::Declined(id));
 }
 
 #[tokio::test(start_paused = true)]
@@ -209,7 +227,7 @@ async fn a_decline_is_refused_by_policy_as_declined_by_the_user() {
     state.answer_confirmation(id, false);
 
     let outcome = pending.await.unwrap();
-    assert_eq!(outcome, ConfirmOutcome::Declined);
+    assert_eq!(outcome, ConfirmOutcome::Declined(id));
     let refusal = outcome.into_result().unwrap_err();
     assert_eq!(refusal.category, ErrorCategory::RefusedByPolicy);
     assert!(
@@ -220,24 +238,102 @@ async fn a_decline_is_refused_by_policy_as_declined_by_the_user() {
     assert_eq!(next(&mut a).await, DaemonMsg::ConfirmationWithdrawn { id });
 }
 
+/// The id and time left of a prompt, asserting the message is one.
+fn prompt_id_and_time_left(msg: &DaemonMsg) -> (u64, u32) {
+    match msg {
+        DaemonMsg::ConfirmationRequested {
+            id, expires_in_ms, ..
+        } => (*id, *expires_in_ms),
+        other => panic!("expected ConfirmationRequested, got {other:?}"),
+    }
+}
+
+/// Whether a prompt is marked as one the agent no longer waits on (#2349 FR-013).
+fn is_retained(msg: &DaemonMsg) -> bool {
+    match msg {
+        DaemonMsg::ConfirmationRequested { retained, .. } => *retained,
+        other => panic!("expected ConfirmationRequested, got {other:?}"),
+    }
+}
+
 #[tokio::test(start_paused = true)]
-async fn no_answer_within_sixty_seconds_needs_confirmation_and_withdraws() {
-    // U178
+async fn no_answer_within_sixty_seconds_is_pending_and_the_prompt_is_retained() {
+    // U178; 2349 US1 s1, s2 (FR-001, FR-002): the call answers `pending` with the prompt's id,
+    // and the prompt is announced again with the same id and the 10 minutes left, not withdrawn.
     let (state, _store) = empty_state();
     let mut a = window(&state);
     let pending = ask(&state, stop_request());
-    let id = prompt_id(&next(&mut a).await);
+    let first = next(&mut a).await;
+    let id = prompt_id(&first);
+    assert!(
+        !is_retained(&first),
+        "the first announcement is not retained"
+    );
 
     tokio::time::advance(Duration::from_secs(60)).await;
 
     let outcome = pending.await.unwrap();
-    assert_eq!(outcome, ConfirmOutcome::TimedOut);
+    assert_eq!(outcome, ConfirmOutcome::Pending(id));
+    let error = outcome.into_result().unwrap_err();
+    assert_eq!(error.category, ErrorCategory::NeedsConfirmation);
     assert_eq!(
-        outcome.into_result().unwrap_err().category,
-        ErrorCategory::NeedsConfirmation
+        error.confirmation,
+        Some(ConfirmationFailure {
+            outcome: ConfirmOutcomeKind::Pending,
+            id: Some(id)
+        })
     );
-    assert_eq!(next(&mut a).await, DaemonMsg::ConfirmationWithdrawn { id });
+    let again = next(&mut a).await;
+    assert_eq!(prompt_id_and_time_left(&again), (id, 600_000));
+    assert!(is_retained(&again), "the re-announcement is retained");
     quiet(&mut a).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_window_that_connects_after_sixty_seconds_is_shown_the_retained_prompt() {
+    // 2349 US1 s2 (FR-002): the replay carries the retained period's time left.
+    let (state, _store) = empty_state();
+    let mut first = window(&state);
+    let pending = ask(&state, stop_request());
+    let id = prompt_id(&next(&mut first).await);
+    tokio::time::advance(CONFIRM_TIMEOUT).await;
+    assert_eq!(pending.await.unwrap(), ConfirmOutcome::Pending(id));
+
+    tokio::time::advance(Duration::from_secs(100)).await;
+    let mut late = connect(&state).await;
+
+    let replay = next_on_wire(&mut late).await;
+    assert_eq!(prompt_id_and_time_left(&replay), (id, 500_000));
+    assert!(is_retained(&replay), "the replay is retained");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_retained_prompt_nobody_answers_is_withdrawn_after_ten_minutes_and_expires() {
+    // 2349 FR-003, FR-012: withdrawn at 60 s + 10 min, and a follow-up then answers `expired`.
+    let (state, _store) = empty_state();
+    let mut a = window(&state);
+    let pending = ask(&state, stop_request());
+    let id = prompt_id(&next(&mut a).await);
+    tokio::time::advance(CONFIRM_TIMEOUT).await;
+    assert_eq!(pending.await.unwrap(), ConfirmOutcome::Pending(id));
+    assert_eq!(prompt_id(&next(&mut a).await), id, "re-announced");
+
+    tokio::time::advance(RETAIN_PERIOD - Duration::from_millis(1)).await;
+    quiet(&mut a).await;
+    tokio::time::advance(Duration::from_millis(1)).await;
+
+    assert_eq!(next(&mut a).await, DaemonMsg::ConfirmationWithdrawn { id });
+    let error = state
+        .claim_confirmation(id, sid(CALLER), &stop_key())
+        .unwrap_err();
+    assert_eq!(error.category, ErrorCategory::NeedsConfirmation);
+    assert_eq!(
+        error.confirmation,
+        Some(ConfirmationFailure {
+            outcome: ConfirmOutcomeKind::Expired,
+            id: Some(id)
+        })
+    );
 }
 
 #[tokio::test(start_paused = true)]
@@ -259,7 +355,9 @@ async fn with_no_window_connected_it_needs_confirmation_at_once_with_nothing_bro
     // U180
     let (state, _store) = empty_state();
 
-    let outcome = state.confirm(stop_request()).await;
+    let outcome = state
+        .confirm(stop_request(), stop_key(), Binding::None)
+        .await;
 
     assert_eq!(outcome, ConfirmOutcome::NoWindow);
     assert_eq!(
@@ -282,7 +380,7 @@ async fn a_target_session_that_goes_away_while_pending_is_not_found() {
     state.confirmations_session_gone(sid(TARGET));
 
     let outcome = pending.await.unwrap();
-    assert_eq!(outcome, ConfirmOutcome::TargetGone);
+    assert_eq!(outcome, ConfirmOutcome::TargetGone(id));
     assert_eq!(
         outcome.into_result().unwrap_err().category,
         ErrorCategory::NotFound
@@ -305,7 +403,7 @@ async fn a_target_worktree_that_goes_away_while_pending_is_not_found() {
 
     state.confirmations_worktree_gone(&project(), "feat-x");
 
-    assert_eq!(pending.await.unwrap(), ConfirmOutcome::TargetGone);
+    assert_eq!(pending.await.unwrap(), ConfirmOutcome::TargetGone(id));
     assert_eq!(next(&mut a).await, DaemonMsg::ConfirmationWithdrawn { id });
 }
 
@@ -323,7 +421,7 @@ async fn a_caller_that_is_deleted_or_stopped_while_pending_is_not_found() {
 
     state.confirmations_session_gone(sid(CALLER));
 
-    assert_eq!(pending.await.unwrap(), ConfirmOutcome::TargetGone);
+    assert_eq!(pending.await.unwrap(), ConfirmOutcome::TargetGone(id));
     assert_eq!(next(&mut a).await, DaemonMsg::ConfirmationWithdrawn { id });
 }
 
@@ -410,13 +508,15 @@ async fn a_window_that_connects_while_a_prompt_is_pending_receives_it_with_the_t
 
 mod through_the_tool_server {
     use super::*;
-    use mcp_support::{credential, serve_tool_server, session};
+    use mcp_support::{add_worktree, credential, git, init_repo, serve_tool_server, session};
     use micold_core::session::{AiCli, TerminalMode};
     use serde_json::{json, Value};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     const AGENT: u128 = 11;
     const OTHER: u128 = 12;
+    /// A second agent, for the calls another session makes.
+    const THIRD: u128 = 13;
 
     struct Fixture {
         state: Arc<DaemonState>,
@@ -425,20 +525,22 @@ mod through_the_tool_server {
         _store: tempfile::TempDir,
     }
 
-    async fn fixture() -> Fixture {
-        let project = tempfile::tempdir().unwrap();
+    /// AGENT, OTHER and THIRD, in a project that is a git repository when `git` is.
+    async fn serve(project: tempfile::TempDir, git: bool) -> Fixture {
         let store = tempfile::tempdir().unwrap();
         let state = state_over(
             vec![(
                 project.path().to_path_buf(),
-                false,
-                vec![
-                    session(sid(AGENT), None, TerminalMode::AiCli, AiCli::ClaudeCode),
-                    session(sid(OTHER), None, TerminalMode::AiCli, AiCli::ClaudeCode),
-                ],
+                git,
+                [AGENT, OTHER, THIRD]
+                    .map(|n| session(sid(n), None, TerminalMode::AiCli, AiCli::ClaudeCode))
+                    .into(),
             )],
             store.path(),
         );
+        if git {
+            state.refresh_worktrees(project.path());
+        }
         let addr = serve_tool_server(&state, store.path().join("mcp")).await;
         Fixture {
             state,
@@ -446,6 +548,10 @@ mod through_the_tool_server {
             _project: project,
             _store: store,
         }
+    }
+
+    async fn fixture() -> Fixture {
+        serve(tempfile::tempdir().unwrap(), false).await
     }
 
     fn request(addr: std::net::SocketAddr, bearer: &str, tool: &str, args: Value) -> Vec<u8> {
@@ -463,18 +569,29 @@ mod through_the_tool_server {
         .into_bytes()
     }
 
+    /// `caller`'s call of `tool` with `args`, left waiting on a task; returns the call's result.
+    fn call(f: &Fixture, caller: u128, tool: &str, args: Value) -> tokio::task::JoinHandle<Value> {
+        let (addr, key, tool) = (f.addr, credential(&f.state, sid(caller)), tool.to_string());
+        tokio::spawn(async move { mcp_support::call_tool(addr, &key, &tool, args).await })
+    }
+
+    /// The arguments of a `delete_session` of OTHER, repeating request `id` when given.
+    fn delete_other_args(id: Option<u64>) -> Value {
+        let mut args = json!({"session": sid(OTHER).0.to_string()});
+        if let Some(id) = id {
+            args["confirmation_id"] = json!(id);
+        }
+        args
+    }
+
     /// A `delete_session` of OTHER by AGENT, left waiting on a task; returns the call's result.
     fn delete_other(f: &Fixture) -> tokio::task::JoinHandle<Value> {
-        let (addr, key) = (f.addr, credential(&f.state, sid(AGENT)));
-        tokio::spawn(async move {
-            mcp_support::call_tool(
-                addr,
-                &key,
-                "delete_session",
-                json!({"session": sid(OTHER).0.to_string()}),
-            )
-            .await
-        })
+        call(f, AGENT, "delete_session", delete_other_args(None))
+    }
+
+    /// AGENT's follow-up of request `id` for the `delete_session` of OTHER.
+    fn follow_up_delete_other(f: &Fixture, id: u64) -> tokio::task::JoinHandle<Value> {
+        call(f, AGENT, "delete_session", delete_other_args(Some(id)))
     }
 
     async fn within<T>(what: &str, fut: impl std::future::Future<Output = T>) -> T {
@@ -487,6 +604,112 @@ mod through_the_tool_server {
         result["structuredContent"]["error"]["category"]
             .as_str()
             .unwrap_or_default()
+    }
+
+    fn message(result: &Value) -> &str {
+        result["structuredContent"]["error"]["message"]
+            .as_str()
+            .unwrap_or_default()
+    }
+
+    /// The failure's `confirmation` object (`null` when it has none).
+    fn confirmation(result: &Value) -> &Value {
+        &result["structuredContent"]["error"]["confirmation"]
+    }
+
+    fn pending_message(id: u64) -> String {
+        format!(
+            "no answer in an application window within 60 seconds; the user can still answer \
+             request {id} for 10 minutes: repeat this call with \"confirmation_id\": {id} to get \
+             the answer"
+        )
+    }
+
+    /// The call answered `needs_confirmation` with `outcome` for request `id`.
+    fn assert_needs_confirmation(result: &Value, outcome: &str, id: u64) {
+        assert_eq!(category(result), "needs_confirmation", "{result}");
+        assert_eq!(
+            confirmation(result),
+            &json!({"outcome": outcome, "id": id}),
+            "{result}"
+        );
+    }
+
+    /// The call failed `invalid_input` for an id that is not this call's, with no confirmation.
+    fn assert_not_this_calls(result: &Value, id: u64) {
+        assert_eq!(category(result), "invalid_input", "{result}");
+        assert_eq!(
+            message(result),
+            format!("no confirmation request {id} for this call"),
+            "{result}"
+        );
+        assert!(confirmation(result).is_null(), "{result}");
+    }
+
+    /// Step the paused clock over `by` and let it run again.
+    async fn step(by: Duration) {
+        tokio::time::pause();
+        tokio::time::advance(by).await;
+        tokio::time::resume();
+    }
+
+    /// The next prompt or withdrawal a window received, within 5 s.
+    async fn next_confirmation(rx: &mut UnboundedReceiver<Frame<DaemonMsg>>) -> DaemonMsg {
+        within("a confirmation message", async {
+            loop {
+                match next(rx).await {
+                    msg @ (DaemonMsg::ConfirmationRequested { .. }
+                    | DaemonMsg::ConfirmationWithdrawn { .. }) => return msg,
+                    _ => continue,
+                }
+            }
+        })
+        .await
+    }
+
+    /// The window was shown no prompt and no withdrawal in the last moments.
+    async fn no_confirmation_message(rx: &mut UnboundedReceiver<Frame<DaemonMsg>>) {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        while let Ok(frame) = rx.try_recv() {
+            if let Frame::Control(
+                msg @ (DaemonMsg::ConfirmationRequested { .. }
+                | DaemonMsg::ConfirmationWithdrawn { .. }),
+            ) = frame
+            {
+                panic!("no confirmation message expected, got {msg:?}");
+            }
+        }
+    }
+
+    /// `call`, waited on until its prompt is in window `a` and then for 60 s unanswered: it
+    /// answers `pending` with the prompt's id (US1 s1), and the prompt is announced again with the
+    /// same id and the retained period left (s2). Returns the id.
+    async fn left_pending(
+        a: &mut UnboundedReceiver<Frame<DaemonMsg>>,
+        call: tokio::task::JoinHandle<Value>,
+    ) -> u64 {
+        let first = next_confirmation(a).await;
+        let id = prompt_id(&first);
+        assert!(
+            !is_retained(&first),
+            "the first announcement is not retained"
+        );
+        step(CONFIRM_TIMEOUT).await;
+        let result = within("the pending reply", call).await.unwrap();
+        assert_needs_confirmation(&result, "pending", id);
+        assert_eq!(message(&result), pending_message(id), "{result}");
+        let re_announced = next_confirmation(a).await;
+        assert!(
+            is_retained(&re_announced),
+            "the re-announcement is retained"
+        );
+        let (again, left) = prompt_id_and_time_left(&re_announced);
+        assert_eq!(again, id, "announced again with the same id");
+        assert!(
+            (599_000..=600_000).contains(&left),
+            "the retained period left: {left}"
+        );
+        id
     }
 
     fn exists(state: &DaemonState, session: SessionId) -> bool {
@@ -635,5 +858,431 @@ mod through_the_tool_server {
             DaemonMsg::ConfirmationWithdrawn { id }
         );
         assert!(exists(&f.state, sid(OTHER)), "nothing was deleted");
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Feature 2349 (T008): the retained prompt and the follow-up with `confirmation_id`.
+    // -----------------------------------------------------------------------------------------
+
+    /// US1 s1, s2 (FR-001, FR-002): no answer in 60 s answers `pending` with the id and the
+    /// contract's message; the prompt is announced again, not withdrawn, and nothing is deleted.
+    #[tokio::test(flavor = "current_thread")]
+    async fn an_unanswered_call_is_pending_with_its_id_and_the_prompt_stays() {
+        let f = fixture().await;
+        let mut a = window(&f.state);
+
+        left_pending(&mut a, delete_other(&f)).await;
+
+        no_confirmation_message(&mut a).await;
+        assert!(exists(&f.state, sid(OTHER)), "nothing was deleted");
+    }
+
+    /// US1 s3 (FR-006, FR-008, FR-012, SC-003): a late allow alone deletes nothing; the
+    /// follow-up with the id performs the delete with its normal result and no new prompt; a
+    /// second follow-up with the id answers `expired`.
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_late_allow_changes_nothing_until_the_follow_up_uses_it_once() {
+        let f = fixture().await;
+        let mut a = window(&f.state);
+        let id = left_pending(&mut a, delete_other(&f)).await;
+
+        f.state.answer_confirmation(id, true);
+        assert_eq!(
+            next_confirmation(&mut a).await,
+            DaemonMsg::ConfirmationWithdrawn { id }
+        );
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert!(
+            exists(&f.state, sid(OTHER)),
+            "an allow alone deletes nothing"
+        );
+
+        let result = within("the follow-up", follow_up_delete_other(&f, id))
+            .await
+            .unwrap();
+        assert_eq!(result["isError"], json!(false), "{result}");
+        assert!(!exists(&f.state, sid(OTHER)), "the follow-up deleted it");
+        no_confirmation_message(&mut a).await;
+
+        let again = within("the second follow-up", follow_up_delete_other(&f, id))
+            .await
+            .unwrap();
+        assert_needs_confirmation(&again, "expired", id);
+    }
+
+    /// US1 s4 (FR-007): a follow-up while the prompt is unanswered waits, and the user's allow
+    /// within its wait is its result.
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_follow_up_while_unanswered_waits_for_the_answer() {
+        let f = fixture().await;
+        let mut a = window(&f.state);
+        let id = left_pending(&mut a, delete_other(&f)).await;
+
+        let follow_up = follow_up_delete_other(&f, id);
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        assert!(!follow_up.is_finished(), "the follow-up waits");
+        f.state.answer_confirmation(id, true);
+
+        let result = within("the follow-up", follow_up).await.unwrap();
+        assert_eq!(result["isError"], json!(false), "{result}");
+        assert!(!exists(&f.state, sid(OTHER)), "deleted");
+    }
+
+    /// US1 s4 (FR-007): a follow-up nobody answers within 60 s is `pending` again with the same
+    /// id, and the prompt stays.
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_follow_up_nobody_answers_is_pending_again_with_the_same_id() {
+        let f = fixture().await;
+        let mut a = window(&f.state);
+        let id = left_pending(&mut a, delete_other(&f)).await;
+
+        let follow_up = follow_up_delete_other(&f, id);
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        step(CONFIRM_TIMEOUT).await;
+
+        let result = within("the follow-up", follow_up).await.unwrap();
+        assert_needs_confirmation(&result, "pending", id);
+        assert_eq!(message(&result), pending_message(id), "{result}");
+        no_confirmation_message(&mut a).await;
+        assert!(exists(&f.state, sid(OTHER)), "nothing was deleted");
+    }
+
+    /// US1 s4: a call without the id after a timeout is a new request with a new prompt and id;
+    /// the retained one stays and its follow-up still gets its allow.
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_call_without_the_id_after_a_timeout_opens_a_new_prompt() {
+        let f = fixture().await;
+        let mut a = window(&f.state);
+        let first = left_pending(&mut a, delete_other(&f)).await;
+
+        let again = delete_other(&f);
+        let second = prompt_id(&next_confirmation(&mut a).await);
+        assert_ne!(second, first, "a new prompt with a new id");
+        f.state.answer_confirmation(second, false);
+        let result = within("the new call", again).await.unwrap();
+        assert_eq!(category(&result), "refused_by_policy", "{result}");
+        assert_eq!(
+            next_confirmation(&mut a).await,
+            DaemonMsg::ConfirmationWithdrawn { id: second }
+        );
+
+        f.state.answer_confirmation(first, true);
+        assert_eq!(
+            next_confirmation(&mut a).await,
+            DaemonMsg::ConfirmationWithdrawn { id: first },
+            "the retained prompt was still shown"
+        );
+        let result = within("the follow-up", follow_up_delete_other(&f, first))
+            .await
+            .unwrap();
+        assert_eq!(result["isError"], json!(false), "{result}");
+        assert!(!exists(&f.state, sid(OTHER)), "deleted");
+    }
+
+    /// FR-011: an unknown id, another session's id, and the id with another tool or other
+    /// arguments each fail `invalid_input` with one message, open no prompt and perform nothing.
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_follow_up_with_an_id_not_issued_for_this_call_is_invalid_input() {
+        let f = fixture().await;
+        let mut a = window(&f.state);
+        let id = left_pending(&mut a, delete_other(&f)).await;
+        let session = |n: u128| sid(n).0.to_string();
+
+        for (caller, tool, args, asked) in [
+            (
+                AGENT,
+                "delete_session",
+                delete_other_args(Some(id + 1000)),
+                id + 1000,
+            ),
+            (THIRD, "delete_session", delete_other_args(Some(id)), id),
+            (AGENT, "stop_session", delete_other_args(Some(id)), id),
+            (
+                AGENT,
+                "delete_session",
+                json!({"session": session(THIRD), "confirmation_id": id}),
+                id,
+            ),
+        ] {
+            let result = within("the call", call(&f, caller, tool, args))
+                .await
+                .unwrap();
+            assert_not_this_calls(&result, asked);
+        }
+
+        no_confirmation_message(&mut a).await;
+        assert!(exists(&f.state, sid(OTHER)), "OTHER was not deleted");
+        assert!(exists(&f.state, sid(THIRD)), "THIRD was not deleted");
+    }
+
+    /// Edge case *Agent's connection closes*: once the call returned `pending` its connection is
+    /// closed, and the prompt stays; it is still answerable and its follow-up uses the allow.
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_connection_closed_after_pending_leaves_the_prompt_retained() {
+        let f = fixture().await;
+        let mut a = window(&f.state);
+        let id = left_pending(&mut a, delete_other(&f)).await;
+
+        no_confirmation_message(&mut a).await;
+        f.state.answer_confirmation(id, true);
+        assert_eq!(
+            next_confirmation(&mut a).await,
+            DaemonMsg::ConfirmationWithdrawn { id },
+            "the prompt was still shown"
+        );
+        let result = within("the follow-up", follow_up_delete_other(&f, id))
+            .await
+            .unwrap();
+        assert_eq!(result["isError"], json!(false), "{result}");
+    }
+
+    /// Edge case *Agent's connection closes*: a follow-up that hangs up while it waits withdraws
+    /// nothing; a later allow is kept for the next follow-up.
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_connection_closed_during_a_follow_ups_wait_leaves_the_prompt_retained() {
+        let f = fixture().await;
+        let mut a = window(&f.state);
+        let id = left_pending(&mut a, delete_other(&f)).await;
+        let mut stream = tokio::net::TcpStream::connect(f.addr).await.unwrap();
+        let key = credential(&f.state, sid(AGENT));
+        stream
+            .write_all(&request(
+                f.addr,
+                &key,
+                "delete_session",
+                delete_other_args(Some(id)),
+            ))
+            .await
+            .unwrap();
+        tokio::time::sleep(Duration::from_millis(500)).await;
+
+        drop(stream);
+
+        no_confirmation_message(&mut a).await;
+        assert!(exists(&f.state, sid(OTHER)), "nothing was deleted");
+        f.state.answer_confirmation(id, true);
+        assert_eq!(
+            next_confirmation(&mut a).await,
+            DaemonMsg::ConfirmationWithdrawn { id },
+            "the prompt was still shown"
+        );
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert!(
+            exists(&f.state, sid(OTHER)),
+            "the allow alone deletes nothing"
+        );
+        let result = within("the next follow-up", follow_up_delete_other(&f, id))
+            .await
+            .unwrap();
+        assert_eq!(result["isError"], json!(false), "{result}");
+        assert!(!exists(&f.state, sid(OTHER)), "deleted");
+    }
+
+    /// SC-001: an allow given just before 60 s + 10 min is applied by the follow-up, with no
+    /// second prompt.
+    #[tokio::test(flavor = "current_thread")]
+    async fn an_allow_just_before_the_retained_period_ends_is_applied_by_the_follow_up() {
+        let f = fixture().await;
+        let mut a = window(&f.state);
+        let id = left_pending(&mut a, delete_other(&f)).await;
+
+        tokio::time::pause();
+        tokio::time::advance(RETAIN_PERIOD - Duration::from_secs(1)).await;
+        f.state.answer_confirmation(id, true);
+        tokio::time::resume();
+
+        let result = within("the follow-up", follow_up_delete_other(&f, id))
+            .await
+            .unwrap();
+        assert_eq!(result["isError"], json!(false), "{result}");
+        assert!(!exists(&f.state, sid(OTHER)), "deleted");
+        assert_eq!(
+            next_confirmation(&mut a).await,
+            DaemonMsg::ConfirmationWithdrawn { id }
+        );
+        no_confirmation_message(&mut a).await;
+    }
+
+    /// SC-001, FR-003: an allow at 60 s + 10 min comes after the expiry: the prompt is withdrawn
+    /// once, and the follow-up answers `expired` and deletes nothing.
+    #[tokio::test(flavor = "current_thread")]
+    async fn an_allow_at_the_end_of_the_retained_period_is_too_late() {
+        let f = fixture().await;
+        let mut a = window(&f.state);
+        let id = left_pending(&mut a, delete_other(&f)).await;
+
+        tokio::time::pause();
+        tokio::time::advance(RETAIN_PERIOD).await;
+        f.state.answer_confirmation(id, true);
+        tokio::time::resume();
+
+        let result = within("the follow-up", follow_up_delete_other(&f, id))
+            .await
+            .unwrap();
+        assert_needs_confirmation(&result, "expired", id);
+        assert!(exists(&f.state, sid(OTHER)), "nothing was deleted");
+        assert_eq!(
+            next_confirmation(&mut a).await,
+            DaemonMsg::ConfirmationWithdrawn { id }
+        );
+        no_confirmation_message(&mut a).await;
+    }
+
+    /// Edge case *Two agents, same target*: each caller gets its own prompt and id; allowing one
+    /// does not allow the other, whose prompt stays shown.
+    #[tokio::test(flavor = "current_thread")]
+    async fn two_agents_asking_about_one_target_get_their_own_prompts() {
+        let f = fixture().await;
+        let mut a = window(&f.state);
+        let mine = delete_other(&f);
+        let mine_id = prompt_id(&next_confirmation(&mut a).await);
+        let theirs = call(&f, THIRD, "delete_session", delete_other_args(None));
+        let theirs_id = prompt_id(&next_confirmation(&mut a).await);
+        assert_ne!(mine_id, theirs_id, "a prompt and an id each");
+        step(CONFIRM_TIMEOUT).await;
+        let result = within("AGENT's reply", mine).await.unwrap();
+        assert_needs_confirmation(&result, "pending", mine_id);
+        let result = within("THIRD's reply", theirs).await.unwrap();
+        assert_needs_confirmation(&result, "pending", theirs_id);
+        for _ in 0..2 {
+            prompt_id(&next_confirmation(&mut a).await);
+        }
+
+        f.state.answer_confirmation(mine_id, true);
+
+        assert_eq!(
+            next_confirmation(&mut a).await,
+            DaemonMsg::ConfirmationWithdrawn { id: mine_id }
+        );
+        no_confirmation_message(&mut a).await;
+        let result = within(
+            "THIRD's follow-up with AGENT's id",
+            call(
+                &f,
+                THIRD,
+                "delete_session",
+                delete_other_args(Some(mine_id)),
+            ),
+        )
+        .await
+        .unwrap();
+        assert_not_this_calls(&result, mine_id);
+        let theirs = call(
+            &f,
+            THIRD,
+            "delete_session",
+            delete_other_args(Some(theirs_id)),
+        );
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        assert!(!theirs.is_finished(), "THIRD's request still waits");
+        assert!(exists(&f.state, sid(OTHER)), "nothing was deleted yet");
+
+        let result = within("AGENT's follow-up", follow_up_delete_other(&f, mine_id))
+            .await
+            .unwrap();
+        assert_eq!(result["isError"], json!(false), "{result}");
+        let result = within("THIRD's follow-up", theirs).await.unwrap();
+        assert_eq!(category(&result), "not_found", "{result}");
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Feature 2349 (T009): `delete_worktree` follow-ups.
+    // -----------------------------------------------------------------------------------------
+
+    /// A git project with worktree `w` on branch `w`, no session in it; returns its folder.
+    async fn worktree_fixture() -> (Fixture, PathBuf) {
+        let project = tempfile::tempdir().unwrap();
+        init_repo(project.path());
+        let dir = add_worktree(project.path(), "w");
+        (serve(project, true).await, dir)
+    }
+
+    /// Worktree `w`'s folder and branch are both still there.
+    fn assert_worktree_kept(f: &Fixture, dir: &std::path::Path) {
+        assert!(dir.is_dir(), "the worktree is still there");
+        git(
+            f._project.path(),
+            &["rev-parse", "--verify", "-q", "refs/heads/w"],
+        );
+    }
+
+    /// AGENT's `delete_worktree` of `w` with `args` left pending, then allowed late; returns the
+    /// request id.
+    async fn delete_w_allowed_late(
+        f: &Fixture,
+        a: &mut UnboundedReceiver<Frame<DaemonMsg>>,
+        args: Value,
+    ) -> u64 {
+        let id = left_pending(a, call(f, AGENT, "delete_worktree", args)).await;
+        f.state.answer_confirmation(id, true);
+        assert_eq!(
+            next_confirmation(a).await,
+            DaemonMsg::ConfirmationWithdrawn { id }
+        );
+        id
+    }
+
+    /// US1 s6 (FR-011): a prompt shown for `delete_branch: false`, allowed late, does not cover a
+    /// follow-up with `delete_branch: true`.
+    #[tokio::test(flavor = "current_thread")]
+    async fn delete_worktree_follow_up_with_another_delete_branch_is_invalid_input() {
+        let (f, dir) = worktree_fixture().await;
+        let mut a = window(&f.state);
+        let id =
+            delete_w_allowed_late(&f, &mut a, json!({"worktree": "w", "delete_branch": false}))
+                .await;
+
+        let result = within(
+            "the follow-up",
+            call(
+                &f,
+                AGENT,
+                "delete_worktree",
+                json!({"worktree": "w", "delete_branch": true, "confirmation_id": id}),
+            ),
+        )
+        .await
+        .unwrap();
+
+        assert_not_this_calls(&result, id);
+        assert_worktree_kept(&f, &dir);
+    }
+
+    /// US1 s7 (FR-017): an uncommitted file added after the prompt makes the follow-up a
+    /// `conflict` with no `confirmation` object; nothing is deleted and the allow is used up.
+    #[tokio::test(flavor = "current_thread")]
+    async fn delete_worktree_follow_up_after_the_worktree_changed_is_a_conflict() {
+        let (f, dir) = worktree_fixture().await;
+        let mut a = window(&f.state);
+        let args = json!({"worktree": "w"});
+        let id = delete_w_allowed_late(&f, &mut a, args.clone()).await;
+        std::fs::write(dir.join("new.txt"), "uncommitted").unwrap();
+        let mut follow_up = args;
+        follow_up["confirmation_id"] = json!(id);
+
+        let result = within(
+            "the follow-up",
+            call(&f, AGENT, "delete_worktree", follow_up.clone()),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(category(&result), "conflict", "{result}");
+        assert_eq!(
+            message(&result),
+            "the worktree changed since the prompt (uncommitted files or unpushed commits \
+             differ); make the call again without confirmation_id to ask again",
+            "{result}"
+        );
+        assert!(confirmation(&result).is_null(), "{result}");
+        assert_worktree_kept(&f, &dir);
+        let again = within(
+            "the second follow-up",
+            call(&f, AGENT, "delete_worktree", follow_up),
+        )
+        .await
+        .unwrap();
+        assert_needs_confirmation(&again, "expired", id);
+        assert_worktree_kept(&f, &dir);
     }
 }

@@ -977,7 +977,7 @@ pub(crate) fn image_reference() -> String {
 /// (`image` non-empty) and `HOME` is something else. sshd resets `HOME` to the image user's passwd
 /// home, so a daemon started through it sent every session's conversations, sign-ins and config
 /// into the image's ephemeral layer, lost with the container (#1459). `None`: nothing to change.
-fn container_home_fix(
+pub fn container_home_fix(
     image: &str,
     micold_home: Option<&std::ffi::OsStr>,
     home: Option<&std::ffi::OsStr>,
@@ -1501,7 +1501,7 @@ impl DaemonState {
     /// daemon's. A host daemon meets one because the host's state directory is the container's,
     /// mounted (`sandbox::STATE_CONTAINER_DIR`); it must not take the container's CLIs or `PATH`
     /// (1289 FR-008).
-    fn offered_clis(&self) -> Option<micold_core::provision::ai_cli::Offered> {
+    pub fn offered_clis(&self) -> Option<micold_core::provision::ai_cli::Offered> {
         let dir = self.ai_clis_dir.get()?;
         match micold_core::provision::ai_cli::read_offered(dir) {
             Ok(Some(offered)) if offered.clis.iter().any(|c| !c.bin.starts_with(dir)) => None,
@@ -4113,7 +4113,7 @@ impl DaemonState {
     /// Answer window `id`'s claim of attention event `seq` of `session` (feature 039, W1.4): send
     /// it `AttentionGranted` when no window has claimed that event before, and nothing otherwise.
     /// An unknown session, or a sequence the session has not reached, is not answered. Nor is a
-    /// claim whose event's kind does not notify now: the **Desktop notifications** setting or the
+    /// claim whose event's kind does not notify now: the **Notifications** setting or the
     /// kind's own switch is off (W4.2, FR-027; feature 613, C11). The grant names the kind.
     pub fn claim_attention(&self, id: ClientId, session: SessionId, seq: u64) {
         let granted = {
@@ -5369,7 +5369,7 @@ impl DaemonState {
     /// sandbox (in its container, [`Self::set_in_sandbox`], with an `offered.json` of its own),
     /// where concurrent installs into the one home break. Host and remote daemons run setups
     /// concurrently (1289), even a host daemon that sees the container's offer through the mount.
-    pub(crate) fn setup_turn(&self) -> Option<Arc<tokio::sync::Mutex<()>>> {
+    pub fn setup_turn(&self) -> Option<Arc<tokio::sync::Mutex<()>>> {
         if !self.in_sandbox.load(Ordering::Relaxed) {
             return None;
         }
@@ -5476,18 +5476,24 @@ impl DaemonState {
         }
     }
 
-    /// Wait for the user to confirm an agent's destructive request (feature 034, FR-014).
+    /// Wait for the user to confirm an agent's destructive request (feature 034, FR-014; feature
+    /// 2349).
     ///
     /// With no window connected the answer is [`ConfirmOutcome::NoWindow`] at once and nothing is
     /// broadcast. Otherwise every window is shown the prompt and this waits for the first answer,
-    /// the 60 s deadline, or the target or caller going away; every exit withdraws the prompt from
-    /// every window. Dropping the future — the agent's HTTP connection closed — abandons the
-    /// request and withdraws it too.
+    /// the 60 s deadline, or the target or caller going away. At the deadline the prompt is
+    /// retained, not withdrawn: it is announced again with the retained period's time left, stays
+    /// answerable until then, and this answers [`ConfirmOutcome::Pending`] with its id (FR-001,
+    /// FR-002). Dropping the future while it waits — the agent's HTTP connection closed —
+    /// abandons the request and withdraws it.
     ///
     /// [`ConfirmOutcome::NoWindow`]: crate::mcp::confirm::ConfirmOutcome::NoWindow
+    /// [`ConfirmOutcome::Pending`]: crate::mcp::confirm::ConfirmOutcome::Pending
     pub async fn confirm(
-        &self,
+        self: &Arc<Self>,
         request: crate::mcp::confirm::ConfirmRequest,
+        key: crate::mcp::confirm::CallKey,
+        binding: crate::mcp::confirm::Binding,
     ) -> crate::mcp::confirm::ConfirmOutcome {
         use crate::mcp::confirm::ConfirmOutcome;
 
@@ -5496,24 +5502,26 @@ impl DaemonState {
             if inner.clients.is_empty() {
                 return ConfirmOutcome::NoWindow;
             }
-            let opened = inner
-                .confirmations
-                .open(request, tokio::time::Instant::now());
+            let opened =
+                inner
+                    .confirmations
+                    .open(request, key, binding, tokio::time::Instant::now());
             for client in inner.clients.values() {
                 let _ = client.tx.send(Frame::Control(opened.prompt.clone()));
             }
             opened
         };
 
-        /// Withdraws the prompt if the waiter is dropped before it resolves.
+        /// Withdraws the prompt if the waiter is dropped while the first call waits.
         struct Abandon<'a> {
             state: &'a DaemonState,
             id: u64,
         }
         impl Drop for Abandon<'_> {
             fn drop(&mut self) {
-                self.state
-                    .resolve_confirmation(self.id, ConfirmOutcome::Abandoned);
+                let mut inner = self.state.lock();
+                let withdrawn = inner.confirmations.abandon(self.id);
+                DaemonState::broadcast_locked(&inner, withdrawn.into_iter().collect());
             }
         }
         let _abandon = Abandon {
@@ -5527,14 +5535,116 @@ impl DaemonState {
             // The registry dropped the sender without an answer; it never does.
             Ok(Err(_)) => ConfirmOutcome::Abandoned,
             Err(_elapsed) => {
-                if self.resolve_confirmation(opened.id, ConfirmOutcome::TimedOut) {
-                    ConfirmOutcome::TimedOut
-                } else {
+                let retained = {
+                    let mut inner = self.lock();
+                    let retained = inner
+                        .confirmations
+                        .retain(opened.id, tokio::time::Instant::now());
+                    if let Some((prompt, _)) = &retained {
+                        Self::broadcast_locked(&inner, vec![prompt.clone()]);
+                    }
+                    retained
+                };
+                match retained {
+                    Some((_, until)) => {
+                        self.expire_confirmation_at(opened.id, until);
+                        ConfirmOutcome::Pending(opened.id)
+                    }
                     // Something resolved it in the same instant the deadline passed; that wins.
-                    answer.try_recv().unwrap_or(ConfirmOutcome::TimedOut)
+                    None => answer
+                        .try_recv()
+                        .unwrap_or(ConfirmOutcome::Expired(opened.id)),
                 }
             }
         }
+    }
+
+    /// End retained request `id` at `until` unless something ended it first, and withdraw it
+    /// (FR-003). The task holds the state weakly: a daemon shutting down does not wait on it.
+    fn expire_confirmation_at(self: &Arc<Self>, id: u64, until: tokio::time::Instant) {
+        let state = Arc::downgrade(self);
+        tokio::spawn(async move {
+            tokio::time::sleep_until(until).await;
+            if let Some(state) = state.upgrade() {
+                let mut inner = state.lock();
+                let withdrawn = inner.confirmations.expire(id, tokio::time::Instant::now());
+                Self::broadcast_locked(&inner, withdrawn.into_iter().collect());
+            }
+        });
+    }
+
+    /// Check follow-up id `id` of `caller`'s call `key` (FR-011, FR-012): the token to ask
+    /// [`Self::follow_up`] with, or the call's failure.
+    pub fn claim_confirmation(
+        &self,
+        id: u64,
+        caller: SessionId,
+        key: &crate::mcp::confirm::CallKey,
+    ) -> Result<crate::mcp::confirm::FollowUp, micold_core::mcp::errors::OpError> {
+        self.lock().confirmations.claim(id, caller, key)
+    }
+
+    /// The answer a follow-up gets once its call's checks passed (FR-005 to FR-007): an allow at
+    /// once, or a wait of up to 60 s (never past the retained period) for the user. `Ok` holds
+    /// the target and binding the allow was given for, to re-check before it is used; the
+    /// request is then used up.
+    pub async fn follow_up(
+        &self,
+        follow_up: crate::mcp::confirm::FollowUp,
+    ) -> Result<
+        (
+            crate::mcp::confirm::ConfirmTarget,
+            crate::mcp::confirm::Binding,
+        ),
+        micold_core::mcp::errors::OpError,
+    > {
+        use crate::mcp::confirm::{Follow, CONFIRM_TIMEOUT};
+
+        let now = tokio::time::Instant::now();
+        let follow = self.lock().confirmations.follow(follow_up, now);
+        let (mut answer, until, target, binding) = match follow {
+            Follow::Use { target, binding } => return Ok((target, binding)),
+            Follow::Answer(outcome) => {
+                return Err(outcome
+                    .into_result()
+                    .expect_err("a follow-up's answer here is never an allow"))
+            }
+            Follow::Wait {
+                answer,
+                until,
+                target,
+                binding,
+            } => (answer, until, target, binding),
+        };
+        let outcome =
+            match tokio::time::timeout_at(until.min(now + CONFIRM_TIMEOUT), &mut answer).await {
+                Ok(Ok(outcome)) => outcome,
+                Ok(Err(_)) | Err(_) => {
+                    // Answers are sent under the lock: closing the receiver under it means no answer
+                    // can arrive between this check and the detach, and one already sent wins.
+                    let mut inner = self.lock();
+                    answer.close();
+                    match answer.try_recv() {
+                        Ok(outcome) => outcome,
+                        Err(_) => {
+                            let (outcome, withdrawn) = inner
+                                .confirmations
+                                .detach(follow_up.id(), tokio::time::Instant::now());
+                            Self::broadcast_locked(&inner, withdrawn.into_iter().collect());
+                            outcome
+                        }
+                    }
+                }
+            };
+        outcome.into_result().map(|()| (target, binding))
+    }
+
+    /// A follow-up whose re-run policy no longer asks performs the operation: its request ends
+    /// as used, and its prompt is withdrawn.
+    pub fn spend_confirmation(&self, follow_up: crate::mcp::confirm::FollowUp) {
+        let mut inner = self.lock();
+        let withdrawn = inner.confirmations.spend(follow_up.id());
+        Self::broadcast_locked(&inner, withdrawn.into_iter().collect());
     }
 
     /// Stop `session` as the sidebar's stop does (feature 034, FR-009; the protocol `SessionStop`):
@@ -6572,15 +6682,12 @@ impl DaemonState {
     }
 
     /// A window's answer to prompt `id` (`ClientMsg::ConfirmationAnswer`). The first answer
-    /// decides; a later one, or one for an unknown id, is ignored (FR-014).
+    /// decides; a later one, or one for an unknown id, is ignored (FR-014). A retained prompt's
+    /// allow waits for the agent's follow-up (FR-008).
     pub fn answer_confirmation(&self, id: u64, allow: bool) {
-        use crate::mcp::confirm::ConfirmOutcome;
-        let outcome = if allow {
-            ConfirmOutcome::Allowed
-        } else {
-            ConfirmOutcome::Declined
-        };
-        self.resolve_confirmation(id, outcome);
+        let mut inner = self.lock();
+        let withdrawn = inner.confirmations.answer(id, allow);
+        Self::broadcast_locked(&inner, withdrawn.into_iter().collect());
     }
 
     /// Resolve every pending prompt `session` is the caller or target of: it was deleted, or the
@@ -6606,19 +6713,6 @@ impl DaemonState {
         let mut inner = self.lock();
         let withdrawn = inner.confirmations.worktree_gone(project, dir_name);
         Self::broadcast_locked(&inner, withdrawn);
-    }
-
-    /// Resolve prompt `id` with `outcome` and withdraw it everywhere, if it is still pending.
-    /// Returns whether this call was the one that resolved it.
-    fn resolve_confirmation(&self, id: u64, outcome: crate::mcp::confirm::ConfirmOutcome) -> bool {
-        let mut inner = self.lock();
-        match inner.confirmations.resolve(id, outcome) {
-            Some(withdrawn) => {
-                Self::broadcast_locked(&inner, vec![withdrawn]);
-                true
-            }
-            None => false,
-        }
     }
 
     fn broadcast_locked(inner: &Inner, messages: Vec<DaemonMsg>) {

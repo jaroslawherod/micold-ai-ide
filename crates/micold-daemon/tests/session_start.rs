@@ -1868,7 +1868,7 @@ fn starting_a_session_whose_directory_is_gone_reports_failed_with_the_directory(
 ///
 /// The service offers a CLI when a session in that directory would find it (FR-003b). The launch
 /// gate re-checks at start (FR-010), and if it walked the service's own `PATH` it would refuse the
-/// very CLI the service had just offered: a desktop-started service lacks the version manager's
+/// very CLI the service had just offered: a login-started service lacks the version manager's
 /// directory that the session's environment has. The stub records its argv, so the test also
 /// shows the spawn itself found the CLI on the session's `PATH`, which is what the gate promises.
 #[test]

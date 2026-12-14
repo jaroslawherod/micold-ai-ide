@@ -531,7 +531,9 @@ impl GitCli {
             None,
         )
         .ok()?;
-        crate::location_title::first_line(&subject).map(str::to_owned)
+        let subject = subject.strip_prefix('\u{feff}').unwrap_or(&subject);
+        let line = subject.split('\n').next().unwrap_or_default().trim();
+        (!line.is_empty()).then(|| line.to_owned())
     }
 
     /// The base of the worktree at `dir` (R7): the merge-base of `HEAD` and the default branch.

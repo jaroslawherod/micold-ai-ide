@@ -8,8 +8,9 @@ Tools and budgets: [duplication.md](duplication.md).
 
 > **Status (#1959):** the iced desktop app (`micold-client`, `micold-material`) was removed. The
 > widget, client-dialog and showcase sections and the client-only test rows (T1, T6-T9) are
-> deleted; rows that remain cover core and daemon code. Counts and ranks below are as measured on
-> 2026-10-09 and were not re-run.
+> deleted; rows that remain cover core and daemon code. #2491 removed the core modules only the
+> desktop app used, and with them row T11 (`link/runnable.rs`). Counts and ranks below are as
+> measured on 2026-10-09 and were not re-run.
 
 ## How to read it
 
@@ -119,7 +120,6 @@ needs T2's `support/conn.rs`; T5 needs T2.
 | T4 | `settings_long_task_threshold.rs:36-135`, `settings_notification_kinds.rs:75-135`, `attention_support/mod.rs`, `support/attention.rs` | Four copies of "workspace JSON with N idle Claude sessions, `state_on`, register"; two parallel attention support modules with the same `session_id`, `idle_process`, `connect`, `next_frame`, `Service`. | 1 | Keep `support/attention.rs`; add `Service::with_threshold` and the `claims`/`kinds` helpers; delete `attention_support/`. Merge constructors, not behaviours. After T2. | 450 | med |
 | T5 | 7 daemon test files build `ClientMsg::SettingsSet{..}` with about 10 `None` | Constructors differing in which field is `Some`. | 2 | `settings_set(req)` in `support/conn.rs`, override one field. No `Default` on the wire struct (production change). | 120 | low |
 | T10 | `core/tokens/css.rs` tests 430-560, `core/path_insert/mod.rs` tests 375-535, `daemon/progress.rs` tests 90-156 | Same setup before different assertions; css tests restate the radius table. | 3 | `primed()` in progress tests; `plan_in_sandbox(..)`; one exposed corner list iterated by code and test. | 100 | low |
-| T11 | `core/link/runnable.rs` 69-125 vs 209-263 | Test restates the runnable-extension lists the code holds. | **4 leave** | FR-013 "verbatim": the test is an independent oracle; sharing the const makes it check the code against itself. | 0 | - |
 | T12 | `micold-core/tests/owner_only.rs` vs `mcp_binding_file_mode.rs`; `inventory/mod.rs` (561 duplicated lines); `stream_view.rs`, `hooks_receiver.rs` self-clones | Not examined in depth: both tests reimplement `mode()` and tempdir plumbing; the others are large self-clones. | 6 (to confirm) | Examine when T1 lands (inventory overlaps it). | unknown | low |
 
 ## Summary

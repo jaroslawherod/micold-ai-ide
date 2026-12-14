@@ -107,6 +107,12 @@ run "README.md alone" true "-" "$d" HEAD~1 HEAD
 rm -rf "$d"
 
 d="$(new_repo)"
+# Nothing compiles the changelog in since the desktop app's "what's new" view went (#2491).
+printf 'a\n' > "$d/CHANGELOG.md"; commit_in "$d" changelog
+run "CHANGELOG.md alone" true "-" "$d" HEAD~1 HEAD
+rm -rf "$d"
+
+d="$(new_repo)"
 printf 'a\n' > "$d/docs/gone.md"; commit_in "$d" add
 git -C "$d" rm -q "docs/gone.md"; commit_in "$d" delete
 run "deleted documentation file" true "-" "$d" HEAD~1 HEAD
@@ -123,11 +129,6 @@ rm -rf "$d"
 
 # --- code-affecting ----------------------------------------------------------------------------
 
-d="$(new_repo)"
-# The changelog is include_str!'d into the binary, so it is a build input, not documentation.
-printf 'a\n' > "$d/CHANGELOG.md"; commit_in "$d" changelog
-run "CHANGELOG.md alone" false "-" "$d" HEAD~1 HEAD
-rm -rf "$d"
 
 d="$(new_repo)"
 printf 'fn a() {}\n' > "$d/crates/micold-core/src/a.rs"
@@ -299,7 +300,7 @@ kube_case "daemon source (image input)"  true  crates/micold-daemon/src/a.rs
 kube_case "core source (image input)"    true  crates/micold-core/src/a.rs
 kube_case "Cargo.lock (image input)"     true  Cargo.lock
 kube_case ".dockerignore"                true  .dockerignore
-kube_case "CHANGELOG.md (compiled in)"   true  CHANGELOG.md
+kube_case "CHANGELOG.md (nothing embeds it)" false CHANGELOG.md
 kube_case "member manifest"              true  crates/micold-e2e/Cargo.toml
 kube_case "ci.yml itself"                true  .github/workflows/ci.yml
 # The local kind stack (#2071): every PR touching its chart, scripts or their tests runs local-stack-kind.
@@ -408,7 +409,7 @@ rust_case "chart"                        true  deploy/helm/micold/values.yaml
 rust_case "Dockerfile"                   true  Dockerfile.web
 rust_case "packaging image"              true  packaging/basic/Containerfile
 rust_case "protocol package"             true  packages/protocol/src/index.ts
-rust_case "CHANGELOG.md (compiled in)"   true  CHANGELOG.md
+rust_case "CHANGELOG.md (nothing embeds it)" false CHANGELOG.md
 rust_case "doc read by a test"           true  docs/user-guide/reviewing-changes.md
 rust_case "user guide page a suite reads" true  docs/user-guide/web-client.md
 rust_case "skill a suite reads"          true  .claude/skills/x/SKILL.md

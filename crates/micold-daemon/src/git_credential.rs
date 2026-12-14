@@ -39,7 +39,7 @@ pub fn credential_root_of(settings: &crate::settings::DaemonSettings) -> Option<
         None => {
             !settings.image.is_empty()
                 || settings.token_file.is_some()
-                || std::env::var_os(micold_core::kube::credentials::POD_ENV).is_some()
+                || std::env::var_os(micold_core::pod_env::POD_ENV).is_some()
         }
     };
     sandboxed.then(|| PathBuf::from(GIT_CREDENTIAL_ROOT))
