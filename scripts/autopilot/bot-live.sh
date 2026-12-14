@@ -21,7 +21,7 @@ while [ $# -gt 0 ]; do
     *) echo "usage: bot-live.sh --ledger <bot.yml> [--sessions <file>] [--gate PASS|FAIL] [--repo <owner/name>]" >&2; exit 2 ;;
   esac
 done
-[ -n "$ledger" ] || { echo "usage: bot-live.sh --ledger <bot.yml> [--sessions <file>] [--gate PASS|FAIL]" >&2; exit 2; }
+[ -n "$ledger" ] || { echo "usage: bot-live.sh --ledger <bot.yml> [--sessions <file>] [--gate PASS|FAIL] [--repo <owner/name>]" >&2; exit 2; }
 sess='[]'
 [ -z "$sessions" ] || sess="$(jq -c 'if type == "object" then .sessions else . end' "$sessions")" || exit 2
 # one "<unit> <session|-> <pr|->" line per ledger unit
