@@ -19,13 +19,14 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|
 | #2313 | Design | merged | 8ef57b124df15520b94a7ff65c1afe050094e6ce |
 | #2331 | M1 | merged | be316f946ea3073a03b00903cdbd3659e83a2d29 |
+| #2586 | M2 | open | - |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
 | M1 | T001–T015 | full | Server refuses viewer writes, pushes auth_ok/role_changed; first viewer.spec.ts | #2331 | merged |
-| M2 | T016–T024 | full | Viewer's session view read only, role change live | - | running |
+| M2 | T016–T024 | full | Viewer's session view read only, role change live | #2586 | PR open |
 | M3 | T025–T031 | full | No app-wide changing entry point for a viewer | - | pending |
 
 US1 (16 tasks) split along its scenarios: M2 session view (scenarios 1-5), M3 remaining FR-004 entry points. US3 (browser test) has no milestone of its own: per Constitution I each milestone carries its part of `viewer.spec.ts` (analyze C1); plan *Suggested milestones*, *Constitution Check* and research R6 updated to match. T032 (quickstart results, no code) left to the close unit.
@@ -34,15 +35,15 @@ US1 (16 tasks) split along its scenarios: M2 session view (scenarios 1-5), M3 re
 
 | Task | Assignee | Model, effort | Executes | State | PR | Gates run | Gates excluded |
 |---|---|---|---|---|---|---|---|
-| T016 | M2 unit | opus, high | unit | done | - | jest client transcript/readOnly 18/18 + protocol caller mock 85/85: green; tsc typecheck + eslint: green | scoped-gate.sh: no Rust change; viewer.spec.ts e2e: CI client-e2e-stack (needs the stack) |
-| T017 | M2 unit | opus, high | unit | done | - | jest client transcript/readOnly 18/18 + protocol caller mock 85/85: green; tsc typecheck + eslint: green | scoped-gate.sh: no Rust change; viewer.spec.ts e2e: CI client-e2e-stack (needs the stack) |
-| T018 | M2 unit | opus, high | unit | done | - | jest client transcript/readOnly 18/18 + protocol caller mock 85/85: green; tsc typecheck + eslint: green | scoped-gate.sh: no Rust change; viewer.spec.ts e2e: CI client-e2e-stack (needs the stack) |
-| T019 | M2 unit | opus, high | unit | done (written; red/green only in CI) | - | tsc typecheck + eslint: green; CI client-e2e-stack: pending | local stack e2e: needs the daemon stack, run in CI; scoped-gate.sh: no Rust change |
-| T020 | M2 unit | opus, high | unit | done | - | jest client transcript/readOnly 18/18 + protocol caller mock 85/85: green; tsc typecheck + eslint: green | scoped-gate.sh: no Rust change; viewer.spec.ts e2e: CI client-e2e-stack (needs the stack) |
-| T021 | M2 unit | opus, high | unit | done | - | jest client transcript/readOnly 18/18 + protocol caller mock 85/85: green; tsc typecheck + eslint: green | scoped-gate.sh: no Rust change; viewer.spec.ts e2e: CI client-e2e-stack (needs the stack) |
-| T022 | M2 unit | opus, high | unit | done | - | jest client transcript/readOnly 18/18 + protocol caller mock 85/85: green; tsc typecheck + eslint: green | scoped-gate.sh: no Rust change; viewer.spec.ts e2e: CI client-e2e-stack (needs the stack) |
-| T023 | M2 unit | opus, high | unit | done | - | jest client transcript/readOnly 18/18 + protocol caller mock 85/85: green; tsc typecheck + eslint: green | scoped-gate.sh: no Rust change; viewer.spec.ts e2e: CI client-e2e-stack (needs the stack) |
-| T024 | M2 unit | opus, high | unit | done | - | check-doc-set-complete.sh: complete | Rust/vitest: docs only |
+| T016 | M2 unit | opus, high | unit | done | #2586 | jest client transcript/readOnly 18/18 + protocol caller mock 85/85: green; tsc typecheck + eslint: green | scoped-gate.sh: no Rust change; viewer.spec.ts e2e: CI client-e2e-stack (needs the stack) |
+| T017 | M2 unit | opus, high | unit | done | #2586 | jest client transcript/readOnly 18/18 + protocol caller mock 85/85: green; tsc typecheck + eslint: green | scoped-gate.sh: no Rust change; viewer.spec.ts e2e: CI client-e2e-stack (needs the stack) |
+| T018 | M2 unit | opus, high | unit | done | #2586 | jest client transcript/readOnly 18/18 + protocol caller mock 85/85: green; tsc typecheck + eslint: green | scoped-gate.sh: no Rust change; viewer.spec.ts e2e: CI client-e2e-stack (needs the stack) |
+| T019 | M2 unit | opus, high | unit | done (written; red/green only in CI) | #2586 | tsc typecheck + eslint: green; CI client-e2e-stack: pending | local stack e2e: needs the daemon stack, run in CI; scoped-gate.sh: no Rust change |
+| T020 | M2 unit | opus, high | unit | done | #2586 | jest client transcript/readOnly 18/18 + protocol caller mock 85/85: green; tsc typecheck + eslint: green | scoped-gate.sh: no Rust change; viewer.spec.ts e2e: CI client-e2e-stack (needs the stack) |
+| T021 | M2 unit | opus, high | unit | done | #2586 | jest client transcript/readOnly 18/18 + protocol caller mock 85/85: green; tsc typecheck + eslint: green | scoped-gate.sh: no Rust change; viewer.spec.ts e2e: CI client-e2e-stack (needs the stack) |
+| T022 | M2 unit | opus, high | unit | done | #2586 | jest client transcript/readOnly 18/18 + protocol caller mock 85/85: green; tsc typecheck + eslint: green | scoped-gate.sh: no Rust change; viewer.spec.ts e2e: CI client-e2e-stack (needs the stack) |
+| T023 | M2 unit | opus, high | unit | done | #2586 | jest client transcript/readOnly 18/18 + protocol caller mock 85/85: green; tsc typecheck + eslint: green | scoped-gate.sh: no Rust change; viewer.spec.ts e2e: CI client-e2e-stack (needs the stack) |
+| T024 | M2 unit | opus, high | unit | done | #2586 | check-doc-set-complete.sh: complete | Rust/vitest: docs only |
 
 ## Decisions
 
