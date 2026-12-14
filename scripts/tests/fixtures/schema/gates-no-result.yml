@@ -1,0 +1,4 @@
+task: C
+gates:
+  - gate: scoped-gate
+    status: run

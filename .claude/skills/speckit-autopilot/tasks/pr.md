@@ -11,7 +11,7 @@ worktree's own branch** for every PR. Never create other branches.
    branch behind `main` takes it with `git merge origin/main`. No local gate record is needed: CI
    on the PR is the gate.
 3. **Open it:** `gh pr create --base main --title "<title>" --body-file "$SCRATCHPAD/pr-body.md"`.
-   The body ends with `Refs #<issue>`, never `Closes`: the first merge would close the issue.
+   The body ends with `Refs #<issue>`, never `Closes`: the first merge would close the issue. Build it from the `pr` template ([formats](../schemas/formats.md)): `schema.sh new pr` (`why`, `proof`, `classify`, `local_checks`, `followups`), `validate pr <file>`, `render pr <file>` (it adds the `Refs` line). The milestone and bugfix layout below stays free text.
 4. Record the PR number in the ledger at once.
 
 | PR | Title |

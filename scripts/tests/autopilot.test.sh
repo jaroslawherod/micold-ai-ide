@@ -932,6 +932,10 @@ check "issue new marks a feature as an enhancement" 0 '^ISSUE_NEW #42$' "$I" new
 check "issue new adds the enhancement label" 0 '--label in-progress,flow:feature,effort:high,enhancement$' cat "$d/fx/gh.log"
 check "issue new names the branch" 0 'issue comment 42 --body .*`feat/x`' cat "$d/fx/gh.log"
 check "issue flow stops when the issue cannot be read" 2 '^$' bash -c "'$I' flow 99 bug 2>/dev/null"
+IY="$d/issue.yml"; "$S/schema.sh" new issue flow=bug effort=low >"$IY"; : > "$d/fx/gh.log"
+check "issue file opens an issue from the template" 0 '^ISSUE_NEW #42$' "$I" file feat/x "$IY"
+check "issue file labels flow and effort from the template" 0 'issue create --title ci\(autopilot\): a task in one line .*in-progress,flow:bug,effort:low,bug$' cat "$d/fx/gh.log"
+check "issue file rejects a template with a missing field" 2 'invalid goal: missing' bash -c "grep -v '^goal:' '$IY' >'$d/issue-bad.yml'; '$I' file feat/x '$d/issue-bad.yml'"
 check "issue new needs the body file" 2 'issue.sh new' "$I" new feat/x "t" "$d/none.md" chore
 
 # Status: a board when configured, else one status comment that is posted, then edited.
@@ -1091,6 +1095,57 @@ CL="$ROOT/.claude/skills/speckit-autopilot/rules/cloud.md"
 DP="$ROOT/.claude/skills/speckit-autopilot/tasks/dispatch.md"
 check "cloud.md: milestone, close-out and take-over threads run on Sonnet at low effort" 0 '^ok$' bash -c "grep -q 'milestone, close-out or take-over' '$CL' && grep -q 'Sonnet at low effort' '$CL' && echo ok"
 check "dispatch.md: a FAILED cheaper unit retries with model opus explicitly" 0 '^ok$' bash -c "grep -q 'retry once with .model: \"opus\"' '$DP' && echo ok"
+
+# --- the YAML ledger (#2484): the readers take both formats ---------------------------------------
+d="$(new_repo)"; cd "$d/wt"; export GH_FIXTURES="$d/fx"
+mkdir -p specs/quick
+yledger() {  # yledger <task state> <gate status> <gate text key> <gate text>
+  cat >specs/quick/2026-12-14-7-y.autopilot.yml <<Y
+flow: chore
+issue: 7
+worktree_branch: wt
+phase: done
+next_step: "hand off"
+prs:
+  - pr: 10
+    purpose: Chore
+    state: merged
+tasks:
+  - id: C
+    unit: C unit
+    state: $1
+    gates:
+      - gate: scoped-gate
+        status: $2
+        $3: "$4"
+handover: None.
+escalation: "Category 5: a question"
+Y
+}
+yledger done run result "green"
+YL=specs/quick/2026-12-14-7-y.autopilot.yml
+pr_json "$d/fx" 10 MERGED > "$d/fx/pr-10.json"
+git add -A; git commit -qm yl; git push -q origin HEAD:main
+check "ledgers_of finds a YAML ledger by its branch" 0 "^$YL\$" loh ledgers_of .
+check "phase_of reads a YAML ledger" 0 '^done$' loh phase_of "$YL"
+check "ledger_prs reads a YAML ledger" 0 '^10$' loh ledger_prs "$YL"
+check "next_step_of reads a YAML ledger" 0 '^hand off$' loh next_step_of "$YL"
+check "ledger_note reads a YAML ledger's escalation" 0 '^Category 5: a question$' loh ledger_note "$YL" escalation
+check "handoff passes a YAML ledger" 0 '^OK$' "$S/handoff-check.sh" "$YL"
+yledger running run result "green"
+check "handoff lists a YAML task that is not done" 1 'task C is running, not done' "$S/handoff-check.sh" "$YL"
+yledger done run result ""
+check "handoff lists a YAML gate without a result" 1 'task C: gate "scoped-gate" has no result or reason' "$S/handoff-check.sh" "$YL"
+yledger done excluded reason "on demand"
+git add -A; git commit -qm yl2; git push -q origin HEAD:main
+FXS="$ROOT/scripts/tests/fixtures/schema"
+sha="$(git rev-parse HEAD)"; sed "s/483fefbad/$sha/" "$FXS/done-valid.yml" | sed '/^  - pr: 2551/,/^    sha: 7a7a/d' > "$d/done.yml"
+sed -i 's/pr: 2550/pr: 10/' "$d/done.yml"
+check "handoff reads PRs and SHAs from a DONE message" 0 '^OK$' "$S/handoff-check.sh" "$YL" --done "$d/done.yml"
+sed -i "s/sha: \"$sha\"/sha: \"1111111\"/" "$d/done.yml"
+check "handoff lists a DONE sha that is not on main" 1 'sha 1111111 of PR #10 is not on origin/main' "$S/handoff-check.sh" "$YL" --done "$d/done.yml"
+check "handoff rejects an invalid DONE message" 1 'done message: invalid prs\[0\].sha' "$S/handoff-check.sh" "$YL" --done "$FXS/done-bad-sha.yml"
+cd "$ROOT"
 
 echo "autopilot: $cases case(s), $failures failure(s)"
 [ "$failures" -eq 0 ]

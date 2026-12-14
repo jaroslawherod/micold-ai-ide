@@ -1,14 +1,20 @@
 #!/usr/bin/env bash
 # The checks before the WORK COMPLETE handoff.
 #
-# Usage: handoff-check.sh <ledger> [extra-pr...]
+# Usage: handoff-check.sh <ledger> [--done <done-message.yml>] [extra-pr...]
+# The ledger is Markdown or YAML (schemas/ledger.yml). A `done` message (schemas/done.yml) is
+# validated; its prs must read MERGED and its shas be on origin/main (fields, not text matching).
 # Also checks the ledger's `## Tasks` table (when it has one): every task `done`, and each task has
 # gate entries `<gate>: <result or reason>` in its run or excluded cells.
 # Prints OK, or NOT DONE and one line per thing that remains. Exit 0 or 1.
 set -uo pipefail
 . "$(dirname "$0")/ledger-of.sh"
-ledger="${1:?usage: handoff-check.sh <ledger> [extra-pr...]}"; shift
+ledger="${1:?usage: handoff-check.sh <ledger> [--done <file>] [extra-pr...]}"; shift
 left=()
+donemsg=""; extra=()
+while [ $# -gt 0 ]; do
+  case "$1" in --done) donemsg="${2:?--done needs a file}"; shift 2 ;; *) extra+=("$1"); shift ;; esac
+done
 [ -f "$ledger" ] || { echo "NOT DONE"; echo "- ledger $ledger not found"; exit 1; }
 
 dirty="$(git status --porcelain)"
@@ -40,6 +46,14 @@ else
   rm -f "$tmp"
 fi
 
+if ledger_is_yaml "$ledger"; then
+  while IFS= read -r msg; do [ -n "$msg" ] && left+=("$msg"); done < <(
+    ledger_json "$ledger" | jq -r '.tasks[]? | . as $t
+      | (if .state != "done" then "task \(.id) is \(.state // "unset"), not done" else empty end),
+        (if ((.gates // []) | length) == 0 then "task \(.id) has no gate entry" else empty end),
+        ((.gates // [])[] | select((.status == "run" and ((.result // "") == "")) or (.status == "excluded" and ((.reason // "") == "")))
+          | "task \($t.id): gate \"\(.gate)\" has no result or reason")')
+else
 # The ledger's Tasks table: columns Task, Assignee, Model, Executes, State, PR, Gates run, Gates excluded.
 while IFS= read -r msg; do [ -n "$msg" ] && left+=("$msg"); done < <(
   sed -n '/^## Tasks/,/^## /p' "$ledger" | awk -F'|' '
@@ -57,9 +71,20 @@ while IFS= read -r msg; do [ -n "$msg" ] && left+=("$msg"); done < <(
         if (rest == "") print "task " task ": gate \"" name "\" has no result or reason"
       }
     }')
+fi
 
 prs="$(ledger_prs "$ledger")"
-for pr in $prs "$@"; do
+if [ -n "$donemsg" ]; then
+  if ! v="$("$(dirname "$0")/schema.sh" validate done "$donemsg" 2>&1)"; then
+    while IFS= read -r l; do left+=("done message: $l"); done <<<"$v"
+  else
+    while IFS=$'\t' read -r pr sha; do
+      prs="$prs $pr"
+      git merge-base --is-ancestor "$sha" origin/main 2>/dev/null || left+=("sha $sha of PR #$pr is not on origin/main")
+    done < <("$(dirname "$0")/schema.sh" json "$donemsg" | jq -r '.prs[] | [.pr, .sha] | @tsv')
+  fi
+fi
+for pr in $(printf '%s\n' $prs | sort -un) ${extra[@]+"${extra[@]}"}; do
   st="$(pr_state_of "$pr")"
   [ "$st" = MERGED ] || left+=("PR #$pr is $st")
 done

@@ -1,0 +1,11 @@
+kind: issue
+about: The body of an issue the bot or an orchestrator files. `schema.sh render issue <file>` writes the Markdown; labels carry flow and effort.
+fields:
+  title: {type: string, example: "ci(autopilot): a task in one line"}
+  goal: {type: text, example: "What and why, in the user's words."}
+  scope: {type: list, of: string, min: 1, example: ["The first thing to do"]}
+  acceptance: {type: list, of: string, min: 1, example: ["An observable result"]}
+  depends: {type: list, of: int, min: 0, example: [], about: "issue numbers that must merge first"}
+  flow: {type: "enum:flow", example: chore}
+  effort: {type: "enum:effort", example: default}
+  labels: {type: list, of: string, min: 1, example: ["flow:chore", "effort:default"], about: "flow:<flow> and effort:<effort> are required"}

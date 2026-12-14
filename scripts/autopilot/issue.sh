@@ -4,6 +4,8 @@
 # Usage: issue.sh labels <n>                                  print the issue's labels, one line
 #        issue.sh new <branch> <title> <body-file> <flow> [high|low]
 #                                                            open the run's issue, labelled and claimed
+#        issue.sh file <branch> <issue.yml>                  the same from the issue template (schemas/issue.yml):
+#                                                            validated, rendered to the body, flow and effort labelled
 #        issue.sh start <n> <branch> [<flow> [high|low]]     label it in-progress, assign @me, comment
 #        issue.sh flow <n> <flow> [high|low]                 the run switched flow: move the labels
 #        issue.sh done <n> <pr>...                           remove in-progress, close citing the PRs
@@ -24,7 +26,7 @@
 # start and done call it themselves. A token without the project scope prints ISSUE_BOARD_NO_SCOPE
 # and exits 3: escalate, never change scopes.
 set -uo pipefail
-usage() { sed -n '4,10p' "$0" | cut -c3- >&2; exit 2; }
+usage() { sed -n '4,12p' "$0" | cut -c3- >&2; exit 2; }
 cmd=${1:-}
 [ -n "$cmd" ] || usage
 shift
@@ -109,6 +111,15 @@ case $cmd in
     [[ $n =~ ^[0-9]+$ ]] || { echo "issue.sh: no issue number in '$url'" >&2; exit 2; }
     echo "ISSUE_NEW #$n" # before the comment: a retry after a failed comment would open a second issue
     gh issue comment "$n" --body "🤖 autopilot: started on branch \`$1\`." >/dev/null || true ;;
+  file)
+    [ $# -eq 2 ] && [ -f "$2" ] || usage
+    sch="$(dirname "$0")/schema.sh"
+    "$sch" validate issue "$2" >&2 || exit 2
+    body=$(mktemp); trap 'rm -f "$body"' EXIT
+    "$sch" render issue "$2" >"$body"
+    fl=$("$sch" json "$2" | jq -r .flow); ef=$("$sch" json "$2" | jq -r .effort)
+    case $ef in high|low) ;; *) ef= ;; esac  # the labels know only high and low
+    "$0" new "$1" "$("$sch" json "$2" | jq -r .title)" "$body" "$fl" ${ef:+"$ef"} ;;
   start)
     [ $# -ge 2 ] && [ $# -le 4 ] || usage
     n=$1 branch=$2 flow=${3:-} level=${4:-}

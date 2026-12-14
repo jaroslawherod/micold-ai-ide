@@ -11,8 +11,15 @@
 #   phase_of <ledger>     its Phase
 #   pr_state_of <n>       GitHub's state of PR <n>, or UNKNOWN when gh fails
 #   final_pr_open <br>    the number of <br>'s open PR, or nothing (run in the worktree)
+#   next_step_of <ledger> its Next step
+#   ledger_note <l> <s>   the non-empty lines of its `escalation` or `handover` section, minus `None.`
+#   ledger_is_yaml <l>    true for a YAML ledger (`*.autopilot.yml`, schemas/ledger.yml, #2484)
 #   ledger_on_main <br>   `<path> (phase <p>)` of an unfinished ledger of <br> on origin/main, else
 #                         exit 1 (run in the worktree, after `git fetch`)
+# The readers take both ledger formats until the last Markdown run closes (#2484).
+_ledger_dir="$(dirname "${BASH_SOURCE[0]}")"
+ledger_is_yaml() { case "$1" in *.yml) return 0 ;; esac; return 1; }
+ledger_json() { "$_ledger_dir/schema.sh" json "$1" 2>/dev/null; }
 ledgers_of() {
   local top b
   top=$(git -C "$1" rev-parse --show-toplevel 2>/dev/null) || return 0
@@ -20,6 +27,8 @@ ledgers_of() {
   [ -n "$b" ] || return 0
   (cd "$top" && grep -lxF -- "- **Worktree branch**: $b" specs/*/autopilot.md specs/*/autopilot-*.md specs/*/bugs/*.autopilot.md \
     specs/quick/*.autopilot.md 2>/dev/null)
+  (cd "$top" && grep -lxF -- "worktree_branch: $b" specs/*/autopilot.yml specs/*/autopilot-*.yml specs/*/bugs/*.autopilot.yml \
+    specs/quick/*.autopilot.yml 2>/dev/null)
   return 0
 }
 ledger_of() {
@@ -35,9 +44,25 @@ run_ledger() {
   echo "$l"
 }
 ledger_prs() {
+  if ledger_is_yaml "$1"; then ledger_json "$1" | jq -r '.prs[]?.pr' | sort -un; return 0; fi
   sed -En '/^## Pull requests/,/^## (Tasks|Decisions)/p' "$1" | grep -oE '#[0-9]+' | tr -d '#' | sort -un
 }
-phase_of() { sed -n 's/^- \*\*Phase\*\*: //p' "$1" | head -1; }
+phase_of() {
+  if ledger_is_yaml "$1"; then ledger_json "$1" | jq -r '.phase // empty'; return 0; fi
+  sed -n 's/^- \*\*Phase\*\*: //p' "$1" | head -1
+}
+next_step_of() {
+  if ledger_is_yaml "$1"; then ledger_json "$1" | jq -r '.next_step // empty'; return 0; fi
+  sed -n 's/^- \*\*Next step\*\*: //p' "$1" | head -1
+}
+ledger_note() {  # <ledger> escalation|handover
+  if ledger_is_yaml "$1"; then ledger_json "$1" | jq -r --arg k "$2" '.[$k] // empty'
+  else
+    local h="Open escalation"; [ "$2" = handover ] && h=Handover
+    sed -n "/^## $h/,/^## /p" "$1" | grep -v '^## '
+  fi | grep -vE '^\s*$|^None\.'
+  return 0
+}
 pr_state_of() { gh pr view "$1" --json state -q .state 2>/dev/null || echo UNKNOWN; }
 final_pr_open() { gh pr list --head "$1" --state open --json number -q '.[0].number // empty' 2>/dev/null; }
 ledger_on_main() {
