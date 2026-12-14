@@ -379,7 +379,7 @@ jobs:
       && needs.classify.outputs.docs_only != 'true'
       && (github.event_name != 'pull_request' || needs.classify.outputs.client == 'true' || needs.classify.outputs.plan_client == 'true') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30 # #2296: three browsers over the mock ran past 20 minutes (main's run was cancelled the same way)
+    timeout-minutes: 45 # #2296: three browsers over the mock ran past 20 minutes; #2572: successful runs took up to 25 minutes, so 45 leaves headroom for a slow runner
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/peak-memory
@@ -401,7 +401,7 @@ jobs:
       # #2382: the specs the plan selected (changed spec files only), every spec for `*` or any doubt, none
       # when the plan has no spec for this change.
       - name: Playwright
-        timeout-minutes: 22 # #2572: fails with its log before the job's own timeout reports `cancelled`
+        timeout-minutes: 35 # #2572: green runs' step took up to ~21 min (job 25); a PR run at 22 min was still passing, so 35 only catches a real hang, with a log, before the job's own timeout reports `cancelled`
         env:
           PLAN: ${{ needs.classify.outputs.plan }}
         run: |
