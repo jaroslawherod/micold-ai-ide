@@ -1,4 +1,5 @@
-//! Tool results and the six failure categories (contracts/mcp-tools.md §Results, FR-013).
+//! Tool results and the seven failure categories (contracts/mcp-tools.md §Results, FR-013; the
+//! seventh, `depth_limit`, is spec 2286 M1).
 //!
 //! Every tool call answers a `CallToolResult`: on success the output object as both pretty JSON
 //! text and `structuredContent`; on failure a `"<category>: <message>"` text, the same pair under
@@ -24,17 +25,21 @@ pub enum ErrorCategory {
     NeedsConfirmation,
     /// The service could not carry out an allowed, valid operation.
     ServiceError,
+    /// The call would create a worktree deeper than `session.max_depth`, or a new session in a
+    /// worktree deeper than it (spec 2286 FR-004, FR-005).
+    DepthLimit,
 }
 
 impl ErrorCategory {
     /// Every category, in contract order.
-    pub const ALL: [ErrorCategory; 6] = [
+    pub const ALL: [ErrorCategory; 7] = [
         ErrorCategory::NotFound,
         ErrorCategory::InvalidInput,
         ErrorCategory::Conflict,
         ErrorCategory::RefusedByPolicy,
         ErrorCategory::NeedsConfirmation,
         ErrorCategory::ServiceError,
+        ErrorCategory::DepthLimit,
     ];
 
     /// The category's wire name, as the agent sees it.
@@ -46,6 +51,7 @@ impl ErrorCategory {
             ErrorCategory::RefusedByPolicy => "refused_by_policy",
             ErrorCategory::NeedsConfirmation => "needs_confirmation",
             ErrorCategory::ServiceError => "service_error",
+            ErrorCategory::DepthLimit => "depth_limit",
         }
     }
 }

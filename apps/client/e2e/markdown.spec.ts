@@ -11,6 +11,11 @@ async function sendEcho(page: Page, text: string) {
   await page.getByRole("button", { name: "Send", exact: true }).click();
 }
 
+/** Waits until the page has handled the last input: two frames painted, so its handlers and any request they start have run. */
+async function settle(page: Page) {
+  await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+}
+
 test("a safe link opens a new page without an opener", async ({ page, context }) => {
   await context.route("https://e.x/**", (route) => route.fulfill({ status: 200, contentType: "text/html", body: "<title>x</title>" }));
   await sendEcho(page, "see [the docs](https://e.x/docs)");
@@ -31,7 +36,7 @@ test("a javascript: link opens nothing and runs nothing", async ({ page, context
   const scroll = page.getByTestId("transcript-scroll");
   await expect(scroll.getByTestId("md-link")).toHaveCount(0);
   await scroll.getByText("click me").last().click();
-  await page.waitForTimeout(300);
+  await settle(page);
   expect(pages).toBe(0);
 });
 
@@ -42,7 +47,7 @@ test("an image in a message is never requested", async ({ page }) => {
   });
   await sendEcho(page, "look ![a chart](https://e.x/i.png)");
   await expect(page.getByTestId("transcript-scroll").getByLabel("Image source: a chart").first()).toBeVisible();
-  await page.waitForTimeout(300);
+  await settle(page);
   expect(requested).toEqual([]);
 });
 
@@ -70,9 +75,29 @@ test("copying a code block says so when the browser refuses the clipboard", asyn
   await expect(lastFeedback(page)).toHaveText(/Select the text and copy it yourself/);
 });
 
+// With no grant and no stub the outcome depends on the engine's clipboard policy, so either is right
+// here; the two cases above pin each outcome down where the engine allows it.
 test("copying a code block shows some feedback on every engine", async ({ page }) => {
   await sendEcho(page, CODE);
   await expect(lastCopy(page)).toBeVisible();
   await lastCopy(page).click();
   await expect(lastFeedback(page)).toHaveText(/Copied\.|Select the text and copy it yourself/);
+});
+
+// 2377 T046 (US3 scenarios 1 and 4, FR-007): the last-chunk state of a stream through the real path.
+// The mock agent echoes whole messages, so a prompt that ends mid-fence or mid-link stands in for it.
+test("a message ending inside an open fence shows a code block and no fence characters", async ({ page }) => {
+  // The fence opens on a line of its own, so it still does after the echo's "Echo: " prefix.
+  await sendEcho(page, "Open\n```ts\nconst a = 1\n");
+  const scroll = page.getByTestId("transcript-scroll");
+  const echo = scroll.getByRole("group", { name: "Assistant" }).last();
+  await expect(echo.getByTestId("md-code-block")).toHaveText("const a = 1");
+  await expect(scroll).not.toContainText("```");
+});
+
+test("a message ending inside a link shows it as written, with no link", async ({ page }) => {
+  await sendEcho(page, "read [text](http://ex");
+  const scroll = page.getByTestId("transcript-scroll");
+  await expect(scroll.getByText("read [text](http://ex").last()).toBeVisible();
+  await expect(scroll.getByTestId("md-link")).toHaveCount(0);
 });

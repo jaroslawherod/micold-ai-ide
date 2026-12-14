@@ -123,6 +123,8 @@ pub struct ResolvedView {
     pub session_env: Vec<(String, String)>,
     pub session_secret_env: Vec<(String, SecretStatus)>,
     pub session_files: Vec<SessionFileView>,
+    /// `session.max_depth` in force, the default 3 included (spec 2286).
+    pub session_max_depth: u8,
     pub ca_file: Option<PathBuf>,
     pub startup: Option<StartupView>,
     /// `None` when the file has no `[orchestrator]` table.
@@ -291,6 +293,7 @@ pub fn resolved_view(config: &DaemonConfig) -> ResolvedView {
             .iter()
             .map(|(k, p)| (k.clone(), probe(p.path())))
             .collect(),
+        session_max_depth: config.session.max_depth().get(),
         session_files: config
             .session
             .files
@@ -520,6 +523,7 @@ impl std::fmt::Display for ResolvedView {
                 file.mode
             )?;
         }
+        writeln!(f, "session.max_depth: {}", self.session_max_depth)?;
         if let Some(p) = &self.ca_file {
             writeln!(f, "network.ca_file: {}", p.display())?;
         }
