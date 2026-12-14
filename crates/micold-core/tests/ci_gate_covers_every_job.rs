@@ -23,9 +23,12 @@ use std::path::{Path, PathBuf};
 /// The job whose `needs:` list is the coverage, and the check the branch ruleset requires.
 const GATE_ID: &str = "ci-complete";
 
-/// Jobs deliberately outside the gate, with the reason. Empty today; an entry here is a claim that
+/// Jobs deliberately outside the gate, with the reason. An entry here is a claim that
 /// a job's failure need not block a merge, which is exactly the kind of claim worth writing down.
-const UNCOVERED_BY_DESIGN: &[(&str, &str)] = &[];
+const UNCOVERED_BY_DESIGN: &[(
+    "mutants-report",
+    "#2568: nightly-only advisory filer of the survivors issue; skipped on every other event, never blocks",
+)];
 
 fn workflow_path() -> PathBuf {
     // tests/ -> micold-core/ -> crates/ -> repo root
