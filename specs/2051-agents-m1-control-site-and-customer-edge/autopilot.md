@@ -10,15 +10,15 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2051
 - **Worktree branch**: feat/2051_agents-m1-control-site-and-customer-edge
 - **Started**: 2026-12-11
-- **Phase**: tasks
-- **Next step**: wait CI on #2526, merge, then M2
+- **Phase**: milestone
+- **Next step**: M2 scoped gate, reviews A and B, open M2 PR
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
 | #2360 | Design | merged | c11196feb13a1a0f67cf6b72b6cb9dcfb1e8a9ff |
-| #2526 | M1 | open | … |
+| #2526 | M1 | merged | 85d8436aa0c25c31116b6a5f42faad7b8d5fdc0e |
 
 ## Milestones
 
@@ -59,16 +59,17 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|
 | M1 | Tasks review 1 | F4 M1 too large | see D1: chart-only half has no observable deliverable |
 
+## Tasks
+
+| Task | State | Assignee | Model, effort | Gates run | Gates excluded |
+|---|---|---|---|---|---|
+| T020–T024 | done | milestone unit | opus, high | scoped-gate (fmt, clippy, tests of micold-daemon), `edge_mcp_proxy`, `edge_relay`, `edge_enroll` green | kind e2e: on demand only (#2475); full gate: CI |
+| T025 | done (partial, see follow-up) | milestone unit | opus, high | `cargo check -p micold-e2e --tests` green | kind run: on demand only (#2475) |
+| T026 | done | milestone unit | opus, high | `scripts/check-doc-set-complete.sh` | test: docs only |
+
 ## Handover
 
-Unit 2 of M2 (context cap reached). Previous PR #2526 merged at 85d8436aa0c25c31116b6a5f42faad7b8d5fdc0e. No M2 PR yet. Phase: implement; T020-T024, T026 ticked; T025 written, not ticked (see 2).
-Done in unit 2 (committed): T020 `tests/edge_mcp_proxy.rs` (3 tests) and T021 `tests/edge_relay.rs` (1 test), shared rig `tests/edge_mcp/rig.rs` (real link via `steady_link` + `frame_handler`, fake MCP server, endpoint on a real port); `enroll_bound`/`edge_announcement` moved to `tests/link_cert/support.rs`; both `[[test]]` in Cargo.toml. All green with edge_enroll (`cargo test -p micold-daemon --test edge_mcp_proxy --test edge_relay --test edge_enroll`). Bug found and fixed by T020: the `Edge` stayed online until the link's silence deadline after a drop; `EdgeLinkGuard::went_offline()` now runs in link.rs `end`. Chart `mcp.callTimeoutSeconds` (values, schema, configmap `MICOLD_EDGE_CALL_TIMEOUT_SECONDS`). T026 docs section in docs/user-guide/edge.md. T025 `crates/micold-e2e/tests/edge/mcp.rs` (+ `mod mcp;`; online.rs helpers now `pub(crate)`): RBAC can-i read/no write/namespace scope, read-only flags on both servers, orchestrator restart -> edge links again.
-Next steps:
-1. Confirm `cargo check -p micold-e2e --tests` (was queued in /tmp/claude-2051-t3.log, `E2E_EXIT`); fix if red.
-2. T025 gap: the kind test does not make a proxied MCP call (pods listed / Grafana call through the link, link-drop recovery of a call): no e2e path mints a grant without a session running a task. Either add it (session + work order in kind) or tick T025 and record it under Follow-ups; say so in the PR body.
-3. Optional (handover 1 item 4): regression test for the link.rs cert-expiry fix (cert expires while frames keep arriving); unit tests for `frame_handler` Cancel.
-4. Known gap from unit 1: grants minted for `ServerName::ALL`, not from `Edge.spec.servers`: record as follow-up.
-5. Ledger *Tasks* rows/gates, `scoped-gate.sh`, Review A (code-review high) and B, record-verdict, push, open PR "feat(2051): proxy edge MCP servers to control-site sessions (#2051)" ending `Refs #2051`.
+None.
 
 ## Open escalation
 
@@ -76,6 +77,8 @@ None.
 
 ## Follow-ups not done
 
-None.
+- M2 T025: the kind `edge/mcp.rs` test makes no proxied MCP call (pods listed via Kubernetes MCP, Grafana call, a call failing and recovering across a link drop). No e2e path mints an edge `UpstreamGrant` without a session running a task; covered over a real link by `edge_mcp_proxy`/`edge_relay`. Needs a kind session with a work order.
+- M2: edge grants are minted for `ServerName::ALL`, not from the `Edge.spec.servers` the edge announced; mint only the announced servers.
+- M2 (optional): regression test for the link.rs certificate-expiry deadline fix (cert expires while frames keep arriving); unit tests for `frame_handler` Cancel.
 
 - Plan review: round 1 opus CHANGES (3 MAJOR), round 2 sonnet CHANGES (2 MAJOR), round 3 sonnet CLEAN; all fixed. Snapshot a64edf6a:5ce08662.
