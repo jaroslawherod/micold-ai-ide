@@ -1,0 +1,8 @@
+kind: ask-done
+about: Sent once to a session whose PR merged but whose done message never arrived.
+fields:
+  msg: {type: "const:ASK_DONE", example: ASK_DONE}
+  unit: {type: string, example: u2484}
+  issue: {type: int, example: 2484}
+  pr: {type: int, example: 2550}
+  text: {type: string, example: "Send your done message (prs with sha) when your handoff is complete."}

@@ -39,6 +39,8 @@ expect README.md                                  set
 expect CLAUDE.md                                  set
 expect LICENSE                                    set
 expect .claude/skills/reclaim-disk/SKILL.md       set
+expect .claude/agents/autopilot-unit.md           set
+expect .orchestrator/ledger.md                    set
 expect .specify/memory/constitution.md            set
 expect .specify/templates/plan-template.md        set
 expect .specify/extensions/tdd/commands/speckit.tdd.run.md set

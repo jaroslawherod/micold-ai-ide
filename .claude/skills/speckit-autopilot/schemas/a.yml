@@ -1,0 +1,10 @@
+kind: a
+about: The answer, sent only to the session that asked. A message that fails validation gets `invalid` instead of a guess.
+fields:
+  msg: {type: "const:A", example: A}
+  unit: {type: string, example: u2484}
+  re: {type: "const:Q", example: Q, about: "the kind of message this answers"}
+  answer: {type: string, example: "Reuse ledger-of.sh", about: "the chosen option or the text"}
+  by: {type: "enum:by", example: bot}
+  evidence: {type: text, required: false, about: "a path or command, when by is bot"}
+  invalid: {type: string, required: false, about: "the field of the question that failed validation"}

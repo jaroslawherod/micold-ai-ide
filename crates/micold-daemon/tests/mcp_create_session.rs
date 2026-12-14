@@ -1027,6 +1027,34 @@ async fn session_rows_carry_the_origin_of_a_child_and_omit_it_otherwise() {
     );
 }
 
+/// #2479: a session the startup sweep left down says why in `list_sessions` and `get_session`; a
+/// session with no recorded skip carries no `resume` field.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn session_rows_say_why_the_startup_sweep_left_a_session_down() {
+    let _guard = ENV.lock().await;
+    let s = Sandbox::with_child().await;
+    let (caller, child) = (sid(3), sid(4));
+    s.state.note_resume_skip(child, "no conversation to resume");
+
+    let got = s
+        .call("get_session", json!({"session": child.0.to_string()}))
+        .await["structuredContent"]
+        .clone();
+    assert_eq!(
+        got["resume"],
+        json!("skipped: no conversation to resume"),
+        "{got}"
+    );
+    let listed = s.call("list_sessions", json!({})).await["structuredContent"]["sessions"].clone();
+    let rows = listed.as_array().unwrap();
+    let row = |id: SessionId| rows.iter().find(|r| r["ref"] == json!(id.0.to_string()));
+    assert_eq!(
+        row(child).expect("listed")["resume"],
+        json!("skipped: no conversation to resume")
+    );
+    assert!(row(caller).expect("listed").get("resume").is_none());
+}
+
 // --- Feature 776, US2: `create_worktree` defines the session at start (FR-006) -------------------
 
 impl Sandbox {

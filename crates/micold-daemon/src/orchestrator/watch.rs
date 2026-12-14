@@ -495,7 +495,12 @@ mod tests {
         };
         registry.confirm(link, now, 100).unwrap();
         let (saving, saves) = SaveWorker::start(Arc::new(MemoryRegistryStore::default())).unwrap();
-        let shared = Arc::new(Shared::new(Arc::new(SystemClock), registry, saves));
+        let shared = Arc::new(Shared::new(
+            Arc::new(SystemClock),
+            registry,
+            saves,
+            Arc::default(),
+        ));
         let (tx, frames) = mpsc::channel(64);
         if linked {
             shared.hub().register_link(&daemon, tx);

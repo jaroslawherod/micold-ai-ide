@@ -1,0 +1,17 @@
+kind: done
+about: The unit's last message to its parent, sent after its PRs merged and its issue closed. handoff-check.sh reads prs and their shas.
+fields:
+  msg: {type: "const:DONE", example: DONE}
+  unit: {type: string, example: u2484}
+  issue: {type: int, example: 2484}
+  result: {type: "enum:result", example: merged}
+  prs:
+    type: list
+    min: 0
+    fields:
+      pr: {type: int, example: 2550}
+      sha: {type: sha, example: "483fefbad", about: "the merge commit on main"}
+  criteria: {type: text, example: met, about: "met, or: not met: <list>"}
+  followups: {type: list, of: string, min: 0, example: [], about: "issue numbers or text; empty means none"}
+  cleanup: {type: text, example: "worktree left, the bot deletes it"}
+  tokens: {type: text, required: false, about: "the Tokens line of the run"}

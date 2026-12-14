@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use micold_core::client_api::origin::OriginAllowList;
+use micold_core::orchestrator::metrics::Metrics;
 use micold_core::orchestrator::signin::{arm_bootstrap, create_invite, Armed, TokenIssuer};
 use micold_core::orchestrator::token::KeySet;
 use micold_core::orchestrator::{
@@ -30,8 +31,8 @@ const REDIRECT: &str = "http://127.0.0.1:8731/signin/complete";
 const GITHUB_SECRET: &str = "github-client-secret-for-the-test";
 const GOOGLE_SECRET: &str = "google-client-secret-for-the-test";
 
-struct Rig {
-    api: Api,
+pub(crate) struct Rig {
+    pub(crate) api: Api,
     fake: FakeIdp,
     idp: SocketAddr,
     store: Arc<MemoryAuthStore>,
@@ -46,6 +47,11 @@ fn secret_file(dir: &std::path::Path, name: &str, text: &str) -> PathBuf {
 }
 
 async fn rig(rate_limit_per_minute: u32) -> Rig {
+    rig_with(rate_limit_per_minute, Arc::default()).await
+}
+
+/// [`rig`], counting refused sign-ins in `metrics` (#1742).
+pub(crate) async fn rig_with(rate_limit_per_minute: u32, metrics: Arc<Metrics>) -> Rig {
     let (fake, base) = FakeIdp::start();
     let idp: SocketAddr = base.trim_start_matches("http://").parse().unwrap();
     let dir = tempfile::tempdir().unwrap();
@@ -95,11 +101,13 @@ async fn rig(rate_limit_per_minute: u32) -> Rig {
         flow_ttl: 600,
         rate_limit_per_minute,
         trusted_proxies: vec![std::net::IpAddr::from([127, 0, 0, 1])],
-    });
+    })
+    .with_metrics(Arc::clone(&metrics));
     let api = Api::start_with(ApiOptions {
         authenticator: Some(authenticator as _),
         auth_http: Some(Arc::new(http)),
         auth_timeout: Duration::from_millis(500),
+        metrics,
         ..fast()
     })
     .await;
@@ -114,7 +122,7 @@ async fn rig(rate_limit_per_minute: u32) -> Rig {
 }
 
 impl Rig {
-    fn browser(&self, client: &str) -> Browser {
+    pub(crate) fn browser(&self, client: &str) -> Browser {
         Browser {
             api: self.api.addr,
             idp: self.idp,
@@ -154,7 +162,7 @@ impl Rig {
 }
 
 /// Run blocking browser steps off the runtime.
-async fn off<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
+pub(crate) async fn off<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
     tokio::task::spawn_blocking(work).await.unwrap()
 }
 
