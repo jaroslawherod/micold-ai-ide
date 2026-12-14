@@ -33,7 +33,7 @@ exists goes only in the return.
 
 ## Wrong flow
 
-Your task file says when the work does not fit its flow. Then stop, open no PR, set your ledger's
+Record the flow, model and effort in the ledger and check the flow against the real diff before the PR ([../flows/cost.md](../flows/cost.md)). Your task file says when the work does not fit its flow. Then stop, open no PR, set your ledger's
 **Phase** to `done` with the note `switched to <flow>` (commit it only if the ledger is a committed
 one), and return `DONE` with `NEXT: bug | bugfix | feature | chore` and what you found.
 
