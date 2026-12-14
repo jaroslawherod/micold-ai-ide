@@ -42,9 +42,8 @@ is the starting point; refine it from measured cost and quality.
   context. The unit applies the row to the subagents it dispatches (the Agent tool's `model`).
 - Work that needs more (a flow switch) returns `NEXT:`. A heavier model applies at once to new
   subagents, and to the session only through a fresh session.
-- Record flow, model and effort in the ledger's **Kind**, **Effort** and **Model** lines. A flow
-  file's own `model` column picks a unit's model within this table; the per-phase column of each
-  flow belongs to the autopilot phases issue.
+- Record flow, model and effort in the ledger's **Kind**, **Effort** and **Model** lines. Each
+  flow file's phase table (`Executes`, model, effort per phase) refines this table: [phases](../rules/phases.md).
 
 ## Check the flow
 

@@ -35,7 +35,7 @@ run_ledger() {
   echo "$l"
 }
 ledger_prs() {
-  sed -n '/^## Pull requests/,/^## Decisions/p' "$1" | grep -oE '#[0-9]+' | tr -d '#' | sort -un
+  sed -En '/^## Pull requests/,/^## (Tasks|Decisions)/p' "$1" | grep -oE '#[0-9]+' | tr -d '#' | sort -un
 }
 phase_of() { sed -n 's/^- \*\*Phase\*\*: //p' "$1" | head -1; }
 pr_state_of() { gh pr view "$1" --json state -q .state 2>/dev/null || echo UNKNOWN; }
