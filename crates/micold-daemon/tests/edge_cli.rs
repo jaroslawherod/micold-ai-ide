@@ -1,6 +1,7 @@
 //! `micold-daemon edge` (#2051): argument parsing, enrollment against a real endpoint on loopback,
 //! the link staying up, and the exit statuses of the subcommand.
 
+// unix-only: the enrollment rig and the key file modes it checks rely on Unix paths and permissions.
 #![cfg(unix)]
 
 use std::ffi::OsString;
