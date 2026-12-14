@@ -445,6 +445,37 @@ and starts the session without those servers. Every change and hand-over is in t
 (`upstream.added`, `upstream.replaced`, `upstream.removed`, `upstream.mapped`, `upstream.handed`) with
 the credential's name and the project, never a value. Changing credentials needs the Owner role.
 
+## Limit how fast a page can send requests (`[limits]`)
+
+Each signed-in `/api/ws` connection (one browser tab) has its own request budget, so one noisy tab
+cannot slow the others. Set it in the `[limits]` table of `daemon.toml`:
+
+```toml
+[limits]
+session_requests_per_second = 20
+session_request_burst = 100
+```
+
+| Key | Default | What it does |
+|---|---|---|
+| `session_requests_per_second` | `20` | Requests a second one connection may send: a positive integer, or `"off"` for no limit. |
+| `session_request_burst` | `100` | How many requests a connection may send at once before the rate applies. Ignored with `"off"`. A positive integer. |
+
+`0`, a negative number or any string other than `"off"` stops the orchestrator at start with an
+error that names the key. The defaults apply when `[limits]` is absent.
+
+A request over the budget is refused with `rate_limited` (reason `session_rate`, message
+`session request limit: 20/s, burst 100`). The web client shows "too many requests" in its error
+banner. The connection stays open, and requests are served again as the budget refills. Terminal
+input and resize (`terminal_input`, `terminal_resize`) take no token: the daemon link's bandwidth
+cap bounds them instead. Each refusal adds to `micold_orchestrator_refusals_total{reason="session_rate"}`
+(see *Health and metrics*).
+
+The limits apply per orchestrator replica: with three replicas, the whole deployment accepts up to
+three times the value. With the Helm chart, set `orchestrator.limits.sessionRequestsPerSecond`
+(a number or `"off"`) and `orchestrator.limits.sessionRequestBurst`; the chart renders them into
+`[limits]`.
+
 ## Health and metrics (`--ops-addr`)
 
 Start the orchestrator with `--ops-addr <host:port>` (the Helm chart sets `0.0.0.0:9090`) to open

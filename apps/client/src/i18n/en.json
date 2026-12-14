@@ -796,6 +796,7 @@
   "error.invalidUpstreamAuth": "A header name has letters, digits and the usual header characters, and its scheme has no spaces.",
   "error.invalidUpstreamValue": "The value is empty or has spaces in it.",
   "error.upstreamUnsupported": "Per-project upstream credentials need a newer daemon.",
+  "error.rateLimited": "Too many requests from this tab. Wait a moment and try again.",
   "setup.open": "Setup",
   "setup.open.label": "Setup command of {project}",
   "setup.title": "Setup of {project}",

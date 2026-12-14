@@ -400,6 +400,7 @@ pub async fn run(
         Some(addr) => {
             let mut api = ApiListener::bind(addr, config.allow_origins).await?;
             api.options.metrics = Arc::clone(&metrics);
+            api.options.limits = config.limits;
             Some(api)
         }
         None => None,
@@ -675,6 +676,7 @@ pub(crate) fn configured(
         data_dir,
         link_listener: config.link_listener,
         auth: config.auth,
+        limits: config.limits,
     })
 }
 
@@ -685,6 +687,7 @@ pub(crate) struct FileSettings {
     pub(crate) data_dir: Option<PathBuf>,
     link_listener: Option<micold_core::daemon_config::LinkListenerConfig>,
     auth: Option<micold_core::daemon_config::Auth>,
+    limits: Option<micold_core::daemon_config::Limits>,
 }
 
 /// The defaults when neither a flag nor a variable gives a value: the configuration file's data
@@ -812,6 +815,7 @@ pub fn main(args: &[OsString]) -> io::Result<()> {
     }
     args.link_listener_file = file.link_listener;
     args.auth_file = file.auth;
+    args.limits_file = file.limits;
     let (database, file_data_dir) = (file.database, file.data_dir);
     let config = config::OrchestratorConfig::resolve(
         args,

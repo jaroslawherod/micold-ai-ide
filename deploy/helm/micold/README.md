@@ -75,6 +75,8 @@ registry is `orchestrator/registry.json` inside it), `--socket=/run/micold/orche
 | `orchestrator.enroll.service.type` / `annotations` | `ClusterIP` / `{}` | |
 | `orchestrator.podAnnotations` | `{}` | extra pod annotations, for example a reloader annotation (see below) |
 | `orchestrator.terminationGracePeriodSeconds` | `30` | 1 to 600; it must exceed the orchestrator's drain time (#1742). 30 is Kubernetes' default and renders nothing |
+| `orchestrator.limits.sessionRequestsPerSecond` | `20` | requests a second one `/api/ws` connection (one browser tab) may send; a positive integer, or `"off"` for no limit. Over the budget a request gets a `rate_limited` error and the connection stays open. Per replica: the aggregate is the value times the replicas. Rendered into `[limits]` of the orchestrator's `daemon.toml` |
+| `orchestrator.limits.sessionRequestBurst` | `100` | the burst one connection may spend at once; a positive integer, ignored with `"off"` |
 | `link.enabled` / `port` | `false` / `8443` | the daemon-link listener (mTLS, terminated by the orchestrator) |
 | `link.tls.secret` | `""` | a Secret with `tls.crt` and `tls.key`, signed by the orchestrator CA and naming the link host; mounted read-only at `/etc/micold/link-tls` |
 | `link.service.type` / `annotations` / `loadBalancerClass` / `externalTrafficPolicy` | `LoadBalancer` / `{}` / `""` / `""` | the link Service. `ClusterIP` suits a `TLSRoute` |

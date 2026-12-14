@@ -1681,12 +1681,21 @@ impl ServerMessage {
 
     /// A `refused` error answering request `id`, with the `reason` a client translates (#2061).
     pub fn refused(id: u64, reason: impl Into<String>, message: impl Into<String>) -> Self {
+        Self::error_with_reason(id, ErrorCode::Refused, reason.into(), message.into())
+    }
+
+    /// A `rate_limited` error answering request `id`, `reason` naming the limit (#1742, FR-004).
+    pub fn rate_limited(id: u64, reason: impl Into<String>, message: impl Into<String>) -> Self {
+        Self::error_with_reason(id, ErrorCode::RateLimited, reason.into(), message.into())
+    }
+
+    fn error_with_reason(id: u64, code: ErrorCode, reason: String, message: String) -> Self {
         Self {
             id: Some(id),
             body: ServerBody::Error {
-                code: ErrorCode::Refused,
-                reason: Some(reason.into()),
-                message: message.into(),
+                code,
+                reason: Some(reason),
+                message,
             },
         }
     }
@@ -2229,6 +2238,9 @@ pub enum ErrorCode {
     /// The project's daemon has no `mcp-relay/1`: per-project upstream credentials need a newer
     /// daemon (#2175 M16, contracts/client-api.md).
     UpstreamUnsupported,
+    /// The connection is over its request limit (#1742, FR-004); `reason` names the limit, the
+    /// connection stays open.
+    RateLimited,
 }
 
 /// How an upstream credential's value is sent: in `header`, after `scheme` and a space when there
@@ -3080,6 +3092,21 @@ mod tests {
     fn round_trips_server(value: Value) {
         let msg: ServerMessage = serde_json::from_value(value.clone()).expect("a server message");
         assert_eq!(serde_json::to_value(&msg).unwrap(), value);
+    }
+
+    #[test]
+    fn a_rate_limited_refusal_is_the_contract_frame() {
+        let refusal = ServerMessage::rate_limited(
+            42,
+            "session_rate",
+            "session request limit: 20/s, burst 100",
+        );
+        assert_eq!(
+            serde_json::to_value(&refusal).unwrap(),
+            json!({"id": 42, "type": "error", "code": "rate_limited", "reason": "session_rate",
+                   "message": "session request limit: 20/s, burst 100"}),
+            "contracts/client-api.md, over the session request limit"
+        );
     }
 
     #[test]

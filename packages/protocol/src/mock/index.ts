@@ -37,6 +37,8 @@ export interface MockControl {
   setInterruptedTasks(tasks: InterruptedTaskEntry[]): void;
   /** Makes the mock daemon refuse to save settings and the label mapping (`io_failed`), or stop (#2061 M5d). */
   failSettingsSave(fail: boolean): void;
+  /** Answers the next enrollment-token request with the `rate_limited` refusal of the session request limit (#1742 US2.6). */
+  rateLimitNext(): void;
   /** Holds every terminal opened from now on in `opening` (no `opened` event) until `releaseTerminalOpen` (#2232 FR-003). */
   holdTerminalOpen(): void;
   /** Ends the hold: each held terminal opens, or is `refused` (a failed open). */
@@ -282,6 +284,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
   });
   const sendDrafts = (location: LocationId, pr?: number) => reviews.set(location, (reviews.get(location) ?? []).map((c) => (c.status === "draft" && c.pr === pr ? { ...c, status: "sent" } : c)));
   let settingsFailure = false;
+  let rateLimited = false;
   // Enrollment tokens and certificates (#1729 M3): fixture daemons hold a valid certificate until a test changes it.
   let isOwner = true;
   let enrollSerial = 0;
@@ -706,6 +709,10 @@ export function createMockApi(): { api: Api; control: MockControl } {
       // Enrollment (#1729 FR-019): the Owner's tokens, kept in memory with their secrets dropped.
       async createEnrollmentToken(request = {}) {
         if (!isOwner) throw new ApiError("forbidden");
+        if (rateLimited) {
+          rateLimited = false;
+          throw new ApiError("rate_limited", "session_rate");
+        }
         const ttl = request.ttlSeconds ?? 3600;
         if (ttl < 300 || ttl > 86_400) throw new ApiError("refused", "ttl_out_of_range");
         enrollSerial += 1;
@@ -1300,6 +1307,9 @@ export function createMockApi(): { api: Api; control: MockControl } {
     },
     failSettingsSave: (fail) => {
       settingsFailure = fail;
+    },
+    rateLimitNext: () => {
+      rateLimited = true;
     },
     holdTerminalOpen: () => {
       heldOpens ??= [];
