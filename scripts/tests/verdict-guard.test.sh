@@ -283,5 +283,32 @@ printf '#!/usr/bin/env bash\necho WEIRD\n' > "$d/s2/verdict-guard.sh"
 check "wait-merge refuses when the guard names no head" 7 'guard gave no head \(WEIRD\)$' "$d/s2/wait-merge.sh" 8
 check "wait-merge issued no merge when the guard failed" 1 '' test -f "$d/fx/merge.log"
 
+# --- a YAML ledger (#2484): the same guard, the same rows -----------------------------------------
+setup_pr >/dev/null
+git rm -q specs/042-x/autopilot.md
+cat > specs/042-x/autopilot.yml <<'Y'
+kind: ledger
+worktree_branch: wt
+# kept
+prs:
+  - pr: 8
+    purpose: Milestone M1
+    state: open
+milestones:
+  - id: M1
+    tasks: T001
+    pr: 8
+reviews: []
+handover: None.
+Y
+check "yaml: record appends a review row" 0 '' "$S/record-verdict.sh" specs/042-x/autopilot.yml "Review B M1" 1 M1 snap "$(head_of)" CLEAN
+check "yaml: the row is a list item and comments stay" 0 '' bash -c "grep -q 'verdict: CLEAN' specs/042-x/autopilot.yml && grep -q '^# kept' specs/042-x/autopilot.yml && grep -q '^handover' specs/042-x/autopilot.yml"
+check "yaml: record refuses a short head" 2 'head must be 40 hex' "$S/record-verdict.sh" specs/042-x/autopilot.yml R 1 M1 snap abc CLEAN
+commit_all yaml; pr_json_at "$(head_of)"
+check "yaml: guard allows an approved head, scope found through milestones" 0 "^ALLOWED 8 $(head_of)$" guard 8
+check "yaml: a second row for the scope wins (latest round)" 0 '' "$S/record-verdict.sh" specs/042-x/autopilot.yml "Review B M1" 2 M1 snap "$(head_of)" "CHANGES: 1 MAJOR"
+commit_all yaml2; pr_json_at "$(head_of)"
+check "yaml: guard refuses when the latest round is CHANGES" 7 'is not approved' guard 8
+
 echo "verdict-guard.test.sh: $cases cases, $failures failed"
 [ "$failures" -eq 0 ]

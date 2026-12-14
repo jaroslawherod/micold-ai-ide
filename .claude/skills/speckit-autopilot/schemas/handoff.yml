@@ -1,0 +1,19 @@
+kind: handoff
+about: The WORK COMPLETE report the orchestrator sends and a unit's DONE is checked against.
+fields:
+  issue: {type: int, example: 2484}
+  flow: {type: "enum:flow", example: chore}
+  summary: {type: string, example: "the task in one line"}
+  delivered:
+    type: list
+    min: 1
+    fields:
+      pr: {type: int, example: 2550}
+      sha: {type: sha, example: "483fefbad"}
+      what: {type: string, example: "what changed"}
+  decisions_user: {type: int, example: 0}
+  decisions_agent: {type: int, example: 0}
+  ledger: {type: string, example: "specs/quick/2026-12-14-2484-schemas.autopilot.yml"}
+  followups: {type: list, of: string, min: 0, example: []}
+  tasks_done: {type: bool, example: true}
+  gates_ok: {type: bool, example: true, about: "every gate run or excluded with a reason"}

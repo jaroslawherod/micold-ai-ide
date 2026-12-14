@@ -318,6 +318,9 @@ struct Inner {
     /// the text"; it is that the two failures are different failures. This one spends no restart
     /// budget (`attempts: 0`) and is cleared by a start rather than by a survival.
     start_failures: HashMap<SessionId, String>,
+    /// Why the startup resume sweep left a session that was running down (#2479): runtime-only,
+    /// cleared when the session starts. Reported as `resume` by the session tools.
+    resume_skips: HashMap<SessionId, String>,
     /// Messages per session waiting at its gate to be submitted after a resume (BUG-2216): while
     /// any wait, a later message joins the queue rather than overtake them.
     resume_waiting: HashMap<SessionId, usize>,
@@ -490,6 +493,16 @@ struct AttentionRetry {
 /// How often the bind step polls a minting provider's store, and for how long (research R1).
 const BIND_POLL: std::time::Duration = std::time::Duration::from_secs(2);
 const BIND_WINDOW: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// How many bind polls have started in this process. A test hook: a test that asserts a session
+/// stays unbound waits for a poll that began after the state it checks, not for a fixed time.
+static BIND_POLLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// The number of [`DaemonState::bind_minted_conversation`] polls begun so far (test hook).
+#[doc(hidden)]
+pub fn bind_polls_started() -> usize {
+    BIND_POLLS.load(std::sync::atomic::Ordering::SeqCst)
+}
 
 /// The first wait after a failed attention write, doubled on each further failure up to
 /// [`ATTENTION_RETRY_MAX`].
@@ -1392,6 +1405,7 @@ impl DaemonState {
                 announced_dead_shells: std::collections::HashSet::new(),
                 worktrees: HashMap::new(),
                 start_failures: HashMap::new(),
+                resume_skips: HashMap::new(),
                 resume_waiting: HashMap::new(),
                 env_received: HashMap::new(),
                 mode_switching: HashMap::new(),
@@ -6898,7 +6912,15 @@ impl DaemonState {
                 }
                 // Spec 1857: a worktree is live while discovery lists it or its directory is still
                 // there (the guard above also keeps a failed git query from retiring everyone).
-                if repo.is_dir() {
+                // #2478: a refresh that finds no worktree while some are recorded and the
+                // worktrees directory cannot be read (a restart before it is mounted) proves no
+                // deletion, and retiring every id would drop every parent link; the next refresh
+                // that sees them reconciles. A delete through the daemon forgets its own entries,
+                // and an external delete leaves the directory readable.
+                let blind = discovered.is_empty()
+                    && !root.is_dir()
+                    && !inner.catalog.worktree_ids(project).is_empty();
+                if repo.is_dir() && !blind {
                     let mut live: BTreeSet<String> =
                         discovered.iter().map(|w| w.dir_name.clone()).collect();
                     live.extend(
@@ -8209,6 +8231,20 @@ impl DaemonState {
         Ok(())
     }
 
+    /// Record why the startup sweep did not resume `id` (#2479).
+    pub fn note_resume_skip(&self, id: SessionId, reason: impl Into<String>) {
+        self.lock().resume_skips.insert(id, reason.into());
+    }
+
+    /// The sessions of `project` the startup sweep left down, with why (#2479).
+    pub fn resume_skips(&self, project: &Path) -> BTreeMap<SessionId, String> {
+        let inner = self.lock();
+        let listed = inner.catalog.workspace().sessions.get(project);
+        let ids = listed.into_iter().flatten().map(|s| s.id);
+        ids.filter_map(|id| Some((id, inner.resume_skips.get(&id)?.clone())))
+            .collect()
+    }
+
     /// Reset the resume counter of `id` (research D7): it ran stably, or the user acted.
     pub fn reset_resume_attempts(&self, id: SessionId) {
         self.lock().catalog.reset_resume_attempts(id);
@@ -8701,6 +8737,7 @@ impl DaemonState {
         {
             let mut inner = self.lock();
             inner.start_failures.remove(&id);
+            inner.resume_skips.remove(&id);
             inner.env_received.insert(id, received);
             if launch == LaunchMode::Resume {
                 inner.resumed.insert(id);
@@ -9275,6 +9312,7 @@ impl DaemonState {
         // One binder at a time in the process: "exactly one candidate" and the write must not
         // interleave with another session's.
         static BINDING: Mutex<()> = Mutex::new(());
+        BIND_POLLS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let _one_at_a_time = BINDING
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());

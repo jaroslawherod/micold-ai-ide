@@ -489,12 +489,14 @@ fn read_call(
 ) -> Result<Value, OpError> {
     let project = caller_project(state, caller)?;
     let modes = state.session_modes(&project.path);
+    let skips = state.resume_skips(&project.path);
     let parents = state.worktree_parent_views(&project.path);
     let scope = Scope::new(&project, &parents, caller);
     let context = Context {
         caller,
         project: &project,
         modes: &modes,
+        resume_skips: &skips,
         parents: &parents,
         scope: &scope,
     };
@@ -828,6 +830,7 @@ async fn ask_user(
     };
     if let Some(follow_up) = asking.follow_up {
         let (asked_target, asked_binding) = tokio::select! {
+            biased; // an answer already given wins over a hangup in the same poll (#2466)
             answer = state.follow_up(follow_up) => answer?,
             () = asking.hangup.cancelled() => return ConfirmOutcome::Abandoned.into_result(),
         };
@@ -856,9 +859,22 @@ async fn ask_user(
         loss,
         self_targeted,
     };
+    unless_hung_up(state.confirm(request, asking.key, binding), &asking.hangup)
+        .await
+        .into_result()
+}
+
+/// The user's answer to `confirm`, or [`ConfirmOutcome::Abandoned`] when the agent hangs up first.
+/// An answer already given wins over a hangup seen in the same poll: the user accepted before the
+/// agent left, so the accepted operation runs (#2466). Unbiased, `select!` picks either at random.
+async fn unless_hung_up(
+    confirm: impl std::future::Future<Output = ConfirmOutcome>,
+    hangup: &CancellationToken,
+) -> ConfirmOutcome {
     tokio::select! {
-        outcome = state.confirm(request, asking.key, binding) => outcome.into_result(),
-        () = asking.hangup.cancelled() => ConfirmOutcome::Abandoned.into_result(),
+        biased;
+        outcome = confirm => outcome,
+        () = hangup.cancelled() => ConfirmOutcome::Abandoned,
     }
 }
 
@@ -928,12 +944,14 @@ async fn session_row_now(
     blocking(move || {
         let project = caller_project(&st, caller)?;
         let modes = st.session_modes(&project.path);
+        let skips = st.resume_skips(&project.path);
         let parents = st.worktree_parent_views(&project.path);
         let scope = Scope::new(&project, &parents, caller);
         Context {
             caller,
             project: &project,
             modes: &modes,
+            resume_skips: &skips,
             parents: &parents,
             scope: &scope,
         }
@@ -1876,11 +1894,13 @@ async fn worktree_row(
     blocking(move || {
         let project = caller_project(&st, caller)?;
         let modes = st.session_modes(&project.path);
+        let skips = st.resume_skips(&project.path);
         let parents = st.worktree_parent_views(&project.path);
         let context = Context {
             caller,
             project: &project,
             modes: &modes,
+            resume_skips: &skips,
             parents: &parents,
             scope: &Scope::unrestricted(),
         };
@@ -2607,11 +2627,13 @@ async fn session_reply(
     let row = blocking(move || {
         let project = caller_project(&st, caller)?;
         let modes = st.session_modes(&project.path);
+        let skips = st.resume_skips(&project.path);
         let parents = st.worktree_parent_views(&project.path);
         let context = Context {
             caller,
             project: &project,
             modes: &modes,
+            resume_skips: &skips,
             parents: &parents,
             scope: &Scope::unrestricted(),
         };
@@ -2799,6 +2821,8 @@ struct Context<'a> {
     caller: SessionId,
     project: &'a ProjectSnapshot,
     modes: &'a BTreeMap<SessionId, TerminalMode>,
+    /// Why the startup resume sweep left a session that was running down, by session (#2479).
+    resume_skips: &'a BTreeMap<SessionId, String>,
     /// Each linked worktree's parent (spec 1857), by directory name.
     parents: &'a BTreeMap<String, ParentView>,
     /// What the caller may see (spec 1857, FR-015).
@@ -3129,6 +3153,10 @@ impl Context<'_> {
             "worktree": worktree_ref(s),
             "is_caller": s.id == self.caller,
         });
+        // A session that was running when the daemon stopped, not running now: say why (#2479).
+        if let Some(reason) = self.resume_skips.get(&s.id) {
+            row["resume"] = json!(format!("skipped: {reason}"));
+        }
         // The worktree's parent (spec 1857, FR-009); independent of `origin` below (FR-011).
         if let Some(dir) = &s.worktree_dir {
             insert_parent(&mut row, self.parents.get(dir));
@@ -3230,6 +3258,33 @@ mod parent_target_tests {
         let sessions = [(sid(1), Some("P"), &IDLE), (sid(2), Some("P"), &failed)];
         assert_eq!(parent_target(sessions, Some("P")), None);
         assert_eq!(parent_target(sessions, None), None);
+    }
+}
+
+#[cfg(test)]
+mod unless_hung_up_tests {
+    use super::*;
+
+    /// #2466: the user answered, then the agent hung up before the call task ran again. The
+    /// answer stands, so an accepted removal still runs. Repeated because an unordered race
+    /// loses only about half the time.
+    #[tokio::test]
+    async fn an_answer_given_before_the_hangup_wins() {
+        let hangup = CancellationToken::new();
+        hangup.cancel();
+        for _ in 0..64 {
+            let outcome =
+                unless_hung_up(std::future::ready(ConfirmOutcome::Allowed), &hangup).await;
+            assert!(matches!(outcome, ConfirmOutcome::Allowed), "{outcome:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_hangup_with_no_answer_abandons_the_request() {
+        let hangup = CancellationToken::new();
+        hangup.cancel();
+        let outcome = unless_hung_up(std::future::pending(), &hangup).await;
+        assert!(matches!(outcome, ConfirmOutcome::Abandoned), "{outcome:?}");
     }
 }
 

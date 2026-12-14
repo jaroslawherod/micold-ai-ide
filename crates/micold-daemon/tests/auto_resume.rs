@@ -494,3 +494,67 @@ fn a_dismissal_that_cannot_be_saved_still_clears_the_marker() {
     assert!(catalog.dismiss_lost_to_oom(id(1)));
     assert!(!catalog.dismiss_lost_to_oom(id(1)));
 }
+
+/// A restart whose presentation finds no conversation for `ids`: they stay `Idle`.
+fn restart_without_conversations(store: &Path) -> Arc<DaemonState> {
+    let mut catalog = load(store);
+    catalog.present_interrupted_resumable(|_, _, _, _| false);
+    Arc::new(DaemonState::new(catalog))
+}
+
+fn skip_of(state: &DaemonState, project: &Path, i: SessionId) -> Option<String> {
+    state.resume_skips(project).get(&i).cloned()
+}
+
+#[tokio::test]
+async fn a_running_session_left_down_says_why_no_conversation() {
+    // #2479: it was running, the restart found nothing to resume, and nothing said so.
+    let (store, project) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    seed(store.path(), project.path(), &[id(1)]);
+    let state = restart_without_conversations(store.path());
+    let (seen, launch) = recorder();
+    sweep(
+        &state,
+        ResumeConfig::default(),
+        &Source(None),
+        None,
+        &launch,
+    )
+    .await;
+    assert!(seen.lock().unwrap().is_empty());
+    let why = skip_of(&state, project.path(), id(1)).expect("a reason");
+    assert!(why.contains("conversation"), "{why}");
+}
+
+#[tokio::test]
+async fn a_running_session_left_down_says_why_the_sweep_is_off() {
+    let (store, project) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    seed(store.path(), project.path(), &[id(1)]);
+    let state = restart(store.path());
+    let off = ResumeConfig {
+        enabled: false,
+        ..ResumeConfig::default()
+    };
+    let (_, launch) = recorder();
+    sweep(&state, off, &Source(None), None, &launch).await;
+    let why = skip_of(&state, project.path(), id(1)).expect("a reason");
+    assert!(why.contains("auto_resume_on_restart"), "{why}");
+}
+
+#[tokio::test]
+async fn a_resume_that_did_not_start_says_so_and_a_resumed_session_says_nothing() {
+    let (store, project) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    seed(store.path(), project.path(), &[id(1), id(2)]);
+    let state = restart(store.path());
+    let launch = |i: SessionId| Box::pin(async move { i == id(2) }) as LaunchFuture;
+    sweep(
+        &state,
+        ResumeConfig::default(),
+        &Source(None),
+        None,
+        &launch,
+    )
+    .await;
+    assert!(skip_of(&state, project.path(), id(1)).is_some());
+    assert_eq!(skip_of(&state, project.path(), id(2)), None);
+}
