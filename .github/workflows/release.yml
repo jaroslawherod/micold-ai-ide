@@ -2,7 +2,7 @@ name: release
 
 # Release automation:
 #  1. release-please watches `main` and opens/maintains a release PR from Conventional Commits,
-#     bumping the Cargo version + Cargo.lock and updating CHANGELOG.md (embedded in the app).
+#     bumping the Cargo version + Cargo.lock and updating CHANGELOG.md.
 #  2. When that PR is merged, release-please creates a DRAFT GitHub release and its tag (drafts
 #     are mutable, so this works even with immutable releases enabled); the
 #     `image` jobs build and push the sandbox image for amd64 and arm64; the `publish` job
@@ -409,8 +409,20 @@ jobs:
     # is the same `contents: write` permission.
     permissions:
       contents: write
+      actions: write # #2475: the e2e gate dispatches ci.yml when the commit has no green e2e run
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # #2475: a release is blocked until every e2e job is green on the release commit. Reuses a green
+      # run of the same SHA (main, nightly); otherwise dispatches ci.yml on the tag and waits. The
+      # release stays a draft while this fails. It is a step, not a job: `publish`'s `needs:` is held
+      # equal to the jobs that upload assets.
+      - name: Block the release on the e2e jobs
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          REF: ${{ needs.release-please.outputs.tag_name }}
+        run: scripts/release-e2e-gate.sh
       - name: Publish the release now that every platform's assets are attached
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

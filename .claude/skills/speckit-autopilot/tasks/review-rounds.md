@@ -36,7 +36,7 @@ Run a full round instead, with round 1's model, when:
 - the last round ended with `+<n> more`. This round finds the rest and does not count toward the
   limit below;
 - the snapshot is missing from the ledger, or `review-snapshot.sh diff` exits 2 (unknown, or
-  stale after a rebase).
+  stale after a history rewrite).
 
 ## Round limit
 

@@ -1,0 +1,47 @@
+# The release of scripts/e2e-kind-policy.sh (#1740 M5, T045): network policies on, enforced by Calico
+# on deploy/kind/policy.yaml. The orchestrator serves the API and ops ports, the web pod is a
+# stock unprivileged nginx on the web port, and the database is the chart's own Postgres: the
+# `policy` suite (crates/micold-e2e/tests/policy) probes each from pods in other namespaces. The
+# client secret is the Secret `micold-auth` the script makes with a random value.
+capabilityChecks: false
+image:
+  tag: e2e
+  pullPolicy: Never
+state:
+  mode: postgres
+postgres:
+  enabled: true
+ops:
+  enabled: true
+orchestrator:
+  api:
+    enabled: true
+    bindAll: true
+  auth:
+    secret: micold-auth
+    config: |
+      callback_url = "https://micold.policy.test/auth/callback"
+      redirect_uris = ["https://micold.policy.test/signin/complete"]
+
+      [auth.providers.github]
+      client_id = "e2e-github"
+      client_secret_file = "/etc/micold/auth/github-secret"
+web:
+  enabled: true
+  image:
+    repository: docker.io/nginxinc/nginx-unprivileged
+    tag: "1.29-alpine"
+    pullPolicy: IfNotPresent
+networkPolicy:
+  enabled: true
+  clusterCIDRs:
+    - 10.244.0.0/16
+    - 10.96.0.0/16
+  gateway:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: envoy-gateway-system
+  monitoring:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: monitoring

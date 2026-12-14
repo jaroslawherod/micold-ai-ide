@@ -1,0 +1,98 @@
+# Autopilot ledger — #2492 kubernetes-only-runtime
+
+Kept by the `speckit-autopilot` skill. Records what this flow owns and how far it got. `resume`
+finds this file by its **Worktree branch** line. Keep it true.
+
+- **Input**: Spec 2492 — issue #2492 "Kubernetes is the only runtime: remove the container sandbox, SSH daemons, sidecar and local modes"; labels: none (in-progress, flow:feature set by issue.sh start)
+- **Kind**: feature
+- **Effort**: default
+- **Supervised**: no
+- **Issue**: #2492
+- **Worktree branch**: chore/2492_kubernetes-is-the-only-runtime-remove-the
+- **Started**: 2026-12-13
+- **Phase**: milestone M2
+- **Next step**: design PR #2505 merges, then M0, M1, M3; G1 = #2502 merged before M4; G2 before M6; G3 before M5b
+
+## Pull requests
+
+| PR | Purpose | Status | Merge SHA |
+|---|---|---|---|
+| #2505 | design | merged | 803f728d36d2393206b20a815e621ab6db030c34 |
+| #2506 | M0 | merged | f594a25b4d2d7c77a07475047b83a21ff9de453c |
+| #2507 | M1 | merged | 0018ed73ef83d24e3ccb63c9ff1a1b32fea8ab7f |
+| #2511 | M2 | open | - |
+
+## Milestones
+
+| ID | Tasks | Tier | Deliverable | PR | Status |
+|---|---|---|---|---|---|
+| M0 | T001-T002 | docs | ci-baseline.md before-measurements | #2506 | merged |
+| M1 | T003-T013, T004a | full | K2 moves, old paths re-export | #2507 | merged |
+| M2 | T014-T021, T018a | full | config --migrate, proof tests, check-removed-paths.sh | #2511 | in review |
+| M3 | T022-T024 | full | pod-mode e2e beside shared-pod | - | todo |
+| M4 | T025a, T025-T027 | full | K1 tests off removed runtime; spawn tests on kind=kubernetes (needs G1) | - | todo |
+| M5a | T028c-T028d | light | chart default flips to pod (needs G1) | - | todo |
+| M5b | T028, T028a, T029-T031 | full | remove sidecar mode (needs G3) | - | todo |
+| M6 | T032-T036, T033a, T034a | full | start only as kubernetes (needs G2) | - | todo |
+| M7 | T037-T039, T039a | full | client surface | - | todo |
+| M8 | T040-T042, T041a-d, T042a | full | remove sandbox/ | - | todo |
+| M9 | T043-T045, T044a-d, T045a | full | remove ssh/ | - | todo |
+| M10 | T046-T048, T047a-b | full | remove provision/, kube/ | - | todo |
+| M11 | T049-T051, T050a-b, T051a | full | packaging, scripts, CI | - | todo |
+| M12 | T052-T055 | docs | docs, upgrade note | - | todo |
+| M13 | T056-T057 | docs | close-out measurement (close unit) | - | todo |
+
+## Decisions
+
+| # | Phase | Question | Answer | By | Evidence |
+|---|---|---|---|---|---|
+| 1 | clarify | kube/ removed or kept | Remove if unused, K2 moved out first; checked no other caller | user | spec.md Clarifications Q1 |
+| 2 | clarify | retired settings keys | Migration removes them, then support dropped: start-up fails naming key and migration (FR-018) | user | Q2 |
+| 4 | plan | #2459/#2457 | Take over ("yes take over"): FR-006, FR-019, A2, M5 | user | spec.md Q4 |
+| 5 | tasks | G2 release tag vs owner waiver | real release tag (conservative default) | owner | owner answer to orchestrator, 2026-12-13 | tasks.md rule 3 |
+| 6 | tasks | R8 release between pod default flip and sidecar deletion | release required between M5a and M5b (G3) | owner | owner answer to orchestrator, 2026-12-13 | tasks.md rule 4 |
+| 3 | clarify | constitution | Separate issue #2502; first removal milestone waits for it (FR-016, A6) | user | Q3 |
+
+## Review rounds
+
+| Review | Round | Scope | Head | Snapshot | Verdict |
+| --- | --- | --- | --- | --- | --- |
+| Spec | 1 | spec.md | 0e5ea9ee9 | 746b120:0e5ea9ee9 | CHANGES: 1 BLOCKER, 1 MAJOR (fixed) |
+| Spec | 2 | fix diff | 96c616ef5 | 6b363f2:96c616e | CLEAN (2 MINOR fixed, prose only) |
+| Plan | 1 | plan, research, data-model, contracts | 960753dae+ | 72c4664:58853c4 | CHANGES: 5 MAJOR (fixed) |
+| Plan | 2 | fix diff | 8ca34c6 | f39888b:8ca34c6 | CLEAN (3 nits fixed, prose only) |
+| Tasks | 1 | design | 28e2c742c7be0646cfc82f1cd7cf5a147418baea | 56e2b42:3151ada | CHANGES: 4 MAJOR (fixed) |
+| Tasks | 2 | design | 28e2c742c7be0646cfc82f1cd7cf5a147418baea | 60ce8e3:3151ada | CHANGES: 2 MAJOR listing (fixed) |
+| Tasks | 3 | design | 28e2c742c7be0646cfc82f1cd7cf5a147418baea | 040c5e0:6514215 | CLEAN (1 MINOR: range IDs, accepted) |
+| B | 1 | M0 | 40d9d65d0f2c5f74eb68c73232f32135c1a63698 | ece201a:c5abd10 | CLEAN |
+| A | 1 | M1 | a57a97fea233030fd791d90e5cb70a0b096e923d | e37369c8b903517640864af26dbe1f36e0a80226:887c97936956de1aca19525e28fa1c5b544240df | CLEAN (5 nits, declined or recorded as follow-ups) |
+| B | 1 | M1 | a57a97fea233030fd791d90e5cb70a0b096e923d | e37369c8b903517640864af26dbe1f36e0a80226:887c97936956de1aca19525e28fa1c5b544240df | CHANGES: 1 MAJOR (drift-M1.md added, fixed, doc only) |
+| B | 2 | M1 | 2b6c274704b6e7b03320b520f5df48400bb30d63 | 2abf15759e396ced584ec84072b8347ea53ffef2:2b6c274704b6e7b03320b520f5df48400bb30d63 | CLEAN (re-review after merge of origin/main and the drift record) |
+| A | 2 | M1 | f7e8ecef2cfdb59cedd7c56c6679a274f01c1943 | 77cec4164e3f139621d9a19396a8add032c9ca7a:f7e8ecef2cfdb59cedd7c56c6679a274f01c1943 | CLEAN (fresh review of the full diff at this head) |
+| A | 3 | M1 | 76600b1f7ae2874a63aff541bf3186dd4b8dbecd | 9737457e81eca698b423e7b8ee4c8d2c077d7cef:76600b1f7ae2874a63aff541bf3186dd4b8dbecd | CLEAN (fix diff: state.rs back to origin/main, reviewed at 371acb60a) |
+| B | 3 | M1 | 76600b1f7ae2874a63aff541bf3186dd4b8dbecd | 9737457e81eca698b423e7b8ee4c8d2c077d7cef:76600b1f7ae2874a63aff541bf3186dd4b8dbecd | CHANGES: 1 MAJOR at 371acb60a (drift row path spelled short), fixed, prose only, plan-drift.sh exit 0 checked |
+| B | 4 | M1 | a801e949a0e09018754c241d2695c184ef6c1de7 | 3eb650044b7380c1c18cb6d7c88563a8041f648b:a801e949a0e09018754c241d2695c184ef6c1de7 | CLEAN (fix diff of the drift row, re-reviewed) |
+| A | 1 | M2 | 593096129fa5a0e7594c53b14a158f4e282d34d5 | ed103eeeae61fa029931ba5e002798c7696e6bc4:1d18c41e252c212b8dcce3de445431650363ddd8 | CHANGES: 2 MAJOR (F1 declined: CI helm wiring is M11, follow-up; F2 fixed by a test pinning the foreign-home case), 3 MINOR |
+| B | 1 | M2 | 593096129fa5a0e7594c53b14a158f4e282d34d5 | dc01f0de534b74a679e1b477e6de0bba30d03261:593096129fa5a0e7594c53b14a158f4e282d34d5 | CLEAN (1 MINOR) |
+| A | 2 | M2 | 1d18c41e252c212b8dcce3de445431650363ddd8 | ed103eeeae61fa029931ba5e002798c7696e6bc4:1d18c41e252c212b8dcce3de445431650363ddd8 | CLEAN (fix diff) |
+| B | 2 | M2 | 1d18c41e252c212b8dcce3de445431650363ddd8 | ed103eeeae61fa029931ba5e002798c7696e6bc4:1d18c41e252c212b8dcce3de445431650363ddd8 | CLEAN (re-review of fix diff) |
+
+## Declined review findings
+
+| Milestone | Review | Finding | Why declined |
+|---|---|---|---|
+
+## Handover
+
+None.
+
+## Open escalation
+
+None.
+
+## Follow-ups not done
+
+- M11: pod_unreachable's rendered cases skip without helm; run `MICOLD_CHART_REQUIRED=1 cargo test -p micold-daemon --test main pod_unreachable` in a CI job that has helm (review A M2 F1, declined for M2).
+- Declined A M2 F3 (migration shares `settings.json.bak` with the corrupt-file recovery; no store lock) and F5 (FR-017 test goes through `canonicalize_best_effort` only): MINOR.
+- M8/M10: `ai_cli_sign_in.rs` still imports `sandbox::{CredentialShare, CONTAINER_SECRETS_DIR}`; `kube_settings.rs` still imports `kube::credentials` and `sandbox::image::ImageRef` (research.md R4 verdict). Untangle before deleting those modules.
+- Env-only test failures here, unrelated: `terminal_history_store` 0700 mode, daemon `git_credential` get test, daemon cold-start and journald tests.

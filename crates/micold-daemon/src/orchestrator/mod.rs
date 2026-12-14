@@ -16,6 +16,7 @@ use interprocess::local_socket::traits::tokio::Listener as _;
 use micold_core::daemon_config::DatabaseConfig;
 use micold_core::endpoint::Endpoint;
 use micold_core::orchestrator::enroll::EnrollmentService;
+use micold_core::orchestrator::metrics::Metrics;
 use micold_core::orchestrator::{
     BindScope, NoRevocations, Registry, RegistryStore, RevocationSource, Snapshot, TenantId,
 };
@@ -125,14 +126,24 @@ pub struct Shared {
     /// The store the notices are kept in until the owner dismisses them (A-F1): a notice is
     /// acknowledged to its daemon only once it is here.
     env_notice_store: std::sync::OnceLock<Arc<tokens::TokenService>>,
+    /// The last memory state each daemon pushed (#2383, FR-012), by daemon id; a daemon that has
+    /// no memory figures is absent. Held in memory only: a daemon pushes again when it links.
+    memories: Mutex<std::collections::BTreeMap<String, micold_core::memory::MemorySnapshot>>,
     /// The tokens handed to daemons for work in hand (#2126 M5b, FR-010).
     handovers: handovers::Handovers,
     /// The tasks handed to daemons and what a daemon restart did to them (#2126 M9, FR-023).
     tasks: task_book::TaskBook,
+    /// The figures `/metrics` reports (#1742), shared with the ops and client API listeners.
+    metrics: Arc<Metrics>,
 }
 
 impl Shared {
-    fn new(clock: Arc<dyn Clock>, registry: Registry, saves: Arc<SaveQueue>) -> Self {
+    fn new(
+        clock: Arc<dyn Clock>,
+        registry: Registry,
+        saves: Arc<SaveQueue>,
+        metrics: Arc<Metrics>,
+    ) -> Self {
         Self {
             registry: Mutex::new(registry),
             clock,
@@ -143,9 +154,16 @@ impl Shared {
             enrollment: std::sync::OnceLock::new(),
             env_notices: Mutex::default(),
             env_notice_store: std::sync::OnceLock::new(),
+            memories: Mutex::default(),
             handovers: handovers::Handovers::default(),
             tasks: task_book::TaskBook::default(),
+            metrics,
         }
+    }
+
+    /// The figures `/metrics` reports (#1742).
+    pub(crate) fn metrics(&self) -> &Arc<Metrics> {
+        &self.metrics
     }
 
     /// The tokens handed to daemons for work in hand.
@@ -203,6 +221,36 @@ impl Shared {
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .clone(),
         }
+    }
+
+    /// Keep the memory state `daemon` pushed; `None` clears it (no figures on that host).
+    pub(crate) fn note_memory(
+        &self,
+        daemon: &str,
+        snapshot: Option<micold_core::memory::MemorySnapshot>,
+    ) {
+        let mut held = self
+            .memories
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        match snapshot {
+            Some(s) => {
+                held.insert(daemon.to_owned(), s);
+            }
+            None => {
+                held.remove(daemon);
+            }
+        }
+    }
+
+    /// The memory state each daemon last pushed.
+    pub(crate) fn memories(
+        &self,
+    ) -> std::collections::BTreeMap<String, micold_core::memory::MemorySnapshot> {
+        self.memories
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
     }
 
     /// Forget the notice of `daemon`: its owner has seen it, or the daemon is forgotten.
@@ -325,8 +373,10 @@ pub async fn run(
     config: config::OrchestratorConfig,
     database: Option<DatabaseConfig>,
 ) -> io::Result<()> {
+    // One set of figures for every listener (#1742): served by the ops listener only.
+    let metrics = Arc::new(Metrics::default());
     let ops = match config.ops_addr {
-        Some(addr) => Some(Ops::bind(addr).await?),
+        Some(addr) => Some(Ops::bind(addr, Arc::clone(&metrics)).await?),
         None => None,
     };
     let enroll_host = config.enroll_host();
@@ -346,7 +396,11 @@ pub async fn run(
         _ => None,
     };
     let api = match config.api_addr {
-        Some(addr) => Some(ApiListener::bind(addr, config.allow_origins).await?),
+        Some(addr) => {
+            let mut api = ApiListener::bind(addr, config.allow_origins).await?;
+            api.options.metrics = Arc::clone(&metrics);
+            Some(api)
+        }
         None => None,
     };
     let link = match &config.link_listener {
@@ -507,7 +561,8 @@ async fn start_authn(
         flow_ttl: auth.settings.flow_ttl,
         rate_limit_per_minute: auth.settings.rate_limit_per_minute,
         trusted_proxies: auth.settings.trusted_proxies.clone(),
-    });
+    })
+    .with_metrics(Arc::clone(&api.options.metrics));
     // The web e2e stack (hook enabled) is plain http on 127.0.0.1, where WebKit drops `Secure`.
     #[cfg(feature = "auth-test-control")]
     let http = if std::env::var_os(auth_cli::test_control::ENV).is_some_and(|v| !v.is_empty()) {
@@ -837,10 +892,11 @@ pub async fn run_with_api(
 struct Ops {
     listener: tokio::net::TcpListener,
     readiness: Arc<ops::Readiness>,
+    metrics: Arc<Metrics>,
 }
 
 impl Ops {
-    async fn bind(addr: std::net::SocketAddr) -> io::Result<Self> {
+    async fn bind(addr: std::net::SocketAddr, metrics: Arc<Metrics>) -> io::Result<Self> {
         let listener = tokio::net::TcpListener::bind(addr).await.map_err(|e| {
             io::Error::new(
                 e.kind(),
@@ -850,6 +906,7 @@ impl Ops {
         Ok(Self {
             listener,
             readiness: Arc::default(),
+            metrics,
         })
     }
 
@@ -857,14 +914,21 @@ impl Ops {
     fn start(self) -> RunningOps {
         RunningOps {
             readiness: Arc::clone(&self.readiness),
-            _task: AbortOnDrop(tokio::spawn(ops::serve_ops(self.listener, self.readiness))),
+            metrics: Arc::clone(&self.metrics),
+            _task: AbortOnDrop(tokio::spawn(ops::serve_ops(
+                self.listener,
+                self.readiness,
+                self.metrics,
+            ))),
         }
     }
 }
 
-/// A served ops listener: the readiness to report, and the task, aborted on drop.
+/// A served ops listener: the readiness to report, the figures it serves, and the task, aborted
+/// on drop.
 struct RunningOps {
     readiness: Arc<ops::Readiness>,
+    metrics: Arc<Metrics>,
     _task: AbortOnDrop<io::Result<()>>,
 }
 
@@ -875,7 +939,7 @@ fn start(
     store: Arc<dyn RegistryStore>,
 ) -> io::Result<(SaveWorker, Arc<Shared>)> {
     let registry = Registry::restore(store.load().map_err(io::Error::other)?);
-    started(clock, store, registry)
+    started(clock, store, registry, Arc::default())
 }
 
 /// [`start`] with the registry already restored.
@@ -883,9 +947,13 @@ fn started(
     clock: Arc<dyn Clock>,
     store: Arc<dyn RegistryStore>,
     registry: Registry,
+    metrics: Arc<Metrics>,
 ) -> io::Result<(SaveWorker, Arc<Shared>)> {
     let (saving, saves) = SaveWorker::start(store)?;
-    Ok((saving, Arc::new(Shared::new(clock, registry, saves))))
+    Ok((
+        saving,
+        Arc::new(Shared::new(clock, registry, saves, metrics)),
+    ))
 }
 
 /// An orchestrator with no listener: the caller hands it each connection, which is served by the
@@ -958,6 +1026,12 @@ async fn serve_all(
 ) -> io::Result<()> {
     // Held until this future ends, so the ops listener closes with the orchestrator.
     let readiness = ops.as_ref().map(|ops| Arc::clone(&ops.readiness));
+    // The ops listener's figures; else the client API's (a test serving `/metrics` itself).
+    let metrics = ops
+        .as_ref()
+        .map(|ops| Arc::clone(&ops.metrics))
+        .or_else(|| api.as_ref().map(|api| Arc::clone(&api.options.metrics)))
+        .unwrap_or_default();
     let _ops = ops;
     // Before binding: a corrupt registry fails the start, naming the file, which stays as it is.
     // Declared before `links`, so dropped after them: when this future ends, the link tasks are
@@ -971,7 +1045,7 @@ async fn serve_all(
     .await
     .map_err(io::Error::other)?
     .map_err(io::Error::other)?;
-    let (_saving, shared) = started(clock, store, Registry::restore(loaded))?;
+    let (_saving, shared) = started(clock, store, Registry::restore(loaded), metrics)?;
     if let Some(enrollment) = enrollment {
         shared.attach_enrollment(enrollment);
     }
@@ -1183,6 +1257,7 @@ mod tests {
             Arc::new(SystemClock),
             Registry::default(),
             saves,
+            Arc::default(),
         ));
         let (returned, saved) = mpsc::channel();
         let saving = Arc::clone(&shared);
@@ -1201,7 +1276,12 @@ mod tests {
         let (store, open) = gated();
         drop(open);
         let (_saving, saves) = SaveWorker::start(store).unwrap();
-        let shared = Shared::new(Arc::new(SystemClock), Registry::default(), saves);
+        let shared = Shared::new(
+            Arc::new(SystemClock),
+            Registry::default(),
+            saves,
+            Arc::default(),
+        );
         shared.save_quietly(Some(snapshot(1)));
         let asleep = tokio::time::timeout(Duration::from_millis(50), shared.changed()).await;
         assert!(asleep.is_err(), "a last-seen change woke the feed");
@@ -1253,7 +1333,12 @@ mod tests {
         store.fail_saves(true);
         let (saving, saves) =
             SaveWorker::start(Arc::clone(&store) as Arc<dyn RegistryStore>).unwrap();
-        let shared = Shared::new(Arc::new(SystemClock), Registry::default(), saves);
+        let shared = Shared::new(
+            Arc::new(SystemClock),
+            Registry::default(),
+            saves,
+            Arc::default(),
+        );
         let announcement = LinkAnnouncement {
             format: 1,
             id: WireDaemonId::new("a").unwrap(),
@@ -1308,7 +1393,9 @@ mod tests {
     }
 
     async fn ops_on_loopback() -> (Ops, std::net::SocketAddr) {
-        let ops = Ops::bind("127.0.0.1:0".parse().unwrap()).await.unwrap();
+        let ops = Ops::bind("127.0.0.1:0".parse().unwrap(), Arc::default())
+            .await
+            .unwrap();
         let addr = ops.listener.local_addr().unwrap();
         (ops, addr)
     }

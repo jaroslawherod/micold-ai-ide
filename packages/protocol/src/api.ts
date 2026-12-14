@@ -1,6 +1,6 @@
 // The orchestrator API boundary (#1735, contracts/orchestrator-api.md and transport.md). The app gets
 // an `Api` only from its `ApiProvider`; the mock and the real client (#1732, #1733) both implement it.
-import type { ChecksState, ContentEntry, ErrorCode, PermissionChoice, ProjectTracker, PermissionPrompt, PermissionResolution, PromptAnswer, PromptImage, PullRequestState, ReviewDecision, TurnUsage } from "./generated/client-api";
+import type { ChecksState, ContentEntry, ErrorCode, PermissionChoice, ProjectTracker, PermissionPrompt, MemorySnapshot, PermissionResolution, PromptAnswer, PromptImage, PullRequestState, ReviewDecision, TurnUsage } from "./generated/client-api";
 import type { AuthProvider, Change, ConnectionState, DaemonId, DaemonStatus, LocationId, PermissionMode, ProjectId, SessionId, Snapshot } from "./types";
 
 export type Unsubscribe = () => void;
@@ -24,6 +24,8 @@ export interface PendingConfirmation {
   /** A worktree delete: files and commits it would lose. */
   unsavedFiles?: number;
   unpushedCommits?: number;
+  /** The agent's call no longer waits; it applies the answer when it asks again, and `expiresInMs` is the retained period's time left (#2349). */
+  retained: boolean;
 }
 
 export interface OrchestratorApi {
@@ -48,6 +50,8 @@ export interface OrchestratorApi {
   createSession(where: LocationRef, kind: NewSessionKind, options?: { structured?: boolean; prompt?: string; permissionMode?: PermissionMode }): Promise<SessionId>;
   /** Stops a session on its daemon; an ended or unknown one resolves too. */
   endSession(ref: TerminalRef): Promise<void>;
+  /** Clears a session's "lost to OOM" marker (#2383 FR-011); the feed upserts the session without it. */
+  dismissLostToOom(ref: TerminalRef): Promise<void>;
   /** Sets a session's display name, or clears it with `null` (#2061 FR-013); the feed upserts it. */
   renameSession(ref: TerminalRef, name: string | null): Promise<void>;
   /** Opens a session's terminal stream from `from` (absent: from the oldest retained byte). */
@@ -642,6 +646,8 @@ export interface DaemonDetail {
   envNotice?: string[];
   /** Its certificate, for a daemon that enrolled with one (#1729 FR-022). */
   cert?: DaemonCert;
+  /** Its last reported memory state (#2383, FR-013); absent when it reported none or has no cgroup figures. */
+  memory?: MemorySnapshot;
 }
 
 /** Where an enrolled daemon's certificate stands; "renewing" is a hint the UI derives from the expiry, never a state. */
@@ -844,7 +850,7 @@ export interface TerminalHandle {
   onOutput(cb: (event: TerminalEvent) => void): Unsubscribe;
 }
 
-export type { ChecksState, ContentEntry, PermissionChoice, PermissionPrompt, PermissionResolution, PromptAnswer, PromptImage, PullRequestState, ReviewDecision, TurnUsage };
+export type { ChecksState, ContentEntry, MemorySnapshot, PermissionChoice, PermissionPrompt, PermissionResolution, PromptAnswer, PromptImage, PullRequestState, ReviewDecision, TurnUsage };
 
 /** What a transcript shows (#2061 T266). `raw`: also thinking and the CLI lines no other entry
  * shows (kinds `thinking` and `raw`); entries are numbered within what is shown. */

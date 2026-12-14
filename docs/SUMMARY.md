@@ -34,6 +34,8 @@
 - [End-to-end tests on kind](development/kube-e2e.md)
 - [The duplication budget](development/duplication.md)
 - [Duplication triage](development/duplication-triage.md)
+- [Orchestrator roles: Orca analysis](design/orchestrator-roles-orca-analysis.md)
+- [Orchestrator roles: decisions log](design/orchestrator-roles-decisions.md)
 - [The documentation site](development/docs-site.md)
 - [The client theme tokens](development/client-theme.md)
 - [The client API types and drift check](development/api-types.md)
@@ -41,3 +43,4 @@
 - [The web client](development/client.md)
 - [Autopilot token usage](development/autopilot-tokens.md)
 - [Autopilot evals](development/autopilot-evals.md)
+- [Orca agent communication](design/orca-agent-communication.md)

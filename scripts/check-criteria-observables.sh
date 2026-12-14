@@ -62,9 +62,10 @@ check_one() {
   defined="$(sed -nE "s/$DEF_RE.*/\1/p" "$spec" | sort -u)"
   # Rows are read from the table's own section only -- from the heading to the next heading of the
   # same or higher level -- so a table in a later section cannot satisfy this one.
+  # `##?#?`, not `#{1,3}`: mawk (the Debian and Ubuntu awk) has no interval expressions.
   rows="$(awk -v h="$HEADING" '
       index($0, h) == 1 { inside = 1; next }
-      inside && /^#{1,3} / { inside = 0 }
+      inside && /^##?#? / { inside = 0 }
       inside { print }
     ' "$spec" | sed -nE "s/$ROW_RE.*/\1/p")"
 
@@ -116,7 +117,7 @@ check_one() {
   local unexplained
   unexplained="$(awk -v h="$HEADING" '
       index($0, h) == 1 { inside = 1; next }
-      inside && /^#{1,3} / { inside = 0 }
+      inside && /^##?#? / { inside = 0 }
       inside && /^\|[[:space:]]*SC-/ {
         line = tolower($0)
         p = index(line, "human-only")

@@ -1,0 +1,9 @@
+kind: reset-resume
+about: The one message after /clear: resume the unit and resend the orchestrator block, which /clear dropped.
+fields:
+  msg: {type: "const:RESET_RESUME", example: RESET_RESUME}
+  unit: {type: string, example: u2484}
+  issue: {type: int, example: 2484}
+  command: {type: string, example: "/speckit-autopilot resume"}
+  ledger: {type: string, example: "specs/quick/2026-12-14-2484-schemas.autopilot.yml"}
+  orchestrator: {type: map, ref: orchestrator}

@@ -3,7 +3,7 @@
 // resolved (here, in another window, or withdrawn) it shows how it ended and offers nothing more.
 import React, { useState } from "react";
 import { View } from "react-native";
-import { Button, Chip, Text, TextInput, useTheme } from "react-native-paper";
+import { Button, Text, TextInput, useTheme } from "react-native-paper";
 import { assertNever, type DaemonId, type PermissionChoice, type PermissionResolution, type PromptAnswer, type SessionId } from "@micold/protocol";
 import { useApi } from "../../api/ApiProvider";
 import { useT } from "../../i18n/IntlProvider";
@@ -12,7 +12,8 @@ import { monoFamily } from "../../platform/fonts";
 import type { AppTheme } from "../../theme/buildTheme";
 import { shape, spacing } from "../../theme/tokens.generated";
 import { errorKeyOf } from "../session/errors";
-import { Markdown } from "./Markdown";
+import { Markdown } from "../../components/markdown";
+import { QuestionList } from "./QuestionList";
 import type { HeldPrompt } from "./stream";
 
 const RESOLUTION: Record<PermissionResolution, MessageId> = {
@@ -108,19 +109,7 @@ export function PermissionCard({ daemon, sessionId, held, enabled }: PermissionC
         const complete = answers.every((labels) => labels.length > 0);
         return (
           <>
-            {ask.questions.map((q, i) => (
-              <View key={i} style={{ gap: spacing.xs }}>
-                <Text variant="labelMedium">{q.header}</Text>
-                <Text>{q.text}</Text>
-                <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.xs }}>
-                  {q.options.map((o) => (
-                    <Chip key={o.label} selected={answers[i]?.includes(o.label) ?? false} disabled={!can} onPress={() => toggle(i, o.label, q.multi_select)} accessibilityLabel={o.description ? `${o.label}: ${o.description}` : o.label}>
-                      {o.label}
-                    </Chip>
-                  ))}
-                </View>
-              </View>
-            ))}
+            <QuestionList questions={ask.questions} chosen={answers} disabled={!can} onToggle={(q, label) => toggle(q, label, ask.questions[q]?.multi_select ?? false)} />
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
               <Button testID="permission-answer" mode="contained" disabled={!can || !complete} onPress={() => answer({ kind: "answer", answers: chosen })} accessibilityLabel={t("permission.answer")}>
                 {t("permission.answer")}
@@ -160,10 +149,12 @@ export function PermissionCard({ daemon, sessionId, held, enabled }: PermissionC
       <Text variant="labelLarge" style={resolution === null ? { color: theme.extraColors.onWarningContainer } : undefined}>
         {t("permission.label", { tool: prompt.tool_name })}
       </Text>
-      <Text variant="bodySmall" selectable style={{ fontFamily: monoFamily }}>
-        {prompt.input_preview}
-        {prompt.input_truncated ? "…" : ""}
-      </Text>
+      {prompt.ask.kind === "question" ? null : (
+        <Text variant="bodySmall" selectable style={{ fontFamily: monoFamily }}>
+          {prompt.input_preview}
+          {prompt.input_truncated ? "…" : ""}
+        </Text>
+      )}
       {resolution === null ? (
         actions()
       ) : (

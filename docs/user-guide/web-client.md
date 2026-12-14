@@ -27,8 +27,8 @@ to open, so they set `MICOLD_LOCAL_DEMO=1`, which seeds a demo project with a se
 two sessions on `local-0`; you do not need it.
 
 Each daemon container is bounded: it requests 500m CPU and 512Mi of memory and can use at most 4
-CPUs and 6Gi, so one busy daemon cannot take the whole machine. Two busy daemons can still use 8
-CPUs together, and a daemon whose sessions (a large build, say) pass 6Gi is stopped by the cluster
+CPUs and 8Gi, so one busy daemon cannot take the whole machine. Two busy daemons can still use 8
+CPUs together, and a daemon whose sessions (a large build, say) pass 8Gi is stopped by the cluster
 and restarted, taking its running sessions with it: raise the limit for such work. The orchestrator
 container has no requests or limits. To change them, set `daemons.resources` in a values file the
 chart reads, for the local stack `deploy/helm/micold/ci/local.yaml`:
@@ -54,6 +54,9 @@ directory on this computer, mounted into the cluster:
 one. A kept cluster made for another directory, or before this directory existed, is refused with
 a message to delete it first.
 
+- `MICOLD_LOCAL_DAEMONS=N` runs N daemons, a whole number from 1 to 8 (default 2, kind mode only). Any other
+  value is refused before the cluster is touched. Lowering it keeps the removed daemons' data
+  directories, and those daemons show offline.
 - `MICOLD_LOCAL_EPHEMERAL=1` deletes the cluster when the command stops (the data directory stays).
 - `MICOLD_LOCAL_KEEP` is ignored: keeping the cluster is now the default.
 - After a reboot the cluster's node is stopped: run the command again and it starts the node and
@@ -104,13 +107,16 @@ starts a structured Claude Code session in it with a short first prompt, as **Ne
 issue does, and prints what the transcript shows (it uses a little of your Claude plan, and keeps
 the worktree).
 
-Claude Code in the daemon must be signed in once. On the local stack:
+Claude Code in each daemon must be signed in once: every daemon keeps its own sign-in. The start-up
+summary prints one command per daemon; on the local stack, with two daemons, sign in to each:
 
 ```sh
 kubectl --context kind-micold-local -n micold exec -it deployment/micold-orchestrator -c daemon-0 -- claude auth login
+kubectl --context kind-micold-local -n micold exec -it deployment/micold-orchestrator -c daemon-1 -- claude auth login
 ```
 
-The sign-in is kept on the data volume for every later session.
+The sign-in is kept on the data volume for every later session. `mise run doctor` reports each daemon
+by name and names the ones that are not signed in.
 
 ## Without Kubernetes: local processes
 
@@ -161,10 +167,25 @@ already had keep the kind they were created with.
   the daemon's reason (the CLI not installed, its folder gone, or what the CLI said when it exited).
 
 - **Transcript**: the session reads as a conversation, shown as the messages arrive, without a reload.
-  Your prompts sit in a bubble at the end of the line; the agent's replies (formatted: headings,
-  lists, bold, inline code and code blocks) start at the other end beside one Micold avatar for each
-  run of replies, with no "You" or "Assistant" caption lines (screen readers still hear whose message
-  it is). Status lines are muted. A long entry may be shortened, and the client says so.
+  Your prompts sit in a bubble at the end of the line; the agent's replies start at the other end
+  beside one Micold avatar for each run of replies, with no "You" or "Assistant" caption lines
+  (screen readers still hear whose message it is). Status lines are muted. A long entry may be
+  shortened, and the client says so.
+- **Formatting**: the agent's replies, your own prompts and the plan on a permission card render
+  markdown: headings, bold, italic, strikethrough, inline code, code blocks, quotes, nested and
+  numbered lists, task lists with their checked state, and tables. A wide table or a long code line
+  scrolls sideways. Raw HTML shows as the text it is and never runs. Only `http`, `https` and
+  `mailto` links open, each in a new tab that cannot reach back into the client; any other link
+  shows as plain text. Images are never loaded: an image shows as its description, with a link to
+  its address when that is an `http` or `https` one.
+- **Code blocks**: each code block has a **Copy** button that copies the code exactly as written,
+  without the fence lines, and then says **Copied.** Where the browser refuses the clipboard, as it
+  may when you reach the client over plain `http` on a LAN address, the button says so instead:
+  select the code and copy it yourself. A finished block in one of these languages is colored:
+  shell (`bash`, `sh`, `shell`, `zsh`), TypeScript, JavaScript, JSON, Rust, Python, YAML, TOML and
+  INI, diff, Go, HTML and XML, CSS, SQL and Markdown, also under their usual short names (`ts`,
+  `py`, `golang`, `jsonc` and the like). A block still being written, a block with no or another
+  language, and a block over 20,000 characters stay plain.
 - **Tool cards**: each tool call and its result are one card with the tool's name, a one-line summary
   of what it was asked to do, and a status: **Running** while the result has not arrived, **Done**, or
   **Failed** when the result is an error (an icon and the word, not colour alone). Cards start
@@ -402,7 +423,7 @@ report their own session.
   the one the header's name and actions belong to); click into the other pane, or its **Switch
   to** button, to make it the active one. **One pane** goes back to one terminal. Opening any other
   session shows it alone; coming back to one of the two shows both again.
-- **Dropping files**: unlike the desktop app, dropping a file onto a terminal does not paste its
+- **Dropping files**: dropping a file onto a terminal does not paste its
   path, because a browser does not tell the page where a dropped file lives. Paste a path as text
   instead.
 - **Switching sessions**: choosing another session in the list shows it at once; a terminal you
@@ -417,7 +438,7 @@ report their own session.
   text drawn over it.
 - **Rename worktree**: choose **Rename worktree** in the session header's ⋮ menu on a session to give it a name; clear the name to go back to its
   label, or **Untitled session**. The name belongs to the session's location (its worktree), so
-  sessions in the same worktree share it, as on the desktop. A session at the project root cannot
+  sessions in the same worktree share it. A session at the project root cannot
   be renamed.
 - **Lost connection**: the terminal says it is reconnecting, and typing while the connection is
   down is not sent: the client says so instead. Once it is back, the terminal resumes where it left
@@ -469,18 +490,18 @@ project added by path keeps its files. A private repository needs the daemon's o
   gets a local branch that tracks it.
 - **From a GitHub issue**: pick one of the project's open issues; type to narrow them by title or
   number (when the project has more open issues than the daemon holds, the search asks GitHub). The
-  branch is named from the issue as the desktop app named it, `<type>/<number>_<title>` (for example
+  branch is named from the issue, `<type>/<number>_<title>` (for example
   `fix/42_login-crashes-on-an-empty-password`; the type comes from the label: `bug` → `fix`,
   `documentation` → `docs`, otherwise `feat`), and you can change it before you create it.
 - **From a Jira ticket**: pick one of the open tickets of the project's Jira connection; type to
   narrow them by summary or key (when the daemon could not hold them all, the search asks Jira). The
-  branch is named as the desktop app named it, `<type>/<key>_<summary>` (for example
+  branch is named `<type>/<key>_<summary>` (for example
   `fix/abc-7_login-fails`; the type comes from the ticket's issue type or labels as for an issue), and
   you can change it.
 
   Jira is read by the daemon that owns the project, with the project's Jira connection from that
   daemon's settings and the API token in a file on the daemon's machine
-  (`<data dir>/jira/<project id>.token`, saved there by the desktop app); the web client never sees the
+  (`<data dir>/jira/<project id>.token`); the web client never sees the
   token. When Jira cannot be read the picker says why: Jira turned off on the daemon, no Jira
   connection for the project, no token file, the token refused, no access, offline, rate-limited, no
   answer in time, or an address that is not Jira Cloud.
@@ -506,8 +527,8 @@ the branch keeps the name made from the issue. A **Structured transcript** sessi
 first message at once, and it shows once at the top of the transcript. In a terminal the prompt is typed once the agent is ready for input; it is
 not typed when the agent would first ask whether to trust the folder, or when it is not ready within
 the daemon's first-prompt wait. No prompt is sent when the session fails to start. The daemon's log
-says why (as for the
-desktop's first prompt: [agent tools](agent-tools.md), *The first prompt*).
+says why (see
+[agent tools](agent-tools.md), *The first prompt*).
 
 A worktree that is not in a normal state shows it beside its name: **folder missing** (its
 directory is gone), **locked**, or **can be pruned**.
@@ -959,7 +980,7 @@ The orchestrator's own named GitHub tokens, then each online daemon's GitHub tok
   that repository.
 
 The GitHub API address, the container name and the GitHub tokens option of a Kubernetes deployment
-(which delivers the desktop's stored tokens into the pod) are daemon configuration and are not
+(which delivers stored GitHub tokens into the pod) are daemon configuration and are not
 changed from the web client.
 
 ### Users
@@ -1017,3 +1038,24 @@ is for design and testing work, not for your real sessions.
 
 Choose English or Polski in **Settings › Appearance**; every message of the client is translated.
 Until you choose, the client follows your browser's language.
+
+## The memory warning
+
+When a daemon uses more than 85% of the memory limit of the cgroup it runs in, the sidebar shows a
+warning under that daemon's name: `Memory is nearly full on <daemon>: <percent>% of <limit> MiB in
+use.` Free memory by stopping sessions or builds you do not need; the warning goes away once use
+falls to 85% or below. The figure is read from the orchestrator every 30 seconds.
+
+A daemon that has no cgroup memory figures (macOS, or a host without cgroup files) shows no
+warning and no error.
+
+### Sessions after a daemon restart
+
+When a daemon restarts, it resumes the sessions that were running, with the same id and worktree.
+Two things can show on a session's row in the sidebar:
+
+- **Waiting for memory.** The daemon holds a session back while the host has too little free memory
+  to start it, and starts it once memory frees up. Nothing to do; the badge goes away on its own.
+- **Lost to an out-of-memory kill.** The kernel killed the session's process because the cgroup ran
+  out of memory. Choose the dismiss button on the row to clear the marker. The marker also clears
+  when the session ends normally, and it stays through further daemon restarts until you dismiss it.

@@ -230,6 +230,8 @@ mod tests {
             attention: false,
             agents: Vec::new(),
             auto_unavailable: false,
+            lost_to_oom: false,
+            waiting_for_memory: false,
             env_received: Vec::new(),
             start_failure: None,
         }

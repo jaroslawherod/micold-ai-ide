@@ -37,6 +37,8 @@ export interface WorktreeTreeRow extends RowBase {
 export interface SessionTreeRow extends RowBase {
   kind: "session";
   session: Session;
+  /** The daemon that owns it, for an action on the row (#2383). */
+  daemon: Daemon["id"];
 }
 export type TreeRow =
   | DaemonTreeRow
@@ -153,6 +155,7 @@ export function buildTree(snapshot: Snapshot): DaemonTreeRow[] {
         kind: "session",
         key: `${w.key}/${session.id}`,
         session,
+        daemon: w.project.daemonId,
         offline: w.offline,
       });
   }

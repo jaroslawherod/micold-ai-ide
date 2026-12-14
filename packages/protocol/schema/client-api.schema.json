@@ -885,6 +885,29 @@
           "type": "object"
         },
         {
+          "description": "Clear a session's \"lost to OOM\" marker; answered `ok` (#2383, FR-011).",
+          "properties": {
+            "daemon": {
+              "description": "The daemon's id.",
+              "type": "string"
+            },
+            "session": {
+              "description": "The session's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "dismiss_lost_to_oom",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon",
+            "session"
+          ],
+          "type": "object"
+        },
+        {
           "description": "Set or clear (`null` or `\"\"`) a session's display name; answered `ok` (#2061, FR-013).",
           "properties": {
             "daemon": {
@@ -3292,6 +3315,17 @@
           "minimum": 0,
           "type": "integer"
         },
+        "memory": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/MemorySnapshot"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Its last reported memory state (#2383, FR-012); absent when it reported none or has no\nmemory figures."
+        },
         "name": {
           "description": "Its name.",
           "type": "string"
@@ -3676,7 +3710,7 @@
         },
         {
           "const": "project_busy",
-          "description": "The daemon answered that a desktop holds the project.",
+          "description": "The daemon answered that another client holds the project.",
           "type": "string"
         },
         {
@@ -4339,6 +4373,102 @@
         }
       ]
     },
+    "MemoryEvents": {
+      "description": "The cumulative `memory.events` counters of a cgroup.",
+      "properties": {
+        "high": {
+          "description": "Times usage went over `memory.high`.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max": {
+          "description": "Times usage went over `memory.max` and was throttled.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "oom": {
+          "description": "Times the cgroup reached its limit and an OOM kill was considered.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "oom_kill": {
+          "description": "Processes killed by the OOM killer.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "oom",
+        "oom_kill",
+        "max",
+        "high"
+      ],
+      "type": "object"
+    },
+    "MemorySnapshot": {
+      "description": "The memory state of the daemon's cgroup at one moment.",
+      "properties": {
+        "available_mib": {
+          "description": "`limit - current + reclaimable`, floored at 0, in MiB.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "current_mib": {
+          "description": "`memory.current` in MiB.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "events": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/MemoryEvents"
+            }
+          ],
+          "description": "The cumulative event counters."
+        },
+        "limit_mib": {
+          "description": "The effective limit in MiB.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "percent_used": {
+          "description": "`current / limit` as a whole percent, rounded down, 0 to 100.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "reclaimable_mib": {
+          "description": "What the kernel can reclaim first (`inactive_file`) in MiB.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "taken_at": {
+          "description": "When it was taken, in Unix seconds.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "limit_mib",
+        "current_mib",
+        "reclaimable_mib",
+        "available_mib",
+        "percent_used",
+        "events",
+        "taken_at"
+      ],
+      "type": "object"
+    },
     "NewSessionKind": {
       "description": "What a new session runs (#2061): a login shell, or an AI CLI by its provider id.",
       "oneOf": [
@@ -4370,7 +4500,7 @@
           "type": "string"
         },
         "expires_in_ms": {
-          "description": "Milliseconds left of the daemon's wait when this list was sent.",
+          "description": "Milliseconds left of the daemon's wait, or of the retained period, when this list was sent.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
@@ -4392,6 +4522,11 @@
         "requester": {
           "description": "The asking session's label.",
           "type": "string"
+        },
+        "retained": {
+          "default": false,
+          "description": "The agent's call no longer waits; it applies the answer when it asks again, and\n`expires_in_ms` is the time left of the retained period (#2349).",
+          "type": "boolean"
         },
         "self_targeted": {
           "description": "The requester is among the sessions the operation ends.",
@@ -7490,6 +7625,10 @@
           "description": "Its location.",
           "type": "string"
         },
+        "lost_to_oom": {
+          "description": "The previous run ended in an OOM kill and the user has not dismissed the marker (#2383,\nFR-011); absent when false.",
+          "type": "boolean"
+        },
         "model": {
           "description": "The model chosen for it: absent for the CLI's default, else the model name. Older rows\nwithout it read as the default (#2344, FR-006).",
           "type": [
@@ -7530,6 +7669,10 @@
             }
           ],
           "description": "What it is doing."
+        },
+        "waiting_for_memory": {
+          "description": "Queued after a daemon restart until memory allows it to start (#2383, FR-010); absent\nwhen false.",
+          "type": "boolean"
         }
       },
       "required": [
@@ -7882,7 +8025,7 @@
           "description": "How it ended."
         },
         "output": {
-          "description": "The end of its output, only for `warned` and `failed`: a script that went well may have\nechoed what it read, so none of it is sent (as the desktop showed none).",
+          "description": "The end of its output, only for `warned` and `failed`: a script that went well may have\nechoed what it read, so none of it is sent.",
           "items": {
             "type": "string"
           },

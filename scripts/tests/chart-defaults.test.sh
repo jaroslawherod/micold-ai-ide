@@ -45,4 +45,15 @@ check "orchestrator.podAnnotations render on the pod" "$work/grace.yaml" \
 rejects "a grace period above 600 is refused" grace601 'terminationGracePeriodSeconds' \
   --set orchestrator.terminationGracePeriodSeconds=601
 
+# #1742 (T013): the pod asks to be scraped on the ops port, and only when the ops listener is on.
+render scrape --set ops.port=9191
+check "the scrape annotation renders with ops on" "$work/scrape.yaml" 'prometheus\.io/scrape: "true"'
+check "the scrape port is the ops port" "$work/scrape.yaml" 'prometheus\.io/port: "9191"'
+check "the scrape path is /metrics" "$work/scrape.yaml" 'prometheus\.io/path: /metrics'
+render optout --set-string 'orchestrator.podAnnotations.prometheus\.io/scrape=false'
+check "podAnnotations override the scrape annotation" "$work/optout.yaml" 'prometheus\.io/scrape: "false"'
+refute "the built-in scrape annotation is not repeated" "$work/optout.yaml" 'prometheus\.io/scrape: "true"'
+render noops --set ops.enabled=false
+refute "no scrape annotation without the ops listener" "$work/noops.yaml" 'prometheus\.io/'
+
 finish chart-defaults

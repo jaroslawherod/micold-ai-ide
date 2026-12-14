@@ -1,8 +1,10 @@
 //! The orchestrator's ops listener (#1981, FR-006): `GET /healthz` answers whenever the process
 //! does, `GET /readyz` once the registry is loaded and the link listener is bound. Bound only when
 //! `--ops-addr` is given. Hand-written HTTP/1.1, one request per connection, plain text,
-//! `Connection: close` (contracts/ops-http.md); no `/metrics` (#1742).
+//! `Connection: close` (contracts/ops-http.md). `GET /metrics` renders the orchestrator's
+//! metrics as Prometheus text (#1742, FR-001, contracts/metrics.md); no other listener serves it.
 
+use std::borrow::Cow;
 use std::io;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -10,6 +12,8 @@ use std::time::Duration;
 
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::{TcpListener, TcpStream};
+
+use micold_core::orchestrator::metrics::Metrics;
 
 /// What `/readyz` waits for.
 #[derive(Debug, Default)]
@@ -40,15 +44,26 @@ const MAX_HEAD: usize = 8 * 1024;
 /// How long a peer may take to send its request head.
 const READ_TIMEOUT: Duration = Duration::from_secs(5);
 
+/// The `Content-Type` of every answer but `/metrics`.
+const PLAIN: &str = "text/plain";
+/// The `Content-Type` of `/metrics`: Prometheus text exposition 0.0.4.
+pub const METRICS_CONTENT_TYPE: &str = "text/plain; version=0.0.4; charset=utf-8";
+
 /// Serve `listener` until the future is dropped; each connection runs on its own task.
-pub async fn serve_ops(listener: TcpListener, readiness: Arc<Readiness>) -> io::Result<()> {
-    serve_ops_with(listener, readiness, READ_TIMEOUT).await
+/// `/metrics` renders `metrics`.
+pub async fn serve_ops(
+    listener: TcpListener,
+    readiness: Arc<Readiness>,
+    metrics: Arc<Metrics>,
+) -> io::Result<()> {
+    serve_ops_with(listener, readiness, metrics, READ_TIMEOUT).await
 }
 
 /// [`serve_ops`] with `read_timeout` for the request head (tests shorten it).
 async fn serve_ops_with(
     listener: TcpListener,
     readiness: Arc<Readiness>,
+    metrics: Arc<Metrics>,
     read_timeout: Duration,
 ) -> io::Result<()> {
     loop {
@@ -61,8 +76,9 @@ async fn serve_ops_with(
             }
         };
         let readiness = Arc::clone(&readiness);
+        let metrics = Arc::clone(&metrics);
         tokio::spawn(async move {
-            let _ = answer(stream, &readiness, read_timeout).await;
+            let _ = answer(stream, &readiness, &metrics, read_timeout).await;
         });
     }
 }
@@ -70,16 +86,22 @@ async fn serve_ops_with(
 async fn answer(
     mut stream: TcpStream,
     readiness: &Readiness,
+    metrics: &Metrics,
     read_timeout: Duration,
 ) -> io::Result<()> {
-    let (status, body) = match tokio::time::timeout(read_timeout, read_head(&mut stream)).await {
-        Err(_) => ("408 Request Timeout", "request timeout"),
-        Ok(Ok(Some(line))) => respond(&line, readiness),
-        Ok(Ok(None)) => ("400 Bad Request", "bad request"),
-        Ok(Err(e)) => return Err(e),
-    };
+    let plain = |(status, body): (&'static str, &'static str)| (status, PLAIN, Cow::Borrowed(body));
+    let (status, content_type, body) =
+        match tokio::time::timeout(read_timeout, read_head(&mut stream)).await {
+            Err(_) => plain(("408 Request Timeout", "request timeout")),
+            Ok(Ok(Some(line))) if is_metrics_get(&line) => {
+                ("200 OK", METRICS_CONTENT_TYPE, Cow::Owned(metrics.render()))
+            }
+            Ok(Ok(Some(line))) => plain(respond(&line, readiness)),
+            Ok(Ok(None)) => plain(("400 Bad Request", "bad request")),
+            Ok(Err(e)) => return Err(e),
+        };
     let response = format!(
-        "HTTP/1.1 {status}\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
     );
     stream.write_all(response.as_bytes()).await?;
@@ -106,18 +128,30 @@ async fn read_head(stream: &mut TcpStream) -> io::Result<Option<String>> {
     Ok(text.lines().next().map(str::to_owned))
 }
 
-/// The status and body for `request_line`.
-fn respond(request_line: &str, readiness: &Readiness) -> (&'static str, &'static str) {
+/// The method and the path without its query, of `request_line`.
+fn method_and_path(request_line: &str) -> Option<(&str, &str)> {
     let mut parts = request_line.split_whitespace();
-    let (Some(method), Some(path)) = (parts.next(), parts.next()) else {
+    let (method, path) = (parts.next()?, parts.next()?);
+    Some((method, path.split('?').next().unwrap_or(path)))
+}
+
+/// `GET /metrics`, the one answer whose body is not static.
+fn is_metrics_get(request_line: &str) -> bool {
+    method_and_path(request_line) == Some(("GET", "/metrics"))
+}
+
+/// The status and body for `request_line`, other than `GET /metrics`.
+fn respond(request_line: &str, readiness: &Readiness) -> (&'static str, &'static str) {
+    let Some((method, path)) = method_and_path(request_line) else {
         return ("400 Bad Request", "bad request");
     };
-    let path = path.split('?').next().unwrap_or(path);
     match (method, path) {
         ("GET", "/healthz") => ("200 OK", "ok"),
         ("GET", "/readyz") if readiness.is_ready() => ("200 OK", "ready"),
         ("GET", "/readyz") => ("503 Service Unavailable", "not ready"),
-        (_, "/healthz" | "/readyz") => ("405 Method Not Allowed", "method not allowed"),
+        (_, "/healthz" | "/readyz" | "/metrics") => {
+            ("405 Method Not Allowed", "method not allowed")
+        }
         _ => ("404 Not Found", "not found"),
     }
 }
@@ -146,6 +180,7 @@ pub(crate) mod tests {
         tokio::spawn(serve_ops_with(
             listener,
             Arc::clone(&readiness),
+            Arc::default(),
             read_timeout,
         ));
         (addr, readiness)
@@ -208,10 +243,28 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn other_paths_and_methods_and_garbage() {
         let (addr, _readiness) = started().await;
-        assert!(get(addr, "/metrics").await.starts_with("HTTP/1.1 404 "));
+        assert!(get(addr, "/other").await.starts_with("HTTP/1.1 404 "));
         let post = raw(addr, "POST /healthz HTTP/1.1\r\n\r\n").await;
         assert!(post.starts_with("HTTP/1.1 405 "), "{post}");
         assert!(post.contains("Connection: close"), "{post}");
         assert!(raw(addr, "\r\n\r\n").await.starts_with("HTTP/1.1 400 "));
+    }
+
+    /// #1742 (FR-001): `/metrics` is the rendered text, typed as Prometheus exposition 0.0.4.
+    #[tokio::test]
+    async fn metrics_answers_200_with_the_rendered_text() {
+        let (addr, _readiness) = started().await;
+        let response = get(addr, "/metrics").await;
+        assert!(response.starts_with("HTTP/1.1 200 OK\r\n"), "{response}");
+        assert!(
+            response.contains("\r\nContent-Type: text/plain; version=0.0.4; charset=utf-8\r\n"),
+            "{response}"
+        );
+        assert!(
+            response.ends_with(&format!("\r\n\r\n{}", Metrics::default().render())),
+            "{response}"
+        );
+        let post = raw(addr, "POST /metrics HTTP/1.1\r\n\r\n").await;
+        assert!(post.starts_with("HTTP/1.1 405 "), "{post}");
     }
 }

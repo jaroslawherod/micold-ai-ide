@@ -1,7 +1,7 @@
 //! The files that read a prompt or a label never log one (feature 1120, FR-020, T046).
 //!
-//! `markup`, `overview_text` and `hook_activity` turn a session's prompt, todos and labels into the
-//! Overview card's text. That text can hold anything the user typed, so none of these files may
+//! `markup` and `hook_activity` turn a session's prompt and todos into the text a session summary
+//! carries. That text can hold anything the user typed, so none of these files may
 //! write to a log, the terminal or a debug print. A text scan answers that exactly: a log or print
 //! in them is a macro call with one of these paths.
 
@@ -9,11 +9,7 @@ use std::fs;
 use std::path::Path;
 
 /// The files that see prompt or label text.
-const FILES: &[&str] = &[
-    "src/markup.rs",
-    "src/overview_text.rs",
-    "src/hook_activity.rs",
-];
+const FILES: &[&str] = &["src/markup.rs", "src/hook_activity.rs"];
 
 /// A log or print in Rust source.
 const LOGGING: &[&str] = &["tracing::", "log::", "println!", "eprintln!", "dbg!"];

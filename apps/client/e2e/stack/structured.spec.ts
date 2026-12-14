@@ -188,11 +188,20 @@ test("#2354: an agent's stop_session is confirmed in the web client and the sess
   await signIn(page);
   const name = await startStructured(page);
   const dialog = await askToStopItself(page);
+  // `name` is the default title, which every session on the shared stack carries, so it names many
+  // rows and a locator on it alone breaks strict mode (#2427). Count the rows with that title in the
+  // Working and Stopped states before the stop: this session's row moves from the one to the other.
+  const titled = page.getByTestId("session-row").filter({ hasText: name });
+  const inState = (state: string) => titled.filter({ has: page.getByTestId("state-text").filter({ hasText: new RegExp(`^${state}$`) }) });
+  await expect.poll(() => inState("Working").count(), { timeout: 30_000 }).toBeGreaterThan(0);
+  const workingBefore = await inState("Working").count();
+  const stoppedBefore = await inState("Stopped").count();
   await dialog.getByRole("button", { name: "Confirm" }).click();
   await expect(dialog).toHaveCount(0);
   // The daemon replies "scheduled" and ends the session: its row leaves the working state, which the
   // open turn (the agent waited on the tool call) held until the stop.
-  await expect(page.getByTestId("session-row").filter({ hasText: name }).getByTestId("state-text")).not.toHaveText("Working", { timeout: 30_000 });
+  await expect.poll(() => inState("Working").count(), { timeout: 30_000 }).toBeLessThan(workingBefore);
+  await expect.poll(() => inState("Stopped").count(), { timeout: 30_000 }).toBe(stoppedBefore + 1);
 });
 
 test("#2354: denying an agent's stop_session returns a refusal to the agent and the session keeps running", async ({ page }) => {

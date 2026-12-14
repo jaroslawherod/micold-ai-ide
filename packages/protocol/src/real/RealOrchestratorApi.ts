@@ -308,6 +308,11 @@ export class RealOrchestratorApi implements OrchestratorApi {
     if (reply.type !== "ok") throw new ApiError("internal");
   }
 
+  async dismissLostToOom(ref: TerminalRef): Promise<void> {
+    const reply = await this.request({ type: "dismiss_lost_to_oom", daemon: ref.daemon, session: ref.session });
+    if (reply.type !== "ok") throw new ApiError("internal");
+  }
+
   async renameSession(ref: TerminalRef, name: string | null): Promise<void> {
     const reply = await this.request({ type: "rename_session", daemon: ref.daemon, session: ref.session, name });
     if (reply.type !== "ok") throw new ApiError("internal");
@@ -500,6 +505,7 @@ export class RealOrchestratorApi implements OrchestratorApi {
       capabilities: r.capabilities,
       ...(r.cert ? { cert: { state: r.cert.state as CertState, ...(r.cert.expires_at != null ? { expiresAt: r.cert.expires_at } : {}) } } : {}),
       ...(r.env_notice?.length ? { envNotice: [...r.env_notice] } : {}),
+      ...(r.memory ? { memory: r.memory } : {}),
     }));
   }
 
@@ -1135,6 +1141,7 @@ export class RealOrchestratorApi implements OrchestratorApi {
             requester: c.requester,
             expiresInMs: c.expires_in_ms,
             selfTargeted: c.self_targeted,
+            retained: c.retained ?? false,
             ...(c.unsaved_files != null ? { unsavedFiles: c.unsaved_files } : {}),
             ...(c.unpushed_commits != null ? { unpushedCommits: c.unpushed_commits } : {}),
           })),
