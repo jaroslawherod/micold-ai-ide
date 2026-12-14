@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2377
 - **Worktree branch**: feat/2377_web-client-structured-session-view-render-markdown
 - **Started**: 2026-12-11
-- **Phase**: implement
-- **Next step**: M3: answer the SC-005 escalation, then finish T040, T042, T043 per *M3 state*, verify, PR
+- **Phase**: verify
+- **Next step**: M3: reviews A (high) and B, then PR
 
 ## Pull requests
 
@@ -82,20 +82,9 @@ M1 holds US1 and US2 (25 tasks, over the split size): the renderer swap cannot r
 None.
 
 ### M3 state
-
-M3 unit 1 handed over at the 150k cap; unit 2 (2026-12-12) rebased the work onto origin/main (969b5b4ec; M2 merge 2eaa89b80 recorded), ran the steady-state probes and escalated SC-005. Nothing pushed, no PR.
-
-**Done** (committed, ticked): T035 `lex.test.ts` (trimStreamingTail cases + prefix fuzz/invariant), T036 `streaming.test.tsx`, T037 `trimStreamingTail` in `lex.ts` + called in `Markdown.tsx`, T038 autolink-after-`](` / `](<` rule in `inline.tsx`, T039 memo `Block` (in `Markdown.tsx`, not `blocks.tsx`: it must call `blocks.renderBlock` across the module boundary so tests can spy on it; record in `drift-M3.md`), T041 `reuse.test.tsx`, T046 two e2e cases in `e2e/markdown.spec.ts` (not run: no browsers on this host). Carry-in (1) done: `useCopyOutcome` drops a pending copy via a per-press token; test in `CodeBlock.test.tsx`. `tests/support/renderWithApi.tsx` now builds the theme once per call (a new theme on each rerender re-rendered every block and made SC-007 count 39 highlights). Red/green: lex, streaming, reuse, CodeBlock reds were "trimStreamingTail is not a function", 1 md-link for `[text](http://ex`, renderBlock calls `[]`, 39 highlight calls, stale "Copied."; then lex+streaming+reuse 39/39 green. Not yet recorded in `tdd/cycle-log.md`.
-
-**Uncommitted-then-committed WIP to check first**: `CodeBlock.tsx` now defers the highlight (`useHighlighted`: plain text, then `setTimeout(…,0)` after mount, cleared on change/unmount) per T043's fallback. `CodeBlock.test.tsx`, `Markdown.test.tsx`, `safety.test.tsx` were NOT re-run after it: highlighted-span cases likely need `await act(() => new Promise((r) => setTimeout(r, 0)))` or fake timers. Revert the deferral if the escalation below drops it.
-
-**Open: T040 (docs), T042 (`perf.test.tsx` written, failing), T043.** SC-005 cannot be met; the plan's fallback proved false:
-- 500-message mount, new vs legacy (median of 5, `-w 1`, 768 MB): ratio 3.85 before the deferral, 6.60 after (noise on a loaded host).
-- RNTL 14 `render` is async (`await act`), which runs the `setTimeout(…,0)` inside the measurement, so R7's fallback moves nothing out. With fake timers (`doNotFake: ["performance"]`) and the copy `IconAction` mocked away, best case is still **3.08** (302 vs 98 ms).
-- Per kind, 100 messages each, real timers: paragraphs 38/16, lists 102/44, tables 58/12, ts code 191/10, rust code 150/10. The copy `IconAction` (with Tooltip) costs ~1.4 ms per code block (~140 of 190 ms); lexing the corpus costs 35 ms alone (legacy total ~90-115 ms).
-- The 300 KB case (carry-in 2) in `perf.test.tsx` runs out of the 768 MB heap at 6+ mounts; a steady-state probe (update one of 500 / append to 300 KB, `/tmp/autopilot-2377-m3/zz_probe.test.tsx` probe4) also OOMed: run each scenario in its own jest process.
-
-**Next step after the answer**: deferred-highlight decision (revert unless the answer keeps it), T040, T042/T043 per the answer, cycle-log entries for the reds above, verify.md (scoped gate per D10, review A high, review B), pr.md.
+Unit 4 (2026-12-14): branch merged with origin/main (ee467afcf, never rebased); M2 merge 2eaa89b80 recorded. D13 applied: SC-005 restated as steady state in spec/plan/research/tasks/quickstart; deferred highlight reverted (e5ddeb114, `CodeBlock.tsx` unchanged from M2). T035-T043, T046 ticked.
+**Gates** (web client only; no Rust in the diff, so no scoped cargo gate; e2e T046 left to CI's client-e2e: no browsers on this host): jest `perf.test.tsx` alone green (update 1 of 500: new 14 ms, legacy 64 ms, ratio 0.22); `perfLarge.test.tsx` alone green (append to 100 KB: new 75 ms, legacy 215 ms, ratio 0.35); lex, streaming, reuse, CodeBlock, Markdown, safety: 100 passed; `tsc --noEmit`, eslint (tests/markdown, tests/support, src/components/markdown) clean; `check-doc-set-complete.sh` complete.
+**First mount (information for the PR)**: 500 messages 3.85x legacy (3.08x best case); 100 KB message 2138 ms / 448 MB vs legacy 343 ms / 163 MB; 300 KB exhausts a 768 MB heap. Follow-up: #2557.
 
 ## Open escalation
 
@@ -103,4 +92,5 @@ None.
 
 ## Follow-ups not done
 
-- Review A M2 round 2 MINOR: `useCopyOutcome` does not drop a pending `copyText` result when the text changes during the press, so a streaming block can show feedback for the new text. Guard with a per-press token (M3 touches streaming).
+- Review A M2 round 2 MINOR (pending copy race): done in M3 (`useCopyOutcome` per-press token).
+- #2557: first mount of a large message is slow and memory-heavy (D13).
