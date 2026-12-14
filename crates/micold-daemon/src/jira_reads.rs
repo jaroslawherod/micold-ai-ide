@@ -30,7 +30,7 @@ pub struct JiraRefusal {
 }
 
 impl JiraRefusal {
-    fn new(code: &'static str, message: impl Into<String>) -> Self {
+    pub(crate) fn new(code: &'static str, message: impl Into<String>) -> Self {
         Self {
             code,
             message: message.into(),
@@ -39,7 +39,7 @@ impl JiraRefusal {
 }
 
 /// The code of a Jira read's failure.
-fn load_refusal(error: &IssueLoadError) -> JiraRefusal {
+pub(crate) fn load_refusal(error: &IssueLoadError) -> JiraRefusal {
     let code = match error {
         IssueLoadError::CredentialsRefused | IssueLoadError::NotSignedIn => "credentials_refused",
         IssueLoadError::NoAccess => "no_access",
@@ -77,7 +77,7 @@ fn connect(
     Ok((connection, token, state.jira_source()))
 }
 
-fn ticket_row(issue: &Issue) -> TicketRow {
+pub(crate) fn ticket_row(issue: &Issue) -> TicketRow {
     TicketRow {
         key: issue.ticket(),
         number: issue.number(),
@@ -104,43 +104,48 @@ pub async fn ticket_list(
     let state = Arc::clone(state);
     tokio::task::spawn_blocking(move || {
         let (connection, token, source) = connect(&state, &project)?;
-        let search = search.as_deref().map(str::trim).filter(|s| !s.is_empty());
-        let (tickets, complete) = match search {
-            // Jira's first hits, in its order: never the whole set, so never `complete`.
-            Some(text) => (
-                source
-                    .search_open(&connection, &token, text)
-                    .map_err(|e| load_refusal(&e))?,
-                false,
-            ),
-            None => {
-                let listing = load_within(
-                    source.as_ref(),
-                    &connection,
-                    &token,
-                    LIST_BUDGET,
-                    REQUEST_TIMEOUT,
-                )
-                .map_err(|e| load_refusal(&e))?;
-                (listing.issues, listing.complete)
-            }
-        };
-        Ok(OperationResult::Tickets {
-            total_open: tickets.len() as u64,
-            tickets: tickets.iter().map(ticket_row).collect(),
-            complete,
-        })
+        tickets_from(source.as_ref(), &connection, &token, search.as_deref())
     })
     .await
     .unwrap_or_else(|e| Err(JiraRefusal::new("jira_failed", e.to_string())))
 }
 
+/// The `TicketList` answer read through `source`: the open tickets of `connection`, or Jira's hits
+/// for `search`. **Blocking.** Shared by a daemon and the orchestrator (#2341).
+pub(crate) fn tickets_from(
+    source: &dyn JiraSource,
+    connection: &JiraConnection,
+    token: &ApiToken,
+    search: Option<&str>,
+) -> Result<OperationResult, JiraRefusal> {
+    let search = search.map(str::trim).filter(|s| !s.is_empty());
+    let (tickets, complete) = match search {
+        // Jira's first hits, in its order: never the whole set, so never `complete`.
+        Some(text) => (
+            source
+                .search_open(connection, token, text)
+                .map_err(|e| load_refusal(&e))?,
+            false,
+        ),
+        None => {
+            let listing = load_within(source, connection, token, LIST_BUDGET, REQUEST_TIMEOUT)
+                .map_err(|e| load_refusal(&e))?;
+            (listing.issues, listing.complete)
+        }
+    };
+    Ok(OperationResult::Tickets {
+        total_open: tickets.len() as u64,
+        tickets: tickets.iter().map(ticket_row).collect(),
+        complete,
+    })
+}
+
 /// The whole listing's budget, under the relay's 30 s deadline for the answer.
-const LIST_BUDGET: Duration = Duration::from_secs(25);
+pub(crate) const LIST_BUDGET: Duration = Duration::from_secs(25);
 
 /// [`load`], but within `budget`: a page is asked for only while a whole `page_timeout` still fits,
 /// so the listing ends in time. Cut short, it answers what it holds, never `complete`.
-fn load_within(
+pub(crate) fn load_within(
     source: &dyn JiraSource,
     conn: &JiraConnection,
     token: &ApiToken,
@@ -170,6 +175,15 @@ fn load_within(
 
 /// Where every issue search goes.
 const SEARCH_PATH: &str = "/rest/api/3/search/jql";
+
+/// The environment variable that points the reads at another Jira (tests and kind only).
+pub const API_URL_ENV: &str = "MICOLD_JIRA_API_URL";
+
+/// `api_url` (the value of [`API_URL_ENV`]) when not blank, else `site`; no trailing `/`.
+fn base_url(site: &str, api_url: &str) -> String {
+    let api_url = api_url.trim().trim_end_matches('/');
+    if api_url.is_empty() { site } else { api_url }.to_owned()
+}
 
 /// The whole request's budget: connect, send and read.
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
@@ -215,7 +229,13 @@ impl JiraCloud {
         token: &ApiToken,
         body: &serde_json::Value,
     ) -> Result<Vec<u8>, IssueLoadError> {
-        let url = format!("{}{SEARCH_PATH}", conn.site.as_str());
+        let url = format!(
+            "{}{SEARCH_PATH}",
+            base_url(
+                conn.site.as_str(),
+                &std::env::var(API_URL_ENV).unwrap_or_default()
+            )
+        );
         let credentials = base64::engine::general_purpose::STANDARD.encode(format!(
             "{}:{}",
             conn.email.as_str(),
@@ -310,6 +330,17 @@ impl JiraSource for JiraCloud {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_api_url_override_replaces_the_site_as_the_base() {
+        let site = "https://acme.atlassian.net";
+        assert_eq!(base_url(site, ""), site);
+        assert_eq!(base_url(site, "  "), site);
+        assert_eq!(
+            base_url(site, "http://fake-github:8080/"),
+            "http://fake-github:8080"
+        );
+    }
 
     #[test]
     fn a_missing_or_blank_token_file_is_no_token() {
