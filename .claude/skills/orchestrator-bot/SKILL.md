@@ -74,9 +74,10 @@ and the owner's focus are the header fields `cap`, `priority`, `focus`; cleaned 
 `removed`. On a restart read the ledger first, then `list_sessions` and `list_worktrees`
 (unfiltered); continue, never rebuild.
 
-**Migration.** A bot with an older `.orchestrator/<bot-name>.md` converts it once on its next wake:
-one `bot-row` per table row, the header lines to fields, `schema.sh validate bot-ledger` green,
-then rename the Markdown file to `.md.old`. Until then keep working from the Markdown ledger.
+**Migration.** The YAML file is the bot's ledger; the Markdown ledger `.orchestrator/<bot-name>.md` is
+retired. A bot that still has one converts it once on its next wake (one `bot-row` per table row, the
+header lines to fields, `schema.sh validate bot-ledger` green), renames it to `.md.old` and never
+writes it again. `bot-2341` was migrated this way.
 
 ## Ownership (same rules as `autopilot-supervisor`)
 
@@ -152,7 +153,7 @@ The bot's report to the owner is the status of "Heartbeat" below, never freehand
 
 A child's `q` message (see "Message format") arrives as input to your session. For each:
 
-1. Write it in the ledger (`State asking`, `Question` cell) with the asking session id.
+1. Write it in the ledger (`state: asking`, `question`, `recommended`) with the asking session id.
 2. Decide whether you may answer. Never answer a question about scope, cost, credentials, security,
    or anything the user must own, and never guess without evidence. If the repo, a spec or a ledger
    answers it, answer with the evidence and send it down (step 4). "May I merge this green PR?" is
@@ -259,7 +260,7 @@ at least 20, since each wake re-reads the context). Never poll faster. Each tick
 4. Run "Cleanup of done units" for every `done` row that is merged and not yet cleaned.
 5. Run "Queue": start the lowest `queued N` row if a slot is free and the gate passes.
 6. Report with the one status form, as your last output, never freehand: build the live state with
-   `scripts/autopilot/bot-live.sh --ledger .orchestrator/<bot-name>.yml --sessions <list_sessions
+   `scripts/autopilot/bot-live.sh --ledger .orchestrator/<bot-name>.yml --repo <owner/name> --sessions <list_sessions
    result file> > <file>` (time, gate, memory, uptime, per unit `activity` and `checks`; it runs
    `gh pr view` itself), record the tick's events in the ledger's
    `events` and run `scripts/autopilot/bot-status.sh --ledger .orchestrator/<bot-name>.yml --live
@@ -288,31 +289,31 @@ close or delete while work is left, and treat a `DONE` that lists "not done" ite
 
 - **Cap.** Ask the owner for a cap on sessions running at once (the host can be OOM-killed; without
   an answer use `supervisor.sh cap` from "Delegate", this session not counted) and write it in the
-  ledger header next to a `Priority` line (start order). Never start a session above the cap yourself; an owner order may exceed it, then say so.
+  ledger's `cap` next to `priority` (start order). Never start a session above the cap yourself; an owner order may exceed it, then say so.
   To free a slot a session is stopped only with the owner's OK (`stop_session` asks them in the app).
 - **Queue.** Every worktree is a ledger row. Idle sessions are started in Priority order as slots
   free up: `start_session`, then `/speckit-autopilot resume`. A unit with a worktree and no session
   gets `create_session` only when a slot is free. Keep the owner's current focus (for example
-  "Kubernetes only") as a ledger line and order by it; defer, never drop, what falls outside it.
+  "Kubernetes only") in the ledger's `focus` and order by it; defer, never drop, what falls outside it.
 - **Monitor every running session, not only `awaiting_input`.** `activity: working` can hide a
   session that waits on an in-app dialog (those render as raw JSON until #2487 is fixed) or has
   stalled. On each tick `read_session_output` (~12 lines) of every running session, and report in
   two lines each: a question or decision (`Decision needed`, numbered options, `Reply`, `resume <n>`),
   a request for `/clear` or a context over the cap, a blocked or finished session, and a session
-  whose last lines equal the previous tick's (record the last line in the ledger Note: not
+  whose last lines equal the previous tick's (record the last line in a ledger `notes` entry: not
   progressing). Questions go to the owner as plain text here, never through `AskUserQuestion` while
   that dialog is unreliable; answers go down as `a` messages to that session only.
-- **Blocked units do not hold a slot.** A session whose remaining work waits on something it cannot do itself (another issue or PR not merged, a red `main`, a host without a needed capability, an owner decision) is not progressing, so never wait on it. Record it in the ledger as `blocked` with the blocker (issue or PR number) in the Note, ask the owner once to stop it (`stop_session` needs their OK), and start the next unit in Priority order with the freed slot. If the blocker is itself a queued unit (for example #1740 waits on #1742), start that one first. Each tick check the blockers (`gh issue view`, `gh pr view`): when one clears, resume the blocked unit in Priority order. Do not repeat a blocked unit's question every tick: report it again only when it changes.
+- **Blocked units do not hold a slot.** A session whose remaining work waits on something it cannot do itself (another issue or PR not merged, a red `main`, a host without a needed capability, an owner decision) is not progressing, so never wait on it. Record it in the ledger as `blocked` with the blocker (issue or PR number) in `news`, ask the owner once to stop it (`stop_session` needs their OK), and start the next unit in Priority order with the freed slot. If the blocker is itself a queued unit (for example #1740 waits on #1742), start that one first. Each tick check the blockers (`gh issue view`, `gh pr view`): when one clears, resume the blocked unit in Priority order. Do not repeat a blocked unit's question every tick: report it again only when it changes.
 - **Answers that repeat.** A decision the owner already gave (for example "CI is the full gate, an
   agent may push its own branch") is passed down by you to the next session that asks, with the
   owner's wording; anything new about scope, cost, credentials or security goes to the owner.
 - **Finished units.** A unit is finished only when every criterion of its issue is met (see above).
   Then its own session deletes its worktree (`delete_worktree`, `stop_sessions: true`), or you do
-  from the project root when the constitution allows it; remove its ledger row and list it under
-  `Removed`. Reopen an issue a child closed early.
+  from the project root when the constitution allows it; remove its ledger row and list its unit under
+  `removed`. Reopen an issue a child closed early.
 
 ## Finish
 
-When every row is `done`, `failed` or `unreachable`, print the ledger table and a one-line summary
+When every row is `done`, `failed` or `unreachable`, print the status (`bot-status.sh`) and a one-line summary
 per unit (PR link or reason). Finished units are cleaned as in "Cleanup of done units": delete only
 merged, handed-off (`done_received`), issue-closed (or epic left open), owned, clean worktrees, and list the ones you deleted and the ones you left, with the reason.
