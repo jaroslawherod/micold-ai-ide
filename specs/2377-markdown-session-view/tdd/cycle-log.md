@@ -111,3 +111,48 @@ not drop unused exports; `apps/client/metro.config.js` resolves `lowlight` to `l
   "shows a last line of 1 or 2 fence characters in a final text": Expected "~", Received "". **Green**: a
   `final` prop on `Markdown` skips `trimStreamingTail`; `TranscriptView` passes it for user and system
   messages, `PermissionCard` for a plan. `tests/markdown` 170 passed, `tests/transcript` 188 passed.
+
+## Test-strength remediation (T047-T054, from `tdd/verification.md`)
+
+All mutations below were made in `apps/client/src`, run alone, and restored (`git diff --stat apps/client/src` empty).
+
+- **T047 (finding 1)**: `linkPolicy.test.ts` rejects `https://e.x/\u0001a`, `mailto:a@b.c\u0000`, `http://e.x/a\tb`,
+  `http://e.x/a\nb`, `https://e.x/a\u007fb`. **Red by mutation**: `CONTROL.test(target) ||` deleted from
+  `linkPolicy.ts`: 5 failed, 24 passed. Restored: `linkPolicy` + `safety` 52 passed.
+- **T048 (finding 2)**: `Block` memo comparator replaced by `() => false`, each file in its own process.
+  `perfLarge.test.tsx`: **red** (ratio 2.61 against 1.2). `perf.test.tsx` **could not catch it**: 500 one-block
+  messages, and the `Markdown` memo already spares the 499 others (ratio 0.16, 0.35 with a 40-block message,
+  1.04 with a 400-block one, all inside 1.2). A tighter bound (ratio <= 0.5 on a 400-block message) was tried
+  and dropped: green at 0.20 alone, it measured 0.63 on a loaded host, so it would flake in CI. `perf.test.tsx`
+  is unchanged; the comparator is guarded by counts instead. **Red by mutation**: with `() => false`,
+  `streaming.test.tsx` "never re-renders a complete block" fails (1 failed, 15 passed with `reuse.test.tsx`).
+  Steady state only (D13); first mount stays out of scope (#2557).
+- **T049 (finding 3)**: the Review A fixes of M1 (`0112be3f2`) and M2 (`7ab4cdad4`) were tested **after the
+  code**, not test-first, so their evidence is **red by mutation (after the code)**, one mutation per fix:
+  | Fix | Mutation | Failing test |
+  |---|---|---|
+  | Enter on a link | `inline.tsx` handler returns for every key | `safety` "opens a focused link on Enter" |
+  | Decoded destinations | `safeLinkTarget(link.href)` without `decodeEntities` | `safety` "decodes character references in a destination..." |
+  | Badge image in a link | `{ ...ctx, inLink: true }` -> `ctx` | `safety` "shows an image inside a link as alt text..." |
+  | Alt text | `decodeEntities(image.text)` for `plainText(image.tokens)` | `safety` "takes an image's alt from its parsed text..." |
+  | Highlighter throw | `catch (e) { throw e; }` in `CodeBlock.tsx` | `CodeBlock` "shows plain text when the highlighter throws" |
+  | Stale copy outcome | `useCopyOutcome` effect that clears on a changed value removed | `CodeBlock` "clears the feedback when the block's text changes" and "drops a copy still pending..." |
+  | `isFenceClosed` closers | closer regex without `[~`]*` | `highlight` "is true for a closer followed by fence characters, as marked reads it" |
+- **T050 (finding 4)**: new case in `reuse.test.tsx`, "does not run the component body again for equal props":
+  counts the `useMemo([source, final])` calls of `Markdown` (react's `useMemo` wrapped by `jest.mock`, since a spy
+  on the module does not reach named imports) during an equal-text re-render. **Red by mutation**: `React.memo`
+  dropped from `Markdown`: 20 calls instead of 0. Restored: `reuse` 4 passed. The sentence at `tasks.md:20` stays true.
+- **T051 (finding 5)**: `streaming.test.tsx` (SC-003) asserts block 0's host node (`getByText("Plan")`) is the same
+  instance at every step after block 0 completes; `reuse.test.tsx` asserts a neighbor's host node is the same
+  instance after the update and after an equal-text re-render. The spies stay: they count renders, which a
+  surviving host node does not show. **Red by mutation**: `<Block key={Math.random()}>` fails the streaming case
+  on the node check ("block 0 at length 10", ...); that plus `Markdown` unmemoized fails `reuse` on both checks.
+- **T052 (finding 6)**: three runs each, separate processes: `perf` ratio 0.16, 0.16, 0.16 (the unchanged M3 file); `perfLarge` 0.26,
+  0.26, 0.26. None above 1.2: the pair stays in the gate; no `quickstart.md` change.
+- **T053 (finding 7)**: the 300 KB case moved to `tests/markdown/largeMessage.test.tsx` with `jest.setTimeout(30_000)`;
+  `Markdown.test.tsx` (22 passed) runs at `NODE_OPTIONS=--max-old-space-size=768` with the default timeout.
+- **T054 (findings 8, 9)**: `e2e/markdown.spec.ts`: `waitForTimeout(300)` replaced by `settle(page)` (two animation
+  frames after the input, so the click's handlers and any request they start have run); the "some feedback on
+  every engine" case keeps accepting either outcome: which one an engine gives with no grant and no stub depends
+  on its clipboard policy, which no run has shown (close review F1); the two cases above it pin each outcome
+  where the engine allows it. Not run here (no browser on this host); CI's client-e2e on the close PR runs it.
