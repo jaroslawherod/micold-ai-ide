@@ -960,7 +960,7 @@ jobs:
       ${{ !cancelled()
       && needs.classify.result == 'success'
       && needs.classify.outputs.docs_only != 'true'
-      && needs.classify.outputs.run_e2e == 'true' }}
+      && (github.event_name != 'pull_request' || needs.classify.outputs.daemon_runtime == 'true') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
