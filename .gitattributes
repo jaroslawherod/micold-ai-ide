@@ -164,6 +164,7 @@ scripts/tests/chart-conformance.test.sh micold-kube
 scripts/tests/chart-check.test.sh     micold-kube
 scripts/tests/install-kube-tools.test.sh micold-kube
 scripts/tests/e2e-kind.test.sh         micold-kube
+scripts/tests/e2e-kind-common.test.sh  micold-kube
 # The local kind stack (#1732 M5): its cluster, web image, scripts and their tests.
 deploy/kind/**                        micold-kube
 /Dockerfile.web                       micold-kube
