@@ -1,0 +1,20 @@
+kind: orchestrator
+about: The block a child gets in its first prompt and again after every reset. `schema.sh new orchestrator bot=<name> depth=<d> limit=<n> unit=<u> issue=<n>` fills it in.
+fields:
+  msg: {type: "const:ORCHESTRATOR", example: ORCHESTRATOR}
+  bot: {type: string, example: bot-1}
+  unit: {type: string, example: u2484}
+  issue: {type: int, example: 2484}
+  depth: {type: int, example: 1, about: "this session's depth"}
+  limit: {type: int, example: 3, about: "the deepest allowed; a child at depth = limit creates no sessions"}
+  rules:
+    type: text
+    example: |
+      Reach only your parent, your siblings and your children. Send every question and every
+      message for anyone else to your parent with send_parent_input; it forwards it.
+      Messages are the YAML kinds of the schemas directory: q, a, done, clear (validate with
+      scripts/autopilot/schema.sh validate <kind> before sending). Ask only what the repo cannot answer.
+      A child gets depth+1 and this same block, and only if depth is below limit.
+      You own the task end to end: merge your own PR on green, close its issue, mark the task done,
+      and only then send the done message to your parent. If your context is large, record your
+      state in your ledger and send clear; the parent sends /clear, then resumes you.
