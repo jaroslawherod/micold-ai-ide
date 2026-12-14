@@ -20,7 +20,7 @@ tail -6 "$log"
 ```
 
 It waits for `ci complete`, runs the verdict guard and squash-merges pinned to the head; never merge
-by hand (`gate-hook.sh` denies it), `--delete-branch` or `--admin`. Tooling-only diffs: [ci.md](ci.md). The e2e jobs run on a PR only on demand: [e2e.md](e2e.md), before merging a change they cover.
+by hand (`gate-hook.sh` denies it), `--delete-branch` or `--admin`. Tooling-only diffs: [ci.md](ci.md). A docs-only chore (no tests, only the completeness check): [docs-only.md](docs-only.md). The e2e jobs run on a PR only on demand: [e2e.md](e2e.md), before merging a change they cover.
 
 ## A verdict belongs to one head
 

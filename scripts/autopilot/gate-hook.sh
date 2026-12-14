@@ -41,7 +41,7 @@ if [[ $cmd =~ $re_gitdir ]]; then cd "${BASH_REMATCH[1]}" 2>/dev/null || exit 0;
 top=$(git rev-parse --show-toplevel 2>/dev/null) && cd "$top" || exit 0
 b=$(git branch --show-current 2>/dev/null)
 [ -n "$b" ] || exit 0
-ledger=$(grep -lxF -- "- **Worktree branch**: $b" specs/*/autopilot.md specs/*/autopilot-*.md specs/*/bugs/*.autopilot.md specs/quick/*.autopilot.md 2>/dev/null | head -1)
+ledger=$(grep -lxF -e "- **Worktree branch**: $b" -e "worktree_branch: $b" specs/*/autopilot.md specs/*/autopilot-*.md specs/*/bugs/*.autopilot.md specs/quick/*.autopilot.md specs/*/autopilot.yml specs/*/autopilot-*.yml specs/*/bugs/*.autopilot.yml specs/quick/*.autopilot.yml 2>/dev/null | head -1)
 [ -n "$ledger" ] || exit 0
 
 deny() { printf 'autopilot gate: %s\n' "$*" >&2; exit 2; }

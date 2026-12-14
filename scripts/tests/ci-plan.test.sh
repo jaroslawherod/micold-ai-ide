@@ -91,7 +91,7 @@ plan "suite file" '.shell == ["beta.test.sh"]' scripts/tests/beta.test.sh
 plan "script without a suite" '.shell == ["alpha.test.sh","beta.test.sh","lib.test.sh"]' scripts/gamma.sh
 # #2463: a path only the shell suites read selects no crate, unless a crate names it.
 plan "script alone builds no crate" '.rust.crates == [] and .rust.shards == 0 and (.full | not)' scripts/alpha.sh
-for f in site/index.html evals/a.yaml .claude/agents/a.md; do
+for f in site/index.html evals/a.yaml .claude/settings.json; do
   plan "shell-only path: $f" '.rust.crates == [] and (.shell | length) == 3 and (.full | not)' "$f"
 done
 plan "mise.toml still builds the workspace" '.rust.crates == ["core","daemon","e2e","tool"]' mise.toml
