@@ -1106,6 +1106,29 @@ impl InProcess {
     /// hand-over ([`Self::note_upstreams`]) once the order is sent, so a change of a credential
     /// reaches the work (FR-042).
     async fn with_upstreams(&self, daemon: &str, order: WorkOrder) -> Result<WorkOrder, ApiError> {
+        let task = order.task_id.as_str().to_owned();
+        let mut order = self.with_project_upstreams(daemon, order).await?;
+        // Every edge's MCP servers, one grant per task and server, revoked when the task ends
+        // (#2051, FR-006): the daemon's relay presents it to `/v1/edge-mcp/<edge>/<server>`.
+        if self.announced(daemon, micold_core::work_order::CAP_MCP_RELAY) {
+            let proxy = self.shared.edges().proxy();
+            let mut grants = std::mem::take(&mut order.upstreams);
+            for edge in self.shared.edges().names() {
+                for server in micold_core::edge::ServerName::ALL {
+                    grants.extend(proxy.mint(&task, &edge, server));
+                }
+            }
+            order = order.with_upstreams(grants);
+        }
+        Ok(order)
+    }
+
+    /// [`Self::with_upstreams`] for the credentials mapped to the order's project.
+    async fn with_project_upstreams(
+        &self,
+        daemon: &str,
+        order: WorkOrder,
+    ) -> Result<WorkOrder, ApiError> {
         let Some(tokens) = self.tokens.clone() else {
             return Ok(order);
         };

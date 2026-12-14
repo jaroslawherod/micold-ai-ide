@@ -562,6 +562,13 @@ where
         .contains(EDGE_MCP)
         .then(|| shared.edges().link_up(daemon, shared.wall_secs()))
         .flatten();
+    let calls = edge.as_ref().and_then(|_| {
+        daemon
+            .as_str()
+            .parse()
+            .ok()
+            .map(|name| shared.edges().proxy().attach(name, ping_tx.clone()))
+    });
     let reset = hub.reset_signal(daemon, generation).unwrap_or_default();
     // A revocation published between the connect check and this registration found no link to
     // close: look again now that the link can be reset (FR-014).
@@ -574,6 +581,9 @@ where
             hub.reset_link(daemon);
         }
     }
+    // One deadline for the whole loop: built inside `select!` it restarted on every frame and tick,
+    // so a busy link never reached its certificate's expiry.
+    let mut expire = expiry(identity.as_ref());
     let mut timer = tokio::time::interval(CHECK_INTERVAL);
     timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut open = true;
@@ -581,6 +591,9 @@ where
     let mut nonce = 0_u64;
     let mut end = |open: &mut bool| {
         drop(linked.take());
+        if let Some(calls) = &calls {
+            calls.close();
+        }
         if std::mem::take(open) {
             // The id is free before the clients hear the link is gone, so a daemon that links
             // again at once is not refused as already linked. The link is unhooked as well, so
@@ -625,18 +638,19 @@ where
                 if let Some(edge) = &edge {
                     edge.seen(shared.wall_secs());
                 }
-                match inbound(hub, daemon, &payload) {
+                match inbound(hub, daemon, calls.as_ref(), &payload) {
                     Inbound::Goodbye | Inbound::Invalid => end(&mut open),
                     Inbound::Handled => {}
                     Inbound::Renew(csr_pem) => {
                         let reply = renew(shared, &mut identity, csr_pem).await;
+                        expire = expiry(identity.as_ref());
                         if let Ok(reply) = control_payload(&reply) {
                             let _ = ping_tx.send(Bytes::from(reply)).await;
                         }
                     }
                 }
             }
-            () = expiry(identity.as_ref()) => {
+            () = &mut expire => {
                 // The certificate the link stands on ran out unrenewed: the daemon must link again
                 // with a valid one, and a revoke always finds a serial to signal (FR-012, FR-014).
                 tracing::warn!(%daemon, "link certificate expired; closing the link");
@@ -802,7 +816,12 @@ enum Inbound {
 
 /// One frame from a daemon: a routed frame goes to its client, `Goodbye` ends the link, any other
 /// message is ignored.
-fn inbound(hub: &Hub, daemon: &WireDaemonId, payload: &[u8]) -> Inbound {
+fn inbound(
+    hub: &Hub,
+    daemon: &WireDaemonId,
+    calls: Option<&super::edge_proxy::LinkCalls>,
+    payload: &[u8],
+) -> Inbound {
     let Ok((envelope, _)) = EnvelopeHeader::parse(payload) else {
         return Inbound::Invalid;
     };
@@ -812,6 +831,12 @@ fn inbound(hub: &Hub, daemon: &WireDaemonId, payload: &[u8]) -> Inbound {
             Ok(ClientMsg::RenewRequest { csr_pem }) => Inbound::Renew(csr_pem),
             Ok(ClientMsg::LinkAck { conn, seq }) => {
                 hub.daemon_acked(daemon, conn.0, seq);
+                Inbound::Handled
+            }
+            Ok(ClientMsg::EdgeMcp { frame }) => {
+                if let Some(calls) = calls {
+                    calls.deliver(frame);
+                }
                 Inbound::Handled
             }
             Ok(_) => Inbound::Handled,
@@ -867,13 +892,15 @@ async fn renew(shared: &Shared, identity: &mut Option<LinkIdentity>, csr_pem: St
 }
 
 /// Resolves when the link's certificate expires; never for a link without one.
-async fn expiry(identity: Option<&LinkIdentity>) {
+fn expiry(
+    identity: Option<&LinkIdentity>,
+) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> {
     let Some(identity) = identity else {
-        return std::future::pending().await;
+        return Box::pin(std::future::pending());
     };
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());
     let left = identity.not_after().saturating_sub(now) + 1;
-    tokio::time::sleep(std::time::Duration::from_secs(left)).await;
+    Box::pin(tokio::time::sleep(std::time::Duration::from_secs(left)))
 }

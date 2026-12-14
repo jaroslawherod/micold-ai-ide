@@ -31,6 +31,7 @@ pub mod tls;
 pub mod virtual_conn;
 
 use dial::Handshake;
+pub use dial::{edge_frame, EdgeLink};
 
 /// What this daemon announces it can do.
 /// `work-order/1` (#2126 M5a): this daemon executes `ClientMsg::WorkOrder`.
@@ -235,7 +236,44 @@ pub fn spawn_certified(
             .capabilities
             .insert(micold_core::orchestrator::announce::CERT_RENEW_CAPABILITY.to_owned());
     }
-    spawn_link(config, announcement, served, BacklogBound::default(), cert)
+    spawn_link(
+        config,
+        announcement,
+        served,
+        BacklogBound::default(),
+        cert,
+        None,
+    )
+}
+
+/// [`spawn_with`] (a certified link, no daemon state) handing the orchestrator's MCP frames to
+/// `edge` (#2051).
+pub fn spawn_edge(
+    config: &Arc<DaemonConfig>,
+    announcement: LinkAnnouncement,
+    edge: EdgeLink,
+) -> Option<LinkHandle> {
+    let cert = match renew::LinkCert::from_config(config) {
+        Ok(cert) => cert.map(Arc::new),
+        Err(e) => {
+            tracing::warn!(error = %e, "the enrolled certificate cannot be read");
+            None
+        }
+    };
+    let mut announcement = announcement;
+    if cert.is_some() {
+        announcement
+            .capabilities
+            .insert(micold_core::orchestrator::announce::CERT_RENEW_CAPABILITY.to_owned());
+    }
+    spawn_link(
+        config,
+        announcement,
+        None,
+        BacklogBound::default(),
+        cert,
+        Some(edge),
+    )
 }
 
 /// [`spawn_with`], keeping at most `bound` of each conn's unacknowledged output (#1730): a test
@@ -247,7 +285,7 @@ pub fn spawn_bounded(
     served: Option<Arc<crate::state::DaemonState>>,
     bound: BacklogBound,
 ) -> Option<LinkHandle> {
-    spawn_link(config, announcement, served, bound, None)
+    spawn_link(config, announcement, served, bound, None, None)
 }
 
 fn spawn_link(
@@ -256,11 +294,20 @@ fn spawn_link(
     served: Option<Arc<crate::state::DaemonState>>,
     bound: BacklogBound,
     cert: Option<Arc<renew::LinkCert>>,
+    edge: Option<EdgeLink>,
 ) -> Option<LinkHandle> {
     let carrier = carrier_of(config)?;
     let reporter = Reporter::new(carrier.name());
     let state = reporter.tx.subscribe();
-    let task = tokio::spawn(run(carrier, announcement, reporter, served, bound, cert));
+    let task = tokio::spawn(run(
+        carrier,
+        announcement,
+        reporter,
+        served,
+        bound,
+        cert,
+        edge,
+    ));
     Some(LinkHandle { state, task })
 }
 
@@ -439,6 +486,7 @@ async fn run(
     state: Option<Arc<crate::state::DaemonState>>,
     bound: BacklogBound,
     cert: Option<Arc<renew::LinkCert>>,
+    edge: Option<EdgeLink>,
 ) {
     let mut link = Link {
         announcement,
@@ -449,6 +497,7 @@ async fn run(
         state,
         bound,
         cert,
+        edge,
     };
     loop {
         if link
@@ -494,6 +543,8 @@ struct Link {
     bound: BacklogBound,
     /// The enrolled certificate, presented at connect and renewed over the link (#1729 M2).
     cert: Option<Arc<renew::LinkCert>>,
+    /// The edge hook, when an edge process rides this link (#2051).
+    edge: Option<EdgeLink>,
 }
 
 impl Link {
@@ -525,6 +576,7 @@ impl Link {
                     &mut self.conns,
                     self.bound,
                     self.cert.clone(),
+                    self.edge.as_ref(),
                 )
                 .await;
                 if let Err(e) = &ended {

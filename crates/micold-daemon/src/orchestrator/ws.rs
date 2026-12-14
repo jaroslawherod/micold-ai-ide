@@ -89,6 +89,8 @@ pub struct ApiOptions {
     pub authenticator: Option<Arc<dyn Authenticator>>,
     /// The `/auth/*` service on this listener (#1733); without one every `/auth/*` path is 404.
     pub auth_http: Option<Arc<AuthHttp>>,
+    /// The edges' MCP endpoint `/v1/edge-mcp/*` (#2051, M2); without it those paths are 404.
+    pub edge_mcp: Option<Arc<super::edge_proxy::EdgeProxy>>,
     /// The owner's user operations (#1733 M4); without them the four requests are refused
     /// `unsupported`.
     pub users: Option<Arc<super::user_ops::UserOps>>,
@@ -117,6 +119,7 @@ impl Default for ApiOptions {
             backlog: BACKLOG,
             authenticator: None,
             auth_http: None,
+            edge_mcp: None,
             users: None,
             auth_timeout: AUTH_TIMEOUT,
             github_api: super::github_api::base_url(),
@@ -172,10 +175,24 @@ pub async fn serve(
         let allow = Arc::clone(&allow);
         let handshake = options.handshake;
         let auth_http = options.auth_http.clone();
+        let edge_mcp = options.edge_mcp.clone();
         sockets.spawn(async move {
             let _slot = slot;
             let target = tokio::time::timeout(handshake, peek_path(&stream)).await;
             if let Ok(Some(path)) = &target {
+                if super::edge_proxy::is_edge_path(path) {
+                    let mut stream = stream;
+                    let reply = match edge_mcp {
+                        Some(proxy) => tokio::time::timeout(Duration::from_secs(90), proxy.serve(&mut stream))
+                            .await
+                            .ok()
+                            .and_then(Result::ok)
+                            .unwrap_or_else(|| super::http_min::Reply::error(408, "request_timeout")),
+                        None => super::http_min::Reply::error(404, "not_found"),
+                    };
+                    let _ = super::http_min::write_reply(&mut stream, &reply).await;
+                    return;
+                }
                 if auth_http::is_auth_path(path) {
                     match auth_http {
                         Some(http) => http.serve(stream).await,

@@ -128,7 +128,11 @@ impl Writer {
 pub struct TaskBook {
     inner: Mutex<Inner>,
     writer: Mutex<Option<Writer>>,
+    on_end: Mutex<Option<EndHook>>,
 }
+
+/// What runs when a task ends.
+type EndHook = std::sync::Arc<dyn Fn(&str) + Send + Sync>;
 
 impl Drop for TaskBook {
     /// Writes what is still queued before the process lets go of the store.
@@ -227,10 +231,21 @@ impl TaskBook {
 
     /// The task is over (or was refused): forget it.
     pub fn end(&self, daemon: &str, task: &TaskId) {
-        let mut inner = self.lock();
-        if inner.rows.remove(&key(daemon, task)).is_some() {
-            self.write(Write::Delete(daemon.to_owned(), task.clone()));
+        {
+            let mut inner = self.lock();
+            if inner.rows.remove(&key(daemon, task)).is_some() {
+                self.write(Write::Delete(daemon.to_owned(), task.clone()));
+            }
         }
+        let hook = self.on_end.lock().expect("end hook lock").clone();
+        if let Some(hook) = hook {
+            hook(task.as_str());
+        }
+    }
+
+    /// Run `hook` with the task's id whenever a task ends (#2051: its edge grants are revoked).
+    pub fn on_end(&self, hook: impl Fn(&str) + Send + Sync + 'static) {
+        *self.on_end.lock().expect("end hook lock") = Some(std::sync::Arc::new(hook));
     }
 
     /// `daemon` announced `boot_id`. A changed one means the daemon restarted: its running tasks
