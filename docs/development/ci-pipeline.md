@@ -25,7 +25,7 @@ shapes:
 | `static Linux daemons (musl)` | runs; skipped on a pull request with no Rust-affecting path | **skipped** |
 | `mutants on the diff` | pull requests only, and only with a Rust-affecting path | **skipped** |
 | `assertion freeze (advisory)` | runs; skipped on a proven main push | **skipped** |
-| `sandbox against a real runtime (linux)` | runs on main pushes and nightly; on a pull request only with [daemon-runtime paths](#path-gated-jobs) or `full-ci` | **skipped** |
+| `sandbox against a real runtime (linux)` | [on demand](#e2e-on-demand) on a pull request (#2527: ~19 min); main pushes, nightly and dispatch always | **skipped** |
 | `remote daemon over a real sshd (linux)` | runs on main pushes and nightly; on a pull request only with [daemon-runtime paths](#path-gated-jobs) or `full-ci` | **skipped** |
 | `web client` | runs on main pushes and nightly; on a pull request only with [web client paths](#path-gated-jobs) | **skipped** |
 | `orchestrator end to end on kind` (3 shards), `local stack on kind`, `web client e2e on the real stack` | [on demand](#e2e-on-demand) on a pull request; main pushes, nightly and dispatch always | **skipped** |
@@ -153,7 +153,7 @@ The other, `daemon_runtime`, is true when **any** touched path is declared `mico
 `Cargo.lock`, the toolchain pins (`rust-toolchain.toml`, `.cargo/config.toml`),
 `packaging/sandbox/**` and `packaging/basic/**` (the two images the sandbox job builds),
 `scripts/basic-image-hash.sh`, and **`ci.yml` itself**.
-It gates `sandbox against a real runtime` (15–20 minutes), and `remote daemon over a real sshd` (about 5 minutes) with the same rule as above: always on
+It gates `remote daemon over a real sshd` (about 5 minutes; `sandbox against a real runtime`, 15–20 minutes, moved to [on demand](#e2e-on-demand) in #2527): always on
 `main` pushes and the nightly, on a pull request only when `daemon_runtime` is true, which `full-ci`
 forces. One attribute serves all three jobs: they test the same crates, the sandbox jobs only add
 the image directories, and the sshd job is never the critical path, so a second attribute would
@@ -582,7 +582,9 @@ build passed. The skipped jobs are shown as skipped precisely so the two are nev
 The e2e jobs (#2475) are `orchestrator end to end on kind` (shards `base`, `auth`, `tokens`),
 `local stack on kind` and `web client e2e on the real stack`. They take 13 to 35 minutes each, so a
 pull request does not run them by default: classify's `run_e2e` output is false there and they are
-skipped, not failed.
+skipped, not failed. `sandbox against a real runtime` (~19 min, #2527) follows the same rule: the
+`micold-daemon-runtime` path gate fired on nearly every Rust change, so it now runs on `run-e2e`, and
+always on main, the nightly and a dispatch.
 
 - **On a pull request**: label it **`run-e2e`** (`full-ci` and `ci:full` also run them), or run
   `gh workflow run ci.yml --ref <branch>`. Applying the label starts a fresh run. The label runs all
