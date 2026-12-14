@@ -11,6 +11,8 @@
 #   - the config checksum rollout (FR-010): a changed ConfigMap changes the checksum annotation and
 #     rolls the pod;
 #   - Secret rotation (US3-3): a changed OAuth Secret and a rollout, and the new pod reads the new file.
+# The orchestrator process is read from a Ready, non-terminating pod through a detached ephemeral
+# container whose log is read after it terminates (an attached `kubectl debug -i` can lose the output, #2547).
 # Needs docker or podman, kind, kubectl, helm, cargo and openssl; Linux amd64 only (a skip line elsewhere).
 #
 #   MICOLD_E2E_CLUSTER  kind cluster name (micold-prod)   MICOLD_E2E_NAMESPACE  release namespace (micold)
