@@ -1268,6 +1268,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # the user-guide gate below compares against the merge base
+      # #2476: the completeness check of a documentation-only change. Every file a touched spec
+      # directory, skill or agent requires is still there; it judges no wording and takes seconds.
+      # Its own cases first, as for the gates below. Pull requests only: a push to main was checked.
+      - name: The completeness check's own cases
+        run: scripts/tests/check-doc-set-complete.test.sh
+      - name: Every file a touched doc set requires is present
+        if: github.event_name == 'pull_request'
+        run: |
+          git fetch --quiet origin "${{ github.base_ref }}"
+          scripts/check-doc-set-complete.sh "origin/${{ github.base_ref }}" HEAD
       - name: Required user-guide docs exist
         run: |
           test -f docs/user-guide/sandboxed-daemon.md

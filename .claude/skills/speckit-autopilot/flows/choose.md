@@ -9,7 +9,9 @@ Read at entry, before any unit. Every run follows one of four flows, at one effo
 | **feature** (full) | new behaviour | [feature.md](feature.md) |
 | **chore** (no Spec Kit) | CI, build, tooling, tests, docs, dependency or config bumps: no behaviour a user sees | [chore.md](chore.md) |
 
-Decide in this order. The command's own words win over labels; labels win over your reading.
+Decide in this order. The command's own words win over labels; labels win over your reading. The
+flow the bot expects (the orchestrator block, taken from the issue's `flow:*` labels) counts as
+those labels: confirm it from the issue and the diff, or override it and say why in the ledger.
 
 1. **The user named it**, with an issue (`bug #702`, `#702 bugfix`, `chore low #587`) or with text
    (`bug: …`; `quick:`, `ci:`, `build:` and `docs:` mean chore): that flow and level, whatever the
@@ -47,8 +49,9 @@ it costs and what it skips. Put the level in the same question's options when it
 
 ## Record it
 
-- Pass the labels you read and the flow and level you chose to the first unit; it writes them in
-  the ledger's **Input** and **Effort** lines.
+- Checks, model and effort follow the flow: [cost.md](cost.md). Pass the labels you read, the bot's
+  expected flow and the flow, level, model and effort you chose to the first unit; it writes them in
+  the ledger's **Input**, **Kind**, **Effort** and **Model** lines and checks the flow against the diff.
 - Write the choice back to the issue: [../tasks/issue.md](../tasks/issue.md).
 
 Next: the chosen flow's file. A unit that later returns `NEXT:`: [switch.md](switch.md).

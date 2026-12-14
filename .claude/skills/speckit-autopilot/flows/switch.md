@@ -14,6 +14,11 @@ The issue stays the same. Move its label with
 with what the old unit found as its scope. The new unit creates its own ledger; the old unit
 closed its own before it returned.
 
+A docs task whose diff touches code, or a path a script or test reads, switches before the PR: to
+chore (CI or scripts) when nothing a user sees changes, else as above. A switch to a heavier flow
+re-applies the model table: new subagents use the heavier model at once; the session only through
+a fresh one.
+
 ## Effort caps
 
 | Flow | Cap |

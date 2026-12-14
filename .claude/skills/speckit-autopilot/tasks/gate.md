@@ -8,8 +8,7 @@ the diff touches, so a failure it can find in a minute does not cost a CI round 
 |---|---|
 | Rust code or tests | `scripts/autopilot/scoped-gate.sh`: fmt, then clippy and tests of the changed crates |
 | Scripts | `bash scripts/tests/<the suite of the changed script>.test.sh` |
-| Only `specs/` | `scripts/check-criteria-observables.sh specs/<dir>/spec.md` |
-| Only `docs/`, `.claude/` or `*.md` | `mise run test-scripts` |
+| Docs-only (`docs/`, `*.md`, `specs/`, `.claude/skills/`, `.claude/agents/`, ledgers) | `scripts/check-doc-set-complete.sh origin/main HEAD`; no test, no wording review. A touched `spec.md` also `scripts/check-criteria-observables.sh specs/<dir>/spec.md` |
 
 - **Never run the full gate or a workspace-wide test run** in a unit: no `mise run gate`, no
   `mise run test`, no `cargo test --workspace`. Each links one executable per top-level `tests/*.rs`

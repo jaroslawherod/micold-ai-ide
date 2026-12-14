@@ -14,6 +14,9 @@ New behaviour. The whole Spec Kit flow, shipped as reviewed milestones.
 Omit means the session model; an orchestrator on Sonnet passes `model: "opus"` instead (dispatch). Continued with a red CI log, a unit also reads
 [red-ci](../tasks/red-ci.md).
 
+**Requires:** the full chain: tests and TDD artifacts per milestone, a fresh reviewer on spec, plan and
+tasks, reviews A and B, `speckit-tdd-verify` at the close.
+
 - **Keeps everything:** a fresh reviewer on spec, plan and tasks; reviews A (`high`) and B on
   every milestone; cheap local checks between rounds, CI as the full gate;
   `speckit-tdd-verify` at the close.
