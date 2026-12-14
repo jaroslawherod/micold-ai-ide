@@ -123,11 +123,20 @@ orchestrator_pod() {
 
 # in_orchestrator <script>: run a busybox script in an ephemeral container that shares the orchestrator
 # container's process namespace (the image is distroless). The script waits for what it reads to
-# appear (an event, not a fixed delay) and exits non-zero after 60 s, printing what it saw.
+# appear (an event, not a fixed delay) and exits non-zero after 60 s, printing what it saw. Its output
+# is read from the container's log once it has terminated: an attached `kubectl debug -i` loses the
+# output of a script that finishes before the attach completes (an empty read, the flake of #2547).
 in_orchestrator() {
-  local pod
+  local pod name="dbg-$RANDOM$RANDOM" code="" _
   pod="$(orchestrator_pod)" || { say "no Ready orchestrator pod" >&2; return 1; }
-  k -n "$NS" debug "pod/$pod" -q -i --image=docker.io/library/busybox:1.37.0 --target=orchestrator --profile=general -- sh -c "$1"
+  k -n "$NS" debug "pod/$pod" -q --image=docker.io/library/busybox:1.37.0 --target=orchestrator --profile=general -c "$name" -- sh -c "$1" >/dev/null || return 1
+  for _ in $(seq 1 120); do
+    code="$(k -n "$NS" get pod "$pod" -o jsonpath="{.status.ephemeralContainerStatuses[?(@.name==\"$name\")].state.terminated.exitCode}" 2>/dev/null || true)"
+    [ -n "$code" ] && break
+    sleep 1
+  done
+  k -n "$NS" logs "$pod" -c "$name" 2>&1 || true
+  [ "$code" = 0 ]
 }
 
 # secret_scan: every random value is searched for in `helm get values`, a container's environment and
