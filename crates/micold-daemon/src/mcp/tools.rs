@@ -487,12 +487,14 @@ fn read_call(
 ) -> Result<Value, OpError> {
     let project = caller_project(state, caller)?;
     let modes = state.session_modes(&project.path);
+    let skips = state.resume_skips(&project.path);
     let parents = state.worktree_parent_views(&project.path);
     let scope = Scope::new(&project, &parents, caller);
     let context = Context {
         caller,
         project: &project,
         modes: &modes,
+        resume_skips: &skips,
         parents: &parents,
         scope: &scope,
     };
@@ -940,12 +942,14 @@ async fn session_row_now(
     blocking(move || {
         let project = caller_project(&st, caller)?;
         let modes = st.session_modes(&project.path);
+        let skips = st.resume_skips(&project.path);
         let parents = st.worktree_parent_views(&project.path);
         let scope = Scope::new(&project, &parents, caller);
         Context {
             caller,
             project: &project,
             modes: &modes,
+            resume_skips: &skips,
             parents: &parents,
             scope: &scope,
         }
@@ -1874,11 +1878,13 @@ async fn worktree_row(
     blocking(move || {
         let project = caller_project(&st, caller)?;
         let modes = st.session_modes(&project.path);
+        let skips = st.resume_skips(&project.path);
         let parents = st.worktree_parent_views(&project.path);
         let context = Context {
             caller,
             project: &project,
             modes: &modes,
+            resume_skips: &skips,
             parents: &parents,
             scope: &Scope::unrestricted(),
         };
@@ -2586,11 +2592,13 @@ async fn session_reply(
     let row = blocking(move || {
         let project = caller_project(&st, caller)?;
         let modes = st.session_modes(&project.path);
+        let skips = st.resume_skips(&project.path);
         let parents = st.worktree_parent_views(&project.path);
         let context = Context {
             caller,
             project: &project,
             modes: &modes,
+            resume_skips: &skips,
             parents: &parents,
             scope: &Scope::unrestricted(),
         };
@@ -2778,6 +2786,8 @@ struct Context<'a> {
     caller: SessionId,
     project: &'a ProjectSnapshot,
     modes: &'a BTreeMap<SessionId, TerminalMode>,
+    /// Why the startup resume sweep left a session that was running down, by session (#2479).
+    resume_skips: &'a BTreeMap<SessionId, String>,
     /// Each linked worktree's parent (spec 1857), by directory name.
     parents: &'a BTreeMap<String, ParentView>,
     /// What the caller may see (spec 1857, FR-015).
@@ -3090,6 +3100,10 @@ impl Context<'_> {
             "worktree": worktree_ref(s),
             "is_caller": s.id == self.caller,
         });
+        // A session that was running when the daemon stopped, not running now: say why (#2479).
+        if let Some(reason) = self.resume_skips.get(&s.id) {
+            row["resume"] = json!(format!("skipped: {reason}"));
+        }
         // The worktree's parent (spec 1857, FR-009); independent of `origin` below (FR-011).
         if let Some(dir) = &s.worktree_dir {
             insert_parent(&mut row, self.parents.get(dir));
