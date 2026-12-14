@@ -367,6 +367,12 @@ YAML_TOKEN_FIELDS = {"Model": "model_name", "Effort": "effort_level", "Cache rea
                      "Cache write": "cache_write", "Wall s": "wall_s", "Tool calls": "tool_calls"}
 
 
+def yaml_row(r):
+    """A report row as the YAML ledger's `tokens` mapping."""
+    return {YAML_TOKEN_FIELDS.get(c, c.lower().replace(" ", "_")): r[c] if c in NUM else str(r[c])
+            for c in TOKEN_COLS}
+
+
 def yaml_ledger(text):
     """A YAML ledger (schemas/ledger.yml) as the view the report reads, or None for Markdown."""
     if re.search(r"^## ", text, re.M):
@@ -433,9 +439,8 @@ def fmt_row(vals):
 
 def append_ledger(ledger, phase, effort, paths):
     text = Path(ledger).read_text()
-    if yaml_ledger(text):
-        sys.exit(f"{ledger}: a YAML ledger's tokens are read, not yet appended by --ledger")
-    before = token_rows(text)
+    y = yaml_ledger(text)
+    before = y["rows"] if y else token_rows(text)
     seen = defaultdict(lambda: dict.fromkeys(NUM, 0))
     for r in before:
         if r["Kind"] == "unit":
@@ -449,7 +454,7 @@ def append_ledger(ledger, phase, effort, paths):
             continue
         new.append(dict(r, **d, Phase=phase, Kind="unit", Effort=effort, **{"Review rounds": "-"}))
     allunits = [r for r in before + new if r["Kind"] == "unit"]
-    rounds = len([c for c in section_rows(text, "Review rounds") if c[0]])
+    rounds = len(y["reviews"]) if y else len([c for c in section_rows(text, "Review rounds") if c[0]])
     tot = dict.fromkeys(NUM, 0)
     per_model = defaultdict(lambda: dict.fromkeys(NUM, 0))
     for r in allunits:
@@ -460,6 +465,12 @@ def append_ledger(ledger, phase, effort, paths):
     new.append(dict(base, Kind="total", Unit="run", Model="-", **tot) | {"Review rounds": rounds})
     for m, v in sorted(per_model.items()):
         new.append(dict(base, Kind="model", Unit=f"model:{m}", Model=m, **v))
+    if y:
+        sys.path.insert(0, str(Path(__file__).resolve().parent / "autopilot"))
+        import schema
+        schema.list_add(ledger, "tokens", [yaml_row(r) for r in new])
+        print(f"{ledger}: appended {len(new)} tokens row(s) for phase {phase}")
+        return
     lines = [fmt_row(r) for r in new]
     if not re.search(r"^## Tokens\s*$", text, re.M):
         head = ["", "## Tokens", "", TOKEN_INTRO, "", "| " + " | ".join(TOKEN_COLS) + " |",
