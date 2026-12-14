@@ -68,4 +68,13 @@ Y
 "$R" "$tmp/y" >"$tmp/y.md"
 ok "yaml ledger summed" "$(grep '^| #9 | 11 | 110 | 5 | 3 | 57 |' "$tmp/y.md")" "| #9 | 11 | 110 | 5 | 3 | 57 | 0.87 |"
 ok "yaml done-line" "$(python3 -I "$T" --done-line "$tmp/y/l.autopilot.yml")" "Tokens: #9 flow=chore input=11 cache_read=110 cache_write=5 output=3 cost_eq=57"
+
+# --ledger on a YAML ledger appends `tokens` rows (unit rows, then total and model rows), layout kept
+printf 'flow: chore\nissue: 9\nstarted: 2026-12-09\n# keep me\ntokens: []\nreviews:\n  - {review: A, round: 1, scope: C, head: h, verdict: OK}\nhandover: None.\n' >"$tmp/w.autopilot.yml"
+python3 -I "$T" --ledger "$tmp/w.autopilot.yml" --phase chore "$tmp/sess.jsonl" >/dev/null
+ok "yaml unit rows" "$(grep -c 'kind: unit' "$tmp/w.autopilot.yml")" "2"
+ok "yaml done-line after append" "$(python3 -I "$T" --done-line "$tmp/w.autopilot.yml" | cut -d" " -f1-7)" "Tokens: #9 flow=chore input=25 cache_read=350 cache_write=28 output=13"
+ok "yaml layout kept" "$(grep -c '^# keep me\|^handover: None.' "$tmp/w.autopilot.yml")" "2"
+python3 -I "$T" --ledger "$tmp/w.autopilot.yml" --phase again "$tmp/sess.jsonl" >/dev/null
+ok "yaml no double count" "$(grep -c 'kind: unit' "$tmp/w.autopilot.yml")" "2"
 exit $fail
