@@ -296,6 +296,24 @@ micold_orchestrator_shutting_down 0
         assert_eq!(Metrics::default().render(), GOLDEN);
     }
 
+    /// Each (channel, direction) pair has its own counter slot, in render order.
+    #[test]
+    fn each_byte_counter_has_its_own_slot() {
+        let pairs = [
+            (Channel::Link, Direction::In, 0),
+            (Channel::Link, Direction::Out, 1),
+            (Channel::Client, Direction::In, 2),
+            (Channel::Client, Direction::Out, 3),
+        ];
+        for (channel, direction, index) in pairs {
+            assert_eq!(
+                Metrics::bytes_index(channel, direction),
+                index,
+                "{channel:?}/{direction:?}"
+            );
+        }
+    }
+
     /// FR-010: every label value comes from a closed enum; adding a variant breaks this match.
     #[test]
     fn every_label_value_is_rendered() {
