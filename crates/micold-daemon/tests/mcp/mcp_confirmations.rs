@@ -947,8 +947,9 @@ mod through_the_tool_server {
         assert!(exists(&f.state, sid(OTHER)), "nothing was deleted");
     }
 
-    /// US1 s4: a call without the id after a timeout is a new request with a new prompt and id;
-    /// the retained one stays and its follow-up still gets its allow.
+    /// US1 s4, as amended by #2522: a call without the id after a timeout is a new request with a
+    /// new prompt and id, and it withdraws the timed-out twin's retained prompt, so the window
+    /// shows one dialog for the one call.
     #[tokio::test(flavor = "current_thread")]
     async fn a_call_without_the_id_after_a_timeout_opens_a_new_prompt() {
         let f = fixture().await;
@@ -956,25 +957,19 @@ mod through_the_tool_server {
         let first = left_pending(&mut a, delete_other(&f)).await;
 
         let again = delete_other(&f);
+        assert_eq!(
+            next_confirmation(&mut a).await,
+            DaemonMsg::ConfirmationWithdrawn { id: first },
+            "the timed-out twin's prompt is withdrawn"
+        );
         let second = prompt_id(&next_confirmation(&mut a).await);
         assert_ne!(second, first, "a new prompt with a new id");
-        f.state.answer_confirmation(second, false);
-        let result = within("the new call", again).await.unwrap();
-        assert_eq!(category(&result), "refused_by_policy", "{result}");
+        f.state.answer_confirmation(second, true);
         assert_eq!(
             next_confirmation(&mut a).await,
             DaemonMsg::ConfirmationWithdrawn { id: second }
         );
-
-        f.state.answer_confirmation(first, true);
-        assert_eq!(
-            next_confirmation(&mut a).await,
-            DaemonMsg::ConfirmationWithdrawn { id: first },
-            "the retained prompt was still shown"
-        );
-        let result = within("the follow-up", follow_up_delete_other(&f, first))
-            .await
-            .unwrap();
+        let result = within("the new call", again).await.unwrap();
         assert_eq!(result["isError"], json!(false), "{result}");
         assert!(!exists(&f.state, sid(OTHER)), "deleted");
     }

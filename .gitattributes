@@ -50,6 +50,16 @@ specs/**      micold-docs
 # own runtime state (`worktrees/`, local settings), which is untracked and not prose.
 .claude/skills/** micold-docs
 
+# Spec Kit prose the coding agent reads (#2523): the constitution and its history, the document
+# templates, and the extension command and template markdown. Checked for readers: no crate, script,
+# workflow or test opens them; only `.specify/scripts/bash/*` (code, left undeclared) resolves
+# templates, and nothing in CI runs those. The rest of `.specify/` -- scripts, JSON and YAML config,
+# manifests, registries, workflows, extension README/LICENSE -- stays code.
+.specify/memory/**                micold-docs
+.specify/templates/**             micold-docs
+.specify/extensions/*/commands/** micold-docs
+.specify/extensions/*/templates/** micold-docs
+
 # Read by a test, so a test input rather than documentation: feature 027's §A table is the list of
 # gates the three-platform matrix is claimed to run, and
 # `crates/micold-core/tests/quickstart_a_runs_everywhere.rs` compares it against `ci.yml`. If this
