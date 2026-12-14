@@ -826,6 +826,7 @@ async fn ask_user(
     };
     if let Some(follow_up) = asking.follow_up {
         let (asked_target, asked_binding) = tokio::select! {
+            biased; // an answer already given wins over a hangup in the same poll (#2466)
             answer = state.follow_up(follow_up) => answer?,
             () = asking.hangup.cancelled() => return ConfirmOutcome::Abandoned.into_result(),
         };
