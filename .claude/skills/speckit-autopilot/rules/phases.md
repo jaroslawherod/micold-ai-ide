@@ -1,0 +1,34 @@
+# Phases: who runs each, on which model, with which gates
+
+Each flow file ([feature](../flows/feature.md), [bugfix](../flows/bugfix.md),
+[bug](../flows/bug.md), [chore](../flows/chore.md)) is a fixed list of phases. Its table has:
+
+- **Executes**: `unit` is a fresh subagent dispatched with its own `model` and effort and a
+  self-contained prompt ([../tasks/dispatch.md](../tasks/dispatch.md), [delegate.md](delegate.md));
+  `self` is the orchestrating agent on its own model (dispatch, merge, handoff).
+- **Model** and **Effort**: `omit` is the session model. Judgment phases (spec, plan, a `full`
+  milestone, debugging) take it; mechanical phases (tasks list, `light` and `docs` milestones,
+  re-review rounds, checks, log triage) take `"sonnet"` at a lower effort. **Haiku is never a
+  session or unit model** ([../flows/cost.md](../flows/cost.md)); only `Explore` and workers inside a
+  unit may use it. The effort row of cost.md still sets the session's; a unit's effort is the table's.
+
+## Overrides
+
+The orchestrator may override a phase or task from the ledger: a task that proves hard moves to a
+stronger model, a trivial one moves down. It writes the change and why in the ledger's *Decisions*
+(phase `dispatch`) and in the task's *Tasks* row (**Model, effort**). A unit never overrides itself.
+
+## Per task
+
+For each task in tasks.md (feature, bugfix; the bug and chore ledgers carry one row) the ledger's
+*Tasks* table records, in this order, **before the task starts** and while it runs:
+
+- the assignee (`M<K>` unit and session), model and effort, `Executes`, and the **State**
+  (`queued`, `running`, `done`);
+- the PR, once there is one;
+- the **gate list**: *Gates run* (`<gate>: <result>`) and *Gates excluded* (`<gate>: <reason>`),
+  chosen from [../tasks/gate.md](../tasks/gate.md) and CI's plan. A gate left out without a reason
+  is a review finding ([../rubrics/conformance.md](../rubrics/conformance.md)).
+
+`scripts/autopilot/handoff-check.sh` fails the handoff while a task is not `done` or has no gate
+entry with a result or a reason.

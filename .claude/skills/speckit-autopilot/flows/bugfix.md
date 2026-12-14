@@ -3,10 +3,15 @@
 Broken behaviour that a spec describes wrongly or misses: a requirement, a scenario or a task
 marked done that is not. The spec is patched and the fix ships as one milestone. Two units, one PR.
 
-| Unit | Task files, in order | `model` |
-|---|---|---|
-| Bugfix | [bugfix](../tasks/bugfix.md), [review](../tasks/review.md), [review-rounds](../tasks/review-rounds.md) | `effort:high` or none: omit (session model). `effort:low`, or a report that already names the root cause and the fix: `"sonnet"` |
-| Milestone | [implement](../tasks/implement.md), [verify](../tasks/verify.md), review-rounds, [gate](../tasks/gate.md), [pr](../tasks/pr.md) | the `TIER` the bugfix unit returned: `full` omit, `light` `"sonnet"` |
+Order, by the real skills: `speckit-bugfix-report`, `speckit-bugfix-patch`, `speckit-bugfix-verify`,
+then `speckit-implement`. Columns: [phases](../rules/phases.md).
+
+| Phase (unit) | Executes | Model | Effort | Task files, in order |
+|---|---|---|---|---|
+| Bugfix | unit | `effort:high` or none: omit (session model). `effort:low`, or a report that already names the root cause and the fix: `"sonnet"` | high; `"sonnet"`: medium | [bugfix](../tasks/bugfix.md), [review](../tasks/review.md), [review-rounds](../tasks/review-rounds.md) |
+| Milestone | unit | the `TIER` the bugfix unit returned: `full` omit, `light` `"sonnet"` | `full` medium, `light` low | [implement](../tasks/implement.md), [verify](../tasks/verify.md), review-rounds, [gate](../tasks/gate.md), [pr](../tasks/pr.md) |
+| Re-review, round 2+ | unit | `"sonnet"` | medium | review-rounds |
+| Dispatch, merge, handoff | self | session | session | the orchestrator's merge and handoff |
 
 The bugfix unit opens no PR: dispatch the milestone unit at once, with the BUG record and the fix's
 task IDs. Continued with a red CI log, the milestone unit also reads [red-ci](../tasks/red-ci.md).

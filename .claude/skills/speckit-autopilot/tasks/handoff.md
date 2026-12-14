@@ -3,8 +3,9 @@
 When: the run's last PR has merged (the close PR, the bugfix's fix PR, or the bug or chore PR).
 
 1. `scripts/autopilot/handoff-check.sh <ledger>`. It checks the tree is clean, every commit is on
-   `origin/main` (by patch, since a squash-merge makes new SHAs), and every PR reads `MERGED`. If it
-   prints `NOT DONE`, report exactly what remains, and stop here.
+   `origin/main` (by patch, since a squash-merge makes new SHAs), every PR reads `MERGED`, and the
+   ledger's *Tasks* are all `done` with each gate run (result) or excluded (reason). If it prints
+   `NOT DONE`, report exactly what remains, and stop here.
 2. Record the tokens. Every flow: post the `Tokens:` line of the units' `DONE` messages (their sum
    for a multi-unit run) as an issue comment, so a run whose ledger is not committed (bug, chore,
    plan) keeps its numbers: `gh issue comment <issue> --body "Tokens: …"`. Feature and bugfix runs
@@ -18,7 +19,11 @@ When: the run's last PR has merged (the close PR, the bugfix's fix PR, or the bu
    unit description, and put it in the final message (and in an issue comment when you have a GitHub tool).
    Sums across runs: `scripts/autopilot/token-report.sh`.
 3. Close the issue: [issue.md](issue.md), *Done*.
-4. Send this, with a `PushNotification`:
+4. Remove the run's own worktree once `scripts/autopilot/safe-to-remove.sh` says `SAFE` and the
+   worktree-removal rule of #2480 allows it ([../rules/ownership.md](../rules/ownership.md)); until
+   that lands the message below asks the user to.
+5. Send this, with a `PushNotification`; it states every task in the ledger is done and every gate
+   was run or excluded with a reason:
 
 ```
 ✅ WORK COMPLETE — #<issue> <feature or task> (<flow>)
@@ -27,6 +32,7 @@ Delivered (all merged to main):
   M2 #<pr> — <deliverable>        (bug, chore: #<pr> — <what changed>)
 Decisions: <n> made by you, <m> resolved by me from repo evidence — see <ledger path>
 Follow-ups not done: <none | list>
+Tasks: all done; gates: all run or excluded with a reason.
 This worktree has no uncommitted work, no unpushed commits and no open PRs.
 👉 You can remove this worktree in micold IDE now — that also cleans up its branch.
 ```

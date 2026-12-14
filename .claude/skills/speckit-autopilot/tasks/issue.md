@@ -17,7 +17,9 @@ in their name.
   `scripts/autopilot/issue.sh new <branch> "<title>" "$SCRATCHPAD/issue-body.md" <flow> [high|low]`.
   It prints `ISSUE_NEW #<n>`, and labels the issue `bug` (bug, bugfix) or `enhancement` (feature)
   beside its flow. The title is the task in one line, in the user's words, with no `feat:` prefix.
-- **Record** `#<n>` as the ledger's **Issue**: pass it to the first unit, with the labels read.
+- **Record** `#<n>` as the ledger's **Issue**: pass it to the first unit, with the labels read. When
+  the first unit returns, comment the ledger's path and branch on the issue (`Ledger: <path>
+  (branch <branch>)`): the bot reads the unit's ledger from there, not from the transcript.
 - **Switch:** `scripts/autopilot/issue.sh flow <n> <new-flow> [high|low]`
   ([../flows/switch.md](../flows/switch.md)).
 - **Status** (beside the labels): `start` and `done` set it themselves; the orchestrator also runs

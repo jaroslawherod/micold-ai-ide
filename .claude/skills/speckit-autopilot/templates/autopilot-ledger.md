@@ -26,6 +26,16 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|---|---|
 | M1 | T001–T018 | full | … | #… | pending / in-progress / in-review / ci / merged |
 
+## Tasks
+
+One row per task in tasks.md (bug, chore: one row `C`/`B`). Written before the task starts, kept
+true while it runs ([rules/phases.md](../rules/phases.md)). Gate cells hold `<gate>: <result or reason>`
+entries split by `;`. `handoff-check.sh` fails on a task not `done` or without a gate entry.
+
+| Task | Assignee (unit, session) | Model, effort | Executes | State | PR | Gates run | Gates excluded |
+|---|---|---|---|---|---|---|---|
+| T001 | M1 unit, <session id> | sonnet, medium | unit | queued / running / done | #… | scoped-gate: green at <sha> | e2e: on demand only (#2475) |
+
 ## Decisions
 
 | # | Phase | Question | Answer | By | Evidence |

@@ -4,7 +4,7 @@ When: the chore flow starts. The scope is the issue's text. No spec, plan or tas
 
 1. **Ledger.** Create it from [../templates/autopilot-ledger.md](../templates/autopilot-ledger.md)
    as `specs/quick/<YYYY-MM-DD>-<issue>-<slug>.autopilot.md`, **Kind** `chore`, **Issue** and
-   **Input** from your prompt, one milestone row `C`. The directory is gitignored: the ledger is
+   **Input** from your prompt, one milestone row `C`, and one *Tasks* row `C` with its gate list ([gate.md](gate.md)). The directory is gitignored: the ledger is
    never committed. Also write the **Model** line and the chore's kind, **docs-only** or **CI or
    scripts** ([../flows/cost.md](../flows/cost.md)), decided from the issue's paths; the bot's
    expected flow is confirmed or overridden here.

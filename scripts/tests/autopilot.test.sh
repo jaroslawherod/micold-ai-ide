@@ -145,6 +145,24 @@ echo z > z.txt; git add -A; git commit -qm unpushed
 check "handoff fails on a missing ledger" 1 'ledger nope.md not found' "$S/handoff-check.sh" nope.md
 check "handoff lists an unmerged commit" 1 '1 commit\(s\) not on origin/main' "$S/handoff-check.sh" "$d/ledger.md"
 
+# The per-task table: every task `done`, every task with a gate entry that has a result or a reason.
+d="$(new_repo)"; cd "$d/wt"; export GH_FIXTURES="$d/fx"
+ledger "$d/ledger.md" wt done 10
+pr_json "$d/fx" 10 MERGED > "$d/fx/pr-10.json"
+tasks_ledger() {  # tasks_ledger <state> <gates run> <gates excluded>
+  cp "$d/ledger.md" "$d/tasks.md"
+  printf '\n## Tasks\n\n| Task | Assignee | Model, effort | Executes | State | PR | Gates run | Gates excluded |\n|---|---|---|---|---|---|---|---|\n| T001 | M1 unit, s1 | sonnet, medium | unit | %s | #10 | %s | %s |\n' "$1" "$2" "$3" >> "$d/tasks.md"
+}
+tasks_ledger done "scoped-gate: green" "e2e: on demand (#2475)"
+check "handoff passes when every task is done with gates" 0 '^OK$' "$S/handoff-check.sh" "$d/tasks.md"
+tasks_ledger running "scoped-gate: green" "e2e: on demand (#2475)"
+check "handoff lists a task that is not done" 1 'task T001 is running, not done' "$S/handoff-check.sh" "$d/tasks.md"
+tasks_ledger done "" ""
+check "handoff lists a task with no gate entry" 1 'task T001 has no gate' "$S/handoff-check.sh" "$d/tasks.md"
+tasks_ledger done "scoped-gate" "e2e: "
+check "handoff lists a gate without result or reason" 1 'task T001: gate "scoped-gate" has no result or reason' "$S/handoff-check.sh" "$d/tasks.md"
+check "handoff lists an empty reason" 1 'task T001: gate "e2e" has no result or reason' "$S/handoff-check.sh" "$d/tasks.md"
+
 # A squash-merged multi-commit branch has no one-to-one commits on main (git cherry shows `+`), but the trees match.
 d="$(new_repo)"; cd "$d/wt"; export GH_FIXTURES="$d/fx"
 ledger "$d/ledger.md" wt done 10
