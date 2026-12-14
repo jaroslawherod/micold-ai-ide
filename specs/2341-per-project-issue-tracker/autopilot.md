@@ -10,22 +10,23 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2341
 - **Worktree branch**: feat/2341_make-jira-and-github-issues-integration-a
 - **Started**: 2026-12-10
-- **Phase**: implement (M1 PR open)
-- **Next step**: M1 PR CI and merge (orchestrator)
+- **Phase**: implement (M2)
+- **Next step**: M2 PR open, CI and merge (orchestrator)
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
 | #2345 | design (spec, plan, tasks) | merged | c3b204eca29c65a9164591ea88a3d7eec7ddf038 |
-| #2367 | M1 | open | |
+| #2367 | M1 | merged | 42c0013e4defe0de485dd3990490208caa494a04 |
+| #2562 | M2 | open | |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T012 | full | Tracker setting and Jira token saved per project over the client API | #2367 | PR open |
-| M2 | T013–T022 | full | Issue and ticket lists follow a set tracker; new refusal codes | | pending |
+| M1 | T001–T012 | full | Tracker setting and Jira token saved per project over the client API | #2367 | merged |
+| M2 | T013–T022 | full | Issue and ticket lists follow a set tracker; new refusal codes | #2562 | PR open |
 | M3 | T023–T031 | full | Work orders carry the tracker; daemon MCP/prompt facts follow it | | pending |
 | M4 | T032–T047 | full | *Issue tracker* group on the project card; *New worktree* gating; default tracker for new projects | | pending |
 | M5 | T048–T057 | full | Migration step 3 (switches and Jira tokens into project settings), one-time notice | | pending |
@@ -48,9 +49,22 @@ table was updated to match (speckit-analyze I3, review F1).
 | D2 | clarify | Does a daemon in local mode (no orchestrator) need its own per-project tracker setting? | No: it keeps today's switches and Jira tokens; FR-008/US3 apply to linked daemons; FR-012 migrates it when it links | agent-resolved | docs/user-guide/daemon-configuration.md#a-stateless-daemon-and-what-a-restart-does; spec.md#assumptions (web client only UI) |
 | D3 | clarify | Can a project use GitHub issues and Jira at the same time? | No: exactly one tracker (GitHub issues, Jira or None); a project that had both migrates to Jira with a one-time notice on its card (FR-001, FR-012, US2 scenario 8) | decided by user | AskUserQuestion 2026-12-10 |
 | D4 | clarify | Does a worktree from an issue of a tracker the project no longer uses keep a live status? | No: it keeps its link and last status read; that tracker is not read again (FR-010) | agent-resolved | spec.md FR-010, US1 scenario 1 |
+| D5 | implement (M2) | Does #2485 (plan flow: "GitHub by default, Jira only when a project is named") change M2's design? | No: #2485 sets where the autopilot skill files its own plan tasks (scripts/autopilot/plan-tasks.sh, schema `tracker`), not the product's per-project tracker; nothing in spec FR-001..FR-012 or the client-api contract changes | agent-resolved | commit 0d19661cf (skill, schema and scripts only, no crates/ or apps/ files) |
+| D6 | implement (M2) | `ReviewStatus` with a repository override: one read or two? | Two: pull request rows from the remote with its token, issue rows from the override with its owner's token, merged; an issue-read failure fails the review as today. No remote and no override: `ListIssues` says `no_github_repository`, `ReviewStatus` keeps `no_github_remote` (its PR rows cannot be read). Jira with no token always relays until `issue-tracker/1` exists (M3) | agent-resolved | contracts/client-api.md "Reads that follow the setting"; T015 wording |
 
 | # | Phase | Question | Answer | By | Evidence |
 |---|---|---|---|---|---|
+
+## Gates (M2)
+
+| Tasks | Gates run | Gates excluded |
+|---|---|---|
+| T013 | `cargo test -p micold-e2e --lib fake_` 11 passed; clippy `-p micold-e2e --all-targets` clean; scoped gate | kind e2e: CI only (no cluster on this host) |
+| T014, T020, T021 | `cargo test -p micold-daemon --test orchestrator ws_github_api` 7 passed; `ws_project_tracker`, `ws_projects`, `project_registry` 25 passed; clippy `-p micold-daemon --all-targets` clean; scoped gate | full gate and workspace tests: left to CI (user instruction, 6 GiB memory limit) |
+| T015, T019 | `ws_jira` 6 passed; `--lib jira` 22 passed; clippy clean; scoped gate | as above |
+| T016 | clippy `-p micold-e2e --all-targets` clean; compiles | kind e2e `tokens::issue_tracker`: CI only (no cluster) |
+| T017, T022 | client Jest: issues, tickets, i18n, session errors 157 passed | `tests/i18n/screens.test.tsx` and client `tsc --noEmit`: fail on this host for missing `lowlight`/`marked` modules, outside the diff; CI runs both |
+| T018 | `--lib jira` 22 passed (`the_api_url_override_replaces_the_site_as_the_base`) | `scripts/tests/chart-local.test.sh`: SKIP, helm not on PATH; CI runs it |
 
 ## Review rounds
 
@@ -74,6 +88,10 @@ table was updated to match (speckit-analyze I3, review F1).
 | Review B M1 | 2 | M1 | c2dafbf13aa69ceb7014d8c95223a1b0a7f39a46 | 66af7ed78e506fad732bf03ca7224f0dca2647b7:c2dafbf13aa69ceb7014d8c95223a1b0a7f39a46 | CLEAN: TS 332 passed, tsc clean, no plan drift; Rust core 2481 passed, orchestrator 518/1 (restart load flake, passes alone) [conformance, sonnet re-review of the rebase onto main] |
 | Review A M1 | 6 | M1 | 8b70c1a49c0490a494cb9ae6c6f6a484db36eebd | a2ee0c7780e9d8e332fa7a27389c2f7e7fef9b34:8b70c1a49c0490a494cb9ae6c6f6a484db36eebd | CLEAN: no findings; not counted (conflict resolution) [sonnet re-review of the second rebase onto main: test-file conflict in client_api_schema.rs, schema regenerated] |
 | Review B M1 | 3 | M1 | 8b70c1a49c0490a494cb9ae6c6f6a484db36eebd | a2ee0c7780e9d8e332fa7a27389c2f7e7fef9b34:8b70c1a49c0490a494cb9ae6c6f6a484db36eebd | CLEAN: no plan drift, tsc clean, schema additive over main; Rust: scoped gate fmt+clippy green, M1 tests pass (core schema 5, orchestrator ws_project_tracker 10); core lib process::tests x2 fail locally, pre-existing, untouched file [conformance, sonnet re-review of the second rebase onto main] |
+| Review A M2 | 1 | origin/main...HEAD | f5be18e47eec7fb3556a36b4c0b22b819efaa5b0 | c2e4ff4390287f1c292e0d76d4e839545f3dc6b5:f5be18e47eec7fb3556a36b4c0b22b819efaa5b0 | CHANGES: r1 1 MAJOR (fmt: `jira_api` module order in orchestrator/mod.rs; fixed by cargo fmt), 3 MINOR (F4 doc of `find_project` moved back, fixed; F2 env read in `JiraCloud::post`, F3 `check()` drops a connection on a bad base_url: Follow-ups); D6 points left out as settled [code-review high, opus] |
+| Review B M2 | 1 | origin/main...HEAD | f5be18e47eec7fb3556a36b4c0b22b819efaa5b0 | c2e4ff4390287f1c292e0d76d4e839545f3dc6b5:f5be18e47eec7fb3556a36b4c0b22b819efaa5b0 | CHANGES: 1 MAJOR (M2 gate list missing; fixed, prose only: ledger *Gates (M2)*), 1 MINOR (T018 no red observed: accepted, the pure `base_url` test was written with the code). Verify: ws_github_api 7, ws_jira 6, client 110 passed; kind e2e CI only; no plan drift [conformance, sonnet] |
+| Review A M2 | 2 | fix diff | 7828e58834b089e9c276087d32f5e625a658f866 | 2de911a777a25778a4f535ea9d682dfa2ba52c93:7828e58834b089e9c276087d32f5e625a658f866 | CLEAN: r2 confirms F1 (fmt --check exits 0) and F4 fixed, the Internal-on-store-failure decline stands [sonnet re-review] |
+| Review B M2 | 1 | M2 | 7828e58834b089e9c276087d32f5e625a658f866 | c2e4ff4390287f1c292e0d76d4e839545f3dc6b5:f5be18e47eec7fb3556a36b4c0b22b819efaa5b0 | MINOR-ONLY: r1 MAJOR (gate list) fixed prose only in the ledger, MINOR T018 red accepted; bound to the head of review A's fmt and doc fix, no code change of B's own [conformance, sonnet] |
 
 ## Declined review findings
 
@@ -81,6 +99,7 @@ table was updated to match (speckit-analyze I3, review F1).
 |---|---|---|---|
 | design | Review design r1 (PR 2345) | MINOR: SC-004 not named on any *Satisfies* line | MINOR, left so the verdict keeps its head; M1 unit adds SC-004 to M1's *Satisfies* (FR-014, which it measures, is already there); done in M1 |
 | design | Review design r1 (PR 2345) | MINOR: T062–T064 in no milestone | Documented convention: polish/docs tasks go to the close unit (Milestone notes) |
+| M2 | Review A M2 r1 | MINOR note (over the cap): `issues()`/`reviews()` answer Internal when the registry store fails | Kept: without the registry the tracker is unknown, and FR-010 forbids reading a tracker the project has not chosen; failing is the safe answer |
 | M1 | Review A r1 | MAJOR F5: refuse `githubIssues` with no repository override on a non-GitHub remote | Not in the spec or contract: `other_host` is "repository on another host than the remote" (contracts/client-api.md). A project without a GitHub repository is answered by the reads (M2), and M4's default tracker must not be refused by this check. The fallback to the identity's forge for an unsplittable URL was applied |
 | M1 | Review A r1 | MINOR F6: a non-Owner with a bad repository entry gets `invalid_input` before `forbidden` | The entry is read at parse time on purpose (research R7: a typed entry is not a malformed request); the contract sets no precedence, and the refusal names only the user's own input |
 
@@ -94,6 +113,9 @@ None.
 
 ## Follow-ups not done
 
+- M2 review A r1 MINOR F2: `JiraCloud::post` reads the test-only `MICOLD_JIRA_API_URL` on each request (as the plan told T018, like `github_api::API_URL_ENV`); injecting the base as `ApiOptions` does would keep a stray env value from sending Basic credentials to another host.
+- M2 review A r1 MINOR F3: `jira_api::answer` uses `ProjectJira::check()`, so an unparsable stored `base_url` turns a complete connection into `not_connected`; parse only the connection on the read path.
+- M2 scoped gate: fmt, clippy green; `micold-daemon --lib` 660 passed, 1 failed `git_credential::tests::get_without_a_file_prints_nothing_and_exits_zero`, environmental (a real GitHub credential in this host's environment; untouched file, as in M1).
 - M1 review A r3 MINOR F1: `set_project_jira_token` checks `registered()` then writes the token with no lock shared with `delete_project`; a delete in between leaves a token file with no row (crates/micold-daemon/src/orchestrator/projects.rs). Take one lock, or re-check after the write. Candidate for M2.
 - M1 review A r3 MINOR F2: `delete_project` only logs a failed token-file removal after deleting the row; clear the file first, or sweep orphan token files when the store opens.
 - M1 review A r3 MINOR F3: the protocol mock's `updateProject` stores the tracker as sent; the orchestrator forces `origin: "user"`, `notice: null` and checks the Jira fields (packages/protocol/src/mock/index.ts).

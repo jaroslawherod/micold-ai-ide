@@ -10,6 +10,7 @@ import { SnapshotProvider } from "../../src/features/sidebar/SnapshotProvider";
 import { SEARCH_PAUSE_MS, matchIssues } from "../../src/features/projects/IssuePicker";
 import { localeStore } from "../../src/i18n/localeStore";
 import { renderWithApi } from "../support/renderWithApi";
+import { TRACKER_REFUSALS } from "../support/trackerRefusals";
 
 jest.setTimeout(20_000);
 
@@ -85,6 +86,19 @@ describe("a worktree from a GitHub issue (#2061 M4c2)", () => {
     await press(screen.getByRole("button", { name: "Nowy worktree w project-11" }));
     await press(screen.getByRole("radio", { name: "Ze zgłoszenia GitHub" }));
     expect(screen.getByRole("alert")).toHaveTextContent("GitHub CLI na maszynie demona nie jest zalogowane.");
+  });
+
+  // #2341 T017 (FR-011): a project's tracker refuses the read, named by its *Issue tracker* setting.
+  it.each(TRACKER_REFUSALS)("shows %s naming the project's Issue tracker setting", async (reason, en, pl) => {
+    const mock = createMockApi();
+    mock.api.orchestrator.listIssues = () => Promise.reject(new ApiError("refused", reason));
+    await openIssuePicker(mock);
+    expect(screen.getByRole("alert")).toHaveTextContent(en);
+    await press(screen.getByTestId("new-worktree-cancel"));
+    await act(async () => localeStore.getState().setLocale("pl"));
+    await press(screen.getByRole("button", { name: "Nowy worktree w project-11" }));
+    await press(screen.getByRole("radio", { name: "Ze zgłoszenia GitHub" }));
+    expect(screen.getByRole("alert")).toHaveTextContent(pl);
   });
 });
 

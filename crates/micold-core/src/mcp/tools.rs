@@ -772,7 +772,10 @@ const TOOLS: &[Tool] = &[
             blocks, its parent and sub-issues, labels, assignees, milestone, project fields and \
             linked pull requests (only the kinds it has; a kind that cannot be read is listed under \
             not_readable; details_error when none could be read). Being blocked is reported, never \
-            enforced. Fails while GitHub issues are turned off in Settings.",
+            enforced. Fails while GitHub issues are turned off in Settings. The new worktree's \
+            depth is its parent's plus one (the project root is 0); deeper than \
+            session.max_depth (default 3) is refused with depth_limit before anything is \
+            created: hand that work to your parent session (send_parent_input) instead.",
         properties: || {
             session_parameter_properties(json!({
                 "branch": {"type": "string", "minLength": 1,
@@ -874,7 +877,10 @@ const TOOLS: &[Tool] = &[
             Code session is structured, in permission mode auto, unless structured: false asks for \
             a terminal one. Optional model, effort and permission_mode choose how the session \
             starts (Claude Code only; any of them makes it a structured session, in permission \
-            mode auto unless given); permission_mode \"bypass\" needs confirm_bypass: true.",
+            mode auto unless given); permission_mode \"bypass\" needs confirm_bypass: true. \
+            A worktree deeper than session.max_depth (it was made before the maximum was \
+            lowered) gets no new session: depth_limit; start_session still starts its existing \
+            ones.",
         properties: || {
             session_parameter_properties(json!({
                 "worktree": {"type": "string", "minLength": 1,
