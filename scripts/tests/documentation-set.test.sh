@@ -39,6 +39,8 @@ expect README.md                                  set
 expect CLAUDE.md                                  set
 expect LICENSE                                    set
 expect .claude/skills/reclaim-disk/SKILL.md       set
+expect .claude/agents/autopilot-unit.md           set
+expect .orchestrator/ledger.md                    set
 
 echo
 echo "== deleted paths still classify (check-attr never touches the worktree) =="
