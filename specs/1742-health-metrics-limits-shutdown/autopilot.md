@@ -98,3 +98,5 @@ None.
 - speckit-analyze F6: plan.md now states unix-socket links get the socket close as their reconnect notice (no 1012); spec unchanged.
 
 <Defects found outside this flow's work, scope deliberately cut, etc. Copied into the handoff.>
+
+- M2 red CI (run 49350513476, web client diff coverage 40%: mock `rateLimitNext` uncovered): added a jest test in packages/protocol/tests/mockProjects.test.ts; passes locally.
