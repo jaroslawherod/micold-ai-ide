@@ -1,0 +1,11 @@
+kind: pr
+about: A PR's body. `schema.sh render pr <file>` writes the Markdown and ends it with `Refs #<issue>`, never Closes.
+fields:
+  title: {type: string, example: "ci(autopilot): schemas (#2484)", about: "ends with (#<issue>)"}
+  issue: {type: int, example: 2484}
+  flow: {type: "enum:flow", example: chore}
+  why: {type: text, example: "Why the change."}
+  proof: {type: text, example: "How it was proven: the failing test, or the completeness check."}
+  classify: {type: string, example: "Flow: chore (docs-only), CI classify docs_only=true", about: "the CI classify line"}
+  local_checks: {type: list, of: string, min: 1, example: ["scripts/tests/autopilot-schema.test.sh green at 483fefbad"]}
+  followups: {type: list, of: string, min: 0, example: []}

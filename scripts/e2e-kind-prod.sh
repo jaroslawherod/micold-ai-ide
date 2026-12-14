@@ -11,6 +11,8 @@
 #   - the config checksum rollout (FR-010): a changed ConfigMap changes the checksum annotation and
 #     rolls the pod;
 #   - Secret rotation (US3-3): a changed OAuth Secret and a rollout, and the new pod reads the new file.
+# The orchestrator process is read from a Ready, non-terminating pod through a detached ephemeral
+# container whose log is read after it terminates (an attached `kubectl debug -i` can lose the output, #2547).
 # Needs docker or podman, kind, kubectl, helm, cargo and openssl; Linux amd64 only (a skip line elsewhere).
 #
 #   MICOLD_E2E_CLUSTER  kind cluster name (micold-prod)   MICOLD_E2E_NAMESPACE  release namespace (micold)
@@ -105,16 +107,49 @@ else
   say "gateway suite: skipped, crates/micold-e2e/tests/gateway is T042 and waits for #1742"
 fi
 
+# orchestrator_pod: the name of the orchestrator pod that is Ready and not terminating. A pod being
+# replaced by a rollout still reports phase Running, and a `kubectl debug` on it reads a dying process
+# (or none), so wait for a live one instead of taking the first Running pod.
+orchestrator_pod() {
+  local name="" _
+  for _ in $(seq 1 60); do
+    name="$(k -n "$NS" get pods -l app.kubernetes.io/component=orchestrator -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.metadata.deletionTimestamp}{"\n"}{end}' 2>/dev/null | awk 'NF==1 {print $1; exit}')"
+    if [ -n "$name" ] && k -n "$NS" wait "pod/$name" --for=condition=Ready --timeout=5s >/dev/null 2>&1; then
+      printf '%s' "$name"
+      return 0
+    fi
+    sleep 2
+  done
+  return 1
+}
+
+# in_orchestrator <script>: run a busybox script in an ephemeral container that shares the orchestrator
+# container's process namespace (the image is distroless). The script waits for what it reads to
+# appear (an event, not a fixed delay) and exits non-zero after 60 s, printing what it saw. Its output
+# is read from the container's log once it has terminated: an attached `kubectl debug -i` loses the
+# output of a script that finishes before the attach completes (an empty read, the flake of #2547).
+in_orchestrator() {
+  local pod name="dbg-$RANDOM$RANDOM" code="" _
+  pod="$(orchestrator_pod)" || { say "no Ready orchestrator pod" >&2; return 1; }
+  k -n "$NS" debug "pod/$pod" -q --image=docker.io/library/busybox:1.37.0 --target=orchestrator --profile=general -c "$name" -- sh -c "$1" >/dev/null || return 1
+  for _ in $(seq 1 120); do
+    code="$(k -n "$NS" get pod "$pod" -o jsonpath="{.status.ephemeralContainerStatuses[?(@.name==\"$name\")].state.terminated.exitCode}" 2>/dev/null || true)"
+    [ -n "$code" ] && break
+    sleep 1
+  done
+  k -n "$NS" logs "$pod" -c "$name" 2>&1 || true
+  [ "$code" = 0 ]
+}
+
 # secret_scan: every random value is searched for in `helm get values`, a container's environment and
 # the logs; a hit names the label, never the value.
 secret_scan() {
   local env_dump logs values label value pod
   values="$(helm get values micold -n "$NS" --kube-context "kind-$CLUSTER" --all 2>&1)"
-  # The image is distroless (no `env`): read the process environment through an ephemeral busybox
-  # container that shares the process namespace, plus the pod spec's own env entries.
-  pod="$(k -n "$NS" get pods -l app.kubernetes.io/component=orchestrator --field-selector=status.phase=Running -o jsonpath='{.items[0].metadata.name}')"
-  env_dump="$(k -n "$NS" debug "pod/$pod" -q -i --image=docker.io/library/busybox:1.37.0 --target=orchestrator --profile=general -- \
-    sh -c 'for p in /proc/[0-9]*; do tr "\0" "\n" <"$p/environ" 2>/dev/null; done' 2>&1)" || { say "secret scan: cannot read the container environment: ${env_dump:0:300}" >&2; return 1; }
+  # The process environment is read from the orchestrator container's process (see in_orchestrator),
+  # plus the pod spec's own env entries below.
+  pod="$(orchestrator_pod)" || { say "secret scan: no Ready orchestrator pod" >&2; return 1; }
+  env_dump="$(in_orchestrator 'i=0; while [ "$i" -lt 60 ]; do out="$(for p in /proc/[0-9]*; do tr "\0" "\n" <"$p/environ" 2>/dev/null; done)"; if printf "%s\n" "$out" | grep -q "^RUST_LOG="; then printf "%s\n" "$out"; exit 0; fi; i=$((i+1)); sleep 1; done; echo "scan: uid=$(id -u) processes=$(ls -d /proc/[0-9]* | wc -l)"; exit 1' 2>&1)" || { say "secret scan: cannot read the container environment: ${env_dump:0:300}" >&2; return 1; }
   # RUST_LOG is set only on the orchestrator container (the pod's service-link variables reach busybox too): its presence proves the read reached that process.
   grep -q '^RUST_LOG=' <<<"$env_dump" || { say "secret scan: the orchestrator's environment was not readable" >&2; return 1; }
   env_dump+="$(k -n "$NS" get pod "$pod" -o json 2>&1)"
@@ -164,9 +199,7 @@ rotated="$(openssl rand -hex 16)"
 k -n "$NS" patch secret micold-auth --type merge -p "{\"stringData\":{\"github-secret\":\"$rotated\"}}" >/dev/null
 k -n "$NS" rollout restart deployment/micold-orchestrator >/dev/null
 k -n "$NS" rollout status deployment/micold-orchestrator --timeout=300s
-pod="$(k -n "$NS" get pods -l app.kubernetes.io/component=orchestrator --field-selector=status.phase=Running -o jsonpath='{.items[0].metadata.name}')"
-seen="$(k -n "$NS" debug "pod/$pod" -q -i --image=docker.io/library/busybox:1.37.0 --target=orchestrator --profile=general -- \
-  sh -c 'for p in /proc/[0-9]*; do f="$p/root/etc/micold/auth/github-secret"; [ -r "$f" ] && { sha256sum <"$f" | cut -d" " -f1; break; }; done' 2>/dev/null || true)"
+seen="$(in_orchestrator 'i=0; while [ "$i" -lt 60 ]; do for p in /proc/[0-9]*; do f="$p/root/etc/micold/auth/github-secret"; if [ -r "$f" ]; then sha256sum <"$f" | cut -d" " -f1; exit 0; fi; done; i=$((i+1)); sleep 1; done; exit 1' 2>/dev/null || true)"
 if [ -n "$seen" ] && [ "$seen" = "$(printf %s "$rotated" | sha256sum | cut -d' ' -f1)" ]; then say "the new pod reads the rotated secret"; else say "the new pod does not read the rotated secret" >&2; note_rc 1; fi
 gh_secret="$rotated"
 secret_scan && say "secret scan after the rotation: clean" || note_rc 1

@@ -43,7 +43,7 @@ env:
   # #2382: every rust-cache step saves only on main (pushes and the nightly) with `save-if`; a pull
   # request restores main's cache, keyed by job, toolchain and Cargo.lock, and writes none. PR copies
   # of the same caches had pushed the repository past GitHub's 10 GB limit, which evicted main's.
-  # `mutants` runs on pull requests only, so it keeps the default and saves its own.
+  # `mutants` runs on pull requests only, so it saves its own, from shard 0 only (#2441).
   CARGO_TARGET_DIR: target
   # The wall-clock budget tests: instrumentation slows them past their bounds (PR #1933's first run:
   # ten_busy_sessions_are_all_saved_within_the_bound lost a session's save), so `test` leaves them out
@@ -799,6 +799,10 @@ jobs:
       - uses: ./.github/actions/peak-memory
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          # #2441: the key is the job id, not the shard, so all 4 shards share one entry; only
+          # shard 0 saves it, the others would fail to reserve the same key.
+          save-if: ${{ matrix.shard == 0 }}
       - name: Fetch the base branch
         env:
           BASE: ${{ github.base_ref }}
@@ -844,15 +848,18 @@ jobs:
     name: sandbox against a real runtime (linux)
     # #2382 M4b: starts at once; a red cheap check cancels it (`fail-fast`).
     needs: classify
-    # Pull requests run it only when a path declared `micold-daemon-runtime` changed (or the
-    # `full-ci` label forces `daemon_runtime=true`); main pushes and the nightly schedule always run
-    # it. A skipped job satisfies `ci-complete`. An unset output (classify failed) is not 'true',
-    # but then `docs_only` is unset too and `classify` itself is red, which blocks `ci-complete`.
+    # #2527: ~19 min, the longest job of a run, and the `micold-daemon-runtime` path gate (#954) does
+    # not spare most pull requests (any change under crates/micold-core or crates/micold-daemon sets
+    # it). So, like the e2e jobs (#2475), it runs on a pull request on demand (label `run-e2e`,
+    # `full-ci`/`ci:full`, or a dispatch); main pushes, the nightly and the release dispatch always
+    # run it, so nothing it tests is dropped. A skipped job satisfies `ci-complete`. An unset output
+    # (classify failed) is not 'true', but then `docs_only` is unset too and `classify` itself is
+    # red, which blocks `ci-complete`.
     if: >-
       ${{ !cancelled()
       && needs.classify.result == 'success'
       && needs.classify.outputs.docs_only != 'true'
-      && (github.event_name != 'pull_request' || needs.classify.outputs.daemon_runtime == 'true') }}
+      && needs.classify.outputs.run_e2e == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -946,10 +953,13 @@ jobs:
     name: remote daemon over a real sshd (linux)
     # #2382 M4b: starts at once; a red cheap check cancels it (`fail-fast`).
     needs: classify
-    # Pull requests run it only when a path declared `micold-daemon-runtime` changed (or the
-    # `full-ci` label forces `daemon_runtime=true`); main pushes and the nightly schedule always run
-    # it. A skipped job satisfies `ci-complete`. An unset output (classify failed) is not 'true',
-    # but then `docs_only` is unset too and `classify` itself is red, which blocks `ci-complete`.
+    # #2527: ~19 min, the longest job of a run, and the `micold-daemon-runtime` path gate (#954) does
+    # not spare most pull requests (any change under crates/micold-core or crates/micold-daemon sets
+    # it). So, like the e2e jobs (#2475), it runs on a pull request on demand (label `run-e2e`,
+    # `full-ci`/`ci:full`, or a dispatch); main pushes, the nightly and the release dispatch always
+    # run it, so nothing it tests is dropped. A skipped job satisfies `ci-complete`. An unset output
+    # (classify failed) is not 'true', but then `docs_only` is unset too and `classify` itself is
+    # red, which blocks `ci-complete`.
     if: >-
       ${{ !cancelled()
       && needs.classify.result == 'success'
@@ -1265,6 +1275,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # the user-guide gate below compares against the merge base
+      # #2476: the completeness check of a documentation-only change. Every file a touched spec
+      # directory, skill or agent requires is still there; it judges no wording and takes seconds.
+      # Its own cases first, as for the gates below. Pull requests only: a push to main was checked.
+      - name: The completeness check's own cases
+        run: scripts/tests/check-doc-set-complete.test.sh
+      - name: Every file a touched doc set requires is present
+        if: github.event_name == 'pull_request'
+        run: |
+          git fetch --quiet origin "${{ github.base_ref }}"
+          scripts/check-doc-set-complete.sh "origin/${{ github.base_ref }}" HEAD
       - name: Required user-guide docs exist
         run: |
           test -f docs/user-guide/sandboxed-daemon.md

@@ -1,0 +1,26 @@
+kind: plan
+about: The plan of an epic (#2485), the structure behind the marked plan section of the epic body or specs/<epic>-<slug>/plan.md. plan-tasks.sh reads its milestones to create the tracker tasks.
+fields:
+  epic: {type: int, example: 2286, about: "the epic's issue number"}
+  mode: {type: "enum:plan_mode", example: issue, about: "issue: the plan is a marked section of the epic body; file: specs/<epic>-<slug>/plan.md"}
+  tracker: {type: "enum:tracker", example: github, about: "github unless the epic names a Jira project"}
+  jira_project: {type: string, required: false, example: ABC, about: "only when the epic names one; never guessed"}
+  goal: {type: text, example: "What the epic delivers and why."}
+  scope: {type: list, of: string, min: 1, example: ["What is in"]}
+  out_of_scope: {type: list, of: string, min: 0, example: []}
+  dependency_order: {type: text, example: "M1, then M2 and M3 in parallel, then M4"}
+  risks: {type: list, of: string, min: 0, example: []}
+  decisions: {type: list, of: string, min: 0, example: [], about: "decisions taken in the plan, with their evidence"}
+  milestones:
+    type: list
+    min: 1
+    fields:
+      id: {type: string, example: M1}
+      title: {type: string, example: "The first deliverable"}
+      goal: {type: text, example: "What a user or developer can observe on main after it merges."}
+      acceptance: {type: list, of: string, min: 1, example: ["An observable result"]}
+      tests: {type: list, of: string, min: 1, example: ["The suite or command that proves it"]}
+      depends: {type: list, of: string, min: 0, example: [], about: "milestone ids, earlier ones only"}
+      flow: {type: "enum:flow", example: chore, about: "the flow the task runs: not plan"}
+      effort: {type: "enum:effort", example: default}
+      task: {type: int, required: false, about: "the tracker task, set by plan-tasks.sh"}

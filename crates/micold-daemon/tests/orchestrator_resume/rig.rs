@@ -257,16 +257,32 @@ impl Rig {
             }
         })
         .await
-        .unwrap_or_else(|_| panic!("the daemon links: not within {wait:?}"));
+        .unwrap_or_else(|_| {
+            panic!(
+                "the daemon links: not within {wait:?}; status {:?}, {} dials reached the proxy",
+                self.link.status(),
+                self.proxy.attempts()
+            )
+        });
     }
 
-    /// Cut the link and wait until the daemon has noticed (its liveness deadline). The
-    /// orchestrator's clock moves past its deadline too, so it sees the silence as well.
+    /// Cut the link and wait until both ends have noticed: the daemon (its liveness deadline) and
+    /// the orchestrator, which lists the daemon `offline`. The orchestrator judges silence on its
+    /// test clock, which only moves when told to, and a frame still in flight when the cut lands
+    /// stamps the old link as live at the new time: so the clock moves again until the
+    /// orchestrator has dropped the old link. Redialling before that is refused `AlreadyLinked`.
     pub async fn cut(&self) {
         self.proxy.cut();
-        self.orchestrator.clock.advance(Duration::from_secs(60));
-        healed("the daemon sees the link lost", async {
-            while self.link.status() == LinkStatus::Linked {
+        healed("the daemon and the orchestrator see the link lost", async {
+            loop {
+                self.orchestrator.clock.advance(Duration::from_secs(60));
+                let daemons = self.orchestrator.daemons().await;
+                let offline = daemons
+                    .iter()
+                    .any(|d| d["id"] == "alpha" && d["health"] == "offline");
+                if offline && self.link.status() != LinkStatus::Linked {
+                    return;
+                }
                 tokio::time::sleep(Duration::from_millis(50)).await;
             }
         })
