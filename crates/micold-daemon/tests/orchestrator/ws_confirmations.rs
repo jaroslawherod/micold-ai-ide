@@ -4,9 +4,12 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use micold_core::mcp::tools::Operation;
 use micold_core::protocol::messages::ConfirmOperation;
 use micold_core::session::SessionId;
-use micold_daemon::mcp::confirm::{ConfirmOutcome, ConfirmRequest, ConfirmTarget};
+use micold_daemon::mcp::confirm::{
+    Binding, CallKey, ConfirmOutcome, ConfirmRequest, ConfirmTarget,
+};
 use micold_daemon::state::DaemonState;
 use serde_json::{json, Value};
 
@@ -52,7 +55,10 @@ async fn an_agents_confirmation_is_listed_answered_and_withdrawn() {
     // The daemon asks a window once the orchestrator's watch is one; retry until it is.
     let asking = loop {
         let state = Arc::clone(&state);
-        let asking = tokio::spawn(async move { state.confirm(stop_request()).await });
+        let asking = tokio::spawn(async move {
+            let key = CallKey::of("stop_session", &Operation::StopSession { session: None });
+            state.confirm(stop_request(), key, Binding::None).await
+        });
         tokio::time::sleep(Duration::from_millis(200)).await;
         if !asking.is_finished() {
             break asking;

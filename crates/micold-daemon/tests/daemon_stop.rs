@@ -7,7 +7,7 @@
 //!
 //! On Unix the endpoint is isolated into a tempdir through `XDG_RUNTIME_DIR` (Linux) and `HOME`
 //! (macOS). The Windows endpoint takes no environment input by design, so there these cases use the
-//! signed-in user's real endpoint; they are meant for the CI leg, not a desktop with the app open.
+//! signed-in user's real endpoint; they are meant for the CI leg, not a machine with a daemon in use.
 
 use std::path::Path;
 use std::process::{Child, Command, Stdio};

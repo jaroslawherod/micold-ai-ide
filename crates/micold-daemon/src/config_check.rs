@@ -29,6 +29,9 @@ pub fn run(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> i32 {
         .iter()
         .map(|a| a.to_string_lossy().into_owned())
         .collect();
+    if args.first().map(String::as_str) == Some("--migrate") {
+        return crate::config_migrate::run(&args[1..], out, err);
+    }
     if args.first().map(String::as_str) != Some("check") {
         let _ = writeln!(err, "{USAGE}");
         return 2;

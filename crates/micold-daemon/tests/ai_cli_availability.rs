@@ -298,7 +298,7 @@ fn service_with_settings(store: &Path, settings: &Settings) -> Arc<DaemonState> 
 /// A1: a CLI that only the environment-include script puts on `PATH` for a directory is offered
 /// for that directory — the reported defect, through the real protocol and a real script.
 ///
-/// `pi` installed with `npm install -g` under mise or nvm is exactly this: a desktop-started
+/// `pi` installed with `npm install -g` under mise or nvm is exactly this: a login-started
 /// service's own `PATH` lacks the version manager's directory, the sessions it spawns have it.
 #[tokio::test]
 async fn a_cli_on_the_path_env_include_adds_for_a_directory_is_offered_for_it() {

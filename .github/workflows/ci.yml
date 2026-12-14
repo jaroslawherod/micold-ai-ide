@@ -15,6 +15,10 @@ on:
   # the default branch only.
   schedule:
     - cron: "17 3 * * *"
+  # #2475: the e2e jobs run on a pull request only on demand. Besides the `run-e2e` label, run this
+  # workflow on a branch by hand (`gh workflow run ci.yml --ref <branch>`): a dispatch runs every job,
+  # the e2e ones included. The release workflow dispatches it for a commit with no green e2e run.
+  workflow_dispatch: {}
 
 # One live run per pull request. `labeled` fires once per label, so a PR opened with labels already
 # attached -- every Dependabot PR -- started a full pipeline per label for the same commit and queued
@@ -87,6 +91,9 @@ jobs:
       # `test-build` archives the tests once and `test` runs a partition of the archive per shard).
       shards: ${{ steps.verdict.outputs.shards }}
       shard_matrix: ${{ steps.verdict.outputs.shard_matrix }}
+      # #2475: the e2e jobs (kube-e2e, local-stack-kind, client-e2e-stack) run when this is true: on
+      # every event but a pull request, and on a pull request labeled `run-e2e` (or `full-ci`/`ci:full`).
+      run_e2e: ${{ steps.verdict.outputs.run_e2e }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -98,6 +105,7 @@ jobs:
           # `labeled` trigger above exists so that applying it starts a fresh run -- re-running an
           # existing run replays the original event payload and would not see the new label. `ci:full`
           # is an alias (#2382): it forces `rust=true` and every job on.
+          E2E_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'run-e2e') }}
           FORCE_FULL_CI: ${{ contains(github.event.pull_request.labels.*.name, 'full-ci') || contains(github.event.pull_request.labels.*.name, 'ci:full') }}
         run: |
           set -o pipefail
@@ -116,6 +124,9 @@ jobs:
           scripts/classify-change.sh "$BASE" HEAD 2> "$RUNNER_TEMP/offenders.txt" \
             | tee -a "$GITHUB_OUTPUT"
           echo "full_ci=$FORCE_FULL_CI" >> "$GITHUB_OUTPUT"
+          # #2475: e2e on demand. Only a pull request without the label skips them.
+          if [ "${{ github.event_name }}" != pull_request ] || [ "$FORCE_FULL_CI" = true ] \
+            || [ "$E2E_LABEL" = true ]; then echo "run_e2e=true"; else echo "run_e2e=false"; fi >> "$GITHUB_OUTPUT"
           cat "$RUNNER_TEMP/offenders.txt"
           # #2382: the build plan. A plan that does not parse is dropped (empty), and every consumer
           # reads an empty plan as "everything".
@@ -232,7 +243,7 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: rustfmt
         run: cargo fmt --all -- --check
-      # FR-040: the render-free core must lint clean on its own (no iced/PTY in scope).
+      # FR-040: the render-free core must lint clean on its own (no GUI/PTY in scope).
       - name: clippy (render-free core)
         run: cargo clippy -p micold-core --all-targets -- -D warnings
       # #2382: the crates the plan selected (a change's crates and what depends on them), or the workspace.
@@ -414,7 +425,7 @@ jobs:
       ${{ !cancelled()
       && needs.classify.result == 'success'
       && needs.classify.outputs.docs_only != 'true'
-      && (github.event_name != 'pull_request' || needs.classify.outputs.client == 'true' || needs.classify.outputs.plan_client == 'true') }}
+      && needs.classify.outputs.run_e2e == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -554,6 +565,14 @@ jobs:
         with:
           system: "false"
       - name: Build and archive the instrumented tests
+        # #2462: every shard downloads and extracts this archive (3.5 GB: ~196 s of download per
+        # shard against ~420 s to build it). The DWARF line tables of `[profile.dev|test]` are most
+        # of that size and a shard reads none of them: coverage comes from the llvm-cov mapping
+        # sections, which `debug = 0` keeps, so drop the debuginfo for this build only. A failing
+        # test still prints its panic message and location; only the backtrace frames lose lines.
+        env:
+          CARGO_PROFILE_DEV_DEBUG: "0"
+          CARGO_PROFILE_TEST_DEBUG: "0"
         run: cargo llvm-cov nextest-archive $(scripts/ci-plan-select.sh cargo-args) --archive-file nextest-archive.tar.zst
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -709,15 +728,16 @@ jobs:
           fi
           doc_rc=0; cargo test --doc $(scripts/ci-plan-select.sh cargo-args) || doc_rc=$?
           for rc in "$timed_rc" "$doc_rc"; do [ "$rc" -eq 0 ] || exit "$rc"; done
-      # Feature 021's frame budget (SC-002) is a release-build number, so its measurements are
-      # ignored in the debug suite and run here instead (BUG-003). #2382: one nextest run
-      # over the three targets, one test at a time so the wall-clock budgets do not share the CPU.
-      - name: Test (type-ahead frame budget, release)
+      # Release-build-only checks, ignored in the debug suite: the review-comment anchor budget
+      # (BUG-001) and feature 533's refusal of a plain-`http` Jira site. #2382: one nextest run, one
+      # test at a time so the wall-clock budget does not share the CPU. The type-ahead frame budget
+      # that also ran here went with the retired desktop app's type-ahead (#2491).
+      - name: Test (release-build checks)
         run: |
           scripts/ci-plan-select.sh has-crate micold-core || { echo "micold-core is not in the plan"; exit 0; }
-          cargo nextest run --release -p micold-core --lib --test typeahead_budget --test main \
+          cargo nextest run --release -p micold-core --lib --test main \
             --no-fail-fast --test-threads 1 \
-            -E 'binary(=typeahead_budget) | (binary(=main) & test(jira_site_release::)) | (kind(lib) & test(review::anchor::tests::two_hundred_comments_locate_inside_the_budget))'
+            -E '(binary(=main) & test(jira_site_release::)) | (kind(lib) & test(review::anchor::tests::two_hundred_comments_locate_inside_the_budget))'
 
   # #1931: do the tests run the lines this pull request changed? Reads the lcov file the `test` job
   # wrote and checks the changed executable lines in scope (scripts/guardrails-scope.conf) against
@@ -828,15 +848,18 @@ jobs:
     name: sandbox against a real runtime (linux)
     # #2382 M4b: starts at once; a red cheap check cancels it (`fail-fast`).
     needs: classify
-    # Pull requests run it only when a path declared `micold-daemon-runtime` changed (or the
-    # `full-ci` label forces `daemon_runtime=true`); main pushes and the nightly schedule always run
-    # it. A skipped job satisfies `ci-complete`. An unset output (classify failed) is not 'true',
-    # but then `docs_only` is unset too and `classify` itself is red, which blocks `ci-complete`.
+    # #2527: ~19 min, the longest job of a run, and the `micold-daemon-runtime` path gate (#954) does
+    # not spare most pull requests (any change under crates/micold-core or crates/micold-daemon sets
+    # it). So, like the e2e jobs (#2475), it runs on a pull request on demand (label `run-e2e`,
+    # `full-ci`/`ci:full`, or a dispatch); main pushes, the nightly and the release dispatch always
+    # run it, so nothing it tests is dropped. A skipped job satisfies `ci-complete`. An unset output
+    # (classify failed) is not 'true', but then `docs_only` is unset too and `classify` itself is
+    # red, which blocks `ci-complete`.
     if: >-
       ${{ !cancelled()
       && needs.classify.result == 'success'
       && needs.classify.outputs.docs_only != 'true'
-      && (github.event_name != 'pull_request' || needs.classify.outputs.daemon_runtime == 'true') }}
+      && needs.classify.outputs.run_e2e == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -930,10 +953,13 @@ jobs:
     name: remote daemon over a real sshd (linux)
     # #2382 M4b: starts at once; a red cheap check cancels it (`fail-fast`).
     needs: classify
-    # Pull requests run it only when a path declared `micold-daemon-runtime` changed (or the
-    # `full-ci` label forces `daemon_runtime=true`); main pushes and the nightly schedule always run
-    # it. A skipped job satisfies `ci-complete`. An unset output (classify failed) is not 'true',
-    # but then `docs_only` is unset too and `classify` itself is red, which blocks `ci-complete`.
+    # #2527: ~19 min, the longest job of a run, and the `micold-daemon-runtime` path gate (#954) does
+    # not spare most pull requests (any change under crates/micold-core or crates/micold-daemon sets
+    # it). So, like the e2e jobs (#2475), it runs on a pull request on demand (label `run-e2e`,
+    # `full-ci`/`ci:full`, or a dispatch); main pushes, the nightly and the release dispatch always
+    # run it, so nothing it tests is dropped. A skipped job satisfies `ci-complete`. An unset output
+    # (classify failed) is not 'true', but then `docs_only` is unset too and `classify` itself is
+    # red, which blocks `ci-complete`.
     if: >-
       ${{ !cancelled()
       && needs.classify.result == 'success'
@@ -991,21 +1017,39 @@ jobs:
         run: scripts/chart-check.sh --image
 
   kube-e2e:
-    name: orchestrator end to end on kind (linux)
+    name: orchestrator end to end on kind (linux, ${{ matrix.shard }})
     # #1981/#1984 (FR-008, FR-009, FR-014, SC-002): the orchestrator image built, loaded into a
     # throwaway kind cluster, the chart installed with ci/e2e.yaml and the `micold-e2e` suites run
     # against it by scripts/e2e-kind.sh, which deletes the cluster at exit. Gated like kube-chart.
-    # The image build uses the Dockerfile's BuildKit cache mounts only: a cold build is inside the
-    # budget, so no cross-run layer cache yet (revisit from measured times, SC-002).
+    # The image build uses the Dockerfile's BuildKit cache mounts only (cold on every run).
+    # #2475: on demand on a pull request (label `run-e2e` or a dispatch); main and the nightly always run it.
+    # #2427: one serial run took ~34 min (builds 8.5, suites 24.6). Three shards, each its own
+    # cluster, run in parallel, and scripts/e2e-kind.sh creates the cluster while the images build
+    # (the images build one after the other: side by side they were slower, see e2e-kind.sh). Every suite and the seeded-breakage matrix still run, in exactly one shard:
+    #   base    ops restart link refusal + the matrix (the placeholders network, ui are listed)
+    #   auth    auth (the longest suite, ~9 min)
+    #   tokens  tokens + the pod-recovery case of restart (restart runs whole here: ~35 s more)
     needs: classify
     if: >-
       ${{ !cancelled()
       && needs.classify.result == 'success'
       && needs.classify.outputs.docs_only != 'true'
-      && (needs.classify.outputs.pr_proven != 'true' || needs.classify.outputs.kube_paths != 'true')
-      && (github.event_name != 'pull_request' || needs.classify.outputs.kube_paths == 'true') }}
+      && needs.classify.outputs.run_e2e == 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 40 # #2277: the tokens suite grew a two-restart case; the job ran 28.5 of 30 min before it
+    timeout-minutes: 30 # #2427: a shard runs ~13 to 19 min; was 40 for the serial job (#2277)
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: base
+            suites: ops,restart,link,network,ui,refusal
+            matrix: "1"
+          - shard: auth
+            suites: auth
+            matrix: "0"
+          - shard: tokens
+            suites: restart,tokens
+            matrix: "0"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/peak-memory
@@ -1024,13 +1068,124 @@ jobs:
         env:
           DOCKER_BUILDKIT: "1"
           MICOLD_NO_BUILD_LOCK: "1"
+          MICOLD_E2E_SUITES: ${{ matrix.suites }}
+          MICOLD_E2E_MATRIX: ${{ matrix.matrix }}
         run: scripts/e2e-kind.sh
       - name: Upload the failure logs
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: kube-e2e-logs
+          name: kube-e2e-logs-${{ matrix.shard }}
           path: target/e2e-logs
+          if-no-files-found: ignore
+
+  kube-prod-e2e:
+    name: production path end to end on kind (linux)
+    # #1740 M5 (FR-009, FR-010, FR-015, SC-001, SC-004): Envoy Gateway and CloudNativePG on a throwaway
+    # kind cluster, the chart installed with ci/prod.yaml and random Secrets, the route checked through the
+    # Gateway's NodePort, the secret scan, the config checksum rollout and a Secret rotation, by
+    # scripts/e2e-kind-prod.sh. The sign-in, daemon and pod-delete flow is the `gateway` suite (#1740 T042,
+    # waiting for #1742). Gated like kube-e2e: on demand on a pull request (`run-e2e`), always on main.
+    needs: classify
+    if: >-
+      ${{ !cancelled()
+      && needs.classify.result == 'success'
+      && needs.classify.outputs.docs_only != 'true'
+      && needs.classify.outputs.run_e2e == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/peak-memory
+      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Install kind, kubectl, helm and the pinned cluster manifests
+        run: |
+          set -euo pipefail
+          scripts/install-kube-tools.sh kind kubectl helm gateway-api envoy-gateway cloudnative-pg
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: The harness's own cases
+        run: scripts/tests/e2e-kind-common.test.sh
+      - name: Run the production-path end to end
+        env:
+          DOCKER_BUILDKIT: "1"
+          MICOLD_NO_BUILD_LOCK: "1"
+        run: scripts/e2e-kind-prod.sh
+      - name: Upload the failure logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kube-prod-e2e-logs
+          path: target/e2e-logs
+          if-no-files-found: ignore
+
+  kube-policy:
+    name: network policy end to end on kind with Calico (linux)
+    # #1740 M5 (FR-006, US4-1, US4-2): a kind cluster without its default CNI and with Calico, the chart
+    # installed with ci/policy-e2e.yaml, and the `policy` suite probing what the NetworkPolicies allow,
+    # by scripts/e2e-kind-policy.sh. Gated like kube-e2e.
+    needs: classify
+    if: >-
+      ${{ !cancelled()
+      && needs.classify.result == 'success'
+      && needs.classify.outputs.docs_only != 'true'
+      && needs.classify.outputs.run_e2e == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/peak-memory
+      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Install kind, kubectl, helm and Calico at their pinned versions
+        run: |
+          set -euo pipefail
+          scripts/install-kube-tools.sh kind kubectl helm calico
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Run the network policy end to end
+        env:
+          DOCKER_BUILDKIT: "1"
+          MICOLD_NO_BUILD_LOCK: "1"
+        run: scripts/e2e-kind-policy.sh
+      - name: Upload the failure logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kube-policy-logs
+          path: target/e2e-logs
+          if-no-files-found: ignore
+
+  compose-example:
+    name: compose example end to end (linux)
+    # #1740 M6 (FR-013, US6-2): deploy/examples/compose started with random secrets, /readyz polled until
+    # it answers 200, torn down, by scripts/e2e-compose.sh. Gated like kube-e2e.
+    needs: classify
+    if: >-
+      ${{ !cancelled()
+      && needs.classify.result == 'success'
+      && needs.classify.outputs.docs_only != 'true'
+      && needs.classify.outputs.run_e2e == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/peak-memory
+      - name: Run the compose example
+        env:
+          DOCKER_BUILDKIT: "1"
+          MICOLD_NO_BUILD_LOCK: "1"
+          MICOLD_COMPOSE_REQUIRED: "1"
+        run: scripts/e2e-compose.sh
+      - name: Upload the failure logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: compose-example-logs
+          path: target/e2e-logs/compose
           if-no-files-found: ignore
 
   local-stack-kind:
@@ -1041,14 +1196,13 @@ jobs:
     # the state survived and probe, TERM it; `local-stack.sh down` then `reset` (twice) on the kept
     # cluster; then a last run with MICOLD_LOCAL_EPHEMERAL=1 whose TERM must delete the cluster. Gated like
     # kube-e2e: every pull request touching a `micold-kube` path (the chart, deploy/kind, the
-    # local-stack scripts and their tests) runs it. Times: SC-008's CI bound, 35 min, 120 s per probe.
+    # local-stack scripts and their tests) runs it. #2475: now on demand on a pull request (label `run-e2e`). Times: SC-008's CI bound, 35 min, 120 s per probe.
     needs: classify
     if: >-
       ${{ !cancelled()
       && needs.classify.result == 'success'
       && needs.classify.outputs.docs_only != 'true'
-      && (needs.classify.outputs.pr_proven != 'true' || needs.classify.outputs.kube_paths != 'true')
-      && (github.event_name != 'pull_request' || needs.classify.outputs.kube_paths == 'true') }}
+      && needs.classify.outputs.run_e2e == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
@@ -1215,7 +1369,7 @@ jobs:
   # repository.
   ci-complete:
     name: ci complete
-    needs: [classify, lint, shell, fail-fast, client, client-e2e, client-e2e-stack, test-build, test, test-extra, linux-daemons, sandbox-runtime, ssh-remote, kube-chart, kube-e2e, local-stack-kind, assertions, docs, diff-coverage, mutants]
+    needs: [classify, lint, shell, fail-fast, client, client-e2e, client-e2e-stack, test-build, test, test-extra, linux-daemons, sandbox-runtime, ssh-remote, kube-chart, kube-e2e, kube-prod-e2e, kube-policy, compose-example, local-stack-kind, assertions, docs, diff-coverage, mutants]
     # Load-bearing. Without it the implicit `success()` applies, so this job would be *skipped*
     # whenever a covered job failed -- and a skipped check reports success. The gate would go green
     # exactly when the run went red. `crates/micold-core/tests/ci_gate_covers_every_job.rs` asserts
@@ -1258,7 +1412,12 @@ jobs:
           SSHREMOTE: ${{ needs.ssh-remote.result }}
           KUBECHART: ${{ needs.kube-chart.result }}
           KUBEE2E: ${{ needs.kube-e2e.result }}
+          KUBEPRODE2E: ${{ needs.kube-prod-e2e.result }}
+          KUBEPOLICY: ${{ needs.kube-policy.result }}
+          COMPOSEEXAMPLE: ${{ needs.compose-example.result }}
           LOCALSTACKKIND: ${{ needs.local-stack-kind.result }}
+          # #2475: whether the e2e jobs were asked for; the verdict names the ones that were skipped.
+          RUN_E2E: ${{ needs.classify.outputs.run_e2e }}
           DOCS: ${{ needs.docs.result }}
           ASSERTIONS: ${{ needs.assertions.result }}
           # #1931: the guardrails; whether each blocks is the workflow-level GUARDRAIL_* switch.
@@ -1299,7 +1458,7 @@ jobs:
       # #956: a red `main` or nightly run must reach somebody. A pull request needs no notice (its author is watching the check).
       # `failure()` is true when the gate step above exited 1.
       - name: Notify about the red run
-        if: failure() && github.event_name != 'pull_request'
+        if: failure() && (github.event_name == 'push' || github.event_name == 'schedule')
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}

@@ -450,6 +450,12 @@ pub enum ClientMsg {
         /// The session to make main.
         id: SessionId,
     },
+    /// Clear `session`'s "lost to OOM" marker (#2383, FR-011). Fire-and-forget: the catalog update
+    /// is the answer. A no-op for an unknown or unflagged session.
+    SessionDismissLostToOom {
+        /// The session whose marker to clear.
+        session: SessionId,
+    },
     /// Graceful stop → `Idle`, no restart.
     SessionStop {
         /// Target session.
@@ -764,7 +770,7 @@ pub enum ClientMsg {
         project: PathBuf,
     },
     /// The project repository's open GitHub issues, most recently updated first, read with this
-    /// machine's own `gh` login (#2061 M4c1, decision D7): the desktop's listing, or GitHub's
+    /// machine's own `gh` login (#2061 M4c1, decision D7): the repository's listing, or GitHub's
     /// search for `search`. Answered [`OperationResult::Issues`], or an `OperationError` of kind
     /// `Refused` whose `detail` is the reason's code (`github_disabled`, `no_github_remote`,
     /// `gh_missing`, ...; see `micold_daemon::github_reads::GithubRefusal`).
@@ -1441,7 +1447,7 @@ pub enum ClientMsg {
         kind: ListKind,
     },
     /// Read a structured session's saved history once, without attaching, locking or viewing
-    /// (#1732 R9), so a read never displaces a desktop window holding the project. Answered by
+    /// (#1732 R9), so a read never displaces a window holding the project. Answered by
     /// the history as `live: false` [`DaemonMsg::StructuredEvents`] messages, or by
     /// [`DaemonMsg::StructuredEventsRefused`]. Nothing is pushed afterwards.
     ReadStructuredEvents {
@@ -1547,7 +1553,7 @@ pub enum ClientMsg {
         force_large: bool,
     },
     /// The files of pull request `number` of the project's GitHub repository and their change
-    /// ids (#2061 M5e4), read with this machine's own `gh` as the desktop read them. Read-only.
+    /// ids (#2061 M5e4), read with this machine's own `gh`. Read-only.
     /// Answered [`OperationResult::PrChanges`], or refused as [`ClientMsg::ReviewStatus`] is, plus
     /// `pr_too_large` (GitHub refuses the diff) and `github_disabled` (pull request status off).
     PrChanges {
@@ -2040,12 +2046,18 @@ pub enum DaemonMsg {
         operation: ConfirmOperation,
         /// The target's display name: a worktree's display name or a session's label.
         target_label: String,
-        /// Milliseconds left of the 60 s the prompt waits for an answer.
+        /// Milliseconds left of the phase the prompt is in: the 60 s the agent's call waits, or
+        /// the retained period after it (#2349).
         expires_in_ms: u32,
         /// What deleting the worktree would lose; `Some` for a worktree delete only (#1602).
         loss: Option<LossSummary>,
         /// The caller is one of the sessions the operation ends: the dialog says so (#1602).
         self_targeted: bool,
+        /// The agent's call no longer waits: the answer applies when it asks again, and
+        /// `expires_in_ms` is the time left of the 10 minute retained period (#2349). Absent in a
+        /// frame from an older daemon, which reads as `false`.
+        #[serde(default)]
+        retained: bool,
     },
     /// An accepted operation the daemon ran after replying to the agent failed (#1602, FR-009).
     /// Sent to every window, never replayed and never answered.
@@ -2713,6 +2725,10 @@ pub struct SessionSummary {
     /// means none.
     #[serde(default)]
     pub env_received: Vec<String>,
+    /// The previous run of the session ended in an OOM kill and the user has not dismissed the
+    /// marker (#2383, FR-011): durable, from the record. Absent on an older frame means `false`.
+    #[serde(default)]
+    pub lost_to_oom: bool,
 }
 
 /// One token a daemon holds for a task (#2126 M6, FR-017): what the held-tokens view shows. Never a
@@ -2768,6 +2784,9 @@ pub enum WireLifecycle {
     /// The daemon restarted and found a durable record of a running session. Never auto-relaunched
     /// (FR-006a/b).
     InterruptedResumable,
+    /// Queued by the resume sweep until the memory gate lets it start (#2383, FR-010). A new last
+    /// variant: the indexes of the others are unchanged.
+    WaitingForMemory,
 }
 
 /// Derived activity signal (data-model §ActivitySignal). `Unknown` MUST NEVER be rendered as
@@ -3948,6 +3967,7 @@ mod attention_wire_tests {
             effort: Default::default(),
             auto_unavailable: false,
             env_received: Vec::new(),
+            lost_to_oom: false,
             input_serial: 0,
             live_shells: Vec::new(),
             attention_seq: COUNTED,
@@ -3982,6 +4002,7 @@ mod attention_wire_tests {
             effort: Default::default(),
             auto_unavailable: false,
             env_received: Vec::new(),
+            lost_to_oom: false,
             input_serial: 0,
             live_shells: Vec::new(),
             attention_seq: 1,
@@ -4313,5 +4334,49 @@ mod clone_state_tests {
         ] {
             assert_eq!(serde_json::to_value(reason).unwrap(), text);
         }
+    }
+}
+
+#[cfg(test)]
+mod confirmation_retained_tests {
+    use super::*;
+
+    fn prompt(retained: bool) -> DaemonMsg {
+        DaemonMsg::ConfirmationRequested {
+            id: 7,
+            project: PathBuf::from("/a"),
+            caller: SessionId::from_uuid(uuid::Uuid::from_u128(0x2349)),
+            caller_label: "planner".into(),
+            operation: ConfirmOperation::StopSession,
+            target_label: "reviewer".into(),
+            expires_in_ms: 600_000,
+            loss: None,
+            self_targeted: false,
+            retained,
+        }
+    }
+
+    /// #2349 US3: a retained prompt keeps its flag on the wire.
+    #[test]
+    fn a_retained_prompt_round_trips() {
+        let msg = prompt(true);
+        let json = serde_json::to_string(&msg).unwrap();
+        assert_eq!(serde_json::from_str::<DaemonMsg>(&json).unwrap(), msg);
+    }
+
+    /// #2349 R8: a frame from a daemon that predates the flag reads as not retained.
+    #[test]
+    fn a_frame_without_the_flag_reads_as_not_retained() {
+        let mut value = serde_json::to_value(prompt(true)).unwrap();
+        let body = value
+            .as_object_mut()
+            .and_then(|o| o.values_mut().next())
+            .and_then(|v| v.as_object_mut())
+            .expect("an externally tagged variant");
+        assert!(body.remove("retained").is_some());
+        assert_eq!(
+            serde_json::from_value::<DaemonMsg>(value).unwrap(),
+            prompt(false)
+        );
     }
 }

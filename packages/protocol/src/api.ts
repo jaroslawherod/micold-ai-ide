@@ -24,6 +24,8 @@ export interface PendingConfirmation {
   /** A worktree delete: files and commits it would lose. */
   unsavedFiles?: number;
   unpushedCommits?: number;
+  /** The agent's call no longer waits; it applies the answer when it asks again, and `expiresInMs` is the retained period's time left (#2349). */
+  retained: boolean;
 }
 
 export interface OrchestratorApi {
@@ -48,6 +50,8 @@ export interface OrchestratorApi {
   createSession(where: LocationRef, kind: NewSessionKind, options?: { structured?: boolean; prompt?: string; permissionMode?: PermissionMode }): Promise<SessionId>;
   /** Stops a session on its daemon; an ended or unknown one resolves too. */
   endSession(ref: TerminalRef): Promise<void>;
+  /** Clears a session's "lost to OOM" marker (#2383 FR-011); the feed upserts the session without it. */
+  dismissLostToOom(ref: TerminalRef): Promise<void>;
   /** Sets a session's display name, or clears it with `null` (#2061 FR-013); the feed upserts it. */
   renameSession(ref: TerminalRef, name: string | null): Promise<void>;
   /** Opens a session's terminal stream from `from` (absent: from the oldest retained byte). */

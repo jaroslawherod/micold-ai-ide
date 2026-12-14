@@ -154,7 +154,7 @@ export function ModelChip({ daemon, sessionId, model, enabled }: { daemon: Daemo
     if (busy) return;
     run(() => orchestrator.setModel({ daemon, session: sessionId }, value === DEFAULT_MODEL ? null : value));
   };
-  // A name set elsewhere (the desktop app) is shown by its own name.
+  // A name set elsewhere is shown by its own name.
   const known: readonly string[] = [DEFAULT_MODEL, ...MODEL_SHORTCUTS];
   const values = known.includes(current) ? known : [...known, current];
   const label = (v: string) => (Object.hasOwn(MODEL_LABEL, v) ? t(MODEL_LABEL[v as keyof typeof MODEL_LABEL]) : v);

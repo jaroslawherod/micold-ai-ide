@@ -1,5 +1,5 @@
 // #2061 T083: a worktree from a Jira ticket in the New worktree dialog: the client names the branch
-// from the ticket as the desktop does and creates it as a new branch; a search goes to Jira only when
+// from the ticket as the core's naming does and creates it as a new branch; a search goes to Jira only when
 // the listing was cut short; a Jira refusal is translated in Jira's words.
 import React from "react";
 import { act, fireEvent, screen, within } from "@testing-library/react-native";

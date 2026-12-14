@@ -32,6 +32,10 @@ wait. `MICOLD_NO_BUILD_LOCK=1` skips it for a one-off run; cargo's own lock stil
 interactive tasks (such as `daemon`) skip it by design, since they stay in the foreground for as
 long as the process is open.
 
+`scripts/build-lock.sh` also raises its own `oom_score_adj` to 500 (never lowers a higher value), so the OOM killer
+picks a build or test child before the daemon and the sessions; it is inherited by cargo and its children.
+It needs no privilege and is skipped silently when `/proc/self/oom_score_adj` is not writable.
+
 Target dirs grow without bound; `mise run sweep` reclaims them. Run it on a schedule with a size
 bound, e.g. `SWEEP_ARGS='--maxsize 60GB' mise run sweep` from cron or a systemd timer.
 

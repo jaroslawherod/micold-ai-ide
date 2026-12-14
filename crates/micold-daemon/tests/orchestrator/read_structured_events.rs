@@ -1,5 +1,5 @@
 //! #1732 M1 (T003): `ClientMsg::ReadStructuredEvents` reads a structured session's history without
-//! attaching, locking or viewing, so reading never displaces a desktop window (FR-002, FR-014b,
+//! attaching, locking or viewing, so reading never displaces an attached window (FR-002, FR-014b,
 //! research R9). Runs against a real daemon state over an in-memory connection.
 // unix-only: the stand-in CLI of support/structured.rs is a POSIX shell script on PATH.
 #![cfg(unix)]
@@ -61,7 +61,7 @@ async fn answer(client: &mut Client) -> DaemonMsg {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn it_returns_the_history_while_a_desktop_holds_the_project() {
+async fn it_returns_the_history_while_a_window_holds_the_project() {
     let project = tempfile::tempdir().unwrap();
     fake_stream_cli();
     let session = structured_session(SessionLocation::Default);
@@ -74,7 +74,7 @@ async fn it_returns_the_history_while_a_desktop_holds_the_project() {
         stream.push(line(n));
     }
 
-    let mut desktop = connect_and_attach(&state, project.path()).await;
+    let mut holder = connect_and_attach(&state, project.path()).await;
     let mut reader = connect(&state).await;
     ask(&mut reader, project.path(), id).await;
 
@@ -109,10 +109,10 @@ async fn it_returns_the_history_while_a_desktop_holds_the_project() {
     .await;
     assert!(more.is_err(), "a read leaves no subscription behind");
 
-    // The desktop still holds the project: nothing displaced it.
+    // The window still holds the project: nothing displaced it.
     let displaced = tokio::time::timeout(Duration::from_millis(300), async {
         loop {
-            match desktop.next().await {
+            match holder.next().await {
                 Some(Ok(Frame::Control(
                     DaemonMsg::Displaced { .. }
                     | DaemonMsg::Refused {
@@ -125,7 +125,7 @@ async fn it_returns_the_history_while_a_desktop_holds_the_project() {
         }
     })
     .await;
-    assert!(displaced.is_err(), "the desktop was kicked out by a read");
+    assert!(displaced.is_err(), "the window was kicked out by a read");
     state.stop_session(id);
 }
 

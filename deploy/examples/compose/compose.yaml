@@ -1,0 +1,72 @@
+# The orchestrator and PostgreSQL 18 on one host (#1740, FR-013). A starting point, not a
+# production setup: no TLS, no sign-in provider and no daemon link. The Kubernetes chart in
+# deploy/helm/micold is the supported install; docs/user-guide/kubernetes-install.md and
+# docs/user-guide/orchestrator-storage.md cover what both share.
+#
+#   cp .env.example .env && mkdir -p secrets data
+#   # secrets/postgres-password and secrets/database-url: see .env.example
+#   docker compose up -d && curl -fsS http://127.0.0.1:9090/readyz
+#
+# Secrets are files in ./secrets, mounted read-only under /run/secrets; no secret value is in this
+# file, in .env or in an environment variable. The orchestrator runs as your user (MICOLD_UID,
+# MICOLD_GID) so it can read 0600 secret files and write ./data. Its image is distroless and has no
+# shell or curl, so it has no container healthcheck: probe /readyz from the host, as below.
+
+name: micold
+
+services:
+  postgres:
+    image: docker.io/library/postgres:18.7-alpine3.24@sha256:fa1b61f5a4844f4d4b73c9b15716cfc75fe70c931f2d32723630f3b900056366
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: micold
+      POSTGRES_DB: micold
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres-password
+    secrets:
+      - postgres-password
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U micold -d micold"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  orchestrator:
+    image: ${MICOLD_IMAGE:-ghcr.io/jaroslawherod/micold-orchestrator:latest}
+    restart: unless-stopped
+    user: "${MICOLD_UID:-1000}:${MICOLD_GID:-1000}"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    command:
+      - --data-dir=/var/lib/micold
+      - --socket=/run/micold/orchestrator.sock
+      - --config=/etc/micold/daemon.toml
+      - --ops-addr=0.0.0.0:9090
+    environment:
+      RUST_LOG: info
+    secrets:
+      - database-url
+    ports:
+      # /readyz, /healthz and /metrics, on this host only.
+      - "127.0.0.1:${MICOLD_OPS_PORT:-9090}:9090"
+    volumes:
+      - ./data:/var/lib/micold
+      - ./daemon.toml:/etc/micold/daemon.toml:ro
+    tmpfs:
+      - /run/micold:mode=0777
+      - /tmp
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+
+secrets:
+  postgres-password:
+    file: ./secrets/postgres-password
+  database-url:
+    file: ./secrets/database-url
+
+volumes:
+  postgres-data:

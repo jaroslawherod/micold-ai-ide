@@ -1,5 +1,5 @@
 // A worktree row's setup tag in the sidebar (#2061 M6a2b T217, T218): "Setting up…" while its setup
-// runs and "Setup failed" after a failed run, as the desktop's row tag; a run that fails while the page
+// runs and "Setup failed" after a failed run; a run that fails while the page
 // follows it raises one browser notification, which opens the project's Setup dialog.
 import React, { useEffect, useRef } from "react";
 import { Text, useTheme } from "react-native-paper";

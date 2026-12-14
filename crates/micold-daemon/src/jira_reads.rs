@@ -191,8 +191,8 @@ const FIELDS: [&str; 7] = [
     "status",
 ];
 
-/// Jira Cloud over HTTPS with the account email and API token: the retired desktop's adapter
-/// (feature 533), listing and search only. One `POST /rest/api/3/search/jql` per page, the
+/// Jira Cloud over HTTPS with the account email and API token (feature 533),
+/// listing and search only. One `POST /rest/api/3/search/jql` per page, the
 /// headers `Authorization`, `Accept`, `Content-Type` and `User-Agent` and nothing else, a 10
 /// second budget, no redirect followed, every failure classified at this boundary.
 #[derive(Debug, Clone)]

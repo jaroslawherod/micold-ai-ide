@@ -72,6 +72,11 @@ spec:
         app.kubernetes.io/managed-by: Helm
         helm.sh/chart: micold-0.1.0
         app.kubernetes.io/component: orchestrator
+      annotations:
+        # #1742: Prometheus scrapes /metrics on the ops port; podAnnotations override each key.
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9090"
+        prometheus.io/path: /metrics
     spec:
       automountServiceAccountToken: false
       securityContext:

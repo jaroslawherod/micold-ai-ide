@@ -146,10 +146,10 @@ description: "Task list for #2383 daemon survives memory pressure"
 **Goal**: the sidebar shows "lost to OOM" (with dismiss) and "waiting for memory".
 **Independent test**: client Jest; daemon dismiss test in `auto_resume.rs`.
 
-- [ ] T035 [US4] Jest tests first in `apps/client/src/features/sidebar/`: the marker shows when `lost_to_oom` is set and disappears after dismiss, the badge shows for `WaitingForMemory`, neither when unset
-- [ ] T036 [US4] Daemon test in `crates/micold-daemon/tests/auto_resume.rs` first, then add a client-to-daemon dismiss message that clears `lost_to_oom`; relay `lost_to_oom` and `WaitingForMemory` in `crates/micold-core/src/client_api/messages.rs`; regenerate `packages/protocol/**` with `scripts/api-types.sh`
-- [ ] T036a [US4] Render the "lost to OOM" marker with a dismiss action and the "waiting for memory" badge on the session row in `apps/client/src/features/sidebar/` (reuse shared primitives)
-- [ ] T036b [P] [US4] User-guide text for the marker and badge in `docs/user-guide/`
+- [x] T035 [US4] Jest tests first in `apps/client/src/features/sidebar/`: the marker shows when `lost_to_oom` is set and disappears after dismiss, the badge shows for `WaitingForMemory`, neither when unset
+- [x] T036 [US4] Daemon test in `crates/micold-daemon/tests/auto_resume.rs` first, then add a client-to-daemon dismiss message that clears `lost_to_oom`; relay `lost_to_oom` and `WaitingForMemory` in `crates/micold-core/src/client_api/messages.rs`; regenerate `packages/protocol/**` with `scripts/api-types.sh`
+- [x] T036a [US4] Render the "lost to OOM" marker with a dismiss action and the "waiting for memory" badge on the session row in `apps/client/src/features/sidebar/` (reuse shared primitives)
+- [x] T036b [P] [US4] User-guide text for the marker and badge in `docs/user-guide/`
 
 **Checkpoint M5b**: client Jest green, `scripts/check-user-guide-updated.sh` satisfied.
 
@@ -160,16 +160,16 @@ description: "Task list for #2383 daemon survives memory pressure"
 
 ### Tests (write first, must fail)
 
-- [ ] T038 [US6] Add cases to `scripts/tests/build-lock.test.sh`: a child started by the wrapper has a positive `oom_score_adj`; `oom_score_adj` not writable skips silently; a fake writable cgroup dir gets a sub-cgroup with `memory.max`; no writable cgroup skips the sub-cgroup silently and the build proceeds (FR-015, US6 scenarios 2 and 4)
-- [ ] T038a [US6] Find the e2e browser launcher (`grep -n` under `crates/micold-e2e/` and `e2e/`), then add a `scripts/tests/` case that its child has a positive `oom_score_adj` and that a non-writable value is skipped silently
+- [x] T038 [US6] Add cases to `scripts/tests/build-lock.test.sh`: a child started by the wrapper has a positive `oom_score_adj`; `oom_score_adj` not writable skips silently; a fake writable cgroup dir gets a sub-cgroup with `memory.max`; no writable cgroup skips the sub-cgroup silently and the build proceeds (FR-015, US6 scenarios 2 and 4)
+- [ ] T038a [US6] (moved to follow-up issue #2445) Find the e2e browser launcher (`grep -n` under `crates/micold-e2e/` and `e2e/`), then add a `scripts/tests/` case that its child has a positive `oom_score_adj` and that a non-writable value is skipped silently
 
 ### Implementation
 
-- [ ] T039 [US6] In `scripts/build-lock.sh` set a positive `oom_score_adj` on the build process and place it in a sub-cgroup with its own `memory.max` when writable, both fail-soft
-- [ ] T040 [US6] In the launcher found by T038a, set a positive `oom_score_adj` on the processes it starts, silently skipping when not permitted
-- [ ] T041 [US6] Three-unit acceptance run on the 6 GiB host, started only after `supervisor.sh gate` passes (SC-002): record `memory.events` before and after three `mise run gate` units one after another in `docs/development/shared-build.md`; record the sub-cgroup kill check (US6 scenario 3) and state that it and `MemoryHigh` are not covered in CI
+- [x] T039 [US6] In `scripts/build-lock.sh` set a positive `oom_score_adj` on the build process and place it in a sub-cgroup with its own `memory.max` when writable, both fail-soft
+- [ ] T040 [US6] (moved to follow-up issue #2445) In the launcher found by T038a, set a positive `oom_score_adj` on the processes it starts, silently skipping when not permitted
+- [ ] T041 [US6] (moved to follow-up issue #2445) Three-unit acceptance run on the 6 GiB host, started only after `supervisor.sh gate` passes (SC-002): record `memory.events` before and after three `mise run gate` units one after another in `docs/development/shared-build.md`; record the sub-cgroup kill check (US6 scenario 3) and state that it and `MemoryHigh` are not covered in CI
 
-**Checkpoint M6**: `scripts/tests/build-lock.test.sh` green; acceptance numbers recorded.
+**Checkpoint M6**: `scripts/tests/build-lock.test.sh` green; acceptance numbers moved to #2445.
 
 ## Dependencies & execution order
 

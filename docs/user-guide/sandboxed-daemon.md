@@ -570,7 +570,7 @@ time in UTC. Set *Where sessions run* to *On this computer* and back to recreate
 <!-- The section is named Resources in the form; the anchor stays #limits. -->
 Settings → **Daemons** → the form's **Resources** section caps what the sandbox may consume. A session that tries
 to use every core does not make your machine unusable, and one that forks without bound does not take
-your desktop with it.
+your machine with it.
 
 | Setting | Unit | Default | Lowest you can set |
 |---|---|---|---|

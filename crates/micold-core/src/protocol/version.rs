@@ -343,7 +343,12 @@
 /// And 109 → 110 for #2383's memory state: `ClientMsg::MemoryRequest` and `DaemonMsg::Memory`. A
 /// peer that does not know the message ignores a push it cannot decode (`MIN_COMPATIBLE_PROTOCOL_VERSION`
 /// stays at 97).
-pub const PROTOCOL_VERSION: u32 = 110;
+/// And 110 → 111 for #2383's sidebar state: `SessionSummary.lost_to_oom`,
+/// `WireLifecycle::WaitingForMemory` (a last variant) and `ClientMsg::SessionDismissLostToOom`
+/// (`MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
+/// And 111 → 112 for #2349's retained confirmations: `DaemonMsg::ConfirmationRequested.retained`
+/// (a defaulted field: an older peer reads it as absent; `MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
+pub const PROTOCOL_VERSION: u32 = 112;
 
 /// The oldest peer version the orchestrator still links (#2126, research D13): it accepts an
 /// announcement of `MIN_COMPATIBLE_PROTOCOL_VERSION..=PROTOCOL_VERSION` and refuses only outside
