@@ -24,9 +24,10 @@ import { useFollowBottom } from "./followBottom";
 import { PermissionCard } from "./PermissionCard";
 import { Markdown } from "../../components/markdown";
 import { SubagentList, TranscriptHeader } from "./TranscriptHeader";
-import { groupByRole } from "./groups";
+import { groupByRole, withoutEchoedResult } from "./groups";
 import { spawnTree, type SpawnRun } from "./spawnTree";
-import { firstCallIds, inputSummary, oneLine, toolCards, toolName, type ToolCardData, type TranscriptItem } from "./toolCards";
+import { AskCard } from "./AskCard";
+import { firstCallIds, inputSummary, oneLine, parseQuestions, toolCards, toolName, type ToolCardData, type TranscriptItem } from "./toolCards";
 import { runStatus } from "./runStatus";
 import { activityOf, usageOf } from "./usage";
 import { initialTranscript, onTranscriptEvent, reopenTranscript, type TranscriptState } from "./stream";
@@ -124,6 +125,9 @@ function Card({ card, closed }: { card: ToolCardData; closed: boolean }) {
   const name = first ? toolName(first.text) : t("session.entry.toolResult");
   const summary = first ? inputSummary(first.text) : oneLine(card.results[0]?.text ?? "");
   const status = card.status === "running" && closed ? "noResult" : card.status;
+  // An AskUserQuestion call is the question card, read-only here; answerable it is drawn from its prompt (2487).
+  const questions = first ? parseQuestions(first.text) : null;
+  if (questions) return <AskCard name={name} questions={questions} status={status} results={card.results.map((r) => r.text)} />;
   return (
     <ToolCard
       name={name}
@@ -315,15 +319,17 @@ export function TranscriptView({ daemon, project, sessionId, model, effort, perm
   };
   const closed = state.connection === "closed";
   const flow = (list: readonly ContentEntry[], nested: boolean): React.ReactNode =>
-    groupByRole(toolCards(list), itemRole).map((g) => (
+    groupByRole(toolCards(withoutEchoedResult(list)), itemRole).map((g) => (
       <Group key={`${showRaw}:${g.items[0] && (g.items[0].type === "card" ? g.items[0].card.seq : g.items[0].entry.seq)}`} role={g.role}>
         {g.items.map((item) => {
           const head = item.type === "card" ? item.card.calls[0] : item.entry;
           const id = head ? callId(head) : null;
           const seq = item.type === "card" ? item.card.seq : item.entry.seq;
+          // A pending question prompt is the one card of its call: no second, read-only one; once resolved the call shows read-only (2487).
+          const asked = !nested && id !== null && head !== undefined && parseQuestions(head.text) !== null && promptsOf(id).some((h) => h.prompt.ask.kind === "question" && h.resolution === null);
           return (
             <React.Fragment key={`${showRaw}:${seq}`}>
-              {item.type === "card" ? <Card card={item.card} closed={closed} /> : <Entry entry={item.entry} />}
+              {item.type === "entry" ? <Entry entry={item.entry} /> : asked ? null : <Card card={item.card} closed={closed} />}
               {id && !nested ? promptsOf(id).map(card) : null}
               {id && head && tree.isRun(head) ? (
                 <RunFold run={findRun(tree.roots, id)} count={tree.entriesOf(id).length} cards={nested ? [] : promptsIn(id).map(card)}>

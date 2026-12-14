@@ -3,7 +3,7 @@
 When: the orchestrator continues you with a `RED <n> <run> <log>` line: CI failed in this flow's
 code. A fresh unit started with it stays on the PR's branch: skip `branch-start.sh`.
 
-0. `scripts/autopilot/pr-state.sh <pr>`: `CONFLICTING` first: rebase onto `origin/main`, then fix
+0. `scripts/autopilot/pr-state.sh <pr>`: `CONFLICTING` first: `git merge origin/main`, then fix
    what is still red. `CI-RED` `STUCK` (past 30 min) means the fix is overdue: finish this round or
    escalate *blocked* now.
 1. Triage the log in an `autopilot-worker` (`model: "sonnet"`) per the recipe in
@@ -12,7 +12,8 @@ code. A fresh unit started with it stays on the PR's branch: skip `branch-start.
    from step 1. It returns at most ~40 lines (failing step, failing tests, decisive lines). Never
    read the raw log; `grep` `<log>` only for more.
 2. Run `systematic-debugging` on it. Do not guess-fix.
-3. Fix, run the full gate again ([gate.md](gate.md)), commit, push.
+3. Fix, run the cheap checks for it ([gate.md](gate.md)) and the failing test alone, commit, push.
+   CI is the full gate.
 
 After the third failed attempt, or when `pr-state.sh` reports the PR `STUCK` in `CI-RED` after a
 fix was pushed, escalate (category 5).

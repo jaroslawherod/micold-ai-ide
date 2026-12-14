@@ -109,6 +109,12 @@ async fn fixture(caller: SessionId) -> Fixture {
 
 /// [`fixture`], with a window that answers every prompt with `allow`.
 async fn fixture_answering(caller: SessionId, allow: bool) -> Fixture {
+    fixture_with(caller, Some(allow)).await
+}
+
+/// [`fixture`], with a window that answers every prompt with the given answer, or no answering
+/// window at all (`None`: the test connects its own).
+async fn fixture_with(caller: SessionId, answer: Option<bool>) -> Fixture {
     log();
     sandbox_env();
     let project = tempfile::tempdir().unwrap();
@@ -154,7 +160,9 @@ async fn fixture_answering(caller: SessionId, allow: bool) -> Fixture {
         store.path(),
     );
     let addr = serve_tool_server(&state, store.path().join("mcp")).await;
-    answer_every_prompt(&state, allow);
+    if let Some(allow) = answer {
+        answer_every_prompt(&state, allow);
+    }
     Fixture {
         state,
         addr,
@@ -695,4 +703,87 @@ async fn a_default_callers_rename_worktree_is_audited_once() {
     let args = json!({"worktree": "c", "display_name": "Audited"});
     let line = the_one_audit_line(&f, sibling(caller, ROOT), "rename_worktree", args, "c").await;
     assert_eq!(field(&line, "outcome"), Some("ok"), "{line}");
+}
+
+/// The request id in a failed call's structured error.
+fn confirmation_id(result: &Value) -> u64 {
+    result["structuredContent"]["error"]["confirmation"]["id"]
+        .as_u64()
+        .unwrap_or_else(|| panic!("a request id: {result}"))
+}
+
+/// Feature 2349 FR-016: a call that timed out carries the request id and `pending`; a follow-up
+/// carries the id and `allowed`; `outcome=` keeps `ok` or the category, and the text never appears.
+#[tokio::test(flavor = "current_thread")]
+async fn a_late_confirmation_is_audited_with_its_request_id_and_outcome() {
+    let caller = sid(84);
+    let f = fixture_with(caller, None).await;
+    let _window = fake_window(&f.state);
+    let root = sibling(caller, ROOT);
+    let args = json!({"worktree": "c"});
+
+    let call = {
+        let (addr, key, args) = (f.addr, full_view_credential(&f.state, root), args.clone());
+        tokio::spawn(async move { call_tool(addr, &key, "delete_worktree", args).await })
+    };
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    tokio::time::pause();
+    tokio::time::advance(micold_daemon::mcp::confirm::CONFIRM_TIMEOUT).await;
+    tokio::time::resume();
+    let result = call.await.unwrap();
+    let id = confirmation_id(&result);
+    let lines = audit_lines(root);
+    let [line] = lines.as_slice() else {
+        panic!("one line: {lines:#?}")
+    };
+    assert_eq!(field(line, "outcome"), Some("needs_confirmation"), "{line}");
+    assert_eq!(
+        field(line, "confirmation"),
+        Some(id.to_string().as_str()),
+        "{line}"
+    );
+    assert_eq!(
+        field(line, "confirmation_outcome"),
+        Some("pending"),
+        "{line}"
+    );
+
+    f.state.answer_confirmation(id, true);
+    let mut args = args;
+    args["confirmation_id"] = json!(id);
+    let result = f.call(root, "delete_worktree", args).await;
+    assert_eq!(result["isError"], json!(false), "{result}");
+    let lines = audit_lines(root);
+    assert_eq!(lines.len(), 2, "{lines:#?}");
+    let line = &lines[1];
+    assert_eq!(field(line, "outcome"), Some("ok"), "{line}");
+    assert_eq!(
+        field(line, "confirmation"),
+        Some(id.to_string().as_str()),
+        "{line}"
+    );
+    assert_eq!(
+        field(line, "confirmation_outcome"),
+        Some("allowed"),
+        "{line}"
+    );
+}
+
+/// Feature 2349 FR-016: a declined confirmation is audited with its id and `declined`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_declined_confirmation_is_audited_with_its_request_id() {
+    let caller = sid(85);
+    let f = fixture_answering(caller, false).await;
+    let root = sibling(caller, ROOT);
+    let line = the_one_audit_line(&f, root, "delete_worktree", json!({"worktree": "c"}), "c").await;
+    assert_eq!(field(&line, "outcome"), Some("refused_by_policy"), "{line}");
+    assert_eq!(
+        field(&line, "confirmation_outcome"),
+        Some("declined"),
+        "{line}"
+    );
+    assert!(
+        field(&line, "confirmation").is_some_and(|id| id.parse::<u64>().is_ok()),
+        "{line}"
+    );
 }

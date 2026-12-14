@@ -885,6 +885,29 @@
           "type": "object"
         },
         {
+          "description": "Clear a session's \"lost to OOM\" marker; answered `ok` (#2383, FR-011).",
+          "properties": {
+            "daemon": {
+              "description": "The daemon's id.",
+              "type": "string"
+            },
+            "session": {
+              "description": "The session's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "dismiss_lost_to_oom",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon",
+            "session"
+          ],
+          "type": "object"
+        },
+        {
           "description": "Set or clear (`null` or `\"\"`) a session's display name; answered `ok` (#2061, FR-013).",
           "properties": {
             "daemon": {
@@ -3687,7 +3710,7 @@
         },
         {
           "const": "project_busy",
-          "description": "The daemon answered that a desktop holds the project.",
+          "description": "The daemon answered that another client holds the project.",
           "type": "string"
         },
         {
@@ -4477,7 +4500,7 @@
           "type": "string"
         },
         "expires_in_ms": {
-          "description": "Milliseconds left of the daemon's wait when this list was sent.",
+          "description": "Milliseconds left of the daemon's wait, or of the retained period, when this list was sent.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
@@ -4499,6 +4522,11 @@
         "requester": {
           "description": "The asking session's label.",
           "type": "string"
+        },
+        "retained": {
+          "default": false,
+          "description": "The agent's call no longer waits; it applies the answer when it asks again, and\n`expires_in_ms` is the time left of the retained period (#2349).",
+          "type": "boolean"
         },
         "self_targeted": {
           "description": "The requester is among the sessions the operation ends.",
@@ -7597,6 +7625,10 @@
           "description": "Its location.",
           "type": "string"
         },
+        "lost_to_oom": {
+          "description": "The previous run ended in an OOM kill and the user has not dismissed the marker (#2383,\nFR-011); absent when false.",
+          "type": "boolean"
+        },
         "model": {
           "description": "The model chosen for it: absent for the CLI's default, else the model name. Older rows\nwithout it read as the default (#2344, FR-006).",
           "type": [
@@ -7637,6 +7669,10 @@
             }
           ],
           "description": "What it is doing."
+        },
+        "waiting_for_memory": {
+          "description": "Queued after a daemon restart until memory allows it to start (#2383, FR-010); absent\nwhen false.",
+          "type": "boolean"
         }
       },
       "required": [
@@ -7989,7 +8025,7 @@
           "description": "How it ended."
         },
         "output": {
-          "description": "The end of its output, only for `warned` and `failed`: a script that went well may have\nechoed what it read, so none of it is sent (as the desktop showed none).",
+          "description": "The end of its output, only for `warned` and `failed`: a script that went well may have\nechoed what it read, so none of it is sent.",
           "items": {
             "type": "string"
           },

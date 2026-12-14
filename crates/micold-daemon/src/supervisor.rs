@@ -1036,7 +1036,8 @@ mod container_git_tests {
     use super::*;
     use std::path::Path;
 
-    const DATA: &str = micold_core::ssh::argv::CONTAINER_DATA_DIR;
+    /// The state directory of a container daemon (`ssh::argv::CONTAINER_DATA_DIR`, K2b: container-only).
+    const DATA: &str = "/var/lib/micold-ai-ide";
     const EXE: &str = "/home/node/.micold/remote/0.18.0-x/micold-daemon";
     use micold_core::daemon_config::Kind;
 
@@ -1325,10 +1326,9 @@ mod tests {
         (session, grandchild, dir)
     }
 
-    /// Whether a process with `pid` exists.
+    /// Whether a process with `pid` is running (a zombie has ended).
     fn exists(pid: i32) -> bool {
-        // SAFETY: `kill(pid, 0)` sends no signal; it only probes whether the process exists.
-        unsafe { libc::kill(pid, 0) == 0 }
+        micold_core::process::pid_is_running(pid)
     }
 
     /// Wait (bounded — reparenting + reaping is not instantaneous) for `pid` to be gone.
@@ -1450,7 +1450,8 @@ mod config_git_tests {
             ..Default::default()
         };
         patch(&mut settings);
-        let edits = config_git_edits(&settings, Some(Path::new(EXE)), None);
+        // The probe asks git from the temp dir, not the checkout whose own config may name an author.
+        let edits = config_git_edits(&settings, Some(Path::new(EXE)), Some(dir.path()));
         (dir, edits)
     }
 

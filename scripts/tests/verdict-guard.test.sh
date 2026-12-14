@@ -143,6 +143,14 @@ check "guard refuses when any required review is not approved" 7 'Review A M1 ro
 d="$(new_repo)"; cd "$d/wt"; export GH_FIXTURES="$d/fx"; write_ledger specs/042-x/autopilot.md wt legacy; commit_all legacy; pr_json_at "$(head_of)"
 check "guard refuses a legacy ledger without a Head column" 7 're-review: ledger has no Head column' guard 8
 
+# A long Review rounds table (more than a pipe buffer): an early-exit reader under pipefail died of SIGPIPE
+# and the guard called the Head column missing (#2439).
+d="$(new_repo)"; cd "$d/wt"; export GH_FIXTURES="$d/fx"
+awk -v h="$(head_of)" '{ print } /^\|---\|---\|---\|---\|---\|---\|$/ { for (i = 0; i < 3000; i++) printf "| Filler %d | 1 | 8 | %s | %0100d | CLEAN |\n", i, h, i }' \
+  specs/042-x/autopilot.md > "$d/long.md" && mv "$d/long.md" specs/042-x/autopilot.md
+record "Review B M1" 1 8 "$(head_of)" CLEAN >/dev/null; commit_all long; pr_json_at "$(head_of)"
+check "guard reads the Head column of a long ledger" 0 '^ALLOWED 8 ' guard 8
+
 d="$(new_repo)"; cd "$d/wt"; export GH_FIXTURES="$d/fx"; git push -q origin wt:other; pr_json_at "$(head_of)" other
 check "guard leaves a PR whose branch no ledger names unguarded" 0 '^UNGUARDED 8 no ledger$' guard 8
 
@@ -256,8 +264,8 @@ check "wait-merge --squash merges a verified head" 0 '^MERGED 8 abc123$' wm 8 --
 check "wait-merge --squash passes --squash and the head" 0 "pr merge 8 --squash --match-head-commit $P0\$" cat "$d/fx/merge.log"
 
 setup_pr; pr_json_at "$P0"; merged_json
-check "wait-merge rebases a verified head" 0 '^MERGED 8 abc123$' wm 8
-check "wait-merge rebase passes --match-head-commit" 0 "pr merge 8 --rebase --match-head-commit $P0\$" cat "$d/fx/merge.log"
+check "wait-merge squashes a verified head by default" 0 '^MERGED 8 abc123$' wm 8
+check "wait-merge squash by default passes --match-head-commit" 0 "pr merge 8 --squash --match-head-commit $P0\$" cat "$d/fx/merge.log"
 
 setup_pr; move_base; pr_json_at "$(head_of)"; merged_json
 check "wait-merge merges a carried verdict pinned to the new head" 0 '^MERGED 8 abc123$' wm 8
@@ -274,6 +282,33 @@ check "wait-merge refuses with 'guard failed' when the guard dies" 7 '^VERDICT-R
 printf '#!/usr/bin/env bash\necho WEIRD\n' > "$d/s2/verdict-guard.sh"
 check "wait-merge refuses when the guard names no head" 7 'guard gave no head \(WEIRD\)$' "$d/s2/wait-merge.sh" 8
 check "wait-merge issued no merge when the guard failed" 1 '' test -f "$d/fx/merge.log"
+
+# --- a YAML ledger (#2484): the same guard, the same rows -----------------------------------------
+setup_pr >/dev/null
+git rm -q specs/042-x/autopilot.md
+cat > specs/042-x/autopilot.yml <<'Y'
+kind: ledger
+worktree_branch: wt
+# kept
+prs:
+  - pr: 8
+    purpose: Milestone M1
+    state: open
+milestones:
+  - id: M1
+    tasks: T001
+    pr: 8
+reviews: []
+handover: None.
+Y
+check "yaml: record appends a review row" 0 '' "$S/record-verdict.sh" specs/042-x/autopilot.yml "Review B M1" 1 M1 snap "$(head_of)" CLEAN
+check "yaml: the row is a list item and comments stay" 0 '' bash -c "grep -q 'verdict: CLEAN' specs/042-x/autopilot.yml && grep -q '^# kept' specs/042-x/autopilot.yml && grep -q '^handover' specs/042-x/autopilot.yml"
+check "yaml: record refuses a short head" 2 'head must be 40 hex' "$S/record-verdict.sh" specs/042-x/autopilot.yml R 1 M1 snap abc CLEAN
+commit_all yaml; pr_json_at "$(head_of)"
+check "yaml: guard allows an approved head, scope found through milestones" 0 "^ALLOWED 8 $(head_of)$" guard 8
+check "yaml: a second row for the scope wins (latest round)" 0 '' "$S/record-verdict.sh" specs/042-x/autopilot.yml "Review B M1" 2 M1 snap "$(head_of)" "CHANGES: 1 MAJOR"
+commit_all yaml2; pr_json_at "$(head_of)"
+check "yaml: guard refuses when the latest round is CHANGES" 7 'is not approved' guard 8
 
 echo "verdict-guard.test.sh: $cases cases, $failures failed"
 [ "$failures" -eq 0 ]

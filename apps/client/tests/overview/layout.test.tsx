@@ -21,7 +21,7 @@ async function at(width: number) {
 const cardWidths = () => screen.getAllByTestId("overview-card").map((c) => StyleSheet.flatten(c.props.style).width as number);
 
 describe("gridColumns", () => {
-  it("follows the iced rule: floor((w + gap) / (min + gap)), 1 to 5, one column when narrow", () => {
+  it("follows the grid rule: floor((w + gap) / (min + gap)), 1 to 5, one column when narrow", () => {
     expect([CARD_MIN_WIDTH, CARD_GAP]).toEqual([280, 16]);
     expect(gridColumns(279, true)).toBe(1);
     expect(gridColumns(576, true)).toBe(2);

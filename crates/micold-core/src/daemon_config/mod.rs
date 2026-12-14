@@ -95,6 +95,10 @@ impl DaemonConfig {
 }
 
 impl Kind {
+    /// Every kind this build knows, for the one test that lists them (#2492, FR-003): M6 reduces it
+    /// to `[Kubernetes]`.
+    pub const ALL: [Kind; 4] = [Kind::Host, Kind::Ssh, Kind::Container, Kind::Kubernetes];
+
     /// The name the file uses.
     pub fn as_str(self) -> &'static str {
         match self {
@@ -143,6 +147,11 @@ pub struct Daemon {
     pub image: Option<String>,
     pub idle_stop: Option<IdleStopSetting>,
     pub log: Option<String>,
+    /// Resume the sessions that were running after a restart (#2383, FR-010); absent means on.
+    pub auto_resume_on_restart: Option<bool>,
+    /// Resume launches per session before it settles `Failed` (#2383); absent means
+    /// [`crate::session::MAX_RESTART_ATTEMPTS`].
+    pub resume_max_attempts: Option<u8>,
 }
 
 /// `daemon.idle_stop` as written.

@@ -26,7 +26,6 @@ use crate::session::{
     AiCli, PermissionMode, Session, SessionId, SessionKind, SessionLabel, SessionLocation,
     TerminalMode,
 };
-use crate::sidebar_layout::SidebarLayout;
 use crate::structured::effort::EffortChoice;
 use crate::structured::model::ModelChoice;
 use crate::workspace::Workspace;
@@ -86,6 +85,13 @@ pub trait ProjectStore {
     /// Persist the catalog. Writes atomically (temp file + rename) so a crash mid-save
     /// cannot truncate the list (research R8).
     fn save(&self, workspace: &Workspace) -> io::Result<()>;
+
+    /// [`Self::save`], with the bytes and the rename on disk before it returns (#2383): for the one
+    /// write a power loss must not undo. Every other write stays without the fsync, which costs
+    /// milliseconds on a busy disk. A store that does not persist has nothing to sync.
+    fn save_durable(&self, workspace: &Workspace) -> io::Result<()> {
+        self.save(workspace)
+    }
 
     /// Delete a project's per-project persisted state when the project is forgotten (feature 014,
     /// FR-005). The default is a no-op — for stores that don't split state per project, or that
@@ -172,20 +178,9 @@ pub trait ProjectStore {
         Ok(())
     }
 
-    /// A project's sidebar layout (feature 1786, contract C7). The default, for stores that
-    /// persist nothing, is no groups.
-    fn load_layout(&self, _project_path: &Path) -> SidebarLayout {
-        SidebarLayout::default()
-    }
-
-    /// Persist a project's sidebar layout. The default, for stores that persist nothing, keeps
-    /// nothing and succeeds.
-    fn save_layout(&self, _project_path: &Path, _layout: &SidebarLayout) -> io::Result<()> {
-        Ok(())
-    }
-
-    /// Delete a project's sidebar layout, when the project is forgotten. A missing file is not an
-    /// error. The default, for stores that persist nothing, succeeds.
+    /// Delete a project's sidebar layout file, left by the retired desktop app (#1959), when the
+    /// project is forgotten. A missing file is not an error. The default, for stores that persist
+    /// nothing, succeeds.
     fn remove_layout(&self, _project_path: &Path) -> io::Result<()> {
         Ok(())
     }
@@ -355,6 +350,22 @@ pub struct StoredSession {
     /// resumes its own id and no `schema_version` bump is needed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     conversation: Option<uuid::Uuid>,
+    /// The daemon had this session's process running and the user did not stop it (#2383,
+    /// FR-010). Additive and defaulted, not written when false: no `schema_version` bump.
+    #[serde(default, skip_serializing_if = "is_false")]
+    was_running: bool,
+    /// Startup-resume launches without recovery (#2383, research D7). Additive and defaulted, not
+    /// written at 0.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    resume_attempts: u8,
+    /// The previous run ended with an `oom_kill` while this ran (#2383, FR-011). Additive and
+    /// defaulted, not written when false.
+    #[serde(default, skip_serializing_if = "is_false")]
+    lost_to_oom: bool,
+}
+
+fn is_zero(value: &u8) -> bool {
+    *value == 0
 }
 
 /// A stored effort choice, or `Default` when the stored value is not one the app accepts (#1554
@@ -491,6 +502,9 @@ impl StoredSession {
             model: session.model.clone(),
             effort: session.effort.clone(),
             conversation: session.conversation,
+            was_running: session.was_running,
+            resume_attempts: session.resume_attempts,
+            lost_to_oom: session.lost_to_oom,
         }
     }
 
@@ -533,6 +547,9 @@ impl StoredSession {
         session.model = self.model;
         session.effort = self.effort;
         session.conversation = self.conversation;
+        session.was_running = self.was_running;
+        session.resume_attempts = self.resume_attempts;
+        session.lost_to_oom = self.lost_to_oom;
         session
     }
 }
@@ -901,27 +918,52 @@ fn lock_project_state(path: &Path) -> io::Result<std::fs::File> {
 
 /// Write `state` to `path` atomically (temp file in the same directory, then rename), creating
 /// the parent directory if needed. Shared by every per-project state write.
-fn write_project_state(path: &Path, state: &StoredProjectState) -> io::Result<()> {
+fn write_project_state(path: &Path, state: &StoredProjectState, durable: bool) -> io::Result<()> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
     let json = serde_json::to_string_pretty(state)
         .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))?;
-    write_atomic(path, &json)
+    write_atomic_with(path, &json, durable)
 }
 
 /// Write `json` to a fresh staging file beside `target`, then rename it over `target`. On either
 /// failure the staging file is removed rather than left behind: staging paths are unique per write
 /// now (T153), so a leaked one is a file nobody will ever reuse or clean up.
 pub fn write_atomic(target: &Path, json: &str) -> io::Result<()> {
+    write_atomic_with(target, json, false)
+}
+
+/// [`write_atomic`], and when `durable` the staged bytes and then the rename are synced to disk, so
+/// a power loss leaves the old whole file or the new one, never a lost resume-attempt count
+/// (#2383, contracts/resume.md step 4). Only that write asks for it: an fsync on every catalog
+/// write delayed the second of two back-to-back session starts past the conversation binder's
+/// first poll.
+pub fn write_atomic_with(target: &Path, json: &str, durable: bool) -> io::Result<()> {
+    use std::io::Write;
     let temp = &temp_path_for(target);
-    if let Err(err) = std::fs::write(temp, json) {
+    let staged = std::fs::File::create(temp).and_then(|mut f| {
+        f.write_all(json.as_bytes())?;
+        if durable {
+            f.sync_all()?;
+        }
+        Ok(())
+    });
+    if let Err(err) = staged {
         let _ = std::fs::remove_file(temp);
         return Err(err);
     }
     if let Err(err) = std::fs::rename(temp, target) {
         let _ = std::fs::remove_file(temp);
         return Err(err);
+    }
+    // The rename itself is durable only once the directory is synced (Unix; Windows cannot open one).
+    #[cfg(unix)]
+    if durable {
+        if let Some(dir) = target.parent().filter(|d| !d.as_os_str().is_empty()) {
+            // Best effort: some mounts reject fsync on a directory, and the file is already in place.
+            let _ = std::fs::File::open(dir).and_then(|d| d.sync_all());
+        }
     }
     Ok(())
 }
@@ -1052,7 +1094,7 @@ impl JsonFileStore {
             }
         };
         edit(&mut state);
-        write_project_state(&path, &state)
+        write_project_state(&path, &state, false)
     }
 
     /// A store backed by an explicit file path (used by tests with a temp directory).
@@ -1182,7 +1224,8 @@ impl JsonFileStore {
         write_atomic(&path, &file.to_json())
     }
 
-    /// A project's sidebar layout file (feature 1786): `layouts/<project id>.json` beside `runs/`.
+    /// A project's sidebar layout file (feature 1786): `layouts/<project id>.json` beside `runs/`,
+    /// written by the retired desktop app (#1959) and only deleted now.
     /// `pub` so tests can find it.
     pub fn layouts_path(&self, project_path: &Path) -> PathBuf {
         self.sibling_dir("layouts")
@@ -1196,25 +1239,6 @@ impl JsonFileStore {
             Err(err) if err.kind() != io::ErrorKind::NotFound => Err(err),
             _ => Ok(()),
         }
-    }
-
-    /// Load a project's sidebar layout (feature 1786, C7). Never fails: a missing file is no
-    /// groups; an unparseable or other-version one is kept aside as `<name>.corrupt` and no groups
-    /// load (FR-018).
-    pub fn load_layout(&self, project_path: &Path) -> SidebarLayout {
-        read_or_quarantine(
-            &self.layouts_path(project_path),
-            SidebarLayout::try_from_json,
-        )
-    }
-
-    /// Write a project's sidebar layout atomically (temp file, then rename).
-    pub fn save_layout(&self, project_path: &Path, layout: &SidebarLayout) -> io::Result<()> {
-        let path = self.layouts_path(project_path);
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        write_atomic(&path, &layout.to_json())
     }
 
     /// Delete a project's runs file (feature 483, W5). An already-absent file is success.
@@ -1422,14 +1446,6 @@ impl ProjectStore for JsonFileStore {
         JsonFileStore::remove_runs(self, project_path)
     }
 
-    fn load_layout(&self, project_path: &Path) -> SidebarLayout {
-        JsonFileStore::load_layout(self, project_path)
-    }
-
-    fn save_layout(&self, project_path: &Path, layout: &SidebarLayout) -> io::Result<()> {
-        JsonFileStore::save_layout(self, project_path, layout)
-    }
-
     fn remove_layout(&self, project_path: &Path) -> io::Result<()> {
         JsonFileStore::remove_layout(self, project_path)
     }
@@ -1466,7 +1482,7 @@ impl ProjectStore for JsonFileStore {
         if state.bindings.remove(key).is_none() {
             return Ok(());
         }
-        write_project_state(&path, &state)
+        write_project_state(&path, &state, false)
     }
 
     fn load(&self) -> LoadOutcome {
@@ -1641,6 +1657,16 @@ impl ProjectStore for JsonFileStore {
     }
 
     fn save(&self, workspace: &Workspace) -> io::Result<()> {
+        self.save_with(workspace, false)
+    }
+
+    fn save_durable(&self, workspace: &Workspace) -> io::Result<()> {
+        self.save_with(workspace, true)
+    }
+}
+
+impl JsonFileStore {
+    fn save_with(&self, workspace: &Workspace, durable: bool) -> io::Result<()> {
         // Each project's own state is written FIRST and independently (FR-012a): a failure
         // writing one project's file never prevents another project's file (or the catalog
         // below) from being written. Doing this before the catalog write (rather than after)
@@ -1681,7 +1707,7 @@ impl ProjectStore for JsonFileStore {
                 // Feature 533: likewise the issue source, which the client writes alone.
                 state.issue_source = on_disk.issue_source.or(state.issue_source);
             }
-            if let Err(err) = write_project_state(&path, &state) {
+            if let Err(err) = write_project_state(&path, &state, durable) {
                 first_err.get_or_insert(err);
                 state_write_failed[i] = true;
             }
@@ -1705,7 +1731,7 @@ impl ProjectStore for JsonFileStore {
             .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))?;
 
         // Atomic write: temp file in the same directory, then rename over the target.
-        write_atomic(&self.path, &json)?;
+        write_atomic_with(&self.path, &json, durable)?;
 
         match first_err {
             Some(err) => Err(err),
@@ -1750,8 +1776,6 @@ struct FakeStoreState {
     reviews: BTreeMap<PathBuf, ReviewFile>,
     /// Run groups per project, as `save_runs` left them.
     runs: BTreeMap<PathBuf, RunsFile>,
-    /// Sidebar layouts per project, as `save_layout` left them (feature 1786).
-    layouts: BTreeMap<PathBuf, SidebarLayout>,
 }
 
 impl FakeProjectStore {
@@ -1799,26 +1823,6 @@ impl FakeProjectStore {
     /// Every path handed to `remove_project_state`, in call order.
     pub fn removals(&self) -> Vec<PathBuf> {
         self.inner.lock().expect("fake lock").removals.clone()
-    }
-
-    /// Seed `project`'s stored sidebar layout (feature 1786).
-    pub fn with_layout(self, project: impl Into<PathBuf>, layout: SidebarLayout) -> Self {
-        self.inner
-            .lock()
-            .expect("fake lock")
-            .layouts
-            .insert(project.into(), layout);
-        self
-    }
-
-    /// `project`'s stored sidebar layout, as `save_layout` last left it (feature 1786).
-    pub fn layout_of(&self, project: &Path) -> Option<SidebarLayout> {
-        self.inner
-            .lock()
-            .expect("fake lock")
-            .layouts
-            .get(project)
-            .cloned()
     }
 }
 
@@ -1938,36 +1942,6 @@ impl ProjectStore for FakeProjectStore {
             .lock()
             .expect("fake lock")
             .runs
-            .remove(project_path);
-        Ok(())
-    }
-
-    fn load_layout(&self, project_path: &Path) -> SidebarLayout {
-        self.inner
-            .lock()
-            .expect("fake lock")
-            .layouts
-            .get(project_path)
-            .cloned()
-            .unwrap_or_default()
-    }
-
-    fn save_layout(&self, project_path: &Path, layout: &SidebarLayout) -> io::Result<()> {
-        let mut state = self.inner.lock().expect("fake lock");
-        if let Some(kind) = state.fail_next_save.take() {
-            return Err(io::Error::new(kind, "fake layout save failure"));
-        }
-        state
-            .layouts
-            .insert(project_path.to_path_buf(), layout.clone());
-        Ok(())
-    }
-
-    fn remove_layout(&self, project_path: &Path) -> io::Result<()> {
-        self.inner
-            .lock()
-            .expect("fake lock")
-            .layouts
             .remove(project_path);
         Ok(())
     }
@@ -2444,5 +2418,34 @@ mod session_record_tests {
         assert_eq!(back.model, session.model);
         assert_eq!(back.effort, session.effort);
         assert_eq!(back.conversation, session.conversation);
+    }
+}
+
+#[cfg(test)]
+mod durable_write_tests {
+    //! #2383: only the resume-attempt write is fsynced; the plain write leaves no staging file and
+    //! the durable one writes the same bytes. (The fsync cost itself is not observable here: the
+    //! `codex_resume` two-session test is the regression guard for it.)
+    use super::*;
+
+    #[test]
+    fn both_writes_leave_the_same_bytes_and_no_staging_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let (plain, durable) = (dir.path().join("a.json"), dir.path().join("b.json"));
+        write_atomic(&plain, "{\"x\":1}").unwrap();
+        write_atomic_with(&durable, "{\"x\":1}", true).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&plain).unwrap(),
+            std::fs::read_to_string(&durable).unwrap()
+        );
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn save_durable_persists_the_catalog_like_save() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = JsonFileStore::at(dir.path().join("projects.json"));
+        store.save_durable(&Workspace::default()).unwrap();
+        assert!(dir.path().join("projects.json").exists());
     }
 }

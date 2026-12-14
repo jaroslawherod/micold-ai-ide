@@ -1,0 +1,50 @@
+# Network policies, a ServiceMonitor and a CloudNativePG Cluster (#1740 M4). No cluster is needed to
+# render it, so the CRD checks are off (the render tests turn them on with --api-versions).
+capabilityChecks: false
+state:
+  mode: postgres
+cloudnativepg:
+  enabled: true
+  instances: 2
+  storage:
+    size: 5Gi
+serviceMonitor:
+  enabled: true
+  labels:
+    release: prometheus
+web:
+  enabled: true
+orchestrator:
+  api:
+    enabled: true
+    bindAll: true
+  auth:
+    config: |
+      callback_url = "https://micold.example/auth/callback"
+      redirect_uris = ["https://micold.example/signin/complete"]
+
+      [auth.providers.github]
+      client_id = "example-client-id"
+      client_secret_file = "/etc/micold/auth/github-secret"
+    secret: micold-auth
+  ca:
+    secret: micold-ca
+  enroll:
+    enabled: true
+link:
+  enabled: true
+  tls:
+    secret: micold-link-tls
+networkPolicy:
+  enabled: true
+  clusterCIDRs:
+    - 10.244.0.0/16
+    - 10.96.0.0/12
+  gateway:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: envoy-gateway-system
+  monitoring:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: monitoring

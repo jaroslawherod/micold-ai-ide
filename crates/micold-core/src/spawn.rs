@@ -11,7 +11,7 @@
 //!   propagation from the parent's group.
 //!
 //! Lives in the core (not the client) so the headless test suite can exercise auto-spawn without
-//! pulling in iced (FR-040, and the T026b test lives in the daemon's suite).
+//! pulling in a GUI crate (FR-040, and the T026b test lives in the daemon's suite).
 
 use std::ffi::OsString;
 use std::io;

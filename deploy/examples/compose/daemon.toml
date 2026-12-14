@@ -1,0 +1,11 @@
+# The orchestrator's configuration for the compose example: the database URL is read from the
+# file Compose mounts from ./secrets/database-url, never written here.
+schema = 1
+
+[daemon]
+name = "orchestrator"
+kind = "container"
+data_dir = "/var/lib/micold"
+
+[database]
+url_file = "/run/secrets/database-url"

@@ -20,12 +20,32 @@ Keep your context small: never read a child's transcript; learn its state from `
 Every task the user hands over (an issue, a bug, a chore or a skill change) runs as a worktree plus a
 child session, never in the bot's own session. A task without an issue gets one filed first
 (`gh issue create`). Record it as a `queued N` row, then start it as in "Queue" with
-`/speckit-autopilot #<n> supervised` and the orchestrator block. The bot never merges a PR the user
-has not approved, keeps the ledger and runs the queue.
+`/speckit-autopilot #<n> supervised` and the orchestrator block. The bot keeps the ledger, runs the
+queue. It never merges a PR and never closes an issue: the unit does both. It never asks the user
+whether to merge.
+
+## An epic starts as a plan unit (#2485)
+
+An epic handed to the bot (label `flow:plan`, or `plan #<n>`) is a `queued N` row for a **plan unit**
+(`/speckit-autopilot plan #<n> supervised`, flow `plan`), never a standing epic worktree or session.
+The epic is only an issue: the bot never opens a unit for it once its plan is done, never keeps a
+worktree for it and never closes it (the unit of its last milestone task does, `issue.sh done`).
+
+- The plan unit ends with `DONE <unit>: plan complete in issue #<e>, <n> tasks created, epic stays
+  open` (the `plan-done` message: `tasks`, `epic_open: true`; `issue` mode sends no PR and no SHA).
+  Treat it as complete: `done_received: true`, clean the worktree and session, do not wait for the epic
+  to close. A change to the plan later is a new plan unit on the same epic, never the old session.
+- **Queue the tasks in dependency order.** From the `tasks` of that message (already in dependency
+  order) append one `queued N` row per task, after the rows already waiting, each started as
+  `/speckit-autopilot #<task> supervised` with the flow from its `flow:*` label. A task whose `Blocked by`
+  issues are not closed is not started: the slot goes to the next row that is free ("Blocked units
+  do not hold a slot"). The user can still drop or reorder them (see "Queue").
+- An epic whose plan is `done` (status line `plan: done`) and still open needs no unit: it closes when
+  its last milestone task closes. Never queue it again unless the user asks for a new plan.
 
 ## Inputs and limits
 
-- `bot-name`: names the ledger `.orchestrator/<bot-name>.md` (created on first run, never committed).
+- `bot-name`: names the ledger `.orchestrator/<bot-name>.yml` (created on first run, never committed).
 - `projects`: the projects this bot is assigned (one or more). **Today the micold tools see only the
   project this session runs in** (`whoami` names it). For an assigned project that is not this one,
   write `unreachable: needs cross-project tools (#2286 M3)` in the ledger, tell the user and do not
@@ -38,16 +58,25 @@ has not approved, keeps the ledger and runs the queue.
 
 ## Ledger
 
-`.orchestrator/<bot-name>.md`: one table, one row per unit, written **before** each effect.
+`.orchestrator/<bot-name>.yml`, the `bot-ledger` schema ([formats.md](formats.md), shared with
+`speckit-autopilot`): create it with `scripts/autopilot/schema.sh new bot-ledger bot=<bot-name>`,
+check it with `schema.sh validate bot-ledger <file>`. Each unit is one `bot-row` in `units`
+(`unit`, `project`, `issue`, `goal`, `depth`, `worktree`, `session`, `flow`, `model`, `state`,
+`queue`, `question`, `recommended`), written **before** each effect.
 
-| Unit | Project | Goal | Depth | Worktree | Session | State | Question |
-|---|---|---|---|---|---|---|---|
+`state` is `queued` (`queue` is the start order, see "Queue"), `starting`, `running`, `asking`,
+`blocked`, `done`, `failed` or `unreachable`. A unit whose child sent its `done` message (see
+"Message format") gets `done_received: true`; a cleaned unit gets `worktree_deleted: true` (see
+"Cleanup of done units"), and a done unit left in place gets `left_reason`. A context reset adds
+today's date to `resets`. Events (`started`, `merged`, `done`, `answered`, `restart`, `reset`,
+`deleted`, `left`) go to `events` with their time; notes with a date to `notes`; `Cap`, `Priority`
+and the owner's focus are the header fields `cap`, `priority`, `focus`; cleaned units go to
+`removed`. On a restart read the ledger first, then `list_sessions` and `list_worktrees`
+(unfiltered); continue, never rebuild.
 
-State: `queued N` (N is the start order, see "Queue"), `starting`, `running`, `asking`, `done`, `failed`, `unreachable`. A unit whose child sent
-`DONE <unit>: ...` gets `DONE received` in its row (write the message there); a cleaned unit also
-gets `worktree deleted` (see "Cleanup of done units"). A context reset gets `reset requested`, then
-`reset done <date>` (see "Context reset on request"). On a restart read
-the ledger first, then `list_sessions` and `list_worktrees` (unfiltered); continue, never rebuild.
+**Migration.** A bot with an older `.orchestrator/<bot-name>.md` converts it once on its next wake:
+one `bot-row` per table row, the header lines to fields, `schema.sh validate bot-ledger` green,
+then rename the Markdown file to `.md.old`. Until then keep working from the Markdown ledger.
 
 ## Ownership (same rules as `autopilot-supervisor`)
 
@@ -67,19 +96,9 @@ else goes through you.
    each start (`FAIL`: stop starting, report why). It needs both flags: there is no supervisor ledger.
 3. `create_worktree` (`github_issue: <n>` for an issue, otherwise `type`, `ticket`, `name`), then
    `create_session` with the child prompt: the work (`/speckit-autopilot #<n> supervised` for an
-   issue), then this block verbatim, filled in:
-
-   ```
-   Orchestrator context: bot <bot-name>, you are depth <d> of <limit>.
-   You can reach only your parent (the bot or your parent session), your siblings and your children.
-   Send every question and every message for anyone else to your parent with `send_parent_input`;
-   it forwards it. Start each question with `Q <unit>:`, then the question, then options as
-   `1) ... 2) ...`, then `Recommended: <n>` with the reason. Ask only what the repo cannot answer.
-   You may create child sessions only if d < <limit>; a child gets depth d+1 and this same block.
-   When done, send `DONE <unit>: <PR or result, follow-up>` to your parent.
-   If your context is large, send `CLEAR <unit>: ...` to your parent after recording your state in
-   your ledger; the parent sends /clear and then resumes you.
-   ```
+   issue), then the `orchestrator` block, made by `scripts/autopilot/schema.sh new orchestrator
+   bot=<bot-name> depth=<d> limit=<limit> unit=u<issue> issue=<n>` (its `rules` field carries the
+   rules; never retype it, see [the messages](../speckit-autopilot/schemas/messages.md)).
 4. Record `Worktree`, `Session`, `State running`.
 
 ## Queue
@@ -101,21 +120,50 @@ Decided by the user on 2026-12-12.
 5. Only the user reorders, adds or removes rows ("queue #N", "drop #N", "move #N first"); on "queue
    #N" append the issue at the end. Never start anything that is not in the queue.
 
+## Message format
+
+Every message is one YAML document of a kind defined in the shared schemas
+(`.claude/skills/speckit-autopilot/schemas/`, quoted in
+[the messages file](../speckit-autopilot/schemas/messages.md)): `q`, `a`, `done`, `clear`,
+`orchestrator`, `ask-done`, `reset-resume`. The unit id is `u<issue>` (for example `u2349`);
+sessions are never named by uuid. Children validate before sending
+(`scripts/autopilot/schema.sh validate <kind> <file|->`); **the bot runs
+`scripts/autopilot/schema.sh receive <file|->` on every message it receives.** On a fault answer
+with an `a` message (`invalid: <field>`, shown as `A <unit>: invalid <field>`) and do not guess.
+Create the messages the bot sends with `schema.sh new <kind>`.
+
+- `q` (child -> bot -> owner): `question`, `options`, `recommended`, `reason`, `category`
+  (scope, cost, credentials, security or other), `blocks`.
+- `a` (bot -> child, only to the asking session): `answer`, `by` (owner or bot), `evidence`.
+- `done` (child -> bot): `result` (merged, closed or dropped), `prs` (each `pr` with its merge
+  `sha`), `criteria`, `followups`, `cleanup`, `tokens`.
+- `plan-done` (a plan unit -> bot, instead of `done`): `flow: plan`, `tasks` (issue numbers in dependency order), `epic_open: true`, `mode`, `tracker`; `prs` stays empty in `issue` mode.
+- `clear` (child -> bot): `reason` and `state_path`, where the child recorded its state.
+- `status` (child -> bot): `state`, `summary`, `pr`, `next`. `blocked` (child -> bot): `blocker`,
+  `tried`, `needs`, `pr`. `esc` (bot -> owner): `category`, `why`, `options`, `recommended`,
+  `blocks`; it is plain text in the bot's session, never through `AskUserQuestion` while #2487
+  is open.
+- The old prefix messages (`Q <unit>: …`, `DONE <unit>: …`) are still accepted as free text from a
+  run that started before the schemas; treat them as the same kinds and ask once for the YAML form.
+
+The bot's report to the owner is the status of "Heartbeat" below, never freehand.
+
 ## Questions up, answers down
 
-A child's `Q <unit>:` message arrives as input to your session. For each:
+A child's `q` message (see "Message format") arrives as input to your session. For each:
 
 1. Write it in the ledger (`State asking`, `Question` cell) with the asking session id.
 2. Decide whether you may answer. Never answer a question about scope, cost, credentials, security,
    or anything the user must own, and never guess without evidence. If the repo, a spec or a ledger
-   answers it, answer with the evidence and send it down (step 4).
-3. Otherwise ask the user: one `AskUserQuestion` per batch of up to 4 questions, each prefixed
-   `[<bot-name>/<unit>]`, with a `(Recommended)` first option and its reason. Send one
+   answers it, answer with the evidence and send it down (step 4). "May I merge this green PR?" is
+   answered with an `a` message (`yes, merge it yourself per autopilot`); the bot does not merge, do not ask the user.
+3. Otherwise escalate to the user with an `ESC` message as plain text in this session (never
+   `AskUserQuestion` while #2487 is open), one per question, with its `Recommended`. Send one
    `PushNotification` first (`ToolSearch("select:PushNotification")`) saying which units need a
    decision. A child that is itself an orchestrator for deeper levels forwards its children's
-   questions to you the same way; keep the `Q <unit>:` text and prepend its own unit id.
+   questions to you the same way; keep the `q` text and prepend its own unit id.
 4. Send the answer with `send_session_input` to **that session only**, as
-   `A <unit>: <answer>`; set the row back to `running`. If the send fails with `not_found`, record
+   an `a` message (see "Message format"); set the row back to `running`. If the send fails with `not_found`, record
    the session as lost and report it. Never retry in a loop.
 
 ## Wake and recover
@@ -129,9 +177,9 @@ escalate to the user instead of restarting again. Never touch a child's branch, 
 
 ## Context reset on request
 
-A child may ask for a reset: `CLEAR <unit>: <reason>; state recorded in <path of its ledger or
-autopilot.md>` (`send_parent_input`). The user authorized the bot to do this on its own (2026-12-11).
-Do it only when ALL hold; otherwise answer `A <unit>: reset refused: <reason>` in one line:
+A child may ask for a reset: a `clear` message (`send_parent_input`) whose `state_path` names its
+recorded ledger. The user authorized the bot to do this on its own (2026-12-11).
+Do it only when ALL hold; otherwise answer with an `a` message, `answer: reset refused: <reason>`:
 
 - The session is yours (`scripts/autopilot/runs-of-parent.sh <your ref> --check <ref> ...`).
 - The request says its state is recorded.
@@ -144,8 +192,9 @@ Steps:
 1. Write `reset requested` in the ledger row.
 2. `send_session_input` `/clear`.
 3. On the next wake, or at once when `list_sessions` shows it idle or `awaiting_input`, send one
-   resume message: `/speckit-autopilot resume`, then the orchestrator block verbatim (a /clear drops
-   it, so it MUST be resent), then one line: the unit, the issue, the path of its ledger.
+   `reset-resume` message (`schema.sh new reset-resume unit=<u> issue=<n>`, with `command`
+   `/speckit-autopilot resume`, the child's `ledger` and its `orchestrator` block: a /clear drops
+   the block, so it MUST be resent).
 4. Write `reset done <date>` in the ledger row.
 
 Never loop: if the session is not `awaiting_input` after /clear, restart it once with `start_session`
@@ -153,25 +202,41 @@ as in the recover rule above, then escalate to the user. Never send /clear on yo
 a child that did not ask, nor to a session you do not own. More than 3 resets for one unit in 24
 hours go to the user in the heartbeat report.
 
+## Merging and closing: the unit's job
+
+The worker (the autopilot unit) merges its own PR on green (`scripts/autopilot/wait-merge.sh <n>
+--squash`, `tasks/merge.md`), closes its issue, marks the task done (`scripts/autopilot/issue.sh
+done`), and only then sends its `done` message (`result: merged`, `prs` with `sha`). The bot never merges a PR
+and never closes an issue. For a dead or stuck unit it restarts the unit once (see "Wake and
+recover"), then escalates to the user; the restarted unit finishes its own merge.
+
 ## Cleanup of done units
 
 On every wake and every heartbeat tick, for each ledger row that is `done` and not yet marked
-`worktree deleted`:
+`worktree_deleted: true`. A worktree is deleted only after the worker's `DONE`, which implies its PR is
+merged and its issue closed. Steps 1 to 3 verify that.
 
 1. **Merged.** Confirm the unit's PR is merged: `gh pr view <n> --json state` must say `MERGED`. A unit
    with no PR needs only the `DONE` of step 2. An open, red or unmerged PR is never cleaned.
-2. **Handed off.** The row says `DONE received`: the child sent `DONE <unit>: ...` to you. A merged PR
+2. **Handed off.** The row says `done_received: true`: the child sent its `done` message to you. A merged PR
    alone is not enough. If the PR is merged but no `DONE` arrived, ask that session once with
-   `send_session_input`: "send DONE <unit>: <PR or result, follow-up> when your handoff is complete",
-   note the ask in the row, and do not delete until `DONE` arrives or the user says to delete.
-3. **Owned.** Confirm the worktree's `parent` is your ref:
+   `send_session_input` and an `ask-done` message (`schema.sh new ask-done unit=<u> issue=<n>
+   pr=<n>`), note the ask in the row, and do not delete until `DONE` arrives or the user says to
+   delete.
+3. **Resolved.** `gh issue view <n> --json state` must say `CLOSED`. A plan unit's `DONE`
+   (`plan complete ... epic stays open`) is resolved with the epic open: never ask it to close the epic. If it is open, the worker did
+   not finish: ask it once as in step 2 (the worker closes it); never close it yourself. For a dead or
+   stuck unit, restart it as in "Wake and recover". An epic issue left open for later milestones
+   does not block cleaning a milestone unit whose PR merged and whose `DONE` arrived; say in the
+   report that the epic stays open.
+4. **Owned.** Confirm the worktree's `parent` is your ref:
    `scripts/autopilot/runs-of-parent.sh <your ref> --check <ref> --rows <worktrees-all.json>`. A
    worktree with another parent, no parent or a removed parent is reported to the user and never
    deleted.
-4. **Clean.** Confirm the worktree status is clean (`list_worktrees`). Uncommitted changes: report,
+5. **Clean.** Confirm the worktree status is clean (`list_worktrees`). Uncommitted changes: report,
    do not delete.
-5. **Delete.** `delete_worktree` with `stop_sessions: true` (the branch is deleted too).
-6. **Record.** Write `worktree deleted` in the ledger row, next to `DONE received`.
+6. **Delete.** `delete_worktree` with `stop_sessions: true` (the branch is deleted too).
+7. **Record.** Set `worktree_deleted: true` in the ledger row, next to `done_received`, and add a `deleted` event.
 
 If `delete_worktree` needs user confirmation (`needs_confirmation`) and nobody answers, note it in the
 row and retry on the next tick: once per tick, never in a loop.
@@ -188,21 +253,65 @@ at least 20, since each wake re-reads the context). Never poll faster. Each tick
    `lifecycle` and `activity`; a child `idle` or without a process is dead or stalled.
 2. Recover as in "Wake and recover": restart a dead child once, then escalate. Re-send the
    orchestrator block when a restarted child lost it.
-3. For `done` rows with a PR, check it once with `gh pr view <n> --json state,mergeable` (no CI
-   polling) and note merged, open or conflicting in the ledger.
+3. For `done` rows with a PR, check it once with `gh pr view <n> --json state,mergeable,isDraft,statusCheckRollup` (no CI
+   polling) and note merged, open or conflicting in the ledger. Green and open: leave it; the unit merges it. If the
+   unit is dead or stalled, restart it as in step 2.
 4. Run "Cleanup of done units" for every `done` row that is merged and not yet cleaned.
 5. Run "Queue": start the lowest `queued N` row if a slot is free and the gate passes.
-6. Report back in one short block: a table of unit, state, and one line of news (PR, blocker,
-   restarted, cleaned), the queue (next 3) and the units started this tick. Show `DONE received` per unit, list the worktrees you deleted this tick, and
-   the ones you left and why (including merged units still waiting for `DONE`). Show resets done or
-   refused this tick, and any unit with more than 3 resets in 24 hours. Say "no change" in one line when nothing moved; send a `PushNotification` only for a
-   dead child, a question waiting for the user, or a finished unit.
+6. Report with the one status form, as your last output, never freehand: write the live state
+   (`time`, `gate`, `memory_gib`, `uptime`, per unit `activity` and `checks` from `gh pr view <n>
+   --json statusCheckRollup`) to a scratch JSON file, record the tick's events in the ledger's
+   `events` and run `scripts/autopilot/bot-status.sh --ledger .orchestrator/<bot-name>.yml --live
+   <file>`. It prints six sections in a fixed order (header, units, queue next 3, events this tick,
+   cleanup, needs the user; `none` when empty) so two ticks compare line by line; the `heartbeat`
+   schema in [formats.md](formats.md) is the same content. Print its output unchanged; a status
+   question gets the same block. Then set `last_tick`. Send a `PushNotification` only for a dead
+   child, a question waiting for the user, or a finished unit. Add one line `Tokens: +<n> since the
+   last tick, <total> running` per live unit, from the `tokens` field of its `done` or its
+   `Tokens:` line (input + cache read + cache write + output; `unknown` when it sent none).
 7. When every row is `failed`, `unreachable`, or `done` and either `worktree deleted` or reported to
    the user as not deletable, stop the heartbeat (`ScheduleWakeup` with `stop: true`, or end the
    loop) and run Finish. A `done` row whose PR is still open, or any `queued` row, keeps the heartbeat running.
+
+**Context over the cap.** A child that is awaiting input and whose last output says its context is
+over the autopilot cap (or that asks for `/clear`) gets `/clear`, then `/speckit-autopilot resume`,
+as two separate `send_session_input` calls. This is not a restart and does not count toward the
+restart limit; the ledger is the handover, so no state is lost. Do it only for a session that is
+awaiting input, never one that is working. A child whose work is finished (issue closed, PR merged)
+gets neither: report it as ready to delete. "Finished" means every acceptance criterion and
+follow-up the issue needs is done, not only a merged PR or a closed issue: never tell a child to
+close or delete while work is left, and treat a `DONE` that lists "not done" items as unfinished
+(reopen, continue).
+
+## Cap, priority and monitoring (lessons from a long run)
+
+- **Cap.** Ask the owner for a cap on sessions running at once (the host can be OOM-killed; without
+  an answer use `supervisor.sh cap` from "Delegate", this session not counted) and write it in the
+  ledger header next to a `Priority` line (start order). Never start a session above the cap yourself; an owner order may exceed it, then say so.
+  To free a slot a session is stopped only with the owner's OK (`stop_session` asks them in the app).
+- **Queue.** Every worktree is a ledger row. Idle sessions are started in Priority order as slots
+  free up: `start_session`, then `/speckit-autopilot resume`. A unit with a worktree and no session
+  gets `create_session` only when a slot is free. Keep the owner's current focus (for example
+  "Kubernetes only") as a ledger line and order by it; defer, never drop, what falls outside it.
+- **Monitor every running session, not only `awaiting_input`.** `activity: working` can hide a
+  session that waits on an in-app dialog (those render as raw JSON until #2487 is fixed) or has
+  stalled. On each tick `read_session_output` (~12 lines) of every running session, and report in
+  two lines each: a question or decision (`Decision needed`, numbered options, `Reply`, `resume <n>`),
+  a request for `/clear` or a context over the cap, a blocked or finished session, and a session
+  whose last lines equal the previous tick's (record the last line in the ledger Note: not
+  progressing). Questions go to the owner as plain text here, never through `AskUserQuestion` while
+  that dialog is unreliable; answers go down as `a` messages to that session only.
+- **Blocked units do not hold a slot.** A session whose remaining work waits on something it cannot do itself (another issue or PR not merged, a red `main`, a host without a needed capability, an owner decision) is not progressing, so never wait on it. Record it in the ledger as `blocked` with the blocker (issue or PR number) in the Note, ask the owner once to stop it (`stop_session` needs their OK), and start the next unit in Priority order with the freed slot. If the blocker is itself a queued unit (for example #1740 waits on #1742), start that one first. Each tick check the blockers (`gh issue view`, `gh pr view`): when one clears, resume the blocked unit in Priority order. Do not repeat a blocked unit's question every tick: report it again only when it changes.
+- **Answers that repeat.** A decision the owner already gave (for example "CI is the full gate, an
+  agent may push its own branch") is passed down by you to the next session that asks, with the
+  owner's wording; anything new about scope, cost, credentials or security goes to the owner.
+- **Finished units.** A unit is finished only when every criterion of its issue is met (see above).
+  Then its own session deletes its worktree (`delete_worktree`, `stop_sessions: true`), or you do
+  from the project root when the constitution allows it; remove its ledger row and list it under
+  `Removed`. Reopen an issue a child closed early.
 
 ## Finish
 
 When every row is `done`, `failed` or `unreachable`, print the ledger table and a one-line summary
 per unit (PR link or reason). Finished units are cleaned as in "Cleanup of done units": delete only
-merged, handed-off (`DONE received`), owned, clean worktrees, and list the ones you deleted and the ones you left, with the reason.
+merged, handed-off (`done_received`), issue-closed (or epic left open), owned, clean worktrees, and list the ones you deleted and the ones you left, with the reason.

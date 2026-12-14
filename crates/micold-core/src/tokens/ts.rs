@@ -409,7 +409,7 @@ mod tests {
     }
 
     #[test]
-    fn elevation_levels_mirror_the_desktop_levels() {
+    fn elevation_levels_mirror_the_core_levels() {
         let text = module();
         let text: Vec<&str> = text.lines().collect();
         let el = block(&text, "export const elevation = {");

@@ -15,6 +15,8 @@
 #   FORCE_FULL_CI               1|true|TRUE|yes forces `full` (the `ci:full` label), as in classify-change.sh.
 #   CI_PLAN_METADATA            a `cargo metadata --no-deps` JSON file to use instead of running cargo
 #                               (the test suite's fixture).
+#   CI_PLAN_SHARDS              how many partitions a large test selection runs in (default 4; not a
+#                               positive number: the default; 0: one job).
 #
 # Safety, one rule: every doubt selects everything. Any error, an unreadable or empty diff, a path this
 # script cannot place, or `cargo metadata` failing prints the full plan (`full: true`) and exits 0. The
@@ -28,15 +30,21 @@
 # Selection:
 #   crates       changed workspace crates plus their reverse dependencies (path dependencies, dev included).
 #                Whole workspace: any micold-rust path outside a crate (Cargo.lock, Cargo.toml, toolchain,
-#                clippy.toml, .cargo/**, scripts/**, deploy/**, ...) or a build.rs in a crate.
-#   shards       0 with no crates, else 1 (sharding lands with a later milestone).
+#                clippy.toml, .cargo/**, deploy/**, ...) or a build.rs in a crate. A path only the shell
+#                suites read (scripts/**, site/**, evals/**, .claude/**, docs/user-guide/**) selects no
+#                crate unless a file under crates/ names it or its file name (#2463).
+#   shards       0 with no crates; CI_PLAN_SHARDS (4) when the selection is every crate of the workspace
+#                (a large set: ci.yml builds one nextest archive and runs it in that many partitions);
+#                else 1 (one test job).
 #   run_lint     crates is not empty.   run_mutants: a .rs file changed.
 #   client.jest  changed files under apps/client/{src,app,tests}, for `jest --findRelatedTests`; "*" for
 #                config, packages/** or the pnpm files. client.e2e: changed spec files only when nothing
 #                else of the client changed, else "*". run_real_stack: any client change, or a path that
 #                can change the daemon it drives.
 #   shell        the suites in scripts/tests: the suite of a changed script or test; all of them for
-#                shared helpers, site/**, .gitattributes, mise.toml, workflows, and any script with no suite.
+#                shared helpers, site/**, .gitattributes, mise.toml, workflows, and any script with no suite;
+#                with selected crates, the suites that name one of them (#2463). ci.yml's `shell suites`
+#                job runs this list.
 #   kube / sandbox / sshd   the existing micold-kube / micold-daemon-runtime attributes.
 #   full         forced, a non-PR event, a .github/workflows or .github/actions change, or any doubt.
 set -uo pipefail
@@ -47,14 +55,17 @@ head="${2:-HEAD}"
 event="${EVENT:-${GITHUB_EVENT_NAME:-pull_request}}"
 
 crates_json='["*"]'
+case "${CI_PLAN_SHARDS:-4}" in '' | *[!0-9]*) shards_large=4 ;; *) shards_large="$((10#${CI_PLAN_SHARDS:-4}))" ;; esac
+[ "$shards_large" -ge 1 ] || shards_large=1
 suites_json='[]'
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
 # full_plan <reason>: everything on. The fallback of every failure path.
 full_plan() {
-  jq -n --argjson crates "$crates_json" --argjson shell "$suites_json" --arg reason "$1" '{
-    rust: {crates: $crates, shards: 1, run_lint: true, run_mutants: true},
+  jq -n --argjson crates "$crates_json" --argjson shell "$suites_json" --arg reason "$1" \
+    --argjson shards "$shards_large" '{
+    rust: {crates: $crates, shards: $shards, run_lint: true, run_mutants: true},
     client: {jest: ["*"], e2e: ["*"], run_real_stack: true},
     shell: $shell, kube: true, sshd: true, sandbox: true, docs_only: false, reason: $reason, full: true}'
   echo "plan: full ($1)" >&2
@@ -157,6 +168,11 @@ notes=()
 unknown=()
 
 add_suite() { suite_list+=("$1"); }
+# crate_reads <path>: a file under crates/ at the head names the path or its file name (a doubt is a yes).
+crate_reads() {
+  git grep -qF -e "$1" -e "$(basename -- "$1")" "$head" -- crates 2>/dev/null
+  [ "$?" -ne 1 ]
+}
 
 for p in "${paths[@]}"; do
   case "$p" in *.rs) rust_src=true ;; esac
@@ -177,7 +193,8 @@ for p in "${paths[@]}"; do
   elif is "$p" micold-rust; then
     placed=true
     case "$p" in
-      scripts/tests/*.test.sh) add_suite "$(basename -- "$p")" ;;
+      # A deleted suite has nothing to run.
+      scripts/tests/*.test.sh) if git cat-file -e "$head:$p" 2>/dev/null; then add_suite "$(basename -- "$p")"; fi ;;
       scripts/*.sh)
         s="$(basename -- "$p" .sh).test.sh"
         # A script another script mentions (calls, sources) can break that one's suite: all suites.
@@ -187,8 +204,11 @@ for p in "${paths[@]}"; do
       *) shell_all=true ;;
     esac
     # A client path that the Rust side also owns (packages/protocol, package.json) is handled below.
+    # #2463: a path the shell suites read builds no crate, unless a file under crates/ names it.
     case "$p" in
       apps/client/*) ;;
+      scripts/* | site/* | evals/* | .claude/* | docs/user-guide/*)
+        if crate_reads "$p"; then whole_rust=true; notes+=("a crate names $p"); fi ;;
       *) whole_rust=true ;;
     esac
   fi
@@ -233,6 +253,7 @@ else
       $changed | until(. == step; step)')" || fail "cannot compute reverse dependencies"
 fi
 n_crates="$(jq 'length' <<<"$sel_json")" || fail "cannot count crates"
+n_total="$(jq 'length' <<<"$crates_json")" || fail "cannot count crates"
 
 # Client selection.
 if $client_all; then
@@ -249,6 +270,21 @@ fi
 real_stack=false
 { $client_any || [ "$(cval daemon_runtime)" = "true" ]; } && real_stack=true
 
+# #2463: the suites that name a selected crate (its name or its directory) run with it.
+if ! $shell_all && [ "$n_crates" -gt 0 ]; then
+  pats=()
+  while IFS=$'\t' read -r name dir _; do
+    jq -e --arg n "$name" 'index($n) != null' <<<"$sel_json" >/dev/null 2>&1 || continue
+    pats+=(-e "$name"); [ -n "$dir" ] && pats+=(-e "$dir")
+  done <"$work/crates.tsv"
+  hits="$(git grep -lF "${pats[@]}" "$head" -- 'scripts/tests/*.test.sh' 2>/dev/null)"
+  case "$?" in
+    0) while IFS= read -r h; do add_suite "$(basename -- "${h#*:}")"; done <<<"$hits" ;;
+    1) ;;
+    *) shell_all=true ;;
+  esac
+fi
+
 # Shell suites.
 if $shell_all; then
   shell_json="$suites_json"
@@ -260,11 +296,12 @@ reason="$(printf '%s; ' "${notes[@]:-}")"
 reason="${reason%; }"
 [ -n "$reason" ] || reason="selected by changed paths"
 
-plan_json="$(jq -n --argjson crates "$sel_json" --argjson n "$n_crates" --argjson jest "$jest_json" \
+plan_json="$(jq -n --argjson crates "$sel_json" --argjson n "$n_crates" --argjson total "$n_total" \
+  --argjson large "$shards_large" --argjson jest "$jest_json" \
   --argjson e2e "$e2e_json" --argjson shell "$shell_json" --arg reason "$reason" \
   --argjson rust_src "$rust_src" --argjson real_stack "$real_stack" \
   --argjson kube "$(cval kube_paths)" --argjson runtime "$(cval daemon_runtime)" '{
-    rust: {crates: $crates, shards: (if $n == 0 then 0 else 1 end), run_lint: ($n > 0), run_mutants: $rust_src},
+    rust: {crates: $crates, shards: (if $n == 0 then 0 elif $n >= $total then $large else 1 end), run_lint: ($n > 0), run_mutants: $rust_src},
     client: {jest: $jest, e2e: $e2e, run_real_stack: $real_stack},
     shell: $shell, kube: $kube, sshd: $runtime, sandbox: $runtime, docs_only: false, reason: $reason, full: false}')" || fail "cannot assemble the plan"
 printf '%s\n' "$plan_json"

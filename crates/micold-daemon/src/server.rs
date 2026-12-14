@@ -220,6 +220,12 @@ fn serve_configured_projects(state: &Arc<DaemonState>) {
     });
 }
 
+/// Whether `data_dir` is the state directory of an app-owned container (`sandbox::STATE_CONTAINER_DIR`),
+/// the only place a daemon has a setup turn and a container home. A pod's data directory is never it.
+pub fn in_app_owned_container(data_dir: &std::path::Path) -> bool {
+    data_dir == std::path::Path::new(micold_core::sandbox::STATE_CONTAINER_DIR)
+}
+
 /// Run the daemon: resolve the endpoint, acquire it as the single instance, then accept.
 ///
 /// One bind path, deliberately. Feature 028 removed the socket-activation branch that used to come
@@ -362,8 +368,7 @@ pub async fn run() -> io::Result<()> {
         state.set_ai_clis_dir(dir.join("ai-clis"));
         // #1439: the data directory is the container's state directory only in an app-owned
         // container; the host's is mounted there, so a host daemon reads the same `offered.json`.
-        state
-            .set_in_sandbox(dir == std::path::Path::new(micold_core::sandbox::STATE_CONTAINER_DIR));
+        state.set_in_sandbox(in_app_owned_container(&dir));
         state.init_env_notice(&dir);
         state.set_pasted_data_dir(dir);
         // #1439 FR-019: on an app-owned sandbox, tell the AI agent what persists and how to install
@@ -382,8 +387,8 @@ pub async fn run() -> io::Result<()> {
     adopt_auth_token(&state)?;
 
     // FR-006a/b: sessions that were running when the service last stopped come back as
-    // `InterruptedResumable` — never auto-relaunched, resumable by one explicit user action. This is
-    // the ONLY lifecycle daemon startup may produce (data-model L4). Blocking (stats the provider
+    // `InterruptedResumable`. The resume sweep (`resume_after_restart`, #2383) relaunches the ones
+    // that were running unless `daemon.auto_resume_on_restart` is off; this presents them. Blocking (stats the provider
     // store), so it runs off the async runtime; it completes before the accept loop starts.
     {
         let startup = Arc::clone(&state);
@@ -419,6 +424,9 @@ pub async fn run() -> io::Result<()> {
     // that crashes with no window open is restarted anyway (US4, FR-005).
     spawn_supervisor(Arc::clone(&state));
     spawn_history_saver(Arc::clone(&state));
+    // #2383 (FR-010, FR-011): the sessions that were running resume on their own. Before the
+    // sampler, which rewrites `memory-last.json` the sweep compares the `oom_kill` counter against.
+    resume_after_restart(Arc::clone(&state)).await;
     spawn_memory_sampler(Arc::clone(&state));
     spawn_plan_usage_feed(Arc::clone(&state));
     spawn_mode_reports(Arc::clone(&state));
@@ -518,15 +526,46 @@ fn spawn_history_saver(state: Arc<DaemonState>) {
     });
 }
 
-/// Spawn the memory sampler (#2383, FR-012): the daemon's cgroup on Linux, nothing elsewhere,
-/// which it reports once as unavailable (FR-014).
-fn spawn_memory_sampler(state: Arc<DaemonState>) {
-    let source: Box<dyn micold_core::memory::MemorySource> = if cfg!(target_os = "linux") {
+/// The memory source of this host: the daemon's cgroup on Linux, nothing elsewhere.
+fn memory_source() -> Box<dyn micold_core::memory::MemorySource> {
+    if cfg!(target_os = "linux") {
         Box::new(micold_core::memory::CgroupSource::host())
     } else {
         Box::new(micold_core::memory::NoSource)
-    };
-    let sampler = crate::memory::Sampler::new(source, state, micold_core::paths::data_dir());
+    }
+}
+
+/// The startup resume sweep (#2383, FR-010): resume what was running, and keep planning for the
+/// sessions queued behind the memory gate until none waits.
+async fn resume_after_restart(state: Arc<DaemonState>) {
+    let config = crate::resume::ResumeConfig::from_settings(&crate::settings::current());
+    let source = memory_source();
+    let launch = crate::resume::launch_resume(&state);
+    let data_dir = micold_core::paths::data_dir();
+    let (_, waiting) = crate::resume::startup(
+        &state,
+        config,
+        source.as_ref(),
+        data_dir.as_deref(),
+        &launch,
+    )
+    .await;
+    if waiting > 0 {
+        tracing::info!(waiting, "sessions wait for memory before they resume");
+        tokio::spawn(crate::resume::run_waiting(
+            state,
+            config,
+            source,
+            micold_core::memory::sample_interval(None),
+        ));
+    }
+}
+
+/// Spawn the memory sampler (#2383, FR-012): the daemon's cgroup on Linux, nothing elsewhere,
+/// which it reports once as unavailable (FR-014).
+fn spawn_memory_sampler(state: Arc<DaemonState>) {
+    let sampler =
+        crate::memory::Sampler::new(memory_source(), state, micold_core::paths::data_dir());
     crate::memory::spawn(sampler, micold_core::memory::sample_interval(None));
 }
 
@@ -1356,7 +1395,7 @@ where
                 activation,
             } => state.reveal_session(id, project, session, activation),
             // #1732 R9: a one-shot read of a structured session's history. It needs no
-            // attachment and takes none, so a desktop holding the project is never displaced; the
+            // attachment and takes none, so a window holding the project is never displaced; the
             // saved history is read off the connection loop.
             ClientMsg::ReadStructuredEvents {
                 project,
@@ -1493,7 +1532,7 @@ where
             // same reason.
             //
             // *Which* environment: the one a session in `cwd` would be spawned with (FR-003b), not
-            // this process's own. A service started from the desktop has the login `PATH`, which
+            // this process's own. A service started from a graphical login has the login `PATH`, which
             // lacks a version manager's directories; its sessions get them from the
             // environment-include script. `None` (Settings) is answered for the home directory.
             //
@@ -1619,6 +1658,10 @@ where
                 // Fire-and-forget (FR-021): the catalog update is the answer. A no-op for an
                 // unknown, archived or already-main id.
                 state.set_main(id);
+            }
+            ClientMsg::SessionDismissLostToOom { session } => {
+                // Fire-and-forget: the catalog update is the answer (#2383, FR-011).
+                state.dismiss_lost_to_oom(session);
             }
             ClientMsg::SessionRestart {
                 session,

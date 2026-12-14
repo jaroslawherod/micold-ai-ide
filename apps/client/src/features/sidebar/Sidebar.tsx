@@ -241,6 +241,7 @@ export function Sidebar({
   filter?: string;
 } = {}) {
   const t = useT();
+  const { orchestrator } = useApi();
   const snapshot = useSnapshot((s) => s.snapshot);
   const failed = useSnapshot((s) => s.failed);
   const connection = useSnapshot((s) => s.connection);
@@ -353,7 +354,12 @@ export function Sidebar({
         );
       }
       case "session":
-        return <SessionRowContent row={{ key: row.key, session: row.session }} />;
+        return (
+          <SessionRowContent
+            row={{ key: row.key, session: row.session }}
+            onDismissLostToOom={!stale ? () => void orchestrator.dismissLostToOom({ daemon: row.daemon, session: row.session.id }).catch(() => {}) : undefined}
+          />
+        );
     }
   };
   const labelOf = (item: VisibleRow) => {

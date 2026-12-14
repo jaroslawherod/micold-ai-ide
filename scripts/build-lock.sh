@@ -113,6 +113,17 @@ if [ -z "${CARGO_BUILD_JOBS:-}" ]; then
 	fi
 fi
 
+# Rank the build below the daemon for the OOM killer (feature 2383, FR-015): a positive
+# oom_score_adj is inherited by cargo and every child, and raising one's own score needs no
+# privilege. Fail soft: never lower a higher value, skip silently when the file is not writable.
+oom_file="${MICOLD_OOM_SCORE_ADJ_FILE:-/proc/self/oom_score_adj}"
+oom_want="${MICOLD_BUILD_OOM_SCORE_ADJ:-500}"
+oom_cur=$(cat "$oom_file" 2>/dev/null || true)
+case "$oom_cur$oom_want" in '' | *[!0-9-]*) oom_cur="" ;; esac
+if [ -n "$oom_cur" ] && [ "$oom_cur" -lt "$oom_want" ] 2>/dev/null; then
+	{ printf '%s\n' "$oom_want" >"$oom_file"; } 2>/dev/null || true
+fi
+
 # A host may have no flock. The lock only protects many worktrees on one machine, and
 # cargo's own target-directory lock still applies without it.
 if [ "$want_lock" -eq 1 ] && ! command -v flock >/dev/null 2>&1; then

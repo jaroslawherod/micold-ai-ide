@@ -133,7 +133,7 @@ mkdir -p "$work/good/user-guide"
   page_search ""
   cat <<'HTML'
 <h1>Micold AI IDE</h1>
-<p>A desktop workbench for running AI coding sessions across several git worktrees at once.</p>
+<p>A workbench for running AI coding sessions across several git worktrees at once.</p>
 <p><a href="install.html">Install</a> &middot; <a href="user-guide/index.html">User guide</a></p>
 <img src="shot.png" alt="The application with a project open" width="40" height="30">
 </body></html>
@@ -159,7 +159,7 @@ cp -R "$work/good" "$work/below-fold"
   page_search ""
   cat <<'HTML'
 <h1>Micold AI IDE</h1>
-<p>A desktop workbench for running AI coding sessions across several git worktrees at once.</p>
+<p>A workbench for running AI coding sessions across several git worktrees at once.</p>
 <img src="shot.png" alt="The application with a project open" width="40" height="30">
 <div style="height: 2400px"></div>
 <p><a href="install.html">Install</a> &middot; <a href="user-guide/index.html">User guide</a></p>
@@ -177,7 +177,7 @@ cp -R "$work/good" "$work/off-origin"
   cat <<'HTML'
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto&display=swap">
 <h1>Micold AI IDE</h1>
-<p>A desktop workbench for running AI coding sessions across several git worktrees at once.</p>
+<p>A workbench for running AI coding sessions across several git worktrees at once.</p>
 <p><a href="install.html">Install</a> &middot; <a href="user-guide/index.html">User guide</a></p>
 </body></html>
 HTML
@@ -249,7 +249,7 @@ HTML
   page_search "" "" "$(chain_entries "")"
   cat <<'HTML'
 <h1>Micold AI IDE</h1>
-<p>A desktop workbench for running AI coding sessions across several git worktrees at once.</p>
+<p>A workbench for running AI coding sessions across several git worktrees at once.</p>
 <p><a href="install.html">Install</a> &middot; <a href="user-guide/index.html">User guide</a></p>
 <img src="shot.png" alt="The application with a project open" width="40" height="30">
 </body></html>
@@ -270,7 +270,7 @@ cp -R "$work/good" "$work/bad-search"
   page_search "" "hits = [index[1]].concat(hits.filter(function (e) { return e.href !== index[1].href; }));"
   cat <<'HTML'
 <h1>Micold AI IDE</h1>
-<p>A desktop workbench for running AI coding sessions across several git worktrees at once.</p>
+<p>A workbench for running AI coding sessions across several git worktrees at once.</p>
 <p><a href="install.html">Install</a> &middot; <a href="user-guide/index.html">User guide</a></p>
 <img src="shot.png" alt="The application with a project open" width="40" height="30">
 </body></html>

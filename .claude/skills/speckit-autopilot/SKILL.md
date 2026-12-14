@@ -1,7 +1,7 @@
 ---
 name: speckit-autopilot
 description: Use when the user hands over a feature idea, a bug report, a chore or a GitHub issue and wants it run end to end with as little of their involvement as possible — "autopilot", "run it autonomously", "take it all the way to main", "only ask me when you must" — or says to resume or continue an interrupted autopilot run.
-argument-hint: "#<issue> [supervised] | <flow> [high|low] #<issue> | <feature description> | bug: <report> | chore: <task> | resume"
+argument-hint: "#<issue> [supervised] | <flow> [high|low] #<issue> | plan[:issue|:file] #<epic> | <feature description> | bug: <report> | chore: <task> | resume"
 user-invocable: true
 ---
 
@@ -33,15 +33,15 @@ no label, comment or claim on the issue). A `PREFLIGHT-PATH` line means a tool s
 | When | Read |
 |---|---|
 | The argument is `resume` | [tasks/resume.md](tasks/resume.md) |
-| Any other argument (a trailing `supervised` also: [rules/supervised.md](rules/supervised.md)): `#<n>` or an issue URL (`gh issue view <n> --json title,body,labels`), `<flow> [high\|low] #<n>`, or text. Choose the flow and the effort from the command, the labels and the text | [flows/choose.md](flows/choose.md), then only the chosen one of [flows/bug.md](flows/bug.md), [flows/bugfix.md](flows/bugfix.md), [flows/feature.md](flows/feature.md), [flows/chore.md](flows/chore.md) |
+| Any other argument (a trailing `supervised` also: [rules/supervised.md](rules/supervised.md)): `#<n>` or an issue URL (`gh issue view <n> --json title,body,labels`), `<flow> [high\|low] #<n>`, or text. Choose the flow and the effort from the command, the labels and the text | [flows/choose.md](flows/choose.md), then only the chosen one of [flows/bug.md](flows/bug.md), [flows/bugfix.md](flows/bugfix.md), [flows/feature.md](flows/feature.md), [flows/chore.md](flows/chore.md), [flows/plan.md](flows/plan.md) |
 | The flow is chosen: claim or open the issue, write the labels back | [tasks/issue.md](tasks/issue.md) |
 | The session is a cloud thread | [rules/cloud.md](rules/cloud.md) |
 | Starting a unit, and when it returns | [tasks/dispatch.md](tasks/dispatch.md) |
-| A unit returned a PR | [tasks/merge.md](tasks/merge.md) |
+| A unit returned a PR (a docs-only chore: also [tasks/docs-only.md](tasks/docs-only.md)) | [tasks/merge.md](tasks/merge.md) |
 | CI red outside this flow, a PR with no checks, a refused merge | [tasks/ci.md](tasks/ci.md) |
 | A unit returned `NEXT:`, or passed its flow's cap | [flows/switch.md](flows/switch.md) |
 | A unit returned `ESCALATE`, or the flow is not plain | [tasks/ask.md](tasks/ask.md) |
-| The run's last PR merged | [tasks/handoff.md](tasks/handoff.md) |
+| The run's last PR merged (a plan run: the epic carries the plan and every task) | [tasks/handoff.md](tasks/handoff.md) |
 | Unsure whether something is this flow's to touch | [rules/ownership.md](rules/ownership.md) |
 
 ## Red flags: stop and re-read the file the table names

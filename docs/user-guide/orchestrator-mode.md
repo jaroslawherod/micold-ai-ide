@@ -13,42 +13,23 @@ It stays in the foreground and listens on a local socket (`orchestrator.sock`) b
 so it can run next to a normal daemon. It starts no terminal, no AI session and no child process.
 Running `micold-daemon` without the argument starts the ordinary daemon, exactly as before.
 
-## The desktop app connects through it
+## Daemons link to it
 
-The desktop app opens one connection, to the orchestrator, and reaches your host daemon through
-it; it opens no connection to the host daemon's own socket. You never start the orchestrator by hand:
-when none is running, the app starts `micold-daemon orchestrator` itself, as it starts the host
-daemon. If one is already running (another app window, or a service you set up), the app uses it.
-Two apps starting at once still end with one orchestrator.
+A daemon links under its `[daemon] id`, such as `build-box-1a2b3c4d` (or `local` when it sets
+none). A daemon on the orchestrator's host links over the local socket when its `daemon.toml` has
+`[orchestrator_link] enabled = true`. A remote or pod daemon links over TLS with `[orchestrator]`
+after `micold-daemon enroll` (see *Enroll daemons with certificates* and *Accept daemon links over
+TLS*). The web client reaches every linked daemon through the orchestrator (see *Let a
+web page use it*).
 
-Every daemon the app sets up gets `[orchestrator_link] enabled = true` in its `daemon.toml`, so it
-dials the orchestrator. The host daemon links as `local`; a daemon the app provisions gets its own
-id, such as `build-box-1a2b3c4d`, written as `[daemon] id` and kept in the app's settings.
-
-Remote, container and Kubernetes daemons go through the orchestrator too. The app sets one up over
-SSH as before, then closes that SSH session and keeps a small one open whose only job is the
-link's forward to the orchestrator; from then on the app reaches the daemon by its id through the
-orchestrator. If the forward is refused (your SSH configuration forbids it, or the remote cannot
-bind the socket), or the daemon does not link within 10 seconds, the daemon's status cell in
-Settings → Daemons says why; the app does not fall back to the SSH session. A daemon saved before
-it had an id gets one the next time Settings is saved.
-
-If the orchestrator stops, your sessions keep running on their daemons. The app shows the daemon
-as reconnecting, starts the orchestrator again, and re-reads what the daemons say, so sessions that
-ended meanwhile show as ended and new ones appear.
+If the orchestrator stops, your sessions keep running on their daemons. When it is running again
+the daemons link again, so sessions that ended meanwhile show as ended and new ones appear.
 
 ### When the orchestrator cannot start
 
-The connection banner says why, for example
-`cannot start /usr/bin/micold-daemon: No such file or directory` when the daemon binary is missing,
-or a timeout naming `orchestrator.sock` when it cannot listen there. The app does not fall back to
-the daemon's socket. To fix it:
-
-- Check that `micold-daemon` is installed beside the app (or set `MICOLD_DAEMON_BIN` to it).
-- Run `micold-daemon orchestrator` in a terminal: it prints why it cannot start, such as a damaged
-  `orchestrator/registry.json` (see *Restarting it*) or a socket directory it may not use.
-- A message `an orchestrator is already running` means another one holds the socket; the app
-  connects to that one.
+Run `micold-daemon orchestrator` in a terminal: it prints why it cannot start, such as a damaged
+`orchestrator/registry.json` (see *Restarting it*) or a socket directory it may not use. A message
+`an orchestrator is already running` means another one holds the socket.
 
 ## What it lists
 
@@ -463,6 +444,28 @@ A daemon that is too old to relay (no `mcp-relay/1`) is refused for a project wi
 and starts the session without those servers. Every change and hand-over is in the audit trail
 (`upstream.added`, `upstream.replaced`, `upstream.removed`, `upstream.mapped`, `upstream.handed`) with
 the credential's name and the project, never a value. Changing credentials needs the Owner role.
+
+## Health and metrics (`--ops-addr`)
+
+Start the orchestrator with `--ops-addr <host:port>` (the Helm chart sets `0.0.0.0:9090`) to open
+its ops listener, a plain-HTTP port for probes and Prometheus. Keep it inside the cluster: no
+gateway or ingress should route to it.
+
+- `GET /healthz` answers 200 while the process runs.
+- `GET /readyz` answers 200 once the registry is loaded and the link listener is bound.
+- `GET /metrics` answers Prometheus text (`text/plain; version=0.0.4`). It is served while the
+  orchestrator drains on shutdown too, so the last scrape sees the drain.
+
+| Metric | Type | What it counts |
+|---|---|---|
+| `micold_orchestrator_linked_daemons` | gauge | daemon links open now |
+| `micold_orchestrator_connected_clients` | gauge | signed-in client API sockets open now |
+| `micold_orchestrator_bytes_total{channel, direction}` | counter | WebSocket payload bytes; `channel` is `link` or `client`, `direction` is `in` or `out` |
+| `micold_orchestrator_refusals_total{reason}` | counter | requests refused; `reason` is `session_rate`, `upgrade_rate`, `sign_in_rate` or `shutting_down` |
+| `micold_orchestrator_shutting_down` | gauge | 1 from `SIGTERM` until exit, else 0 |
+
+No label names a user, a session or a daemon. Without `--ops-addr` no port serves `/metrics`; the
+client API, link and enrollment ports never do.
 
 ## What it will not do
 

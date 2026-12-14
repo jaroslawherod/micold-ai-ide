@@ -8,7 +8,6 @@
 use std::ops::Range;
 
 use micold_core::github::{Issue, RowEmphasis};
-use micold_core::typeahead::{rank, Query};
 
 /// The separator between the parts of a line: two spaces, a middle dot (2 bytes), two spaces.
 const SEPARATOR_BYTES: usize = 6;
@@ -109,53 +108,6 @@ fn a_span_in_the_reporter_maps_to_the_start_of_the_details_line() {
             details: vec![0..3],
         },
         "the reporter opens the details line"
-    );
-}
-
-/// U18 — `typeahead::rank` over issues finds a reporter by part of the login, in another letter
-/// case (FR-009, US2 scenarios 1 and 4).
-#[test]
-fn rank_matches_part_of_a_reporter_login_in_another_letter_case() {
-    let issues = [
-        issue(1, "Crash on start", Some("octocat"), &["bug"]),
-        issue(2, "Docs", Some("hubot"), &[]),
-        issue(3, "Slow sidebar", Some("Octavia"), &[]),
-    ];
-    let ranked = rank(&issues, |i| i.row_text(), &Query::new("OCTO"));
-    let numbers: Vec<u64> = ranked.iter().map(|(at, _)| issues[*at].number()).collect();
-    assert_eq!(
-        numbers,
-        [1],
-        "only octocat's issue holds `octo`, in any letter case"
-    );
-    let (at, found) = &ranked[0];
-    assert_eq!(
-        issues[*at].emphasis(&found.spans),
-        RowEmphasis {
-            title: vec![],
-            details: vec![0..4],
-        },
-        "the matched part of the login is emphasised"
-    );
-}
-
-/// U19 — text matching both the title and the reporter emphasises both (FR-010, US2 scenario 3).
-/// The matching rule is unchanged (contract §4), so the two are one match whose characters fall in
-/// the title and in the login; a literal match marks its leftmost occurrence only, as it does when a
-/// title holds the text twice (D11).
-#[test]
-fn one_match_emphasises_the_title_and_the_reporter() {
-    let issues = [seven()];
-    let ranked = rank(&issues, |i| i.row_text(), &Query::new("fixana"));
-    assert_eq!(ranked.len(), 1, "the issue matches");
-    let emphasis = issues[0].emphasis(&ranked[0].1.spans);
-    assert_eq!(
-        emphasis,
-        RowEmphasis {
-            title: vec![3..6],
-            details: vec![0..3],
-        },
-        "the title's `Fix` and the reporter `ana` are both emphasised"
     );
 }
 

@@ -94,8 +94,18 @@ Before anything is shut down, every live session is recorded as **interrupted-re
 state described under [interrupted-resumable sessions](#interrupted-resumable-sessions-after-any-service-restart)
 further down, and reached by the same path an ordinary service restart takes. Opening the session resumes the conversation where it left off.
 
-Nothing is auto-resumed when the next service starts. An agent brought back with nobody watching it
-is worse than a service that stopped, so the resume is always a deliberate action of yours.
+When the next service starts it resumes, on its own, every session that was running, except one you
+stopped. Each keeps its id and worktree. A session is resumed at most 3 times by restarts that follow
+each other without it staying up for 10 seconds; after that it shows as failed instead of looping.
+After a restart that followed an out-of-memory kill, sessions start one at a time while memory allows
+and the rest wait. Sessions an out-of-memory kill took are flagged as lost to OOM. Set
+`auto_resume_on_restart = false` under `[daemon]` to get the earlier behavior (every session
+interrupted-resumable until you open it), and `resume_max_attempts` to change the 3. The 60-second
+target (SC-003) is exercised by the `auto_resume` tests, not measured on a small host.
+
+A session that was running but was not resumed says why: the MCP `list_sessions` and `get_session`
+rows carry `resume: skipped: <reason>` (auto-resume off, no conversation found, or the launch refused). A session whose resume budget is spent, or that waits for memory, is reported through its lifecycle and failure reason instead.
+The note lives in memory and clears at the next daemon start.
 
 ### Why 30 minutes, and why it is not a setting
 
@@ -518,7 +528,7 @@ this section is the summary.
   request below.
 - **Reading a session's content (protocol 84).** `ClientMsg::ReadStructuredEvents { project,
   session }` asks for a structured session's history once. It takes no attachment, lock or view,
-  so it works while a desktop holds the project and never displaces it (`Attach` would be refused
+  so it works while another client holds the project and never displaces it (`Attach` would be refused
   `ProjectBusy`). The daemon answers with the history as `live: false` `StructuredEvents` messages
   (the first carries `omitted`; an empty history is one empty message) and pushes nothing
   afterwards, or with `StructuredEventsRefused { session, reason }`: `NotFound` (no such session in
@@ -973,13 +983,6 @@ depended on the registration could not outlive it.
 If you enabled that option on a previous release, there is nothing to undo by hand. The upgrade
 removes the unit files, and the app clears the leftover per-user enablement the first time you open
 it, without asking.
-
-### How it is packaged
-
-Installing the app leaves **no** service-manager artefact behind: no systemd unit, no launch agent,
-no login item, no scheduled task. It installs two executables, the desktop entry, the icons and the
-documentation, and starts nothing. The list of registered user services on your machine is the same
-after installing as it was before.
 
 ## Where the service runs (feature 027)
 

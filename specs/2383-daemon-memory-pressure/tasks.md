@@ -125,19 +125,19 @@ description: "Task list for #2383 daemon survives memory pressure"
 
 ### Tests (write first, must fail)
 
-- [ ] T027 [US4] First, list and re-baseline the tests that assert 010 FR-006b (plan table): `crates/micold-daemon/tests/connection/version_recovery.rs:128` and `crates/micold-daemon/tests/idle_stop.rs:329` run with `auto_resume_on_restart = false`, plus a twin asserting the new default
-- [ ] T028 [US4] Pure planner tests for `plan_resume` in `crates/micold-core/` (next to `session.rs`): order oldest-first by session id, `give_up` when `resume_attempts >= max` (exactly `max` launches, and an overridden max takes effect), user-stopped and no-`resume_handle` sessions excluded, after an `oom_kill` admit one at a time while `available >= threshold` and live units < `cap` and the rest `wait`, no `oom_kill` and no cgroup start all, counter reset rules of research D7
-- [ ] T029 [US4] `crates/micold-daemon/tests/auto_resume.rs`: start three sessions, restart the test daemon, assert all resumed with same id and worktree; a user-stopped session is not resumed; a planned (daemon-initiated) shutdown also resumes; a loop test SIGKILLs the daemon right after each launch and asserts it stops after 3 and the session is `Failed`; `oom_kill` above `memory-last.json` sets `lost_to_oom`, which survives a second restart and clears on normal end (the dismiss path is tested in T036); `WaitingForMemory` is queued and re-planned on a sampler tick; the attempt max override (for example 1) takes effect
+- [x] T027 [US4] First, list and re-baseline the tests that assert 010 FR-006b (plan table): `crates/micold-daemon/tests/connection/version_recovery.rs:128` and `crates/micold-daemon/tests/idle_stop.rs:329` run with `auto_resume_on_restart = false`, plus a twin asserting the new default
+- [x] T028 [US4] Pure planner tests for `plan_resume` in `crates/micold-core/` (next to `session.rs`): order oldest-first by session id, `give_up` when `resume_attempts >= max` (exactly `max` launches, and an overridden max takes effect), user-stopped and no-`resume_handle` sessions excluded, after an `oom_kill` admit one at a time while `available >= threshold` and live units < `cap` and the rest `wait`, no `oom_kill` and no cgroup start all, counter reset rules of research D7
+- [x] T029 [US4] `crates/micold-daemon/tests/auto_resume.rs`: start three sessions, restart the test daemon, assert all resumed with same id and worktree; a user-stopped session is not resumed; a planned (daemon-initiated) shutdown also resumes; a loop test SIGKILLs the daemon right after each launch and asserts it stops after 3 and the session is `Failed`; `oom_kill` above `memory-last.json` sets `lost_to_oom`, which survives a second restart and clears on normal end (the dismiss path is tested in T036); `WaitingForMemory` is queued and re-planned on a sampler tick; the attempt max override (for example 1) takes effect
 
 ### Implementation
 
-- [ ] T030 [US4] Add `was_running: bool`, `resume_attempts: u8`, `lost_to_oom: bool` to `StoredSession` in `crates/micold-core/src/store.rs`, all `#[serde(default)]` (default false, 0, false; schema version unchanged), persisted by the existing per-session path (`crates/micold-daemon/src/session_records.rs` record files, sessions file in local mode)
-- [ ] T031 [US4] Add the non-persisted lifecycle `WaitingForMemory` to `crates/micold-core/src/session.rs` (`InterruptedResumable -> WaitingForMemory -> Starting`; not `is_live`), and set `was_running` on process start, clear it on user stop and clean exit, keep it on kill and daemon-initiated shutdown; clear `lost_to_oom` when the session next ends normally
-- [ ] T032 [US4] Implement pure `plan_resume(sessions, snapshot, oom_lost, max_attempts) -> ResumePlan { start_now, wait, give_up }` per `data-model.md`
-- [ ] T033 [US4] Create `crates/micold-daemon/src/resume.rs`, the startup sweep of `contracts/resume.md`: set `lost_to_oom`, plan, increment `resume_attempts` synchronously and durably (write-rename plus fsync, outside the state lock, bypassing the async record writer) before `start_session_gated`, queue `wait` sessions and re-plan on every sampler tick; call it from `crates/micold-daemon/src/server.rs` after `present_interrupted_resumable_at_startup`; add the config switch `auto_resume_on_restart` (default on) and the attempt max (default 3, overridable)
+- [x] T030 [US4] Add `was_running: bool`, `resume_attempts: u8`, `lost_to_oom: bool` to `StoredSession` in `crates/micold-core/src/store.rs`, all `#[serde(default)]` (default false, 0, false; schema version unchanged), persisted by the existing per-session path (`crates/micold-daemon/src/session_records.rs` record files, sessions file in local mode)
+- [x] T031 [US4] Add the non-persisted lifecycle `WaitingForMemory` to `crates/micold-core/src/session.rs` (`InterruptedResumable -> WaitingForMemory -> Starting`; not `is_live`), and set `was_running` on process start, clear it on user stop and clean exit, keep it on kill and daemon-initiated shutdown; clear `lost_to_oom` when the session next ends normally
+- [x] T032 [US4] Implement pure `plan_resume(sessions, snapshot, oom_lost, max_attempts) -> ResumePlan { start_now, wait, give_up }` per `data-model.md`
+- [x] T033 [US4] Create `crates/micold-daemon/src/resume.rs`, the startup sweep of `contracts/resume.md`: set `lost_to_oom`, plan, increment `resume_attempts` synchronously and durably (write-rename plus fsync, outside the state lock, bypassing the async record writer) before `start_session_gated`, queue `wait` sessions and re-plan on every sampler tick; call it from `crates/micold-daemon/src/server.rs` after `present_interrupted_resumable_at_startup`; add the config switch `auto_resume_on_restart` (default on) and the attempt max (default 3, overridable)
 - [ ] T034 [US4] In `crates/micold-daemon/src/supervision.rs` reset `resume_attempts` when a resumed session recovers (stable for `RESTART_STABLE_AFTER`), on clean exit or user action, never on daemon restart (research D7); rewrite the doc comment at `crates/micold-daemon/src/state.rs:8107`
 - [ ] T034a [US4] Rewrite the restart paragraph of `docs/daemon.md` (supersedes 010 FR-006b, names the `auto_resume_on_restart` switch and the attempt max)
-- [ ] T034b [US4] Run quickstart M5 (three sessions, `kill -9` the daemon, restart) and record the 60 s result (SC-003) in `docs/daemon.md`
+- [ ] T034b [US4] Run quickstart M5 (three sessions, `kill -9` the daemon, restart) and record the 60 s result (SC-003) in `docs/daemon.md` (deferred: not measured on the 6 GiB host, see drift-M5a.md)
 
 **Checkpoint M5a**: `cargo test -p micold-daemon --test auto_resume` green; SC-003 result recorded in `docs/daemon.md`.
 
@@ -146,10 +146,10 @@ description: "Task list for #2383 daemon survives memory pressure"
 **Goal**: the sidebar shows "lost to OOM" (with dismiss) and "waiting for memory".
 **Independent test**: client Jest; daemon dismiss test in `auto_resume.rs`.
 
-- [ ] T035 [US4] Jest tests first in `apps/client/src/features/sidebar/`: the marker shows when `lost_to_oom` is set and disappears after dismiss, the badge shows for `WaitingForMemory`, neither when unset
-- [ ] T036 [US4] Daemon test in `crates/micold-daemon/tests/auto_resume.rs` first, then add a client-to-daemon dismiss message that clears `lost_to_oom`; relay `lost_to_oom` and `WaitingForMemory` in `crates/micold-core/src/client_api/messages.rs`; regenerate `packages/protocol/**` with `scripts/api-types.sh`
-- [ ] T036a [US4] Render the "lost to OOM" marker with a dismiss action and the "waiting for memory" badge on the session row in `apps/client/src/features/sidebar/` (reuse shared primitives)
-- [ ] T036b [P] [US4] User-guide text for the marker and badge in `docs/user-guide/`
+- [x] T035 [US4] Jest tests first in `apps/client/src/features/sidebar/`: the marker shows when `lost_to_oom` is set and disappears after dismiss, the badge shows for `WaitingForMemory`, neither when unset
+- [x] T036 [US4] Daemon test in `crates/micold-daemon/tests/auto_resume.rs` first, then add a client-to-daemon dismiss message that clears `lost_to_oom`; relay `lost_to_oom` and `WaitingForMemory` in `crates/micold-core/src/client_api/messages.rs`; regenerate `packages/protocol/**` with `scripts/api-types.sh`
+- [x] T036a [US4] Render the "lost to OOM" marker with a dismiss action and the "waiting for memory" badge on the session row in `apps/client/src/features/sidebar/` (reuse shared primitives)
+- [x] T036b [P] [US4] User-guide text for the marker and badge in `docs/user-guide/`
 
 **Checkpoint M5b**: client Jest green, `scripts/check-user-guide-updated.sh` satisfied.
 
@@ -160,16 +160,16 @@ description: "Task list for #2383 daemon survives memory pressure"
 
 ### Tests (write first, must fail)
 
-- [ ] T038 [US6] Add cases to `scripts/tests/build-lock.test.sh`: a child started by the wrapper has a positive `oom_score_adj`; `oom_score_adj` not writable skips silently; a fake writable cgroup dir gets a sub-cgroup with `memory.max`; no writable cgroup skips the sub-cgroup silently and the build proceeds (FR-015, US6 scenarios 2 and 4)
-- [ ] T038a [US6] Find the e2e browser launcher (`grep -n` under `crates/micold-e2e/` and `e2e/`), then add a `scripts/tests/` case that its child has a positive `oom_score_adj` and that a non-writable value is skipped silently
+- [x] T038 [US6] Add cases to `scripts/tests/build-lock.test.sh`: a child started by the wrapper has a positive `oom_score_adj`; `oom_score_adj` not writable skips silently; a fake writable cgroup dir gets a sub-cgroup with `memory.max`; no writable cgroup skips the sub-cgroup silently and the build proceeds (FR-015, US6 scenarios 2 and 4)
+- [ ] T038a [US6] (moved to follow-up issue #2445) Find the e2e browser launcher (`grep -n` under `crates/micold-e2e/` and `e2e/`), then add a `scripts/tests/` case that its child has a positive `oom_score_adj` and that a non-writable value is skipped silently
 
 ### Implementation
 
-- [ ] T039 [US6] In `scripts/build-lock.sh` set a positive `oom_score_adj` on the build process and place it in a sub-cgroup with its own `memory.max` when writable, both fail-soft
-- [ ] T040 [US6] In the launcher found by T038a, set a positive `oom_score_adj` on the processes it starts, silently skipping when not permitted
-- [ ] T041 [US6] Three-unit acceptance run on the 6 GiB host, started only after `supervisor.sh gate` passes (SC-002): record `memory.events` before and after three `mise run gate` units one after another in `docs/development/shared-build.md`; record the sub-cgroup kill check (US6 scenario 3) and state that it and `MemoryHigh` are not covered in CI
+- [x] T039 [US6] In `scripts/build-lock.sh` set a positive `oom_score_adj` on the build process and place it in a sub-cgroup with its own `memory.max` when writable, both fail-soft
+- [ ] T040 [US6] (moved to follow-up issue #2445) In the launcher found by T038a, set a positive `oom_score_adj` on the processes it starts, silently skipping when not permitted
+- [ ] T041 [US6] (moved to follow-up issue #2445) Three-unit acceptance run on the 6 GiB host, started only after `supervisor.sh gate` passes (SC-002): record `memory.events` before and after three `mise run gate` units one after another in `docs/development/shared-build.md`; record the sub-cgroup kill check (US6 scenario 3) and state that it and `MemoryHigh` are not covered in CI
 
-**Checkpoint M6**: `scripts/tests/build-lock.test.sh` green; acceptance numbers recorded.
+**Checkpoint M6**: `scripts/tests/build-lock.test.sh` green; acceptance numbers moved to #2445.
 
 ## Dependencies & execution order
 
