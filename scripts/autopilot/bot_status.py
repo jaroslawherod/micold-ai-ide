@@ -65,8 +65,8 @@ def build(ledger, live):
     since = ledger.get("last_tick", "")
     rep["events"] = [{k: v for k, v in e.items() if k != "at"} for e in ledger.get("events", []) if e["at"] > since]
     rep["cleanup"] = {"deleted": [e["unit"] for e in rep["events"] if e["event"] == "deleted"],
-                      "left": [{"unit": u["unit"], "reason": u["left_reason"]} for u in units
-                               if u["state"] == "done" and not u.get("worktree_deleted") and u.get("left_reason")]}
+                      "left": [{"unit": u["unit"], "reason": u.get("left_reason", "awaiting-deletion")} for u in units
+                               if u["state"] == "done" and not u.get("worktree_deleted")]}
     rep["needs_user"] = [{"unit": u["unit"], "question": u["question"], "recommended": u.get("recommended", "none")}
                          for u in units if u["state"] in ("asking", "blocked", "escalated") and u.get("question")]
     return rep

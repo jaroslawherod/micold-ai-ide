@@ -53,4 +53,28 @@ ok "template heading, header row" "$(grep -c '^| Phase | Kind |' "$tmp/t.md")" "
 msg 2026-12-07T11:05:00Z n2 2 20 0 1 >>"$tmp/sess2.jsonl"
 python3 -I "$T" --ledger "$tmp/t.md" --phase p2 "$tmp/sess.jsonl" "$tmp/sess2.jsonl" >/dev/null
 ok "two sessions, delta" "$(grep '^| p2 | unit |' "$tmp/t.md" | cut -d'|' -f8-11 | tr -d ' ')" "2|20|0|1"
+
+# a YAML ledger (schemas/ledger.yml `tokens`): summed by the report and the DONE line, unit rows only
+mkdir "$tmp/y"
+cat >"$tmp/y/l.autopilot.yml" <<'Y'
+flow: chore
+issue: 9
+started: 2026-12-09
+tokens:
+  - {phase: chore, kind: unit, unit: orchestrator, model_name: sonnet-4-6, effort_level: medium, executes: self, input: 10, cache_read: 100, cache_write: 5, output: 2, cost_eq: 50, wall_s: 1, tool_calls: 1, rebuilds: 0}
+  - {phase: chore, kind: unit, unit: review, model_name: sonnet-4-6, effort_level: medium, executes: unit, input: 1, cache_read: 10, cache_write: 0, output: 1, cost_eq: 7, wall_s: 1, tool_calls: 1, rebuilds: 0}
+  - {phase: chore, kind: total, unit: run, model_name: "-", effort_level: "-", executes: "-", input: 11, cache_read: 110, cache_write: 5, output: 3, cost_eq: 57, wall_s: 2, tool_calls: 2, rebuilds: 0}
+Y
+"$R" "$tmp/y" >"$tmp/y.md"
+ok "yaml ledger summed" "$(grep '^| #9 | 11 | 110 | 5 | 3 | 57 |' "$tmp/y.md")" "| #9 | 11 | 110 | 5 | 3 | 57 | 0.87 |"
+ok "yaml done-line" "$(python3 -I "$T" --done-line "$tmp/y/l.autopilot.yml")" "Tokens: #9 flow=chore input=11 cache_read=110 cache_write=5 output=3 cost_eq=57"
+
+# --ledger on a YAML ledger appends `tokens` rows (unit rows, then total and model rows), layout kept
+printf 'flow: chore\nissue: 9\nstarted: 2026-12-09\n# keep me\ntokens: []\nreviews:\n  - {review: A, round: 1, scope: C, head: h, verdict: OK}\nhandover: None.\n' >"$tmp/w.autopilot.yml"
+python3 -I "$T" --ledger "$tmp/w.autopilot.yml" --phase chore "$tmp/sess.jsonl" >/dev/null
+ok "yaml unit rows" "$(grep -c 'kind: unit' "$tmp/w.autopilot.yml")" "2"
+ok "yaml done-line after append" "$(python3 -I "$T" --done-line "$tmp/w.autopilot.yml" | cut -d" " -f1-7)" "Tokens: #9 flow=chore input=25 cache_read=350 cache_write=28 output=13"
+ok "yaml layout kept" "$(grep -c '^# keep me\|^handover: None.' "$tmp/w.autopilot.yml")" "2"
+python3 -I "$T" --ledger "$tmp/w.autopilot.yml" --phase again "$tmp/sess.jsonl" >/dev/null
+ok "yaml no double count" "$(grep -c 'kind: unit' "$tmp/w.autopilot.yml")" "2"
 exit $fail
