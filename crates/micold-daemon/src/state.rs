@@ -318,6 +318,9 @@ struct Inner {
     /// the text"; it is that the two failures are different failures. This one spends no restart
     /// budget (`attempts: 0`) and is cleared by a start rather than by a survival.
     start_failures: HashMap<SessionId, String>,
+    /// Why the startup resume sweep left a session that was running down (#2479): runtime-only,
+    /// cleared when the session starts. Reported as `resume` by the session tools.
+    resume_skips: HashMap<SessionId, String>,
     /// Messages per session waiting at its gate to be submitted after a resume (BUG-2216): while
     /// any wait, a later message joins the queue rather than overtake them.
     resume_waiting: HashMap<SessionId, usize>,
@@ -1392,6 +1395,7 @@ impl DaemonState {
                 announced_dead_shells: std::collections::HashSet::new(),
                 worktrees: HashMap::new(),
                 start_failures: HashMap::new(),
+                resume_skips: HashMap::new(),
                 resume_waiting: HashMap::new(),
                 env_received: HashMap::new(),
                 mode_switching: HashMap::new(),
@@ -8183,6 +8187,20 @@ impl DaemonState {
         Ok(())
     }
 
+    /// Record why the startup sweep did not resume `id` (#2479).
+    pub fn note_resume_skip(&self, id: SessionId, reason: impl Into<String>) {
+        self.lock().resume_skips.insert(id, reason.into());
+    }
+
+    /// The sessions of `project` the startup sweep left down, with why (#2479).
+    pub fn resume_skips(&self, project: &Path) -> BTreeMap<SessionId, String> {
+        let inner = self.lock();
+        let listed = inner.catalog.workspace().sessions.get(project);
+        let ids = listed.into_iter().flatten().map(|s| s.id);
+        ids.filter_map(|id| Some((id, inner.resume_skips.get(&id)?.clone())))
+            .collect()
+    }
+
     /// Reset the resume counter of `id` (research D7): it ran stably, or the user acted.
     pub fn reset_resume_attempts(&self, id: SessionId) {
         self.lock().catalog.reset_resume_attempts(id);
@@ -8675,6 +8693,7 @@ impl DaemonState {
         {
             let mut inner = self.lock();
             inner.start_failures.remove(&id);
+            inner.resume_skips.remove(&id);
             inner.env_received.insert(id, received);
             if launch == LaunchMode::Resume {
                 inner.resumed.insert(id);

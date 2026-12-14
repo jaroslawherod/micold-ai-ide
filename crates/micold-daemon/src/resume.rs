@@ -52,6 +52,30 @@ impl ResumeConfig {
     }
 }
 
+/// Why a session the sweep tried to resume is still down (`list_sessions`, `resume`).
+pub const REASON_LAUNCH_FAILED: &str =
+    "the resume launch did not start it (see the session's failure reason, or its location is busy)";
+/// Why a session that was running is left down with the sweep switched off.
+pub const REASON_SWITCHED_OFF: &str = "daemon.auto_resume_on_restart is off";
+/// Why a session that was running is left down with no conversation to resume.
+pub const REASON_NO_CONVERSATION: &str =
+    "no recorded conversation found for it, so there is nothing to resume";
+
+/// Record why each session that was running (`was_running`) and is not queued for a resume is left
+/// down: the sweep is off, or the presentation found no conversation (it stayed `Idle`) (#2479).
+fn note_skipped(state: &DaemonState, enabled: bool) {
+    for s in state.sessions_for_resume() {
+        if !s.was_running {
+            continue;
+        }
+        if !enabled {
+            state.note_resume_skip(s.id, REASON_SWITCHED_OFF);
+        } else if s.lifecycle == SessionLifecycle::Idle {
+            state.note_resume_skip(s.id, REASON_NO_CONVERSATION);
+        }
+    }
+}
+
 /// What a launcher returns: true when the session started.
 pub type LaunchFuture = Pin<Box<dyn Future<Output = bool> + Send>>;
 
@@ -148,6 +172,7 @@ pub async fn pass(
             outcome.started.push(id);
         } else {
             tracing::warn!(session = %id.0, "resume after the daemon restarted did not start");
+            state.note_resume_skip(id, REASON_LAUNCH_FAILED);
         }
     }
     outcome
@@ -171,8 +196,10 @@ pub async fn startup(
 ) -> (bool, usize) {
     if !config.enabled {
         tracing::info!("resume after a restart is off (daemon.auto_resume_on_restart)");
+        note_skipped(state, false);
         return (false, 0);
     }
+    note_skipped(state, true);
     let snapshot = source.snapshot().ok();
     let previous = data_dir.and_then(crate::memory::read_last);
     let oom_lost = oom_rose(previous, snapshot.as_ref().map(|s| s.events.oom_kill));
