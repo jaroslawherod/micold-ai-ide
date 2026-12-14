@@ -46,9 +46,6 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Design review | 4 | design | 0af871fd7aa64bd5264095197e14b981c46f50a2 | 457c280abac87c6203dd44dfe974c6ad9cfa57d9:0af871fd7aa64bd5264095197e14b981c46f50a2 | CLEAN |
 | plan | 4 | design | 0af871fd7aa64bd5264095197e14b981c46f50a2 | 457c280abac87c6203dd44dfe974c6ad9cfa57d9:0af871fd7aa64bd5264095197e14b981c46f50a2 | CLEAN |
 
-| Review A (correctness) | 1 | M1 diff | HEAD at review | - | CHANGES: 1 MAJOR fixed (edge link without certificate refused, test added), 2 MINOR fixed |
-| Review B (conformance) | 1 | M1 | HEAD at review | - | CHANGES: 3 MAJOR fixed in docs (drift-M1.md, T013 wording, tdd/cycle-log.md), 1 MINOR recorded (kind e2e unrun) |
-
 ## Declined review findings
 
 | Milestone | Review | Finding | Why declined |
