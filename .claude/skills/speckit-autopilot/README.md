@@ -4,6 +4,7 @@
 /speckit-autopilot #553                  flow and effort from the issue's labels
 /speckit-autopilot bugfix #702           you name the flow
 /speckit-autopilot chore low #587        you name the flow and the effort
+/speckit-autopilot plan #2286            plan an epic: plan, milestones, one task each (plan:file #2286 keeps it in the repo)
 /speckit-autopilot <feature idea>        no issue yet: the agent opens one
 /speckit-autopilot bug: <report>
 /speckit-autopilot resume
@@ -28,6 +29,7 @@ the issue and tells you the worktree can be removed.
 | **bugfix** | broken behaviour a spec describes wrongly or misses | BUG record and spec patch with a reviewer, then one milestone: regression test, fix, review A at `medium`, gates, one PR | spec, clarify, plan and tasks units, review B, close |
 | **feature** | new behaviour | spec, clarify, plan, tasks (design PR), one reviewed PR per milestone with reviews A and B, close | nothing |
 | **chore** | CI, build, tooling, tests, docs, dependency or config bumps; nothing a user sees | one unit: failing test for a code change, the change, review A at `low`, the cheap checks that fit the diff, one PR | every Spec Kit skill, review B, visual pass, close |
+| **plan** | an epic: its plan, milestones and tracker tasks | a plan unit (in the epic body by default, or `specs/<epic>-<slug>/plan.md` in a PR), a fresh-context review, then one task per milestone from the issue template with `flow:*` and `effort:*` labels, parent and blocked-by set. It never closes the epic, never implements | code, tests, milestone units, close |
 
 Every flow keeps a GitHub issue, a failing test first for a code change, cheap local checks, a fresh
 reviewer and green CI, the only full gate. A unit that finds its flow wrong stops and names the right one; the agent
@@ -40,7 +42,8 @@ what the run does.
 
 | Label | Means |
 |---|---|
-| `flow:bug`, `flow:bugfix`, `flow:feature`, `flow:chore` | run that flow |
+| `flow:bug`, `flow:bugfix`, `flow:feature`, `flow:chore`, `flow:plan` | run that flow |
+| `plan:issue`, `plan:file` | where a plan lives: the epic body (default) or `specs/<epic>-<slug>/plan.md` |
 | `effort:low` | the cheaper model (Sonnet) for a bug, bugfix or chore unit; with `bug` alone, the bug flow |
 | `effort:high` | the session model; with `bug` alone, the bugfix flow; lets a chore pass the size cap |
 | `bug` | without a `flow:*` label, broken behaviour: bug or bugfix flow |

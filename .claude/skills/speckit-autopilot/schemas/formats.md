@@ -12,7 +12,7 @@ only `high` and `low`: `default` and `medium` set no `effort:*` label.
 
 | Field | Type | Required | Values or note |
 |---|---|---|---|
-| `flow` | enum:flow | yes | bug, bugfix, feature, chore |
+| `flow` | enum:flow | yes | bug, bugfix, feature, chore, plan |
 | `issue` | int | yes |  |
 | `slug` | string | yes |  |
 | `input` | text | yes |  |
@@ -176,7 +176,7 @@ gates:
 | `scope` | list | yes |  |
 | `acceptance` | list | yes |  |
 | `depends` | list | yes | issue numbers that must merge first |
-| `flow` | enum:flow | yes | bug, bugfix, feature, chore |
+| `flow` | enum:flow | yes | bug, bugfix, feature, chore, plan |
 | `effort` | enum:effort | yes | low, medium, high, default |
 | `labels` | list | yes | flow:<flow> and effort:<effort> are required |
 
@@ -204,7 +204,7 @@ labels:
 |---|---|---|---|
 | `title` | string | yes | ends with (#<issue>) |
 | `issue` | int | yes |  |
-| `flow` | enum:flow | yes | bug, bugfix, feature, chore |
+| `flow` | enum:flow | yes | bug, bugfix, feature, chore, plan |
 | `why` | text | yes |  |
 | `proof` | text | yes |  |
 | `classify` | string | yes | the CI classify line |
@@ -231,7 +231,7 @@ followups: []
 | Field | Type | Required | Values or note |
 |---|---|---|---|
 | `issue` | int | yes |  |
-| `flow` | enum:flow | yes | bug, bugfix, feature, chore |
+| `flow` | enum:flow | yes | bug, bugfix, feature, chore, plan |
 | `summary` | string | yes |  |
 | `delivered` | list | yes |  |
 | `delivered[].pr` | int | yes |  |
@@ -277,3 +277,62 @@ read and write the Markdown ledger only, so a new run keeps creating one from
 | *Tasks* table: Executes, State, Gates run, Gates excluded | `tasks`: `executes`, `state`, `gates` (`status` run or excluded) |
 | *Review rounds* | `reviews`, appended by `record-verdict.sh` only, latest row per scope wins |
 | *Open escalation*, *Handover* | `escalation`, `handover` (`None.` when empty) |
+
+## The plan flow's formats (#2485)
+
+The plan of an epic is the `plan` template: `schema.sh new plan` writes one, `validate plan <file>`
+checks it, `render plan <file>` writes the marked section (`<!-- plan:start -->` to
+`<!-- plan:end -->`) of the epic body. `scripts/autopilot/plan-tasks.sh` reads its `milestones`. The plan unit's last message is `plan-done`
+([messages](messages.md)).
+
+<!-- schema:begin plan -->
+**plan** (`schema:plan`): The plan of an epic (#2485), the structure behind the marked plan section of the epic body or specs/<epic>-<slug>/plan.md. plan-tasks.sh reads its milestones to create the tracker tasks.
+
+| Field | Type | Required | Values or note |
+|---|---|---|---|
+| `epic` | int | yes | the epic's issue number |
+| `mode` | enum:plan_mode | yes | issue, file |
+| `tracker` | enum:tracker | yes | github, jira |
+| `jira_project` | string | no | only when the epic names one; never guessed |
+| `goal` | text | yes |  |
+| `scope` | list | yes |  |
+| `out_of_scope` | list | yes |  |
+| `dependency_order` | text | yes |  |
+| `risks` | list | yes |  |
+| `decisions` | list | yes | decisions taken in the plan, with their evidence |
+| `milestones` | list | yes |  |
+| `milestones[].id` | string | yes |  |
+| `milestones[].title` | string | yes |  |
+| `milestones[].goal` | text | yes |  |
+| `milestones[].acceptance` | list | yes |  |
+| `milestones[].tests` | list | yes |  |
+| `milestones[].depends` | list | yes | milestone ids, earlier ones only |
+| `milestones[].flow` | enum:flow | yes | bug, bugfix, feature, chore, plan |
+| `milestones[].effort` | enum:effort | yes | low, medium, high, default |
+| `milestones[].task` | int | no | the tracker task, set by plan-tasks.sh |
+
+```yaml
+# schema: plan
+epic: 2286
+mode: issue
+tracker: github
+goal: What the epic delivers and why.
+scope:
+  - What is in
+out_of_scope: []
+dependency_order: "M1, then M2 and M3 in parallel, then M4"
+risks: []
+decisions: []
+milestones:
+  - id: M1
+    title: The first deliverable
+    goal: What a user or developer can observe on main after it merges.
+    acceptance:
+      - An observable result
+    tests:
+      - The suite or command that proves it
+    depends: []
+    flow: chore
+    effort: default
+```
+<!-- schema:end plan -->

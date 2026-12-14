@@ -286,3 +286,48 @@ orchestrator:
 ```
 <!-- schema:end reset-resume -->
 
+
+A plan unit (flow `plan`, [../flows/plan.md](../flows/plan.md)) ends with `plan-done` instead of
+`done`: the epic stays open and an `issue`-mode plan has no PR, so no SHA. `schema.sh receive`
+picks the kind from `flow`. The old prefix form is
+`DONE <unit>: plan complete in issue #<e>, <n> tasks created, epic stays open`.
+
+<!-- schema:begin plan-done -->
+**plan-done** (`schema:plan-done`): A plan unit's last message to its parent. The plan is the unit's whole job; the epic stays open. In issue mode no PR is opened, so prs is empty and no SHA is sent.
+
+| Field | Type | Required | Values or note |
+|---|---|---|---|
+| `msg` | const:DONE | yes | DONE |
+| `unit` | string | yes |  |
+| `issue` | int | yes | the epic |
+| `flow` | enum:flow | yes | bug, bugfix, feature, chore, plan |
+| `mode` | enum:plan_mode | yes | issue, file |
+| `tracker` | enum:tracker | yes | github, jira |
+| `tasks` | list | yes | one task per milestone, in dependency order |
+| `prs` | list | yes |  |
+| `prs[].pr` | int | yes |  |
+| `prs[].sha` | sha | yes | the merge commit of the plan PR (file mode only) |
+| `epic_open` | bool | yes | must be true: a plan unit never closes the epic |
+| `followups` | list | yes |  |
+| `cleanup` | text | yes |  |
+| `tokens` | text | no | the Tokens line of the run |
+
+```yaml
+# schema: plan-done
+msg: DONE
+unit: u2485
+issue: 2286
+flow: plan
+mode: issue
+tracker: github
+tasks:
+  - 2601
+  - 2602
+prs:
+  - pr: 2610
+    sha: 483fefbad
+epic_open: true
+followups: []
+cleanup: worktree and session removed
+```
+<!-- schema:end plan-done -->
