@@ -8,7 +8,10 @@ use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
 use bytes::Bytes;
 use futures_util::{SinkExt, StreamExt};
-use micold_core::orchestrator::announce::{CertChallenge, CertFrame, CERT_RENEW_CAPABILITY};
+use micold_core::edge::crd::Reason as EdgeReason;
+use micold_core::orchestrator::announce::{
+    CertChallenge, CertFrame, CERT_RENEW_CAPABILITY, EDGE_MCP,
+};
 use micold_core::orchestrator::enroll::{
     EnrollError, EnrollRefusal, EnrollmentService, LinkIdentity,
 };
@@ -173,11 +176,34 @@ where
         Certified::Linked(identity) => identity,
         Certified::Refused(reason) => return refuse(&mut framed, reason, &announcement).await,
     };
+    // An edge and a daemon share one id space: `Edge` resources decide which a link is (#2051).
+    let is_edge = shared.edges().is_edge(&announcement.id);
+    let says_edge = announcement.capabilities.contains(EDGE_MCP);
+    if is_edge != says_edge {
+        let reason = if is_edge {
+            RefuseReason::KindMismatch
+        } else {
+            RefuseReason::CertificateNotEnrolled
+        };
+        tracing::warn!(id = %announcement.id, reason = reason.word(), "edge link refused");
+        return refuse(&mut framed, reason, &announcement).await;
+    }
+    if is_edge && identity.is_none() {
+        // No self-registration: an edge link carries a certificate issued for its `Edge` (FR-012).
+        tracing::warn!(id = %announcement.id, "edge link without a certificate refused");
+        return refuse(&mut framed, RefuseReason::BadCertificate, &announcement).await;
+    }
     let claim = shared.registry().claim(&announcement, shared.now());
     let link = match claim {
         Claim::Reserved { link, snapshot } => {
             shared.save(Some(snapshot));
             link
+        }
+        Claim::Refused(RefuseReason::AlreadyLinked) if is_edge => {
+            shared
+                .edges()
+                .refused(&announcement.id, EdgeReason::DuplicateName);
+            return refuse(&mut framed, RefuseReason::DuplicateName, &announcement).await;
         }
         Claim::Refused(reason) => return refuse(&mut framed, reason, &announcement).await,
         Claim::NeedsUpdate { snapshot } => {
@@ -270,6 +296,11 @@ where
         Ok(identity) => identity,
         Err(refusal) => {
             tracing::warn!(daemon = %announcement.id, %refusal, "link certificate refused");
+            if matches!(refusal, EnrollRefusal::CertExpired) {
+                shared
+                    .edges()
+                    .refused(&announcement.id, EdgeReason::CertificateExpired);
+            }
             return Ok(Certified::Refused(match refusal {
                 EnrollRefusal::Revoked => RefuseReason::Revoked,
                 _ => RefuseReason::BadCertificate,
@@ -525,6 +556,12 @@ where
         daemon,
         generation,
     };
+    // An edge shows `Online` while its link is steady (#2051, FR-005).
+    let edge = announcement
+        .capabilities
+        .contains(EDGE_MCP)
+        .then(|| shared.edges().link_up(daemon, shared.wall_secs()))
+        .flatten();
     let reset = hub.reset_signal(daemon, generation).unwrap_or_default();
     // A revocation published between the connect check and this registration found no link to
     // close: look again now that the link can be reset (FR-014).
@@ -585,6 +622,9 @@ where
                 if answered == LinkAction::Stale {
                     return Ok(());
                 }
+                if let Some(edge) = &edge {
+                    edge.seen(shared.wall_secs());
+                }
                 match inbound(hub, daemon, &payload) {
                     Inbound::Goodbye | Inbound::Invalid => end(&mut open),
                     Inbound::Handled => {}
@@ -600,6 +640,9 @@ where
                 // The certificate the link stands on ran out unrenewed: the daemon must link again
                 // with a valid one, and a revoke always finds a serial to signal (FR-012, FR-014).
                 tracing::warn!(%daemon, "link certificate expired; closing the link");
+                if let Some(edge) = &edge {
+                    edge.closing_because(EdgeReason::CertificateExpired);
+                }
                 shared.update(|registry| registry.reset(link));
                 return Ok(());
             }

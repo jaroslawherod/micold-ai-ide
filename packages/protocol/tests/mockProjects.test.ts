@@ -385,4 +385,11 @@ describe("mock project tracker (#2341)", () => {
     await expect(o.setProjectJiraToken(APP, "x")).rejects.toMatchObject({ code: "forbidden" });
     await expect(o.dismissTrackerNotice(APP)).rejects.toMatchObject({ code: "forbidden" });
   });
+
+  it("rateLimitNext rate-limits exactly the next enrollment token request", async () => {
+    const { api, control } = createMockApi();
+    control.rateLimitNext();
+    await expect(api.orchestrator.createEnrollmentToken()).rejects.toEqual(new ApiError("rate_limited", "session_rate"));
+    await expect(api.orchestrator.createEnrollmentToken()).resolves.toBeDefined();
+  });
 });

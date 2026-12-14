@@ -2351,7 +2351,8 @@ export type ErrorCode =
   | "invalid_upstream_url"
   | "invalid_upstream_auth"
   | "invalid_upstream_value"
-  | "upstream_unsupported";
+  | "upstream_unsupported"
+  | "rate_limited";
 
 /**
  * A position in the change feed: the orchestrator's epoch and a sequence number in it.

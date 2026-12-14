@@ -68,6 +68,7 @@ mod ws_project_tracker;
 mod ws_projects;
 mod ws_prompt_prefill;
 mod ws_protocol;
+mod ws_rate_limit;
 mod ws_read_session;
 mod ws_registry_sync;
 mod ws_resume;

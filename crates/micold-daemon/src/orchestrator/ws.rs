@@ -49,7 +49,8 @@ use super::user_ops::wire_role;
 use super::view::ViewHandle;
 use micold_core::client_api::attach::prompt_images;
 use micold_core::client_api::messages::{GithubTokenRow, RegistryProject, UpstreamCredentialRow};
-use micold_core::orchestrator::metrics::{Channel, Direction, Gauge, Metrics};
+use micold_core::orchestrator::limits::{Limit, TokenBucket};
+use micold_core::orchestrator::metrics::{Channel, Direction, Gauge, Metrics, RefusalKind};
 use micold_core::orchestrator::{Role, UserId};
 use micold_core::session::SessionId;
 
@@ -104,6 +105,8 @@ pub struct ApiOptions {
     /// Where the connected clients and their frame bytes are counted (#1742, FR-002); the
     /// orchestrator shares one with its ops listener and its links.
     pub metrics: Arc<Metrics>,
+    /// Each connection's request budget (#1742, FR-003).
+    pub limits: super::config::LimitSettings,
 }
 
 impl Default for ApiOptions {
@@ -121,6 +124,7 @@ impl Default for ApiOptions {
             github_api: super::github_api::base_url(),
             jira: super::jira_api::JiraReader::default(),
             metrics: Arc::default(),
+            limits: super::config::LimitSettings::default(),
         }
     }
 }
@@ -165,6 +169,7 @@ pub async fn serve(
             users: options.users.clone(),
             user: std::sync::Mutex::new(None),
             metrics: Arc::clone(&options.metrics),
+            limits: options.limits,
         };
         let allow = Arc::clone(&allow);
         let handshake = options.handshake;
@@ -271,6 +276,45 @@ struct Connection {
     user: std::sync::Mutex<Option<UserId>>,
     /// Counts this socket while it is authenticated, and its frame bytes (#1742).
     metrics: Arc<Metrics>,
+    /// This socket's request budget (#1742, FR-003).
+    limits: super::config::LimitSettings,
+}
+
+/// One connection's request budget (#1742, FR-003): its own bucket, so one tab over its limit
+/// never throttles another.
+struct Budget {
+    bucket: TokenBucket,
+    /// The bucket's clock starts here.
+    since: Instant,
+    /// The refusal's message, naming the limit.
+    refusal: String,
+}
+
+impl Budget {
+    /// A full budget from now; none when the limit is off (never an infinite rate).
+    fn new(limits: super::config::LimitSettings) -> Option<Self> {
+        let Limit::On(rate) = limits.session_requests_per_second else {
+            return None;
+        };
+        let burst = limits.session_request_burst;
+        Some(Self {
+            bucket: TokenBucket::new(rate, burst, 0),
+            since: Instant::now(),
+            refusal: format!("session request limit: {rate}/s, burst {burst}"),
+        })
+    }
+
+    /// Take a token for request `id`, or the `rate_limited` refusal answering it.
+    fn take(&mut self, id: u64) -> Result<(), Box<ServerMessage>> {
+        let now_ms = u64::try_from(self.since.elapsed().as_millis()).unwrap_or(u64::MAX);
+        self.bucket.try_take(now_ms).map_err(|_| {
+            Box::new(ServerMessage::rate_limited(
+                id,
+                RefusalKind::SessionRate.label(),
+                self.refusal.clone(),
+            ))
+        })
+    }
 }
 
 /// Why a connection ends.
@@ -508,6 +552,7 @@ impl Connection {
         let mut deadline = Instant::now() + self.idle;
         let mut malformed = 0u32;
         let mut feeding: Option<Feeding> = None;
+        let mut budget = Budget::new(self.limits);
         // The confirmations last sent, by daemon and id (#2284).
         let mut confirming: Vec<(String, u64)> = Vec::new();
         let (sink, mut unsolicited) = mpsc::channel(TERMINAL_QUEUE);
@@ -592,7 +637,8 @@ impl Connection {
                     }
                     let reply = match frame {
                         Message::Text(text) => {
-                            self.request(text.as_str(), &mut feeding, &mut terminals).await
+                            self.request(text.as_str(), &mut feeding, &mut terminals, budget.as_mut())
+                                .await
                         }
                         Message::Binary(_) => Err(Box::new(ServerMessage::error(
                             None,
@@ -692,9 +738,21 @@ impl Connection {
         text: &str,
         feeding: &mut Option<Feeding>,
         terminals: &mut Terminals,
+        budget: Option<&mut Budget>,
     ) -> Result<Result<Vec<ServerMessage>, ()>, Box<ServerMessage>> {
         let request = parse(text)?;
         let id = request.id;
+        // Terminal keystrokes and resizes take no token (research R2): typing is never refused.
+        let exempt = matches!(
+            request.body,
+            RequestBody::TerminalInput { .. } | RequestBody::TerminalResize { .. }
+        );
+        if let (Some(budget), false) = (budget, exempt) {
+            if let Err(refusal) = budget.take(id) {
+                self.metrics.refused(RefusalKind::SessionRate);
+                return Err(refusal);
+            }
+        }
         match classify(&request) {
             Access::Read => {}
             // The role `revalidate` refreshed for this very request (FR-008), checked before the

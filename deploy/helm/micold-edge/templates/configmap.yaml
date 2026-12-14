@@ -1,0 +1,13 @@
+{{- /* Non-secret settings of the tunnel client, read as environment. The token is a Secret file. */}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "micold-edge.fullname" . }}
+  labels:
+    {{- include "micold-edge.labels" . | nindent 4 }}
+data:
+  MICOLD_EDGE_NAME: {{ .Values.edge.name | quote }}
+  MICOLD_EDGE_LINK_URL: {{ .Values.controlSite.linkUrl | quote }}
+  MICOLD_EDGE_ENROLL_URL: {{ .Values.controlSite.enrollUrl | quote }}
+  MICOLD_EDGE_CA_SHA256: {{ .Values.controlSite.caPin | quote }}
+  MICOLD_EDGE_UPSTREAMS: {{ include "micold-edge.upstreams" . | quote }}
