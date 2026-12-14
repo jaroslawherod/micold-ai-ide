@@ -74,6 +74,8 @@ M1 holds US1 and US2 (25 tasks, over the split size): the renderer swap cannot r
 | Review B M2 | 1 | 2398 | 09dca1d6f6b2680d0cb0c0c4b77ed9ff984b6295 | 29f626bfc9df3a50b32d4156469ad65a33798e89:28f31d2dd3d7f1476d929df18ac274ce7ae5b595 | CLEAN (reviewed at f780fe2c9; rebased onto origin/main 32ae86555, same patches, no apps/client change in main) |
 | Review A M3 | 2 | fix diff ae68a83ea..fe18e3a5b (sonnet) | fe18e3a5b83ded46cd4c5fde0ec0ac2c4b9af2a3 | 3f39f54d23ff900f454b3b5e31d5c0364026e7c0:fe18e3a5b83ded46cd4c5fde0ec0ac2c4b9af2a3 | CLEAN |
 | Review B M3 | 1 | conformance (sonnet) | fe18e3a5b83ded46cd4c5fde0ec0ac2c4b9af2a3 | 7d19d488da081202c1a12a6663829d3c96556e47:ae68a83eafba534c65511ed9566ccbd0b4f00b72 | CLEAN |
+| Review A M3 | 3 | 2560 | a204c95a26ec3a02dc5ede5d0802f6bc5356459c | 282f4434a272515fd49ea673fd3cfafbaedc5b2d:a204c95a26ec3a02dc5ede5d0802f6bc5356459c | MINOR-ONLY: red-CI fix diff fe18e3a5b..a204c95a2 (sonnet, merge + T046 e2e); not counted; 1 MINOR declined |
+| Review B M3 | 2 | 2560 | a204c95a26ec3a02dc5ede5d0802f6bc5356459c | 282f4434a272515fd49ea673fd3cfafbaedc5b2d:a204c95a26ec3a02dc5ede5d0802f6bc5356459c | CLEAN: T046 conformance checked in the same sonnet round; not counted |
 
 ## Declined review findings
 
@@ -86,6 +88,7 @@ M1 holds US1 and US2 (25 tasks, over the split size): the renderer swap cannot r
 | M3 | A | F3 (MINOR): autolink after `](` is plain text in finished messages too | Research R1 rule applies to all text; `[docs](https://a.com/x y)` is not a valid link either. |
 | M3 | A | F4 (MINOR): open fence growing by blank lines keeps a stale memo; CRLF fences | Trailing blank lines in an open fence are not shown; transcript text is LF. |
 | M3 | A | F5 (MINOR): copy pressed on a still-streaming code block shows no feedback | Intended by the M2 carry-in fix: feedback must not describe text that changed during the press. |
+| M3 | A | Round 3 F1 (MINOR): T046 link case checks the text over the whole transcript | An unclosed link yields no md-link in either message, so the check holds; the test passed in CI on all engines. |
 
 ## Handover
 
@@ -106,6 +109,7 @@ Unit 4 (2026-12-14): branch merged with origin/main (ee467afcf, never rebased); 
 | T042 | jest `perf.test.tsx` alone (ratio 0.22), `perfLarge.test.tsx` alone (ratio 0.35) | first-mount timing (D13: information only, #2557) |
 | T040 | `check-doc-set-complete.sh origin/main HEAD` (complete) | tests (docs only) |
 | T046 | none locally | Playwright e2e (no browsers on this host; CI client-e2e runs it) |
+| T046 red CI (run 1) | tsc, eslint of the spec (clean); jest probe of `Echo: Open\n```ts\nconst a = 1` final and streaming (green) | Playwright e2e (no browsers; CI reruns it). Cause: the mock echo puts `Echo: ` before a first-line fence, so it was literal text; the prompt now opens with a line of prose (a204c95a2) |
 
 
 ## Open escalation
