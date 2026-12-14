@@ -570,10 +570,25 @@ jobs:
         # of that size and a shard reads none of them: coverage comes from the llvm-cov mapping
         # sections, which `debug = 0` keeps, so drop the debuginfo for this build only. A failing
         # test still prints its panic message and location; only the backtrace frames lose lines.
+        #
+        # #2529: link the ~190 test binaries with mold instead of rustc's default rust-lld. `mold
+        # -run` swaps the linker under rustc without a RUSTFLAGS or linker setting, so neither the
+        # rust-cache key nor cargo's fingerprints change (no cold rebuild of the dependencies), and
+        # mold takes the `-Wl,--threads=4` of .cargo/config.toml as lld does. Pinned and checksummed
+        # like nextest; mise installs the same tool (`aqua:rui314/mold`).
         env:
           CARGO_PROFILE_DEV_DEBUG: "0"
           CARGO_PROFILE_TEST_DEBUG: "0"
-        run: cargo llvm-cov nextest-archive $(scripts/ci-plan-select.sh cargo-args) --archive-file nextest-archive.tar.zst
+        run: |
+          set -euo pipefail
+          ver=3.0.0
+          asset="mold-$ver-x86_64-linux.tar.gz"
+          curl -sSLO "https://github.com/rui314/mold/releases/download/v$ver/$asset"
+          echo "6c90d4a474c7c0409dfb575be03a5345878ac14fdba18de8b40fa58c60121189  $asset" | sha256sum -c -
+          tar xzf "$asset" -C "$RUNNER_TEMP"
+          rm -f "$asset"
+          "$RUNNER_TEMP/mold-$ver-x86_64-linux/bin/mold" -run \
+            cargo llvm-cov nextest-archive $(scripts/ci-plan-select.sh cargo-args) --archive-file nextest-archive.tar.zst
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: nextest-archive
