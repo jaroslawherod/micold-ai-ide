@@ -38,6 +38,7 @@ US1 (16 tasks) split along its scenarios: M2 session view (scenarios 1-5), M3 re
 | D2 | plan | How does a role change reach the client (SC-004)? | Typed `auth_ok` + new unsolicited `role_changed`, sent from `revalidate` (1 s tick, AuthEvent, per request) | agent-resolved | research.md R2 |
 | D3 | plan | Viewer settings page | Whole Settings page replaced by read-only notice for viewers | agent-resolved | research.md R5 |
 | D4 | tasks | Milestone without an e2e test (US3 last)? | No: viewer.spec.ts grows in each of M1-M3 (Constitution I); 3 milestones | agent-resolved | constitution I, speckit-analyze C1 |
+| D5 | verify | Red e2e job on PR #2331? | re-run the failed e2e job (structured-default.spec.ts:71 is another feature's flaky spec) | orchestrator | run 48753614534: only that job failed |
 
 ## Review rounds
 
@@ -60,6 +61,8 @@ US1 (16 tasks) split along its scenarios: M2 session view (scenarios 1-5), M3 re
 | CI fix (client-e2e-stack) | 2 | PR 2331 fix diff (rebased head; Next click) | 8e2edc4f7e4d65e9a3559656f241a60deac6de85 | HEAD^:8e2edc4f7e4d65e9a3559656f241a60deac6de85 | CLEAN |
 | Review A M1 (rebase onto main) | 3 | origin/main...HEAD | 9562ff7d1c0679d691f247a9bde6ee1c6378d22c | a5eadf2bccf076c5578f7aa4dddd43811a27fa06:9562ff7d1c0679d691f247a9bde6ee1c6378d22c | CLEAN |
 | Review B M1 (rebase onto main) | 3 | origin/main...HEAD | 9562ff7d1c0679d691f247a9bde6ee1c6378d22c | a5eadf2bccf076c5578f7aa4dddd43811a27fa06:9562ff7d1c0679d691f247a9bde6ee1c6378d22c | CLEAN |
+| A | 2 | 2331 | a674a9a442cce7f41e38fde6c5711f6787cba17f | ac4874fe47c23e0e2052f25c5fd1d67d0460a049:a674a9a442cce7f41e38fde6c5711f6787cba17f | CLEAN (merge of origin/main re-review) |
+| B | 2 | 2331 | a674a9a442cce7f41e38fde6c5711f6787cba17f | ac4874fe47c23e0e2052f25c5fd1d67d0460a049:a674a9a442cce7f41e38fde6c5711f6787cba17f | CLEAN (merge of origin/main re-review; Verify ws_viewer 8, client_api 88, authz 6, ws_auth 14, api-types ok; e2e skipped) |
 
 ## Declined review findings
 
@@ -80,16 +83,7 @@ None.
 
 ## Open escalation
 
-```
-- **Category**: 5 blocked (CI red after the third attempt, failure outside this flow's code)
-- **Question**: PR #2331 head ef696f0e5: only structured-default.spec.ts:71 (new-session shortcut, chromium) fails the web client e2e on the real stack. Re-run the job, or fix that spec on main?
-- **Options**:
-  1. Re-run the failed e2e job (Recommended) — viewer.spec.ts passes on all three browsers; build+test passes; the failing test is another feature's spec on its own stack and this diff changes only e2e helpers (fixtures.ts, signin.spec.ts) and viewer.spec.ts.
-  2. Harden the shortcut test in this PR — guess-fix without a local repro (the stack e2e cannot run here, the build lock is contended; gh lost its login).
-- **Recommended**: Re-run the failed job; if it fails again on a PR that changes no app code, treat it as a flake on main and open a chore issue.
-- **Evidence**: /tmp/pr-2331-failed.log: chromium only, test never saw getByTestId('new-session-dialog').getByTestId('new-session-next') for 180 s, both attempts; the same test failed once and passed on retry in the earlier run 48401726988; webkit and firefox pass. The test presses Alt+KeyN after clicking the sidebar.
-- **Banner**: sent 2026-12-11
-```
+None.
 
 ## Follow-ups not done
 
