@@ -72,6 +72,15 @@ US2 split along its scenarios (2.1–2.4/2.6 vs 2.5/2.7): ~23 tasks. US3 kept wh
 - Review A M1 round 2 F3 (MINOR): drop the unused `rt` feature of `tokio-util`. T001 adds it for M4's `TaskTracker` (research R7) and is in M1's range; dropping it left T001 ticked and undone (Review B F2).
 - Review B M1 F6 (MINOR): client bytes in are counted per whole `Message` (`frame.len()`); contracts/metrics.md counts payload bytes of the frames read, and a text or binary message's `len()` is its payload, so the count is as specified.
 - Review A M1 round 3 F1 (MINOR): also assert the bytes indices against render order; `a_fresh_render_is_the_contract_text` (GOLDEN) already pins render order, and the new test pins each index, so a lockstep change still breaks one of them.
+- Review A M2 F1 (important): the `rate_limited` reply resets the consecutive-malformed counter. Declined: the counter already resets on any non-malformed reply (a served request too), so "in a row" is the existing contract and the new refusal adds no bypass.
+- Review A M2 F2 (nit): in-session `auth` renewals take no token. Declined: renewal is the auth path, not a request; spec FR-003 exempts nothing it names, out of M2 scope.
+- Review A M2 F3 (nit): a float rate or string burst fails serde without naming the key. Declined: zero/negative/wrong words name the key (FR-006); type errors come from the TOML parser with the table's line.
+- Review A M2 F4/F6 (nit): chart helper repeats the defaults 20/100; `daemon-configuration.md` omits `[limits]`. Declined: cosmetic, the guide section is orchestrator-mode.md (T025).
+
+## Gates (M2)
+
+- Run: `cargo test -p micold-daemon --lib orchestrator::config` (24 pass), `--test orchestrator ws_rate_limit` (6 pass), core limits tests (5), `tsc --noEmit` in apps/client (clean), scoped gate (fmt, clippy, tests of changed crates).
+- Excluded: helm chart test and schema (helm not installed here; CI `kube-chart` runs them), client jest (jest-environment-jsdom absent in this worktree; CI), Playwright `rate-limit.spec.ts` (CI), workspace tests (CI).
 
 ## Handover
 
