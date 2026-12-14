@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1736
 - **Worktree branch**: feat/1736_triage-web-live-transcript
 - **Started**: 2026-12-08
-- **Phase**: milestone M2 (review)
-- **Next step**: M2 review A and B, then PR
+- **Phase**: milestone M2 (PR)
+- **Next step**: M2 PR CI, then merge; then M3
 
 ## Pull requests
 
@@ -83,6 +83,10 @@ US1 (16 tasks) split along its scenarios: M2 session view (scenarios 1-5), M3 re
 | B | 4 | 2331 | 86d56160854055ba9eacda8d85f10bceca0e7300 | ce5ead305dced08c90f167adc8d5390c4997e807:86d56160854055ba9eacda8d85f10bceca0e7300 | CLEAN (merge of main a9a074307; static, no file overlap with PR) |
 | A | 5 | 2331 | 46a9a9fcd7e06f0637c0a7eea9ccc2f50741080b | 8ba28268582061171e033b889a28ee78d92e22b5:46a9a9fcd7e06f0637c0a7eea9ccc2f50741080b | CLEAN (merge of main 46a9a9fcd; only ws.rs jira field, no new request kinds) |
 | B | 5 | 2331 | 46a9a9fcd7e06f0637c0a7eea9ccc2f50741080b | 8ba28268582061171e033b889a28ee78d92e22b5:46a9a9fcd7e06f0637c0a7eea9ccc2f50741080b | CLEAN (merge of main 46a9a9fcd; only ws.rs jira field, no new request kinds) |
+| Review A M2 (code-review high) | 1 | origin/main...HEAD | 0ae9c6e8cc821ca5d7a7a2c2b95ac20130d65ee4 | 87e487b4101a8efa3cb1e7ae96202791b3cc6d3f:5c93f2d730b53d03b12c765470fffe960cc5eda9 | CHANGES: F1 MAJOR role kept after sign-out (fixed); F2 MAJOR ConfirmationHost Allow/Deny for viewer (fixed, gated); F3 MINOR asking kept on demotion (fixed); F4 MINOR menu-item ids never render (fixed); F5 MINOR attention label for viewer (declined) |
+| Review B M2 (conformance, sonnet) | 1 | origin/main...HEAD | 0ae9c6e8cc821ca5d7a7a2c2b95ac20130d65ee4 | 87e487b4101a8efa3cb1e7ae96202791b3cc6d3f:5c93f2d730b53d03b12c765470fffe960cc5eda9 | CHANGES: F1 MAJOR no M2 cycle log (fixed, red not observed recorded); F2 MAJOR drift-M2.md missing (fixed); F3 MINOR role step checks only composer (fixed) |
+| Review A M2 | 2 | fix diff | 0ae9c6e8cc821ca5d7a7a2c2b95ac20130d65ee4 | c87376da5d13efb194badc4e73ee676e18feeaa2:0ae9c6e8cc821ca5d7a7a2c2b95ac20130d65ee4 | CLEAN (confirmations replay to a new subscriber, real and mock) |
+| Review B M2 | 2 | fix diff | 0ae9c6e8cc821ca5d7a7a2c2b95ac20130d65ee4 | c87376da5d13efb194badc4e73ee676e18feeaa2:0ae9c6e8cc821ca5d7a7a2c2b95ac20130d65ee4 | MINOR-ONLY: Verify protocol 86/86, client readOnly 18/18; F1 red not observed (recorded in cycle log) |
 
 ## Declined review findings
 
@@ -96,6 +100,7 @@ US1 (16 tasks) split along its scenarios: M2 session view (scenarios 1-5), M3 re
 | M1 | A r1 | report_view as Follow lets a viewer clear shared unread/attention | Contradicts spec FR-006 and its Clarification (report_view is viewer-allowed); recorded as a follow-up |
 | M1 | A r1 | a demoted operator's open terminal/setup streams keep sending output | FR-008 scopes a demotion to the next request; input stays refused (Write). Follow-up recorded |
 | M1 | A r1 | viewer refusal shows the owner-only `error.forbidden` text | Spec edge case: the existing error surface shows the refusal; M2 hides the composer. Follow-up recorded |
+| M2 | A r1 | F5 MINOR: a viewer sees "Needs your answer" on an open permission card | MINOR wording; no requirement names it. Follow-up recorded |
 
 ## Handover
 
@@ -111,3 +116,5 @@ Read-only terminal/setup view for viewers (refused for now).
 `report_view` from a viewer marks a session read for everyone (unread/attention are not per user): scope it per user or ignore a viewer's report (review A M1).
 Close a demoted user's open terminal/setup streams at the role change, not only refuse its next request (review A M1).
 A viewer-specific refusal text instead of `error.forbidden` ("Only the orchestrator's owner may change this.") (review A M1).
+Neutral wording, not "Needs your answer", on a permission card a viewer cannot answer (review A M2 F5).
+Visual pass (`mise run client-e2e`) could not run locally: the host lacks the browsers' shared libraries (`libglib-2.0.so.0`); CI's client-e2e runs it.
