@@ -1848,7 +1848,7 @@ impl Catalog {
         &mut self,
         project: &Path,
         dir_name: &str,
-        parent: Option<&wp::ParentChoice>,
+        parent: Option<&wp::Placement>,
     ) -> io::Result<()> {
         self.edit_worktree_parents(project, |ids, links| {
             wp::record(ids, links, dir_name, parent);
@@ -3178,13 +3178,22 @@ mod parent_dir_tests {
                 .map(|(d, n)| (d.to_owned(), n.to_owned()))
                 .collect(),
         );
-        let auth = wp::ParentChoice::Worktree("auth".into());
+        let place = |catalog: &Catalog, choice| {
+            wp::place(
+                Some(choice),
+                &catalog.worktree_parent_views(&path),
+                micold_core::depth::MaxDepth::default(),
+            )
+            .unwrap()
+        };
         catalog.record_worktree_parent(&path, "auth", None).unwrap();
+        let auth = place(&catalog, wp::ParentChoice::Worktree("auth".into()));
         catalog
-            .record_worktree_parent(&path, "login", Some(&auth))
+            .record_worktree_parent(&path, "login", auth.as_ref())
             .unwrap();
+        let top = place(&catalog, wp::ParentChoice::Default);
         catalog
-            .record_worktree_parent(&path, "top", Some(&wp::ParentChoice::Default))
+            .record_worktree_parent(&path, "top", top.as_ref())
             .unwrap();
 
         let snapshot = catalog.snapshot();
