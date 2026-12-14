@@ -98,6 +98,9 @@ pub struct ApiOptions {
     /// Where the orchestrator reads GitHub for the web client (#2126, FR-018):
     /// `MICOLD_GITHUB_API_URL`, else `https://api.github.com`; tests serve a loopback fake.
     pub github_api: String,
+    /// Where the orchestrator reads a project's Jira tickets with its token (#2341): Jira Cloud;
+    /// tests a fake.
+    pub jira: super::jira_api::JiraReader,
     /// Where the connected clients and their frame bytes are counted (#1742, FR-002); the
     /// orchestrator shares one with its ops listener and its links.
     pub metrics: Arc<Metrics>,
@@ -116,6 +119,7 @@ impl Default for ApiOptions {
             users: None,
             auth_timeout: AUTH_TIMEOUT,
             github_api: super::github_api::base_url(),
+            jira: super::jira_api::JiraReader::default(),
             metrics: Arc::default(),
         }
     }

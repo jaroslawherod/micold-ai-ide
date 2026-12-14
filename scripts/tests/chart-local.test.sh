@@ -130,6 +130,9 @@ assert "PATH" not in fakes["orchestrator"], fakes["orchestrator"]
 # #2126: the orchestrator reads GitHub's API from the fake, and only with the fakes on.
 assert fakes["orchestrator"]["MICOLD_GITHUB_API_URL"] == "http://fake-github:8080", fakes["orchestrator"]
 assert "MICOLD_GITHUB_API_URL" not in plain["orchestrator"], plain["orchestrator"]
+# #2341: the orchestrator reads Jira from the fake too, and only with the fakes on.
+assert fakes["orchestrator"]["MICOLD_JIRA_API_URL"] == "http://fake-github:8080", fakes["orchestrator"]
+assert "MICOLD_JIRA_API_URL" not in plain["orchestrator"], plain["orchestrator"]
 assert "PATH" not in plain["daemon-0"] and "GIT_CONFIG_COUNT" not in plain["daemon-0"], plain["daemon-0"]
 # BUG-2222: so does a daemon reading an issue with a project's token.
 assert e["MICOLD_GITHUB_API_URL"] == "http://fake-github:8080", e

@@ -95,7 +95,7 @@ export function PermissionCard({ daemon, sessionId, held, enabled }: PermissionC
       case "plan_approval":
         return (
           <>
-            <Markdown source={ask.plan} />
+            <Markdown source={ask.plan} final />
             <TextInput testID="permission-message" mode="outlined" dense label={t("permission.planNote")} accessibilityLabel={t("permission.planNote")} value={message} onChangeText={setMessage} disabled={!can} />
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
               {button("permission-approve-edits", "permission.approveAcceptEdits", { kind: "approve_plan", accept_edits: true }, "contained")}

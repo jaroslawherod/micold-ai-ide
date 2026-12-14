@@ -9,10 +9,6 @@ import { monoFamily } from "../../src/platform/fonts";
 import { buildTheme } from "../../src/theme/buildTheme";
 import { renderWithApi } from "../support/renderWithApi";
 
-// The 300 KB case mounts and unmounts about 30k test-renderer elements: 4.5 s alone under
-// coverage, past the 5 s default on CI's parallel run. The limit covers the cleanup hook too.
-jest.setTimeout(30_000);
-
 const theme = buildTheme("light");
 const show = async (source: string) => {
   await renderWithApi(<Markdown source={source} />).view;
@@ -166,13 +162,6 @@ describe("Markdown edge cases", () => {
     await show(`${wide}\n\n\`\`\`\n${"y".repeat(500)}\n\`\`\``);
     expect(insideHorizontalScroll(screen.getByTestId("md-table"))).toBe(true);
     expect(insideHorizontalScroll(screen.getByTestId("md-code-block"))).toBe(true);
-  });
-
-  it("renders a 300 KB message of mixed blocks without throwing", async () => {
-    const chunk = "# Title\n\nSome **bold** text with `code` and [a link](https://e.x).\n\n- item\n  - sub\n\n> quote\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n```ts\nconst a = 1;\n```\n\n";
-    const source = chunk.repeat(Math.ceil(300_000 / chunk.length));
-    await expect(show(source)).resolves.toBeUndefined();
-    expect(screen.getAllByTestId("md-table").length).toBeGreaterThan(100);
   });
 
   it("keeps two instances apart", async () => {

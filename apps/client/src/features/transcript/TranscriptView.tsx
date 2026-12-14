@@ -105,7 +105,7 @@ function Entry({ entry }: { entry: ContentEntry }) {
           {entry.text}
         </Text>
       ) : (
-        <Markdown source={entry.text} />
+        <Markdown source={entry.text} final={entry.role !== "assistant"} />
       )}
       {entry.sign_in_needed ? (
         <Text testID="transcript-sign-in-needed" variant="bodyMedium" selectable style={{ color: theme.colors.error }}>
