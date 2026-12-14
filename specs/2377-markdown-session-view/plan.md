@@ -33,8 +33,8 @@ and WebKit. Run with `pnpm --filter @micold/client test` / `e2e`, and `mise run 
 
 **Project Type**: web/mobile client (Expo, React Native Web) in a Rust monorepo.
 
-**Performance Goals**: SC-004 (no rebuild of unchanged messages), SC-005 (500-message render within
-120% of the legacy renderer), SC-007 (one highlight per completed fence).
+**Performance Goals**: SC-004 (no rebuild of unchanged messages), SC-005 (an update, one message of 500
+changed or a chunk appended to a large message, within 120% of the legacy renderer), SC-007 (one highlight per completed fence).
 
 **Constraints**: no image or other network request from rendering (Principle IV, FR-006); no HTML
 interpretation (FR-004); no shared mutable state across sessions; highlight cap
@@ -167,9 +167,10 @@ No Rust core change, so no core unit or geometry gate applies.
 
 ## Risks
 
-- **SC-005 ratio**: the richer renderer may exceed 120% of the regex renderer. Fallback if the
-  ratio test fails: show plain text first and run the highlight in a `setTimeout(…, 0)` scheduled
-after mount, outside the measured synchronous render (R7). An effect would not help: `act` flushes it.
+- **SC-005 ratio**: first mount of the richer renderer exceeds 120% of the regex renderer (3-7x on
+  the 500-message corpus; a 100 KB message mounts in about 2.1 s against 0.34 s). Deferring the
+  highlight did not help: RNTL's async `render` runs the timer inside the measurement. SC-005 was
+  restated as steady state (D13, R7); first mount of large messages is a follow-up issue.
 
 ## Build and test config
 

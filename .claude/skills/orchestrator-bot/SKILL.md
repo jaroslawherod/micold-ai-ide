@@ -258,9 +258,10 @@ at least 20, since each wake re-reads the context). Never poll faster. Each tick
    unit is dead or stalled, restart it as in step 2.
 4. Run "Cleanup of done units" for every `done` row that is merged and not yet cleaned.
 5. Run "Queue": start the lowest `queued N` row if a slot is free and the gate passes.
-6. Report with the one status form, as your last output, never freehand: write the live state
-   (`time`, `gate`, `memory_gib`, `uptime`, per unit `activity` and `checks` from `gh pr view <n>
-   --json statusCheckRollup`) to a scratch JSON file, record the tick's events in the ledger's
+6. Report with the one status form, as your last output, never freehand: build the live state with
+   `scripts/autopilot/bot-live.sh --ledger .orchestrator/<bot-name>.yml --sessions <list_sessions
+   result file> > <file>` (time, gate, memory, uptime, per unit `activity` and `checks`; it runs
+   `gh pr view` itself), record the tick's events in the ledger's
    `events` and run `scripts/autopilot/bot-status.sh --ledger .orchestrator/<bot-name>.yml --live
    <file>`. It prints six sections in a fixed order (header, units, queue next 3, events this tick,
    cleanup, needs the user; `none` when empty) so two ticks compare line by line; the `heartbeat`

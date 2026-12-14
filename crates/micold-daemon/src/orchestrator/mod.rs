@@ -45,6 +45,7 @@ pub mod handovers;
 pub mod http_min;
 pub mod hub;
 pub mod idp;
+pub mod jira_api;
 pub mod jira_tokens;
 pub mod link;
 pub mod link_listener;
@@ -1121,7 +1122,8 @@ async fn serve_all(
         let directory = Arc::new(
             directory::InProcess::new(Arc::clone(&shared))
                 .with_tokens(tokens)
-                .with_github_api(api.options.github_api.clone()),
+                .with_github_api(api.options.github_api.clone())
+                .with_jira(api.options.jira.clone()),
         );
         // #2126 M6: each linked daemon's projects and token migrate into the registry.
         let migrating =
