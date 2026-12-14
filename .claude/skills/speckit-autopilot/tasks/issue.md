@@ -30,5 +30,7 @@ in their name.
   `Closes #<n>`: the first merge would close it. The unit checks both ([pr.md](pr.md)).
 - **Done:** `scripts/autopilot/issue.sh done <n> <pr>...` with every PR in the ledger, only after
   `handoff-check.sh` passes. A run that stops unfinished leaves the issue open and labelled.
+- **Tokens:** every flow posts the units' `Tokens:` lines as an issue comment at the handoff
+  ([handoff.md](handoff.md) step 2): the only record of a bug or chore run, whose ledger is not committed.
 
 Next: [dispatch.md](dispatch.md) at entry; the WORK COMPLETE message at the handoff.

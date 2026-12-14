@@ -45,7 +45,7 @@ End with exactly:
 STATUS: DONE | ESCALATE | FAILED | HANDOVER
 PR: #<n> | none
 CONTEXT: <tokens, from your last checkpoint.sh>
-<at most five lines>
+<at most five lines, one of them `Tokens: …` ([../tasks/tokens.md](../tasks/tokens.md); every flow)>
 ```
 
 Above 100k a fresh unit continues from the ledger: before any return, it says what is done and next.

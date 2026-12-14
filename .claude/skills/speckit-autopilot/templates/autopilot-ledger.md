@@ -66,6 +66,13 @@ None. <or, one question:>
 <A batch: `### Q1`, `### Q2`... each holding Question, Options, Recommended and Evidence; Category and
 Banner stay above them. `scripts/autopilot/run-status.sh` reads these fields.>
 
+## Tokens
+
+<Written by `scripts/autopilot-tokens.py --ledger <ledger> --phase <unit>` at each phase end,
+append-only; never edit by hand. Columns: Phase, Kind (unit|total|model), Unit, Model, Effort,
+Executes (self|unit), Input, Cache read, Cache write, Output, Cost eq, Wall s, Tool calls,
+Rebuilds, Review rounds. `scripts/autopilot/token-report.sh` sums the `unit` rows.>
+
 ## Follow-ups not done
 
 <Defects found outside this flow's work, scope deliberately cut, etc. Copied into the handoff.>

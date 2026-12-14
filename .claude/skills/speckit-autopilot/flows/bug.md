@@ -19,3 +19,5 @@ the flow against the diff before the PR ([../rules/unit.md](../rules/unit.md)).
 - **Ends with:** the fix PR merged, then the handoff. Or `NEXT: bugfix` (a spec is wrong),
   `NEXT: feature` (the fix is new behaviour) or `NEXT: chore` (nothing a user sees is broken).
 - **Cap:** [switch.md](switch.md) *Effort caps*.
+
+Tokens: the ledger is not committed, so the unit appends its `## Tokens` rows at the phase end and returns the `Tokens:` line in `DONE`; the orchestrator posts it on the issue.
