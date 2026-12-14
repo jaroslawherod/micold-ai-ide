@@ -145,3 +145,65 @@ async fn an_edge_link_without_a_certificate_is_refused() {
     assert!(!matches!(outcome, Ok(Handshake::Linked(_))));
     assert!(!state(&orch, "acme").0);
 }
+
+/// A certificate good for 6 s: expired a moment after.
+fn short() -> CertLifetime {
+    CertLifetime::unchecked_for_tests(Duration::from_secs(6))
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_edge_link_to_an_orchestrator_without_enrollment_is_refused() {
+    let orch = micold_daemon::orchestrator::Detached::new(
+        Arc::new(micold_daemon::orchestrator::SystemClock),
+        Arc::new(micold_core::orchestrator::MemoryRegistryStore::default()),
+    )
+    .unwrap();
+    orch.edges().set_known(&[edge("acme")]);
+    match dial(&orch, &edge_announcement("acme", true), None)
+        .await
+        .unwrap()
+    {
+        Handshake::Refused { reason, .. } => assert_eq!(reason, RefuseReason::BadCertificate),
+        _ => panic!("expected a refusal"),
+    }
+    assert!(!state(&orch, "acme").0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_expired_certificate_is_refused_and_the_edge_shows_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let ca = Ca::new();
+    let service = ca.service(dir.path(), short()).await;
+    let orch = orchestrator(&service);
+    orch.edges().set_known(&[edge("acme")]);
+    let cert = enroll_bound(&service, &ca, "acme").await.unwrap();
+    tokio::time::sleep(Duration::from_secs(8)).await;
+    assert_eq!(
+        refused(&orch, &edge_announcement("acme", true), &cert).await,
+        RefuseReason::BadCertificate
+    );
+    assert_eq!(state(&orch, "acme"), (false, Reason::CertificateExpired));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_linked_edge_is_seen_again_when_a_frame_arrives() {
+    let dir = tempfile::tempdir().unwrap();
+    let ca = Ca::new();
+    let service = ca.service(dir.path(), CertLifetime::default()).await;
+    let orch = orchestrator(&service);
+    orch.edges().set_known(&[edge("acme")]);
+    let cert = Arc::new(enroll_bound(&service, &ca, "acme").await.unwrap());
+    let link = linked(&orch, &edge_announcement("acme", true), Some(cert)).await;
+    assert!(eventually(Duration::from_secs(5), || state(&orch, "acme").0).await);
+    let last_seen = || {
+        let view = orch.edges().view();
+        view.into_iter().next().unwrap().1.last_seen.unwrap()
+    };
+    let first = last_seen();
+    assert!(
+        eventually(Duration::from_secs(20), || last_seen() > first).await,
+        "a frame from the edge moves its last-seen time"
+    );
+    assert!(state(&orch, "acme").0);
+    link.abort();
+}

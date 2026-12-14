@@ -269,6 +269,38 @@ mod tests {
     }
 
     #[test]
+    fn a_refusal_for_an_id_that_is_not_an_edge_name_is_ignored() {
+        let registry = registry(&["acme"]);
+        registry.refused(&id("a_b"), Reason::DuplicateName);
+        assert_eq!(registry.view()[0].1.reason, Reason::NeverConnected);
+    }
+
+    #[test]
+    fn a_replaced_link_hearing_the_edge_does_not_touch_the_new_one() {
+        let registry = registry(&["acme"]);
+        let old = registry.link_up(&id("acme"), 1).unwrap();
+        let _new = registry.link_up(&id("acme"), 2).unwrap();
+        old.seen(50);
+        assert_eq!(registry.view()[0].1.last_seen, Some(2));
+        registry.set_known(&[]);
+        old.seen(60);
+        assert!(registry.view().is_empty());
+    }
+
+    #[test]
+    fn subscribers_see_link_and_known_set_changes() {
+        let registry = registry(&["acme"]);
+        let mut rx = registry.subscribe();
+        rx.mark_unchanged();
+        let guard = registry.link_up(&id("acme"), 1).unwrap();
+        assert!(rx.has_changed().unwrap(), "link up");
+        rx.mark_unchanged();
+        registry.set_known(&[name("acme"), name("beta")]);
+        assert!(rx.has_changed().unwrap(), "set_known");
+        drop(guard);
+    }
+
+    #[test]
     fn no_link_without_an_edge() {
         assert!(registry(&[]).link_up(&id("acme"), 1).is_none());
     }

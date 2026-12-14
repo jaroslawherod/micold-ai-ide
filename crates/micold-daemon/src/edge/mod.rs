@@ -142,7 +142,12 @@ pub async fn run(args: EdgeArgs) -> Result<(), String> {
 
 /// The subcommand's entry point: its exit status.
 pub fn main(args: &[OsString]) -> i32 {
-    let args = match EdgeArgs::parse(args, &|key| std::env::var(key).ok()) {
+    main_with(args, &|key| std::env::var(key).ok())
+}
+
+/// [`main`] with the environment given, so a test can drive it.
+pub fn main_with(args: &[OsString], env: &dyn Fn(&str) -> Option<String>) -> i32 {
+    let args = match EdgeArgs::parse(args, env) {
         Ok(args) => args,
         Err(message) => {
             eprintln!("micold-daemon: edge: {message}");

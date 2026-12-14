@@ -243,10 +243,40 @@ mod tests {
             LinkStatus::Refused(RefuseReason::IdentityMismatch),
             LinkStatus::Refused(RefuseReason::TenantMismatch),
             LinkStatus::Refused(RefuseReason::Revoked),
+            LinkStatus::Refused(RefuseReason::KindMismatch),
+            LinkStatus::Refused(RefuseReason::CertificateNotEnrolled),
+            LinkStatus::Refused(RefuseReason::DuplicateName),
             LinkStatus::TlsFailed(TlsFailure::Expired),
         ];
         let names: std::collections::BTreeSet<_> = all.iter().map(LinkStatus::name).collect();
         assert_eq!(names.len(), all.len());
+        let words: std::collections::BTreeSet<_> = all.iter().map(LinkStatus::word).collect();
+        assert_eq!(words.len(), all.len());
+        let edge = |reason| LinkStatus::Refused(reason);
+        assert_eq!(
+            edge(RefuseReason::KindMismatch).name(),
+            "refused (kind mismatch)"
+        );
+        assert_eq!(
+            edge(RefuseReason::KindMismatch).word(),
+            "refused-kind-mismatch"
+        );
+        assert_eq!(
+            edge(RefuseReason::CertificateNotEnrolled).name(),
+            "refused (not enrolled)"
+        );
+        assert_eq!(
+            edge(RefuseReason::CertificateNotEnrolled).word(),
+            "refused-not-enrolled"
+        );
+        assert_eq!(
+            edge(RefuseReason::DuplicateName).name(),
+            "refused (duplicate name)"
+        );
+        assert_eq!(
+            edge(RefuseReason::DuplicateName).word(),
+            "refused-duplicate-name"
+        );
     }
 
     #[test]

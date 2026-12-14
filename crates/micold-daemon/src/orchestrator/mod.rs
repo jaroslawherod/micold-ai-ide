@@ -441,6 +441,16 @@ pub async fn run(
 /// Set by `--edge-controller` (#2051): this orchestrator reads `Edge` resources and writes their status.
 static EDGE_CONTROLLER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// Whether `--edge-controller` is among `args`, and `args` without it, in order.
+fn take_edge_flag(args: &[OsString]) -> (bool, Vec<OsString>) {
+    let rest: Vec<OsString> = args
+        .iter()
+        .filter(|arg| *arg != "--edge-controller")
+        .cloned()
+        .collect();
+    (rest.len() != args.len(), rest)
+}
+
 /// The client API's listener (#1732), bound, and who may use it.
 pub struct ApiListener {
     /// The bound listener.
@@ -811,13 +821,8 @@ pub fn main(args: &[OsString]) -> io::Result<()> {
         return auth_check::main(&args[1..]);
     }
     // `--edge-controller` takes no value, so it is taken out before the valued flags are parsed.
-    let edge_controller = args.iter().any(|arg| arg == "--edge-controller");
+    let (edge_controller, args) = take_edge_flag(args);
     EDGE_CONTROLLER.store(edge_controller, std::sync::atomic::Ordering::Relaxed);
-    let args: Vec<OsString> = args
-        .iter()
-        .filter(|arg| *arg != "--edge-controller")
-        .cloned()
-        .collect();
     let mut args = config::OrchestratorArgs::parse(&args)?;
     let env_data_dir = std::env::var_os(config::DATA_DIR_ENV);
     let default = implicit_config(
@@ -1211,6 +1216,17 @@ mod tests {
     use micold_core::protocol::version::PROTOCOL_VERSION;
 
     use super::*;
+
+    #[test]
+    fn the_edge_controller_flag_is_taken_out_and_the_other_args_kept_in_order() {
+        let args = |list: &[&str]| list.iter().map(OsString::from).collect::<Vec<_>>();
+        let (on, rest) = take_edge_flag(&args(&["--bind", "x", "--edge-controller", "--y"]));
+        assert!(on);
+        assert_eq!(rest, args(&["--bind", "x", "--y"]));
+        let (on, rest) = take_edge_flag(&args(&["--bind", "x"]));
+        assert!(!on);
+        assert_eq!(rest, args(&["--bind", "x"]));
+    }
 
     /// FR-024 (#1732 M5): with a data directory given by `--data-dir` or its variable, the user's
     /// `<data_dir>/daemon.toml` is never looked up, so a container never reads `$HOME`.

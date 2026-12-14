@@ -127,10 +127,11 @@ pub async fn reconcile(api: &dyn EdgeApi, registry: &EdgeRegistry) -> Result<usi
     registry.set_known(&names);
     let view = registry.view();
     let mut written = 0;
-    for object in &objects {
-        let Some((_, state)) = view.iter().find(|(name, _)| *name == object.name) else {
-            continue;
-        };
+    let known = objects.iter().filter_map(|object| {
+        let (_, state) = view.iter().find(|(name, _)| *name == object.name)?;
+        Some((object, state))
+    });
+    for (object, state) in known {
         let want = desired(state, object.generation);
         if object
             .status
@@ -182,11 +183,16 @@ impl KubeEdges {
             .ok()
             .filter(|n| !n.is_empty())
             .unwrap_or_else(|| client.default_namespace().to_owned());
+        Ok(Self::with_client(client, &namespace))
+    }
+
+    /// The API over an already-built `client`, for `namespace`.
+    pub fn with_client(client: kube::Client, namespace: &str) -> Self {
         let gvk = kube::api::GroupVersionKind::gvk(GROUP, VERSION, KIND);
         let resource = kube::api::ApiResource::from_gvk_with_plural(&gvk, PLURAL);
-        Ok(Self {
-            api: kube::Api::namespaced_with(client, &namespace, &resource),
-        })
+        Self {
+            api: kube::Api::namespaced_with(client, namespace, &resource),
+        }
     }
 }
 
