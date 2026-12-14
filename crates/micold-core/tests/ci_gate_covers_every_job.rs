@@ -25,7 +25,7 @@ const GATE_ID: &str = "ci-complete";
 
 /// Jobs deliberately outside the gate, with the reason. An entry here is a claim that
 /// a job's failure need not block a merge, which is exactly the kind of claim worth writing down.
-const UNCOVERED_BY_DESIGN: &[(
+const UNCOVERED_BY_DESIGN: &[(&str, &str)] = &[(
     "mutants-report",
     "#2568: nightly-only advisory filer of the survivors issue; skipped on every other event, never blocks",
 )];
