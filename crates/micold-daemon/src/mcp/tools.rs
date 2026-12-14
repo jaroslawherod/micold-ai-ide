@@ -1743,7 +1743,7 @@ async fn create_with_optional_session(
                 .map_err(|e| {
                     OpError::service_error(format!(
                         "worktree \"{dir_name}\" was created, but its parent link could not be \
-                         recorded: {e}"
+                         recorded: {e}; delete it, or retry under another name"
                     ))
                 })?,
             None => state.record_worktree_parent(project, &dir_name, None),
