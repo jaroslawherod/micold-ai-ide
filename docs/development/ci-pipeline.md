@@ -343,7 +343,16 @@ did not run at all (no result, cancelled) is already blocked. A documentation-on
 
 - **Superseded runs are cancelled.** `ci.yml`'s `concurrency` group is the pull request number, with
   `cancel-in-progress` on `pull_request` events only: a new push to a PR cancels that PR's older run.
-  Main pushes and the nightly key on their own run id, so they are never cancelled.
+  Main pushes share the group `ci-main` with `cancel-in-progress` off (#2577): see below. The nightly
+  and a manual dispatch key on their own run id, so they are never cancelled or dropped.
+- **Main runs the latest waiting commit only (#2577).** A run in progress is never cancelled. Pushes
+  that arrive meanwhile queue behind it, and GitHub keeps only the newest as pending, replacing the
+  older one. Commit 1 runs; commits 2, 3 and 4 land meanwhile; when run 1 ends, a run for 4 starts and
+  2 and 3 never run. A superseded commit has no run of its own, so a red run on main may belong to
+  several merged commits: bisect over the range since the last green run, not the one commit.
+  Consumers of a per-commit run cope: `ci-notify-failure.sh` comments on the pull request of the
+  run's own commit; `release-e2e-gate.sh` finds no e2e run for a superseded SHA and dispatches `ci.yml`
+  (its own group) for it; `pr-proven.sh` compares trees, not runs.
 - **Rust caches save on main only (#2382).** Every `Swatinem/rust-cache` step but `mutants` sets
   `save-if: github.ref == 'refs/heads/main'`. The cache key is the job, the toolchain and
   `Cargo.lock`; a pull request restores main's entry and writes none. Before, each PR saved its own
