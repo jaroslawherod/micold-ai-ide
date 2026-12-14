@@ -20,6 +20,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2380 | Design | merged | 841f11aecc6c61a7cd4aba74f6a6dbe8f9460e47 |
 | #2389 | M1 | merged | 1952854800a60122572331638b91f240fb44f02e |
 | #2398 | M2 | merged | 2eaa89b80fc5928bc3f1d309ebf569468c7621ac |
+| #2560 | M3 | open | |
 
 ## Milestones
 
@@ -27,7 +28,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|---|---|
 | M1 | T001–T025 | full | Safe markdown renderer (US1 + US2) | #2389 | merged |
 | M2 | T026–T034 | full | Code block copy and highlighting (FR-012, FR-013) | #2398 | merged |
-| M3 | T035–T043, T046 | full | Steady streaming and transcript reuse (US3 + US4) | #… | in progress |
+| M3 | T035–T043, T046 | full | Steady streaming and transcript reuse (US3 + US4) | #2560 | open |
 
 M1 holds US1 and US2 (25 tasks, over the split size): the renderer swap cannot reach `main` without its link and image safety rules, and the safety rules have nothing to protect without the renderer. Phase 8 (T044, T045) changes no code: close unit.
 
