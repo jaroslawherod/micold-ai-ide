@@ -11,6 +11,10 @@ marked done that is not. The spec is patched and the fix ships as one milestone.
 The bugfix unit opens no PR: dispatch the milestone unit at once, with the BUG record and the fix's
 task IDs. Continued with a red CI log, the milestone unit also reads [red-ci](../tasks/red-ci.md).
 
+**Requires:** a regression test (red first), the spec patch with `speckit-bugfix-verify`, a reviewer on
+the patch, review A at `medium`; no other TDD artifacts. The unit confirms the flow against the diff
+before the PR ([../rules/unit.md](../rules/unit.md)).
+
 - **Keeps:** the issue, the BUG record and spec patch (`speckit-bugfix-report`, `-patch`,
   `-verify`), a reviewer on the patch, a regression test first, cheap local checks (CI is the full
   gate), review A at `medium`, the visual pass when something visible changed, green CI.

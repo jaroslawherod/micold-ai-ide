@@ -37,7 +37,7 @@ no label, comment or claim on the issue). A `PREFLIGHT-PATH` line means a tool s
 | The flow is chosen: claim or open the issue, write the labels back | [tasks/issue.md](tasks/issue.md) |
 | The session is a cloud thread | [rules/cloud.md](rules/cloud.md) |
 | Starting a unit, and when it returns | [tasks/dispatch.md](tasks/dispatch.md) |
-| A unit returned a PR | [tasks/merge.md](tasks/merge.md) |
+| A unit returned a PR (a docs-only chore: also [tasks/docs-only.md](tasks/docs-only.md)) | [tasks/merge.md](tasks/merge.md) |
 | CI red outside this flow, a PR with no checks, a refused merge | [tasks/ci.md](tasks/ci.md) |
 | A unit returned `NEXT:`, or passed its flow's cap | [flows/switch.md](flows/switch.md) |
 | A unit returned `ESCALATE`, or the flow is not plain | [tasks/ask.md](tasks/ask.md) |
