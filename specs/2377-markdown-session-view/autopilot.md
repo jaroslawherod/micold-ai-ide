@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2377
 - **Worktree branch**: feat/2377_web-client-structured-session-view-render-markdown
 - **Started**: 2026-12-11
-- **Phase**: verify
-- **Next step**: M3: reviews A (high) and B, then PR
+- **Phase**: implement
+- **Next step**: M3 PR: wait for CI and merge (orchestrator); then the close unit (Phase 8, T044, T045)
 
 ## Pull requests
 
@@ -71,6 +71,8 @@ M1 holds US1 and US2 (25 tasks, over the split size): the renderer swap cannot r
 | Review A M3 | 1 | origin/main...ae68a83ea (code-review high, opus) | ae68a83eafba534c65511ed9566ccbd0b4f00b72 | 7d19d488da081202c1a12a6663829d3c96556e47:ae68a83eafba534c65511ed9566ccbd0b4f00b72 | CHANGES: 2 MAJOR 3 MINOR; F1 fixed, F2 declined, MINORs declined |
 | Review B M3 | 1 | conformance (sonnet) | ae68a83eafba534c65511ed9566ccbd0b4f00b72 | 7d19d488da081202c1a12a6663829d3c96556e47:ae68a83eafba534c65511ed9566ccbd0b4f00b72 | CLEAN (3 MINOR; F2 drift line fixed, prose only) |
 | Review B M2 | 1 | 2398 | 09dca1d6f6b2680d0cb0c0c4b77ed9ff984b6295 | 29f626bfc9df3a50b32d4156469ad65a33798e89:28f31d2dd3d7f1476d929df18ac274ce7ae5b595 | CLEAN (reviewed at f780fe2c9; rebased onto origin/main 32ae86555, same patches, no apps/client change in main) |
+| Review A M3 | 2 | fix diff ae68a83ea..fe18e3a5b (sonnet) | fe18e3a5b83ded46cd4c5fde0ec0ac2c4b9af2a3 | 3f39f54d23ff900f454b3b5e31d5c0364026e7c0:fe18e3a5b83ded46cd4c5fde0ec0ac2c4b9af2a3 | CLEAN |
+| Review B M3 | 1 | conformance (sonnet) | fe18e3a5b83ded46cd4c5fde0ec0ac2c4b9af2a3 | 7d19d488da081202c1a12a6663829d3c96556e47:ae68a83eafba534c65511ed9566ccbd0b4f00b72 | CLEAN |
 
 ## Declined review findings
 
