@@ -13,6 +13,7 @@ use micold_core::orchestrator::announce::{CertChallenge, CertFrame, CERT_RENEW_C
 use micold_core::orchestrator::enroll::{
     EnrollError, EnrollRefusal, EnrollmentService, LinkIdentity,
 };
+use micold_core::orchestrator::metrics::{Channel, Direction, Gauge};
 use micold_core::orchestrator::provisioning::LinkRefusedReason;
 use micold_core::orchestrator::revocation::RevocationSource as _;
 use micold_core::orchestrator::{
@@ -519,9 +520,15 @@ where
     // reading, and two full socket buffers would hold both sides for ever.
     let (mut sink, mut stream) = framed.map_codec(|_| raw_frame_codec()).split();
     let (out_tx, mut out_rx) = mpsc::channel::<Bytes>(WRITER_QUEUE);
+    let metrics = Arc::clone(shared.metrics());
+    // Counted from the welcome until the transport ends (#1742, FR-002).
+    let mut linked = Some(metrics.connected(Gauge::LinkedDaemons));
+    let writer_metrics = Arc::clone(&metrics);
     let mut writing = AbortOnDrop(tokio::spawn(async move {
         while let Some(payload) = out_rx.recv().await {
+            let n = payload.len() as u64;
             send_bounded(&mut sink, payload).await?;
+            writer_metrics.add_bytes(Channel::Link, Direction::Out, n);
         }
         Ok::<(), io::Error>(())
     }));
@@ -571,7 +578,8 @@ where
     let mut open = true;
     let mut expired = false;
     let mut nonce = 0_u64;
-    let end = |open: &mut bool| {
+    let mut end = |open: &mut bool| {
+        drop(linked.take());
         if std::mem::take(open) {
             // The id is free before the clients hear the link is gone, so a daemon that links
             // again at once is not refused as already linked. The link is unhooked as well, so
@@ -594,6 +602,7 @@ where
                     end(&mut open);
                     continue;
                 };
+                metrics.add_bytes(Channel::Link, Direction::In, payload.len() as u64);
                 if std::mem::take(&mut expired) {
                     // Silent, not gone: its routes never left this link (#1730).
                     hub.unpark(daemon);

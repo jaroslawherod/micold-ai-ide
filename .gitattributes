@@ -49,6 +49,22 @@ specs/**      micold-docs
 # Scoped to `skills/` rather than all of `.claude/` because the rest of that directory is the app's
 # own runtime state (`worktrees/`, local settings), which is untracked and not prose.
 .claude/skills/** micold-docs
+# Sub-agent definitions (#2476): prose the agent reads. `scripts/autopilot/agent-hook.sh` only tests that
+# one exists; the autopilot shell suite builds its own. `docs check` runs scripts/check-doc-set-complete.sh
+# (frontmatter present, linked files exist) instead of any test.
+.claude/agents/** micold-docs
+# The orchestrator bot's task books and ledgers (untracked today; declared so one that is tracked is docs).
+.orchestrator/** micold-docs
+
+# Spec Kit prose the coding agent reads (#2523): the constitution and its history, the document
+# templates, and the extension command and template markdown. Checked for readers: no crate, script,
+# workflow or test opens them; only `.specify/scripts/bash/*` (code, left undeclared) resolves
+# templates, and nothing in CI runs those. The rest of `.specify/` -- scripts, JSON and YAML config,
+# manifests, registries, workflows, extension README/LICENSE -- stays code.
+.specify/memory/**                micold-docs
+.specify/templates/**             micold-docs
+.specify/extensions/*/commands/** micold-docs
+.specify/extensions/*/templates/** micold-docs
 
 # Read by a test, so a test input rather than documentation: feature 027's §A table is the list of
 # gates the three-platform matrix is claimed to run, and
@@ -164,6 +180,7 @@ scripts/tests/chart-conformance.test.sh micold-kube
 scripts/tests/chart-check.test.sh     micold-kube
 scripts/tests/install-kube-tools.test.sh micold-kube
 scripts/tests/e2e-kind.test.sh         micold-kube
+scripts/tests/e2e-kind-common.test.sh  micold-kube
 # The local kind stack (#1732 M5): its cluster, web image, scripts and their tests.
 deploy/kind/**                        micold-kube
 /Dockerfile.web                       micold-kube

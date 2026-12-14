@@ -1,0 +1,25 @@
+## 1. Header
+bot: bot-1 | time: 2026-12-14T10:30:00Z | cap: 2 | live: 2 | gate: PASS | memory: 1.8 GiB anon | uptime: 3d 4h
+
+## 2. Units
+| unit | issue | flow | model | state | activity | pr | checks | news |
+|---|---|---|---|---|---|---|---|---|
+| u2484 | #2484 | chore | sonnet | running | working | #2550 | pass 3, pending 1, failed none | PR open |
+| u2486 | #2486 | bug | opus | asking | awaiting_input | none | none | none |
+| u2480 | #2480 | chore | sonnet | done | n/a | #2540 | n/a | merged |
+
+## 3. Queue (next 3)
+| order | unit | issue | blocked by |
+|---|---|---|---|
+| 1 | u2490 | #2490 | cap reached (2 of 2 live) |
+
+## 4. Events this tick
+- merged u2480 PR #2540 483fefbad
+- deleted u2470
+
+## 5. Cleanup
+deleted: u2470
+left: u2480 (no-done)
+
+## 6. Needs the user
+- u2486: Merge order of the two PRs? (recommended: 2486 first)

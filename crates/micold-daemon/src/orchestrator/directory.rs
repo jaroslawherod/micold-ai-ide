@@ -5181,6 +5181,7 @@ mod tests {
             Arc::new(super::super::SystemClock),
             micold_core::orchestrator::Registry::default(),
             saves,
+            Arc::new(micold_core::orchestrator::metrics::Metrics::default()),
         );
         (InProcess::new(Arc::new(shared)), saving)
     }

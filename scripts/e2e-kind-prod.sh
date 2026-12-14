@@ -11,6 +11,8 @@
 #   - the config checksum rollout (FR-010): a changed ConfigMap changes the checksum annotation and
 #     rolls the pod;
 #   - Secret rotation (US3-3): a changed OAuth Secret and a rollout, and the new pod reads the new file.
+# The orchestrator process is read from a Ready, non-terminating pod through a detached ephemeral
+# container whose log is read after it terminates (an attached `kubectl debug -i` can lose the output, #2547).
 # Needs docker or podman, kind, kubectl, helm, cargo and openssl; Linux amd64 only (a skip line elsewhere).
 #
 #   MICOLD_E2E_CLUSTER  kind cluster name (micold-prod)   MICOLD_E2E_NAMESPACE  release namespace (micold)
@@ -43,7 +45,9 @@ kind_load_image "$CLUSTER" "micold-fake-idp:$IMAGE_TAG"
 
 say "installing Gateway API, Envoy Gateway and CloudNativePG at their pinned versions"
 apply_server_side "$(manifest gateway-api)"
-apply_server_side "$(manifest envoy-gateway)"
+without_gateway_api_crds "$(manifest envoy-gateway)" >"${TMPDIR:-/tmp}/micold-envoy-gateway-$$.yaml"
+apply_server_side "${TMPDIR:-/tmp}/micold-envoy-gateway-$$.yaml"
+rm -f "${TMPDIR:-/tmp}/micold-envoy-gateway-$$.yaml"
 wait_deployment envoy-gateway-system envoy-gateway 300s
 apply_server_side "$(manifest cloudnative-pg)"
 wait_deployment cnpg-system cnpg-controller-manager 300s
@@ -74,15 +78,24 @@ rc=0
 note_rc() { [ "$rc" -ne 0 ] || rc=$1; }
 status_through_gateway() { curl -s -o /dev/null -w '%{http_code}' -m 10 -H "Host: $HOST" "http://127.0.0.1:18080$1" || true; }
 
-# The route reaches the orchestrator: its own answer for a WebSocket path without an upgrade, never
-# the gateway's 404 (no route) or 503 (no healthy upstream).
+# The route reaches the orchestrator: a 200 from GET /auth/providers, which needs no credential.
+# Not /api/ws: the API closes a request that is no WebSocket upgrade without a reply, which Envoy
+# reports as 503, the same code as no healthy upstream.
 say "checking the HTTPRoute reaches the API through the Gateway"
 code="000"
 for _ in $(seq 1 30); do
-  code="$(status_through_gateway /api/ws)"
-  case "$code" in 000 | 404 | 503) sleep 2 ;; *) break ;; esac
+  code="$(status_through_gateway /auth/providers)"
+  [ "$code" = 200 ] && break
+  sleep 2
 done
-case "$code" in 000 | 404 | 503) say "GET /api/ws through the Gateway answered $code" >&2; note_rc 1 ;; *) say "GET /api/ws through the Gateway answered $code" ;; esac
+if [ "$code" = 200 ]; then
+  say "GET /auth/providers through the Gateway answered 200"
+else
+  # Envoy's body names the cause (no route, no healthy upstream, connection refused or reset).
+  body="$(curl -s -m 10 -H "Host: $HOST" "http://127.0.0.1:18080/auth/providers" 2>&1 | head -c 300 || true)"
+  say "GET /auth/providers through the Gateway answered $code: $body" >&2
+  note_rc 1
+fi
 
 # The gateway suite (T042): sign-in, a linked daemon and a structured session, then the pod delete.
 if [ -f "$ROOT/crates/micold-e2e/tests/gateway/main.rs" ]; then
@@ -94,16 +107,49 @@ else
   say "gateway suite: skipped, crates/micold-e2e/tests/gateway is T042 and waits for #1742"
 fi
 
+# orchestrator_pod: the name of the orchestrator pod that is Ready and not terminating. A pod being
+# replaced by a rollout still reports phase Running, and a `kubectl debug` on it reads a dying process
+# (or none), so wait for a live one instead of taking the first Running pod.
+orchestrator_pod() {
+  local name="" _
+  for _ in $(seq 1 60); do
+    name="$(k -n "$NS" get pods -l app.kubernetes.io/component=orchestrator -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.metadata.deletionTimestamp}{"\n"}{end}' 2>/dev/null | awk 'NF==1 {print $1; exit}')"
+    if [ -n "$name" ] && k -n "$NS" wait "pod/$name" --for=condition=Ready --timeout=5s >/dev/null 2>&1; then
+      printf '%s' "$name"
+      return 0
+    fi
+    sleep 2
+  done
+  return 1
+}
+
+# in_orchestrator <script>: run a busybox script in an ephemeral container that shares the orchestrator
+# container's process namespace (the image is distroless). The script waits for what it reads to
+# appear (an event, not a fixed delay) and exits non-zero after 60 s, printing what it saw. Its output
+# is read from the container's log once it has terminated: an attached `kubectl debug -i` loses the
+# output of a script that finishes before the attach completes (an empty read, the flake of #2547).
+in_orchestrator() {
+  local pod name="dbg-$RANDOM$RANDOM" code="" _
+  pod="$(orchestrator_pod)" || { say "no Ready orchestrator pod" >&2; return 1; }
+  k -n "$NS" debug "pod/$pod" -q --image=docker.io/library/busybox:1.37.0 --target=orchestrator --profile=general -c "$name" -- sh -c "$1" >/dev/null || return 1
+  for _ in $(seq 1 120); do
+    code="$(k -n "$NS" get pod "$pod" -o jsonpath="{.status.ephemeralContainerStatuses[?(@.name==\"$name\")].state.terminated.exitCode}" 2>/dev/null || true)"
+    [ -n "$code" ] && break
+    sleep 1
+  done
+  k -n "$NS" logs "$pod" -c "$name" 2>&1 || true
+  [ "$code" = 0 ]
+}
+
 # secret_scan: every random value is searched for in `helm get values`, a container's environment and
 # the logs; a hit names the label, never the value.
 secret_scan() {
   local env_dump logs values label value pod
   values="$(helm get values micold -n "$NS" --kube-context "kind-$CLUSTER" --all 2>&1)"
-  # The image is distroless (no `env`): read the process environment through an ephemeral busybox
-  # container that shares the process namespace, plus the pod spec's own env entries.
-  pod="$(k -n "$NS" get pods -l app.kubernetes.io/component=orchestrator --field-selector=status.phase=Running -o jsonpath='{.items[0].metadata.name}')"
-  env_dump="$(k -n "$NS" debug "pod/$pod" -q -i --image=docker.io/library/busybox:1.37.0 --target=orchestrator --profile=general -- \
-    sh -c 'for p in /proc/[0-9]*; do tr "\0" "\n" <"$p/environ" 2>/dev/null; done' 2>&1)" || { say "secret scan: cannot read the container environment: ${env_dump:0:300}" >&2; return 1; }
+  # The process environment is read from the orchestrator container's process (see in_orchestrator),
+  # plus the pod spec's own env entries below.
+  pod="$(orchestrator_pod)" || { say "secret scan: no Ready orchestrator pod" >&2; return 1; }
+  env_dump="$(in_orchestrator 'i=0; while [ "$i" -lt 60 ]; do out="$(for p in /proc/[0-9]*; do tr "\0" "\n" <"$p/environ" 2>/dev/null; done)"; if printf "%s\n" "$out" | grep -q "^RUST_LOG="; then printf "%s\n" "$out"; exit 0; fi; i=$((i+1)); sleep 1; done; echo "scan: uid=$(id -u) processes=$(ls -d /proc/[0-9]* | wc -l)"; exit 1' 2>&1)" || { say "secret scan: cannot read the container environment: ${env_dump:0:300}" >&2; return 1; }
   # RUST_LOG is set only on the orchestrator container (the pod's service-link variables reach busybox too): its presence proves the read reached that process.
   grep -q '^RUST_LOG=' <<<"$env_dump" || { say "secret scan: the orchestrator's environment was not readable" >&2; return 1; }
   env_dump+="$(k -n "$NS" get pod "$pod" -o json 2>&1)"
@@ -128,8 +174,13 @@ checksum() { k -n "$NS" get deployment micold-orchestrator -o jsonpath='{.spec.t
 say "checking a ConfigMap change restarts the pod"
 before_uid="$(pod_uid)"
 before_sum="$(checksum)"
-sed 's|10.0.0.0/8|10.0.0.0/8", "172.16.0.0/12|' "$CHART/ci/prod.yaml" >"$work/prod-changed.yaml"
-if ! install_chart "$work/prod-changed.yaml"; then note_rc 1; fi
+# One more redirect URI: a change to the rendered ConfigMap that the orchestrator still accepts.
+sed 's|\["https://micold.e2e.test/signin/complete"\]|["https://micold.e2e.test/signin/complete", "https://micold.e2e.test/signin/again"]|' \
+  "$CHART/ci/prod.yaml" >"$work/prod-changed.yaml"
+if cmp -s "$CHART/ci/prod.yaml" "$work/prod-changed.yaml"; then
+  say "config checksum rollout: the edit of ci/prod.yaml changed nothing" >&2
+  note_rc 1
+elif ! install_chart "$work/prod-changed.yaml"; then note_rc 1; fi
 after_uid="$(pod_uid)"
 after_sum="$(checksum)"
 if [ -n "$before_sum" ] && [ "$before_sum" != "$after_sum" ] && [ "$before_uid" != "$after_uid" ]; then
@@ -140,16 +191,16 @@ else
 fi
 
 # Secret rotation: the pod reads the OAuth Secret from a file, so a new value needs a rollout and the
-# new pod must read it. The file is read through an ephemeral container sharing the pod's processes.
+# new pod must read it. The file is read through an ephemeral container sharing the pod's processes;
+# it prints the file's sha256, never the value: an ephemeral container's output is in the pod's logs,
+# which the secret scan below searches.
 say "checking a rotated OAuth Secret reaches the restarted pod"
 rotated="$(openssl rand -hex 16)"
 k -n "$NS" patch secret micold-auth --type merge -p "{\"stringData\":{\"github-secret\":\"$rotated\"}}" >/dev/null
 k -n "$NS" rollout restart deployment/micold-orchestrator >/dev/null
 k -n "$NS" rollout status deployment/micold-orchestrator --timeout=300s
-pod="$(k -n "$NS" get pods -l app.kubernetes.io/component=orchestrator --field-selector=status.phase=Running -o jsonpath='{.items[0].metadata.name}')"
-seen="$(k -n "$NS" debug "pod/$pod" -q -i --image=docker.io/library/busybox:1.37.0 --target=orchestrator --profile=general -- \
-  sh -c 'for p in /proc/[0-9]*; do cat "$p/root/etc/micold/auth/github-secret" 2>/dev/null && break; done' 2>/dev/null || true)"
-if [ "$seen" = "$rotated" ]; then say "the new pod reads the rotated secret"; else say "the new pod does not read the rotated secret" >&2; note_rc 1; fi
+seen="$(in_orchestrator 'i=0; while [ "$i" -lt 60 ]; do for p in /proc/[0-9]*; do f="$p/root/etc/micold/auth/github-secret"; if [ -r "$f" ]; then sha256sum <"$f" | cut -d" " -f1; exit 0; fi; done; i=$((i+1)); sleep 1; done; exit 1' 2>/dev/null || true)"
+if [ -n "$seen" ] && [ "$seen" = "$(printf %s "$rotated" | sha256sum | cut -d' ' -f1)" ]; then say "the new pod reads the rotated secret"; else say "the new pod does not read the rotated secret" >&2; note_rc 1; fi
 gh_secret="$rotated"
 secret_scan && say "secret scan after the rotation: clean" || note_rc 1
 

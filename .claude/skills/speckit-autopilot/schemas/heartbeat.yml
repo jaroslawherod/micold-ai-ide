@@ -1,0 +1,60 @@
+kind: heartbeat
+about: The status the bot prints at every tick and on a status question; `bot-status.sh` renders it, fixed sections in fixed order, `none` when a section is empty.
+fields:
+  header:
+    type: map
+    fields:
+      bot: {type: string, example: bot-1}
+      time: {type: string, example: "2026-12-14T10:30:00Z"}
+      cap: {type: int, example: 3}
+      live: {type: int, example: 1}
+      gate: {type: "enum:gate_result", example: PASS}
+      memory_gib: {type: string, example: "1.8"}
+      uptime: {type: string, example: "3d 4h"}
+  units:
+    type: list
+    min: 0
+    fields:
+      unit: {type: string, example: u2484}
+      issue: {type: int, example: 2484}
+      flow: {type: "enum:flow", example: chore}
+      model: {type: "enum:model", example: sonnet}
+      state: {type: "enum:state", example: running}
+      activity: {type: string, example: working}
+      pr: {type: int, required: false}
+      checks: {type: string, example: "pass 3, pending 1, failed none"}
+      news: {type: string, example: "PR open"}
+  queue:
+    type: list
+    min: 0
+    fields:
+      order: {type: int, example: 1}
+      unit: {type: string, example: u2490}
+      issue: {type: int, example: 2490}
+      blocked_by: {type: text, example: none}
+  events:
+    type: list
+    min: 0
+    fields:
+      event: {type: "enum:event", example: started}
+      unit: {type: string, example: u2484}
+      pr: {type: int, required: false}
+      sha: {type: sha, required: false}
+      text: {type: string, required: false}
+  cleanup:
+    type: map
+    fields:
+      deleted: {type: list, of: string, min: 0, example: []}
+      left:
+        type: list
+        min: 0
+        fields:
+          unit: {type: string, example: u2480}
+          reason: {type: "enum:left_reason", example: no-done}
+  needs_user:
+    type: list
+    min: 0
+    fields:
+      unit: {type: string, example: u2484}
+      question: {type: string, example: "the open question"}
+      recommended: {type: string, example: "the recommended option"}

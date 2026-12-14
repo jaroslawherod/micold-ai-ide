@@ -20,8 +20,8 @@ orchestrator:
   auth:
     secret: micold-auth
     config: |
-      callback_url = "http://micold.policy.test/auth/callback"
-      redirect_uris = ["http://micold.policy.test/signin/complete"]
+      callback_url = "https://micold.policy.test/auth/callback"
+      redirect_uris = ["https://micold.policy.test/signin/complete"]
 
       [auth.providers.github]
       client_id = "e2e-github"

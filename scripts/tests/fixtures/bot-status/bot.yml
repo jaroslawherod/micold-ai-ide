@@ -1,0 +1,81 @@
+bot: bot-1
+projects: [default]
+cap: 2
+priority: "2484 first, then 2490"
+last_tick: "2026-12-14T10:00:00Z"
+units:
+  - unit: u2484
+    project: default
+    issue: 2484
+    goal: "structured formats"
+    depth: 1
+    worktree: chore-2484_schemas
+    session: s-aaa
+    flow: chore
+    model: sonnet
+    state: running
+    queue: 0
+    pr: 2550
+    news: "PR open"
+    done_received: false
+    worktree_deleted: false
+    resets: []
+  - unit: u2486
+    project: default
+    issue: 2486
+    goal: "a question"
+    depth: 1
+    worktree: bug-2486
+    session: s-bbb
+    flow: bug
+    model: opus
+    state: asking
+    queue: 0
+    question: "Merge order of the two PRs?"
+    recommended: "2486 first"
+    done_received: false
+    worktree_deleted: false
+    resets: []
+  - unit: u2480
+    project: default
+    issue: 2480
+    goal: "worktree removal"
+    depth: 1
+    flow: chore
+    model: sonnet
+    state: done
+    queue: 0
+    pr: 2540
+    news: "merged"
+    done_received: false
+    worktree_deleted: false
+    left_reason: no-done
+    resets: []
+  - unit: u2490
+    project: default
+    issue: 2490
+    goal: "queued work"
+    depth: 1
+    flow: feature
+    model: opus
+    state: queued
+    queue: 1
+    done_received: false
+    worktree_deleted: false
+    resets: []
+events:
+  - at: "2026-12-14T09:00:00Z"
+    event: started
+    unit: u2480
+  - at: "2026-12-14T10:05:00Z"
+    event: merged
+    unit: u2480
+    pr: 2540
+    sha: "483fefbad"
+  - at: "2026-12-14T10:06:00Z"
+    event: deleted
+    unit: u2470
+notes:
+  - date: 2026-12-14
+    text: "fixture"
+removed: []

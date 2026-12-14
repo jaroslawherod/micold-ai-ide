@@ -117,6 +117,14 @@ the pod only after a restart: run `kubectl rollout restart deployment/<release>-
 before the certificate's renewal window, or add a reloader annotation in
 `orchestrator.podAnnotations` so a tool such as Stakater Reloader does it.
 
+## Metrics
+
+With `ops.enabled` (the default) the orchestrator pod carries `prometheus.io/scrape: "true"`,
+`prometheus.io/port: "<ops.port>"` and `prometheus.io/path: /metrics`, so a Prometheus that
+discovers pods by annotation scrapes it with no extra setup. The metrics are listed in
+[Orchestrator mode](orchestrator-mode.md#health-and-metrics---ops-addr). With
+`ops.enabled=false` there is no ops port and no annotation.
+
 ## The client API
 
 The API Service (`<release>-orchestrator-api`, port 8080) exists only with

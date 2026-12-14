@@ -113,6 +113,25 @@ run "CHANGELOG.md alone" true "-" "$d" HEAD~1 HEAD
 rm -rf "$d"
 
 d="$(new_repo)"
+mkdir -p "$d/.specify/memory" "$d/.specify/templates" "$d/.claude/skills/x"
+printf 'a\n' > "$d/.specify/memory/constitution.md"; printf 'a\n' > "$d/.specify/templates/plan-template.md"
+printf 'a\n' > "$d/.claude/skills/x/SKILL.md"; commit_in "$d" specify-prose
+run ".specify memory + templates + skills only" true "-" "$d" HEAD~1 HEAD
+rm -rf "$d"
+
+d="$(new_repo)"
+mkdir -p "$d/.specify/memory" "$d/.specify/scripts/bash"
+printf 'a\n' > "$d/.specify/memory/constitution.md"; printf 'a\n' > "$d/.specify/scripts/bash/common.sh"
+commit_in "$d" specify-script
+run ".specify prose plus a .specify script" false "-" "$d" HEAD~1 HEAD
+rm -rf "$d"
+
+d="$(new_repo)"
+mkdir -p "$d/.specify"; printf '{}\n' > "$d/.specify/feature.json"; commit_in "$d" specify-config
+run ".specify config alone" false "-" "$d" HEAD~1 HEAD
+rm -rf "$d"
+
+d="$(new_repo)"
 printf 'a\n' > "$d/docs/gone.md"; commit_in "$d" add
 git -C "$d" rm -q "docs/gone.md"; commit_in "$d" delete
 run "deleted documentation file" true "-" "$d" HEAD~1 HEAD
