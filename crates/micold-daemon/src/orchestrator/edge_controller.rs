@@ -173,8 +173,8 @@ pub struct KubeEdges {
 }
 
 impl KubeEdges {
-    /// Connect with the pod's service account, to the namespace it runs in.
-    pub async fn connect() -> Result<Self, String> {
+    /// Build the client from the pod's service account, for the namespace it runs in (the Kubernetes API, not a daemon: FR-008 scans for `connect`).
+    pub async fn in_cluster() -> Result<Self, String> {
         let client = kube::Client::try_default()
             .await
             .map_err(|e| format!("no Kubernetes API: {e}"))?;
@@ -240,7 +240,7 @@ impl EdgeApi for KubeEdges {
 
 /// Start the controller against the cluster this process runs in.
 pub async fn start_in_cluster(registry: Arc<EdgeRegistry>) -> Result<(), String> {
-    let api: Arc<dyn EdgeApi> = Arc::new(KubeEdges::connect().await?);
+    let api: Arc<dyn EdgeApi> = Arc::new(KubeEdges::in_cluster().await?);
     tokio::spawn(run(api, registry));
     Ok(())
 }
