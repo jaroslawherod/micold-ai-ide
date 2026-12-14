@@ -49,6 +49,7 @@ use super::user_ops::wire_role;
 use super::view::ViewHandle;
 use micold_core::client_api::attach::prompt_images;
 use micold_core::client_api::messages::{GithubTokenRow, RegistryProject, UpstreamCredentialRow};
+use micold_core::orchestrator::metrics::{Channel, Direction, Gauge, Metrics};
 use micold_core::orchestrator::{Role, UserId};
 use micold_core::session::SessionId;
 
@@ -97,6 +98,9 @@ pub struct ApiOptions {
     /// Where the orchestrator reads GitHub for the web client (#2126, FR-018):
     /// `MICOLD_GITHUB_API_URL`, else `https://api.github.com`; tests serve a loopback fake.
     pub github_api: String,
+    /// Where the connected clients and their frame bytes are counted (#1742, FR-002); the
+    /// orchestrator shares one with its ops listener and its links.
+    pub metrics: Arc<Metrics>,
 }
 
 impl Default for ApiOptions {
@@ -112,6 +116,7 @@ impl Default for ApiOptions {
             users: None,
             auth_timeout: AUTH_TIMEOUT,
             github_api: super::github_api::base_url(),
+            metrics: Arc::default(),
         }
     }
 }
@@ -155,6 +160,7 @@ pub async fn serve(
             auth_timeout: options.auth_timeout,
             users: options.users.clone(),
             user: std::sync::Mutex::new(None),
+            metrics: Arc::clone(&options.metrics),
         };
         let allow = Arc::clone(&allow);
         let handshake = options.handshake;
@@ -259,6 +265,8 @@ struct Connection {
     users: Option<Arc<super::user_ops::UserOps>>,
     /// Who this socket is, set once its first frame was accepted.
     user: std::sync::Mutex<Option<UserId>>,
+    /// Counts this socket while it is authenticated, and its frame bytes (#1742).
+    metrics: Arc<Metrics>,
 }
 
 /// Why a connection ends.
@@ -308,6 +316,28 @@ impl Connection {
             };
             let _ = socket.close(Some(frame)).await;
         }
+    }
+
+    /// Send `message` as a text frame, counting its bytes.
+    async fn send(
+        &self,
+        socket: &mut WebSocketStream<TcpStream>,
+        message: &ServerMessage,
+    ) -> Result<(), tokio_tungstenite::tungstenite::Error> {
+        let text = serde_json::to_string(message).expect("a server message serializes");
+        self.send_text(socket, text).await
+    }
+
+    /// Send `text` as a text frame, counting its bytes as client out once sent (#1742).
+    async fn send_text(
+        &self,
+        socket: &mut WebSocketStream<TcpStream>,
+        text: String,
+    ) -> Result<(), tokio_tungstenite::tungstenite::Error> {
+        let n = text.len() as u64;
+        socket.send(Message::text(text)).await?;
+        self.metrics.add_bytes(Channel::Client, Direction::Out, n);
+        Ok(())
     }
 
     /// The role of the connection's user as of the last check.
@@ -409,7 +439,7 @@ impl Connection {
                 role: wire_role(role),
             },
         };
-        send(socket, &pushed).await.map_err(|_| End::Gone)
+        self.send(socket, &pushed).await.map_err(|_| End::Gone)
     }
 
     /// A renewal `{"type":"auth","token":...}` sent on a signed-in socket (the client refreshed its
@@ -445,6 +475,8 @@ impl Connection {
             Ok(principal) => principal,
             Err(end) => return end,
         };
+        // Counted from authentication until the socket ends, however it ends.
+        let _connected = self.metrics.connected(Gauge::ConnectedClients);
         *self
             .role
             .lock()
@@ -463,7 +495,7 @@ impl Connection {
                 },
             },
         };
-        if send(socket, &hello).await.is_err() {
+        if self.send(socket, &hello).await.is_err() {
             return End::Gone;
         }
         let mut events = Some(self.authenticator.subscribe());
@@ -512,7 +544,7 @@ impl Connection {
                             id: None,
                             body: ServerBody::Confirmations { items },
                         };
-                        if send(socket, &message).await.is_err() {
+                        if self.send(socket, &message).await.is_err() {
                             return End::Gone;
                         }
                     }
@@ -537,6 +569,10 @@ impl Connection {
                 frame = socket.next() => {
                     let Some(Ok(frame)) = frame else { return End::Gone };
                     deadline = Instant::now() + self.idle;
+                    if let Message::Text(_) | Message::Binary(_) = &frame {
+                        let n = frame.len() as u64;
+                        self.metrics.add_bytes(Channel::Client, Direction::In, n);
+                    }
                     if let Message::Text(text) = &frame {
                         match self.renew(text.as_str(), &mut principal).await {
                             Some(Ok(())) => continue,
@@ -578,7 +614,7 @@ impl Connection {
                         }
                     };
                     for reply in replies {
-                        if send(socket, &reply).await.is_err() {
+                        if self.send(socket, &reply).await.is_err() {
                             return End::Gone;
                         }
                     }
@@ -602,7 +638,7 @@ impl Connection {
                                     },
                                 };
                                 feeding = None;
-                                if send(socket, &message).await.is_err() {
+                                if self.send(socket, &message).await.is_err() {
                                     return End::Gone;
                                 }
                                 continue;
@@ -611,13 +647,13 @@ impl Connection {
                         Err(RecvError::Closed) => return End::Close(CloseCode::Error, "internal failure"),
                     };
                     if let Some(message) = self.changes(f, changes) {
-                        if send(socket, &message).await.is_err() {
+                        if self.send(socket, &message).await.is_err() {
                             return End::Gone;
                         }
                     }
                 }
                 Some(message) = unsolicited.recv() => {
-                    if send(socket, &message).await.is_err() {
+                    if self.send(socket, &message).await.is_err() {
                         return End::Gone;
                     }
                 }
@@ -2037,14 +2073,6 @@ fn parse(text: &str) -> Result<ClientRequest, Box<ServerMessage>> {
             format!("a malformed '{kind}': {e}"),
         ))
     })
-}
-
-async fn send(
-    socket: &mut WebSocketStream<TcpStream>,
-    message: &ServerMessage,
-) -> Result<(), tokio_tungstenite::tungstenite::Error> {
-    let text = serde_json::to_string(message).expect("a server message serializes");
-    socket.send(Message::text(text)).await
 }
 
 /// The answer to a GitHub tokens request: the opt-in and whether a token is stored, never the

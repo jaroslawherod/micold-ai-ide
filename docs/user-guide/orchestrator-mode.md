@@ -459,6 +459,28 @@ and starts the session without those servers. Every change and hand-over is in t
 (`upstream.added`, `upstream.replaced`, `upstream.removed`, `upstream.mapped`, `upstream.handed`) with
 the credential's name and the project, never a value. Changing credentials needs the Owner role.
 
+## Health and metrics (`--ops-addr`)
+
+Start the orchestrator with `--ops-addr <host:port>` (the Helm chart sets `0.0.0.0:9090`) to open
+its ops listener, a plain-HTTP port for probes and Prometheus. Keep it inside the cluster: no
+gateway or ingress should route to it.
+
+- `GET /healthz` answers 200 while the process runs.
+- `GET /readyz` answers 200 once the registry is loaded and the link listener is bound.
+- `GET /metrics` answers Prometheus text (`text/plain; version=0.0.4`). It is served while the
+  orchestrator drains on shutdown too, so the last scrape sees the drain.
+
+| Metric | Type | What it counts |
+|---|---|---|
+| `micold_orchestrator_linked_daemons` | gauge | daemon links open now |
+| `micold_orchestrator_connected_clients` | gauge | signed-in client API sockets open now |
+| `micold_orchestrator_bytes_total{channel, direction}` | counter | WebSocket payload bytes; `channel` is `link` or `client`, `direction` is `in` or `out` |
+| `micold_orchestrator_refusals_total{reason}` | counter | requests refused; `reason` is `session_rate`, `upgrade_rate`, `sign_in_rate` or `shutting_down` |
+| `micold_orchestrator_shutting_down` | gauge | 1 from `SIGTERM` until exit, else 0 |
+
+No label names a user, a session or a daemon. Without `--ops-addr` no port serves `/metrics`; the
+client API, link and enrollment ports never do.
+
 ## What it will not do
 
 The orchestrator starts no session itself: a request to start one is passed to the daemon it names
