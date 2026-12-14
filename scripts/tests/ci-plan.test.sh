@@ -7,6 +7,9 @@
 # The invariant: every doubt (error, unknown path, empty or unreadable diff, a non-PR event,
 # ci:full) prints the full plan, never a smaller one.
 set -uo pipefail
+# CI runs this on a push to main, where GITHUB_EVENT_NAME=push makes every plan full; the cases
+# below set the event themselves through $ENVV, so none may inherit one (#2582).
+unset EVENT GITHUB_EVENT_NAME
 ROOT="$(git rev-parse --show-toplevel)"
 PLAN="$ROOT/scripts/ci-plan.sh"
 ATTRS="$ROOT/.gitattributes"
