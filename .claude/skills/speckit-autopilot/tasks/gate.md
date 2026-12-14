@@ -8,7 +8,8 @@ the diff touches, so a failure it can find in a minute does not cost a CI round 
 gates that apply (*Gates run*) and those left out with the reason (*Gates excluded*), from this
 file and CI's plan (#2463). Examples: a docs task has no Rust build; the real-runtime sandbox job
 and e2e run on demand only (#2475); mutants run for changed crates only. Fill each result when the
-gate finishes.
+gate finishes. A gate list is the `gates` template (`gate`, `status` `run` or `excluded`, `result` or
+`reason`; [formats](../schemas/formats.md)); `handoff-check.sh` reads it in a YAML ledger.
 
 | Diff touches | Command |
 |---|---|

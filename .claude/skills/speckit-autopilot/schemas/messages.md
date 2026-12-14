@@ -1,0 +1,288 @@
+# Messages between sessions
+
+Every message a unit, the orchestrator and the orchestrator bot send each other is one YAML
+document of the kinds below, defined once in [../schemas/](./) and shared with the
+`orchestrator-bot` skill. The blocks are generated (`scripts/autopilot/schema.sh drift --fix`),
+never retyped; the drift check in `scripts/tests/autopilot-schema-drift.test.sh` fails when they
+or a task file disagree with the schema.
+
+- **Create** from the template: `scripts/autopilot/schema.sh new <kind> [field=value ...]`.
+- **Validate before sending:** `scripts/autopilot/schema.sh validate <kind> <file|->`. It prints
+  `invalid <field>: <why>` for each fault.
+- **Receive:** the bot runs `scripts/autopilot/schema.sh receive <file|->` on every message. A
+  fault prints `A <unit>: invalid <field>`: send that back as the `a` kind (field `invalid`) and
+  do not guess what the sender meant. `msg` names the kind.
+- Until the last run that uses them closes, the bot and the readers also accept the old prefix
+  messages (`Q <unit>: …`, `A <unit>: …`, `DONE <unit>: …`, `CLEAR <unit>: …`) as free text.
+
+<!-- schema:begin q -->
+**q** (`schema:q`): A question a unit sends up through its parent. Only the bot answers it or escalates it to the user.
+
+| Field | Type | Required | Values or note |
+|---|---|---|---|
+| `msg` | const:Q | yes | Q |
+| `unit` | string | yes | the unit id, u<issue> |
+| `issue` | int | yes |  |
+| `category` | enum:category | yes | scope, cost, credentials, security, other |
+| `question` | string | yes | one line |
+| `options` | list | yes |  |
+| `recommended` | string | yes | one of the options |
+| `reason` | text | yes |  |
+| `blocks` | text | no | what waits |
+
+```yaml
+# schema: q
+msg: Q
+unit: u2484
+issue: 2484
+category: scope
+question: "Which of the two readers should own the ledger format?"
+options:
+  - "Reuse ledger-of.sh (Recommended)"
+  - A new reader
+recommended: Reuse ledger-of.sh
+reason: It already finds the ledger by its branch.
+```
+<!-- schema:end q -->
+
+<!-- schema:begin a -->
+**a** (`schema:a`): The answer, sent only to the session that asked. A message that fails validation gets `invalid` instead of a guess.
+
+| Field | Type | Required | Values or note |
+|---|---|---|---|
+| `msg` | const:A | yes | A |
+| `unit` | string | yes |  |
+| `re` | const:Q | yes | Q |
+| `answer` | string | yes | the chosen option or the text |
+| `by` | enum:by | yes | owner, bot |
+| `evidence` | text | no | a path or command, when by is bot |
+| `invalid` | string | no | the field of the question that failed validation |
+
+```yaml
+# schema: a
+msg: A
+unit: u2484
+re: Q
+answer: Reuse ledger-of.sh
+by: bot
+```
+<!-- schema:end a -->
+
+<!-- schema:begin done -->
+**done** (`schema:done`): The unit's last message to its parent, sent after its PRs merged and its issue closed. handoff-check.sh reads prs and their shas.
+
+| Field | Type | Required | Values or note |
+|---|---|---|---|
+| `msg` | const:DONE | yes | DONE |
+| `unit` | string | yes |  |
+| `issue` | int | yes |  |
+| `result` | enum:result | yes | merged, closed, dropped |
+| `prs` | list | yes |  |
+| `prs[].pr` | int | yes |  |
+| `prs[].sha` | sha | yes | the merge commit on main |
+| `criteria` | text | yes | met, or: not met: <list> |
+| `followups` | list | yes | issue numbers or text; empty means none |
+| `cleanup` | text | yes |  |
+| `tokens` | text | no | the Tokens line of the run |
+
+```yaml
+# schema: done
+msg: DONE
+unit: u2484
+issue: 2484
+result: merged
+prs:
+  - pr: 2550
+    sha: 483fefbad
+criteria: met
+followups: []
+cleanup: "worktree left, the bot deletes it"
+```
+<!-- schema:end done -->
+
+<!-- schema:begin clear -->
+**clear** (`schema:clear`): A unit asks its parent for a context reset after recording its state in its ledger.
+
+| Field | Type | Required | Values or note |
+|---|---|---|---|
+| `msg` | const:CLEAR | yes | CLEAR |
+| `unit` | string | yes |  |
+| `reason` | string | yes |  |
+| `state_path` | string | yes | where the state is recorded |
+
+```yaml
+# schema: clear
+msg: CLEAR
+unit: u2484
+reason: context over the cap
+state_path: specs/quick/2026-12-14-2484-schemas.autopilot.yml
+```
+<!-- schema:end clear -->
+
+<!-- schema:begin status -->
+**status** (`schema:status`): A progress message from a unit to its parent. It asks for nothing; a question is a `q`, a stop is a `blocked`.
+
+| Field | Type | Required | Values or note |
+|---|---|---|---|
+| `msg` | const:STATUS | yes | STATUS |
+| `unit` | string | yes |  |
+| `issue` | int | yes |  |
+| `state` | enum:state | yes | queued, starting, running, asking, blocked, open, in-review, ci, merged, done, failed, unreachable, escalated, handover |
+| `summary` | string | yes | one line |
+| `pr` | int | no |  |
+| `next` | text | no | the next action |
+
+```yaml
+# schema: status
+msg: STATUS
+unit: u2484
+issue: 2484
+state: running
+summary: "Schemas merged, writers next"
+```
+<!-- schema:end status -->
+
+<!-- schema:begin blocked -->
+**blocked** (`schema:blocked`): A unit cannot go on and no answer from the bot or owner would change that (a red CI it cannot fix, a missing tool). The bot decides whether to restart or escalate.
+
+| Field | Type | Required | Values or note |
+|---|---|---|---|
+| `msg` | const:BLOCKED | yes | BLOCKED |
+| `unit` | string | yes |  |
+| `issue` | int | yes |  |
+| `blocker` | text | yes |  |
+| `tried` | text | yes |  |
+| `needs` | text | yes |  |
+| `pr` | int | no |  |
+
+```yaml
+# schema: blocked
+msg: BLOCKED
+unit: u2484
+issue: 2484
+blocker: CI is red on a test this PR does not touch
+tried: "Read the log, reproduced locally"
+needs: A decision on whether to merge past the red job
+```
+<!-- schema:end blocked -->
+
+<!-- schema:begin esc -->
+**esc** (`schema:esc`): The bot's escalation to the owner, written in the bot's own session. Plain YAML text, never through AskUserQuestion while
+
+| Field | Type | Required | Values or note |
+|---|---|---|---|
+| `msg` | const:ESC | yes | ESC |
+| `unit` | string | yes |  |
+| `issue` | int | yes |  |
+| `category` | enum:category | yes | scope, cost, credentials, security, other |
+| `why` | text | yes |  |
+| `options` | list | yes |  |
+| `recommended` | string | yes |  |
+| `blocks` | text | no | what waits |
+
+```yaml
+# schema: esc
+msg: ESC
+unit: u2484
+issue: 2484
+category: scope
+why: The answer changes what ships
+options:
+  - "Merge now (Recommended)"
+  - Wait
+recommended: Merge now
+```
+<!-- schema:end esc -->
+
+<!-- schema:begin orchestrator -->
+**orchestrator** (`schema:orchestrator`): The block a child gets in its first prompt and again after every reset. `schema.sh new orchestrator bot=<name> depth=<d> limit=<n> unit=<u> issue=<n>` fills it in.
+
+| Field | Type | Required | Values or note |
+|---|---|---|---|
+| `msg` | const:ORCHESTRATOR | yes | ORCHESTRATOR |
+| `bot` | string | yes |  |
+| `unit` | string | yes |  |
+| `issue` | int | yes |  |
+| `depth` | int | yes | this session's depth |
+| `limit` | int | yes | the deepest allowed; a child at depth = limit creates no sessions |
+| `rules` | text | yes |  |
+
+```yaml
+# schema: orchestrator
+msg: ORCHESTRATOR
+bot: bot-1
+unit: u2484
+issue: 2484
+depth: 1
+limit: 3
+rules: |
+  Reach only your parent, your siblings and your children. Send every question and every
+  message for anyone else to your parent with send_parent_input; it forwards it.
+  Messages are the YAML kinds of the schemas directory: q, a, done, clear (validate with
+  scripts/autopilot/schema.sh validate <kind> before sending). Ask only what the repo cannot answer.
+  A child gets depth+1 and this same block, and only if depth is below limit.
+  You own the task end to end: merge your own PR on green, close its issue, mark the task done,
+  and only then send the done message to your parent. If your context is large, record your
+  state in your ledger and send clear; the parent sends /clear, then resumes you.
+```
+<!-- schema:end orchestrator -->
+
+<!-- schema:begin ask-done -->
+**ask-done** (`schema:ask-done`): Sent once to a session whose PR merged but whose done message never arrived.
+
+| Field | Type | Required | Values or note |
+|---|---|---|---|
+| `msg` | const:ASK_DONE | yes | ASK_DONE |
+| `unit` | string | yes |  |
+| `issue` | int | yes |  |
+| `pr` | int | yes |  |
+| `text` | string | yes |  |
+
+```yaml
+# schema: ask-done
+msg: ASK_DONE
+unit: u2484
+issue: 2484
+pr: 2550
+text: "Send your done message (prs with sha) when your handoff is complete."
+```
+<!-- schema:end ask-done -->
+
+<!-- schema:begin reset-resume -->
+**reset-resume** (`schema:reset-resume`): The one message after /clear: resume the unit and resend the orchestrator block, which /clear dropped.
+
+| Field | Type | Required | Values or note |
+|---|---|---|---|
+| `msg` | const:RESET_RESUME | yes | RESET_RESUME |
+| `unit` | string | yes |  |
+| `issue` | int | yes |  |
+| `command` | string | yes |  |
+| `ledger` | string | yes |  |
+| `orchestrator` | orchestrator | yes |  |
+
+```yaml
+# schema: reset-resume
+msg: RESET_RESUME
+unit: u2484
+issue: 2484
+command: /speckit-autopilot resume
+ledger: specs/quick/2026-12-14-2484-schemas.autopilot.yml
+orchestrator:
+  msg: ORCHESTRATOR
+  bot: bot-1
+  unit: u2484
+  issue: 2484
+  depth: 1
+  limit: 3
+  rules: |
+    Reach only your parent, your siblings and your children. Send every question and every
+    message for anyone else to your parent with send_parent_input; it forwards it.
+    Messages are the YAML kinds of the schemas directory: q, a, done, clear (validate with
+    scripts/autopilot/schema.sh validate <kind> before sending). Ask only what the repo cannot answer.
+    A child gets depth+1 and this same block, and only if depth is below limit.
+    You own the task end to end: merge your own PR on green, close its issue, mark the task done,
+    and only then send the done message to your parent. If your context is large, record your
+    state in your ledger and send clear; the parent sends /clear, then resumes you.
+```
+<!-- schema:end reset-resume -->
+

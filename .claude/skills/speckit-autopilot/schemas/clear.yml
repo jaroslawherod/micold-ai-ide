@@ -1,0 +1,7 @@
+kind: clear
+about: A unit asks its parent for a context reset after recording its state in its ledger.
+fields:
+  msg: {type: "const:CLEAR", example: CLEAR}
+  unit: {type: string, example: u2484}
+  reason: {type: string, example: "context over the cap"}
+  state_path: {type: string, example: "specs/quick/2026-12-14-2484-schemas.autopilot.yml", about: "where the state is recorded"}

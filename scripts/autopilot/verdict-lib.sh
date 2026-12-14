@@ -22,7 +22,15 @@ LEDGER_PATHSPECS=(
   ':(glob)specs/*/autopilot-*.md'
   ':(glob)specs/*/bugs/*.autopilot.md'
   ':(glob)specs/quick/*.autopilot.md'
+  ':(glob)specs/*/autopilot.yml'
+  ':(glob)specs/*/autopilot-*.yml'
+  ':(glob)specs/*/bugs/*.autopilot.yml'
+  ':(glob)specs/quick/*.autopilot.yml'
 )
+_vl_dir="$(dirname "${BASH_SOURCE[0]}")"
+# A YAML ledger (schemas/ledger.yml, #2484) has no `## ` sections; the Markdown one always does.
+vl_yaml() { ! grep -q '^## ' "$1" && grep -qE '^(worktree_branch|flow|reviews):' "$1"; }
+vl_json() { "$_vl_dir/schema.sh" json "$1"; }
 
 vl_first_word() { local w="${1%%[ :]*}"; printf '%s' "$w"; }
 vl_vocab_ok() { case "$(vl_first_word "$1")" in CLEAN|MINOR-ONLY|CHANGES|pending) return 0 ;; esac; return 1; }
@@ -47,10 +55,12 @@ vl_table() { awk -v sec="$2" "$VL_TABLE_AWK" "$1"; }
 # No early-exit reader (head -1, grep -q) on the pipe: under pipefail a long table makes the writer die of
 # SIGPIPE (141) and the column looks missing. The awk reads to the end.
 vl_has_head() {
+  vl_yaml "$1" && return 0
   [ "$(vl_table "$1" "Review rounds" | awk -F '\t' 'NR == 1 { for (i = 1; i <= NF; i++) if ($i == "Head") f = 1 } END { print f + 0 }')" = 1 ]
 }
 
 vl_rounds() {
+  if vl_yaml "$1"; then "$_vl_dir/schema.sh" reviews "$1" | awk 'NF'; return; fi
   vl_table "$1" "Review rounds" | awk -F '\t' '
     NR == 1 { for (i = 1; i <= NF; i++) col[$i] = i; next }
     { printf "%s\t%s\t%s\t%s\t%s\n", $col["Review"], $col["Round"], $col["Scope"], $col["Head"], $col["Verdict"] }'
@@ -59,6 +69,12 @@ vl_rounds() {
 vl_scopes() {
   local ledger="$1" pr="${2#\#}"
   echo "$pr"
+  if vl_yaml "$ledger"; then
+    vl_json "$ledger" | jq -r --arg pr "$pr" '
+      (.milestones[]? | select((.pr // "" | tostring | ltrimstr("#")) == $pr) | .id),
+      (.prs[]? | select((.pr | tostring) == $pr and ((.purpose // "") | ascii_downcase) == "design") | "design")'
+    return 0
+  fi
   vl_table "$ledger" Milestones | awk -F '\t' -v pr="$pr" '
     NR == 1 { for (i = 1; i <= NF; i++) col[$i] = i; next }
     { p = $col["PR"]; sub(/^#/, "", p); if (p == pr) print $col["ID"] }'
@@ -97,13 +113,13 @@ vl_find_ledger() {
   fi
   git fetch -q origin "$b" 2>/dev/null || return 2
   sha="$(git rev-parse -q --verify FETCH_HEAD 2>/dev/null)" || return 2
-  cand="$(git grep -lF -e "- **Worktree branch**: $b" "$sha" -- "${LEDGER_PATHSPECS[@]}" 2>/dev/null)"
+  cand="$(git grep -lF -e "- **Worktree branch**: $b" -e "worktree_branch: $b" "$sha" -- "${LEDGER_PATHSPECS[@]}" 2>/dev/null)"
   case $? in 0|1) ;; *) return 2 ;; esac
   VL_TMP="$(mktemp "${TMPDIR:-/tmp}/verdict-ledger.XXXXXX")" || return 2
   while IFS= read -r l; do
     [ -n "$l" ] || continue
     git show "$l" >"$VL_TMP" 2>/dev/null || return 2
-    if grep -qxF -- "- **Worktree branch**: $b" "$VL_TMP"; then VL_LEDGER="$VL_TMP"; return 0; fi
+    if grep -qxF -- "- **Worktree branch**: $b" "$VL_TMP" || grep -qxF -- "worktree_branch: $b" "$VL_TMP"; then VL_LEDGER="$VL_TMP"; return 0; fi
   done <<<"$cand"
   return 1
 }

@@ -1,5 +1,7 @@
 # Autopilot ledger — #<issue> <slug> [BUG-<issue>]
 
+A YAML form of this ledger is `scripts/autopilot/schema.sh new ledger` ([formats](../schemas/formats.md)); this Markdown form stays readable for runs in flight.
+
 Kept by the `speckit-autopilot` skill. Records what this flow owns and how far it got. `resume`
 finds this file by its **Worktree branch** line. Keep it true.
 

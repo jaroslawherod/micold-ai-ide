@@ -1,0 +1,13 @@
+msg: DONE
+unit: u2484
+issue: 2484
+result: merged
+prs:
+  - pr: 2550
+    sha: "483fefbad"
+  - pr: 2551
+    sha: 7a7a99cbc4d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5
+criteria: met
+followups: []
+cleanup: "worktree left"
+tokens: "Tokens: #2484 flow=chore input=1 cache_read=2 cache_write=3 output=4 cost_eq=5"
