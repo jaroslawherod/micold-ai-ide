@@ -67,6 +67,8 @@ US1 (16 tasks) split along its scenarios: M2 session view (scenarios 1-5), M3 re
 | B | 3 | 2331 | 4726b1795f27981cf1d4c21e7c54b0f5bf784edf | cacfb34f04bde1f8405208681c54887d54614a6b:4726b1795f27981cf1d4c21e7c54b0f5bf784edf | CLEAN (merge of origin/main conflict re-review, ws.rs) |
 | A | 4 | 2331 | 86d56160854055ba9eacda8d85f10bceca0e7300 | ce5ead305dced08c90f167adc8d5390c4997e807:86d56160854055ba9eacda8d85f10bceca0e7300 | CLEAN (merge of main a9a074307; static, no file overlap with PR) |
 | B | 4 | 2331 | 86d56160854055ba9eacda8d85f10bceca0e7300 | ce5ead305dced08c90f167adc8d5390c4997e807:86d56160854055ba9eacda8d85f10bceca0e7300 | CLEAN (merge of main a9a074307; static, no file overlap with PR) |
+| A | 5 | 2331 | 46a9a9fcd7e06f0637c0a7eea9ccc2f50741080b | 8ba28268582061171e033b889a28ee78d92e22b5:46a9a9fcd7e06f0637c0a7eea9ccc2f50741080b | CLEAN (merge of main 46a9a9fcd; only ws.rs jira field, no new request kinds) |
+| B | 5 | 2331 | 46a9a9fcd7e06f0637c0a7eea9ccc2f50741080b | 8ba28268582061171e033b889a28ee78d92e22b5:46a9a9fcd7e06f0637c0a7eea9ccc2f50741080b | CLEAN (merge of main 46a9a9fcd; only ws.rs jira field, no new request kinds) |
 
 ## Declined review findings
 
