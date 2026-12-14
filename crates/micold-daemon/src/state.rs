@@ -494,6 +494,16 @@ struct AttentionRetry {
 const BIND_POLL: std::time::Duration = std::time::Duration::from_secs(2);
 const BIND_WINDOW: std::time::Duration = std::time::Duration::from_secs(60);
 
+/// How many bind polls have started in this process. A test hook: a test that asserts a session
+/// stays unbound waits for a poll that began after the state it checks, not for a fixed time.
+static BIND_POLLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// The number of [`DaemonState::bind_minted_conversation`] polls begun so far (test hook).
+#[doc(hidden)]
+pub fn bind_polls_started() -> usize {
+    BIND_POLLS.load(std::sync::atomic::Ordering::SeqCst)
+}
+
 /// The first wait after a failed attention write, doubled on each further failure up to
 /// [`ATTENTION_RETRY_MAX`].
 const ATTENTION_RETRY_FIRST: std::time::Duration = std::time::Duration::from_secs(1);
@@ -9271,6 +9281,7 @@ impl DaemonState {
         // One binder at a time in the process: "exactly one candidate" and the write must not
         // interleave with another session's.
         static BINDING: Mutex<()> = Mutex::new(());
+        BIND_POLLS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let _one_at_a_time = BINDING
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
