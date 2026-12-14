@@ -37,7 +37,7 @@ Read the ledger (`scripts/autopilot/brief.py ledger <ledger>`), never the transc
 | Return | Do |
 |---|---|
 | `DONE` with a PR | [merge.md](merge.md). A unit under a bot later sends the `done` message ([messages](../schemas/messages.md)) |
-| `DONE` with `PR: none` | The commits stay on the branch: dispatch the next unit at once |
+| `DONE` with `PR: none` | The commits stay on the branch: dispatch the next unit at once (a plan unit: Review, then Tasks, [../flows/plan.md](../flows/plan.md)) |
 | `DONE` with `NEXT: <flow>` | [../flows/switch.md](../flows/switch.md) |
 | `DONE` with `NEW MILESTONES: …` | Run those milestone units, then a new close unit |
 | `ESCALATE` | Ask the returned questions yourself ([ask.md](ask.md)), then continue the unit with the answers (*Continuing a unit*) |

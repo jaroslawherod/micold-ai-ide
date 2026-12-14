@@ -6,7 +6,7 @@ has an issue.** Its number is the run's ID: the feature flow's spec directory is
 in their name.
 
 - **Started from an issue** (`#<n>`, an issue URL):
-  `scripts/autopilot/issue.sh start <n> <branch> <flow> [high|low]`. It labels the issue
+  `scripts/autopilot/issue.sh start <n> <branch> <flow> [high|low]` (`flow` is `plan` for an epic). It labels the issue
   `in-progress`, `flow:<flow>` and `effort:<level>`, removes an older `flow:*` or `effort:*` that
   differs, assigns it and comments the branch. Pass a level only when one was named, labelled or
   answered. `ISSUE_TAKEN`: another flow's work; escalate as *blocked by work outside my flow*.
@@ -36,7 +36,11 @@ in their name.
 - **Every PR of the run** ends its title with `(#<n>)` and its body with `Refs #<n>`, never
   `Closes #<n>`: the first merge would close it. The unit checks both ([pr.md](pr.md)).
 - **Done:** `scripts/autopilot/issue.sh done <n> <pr>...` with every PR in the ledger, only after
-  `handoff-check.sh` passes. A run that stops unfinished leaves the issue open and labelled.
+  `handoff-check.sh` passes. For a milestone task of a plan epic it also updates the epic's status
+  line `milestones: <closed>/<total>` and, when it was the last open task of an epic whose plan is
+  `done`, closes the epic with a comment listing the merged PRs (`EPIC_CLOSED`): an epic never has a
+  worktree or a session of its own. A plan unit uses `issue.sh plan <epic> <n>` instead, which never
+  closes the epic. A run that stops unfinished leaves the issue open and labelled.
 - **Tokens:** every flow posts the units' `Tokens:` lines as an issue comment at the handoff
   ([handoff.md](handoff.md) step 2): the only record of a bug or chore run, whose ledger is not committed.
 

@@ -12,6 +12,7 @@ file has a *Requires* table. In short:
 | bug | a regression test | none | A at `medium` | |
 | bugfix | regression test, spec patch | `speckit-bugfix-verify` | spec patch, A at `medium` | |
 | feature | the full chain | yes | spec, plan, tasks, A and B | `speckit-tdd-verify` |
+| plan | none: no code | none | the plan review, round 1 opus | `plan-tasks.sh` dry run, then apply |
 
 **Docs-only** means every changed path is a doc: `docs/`, `*.md`, `specs/` (spec, plan, tasks and
 other Spec Kit artifacts), `.claude/skills/`, `.claude/agents/`, and ledgers (`.orchestrator/`,
@@ -34,6 +35,7 @@ is the starting point; refine it from measured cost and quality.
 | bug | sonnet | medium | reviewers sonnet |
 | bugfix | opus | medium | first-round review opus, re-review sonnet |
 | feature, `effort:high` | opus | high | CLAUDE.md: spec, plan and non-trivial Rust stay on the session model |
+| plan | opus | high | plan review round 1 opus, re-review sonnet; task creation on a sonnet unit at low effort |
 
 - **Haiku is never a session or a unit model.** Only an agent inside a unit (`Explore`, a worker)
   may run on it.

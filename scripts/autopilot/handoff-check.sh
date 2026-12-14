@@ -6,6 +6,7 @@
 # validated; its prs must read MERGED and its shas be on origin/main (fields, not text matching).
 # Also checks the ledger's `## Tasks` table (when it has one): every task `done`, and each task has
 # gate entries `<gate>: <result or reason>` in its run or excluded cells.
+# A plan ledger (flow plan) also needs its epic open and a task for every milestone; see tasks/handoff.md.
 # Prints OK, or NOT DONE and one line per thing that remains. Exit 0 or 1.
 set -uo pipefail
 . "$(dirname "$0")/ledger-of.sh"
@@ -76,15 +77,37 @@ while IFS= read -r msg; do [ -n "$msg" ] && left+=("$msg"); done < <(
     }')
 fi
 
+# The plan flow (#2485): the plan is the whole job. The epic must still be open, and every
+# milestone must have a task. Issue mode opens no PR, so no PR or SHA is required.
+dkind=done
+if [ "$(ledger_flow "$ledger")" = plan ]; then
+  dkind=plan-done
+  epic="$(ledger_issue "$ledger")"
+  if [ -z "$epic" ]; then left+=("plan ledger names no epic issue")
+  else
+    es="$(gh issue view "$epic" --json state -q .state 2>/dev/null || echo UNKNOWN)"
+    [ "$es" = OPEN ] || left+=("epic #$epic is $es: a plan unit leaves it open")
+  fi
+  nm=0
+  while IFS=$'\t' read -r mid mt; do
+    [ -n "$mid" ] || continue; nm=$((nm + 1))
+    grep -qE 'task [0-9]+' <<<"$mt" || left+=("milestone $mid has no task")
+  done < <(ledger_milestones "$ledger")
+  [ "$nm" -gt 0 ] || left+=("plan ledger lists no milestone")
+fi
+
 prs="$(ledger_prs "$ledger")"
 if [ -n "$donemsg" ]; then
-  if ! v="$("$(dirname "$0")/schema.sh" validate done "$donemsg" 2>&1)"; then
+  if ! v="$("$(dirname "$0")/schema.sh" validate "$dkind" "$donemsg" 2>&1)"; then
     while IFS= read -r l; do left+=("done message: $l"); done <<<"$v"
   else
     while IFS=$'\t' read -r pr sha; do
       prs="$prs $pr"
       git merge-base --is-ancestor "$sha" origin/main 2>/dev/null || left+=("sha $sha of PR #$pr is not on origin/main")
-    done < <("$(dirname "$0")/schema.sh" json "$donemsg" | jq -r '.prs[] | [.pr, .sha] | @tsv')
+    done < <("$(dirname "$0")/schema.sh" json "$donemsg" | jq -r '.prs[]? | [.pr, .sha] | @tsv')
+    if [ "$dkind" = plan-done ] && [ "$("$(dirname "$0")/schema.sh" json "$donemsg" | jq -r '.epic_open')" != true ]; then
+      left+=("done message: epic_open is not true")
+    fi
   fi
 fi
 for pr in $(printf '%s\n' $prs | sort -un) ${extra[@]+"${extra[@]}"}; do

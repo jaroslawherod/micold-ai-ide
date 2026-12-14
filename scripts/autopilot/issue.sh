@@ -8,10 +8,12 @@
 #                                                            validated, rendered to the body, flow and effort labelled
 #        issue.sh start <n> <branch> [<flow> [high|low]]     label it in-progress, assign @me, comment
 #        issue.sh flow <n> <flow> [high|low]                 the run switched flow: move the labels
-#        issue.sh done <n> <pr>...                           remove in-progress, close citing the PRs
+#        issue.sh done <n> <pr>...                           remove in-progress, close citing the PRs; a milestone task
+#                                                            of a plan epic also updates the epic, and closes it with the last task
+#        issue.sh plan <epic> <tasks>                        the plan unit's close step: status `plan: done`, never closes the epic
 #        issue.sh status <n> <state> [<pr>]                  show the run's state on the issue
 #
-# <flow> is bug, bugfix, feature or chore. The flow is written as the label flow:<flow> and the
+# <flow> is bug, bugfix, feature, chore or plan. The flow is written as the label flow:<flow> and the
 # level as effort:<level>; an older flow:* or effort:* label that differs is removed, so the issue
 # says what the run does. Without a level, effort:* labels stay as they are.
 #
@@ -26,13 +28,13 @@
 # start and done call it themselves. A token without the project scope prints ISSUE_BOARD_NO_SCOPE
 # and exits 3: escalate, never change scopes.
 set -uo pipefail
-usage() { sed -n '4,12p' "$0" | cut -c3- >&2; exit 2; }
+usage() { sed -n '4,14p' "$0" | cut -c3- >&2; exit 2; }
 cmd=${1:-}
 [ -n "$cmd" ] || usage
 shift
 
 check_flow() { # <flow> [level]
-  case $1 in bug|bugfix|feature|chore) ;; *) echo "issue.sh: unknown flow '$1'" >&2; exit 2 ;; esac
+  case $1 in bug|bugfix|feature|chore|plan) ;; *) echo "issue.sh: unknown flow '$1'" >&2; exit 2 ;; esac
   case ${2:-} in ""|high|low) ;; *) echo "issue.sh: unknown effort '$2'" >&2; exit 2 ;; esac
 }
 ensure() { # <label>...: create the labels the repo lacks
@@ -92,6 +94,45 @@ report() { # <n> <state> [<pr>]: board when configured, else the status comment
     board_set "$b" "$n" "$col"
   else
     status_comment "$n" "🤖 autopilot status: **$text**"$'\n'"Branch: \`$(git branch --show-current)\`"$'\n'"PR: ${pr:+#${pr#\#}}"$'\n'"Updated: $(date -u +%FT%TZ)" || true
+  fi
+}
+
+# The plan epic (#2485): its body carries `<!-- plan:status -->` (a line `plan: done, milestones: <closed>/<total>`)
+# and, between `<!-- plan:tasks:start -->` and `<!-- plan:tasks:end -->`, one `- [ ] #<task>` item per milestone.
+body_of() { local b; b=$(gh issue view "$1" --json body -q .body 2>/dev/null) || return 1; [ "$b" = null ] || printf '%s\n' "$b"; }
+epic_of() { # <n>: the epic a milestone task belongs to (its plan-task marker, else the sub-issue parent), or nothing
+  local e; e=$(body_of "$1" | sed -n 's/.*<!-- plan-task:\([0-9]*\):.*/\1/p' | head -n1)
+  [ -n "$e" ] || e=$(gh api "repos/{owner}/{repo}/issues/$1/parent" -q .number 2>/dev/null)
+  [[ ${e:-} =~ ^[0-9]+$ ]] && echo "$e"; return 0
+}
+epic_status() { # <epic> <closed> <total>: rewrite the status line of the epic body, true to what is closed
+  local f b; f=$(mktemp)
+  b=$(body_of "$1") || { rm -f "$f"; echo "issue.sh: cannot read epic #$1; its body is left as it is" >&2; return 2; }
+  { printf '%s\n' "$b" | grep -v '<!-- plan:status -->'
+    echo "<!-- plan:status --> plan: done, milestones: $2/$3"; } >"$f"
+  gh issue edit "$1" --body-file "$f" >/dev/null || { rm -f "$f"; return 2; }
+  rm -f "$f"
+}
+epic_after_done() { # <n> <pr>...: a milestone task closed; update its epic, close the epic with the last one
+  local n=$1 e eb tasks t closed=0 total=0 prs
+  e=$(epic_of "$n"); [ -n "$e" ] || return 0
+  eb=$(body_of "$e") || { echo "issue.sh: cannot read epic #$e" >&2; return 2; }
+  grep -q 'plan: done' <<<"$eb" || return 0  # the plan is not done: nothing counts yet
+  tasks=$(printf '%s\n' "$eb" | sed -n '/<!-- plan:tasks:start -->/,/<!-- plan:tasks:end -->/p' | grep -oE '#[0-9]+' | tr -d '#' | sort -un)
+  [ -n "$tasks" ] || return 0
+  for t in $tasks; do
+    total=$((total + 1))
+    [ "$(gh issue view "$t" --json state -q .state 2>/dev/null)" = CLOSED ] && closed=$((closed + 1))
+  done
+  epic_status "$e" "$closed" "$total" || return 2
+  if [ "$closed" -eq "$total" ]; then
+    prs=$( { shift; printf '%s\n' "$@"; for t in $tasks; do gh pr list --state merged --search "#$t in:body" --json number -q '.[].number' 2>/dev/null; done; } \
+      | tr -d '#' | grep -E '^[0-9]+$' | sort -un | sed 's/^/#/' | paste -sd, - | sed 's/,/, /g')
+    gh issue edit "$e" --remove-label in-progress >/dev/null 2>&1 || true
+    gh issue close "$e" --reason completed --comment "🤖 autopilot: the last milestone task (#$n) closed, all $total tasks are done. Merged PRs: ${prs:-none found}." >/dev/null || return 2
+    echo "EPIC_CLOSED #$e"
+  else
+    echo "EPIC_PROGRESS #$e $closed/$total"
   fi
 }
 
@@ -156,6 +197,14 @@ case $cmd in
     gh issue edit "$n" --remove-label in-progress >/dev/null || exit 2
     report "$n" done "${!#}"
     gh issue close "$n" --reason completed --comment "🤖 autopilot: merged to main in $prs." >/dev/null || exit 2
-    echo "ISSUE_CLOSED #$n" ;;
+    echo "ISSUE_CLOSED #$n"
+    epic_after_done "$n" "$@" || exit 2 ;;
+  plan)
+    [ $# -eq 2 ] && [[ $2 =~ ^[0-9]+$ ]] || usage
+    gh label create plan:done --color C5DEF5 --description "The epic's plan is done, its milestones are open" >/dev/null 2>&1 || true
+    gh issue edit "$1" --remove-label in-progress --add-label plan:done >/dev/null || exit 2
+    epic_status "$1" 0 "$2" || exit 2
+    gh issue comment "$1" --body "🤖 autopilot: plan done, $2 tasks created. The epic stays open until its milestones are done." >/dev/null || exit 2
+    echo "ISSUE_PLAN_DONE #$1 $2" ;;
   *) usage ;;
 esac
