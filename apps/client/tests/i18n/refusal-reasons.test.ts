@@ -95,6 +95,11 @@ const REASONS = [
   "enroll_not_configured",
   "last_owner",
   "unknown_user",
+  // A project's Issue tracker setting refuses the read (#2341 FR-011).
+  "tracker_none",
+  "tracker_other",
+  "no_github_repository",
+  "github_repository_forbidden",
 ];
 
 describe("refusal reasons", () => {

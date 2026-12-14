@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/2341_make-jira-and-github-issues-integration-a
 - **Started**: 2026-12-10
 - **Phase**: implement (M2)
-- **Next step**: M2 implement T013–T022
+- **Next step**: M2 verify (scoped gate, reviews A and B)
 
 ## Pull requests
 
@@ -48,6 +48,8 @@ table was updated to match (speckit-analyze I3, review F1).
 | D2 | clarify | Does a daemon in local mode (no orchestrator) need its own per-project tracker setting? | No: it keeps today's switches and Jira tokens; FR-008/US3 apply to linked daemons; FR-012 migrates it when it links | agent-resolved | docs/user-guide/daemon-configuration.md#a-stateless-daemon-and-what-a-restart-does; spec.md#assumptions (web client only UI) |
 | D3 | clarify | Can a project use GitHub issues and Jira at the same time? | No: exactly one tracker (GitHub issues, Jira or None); a project that had both migrates to Jira with a one-time notice on its card (FR-001, FR-012, US2 scenario 8) | decided by user | AskUserQuestion 2026-12-10 |
 | D4 | clarify | Does a worktree from an issue of a tracker the project no longer uses keep a live status? | No: it keeps its link and last status read; that tracker is not read again (FR-010) | agent-resolved | spec.md FR-010, US1 scenario 1 |
+| D5 | implement (M2) | Does #2485 (plan flow: "GitHub by default, Jira only when a project is named") change M2's design? | No: #2485 sets where the autopilot skill files its own plan tasks (scripts/autopilot/plan-tasks.sh, schema `tracker`), not the product's per-project tracker; nothing in spec FR-001..FR-012 or the client-api contract changes | agent-resolved | commit 0d19661cf (skill, schema and scripts only, no crates/ or apps/ files) |
+| D6 | implement (M2) | `ReviewStatus` with a repository override: one read or two? | Two: pull request rows from the remote with its token, issue rows from the override with its owner's token, merged; an issue-read failure fails the review as today. No remote and no override: `ListIssues` says `no_github_repository`, `ReviewStatus` keeps `no_github_remote` (its PR rows cannot be read). Jira with no token always relays until `issue-tracker/1` exists (M3) | agent-resolved | contracts/client-api.md "Reads that follow the setting"; T015 wording |
 
 | # | Phase | Question | Answer | By | Evidence |
 |---|---|---|---|---|---|

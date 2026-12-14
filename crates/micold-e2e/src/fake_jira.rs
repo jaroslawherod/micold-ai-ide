@@ -17,14 +17,85 @@ pub const SEARCH_PATH: &str = "/rest/api/3/search/jql";
 
 /// Whether a request on `path` is one for the fake Jira.
 pub fn is_jira_path(path: &str) -> bool {
-    let _ = path;
-    false
+    path == SEARCH_PATH || path.starts_with(ISSUE_PREFIX)
+}
+
+const ISSUE_PREFIX: &str = "/rest/api/3/issue/";
+
+/// The status a token asks for: 200 for `fake-good*`, the number of `fake-<status>`, else 401.
+fn token_status(authorization: &str) -> u16 {
+    let Some(token) = authorization
+        .strip_prefix("Basic ")
+        .and_then(|_| crate::fake_github::git_token(authorization))
+    else {
+        return 401;
+    };
+    if token.starts_with("fake-good") {
+        return 200;
+    }
+    token
+        .strip_prefix("fake-")
+        .and_then(|status| status.parse().ok())
+        .filter(|status| (400..600).contains(status))
+        .unwrap_or(401)
+}
+
+/// The project key of the JQL's `project = "KEY"` clause.
+fn jql_project(jql: &str) -> Option<&str> {
+    let after = jql.split_once("project = \"")?.1;
+    after.split_once('"').map(|(key, _)| key)
+}
+
+fn issue(key: &str, n: u32) -> Value {
+    serde_json::json!({
+        "id": format!("1000{n}"),
+        "key": format!("{key}-{n}"),
+        "fields": {
+            "summary": format!("Fake Jira issue {key}-{n}"),
+            "labels": [],
+            "description": null,
+            "reporter": {"displayName": "Fake Reporter"},
+            "issuetype": {"name": "Task"},
+            "status": {"name": "To Do", "statusCategory": {"key": "new"}},
+            "updated": format!("2026-01-0{n}T10:00:00.000+0000"),
+        },
+    })
 }
 
 /// The status and JSON body the fake Jira answers.
 pub(crate) fn respond(method: &str, path: &str, authorization: &str, body: &[u8]) -> (u16, Value) {
-    let _ = (method, path, authorization, body);
-    (404, Value::Null)
+    let status = token_status(authorization);
+    if status != 200 {
+        return (
+            status,
+            serde_json::json!({"errorMessages": [format!("fake jira: {status}")]}),
+        );
+    }
+    if method == "POST" && path == SEARCH_PATH {
+        let request: Value = serde_json::from_slice(body).unwrap_or(Value::Null);
+        let key = request["jql"]
+            .as_str()
+            .and_then(jql_project)
+            .unwrap_or("APP");
+        return (
+            200,
+            serde_json::json!({"issues": [issue(key, 2), issue(key, 1)], "isLast": true}),
+        );
+    }
+    if method == "GET" {
+        if let Some((key, n)) = path
+            .strip_prefix(ISSUE_PREFIX)
+            .and_then(|id| id.rsplit_once('-'))
+            .and_then(|(key, n)| Some((key, n.parse::<u32>().ok()?)))
+            .filter(|(_, n)| matches!(n, 1 | 2))
+        {
+            return (200, issue(key, n));
+        }
+    }
+    (
+        404,
+        serde_json::json!({"errorMessages": ["fake jira: not found"]}),
+    )
 }
 
 #[cfg(test)]
@@ -123,7 +194,9 @@ mod tests {
             .filter(|seen| is_jira_path(&seen.path))
             .collect();
         assert_eq!(jira.len(), 2);
-        assert!(jira.iter().all(|s| s.method == "POST" && s.path == SEARCH_PATH));
+        assert!(jira
+            .iter()
+            .all(|s| s.method == "POST" && s.path == SEARCH_PATH));
         assert!(!is_jira_path("/graphql") && !is_jira_path("/repos/octo/repo/issues"));
     }
 }
