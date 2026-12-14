@@ -50,6 +50,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review B (conformance) | 2 | 2526 | b6df290be7b751415eb4b8147a88550590efc9f7 | 43ae810ef15b3bf36d17daab0a8bf2c8bd3d5cac:45fa623e7b639adab0ff482146b265bad874e93d | CLEAN: 2 MINOR (T013 wording fixed prose only; kind/helm unrun here) |
 | Review A (correctness) | 3 | 2526 | d5c65a9b3bbeedd0455e0d23c3ad476e1d26149e | 9750b5939602b97d257bb052be716a712c21071e:441ec6efddfbd4ad0663c24b50f4ade76430148d | CLEAN: 1 MINOR (silent open link stays Online) accepted |
 | Review B (conformance) | 3 | 2526 | d5c65a9b3bbeedd0455e0d23c3ad476e1d26149e | 9750b5939602b97d257bb052be716a712c21071e:441ec6efddfbd4ad0663c24b50f4ade76430148d | CLEAN: 1 MINOR fixed, prose only (drift-M1.md); kind/helm unrun here |
+| Review A (correctness) | 4 | 2526 | 32a160327c256a02728f46788b86f50cc8778649 | ea782f764cd0715a18ff774640628db7cc2e8d8c:03450737b9c544d9c9e1c8fe92cd918f22211e05 | CLEAN: round 4 on merges and coverage tests, no findings |
+| Review B (conformance) | 4 | 2526 | 32a160327c256a02728f46788b86f50cc8778649 | ea782f764cd0715a18ff774640628db7cc2e8d8c:03450737b9c544d9c9e1c8fe92cd918f22211e05 | CLEAN: 1 MAJOR fixed prose only (edge_cli.rs and stubs recorded in drift-M1.md), 1 MINOR fixed |
 
 ## Declined review findings
 
