@@ -106,6 +106,10 @@ seeded() {
 }
 seeded "a script a crate reads builds the workspace" '.rust.crates == ["core","daemon","e2e","tool"]' \
   crates/core/tests/t.rs 'include_str!("../../../scripts/alpha.sh")' scripts/alpha.sh
+seeded "a fixture naming only the file name builds no crate" '.rust.crates == [] and (.full | not)' \
+  crates/core/tests/fixtures/f.jsonl 'Follow SKILL.md.' .claude/skills/x/SKILL.md
+seeded "a crate source joining the file name builds the workspace" '.rust.crates == ["core","daemon","e2e","tool"]' \
+  crates/core/src/lib.rs 'dir.join("alpha.sh")' scripts/alpha.sh
 seeded "a crate change runs the suites naming it" '.shell == ["beta.test.sh"] and .rust.crates == ["tool"]' \
   scripts/tests/beta.test.sh 'cargo build -p tool # crates/tool' crates/tool/src/lib.rs
 seeded "a crate change runs the suites naming a dependent" '.shell == ["beta.test.sh"]' \
