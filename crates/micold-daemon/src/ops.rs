@@ -1046,8 +1046,9 @@ pub struct StartDefinition<'a> {
     pub cli: AiCli,
     /// The first input, typed once the CLI is ready.
     pub prompt: Option<FirstPrompt<'a>>,
-    /// The parent to record before the session starts (spec 1945, D5), when the caller named one.
-    pub parent: Option<&'a micold_core::worktree_parent::ParentChoice>,
+    /// The parent to record before the session starts (spec 1945, D5), when the caller named one,
+    /// at the depth the limit admitted (spec 2286, D4).
+    pub parent: Option<&'a micold_core::worktree_parent::Placement>,
     /// The model, effort and permission mode the session starts with (#2226).
     pub parameters: Option<&'a micold_core::mcp::tools::SessionParameters>,
 }

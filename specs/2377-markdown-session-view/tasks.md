@@ -178,8 +178,8 @@ Test layers (plan.md, *Requirement map*): **pure** = Jest `web` project, `apps/c
 
 **Purpose**: validation that changes no code; done by the close unit in the close PR.
 
-- [ ] T044 Run every row of `specs/2377-markdown-session-view/quickstart.md`, *Automated*, and the *Manual (mock API)* steps, and record the results in the close PR.
-- [ ] T045 Confirm the user guide section *Structured agent sessions* in `docs/user-guide/web-client.md` reads as one description after T024, T033 and T040.
+- [x] T044 Run every row of `specs/2377-markdown-session-view/quickstart.md`, *Automated*, and the *Manual (mock API)* steps, and record the results in the close PR.
+- [x] T045 Confirm the user guide section *Structured agent sessions* in `docs/user-guide/web-client.md` reads as one description after T024, T033 and T040.
 
 ---
 
@@ -278,3 +278,20 @@ Phase 8 (T044, T045) changes no code: the close unit does it in the close PR.
 - Commit after each task or red-green pair; the test commit precedes its implementation commit (Principle I).
 - M1 holds two stories and 25 tasks, over the split size: US1 cannot ship without US2 (links and images would reach `main` without their safety rules), and US2 has nothing to protect without US1's renderer.
 - M3 holds US3 and US4 (10 tasks) instead of one milestone each: US4's SC-007 check (T041, one highlight per fence while streaming) needs the streaming path of T037 and T039, and US4 alone would be T041 to T043, a test-and-measure milestone with no code of its own unless the fallback triggers.
+
+---
+
+## Phase 9: TDD remediation
+
+**Source**: `tdd/verification.md` (verdict FAIL, audited at `77c90c7d2`). The feature is not done until T047 and T048 are cleared; the rest are MED or LOW and are worth doing before the close PR.
+
+- [x] T047 [US2] (finding 1, HIGH) Add cases to `apps/client/tests/markdown/linkPolicy.test.ts` for a control character after a valid scheme (`https://e.x/\u0001a`, `mailto:a@b.c\u0000`, `http://e.x/a\tb`) that return `null`. Prove it with a mutant: delete `CONTROL.test(target) ||` in `apps/client/src/components/markdown/linkPolicy.ts:12`, see the new case fail, restore. Command: `pnpm --filter @micold/client test -- tests/markdown/linkPolicy.test.ts tests/markdown/safety.test.tsx`.
+- [x] T048 [US4] (finding 2, HIGH) Give `perf.test.tsx` and `perfLarge.test.tsx` a recorded red by mutation: disable the `Block` memo comparator in `apps/client/src/components/markdown/Markdown.tsx` (return `false`), run each file in its own jest process, record the ratios that now fail in `tdd/cycle-log.md`, restore. If the ratio does not fail, record that the test cannot catch it and replace the assertion (for example an absolute budget) with one that does.
+- [x] T049 [P] (finding 3, MED) Record a red by mutation in `tdd/cycle-log.md` for the Review A fixes of M1 (`0112be3f2`: Enter on a link, decoded destinations, badge images, alt text) and M2 (`7ab4cdad4`: highlighter throw, stale copy outcome, `isFenceClosed` closers); one mutation per fix, restored.
+- [x] T050 [P] [US4] (finding 4, MED) Resolve the `React.memo` on `Markdown` (`apps/client/src/components/markdown/Markdown.tsx:47`): either add a case to `tests/markdown/reuse.test.tsx` that fails without it (the component body does not re-run for equal props) or correct the red-evidence sentence at `tasks.md:20`, which names this mutation. Command: `pnpm --filter @micold/client test -- tests/markdown/reuse.test.tsx`.
+- [x] T051 [P] [US3] (finding 5, MED) In `tests/markdown/streaming.test.tsx:29-39` and `tests/markdown/reuse.test.tsx:32-39`, assert block stability on what survives in the tree (the host node of block 0 is the same instance after the update) in addition to or instead of the `renderBlock` and `lexSafely` spies.
+- [x] T052 [P] [US4] (finding 6, MED) Run `perf.test.tsx` and `perfLarge.test.tsx` three times each, record the ratios in `tdd/cycle-log.md` and the close PR body; if any run exceeds 1.2 without a code change, move the pair out of the merge gate and say so in `quickstart.md`.
+- [x] T053 [P] (finding 7, MED) Move the 300 KB case out of `tests/markdown/Markdown.test.tsx` into its own file so the file passes at the 768 MB heap: `NODE_OPTIONS=--max-old-space-size=768 pnpm --filter @micold/client test -- tests/markdown/Markdown.test.tsx`.
+- [x] T054 (second half declined, see ledger *Declined review findings*) [P] (findings 8, 9, LOW to MED) In `apps/client/e2e/markdown.spec.ts` replace `waitForTimeout(300)` (line 44) with a wait on a condition, and make the "some feedback on every engine" case (line 73) assert one outcome per engine instead of either.
+- [ ] T055 (open until the close PR's `web client e2e` is green; the orchestrator's merge gate checks it) (finding 10, MED) Attach the passing CI client-e2e run for `apps/client/e2e/markdown.spec.ts` on Chromium, Firefox and WebKit to the close PR (T044), since no browser starts on the authoring host.
+- [ ] T056 (not done in this flow: `.specify/memory/tdd-profile.md` is shared; ledger *Follow-ups not done*) [P] (finding 12) Add a `typescript` stack to `.specify/memory/tdd-profile.md` (single, suite, exemplar, helpers `apps/client/tests/support/*`) and a `tdd/test-list.md` for this feature, then re-run `/speckit-tdd-verify specs/2377-markdown-session-view`.

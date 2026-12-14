@@ -95,6 +95,8 @@ jobs:
       # #2475: the e2e jobs (kube-e2e, local-stack-kind, client-e2e-stack) run when this is true: on
       # every event but a pull request, and on a pull request labeled `run-e2e` (or `full-ci`/`ci:full`).
       run_e2e: ${{ steps.verdict.outputs.run_e2e }}
+      # #2568: `mutants` runs on a pull request labeled `run-mutants` (or `full-ci`/`ci:full`) and on a dispatch.
+      run_mutants: ${{ steps.verdict.outputs.run_mutants }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -107,6 +109,7 @@ jobs:
           # existing run replays the original event payload and would not see the new label. `ci:full`
           # is an alias (#2382): it forces `rust=true` and every job on.
           E2E_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'run-e2e') }}
+          MUTANTS_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'run-mutants') }}
           FORCE_FULL_CI: ${{ contains(github.event.pull_request.labels.*.name, 'full-ci') || contains(github.event.pull_request.labels.*.name, 'ci:full') }}
         run: |
           set -o pipefail
@@ -128,6 +131,10 @@ jobs:
           # #2475: e2e on demand. Only a pull request without the label skips them.
           if [ "${{ github.event_name }}" != pull_request ] || [ "$FORCE_FULL_CI" = true ] \
             || [ "$E2E_LABEL" = true ]; then echo "run_e2e=true"; else echo "run_e2e=false"; fi >> "$GITHUB_OUTPUT"
+          # #2568: mutants on demand: the `run-mutants` label (or full-ci), or a dispatch. A pull
+          # request without the label, and a push, skip them (advisory; a scheduled run is a follow-up).
+          if [ "${{ github.event_name }}" = workflow_dispatch ] || { [ "${{ github.event_name }}" = pull_request ] \
+            && { [ "$FORCE_FULL_CI" = true ] || [ "$MUTANTS_LABEL" = true ]; }; }; then echo "run_mutants=true"; else echo "run_mutants=false"; fi >> "$GITHUB_OUTPUT"
           cat "$RUNNER_TEMP/offenders.txt"
           # #2382: the build plan. A plan that does not parse is dropped (empty), and every consumer
           # reads an empty plan as "everything".
@@ -765,7 +772,7 @@ jobs:
           fetch-depth: 0
       - name: Fetch the base branch
         env:
-          BASE: ${{ github.base_ref }}
+          BASE: ${{ github.base_ref || 'main' }}
         run: git fetch --no-tags origin "$BASE:refs/remotes/origin/$BASE"
       # #2382 M4b: one lcov file per `test` leg (shard); the reader adds their hit counts up.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -792,11 +799,12 @@ jobs:
   # crate's tests under nextest. Slow (#2417: the baseline alone took ~11 minutes cold, so one job
   # timed out before testing a mutant), so the mutants are split over 4 shards, each capped at 45
   # minutes, and it is skipped on a documentation-only change. Whether red blocks is
-  # GUARDRAIL_MUTANTS_BLOCK (advisory by default).
+  # GUARDRAIL_MUTANTS_BLOCK (advisory by default). #2568: on demand only (label `run-mutants`,
+  # `full-ci`/`ci:full`, or a dispatch, which diffs against main); a skipped job satisfies `ci-complete`.
   mutants:
     name: mutants on the diff (${{ matrix.shard }}/4)
     needs: classify
-    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.classify.result == 'success' && needs.classify.outputs.docs_only != 'true' && needs.classify.outputs.plan_rust == 'true' }}
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch') && needs.classify.result == 'success' && needs.classify.outputs.run_mutants == 'true' && needs.classify.outputs.docs_only != 'true' && needs.classify.outputs.plan_rust == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
@@ -816,7 +824,7 @@ jobs:
           save-if: ${{ matrix.shard == 0 }}
       - name: Fetch the base branch
         env:
-          BASE: ${{ github.base_ref }}
+          BASE: ${{ github.base_ref || 'main' }}
         run: git fetch --no-tags origin "$BASE:refs/remotes/origin/$BASE"
       - name: Allow the namespace tests the unmutated baseline runs
         # Same setup as the test job: the orchestrator netns proof runs under `unshare -rn` and
@@ -841,7 +849,7 @@ jobs:
           sudo install -m 0755 cargo-mutants /usr/local/bin/
       - name: Mutate the changed lines
         env:
-          BASE: ${{ github.base_ref }}
+          BASE: ${{ github.base_ref || 'main' }}
           MUTANTS_SHARD: ${{ matrix.shard }}/4
         run: scripts/mutants-diff.sh "origin/$BASE" mutants-diff-out
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

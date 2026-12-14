@@ -6,20 +6,22 @@
 # session `activity` in --sessions (a JSON array or {"sessions": [...]} of rows with `id`), else n/a.
 # Checks come from `gh pr view <pr> --json statusCheckRollup`: "pass 3, pending 1, failed none".
 # The gate is --gate, else the first word of `supervisor.sh gate --running 0` (resources only; the
-# cap is the status form's own queue reason). Exit 2: usage or unreadable input.
+# cap is the status form's own queue reason). `gh` gets the repo from --repo, $GH_REPO or `gh repo view`;
+# a PR with no resolvable repo is exit 2. Legacy commit statuses (`.state`) count: FAILURE/ERROR red,
+# PENDING/EXPECTED running. Exit 2: usage or unreadable input.
 set -uo pipefail
 here="$(dirname "$0")"
-ledger=""; sessions=""; gate=""
+ledger=""; sessions=""; gate=""; repo="${GH_REPO:-}"
 while [ $# -gt 0 ]; do
   case "$1" in
-    --ledger|--sessions|--gate) [ $# -ge 2 ] || { echo "$1 needs a value" >&2; exit 2; } ;;
+    --ledger|--sessions|--gate|--repo) [ $# -ge 2 ] || { echo "$1 needs a value" >&2; exit 2; } ;;
   esac
   case "$1" in
-    --ledger) ledger="$2"; shift 2 ;; --sessions) sessions="$2"; shift 2 ;; --gate) gate="$2"; shift 2 ;;
-    *) echo "usage: bot-live.sh --ledger <bot.yml> [--sessions <file>] [--gate PASS|FAIL]" >&2; exit 2 ;;
+    --ledger) ledger="$2"; shift 2 ;; --sessions) sessions="$2"; shift 2 ;; --gate) gate="$2"; shift 2 ;; --repo) repo="$2"; shift 2 ;;
+    *) echo "usage: bot-live.sh --ledger <bot.yml> [--sessions <file>] [--gate PASS|FAIL] [--repo <owner/name>]" >&2; exit 2 ;;
   esac
 done
-[ -n "$ledger" ] || { echo "usage: bot-live.sh --ledger <bot.yml> [--sessions <file>] [--gate PASS|FAIL]" >&2; exit 2; }
+[ -n "$ledger" ] || { echo "usage: bot-live.sh --ledger <bot.yml> [--sessions <file>] [--gate PASS|FAIL] [--repo <owner/name>]" >&2; exit 2; }
 sess='[]'
 [ -z "$sessions" ] || sess="$(jq -c 'if type == "object" then .sessions else . end' "$sessions")" || exit 2
 # one "<unit> <session|-> <pr|->" line per ledger unit
@@ -39,11 +41,17 @@ while read -r unit sid pr; do
   act="$(jq -r --arg s "$sid" '[.[] | select(.id == $s) | .activity][0] // "n/a"' <<<"$sess")"
   checks=none
   if [ "$pr" != - ]; then
-    checks="$(gh pr view "$pr" --json statusCheckRollup 2>/dev/null | jq -r '
+    if [ -z "$repo" ]; then
+      repo="$(gh repo view --json nameWithOwner -q .nameWithOwner 2>/dev/null)"
+      [ -n "$repo" ] || { echo "bot-live.sh: no repo: pass --repo <owner/name> or set GH_REPO" >&2; exit 2; }
+    fi
+    checks="$(gh pr view "$pr" --repo "$repo" --json statusCheckRollup 2>/dev/null | jq -r '
       (.statusCheckRollup // []) as $c
       | ([$c[] | select((.conclusion // "") | IN("FAILURE","TIMED_OUT","CANCELLED","STARTUP_FAILURE"))
-              | (.name // .context // "check")]) as $red
-      | ([$c[] | select((.status // "COMPLETED") != "COMPLETED")]) as $run
+              | (.name // .context // "check")]) as $red0
+      | ([$c[] | select((.state // "") | IN("FAILURE","ERROR")) | (.context // .name // "check")]) as $red1
+      | ($red0 + $red1) as $red
+      | ([$c[] | select(((.status // "COMPLETED") != "COMPLETED") or ((.state // "") | IN("PENDING","EXPECTED")))]) as $run
       | "pass \(($c | length) - ($red | length) - ($run | length)), pending \($run | length), failed \(if $red == [] then "none" else $red | join("/") end)"')" \
       || checks="n/a"
     [ -n "$checks" ] || checks="n/a"

@@ -2288,6 +2288,14 @@ impl DaemonState {
         self.config.get().map(|runtime| runtime.current())
     }
 
+    /// The maximum worktree depth in force (spec 2286, FR-001), read on every call so a live edit
+    /// applies to the next create: 3 when the daemon started without a file.
+    pub fn max_depth(&self) -> micold_core::depth::MaxDepth {
+        self.config_current()
+            .map(|config| config.session.max_depth())
+            .unwrap_or_default()
+    }
+
     /// This daemon's start script as its configuration file names it now (not as the watcher last
     /// applied it), and whether it may change it (#2061 M6a3b). **Blocking**: the file is read.
     pub fn startup_script(
@@ -6940,7 +6948,7 @@ impl DaemonState {
         &self,
         project: &Path,
         dir_name: &str,
-        parent: Option<&micold_core::worktree_parent::ParentChoice>,
+        parent: Option<&micold_core::worktree_parent::Placement>,
     ) {
         if let Err(e) = self.try_record_worktree_parent(project, dir_name, parent) {
             tracing::warn!(%e, "recording the worktree's parent failed");
@@ -6952,11 +6960,26 @@ impl DaemonState {
         &self,
         project: &Path,
         dir_name: &str,
-        parent: Option<&micold_core::worktree_parent::ParentChoice>,
+        parent: Option<&micold_core::worktree_parent::Placement>,
     ) -> std::io::Result<()> {
         self.lock()
             .catalog
             .record_worktree_parent(project, dir_name, parent)
+    }
+
+    /// Where a new worktree of `project` under `choice` goes, at the depth the maximum in force
+    /// admits (spec 2286, FR-004); a refusal when it would be deeper.
+    pub fn place_worktree(
+        &self,
+        project: &Path,
+        choice: Option<micold_core::worktree_parent::ParentChoice>,
+    ) -> Result<Option<micold_core::worktree_parent::Placement>, micold_core::depth::DepthRefusal>
+    {
+        micold_core::worktree_parent::place(
+            choice,
+            &self.worktree_parent_views(project),
+            self.max_depth(),
+        )
     }
 
     /// A worktree of `project` was deleted: its children become removed, its own entries go
