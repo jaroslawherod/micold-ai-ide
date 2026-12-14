@@ -1,10 +1,12 @@
-// A viewer reads but changes nothing, end to end on the real stack (#1736, US2, Constitution I): the
-// owner signs in by the local link and starts a structured session (the stand-in `claude` of
-// fake-cli); a second browser context signs in through the fake provider as an invited viewer and
-// opens it. Chromium, Firefox and WebKit (playwright.stack.config.ts).
+// A viewer reads but changes nothing, end to end on the real stack (#1736 US1, US3, Constitution I):
+// the owner signs in through the fake provider and starts a session (the stand-in `claude` of
+// fake-cli); a second browser context signs in as an invited viewer and opens it. The viewer's view
+// has the live transcript and no composer or changing control; the owner's has them; a role change
+// shows or hides them in place. The server's refusal is covered by `ws_viewer.rs`. Chromium, Firefox
+// and WebKit (playwright.stack.config.ts).
 import { join } from "node:path";
 import { type Page } from "@playwright/test";
-import { asIdentity, expect, invite, test } from "./fixtures";
+import { asIdentity, expect, invite, setRole, test } from "./fixtures";
 import { STACK_WEB_PORT, startStack, type Stack } from "./stackProcess";
 
 const WEB = `http://127.0.0.1:${STACK_WEB_PORT}`;
@@ -42,25 +44,98 @@ async function startStructured(page: Page): Promise<string> {
   return (await page.getByTestId("session-title").textContent()) ?? "";
 }
 
-/** Signs `page` in through the fake provider as an invited viewer and opens session `name`. */
-async function openAsViewer(page: Page, name: string): Promise<void> {
-  await signInAs(page, VIEWER, "viewer");
-  await page.getByTestId("session-row").filter({ hasText: name }).click({ timeout: 60_000 });
-  await expect(page.getByTestId("transcript-view")).toBeVisible({ timeout: 30_000 });
+/** Starts a Terminal session from the signed-in owner's dialog; returns its name as the header shows it. */
+async function startTerminal(page: Page): Promise<string> {
+  await page.getByTestId("new-session-fab").click();
+  const dialog = page.getByTestId("new-session-dialog");
+  await dialog.getByTestId("new-session-next").click();
+  await dialog.getByRole("radio", { name: "Terminal" }).click({ timeout: 60_000 });
+  await dialog.getByRole("button", { name: "Start" }).click();
+  await expect(page.getByTestId("terminal-view")).toBeVisible({ timeout: 30_000 });
+  return (await page.getByTestId("session-title").textContent()) ?? "";
 }
 
-test("US2-1: a viewer's prompt is refused on the existing error surface and never reaches the session", async ({ page, browser }) => {
+/**
+ * Signs `page` in through the fake provider as an invited viewer and opens session `name`; resolves
+ * to the viewer's user id, read from the `auth_ok` the socket receives (the role hook's key).
+ */
+async function openAsViewer(page: Page, name: string): Promise<string> {
+  let id: string | undefined;
+  page.on("websocket", (socket) =>
+    socket.on("framereceived", ({ payload }) => {
+      if (typeof payload !== "string" || !payload.includes('"auth_ok"')) return;
+      const message = JSON.parse(payload) as { type?: string; user?: { id?: string } };
+      if (message.type === "auth_ok" && message.user?.id) id = message.user.id;
+    }),
+  );
+  await signInAs(page, VIEWER, "viewer");
+  await page.getByTestId("session-row").filter({ hasText: name }).click({ timeout: 60_000 });
+  await expect(page.getByTestId("session-title")).toHaveText(name, { timeout: 30_000 });
+  await expect.poll(() => id, { timeout: 30_000 }).toBeTruthy();
+  return id!;
+}
+
+/** Every changing control of the session view (FR-004, session part); interrupt has no control in the web client. */
+const CHANGING = ["composer-input", "composer-menu", "model-chip", "effort-chip", "mode-chip", "session-menu", "end-session-action", "rename-session-action"];
+
+async function expectNoChangingControl(page: Page): Promise<void> {
+  await expect(page.getByLabel("Prompt")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Send" })).toHaveCount(0);
+  for (const id of CHANGING) await expect(page.getByTestId(id), id).toHaveCount(0);
+}
+
+// One test: each identity signs in once (an invite is one-shot), and the steps share its two pages.
+test("US1, US3: the viewer reads live with no composer or action, the owner has them, and a role change shows them in place", async ({ page, browser }) => {
+  test.setTimeout(300_000);
   const name = await startStructured(page);
   const viewerContext = await browser.newContext();
   const viewer = await viewerContext.newPage();
-  await openAsViewer(viewer, name);
-  // The composer is still mounted for a viewer until M2 hides it: the server is the guard.
-  await viewer.getByLabel("Prompt").fill("from the viewer");
-  await viewer.getByRole("button", { name: "Send" }).click();
-  await expect(viewer.getByRole("alert")).toContainText("Only the orchestrator's owner may change this.", { timeout: 30_000 });
-  // The owner's transcript shows no new user turn, and the agent never answered one.
-  const transcript = page.getByTestId("transcript-view");
-  await expect(transcript).not.toContainText("from the viewer");
-  await expect(transcript).not.toContainText("Echo: from the viewer");
+  const id = await openAsViewer(viewer, name);
+  const seen = viewer.getByTestId("transcript-view");
+  await expect(seen).toBeVisible({ timeout: 30_000 });
+
+  await test.step("US1-1, US1-2, US1-4, US3: the owner has the composer and actions, the viewer none", async () => {
+    await expect(page.getByTestId("composer-input")).toBeVisible();
+    for (const control of ["model-chip", "effort-chip", "mode-chip", "session-menu"]) await expect(page.getByTestId(control), control).toBeVisible();
+    await expectNoChangingControl(viewer);
+  });
+
+  await test.step("US1-1: the transcript is live for the viewer", async () => {
+    await page.getByLabel("Prompt").fill("hello from the owner");
+    await page.getByRole("button", { name: "Send" }).click();
+    await expect(seen).toContainText("Echo: hello from the owner", { timeout: 30_000 });
+  });
+
+  await test.step("US1-3: a permission prompt is information for the viewer, with no allow or deny", async () => {
+    await page.getByLabel("Prompt").fill("run the tests, ask permission first");
+    await page.getByRole("button", { name: "Send" }).click();
+    const card = viewer.getByTestId("permission-card").last();
+    await expect(card).toContainText("Bash asks for permission", { timeout: 30_000 });
+    await expect(card).toContainText("npm test");
+    await expect(card.getByRole("button", { name: "Allow", exact: true })).toHaveCount(0);
+    await expect(card.getByRole("button", { name: "Deny", exact: true })).toHaveCount(0);
+    await page.getByTestId("permission-card").last().getByRole("button", { name: "Allow", exact: true }).click();
+    await expect(seen).toContainText("Echo: permission allow", { timeout: 30_000 });
+    await expectNoChangingControl(viewer);
+  });
+
+  await test.step("FR-004: the viewer's terminal pane is a read-only notice, no terminal is opened", async () => {
+    const terminal = await startTerminal(page);
+    await viewer.getByTestId("session-row").filter({ hasText: terminal }).click({ timeout: 30_000 });
+    await expect(viewer.getByTestId("read-only-notice")).toBeVisible({ timeout: 30_000 });
+    await expect(viewer.getByTestId("terminal-view")).toHaveCount(0);
+    await viewer.getByTestId("session-row").filter({ hasText: name }).click();
+    await expect(seen).toBeVisible({ timeout: 30_000 });
+  });
+
+  await test.step("US1-5, SC-004: a role change shows and hides the composer within 5 s without a reload", async () => {
+    let loads = 0;
+    viewer.on("load", () => (loads += 1));
+    await setRole(id, "operator");
+    await expect(viewer.getByTestId("composer-input")).toBeVisible({ timeout: 5_000 });
+    await setRole(id, "viewer");
+    await expect(viewer.getByTestId("composer-input")).toHaveCount(0, { timeout: 5_000 });
+    expect(loads, "no reload").toBe(0);
+  });
   await viewerContext.close();
 });

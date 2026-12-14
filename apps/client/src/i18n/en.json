@@ -139,6 +139,7 @@
   "terminal.reconnecting": "Connection lost. The terminal resumes when it is back.",
   "terminal.gap": "[{count, plural, one {# byte} other {# bytes}} of output were dropped]",
   "terminal.webOnly": "The terminal is available in the web client only.",
+  "readOnly.terminal": "You are a viewer: you can read this session, but not use its terminal.",
   "refusal.unknownProvider": "That daemon does not offer this provider.",
   "refusal.unsupported": "This request is not supported here.",
   "refusal.githubTokensMoved": "This daemon takes its GitHub tokens from the orchestrator: set them under Settings, GitHub tokens.",

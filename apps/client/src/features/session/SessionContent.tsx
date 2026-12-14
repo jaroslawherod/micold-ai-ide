@@ -6,6 +6,7 @@ import { Pressable, View } from "react-native";
 import { Text, useTheme } from "react-native-paper";
 import { BACK_ICON, IconAction } from "../../components/IconAction";
 import { OverflowMenu } from "../../components/OverflowMenu";
+import { useMayChange } from "../../api/useMayChange";
 import { useFocusRing } from "../../platform/focusRing";
 import type { LocationId, SessionId } from "@micold/protocol";
 import { useT } from "../../i18n/IntlProvider";
@@ -44,6 +45,7 @@ export function SessionContent({
   wide?: boolean;
 }) {
   const t = useT();
+  const mayChange = useMayChange();
   const theme = useTheme();
   const snapshot = useSnapshot((s) => s.snapshot);
   // The terminal sessions shown since sign-in stay kept, hidden, so switching back keeps
@@ -104,9 +106,9 @@ export function SessionContent({
             {t("session.unreachable")}
           </Text>
         ) : null}
-        {terminal ? <TerminalPasteAction sessionId={sessionId} /> : null}
+        {terminal && mayChange ? <TerminalPasteAction sessionId={sessionId} /> : null}
         {terminal && wide ? <SideBySideAction others={others} split={!!companion} onPick={(other) => setPair([sessionId, other])} onClose={() => setPair(null)} /> : null}
-        {daemon ? (
+        {daemon && mayChange ? (
           <OverflowMenu
             label={t("session.menu")}
             testID="session-menu"
@@ -129,7 +131,7 @@ export function SessionContent({
           {t("session.envReceived", { names: session.envReceived.join(", ") })}
         </Text>
       ) : null}
-      {daemon && asking === "end" ? (
+      {daemon && mayChange && asking === "end" ? (
         <EndSessionDialog
           visible
           daemon={daemon}
@@ -142,7 +144,7 @@ export function SessionContent({
           }}
         />
       ) : null}
-      {daemon && asking === "rename" ? (
+      {daemon && mayChange && asking === "rename" ? (
         <RenameDialog visible daemon={daemon} session={sessionId} current={session?.displayName ?? ""} onDismiss={() => setAsking(null)} onRenamed={() => setAsking(null)} />
       ) : null}
       <TerminalPanes
