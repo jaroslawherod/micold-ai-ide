@@ -46,7 +46,9 @@ use micold_core::worktree::{
     self, explain_directory_taken, explain_reserved_name, BlockReason, BranchOrigin,
     BranchSituation, CreateError, CreateMode,
 };
-use micold_core::worktree_parent::{neighbourhood, ParentChoice, ParentSide, ParentView};
+use micold_core::worktree_parent::{
+    neighbourhood, ParentChoice, ParentSide, ParentView, Placement,
+};
 use serde_json::{json, Value};
 use tokio_util::sync::CancellationToken;
 
@@ -1367,6 +1369,7 @@ async fn create_derived_worktree(
     })
     .await?;
     let parent = parent_choice(&who, &project, &scope, request.parent())?;
+    let parent = admit(state, &project.path, parent, None)?;
     let Some((repo, true)) = state.project_repo(&project.path) else {
         return Err(OpError::invalid_input(
             "this project is not a git repository, so it has no worktrees",
@@ -1640,12 +1643,6 @@ async fn create_literal_worktree(
     })
     .await?;
     let parent = parent_choice(&who, &project, &scope, parent.as_ref())?;
-    let Some((repo, true)) = state.project_repo(&project.path) else {
-        return Err(OpError::invalid_input(
-            "this project is not a git repository, so it has no worktrees",
-        ));
-    };
-
     let dir_name = match &name {
         Some(name) => checked_dir_name(name)?,
         None => {
@@ -1658,6 +1655,13 @@ async fn create_literal_worktree(
             derived
         }
     };
+    let parent = admit(state, &project.path, parent, Some(&dir_name))?;
+    let Some((repo, true)) = state.project_repo(&project.path) else {
+        return Err(OpError::invalid_input(
+            "this project is not a git repository, so it has no worktrees",
+        ));
+    };
+
     let checked = branch.clone();
     blocking(move || {
         GitCli::new()
@@ -1736,7 +1740,7 @@ async fn create_with_optional_session(
     names: DerivedNames,
     mode: CreateMode,
     start: Option<&StartSession>,
-    parent: Option<&ParentChoice>,
+    parent: Option<&Placement>,
     asked: tokio::time::Instant,
 ) -> Result<Option<Value>, OpError> {
     let _shared = SharedTask::new(
@@ -1749,7 +1753,19 @@ async fn create_with_optional_session(
         let setup = ops::create_worktree(state, project.to_path_buf(), names, mode, None)
             .await
             .map_err(|failure| create_failure(scope, failure))?;
-        state.record_worktree_parent(project, &dir_name, parent);
+        // The depth limit counts from the link (spec 2286): a link asked for must be recorded,
+        // as in the path that starts a session.
+        match parent {
+            Some(_) => state
+                .try_record_worktree_parent(project, &dir_name, parent)
+                .map_err(|e| {
+                    OpError::service_error(format!(
+                        "worktree \"{dir_name}\" was created, but its parent link could not be \
+                         recorded: {e}; delete it, or retry under another name"
+                    ))
+                })?,
+            None => state.record_worktree_parent(project, &dir_name, None),
+        }
         return Ok(Some(serde_json::json!({ "setup": setup_word(setup) })));
     };
     let cli = start.ai_cli.unwrap_or_else(|| state.default_ai_cli());
@@ -2484,6 +2500,25 @@ async fn create_session(
         Ok((who, project, cwd))
     })
     .await?;
+    // Before policy, mode, occupancy and the CLI (spec 2286, FR-005); `start_session` and resume
+    // are never refused for depth.
+    if let WorktreeRef::Named(dir) = &worktree {
+        let (depth, max) = (
+            micold_core::worktree_parent::depth_of(
+                &state.worktree_parent_views(&project.path),
+                Some(dir),
+            ),
+            state.max_depth(),
+        );
+        if depth.0 > max.get() {
+            let refusal = micold_core::depth::DepthRefusal {
+                attempted: depth,
+                max,
+                target: micold_core::depth::RefusalTarget::Session(dir.clone()),
+            };
+            return Err(OpError::new(ErrorCategory::DepthLimit, refusal.message()));
+        }
+    }
     let cli = match ai_cli {
         Some(cli) => cli,
         None => state.default_ai_cli(),
@@ -2801,6 +2836,24 @@ fn insert_parent(row: &mut Value, view: Option<&ParentView>) {
         row["parent"] = json!(view.name);
         row["parent_state"] = json!(view.state.as_str());
     }
+}
+
+/// Admit a new worktree under `parent` at the maximum depth in force (spec 2286, FR-004): the
+/// placement to record, or `depth_limit` before anything is created. `dir` is the new worktree's
+/// directory when the call already knows it.
+fn admit(
+    state: &DaemonState,
+    project: &Path,
+    parent: Option<ParentChoice>,
+    dir: Option<&str>,
+) -> Result<Option<Placement>, OpError> {
+    state.place_worktree(project, parent).map_err(|refusal| {
+        let refusal = match dir {
+            Some(dir) => refusal.naming(dir),
+            None => refusal,
+        };
+        OpError::new(ErrorCategory::DepthLimit, refusal.message())
+    })
 }
 
 /// The parent a new worktree is recorded with (spec 1857, FR-001, FR-002; research R4, R5): the

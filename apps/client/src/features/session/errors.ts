@@ -128,6 +128,11 @@ const REFUSALS: Readonly<Record<string, MessageId>> = {
   // The owner's users screen (#1953 FR-005, FR-014).
   last_owner: "refusal.lastOwner",
   unknown_user: "refusal.unknownUser",
+  // A project's Issue tracker setting refuses the read (#2341 FR-011).
+  tracker_none: "refusal.tracker.trackerNone",
+  tracker_other: "refusal.tracker.trackerOther",
+  no_github_repository: "refusal.tracker.noGithubRepository",
+  github_repository_forbidden: "refusal.tracker.githubRepositoryForbidden",
 };
 
 export const REFUSAL_REASONS: readonly string[] = Object.keys(REFUSALS);

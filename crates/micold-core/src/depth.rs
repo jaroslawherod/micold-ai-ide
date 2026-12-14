@@ -1,0 +1,214 @@
+//! Depth and role of a location on the worktree parent chain (spec 2286 M1).
+//!
+//! `default` is depth 0; a worktree is its parent's depth plus one, or 1 when it has no recorded
+//! parent. The daemon refuses an agent tool call that would create a worktree deeper than
+//! `session.max_depth`, or a new session in a worktree deeper than it.
+
+use serde::Serialize;
+
+/// The depth of a location: 0 for `default`, a worktree's fixed at its creation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Depth(pub u8);
+
+/// The maximum depth in force, `session.max_depth`: range 1 to 4 (`HARD_MAX = 4`); no other value
+/// is constructible.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MaxDepth(u8);
+
+impl MaxDepth {
+    pub const HARD_MAX: u8 = 4;
+
+    pub fn get(self) -> u8 {
+        self.0
+    }
+}
+
+impl Default for MaxDepth {
+    fn default() -> Self {
+        Self(3)
+    }
+}
+
+impl TryFrom<i64> for MaxDepth {
+    type Error = String;
+
+    fn try_from(value: i64) -> Result<Self, Self::Error> {
+        match u8::try_from(value) {
+            Ok(n @ 1..=Self::HARD_MAX) => Ok(Self(n)),
+            _ => Err(format!(
+                "`session.max_depth` must be a whole number from 1 to {}, not {value}",
+                Self::HARD_MAX
+            )),
+        }
+    }
+}
+
+/// The role of a location, derived from its depth and the maximum; never stored.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Role {
+    Bot,
+    Lead,
+    Worker,
+}
+
+impl Role {
+    pub fn of(depth: Depth, max: MaxDepth) -> Self {
+        match depth.0 {
+            0 => Role::Bot,
+            d if d >= max.get() => Role::Worker,
+            _ => Role::Lead,
+        }
+    }
+}
+
+/// What a depth refusal was about: drives the message form.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RefusalTarget {
+    /// A worktree to be created: its directory name when known, `None` in the derived form.
+    NewWorktree(Option<String>),
+    /// A new session in this existing worktree.
+    Session(String),
+}
+
+/// A `depth_limit` refusal: the daemon maps it to `ErrorCategory::DepthLimit`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DepthRefusal {
+    pub attempted: Depth,
+    pub max: MaxDepth,
+    pub target: RefusalTarget,
+}
+
+impl DepthRefusal {
+    /// The same refusal of a new worktree, naming its directory.
+    pub fn naming(self, dir: &str) -> Self {
+        Self {
+            target: RefusalTarget::NewWorktree(Some(dir.to_string())),
+            ..self
+        }
+    }
+
+    pub fn message(&self) -> String {
+        let (depth, max) = (self.attempted.0, self.max.get());
+        let limit = format!("deeper than the maximum depth {max} set by session.max_depth");
+        const HAND_UP: &str = "hand this work to your parent session (send_parent_input)";
+        match &self.target {
+            RefusalTarget::NewWorktree(dir) => {
+                let what = match dir {
+                    Some(dir) => format!("worktree \"{dir}\""),
+                    None => "a new worktree".to_string(),
+                };
+                format!("creating {what} would put it at depth {depth}, {limit}; do not create it: {HAND_UP}")
+            }
+            RefusalTarget::Session(dir) => format!(
+                "worktree \"{dir}\" is at depth {depth}, {limit}; no new session may be created there: {HAND_UP}"
+            ),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn max(n: i64) -> MaxDepth {
+        MaxDepth::try_from(n).expect("valid maximum")
+    }
+
+    #[test]
+    fn max_depth_accepts_both_ends_of_the_range() {
+        for n in 1..=4 {
+            assert_eq!(max(n).get() as i64, n, "1 to 4 are valid maximums");
+        }
+    }
+
+    #[test]
+    fn max_depth_refuses_values_outside_the_range_naming_the_setting() {
+        for n in [0, 5, -1] {
+            let err = MaxDepth::try_from(n).expect_err("outside 1 to 4 is refused");
+            assert!(
+                err.contains("session.max_depth") && err.contains("1 to 4"),
+                "the error names the setting and the range: {err}"
+            );
+        }
+    }
+
+    #[test]
+    fn max_depth_defaults_to_three_with_a_hard_maximum_of_four() {
+        assert_eq!(MaxDepth::default().get(), 3, "the default maximum is 3");
+        assert_eq!(MaxDepth::HARD_MAX, 4, "no maximum above 4 exists");
+    }
+
+    #[test]
+    fn depth_zero_is_the_bot_for_every_maximum() {
+        for n in 1..=4 {
+            assert_eq!(Role::of(Depth(0), max(n)), Role::Bot, "default is the bot");
+        }
+    }
+
+    #[test]
+    fn role_is_lead_below_the_maximum_and_worker_at_it() {
+        for n in 2..=4u8 {
+            let m = max(n as i64);
+            assert_eq!(
+                Role::of(Depth(n - 1), m),
+                Role::Lead,
+                "below the maximum leads"
+            );
+            assert_eq!(Role::of(Depth(n), m), Role::Worker, "at the maximum works");
+            assert_eq!(
+                Role::of(Depth(n + 1), m),
+                Role::Worker,
+                "beyond it works too"
+            );
+        }
+    }
+
+    #[test]
+    fn depth_one_is_a_worker_under_maximum_one() {
+        assert_eq!(
+            Role::of(Depth(1), max(1)),
+            Role::Worker,
+            "max 1 has no leads"
+        );
+    }
+
+    #[test]
+    fn role_serialises_in_snake_case() {
+        let texts: Vec<String> = [Role::Bot, Role::Lead, Role::Worker]
+            .iter()
+            .map(|r| serde_json::to_string(r).unwrap())
+            .collect();
+        assert_eq!(texts, ["\"bot\"", "\"lead\"", "\"worker\""], "wire names");
+    }
+
+    #[test]
+    fn refusal_messages_follow_the_contract() {
+        let refusal = |target| DepthRefusal {
+            attempted: Depth(4),
+            max: max(3),
+            target,
+        };
+        assert_eq!(
+            refusal(RefusalTarget::NewWorktree(Some("feat-x".into()))).message(),
+            "creating worktree \"feat-x\" would put it at depth 4, deeper than the maximum depth 3 \
+             set by session.max_depth; do not create it: hand this work to your parent session \
+             (send_parent_input)",
+            "literal form names the directory"
+        );
+        assert_eq!(
+            refusal(RefusalTarget::NewWorktree(None)).message(),
+            "creating a new worktree would put it at depth 4, deeper than the maximum depth 3 \
+             set by session.max_depth; do not create it: hand this work to your parent session \
+             (send_parent_input)",
+            "derived form says a new worktree"
+        );
+        assert_eq!(
+            refusal(RefusalTarget::Session("C".into())).message(),
+            "worktree \"C\" is at depth 4, deeper than the maximum depth 3 set by \
+             session.max_depth; no new session may be created there: hand this work to your \
+             parent session (send_parent_input)",
+            "session form names the worktree"
+        );
+    }
+}
