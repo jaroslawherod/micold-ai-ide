@@ -23,7 +23,7 @@ shapes:
 | `shell suites` | runs the suites the [build plan](#the-build-plan-ci-plansh) lists (#2463); skipped on a proven main push, and on a pull request whose plan lists none | **skipped** |
 | `build + test (ubuntu-latest)` | runs; skipped on a pull request with no Rust-affecting path | **skipped** |
 | `static Linux daemons (musl)` | runs; skipped on a pull request with no Rust-affecting path | **skipped** |
-| `mutants on the diff` | pull requests only, and only with a Rust-affecting path | **skipped** |
+| `mutants on the diff` | [on demand](#mutants-on-demand) only (#2568): a pull request labeled `run-mutants`, or a dispatch, and only with a Rust-affecting path | **skipped** |
 | `assertion freeze (advisory)` | runs; skipped on a proven main push | **skipped** |
 | `sandbox against a real runtime (linux)` | [on demand](#e2e-on-demand) on a pull request (#2527: ~19 min); main pushes, nightly and dispatch always | **skipped** |
 | `remote daemon over a real sshd (linux)` | runs on main pushes and nightly; on a pull request only with [daemon-runtime paths](#path-gated-jobs) or `full-ci` | **skipped** |
@@ -348,7 +348,7 @@ did not run at all (no result, cancelled) is already blocked. A documentation-on
   `save-if: github.ref == 'refs/heads/main'`. The cache key is the job, the toolchain and
   `Cargo.lock`; a pull request restores main's entry and writes none. Before, each PR saved its own
   copy (up to 1 GB for `test`), which pushed the repository past GitHub's 10 GB cache limit and
-  evicted main's entries. `mutants` runs on pull requests only, so it keeps saving its own, with
+  evicted main's entries. `mutants` runs on demand on a pull request or a dispatch only, so it keeps saving its own, with
   `save-if: matrix.shard == 0` (#2441): the key is the job id, not the shard, so the 4 shards share one entry
   and only shard 0 writes it (before, 3 of the 4 saves failed).
 - **pnpm and Playwright.** `setup-node` caches the pnpm store and `actions/cache` the Playwright
@@ -650,3 +650,16 @@ that check (v1.6.0).
 | `ci complete` is green but a job failed | The job is missing from the gate's `needs:`, or `if: always()` was dropped | Fix both, and check why `ci_gate_covers_every_job` did not catch it |
 | `documentation_is_not_read` fails on a literal that reads nothing | A fixture string that happens to name a real documentation path | Add it to the test's `ALLOWED` list with a reason |
 | A job fails in `Install … system dependencies` with `apt-get update` exit 100 and a 403 or timeout from a host this project does not use | A vendor repository the runner image preconfigures (Microsoft, Google Chrome) had an outage. `apt-get update` fails if *any* configured repository fails | Already handled: the step empties `/etc/apt/sources.list.d` except `ubuntu.sources` before updating, so only the Ubuntu archive is consulted. If this reappears, the archive itself is down — re-run |
+
+## Mutants on demand
+
+`mutants on the diff` (4 shards, 45 minutes each, advisory: `GUARDRAIL_MUTANTS_BLOCK=false`) took four
+runners on every Rust pull request, so since #2568 classify's `run_mutants` output is false on a pull
+request and the shards are skipped, not failed. `ci complete` counts the skip as passing and its
+gating is unchanged. The documentation-only and no-Rust-path skips still apply on top.
+
+- **On a pull request**: label it **`run-mutants`** (`full-ci` and `ci:full` also run it). Applying the
+  label starts a fresh run.
+- **Dispatch**: `gh workflow run ci.yml --ref <branch>` mutates the lines the branch changed against `main`.
+- The autopilot's own mutation step (`speckit-tdd-verify`) runs `scripts/mutants-diff.sh` locally and
+  does not depend on this job. A scheduled run on main with a tracking issue is a follow-up of #2568.
