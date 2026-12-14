@@ -18,7 +18,7 @@ covers everything A does not:
 - **Constitution:**
   - I: tests first.
   - II: multi-session safety.
-  - IV: local-first.
+  - IV: runs only as Kubernetes pods; state stays in the cluster.
   - VI: `cfg` arms for all three OSes.
   - VII: the user guide is updated when behaviour is user-facing.
   - VIII: UI composes shared components rather than styling widgets.
