@@ -15,6 +15,7 @@ use micold_core::client_api::origin::OriginAllowList;
 use micold_core::orchestrator::flow::{
     pkce_matches, Completed, Pending, Purpose, SignInFlow, AUTH_CODE_TTL_SECS,
 };
+use micold_core::orchestrator::metrics::{Metrics, RefusalKind};
 use micold_core::orchestrator::ratelimit::RateLimiter;
 use micold_core::orchestrator::signin::{
     decide, random_token, Issued, Outcome, ProviderIdentity, Refusal, TokenIssuer,
@@ -160,6 +161,8 @@ pub struct AuthHttp {
     codes: Mutex<Pending<Completed>>,
     limiter: Mutex<RateLimiter<String>>,
     started: std::time::Instant,
+    /// Counts each sign-in the limiter refuses (#1742, FR-009).
+    metrics: Arc<Metrics>,
 }
 
 impl std::fmt::Debug for AuthHttp {
@@ -222,7 +225,15 @@ impl AuthHttp {
             codes: Mutex::default(),
             limiter: Mutex::new(RateLimiter::new(10, Duration::from_secs(60))),
             started: std::time::Instant::now(),
+            metrics: Arc::default(),
         }
+    }
+
+    /// Count the sign-ins the limiter refuses in `metrics` (#1742, FR-009).
+    #[must_use]
+    pub fn with_metrics(mut self, metrics: Arc<Metrics>) -> Self {
+        self.metrics = metrics;
+        self
     }
 
     /// For the web e2e stack, a provider-configured orchestrator on loopback over plain http: the
@@ -403,10 +414,12 @@ impl AuthHttp {
             .unwrap_or(peer)
     }
 
-    /// Count an attempt of `key`; the 429 reply when the key used its window (FR-017).
+    /// Count an attempt of `key`; the 429 reply when the key used its window (FR-017). Each
+    /// refusal is counted as `sign_in_rate` (#1742, FR-009).
     fn limited(&self, key: &str) -> Option<Reply> {
         let now_ms = u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX);
         let refused = lock(&self.limiter).hit(&key.to_owned(), now_ms).err()?;
+        self.metrics.refused(RefusalKind::SignInRate);
         let secs =
             refused.retry_after.as_secs() + u64::from(refused.retry_after.subsec_nanos() > 0);
         Some(Reply::error(429, "rate_limited").with(format!("Retry-After: {}", secs.max(1))))

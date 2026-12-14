@@ -34,7 +34,9 @@ else podman; `MICOLD_CONTAINER_RUNTIME` picks one (`scripts/container-runtime.sh
 With `ops.enabled` the orchestrator runs `--ops-addr=0.0.0.0:<ops.port>`: `GET /healthz` answers
 200 whenever the process does, `GET /readyz` 200 once the registry is loaded and the link listener
 is bound (503 before). The startup and liveness probes use `/healthz`, the readiness probe `/readyz`,
-and the `<release>-orchestrator` Service exposes the port. No `/metrics` yet (#1742).
+and the `<release>-orchestrator` Service exposes the port. `GET /metrics` answers Prometheus text
+(#1742), and the pod carries `prometheus.io/scrape: "true"`, `prometheus.io/port: <ops.port>` and
+`prometheus.io/path: /metrics`, so an annotation-driven Prometheus scrapes it.
 
 Every pod runs as UID 65532 with `runAsNonRoot`, a read-only root filesystem, no privilege
 escalation, all capabilities dropped, the `RuntimeDefault` seccomp profile and no service account

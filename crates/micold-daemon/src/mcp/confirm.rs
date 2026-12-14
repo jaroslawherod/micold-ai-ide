@@ -228,6 +228,8 @@ pub struct Opened {
     pub prompt: DaemonMsg,
     pub deadline: Instant,
     pub answer: oneshot::Receiver<ConfirmOutcome>,
+    /// Withdrawals to broadcast: the prompts of the same call's earlier, timed-out attempts.
+    pub withdrawn: Vec<DaemonMsg>,
 }
 
 /// A follow-up whose id [`Registry::claim`] accepted: its call's checks run, then it asks
@@ -293,6 +295,28 @@ impl Registry {
         binding: Binding,
         now: Instant,
     ) -> Opened {
+        // The same agent repeating the same call without its id (#2522) would leave the timed-out
+        // attempt's dialog on screen ahead of this one, and the first Confirm would answer that
+        // stale prompt, not the call that waits. A retained prompt nobody follows up on is ended
+        // as expired; one a follow-up waits on, or an allow kept for one, stays.
+        let stale: Vec<u64> = self
+            .live
+            .iter()
+            .filter(|(_, live)| {
+                live.request.caller == request.caller
+                    && live.key == key
+                    && matches!(&live.phase, Phase::Retained { waiter, .. }
+                        if waiter.as_ref().is_none_or(oneshot::Sender::is_closed))
+            })
+            .map(|(id, _)| *id)
+            .collect();
+        let withdrawn = stale
+            .into_iter()
+            .map(|id| {
+                self.end_with(id, EndedOutcome::Expired, ConfirmOutcome::Expired(id));
+                DaemonMsg::ConfirmationWithdrawn { id }
+            })
+            .collect();
         self.next_id += 1;
         let id = self.next_id;
         let deadline = now + CONFIRM_TIMEOUT;
@@ -315,6 +339,7 @@ impl Registry {
             prompt,
             deadline,
             answer: rx,
+            withdrawn,
         }
     }
 
@@ -828,6 +853,52 @@ mod tests {
         assert_eq!(
             category(registry.claim(id, sid(1), &key(9))),
             ErrorCategory::NotFound
+        );
+    }
+
+    #[test]
+    fn a_repeated_call_replaces_the_retained_prompt_of_its_timed_out_twin() {
+        // #2522: the agent repeats a timed-out call without the id. Two dialogs for one call made
+        // the first Confirm answer the stale one, so the user had to click twice.
+        let t0 = Instant::now();
+        let (mut registry, stale, _) = retained(t0);
+        let opened = registry.open(request(sid(1)), key(9), Binding::None, t0);
+        assert_eq!(opened.withdrawn.len(), 1);
+        assert!(
+            matches!(opened.withdrawn[0], DaemonMsg::ConfirmationWithdrawn { id } if id == stale)
+        );
+        assert_eq!(registry.replay(t0).len(), 1);
+        // The stale id now answers as expired; a different call's or caller's prompt stays.
+        let follow = registry.claim(stale, sid(1), &key(9));
+        assert_eq!(category(follow), ErrorCategory::NeedsConfirmation);
+        let (mut other, _, _) = retained(t0);
+        let opened = other.open(request(sid(2)), key(9), Binding::None, t0);
+        assert!(opened.withdrawn.is_empty());
+        let opened = other.open(request(sid(1)), key(8), Binding::None, t0);
+        assert!(opened.withdrawn.is_empty());
+        assert_eq!(other.replay(t0).len(), 3);
+    }
+
+    #[test]
+    fn a_repeated_call_leaves_a_retained_prompt_a_follow_up_waits_on_and_replaces_a_closed_one() {
+        let t0 = Instant::now();
+        let (mut registry, id, _) = retained(t0);
+        let follow_up = registry.claim(id, sid(1), &key(9)).unwrap();
+        let Follow::Wait { mut answer, .. } = registry.follow(follow_up, t0) else {
+            panic!("a retained request is waited on");
+        };
+        let opened = registry.open(request(sid(1)), key(9), Binding::None, t0);
+        assert!(
+            opened.withdrawn.is_empty(),
+            "a live waiter keeps its prompt"
+        );
+        assert_eq!(registry.replay(t0).len(), 2);
+        // Once that follow-up is gone, the next repeat replaces the prompt.
+        answer.close();
+        let opened = registry.open(request(sid(1)), key(9), Binding::None, t0);
+        assert_eq!(opened.withdrawn.len(), 1);
+        assert!(
+            matches!(opened.withdrawn[0], DaemonMsg::ConfirmationWithdrawn { id: w } if w == id)
         );
     }
 

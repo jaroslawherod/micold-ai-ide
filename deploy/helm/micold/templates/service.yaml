@@ -1,5 +1,5 @@
 {{- if .Values.ops.enabled }}
-{{- /* The orchestrator's ops listener (/healthz, /readyz); no /metrics yet (#1742). */}}
+{{- /* The orchestrator's ops listener (/healthz, /readyz, /metrics). */}}
 apiVersion: v1
 kind: Service
 metadata:
