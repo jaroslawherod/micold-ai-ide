@@ -80,11 +80,12 @@ test("copying a code block shows some feedback on every engine", async ({ page }
 // 2377 T046 (US3 scenarios 1 and 4, FR-007): the last-chunk state of a stream through the real path.
 // The mock agent echoes whole messages, so a prompt that ends mid-fence or mid-link stands in for it.
 test("a message ending inside an open fence shows a code block and no fence characters", async ({ page }) => {
-  await sendEcho(page, "```ts\nconst a = 1\n");
-  // Only the prompt: the echo puts "Echo: " before the fence, so there it is literal text.
-  const prompt = page.getByTestId("transcript-scroll").getByRole("group", { name: "You" }).last();
-  await expect(prompt.getByTestId("md-code-block")).toHaveText("const a = 1");
-  await expect(prompt).not.toContainText("```");
+  // The fence opens on a line of its own, so it still does after the echo's "Echo: " prefix.
+  await sendEcho(page, "Open\n```ts\nconst a = 1\n");
+  const scroll = page.getByTestId("transcript-scroll");
+  const echo = scroll.getByRole("group", { name: "Assistant" }).last();
+  await expect(echo.getByTestId("md-code-block")).toHaveText("const a = 1");
+  await expect(scroll).not.toContainText("```");
 });
 
 test("a message ending inside a link shows it as written, with no link", async ({ page }) => {
