@@ -13,7 +13,7 @@
 | Hostile corpus (SC-002) | part of `tests/markdown` | zero `md-link` for unsafe schemes, no `Image`, HTML shown literally |
 | Streaming (SC-003, SC-007) | part of `tests/markdown` | no complete block remounts; one highlight call per closed fence |
 | Reuse (SC-004) | part of `tests/markdown` | updating 1 of 500 messages renders 0 of the other 499 |
-| Speed (SC-005) | part of `tests/markdown` | median new <= 1.2 x median legacy |
+| Speed (SC-005) | part of `tests/markdown` | median update cost new <= 1.2 x legacy (`perf.test.tsx`, `perfLarge.test.tsx`, one jest process each) |
 | Three engines | `pnpm --filter @micold/client e2e -- markdown.spec.ts` | safe link opens a new page with no `window.opener`; unsafe link inert; copy shows feedback |
 | Bundle | `pnpm --filter @micold/client web:export` before and after, gzip the JS bundles | growth <= 75 KB gzip |
 | Merge gate | `mise run gate` | green |

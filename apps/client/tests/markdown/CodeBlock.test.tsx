@@ -72,6 +72,17 @@ describe("CodeBlock copy feedback over time", () => {
     await act(async () => rerender(<CodeBlock text={"one\ntwo"} closed={false} />));
     expect(screen.queryByTestId("md-code-feedback")).toBeNull();
   });
+
+  it("drops a copy still pending when the block's text changes (M3: a block that streams)", async () => {
+    let finish: (ok: boolean) => void = () => {};
+    jest.spyOn(clipboard, "copyText").mockReturnValue(new Promise<boolean>((resolve) => (finish = resolve)));
+    const { view, rerender } = renderWithApi(<CodeBlock text="one" closed={false} />);
+    await view;
+    await press(screen.getByTestId("md-code-copy"));
+    await act(async () => rerender(<CodeBlock text={"one\ntwo"} closed={false} />));
+    await act(async () => finish(true));
+    expect(screen.queryByTestId("md-code-feedback")).toBeNull();
+  });
 });
 
 describe("CodeBlock highlighting", () => {

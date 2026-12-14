@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/2377_web-client-structured-session-view-render-markdown
 - **Started**: 2026-12-11
 - **Phase**: implement
-- **Next step**: M2 PR #2398: CI and merge, then M3
+- **Next step**: M3 PR: wait for CI and merge (orchestrator); then the close unit (Phase 8, T044, T045)
 
 ## Pull requests
 
@@ -19,15 +19,16 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|
 | #2380 | Design | merged | 841f11aecc6c61a7cd4aba74f6a6dbe8f9460e47 |
 | #2389 | M1 | merged | 1952854800a60122572331638b91f240fb44f02e |
-| #2398 | M2 | open | |
+| #2398 | M2 | merged | 2eaa89b80fc5928bc3f1d309ebf569468c7621ac |
+| #2560 | M3 | open | |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
 | M1 | T001–T025 | full | Safe markdown renderer (US1 + US2) | #2389 | merged |
-| M2 | T026–T034 | full | Code block copy and highlighting (FR-012, FR-013) | #2398 | PR open |
-| M3 | T035–T043, T046 | full | Steady streaming and transcript reuse (US3 + US4) | #… | pending |
+| M2 | T026–T034 | full | Code block copy and highlighting (FR-012, FR-013) | #2398 | merged |
+| M3 | T035–T043, T046 | full | Steady streaming and transcript reuse (US3 + US4) | #2560 | open |
 
 M1 holds US1 and US2 (25 tasks, over the split size): the renderer swap cannot reach `main` without its link and image safety rules, and the safety rules have nothing to protect without the renderer. Phase 8 (T044, T045) changes no code: close unit.
 
@@ -47,6 +48,7 @@ M1 holds US1 and US2 (25 tasks, over the split size): the renderer swap cannot r
 | D10 | implement | The local full gate fails on this host in Rust crates M1 does not touch; may M1 be pushed with the scoped gate only, leaving the full gate to CI? | Option 1: scoped gate + CI. User allowed recording the gate tree (git rev-parse 'HEAD^{tree}' >> autopilot-gate-ok) via /update-config. | user | answered 2026-12-12 |
 | D11 | implement | CI red on #2389 (run 48952568209), attempt 1: why? | `web client`: the 300 KB case in `Markdown.test.tsx` ran past jest's 5 s default under coverage (4.5 s alone locally). Fix: `jest.setTimeout(30_000)` for that file (repo convention). `build + test`: `micold-daemon::structured_permission a_pending_request_marks_its_session_waiting_until_the_last_is_decided` (Unknown vs AwaitingInput), outside this flow's code (no crate in the diff): a flaky race, left to the rerun. | agent-resolved | CI log; local jest --coverage 22/22 |
 | D12 | implement | `import { createLowlight } from "lowlight"` bundled every highlight.js grammar (+327 KB gzip, budget 75 KB): how to keep the 14? | `apps/client/metro.config.js` resolves `lowlight` to `lowlight/lib/index.js` (the module that defines `createLowlight` alone); grammars stay imported one by one. M2 +25.3 KB, feature 44.9 KB. | agent-resolved | tdd/cycle-log.md *Bundle growth (T034)* |
+| D13 | implement | SC-005 (500-message transcript within 20% of the legacy renderer) cannot be met on first mount; what should SC-005 measure? | Option 1: SC-005 measures steady state (an update costs at most 1.2x legacy). Put first-mount numbers in the PR, file a follow-up issue for large first mounts, revert the deferred highlight. | user | answered 2026-12-12 |
 
 ## Review rounds
 
@@ -67,7 +69,13 @@ M1 holds US1 and US2 (25 tasks, over the split size): the renderer swap cannot r
 | Review A M2 | 1 | origin/main...859eef536 (code-review high) | f780fe2c9a13b7f477717a429d9432c6475dfdb2 | - | CHANGES: 1 important 6 nit; 6 fixed, 1 declined |
 | Review B M2 | 1 | conformance (sonnet) | f780fe2c9a13b7f477717a429d9432c6475dfdb2 | 29f626bfc9df3a50b32d4156469ad65a33798e89:28f31d2dd3d7f1476d929df18ac274ce7ae5b595 | CLEAN (1 MINOR drift count, fixed prose only) |
 | Review A M2 | 2 | 2398 | 09dca1d6f6b2680d0cb0c0c4b77ed9ff984b6295 | a2cc9e41965033ec909f7065866e686ef67111ab:09dca1d6f6b2680d0cb0c0c4b77ed9ff984b6295 | CLEAN (fix diff f73defb69..b6e792eaa, sonnet; 1 MINOR pending-copy race, follow-up) |
+| Review A M3 | 1 | origin/main...ae68a83ea (code-review high, opus) | ae68a83eafba534c65511ed9566ccbd0b4f00b72 | 7d19d488da081202c1a12a6663829d3c96556e47:ae68a83eafba534c65511ed9566ccbd0b4f00b72 | CHANGES: 2 MAJOR 3 MINOR; F1 fixed, F2 declined, MINORs declined |
+| Review B M3 | 1 | conformance (sonnet) | ae68a83eafba534c65511ed9566ccbd0b4f00b72 | 7d19d488da081202c1a12a6663829d3c96556e47:ae68a83eafba534c65511ed9566ccbd0b4f00b72 | CLEAN (3 MINOR; F2 drift line fixed, prose only) |
 | Review B M2 | 1 | 2398 | 09dca1d6f6b2680d0cb0c0c4b77ed9ff984b6295 | 29f626bfc9df3a50b32d4156469ad65a33798e89:28f31d2dd3d7f1476d929df18ac274ce7ae5b595 | CLEAN (reviewed at f780fe2c9; rebased onto origin/main 32ae86555, same patches, no apps/client change in main) |
+| Review A M3 | 2 | fix diff ae68a83ea..fe18e3a5b (sonnet) | fe18e3a5b83ded46cd4c5fde0ec0ac2c4b9af2a3 | 3f39f54d23ff900f454b3b5e31d5c0364026e7c0:fe18e3a5b83ded46cd4c5fde0ec0ac2c4b9af2a3 | CLEAN |
+| Review B M3 | 1 | conformance (sonnet) | fe18e3a5b83ded46cd4c5fde0ec0ac2c4b9af2a3 | 7d19d488da081202c1a12a6663829d3c96556e47:ae68a83eafba534c65511ed9566ccbd0b4f00b72 | CLEAN |
+| Review A M3 | 3 | 2560 | a204c95a26ec3a02dc5ede5d0802f6bc5356459c | 282f4434a272515fd49ea673fd3cfafbaedc5b2d:a204c95a26ec3a02dc5ede5d0802f6bc5356459c | MINOR-ONLY: red-CI fix diff fe18e3a5b..a204c95a2 (sonnet, merge + T046 e2e); not counted; 1 MINOR declined |
+| Review B M3 | 2 | 2560 | a204c95a26ec3a02dc5ede5d0802f6bc5356459c | 282f4434a272515fd49ea673fd3cfafbaedc5b2d:a204c95a26ec3a02dc5ede5d0802f6bc5356459c | CLEAN: T046 conformance checked in the same sonnet round; not counted |
 
 ## Declined review findings
 
@@ -75,10 +83,34 @@ M1 holds US1 and US2 (25 tasks, over the split size): the renderer swap cannot r
 
 | Milestone | Review | Finding | Why declined |
 |---|---|---|---|
+| M3 | A | F1 part: a finished agent message whose last line is 1-2 backticks or tildes still loses that line | `ContentEntry` carries no finished flag, so an agent entry may always still grow; user, system and plan texts are fixed by `final`. Rare (a message ending on a bare `~`). |
+| M3 | A | F2: coverage instrumentation biases the SC-005 ratio in CI | Measured with `--coverage`: update 1 of 500 ratio 0.08 (15 vs 188 ms), append to 100 KB ratio 0.22 (222 vs 1003 ms); far under 1.2. |
+| M3 | A | F3 (MINOR): autolink after `](` is plain text in finished messages too | Research R1 rule applies to all text; `[docs](https://a.com/x y)` is not a valid link either. |
+| M3 | A | F4 (MINOR): open fence growing by blank lines keeps a stale memo; CRLF fences | Trailing blank lines in an open fence are not shown; transcript text is LF. |
+| M3 | A | F5 (MINOR): copy pressed on a still-streaming code block shows no feedback | Intended by the M2 carry-in fix: feedback must not describe text that changed during the press. |
+| M3 | A | Round 3 F1 (MINOR): T046 link case checks the text over the whole transcript | An unclosed link yields no md-link in either message, so the check holds; the test passed in CI on all engines. |
 
 ## Handover
 
 None.
+
+### M3 state
+Unit 4 (2026-12-14): branch merged with origin/main (ee467afcf, never rebased); M2 merge 2eaa89b80 recorded. D13 applied: SC-005 restated as steady state in spec/plan/research/tasks/quickstart; deferred highlight reverted (e5ddeb114, `CodeBlock.tsx` unchanged from M2). T035-T043, T046 ticked.
+**Gates** (web client only; no Rust in the diff, so no scoped cargo gate; e2e T046 left to CI's client-e2e: no browsers on this host): jest `perf.test.tsx` alone green (update 1 of 500: new 14 ms, legacy 64 ms, ratio 0.22); `perfLarge.test.tsx` alone green (append to 100 KB: new 75 ms, legacy 215 ms, ratio 0.35); lex, streaming, reuse, CodeBlock, Markdown, safety: 100 passed; `tsc --noEmit`, eslint (tests/markdown, tests/support, src/components/markdown) clean; `check-doc-set-complete.sh` complete.
+**First mount (information for the PR)**: 500 messages 3.85x legacy (3.08x best case); 100 KB message 2138 ms / 448 MB vs legacy 343 ms / 163 MB; 300 KB exhausts a 768 MB heap. Follow-up: #2557.
+
+#### M3 gate list
+
+| Tasks | Gates run (result) | Gates excluded (reason) |
+|---|---|---|
+| T035, T037 | jest `lex.test.ts` (green) | cargo scoped gate (no Rust in the diff) |
+| T036, T038, T039 | jest `streaming.test.tsx` (green); tsc, eslint (clean) | cargo scoped gate (no Rust) |
+| T041, T043 | jest `reuse.test.tsx`, `CodeBlock`, `Markdown`, `safety` (100 passed with the above) | cargo scoped gate (no Rust) |
+| T042 | jest `perf.test.tsx` alone (ratio 0.22), `perfLarge.test.tsx` alone (ratio 0.35) | first-mount timing (D13: information only, #2557) |
+| T040 | `check-doc-set-complete.sh origin/main HEAD` (complete) | tests (docs only) |
+| T046 | none locally | Playwright e2e (no browsers on this host; CI client-e2e runs it) |
+| T046 red CI (run 1) | tsc, eslint of the spec (clean); jest probe of `Echo: Open\n```ts\nconst a = 1` final and streaming (green) | Playwright e2e (no browsers; CI reruns it). Cause: the mock echo puts `Echo: ` before a first-line fence, so it was literal text; the prompt now opens with a line of prose (a204c95a2) |
+
 
 ## Open escalation
 
@@ -86,4 +118,5 @@ None.
 
 ## Follow-ups not done
 
-- Review A M2 round 2 MINOR: `useCopyOutcome` does not drop a pending `copyText` result when the text changes during the press, so a streaming block can show feedback for the new text. Guard with a per-press token (M3 touches streaming).
+- Review A M2 round 2 MINOR (pending copy race): done in M3 (`useCopyOutcome` per-press token).
+- #2557: first mount of a large message is slow and memory-heavy (D13).
