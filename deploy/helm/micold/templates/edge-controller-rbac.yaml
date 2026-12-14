@@ -1,0 +1,44 @@
+{{- /*
+#2051 FR-005: the Edge controller's ServiceAccount and a namespaced Role on the micold.dev Edge
+resource. No ClusterRole, and nothing for humans: only this ServiceAccount may patch edges/status.
+*/}}
+{{- if .Values.orchestrator.edgeController.enabled }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ include "micold.fullname" . }}-orchestrator
+  labels:
+    {{- include "micold.labels" . | nindent 4 }}
+    app.kubernetes.io/component: orchestrator
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ include "micold.fullname" . }}-orchestrator-edges
+  labels:
+    {{- include "micold.labels" . | nindent 4 }}
+    app.kubernetes.io/component: orchestrator
+rules:
+  - apiGroups: ["micold.dev"]
+    resources: ["edges"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["micold.dev"]
+    resources: ["edges/status"]
+    verbs: ["get", "patch", "update"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "micold.fullname" . }}-orchestrator-edges
+  labels:
+    {{- include "micold.labels" . | nindent 4 }}
+    app.kubernetes.io/component: orchestrator
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ include "micold.fullname" . }}-orchestrator-edges
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "micold.fullname" . }}-orchestrator
+    namespace: {{ .Release.Namespace }}
+{{- end }}

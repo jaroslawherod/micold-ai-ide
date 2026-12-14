@@ -71,6 +71,12 @@ fn main() {
         let rest: Vec<std::ffi::OsString> = args.collect();
         std::process::exit(micold_daemon::enroll::main(&rest));
     }
+    // `edge --token-file F`: the customer-side tunnel client (#2051). Same reasons as `enroll`.
+    let mut args = std::env::args_os().skip(1);
+    if args.next().as_deref() == Some(std::ffi::OsStr::new("edge")) {
+        let rest: Vec<std::ffi::OsString> = args.collect();
+        std::process::exit(micold_daemon::edge::main(&rest));
+    }
     // `config check <file>`: validates a daemon configuration file (#1523). Same reasons as
     // `status-line`: no runtime, log or singleton, and stdout carries only the resolved view.
     let mut args = std::env::args_os().skip(1);

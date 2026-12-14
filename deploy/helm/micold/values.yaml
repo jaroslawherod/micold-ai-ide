@@ -38,6 +38,11 @@ postgres:
   password: ""
 
 orchestrator:
+  # The Edge controller (#2051): watches `Edge` custom resources in this release's namespace and
+  # writes their status. Needs the micold.dev `Edge` CRD installed; opt-in because it gives the
+  # orchestrator pod a ServiceAccount token (namespaced Role: edges, edges/status; no ClusterRole).
+  edgeController:
+    enabled: false
   api:
     # true: the client API (/api/ws, #1732) on the pod's loopback, reached by `kubectl port-forward`.
     enabled: false

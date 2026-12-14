@@ -191,6 +191,15 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "edgeController": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            }
+          }
+        },
         "api": {
           "type": "object",
           "additionalProperties": false,

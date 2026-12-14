@@ -1,0 +1,4 @@
+# The Edge controller on (#2051): ServiceAccount, namespaced Role on edges, --edge-controller.
+orchestrator:
+  edgeController:
+    enabled: true
