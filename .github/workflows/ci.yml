@@ -62,6 +62,7 @@ jobs:
   classify:
     name: classify change
     runs-on: ubuntu-latest
+    timeout-minutes: 10 # #2572: bounded, so a hang fails with a log
     # #959: `pr-proven.sh` reads the commit's pull requests and trees through the API.
     permissions:
       contents: read
@@ -241,6 +242,7 @@ jobs:
     # skips it too; an unusable plan selects it.
     if: needs.classify.outputs.docs_only != 'true' && needs.classify.outputs.pr_proven != 'true' && (github.event_name != 'pull_request' || needs.classify.outputs.plan_rust == 'true')
     runs-on: ubuntu-latest
+    timeout-minutes: 30 # #2572: bounded, so a hang fails with a log
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # #2382 M5: the job's peak memory, shown per job in the `ci complete` summary (a post step reports it).
@@ -271,6 +273,7 @@ jobs:
     needs: classify
     if: needs.classify.outputs.docs_only != 'true' && needs.classify.outputs.pr_proven != 'true' && (github.event_name != 'pull_request' || needs.classify.outputs.plan_shell == 'true')
     runs-on: ubuntu-latest
+    timeout-minutes: 20 # #2572: bounded, so a hang fails with a log
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/peak-memory
@@ -379,7 +382,7 @@ jobs:
       && needs.classify.outputs.docs_only != 'true'
       && (github.event_name != 'pull_request' || needs.classify.outputs.client == 'true' || needs.classify.outputs.plan_client == 'true') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30 # #2296: three browsers over the mock ran past 20 minutes (main's run was cancelled the same way)
+    timeout-minutes: 45 # #2296: three browsers over the mock ran past 20 minutes; #2572: successful runs took up to 25 minutes, so 45 leaves headroom for a slow runner
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/peak-memory
@@ -401,6 +404,7 @@ jobs:
       # #2382: the specs the plan selected (changed spec files only), every spec for `*` or any doubt, none
       # when the plan has no spec for this change.
       - name: Playwright
+        timeout-minutes: 35 # #2572: green runs' step took up to ~21 min (job 25); a PR run at 22 min was still passing, so 35 only catches a real hang, with a log, before the job's own timeout reports `cancelled`
         env:
           PLAN: ${{ needs.classify.outputs.plan }}
         run: |
@@ -471,6 +475,7 @@ jobs:
       - name: The local-stack script's own cases
         run: scripts/tests/local-stack.test.sh
       - name: Playwright on the real stack
+        timeout-minutes: 22 # #2572: a step timeout fails the job with its log; the job's own timeout shows as `cancelled`
         run: |
           target="$(scripts/build-lock.sh --print-target-dir)"
           case "$target" in /*) ;; *) target="$PWD/$target" ;; esac
@@ -499,6 +504,7 @@ jobs:
     needs: [classify, lint, shell, client]
     if: ${{ failure() && github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 5 # #2572: bounded, so a hang fails with a log
     permissions:
       actions: write
     steps:
@@ -520,6 +526,7 @@ jobs:
     needs: classify
     if: needs.classify.outputs.docs_only != 'true' && (github.event_name != 'pull_request' || needs.classify.outputs.plan_rust == 'true')
     runs-on: ubuntu-latest
+    timeout-minutes: 45 # #2572: bounded, so a hang fails with a log
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/peak-memory
@@ -558,6 +565,7 @@ jobs:
       && fromJSON(needs.classify.outputs.shards || '1') > 1
       && (github.event_name != 'pull_request' || needs.classify.outputs.plan_rust == 'true') }}
     runs-on: ubuntu-latest
+    timeout-minutes: 60 # #2572: bounded, so a hang fails with a log
     env:
       # #1948: read at build time (micold-daemon's build.rs), so the archive's PostgreSQL cases run.
       MICOLD_TEST_POSTGRES_URL: postgres://micold:micold-ci@localhost:5432/micold
@@ -610,6 +618,7 @@ jobs:
         os: ${{ fromJSON(needs.classify.outputs.test_os || '["ubuntu-latest"]') }}
         shard: ${{ fromJSON(needs.classify.outputs.shard_matrix || '[1]') }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 60 # #2572: bounded, so a hang fails with a log
     # #1948: the orchestrator's shared store suite runs on PostgreSQL too. The cases are ignored
     # when MICOLD_TEST_POSTGRES_URL is unset at build time (micold-daemon's build.rs); set here,
     # they run, and MICOLD_REQUIRE_POSTGRES=1 fails one that finds no server. Each case creates and
@@ -706,6 +715,7 @@ jobs:
       && needs.classify.outputs.docs_only != 'true'
       && (github.event_name != 'pull_request' || needs.classify.outputs.plan_rust == 'true') }}
     runs-on: ubuntu-latest
+    timeout-minutes: 45 # #2572: bounded, so a hang fails with a log
     env:
       PLAN: ${{ needs.classify.outputs.plan }}
     steps:
@@ -758,6 +768,7 @@ jobs:
     needs: [classify, test]
     if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.test.result == 'success' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 30 # #2572: bounded, so a hang fails with a log
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -917,6 +928,7 @@ jobs:
       && needs.classify.outputs.docs_only != 'true'
       && needs.classify.outputs.run_e2e == 'true' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 45 # #2572: bounded, so a hang fails with a log
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/peak-memory
@@ -1022,6 +1034,7 @@ jobs:
       && needs.classify.outputs.docs_only != 'true'
       && (github.event_name != 'pull_request' || needs.classify.outputs.daemon_runtime == 'true') }}
     runs-on: ubuntu-latest
+    timeout-minutes: 30 # #2572: bounded, so a hang fails with a log
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/peak-memory
@@ -1295,6 +1308,7 @@ jobs:
     # #959: skipped on a push its pull request already proved (the check ran there).
     if: needs.classify.outputs.docs_only != 'true' && needs.classify.outputs.pr_proven != 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 20 # #2572: bounded, so a hang fails with a log
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1320,6 +1334,7 @@ jobs:
   docs:
     name: docs check
     runs-on: ubuntu-latest
+    timeout-minutes: 20 # #2572: bounded, so a hang fails with a log
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1442,6 +1457,7 @@ jobs:
     # both this and that every job above appears in `needs:`.
     if: always()
     runs-on: ubuntu-latest
+    timeout-minutes: 10 # #2572: bounded, so a hang fails with a log
     # #956: the grant is for this job alone, and only the notification step below uses it.
     # #2382 M5: `actions: read` and `checks: read` for the job timings and peak memory, and the
     # nightly plan-miss check files its issue with `issues: write`.
