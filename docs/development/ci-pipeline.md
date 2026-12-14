@@ -97,6 +97,10 @@ specs/**      micold-docs
 /LICENSE      micold-docs
 /*.png        micold-docs
 .claude/skills/** micold-docs
+.specify/memory/**                micold-docs
+.specify/templates/**             micold-docs
+.specify/extensions/*/commands/** micold-docs
+.specify/extensions/*/templates/** micold-docs
 ```
 
 That file is the single source of truth. Two consumers read it, both through the same matcher
@@ -113,6 +117,11 @@ code-affecting — even when only their comments change.
 nothing in the build, the suite or the package opens them. The rest of that directory is the app's
 own runtime state — `worktrees/`, local settings — which is untracked, so it stays code by default
 rather than being declared prose it is not.
+
+**Spec Kit prose under `.specify/` is documentation.** That is `memory/` (the constitution and its
+history), `templates/`, and each extension's `commands/` and `templates/` markdown. No crate, script,
+workflow or test reads them (#2523). `.specify/scripts/`, the JSON and YAML config, manifests,
+registries and workflows stay code: tooling executes or parses them.
 
 **`CHANGELOG.md` is documentation.** The desktop app compiled it into a "what's new" view
 (`metadata.rs`); nothing embeds it since that code went (#2491), so `/*.md` covers it.
