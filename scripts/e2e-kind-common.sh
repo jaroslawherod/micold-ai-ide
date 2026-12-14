@@ -33,6 +33,21 @@ k() { kubectl --context "kind-$CLUSTER" "$@"; }
 # apply_server_side <file>: the big operator manifests exceed the client-side annotation limit.
 apply_server_side() { k apply --server-side --force-conflicts -f "$1" >/dev/null; }
 
+# without_gateway_api_crds <file>: the manifest without Gateway API's own CRDs (group
+# gateway.networking.k8s.io) and its safe-upgrades policy. Envoy Gateway's install.yaml bundles an
+# older experimental channel of them, which the pinned standard channel's policy refuses (#2486).
+without_gateway_api_crds() {
+  awk '
+    function flush() {
+      if (doc !~ /\n  group: gateway\.networking\.k8s\.io\n/ && doc !~ /\n  name: "?safe-upgrades\.gateway\.networking\.k8s\.io"?\n/) printf "%s", doc
+      doc = ""
+    }
+    /^---$/ { flush() }
+    { doc = doc $0 "\n" }
+    END { flush() }
+  ' "$1"
+}
+
 # wait_deployment <namespace> <name> [timeout]
 wait_deployment() { k -n "$1" wait "deployment/$2" --for=condition=Available --timeout="${3:-300s}"; }
 
@@ -43,6 +58,13 @@ collect_logs() {
   k get events -A --sort-by=.lastTimestamp >"$LOG_DIR/events.txt" 2>&1 || true
   k -n "$NS" describe pods >"$LOG_DIR/describe.txt" 2>&1 || true
   k -n "$NS" logs --all-containers --prefix --tail=500 -l app.kubernetes.io/instance=micold >"$LOG_DIR/logs.txt" 2>&1 || true
+  # The Gateway path, where the cluster has one: route and policy status, endpoints, Envoy's logs.
+  if k get crd httproutes.gateway.networking.k8s.io >/dev/null 2>&1; then
+    k get gateway,httproute,backendtrafficpolicy -A -o yaml >"$LOG_DIR/gateway.txt" 2>&1 || true
+    k -n "$NS" get endpointslices -o wide >>"$LOG_DIR/gateway.txt" 2>&1 || true
+    k -n envoy-gateway-system logs --all-containers --prefix --tail=300 -l 'app.kubernetes.io/name in (envoy,gateway-helm)' \
+      >"$LOG_DIR/envoy.txt" 2>&1 || true
+  fi
   say "failure logs in $LOG_DIR"
 }
 
