@@ -11,19 +11,20 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/2051_agents-m1-control-site-and-customer-edge
 - **Started**: 2026-12-11
 - **Phase**: tasks
-- **Next step**: wait CI, merge design PR #2360, then M1
+- **Next step**: wait CI on #2526, merge, then M2
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
-| #2360 | Design | open | … |
+| #2360 | Design | merged | c11196feb13a1a0f67cf6b72b6cb9dcfb1e8a9ff |
+| #2526 | M1 | open | … |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T019 | full | Edge installs and shows Online | #… | pending |
+| M1 | T001–T019 | full | Edge installs and shows Online | #… | PR open |
 | M2 | T020–T026 | full | Sessions use edge MCP servers | #… | pending |
 | M3 | T027–T036 | full | Guided sign-in, token in memory only | #… | pending |
 | M4 | T037–T039 | full | Daemon CLI traffic defaults | #… | pending |
@@ -33,6 +34,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | # | Phase | Question | Answer | By | Evidence |
 |---|---|---|---|---|---|
 | D1 | tasks | Split M1 (19 tasks incl. Setup/Foundational)? | Kept whole: the chart-only half has no observable deliverable (nothing Online), and the enrollment/controller/link half needs the chart for its e2e | agent-resolved | milestones.md rule 3 |
+| D2 | milestone | Fifth M1 unit part beyond the four-part cap? | Yes, one last part to fix diff coverage; no sixth | decided by user | owner approved fifth M1 unit part, 2026-12-14 |
 
 ## Review rounds
 
@@ -44,6 +46,12 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Tasks review | 2 | tasks | 2aefad5fc383a1850582814e227a606321daa754 | c7e3b2b9a5b58bcf7b138ae296ad8f963d007d70:2715a6970d1803cff0c3dbc78f9d082c75aaba39 | CLEAN |
 | Design review | 4 | design | 0af871fd7aa64bd5264095197e14b981c46f50a2 | 457c280abac87c6203dd44dfe974c6ad9cfa57d9:0af871fd7aa64bd5264095197e14b981c46f50a2 | CLEAN |
 | plan | 4 | design | 0af871fd7aa64bd5264095197e14b981c46f50a2 | 457c280abac87c6203dd44dfe974c6ad9cfa57d9:0af871fd7aa64bd5264095197e14b981c46f50a2 | CLEAN |
+| Review A (correctness) | 2 | 2526 | b6df290be7b751415eb4b8147a88550590efc9f7 | 43ae810ef15b3bf36d17daab0a8bf2c8bd3d5cac:45fa623e7b639adab0ff482146b265bad874e93d | CLEAN: 2 MINOR (link-removal limit, unreadable cert loop) left |
+| Review B (conformance) | 2 | 2526 | b6df290be7b751415eb4b8147a88550590efc9f7 | 43ae810ef15b3bf36d17daab0a8bf2c8bd3d5cac:45fa623e7b639adab0ff482146b265bad874e93d | CLEAN: 2 MINOR (T013 wording fixed prose only; kind/helm unrun here) |
+| Review A (correctness) | 3 | 2526 | d5c65a9b3bbeedd0455e0d23c3ad476e1d26149e | 9750b5939602b97d257bb052be716a712c21071e:441ec6efddfbd4ad0663c24b50f4ade76430148d | CLEAN: 1 MINOR (silent open link stays Online) accepted |
+| Review B (conformance) | 3 | 2526 | d5c65a9b3bbeedd0455e0d23c3ad476e1d26149e | 9750b5939602b97d257bb052be716a712c21071e:441ec6efddfbd4ad0663c24b50f4ade76430148d | CLEAN: 1 MINOR fixed, prose only (drift-M1.md); kind/helm unrun here |
+| Review A (correctness) | 4 | 2526 | 32a160327c256a02728f46788b86f50cc8778649 | ea782f764cd0715a18ff774640628db7cc2e8d8c:03450737b9c544d9c9e1c8fe92cd918f22211e05 | CLEAN: round 4 on merges and coverage tests, no findings |
+| Review B (conformance) | 4 | 2526 | 32a160327c256a02728f46788b86f50cc8778649 | ea782f764cd0715a18ff774640628db7cc2e8d8c:03450737b9c544d9c9e1c8fe92cd918f22211e05 | CLEAN: 1 MAJOR fixed prose only (edge_cli.rs and stubs recorded in drift-M1.md), 1 MINOR fixed |
 
 ## Declined review findings
 

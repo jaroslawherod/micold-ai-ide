@@ -71,6 +71,10 @@ path = "tests/ui/main.rs"
 name = "policy"
 path = "tests/policy/main.rs"
 
+[[test]]
+name = "edge"
+path = "tests/edge/main.rs"
+
 # The fake GitHub of the local stack and the kind e2e (#2126, FR-021): tests only, std and serde_json.
 [[bin]]
 name = "micold-fake-github"

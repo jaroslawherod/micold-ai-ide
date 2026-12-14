@@ -1456,6 +1456,20 @@ export type ServerMessage = {
 } & ServerMessage1;
 export type ServerMessage1 =
   | {
+      type: "auth_ok";
+      /**
+       * The signed-in user.
+       */
+      user: SignedInUser;
+    }
+  | {
+      /**
+       * The role now.
+       */
+      role: UserRole;
+      type: "role_changed";
+    }
+  | {
       type: "pong";
     }
   | {
@@ -2512,7 +2526,8 @@ export type ErrorCode =
   | "invalid_upstream_url"
   | "invalid_upstream_auth"
   | "invalid_upstream_value"
-  | "upstream_unsupported";
+  | "upstream_unsupported"
+  | "rate_limited";
 
 /**
  * The settings of a pod daemon; the namespace is the chart's, never a field.
@@ -2824,6 +2839,23 @@ export interface GithubRepo {
 export interface LabelTypeEntry {
   label: string;
   type: ConventionalType;
+}
+/**
+ * The user a socket signed in as, in its `auth_ok` (#1736).
+ */
+export interface SignedInUser {
+  /**
+   * The user's id.
+   */
+  id: string;
+  /**
+   * The user's display name.
+   */
+  name: string;
+  /**
+   * The user's role at sign-in.
+   */
+  role: UserRole;
 }
 /**
  * A daemon.

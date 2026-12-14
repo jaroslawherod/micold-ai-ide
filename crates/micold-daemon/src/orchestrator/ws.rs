@@ -20,6 +20,7 @@ use micold_core::client_api::classify::{classify, Access, KINDS};
 use micold_core::client_api::log::Since;
 use micold_core::client_api::messages::{
     clone_refusal, Change, ClientRequest, ErrorCode, RequestBody, ServerBody, ServerMessage,
+    SignedInUser,
 };
 use micold_core::client_api::origin::OriginAllowList;
 use tokio::net::{TcpListener, TcpStream};
@@ -44,10 +45,12 @@ use super::setup::SetupHandle;
 use super::terminal::{Control, Sent, TerminalHandle};
 use super::tokens::{TokenFailure, TokenService};
 use super::transcript::TranscriptHandle;
+use super::user_ops::wire_role;
 use super::view::ViewHandle;
 use micold_core::client_api::attach::prompt_images;
 use micold_core::client_api::messages::{GithubTokenRow, RegistryProject, UpstreamCredentialRow};
-use micold_core::orchestrator::metrics::{Channel, Direction, Gauge, Metrics};
+use micold_core::orchestrator::limits::{Limit, TokenBucket};
+use micold_core::orchestrator::metrics::{Channel, Direction, Gauge, Metrics, RefusalKind};
 use micold_core::orchestrator::{Role, UserId};
 use micold_core::session::SessionId;
 
@@ -102,6 +105,8 @@ pub struct ApiOptions {
     /// Where the connected clients and their frame bytes are counted (#1742, FR-002); the
     /// orchestrator shares one with its ops listener and its links.
     pub metrics: Arc<Metrics>,
+    /// Each connection's request budget (#1742, FR-003).
+    pub limits: super::config::LimitSettings,
 }
 
 impl Default for ApiOptions {
@@ -119,6 +124,7 @@ impl Default for ApiOptions {
             github_api: super::github_api::base_url(),
             jira: super::jira_api::JiraReader::default(),
             metrics: Arc::default(),
+            limits: super::config::LimitSettings::default(),
         }
     }
 }
@@ -163,6 +169,7 @@ pub async fn serve(
             users: options.users.clone(),
             user: std::sync::Mutex::new(None),
             metrics: Arc::clone(&options.metrics),
+            limits: options.limits,
         };
         let allow = Arc::clone(&allow);
         let handshake = options.handshake;
@@ -269,6 +276,45 @@ struct Connection {
     user: std::sync::Mutex<Option<UserId>>,
     /// Counts this socket while it is authenticated, and its frame bytes (#1742).
     metrics: Arc<Metrics>,
+    /// This socket's request budget (#1742, FR-003).
+    limits: super::config::LimitSettings,
+}
+
+/// One connection's request budget (#1742, FR-003): its own bucket, so one tab over its limit
+/// never throttles another.
+struct Budget {
+    bucket: TokenBucket,
+    /// The bucket's clock starts here.
+    since: Instant,
+    /// The refusal's message, naming the limit.
+    refusal: String,
+}
+
+impl Budget {
+    /// A full budget from now; none when the limit is off (never an infinite rate).
+    fn new(limits: super::config::LimitSettings) -> Option<Self> {
+        let Limit::On(rate) = limits.session_requests_per_second else {
+            return None;
+        };
+        let burst = limits.session_request_burst;
+        Some(Self {
+            bucket: TokenBucket::new(rate, burst, 0),
+            since: Instant::now(),
+            refusal: format!("session request limit: {rate}/s, burst {burst}"),
+        })
+    }
+
+    /// Take a token for request `id`, or the `rate_limited` refusal answering it.
+    fn take(&mut self, id: u64) -> Result<(), Box<ServerMessage>> {
+        let now_ms = u64::try_from(self.since.elapsed().as_millis()).unwrap_or(u64::MAX);
+        self.bucket.try_take(now_ms).map_err(|_| {
+            Box::new(ServerMessage::rate_limited(
+                id,
+                RefusalKind::SessionRate.label(),
+                self.refusal.clone(),
+            ))
+        })
+    }
 }
 
 /// Why a connection ends.
@@ -398,8 +444,9 @@ impl Connection {
         }
     }
 
-    /// Whether `principal` may still use the socket, and its role now (FR-003, SC-006).
-    async fn revalidate(&self, principal: &Principal) -> Result<(), End> {
+    /// Whether `principal` may still use the socket, and its role now (FR-003, SC-006): the
+    /// role when it differs from the one held for the connection, which it replaces (#1736 R2).
+    async fn revalidate(&self, principal: &Principal) -> Result<Option<Role>, End> {
         if self.authenticator.now() >= principal.token_exp {
             return Err(End::Close(
                 CloseCode::Library(CLOSE_UNAUTHENTICATED),
@@ -408,17 +455,39 @@ impl Connection {
         }
         match self.authenticator.current(&principal.user).await {
             Some(snapshot) => {
-                *self
+                let mut role = self
                     .role
                     .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner) = snapshot.role;
-                Ok(())
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                let changed = *role != snapshot.role;
+                *role = snapshot.role;
+                Ok(changed.then_some(snapshot.role))
             }
             None => Err(End::Close(
                 CloseCode::Library(CLOSE_UNAUTHENTICATED),
                 "unauthenticated",
             )),
         }
+    }
+
+    /// [`Self::revalidate`], then `role_changed` to `socket` when the role moved, so the client
+    /// learns it within the tick (#1736 FR-001, SC-004): once per change, before anything else
+    /// is sent under the new role. `Err` ends the connection.
+    async fn refresh(
+        &self,
+        principal: &Principal,
+        socket: &mut WebSocketStream<TcpStream>,
+    ) -> Result<(), End> {
+        let Some(role) = self.revalidate(principal).await? else {
+            return Ok(());
+        };
+        let pushed = ServerMessage {
+            id: None,
+            body: ServerBody::RoleChanged {
+                role: wire_role(role),
+            },
+        };
+        self.send(socket, &pushed).await.map_err(|_| End::Gone)
     }
 
     /// A renewal `{"type":"auth","token":...}` sent on a signed-in socket (the client refreshed its
@@ -464,15 +533,17 @@ impl Connection {
             .user
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(principal.user.clone());
-        let hello = serde_json::json!({
-            "type": "auth_ok",
-            "user": {
-                "id": principal.user.as_str(),
-                "name": principal.name,
-                "role": principal.role.as_str(),
+        let hello = ServerMessage {
+            id: None,
+            body: ServerBody::AuthOk {
+                user: SignedInUser {
+                    id: principal.user.as_str().to_owned(),
+                    name: principal.name.clone(),
+                    role: wire_role(principal.role),
+                },
             },
-        });
-        if self.send_text(socket, hello.to_string()).await.is_err() {
+        };
+        if self.send(socket, &hello).await.is_err() {
             return End::Gone;
         }
         let mut events = Some(self.authenticator.subscribe());
@@ -481,6 +552,7 @@ impl Connection {
         let mut deadline = Instant::now() + self.idle;
         let mut malformed = 0u32;
         let mut feeding: Option<Feeding> = None;
+        let mut budget = Budget::new(self.limits);
         // The confirmations last sent, by daemon and id (#2284).
         let mut confirming: Vec<(String, u64)> = Vec::new();
         let (sink, mut unsolicited) = mpsc::channel(TERMINAL_QUEUE);
@@ -507,7 +579,7 @@ impl Connection {
             };
             tokio::select! {
                 _ = ticker.tick() => {
-                    if let Err(end) = self.revalidate(&principal).await {
+                    if let Err(end) = self.refresh(&principal, socket).await {
                         return end;
                     }
                     // Agents' confirmations reach the user here: the watches hold them, and the
@@ -531,12 +603,12 @@ impl Connection {
                         return End::Close(CloseCode::Library(CLOSE_UNAUTHENTICATED), "unauthenticated");
                     }
                     Ok(AuthEvent::Changed(user)) if user == principal.user => {
-                        if let Err(end) = self.revalidate(&principal).await {
+                        if let Err(end) = self.refresh(&principal, socket).await {
                             return end;
                         }
                     }
                     Err(RecvError::Lagged(_)) => {
-                        if let Err(end) = self.revalidate(&principal).await {
+                        if let Err(end) = self.refresh(&principal, socket).await {
                             return end;
                         }
                     }
@@ -559,13 +631,14 @@ impl Connection {
                     }
                     if matches!(frame, Message::Text(_) | Message::Binary(_)) {
                         // The next message is authorized under the role of this moment (SC-006).
-                        if let Err(end) = self.revalidate(&principal).await {
+                        if let Err(end) = self.refresh(&principal, socket).await {
                             return end;
                         }
                     }
                     let reply = match frame {
                         Message::Text(text) => {
-                            self.request(text.as_str(), &mut feeding, &mut terminals).await
+                            self.request(text.as_str(), &mut feeding, &mut terminals, budget.as_mut())
+                                .await
                         }
                         Message::Binary(_) => Err(Box::new(ServerMessage::error(
                             None,
@@ -665,12 +738,33 @@ impl Connection {
         text: &str,
         feeding: &mut Option<Feeding>,
         terminals: &mut Terminals,
+        budget: Option<&mut Budget>,
     ) -> Result<Result<Vec<ServerMessage>, ()>, Box<ServerMessage>> {
         let request = parse(text)?;
         let id = request.id;
+        // Terminal keystrokes and resizes take no token (research R2): typing is never refused.
+        let exempt = matches!(
+            request.body,
+            RequestBody::TerminalInput { .. } | RequestBody::TerminalResize { .. }
+        );
+        if let (Some(budget), false) = (budget, exempt) {
+            if let Err(refusal) = budget.take(id) {
+                self.metrics.refused(RefusalKind::SessionRate);
+                return Err(refusal);
+            }
+        }
         match classify(&request) {
             Access::Read => {}
-            Access::Write => {
+            // The role `revalidate` refreshed for this very request (FR-008), checked before the
+            // daemon is looked up, so nothing of a viewer's change runs (#1736 FR-006, R1).
+            Access::Write if !authz::may_change(self.role()) => {
+                return Err(Box::new(ServerMessage::error(
+                    Some(id),
+                    ErrorCode::Forbidden,
+                    "a viewer may not change sessions",
+                )));
+            }
+            Access::Write | Access::Follow => {
                 if let Some(refusal) = self.refuse_drive(id, &request.body).await? {
                     return Err(Box::new(refusal));
                 }
@@ -1741,11 +1835,12 @@ impl Connection {
         Ok(Ok(vec![ServerMessage::reply(id, body)]))
     }
 
-    /// The refusal of a write request whose daemon this viewer may not drive (#2061, D1,
-    /// [`authz::may_drive`]); `None` when it may. A request that names no daemon
-    /// (`terminal_input`, `terminal_resize`, `close_terminal`, `close_transcript`) addresses a stream this socket
-    /// opened, and is served only for a session in its [`Terminals`], each checked here when
-    /// opened.
+    /// The refusal of a write or follow request whose daemon this connection may not drive
+    /// (#2061, D1, [`authz::may_drive`]); `None` when it may. It is not the role guard: a
+    /// viewer's write is refused by [`authz::may_change`] before this runs (#1736). A request
+    /// that names no daemon (`terminal_input`, `terminal_resize`, `close_terminal`,
+    /// `close_transcript`, `close_setup`) addresses a stream this socket opened, and is served
+    /// only for a session in its [`Terminals`], each checked here when opened.
     async fn refuse_drive(
         &self,
         id: u64,

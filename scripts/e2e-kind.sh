@@ -74,7 +74,8 @@ else
   chosen=()
   for d in "$ROOT"/crates/micold-e2e/tests/*/; do
     # `policy` (scripts/e2e-kind-policy.sh) and `gateway` (scripts/e2e-kind-prod.sh) run on clusters of their own (#1740 M5).
-    case "$(basename "$d")" in policy | gateway) continue ;; esac
+    # `edge` (#2051) needs a second cluster for the edge release and skips without it.
+    case "$(basename "$d")" in policy | gateway | edge) continue ;; esac
     [ -f "$d/main.rs" ] && chosen+=("$(basename "$d")")
   done
   matrix="${MICOLD_E2E_MATRIX:-1}"
