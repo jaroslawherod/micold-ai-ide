@@ -61,7 +61,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-None. Open PR: #2521 (artifacts + M1 code); wait for CI, then M2. Red CI 49166295918 (web client diff coverage, wire.ts provisioned mapping) fixed by tests in packages/protocol/tests/wire.test.ts (attempt 1). Red CI 49245985368 (attempt 2): flake outside this flow, micold-daemon mcp `mcp_lifecycle_tools::a_hangup_after_the_accept_still_runs_the_removal` (15 s gone_within timeout, #1602 R2 path, untouched here; passes 5/5 locally); failed jobs rerun per tasks/ci.md, no code change. Fails again: escalate blocked (outside flow).
+None. Open PR: #2521 (artifacts + M1 code); wait for CI, then M2. Red CI 49166295918 (web client diff coverage, wire.ts provisioned mapping) fixed by tests in packages/protocol/tests/wire.test.ts (attempt 1). Red CI 49245985368 (attempt 2): flake outside this flow, micold-daemon mcp `mcp_lifecycle_tools::a_hangup_after_the_accept_still_runs_the_removal` (15 s gone_within timeout, #1602 R2 path, untouched here; passes 5/5 locally); failed jobs rerun per tasks/ci.md, no code change. Failed again on 7bea9d892 (run 49258081899): escalated, see Open escalation.
 
 ## Dropped by the Kubernetes-only decision
 
@@ -73,21 +73,15 @@ Open risk: M1 proves everything against `FakeProvisioner`; `build_provisioning` 
 
 ## Open escalation
 
-None. <or, one question:>
-
-```
-- **Category**: <number and name from rules/escalation.md>
-- **Question**: <one sentence>
+- **Category**: 5 Non-convergence — blocked by work outside my flow
+- **Question**: PR #2521 is red twice on the same daemon MCP flake outside this flow; how should it get past it?
 - **Options**:
-  1. <label> (Recommended) — <description>
-  2. <label> — <description>
-- **Recommended**: <label> — <reason>
-- **Evidence**: <paths, commands, results>
-- **Banner**: sent <date>
-```
-
-<A batch: `### Q1`, `### Q2`... each holding Question, Options, Recommended and Evidence; Category and
-Banner stay above them. `scripts/autopilot/run-status.sh` reads these fields.>
+  1. Rerun and merge on green (Recommended) — rerun run 49258081899's failed job; the flake stays tracked in #2564 for its own fix.
+  2. Wait for the race fix — hold #2521 until #2564's flaky-removal item is fixed on main, then rerun.
+  3. Fix the race in this PR — widen #1957's scope into the #1602 R2 self-delete path (not this flow's code).
+- **Recommended**: Rerun and merge on green — the failure is in code #2521 does not touch, it passes locally, and it is already tracked.
+- **Evidence**: runs 49245985368 (head 6a18b74f2) and 49258081899 (head 7bea9d892), shard 3/4, only failure `micold-daemon::mcp mcp_lifecycle_tools::a_hangup_after_the_accept_still_runs_the_removal` (crates/micold-daemon/tests/mcp/mcp_lifecycle_tools.rs:1520, 15 s `gone_within` timeout; 1896 of 1897 pass). #2521 touches no file in that path (`git diff --stat origin/main...HEAD -- crates/micold-daemon`: orchestrator/provisioning only). Locally 5/5 passes. Main: 0 hits in 33 failed jobs of the last 8 failed main runs. Known flake: #2466 (closed, seen on #2444), #2564 (open, lists it failing once on PRs #2520, #2521, #2525).
+- **Banner**: sent 2026-12-14
 
 ## Follow-ups not done
 
