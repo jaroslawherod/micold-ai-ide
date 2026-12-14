@@ -86,6 +86,18 @@ Unit 4 (2026-12-14): branch merged with origin/main (ee467afcf, never rebased); 
 **Gates** (web client only; no Rust in the diff, so no scoped cargo gate; e2e T046 left to CI's client-e2e: no browsers on this host): jest `perf.test.tsx` alone green (update 1 of 500: new 14 ms, legacy 64 ms, ratio 0.22); `perfLarge.test.tsx` alone green (append to 100 KB: new 75 ms, legacy 215 ms, ratio 0.35); lex, streaming, reuse, CodeBlock, Markdown, safety: 100 passed; `tsc --noEmit`, eslint (tests/markdown, tests/support, src/components/markdown) clean; `check-doc-set-complete.sh` complete.
 **First mount (information for the PR)**: 500 messages 3.85x legacy (3.08x best case); 100 KB message 2138 ms / 448 MB vs legacy 343 ms / 163 MB; 300 KB exhausts a 768 MB heap. Follow-up: #2557.
 
+#### M3 gate list
+
+| Tasks | Gates run (result) | Gates excluded (reason) |
+|---|---|---|
+| T035, T037 | jest `lex.test.ts` (green) | cargo scoped gate (no Rust in the diff) |
+| T036, T038, T039 | jest `streaming.test.tsx` (green); tsc, eslint (clean) | cargo scoped gate (no Rust) |
+| T041, T043 | jest `reuse.test.tsx`, `CodeBlock`, `Markdown`, `safety` (100 passed with the above) | cargo scoped gate (no Rust) |
+| T042 | jest `perf.test.tsx` alone (ratio 0.22), `perfLarge.test.tsx` alone (ratio 0.35) | first-mount timing (D13: information only, #2557) |
+| T040 | `check-doc-set-complete.sh origin/main HEAD` (complete) | tests (docs only) |
+| T046 | none locally | Playwright e2e (no browsers on this host; CI client-e2e runs it) |
+
+
 ## Open escalation
 
 None.
