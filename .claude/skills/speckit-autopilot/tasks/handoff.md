@@ -20,7 +20,11 @@ When: the run's last PR has merged (the close PR, the bugfix's fix PR, or the bu
    the thread (input, cache read, cache write and output tokens, and cost if shown), one line per
    unit description, and put it in the final message (and in an issue comment when you have a GitHub tool).
    Sums across runs: `scripts/autopilot/token-report.sh`.
-3. Close the issue: [issue.md](issue.md), *Done*.
+3. Close the issue: [issue.md](issue.md), *Done*. **A plan run skips this**: the epic stays open
+   (`issue.sh plan` already set `plan: done`); the last milestone task's unit closes it.
+   `handoff-check.sh` of a plan ledger passes only with the epic open and a task for every milestone
+   (no PR or SHA in `issue` mode), and the unit's `done` is the `plan-done` message
+   (`--done <file>`).
 4. Remove the run's own worktree once `scripts/autopilot/safe-to-remove.sh` says `SAFE` and the
    worktree-removal rule of #2480 allows it ([../rules/ownership.md](../rules/ownership.md)); until
    that lands the message below asks the user to.
@@ -29,6 +33,10 @@ When: the run's last PR has merged (the close PR, the bugfix's fix PR, or the bu
    `ledger`, `tasks_done` and `gates_ok` true only when the checks above passed; validate it. Then
    send this from those fields, with a `PushNotification`; it states every task in the ledger is
    done and every gate was run or excluded with a reason:
+
+A plan run sends `DONE <unit>: plan complete in issue #<e>, <n> tasks created, epic stays open`
+(the `plan-done` message) instead of the block below, and its worktree is removed once `safe-to-remove.sh`
+says `SAFE`.
 
 ```
 ✅ WORK COMPLETE — #<issue> <feature or task> (<flow>)

@@ -14,6 +14,9 @@
 #   next_step_of <ledger> its Next step
 #   ledger_note <l> <s>   the non-empty lines of its `escalation` or `handover` section, minus `None.`
 #   ledger_is_yaml <l>    true for a YAML ledger (`*.autopilot.yml`, schemas/ledger.yml, #2484)
+#   ledger_flow <l>       its flow (Markdown `Kind`), e.g. plan
+#   ledger_issue <l>      its issue number
+#   ledger_milestones <l> `<id><TAB><tasks cell>` per milestone row (a plan ledger keeps `task <n>` there, no `#`: ledger_prs reads every `#<n>` of the table as a PR)
 #   ledger_on_main <br>   `<path> (phase <p>)` of an unfinished ledger of <br> on origin/main, else
 #                         exit 1 (run in the worktree, after `git fetch`)
 # The readers take both ledger formats until the last Markdown run closes (#2484).
@@ -74,4 +77,17 @@ ledger_on_main() {
         ph="$(git show "origin/main:$f" | sed -n 's/^- \*\*Phase\*\*: //p' | head -1)"
         if [ "$ph" != done ]; then echo "$f (phase $ph)"; fi
       done | sed -n 1p | grep .
+}
+ledger_flow() {
+  if ledger_is_yaml "$1"; then ledger_json "$1" | jq -r '.flow // empty'; return 0; fi
+  sed -n 's/^- \*\*Kind\*\*: *//p' "$1" | head -1 | awk '{print $1}'
+}
+ledger_issue() {
+  if ledger_is_yaml "$1"; then ledger_json "$1" | jq -r '.issue // empty'; return 0; fi
+  sed -n 's/^- \*\*Issue\*\*: *#\{0,1\}\([0-9]*\).*/\1/p' "$1" | head -1
+}
+ledger_milestones() {
+  if ledger_is_yaml "$1"; then ledger_json "$1" | jq -r '.milestones[]? | [.id, (.tasks // "")] | @tsv'; return 0; fi
+  sed -n '/^## Milestones/,/^## /p' "$1" | awk -F'|' '/^\|/ && !/^\|[-: ]*(\|[-: ]*)+$/ {
+    id=$2; t=$3; gsub(/^[ \t]+|[ \t]+$/, "", id); gsub(/^[ \t]+|[ \t]+$/, "", t); if (id != "ID") print id "\t" t }'
 }

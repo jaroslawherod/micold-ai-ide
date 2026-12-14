@@ -24,6 +24,25 @@ child session, never in the bot's own session. A task without an issue gets one 
 queue. It never merges a PR and never closes an issue: the unit does both. It never asks the user
 whether to merge.
 
+## An epic starts as a plan unit (#2485)
+
+An epic handed to the bot (label `flow:plan`, or `plan #<n>`) is a `queued N` row for a **plan unit**
+(`/speckit-autopilot plan #<n> supervised`, flow `plan`), never a standing epic worktree or session.
+The epic is only an issue: the bot never opens a unit for it once its plan is done, never keeps a
+worktree for it and never closes it (the unit of its last milestone task does, `issue.sh done`).
+
+- The plan unit ends with `DONE <unit>: plan complete in issue #<e>, <n> tasks created, epic stays
+  open` (the `plan-done` message: `tasks`, `epic_open: true`; `issue` mode sends no PR and no SHA).
+  Treat it as complete: `done_received: true`, clean the worktree and session, do not wait for the epic
+  to close. A change to the plan later is a new plan unit on the same epic, never the old session.
+- **Queue the tasks in dependency order.** From the `tasks` of that message (already in dependency
+  order) append one `queued N` row per task, after the rows already waiting, each started as
+  `/speckit-autopilot #<task> supervised` with the flow from its `flow:*` label. A task whose `Blocked by`
+  issues are not closed is not started: the slot goes to the next row that is free ("Blocked units
+  do not hold a slot"). The user can still drop or reorder them (see "Queue").
+- An epic whose plan is `done` (status line `plan: done`) and still open needs no unit: it closes when
+  its last milestone task closes. Never queue it again unless the user asks for a new plan.
+
 ## Inputs and limits
 
 - `bot-name`: names the ledger `.orchestrator/<bot-name>.yml` (created on first run, never committed).
@@ -118,6 +137,7 @@ Create the messages the bot sends with `schema.sh new <kind>`.
 - `a` (bot -> child, only to the asking session): `answer`, `by` (owner or bot), `evidence`.
 - `done` (child -> bot): `result` (merged, closed or dropped), `prs` (each `pr` with its merge
   `sha`), `criteria`, `followups`, `cleanup`, `tokens`.
+- `plan-done` (a plan unit -> bot, instead of `done`): `flow: plan`, `tasks` (issue numbers in dependency order), `epic_open: true`, `mode`, `tracker`; `prs` stays empty in `issue` mode.
 - `clear` (child -> bot): `reason` and `state_path`, where the child recorded its state.
 - `status` (child -> bot): `state`, `summary`, `pr`, `next`. `blocked` (child -> bot): `blocker`,
   `tried`, `needs`, `pr`. `esc` (bot -> owner): `category`, `why`, `options`, `recommended`,
@@ -203,7 +223,8 @@ merged and its issue closed. Steps 1 to 3 verify that.
    `send_session_input` and an `ask-done` message (`schema.sh new ask-done unit=<u> issue=<n>
    pr=<n>`), note the ask in the row, and do not delete until `DONE` arrives or the user says to
    delete.
-3. **Resolved.** `gh issue view <n> --json state` must say `CLOSED`. If it is open, the worker did
+3. **Resolved.** `gh issue view <n> --json state` must say `CLOSED`. A plan unit's `DONE`
+   (`plan complete ... epic stays open`) is resolved with the epic open: never ask it to close the epic. If it is open, the worker did
    not finish: ask it once as in step 2 (the worker closes it); never close it yourself. For a dead or
    stuck unit, restart it as in "Wake and recover". An epic issue left open for later milestones
    does not block cleaning a milestone unit whose PR merged and whose `DONE` arrived; say in the

@@ -433,7 +433,29 @@ def doc_block(kind):
     return "**%s** (`schema:%s`): %s\n\n%s\n\n```yaml\n%s\n```" % (kind, kind, s.get("about", ""), "\n".join(rows), ex)
 
 
+def render_plan(doc):
+    """The marked plan section of an epic body (#2485); a milestone's `task` links its tracker task."""
+    def bullets(v):
+        return "\n".join("- " + x for x in v) if v else "None."
+    ms = doc.get("milestones") or []
+    rows = ["| ID | Milestone | Flow, effort | Depends on | Task |", "|---|---|---|---|---|"]
+    for m in ms:
+        rows.append("| %s | %s | %s, %s | %s | %s |" % (m["id"], m["title"], m["flow"], m["effort"],
+                    ", ".join(m.get("depends") or []) or "-", ("#%s" % m["task"]) if m.get("task") else "-"))
+    parts = ["<!-- plan:start -->", "## Plan", "### Goal\n\n" + (doc.get("goal") or ""),
+             "### Scope\n\n" + bullets(doc.get("scope")), "### Out of scope\n\n" + bullets(doc.get("out_of_scope")),
+             "### Dependency order\n\n" + (doc.get("dependency_order") or ""), "### Risks\n\n" + bullets(doc.get("risks")),
+             "### Decisions\n\n" + bullets(doc.get("decisions")), "### Milestones\n\n" + "\n".join(rows)]
+    for m in ms:
+        parts.append("#### %s %s\n\n%s\n\n**Acceptance**\n%s\n\n**Tests**\n%s" % (
+            m["id"], m["title"], m.get("goal") or "", bullets(m.get("acceptance")), bullets(m.get("tests"))))
+    parts.append("<!-- plan:end -->")
+    return "\n\n".join(parts) + "\n"
+
+
 def render(kind, doc):
+    if kind == "plan":
+        return render_plan(doc)
     out = []
     for name, spec in load(kind)["fields"].items():
         v = doc.get(name)
@@ -657,7 +679,7 @@ def main(argv):
             try:
                 d = parse(raw)
                 unit = d.get("unit", "unknown") if isinstance(d, dict) else unit
-                kind = {"Q": "q", "A": "a", "DONE": "done", "CLEAR": "clear", "ORCHESTRATOR": "orchestrator",
+                kind = {"Q": "q", "A": "a", "DONE": "plan-done" if isinstance(d, dict) and d.get("flow") == "plan" else "done", "CLEAR": "clear", "ORCHESTRATOR": "orchestrator",
                         "ASK_DONE": "ask-done", "STATUS": "status", "BLOCKED": "blocked", "ESC": "esc", "RESET_RESUME": "reset-resume"}.get(d.get("msg") if isinstance(d, dict) else None)
                 errs = ["invalid msg: not a known message kind"] if kind is None else validate(kind, d)
             except YamlError as e:

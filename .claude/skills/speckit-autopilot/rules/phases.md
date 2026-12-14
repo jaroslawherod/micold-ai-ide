@@ -1,7 +1,7 @@
 # Phases: who runs each, on which model, with which gates
 
 Each flow file ([feature](../flows/feature.md), [bugfix](../flows/bugfix.md),
-[bug](../flows/bug.md), [chore](../flows/chore.md)) is a fixed list of phases. Its table has:
+[bug](../flows/bug.md), [chore](../flows/chore.md), [plan](../flows/plan.md)) is a fixed list of phases. Its table has:
 
 - **Executes**: `unit` is a fresh subagent dispatched with its own `model` and effort and a
   self-contained prompt ([../tasks/dispatch.md](../tasks/dispatch.md), [delegate.md](delegate.md));

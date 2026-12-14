@@ -51,7 +51,7 @@ last_tick: "2026-12-14T10:00:00Z"
 | `depth` | int | yes |  |
 | `worktree` | string | no |  |
 | `session` | string | no | the session id |
-| `flow` | enum:flow | yes | bug, bugfix, feature, chore |
+| `flow` | enum:flow | yes | bug, bugfix, feature, chore, plan |
 | `model` | enum:model | yes | opus, sonnet, haiku, fable |
 | `state` | enum:state | yes | queued, starting, running, asking, blocked, open, in-review, ci, merged, done, failed, unreachable, escalated, handover |
 | `queue` | int | yes | start order of a queued unit, 0 when not queued |
@@ -124,7 +124,7 @@ order:
 | `units` | list | yes |  |
 | `units[].unit` | string | yes |  |
 | `units[].issue` | int | yes |  |
-| `units[].flow` | enum:flow | yes | bug, bugfix, feature, chore |
+| `units[].flow` | enum:flow | yes | bug, bugfix, feature, chore, plan |
 | `units[].model` | enum:model | yes | opus, sonnet, haiku, fable |
 | `units[].state` | enum:state | yes | queued, starting, running, asking, blocked, open, in-review, ci, merged, done, failed, unreachable, escalated, handover |
 | `units[].activity` | string | yes |  |
