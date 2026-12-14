@@ -325,18 +325,38 @@ pub async fn run_waiting(
     source: Box<dyn MemorySource>,
     interval: Duration,
 ) {
-    let sweeps = || state.sweeps();
-    if sweeps().waiting_loop.swap(true, Ordering::SeqCst) {
+    let flag = &state.sweeps().waiting_loop;
+    let Some(mut held) = WaitingLoop::take(flag) else {
         return;
-    }
+    };
     let launch = launch_resume(&state);
     loop {
         run_waiting_once(&state, config, source.as_ref(), interval, &launch).await;
-        sweeps().waiting_loop.store(false, Ordering::SeqCst);
+        drop(held);
         // A session queued after the last check, while the flag was still up, is ours.
-        if !any_waiting(&state) || sweeps().waiting_loop.swap(true, Ordering::SeqCst) {
+        if !any_waiting(&state) {
             return;
         }
+        match WaitingLoop::take(flag) {
+            Some(again) => held = again,
+            None => return,
+        }
+    }
+}
+
+/// The one [`run_waiting`] loop's hold on its flag. Dropping it lowers the flag, so a loop that
+/// panics or is cancelled does not keep every later loop out.
+struct WaitingLoop<'a>(&'a AtomicBool);
+
+impl<'a> WaitingLoop<'a> {
+    fn take(flag: &'a AtomicBool) -> Option<Self> {
+        (!flag.swap(true, Ordering::SeqCst)).then_some(Self(flag))
+    }
+}
+
+impl Drop for WaitingLoop<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
     }
 }
 
