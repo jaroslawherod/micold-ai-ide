@@ -63,6 +63,8 @@ US1 (16 tasks) split along its scenarios: M2 session view (scenarios 1-5), M3 re
 | Review B M1 (rebase onto main) | 3 | origin/main...HEAD | 9562ff7d1c0679d691f247a9bde6ee1c6378d22c | a5eadf2bccf076c5578f7aa4dddd43811a27fa06:9562ff7d1c0679d691f247a9bde6ee1c6378d22c | CLEAN |
 | A | 2 | 2331 | a674a9a442cce7f41e38fde6c5711f6787cba17f | ac4874fe47c23e0e2052f25c5fd1d67d0460a049:a674a9a442cce7f41e38fde6c5711f6787cba17f | CLEAN (merge of origin/main re-review) |
 | B | 2 | 2331 | a674a9a442cce7f41e38fde6c5711f6787cba17f | ac4874fe47c23e0e2052f25c5fd1d67d0460a049:a674a9a442cce7f41e38fde6c5711f6787cba17f | CLEAN (merge of origin/main re-review; Verify ws_viewer 8, client_api 88, authz 6, ws_auth 14, api-types ok; e2e skipped) |
+| A | 3 | 2331 | 4726b1795f27981cf1d4c21e7c54b0f5bf784edf | cacfb34f04bde1f8405208681c54887d54614a6b:4726b1795f27981cf1d4c21e7c54b0f5bf784edf | CLEAN (merge of origin/main conflict re-review, ws.rs send->self.send) |
+| B | 3 | 2331 | 4726b1795f27981cf1d4c21e7c54b0f5bf784edf | cacfb34f04bde1f8405208681c54887d54614a6b:4726b1795f27981cf1d4c21e7c54b0f5bf784edf | CLEAN (merge of origin/main conflict re-review, ws.rs) |
 
 ## Declined review findings
 
