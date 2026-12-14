@@ -4568,7 +4568,6 @@ fn web_plan_usage(reading: Option<UsageReading>, warn_percent: u8, now: i64) -> 
     })
 }
 
-/// The project `project` names in `catalog`; `not_found` when there is none.
 /// The tracker a read of a project follows (#2341).
 enum EffectiveTracker {
     /// None set in the registry (or no registry): the serving daemon's switches, as before.
@@ -4594,6 +4593,7 @@ fn tracker_refusal(kind: TrackerKind) -> ApiError {
     }
 }
 
+/// The project `project` names in `catalog`; `not_found` when there is none.
 fn find_project<'c>(
     catalog: &'c CatalogSnapshot,
     project: &str,
