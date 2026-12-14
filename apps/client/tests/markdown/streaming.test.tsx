@@ -74,11 +74,18 @@ describe("Markdown while a message streams", () => {
   it("never re-renders a complete block and never shows a fence's characters (SC-003)", async () => {
     const touched: string[] = [];
     const fences: string[] = [];
+    const remounted: string[] = [];
+    // Block 0's host node once block 0 is complete: the same instance at every later step.
+    let heading: ReturnType<typeof screen.getByText> | undefined;
     let before = 0;
     await stream(DOC, (prefix, rendered) => {
       // Blocks before the previous step's last one were complete: none of them may render again.
       for (const index of rendered) if (index < before - 1) touched.push(`block ${index} at length ${prefix.length}`);
       before = blockCount(prefix);
+      if (prefix.length > "# Plan\n\n".length) {
+        heading ??= screen.getByText("Plan");
+        if (screen.getByText("Plan") !== heading) remounted.push(`block 0 at length ${prefix.length}`);
+      }
       const shown = allText();
       if (/```|~~~/.test(shown)) fences.push(`length ${prefix.length}: ${JSON.stringify(shown.slice(-40))}`);
       for (const code of screen.queryAllByTestId("md-code-block")) {
@@ -87,6 +94,7 @@ describe("Markdown while a message streams", () => {
       }
     });
     expect(touched).toEqual([]);
+    expect(remounted).toEqual([]);
     expect(fences).toEqual([]);
   });
 

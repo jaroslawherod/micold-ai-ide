@@ -427,13 +427,17 @@ async fn deleting_a_child_drops_its_entries() {
 async fn session_rows_carry_the_worktrees_parent_independent_of_origin() {
     let f = Fixture::new().await;
     f.state.refresh_worktrees(f.path());
-    f.state.record_worktree_parent(
-        f.path(),
-        "kid",
-        Some(&micold_core::worktree_parent::ParentChoice::Worktree(
-            "w".into(),
-        )),
-    );
+    let placed = f
+        .state
+        .place_worktree(
+            f.path(),
+            Some(micold_core::worktree_parent::ParentChoice::Worktree(
+                "w".into(),
+            )),
+        )
+        .unwrap();
+    f.state
+        .record_worktree_parent(f.path(), "kid", placed.as_ref());
     let sessions = f.call(sid(1), "list_sessions", json!({})).await;
     let rows = sessions["sessions"].as_array().unwrap();
     let of = |n: u128| {
