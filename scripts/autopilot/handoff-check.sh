@@ -44,7 +44,7 @@ fi
 while IFS= read -r msg; do [ -n "$msg" ] && left+=("$msg"); done < <(
   sed -n '/^## Tasks/,/^## /p' "$ledger" | awk -F'|' '
     function trim(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); return s }
-    /^\|/ && !/^\|[ -]*\|[ -|]*$/ {
+    /^\|/ && !/^\|[-: ]*(\|[-: ]*)+$/ {
       task = trim($2); if (task == "Task") next
       state = trim($6); run = trim($8); excl = trim($9)
       if (state != "done") print "task " task " is " (state == "" ? "unset" : state) ", not done"
