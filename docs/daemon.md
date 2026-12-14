@@ -104,7 +104,7 @@ interrupted-resumable until you open it), and `resume_max_attempts` to change th
 target (SC-003) is exercised by the `auto_resume` tests, not measured on a small host.
 
 A session that was running but was not resumed says why: the MCP `list_sessions` and `get_session`
-rows carry `resume: skipped: <reason>` (auto-resume off, no conversation found, or the launch refused).
+rows carry `resume: skipped: <reason>` (auto-resume off, no conversation found, or the launch refused). A session whose resume budget is spent, or that waits for memory, is reported through its lifecycle and failure reason instead.
 The note lives in memory and clears at the next daemon start.
 
 ### Why 30 minutes, and why it is not a setting

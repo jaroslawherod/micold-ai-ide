@@ -59,7 +59,7 @@ pub const REASON_LAUNCH_FAILED: &str =
 pub const REASON_SWITCHED_OFF: &str = "daemon.auto_resume_on_restart is off";
 /// Why a session that was running is left down with no conversation to resume.
 pub const REASON_NO_CONVERSATION: &str =
-    "no recorded conversation found for it, so there is nothing to resume";
+    "no recorded conversation found for it (or its AI CLI's config directory could not be resolved), so there is nothing to resume";
 
 /// Record why each session that was running (`was_running`) and is not queued for a resume is left
 /// down: the sweep is off, or the presentation found no conversation (it stayed `Idle`) (#2479).
