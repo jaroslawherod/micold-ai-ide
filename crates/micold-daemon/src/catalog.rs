@@ -2422,16 +2422,18 @@ impl Catalog {
         is_resumable: impl Fn(SessionId, &Path, TerminalMode, AiCli) -> bool,
     ) -> usize {
         self.present_interrupted_resumable_where(|_| true, is_resumable)
+            .len()
     }
 
     /// [`Self::present_interrupted_resumable`] for the sessions `only` accepts: those a stateless
-    /// daemon restored from their records after the startup presentation ran (#2479).
+    /// daemon restored from their records after the startup presentation ran (#2479). Returns the
+    /// ids it marked.
     pub fn present_interrupted_resumable_where(
         &mut self,
         only: impl Fn(&Session) -> bool,
         is_resumable: impl Fn(SessionId, &Path, TerminalMode, AiCli) -> bool,
-    ) -> usize {
-        let mut marked = 0;
+    ) -> Vec<SessionId> {
+        let mut marked = Vec::new();
         for (project, sessions) in self.workspace.sessions.iter_mut() {
             for session in sessions.iter_mut() {
                 if session.archived
@@ -2470,7 +2472,7 @@ impl Catalog {
                     session.set_mode(TerminalMode::AiCli);
                 }
                 session.mark_interrupted_resumable();
-                marked += 1;
+                marked.push(session.id);
             }
         }
         marked

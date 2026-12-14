@@ -532,8 +532,14 @@ async fn a_session_running_when_a_stateless_daemon_stopped_resumes_once_its_proj
     let (seen, launch) = recorder();
     // The startup sweep: the project is not served yet.
     let config = micold_daemon::resume::ResumeConfig::default();
-    micold_daemon::resume::startup(&state, config, &micold_core::memory::NoSource, None, &launch)
-        .await;
+    micold_daemon::resume::startup(
+        &state,
+        config,
+        &micold_core::memory::NoSource,
+        None,
+        &launch,
+    )
+    .await;
     assert!(seen.lock().unwrap().is_empty());
 
     state.discover_external_sessions(repo.path());
@@ -568,7 +574,11 @@ async fn a_restored_session_that_was_not_running_is_not_resumed() {
     let (repo, data) = (project(), tempfile::tempdir().unwrap());
     let id = uuid::Uuid::from_u128(0x2479_0003);
     seed_claude(repo.path(), id);
-    write_record(data.path(), repo.path(), &recorded(id, PermissionMode::Auto));
+    write_record(
+        data.path(),
+        repo.path(),
+        &recorded(id, PermissionMode::Auto),
+    );
     let state = std::sync::Arc::new(start(data.path(), repo.path()));
     let (seen, launch) = recorder();
     state.discover_external_sessions(repo.path());

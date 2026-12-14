@@ -84,6 +84,26 @@ fn note_skipped(state: &DaemonState, enabled: bool) {
 pub struct Sweeps {
     after_oom: AtomicBool,
     pass: tokio::sync::Mutex<()>,
+    /// Restored and presented since the last [`after_restore`] took them.
+    restored: std::sync::Mutex<Vec<SessionId>>,
+    /// Whether a [`run_waiting`] loop runs: one per daemon, so the gate admits one at a time.
+    waiting_loop: AtomicBool,
+}
+
+impl Sweeps {
+    /// Hand `ids`, restored and presented just now, to the next [`after_restore`].
+    pub fn restored(&self, ids: Vec<SessionId>) {
+        if let Ok(mut pending) = self.restored.lock() {
+            pending.extend(ids);
+        }
+    }
+
+    fn take_restored(&self) -> Vec<SessionId> {
+        self.restored
+            .lock()
+            .map(|mut p| std::mem::take(&mut *p))
+            .unwrap_or_default()
+    }
 }
 
 /// What a launcher returns: true when the session started.
@@ -167,12 +187,13 @@ async fn pass_where(
     only: impl Fn(&Session) -> bool,
 ) -> Outcome {
     let _one_at_a_time = state.sweeps().pass.lock().await;
-    let sessions = state.sessions_for_resume();
-    let mut plan = plan_resume(&sessions, snapshot, oom_lost, max_attempts);
-    let in_scope = |id: &SessionId| sessions.iter().any(|s| s.id == *id && only(s));
-    for ids in [&mut plan.give_up, &mut plan.wait, &mut plan.start_now] {
-        ids.retain(in_scope);
-    }
+    // Out-of-scope candidates are left out of the plan; the live sessions still count for the cap.
+    let sessions: Vec<Session> = state
+        .sessions_for_resume()
+        .into_iter()
+        .filter(|s| only(s) || !micold_core::resume::is_candidate(s))
+        .collect();
+    let plan = plan_resume(&sessions, snapshot, oom_lost, max_attempts);
     let mut outcome = Outcome::default();
     for id in plan.give_up {
         let attempts = sessions
@@ -266,20 +287,15 @@ pub async fn after_restore(
     launch: Launch<'_>,
 ) -> usize {
     note_skipped(state, config.enabled);
-    if !config.enabled {
+    let ids = state.sweeps().take_restored();
+    if !config.enabled || ids.is_empty() {
         return 0;
     }
     let oom_lost = state.sweeps().after_oom.load(Ordering::Relaxed);
-    let restored = |s: &Session| s.lifecycle == SessionLifecycle::InterruptedResumable;
     if oom_lost {
-        let ids: Vec<SessionId> = state
-            .sessions_for_resume()
-            .iter()
-            .filter(|s| s.was_running && restored(s))
-            .map(|s| s.id)
-            .collect();
         state.flag_lost_to_oom(&ids);
     }
+    let restored = |s: &Session| ids.contains(&s.id);
     let snapshot = source.snapshot().ok();
     let outcome = pass_where(
         state,
@@ -309,17 +325,31 @@ pub async fn run_waiting(
     source: Box<dyn MemorySource>,
     interval: Duration,
 ) {
+    let sweeps = || state.sweeps();
+    if sweeps().waiting_loop.swap(true, Ordering::SeqCst) {
+        return;
+    }
     let launch = launch_resume(&state);
-    while any_waiting(&state) {
+    loop {
+        run_waiting_once(&state, config, source.as_ref(), interval, &launch).await;
+        sweeps().waiting_loop.store(false, Ordering::SeqCst);
+        // A session queued after the last check, while the flag was still up, is ours.
+        if !any_waiting(&state) || sweeps().waiting_loop.swap(true, Ordering::SeqCst) {
+            return;
+        }
+    }
+}
+
+async fn run_waiting_once(
+    state: &Arc<DaemonState>,
+    config: ResumeConfig,
+    source: &dyn MemorySource,
+    interval: Duration,
+    launch: Launch<'_>,
+) {
+    while any_waiting(state) {
         tokio::time::sleep(interval).await;
         let snapshot = source.snapshot().ok();
-        pass(
-            &state,
-            snapshot.as_ref(),
-            true,
-            config.max_attempts,
-            &launch,
-        )
-        .await;
+        pass(state, snapshot.as_ref(), true, config.max_attempts, launch).await;
     }
 }

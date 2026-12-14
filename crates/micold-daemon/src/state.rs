@@ -7540,12 +7540,16 @@ impl DaemonState {
                 }
             }
         }
-        let mut inner = self.lock();
-        let added = inner.catalog.adopt_recorded_sessions(project, recorded);
-        inner.catalog.present_interrupted_resumable_where(
-            |s| s.was_running,
-            |id, _, _, _| found.contains(&id.0),
-        );
+        let (added, presented) = {
+            let mut inner = self.lock();
+            let added = inner.catalog.adopt_recorded_sessions(project, recorded);
+            let presented = inner.catalog.present_interrupted_resumable_where(
+                |s| s.was_running,
+                |id, _, _, _| found.contains(&id.0),
+            );
+            (added, presented)
+        };
+        self.sweeps.restored(presented);
         added
     }
 
@@ -8178,9 +8182,7 @@ impl DaemonState {
         let has_conversation = conversation_probe();
         self.lock()
             .catalog
-            .present_interrupted_resumable(|id, cwd, _mode, which| {
-                has_conversation(id, cwd, which)
-            })
+            .present_interrupted_resumable(|id, cwd, _mode, which| has_conversation(id, cwd, which))
     }
 
     /// Every un-archived session the catalog holds, for the resume planner (#2383, T033).
