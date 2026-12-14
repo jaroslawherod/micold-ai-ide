@@ -34,6 +34,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | # | Phase | Question | Answer | By | Evidence |
 |---|---|---|---|---|---|
 | D1 | tasks | Split M1 (19 tasks incl. Setup/Foundational)? | Kept whole: the chart-only half has no observable deliverable (nothing Online), and the enrollment/controller/link half needs the chart for its e2e | agent-resolved | milestones.md rule 3 |
+| D2 | milestone | Fifth M1 unit part beyond the four-part cap? | Yes, one last part to fix diff coverage; no sixth | decided by user | owner approved fifth M1 unit part, 2026-12-14 |
 
 ## Review rounds
 
