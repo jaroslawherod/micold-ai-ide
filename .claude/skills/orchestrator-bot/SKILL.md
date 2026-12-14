@@ -119,9 +119,10 @@ Create the messages the bot sends with `schema.sh new <kind>`.
 - `done` (child -> bot): `result` (merged, closed or dropped), `prs` (each `pr` with its merge
   `sha`), `criteria`, `followups`, `cleanup`, `tokens`.
 - `clear` (child -> bot): `reason` and `state_path`, where the child recorded its state.
-- `STATUS` and `BLOCKED` stay free text for now (`STATUS <unit>: <summary>`, then labelled lines):
-  a follow-up of #2484 gives them templates. `ESC` (bot -> owner) is plain text in the bot's
-  session, never through `AskUserQuestion` while #2487 is open: unit, why, options, recommended.
+- `status` (child -> bot): `state`, `summary`, `pr`, `next`. `blocked` (child -> bot): `blocker`,
+  `tried`, `needs`, `pr`. `esc` (bot -> owner): `category`, `why`, `options`, `recommended`,
+  `blocks`; it is plain text in the bot's session, never through `AskUserQuestion` while #2487
+  is open.
 - The old prefix messages (`Q <unit>: …`, `DONE <unit>: …`) are still accepted as free text from a
   run that started before the schemas; treat them as the same kinds and ask once for the YAML form.
 

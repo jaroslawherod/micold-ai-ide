@@ -72,4 +72,10 @@ ok "new override" "$("$S" new orchestrator bot=b9 depth=2 | sed -n '2p;5p' | tr 
 ok "render pr ends with Refs" "$("$S" render pr "$tmp/pr.yml" | tail -1)" "Refs #2484"
 ok "render issue" "$("$S" new issue | "$S" render issue - | grep -c '^## \(Goal\|Scope\|Acceptance\)')" "3"
 ok "doc has an example that validates" "$("$S" doc q | sed -n '/^```yaml/,/^```/p' | sed '1d;$d' | "$S" validate q -)" "valid q"
+for k in status blocked esc; do
+  ok "new $k validates" "$("$S" new $k | "$S" validate $k -)" "valid $k"
+  ok "$k rejects a missing unit" "$("$S" new $k | grep -v '^unit:' | "$S" validate $k - | head -1 | cut -d: -f1)" "invalid unit"
+done
+ok "receive status" "$("$S" new status | "$S" receive -)" "ok status u2484"
+ok "receive bad blocked" "$("$S" new blocked | sed 's/^blocker:.*//' | "$S" receive - 2>/dev/null)" "A u2484: invalid blocker"
 exit $fail

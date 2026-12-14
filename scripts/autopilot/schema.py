@@ -568,6 +568,40 @@ def drift(fix):
     return errs
 
 
+def review_add(path, row):
+    """Append one reviews row to a YAML ledger as text (comments and layout stay); parse-checked."""
+    lines = open(path).read().split("\n")
+    idx = next((i for i, ln in enumerate(lines) if re.match(r"reviews:", ln)), None)
+    if idx is None:
+        while lines and lines[-1] == "":
+            lines.pop()
+        lines += ["reviews:"]
+        idx = len(lines) - 1
+        end, ind = len(lines), 2
+    else:
+        end = next((j for j in range(idx + 1, len(lines)) if re.match(r"[A-Za-z_]", lines[j])), len(lines))
+        while end > idx + 1 and (lines[end - 1].strip() == "" or lines[end - 1].lstrip().startswith("#")):
+            end -= 1
+        first = next((ln for ln in lines[idx + 1:end] if ln.lstrip().startswith("- ")), "")
+        ind = len(first) - len(first.lstrip()) if first else 2
+        if re.fullmatch(r"reviews:\s*\[\s*\]\s*(#.*)?", lines[idx]):
+            lines[idx] = "reviews:"
+    new = dump([row], ind)
+    lines[end:end] = new
+    text = "\n".join(lines)
+    d = parse(text)
+    if not isinstance(d.get("reviews"), list) or d["reviews"][-1] != row:
+        raise YamlError("reviews row did not round-trip")
+    tmp = path + ".tmp"
+    open(tmp, "w").write(text)
+    os.replace(tmp, path)
+
+
+def reviews_tsv(doc):
+    return "\n".join("\t".join(str(r.get(k, "")) for k in ("review", "round", "scope", "head", "verdict"))
+                     for r in doc.get("reviews") or [])
+
+
 def main(argv):
     if len(argv) < 2:
         print(__doc__)
@@ -607,6 +641,14 @@ def main(argv):
             print(json.dumps(parse(read_doc(args[0]))))
         elif cmd == "doc":
             print(doc_block(args[0]))
+        elif cmd == "reviews":
+            print(reviews_tsv(parse(read_doc(args[0]))))
+        elif cmd == "review-add":
+            if len(args) != 7:
+                print("usage: schema.sh review-add <ledger> <review> <round> <scope> <snapshot> <head> <verdict>", file=sys.stderr)
+                return 2
+            review_add(args[0], dict(zip(("review", "round", "scope", "snapshot", "head", "verdict"),
+                                         [args[1], int(args[2])] + args[3:])))
         elif cmd == "render":
             print(render(args[0], parse(read_doc(args[1]))), end="")
         elif cmd == "receive":
@@ -616,7 +658,7 @@ def main(argv):
                 d = parse(raw)
                 unit = d.get("unit", "unknown") if isinstance(d, dict) else unit
                 kind = {"Q": "q", "A": "a", "DONE": "done", "CLEAR": "clear", "ORCHESTRATOR": "orchestrator",
-                        "ASK_DONE": "ask-done", "RESET_RESUME": "reset-resume"}.get(d.get("msg") if isinstance(d, dict) else None)
+                        "ASK_DONE": "ask-done", "STATUS": "status", "BLOCKED": "blocked", "ESC": "esc", "RESET_RESUME": "reset-resume"}.get(d.get("msg") if isinstance(d, dict) else None)
                 errs = ["invalid msg: not a known message kind"] if kind is None else validate(kind, d)
             except YamlError as e:
                 errs = ["invalid document: %s" % e]

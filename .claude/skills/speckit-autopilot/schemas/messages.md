@@ -119,6 +119,81 @@ state_path: specs/quick/2026-12-14-2484-schemas.autopilot.yml
 ```
 <!-- schema:end clear -->
 
+<!-- schema:begin status -->
+**status** (`schema:status`): A progress message from a unit to its parent. It asks for nothing; a question is a `q`, a stop is a `blocked`.
+
+| Field | Type | Required | Values or note |
+|---|---|---|---|
+| `msg` | const:STATUS | yes | STATUS |
+| `unit` | string | yes |  |
+| `issue` | int | yes |  |
+| `state` | enum:state | yes | queued, starting, running, asking, blocked, open, in-review, ci, merged, done, failed, unreachable, escalated, handover |
+| `summary` | string | yes | one line |
+| `pr` | int | no |  |
+| `next` | text | no | the next action |
+
+```yaml
+# schema: status
+msg: STATUS
+unit: u2484
+issue: 2484
+state: running
+summary: "Schemas merged, writers next"
+```
+<!-- schema:end status -->
+
+<!-- schema:begin blocked -->
+**blocked** (`schema:blocked`): A unit cannot go on and no answer from the bot or owner would change that (a red CI it cannot fix, a missing tool). The bot decides whether to restart or escalate.
+
+| Field | Type | Required | Values or note |
+|---|---|---|---|
+| `msg` | const:BLOCKED | yes | BLOCKED |
+| `unit` | string | yes |  |
+| `issue` | int | yes |  |
+| `blocker` | text | yes |  |
+| `tried` | text | yes |  |
+| `needs` | text | yes |  |
+| `pr` | int | no |  |
+
+```yaml
+# schema: blocked
+msg: BLOCKED
+unit: u2484
+issue: 2484
+blocker: CI is red on a test this PR does not touch
+tried: "Read the log, reproduced locally"
+needs: A decision on whether to merge past the red job
+```
+<!-- schema:end blocked -->
+
+<!-- schema:begin esc -->
+**esc** (`schema:esc`): The bot's escalation to the owner, written in the bot's own session. Plain YAML text, never through AskUserQuestion while
+
+| Field | Type | Required | Values or note |
+|---|---|---|---|
+| `msg` | const:ESC | yes | ESC |
+| `unit` | string | yes |  |
+| `issue` | int | yes |  |
+| `category` | enum:category | yes | scope, cost, credentials, security, other |
+| `why` | text | yes |  |
+| `options` | list | yes |  |
+| `recommended` | string | yes |  |
+| `blocks` | text | no | what waits |
+
+```yaml
+# schema: esc
+msg: ESC
+unit: u2484
+issue: 2484
+category: scope
+why: The answer changes what ships
+options:
+  - "Merge now (Recommended)"
+  - Wait
+recommended: Merge now
+```
+<!-- schema:end esc -->
+
 <!-- schema:begin orchestrator -->
 **orchestrator** (`schema:orchestrator`): The block a child gets in its first prompt and again after every reset. `schema.sh new orchestrator bot=<name> depth=<d> limit=<n> unit=<u> issue=<n>` fills it in.
 
