@@ -45,7 +45,7 @@ pub fn resolve() -> io::Result<Endpoint> {
 /// The endpoint the remote helper (`micold-daemon remote ...`) uses on the host it runs on.
 ///
 /// Pinned rather than following `XDG_RUNTIME_DIR`: a non-interactive `ssh` command has none, while
-/// a daemon started from a desktop login has one, so [`resolve`] could name two different sockets
+/// a daemon started from a graphical login has one, so [`resolve`] could name two different sockets
 /// for the same user (research R2). The helper also starts its daemon without that variable, so
 /// both name the same one. macOS and Windows already have a single location.
 pub fn resolve_pinned() -> io::Result<Endpoint> {

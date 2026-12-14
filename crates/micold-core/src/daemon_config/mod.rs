@@ -95,6 +95,10 @@ impl DaemonConfig {
 }
 
 impl Kind {
+    /// Every kind this build knows, for the one test that lists them (#2492, FR-003): M6 reduces it
+    /// to `[Kubernetes]`.
+    pub const ALL: [Kind; 4] = [Kind::Host, Kind::Ssh, Kind::Container, Kind::Kubernetes];
+
     /// The name the file uses.
     pub fn as_str(self) -> &'static str {
         match self {

@@ -14,8 +14,8 @@
 //! Any string literal in a scanned source file that resolves — against the repository root, or
 //! against the file's own directory, the way `include_str!` does — to a path that exists and
 //! carries `micold-docs`. Existence is what makes this precise: fixture strings that merely *look*
-//! like documentation paths (`"docs/abc-204-token-refresh"`, a branch name in the typeahead
-//! corpus) resolve to nothing and are ignored.
+//! like documentation paths (`"docs/abc-204-token-refresh"`, a branch name in a fixture) resolve to
+//! nothing and are ignored.
 //!
 //! A handful of literals do resolve to real documentation paths while reading nothing. Those are
 //! allowlisted below with a written reason, and a stale entry fails too — a list that can rot is a
@@ -37,12 +37,6 @@ use std::{fs, iter};
 ///
 /// `(file relative to the repository root, exact literal, why it is not a read)`
 const ALLOWED: &[(&str, &str, &str)] = &[
-    (
-        "crates/micold-core/tests/typeahead_corpus.rs",
-        "docs/user-guide",
-        "A fixture branch name in the typeahead corpus. Branch names look like paths, and this one \
-         collides with a real directory; the test never touches the filesystem.",
-    ),
     (
         "crates/micold-core/tests/submodule_failure_detail.rs",
         "README.md",

@@ -113,10 +113,9 @@ out="$(run --lcov "$work/missing.lcov")"; rc=$?
 
 globs="$(cd "$ROOT" && python3 "$SCRIPT" --print-globs rust 2>&1)"
 { printf '%s' "$globs" | grep -qx 'crates/micold-daemon/src/\*\*' \
-  && printf '%s' "$globs" | grep -qx 'crates/micold-core/src/orchestrator/\*\*' \
-  && ! printf '%s' "$globs" | grep -q 'client\|material'; } \
-  && pass "the checked-in scope covers daemon and orchestrator, not the desktop app" \
-  || fail "the checked-in scope covers daemon and orchestrator, not the desktop app" "$globs"
+  && printf '%s' "$globs" | grep -qx 'crates/micold-core/src/orchestrator/\*\*'; } \
+  && pass "the checked-in scope covers daemon and orchestrator" \
+  || fail "the checked-in scope covers daemon and orchestrator" "$globs"
 
 out="$(run --lcov "$work/orch.lcov")"
 printf '%s' "$out" | grep -q 'not instrumented' && printf '%s' "$out" | grep -q 'crates/micold-daemon/src/a.rs' \

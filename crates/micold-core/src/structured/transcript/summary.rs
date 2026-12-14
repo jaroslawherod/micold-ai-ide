@@ -104,7 +104,7 @@ mod tests {
                 r#"{"url":"https://a.example","prompt":"p"}"#,
                 "https://a.example",
             ),
-            ("WebSearch", r#"{"query":"rust iced"}"#, "rust iced"),
+            ("WebSearch", r#"{"query":"rust tokio"}"#, "rust tokio"),
             (
                 "Task",
                 r#"{"description":"look around","prompt":"p"}"#,

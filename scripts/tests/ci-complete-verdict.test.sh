@@ -12,7 +12,7 @@ plan_rust='{"rust":{"crates":["micold-core"]},"client":{"jest":[],"e2e":[]},"she
 plan_none='{"rust":{"crates":[]},"client":{"jest":[],"e2e":[]},"shell":[],"full":false}'
 plan_client='{"rust":{"crates":[]},"client":{"jest":["apps/client/src/a.ts"],"e2e":[]},"shell":[],"full":false}'
 plan_full='{"rust":{"crates":["*"]},"client":{"jest":["*"],"e2e":["*"]},"shell":[],"full":true}'
-all_ran=(CLIENT=success CLIENTE2E=success CLIENTE2ESTACK=success)
+all_ran=(CLIENT=success CLIENTE2E=success CLIENTE2ESTACK=success KUBEE2E=success KUBEPRODE2E=success KUBEPOLICY=success COMPOSEEXAMPLE=success LOCALSTACKKIND=success)
 
 # run <name> <want-exit> <KEY=VAL>... : every job succeeded unless overridden.
 run() {
@@ -20,7 +20,7 @@ run() {
   local out got
   out="$(env CLASSIFY=success LINT=success SHELLSUITES=success CLIENT=skipped CLIENTE2E=skipped CLIENTE2ESTACK=skipped \
     TEST=success TESTBUILD=skipped TESTEXTRA=success FAILFAST=skipped SHARDS=1 LINUXDAEMONS=success SANDBOX=skipped SSHREMOTE=skipped KUBECHART=skipped \
-    KUBEE2E=skipped LOCALSTACKKIND=skipped DOCS=success ASSERTIONS=success DIFFCOVERAGE=success \
+    KUBEE2E=skipped KUBEPRODE2E=skipped KUBEPOLICY=skipped COMPOSEEXAMPLE=skipped LOCALSTACKKIND=skipped DOCS=success ASSERTIONS=success DIFFCOVERAGE=success \
     MUTANTS=success EVENT=pull_request RUST=true DOCS_ONLY=false FULL_CI=false PR_PROVEN=false \
     PLAN="$plan_rust" GITHUB_STEP_SUMMARY=/dev/null "$@" "$V" 2>&1)"
   got=$?
@@ -58,7 +58,7 @@ run "schedule, test skipped" 1 EVENT=schedule TEST=skipped
 
 # Documentation-only and proven pushes.
 run "docs only, Rust jobs skipped" 0 DOCS_ONLY=true RUST=false EVENT=push LINT=skipped TEST=skipped LINUXDAEMONS=skipped
-run "proven push, lint skipped" 0 EVENT=push PR_PROVEN=true LINT=skipped
+run "proven push, lint skipped" 0 EVENT=push PR_PROVEN=true LINT=skipped CLIENTE2ESTACK=success KUBEE2E=success KUBEPRODE2E=success KUBEPOLICY=success COMPOSEEXAMPLE=success LOCALSTACKKIND=success
 run "proven push, test skipped" 1 EVENT=push PR_PROVEN=true TEST=skipped
 
 # Sharding (#2382 M4b): the archive job runs exactly when the plan shards the tests.
@@ -84,9 +84,11 @@ run "plan needs Rust, rust=false, Rust jobs skipped" 1 "${rust_off[@]}" PLAN="$p
 run "plan selects nothing, rust=false, skipped" 0 "${rust_off[@]}" PLAN="$plan_none"
 run "plan needs the client, client skipped" 1 PLAN="$plan_client" RUST=false LINT=skipped TEST=skipped LINUXDAEMONS=skipped
 run "plan needs the client, client ran" 0 PLAN="$plan_client" RUST=false LINT=skipped TEST=skipped LINUXDAEMONS=skipped "${all_ran[@]}"
-run "plan needs the client, e2e stack skipped" 1 PLAN="$plan_client" RUST=false LINT=skipped TEST=skipped LINUXDAEMONS=skipped CLIENT=success CLIENTE2E=success
+run "plan needs the client, e2e stack skipped (on demand)" 0 PLAN="$plan_client" RUST=false LINT=skipped TEST=skipped LINUXDAEMONS=skipped CLIENT=success CLIENTE2E=success
 run "plan needs the client, e2e cancelled" 1 PLAN="$plan_client" RUST=false LINT=skipped TEST=skipped LINUXDAEMONS=skipped CLIENT=success CLIENTE2E=cancelled CLIENTE2ESTACK=success
 run "full plan, everything ran" 0 PLAN="$plan_full" "${all_ran[@]}"
+run "compose example red" 1 PLAN="$plan_full" "${all_ran[@]}" COMPOSEEXAMPLE=failure
+run "compose example skipped on main" 1 EVENT=push PLAN="$plan_full" "${all_ran[@]}" COMPOSEEXAMPLE=skipped
 run "full plan, client skipped" 1 PLAN="$plan_full" CLIENT=skipped CLIENTE2E=success CLIENTE2ESTACK=success
 run "no plan, client skipped (selects everything)" 1 PLAN=
 run "garbage plan, client skipped" 1 PLAN="not json"
@@ -108,6 +110,26 @@ run "no plan, suites skipped" 1 PLAN= "${all_ran[@]}" SHELLSUITES=skipped
 run "docs only, suites skipped" 0 DOCS_ONLY=true RUST=false PLAN= LINT=skipped TEST=skipped LINUXDAEMONS=skipped SHELLSUITES=skipped
 run "proven push, suites skipped" 0 EVENT=push PR_PROVEN=true PLAN="$plan_full" LINT=skipped SHELLSUITES=skipped "${all_ran[@]}"
 run "push, suites skipped" 1 EVENT=push PLAN="$plan_full" SHELLSUITES=skipped "${all_ran[@]}"
+
+# #2475: e2e on demand. client-e2e-stack, kube-e2e and local-stack-kind are skipped on a pull request
+# unless labeled, and must run on main, the nightly and a dispatch.
+run "pr without the label, e2e skipped" 0 RUN_E2E=false
+run "pr with the label, e2e ran" 0 RUN_E2E=true KUBEE2E=success KUBEPRODE2E=success KUBEPOLICY=success COMPOSEEXAMPLE=success LOCALSTACKKIND=success CLIENTE2ESTACK=success
+run "pr with the label, kube-e2e skipped" 1 RUN_E2E=true KUBEE2E=skipped LOCALSTACKKIND=success CLIENTE2ESTACK=success
+run "pr with the label, kube-e2e failed" 1 RUN_E2E=true KUBEE2E=failure LOCALSTACKKIND=success CLIENTE2ESTACK=success
+run "main, e2e skipped" 1 EVENT=push RUN_E2E=true PLAN="$plan_full" CLIENT=success CLIENTE2E=success
+run "main, docs only, e2e skipped" 0 EVENT=push DOCS_ONLY=true RUST=false PLAN= LINT=skipped TEST=skipped LINUXDAEMONS=skipped
+run "nightly, e2e ran" 0 EVENT=schedule RUN_E2E=true PLAN="$plan_full" CLIENT=success CLIENTE2E=success CLIENTE2ESTACK=success KUBEE2E=success KUBEPRODE2E=success KUBEPOLICY=success COMPOSEEXAMPLE=success LOCALSTACKKIND=success
+tmp="$(mktemp)"
+GITHUB_STEP_SUMMARY="$tmp" CLASSIFY=success LINT=skipped TEST=skipped LINUXDAEMONS=skipped EVENT=pull_request RUN_E2E=false \
+  RUST=false DOCS_ONLY=false FULL_CI=false KUBEE2E=skipped "$V" >/dev/null 2>&1
+cases=$((cases + 1))
+if grep -q 'e2e jobs skipped' "$tmp" && grep -q 'kube-e2e' "$tmp"; then
+  echo "ok   summary lists the skipped e2e jobs"
+else
+  failures=$((failures + 1)); echo "FAIL summary lists the skipped e2e jobs"; cat "$tmp"
+fi
+rm -f "$tmp"
 
 # The summary names what was selected.
 tmp="$(mktemp)"

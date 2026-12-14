@@ -1,0 +1,27 @@
+{{- if .Values.serviceMonitor.enabled }}
+{{- /* FR-007, R10: scrapes the ops Service's /metrics (served by #1742). Needs the Prometheus Operator CRD. */}}
+{{- if not .Values.ops.enabled }}
+{{- fail "serviceMonitor.enabled needs ops.enabled (the ops Service is what it scrapes)" }}
+{{- end }}
+{{- include "micold.requireCRD" (list . "monitoring.coreos.com/v1/ServiceMonitor" "the Prometheus Operator ServiceMonitor (monitoring.coreos.com/v1)" "serviceMonitor.enabled") }}
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ include "micold.fullname" . }}
+  labels:
+    {{- $labels := include "micold.labels" . | fromYaml }}
+    {{- toYaml (merge (deepCopy $labels) (deepCopy .Values.serviceMonitor.labels)) | nindent 4 }}
+spec:
+  namespaceSelector:
+    matchNames:
+      - {{ .Release.Namespace }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: micold
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: orchestrator
+  endpoints:
+    - port: ops
+      path: /metrics
+      interval: {{ .Values.serviceMonitor.interval }}
+{{- end }}

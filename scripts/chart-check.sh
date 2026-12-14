@@ -149,7 +149,7 @@ done
 if [ "${CHART_CHECK_CONFORMANCE:-1}" != 0 ]; then
   echo "== conformance"
   # The render tests (#1740): secrets as files, the Services, the default-values invariant.
-  for t in conformance secrets exposure defaults; do
+  for t in conformance secrets exposure defaults daemon-pods; do
     MICOLD_CHART_REQUIRED=1 CHART="$CHART" "$ROOT/scripts/tests/chart-$t.test.sh" || exit 1
   done
 fi

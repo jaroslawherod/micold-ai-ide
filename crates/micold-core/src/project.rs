@@ -1,6 +1,6 @@
 //! Pure project domain types.
 //!
-//! No I/O and no dependency on iced. The **identity** of a project is its filesystem
+//! No I/O and no dependency on a GUI crate. The **identity** of a project is its filesystem
 //! path; every other field is application-managed metadata (FR-012, FR-021). Rename
 //! validation lives here too (added with User Story 4).
 

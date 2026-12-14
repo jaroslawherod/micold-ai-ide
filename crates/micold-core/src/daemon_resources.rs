@@ -4,7 +4,36 @@
 use serde::{Deserialize, Serialize};
 
 use crate::daemons::RegistryError;
-use crate::sandbox::{Bytes, MilliCpus, DEFAULT_MEMORY, DEFAULT_MILLI_CPUS};
+/// Processor share, in thousandths of a core. `1000` is one core.
+///
+/// A newtype rather than a bare integer so a megabyte can never be passed where a millicpu is
+/// expected — Principle V's "a type-level fact, not a runtime string comparison".
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct MilliCpus(pub u32);
+
+/// A byte count, for the memory and writable-storage limits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Bytes(pub u64);
+
+impl Bytes {
+    /// Mebibytes as bytes, for readable constants and tests.
+    pub const fn from_mib(mib: u64) -> Self {
+        Bytes(mib * 1024 * 1024)
+    }
+
+    /// This count in whole mebibytes, rounded down — the unit both runtimes' flags accept.
+    pub fn as_mib(self) -> u64 {
+        self.0 / (1024 * 1024)
+    }
+}
+
+/// The default budget: generous enough that a user who never opens the section is not surprised by
+/// a limit, bounded enough that a runaway session cannot take the host down (FR-013).
+pub const DEFAULT_MILLI_CPUS: MilliCpus = MilliCpus(2000);
+/// See [`DEFAULT_MILLI_CPUS`].
+pub const DEFAULT_MEMORY: Bytes = Bytes::from_mib(4096);
 
 /// CPU and memory requests and limits, each set or unset on its own. A field missing from the
 /// stored settings takes its [`Default`] value; a stored `null` is unset.
@@ -58,6 +87,15 @@ impl DaemonResources {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bytes_round_trip_whole_mebibytes_and_the_defaults_are_the_documented_ones() {
+        assert_eq!(Bytes::from_mib(3).0, 3 * 1024 * 1024);
+        assert_eq!(Bytes::from_mib(4096).as_mib(), 4096);
+        assert_eq!(Bytes(1024 * 1024 + 1).as_mib(), 1);
+        assert_eq!(DEFAULT_MILLI_CPUS, MilliCpus(2000));
+        assert_eq!(DEFAULT_MEMORY, Bytes::from_mib(4096));
+    }
 
     #[test]
     fn resources_default_to_no_requests_and_the_sandbox_limits() {

@@ -884,7 +884,11 @@ async fn each_destructive_tool_waits_for_the_user_and_a_decline_changes_nothing(
         assert_eq!(result["isError"], json!(true), "{tool}: {result}");
         let error = &result["structuredContent"]["error"];
         assert_eq!(error["category"], "refused_by_policy", "{tool}: {error}");
-        assert_eq!(error["message"], "declined by the user", "{tool}");
+        assert_eq!(
+            error["message"],
+            format!("declined by the user (request {id})"),
+            "{tool}"
+        );
     }
     let still = f.state.primary_pty(sid(IDLE)).expect("still running");
     assert!(Arc::ptr_eq(&running, &still), "the same process");
@@ -1099,7 +1103,14 @@ async fn a_default_sessions_delete_declined_or_unanswered_leaves_the_worktree() 
         .err(ROOT, "delete_worktree", json!({"worktree": "d"}))
         .await;
     assert_eq!(error["category"], "refused_by_policy", "{error}");
-    assert_eq!(error["message"], "declined by the user", "{error}");
+    assert_eq!(error["confirmation"]["outcome"], "declined", "{error}");
+    assert!(
+        error["message"]
+            .as_str()
+            .unwrap()
+            .starts_with("declined by the user (request "),
+        "{error}"
+    );
     assert_eq!(asked.load(Ordering::SeqCst), 1);
     untouched(&f);
     assert!(f.worktree_refs().await.contains(&"d".to_string()));

@@ -13,6 +13,10 @@ All tools are scoped to the calling project (FR-010). `session` is a session UUI
   "structuredContent":{"error":{"category":<category>,"message":<message>}}, "isError":true}`,
   where `category ∈ not_found | invalid_input | conflict | refused_by_policy | needs_confirmation |
   service_error`. A failure changes nothing (FR-013).
+- A failure for want of a confirmation (feature 2349, [contracts/mcp-follow-up.md](../../2349-mcp-late-confirmation/contracts/mcp-follow-up.md))
+  also carries `"confirmation":{"outcome":<outcome>,"id":<request id>}` inside `error`, and nothing
+  else does. `outcome ∈ pending | declined | expired | no_window | target_gone`; `id` is absent
+  only for `no_window`, where no prompt was opened.
 - Unknown tool name or arguments that do not match the schema: failure with `invalid_input`.
 
 ## Rows
@@ -52,8 +56,22 @@ only whitespace. This is checked before any target is looked up, so its answer i
 not the target exists in this or another project (FR-010).
 
 **confirm** = the FR-014 flow ([protocol-delta.md](./protocol-delta.md) §2): allowed → proceed;
-declined → `refused_by_policy` "declined by the user"; 60 s or no window → `needs_confirmation`;
-target or caller gone → `not_found`.
+declined → `refused_by_policy` "declined by the user (request <id>)", outcome `declined`; 60 s
+unanswered → `needs_confirmation`, outcome `pending`, the prompt kept for 10 minutes; no window →
+`needs_confirmation`, outcome `no_window`, no id; unanswered for the 10 minutes, or the answer
+already used → `needs_confirmation`, outcome `expired`; target or caller gone → `not_found`,
+outcome `target_gone`. Each outcome has its own message text (feature 2349, FR-010).
+
+The six tools that can ask (`delete_worktree`, `stop_session`, `delete_session`,
+`interrupt_session`, `send_session_input`, `send_parent_input`) take an optional integer
+`confirmation_id`: the id a `pending` reply gave. Repeating the same call with it asks no new
+prompt but returns the user's answer. The id is checked after the arguments alone and before scope
+(an id this run did not issue, issued to another session, or for another tool or arguments is
+`invalid_input`; an ended one fails with its outcome); an allow is then used once, only while the
+target is what the prompt named (otherwise `conflict`, nothing done). A retained prompt is
+withdrawn when its target or calling session goes away, as a waiting one is (FR-014). If the
+connection closes while the first call waits the request is abandoned; after a `pending` reply
+the prompt stays.
 
 `create_session` with `prompt`: returns once the prompt is written when the session first reports
 ready for input (research R12; "output settled" = the primary terminal produced output and then

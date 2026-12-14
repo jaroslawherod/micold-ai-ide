@@ -164,13 +164,77 @@ certManager:
     duration: 8760h
     renewBefore: 720h
 
+# NetworkPolicies (#1740, FR-006): one for the orchestrator pod, one for the web pod. The cluster's
+# CNI must enforce them (kind's default does not). Kubelet probes come from the node and are allowed
+# by the CNIs the chart supports.
+networkPolicy:
+  enabled: false
+  # The cluster's pod and service CIDRs: egress to port 443 may go anywhere outside them. The
+  # default is the three private ranges, which cover most clusters; set the real ones.
+  clusterCIDRs:
+    - 10.0.0.0/8
+    - 172.16.0.0/12
+    - 192.168.0.0/16
+  # The DNS pods egress is allowed to.
+  dns:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: kube-system
+    podSelector:
+      matchLabels:
+        k8s-app: kube-dns
+  # The namespace of the gateway or ingress controller: reaches the API and web ports. Required with
+  # the API or web enabled. A label selector, for example
+  # {namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: envoy-gateway-system}}}.
+  gateway: {}
+  # The namespace of Prometheus: reaches the ops port. Required while ops.enabled.
+  monitoring: {}
+  # Egress to the database for database.existingSecret: `cidr` or `podSelector` (with an optional
+  # `namespaceSelector`), and `port` (5432). Not used with postgres.enabled or cloudnativepg.enabled.
+  database: {}
+
+# A Prometheus Operator ServiceMonitor scraping the ops Service's /metrics (#1740, FR-007). Needs
+# the monitoring.coreos.com/v1 CRD. /metrics itself is #1742.
+serviceMonitor:
+  enabled: false
+  interval: 30s
+  # Extra labels, for example the `release` label a Prometheus selects ServiceMonitors by.
+  labels: {}
+
+# A CloudNativePG Cluster for state.mode=postgres (#1740, FR-007): its generated app Secret's `uri`
+# is the database URL. Needs the postgresql.cnpg.io/v1 CRD (the CloudNativePG operator).
+cloudnativepg:
+  enabled: false
+  instances: 1
+  storage:
+    size: 1Gi
+    storageClass: ""
+
 hostData:
   # A directory on the (single) node holding all state as hostPath subdirectories: postgres/,
   # orchestrator/, daemon-<i>/ (#2071). Empty: the PVC/emptyDir volumes above. Local kind stack only.
   path: ""
 daemons:
-  # Seeded daemons run as sidecars of the orchestrator pod, dialling its socket (#1732 M5, FR-021).
+  # How the daemons run. `sidecar`: containers of the orchestrator pod, dialling its socket (#1732
+  # M5, FR-021). `pod` (#2456): a StatefulSet `<release>-daemon` of `count` pods, each with its own
+  # PVC, dialling the link Service over mTLS with a certificate from the enrollment listener. It
+  # needs `link.enabled`, `orchestrator.enroll.enabled`, `enroll.*` and `image` below.
+  mode: sidecar
+  # Sidecar containers or StatefulSet replicas.
   count: 0
+  # `pod` mode: the PVC each pod gets from volumeClaimTemplates for its daemon directory.
+  storage:
+    size: 10Gi
+    # Empty uses the cluster's default StorageClass.
+    storageClass: ""
+  # `pod` mode: how a pod gets its client certificate. It runs `micold-daemon enroll` once, while it
+  # has none.
+  enroll:
+    # A Secret with one one-time token per daemon, key `token-<ordinal>` (`token-0`, `token-1`, ...),
+    # made in Settings > Daemons.
+    tokenSecret: ""
+    # The SHA-256 of the orchestrator CA certificate (64 hex characters) the daemons pin.
+    caSha256: ""
   # true seeds a demo project with a worktree and two sessions (tests only, BUG-2093); false: an empty catalog.
   demo: false
   # Extra environment of each daemon container, a list of {name, value} (tests only, #2115:
@@ -179,7 +243,7 @@ daemons:
   # Extra environment of one daemon container, by its index as a string: {"2": [{name, value}]}
   # (tests only, #2126 M7: ci/tokens.yaml makes daemon 2 announce an older capability set).
   envByIndex: {}
-  # Requests and limits of every daemon sidecar container (#2317), and of no other container (the
+  # Requests and limits of every daemon container, sidecar or pod (#2317), and of no other container (the
   # orchestrator's are the top-level `resources`). A key set to null removes it (a request removed
   # while its limit stays becomes equal to the limit).
   resources:

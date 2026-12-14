@@ -28,6 +28,7 @@ shapes:
 | `sandbox against a real runtime (linux)` | runs on main pushes and nightly; on a pull request only with [daemon-runtime paths](#path-gated-jobs) or `full-ci` | **skipped** |
 | `remote daemon over a real sshd (linux)` | runs on main pushes and nightly; on a pull request only with [daemon-runtime paths](#path-gated-jobs) or `full-ci` | **skipped** |
 | `web client` | runs on main pushes and nightly; on a pull request only with [web client paths](#path-gated-jobs) | **skipped** |
+| `orchestrator end to end on kind` (3 shards), `local stack on kind`, `web client e2e on the real stack` | [on demand](#e2e-on-demand) on a pull request; main pushes, nightly and dispatch always | **skipped** |
 | `docs check` | runs | **runs** |
 | `ci complete` | runs | runs |
 
@@ -96,7 +97,6 @@ specs/**      micold-docs
 /LICENSE      micold-docs
 /*.png        micold-docs
 .claude/skills/** micold-docs
-/CHANGELOG.md -micold-docs
 ```
 
 That file is the single source of truth. Two consumers read it, both through the same matcher
@@ -114,9 +114,8 @@ nothing in the build, the suite or the package opens them. The rest of that dire
 own runtime state — `worktrees/`, local settings — which is untracked, so it stays code by default
 rather than being declared prose it is not.
 
-**`CHANGELOG.md` is a build input, not documentation.** `micold-core`'s `metadata.rs` does
-`include_str!("../../../CHANGELOG.md")` so the app can show a "what's new" view offline, which
-means changing the changelog changes the binary. It takes the full pipeline.
+**`CHANGELOG.md` is documentation.** The desktop app compiled it into a "what's new" view
+(`metadata.rs`); nothing embeds it since that code went (#2491), so `/*.md` covers it.
 
 To check any path yourself:
 
@@ -174,7 +173,7 @@ A fourth, `rust` (#2382), is true when **any** touched path is declared `micold-
 the root Rust and tool pins (`Cargo.toml`, `Cargo.lock`, `clippy.toml`, `rustfmt.toml`,
 `rust-toolchain*`, `mise.toml`, `.cargo/**`, `.config/**`), `scripts/**`, `deploy/**`,
 `packaging/**`, `Dockerfile*`, `assets/**`, every workflow and local action, `packages/protocol/**`
-(generated from the Rust API types), `CHANGELOG.md` and the few docs a test reads. The set is
+(generated from the Rust API types) and the few docs a test reads. The set is
 deliberately wider than the crates, because it must cover everything a Rust test or a shell suite
 can read. A client-only or documentation-only change leaves it false. Every failure path (a missing
 base, an unreadable diff, the `full-ci` label) lands on `rust=true`. Jobs read it as described in
@@ -577,6 +576,28 @@ plan) prints the reason and files nothing.
 
 A green `ci complete` on a documentation-only run means **nothing needed building** — not that the
 build passed. The skipped jobs are shown as skipped precisely so the two are never confused.
+
+## E2E on demand
+
+The e2e jobs (#2475) are `orchestrator end to end on kind` (shards `base`, `auth`, `tokens`),
+`local stack on kind` and `web client e2e on the real stack`. They take 13 to 35 minutes each, so a
+pull request does not run them by default: classify's `run_e2e` output is false there and they are
+skipped, not failed.
+
+- **On a pull request**: label it **`run-e2e`** (`full-ci` and `ci:full` also run them), or run
+  `gh workflow run ci.yml --ref <branch>`. Applying the label starts a fresh run. The label runs all
+  three jobs whatever paths changed; the path filters (`micold-kube`, the web client paths) only
+  tell you when to ask. A documentation-only change never runs them.
+- **`ci complete`** counts a skipped e2e job as passing on a pull request and lists the skipped ones
+  in its summary. With the label, it waits for them. On main, the nightly and a dispatch a skipped
+  e2e job is **blocked** (a documentation-only change excepted), as is a red one.
+- **After the merge** every push to main and the nightly run them, and a red run reports through
+  [the failure notice](#red-on-main-is-reported) (an issue, or a comment on the merged PR).
+- **Release**: `publish` in `release.yml` runs `scripts/release-e2e-gate.sh` first. It reuses a
+  green run of the release commit (the push to main, the nightly or a dispatch); without one it
+  dispatches `ci.yml` on the tag and waits. A red or missing e2e run keeps the release a draft.
+- `web client e2e` (the mock backend) and `sandbox against a real runtime` keep their path gates:
+  they are not on the 13 minute critical path and the plan already skips them.
 
 ## Forcing the full pipeline
 
