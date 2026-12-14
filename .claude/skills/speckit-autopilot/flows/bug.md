@@ -8,6 +8,9 @@ Broken behaviour that no spec covers, or whose spec is right and stays as it is.
 
 Continued with a red CI log, the unit also reads [red-ci](../tasks/red-ci.md).
 
+**Requires:** a regression test (red first), no TDD artifacts, review A at `medium`; the unit confirms
+the flow against the diff before the PR ([../rules/unit.md](../rules/unit.md)).
+
 - **Keeps:** the issue, a red test first, cheap local checks, review A at `medium`, green CI.
 - **Skips:** spec, clarify, plan, tasks, the BUG record and spec patch, review B, the scoped gate,
   the close unit (`speckit-tdd-verify`, `speckit-converge`).

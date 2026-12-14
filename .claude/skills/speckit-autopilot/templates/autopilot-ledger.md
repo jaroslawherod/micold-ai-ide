@@ -6,6 +6,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Input**: <the user's original prompt, verbatim; then `labels: <those read at entry>`>
 - **Kind**: bug | bugfix | feature | chore
 - **Effort**: high | low | default
+- **Model**: <session model>, effort <low|medium|high>; subagents <model>; flow <confirmed|overridden from the bot's `flow:*`>; checked against the diff <yes, date> <!-- choose.md, Model and effort -->
 - **Supervised**: yes | no <!-- `yes` when the run started with AUTOPILOT_SUPERVISED set: an escalation is recorded and the turn ends, no interactive question -->
 - **Issue**: #<n>
 - **Worktree branch**: <exactly `git branch --show-current`>
