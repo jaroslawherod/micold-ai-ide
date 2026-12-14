@@ -13,7 +13,7 @@ missing value.
 | `certManager.link.caSecret` | `""` | Secret (`tls.crt`, `tls.key` = the orchestrator CA) for the chart's CA `Issuer` | needed with `certManager.link.enabled` (`issuerRef` is not used for the link) |
 | `link.service.type` / `annotations` / `loadBalancerClass` / `externalTrafficPolicy` | `LoadBalancer` / `{}` / `""` / `""` | the link Service | |
 | `link.host` | `""` | `TLSRoute` hostname, `Certificate` DNS name | required by either |
-| `link.tlsRoute.enabled` / `apiVersion` / `parentRefs` | `false` / `gateway.networking.k8s.io/v1alpha2` / `[]` | `TLSRoute` (Passthrough) | needs `link.enabled`, `link.host`; CRD check |
+| `link.tlsRoute.enabled` / `apiVersion` / `host` / `parentRefs` | `false` / `v1alpha2` / `""` / `[]` | `TLSRoute` (Passthrough listener, `gateway.networking.k8s.io/<apiVersion>`) to the link Service | needs `link.enabled`, `host` (SNI), `parentRefs`; CRD check |
 | `orchestrator.ca.secret` | `""` | init container `ca-seed` copies `ca.key`, `ca.crt` into `/var/lib/micold/ca` | |
 | `orchestrator.signingKey.secret` | `""` | Secret (`signing-key.pem`) at `/etc/micold/signing`; `signing_key_file` in `[auth]` | |
 | `orchestrator.enroll.enabled` | `false` | `--enroll-listen=0.0.0.0:8444`, `--public-url`, port 8444, the enroll Service | needs `ca.secret` or `state.persistence.enabled` |
@@ -22,12 +22,12 @@ missing value.
 | `orchestrator.terminationGracePeriodSeconds` | `30` | pod `terminationGracePeriodSeconds` | 1..600 |
 | `gateway.enabled` | `false` | `HTTPRoute` | needs API enabled + `bindAll` + `auth.config`, `gateway.host`, `gateway.parentRefs`, `web.enabled`; CRD check |
 | `gateway.host` / `parentRefs` | `""` / `[]` | route hostnames and parents | |
-| `gateway.backendTrafficPolicy.enabled` / `idleTimeout` | `false` / `3600s` | Envoy Gateway `BackendTrafficPolicy` for the API Service | CRD check |
+| `gateway.backendTrafficPolicy.enabled` / `requestTimeout` / `connectionIdleTimeout` | `false` / `0s` / `1h` | Envoy Gateway `BackendTrafficPolicy` targeting the `HTTPRoute` (WebSocket timeouts) | needs `gateway.enabled`; CRD check |
 | `ingress.enabled` | `false` | `Ingress` | same needs as `gateway.enabled` (`ingress.host`, no `parentRefs`); not both unless both set |
 | `ingress.host` / `className` / `annotations` / `tls.secretName` | `""` / `""` / `{}` / `""` | | |
-| `certManager.gateway.enabled` / `issuerRef{name,kind,group}` / `secretName` | `false` / unset / `<fullname>-tls` | `Certificate` for `gateway.host` or `ingress.host` | needs `issuerRef.name` |
-| `certManager.link.duration` / `renewBefore` | `8760h` / `720h` | the link `Certificate`'s lifetime (values since M2; the `Certificate` renders in M3) | hours |
-| `certManager.link.enabled` / `secretName` | `false` / `<fullname>-link-tls` | `Certificate` for `link.host` (server auth), `duration` 8760h, `renewBefore` 720h; renewal needs a pod restart (R3) | needs `link.enabled` |
+| `certManager.gateway.enabled` / `issuerRef{name,kind,group}` / `secretName` | `false` / `{"", ClusterIssuer, cert-manager.io}` / `<fullname>-gateway-tls` | `Certificate` for `gateway.host` and `ingress.host`; the Ingress `tls` names its Secret | needs `issuerRef.name`; CRD check |
+| `certManager.link.duration` / `renewBefore` | `8760h` / `720h` | the link `Certificate`'s lifetime | hours |
+| `certManager.link.enabled` / `host` / `secretName` | `false` / `""` / `<fullname>-link-tls` | CA `Issuer` and `Certificate` for `host` and the in-cluster link Service name; renewal needs a pod restart (R3) | needs `caSecret`, `host`; CRD check |
 | `orchestrator.podAnnotations` | `{}` | extra pod annotations (a reloader annotation for link-certificate renewal) | |
 | `daemonExample.caSha256` | `""` | `--ca-sha256` of the daemon example; the example never mounts `ca.key` | |
 | `networkPolicy.enabled` | `false` | the two NetworkPolicies | |
@@ -37,7 +37,7 @@ missing value.
 | `serviceMonitor.enabled` / `interval` / `labels` | `false` / `30s` / `{}` | `ServiceMonitor` on the ops Service | needs `ops.enabled`; CRD check |
 | `cloudnativepg.enabled` / `instances` / `storage.size` / `storage.storageClass` | `false` / `1` / `1Gi` / `""` | `postgresql.cnpg.io/v1` `Cluster`; app Secret `uri` projected to `database/url` | `state.mode=postgres`; exactly one of `postgres.enabled`, `database.existingSecret`, `cloudnativepg.enabled`; CRD check |
 
-M2 note: `gateway.enabled` and `ingress.enabled` exist as booleans only (the FR-016 rule is in the schema); their other keys and the routes arrive in M3. Until `certManager.link.enabled` exists (M3), `link.enabled` requires `link.tls.secret`.
+M3: `capabilityChecks` (default `true`) fails the render when a needed CRD is absent; `false` renders without a cluster (`ci/exposure.yaml`; `helm lint` cannot pass `--api-versions`).
 
 ## Resources and ports
 

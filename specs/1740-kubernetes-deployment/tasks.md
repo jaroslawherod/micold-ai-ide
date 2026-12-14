@@ -52,16 +52,16 @@
 
 **Goal**: the web UI and API are reachable through an `HTTPRoute` or an `Ingress`, the link through a `TLSRoute`, with certificates.
 
-- [ ] T021 [US2] Verify the public API paths (R8): `/api/ws` and `/auth/*` in `ws.rs` and sign-in, and any other path the web client calls on the API origin; record them in the ledger.
-- [ ] T022 [P] [US2] Test first: extend `scripts/tests/chart-exposure.test.sh` (routes): `HTTPRoute` host, `/api/` and `/auth/` to the API Service, `/` to web; `Ingress` equivalent and not both unless both are enabled; `TLSRoute` in Passthrough mode to the link Service; `9090` and the ops Service name appear in no route; Gateway API CRDs absent with `gateway.enabled` fails with a clear message; `web.enabled` required for the `/` rule (FR-004, FR-005, US2-1, US2-2, US2-4).
-- [ ] T023 [US2] Test first: the same file (certificates): `certManager.gateway` `Certificate` named by the route or ingress TLS; `certManager.link` `Certificate` with both `dnsNames`, `duration` 8760h and `renewBefore` 720h, and a CA `Issuer` over `certManager.link.caSecret` (US2-5, R3).
-- [ ] T024 [US2] `values.yaml`, `values.schema.json`, `contracts/chart-values.md`: `gateway.*`, `ingress.*`, `link.tlsRoute.*` (`apiVersion` defaulting to `v1alpha2`), `gateway.backendTrafficPolicy`, `certManager.*`, with the capability checks in `_helpers.tpl`.
-- [ ] T025 [P] [US2] `deploy/helm/micold/templates/httproute.yaml` and `ingress.yaml` (R8); T022 route assertions go green.
-- [ ] T026 [P] [US2] `deploy/helm/micold/templates/tlsroute.yaml` and `backendtrafficpolicy.yaml` (R8).
-- [ ] T027 [US2] `deploy/helm/micold/templates/certificate.yaml` (both `Certificate`s and the link CA `Issuer`); T023 goes green.
-- [ ] T028 [US2] `deploy/helm/micold/ci/exposure.yaml`; teach `scripts/chart-check.sh` to pass the public CRD schema catalogue to kubeconform and to name the CRD version it looked for (risk 5).
-- [ ] T029 [US2] Document the exposure values, the WebSocket timeout note and the gateway/ingress choice in `deploy/helm/micold/README.md`.
-- [ ] T056 [US2] Add the exposure section (gateway, ingress, TLSRoute, certificates, WebSocket timeouts) to `docs/user-guide/kubernetes-install.md`.
+- [X] T021 [US2] Verify the public API paths (R8): `/api/ws` and `/auth/*` in `ws.rs` and sign-in, and any other path the web client calls on the API origin; record them in the ledger.
+- [X] T022 [P] [US2] Test first: extend `scripts/tests/chart-exposure.test.sh` (routes): `HTTPRoute` host, `/api/` and `/auth/` to the API Service, `/` to web; `Ingress` equivalent and not both unless both are enabled; `TLSRoute` in Passthrough mode to the link Service; `9090` and the ops Service name appear in no route; Gateway API CRDs absent with `gateway.enabled` fails with a clear message; `web.enabled` required for the `/` rule (FR-004, FR-005, US2-1, US2-2, US2-4).
+- [X] T023 [US2] Test first: the same file (certificates): `certManager.gateway` `Certificate` named by the route or ingress TLS; `certManager.link` `Certificate` with both `dnsNames`, `duration` 8760h and `renewBefore` 720h, and a CA `Issuer` over `certManager.link.caSecret` (US2-5, R3).
+- [X] T024 [US2] `values.yaml`, `values.schema.json`, `contracts/chart-values.md`: `gateway.*`, `ingress.*`, `link.tlsRoute.*` (`apiVersion` defaulting to `v1alpha2`), `gateway.backendTrafficPolicy`, `certManager.*`, with the capability checks in `_helpers.tpl`.
+- [X] T025 [P] [US2] `deploy/helm/micold/templates/httproute.yaml` and `ingress.yaml` (R8); T022 route assertions go green.
+- [X] T026 [P] [US2] `deploy/helm/micold/templates/tlsroute.yaml` and `backendtrafficpolicy.yaml` (R8).
+- [X] T027 [US2] `deploy/helm/micold/templates/certificate.yaml` (both `Certificate`s and the link CA `Issuer`); T023 goes green.
+- [X] T028 [US2] `deploy/helm/micold/ci/exposure.yaml`; teach `scripts/chart-check.sh` to pass the public CRD schema catalogue to kubeconform and to name the CRD version it looked for (risk 5).
+- [X] T029 [US2] Document the exposure values, the WebSocket timeout note and the gateway/ingress choice in `deploy/helm/micold/README.md`.
+- [X] T056 [US2] Add the exposure section (gateway, ingress, TLSRoute, certificates, WebSocket timeouts) to `docs/user-guide/kubernetes-install.md`.
 
 **Checkpoint**: `mise run gate` green; kubeconform passes `ci/exposure.yaml`.
 
@@ -69,15 +69,15 @@
 
 **Goal**: policies, a `ServiceMonitor` and a CloudNativePG `Cluster` render and validate.
 
-- [ ] T030 [P] [US4] Test first: `scripts/tests/chart-policy.test.sh` (policy part): orchestrator and web policies with the egress and ingress rules of R9, the ops port allowed only from `networkPolicy.monitoring.namespaceSelector`, `clusterCIDRs` as the 443 `except`, and nothing rendered when `networkPolicy.enabled` is false (FR-006, US4-1, US4-2).
-- [ ] T031 [US4] Test first: same file (monitoring and database): `ServiceMonitor` selects the ops Service endpoint `ops` path `/metrics` and fails with the CRD named when `monitoring.coreos.com/v1` is absent; the CNPG `Cluster` renders, `database` volume projects key `uri` as `url`, `state.mode=postgres` needs exactly one of `postgres.enabled`, `database.existingSecret`, `cloudnativepg.enabled` (FR-007, US4-3, US4-4).
-- [ ] T032 [US4] `values.yaml`, `values.schema.json`, `contracts/chart-values.md`: `networkPolicy.*`, `serviceMonitor.*`, `cloudnativepg.*`, the exactly-one database rule.
-- [ ] T033 [P] [US4] `deploy/helm/micold/templates/networkpolicy.yaml` (R9).
-- [ ] T034 [P] [US4] `deploy/helm/micold/templates/servicemonitor.yaml` with the capability `fail` (R10).
-- [ ] T035 [US4] `deploy/helm/micold/templates/cnpg-cluster.yaml`, the `micold.databaseSecret` helper change and the `database` volume projection in `deployment.yaml`; T031 goes green.
-- [ ] T036 [US4] `deploy/helm/micold/ci/policy.yaml` (policies, CNPG, ServiceMonitor) for `chart-check.sh`.
-- [ ] T037 [US4] Document the policy, ServiceMonitor and CloudNativePG values and the `clusterCIDRs` caveat in `deploy/helm/micold/README.md`.
-- [ ] T057 [US4] Add the network policy, monitoring and CloudNativePG sections to `docs/user-guide/kubernetes-install.md`.
+- [x] T030 [P] [US4] Test first: `scripts/tests/chart-policy.test.sh` (policy part): orchestrator and web policies with the egress and ingress rules of R9, the ops port allowed only from `networkPolicy.monitoring.namespaceSelector`, `clusterCIDRs` as the 443 `except`, and nothing rendered when `networkPolicy.enabled` is false (FR-006, US4-1, US4-2).
+- [x] T031 [US4] Test first: same file (monitoring and database): `ServiceMonitor` selects the ops Service endpoint `ops` path `/metrics` and fails with the CRD named when `monitoring.coreos.com/v1` is absent; the CNPG `Cluster` renders, `database` volume projects key `uri` as `url`, `state.mode=postgres` needs exactly one of `postgres.enabled`, `database.existingSecret`, `cloudnativepg.enabled` (FR-007, US4-3, US4-4).
+- [x] T032 [US4] `values.yaml`, `values.schema.json`, `contracts/chart-values.md`: `networkPolicy.*`, `serviceMonitor.*`, `cloudnativepg.*`, the exactly-one database rule.
+- [x] T033 [P] [US4] `deploy/helm/micold/templates/networkpolicy.yaml` (R9).
+- [x] T034 [P] [US4] `deploy/helm/micold/templates/servicemonitor.yaml` with the capability `fail` (R10).
+- [x] T035 [US4] `deploy/helm/micold/templates/cnpg-cluster.yaml`, the `micold.databaseSecret` helper change and the `database` volume projection in `deployment.yaml`; T031 goes green.
+- [x] T036 [US4] `deploy/helm/micold/ci/policy.yaml` (policies, CNPG, ServiceMonitor) for `chart-check.sh`.
+- [x] T037 [US4] Document the policy, ServiceMonitor and CloudNativePG values and the `clusterCIDRs` caveat in `deploy/helm/micold/README.md`.
+- [x] T057 [US4] Add the network policy, monitoring and CloudNativePG sections to `docs/user-guide/kubernetes-install.md`.
 
 **Checkpoint**: `mise run gate` green.
 
@@ -85,18 +85,18 @@
 
 **Goal**: CI proves install, sign-in, daemon link, a structured session, pod delete and policy enforcement.
 
-- [ ] T038 [US5] Check #1742 (`gh issue view 1742 --json state`): if open, escalate (category: scope) before T042 and T048, as the plan's Risks say; record the answer in the ledger. Do not implement the drain here (R11).
-- [ ] T039 [US5] `scripts/install-kube-tools.sh`: pinned, sha256-checked Envoy Gateway, CloudNativePG, Gateway API CRDs and Calico manifests (R12, R9).
-- [ ] T040 [US5] `deploy/kind/prod.yaml` (NodePorts published) and `deploy/helm/micold/ci/prod.yaml` (host, CNPG, two OAuth Secrets, `link.service.type=NodePort`, enroll Service).
-- [ ] T041 [P] [US5] Test first, then the example: a render test in `scripts/tests/chart-secrets.test.sh` that greps `deploy/examples/daemon-statefulset.yaml` for `ca.key`, then `deploy/examples/daemon-statefulset.yaml` (enrollment token from a Secret, `--ca-sha256` from a ConfigMap key `daemonExample.caSha256`, `[orchestrator] url` set to the in-cluster link Service, image `ghcr.io/jaroslawherod/micold-daemon` at a value-set tag, never mounts `ca.key`) (FR-012, US6-1). This task checks the sandbox image runs `micold-daemon enroll` and links; if not, name the image the e2e daemon pod uses and record in the ledger that a released daemon-target image is out of scope.
+- [x] T038 [US5] Check #1742 (`gh issue view 1742 --json state`): if open, escalate (category: scope) before T042 and T048, as the plan's Risks say; record the answer in the ledger. Do not implement the drain here (R11).
+- [x] T039 [US5] `scripts/install-kube-tools.sh`: pinned, sha256-checked Envoy Gateway, CloudNativePG, Gateway API CRDs and Calico manifests (R12, R9).
+- [x] T040 [US5] `deploy/kind/prod.yaml` (NodePorts published) and `deploy/helm/micold/ci/prod.yaml` (host, CNPG, two OAuth Secrets, `link.service.type=NodePort`, enroll Service).
+- [x] T041 [P] [US5] Test first, then the example: a render test in `scripts/tests/chart-secrets.test.sh` that greps `deploy/examples/daemon-statefulset.yaml` for `ca.key`, then `deploy/examples/daemon-statefulset.yaml` (enrollment token from a Secret, `--ca-sha256` from a ConfigMap key `daemonExample.caSha256`, `[orchestrator] url` set to the in-cluster link Service, image `ghcr.io/jaroslawherod/micold-daemon` at a value-set tag, never mounts `ca.key`) (FR-012, US6-1). This task checks the sandbox image runs `micold-daemon enroll` and links; if not, name the image the e2e daemon pod uses and record in the ledger that a released daemon-target image is out of scope.
 - [ ] T042 [US5] Test first: `crates/micold-e2e/tests/gateway/main.rs` with a `[[test]] name = "gateway"` entry in `crates/micold-e2e/Cargo.toml` (`autotests = false`): sign-in through the fake IdP, daemon enrolled and linked through the in-cluster Services (including the link handshake against the orchestrator CA), a structured session over `/api/ws` through the gateway, delete the orchestrator pod, assert no user, invite, enrollment or audit entry lost and clients connected again within 30 s (FR-011, FR-012, FR-015, SC-001, SC-002).
-- [ ] T043 [US5] `scripts/e2e-kind-prod.sh`: create the kind cluster, install operators and chart, random OAuth and enrollment Secrets, run the suite, and the secret scan of `helm get values`, `kubectl exec ... env` and pod logs for each random value (FR-009, SC-004); config checksum rollout check and a Secret-rotation check (change an OAuth Secret, roll out, the pod reads the new file) (FR-010, US3-3).
-- [ ] T044 [US5] `.github/workflows/ci.yml`: `kube-prod-e2e` job beside `kube-e2e`, gated on the same `micold-kube` paths.
-- [ ] T045 [US4] `deploy/kind/policy.yaml` (`disableDefaultCNI`, Calico) and `scripts/e2e-kind-policy.sh`.
-- [ ] T046 [US4] Test first: `crates/micold-e2e/tests/policy/main.rs` with a `[[test]] name = "policy"` entry in `crates/micold-e2e/Cargo.toml`: a probe pod reaches the database, DNS and an external 443 stand-in and nothing else; only the gateway namespace reaches API and web, the ops port only the monitoring namespace (US4-1, US4-2).
-- [ ] T047 [US4] `.github/workflows/ci.yml`: `kube-policy` job running T045 and T046.
+- [x] T043 [US5] `scripts/e2e-kind-prod.sh`: create the kind cluster, install operators and chart, random OAuth and enrollment Secrets, run the suite, and the secret scan of `helm get values`, `kubectl exec ... env` and pod logs for each random value (FR-009, SC-004); config checksum rollout check and a Secret-rotation check (change an OAuth Secret, roll out, the pod reads the new file) (FR-010, US3-3).
+- [x] T044 [US5] `.github/workflows/ci.yml`: `kube-prod-e2e` job beside `kube-e2e`, gated on the same `micold-kube` paths.
+- [x] T045 [US4] `deploy/kind/policy.yaml` (`disableDefaultCNI`, Calico) and `scripts/e2e-kind-policy.sh`.
+- [x] T046 [US4] Test first: `crates/micold-e2e/tests/policy/main.rs` with a `[[test]] name = "policy"` entry in `crates/micold-e2e/Cargo.toml`: a probe pod reaches the database, DNS and an external 443 stand-in and nothing else; only the gateway namespace reaches API and web, the ops port only the monitoring namespace (US4-1, US4-2).
+- [x] T047 [US4] `.github/workflows/ci.yml`: `kube-policy` job running T045 and T046.
 - [ ] T048 [US5] Once #1742 has merged: the `/metrics` scrape check through the `ServiceMonitor` target or the ops Service in the gateway suite; update `docs/development/kube-e2e.md` with both jobs.
-- [ ] T058 [US6] Add the in-cluster daemon section (StatefulSet example, enrollment token Secret, `daemonExample.caSha256` computation) to `docs/user-guide/kubernetes-install.md`.
+- [x] T058 [US6] Add the in-cluster daemon section (StatefulSet example, enrollment token Secret, `daemonExample.caSha256` computation) to `docs/user-guide/kubernetes-install.md`.
 
 **Checkpoint**: the two CI jobs are green on the milestone PR.
 
@@ -104,11 +104,11 @@
 
 **Goal**: an operator can install, back up and upgrade from the docs, and run the compose example.
 
-- [ ] T049 [US6] Test first: `scripts/e2e-compose.sh` runs `docker compose config`, `up`, polls `/readyz` and tears down (US6-2).
-- [ ] T050 [US6] `deploy/examples/compose/compose.yaml` and `.env.example` (orchestrator and Postgres 18, secrets as files in `./secrets`, `/readyz` healthcheck); T049 goes green.
-- [ ] T051 [US6] `.github/workflows/ci.yml`: compose job running `scripts/e2e-compose.sh`.
-- [ ] T052 [P] [US6] Complete `docs/user-guide/kubernetes-install.md`: OAuth app setup and upgrade with the one-replica `Recreate` behaviour, checked against the sections of T055-T058 (FR-013, US6-3).
-- [ ] T053 [P] [US6] Backup section (database and CA key, noting the CA copy on the data volume) in `docs/user-guide/orchestrator-storage.md`; `docs/SUMMARY.md` links both pages.
+- [X] T049 [US6] Test first: `scripts/e2e-compose.sh` runs `docker compose config`, `up`, polls `/readyz` and tears down (US6-2).
+- [X] T050 [US6] `deploy/examples/compose/compose.yaml` and `.env.example` (orchestrator and Postgres 18, secrets as files in `./secrets`, `/readyz` healthcheck); T049 goes green.
+- [X] T051 [US6] `.github/workflows/ci.yml`: compose job running `scripts/e2e-compose.sh`.
+- [X] T052 [P] [US6] Complete `docs/user-guide/kubernetes-install.md`: OAuth app setup and upgrade with the one-replica `Recreate` behaviour, checked against the sections of T055-T058 (FR-013, US6-3).
+- [X] T053 [P] [US6] Backup section (database and CA key, noting the CA copy on the data volume) in `docs/user-guide/orchestrator-storage.md`; `docs/SUMMARY.md` links both pages.
 - [ ] T054 [US6] Run the docs link check and `quickstart.md` section A on a kind cluster, including a restore of the database dump and the CA key from the backup section; fix what fails.
 
 ## Dependencies

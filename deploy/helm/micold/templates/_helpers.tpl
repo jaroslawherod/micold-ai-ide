@@ -30,7 +30,7 @@ app.kubernetes.io/component: {{ index . 1 }}
 
 {{/*
 FR-003, FR-020 of #1732: the chart runs `state.mode=file` (a JSON registry on the data volume) and
-`state.mode=postgres` (the #1948 store, with `postgres.enabled` or `database.existingSecret`).
+`state.mode=postgres` (the #1948 store, with exactly one of `postgres.enabled`, `database.existingSecret` and `cloudnativepg.enabled`).
 Anything else, `sqlite` included (the store's local-only mode), fails rather than deploying
 something that ignores the setting.
 */}}
@@ -39,14 +39,37 @@ something that ignores the setting.
 {{- if not (has $mode (list "file" "postgres")) -}}
 {{- fail (printf "state.mode=%s is not supported by this chart: use file or postgres" $mode) -}}
 {{- end -}}
-{{- if and (eq $mode "postgres") (not .Values.postgres.enabled) (not .Values.database.existingSecret) -}}
-{{- fail "state.mode=postgres needs postgres.enabled=true or database.existingSecret" -}}
+{{- if eq $mode "postgres" -}}
+{{- $sources := 0 -}}
+{{- if .Values.postgres.enabled -}}{{- $sources = add1 $sources -}}{{- end -}}
+{{- if .Values.database.existingSecret -}}{{- $sources = add1 $sources -}}{{- end -}}
+{{- if .Values.cloudnativepg.enabled -}}{{- $sources = add1 $sources -}}{{- end -}}
+{{- if ne (int $sources) 1 -}}
+{{- fail "state.mode=postgres needs exactly one of postgres.enabled, database.existingSecret and cloudnativepg.enabled" -}}
+{{- end -}}
+{{- else if .Values.cloudnativepg.enabled -}}
+{{- fail "cloudnativepg.enabled needs state.mode=postgres" -}}
 {{- end -}}
 {{- end -}}
 
-{{/* The Secret whose `url` key holds the database URL: the given one, else the chart's Postgres. */}}
+{{/* The CloudNativePG Cluster's name. */}}
+{{- define "micold.cnpgName" -}}
+{{- printf "%s-db" (include "micold.fullname" .) -}}
+{{- end -}}
+
+{{/*
+The Secret that holds the database URL: CloudNativePG's app Secret `<cluster>-app` (key `uri`), else
+the given one, else the chart's Postgres (key `url`).
+*/}}
 {{- define "micold.databaseSecret" -}}
-{{- default (printf "%s-postgres" (include "micold.fullname" .)) .Values.database.existingSecret -}}
+{{- if .Values.cloudnativepg.enabled -}}{{ printf "%s-app" (include "micold.cnpgName" .) }}
+{{- else -}}{{ default (printf "%s-postgres" (include "micold.fullname" .)) .Values.database.existingSecret }}
+{{- end -}}
+{{- end -}}
+
+{{/* The key of the database Secret that holds the URL. */}}
+{{- define "micold.databaseSecretKey" -}}
+{{- if .Values.cloudnativepg.enabled -}}uri{{- else -}}url{{- end -}}
 {{- end -}}
 
 {{/*
@@ -86,6 +109,41 @@ Otherwise a volume of its own at /var/lib/micold-daemon.
 {{- else -}}
 - name: daemon-{{ index . 1 }}
   mountPath: /var/lib/micold-daemon
+{{- end -}}
+{{- end -}}
+
+{{/*
+#2456: how the daemons run. `sidecar` (the default) puts `daemons.count` of them in the orchestrator
+pod beside its socket; `pod` runs each in a StatefulSet pod of its own, dialling the link Service
+over mTLS. The number of sidecars: 0 in `pod` mode.
+*/}}
+{{- define "micold.sidecarCount" -}}
+{{- if eq .Values.daemons.mode "pod" -}}0{{- else -}}{{ .Values.daemons.count }}{{- end -}}
+{{- end -}}
+
+{{/* Fails the render when `daemons.mode` is not usable. Included by the daemon StatefulSet. */}}
+{{- define "micold.daemonPodChecks" -}}
+{{- if not (has .Values.daemons.mode (list "sidecar" "pod")) -}}
+{{- fail (printf "daemons.mode=%s is not supported: use sidecar or pod" .Values.daemons.mode) -}}
+{{- end -}}
+{{- if eq .Values.daemons.mode "pod" -}}
+{{- if not .Values.link.enabled -}}
+{{- fail "daemons.mode=pod needs link.enabled=true: the daemon pods dial the orchestrator's link Service over mTLS" -}}
+{{- end -}}
+{{- if gt (int .Values.daemons.count) 0 -}}
+{{- if not .Values.orchestrator.enroll.enabled -}}
+{{- fail "daemons.mode=pod needs orchestrator.enroll.enabled=true: the daemon pods get their client certificate from the enrollment listener" -}}
+{{- end -}}
+{{- if not .Values.daemons.enroll.tokenSecret -}}
+{{- fail "daemons.mode=pod needs daemons.enroll.tokenSecret: a Secret with one enrollment token per daemon, key token-<ordinal>" -}}
+{{- end -}}
+{{- if not .Values.daemons.enroll.caSha256 -}}
+{{- fail "daemons.mode=pod needs daemons.enroll.caSha256: the SHA-256 of the orchestrator CA certificate the daemons pin" -}}
+{{- end -}}
+{{- if not .Values.daemons.image -}}
+{{- fail "daemons.mode=pod needs daemons.image: the enroll init container needs a shell, which the orchestrator image does not have (Dockerfile.orchestrator --target daemon)" -}}
+{{- end -}}
+{{- end -}}
 {{- end -}}
 {{- end -}}
 
@@ -160,4 +218,83 @@ signing_key_file = "/etc/micold/signing/signing-key.pem"
 {{/* The digest-pinned busybox of the chart's init containers (distroless has no shell). */}}
 {{- define "micold.busybox" -}}
 docker.io/library/busybox:1.37.0@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
+{{- end }}
+
+{{/* The link listener's TLS Secret: the one certManager.link writes when it is enabled (it replaces link.tls.secret), else link.tls.secret. */}}
+{{- define "micold.linkTlsSecret" -}}
+{{- if .Values.certManager.link.enabled -}}{{ default (printf "%s-link-tls" (include "micold.fullname" .)) .Values.certManager.link.secretName }}
+{{- else -}}{{ .Values.link.tls.secret }}
+{{- end -}}
+{{- end }}
+
+{{/* The gateway/ingress host's Certificate Secret. */}}
+{{- define "micold.gatewayTlsSecret" -}}
+{{- default (printf "%s-gateway-tls" (include "micold.fullname" .)) .Values.certManager.gateway.secretName -}}
+{{- end }}
+
+{{/*
+Fail when a CRD is not installed (capabilityChecks): include "micold.requireCRD" (list . "<group>/<version>/<Kind>" "<what>" "<values key>").
+*/}}
+{{- define "micold.requireCRD" -}}
+{{- $root := index . 0 -}}
+{{- if and $root.Values.capabilityChecks (not ($root.Capabilities.APIVersions.Has (index . 1))) -}}
+{{- fail (printf "%s is enabled but %s is not installed in the cluster (the CRD %s was not found); install it, or set capabilityChecks=false when rendering without a cluster" (index . 3) (index . 2) (index . 1)) -}}
+{{- end -}}
+{{- end }}
+
+{{/* The `rules` backends: the API paths, then the web UI at / when web.enabled. Neither routes the ops port. */}}
+{{- define "micold.apiPaths" -}}
+- /api
+- /auth
+{{- end }}
+
+{{/* The gateway.* prerequisites of the HTTPRoute (FR-004). */}}
+{{- define "micold.gatewayChecks" -}}
+{{- if .Values.gateway.enabled -}}
+{{- include "micold.requireCRD" (list . "gateway.networking.k8s.io/v1/HTTPRoute" "the Gateway API HTTPRoute" "gateway.enabled") -}}
+{{- if not .Values.gateway.host -}}{{- fail "gateway.enabled needs gateway.host" -}}{{- end -}}
+{{- if not .Values.gateway.parentRefs -}}{{- fail "gateway.enabled needs gateway.parentRefs (the Gateway the route attaches to)" -}}{{- end -}}
+{{- end -}}
+{{- end }}
+
+{{/* The Certificate's dnsNames of the gateway and ingress hosts. */}}
+{{- define "micold.routeHosts" -}}
+{{- $hosts := list -}}
+{{- if and .Values.gateway.enabled .Values.gateway.host -}}{{- $hosts = append $hosts .Values.gateway.host -}}{{- end -}}
+{{- if and .Values.ingress.enabled .Values.ingress.host -}}{{- $hosts = append $hosts .Values.ingress.host -}}{{- end -}}
+{{- join "\n" ($hosts | uniq) -}}
+{{- end }}
+
+{{/* One NetworkPolicy peer from a {namespaceSelector, podSelector} value (one list item). */}}
+{{- define "micold.npPeer" -}}
+{{- with .namespaceSelector }}
+- namespaceSelector:
+    {{- toYaml . | nindent 4 }}
+  {{- with $.podSelector }}
+  podSelector:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+{{- else }}
+{{- with .podSelector }}
+- podSelector:
+    {{- toYaml . | nindent 4 }}
+{{- end }}
+{{- end }}
+{{- end }}
+
+{{/* The networkPolicy.* prerequisites (FR-006): the peers whose port is in use must be named. */}}
+{{- define "micold.networkPolicyChecks" -}}
+{{- $np := .Values.networkPolicy -}}
+{{- if and (include "micold.apiExposed" .) (not (or $np.gateway.namespaceSelector $np.gateway.podSelector)) -}}
+{{- fail "networkPolicy.enabled needs networkPolicy.gateway (a namespaceSelector or podSelector of the gateway or ingress controller) for the API port" -}}
+{{- end -}}
+{{- if and .Values.web.enabled (not (or $np.gateway.namespaceSelector $np.gateway.podSelector)) -}}
+{{- fail "networkPolicy.enabled needs networkPolicy.gateway (a namespaceSelector or podSelector of the gateway or ingress controller) for the web port" -}}
+{{- end -}}
+{{- if and .Values.ops.enabled (not (or $np.monitoring.namespaceSelector $np.monitoring.podSelector)) -}}
+{{- fail "networkPolicy.enabled needs networkPolicy.monitoring (a namespaceSelector or podSelector of Prometheus) for the ops port; set ops.enabled=false to close it" -}}
+{{- end -}}
+{{- if and (eq .Values.state.mode "postgres") .Values.database.existingSecret (not (or $np.database.cidr $np.database.podSelector $np.database.namespaceSelector)) -}}
+{{- fail "networkPolicy.enabled with database.existingSecret needs networkPolicy.database (a cidr, a podSelector or a namespaceSelector): the policy cannot read the Secret's URL" -}}
+{{- end -}}
 {{- end }}

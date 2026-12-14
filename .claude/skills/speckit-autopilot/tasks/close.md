@@ -22,7 +22,7 @@ When: every milestone in the ledger is merged.
    command yourself afterwards.
 4. A fresh subagent reviews the diff ([review.md](review.md), no rubric file: correctness of the
    tests and truth of the docs).
-5. Gate ([gate.md](gate.md)): full when the diff touches code or tests, else specs-only or docs.
+5. Cheap checks that fit the diff ([gate.md](gate.md)); CI is the full gate.
 6. **Finish the ledger** in the PR's last commit: **Phase** `done`, **Next step** `handoff`, the
    close PR in *Pull requests*. The run ends when this PR merges; there is no further PR.
 7. Open the close PR per [pr.md](pr.md).

@@ -28,6 +28,7 @@ import {
   type InviteCreated,
   type InviteRequest,
   type UserRole,
+  type UserSummary,
   type EnrollmentTokenState,
   type DaemonSettings,
   type DaemonStartup,
@@ -307,6 +308,11 @@ export class RealOrchestratorApi implements OrchestratorApi {
     if (reply.type !== "ok") throw new ApiError("internal");
   }
 
+  async dismissLostToOom(ref: TerminalRef): Promise<void> {
+    const reply = await this.request({ type: "dismiss_lost_to_oom", daemon: ref.daemon, session: ref.session });
+    if (reply.type !== "ok") throw new ApiError("internal");
+  }
+
   async renameSession(ref: TerminalRef, name: string | null): Promise<void> {
     const reply = await this.request({ type: "rename_session", daemon: ref.daemon, session: ref.session, name });
     if (reply.type !== "ok") throw new ApiError("internal");
@@ -464,6 +470,12 @@ export class RealOrchestratorApi implements OrchestratorApi {
     if (reply.type !== "ok") throw new ApiError("internal");
   }
 
+  async setModel(ref: TerminalRef, model: string | null): Promise<void> {
+    const request = model === null ? { type: "set_model" as const, daemon: ref.daemon, session: ref.session } : { type: "set_model" as const, daemon: ref.daemon, session: ref.session, model };
+    const reply = await this.request(request);
+    if (reply.type !== "ok") throw new ApiError("internal");
+  }
+
   async reportView(ref: TerminalRef | null): Promise<void> {
     const reply = await this.request(ref ? { type: "report_view", daemon: ref.daemon, session: ref.session } : { type: "report_view" });
     if (reply.type !== "ok") throw new ApiError("internal");
@@ -493,6 +505,7 @@ export class RealOrchestratorApi implements OrchestratorApi {
       capabilities: r.capabilities,
       ...(r.cert ? { cert: { state: r.cert.state as CertState, ...(r.cert.expires_at != null ? { expiresAt: r.cert.expires_at } : {}) } } : {}),
       ...(r.env_notice?.length ? { envNotice: [...r.env_notice] } : {}),
+      ...(r.memory ? { memory: r.memory } : {}),
     }));
   }
 
@@ -533,6 +546,23 @@ export class RealOrchestratorApi implements OrchestratorApi {
   async revokeEnrollmentToken(tokenId: string): Promise<void> {
     const reply = await this.request({ type: "revoke_enrollment_token", token_id: tokenId });
     if (reply.type !== "ok") throw new ApiError("internal");
+  }
+
+  async listUsers(): Promise<UserSummary[]> {
+    const reply = await this.request({ type: "list_users" });
+    if (reply.type !== "users") throw new ApiError("internal");
+    return reply.rows.map((u) => ({
+      id: u.id,
+      name: u.name,
+      role: u.role,
+      createdAt: u.created_at,
+      identities: u.identities.map((i) => ({
+        provider: i.provider,
+        ...(i.email != null ? { email: i.email } : {}),
+        verified: i.verified,
+        ...(i.subject != null ? { subject: i.subject } : {}),
+      })),
+    }));
   }
 
   async createInvite(request: InviteRequest): Promise<InviteCreated> {
@@ -908,7 +938,19 @@ export class RealOrchestratorApi implements OrchestratorApi {
     if (patch.envAllowlist !== undefined) wire.env_allowlist = [...patch.envAllowlist];
     if (patch.jira !== undefined) wire.jira = jiraToWire(patch.jira);
     if (patch.defaultPrompt !== undefined) wire.default_prompt = patch.defaultPrompt;
+    if (patch.tracker !== undefined) wire.tracker = patch.tracker;
     return this.registry({ type: "update_project", project, patch: wire });
+  }
+
+  async setProjectJiraToken(project: string, token: string | null): Promise<boolean> {
+    const reply = await this.request({ type: "set_project_jira_token", project, token });
+    if (reply.type !== "jira_token") throw new ApiError("internal");
+    return reply.saved;
+  }
+
+  async dismissTrackerNotice(project: string): Promise<void> {
+    const reply = await this.request({ type: "dismiss_tracker_notice", project });
+    if (reply.type !== "ok") throw new ApiError("internal");
   }
 
   async deleteProject(project: string, removeCredentials: string[]): Promise<RegistryProjectEntry[]> {
@@ -1099,6 +1141,7 @@ export class RealOrchestratorApi implements OrchestratorApi {
             requester: c.requester,
             expiresInMs: c.expires_in_ms,
             selfTargeted: c.self_targeted,
+            retained: c.retained ?? false,
             ...(c.unsaved_files != null ? { unsavedFiles: c.unsaved_files } : {}),
             ...(c.unpushed_commits != null ? { unpushedCommits: c.unpushed_commits } : {}),
           })),
@@ -1348,6 +1391,8 @@ function registryEntry(row: Wire.RegistryProject): RegistryProjectEntry {
     jira: row.jira ? jiraFromWire(row.jira) : null,
     defaultPrompt: row.default_prompt ?? null,
     defaultPromptMax: row.default_prompt_max ?? 0,
+    tracker: row.tracker ?? null,
+    jiraTokenSaved: row.jira_token_saved ?? false,
     placements: row.placements.map((p) => ({ daemon: p.daemon, path: p.path })),
   };
 }

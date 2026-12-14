@@ -2,27 +2,27 @@
 // project row's icon button and overflow menu, the Changes badge, and the tree's order for Alt+Up/Down.
 import React, { useState } from "react";
 import { act, fireEvent, screen, within } from "@testing-library/react-native";
-import { daemonId, locationId, type Location } from "@micold/protocol";
+import { daemonId, locationId, type Location, type LocationId } from "@micold/protocol";
 import { buildFixture, createMockApi } from "@micold/protocol/mock";
 import { Sidebar, SidebarFilter } from "../../src/features/sidebar/Sidebar";
 import { SnapshotProvider } from "../../src/features/sidebar/SnapshotProvider";
 import { neighbourSession } from "../../src/features/navigation/matches";
 import { localeStore } from "../../src/i18n/localeStore";
-import { resetSidebarState } from "../../src/features/sidebar/sidebarState";
+import { resetSidebarState, usePickedWorktree } from "../../src/features/sidebar/sidebarState";
 import { renderWithApi } from "../support/renderWithApi";
 
-function Harness({ onOpenChanges }: { onOpenChanges?: () => void }) {
+function Harness({ onOpenChanges, onOpenRuns }: { onOpenChanges?: () => void; onOpenRuns?: (id: LocationId) => void }) {
   const [filter, setFilter] = useState("");
   return (
     <SnapshotProvider>
       <SidebarFilter value={filter} onChange={setFilter} />
-      <Sidebar filter={filter} onOpenChanges={onOpenChanges} />
+      <Sidebar filter={filter} onOpenChanges={onOpenChanges} onOpenRuns={onOpenRuns} />
     </SnapshotProvider>
   );
 }
 
-async function shown(onOpenChanges?: () => void, mock = createMockApi()) {
-  const { view } = renderWithApi(<Harness onOpenChanges={onOpenChanges} />, mock);
+async function shown(onOpenChanges?: () => void, mock = createMockApi(), onOpenRuns?: (id: LocationId) => void) {
+  const { view } = renderWithApi(<Harness onOpenChanges={onOpenChanges} onOpenRuns={onOpenRuns} />, mock);
   await view;
   await act(async () => {});
 }
@@ -141,6 +141,45 @@ describe("Sidebar tree", () => {
     });
   });
 
+  // #1956 T019 (US3 scenarios 1-3; FR-007, FR-006): the parallel-count badge on a worktree row.
+  describe("parallel-count badge", () => {
+    const rowOf = (name: string) => screen.getAllByTestId("location-row").find((r) => (r.props.accessibilityLabel as string).startsWith(name))!;
+
+    it("is on a row at two or more running sessions, the Default row too, and not at one or none", async () => {
+      await shown(undefined, createMockApi(), jest.fn());
+      // feature-2 (l2): two working, one waiting; default (l1): one working, one waiting.
+      expect(within(rowOf("feature-2")).getByTestId("location-runs").props.accessibilityLabel).toBe("Open runs, 3 running in parallel");
+      expect(within(rowOf("default worktree")).getByTestId("location-runs").props.accessibilityLabel).toBe("Open runs, 2 running in parallel");
+      // feature-5 (l5): an error and a stopped session; no badge.
+      expect(within(rowOf("feature-5")).queryByTestId("location-runs")).toBeNull();
+    });
+
+    it("hides the badge when the count drops to one", async () => {
+      const mock = createMockApi();
+      await shown(undefined, mock, jest.fn());
+      const snap = await mock.api.orchestrator.getSnapshot();
+      await act(async () => mock.control.pushChange({ kind: "session-state", sessionId: snap.sessions[0]!.id, state: "stopped" }));
+      expect(within(rowOf("default worktree")).queryByTestId("location-runs")).toBeNull();
+    });
+
+    it("opens Runs for the row's worktree without selecting the row, out of the tab order", async () => {
+      const onOpenRuns = jest.fn();
+      await shown(undefined, createMockApi(), onOpenRuns);
+      const badge = within(rowOf("feature-2")).getByTestId("location-runs");
+      expect(badge.props.focusable).toBe(false);
+      await act(async () => fireEvent.press(badge));
+      expect(onOpenRuns).toHaveBeenCalledWith("d1-p1-l2");
+      expect(usePickedWorktree.getState().location).toBeUndefined();
+    });
+
+    it("does not count an offline daemon's sessions", async () => {
+      const mock = createMockApi();
+      await shown(undefined, mock, jest.fn());
+      await act(async () => mock.control.pushChange({ kind: "daemon-status", daemonId: daemonId("d1"), status: "offline" }));
+      expect(within(rowOf("feature-2")).queryByTestId("location-runs")).toBeNull();
+    });
+  });
+
   it("keeps the row's buttons out of the tab order", async () => {
     await shown(jest.fn());
     const project = screen.getAllByTestId("project-section")[0]!;
@@ -168,14 +207,14 @@ describe("Sidebar tree", () => {
     const snap = buildFixture();
     // Move feature-3 (l3) under feature-5 (l5): the order is l1, l2, l4, l5, l3.
     const moved = { ...snap, locations: snap.locations.map((l) => (l.id === "d1-p1-l3" ? { ...l, parentId: "d1-p1-l5" as never } : l)) };
-    expect(neighbourSession(moved, "d1-p1-l2-s2" as never, 1)).toBe("d1-p1-l4-s1");
+    expect(neighbourSession(moved, "d1-p1-l2-s6" as never, 1)).toBe("d1-p1-l4-s1");
     expect(neighbourSession(moved, "d1-p1-l5-s2" as never, 1)).toBe("d1-p1-l3-s1");
     const reordered = { ...snap, locations: [...snap.locations] };
     // l3 nests under l2, so it follows l2's sessions even when listed before l2.
     const i3 = reordered.locations.findIndex((l) => l.id === "d1-p1-l3");
     const [l3] = reordered.locations.splice(i3, 1);
     reordered.locations.splice(1, 0, l3!);
-    expect(neighbourSession(reordered, "d1-p1-l2-s2" as never, 1)).toBe("d1-p1-l3-s1");
+    expect(neighbourSession(reordered, "d1-p1-l2-s6" as never, 1)).toBe("d1-p1-l3-s1");
     expect(neighbourSession(reordered, "d1-p1-l1-s2" as never, 1)).toBe("d1-p1-l2-s1");
   });
 });

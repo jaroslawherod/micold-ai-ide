@@ -26,8 +26,10 @@ import { DaemonConnections } from "./DaemonConnections";
 import { DaemonSettingsProvider, DaemonTokens, DaemonsSettings, IntegrationsSettings } from "./DaemonSettingsSection";
 import { OrchestratorGithubTokens, OrchestratorProjectsSection, OrchestratorTokensProvider } from "./OrchestratorGithubTokens";
 import { OrchestratorUpstreams } from "./OrchestratorUpstreams";
+import { Users } from "./Users";
+import { useUsers } from "./useUsers";
 
-export const SETTINGS_SECTIONS = ["account", "appearance", "projects", "daemons", "integrations", "tokens"] as const;
+export const SETTINGS_SECTIONS = ["account", "appearance", "projects", "daemons", "integrations", "tokens", "users"] as const;
 export type SettingsSectionId = (typeof SETTINGS_SECTIONS)[number];
 
 const TITLES: Record<SettingsSectionId, MessageId> = {
@@ -37,6 +39,7 @@ const TITLES: Record<SettingsSectionId, MessageId> = {
   daemons: "settings.daemons.title",
   integrations: "settings.section.integrations",
   tokens: "settings.section.tokens",
+  users: "settings.section.users",
 };
 
 /** The section `?section=` names; Account for none or one that does not exist. */
@@ -138,7 +141,11 @@ export function SettingsPage({ section, onSection, onBack }: SettingsPageProps) 
     scrollTo(id);
     onSection(id);
   };
-  const entries = SETTINGS_SECTIONS.map((id) => ({ id, label: t(TITLES[id]) }));
+  // Users is for owners (#1953 FR-011): its entry shows once the orchestrator has let the read through,
+  // and its card also for an address that names it, so a non-owner sees the not-allowed state there.
+  const owner = useUsers().status === "ready";
+  const shown = SETTINGS_SECTIONS.filter((id) => id !== "users" || owner || section === "users");
+  const entries = SETTINGS_SECTIONS.filter((id) => id !== "users" || owner).map((id) => ({ id, label: t(TITLES[id]) }));
   const index = (
     <SectionIndex entries={entries} current={current} onSelect={pick} label={t("settings.sections")} horizontal={!wide} testIDPrefix="settings-section-" testID="settings-index" />
   );
@@ -167,7 +174,7 @@ export function SettingsPage({ section, onSection, onBack }: SettingsPageProps) 
           scrollEventThrottle={64}
           contentContainerStyle={{ padding, gap: spacing.lg, width: "100%", maxWidth: COLUMN_MAX + 2 * spacing.lg }}
         >
-          <SettingsSections sections={SETTINGS_SECTIONS} onLayout={onLayout} />
+          <SettingsSections sections={shown} onLayout={onLayout} />
         </ScrollView>
       </View>
     </View>
@@ -225,6 +232,8 @@ function SectionBody({ id }: { id: SettingsSectionId }) {
           ))}
         </>
       );
+    case "users":
+      return <Users />;
     case "tokens":
       return (
         <>

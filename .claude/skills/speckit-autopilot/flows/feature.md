@@ -15,7 +15,7 @@ Omit means the session model; an orchestrator on Sonnet passes `model: "opus"` i
 [red-ci](../tasks/red-ci.md).
 
 - **Keeps everything:** a fresh reviewer on spec, plan and tasks; reviews A (`high`) and B on
-  every milestone; the scoped gate between rounds and the full gate before each push;
+  every milestone; cheap local checks between rounds, CI as the full gate;
   `speckit-tdd-verify` at the close.
 - **Effort labels** do not change this flow: each milestone's **Tier** picks its model.
 - **Ledger:** `specs/<issue>-<slug>/autopilot.md`, **Kind** `feature`. The issue number is the

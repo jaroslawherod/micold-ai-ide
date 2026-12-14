@@ -594,6 +594,19 @@
           "type": "object"
         },
         {
+          "description": "Every active user with their linked identities; answered `users` (#1953, FR-001). Owner\nonly.",
+          "properties": {
+            "type": {
+              "const": "list_users",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
           "description": "Create an invite; answered `invite_created`, the only reply that carries its token\n(#1733, FR-012). Owner only.",
           "properties": {
             "email": {
@@ -861,6 +874,29 @@
             },
             "type": {
               "const": "end_session",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon",
+            "session"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Clear a session's \"lost to OOM\" marker; answered `ok` (#2383, FR-011).",
+          "properties": {
+            "daemon": {
+              "description": "The daemon's id.",
+              "type": "string"
+            },
+            "session": {
+              "description": "The session's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "dismiss_lost_to_oom",
               "type": "string"
             }
           },
@@ -1223,6 +1259,36 @@
             },
             "type": {
               "const": "set_effort",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon",
+            "session"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Set a structured session's model: a name such as `sonnet`, `opus` or `haiku`, or absent\nfor the CLI's default; answered `ok`, or `refused` with the daemon's reason, `invalid_model`\nfor a name the app does not accept (#2344, FR-004, FR-009).",
+          "properties": {
+            "daemon": {
+              "description": "The daemon's id.",
+              "type": "string"
+            },
+            "model": {
+              "description": "The model name; absent or `null` is the CLI's default.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "session": {
+              "description": "The session's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "set_model",
               "type": "string"
             }
           },
@@ -2532,6 +2598,53 @@
           "type": "object"
         },
         {
+          "description": "Store a registry project's Jira API token on the orchestrator, or remove it for `null`;\nanswered `jira_token`, never with the value (#2341, FR-006). Owner only, as\n`update_project`; refused `unknown_project` for an identity the registry does not hold.",
+          "properties": {
+            "project": {
+              "description": "The project's identity.",
+              "type": "string"
+            },
+            "token": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/SecretText"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The token; `null` (or blank) removes the stored one."
+            },
+            "type": {
+              "const": "set_project_jira_token",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "project"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Dismiss a registry project's tracker notice for good; answered `ok`, again `ok` when there\nis none (#2341). Owner only, as `update_project`.",
+          "properties": {
+            "project": {
+              "description": "The project's identity.",
+              "type": "string"
+            },
+            "type": {
+              "const": "dismiss_tracker_notice",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "project"
+          ],
+          "type": "object"
+        },
+        {
           "description": "The daemon's label-to-type mapping; answered `label_mapping` (#2061 M5c2).",
           "properties": {
             "daemon": {
@@ -2861,6 +2974,31 @@
         }
       ]
     },
+    "CommandKindName": {
+      "description": "A command's kind on the wire.",
+      "oneOf": [
+        {
+          "const": "skill",
+          "description": "A skill.",
+          "type": "string"
+        },
+        {
+          "const": "custom",
+          "description": "A custom command.",
+          "type": "string"
+        },
+        {
+          "const": "built_in",
+          "description": "A built-in command of Claude Code.",
+          "type": "string"
+        },
+        {
+          "const": "app",
+          "description": "Handled by the app, never sent (`model`, `effort`, `shortcuts`).",
+          "type": "string"
+        }
+      ]
+    },
     "CommentStatus": {
       "description": "What a review comment's state means to the user (#2061 M5e2).",
       "oneOf": [
@@ -3176,6 +3314,17 @@
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
+        },
+        "memory": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/MemorySnapshot"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Its last reported memory state (#2383, FR-012); absent when it reported none or has no\nmemory figures."
         },
         "name": {
           "description": "Its name.",
@@ -3561,7 +3710,7 @@
         },
         {
           "const": "project_busy",
-          "description": "The daemon answered that a desktop holds the project.",
+          "description": "The daemon answered that another client holds the project.",
           "type": "string"
         },
         {
@@ -3788,6 +3937,40 @@
       ],
       "type": "object"
     },
+    "GithubIssuesLink": {
+      "description": "The GitHub issues side of a tracker setting; kept when another tracker is chosen (FR-015).",
+      "properties": {
+        "repository": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/GithubRepo"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The repository to read issues from; `None` = the project remote's repository (FR-003)."
+        }
+      },
+      "type": "object"
+    },
+    "GithubRepo": {
+      "description": "A repository on github.com, as `owner/name` (data-model §1).\n\nConstructed only by [`GithubRepo::from_remote_url`], so an Enterprise or non-GitHub repository\nis unrepresentable and a token in a remote URL can never reach the display (FR-022). It also\ncrosses the wire (#1002), where a receiver trusts nothing it did not derive itself.",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "owner": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "owner",
+        "name"
+      ],
+      "type": "object"
+    },
     "GithubTokenRow": {
       "description": "One of the orchestrator's GitHub tokens as a client sees it (#2126, contracts/client-api.md):\nnever its value.",
       "properties": {
@@ -3905,6 +4088,38 @@
         "lines",
         "old_no_newline",
         "new_no_newline"
+      ],
+      "type": "object"
+    },
+    "IdentityRow": {
+      "description": "One linked sign-in identity (#1953, FR-001).",
+      "properties": {
+        "email": {
+          "description": "The email the provider reported, when it did.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "provider": {
+          "description": "`github` or `google`.",
+          "type": "string"
+        },
+        "subject": {
+          "description": "The provider's id for the person: set only on the asking user's own identities, where\nunlinking one needs it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "verified": {
+          "description": "Whether the provider verified that email.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "provider",
+        "verified"
       ],
       "type": "object"
     },
@@ -4158,6 +4373,102 @@
         }
       ]
     },
+    "MemoryEvents": {
+      "description": "The cumulative `memory.events` counters of a cgroup.",
+      "properties": {
+        "high": {
+          "description": "Times usage went over `memory.high`.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max": {
+          "description": "Times usage went over `memory.max` and was throttled.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "oom": {
+          "description": "Times the cgroup reached its limit and an OOM kill was considered.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "oom_kill": {
+          "description": "Processes killed by the OOM killer.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "oom",
+        "oom_kill",
+        "max",
+        "high"
+      ],
+      "type": "object"
+    },
+    "MemorySnapshot": {
+      "description": "The memory state of the daemon's cgroup at one moment.",
+      "properties": {
+        "available_mib": {
+          "description": "`limit - current + reclaimable`, floored at 0, in MiB.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "current_mib": {
+          "description": "`memory.current` in MiB.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "events": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/MemoryEvents"
+            }
+          ],
+          "description": "The cumulative event counters."
+        },
+        "limit_mib": {
+          "description": "The effective limit in MiB.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "percent_used": {
+          "description": "`current / limit` as a whole percent, rounded down, 0 to 100.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "reclaimable_mib": {
+          "description": "What the kernel can reclaim first (`inactive_file`) in MiB.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "taken_at": {
+          "description": "When it was taken, in Unix seconds.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "limit_mib",
+        "current_mib",
+        "reclaimable_mib",
+        "available_mib",
+        "percent_used",
+        "events",
+        "taken_at"
+      ],
+      "type": "object"
+    },
     "NewSessionKind": {
       "description": "What a new session runs (#2061): a login shell, or an AI CLI by its provider id.",
       "oneOf": [
@@ -4189,7 +4500,7 @@
           "type": "string"
         },
         "expires_in_ms": {
-          "description": "Milliseconds left of the daemon's wait when this list was sent.",
+          "description": "Milliseconds left of the daemon's wait, or of the retained period, when this list was sent.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
@@ -4211,6 +4522,11 @@
         "requester": {
           "description": "The asking session's label.",
           "type": "string"
+        },
+        "retained": {
+          "default": false,
+          "description": "The agent's call no longer waits; it applies the answer when it asks again, and\n`expires_in_ms` is the time left of the retained period (#2349).",
+          "type": "boolean"
         },
         "self_targeted": {
           "description": "The requester is among the sessions the operation ends.",
@@ -4753,8 +5069,71 @@
             "string",
             "null"
           ]
+        },
+        "tracker": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ProjectTracker"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The issue tracker, replacing the old one whole, in the same write as `jira` (#2341). Stored\nwith `origin` `user` and no notice whatever is sent; refused `refused` with the reason\n`invalid_input` and the message naming `missing_jira_field:<field>`, `bad_repository` or\n`other_host`, and nothing is saved."
         }
       },
+      "type": "object"
+    },
+    "ProjectTracker": {
+      "description": "A project's issue tracker setting (#2341): one tracker, plus what each side keeps.",
+      "properties": {
+        "github": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/GithubIssuesLink"
+            }
+          ],
+          "description": "The GitHub issues side."
+        },
+        "kind": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/TrackerKind"
+            }
+          ],
+          "description": "The chosen tracker."
+        },
+        "notice": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/TrackerNotice"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A pending one-time notice."
+        },
+        "noticeDismissed": {
+          "default": false,
+          "description": "Set once the notice was dismissed; the migration then never sets it again.",
+          "type": "boolean"
+        },
+        "origin": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/TrackerOrigin"
+            }
+          ],
+          "description": "Who decided `kind`."
+        }
+      },
+      "required": [
+        "kind",
+        "github",
+        "origin"
+      ],
       "type": "object"
     },
     "PromptAnswer": {
@@ -5041,6 +5420,11 @@
           ],
           "description": "Its Jira settings (#2126 M8, FR-026), once migration step 2 or an edit stored them."
         },
+        "jira_token_saved": {
+          "default": false,
+          "description": "A Jira API token is saved for it (#2341, FR-006); never the value.",
+          "type": "boolean"
+        },
         "name": {
           "description": "Its display name.",
           "type": "string"
@@ -5069,6 +5453,17 @@
         "token_choice": {
           "description": "Which token it would use (FR-006): `mapped`, `by_owner`, `ambiguous` or `none`.",
           "type": "string"
+        },
+        "tracker": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ProjectTracker"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Its issue tracker (#2341); absent: not set yet, the serving daemon's switches apply."
         }
       },
       "required": [
@@ -5640,6 +6035,27 @@
           "type": "object"
         },
         {
+          "description": "The answer to `list_users`: active users by id (#1953, FR-001).",
+          "properties": {
+            "rows": {
+              "description": "The users.",
+              "items": {
+                "$ref": "#/definitions/UserRow"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "users",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "rows"
+          ],
+          "type": "object"
+        },
+        {
           "allOf": [
             {
               "$ref": "#/definitions/CreatedInvite"
@@ -6088,6 +6504,25 @@
         {
           "description": "The answer to `open_transcript`: the entries so far; `transcript_entries` follow (#2061).",
           "properties": {
+            "commands": {
+              "description": "The session's own command list, when it has one (#2351 FR-001); absent means the\nclient shows its fixed list. Present with `commands_seq`.",
+              "items": {
+                "$ref": "#/definitions/SessionCommand"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "commands_seq": {
+              "description": "The daemon event `seq` the list was built from, to order it against\n`transcript_commands` (#2351).",
+              "format": "uint64",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
             "entries": {
               "description": "Its entries, oldest first.",
               "items": {
@@ -6149,6 +6584,43 @@
             "type",
             "session",
             "entries"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The session's command list changed, unsolicited: the whole new list (#2351 FR-002).",
+          "properties": {
+            "commands": {
+              "description": "The list.",
+              "items": {
+                "$ref": "#/definitions/SessionCommand"
+              },
+              "type": "array"
+            },
+            "raw": {
+              "description": "The `raw` of the open whose relay sent it, as on `transcript_entries`.",
+              "type": "boolean"
+            },
+            "seq": {
+              "description": "The daemon event `seq` the list was built from, as `commands_seq`.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "session": {
+              "description": "The session.",
+              "type": "string"
+            },
+            "type": {
+              "const": "transcript_commands",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "session",
+            "seq",
+            "commands"
           ],
           "type": "object"
         },
@@ -7197,6 +7669,17 @@
           "description": "Its location.",
           "type": "string"
         },
+        "lost_to_oom": {
+          "description": "The previous run ended in an OOM kill and the user has not dismissed the marker (#2383,\nFR-011); absent when false.",
+          "type": "boolean"
+        },
+        "model": {
+          "description": "The model chosen for it: absent for the CLI's default, else the model name. Older rows\nwithout it read as the default (#2344, FR-006).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "name": {
           "description": "Its label.",
           "type": "string"
@@ -7230,6 +7713,10 @@
             }
           ],
           "description": "What it is doing."
+        },
+        "waiting_for_memory": {
+          "description": "Queued after a daemon restart until memory allows it to start (#2383, FR-010); absent\nwhen false.",
+          "type": "boolean"
         }
       },
       "required": [
@@ -7239,6 +7726,60 @@
         "kind",
         "state",
         "reachable"
+      ],
+      "type": "object"
+    },
+    "SessionCommand": {
+      "description": "One command of a session's own list, as the web menu gets it (FR-003).",
+      "properties": {
+        "aliases": {
+          "description": "Other names it answers to.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "argument_hint": {
+          "description": "Its argument hint, when known.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "description": {
+          "description": "What it does, when known.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/CommandKindName"
+            }
+          ],
+          "description": "Its kind."
+        },
+        "name": {
+          "description": "The name, without the `/`.",
+          "type": "string"
+        },
+        "terminal_only": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/TerminalReason"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Why it needs the terminal; absent for a command that can be sent."
+        }
+      },
+      "required": [
+        "name",
+        "kind"
       ],
       "type": "object"
     },
@@ -7555,7 +8096,7 @@
           "description": "How it ended."
         },
         "output": {
-          "description": "The end of its output, only for `warned` and `failed`: a script that went well may have\nechoed what it read, so none of it is sent (as the desktop showed none).",
+          "description": "The end of its output, only for `warned` and `failed`: a script that went well may have\nechoed what it read, so none of it is sent.",
           "items": {
             "type": "string"
           },
@@ -7820,6 +8361,91 @@
       ],
       "type": "object"
     },
+    "TerminalReason": {
+      "description": "Why a command needs the terminal, by identity: the client words it (FR-003).",
+      "oneOf": [
+        {
+          "const": "config",
+          "description": "The documented `config`.",
+          "type": "string"
+        },
+        {
+          "const": "mcp",
+          "description": "The documented `mcp`.",
+          "type": "string"
+        },
+        {
+          "const": "agents",
+          "description": "The documented `agents`.",
+          "type": "string"
+        },
+        {
+          "const": "login",
+          "description": "The documented `login`.",
+          "type": "string"
+        },
+        {
+          "const": "logout",
+          "description": "The documented `logout`.",
+          "type": "string"
+        },
+        {
+          "const": "cli",
+          "description": "Marked terminal-only by the session's Claude Code.",
+          "type": "string"
+        }
+      ]
+    },
+    "TrackerKind": {
+      "description": "Which issue tracker a project uses: exactly one (FR-001), so a two-tracker state cannot be built.",
+      "oneOf": [
+        {
+          "const": "githubIssues",
+          "description": "The project's GitHub repository (or the override in [`GithubIssuesLink`]).",
+          "type": "string"
+        },
+        {
+          "const": "jira",
+          "description": "The project's Jira connection.",
+          "type": "string"
+        },
+        {
+          "const": "none",
+          "description": "No tracker.",
+          "type": "string"
+        }
+      ]
+    },
+    "TrackerNotice": {
+      "description": "A one-time notice about the tracker.",
+      "oneOf": [
+        {
+          "const": "githubIssuesTurnedOff",
+          "description": "The migration chose Jira over GitHub issues (FR-012).",
+          "type": "string"
+        }
+      ]
+    },
+    "TrackerOrigin": {
+      "description": "Who decided a project's tracker (data-model.md).",
+      "oneOf": [
+        {
+          "const": "default",
+          "description": "A project created outside the migration; the first migration report replaces it whole.",
+          "type": "string"
+        },
+        {
+          "const": "migrated",
+          "description": "Decided by the migration (FR-012).",
+          "type": "string"
+        },
+        {
+          "const": "user",
+          "description": "Saved through the API; the migration never changes it again.",
+          "type": "string"
+        }
+      ]
+    },
     "TurnUsage": {
       "description": "What a finished turn used (#2061 M3d), as far as the agent reported it.",
       "properties": {
@@ -7931,6 +8557,48 @@
           "type": "string"
         }
       ]
+    },
+    "UserRow": {
+      "description": "An active user as the owner's users screen lists them (#1953, FR-001). Never a secret.",
+      "properties": {
+        "created_at": {
+          "description": "Unix seconds.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "id": {
+          "description": "The user's id.",
+          "type": "string"
+        },
+        "identities": {
+          "description": "The sign-in identities linked to the user.",
+          "items": {
+            "$ref": "#/definitions/IdentityRow"
+          },
+          "type": "array"
+        },
+        "name": {
+          "description": "The name shown in lists.",
+          "type": "string"
+        },
+        "role": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/UserRole"
+            }
+          ],
+          "description": "What the user may do."
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "role",
+        "created_at",
+        "identities"
+      ],
+      "type": "object"
     }
   },
   "description": "A text frame of the orchestrator's /api/ws client API (specs/1732-client-ws-api/contracts/ws-protocol.md).",

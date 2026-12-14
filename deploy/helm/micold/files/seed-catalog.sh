@@ -12,6 +12,8 @@
 #   SEED_LISTEN               [listen] socket: "auto", a path, or "none" for no [listen] (auto);
 #                             a kubernetes daemon has no socket to serve, its link dials out
 #   SEED_ORCHESTRATOR_SOCKET  [orchestrator_link] socket; unset derives it from the daemon's endpoint
+#   SEED_ORCHESTRATOR_URL     the orchestrator's https link URL (#2456): writes [orchestrator] with the
+#                             files `micold-daemon enroll` leaves in $dir/enrollment, not [orchestrator_link]
 
 set -eu
 
@@ -59,6 +61,16 @@ listen="[listen]
 socket = \"${SEED_LISTEN:-auto}\""
 [ "${SEED_LISTEN:-auto}" != none ] || listen=""
 [ -z "${SEED_ORCHESTRATOR_SOCKET:-}" ] || link_socket="socket = \"$SEED_ORCHESTRATOR_SOCKET\""
+link="[orchestrator_link]
+enabled = true
+$link_socket"
+if [ -n "${SEED_ORCHESTRATOR_URL:-}" ]; then
+  link="[orchestrator]
+url = \"$SEED_ORCHESTRATOR_URL\"
+ca_file = \"$dir/enrollment/ca.crt\"
+cert_file = \"$dir/enrollment/daemon.crt\"
+key_file = \"$dir/enrollment/daemon.key\""
+fi
 cat >"$dir/daemon.toml" <<TOML
 schema = 1
 
@@ -74,9 +86,7 @@ clone_root = "$dir/repos"
 
 $listen
 
-[orchestrator_link]
-enabled = true
-$link_socket
+$link
 
 TOML
 [ -z "$demo" ] || printf '\n[[projects]]\npath = "%s"\n' "$repo" >>"$dir/daemon.toml"

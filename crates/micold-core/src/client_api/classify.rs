@@ -36,6 +36,7 @@ pub const KINDS: &[&str] = &[
     "create_session",
     "end_session",
     "rename_session",
+    "dismiss_lost_to_oom",
     "open_terminal",
     "close_terminal",
     "terminal_input",
@@ -46,6 +47,7 @@ pub const KINDS: &[&str] = &[
     "answer_permission",
     "answer_confirmation",
     "set_effort",
+    "set_model",
     "set_permission_mode",
     "report_view",
     "add_project",
@@ -99,10 +101,13 @@ pub const KINDS: &[&str] = &[
     "list_project_registry",
     "update_project",
     "delete_project",
+    "set_project_jira_token",
+    "dismiss_tracker_notice",
     "create_enrollment_token",
     "list_enrollment_tokens",
     "revoke_enrollment_token",
     "revoke_daemon",
+    "list_users",
     "invite_create",
     "user_set_role",
     "user_remove",
@@ -158,6 +163,7 @@ pub fn classify(request: &ClientRequest) -> Access {
         RequestBody::CreateSession { .. }
         | RequestBody::EndSession { .. }
         | RequestBody::RenameSession { .. }
+        | RequestBody::DismissLostToOom { .. }
         | RequestBody::OpenTerminal { .. }
         | RequestBody::TerminalInput { .. }
         | RequestBody::TerminalResize { .. }
@@ -165,6 +171,7 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::AnswerPermission { .. }
         | RequestBody::AnswerConfirmation { .. }
         | RequestBody::SetEffort { .. }
+        | RequestBody::SetModel { .. }
         | RequestBody::SetPermissionMode { .. }
         | RequestBody::AddProject { .. }
         | RequestBody::ForgetProject { .. }
@@ -199,12 +206,16 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::MapProjectUpstreams { .. }
         | RequestBody::UpdateProject { .. }
         | RequestBody::DeleteProject { .. }
+        // A project's Jira token and tracker notice (#2341, FR-016).
+        | RequestBody::SetProjectJiraToken { .. }
+        | RequestBody::DismissTrackerNotice { .. }
         // The orchestrator's CA (#1729, FR-019): Owner only, the list included.
         | RequestBody::CreateEnrollmentToken { .. }
         | RequestBody::ListEnrollmentTokens
         | RequestBody::RevokeEnrollmentToken { .. }
         | RequestBody::RevokeDaemon { .. }
         // The orchestrator's users (#1733, FR-012, FR-018): Owner only.
+        | RequestBody::ListUsers
         | RequestBody::InviteCreate { .. }
         | RequestBody::UserSetRole { .. }
         | RequestBody::UserRemove { .. }
@@ -226,6 +237,7 @@ pub fn sample(kind: &str) -> ClientRequest {
         }
         "answer_confirmation" => r#","daemon":"d","prompt":1,"allow":true"#,
         "set_effort" => r#","daemon":"d","session":"s","effort":"high""#,
+        "set_model" => r#","daemon":"d","session":"s","model":"opus""#,
         "set_permission_mode" => r#","daemon":"d","session":"s","mode":"auto""#,
         "report_view" => r#","daemon":"d","session":"s""#,
         "list_providers"
@@ -249,7 +261,7 @@ pub fn sample(kind: &str) -> ClientRequest {
         "set_jira_token" => r#","daemon":"d","project":"p","token":null"#,
         "create_session" => r#","daemon":"d","project":"p","location":"l","kind":"terminal""#,
         "render_prompt_template" => r#","daemon":"d","project":"p","location":"l""#,
-        "end_session" | "open_terminal" => r#","daemon":"d","session":"s""#,
+        "end_session" | "open_terminal" | "dismiss_lost_to_oom" => r#","daemon":"d","session":"s""#,
         "rename_session" => r#","daemon":"d","session":"s","name":"n""#,
         "close_terminal" | "close_transcript" => r#","session":"s""#,
         "terminal_input" => r#","session":"s","serial":1,"data":"AA==""#,
@@ -281,6 +293,8 @@ pub fn sample(kind: &str) -> ClientRequest {
         "map_project_token" => r#","project":"remote:x/y","token":null"#,
         "update_project" => r#","project":"remote:x/y","patch":{}"#,
         "delete_project" => r#","project":"remote:x/y""#,
+        "set_project_jira_token" => r#","project":"remote:x/y","token":null"#,
+        "dismiss_tracker_notice" => r#","project":"remote:x/y""#,
         "revoke_enrollment_token" => r#","token_id":"i""#,
         "revoke_daemon" => r#","daemon_id":"d","reason":"r""#,
         "invite_create" => r#","role":"viewer""#,
@@ -413,10 +427,13 @@ mod tests {
             "map_project_upstreams",
             "update_project",
             "delete_project",
+            "set_project_jira_token",
+            "dismiss_tracker_notice",
             "create_enrollment_token",
             "list_enrollment_tokens",
             "revoke_enrollment_token",
             "revoke_daemon",
+            "list_users",
             "invite_create",
             "user_set_role",
             "user_remove",
@@ -434,6 +451,22 @@ mod tests {
                 Access::Write
             };
             assert_eq!(classify(&sample(kind)), expected, "{kind}");
+        }
+    }
+
+    /// #2344 T002 (research R7): picking a model drives the session as effort and mode do.
+    #[test]
+    fn set_model_takes_the_same_write_access_as_effort_and_mode() {
+        assert!(
+            KINDS.contains(&"set_model"),
+            "set_model is a known request kind"
+        );
+        for kind in ["set_effort", "set_permission_mode"] {
+            assert_eq!(
+                classify(&sample("set_model")),
+                classify(&sample(kind)),
+                "set_model needs what {kind} needs"
+            );
         }
     }
 }

@@ -1,8 +1,9 @@
 // #2121: the mock's fixtures keep the shape of the real API contract. Each fixture is encoded as the
 // daemon's wire reply (typed by the generated contract, so a field the contract drops or renames fails
 // the typecheck), decoded by the real client, and must come out equal to what the mock returns.
-import type { ChangedFile as WireChangedFile, FileDiff as WireFileDiff, Hunk as WireHunk } from "../src/generated/client-api";
+import type { UserRow as WireUserRow, ChangedFile as WireChangedFile, FileDiff as WireFileDiff, Hunk as WireHunk } from "../src/generated/client-api";
 import type { FileDiff, Hunk } from "../src/api";
+import { createMockApi } from "../src/mock";
 import { buildFixture, mockChanges, mockDiff, mockPrChanges } from "../src/mock/fixture";
 import { RealOrchestratorApi } from "../src/real/RealOrchestratorApi";
 import { daemonId, locationId, projectId } from "../src/types";
@@ -35,6 +36,21 @@ const wireHunk = (h: Hunk): WireHunk => ({
 const wireDiff = (d: FileDiff): WireFileDiff => (d.kind === "text" ? { kind: "text", hunks: d.hunks.map(wireHunk) } : d);
 
 describe("the mock keeps the real API contract's shapes (#2121)", () => {
+  it("the users list decodes to the mock's list (#1953 FR-012)", async () => {
+    const { api, transport, lastId } = await connected();
+    const mock = await createMockApi().api.orchestrator.listUsers();
+    const rows: WireUserRow[] = mock.map((u) => ({
+      id: u.id,
+      name: u.name,
+      role: u.role,
+      created_at: u.createdAt,
+      identities: u.identities.map((i) => ({ provider: i.provider, email: i.email, verified: i.verified, subject: i.subject })),
+    }));
+    const listing = api.listUsers();
+    transport.deliver({ id: lastId(), type: "users", rows });
+    await expect(listing).resolves.toEqual(mock);
+  });
+
   it.each([
     ["the project root", true],
     ["a worktree", false],

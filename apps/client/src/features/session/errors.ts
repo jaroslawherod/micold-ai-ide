@@ -66,6 +66,7 @@ const REFUSALS: Readonly<Record<string, MessageId>> = {
   needs_terminal: "refusal.needsTerminal",
   not_a_terminal: "refusal.notATerminal",
   invalid_effort: "refusal.invalidEffort",
+  invalid_model: "refusal.invalidModel",
   // Auto on a daemon that predates it (#2206 FR-011).
   daemon_needs_upgrade: "refusal.daemonNeedsUpgrade",
   attachment_refused: "refusal.attachmentRefused",
@@ -122,6 +123,9 @@ const REFUSALS: Readonly<Record<string, MessageId>> = {
   invalid_daemon_id: "refusal.invalidDaemonId",
   daemon_enrolled: "refusal.daemonEnrolled",
   enroll_not_configured: "refusal.enrollNotConfigured",
+  // The owner's users screen (#1953 FR-005, FR-014).
+  last_owner: "refusal.lastOwner",
+  unknown_user: "refusal.unknownUser",
 };
 
 export const REFUSAL_REASONS: readonly string[] = Object.keys(REFUSALS);

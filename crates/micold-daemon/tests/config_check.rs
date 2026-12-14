@@ -356,3 +356,29 @@ fn both_link_carriers_exit_two_naming_both_tables() {
         "{stderr}"
     );
 }
+
+/// #1952 (quickstart §A step 2): the resolved view names the provider and the credential file's
+/// path and state, never the content.
+#[test]
+fn the_resolved_view_shows_a_claude_provider_and_its_file_path_without_content() {
+    let dir = tempfile::tempdir().unwrap();
+    let key = dir.path().join("foundry.key");
+    std::fs::write(&key, "foundry-secret-value-1952\n").unwrap();
+    let file = dir.path().join("daemon.toml");
+    std::fs::write(
+        &file,
+        format!(
+            "schema = 1\n[daemon]\nname = \"t\"\nkind = \"host\"\n\
+             [[ai.cli]]\nid = \"claude_code\"\nprovider = \"foundry\"\nprovider_file = '{}'\n",
+            key.display()
+        ),
+    )
+    .unwrap();
+    let output = check(&[file.to_str().unwrap()]);
+    let stdout = text(&output.stdout);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    assert!(stdout.contains("provider foundry"), "{stdout}");
+    assert!(stdout.contains(&key.display().to_string()), "{stdout}");
+    assert!(!stdout.contains("foundry-secret-value-1952"), "{stdout}");
+    assert!(!text(&output.stderr).contains("foundry-secret-value-1952"));
+}

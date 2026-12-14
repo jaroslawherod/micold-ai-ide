@@ -20,6 +20,12 @@ in their name.
 - **Record** `#<n>` as the ledger's **Issue**: pass it to the first unit, with the labels read.
 - **Switch:** `scripts/autopilot/issue.sh flow <n> <new-flow> [high|low]`
   ([../flows/switch.md](../flows/switch.md)).
+- **Status** (beside the labels): `start` and `done` set it themselves; the orchestrator also runs
+  `scripts/autopilot/issue.sh status <n> <state> [<pr>]` (`pr-open` once the PR exists,
+  `ci-waiting`, `ci-green`/`ci-red` on the CI result, `merged` after the merge). With a Projects v2
+  board (`AUTOPILOT_PROJECT_ID`, or the node id in `.github/autopilot-project`) it moves the issue
+  on the board (In progress, Done); else it edits one marked status comment. `ISSUE_BOARD_NO_SCOPE`
+  (exit 3): the token lacks the project scope; escalate, never change scopes.
 - **Every PR of the run** ends its title with `(#<n>)` and its body with `Refs #<n>`, never
   `Closes #<n>`: the first merge would close it. The unit checks both ([pr.md](pr.md)).
 - **Done:** `scripts/autopilot/issue.sh done <n> <pr>...` with every PR in the ledger, only after

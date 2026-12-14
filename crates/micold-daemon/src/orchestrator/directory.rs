@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex};
 
 use futures_util::future::{BoxFuture, FutureExt};
 use micold_core::agent_run::{AgentRun, AgentRunState};
+use micold_core::client_api::commands::CommandTracker;
 use micold_core::client_api::content::entries;
 use micold_core::client_api::messages::{
     AgentRow, Branch, BranchSource, ChangeBase, ChangeBaseUnknown, ChangedFile, ChangedFileStatus,
@@ -39,6 +40,7 @@ use micold_core::session::ModeRefusal;
 use micold_core::session::{AiCli, SessionId, ShellInstanceId};
 use micold_core::structured::attachment::ImageAttachment;
 use micold_core::structured::effort::{EffortChoice, EffortLevel};
+use micold_core::structured::model::{ModelChoice, ModelName};
 use micold_core::work_order::{
     build_work_order, OrderRequest, TaskId, WorkOrder, CAP_PERMISSION_AUTO, CAP_WORK_ORDER,
 };
@@ -225,6 +227,15 @@ pub trait LinkDirectory: Send + Sync {
         let _ = (daemon, session, name);
         async { Err(unsupported()) }.boxed()
     }
+    /// Clear a session's "lost to OOM" marker (#2383, FR-011).
+    fn dismiss_lost_to_oom<'a>(
+        &'a self,
+        daemon: &'a str,
+        session: &'a str,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        let _ = (daemon, session);
+        async { Err(unsupported()) }.boxed()
+    }
     /// Open a terminal session's output stream from `from`; its unsolicited messages go to `sink`
     /// until the handle drops (#2061, FR-012).
     fn open_terminal<'a>(
@@ -292,6 +303,16 @@ pub trait LinkDirectory: Send + Sync {
         effort: Option<&'a str>,
     ) -> BoxFuture<'a, Result<(), ApiError>> {
         let _ = (daemon, session, effort);
+        async { Err(unsupported()) }.boxed()
+    }
+    /// Set a session's model: a model name, or `None` for the CLI's default (#2344, FR-004).
+    fn set_model<'a>(
+        &'a self,
+        daemon: &'a str,
+        session: &'a str,
+        model: Option<&'a str>,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        let _ = (daemon, session, model);
         async { Err(unsupported()) }.boxed()
     }
     /// Report `session` as in view of a window with keyboard focus, for as long as the handle
@@ -1520,6 +1541,29 @@ impl InProcess {
         Ok(())
     }
 
+    /// Clear a session's "lost to OOM" marker on its daemon (#2383, FR-011). The daemon answers by
+    /// pushing the catalog, so the request is fire-and-forget once the session is known.
+    async fn dismiss_oom(&self, daemon: &str, session: &str) -> Result<(), ApiError> {
+        let (mut conversation, catalog) = self.welcome(daemon).await?;
+        let (_, summary) = find_session(&catalog, session)
+            .ok_or_else(|| ApiError::new(ErrorCode::NotFound, format!("no session {session}")))?;
+        conversation
+            .send(&ClientMsg::SessionDismissLostToOom {
+                session: summary.id,
+            })
+            .map_err(missing)?;
+        // Leaving drops the link: wait until the daemon has read the request.
+        let _ = conversation.send(&ClientMsg::Ping { nonce: 1 });
+        let _ = within(
+            LIST_DEADLINE,
+            answer(&mut conversation, |m| {
+                matches!(m, DaemonMsg::Pong { .. }).then_some(())
+            }),
+        )
+        .await;
+        Ok(())
+    }
+
     async fn terminal(
         &self,
         daemon: &str,
@@ -1646,6 +1690,10 @@ impl InProcess {
         .await??;
         let mut cursor = transcript::Cursor::new(raw);
         let entries = cursor.next(&history).unwrap_or_default();
+        // The session's own command list as the opening history gives it; the relay pushes a
+        // later one (#2351 research R4).
+        let mut commands = CommandTracker::default();
+        let (commands_seq, commands_list) = commands.observe(&history).unzip();
         let mut prompts = transcript::Pending::default();
         for msg in &seen {
             prompts.apply(id, msg);
@@ -1654,6 +1702,7 @@ impl InProcess {
             conversation,
             session: id,
             cursor,
+            commands,
             sink,
         }
         .spawn();
@@ -1662,6 +1711,8 @@ impl InProcess {
             entries,
             prompts: prompts.into_prompts(),
             raw,
+            commands: commands_list,
+            commands_seq,
         };
         Ok((opened, handle))
     }
@@ -1778,6 +1829,28 @@ impl InProcess {
         .await
     }
 
+    async fn model(
+        &self,
+        daemon: &str,
+        session: &str,
+        model: Option<&str>,
+    ) -> Result<(), ApiError> {
+        let model = match model.map(ModelName::parse).transpose() {
+            Ok(name) => name.map_or(ModelChoice::Default, ModelChoice::Named),
+            Err(e) => return Err(ApiError::refused("invalid_model", e.to_string())),
+        };
+        // As `effort`: an idle session's CLI is asked first, a busy one's choice waits for the
+        // turn's end, and a terminal session's choice is kept and answered refused (#2344 FR-004).
+        self.operate(daemon, session, false, CREATE_DEADLINE, |session| {
+            ClientMsg::SetSessionModel {
+                req: REQ,
+                session,
+                model,
+            }
+        })
+        .await
+    }
+
     /// Send the one operation `request` builds for session `session` and wait up to `deadline`
     /// for its `OperationOk`; an `OperationError` is `refused` with the daemon's reason. With
     /// `structured_only`, a terminal session is refused `not_structured` without asking.
@@ -1868,7 +1941,7 @@ impl InProcess {
         Ok((conversation, path))
     }
 
-    /// The desktop's open-project gate (FR-001a): the daemon's git must call `path` a repository
+    /// The open-project gate (FR-001a): the daemon's git must call `path` a repository
     /// root, because `ProjectAdd` itself takes any folder.
     async fn add(&self, daemon: &str, path: &str) -> Result<(), ApiError> {
         // Stored as given, so one repository typed two ways would be two projects: take only an
@@ -3335,8 +3408,8 @@ impl InProcess {
         Ok(web_diff(diff))
     }
 
-    /// The directory is named from the branch (`naming::dir_name_from_branch`), as the desktop
-    /// named it, so the new location's id is known before the feed shows it.
+    /// The directory is named from the branch (`naming::dir_name_from_branch`),
+    /// so the new location's id is known before the feed shows it.
     async fn worktree(
         &self,
         daemon: &str,
@@ -3775,6 +3848,7 @@ impl LinkDirectory for InProcess {
             let mut notices = tokio::task::spawn_blocking(move || shared.env_notices())
                 .await
                 .unwrap_or_default();
+            let mut memory = self.shared.memories();
             let details: Vec<DaemonDetail> = self
                 .shared
                 .registry()
@@ -3783,6 +3857,7 @@ impl LinkDirectory for InProcess {
                 .map(|record| {
                     let mut detail = detail_of(record);
                     detail.env_notice = notices.remove(&detail.id).unwrap_or_default();
+                    detail.memory = memory.remove(&detail.id);
                     detail
                 })
                 .collect();
@@ -3960,6 +4035,14 @@ impl LinkDirectory for InProcess {
         self.rename(daemon, session, name).boxed()
     }
 
+    fn dismiss_lost_to_oom<'a>(
+        &'a self,
+        daemon: &'a str,
+        session: &'a str,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        self.dismiss_oom(daemon, session).boxed()
+    }
+
     fn open_terminal<'a>(
         &'a self,
         daemon: &'a str,
@@ -4017,6 +4100,15 @@ impl LinkDirectory for InProcess {
         effort: Option<&'a str>,
     ) -> BoxFuture<'a, Result<(), ApiError>> {
         self.effort(daemon, session, effort).boxed()
+    }
+
+    fn set_model<'a>(
+        &'a self,
+        daemon: &'a str,
+        session: &'a str,
+        model: Option<&'a str>,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        self.model(daemon, session, model).boxed()
     }
 
     fn report_view(
@@ -4335,7 +4427,7 @@ impl LinkDirectory for InProcess {
 }
 
 /// The web's plan usage: the windows of `reading` still current at `now`, with the headline the
-/// desktop's indicator picks; `None` once none is (#2061 M6c2).
+/// usage indicator picks; `None` once none is (#2061 M6c2).
 fn web_plan_usage(reading: Option<UsageReading>, warn_percent: u8, now: i64) -> Option<PlanUsage> {
     let current = reading?.current(now)?;
     Some(PlanUsage {
@@ -4554,6 +4646,7 @@ fn detail_of(record: &DaemonRecord) -> DaemonDetail {
         capabilities: record.capabilities.iter().cloned().collect(),
         cert: None,
         env_notice: Vec::new(),
+        memory: None,
     }
 }
 
@@ -4666,9 +4759,15 @@ fn add_project(out: &mut Snapshot, project: &ProjectSnapshot, daemon_id: &str) {
             exit_status: None,
             permission_mode: (!session.kind.is_terminal()).then(|| session.permission_mode.into()),
             auto_unavailable: session.auto_unavailable && !session.kind.is_terminal(),
+            lost_to_oom: session.lost_to_oom,
+            waiting_for_memory: session.lifecycle == WireLifecycle::WaitingForMemory,
             effort: match &session.effort {
                 EffortChoice::Default => None,
                 EffortChoice::Level(level) => Some(level.as_str().to_owned()),
+            },
+            model: match &session.model {
+                ModelChoice::Default => None,
+                ModelChoice::Named(name) => Some(name.as_str().to_owned()),
             },
             reachable: true,
             attention: session.unread,
@@ -4854,6 +4953,7 @@ mod tests {
             model: Default::default(),
             effort: Default::default(),
             env_received: Vec::new(),
+            lost_to_oom: false,
             input_serial: 0,
             live_shells: Vec::new(),
             attention_seq: 0,
@@ -4876,12 +4976,17 @@ mod tests {
                 },
             ),
             summary(2, WireLifecycle::Running),
+            summary(3, WireLifecycle::WaitingForMemory),
         ];
         let mut out = Snapshot::default();
         add_project(&mut out, &project, "d1");
         assert_eq!(out.sessions[0].state, SessionState::Error);
         assert_eq!(out.sessions[0].start_failure.as_deref(), Some(reason));
         assert_eq!(out.sessions[1].start_failure, None);
+        // #2383: only a session parked for memory carries the waiting badge.
+        assert!(!out.sessions[0].waiting_for_memory);
+        assert!(!out.sessions[1].waiting_for_memory);
+        assert!(out.sessions[2].waiting_for_memory);
     }
 
     /// #2174 T038 (FR-022, contracts/location-parent.md Hop 2): one location per Hop 1 row; only a

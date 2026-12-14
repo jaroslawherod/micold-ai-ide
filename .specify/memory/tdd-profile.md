@@ -24,7 +24,6 @@ stacks:
       acceptance: crates/micold-daemon/tests/sandbox_real_session_start.rs
     helpers: # reuse these instead of hand-rolling doubles or scaffolding
       - crates/micold-core/tests/support/mod.rs
-      - crates/micold-client/tests/support/mod.rs
       - crates/micold-daemon/tests/support/mod.rs
       - crates/micold-core/src/fs_scan.rs # FakeFolderScanner
       - crates/micold-core/src/git.rs # FakeGit*
@@ -32,7 +31,6 @@ stacks:
       - crates/micold-core/src/terminal.rs # Fake terminal
       - crates/micold-core/src/provider.rs
       - crates/micold-core/src/settings.rs
-      - crates/micold-core/src/os_theme.rs
       - crates/micold-core/src/env_include.rs
 verified: [single, file, suite, fast_subset, acceptance]
 suite_baseline: green # 5071 passed, 0 failed, 9 ignored, 429 binaries

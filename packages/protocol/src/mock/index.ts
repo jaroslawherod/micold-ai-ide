@@ -1,9 +1,10 @@
 // The mock orchestrator and auth service (FR-005), for dev, tests and the Playwright harness only.
 // The production export must never contain this module: the bundle check (scripts/client/
 // bundle-check.mjs) fails on the sentinel below.
-import { ApiError, createAuthSession, type Api, type AuthFailureReason, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type DaemonEnvAllowlist, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type HeldTokenEntry, type InterruptedTaskEntry, type UpstreamEntry, type UpstreamAuth, type RegistryProjectEntry, type ProjectJiraSettings, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type PendingConfirmation, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe, type DaemonCert, type EnrollmentToken, type UserRole } from "../api";
+import { ApiError, JIRA_TOKEN_CREDENTIAL, createAuthSession, type Api, type AuthFailureReason, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type DaemonEnvAllowlist, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type HeldTokenEntry, type InterruptedTaskEntry, type UpstreamEntry, type UpstreamAuth, type RegistryProjectEntry, type ProjectJiraSettings, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type PendingConfirmation, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe, type DaemonCert, type EnrollmentToken, type UserRole, type UserIdentity } from "../api";
 import { type LocationId, locationId as toLocationId, projectId as toProjectId, sessionId as toSessionId, type SessionId } from "../types";
 import type { AuthProvider, Change, CloneReason, ConnectionState, DaemonId, ProjectClone, ProjectId, Snapshot } from "../types";
+import type { MemorySnapshot } from "../generated/client-api";
 import { applyChanges } from "../order";
 import { parsePromptTemplate } from "../promptTemplate";
 import { buildFixture, mockChanges, mockDiff, mockContent, mockPrChanges, shownContent } from "./fixture";
@@ -43,13 +44,17 @@ export interface MockControl {
   /** Stores a prompt template as written on the daemon's machine, past the orchestrator's parse check: a bad one renders nothing (1161 FR-013). */
   storePromptTemplate(daemon: DaemonId, text: string): void;
   /** An agent asks the user to confirm a destructive tool (#2284): every `onConfirmations` listener gets the list with it; returns its id. */
-  requestConfirmation(confirmation: Omit<PendingConfirmation, "id" | "expiresInMs" | "selfTargeted"> & Partial<Pick<PendingConfirmation, "expiresInMs" | "selfTargeted">>): number;
+  requestConfirmation(confirmation: Omit<PendingConfirmation, "id" | "expiresInMs" | "selfTargeted" | "retained"> & Partial<Pick<PendingConfirmation, "expiresInMs" | "selfTargeted" | "retained">>): number;
   /** The answers given through `answerConfirmation`, in order. */
   confirmationAnswers(): { id: number; allow: boolean }[];
   /** Sets the plan usage the mock daemon holds (`null`: none), as the status bar reads it (#2061 M6c2). */
   setPlanUsage(daemon: DaemonId, usage: PlanUsage | null): void;
   /** Sets the names a daemon reported in its one-time upgrade notice (#2175, FR-046); none clears it. */
   setEnvNotice(daemon: DaemonId, names: string[]): void;
+  /** Sets the memory state a daemon reports (#2383, FR-013); `null` clears it. */
+  setMemory(daemon: DaemonId, memory: MemorySnapshot | null): void;
+  /** Marks a session "lost to OOM" and/or "waiting for memory", as a daemon restart after an OOM kill does (#2383); the feed upserts it. */
+  setSessionMemoryState(session: SessionId, state: { lostToOom?: boolean; waitingForMemory?: boolean }): void;
   /** Gives a session a long existing history of `LONG_TRANSCRIPT_ENTRIES` entries (prompts, replies, tool calls and results) that ends with the reply "Echo: long history" and a finished turn, as a session opened long after it ran has (#2249). */
   seedLongTranscript(session: SessionId): void;
   /** Gives a session a 30-entry history of one prompt, then ten tool calls each answered by a result, with a text entry before most of them (2296 SC-001). */
@@ -77,7 +82,7 @@ const DEFAULT_PROVIDERS: AuthProvider[] = [
 let tokenCounter = 0;
 
 /** What the mock's daemon details report (#2061 M5g3a). */
-export const MOCK_PROTOCOL_VERSION = 109;
+export const MOCK_PROTOCOL_VERSION = 110;
 const MOCK_LAST_SEEN = 1_700_000_000;
 /** The mock's clock for enrollment tokens and certificates (Unix seconds), and the orchestrator it names (#1729). */
 const MOCK_NOW = 1_700_000_000;
@@ -198,6 +203,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
   };
   const labelMappings = new Map<DaemonId, LabelType[]>();
   const envNotices = new Map<DaemonId, string[]>();
+  const memories = new Map<DaemonId, MemorySnapshot>();
   const githubTokens = new Map<DaemonId, GithubTokensState>();
   // #2126 M6: what each daemon holds; a daemon with no entry is too old to report it.
   const heldTokens = new Map<DaemonId, HeldTokenEntry[]>();
@@ -217,14 +223,14 @@ export function createMockApi(): { api: Api; control: MockControl } {
   };
   // The orchestrator's project registry (#2126 M4): one project to map, with no daemon involved.
   let registry: RegistryProjectEntry[] = [
-    { identity: "remote:github.com/acme-org/app", name: "app", repositoryUrl: null, defaultBranch: null, gitIdentity: null, token: null, tokenChoice: "none", envAllowlist: [], jira: null, defaultPrompt: null, defaultPromptMax: MOCK_PROMPT_MAX, placements: [] },
+    { identity: "remote:github.com/acme-org/app", name: "app", repositoryUrl: null, defaultBranch: null, gitIdentity: null, token: null, tokenChoice: "none", envAllowlist: [], jira: null, defaultPrompt: null, defaultPromptMax: MOCK_PROMPT_MAX, tracker: null, jiraTokenSaved: false, placements: [] },
   ];
   // #2277: the registry follows the sidebar. Each project the mock adds is placed in it; a forget
   // drops the placement, and the entry when nothing else is stored for it (data-model.md).
   const placedAt = new Map<string, { identity: string; daemon: string; path: string }>();
   const registryEntry = (identity: string): RegistryProjectEntry => {
     const name = identity.split(/[/:]/).filter((s) => s !== "").pop() ?? identity;
-    return { identity, name, repositoryUrl: null, defaultBranch: null, gitIdentity: null, token: null, tokenChoice: "none", envAllowlist: [], jira: null, defaultPrompt: null, defaultPromptMax: MOCK_PROMPT_MAX, placements: [] };
+    return { identity, name, repositoryUrl: null, defaultBranch: null, gitIdentity: null, token: null, tokenChoice: "none", envAllowlist: [], jira: null, defaultPrompt: null, defaultPromptMax: MOCK_PROMPT_MAX, tracker: null, jiraTokenSaved: false, placements: [] };
   };
   const ensurePlaced = (project: string, identity: string, daemon: string, path: string) => {
     placedAt.set(project, { identity, daemon, path });
@@ -238,7 +244,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
     }
   };
   const storesNothing = (p: RegistryProjectEntry) =>
-    !p.repositoryUrl && !p.defaultBranch && !p.gitIdentity && p.token === null && p.envAllowlist.length === 0 && !p.jira && p.defaultPrompt === null && !upstreamStore.some((u) => u.mappedProjects.includes(p.identity));
+    !p.repositoryUrl && !p.defaultBranch && !p.gitIdentity && p.token === null && p.envAllowlist.length === 0 && !p.jira && p.defaultPrompt === null && p.tracker === null && !p.jiraTokenSaved && !upstreamStore.some((u) => u.mappedProjects.includes(p.identity));
   const dropPlaced = (project: string) => {
     const at = placedAt.get(project);
     if (!at) return;
@@ -284,6 +290,11 @@ export function createMockApi(): { api: Api; control: MockControl } {
   let inviteSerial = 0;
   const mockUsers = new Map<string, UserRole>([["owner", "owner"], ["u2", "viewer"]]);
   const mockIdentities = new Set<string>(["github:1"]);
+  // What the users screen shows besides the role (#1953 FR-001); only the signed-in owner's own identity carries its subject.
+  const mockUserInfo = new Map<string, { name: string; createdAt: number; identities: UserIdentity[] }>([
+    ["owner", { name: "Owner", createdAt: MOCK_NOW - 86_400 * 30, identities: [{ provider: "github", email: "owner@example.com", verified: true, subject: "1" }] }],
+    ["u2", { name: "Ada Lovelace", createdAt: MOCK_NOW - 86_400 * 3, identities: [{ provider: "google", email: "u2@example.com", verified: false }] }],
+  ]);
   const ownersLeft = (without: string) => [...mockUsers].filter(([id, role]) => role === "owner" && id !== without).length;
   const daemonCerts = new Map<DaemonId, DaemonCert>(buildFixture().daemons.map((d) => [d.id, { state: "valid", expiresAt: MOCK_NOW + 86_400 }]));
   const planUsage = new Map<DaemonId, PlanUsage>();
@@ -381,6 +392,12 @@ export function createMockApi(): { api: Api; control: MockControl } {
         followers.delete(ref.session);
         transcripts.delete(ref.session);
         if (snap.sessions.some((s) => s.id === ref.session)) pushBatch([{ kind: "remove", entity: { type: "session", id: ref.session } }]);
+      },
+      async dismissLostToOom(ref) {
+        const found = snap.sessions.find((s) => s.id === ref.session);
+        if (!found) return;
+        const { lostToOom: _lost, ...rest } = found;
+        pushBatch([{ kind: "upsert", entity: { type: "session", value: rest } }]);
       },
       async renameSession(ref, name) {
         const found = snap.sessions.find((s) => s.id === ref.session);
@@ -642,6 +659,13 @@ export function createMockApi(): { api: Api; control: MockControl } {
         const value = effort ? { ...rest, effort } : rest;
         pushBatch([{ kind: "upsert", entity: { type: "session", value } }]);
       },
+      async setModel(ref, model) {
+        const found = snap.sessions.find((s) => s.id === ref.session);
+        if (!found) return;
+        const { model: _old, ...rest } = found;
+        const value = model ? { ...rest, model } : rest;
+        pushBatch([{ kind: "upsert", entity: { type: "session", value } }]);
+      },
       // The mock has no daemon to tell: a window's report changes nothing (#2061 M5g1).
       async reportView() {},
       // Projects and worktrees (#2061 M4b). A path must be absolute with no `..`; one with a
@@ -677,7 +701,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
       // Daemon connections (#2061 M5g3a). A fixture daemon is a linked host; a test turns one
       // offline with `pushChange` before it can be forgotten.
       async listDaemonDetails() {
-        return snap.daemons.map((d) => ({ id: d.id, name: d.name, status: d.status, kind: "host", protocolVersion: MOCK_PROTOCOL_VERSION, lastSeen: MOCK_LAST_SEEN, capabilities: [], ...(daemonCerts.has(d.id) ? { cert: { ...daemonCerts.get(d.id)! } } : {}), ...(envNotices.get(d.id)?.length ? { envNotice: [...(envNotices.get(d.id) ?? [])] } : {}) }));
+        return snap.daemons.map((d) => ({ id: d.id, name: d.name, status: d.status, kind: "host", protocolVersion: MOCK_PROTOCOL_VERSION, lastSeen: MOCK_LAST_SEEN, capabilities: [], ...(daemonCerts.has(d.id) ? { cert: { ...daemonCerts.get(d.id)! } } : {}), ...(envNotices.get(d.id)?.length ? { envNotice: [...(envNotices.get(d.id) ?? [])] } : {}), ...(memories.has(d.id) ? { memory: { ...memories.get(d.id)! } } : {}) }));
       },
       // Enrollment (#1729 FR-019): the Owner's tokens, kept in memory with their secrets dropped.
       async createEnrollmentToken(request = {}) {
@@ -711,6 +735,13 @@ export function createMockApi(): { api: Api; control: MockControl } {
         if (!found) throw new ApiError("not_found");
         if (found.state !== "pending") throw new ApiError("refused", "not_pending");
         found.state = "revoked";
+      },
+      async listUsers() {
+        if (!isOwner) throw new ApiError("forbidden");
+        return [...mockUsers].map(([id, role]) => {
+          const info = mockUserInfo.get(id)!;
+          return { id, name: info.name, role, createdAt: info.createdAt, identities: info.identities.map((i) => ({ ...i })) };
+        });
       },
       async createInvite(request) {
         if (!isOwner) throw new ApiError("forbidden");
@@ -1074,7 +1105,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
         let entry = registry.find((p) => p.identity === identity);
         if (!entry) {
           const name = identity.split(/[/:]/).filter((s) => s !== "").pop() ?? identity;
-          entry = { identity, name, repositoryUrl: null, defaultBranch: null, gitIdentity: null, token: null, tokenChoice: "none", envAllowlist: [], jira: null, defaultPrompt: null, defaultPromptMax: MOCK_PROMPT_MAX, placements: [] };
+          entry = { identity, name, repositoryUrl: null, defaultBranch: null, gitIdentity: null, token: null, tokenChoice: "none", envAllowlist: [], jira: null, defaultPrompt: null, defaultPromptMax: MOCK_PROMPT_MAX, tracker: null, jiraTokenSaved: false, placements: [] };
           registry = [...registry, entry].sort((a, b) => a.identity.localeCompare(b.identity));
         }
         if (patch.token !== undefined) {
@@ -1090,10 +1121,25 @@ export function createMockApi(): { api: Api; control: MockControl } {
         if (patch.envAllowlist !== undefined) entry.envAllowlist = mockEnvNames(patch.envAllowlist);
         if (patch.jira !== undefined) entry.jira = mockJira(patch.jira);
         if (patch.defaultPrompt !== undefined) entry.defaultPrompt = mockProjectPrompt(patch.defaultPrompt);
+        if (patch.tracker !== undefined) entry.tracker = { ...patch.tracker, github: { ...patch.tracker.github } };
         if (patch.placements !== undefined) {
           entry.placements = [...patch.placements].sort((a, b) => a.daemon.localeCompare(b.daemon) || a.path.localeCompare(b.path));
         }
         return registryCopy();
+      },
+      async setProjectJiraToken(project, token) {
+        // As the orchestrator: blank or null removes the stored token; the value is never read back (#2341, FR-006).
+        if (!isOwner) throw new ApiError("forbidden");
+        const entry = registry.find((p) => p.identity === project.trim());
+        if (!entry) throw new ApiError("refused", "unknown_project");
+        entry.jiraTokenSaved = token !== null && token.trim() !== "";
+        return entry.jiraTokenSaved;
+      },
+      async dismissTrackerNotice(project) {
+        if (!isOwner) throw new ApiError("forbidden");
+        const entry = registry.find((p) => p.identity === project.trim());
+        if (!entry) throw new ApiError("refused", "unknown_project");
+        if (entry.tracker?.notice) entry.tracker = { ...entry.tracker, notice: null, noticeDismissed: true };
       },
       async deleteProject(project, removeCredentials) {
         if (!isOwner) throw new ApiError("forbidden");
@@ -1101,12 +1147,13 @@ export function createMockApi(): { api: Api; control: MockControl } {
         const entry = registry.find((p) => p.identity === identity);
         if (!entry) throw new ApiError("refused", "unknown_project");
         if (entry.placements.length > 0) throw new ApiError("refused", "still_placed");
-        const sole = upstreamStore.filter((u) => u.mappedProjects.length > 0 && u.mappedProjects.every((p) => p === identity)).map((u) => u.name);
+        const upstreams = upstreamStore.filter((u) => u.mappedProjects.length > 0 && u.mappedProjects.every((p) => p === identity)).map((u) => u.name);
+        const sole = entry.jiraTokenSaved ? [...upstreams, JIRA_TOKEN_CREDENTIAL] : upstreams;
         const confirmed = [...new Set(removeCredentials)].sort();
         if (confirmed.join("\n") !== [...sole].sort().join("\n")) throw new ApiError("refused", "credentials_changed");
         registry = registry.filter((p) => p !== entry);
         for (const t of tokenStore) t.mappedProjects = t.mappedProjects.filter((p) => p !== identity);
-        upstreamStore = upstreamStore.filter((u) => !sole.includes(u.name));
+        upstreamStore = upstreamStore.filter((u) => !upstreams.includes(u.name));
         for (const u of upstreamStore) u.mappedProjects = u.mappedProjects.filter((p) => p !== identity);
         return registryCopy();
       },
@@ -1186,6 +1233,17 @@ export function createMockApi(): { api: Api; control: MockControl } {
     setEnvNotice: (daemon, names) => {
       envNotices.set(daemon, [...names]);
     },
+    setSessionMemoryState: (session, state) => {
+      const found = snap.sessions.find((s) => s.id === session);
+      if (!found) return;
+      const { lostToOom: _lost, waitingForMemory: _wait, ...rest } = found;
+      const value = { ...rest, ...(state.lostToOom ? { lostToOom: true } : {}), ...(state.waitingForMemory ? { waitingForMemory: true } : {}) };
+      pushBatch([{ kind: "upsert", entity: { type: "session", value } }]);
+    },
+    setMemory: (daemon, memory) => {
+      if (memory) memories.set(daemon, { ...memory });
+      else memories.delete(daemon);
+    },
     setProviders: (next) => {
       providers = next.map((p) => ({ ...p }));
     },
@@ -1202,7 +1260,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
     markReviewSent: (location) => sendDrafts(location),
     requestConfirmation: (confirmation) => {
       confirmationId += 1;
-      confirmations = [...confirmations, { expiresInMs: 60_000, selfTargeted: false, ...confirmation, id: confirmationId }];
+      confirmations = [...confirmations, { expiresInMs: 60_000, selfTargeted: false, retained: false, ...confirmation, id: confirmationId }];
       publishConfirmations();
       return confirmationId;
     },

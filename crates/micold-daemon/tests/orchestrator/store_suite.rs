@@ -1105,6 +1105,33 @@ pub(super) fn a_users_last_identity_is_never_unlinked(backend: &mut impl FullBac
     );
 }
 
+pub(super) fn identities_list_active_users_only(backend: &mut impl FullBackend) {
+    let t = tenant("default");
+    let auth = backend.auth(&t);
+    auth.create_user(&new_user("u1", Role::Owner)).unwrap();
+    auth.create_user(&new_user("u2", Role::Viewer)).unwrap();
+    auth.link_identity(&linked(Provider::GitHub, "1", "u1"))
+        .unwrap();
+    auth.link_identity(&linked(Provider::Google, "g", "u1"))
+        .unwrap();
+    auth.link_identity(&linked(Provider::GitHub, "2", "u2"))
+        .unwrap();
+    let keys = |auth: &dyn micold_core::orchestrator::AuthStore| -> Vec<(String, String)> {
+        auth.identities()
+            .unwrap()
+            .into_iter()
+            .map(|i| (i.user.as_str().to_owned(), i.subject))
+            .collect()
+    };
+    let pair = |u: &str, s: &str| (u.to_owned(), s.to_owned());
+    assert_eq!(
+        keys(auth.as_ref()),
+        [pair("u1", "1"), pair("u1", "g"), pair("u2", "2")]
+    );
+    auth.remove_user(&uid("u2"), 9).unwrap();
+    assert_eq!(keys(auth.as_ref()), [pair("u1", "1"), pair("u1", "g")]);
+}
+
 pub(super) fn the_bootstrap_reset_replaces_any_code_while_no_owner_exists(
     backend: &mut impl FullBackend,
 ) {
@@ -1175,6 +1202,7 @@ macro_rules! auth_tests {
             the_last_owner_is_never_demoted_or_removed_and_a_removal_revokes_refresh,
             two_owners_demoting_each_other_at_once_leave_one,
             a_users_last_identity_is_never_unlinked,
+            identities_list_active_users_only,
             the_bootstrap_reset_replaces_any_code_while_no_owner_exists
         );
     };

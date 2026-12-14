@@ -99,27 +99,142 @@ link:
     annotations: {}
     loadBalancerClass: ""
     externalTrafficPolicy: ""
+  # true: a TLSRoute that passes the link's TLS through to the link Service (the orchestrator
+  # terminates it, so the daemon's client certificate arrives). The Gateway listener must be
+  # `protocol: TLS`, `tls.mode: Passthrough`. Use link.service.type ClusterIP with it.
+  tlsRoute:
+    enabled: false
+    # The standard channel moved TLSRoute: v1alpha2 (experimental channel), or v1 on newer Gateway APIs.
+    apiVersion: v1alpha2
+    # The SNI host daemons dial.
+    host: ""
+    parentRefs: []
+
+# true: fail the render when a CRD a resource needs (Gateway API, cert-manager, Envoy Gateway) is
+# not installed. false for `helm template`/`helm lint` and GitOps renderers that see no cluster.
+capabilityChecks: true
 
 # Routes (#1740): they front the client API, so they need the API on every pod address and a
-# sign-in provider (FR-016). The route templates arrive with the next milestone.
+# sign-in provider (FR-016). The chart renders the route, not the Gateway it attaches to.
 gateway:
+  # true: an HTTPRoute for `host`: /api and /auth to the API Service, / to the web Service (when
+  # web.enabled). The ops port is never routed.
   enabled: false
+  host: ""
+  # The Gateways the route attaches to: a list of {name, namespace, sectionName}.
+  parentRefs: []
+  # Envoy Gateway's BackendTrafficPolicy: raises the timeouts that would cut a long-lived
+  # /api/ws WebSocket. Other gateways have their own setting (see the chart README).
+  backendTrafficPolicy:
+    enabled: false
+    requestTimeout: 0s
+    connectionIdleTimeout: 1h
 ingress:
+  # true: the same routes as a classic Ingress. Both may be on at once.
   enabled: false
+  host: ""
+  className: ""
+  annotations: {}
+  tls:
+    # The TLS Secret of the host. Empty: certManager.gateway's Secret when that is enabled, else no tls.
+    secretName: ""
 
 certManager:
+  gateway:
+    # true: a Certificate for the gateway and ingress hosts, written to `secretName`.
+    enabled: false
+    issuerRef:
+      name: ""
+      kind: ClusterIssuer
+      group: cert-manager.io
+    # Empty: <release>-gateway-tls. The Ingress references it; reference it from the Gateway's
+    # listener yourself.
+    secretName: ""
   link:
+    # true: a CA Issuer over `caSecret` and a Certificate for the link listener, written to
+    # `secretName` (empty: <release>-link-tls), which replaces link.tls.secret.
+    enabled: false
+    # A kubernetes.io/tls Secret (`tls.crt`, `tls.key`) holding the orchestrator CA: the daemon
+    # trusts only that CA.
+    caSecret: ""
+    # The link's public name; the in-cluster Service name is added.
+    host: ""
+    secretName: ""
     # The link certificate is read once at start: a renewal needs a pod restart.
     duration: 8760h
     renewBefore: 720h
+
+# NetworkPolicies (#1740, FR-006): one for the orchestrator pod, one for the web pod. The cluster's
+# CNI must enforce them (kind's default does not). Kubelet probes come from the node and are allowed
+# by the CNIs the chart supports.
+networkPolicy:
+  enabled: false
+  # The cluster's pod and service CIDRs: egress to port 443 may go anywhere outside them. The
+  # default is the three private ranges, which cover most clusters; set the real ones.
+  clusterCIDRs:
+    - 10.0.0.0/8
+    - 172.16.0.0/12
+    - 192.168.0.0/16
+  # The DNS pods egress is allowed to.
+  dns:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: kube-system
+    podSelector:
+      matchLabels:
+        k8s-app: kube-dns
+  # The namespace of the gateway or ingress controller: reaches the API and web ports. Required with
+  # the API or web enabled. A label selector, for example
+  # {namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: envoy-gateway-system}}}.
+  gateway: {}
+  # The namespace of Prometheus: reaches the ops port. Required while ops.enabled.
+  monitoring: {}
+  # Egress to the database for database.existingSecret: `cidr` or `podSelector` (with an optional
+  # `namespaceSelector`), and `port` (5432). Not used with postgres.enabled or cloudnativepg.enabled.
+  database: {}
+
+# A Prometheus Operator ServiceMonitor scraping the ops Service's /metrics (#1740, FR-007). Needs
+# the monitoring.coreos.com/v1 CRD. /metrics itself is #1742.
+serviceMonitor:
+  enabled: false
+  interval: 30s
+  # Extra labels, for example the `release` label a Prometheus selects ServiceMonitors by.
+  labels: {}
+
+# A CloudNativePG Cluster for state.mode=postgres (#1740, FR-007): its generated app Secret's `uri`
+# is the database URL. Needs the postgresql.cnpg.io/v1 CRD (the CloudNativePG operator).
+cloudnativepg:
+  enabled: false
+  instances: 1
+  storage:
+    size: 1Gi
+    storageClass: ""
 
 hostData:
   # A directory on the (single) node holding all state as hostPath subdirectories: postgres/,
   # orchestrator/, daemon-<i>/ (#2071). Empty: the PVC/emptyDir volumes above. Local kind stack only.
   path: ""
 daemons:
-  # Seeded daemons run as sidecars of the orchestrator pod, dialling its socket (#1732 M5, FR-021).
+  # How the daemons run. `sidecar`: containers of the orchestrator pod, dialling its socket (#1732
+  # M5, FR-021). `pod` (#2456): a StatefulSet `<release>-daemon` of `count` pods, each with its own
+  # PVC, dialling the link Service over mTLS with a certificate from the enrollment listener. It
+  # needs `link.enabled`, `orchestrator.enroll.enabled`, `enroll.*` and `image` below.
+  mode: sidecar
+  # Sidecar containers or StatefulSet replicas.
   count: 0
+  # `pod` mode: the PVC each pod gets from volumeClaimTemplates for its daemon directory.
+  storage:
+    size: 10Gi
+    # Empty uses the cluster's default StorageClass.
+    storageClass: ""
+  # `pod` mode: how a pod gets its client certificate. It runs `micold-daemon enroll` once, while it
+  # has none.
+  enroll:
+    # A Secret with one one-time token per daemon, key `token-<ordinal>` (`token-0`, `token-1`, ...),
+    # made in Settings > Daemons.
+    tokenSecret: ""
+    # The SHA-256 of the orchestrator CA certificate (64 hex characters) the daemons pin.
+    caSha256: ""
   # true seeds a demo project with a worktree and two sessions (tests only, BUG-2093); false: an empty catalog.
   demo: false
   # Extra environment of each daemon container, a list of {name, value} (tests only, #2115:
@@ -128,6 +243,16 @@ daemons:
   # Extra environment of one daemon container, by its index as a string: {"2": [{name, value}]}
   # (tests only, #2126 M7: ci/tokens.yaml makes daemon 2 announce an older capability set).
   envByIndex: {}
+  # Requests and limits of every daemon container, sidecar or pod (#2317), and of no other container (the
+  # orchestrator's are the top-level `resources`). A key set to null removes it (a request removed
+  # while its limit stays becomes equal to the limit).
+  resources:
+    requests:
+      cpu: 500m
+      memory: 512Mi
+    limits:
+      cpu: "4"
+      memory: 8Gi
   # The daemon sidecars' image. It needs `git` and ca-certificates (adding a project by GitHub URL
   # clones it): Dockerfile.orchestrator `--target daemon`. Empty: the orchestrator image, which has
   # no git, so such clones fail.

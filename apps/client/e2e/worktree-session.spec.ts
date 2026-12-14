@@ -35,11 +35,11 @@ test("a manual collapse is kept across the ?session= push, and the open session'
   await newWorktreeSession(page, "feat-y");
   // The second project's default worktree is open by default; the user closes it, and the push of another session keeps it closed.
   const other = tree(page).getByRole("treeitem", { name: "default worktree, branch main" }).nth(1);
-  await other.click();
+  await other.getByTestId("location-name").click();
   await page.keyboard.press("ArrowLeft");
   await expect(other).toHaveAttribute("aria-expanded", "false");
   // The open session's own worktree, closed by hand, stays closed while that session is open.
-  await worktree(page, "feat-y").click();
+  await worktree(page, "feat-y").getByTestId("location-name").click();
   await page.keyboard.press("ArrowLeft");
   await expect(worktree(page, "feat-y")).toHaveAttribute("aria-expanded", "false");
   await tree(page).getByTestId("session-row").first().click();
@@ -63,7 +63,7 @@ test("a worktree picked in the modal drawer is where New session opens", async (
   await page.setViewportSize({ width: 400, height: 800 });
   await signIn(page);
   await page.getByTestId("nav-toggle").click();
-  await page.getByTestId("modal-drawer").getByRole("treeitem", { name: /^feature-2, branch/ }).first().click();
+  await page.getByTestId("modal-drawer").getByRole("treeitem", { name: /^feature-2, branch/ }).first().getByTestId("location-name").click();
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("modal-drawer")).toHaveCount(0);
   await page.getByTestId("new-session-fab").click();

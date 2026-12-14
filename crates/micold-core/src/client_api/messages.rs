@@ -72,6 +72,9 @@ pub enum RequestBody {
         /// Why, kept in the audit trail.
         reason: String,
     },
+    /// Every active user with their linked identities; answered `users` (#1953, FR-001). Owner
+    /// only.
+    ListUsers,
     /// Create an invite; answered `invite_created`, the only reply that carries its token
     /// (#1733, FR-012). Owner only.
     InviteCreate {
@@ -162,6 +165,13 @@ pub enum RequestBody {
     },
     /// Stop a session and delete it; answered `ok`, also for an ended or unknown one (#2061).
     EndSession {
+        /// The daemon's id.
+        daemon: String,
+        /// The session's id.
+        session: String,
+    },
+    /// Clear a session's "lost to OOM" marker; answered `ok` (#2383, FR-011).
+    DismissLostToOom {
         /// The daemon's id.
         daemon: String,
         /// The session's id.
@@ -285,6 +295,18 @@ pub enum RequestBody {
         /// The level (`low`, `medium`, `high`, ...); absent or `null` is the default.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         effort: Option<String>,
+    },
+    /// Set a structured session's model: a name such as `sonnet`, `opus` or `haiku`, or absent
+    /// for the CLI's default; answered `ok`, or `refused` with the daemon's reason, `invalid_model`
+    /// for a name the app does not accept (#2344, FR-004, FR-009).
+    SetModel {
+        /// The daemon's id.
+        daemon: String,
+        /// The session's id.
+        session: String,
+        /// The model name; absent or `null` is the CLI's default.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        model: Option<String>,
     },
     /// What this socket's window has in view (#2061 M5g1): `daemon` and `session` together name
     /// the session in a window that has keyboard focus, so the daemon reads it and counts no
@@ -710,6 +732,21 @@ pub enum RequestBody {
         #[serde(default)]
         remove_credentials: Vec<String>,
     },
+    /// Store a registry project's Jira API token on the orchestrator, or remove it for `null`;
+    /// answered `jira_token`, never with the value (#2341, FR-006). Owner only, as
+    /// `update_project`; refused `unknown_project` for an identity the registry does not hold.
+    SetProjectJiraToken {
+        /// The project's identity.
+        project: String,
+        /// The token; `null` (or blank) removes the stored one.
+        token: Option<crate::protocol::messages::SecretText>,
+    },
+    /// Dismiss a registry project's tracker notice for good; answered `ok`, again `ok` when there
+    /// is none (#2341). Owner only, as `update_project`.
+    DismissTrackerNotice {
+        /// The project's identity.
+        project: String,
+    },
     /// The daemon's label-to-type mapping; answered `label_mapping` (#2061 M5c2).
     GetLabelMapping {
         /// The daemon's id.
@@ -835,7 +872,7 @@ pub struct PendingConfirmation {
     pub target: String,
     /// The asking session's label.
     pub requester: String,
-    /// Milliseconds left of the daemon's wait when this list was sent.
+    /// Milliseconds left of the daemon's wait, or of the retained period, when this list was sent.
     pub expires_in_ms: u32,
     /// The requester is among the sessions the operation ends.
     pub self_targeted: bool,
@@ -845,6 +882,10 @@ pub struct PendingConfirmation {
     /// For a worktree delete: commits on no remote-tracking branch that would be lost.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unpushed_commits: Option<u32>,
+    /// The agent's call no longer waits; it applies the answer when it asks again, and
+    /// `expires_in_ms` is the time left of the retained period (#2349).
+    #[serde(default)]
+    pub retained: bool,
 }
 
 /// A location's latest setup run as the client sees it (#2061 M6a2).
@@ -1104,7 +1145,7 @@ pub struct StartupRun {
     /// Unix seconds when it ended.
     pub finished_at: u64,
     /// The end of its output, only for `warned` and `failed`: a script that went well may have
-    /// echoed what it read, so none of it is sent (as the desktop showed none).
+    /// echoed what it read, so none of it is sent.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub output: Vec<String>,
 }
@@ -1503,12 +1544,14 @@ impl RequestBody {
             | Self::CreateSession { daemon, .. }
             | Self::EndSession { daemon, .. }
             | Self::RenameSession { daemon, .. }
+            | Self::DismissLostToOom { daemon, .. }
             | Self::OpenTerminal { daemon, .. }
             | Self::OpenTranscript { daemon, .. }
             | Self::AnswerConfirmation { daemon, .. }
             | Self::SendPrompt { daemon, .. }
             | Self::AnswerPermission { daemon, .. }
             | Self::SetEffort { daemon, .. }
+            | Self::SetModel { daemon, .. }
             | Self::SetPermissionMode { daemon, .. }
             | Self::AddProject { daemon, .. }
             | Self::ForgetProject { daemon, .. }
@@ -1566,10 +1609,13 @@ impl RequestBody {
             | Self::ListInterruptedTasks
             | Self::UpdateProject { .. }
             | Self::DeleteProject { .. }
+            | Self::SetProjectJiraToken { .. }
+            | Self::DismissTrackerNotice { .. }
             | Self::CreateEnrollmentToken { .. }
             | Self::ListEnrollmentTokens
             | Self::RevokeEnrollmentToken { .. }
             | Self::RevokeDaemon { .. }
+            | Self::ListUsers
             | Self::InviteCreate { .. }
             | Self::UserSetRole { .. }
             | Self::UserRemove { .. }
@@ -1693,6 +1739,11 @@ pub enum ServerBody {
     EnrollmentTokens {
         /// The tokens.
         tokens: Vec<EnrollmentTokenRow>,
+    },
+    /// The answer to `list_users`: active users by id (#1953, FR-001).
+    Users {
+        /// The users.
+        rows: Vec<UserRow>,
     },
     /// The answer to `invite_create`: the token, once (#1733, FR-012).
     InviteCreated(CreatedInvite),
@@ -1825,6 +1876,14 @@ pub enum ServerBody {
         /// know `raw`, whose pushes then carry none either.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         raw: bool,
+        /// The session's own command list, when it has one (#2351 FR-001); absent means the
+        /// client shows its fixed list. Present with `commands_seq`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        commands: Option<Vec<super::commands::SessionCommand>>,
+        /// The daemon event `seq` the list was built from, to order it against
+        /// `transcript_commands` (#2351).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        commands_seq: Option<u64>,
     },
     /// New transcript entries, unsolicited, in `seq` order (#2061).
     TranscriptEntries {
@@ -1835,6 +1894,18 @@ pub enum ServerBody {
         /// The `raw` its `open_transcript` asked: a client that opened the transcript again with
         /// the other value drops what the earlier relay still had in flight, numbered otherwise
         /// (#2061 T266).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        raw: bool,
+    },
+    /// The session's command list changed, unsolicited: the whole new list (#2351 FR-002).
+    TranscriptCommands {
+        /// The session.
+        session: String,
+        /// The daemon event `seq` the list was built from, as `commands_seq`.
+        seq: u64,
+        /// The list.
+        commands: Vec<super::commands::SessionCommand>,
+        /// The `raw` of the open whose relay sent it, as on `transcript_entries`.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         raw: bool,
     },
@@ -2140,7 +2211,7 @@ pub enum ErrorCode {
     Timeout,
     /// The orchestrator failed.
     Internal,
-    /// The daemon answered that a desktop holds the project.
+    /// The daemon answered that another client holds the project.
     ProjectBusy,
     /// Any other daemon refusal; the message names it.
     Refused,
@@ -2261,6 +2332,12 @@ pub struct RegistryProject {
     /// The longest default prompt it may hold, in characters (FR-018), so the page shows the limit.
     #[serde(default)]
     pub default_prompt_max: u32,
+    /// Its issue tracker (#2341); absent: not set yet, the serving daemon's switches apply.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tracker: Option<crate::project_registry::ProjectTracker>,
+    /// A Jira API token is saved for it (#2341, FR-006); never the value.
+    #[serde(default)]
+    pub jira_token_saved: bool,
     /// Which token it would use (FR-006): `mapped`, `by_owner`, `ambiguous` or `none`.
     pub token_choice: String,
     /// The daemons that may run it, in daemon order.
@@ -2313,6 +2390,12 @@ pub struct ProjectPatch {
         skip_serializing_if = "Option::is_none"
     )]
     pub default_prompt: Option<Option<String>>,
+    /// The issue tracker, replacing the old one whole, in the same write as `jira` (#2341). Stored
+    /// with `origin` `user` and no notice whatever is sent; refused `refused` with the reason
+    /// `invalid_input` and the message naming `missing_jira_field:<field>`, `bad_repository` or
+    /// `other_host`, and nothing is saved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tracker: Option<crate::project_registry::ProjectTracker>,
 }
 
 /// A field that is present, `null` included: `Some(value)`; serde's `default` gives `None` when
@@ -2374,6 +2457,10 @@ pub struct DaemonDetail {
     /// notice (#2175, FR-046): names only; absent when it sent none or none is pending.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub env_notice: Vec<String>,
+    /// Its last reported memory state (#2383, FR-012); absent when it reported none or has no
+    /// memory figures.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory: Option<crate::memory::MemorySnapshot>,
     /// Its certificate, when it enrolled with one (#1729 FR-022).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cert: Option<DaemonCert>,
@@ -2400,6 +2487,37 @@ pub struct SignedInUser {
     pub name: String,
     /// The user's role at sign-in.
     pub role: UserRole,
+}
+
+/// An active user as the owner's users screen lists them (#1953, FR-001). Never a secret.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct UserRow {
+    /// The user's id.
+    pub id: String,
+    /// The name shown in lists.
+    pub name: String,
+    /// What the user may do.
+    pub role: UserRole,
+    /// Unix seconds.
+    pub created_at: u64,
+    /// The sign-in identities linked to the user.
+    pub identities: Vec<IdentityRow>,
+}
+
+/// One linked sign-in identity (#1953, FR-001).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct IdentityRow {
+    /// `github` or `google`.
+    pub provider: String,
+    /// The email the provider reported, when it did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub email: Option<String>,
+    /// Whether the provider verified that email.
+    pub verified: bool,
+    /// The provider's id for the person: set only on the asking user's own identities, where
+    /// unlinking one needs it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subject: Option<String>,
 }
 
 /// A created invite: the token appears here and nowhere else (#1733, FR-012). Its `Debug` hides
@@ -2644,6 +2762,10 @@ pub struct Session {
     /// The reasoning effort level chosen for it; absent for the agent's default (#2061 M3c).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effort: Option<String>,
+    /// The model chosen for it: absent for the CLI's default, else the model name. Older rows
+    /// without it read as the default (#2344, FR-006).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
     /// The permission mode of a structured session (#2206); absent for a terminal session.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub permission_mode: Option<ClientPermissionMode>,
@@ -2651,6 +2773,14 @@ pub struct Session {
     /// when false.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub auto_unavailable: bool,
+    /// The previous run ended in an OOM kill and the user has not dismissed the marker (#2383,
+    /// FR-011); absent when false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub lost_to_oom: bool,
+    /// Queued after a daemon restart until memory allows it to start (#2383, FR-010); absent
+    /// when false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub waiting_for_memory: bool,
     /// What it is doing.
     pub state: SessionState,
     /// False while its daemon is offline (FR-014a).
@@ -2800,6 +2930,9 @@ pub struct Change {
 /// What a [`Change`] does. A change never moves an existing row (the #1735 reducer, `order.ts`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case")]
+// Most changes are upserts, so boxing the row would add an allocation per change and save nothing
+// (#2344: the row's `model` field took it past clippy's threshold).
+#[allow(clippy::large_enum_variant)]
 pub enum ChangeKind {
     /// A session's state changed, nothing else.
     SessionState {
@@ -2974,6 +3107,56 @@ mod tests {
     }
 
     #[test]
+    fn a_pending_confirmation_carries_retained_and_defaults_it_to_false() {
+        let pending = |retained: bool| PendingConfirmation {
+            daemon: "d".into(),
+            id: 4,
+            operation: ConfirmationOperation::StopSession,
+            target: "t".into(),
+            requester: "r".into(),
+            expires_in_ms: 599_000,
+            self_targeted: false,
+            unsaved_files: None,
+            unpushed_commits: None,
+            retained,
+        };
+        let json = serde_json::to_value(pending(true)).unwrap();
+        assert_eq!(json["retained"], true);
+        assert_eq!(
+            serde_json::from_value::<PendingConfirmation>(json.clone()).unwrap(),
+            pending(true)
+        );
+        let mut older = json;
+        older.as_object_mut().unwrap().remove("retained");
+        assert_eq!(
+            serde_json::from_value::<PendingConfirmation>(older).unwrap(),
+            pending(false)
+        );
+    }
+
+    #[test]
+    fn list_users_and_its_rows_round_trip() {
+        assert_eq!(
+            request(r#"{"id":3,"type":"list_users"}"#).body,
+            RequestBody::ListUsers
+        );
+        round_trips_server(json!({
+            "id": 3,
+            "type": "users",
+            "rows": [{
+                "id": "u1",
+                "name": "Ann",
+                "role": "owner",
+                "created_at": 7,
+                "identities": [
+                    {"provider": "github", "email": "a@x.test", "verified": true, "subject": "42"},
+                    {"provider": "google", "verified": false}
+                ]
+            }]
+        }));
+    }
+
+    #[test]
     fn the_contract_requests_parse() {
         assert_eq!(
             request(r#"{"id":1,"type":"list_daemons"}"#),
@@ -3031,10 +3214,10 @@ mod tests {
         ));
         round_trips_server(json!({"type":"confirmations","items":[{
             "daemon":"d1","id":7,"operation":"stop_session","target":"fix login",
-            "requester":"main","expires_in_ms":59000,"self_targeted":false}]}));
+            "requester":"main","expires_in_ms":59000,"self_targeted":false,"retained":false}]}));
         round_trips_server(json!({"type":"confirmations","items":[{
             "daemon":"d1","id":8,"operation":"delete_worktree","target":"fix/1",
-            "requester":"main","expires_in_ms":1000,"self_targeted":true,
+            "requester":"main","expires_in_ms":1000,"self_targeted":true,"retained":true,
             "unsaved_files":2,"unpushed_commits":1}]}));
     }
 
@@ -3091,6 +3274,7 @@ mod tests {
             json!({"id":3,"type":"end_session","daemon":"d1","session":"s9"}),
             json!({"id":4,"type":"rename_session","daemon":"d1","session":"s9","name":"fix login"}),
             json!({"id":4,"type":"rename_session","daemon":"d1","session":"s9","name":null}),
+            json!({"id":4,"type":"dismiss_lost_to_oom","daemon":"d1","session":"s9"}),
             json!({"id":5,"type":"open_terminal","daemon":"d1","session":"s9",
                 "from":{"epoch":3,"pos":1200}}),
             json!({"id":5,"type":"open_terminal","daemon":"d1","session":"s9"}),
@@ -3232,6 +3416,74 @@ mod tests {
             "prompts":[{"id":7,"tool_name":"ExitPlanMode","input_preview":"{}",
             "ask":{"kind":"plan_approval","plan":"1. fix"}}]}),
         );
+    }
+
+    /// #2344 T001: `set_model` names a model, or none for the CLI's default (FR-009).
+    #[test]
+    fn set_model_parses_a_name_or_the_default() {
+        assert_eq!(
+            request(r#"{"id":7,"type":"set_model","daemon":"d1","session":"s9","model":"opus"}"#)
+                .body,
+            RequestBody::SetModel {
+                daemon: "d1".into(),
+                session: "s9".into(),
+                model: Some("opus".into()),
+            },
+            "a named model is carried as is"
+        );
+        for text in [
+            r#"{"id":8,"type":"set_model","daemon":"d1","session":"s9"}"#,
+            r#"{"id":8,"type":"set_model","daemon":"d1","session":"s9","model":null}"#,
+        ] {
+            let body = request(text).body;
+            assert_eq!(
+                body,
+                RequestBody::SetModel {
+                    daemon: "d1".into(),
+                    session: "s9".into(),
+                    model: None,
+                },
+                "no model, or null, is the CLI's default: {text}"
+            );
+            assert_eq!(
+                body.daemon(),
+                Some("d1"),
+                "set_model is routed by its daemon"
+            );
+        }
+        let value = json!({"id":8,"type":"set_model","daemon":"d1","session":"s9"});
+        let request: ClientRequest = serde_json::from_value(value.clone()).unwrap();
+        assert_eq!(
+            serde_json::to_value(&request).unwrap(),
+            value,
+            "the default model is sent without a `model` key"
+        );
+    }
+
+    /// #2344 T001: the session row carries its model choice, absent for the default.
+    #[test]
+    fn a_sessions_model_is_absent_for_the_default() {
+        let row = json!({"id":"s9","location_id":"d1:p1#main","name":"s","kind":"structured",
+            "state":"idle","reachable":true});
+        let session: Session = serde_json::from_value(row.clone()).unwrap();
+        assert_eq!(
+            session.model, None,
+            "an older row without `model` reads as the default"
+        );
+        assert_eq!(
+            serde_json::to_value(&session).unwrap(),
+            row,
+            "the default model is serialised without the key"
+        );
+        let mut named = row;
+        named["model"] = json!("opus");
+        let session: Session = serde_json::from_value(named.clone()).unwrap();
+        assert_eq!(
+            session.model.as_deref(),
+            Some("opus"),
+            "a named model reads as is"
+        );
+        assert_eq!(serde_json::to_value(&session).unwrap(), named);
     }
 
     /// #2081 T004: each JSON example of contracts/add-project-url-ws.md parses and serializes
@@ -3611,5 +3863,38 @@ mod tests {
         assert!(long.truncated);
         assert!(long.text.len() <= MAX_ENTRY_TEXT);
         assert!(long.text.len() > MAX_ENTRY_TEXT - 2);
+    }
+
+    /// #2351 T005: a session's commands on the wire (contracts/commands-ws.md).
+    #[test]
+    fn the_session_commands_contract_round_trips() {
+        let opened = json!({"id":4,"type":"transcript_opened","session":"s9","entries":[],
+        "commands_seq":12,"commands":[
+            {"name":"greet","kind":"skill","description":"Say hello"},
+            {"name":"review","kind":"skill","description":"Review the diff"},
+            {"name":"review","kind":"custom","argument_hint":"<pr>"},
+            {"name":"compact","kind":"built_in","description":"Clear history but keep a summary"},
+            {"name":"config","kind":"built_in","aliases":["settings"],"terminal_only":"config"},
+            {"name":"doctor","kind":"built_in","terminal_only":"cli"},
+            {"name":"model","kind":"app","description":"Choose the model for this session"}
+        ]});
+        round_trips_server(opened);
+        let push = json!({"type":"transcript_commands","session":"s9","seq":40,
+            "commands":[{"name":"new-skill","kind":"skill"}]});
+        round_trips_server(push.clone());
+        let mut raw = push;
+        raw["raw"] = json!(true);
+        round_trips_server(raw);
+    }
+
+    #[test]
+    fn an_open_without_a_list_has_neither_commands_nor_their_seq() {
+        let msg: ServerMessage = serde_json::from_value(
+            json!({"id":4,"type":"transcript_opened","session":"s9","entries":[]}),
+        )
+        .unwrap();
+        let value = serde_json::to_value(&msg).unwrap();
+        assert!(value.get("commands").is_none(), "{value}");
+        assert!(value.get("commands_seq").is_none(), "{value}");
     }
 }

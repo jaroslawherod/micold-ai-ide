@@ -60,6 +60,7 @@ pub fn check_files(text: &str, origin: &str, config: &DaemonConfig) -> Vec<Confi
     }
 
     database_files(config, &mut push);
+    provider_files(config, &mut push);
 
     // V14: a secret must be owner-only. A pod's secrets are Secret mounts the kubelet makes
     // `root:<fsGroup>` mode 0440 so the daemon's group can read them; only "other" bits count there.
@@ -164,6 +165,7 @@ pub fn secret_entries(config: &DaemonConfig) -> Vec<(String, &Path)> {
             ("sign_in_file", &cli.sign_in_file),
             ("token_file", &cli.token_file),
             ("api_key_file", &cli.api_key_file),
+            ("provider_file", &cli.provider_file),
         ] {
             if let Some(p) = secret {
                 secrets.push((format!("ai.cli[{i}].{key}"), p.path()));
@@ -201,6 +203,33 @@ fn orchestrator_files(config: &DaemonConfig) -> Vec<(&'static str, &Path)> {
     .into_iter()
     .filter_map(|(key, p)| p.as_ref().map(|p| (key, p.path())))
     .collect()
+}
+
+/// P1 (#1952): a Claude `provider_file` is readable and not blank. A message names the key, the
+/// path and a state: never the content.
+fn provider_files(
+    config: &DaemonConfig,
+    push: &mut impl FnMut(&'static str, &str, Severity, String),
+) {
+    for (i, cli) in config.ai.cli.iter().enumerate() {
+        let Some(file) = &cli.provider_file else {
+            continue;
+        };
+        let key = format!("ai.cli[{i}].provider_file");
+        let path = file.path().display();
+        let state = match file.read() {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => "missing",
+            Err(_) => "unreadable",
+            Ok(value) if value.expose().trim().is_empty() => "empty",
+            Ok(_) => continue,
+        };
+        push(
+            "P1",
+            &key,
+            Severity::Error,
+            format!("{key}: {path}: {state}"),
+        );
+    }
 }
 
 /// D3 to D5 (#1948): `database.url_file` is readable, not blank and names a PostgreSQL URL;

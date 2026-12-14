@@ -1,17 +1,18 @@
 // The Overview (2174 US1, FR-004): a triage board. Counts per group on top, then the groups in the
 // order needs you, errors, working, idle, each a header and its worktree cards. Headers and cards
 // share one wrapping container, keyed, so a card that changes group moves without remounting and its
-// focused line keeps focus. Card widths follow the iced column rule (FR-012, research R13).
+// focused line keeps focus. Card widths follow the column rule (FR-012, research R13).
 import React, { useState } from "react";
 import { View, type LayoutChangeEvent } from "react-native";
 import { Button, Text, useTheme } from "react-native-paper";
-import type { SessionId } from "@micold/protocol";
+import type { LocationId, SessionId } from "@micold/protocol";
 import { OverviewCard } from "../../components/OverviewCard";
 import { useT } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
 import { CARD_GAP, gridColumns } from "../../theme/layout";
 import { spacing } from "../../theme/tokens.generated";
 import { Notice } from "../sidebar/Sidebar";
+import { parallelCount } from "../runs/runs";
 import { useSnapshot } from "../sidebar/SnapshotProvider";
 import type { LocationRowModel } from "../sidebar/store";
 import { TRIAGE_ORDER, triage, type TriageGroup } from "./triage";
@@ -30,11 +31,13 @@ export interface OverviewProps {
   open?: SessionId;
   onOpenSession?: (id: SessionId) => void;
   onOpenChanges?: (row: LocationRowModel) => void;
+  /** Opens a worktree's Runs screen from its card's count (#1956 FR-007). */
+  onOpenRuns?: (id: LocationId) => void;
   onAddProject?: () => void;
   onNewSession?: () => void;
 }
 
-export function Overview({ wide, estimatedWidth, open, onOpenSession, onOpenChanges, onAddProject, onNewSession }: OverviewProps) {
+export function Overview({ wide, estimatedWidth, open, onOpenSession, onOpenChanges, onOpenRuns, onAddProject, onNewSession }: OverviewProps) {
   const t = useT();
   const theme = useTheme();
   const snapshot = useSnapshot((s) => s.snapshot);
@@ -90,7 +93,17 @@ export function Overview({ wide, estimatedWidth, open, onOpenSession, onOpenChan
             </Text>
           </View>,
           ...group.cards.map((card) => (
-            <OverviewCard key={card.row.key} row={card.row} stale={card.stale} sessions={card.sessions} width={cardWidth} onOpenSession={onOpenSession} onOpenChanges={onOpenChanges} />
+            <OverviewCard
+              key={card.row.key}
+              row={card.row}
+              stale={card.stale}
+              sessions={card.sessions}
+              width={cardWidth}
+              onOpenSession={onOpenSession}
+              onOpenChanges={onOpenChanges}
+              runCount={snapshot ? parallelCount(snapshot, card.row.location.id) : 0}
+              onOpenRuns={onOpenRuns}
+            />
           )),
         ])}
       </View>

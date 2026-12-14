@@ -37,3 +37,26 @@ describe("wire.ts maps a location's parent (#2174)", () => {
     expect(change).toMatchObject({ kind: "upsert", entity: { type: "location", value: { parentId: "d1:p1#feature-auth" } } });
   });
 });
+
+// #2344 T005 (FR-006, FR-009): the session row's model choice reaches the client as `Session.model`.
+const wireSession = (extra: Partial<Wire.Session>): Wire.Session => ({
+  id: "s9",
+  location_id: "d1:p1#",
+  name: "s",
+  kind: "structured",
+  state: "idle",
+  reachable: true,
+  ...extra,
+});
+
+describe("wire.ts maps a session's model (#2344)", () => {
+  it("maps model to Session.model", () => {
+    const snapshot = { ...snapshotOf([]), sessions: [wireSession({ model: "opus" })] };
+    expect(snapshotFromWire(snapshot).sessions[0]!.model).toBe("opus");
+  });
+
+  it("leaves model out for the default", () => {
+    const snapshot = { ...snapshotOf([]), sessions: [wireSession({})] };
+    expect(snapshotFromWire(snapshot).sessions[0]).not.toHaveProperty("model");
+  });
+});

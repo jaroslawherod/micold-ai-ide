@@ -775,6 +775,13 @@ impl Connection {
                 .map_err(|e| Box::new(e.to_message(id)))?;
                 ServerBody::Ok
             }
+            RequestBody::ListUsers => {
+                let (users, asker) = self.user_ops(id)?;
+                users
+                    .list(&asker)
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?
+            }
             RequestBody::InviteCreate {
                 role,
                 email,
@@ -1035,6 +1042,17 @@ impl Connection {
                     .map_err(|e| Box::new(e.to_message(id)))?;
                 ServerBody::Ok
             }
+            RequestBody::SetModel {
+                daemon,
+                session,
+                model,
+            } => {
+                self.directory
+                    .set_model(&daemon, &session, model.as_deref())
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::Ok
+            }
             RequestBody::ReportView { daemon, session } => {
                 // Replaced first: a refused or empty report leaves nothing in view.
                 terminals.view = None;
@@ -1064,6 +1082,13 @@ impl Connection {
             } => {
                 self.directory
                     .rename_session(&daemon, &session, name.as_deref())
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::Ok
+            }
+            RequestBody::DismissLostToOom { daemon, session } => {
+                self.directory
+                    .dismiss_lost_to_oom(&daemon, &session)
                     .await
                     .map_err(|e| Box::new(e.to_message(id)))?;
                 ServerBody::Ok
@@ -1320,6 +1345,20 @@ impl Connection {
                 let actor = self.actor();
                 self.registry(id, move |s| {
                     s.delete_project(&actor, &project, &remove_credentials)
+                })
+                .await?
+            }
+            RequestBody::SetProjectJiraToken { project, token } => {
+                let actor = self.actor();
+                self.token_store(id, move |s| {
+                    s.set_project_jira_token(&actor, &project, token.as_ref())
+                        .map(|saved| ServerBody::JiraToken { saved })
+                })
+                .await?
+            }
+            RequestBody::DismissTrackerNotice { project } => {
+                self.token_store(id, move |s| {
+                    s.dismiss_tracker_notice(&project).map(|()| ServerBody::Ok)
                 })
                 .await?
             }
@@ -1984,6 +2023,12 @@ fn parse(text: &str) -> Result<ClientRequest, Box<ServerMessage>> {
             ErrorCode::UnknownType,
             format!("no request type '{kind}'"),
         )));
+    }
+    let mut value = value;
+    if let (Some(id), "update_project") = (id, kind.as_str()) {
+        super::projects::read_repository_entry(&mut value).map_err(|problem| {
+            Box::new(super::projects::tracker_refusal(&problem).to_message(id))
+        })?;
     }
     serde_json::from_value(value).map_err(|e| {
         Box::new(ServerMessage::error(

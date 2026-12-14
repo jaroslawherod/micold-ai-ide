@@ -6,7 +6,9 @@
 
 use std::sync::Arc;
 
-use micold_core::client_api::messages::{CreatedInvite, ServerBody, ServerMessage, UserRole};
+use micold_core::client_api::messages::{
+    CreatedInvite, IdentityRow, ServerBody, ServerMessage, UserRole, UserRow,
+};
 use micold_core::orchestrator::users;
 use micold_core::orchestrator::{
     AuditStore, AuthStore, GuardError, Provider, Role, StoreError, UnlinkError, UserId,
@@ -139,6 +141,37 @@ impl UserOps {
         tokio::task::spawn_blocking(move || work(store.as_ref(), audit.as_ref()))
             .await
             .map_err(|_| OpError::Failed)?
+    }
+
+    /// `list_users`: every active user with their identities (#1953, FR-001). Only `asker`'s own
+    /// identities carry the provider subject; no row carries a secret.
+    pub async fn list(&self, asker: &UserId) -> Result<ServerBody, OpError> {
+        let asker = asker.clone();
+        let rows = self
+            .blocking(move |store, _| {
+                let (users, identities) = (store.users()?, store.identities()?);
+                Ok(users
+                    .into_iter()
+                    .map(|user| UserRow {
+                        identities: identities
+                            .iter()
+                            .filter(|identity| identity.user == user.id)
+                            .map(|identity| IdentityRow {
+                                provider: identity.provider.as_str().to_owned(),
+                                email: identity.email.clone(),
+                                verified: identity.email_verified,
+                                subject: (user.id == asker).then(|| identity.subject.clone()),
+                            })
+                            .collect(),
+                        id: user.id.as_str().to_owned(),
+                        name: user.display_name,
+                        role: wire_role(user.role),
+                        created_at: user.created_at,
+                    })
+                    .collect())
+            })
+            .await?;
+        Ok(ServerBody::Users { rows })
     }
 
     /// `invite_create`.

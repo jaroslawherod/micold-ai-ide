@@ -92,6 +92,13 @@ emptydir_volumes() {
   ' "$1"
 }
 
+# CRD kinds (HTTPRoute, TLSRoute, Certificate, Issuer, BackendTrafficPolicy) have no schema in the
+# Kubernetes catalogue: kubeconform also asks the public CRD catalogue, one JSON schema per
+# <group>/<kind>_<version>. CRD_CATALOGUE overrides it (an offline mirror).
+CRD_CATALOGUE_DEFAULT='https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'
+CRD_CATALOGUE="${CRD_CATALOGUE:-$CRD_CATALOGUE_DEFAULT}"
+crd_schemas=(-schema-location default -schema-location "$CRD_CATALOGUE")
+
 # One run per values file under ci/; ci/default.yaml (`{}`) is the chart's defaults, and required.
 [ -f "$CHART/ci/default.yaml" ] || {
   echo "chart-check: $CHART/ci/default.yaml is missing (the defaults' values set, '{}')" >&2
@@ -120,8 +127,9 @@ for set in "${sets[@]}"; do
     failed=1
     continue
   fi
-  if ! kubeconform -strict -summary -kubernetes-version "$K8S_VERSION" "$work/rendered.yaml"; then
+  if ! kubeconform -strict -summary -kubernetes-version "$K8S_VERSION" "${crd_schemas[@]}" "$work/rendered.yaml"; then
     echo "chart-check: kubeconform rejected the manifests rendered with $set" >&2
+    echo "chart-check: CRD kinds are validated against $CRD_CATALOGUE; it looked for the Gateway API HTTPRoute v1 and TLSRoute v1alpha2 (the chart's link.tlsRoute.apiVersion default), cert-manager Certificate and Issuer v1, and Envoy Gateway BackendTrafficPolicy v1alpha1" >&2
     failed=1
     continue
   fi
@@ -141,7 +149,7 @@ done
 if [ "${CHART_CHECK_CONFORMANCE:-1}" != 0 ]; then
   echo "== conformance"
   # The render tests (#1740): secrets as files, the Services, the default-values invariant.
-  for t in conformance secrets exposure defaults; do
+  for t in conformance secrets exposure defaults daemon-pods; do
     MICOLD_CHART_REQUIRED=1 CHART="$CHART" "$ROOT/scripts/tests/chart-$t.test.sh" || exit 1
   done
 fi

@@ -3,7 +3,7 @@
 When: the run's last PR has merged (the close PR, the bugfix's fix PR, or the bug or chore PR).
 
 1. `scripts/autopilot/handoff-check.sh <ledger>`. It checks the tree is clean, every commit is on
-   `origin/main` (by patch, since rebase-merge rewrites SHAs), and every PR reads `MERGED`. If it
+   `origin/main` (by patch, since a squash-merge makes new SHAs), and every PR reads `MERGED`. If it
    prints `NOT DONE`, report exactly what remains, and stop here.
 2. Post the token report on the last PR without reading it (not in the bug and chore flows: their
    ledger is not committed):

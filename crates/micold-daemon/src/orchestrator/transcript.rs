@@ -1,12 +1,14 @@
 //! A structured session's transcript on `/api/ws` (#2061 M3a, contracts/structured-ws.md): one
 //! socket's followed transcript, relayed from a conversation of the orchestrator's own with the
 //! owning daemon (`ReadStructuredEvents { follow: true }`). Each `StructuredEvents` becomes a
-//! `transcript_entries` numbered on from the entries already sent. A daemon that resends its
+//! `transcript_entries` numbered on from the entries already sent, then a `transcript_commands` when
+//! it changed the session's command list (#2351). A daemon that resends its
 //! snapshot (a lagging follower), a socket that does not take its messages, or a lost daemon ends
 //! the relay with one `transcript_reset`: the client opens the transcript again. The session's
 //! permission requests and resolutions are relayed as `permission_requested` and
 //! `permission_resolved` (#2061 M3c).
 
+use micold_core::client_api::commands::CommandTracker;
 use micold_core::client_api::content::entries;
 use std::collections::BTreeMap;
 
@@ -130,6 +132,8 @@ pub(crate) struct Relay {
     pub session: SessionId,
     /// Where the opening history left it.
     pub cursor: Cursor,
+    /// The session's command list as the opening history left it (#2351).
+    pub commands: CommandTracker,
     /// The socket's unsolicited messages.
     pub sink: mpsc::Sender<ServerMessage>,
 }
@@ -143,21 +147,28 @@ impl Relay {
     async fn run(mut self) {
         let name = self.session.0.to_string();
         loop {
-            let body = match self.conversation.recv().await {
+            let bodies = match self.conversation.recv().await {
                 Ok(DaemonMsg::StructuredEvents {
                     session, events, ..
                 }) if session == self.session => {
                     let Some(entries) = self.cursor.next(&events) else {
                         break;
                     };
-                    if entries.is_empty() {
-                        continue;
-                    }
-                    ServerBody::TranscriptEntries {
+                    let raw = self.cursor.raw;
+                    let entries = (!entries.is_empty()).then(|| ServerBody::TranscriptEntries {
                         session: name.clone(),
                         entries,
-                        raw: self.cursor.raw,
-                    }
+                        raw,
+                    });
+                    let commands = self.commands.observe(&events).map(|(seq, commands)| {
+                        ServerBody::TranscriptCommands {
+                            session: name.clone(),
+                            seq,
+                            commands,
+                            raw,
+                        }
+                    });
+                    entries.into_iter().chain(commands).collect()
                 }
                 // The daemon's follow ended.
                 Ok(DaemonMsg::StructuredEventsRefused { session, .. })
@@ -166,18 +177,26 @@ impl Relay {
                     break
                 }
                 Ok(other) => match permission_push(self.session, &name, other) {
-                    Some(body) => body,
+                    Some(body) => vec![body],
                     None => continue,
                 },
                 Err(_) => break,
             };
-            let message = ServerMessage { id: None, body };
-            match self.sink.send_timeout(message, SEND_PATIENCE).await {
-                Ok(()) => {}
-                Err(SendTimeoutError::Timeout(_)) => break,
-                Err(SendTimeoutError::Closed(_)) => return,
+            for body in bodies {
+                let message = ServerMessage { id: None, body };
+                match self.sink.send_timeout(message, SEND_PATIENCE).await {
+                    Ok(()) => {}
+                    // Out of the loop as well: the reset below.
+                    Err(SendTimeoutError::Timeout(_)) => return self.reset(name).await,
+                    Err(SendTimeoutError::Closed(_)) => return,
+                }
             }
         }
+        self.reset(name).await;
+    }
+
+    /// End the relay with one `transcript_reset`: the client opens the transcript again.
+    async fn reset(self, name: String) {
         let reset = ServerMessage {
             id: None,
             body: ServerBody::TranscriptReset {

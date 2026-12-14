@@ -225,6 +225,10 @@ name = "discover_claude_structured"
 path = "tests/discover_claude_structured.rs"
 
 [[test]]
+name = "claude_provider_env"
+path = "tests/claude_provider_env.rs"
+
+[[test]]
 name = "attach_apply"
 path = "tests/attach_apply.rs"
 
@@ -335,6 +339,10 @@ path = "tests/history_timing.rs"
 [[test]]
 name = "hooks_receiver"
 path = "tests/hooks_receiver.rs"
+
+[[test]]
+name = "auto_resume"
+path = "tests/auto_resume.rs"
 
 [[test]]
 name = "idle_race"
@@ -659,3 +667,9 @@ path = "tests/startup_script.rs"
 [[test]]
 name = "stateless_order"
 path = "tests/stateless_order.rs"
+
+# #2383: the memory sampler's log lines, push and `MemoryRequest`; its own target so it can be run
+# alone (`cargo test -p micold-daemon --test sampler`) without linking the combined `main`.
+[[test]]
+name = "sampler"
+path = "tests/sampler.rs"

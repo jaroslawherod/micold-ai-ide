@@ -127,7 +127,7 @@ for (const scheme of ["light", "dark"] as const) {
     await row.hover();
     await expect(row.getByTestId("location-new-session")).toBeVisible();
     await page.screenshot({ path: `e2e/screenshots-out/new-session-row-action-${scheme}.png` });
-    await row.click();
+    await row.getByTestId("location-name").click();
     await page.getByTestId("new-session-fab").click();
     const dialog = page.getByTestId("new-session-dialog");
     await expect(dialog.getByTestId("new-session-picker")).toBeVisible();

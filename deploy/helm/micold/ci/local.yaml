@@ -21,7 +21,7 @@ orchestrator:
     - http://127.0.0.1:8081
     - http://localhost:8081
 daemons:
-  count: 1
+  count: 2
   # Built from Dockerfile.orchestrator --target daemon: the daemon clones with git.
   image: micold-daemon:local
 web:

@@ -158,7 +158,7 @@ describe("Sidebar", () => {
     expect(screen.getAllByTestId("daemon-header")).toHaveLength(2);
     expect(screen.getAllByTestId("project-header")).toHaveLength(6);
     expect(screen.getAllByTestId("location-row")).toHaveLength(30);
-    expect(screen.getAllByTestId("session-row")).toHaveLength(60);
+    expect(screen.getAllByTestId("session-row")).toHaveLength(64);
     expect(screen.getByText("workstation")).toBeTruthy();
   });
 

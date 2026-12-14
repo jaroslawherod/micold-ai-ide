@@ -82,6 +82,8 @@ struct HeldConfirmation {
     self_targeted: bool,
     unsaved_files: Option<u32>,
     unpushed_commits: Option<u32>,
+    /// The agent's call no longer waits (#2349).
+    retained: bool,
 }
 
 /// Apply a `ConfirmationRequested` or `ConfirmationWithdrawn` to `held`; whether it was one.
@@ -96,6 +98,7 @@ fn apply_confirmation(held: &mut Vec<HeldConfirmation>, msg: &DaemonMsg, now: In
             expires_in_ms,
             loss,
             self_targeted,
+            retained,
             ..
         } => {
             held.retain(|h| h.id != *id);
@@ -107,6 +110,7 @@ fn apply_confirmation(held: &mut Vec<HeldConfirmation>, msg: &DaemonMsg, now: In
                 requester: caller_label.clone(),
                 deadline: now + Duration::from_millis(u64::from(*expires_in_ms)),
                 self_targeted: *self_targeted,
+                retained: *retained,
                 unsaved_files: loss.as_ref().map(|l| count(l.files.len(), l.files_more)),
                 unpushed_commits: loss
                     .as_ref()
@@ -273,6 +277,7 @@ impl Watches {
                         self_targeted: h.self_targeted,
                         unsaved_files: h.unsaved_files,
                         unpushed_commits: h.unpushed_commits,
+                        retained: h.retained,
                     })
                     .collect::<Vec<_>>()
             })
@@ -637,6 +642,7 @@ mod tests {
             model: Default::default(),
             effort: Default::default(),
             env_received: Vec::new(),
+            lost_to_oom: false,
             input_serial: 0,
             live_shells: Vec::new(),
             attention_seq: 0,
@@ -660,7 +666,31 @@ mod tests {
             expires_in_ms: 60_000,
             loss: None,
             self_targeted: false,
+            retained: false,
         }
+    }
+
+    /// #2349 US3: the daemon's re-announcement of a prompt past its 60 s (same id, `retained`,
+    /// the retained period's time left) replaces the held one in place, and is listed retained.
+    #[test]
+    fn a_retained_re_announcement_replaces_the_held_prompt_in_place() {
+        let now = Instant::now();
+        let mut held = Vec::new();
+        apply_confirmation(&mut held, &requested(1, ConfirmOperation::SendInput), now);
+        let mut again = requested(1, ConfirmOperation::SendInput);
+        if let DaemonMsg::ConfirmationRequested {
+            expires_in_ms,
+            retained,
+            ..
+        } = &mut again
+        {
+            *expires_in_ms = 540_000;
+            *retained = true;
+        }
+        apply_confirmation(&mut held, &again, now);
+        assert_eq!(held.len(), 1);
+        assert!(held[0].retained);
+        assert_eq!(held[0].deadline, now + Duration::from_secs(540));
     }
 
     /// #2284: a prompt the daemon shows its windows is held until it withdraws it, so the web

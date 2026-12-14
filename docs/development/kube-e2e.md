@@ -2,7 +2,7 @@
 
 The orchestrator's end-to-end suites run against the real image and the real Helm chart on a
 throwaway [kind](https://kind.sigs.k8s.io/) cluster. `scripts/e2e-kind.sh` does the whole run, and
-CI's `kube-e2e` job runs the same script on every change to a `micold-kube` path
+CI's `kube-e2e` job (three shards: `base`, `auth`, `tokens`, #2427) runs the same script on every change to a `micold-kube` path
 (`.gitattributes`).
 
 ## Run it locally
@@ -48,7 +48,7 @@ The script:
    cannot leak), installs it with `--set testing.breakage=<v>` and runs `ops`, `restart` and
    `link` until one fails. A breakage no suite catches fails the run;
 8. on failure, writes pods, `describe`, events and container logs to
-   `target/e2e-logs/<cluster>/` (CI uploads that directory as the `kube-e2e-logs` artifact);
+   `target/e2e-logs/<cluster>/` (CI uploads that directory as the `kube-e2e-logs-<shard>` artifact);
 9. deletes the cluster.
 
 The `link` and `restart` suites reach the orchestrator's link socket through the chart's test
@@ -112,6 +112,34 @@ harness list only:
    run it with the web URL from the harness.
 3. Set any chart values the suite needs (for `ui`, `web.enabled=true`) in `deploy/helm/micold/ci/e2e.yaml`.
 
+## The production and policy jobs
+
+Two more CI jobs run on the same `micold-kube` paths as `kube-e2e` and need no suite shard. Both
+install pinned manifests with `scripts/install-kube-tools.sh` (sha256-checked, #1740).
+
+- `kube-prod-e2e` runs `scripts/e2e-kind-prod.sh`.
+  It creates `deploy/kind/prod.yaml` with NodePorts published, installs Gateway API,
+  Envoy Gateway and CloudNativePG, then the chart with `deploy/helm/micold/ci/prod.yaml` (host,
+  CNPG database, two random OAuth Secrets, a random enrollment token) and `deploy/e2e/gateway.yaml`.
+  It checks the routes through the gateway, scans `helm get values`, the pod environment and the
+  logs for each random secret value (SC-004), checks that a changed config rolls the pod, and
+  rotates an OAuth Secret and reads the new file in the pod. The `gateway` suite
+  (`crates/micold-e2e/tests/gateway`, sign-in, a daemon through the in-cluster Services, orchestrator
+  pod delete, the `/metrics` scrape) runs once that directory exists; it waits on #1742 (T042, T048).
+- `kube-policy` runs `scripts/e2e-kind-policy.sh`: a kind cluster without the default CNI
+  (`deploy/kind/policy.yaml`) with Calico, the chart with `ci/policy-e2e.yaml`, and the `policy`
+  suite (`crates/micold-e2e/tests/policy`): a probe pod reaches the database, DNS and an external 443
+  stand-in and nothing else; only the gateway namespace reaches the API and web, and the ops port
+  only the monitoring namespace.
+
+- `compose-example` runs `scripts/e2e-compose.sh` (no kind): it renders `deploy/examples/compose` with
+  `docker compose config`, starts it with random secret files, polls `/readyz` and tears it down.
+  Logs of a failed run are the `compose-example-logs` artifact.
+
+`scripts/e2e-kind.sh` skips the `policy` and `gateway` directories when it discovers suites: those
+run in their own jobs. Logs of a failed run are the `kube-prod-e2e-logs` and `kube-policy-logs`
+artifacts.
+
 ## Debugging
 
 Keep the cluster with `MICOLD_E2E_KEEP=1 mise run e2e-kind`, then use the context `kind-micold-e2e`
@@ -132,15 +160,25 @@ Reach the ops port with `kubectl port-forward svc/micold-orchestrator 9090` and
 
 `mise run local-stack` (#1732 M5) uses the same chart on its own kind cluster `micold-local`
 (`deploy/kind/local.yaml`, values `deploy/helm/micold/ci/local.yaml`): the orchestrator on Postgres,
-a daemon sidecar and the web client (`Dockerfile.web`). Its script tests run with stub
+two daemon sidecars (`ci/local.yaml` sets `daemons.count: 2`: containers `daemon-0` and `daemon-1`,
+registered as `local-0` and `local-1`, each on its own data directory `daemon-<i>/`; #2317) and the web
+client (`Dockerfile.web`). The demo project (`MICOLD_LOCAL_DEMO=1`) is seeded on daemon 0 only: its
+sessions have fixed ids, unique across the orchestrator's daemons. Every daemon sidecar, here and in
+the `tokens` suite's three (`ci/tokens.yaml`), is bounded by the chart's `daemons.resources`: requests
+`500m` CPU and `512Mi`, limits `4` CPUs and `8Gi` by default; no other container gets them (#2317).
+Change them with `daemons.resources` in a values file (`ci/local.yaml` for the local stack) or
+`--set daemons.resources.limits.memory=4Gi`; `chart-local.test.sh` asserts the render and the live
+run asserts the running pod. The local stack's script tests run with stub
 binaries and need no cluster (`scripts/tests/local-stack-kind.test.sh`,
 `scripts/tests/chart-local.test.sh`, `scripts/tests/local-stack-probe.test.sh`); the live run is
-the `local-stack-kind` CI job (`scripts/local-stack-kind-live.sh`), which also runs the black-box
+the `local-stack-kind` CI job (`scripts/local-stack-kind-live.sh`), which requires `local-0` and
+`local-1` registered and online after the first up and again after each restart, and also runs the black-box
 session probe (#2115, `scripts/local-stack-session-probe.sh`): with `MICOLD_LOCAL_FAKES=1`
 (`ci/local-fakes.yaml`) git clones `https://github.com/<owner>/<repo>` from the fake GitHub
 (`deploy/e2e/fake-github.yaml`, #2126: REST, GraphQL and git over HTTP, `octo/repo`), the orchestrator reads
 GitHub's API from it (`MICOLD_GITHUB_API_URL`) and a stand-in `claude` in `/tmp/fake-bin` leads the daemon's `PATH`; the
-probe adds a project by that URL over `/api/ws`, waits for the clone and reads a `claude_code`
+probe adds a project by that URL over `/api/ws` on `local-0` (the daemon of the `daemon-0` container it
+execs into, #2317), waits for the clone and reads a `claude_code`
 terminal session's output. Before it writes the stand-in (#2205), it starts a structured
 `claude_code` session with a first prompt in a new worktree, as the web client's new worktree from
 an issue does, against the image's real `claude`: CI's daemon is not signed in, so the answer must
@@ -215,8 +253,8 @@ project is cloned and the fake `claude` session runs:
   `set_github_tokens`, `set_github_token`, `get_label_mapping`, `set_label_mapping` (settings
   writes that need their own persistence check); `forget_project` (it would drop the probe's
   project from later restart checks); the structured-session requests `open_transcript`,
-  `close_transcript`, `send_prompt`, `answer_permission`, `set_effort` (a fake `claude` speaking
-  stream-json; only the launch and permission mode of structured sessions are covered, above); `terminal_input`, `terminal_resize`, `close_terminal`; the other `edit_review`
+  `close_transcript`, `send_prompt`, `answer_permission`, `set_effort`, `set_model` (a fake
+  `claude` speaking stream-json; only the launch and permission mode of structured sessions are covered, above); `terminal_input`, `terminal_resize`, `close_terminal`; the other `edit_review`
   operations, `send_review` and `file_diff` with `force_large`.
 
 ## The fake GitHub and the missing `gh` (#2126, FR-021, FR-022)

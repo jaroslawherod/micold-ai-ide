@@ -73,6 +73,8 @@ if [ -n "${MICOLD_E2E_SUITES:-}" ]; then
 else
   chosen=()
   for d in "$ROOT"/crates/micold-e2e/tests/*/; do
+    # `policy` (scripts/e2e-kind-policy.sh) and `gateway` (scripts/e2e-kind-prod.sh) run on clusters of their own (#1740 M5).
+    case "$(basename "$d")" in policy | gateway) continue ;; esac
     [ -f "$d/main.rs" ] && chosen+=("$(basename "$d")")
   done
   matrix="${MICOLD_E2E_MATRIX:-1}"
@@ -102,6 +104,14 @@ collect_logs() {
 
 cleanup() {
   local rc=$?
+  # A build or the cluster create still running (a failed sibling ended the run): stop it first.
+  local j
+  for j in $(jobs -p); do
+    pkill -P "$j" 2>/dev/null || true
+    kill "$j" 2>/dev/null || true
+  done
+  wait 2>/dev/null || true
+  [ -z "${par_dir:-}" ] || rm -rf "$par_dir"
   [ "$rc" -eq 0 ] || collect_logs
   if [ "${MICOLD_E2E_KEEP:-}" = 1 ]; then
     say "cluster $cluster kept (MICOLD_E2E_KEEP=1); delete it with: kind delete cluster --name $cluster"
@@ -114,13 +124,83 @@ cleanup() {
 # Delete first: a cluster left by an earlier run under this name is replaced, never doubled.
 kind delete cluster --name "$cluster" >/dev/null 2>&1 || true
 trap cleanup EXIT
-say "creating kind cluster $cluster"
-kind create cluster --name "$cluster" --wait 120s
 
-say "building $IMAGE (with the auth-test-control feature: the e2e image only)"
-"$ROOT/scripts/build-lock.sh" "$CONTAINER_RT" build -f "$ROOT/Dockerfile.orchestrator" \
-  --build-arg CARGO_FEATURES=auth-test-control -t "$IMAGE" "$ROOT"
+# The cluster and every image build are independent (#2427): run them at the same time, so the
+# job pays for the slowest (the orchestrator image) and not for their sum. Each one's output goes
+# to its own file and is printed whole, in order, once they all ended.
+DAEMON_IMAGE="micold-daemon:$IMAGE_TAG"
+FAKE_IMAGE="micold-fake-github:$IMAGE_TAG"
+IDP_IMAGE="micold-fake-idp:$IMAGE_TAG"
+want_tokens=0
+case " ${suites[*]} " in *" tokens "*) want_tokens=1 ;; esac
+want_auth=0
+case " ${suites[*]} " in *" auth "*) want_auth=1 ;; esac
+
+par_dir="$(mktemp -d "${TMPDIR:-/tmp}/micold-e2e-par-XXXXXX")"
+par_names=()
+par_pids=()
+# par_start <name> <command...>: run the command in the background, output to $par_dir/<name>.log.
+par_start() {
+  local name="$1"
+  shift
+  "$@" >"$par_dir/$name.log" 2>&1 &
+  par_names+=("$name")
+  par_pids+=("$!")
+}
+# image_build <image> [target]: `build` of Dockerfile.orchestrator (the e2e image gets the
+# auth-test-control feature; the others are the real targets).
+image_build() {
+  local image="$1" target="${2:-}"
+  if [ -z "$target" ]; then
+    "$ROOT/scripts/build-lock.sh" "$CONTAINER_RT" build -f "$ROOT/Dockerfile.orchestrator" \
+      --build-arg CARGO_FEATURES=auth-test-control -t "$image" "$ROOT"
+  else
+    "$ROOT/scripts/build-lock.sh" "$CONTAINER_RT" build -f "$ROOT/Dockerfile.orchestrator" --target "$target" -t "$image" "$ROOT"
+  fi
+}
+
+# One job builds the images one after the other: they share the Dockerfile's cargo cache mounts,
+# so the daemon and fake images reuse what the orchestrator build compiled (2:11 for the daemon
+# image against 10 min when the builds ran side by side on the 4-core runner, #2427: they split the
+# cores and could not share a mount, which also fails with "File exists" in the registry).
+build_images() {
+  image_build "$IMAGE" || return 1
+  if [ "$want_tokens" = 1 ]; then
+    image_build "$DAEMON_IMAGE" daemon || return 1
+    image_build "$FAKE_IMAGE" fake-github || return 1
+  fi
+  # The auth suite's sign-in release needs the fake identity provider (#1733 M2).
+  if [ "$want_auth" = 1 ]; then
+    image_build "$IDP_IMAGE" fake-idp || return 1
+  fi
+}
+
+extra=""
+[ "$want_tokens" = 1 ] && extra="$extra, $DAEMON_IMAGE, $FAKE_IMAGE"
+[ "$want_auth" = 1 ] && extra="$extra, $IDP_IMAGE"
+say "creating kind cluster $cluster while building $IMAGE (with the auth-test-control feature: the e2e image only)$extra"
+par_start cluster kind create cluster --name "$cluster" --wait 300s
+par_start images build_images
+par_rc=0
+for i in "${!par_pids[@]}"; do
+  step_rc=0
+  wait "${par_pids[$i]}" || step_rc=$?
+  say "${par_names[$i]}: $([ "$step_rc" -eq 0 ] && echo done || echo "FAILED ($step_rc)")"
+  [ "$step_rc" -eq 0 ] || par_rc=1
+  echo "::group::e2e-kind: ${par_names[$i]} output" >&2
+  cat "$par_dir/${par_names[$i]}.log" >&2
+  echo "::endgroup::" >&2
+done
+[ "$par_rc" -eq 0 ] || { mkdir -p "$log_dir"; cp "$par_dir"/*.log "$log_dir"/ 2>/dev/null || true; exit 1; }
+rm -rf "$par_dir"; par_dir=""
 kind_load_image "$cluster" "$IMAGE"
+if [ "$want_tokens" = 1 ]; then
+  kind_load_image "$cluster" "$DAEMON_IMAGE"
+  kind_load_image "$cluster" "$FAKE_IMAGE"
+fi
+if [ "$want_auth" = 1 ]; then
+  kind_load_image "$cluster" "$IDP_IMAGE"
+fi
 
 # install_chart <wait|nowait> <timeout> [helm args...]: the e2e values, then the extra arguments.
 install_chart() {
@@ -146,30 +226,11 @@ run_suite() {
     "$ROOT/scripts/build-lock.sh" cargo test -p micold-e2e --test "$1" -- --test-threads=1 ${2:+"$2"}
 }
 
-# The tokens suite needs two more images (#2126): the daemon image (git, gh) and the fake GitHub.
-want_tokens=0
-case " ${suites[*]} " in *" tokens "*) want_tokens=1 ;; esac
-DAEMON_IMAGE="micold-daemon:$IMAGE_TAG"
-FAKE_IMAGE="micold-fake-github:$IMAGE_TAG"
+# The tokens suite's daemon image is smoke-tested before the release (#2126, FR-020): an image
+# without a binary the daemon starts fails here, naming it.
 if [ "$want_tokens" = 1 ]; then
-  say "building $DAEMON_IMAGE and $FAKE_IMAGE"
-  "$ROOT/scripts/build-lock.sh" "$CONTAINER_RT" build -f "$ROOT/Dockerfile.orchestrator" --target daemon -t "$DAEMON_IMAGE" "$ROOT"
-  "$ROOT/scripts/build-lock.sh" "$CONTAINER_RT" build -f "$ROOT/Dockerfile.orchestrator" --target fake-github -t "$FAKE_IMAGE" "$ROOT"
-  # FR-020: an image without a binary the daemon starts fails here, naming it.
   MICOLD_SMOKE_DAEMON_IMAGE="$DAEMON_IMAGE" "$ROOT/scripts/image-smoke.sh"
-  kind_load_image "$cluster" "$DAEMON_IMAGE"
-  kind_load_image "$cluster" "$FAKE_IMAGE"
 fi
-
-# The auth suite's sign-in release needs the fake identity provider (#1733 M2).
-case " ${suites[*]} " in
-  *" auth "*)
-    IDP_IMAGE="micold-fake-idp:$IMAGE_TAG"
-    say "building $IDP_IMAGE"
-    "$ROOT/scripts/build-lock.sh" "$CONTAINER_RT" build -f "$ROOT/Dockerfile.orchestrator" --target fake-idp -t "$IDP_IMAGE" "$ROOT"
-    kind_load_image "$cluster" "$IDP_IMAGE"
-    ;;
-esac
 
 say "installing the chart into namespace $ns"
 if ! install_chart wait 180s; then

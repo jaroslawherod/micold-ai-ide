@@ -111,13 +111,16 @@ test("Tab runs back control, index, then the cards in visual order", async ({ pa
   // WebKit's Tab skips links and buttons unless the system setting says otherwise.
   test.skip(browserName === "webkit", "WebKit tabs to form fields only by default");
   await open(page);
+  // The mock's signed-in user is an owner, so the index also lists Users (#1953).
+  await expect(page.getByTestId("settings-section-users")).toBeVisible();
+  const entries = [...SECTIONS, "users"];
   await page.getByTestId("settings-back").focus();
   const order: string[] = [];
-  for (let i = 0; i < SECTIONS.length; i += 1) {
+  for (let i = 0; i < entries.length; i += 1) {
     await page.keyboard.press("Tab");
     order.push((await page.evaluate(() => document.activeElement?.getAttribute("data-testid"))) ?? "");
   }
-  expect(order).toEqual(SECTIONS.map((id) => `settings-section-${id}`));
+  expect(order).toEqual(entries.map((id) => `settings-section-${id}`));
   // Next: the first control in the first card (Account's Sign out), before any later card's.
   await page.keyboard.press("Tab");
   // Firefox makes a scrollable container a tab stop of its own: step past the page scroller.

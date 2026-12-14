@@ -4,7 +4,7 @@
 
 use micold_core::structured::commands::{
     classify_draft, parse_initialize, CommandKind, CommandList, DraftCommand, ListSource,
-    BUILT_INS, TERMINAL_ONLY,
+    TerminalMark, BUILT_INS, CLI_MARKED_WHY, TERMINAL_ONLY,
 };
 use micold_core::structured::effort::{EffortLevel, EffortSupport, EFFORT_LEVELS};
 use micold_core::structured::{
@@ -417,4 +417,59 @@ fn shortcuts_is_the_apps_command_in_every_list() {
         );
         assert_eq!(classify_draft("/shortcutsx", list), DraftCommand::Send);
     }
+}
+
+/// #2351 T001 — the terminal-only mark carries its reason's identity (research R3).
+fn mark_of(list: &CommandList, name: &str) -> Option<TerminalMark> {
+    list.commands()
+        .iter()
+        .find(|c| c.name == name)
+        .unwrap_or_else(|| panic!("{name} listed"))
+        .terminal_only
+}
+
+#[test]
+fn a_terminal_only_mark_names_the_documented_entry_or_the_cli() {
+    let init = micold_core::structured::parse_line(
+        r#"{"type":"system","subtype":"init","session_id":"s","slash_commands":["config","settings","doctor","greet"],"terminal_slash_commands":["config","doctor"]}"#,
+    );
+    let list = CommandList::from_history(&sequenced([init]));
+    let config = TERMINAL_ONLY.iter().find(|t| t.name == "config").unwrap();
+    assert_eq!(
+        mark_of(&list, "config"),
+        Some(TerminalMark::Documented(config)),
+        "documented wins over the CLI's mark"
+    );
+    assert_eq!(
+        mark_of(&list, "settings"),
+        Some(TerminalMark::Documented(config)),
+        "matched by alias"
+    );
+    assert_eq!(mark_of(&list, "doctor"), Some(TerminalMark::Cli));
+    assert_eq!(mark_of(&list, "greet"), None);
+    for entry in TERMINAL_ONLY {
+        assert_eq!(
+            mark_of(&list, entry.name),
+            Some(TerminalMark::Documented(entry)),
+            "{}",
+            entry.name
+        );
+        assert_eq!(TerminalMark::Documented(entry).why(), entry.why);
+    }
+    assert_eq!(TerminalMark::Cli.why(), CLI_MARKED_WHY);
+    assert_eq!(
+        CLI_MARKED_WHY,
+        "Claude Code runs this command only in its terminal interface."
+    );
+    for (draft, name) in [
+        ("/config", "config"),
+        ("/settings", "settings"),
+        ("/doctor", "doctor"),
+    ] {
+        assert_eq!(
+            classify_draft(draft, &list),
+            DraftCommand::TerminalOnly(name.into())
+        );
+    }
+    assert_eq!(classify_draft("/greet", &list), DraftCommand::Send);
 }

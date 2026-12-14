@@ -213,6 +213,21 @@ fn commit_with(dir: &Path, edits: &[EnvEdit]) -> bool {
         .success()
 }
 
+/// Whether `ssh-keygen` runs here. A host without openssh (the daemon host's session image) skips
+/// the signing test; CI installs it, so a missing one there is still a failure (#2418).
+fn have_ssh_keygen() -> bool {
+    let found = Command::new("ssh-keygen")
+        .arg("-?")
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok();
+    assert!(
+        found || std::env::var_os("CI").is_none(),
+        "ssh-keygen is installed (openssh) for the signing tests"
+    );
+    found
+}
+
 fn ssh_keygen(path: &Path) {
     let status = no_window(&mut Command::new("ssh-keygen"))
         .args(["-q", "-t", "ed25519", "-N", "", "-f"])
@@ -228,6 +243,10 @@ fn extras_edits(dir: &Path, tail: &str) -> Vec<EnvEdit> {
 
 #[test]
 fn a_signed_commit_succeeds_with_the_delivered_key() {
+    if !have_ssh_keygen() {
+        eprintln!("skipped: no ssh-keygen on this host");
+        return;
+    }
     let dir = tempfile::tempdir().unwrap();
     let key = dir.path().join("sign");
     ssh_keygen(&key);

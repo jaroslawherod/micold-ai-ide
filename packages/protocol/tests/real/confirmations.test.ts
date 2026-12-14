@@ -26,8 +26,8 @@ describe("RealOrchestratorApi confirmations (#2284)", () => {
     transport.deliver({ type: "confirmations", items: [wire, { ...wire, id: 8, operation: "delete_worktree", unsaved_files: 2, unpushed_commits: 1, self_targeted: true }] });
     expect(first).toEqual([
       [
-        { daemon: d1, id: 7, operation: "stop_session", target: "fix login", requester: "main", expiresInMs: 59000, selfTargeted: false },
-        { daemon: d1, id: 8, operation: "delete_worktree", target: "fix login", requester: "main", expiresInMs: 59000, selfTargeted: true, unsavedFiles: 2, unpushedCommits: 1 },
+        { daemon: d1, id: 7, operation: "stop_session", target: "fix login", requester: "main", expiresInMs: 59000, selfTargeted: false, retained: false },
+        { daemon: d1, id: 8, operation: "delete_worktree", target: "fix login", requester: "main", expiresInMs: 59000, selfTargeted: true, retained: false, unsavedFiles: 2, unpushedCommits: 1 },
       ],
     ]);
     const late: PendingConfirmation[][] = [];
@@ -38,6 +38,14 @@ describe("RealOrchestratorApi confirmations (#2284)", () => {
     transport.deliver({ type: "confirmations", items: [] });
     expect(first).toHaveLength(1);
     expect(late).toHaveLength(2);
+  });
+
+  it("maps a retained prompt from the wire", async () => {
+    const { api, transport } = await connected();
+    const seen: PendingConfirmation[][] = [];
+    api.onConfirmations((items) => seen.push(items));
+    transport.deliver({ type: "confirmations", items: [{ ...wire, retained: true }] });
+    expect(seen.at(-1)?.[0]?.retained).toBe(true);
   });
 
   it("drops the held list when the socket goes", async () => {

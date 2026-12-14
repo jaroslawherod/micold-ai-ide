@@ -1,0 +1,47 @@
+{{- if .Values.ingress.enabled }}
+{{- /* FR-004: the classic alternative to the HTTPRoute. The ops port is never a backend. */}}
+{{- if not .Values.ingress.host }}{{ fail "ingress.enabled needs ingress.host" }}{{ end }}
+{{- $tls := default (ternary (include "micold.gatewayTlsSecret" .) "" .Values.certManager.gateway.enabled) .Values.ingress.tls.secretName }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "micold.fullname" . }}
+  labels:
+    {{- include "micold.labels" . | nindent 4 }}
+  {{- with .Values.ingress.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with .Values.ingress.className }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  {{- if $tls }}
+  tls:
+    - hosts:
+        - {{ .Values.ingress.host | quote }}
+      secretName: {{ $tls }}
+  {{- end }}
+  rules:
+    - host: {{ .Values.ingress.host | quote }}
+      http:
+        paths:
+          {{- range (include "micold.apiPaths" . | fromYamlArray) }}
+          - path: {{ . }}
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "micold.fullname" $ }}-orchestrator-api
+                port:
+                  number: 8080
+          {{- end }}
+          {{- if .Values.web.enabled }}
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "micold.fullname" . }}-web
+                port:
+                  number: {{ .Values.web.service.port }}
+          {{- end }}
+{{- end }}

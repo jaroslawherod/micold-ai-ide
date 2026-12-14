@@ -1,8 +1,7 @@
 # `claude` stream-json fixtures (feature 938, FR-024)
 
-All but three of these files are **recorded** (943's eleven in their own table below): the stdout of a real `claude` run, byte for byte, then
-scrubbed. Three are **synthetic**, written by hand: `tolerance.jsonl`, `insights-tolerance.jsonl` and
-`markdown-subset.md` (plain markdown, not stream-json; see below).
+All but two of these files are **recorded** (943's eleven in their own table below): the stdout of a real `claude` run, byte for byte, then
+scrubbed. Two are **synthetic**, written by hand: `tolerance.jsonl` and `insights-tolerance.jsonl`.
 
 - CLI: Claude Code `2.1.302`, model `claude-sonnet-5-5`; the four marked (944), the one marked
   (940) and the two marked (941) with `2.1.306` (the (940) one with `--model claude-sonnet-5-5` passed)
@@ -33,7 +32,7 @@ scrubbed. Three are **synthetic**, written by hand: `tolerance.jsonl`, `insights
 | `background-command.jsonl` (944) | ``Use the Bash tool exactly once, with run_in_background set to true, to run the command `sleep 5; echo finished`. Do not run any other command. When its completion notification arrives, tell me its output in one short sentence.`` | `--allowedTools Bash` | a `local_bash` background task that finishes: `task_started`, `background_tasks_changed`, `task_notification`, and a second turn after it |
 | `background-subagent.jsonl` (944) | `Use the Agent tool exactly once, with subagent_type general-purpose and run_in_background set to true, to have a subagent read notes.txt in the current directory with the Read tool and report the number it states. Do not use any other tool yourself. When its completion notification arrives, tell me that number in one short sentence.` | — | a backgrounded `local_agent` task, its parented messages, and a second turn after its notification |
 | `markdown-turn.jsonl` (940) | `Do not use any tools. Reply with a short markdown document about brewing tea that uses each of these elements at least once: a level-1 heading and a level-2 heading; **bold**, *italic* and ~~strikethrough~~ text; `inline code`; a bullet list with a nested bullet list; a numbered list; a task list with one checked and one unchecked item; a block quote; a horizontal rule; a link to https://example.com; a table with three columns whose columns are left-, centre- and right-aligned; a code block tagged rust, a code block tagged teapot-lang, and a code block with no tag.` | `--model claude-sonnet-5-5` | one assistant text block streamed in many `text_delta`s, using every element of #940's markdown subset |
-| `edit-turn.jsonl` (940) | `Make exactly three file changes in the current directory, one tool call each, and use no other tool. First, use the Write tool to create fruits.txt with these four lines: apple, banana, apple, cherry. Second, use the Edit tool once with replace_all set to true to replace every "apple" with "pear". Third, use the Edit tool once more, with old_string the three lines "banana", "pear", "cherry" and new_string the four lines "kiwi", "pear", "plum", "fig". Then reply with one short sentence.` | `--model claude-sonnet-5-5 --allowedTools Write Edit` | a `Write`, an `Edit` with `replace_all: true` and a multi-line `Edit` with a shared line, each with its `tool_result`; this CLI (2.1.306) has no `MultiEdit` tool, so MultiEdit is covered by `tests/edit_diff.rs`'s synthetic set |
+| `edit-turn.jsonl` (940) | `Make exactly three file changes in the current directory, one tool call each, and use no other tool. First, use the Write tool to create fruits.txt with these four lines: apple, banana, apple, cherry. Second, use the Edit tool once with replace_all set to true to replace every "apple" with "pear". Third, use the Edit tool once more, with old_string the three lines "banana", "pear", "cherry" and new_string the four lines "kiwi", "pear", "plum", "fig". Then reply with one short sentence.` | `--model claude-sonnet-5-5 --allowedTools Write Edit` | a `Write`, an `Edit` with `replace_all: true` and a multi-line `Edit` with a shared line, each with its `tool_result`; this CLI (2.1.306) has no `MultiEdit` tool |
 | `interrupt-turn.jsonl` (941) | `Write a long story of at least 1500 words about a lighthouse keeper. Do not use any tool.` | capture flag `--interrupt-after-first-delta` | P-4: the `control_request` `interrupt` written after the first text delta; its `control_response` `success`, the partial `assistant` message, the `[Request interrupted by user]` `user` line and a `result` `error_during_execution` (`terminal_reason: aborted_streaming`) |
 | `image-turn.jsonl` (941) | `Reply with one short sentence: what colour fills this picture?` | capture flag `--image red-square.png` (a 16×16 solid red PNG) | P-5: one user message with a text block and a base64 PNG block, answered and ended `success` |
 
@@ -90,9 +89,3 @@ fields of the wrong type; and `result` lines with a `modelUsage` entry holding a
 that is a number, with no `usage` and no `modelUsage`, with `modelUsage` a list, with a negative
 `total_cost_usd`, and with a token count as a string.
 
-`markdown-subset.md` (940, synthetic) is plain markdown for the markdown model's tests
-(`tests/markdown_subset.rs`, `tests/markdown_stream.rs`): what a recording may not hold — raw HTML
-(block and inline), an image, `javascript:`, relative and `file:` links, a reference defined in a
-later block, a CRLF paragraph and list (kept as written by its `-text` line in `.gitattributes`), an
-indented code block, an unclosed fence (last), unmatched `**` and a table without its separator
-row — beside every element of the subset, including a `***bold italic***` run (1259).

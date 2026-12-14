@@ -10,28 +10,31 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1956
 - **Worktree branch**: feat/1956_triage-web-pr-jira-usage
 - **Started**: 2026-12-08
-- **Phase**: tasks (design PR next)
-- **Next step**: orchestrator merges design PR #2291, then M1
+- **Phase**: milestone M2 PR open, red-CI fix 1 pushed, waiting on CI
+- **Next step**: orchestrator waits on CI for the M2 PR and merges; then M3
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
-| #2291 | Design | open | - |
+| #2291 | Design | MERGED | 7e4a7ad8dd0cd67dd76cfa0c33c4e36357f5da56 |
+| #2359 | M1 | MERGED | 4de91592abddc0e2750d3cb030e5bdca33bdb5fc |
+| #2364 | M2 | OPEN | |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T015 | full | Runs screen at `?runs=` (two groups, details, open) | #… | CLEAN (3 MINOR, fixed prose only; US3 before US2 because the count is the only entry point) |
-| M2 | T016–T025 | full | Parallel-count badge on card and row opens the screen | #… | pending |
+| M1 | T001–T015 | full | Runs screen at `?runs=` (two groups, details, open) | #2359 | CLEAN (3 MINOR, fixed prose only; US3 before US2 because the count is the only entry point) |
+| M2 | T016–T025 | full | Parallel-count badge on card and row opens the screen | #2364 | PR open; red CI attempt 1 fixed (e2e row-centre clicks hit the + button after the badge narrowed the name; overview tab walk now counts card-runs) |
 | M3 | T026–T031 | light | End a run from the screen | #… | pending |
 
 ## Decisions
 
 | # | Phase | Question | Answer | By | Evidence |
 |---|---|---|---|---|---|
-| D1 | clarify | … | … | agent-resolved / user | <path#section, or "AskUserQuestion YYYY-MM-DD"> |
+| D1 | M1 gate | Full `mise run gate` red on this host in Rust daemon/core tests (no .rs/.toml in the diff); push with the scoped gate and client checks green and let CI validate the full gate and client-e2e? | 1. Push, CI validates | decided by user | Escalation category 5, answered 2026-12-10 |
+| D2 | M1 push | The push hook refuses the push and the tree-record command was denied by the permission classifier; how should the push go through? | Allow the tree-record command | decided by user | Escalation category 5, answered 2026-12-11; orchestrator recorded the tree and pushed 7f514f6c7 |
 
 ## Review rounds
 
@@ -45,34 +48,30 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review tasks | 1 | tasks, milestones, checklist | d15f3a0fe9ef641924527c1848d3d878d6decf20 | 1a11d3ed2ddc277ccf08374b99d60e973dcd3f21:90331611a9b907592852c6c3ba9529b313157a20 | CLEAN |
 | Review tasks | 2 | 2291 | 75c5b7e321c95e76b0d85c4f01b5220a810ccc67 | 9d9d51862a1f8c696adfbba58a927ad7615b4020:75c5b7e321c95e76b0d85c4f01b5220a810ccc67 | CLEAN |
 | Review tasks | 3 | 2291 | 34d914b8bcf18c02e94ee798d858283d17510f4d | b9ec2fb6332a48a8cd1eca4a1110aeb50d75f6d1:34d914b8bcf18c02e94ee798d858283d17510f4d | CLEAN |
+| Review B M1 | 1 | conformance | b61ea9575729fd4906ad10ac29c254907d1baf01 | 20142beac154522fec103f02c0253dc8fd419a2c:b61ea9575729fd4906ad10ac29c254907d1baf01 | CLEAN (3 MINOR: no tdd log; plan-drift.sh lacks ts/tsx, all UNPLANNED, no real drift; openRuns decision recorded) |
+| Review A M1 | 1 | code-review high | b61ea9575729fd4906ad10ac29c254907d1baf01 | 20142beac154522fec103f02c0253dc8fd419a2c:b61ea9575729fd4906ad10ac29c254907d1baf01 | MINOR-ONLY (1 important home-link finding fixed with a test; rest declined) |
+| Review A M1 red-CI fix | 2 | 2359 | 7f7398d3cae3a04d18f477bf5fc50f9c786dd6bc | 95e312f9f3c1afa2109ff44ec3b6baaf4005445b:7f7398d3cae3a04d18f477bf5fc50f9c786dd6bc | CLEAN (scoped re-review, sonnet: e2e runs spec opens ?runs= before sign-in) |
+| Review A M2 | 1 | code-review high | d3bc6d70a | 748f40ab79667250b82b87ded0d0ee10a80a9e18:f6b6b9e90ab0165c1b399e6d7c64571c795f2b86 | 2 important + 3 nits: stale card count and focus order fixed (f6b6b9e90), sidebar keyboard reach fixed in the guide; 2 nits declined |
+| Review A M2 | 1 | M2 | 5930af6018f266055c8b9386f0dba93ed035ab90 | 9b9e8b40121ee60c7da08678679a99a4f81f1096:5930af6018f266055c8b9386f0dba93ed035ab90 | MINOR-ONLY: carried over after rebase onto main; its fixes are f650e0359, re-checked by review B |
+| Review B M2 | 1 | M2 | 5930af6018f266055c8b9386f0dba93ed035ab90 | 9b9e8b40121ee60c7da08678679a99a4f81f1096:5930af6018f266055c8b9386f0dba93ed035ab90 | CLEAN: Verify 15 suites / 106 Jest tests pass; plan drift covered by drift-M2.md; 1 MINOR (no tdd/cycle-log.md, git history shows red before green) accepted |
+| Review A M2 | 2 | M2 | b5b60db869587d8b7ac038dae85a418bd4afb28b | 3ba64ce82e1923a93de503f2bf038316a1e7daf9:3dfb4ab74959c029653036ea401eef5c06419bea | MINOR-ONLY: red-CI e2e fix diff (test-only) re-reviewed by the sonnet re-review; product code unchanged |
+| Review B M2 | 2 | M2 | b5b60db869587d8b7ac038dae85a418bd4afb28b | 3ba64ce82e1923a93de503f2bf038316a1e7daf9:3dfb4ab74959c029653036ea401eef5c06419bea | CLEAN: red-CI fix (e2e clicks row name; overview tab walk counts card-runs) holds; tsc green; 1 MINOR (modal-drawer row click) fixed |
 
 ## Declined review findings
 
 | Milestone | Review | Finding | Why declined |
 |---|---|---|---|
+| M1 | A | RunsView group header counts unavailable runs | The header counts the rows listed in the group (what the user sees); the badge counts available ones by design (FR badge rule) |
+| M1 | A | unavailable run grouped under Running; RunRow not focusable; parallelCount unused; runs.end/badge.open keys early; multi-key URL precedence | Nits; spec lists unavailable rows in their state group with an Unavailable tag; parallelCount and the keys are consumed by M2/M3 tasks; URL precedence matches existing session/changes behaviour |
+| M2 | A | per-render O(locations x sessions) count recompute; 24 px badge without hitSlop | Nits: dozens of sessions per plan *Scale*; a hitSlop on the sidebar row would overlap the adjacent 48 px Changes button |
 
 ## Handover
 
-None. <or, when a unit handed over: what is done, the next step, open findings with their review
-snapshots. The next unit sets it back to None.>
+None.
 
 ## Open escalation
 
-None. <or, one question:>
-
-```
-- **Category**: <number and name from rules/escalation.md>
-- **Question**: <one sentence>
-- **Options**:
-  1. <label> (Recommended) — <description>
-  2. <label> — <description>
-- **Recommended**: <label> — <reason>
-- **Evidence**: <paths, commands, results>
-- **Banner**: sent <date>
-```
-
-<A batch: `### Q1`, `### Q2`... each holding Question, Options, Recommended and Evidence; Category and
-Banner stay above them. `scripts/autopilot/run-status.sh` reads these fields.>
+None.
 
 ## Follow-ups not done
 
@@ -80,3 +79,5 @@ Banner stay above them. `scripts/autopilot/run-status.sh` reads these fields.>
 - Provider-store session history: only reachable via the MCP tool list_resumable_sessions; needs a daemon wire message (own issue).
 
 <Defects found outside this flow's work, scope deliberately cut, etc. Copied into the handoff.>
+
+- client-e2e cannot run on this host: Playwright browsers fail to launch (missing libglib-2.0.so.0 etc., no root); left to CI. tests/settings/daemons.test.tsx passed 3 of 3 alone on the branch; it is an existing timing flake under full-suite load (untouched by this milestone).

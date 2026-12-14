@@ -66,10 +66,16 @@ export interface Session {
   displayName?: string;
   /** Its reasoning effort level (#2061 M3c); absent for the agent's default. */
   effort?: string;
+  /** Its model choice (#2344); absent for the CLI's default. */
+  model?: string;
   /** Its permission mode (#2206); absent for a terminal session. */
   permissionMode?: PermissionMode;
   /** The CLI fell back from Auto to Default when it launched (#2206 FR-009); absent means not. */
   autoUnavailable?: boolean;
+  /** Its last run ended in an OOM kill and the marker is not dismissed (#2383 FR-011); absent means not. */
+  lostToOom?: boolean;
+  /** Queued after a daemon restart until memory allows it to start (#2383 FR-010); absent means not. */
+  waitingForMemory?: boolean;
   /** False while its daemon is offline (FR-014a); absent means reachable. */
   reachable?: boolean;
   /** It asked for the user while no window had it in view (#2061 M3d); absent means not. */

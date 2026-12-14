@@ -5,20 +5,20 @@ test task precedes the code it covers. `[P]` = disjoint files. Paths per plan.md
 
 ## Phase 1: Setup and foundational
 
-- [ ] T001 Probe the real `claude auth status` output (signed in, signed out, missing binary) with a throwaway script in the scratchpad, and record the exact shape and the method field in `contracts/claude-state.md`; if it does not reflect provider routes, record that (research D4 risk).
-- [ ] T002 Write failing core tests for `ClaudeProvider` parse, `provider`/`provider_file` pairing, exclusivity with `api_key_file`/`sign_in_file`/`token_file`/`use_machine_sign_in`, non-`claude_code` entry, unknown/empty provider, missing/unreadable/empty file, and reserved `env` variables, in `crates/micold-core/src/daemon_config/tests.rs`.
-- [ ] T003 Add `ClaudeProvider` and the `provider`, `provider_file` keys to `AiCli` in `crates/micold-core/src/daemon_config/mod.rs`; refusals and reserved variables in `crates/micold-core/src/daemon_config/validate.rs` (T002 passes).
+- [X] T001 Probe the real `claude auth status` output (signed in, signed out, missing binary) with a throwaway script in the scratchpad, and record the exact shape and the method field in `contracts/claude-state.md`; if it does not reflect provider routes, record that (research D4 risk).
+- [X] T002 Write failing core tests for `ClaudeProvider` parse, `provider`/`provider_file` pairing, exclusivity with `api_key_file`/`sign_in_file`/`token_file`/`use_machine_sign_in`, non-`claude_code` entry, unknown/empty provider, missing/unreadable/empty file, and reserved `env` variables, in `crates/micold-core/src/daemon_config/tests.rs`.
+- [X] T003 Add `ClaudeProvider` and the `provider`, `provider_file` keys to `AiCli` in `crates/micold-core/src/daemon_config/mod.rs`; refusals and reserved variables in `crates/micold-core/src/daemon_config/validate.rs` (T002 passes).
 
 ## Phase 2: US1 — Run Claude Code against Bedrock, Vertex or Foundry (P1) 🎯 MVP
 
-- [ ] T004 [US1] Write failing tests for `provider_env()` per provider and for no secret in `Debug`/`Display` of the resolved view in `crates/micold-core/src/daemon_config/ai_cli.rs`.
-- [ ] T005 [US1] Implement `provider_env()` in `crates/micold-core/src/daemon_config/ai_cli.rs` and `CliCredential::Provider { provider, file }` (path and state only) in `crates/micold-core/src/daemon_config/resolved.rs`.
-- [ ] T006 [US1] Write a failing daemon test in `crates/micold-daemon/tests/claude_provider_env.rs` (wire it into `tests/main.rs`; `every_test_file_is_wired` checks): fake `claude` dumps its env; per provider the Claude launch sees the variables, another process does not; Foundry key content absent from logs and errors; missing or empty file refused at session start (SC-002).
-- [ ] T007 [US1] Add the provider env in `with_configured_env` (Foundry reads the file at launch, never stored or logged) in `crates/micold-daemon/src/state.rs`.
-- [ ] T008a [US1] Write a failing test in `crates/micold-daemon/tests/config_check.rs` (wire into `tests/main.rs` unless it exists) that `config check` shows the provider and path, no content (quickstart §A step 2).
-- [ ] T008 [US1] Show the provider and path in `config check` / resolved output without content, in the check command and `crates/micold-core/src/daemon_config/resolved.rs` callers (T008a passes).
-- [ ] T009 [US1] User guide: section `claude-code-routes` in `docs/user-guide/daemon-configuration.md` with provider keys, per-provider example, secret-file rule, Kubernetes Secret mount, Anthropic terms quoted with source URL and fetch date (Consumer Terms, Commercial Terms, Usage Policy, Claude Code legal and compliance page), and the pointer to Anthropic (US3, FR-009).
-- [ ] T010 [US1] Docs check, written before T009: new test `crates/micold-core/tests/claude_provider_docs.rs` asserting `provider` and `provider_file` and each provider name appear in `docs/user-guide/daemon-configuration.md` (no existing docs-vs-config check was found).
+- [X] T004 [US1] Write failing tests for `provider_env()` per provider and for no secret in `Debug`/`Display` of the resolved view in `crates/micold-core/src/daemon_config/ai_cli.rs`.
+- [X] T005 [US1] Implement `provider_env()` in `crates/micold-core/src/daemon_config/ai_cli.rs` and `CliCredential::Provider { provider, file }` (path and state only) in `crates/micold-core/src/daemon_config/resolved.rs`.
+- [X] T006 [US1] Write a failing daemon test in `crates/micold-daemon/tests/claude_provider_env.rs` (wire it into `tests/main.rs`; `every_test_file_is_wired` checks): fake `claude` dumps its env; per provider the Claude launch sees the variables, another process does not; Foundry key content absent from logs and errors; missing or empty file refused at session start (SC-002).
+- [X] T007 [US1] Add the provider env in `with_configured_env` (Foundry reads the file at launch, never stored or logged) in `crates/micold-daemon/src/state.rs`.
+- [X] T008a [US1] Write a failing test in `crates/micold-daemon/tests/config_check.rs` (wire into `tests/main.rs` unless it exists) that `config check` shows the provider and path, no content (quickstart §A step 2).
+- [X] T008 [US1] Show the provider and path in `config check` / resolved output without content, in the check command and `crates/micold-core/src/daemon_config/resolved.rs` callers (T008a passes).
+- [X] T009 [US1] User guide: section `claude-code-routes` in `docs/user-guide/daemon-configuration.md` with provider keys, per-provider example, secret-file rule, Kubernetes Secret mount, Anthropic terms quoted with source URL and fetch date (Consumer Terms, Commercial Terms, Usage Policy, Claude Code legal and compliance page), and the pointer to Anthropic (US3, FR-009).
+- [X] T010 [US1] (not built: a test reading docs/ breaks `documentation_is_not_read`, ledger D3) Docs check, written before T009: new test `crates/micold-core/tests/claude_provider_docs.rs` asserting `provider` and `provider_file` and each provider name appear in `docs/user-guide/daemon-configuration.md` (no existing docs-vs-config check was found).
 
 ## Phase 3: US2a — Claude state report on the daemon and the wire (P1)
 

@@ -1,0 +1,25 @@
+{{- if .Values.cloudnativepg.enabled }}
+{{- /*
+FR-007, R10: a CloudNativePG Cluster. The operator creates the app Secret `<cluster>-app`; its `uri`
+key is the database URL, projected as `url` into the orchestrator's database volume (deployment.yaml).
+*/}}
+{{- include "micold.stateMode" . }}
+{{- include "micold.requireCRD" (list . "postgresql.cnpg.io/v1/Cluster" "the CloudNativePG Cluster (postgresql.cnpg.io/v1)" "cloudnativepg.enabled") }}
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: {{ include "micold.cnpgName" . }}
+  labels:
+    {{- include "micold.labels" . | nindent 4 }}
+    app.kubernetes.io/component: database
+  annotations:
+    # The operator's volumes belong to the Cluster: keep it, and the data, past `helm uninstall`.
+    helm.sh/resource-policy: keep
+spec:
+  instances: {{ .Values.cloudnativepg.instances }}
+  storage:
+    size: {{ .Values.cloudnativepg.storage.size }}
+    {{- with .Values.cloudnativepg.storage.storageClass }}
+    storageClass: {{ . }}
+    {{- end }}
+{{- end }}

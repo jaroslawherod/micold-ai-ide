@@ -14,6 +14,8 @@ import { useT, useTranslator } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
 import { useNow } from "../../platform/useNow";
 import { statusLabel } from "./daemonStatus";
+import { MemoryBanner } from "./MemoryBanner";
+import { useDaemonMemory } from "./useDaemonMemory";
 import { NewSessionDialog, type FirstPromptSource } from "../session/NewSessionDialog";
 import { isUsable } from "../session/worktreeChoices";
 import { AddProjectDialog } from "../projects/AddProjectDialog";
@@ -27,6 +29,7 @@ import { useApi } from "../../api/ApiProvider";
 import { useRequest } from "../projects/useRequest";
 import { useSnapshot } from "./SnapshotProvider";
 import { usePickedWorktree, useSidebarState } from "./sidebarState";
+import { parallelCount } from "../runs/runs";
 import { isStale, locationModel, sidebarTree, type LocationRowModel, type ProjectGroup } from "./store";
 import { ancestorKeys, buildTree, defaultExpanded, visibleRows, worktreesInOrder, type DaemonTreeRow, type ProjectTreeRow, type TreeRow, type VisibleRow } from "./tree";
 
@@ -120,6 +123,7 @@ function DaemonRowContent({ row, stale }: { row: DaemonTreeRow; stale: boolean }
   const theme = useTheme();
   const updatedAt = useSnapshot((s) => s.updatedAt);
   const now = useNow();
+  const memory = useDaemonMemory(row.daemon.id, row.daemon.status);
   return (
     <View style={{ flex: 1, minWidth: 0, paddingVertical: spacing.xs }}>
       <View testID="daemon-header" style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
@@ -130,6 +134,7 @@ function DaemonRowContent({ row, stale }: { row: DaemonTreeRow; stale: boolean }
           {STATUS_GLYPH[row.daemon.status]} {t(statusLabel(row.daemon.status))}
         </Text>
       </View>
+      <MemoryBanner daemonName={row.daemon.name} memory={memory} />
       {stale && updatedAt !== null ? (
         <Text testID="stale-note" variant="bodySmall" style={{ color: theme.colors.onSurfaceVariant }}>
           {t("sidebar.stale", {
@@ -224,15 +229,19 @@ export function Sidebar({
   onOpenSession,
   open,
   onOpenChanges,
+  onOpenRuns,
   filter = "",
 }: {
   onOpenSession?: (id: SessionId) => void;
   open?: SessionId;
   onOpenChanges?: (row: LocationRowModel) => void;
+  /** Opens a worktree's Runs screen from its row's count (#1956 FR-007). */
+  onOpenRuns?: (id: LocationId) => void;
   /** The filter box's text (2174 FR-020); the box itself is in the drawer's header. */
   filter?: string;
 } = {}) {
   const t = useT();
+  const { orchestrator } = useApi();
   const snapshot = useSnapshot((s) => s.snapshot);
   const failed = useSnapshot((s) => s.failed);
   const connection = useSnapshot((s) => s.connection);
@@ -301,7 +310,10 @@ export function Sidebar({
   const staleOf = (key: RowKey) => staleDaemons.has(key.split("/")[0]!);
   // A memoised row renders again when its own entity changes, or when one of these does.
   const daemonStates = tree.map((d) => `${d.key}:${d.daemon.status}:${staleDaemons.has(d.key)}`).join("\n");
-  const rowDeps = useMemo(() => ({}), [reviews, daemonStates, t, onOpenChanges]);
+  // Each worktree's parallel count: a session's state changes it, not the worktree row's own entity.
+  const runCounts = useMemo(() => new Map(snapshot ? snapshot.locations.map((l) => [l.id as string, parallelCount(snapshot, l.id)] as const) : []), [snapshot]);
+  const countsKey = [...runCounts].map(([id, n]) => `${id}:${n}`).join("\n");
+  const rowDeps = useMemo(() => ({}), [reviews, daemonStates, t, onOpenChanges, onOpenRuns, countsKey]);
   // Setup opens on the project's group as it is when pressed, not as it was when the row last rendered.
   const groupsRef = React.useRef(groups);
   groupsRef.current = groups;
@@ -336,11 +348,18 @@ export function Sidebar({
             onNewSession={live && isUsable(row.location) ? () => setDialog({ kind: "session", location: row.location.id }) : undefined}
             onOpenChanges={onOpenChanges}
             onOpenSetup={live && group && !row.project.clone ? () => openSetup(row.project.id) : undefined}
+            runCount={runCounts.get(row.location.id) ?? 0}
+            onOpenRuns={onOpenRuns ? (r) => onOpenRuns(r.location.id) : undefined}
           />
         );
       }
       case "session":
-        return <SessionRowContent row={{ key: row.key, session: row.session }} />;
+        return (
+          <SessionRowContent
+            row={{ key: row.key, session: row.session }}
+            onDismissLostToOom={!stale ? () => void orchestrator.dismissLostToOom({ daemon: row.daemon, session: row.session.id }).catch(() => {}) : undefined}
+          />
+        );
     }
   };
   const labelOf = (item: VisibleRow) => {

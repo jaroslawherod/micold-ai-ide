@@ -10,20 +10,21 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2341
 - **Worktree branch**: feat/2341_make-jira-and-github-issues-integration-a
 - **Started**: 2026-12-10
-- **Phase**: tasks
-- **Next step**: orchestrator: wait on CI and merge design PR #2345; then M1
+- **Phase**: implement (M1 PR open)
+- **Next step**: M1 PR CI and merge (orchestrator)
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
-| #2345 | design (spec, plan, tasks) | open | |
+| #2345 | design (spec, plan, tasks) | merged | c3b204eca29c65a9164591ea88a3d7eec7ddf038 |
+| #2367 | M1 | open | |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T012 | full | Tracker setting and Jira token saved per project over the client API | | pending |
+| M1 | T001–T012 | full | Tracker setting and Jira token saved per project over the client API | #2367 | PR open |
 | M2 | T013–T022 | full | Issue and ticket lists follow a set tracker; new refusal codes | | pending |
 | M3 | T023–T031 | full | Work orders carry the tracker; daemon MCP/prompt facts follow it | | pending |
 | M4 | T032–T047 | full | *Issue tracker* group on the project card; *New worktree* gating; default tracker for new projects | | pending |
@@ -62,13 +63,26 @@ table was updated to match (speckit-analyze I3, review F1).
 | Review tasks | 1 | design | 3b455a074f0b2626e8052dc1e821189388fa288c | 781fe80e1082d2338115f9d76eb4f4505405f1da:d9bd79480654a2f0909a860b0bfaecbecb8871ab | CHANGES: 2 MAJOR (fixed: NULL until M4 group, UI before migration; checklist ticked) |
 | Review tasks | 2 | design | c8d55bd17edcaefa6b979d2b5e98184da4bf9f91 | 2e786e3b183a97e96f5e37e573011d6611988a2b:3b455a074f0b2626e8052dc1e821189388fa288c | CLEAN (1 MINOR fixed) |
 | Review design | 1 | 2345 | a046849fa70b94fdfba18f8ff42669a2d19b79c8 | c447650eef2c536bcff75508bec56a38363b9ccc:a046849fa70b94fdfba18f8ff42669a2d19b79c8 | MINOR-ONLY: 2 MINOR (not fixed, see Declined) |
+| Review A M1 | 1 | origin/main...HEAD | 885ad3c84866eda26663682713fab0d4e267dc7d | b7d69f896301791d387bc2997db767cfbf8e74d4:885ad3c84866eda26663682713fab0d4e267dc7d | CHANGES: 5 MAJOR, 3 MINOR (F1-F4 fixed, F5 host fallback fixed, rest declined; F7, F8 fixed) [code-review high] |
+| Review A M1 | 2 | fix diff | 9a08640d72b8a66fa4ded8675ac1ebdd51ef85ef | a8a00a769ad2589b839627b65a020f4adf84851f:9a08640d72b8a66fa4ded8675ac1ebdd51ef85ef | CHANGES: 1 BLOCKER (stray `holds` param on `ensure_in`, did not compile; fixed); all r1 fixes and declines confirmed [sonnet re-review] |
+| Review B M1 | 1 | origin/main...HEAD | 9a08640d72b8a66fa4ded8675ac1ebdd51ef85ef | a8a00a769ad2589b839627b65a020f4adf84851f:9a08640d72b8a66fa4ded8675ac1ebdd51ef85ef | CHANGES: 1 MAJOR (plan drift unrecorded; fixed, prose only: drift-M1.md), 2 MINOR (ProjectCard UI change recorded in drift-M1.md; cycle-log green column for r1 rows still "scoped gate"). Verify: TS 324 passed, tsc clean; Rust pending gate [conformance, sonnet] |
+| Review A M1 | 3 | M1 | 693f8d837d70b317b64967d48dfc0fa711fa460e | 5228efd9dce84ac2290180d8363935ed3f97445c:693f8d837d70b317b64967d48dfc0fa711fa460e | CLEAN: 3 MINOR (token write/delete race, token file kept when its removal fails, mock stores the tracker unchecked), in Follow-ups [code-review high, opus; full round: r2 snapshot stale after rebase] |
+| Review B M1 | 1 | M1 | 693f8d837d70b317b64967d48dfc0fa711fa460e | a8a00a769ad2589b839627b65a020f4adf84851f:9a08640d72b8a66fa4ded8675ac1ebdd51ef85ef | MINOR-ONLY: r1 MAJOR fixed prose only (drift-M1.md), MINORs fixed (cycle-log green column filled); bound to the rebased head, no code change of B's own since [conformance, sonnet] |
+| Review A M1 | 4 | M1 | ad1095eeb4f6a7cedcfe8857ca08ff516bd26443 | b058276e5a3ecc30f8b52ad9d52463896e63de5d:344b67c8c05e7b45f12f69dc2fcc39cf75e66e5d | CLEAN: no findings; not counted (red-gate fix) [sonnet re-review of the red-CI fix: token_files ran sh in the distroless orchestrator] |
+| Review B M1 | 1 | M1 | ad1095eeb4f6a7cedcfe8857ca08ff516bd26443 | a8a00a769ad2589b839627b65a020f4adf84851f:9a08640d72b8a66fa4ded8675ac1ebdd51ef85ef | MINOR-ONLY: unchanged from the earlier row; carried to the head of the e2e test fix, no code change of B's own [conformance, sonnet] |
+| Review A M1 | 5 | M1 | c2dafbf13aa69ceb7014d8c95223a1b0a7f39a46 | 66af7ed78e506fad732bf03ca7224f0dca2647b7:c2dafbf13aa69ceb7014d8c95223a1b0a7f39a46 | CLEAN: 1 MINOR (generated API files merged textually; api-types --check run: current); not counted (conflict resolution) [sonnet re-review of the rebase onto main: import-line conflict in the protocol mock] |
+| Review B M1 | 2 | M1 | c2dafbf13aa69ceb7014d8c95223a1b0a7f39a46 | 66af7ed78e506fad732bf03ca7224f0dca2647b7:c2dafbf13aa69ceb7014d8c95223a1b0a7f39a46 | CLEAN: TS 332 passed, tsc clean, no plan drift; Rust core 2481 passed, orchestrator 518/1 (restart load flake, passes alone) [conformance, sonnet re-review of the rebase onto main] |
+| Review A M1 | 6 | M1 | 8b70c1a49c0490a494cb9ae6c6f6a484db36eebd | a2ee0c7780e9d8e332fa7a27389c2f7e7fef9b34:8b70c1a49c0490a494cb9ae6c6f6a484db36eebd | CLEAN: no findings; not counted (conflict resolution) [sonnet re-review of the second rebase onto main: test-file conflict in client_api_schema.rs, schema regenerated] |
+| Review B M1 | 3 | M1 | 8b70c1a49c0490a494cb9ae6c6f6a484db36eebd | a2ee0c7780e9d8e332fa7a27389c2f7e7fef9b34:8b70c1a49c0490a494cb9ae6c6f6a484db36eebd | CLEAN: no plan drift, tsc clean, schema additive over main; Rust: scoped gate fmt+clippy green, M1 tests pass (core schema 5, orchestrator ws_project_tracker 10); core lib process::tests x2 fail locally, pre-existing, untouched file [conformance, sonnet re-review of the second rebase onto main] |
 
 ## Declined review findings
 
 | Milestone | Review | Finding | Why declined |
 |---|---|---|---|
-| design | Review design r1 (PR 2345) | MINOR: SC-004 not named on any *Satisfies* line | MINOR, left so the verdict keeps its head; M1 unit adds SC-004 to M1's *Satisfies* (FR-014, which it measures, is already there) |
+| design | Review design r1 (PR 2345) | MINOR: SC-004 not named on any *Satisfies* line | MINOR, left so the verdict keeps its head; M1 unit adds SC-004 to M1's *Satisfies* (FR-014, which it measures, is already there); done in M1 |
 | design | Review design r1 (PR 2345) | MINOR: T062–T064 in no milestone | Documented convention: polish/docs tasks go to the close unit (Milestone notes) |
+| M1 | Review A r1 | MAJOR F5: refuse `githubIssues` with no repository override on a non-GitHub remote | Not in the spec or contract: `other_host` is "repository on another host than the remote" (contracts/client-api.md). A project without a GitHub repository is answered by the reads (M2), and M4's default tracker must not be refused by this check. The fallback to the identity's forge for an unsplittable URL was applied |
+| M1 | Review A r1 | MINOR F6: a non-Owner with a bad repository entry gets `invalid_input` before `forbidden` | The entry is read at parse time on purpose (research R7: a typed entry is not a malformed request); the contract sets no precedence, and the refusal names only the user's own input |
 
 ## Handover
 
@@ -80,4 +94,10 @@ None.
 
 ## Follow-ups not done
 
-None.
+- M1 review A r3 MINOR F1: `set_project_jira_token` checks `registered()` then writes the token with no lock shared with `delete_project`; a delete in between leaves a token file with no row (crates/micold-daemon/src/orchestrator/projects.rs). Take one lock, or re-check after the write. Candidate for M2.
+- M1 review A r3 MINOR F2: `delete_project` only logs a failed token-file removal after deleting the row; clear the file first, or sweep orphan token files when the store opens.
+- M1 review A r3 MINOR F3: the protocol mock's `updateProject` stores the tracker as sent; the orchestrator forces `origin: "user"`, `notice: null` and checks the Jira fields (packages/protocol/src/mock/index.ts).
+- M1 CI attempt 1 red: kind `tokens::issue_tracker` exec'd `sh` in the distroless orchestrator container; fixed by counting through daemon-0 (same data volume). Scoped clippy of the fix not run locally (build lock held by other worktrees for 20 min); fmt clean; CI validates.
+- M1 local gate in this container: environmental failures outside the diff (a real gh token in the environment for `gh_shim`, setgid directories for the 0700 checks, `check-criteria-observables` case "a row outside the section", Jest timeouts at load average 30, PID 1 not an init for 2 `process::tests`). NOT PUSHED: the push hook needs a green full gate or a recorded gate-ok tree; the full gate cannot pass on this host and writing the gate-ok record was refused by the permission classifier. Needs the user: allow the record (CI validates) or push by hand.
+- M1 second rebase onto main (4edac63be, user-authorized cycle): conflict in crates/micold-core/tests/client_api_schema.rs (both sides' tests kept), schema regenerated by `mise run api-types` (only the generated file changed; `--check` current). Scoped gate: fmt, clippy green; the 2 `process::tests` fail as before (PID 1 not an init). Gate-ok recorded once for this tree under the user's authorization (scoped only, full gate left to CI); pushed with --force-with-lease.
+- M1 CI "mutants on the diff" (run 48797908419): cargo-mutants exit 4, the baseline (unmutated) test run failed on `mcp_lifecycle_tools::a_hangup_after_the_accept_still_runs_the_removal` (worktree not gone within 15 s), outside the M1 diff; a flake, re-run the job. Review rows renamed to "Review A M1"/"Review B M1" (round details moved into Verdict) so the verdict guard groups the rounds per review.

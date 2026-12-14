@@ -198,10 +198,50 @@ another dialog at that moment (say, halfway through a new-worktree form), the re
 you close it, so nothing you typed is lost.
 
 Nothing changes until you allow it. The request fails with *needs confirmation* if no window is open
-to ask, or if nobody answers within 60 seconds. It fails with *not found* if the session or worktree,
-or the session that asked, goes away while the dialog is open; the dialog then closes by itself. If
-the assistant gives up waiting (its session is stopped, or it cancels the request), the dialog closes
-and nothing is done.
+to ask. It fails with *not found* if the session or worktree, or the session that asked, goes away
+while the dialog is open; the dialog then closes by itself. If the assistant gives up waiting during
+those first 60 seconds (its session is stopped, or it cancels the request), the dialog closes and
+nothing is done.
+
+#### Answering after the 60 seconds
+
+The assistant waits 60 seconds for your answer. If you have not answered by then, it is told the
+request is still open (*needs confirmation*, outcome `pending`) and given the request's number, and
+the dialog stays open, also in windows you open later: you can still answer it for another 10
+minutes. After that the request expires and the dialog closes.
+
+Once the 60 seconds have passed, the dialog says *The agent is no longer waiting. It will apply your
+answer when it asks again.* and shows how long it stays open (*Expires in 9:59.*), counting down to
+zero. Confirm and Deny keep their labels: Confirm does not run the operation at that moment, it
+allows it for when the assistant repeats the call. The dialog closes in every window when you
+answer in one of them.
+
+An answer given after the 60 seconds does nothing by itself. The operation runs only when the
+assistant repeats the same call with that number (`confirmation_id`), as its tools tell it to; if you
+have not answered yet, the repeated call waits up to another 60 seconds. If you declined, the
+repeated call is told so. An allow is used once: a later repeat, or one after the 10 minutes, is told
+the request expired, and only a new call without the number asks you again.
+
+#### What the assistant is told
+
+A request that is not performed because of the dialog fails with one of five outcomes, each with its
+own message and, except the third, the request's number:
+
+| Outcome | What happened |
+|---|---|
+| `declined` | You denied it (*refused by policy*); nothing was done. Also told to an assistant that repeats the call after you denied it late |
+| `pending` | You had not answered within 60 seconds (*needs confirmation*); the dialog stays open for 10 minutes and the assistant may repeat the call |
+| `expired` | Nobody answered within the 10 minutes, or your allow was already used (*needs confirmation*); only a new call asks you again |
+| `no_window` | No window was open to ask (*needs confirmation*); no dialog was shown and there is no number |
+| `target_gone` | The session or worktree, or the session that asked, went away while the request was open (*not found*); the dialog closes |
+
+If the session or worktree a dialog is about, or the session that asked, goes away, a dialog kept open
+after the 60 seconds closes too.
+
+If the target changed between the dialog and the repeated call (the terminal session you were asked
+to interrupt or type into was restarted, the turn you were asked to interrupt ended, the parent resolves to another session, or the worktree now has other uncommitted files or
+unpushed commits than the dialog listed), nothing is done and the assistant has to ask again, so you
+see the dialog for what it would really do.
 
 Requests that would be refused anyway never show a dialog. A session cannot interrupt itself, or
 read or type into itself.
@@ -400,7 +440,7 @@ type into other sessions**
 | Value | Reading | Typing |
 |---|---|---|
 | **Auto** (the default) | Allowed | Allowed |
-| **Confirm each send** | Allowed | Each message waits for you to allow it in an app window. If you decline, or no window is open, or you do not answer within 60 seconds, nothing is typed |
+| **Confirm each send** | Allowed | Each message waits for you to allow it in an app window. If you decline, or no window is open, nothing is typed. If you do not answer within 60 seconds, the dialog stays open for 10 minutes, and a later allow types the message only when the assistant repeats the send with `confirmation_id` (see [Answering after the 60 seconds](#answering-after-the-60-seconds)); a session that changed in between asks again |
 | **Off** | Refused | Refused |
 
 A change applies to the very next request, also from sessions that are already running. A refused
@@ -547,6 +587,10 @@ succeeds or not: the calling session, the tool, what it acted on (a branch, work
 ```text
 INFO micold::mcp: tool call caller=6f1c… op=create_worktree target=feat-login outcome=ok
 ```
+
+When a request went through a dialog (except one you allowed within the 60 seconds), the line also gives the
+request's number (`confirmation=`) and how it ended (`confirmation_outcome=`: `pending`, `declined`,
+`expired`, `target_gone` or `allowed`).
 
 A prompt, and anything else an assistant types into a session, is never written to the log.
 

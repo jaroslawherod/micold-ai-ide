@@ -34,7 +34,7 @@ describe("feed to indicator latency", () => {
     const tree = () => screen.getAllByTestId("session-row");
     const rows = () => tree().map((r) => within(r).getByText(/^session \d+$/).props.children as string);
     const before = rows();
-    const target = 7;
+    const target = 3;
     jest.useFakeTimers({ doNotFake: ["nextTick", "setImmediate", "queueMicrotask"] });
     for (const state of ["working", "waiting", "idle"] as const) {
       await act(async () => mock.control.pushChange({ kind: "session-state", sessionId: snap.sessions[target]!.id, state }));

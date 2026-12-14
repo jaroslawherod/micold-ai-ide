@@ -1,5 +1,5 @@
 // #2061 T068: the mock's projects and worktrees behave as the contract says (contracts/projects-ws.md).
-import { ApiError, type ReviewEdit } from "../src/api";
+import { ApiError, JIRA_TOKEN_CREDENTIAL, type ReviewEdit } from "../src/api";
 import { createMockApi } from "../src/mock";
 import { daemonId, locationId, projectId } from "../src/types";
 
@@ -361,5 +361,28 @@ describe("mock setup (#2061 M6a2)", () => {
     expect(events.at(-1)).toBe("changed:stopped");
     await expect(o.stopSetup(where)).rejects.toEqual(new ApiError("refused", "not_found"));
     expect(await o.setProjectSetup(d1, loc.projectId, null)).toBeNull();
+  });
+});
+
+describe("mock project tracker (#2341)", () => {
+  const APP = "remote:github.com/acme-org/app";
+
+  it("names a saved Jira token among the credentials a delete removes", async () => {
+    const { api } = createMockApi();
+    const o = api.orchestrator;
+    await o.updateProject(APP, { placements: [] });
+    expect(await o.setProjectJiraToken(APP, "s3cret")).toBe(true);
+    await expect(o.deleteProject(APP, [])).rejects.toMatchObject({ code: "refused" });
+    const left = await o.deleteProject(APP, [JIRA_TOKEN_CREDENTIAL]);
+    expect(left.some((p) => p.identity === APP)).toBe(false);
+  });
+
+  it("refuses a non-owner and an unknown project as the orchestrator does", async () => {
+    const { api, control } = createMockApi();
+    const o = api.orchestrator;
+    await expect(o.setProjectJiraToken("remote:github.com/acme-org/nope", "x")).rejects.toMatchObject({ code: "refused" });
+    control.setOwner(false);
+    await expect(o.setProjectJiraToken(APP, "x")).rejects.toMatchObject({ code: "forbidden" });
+    await expect(o.dismissTrackerNotice(APP)).rejects.toMatchObject({ code: "forbidden" });
   });
 });

@@ -6,7 +6,8 @@ import { signIn, startNewSession } from "./helpers";
 // A session in a worktree that is not the project's default one, so Rename is offered.
 const openSession = async (page: Page) => {
   // feature-2 is closed in the tree (2174 FR-018): open it, then its first session is the third.
-  await page.getByRole("treeitem", { name: /^feature-2, branch/ }).first().click();
+  // The name, not the row's middle: a worktree with parallel runs has its count badge in the row (#1956).
+  await page.getByRole("treeitem", { name: /^feature-2, branch/ }).first().getByTestId("location-name").click();
   await page.keyboard.press("ArrowRight");
   await page.getByTestId("session-row").nth(2).click();
   await expect(page.getByTestId("session-title")).toBeVisible();

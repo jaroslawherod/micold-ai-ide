@@ -50,7 +50,8 @@ healthy() { # rebuild the bin dir with every tool present
 mkdir -p "$work/sys"
 ln -s "$(command -v grep)" "$work/sys/grep"
 run() { env -i PATH="$work/bin:$work/sys" HOME="$work" EMAIL="${EMAIL-me@x.y}" LS_ERR="${LS_ERR:-}" \
-  NAME="${NAME-n}" MICOLD_GIT_IDENTITY_MISSING="${NOTICE:-}" REMOTE="${REMOTE:-}" PREFLIGHT_NEED_LSP="${NEED_LSP:-}" "$BASH_BIN" "$SCRIPT" 2>&1 || true; }
+  NAME="${NAME-n}" MICOLD_GIT_IDENTITY_MISSING="${NOTICE:-}" REMOTE="${REMOTE:-}" PREFLIGHT_NEED_LSP="${NEED_LSP:-}" \
+  GIT_AUTHOR_NAME="${ENV_NAME:-}" GIT_COMMITTER_NAME="${ENV_NAME:-}" GIT_AUTHOR_EMAIL="${ENV_EMAIL:-}" GIT_COMMITTER_EMAIL="${ENV_EMAIL:-}" "$BASH_BIN" "$SCRIPT" 2>&1 || true; }
 run_here() { env -i PATH="$work/bin:$work/sys" HOME="$HOME" EMAIL=me@x.y PWD="$PWD" "$BASH_BIN" "$SCRIPT" 2>&1 || true; }
 has() { printf '%s\n' "$out" | grep -qF -- "$1"; }
 
@@ -157,5 +158,12 @@ if has "user.email is not set: set the project git identity"; then pass "daemon 
 
 healthy; out="$(NAME= NOTICE='set the project git identity' run)"
 if has "user.name is not set: set the project git identity"; then pass "daemon notice printed with the missing name"; else fail "daemon notice printed with the missing name" "$out"; fi
+
+# #2342: the daemon delivers the project author as GIT_AUTHOR_*/GIT_COMMITTER_* with no git config.
+healthy; out="$(NAME= EMAIL= ENV_NAME='A B' ENV_EMAIL=a@b.c run)"
+if has PREFLIGHT-OK; then pass "identity from GIT_AUTHOR/COMMITTER env counts as set"; else fail "identity from GIT_AUTHOR/COMMITTER env counts as set" "$out"; fi
+
+healthy; out="$(NAME= EMAIL= ENV_NAME='A B' run)"
+if has "user.email is not set" && ! has "user.name is not set"; then pass "env name alone leaves the email missing"; else fail "env name alone leaves the email missing" "$out"; fi
 
 [ "$failures" -eq 0 ]

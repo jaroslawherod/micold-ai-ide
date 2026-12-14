@@ -44,6 +44,74 @@ grep -q "name: daemon-0" "$tmp/orch" && grep -q "name: seed-0" "$tmp/orch" && pa
 grep -q "SEED_DEMO" "$tmp/orch" && fail "default values render SEED_DEMO" || pass "no SEED_DEMO by default"
 render -f "$CHART/ci/local.yaml" --set daemons.demo=true >"$tmp/demo.yaml"
 doc "$tmp/demo.yaml" Deployment micold-orchestrator | grep -q "SEED_DEMO" && pass "daemons.demo=true renders SEED_DEMO" || fail "daemons.demo=true renders no SEED_DEMO"
+# #2317 FR-006: the demo project's sessions have fixed ids, so only seed-0 seeds it.
+python3 - "$tmp/demo.yaml" <<'PY7' && pass "daemons.demo=true sets SEED_DEMO on seed-0 only" || fail "SEED_DEMO seeds: $(doc "$tmp/demo.yaml" Deployment micold-orchestrator)"
+import sys, yaml
+docs = [d for d in yaml.safe_load_all(open(sys.argv[1])) if d]
+d = next(d for d in docs if d["kind"] == "Deployment" and d["metadata"]["name"] == "micold-orchestrator")
+seeds = {c["name"]: {e["name"] for e in c.get("env", [])} for c in d["spec"]["template"]["spec"]["initContainers"] if c["name"].startswith("seed-")}
+assert len(seeds) >= 2, sorted(seeds)
+with_demo = sorted(n for n, env in seeds.items() if "SEED_DEMO" in env)
+assert with_demo == ["seed-0"], with_demo
+PY7
+# #2317 FR-001, FR-003, FR-004: ci/local.yaml runs two daemon sidecars, daemon-0 and daemon-1, each
+# seeded, each on its own hostPath directory, mounting only that one, with its HOME inside it.
+python3 - "$tmp/local.yaml" <<'PY8' && pass "ci/local.yaml: daemon-0 and daemon-1, seed-0 and seed-1, each daemon on its own hostPath volume only, HOME inside it" || fail "two daemons: $(doc "$tmp/local.yaml" Deployment micold-orchestrator)"
+import sys, yaml
+docs = [d for d in yaml.safe_load_all(open(sys.argv[1])) if d]
+d = next(d for d in docs if d["kind"] == "Deployment" and d["metadata"]["name"] == "micold-orchestrator")
+spec = d["spec"]["template"]["spec"]
+containers = {c["name"]: c for c in spec["containers"]}
+daemons = sorted(n for n in containers if n.startswith("daemon-"))
+assert daemons == ["daemon-0", "daemon-1"], daemons
+seeds = sorted(c["name"] for c in spec["initContainers"] if c["name"].startswith("seed-"))
+assert seeds == ["seed-0", "seed-1"], seeds
+v = {v["name"]: v for v in spec["volumes"]}
+daemon_vols = {n for n in v if n.startswith("daemon-")}
+for i in (0, 1):
+    name = f"daemon-{i}"
+    assert v[name]["hostPath"] == {"path": f"/var/micold-local/daemon-{i}", "type": "Directory"}, v[name]
+    mounts = [m for m in containers[name]["volumeMounts"] if m["name"] in daemon_vols]
+    assert [m["name"] for m in mounts] == [name], (name, mounts)
+    home = {e["name"]: e.get("value") for e in containers[name]["env"]}["HOME"]
+    assert home.startswith(mounts[0]["mountPath"].rstrip("/") + "/"), (name, home, mounts[0]["mountPath"])
+PY8
+# #2317 FR-007, FR-008, FR-010: every daemon-<i> container carries daemons.resources, and no other
+# container or init container of any workload has resources.
+# bounded <render> <daemons> <limits.cpu> <limits.memory> <requests.cpu> <requests.memory>
+bounded() {
+  python3 - "$@" <<'PY9'
+import sys, yaml
+f, count = sys.argv[1], int(sys.argv[2])
+lcpu, lmem, rcpu, rmem = sys.argv[3:7]
+want = {"limits": {"cpu": lcpu, "memory": lmem}, "requests": {"cpu": rcpu, "memory": rmem}}
+daemons = []
+for d in (d for d in yaml.safe_load_all(open(f)) if d):
+    spec = d.get("spec", {})
+    spec = spec.get("template", {}).get("spec", spec)
+    for c in spec.get("containers", []):
+        if c["name"].startswith("daemon-"):
+            # Quantities compared as strings: `4` and "4" are the same quantity.
+            got = {k: {q: str(v) for q, v in c.get("resources", {}).get(k, {}).items()} for k in ("limits", "requests")}
+            assert got == want, (c["name"], got, want)
+            daemons.append(c["name"])
+        else:
+            assert "resources" not in c, (d["kind"], d["metadata"]["name"], c["name"], c["resources"])
+    for c in spec.get("initContainers", []):
+        assert "resources" not in c, (d["kind"], d["metadata"]["name"], c["name"], c["resources"])
+assert sorted(daemons) == [f"daemon-{i}" for i in range(count)], daemons
+PY9
+}
+bounded "$tmp/local.yaml" 2 4 8Gi 500m 512Mi && pass "ci/local.yaml: daemon-0 and daemon-1 bounded by the default daemons.resources, no other container has resources" || fail "daemon resources: $(doc "$tmp/local.yaml" Deployment micold-orchestrator)"
+render -f "$CHART/ci/local.yaml" --set daemons.count=3 >"$tmp/three.yaml"
+bounded "$tmp/three.yaml" 3 4 8Gi 500m 512Mi && pass "daemons.count=3: all three daemons bounded" || fail "three daemons' resources: $(doc "$tmp/three.yaml" Deployment micold-orchestrator)"
+render -f "$CHART/ci/local.yaml" --set-string daemons.resources.limits.cpu=2 --set daemons.resources.requests.memory=1Gi >"$tmp/res-set.yaml"
+bounded "$tmp/res-set.yaml" 2 2 8Gi 500m 1Gi && pass "daemons.resources values replace the defaults on every daemon" || fail "daemons.resources override: $(doc "$tmp/res-set.yaml" Deployment micold-orchestrator)"
+out="$(render --set daemons.resources.cpu=4)" && fail "daemons.resources.cpu=4 renders: the schema accepts it" || { grep -q "daemons/resources" <<<"$out" && pass "daemons.resources.cpu=4 refused by the values schema" || fail "daemons.resources.cpu=4: $out"; }
+# US5-1: the tokens suite's three daemons are bounded too.
+render -f "$CHART/ci/e2e.yaml" -f "$CHART/ci/tokens.yaml" >"$tmp/tokens.yaml" || fail "ci/tokens.yaml does not render: $(cat "$tmp/tokens.yaml")"
+bounded "$tmp/tokens.yaml" 3 4 8Gi 500m 512Mi && pass "ci/tokens.yaml: three daemons, each bounded, no other container has resources" || fail "tokens daemons' resources: $(doc "$tmp/tokens.yaml" Deployment micold-orchestrator)"
+
 # #2115: ci/local-fakes.yaml (MICOLD_LOCAL_FAKES=1) adds the fake-GitHub and fake-CLI environment to the
 # daemon sidecar only, and the default values add none.
 render -f "$CHART/ci/local.yaml" -f "$CHART/ci/local-fakes.yaml" >"$tmp/fakes.yaml"
@@ -117,7 +185,7 @@ for mode in sqlite bogus; do
 done
 render --set state.mode=postgres --set postgres.enabled=true >/dev/null && pass "state.mode=postgres renders" || fail "state.mode=postgres"
 out="$(render --set state.mode=postgres)"
-grep -q "state.mode=postgres needs postgres.enabled=true or database.existingSecret" <<<"$out" && pass "postgres without a database is refused" || fail "postgres without db: $out"
+grep -q "state.mode=postgres needs exactly one of postgres.enabled" <<<"$out" && pass "postgres without a database is refused" || fail "postgres without db: $out"
 
 # hostData.path (#2071, FR-003, FR-004): every volume of state on the node's directory, no PVC.
 python3 - "$tmp/local.yaml" <<'PY2' && pass "hostData.path puts postgres, orchestrator and daemon-0 on hostPath subdirectories, no PVC" || fail "hostData volumes: $(doc "$tmp/local.yaml" StatefulSet micold-postgres)"

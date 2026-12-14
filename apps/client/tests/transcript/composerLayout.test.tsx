@@ -21,7 +21,7 @@ jest.mock("../../src/platform/composerKeys", () => ({ enterSends: jest.fn(() => 
 
 const ref = { daemon: daemonId("d1"), project: projectId("p1"), session: sessionId("s9") };
 
-async function show(effort?: string) {
+async function show(effort?: string, reveal = true) {
   const mock = createMockApi();
   const efforts: (string | null)[] = [];
   let emit: (e: TranscriptEvent) => void = () => undefined;
@@ -31,7 +31,7 @@ async function show(effort?: string) {
   await view;
   await act(async () => {});
   await act(async () => emit({ type: "opened", entries: [{ seq: 1, role: "assistant", kind: "text", text: "hello" }] }));
-  await revealChips();
+  if (reveal) await revealChips();
   await focusPrompt();
   return { efforts };
 }
@@ -66,6 +66,13 @@ describe("composer layout", () => {
     expect(pillStyle.alignItems).toBe("center");
     expect(pillStyle.paddingEnd).toBeGreaterThan(0);
     expect(pillStyle.minHeight).toBeGreaterThanOrEqual(48);
+  });
+
+  it("shows the model chip first under the bar with no menu opened (#2344 US1-1, FR-001)", async () => {
+    await show(undefined, false);
+    const row = screen.getByTestId("composer-actions");
+    const first = row.children[0];
+    expect(typeof first === "string" ? null : within(first!).queryByTestId("model-chip")).toBe(within(row).getByTestId("model-chip"));
   });
 
   it("opens the effort chip from the + menu, naming the current level", async () => {
