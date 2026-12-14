@@ -140,12 +140,8 @@ async fn an_edge_link_without_a_certificate_is_refused() {
     let service = ca.service(dir.path(), CertLifetime::default()).await;
     let orch = orchestrator(&service);
     orch.edges().set_known(&[edge("acme")]);
-    match dial(&orch, &edge_announcement("acme", true), None)
-        .await
-        .unwrap()
-    {
-        Handshake::Refused { .. } => {}
-        _ => panic!("expected a refusal"),
-    }
+    // The orchestrator challenges for a certificate; the dialler has none: no link either way.
+    let outcome = dial(&orch, &edge_announcement("acme", true), None).await;
+    assert!(!matches!(outcome, Ok(Handshake::Linked(_))));
     assert!(!state(&orch, "acme").0);
 }

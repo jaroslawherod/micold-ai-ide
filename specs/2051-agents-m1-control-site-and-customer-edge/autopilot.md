@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/2051_agents-m1-control-site-and-customer-edge
 - **Started**: 2026-12-11
 - **Phase**: tasks
-- **Next step**: wait CI, merge design PR #2360, then M1
+- **Next step**: wait CI, merge M1 PR, then M2
 
 ## Pull requests
 
@@ -23,7 +23,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T019 | full | Edge installs and shows Online | #… | in progress (handover 1) |
+| M1 | T001–T019 | full | Edge installs and shows Online | #… | PR open |
 | M2 | T020–T026 | full | Sessions use edge MCP servers | #… | pending |
 | M3 | T027–T036 | full | Guided sign-in, token in memory only | #… | pending |
 | M4 | T037–T039 | full | Daemon CLI traffic defaults | #… | pending |
@@ -44,6 +44,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Tasks review | 2 | tasks | 2aefad5fc383a1850582814e227a606321daa754 | c7e3b2b9a5b58bcf7b138ae296ad8f963d007d70:2715a6970d1803cff0c3dbc78f9d082c75aaba39 | CLEAN |
 | Design review | 4 | design | 0af871fd7aa64bd5264095197e14b981c46f50a2 | 457c280abac87c6203dd44dfe974c6ad9cfa57d9:0af871fd7aa64bd5264095197e14b981c46f50a2 | CLEAN |
 | plan | 4 | design | 0af871fd7aa64bd5264095197e14b981c46f50a2 | 457c280abac87c6203dd44dfe974c6ad9cfa57d9:0af871fd7aa64bd5264095197e14b981c46f50a2 | CLEAN |
+
+| Review A (correctness) | 1 | M1 diff | HEAD at review | - | CHANGES: 1 MAJOR fixed (edge link without certificate refused, test added), 2 MINOR fixed |
+| Review B (conformance) | 1 | M1 | HEAD at review | - | CHANGES: 3 MAJOR fixed in docs (drift-M1.md, T013 wording, tdd/cycle-log.md), 1 MINOR recorded (kind e2e unrun) |
 
 ## Declined review findings
 
