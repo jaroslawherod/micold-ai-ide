@@ -21,6 +21,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2389 | M1 | merged | 1952854800a60122572331638b91f240fb44f02e |
 | #2398 | M2 | merged | 2eaa89b80fc5928bc3f1d309ebf569468c7621ac |
 | #2560 | M3 | merged | 6b6612feeb411d15753e1ee559b7b6ed923f39a7 |
+| #2567 | Close | open | |
 
 ## Milestones
 
@@ -76,6 +77,8 @@ M1 holds US1 and US2 (25 tasks, over the split size): the renderer swap cannot r
 | Review B M3 | 1 | conformance (sonnet) | fe18e3a5b83ded46cd4c5fde0ec0ac2c4b9af2a3 | 7d19d488da081202c1a12a6663829d3c96556e47:ae68a83eafba534c65511ed9566ccbd0b4f00b72 | CLEAN |
 | Review A M3 | 3 | 2560 | a204c95a26ec3a02dc5ede5d0802f6bc5356459c | 282f4434a272515fd49ea673fd3cfafbaedc5b2d:a204c95a26ec3a02dc5ede5d0802f6bc5356459c | MINOR-ONLY: red-CI fix diff fe18e3a5b..a204c95a2 (sonnet, merge + T046 e2e); not counted; 1 MINOR declined |
 | Review B M3 | 2 | 2560 | a204c95a26ec3a02dc5ede5d0802f6bc5356459c | 282f4434a272515fd49ea673fd3cfafbaedc5b2d:a204c95a26ec3a02dc5ede5d0802f6bc5356459c | CLEAN: T046 conformance checked in the same sonnet round; not counted |
+| Close review | 1 | 2567 | 6cf04af1a3c96b2039910f7aacc157e066de06c4 | 469f7abeac64af8a0f437dd5e5fddd1f5139e20c:77c90c7d22cf5804c98be119396f1adb1e9d7970 | CHANGES: 2 MAJOR 3 MINOR, all fixed (F1 per-engine e2e assertion reverted; F2 T055 reopened) |
+| Close review | 2 | 2567 | 6cf04af1a3c96b2039910f7aacc157e066de06c4 | c75af89f372c14a0ebb09a3a7db36df881e48db2:77c90c7d22cf5804c98be119396f1adb1e9d7970 | CLEAN (2 MINOR fixed, prose only: T054, T052 wording) |
 
 ## Declined review findings
 
