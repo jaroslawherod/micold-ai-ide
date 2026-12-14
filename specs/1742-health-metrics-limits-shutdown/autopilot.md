@@ -6,7 +6,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Input**: Spec 1742: feat: health, readiness and metrics endpoints, rate limits, bandwidth caps, graceful shutdown (#1742); labels: flow:feature, effort:low
 - **Kind**: feature
 - **Effort**: low
-- **Supervised**: no
+- **Supervised**: yes
 - **Issue**: #1742
 - **Worktree branch**: feat/1742_triage-health-metrics
 - **Started**: 2026-12-08
@@ -38,6 +38,7 @@ US2 split along its scenarios (2.1–2.4/2.6 vs 2.5/2.7): ~23 tasks. US3 kept wh
 | D1 | clarify | Over-limit client on request-rate limits: delay, refuse, or per request kind? | Refuse with a reason the client can show; never delay (FR-004, US2.1) | user | AskUserQuestion 2026-12-10 |
 | D2 | clarify | Bandwidth cap: both directions together or each separately? | Each direction separately; one configured value applies to each (FR-005, US2.7, SC-005) | user | AskUserQuestion 2026-12-10 |
 | D3 | M1 | T006: test `/metrics` absent on link and enrollment ports in the `orchestrator` suite? | Only the client API port is probed in process; the link and enrollment listeners are mTLS servers in the `orchestrator_tls` harness and take no `Metrics` render path (served by construction); the kind ops suite has no API port, so T008 checks the ops port only | unit | crates/micold-daemon/tests/orchestrator/metrics.rs |
+| D4 | M1 | Run a 4th M1 unit (CI mutant survivor at metrics.rs:137, `+` -> `*` in `bytes_index`)? | Yes: add a test pinning each (Channel, Direction) pair to its own index; shards 1-3 cancelled by the 45 min timeout, mutants job advisory | user/supervisor | owner decision "resume 1", 2026-12-13; CI run 49162141967 on #2516 |
 
 ## Review rounds
 
@@ -58,6 +59,8 @@ US2 split along its scenarios (2.1–2.4/2.6 vs 2.5/2.7): ~23 tasks. US3 kept wh
 | Review B M1 | 2 | origin/main...HEAD, full round (round-1 snapshot missing; sonnet) | c50cff1d73abb2c13998d7355bbb1826b15c9108 | 92724a0a4ddc66b0713cdc0f678a549a1003ca6d:c50cff1d73abb2c13998d7355bbb1826b15c9108 | CHANGES: 1 MAJOR (drift-M1.md lacked `Cargo.lock`: row added, fixed, prose only), 1 MINOR (stale `Cargo.toml`/`e2e-kind.sh` MISSING rows dropped); Verify: metrics 5 passed, test-core 2176 passed, e2e-kind left to CI (no kind) |
 | Review A M1 | 2 | M1 | 1c555dee100ed2716a759ec14df23db864309068 | f3371ed0f964e37c15f39333b54420fcd5a10c95:e433edf66e1eaf556d9f6df94493541c39bcc6d5 | MINOR-ONLY 3 MINOR handled; later commits are Review B fixes |
 | Review B M1 | 2 | M1 | 1c555dee100ed2716a759ec14df23db864309068 | 92724a0a4ddc66b0713cdc0f678a549a1003ca6d:c50cff1d73abb2c13998d7355bbb1826b15c9108 | MINOR-ONLY after prose-only fix of its MAJOR (drift row) |
+| Review B M1 | 3 | M1 | 2cedd1af1623f08b68c007328d40840308ca6642 | a69b577d6285be805f97612941f98e51f9be24b2:9b40f5eae54427f80ee475bd081c616c0bc5ae8e | CLEAN (fix diff 9b40f5eae..HEAD, mutant bytes_index test, sonnet): 1 MINOR (reviewer could not run the test under the build lock; unit ran it: metrics 6 passed, red against the + -> * mutant) |
+| Review A M1 | 3 | M1 | 2cedd1af1623f08b68c007328d40840308ca6642 | a69b577d6285be805f97612941f98e51f9be24b2:9b40f5eae54427f80ee475bd081c616c0bc5ae8e | CLEAN (fix diff 9b40f5eae..HEAD, mutant bytes_index test, scoped, sonnet): 1 MINOR (render-order assertion; declined, GOLDEN pins render order) |
 
 ## Declined review findings
 
@@ -68,6 +71,7 @@ US2 split along its scenarios (2.1–2.4/2.6 vs 2.5/2.7): ~23 tasks. US3 kept wh
 |---|---|---|---|
 - Review A M1 round 2 F3 (MINOR): drop the unused `rt` feature of `tokio-util`. T001 adds it for M4's `TaskTracker` (research R7) and is in M1's range; dropping it left T001 ticked and undone (Review B F2).
 - Review B M1 F6 (MINOR): client bytes in are counted per whole `Message` (`frame.len()`); contracts/metrics.md counts payload bytes of the frames read, and a text or binary message's `len()` is its payload, so the count is as specified.
+- Review A M1 round 3 F1 (MINOR): also assert the bytes indices against render order; `a_fresh_render_is_the_contract_text` (GOLDEN) already pins render order, and the new test pins each index, so a lockstep change still breaks one of them.
 
 ## Handover
 
