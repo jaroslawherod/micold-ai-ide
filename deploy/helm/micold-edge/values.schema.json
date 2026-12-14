@@ -99,6 +99,13 @@
         "kubernetes": { "type": "integer", "minimum": 1, "maximum": 65535 }
       }
     },
+    "mcp": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "callTimeoutSeconds": { "type": "integer", "minimum": 1, "maximum": 600 }
+      }
+    },
     "resources": { "type": "object" }
   },
   "definitions": {

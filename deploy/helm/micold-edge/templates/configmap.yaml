@@ -11,3 +11,4 @@ data:
   MICOLD_EDGE_ENROLL_URL: {{ .Values.controlSite.enrollUrl | quote }}
   MICOLD_EDGE_CA_SHA256: {{ .Values.controlSite.caPin | quote }}
   MICOLD_EDGE_UPSTREAMS: {{ include "micold-edge.upstreams" . | quote }}
+  MICOLD_EDGE_CALL_TIMEOUT_SECONDS: {{ .Values.mcp.callTimeoutSeconds | quote }}

@@ -65,6 +65,7 @@ behind. The edge is online when `kubectl get edge acme` on the control site show
 | `kubernetes.namespaces` | the release namespace | one read-only `Role` and `RoleBinding` each |
 | `kubernetes.clusterWide`, `.acknowledgeClusterWide` | false | a read-only `ClusterRole`; refused unless both are true |
 | `kubernetes.allowWrite`, `.writeVerbs` | false, none | drops `--read-only`; RBAC write verbs come only from `writeVerbs` |
+| `mcp.callTimeoutSeconds` | 60 | how long the edge waits for one MCP server call before it answers with an error |
 
 ## What it renders, and what it does not
 
@@ -79,3 +80,26 @@ outside the pod. Every rule grants `get`, `list` and `watch` only, and never `se
 write until you also list verbs in `kubernetes.writeVerbs` (for example `[patch]`), which applies to
 namespaced Roles only. A cluster-wide role is always read-only. Test a change by asking the AI to
 write and expecting the cluster to answer `forbidden`.
+
+## Using an edge's MCP servers from a session
+
+Once an edge shows `Online`, every task the orchestrator hands to a daemon that relays MCP gets the
+edge's servers too. A server is named `edge/<edge>/<server>` (for example `edge/acme/kubernetes`);
+the session's relay lists it as `edge-<edge>-<server>`, so the AI sees its tools as
+`mcp__micold-edge-<edge>-<server>__<tool>` (for example `mcp__micold-edge-acme-kubernetes__pods_list`).
+The grant behind it lasts for the task only: when the task ends it stops working.
+
+A call travels from the session's relay to the orchestrator's `/v1/edge-mcp/<edge>/<server>`
+endpoint, over the edge's link, to the MCP server on `127.0.0.1` in the edge pod, and back. Daemons
+reach that endpoint at `http://127.0.0.1:<API port>` of the orchestrator unless
+`MICOLD_EDGE_MCP_URL` on the orchestrator names another address (set it when daemons run elsewhere).
+
+| What the session sees | Why |
+|---|---|
+| error `-32001`, `edge "<edge>" is offline` | the edge's link is down, or dropped while the call waited. The `Edge` shows `Offline`. Once the link is back, the next call works without restarting the session. |
+| error `-32002` naming the server | the MCP server in the edge pod failed or did not answer within `mcp.callTimeoutSeconds` (`MICOLD_EDGE_CALL_TIMEOUT_SECONDS` in the pod) |
+| a tool result saying `forbidden` | a write the Kubernetes server's read-only role does not allow ([Read-only by default](#read-only-by-default)) |
+
+Both servers start read-only: `mcp-grafana` with `--disable-write`, the Kubernetes server with
+`--read-only` and a role that grants `get`, `list` and `watch`. Writes are an explicit opt-in per
+server in the chart values (`grafana.allowWrite`; `kubernetes.allowWrite` plus `writeVerbs`).

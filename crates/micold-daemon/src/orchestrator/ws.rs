@@ -183,11 +183,15 @@ pub async fn serve(
                 if super::edge_proxy::is_edge_path(path) {
                     let mut stream = stream;
                     let reply = match edge_mcp {
-                        Some(proxy) => tokio::time::timeout(Duration::from_secs(90), proxy.serve(&mut stream))
-                            .await
-                            .ok()
-                            .and_then(Result::ok)
-                            .unwrap_or_else(|| super::http_min::Reply::error(408, "request_timeout")),
+                        Some(proxy) => {
+                            tokio::time::timeout(Duration::from_secs(90), proxy.serve(&mut stream))
+                                .await
+                                .ok()
+                                .and_then(Result::ok)
+                                .unwrap_or_else(|| {
+                                    super::http_min::Reply::error(408, "request_timeout")
+                                })
+                        }
                         None => super::http_min::Reply::error(404, "not_found"),
                     };
                     let _ = super::http_min::write_reply(&mut stream, &reply).await;

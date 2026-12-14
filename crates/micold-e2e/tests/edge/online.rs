@@ -10,7 +10,7 @@ use crate::ONLINE_WITHIN;
 
 /// The edge cluster and the Edge name the edge release enrolled as, from the harness; `None` (after
 /// the skip message) when the edge release is not installed.
-fn edge_target(test: &str) -> Option<(Cluster, String)> {
+pub(crate) fn edge_target(test: &str) -> Option<(Cluster, String)> {
     let var = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
     let (Some(name), Some(context), Some(namespace)) = (
         var("MICOLD_E2E_EDGE_NAME"),
@@ -24,7 +24,7 @@ fn edge_target(test: &str) -> Option<(Cluster, String)> {
 }
 
 /// `status.<field>` of the Edge `name` on the control site; empty while unset.
-fn edge_status(cluster: &Cluster, name: &str, field: &str) -> String {
+pub(crate) fn edge_status(cluster: &Cluster, name: &str, field: &str) -> String {
     let path = format!("jsonpath={{.status.{field}}}");
     cluster
         .kubectl(["get", "edge", name, "-o", path.as_str()])
@@ -33,7 +33,7 @@ fn edge_status(cluster: &Cluster, name: &str, field: &str) -> String {
         .unwrap_or_default()
 }
 
-fn wait_for_phase(cluster: &Cluster, name: &str, phase: &str, within: Duration) -> bool {
+pub(crate) fn wait_for_phase(cluster: &Cluster, name: &str, phase: &str, within: Duration) -> bool {
     let started = Instant::now();
     while started.elapsed() < within {
         if edge_status(cluster, name, "phase") == phase {

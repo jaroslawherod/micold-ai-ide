@@ -594,6 +594,9 @@ where
         if let Some(calls) = &calls {
             calls.close();
         }
+        if let Some(edge) = &edge {
+            edge.went_offline();
+        }
         if std::mem::take(open) {
             // The id is free before the clients hear the link is gone, so a daemon that links
             // again at once is not refused as already linked. The link is unhooked as well, so

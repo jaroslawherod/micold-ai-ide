@@ -56,7 +56,12 @@ impl EdgeRegistry {
 
     /// The names of the edges that exist.
     pub fn names(&self) -> Vec<EdgeName> {
-        self.edges.lock().expect("edge registry lock").keys().cloned().collect()
+        self.edges
+            .lock()
+            .expect("edge registry lock")
+            .keys()
+            .cloned()
+            .collect()
     }
 
     fn edit<T>(&self, change: impl FnOnce(&mut BTreeMap<EdgeName, Entry>) -> T) -> T {
@@ -177,8 +182,10 @@ impl EdgeLinkGuard {
     }
 }
 
-impl Drop for EdgeLinkGuard {
-    fn drop(&mut self) {
+impl EdgeLinkGuard {
+    /// The link is lost: the edge shows offline now, not when the link's task ends after its
+    /// deadline (FR-006).
+    pub fn went_offline(&self) {
         let reason = *self.closing.lock().expect("closing lock");
         let generation = self.generation;
         self.registry.edit(|edges| {
@@ -190,6 +197,12 @@ impl Drop for EdgeLinkGuard {
                 entry.state.reason = reason;
             }
         });
+    }
+}
+
+impl Drop for EdgeLinkGuard {
+    fn drop(&mut self) {
+        self.went_offline();
     }
 }
 

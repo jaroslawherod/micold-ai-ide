@@ -689,5 +689,13 @@ name = "edge_enroll"
 path = "tests/edge_enroll.rs"
 
 [[test]]
+name = "edge_mcp_proxy"
+path = "tests/edge_mcp_proxy.rs"
+
+[[test]]
+name = "edge_relay"
+path = "tests/edge_relay.rs"
+
+[[test]]
 name = "edge_cli"
 path = "tests/edge_cli.rs"

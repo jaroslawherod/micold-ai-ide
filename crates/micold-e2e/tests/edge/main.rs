@@ -5,6 +5,7 @@
 //! Secret, announced through `MICOLD_E2E_EDGE_NAME` (the Edge the release enrolled as) and
 //! `MICOLD_E2E_EDGE_CONTEXT` / `MICOLD_E2E_EDGE_NAMESPACE` (the edge cluster); skips without them.
 
+mod mcp;
 mod online;
 
 use std::time::Duration;

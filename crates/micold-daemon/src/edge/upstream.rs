@@ -54,7 +54,11 @@ impl Upstreams {
     }
 
     /// Send the JSON-RPC request `json` to `server` and return its JSON-RPC response.
-    pub async fn call(self: &Arc<Self>, server: ServerName, json: String) -> Result<String, Failure> {
+    pub async fn call(
+        self: &Arc<Self>,
+        server: ServerName,
+        json: String,
+    ) -> Result<String, Failure> {
         let this = Arc::clone(self);
         tokio::task::spawn_blocking(move || this.call_blocking(server, &json))
             .await
@@ -80,15 +84,26 @@ impl Upstreams {
                     self.sessions.lock().expect("sessions lock").remove(&server);
                 }
                 Ok((status, _, _)) => {
-                    return Err((FrameErrorCode::Upstream, format!("the {server} MCP server answered {status}")))
+                    return Err((
+                        FrameErrorCode::Upstream,
+                        format!("the {server} MCP server answered {status}"),
+                    ))
                 }
                 Err(_) if attempt == 0 => {
                     self.sessions.lock().expect("sessions lock").remove(&server);
                 }
-                Err(e) => return Err((FrameErrorCode::Upstream, format!("the {server} MCP server: {e}"))),
+                Err(e) => {
+                    return Err((
+                        FrameErrorCode::Upstream,
+                        format!("the {server} MCP server: {e}"),
+                    ))
+                }
             }
         }
-        Err((FrameErrorCode::Upstream, format!("the {server} MCP server did not answer")))
+        Err((
+            FrameErrorCode::Upstream,
+            format!("the {server} MCP server did not answer"),
+        ))
     }
 
     /// The server's session id, initialising one when there is none.
@@ -102,7 +117,12 @@ impl Upstreams {
             "clientInfo": {"name": "micold-edge", "version": "1"},
         }})
         .to_string();
-        let fail = |e: String| (FrameErrorCode::Upstream, format!("the {server} MCP server: {e}"));
+        let fail = |e: String| {
+            (
+                FrameErrorCode::Upstream,
+                format!("the {server} MCP server: {e}"),
+            )
+        };
         let (status, session, _) = self
             .post(url, None, &init, Some(&json!(0)))
             .map_err(&fail)?;
@@ -162,7 +182,11 @@ impl Upstreams {
             .take(MAX_FRAME_JSON as u64 + 1)
             .read_to_string(&mut text)
             .map_err(|e| e.to_string())?;
-        Ok((status, session, if sse { pick_event(&text, id) } else { text }))
+        Ok((
+            status,
+            session,
+            if sse { pick_event(&text, id) } else { text },
+        ))
     }
 }
 
@@ -197,7 +221,9 @@ mod tests {
 
     #[test]
     fn the_chart_list_parses_and_refuses_a_non_loopback_url() {
-        let servers = parse_servers("grafana=http://127.0.0.1:1/mcp,kubernetes=http://127.0.0.1:2/mcp").unwrap();
+        let servers =
+            parse_servers("grafana=http://127.0.0.1:1/mcp,kubernetes=http://127.0.0.1:2/mcp")
+                .unwrap();
         assert_eq!(servers.len(), 2);
         assert!(parse_servers("grafana=http://example.com/mcp").is_err());
         assert!(parse_servers("nope=http://127.0.0.1:1/mcp").is_err());

@@ -168,7 +168,10 @@ impl EdgeProxy {
                 abandon.armed = false;
                 Err(offline(edge))
             }
-            Err(_) => Err((UPSTREAM_CODE, format!("edge \"{edge}\" did not answer in time"))),
+            Err(_) => Err((
+                UPSTREAM_CODE,
+                format!("edge \"{edge}\" did not answer in time"),
+            )),
         }
     }
 
@@ -186,7 +189,11 @@ impl EdgeProxy {
             PATH_PREFIX
         ))
         .ok()?;
-        let bearer = format!("{}{}", uuid::Uuid::new_v4().simple(), uuid::Uuid::new_v4().simple());
+        let bearer = format!(
+            "{}{}",
+            uuid::Uuid::new_v4().simple(),
+            uuid::Uuid::new_v4().simple()
+        );
         self.grants.lock().expect("proxy lock").insert(
             bearer.clone(),
             Grant {
@@ -245,9 +252,10 @@ impl EdgeProxy {
         let Some(rest) = head.path().strip_prefix(PATH_PREFIX) else {
             return Reply::error(404, "not_found");
         };
-        let Some((edge, server)) = rest.split_once('/').and_then(|(e, s)| {
-            Some((e.parse::<EdgeName>().ok()?, s.parse::<ServerName>().ok()?))
-        }) else {
+        let Some((edge, server)) = rest
+            .split_once('/')
+            .and_then(|(e, s)| Some((e.parse::<EdgeName>().ok()?, s.parse::<ServerName>().ok()?)))
+        else {
             return Reply::error(404, "not_found");
         };
         let bearer = head
@@ -320,7 +328,10 @@ impl EdgeProxy {
                     Err((code, message)) => failure(code, message),
                 }
             }
-            _ => failure(-32601, format!("method {method:?} is not available through an edge")),
+            _ => failure(
+                -32601,
+                format!("method {method:?} is not available through an edge"),
+            ),
         }
     }
 
@@ -360,7 +371,13 @@ impl Drop for Abandon<'_> {
         if !self.armed {
             return;
         }
-        if let Some(slot) = self.proxy.links.lock().expect("proxy lock").get_mut(self.edge) {
+        if let Some(slot) = self
+            .proxy
+            .links
+            .lock()
+            .expect("proxy lock")
+            .get_mut(self.edge)
+        {
             slot.pending.remove(&self.call_id);
         }
         let cancel = DaemonMsg::EdgeMcp {
@@ -414,7 +431,10 @@ mod tests {
             .call(&edge(), ServerName::Grafana, "{}".into())
             .await
             .unwrap_err();
-        assert_eq!(err, (EDGE_OFFLINE_CODE, "edge \"acme\" is offline".to_owned()));
+        assert_eq!(
+            err,
+            (EDGE_OFFLINE_CODE, "edge \"acme\" is offline".to_owned())
+        );
     }
 
     #[tokio::test]
@@ -423,7 +443,8 @@ mod tests {
         let (tx, mut rx) = mpsc::channel(8);
         let link = proxy.attach(edge(), tx);
         let p = Arc::clone(&proxy);
-        let first = tokio::spawn(async move { p.call(&edge(), ServerName::Grafana, "a".into()).await });
+        let first =
+            tokio::spawn(async move { p.call(&edge(), ServerName::Grafana, "a".into()).await });
         let p = Arc::clone(&proxy);
         let second =
             tokio::spawn(async move { p.call(&edge(), ServerName::Kubernetes, "b".into()).await });
