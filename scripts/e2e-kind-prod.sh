@@ -43,7 +43,9 @@ kind_load_image "$CLUSTER" "micold-fake-idp:$IMAGE_TAG"
 
 say "installing Gateway API, Envoy Gateway and CloudNativePG at their pinned versions"
 apply_server_side "$(manifest gateway-api)"
-apply_server_side "$(manifest envoy-gateway)"
+without_gateway_api_crds "$(manifest envoy-gateway)" >"${TMPDIR:-/tmp}/micold-envoy-gateway-$$.yaml"
+apply_server_side "${TMPDIR:-/tmp}/micold-envoy-gateway-$$.yaml"
+rm -f "${TMPDIR:-/tmp}/micold-envoy-gateway-$$.yaml"
 wait_deployment envoy-gateway-system envoy-gateway 300s
 apply_server_side "$(manifest cloudnative-pg)"
 wait_deployment cnpg-system cnpg-controller-manager 300s
@@ -74,15 +76,24 @@ rc=0
 note_rc() { [ "$rc" -ne 0 ] || rc=$1; }
 status_through_gateway() { curl -s -o /dev/null -w '%{http_code}' -m 10 -H "Host: $HOST" "http://127.0.0.1:18080$1" || true; }
 
-# The route reaches the orchestrator: its own answer for a WebSocket path without an upgrade, never
-# the gateway's 404 (no route) or 503 (no healthy upstream).
+# The route reaches the orchestrator: a 200 from GET /auth/providers, which needs no credential.
+# Not /api/ws: the API closes a request that is no WebSocket upgrade without a reply, which Envoy
+# reports as 503, the same code as no healthy upstream.
 say "checking the HTTPRoute reaches the API through the Gateway"
 code="000"
 for _ in $(seq 1 30); do
-  code="$(status_through_gateway /api/ws)"
-  case "$code" in 000 | 404 | 503) sleep 2 ;; *) break ;; esac
+  code="$(status_through_gateway /auth/providers)"
+  [ "$code" = 200 ] && break
+  sleep 2
 done
-case "$code" in 000 | 404 | 503) say "GET /api/ws through the Gateway answered $code" >&2; note_rc 1 ;; *) say "GET /api/ws through the Gateway answered $code" ;; esac
+if [ "$code" = 200 ]; then
+  say "GET /auth/providers through the Gateway answered 200"
+else
+  # Envoy's body names the cause (no route, no healthy upstream, connection refused or reset).
+  body="$(curl -s -m 10 -H "Host: $HOST" "http://127.0.0.1:18080/auth/providers" 2>&1 | head -c 300 || true)"
+  say "GET /auth/providers through the Gateway answered $code: $body" >&2
+  note_rc 1
+fi
 
 # The gateway suite (T042): sign-in, a linked daemon and a structured session, then the pod delete.
 if [ -f "$ROOT/crates/micold-e2e/tests/gateway/main.rs" ]; then
@@ -128,8 +139,13 @@ checksum() { k -n "$NS" get deployment micold-orchestrator -o jsonpath='{.spec.t
 say "checking a ConfigMap change restarts the pod"
 before_uid="$(pod_uid)"
 before_sum="$(checksum)"
-sed 's|10.0.0.0/8|10.0.0.0/8", "172.16.0.0/12|' "$CHART/ci/prod.yaml" >"$work/prod-changed.yaml"
-if ! install_chart "$work/prod-changed.yaml"; then note_rc 1; fi
+# One more redirect URI: a change to the rendered ConfigMap that the orchestrator still accepts.
+sed 's|\["https://micold.e2e.test/signin/complete"\]|["https://micold.e2e.test/signin/complete", "https://micold.e2e.test/signin/again"]|' \
+  "$CHART/ci/prod.yaml" >"$work/prod-changed.yaml"
+if cmp -s "$CHART/ci/prod.yaml" "$work/prod-changed.yaml"; then
+  say "config checksum rollout: the edit of ci/prod.yaml changed nothing" >&2
+  note_rc 1
+elif ! install_chart "$work/prod-changed.yaml"; then note_rc 1; fi
 after_uid="$(pod_uid)"
 after_sum="$(checksum)"
 if [ -n "$before_sum" ] && [ "$before_sum" != "$after_sum" ] && [ "$before_uid" != "$after_uid" ]; then
@@ -140,7 +156,9 @@ else
 fi
 
 # Secret rotation: the pod reads the OAuth Secret from a file, so a new value needs a rollout and the
-# new pod must read it. The file is read through an ephemeral container sharing the pod's processes.
+# new pod must read it. The file is read through an ephemeral container sharing the pod's processes;
+# it prints the file's sha256, never the value: an ephemeral container's output is in the pod's logs,
+# which the secret scan below searches.
 say "checking a rotated OAuth Secret reaches the restarted pod"
 rotated="$(openssl rand -hex 16)"
 k -n "$NS" patch secret micold-auth --type merge -p "{\"stringData\":{\"github-secret\":\"$rotated\"}}" >/dev/null
@@ -148,8 +166,8 @@ k -n "$NS" rollout restart deployment/micold-orchestrator >/dev/null
 k -n "$NS" rollout status deployment/micold-orchestrator --timeout=300s
 pod="$(k -n "$NS" get pods -l app.kubernetes.io/component=orchestrator --field-selector=status.phase=Running -o jsonpath='{.items[0].metadata.name}')"
 seen="$(k -n "$NS" debug "pod/$pod" -q -i --image=docker.io/library/busybox:1.37.0 --target=orchestrator --profile=general -- \
-  sh -c 'for p in /proc/[0-9]*; do cat "$p/root/etc/micold/auth/github-secret" 2>/dev/null && break; done' 2>/dev/null || true)"
-if [ "$seen" = "$rotated" ]; then say "the new pod reads the rotated secret"; else say "the new pod does not read the rotated secret" >&2; note_rc 1; fi
+  sh -c 'for p in /proc/[0-9]*; do f="$p/root/etc/micold/auth/github-secret"; [ -r "$f" ] && { sha256sum <"$f" | cut -d" " -f1; break; }; done' 2>/dev/null || true)"
+if [ -n "$seen" ] && [ "$seen" = "$(printf %s "$rotated" | sha256sum | cut -d' ' -f1)" ]; then say "the new pod reads the rotated secret"; else say "the new pod does not read the rotated secret" >&2; note_rc 1; fi
 gh_secret="$rotated"
 secret_scan && say "secret scan after the rotation: clean" || note_rc 1
 
