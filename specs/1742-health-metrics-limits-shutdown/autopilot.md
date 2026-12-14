@@ -19,13 +19,14 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|
 | #2358 | Design | merged | 7b222c32a92daa24ea680f617b8217018c7f3b71 |
 | #2516 | M1 | merged | 58bf03a0bfee4cb99d9df4d44bbda5650611ad99 |
+| #2565 | M2 | open | — |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
 | M1 | T001–T014 | full | Metrics on the ops listener | #2516 | merged |
-| M2 | T015–T025 | full | Per-session request limit (rate_limited) | PR | in review |
+| M2 | T015–T025 | full | Per-session request limit (rate_limited) | #2565 | in review |
 | M3 | T026–T037 | full | Upgrade limit (4429) and link bandwidth cap | — | pending |
 | M4 | T038–T050 | full | Graceful shutdown on SIGTERM | — | pending |
 
