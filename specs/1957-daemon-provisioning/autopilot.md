@@ -53,6 +53,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Tasks review | 3 | design | f9239f2c3a19b6f3bd5a7cf6c8fd4e5dd478f4e0 | 74e9402be285b2e55e5918ca7cedc890134a6e5f:f9239f2c3a19b6f3bd5a7cf6c8fd4e5dd478f4e0 | CLEAN (fresh Sonnet review of rebased head; feature.json conflict kept main's) |
 | Spec review | 4 | design | 7f680bf5e5f070f39c6597e127939229ca397cdd | 576c73b6d547cbc6af499522264e8f4adf8de016:d80a78f48d7ce626b7ff8f4f4d0532be05e462d5 | CLEAN round 2 (sonnet) of amended artifacts: 1 MAJOR (Verify filter) + 1 MINOR fixed |
 | Review B | 1 | M1 | 7f680bf5e5f070f39c6597e127939229ca397cdd | 576c73b6d547cbc6af499522264e8f4adf8de016:d80a78f48d7ce626b7ff8f4f4d0532be05e462d5 | CLEAN: 3 MINOR (Verify filter fixed, output_tail noted, plan-drift path shorthand accepted) |
+| Review B | 2 | 2521 | d1de514f22e28521740623b5e1e12ca2c0261b5e | b08ac8cb24092c3a8367c511c1e4bca4975c37bf:d1de514f22e28521740623b5e1e12ca2c0261b5e | CLEAN: 1 MINOR (Verify local env: terminal_history_store setgid, stale shared e2e rlib; CI green) |
 
 ## Declined review findings
 
@@ -73,15 +74,7 @@ Open risk: M1 proves everything against `FakeProvisioner`; `build_provisioning` 
 
 ## Open escalation
 
-- **Category**: 5 Non-convergence — blocked by work outside my flow
-- **Question**: PR #2521 is red twice on the same daemon MCP flake outside this flow; how should it get past it?
-- **Options**:
-  1. Rerun and merge on green (Recommended) — rerun run 49258081899's failed job; the flake stays tracked in #2564 for its own fix.
-  2. Wait for the race fix — hold #2521 until #2564's flaky-removal item is fixed on main, then rerun.
-  3. Fix the race in this PR — widen #1957's scope into the #1602 R2 self-delete path (not this flow's code).
-- **Recommended**: Rerun and merge on green — the failure is in code #2521 does not touch, it passes locally, and it is already tracked.
-- **Evidence**: runs 49245985368 (head 6a18b74f2) and 49258081899 (head 7bea9d892), shard 3/4, only failure `micold-daemon::mcp mcp_lifecycle_tools::a_hangup_after_the_accept_still_runs_the_removal` (crates/micold-daemon/tests/mcp/mcp_lifecycle_tools.rs:1520, 15 s `gone_within` timeout; 1896 of 1897 pass). #2521 touches no file in that path (`git diff --stat origin/main...HEAD -- crates/micold-daemon`: orchestrator/provisioning only). Locally 5/5 passes. Main: 0 hits in 33 failed jobs of the last 8 failed main runs. Known flake: #2466 (closed, seen on #2444), #2564 (open, lists it failing once on PRs #2520, #2521, #2525).
-- **Banner**: sent 2026-12-14
+None. (MCP flake escalation of 2026-12-14 resolved: rerun and merge on green; CI green on 2bfa5e0a7.)
 
 ## Follow-ups not done
 
