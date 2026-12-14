@@ -10,22 +10,22 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1742
 - **Worktree branch**: feat/1742_triage-health-metrics
 - **Started**: 2026-12-08
-- **Phase**: M1
-- **Next step**: M1: PR open, wait for CI and merge
+- **Phase**: M2
+- **Next step**: M2: continue from Handover
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
 | #2358 | Design | merged | 7b222c32a92daa24ea680f617b8217018c7f3b71 |
-| #2516 | M1 | open | — |
+| #2516 | M1 | merged | 58bf03a0bfee4cb99d9df4d44bbda5650611ad99 |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T014 | full | Metrics on the ops listener | #2516 | PR open |
-| M2 | T015–T025 | full | Per-session request limit (rate_limited) | — | pending |
+| M1 | T001–T014 | full | Metrics on the ops listener | #2516 | merged |
+| M2 | T015–T025 | full | Per-session request limit (rate_limited) | — | in progress |
 | M3 | T026–T037 | full | Upgrade limit (4429) and link bandwidth cap | — | pending |
 | M4 | T038–T050 | full | Graceful shutdown on SIGTERM | — | pending |
 
@@ -75,7 +75,14 @@ US2 split along its scenarios (2.1–2.4/2.6 vs 2.5/2.7): ~23 tasks. US3 kept wh
 
 ## Handover
 
-None.
+M2 unit 1 hit the 150k context cap. Done and committed: T015/T019 (`crates/micold-core/src/orchestrator/limits.rs`, `Limit`, `RawLimit`, integer `TokenBucket`; 5 tests green; red/green in tdd/cycle-log.md *M2*). Left **uncommitted in the worktree** (tests red by design, do not discard):
+
+- T021: `ErrorCode::RateLimited` added; `ServerMessage::rate_limited(id, reason, message)` in `messages.rs` is an `unimplemented!()` stub whose test `a_rate_limited_refusal_is_the_contract_frame` was observed red (logged). Next: implement it (share the body with `refused`), then run `scripts/api-types.sh` to regenerate `packages/protocol/schema/client-api.schema.json` and `packages/protocol/src/generated/client-api.ts`.
+- T016/T020: `daemon_config::Limits` (`[limits]`, `session_requests_per_second: Option<RawLimit>`, `session_request_burst: Option<i64>`), `FileSettings.limits` -> `OrchestratorArgs.limits_file` -> `OrchestratorConfig.limits` wired; `LimitSettings::from_file` in `crates/micold-daemon/src/orchestrator/config.rs` is an `unimplemented!()` stub; its 3 tests (`without_a_limits_table_...`, `the_session_limit_can_be_turned_off_explicitly`, `a_zero_session_rate_or_burst_fails_startup_naming_the_key`) are written but their red was NOT yet observed (the daemon lib did not compile: FileSettings lacked `limits`, now fixed). Next: run `scripts/build-lock.sh cargo test -p micold-daemon --lib orchestrator::config::tests`, record the `not implemented` red, implement (use `Limit::parse("limits.session_requests_per_second", ..)`; burst via `u32::try_from` + `NonZeroU32`, error naming `limits.session_request_burst`). Check `micold_core::daemon_config` validate.rs/tests.rs and `config check` do not need the new table.
+- T017/T022: `crates/micold-daemon/tests/orchestrator/ws_rate_limit.rs` (6 tests, registered in main.rs) written, red not yet observed. `ApiOptions.limits: LimitSettings` added (default 20/100) and set from config in `orchestrator/mod.rs`; enforcement NOT written. Next: observe red, then in `ws.rs` give `Connection` the limits, build `Option<TokenBucket>` per connection after auth in `serve()` (clock: `Instant` at auth, `elapsed().as_millis()`), and in `request()` after `parse` refuse every body except `TerminalInput`/`TerminalResize` with `ServerMessage::rate_limited(id, "session_rate", format!("session request limit: {rate}/s, burst {burst}"))` plus `metrics.refused(RefusalKind::SessionRate)`. Watch that the default 20/100 does not break existing ws tests that send many requests.
+- T024/T025: an autopilot-worker edited the chart (`deploy/helm/micold/values.yaml`, `values.schema.json`, `templates/orchestrator-config.yaml` (the config is rendered there, not deployment.yaml), `README.md`, `scripts/tests/chart-defaults.test.sh`) and `docs/user-guide/orchestrator-mode.md`. Review its diff; tick T024/T025 if right.
+- T018/T023 not started: `apps/client/tests/session/errors.test.ts` already exists (extend it); map `rate_limited` in `KEYS` of `apps/client/src/features/session/errors.ts` (a `Record<ApiErrorCode, ...>`, so it fails the type check until regenerated types are in), add `error.rateLimited` to `apps/client/src/i18n/en.json` and `pl.json`; Playwright `apps/client/e2e/rate-limit.spec.ts`.
+- Then: tick T015–T025, verify.md (scoped gate + review A high, review B), kill mutants on the diff locally (`mise run mutants-diff`), pr.md. Scratch logs were in /tmp/claude-1742.
 
 ## Open escalation
 

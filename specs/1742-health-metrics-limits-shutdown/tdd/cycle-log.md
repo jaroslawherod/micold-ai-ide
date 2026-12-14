@@ -24,3 +24,20 @@ patterns and proved nothing; the results below are from the rerun.
 | T006 | With no ops address the client API port answers `/metrics` 404 (edge case "ops listener not configured") | `metrics::without_an_ops_address_no_port_serves_metrics` | guard test, no red (added after Review B F5) | yes |
 | T008 | The deployed ops port serves `/metrics` and counts a held link | `micold-e2e ops::endpoints::metrics_counts_a_held_link_on_the_ops_port` | CI only (no kind here) | CI |
 | T013 | Scrape annotations render with ops on, follow `ops.port`, yield to `podAnnotations`, vanish with ops off | `scripts/tests/chart-defaults.test.sh` | skips without helm here; CI's `kube-chart` job runs it | CI |
+
+## M2
+
+Reds below were observed before the code existed: each new symbol was a stub calling
+`unimplemented!()`, and the run failed with `not implemented`.
+
+| Task | Behaviour | Test | Red (before the change) | Green |
+|---|---|---|---|---|
+| T015/T019 | `Limit` parses a positive integer to `On(n)`, `"off"` to `Off` (FR-006) | `micold_core orchestrator::limits::tests::a_positive_integer_is_on_and_off_is_off` | `cargo test -p micold-core --lib orchestrator::limits`: `panicked at crates/micold-core/src/orchestrator/limits.rs:34:9: not implemented` (5 failed) | 5 passed |
+| T015/T019 | `0`, negatives, > u32 and other words fail naming the key (FR-006) | `zero_negative_and_other_words_fail_naming_the_key` | same run, `not implemented` | yes |
+| T015/T019 | A full bucket admits `burst` at once, refuses the next with the time to one token (US2.1) | `a_full_bucket_admits_its_burst_at_once_and_refuses_the_next` | same run, `limits.rs:62:9: not implemented` | yes |
+| T015/T019 | One token refills after `1/rate` s, and only one (US2.3) | `one_token_refills_after_one_over_the_rate` | same run | yes |
+| T015/T019 | After a full window the burst is back, never more | `the_burst_is_back_after_a_full_window_and_never_more` | same run | yes |
+| T021 | `ServerMessage::rate_limited` is the contract frame | `micold_core client_api::messages::tests::a_rate_limited_refusal_is_the_contract_frame` | `cargo test -p micold-core --lib client_api::messages::tests::a_rate_limited_refusal_is_the_contract_frame`: `panicked at crates/micold-core/src/client_api/messages.rs:1697:9: not implemented` | pending |
+
+The bucket counts in thousandths of a token (integers), not the data model's `f64`: a refill of
+`rate` per second is exactly `rate` per millisecond, so the boundary tests cannot round wrong.
