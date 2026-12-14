@@ -8,6 +8,8 @@ Module: `apps/client/src/components/markdown/`.
 export interface MarkdownProps {
   /** Untrusted markdown: agent text, a user message or a plan. */
   source: string;
+  /** The text will not grow (a user message, a plan): no streaming tail is held back. */
+  final?: boolean;
   testID?: string;
 }
 export const Markdown: React.NamedExoticComponent<MarkdownProps>; // React.memo
@@ -21,7 +23,8 @@ Guarantees:
    throws (FR-004, FR-006, FR-007).
 3. Same `source` string: no re-render (FR-009). Appended text: blocks whose `blockKey` and the
    message's `refsKey` are unchanged do not re-render or remount (FR-008). A still-open fence never
-   shows fence characters at any one-character streaming step; an unclosed inline link shows no
+   shows fence characters at any one-character streaming step (unless `final`: then a last line of
+   1 or 2 fence characters shows as written); an unclosed inline link shows no
    link, including its partial URL (FR-007).
 4. All text is `selectable` (FR-011).
 

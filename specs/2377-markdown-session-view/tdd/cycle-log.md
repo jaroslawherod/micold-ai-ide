@@ -107,3 +107,7 @@ not drop unused exports; `apps/client/metro.config.js` resolves `lowlight` to `l
   100 KB), sharing `tests/support/updateCost.tsx`: written after the code they measure, so they passed on
   their first run (characterization, not test-first): see the PR body for the ratios.
 - **E2E** (T046): browsers cannot start on this host; the two cases run in CI's client-e2e job.
+- **Review A M3 F1** (a final text lost a last line of 1 or 2 fence characters): **red** `streaming.test.tsx`
+  "shows a last line of 1 or 2 fence characters in a final text": Expected "~", Received "". **Green**: a
+  `final` prop on `Markdown` skips `trimStreamingTail`; `TranscriptView` passes it for user and system
+  messages, `PermissionCard` for a plan. `tests/markdown` 170 passed, `tests/transcript` 188 passed.

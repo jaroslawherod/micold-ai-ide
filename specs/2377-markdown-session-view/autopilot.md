@@ -68,6 +68,8 @@ M1 holds US1 and US2 (25 tasks, over the split size): the renderer swap cannot r
 | Review A M2 | 1 | origin/main...859eef536 (code-review high) | f780fe2c9a13b7f477717a429d9432c6475dfdb2 | - | CHANGES: 1 important 6 nit; 6 fixed, 1 declined |
 | Review B M2 | 1 | conformance (sonnet) | f780fe2c9a13b7f477717a429d9432c6475dfdb2 | 29f626bfc9df3a50b32d4156469ad65a33798e89:28f31d2dd3d7f1476d929df18ac274ce7ae5b595 | CLEAN (1 MINOR drift count, fixed prose only) |
 | Review A M2 | 2 | 2398 | 09dca1d6f6b2680d0cb0c0c4b77ed9ff984b6295 | a2cc9e41965033ec909f7065866e686ef67111ab:09dca1d6f6b2680d0cb0c0c4b77ed9ff984b6295 | CLEAN (fix diff f73defb69..b6e792eaa, sonnet; 1 MINOR pending-copy race, follow-up) |
+| Review A M3 | 1 | origin/main...ae68a83ea (code-review high, opus) | ae68a83eafba534c65511ed9566ccbd0b4f00b72 | 7d19d488da081202c1a12a6663829d3c96556e47:ae68a83eafba534c65511ed9566ccbd0b4f00b72 | CHANGES: 2 MAJOR 3 MINOR; F1 fixed, F2 declined, MINORs declined |
+| Review B M3 | 1 | conformance (sonnet) | ae68a83eafba534c65511ed9566ccbd0b4f00b72 | 7d19d488da081202c1a12a6663829d3c96556e47:ae68a83eafba534c65511ed9566ccbd0b4f00b72 | CLEAN (3 MINOR; F2 drift line fixed, prose only) |
 | Review B M2 | 1 | 2398 | 09dca1d6f6b2680d0cb0c0c4b77ed9ff984b6295 | 29f626bfc9df3a50b32d4156469ad65a33798e89:28f31d2dd3d7f1476d929df18ac274ce7ae5b595 | CLEAN (reviewed at f780fe2c9; rebased onto origin/main 32ae86555, same patches, no apps/client change in main) |
 
 ## Declined review findings
@@ -76,6 +78,11 @@ M1 holds US1 and US2 (25 tasks, over the split size): the renderer swap cannot r
 
 | Milestone | Review | Finding | Why declined |
 |---|---|---|---|
+| M3 | A | F1 part: a finished agent message whose last line is 1-2 backticks or tildes still loses that line | `ContentEntry` carries no finished flag, so an agent entry may always still grow; user, system and plan texts are fixed by `final`. Rare (a message ending on a bare `~`). |
+| M3 | A | F2: coverage instrumentation biases the SC-005 ratio in CI | Measured with `--coverage`: update 1 of 500 ratio 0.08 (15 vs 188 ms), append to 100 KB ratio 0.22 (222 vs 1003 ms); far under 1.2. |
+| M3 | A | F3 (MINOR): autolink after `](` is plain text in finished messages too | Research R1 rule applies to all text; `[docs](https://a.com/x y)` is not a valid link either. |
+| M3 | A | F4 (MINOR): open fence growing by blank lines keeps a stale memo; CRLF fences | Trailing blank lines in an open fence are not shown; transcript text is LF. |
+| M3 | A | F5 (MINOR): copy pressed on a still-streaming code block shows no feedback | Intended by the M2 carry-in fix: feedback must not describe text that changed during the press. |
 
 ## Handover
 

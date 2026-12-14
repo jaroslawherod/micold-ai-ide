@@ -14,6 +14,11 @@ import { blockKey, lexSafely, refsKey, trimStreamingTail } from "./lex";
 export interface MarkdownProps {
   /** Untrusted markdown: agent text, a user message or a plan. */
   source: string;
+  /**
+   * The text will not grow (a user message, a plan): no possible fence start is held back from its
+   * last line. Otherwise the last line is trimmed as a streaming tail (research R1).
+   */
+  final?: boolean;
   testID?: string;
 }
 
@@ -37,11 +42,11 @@ const Block = React.memo(
   (a, b) => a.index === b.index && a.refs === b.refs && blockKey(a.token) === blockKey(b.token),
 );
 
-export const Markdown = React.memo(function Markdown({ source, testID }: MarkdownProps) {
+export const Markdown = React.memo(function Markdown({ source, final = false, testID }: MarkdownProps) {
   const { tokens, refs } = useMemo(() => {
-    const lexed = lexSafely(trimStreamingTail(source));
+    const lexed = lexSafely(final ? source : trimStreamingTail(source));
     return { tokens: lexed.filter((token) => token.type !== "space"), refs: refsKey(lexed.links) };
-  }, [source]);
+  }, [source, final]);
   if (tokens.length === 0) return null;
   return (
     <View testID={testID} style={{ gap: spacing.xs }}>

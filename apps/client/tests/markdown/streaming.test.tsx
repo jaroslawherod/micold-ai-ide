@@ -155,4 +155,12 @@ describe("Markdown while a message streams", () => {
     expect(screen.getAllByTestId("md-link")).toHaveLength(1);
     expect(screen.getByTestId("md-link")).toHaveTextContent("y");
   });
+  it("shows a last line of 1 or 2 fence characters in a final text (a user message, a plan)", async () => {
+    for (const source of ["~", "``"]) {
+      const { view } = renderWithApi(<Markdown source={source} final />);
+      const rendered = await view;
+      expect(allText()).toBe(source);
+      await rendered.unmount();
+    }
+  });
 });
