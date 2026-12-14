@@ -260,6 +260,8 @@ export class RealOrchestratorApi implements OrchestratorApi {
     this.disconnectTerminals();
     this.epoch = null;
     this.awaitingToken = true;
+    // The next user's role is not this one's: unknown (no changing control) until their auth_ok (FR-002).
+    this.setRole("unknown");
     this.setState({ kind: "connecting" });
   }
 
@@ -1003,6 +1005,7 @@ export class RealOrchestratorApi implements OrchestratorApi {
     this.transport.close();
     this.failAll();
     this.disconnectTerminals();
+    this.setRole("unknown");
     this.setState({ kind: "offline" });
   }
 

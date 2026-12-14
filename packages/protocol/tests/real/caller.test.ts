@@ -41,6 +41,14 @@ describe("caller role (real client)", () => {
     expect(seen).toEqual(["viewer", "operator", "viewer"]);
   });
 
+  it("forgets the role on sign-out, so the next user starts unknown", () => {
+    const { api, transport, seen } = setup();
+    transport.deliver({ type: "auth_ok", user: user("owner") });
+    api.deauthenticated();
+    expect(api.caller.get()).toBe("unknown");
+    expect(seen).toEqual(["owner", "unknown"]);
+  });
+
   it("gives unknown for an unrecognised role string", () => {
     const { api, transport } = setup();
     transport.deliver({ type: "auth_ok", user: user("owner") });

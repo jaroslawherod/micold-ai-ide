@@ -6,6 +6,7 @@ import React, { useEffect, useState } from "react";
 import { Button, Dialog, Text } from "react-native-paper";
 import type { PendingConfirmation } from "@micold/protocol";
 import { AppDialog } from "../../components/AppDialog";
+import { WhenMayChange } from "../../components/WhenMayChange";
 import { useApi } from "../../api/ApiProvider";
 import { useT } from "../../i18n/IntlProvider";
 import { useNow } from "../../platform/useNow";
@@ -33,7 +34,16 @@ interface Held {
   received: number;
 }
 
+/** An agent's confirmation is answered by who may change (#1736 FR-004): a viewer is not asked. */
 export function ConfirmationHost() {
+  return (
+    <WhenMayChange>
+      <ConfirmationDialog />
+    </WhenMayChange>
+  );
+}
+
+function ConfirmationDialog() {
   const t = useT();
   const { orchestrator } = useApi();
   const [held, setHeld] = useState<Held[]>([]);

@@ -51,6 +51,10 @@ export function SessionContent({
   // The terminal sessions shown since sign-in stay kept, hidden, so switching back keeps
   // their screen, up to a cap (keptTerminals.ts); only the shown one's stream is open (US1 scenario 7).
   const [asking, setAsking] = useState<"end" | "rename" | null>(null);
+  // A dialog open when the caller is lowered to viewer is closed, not kept to reappear on a raise.
+  useEffect(() => {
+    if (!mayChange) setAsking(null);
+  }, [mayChange]);
   const visited = useKeptTerminals((s) => s.kept);
   // Two terminal sessions side by side (M5g2): shown while the open session is one of them.
   const { pair, setPair } = usePanePair();

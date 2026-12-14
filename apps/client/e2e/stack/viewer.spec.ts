@@ -75,8 +75,8 @@ async function openAsViewer(page: Page, name: string): Promise<string> {
   return id!;
 }
 
-/** Every changing control of the session view (FR-004, session part); interrupt has no control in the web client. */
-const CHANGING = ["composer-input", "composer-menu", "model-chip", "effort-chip", "mode-chip", "session-menu", "end-session-action", "rename-session-action"];
+/** Every changing control of the session view (FR-004, session part); end and rename are in `session-menu`, interrupt has no control in the web client. */
+const CHANGING = ["composer-input", "composer-menu", "model-chip", "effort-chip", "mode-chip", "session-menu"];
 
 async function expectNoChangingControl(page: Page): Promise<void> {
   await expect(page.getByLabel("Prompt")).toHaveCount(0);
@@ -133,6 +133,7 @@ test("US1, US3: the viewer reads live with no composer or action, the owner has 
     viewer.on("load", () => (loads += 1));
     await setRole(id, "operator");
     await expect(viewer.getByTestId("composer-input")).toBeVisible({ timeout: 5_000 });
+    await expect(viewer.getByTestId("session-menu")).toBeVisible();
     await setRole(id, "viewer");
     await expect(viewer.getByTestId("composer-input")).toHaveCount(0, { timeout: 5_000 });
     expect(loads, "no reload").toBe(0);
