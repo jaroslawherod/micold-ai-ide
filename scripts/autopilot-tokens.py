@@ -396,7 +396,13 @@ def current_rows(paths):
                              "Cost eq": round(v["cost_eq"]), "Rebuilds": v["rebuilds"],
                              "Tool calls": calls if i == 0 else 0, "Wall s": wall if i == 0 else 0,
                              "key": f"{path.stem}:{aid}"})
-    return rows
+    # several sessions of one worktree share the `orchestrator` label: one row per (unit, model)
+    merged = {}
+    for r in rows:
+        m = merged.setdefault((r["Unit"], r["Model"]), dict(r, **dict.fromkeys(NUM, 0)))
+        for k in NUM:
+            m[k] += r[k]
+    return list(merged.values())
 
 
 def fmt_row(vals):
@@ -437,12 +443,20 @@ def append_ledger(ledger, phase, effort, paths):
         text = text.rstrip("\n") + "\n" + "\n".join(head) + "\n" + "\n".join(lines) + "\n"
     else:
         # append after the section's last table row, never touching the rows above it
-        out, inside, last = text.split("\n"), False, None
+        out, inside, last, heading = text.split("\n"), False, None, None
         for i, line in enumerate(out):
             if line.startswith("## "):
                 inside = line[3:].strip() == "Tokens"
+                if inside:
+                    heading = i
             if inside and line.startswith("|"):
                 last = i
+        if last is None:  # the template's heading and placeholder, no table yet
+            end = next((i for i in range(heading + 1, len(out)) if out[i].startswith("## ")), len(out))
+            while end > heading + 1 and not out[end - 1].strip():
+                end -= 1
+            lines = ["", "| " + " | ".join(TOKEN_COLS) + " |", "|" + "---|" * len(TOKEN_COLS)] + lines
+            last = end - 1
         out[last + 1:last + 1] = lines
         text = "\n".join(out)
     Path(ledger).write_text(text)

@@ -43,4 +43,14 @@ ok "totals appended" "$(grep -c '| total |' "$tmp/l.md")" "2"
 msg 2026-12-07T10:05:00Z m3 1 10 0 1 >>"$tmp/sess.jsonl"
 python3 -I "$T" --ledger "$tmp/l.md" --phase handoff "$tmp/sess.jsonl" >/dev/null
 ok "delta row" "$(grep '^| handoff | unit |' "$tmp/l.md" | cut -d'|' -f8-11 | tr -d ' ')" "1|10|0|1"
+
+# the template's `## Tokens` heading holds a placeholder and no table; two sessions of one worktree
+printf -- '- **Kind**: chore\n- **Issue**: #8\n\n## Tokens\n\n<placeholder>\n\n## Follow-ups not done\n\nNone.\n' >"$tmp/t.md"
+msg 2026-12-07T11:00:00Z n1 3 30 0 1 >"$tmp/sess2.jsonl"
+python3 -I "$T" --ledger "$tmp/t.md" --phase p1 "$tmp/sess.jsonl" "$tmp/sess2.jsonl" >/dev/null
+ok "template heading, unit row" "$(grep -c '^| p1 | unit | orchestrator |' "$tmp/t.md")" "1"
+ok "template heading, header row" "$(grep -c '^| Phase | Kind |' "$tmp/t.md")" "1"
+msg 2026-12-07T11:05:00Z n2 2 20 0 1 >>"$tmp/sess2.jsonl"
+python3 -I "$T" --ledger "$tmp/t.md" --phase p2 "$tmp/sess.jsonl" "$tmp/sess2.jsonl" >/dev/null
+ok "two sessions, delta" "$(grep '^| p2 | unit |' "$tmp/t.md" | cut -d'|' -f8-11 | tr -d ' ')" "2|20|0|1"
 exit $fail
