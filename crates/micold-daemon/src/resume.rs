@@ -9,6 +9,7 @@
 use std::future::Future;
 use std::path::Path;
 use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -16,7 +17,7 @@ use micold_core::memory::{MemorySnapshot, MemorySource};
 use micold_core::occupancy::Additional;
 use micold_core::resume::{give_up_reason, plan_resume};
 use micold_core::session::{
-    SessionId, SessionLifecycle, MAX_RESTART_ATTEMPTS, RESTART_STABLE_AFTER,
+    Session, SessionId, SessionLifecycle, MAX_RESTART_ATTEMPTS, RESTART_STABLE_AFTER,
 };
 use micold_core::terminal::LaunchMode;
 
@@ -74,6 +75,15 @@ fn note_skipped(state: &DaemonState, enabled: bool) {
             state.note_resume_skip(s.id, REASON_NO_CONVERSATION);
         }
     }
+}
+
+/// What the sweeps of one daemon run share (#2479): whether the restart followed an `oom_kill`, so
+/// the sessions a stateless daemon restores later are planned as the startup sweep planned, and one
+/// pass at a time, so two passes never plan the same session.
+#[derive(Debug, Default)]
+pub struct Sweeps {
+    after_oom: AtomicBool,
+    pass: tokio::sync::Mutex<()>,
 }
 
 /// What a launcher returns: true when the session started.
@@ -144,8 +154,25 @@ pub async fn pass(
     max_attempts: u8,
     launch: Launch<'_>,
 ) -> Outcome {
+    pass_where(state, snapshot, oom_lost, max_attempts, launch, |_| true).await
+}
+
+/// [`pass`] acting only on the sessions `only` accepts; the plan still counts every live session.
+async fn pass_where(
+    state: &Arc<DaemonState>,
+    snapshot: Option<&MemorySnapshot>,
+    oom_lost: bool,
+    max_attempts: u8,
+    launch: Launch<'_>,
+    only: impl Fn(&Session) -> bool,
+) -> Outcome {
+    let _one_at_a_time = state.sweeps().pass.lock().await;
     let sessions = state.sessions_for_resume();
-    let plan = plan_resume(&sessions, snapshot, oom_lost, max_attempts);
+    let mut plan = plan_resume(&sessions, snapshot, oom_lost, max_attempts);
+    let in_scope = |id: &SessionId| sessions.iter().any(|s| s.id == *id && only(s));
+    for ids in [&mut plan.give_up, &mut plan.wait, &mut plan.start_now] {
+        ids.retain(in_scope);
+    }
     let mut outcome = Outcome::default();
     for id in plan.give_up {
         let attempts = sessions
@@ -203,6 +230,7 @@ pub async fn startup(
     let snapshot = source.snapshot().ok();
     let previous = data_dir.and_then(crate::memory::read_last);
     let oom_lost = oom_rose(previous, snapshot.as_ref().map(|s| s.events.oom_kill));
+    state.sweeps().after_oom.store(oom_lost, Ordering::Relaxed);
     if oom_lost {
         let ids: Vec<SessionId> = state
             .sessions_for_resume()
@@ -225,6 +253,44 @@ pub async fn startup(
     )
     .await;
     (oom_lost, outcome.waiting.len())
+}
+
+/// The sweep for the sessions a stateless daemon restored from their records once their project
+/// was served, after [`startup`] ran on a catalog that did not hold them yet (#2479). Plans them as
+/// the startup sweep would have, with its `oom_kill` verdict, leaving the sessions that already
+/// wait for memory to [`run_waiting`]. Returns how many wait; a disabled sweep only says why.
+pub async fn after_restore(
+    state: &Arc<DaemonState>,
+    config: ResumeConfig,
+    source: &dyn MemorySource,
+    launch: Launch<'_>,
+) -> usize {
+    note_skipped(state, config.enabled);
+    if !config.enabled {
+        return 0;
+    }
+    let oom_lost = state.sweeps().after_oom.load(Ordering::Relaxed);
+    let restored = |s: &Session| s.lifecycle == SessionLifecycle::InterruptedResumable;
+    if oom_lost {
+        let ids: Vec<SessionId> = state
+            .sessions_for_resume()
+            .iter()
+            .filter(|s| s.was_running && restored(s))
+            .map(|s| s.id)
+            .collect();
+        state.flag_lost_to_oom(&ids);
+    }
+    let snapshot = source.snapshot().ok();
+    let outcome = pass_where(
+        state,
+        snapshot.as_ref(),
+        oom_lost,
+        config.max_attempts,
+        launch,
+        restored,
+    )
+    .await;
+    outcome.waiting.len()
 }
 
 /// Whether any session waits for memory.

@@ -2421,10 +2421,23 @@ impl Catalog {
         &mut self,
         is_resumable: impl Fn(SessionId, &Path, TerminalMode, AiCli) -> bool,
     ) -> usize {
+        self.present_interrupted_resumable_where(|_| true, is_resumable)
+    }
+
+    /// [`Self::present_interrupted_resumable`] for the sessions `only` accepts: those a stateless
+    /// daemon restored from their records after the startup presentation ran (#2479).
+    pub fn present_interrupted_resumable_where(
+        &mut self,
+        only: impl Fn(&Session) -> bool,
+        is_resumable: impl Fn(SessionId, &Path, TerminalMode, AiCli) -> bool,
+    ) -> usize {
         let mut marked = 0;
         for (project, sessions) in self.workspace.sessions.iter_mut() {
             for session in sessions.iter_mut() {
-                if session.archived || !matches!(session.lifecycle, SessionLifecycle::Idle) {
+                if session.archived
+                    || !matches!(session.lifecycle, SessionLifecycle::Idle)
+                    || !only(session)
+                {
                     continue;
                 }
                 let cwd = session.location.cwd(project);
