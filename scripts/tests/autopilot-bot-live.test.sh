@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# scripts/autopilot/bot-live.sh (#2552): builds the live JSON bot-status.sh takes via --live from the
+# bot ledger, a list_sessions dump and `gh` (stubbed here); the result renders through bot-status.sh.
+set -uo pipefail
+ROOT="$(git rev-parse --show-toplevel)"
+L="$ROOT/scripts/autopilot/bot-live.sh"
+FX="$ROOT/scripts/tests/fixtures/bot-status"
+tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+fail=0
+ok() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: want [$3] got [$2]"; fail=1; fi; }
+
+mkdir -p "$tmp/bin"
+cat >"$tmp/bin/gh" <<'G'
+#!/usr/bin/env bash
+[ "$1 $2" = "pr view" ] || exit 1
+case "$3" in
+  2550) echo '{"statusCheckRollup":[{"status":"COMPLETED","conclusion":"SUCCESS"},{"status":"COMPLETED","conclusion":"SUCCESS"},{"status":"COMPLETED","conclusion":"NEUTRAL"},{"status":"IN_PROGRESS","conclusion":""}]}' ;;
+  2540) echo '{"statusCheckRollup":[{"name":"clippy","status":"COMPLETED","conclusion":"FAILURE"}]}' ;;
+  *) exit 1 ;;
+esac
+G
+chmod +x "$tmp/bin/gh"
+export PATH="$tmp/bin:$PATH"
+echo '{"sessions":[{"id":"s-aaa","activity":"working"},{"id":"s-bbb","activity":"awaiting_input"}]}' >"$tmp/sessions.json"
+
+"$L" --ledger "$FX/bot.yml" --sessions "$tmp/sessions.json" --gate PASS >"$tmp/live.json"
+ok "activity from the session list" "$(jq -r '.units.u2484.activity, .units.u2486.activity' "$tmp/live.json" | tr '\n' ' ')" "working awaiting_input "
+ok "checks from gh" "$(jq -r '.units.u2484.checks' "$tmp/live.json")" "pass 3, pending 1, failed none"
+ok "a unit with no PR has no checks" "$(jq -r '.units.u2486.checks' "$tmp/live.json")" "none"
+ok "a unit without a session is n/a" "$(jq -r '.units.u2480.activity' "$tmp/live.json")" "n/a"
+ok "a failed check is named" "$(jq -r '.units.u2480.checks' "$tmp/live.json")" "pass 0, pending 0, failed clippy"
+ok "gate passed through" "$(jq -r '.gate' "$tmp/live.json")" "PASS"
+ok "queued unit is left out" "$(jq -r '.units | has("u2490")' "$tmp/live.json")" "false"
+ok "bot-status.sh renders it" "$("$ROOT/scripts/autopilot/bot-status.sh" --ledger "$FX/bot.yml" --live "$tmp/live.json" | grep -c 'working')" "1"
+"$L" 2>/dev/null; ok "no ledger is a usage error" "$?" "2"
+exit $fail
