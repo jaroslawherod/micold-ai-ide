@@ -21,6 +21,7 @@ pub mod credential_config;
 pub mod data_lock;
 /// The kind e2e suites' test daemon: `e2e-link idle | register | list` (#1981).
 pub mod e2e_link;
+pub mod edge;
 /// Tailing a provider's own append-only event log for busy/idle evidence (feature 026, T064).
 pub mod enroll;
 pub mod env_allowlist_edit;

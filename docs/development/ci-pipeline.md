@@ -23,7 +23,7 @@ shapes:
 | `shell suites` | runs the suites the [build plan](#the-build-plan-ci-plansh) lists (#2463); skipped on a proven main push, and on a pull request whose plan lists none | **skipped** |
 | `build + test (ubuntu-latest)` | runs; skipped on a pull request with no Rust-affecting path | **skipped** |
 | `static Linux daemons (musl)` | runs; skipped on a pull request with no Rust-affecting path | **skipped** |
-| `mutants on the diff` | [on demand](#mutants-on-demand) only (#2568): a pull request labeled `run-mutants`, or a dispatch, and only with a Rust-affecting path | **skipped** |
+| `mutants on the diff` | [on demand](#mutants-on-demand) only (#2568): a pull request labeled `run-mutants`, a dispatch, or the nightly, and only with a Rust-affecting path | **skipped** |
 | `assertion freeze (advisory)` | runs; skipped on a proven main push | **skipped** |
 | `sandbox against a real runtime (linux)` | [on demand](#e2e-on-demand) on a pull request (#2527: ~19 min); main pushes, nightly and dispatch always | **skipped** |
 | `remote daemon over a real sshd (linux)` | runs on main pushes and nightly; on a pull request only with [daemon-runtime paths](#path-gated-jobs) or `full-ci` | **skipped** |
@@ -190,8 +190,8 @@ base, an unreadable diff, the `full-ci` label) lands on `rust=true`. Jobs read i
 
 ## Rust-only jobs follow the `rust` output
 
-`fmt + clippy`, `static Linux daemons (musl)`, `build + test` and `mutants on the diff` (#2382) run
-on a pull request only when the build plan selects a crate (`plan_rust`; #2463: before that, also
+`fmt + clippy`, `static Linux daemons (musl)`, `build + test` and `mutants on the diff` (#2382; on demand since #2568, [see below](#mutants-on-demand))
+run on a pull request only when the build plan selects a crate (`plan_rust`; #2463: before that, also
 whenever `rust` was true). A path only the shell suites read (`scripts/**`, `site/**`, `evals/**`,
 `.claude/**`, `docs/user-guide/**`) is `micold-rust`, yet selects no crate unless a file under
 `crates/` names it or its file name. Pushes to `main` and the nightly always run them, so a
@@ -322,7 +322,7 @@ own jq:
 | `client-e2e`: Playwright | the changed spec files; every spec for `*`; none when the plan lists none |
 
 A client job also runs when the plan needs it (`plan_client`), on top of the existing `client`
-output. The Rust jobs and `mutants` run when the plan needs them (`plan_rust`, #2463), and an
+output. The Rust jobs and `mutants` (when asked for, #2568) run when the plan needs them (`plan_rust`, #2463), and an
 unusable plan needs them. `shell suites` runs `scripts/ci-plan-select.sh shell-suites`: the suite of
 a changed script, the suites that name a selected crate (its name or directory), or every suite for
 a shared helper, a whole-workspace change, a full plan or an unusable one. Not touched here: the
@@ -343,7 +343,16 @@ did not run at all (no result, cancelled) is already blocked. A documentation-on
 
 - **Superseded runs are cancelled.** `ci.yml`'s `concurrency` group is the pull request number, with
   `cancel-in-progress` on `pull_request` events only: a new push to a PR cancels that PR's older run.
-  Main pushes and the nightly key on their own run id, so they are never cancelled.
+  Main pushes share the group `ci-main` with `cancel-in-progress` off (#2577): see below. The nightly
+  and a manual dispatch key on their own run id, so they are never cancelled or dropped.
+- **Main runs the latest waiting commit only (#2577).** A run in progress is never cancelled. Pushes
+  that arrive meanwhile queue behind it, and GitHub keeps only the newest as pending, replacing the
+  older one. Commit 1 runs; commits 2, 3 and 4 land meanwhile; when run 1 ends, a run for 4 starts and
+  2 and 3 never run. A superseded commit has no run of its own, so a red run on main may belong to
+  several merged commits: bisect over the range since the last green run, not the one commit.
+  Consumers of a per-commit run cope: `ci-notify-failure.sh` comments on the pull request of the
+  run's own commit; `release-e2e-gate.sh` finds no e2e run for a superseded SHA and dispatches `ci.yml`
+  (its own group) for it; `pr-proven.sh` compares trees, not runs.
 - **A timeout reads as `cancelled` (#2572).** GitHub reports a job that hits `timeout-minutes` as
   `cancelled`, which turns `ci complete` red with no failing step. So every job carries a
   `timeout-minutes` (the default is six hours, which a hung job used until a newer push or a
@@ -356,7 +365,7 @@ did not run at all (no result, cancelled) is already blocked. A documentation-on
   `save-if: github.ref == 'refs/heads/main'`. The cache key is the job, the toolchain and
   `Cargo.lock`; a pull request restores main's entry and writes none. Before, each PR saved its own
   copy (up to 1 GB for `test`), which pushed the repository past GitHub's 10 GB cache limit and
-  evicted main's entries. `mutants` runs on demand on a pull request or a dispatch only, so it keeps saving its own, with
+  evicted main's entries. `mutants` runs on demand and nightly, not on main pushes, so it keeps saving its own, with
   `save-if: matrix.shard == 0` (#2441): the key is the job id, not the shard, so the 4 shards share one entry
   and only shard 0 writes it (before, 3 of the 4 saves failed).
 - **pnpm and Playwright.** `setup-node` caches the pnpm store and `actions/cache` the Playwright
@@ -666,8 +675,12 @@ runners on every Rust pull request, so since #2568 classify's `run_mutants` outp
 request and the shards are skipped, not failed. `ci complete` counts the skip as passing and its
 gating is unchanged. The documentation-only and no-Rust-path skips still apply on top.
 
+- **Nightly**: the scheduled run on main mutates the Rust changed since the previous scheduled run
+  (its head commit; a day back when there is none). A survivor (missed or timed-out mutant) opens one
+  issue labeled `mutants-survivor`, titled "Surviving mutants on main (nightly)", or comments on it while
+  it is open (`mutants tracking issue`, `scripts/mutants-report.sh`). Never blocks.
 - **On a pull request**: label it **`run-mutants`** (`full-ci` and `ci:full` also run it). Applying the
   label starts a fresh run.
 - **Dispatch**: `gh workflow run ci.yml --ref <branch>` mutates the lines the branch changed against `main`.
 - The autopilot's own mutation step (`speckit-tdd-verify`) runs `scripts/mutants-diff.sh` locally and
-  does not depend on this job. A scheduled run on main with a tracking issue is a follow-up of #2568.
+  does not depend on this job.

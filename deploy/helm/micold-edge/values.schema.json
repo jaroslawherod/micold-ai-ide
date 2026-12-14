@@ -1,0 +1,116 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "micold-edge values",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["controlSite", "enrollment", "edge"],
+  "properties": {
+    "controlSite": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["linkUrl", "enrollUrl", "caPin"],
+      "properties": {
+        "linkUrl": { "type": "string", "pattern": "^wss://[^/\\s]+(/\\S*)?$" },
+        "enrollUrl": { "type": "string", "pattern": "^https://[^/\\s]+(/\\S*)?$" },
+        "caPin": { "type": "string", "minLength": 8 }
+      }
+    },
+    "enrollment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["secretName", "secretKey"],
+      "properties": {
+        "secretName": { "type": "string", "minLength": 1 },
+        "secretKey": { "type": "string", "minLength": 1 }
+      }
+    },
+    "edge": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "maxLength": 40,
+          "pattern": "^[a-z0-9]([a-z0-9]|-[a-z0-9])*$"
+        }
+      }
+    },
+    "grafana": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "url": { "type": "string" },
+        "tokenSecret": { "type": "string" },
+        "tokenSecretKey": { "type": "string", "minLength": 1 },
+        "allowWrite": { "type": "boolean" }
+      }
+    },
+    "kubernetes": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "namespaces": {
+          "type": "array",
+          "items": { "type": "string", "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$" },
+          "uniqueItems": true
+        },
+        "clusterWide": { "type": "boolean" },
+        "acknowledgeClusterWide": { "type": "boolean" },
+        "allowWrite": { "type": "boolean" },
+        "writeVerbs": {
+          "type": "array",
+          "items": { "enum": ["create", "update", "patch", "delete"] },
+          "uniqueItems": true
+        }
+      }
+    },
+    "runners": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "enabled": { "type": "boolean" } }
+    },
+    "image": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["repository"],
+      "properties": {
+        "repository": { "type": "string", "minLength": 1 },
+        "tag": { "type": "string" },
+        "digest": { "type": "string", "pattern": "^(sha256:[0-9a-f]{64})?$" },
+        "pullPolicy": { "enum": ["Always", "IfNotPresent", "Never"] }
+      }
+    },
+    "images": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "grafana": { "$ref": "#/definitions/pinnedImage" },
+        "kubernetes": { "$ref": "#/definitions/pinnedImage" }
+      }
+    },
+    "ports": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "grafana": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "kubernetes": { "type": "integer", "minimum": 1, "maximum": 65535 }
+      }
+    },
+    "resources": { "type": "object" }
+  },
+  "definitions": {
+    "pinnedImage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["repository", "tag", "digest"],
+      "properties": {
+        "repository": { "type": "string", "minLength": 1 },
+        "tag": { "type": "string", "minLength": 1 },
+        "digest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" }
+      }
+    }
+  }
+}

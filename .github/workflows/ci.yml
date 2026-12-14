@@ -23,10 +23,13 @@ on:
 # One live run per pull request. `labeled` fires once per label, so a PR opened with labels already
 # attached -- every Dependabot PR -- started a full pipeline per label for the same commit and queued
 # the runners behind five copies. A newer run supersedes an older one safely: its payload carries
-# every label on the PR at that moment, `full-ci` included. Pushes to main key on the run id, so they
-# never cancel each other.
+# every label on the PR at that moment, `full-ci` included.
+# Pushes to main share one group, `ci-main`, without cancelling (#2577): one run goes, one waits, and
+# a newer push replaces the waiting one, so main runs the commit in progress and then the latest
+# waiting one; the commits in between get no run. The nightly and a dispatch key on their run id and
+# are never dropped.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  group: ci-${{ (github.event_name == 'push' && github.ref == 'refs/heads/main' && 'main') || github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -43,7 +46,7 @@ env:
   # #2382: every rust-cache step saves only on main (pushes and the nightly) with `save-if`; a pull
   # request restores main's cache, keyed by job, toolchain and Cargo.lock, and writes none. PR copies
   # of the same caches had pushed the repository past GitHub's 10 GB limit, which evicted main's.
-  # `mutants` runs on pull requests only, so it saves its own, from shard 0 only (#2441).
+  # `mutants` runs on demand and nightly, not on main pushes, so it saves its own, from shard 0 only (#2441).
   CARGO_TARGET_DIR: target
   # The wall-clock budget tests: instrumentation slows them past their bounds (PR #1933's first run:
   # ten_busy_sessions_are_all_saved_within_the_bound lost a session's save), so `test` leaves them out
@@ -95,7 +98,7 @@ jobs:
       # #2475: the e2e jobs (kube-e2e, local-stack-kind, client-e2e-stack) run when this is true: on
       # every event but a pull request, and on a pull request labeled `run-e2e` (or `full-ci`/`ci:full`).
       run_e2e: ${{ steps.verdict.outputs.run_e2e }}
-      # #2568: `mutants` runs on a pull request labeled `run-mutants` (or `full-ci`/`ci:full`) and on a dispatch.
+      # #2568: `mutants` runs on a pull request labeled `run-mutants` (or `full-ci`/`ci:full`), on a dispatch and nightly.
       run_mutants: ${{ steps.verdict.outputs.run_mutants }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -131,9 +134,9 @@ jobs:
           # #2475: e2e on demand. Only a pull request without the label skips them.
           if [ "${{ github.event_name }}" != pull_request ] || [ "$FORCE_FULL_CI" = true ] \
             || [ "$E2E_LABEL" = true ]; then echo "run_e2e=true"; else echo "run_e2e=false"; fi >> "$GITHUB_OUTPUT"
-          # #2568: mutants on demand: the `run-mutants` label (or full-ci), or a dispatch. A pull
-          # request without the label, and a push, skip them (advisory; a scheduled run is a follow-up).
-          if [ "${{ github.event_name }}" = workflow_dispatch ] || { [ "${{ github.event_name }}" = pull_request ] \
+          # #2568: mutants on demand: the `run-mutants` label (or full-ci), a dispatch, or the nightly.
+          # A pull request without the label, and a push, skip them (advisory).
+          if [ "${{ github.event_name }}" = workflow_dispatch ] || [ "${{ github.event_name }}" = schedule ] || { [ "${{ github.event_name }}" = pull_request ] \
             && { [ "$FORCE_FULL_CI" = true ] || [ "$MUTANTS_LABEL" = true ]; }; }; then echo "run_mutants=true"; else echo "run_mutants=false"; fi >> "$GITHUB_OUTPUT"
           cat "$RUNNER_TEMP/offenders.txt"
           # #2382: the build plan. A plan that does not parse is dropped (empty), and every consumer
@@ -800,11 +803,12 @@ jobs:
   # timed out before testing a mutant), so the mutants are split over 4 shards, each capped at 45
   # minutes, and it is skipped on a documentation-only change. Whether red blocks is
   # GUARDRAIL_MUTANTS_BLOCK (advisory by default). #2568: on demand only (label `run-mutants`,
-  # `full-ci`/`ci:full`, or a dispatch, which diffs against main); a skipped job satisfies `ci-complete`.
+  # `full-ci`/`ci:full`, or a dispatch, which diffs against main; and the nightly, which diffs against the
+  # commit of the previous nightly and files one issue for a survivor: `mutants-report`). A skipped job satisfies `ci-complete`.
   mutants:
     name: mutants on the diff (${{ matrix.shard }}/4)
     needs: classify
-    if: ${{ !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch') && needs.classify.result == 'success' && needs.classify.outputs.run_mutants == 'true' && needs.classify.outputs.docs_only != 'true' && needs.classify.outputs.plan_rust == 'true' }}
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && needs.classify.result == 'success' && needs.classify.outputs.run_mutants == 'true' && needs.classify.outputs.docs_only != 'true' && needs.classify.outputs.plan_rust == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
@@ -822,10 +826,28 @@ jobs:
           # #2441: the key is the job id, not the shard, so all 4 shards share one entry; only
           # shard 0 saves it, the others would fail to reserve the same key.
           save-if: ${{ matrix.shard == 0 }}
-      - name: Fetch the base branch
+      - name: Pick the base
+        id: base
+        # A pull request: its base branch. A dispatch: main. The nightly: the commit of the previous
+        # scheduled run (what main gained since), else the last commit a day old, else the parent.
         env:
           BASE: ${{ github.base_ref || 'main' }}
-        run: git fetch --no-tags origin "$BASE:refs/remotes/origin/$BASE"
+          EVENT: ${{ github.event_name }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          if [ "$EVENT" = schedule ]; then
+            ref="$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?event=schedule&status=completed&per_page=5" \
+              --jq "[.workflow_runs[] | select(.id != $RUN_ID)][0].head_sha // empty" 2>/dev/null || true)"
+            { [ -n "$ref" ] && git cat-file -e "$ref^{commit}" 2>/dev/null; } \
+              || ref="$(git rev-list -1 --before='24 hours ago' HEAD)"
+            [ -n "$ref" ] || ref="HEAD~1"
+          else
+            git fetch --no-tags origin "$BASE:refs/remotes/origin/$BASE"
+            ref="origin/$BASE"
+          fi
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
       - name: Allow the namespace tests the unmutated baseline runs
         # Same setup as the test job: the orchestrator netns proof runs under `unshare -rn` and
         # `strace`, which ubuntu-24.04 restricts through AppArmor.
@@ -849,15 +871,41 @@ jobs:
           sudo install -m 0755 cargo-mutants /usr/local/bin/
       - name: Mutate the changed lines
         env:
-          BASE: ${{ github.base_ref || 'main' }}
+          BASE: ${{ steps.base.outputs.ref }}
           MUTANTS_SHARD: ${{ matrix.shard }}/4
-        run: scripts/mutants-diff.sh "origin/$BASE" mutants-diff-out
+        run: scripts/mutants-diff.sh "$BASE" mutants-diff-out
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
           name: mutants-diff-${{ matrix.shard }}
           path: mutants-diff-out
           retention-days: 7
+
+  # #2568: the nightly's survivors, in ONE tracking issue (opened, or commented on while open).
+  # Advisory: it never fails the run, and is not in `ci-complete`'s needs.
+  mutants-report:
+    name: mutants tracking issue
+    needs: mutants
+    if: ${{ !cancelled() && github.event_name == 'schedule' && needs.mutants.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: mutants-diff-*
+          path: mutants-artifacts
+      - name: File the survivors
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: scripts/mutants-report.sh mutants-artifacts
 
   # Feature 027. The sandbox adapter layer is tested by the `test` job above, against an injected
   # fake runner with nothing installed. This job covers the part a fake cannot: that the argv we construct
