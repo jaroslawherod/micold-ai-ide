@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/2341_make-jira-and-github-issues-integration-a
 - **Started**: 2026-12-10
 - **Phase**: implement (M2)
-- **Next step**: M2 review A round 2, push, PR
+- **Next step**: M2 PR open, CI and merge (orchestrator)
 
 ## Pull requests
 
@@ -89,6 +89,8 @@ table was updated to match (speckit-analyze I3, review F1).
 | Review B M1 | 3 | M1 | 8b70c1a49c0490a494cb9ae6c6f6a484db36eebd | a2ee0c7780e9d8e332fa7a27389c2f7e7fef9b34:8b70c1a49c0490a494cb9ae6c6f6a484db36eebd | CLEAN: no plan drift, tsc clean, schema additive over main; Rust: scoped gate fmt+clippy green, M1 tests pass (core schema 5, orchestrator ws_project_tracker 10); core lib process::tests x2 fail locally, pre-existing, untouched file [conformance, sonnet re-review of the second rebase onto main] |
 | Review A M2 | 1 | origin/main...HEAD | f5be18e47eec7fb3556a36b4c0b22b819efaa5b0 | c2e4ff4390287f1c292e0d76d4e839545f3dc6b5:f5be18e47eec7fb3556a36b4c0b22b819efaa5b0 | CHANGES: r1 1 MAJOR (fmt: `jira_api` module order in orchestrator/mod.rs; fixed by cargo fmt), 3 MINOR (F4 doc of `find_project` moved back, fixed; F2 env read in `JiraCloud::post`, F3 `check()` drops a connection on a bad base_url: Follow-ups); D6 points left out as settled [code-review high, opus] |
 | Review B M2 | 1 | origin/main...HEAD | f5be18e47eec7fb3556a36b4c0b22b819efaa5b0 | c2e4ff4390287f1c292e0d76d4e839545f3dc6b5:f5be18e47eec7fb3556a36b4c0b22b819efaa5b0 | CHANGES: 1 MAJOR (M2 gate list missing; fixed, prose only: ledger *Gates (M2)*), 1 MINOR (T018 no red observed: accepted, the pure `base_url` test was written with the code). Verify: ws_github_api 7, ws_jira 6, client 110 passed; kind e2e CI only; no plan drift [conformance, sonnet] |
+| Review A M2 | 2 | fix diff | 7828e58834b089e9c276087d32f5e625a658f866 | 2de911a777a25778a4f535ea9d682dfa2ba52c93:7828e58834b089e9c276087d32f5e625a658f866 | CLEAN: r2 confirms F1 (fmt --check exits 0) and F4 fixed, the Internal-on-store-failure decline stands [sonnet re-review] |
+| Review B M2 | 1 | M2 | 7828e58834b089e9c276087d32f5e625a658f866 | c2e4ff4390287f1c292e0d76d4e839545f3dc6b5:f5be18e47eec7fb3556a36b4c0b22b819efaa5b0 | MINOR-ONLY: r1 MAJOR (gate list) fixed prose only in the ledger, MINOR T018 red accepted; bound to the head of review A's fmt and doc fix, no code change of B's own [conformance, sonnet] |
 
 ## Declined review findings
 
