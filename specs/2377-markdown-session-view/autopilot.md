@@ -79,6 +79,7 @@ M1 holds US1 and US2 (25 tasks, over the split size): the renderer swap cannot r
 | Review B M3 | 2 | 2560 | a204c95a26ec3a02dc5ede5d0802f6bc5356459c | 282f4434a272515fd49ea673fd3cfafbaedc5b2d:a204c95a26ec3a02dc5ede5d0802f6bc5356459c | CLEAN: T046 conformance checked in the same sonnet round; not counted |
 | Close review | 1 | 2567 | 6cf04af1a3c96b2039910f7aacc157e066de06c4 | 469f7abeac64af8a0f437dd5e5fddd1f5139e20c:77c90c7d22cf5804c98be119396f1adb1e9d7970 | CHANGES: 2 MAJOR 3 MINOR, all fixed (F1 per-engine e2e assertion reverted; F2 T055 reopened) |
 | Close review | 2 | 2567 | 6cf04af1a3c96b2039910f7aacc157e066de06c4 | c75af89f372c14a0ebb09a3a7db36df881e48db2:77c90c7d22cf5804c98be119396f1adb1e9d7970 | CLEAN (2 MINOR fixed, prose only: T054, T052 wording) |
+| Close review | 3 | 2567 | e5553c0e590b15ee37d0377c1372b0d2e40660f9 | 7607b11893793ade2f7493a37752b5255876ff97:e5553c0e590b15ee37d0377c1372b0d2e40660f9 | CLEAN: fix diff 6cf04af1a..e5553c0e5 (sonnet; spec Status line + ledger only, merge 77c90c7d2 already in round 2's head); not counted |
 
 ## Declined review findings
 
