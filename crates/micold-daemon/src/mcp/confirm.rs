@@ -880,6 +880,29 @@ mod tests {
     }
 
     #[test]
+    fn a_repeated_call_leaves_a_retained_prompt_a_follow_up_waits_on_and_replaces_a_closed_one() {
+        let t0 = Instant::now();
+        let (mut registry, id, _) = retained(t0);
+        let follow_up = registry.claim(id, sid(1), &key(9)).unwrap();
+        let Follow::Wait { mut answer, .. } = registry.follow(follow_up, t0) else {
+            panic!("a retained request is waited on");
+        };
+        let opened = registry.open(request(sid(1)), key(9), Binding::None, t0);
+        assert!(
+            opened.withdrawn.is_empty(),
+            "a live waiter keeps its prompt"
+        );
+        assert_eq!(registry.replay(t0).len(), 2);
+        // Once that follow-up is gone, the next repeat replaces the prompt.
+        answer.close();
+        let opened = registry.open(request(sid(1)), key(9), Binding::None, t0);
+        assert_eq!(opened.withdrawn.len(), 1);
+        assert!(
+            matches!(opened.withdrawn[0], DaemonMsg::ConfirmationWithdrawn { id: w } if w == id)
+        );
+    }
+
+    #[test]
     fn abandoning_withdraws_a_waiting_prompt_but_never_a_retained_one() {
         let t0 = Instant::now();
         let mut registry = Registry::default();
