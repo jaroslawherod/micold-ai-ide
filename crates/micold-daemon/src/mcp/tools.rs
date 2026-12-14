@@ -828,6 +828,7 @@ async fn ask_user(
     };
     if let Some(follow_up) = asking.follow_up {
         let (asked_target, asked_binding) = tokio::select! {
+            biased; // an answer already given wins over a hangup in the same poll (#2466)
             answer = state.follow_up(follow_up) => answer?,
             () = asking.hangup.cancelled() => return ConfirmOutcome::Abandoned.into_result(),
         };
@@ -856,9 +857,22 @@ async fn ask_user(
         loss,
         self_targeted,
     };
+    unless_hung_up(state.confirm(request, asking.key, binding), &asking.hangup)
+        .await
+        .into_result()
+}
+
+/// The user's answer to `confirm`, or [`ConfirmOutcome::Abandoned`] when the agent hangs up first.
+/// An answer already given wins over a hangup seen in the same poll: the user accepted before the
+/// agent left, so the accepted operation runs (#2466). Unbiased, `select!` picks either at random.
+async fn unless_hung_up(
+    confirm: impl std::future::Future<Output = ConfirmOutcome>,
+    hangup: &CancellationToken,
+) -> ConfirmOutcome {
     tokio::select! {
-        outcome = state.confirm(request, asking.key, binding) => outcome.into_result(),
-        () = asking.hangup.cancelled() => ConfirmOutcome::Abandoned.into_result(),
+        biased;
+        outcome = confirm => outcome,
+        () = hangup.cancelled() => ConfirmOutcome::Abandoned,
     }
 }
 
@@ -3191,6 +3205,33 @@ mod parent_target_tests {
         let sessions = [(sid(1), Some("P"), &IDLE), (sid(2), Some("P"), &failed)];
         assert_eq!(parent_target(sessions, Some("P")), None);
         assert_eq!(parent_target(sessions, None), None);
+    }
+}
+
+#[cfg(test)]
+mod unless_hung_up_tests {
+    use super::*;
+
+    /// #2466: the user answered, then the agent hung up before the call task ran again. The
+    /// answer stands, so an accepted removal still runs. Repeated because an unordered race
+    /// loses only about half the time.
+    #[tokio::test]
+    async fn an_answer_given_before_the_hangup_wins() {
+        let hangup = CancellationToken::new();
+        hangup.cancel();
+        for _ in 0..64 {
+            let outcome =
+                unless_hung_up(std::future::ready(ConfirmOutcome::Allowed), &hangup).await;
+            assert!(matches!(outcome, ConfirmOutcome::Allowed), "{outcome:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_hangup_with_no_answer_abandons_the_request() {
+        let hangup = CancellationToken::new();
+        hangup.cancel();
+        let outcome = unless_hung_up(std::future::pending(), &hangup).await;
+        assert!(matches!(outcome, ConfirmOutcome::Abandoned), "{outcome:?}");
     }
 }
 

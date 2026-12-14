@@ -28,6 +28,12 @@ Check after creating: `gh pr view <n> --json title,body -q '.title, .body' | gre
 prints at least 2; else `gh pr edit`. No **Issue** in the ledger: return `FAILED`; the
 orchestrator opens one first.
 
+**Chore: flow against CI.** Before opening, run `scripts/classify-change.sh origin/main HEAD | grep
+'^docs_only='` (git only, seconds). A docs-only chore expects `docs_only=true`; any other chore
+expects `false`. Put one line in the body: `Flow: chore (docs-only), CI classify docs_only=true`. A
+mismatch is reported there too (`MISMATCH: …`) and read by the orchestrator: the diff or
+`.gitattributes` is wrong, so find which before the PR opens.
+
 Keep the prefix exact: release-please builds the changelog from it, and CI's user-guide gate fires
 on `feat`. `NNN` is the spec directory's number.
 

@@ -844,15 +844,18 @@ jobs:
     name: sandbox against a real runtime (linux)
     # #2382 M4b: starts at once; a red cheap check cancels it (`fail-fast`).
     needs: classify
-    # Pull requests run it only when a path declared `micold-daemon-runtime` changed (or the
-    # `full-ci` label forces `daemon_runtime=true`); main pushes and the nightly schedule always run
-    # it. A skipped job satisfies `ci-complete`. An unset output (classify failed) is not 'true',
-    # but then `docs_only` is unset too and `classify` itself is red, which blocks `ci-complete`.
+    # #2527: ~19 min, the longest job of a run, and the `micold-daemon-runtime` path gate (#954) does
+    # not spare most pull requests (any change under crates/micold-core or crates/micold-daemon sets
+    # it). So, like the e2e jobs (#2475), it runs on a pull request on demand (label `run-e2e`,
+    # `full-ci`/`ci:full`, or a dispatch); main pushes, the nightly and the release dispatch always
+    # run it, so nothing it tests is dropped. A skipped job satisfies `ci-complete`. An unset output
+    # (classify failed) is not 'true', but then `docs_only` is unset too and `classify` itself is
+    # red, which blocks `ci-complete`.
     if: >-
       ${{ !cancelled()
       && needs.classify.result == 'success'
       && needs.classify.outputs.docs_only != 'true'
-      && (github.event_name != 'pull_request' || needs.classify.outputs.daemon_runtime == 'true') }}
+      && needs.classify.outputs.run_e2e == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -946,10 +949,13 @@ jobs:
     name: remote daemon over a real sshd (linux)
     # #2382 M4b: starts at once; a red cheap check cancels it (`fail-fast`).
     needs: classify
-    # Pull requests run it only when a path declared `micold-daemon-runtime` changed (or the
-    # `full-ci` label forces `daemon_runtime=true`); main pushes and the nightly schedule always run
-    # it. A skipped job satisfies `ci-complete`. An unset output (classify failed) is not 'true',
-    # but then `docs_only` is unset too and `classify` itself is red, which blocks `ci-complete`.
+    # #2527: ~19 min, the longest job of a run, and the `micold-daemon-runtime` path gate (#954) does
+    # not spare most pull requests (any change under crates/micold-core or crates/micold-daemon sets
+    # it). So, like the e2e jobs (#2475), it runs on a pull request on demand (label `run-e2e`,
+    # `full-ci`/`ci:full`, or a dispatch); main pushes, the nightly and the release dispatch always
+    # run it, so nothing it tests is dropped. A skipped job satisfies `ci-complete`. An unset output
+    # (classify failed) is not 'true', but then `docs_only` is unset too and `classify` itself is
+    # red, which blocks `ci-complete`.
     if: >-
       ${{ !cancelled()
       && needs.classify.result == 'success'
@@ -1258,6 +1264,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # the user-guide gate below compares against the merge base
+      # #2476: the completeness check of a documentation-only change. Every file a touched spec
+      # directory, skill or agent requires is still there; it judges no wording and takes seconds.
+      # Its own cases first, as for the gates below. Pull requests only: a push to main was checked.
+      - name: The completeness check's own cases
+        run: scripts/tests/check-doc-set-complete.test.sh
+      - name: Every file a touched doc set requires is present
+        if: github.event_name == 'pull_request'
+        run: |
+          git fetch --quiet origin "${{ github.base_ref }}"
+          scripts/check-doc-set-complete.sh "origin/${{ github.base_ref }}" HEAD
       - name: Required user-guide docs exist
         run: |
           test -f docs/user-guide/sandboxed-daemon.md
