@@ -41,6 +41,10 @@ expect LICENSE                                    set
 expect .claude/skills/reclaim-disk/SKILL.md       set
 expect .claude/agents/autopilot-unit.md           set
 expect .orchestrator/ledger.md                    set
+expect .specify/memory/constitution.md            set
+expect .specify/templates/plan-template.md        set
+expect .specify/extensions/tdd/commands/speckit.tdd.run.md set
+expect .specify/extensions/tdd/templates/tdd-loop-playbook.md set
 
 echo
 echo "== deleted paths still classify (check-attr never touches the worktree) =="
@@ -97,6 +101,12 @@ expect crates/micold-core/README.md               unspecified
 # Only `skills/` under `.claude`; the rest of that directory is the app's runtime state.
 expect .claude/worktrees/feat-x/src/lib.rs        unspecified
 expect .claude/settings.local.json                unspecified
+# Only the `.specify` prose; scripts and config there are read by tooling.
+expect .specify/scripts/bash/common.sh            unspecified
+expect .specify/extensions.yml                    unspecified
+expect .specify/feature.json                      unspecified
+expect .specify/workflows/speckit/workflow.yml    unspecified
+expect .specify/extensions/tdd/extension.yml      unspecified
 
 echo
 if [ "$failures" -ne 0 ]; then
