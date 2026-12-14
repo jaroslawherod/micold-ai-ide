@@ -180,6 +180,10 @@ already had keep the kind they were created with.
   INI, diff, Go, HTML and XML, CSS, SQL and Markdown, also under their usual short names (`ts`,
   `py`, `golang`, `jsonc` and the like). A block still being written, a block with no or another
   language, and a block over 20,000 characters stay plain.
+- **While the agent writes**: a reply grows in place, and the parts already shown stay where they
+  are. An open code block grows as code, without its fence characters. A link or an emphasis shows
+  as typed, such as `[text](http://ex` or `**word`, until it is complete, then as a link or in bold.
+  A table's header row shows as text until the dashed line under it arrives.
 - **Tool cards**: each tool call and its result are one card with the tool's name, a one-line summary
   of what it was asked to do, and a status: **Running** while the result has not arrived, **Done**, or
   **Failed** when the result is an error (an icon and the word, not colour alone). Cards start

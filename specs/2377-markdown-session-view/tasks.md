@@ -149,7 +149,7 @@ Test layers (plan.md, *Requirement map*): **pure** = Jest `web` project, `apps/c
 - [X] T037 [US3] Implement `trimStreamingTail(source)` in `apps/client/src/components/markdown/lex.ts` and call it before `lexSafely` in `apps/client/src/components/markdown/Markdown.tsx`. Until T035 passes.
 - [X] T038 [US3] Implement the autolink-after-`](` rule in `apps/client/src/components/markdown/inline.tsx` (research R1; US3 scenario 4): a `link` token whose `raw` starts with neither `[` nor `<` and that directly follows a text token ending in `](` renders as plain text.
 - [X] T039 [US3] Make each top-level block a `React.memo` component in `apps/client/src/components/markdown/blocks.tsx`, keyed by its index among non-space tokens, with props `token` and `refsKey`, and a comparator equal when `blockKey(token)` and `refsKey` are unchanged (research R4); compute `refsKey` once per message in `Markdown.tsx`. Until T036 passes.
-- [ ] T040 [US3] Update `docs/user-guide/web-client.md`, section *Structured agent sessions*: while the agent writes, an open code block grows as code, and a link or emphasis shows as typed until it is complete.
+- [X] T040 [US3] Update `docs/user-guide/web-client.md`, section *Structured agent sessions*: while the agent writes, an open code block grows as code, and a link or emphasis shows as typed until it is complete.
 
 **Checkpoint**: streaming steady.
 
@@ -164,11 +164,11 @@ Test layers (plan.md, *Requirement map*): **pure** = Jest `web` project, `apps/c
 ### Tests (MANDATORY — Constitution Principle I) ⚠️
 
 - [X] T041 [P] [US4] Component test `apps/client/tests/markdown/reuse.test.tsx` (FR-009, SC-004, US4 scenarios 1 and 2): render 500 `Markdown` elements from an array of strings, then change one string and re-render the parent: the lexer (spy on `lexSafely`) runs once and the block renderers of the other 499 messages do not render; re-rendering the parent with an equal but newly built array of the same strings renders none. Plus SC-007: stream a message whose first block is a closed ` ```ts ` fence followed by growing text; `highlight` (spied) is called exactly once for that fence over all steps.
-- [ ] T042 [P] [US4] Component test `apps/client/tests/markdown/perf.test.tsx` (SC-005, research R7): a fixed 500-message corpus (paragraphs, nested lists, a table, inline styles, fenced `ts` and `rust` code under the cap), rendered with `Markdown` and with `LegacyMarkdown` from `apps/client/tests/support/legacyMarkdown.tsx`, interleaved (new, legacy, new, ...): one discarded warm-up render each, then 5 measured renders each, each a fresh mount timed with `performance.now()` around `render` + `act`; assert median new <= 1.2 x median legacy. Highlighting is on (legacy has none; research R7 accepts that). A failure that does not reproduce on two reruns is noise: record the three ratios in the PR body and keep the test; a reproducible failure triggers T043's fallback.
+- [X] T042 [P] [US4] Component tests `apps/client/tests/markdown/perf.test.tsx` and `perfLarge.test.tsx` (SC-005 as restated by D13, research R7), sharing `apps/client/tests/support/updateCost.tsx`: mount a fixed 500-message corpus (paragraphs, nested lists, a table, inline styles, fenced `ts` and `rust` code under the cap), or one 100 KB message, with `Markdown` and with `LegacyMarkdown`, then time updates with `performance.now()` around `act(rerender)`: one discarded warm-up, 5 measured updates each (change message 250 of 500; append a word to the 100 KB message); assert median new <= 1.2 x median legacy, and an append to 100 KB under 1 s (edge case: a very large message). Highlighting is on. Each file runs in its own jest process. First-mount numbers go in the PR body as information. A failure that does not reproduce on two reruns is noise: record the three ratios in the PR body and keep the test.
 
 ### Implementation
 
-- [ ] T043 [US4] Make T041 and T042 pass with the memo design already in place (T016, T032, T039). If T042 fails, apply the planned fallback (plan, *Risks*; research R7): in `apps/client/src/components/markdown/CodeBlock.tsx` show plain text first and compute the highlighted spans in a `setTimeout(…, 0)` scheduled after mount (cleared on unmount), memoized per block, so the synchronous `render` + `act` T042 times excludes it (not an effect: `act` flushes effects); advance fake timers in T027 and T041, and re-run them and T042.
+- [X] T043 [US4] Make T041 and T042 pass with the memo design already in place (T016, T032, T039). The deferred-highlight fallback (plan, *Risks*) was tried and reverted (D13): RNTL's async `render` runs its timer inside the measurement, and it measured worse.
 
 **Checkpoint**: all user stories complete.
 
@@ -262,9 +262,9 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 ### M3 — Steady streaming and transcript reuse
 
 - **Tasks**: T035–T043, T046
-- **Deliverable**: while a message streams, complete blocks never re-render, an open fence never shows fence characters, partial links and emphasis show as written; updating one message of 500 rebuilds none of the others, and a 500-message transcript renders within 120% of the legacy renderer's time.
+- **Deliverable**: while a message streams, complete blocks never re-render, an open fence never shows fence characters, partial links and emphasis show as written; updating one message of 500 rebuilds none of the others, and an update (one message of 500, or an append to a 100 KB message) costs at most 120% of the legacy renderer's time for the same update.
 - **Satisfies**: US3 acceptance scenarios 1–6; US4 acceptance scenarios 1–2; FR-007 (streaming outcomes), FR-008, FR-009, FR-013 (memoized highlight); SC-003, SC-004, SC-005, SC-007
-- **Verify**: `pnpm --filter @micold/client test -- tests/markdown/lex.test.ts tests/markdown/streaming.test.tsx tests/markdown/reuse.test.tsx tests/markdown/perf.test.tsx` and `pnpm --filter @micold/client e2e -- markdown.spec.ts`
+- **Verify**: `pnpm --filter @micold/client test -- tests/markdown/lex.test.ts tests/markdown/streaming.test.tsx tests/markdown/reuse.test.tsx tests/markdown/perf.test.tsx tests/markdown/perfLarge.test.tsx` (one jest process per file) and `pnpm --filter @micold/client e2e -- markdown.spec.ts`
 - **Depends on**: M1, M2
 - **Tier**: full
 

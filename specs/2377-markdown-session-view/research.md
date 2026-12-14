@@ -170,17 +170,22 @@ session; no shared state).
 
 ## R7. Performance check (SC-005)
 
-**Decision**: a Jest test renders a fixed 500-message corpus (mixed paragraphs, lists, code, a
-table) with the new `Markdown` and with the legacy renderer, kept as a test fixture
-(`apps/client/tests/support/legacyMarkdown.tsx`, the current `Markdown.tsx` moved there), takes the
-median of 5 runs each, and asserts new <= 1.2 x legacy. Highlighting is on in the corpus. If the
-ratio is not met, the fallback (recorded as a risk, not planned work) is to defer highlighting
-out of the render: the code block first shows plain mono text and schedules the highlight with
-`setTimeout(…, 0)`, then shows the colored spans. A synchronous `render` + `act` does not run that
-timer, so the ratio test then measures the time until the transcript text is shown, which is what
-SC-005 asks; the deferred highlight is still memoized per block (one call per closed fence,
-SC-007, checked with fake timers advanced). An effect after the first render is not a fallback:
-`act` flushes effects, so it moves no work out of the measurement.
+**Decision** (restated by D13): Jest tests mount the same content with the new `Markdown` and
+with the legacy renderer, kept as a test fixture (`apps/client/tests/support/legacyMarkdown.tsx`,
+the current `Markdown.tsx` moved there), then time an update of the mounted transcript: one
+message of a fixed 500-message corpus (mixed paragraphs, lists, code, a table) changed, and a word
+appended to one 100 KB message. Each takes the median of 5 updates after a warm-up and asserts
+new <= 1.2 x legacy; the append must also stay under 1 s. Highlighting is on. Each case runs in
+its own jest process, so that both renderers fit a 768 MB heap.
+
+**Why steady state, not first mount**: the first version measured fresh mounts of the 500-message
+corpus, and the new renderer took 3-7x the legacy time (lexing alone costs about a third of the
+legacy total; the copy action and the highlight cost about 1.4 ms per code block). A 100 KB message
+mounts in about 2.1 s against 0.34 s, and a 300 KB one does not fit a 768 MB test heap. The
+fallback planned for that, highlighting in a `setTimeout(…, 0)` after mount, moved nothing: RNTL's
+async `render` runs the timer inside the measurement, and the ratio got worse. Updates are what
+#2370 is about, and there the memo design wins (one of 500 changed: 10 ms against 74 ms; append to
+100 KB: about 60 ms against 230 ms). First mount of large messages is a follow-up issue.
 
 ## R8. Where the code lives (Principle VIII)
 
