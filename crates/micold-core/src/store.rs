@@ -2305,6 +2305,7 @@ mod worktree_parent_tests {
                         parent: ParentRef::Worktree(parent),
                         removed: false,
                         last_name: "p".into(),
+                        depth: Some(2),
                     },
                 )]),
             )]),
@@ -2329,6 +2330,28 @@ mod worktree_parent_tests {
         assert_eq!(link.parent, ParentRef::Worktree(parent));
         assert!(!link.removed);
         assert_eq!(link.last_name, "p");
+        assert_eq!(
+            link.depth,
+            Some(2),
+            "the stored depth survives a round trip"
+        );
+    }
+
+    #[test]
+    fn a_links_depth_survives_a_project_relocation() {
+        let (old, new) = (Path::new("/old/project"), Path::new("/new/project"));
+        let (mut ws, _, child) = workspace_with_links(old);
+        let state = StoredProjectState::from_workspace(&ws, old);
+        let text = serde_json::to_string(&state).unwrap();
+        let moved: StoredProjectState = serde_json::from_str(&text).unwrap();
+        ws.worktree_parents.clear();
+        ws.worktree_parents
+            .insert(new.to_path_buf(), moved.worktree_parents);
+        assert_eq!(
+            ws.worktree_parents[new][&child].depth,
+            Some(2),
+            "the project state holds no path, so a moved project keeps every depth"
+        );
     }
 
     #[test]
@@ -2353,12 +2376,13 @@ mod worktree_parent_tests {
         assert_eq!(json["worktree_ids"]["p"], json!(parent));
         assert_eq!(
             json["worktree_parents"][json!(child).as_str().unwrap()],
-            json!({"parent": {"worktree": parent}, "removed": false, "last_name": "p"})
+            json!({"parent": {"worktree": parent}, "removed": false, "last_name": "p", "depth": 2})
         );
         let root = ParentLink {
             parent: ParentRef::Default,
             removed: false,
             last_name: String::new(),
+            depth: None,
         };
         assert_eq!(serde_json::to_value(&root).unwrap()["parent"], "default");
     }
