@@ -2021,8 +2021,8 @@ export type ServerMessage1 =
     }
   | {
       /**
-       * The daemon may change its start script: it started with a configuration file and is not
-       * a pod daemon.
+       * The daemon may change its start script: it started with a configuration file that its
+       * image or chart does not fix (a pod daemon's does).
        */
       editable: boolean;
       /**
@@ -2033,7 +2033,8 @@ export type ServerMessage1 =
     }
   | {
       /**
-       * The daemon may change it: it started with a configuration file and is not a pod daemon.
+       * The daemon may change it: it started with a configuration file that its image or chart
+       * does not fix (a pod daemon's does).
        */
       editable: boolean;
       /**
@@ -2895,8 +2896,8 @@ export interface DaemonDetail {
    */
   id: string;
   /**
-   * Its runtime: `kubernetes`, the only one (#2492). A daemon that has not yet been upgraded
-   * may still report the kind it registered with.
+   * The runtime it registered with. Kubernetes is the only runtime (#2492): `kubernetes`, though
+   * a daemon still running a build from before #2492 reports the kind it started as.
    */
   kind: string;
   /**
