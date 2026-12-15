@@ -136,6 +136,8 @@ pub struct Shared {
     /// The last memory state each daemon pushed (#2383, FR-012), by daemon id; a daemon that has
     /// no memory figures is absent. Held in memory only: a daemon pushes again when it links.
     memories: Mutex<std::collections::BTreeMap<String, micold_core::memory::MemorySnapshot>>,
+    /// The Claude sign-in state each daemon last reported (#1952), in memory only.
+    claude_states: Mutex<std::collections::BTreeMap<String, micold_core::claude_state::ClaudeStateReport>>,
     /// The tokens handed to daemons for work in hand (#2126 M5b, FR-010).
     handovers: handovers::Handovers,
     /// The tasks handed to daemons and what a daemon restart did to them (#2126 M9, FR-023).
@@ -165,6 +167,7 @@ impl Shared {
             env_notices: Mutex::default(),
             env_notice_store: std::sync::OnceLock::new(),
             memories: Mutex::default(),
+            claude_states: Mutex::default(),
             handovers: handovers::Handovers::default(),
             tasks: task_book::TaskBook::default(),
             edges: Arc::default(),
@@ -257,6 +260,28 @@ impl Shared {
                 held.remove(daemon);
             }
         }
+    }
+
+    /// Keep the Claude sign-in state `daemon` reported (#1952).
+    pub(crate) fn note_claude_state(
+        &self,
+        daemon: &str,
+        report: micold_core::claude_state::ClaudeStateReport,
+    ) {
+        self.claude_states
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(daemon.to_owned(), report);
+    }
+
+    /// The Claude sign-in state each daemon last reported.
+    pub(crate) fn claude_states(
+        &self,
+    ) -> std::collections::BTreeMap<String, micold_core::claude_state::ClaudeStateReport> {
+        self.claude_states
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
     }
 
     /// The memory state each daemon last pushed.

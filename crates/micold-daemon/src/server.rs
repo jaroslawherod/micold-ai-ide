@@ -429,6 +429,7 @@ pub async fn run() -> io::Result<()> {
     resume_after_restart(Arc::clone(&state)).await;
     spawn_memory_sampler(Arc::clone(&state));
     spawn_plan_usage_feed(Arc::clone(&state));
+    tokio::spawn(crate::claude_state::run(Arc::clone(&state)));
     spawn_mode_reports(Arc::clone(&state));
     spawn_model_answers(Arc::clone(&state));
     spawn_effort_answers(Arc::clone(&state));
@@ -1101,6 +1102,8 @@ where
     if let Some(memory) = state.memory().message() {
         state.send(id, memory);
     }
+    // The Claude sign-in state: "not checked" until the first check ends (#1952, FR-005).
+    state.send(id, state.claude_state().message());
     let (mut sink, mut incoming) = framed.split();
 
     // Writer task: drain this client's push channel to the wire. The channel already carries fully
@@ -1260,6 +1263,14 @@ where
                     .message()
                     .unwrap_or(DaemonMsg::Memory { snapshot: None }),
             ),
+            // Runs the check now, joining one in flight; its report goes to every client, the
+            // asker included (#1952, FR-011).
+            ClientMsg::ClaudeStateRefresh => {
+                let state = Arc::clone(state);
+                tokio::spawn(async move {
+                    state.check_claude_state().await;
+                });
+            }
             // The first answer to an agent's destructive request decides (feature 034, FR-014).
             ClientMsg::ConfirmationAnswer { id: prompt, allow } => {
                 state.answer_confirmation(prompt, allow)

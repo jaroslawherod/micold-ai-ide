@@ -52,6 +52,7 @@ pub mod link_status;
 pub mod local_time;
 pub mod markup;
 pub mod mcp;
+pub mod claude_state;
 pub mod memory;
 pub mod migration;
 pub mod naming;

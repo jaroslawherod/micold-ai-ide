@@ -80,6 +80,7 @@ pub const KINDS: &[&str] = &[
     "get_daemon_env_allowlist",
     "set_daemon_env_allowlist",
     "dismiss_env_notice",
+    "refresh_claude_state",
     "update_settings",
     "get_jira_token",
     "set_jira_token",
@@ -197,6 +198,7 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::ForgetDaemon { .. }
         | RequestBody::ReconnectDaemon { .. }
         | RequestBody::DismissEnvNotice { .. }
+        | RequestBody::RefreshClaudeState { .. }
         | RequestBody::RestartTask { .. }
         | RequestBody::EditReview { .. }
         | RequestBody::SetReviewed { .. }
@@ -268,6 +270,7 @@ pub fn sample(kind: &str) -> ClientRequest {
         | "get_label_mapping"
         | "get_daemon_env_allowlist"
         | "dismiss_env_notice"
+        | "refresh_claude_state"
         | "get_github_tokens"
         | "get_held_tokens" => r#","daemon":"d""#,
         "restart_task" => r#","daemon":"d","task":"t""#,
@@ -404,6 +407,28 @@ mod tests {
         ] {
             assert_eq!(classify(&sample(kind)), Access::Write, "{kind}");
         }
+    }
+
+    /// #1952 T014a (FR-010): no request carries a Claude credential, and a refresh is a write
+    /// (operator and owner), never a read for a viewer.
+    #[test]
+    fn claude_state_requests_carry_no_credential_and_refresh_is_a_write() {
+        for kind in KINDS {
+            assert!(
+                !kind.contains("claude_login") && !kind.contains("claude_credential"),
+                "{kind} would carry a Claude credential"
+            );
+        }
+        let request = sample("refresh_claude_state");
+        assert_eq!(classify(&request), Access::Write);
+        let value = serde_json::to_value(&request).unwrap();
+        let keys: BTreeSet<&str> = value
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        assert_eq!(keys, BTreeSet::from(["id", "type", "daemon"]));
     }
 
     #[test]

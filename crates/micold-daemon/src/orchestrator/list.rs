@@ -34,6 +34,8 @@ use super::Shared;
 
 /// How long one daemon has to answer a list (FR-002: the whole list answers within 2.5 s).
 pub const LIST_DEADLINE: Duration = Duration::from_secs(2);
+/// How long a Claude sign-in check may take, its own 10 s timeout and the round trip included.
+pub const CLAUDE_CHECK_DEADLINE: Duration = Duration::from_secs(15);
 
 /// The merged `kind` list of every daemon the registry knows.
 pub async fn gather(shared: &Arc<Shared>, kind: ListKind) -> Merged {
@@ -149,6 +151,11 @@ pub(crate) struct Conversation {
     build: String,
     /// The hub ended its route because it read too slowly (`slow-consumer`).
     too_slow: bool,
+    /// How many Claude state reports the daemon sent on this conversation (#1952): its connect
+    /// report, then the answer to a refresh.
+    claude_seen: u32,
+    /// Whether [`Self::recv`] returns a Claude state report instead of only keeping it.
+    surface_claude: bool,
 }
 
 impl Conversation {
@@ -180,6 +187,8 @@ impl Conversation {
             welcomed: None,
             build: build.to_owned(),
             too_slow: false,
+            claude_seen: 0,
+            surface_claude: false,
         };
         conversation.link_conn = match shared.hub().open_route(&conversation.key, false) {
             Some(Opened::Route { link_conn }) => link_conn,
@@ -265,10 +274,38 @@ impl Conversation {
                     self.shared.note_memory(self.key.daemon.as_str(), snapshot);
                     continue;
                 }
+                // The daemon's Claude sign-in state (#1952): kept for the daemon details; returned
+                // only to a caller that asked for a check.
+                DaemonMsg::ClaudeState { report } => {
+                    self.claude_seen += 1;
+                    self.shared
+                        .note_claude_state(self.key.daemon.as_str(), report.clone());
+                    if self.surface_claude {
+                        return Ok(DaemonMsg::ClaudeState { report });
+                    }
+                    continue;
+                }
                 other => Ok(other),
             };
         }
         Err(MissingReason::Offline)
+    }
+
+    /// Ask the daemon for a Claude sign-in check now and read the report that answers it: the
+    /// second report of this conversation, after the one the daemon sends on connect (#1952).
+    pub(crate) async fn refresh_claude_state(
+        &mut self,
+    ) -> Result<micold_core::claude_state::ClaudeStateReport, MissingReason> {
+        self.welcome().await?;
+        self.surface_claude = true;
+        self.send(&ClientMsg::ClaudeStateRefresh)?;
+        loop {
+            if let DaemonMsg::ClaudeState { report } = self.recv().await? {
+                if self.claude_seen >= 2 {
+                    return Ok(report);
+                }
+            }
+        }
     }
 
     /// The catalogue the daemon's `Welcome` carries; the first thing to read after opening.

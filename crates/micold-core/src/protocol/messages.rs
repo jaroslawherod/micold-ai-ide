@@ -721,6 +721,9 @@ pub enum ClientMsg {
     EnvNoticeAck,
     /// Ask for the daemon's memory state (#2383, FR-012); answered with [`DaemonMsg::Memory`].
     MemoryRequest,
+    /// Run the Claude sign-in check now, joining one in flight (#1952, FR-011); answered with
+    /// [`DaemonMsg::ClaudeState`].
+    ClaudeStateRefresh,
     /// Classify what stands between the user and a new worktree on `branch`, so the client can
     /// offer reuse/overwrite instead of failing (feature 016, FR-001). Read-only — the daemon
     /// mutates nothing while answering this.
@@ -1764,6 +1767,13 @@ pub enum DaemonMsg {
     Memory {
         /// The state, or `None` when this host has no memory figures.
         snapshot: Option<MemorySnapshot>,
+    },
+    /// The daemon's Claude sign-in state (#1952, FR-005, FR-006): sent once on connect, after
+    /// every check, and as the answer to [`ClientMsg::ClaudeStateRefresh`]. State, method and
+    /// reason only, never an account field.
+    ClaudeState {
+        /// The report.
+        report: crate::claude_state::ClaudeStateReport,
     },
     /// Handshake or attach refused.
     Refused {

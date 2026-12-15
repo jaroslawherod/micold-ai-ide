@@ -192,6 +192,8 @@ impl Api {
             a.capabilities
                 .remove(micold_core::work_order::CAP_PERMISSION_AUTO);
             a.capabilities
+                .remove(micold_core::work_order::CAP_CLAUDE_STATE);
+            a.capabilities
                 .remove(micold_daemon::startup_edit::CAPABILITY);
             a.capabilities
                 .remove(micold_core::migration::CAP_MIGRATION_1);

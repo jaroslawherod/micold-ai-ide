@@ -550,6 +550,12 @@ pub enum RequestBody {
         /// The daemon's id.
         daemon: String,
     },
+    /// Run the daemon's Claude sign-in check now; answered `claude_state` with the new report
+    /// (#1952, FR-011). Carries no credential (FR-010).
+    RefreshClaudeState {
+        /// The daemon's id.
+        daemon: String,
+    },
     /// The daemon's default prompt template rendered for a worktree; answered `rendered_prompt`
     /// (#2061 M6c3, contracts/prompt-prefill-ws.md).
     RenderPromptTemplate {
@@ -1625,6 +1631,7 @@ impl RequestBody {
             | Self::ListTickets { daemon, .. }
             | Self::GetSettings { daemon }
             | Self::GetPlanUsage { daemon }
+            | Self::RefreshClaudeState { daemon }
             | Self::RenderPromptTemplate { daemon, .. }
             | Self::GetStartup { daemon }
             | Self::GetStartupScript { daemon }
@@ -2154,6 +2161,11 @@ pub enum ServerBody {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         text: Option<String>,
     },
+    /// The answer to `refresh_claude_state` (#1952).
+    ClaudeState {
+        /// The daemon's Claude state after the check.
+        report: crate::claude_state::ClaudeStateReport,
+    },
     /// The answer to `get_plan_usage` (#2061 M6c2).
     PlanUsage {
         /// The usage the daemon holds, or absent while plan usage is off or nothing is read yet.
@@ -2636,6 +2648,10 @@ pub struct DaemonDetail {
     /// memory figures.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub memory: Option<crate::memory::MemorySnapshot>,
+    /// Its Claude sign-in state (#1952, FR-005); absent when it never reported, which a client
+    /// shows as unknown, never as signed in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub claude_state: Option<crate::claude_state::ClaudeStateReport>,
     /// Its certificate, when it enrolled with one (#1729 FR-022).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cert: Option<DaemonCert>,
@@ -3887,6 +3903,36 @@ mod tests {
         let location: Location = serde_json::from_value(clean.clone()).unwrap();
         assert_eq!(location.status, LocationStatus::Clean);
         assert_eq!(serde_json::to_value(&location).unwrap(), clean);
+    }
+
+    /// #1952 T013: the Claude state report, its refresh request and answer, and the detail field
+    /// round-trip, and the report names no account field.
+    #[test]
+    fn claude_state_report_round_trips_without_account_fields() {
+        let request = json!({"id":1,"type":"refresh_claude_state","daemon":"d1"});
+        let parsed: ClientRequest = serde_json::from_value(request.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&parsed).unwrap(), request);
+        assert_eq!(parsed.body.daemon(), Some("d1"));
+        let report = json!({"state":"signed_in","method":"bedrock","checked_at":1_796_700_000});
+        round_trips_server(json!({"id":1,"type":"claude_state","report":report}));
+        let unknown = json!({"state":"unknown","reason":"provider route not verifiable",
+            "checked_at":5});
+        round_trips_server(json!({"id":2,"type":"claude_state","report":unknown}));
+        let detail = json!({"id":"d","name":"n","status":"online","kind":"host",
+            "protocol_version":113,"last_seen":1,"capabilities":[],"claude_state":report});
+        let parsed: DaemonDetail = serde_json::from_value(detail.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&parsed).unwrap(), detail);
+        // Identity fields in a daemon's output are dropped, never carried.
+        let extra = json!({"state":"signed_in","method":"own_sign_in","checked_at":1,
+            "email":"a@b.c"});
+        let parsed: crate::claude_state::ClaudeStateReport = serde_json::from_value(extra).unwrap();
+        assert!(!serde_json::to_string(&parsed).unwrap().contains("a@b.c"));
+        // An older daemon's detail has no field: absent, not signed in.
+        let old: DaemonDetail = serde_json::from_value(json!({"id":"d","name":"n",
+            "status":"online","kind":"host","protocol_version":112,"last_seen":1,
+            "capabilities":[]}))
+        .unwrap();
+        assert!(old.claude_state.is_none());
     }
 
     /// #2061 T255: each JSON example of contracts/plan-usage-ws.md parses and serializes exactly.

@@ -10,7 +10,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1952
 - **Worktree branch**: feat/1952_triage-claude-credentials
 - **Started**: 2026-12-08
-- **Phase**: milestone M2 (implementing)
+- **Phase**: milestone M2 (implementing; handover written)
 - **Next step**: implement M2 tasks T011–T015, T014a, T015a
 
 ## Pull requests
@@ -66,7 +66,25 @@ None (plan round 1: 3 MAJOR + 2 MINOR all fixed; round 2 CLEAN; one optional MIN
 
 ## Handover
 
-None.
+M2 code is written but NOT yet compiled or tested; committed as a WIP commit. branch-start.sh done (origin/main merged).
+Written: core `claude_state.rs` (types), `DaemonMsg::ClaudeState`, `ClientMsg::ClaudeStateRefresh`, `RequestBody::RefreshClaudeState`
+(`daemon` field) + `ServerBody::ClaudeState`, `DaemonDetail.claude_state`, classify (Write) + test, roundtrip tests, protocol 112 -> 113
+(version.rs, schema_hash.rs, protocol_roundtrip.rs, mock MOCK_PROTOCOL_VERSION), `CAP_CLAUDE_STATE` in work_order.rs + advertised in
+orchestrator_link/mod.rs. Daemon: `src/claude_state.rs` (Probe, parse, run_probe, single-flight hub, `run` loop, unit tests), state.rs
+(`claude_state` field, `claude_probe`, `check_claude_state[_with]`, authentication_failed trigger in the structured on_event closure),
+server.rs (spawn `run`, send ClaudeState on connect, answer ClaudeStateRefresh). Orchestrator: mod.rs `claude_states`/`note_claude_state`,
+list.rs Conversation (`claude_seen`, `surface_claude`, `refresh_claude_state`, `CLAUDE_CHECK_DEADLINE`), directory.rs (trait method,
+InProcess impl `claude_state_of`, detail fill gated on CAP_CLAUDE_STATE), ws.rs handler. Test T015a at
+`crates/micold-daemon/tests/orchestrator/claude_state_relay.rs` (wired in tests/orchestrator/main.rs, not tests/main.rs: the harness lives there);
+ws_support.rs older_daemon also drops CAP_CLAUDE_STATE.
+Next: (1) `cargo check -p micold-core -p micold-daemon --tests` (a cargo check was started with MICOLD_NO_BUILD_LOCK=1 into a private target; the shared
+build lock was held 4h by another worktree's hung `cargo test --workspace`, do not queue behind it); fix compile errors. (2) run
+`mise run api-types` (or scripts/api-types.sh) to regenerate packages/protocol schema + generated client-api.ts (and fix mock/index.ts if tsc needs
+the new request/ServerBody; check packages/protocol vector/exhaustiveness tests). (3) run targeted tests: `cargo test -p micold-core claude_state`,
+`-p micold-daemon claude_state` (+ schema_hash, protocol_roundtrip, classify kinds_match_the_schema). (4) tick T011-T015, T014a, T015a in tasks.md.
+(5) review A/B rounds (name rows `A (code-review)` / `B (conformance)`), scoped-gate, PR (Refs #1952). Previous PR #2335 merge SHA f541dfba563a63355c0775f30a01610c0b232da9.
+Open design notes: the orchestrator refresh takes the 2nd ClaudeState of its conversation as the answer (1st is the connect report); the request
+field is `daemon` (contract says daemon_id): update contracts/claude-state.md to match.
 
 ## Open escalation
 
