@@ -35,3 +35,11 @@ existed and failed before the implementation.
 
 - test: `crates/micold-core/src/daemon_config/test_file.rs` `a_client_spawn_file_is_never_written_outside_the_test_root` (`should_panic`)
 - written with the fix, not before it: review A found that a client-spawned test could write `daemon.toml` into the user's real data dir. A red run would need the guard removed, and then the test itself would overwrite the real file, so no red run was made; the test pins the refusal.
+
+## Cycle 4: U5 (M7, T038/T039)
+
+- test: `crates/micold-core/tests/client_api_schema.rs` `the_schema_names_no_removed_runtime`
+- red: `scripts/build-lock.sh cargo test -p micold-core --test main client_api_schema::the_schema_names_no_removed_runtime -- --exact` -> `panicked at crates/micold-core/tests/client_api_schema.rs:113:9: the client API schema still names `ssh``
+- green: `DaemonDetail.kind` doc names `kubernetes` as the only runtime; the `editable` docs of `StartupScript` and `DaemonEnvAllowlist` drop "container"; `scripts/api-types.sh` regenerated the schema and TypeScript; `cargo test -p micold-core --test main client_api_` 11 passed, 0 failed
+- refactor: test fixtures report `kind` `kubernetes` (messages.rs round-trip, protocol `daemons`/`enrollment` tests, the mock); protocol jest 12 passed
+- notes: the full suite is left to CI (rules/gate.md); the client API tests were run instead. Inventory (T037): the client API, orchestrator, web client and protocol package carried no sandbox status, container/SSH daemon creation, image choice or remote-host message; the surface left was these doc strings and fixtures.

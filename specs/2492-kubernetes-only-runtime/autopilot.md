@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2492
 - **Worktree branch**: chore/2492_kubernetes-is-the-only-runtime-remove-the
 - **Started**: 2026-12-13
-- **Phase**: milestone M5a
-- **Next step**: M5a PR open: orchestrator waits CI and merges; then a release (G3) before M5b. G2 before M6; G3 (a release) before M5b
+- **Phase**: milestone M7
+- **Next step**: M7 (client surface) in progress (opus, high). M5b waits on release G3; M6 waits on release G2
 
 ## Pull requests
 
@@ -23,7 +23,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2511 | M2 | merged | bb42ac3be208298ef76e9125a250c6ac96186804 |
 | #2512 | M3 | merged | b571e0025d38616c1dba6d86b62de45640d13fb8 |
 | #2590 | M4 | merged | 2e6edd6d20a441d17b70bc5f222fcba2e7f0078d |
-| #2595 | M5a | open | - |
+| #2595 | M5a | merged | 838fe99355b7bd4923dbbb5dde7476718d16f273 |
 
 ## Milestones
 
@@ -34,10 +34,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M2 | T014-T021, T018a | full | config --migrate, proof tests, check-removed-paths.sh | #2511 | merged |
 | M3 | T022-T024 | full | pod-mode e2e beside shared-pod | #2512 | merged |
 | M4 | T025a, T025-T027 | full | K1 tests off removed runtime; spawn tests on kind=kubernetes (needs G1) | #2590 | merged |
-| M5a | T028c-T028d | light | chart default flips to pod (needs G1) | #2595 | pr open |
+| M5a | T028c-T028d | light | chart default flips to pod (needs G1) | #2595 | merged |
 | M5b | T028, T028a, T029-T031 | full | remove sidecar mode (needs G3) | - | todo |
 | M6 | T032-T036, T033a, T034a | full | start only as kubernetes (needs G2) | - | todo |
-| M7 | T037-T039, T039a | full | client surface | - | todo |
+| M7 | T037-T039, T039a | full | client surface | - | running |
 | M8 | T040-T042, T041a-d, T042a | full | remove sandbox/ | - | todo |
 | M9 | T043-T045, T044a-d, T045a | full | remove ssh/ | - | todo |
 | M10 | T046-T048, T047a-b | full | remove provision/, kube/ | - | todo |
@@ -55,6 +55,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 | T027 | M4 unit | opus, high | unit | done | - | counts in specs/2492-kubernetes-only-runtime/removed-tests-m4.md (PR body to copy) | Rust build: PR text only |
 | T028c | M5a unit | sonnet, medium | unit | done | - | chart-local.test.sh new checks red (values.yaml at sidecar) then green; other chart suites 0 FAIL (chart-local's 25 FAILs are the same before and after: no python yaml module here) | cargo: no Rust touched; full gate: CI |
 | T028d | M5a unit | sonnet, medium | unit | done | - | chart-daemon-pods 20 ok, chart-defaults/provisioner/conformance/secrets/exposure/policy/edge 0 FAIL; helm lint ok | kube-chart, kube-e2e: CI |
+| T037 | M7 unit | opus, high | unit | running | - | - | Rust build: inventory only |
+| T038 | M7 unit | opus, high | unit | running | - | planned: core `client_api_schema`/`client_api_vectors` targeted, protocol + client jest targeted | full gate, workspace tests: CI |
+| T039 | M7 unit | opus, high | unit | running | - | planned: scoped-gate (core), `scripts/api-types.sh --check --ts-only`, `scripts/tests/api-types.test.sh`, protocol typecheck | full gate: CI |
+| T039a | M7 unit | opus, high | unit | running | - | planned: `mise run client-e2e`, check-doc-set-complete | kube-e2e: CI |
 
 ## Decisions
 

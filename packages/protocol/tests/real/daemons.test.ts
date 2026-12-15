@@ -25,13 +25,13 @@ describe("RealOrchestratorApi daemon connections (#2061 M5g3a)", () => {
       id: lastId(),
       type: "daemon_details",
       rows: [
-        { id: "d1", name: "box", status: "needs_update", kind: "ssh", protocol_version: 97, last_seen: 1700000000, capabilities: ["x"] },
-        { id: "d2", name: "new", status: "offline", kind: "host", protocol_version: 97, last_seen: 0, capabilities: [] },
+        { id: "d1", name: "box", status: "needs_update", kind: "kubernetes", protocol_version: 97, last_seen: 1700000000, capabilities: ["x"] },
+        { id: "d2", name: "new", status: "offline", kind: "kubernetes", protocol_version: 97, last_seen: 0, capabilities: [] },
       ],
     });
     await expect(rows).resolves.toEqual([
-      { id: "d1", name: "box", status: "needs-update", kind: "ssh", protocolVersion: 97, lastSeen: 1700000000, capabilities: ["x"] },
-      { id: "d2", name: "new", status: "offline", kind: "host", protocolVersion: 97, capabilities: [] },
+      { id: "d1", name: "box", status: "needs-update", kind: "kubernetes", protocolVersion: 97, lastSeen: 1700000000, capabilities: ["x"] },
+      { id: "d2", name: "new", status: "offline", kind: "kubernetes", protocolVersion: 97, capabilities: [] },
     ]);
   });
 
@@ -62,7 +62,7 @@ describe("RealOrchestratorApi environment notice and daemon-wide allowlist (#217
     transport.deliver({
       id: lastId(),
       type: "daemon_details",
-      rows: [{ id: "d1", name: "box", status: "online", kind: "host", protocol_version: 106, last_seen: 1, capabilities: [], env_notice: ["AWS_SECRET"] }],
+      rows: [{ id: "d1", name: "box", status: "online", kind: "kubernetes", protocol_version: 106, last_seen: 1, capabilities: [], env_notice: ["AWS_SECRET"] }],
     });
     await expect(rows).resolves.toMatchObject([{ id: "d1", envNotice: ["AWS_SECRET"] }]);
     const done = api.dismissEnvNotice(d1);
@@ -79,8 +79,8 @@ describe("RealOrchestratorApi environment notice and daemon-wide allowlist (#217
       id: lastId(),
       type: "daemon_details",
       rows: [
-        { id: "d1", name: "box", status: "online", kind: "host", protocol_version: 106, last_seen: 1, capabilities: [], memory },
-        { id: "d2", name: "mac", status: "online", kind: "host", protocol_version: 106, last_seen: 1, capabilities: [], memory: null },
+        { id: "d1", name: "box", status: "online", kind: "kubernetes", protocol_version: 106, last_seen: 1, capabilities: [], memory },
+        { id: "d2", name: "mac", status: "online", kind: "kubernetes", protocol_version: 106, last_seen: 1, capabilities: [], memory: null },
       ],
     });
     const [a, b] = await rows;

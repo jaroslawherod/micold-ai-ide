@@ -2022,7 +2022,7 @@ export type ServerMessage1 =
   | {
       /**
        * The daemon may change its start script: it started with a configuration file and is not
-       * a container or pod daemon.
+       * a pod daemon.
        */
       editable: boolean;
       /**
@@ -2033,8 +2033,7 @@ export type ServerMessage1 =
     }
   | {
       /**
-       * The daemon may change it: it started with a configuration file and is not a container
-       * or pod daemon.
+       * The daemon may change it: it started with a configuration file and is not a pod daemon.
        */
       editable: boolean;
       /**
@@ -2896,7 +2895,8 @@ export interface DaemonDetail {
    */
   id: string;
   /**
-   * `host`, `ssh`, `container` or `kubernetes`.
+   * Its runtime: `kubernetes`, the only one (#2492). A daemon that has not yet been upgraded
+   * may still report the kind it registered with.
    */
   kind: string;
   /**
