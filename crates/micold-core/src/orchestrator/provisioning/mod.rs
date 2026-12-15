@@ -5,6 +5,7 @@
 
 pub mod failure;
 pub mod kind;
+pub mod pod;
 pub mod rules;
 pub mod settings;
 pub mod state;

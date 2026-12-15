@@ -1,0 +1,556 @@
+//! The pod daemon's objects as data (#1957, research D1 and D7): the config and enrollment Secrets,
+//! the persistent volume claim and the pod. Pure: no cluster call, so the shape every start creates
+//! (non-root, read-only root, one namespace, attributable labels) is a unit test.
+
+use std::collections::BTreeMap;
+
+use serde_json::{json, Value};
+
+use super::settings::{AllowedSecret, KubernetesSettings};
+
+/// The label every object carries, so the orchestrator finds what it created.
+pub const MANAGED_BY_LABEL: &str = "app.kubernetes.io/managed-by";
+/// The value of [`MANAGED_BY_LABEL`].
+pub const MANAGED_BY_VALUE: &str = "micold";
+/// The label that attributes an object to one provisioned daemon.
+pub const DAEMON_LABEL: &str = "micold.dev/daemon";
+/// The daemon's directory on the volume (the chart's StatefulSet uses the same).
+pub const DATA_DIR: &str = "/var/lib/micold-daemon";
+/// The image of the `seed` and `clone` init containers: a shell and git, pinned like the chart's.
+pub const DEFAULT_HELPER_IMAGE: &str = "docker.io/alpine/git:v2.54.1@sha256:f662909590ca05cad0928f1ff3957043b3cfd9e880af05a6318206e5a0a00f14";
+const UID: u64 = 65532;
+const SIGN_IN_DIR: &str = "/etc/micold/signin";
+const GIT_CLI: &str = "git";
+
+/// The names of one daemon's objects.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Names {
+    /// The pod, also the daemon's `target_ref`.
+    pub pod: String,
+    /// The config Secret (`daemon.toml`).
+    pub config: String,
+    /// The enrollment Secret (the single-use token).
+    pub enroll: String,
+    /// The persistent volume claim.
+    pub pvc: String,
+}
+
+/// Object names for `daemon_id`: DNS-1123 safe whatever the id holds.
+pub fn names(daemon_id: &str) -> Names {
+    let slug: String = daemon_id
+        .to_ascii_lowercase()
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .take(40)
+        .collect();
+    let pod = format!("micold-{}", slug.trim_matches('-'));
+    Names {
+        config: format!("{pod}-config"),
+        enroll: format!("{pod}-enroll"),
+        pvc: format!("{pod}-data"),
+        pod,
+    }
+}
+
+/// The labels of every object of `daemon_id`.
+pub fn labels(daemon_id: &str) -> BTreeMap<String, String> {
+    BTreeMap::from([
+        (MANAGED_BY_LABEL.to_owned(), MANAGED_BY_VALUE.to_owned()),
+        (DAEMON_LABEL.to_owned(), label_value(daemon_id)),
+    ])
+}
+
+/// The Secret an allowed sign-in is read from; it must exist in the sessions namespace.
+pub fn sign_in_secret_name(cli: &str) -> String {
+    format!("micold-signin-{}", label_value(cli).to_ascii_lowercase())
+}
+
+/// A label value is at most 63 characters of `[A-Za-z0-9_.-]`.
+fn label_value(text: &str) -> String {
+    let value: String = text
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.') {
+                c
+            } else {
+                '-'
+            }
+        })
+        .take(63)
+        .collect();
+    value
+        .trim_matches(|c: char| !c.is_ascii_alphanumeric())
+        .to_owned()
+}
+
+/// What `micold-daemon enroll` needs.
+pub struct EnrollInputs<'a> {
+    /// The enrollment URL.
+    pub enroll_url: &'a str,
+    /// The CA fingerprint the daemon pins.
+    pub ca_sha256: &'a str,
+    /// The single-use token; written only into the enrollment Secret.
+    pub token: &'a str,
+}
+
+/// Everything the builder needs.
+pub struct PodInputs<'a> {
+    /// The daemon's id: its name on the link and in the labels.
+    pub daemon_id: &'a str,
+    /// The daemon's display name.
+    pub daemon_name: &'a str,
+    /// The one sessions namespace.
+    pub namespace: &'a str,
+    /// The owner's settings.
+    pub settings: &'a KubernetesSettings,
+    /// The in-cluster URL the daemon dials (FR-015).
+    pub advertise_url: &'a str,
+    /// The image of the `seed` and `clone` init containers.
+    pub helper_image: &'a str,
+    /// The enrollment to perform on first start; none when the volume already holds one.
+    pub enrollment: Option<EnrollInputs<'a>>,
+}
+
+/// The objects of one start.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PodManifest {
+    /// The Secret holding `daemon.toml`.
+    pub config_secret: Value,
+    /// The Secret holding the token, when there is an enrollment.
+    pub enroll_secret: Option<Value>,
+    /// The volume claim.
+    pub pvc: Value,
+    /// The pod.
+    pub pod: Value,
+}
+
+fn meta(name: &str, inputs: &PodInputs<'_>) -> Value {
+    json!({"name": name, "namespace": inputs.namespace, "labels": labels(inputs.daemon_id)})
+}
+
+fn toml_string(text: &str) -> String {
+    format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
+/// The daemon's `daemon.toml`: the same keys `seed-catalog.sh` writes for a kubernetes daemon.
+pub fn config_toml(inputs: &PodInputs<'_>) -> String {
+    format!(
+        "schema = 1\n\n[daemon]\nname = {name}\nid = {id}\nkind = \"kubernetes\"\ndata_dir = \"{DATA_DIR}/daemon\"\n\n\
+         [storage]\nclone_root = \"{DATA_DIR}/repos\"\n\n[orchestrator]\nurl = {url}\n\
+         ca_file = \"{DATA_DIR}/enrollment/ca.crt\"\ncert_file = \"{DATA_DIR}/enrollment/daemon.crt\"\n\
+         key_file = \"{DATA_DIR}/enrollment/daemon.key\"\n",
+        name = toml_string(inputs.daemon_name),
+        id = toml_string(inputs.daemon_id),
+        url = toml_string(inputs.advertise_url),
+    )
+}
+
+/// The directory name a clone of `repo` gets under the clone root.
+pub fn repo_dir_name(repo: &str) -> String {
+    let last = repo
+        .trim_end_matches('/')
+        .rsplit(['/', ':'])
+        .next()
+        .unwrap_or("repo");
+    let name = last.strip_suffix(".git").unwrap_or(last);
+    let clean = label_value(name);
+    if clean.is_empty() {
+        "repo".to_owned()
+    } else {
+        clean
+    }
+}
+
+fn container_security() -> Value {
+    json!({
+        "runAsNonRoot": true, "runAsUser": UID, "runAsGroup": UID,
+        "allowPrivilegeEscalation": false, "readOnlyRootFilesystem": true,
+        "capabilities": {"drop": ["ALL"]},
+    })
+}
+
+fn mount(name: &str, path: &str, read_only: bool) -> Value {
+    json!({"name": name, "mountPath": path, "readOnly": read_only})
+}
+
+fn seed_container(inputs: &PodInputs<'_>) -> Value {
+    json!({
+        "name": "seed", "image": inputs.helper_image, "imagePullPolicy": "IfNotPresent",
+        "command": ["sh", "-ec",
+            "mkdir -p \"$1/daemon\" \"$1/repos\" \"$1/home\" && cp /etc/micold/config/daemon.toml \"$1/daemon.toml\"",
+            "seed", DATA_DIR],
+        "env": [{"name": "HOME", "value": "/tmp"}],
+        "securityContext": container_security(),
+        "volumeMounts": [mount("daemon", DATA_DIR, false), mount("config", "/etc/micold/config", true), mount("tmp", "/tmp", false)],
+    })
+}
+
+fn enroll_container(inputs: &PodInputs<'_>, enrollment: &EnrollInputs<'_>) -> Value {
+    json!({
+        "name": "enroll", "image": inputs.settings.image, "imagePullPolicy": "IfNotPresent",
+        "command": ["sh", "-ec",
+            "[ ! -s \"$1/enrollment/ca.crt\" ] || exit 0\nexec /micold-daemon enroll --token-file /etc/micold/enroll/token --enroll-url \"$2\" --ca-sha256 \"$3\" --out-dir \"$1/enrollment\"",
+            "enroll", DATA_DIR, enrollment.enroll_url, enrollment.ca_sha256],
+        "env": [{"name": "HOME", "value": "/tmp"}],
+        "securityContext": container_security(),
+        "volumeMounts": [mount("daemon", DATA_DIR, false), mount("enroll", "/etc/micold/enroll", true), mount("tmp", "/tmp", false)],
+    })
+}
+
+fn has_git_credential(settings: &KubernetesSettings) -> bool {
+    settings
+        .allowed_secrets
+        .iter()
+        .any(|s| matches!(s, AllowedSecret::SignIn { cli } if cli == GIT_CLI))
+}
+
+fn clone_container(inputs: &PodInputs<'_>, repo: &str) -> Value {
+    let mut mounts = vec![
+        mount("daemon", DATA_DIR, false),
+        mount("tmp", "/tmp", false),
+    ];
+    let mut script =
+        "[ -d \"$1/repos/$3/.git\" ] || exec git clone \"$2\" \"$1/repos/$3\"".to_owned();
+    if has_git_credential(inputs.settings) {
+        mounts.push(mount(
+            "signin-git",
+            &format!("{SIGN_IN_DIR}/{GIT_CLI}"),
+            true,
+        ));
+        script = script.replace(
+            "git clone",
+            &format!(
+                "git -c credential.helper='store --file={SIGN_IN_DIR}/{GIT_CLI}/credentials' clone"
+            ),
+        );
+    }
+    json!({
+        "name": "clone", "image": inputs.helper_image, "imagePullPolicy": "IfNotPresent",
+        "command": ["sh", "-ec", script, "clone", DATA_DIR, repo, repo_dir_name(repo)],
+        "env": [{"name": "HOME", "value": "/tmp"}],
+        "securityContext": container_security(),
+        "volumeMounts": mounts,
+    })
+}
+
+fn volumes(inputs: &PodInputs<'_>, names: &Names) -> Vec<Value> {
+    let mut volumes = vec![
+        json!({"name": "daemon", "persistentVolumeClaim": {"claimName": names.pvc}}),
+        json!({"name": "tmp", "emptyDir": {}}),
+        json!({"name": "config", "secret": {"secretName": names.config, "defaultMode": 0o400}}),
+    ];
+    if inputs.enrollment.is_some() {
+        volumes.push(
+            json!({"name": "enroll", "secret": {"secretName": names.enroll, "defaultMode": 0o400}}),
+        );
+    }
+    for secret in &inputs.settings.allowed_secrets {
+        if let AllowedSecret::SignIn { cli } = secret {
+            volumes.push(
+                json!({"name": format!("signin-{}", label_value(cli).to_ascii_lowercase()),
+                "secret": {"secretName": sign_in_secret_name(cli), "defaultMode": 0o400}}),
+            );
+        }
+    }
+    volumes
+}
+
+fn main_container(inputs: &PodInputs<'_>) -> Value {
+    let settings = inputs.settings;
+    let cpu = format!("{}m", settings.cpu_milli);
+    let memory = settings.memory_bytes.to_string();
+    let mut mounts = vec![
+        mount("daemon", DATA_DIR, false),
+        mount("tmp", "/tmp", false),
+    ];
+    for secret in &settings.allowed_secrets {
+        if let AllowedSecret::SignIn { cli } = secret {
+            let name = label_value(cli).to_ascii_lowercase();
+            mounts.push(mount(
+                &format!("signin-{name}"),
+                &format!("{SIGN_IN_DIR}/{name}"),
+                true,
+            ));
+        }
+    }
+    json!({
+        "name": "daemon", "image": settings.image, "imagePullPolicy": "IfNotPresent",
+        "command": ["/micold-daemon", "--config", format!("{DATA_DIR}/daemon.toml")],
+        "env": [{"name": "MICOLD_LOG_STDERR", "value": "1"}, {"name": "HOME", "value": format!("{DATA_DIR}/home")}],
+        "securityContext": container_security(),
+        "resources": {"requests": {"cpu": cpu, "memory": memory}, "limits": {"memory": memory}},
+        "volumeMounts": mounts,
+    })
+}
+
+fn secret_object(name: &str, inputs: &PodInputs<'_>, key: &str, value: &str) -> Value {
+    json!({"apiVersion": "v1", "kind": "Secret", "metadata": meta(name, inputs), "type": "Opaque",
+        "stringData": {key: value}})
+}
+
+/// Build the objects of one start of `inputs`' daemon.
+pub fn build(inputs: &PodInputs<'_>) -> PodManifest {
+    let names = names(inputs.daemon_id);
+    let settings = inputs.settings;
+    let mut init = vec![seed_container(inputs)];
+    if let Some(enrollment) = &inputs.enrollment {
+        init.push(enroll_container(inputs, enrollment));
+    }
+    if let Some(repo) = settings
+        .project_repo
+        .as_deref()
+        .filter(|r| !r.trim().is_empty())
+    {
+        init.push(clone_container(inputs, repo));
+    }
+    let pull: Vec<Value> = settings
+        .allowed_secrets
+        .iter()
+        .filter_map(|s| match s {
+            AllowedSecret::RegistryPull { name } => Some(json!({"name": name})),
+            AllowedSecret::SignIn { .. } => None,
+        })
+        .collect();
+    let mut spec = json!({
+        "restartPolicy": "Always",
+        "automountServiceAccountToken": false,
+        "securityContext": {"runAsNonRoot": true, "runAsUser": UID, "runAsGroup": UID, "fsGroup": UID,
+            "seccompProfile": {"type": "RuntimeDefault"}},
+        "initContainers": init,
+        "containers": [main_container(inputs)],
+        "volumes": volumes(inputs, &names),
+    });
+    if !pull.is_empty() {
+        spec["imagePullSecrets"] = Value::Array(pull);
+    }
+    let mut pvc_spec = json!({"accessModes": ["ReadWriteOnce"],
+        "resources": {"requests": {"storage": settings.storage_size.trim()}}});
+    if let Some(class) = settings.storage_class.as_deref().filter(|c| !c.is_empty()) {
+        pvc_spec["storageClassName"] = json!(class);
+    }
+    PodManifest {
+        config_secret: secret_object(&names.config, inputs, "daemon.toml", &config_toml(inputs)),
+        enroll_secret: inputs
+            .enrollment
+            .as_ref()
+            .map(|e| secret_object(&names.enroll, inputs, "token", e.token)),
+        pvc: json!({"apiVersion": "v1", "kind": "PersistentVolumeClaim", "metadata": meta(&names.pvc, inputs), "spec": pvc_spec}),
+        pod: json!({"apiVersion": "v1", "kind": "Pod", "metadata": meta(&names.pod, inputs), "spec": spec}),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn settings() -> KubernetesSettings {
+        KubernetesSettings {
+            image: "registry.test/micold-daemon:1".into(),
+            storage_size: "20Gi".into(),
+            storage_class: Some("fast".into()),
+            cpu_milli: 500,
+            memory_bytes: 1_073_741_824,
+            allowed_secrets: vec![],
+            project_repo: None,
+        }
+    }
+
+    fn manifest(settings: &KubernetesSettings, enrolled: bool) -> PodManifest {
+        build(&PodInputs {
+            daemon_id: "d-42",
+            daemon_name: "build box",
+            namespace: "sessions",
+            settings,
+            advertise_url: "https://micold-link.micold.svc:7443",
+            helper_image: "helper:1",
+            enrollment: enrolled.then_some(EnrollInputs {
+                enroll_url: "https://orch/enroll",
+                ca_sha256: "ab12",
+                token: "mce_secret_token",
+            }),
+        })
+    }
+
+    fn containers(pod: &Value) -> Vec<&Value> {
+        ["initContainers", "containers"]
+            .iter()
+            .flat_map(|k| pod["spec"][k].as_array().unwrap())
+            .collect()
+    }
+
+    fn init_names(pod: &Value) -> Vec<&str> {
+        pod["spec"]["initContainers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c["name"].as_str().unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn every_container_is_non_root_with_a_read_only_root() {
+        let m = manifest(&settings(), true);
+        assert_eq!(m.pod["spec"]["automountServiceAccountToken"], false);
+        assert_eq!(m.pod["spec"]["securityContext"]["runAsNonRoot"], true);
+        for c in containers(&m.pod) {
+            let sc = &c["securityContext"];
+            assert_eq!(sc["runAsNonRoot"], true, "{}", c["name"]);
+            assert_ne!(sc["runAsUser"], 0, "{}", c["name"]);
+            assert_eq!(sc["readOnlyRootFilesystem"], true, "{}", c["name"]);
+            assert_eq!(sc["allowPrivilegeEscalation"], false, "{}", c["name"]);
+            assert_eq!(sc["capabilities"]["drop"][0], "ALL", "{}", c["name"]);
+        }
+    }
+
+    #[test]
+    fn every_object_is_in_the_one_namespace_with_the_attribution_labels() {
+        let m = manifest(&settings(), true);
+        let objects = [
+            &m.config_secret,
+            m.enroll_secret.as_ref().unwrap(),
+            &m.pvc,
+            &m.pod,
+        ];
+        for o in objects {
+            assert_eq!(o["metadata"]["namespace"], "sessions");
+            assert_eq!(o["metadata"]["labels"][MANAGED_BY_LABEL], "micold");
+            assert_eq!(o["metadata"]["labels"][DAEMON_LABEL], "d-42");
+        }
+    }
+
+    #[test]
+    fn config_and_token_live_in_secrets_never_in_the_pod() {
+        let m = manifest(&settings(), true);
+        let pod = m.pod.to_string();
+        assert!(!pod.contains("mce_secret_token"));
+        assert!(!pod.contains("schema = 1"));
+        assert!(m.enroll_secret.as_ref().unwrap()["stringData"]["token"] == "mce_secret_token");
+        let toml = m.config_secret["stringData"]["daemon.toml"]
+            .as_str()
+            .unwrap();
+        assert!(toml.contains("id = \"d-42\"") && toml.contains("name = \"build box\""));
+        assert!(toml.contains("url = \"https://micold-link.micold.svc:7443\""));
+        assert!(toml.contains("kind = \"kubernetes\""));
+    }
+
+    #[test]
+    fn the_seed_init_container_writes_the_config_and_makes_the_directories() {
+        let m = manifest(&settings(), true);
+        let seed = &m.pod["spec"]["initContainers"][0];
+        assert_eq!(seed["name"], "seed");
+        assert_eq!(seed["image"], "helper:1");
+        let script = seed["command"][2].as_str().unwrap();
+        for dir in ["$1/daemon", "$1/repos", "$1/home"] {
+            assert!(script.contains(dir), "{dir}");
+        }
+        assert!(script.contains("daemon.toml"));
+        let mounts = seed["volumeMounts"].as_array().unwrap();
+        let writable = mounts.iter().find(|v| v["name"] == "daemon").unwrap();
+        assert_eq!(
+            writable["readOnly"], false,
+            "the volume the seed writes is writable"
+        );
+        assert_eq!(writable["mountPath"], DATA_DIR);
+    }
+
+    #[test]
+    fn init_containers_run_seed_then_enroll_then_clone() {
+        let mut s = settings();
+        s.project_repo = Some("https://github.com/acme/widgets.git".into());
+        assert_eq!(
+            init_names(&manifest(&s, true).pod),
+            ["seed", "enroll", "clone"]
+        );
+        assert_eq!(
+            init_names(&manifest(&settings(), true).pod),
+            ["seed", "enroll"]
+        );
+        assert_eq!(init_names(&manifest(&settings(), false).pod), ["seed"]);
+        assert!(manifest(&settings(), false).enroll_secret.is_none());
+    }
+
+    #[test]
+    fn the_clone_container_clones_into_the_clone_root_and_takes_no_credential_unless_allowed() {
+        let mut s = settings();
+        s.project_repo = Some("https://github.com/acme/widgets.git".into());
+        let m = manifest(&s, true);
+        let clone = &m.pod["spec"]["initContainers"][2];
+        assert_eq!(clone["command"][5], "https://github.com/acme/widgets.git");
+        assert_eq!(clone["command"][6], "widgets");
+        assert!(!clone.to_string().contains("credential.helper"));
+        assert_eq!(m.pod["spec"]["volumes"].as_array().unwrap().len(), 4);
+        s.allowed_secrets = vec![AllowedSecret::SignIn { cli: "git".into() }];
+        let m = manifest(&s, true);
+        let clone = &m.pod["spec"]["initContainers"][2];
+        assert!(clone["command"][2]
+            .as_str()
+            .unwrap()
+            .contains("credential.helper"));
+        assert!(clone["volumeMounts"].to_string().contains("signin-git"));
+    }
+
+    #[test]
+    fn allowed_secrets_are_mounted_only_when_allowed() {
+        let none = manifest(&settings(), true);
+        assert!(none.pod["spec"].get("imagePullSecrets").is_none());
+        assert!(!none.pod.to_string().contains("signin"));
+        let mut s = settings();
+        s.allowed_secrets = vec![
+            AllowedSecret::SignIn {
+                cli: "claude".into(),
+            },
+            AllowedSecret::RegistryPull {
+                name: "regcred".into(),
+            },
+        ];
+        let m = manifest(&s, true);
+        assert_eq!(m.pod["spec"]["imagePullSecrets"][0]["name"], "regcred");
+        let vol = m.pod["spec"]["volumes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|v| v["name"] == "signin-claude")
+            .unwrap();
+        assert_eq!(vol["secret"]["secretName"], sign_in_secret_name("claude"));
+        let main = &m.pod["spec"]["containers"][0];
+        let mount = main["volumeMounts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|v| v["name"] == "signin-claude")
+            .unwrap();
+        assert_eq!(mount["readOnly"], true);
+    }
+
+    #[test]
+    fn the_volume_claim_and_resources_follow_the_settings() {
+        let m = manifest(&settings(), true);
+        assert_eq!(m.pvc["spec"]["resources"]["requests"]["storage"], "20Gi");
+        assert_eq!(m.pvc["spec"]["storageClassName"], "fast");
+        assert_eq!(m.pvc["spec"]["accessModes"][0], "ReadWriteOnce");
+        let r = &m.pod["spec"]["containers"][0]["resources"];
+        assert_eq!(r["requests"]["cpu"], "500m");
+        assert_eq!(r["limits"]["memory"], "1073741824");
+        let mut s = settings();
+        s.storage_class = None;
+        assert!(manifest(&s, true).pvc["spec"]
+            .get("storageClassName")
+            .is_none());
+    }
+
+    #[test]
+    fn names_are_dns_safe_and_unique_per_daemon() {
+        let n = names("D_42/x.y");
+        assert_eq!(n.pod, "micold-d-42-x-y");
+        assert_eq!(n.pvc, "micold-d-42-x-y-data");
+        assert_ne!(names("a").pod, names("b").pod);
+        assert!(names(&"x".repeat(200)).pod.len() <= 63 - "-config".len());
+    }
+
+    #[test]
+    fn the_repo_directory_is_the_last_path_segment() {
+        assert_eq!(repo_dir_name("git@github.com:acme/widgets.git"), "widgets");
+        assert_eq!(repo_dir_name("https://h/acme/w/"), "w");
+        assert_eq!(repo_dir_name("///"), "repo");
+    }
+}

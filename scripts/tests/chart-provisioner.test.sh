@@ -44,7 +44,7 @@ fi
 
 if render own "${PG[@]}" --set provisioner.enabled=true; then
   check "an empty namespace is the release namespace" "$work/own.yaml" '^  namespace: micold$'
-  refute "an empty advertise URL sets no variable" "$work/own.yaml" 'MICOLD_PROVISION_ADVERTISE_URL'
+  check "an empty advertise URL derives the link Service URL" "$work/own.yaml" 'value: "https://micold-orchestrator-link\.micold\.svc:[0-9]+"'
 else
   fail "the release namespace renders ($(cat "$work/own.err"))"
 fi

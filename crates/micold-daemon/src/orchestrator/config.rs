@@ -80,7 +80,26 @@ pub struct ProvisioningSettings {
     pub pod_image: Option<String>,
 }
 
+/// The chart's switch for the pod provisioner: the sessions namespace.
+pub const PROVISION_POD_NAMESPACE_ENV: &str = "MICOLD_PROVISION_POD_NAMESPACE";
+/// The in-cluster URL a provisioned daemon dials.
+pub const PROVISION_ADVERTISE_URL_ENV: &str = "MICOLD_PROVISION_ADVERTISE_URL";
+
 impl ProvisioningSettings {
+    /// The chart's environment on top of the file: a namespace in `env` switches provisioning on
+    /// (the chart sets it only with `provisioner.enabled`); the file's own keys win.
+    pub fn with_env(mut self, env: impl Fn(&str) -> Option<String>) -> Self {
+        let set = |name: &str| env(name).filter(|value| !value.is_empty());
+        if let Some(namespace) = set(PROVISION_POD_NAMESPACE_ENV) {
+            self.enabled = true;
+            self.pod_namespace.get_or_insert(namespace);
+        }
+        if let Some(url) = set(PROVISION_ADVERTISE_URL_ENV) {
+            self.advertise_url.get_or_insert(url);
+        }
+        self
+    }
+
     /// The settings `file` gives, defaults elsewhere; an error names the key.
     pub fn from_file(
         file: Option<&micold_core::daemon_config::ProvisioningConfig>,
@@ -573,7 +592,8 @@ impl OrchestratorConfig {
         let ops_addr = addr_of(args.ops_addr, "--ops-addr", env, OPS_ADDR_ENV)?;
         let api_addr = addr_of(args.api_addr, "--api-addr", env, API_ADDR_ENV)?;
         let auth = AuthSettings::from_file(args.auth_file.as_ref())?;
-        let provisioning = ProvisioningSettings::from_file(args.provisioning_file.as_ref())?;
+        let provisioning = ProvisioningSettings::from_file(args.provisioning_file.as_ref())?
+            .with_env(|name| env(name).map(|v| v.to_string_lossy().into_owned()));
         let limits = LimitSettings::from_file(args.limits_file.as_ref())?;
         if let Some(addr) = api_addr.filter(|addr| !addr.ip().is_loopback()) {
             if auth.providers.is_empty() {
