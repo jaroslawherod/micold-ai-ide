@@ -33,3 +33,12 @@ components keep one behaviour for every caller.
 |---|---|
 | `apps/client/src/components/LocationRow.tsx` | T027: no code change needed, `Sidebar` passes no `onOpenSetup` or `onNewSession` for a viewer, so `LocationRow` mounts no `SetupTag` and no new-session action |
 | `apps/client/src/components/NewSessionFab.tsx` | T028: no code change needed, `useShellDrawer` and the home page wrap it in `WhenMayChange` |
+
+## Full paths the script reports (close unit)
+
+The tables above name these by basename or in a group; the script matches the full path.
+
+- `apps/client/app/(app)/index.tsx`: T028 extension (home page FAB), see above.
+- `apps/client/app/(app)/settings.tsx`: T028 extension (review F1), see above.
+- `apps/client/src/features/shell/useShellDrawer.tsx`: T028.
+- `apps/client/src/i18n/pl.json`: T030 (the `readOnly.settings` string).

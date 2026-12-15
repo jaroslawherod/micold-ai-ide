@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1736
 - **Worktree branch**: feat/1736_triage-web-live-transcript
 - **Started**: 2026-12-08
-- **Phase**: milestone M3 (review)
-- **Next step**: wait for CI on #2589, merge
+- **Phase**: done
+- **Next step**: handoff
 
 ## Pull requests
 
@@ -20,7 +20,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2313 | Design | merged | 8ef57b124df15520b94a7ff65c1afe050094e6ce |
 | #2331 | M1 | merged | be316f946ea3073a03b00903cdbd3659e83a2d29 |
 | #2586 | M2 | merged | bb50a566cde98c3ddbe0677b0f4c0ba5ec72aa78 |
-| #2589 | M3 | open | - |
+| #2589 | M3 | merged | 612d99a28d0bf690d90f95f1b6d1728ca7060ad9 |
+| (close) | Close | open | - |
 
 ## Milestones
 
@@ -28,7 +29,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|---|---|
 | M1 | T001–T015 | full | Server refuses viewer writes, pushes auth_ok/role_changed; first viewer.spec.ts | #2331 | merged |
 | M2 | T016–T024 | full | Viewer's session view read only, role change live | #2586 | merged |
-| M3 | T025–T031 | full | No app-wide changing entry point for a viewer | #2589 | in review |
+| M3 | T025–T031 | full | No app-wide changing entry point for a viewer | #2589 | merged |
 
 US1 (16 tasks) split along its scenarios: M2 session view (scenarios 1-5), M3 remaining FR-004 entry points. US3 (browser test) has no milestone of its own: per Constitution I each milestone carries its part of `viewer.spec.ts` (analyze C1); plan *Suggested milestones*, *Constitution Check* and research R6 updated to match. T032 (quickstart results, no code) left to the close unit.
 
@@ -130,6 +131,10 @@ None.
 
 ## Follow-ups not done
 
+Manual quickstart §B pass in Chromium, Firefox and Safari (T032): not run, no browsers on the host (close unit).
+T036: replace the fixed 2500 ms sleep in `ws_viewer.rs::a_role_change_is_pushed_once_not_on_every_tick`; needs a production hook to trigger the revalidation tick (tdd verification finding 4).
+T037: split `viewer.spec.ts` into independent tests and widen the owner contrast (tdd verification findings 5, 6; needs CI e2e).
+Tdd verification finding 7-8 (no test-list.md, magic literals) accepted.
 Read-only terminal/setup view for viewers (refused for now).
 `report_view` from a viewer marks a session read for everyone (unread/attention are not per user): scope it per user or ignore a viewer's report (review A M1).
 Close a demoted user's open terminal/setup streams at the role change, not only refuse its next request (review A M1).
@@ -213,3 +218,16 @@ Append-only, written at each phase end and at the handoff by `scripts/autopilot-
 | M3 | model | model:haiku-5-5 | haiku-5-5 | - | - | 20 | 361412 | 56308 | 11113 | 162111 | 58 | 11 | 0 | - |
 | M3 | model | model:opus-5-5 | opus-5-5 | - | - | 1204 | 49395824 | 1557056 | 359515 | 8684681 | 14839 | 722 | 0 | - |
 | M3 | model | model:sonnet-5-5 | sonnet-5-5 | - | - | 1776 | 46939669 | 3453470 | 307602 | 11465983 | 682633 | 799 | 20 | - |
+| close | unit | orchestrator | sonnet-5-5 | medium | self | 20 | 492303 | 5984 | 1669 | 69563 | 6416 | 5 | 0 | - |
+| close | unit | general-purpose [a03388] | sonnet-5-5 | medium | unit | 74 | 3000779 | 107173 | 21232 | 540278 | 2578 | 38 | 0 | - |
+| close | unit | TDD verify 1736 [a0715c] | sonnet-5-5 | medium | unit | 4 | 5109 | 42689 | 1189 | 59821 | 2588 | 2 | 0 | - |
+| close | unit | Client TDD remediation T033 T034 [a2bd2f] | sonnet-5-5 | medium | unit | 28 | 424890 | 34895 | 6207 | 117171 | 114 | 14 | 0 | - |
+| close | unit | Milestone M3 1736 part 2 [a55bd5] | sonnet-5-5 | medium | unit | 4 | 189436 | 1503 | 963 | 25641 | 17 | 2 | 0 | - |
+| close | unit | Rust TDD remediation T035 T036 [a6df6d] | sonnet-5-5 | medium | unit | 28 | 417140 | 34174 | 6652 | 117719 | 1359 | 15 | 0 | - |
+| close | unit | Milestone M3 1736 [acf126] | sonnet-5-5 | medium | unit | 8 | 166637 | 166730 | 712 | 228645 | 1213 | 1 | 1 | - |
+| close | unit | Close 1736 [ae45aa] | sonnet-5-5 | medium | unit | 48 | 1115273 | 222802 | 11319 | 446673 | 5364 | 26 | 3 | - |
+| close | unit | Review close 1736 [ae78b4] | sonnet-5-5 | medium | unit | 16 | 242332 | 40973 | 3628 | 93605 | 513 | 9 | 0 | - |
+| close | total | run | - | - | - | 3230 | 102750804 | 5723757 | 731801 | 22011891 | 717692 | 1644 | 24 | 37 |
+| close | model | model:haiku-5-5 | haiku-5-5 | - | - | 20 | 361412 | 56308 | 11113 | 162111 | 58 | 11 | 0 | - |
+| close | model | model:opus-5-5 | opus-5-5 | - | - | 1204 | 49395824 | 1557056 | 359515 | 8684681 | 14839 | 722 | 0 | - |
+| close | model | model:sonnet-5-5 | sonnet-5-5 | - | - | 2006 | 52993568 | 4110393 | 361173 | 13165099 | 702795 | 911 | 24 | - |

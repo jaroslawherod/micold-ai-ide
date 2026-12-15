@@ -233,7 +233,9 @@ export function ChangesView({ project, location, onClose, width, file, onFile }:
   const locationId = location.id;
   const mine = editor.location === locationId && editor.path === path && editor.pr === pr;
   const control = useMemo((): EditorControl | undefined => {
-    if (!mayChange || path === undefined) return undefined;
+    // No `mayChange` gate: a viewer's `tools` (below) are undefined, so no comment or editor is drawn and
+    // DiffView's own fallback control is never used (#1736 T034).
+    if (path === undefined) return undefined;
     return {
       editing: mine ? editor.editing : undefined,
       set: (next) =>
@@ -247,7 +249,7 @@ export function ChangesView({ project, location, onClose, width, file, onFile }:
           return { location: locationId, path, pr, head: now?.kind === "add" ? (kept ? was.head : head) : undefined, editing: now };
         }),
     };
-  }, [mayChange, editor, mine, locationId, path, pr, head]);
+  }, [editor, mine, locationId, path, pr, head]);
   const anchor = mine && editor.head ? editor.head : head;
   const tools = useMemo((): CommentTools | undefined => {
     if (!mayChange || !entry || path === undefined) return undefined;

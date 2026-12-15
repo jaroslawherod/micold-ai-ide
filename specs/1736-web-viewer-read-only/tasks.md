@@ -144,7 +144,7 @@ behaviour it proves: T010 and T011 (M1), T019 (M2), T026 (M3). Together they sat
 
 No code. Left to the close unit (milestones.md rule 4):
 
-- [ ] T032 Run quickstart.md §A and the manual pass of §B in Chromium, Firefox and Safari (WebKit) (Principle VI), and record the results in `specs/1736-web-viewer-read-only/quickstart.md`.
+- [ ] T032 (§A recorded, §B manual three-browser pass left open: see quickstart.md Results) Run quickstart.md §A and the manual pass of §B in Chromium, Firefox and Safari (WebKit) (Principle VI), and record the results in `specs/1736-web-viewer-read-only/quickstart.md`.
 
 ---
 
@@ -229,3 +229,15 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 Notes: US1 (16 tasks) is split along its acceptance scenarios: M2 holds scenarios 1–5 on the
 session view, M3 the remaining FR-004 entry points. US3 has no milestone of its own: its browser
 test travels with each milestone (Constitution I). T032 has no code and is left to the close unit.
+
+---
+
+## Phase 7: TDD remediation (from `tdd/verification.md`, verdict FAIL)
+
+The feature is not done until T033 is cleared (finding 1, blocking). T034-T037 are non-blocking.
+
+- [x] T033 [US1] (finding 1, HIGH) Recover the missing M2 red: with `apps/client/src` and `packages/protocol/src` reverted to the pre-M2 base and the M2 tests (`packages/protocol/tests/real/caller.test.ts`, `packages/protocol/tests/mock.test.ts`, `apps/client/tests/transcript/readOnly.test.tsx`) kept, run them and record the failing names in `tdd/cycle-log.md` under M2, replacing "not observed". Prove it with `pnpm --filter @micold/protocol test -- caller mock && pnpm --filter @micold/client test -- transcript/readOnly` red on the reverted tree and green on `main`; restore the tree and confirm `git status` is clean.
+- [x] T034 (gate deleted, no mutant possible) [US1] (finding 2, MED) Either add a jest case in `apps/client/tests/sidebar/readOnly.test.tsx` that fails when `apps/client/src/features/changes/ChangesView.tsx:236` loses `!mayChange ||` (the `control` editor gate, reachable by a viewer), or delete the redundant gate with a comment. Prove it with the mutant (drop `!mayChange || `, run `pnpm --filter @micold/client test -- sidebar/readOnly`, expect a failure, restore).
+- [x] T035 [US2] (finding 3, MED) In `crates/micold-daemon/tests/orchestrator/ws_viewer.rs` (the `every_kind` tests, ~L128-166) assert the Write set is non-empty and, for the Read/Follow arm, assert a positive outcome (a specific reply type or non-error) rather than `code != "forbidden"`. Prove it with `scripts/build-lock.sh cargo test -p micold-daemon --test orchestrator ws_viewer`.
+- [ ] T036 (left as follow-up: needs a production hook) [US2] (finding 4, MED) Replace the fixed 2500 ms sleep in `ws_viewer.rs::a_role_change_is_pushed_once_not_on_every_tick` with a wait on a condition (for example, tick the revalidation by an explicit request and assert the next frame is `pong`). Prove it with `scripts/build-lock.sh cargo test -p micold-daemon --test orchestrator ws_viewer`.
+- [ ] T037 (left as follow-up: needs CI e2e) [US3] (findings 5, 6, LOW) Split `apps/client/e2e/stack/viewer.spec.ts` into independent tests if invites can be minted per test, and add the changes view's `review-mark` and `diff-comment-line` to the owner contrast. Prove it with `pnpm --filter @micold/client exec playwright test -c playwright.stack.config.ts viewer` (CI).

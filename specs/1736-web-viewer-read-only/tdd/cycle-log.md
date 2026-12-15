@@ -20,14 +20,14 @@ plus the T007 test), on the shared target dir.
 
 Written across two units: the first wrote T016/T017 with T020/T021 (commit 98650dff5) and left
 T018 and T022/T023 uncommitted; the resuming unit finished them. Neither unit recorded a red run, so
-red is marked *not observed* below rather than reconstructed. Green runs are from the resuming unit.
+red was recovered afterwards (T033) by running the tests on the pre-M2 tree. Green runs are from the resuming unit.
 
 | Tasks | Behaviour | Red | Green |
 |---|---|---|---|
-| T016 → T020 | `caller` unknown before `auth_ok`, follows `auth_ok`/`role_changed`, unknown for a bad role, kept across reconnect, `mayChange` owner/operator only | not observed | `caller.test.ts` green (protocol 85/85 with mock) |
-| T016 (review A M2 F1) | sign-out forgets the role | not observed (written with the fix) | `forgets the role on sign-out` green |
-| T017 → T021 | mock reports `owner`, `setRole` notifies | not observed | `mock.test.ts` green |
-| T018 → T022, T023 | `WhenMayChange`; viewer has no composer, chips, allow/deny, end/rename, terminal (notice, no `openTerminal`); owner/operator keep them; role change in place | not observed | `readOnly.test.tsx` 18/18 green |
+| T016 → T020 | `caller` unknown before `auth_ok`, follows `auth_ok`/`role_changed`, unknown for a bad role, kept across reconnect, `mayChange` owner/operator only | Recovered (T033) by reverting `apps/client/src` and `packages/protocol/src` to 3b8dec6a1 (pre-#2586) with the tests kept: FAILED `caller role (real client)` (9: unknown before auth_ok, follows auth_ok, follows role_changed, unknown without/with bad role, kept across reconnect, forgets on sign-out, new instance unknown, stops after unsubscribe), `mayChange` (owner, operator, viewer, unknown) | `caller.test.ts` green (protocol 85/85 with mock) |
+| T016 (review A M2 F1) | sign-out forgets the role | FAILED at base (`forgets the role on sign-out`, see T016 → T020) | `forgets the role on sign-out` green |
+| T017 → T021 | mock reports `owner`, `setRole` notifies | Recovered (T033), same revert: FAILED `mock orchestrator › reports the caller as owner by default (R4)`, `… setRole changes the caller's role and notifies subscribers` (15 failed in protocol) | `mock.test.ts` green |
+| T018 → T022, T023 | `WhenMayChange`; viewer has no composer, chips, allow/deny, end/rename, terminal (notice, no `openTerminal`); owner/operator keep them; role change in place | Recovered (T033), same revert: suite FAILED to load (`Cannot find module '../../src/components/WhenMayChange'`, 0 tests ran; `WhenMayChange`, `ReadOnlyNotice`, `useMayChange` do not exist at base) | `readOnly.test.tsx` 18/18 green |
 | T019 → T023 | live transcript, no controls, permission card without allow/deny, terminal notice, owner contrast, role change ≤ 5 s | CI only (needs the stack) | CI `client-e2e-stack` |
 
 ## M3 (T025–T031)
