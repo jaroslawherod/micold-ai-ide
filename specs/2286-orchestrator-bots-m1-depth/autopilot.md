@@ -15,7 +15,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/2413_depth-limit-for-orchestrator-roles
 - **Started**: 2026-12-09
 - **Phase**: design PR #2328 merged; milestones M1-M3 then close (run under #2413 by bot-2341)
-- **Next step**: M2 review B, then PR (see Handover).
+- **Next step**: M2 PR open, orchestrator waits on CI and merges; then M3.
 
 Note: PR #2287 (M0 skill, not this run's) squash-merged as 6e84226ec. The branch was recut on
 2026-12-09 as feat/2286_m1-depth-limit from origin/main with this run's spec, clarify and plan
@@ -83,6 +83,8 @@ Planned gates: T017, T019, T029 scoped-gate (fmt, clippy, tests of micold-daemon
 | M2 review A | 1 | M2 | d7535095a55d87b99fabfce812dfe7efd7d4b980 | 6f1293680893e00c574f0579918c9cb873d3d68e:d7535095a55d87b99fabfce812dfe7efd7d4b980 | CLEAN: 3 MINOR (skill limit vs max_depth wording, worker line at d >= limit and depth= floor, test link helper), all fixed |
 | M1 review A | 4 | M1 | a29169a91218dae4d499cebf6858a9d228818b17 | 0a1bfd51b2b7c0886e2b99045522d294bbec44d1:05778ad3fce5f218d97b79a0df1c980a1577f50a | CLEAN: mutants red fix (test pins > at depth == max; mutant >= fails it locally), 1 MINOR declined, not counted |
 | M2 review A | 1 | M2 | 00b9dfa00599d245138ccb8a509364b909f32465 | 6f1293680893e00c574f0579918c9cb873d3d68e:d7535095a55d87b99fabfce812dfe7efd7d4b980 | CLEAN |
+| M2 review B | 1 | M2 | 827a0229db17501e76177e0fd7e77fea79560329 | ee2424b187639e510f6f703b4d4cdae66ec1ffd3:827a0229db17501e76177e0fd7e77fea79560329 | CLEAN: 1 MINOR declined (line wrap in SKILL.md); Verify mcp_depth_limit green, plan-drift covered by drift-M2.md |
+| M2 review A | 1 | M2 | 827a0229db17501e76177e0fd7e77fea79560329 | 6f1293680893e00c574f0579918c9cb873d3d68e:d7535095a55d87b99fabfce812dfe7efd7d4b980 | CLEAN: re-bound after merging origin/main (no M2 file changed by the merge) |
 
 - M1 review A (code-review high, opus) round 1, snapshot `c15577a9756443661fee66b39ef6c7b68a6110d2:9d57a2e5450ed5a1909c93c2e64b8d9318140faa`: CHANGES. F1 MAJOR fixed (no-session create_worktree now fails when a requested parent link cannot be written, `try_record_worktree_parent` -> service_error); F3 MINOR fixed (e2e test renamed); F2, F4 MINOR declined (see below). Round 2 (sonnet): MINOR-ONLY, fixed. Review B (sonnet) round 1: F1 MAJOR (no drift-M1.md) fixed by drift-M1.md; round 2 CLEAN.
 
@@ -94,20 +96,11 @@ Planned gates: T017, T019, T029 scoped-gate (fmt, clippy, tests of micold-daemon
 
 | Milestone | Review | Finding | Why declined |
 |---|---|---|---|
+| M2 | B | F1 MINOR: one new line in `orchestrator-bot/SKILL.md` (~113) wraps past 100 columns | Taste: the file has over 40 lines past 100 columns; no wrap width is enforced |
 
 ## Handover
 
-M2 unit (context over 150k). Done: T017–T021, T029 implemented and ticked (commit d7535095a, test
-list and cycle log cycle 7, drift-M2.md); review A round 1 CLEAN with 3 MINOR, all fixed in the
-next commit (skill wording, `link` test helper). Scoped gate: fmt, clippy (core, workspace,
-daemon tests) green; host-only reds not from this diff: core `terminal_history_store` 0700 (as
-M1) and daemon lib `git_credential::tests::get_without_a_file_prints_nothing_and_exits_zero`
-(file untouched by the branch). Next: (1) rerun `scripts/build-lock.sh cargo test -p micold-daemon
---test mcp -- neighbourhood mcp_depth_limit` (the last run stopped at the lib red before the F3
-helper refactor ran); (2) review B (conformance, sonnet) per verify.md step 2; (3) record verdicts
-with record-verdict.sh, push, open the PR (title `feat(2286): neighbourhood reports depth, role
-and max_depth (#2413)`, body ends `Refs #2413`, add label `run-e2e` via `gh api
-repos/{owner}/{repo}/issues/<pr>/labels -f 'labels[]=run-e2e'`), return DONE with the PR. No PR yet.
+None.
 
 ## Open escalation
 
