@@ -24,6 +24,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2512 | M3 | merged | b571e0025d38616c1dba6d86b62de45640d13fb8 |
 | #2590 | M4 | merged | 2e6edd6d20a441d17b70bc5f222fcba2e7f0078d |
 | #2595 | M5a | merged | 838fe99355b7bd4923dbbb5dde7476718d16f273 |
+| #2613 | M7 | open | - |
 
 ## Milestones
 
@@ -37,7 +38,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M5a | T028c-T028d | light | chart default flips to pod (needs G1) | #2595 | merged |
 | M5b | T028, T028a, T029-T031 | full | remove sidecar mode (needs G3) | - | todo |
 | M6 | T032-T036, T033a, T034a | full | start only as kubernetes (needs G2) | - | todo |
-| M7 | T037-T039, T039a | full | client surface | - | running |
+| M7 | T037-T039, T039a | full | client surface | #2613 | pr open |
 | M8 | T040-T042, T041a-d, T042a | full | remove sandbox/ | - | todo |
 | M9 | T043-T045, T044a-d, T045a | full | remove ssh/ | - | todo |
 | M10 | T046-T048, T047a-b | full | remove provision/, kube/ | - | todo |
@@ -114,6 +115,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 | A | 1 | M7 | 882bf6f4320be4551cdfe3d37e2a9aa197babf5e | f3485d53c169b112adf490f72011fb973603356a:67a538278a7b2b1cad525b4ce68dc964ab86afcd | CHANGES: F1 MAJOR e2e daemons.spec expected host kind, fixed; F2 MINOR docs narrower than code until M6, reworded; F3 MINOR mock comment, fixed |
 | A | 2 | M7 | c0b534da797297d8db596b6a3aa4c6b1a3411ce0 | a42353afa6618e99d9b34e073036c50096de3a57:c0b534da797297d8db596b6a3aa4c6b1a3411ce0 | CLEAN (fix diff, sonnet) |
 | B | 1 | M7 | c0b534da797297d8db596b6a3aa4c6b1a3411ce0 | a42353afa6618e99d9b34e073036c50096de3a57:c0b534da797297d8db596b6a3aa4c6b1a3411ce0 | CLEAN (Verify: client_api_ 11 ok, api-types check ok, client jest 19 ok, protocol jest 12 ok; no plan drift) |
+| A | 1 | 2613 | 882bf6f4320be4551cdfe3d37e2a9aa197babf5e | f3485d53c169b112adf490f72011fb973603356a:67a538278a7b2b1cad525b4ce68dc964ab86afcd | CHANGES: F1 MAJOR e2e host kind fixed; F2, F3 MINOR fixed |
+| A | 2 | 2613 | c0b534da797297d8db596b6a3aa4c6b1a3411ce0 | a42353afa6618e99d9b34e073036c50096de3a57:c0b534da797297d8db596b6a3aa4c6b1a3411ce0 | CLEAN (fix diff, sonnet) |
+| B | 1 | 2613 | c0b534da797297d8db596b6a3aa4c6b1a3411ce0 | a42353afa6618e99d9b34e073036c50096de3a57:c0b534da797297d8db596b6a3aa4c6b1a3411ce0 | CLEAN (Verify green; no plan drift) |
 
 ## Declined review findings
 
