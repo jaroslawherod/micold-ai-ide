@@ -15,10 +15,12 @@ use crate::relay::{
     binding_files, default_location, in_daemon, session_environments, start_session, Ending,
 };
 use crate::support::{
-    claude_sessions_lock, cloned_project, forget_tokens_of, ready, restart_daemon, Api, DAEMONS,
+    claude_sessions_lock, cloned_project, forget_tokens_of, map_project, ok, ready, restart_daemon,
+    token_id, Api, DAEMONS,
 };
 
 const OWN: &str = "fake-good-initech-0123456789";
+const IDENTITY: &str = "remote:github.com/initech/core";
 const URL: &str = "https://github.com/initech/core";
 const DATA: &str = "/var/lib/micold-daemons/daemon-0/daemon";
 const TASK_SOCK: &str = "MICOLD_TASK_SOCK=";
@@ -68,12 +70,15 @@ fn a_session_resumed_after_a_daemon_restart_gets_its_projects_token() {
     let daemon = DAEMONS[0];
     api.wait_online(daemon, Duration::from_secs(120));
     forget_tokens_of(&api, &mut ws, "initech");
-    api.check(
+    let list = ok(
         ws.ask(json!({"type":"add_github_token","name":"initech","value":OWN,"owner":"initech"}))
             .expect("add_github_token"),
         "add_github_token",
     );
     let project = cloned_project(&api, &mut ws, daemon, URL);
+    // The migration test maps this project to a daemon's token and the mapping outlives it: the
+    // mapping wins over the owner's token, so the project is mapped to its own.
+    map_project(&mut ws, IDENTITY, &token_id(&list, "initech"));
     let location = default_location(&api, &project);
     let session = start_session(&mut ws, daemon, &project, &location);
     // Ends the resumed session too (it has this id): it must not be resumed by a later restart.
