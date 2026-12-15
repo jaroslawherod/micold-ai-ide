@@ -196,6 +196,22 @@ name = "provisioning_pod"
 path = "tests/provisioning_pod.rs"
 
 [[test]]
+name = "provisioning_failure"
+path = "tests/provisioning_failure.rs"
+
+[[test]]
+name = "provisioning_edit"
+path = "tests/provisioning_edit.rs"
+
+[[test]]
+name = "provisioning_stop_remove"
+path = "tests/provisioning_stop_remove.rs"
+
+[[test]]
+name = "provisioning_version"
+path = "tests/provisioning_version.rs"
+
+[[test]]
 name = "enroll_secret_scan"
 path = "tests/enroll_secret_scan.rs"
 
