@@ -30,3 +30,8 @@ existed and failed before the implementation.
 - mutant: `kind = "kubernetez"` in `KubernetesTestConfig::toml()` (crates/micold-core/src/daemon_config/test_file.rs); `scripts/build-lock.sh cargo test -p micold-daemon --test daemon_stop` -> 0 passed, 2 failed: `panicked at crates/micold-daemon/tests/daemon_stop.rs:98:9: the daemon wrote no record of its own pid to /tmp/.tmpkapvgk/micold/daemon.lock within 20s` (the daemon refuses the file and never starts)
 - restored: `git checkout` of test_file.rs, `git diff` empty for it; same command -> 2 passed, 0 failed
 - refactor: none (characterization)
+
+## Review A fix: the client-spawn guard (test after)
+
+- test: `crates/micold-core/src/daemon_config/test_file.rs` `a_client_spawn_file_is_never_written_outside_the_test_root` (`should_panic`)
+- written with the fix, not before it: review A found that a client-spawned test could write `daemon.toml` into the user's real data dir. A red run would need the guard removed, and then the test itself would overwrite the real file, so no red run was made; the test pins the refusal.

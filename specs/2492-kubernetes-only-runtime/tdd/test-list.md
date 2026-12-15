@@ -15,7 +15,7 @@ suite_baseline: green # from tdd-profile.md (5071 passed); not re-run at plannin
 
 | id  | behavior                                                                                                                                                                                                                         | traces                  | kind    | state   | test |
 | --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- | ------- | ------- | ---- |
-| A1  | Every daemon-spawning test not about host/ssh/container kind behaviour starts its daemon with `--config <file>` whose `daemon.kind = "kubernetes"` and stays green; per-crate `cargo test -- --list` counts do not fall | US2, FR-009, SC-003, FR-003 | example | PENDING |      |
+| A1  | Every daemon-spawning test not about host/ssh/container kind behaviour starts its daemon with `--config <file>` whose `daemon.kind = "kubernetes"` and stays green; per-crate `cargo test -- --list` counts do not fall | US2, FR-009, SC-003, FR-003 | example | DONE    | counts in removed-tests-m4.md (no crate falls); idle_race, fatal_startup_is_logged excepted to M6 (T025a) |
 
 Acceptance runner: integration level (whole-workspace test run plus before/after `--list` count comparison); no single entry point exists for this chore.
 
@@ -38,7 +38,7 @@ Acceptance runner: integration level (whole-workspace test run plus before/after
 
 | id  | behavior                                                                                                                                                                              | traces            | kind             | state   | test |
 | --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- | ---------------- | ------- | ---- |
-| U4  | The K1 tests that run through sandbox, SSH or provision are listed with `--list` counts per crate; each rewritten one runs without the removed runtime and is still green on the old one | FR-009, SC-003    | characterization | PENDING |      |
+| U4  | The K1 tests that run through sandbox, SSH or provision are listed with `--list` counts per crate; each rewritten one runs without the removed runtime and is still green on the old one | FR-009, SC-003    | characterization | DONE    | inventory and `--list` counts in removed-tests-m4.md |
 
 ## Invariants and edge cases still to place
 

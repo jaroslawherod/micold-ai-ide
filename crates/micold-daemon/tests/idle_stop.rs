@@ -17,8 +17,9 @@
 //! cannot attach to.
 //!
 //! The thirty-minute window is not waited out here. Each test's kubernetes `daemon.toml` shortens
-//! it through `idle_stop`, in whole seconds (that daemon ignores `MICOLD_IDLE_STOP`), and `idle.rs`'s own unit tests assert the real constant is thirty minutes (T006) — so the
-//! number that ships is pinned in one place and no test pays for it.
+//! it through `idle_stop`, in whole seconds (that daemon ignores `MICOLD_IDLE_STOP`), and
+//! `idle.rs`'s own unit tests assert the real constant is thirty minutes (T006) — so the number
+//! that ships is pinned in one place and no test pays for it.
 
 // unix-only: isolates each daemon's endpoint through `XDG_RUNTIME_DIR` and its log through `XDG_DATA_HOME`, neither of which the Windows endpoint (one per user) or data directory (a known folder) reads, so its concurrently running daemons would share the signed-in user's own; probes liveness with `libc::kill(pid, 0)`
 #![cfg(unix)]
@@ -158,8 +159,8 @@ async fn a_daemon_with_nobody_connected_exits_by_itself() {
 #[tokio::test]
 async fn a_daemon_with_one_client_connected_never_exits() {
     let dir = tempfile::tempdir().unwrap();
-    // A whole second, the file's smallest window: the window is armed at construction, so a daemon whose first probe
-    // connection lands later than the window (a loaded macOS runner) stops before the test ever
+    // A whole second, the file's smallest window: the window is armed at construction, so a
+    // daemon whose first probe connection lands later than the window (a loaded macOS runner) stops before the test ever
     // reaches it and the wait below reports it never listened (#617).
     let mut daemon = spawn_daemon(dir.path(), IdleStopSetting::Secs(1));
     let endpoint = endpoint_in(dir.path());
