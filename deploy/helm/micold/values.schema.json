@@ -187,10 +187,34 @@
         }
       }
     },
+    "provisioner": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "namespace": {
+          "type": "string"
+        },
+        "advertiseUrl": {
+          "type": "string"
+        }
+      }
+    },
     "orchestrator": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "edgeController": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            }
+          }
+        },
         "api": {
           "type": "object",
           "additionalProperties": false,
@@ -318,6 +342,22 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 600
+        },
+        "limits": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "sessionRequestsPerSecond": {
+              "oneOf": [
+                { "type": "integer", "minimum": 1 },
+                { "enum": ["off"] }
+              ]
+            },
+            "sessionRequestBurst": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
         }
       }
     },
@@ -327,6 +367,7 @@
       "properties": {
         "mode": {
           "type": "string",
+          "default": "pod",
           "enum": [
             "sidecar",
             "pod"

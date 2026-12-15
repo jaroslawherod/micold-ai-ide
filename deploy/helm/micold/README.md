@@ -54,6 +54,9 @@ registry is `orchestrator/registry.json` inside it), `--socket=/run/micold/orche
 | `image.tag` | the chart's `appVersion` | CI and the kind harness use `dev` |
 | `image.pullPolicy` | `IfNotPresent` | |
 | `state.mode` | `file` | `file` or `postgres` (needs exactly one of `postgres.enabled`, `database.existingSecret` and `cloudnativepg.enabled`); anything else fails to render |
+| `provisioner.enabled` | `false` | `true`: the orchestrator may create daemon pods in `provisioner.namespace` (#1957). Renders a ServiceAccount `<release>-provisioner` (the orchestrator pod uses it and mounts its token), a `Role` and a `RoleBinding`. Needs `state.mode=postgres`; with `file` it fails to render. Off, none of these exist |
+| `provisioner.namespace` | `""` | The one sessions namespace. Empty uses the release namespace |
+| `provisioner.advertiseUrl` | `""` | The in-cluster URL provisioned daemons dial; sets `MICOLD_PROVISION_ADVERTISE_URL`. Empty derives the link Service URL (`https://<release>-orchestrator-link.<namespace>.svc:<link.port>`) |
 | `state.persistence.enabled` | `true` | `false` loses the registry with the pod |
 | `state.persistence.size` | `1Gi` | |
 | `state.persistence.storageClass` | `""` | empty uses the cluster default |
@@ -75,6 +78,8 @@ registry is `orchestrator/registry.json` inside it), `--socket=/run/micold/orche
 | `orchestrator.enroll.service.type` / `annotations` | `ClusterIP` / `{}` | |
 | `orchestrator.podAnnotations` | `{}` | extra pod annotations, for example a reloader annotation (see below) |
 | `orchestrator.terminationGracePeriodSeconds` | `30` | 1 to 600; it must exceed the orchestrator's drain time (#1742). 30 is Kubernetes' default and renders nothing |
+| `orchestrator.limits.sessionRequestsPerSecond` | `20` | requests a second one `/api/ws` connection (one browser tab) may send; a positive integer, or `"off"` for no limit. Over the budget a request gets a `rate_limited` error and the connection stays open. Per replica: the aggregate is the value times the replicas. Rendered into `[limits]` of the orchestrator's `daemon.toml` |
+| `orchestrator.limits.sessionRequestBurst` | `100` | the burst one connection may spend at once; a positive integer, ignored with `"off"` |
 | `link.enabled` / `port` | `false` / `8443` | the daemon-link listener (mTLS, terminated by the orchestrator) |
 | `link.tls.secret` | `""` | a Secret with `tls.crt` and `tls.key`, signed by the orchestrator CA and naming the link host; mounted read-only at `/etc/micold/link-tls` |
 | `link.service.type` / `annotations` / `loadBalancerClass` / `externalTrafficPolicy` | `LoadBalancer` / `{}` / `""` / `""` | the link Service. `ClusterIP` suits a `TLSRoute` |
@@ -89,7 +94,7 @@ registry is `orchestrator/registry.json` inside it), `--socket=/run/micold/orche
 | `link.tlsRoute.enabled` / `host` / `parentRefs` / `apiVersion` | `false` / `""` / `[]` / `v1alpha2` | a `TLSRoute` passing the link's TLS through to the link Service (the orchestrator terminates it, so the daemon's client certificate arrives). Needs `link.enabled`; the Gateway listener must be `protocol: TLS`, `tls.mode: Passthrough`; set `link.service.type=ClusterIP` to skip the LoadBalancer. `apiVersion` follows the installed Gateway API channel |
 | `orchestrator.allowOrigins` | `[]` | web origins allowed to open `/api/ws` |
 | `daemons.count` / `demo` / `seedImage` | `0` / `false` / pinned `alpine/git` | daemons as sidecars of the orchestrator pod (`ci/local.yaml` sets `count: 2` for `mise run local-stack`); `demo=true` seeds a demo project with two sessions on daemon 0 only (`seed-0`), for tests only |
-| `daemons.mode` | `sidecar` | `sidecar`: the daemons are containers of the orchestrator pod. `pod` (#2456): a StatefulSet `<release>-daemon` of `daemons.count` pods, each with its own PVC (`daemons.storage.size`, `storageClass`) for its daemon directory, named `local-<ordinal>`, dialling the link Service over mTLS. The pod runs `micold-daemon enroll` once with the token `token-<ordinal>` of the Secret `daemons.enroll.tokenSecret`, pinning the CA by `daemons.enroll.caSha256`. Needs `link.enabled`, `orchestrator.enroll.enabled` and `daemons.image` (a shell); a missing one fails the render. `daemons.resources` is the pod's container resources; `envByIndex` and the test daemon apply to sidecars only. See `ci/daemon-pods.yaml` |
+| `daemons.mode` | `pod` | `pod` (the default since #2492; with `daemons.count=0` it renders no daemon): a StatefulSet `<release>-daemon` of `daemons.count` pods, each with its own PVC (`daemons.storage.size`, `storageClass`) for its daemon directory, named `local-<ordinal>`, dialling the link Service over mTLS. The pod runs `micold-daemon enroll` once with the token `token-<ordinal>` of the Secret `daemons.enroll.tokenSecret`, pinning the CA by `daemons.enroll.caSha256`. Needs `link.enabled`, `orchestrator.enroll.enabled` and `daemons.image` (a shell); a missing one fails the render. `daemons.resources` is the pod's container resources; `envByIndex` and the test daemon apply to sidecars only. See `ci/daemon-pods.yaml`. `sidecar`: the daemons are containers of the orchestrator pod; it stays selectable (`ci/local.yaml` sets it) until a later release removes it |
 | `ops.enabled` / `ops.port` | `true` / `9090` | the ops listener, its Service and the probes |
 | `web.enabled` | `false` | renders nothing when false |
 | `web.image.repository` / `tag` / `pullPolicy` | `ghcr.io/jaroslawherod/micold-web` / `appVersion` / `IfNotPresent` | |
@@ -109,6 +114,17 @@ for it: roll out (`kubectl rollout restart`) after changing one. The link listen
 certificate and key once at start, so a renewed link certificate needs a restart before
 `renewBefore` too; add a reloader annotation in `orchestrator.podAnnotations` to automate it.
 Secrets are mounted by name as files, never as values or environment variables.
+
+### The provisioner's Role
+
+With `provisioner.enabled=true` the chart renders one namespaced `Role` in `provisioner.namespace`:
+`pods` and `persistentvolumeclaims` with `create`, `get`, `list`, `delete`, and `secrets` with the
+same verbs plus `update`. There is no `ClusterRole` or `ClusterRoleBinding`, no `watch`, `patch`,
+`pods/exec` or `pods/portforward`, and no access to `events`, `configmaps` or `namespaces`; the
+cluster refuses the credentials anywhere outside that namespace. `provisioner.namespace` must already exist (the chart does not create it); leave it empty only if the orchestrator's own Secrets (database URL, CA, link TLS) may be read by its token, since the Role then covers the release namespace. The orchestrator also gets
+`MICOLD_PROVISION_POD_NAMESPACE`. The example daemon StatefulSet gets no ServiceAccount and no token.
+When the Edge controller is also on, its `Role` is bound to the provisioner's ServiceAccount, since
+a pod has one.
 
 ## Exposing it
 

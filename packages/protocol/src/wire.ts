@@ -61,6 +61,8 @@ function entity(e: Wire.Entity): Entity {
       return { type: "location", value: location(e.value) };
     case "session":
       return { type: "session", value: session(e.value) };
+    case "provisioned":
+      return { type: "provisioned", value: e.value };
   }
 }
 
@@ -74,6 +76,8 @@ function entityRef(e: Wire.EntityRef): EntityRef {
       return { type: "location", id: locationId(e.id) };
     case "session":
       return { type: "session", id: sessionId(e.id) };
+    case "provisioned":
+      return { type: "provisioned", id: e.id };
   }
 }
 
@@ -85,6 +89,7 @@ export function snapshotFromWire(s: Wire.Snapshot): Snapshot {
     projects: s.projects.map(project),
     locations: s.locations.map(location),
     sessions: s.sessions.map(session),
+    ...(s.provisioned?.length ? { provisioned: s.provisioned } : {}),
   };
 }
 

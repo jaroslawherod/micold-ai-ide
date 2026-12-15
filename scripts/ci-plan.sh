@@ -10,8 +10,11 @@
 # its `plan` output; the jobs read it through scripts/ci-plan-select.sh.
 #
 # Environment (all optional):
-#   EVENT / GITHUB_EVENT_NAME   anything but `pull_request` (push to main, schedule, release) is `full`.
-#                               Unset means a local run, planned as a pull request.
+#   EVENT / GITHUB_EVENT_NAME   `pull_request` and `push` (to main, #2578) plan the range base...head; any
+#                               other event (schedule, workflow_dispatch, release) is `full`. Unset means
+#                               a local run, planned as a pull request. ci.yml passes a push the newest
+#                               earlier commit with a run as <base> (scripts/ci-main-base.sh), so the
+#                               commits #2577 skipped are in the range; a missing base is `full`.
 #   FORCE_FULL_CI               1|true|TRUE|yes forces `full` (the `ci:full` label), as in classify-change.sh.
 #   CI_PLAN_METADATA            a `cargo metadata --no-deps` JSON file to use instead of running cargo
 #                               (the test suite's fixture).
@@ -46,7 +49,8 @@
 #                with selected crates, the suites that name one of them (#2463). ci.yml's `shell suites`
 #                job runs this list.
 #   kube / sandbox / sshd   the existing micold-kube / micold-daemon-runtime attributes.
-#   full         forced, a non-PR event, a .github/workflows or .github/actions change, or any doubt.
+#   full         forced, an event that is neither a pull request nor a push, a .github/workflows or .github/actions
+#                change, a change to the scripts that make the plan, or any doubt.
 set -uo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -103,7 +107,7 @@ jq -r '.workspace_root as $r | .packages[] |
 crates_json="$(cut -f1 "$work/crates.tsv" | jq -R . | jq -s .)" || fail "cannot list crates"
 
 case "${FORCE_FULL_CI:-}" in 1 | true | TRUE | yes) full_plan "forced by ci:full" ;; esac
-[ "$event" = "pull_request" ] || full_plan "$event runs everything"
+case "$event" in pull_request | push) ;; *) full_plan "$event runs everything" ;; esac
 
 zero='0000000000000000000000000000000000000000'
 { [ -n "$base" ] && [ "$base" != "$zero" ] && git rev-parse --verify --quiet "$base^{commit}" >/dev/null; } \
@@ -170,7 +174,11 @@ unknown=()
 add_suite() { suite_list+=("$1"); }
 # crate_reads <path>: a file under crates/ at the head names the path or its file name (a doubt is a yes).
 crate_reads() {
-  git grep -qF -e "$1" -e "$(basename -- "$1")" "$head" -- crates 2>/dev/null
+  # The full path counts anywhere under crates/. The bare file name (a join of segments) counts only in
+  # Rust sources: a fixture or README that says "SKILL.md" reads nothing (#2570).
+  git grep -qF -e "$1" "$head" -- crates 2>/dev/null
+  [ "$?" -ne 1 ] && return 0
+  git grep -qF -e "$(basename -- "$1")" "$head" -- 'crates/*.rs' 2>/dev/null
   [ "$?" -ne 1 ]
 }
 
@@ -180,6 +188,11 @@ for p in "${paths[@]}"; do
 
   # CI configuration: the plan cannot judge what a workflow change affects.
   case "$p" in .github/workflows/* | .github/actions/*) full_plan "CI configuration changed: $p" ;; esac
+  # The scripts that decide what runs (#2578): a change to one is judged by nothing but a full run.
+  case "$p" in
+    scripts/ci-plan.sh | scripts/ci-plan-select.sh | scripts/ci-main-base.sh | scripts/classify-change.sh | scripts/ci-complete-verdict.sh)
+      full_plan "CI plan changed: $p" ;;
+  esac
 
   if is "$p" micold-docs; then placed=true; fi
 
