@@ -23,6 +23,26 @@ credential, and needs neither `kubectl`, a registry nor a local container runtim
 
 If no kubeconfig is found the form says so instead of listing contexts.
 
+## Letting the orchestrator create pods
+
+The sections below describe a daemon you add from your own computer with your own kubeconfig. On a
+deployment installed with the Helm chart, the orchestrator can instead create the pods itself:
+
+```sh
+helm upgrade --install micold deploy/helm/micold --set state.mode=postgres \
+  --set provisioner.enabled=true --set provisioner.namespace=sessions
+```
+
+- `provisioner.enabled` is `false` by default; then the chart creates no ServiceAccount, Role or
+  RoleBinding for it, and the orchestrator pod mounts no Kubernetes token.
+- It needs `state.mode=postgres`; with `file` the chart refuses to render.
+- `provisioner.namespace` is the one namespace pods are created in (empty: the release namespace).
+  `provisioner.advertiseUrl` is the in-cluster URL the daemons dial (empty: left to the orchestrator).
+- The `Role` lives in that namespace only: `pods` and `persistentvolumeclaims` (`create`, `get`,
+  `list`, `delete`) and `secrets` (those and `update`). No `ClusterRole`; the cluster refuses the
+  credentials anywhere else, so a `get pods` in `kube-system` is denied.
+- The chart's example StatefulSet of standing daemons needs no Kubernetes access and gets none.
+
 ## The image
 
 **Image** empty uses the app's basic image: an SSH server, a POSIX shell and the tools for

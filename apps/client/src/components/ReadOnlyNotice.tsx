@@ -7,10 +7,11 @@ import type { MessageId } from "../i18n/catalog";
 import { spacing } from "../theme/tokens.generated";
 
 /** What the viewer cannot use here. */
-export type ReadOnlyReason = "terminal";
+export type ReadOnlyReason = "terminal" | "settings";
 
 const MESSAGE: Record<ReadOnlyReason, MessageId> = {
   terminal: "readOnly.terminal",
+  settings: "readOnly.settings",
 };
 
 export interface ReadOnlyNoticeProps {

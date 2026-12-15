@@ -44,9 +44,9 @@ Orchestrator side.
 
 ## Phase 4: Chart RBAC (US1 s6, s7)
 
-- [ ] T023 [P] [US1] Failing chart tests: default render has zero provisioning ServiceAccount/Role/RoleBinding (SC-004); `ci/provisioner.yaml` renders one namespaced Role listing exactly pods, persistentvolumeclaims, secrets with `create,get,list,delete` (+`update` on secrets only), no ClusterRole; `provisioner.enabled` with `state.mode=file` fails with a message; the example StatefulSet gets no ServiceAccount or token mount (FR-019); extend `scripts/chart-check.sh` and `scripts/tests/chart-conformance.test.sh`
-- [ ] T024 [US1] `deploy/helm/micold/templates/provisioner-rbac.yaml`, `ci/provisioner.yaml`, values and `values.schema.json` keys `provisioner.{enabled,namespace,advertiseUrl}`, env `MICOLD_PROVISION_POD_NAMESPACE`/`MICOLD_PROVISION_ADVERTISE_URL` (FR-017..FR-019)
-- [ ] T025 [US1] Document the values and the Role in `deploy/helm/micold/README.md` and `docs/user-guide/kubernetes-daemons.md`
+- [x] T023 [P] [US1] Failing chart tests: default render has zero provisioning ServiceAccount/Role/RoleBinding (SC-004); `ci/provisioner.yaml` renders one namespaced Role listing exactly pods, persistentvolumeclaims, secrets with `create,get,list,delete` (+`update` on secrets only), no ClusterRole; `provisioner.enabled` with `state.mode=file` fails with a message; the example StatefulSet gets no ServiceAccount or token mount (FR-019); extend `scripts/chart-check.sh` and `scripts/tests/chart-conformance.test.sh`
+- [x] T024 [US1] `deploy/helm/micold/templates/provisioner-rbac.yaml`, `ci/provisioner.yaml`, values and `values.schema.json` keys `provisioner.{enabled,namespace,advertiseUrl}`, env `MICOLD_PROVISION_POD_NAMESPACE`/`MICOLD_PROVISION_ADVERTISE_URL` (FR-017..FR-019)
+- [x] T025 [US1] Document the values and the Role in `deploy/helm/micold/README.md` and `docs/user-guide/kubernetes-daemons.md`
 
 ## Phase 5: Pod start (US1 s1, s2)
 

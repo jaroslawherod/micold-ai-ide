@@ -4,6 +4,7 @@
 // was opened directly. A section picked in its index replaces the address's section, so Back still
 // leaves Settings in one step. Its keyboard shortcuts work as on the other pages.
 import React, { useCallback, useState } from "react";
+import { useChangingState, useMayChange } from "../../src/api/useMayChange";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import type { SessionId } from "@micold/protocol";
 import { ShortcutSheet } from "../../src/components/ShortcutSheet";
@@ -36,10 +37,11 @@ function SettingsRoute() {
   // The page's shortcuts stay without the app shell: "?" the sheet, the quick switcher, New session.
   const [sheet, setSheet] = useState(false);
   const [switcher, setSwitcher] = useState(false);
-  const [newSession, setNewSession] = useState(false);
+  const [newSession, setNewSession] = useChangingState(false);
+  const mayChange = useMayChange();
   const online = useSnapshot((s) => s.snapshot)?.daemons.some((d) => d.status === "online") ?? false;
   const picked = usePickedWorktree((s) => s.location);
-  useShortcuts({ sheet: () => setSheet(true), switcher: () => setSwitcher(true), newSession: online ? () => setNewSession(true) : undefined });
+  useShortcuts({ sheet: () => setSheet(true), switcher: () => setSwitcher(true), newSession: mayChange && online ? () => setNewSession(true) : undefined });
   const openSession = useCallback((id: SessionId) => router.push({ pathname: "/", params: { session: id } } as never), [router]);
   return (
     <>
