@@ -1954,10 +1954,24 @@ impl Connection {
         id: u64,
         call: impl FnOnce(&TokenService) -> Result<Vec<RegistryProject>, TokenFailure> + Send + 'static,
     ) -> Result<ServerBody, Box<ServerMessage>> {
-        self.token_store(id, move |s| {
-            call(s).map(|projects| ServerBody::ProjectRegistry { projects })
-        })
-        .await
+        let mut body = self
+            .token_store(id, move |s| {
+                call(s).map(|projects| ServerBody::ProjectRegistry { projects })
+            })
+            .await?;
+        // #2341: a project with a tracker lists the daemons placing it that cannot follow it.
+        if let ServerBody::ProjectRegistry { projects } = &mut body {
+            for project in projects.iter_mut().filter(|p| p.tracker.is_some()) {
+                project.tracker_lagging = project
+                    .placements
+                    .iter()
+                    .filter(|p| self.directory.follows_issue_tracker(&p.daemon) == Some(false))
+                    .map(|p| p.daemon.clone())
+                    .collect();
+                project.tracker_lagging.dedup();
+            }
+        }
+        Ok(body)
     }
 
     /// `call` on the token store off the runtime's thread; a refusal is its typed error.

@@ -169,6 +169,11 @@ pub trait LinkDirectory: Send + Sync {
     fn github_token_store(&self) -> Option<Arc<super::tokens::TokenService>> {
         None
     }
+    /// Whether `daemon` announced `issue-tracker/1` (#2341); `None` when this directory does not
+    /// know the daemon (a test double, a daemon that never linked).
+    fn follows_issue_tracker(&self, _daemon: &str) -> Option<bool> {
+        None
+    }
     /// Resolves when a daemon linked or left, or a daemon's catalogue changed, since the last
     /// call (the feed lists at once).
     fn changed(&self) -> BoxFuture<'_, ()>;
@@ -1018,10 +1023,30 @@ impl InProcess {
             .is_some_and(|r| r.protocol_version < FIRST_PROMPT_PROTOCOL_VERSION)
     }
 
+    /// `order` as `daemon` may read it: the project's tracker only for a daemon that announced
+    /// `issue-tracker/1` (#2341, contracts/work-order.md); any other keeps its own switches.
+    fn for_daemon(&self, daemon: &str, order: WorkOrder) -> WorkOrder {
+        if self.announced(daemon, micold_core::work_order::CAP_ISSUE_TRACKER) {
+            order
+        } else {
+            order.without_tracker()
+        }
+    }
+
     /// The work order for `request` on the project `identity` (#2126 M5a, FR-007): built from
     /// the registry with the token the project uses; with no token store (a JSON-registry
     /// orchestrator) from the identity alone, with no token.
     async fn work_order(
+        &self,
+        daemon: &str,
+        identity: &ProjectIdentity,
+        request: OrderRequest,
+    ) -> Result<WorkOrder, ApiError> {
+        let order = self.build_order(daemon, identity, request).await?;
+        Ok(self.for_daemon(daemon, order))
+    }
+
+    async fn build_order(
         &self,
         daemon: &str,
         identity: &ProjectIdentity,
@@ -1475,9 +1500,14 @@ impl InProcess {
         // so a session started from the client gets its relay entries (FR-039, FR-040); until now
         // only a worktree order did, and no session ran in one.
         let order = self.with_upstreams(daemon, handed.order).await?;
-        // An order that carries only the project's git author is still sent: the sessions commit
-        // as it (#2248).
-        if handed.token.is_none() && order.upstreams.is_empty() && order.git_identity.is_none() {
+        let order = self.for_daemon(daemon, order);
+        // An order that carries only the project's git author, or its tracker, is still sent: the
+        // sessions commit as it (#2248) and follow its tracker (#2341).
+        if handed.token.is_none()
+            && order.upstreams.is_empty()
+            && order.git_identity.is_none()
+            && order.tracker.is_none()
+        {
             return Ok(None);
         }
         let upstreamed = order.clone();
@@ -2362,6 +2392,7 @@ impl InProcess {
         let (mut conversation, catalog) = self.welcome(daemon).await?;
         let found = find_project(&catalog, project)?;
         let path = found.path.clone();
+        let mut jira_set = false;
         let read = match self.effective_tracker(&found.identity).await? {
             EffectiveTracker::Daemon => None,
             EffectiveTracker::Registry { tracker, jira } => match tracker.kind {
@@ -2369,14 +2400,25 @@ impl InProcess {
                     return Err(tracker_refusal(TrackerKind::GithubIssues))
                 }
                 TrackerKind::None => return Err(tracker_refusal(TrackerKind::None)),
-                // With no token held, relayed to the daemon (no daemon announces
-                // `issue-tracker/1` yet, contracts/client-api.md).
-                TrackerKind::Jira => self.jira_read(&found.identity, jira, search).await?,
+                // With no token held, relayed to a daemon that does not follow the tracker
+                // (contracts/client-api.md).
+                TrackerKind::Jira => {
+                    jira_set = true;
+                    self.jira_read(&found.identity, jira, search).await?
+                }
             },
         };
         let read = match read {
             Some(read) => read,
             None => {
+                // With no token held and a serving daemon that follows the registry's tracker,
+                // there is nothing to relay: its own Jira switch no longer decides (#2341, FR-010).
+                if jira_set && self.announced(daemon, micold_core::work_order::CAP_ISSUE_TRACKER) {
+                    return Err(ApiError::refused(
+                        "no_token",
+                        "no Jira API token is saved for this project",
+                    ));
+                }
                 if self.takes_work_orders(daemon) {
                     self.push_jira(&mut conversation, &found.identity, &path)
                         .await?;
@@ -3952,6 +3994,15 @@ impl InProcess {
 }
 
 impl LinkDirectory for InProcess {
+    fn follows_issue_tracker(&self, daemon: &str) -> Option<bool> {
+        self.shared
+            .registry()
+            .list()
+            .into_iter()
+            .find(|r| r.id.to_string() == daemon)
+            .map(|r| micold_core::work_order::takes_issue_tracker(&r.capabilities))
+    }
+
     fn github_token_store(&self) -> Option<Arc<super::tokens::TokenService>> {
         self.tokens.clone()
     }

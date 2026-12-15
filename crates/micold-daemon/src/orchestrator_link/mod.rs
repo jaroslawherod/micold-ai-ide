@@ -56,6 +56,8 @@ const CAPABILITIES: &[&str] = &[
     micold_core::work_order::CAP_MCP_RELAY,
     // It reads `PermissionMode::Auto` and launches `--permission-mode auto` (#2206).
     micold_core::work_order::CAP_PERMISSION_AUTO,
+    // It follows the project's tracker handed with a work order (#2341, FR-010).
+    micold_core::work_order::CAP_ISSUE_TRACKER,
 ];
 
 /// Kind e2e only (#2126 M7, SC-012): a comma list that replaces the capabilities this daemon
