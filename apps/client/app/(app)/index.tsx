@@ -9,6 +9,7 @@ import { ScrollView, View, type NativeScrollEvent, type NativeSyntheticEvent } f
 import { Snackbar } from "react-native-paper";
 import { RAIL_WIDTH } from "../../src/components/NavigationRail";
 import { FAB_RESERVE, NewSessionFab } from "../../src/components/NewSessionFab";
+import { WhenMayChange } from "../../src/components/WhenMayChange";
 import { useSessionHistory } from "../../src/features/navigation/history";
 import { neighbourSession } from "../../src/features/navigation/matches";
 import { QuickSwitcher } from "../../src/features/navigation/QuickSwitcher";
@@ -293,7 +294,7 @@ function Home() {
             </ScrollView>
           )}
           {/* The phone's list level has the floating FAB (FR-038); a detail level has none. */}
-          {!wide && onList ? fab("floating") : null}
+          {!wide && onList ? <WhenMayChange>{fab("floating")}</WhenMayChange> : null}
         </View>
         <StatusBar open={open} onOpenSession={openSession} />
       </AppShell>

@@ -7,6 +7,7 @@ import { Button, Text, useTheme } from "react-native-paper";
 import type { Location, Project, SessionId } from "@micold/protocol";
 import { BACK_ICON, IconAction } from "../../components/IconAction";
 import { RunRow } from "../../components/RunRow";
+import { WhenMayChange } from "../../components/WhenMayChange";
 import { useT } from "../../i18n/IntlProvider";
 import { spacing } from "../../theme/tokens.generated";
 import { NewSessionDialog } from "../session/NewSessionDialog";
@@ -61,9 +62,11 @@ export function RunsView({ project, location, onBack, onOpenSession }: RunsViewP
       {none ? (
         <View testID="runs-empty" style={{ gap: spacing.sm, alignItems: "flex-start" }}>
           <Text variant="bodyMedium">{t("runs.empty")}</Text>
-          <Button testID="runs-new-session" mode="contained-tonal" icon="plus" onPress={() => setCreating(true)}>
-            {t("runs.newSession")}
-          </Button>
+          <WhenMayChange>
+            <Button testID="runs-new-session" mode="contained-tonal" icon="plus" onPress={() => setCreating(true)}>
+              {t("runs.newSession")}
+            </Button>
+          </WhenMayChange>
         </View>
       ) : (
         <>
