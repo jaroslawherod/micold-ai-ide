@@ -90,6 +90,8 @@ US1 (16 tasks) split along its scenarios: M2 session view (scenarios 1-5), M3 re
 | Review B M2 | 2 | fix diff | 0ae9c6e8cc821ca5d7a7a2c2b95ac20130d65ee4 | c87376da5d13efb194badc4e73ee676e18feeaa2:0ae9c6e8cc821ca5d7a7a2c2b95ac20130d65ee4 | MINOR-ONLY: Verify protocol 86/86, client readOnly 18/18; F1 red not observed (recorded in cycle log) |
 | Review A M2 (diff-review, sonnet) | 3 | 2586 | fccb0fd5723522824fbfe847a0ef472737b82c3a | f537ff9fd968f073bbe1bc8835ea0274c71d8d66:fccb0fd5723522824fbfe847a0ef472737b82c3a | MINOR-ONLY F1 ConfirmationHost unmounts dialog while gate closed (viewer cannot answer; accepted) |
 | Review B M2 (conformance, sonnet) | 3 | 2586 | fccb0fd5723522824fbfe847a0ef472737b82c3a | f537ff9fd968f073bbe1bc8835ea0274c71d8d66:fccb0fd5723522824fbfe847a0ef472737b82c3a | MINOR-ONLY red not observed (disclosed in cycle log), e2e only in CI, drift recorded; Verify protocol 86/86, client 26/26, tsc 0 |
+| Review A M2 (diff-review, sonnet) | 4 | 2586 | de3810ed24bb708f7d5e2382de159f8311e01ec1 | a29b0c16f0750df7679b352c76173b71456f0481:de3810ed24bb708f7d5e2382de159f8311e01ec1 | CLEAN merge of origin/main: no semantic conflict, PR files unchanged |
+| Review B M2 (conformance, sonnet) | 4 | 2586 | de3810ed24bb708f7d5e2382de159f8311e01ec1 | a29b0c16f0750df7679b352c76173b71456f0481:de3810ed24bb708f7d5e2382de159f8311e01ec1 | CLEAN merge of origin/main: no semantic conflict, PR files unchanged |
 
 ## Declined review findings
 
