@@ -50,7 +50,14 @@ spec:
       {{- if ne (int .Values.orchestrator.terminationGracePeriodSeconds) 30 }}
       terminationGracePeriodSeconds: {{ .Values.orchestrator.terminationGracePeriodSeconds }}
       {{- end }}
+      {{- if include "micold.orchestratorServiceAccount" . }}
+      # #2051, #1957: the Edge controller reads Edge custom resources, and the provisioner creates
+      # pods, with this ServiceAccount's token.
+      serviceAccountName: {{ include "micold.orchestratorServiceAccount" . }}
+      automountServiceAccountToken: true
+      {{- else }}
       automountServiceAccountToken: false
+      {{- end }}
       securityContext:
         {{- include "micold.podSecurityContext" . | nindent 8 }}
       {{- if or .Values.testing.corruptRegistry.enabled .Values.orchestrator.ca.secret (gt (int (include "micold.sidecarCount" .)) 0) }}
@@ -170,6 +177,9 @@ spec:
             - --ops-addr=0.0.0.0:{{ .Values.ops.port }}
             {{- end }}
             {{- end }}
+            {{- if .Values.orchestrator.edgeController.enabled }}
+            - --edge-controller
+            {{- end }}
             {{- if .Values.orchestrator.enroll.enabled }}
             - --enroll-listen=0.0.0.0:8444
             - --public-url={{ include "micold.enrollPublicUrl" . }}
@@ -218,6 +228,18 @@ spec:
             # #2082: the orchestrator logs to stderr, but shows only errors without RUST_LOG.
             - name: RUST_LOG
               value: "info"
+            {{- if .Values.orchestrator.edgeController.enabled }}
+            - name: MICOLD_EDGE_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            {{- end }}
+            {{- if .Values.provisioner.enabled }}
+            - name: MICOLD_PROVISION_POD_NAMESPACE
+              value: {{ include "micold.provisionerNamespace" . | quote }}
+            - name: MICOLD_PROVISION_ADVERTISE_URL
+              value: {{ default (printf "https://%s-orchestrator-link.%s.svc:%d" (include "micold.fullname" .) .Release.Namespace (int .Values.link.port)) .Values.provisioner.advertiseUrl | quote }}
+            {{- end }}
             {{- with .Values.orchestrator.env }}
             {{- toYaml . | nindent 12 }}
             {{- end }}

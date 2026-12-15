@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-11
 
-**Status**: Draft
+**Status**: Closed 2026-12-14 — shipped in PRs #2380, #2389, #2398, #2560, #2567
 
 **Input**: User description: "Web client structured session view: render markdown with a proper component (#2377)"
 

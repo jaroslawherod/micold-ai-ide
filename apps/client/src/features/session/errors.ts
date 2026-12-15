@@ -29,6 +29,8 @@ const KEYS: Record<ApiErrorCode, MessageId> = {
   invalid_upstream_auth: "error.invalidUpstreamAuth",
   invalid_upstream_value: "error.invalidUpstreamValue",
   upstream_unsupported: "error.upstreamUnsupported",
+  // Over the session's request limit (#1742 FR-018); the reason is `session_rate`.
+  rate_limited: "error.rateLimited",
 };
 
 export function errorMessageId(code: ApiErrorCode): MessageId {

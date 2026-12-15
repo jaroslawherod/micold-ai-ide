@@ -8,6 +8,8 @@ import React, { useState } from "react";
 import { ScrollView, View } from "react-native";
 import { Button, Dialog, Text, useTheme } from "react-native-paper";
 import { AppDialog } from "../../components/AppDialog";
+import { ReadOnlyNotice } from "../../components/ReadOnlyNotice";
+import { WhenMayChange } from "../../components/WhenMayChange";
 import type { DaemonId, DaemonStatus, Session, SessionId, Snapshot } from "@micold/protocol";
 import { create } from "zustand";
 import { useT } from "../../i18n/IntlProvider";
@@ -125,11 +127,16 @@ export function TerminalPanes({ kept, active, companion, sessions, daemonStatus,
                   <Button testID="terminal-pane-activate" mode="text" compact onPress={activate} accessibilityLabel={t("terminal.pane.activate", { name })} style={{ alignSelf: "flex-start" }}>
                     {t("terminal.pane.activate", { name })}
                   </Button>
-                  <TerminalPasteAction sessionId={v.id} />
+                  <WhenMayChange>
+                    <TerminalPasteAction sessionId={v.id} />
+                  </WhenMayChange>
                 </View>
               )
             ) : null}
-            <TerminalView daemon={v.daemon} sessionId={v.id} active={shown} focus={isActive && focus} daemonStatus={daemonStatus(v.daemon) ?? "offline"} {...(shown && activate ? { onFocusIn: activate } : {})} />
+            {/* A viewer reads no terminal (#1736 FR-004): no stream is opened, a notice stands in. */}
+            <WhenMayChange fallback={<ReadOnlyNotice reason="terminal" />}>
+              <TerminalView daemon={v.daemon} sessionId={v.id} active={shown} focus={isActive && focus} daemonStatus={daemonStatus(v.daemon) ?? "offline"} {...(shown && activate ? { onFocusIn: activate } : {})} />
+            </WhenMayChange>
           </View>
         );
       })}

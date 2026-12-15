@@ -101,6 +101,7 @@ fn base() -> Snapshot {
             session("s5", "d2:p1#", Working),
             session("s6", "d2:p1#wt-b", Error),
         ],
+        ..Snapshot::default()
     }
 }
 
@@ -283,7 +284,7 @@ fn an_upsert_after_a_gone_row_lands_last() {
     let after = apply(
         &start,
         &[ChangeKind::Upsert {
-            entity: Entity::Session(new.clone()),
+            entity: Box::new(Entity::Session(new.clone())),
             after_key: Some("gone".into()),
         }],
     );

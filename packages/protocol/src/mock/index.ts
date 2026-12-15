@@ -1,7 +1,7 @@
 // The mock orchestrator and auth service (FR-005), for dev, tests and the Playwright harness only.
 // The production export must never contain this module: the bundle check (scripts/client/
 // bundle-check.mjs) fails on the sentinel below.
-import { ApiError, JIRA_TOKEN_CREDENTIAL, createAuthSession, type Api, type AuthFailureReason, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type DaemonEnvAllowlist, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type HeldTokenEntry, type InterruptedTaskEntry, type UpstreamEntry, type UpstreamAuth, type RegistryProjectEntry, type ProjectJiraSettings, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type PendingConfirmation, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe, type DaemonCert, type EnrollmentToken, type UserRole, type UserIdentity } from "../api";
+import { ApiError, JIRA_TOKEN_CREDENTIAL, createAuthSession, type Api, type AuthFailureReason, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type DaemonEnvAllowlist, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type HeldTokenEntry, type InterruptedTaskEntry, type UpstreamEntry, type UpstreamAuth, type RegistryProjectEntry, type ProjectJiraSettings, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type PendingConfirmation, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe, type DaemonCert, type EnrollmentToken, type UserRole, type UserIdentity, type CallerRole } from "../api";
 import { type LocationId, locationId as toLocationId, projectId as toProjectId, sessionId as toSessionId, type SessionId } from "../types";
 import type { AuthProvider, Change, CloneReason, ConnectionState, DaemonId, ProjectClone, ProjectId, Snapshot } from "../types";
 import type { MemorySnapshot } from "../generated/client-api";
@@ -25,6 +25,8 @@ export interface MockControl {
   dropConnection(): void;
   goOffline(): void;
   restoreConnection(): void;
+  /** The signed-in caller's role from now on (#1736 R4); notifies `caller` subscribers. */
+  setRole(role: CallerRole): void;
   /** Ends a project's clone by URL (#2081): ready with its root worktree, or failed for `reason`. */
   finishClone(project: ProjectId, reason?: CloneReason): void;
   /** Sets what `getStartup` reads for a daemon (default: no start script). */
@@ -37,6 +39,8 @@ export interface MockControl {
   setInterruptedTasks(tasks: InterruptedTaskEntry[]): void;
   /** Makes the mock daemon refuse to save settings and the label mapping (`io_failed`), or stop (#2061 M5d). */
   failSettingsSave(fail: boolean): void;
+  /** Answers the next enrollment-token request with the `rate_limited` refusal of the session request limit (#1742 US2.6). */
+  rateLimitNext(): void;
   /** Holds every terminal opened from now on in `opening` (no `opened` event) until `releaseTerminalOpen` (#2232 FR-003). */
   holdTerminalOpen(): void;
   /** Ends the hold: each held terminal opens, or is `refused` (a failed open). */
@@ -174,6 +178,9 @@ export function createMockApi(): { api: Api; control: MockControl } {
   const log: Change[] = [];
   const feeds = new Set<(b: Change[]) => void>();
   const connListeners = new Set<(s: ConnectionState) => void>();
+  // The mock signs everyone in as owner, so the existing tests run unchanged (#1736 R4).
+  let role: CallerRole = "owner";
+  const roleListeners = new Set<(r: CallerRole) => void>();
   const lostListeners = new Set<() => void>();
   let connection: ConnectionState = { kind: "connected" };
   let providers = DEFAULT_PROVIDERS.map((p) => ({ ...p }));
@@ -282,6 +289,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
   });
   const sendDrafts = (location: LocationId, pr?: number) => reviews.set(location, (reviews.get(location) ?? []).map((c) => (c.status === "draft" && c.pr === pr ? { ...c, status: "sent" } : c)));
   let settingsFailure = false;
+  let rateLimited = false;
   // Enrollment tokens and certificates (#1729 M3): fixture daemons hold a valid certificate until a test changes it.
   let isOwner = true;
   let enrollSerial = 0;
@@ -706,6 +714,10 @@ export function createMockApi(): { api: Api; control: MockControl } {
       // Enrollment (#1729 FR-019): the Owner's tokens, kept in memory with their secrets dropped.
       async createEnrollmentToken(request = {}) {
         if (!isOwner) throw new ApiError("forbidden");
+        if (rateLimited) {
+          rateLimited = false;
+          throw new ApiError("rate_limited", "session_rate");
+        }
         const ttl = request.ttlSeconds ?? 3600;
         if (ttl < 300 || ttl > 86_400) throw new ApiError("refused", "ttl_out_of_range");
         enrollSerial += 1;
@@ -1174,6 +1186,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
         return saved.map((e) => ({ ...e }));
       },
       connection: { get: () => connection, subscribe: (cb) => listen(connListeners, cb) },
+      caller: { get: () => role, subscribe: (cb) => listen(roleListeners, cb) },
     },
     auth: {
       listProviders: async () => providers.map((p) => ({ ...p })),
@@ -1257,6 +1270,10 @@ export function createMockApi(): { api: Api; control: MockControl } {
     dropConnection: () => setConnection({ kind: "reconnecting", attempt: connection.kind === "reconnecting" ? connection.attempt + 1 : 1 }),
     goOffline: () => setConnection({ kind: "offline" }),
     restoreConnection: () => setConnection({ kind: "connected" }),
+    setRole: (next) => {
+      role = next;
+      for (const cb of [...roleListeners]) cb(next);
+    },
     markReviewSent: (location) => sendDrafts(location),
     requestConfirmation: (confirmation) => {
       confirmationId += 1;
@@ -1300,6 +1317,9 @@ export function createMockApi(): { api: Api; control: MockControl } {
     },
     failSettingsSave: (fail) => {
       settingsFailure = fail;
+    },
+    rateLimitNext: () => {
+      rateLimited = true;
     },
     holdTerminalOpen: () => {
       heldOpens ??= [];

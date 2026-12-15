@@ -136,7 +136,8 @@ impl Fixture {
             ("c", ParentChoice::Worktree("b".into())),
             ("d", ParentChoice::Worktree("b".into())),
         ] {
-            state.record_worktree_parent(project.path(), dir, Some(&parent));
+            let placed = state.place_worktree(project.path(), Some(parent)).unwrap();
+            state.record_worktree_parent(project.path(), dir, placed.as_ref());
         }
         let addr = serve_tool_server(&state, store.path().join("mcp")).await;
         Self {
@@ -1306,6 +1307,12 @@ async fn gone_within(path: &std::path::Path) -> bool {
     wait_until(Duration::from_secs(15), || !path.exists()).await
 }
 
+/// Poll until branch `name` no longer exists, up to 15 s: the removal deletes the directory first
+/// and the branch a moment later, so a single check right after the directory goes is racy (#2576).
+async fn branch_gone_within(f: &Fixture, name: &str) -> bool {
+    wait_until(Duration::from_secs(15), || !f.has_branch(name)).await
+}
+
 /// #1602 US1 s1, s2 (SC-001, FR-003, FR-008): the caller deletes its own worktree; the prompt says
 /// the asking session ends, the result says "scheduled", and afterwards the directory and branch
 /// are gone.
@@ -1352,7 +1359,7 @@ async fn an_accepted_self_delete_replies_scheduled_then_removes_the_worktree_and
         }
     ));
     assert!(gone_within(&f.worktree_dir("b")).await, "the worktree goes");
-    assert!(!f.has_branch("b"), "its branch goes");
+    assert!(branch_gone_within(&f, "b").await, "its branch goes");
 }
 
 /// #1602 US1 s3: `delete_branch: false` keeps the branch.

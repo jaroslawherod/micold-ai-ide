@@ -243,11 +243,13 @@ impl Sandbox {
 
     /// Record `parent` as the parent of S1's worktree `caller`.
     fn link_caller_to(&self, parent: &str) {
-        self.state.record_worktree_parent(
-            self._project.path(),
-            "caller",
-            Some(&ParentChoice::Worktree(parent.into())),
-        );
+        let project = self._project.path();
+        let placed = self
+            .state
+            .place_worktree(project, Some(ParentChoice::Worktree(parent.into())))
+            .unwrap();
+        self.state
+            .record_worktree_parent(project, "caller", placed.as_ref());
     }
 
     /// A started session in `worktree`, created by S1 as a child; `additional` beside another one.
@@ -1188,8 +1190,13 @@ async fn follow_up_parent_moved() {
     let id = left_pending(&s, &mut window, bearer, "send_parent_input", to_parent()).await;
     s.state.answer_confirmation(id, true);
 
+    let project = s._project.path();
+    let placed = s
+        .state
+        .place_worktree(project, Some(ParentChoice::Default))
+        .unwrap();
     s.state
-        .record_worktree_parent(s._project.path(), "caller", Some(&ParentChoice::Default));
+        .record_worktree_parent(project, "caller", placed.as_ref());
     let error = s
         .child_err("send_parent_input", following_up(to_parent(), id))
         .await;

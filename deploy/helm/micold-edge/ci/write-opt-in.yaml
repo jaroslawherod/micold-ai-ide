@@ -1,0 +1,16 @@
+# Writes opted in: the MCP flags are dropped and one verb is granted in the release namespace.
+controlSite:
+  linkUrl: wss://control.example.com:8443
+  enrollUrl: https://control.example.com:8444
+  caPin: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+enrollment:
+  secretName: edge-enrollment
+edge:
+  name: acme
+grafana:
+  url: https://grafana.acme.example
+  tokenSecret: edge-grafana
+  allowWrite: true
+kubernetes:
+  allowWrite: true
+  writeVerbs: [patch]

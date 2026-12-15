@@ -113,9 +113,8 @@ Otherwise a volume of its own at /var/lib/micold-daemon.
 {{- end -}}
 
 {{/*
-#2456: how the daemons run. `sidecar` (the default) puts `daemons.count` of them in the orchestrator
-pod beside its socket; `pod` runs each in a StatefulSet pod of its own, dialling the link Service
-over mTLS. The number of sidecars: 0 in `pod` mode.
+#2456: how the daemons run. `pod` (the default, #2492) runs each in a StatefulSet pod of its own, dialling the link Service over mTLS; `sidecar` puts `daemons.count` of them in the orchestrator
+pod beside its socket. The number of sidecars: 0 in `pod` mode.
 */}}
 {{- define "micold.sidecarCount" -}}
 {{- if eq .Values.daemons.mode "pod" -}}0{{- else -}}{{ .Values.daemons.count }}{{- end -}}
@@ -127,10 +126,10 @@ over mTLS. The number of sidecars: 0 in `pod` mode.
 {{- fail (printf "daemons.mode=%s is not supported: use sidecar or pod" .Values.daemons.mode) -}}
 {{- end -}}
 {{- if eq .Values.daemons.mode "pod" -}}
+{{- if gt (int .Values.daemons.count) 0 -}}
 {{- if not .Values.link.enabled -}}
 {{- fail "daemons.mode=pod needs link.enabled=true: the daemon pods dial the orchestrator's link Service over mTLS" -}}
 {{- end -}}
-{{- if gt (int .Values.daemons.count) 0 -}}
 {{- if not .Values.orchestrator.enroll.enabled -}}
 {{- fail "daemons.mode=pod needs orchestrator.enroll.enabled=true: the daemon pods get their client certificate from the enrollment listener" -}}
 {{- end -}}
@@ -185,11 +184,14 @@ capabilities:
 
 {{/*
 Whether the orchestrator gets a daemon.toml (`--config`): for state.mode=postgres ([database]), an
-[auth] table (#1733 M2, or a signing key file, #1740) or the link listener (#1740 [link_listener]).
-Non-empty text means yes.
+[auth] table (#1733 M2, or a signing key file, #1740), the link listener (#1740 [link_listener]) or
+a [limits] value other than the built-in default (#1742; the defaults need no file). Non-empty text
+means yes.
 */}}
 {{- define "micold.orchestratorConfig" -}}
-{{- if or (eq .Values.state.mode "postgres") .Values.orchestrator.auth.config .Values.orchestrator.signingKey.secret .Values.link.enabled -}}yes{{- end -}}
+{{- $rate := dig "limits" "sessionRequestsPerSecond" 20 .Values.orchestrator | toString -}}
+{{- $burst := dig "limits" "sessionRequestBurst" 100 .Values.orchestrator | toString -}}
+{{- if or (eq .Values.state.mode "postgres") .Values.orchestrator.auth.config .Values.orchestrator.signingKey.secret .Values.link.enabled (ne $rate "20") (ne $burst "100") -}}yes{{- end -}}
 {{- end }}
 
 {{/*
@@ -297,4 +299,21 @@ Fail when a CRD is not installed (capabilityChecks): include "micold.requireCRD"
 {{- if and (eq .Values.state.mode "postgres") .Values.database.existingSecret (not (or $np.database.cidr $np.database.podSelector $np.database.namespaceSelector)) -}}
 {{- fail "networkPolicy.enabled with database.existingSecret needs networkPolicy.database (a cidr, a podSelector or a namespaceSelector): the policy cannot read the Secret's URL" -}}
 {{- end -}}
+{{- end }}
+
+{{/*
+#1957: the orchestrator pod's ServiceAccount when it has one: the provisioner's (one pod, one
+account), else the Edge controller's. Empty when neither is on.
+*/}}
+{{- define "micold.orchestratorServiceAccount" -}}
+{{- if .Values.provisioner.enabled -}}
+{{- printf "%s-provisioner" (include "micold.fullname" .) -}}
+{{- else if .Values.orchestrator.edgeController.enabled -}}
+{{- printf "%s-orchestrator" (include "micold.fullname" .) -}}
+{{- end -}}
+{{- end }}
+
+{{/* The sessions namespace the provisioner creates pods in: the value, else the release namespace. */}}
+{{- define "micold.provisionerNamespace" -}}
+{{- default .Release.Namespace .Values.provisioner.namespace -}}
 {{- end }}

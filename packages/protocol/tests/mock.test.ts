@@ -29,6 +29,21 @@ describe("mock orchestrator", () => {
     expect(new Set(snap.sessions.map((s) => s.state)).size).toBe(5);
   });
 
+  it("reports the caller as owner by default (R4)", () => {
+    const { api } = createMockApi();
+    expect(api.orchestrator.caller.get()).toBe("owner");
+  });
+
+  it("setRole changes the caller's role and notifies subscribers", () => {
+    const { api, control } = createMockApi();
+    const seen: string[] = [];
+    api.orchestrator.caller.subscribe((role) => seen.push(role));
+    control.setRole("viewer");
+    expect(api.orchestrator.caller.get()).toBe("viewer");
+    control.setRole("operator");
+    expect(seen).toEqual(["viewer", "operator"]);
+  });
+
   it("returns a copy, so a caller cannot change the mock's state", async () => {
     const { api } = createMockApi();
     const a = await api.orchestrator.getSnapshot();

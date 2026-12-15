@@ -42,6 +42,14 @@ describe("ConfirmationHost", () => {
     expect(mock.control.confirmationAnswers()).toEqual([{ id: 1, allow: false }]);
   });
 
+  it("asks no viewer (#1736 FR-004)", async () => {
+    const mock = createMockApi();
+    mock.control.setRole("viewer");
+    await renderWithApi(<ConfirmationHost />, mock).view;
+    await act(async () => void mock.control.requestConfirmation(stop));
+    expect(screen.queryByTestId("confirmation-dialog")).toBeNull();
+  });
+
   it("shows the next request once the first is answered", async () => {
     const mock = await open();
     await act(async () => {
