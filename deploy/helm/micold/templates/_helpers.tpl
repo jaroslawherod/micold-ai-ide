@@ -113,9 +113,8 @@ Otherwise a volume of its own at /var/lib/micold-daemon.
 {{- end -}}
 
 {{/*
-#2456: how the daemons run. `sidecar` (the default) puts `daemons.count` of them in the orchestrator
-pod beside its socket; `pod` runs each in a StatefulSet pod of its own, dialling the link Service
-over mTLS. The number of sidecars: 0 in `pod` mode.
+#2456: how the daemons run. `pod` (the default, #2492) runs each in a StatefulSet pod of its own, dialling the link Service over mTLS; `sidecar` puts `daemons.count` of them in the orchestrator
+pod beside its socket. The number of sidecars: 0 in `pod` mode.
 */}}
 {{- define "micold.sidecarCount" -}}
 {{- if eq .Values.daemons.mode "pod" -}}0{{- else -}}{{ .Values.daemons.count }}{{- end -}}
@@ -127,10 +126,10 @@ over mTLS. The number of sidecars: 0 in `pod` mode.
 {{- fail (printf "daemons.mode=%s is not supported: use sidecar or pod" .Values.daemons.mode) -}}
 {{- end -}}
 {{- if eq .Values.daemons.mode "pod" -}}
+{{- if gt (int .Values.daemons.count) 0 -}}
 {{- if not .Values.link.enabled -}}
 {{- fail "daemons.mode=pod needs link.enabled=true: the daemon pods dial the orchestrator's link Service over mTLS" -}}
 {{- end -}}
-{{- if gt (int .Values.daemons.count) 0 -}}
 {{- if not .Values.orchestrator.enroll.enabled -}}
 {{- fail "daemons.mode=pod needs orchestrator.enroll.enabled=true: the daemon pods get their client certificate from the enrollment listener" -}}
 {{- end -}}

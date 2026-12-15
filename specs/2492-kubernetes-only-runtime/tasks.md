@@ -64,8 +64,8 @@
 
 ## Phase M5a: flip the chart default to pod (US2)
 
-- [ ] T028c [US2] Test first in `scripts/tests/chart-local.test.sh`: default render has no sidecar daemons and `daemons.mode` defaults to `pod` (values.yaml:222 is `sidecar` today).
-- [ ] T028d [US2] Flip `daemons.mode` default to `pod` in `deploy/helm/micold/values.yaml` and `values.schema.json`, and the kind e2e values; note it in the upgrade-note draft.
+- [x] T028c [US2] Test first in `scripts/tests/chart-local.test.sh`: default render has no sidecar daemons and `daemons.mode` defaults to `pod` (values.yaml:222 is `sidecar` today).
+- [x] T028d [US2] Flip `daemons.mode` default to `pod` in `deploy/helm/micold/values.yaml` and `values.schema.json`, and the kind e2e values; note it in the upgrade-note draft.
 
 ## Gate G3: a release tag containing M5a (default; owner may waive, R8)
 
