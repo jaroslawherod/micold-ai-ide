@@ -78,6 +78,11 @@ async function openAsViewer(page: Page, name: string): Promise<string> {
 /** Every changing control of the session view (FR-004, session part); end and rename are in `session-menu`, interrupt has no control in the web client. */
 const CHANGING = ["composer-input", "composer-menu", "model-chip", "effort-chip", "mode-chip", "session-menu"];
 
+/** App-wide entry points that change things (FR-004, M3): New session, worktree, project and setup. */
+const APP_WIDE = ["new-session-fab", "new-worktree-action", "project-actions", "add-project-action"];
+/** The changes view's review controls (a viewer reads the diff and cannot send or mark it). */
+const REVIEW = ["review-send"];
+
 async function expectNoChangingControl(page: Page): Promise<void> {
   await expect(page.getByLabel("Prompt")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Send" })).toHaveCount(0);
@@ -125,6 +130,48 @@ test("US1, US3: the viewer reads live with no composer or action, the owner has 
     await expect(viewer.getByTestId("read-only-notice")).toBeVisible({ timeout: 30_000 });
     await expect(viewer.getByTestId("terminal-view")).toHaveCount(0);
     await viewer.getByTestId("session-row").filter({ hasText: name }).click();
+    await expect(seen).toBeVisible({ timeout: 30_000 });
+  });
+
+  await test.step("FR-004, SC-001 (app-wide): the viewer's sidebar and shell offer no new session, worktree, project or setup action; the owner's do", async () => {
+    for (const control of ["new-worktree-action", "project-actions", "add-project-action", "new-session-fab"]) await expect(page.getByTestId(control).first(), control).toBeVisible();
+    await expect(page.getByTestId("location-new-session")).not.toHaveCount(0);
+    for (const control of [...APP_WIDE, "location-new-session", "location-setup"]) await expect(viewer.getByTestId(control), control).toHaveCount(0);
+    await expect(viewer.getByTestId("sidebar-tree")).toBeVisible();
+  });
+
+  await test.step("FR-004: Alt+N opens New session for the owner and nothing for the viewer", async () => {
+    await page.getByTestId("session-row").filter({ hasText: name }).first().click();
+    await expect(page.getByTestId("transcript-view")).toBeVisible({ timeout: 30_000 });
+    await page.keyboard.press("Alt+KeyN");
+    await expect(page.getByTestId("new-session-dialog")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("new-session-dialog")).toHaveCount(0);
+    await viewer.keyboard.press("Alt+KeyN");
+    await expect(viewer.getByTestId("new-session-dialog")).toHaveCount(0);
+  });
+
+  await test.step("FR-004: the changes view shows the diff area with no review controls for the viewer; the owner has them", async () => {
+    await page.getByTestId("location-changes").first().click();
+    await expect(page.getByTestId("changes-view")).toBeVisible({ timeout: 30_000 });
+    for (const control of REVIEW) await expect(page.getByTestId(control).first(), control).toBeVisible();
+    await viewer.getByTestId("location-changes").first().click();
+    await expect(viewer.getByTestId("changes-view")).toBeVisible({ timeout: 30_000 });
+    await expect(viewer.getByTestId("changes-refresh")).toBeVisible();
+    for (const control of [...REVIEW, "review-mark", "review-drawer-toggle", "diff-comment-line"]) await expect(viewer.getByTestId(control), control).toHaveCount(0);
+    await viewer.getByTestId("changes-close").click();
+    await page.getByTestId("changes-close").click();
+  });
+
+  await test.step("FR-004: opening Settings directly shows the viewer the read-only notice; the owner sees the sections", async () => {
+    await page.getByTestId("settings-open").click();
+    await expect(page.getByTestId("settings-body-account")).toBeVisible({ timeout: 30_000 });
+    await viewer.goto(`${WEB}/settings`);
+    await expect(viewer.getByTestId("read-only-notice")).toBeVisible({ timeout: 30_000 });
+    await expect(viewer.getByTestId("settings-page")).toBeVisible();
+    for (const section of ["account", "daemons", "integrations", "tokens"]) await expect(viewer.getByTestId(`settings-body-${section}`), section).toHaveCount(0);
+    await viewer.goto(`${WEB}/`);
+    await viewer.getByTestId("session-row").filter({ hasText: name }).click({ timeout: 60_000 });
     await expect(seen).toBeVisible({ timeout: 30_000 });
   });
 
