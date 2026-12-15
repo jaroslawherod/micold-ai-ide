@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1957
 - **Worktree branch**: feat/1957_triage-daemon-provisioning
 - **Started**: 2026-12-08
-- **Phase**: milestone M3
-- **Next step**: M3 scoped gate, reviews A and B, PR.
+- **Phase**: milestone M4
+- **Next step**: M4 tests first (T033-T037, T039), then implementation, gate, reviews, PR.
 
 ## Pull requests
 
@@ -20,6 +20,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2295 | Design | merged | a02901a22afa03d9bddbb0057fb58247efbba3de |
 | #2521 | Design amendment + M1 | merged | 7c6bdd03cdf8c2ed3497e08c2f6bdc43187f03b0 |
 | #2588 | M2 chart RBAC | merged | 70c51dcf7e16bd7e22fc47475f31bfbc5d4d7e3b |
+| #2594 | M3 pod start | merged | 332ea0e1fb694cc0c82260a270e94c0208cf72ff |
 
 ## Milestones
 
@@ -27,7 +28,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|---|---|
 | M1 | T001–T022 | full | core behind the client API (fake provisioner), code ships in the design-amendment PR | #2521 | merged |
 | M2 | T023–T025 | full | chart provisioner RBAC | #2588 | merged |
-| M3 | T026–T032 | full | pod start | #2594 | open |
+| M3 | T026–T032 | full | pod start | #2594 | merged |
 | M4 | T033–T041 | full | failures, version, edit, stop, remove, kind e2e | #… | pending |
 | M5 | T042–T046 | full | web client | #… | pending |
 | M6 | T047–T049 | full | restart, FR-025/FR-026 script, parity | #… | pending |
@@ -74,7 +75,15 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-None. (M3 part 2: daemon modules compiled, provisioning_cluster_rest 6 and provisioning_pod 9 tests green, wiring, docs and ticks done. Decisions: network-policy egress to the API server left for M4 and documented as a limitation; the clone init container takes its credential from an allowed `SignIn { cli: "git" }` secret; pod_image is not the helper image. Impl preceded its tests in part 1: say so in the PR.)
+M4 context cap reached after exploration only; no M4 code or test written yet. Done: branch merged with origin/main (M3 #2594 merged, recorded), ledger updated. Next: M4 tests first (TDD), then code. Design worked out (all paths under `crates/micold-daemon/src/orchestrator/provisioning/` unless noted; tests in `crates/micold-daemon/tests/`, rigs copy `provisioning_pod.rs` (supervisor + PodProvisioner + FakeCluster, `Rig::row`) and `provisioning_client_api.rs` (ws + ProvisioningService + FakeProvisioner)):
+
+- Already there: `Supervisor::stop/remove/begin_op/run_op` (supervisor.rs) with `Op::Stop/Remove`; `service.rs::not_yet_supported` answers stop/remove/replace `not_yet_supported` (replace it); `ServerBody::ConfirmationRequired{sessions,will_delete}` and `Removed{leftovers}` exist in `micold-core/src/client_api/messages.rs`; `RequestBody::StopProvisionedDaemon{daemon,confirm_sessions}`, `RemoveProvisionedDaemon{daemon,confirm}`, `ReplaceProvisionedDaemon{daemon}`. `PodProvisioner::stop/remove` (pod.rs ~l.397-419) return `Unsupported`; `Provisioner::remove` returns `Leftovers`. `ProvisionState::VersionMismatch{daemon_version,supported}` exists (state.rs; transitions Running->VersionMismatch, VersionMismatch->Stopping/Removing) but nothing sets it. Registry has `Health::NeedsUpdate` for a refused version (link.rs claim_failed VersionMismatch, `report_link` ~l.472: `LinkOutcomeSink::report` returns false when no start waits).
+- Version (T033/T034): in link.rs when `report` returns false for `LinkOutcome::Refused(VersionMismatch{found,supported})` call a new `ProvisioningService::version_mismatch(id,found,supported)` (Supervisor sets row state VersionMismatch when it is Running); `Accepted` on a VersionMismatch row sets Running. `Supervisor::replace(id)`: state must be VersionMismatch and the probe must report no sessions, else `Refusal::HasSessions` (refused `has_sessions`); then stop (delete pod) and, when idle and state Stopped, start. Session start on such a daemon: in `directory.rs::create` (l.~1233) first ask `provisioning().refuse_session(daemon)` and refuse `version_mismatch` naming both versions.
+- Sessions probe: new trait `DaemonProbe { fn sessions(&self, id)->BoxFuture<Option<Vec<String>>> }` in mod.rs (None = unknown), default none-running, a `FakeProbe` in fake.rs, real one in `orchestrator/mod.rs` (wiring at l.~558) over a `pub(crate)` wrapper of `list::ask(shared, daemon, ListKind::Sessions)` in list.rs; set on the service/supervisor through an `OnceLock`. Stop in service.rs: owner check + audit, sessions non-empty and not all in `confirm_sessions` => `ConfirmationRequired{sessions}`. Remove: `confirm` false => `ConfirmationRequired{will_delete}` from a new default method `Provisioner::will_delete(&row)->Vec<String>` (pod: names pod, pvc, config, enroll from `micold_core::...::pod::names`); confirmed => `begin_op` returns the `JoinHandle<Vec<String>>` of `run_op` so `remove` awaits and returns leftovers. In run_op Remove: `Err(failure)` (cluster unreachable) still deletes the row, leftovers = `will_delete`; `Ok(Leftovers)` partial leftovers pass through; audit an extra `provision.remove` entry with `leftovers` (audit.rs `authorize_request`).
+- Pod stop/remove (T039): stop deletes the pod (UID precondition, `is_ours`, wait gone like rollback) and keeps PVC/Secrets; remove deletes pod, PVC, Secrets found with `cluster.list(kind, "app.kubernetes.io/managed-by=...,<DAEMON_LABEL>=<id>")` (labels from `pod::labels`), names that fail are leftovers; list/delete error on the pod => `Err` (whole cluster unreachable).
+- Carried-in M3 deferrals: (1) missing allowed sign-in Secret: in `start_pod` before creating the pod `cluster.get(Secret, sign_in_secret_name(cli))` for every `AllowedSecret::SignIn`; absent => new `FailureCause::SecretMissing{name}` (failure.rs `text`, test table l.~245, supervisor.rs `cause_name`) at `Step::CreateSecrets`, so the timeout no longer hides it. (2) NetworkPolicy egress to the API server: `networkPolicy.apiServer` value + `values.schema.json` + chart template + `scripts/tests/chart-provisioner.test.sh` case (find the chart under `deploy/` or `charts/`; Edge controller has the same gap).
+- T035: 100-repeat failure injection over every step (FakeCluster `refuse_create` per kind, pod failures, link timeout, cancel) asserting `cluster.names(kind)` empty; step-timeout injection; SC-005 median over >=20 ops with/without a start (fake cluster delay). T036: `provisioning_edit.rs` via ws rig: edit only Stopped/Failed (`not_stopped`), edit-then-start uses new settings, Replace interplay. T037 stop/remove ws tests (files named in tasks.md). T040: extend `scripts/e2e-kind.sh` (online, stop, remove, `kube-system` refusal); excluded locally, on demand in CI. T041: `docs/user-guide/provisioned-daemons.md`.
+- Gates: scoped-gate.sh, chart test script, doc-set check. Review A high + Review B (record every round incl. B round 2+ with record-verdict.sh). Note Impl-before-tests is NOT allowed here: write tests first.
 
 ## Dropped by the Kubernetes-only decision
 
@@ -89,6 +98,8 @@ Open risk: M1 proves everything against `FakeProvisioner`; `build_provisioning` 
 None. (MCP flake escalation of 2026-12-14 resolved: rerun and merge on green; CI green on 2bfa5e0a7.)
 
 ## Follow-ups not done
+
+- Flake on #2594 (outside this flow): ssh_real_concurrent::ssh_real_two_clients_share_one_daemon_and_one_leaving_leaves_the_other (rerun passed).
 
 - Web client e2e `worktree-session.spec.ts:51` flaked once on #2521 (outside this flow; rerun passed).
 - M2: with both `provisioner.enabled` and `orchestrator.edgeController.enabled`, the pod's one ServiceAccount is the provisioner's and the Edge Role is bound to it (the `<release>-orchestrator` account is still rendered, unused). The contract names only `<release>-provisioner`.
