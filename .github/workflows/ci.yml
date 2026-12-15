@@ -96,7 +96,7 @@ jobs:
       # `test-build` archives the tests once and `test` runs a partition of the archive per shard).
       shards: ${{ steps.verdict.outputs.shards }}
       shard_matrix: ${{ steps.verdict.outputs.shard_matrix }}
-      # #2475: the e2e jobs (kube-e2e, local-stack-kind, client-e2e-stack) run when this is true: on
+      # #2475: the e2e jobs (e2e-images and the jobs that load its images, local-stack-kind, client-e2e-stack) run when this is true: on
       # every event but a pull request, and on a pull request labeled `run-e2e` (or `full-ci`/`ci:full`).
       run_e2e: ${{ steps.verdict.outputs.run_e2e }}
       # #2568: `mutants` runs on a pull request labeled `run-mutants` (or `full-ci`/`ci:full`), on a dispatch and nightly.
@@ -1082,20 +1082,17 @@ jobs:
           DOCKER_BUILDKIT: "1"
         run: scripts/chart-check.sh --image
 
-  kube-e2e:
-    name: orchestrator end to end on kind (linux, ${{ matrix.shard }})
-    # #1981/#1984 (FR-008, FR-009, FR-014, SC-002): the orchestrator image built, loaded into a
-    # throwaway kind cluster, the chart installed with ci/e2e.yaml and the `micold-e2e` suites run
-    # against it by scripts/e2e-kind.sh, which deletes the cluster at exit. Gated like kube-chart.
-    # The image build uses the Dockerfile's BuildKit cache mounts only (cold on every run).
-    # #2475: on demand on a pull request (label `run-e2e` or a dispatch); main and the nightly always run it.
-    # #2427: one serial run took ~34 min (builds 8.5, suites 24.6). Three shards, each its own
-    # cluster, run in parallel, and scripts/e2e-kind.sh creates the cluster while the images build
-    # (the images build one after the other: side by side they were slower, see e2e-kind.sh). Every suite and the seeded-breakage matrix still run, in exactly one shard:
-    #   base    ops restart link refusal + the matrix (the placeholders network, ui are listed)
-    #   auth    auth (the longest suite, ~9 min)
-    #   tokens  tokens + the pod-recovery case of restart (restart runs whole here: ~35 s more)
-    #   pod     #2492 M3: ops on the shared-pod release, then the release with daemons.mode=pod (ci/pod-mode.yaml)
+  # #2473: the e2e images, built once. Every e2e job below used to compile the orchestrator (6 to 9 min) and
+  # most the daemon (2.5 to 6.5 min) cold inside `docker build`: BuildKit's cargo cache mounts are neither kept
+  # between runs nor exported by a layer cache. Here scripts/e2e-images.sh compiles in the Dockerfile's builder
+  # image (so the binaries match the runtime images' glibc) into a target dir and cargo home that
+  # `Swatinem/rust-cache` keeps between runs (main saves it, a pull request restores it), builds the five images
+  # from those binaries and saves them as one zstd artifact. The jobs that `need` it load that artifact with
+  # `./.github/actions/load-e2e-images`, which sets MICOLD_E2E_PREBUILT=1: their scripts tag the loaded images
+  # and build nothing (a local run, without the switch, builds as before). Gated like the e2e jobs (run_e2e).
+  # `client-e2e-stack` and `kube-chart` build no image from this Dockerfile for their tests and stay as they were.
+  e2e-images:
+    name: e2e images, built once (linux)
     needs: classify
     if: >-
       ${{ !cancelled()
@@ -1103,7 +1100,62 @@ jobs:
       && needs.classify.outputs.docs_only != 'true'
       && needs.classify.outputs.run_e2e == 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30 # #2427: a shard runs ~13 to 19 min; was 40 for the serial job (#2277)
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/peak-memory
+      # The toolchain and the cache action are the runner's: cargo itself runs in the builder container.
+      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: ". -> target-e2e-images"
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Compile the daemon (plain and with the e2e hook) and the fakes in the builder image
+        run: scripts/e2e-images.sh compile
+      - name: Build the five images from the binaries
+        env:
+          DOCKER_BUILDKIT: "1"
+        run: scripts/e2e-images.sh build
+      - name: The prebuilt-images scripts' own cases
+        run: scripts/tests/e2e-images.test.sh
+      - name: Save the images
+        run: scripts/e2e-images.sh save "$RUNNER_TEMP/images.tar.zst"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-images
+          path: ${{ runner.temp }}/images.tar.zst
+          compression-level: 0 # already zstd
+          retention-days: 1
+          if-no-files-found: error
+
+  kube-e2e:
+    name: orchestrator end to end on kind (linux, ${{ matrix.shard }})
+    # #1981/#1984 (FR-008, FR-009, FR-014, SC-002): the orchestrator image built, loaded into a
+    # throwaway kind cluster, the chart installed with ci/e2e.yaml and the `micold-e2e` suites run
+    # against it by scripts/e2e-kind.sh, which deletes the cluster at exit. Gated like kube-chart.
+    # #2473: the images come from the `e2e-images` job (loaded, MICOLD_E2E_PREBUILT=1): no shard compiles them.
+    # #2475: on demand on a pull request (label `run-e2e` or a dispatch); main and the nightly always run it.
+    # #2427: one serial run took ~34 min (builds 8.5, suites 24.6), then three shards of 14, 18 and 21 min, each
+    # compiling the images cold (5 to 9 min). Now each shard is the cluster, the chart and its suites, measured on
+    # run 49639286099 (suite and cargo test times; setup, the image load and the job's own start add ~3 min):
+    #   base    ops restart link refusal + the matrix (the placeholders network, ui are listed)   ~8 min
+    #   auth    auth, one release (the longest suite, 25 tests, ~9 min)                            ~12 min
+    #   tokens  restart whole, tokens without `stateless` (16 tests were 466 s; stateless is 255 s)
+    #           and the pod-recovery case of restart (restart runs whole here: ~35 s more)         ~9 min
+    #   pod     #2492 M3: ops on the shared-pod release, the `stateless` tokens tests (a split of the tokens suite:
+    #           MICOLD_E2E_ARGS_tokens, a filter here and its --skip complement above), then the release with
+    #           daemons.mode=pod (ci/pod-mode.yaml)                                                  ~10 min
+    # Each shard has its own cluster and they run in parallel. Every suite and the seeded-breakage matrix still run,
+    # in exactly one shard (scripts/tests/e2e-images.test.sh checks it from this matrix).
+    needs: [classify, e2e-images]
+    if: >-
+      ${{ !cancelled()
+      && needs.classify.result == 'success'
+      && needs.e2e-images.result == 'success'
+      && needs.classify.outputs.docs_only != 'true'
+      && needs.classify.outputs.run_e2e == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25 # #2473: a shard runs ~8 to 12 min with the images prebuilt; was 30 (#2427), 40 for the serial job (#2277)
     strategy:
       fail-fast: false
       matrix:
@@ -1117,11 +1169,14 @@ jobs:
           - shard: tokens
             suites: restart,tokens
             matrix: "0"
-          # #2492 M3 (FR-019): the daemons in pods of their own, beside the shared-pod shards.
+            tokens_args: "--skip stateless::"
+          # #2492 M3 (FR-019): the daemons in pods of their own, beside the shared-pod shards. #2473: with the
+          # other half of the tokens suite (the filter whose --skip complement is the tokens shard's).
           - shard: pod
-            suites: ops
+            suites: ops,tokens
             matrix: "0"
             pod_mode: "1"
+            tokens_args: "stateless::"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/peak-memory
@@ -1136,13 +1191,15 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - name: The harness's own cases
         run: scripts/tests/e2e-kind.test.sh
+      - uses: ./.github/actions/load-e2e-images
       - name: Run the kind end-to-end suites
         env:
-          DOCKER_BUILDKIT: "1"
           MICOLD_NO_BUILD_LOCK: "1"
           MICOLD_E2E_SUITES: ${{ matrix.suites }}
           MICOLD_E2E_MATRIX: ${{ matrix.matrix }}
           MICOLD_E2E_POD_MODE: ${{ matrix.pod_mode || '0' }}
+          # #2473: extra libtest arguments of a split suite (see the shards above); empty runs the whole suite.
+          MICOLD_E2E_ARGS_tokens: ${{ matrix.tokens_args }}
         run: scripts/e2e-kind.sh
       - name: Upload the failure logs
         if: failure()
@@ -1156,13 +1213,14 @@ jobs:
     name: production path end to end on kind (linux)
     # #1740 M5 (FR-009, FR-010, FR-015, SC-001, SC-004): Envoy Gateway and CloudNativePG on a throwaway
     # kind cluster, the chart installed with ci/prod.yaml and random Secrets, the route checked through the
-    # Gateway's NodePort, the secret scan, the config checksum rollout and a Secret rotation, by
+    # Gateway's NodePort (the images come from `e2e-images`, #2473), the secret scan, the config checksum rollout and a Secret rotation, by
     # scripts/e2e-kind-prod.sh. The sign-in, daemon and pod-delete flow is the `gateway` suite (#1740 T042,
     # waiting for #1742). Gated like kube-e2e: on demand on a pull request (`run-e2e`), always on main.
-    needs: classify
+    needs: [classify, e2e-images]
     if: >-
       ${{ !cancelled()
       && needs.classify.result == 'success'
+      && needs.e2e-images.result == 'success'
       && needs.classify.outputs.docs_only != 'true'
       && needs.classify.outputs.run_e2e == 'true' }}
     runs-on: ubuntu-latest
@@ -1181,9 +1239,9 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - name: The harness's own cases
         run: scripts/tests/e2e-kind-common.test.sh
+      - uses: ./.github/actions/load-e2e-images
       - name: Run the production-path end to end
         env:
-          DOCKER_BUILDKIT: "1"
           MICOLD_NO_BUILD_LOCK: "1"
         run: scripts/e2e-kind-prod.sh
       - name: Upload the failure logs
@@ -1199,10 +1257,11 @@ jobs:
     # #1740 M5 (FR-006, US4-1, US4-2): a kind cluster without its default CNI and with Calico, the chart
     # installed with ci/policy-e2e.yaml, and the `policy` suite probing what the NetworkPolicies allow,
     # by scripts/e2e-kind-policy.sh. Gated like kube-e2e.
-    needs: classify
+    needs: [classify, e2e-images]
     if: >-
       ${{ !cancelled()
       && needs.classify.result == 'success'
+      && needs.e2e-images.result == 'success'
       && needs.classify.outputs.docs_only != 'true'
       && needs.classify.outputs.run_e2e == 'true' }}
     runs-on: ubuntu-latest
@@ -1219,9 +1278,9 @@ jobs:
           set -euo pipefail
           scripts/install-kube-tools.sh kind kubectl helm calico
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - uses: ./.github/actions/load-e2e-images
       - name: Run the network policy end to end
         env:
-          DOCKER_BUILDKIT: "1"
           MICOLD_NO_BUILD_LOCK: "1"
         run: scripts/e2e-kind-policy.sh
       - name: Upload the failure logs
@@ -1236,10 +1295,11 @@ jobs:
     name: compose example end to end (linux)
     # #1740 M6 (FR-013, US6-2): deploy/examples/compose started with random secrets, /readyz polled until
     # it answers 200, torn down, by scripts/e2e-compose.sh. Gated like kube-e2e.
-    needs: classify
+    needs: [classify, e2e-images]
     if: >-
       ${{ !cancelled()
       && needs.classify.result == 'success'
+      && needs.e2e-images.result == 'success'
       && needs.classify.outputs.docs_only != 'true'
       && needs.classify.outputs.run_e2e == 'true' }}
     runs-on: ubuntu-latest
@@ -1247,9 +1307,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/peak-memory
+      - uses: ./.github/actions/load-e2e-images
       - name: Run the compose example
         env:
-          DOCKER_BUILDKIT: "1"
           MICOLD_NO_BUILD_LOCK: "1"
           MICOLD_COMPOSE_REQUIRED: "1"
         run: scripts/e2e-compose.sh
@@ -1270,10 +1330,11 @@ jobs:
     # cluster; then a last run with MICOLD_LOCAL_EPHEMERAL=1 whose TERM must delete the cluster. Gated like
     # kube-e2e: every pull request touching a `micold-kube` path (the chart, deploy/kind, the
     # local-stack scripts and their tests) runs it. #2475: now on demand on a pull request (label `run-e2e`). Times: SC-008's CI bound, 35 min, 120 s per probe.
-    needs: classify
+    needs: [classify, e2e-images]
     if: >-
       ${{ !cancelled()
       && needs.classify.result == 'success'
+      && needs.e2e-images.result == 'success'
       && needs.classify.outputs.docs_only != 'true'
       && needs.classify.outputs.run_e2e == 'true' }}
     runs-on: ubuntu-latest
@@ -1295,8 +1356,10 @@ jobs:
           scripts/tests/local-stack-kind.test.sh
           scripts/tests/local-stack-probe.test.sh
           scripts/tests/dockerfile-web.test.sh
+      - uses: ./.github/actions/load-e2e-images
       - name: Up, probe, restart, reuse, down, reset, teardown
         env:
+          # The web image is still built here (Dockerfile.web); the other three are the loaded ones (#2473).
           DOCKER_BUILDKIT: "1"
         run: scripts/local-stack-kind-live.sh
       - name: Pod state on failure
@@ -1452,7 +1515,7 @@ jobs:
   # repository.
   ci-complete:
     name: ci complete
-    needs: [classify, lint, shell, fail-fast, client, client-e2e, client-e2e-stack, test-build, test, test-extra, linux-daemons, sandbox-runtime, ssh-remote, kube-chart, kube-e2e, kube-prod-e2e, kube-policy, compose-example, local-stack-kind, assertions, docs, diff-coverage, mutants]
+    needs: [classify, lint, shell, fail-fast, client, client-e2e, client-e2e-stack, test-build, test, test-extra, linux-daemons, sandbox-runtime, ssh-remote, kube-chart, e2e-images, kube-e2e, kube-prod-e2e, kube-policy, compose-example, local-stack-kind, assertions, docs, diff-coverage, mutants]
     # Load-bearing. Without it the implicit `success()` applies, so this job would be *skipped*
     # whenever a covered job failed -- and a skipped check reports success. The gate would go green
     # exactly when the run went red. `crates/micold-core/tests/ci_gate_covers_every_job.rs` asserts
@@ -1494,6 +1557,7 @@ jobs:
           SANDBOX: ${{ needs.sandbox-runtime.result }}
           SSHREMOTE: ${{ needs.ssh-remote.result }}
           KUBECHART: ${{ needs.kube-chart.result }}
+          E2EIMAGES: ${{ needs.e2e-images.result }}
           KUBEE2E: ${{ needs.kube-e2e.result }}
           KUBEPRODE2E: ${{ needs.kube-prod-e2e.result }}
           KUBEPOLICY: ${{ needs.kube-policy.result }}

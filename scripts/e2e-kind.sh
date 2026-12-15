@@ -39,6 +39,8 @@
 #   MICOLD_E2E_MATRIX     1 runs the seeded-breakage matrix with a chosen selection, 0 skips it
 #   MICOLD_E2E_KEEP=1     keep the cluster afterwards
 #   MICOLD_E2E_LOG_DIR    failure logs (target/e2e-logs/<cluster>)
+#   MICOLD_E2E_ARGS_<suite>  extra libtest arguments of that suite's cargo test (a filter, or `--skip <filter>`)
+#   MICOLD_E2E_PREBUILT=1    #2473: tag the images CI's `e2e-images` job built (scripts/e2e-images.sh) instead of building them
 # Exit status is the suites'.
 
 set -euo pipefail
@@ -62,6 +64,8 @@ fi
 
 # shellcheck source=container-runtime.sh
 . "$ROOT/scripts/container-runtime.sh"
+# shellcheck source=lib/e2e-prebuilt.sh
+. "$ROOT/scripts/lib/e2e-prebuilt.sh"
 detect_container_runtime || { say "needed: docker or podman, kind, kubectl, helm, cargo" >&2; exit 1; }
 for tool in kind kubectl helm cargo; do
   command -v "$tool" >/dev/null 2>&1 || { say "$tool is not installed (needed: docker or podman, kind, kubectl, helm, cargo)" >&2; exit 1; }
@@ -157,16 +161,14 @@ par_start() {
   par_names+=("$name")
   par_pids+=("$!")
 }
-# image_build <image> [target]: `build` of Dockerfile.orchestrator (the e2e image gets the
-# auth-test-control feature; the others are the real targets).
+# image_build <image> <prebuilt key> [target]: `build` of Dockerfile.orchestrator (the e2e image gets the
+# auth-test-control feature; the others are the real targets), or with MICOLD_E2E_PREBUILT=1 (#2473, CI)
+# the image the `e2e-images` job built (scripts/lib/e2e-prebuilt.sh).
 image_build() {
-  local image="$1" target="${2:-}"
-  if [ -z "$target" ]; then
-    "$ROOT/scripts/build-lock.sh" "$CONTAINER_RT" build -f "$ROOT/Dockerfile.orchestrator" \
-      --build-arg CARGO_FEATURES=auth-test-control -t "$image" "$ROOT"
-  else
-    "$ROOT/scripts/build-lock.sh" "$CONTAINER_RT" build -f "$ROOT/Dockerfile.orchestrator" --target "$target" -t "$image" "$ROOT"
-  fi
+  local image="$1" key="$2" target="${3:-}" args=(--build-arg CARGO_FEATURES=auth-test-control)
+  [ -z "$target" ] || args=(--target "$target")
+  e2e_image "$key" "$image" "$ROOT/scripts/build-lock.sh" "$CONTAINER_RT" build -f "$ROOT/Dockerfile.orchestrator" \
+    "${args[@]}" -t "$image" "$ROOT"
 }
 
 # One job builds the images one after the other: they share the Dockerfile's cargo cache mounts,
@@ -174,16 +176,16 @@ image_build() {
 # image against 10 min when the builds ran side by side on the 4-core runner, #2427: they split the
 # cores and could not share a mount, which also fails with "File exists" in the registry).
 build_images() {
-  image_build "$IMAGE" || return 1
+  image_build "$IMAGE" orchestrator-auth-test-control || return 1
   if [ "$want_tokens" = 1 ] || [ "$want_pod" = 1 ]; then
-    image_build "$DAEMON_IMAGE" daemon || return 1
+    image_build "$DAEMON_IMAGE" daemon daemon || return 1
   fi
   if [ "$want_tokens" = 1 ]; then
-    image_build "$FAKE_IMAGE" fake-github || return 1
+    image_build "$FAKE_IMAGE" fake-github fake-github || return 1
   fi
   # The auth suite's sign-in release needs the fake identity provider (#1733 M2).
   if [ "$want_auth" = 1 ]; then
-    image_build "$IDP_IMAGE" fake-idp || return 1
+    image_build "$IDP_IMAGE" fake-idp fake-idp || return 1
   fi
 }
 
@@ -229,6 +231,10 @@ install_chart() {
 
 # run_suite <suite> [test filter]: the suite's test target against the current release.
 run_suite() {
+  # #2473: MICOLD_E2E_ARGS_<suite> adds libtest arguments (a filter, `--skip <filter>`), which splits one
+  # suite over two shards; the filter and its --skip complement keep every test in exactly one.
+  local args_var="MICOLD_E2E_ARGS_$1" extra=()
+  read -r -a extra <<<"${!args_var:-}"
   for p in $PLACEHOLDERS; do
     [ "${p%%:*}" = "$1" ] && { say "suite $1: skipped, blocked on ${p#*:}"; return 0; }
   done
@@ -238,7 +244,7 @@ run_suite() {
     MICOLD_E2E_SIGNIN_NAMESPACE="$ns-signin" MICOLD_E2E_SIGNIN_REINSTALL="$ROOT/scripts/e2e-signin-release.sh" \
     MICOLD_E2E_BINDRULE_NAMESPACE="$ns-bindrule" MICOLD_E2E_BINDRULE_INSTALL="$ROOT/scripts/e2e-bindrule-release.sh" \
     MICOLD_E2E_IMAGE_TAG="$IMAGE_TAG" MICOLD_E2E_DAEMONS="${MICOLD_E2E_DAEMONS:-}" \
-    "$ROOT/scripts/build-lock.sh" cargo test -p micold-e2e --test "$1" -- --test-threads=1 ${2:+"$2"}
+    "$ROOT/scripts/build-lock.sh" cargo test -p micold-e2e --test "$1" -- --test-threads=1 ${2:+"$2"} ${extra[@]+"${extra[@]}"}
 }
 
 # The tokens suite's daemon image is smoke-tested before the release (#2126, FR-020): an image

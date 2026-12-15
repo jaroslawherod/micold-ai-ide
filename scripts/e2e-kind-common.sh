@@ -5,6 +5,9 @@
 
 say() { echo "${SCRIPT_NAME:-e2e-kind}: $*"; }
 
+# shellcheck source=lib/e2e-prebuilt.sh
+. "$ROOT/scripts/lib/e2e-prebuilt.sh"
+
 # require_environment: Linux amd64, a container runtime and the tools; exits 0 with a skip line elsewhere.
 require_environment() {
   if [ "$(uname -s)-$(uname -m)" != Linux-x86_64 ]; then
@@ -79,8 +82,14 @@ finish_run() {
   fi
 }
 
-# build_orchestrator_image <image>: the release image (no test hook), loaded into the cluster.
-build_orchestrator_image() {
-  "$ROOT/scripts/build-lock.sh" "$CONTAINER_RT" build -f "$ROOT/Dockerfile.orchestrator" -t "$1" "$ROOT"
-  kind_load_image "$CLUSTER" "$1"
+# build_image <key> <image> [target]: any image of the Dockerfile, or its prebuilt one (#2473,
+# MICOLD_E2E_PREBUILT=1), loaded into the cluster. <key>: scripts/lib/e2e-prebuilt.sh.
+build_image() {
+  local key="$1" image="$2" target="${3:-}" args=()
+  [ -z "$target" ] || args=(--target "$target")
+  e2e_image "$key" "$image" "$ROOT/scripts/build-lock.sh" "$CONTAINER_RT" build -f "$ROOT/Dockerfile.orchestrator" \
+    ${args[@]+"${args[@]}"} -t "$image" "$ROOT"
+  kind_load_image "$CLUSTER" "$image"
 }
+# build_orchestrator_image <image>: the release image (no test hook), loaded into the cluster.
+build_orchestrator_image() { build_image orchestrator "$1"; }

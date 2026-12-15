@@ -2,7 +2,7 @@
 
 The orchestrator's end-to-end suites run against the real image and the real Helm chart on a
 throwaway [kind](https://kind.sigs.k8s.io/) cluster. `scripts/e2e-kind.sh` does the whole run, and
-CI's `kube-e2e` job (three shards: `base`, `auth`, `tokens`, #2427) runs the same script on every change to a `micold-kube` path
+CI's `kube-e2e` job (four shards: `base`, `auth`, `tokens`, `pod`, #2427, #2473) runs the same script on every change to a `micold-kube` path
 (`.gitattributes`).
 
 ## Run it locally
@@ -111,6 +111,28 @@ harness list only:
    gate above. `ui`: add the Playwright project in `e2e/ui/` (see its README) and have the suite
    run it with the web URL from the harness.
 3. Set any chart values the suite needs (for `ui`, `web.enabled=true`) in `deploy/helm/micold/ci/e2e.yaml`.
+
+## Images built once in CI (#2473)
+
+Locally the scripts build their images themselves. In CI no e2e job compiles anything for its images:
+the `e2e-images` job runs `scripts/e2e-images.sh`, which compiles the daemon (plain and with
+`auth-test-control`), `micold-fake-github` and `micold-fake-idp` inside the Dockerfile's own builder image
+(so they match the runtime images' glibc), with a target dir and cargo home that `Swatinem/rust-cache` keeps
+between runs (main saves it, a pull request restores it). It then builds the five images from those binaries
+(`Dockerfile.orchestrator --build-arg BIN_SOURCE=prebuilt`), tags them `micold-prebuilt/<key>:ci`
+(`scripts/lib/e2e-prebuilt.sh`) and uploads one zstd archive as the `e2e-images` artifact. Each job that
+`needs` it (`kube-e2e` shards, `kube-prod-e2e`, `kube-policy`, `compose-example`, `local-stack-kind`) runs
+`./.github/actions/load-e2e-images`, which `docker load`s the archive and sets `MICOLD_E2E_PREBUILT=1`. With
+that switch `e2e-kind.sh`, `e2e-kind-prod.sh`, `e2e-kind-policy.sh`, `e2e-compose.sh` and
+`local-stack-kind.sh` tag the loaded image under the name they use and build nothing (unset, they build as
+before; an image that was not loaded fails the run naming it). The web image of `local-stack-kind` is still
+built there.
+
+The shards (`kube-e2e` matrix in `ci.yml`, about 8 to 12 minutes each once the images are loaded) split the
+`tokens` suite with `MICOLD_E2E_ARGS_tokens`, extra libtest arguments of that suite's `cargo test`: the `tokens`
+shard runs it with `--skip stateless::`, the `pod` shard with `stateless::`. `scripts/tests/e2e-images.test.sh`
+checks from the matrix that every suite and the breakage matrix run, a split suite as a filter and its `--skip`
+complement.
 
 ## The production and policy jobs
 
