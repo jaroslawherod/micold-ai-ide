@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Record the answer to a supervised run's open escalation: one *Decisions* row per question (By `user`, or `--by`),
-# then *Open escalation* back to `None.`. The only writer of those rows.
+# then *Open escalation* back to `None.`. The only writer of those rows. A YAML ledger gets `decisions` items
+# (schema.sh decision-add) and `escalation: None.`; a Markdown one gets table rows.
 #
 # Usage: answer.sh [--by <who>] <ledger> <answer-text>     (the text after the word `resume`)
 #   --by <who>: the By cell of every row (default `user`; `supervisor` for `resume --by supervisor`)
@@ -16,6 +17,8 @@ if [ "${1:-}" = "--by" ]; then
 fi
 [ $# -eq 2 ] && [ -f "$1" ] || { echo "usage: answer.sh [--by <who>] <ledger> <answer-text>" >&2; exit 2; }
 ledger="$1"; answer="$2"
+here="$(cd "$(dirname "$0")" && pwd)"
+. "$here/ledger-of.sh"
 
 section() { awk -v h="## $1" '$0 == h { f = 1; next } f && /^## / { exit } f' "$ledger"; }
 cell() { tr '\n' ' ' <<<"$1" | sed 's/|/\\|/g; s/  */ /g; s/^ //; s/ $//'; }
@@ -23,15 +26,18 @@ field() {  # field <text> <name>: the first line of "- **<name>**: ..."
   sed -n "s/^- \*\*$2\*\*:[ ]*//p" <<<"$1" | head -1
 }
 
-esc="$(section "Open escalation" | grep -vE '^[[:space:]]*(```.*)?$')"
+if ledger_is_yaml "$ledger"; then esc="$(ledger_note "$ledger" escalation | grep -vE '^[[:space:]]*(```.*)?$')"
+else esc="$(section "Open escalation" | grep -vE '^[[:space:]]*(```.*)?$')"; fi
 if [ -z "$esc" ] || [[ "$esc" == None.* ]]; then echo "ignored: no open escalation"; exit 3; fi
 
-phase="$(sed -n 's/^- \*\*Phase\*\*: //p' "$ledger" | head -1)"
-last="$(section Decisions | grep -oE '^\| D[0-9]+ ' | grep -oE '[0-9]+' | sort -n | tail -1)"
+phase="$(phase_of "$ledger")"
+if ledger_is_yaml "$ledger"; then last="$(ledger_json "$ledger" | jq -r '.decisions[]?.id' | grep -oE '[0-9]+' | sort -n | tail -1)"
+else last="$(section Decisions | grep -oE '^\| D[0-9]+ ' | grep -oE '[0-9]+' | sort -n | tail -1)"; fi
 n=${last:-0}
 rows=""
 add_row() {  # add_row <question> <answer> <evidence>
   n=$((n + 1))
+  ! ledger_is_yaml "$ledger" || "$here/schema.sh" decision-add "$ledger" "$phase" "$1" "$2" "$by" "$3" >/dev/null || exit 2
   rows+="| D$n | $phase | $(cell "$1") | $(cell "$2") | $(cell "$by") | $(cell "$3") |"$'\n'
 }
 
@@ -59,6 +65,10 @@ else
   done
 fi
 
+if ledger_is_yaml "$ledger"; then
+  "$here/schema.sh" escalation "$ledger" clear || exit 2
+  printf '%s' "$rows"; exit 0
+fi
 rowsf="$(mktemp)"; tmp="$(mktemp "$ledger.XXXXXX")"
 printf '%s' "$rows" > "$rowsf"
 awk -v rf="$rowsf" '

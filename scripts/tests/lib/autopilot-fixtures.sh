@@ -83,6 +83,21 @@ ledger() {  # ledger <file> <branch> <phase> <pr...>
   } > "$f"
 }
 
+yaml_ledger() {  # yaml_ledger <file> <branch> <phase> <escalation-text> [<pr>...]: the YAML ledger of `ledger`, two decisions
+  local f="$1" b="$2" ph="$3" esc="$4"; shift 4
+  mkdir -p "$(dirname "$f")"
+  {
+    echo "flow: feature"; echo "issue: 42"; echo "worktree_branch: $b"; echo "supervised: ${SUPERVISED:-false}"
+    echo "phase: $ph"; echo "next_step: open PR 2"
+    if [ $# -eq 0 ]; then echo "prs: []"; else echo "prs:"; for p in "$@"; do printf '  - pr: %s\n    purpose: x\n    state: merged\n' "$p"; done; fi
+    echo "decisions:"; printf '  - id: D1\n    phase: spec\n    question: a\n    answer: b\n    by: agent-resolved\n    evidence: c\n'
+    printf '  - id: D2\n    phase: plan\n    question: a\n    answer: b\n    by: user\n    evidence: c\n'
+    echo "handover: ${HANDOVER:-None.}"
+    echo "escalation: |"; sed 's/^/  /' <<<"$esc"
+    echo "followups: []"
+  } > "$f"
+}
+
 pr_json() { # pr_json <fx> <n> <state> [ci-status ci-conclusion] [mergeable]
   local fx="$1" n="$2" st="$3" s="${4:-}" c="${5:-}" m="${6:-MERGEABLE}" roll='[]'
   [ -n "$s" ] && roll="[{\"name\":\"ci complete\",\"status\":\"$s\",\"conclusion\":\"$c\",\"detailsUrl\":\"https://x/actions/runs/77/job/1\"}]"
