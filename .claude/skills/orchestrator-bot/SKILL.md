@@ -1,7 +1,7 @@
 ---
 name: orchestrator-bot
-description: Use when the user asks to run a top-level orchestrator bot that organizes work across projects and worktrees — "be the orchestrator for <projects>", "delegate this to agents and relay their questions", "run a bot over these issues". Delegates to child sessions up to a depth limit, relays their questions to the user and the answers back to the asking session.
-argument-hint: "<bot-name> [projects: a,b] [depth=3] [goal or #issues]"
+description: Use when the user asks to run an orchestrator bot or a supervisor over work — "be the orchestrator for <projects>", "delegate this to agents and relay their questions", "run a bot over these issues", "supervise these issues", "start the queue", "run #12 #14 #15 under a cap". Delegates to child sessions up to a depth limit under a cap, relays their questions to the user and the answers back to the asking session.
+argument-hint: "<bot-name> [projects: a,b] [depth=3] [goal or #issues] | supervise #<n> ... | autopilot:queue"
 user-invocable: true
 ---
 
@@ -11,6 +11,12 @@ A bot owns a goal, splits it into units, delegates each unit to a child session 
 path for questions**: child questions go up to the user, answers go down to the exact session that
 asked. Plan and open work: `specs/2286-orchestrator-bots/plan.md` (epic #2286). This skill is the
 prompt-level first step (M0): it uses only today's micold tools, and says so where a limit applies.
+
+**Two modes, one skill.** The *bot* (this file) keeps a YAML ledger `.orchestrator/<bot-name>.yml`
+and a queue. The *supervisor mode* ([supervisor.md](supervisor.md); "supervise these issues",
+`autopilot:queue`, `/orchestrator-bot supervise ...`) runs a flat batch of issues from the Markdown
+ledger `.autopilot/supervisor.md` with the touches, recovery and question routing described there.
+Both share the cap and gate (`supervisor.sh`), the ownership rules, the relay and the schemas.
 
 Keep your context small: never read a child's transcript; learn its state from `list_sessions`,
 `get_session` (metadata) and the messages children send you.
@@ -79,7 +85,7 @@ retired. A bot that still has one converts it once on its next wake (one `bot-ro
 header lines to fields, `schema.sh validate bot-ledger` green), renames it to `.md.old` and never
 writes it again. `bot-2341` was migrated this way.
 
-## Ownership (same rules as `autopilot-supervisor`)
+## Ownership (the rules of [supervisor.md](supervisor.md), *Ownership*)
 
 A run is yours by its worktree's `parent`, never by name or memory. Before every `send_session_input`,
 `interrupt_session`, `stop_session` or `delete_worktree`, check with
@@ -87,6 +93,12 @@ A run is yours by its worktree's `parent`, never by name or memory. Before every
 parent, none, or a removed parent: refuse and say so in the ledger. Orphans are reported, never
 adopted. A session reaches only its parent, siblings and direct children, so a message for anyone
 else goes through you.
+
+- **Never `cd` into a child's worktree** (a hook blocks every later Bash call of that shell): use
+  `git -C <path>` and absolute paths.
+- A `done` with `open_items` (see [the messages](../speckit-autopilot/schemas/messages.md)) leaves the
+  issue open: do not clean the unit as finished, queue or escalate the rest.
+- Gaps found in the process review and their issues: `docs/design/orchestrator-process-gaps.md`.
 
 ## Delegate
 

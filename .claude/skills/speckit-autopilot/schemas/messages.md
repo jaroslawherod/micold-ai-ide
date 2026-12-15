@@ -15,6 +15,48 @@ or a task file disagree with the schema.
 - Until the last run that uses them closes, the bot and the readers also accept the old prefix
   messages (`Q <unit>: …`, `A <unit>: …`, `DONE <unit>: …`, `CLEAR <unit>: …`) as free text.
 
+## Roles
+
+| Role | Owns | Never |
+|---|---|---|
+| Coordinator (the `orchestrator-bot` skill, bot or supervisor mode) | the queue, the ledger, the cap, every start and restart of a unit, answers to a unit's questions it can prove, cleanup of done worktrees | merges a PR, closes an issue, reads a transcript, `cd`s into a child worktree, acts on a run whose worktree `parent` is not its own, guesses an answer about scope, cost, credentials or security |
+| Unit (`/speckit-autopilot #<n> supervised`) | its worktree and branch, its feature directory, the PRs in its ledger, merging them on green and closing its issue | starts the next milestone, starts or stops a sibling, asks the user directly, edits another unit's files, waits idle without a way to be woken |
+
+**One milestone per worktree.** A supervised unit runs one milestone (or one plan, bug or chore),
+sends `DONE` to the coordinator and stops. The coordinator starts the next item itself as soon as
+the `DONE` arrives and a slot is free (`queue.sh pop`); it never waits to be told.
+
+## Who talks to whom
+
+A session reaches only its parent, siblings and direct children.
+
+| Direction | Kinds | When | Reply, and on silence |
+|---|---|---|---|
+| unit to coordinator (`send_parent_input`) | `q`, `blocked`, `status`, `clear`, `done`, `plan-done` | see the signals below | the coordinator answers with `a` or `esc`; no reply: the unit writes the question in its ledger and stops, the coordinator's next wake re-sends it |
+| coordinator to unit (`send_session_input`, to that session only) | `a`, `orchestrator`, `ask-done`, `reset-resume` | after a `q`, at start, when `DONE` is missing, after `/clear` | none expected; a send that fails with `not_found` marks the unit lost, reported once, never retried in a loop |
+| coordinator to user | `esc` as plain text, one `PushNotification` | a question the coordinator may not answer | the user answers; nothing is guessed |
+
+A unit never messages the user. A dead peer: the coordinator restarts a dead unit once
+(`/speckit-autopilot resume`, same worktree), then escalates; a unit whose parent is gone stops and
+records it in its ledger.
+
+## Signals
+
+| Event | Message | Expected reply | Next action |
+|---|---|---|---|
+| Milestone merged, issue closed | `done` (`plan-done` for a plan unit) | none | coordinator marks `done_received`, cleans the worktree, runs `queue.sh pop` |
+| Milestone merged, work left | `done` with `open_items` | none | issue stays open, the unit is not cleaned as finished; the coordinator queues the rest or escalates |
+| Question | `q` | `a` (or `a` with `answer: wait`) | coordinator answers with evidence or sends `esc` to the user |
+| Blocked | `blocked` | `a` | coordinator frees the slot, queues the next, resumes the unit when the blocker clears |
+| Context over the cap | `clear` (`state_path` set) | none | at `awaiting_input` the coordinator sends `/clear`, then `reset-resume` |
+| Unit dead (no session, or idle without a process) | none (found on wake) | none | restart once, then `esc` |
+| `DONE` missing but PR merged | `ask-done` | `done` | wait for it; never delete before it |
+
+Hand-written messages are a last resort when `schema.sh` is missing: copy the example of the kind
+below, use the unit id `u<issue>` of a real issue (file the issue first), and say in the message
+that it is unvalidated. The coordinator validates it on receipt either way.
+
+
 <!-- schema:begin q -->
 **q** (`schema:q`): A question a unit sends up through its parent. Only the bot answers it or escalates it to the user.
 
@@ -84,6 +126,7 @@ by: bot
 | `followups` | list | yes | issue numbers or text; empty means none |
 | `cleanup` | text | yes |  |
 | `tokens` | text | no | the Tokens line of the run |
+| `open_items` | list | no | work left: the issue stays open and the bot never cleans it as finished; omit or empty when none |
 
 ```yaml
 # schema: done
