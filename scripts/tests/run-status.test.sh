@@ -234,6 +234,23 @@ snap() { cksum specs/042-x/autopilot.md; git rev-parse HEAD; git status --porcel
 before="$(snap)"; "$RS" --json . >/dev/null; "$RS" . >/dev/null; after="$(snap)"
 check "a call changes no ledger, commit or file" 0 '^same$' bash -c '[ "$0" = "$1" ] && echo same' "$before" "$after"
 
+# --- a YAML ledger (#2552): the same fields and escalation shape ---------------------------------
+fresh; SUPERVISED=true yaml_ledger specs/042-x/autopilot.yml wt 3-design "$SINGLE" 10; pr_json "$d/fx" 10 OPEN > "$d/fx/pr-10.json"
+jc "yaml: the state is asking" '.state' '^asking$'
+jc "yaml: the issue is the number" '.issue' '^42$'
+jc "yaml: the flow" '.flow' '^feature$'
+jc "yaml: the phase" '.phase' '^3-design$'
+jc "yaml: the next step" '.next_step' '^open PR 2$'
+jc "yaml: supervised from the ledger" '.supervised' '^true$'
+jc "yaml: the ledger path" '.ledger' 'autopilot\.yml$'
+jc "yaml: the escalation category" '.escalation.category' '^1 Product or scope decision$'
+jc "yaml: the escalation options" '.escalation.questions[0].options | map(.label) | join(",")' '^SQLite,Postgres$'
+jc "yaml: the recommendation" '.escalation.questions[0].recommendation' '^SQLite$'
+fresh; yaml_ledger specs/042-x/autopilot.yml wt 4-milestones None. 10; pr_json "$d/fx" 10 OPEN > "$d/fx/pr-10.json"
+jc "yaml: no escalation, an open PR waits on CI" '.state' '^waiting-ci$'
+jc "yaml: supervised false by default" '.supervised' '^false$'
+jc "yaml: a quick flow stays as written" '.flow' '^feature$'
+
 # --- every state has a passing text case and a passing JSON case (SC-001, FR-014) --------------
 for s in $STATES; do
   check "coverage: $s has a passing JSON case" 0 '^ok$' bash -c 'test -f "$0" && echo ok' "$tmp/cov-json-$s"

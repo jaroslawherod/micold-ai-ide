@@ -163,10 +163,44 @@ def milestone(feature, mid):
 LEDGER_FULL = ("Pull requests", "Milestones", "Handover", "Open escalation")
 
 
+YAML_HISTORY = ("tasks", "decisions", "reviews", "declined", "tokens")
+
+
+def yaml_ledger(path, lines, mid):
+    """The YAML ledger's view: everything in full, of the history lists only the items
+    that name the milestone."""
+    word = re.compile(r"(?<![\w])" + re.escape(mid) + r"(?![\w])") if mid else None
+    starts = [i for i, ln in enumerate(lines) if re.match(r"[A-Za-z_]", ln)] + [len(lines)]
+    for a, b in zip(starts, starts[1:]):
+        body = [ln for ln in lines[a:b] if ln.strip()]
+        key = lines[a].split(":")[0]
+        if key == "escalation":  # a resolved escalation stays below the open one as a record
+            kept = [ln for ln in body if not ln.lstrip().startswith("Resolved")]
+            if len(kept) < len(body):
+                print("\n".join(kept))
+                print(f"({len(body) - len(kept)} resolved, not shown)")
+                continue
+        if key not in YAML_HISTORY or len(body) < 2:
+            print("\n".join(body))
+            continue
+        item = re.compile(r"^" + re.escape(body[1][:len(body[1]) - len(body[1].lstrip())]) + r"- ")
+        items = []
+        for ln in body[1:]:
+            if item.match(ln) or not items:
+                items.append([])
+            items[-1].append(ln)
+        mine = [it for it in items if word and word.search("\n".join(it))]
+        print("\n".join([body[0]] + [ln for it in mine for ln in it]))
+        if len(items) > len(mine):
+            print(f"# ({len(items) - len(mine)} {'other ' if mine else ''}item(s) not shown: schema.sh json {path} | jq .{key})")
+
+
 def ledger(path, mid=None):
     """What a unit needs of the ledger. The history sections grow with every milestone and are
     re-read on each of the unit's calls, so only the rows of its own milestone are printed."""
     lines = lines_of(path)
+    if str(path).endswith(".yml"):
+        return yaml_ledger(path, lines, mid)
     starts = [i for i, ln in enumerate(lines) if ln.startswith("## ")] + [len(lines)]
     print("\n".join(lines[:starts[0]]).rstrip())
     word = re.compile(r"(?<![\w])" + re.escape(mid) + r"(?![\w])") if mid else None
