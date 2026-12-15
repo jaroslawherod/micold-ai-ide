@@ -60,6 +60,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review B | 1 | M2 | f7dd04c70e113f06e38ba820ecaf751a836a838e | 718013e0612e0198b6af36f4334ff8c6f09724ca:12fecbd99029638fc05af3f26bb9d08390ff8d96 | CHANGES: 2 MAJOR 1 MINOR (all fixed: drift-M2.md, gates, test); review A declined/noted |
 | Review B | 2 | 2588 | a09bb1a2e64b5a9d0981790a27f5a082f37f0d02 | eb6448c16ed339b653914af551bf43b2d58ede42:a09bb1a2e64b5a9d0981790a27f5a082f37f0d02 | CLEAN: fix diff 718013e06..12fecbd99 holds; chart-provisioner.test.sh 27 checks pass (helm) |
 | Review B | 2 | M2 | a09bb1a2e64b5a9d0981790a27f5a082f37f0d02 | eb6448c16ed339b653914af551bf43b2d58ede42:a09bb1a2e64b5a9d0981790a27f5a082f37f0d02 | CLEAN: fix diff 718013e06..12fecbd99 holds; chart-provisioner.test.sh 27 checks pass (helm) |
+| Review A | 1 | M3 | 0a8fa1db191a3253e44b516e4a750fdc7f1100c5 | 8b60343675e73b6c7f8ff2c6218ab7d7fa5db42f:430044783efeed96fa14aeee7bb2f6059fa485c6 | CHANGES: 5 MAJOR 3 MINOR (5 MAJOR, F7, F8 fixed; F6 declined) |
+| Review B | 1 | M3 | 0a8fa1db191a3253e44b516e4a750fdc7f1100c5 | 8b60343675e73b6c7f8ff2c6218ab7d7fa5db42f:430044783efeed96fa14aeee7bb2f6059fa485c6 | CHANGES: 1 MAJOR (gate rows, run and recorded) 2 MINOR (doc Secret fixed, SQL-store note in drift-M3) |
+| Review A | 2 | M3 | 0a8fa1db191a3253e44b516e4a750fdc7f1100c5 | 5b79046ff9e144a6baff59823842b1c79bad7d43:0a8fa1db191a3253e44b516e4a750fdc7f1100c5 | CLEAN: fix diff 430044783..0a8fa1db1 holds |
 
 ## Declined review findings
 
