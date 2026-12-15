@@ -3,8 +3,8 @@
 - **Kind**: feature
 - **Supervised**: yes
 - **Issue**: #2381
-- **Phase**: spec
-- **Next step**: clarify unit (spec has no open markers; one decision for the plan: visual baseline storage)
+- **Phase**: clarify
+- **Next step**: plan unit (decide baseline storage and engines; clarify done, 1 round, CLEAN)
 - **Previous PR**: #2603 (M0 audit + M1 mockups), merged 18a4f0001d0f27f3331ecdc1627bc093fad72287
 
 ## Goals as stated by the user

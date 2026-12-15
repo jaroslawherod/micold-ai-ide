@@ -22,6 +22,13 @@ The approved mockups are `mockups/layout-1.html` and `mockups/README.md`; the us
 - **No functional change.** Every behavior, route, setting and shortcut stays; only look and layout change.
 - **No screenshots in the repo.** Screenshots for review go in PR bodies or attachments, never committed.
 
+## Clarifications
+
+### Session 2026-12-15
+
+- Q: What viewport sizes are "wide" and "narrow" for the visual baselines and screenshots? → A: wide 1280x800, narrow 390x800, light and dark, reduced motion (the existing capture setup). _(agent-resolved: specs/2381-ui-design-rules/audit/capture.mjs)_
+- Q: Which engines, and where baselines live? → A: left to the plan (FR-009, FR-010), per owner instruction. _(agent-resolved: spec.md#Decisions for the plan)_
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Contributor follows written rules (Priority: P1)
@@ -165,7 +172,7 @@ Dead styles and one-off components are removed; the docs match the new UI (e2e a
 - **Design rules doc**: the written scales, roles and per-component rules; the source of truth for the skills and lint.
 - **Token layer**: Rust-sourced, generated TypeScript values the client reads; the only place raw values may live.
 - **Primitive**: a shared component with typed props that screens use instead of raw Paper components.
-- **Key screen**: a screen in the capture list with a visual baseline per theme and width.
+- **Key screen**: a screen in the capture list with a visual baseline per theme and width (wide 1280x800, narrow 390x800).
 - **Baseline**: the reference image set for visual regression, kept outside the repository (FR-010).
 
 ## Success Criteria *(mandatory)*
