@@ -44,6 +44,31 @@ impl KubernetesTestConfig {
         std::fs::write(&path, self.toml()).expect("write the test daemon.toml");
         path
     }
+
+    /// For a daemon a client spawns, which gets no `--config` and reads `<data dir>/daemon.toml`:
+    /// writes a kubernetes file with the default idle window there (a kubernetes daemon otherwise
+    /// never stops, so a leaked one would stay) and returns its path.
+    ///
+    /// # Panics
+    /// When the resolved data directory is not inside `isolated_root`: the test has not pointed
+    /// `XDG_DATA_HOME` (or `HOME` on macOS) into its tempdir, and writing would replace the user's
+    /// own `daemon.toml`. On Windows the data directory is a known folder, so this always refuses.
+    #[must_use]
+    pub fn write_for_client_spawn(isolated_root: &Path) -> PathBuf {
+        let data_dir = crate::paths::data_dir().expect("a data directory");
+        assert!(
+            data_dir.starts_with(isolated_root),
+            "refusing to write daemon.toml to {}, outside the test's {}",
+            data_dir.display(),
+            isolated_root.display()
+        );
+        std::fs::create_dir_all(&data_dir).expect("create the test data directory");
+        Self {
+            idle_stop: Some(IdleStopSetting::Default),
+            ..Self::default()
+        }
+        .write(&data_dir)
+    }
 }
 
 #[cfg(test)]
@@ -79,5 +104,12 @@ mod tests {
         let daemon = config.expect("parsed").daemon;
         assert_eq!(daemon.data_dir, Some(PathBuf::from(DATA_DIR)));
         assert_eq!(daemon.idle_stop, Some(IdleStopSetting::Secs(WINDOW_SECS)));
+    }
+
+    /// A test that did not isolate its data directory must not replace the user's `daemon.toml`.
+    #[test]
+    #[should_panic(expected = "refusing to write daemon.toml")]
+    fn a_client_spawn_file_is_never_written_outside_the_test_root() {
+        let _ = KubernetesTestConfig::write_for_client_spawn(Path::new("/no/such/test/root"));
     }
 }

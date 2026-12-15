@@ -30,7 +30,6 @@ use std::time::Duration;
 use futures_util::SinkExt;
 use micold_core::connect::{connect_or_spawn, Connected, DaemonConnection, Welcome};
 use micold_core::daemon_config::test_file::KubernetesTestConfig;
-use micold_core::daemon_config::IdleStopSetting;
 use micold_core::input::InputSeq;
 use micold_core::project::{Availability, Project};
 use micold_core::protocol::codec::Frame;
@@ -275,16 +274,9 @@ async fn a_restarted_client_drives_a_session_it_did_not_start() {
     std::env::set_var("HOME", runtime.path());
     std::env::set_var("XDG_DATA_HOME", data.path());
     std::env::set_var("MICOLD_LOG", "warn");
-    // A daemon the client spawns gets no `--config`, so its kubernetes file goes where the
-    // daemon looks without one: `<data dir>/daemon.toml` (#2492). The default idle window, as a
-    // host daemon had: a kubernetes one otherwise never stops, so a leaked one would stay.
-    let data_dir = micold_core::paths::data_dir().expect("a data directory");
-    std::fs::create_dir_all(&data_dir).unwrap();
-    let config = KubernetesTestConfig {
-        idle_stop: Some(IdleStopSetting::Default),
-        ..Default::default()
-    };
-    let _ = config.write(&data_dir);
+    // A daemon the client spawns gets no `--config`, so its kubernetes file goes in its data dir
+    // (#2492), which the helper refuses to resolve outside this test's tempdir.
+    let _ = KubernetesTestConfig::write_for_client_spawn(data.path());
 
     seed_catalog(project.path());
     let endpoint = micold_core::endpoint::resolve().expect("resolve isolated endpoint");
