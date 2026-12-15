@@ -20,18 +20,16 @@ row, settings width), not only restyling; no functional change. PNGs stay git-ig
 ## Review rounds
 
 | Review | Round | Scope | Head | Snapshot | Verdict |
-|---|---|---|---|---|---|
+| --- | --- | --- | --- | --- | --- |
 | Spec | 1 (opus) | spec.md | 7f26c403427bf565b21f0a849a98bb79f107c50c | 4c202506440071bce2aa083ce7720f5d623460ca:7f26c403427bf565b21f0a849a98bb79f107c50c | CHANGES: 4 MAJOR, all fixed |
 | Spec | 2 (sonnet) | fix diff | see commit | same snapshot diff | CLEAN (1 MINOR, fixed prose only) |
+| Spec | 2 | spec.md | e52e5a0ccfdab4a7a4be03043726778339a2e7a5 | 4c202506440071bce2aa083ce7720f5d623460ca:7f26c403427bf565b21f0a849a98bb79f107c50c | CLEAN |
 
 ## Open escalation
 None.
 
 ## Handover
-None. M0+M1 done: audit (counts, 96 screenshots in `audit/*.png`, user findings), three mockup directions with PNGs in
-`mockups/png/` (index.png, `{a,b,c}/sheet.png`, 16 boards each). PNGs were rendered with Debian libraries and fonts
-extracted privately (user-authorized, outside the repo). Draft PR opened; the user chose L1 Focus with theme A; the rules doc (M2) is next.
-
+None. Spec unit done (specs/2381-ui-design-rules/spec.md, reviewed CLEAN). Next: clarify unit.
 ## Tokens
 
 Append-only, written at each phase end and at the handoff by `scripts/autopilot-tokens.py --ledger`. `unit` rows hold the change since the last rows of that unit; `total` and `model` rows are cumulative. Sum only `unit` rows.
