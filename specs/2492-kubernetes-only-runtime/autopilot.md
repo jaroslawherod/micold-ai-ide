@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2492
 - **Worktree branch**: chore/2492_kubernetes-is-the-only-runtime-remove-the
 - **Started**: 2026-12-13
-- **Phase**: milestone M3
-- **Next step**: #2584 (the #2582 tokens fix) merged into this branch; wait-merge 2512, then M4. G1 = #2502 merged; G2 before M6; G3 before M5b
+- **Phase**: milestone M4
+- **Next step**: M4 implement (T025a, T025-T027). G1 = #2502 merged; G2 before M6; G3 before M5b
 
 ## Pull requests
 
@@ -21,7 +21,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2506 | M0 | merged | f594a25b4d2d7c77a07475047b83a21ff9de453c |
 | #2507 | M1 | merged | 0018ed73ef83d24e3ccb63c9ff1a1b32fea8ab7f |
 | #2511 | M2 | merged | bb42ac3be208298ef76e9125a250c6ac96186804 |
-| #2512 | M3 | open | - |
+| #2512 | M3 | merged | b571e0025d38616c1dba6d86b62de45640d13fb8 |
 
 ## Milestones
 
@@ -30,8 +30,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M0 | T001-T002 | docs | ci-baseline.md before-measurements | #2506 | merged |
 | M1 | T003-T013, T004a | full | K2 moves, old paths re-export | #2507 | merged |
 | M2 | T014-T021, T018a | full | config --migrate, proof tests, check-removed-paths.sh | #2511 | merged |
-| M3 | T022-T024 | full | pod-mode e2e beside shared-pod | #2512 | in review |
-| M4 | T025a, T025-T027 | full | K1 tests off removed runtime; spawn tests on kind=kubernetes (needs G1) | - | todo |
+| M3 | T022-T024 | full | pod-mode e2e beside shared-pod | #2512 | merged |
+| M4 | T025a, T025-T027 | full | K1 tests off removed runtime; spawn tests on kind=kubernetes (needs G1) | - | running |
 | M5a | T028c-T028d | light | chart default flips to pod (needs G1) | - | todo |
 | M5b | T028, T028a, T029-T031 | full | remove sidecar mode (needs G3) | - | todo |
 | M6 | T032-T036, T033a, T034a | full | start only as kubernetes (needs G2) | - | todo |
@@ -42,6 +42,15 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M11 | T049-T051, T050a-b, T051a | full | packaging, scripts, CI | - | todo |
 | M12 | T052-T055 | docs | docs, upgrade note | - | todo |
 | M13 | T056-T057 | docs | close-out measurement (close unit) | - | todo |
+
+## Tasks
+
+| Task | Assignee (unit, session) | Model, effort | Executes | State | PR | Gates run | Gates excluded |
+|---|---|---|---|---|---|---|---|
+| T025a | M4 unit | opus, high | unit | running | - | scoped-gate (fmt, clippy, tests of changed crates): pending | full gate, workspace tests: CI; sandbox/ssh real-runtime: on demand only (#2475) |
+| T025 | M4 unit | opus, high | unit | running | - | `--list` counts per crate: pending | full gate: CI |
+| T026 | M4 unit | opus, high | unit | running | - | scoped-gate: pending | full gate: CI; sandbox/ssh real-runtime jobs: on demand (#2475) |
+| T027 | M4 unit | opus, high | unit | running | - | doc-set check: pending | Rust build: PR text only |
 
 ## Decisions
 

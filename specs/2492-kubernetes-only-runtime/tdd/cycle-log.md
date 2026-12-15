@@ -1,0 +1,25 @@
+# Cycle Log: Kubernetes is the only runtime (M4)
+
+Append only. Newest last. Every entry's `red` block is the evidence that the test
+existed and failed before the implementation.
+
+## Baseline
+
+- suite: `scripts/build-lock.sh cargo test --workspace` -> 5071 passed, 0 failed, 9 ignored (per tdd-profile.md; not re-run at planning)
+- commit: `0d08fe080`
+- recorded: cycle 0, before any change
+
+## Cycle 1: U1
+
+- test: `crates/micold-core/src/daemon_config/test_file.rs` `the_default_file_is_a_valid_kubernetes_daemon`
+- red: `scripts/build-lock.sh cargo test -p micold-core --lib daemon_config::test_file` -> `panicked at crates/micold-core/src/daemon_config/test_file.rs:45:9` (`errors.is_empty()`: the stub wrote an empty file, `diagnose` returned error findings)
+- green: `toml()` returns the fixed `schema = 1` / `[daemon] name, kind = "kubernetes"` text; `cargo test -p micold-core --lib daemon_config::` 164 passed, 0 failed
+- refactor: none needed
+- notes: the full-suite run is left to CI (autopilot units never run a workspace test run, rules/gate.md); the touched module's tests were run instead.
+
+## Cycle 2: U2
+
+- test: `crates/micold-core/src/daemon_config/test_file.rs` `the_file_carries_the_data_dir_and_idle_stop_a_test_asks_for`
+- red: same command -> `left: None` / `right: Some("/tmp/a dir \"quoted\"")` at test_file.rs:70:9
+- green: `toml()` writes `data_dir` and `idle_stop` through `toml::Value` (quoting); `cargo test -p micold-core --lib daemon_config::` 165 passed, 0 failed
+- refactor: none needed
