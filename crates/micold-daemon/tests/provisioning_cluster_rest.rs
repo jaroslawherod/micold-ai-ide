@@ -44,7 +44,10 @@ fn stub(reply: Reply) -> Stub {
                     let head = String::from_utf8_lossy(&raw[..at]).to_ascii_lowercase();
                     let length = head
                         .lines()
-                        .find_map(|l| l.strip_prefix("content-length:").map(|v| v.trim().parse().unwrap_or(0)))
+                        .find_map(|l| {
+                            l.strip_prefix("content-length:")
+                                .map(|v| v.trim().parse().unwrap_or(0))
+                        })
                         .unwrap_or(0usize);
                     break (at + 4, length);
                 }
@@ -59,13 +62,25 @@ fn stub(reply: Reply) -> Stub {
             let text = String::from_utf8_lossy(&raw).to_string();
             let mut lines = text.lines();
             let mut first = lines.next().unwrap_or_default().split(' ');
-            let (method, path) = (first.next().unwrap_or_default().to_owned(), first.next().unwrap_or_default().to_owned());
+            let (method, path) = (
+                first.next().unwrap_or_default().to_owned(),
+                first.next().unwrap_or_default().to_owned(),
+            );
             let auth = text
                 .lines()
-                .find_map(|l| l.to_ascii_lowercase().starts_with("authorization:").then(|| l[14..].trim().to_owned()))
+                .find_map(|l| {
+                    l.to_ascii_lowercase()
+                        .starts_with("authorization:")
+                        .then(|| l[14..].trim().to_owned())
+                })
                 .unwrap_or_default();
             let body = text.split("\r\n\r\n").nth(1).unwrap_or_default().to_owned();
-            let seen = Seen { method, path, auth, body };
+            let seen = Seen {
+                method,
+                path,
+                auth,
+                body,
+            };
             let (status, json) = reply(&seen);
             log.lock().unwrap().push(seen);
             let payload = json.to_string();
@@ -106,72 +121,145 @@ async fn the_service_account_token_is_read_at_every_call_and_the_namespace_is_pi
     cluster.get(ObjectKind::Pvc, "v").await.unwrap();
     let seen = stub.seen.lock().unwrap().clone();
     assert_eq!(seen[0].path, "/api/v1/namespaces/sessions/pods/p");
-    assert_eq!(seen[1].path, "/api/v1/namespaces/sessions/persistentvolumeclaims/v");
-    assert_eq!((seen[0].auth.as_str(), seen[1].auth.as_str()), ("Bearer first", "Bearer second"));
+    assert_eq!(
+        seen[1].path,
+        "/api/v1/namespaces/sessions/persistentvolumeclaims/v"
+    );
+    assert_eq!(
+        (seen[0].auth.as_str(), seen[1].auth.as_str()),
+        ("Bearer first", "Bearer second")
+    );
 }
 
 #[tokio::test]
 async fn create_posts_the_object_and_a_missing_object_is_none() {
-    let stub = stub(Box::new(|s| if s.method == "POST" { (201, object("s", "u2")) } else { (404, json!({"reason": "NotFound"})) }));
+    let stub = stub(Box::new(|s| {
+        if s.method == "POST" {
+            (201, object("s", "u2"))
+        } else {
+            (404, json!({"reason": "NotFound"}))
+        }
+    }));
     let (_dir, path) = token_file("t");
     let cluster = adapter(&stub, &path);
     let body = json!({"metadata": {"name": "s"}});
     let made = cluster.create(ObjectKind::Secret, &body).await.unwrap();
     assert_eq!(made.uid, "u2");
-    assert!(cluster.get(ObjectKind::Secret, "gone").await.unwrap().is_none());
+    assert!(cluster
+        .get(ObjectKind::Secret, "gone")
+        .await
+        .unwrap()
+        .is_none());
     let seen = stub.seen.lock().unwrap().clone();
-    assert_eq!((seen[0].method.as_str(), seen[0].path.as_str()), ("POST", "/api/v1/namespaces/sessions/secrets"));
+    assert_eq!(
+        (seen[0].method.as_str(), seen[0].path.as_str()),
+        ("POST", "/api/v1/namespaces/sessions/secrets")
+    );
     assert_eq!(serde_json::from_str::<Value>(&seen[0].body).unwrap(), body);
 }
 
 #[tokio::test]
 async fn denials_are_named() {
     let stub = stub(Box::new(|s| match s.path.as_str() {
-        p if p.ends_with("/pods") => (403, json!({"reason": "Forbidden", "message": "pods is forbidden: cannot create resource \"pods\""})),
-        p if p.ends_with("/persistentvolumeclaims") => (403, json!({"reason": "Forbidden", "message": "pods \"x\" is forbidden: exceeded quota: q, requested: requests.storage=1Ti"})),
-        p if p.ends_with("/secrets") => (409, json!({"reason": "AlreadyExists", "message": "secrets \"s\" already exists"})),
-        _ => (422, json!({"reason": "Invalid", "message": "storageclass.storage.k8s.io \"nope\" not found"})),
+        p if p.ends_with("/pods") => (
+            403,
+            json!({"reason": "Forbidden", "message": "pods is forbidden: cannot create resource \"pods\""}),
+        ),
+        p if p.ends_with("/persistentvolumeclaims") => (
+            403,
+            json!({"reason": "Forbidden", "message": "pods \"x\" is forbidden: exceeded quota: q, requested: requests.storage=1Ti"}),
+        ),
+        p if p.ends_with("/secrets") => (
+            409,
+            json!({"reason": "AlreadyExists", "message": "secrets \"s\" already exists"}),
+        ),
+        _ => (
+            422,
+            json!({"reason": "Invalid", "message": "storageclass.storage.k8s.io \"nope\" not found"}),
+        ),
     }));
     let (_dir, path) = token_file("t");
     let cluster = adapter(&stub, &path);
     let body = json!({});
     assert_eq!(
         cluster.create(ObjectKind::Pod, &body).await,
-        Err(ClusterError::Forbidden { verb: "create".into(), resource: "pods".into() })
+        Err(ClusterError::Forbidden {
+            verb: "create".into(),
+            resource: "pods".into()
+        })
     );
-    assert!(matches!(cluster.create(ObjectKind::Pvc, &body).await, Err(ClusterError::Quota(_))));
-    assert_eq!(cluster.create(ObjectKind::Secret, &body).await, Err(ClusterError::AlreadyExists));
-    assert!(matches!(cluster.get(ObjectKind::Pod, "other").await, Err(ClusterError::Invalid(m)) if m.contains("storageclass")));
+    assert!(matches!(
+        cluster.create(ObjectKind::Pvc, &body).await,
+        Err(ClusterError::Quota(_))
+    ));
+    assert_eq!(
+        cluster.create(ObjectKind::Secret, &body).await,
+        Err(ClusterError::AlreadyExists)
+    );
+    assert!(
+        matches!(cluster.get(ObjectKind::Pod, "other").await, Err(ClusterError::Invalid(m)) if m.contains("storageclass"))
+    );
 }
 
 #[tokio::test]
 async fn a_delete_carries_the_uid_precondition_and_a_missing_object_is_fine() {
-    let stub = stub(Box::new(|s| if s.path.ends_with("/gone") { (404, json!({})) } else { (200, json!({})) }));
+    let stub = stub(Box::new(|s| {
+        if s.path.ends_with("/gone") {
+            (404, json!({}))
+        } else {
+            (200, json!({}))
+        }
+    }));
     let (_dir, path) = token_file("t");
     let cluster = adapter(&stub, &path);
-    cluster.delete(ObjectKind::Pod, "p", Some("u9")).await.unwrap();
+    cluster
+        .delete(ObjectKind::Pod, "p", Some("u9"))
+        .await
+        .unwrap();
     cluster.delete(ObjectKind::Pod, "gone", None).await.unwrap();
     let seen = stub.seen.lock().unwrap().clone();
     assert_eq!(seen[0].method, "DELETE");
-    assert_eq!(serde_json::from_str::<Value>(&seen[0].body).unwrap()["preconditions"]["uid"], "u9");
+    assert_eq!(
+        serde_json::from_str::<Value>(&seen[0].body).unwrap()["preconditions"]["uid"],
+        "u9"
+    );
 }
 
 #[tokio::test]
 async fn list_selects_by_label() {
-    let stub = stub(Box::new(|_| (200, json!({"items": [object("a", "1"), object("b", "2")]}))));
+    let stub = stub(Box::new(|_| {
+        (200, json!({"items": [object("a", "1"), object("b", "2")]}))
+    }));
     let (_dir, path) = token_file("t");
     let cluster = adapter(&stub, &path);
-    let found = cluster.list(ObjectKind::Pod, "micold.dev/daemon=d1").await.unwrap();
-    assert_eq!(found.iter().map(|v| v.name.as_str()).collect::<Vec<_>>(), ["a", "b"]);
-    assert!(stub.seen.lock().unwrap()[0].path.contains("labelSelector=micold.dev/daemon%3Dd1") || stub.seen.lock().unwrap()[0].path.contains("labelSelector="));
+    let found = cluster
+        .list(ObjectKind::Pod, "micold.dev/daemon=d1")
+        .await
+        .unwrap();
+    assert_eq!(
+        found.iter().map(|v| v.name.as_str()).collect::<Vec<_>>(),
+        ["a", "b"]
+    );
+    assert!(
+        stub.seen.lock().unwrap()[0]
+            .path
+            .contains("labelSelector=micold.dev/daemon%3Dd1")
+            || stub.seen.lock().unwrap()[0].path.contains("labelSelector=")
+    );
 }
 
 #[tokio::test]
 async fn an_unreadable_token_or_an_unreachable_cluster_is_an_error_not_a_panic() {
     let stub = stub(Box::new(|_| (200, json!({}))));
     let cluster = adapter(&stub, std::path::Path::new("/nonexistent/token"));
-    assert!(matches!(cluster.get(ObjectKind::Pod, "p").await, Err(ClusterError::Other(_))));
+    assert!(matches!(
+        cluster.get(ObjectKind::Pod, "p").await,
+        Err(ClusterError::Other(_))
+    ));
     let (_dir, path) = token_file("t");
     let down = RestCluster::new("http://127.0.0.1:1", "sessions", path, None);
-    assert!(matches!(down.get(ObjectKind::Pod, "p").await, Err(ClusterError::Other(_))));
+    assert!(matches!(
+        down.get(ObjectKind::Pod, "p").await,
+        Err(ClusterError::Other(_))
+    ));
 }

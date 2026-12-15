@@ -456,9 +456,16 @@ impl Provisioner for PodProvisioner {
 /// namespace) and the pod has a ServiceAccount token. The SQL store is the service's own
 /// precondition: without it there is no provisioning service at all.
 pub fn availability(namespace: Option<&str>, has_service_account_token: bool) -> Availability {
-    match (namespace.filter(|n| !n.is_empty()), has_service_account_token) {
-        (None, _) => Availability::Unavailable("the pod provisioner is not switched on in the chart (provisioner.enabled)".into()),
-        (Some(_), false) => Availability::Unavailable("the orchestrator has no service account token to create pods with".into()),
+    match (
+        namespace.filter(|n| !n.is_empty()),
+        has_service_account_token,
+    ) {
+        (None, _) => Availability::Unavailable(
+            "the pod provisioner is not switched on in the chart (provisioner.enabled)".into(),
+        ),
+        (Some(_), false) => Availability::Unavailable(
+            "the orchestrator has no service account token to create pods with".into(),
+        ),
         (Some(_), true) => Availability::Offered,
     }
 }

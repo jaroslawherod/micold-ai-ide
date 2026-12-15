@@ -63,7 +63,11 @@ fn rig_with(availability: Availability) -> Rig {
         Arc::new(|| 1_000),
     );
     Rig {
-        rt: tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap(),
+        rt: tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap(),
         _db: db,
         store,
         cluster,
@@ -115,11 +119,17 @@ impl Rig {
 
     /// The daemon links as soon as its pod exists.
     fn link_when_the_pod_exists(&self, id: &str, outcome: LinkOutcome) {
-        let (cluster, links, id) = (Arc::clone(&self.cluster), Arc::clone(&self.links), id.to_owned());
+        let (cluster, links, id) = (
+            Arc::clone(&self.cluster),
+            Arc::clone(&self.links),
+            id.to_owned(),
+        );
         self.rt.spawn(async move {
             let pod = names(&id).pod;
             loop {
-                if cluster.names(ObjectKind::Pod).contains(&pod) && links.report(&id, outcome.clone()) {
+                if cluster.names(ObjectKind::Pod).contains(&pod)
+                    && links.report(&id, outcome.clone())
+                {
                     break;
                 }
                 tokio::time::sleep(Duration::from_millis(5)).await;
@@ -147,7 +157,12 @@ fn a_start_creates_secrets_volume_and_pod_in_order_and_ends_running() {
     rig.link_when_the_pod_exists("d1", LinkOutcome::Accepted);
     assert_eq!(rig.run("d1"), ProvisionState::Running);
     let n = names("d1");
-    let creates: Vec<String> = rig.cluster.calls().into_iter().filter(|c| c.starts_with("create")).collect();
+    let creates: Vec<String> = rig
+        .cluster
+        .calls()
+        .into_iter()
+        .filter(|c| c.starts_with("create"))
+        .collect();
     assert_eq!(
         creates,
         [
@@ -160,7 +175,14 @@ fn a_start_creates_secrets_volume_and_pod_in_order_and_ends_running() {
     let stored = rig.store.get("d1").unwrap().unwrap();
     assert_eq!(stored.target_ref.as_deref(), Some(n.pod.as_str()));
     let steps = &rig.store.attempts("d1").unwrap()[0].steps;
-    for step in ["create_secrets", "create_volume", "create_pod", "await_pod", "await_link", "version_check"] {
+    for step in [
+        "create_secrets",
+        "create_volume",
+        "create_pod",
+        "await_pod",
+        "await_link",
+        "version_check",
+    ] {
         assert!(steps.contains(step), "{step} in {steps}");
     }
     // The spent token is gone; config, volume and pod stay.
@@ -179,7 +201,10 @@ fn the_objects_are_labelled_for_their_daemon_and_the_token_is_only_in_its_secret
     assert_eq!(pod["metadata"]["labels"][DAEMON_LABEL], "d1");
     assert!(!pod.to_string().contains("mce_fake"));
     let config = rig.cluster.body(ObjectKind::Secret, &n.config).unwrap();
-    assert!(config["stringData"]["daemon.toml"].as_str().unwrap().contains("https://link.micold.svc:7443"));
+    assert!(config["stringData"]["daemon.toml"]
+        .as_str()
+        .unwrap()
+        .contains("https://link.micold.svc:7443"));
 }
 
 #[test]
@@ -187,12 +212,19 @@ fn a_denied_pod_create_names_the_cause_and_leaves_nothing_behind() {
     let rig = rig();
     rig.cluster.refuse_create(
         ObjectKind::Pod,
-        ClusterError::Forbidden { verb: "create".into(), resource: "pods".into() },
+        ClusterError::Forbidden {
+            verb: "create".into(),
+            resource: "pods".into(),
+        },
     );
     rig.run("d1");
     let failure = rig.failure("d1");
     assert_eq!(failure.step, Step::CreatePod);
-    assert!(failure.reason.contains("refused to create pods"), "{}", failure.reason);
+    assert!(
+        failure.reason.contains("refused to create pods"),
+        "{}",
+        failure.reason
+    );
     rig.nothing_left();
     assert_eq!(rig.minter.revoked(), ["d1"]);
 }
@@ -200,7 +232,10 @@ fn a_denied_pod_create_names_the_cause_and_leaves_nothing_behind() {
 #[test]
 fn a_quota_refusal_and_a_missing_storage_class_are_named() {
     let rig = rig();
-    rig.cluster.refuse_create(ObjectKind::Pvc, ClusterError::Quota("exceeded quota: q".into()));
+    rig.cluster.refuse_create(
+        ObjectKind::Pvc,
+        ClusterError::Quota("exceeded quota: q".into()),
+    );
     rig.run("quota");
     let failure = rig.failure("quota");
     assert_eq!(failure.step, Step::CreateVolume);
@@ -212,7 +247,11 @@ fn a_quota_refusal_and_a_missing_storage_class_are_named() {
     rig.run("class");
     let failure = rig.failure("class");
     assert_eq!(failure.step, Step::AwaitPod);
-    assert!(failure.reason.contains("storage class"), "{}", failure.reason);
+    assert!(
+        failure.reason.contains("storage class"),
+        "{}",
+        failure.reason
+    );
     rig.nothing_left();
 }
 
@@ -223,7 +262,15 @@ fn an_existing_object_of_the_name_is_never_adopted() {
     rig.cluster.seed(ObjectKind::Pod, &pod, &[]);
     rig.run("d1");
     let failure = rig.failure("d1");
-    assert_eq!((failure.step, failure.reason.contains("was not created by this orchestrator")), (Step::CreatePod, true));
+    assert_eq!(
+        (
+            failure.step,
+            failure
+                .reason
+                .contains("was not created by this orchestrator")
+        ),
+        (Step::CreatePod, true)
+    );
     // The stranger stays; what this attempt made is gone.
     assert_eq!(rig.cluster.names(ObjectKind::Pod), [pod]);
     assert_eq!(rig.cluster.names(ObjectKind::Secret), Vec::<String>::new());
@@ -236,7 +283,11 @@ fn a_daemon_that_never_links_fails_at_the_link_and_is_cleaned_up() {
     rig.run("d1");
     let failure = rig.failure("d1");
     assert_eq!(failure.step, Step::AwaitLink);
-    assert!(failure.reason.contains("did not link"), "{}", failure.reason);
+    assert!(
+        failure.reason.contains("did not link"),
+        "{}",
+        failure.reason
+    );
     rig.nothing_left();
 }
 
@@ -253,13 +304,19 @@ fn a_failing_clone_init_container_is_named() {
 #[test]
 fn the_kind_is_not_offered_without_the_chart_switch_or_a_service_account_token() {
     assert_eq!(availability(Some("sessions"), true), Availability::Offered);
-    for off in [availability(None, true), availability(Some("sessions"), false)] {
+    for off in [
+        availability(None, true),
+        availability(Some("sessions"), false),
+    ] {
         assert!(matches!(off, Availability::Unavailable(_)), "{off:?}");
     }
     let rig = rig_with(availability(Some("sessions"), false));
     rig.store.insert(&row("d1")).unwrap();
     let refused = rig.rt.block_on(rig.supervisor.start("d1"));
-    assert!(matches!(refused, Err(Refusal::Unavailable(_))), "{refused:?}");
+    assert!(
+        matches!(refused, Err(Refusal::Unavailable(_))),
+        "{refused:?}"
+    );
     assert_eq!(rig.cluster.calls(), Vec::<String>::new());
 }
 
