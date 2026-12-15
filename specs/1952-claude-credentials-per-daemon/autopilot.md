@@ -10,21 +10,21 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1952
 - **Worktree branch**: feat/1952_triage-claude-credentials
 - **Started**: 2026-12-08
-- **Phase**: milestone M1 (reviews done; rebased on origin/main; PR open, CI pending)
-- **Next step**: orchestrator waits on CI for the M1 PR and merges
+- **Phase**: milestone M2 (implementing)
+- **Next step**: implement M2 tasks T011–T015, T014a, T015a
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
 | #2288 | Design | merged | a31d1db58412aac948f6e0d31d0408f582bc64c5 |
-| #2335 | M1 | open | |
+| #2335 | M1 | merged | f541dfba563a63355c0775f30a01610c0b232da9 |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T010, T008a | full | Provider routes (Bedrock/Vertex/Foundry) and docs | #2335 | open |
+| M1 | T001–T010, T008a | full | Provider routes (Bedrock/Vertex/Foundry) and docs | #2335 | merged |
 | M2 | T011–T015, T014a, T015a | full | Claude state report on daemon and wire | #… | pending |
 | M3 | T016–T019, T018a | full | Claude state in the web client | #… | pending |
 
