@@ -61,6 +61,20 @@ pub(crate) async fn interrupted(ws: &mut Ws, id: u64) -> Vec<Value> {
     reply["tasks"].as_array().expect("tasks").clone()
 }
 
+/// The interrupted list once the restart is noticed: the link registers (and lists online) a
+/// moment before the orchestrator reads the new `boot_id`, so wait for the row, not read once.
+pub(crate) async fn interrupted_after_restart(ws: &mut Ws, id: u64) -> Vec<Value> {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let listed = interrupted(ws, id).await;
+        if !listed.is_empty() {
+            return listed;
+        }
+        assert!(Instant::now() < deadline, "the restart was never noticed");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
 /// A running location task is listed interrupted after the daemon restarts; the token is not
 /// sent to the restarted daemon again; Restart hands it a fresh one.
 #[tokio::test(flavor = "multi_thread")]
@@ -93,7 +107,7 @@ async fn a_running_task_is_interrupted_by_a_restart_and_restarted_with_a_fresh_t
     assert!(interrupted(&mut ws, 5).await.is_empty(), "nothing yet");
 
     let d = restart(&api, &d, "boot-2").await;
-    let listed = interrupted(&mut ws, 6).await;
+    let listed = interrupted_after_restart(&mut ws, 6).await;
     assert_eq!(listed.len(), 1, "{listed:?}");
     assert_eq!(listed[0]["daemon"], "d1");
     assert_eq!(listed[0]["project"], one);
@@ -185,7 +199,7 @@ async fn a_failed_restart_puts_the_interrupted_task_back() {
     assert_eq!(made["type"], "session_created", "{made}");
     assert_eq!(served(&d, &one).as_deref(), Some(ORG_TOKEN));
     let d = restart(&api, &d, "boot-2").await;
-    let task = interrupted(&mut ws, 6).await[0]["task"]
+    let task = interrupted_after_restart(&mut ws, 6).await[0]["task"]
         .as_str()
         .expect("task")
         .to_owned();
@@ -227,7 +241,7 @@ async fn interrupted_stack() -> (Api, Daemon, Ws, String, String, String) {
         .await;
     assert_eq!(made["type"], "session_created", "{made}");
     let d = restart(&api, &d, "boot-2").await;
-    let task = interrupted(&mut ws, 6).await[0]["task"]
+    let task = interrupted_after_restart(&mut ws, 6).await[0]["task"]
         .as_str()
         .expect("task")
         .to_owned();

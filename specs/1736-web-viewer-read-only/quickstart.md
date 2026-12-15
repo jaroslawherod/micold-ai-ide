@@ -28,3 +28,9 @@ Expected: all pass; the existing `composer*.spec.ts` and `structured.spec.ts` pa
 3. As owner, `user_set_role` the viewer to `operator`. Within 5 s the viewer's window shows the
    composer and actions without a reload. Set it back to `viewer`: they vanish.
 4. Repeat 2 in Firefox and Safari (WebKit).
+
+## Results (close unit, 2026-12-15)
+
+§A on the close branch: `api-types --check` ok; `@micold/protocol` caller 13/13; `@micold/client` readOnly 51/51 (two suites); daemon `authz`, `ws_viewer` (8) and core `classify`: see the PR body's local checks. The Playwright `viewer` spec and the existing `composer*`/`structured` specs ran in CI's `client-e2e-stack` on each milestone's PR, not on this host (its browsers lack `libglib-2.0.so.0`).
+
+§B manual pass: **not done** in Chromium, Firefox or Safari (WebKit): this host has no runnable browsers and no operator to sign in. Left open as a follow-up (T032, Principle VI); `viewer.spec.ts` covers steps 2-3 in Chromium in CI.

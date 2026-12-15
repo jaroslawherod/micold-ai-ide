@@ -17,8 +17,9 @@ d="$(new_repo)"; cd "$d/wt"
 echo a > a.txt; git add -A; git commit -qm "clarify round"
 (cd "$d" && git clone -q origin.git other && cd other && git config user.email t@e && git config user.name t \
   && echo b > b.txt && git add -A && git commit -qm other && git push -q origin main)
-check "branch-start rebases unmerged work" 0 '^REBASED 1 ' "$S/branch-start.sh"
-check "branch-start kept the unmerged commit" 0 'clarify round' git log --oneline -1
+mine="$(git rev-parse HEAD)"
+check "branch-start merges origin/main into unmerged work" 0 '^MERGED origin/main into wt, 1 unmerged' "$S/branch-start.sh"
+check "branch-start kept the unmerged commit unrewritten" 0 '^yes$' bash -c "git merge-base --is-ancestor $mine HEAD && echo yes"
 check "branch-start is on top of origin/main" 0 '^yes$' bash -c 'git merge-base --is-ancestor origin/main HEAD && echo yes'
 
 d="$(new_repo)"; cd "$d/wt"
@@ -30,7 +31,7 @@ echo mine > seed.txt; git commit -qam mine
 (cd "$d" && git clone -q origin.git other && cd other && git config user.email t@e && git config user.name t \
   && echo theirs > seed.txt && git commit -qam theirs && git push -q origin main)
 check "branch-start reports a conflict" 1 '^CONFLICT' "$S/branch-start.sh"
-git rebase --abort 2>/dev/null
+git merge --abort 2>/dev/null
 
 d="$(new_repo)"; cd "$d/wt"; git switch -q --detach
 check "branch-start refuses a detached HEAD" 1 '^DETACHED' "$S/branch-start.sh"
@@ -143,6 +144,52 @@ check "handoff lists an open extra PR" 1 'PR #12 is OPEN' "$S/handoff-check.sh" 
 echo z > z.txt; git add -A; git commit -qm unpushed
 check "handoff fails on a missing ledger" 1 'ledger nope.md not found' "$S/handoff-check.sh" nope.md
 check "handoff lists an unmerged commit" 1 '1 commit\(s\) not on origin/main' "$S/handoff-check.sh" "$d/ledger.md"
+
+# The per-task table: every task `done`, every task with a gate entry that has a result or a reason.
+d="$(new_repo)"; cd "$d/wt"; export GH_FIXTURES="$d/fx"
+ledger "$d/ledger.md" wt done 10
+pr_json "$d/fx" 10 MERGED > "$d/fx/pr-10.json"
+tasks_ledger() {  # tasks_ledger <state> <gates run> <gates excluded>
+  cp "$d/ledger.md" "$d/tasks.md"
+  printf '\n## Tasks\n\n| Task | Assignee | Model, effort | Executes | State | PR | Gates run | Gates excluded |\n|---|---|---|---|---|---|---|---|\n| T001 | M1 unit, s1 | sonnet, medium | unit | %s | #10 | %s | %s |\n' "$1" "$2" "$3" >> "$d/tasks.md"
+}
+tasks_ledger done "scoped-gate: green" "e2e: on demand (#2475)"
+check "handoff passes when every task is done with gates" 0 '^OK$' "$S/handoff-check.sh" "$d/tasks.md"
+tasks_ledger running "scoped-gate: green" "e2e: on demand (#2475)"
+check "handoff lists a task that is not done" 1 'task T001 is running, not done' "$S/handoff-check.sh" "$d/tasks.md"
+tasks_ledger done "" ""
+check "handoff lists a task with no gate entry" 1 'task T001 has no gate' "$S/handoff-check.sh" "$d/tasks.md"
+tasks_ledger done "scoped-gate" "e2e: "
+check "handoff lists a gate without result or reason" 1 'task T001: gate "scoped-gate" has no result or reason' "$S/handoff-check.sh" "$d/tasks.md"
+check "handoff lists an empty reason" 1 'task T001: gate "e2e" has no result or reason' "$S/handoff-check.sh" "$d/tasks.md"
+
+# A squash-merged multi-commit branch has no one-to-one commits on main (git cherry shows `+`), but the trees match.
+d="$(new_repo)"; cd "$d/wt"; export GH_FIXTURES="$d/fx"
+ledger "$d/ledger.md" wt done 10
+pr_json "$d/fx" 10 MERGED > "$d/fx/pr-10.json"
+echo one > f1.txt; git add -A; git commit -qm "step one"; echo two > f2.txt; git add -A; git commit -qm "step two"
+(cd "$d" && git clone -q origin.git other && cd other && git config user.email t@e && git config user.name t \
+  && echo one > f1.txt && echo two > f2.txt && git add -A && git commit -qm "squash of the branch" && git push -q origin main)
+check "handoff tolerates a squash-merged branch" 0 '^OK$' "$S/handoff-check.sh" "$d/ledger.md"
+echo three > f3.txt; git add -A; git commit -qm "after the squash"
+check "handoff still catches work added after the squash" 1 'commit\(s\) not on origin/main' "$S/handoff-check.sh" "$d/ledger.md"
+
+# Unmerged work under names a naive diff misses: non-ASCII (C-quoted), pathspec magic, a deletion.
+d="$(new_repo)"; cd "$d/wt"; export GH_FIXTURES="$d/fx"
+ledger "$d/ledger.md" wt done 10
+pr_json "$d/fx" 10 MERGED > "$d/fx/pr-10.json"
+echo u > "é.txt"; git add -A; git commit -qm "non-ascii name"
+check "handoff catches an unmerged non-ASCII file" 1 'commit\(s\) not on origin/main' "$S/handoff-check.sh" "$d/ledger.md"
+d="$(new_repo)"; cd "$d/wt"; export GH_FIXTURES="$d/fx"
+ledger "$d/ledger.md" wt done 10
+pr_json "$d/fx" 10 MERGED > "$d/fx/pr-10.json"
+echo u > ":(top)z"; git add -A; git commit -qm "magic name"
+check "handoff catches an unmerged pathspec-magic name" 1 'commit\(s\) not on origin/main' "$S/handoff-check.sh" "$d/ledger.md"
+d="$(new_repo)"; cd "$d/wt"; export GH_FIXTURES="$d/fx"
+ledger "$d/ledger.md" wt done 10
+pr_json "$d/fx" 10 MERGED > "$d/fx/pr-10.json"
+git rm -q seed.txt; git commit -qm "delete"
+check "handoff catches an unmerged deletion" 1 'commit\(s\) not on origin/main' "$S/handoff-check.sh" "$d/ledger.md"
 
 # --- wait-merge.sh -----------------------------------------------------------------------------
 export AUTOPILOT_POLL=0 AUTOPILOT_CHECKLESS_AFTER=0
@@ -263,7 +310,7 @@ bypass_case() { # bypass_case <stamp: yes|no> <path...>
 bypass_case yes scripts/autopilot/wait-merge.sh docs/a.md
 check "wait-merge: tooling diff, red CI, green local gate merges with --admin" 0 '^SKIPPED-CI 5 [0-9a-f]{40} build \+ test,ci complete
 MERGED 5 abc123' "$S/wait-merge.sh" 5
-check "wait-merge: the bypass merge used --admin" 0 'pr merge 5 --rebase --admin --match-head-commit' cat "$d/fx/gh.log"
+check "wait-merge: the bypass merge used --admin" 0 'pr merge 5 --squash --admin --match-head-commit' cat "$d/fx/gh.log"
 check "wait-merge: the skipped checks are recorded in a file" 0 'build \+ test,ci complete' cat "$d/pr-5-skipped-checks.txt"
 check "wait-merge: the skipped checks are commented on the PR" 0 'pr comment 5 .*Skipped checks' cat "$d/fx/gh.log"
 bypass_case no scripts/autopilot/wait-merge.sh
@@ -637,14 +684,16 @@ check "hook blocks waiting on another flow's PR" 2 '#13 is not this flow' hook "
 check "hook blocks a merge through gh api" 2 'do not merge through gh api' hook "gh api -X PUT repos/o/r/pulls/11/merge"
 check "hook allows pushing docs without a gate" 0 '' hook "git push -u origin wt"
 echo 'fn main() {}' > main.rs; git add -A; git commit -qm code
-check "hook blocks pushing code no gate saw" 2 'has not passed .mise run gate' hook "git push -u origin wt"
-check "hook judges the repo git -C names" 0 '' hook "git -C $d push" "$d/wt"
-git rev-parse 'HEAD^{tree}' >> "$(git rev-parse --git-path autopilot-gate-ok)"
-check "hook allows pushing code the gate saw" 0 '' hook "git push -u origin wt"
-echo more >> specs/042-x/autopilot.md; git commit -qam "ledger after gate"
-check "hook allows docs committed after the gate" 0 '' hook "git push"
-echo 'fn x() {}' >> main.rs; git commit -qam "code after gate"
-check "hook blocks code committed after the gate" 2 'has not passed' hook "cd . && git push"
+check "hook allows pushing code no local gate saw: CI is the gate" 0 '' hook "git push -u origin wt"
+check "hook blocks --force-with-lease" 2 'never force-push' hook "git push --force-with-lease -u origin HEAD"
+check "hook blocks --force" 2 'never force-push' hook "git push --force origin wt"
+check "hook blocks -f" 2 'never force-push' hook "git push -uf origin wt"
+check "hook blocks a +refspec" 2 'never force-push' hook "git push origin +wt"
+check "hook blocks a force push through git -C" 2 'never force-push' hook "git -C $d/wt push -f" "$d/wt"
+check "hook allows a push whose branch name holds an f" 0 '' hook "git push -u origin fix-flag"
+check "hook blocks a force push chained after a plain one" 2 'never force-push' hook "git push origin wt && git push --force origin wt"
+check "hook blocks a force push after a git -c option" 2 'never force-push' hook "git -c push.default=current push -f"
+check "hook allows --follow-tags" 0 '' hook "git push --follow-tags origin wt"
 # The unit wait rule: a subagent's foreground call may not outlive its 5-minute prompt cache.
 thook() { jq -n --arg c "$1" --arg d "${4:-$PWD}" --arg a "$2" --argjson t "$3" --argjson b "${5:-false}" '{tool_input:{command:$c,timeout:$t,run_in_background:$b},cwd:$d} + (if $a == "" then {} else {agent_id:$a} end)' | "$S/gate-hook.sh"; }
 check "hook blocks a unit's long foreground call" 2 'may wait 250 s at most.*hold.sh' thook "mise run gate" u1 600000
@@ -883,7 +932,32 @@ check "issue new marks a feature as an enhancement" 0 '^ISSUE_NEW #42$' "$I" new
 check "issue new adds the enhancement label" 0 '--label in-progress,flow:feature,effort:high,enhancement$' cat "$d/fx/gh.log"
 check "issue new names the branch" 0 'issue comment 42 --body .*`feat/x`' cat "$d/fx/gh.log"
 check "issue flow stops when the issue cannot be read" 2 '^$' bash -c "'$I' flow 99 bug 2>/dev/null"
+IY="$d/issue.yml"; "$S/schema.sh" new issue flow=bug effort=low >"$IY"; : > "$d/fx/gh.log"
+check "issue file opens an issue from the template" 0 '^ISSUE_NEW #42$' "$I" file feat/x "$IY"
+check "issue file labels flow and effort from the template" 0 'issue create --title ci\(autopilot\): a task in one line .*in-progress,flow:bug,effort:low,bug$' cat "$d/fx/gh.log"
+check "issue file rejects a template with a missing field" 2 'invalid goal: missing' bash -c "grep -v '^goal:' '$IY' >'$d/issue-bad.yml'; '$I' file feat/x '$d/issue-bad.yml'"
 check "issue new needs the body file" 2 'issue.sh new' "$I" new feat/x "t" "$d/none.md" chore
+
+# Status: a board when configured, else one status comment that is posted, then edited.
+cd "$ROOT"; : > "$d/fx/gh.log"; unset AUTOPILOT_PROJECT_ID
+check "issue status posts the marked comment without a board" 0 '^ISSUE_STATUS #7 ci-waiting$' "$I" status 7 ci-waiting 11
+check "issue status comment carries the marker, state and PR" 0 'issue comment 7 --body <!-- autopilot-status --> .*waiting on CI.*PR: #11' bash -c "tr '\\n' ' ' < '$d/fx/gh.log'"
+echo '[{"id":55,"body":"<!-- autopilot-status -->\nold"}]' > "$d/fx/comments.json"; : > "$d/fx/gh.log"
+check "issue status edits the existing comment" 0 '^ISSUE_STATUS #7 ci-green$' "$I" status 7 ci-green 11
+check "issue status patches comment 55, posts no second" 0 'issues/comments/55' cat "$d/fx/gh.log"
+check "issue status posts no second comment" 0 '^ok$' bash -c "! grep -q 'issue comment' '$d/fx/gh.log' && echo ok"
+check "issue status refuses an unknown state" 2 "unknown state 'bogus'" "$I" status 7 bogus
+echo '{"data":{"node":{"field":{"id":"F1","options":[{"id":"O1","name":"Todo"},{"id":"O2","name":"In progress"},{"id":"O3","name":"Done"}]}}}}' > "$d/fx/board.json"
+: > "$d/fx/gh.log"; export AUTOPILOT_PROJECT_ID=PVT_1
+check "issue status moves the issue on the board" 0 '^ISSUE_STATUS #7 pr-open$' "$I" status 7 pr-open 11
+check "board: item added and In progress option set" 0 'addProjectV2ItemById.*updateProjectV2ItemFieldValue.* o=O2' bash -c "tr '\n' ' ' < '$d/fx/gh.log'"
+check "board: no status comment when a board is set" 0 '^ok$' bash -c "! grep -q 'issues/7/comments' '$d/fx/gh.log' && echo ok"
+: > "$d/fx/gh.log"
+check "issue done sets the board to Done" 0 '^ISSUE_CLOSED #7$' "$I" done 7 11
+check "board: done picks the Done option" 0 ' o=O3' cat "$d/fx/gh.log"
+echo 'GraphQL: Your token has not been granted the required scopes (INSUFFICIENT_SCOPES)' > "$d/fx/graphql.fail"
+check "board without the project scope escalates" 3 '^ISSUE_BOARD_NO_SCOPE' "$I" status 7 pr-open
+rm -f "$d/fx/graphql.fail" "$d/fx/comments.json"; unset AUTOPILOT_PROJECT_ID
 
 # The skill's own shape: SKILL.md routes, every step is a small file, each flow lists what it reads.
 cd "$ROOT"; k=.claude/skills/speckit-autopilot; MAX_LINES=60
@@ -1021,6 +1095,60 @@ CL="$ROOT/.claude/skills/speckit-autopilot/rules/cloud.md"
 DP="$ROOT/.claude/skills/speckit-autopilot/tasks/dispatch.md"
 check "cloud.md: milestone, close-out and take-over threads run on Sonnet at low effort" 0 '^ok$' bash -c "grep -q 'milestone, close-out or take-over' '$CL' && grep -q 'Sonnet at low effort' '$CL' && echo ok"
 check "dispatch.md: a FAILED cheaper unit retries with model opus explicitly" 0 '^ok$' bash -c "grep -q 'retry once with .model: \"opus\"' '$DP' && echo ok"
+
+# --- the YAML ledger (#2484): the readers take both formats ---------------------------------------
+d="$(new_repo)"; cd "$d/wt"; export GH_FIXTURES="$d/fx"
+mkdir -p specs/quick
+yledger() {  # yledger <task state> <gate status> <gate text key> <gate text>
+  cat >specs/quick/2026-12-14-7-y.autopilot.yml <<Y
+flow: chore
+issue: 7
+worktree_branch: wt
+phase: done
+next_step: "hand off"
+prs:
+  - pr: 10
+    purpose: Chore
+    state: merged
+tasks:
+  - id: C
+    unit: C unit
+    state: $1
+    gates:
+      - gate: scoped-gate
+        status: $2
+        $3: "$4"
+handover: None.
+escalation: "Category 5: a question"
+Y
+}
+yledger done run result "green"
+YL=specs/quick/2026-12-14-7-y.autopilot.yml
+pr_json "$d/fx" 10 MERGED > "$d/fx/pr-10.json"
+git add -A; git commit -qm yl; git push -q origin HEAD:main
+check "ledgers_of finds a YAML ledger by its branch" 0 "^$YL\$" loh ledgers_of .
+check "phase_of reads a YAML ledger" 0 '^done$' loh phase_of "$YL"
+check "ledger_prs reads a YAML ledger" 0 '^10$' loh ledger_prs "$YL"
+check "next_step_of reads a YAML ledger" 0 '^hand off$' loh next_step_of "$YL"
+check "ledger_note reads a YAML ledger's escalation" 0 '^Category 5: a question$' loh ledger_note "$YL" escalation
+check "handoff passes a YAML ledger" 0 '^OK$' "$S/handoff-check.sh" "$YL"
+yledger running run result "green"
+check "handoff lists a YAML task that is not done" 1 'task C is running, not done' "$S/handoff-check.sh" "$YL"
+yledger done run result ""
+check "handoff lists a YAML gate without a result" 1 'task C: gate "scoped-gate" has no result or reason' "$S/handoff-check.sh" "$YL"
+cp "$YL" "$YL.bak"; printf 'tasks: [unclosed\n  - x: "\n' >> "$YL"
+check "handoff refuses a YAML ledger that does not parse" 1 'not readable YAML' "$S/handoff-check.sh" "$YL"
+mv "$YL.bak" "$YL"
+yledger done excluded reason "on demand"
+git add -A; git commit -qm yl2; git push -q origin HEAD:main
+FXS="$ROOT/scripts/tests/fixtures/schema"
+sha="$(git rev-parse HEAD)"; sed "s/483fefbad/$sha/" "$FXS/done-valid.yml" | sed '/^  - pr: 2551/,/^    sha: 7a7a/d' > "$d/done.yml"
+sed -i 's/pr: 2550/pr: 10/' "$d/done.yml"
+check "handoff reads PRs and SHAs from a DONE message" 0 '^OK$' "$S/handoff-check.sh" "$YL" --done "$d/done.yml"
+sed -i "s/sha: \"$sha\"/sha: \"1111111\"/" "$d/done.yml"
+check "handoff lists a DONE sha that is not on main" 1 'sha 1111111 of PR #10 is not on origin/main' "$S/handoff-check.sh" "$YL" --done "$d/done.yml"
+check "handoff rejects an invalid DONE message" 1 'done message: invalid prs\[0\].sha' "$S/handoff-check.sh" "$YL" --done "$FXS/done-bad-sha.yml"
+cd "$ROOT"
 
 echo "autopilot: $cases case(s), $failures failure(s)"
 [ "$failures" -eq 0 ]

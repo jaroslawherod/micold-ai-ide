@@ -104,13 +104,19 @@ up
 fresh_s=$up_s
 probe first
 both_daemons
+# #2317 FR-011: the first up's log holds one sign-in line per daemon (printed just after the orchestrator line).
+for d in daemon-0 daemon-1; do
+  for _ in 1 2 3 4 5; do grep -q "local-stack: sign in .* -c $d -- claude auth login" "$LOG" && break; sleep 1; done
+  grep -q "local-stack: sign in .* -c $d -- claude auth login" "$LOG" || { cat "$LOG"; say "no sign-in line for $d in the first up"; exit 1; }
+done
+say "the start-up summary has a sign-in line for daemon-0 and daemon-1"
 # #2317 US3-3, SC-003: each running daemon container carries daemons.resources' defaults, and the
 # orchestrator container has no resources.
 res="$(kubectl --context "$CTX" -n micold get pod -l app.kubernetes.io/component=orchestrator -o jsonpath='{range .items[0].spec.containers[*]}{.name} {.resources.limits.cpu} {.resources.limits.memory} {.resources.requests.cpu} {.resources.requests.memory}{"\n"}{end}' 2>&1 || true)"
-awk '$1 ~ /^daemon-[0-9]+$/ { n++; if ($2 != "4" || $3 != "6Gi" || $4 != "500m" || $5 != "512Mi") bad = 1 }
+awk '$1 ~ /^daemon-[0-9]+$/ { n++; if ($2 != "4" || $3 != "8Gi" || $4 != "500m" || $5 != "512Mi") bad = 1 }
      $1 == "orchestrator" { o = 1; if (NF != 1) bad = 1 }
-     END { exit !(n >= 2 && o && !bad) }' <<<"$res" || { say "daemon resources are not limits 4/6Gi, requests 500m/512Mi on every daemon with none on the orchestrator: $res"; exit 1; }
-say "every daemon container is bounded (limits 4/6Gi, requests 500m/512Mi), the orchestrator is not"
+     END { exit !(n >= 2 && o && !bad) }' <<<"$res" || { say "daemon resources are not limits 4/8Gi, requests 500m/512Mi on every daemon with none on the orchestrator: $res"; exit 1; }
+say "every daemon container is bounded (limits 4/8Gi, requests 500m/512Mi), the orchestrator is not"
 # Black box (#2115): a project created from a fake GitHub repository by URL is cloned by the daemon,
 # and a fake Claude CLI session runs in it, all over /api/ws.
 t=$SECONDS
@@ -203,8 +209,13 @@ say "reset removed the data directory without sudo"
 "$ROOT/scripts/local-stack.sh" reset || { say "reset with nothing there failed"; exit 1; }
 say "reset with nothing there exits 0"
 
-up MICOLD_LOCAL_EPHEMERAL=1
+up MICOLD_LOCAL_EPHEMERAL=1 MICOLD_LOCAL_DAEMONS=3
 probe last
+# #2317 US2-1, SC-002: MICOLD_LOCAL_DAEMONS=3 runs three daemon containers, each with its own directory.
+names="$(kubectl --context "$CTX" -n micold get deployment micold-orchestrator -o jsonpath='{.spec.template.spec.containers[*].name}')"
+[ "$names" = "orchestrator daemon-0 daemon-1 daemon-2" ] || { say "MICOLD_LOCAL_DAEMONS=3: containers are '$names', not 'orchestrator daemon-0 daemon-1 daemon-2'"; exit 1; }
+[ -d "$MICOLD_LOCAL_DATA_DIR/daemon-2" ] || { say "MICOLD_LOCAL_DAEMONS=3 left no $MICOLD_LOCAL_DATA_DIR/daemon-2"; exit 1; }
+say "MICOLD_LOCAL_DAEMONS=3 runs orchestrator daemon-0 daemon-1 daemon-2"
 down
 if kind get clusters | grep -qx micold-local; then say "TERM with MICOLD_LOCAL_EPHEMERAL=1 left the cluster"; exit 1; fi
 say "ok in $((SECONDS - started)) s"

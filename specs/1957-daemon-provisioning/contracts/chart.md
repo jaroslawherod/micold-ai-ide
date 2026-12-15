@@ -13,7 +13,7 @@ provisioner:
 ```
 
 `values.schema.json` gains the three keys; `provisioner.enabled` with `state.mode=file` and no SQL store fails
-to render with a message (D3 Verify).
+to render with a message (D3 Verify). #2492 removes `daemons.mode: sidecar`; this contract assumes pod mode only.
 
 ## Rendered objects, only when `provisioner.enabled`
 
@@ -22,7 +22,7 @@ to render with a message (D3 Verify).
 - `ServiceAccount` `<release>-provisioner`, used by the orchestrator pod (`serviceAccountName`, token
   mounted); when off the pod keeps its default and `automountServiceAccountToken: false` as today.
 - `Role` `<release>-provisioner` in `provisioner.namespace` only: `apiGroups: [""]`, `resources: [pods,
-  persistentvolumeclaims, secrets]`, `verbs: [create, get, list, delete]`, plus `update` on `secrets` only (credential drift, research D15). No `watch`, `patch`, no `update` on pods or PVCs, no
+  persistentvolumeclaims, secrets]`, `verbs: [create, get, list, delete]`, plus `update` on `secrets` only (credential drift, research D6). No `watch`, `patch`, no `update` on pods or PVCs, no
   `pods/exec`, `pods/portforward`, `events`, `configmaps`, `namespaces`. 
 - `RoleBinding` binding the Role to the ServiceAccount, same namespace.
 - No `ClusterRole`, no `ClusterRoleBinding` (FR-018, SC-004; `scripts/tests/chart-conformance.test.sh` asserts it).

@@ -5,6 +5,10 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::orchestrator::provisioning::{
+    FailureRecord, FieldError, KindSettings, ProvisionKind, Step,
+};
+
 /// The most text one [`ContentEntry`] carries; longer text is cut and flagged `truncated`.
 pub const MAX_ENTRY_TEXT: usize = 64 * 1024;
 
@@ -75,6 +79,56 @@ pub enum RequestBody {
     /// Every active user with their linked identities; answered `users` (#1953, FR-001). Owner
     /// only.
     ListUsers,
+    /// The provisioner kinds and whether each is offered here; answered `provisioners` (#1957).
+    ListProvisioners,
+    /// Every provisioned daemon; answered `provisioned_daemons` (#1957).
+    ListProvisionedDaemons,
+    /// Store a new provisioned daemon; answered `provisioned_daemon`, `invalid_settings` or
+    /// `name_in_use` (#1957). Owner only.
+    AddProvisionedDaemon {
+        /// Its display name.
+        name: String,
+        /// Its kind and settings.
+        settings: KindSettings,
+    },
+    /// Change a stopped or failed daemon's settings; answered `provisioned_daemon` (#1957).
+    EditProvisionedDaemon {
+        /// The provisioned daemon's id.
+        daemon: String,
+        /// The new settings.
+        settings: KindSettings,
+    },
+    /// Start a provisioned daemon; answered `ok` (#1957).
+    StartProvisionedDaemon {
+        /// The provisioned daemon's id.
+        daemon: String,
+    },
+    /// Stop a provisioned daemon; answered `ok` or `confirmation_required` (#1957).
+    StopProvisionedDaemon {
+        /// The provisioned daemon's id.
+        daemon: String,
+        /// The sessions the owner saw and accepts ending.
+        #[serde(default)]
+        confirm_sessions: Vec<String>,
+    },
+    /// Remove a provisioned daemon; answered `removed` or `confirmation_required` (#1957).
+    RemoveProvisionedDaemon {
+        /// The provisioned daemon's id.
+        daemon: String,
+        /// Whether the owner confirmed the deletion.
+        #[serde(default)]
+        confirm: bool,
+    },
+    /// The last start attempt's steps and output; answered `start_attempt` (#1957).
+    GetStartAttempt {
+        /// The provisioned daemon's id.
+        daemon: String,
+    },
+    /// Replace a version-mismatched daemon with a fresh one; answered `ok` (#1957).
+    ReplaceProvisionedDaemon {
+        /// The provisioned daemon's id.
+        daemon: String,
+    },
     /// Create an invite; answered `invite_created`, the only reply that carries its token
     /// (#1733, FR-012). Owner only.
     InviteCreate {
@@ -165,6 +219,13 @@ pub enum RequestBody {
     },
     /// Stop a session and delete it; answered `ok`, also for an ended or unknown one (#2061).
     EndSession {
+        /// The daemon's id.
+        daemon: String,
+        /// The session's id.
+        session: String,
+    },
+    /// Clear a session's "lost to OOM" marker; answered `ok` (#2383, FR-011).
+    DismissLostToOom {
         /// The daemon's id.
         daemon: String,
         /// The session's id.
@@ -725,6 +786,21 @@ pub enum RequestBody {
         #[serde(default)]
         remove_credentials: Vec<String>,
     },
+    /// Store a registry project's Jira API token on the orchestrator, or remove it for `null`;
+    /// answered `jira_token`, never with the value (#2341, FR-006). Owner only, as
+    /// `update_project`; refused `unknown_project` for an identity the registry does not hold.
+    SetProjectJiraToken {
+        /// The project's identity.
+        project: String,
+        /// The token; `null` (or blank) removes the stored one.
+        token: Option<crate::protocol::messages::SecretText>,
+    },
+    /// Dismiss a registry project's tracker notice for good; answered `ok`, again `ok` when there
+    /// is none (#2341). Owner only, as `update_project`.
+    DismissTrackerNotice {
+        /// The project's identity.
+        project: String,
+    },
     /// The daemon's label-to-type mapping; answered `label_mapping` (#2061 M5c2).
     GetLabelMapping {
         /// The daemon's id.
@@ -850,7 +926,7 @@ pub struct PendingConfirmation {
     pub target: String,
     /// The asking session's label.
     pub requester: String,
-    /// Milliseconds left of the daemon's wait when this list was sent.
+    /// Milliseconds left of the daemon's wait, or of the retained period, when this list was sent.
     pub expires_in_ms: u32,
     /// The requester is among the sessions the operation ends.
     pub self_targeted: bool,
@@ -860,6 +936,10 @@ pub struct PendingConfirmation {
     /// For a worktree delete: commits on no remote-tracking branch that would be lost.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unpushed_commits: Option<u32>,
+    /// The agent's call no longer waits; it applies the answer when it asks again, and
+    /// `expires_in_ms` is the time left of the retained period (#2349).
+    #[serde(default)]
+    pub retained: bool,
 }
 
 /// A location's latest setup run as the client sees it (#2061 M6a2).
@@ -1119,7 +1199,7 @@ pub struct StartupRun {
     /// Unix seconds when it ended.
     pub finished_at: u64,
     /// The end of its output, only for `warned` and `failed`: a script that went well may have
-    /// echoed what it read, so none of it is sent (as the desktop showed none).
+    /// echoed what it read, so none of it is sent.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub output: Vec<String>,
 }
@@ -1518,6 +1598,7 @@ impl RequestBody {
             | Self::CreateSession { daemon, .. }
             | Self::EndSession { daemon, .. }
             | Self::RenameSession { daemon, .. }
+            | Self::DismissLostToOom { daemon, .. }
             | Self::OpenTerminal { daemon, .. }
             | Self::OpenTranscript { daemon, .. }
             | Self::AnswerConfirmation { daemon, .. }
@@ -1582,7 +1663,18 @@ impl RequestBody {
             | Self::ListInterruptedTasks
             | Self::UpdateProject { .. }
             | Self::DeleteProject { .. }
+            | Self::SetProjectJiraToken { .. }
+            | Self::DismissTrackerNotice { .. }
             | Self::CreateEnrollmentToken { .. }
+            | Self::ListProvisioners
+            | Self::ListProvisionedDaemons
+            | Self::AddProvisionedDaemon { .. }
+            | Self::EditProvisionedDaemon { .. }
+            | Self::StartProvisionedDaemon { .. }
+            | Self::StopProvisionedDaemon { .. }
+            | Self::RemoveProvisionedDaemon { .. }
+            | Self::GetStartAttempt { .. }
+            | Self::ReplaceProvisionedDaemon { .. }
             | Self::ListEnrollmentTokens
             | Self::RevokeEnrollmentToken { .. }
             | Self::RevokeDaemon { .. }
@@ -1652,12 +1744,21 @@ impl ServerMessage {
 
     /// A `refused` error answering request `id`, with the `reason` a client translates (#2061).
     pub fn refused(id: u64, reason: impl Into<String>, message: impl Into<String>) -> Self {
+        Self::error_with_reason(id, ErrorCode::Refused, reason.into(), message.into())
+    }
+
+    /// A `rate_limited` error answering request `id`, `reason` naming the limit (#1742, FR-004).
+    pub fn rate_limited(id: u64, reason: impl Into<String>, message: impl Into<String>) -> Self {
+        Self::error_with_reason(id, ErrorCode::RateLimited, reason.into(), message.into())
+    }
+
+    fn error_with_reason(id: u64, code: ErrorCode, reason: String, message: String) -> Self {
         Self {
             id: Some(id),
             body: ServerBody::Error {
-                code: ErrorCode::Refused,
-                reason: Some(reason.into()),
-                message: message.into(),
+                code,
+                reason: Some(reason),
+                message,
             },
         }
     }
@@ -1679,6 +1780,19 @@ impl ServerMessage {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ServerBody {
+    /// The answer to a socket's first `auth` frame: who signed in, with their role as of now.
+    /// Unsolicited, so it has no `id` (#1736 FR-001).
+    AuthOk {
+        /// The signed-in user.
+        user: SignedInUser,
+    },
+    /// The signed-in user's role changed while the socket is open: sent within 5 s of the change,
+    /// once per change, from the revalidation tick, the user's auth event or before the reply to
+    /// the next request. Unsolicited, so it has no `id` (#1736 FR-001, SC-004).
+    RoleChanged {
+        /// The role now.
+        role: UserRole,
+    },
     /// The answer to `ping`.
     Pong,
     /// The answer to `list_daemons`.
@@ -1705,6 +1819,53 @@ pub enum ServerBody {
     },
     /// The answer to `invite_create`: the token, once (#1733, FR-012).
     InviteCreated(CreatedInvite),
+    /// The answer to `list_provisioners` (#1957).
+    Provisioners {
+        /// One row per kind.
+        kinds: Vec<ProvisionerKind>,
+    },
+    /// The answer to `list_provisioned_daemons`.
+    ProvisionedDaemons {
+        /// The same rows as `Snapshot.provisioned`.
+        rows: Vec<ProvisionedSummary>,
+    },
+    /// The answer to `add_provisioned_daemon` and `edit_provisioned_daemon`.
+    ProvisionedDaemon {
+        /// The stored row.
+        row: ProvisionedSummary,
+    },
+    /// The settings failed validation; nothing was stored.
+    InvalidSettings {
+        /// One entry per bad field.
+        fields: Vec<FieldError>,
+    },
+    /// The name is taken.
+    NameInUse {
+        /// The id of the daemon that holds it.
+        existing: String,
+    },
+    /// A stop or remove needs the owner's confirmation first.
+    ConfirmationRequired {
+        /// The active sessions a stop would end.
+        #[serde(default)]
+        sessions: Vec<String>,
+        /// What a removal would delete.
+        #[serde(default)]
+        will_delete: Vec<String>,
+    },
+    /// The answer to a confirmed `remove_provisioned_daemon`.
+    Removed {
+        /// What could not be cleaned up on the target.
+        leftovers: Vec<String>,
+    },
+    /// The answer to `get_start_attempt`.
+    StartAttempt {
+        /// The steps run so far, in order.
+        steps: Vec<StartStepRow>,
+        /// Why it failed, when it did.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        failure: Option<FailureRecord>,
+    },
     /// The answer to `list_sessions`.
     Sessions {
         /// In the orchestrator's order.
@@ -2169,7 +2330,7 @@ pub enum ErrorCode {
     Timeout,
     /// The orchestrator failed.
     Internal,
-    /// The daemon answered that a desktop holds the project.
+    /// The daemon answered that another client holds the project.
     ProjectBusy,
     /// Any other daemon refusal; the message names it.
     Refused,
@@ -2200,6 +2361,9 @@ pub enum ErrorCode {
     /// The project's daemon has no `mcp-relay/1`: per-project upstream credentials need a newer
     /// daemon (#2175 M16, contracts/client-api.md).
     UpstreamUnsupported,
+    /// The connection is over its request limit (#1742, FR-004); `reason` names the limit, the
+    /// connection stays open.
+    RateLimited,
 }
 
 /// How an upstream credential's value is sent: in `header`, after `scheme` and a space when there
@@ -2290,6 +2454,12 @@ pub struct RegistryProject {
     /// The longest default prompt it may hold, in characters (FR-018), so the page shows the limit.
     #[serde(default)]
     pub default_prompt_max: u32,
+    /// Its issue tracker (#2341); absent: not set yet, the serving daemon's switches apply.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tracker: Option<crate::project_registry::ProjectTracker>,
+    /// A Jira API token is saved for it (#2341, FR-006); never the value.
+    #[serde(default)]
+    pub jira_token_saved: bool,
     /// Which token it would use (FR-006): `mapped`, `by_owner`, `ambiguous` or `none`.
     pub token_choice: String,
     /// The daemons that may run it, in daemon order.
@@ -2342,6 +2512,12 @@ pub struct ProjectPatch {
         skip_serializing_if = "Option::is_none"
     )]
     pub default_prompt: Option<Option<String>>,
+    /// The issue tracker, replacing the old one whole, in the same write as `jira` (#2341). Stored
+    /// with `origin` `user` and no notice whatever is sent; refused `refused` with the reason
+    /// `invalid_input` and the message naming `missing_jira_field:<field>`, `bad_repository` or
+    /// `other_host`, and nothing is saved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tracker: Option<crate::project_registry::ProjectTracker>,
 }
 
 /// A field that is present, `null` included: `Some(value)`; serde's `default` gives `None` when
@@ -2369,6 +2545,59 @@ pub struct Snapshot {
     pub locations: Vec<Location>,
     /// Sessions.
     pub sessions: Vec<Session>,
+    /// Provisioned daemons (#1957).
+    #[serde(default)]
+    pub provisioned: Vec<ProvisionedSummary>,
+}
+
+/// One provisioner kind and whether this orchestrator offers it (#1957).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ProvisionerKind {
+    /// The kind.
+    pub kind: ProvisionKind,
+    /// Whether it can be used here.
+    pub offered: bool,
+    /// Why not, when it is not offered.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
+/// One step of a start attempt as the detail view shows it (#1957).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct StartStepRow {
+    /// The step.
+    pub step: Step,
+    /// Whether it finished.
+    pub done: bool,
+    /// How long it took or has taken, milliseconds.
+    pub elapsed_ms: u64,
+}
+
+/// A provisioned daemon as the client lists it: no settings detail, no secret, no path (#1957).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ProvisionedSummary {
+    /// Its id.
+    pub id: String,
+    /// Its name.
+    pub name: String,
+    /// Its kind.
+    pub kind: ProvisionKind,
+    /// `running` or `stopped`: what the owner last asked.
+    pub desired: String,
+    /// The state's name, as `ProvisionState` serializes it.
+    pub state: String,
+    /// The step a start is on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step: Option<Step>,
+    /// The last failure.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure: Option<FailureRecord>,
+    /// The version a mismatched daemon reports.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub daemon_version: Option<String>,
+    /// The versions this orchestrator supports, when a mismatch is shown.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub supported_versions: Vec<String>,
 }
 
 /// A daemon.
@@ -2403,6 +2632,10 @@ pub struct DaemonDetail {
     /// notice (#2175, FR-046): names only; absent when it sent none or none is pending.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub env_notice: Vec<String>,
+    /// Its last reported memory state (#2383, FR-012); absent when it reported none or has no
+    /// memory figures.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory: Option<crate::memory::MemorySnapshot>,
     /// Its certificate, when it enrolled with one (#1729 FR-022).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cert: Option<DaemonCert>,
@@ -2418,6 +2651,17 @@ pub enum UserRole {
     Operator,
     /// Reads.
     Viewer,
+}
+
+/// The user a socket signed in as, in its `auth_ok` (#1736).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct SignedInUser {
+    /// The user's id.
+    pub id: String,
+    /// The user's display name.
+    pub name: String,
+    /// The user's role at sign-in.
+    pub role: UserRole,
 }
 
 /// An active user as the owner's users screen lists them (#1953, FR-001). Never a secret.
@@ -2704,6 +2948,14 @@ pub struct Session {
     /// when false.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub auto_unavailable: bool,
+    /// The previous run ended in an OOM kill and the user has not dismissed the marker (#2383,
+    /// FR-011); absent when false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub lost_to_oom: bool,
+    /// Queued after a daemon restart until memory allows it to start (#2383, FR-010); absent
+    /// when false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub waiting_for_memory: bool,
     /// What it is doing.
     pub state: SessionState,
     /// False while its daemon is offline (FR-014a).
@@ -2874,7 +3126,7 @@ pub enum ChangeKind {
     /// A row is new (placed after `after_key`, or last when absent) or replaced in place.
     Upsert {
         /// The row.
-        entity: Entity,
+        entity: Box<Entity>,
         /// The id of the row it follows in its list.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         after_key: Option<String>,
@@ -2898,6 +3150,8 @@ pub enum Entity {
     Location(Location),
     /// A session.
     Session(Session),
+    /// A provisioned daemon.
+    Provisioned(ProvisionedSummary),
 }
 
 /// The identity of a row of one of the snapshot's lists.
@@ -2912,6 +3166,8 @@ pub enum EntityRef {
     Location(String),
     /// A session.
     Session(String),
+    /// A provisioned daemon.
+    Provisioned(String),
 }
 
 /// Who wrote a [`ContentEntry`].
@@ -3030,6 +3286,49 @@ mod tests {
     }
 
     #[test]
+    fn a_rate_limited_refusal_is_the_contract_frame() {
+        let refusal = ServerMessage::rate_limited(
+            42,
+            "session_rate",
+            "session request limit: 20/s, burst 100",
+        );
+        assert_eq!(
+            serde_json::to_value(&refusal).unwrap(),
+            json!({"id": 42, "type": "error", "code": "rate_limited", "reason": "session_rate",
+                   "message": "session request limit: 20/s, burst 100"}),
+            "contracts/client-api.md, over the session request limit"
+        );
+    }
+
+    #[test]
+    fn a_pending_confirmation_carries_retained_and_defaults_it_to_false() {
+        let pending = |retained: bool| PendingConfirmation {
+            daemon: "d".into(),
+            id: 4,
+            operation: ConfirmationOperation::StopSession,
+            target: "t".into(),
+            requester: "r".into(),
+            expires_in_ms: 599_000,
+            self_targeted: false,
+            unsaved_files: None,
+            unpushed_commits: None,
+            retained,
+        };
+        let json = serde_json::to_value(pending(true)).unwrap();
+        assert_eq!(json["retained"], true);
+        assert_eq!(
+            serde_json::from_value::<PendingConfirmation>(json.clone()).unwrap(),
+            pending(true)
+        );
+        let mut older = json;
+        older.as_object_mut().unwrap().remove("retained");
+        assert_eq!(
+            serde_json::from_value::<PendingConfirmation>(older).unwrap(),
+            pending(false)
+        );
+    }
+
+    #[test]
     fn list_users_and_its_rows_round_trip() {
         assert_eq!(
             request(r#"{"id":3,"type":"list_users"}"#).body,
@@ -3109,10 +3408,10 @@ mod tests {
         ));
         round_trips_server(json!({"type":"confirmations","items":[{
             "daemon":"d1","id":7,"operation":"stop_session","target":"fix login",
-            "requester":"main","expires_in_ms":59000,"self_targeted":false}]}));
+            "requester":"main","expires_in_ms":59000,"self_targeted":false,"retained":false}]}));
         round_trips_server(json!({"type":"confirmations","items":[{
             "daemon":"d1","id":8,"operation":"delete_worktree","target":"fix/1",
-            "requester":"main","expires_in_ms":1000,"self_targeted":true,
+            "requester":"main","expires_in_ms":1000,"self_targeted":true,"retained":true,
             "unsaved_files":2,"unpushed_commits":1}]}));
     }
 
@@ -3132,6 +3431,19 @@ mod tests {
         );
         round_trips_server(json!({"id":5,"type":"error","code":"unknown_type",
             "message":"no request type 'foo'"}));
+    }
+
+    /// #1736 T001: the sign-in reply and the role push are unsolicited (no `id`) and typed.
+    #[test]
+    fn auth_ok_and_role_changed_round_trip_without_an_id() {
+        let auth_ok = json!({"type":"auth_ok","user":{"id":"u1","name":"Ada","role":"viewer"}});
+        let role_changed = json!({"type":"role_changed","role":"operator"});
+        round_trips_server(auth_ok.clone());
+        round_trips_server(role_changed.clone());
+        let parsed: ServerMessage = serde_json::from_value(auth_ok).unwrap();
+        assert_eq!(parsed.id, None);
+        let parsed: ServerMessage = serde_json::from_value(role_changed).unwrap();
+        assert_eq!(parsed.id, None);
     }
 
     #[test]
@@ -3156,6 +3468,7 @@ mod tests {
             json!({"id":3,"type":"end_session","daemon":"d1","session":"s9"}),
             json!({"id":4,"type":"rename_session","daemon":"d1","session":"s9","name":"fix login"}),
             json!({"id":4,"type":"rename_session","daemon":"d1","session":"s9","name":null}),
+            json!({"id":4,"type":"dismiss_lost_to_oom","daemon":"d1","session":"s9"}),
             json!({"id":5,"type":"open_terminal","daemon":"d1","session":"s9",
                 "from":{"epoch":3,"pos":1200}}),
             json!({"id":5,"type":"open_terminal","daemon":"d1","session":"s9"}),

@@ -397,6 +397,12 @@ pub fn start_session(
     let state = Arc::clone(state);
     tokio::spawn(async move {
         let _serialized = gate.await;
+        // The user (or an agent) starting a session is an action that clears the resume budget
+        // (#2383, research D7); the startup sweep starts through `start_holding_gate` instead.
+        if state.resume_attempts_spent(session) {
+            let reset = Arc::clone(&state);
+            let _ = tokio::task::spawn_blocking(move || reset.reset_resume_attempts(session)).await;
+        }
         start_holding_gate(&state, session, launch, additional)
             .await
             .is_ok()
@@ -1040,8 +1046,9 @@ pub struct StartDefinition<'a> {
     pub cli: AiCli,
     /// The first input, typed once the CLI is ready.
     pub prompt: Option<FirstPrompt<'a>>,
-    /// The parent to record before the session starts (spec 1945, D5), when the caller named one.
-    pub parent: Option<&'a micold_core::worktree_parent::ParentChoice>,
+    /// The parent to record before the session starts (spec 1945, D5), when the caller named one,
+    /// at the depth the limit admitted (spec 2286, D4).
+    pub parent: Option<&'a micold_core::worktree_parent::Placement>,
     /// The model, effort and permission mode the session starts with (#2226).
     pub parameters: Option<&'a micold_core::mcp::tools::SessionParameters>,
 }

@@ -43,12 +43,16 @@ if render linkset "${LINK[@]}" --set link.service.type=ClusterIP \
   check "link Service type is settable" "$work/linkset.svc" 'type: ClusterIP'
   check "link Service annotations are settable" "$work/linkset.svc" 'lb\.example/x: "?y"?'
   refute "ClusterIP carries no loadBalancerClass" "$work/linkset.svc" 'loadBalancerClass'
+else
+  fail "link service values render ($(cat "$work/linkset.err"))"
 fi
 if render linklb "${LINK[@]}" --set link.service.loadBalancerClass=example.com/lb \
   --set link.service.externalTrafficPolicy=Local; then
   svc "$work/linklb.yaml" -link >"$work/linklb.svc"
   check "loadBalancerClass is settable" "$work/linklb.svc" 'loadBalancerClass: example\.com/lb'
   check "externalTrafficPolicy is settable" "$work/linklb.svc" 'externalTrafficPolicy: Local'
+else
+  fail "link load balancer values render ($(cat "$work/linklb.err"))"
 fi
 
 if render api "${API[@]}"; then
@@ -120,6 +124,8 @@ if render gwnoweb "${ROUTE[@]}" "${GWCRD[@]}" --set web.enabled=false; then
   doc "$work/gwnoweb.yaml" HTTPRoute >"$work/gwnoweb.route"
   refute "without web.enabled the HTTPRoute has no web rule" "$work/gwnoweb.route" 'micold-web'
   check "without web.enabled the API rules remain" "$work/gwnoweb.route" 'value: /api$'
+else
+  fail "gateway without web values render ($(cat "$work/gwnoweb.err"))"
 fi
 rejects "gateway.enabled without the Gateway API CRDs says so" gwcrd 'Gateway API.*(CRD|not installed)|gateway\.networking\.k8s\.io' "${ROUTE[@]}"
 if render gwskip "${ROUTE[@]}" --set capabilityChecks=false; then ok "capabilityChecks=false renders without the CRDs"; else fail "capabilityChecks=false renders without the CRDs ($(cat "$work/gwskip.err"))"; fi
@@ -145,6 +151,8 @@ fi
 if render both "${ROUTE[@]}" "${GWCRD[@]}" --set ingress.enabled=true --set ingress.host=h; then
   check "both are rendered when both are enabled (HTTPRoute)" "$work/both.yaml" '^kind: HTTPRoute$'
   check "both are rendered when both are enabled (Ingress)" "$work/both.yaml" '^kind: Ingress$'
+else
+  fail "gateway and ingress together render ($(cat "$work/both.err"))"
 fi
 rejects "ingress.enabled without ingress.host names it" inghost 'ingress\.host' "${API[@]}" --set ingress.enabled=true
 
@@ -162,6 +170,8 @@ else
 fi
 if render tlsrv --set link.tlsRoute.apiVersion=v1 "${TLSR[@]}" "${GWCRD[@]}" --api-versions gateway.networking.k8s.io/v1/TLSRoute; then
   check "tlsRoute.apiVersion is a value" "$work/tlsrv.yaml" 'apiVersion: gateway\.networking\.k8s\.io/v1$'
+else
+  fail "tlsRoute.apiVersion values render ($(cat "$work/tlsrv.err"))"
 fi
 rejects "link.tlsRoute without link.enabled names it" tlsnolink 'link\.enabled' \
   --set link.tlsRoute.enabled=true --set link.tlsRoute.host=h --set link.tlsRoute.parentRefs[0].name=eg "${GWCRD[@]}"
@@ -175,6 +185,8 @@ if render btp "${ROUTE[@]}" "${GWCRD[@]}" --api-versions gateway.envoyproxy.io/v
   check "BackendTrafficPolicy targets the HTTPRoute" "$work/btp.doc" 'kind: HTTPRoute$'
   check "BackendTrafficPolicy sets a request timeout" "$work/btp.doc" 'requestTimeout:'
   check "BackendTrafficPolicy sets an idle timeout" "$work/btp.doc" 'connectionIdleTimeout:'
+else
+  fail "backendTrafficPolicy values render ($(cat "$work/btp.err"))"
 fi
 refute "no BackendTrafficPolicy by default" "$work/gw.yaml" 'kind: BackendTrafficPolicy'
 
@@ -220,6 +232,8 @@ rejects "certManager.gateway without any route host is refused" certnohost 'host
 if render lcertboth "${LCERT[@]}" --set link.tls.secret=manual; then
   check "certManager.link replaces link.tls.secret in the pod" "$work/lcertboth.yaml" '^ +secretName: micold-link-tls$'
   refute "link.tls.secret is not used when certManager.link is enabled" "$work/lcertboth.yaml" 'secretName: manual'
+else
+  fail "certManager.link with link.tls.secret renders ($(cat "$work/lcertboth.err"))"
 fi
 rejects "certManager.link without caSecret names it" lcertca 'certManager\.link\.caSecret' "${LCERT[@]}" --set certManager.link.caSecret=
 rejects "certManager.link without a host names it" lcerthost 'certManager\.link\.host' "${LCERT[@]}" --set certManager.link.host=

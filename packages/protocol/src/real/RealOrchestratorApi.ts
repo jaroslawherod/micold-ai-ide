@@ -5,6 +5,7 @@
 // in memory only (FR-016). The browser is reached through `Transport` and time through `Clock`.
 import {
   ApiError,
+  callerRoleOf,
   type ApiErrorCode,
   type BranchRow,
   type PendingConfirmation,
@@ -28,6 +29,7 @@ import {
   type InviteCreated,
   type InviteRequest,
   type UserRole,
+  type CallerRole,
   type UserSummary,
   type EnrollmentTokenState,
   type DaemonSettings,
@@ -164,6 +166,9 @@ export class RealOrchestratorApi implements OrchestratorApi {
   /** Started, but no access token yet: the socket opens when `authenticated()` is called. */
   private awaitingToken = false;
   private stateListeners = new Set<(s: ConnectionState) => void>();
+  /** Unknown until `auth_ok`; kept across a reconnect until the next one (#1736 R3). */
+  private role: CallerRole = "unknown";
+  private roleListeners = new Set<(role: CallerRole) => void>();
   private batchListeners = new Set<{ since: number; cb: (changes: Change[]) => void }>();
   private snapshotListeners = new Set<(s: Snapshot) => void>();
   private confirmationListeners = new Set<(items: PendingConfirmation[]) => void>();
@@ -212,6 +217,14 @@ export class RealOrchestratorApi implements OrchestratorApi {
     },
   };
 
+  readonly caller = {
+    get: (): CallerRole => this.role,
+    subscribe: (cb: (role: CallerRole) => void): Unsubscribe => {
+      this.roleListeners.add(cb);
+      return () => this.roleListeners.delete(cb);
+    },
+  };
+
   /** Opens the connection; idempotent. The first read or subscription calls it. */
   start(): void {
     if (this.started) return;
@@ -247,6 +260,8 @@ export class RealOrchestratorApi implements OrchestratorApi {
     this.disconnectTerminals();
     this.epoch = null;
     this.awaitingToken = true;
+    // The next user's role is not this one's: unknown (no changing control) until their auth_ok (FR-002).
+    this.setRole("unknown");
     this.setState({ kind: "connecting" });
   }
 
@@ -305,6 +320,11 @@ export class RealOrchestratorApi implements OrchestratorApi {
 
   async endSession(ref: TerminalRef): Promise<void> {
     const reply = await this.request({ type: "end_session", daemon: ref.daemon, session: ref.session });
+    if (reply.type !== "ok") throw new ApiError("internal");
+  }
+
+  async dismissLostToOom(ref: TerminalRef): Promise<void> {
+    const reply = await this.request({ type: "dismiss_lost_to_oom", daemon: ref.daemon, session: ref.session });
     if (reply.type !== "ok") throw new ApiError("internal");
   }
 
@@ -500,6 +520,7 @@ export class RealOrchestratorApi implements OrchestratorApi {
       capabilities: r.capabilities,
       ...(r.cert ? { cert: { state: r.cert.state as CertState, ...(r.cert.expires_at != null ? { expiresAt: r.cert.expires_at } : {}) } } : {}),
       ...(r.env_notice?.length ? { envNotice: [...r.env_notice] } : {}),
+      ...(r.memory ? { memory: r.memory } : {}),
     }));
   }
 
@@ -932,7 +953,19 @@ export class RealOrchestratorApi implements OrchestratorApi {
     if (patch.envAllowlist !== undefined) wire.env_allowlist = [...patch.envAllowlist];
     if (patch.jira !== undefined) wire.jira = jiraToWire(patch.jira);
     if (patch.defaultPrompt !== undefined) wire.default_prompt = patch.defaultPrompt;
+    if (patch.tracker !== undefined) wire.tracker = patch.tracker;
     return this.registry({ type: "update_project", project, patch: wire });
+  }
+
+  async setProjectJiraToken(project: string, token: string | null): Promise<boolean> {
+    const reply = await this.request({ type: "set_project_jira_token", project, token });
+    if (reply.type !== "jira_token") throw new ApiError("internal");
+    return reply.saved;
+  }
+
+  async dismissTrackerNotice(project: string): Promise<void> {
+    const reply = await this.request({ type: "dismiss_tracker_notice", project });
+    if (reply.type !== "ok") throw new ApiError("internal");
   }
 
   async deleteProject(project: string, removeCredentials: string[]): Promise<RegistryProjectEntry[]> {
@@ -972,6 +1005,7 @@ export class RealOrchestratorApi implements OrchestratorApi {
     this.transport.close();
     this.failAll();
     this.disconnectTerminals();
+    this.setRole("unknown");
     this.setState({ kind: "offline" });
   }
 
@@ -1044,6 +1078,11 @@ export class RealOrchestratorApi implements OrchestratorApi {
     }, this.options.pingMs);
   }
 
+  private setRole(role: CallerRole): void {
+    this.role = role;
+    for (const cb of [...this.roleListeners]) cb(role);
+  }
+
   private handleMessage(raw: string): void {
     this.lastRx = this.clock.now();
     let message: Wire.ServerMessage;
@@ -1054,6 +1093,12 @@ export class RealOrchestratorApi implements OrchestratorApi {
     }
     if (typeof message !== "object" || message === null) return;
     switch (message.type) {
+      case "auth_ok":
+        this.setRole(callerRoleOf(message.user?.role));
+        return;
+      case "role_changed":
+        this.setRole(callerRoleOf(message.role));
+        return;
       case "subscribed":
         this.handleSubscribed(message);
         return;
@@ -1123,6 +1168,7 @@ export class RealOrchestratorApi implements OrchestratorApi {
             requester: c.requester,
             expiresInMs: c.expires_in_ms,
             selfTargeted: c.self_targeted,
+            retained: c.retained ?? false,
             ...(c.unsaved_files != null ? { unsavedFiles: c.unsaved_files } : {}),
             ...(c.unpushed_commits != null ? { unpushedCommits: c.unpushed_commits } : {}),
           })),
@@ -1372,6 +1418,8 @@ function registryEntry(row: Wire.RegistryProject): RegistryProjectEntry {
     jira: row.jira ? jiraFromWire(row.jira) : null,
     defaultPrompt: row.default_prompt ?? null,
     defaultPromptMax: row.default_prompt_max ?? 0,
+    tracker: row.tracker ?? null,
+    jiraTokenSaved: row.jira_token_saved ?? false,
     placements: row.placements.map((p) => ({ daemon: p.daemon, path: p.path })),
   };
 }

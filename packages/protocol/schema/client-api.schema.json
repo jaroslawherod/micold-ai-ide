@@ -34,6 +34,47 @@
       ],
       "type": "object"
     },
+    "AllowedSecret": {
+      "description": "A credential a Kubernetes daemon may receive.",
+      "oneOf": [
+        {
+          "description": "One AI CLI's sign-in.",
+          "properties": {
+            "cli": {
+              "description": "The CLI's name.",
+              "type": "string"
+            },
+            "kind": {
+              "const": "sign_in",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "cli"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A registry pull secret in the sessions namespace.",
+          "properties": {
+            "kind": {
+              "const": "registry_pull",
+              "type": "string"
+            },
+            "name": {
+              "description": "The secret's name.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "name"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "Branch": {
       "description": "One branch a worktree can be created on (#2061 M4a).",
       "properties": {
@@ -607,6 +648,189 @@
           "type": "object"
         },
         {
+          "description": "The provisioner kinds and whether each is offered here; answered `provisioners` (#1957).",
+          "properties": {
+            "type": {
+              "const": "list_provisioners",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Every provisioned daemon; answered `provisioned_daemons` (#1957).",
+          "properties": {
+            "type": {
+              "const": "list_provisioned_daemons",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Store a new provisioned daemon; answered `provisioned_daemon`, `invalid_settings` or\n`name_in_use` (#1957). Owner only.",
+          "properties": {
+            "name": {
+              "description": "Its display name.",
+              "type": "string"
+            },
+            "settings": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/KindSettings"
+                }
+              ],
+              "description": "Its kind and settings."
+            },
+            "type": {
+              "const": "add_provisioned_daemon",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "name",
+            "settings"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Change a stopped or failed daemon's settings; answered `provisioned_daemon` (#1957).",
+          "properties": {
+            "daemon": {
+              "description": "The provisioned daemon's id.",
+              "type": "string"
+            },
+            "settings": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/KindSettings"
+                }
+              ],
+              "description": "The new settings."
+            },
+            "type": {
+              "const": "edit_provisioned_daemon",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon",
+            "settings"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Start a provisioned daemon; answered `ok` (#1957).",
+          "properties": {
+            "daemon": {
+              "description": "The provisioned daemon's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "start_provisioned_daemon",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Stop a provisioned daemon; answered `ok` or `confirmation_required` (#1957).",
+          "properties": {
+            "confirm_sessions": {
+              "default": [],
+              "description": "The sessions the owner saw and accepts ending.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "daemon": {
+              "description": "The provisioned daemon's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "stop_provisioned_daemon",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Remove a provisioned daemon; answered `removed` or `confirmation_required` (#1957).",
+          "properties": {
+            "confirm": {
+              "default": false,
+              "description": "Whether the owner confirmed the deletion.",
+              "type": "boolean"
+            },
+            "daemon": {
+              "description": "The provisioned daemon's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "remove_provisioned_daemon",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The last start attempt's steps and output; answered `start_attempt` (#1957).",
+          "properties": {
+            "daemon": {
+              "description": "The provisioned daemon's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "get_start_attempt",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Replace a version-mismatched daemon with a fresh one; answered `ok` (#1957).",
+          "properties": {
+            "daemon": {
+              "description": "The provisioned daemon's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "replace_provisioned_daemon",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon"
+          ],
+          "type": "object"
+        },
+        {
           "description": "Create an invite; answered `invite_created`, the only reply that carries its token\n(#1733, FR-012). Owner only.",
           "properties": {
             "email": {
@@ -874,6 +1098,29 @@
             },
             "type": {
               "const": "end_session",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon",
+            "session"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Clear a session's \"lost to OOM\" marker; answered `ok` (#2383, FR-011).",
+          "properties": {
+            "daemon": {
+              "description": "The daemon's id.",
+              "type": "string"
+            },
+            "session": {
+              "description": "The session's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "dismiss_lost_to_oom",
               "type": "string"
             }
           },
@@ -2575,6 +2822,53 @@
           "type": "object"
         },
         {
+          "description": "Store a registry project's Jira API token on the orchestrator, or remove it for `null`;\nanswered `jira_token`, never with the value (#2341, FR-006). Owner only, as\n`update_project`; refused `unknown_project` for an identity the registry does not hold.",
+          "properties": {
+            "project": {
+              "description": "The project's identity.",
+              "type": "string"
+            },
+            "token": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/SecretText"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The token; `null` (or blank) removes the stored one."
+            },
+            "type": {
+              "const": "set_project_jira_token",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "project"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Dismiss a registry project's tracker notice for good; answered `ok`, again `ok` when there\nis none (#2341). Owner only, as `update_project`.",
+          "properties": {
+            "project": {
+              "description": "The project's identity.",
+              "type": "string"
+            },
+            "type": {
+              "const": "dismiss_tracker_notice",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "project"
+          ],
+          "type": "object"
+        },
+        {
           "description": "The daemon's label-to-type mapping; answered `label_mapping` (#2061 M5c2).",
           "properties": {
             "daemon": {
@@ -3245,6 +3539,17 @@
           "minimum": 0,
           "type": "integer"
         },
+        "memory": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/MemorySnapshot"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Its last reported memory state (#2383, FR-012); absent when it reported none or has no\nmemory figures."
+        },
         "name": {
           "description": "Its name.",
           "type": "string"
@@ -3478,6 +3783,23 @@
             "value"
           ],
           "type": "object"
+        },
+        {
+          "description": "A provisioned daemon.",
+          "properties": {
+            "type": {
+              "const": "provisioned",
+              "type": "string"
+            },
+            "value": {
+              "$ref": "#/definitions/ProvisionedSummary"
+            }
+          },
+          "required": [
+            "type",
+            "value"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -3543,6 +3865,23 @@
             },
             "type": {
               "const": "session",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "id"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A provisioned daemon.",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "type": {
+              "const": "provisioned",
               "type": "string"
             }
           },
@@ -3629,7 +3968,7 @@
         },
         {
           "const": "project_busy",
-          "description": "The daemon answered that a desktop holds the project.",
+          "description": "The daemon answered that another client holds the project.",
           "type": "string"
         },
         {
@@ -3701,8 +4040,65 @@
           "const": "upstream_unsupported",
           "description": "The project's daemon has no `mcp-relay/1`: per-project upstream credentials need a newer\ndaemon (#2175 M16, contracts/client-api.md).",
           "type": "string"
+        },
+        {
+          "const": "rate_limited",
+          "description": "The connection is over its request limit (#1742, FR-004); `reason` names the limit, the\nconnection stays open.",
+          "type": "string"
         }
       ]
+    },
+    "FailureRecord": {
+      "description": "The last failed attempt, as stored and shown.",
+      "properties": {
+        "cause": {
+          "description": "The cause's short name.",
+          "type": "string"
+        },
+        "elapsed_ms": {
+          "description": "How long the attempt ran, milliseconds.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "reason": {
+          "description": "The reason text; never holds a secret.",
+          "type": "string"
+        },
+        "step": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/Step"
+            }
+          ],
+          "description": "The step that failed."
+        }
+      },
+      "required": [
+        "step",
+        "cause",
+        "reason",
+        "elapsed_ms"
+      ],
+      "type": "object"
+    },
+    "FieldError": {
+      "description": "One invalid field and why.",
+      "properties": {
+        "field": {
+          "description": "The field's name.",
+          "type": "string"
+        },
+        "reason": {
+          "description": "Why it is refused.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "field",
+        "reason"
+      ],
+      "type": "object"
     },
     "FileDiff": {
       "description": "One file's diff (#2098).",
@@ -3853,6 +4249,40 @@
         "labels",
         "updated_at",
         "author"
+      ],
+      "type": "object"
+    },
+    "GithubIssuesLink": {
+      "description": "The GitHub issues side of a tracker setting; kept when another tracker is chosen (FR-015).",
+      "properties": {
+        "repository": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/GithubRepo"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The repository to read issues from; `None` = the project remote's repository (FR-003)."
+        }
+      },
+      "type": "object"
+    },
+    "GithubRepo": {
+      "description": "A repository on github.com, as `owner/name` (data-model §1).\n\nConstructed only by [`GithubRepo::from_remote_url`], so an Enterprise or non-GitHub repository\nis unrepresentable and a token in a remote URL can never reach the display (FR-022). It also\ncrosses the wire (#1002), where a receiver trusts nothing it did not derive itself.",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "owner": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "owner",
+        "name"
       ],
       "type": "object"
     },
@@ -4129,6 +4559,85 @@
       ],
       "type": "object"
     },
+    "KindSettings": {
+      "description": "The settings of one provisioned daemon, tagged by kind. Never holds a secret value.",
+      "oneOf": [
+        {
+          "allOf": [
+            {
+              "$ref": "#/definitions/KubernetesSettings"
+            }
+          ],
+          "description": "A pod in the orchestrator's cluster.",
+          "properties": {
+            "kind": {
+              "const": "kubernetes",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "KubernetesSettings": {
+      "description": "The settings of a pod daemon; the namespace is the chart's, never a field.",
+      "properties": {
+        "allowed_secrets": {
+          "default": [],
+          "description": "The credentials the pod may receive.",
+          "items": {
+            "$ref": "#/definitions/AllowedSecret"
+          },
+          "type": "array"
+        },
+        "cpu_milli": {
+          "description": "Processor request, millicpus.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "image": {
+          "description": "The image.",
+          "type": "string"
+        },
+        "memory_bytes": {
+          "description": "Memory request, bytes.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "project_repo": {
+          "default": null,
+          "description": "The repository to clone into the pod.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "storage_class": {
+          "default": null,
+          "description": "The storage class; the cluster default when absent.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "storage_size": {
+          "description": "The volume size, a Kubernetes quantity.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "image",
+        "storage_size",
+        "cpu_milli",
+        "memory_bytes"
+      ],
+      "type": "object"
+    },
     "LabelTypeEntry": {
       "description": "One mapping entry: an issue label and the worktree type it selects. Stored as\n`{\"label\": …, \"type\": …}` (contract §3).",
       "properties": {
@@ -4258,6 +4767,102 @@
         }
       ]
     },
+    "MemoryEvents": {
+      "description": "The cumulative `memory.events` counters of a cgroup.",
+      "properties": {
+        "high": {
+          "description": "Times usage went over `memory.high`.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max": {
+          "description": "Times usage went over `memory.max` and was throttled.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "oom": {
+          "description": "Times the cgroup reached its limit and an OOM kill was considered.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "oom_kill": {
+          "description": "Processes killed by the OOM killer.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "oom",
+        "oom_kill",
+        "max",
+        "high"
+      ],
+      "type": "object"
+    },
+    "MemorySnapshot": {
+      "description": "The memory state of the daemon's cgroup at one moment.",
+      "properties": {
+        "available_mib": {
+          "description": "`limit - current + reclaimable`, floored at 0, in MiB.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "current_mib": {
+          "description": "`memory.current` in MiB.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "events": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/MemoryEvents"
+            }
+          ],
+          "description": "The cumulative event counters."
+        },
+        "limit_mib": {
+          "description": "The effective limit in MiB.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "percent_used": {
+          "description": "`current / limit` as a whole percent, rounded down, 0 to 100.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "reclaimable_mib": {
+          "description": "What the kernel can reclaim first (`inactive_file`) in MiB.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "taken_at": {
+          "description": "When it was taken, in Unix seconds.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "limit_mib",
+        "current_mib",
+        "reclaimable_mib",
+        "available_mib",
+        "percent_used",
+        "events",
+        "taken_at"
+      ],
+      "type": "object"
+    },
     "NewSessionKind": {
       "description": "What a new session runs (#2061): a login shell, or an AI CLI by its provider id.",
       "oneOf": [
@@ -4289,7 +4894,7 @@
           "type": "string"
         },
         "expires_in_ms": {
-          "description": "Milliseconds left of the daemon's wait when this list was sent.",
+          "description": "Milliseconds left of the daemon's wait, or of the retained period, when this list was sent.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
@@ -4311,6 +4916,11 @@
         "requester": {
           "description": "The asking session's label.",
           "type": "string"
+        },
+        "retained": {
+          "default": false,
+          "description": "The agent's call no longer waits; it applies the answer when it asks again, and\n`expires_in_ms` is the time left of the retained period (#2349).",
+          "type": "boolean"
         },
         "self_targeted": {
           "description": "The requester is among the sessions the operation ends.",
@@ -4853,8 +5463,71 @@
             "string",
             "null"
           ]
+        },
+        "tracker": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ProjectTracker"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The issue tracker, replacing the old one whole, in the same write as `jira` (#2341). Stored\nwith `origin` `user` and no notice whatever is sent; refused `refused` with the reason\n`invalid_input` and the message naming `missing_jira_field:<field>`, `bad_repository` or\n`other_host`, and nothing is saved."
         }
       },
+      "type": "object"
+    },
+    "ProjectTracker": {
+      "description": "A project's issue tracker setting (#2341): one tracker, plus what each side keeps.",
+      "properties": {
+        "github": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/GithubIssuesLink"
+            }
+          ],
+          "description": "The GitHub issues side."
+        },
+        "kind": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/TrackerKind"
+            }
+          ],
+          "description": "The chosen tracker."
+        },
+        "notice": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/TrackerNotice"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A pending one-time notice."
+        },
+        "noticeDismissed": {
+          "default": false,
+          "description": "Set once the notice was dismissed; the migration then never sets it again.",
+          "type": "boolean"
+        },
+        "origin": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/TrackerOrigin"
+            }
+          ],
+          "description": "Who decided `kind`."
+        }
+      },
+      "required": [
+        "kind",
+        "github",
+        "origin"
+      ],
       "type": "object"
     },
     "PromptAnswer": {
@@ -5002,6 +5675,118 @@
       ],
       "type": "object"
     },
+    "ProvisionKind": {
+      "description": "A kind of provisioned daemon; the string is the wire and stored one.",
+      "oneOf": [
+        {
+          "const": "kubernetes",
+          "description": "A Kubernetes pod.",
+          "type": "string"
+        }
+      ]
+    },
+    "ProvisionedSummary": {
+      "description": "A provisioned daemon as the client lists it: no settings detail, no secret, no path (#1957).",
+      "properties": {
+        "daemon_version": {
+          "description": "The version a mismatched daemon reports.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "desired": {
+          "description": "`running` or `stopped`: what the owner last asked.",
+          "type": "string"
+        },
+        "failure": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/FailureRecord"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The last failure."
+        },
+        "id": {
+          "description": "Its id.",
+          "type": "string"
+        },
+        "kind": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/ProvisionKind"
+            }
+          ],
+          "description": "Its kind."
+        },
+        "name": {
+          "description": "Its name.",
+          "type": "string"
+        },
+        "state": {
+          "description": "The state's name, as `ProvisionState` serializes it.",
+          "type": "string"
+        },
+        "step": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Step"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The step a start is on."
+        },
+        "supported_versions": {
+          "description": "The versions this orchestrator supports, when a mismatch is shown.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "kind",
+        "desired",
+        "state"
+      ],
+      "type": "object"
+    },
+    "ProvisionerKind": {
+      "description": "One provisioner kind and whether this orchestrator offers it (#1957).",
+      "properties": {
+        "kind": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/ProvisionKind"
+            }
+          ],
+          "description": "The kind."
+        },
+        "offered": {
+          "description": "Whether it can be used here.",
+          "type": "boolean"
+        },
+        "reason": {
+          "description": "Why not, when it is not offered.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "kind",
+        "offered"
+      ],
+      "type": "object"
+    },
     "PullRequest": {
       "description": "The pull request a worktree's branch is shown with (#2061 M4c1).",
       "properties": {
@@ -5141,6 +5926,11 @@
           ],
           "description": "Its Jira settings (#2126 M8, FR-026), once migration step 2 or an edit stored them."
         },
+        "jira_token_saved": {
+          "default": false,
+          "description": "A Jira API token is saved for it (#2341, FR-006); never the value.",
+          "type": "boolean"
+        },
         "name": {
           "description": "Its display name.",
           "type": "string"
@@ -5169,6 +5959,17 @@
         "token_choice": {
           "description": "Which token it would use (FR-006): `mapped`, `by_owner`, `ambiguous` or `none`.",
           "type": "string"
+        },
+        "tracker": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ProjectTracker"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Its issue tracker (#2341); absent: not set yet, the serving daemon's switches apply."
         }
       },
       "required": [
@@ -5602,6 +6403,50 @@
       "description": "A message from the orchestrator: a reply (its request's `id`) or unsolicited (no `id`).",
       "oneOf": [
         {
+          "description": "The answer to a socket's first `auth` frame: who signed in, with their role as of now.\nUnsolicited, so it has no `id` (#1736 FR-001).",
+          "properties": {
+            "type": {
+              "const": "auth_ok",
+              "type": "string"
+            },
+            "user": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/SignedInUser"
+                }
+              ],
+              "description": "The signed-in user."
+            }
+          },
+          "required": [
+            "type",
+            "user"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The signed-in user's role changed while the socket is open: sent within 5 s of the change,\nonce per change, from the revalidation tick, the user's auth event or before the reply to\nthe next request. Unsolicited, so it has no `id` (#1736 FR-001, SC-004).",
+          "properties": {
+            "role": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/UserRole"
+                }
+              ],
+              "description": "The role now."
+            },
+            "type": {
+              "const": "role_changed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "role"
+          ],
+          "type": "object"
+        },
+        {
           "description": "The answer to `ping`.",
           "properties": {
             "type": {
@@ -5731,6 +6576,191 @@
           },
           "required": [
             "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The answer to `list_provisioners` (#1957).",
+          "properties": {
+            "kinds": {
+              "description": "One row per kind.",
+              "items": {
+                "$ref": "#/definitions/ProvisionerKind"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "provisioners",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "kinds"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The answer to `list_provisioned_daemons`.",
+          "properties": {
+            "rows": {
+              "description": "The same rows as `Snapshot.provisioned`.",
+              "items": {
+                "$ref": "#/definitions/ProvisionedSummary"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "provisioned_daemons",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "rows"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The answer to `add_provisioned_daemon` and `edit_provisioned_daemon`.",
+          "properties": {
+            "row": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/ProvisionedSummary"
+                }
+              ],
+              "description": "The stored row."
+            },
+            "type": {
+              "const": "provisioned_daemon",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "row"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The settings failed validation; nothing was stored.",
+          "properties": {
+            "fields": {
+              "description": "One entry per bad field.",
+              "items": {
+                "$ref": "#/definitions/FieldError"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "invalid_settings",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "fields"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The name is taken.",
+          "properties": {
+            "existing": {
+              "description": "The id of the daemon that holds it.",
+              "type": "string"
+            },
+            "type": {
+              "const": "name_in_use",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "existing"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A stop or remove needs the owner's confirmation first.",
+          "properties": {
+            "sessions": {
+              "default": [],
+              "description": "The active sessions a stop would end.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "confirmation_required",
+              "type": "string"
+            },
+            "will_delete": {
+              "default": [],
+              "description": "What a removal would delete.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The answer to a confirmed `remove_provisioned_daemon`.",
+          "properties": {
+            "leftovers": {
+              "description": "What could not be cleaned up on the target.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "removed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "leftovers"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The answer to `get_start_attempt`.",
+          "properties": {
+            "failure": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/FailureRecord"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Why it failed, when it did."
+            },
+            "steps": {
+              "description": "The steps run so far, in order.",
+              "items": {
+                "$ref": "#/definitions/StartStepRow"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "start_attempt",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "steps"
           ],
           "type": "object"
         },
@@ -7330,6 +8360,10 @@
           "description": "Its location.",
           "type": "string"
         },
+        "lost_to_oom": {
+          "description": "The previous run ended in an OOM kill and the user has not dismissed the marker (#2383,\nFR-011); absent when false.",
+          "type": "boolean"
+        },
         "model": {
           "description": "The model chosen for it: absent for the CLI's default, else the model name. Older rows\nwithout it read as the default (#2344, FR-006).",
           "type": [
@@ -7370,6 +8404,10 @@
             }
           ],
           "description": "What it is doing."
+        },
+        "waiting_for_memory": {
+          "description": "Queued after a daemon restart until memory allows it to start (#2383, FR-010); absent\nwhen false.",
+          "type": "boolean"
         }
       },
       "required": [
@@ -7635,6 +8673,33 @@
       ],
       "type": "object"
     },
+    "SignedInUser": {
+      "description": "The user a socket signed in as, in its `auth_ok` (#1736).",
+      "properties": {
+        "id": {
+          "description": "The user's id.",
+          "type": "string"
+        },
+        "name": {
+          "description": "The user's display name.",
+          "type": "string"
+        },
+        "role": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/UserRole"
+            }
+          ],
+          "description": "The user's role at sign-in."
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "role"
+      ],
+      "type": "object"
+    },
     "Snapshot": {
       "description": "Everything the client shows, in the orchestrator's stable order (FR-012).",
       "properties": {
@@ -7665,6 +8730,14 @@
           },
           "type": "array"
         },
+        "provisioned": {
+          "default": [],
+          "description": "Provisioned daemons (#1957).",
+          "items": {
+            "$ref": "#/definitions/ProvisionedSummary"
+          },
+          "type": "array"
+        },
         "seq": {
           "description": "The last change this snapshot includes.",
           "format": "uint64",
@@ -7686,6 +8759,35 @@
         "projects",
         "locations",
         "sessions"
+      ],
+      "type": "object"
+    },
+    "StartStepRow": {
+      "description": "One step of a start attempt as the detail view shows it (#1957).",
+      "properties": {
+        "done": {
+          "description": "Whether it finished.",
+          "type": "boolean"
+        },
+        "elapsed_ms": {
+          "description": "How long it took or has taken, milliseconds.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "step": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/Step"
+            }
+          ],
+          "description": "The step."
+        }
+      },
+      "required": [
+        "step",
+        "done",
+        "elapsed_ms"
       ],
       "type": "object"
     },
@@ -7722,7 +8824,7 @@
           "description": "How it ended."
         },
         "output": {
-          "description": "The end of its output, only for `warned` and `failed`: a script that went well may have\nechoed what it read, so none of it is sent (as the desktop showed none).",
+          "description": "The end of its output, only for `warned` and `failed`: a script that went well may have\nechoed what it read, so none of it is sent.",
           "items": {
             "type": "string"
           },
@@ -7965,6 +9067,41 @@
       ],
       "type": "object"
     },
+    "Step": {
+      "description": "One start step.",
+      "oneOf": [
+        {
+          "const": "create_secrets",
+          "description": "Create the Secrets holding the daemon's configuration and enrollment token.",
+          "type": "string"
+        },
+        {
+          "const": "create_volume",
+          "description": "Create the persistent volume claim.",
+          "type": "string"
+        },
+        {
+          "const": "create_pod",
+          "description": "Create the pod.",
+          "type": "string"
+        },
+        {
+          "const": "await_pod",
+          "description": "Wait for the pod to run.",
+          "type": "string"
+        },
+        {
+          "const": "await_link",
+          "description": "Wait for the daemon to link to the orchestrator.",
+          "type": "string"
+        },
+        {
+          "const": "version_check",
+          "description": "Check the daemon's version.",
+          "type": "string"
+        }
+      ]
+    },
     "TerminalPosition": {
       "description": "A position in a terminal session's output: the epoch of its process and a byte offset (#2061).",
       "properties": {
@@ -8018,6 +9155,56 @@
         {
           "const": "cli",
           "description": "Marked terminal-only by the session's Claude Code.",
+          "type": "string"
+        }
+      ]
+    },
+    "TrackerKind": {
+      "description": "Which issue tracker a project uses: exactly one (FR-001), so a two-tracker state cannot be built.",
+      "oneOf": [
+        {
+          "const": "githubIssues",
+          "description": "The project's GitHub repository (or the override in [`GithubIssuesLink`]).",
+          "type": "string"
+        },
+        {
+          "const": "jira",
+          "description": "The project's Jira connection.",
+          "type": "string"
+        },
+        {
+          "const": "none",
+          "description": "No tracker.",
+          "type": "string"
+        }
+      ]
+    },
+    "TrackerNotice": {
+      "description": "A one-time notice about the tracker.",
+      "oneOf": [
+        {
+          "const": "githubIssuesTurnedOff",
+          "description": "The migration chose Jira over GitHub issues (FR-012).",
+          "type": "string"
+        }
+      ]
+    },
+    "TrackerOrigin": {
+      "description": "Who decided a project's tracker (data-model.md).",
+      "oneOf": [
+        {
+          "const": "default",
+          "description": "A project created outside the migration; the first migration report replaces it whole.",
+          "type": "string"
+        },
+        {
+          "const": "migrated",
+          "description": "Decided by the migration (FR-012).",
+          "type": "string"
+        },
+        {
+          "const": "user",
+          "description": "Saved through the API; the migration never changes it again.",
           "type": "string"
         }
       ]

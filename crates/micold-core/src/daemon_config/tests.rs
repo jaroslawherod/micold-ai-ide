@@ -1630,6 +1630,27 @@ fn link_listener_l3_the_files_are_required_and_listen_is_an_address() {
     assert_eq!(ok(&host("")).link_listener, None);
 }
 
+#[test]
+fn provisioning_table_parses_with_defaults_and_rejects_unknown_keys() {
+    assert_eq!(ok(&host("")).provisioning, None);
+    let full = ok(&host(
+        "[provisioning]\nadvertise_url = \"https://o.example\"\npod_namespace = \"sessions\"\n\
+         pod_image = \"registry.example/daemon:1\"\nenabled = false\n",
+    ));
+    let table = full.provisioning.unwrap();
+    assert_eq!(table.advertise_url.as_deref(), Some("https://o.example"));
+    assert_eq!(table.pod_namespace.as_deref(), Some("sessions"));
+    assert_eq!(
+        table.pod_image.as_deref(),
+        Some("registry.example/daemon:1")
+    );
+    assert!(!table.enabled);
+    let bare = ok(&host("[provisioning]\n")).provisioning.unwrap();
+    assert!(bare.enabled);
+    assert_eq!(bare.pod_image, None);
+    assert!(parse(&host("[provisioning]\nbogus = 1\n"), ORIGIN).is_err());
+}
+
 // --- #1948: [database] ---
 
 fn database_files_in(dir: &std::path::Path, url: Option<&str>) -> String {
@@ -2014,4 +2035,55 @@ fn the_resolved_view_shows_the_provider_and_file_path_but_never_the_content() {
     assert!(shown.contains("provider foundry"), "{shown}");
     assert!(shown.contains(&file.display().to_string()), "{shown}");
     assert!(!shown.contains("foundry-secret-value"), "{shown}");
+}
+
+// --- spec 2286 M1: `session.max_depth`, rule V20 ---
+
+fn with_max_depth(value: &str) -> String {
+    host(&format!("[session]\nmax_depth = {value}\n"))
+}
+
+#[test]
+fn session_max_depth_defaults_to_three_and_takes_one_to_four() {
+    assert_eq!(
+        ok(&host("")).session.max_depth().get(),
+        3,
+        "absent is the default 3"
+    );
+    for n in [1u8, 4] {
+        let config = ok(&with_max_depth(&n.to_string()));
+        assert_eq!(config.session.max_depth().get(), n, "1 and 4 are in range");
+    }
+}
+
+#[test]
+fn v20_session_max_depth_is_a_whole_number_from_one_to_four() {
+    for bad in ["0", "5", "-1", "\"3\"", "2.5"] {
+        let error = expect(
+            &with_max_depth(bad),
+            "V20",
+            "max_depth",
+            "session.max_depth",
+            8,
+            13,
+        );
+        assert_eq!(
+            error.message, "`session.max_depth` must be a whole number from 1 to 4",
+            "V20 names the setting and the range for {bad}"
+        );
+    }
+}
+
+#[test]
+fn the_resolved_view_prints_the_maximum_depth_in_force() {
+    let absent = resolved_view(&ok(&host(""))).to_string();
+    assert!(
+        absent.contains("session.max_depth: 3\n"),
+        "default printed: {absent}"
+    );
+    let set = resolved_view(&ok(&with_max_depth("2"))).to_string();
+    assert!(
+        set.contains("session.max_depth: 2\n"),
+        "set value printed: {set}"
+    );
 }

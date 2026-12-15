@@ -5,6 +5,7 @@
 #   scope    a PR number, a milestone ID (M2) or `design`
 #   head     the full 40-hex commit the reviewer covered (`git rev-parse HEAD`, fixes committed)
 #   verdict  CLEAN, MINOR-ONLY, CHANGES or pending; free text may follow
+# A YAML ledger (`reviews:` list) takes the row through `schema.sh review-add`.
 # Upgrades a legacy `| Review | Round | Snapshot | Verdict |` header in place (old rows keep empty
 # Scope and Head). Exit 0 on success, 2 with a message on bad input.
 set -uo pipefail
@@ -21,8 +22,12 @@ vl_is_sha "$head" || die "head must be 40 hex characters, got '$head'"
 vl_vocab_ok "$verdict" || die "verdict must start with CLEAN, MINOR-ONLY, CHANGES or pending, got '$verdict'"
 [[ "$round" =~ ^[0-9]+$ ]] || die "round must be an integer, got '$round'"
 [ -f "$ledger" ] || die "no ledger at $ledger"
+if vl_yaml "$ledger"; then
+  "$(dirname "${BASH_SOURCE[0]}")/schema.sh" review-add "$ledger" "$review" "$round" "$scope" "$snapshot" "$head" "$verdict" || die "cannot append to $ledger"
+  exit 0
+fi
 grep -qxF '## Review rounds' "$ledger" || die "$ledger has no '## Review rounds' section"
-[ -n "$(vl_table "$ledger" "Review rounds" | head -1)" ] || die "$ledger: the Review rounds section has no table"
+[ -n "$(vl_table "$ledger" "Review rounds" | awk 'NR == 1')" ] || die "$ledger: the Review rounds section has no table"
 
 tmp="$(mktemp "$ledger.XXXXXX")" || die "cannot write beside $ledger"
 trap 'rm -f "$tmp"' EXIT

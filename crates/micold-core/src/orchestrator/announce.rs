@@ -68,6 +68,12 @@ pub enum RefuseReason {
     Revoked,
     /// The certificate, or its proof, was refused; or an enrolled id came without one (FR-016).
     BadCertificate,
+    /// An edge announced as a daemon, or a daemon as an edge (#2051, contracts/edge-mcp-link.md).
+    KindMismatch,
+    /// An `edge-mcp` link whose id names no `Edge` of the control site (#2051, FR-012).
+    CertificateNotEnrolled,
+    /// An edge link of that name is already live (#2051, FR-012).
+    DuplicateName,
 }
 
 impl RefuseReason {
@@ -81,6 +87,9 @@ impl RefuseReason {
             Self::TenantMismatch => "tenant-mismatch",
             Self::Revoked => "revoked",
             Self::BadCertificate => "certificate",
+            Self::KindMismatch => "kind-mismatch",
+            Self::CertificateNotEnrolled => "certificate-not-enrolled",
+            Self::DuplicateName => "duplicate-name",
         }
     }
 }
@@ -104,6 +113,15 @@ pub fn refusal_message(
         RefuseReason::BadCertificate => {
             format!("daemon {id} did not present a certificate this orchestrator accepts")
         }
+        RefuseReason::KindMismatch => {
+            format!(
+                "{id} is an edge and a daemon at once: an edge announces edge-mcp, a daemon never"
+            )
+        }
+        RefuseReason::CertificateNotEnrolled => {
+            format!("{id} names no Edge on this control site; create the Edge first")
+        }
+        RefuseReason::DuplicateName => format!("a link for edge {id} is already open"),
         RefuseReason::VersionMismatch => format!(
             "daemon {id} speaks protocol version {daemon_version}; this orchestrator speaks \
              {orchestrator_version}"
@@ -138,6 +156,10 @@ pub enum LinkVerdict {
 /// The capability a daemon announces when it holds an enrolled certificate: the orchestrator then
 /// challenges it before the verdict, and it may renew over the link (#1729, contracts/link-renew.md).
 pub const CERT_RENEW_CAPABILITY: &str = "cert-renew";
+
+/// The capability an edge announces (#2051, contracts/edge-mcp-link.md). Informational: the
+/// orchestrator routes by whether an `Edge` of the announced id exists, never by this alone.
+pub const EDGE_MCP: &str = "edge-mcp";
 
 /// `CertChallenge`, sent before the verdict to a daemon announcing [`CERT_RENEW_CAPABILITY`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -448,6 +470,9 @@ mod tests {
             RefuseReason::IdentityMismatch,
             RefuseReason::TenantMismatch,
             RefuseReason::Revoked,
+            RefuseReason::KindMismatch,
+            RefuseReason::CertificateNotEnrolled,
+            RefuseReason::DuplicateName,
         ];
         for reason in all {
             let text = serde_json::to_string(&reason).unwrap();
@@ -459,5 +484,10 @@ mod tests {
         );
         let words: std::collections::BTreeSet<_> = all.iter().map(|r| r.word()).collect();
         assert_eq!(words.len(), all.len());
+    }
+
+    #[test]
+    fn the_edge_capability_is_the_documented_word() {
+        assert_eq!(EDGE_MCP, "edge-mcp");
     }
 }

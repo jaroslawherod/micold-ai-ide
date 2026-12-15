@@ -15,6 +15,7 @@ function stubApi(): Api {
     listProviders: async () => [],
     createSession: () => Promise.reject(new ApiError("unavailable")),
     endSession: async () => undefined,
+    dismissLostToOom: async () => undefined,
     renameSession: async () => undefined,
     openTerminal: () => ({ write: () => undefined, resize: () => undefined, close: () => undefined, onOutput: () => () => undefined }),
     openTranscript: () => ({ close: () => undefined, onEvent: () => () => undefined }),
@@ -89,9 +90,12 @@ function stubApi(): Api {
     listProjectRegistry: async () => [],
     updateProject: async () => [],
     deleteProject: async () => [],
+    setProjectJiraToken: async () => false,
+    dismissTrackerNotice: async () => undefined,
     getLabelMapping: async () => [],
     setLabelMapping: async (_daemon, entries) => entries,
     connection: { get: () => state, subscribe: () => () => undefined },
+    caller: { get: () => "owner", subscribe: () => () => undefined },
   };
   const auth: AuthService = {
     listProviders: async () => [],

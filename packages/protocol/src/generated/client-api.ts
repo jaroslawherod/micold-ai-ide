@@ -77,6 +77,77 @@ export type ClientRequest1 =
       type: "list_users";
     }
   | {
+      type: "list_provisioners";
+    }
+  | {
+      type: "list_provisioned_daemons";
+    }
+  | {
+      /**
+       * Its display name.
+       */
+      name: string;
+      /**
+       * Its kind and settings.
+       */
+      settings: KindSettings;
+      type: "add_provisioned_daemon";
+    }
+  | {
+      /**
+       * The provisioned daemon's id.
+       */
+      daemon: string;
+      /**
+       * The new settings.
+       */
+      settings: KindSettings;
+      type: "edit_provisioned_daemon";
+    }
+  | {
+      /**
+       * The provisioned daemon's id.
+       */
+      daemon: string;
+      type: "start_provisioned_daemon";
+    }
+  | {
+      /**
+       * The sessions the owner saw and accepts ending.
+       */
+      confirm_sessions?: string[];
+      /**
+       * The provisioned daemon's id.
+       */
+      daemon: string;
+      type: "stop_provisioned_daemon";
+    }
+  | {
+      /**
+       * Whether the owner confirmed the deletion.
+       */
+      confirm?: boolean;
+      /**
+       * The provisioned daemon's id.
+       */
+      daemon: string;
+      type: "remove_provisioned_daemon";
+    }
+  | {
+      /**
+       * The provisioned daemon's id.
+       */
+      daemon: string;
+      type: "get_start_attempt";
+    }
+  | {
+      /**
+       * The provisioned daemon's id.
+       */
+      daemon: string;
+      type: "replace_provisioned_daemon";
+    }
+  | {
       /**
        * The email the invite is addressed to; the provider must verify an equal one.
        */
@@ -206,6 +277,17 @@ export type ClientRequest1 =
        */
       session: string;
       type: "end_session";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
+       * The session's id.
+       */
+      session: string;
+      type: "dismiss_lost_to_oom";
     }
   | {
       /**
@@ -1003,6 +1085,24 @@ export type ClientRequest1 =
     }
   | {
       /**
+       * The project's identity.
+       */
+      project: string;
+      /**
+       * The token; `null` (or blank) removes the stored one.
+       */
+      token?: SecretText | null;
+      type: "set_project_jira_token";
+    }
+  | {
+      /**
+       * The project's identity.
+       */
+      project: string;
+      type: "dismiss_tracker_notice";
+    }
+  | {
+      /**
        * The daemon's id.
        */
       daemon: string;
@@ -1115,6 +1215,30 @@ export type ClientRequest1 =
        */
       project: string;
       type: "create_worktree";
+    };
+/**
+ * The settings of one provisioned daemon, tagged by kind. Never holds a secret value.
+ */
+export type KindSettings = KubernetesSettings & {
+  kind: "kubernetes";
+};
+/**
+ * A credential a Kubernetes daemon may receive.
+ */
+export type AllowedSecret =
+  | {
+      /**
+       * The CLI's name.
+       */
+      cli: string;
+      kind: "sign_in";
+    }
+  | {
+      kind: "registry_pull";
+      /**
+       * The secret's name.
+       */
+      name: string;
     };
 /**
  * A user's role as the owner operations name it (#1733).
@@ -1290,6 +1414,18 @@ export type StartupScriptSource =
  */
 export type SecretText = string;
 /**
+ * Which issue tracker a project uses: exactly one (FR-001), so a two-tracker state cannot be built.
+ */
+export type TrackerKind = "githubIssues" | "jira" | "none";
+/**
+ * A one-time notice about the tracker.
+ */
+export type TrackerNotice = "githubIssuesTurnedOff";
+/**
+ * Who decided a project's tracker (data-model.md).
+ */
+export type TrackerOrigin = "default" | "migrated" | "user";
+/**
  * The Conventional-Commits type vocabulary offered by the add-worktree form (FR-005a).
  *
  * A closed enum: an invalid type is unrepresentable (Constitution Principle V). Fixed
@@ -1319,6 +1455,20 @@ export type ServerMessage = {
   id?: number | null;
 } & ServerMessage1;
 export type ServerMessage1 =
+  | {
+      type: "auth_ok";
+      /**
+       * The signed-in user.
+       */
+      user: SignedInUser;
+    }
+  | {
+      /**
+       * The role now.
+       */
+      role: UserRole;
+      type: "role_changed";
+    }
   | {
       type: "pong";
     }
@@ -1356,6 +1506,70 @@ export type ServerMessage1 =
   | (CreatedInvite & {
       type: "invite_created";
     })
+  | {
+      /**
+       * One row per kind.
+       */
+      kinds: ProvisionerKind[];
+      type: "provisioners";
+    }
+  | {
+      /**
+       * The same rows as `Snapshot.provisioned`.
+       */
+      rows: ProvisionedSummary[];
+      type: "provisioned_daemons";
+    }
+  | {
+      /**
+       * The stored row.
+       */
+      row: ProvisionedSummary;
+      type: "provisioned_daemon";
+    }
+  | {
+      /**
+       * One entry per bad field.
+       */
+      fields: FieldError[];
+      type: "invalid_settings";
+    }
+  | {
+      /**
+       * The id of the daemon that holds it.
+       */
+      existing: string;
+      type: "name_in_use";
+    }
+  | {
+      /**
+       * The active sessions a stop would end.
+       */
+      sessions?: string[];
+      type: "confirmation_required";
+      /**
+       * What a removal would delete.
+       */
+      will_delete?: string[];
+    }
+  | {
+      /**
+       * What could not be cleaned up on the target.
+       */
+      leftovers: string[];
+      type: "removed";
+    }
+  | {
+      /**
+       * Why it failed, when it did.
+       */
+      failure?: FailureRecord | null;
+      /**
+       * The steps run so far, in order.
+       */
+      steps: StartStepRow[];
+      type: "start_attempt";
+    }
   | {
       /**
        * In the orchestrator's order.
@@ -2001,6 +2215,14 @@ export type ServerMessage1 =
  */
 export type DaemonStatus = "online" | "offline" | "needs_update";
 /**
+ * A kind of provisioned daemon; the string is the wire and stored one.
+ */
+export type ProvisionKind = "kubernetes";
+/**
+ * One start step.
+ */
+export type Step = "create_secrets" | "create_volume" | "create_pod" | "await_pod" | "await_link" | "version_check";
+/**
  * How a session runs.
  */
 export type SessionKind = "structured" | "terminal";
@@ -2115,6 +2337,10 @@ export type Entity =
   | {
       type: "session";
       value: Session;
+    }
+  | {
+      type: "provisioned";
+      value: ProvisionedSummary;
     };
 /**
  * The identity of a row of one of the snapshot's lists.
@@ -2135,6 +2361,10 @@ export type EntityRef =
   | {
       id: string;
       type: "session";
+    }
+  | {
+      id: string;
+      type: "provisioned";
     };
 /**
  * Why a resume cannot be served.
@@ -2296,8 +2526,42 @@ export type ErrorCode =
   | "invalid_upstream_url"
   | "invalid_upstream_auth"
   | "invalid_upstream_value"
-  | "upstream_unsupported";
+  | "upstream_unsupported"
+  | "rate_limited";
 
+/**
+ * The settings of a pod daemon; the namespace is the chart's, never a field.
+ */
+export interface KubernetesSettings {
+  /**
+   * The credentials the pod may receive.
+   */
+  allowed_secrets?: AllowedSecret[];
+  /**
+   * Processor request, millicpus.
+   */
+  cpu_milli: number;
+  /**
+   * The image.
+   */
+  image: string;
+  /**
+   * Memory request, bytes.
+   */
+  memory_bytes: number;
+  /**
+   * The repository to clone into the pod.
+   */
+  project_repo?: string | null;
+  /**
+   * The storage class; the cluster default when absent.
+   */
+  storage_class?: string | null;
+  /**
+   * The volume size, a Kubernetes quantity.
+   */
+  storage_size: string;
+}
 /**
  * A position in the change feed: the orchestrator's epoch and a sequence number in it.
  */
@@ -2456,6 +2720,13 @@ export interface ProjectPatch {
    * The token id to map it to; `null` clears the mapping.
    */
   token?: string | null;
+  /**
+   * The issue tracker, replacing the old one whole, in the same write as `jira` (#2341). Stored
+   * with `origin` `user` and no notice whatever is sent; refused `refused` with the reason
+   * `invalid_input` and the message naming `missing_jira_field:<field>`, `bad_repository` or
+   * `other_host`, and nothing is saved.
+   */
+  tracker?: ProjectTracker | null;
 }
 /**
  * A project's git author (FR-023): trimmed, one line each; the email has an `@` and no space.
@@ -2517,12 +2788,74 @@ export interface Placement {
   path: string;
 }
 /**
+ * A project's issue tracker setting (#2341): one tracker, plus what each side keeps.
+ */
+export interface ProjectTracker {
+  /**
+   * The GitHub issues side.
+   */
+  github: GithubIssuesLink;
+  /**
+   * The chosen tracker.
+   */
+  kind: TrackerKind;
+  /**
+   * A pending one-time notice.
+   */
+  notice?: TrackerNotice | null;
+  /**
+   * Set once the notice was dismissed; the migration then never sets it again.
+   */
+  noticeDismissed?: boolean;
+  /**
+   * Who decided `kind`.
+   */
+  origin: TrackerOrigin;
+}
+/**
+ * The GitHub issues side of a tracker setting; kept when another tracker is chosen (FR-015).
+ */
+export interface GithubIssuesLink {
+  /**
+   * The repository to read issues from; `None` = the project remote's repository (FR-003).
+   */
+  repository?: GithubRepo | null;
+}
+/**
+ * A repository on github.com, as `owner/name` (data-model §1).
+ *
+ * Constructed only by [`GithubRepo::from_remote_url`], so an Enterprise or non-GitHub repository
+ * is unrepresentable and a token in a remote URL can never reach the display (FR-022). It also
+ * crosses the wire (#1002), where a receiver trusts nothing it did not derive itself.
+ */
+export interface GithubRepo {
+  name: string;
+  owner: string;
+}
+/**
  * One mapping entry: an issue label and the worktree type it selects. Stored as
  * `{"label": …, "type": …}` (contract §3).
  */
 export interface LabelTypeEntry {
   label: string;
   type: ConventionalType;
+}
+/**
+ * The user a socket signed in as, in its `auth_ok` (#1736).
+ */
+export interface SignedInUser {
+  /**
+   * The user's id.
+   */
+  id: string;
+  /**
+   * The user's display name.
+   */
+  name: string;
+  /**
+   * The user's role at sign-in.
+   */
+  role: UserRole;
 }
 /**
  * A daemon.
@@ -2571,6 +2904,11 @@ export interface DaemonDetail {
    */
   last_seen: number;
   /**
+   * Its last reported memory state (#2383, FR-012); absent when it reported none or has no
+   * memory figures.
+   */
+  memory?: MemorySnapshot | null;
+  /**
    * Its name.
    */
   name: string;
@@ -2595,6 +2933,60 @@ export interface DaemonCert {
    * `valid`, `expired` or `revoked`.
    */
   state: string;
+}
+/**
+ * The memory state of the daemon's cgroup at one moment.
+ */
+export interface MemorySnapshot {
+  /**
+   * `limit - current + reclaimable`, floored at 0, in MiB.
+   */
+  available_mib: number;
+  /**
+   * `memory.current` in MiB.
+   */
+  current_mib: number;
+  /**
+   * The cumulative event counters.
+   */
+  events: MemoryEvents;
+  /**
+   * The effective limit in MiB.
+   */
+  limit_mib: number;
+  /**
+   * `current / limit` as a whole percent, rounded down, 0 to 100.
+   */
+  percent_used: number;
+  /**
+   * What the kernel can reclaim first (`inactive_file`) in MiB.
+   */
+  reclaimable_mib: number;
+  /**
+   * When it was taken, in Unix seconds.
+   */
+  taken_at: number;
+}
+/**
+ * The cumulative `memory.events` counters of a cgroup.
+ */
+export interface MemoryEvents {
+  /**
+   * Times usage went over `memory.high`.
+   */
+  high: number;
+  /**
+   * Times usage went over `memory.max` and was throttled.
+   */
+  max: number;
+  /**
+   * Times the cgroup reached its limit and an OOM kill was considered.
+   */
+  oom: number;
+  /**
+   * Processes killed by the OOM killer.
+   */
+  oom_kill: number;
 }
 /**
  * A created enrollment token and what a daemon needs to use it (#1729, contracts/client-api.md).
@@ -2729,6 +3121,115 @@ export interface CreatedInvite {
   token: string;
 }
 /**
+ * One provisioner kind and whether this orchestrator offers it (#1957).
+ */
+export interface ProvisionerKind {
+  /**
+   * The kind.
+   */
+  kind: ProvisionKind;
+  /**
+   * Whether it can be used here.
+   */
+  offered: boolean;
+  /**
+   * Why not, when it is not offered.
+   */
+  reason?: string | null;
+}
+/**
+ * A provisioned daemon as the client lists it: no settings detail, no secret, no path (#1957).
+ */
+export interface ProvisionedSummary {
+  /**
+   * The version a mismatched daemon reports.
+   */
+  daemon_version?: string | null;
+  /**
+   * `running` or `stopped`: what the owner last asked.
+   */
+  desired: string;
+  /**
+   * The last failure.
+   */
+  failure?: FailureRecord | null;
+  /**
+   * Its id.
+   */
+  id: string;
+  /**
+   * Its kind.
+   */
+  kind: ProvisionKind;
+  /**
+   * Its name.
+   */
+  name: string;
+  /**
+   * The state's name, as `ProvisionState` serializes it.
+   */
+  state: string;
+  /**
+   * The step a start is on.
+   */
+  step?: Step | null;
+  /**
+   * The versions this orchestrator supports, when a mismatch is shown.
+   */
+  supported_versions?: string[];
+}
+/**
+ * The last failed attempt, as stored and shown.
+ */
+export interface FailureRecord {
+  /**
+   * The cause's short name.
+   */
+  cause: string;
+  /**
+   * How long the attempt ran, milliseconds.
+   */
+  elapsed_ms: number;
+  /**
+   * The reason text; never holds a secret.
+   */
+  reason: string;
+  /**
+   * The step that failed.
+   */
+  step: Step;
+}
+/**
+ * One invalid field and why.
+ */
+export interface FieldError {
+  /**
+   * The field's name.
+   */
+  field: string;
+  /**
+   * Why it is refused.
+   */
+  reason: string;
+}
+/**
+ * One step of a start attempt as the detail view shows it (#1957).
+ */
+export interface StartStepRow {
+  /**
+   * Whether it finished.
+   */
+  done: boolean;
+  /**
+   * How long it took or has taken, milliseconds.
+   */
+  elapsed_ms: number;
+  /**
+   * The step.
+   */
+  step: Step;
+}
+/**
  * A session.
  */
 export interface Session {
@@ -2775,6 +3276,11 @@ export interface Session {
    */
   location_id: string;
   /**
+   * The previous run ended in an OOM kill and the user has not dismissed the marker (#2383,
+   * FR-011); absent when false.
+   */
+  lost_to_oom?: boolean;
+  /**
    * The model chosen for it: absent for the CLI's default, else the model name. Older rows
    * without it read as the default (#2344, FR-006).
    */
@@ -2801,6 +3307,11 @@ export interface Session {
    * What it is doing.
    */
   state: SessionState;
+  /**
+   * Queued after a daemon restart until memory allows it to start (#2383, FR-010); absent
+   * when false.
+   */
+  waiting_for_memory?: boolean;
 }
 /**
  * One subagent run of a session (#2061 M3d).
@@ -2915,6 +3426,10 @@ export interface Snapshot {
    * Projects.
    */
   projects: Project[];
+  /**
+   * Provisioned daemons (#1957).
+   */
+  provisioned?: ProvisionedSummary[];
   /**
    * The last change this snapshot includes.
    */
@@ -3542,7 +4057,7 @@ export interface StartupRun {
   outcome: StartupRunOutcome;
   /**
    * The end of its output, only for `warned` and `failed`: a script that went well may have
-   * echoed what it read, so none of it is sent (as the desktop showed none).
+   * echoed what it read, so none of it is sent.
    */
   output?: string[];
   /**
@@ -3687,6 +4202,10 @@ export interface RegistryProject {
    */
   jira?: ProjectJira | null;
   /**
+   * A Jira API token is saved for it (#2341, FR-006); never the value.
+   */
+  jira_token_saved?: boolean;
+  /**
    * Its display name.
    */
   name: string;
@@ -3706,6 +4225,10 @@ export interface RegistryProject {
    * Which token it would use (FR-006): `mapped`, `by_owner`, `ambiguous` or `none`.
    */
   token_choice: string;
+  /**
+   * Its issue tracker (#2341); absent: not set yet, the serving daemon's switches apply.
+   */
+  tracker?: ProjectTracker | null;
 }
 /**
  * A location's latest setup run as the client sees it (#2061 M6a2).
@@ -3749,7 +4272,7 @@ export interface PendingConfirmation {
    */
   daemon: string;
   /**
-   * Milliseconds left of the daemon's wait when this list was sent.
+   * Milliseconds left of the daemon's wait, or of the retained period, when this list was sent.
    */
   expires_in_ms: number;
   /**
@@ -3764,6 +4287,11 @@ export interface PendingConfirmation {
    * The asking session's label.
    */
   requester: string;
+  /**
+   * The agent's call no longer waits; it applies the answer when it asks again, and
+   * `expires_in_ms` is the time left of the retained period (#2349).
+   */
+  retained?: boolean;
   /**
    * The requester is among the sessions the operation ends.
    */

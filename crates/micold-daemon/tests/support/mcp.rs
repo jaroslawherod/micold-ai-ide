@@ -161,7 +161,8 @@ pub fn full_view_credential(state: &DaemonState, session: SessionId) -> String {
             } else {
                 ParentChoice::Worktree(own.clone())
             };
-            state.record_worktree_parent(&project.path, &dir, Some(&parent));
+            let placed = state.place_worktree(&project.path, Some(parent)).unwrap();
+            state.record_worktree_parent(&project.path, &dir, placed.as_ref());
         }
     }
     credential(state, session)

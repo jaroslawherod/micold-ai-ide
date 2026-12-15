@@ -5,7 +5,7 @@
 use std::time::Duration;
 
 use super::announce::RefuseReason;
-use crate::ssh::reconnect::{Backoff, MAX_DELAY};
+use crate::backoff::{Backoff, MAX_DELAY};
 
 /// The most a jittered delay grows: up to 20 % (FR-006).
 pub const MAX_JITTER: f64 = 0.2;
@@ -82,6 +82,9 @@ impl LinkStatus {
             Self::Refused(RefuseReason::TenantMismatch) => "refused (tenant mismatch)",
             Self::Refused(RefuseReason::Revoked) => "refused (revoked)",
             Self::Refused(RefuseReason::BadCertificate) => "refused (certificate)",
+            Self::Refused(RefuseReason::KindMismatch) => "refused (kind mismatch)",
+            Self::Refused(RefuseReason::CertificateNotEnrolled) => "refused (not enrolled)",
+            Self::Refused(RefuseReason::DuplicateName) => "refused (duplicate name)",
             Self::HelloRefused(_) => "refused (hello)",
             Self::TlsFailed(_) => "tls failed",
         }
@@ -101,6 +104,9 @@ impl LinkStatus {
             Self::Refused(RefuseReason::TenantMismatch) => "refused-tenant-mismatch",
             Self::Refused(RefuseReason::Revoked) => "refused-revoked",
             Self::Refused(RefuseReason::BadCertificate) => "refused-certificate",
+            Self::Refused(RefuseReason::KindMismatch) => "refused-kind-mismatch",
+            Self::Refused(RefuseReason::CertificateNotEnrolled) => "refused-not-enrolled",
+            Self::Refused(RefuseReason::DuplicateName) => "refused-duplicate-name",
             Self::HelloRefused(_) => "refused-hello",
             Self::TlsFailed(_) => "tls-failed",
         }
@@ -237,10 +243,40 @@ mod tests {
             LinkStatus::Refused(RefuseReason::IdentityMismatch),
             LinkStatus::Refused(RefuseReason::TenantMismatch),
             LinkStatus::Refused(RefuseReason::Revoked),
+            LinkStatus::Refused(RefuseReason::KindMismatch),
+            LinkStatus::Refused(RefuseReason::CertificateNotEnrolled),
+            LinkStatus::Refused(RefuseReason::DuplicateName),
             LinkStatus::TlsFailed(TlsFailure::Expired),
         ];
         let names: std::collections::BTreeSet<_> = all.iter().map(LinkStatus::name).collect();
         assert_eq!(names.len(), all.len());
+        let words: std::collections::BTreeSet<_> = all.iter().map(LinkStatus::word).collect();
+        assert_eq!(words.len(), all.len());
+        let edge = |reason| LinkStatus::Refused(reason);
+        assert_eq!(
+            edge(RefuseReason::KindMismatch).name(),
+            "refused (kind mismatch)"
+        );
+        assert_eq!(
+            edge(RefuseReason::KindMismatch).word(),
+            "refused-kind-mismatch"
+        );
+        assert_eq!(
+            edge(RefuseReason::CertificateNotEnrolled).name(),
+            "refused (not enrolled)"
+        );
+        assert_eq!(
+            edge(RefuseReason::CertificateNotEnrolled).word(),
+            "refused-not-enrolled"
+        );
+        assert_eq!(
+            edge(RefuseReason::DuplicateName).name(),
+            "refused (duplicate name)"
+        );
+        assert_eq!(
+            edge(RefuseReason::DuplicateName).word(),
+            "refused-duplicate-name"
+        );
     }
 
     #[test]

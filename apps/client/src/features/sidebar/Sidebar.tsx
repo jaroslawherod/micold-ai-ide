@@ -6,6 +6,7 @@ import { Button, Text, TextInput, useTheme } from "react-native-paper";
 import { type CloneReason, type DaemonStatus, type LocationId, type Project, type RowKey, type SessionId } from "@micold/protocol";
 import { SessionRowContent, WorktreeRowContent, sessionRowLabel, worktreeLabel } from "../../components/LocationRow";
 import { IconAction } from "../../components/IconAction";
+import { WhenMayChange } from "../../components/WhenMayChange";
 import { OverflowMenu } from "../../components/OverflowMenu";
 import { TreeView } from "../../components/TreeView";
 import { sessionLabel } from "../session/label";
@@ -14,6 +15,8 @@ import { useT, useTranslator } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
 import { useNow } from "../../platform/useNow";
 import { statusLabel } from "./daemonStatus";
+import { MemoryBanner } from "./MemoryBanner";
+import { useDaemonMemory } from "./useDaemonMemory";
 import { NewSessionDialog, type FirstPromptSource } from "../session/NewSessionDialog";
 import { isUsable } from "../session/worktreeChoices";
 import { AddProjectDialog } from "../projects/AddProjectDialog";
@@ -24,6 +27,7 @@ import { AttentionList } from "../attention/AttentionList";
 import { useReviewStatus, type ReviewState } from "../review/useReviewStatus";
 import { spacing } from "../../theme/tokens.generated";
 import { useApi } from "../../api/ApiProvider";
+import { useChangingState, useMayChange } from "../../api/useMayChange";
 import { useRequest } from "../projects/useRequest";
 import { useSnapshot } from "./SnapshotProvider";
 import { usePickedWorktree, useSidebarState } from "./sidebarState";
@@ -121,6 +125,7 @@ function DaemonRowContent({ row, stale }: { row: DaemonTreeRow; stale: boolean }
   const theme = useTheme();
   const updatedAt = useSnapshot((s) => s.updatedAt);
   const now = useNow();
+  const memory = useDaemonMemory(row.daemon.id, row.daemon.status);
   return (
     <View style={{ flex: 1, minWidth: 0, paddingVertical: spacing.xs }}>
       <View testID="daemon-header" style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
@@ -131,6 +136,7 @@ function DaemonRowContent({ row, stale }: { row: DaemonTreeRow; stale: boolean }
           {STATUS_GLYPH[row.daemon.status]} {t(statusLabel(row.daemon.status))}
         </Text>
       </View>
+      <MemoryBanner daemonName={row.daemon.name} memory={memory} />
       {stale && updatedAt !== null ? (
         <Text testID="stale-note" variant="bodySmall" style={{ color: theme.colors.onSurfaceVariant }}>
           {t("sidebar.stale", {
@@ -237,13 +243,16 @@ export function Sidebar({
   filter?: string;
 } = {}) {
   const t = useT();
+  const { orchestrator } = useApi();
+  // A viewer is offered no changing entry point and no setup stream is opened for it (#1736 FR-004).
+  const mayChange = useMayChange();
   const snapshot = useSnapshot((s) => s.snapshot);
   const failed = useSnapshot((s) => s.failed);
   const connection = useSnapshot((s) => s.connection);
   const updatedAt = useSnapshot((s) => s.updatedAt);
   // The worktree picked in the tree (also in the phone's modal drawer) is where New session opens (2174 FR-010; 2198 FR-003).
   const pickedLocation = usePickedWorktree((s) => s.location);
-  const [dialog, setDialog] = useState<OpenDialog | null>(null);
+  const [dialog, setDialog] = useChangingState<OpenDialog | null>(null);
   // The user's own openings and closings, over the default (daemons, projects, `default` rows); a store, so they survive the page's remount.
   const opened = useSidebarState((s) => s.opened);
   const closed = useSidebarState((s) => s.closed);
@@ -308,7 +317,7 @@ export function Sidebar({
   // Each worktree's parallel count: a session's state changes it, not the worktree row's own entity.
   const runCounts = useMemo(() => new Map(snapshot ? snapshot.locations.map((l) => [l.id as string, parallelCount(snapshot, l.id)] as const) : []), [snapshot]);
   const countsKey = [...runCounts].map(([id, n]) => `${id}:${n}`).join("\n");
-  const rowDeps = useMemo(() => ({}), [reviews, daemonStates, t, onOpenChanges, onOpenRuns, countsKey]);
+  const rowDeps = useMemo(() => ({}), [reviews, daemonStates, t, onOpenChanges, onOpenRuns, countsKey, mayChange]);
   // Setup opens on the project's group as it is when pressed, not as it was when the row last rendered.
   const groupsRef = React.useRef(groups);
   groupsRef.current = groups;
@@ -331,7 +340,7 @@ export function Sidebar({
       case "daemon":
         return <DaemonRowContent row={row} stale={stale} />;
       case "project":
-        return <ProjectRowContent row={row} live={liveOf(row.key)} review={reviews.get(row.project.id)} onDialog={setDialog} onSetup={openSetup} />;
+        return <ProjectRowContent row={row} live={liveOf(row.key)} review={reviews.get(row.project.id)} onDialog={mayChange ? setDialog : undefined} onSetup={openSetup} />;
       case "worktree": {
         const live = liveOf(row.key);
         const group = groups.get(row.project.id);
@@ -340,16 +349,21 @@ export function Sidebar({
             row={locationModel(row)}
             stale={stale}
             review={readingOf(reviews.get(row.project.id))?.rows.get(row.location.id)}
-            onNewSession={live && isUsable(row.location) ? () => setDialog({ kind: "session", location: row.location.id }) : undefined}
+            onNewSession={mayChange && live && isUsable(row.location) ? () => setDialog({ kind: "session", location: row.location.id }) : undefined}
             onOpenChanges={onOpenChanges}
-            onOpenSetup={live && group && !row.project.clone ? () => openSetup(row.project.id) : undefined}
+            onOpenSetup={mayChange && live && group && !row.project.clone ? () => openSetup(row.project.id) : undefined}
             runCount={runCounts.get(row.location.id) ?? 0}
             onOpenRuns={onOpenRuns ? (r) => onOpenRuns(r.location.id) : undefined}
           />
         );
       }
       case "session":
-        return <SessionRowContent row={{ key: row.key, session: row.session }} />;
+        return (
+          <SessionRowContent
+            row={{ key: row.key, session: row.session }}
+            onDismissLostToOom={mayChange && !stale ? () => void orchestrator.dismissLostToOom({ daemon: row.daemon, session: row.session.id }).catch(() => {}) : undefined}
+          />
+        );
     }
   };
   const labelOf = (item: VisibleRow) => {
@@ -413,33 +427,35 @@ export function Sidebar({
             ),
           )
         : null}
-      {dialog?.kind === "session" ? (
-        <NewSessionDialog visible locationId={dialog.location} preferredLocationId={selectedLocation} openSession={open} firstPrompt={dialog.firstPrompt} onNewWorktree={(project) => setDialog({ kind: "new-worktree", project })} onDismiss={close} onCreated={created} />
-      ) : null}
-      {dialog?.kind === "add-project" ? <AddProjectDialog onDismiss={close} onAdded={close} /> : null}
-      {dialog?.kind === "forget-project" ? <ForgetProjectDialog project={dialog.project} onDismiss={close} onForgotten={close} /> : null}
-      {dialog?.kind === "new-worktree" ? (
-        // A new worktree is where the user wants to work: offer a session in it at once (US2 independent test).
-        <NewWorktreeDialog
-          project={dialog.project}
-          onDismiss={close}
-          onCreated={(location, issueTitle, issueBody) =>
-            setDialog({
-              kind: "session",
-              location,
-              firstPrompt: {
-                daemon: dialog.project.daemonId,
-                project: dialog.project.id,
-                issueTitle,
-                issueBody,
-              },
-            })
-          }
-        />
-      ) : null}
-      {dialog?.kind === "setup" ? <ProjectSetupDialog project={dialog.project.project} locations={dialog.project.locations.map((l) => l.location)} onDismiss={close} /> : null}
+      <WhenMayChange>
+        {dialog?.kind === "session" ? (
+          <NewSessionDialog visible locationId={dialog.location} preferredLocationId={selectedLocation} openSession={open} firstPrompt={dialog.firstPrompt} onNewWorktree={(project) => setDialog({ kind: "new-worktree", project })} onDismiss={close} onCreated={created} />
+        ) : null}
+        {dialog?.kind === "add-project" ? <AddProjectDialog onDismiss={close} onAdded={close} /> : null}
+        {dialog?.kind === "forget-project" ? <ForgetProjectDialog project={dialog.project} onDismiss={close} onForgotten={close} /> : null}
+        {dialog?.kind === "new-worktree" ? (
+          // A new worktree is where the user wants to work: offer a session in it at once (US2 independent test).
+          <NewWorktreeDialog
+            project={dialog.project}
+            onDismiss={close}
+            onCreated={(location, issueTitle, issueBody) =>
+              setDialog({
+                kind: "session",
+                location,
+                firstPrompt: {
+                  daemon: dialog.project.daemonId,
+                  project: dialog.project.id,
+                  issueTitle,
+                  issueBody,
+                },
+              })
+            }
+          />
+        ) : null}
+        {dialog?.kind === "setup" ? <ProjectSetupDialog project={dialog.project.project} locations={dialog.project.locations.map((l) => l.location)} onDismiss={close} /> : null}
+      </WhenMayChange>
       {body}
-      {snapshot ? (
+      {snapshot && mayChange ? (
         // A closed or filtered-out worktree still follows its setup runs, so a failure still notifies (#2061 M6a2b).
         <View style={{ display: "none" }} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
           {worktreesInOrder(snapshot)
@@ -459,7 +475,7 @@ export function Sidebar({
         </View>
       ) : null}
       {/* Add project at the tree's end (2174 FR-021); New session is the drawer's FAB. */}
-      {snapshot ? (
+      {snapshot && mayChange ? (
         <Button mode="text" icon="folder-plus-outline" testID="add-project-action" onPress={() => setDialog({ kind: "add-project" })} accessibilityLabel={t("project.add.action")} style={{ alignSelf: "flex-start" }}>
           {t("project.add.action")}
         </Button>

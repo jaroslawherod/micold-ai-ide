@@ -61,6 +61,8 @@ fn session(id: &str, location_id: &str, state: SessionState) -> Session {
         model: None,
         permission_mode: None,
         auto_unavailable: false,
+        lost_to_oom: false,
+        waiting_for_memory: false,
         reachable: true,
         attention: false,
         agents: Vec::new(),
@@ -99,6 +101,7 @@ fn base() -> Snapshot {
             session("s5", "d2:p1#", Working),
             session("s6", "d2:p1#wt-b", Error),
         ],
+        ..Snapshot::default()
     }
 }
 
@@ -281,7 +284,7 @@ fn an_upsert_after_a_gone_row_lands_last() {
     let after = apply(
         &start,
         &[ChangeKind::Upsert {
-            entity: Entity::Session(new.clone()),
+            entity: Box::new(Entity::Session(new.clone())),
             after_key: Some("gone".into()),
         }],
     );

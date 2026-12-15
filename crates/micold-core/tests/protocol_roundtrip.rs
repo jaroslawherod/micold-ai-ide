@@ -128,6 +128,8 @@ pub(crate) fn sample_client_msgs() -> Vec<ClientMsg> {
             project: PathBuf::from("/repo"),
         },
         ClientMsg::Goodbye,
+        // #2383: asking for the memory state.
+        ClientMsg::MemoryRequest,
         // `006` BUG-007: both schemes, so neither is the only value the codec ever sees.
         ClientMsg::TerminalColorScheme {
             scheme: ColorScheme::Dark,
@@ -680,6 +682,8 @@ fn sample_summary() -> SessionSummary {
         // `true` on purpose: a field that never encoded would read back `false` (#2206).
         auto_unavailable: true,
         env_received: Vec::new(),
+        // `true` on purpose, as above (#2383).
+        lost_to_oom: true,
         title: SessionLabel::Named("Fix login".into()),
         lifecycle: WireLifecycle::Failed {
             reason: "crash loop".into(),
@@ -1396,6 +1400,7 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
                 unreadable: false,
             }),
             self_targeted: true,
+            retained: false,
         },
         DaemonMsg::ConfirmationRequested {
             id: 2,
@@ -1407,6 +1412,7 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
             expires_in_ms: 59_000,
             loss: None,
             self_targeted: false,
+            retained: false,
         },
         DaemonMsg::ConfirmationRequested {
             id: 3,
@@ -1418,6 +1424,7 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
             expires_in_ms: 1,
             loss: None,
             self_targeted: false,
+            retained: false,
         },
         DaemonMsg::ConfirmationRequested {
             id: 4,
@@ -1429,6 +1436,7 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
             expires_in_ms: 0,
             loss: None,
             self_targeted: false,
+            retained: false,
         },
         DaemonMsg::ConfirmationRequested {
             id: 5,
@@ -1440,6 +1448,7 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
             expires_in_ms: 30_000,
             loss: None,
             self_targeted: false,
+            retained: false,
         },
         DaemonMsg::DeferredActionFailed {
             project: PathBuf::from("/a"),
@@ -1500,12 +1509,30 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
                 attachments: vec![],
             }],
         },
+        // #2383: the memory state, and its absence.
+        DaemonMsg::Memory {
+            snapshot: Some(micold_core::memory::MemorySnapshot {
+                limit_mib: 6144,
+                current_mib: 5632,
+                reclaimable_mib: 205,
+                available_mib: 717,
+                percent_used: 91,
+                events: micold_core::memory::MemoryEvents {
+                    oom: 1,
+                    oom_kill: 2,
+                    max: 3,
+                    high: 4,
+                },
+                taken_at: 1_700_000_000,
+            }),
+        },
+        DaemonMsg::Memory { snapshot: None },
     ]
 }
 
 #[test]
 fn the_protocol_version_is_the_one_the_schema_hash_pins() {
-    assert_eq!(micold_core::protocol::version::PROTOCOL_VERSION, 109);
+    assert_eq!(micold_core::protocol::version::PROTOCOL_VERSION, 112);
 }
 
 /// #943 T006: the daemon's command, model and kind notes and the new CLI events ride a
@@ -2951,6 +2978,7 @@ fn the_main_marker_and_set_main_round_trip() {
         effort: Default::default(),
         auto_unavailable: false,
         env_received: Vec::new(),
+        lost_to_oom: false,
         input_serial: 0,
         live_shells: Vec::new(),
         attention_seq: 0,

@@ -123,7 +123,7 @@ fn an_unknown_runtime_kind_is_unsupported_and_survives_a_save_verbatim() {
 /// (#1002 removed all four), each beside an item that is kept.
 fn document_naming_removed_git_credentials() -> String {
     use micold_core::daemons::{ContainerSettings, DaemonEntry, DaemonName, DaemonRegistry};
-    use micold_core::kube::settings::KubeSettings;
+    use micold_core::kube_settings::KubeSettings;
     let entry = |id, name: &str, runtime| DaemonEntry {
         id: DaemonId(id),
         name: DaemonName::new(name).unwrap(),

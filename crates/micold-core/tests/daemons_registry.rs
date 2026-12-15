@@ -4,7 +4,9 @@ use micold_core::daemons::{
     container_name_long_enough, os_free_loopback_port, pick_free_port, ContainerSettings,
     DaemonEntry, DaemonId, DaemonRegistry, DaemonRuntime, PortPickError, RegistryError,
 };
+use micold_core::kube_settings::KubeSettings;
 use micold_core::sandbox::SandboxProfile;
+use micold_core::session::AiCli;
 
 fn container(name: &str, port: u16) -> DaemonRuntime {
     DaemonRuntime::Container(ContainerSettings {
@@ -15,6 +17,11 @@ fn container(name: &str, port: u16) -> DaemonRuntime {
     })
 }
 
+/// A pod daemon: the runtime the registry keeps (#2492), for the rules that hold for every runtime.
+fn kube() -> DaemonRuntime {
+    DaemonRuntime::Kubernetes(KubeSettings::new("kind-dev", "dev", &[AiCli::ClaudeCode]))
+}
+
 fn registry() -> DaemonRegistry {
     DaemonRegistry::new(Vec::new(), 1)
 }
@@ -22,9 +29,7 @@ fn registry() -> DaemonRegistry {
 #[test]
 fn a_name_is_trimmed_before_it_is_stored() {
     let mut r = registry();
-    let id = r
-        .add("  Untrusted  ", container("c1", 7728), false)
-        .unwrap();
+    let id = r.add("  Untrusted  ", kube(), false).unwrap();
     assert_eq!(
         r.get(id).unwrap().name.as_str(),
         "Untrusted",
@@ -46,9 +51,9 @@ fn a_blank_name_is_refused() {
 #[test]
 fn a_name_equal_ignoring_case_is_refused() {
     let mut r = registry();
-    r.add("Untrusted", container("c1", 7728), false).unwrap();
+    r.add("Untrusted", kube(), false).unwrap();
     assert_eq!(
-        r.add("untrusted ", container("c2", 7729), false),
+        r.add("untrusted ", kube(), false),
         Err(RegistryError::DuplicateName),
         "names are unique case-insensitively, after trimming"
     );
@@ -57,9 +62,9 @@ fn a_name_equal_ignoring_case_is_refused() {
 #[test]
 fn ids_are_never_reused_after_removal() {
     let mut r = registry();
-    let first = r.add("X", container("c1", 7728), false).unwrap();
+    let first = r.add("X", kube(), false).unwrap();
     r.remove(first).expect("present");
-    let second = r.add("X", container("c1", 7728), false).unwrap();
+    let second = r.add("X", kube(), false).unwrap();
     assert_ne!(first, second, "a re-added name must not inherit the old id");
     assert_eq!(
         second,
@@ -71,8 +76,8 @@ fn ids_are_never_reused_after_removal() {
 #[test]
 fn renaming_keeps_the_id() {
     let mut r = registry();
-    let id = r.add("Old", container("c1", 7728), false).unwrap();
-    r.edit(id, "New", container("c1", 7728), true).unwrap();
+    let id = r.add("Old", kube(), false).unwrap();
+    r.edit(id, "New", kube(), true).unwrap();
     let e = r.get(id).unwrap();
     assert_eq!(
         (e.name.as_str(), e.auto_start),

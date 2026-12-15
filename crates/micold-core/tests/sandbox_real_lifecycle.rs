@@ -239,7 +239,12 @@ fn sandbox_real_no_outbound_blocks_egress_while_the_control_port_still_answers()
 fn sandbox_real_no_outbound_still_resolves_names() {
     let fx = Fixture::up("nooutdns", 17802, NetworkPosture::NoOutbound);
 
-    let (ok, out) = fx.probe("getent hosts example.com && echo RESOLVED");
+    // Hermetic: look up the container's own name. The runtime's DNS (Docker's embedded resolver,
+    // Podman's aardvark-dns) serves container names on a user-defined network itself, so the
+    // answer never leaves for the runner's resolver or the public internet. A public name was
+    // flaky (#2464): the runtime forwards it upstream, and that hop depends on the runner's
+    // resolver. No retries: this lookup either answers or the posture broke name resolution.
+    let (ok, out) = fx.probe(&format!("getent hosts {} && echo RESOLVED", fx.name));
     assert!(
         ok && out.contains("RESOLVED"),
         "names no longer resolve under NoOutbound. The documented caveat says they do, so either \

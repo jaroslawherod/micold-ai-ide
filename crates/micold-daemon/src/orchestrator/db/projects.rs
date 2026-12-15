@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use micold_core::orchestrator::{StoreError, TenantId, UNOWNED};
-use micold_core::project_registry::ProjectJira;
+use micold_core::project_registry::{ProjectJira, ProjectTracker};
 use sqlx::Row as _;
 
 use super::StoreHandle;
@@ -31,6 +31,8 @@ pub struct ProjectRow {
     pub jira: Option<ProjectJira>,
     /// The default prompt (#2277, migration 0012); `None`: the daemon-wide one applies.
     pub default_prompt: Option<String>,
+    /// The issue tracker setting (#2341, migration 0015); `None`: not set yet.
+    pub tracker: Option<ProjectTracker>,
     /// `(daemon, path)` pairs, in daemon then path order.
     pub placements: Vec<(String, String)>,
 }
@@ -53,6 +55,9 @@ pub struct RowChange {
     pub env_allowlist: Option<Vec<String>>,
     /// The Jira settings, replacing the old ones.
     pub jira: Option<ProjectJira>,
+    /// The issue tracker setting, replacing the old one; written in the same statement as `jira`,
+    /// so a save of both is whole.
+    pub tracker: Option<ProjectTracker>,
     /// The default prompt; `Some(None)` clears it.
     pub default_prompt: Option<Option<String>>,
 }
@@ -69,16 +74,35 @@ pub enum RowUpdate {
     UnknownToken,
 }
 
+/// Whether a project holds something stored outside the database (#2341: a Jira token file), so
+/// its row is not empty whatever its columns say.
+type Holds = Arc<dyn Fn(&str) -> bool + Send + Sync>;
+
 /// The registry rows of one tenant.
 pub struct SqlProjectStore {
     db: Arc<StoreHandle>,
     tenant: TenantId,
+    holds: Holds,
 }
 
 impl SqlProjectStore {
     /// The rows of `tenant` in `db`.
     pub fn new(db: Arc<StoreHandle>, tenant: TenantId) -> Self {
-        Self { db, tenant }
+        Self {
+            db,
+            tenant,
+            holds: Arc::new(|_| false),
+        }
+    }
+
+    /// The same store, keeping every row for which `holds` answers `true` when it would otherwise
+    /// go as empty and unplaced (#2341, FR-015: a project's Jira token goes only with a delete).
+    #[must_use]
+    pub fn holding(self, holds: impl Fn(&str) -> bool + Send + Sync + 'static) -> Self {
+        Self {
+            holds: Arc::new(holds),
+            ..self
+        }
     }
 
     fn tenant(&self) -> String {
@@ -91,7 +115,7 @@ impl SqlProjectStore {
             let pool = self.db.pool();
             let rows = sqlx::query(
                 "SELECT r.identity, r.name, r.repository_url, r.default_branch, \
-                 r.git_author_name, r.git_author_email, r.env_allowlist, r.jira_settings, r.default_prompt, m.token_id \
+                 r.git_author_name, r.git_author_email, r.env_allowlist, r.jira_settings, r.issue_tracker, r.default_prompt, m.token_id \
                  FROM project_registry r \
                  LEFT JOIN project_tokens m \
                  ON m.tenant_id = r.tenant_id AND m.project_identity = r.identity \
@@ -131,6 +155,7 @@ impl SqlProjectStore {
                     default_prompt: row
                         .try_get::<Option<String>, _>("default_prompt")?
                         .filter(|text| !text.is_empty()),
+                    tracker: tracker_of(&identity, row.try_get("issue_tracker")?),
                     placements: placed,
                     identity,
                 });
@@ -234,16 +259,35 @@ impl SqlProjectStore {
                 .execute(&mut *tx)
                 .await?;
             }
+            // #2341: the Jira settings and the tracker in one statement, so a save of both is whole.
+            let mut sets: Vec<(&str, Option<String>)> = Vec::new();
             if let Some(jira) = &change.jira {
-                sqlx::query(
-                    "UPDATE project_registry SET jira_settings = $1 \
-                     WHERE tenant_id = $2 AND identity = $3",
-                )
-                .bind(serde_json::to_string(jira).ok())
-                .bind(tenant.clone())
-                .bind(identity.clone())
-                .execute(&mut *tx)
-                .await?;
+                sets.push(("jira_settings", serde_json::to_string(jira).ok()));
+            }
+            if let Some(tracker) = &change.tracker {
+                sets.push(("issue_tracker", serde_json::to_string(tracker).ok()));
+            }
+            if !sets.is_empty() {
+                let assignments: Vec<String> = sets
+                    .iter()
+                    .enumerate()
+                    .map(|(n, (column, _))| format!("{column} = ${}", n + 1))
+                    .collect();
+                let sql = format!(
+                    "UPDATE project_registry SET {} WHERE tenant_id = ${} AND identity = ${}",
+                    assignments.join(", "),
+                    sets.len() + 1,
+                    sets.len() + 2
+                );
+                let mut update = sqlx::query(&sql);
+                for (_, value) in sets {
+                    update = update.bind(value);
+                }
+                update
+                    .bind(tenant.clone())
+                    .bind(identity.clone())
+                    .execute(&mut *tx)
+                    .await?;
             }
             if let Some(prompt) = &change.default_prompt {
                 sqlx::query(
@@ -307,10 +351,11 @@ pub enum RowDelete {
 }
 
 /// The rows that hold nothing but their identity (data-model.md, *Entry is "empty"*): no token or
-/// upstream mapping, repository URL, default branch, git author, Jira settings, default prompt or allowlist.
+/// upstream mapping, repository URL, default branch, git author, Jira settings, issue tracker, default
+/// prompt or allowlist.
 const EMPTY: &str = "(r.repository_url IS NULL OR r.repository_url = '') \
      AND (r.default_branch IS NULL OR r.default_branch = '') \
-     AND r.git_author_name IS NULL AND r.jira_settings IS NULL \
+     AND r.git_author_name IS NULL AND r.jira_settings IS NULL AND r.issue_tracker IS NULL \
      AND (r.default_prompt IS NULL OR r.default_prompt = '') \
      AND (r.env_allowlist = '[]' OR r.env_allowlist = '') \
      AND NOT EXISTS (SELECT 1 FROM project_tokens t \
@@ -344,7 +389,15 @@ impl SqlProjectStore {
     ) -> Result<bool, StoreError> {
         self.db.run(async {
             let mut tx = self.db.begin_write().await?;
-            let gone = drop_in(&mut tx, &self.tenant(), identity, daemon, path).await?;
+            let gone = drop_in(
+                &mut tx,
+                &self.tenant(),
+                identity,
+                daemon,
+                path,
+                &*self.holds,
+            )
+            .await?;
             tx.commit().await?;
             Ok(gone)
         })
@@ -381,7 +434,7 @@ impl SqlProjectStore {
                         (row.try_get("identity")?, row.try_get("path")?);
                     let kept = listed.iter().any(|(i, p)| *i == identity && *p == path);
                     if !kept {
-                        drop_in(&mut tx, &tenant, &identity, daemon, &path).await?;
+                        drop_in(&mut tx, &tenant, &identity, daemon, &path, &*self.holds).await?;
                     }
                 }
             }
@@ -394,15 +447,20 @@ impl SqlProjectStore {
     pub fn prune_empty_unplaced(&self) -> Result<u64, StoreError> {
         self.db.run(async {
             let mut tx = self.db.begin_write().await?;
-            let gone = sqlx::query(&format!(
-                "DELETE FROM project_registry WHERE tenant_id = $1 AND identity IN \
-                 (SELECT r.identity FROM project_registry r WHERE r.tenant_id = $1 \
-                 AND {EMPTY} AND {UNPLACED})"
+            let empty = sqlx::query(&format!(
+                "SELECT r.identity FROM project_registry r WHERE r.tenant_id = $1 \
+                 AND {EMPTY} AND {UNPLACED}"
             ))
             .bind(self.tenant())
-            .execute(&mut *tx)
-            .await?
-            .rows_affected();
+            .fetch_all(&mut *tx)
+            .await?;
+            let mut gone = 0;
+            for row in empty {
+                let identity: String = row.try_get("identity")?;
+                if !(self.holds)(&identity) {
+                    gone += delete_row(&mut tx, &self.tenant(), &identity).await?;
+                }
+            }
             tx.commit().await?;
             Ok(gone)
         })
@@ -496,6 +554,7 @@ async fn drop_in(
     identity: &str,
     daemon: &str,
     path: &str,
+    holds: &(dyn Fn(&str) -> bool + Send + Sync),
 ) -> Result<bool, sqlx::Error> {
     sqlx::query(
         "DELETE FROM project_placements \
@@ -507,17 +566,31 @@ async fn drop_in(
     .bind(path.to_owned())
     .execute(&mut **tx)
     .await?;
-    Ok(sqlx::query(&format!(
-        "DELETE FROM project_registry WHERE tenant_id = $1 AND identity = $2 AND identity IN \
-         (SELECT r.identity FROM project_registry r WHERE r.tenant_id = $1 \
-         AND {EMPTY} AND {UNPLACED})"
+    let empty = sqlx::query(&format!(
+        "SELECT 1 FROM project_registry r WHERE r.tenant_id = $1 AND r.identity = $2 \
+         AND {EMPTY} AND {UNPLACED}"
     ))
     .bind(tenant.to_owned())
     .bind(identity.to_owned())
-    .execute(&mut **tx)
+    .fetch_optional(&mut **tx)
     .await?
-    .rows_affected()
-        > 0)
+    .is_some();
+    if !empty || holds(identity) {
+        return Ok(false);
+    }
+    Ok(delete_row(tx, tenant, identity).await? > 0)
+}
+
+/// Delete row `identity` of `tenant`; how many went (0 or 1).
+async fn delete_row(tx: &mut WriteTx, tenant: &str, identity: &str) -> Result<u64, sqlx::Error> {
+    Ok(
+        sqlx::query("DELETE FROM project_registry WHERE tenant_id = $1 AND identity = $2")
+            .bind(tenant.to_owned())
+            .bind(identity.to_owned())
+            .execute(&mut **tx)
+            .await?
+            .rows_affected(),
+    )
 }
 
 fn allowlist_of(project: &str, kept: &str) -> Vec<String> {
@@ -533,20 +606,51 @@ fn allowlist_of(project: &str, kept: &str) -> Vec<String> {
 /// A project's kept Jira settings. A row that does not parse yields none (so an order leaves the
 /// daemon's own as they are), and the project is named in the log, never the row's contents.
 fn jira_of(project: &str, kept: Option<String>) -> Option<ProjectJira> {
-    let kept = kept?;
-    serde_json::from_str(&kept)
-        .map_err(|_| {
-            tracing::warn!(
-                project,
-                "a project's kept Jira settings do not parse; none are applied"
-            );
-        })
+    kept_json(
+        project,
+        kept,
+        "a project's kept Jira settings do not parse; none are applied",
+    )
+}
+
+/// A project's kept tracker setting (#2341). A row that does not parse yields none ("not set
+/// yet"), and the project is named in the log, never the row's contents.
+fn tracker_of(project: &str, kept: Option<String>) -> Option<ProjectTracker> {
+    kept_json(
+        project,
+        kept,
+        "a project's kept issue tracker does not parse; none is applied",
+    )
+}
+
+/// `kept` parsed as JSON; `None` when absent or unparseable, the latter logged as `warning`.
+fn kept_json<T: serde::de::DeserializeOwned>(
+    project: &str,
+    kept: Option<String>,
+    warning: &'static str,
+) -> Option<T> {
+    serde_json::from_str(&kept?)
+        .map_err(|_| tracing::warn!(project, "{warning}"))
         .ok()
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{allowlist_of, jira_of};
+    use super::{allowlist_of, jira_of, tracker_of};
+
+    #[test]
+    fn a_kept_tracker_that_does_not_parse_is_not_set() {
+        assert_eq!(tracker_of("p", None), None);
+        assert_eq!(tracker_of("p", Some("{not json".to_owned())), None);
+        let kept = tracker_of(
+            "p",
+            Some(r#"{"kind":"jira","github":{},"origin":"user"}"#.to_owned()),
+        );
+        assert_eq!(
+            kept.map(|t| t.kind),
+            Some(micold_core::project_registry::TrackerKind::Jira)
+        );
+    }
 
     #[test]
     fn kept_jira_settings_that_do_not_parse_apply_none() {

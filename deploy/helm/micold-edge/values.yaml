@@ -1,0 +1,70 @@
+# The control site this edge dials. All three are required: the chart refuses to render without them.
+controlSite:
+  # wss:// link endpoint of the control site (the orchestrator's link listener).
+  linkUrl: ""
+  # https:// enrollment endpoint of the control site, and the SHA-256 fingerprint of its CA (#1729).
+  enrollUrl: ""
+  caPin: ""
+
+# The one-time enrollment token. The operator creates the Edge CR on the control site, mints a token
+# for that name, and stores it in a Secret in this namespace; the chart only references the Secret.
+enrollment:
+  secretName: ""
+  secretKey: token
+
+edge:
+  # The Edge name on the control site (DNS-1123 label, at most 40 characters, no "--").
+  name: ""
+
+grafana:
+  enabled: true
+  # The Grafana base URL, and the Secret holding a service-account token (key `token`).
+  url: ""
+  tokenSecret: ""
+  tokenSecretKey: token
+  # false: mcp-grafana runs with --disable-write.
+  allowWrite: false
+
+kubernetes:
+  enabled: true
+  # Namespaces the MCP server may read; empty means the release namespace only.
+  namespaces: []
+  # A ClusterRole with get,list,watch. Needs acknowledgeClusterWide=true.
+  clusterWide: false
+  acknowledgeClusterWide: false
+  # false: kubernetes-mcp-server runs with --read-only. true removes the flag but grants no RBAC
+  # verb by itself: the verbs in writeVerbs are the grant.
+  allowWrite: false
+  # Extra verbs (create, update, patch, delete) for namespaced Roles when allowWrite is true.
+  writeVerbs: []
+
+runners:
+  # Optional runner Deployment; nothing is rendered for it in M1.
+  enabled: false
+
+# The tunnel client is the micold-daemon image (`micold-daemon edge`), like the orchestrator chart's.
+image:
+  repository: ghcr.io/jaroslawherod/micold-orchestrator
+  # Empty means the chart's appVersion.
+  tag: ""
+  # Optional sha256:... digest; when set it is appended to the tag.
+  digest: ""
+  pullPolicy: IfNotPresent
+
+# MCP server images, pinned by tag and digest (research R2, checked 2026-12-11).
+images:
+  grafana:
+    repository: docker.io/grafana/mcp-grafana
+    tag: "2.7.0"
+    digest: sha256:e01df3c489fd9efcc93c768b0bcc6db7d4884e2b814bd64a7c61f97f8249d67b
+  kubernetes:
+    repository: quay.io/containers/kubernetes_mcp_server
+    tag: v0.2.0
+    digest: sha256:2435ffc744a763df4df29369b222ff4dac98a23ac10493ecf464b7ececd483e0
+
+# Loopback ports of the MCP servers inside the pod.
+ports:
+  grafana: 8000
+  kubernetes: 8001
+
+resources: {}

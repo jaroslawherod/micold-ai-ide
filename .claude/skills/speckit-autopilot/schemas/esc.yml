@@ -1,0 +1,11 @@
+kind: esc
+about: The bot's escalation to the owner, written in the bot's own session. Plain YAML text, never through AskUserQuestion while #2487 is open.
+fields:
+  msg: {type: "const:ESC", example: ESC}
+  unit: {type: string, example: u2484}
+  issue: {type: int, example: 2484}
+  category: {type: "enum:category", example: scope}
+  why: {type: text, example: "The answer changes what ships"}
+  options: {type: list, of: string, min: 2, example: ["Merge now (Recommended)", "Wait"]}
+  recommended: {type: string, example: "Merge now"}
+  blocks: {type: text, required: false, about: "what waits"}

@@ -186,6 +186,8 @@ pub struct TokenService {
     pub(super) files: ValueFiles,
     /// The upstream credentials of the MCP relay (#2175 M16), on the same store.
     pub upstreams: super::upstreams::UpstreamService,
+    /// Each project's Jira API token (#2341, research R2), under `<data_dir>/jira-tokens`.
+    pub(super) jira_tokens: super::jira_tokens::JiraTokenStore,
     audit: SqlAuditStore,
     clock: Arc<dyn Clock>,
 }
@@ -201,7 +203,10 @@ impl TokenService {
         let tenant = TenantId::default();
         let service = Self {
             rows: SqlTokenStore::new(Arc::clone(&db), tenant.clone()),
-            projects: SqlProjectStore::new(Arc::clone(&db), tenant.clone()),
+            projects: SqlProjectStore::new(Arc::clone(&db), tenant.clone()).holding({
+                let jira_tokens = super::jira_tokens::JiraTokenStore::new(data_dir);
+                move |identity| jira_tokens.saved(identity)
+            }),
             setups: SqlSetupStore::new(Arc::clone(&db), tenant.clone()),
             migrations: SqlMigrationStore::new(Arc::clone(&db), tenant.clone()),
             importing: std::sync::Mutex::new(()),
@@ -214,6 +219,7 @@ impl TokenService {
                 data_dir,
                 Arc::clone(&clock),
             )?,
+            jira_tokens: super::jira_tokens::JiraTokenStore::new(data_dir),
             audit: SqlAuditStore::new(db, tenant),
             clock,
         };

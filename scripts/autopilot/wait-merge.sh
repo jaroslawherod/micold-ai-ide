@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# Wait for a PR's `ci complete` check on its current head, then rebase-merge it on green.
+# Wait for a PR's `ci complete` check on its current head, then squash-merge it on green.
 #
 # Usage: wait-merge.sh <pr> [--no-merge|--squash]
-#   --squash   squash-merge instead of rebase-merge
+#   --squash   the default, kept for callers that name it: branches take main by merge, so the PR
+#              lands as one squash commit (a rebase-merge cannot replay a merge from main)
 #   --no-merge stop at green and merge nothing (the verdict guard is skipped)
-# Tooling-only diffs: when `ci complete` is red, the diff is autopilot tooling only (diff-class.sh) and a green
-# local gate (scripts/gate.sh / `mise run gate`) is recorded for the head's tree, the merge proceeds with
+# Tooling-only diffs: when `ci complete` is red, the diff is autopilot tooling only (diff-class.sh) and an
+# optional local gate (scripts/gate.sh / `mise run gate`, run by a human) is recorded for the head's tree, the merge proceeds with
 # `--admin`, after SKIPPED-CI is printed, written to <log-dir>/pr-<pr>-skipped-checks.txt and commented on the
 # PR. The caller records it in the ledger and the epic checklist. Any product change keeps the full CI requirement.
 # Before any merge it runs verdict-guard.sh: a head whose approved review covers another head is refused.
@@ -29,8 +30,8 @@
 set -uo pipefail
 
 pr="${1:?usage: wait-merge.sh <pr> [--no-merge|--squash]}"
-merge=1; method=--rebase
-case "${2:-}" in --no-merge) merge=0 ;; --squash) method=--squash ;; esac
+merge=1; method=--squash
+case "${2:-}" in --no-merge) merge=0 ;; esac
 poll="${AUTOPILOT_POLL:-20}"
 checkless_after="${AUTOPILOT_CHECKLESS_AFTER:-300}"
 max_wait="${AUTOPILOT_MAX_WAIT:-21600}"

@@ -60,3 +60,26 @@ describe("wire.ts maps a session's model (#2344)", () => {
     expect(snapshotFromWire(snapshot).sessions[0]).not.toHaveProperty("model");
   });
 });
+
+// #1957 M1: a provisioned daemon crosses the wire unchanged, in the snapshot and in a change batch.
+const wireProvisioned: Wire.ProvisionedSummary = { id: "pv1", name: "dev", kind: "kubernetes", desired: "running", state: "running" };
+
+describe("wire.ts maps a provisioned daemon (#1957)", () => {
+  it("passes the snapshot's provisioned list through", () => {
+    expect(snapshotFromWire({ ...snapshotOf([]), provisioned: [wireProvisioned] }).provisioned).toEqual([wireProvisioned]);
+  });
+
+  it("leaves provisioned out when the list is empty", () => {
+    expect(snapshotFromWire({ ...snapshotOf([]), provisioned: [] })).not.toHaveProperty("provisioned");
+  });
+
+  it("maps a provisioned upsert", () => {
+    const change = changeFromWire({ seq: 3, kind: "upsert", entity: { type: "provisioned", value: wireProvisioned } } as Wire.Change);
+    expect(change).toEqual({ seq: 3, kind: "upsert", entity: { type: "provisioned", value: wireProvisioned } });
+  });
+
+  it("maps a provisioned remove", () => {
+    const change = changeFromWire({ seq: 4, kind: "remove", entity: { type: "provisioned", id: "pv1" } } as Wire.Change);
+    expect(change).toEqual({ seq: 4, kind: "remove", entity: { type: "provisioned", id: "pv1" } });
+  });
+});

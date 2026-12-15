@@ -234,6 +234,19 @@ impl Api {
         daemon.listed_online(&self.orchestrator).await;
         daemon
     }
+
+    /// [`Self::daemon`] with the daemon's state handed back, so a test can read what a request did.
+    pub async fn daemon_and_state(
+        &self,
+        id: &str,
+        mut catalog: Catalog,
+    ) -> (LinkedDaemon, Arc<DaemonState>) {
+        catalog.set_daemon_id(id.parse().unwrap());
+        let state = Arc::new(DaemonState::new(catalog));
+        let daemon = LinkedDaemon::link_state(&self.orchestrator, id, state.clone());
+        daemon.listed_online(&self.orchestrator).await;
+        (daemon, state)
+    }
 }
 
 /// A directory whose list the test sets.

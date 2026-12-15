@@ -9,10 +9,24 @@
 use std::cmp::Ordering;
 use std::fmt;
 
-use crate::overview::PrCounts;
 use crate::pull_request::{
     newest_first, BranchPrState, CheckStatus, PrState, PullRequestStatus, ReviewState,
 };
+
+/// How many pull requests a branch has, as the status reading counts them (data-model *PrCounts*):
+/// those of this repository, not forks, among the newest ten of a group. A full page reads as *10+*
+/// (feature 1123, FR-006); a full page with a fork's pull request reads its own count with *+*.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct PrCounts {
+    /// Open, drafts included.
+    pub open: u8,
+    /// Merged.
+    pub merged: u8,
+    /// There may be more open ones than `open`.
+    pub open_capped: bool,
+    /// There may be more merged ones than `merged`.
+    pub merged_capped: bool,
+}
 
 /// How many rows a collapsed card shows (FR-002).
 const COLLAPSED_ROWS: usize = 2;
@@ -204,11 +218,10 @@ impl StatusPhrase {
     /// The phrase in words; the first three are the card's attention reasons' own words, so a
     /// card's header and its rows name the same pull request alike (feature 813).
     pub fn label(self) -> &'static str {
-        use crate::overview::CardReason;
         match self {
-            Self::ChecksFailing => CardReason::ChecksFailing.label(),
-            Self::ChangesRequested => CardReason::ChangesRequested.label(),
-            Self::MergeConflict => CardReason::MergeConflict.label(),
+            Self::ChecksFailing => "checks failing",
+            Self::ChangesRequested => "changes requested",
+            Self::MergeConflict => "merge conflict",
             Self::ChecksPending => "checks pending",
             Self::Approved => "approved",
             Self::ChecksPassing => "checks passing",

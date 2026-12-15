@@ -1,6 +1,6 @@
 // The orchestrator API boundary (#1735, contracts/orchestrator-api.md and transport.md). The app gets
 // an `Api` only from its `ApiProvider`; the mock and the real client (#1732, #1733) both implement it.
-import type { ChecksState, ContentEntry, ErrorCode, PermissionChoice, PermissionPrompt, PermissionResolution, PromptAnswer, PromptImage, PullRequestState, ReviewDecision, TurnUsage } from "./generated/client-api";
+import type { ChecksState, ContentEntry, ErrorCode, PermissionChoice, ProjectTracker, PermissionPrompt, MemorySnapshot, PermissionResolution, PromptAnswer, PromptImage, PullRequestState, ReviewDecision, TurnUsage } from "./generated/client-api";
 import type { AuthProvider, Change, ConnectionState, DaemonId, DaemonStatus, LocationId, PermissionMode, ProjectId, SessionId, Snapshot } from "./types";
 
 export type Unsubscribe = () => void;
@@ -24,6 +24,8 @@ export interface PendingConfirmation {
   /** A worktree delete: files and commits it would lose. */
   unsavedFiles?: number;
   unpushedCommits?: number;
+  /** The agent's call no longer waits; it applies the answer when it asks again, and `expiresInMs` is the retained period's time left (#2349). */
+  retained: boolean;
 }
 
 export interface OrchestratorApi {
@@ -37,6 +39,8 @@ export interface OrchestratorApi {
   readSession(ref: SessionRef, options?: TranscriptOptions): Promise<ContentEntry[]>;
   /** Connection state for the banner. */
   connection: { get(): ConnectionState; subscribe(cb: (s: ConnectionState) => void): Unsubscribe };
+  /** The signed-in caller's role (#1736 FR-001): from `auth_ok`, then each `role_changed`. */
+  caller: { get(): CallerRole; subscribe(cb: (role: CallerRole) => void): Unsubscribe };
   /** Leave `offline` and connect again now. */
   retry(): void;
   /** The agent provider ids a daemon offers, in its order (#2061 FR-001). */
@@ -48,6 +52,8 @@ export interface OrchestratorApi {
   createSession(where: LocationRef, kind: NewSessionKind, options?: { structured?: boolean; prompt?: string; permissionMode?: PermissionMode }): Promise<SessionId>;
   /** Stops a session on its daemon; an ended or unknown one resolves too. */
   endSession(ref: TerminalRef): Promise<void>;
+  /** Clears a session's "lost to OOM" marker (#2383 FR-011); the feed upserts the session without it. */
+  dismissLostToOom(ref: TerminalRef): Promise<void>;
   /** Sets a session's display name, or clears it with `null` (#2061 FR-013); the feed upserts it. */
   renameSession(ref: TerminalRef, name: string | null): Promise<void>;
   /** Opens a session's terminal stream from `from` (absent: from the oldest retained byte). */
@@ -194,6 +200,10 @@ export interface OrchestratorApi {
   listProjectRegistry(): Promise<RegistryProjectEntry[]>;
   /** Changes one registry project, adding it when its identity is new; an absent field is kept, `token: null` clears the mapping. Refused `not_found` for an unknown token or identity, `forbidden` for a non-owner. */
   updateProject(project: string, patch: RegistryPatch): Promise<RegistryProjectEntry[]>;
+  /** Saves a project's Jira API token, or removes it with `null` or blank text; resolves with whether one is saved, never the value (#2341, FR-006). Refused `refused` `unknown_project` for an unknown project, `forbidden` for a non-owner. */
+  setProjectJiraToken(project: string, token: string | null): Promise<boolean>;
+  /** Dismisses a project's one-time tracker notice so the migration never sets it again (#2341). */
+  dismissTrackerNotice(project: string): Promise<void>;
   /** Deletes a registry project placed nowhere with its mappings and `removeCredentials`, which must be exactly the upstream credentials only it uses (#2277, FR-003). Refused `still_placed`, `unknown_project`, `credentials_changed`; `forbidden` for a non-owner. */
   deleteProject(project: string, removeCredentials: string[]): Promise<RegistryProjectEntry[]>;
   /** The daemon's issue label to commit type mapping, in order. */
@@ -299,8 +309,15 @@ export interface RegistryProjectEntry {
   defaultPrompt: string | null;
   /** The longest default prompt it may hold, in characters (FR-018). */
   defaultPromptMax: number;
+  /** Its issue tracker (#2341); null until set, when the serving daemon's switches apply. */
+  tracker: ProjectTracker | null;
+  /** A Jira API token is saved for it (#2341, FR-006); never the value. */
+  jiraTokenSaved: boolean;
   placements: RegistryPlacement[];
 }
+
+/** How `deleteProject` names a project's saved Jira API token among the credentials it removes (#2341, FR-015); the orchestrator's `jira_tokens::CREDENTIAL_NAME`. */
+export const JIRA_TOKEN_CREDENTIAL = "Jira API token";
 
 /** A project's Jira settings in the registry (#2126 M8): its connection (never a token) and its issue-link base URL. */
 export interface ProjectJiraSettings {
@@ -321,6 +338,8 @@ export interface RegistryPatch {
   jira?: ProjectJiraSettings;
   /** Replaces the default prompt (#2277); null or empty clears it. A text that does not parse is refused `unknown_placeholder` or `unbalanced_brace`, one over `defaultPromptMax` `too_long`, and nothing is saved. */
   defaultPrompt?: string | null;
+  /** Replaces the issue tracker whole (#2341); a set tracker is changed, never cleared. */
+  tracker?: ProjectTracker;
 }
 
 export type GithubTokenRemoval = { kind: "removed"; tokens: GithubTokenEntry[] } | { kind: "confirm"; projects: string[] };
@@ -629,6 +648,8 @@ export interface DaemonDetail {
   envNotice?: string[];
   /** Its certificate, for a daemon that enrolled with one (#1729 FR-022). */
   cert?: DaemonCert;
+  /** Its last reported memory state (#2383, FR-013); absent when it reported none or has no cgroup figures. */
+  memory?: MemorySnapshot;
 }
 
 /** Where an enrolled daemon's certificate stands; "renewing" is a hint the UI derives from the expiry, never a state. */
@@ -641,6 +662,19 @@ export interface DaemonCert {
 
 /** A user's role (#1733). */
 export type UserRole = "owner" | "operator" | "viewer";
+
+/** The signed-in caller's role as the client knows it (#1736): `unknown` until the server says. */
+export type CallerRole = UserRole | "unknown";
+
+/** The one rule the UI asks (#1736 FR-002): only an owner or operator may change anything. */
+export function mayChange(role: CallerRole): boolean {
+  return role === "owner" || role === "operator";
+}
+
+/** A role string from the wire as the client holds it: anything it does not know is `unknown`. */
+export function callerRoleOf(role: unknown): CallerRole {
+  return role === "owner" || role === "operator" || role === "viewer" ? role : "unknown";
+}
 
 /** One sign-in identity linked to a user (#1953 FR-001). */
 export interface UserIdentity {
@@ -831,7 +865,7 @@ export interface TerminalHandle {
   onOutput(cb: (event: TerminalEvent) => void): Unsubscribe;
 }
 
-export type { ChecksState, ContentEntry, PermissionChoice, PermissionPrompt, PermissionResolution, PromptAnswer, PromptImage, PullRequestState, ReviewDecision, TurnUsage };
+export type { ChecksState, ContentEntry, MemorySnapshot, PermissionChoice, PermissionPrompt, PermissionResolution, PromptAnswer, PromptImage, PullRequestState, ReviewDecision, TurnUsage };
 
 /** What a transcript shows (#2061 T266). `raw`: also thinking and the CLI lines no other entry
  * shows (kinds `thinking` and `raw`); entries are numbered within what is shown. */

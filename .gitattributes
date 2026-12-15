@@ -22,9 +22,6 @@ crates/micold-core/tests/fixtures/gh/pr_*.txt -text
 # the synthetic `tolerance.jsonl` carries one `\r\n` line on purpose: the line splitter is tested on
 # the bytes as written.
 crates/micold-core/tests/fixtures/stream-json/*.jsonl -text
-# #940's synthetic markdown fixture holds a CRLF paragraph and list on purpose: the markdown model
-# is tested on the bytes as written (CRLF text gives the blocks LF text gives).
-crates/micold-core/tests/fixtures/stream-json/markdown-subset.md -text
 
 # The documentation set (feature 023).
 #
@@ -52,12 +49,22 @@ specs/**      micold-docs
 # Scoped to `skills/` rather than all of `.claude/` because the rest of that directory is the app's
 # own runtime state (`worktrees/`, local settings), which is untracked and not prose.
 .claude/skills/** micold-docs
+# Sub-agent definitions (#2476): prose the agent reads. `scripts/autopilot/agent-hook.sh` only tests that
+# one exists; the autopilot shell suite builds its own. `docs check` runs scripts/check-doc-set-complete.sh
+# (frontmatter present, linked files exist) instead of any test.
+.claude/agents/** micold-docs
+# The orchestrator bot's task books and ledgers (untracked today; declared so one that is tracked is docs).
+.orchestrator/** micold-docs
 
-# Compiled into the binary, so a build input rather than documentation: micold-core's
-# `metadata.rs` does `include_str!("../../../CHANGELOG.md")` so the app can show a "what's new"
-# view with no filesystem or network access (Constitution Principle IV). Changing it changes the
-# artifact, so it takes the full pipeline. Must stay after `/*.md`, which sets the attribute.
-/CHANGELOG.md -micold-docs
+# Spec Kit prose the coding agent reads (#2523): the constitution and its history, the document
+# templates, and the extension command and template markdown. Checked for readers: no crate, script,
+# workflow or test opens them; only `.specify/scripts/bash/*` (code, left undeclared) resolves
+# templates, and nothing in CI runs those. The rest of `.specify/` -- scripts, JSON and YAML config,
+# manifests, registries, workflows, extension README/LICENSE -- stays code.
+.specify/memory/**                micold-docs
+.specify/templates/**             micold-docs
+.specify/extensions/*/commands/** micold-docs
+.specify/extensions/*/templates/** micold-docs
 
 # Read by a test, so a test input rather than documentation: feature 027's §A table is the list of
 # gates the three-platform matrix is claimed to run, and
@@ -160,6 +167,12 @@ scripts/basic-image-hash.sh           micold-daemon-runtime
 deploy/helm/**                        micold-kube
 /Dockerfile.orchestrator              micold-kube
 scripts/e2e-kind.sh                   micold-kube
+# The production and policy kind jobs (#1740 M5): their scripts, clusters, Gateway and daemon example.
+scripts/e2e-kind-prod.sh              micold-kube
+scripts/e2e-kind-policy.sh            micold-kube
+scripts/e2e-kind-common.sh            micold-kube
+deploy/e2e/gateway.yaml               micold-kube
+deploy/examples/**                    micold-kube
 scripts/install-kube-tools.sh         micold-kube
 # The chart job's own check and the tests only it runs.
 scripts/chart-check.sh                micold-kube
@@ -167,6 +180,7 @@ scripts/tests/chart-conformance.test.sh micold-kube
 scripts/tests/chart-check.test.sh     micold-kube
 scripts/tests/install-kube-tools.test.sh micold-kube
 scripts/tests/e2e-kind.test.sh         micold-kube
+scripts/tests/e2e-kind-common.test.sh  micold-kube
 # The local kind stack (#1732 M5): its cluster, web image, scripts and their tests.
 deploy/kind/**                        micold-kube
 /Dockerfile.web                       micold-kube
@@ -190,7 +204,6 @@ crates/micold-daemon/**               micold-kube
 /Cargo.lock                           micold-kube
 /.cargo/config.toml                   micold-kube
 /.dockerignore                        micold-kube
-/CHANGELOG.md                         micold-kube
 crates/*/Cargo.toml                   micold-kube
 # The workflow itself: an edit to the job's steps is proven by the PR that makes it.
 /.github/workflows/ci.yml             micold-kube
@@ -215,3 +228,56 @@ packages/protocol/**                  micold-client
 # No path is declared `micold-user-facing` since the desktop app was retired (#1959), so the gate does
 # not fire until the web client's screens are declared.
 docs/user-guide/** micold-user-guide
+
+# `micold-rust` marks paths that can change the Rust build, lint or tests (#2382): the `rust` output
+# of scripts/classify-change.sh is true when ANY touched path carries it. The set is deliberately wide (an
+# undeclared path is false, so add a new Rust-affecting path here), wider than `crates/**`: every file a Rust test or a shell suite under
+# `scripts/tests` can read is in it. A path in no set (apps/client/**, docs, most of .claude) cannot
+# change a Rust result; a new path that does must be added here, and `scripts/tests/classify-change.test.sh`
+# pins the classes. The docs a test reads are the `-micold-docs` exceptions above.
+crates/**                             micold-rust
+/Cargo.toml                           micold-rust
+/Cargo.lock                           micold-rust
+/clippy.toml                          micold-rust
+/rustfmt.toml                         micold-rust
+/rust-toolchain*                      micold-rust
+/mise.toml                            micold-rust
+.cargo/**                             micold-rust
+.config/**                            micold-rust
+/.dockerignore                        micold-rust
+/Dockerfile*                          micold-rust
+/package.json                         micold-rust
+/release-please-config.json           micold-rust
+/.release-please-manifest.json        micold-rust
+deploy/**                             micold-rust
+packaging/**                          micold-rust
+assets/**                             micold-rust
+scripts/**                            micold-rust
+.github/workflows/**                  micold-rust
+.github/actions/**                    micold-rust
+.claude/settings.json                 micold-rust
+.claude/agents/**                     micold-rust
+# Generated from the Rust API types and checked against them (`api-types.test.sh`).
+packages/protocol/**                  micold-rust
+# Docs a Rust test or shell suite reads (the `-micold-docs` exceptions above).
+/specs/027-sandboxed-daemon-runtime/quickstart.md          micold-rust
+/specs/028-client-managed-daemon/quickstart.md             micold-rust
+/specs/003-material-design-layout/contracts/settings-schema.md micold-rust
+/specs/006-real-terminal-emulator/contracts/settings-schema.md micold-rust
+/specs/027-sandboxed-daemon-runtime/contracts/sandbox-settings-schema.md micold-rust
+/specs/orchestrator/contracts/routed-envelope.md           micold-rust
+/specs/orchestrator/contracts/client-routing.md            micold-rust
+/specs/010-daemon-session-persistence/spec.md             micold-rust
+/specs/014-hide-agent-worktrees/spec.md                   micold-rust
+/specs/029-worktree-provenance/spec.md                    micold-rust
+/specs/582-attach-provider-worktrees-sessions/spec.md     micold-rust
+/docs/user-guide/worktrees-and-sessions.md                 micold-rust
+/docs/user-guide/reviewing-changes.md                      micold-rust
+# Read by shell suites under scripts/tests (site stage and checks, docs and skill greps, the token
+# drift check, the autopilot eval, this file itself), so a change to them can change a result.
+/docs/user-guide/**                   micold-rust
+.claude/skills/**                     micold-rust
+site/**                               micold-rust
+evals/**                              micold-rust
+/.gitattributes                       micold-rust
+apps/client/src/theme/tokens.generated.ts micold-rust

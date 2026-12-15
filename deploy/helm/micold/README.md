@@ -27,11 +27,16 @@ else podman; `MICOLD_CONTAINER_RUNTIME` picks one (`scripts/container-runtime.sh
 | `orchestrator.enroll.enabled=true` | `--enroll-listen=0.0.0.0:8444`, `--public-url`, the `<release>-orchestrator-enroll` `Service` |
 | `orchestrator.ca.secret` | the `ca-seed` init container |
 | `web.enabled=true` | also a web `Deployment` and `Service` (needs `web.image.repository`) |
+| `networkPolicy.enabled=true` | a `NetworkPolicy` for the orchestrator pod and one for the web pod (see *Network policy*) |
+| `serviceMonitor.enabled=true` | a Prometheus Operator `ServiceMonitor` on the ops Service (needs `monitoring.coreos.com/v1`) |
+| `cloudnativepg.enabled=true` | a CloudNativePG `Cluster` `<release>-db` whose app Secret feeds the database URL (needs `postgresql.cnpg.io/v1`) |
 
 With `ops.enabled` the orchestrator runs `--ops-addr=0.0.0.0:<ops.port>`: `GET /healthz` answers
 200 whenever the process does, `GET /readyz` 200 once the registry is loaded and the link listener
 is bound (503 before). The startup and liveness probes use `/healthz`, the readiness probe `/readyz`,
-and the `<release>-orchestrator` Service exposes the port. No `/metrics` yet (#1742).
+and the `<release>-orchestrator` Service exposes the port. `GET /metrics` answers Prometheus text
+(#1742), and the pod carries `prometheus.io/scrape: "true"`, `prometheus.io/port: <ops.port>` and
+`prometheus.io/path: /metrics`, so an annotation-driven Prometheus scrapes it.
 
 Every pod runs as UID 65532 with `runAsNonRoot`, a read-only root filesystem, no privilege
 escalation, all capabilities dropped, the `RuntimeDefault` seccomp profile and no service account
@@ -48,11 +53,21 @@ registry is `orchestrator/registry.json` inside it), `--socket=/run/micold/orche
 | `image.repository` | `ghcr.io/jaroslawherod/micold-orchestrator` | |
 | `image.tag` | the chart's `appVersion` | CI and the kind harness use `dev` |
 | `image.pullPolicy` | `IfNotPresent` | |
-| `state.mode` | `file` | `file` or `postgres` (needs `postgres.enabled` or `database.existingSecret`); anything else fails to render |
+| `state.mode` | `file` | `file` or `postgres` (needs exactly one of `postgres.enabled`, `database.existingSecret` and `cloudnativepg.enabled`); anything else fails to render |
+| `provisioner.enabled` | `false` | `true`: the orchestrator may create daemon pods in `provisioner.namespace` (#1957). Renders a ServiceAccount `<release>-provisioner` (the orchestrator pod uses it and mounts its token), a `Role` and a `RoleBinding`. Needs `state.mode=postgres`; with `file` it fails to render. Off, none of these exist |
+| `provisioner.namespace` | `""` | The one sessions namespace. Empty uses the release namespace |
+| `provisioner.advertiseUrl` | `""` | The in-cluster URL provisioned daemons dial; sets `MICOLD_PROVISION_ADVERTISE_URL`. Empty derives the link Service URL (`https://<release>-orchestrator-link.<namespace>.svc:<link.port>`) |
 | `state.persistence.enabled` | `true` | `false` loses the registry with the pod |
 | `state.persistence.size` | `1Gi` | |
 | `state.persistence.storageClass` | `""` | empty uses the cluster default |
 | `database.existingSecret` | `""` | `state.mode=postgres`: a Secret holding the database URL under `url` |
+| `cloudnativepg.enabled` / `instances` / `storage.size` / `storage.storageClass` | `false` / `1` / `1Gi` / `""` | a CloudNativePG `Cluster`; its `<release>-db-app` Secret's `uri` is the database URL; needs `state.mode=postgres` |
+| `serviceMonitor.enabled` / `interval` / `labels` | `false` / `30s` / `{}` | a `ServiceMonitor` of the ops Service's `ops` port, `/metrics`; needs `ops.enabled` |
+| `networkPolicy.enabled` | `false` | the two policies below |
+| `networkPolicy.clusterCIDRs` | `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16` | the `except` of the port 443 egress rule; see the caveat below |
+| `networkPolicy.dns` | kube-dns in `kube-system` | `namespaceSelector` and `podSelector` of the DNS pods |
+| `networkPolicy.gateway` / `monitoring` | `{}` | `namespaceSelector` and `podSelector` of the gateway or ingress controller (API and web ports) and of Prometheus (ops port); required while their port is in use |
+| `networkPolicy.database` | `{}` | `cidr` or `podSelector`, and `port` (5432), for `database.existingSecret`; required with it |
 | `postgres.enabled` / `image` / `size` / `storageClass` | `false` / pinned `postgres:18.7-alpine3.24` / `1Gi` / `""` | a single-instance Postgres for `state.mode=postgres` |
 | `orchestrator.api.enabled` / `port` | `false` / `8730` | the client API on the pod's loopback, reached with `kubectl port-forward` |
 | `orchestrator.api.bindAll` | `false` | every pod address; needs a provider in `orchestrator.auth.config` |
@@ -63,6 +78,8 @@ registry is `orchestrator/registry.json` inside it), `--socket=/run/micold/orche
 | `orchestrator.enroll.service.type` / `annotations` | `ClusterIP` / `{}` | |
 | `orchestrator.podAnnotations` | `{}` | extra pod annotations, for example a reloader annotation (see below) |
 | `orchestrator.terminationGracePeriodSeconds` | `30` | 1 to 600; it must exceed the orchestrator's drain time (#1742). 30 is Kubernetes' default and renders nothing |
+| `orchestrator.limits.sessionRequestsPerSecond` | `20` | requests a second one `/api/ws` connection (one browser tab) may send; a positive integer, or `"off"` for no limit. Over the budget a request gets a `rate_limited` error and the connection stays open. Per replica: the aggregate is the value times the replicas. Rendered into `[limits]` of the orchestrator's `daemon.toml` |
+| `orchestrator.limits.sessionRequestBurst` | `100` | the burst one connection may spend at once; a positive integer, ignored with `"off"` |
 | `link.enabled` / `port` | `false` / `8443` | the daemon-link listener (mTLS, terminated by the orchestrator) |
 | `link.tls.secret` | `""` | a Secret with `tls.crt` and `tls.key`, signed by the orchestrator CA and naming the link host; mounted read-only at `/etc/micold/link-tls` |
 | `link.service.type` / `annotations` / `loadBalancerClass` / `externalTrafficPolicy` | `LoadBalancer` / `{}` / `""` / `""` | the link Service. `ClusterIP` suits a `TLSRoute` |
@@ -77,11 +94,12 @@ registry is `orchestrator/registry.json` inside it), `--socket=/run/micold/orche
 | `link.tlsRoute.enabled` / `host` / `parentRefs` / `apiVersion` | `false` / `""` / `[]` / `v1alpha2` | a `TLSRoute` passing the link's TLS through to the link Service (the orchestrator terminates it, so the daemon's client certificate arrives). Needs `link.enabled`; the Gateway listener must be `protocol: TLS`, `tls.mode: Passthrough`; set `link.service.type=ClusterIP` to skip the LoadBalancer. `apiVersion` follows the installed Gateway API channel |
 | `orchestrator.allowOrigins` | `[]` | web origins allowed to open `/api/ws` |
 | `daemons.count` / `demo` / `seedImage` | `0` / `false` / pinned `alpine/git` | daemons as sidecars of the orchestrator pod (`ci/local.yaml` sets `count: 2` for `mise run local-stack`); `demo=true` seeds a demo project with two sessions on daemon 0 only (`seed-0`), for tests only |
+| `daemons.mode` | `pod` | `pod` (the default since #2492; with `daemons.count=0` it renders no daemon): a StatefulSet `<release>-daemon` of `daemons.count` pods, each with its own PVC (`daemons.storage.size`, `storageClass`) for its daemon directory, named `local-<ordinal>`, dialling the link Service over mTLS. The pod runs `micold-daemon enroll` once with the token `token-<ordinal>` of the Secret `daemons.enroll.tokenSecret`, pinning the CA by `daemons.enroll.caSha256`. Needs `link.enabled`, `orchestrator.enroll.enabled` and `daemons.image` (a shell); a missing one fails the render. `daemons.resources` is the pod's container resources; `envByIndex` and the test daemon apply to sidecars only. See `ci/daemon-pods.yaml`. `sidecar`: the daemons are containers of the orchestrator pod; it stays selectable (`ci/local.yaml` sets it) until a later release removes it |
 | `ops.enabled` / `ops.port` | `true` / `9090` | the ops listener, its Service and the probes |
 | `web.enabled` | `false` | renders nothing when false |
 | `web.image.repository` / `tag` / `pullPolicy` | `ghcr.io/jaroslawherod/micold-web` / `appVersion` / `IfNotPresent` | |
 | `web.containerPort` / `web.service.port` | `8080` / `80` | |
-| `daemons.resources` | requests `cpu: 500m`, `memory: 512Mi`; limits `cpu: "4"`, `memory: 6Gi` | requests and limits of every daemon sidecar container (`daemon-<i>`) and of no other container; a key set to `null` removes it (a request removed while its limit stays becomes equal to the limit) (#2317) |
+| `daemons.resources` | requests `cpu: 500m`, `memory: 512Mi`; limits `cpu: "4"`, `memory: 8Gi` | requests and limits of every daemon sidecar container (`daemon-<i>`) and of no other container; a key set to `null` removes it (a request removed while its limit stays becomes equal to the limit) (#2317) |
 | `resources` | `{}` | the orchestrator container's requests and limits |
 
 | `testDaemon.enabled` | `false` | test only (`ci/e2e.yaml`): a second container, same image, running `micold-daemon e2e-link idle` on the shared `/run/micold` volume |
@@ -96,6 +114,17 @@ for it: roll out (`kubectl rollout restart`) after changing one. The link listen
 certificate and key once at start, so a renewed link certificate needs a restart before
 `renewBefore` too; add a reloader annotation in `orchestrator.podAnnotations` to automate it.
 Secrets are mounted by name as files, never as values or environment variables.
+
+### The provisioner's Role
+
+With `provisioner.enabled=true` the chart renders one namespaced `Role` in `provisioner.namespace`:
+`pods` and `persistentvolumeclaims` with `create`, `get`, `list`, `delete`, and `secrets` with the
+same verbs plus `update`. There is no `ClusterRole` or `ClusterRoleBinding`, no `watch`, `patch`,
+`pods/exec` or `pods/portforward`, and no access to `events`, `configmaps` or `namespaces`; the
+cluster refuses the credentials anywhere outside that namespace. `provisioner.namespace` must already exist (the chart does not create it); leave it empty only if the orchestrator's own Secrets (database URL, CA, link TLS) may be read by its token, since the Role then covers the release namespace. The orchestrator also gets
+`MICOLD_PROVISION_POD_NAMESPACE`. The example daemon StatefulSet gets no ServiceAccount and no token.
+When the Edge controller is also on, its `Role` is bound to the provisioner's ServiceAccount, since
+a pod has one.
 
 ## Exposing it
 
@@ -112,6 +141,28 @@ timeout cuts it: set `gateway.backendTrafficPolicy.enabled=true`. With ingress-n
 `ci/exposure.yaml` renders every route and certificate; `scripts/chart-check.sh` validates them
 with kubeconform against the public CRD schema catalogue (override with `CRD_CATALOGUE`) and, on a
 failure, says which CRD versions it looked for.
+
+## Network policy, monitoring and the database
+
+`networkPolicy.enabled` renders two policies; the cluster's CNI must enforce them (kind's default
+does not). The orchestrator may reach DNS, the database (the chart's Postgres, the CloudNativePG
+pods, or `networkPolicy.database` with `database.existingSecret`) and TCP 443 outside
+`networkPolicy.clusterCIDRs`, and nothing else. It accepts the API port from `networkPolicy.gateway`,
+the link and enroll ports from anywhere, and the ops port from `networkPolicy.monitoring`; kubelet
+probes come from the node, which the supported CNIs allow. The web pod accepts its port from
+`networkPolicy.gateway` and opens no egress.
+
+**`clusterCIDRs` caveat.** The 443 rule is "anywhere except these ranges", so it only keeps the
+orchestrator out of the cluster if the ranges are the cluster's real pod and service CIDRs. The
+defaults are the three private ranges, which cover most clusters; a cluster that uses other ranges
+(for example `100.64.0.0/10`) must set them, or pods there stay reachable on 443.
+
+The `Cluster` carries `helm.sh/resource-policy: keep`, so `helm uninstall` leaves it and its data; delete it yourself. The policy confines the daemon sidecars too (`daemons.count>0` is a test setup); `daemons.mode=pod` pods are not selected by these policies and the 443 rule is IPv4 (`0.0.0.0/0`).
+
+`serviceMonitor.enabled` scrapes the ops port's `/metrics`; the endpoint itself is #1742, so the target stays down until it merges. Both it
+and `cloudnativepg.enabled` fail the render with the CRD named when the CRD is missing
+(`capabilityChecks=false` skips this). With `cloudnativepg.enabled` the chart projects the
+CloudNativePG app Secret's `uri` key as `database/url`; `ci/policy.yaml` renders all three.
 
 ## Checking it
 

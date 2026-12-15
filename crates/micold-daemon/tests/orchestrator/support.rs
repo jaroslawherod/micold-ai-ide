@@ -250,12 +250,12 @@ pub fn preamble_codec() -> LengthDelimitedCodec {
         .new_codec()
 }
 
-/// The announcement of a current-version host daemon named `id`.
+/// The announcement of a current-version pod (kubernetes) daemon named `id`.
 pub fn announcement(id: &str) -> LinkAnnouncement {
     LinkAnnouncement {
         format: 1,
         id: WireDaemonId::new(id).expect("a valid id"),
-        kind: Kind::Container,
+        kind: Kind::Kubernetes,
         name: format!("Daemon {id}"),
         protocol_version: PROTOCOL_VERSION,
         capabilities: BTreeSet::from(["sessions".to_owned(), "git".to_owned()]),

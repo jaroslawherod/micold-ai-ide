@@ -254,6 +254,7 @@ async fn an_owner_revokes_an_enrolled_daemon_and_the_list_names_its_certificate_
         capabilities: Vec::new(),
         cert: None,
         env_notice: Vec::new(),
+        memory: None,
     };
     let service = Arc::clone(&rig.service);
     let rows = with_certs(Some(service), vec![detail(&daemon), detail("plain")], now())

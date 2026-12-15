@@ -23,11 +23,24 @@ spec:
       labels:
         {{- include "micold.labels" . | nindent 8 }}
         app.kubernetes.io/component: orchestrator
-      {{- if or (include "micold.orchestratorConfig" .) .Values.orchestrator.podAnnotations }}
+      {{- if or (include "micold.orchestratorConfig" .) .Values.orchestrator.podAnnotations .Values.ops.enabled }}
       annotations:
         {{- if include "micold.orchestratorConfig" . }}
         # FR-010: a ConfigMap change restarts the pod.
         checksum/config: {{ include (print $.Template.BasePath "/orchestrator-config.yaml") . | sha256sum }}
+        {{- end }}
+        {{- if .Values.ops.enabled }}
+        # #1742: Prometheus scrapes /metrics on the ops port; podAnnotations override each key.
+        {{- $own := .Values.orchestrator.podAnnotations | default dict }}
+        {{- if not (hasKey $own "prometheus.io/scrape") }}
+        prometheus.io/scrape: "true"
+        {{- end }}
+        {{- if not (hasKey $own "prometheus.io/port") }}
+        prometheus.io/port: {{ .Values.ops.port | quote }}
+        {{- end }}
+        {{- if not (hasKey $own "prometheus.io/path") }}
+        prometheus.io/path: /metrics
+        {{- end }}
         {{- end }}
         {{- with .Values.orchestrator.podAnnotations }}
         {{- toYaml . | nindent 8 }}
@@ -37,13 +50,20 @@ spec:
       {{- if ne (int .Values.orchestrator.terminationGracePeriodSeconds) 30 }}
       terminationGracePeriodSeconds: {{ .Values.orchestrator.terminationGracePeriodSeconds }}
       {{- end }}
+      {{- if include "micold.orchestratorServiceAccount" . }}
+      # #2051, #1957: the Edge controller reads Edge custom resources, and the provisioner creates
+      # pods, with this ServiceAccount's token.
+      serviceAccountName: {{ include "micold.orchestratorServiceAccount" . }}
+      automountServiceAccountToken: true
+      {{- else }}
       automountServiceAccountToken: false
+      {{- end }}
       securityContext:
         {{- include "micold.podSecurityContext" . | nindent 8 }}
-      {{- if or .Values.testing.corruptRegistry.enabled .Values.orchestrator.ca.secret (gt (int .Values.daemons.count) 0) }}
+      {{- if or .Values.testing.corruptRegistry.enabled .Values.orchestrator.ca.secret (gt (int (include "micold.sidecarCount" .)) 0) }}
       initContainers:
       {{- end }}
-      {{- range $i, $_ := until (int .Values.daemons.count) }}
+      {{- range $i, $_ := until (int (include "micold.sidecarCount" .)) }}
         # FR-021: seed daemon-{{ $i }}'s catalog (files/seed-catalog.sh needs sh and git).
         {{- $ddir := include "micold.daemonDir" (list $ $i) }}
         - name: seed-{{ $i }}
@@ -157,6 +177,9 @@ spec:
             - --ops-addr=0.0.0.0:{{ .Values.ops.port }}
             {{- end }}
             {{- end }}
+            {{- if .Values.orchestrator.edgeController.enabled }}
+            - --edge-controller
+            {{- end }}
             {{- if .Values.orchestrator.enroll.enabled }}
             - --enroll-listen=0.0.0.0:8444
             - --public-url={{ include "micold.enrollPublicUrl" . }}
@@ -205,6 +228,18 @@ spec:
             # #2082: the orchestrator logs to stderr, but shows only errors without RUST_LOG.
             - name: RUST_LOG
               value: "info"
+            {{- if .Values.orchestrator.edgeController.enabled }}
+            - name: MICOLD_EDGE_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            {{- end }}
+            {{- if .Values.provisioner.enabled }}
+            - name: MICOLD_PROVISION_POD_NAMESPACE
+              value: {{ include "micold.provisionerNamespace" . | quote }}
+            - name: MICOLD_PROVISION_ADVERTISE_URL
+              value: {{ default (printf "https://%s-orchestrator-link.%s.svc:%d" (include "micold.fullname" .) .Release.Namespace (int .Values.link.port)) .Values.provisioner.advertiseUrl | quote }}
+            {{- end }}
             {{- with .Values.orchestrator.env }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
@@ -247,7 +282,7 @@ spec:
               mountPath: /etc/micold/link-tls
               readOnly: true
             {{- end }}
-        {{- range $i, $_ := until (int .Values.daemons.count) }}
+        {{- range $i, $_ := until (int (include "micold.sidecarCount" .)) }}
         # FR-021 (#1732 M5): a seeded daemon dialling the orchestrator's socket on the shared
         # /run/micold (the link is a local socket, so the daemons live in the orchestrator's pod).
         - name: daemon-{{ $i }}
@@ -313,7 +348,7 @@ spec:
           emptyDir: {}
         - name: tmp
           emptyDir: {}
-        {{- range $i, $_ := until (int .Values.daemons.count) }}
+        {{- range $i, $_ := until (int (include "micold.sidecarCount" .)) }}
         - name: tmp-daemon-{{ $i }}
           emptyDir: {}
         {{- end }}
@@ -352,10 +387,10 @@ spec:
             secretName: {{ include "micold.databaseSecret" . }}
             defaultMode: 0400
             items:
-              - key: url
+              - key: {{ include "micold.databaseSecretKey" . }}
                 path: url
         {{- end }}
-        {{- range $i, $_ := until (int .Values.daemons.count) }}
+        {{- range $i, $_ := until (int (include "micold.sidecarCount" .)) }}
         {{- /* On the persistent claim the daemon's directory is a subdirectory of the data volume. */}}
         {{- if not (include "micold.persistent" $) }}
         - name: daemon-{{ $i }}
@@ -366,7 +401,7 @@ spec:
           {{- end }}
         {{- end }}
         {{- end }}
-        {{- if gt (int .Values.daemons.count) 0 }}
+        {{- if gt (int (include "micold.sidecarCount" .)) 0 }}
         - name: seed
           configMap:
             name: {{ include "micold.fullname" . }}-seed

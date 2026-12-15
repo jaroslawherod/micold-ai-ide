@@ -1,7 +1,7 @@
 // STAND-IN: hand-written entity types for the web client (#1735, data-model.md). #1732's generated
 // types replace this file (constitution V); keep every import of them going through this package.
 
-import type { ClientPermissionMode, CloneReason as WireCloneReason, CloneState as WireCloneState } from "./generated/client-api";
+import type { ClientPermissionMode, ProvisionedSummary, CloneReason as WireCloneReason, CloneState as WireCloneState } from "./generated/client-api";
 
 declare const brand: unique symbol;
 /** An opaque id that cannot be passed where another kind of id is expected. */
@@ -72,6 +72,10 @@ export interface Session {
   permissionMode?: PermissionMode;
   /** The CLI fell back from Auto to Default when it launched (#2206 FR-009); absent means not. */
   autoUnavailable?: boolean;
+  /** Its last run ended in an OOM kill and the marker is not dismissed (#2383 FR-011); absent means not. */
+  lostToOom?: boolean;
+  /** Queued after a daemon restart until memory allows it to start (#2383 FR-010); absent means not. */
+  waitingForMemory?: boolean;
   /** False while its daemon is offline (FR-014a); absent means reachable. */
   reachable?: boolean;
   /** It asked for the user while no window had it in view (#2061 M3d); absent means not. */
@@ -109,19 +113,23 @@ export interface Snapshot {
   projects: Project[];
   locations: Location[];
   sessions: Session[];
+  /** Provisioned daemons (#1957); absent from an orchestrator that offers none. */
+  provisioned?: ProvisionedSummary[];
 }
 
 export type Entity =
   | { type: "daemon"; value: Daemon }
   | { type: "project"; value: Project }
   | { type: "location"; value: Location }
-  | { type: "session"; value: Session };
+  | { type: "session"; value: Session }
+  | { type: "provisioned"; value: ProvisionedSummary };
 
 export type EntityRef =
   | { type: "daemon"; id: DaemonId }
   | { type: "project"; id: ProjectId }
   | { type: "location"; id: LocationId }
-  | { type: "session"; id: SessionId };
+  | { type: "session"; id: SessionId }
+  | { type: "provisioned"; id: string };
 
 export type Change =
   | { seq: number; kind: "session-state"; sessionId: SessionId; state: SessionState }

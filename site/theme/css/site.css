@@ -478,7 +478,7 @@ figure.media figcaption {
  *
  * The narrowest layout that has to work is 360 CSS pixels wide, and the property that has to hold
  * there is that the *page* never scrolls sideways. Wide things still exist -- a screenshot of a
- * desktop window, a table of runtimes, a terminal transcript -- so each of them scrolls inside its
+ * browser window, a table of runtimes, a terminal transcript -- so each of them scrolls inside its
  * own box instead. A page that scrolls sideways as a whole hides the start of every line at once,
  * which is the one failure a reader cannot work around.
  *

@@ -83,6 +83,24 @@ async fn linked_on(
     .await
 }
 
+/// Make `dir` a repository whose `origin` is `acme/app` on GitHub: identity [`IDENTITY`].
+fn on_github(dir: &Path) {
+    for args in [
+        &["init", "-q"][..],
+        &["remote", "add", "origin", "https://github.com/acme/app.git"],
+    ] {
+        let status = std::process::Command::new("git")
+            .args(args)
+            .current_dir(dir)
+            .status()
+            .unwrap();
+        assert!(status.success(), "git {args:?}");
+    }
+}
+
+/// The identity of a repository made by [`on_github`].
+const IDENTITY: &str = "remote:github.com/acme/app";
+
 async fn ask(ws: &mut Ws, id: u64, project: &str, extra: Value) -> Value {
     let mut request = json!({"id":id,"type":"list_tickets","daemon":"d1","project":project});
     if let (Some(request), Some(extra)) = (request.as_object_mut(), extra.as_object()) {
@@ -196,17 +214,7 @@ async fn the_registrys_jira_settings_reach_the_daemon_before_a_ticket_list() {
         total_open: 1,
         next_cursor: None,
     }));
-    for args in [
-        &["init", "-q"][..],
-        &["remote", "add", "origin", "https://github.com/acme/app.git"],
-    ] {
-        let status = std::process::Command::new("git")
-            .args(args)
-            .current_dir(dir.path())
-            .status()
-            .unwrap();
-        assert!(status.success(), "git {args:?}");
-    }
+    on_github(dir.path());
     let api = Api::start_with_tokens(crate::ws_support::fast(), |_, _| {}).await;
     let _daemon = linked_on(
         &api,
@@ -225,7 +233,7 @@ async fn the_registrys_jira_settings_reach_the_daemon_before_a_ticket_list() {
         .as_str()
         .unwrap()
         .to_owned();
-    let identity = "remote:github.com/acme/app";
+    let identity = IDENTITY;
 
     let before = ask(&mut ws, 1, &project, json!({})).await;
     assert_eq!(before["reason"], "not_connected", "{before}");
@@ -240,4 +248,153 @@ async fn the_registrys_jira_settings_reach_the_daemon_before_a_ticket_list() {
     let listed = ask(&mut ws, 3, &project, json!({})).await;
     assert_eq!(listed["type"], "tickets", "{listed}");
     assert_eq!(listed["tickets"][0]["key"], "ABC-7", "{listed}");
+}
+
+/// The orchestrator's token for the project, never the daemon's [`TOKEN`].
+const PROJECT_TOKEN: &str = "orchestrator-held-token";
+
+/// An orchestrator reading Jira through `orchestrator`, and daemon `d1` linked with a repository
+/// on GitHub reading Jira through `daemon` with `setup`; the client and the project's id.
+async fn tracked(
+    dir: &Path,
+    tokens: &Path,
+    orchestrator: Arc<FakeJiraSource>,
+    daemon: Arc<FakeJiraSource>,
+    setup: Setup,
+) -> (Api, crate::linked_daemon::Daemon, Ws, String) {
+    use micold_daemon::orchestrator::jira_api::JiraReader;
+    use micold_daemon::orchestrator::ws::ApiOptions;
+    on_github(dir);
+    let options = ApiOptions {
+        jira: JiraReader::new(orchestrator),
+        ..crate::ws_support::fast()
+    };
+    let api = Api::start_with_tokens(options, |_, _| {}).await;
+    let linked = linked_on(&api, dir, tokens, daemon, setup).await;
+    let mut ws = api.client().await;
+    let (project, _root) = project_and_root(&mut ws).await;
+    (api, linked, ws, project)
+}
+
+/// Save tracker `kind` with a full Jira connection, and the project's Jira token when `token`.
+async fn choose(ws: &mut Ws, id: u64, kind: &str, token: Option<&str>) {
+    let patch = json!({"tracker":{"kind":kind,"github":{"repository":null},"origin":"user",
+        "notice":null,"noticeDismissed":false},
+        "jira":{"connection":{"site":"https://acme.atlassian.net","project_key":"ABC",
+        "email":"ada@acme.io"}}});
+    let saved = ws
+        .ask(json!({"id":id,"type":"update_project","project":IDENTITY,"patch":patch}))
+        .await;
+    assert_eq!(saved["type"], "project_registry", "{saved}");
+    if let Some(token) = token {
+        let set = ws
+            .ask(
+                json!({"id":id + 1,"type":"set_project_jira_token","project":IDENTITY,
+                "token":token}),
+            )
+            .await;
+        assert_eq!(set["saved"], true, "{set}");
+    }
+}
+
+/// #2341 T015 (US1 scenario 4, FR-005, FR-006): *Jira* with a saved token is read by the
+/// orchestrator with the project's token; the daemon, which has neither a connection nor a token,
+/// is not asked, and the token is in no reply.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_jira_tracker_with_a_saved_token_is_read_by_the_orchestrator() {
+    let dir = tempfile::tempdir().unwrap();
+    let tokens = tempfile::tempdir().unwrap();
+    let orchestrator = Arc::new(
+        FakeJiraSource::new()
+            .with_page(IssuePage {
+                issues: vec![ticket(7, "Login fails"), ticket(3, "Slow start")],
+                total_open: 2,
+                next_cursor: None,
+            })
+            .with_search(Ok(vec![ticket(7, "Login fails")])),
+    );
+    let daemon = Arc::new(FakeJiraSource::new());
+    let unready = Setup {
+        connected: false,
+        token: None,
+        ..READY
+    };
+    let (_api, _daemon, mut ws, project) = tracked(
+        dir.path(),
+        tokens.path(),
+        Arc::clone(&orchestrator),
+        Arc::clone(&daemon),
+        unready,
+    )
+    .await;
+    choose(&mut ws, 1, "jira", Some(PROJECT_TOKEN)).await;
+
+    let listed = ask(&mut ws, 3, &project, json!({})).await;
+    assert_eq!(listed["type"], "tickets", "{listed}");
+    assert_eq!(listed["total_open"], 2, "{listed}");
+    assert_eq!(listed["complete"], true, "{listed}");
+    assert_eq!(listed["tickets"][0]["key"], "ABC-7", "{listed}");
+    assert!(!listed.to_string().contains(PROJECT_TOKEN), "{listed}");
+
+    let searched = ask(&mut ws, 4, &project, json!({"search":" login "})).await;
+    assert_eq!(searched["type"], "tickets", "{searched}");
+    assert_eq!(searched["complete"], false, "{searched}");
+    assert_eq!(orchestrator.search_calls(), vec!["login".to_owned()]);
+    assert_eq!(orchestrator.calls(), vec![None]);
+    assert!(daemon.calls().is_empty() && daemon.search_calls().is_empty());
+}
+
+/// #2341 T015 (FR-010, FR-011): *GitHub issues* and *None* refuse a ticket list by the tracker,
+/// and neither Jira source is asked.
+#[tokio::test(flavor = "multi_thread")]
+async fn github_issues_and_none_refuse_ticket_lists() {
+    let dir = tempfile::tempdir().unwrap();
+    let tokens = tempfile::tempdir().unwrap();
+    let orchestrator = Arc::new(FakeJiraSource::new());
+    let daemon = Arc::new(FakeJiraSource::new());
+    let (_api, _daemon, mut ws, project) = tracked(
+        dir.path(),
+        tokens.path(),
+        Arc::clone(&orchestrator),
+        Arc::clone(&daemon),
+        READY,
+    )
+    .await;
+    for (id, kind, reason) in [
+        (10, "githubIssues", "tracker_other"),
+        (20, "none", "tracker_none"),
+    ] {
+        choose(&mut ws, id, kind, Some(PROJECT_TOKEN)).await;
+        let refused = ask(&mut ws, id + 2, &project, json!({})).await;
+        assert_eq!(refused["reason"], reason, "{kind}: {refused}");
+    }
+    assert!(orchestrator.calls().is_empty() && daemon.calls().is_empty());
+}
+
+/// #2341 T015 (contracts/client-api.md): *Jira* with no saved token is relayed to the serving
+/// daemon as today (no daemon announces `issue-tracker/1` yet), which reads with its own token.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_jira_tracker_without_a_token_is_relayed_to_the_daemon() {
+    let dir = tempfile::tempdir().unwrap();
+    let tokens = tempfile::tempdir().unwrap();
+    let orchestrator = Arc::new(FakeJiraSource::new());
+    let daemon = Arc::new(FakeJiraSource::new().with_page(IssuePage {
+        issues: vec![ticket(7, "Login fails")],
+        total_open: 1,
+        next_cursor: None,
+    }));
+    let (_api, _daemon, mut ws, project) = tracked(
+        dir.path(),
+        tokens.path(),
+        Arc::clone(&orchestrator),
+        Arc::clone(&daemon),
+        READY,
+    )
+    .await;
+    choose(&mut ws, 1, "jira", None).await;
+    let listed = ask(&mut ws, 3, &project, json!({})).await;
+    assert_eq!(listed["type"], "tickets", "{listed}");
+    assert_eq!(listed["tickets"][0]["key"], "ABC-7", "{listed}");
+    assert!(orchestrator.calls().is_empty());
+    assert_eq!(daemon.calls(), vec![None]);
 }
