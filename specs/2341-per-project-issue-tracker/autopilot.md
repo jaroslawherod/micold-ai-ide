@@ -20,6 +20,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2345 | design (spec, plan, tasks) | merged | c3b204eca29c65a9164591ea88a3d7eec7ddf038 |
 | #2367 | M1 | merged | 42c0013e4defe0de485dd3990490208caa494a04 |
 | #2562 | M2 | merged | ef84ebc682039ade5e21c8e6cb3e6be5ad362960 |
+| #2606 | M3 | open | |
 
 ## Milestones
 
@@ -27,7 +28,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|---|---|
 | M1 | T001–T012 | full | Tracker setting and Jira token saved per project over the client API | #2367 | merged |
 | M2 | T013–T022 | full | Issue and ticket lists follow a set tracker; new refusal codes | #2562 | merged |
-| M3 | T023–T031 | full | Work orders carry the tracker; daemon MCP/prompt facts follow it | PR | in review |
+| M3 | T023–T031 | full | Work orders carry the tracker; daemon MCP/prompt facts follow it | #2606 | in review |
 | M4 | T032–T047 | full | *Issue tracker* group on the project card; *New worktree* gating; default tracker for new projects | | pending |
 | M5 | T048–T057 | full | Migration step 3 (switches and Jira tokens into project settings), one-time notice | | pending |
 | M6 | T058–T061 | light | *Integrations* without tracker switches for capable daemons | | pending |
