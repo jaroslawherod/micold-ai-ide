@@ -44,3 +44,7 @@ reverting `apps/client/src` and `apps/client/app` to the merged base with the te
 | T026 → T027–T030 | e2e: sidebar and shell offer a viewer no new session, worktree, project or setup action; Alt+N opens nothing; the changes view has no review controls; `/settings` shows the notice | CI only (needs the stack; this host cannot launch Playwright browsers) | CI `client-e2e-stack` |
 
 Whole client suite after the change: 225 suites, 2089 tests ok.
+
+### M3 review round 1 fixes
+
+Tests first in `tests/sidebar/readOnly.test.tsx` (7 FAILED on the unfixed source: Settings route Alt+N for viewer and unknown, Settings, home, Runs and sidebar dialogs kept open on a demotion, Settings notice shown while the role is unknown); the narrow FAB, Overview empty state and Runs empty state cases passed at once (already gated), added as regression guards. Fix: `useChangingState` (a dialog's state reads idle and resets when the role drops) in the home page, Runs, Sidebar and Settings route; `useMayChange` gates the Settings route's Alt+N; Settings shows the notice for `viewer` only. Whole client suite: 225 suites, 2107 tests ok.

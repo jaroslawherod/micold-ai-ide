@@ -27,7 +27,7 @@ import { AttentionList } from "../attention/AttentionList";
 import { useReviewStatus, type ReviewState } from "../review/useReviewStatus";
 import { spacing } from "../../theme/tokens.generated";
 import { useApi } from "../../api/ApiProvider";
-import { useMayChange } from "../../api/useMayChange";
+import { useChangingState, useMayChange } from "../../api/useMayChange";
 import { useRequest } from "../projects/useRequest";
 import { useSnapshot } from "./SnapshotProvider";
 import { usePickedWorktree, useSidebarState } from "./sidebarState";
@@ -252,7 +252,7 @@ export function Sidebar({
   const updatedAt = useSnapshot((s) => s.updatedAt);
   // The worktree picked in the tree (also in the phone's modal drawer) is where New session opens (2174 FR-010; 2198 FR-003).
   const pickedLocation = usePickedWorktree((s) => s.location);
-  const [dialog, setDialog] = useState<OpenDialog | null>(null);
+  const [dialog, setDialog] = useChangingState<OpenDialog | null>(null);
   // The user's own openings and closings, over the default (daemons, projects, `default` rows); a store, so they survive the page's remount.
   const opened = useSidebarState((s) => s.opened);
   const closed = useSidebarState((s) => s.closed);

@@ -6,9 +6,11 @@
 import React from "react";
 import { AccessibilityInfo } from "react-native";
 import { act, fireEvent, screen, within } from "@testing-library/react-native";
-import type { CallerRole, Location, Project } from "@micold/protocol";
+import { locationId, type CallerRole, type Location, type Project } from "@micold/protocol";
 import { createMockApi } from "@micold/protocol/mock";
 import Index from "../../app/(app)/index";
+import Settings from "../../app/(app)/settings";
+import { RunsView } from "../../src/features/runs/RunsView";
 import { ChangesView } from "../../src/features/changes/ChangesView";
 import { SettingsPage } from "../../src/features/settings/SettingsPage";
 import { Sidebar } from "../../src/features/sidebar/Sidebar";
@@ -128,6 +130,105 @@ describe("a viewer's shell", () => {
   });
 });
 
+describe("a viewer's other New session entry points", () => {
+  it.each(READERS)("the Settings route registers no Alt+N and mounts no dialog for %s", async (role) => {
+    await mount(<Settings />, mockAs(role));
+    expect(mockShortcuts.handlers.newSession).toBeUndefined();
+    expect(mockShortcuts.handlers.switcher).toBeDefined();
+  });
+
+  it.each(CHANGERS)("the Settings route keeps Alt+N for %s", async (role) => {
+    await mount(<Settings />, mockAs(role));
+    expect(mockShortcuts.handlers.newSession).toBeDefined();
+  });
+
+  it("closes a New session dialog the Settings route opened when the owner is demoted", async () => {
+    const mock = mockAs("owner");
+    await mount(<Settings />, mock);
+    await act(async () => mockShortcuts.handlers.newSession?.());
+    expect(screen.getByTestId("new-session-dialog")).toBeTruthy();
+    await act(async () => mock.control.setRole("viewer"));
+    expect(screen.queryByTestId("new-session-dialog")).toBeNull();
+  });
+
+  it("closes the home page's New session dialog when the owner is demoted, and does not bring it back when raised", async () => {
+    const mock = mockAs("owner");
+    await mount(<Index />, mock);
+    await act(async () => fireEvent.press(screen.getByTestId("new-session-fab")));
+    expect(screen.getByTestId("new-session-dialog")).toBeTruthy();
+    await act(async () => mock.control.setRole("viewer"));
+    expect(screen.queryByTestId("new-session-dialog")).toBeNull();
+    await act(async () => mock.control.setRole("owner"));
+    expect(screen.queryByTestId("new-session-dialog")).toBeNull();
+  });
+
+  it.each(READERS)("the narrow home page has no floating New session button for %s", async (role) => {
+    dims.mockReturnValue({ width: 400, height: 800, scale: 1, fontScale: 1 });
+    await mount(<Index />, mockAs(role));
+    expect(screen.queryByTestId("new-session-fab")).toBeNull();
+  });
+
+  it.each(READERS)("the Overview's empty state offers no New session or Add project for %s", async (role) => {
+    const mock = mockAs(role);
+    const snap = await mock.api.orchestrator.getSnapshot();
+    mock.api.orchestrator.getSnapshot = async () => ({ ...snap, sessions: [] });
+    await mount(<Index />, mock);
+    expect(screen.getByText("No sessions yet.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "New session" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Add project" })).toBeNull();
+  });
+
+  describe("the Runs screen's empty state", () => {
+    async function runs(mock: ReturnType<typeof createMockApi>) {
+      const snap = await mock.api.orchestrator.getSnapshot();
+      const empty = locationId("d1-p1-l1");
+      const location = snap.locations.find((l) => l.id === empty)!;
+      const project = snap.projects.find((p) => p.id === location.projectId)!;
+      await mount(
+        <SnapshotProvider>
+          <RunsView project={project} location={location} onBack={jest.fn()} onOpenSession={jest.fn()} />
+        </SnapshotProvider>,
+        mock,
+      );
+      for (const s of snap.sessions.filter((x) => x.locationId === empty)) await act(async () => mock.control.pushChange({ kind: "remove", entity: { type: "session", id: s.id } }));
+    }
+
+    it.each(READERS)("has no New session button for %s", async (role) => {
+      await runs(mockAs(role));
+      expect(screen.getByTestId("runs-empty")).toBeTruthy();
+      expect(screen.queryByTestId("runs-new-session")).toBeNull();
+    });
+
+    it("closes its New session dialog when the owner is demoted", async () => {
+      const mock = mockAs("owner");
+      await runs(mock);
+      await act(async () => fireEvent.press(screen.getByTestId("runs-new-session")));
+      expect(screen.getByTestId("new-session-dialog")).toBeTruthy();
+      await act(async () => mock.control.setRole("viewer"));
+      expect(screen.queryByTestId("new-session-dialog")).toBeNull();
+    });
+  });
+});
+
+describe("a demoted owner's sidebar", () => {
+  it("closes an open sidebar dialog on a demotion", async () => {
+    const mock = mockAs("owner");
+    await mount(
+      <SnapshotProvider>
+        <Sidebar />
+      </SnapshotProvider>,
+      mock,
+    );
+    await expandTree();
+    await act(async () => fireEvent.press(screen.getByTestId("add-project-action")));
+    expect(screen.getByTestId("add-project-dialog")).toBeTruthy();
+    await act(async () => mock.control.setRole("viewer"));
+    expect(screen.queryByTestId("add-project-dialog")).toBeNull();
+    await act(async () => mock.control.setRole("owner"));
+    expect(screen.queryByTestId("add-project-dialog")).toBeNull();
+  });
+});
+
 describe("a viewer's changes view", () => {
   const project = { id: "d1-p1", daemonId: "d1", name: "app" } as unknown as Project;
   const worktree = { id: "d1-p1-l2", projectId: "d1-p1", name: "feat", branch: "feature", isDefault: false } as unknown as Location;
@@ -165,7 +266,15 @@ describe("a viewer's Settings page", () => {
     </SnapshotProvider>
   );
 
-  it.each(READERS)("shows the read-only notice in place of every section for %s", async (role) => {
+  it("shows no notice while the role is not known yet, and no section either", async () => {
+    await mount(page, mockAs("unknown"));
+    expect(screen.queryByTestId("read-only-notice")).toBeNull();
+    expect(screen.queryByTestId("settings-body-account")).toBeNull();
+    expect(screen.queryByTestId("settings-index")).toBeNull();
+  });
+
+  it("shows the read-only notice in place of every section for a viewer", async () => {
+    const role = "viewer";
     await mount(page, mockAs(role));
     expect(screen.getByTestId("read-only-notice")).toBeTruthy();
     expect(screen.getByTestId("settings-back")).toBeTruthy();

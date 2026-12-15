@@ -9,6 +9,7 @@ import { ScrollView, View, type NativeScrollEvent, type NativeSyntheticEvent } f
 import { Snackbar } from "react-native-paper";
 import { RAIL_WIDTH } from "../../src/components/NavigationRail";
 import { FAB_RESERVE, NewSessionFab } from "../../src/components/NewSessionFab";
+import { useChangingState } from "../../src/api/useMayChange";
 import { WhenMayChange } from "../../src/components/WhenMayChange";
 import { useSessionHistory } from "../../src/features/navigation/history";
 import { neighbourSession } from "../../src/features/navigation/matches";
@@ -113,7 +114,7 @@ function Home() {
   const [paneHeight, setPaneHeight] = useState(0);
   const [switcher, setSwitcher] = useState(false);
   // New session from the FAB or the Overview's empty state, Add project from that empty state (2174 T007).
-  const [overviewDialog, setOverviewDialog] = useState<"session" | "add-project" | null>(null);
+  const [overviewDialog, setOverviewDialog] = useChangingState<"session" | "add-project" | null>(null);
   const closeOverviewDialog = useCallback(() => setOverviewDialog(null), []);
   // The FAB's New session opens on the worktree picked in the tree (2174 FR-010), kept after the modal drawer closes (2198 FR-003).
   const selectedLocation = usePickedWorktree((s) => s.location);

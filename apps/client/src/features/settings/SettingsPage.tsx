@@ -8,7 +8,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { ScrollView, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 import { Button, Divider, Text, useTheme } from "react-native-paper";
 import { useApi } from "../../api/ApiProvider";
-import { useMayChange } from "../../api/useMayChange";
+import { useCallerRole, useMayChange } from "../../api/useMayChange";
 import { useSession } from "../../auth/SessionProvider";
 import { ChoiceGroup } from "../../components/ChoiceGroup";
 import { BACK_ICON, IconAction } from "../../components/IconAction";
@@ -146,8 +146,9 @@ export function SettingsPage({ section, onSection, onBack }: SettingsPageProps) 
   // Users is for owners (#1953 FR-011): its entry shows once the orchestrator has let the read through,
   // and its card also for an address that names it, so a non-owner sees the not-allowed state there.
   const owner = useUsers().status === "ready";
-  // A viewer (or a caller whose role is not known yet) gets the notice in place of every section: nearly each one writes (#1736 D3).
+  // A viewer gets the notice in place of every section: nearly each one writes (#1736 D3). A caller whose role is not known yet gets neither until it is (FR-002).
   const mayChange = useMayChange();
+  const viewer = useCallerRole() === "viewer";
   const shown = SETTINGS_SECTIONS.filter((id) => id !== "users" || owner || section === "users");
   const entries = SETTINGS_SECTIONS.filter((id) => id !== "users" || owner).map((id) => ({ id, label: t(TITLES[id]) }));
   const index = (
@@ -178,7 +179,7 @@ export function SettingsPage({ section, onSection, onBack }: SettingsPageProps) 
           scrollEventThrottle={64}
           contentContainerStyle={{ padding, gap: spacing.lg, width: "100%", maxWidth: COLUMN_MAX + 2 * spacing.lg }}
         >
-          {mayChange ? <SettingsSections sections={shown} onLayout={onLayout} /> : <ReadOnlyNotice reason="settings" />}
+          {mayChange ? <SettingsSections sections={shown} onLayout={onLayout} /> : viewer ? <ReadOnlyNotice reason="settings" /> : null}
         </ScrollView>
       </View>
     </View>

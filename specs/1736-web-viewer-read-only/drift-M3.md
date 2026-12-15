@@ -18,6 +18,8 @@ even where a task line names them. Each is listed with the task that names or ne
 | `apps/client/src/features/runs/RunsView.tsx` | T028 extension: the Runs screen's empty state **New session** button (`runs-new-session`) opens `NewSessionDialog` (FR-004) |
 | `apps/client/src/features/changes/ChangesView.tsx` | T029 |
 | `apps/client/src/features/settings/SettingsPage.tsx` | T030 |
+| `apps/client/app/(app)/settings.tsx` | T028 extension (review F1): the Settings route registers its own Alt+N and mounts `NewSessionHost` outside the shell; gated with `useMayChange` |
+| `apps/client/src/api/useMayChange.ts` | T028 extension (review F2-F4): `useChangingState` (a dialog's state reads idle and resets when the role drops) and `useCallerRole` (Settings shows the notice for a viewer only) |
 | `apps/client/src/components/ReadOnlyNotice.tsx`, `apps/client/src/i18n/en.json`, `pl.json` | T030: the `settings` reason and its `readOnly.settings` string |
 
 `apps/client/src/components/LocationRow.tsx` and `NewSessionFab.tsx` (named by T027, T028) are not

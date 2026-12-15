@@ -1,12 +1,13 @@
 // A worktree's Runs screen (#1956): its sessions the daemon tracks now, in "Running in parallel" and
 // "Not running", each row opening its session. It reads the snapshot and keeps no copy of sessions, so
 // a state change moves a row between groups at once (FR-004). The scope note is always shown (FR-008).
-import React, { useState } from "react";
+import React from "react";
 import { View } from "react-native";
 import { Button, Text, useTheme } from "react-native-paper";
 import type { Location, Project, SessionId } from "@micold/protocol";
 import { BACK_ICON, IconAction } from "../../components/IconAction";
 import { RunRow } from "../../components/RunRow";
+import { useChangingState } from "../../api/useMayChange";
 import { WhenMayChange } from "../../components/WhenMayChange";
 import { useT } from "../../i18n/IntlProvider";
 import { spacing } from "../../theme/tokens.generated";
@@ -44,7 +45,7 @@ export function RunsView({ project, location, onBack, onOpenSession }: RunsViewP
   const t = useT();
   const theme = useTheme();
   const snapshot = useSnapshot((s) => s.snapshot);
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreating] = useChangingState(false);
   const runs = snapshot ? worktreeRuns(snapshot, location.id) : { running: [], notRunning: [], parallelCount: 0 };
   const none = runs.running.length + runs.notRunning.length === 0;
   const name = locationTitle(location, t);

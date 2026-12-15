@@ -170,6 +170,8 @@ test("US1, US3: the viewer reads live with no composer or action, the owner has 
     await expect(viewer.getByTestId("read-only-notice")).toBeVisible({ timeout: 30_000 });
     await expect(viewer.getByTestId("settings-page")).toBeVisible();
     for (const section of ["account", "daemons", "integrations", "tokens"]) await expect(viewer.getByTestId(`settings-body-${section}`), section).toHaveCount(0);
+    await viewer.keyboard.press("Alt+KeyN");
+    await expect(viewer.getByTestId("new-session-dialog")).toHaveCount(0);
     await viewer.goto(`${WEB}/`);
     await viewer.getByTestId("session-row").filter({ hasText: name }).click({ timeout: 60_000 });
     await expect(seen).toBeVisible({ timeout: 30_000 });
