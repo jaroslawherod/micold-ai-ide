@@ -51,7 +51,7 @@ only `high` and `low`: `default` and `medium` set no `effort:*` label.
 | `decisions[].phase` | enum:phase | yes | spec, clarify, plan, tasks, milestones, close, bug, bugfix, chore, done |
 | `decisions[].question` | string | yes |  |
 | `decisions[].answer` | string | yes |  |
-| `decisions[].by` | enum:decided_by | yes | agent-resolved, user |
+| `decisions[].by` | enum:decided_by | yes | agent-resolved, user, supervisor |
 | `decisions[].evidence` | string | yes |  |
 | `reviews` | list | yes | appended by record-verdict.sh, never edited by hand |
 | `reviews[].review` | string | yes |  |
