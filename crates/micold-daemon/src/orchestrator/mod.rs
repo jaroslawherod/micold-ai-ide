@@ -526,7 +526,7 @@ async fn run_ops_first(
         None => None,
     };
     let provisioning = match (&enrollment, auth.provisioning.enabled) {
-        (Some(service), true) => build_provisioning(service, &opened.handle),
+        (Some(service), true) => build_provisioning(service, &opened.handle, &auth.provisioning),
         _ => None,
     };
     serve_all(
@@ -544,11 +544,13 @@ async fn run_ops_first(
 }
 
 /// The provisioning service over the open store, for an orchestrator with a CA (#1957): its
-/// enrollment tokens are minted through `enrollment`. No provisioner is registered yet, so every
-/// kind reports itself not offered until the adapters are wired.
+/// enrollment tokens are minted through `enrollment`. The pod provisioner is registered when the
+/// chart named a sessions namespace and the pod has a service account token; otherwise no kind is
+/// offered.
 fn build_provisioning(
     enrollment: &Arc<EnrollmentService>,
     handle: &Arc<db::StoreHandle>,
+    settings: &config::ProvisioningSettings,
 ) -> Option<Arc<provisioning::ProvisioningService>> {
     let tenant = TenantId::default();
     let endpoints = enrollment.endpoints()?.clone();
@@ -561,8 +563,8 @@ fn build_provisioning(
         actor,
         Arc::clone(&clock),
     ));
-    // The pod provisioner joins here when it lands; until then no kind is offered.
-    let provisioners: Vec<Arc<dyn provisioning::Provisioner>> = Vec::new();
+    let provisioners: Vec<Arc<dyn provisioning::Provisioner>> =
+        pod_provisioner(settings).into_iter().collect();
     Some(Arc::new(provisioning::ProvisioningService::new(
         Arc::new(db::provisioned::SqlProvisionedStore::new(
             Arc::clone(handle),
@@ -574,6 +576,24 @@ fn build_provisioning(
         Arc::new(db::SqlAuditStore::new(Arc::clone(handle), tenant)),
         clock,
     )))
+}
+
+/// The pod provisioner over the in-cluster API, when the settings name the sessions namespace and
+/// the daemon's URL and the pod has a service account token (FR-024: otherwise none is offered).
+fn pod_provisioner(
+    settings: &config::ProvisioningSettings,
+) -> Option<Arc<dyn provisioning::Provisioner>> {
+    use provisioning::{cluster_rest::RestCluster, pod};
+    let namespace = settings.pod_namespace.as_deref()?;
+    let Some(advertise_url) = settings.advertise_url.as_deref() else {
+        tracing::warn!("provisioning: no advertise URL, the pod kind is not offered");
+        return None;
+    };
+    let cluster = RestCluster::in_cluster(namespace);
+    let availability = pod::availability(Some(namespace), cluster.is_some());
+    let cluster = cluster?;
+    let config = pod::PodConfig::new(namespace, advertise_url, availability);
+    Some(pod::PodProvisioner::new(Arc::new(cluster), config))
 }
 
 /// What [`run_ops_first`] needs to build the sign-in and provisioning services once the store is

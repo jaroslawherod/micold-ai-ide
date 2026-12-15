@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/1957_triage-daemon-provisioning
 - **Started**: 2026-12-08
 - **Phase**: milestone M3
-- **Next step**: see Handover (finish M3 wiring, compile, tests, docs, reviews, PR).
+- **Next step**: M3 scoped gate, reviews A and B, PR.
 
 ## Pull requests
 
@@ -68,19 +68,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-M3 in progress (first unit hit the 150k cap). Branch merged with origin/main (M2 #2588 merged 70c51dcf7). All of the below is UNCOMMITTED-then-committed as one WIP commit, NOT pushed, and only partly compiled.
-
-Done (core compiled, 10 tests green): `crates/micold-core/src/orchestrator/provisioning/pod.rs` (T026/T027: manifest builder, `names`, `labels`, `config_toml`, `DEFAULT_HELPER_IMAGE`; registered in that module's `mod.rs`). Impl was written before its tests (TDD order deviation, say so in the PR).
-
-Written, NEVER COMPILED (run `scripts/build-lock.sh cargo check -p micold-daemon --lib` first; the build lock was held by other worktrees for 10+ minutes; `export PATH="$HOME/.cargo/bin:$HOME/.local/share/mise/shims:$PATH"`):
-- `crates/micold-daemon/src/orchestrator/provisioning/{cluster.rs, cluster_rest.rs, fake_cluster.rs, pod.rs}` and `pub mod` lines in its `mod.rs` (T029, T031 provisioner; `PodProvisioner`, `PodConfig`, `StepBounds`, `availability(ns, has_token)`). Likely compile fixes: `ureq::tls::parse_pem`/`PemItem`/`RootCerts::Specific` API names (ureq 3.6), `Config::new_agent`, `force_send_body`, `send(String)`; `Step`/`ObjectKind` ordering derive; unused imports.
-- Tests (T028, T030, never run): `crates/micold-daemon/tests/provisioning_cluster_rest.rs`, `crates/micold-daemon/tests/provisioning_pod.rs`. Run: `scripts/build-lock.sh cargo test -p micold-daemon --test provisioning_cluster_rest --test provisioning_pod`. The link-reporter in provisioning_pod.rs and ureq's `http_status_as_error(false)` are the likely trouble spots.
-- `config.rs`: `ProvisioningSettings::with_env` (+ the two env consts) applied in `resolve`; no test yet (add one next to `the_provisioning_table_fills_its_settings_and_defaults`). It consumes the chart env vars.
-- Chart: `deployment.yaml` now always sets `MICOLD_PROVISION_ADVERTISE_URL` (derived link Service URL when `provisioner.advertiseUrl` is empty, FR-015); `scripts/tests/chart-provisioner.test.sh` and the chart README updated (run `bash scripts/tests/chart-provisioner.test.sh`, needs helm).
-
-Next steps (in order): 1) compile, fix, run the two daemon test files and `mise run test-core`-scoped core test; 2) T031 wiring: in `orchestrator/mod.rs` `build_provisioning` (it takes `auth.provisioning`; pass the `ProvisioningSettings`) build `RestCluster::in_cluster(ns)`, `PodProvisioner::new(Arc::new(cluster), PodConfig::new(ns, advertise_url, availability(Some(ns), cluster.is_some())))` and push it into `provisioners` (when no namespace/token, register nothing or an Unavailable one so FR-024 reports the reason); `PodConfig.helper_image` from `pod_image`? no: `pod_image` is the daemon image default only; 3) T032 docs: `docs/user-guide/kubernetes-daemons.md` and `provisioned-daemons.md` (pod start, steps, failure causes; allowed secrets: `micold-signin-<cli>` mounted at `/etc/micold/signin/<cli>`, git credential = allowed sign-in `git` with a `credentials` key in git-credential-store format; stop/remove not supported until M4); 4) tick T026–T032 in tasks.md, gate list rows, drift note if the plan differs (stop/remove typed Unsupported at step `CreatePod`); 5) scoped gate (`scripts/autopilot/scoped-gate.sh` detached + hold.sh), review A (code-review high) and review B (sonnet, rubrics/conformance.md) per tasks/verify.md, record every round with `scripts/autopilot/record-verdict.sh` (head before ledger commit), open the PR `feat(1957): start a pod daemon through the client API (#1957)`.
-
-Decisions to record: network-policy egress to the API server is NOT handled in M3 (needs a `networkPolicy.apiServer` value, schema and chart test): left for M4, recorded under Follow-ups; document it as a limitation in kubernetes-daemons.md. AllowedSecret has no git variant, so the clone init container takes its credential from an allowed `SignIn { cli: "git" }` secret.
+None. (M3 part 2: daemon modules compiled, provisioning_cluster_rest 6 and provisioning_pod 9 tests green, wiring, docs and ticks done. Decisions: network-policy egress to the API server left for M4 and documented as a limitation; the clone init container takes its credential from an allowed `SignIn { cli: "git" }` secret; pod_image is not the helper image. Impl preceded its tests in part 1: say so in the PR.)
 
 ## Dropped by the Kubernetes-only decision
 
@@ -101,12 +89,12 @@ None. (MCP flake escalation of 2026-12-14 resolved: rerun and merge on green; CI
 - M3: networkPolicy egress to the API server with `provisioner.enabled` (and the Edge controller) still open: left for M4.
 - M2 review A (high): declined: default namespace = release namespace is the spec'd default (contract chart.md), now documented in the README. Open for M3/M4: networkPolicy egress to the API server when `provisioner.enabled` (the Edge controller has the same gap); the env vars are consumed in M3.
 
-## Gates (M2: T023-T025)
+## Gates (M3: T026-T032)
 
 | Gate | Status | Result |
 |---|---|---|
-| scripts/chart-check.sh (lint, kubeconform, 6 render tests) | run | ok, 18 values sets, chart-provisioner 27 checks |
-| chart-edge-crd-rbac.test.sh | run | 19 checks passed |
-| doc-set check | run | complete |
-| Rust scoped gate | excluded | no Rust changed |
-| e2e-kind SC-004 probe | excluded | M4 owns the kind e2e; CI runs on demand only |
+| core pod.rs tests | run | 10 green |
+| daemon provisioning_cluster_rest, provisioning_pod, config test | run | 6, 9, 1 green |
+| scripts/autopilot/scoped-gate.sh | pending | |
+| chart-provisioner.test.sh | pending | |
+| e2e-kind, sandbox | excluded | M4 owns the kind e2e; on demand in CI |

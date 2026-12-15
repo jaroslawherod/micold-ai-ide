@@ -1434,6 +1434,29 @@ mod tests {
     }
 
     #[test]
+    fn the_charts_environment_switches_provisioning_on_and_the_file_wins() {
+        let env = |name: &str| match name {
+            PROVISION_POD_NAMESPACE_ENV => Some("sessions".to_owned()),
+            PROVISION_ADVERTISE_URL_ENV => Some("https://env.example".to_owned()),
+            _ => None,
+        };
+        let on = ProvisioningSettings::default().with_env(env);
+        assert!(on.enabled);
+        assert_eq!(on.pod_namespace.as_deref(), Some("sessions"));
+        assert_eq!(on.advertise_url.as_deref(), Some("https://env.example"));
+        let file = ProvisioningSettings {
+            advertise_url: Some("https://file.example".to_owned()),
+            ..ProvisioningSettings::default()
+        };
+        assert_eq!(
+            file.with_env(env).advertise_url.as_deref(),
+            Some("https://file.example")
+        );
+        let empty = |_: &str| Some(String::new());
+        assert!(!ProvisioningSettings::default().with_env(empty).enabled);
+    }
+
+    #[test]
     fn the_link_listener_is_off_unless_the_file_or_the_flag_gives_an_address() {
         assert_eq!(resolve(&[], &[]).unwrap().link_listener, None);
         assert_eq!(

@@ -42,6 +42,12 @@ helm upgrade --install micold deploy/helm/micold --set state.mode=postgres \
   `list`, `delete`) and `secrets` (those and `update`). No `ClusterRole`; the cluster refuses the
   credentials anywhere else, so a `get pods` in `kube-system` is denied.
 - The chart's example StatefulSet of standing daemons needs no Kubernetes access and gets none.
+- The chart always passes the orchestrator the sessions namespace and the URL the daemons dial
+  (the link Service's in-cluster URL when `provisioner.advertiseUrl` is empty); a start then creates
+  the pod, its volume and its configuration there. Steps, objects and failure causes:
+  [provisioned-daemons.md](provisioned-daemons.md). Stop and Remove are not supported yet.
+- Limitation: the chart's network policy does not yet allow the orchestrator's egress to the API
+  server; on a cluster that enforces one, add it.
 
 ## The image
 

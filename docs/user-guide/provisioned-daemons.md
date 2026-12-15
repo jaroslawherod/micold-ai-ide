@@ -15,10 +15,10 @@ reply, and the refusal is written to the audit trail. A viewer or operator can s
 ## Which kinds are offered
 
 Ask with `list_provisioners`. Each kind is listed with whether it is offered and, when it is not,
-why. **The pod kind is not offered yet**: the provisioner that creates the pod arrives in a later
-milestone, so every add and start is refused with the reason `kind_unavailable`, and the
-orchestrator works as it did before. What is available today is the API, the stored rows, the
-state machine and its audit trail, which run against a fake provisioner in the tests.
+why. **The pod kind is offered** when the chart switched the provisioner on
+(`provisioner.enabled`, which gives the orchestrator the sessions namespace and its in-cluster
+URL) and the orchestrator pod has a ServiceAccount token. Otherwise every add and start is refused
+with the reason `kind_unavailable`, and the orchestrator works as it did before.
 
 ## Adding one
 
@@ -61,8 +61,31 @@ daemon is left `failed` and wanted stopped, with the step that failed and the ca
 nothing is retried by itself. Fix the cause and start it again. If a rollback cannot remove
 something, the row names what is left over.
 
+### What a start creates
+
+All objects are in the one sessions namespace, are named from the daemon's id (`micold-<id>`) and
+carry the labels `app.kubernetes.io/managed-by` and `micold.dev/daemon`:
+
+- a Secret `micold-<id>-enroll` holding the one-time enrollment token, and a ConfigMap
+  `micold-<id>-config` holding the daemon's configuration (it dials the orchestrator's in-cluster
+  URL);
+- a volume claim `micold-<id>-data` of the requested size and storage class;
+- the pod `micold-<id>`, with init containers that seed the configuration and, when
+  `project_repo` is set, clone the repository.
+
+Each step has a time limit. A pod that cannot be scheduled, a missing storage class, an exceeded
+quota, a name already in use, a refused Kubernetes permission, a failed clone, a link that does
+not arrive in time and a daemon of another version than the orchestrator each fail the start with
+their own cause on the row.
+
+An allowed secret is a sign-in secret `micold-signin-<cli>` that already exists in the sessions
+namespace; it is mounted at `/etc/micold/signin/<cli>`. The clone's credential is the allowed
+sign-in `git`: its Secret needs a `credentials` key in git-credential-store format.
+
 Secret values never appear in replies, logs or the audit trail.
 
 ## Not yet available
 
-Stopping and removing a provisioned daemon is refused with `not_yet_supported`.
+Stopping and removing a provisioned daemon is refused with `not_yet_supported`. Egress from the
+orchestrator pod to the Kubernetes API is not covered by the chart's network policy yet: on a
+cluster that enforces one, allow it yourself.
