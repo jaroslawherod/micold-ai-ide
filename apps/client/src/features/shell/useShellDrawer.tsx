@@ -6,6 +6,7 @@ import type { LocationId, SessionId } from "@micold/protocol";
 import { View } from "react-native";
 import { Drawer } from "react-native-paper";
 import { NewSessionFab } from "../../components/NewSessionFab";
+import { WhenMayChange } from "../../components/WhenMayChange";
 import { useT } from "../../i18n/IntlProvider";
 import type { LocationRowModel } from "../sidebar/store";
 import { Sidebar, SidebarFilter } from "../sidebar/Sidebar";
@@ -36,13 +37,16 @@ export function useShellDrawer(input: ShellDrawerInput): ShellDrawer {
   const t = useT();
   // The sidebar tree's filter (2174 FR-020): its box is in the drawer's header, which stays while the tree scrolls.
   const [filter, setFilter] = useState("");
+  // A viewer has no New session entry point (#1736 FR-004): the FAB is not mounted.
   const fab = (variant: "extended" | "icon") => (
-    <NewSessionFab
-      variant={variant}
-      label={t("session.new.action")}
-      onPress={input.onNewSession}
-      {...(input.online ? {} : { disabledReason: t("session.new.noDaemon") })}
-    />
+    <WhenMayChange>
+      <NewSessionFab
+        variant={variant}
+        label={t("session.new.action")}
+        onPress={input.onNewSession}
+        {...(input.online ? {} : { disabledReason: t("session.new.noDaemon") })}
+      />
+    </WhenMayChange>
   );
   return {
     fab: fab("extended"),

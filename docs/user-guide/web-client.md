@@ -161,8 +161,16 @@ session shows the notice *You are a viewer: you can read this session, but not u
 instead of the terminal; no terminal is opened for a viewer. Until the client knows the role (just
 after it connects) it shows the session the same way.
 
+The rest of the app is read only too. The sidebar and the drawer offer no **New session** button or
+Alt+N shortcut, no new worktree, **Add project**, project **Setup** or **Forget** action, and no setup
+status on a worktree row; the Overview's empty state has no **New session** or **Add project** button.
+The Changes view shows the diffs, but has no review bar (no **Send to session**), no **Mark reviewed**,
+no review drawer and no way to add a line comment. **Settings** opens (the back control works) and
+shows the notice *You are a viewer: you can read sessions, but settings are only for people who may
+change things* in place of its sections.
+
 When the owner changes your role, an open session shows or hides these controls within about five
-seconds, without a reload: raised to **Operator**, the composer and actions appear; lowered to
+seconds, without a reload: raised to **Operator**, the composer, actions and the app-wide controls appear; lowered to
 **Viewer**, they vanish. An **Owner** or **Operator** sees the session as described above. The roles
 are in [Orchestrator mode](orchestrator-mode.md#manage-people-owner-only).
 

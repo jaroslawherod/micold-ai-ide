@@ -19,6 +19,8 @@ import type { MessageId } from "../../i18n/catalog";
 import { isWide, useLayout } from "../../theme/layout";
 import { spacing } from "../../theme/tokens.generated";
 import { isEditor, type CommentTools, type Editing, type EditorControl } from "../../components/LineComments";
+import { useMayChange } from "../../api/useMayChange";
+import { WhenMayChange } from "../../components/WhenMayChange";
 import { MarkToggle, ReviewBar, commentsOf, marksOf } from "../review/ReviewBar";
 import { ReviewDrawer } from "../review/ReviewDrawer";
 import { useReview } from "../review/useReview";
@@ -136,6 +138,8 @@ const LIST_WIDTH = 320;
 
 export function ChangesView({ project, location, onClose, width, file, onFile }: ChangesViewProps) {
   const t = useT();
+  // A viewer reads the diffs and cannot review: no send, mark, drawer or line comment (#1736 FR-004).
+  const mayChange = useMayChange();
   const { width: windowWidth } = useLayout();
   const wide = isWide(width ?? windowWidth);
   // Below the breakpoint the list and a file's diff are two levels (2174 FR-030): the address names the file.
@@ -229,7 +233,7 @@ export function ChangesView({ project, location, onClose, width, file, onFile }:
   const locationId = location.id;
   const mine = editor.location === locationId && editor.path === path && editor.pr === pr;
   const control = useMemo((): EditorControl | undefined => {
-    if (path === undefined) return undefined;
+    if (!mayChange || path === undefined) return undefined;
     return {
       editing: mine ? editor.editing : undefined,
       set: (next) =>
@@ -243,10 +247,10 @@ export function ChangesView({ project, location, onClose, width, file, onFile }:
           return { location: locationId, path, pr, head: now?.kind === "add" ? (kept ? was.head : head) : undefined, editing: now };
         }),
     };
-  }, [editor, mine, locationId, path, pr, head]);
+  }, [mayChange, editor, mine, locationId, path, pr, head]);
   const anchor = mine && editor.head ? editor.head : head;
   const tools = useMemo((): CommentTools | undefined => {
-    if (!entry || path === undefined) return undefined;
+    if (!mayChange || !entry || path === undefined) return undefined;
     return {
       comments: commentsOf(entry, pr).filter((c) => c.path === path),
       busy: review.busy,
@@ -255,7 +259,7 @@ export function ChangesView({ project, location, onClose, width, file, onFile }:
       onDelete: review.remove,
       focus: focus?.location === locationId && focus.path === path && focus.pr === pr ? focus.id : undefined,
     };
-  }, [entry, path, review, pr, anchor, focus, locationId]);
+  }, [mayChange, entry, path, review, pr, anchor, focus, locationId]);
   return (
     <View testID="changes-view" style={{ gap: spacing.md }}>
       <View testID="changes-pane-header" style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm, flexWrap: "wrap" }}>
@@ -270,15 +274,17 @@ export function ChangesView({ project, location, onClose, width, file, onFile }:
             setPicked(on ? { location: location.id, number: badge.number } : undefined);
           }} /> : null}
       <Header location={location} list={list.kind === "ready" ? list.list : undefined} review={status} pr={pr !== undefined && badge ? { badge, head } : undefined} />
-      <ReviewBar review={review} files={list.kind === "ready" ? list.list.files : undefined} total={list.kind === "ready" ? list.list.total : undefined} />
-      {entry ? (
+      <WhenMayChange>
+        <ReviewBar review={review} files={list.kind === "ready" ? list.list.files : undefined} total={list.kind === "ready" ? list.list.total : undefined} />
+      </WhenMayChange>
+      {entry && mayChange ? (
         <View style={{ flexDirection: "row" }}>
           <Button mode="text" compact testID="review-drawer-toggle" onPress={() => setDrawer((on) => !on)} accessibilityState={{ expanded: drawer }} accessibilityLabel={t("review.drawer.toggleLabel", { count: entry.comments.length })}>
             {t("review.drawer.toggle", { count: entry.comments.length })}
           </Button>
         </View>
       ) : null}
-      {entry && drawer ? (
+      {entry && drawer && mayChange ? (
         <ReviewDrawer comments={entry.comments} review={review} reachable={(n) => n === undefined || n === badge?.number} onOpen={openComment} onClose={() => {
             setDrawer(false);
             setMissing(undefined);
@@ -314,7 +320,11 @@ export function ChangesView({ project, location, onClose, width, file, onFile }:
               </View>
             ) : null}
             {diff.kind === "idle" ? <Notice id="changes.diff.select" /> : null}
-            {selected ? <MarkToggle review={review} path={selected.path} /> : null}
+            {selected ? (
+              <WhenMayChange>
+                <MarkToggle review={review} path={selected.path} />
+              </WhenMayChange>
+            ) : null}
             {diff.kind === "loading" ? <Notice id="changes.diff.loading" /> : null}
             {diff.kind === "failed" ? <Notice id="changes.diff.failed" values={{ reason: t(diff.reason) }} alert /> : null}
             {diff.kind === "ready" && list.stale ? <Notice testID="changes-diff-stale" id="changes.diff.stale" /> : null}
