@@ -55,10 +55,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 | T027 | M4 unit | opus, high | unit | done | - | counts in specs/2492-kubernetes-only-runtime/removed-tests-m4.md (PR body to copy) | Rust build: PR text only |
 | T028c | M5a unit | sonnet, medium | unit | done | - | chart-local.test.sh new checks red (values.yaml at sidecar) then green; other chart suites 0 FAIL (chart-local's 25 FAILs are the same before and after: no python yaml module here) | cargo: no Rust touched; full gate: CI |
 | T028d | M5a unit | sonnet, medium | unit | done | - | chart-daemon-pods 20 ok, chart-defaults/provisioner/conformance/secrets/exposure/policy/edge 0 FAIL; helm lint ok | kube-chart, kube-e2e: CI |
-| T037 | M7 unit | opus, high | unit | running | - | - | Rust build: inventory only |
-| T038 | M7 unit | opus, high | unit | running | - | planned: core `client_api_schema`/`client_api_vectors` targeted, protocol + client jest targeted | full gate, workspace tests: CI |
-| T039 | M7 unit | opus, high | unit | running | - | planned: scoped-gate (core), `scripts/api-types.sh --check --ts-only`, `scripts/tests/api-types.test.sh`, protocol typecheck | full gate: CI |
-| T039a | M7 unit | opus, high | unit | running | - | planned: `mise run client-e2e`, check-doc-set-complete | kube-e2e: CI |
+| T037 | M7 unit | opus, high | unit | done | - | `grep -rn` over client_api, orchestrator, apps/client/src, packages/protocol: no sandbox, container/SSH creation, image choice or remote-host message; runtime words left only in `DaemonDetail.kind` and `editable` docs, fixtures, `runs.scope` (list in the PR) | Rust build: inventory only |
+| T038 | M7 unit | opus, high | unit | done | - | red then green: core `client_api_schema::the_schema_names_no_removed_runtime`, client `RunsView` scope note; core `client_api_` 11 ok; protocol jest daemons+enrollment 12 ok; client jest 2107 ok + 1 fixture fixed (daemons.test.tsx), 19 ok after | full gate, workspace tests: CI |
+| T039 | M7 unit | opus, high | unit | done | - | `scripts/api-types.sh` regenerated schema + TS; protocol and client typecheck green | full gate: CI |
+| T039a | M7 unit | opus, high | unit | done | - | `mise run client-e2e` here: 742 failed, every one `browserType.launch` (headless shell exit 127: no browser libraries on this host), not the diff; user guide Runs note updated | client-e2e: CI job `client-e2e` |
 
 ## Decisions
 
