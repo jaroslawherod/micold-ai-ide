@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: chore/2492_kubernetes-is-the-only-runtime-remove-the
 - **Started**: 2026-12-13
 - **Phase**: milestone M4
-- **Next step**: M4 PR open, wait CI and merge (orchestrator). G2 before M6; G3 before M5b
+- **Next step**: M4 PR #2590 open: wait CI and merge (orchestrator), then M5a. G2 before M6; G3 before M5b
 
 ## Pull requests
 
@@ -22,6 +22,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2507 | M1 | merged | 0018ed73ef83d24e3ccb63c9ff1a1b32fea8ab7f |
 | #2511 | M2 | merged | bb42ac3be208298ef76e9125a250c6ac96186804 |
 | #2512 | M3 | merged | b571e0025d38616c1dba6d86b62de45640d13fb8 |
+| #2590 | M4 | open | - |
 
 ## Milestones
 
@@ -31,7 +32,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M1 | T003-T013, T004a | full | K2 moves, old paths re-export | #2507 | merged |
 | M2 | T014-T021, T018a | full | config --migrate, proof tests, check-removed-paths.sh | #2511 | merged |
 | M3 | T022-T024 | full | pod-mode e2e beside shared-pod | #2512 | merged |
-| M4 | T025a, T025-T027 | full | K1 tests off removed runtime; spawn tests on kind=kubernetes (needs G1) | - | running |
+| M4 | T025a, T025-T027 | full | K1 tests off removed runtime; spawn tests on kind=kubernetes (needs G1) | #2590 | pr open |
 | M5a | T028c-T028d | light | chart default flips to pod (needs G1) | - | todo |
 | M5b | T028, T028a, T029-T031 | full | remove sidecar mode (needs G3) | - | todo |
 | M6 | T032-T036, T033a, T034a | full | start only as kubernetes (needs G2) | - | todo |
