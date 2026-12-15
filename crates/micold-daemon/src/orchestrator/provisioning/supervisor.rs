@@ -39,6 +39,10 @@ pub enum Refusal {
     Busy,
     /// The state table does not allow it.
     NotAllowed(TransitionError),
+    /// A replace was asked of a daemon whose version is supported.
+    NotMismatched,
+    /// A replace was asked of a daemon that still runs sessions.
+    HasSessions(Vec<String>),
     /// The store failed.
     Store(StoreError),
 }
@@ -340,16 +344,66 @@ impl Supervisor {
         row.state
             .check_transition(StateKind::Stopping)
             .map_err(Refusal::NotAllowed)?;
-        self.begin_op(row, Op::Stop).await
+        self.begin_op(row, Op::Stop).await.map(|_| ())
     }
 
-    /// Remove daemon `id` from its target and then from the store.
-    pub async fn remove(&self, id: &str) -> Result<(), Refusal> {
+    /// Remove daemon `id` from its target and then from the store, and wait for it. The names
+    /// left on the target are the answer (FR-021).
+    pub async fn remove(&self, id: &str) -> Result<Vec<String>, Refusal> {
         let row = self.row(id).await?;
         row.state
             .check_transition(StateKind::Removing)
             .map_err(Refusal::NotAllowed)?;
-        self.begin_op(row, Op::Remove).await
+        let done = self.begin_op(row, Op::Remove).await?;
+        Ok(done.await.unwrap_or_default())
+    }
+
+    /// What a remove of `id` deletes, for the owner to confirm (FR-006).
+    pub async fn will_delete(&self, id: &str) -> Result<Vec<String>, Refusal> {
+        let row = self.row(id).await?;
+        Ok(self.0.provisioner(row.kind)?.will_delete(&row))
+    }
+
+    /// The daemon of `id` linked running a version this orchestrator does not support
+    /// (FR-007a): a `Running` row shows it, nothing else changes.
+    pub async fn version_mismatch(&self, id: &str, found: &str, supported: &[String]) {
+        let state = ProvisionState::VersionMismatch {
+            daemon_version: found.to_owned(),
+            supported: supported.to_vec(),
+        };
+        self.move_from(id, StateKind::Running, state).await;
+    }
+
+    /// The daemon of `id` linked and is accepted: a mismatch is over.
+    pub async fn linked(&self, id: &str) {
+        self.move_from(id, StateKind::VersionMismatch, ProvisionState::Running)
+            .await;
+    }
+
+    async fn move_from(&self, id: &str, from: StateKind, to: ProvisionState) {
+        let Ok(row) = self.row(id).await else { return };
+        if row.state.kind() != from || self.is_busy(id) {
+            return;
+        }
+        let (id, now) = (id.to_owned(), self.0.now());
+        self.0
+            .db_best_effort(move |s| s.set_state(&id, &to, None, now).map(|_| ()))
+            .await;
+    }
+
+    /// Replace a daemon whose version is not supported: stop it (its pod goes, its volume
+    /// stays) and start it again, so the pod runs the image that is now configured. The caller
+    /// has checked that it runs no sessions.
+    pub async fn replace(&self, id: &str) -> Result<u64, Refusal> {
+        let row = self.row(id).await?;
+        if row.state.kind() != StateKind::VersionMismatch {
+            return Err(Refusal::NotMismatched);
+        }
+        row.state
+            .check_transition(StateKind::Stopping)
+            .map_err(Refusal::NotAllowed)?;
+        self.begin_op(row, Op::Stop).await?.await.ok();
+        self.start(id).await
     }
 
     async fn row(&self, id: &str) -> Result<ProvisionedRow, Refusal> {
@@ -360,7 +414,11 @@ impl Supervisor {
             .ok_or(Refusal::Unknown)
     }
 
-    async fn begin_op(&self, mut row: ProvisionedRow, op: Op) -> Result<(), Refusal> {
+    async fn begin_op(
+        &self,
+        mut row: ProvisionedRow,
+        op: Op,
+    ) -> Result<tokio::task::JoinHandle<Vec<String>>, Refusal> {
         let inner = &self.0;
         let provisioner = inner.provisioner(row.kind)?;
         inner.reserve(&row.id).ok_or(Refusal::Busy)?;
@@ -377,8 +435,7 @@ impl Supervisor {
             inner.release(&row.id);
             return Err(error.into());
         }
-        tokio::spawn(run_op(Arc::clone(inner), provisioner, row, op));
-        Ok(())
+        Ok(tokio::spawn(run_op(Arc::clone(inner), provisioner, row, op)))
     }
 
     /// At orchestrator start (FR-022): a start that was under way is `Failed {interrupted}` with
@@ -455,13 +512,19 @@ impl Op {
     }
 }
 
-async fn run_op(inner: Arc<Inner>, provisioner: Arc<dyn Provisioner>, row: ProvisionedRow, op: Op) {
+/// Run a stop or remove; the names a remove left on the target.
+async fn run_op(
+    inner: Arc<Inner>,
+    provisioner: Arc<dyn Provisioner>,
+    row: ProvisionedRow,
+    op: Op,
+) -> Vec<String> {
     let _slot = SlotGuard(Arc::clone(&inner), row.id.clone());
     let began = Instant::now();
     let outcome = caught(async {
         match op {
             Op::Stop => provisioner.stop(&row).await,
-            Op::Remove => provisioner.remove(&row).await.map(|_| ()),
+            Op::Remove => provisioner.remove(&row).await.map(|left| left.0),
         }
     })
     .await
@@ -473,21 +536,29 @@ async fn run_op(inner: Arc<Inner>, provisioner: Arc<dyn Provisioner>, row: Provi
     });
     let (id, now) = (row.id.clone(), inner.now());
     match (outcome, op) {
-        (Ok(()), Op::Stop) => {
+        (Ok(_), Op::Stop) => {
             inner
                 .db_best_effort(move |s| {
                     s.set_state(&id, &ProvisionState::Stopped, None, now)
                         .map(|_| ())
                 })
                 .await;
+            Vec::new()
         }
-        (Ok(()), Op::Remove) => {
+        // A remove succeeds in the registry even when the target cannot be reached (FR-021): the
+        // names the target may still hold are the leftovers.
+        (outcome, Op::Remove) => {
+            let leftovers = outcome.unwrap_or_else(|failure| {
+                tracing::warn!(daemon = %id, reason = %failure.reason(), "provisioning: remove could not reach the target");
+                provisioner.will_delete(&row)
+            });
             inner.minter.revoke_unused(&id).await;
             inner
                 .db_best_effort(move |s| s.delete(&id).map(|_| ()))
                 .await;
+            leftovers
         }
-        (Err(failure), _) => {
+        (Err(failure), Op::Stop) => {
             let record = failure_record(&failure, &[], began);
             let state = ProvisionState::Failed {
                 failure: record.clone(),
@@ -495,6 +566,7 @@ async fn run_op(inner: Arc<Inner>, provisioner: Arc<dyn Provisioner>, row: Provi
             inner
                 .db_best_effort(move |s| s.set_state(&id, &state, Some(&record), now).map(|_| ()))
                 .await;
+            Vec::new()
         }
     }
 }

@@ -1,7 +1,7 @@
 //! The Kubernetes pod provisioner (#1957, contracts/provisioner.md, research D1): start creates the
 //! Secrets, the volume and the pod, waits for the pod to run and for its daemon to link. The daemon
 //! dials the orchestrator itself with the enrollment token; nothing is copied or executed in the pod.
-//! Stop and remove land with M4.
+//! Stop deletes the pod and keeps the volume; remove deletes everything labelled for the daemon.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -134,6 +134,49 @@ impl PodProvisioner {
         };
         run.ledger.record(kind.ledger_name(), &created.name);
         Ok(created)
+    }
+
+    /// Delete `name` (when it is this daemon's) and wait for it to go: a pod terminates
+    /// gracefully and a claim waits for its pod, and the next start reuses the names.
+    async fn delete_and_wait(
+        &self,
+        kind: ObjectKind,
+        name: &str,
+        daemon_id: &str,
+    ) -> Result<(), ClusterError> {
+        let Some(view) = self.cluster.get(kind, name).await? else {
+            return Ok(());
+        };
+        // Only what this daemon's attempt made: never a same-named stranger.
+        if !is_ours(&view, daemon_id) {
+            return Err(ClusterError::Other("not ours".into()));
+        }
+        self.delete_view(kind, &view, daemon_id).await
+    }
+
+    /// Delete the listed `view` with its UID as the precondition and wait for it to go.
+    async fn delete_view(
+        &self,
+        kind: ObjectKind,
+        view: &ObjectView,
+        daemon_id: &str,
+    ) -> Result<(), ClusterError> {
+        if !is_ours(view, daemon_id) {
+            return Err(ClusterError::Other("not ours".into()));
+        }
+        self.cluster
+            .delete(kind, &view.name, Some(&view.uid))
+            .await?;
+        let gone = async {
+            while self.cluster.get(kind, &view.name).await?.is_some() {
+                tokio::time::sleep(self.config.bounds.poll).await;
+            }
+            Ok::<(), ClusterError>(())
+        };
+        match tokio::time::timeout(self.config.bounds.pod, gone).await {
+            Ok(result) => result,
+            Err(_) => Err(ClusterError::Other("still terminating".into())),
+        }
     }
 
     async fn await_pod(&self, run: &StartRun, name: &str) -> Result<(), ProvisionFailure> {
@@ -350,6 +393,15 @@ fn failure_of(step: Step, error: ClusterError) -> ProvisionFailure {
     }
 }
 
+/// The selector of every object of `daemon_id`.
+fn selector_of(daemon_id: &str) -> String {
+    pod::labels(daemon_id)
+        .iter()
+        .map(|(k, v)| format!("{k}={v}"))
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
 fn is_ours(view: &ObjectView, daemon_id: &str) -> bool {
     let value = pod::labels(daemon_id);
     [MANAGED_BY_LABEL, DAEMON_LABEL]
@@ -396,26 +448,74 @@ impl Provisioner for PodProvisioner {
 
     fn stop<'a>(
         &'a self,
-        _daemon: &'a ProvisionedRow,
+        daemon: &'a ProvisionedRow,
     ) -> BoxFuture<'a, Result<(), ProvisionFailure>> {
-        Box::pin(async {
-            Err(ProvisionFailure::new(
-                Step::CreatePod,
-                FailureCause::Unsupported,
-            ))
+        Box::pin(async move {
+            // The pod only: the volume stays for the next start (FR-020).
+            let name = pod::names(&daemon.id).pod;
+            self.delete_and_wait(ObjectKind::Pod, &name, &daemon.id)
+                .await
+                .map_err(|e| failure_of(Step::CreatePod, e))
         })
     }
 
     fn remove<'a>(
         &'a self,
-        _daemon: &'a ProvisionedRow,
+        daemon: &'a ProvisionedRow,
     ) -> BoxFuture<'a, Result<Leftovers, ProvisionFailure>> {
-        Box::pin(async {
-            Err(ProvisionFailure::new(
-                Step::CreatePod,
-                FailureCause::Unsupported,
-            ))
+        Box::pin(async move {
+            let selector = selector_of(&daemon.id);
+            let mut left = Vec::new();
+            for (index, kind) in [ObjectKind::Pod, ObjectKind::Pvc, ObjectKind::Secret]
+                .into_iter()
+                .enumerate()
+            {
+                let listed = match tokio::time::timeout(
+                    self.config.bounds.call,
+                    self.cluster.list(kind, &selector),
+                )
+                .await
+                {
+                    Ok(Ok(listed)) => listed,
+                    // The first look failing means the cluster cannot be reached at all.
+                    Ok(Err(error)) if index == 0 => {
+                        return Err(failure_of(Step::CreatePod, error))
+                    }
+                    Err(_) if index == 0 => {
+                        return Err(ProvisionFailure::new(
+                            Step::CreatePod,
+                            FailureCause::TimedOut {
+                                bound: self.config.bounds.call,
+                            },
+                        ))
+                    }
+                    _ => {
+                        left.push(format!("{} (not listed)", kind.plural()));
+                        continue;
+                    }
+                };
+                for view in listed {
+                    if self
+                        .delete_view(kind, &view, &daemon.id)
+                        .await
+                        .is_err()
+                    {
+                        left.push(view.name);
+                    }
+                }
+            }
+            Ok(Leftovers(left))
         })
+    }
+
+    fn will_delete(&self, daemon: &ProvisionedRow) -> Vec<String> {
+        let n = pod::names(&daemon.id);
+        vec![
+            format!("pod {}", n.pod),
+            format!("volume {}", n.pvc),
+            format!("secret {}", n.config),
+            format!("secret {}", n.enroll),
+        ]
     }
 
     fn state<'a>(&'a self, daemon: &'a ProvisionedRow) -> BoxFuture<'a, TargetState> {
@@ -447,28 +547,7 @@ impl Provisioner for PodProvisioner {
             ordered.sort_by_key(|(kind, _)| *kind);
             let mut left = Vec::new();
             for (kind, name) in ordered {
-                let step = async {
-                    let Some(view) = self.cluster.get(kind, name).await? else {
-                        return Ok(());
-                    };
-                    // Only what this daemon's attempt made: never a same-named stranger.
-                    if !is_ours(&view, &daemon.id) {
-                        return Err(ClusterError::Other("not ours".into()));
-                    }
-                    self.cluster.delete(kind, name, Some(&view.uid)).await?;
-                    // Same names every attempt: wait for the object to go (a pod terminates
-                    // gracefully, a claim waits for its pod) so a restart does not clash.
-                    let gone = async {
-                        while self.cluster.get(kind, name).await?.is_some() {
-                            tokio::time::sleep(self.config.bounds.poll).await;
-                        }
-                        Ok::<(), ClusterError>(())
-                    };
-                    match tokio::time::timeout(self.config.bounds.pod, gone).await {
-                        Ok(result) => result,
-                        Err(_) => Err(ClusterError::Other("still terminating".into())),
-                    }
-                };
+                let step = self.delete_and_wait(kind, name, &daemon.id);
                 if !matches!(
                     tokio::time::timeout(self.config.bounds.pod, step).await,
                     Ok(Ok(()))
