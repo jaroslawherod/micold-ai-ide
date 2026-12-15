@@ -145,20 +145,12 @@ pub fn config_toml(inputs: &PodInputs<'_>) -> String {
     )
 }
 
-/// The directory name a clone of `repo` gets under the clone root.
-pub fn repo_dir_name(repo: &str) -> String {
-    let last = repo
-        .trim_end_matches('/')
-        .rsplit(['/', ':'])
-        .next()
-        .unwrap_or("repo");
-    let name = last.strip_suffix(".git").unwrap_or(last);
-    let clean = label_value(name);
-    if clean.is_empty() {
-        "repo".to_owned()
-    } else {
-        clean
-    }
+/// Where the clone of `repo` goes: the daemon's own layout (`kube::clone::CloneTarget`, the
+/// same directory for the same URL) under the pod's data volume, so the daemon finds it.
+pub fn clone_dest(repo: &str) -> String {
+    let target = crate::kube::clone::CloneTarget::for_url(repo);
+    let leaf = target.dest.rsplit('/').next().unwrap_or("repo");
+    format!("{DATA_DIR}/repos/{leaf}")
 }
 
 fn container_security() -> Value {
@@ -209,8 +201,7 @@ fn clone_container(inputs: &PodInputs<'_>, repo: &str) -> Value {
         mount("daemon", DATA_DIR, false),
         mount("tmp", "/tmp", false),
     ];
-    let mut script =
-        "[ -d \"$1/repos/$3/.git\" ] || exec git clone \"$2\" \"$1/repos/$3\"".to_owned();
+    let mut script = "[ -d \"$2/.git\" ] || exec git clone \"$1\" \"$2\"".to_owned();
     if has_git_credential(inputs.settings) {
         mounts.push(mount(
             "signin-git",
@@ -226,7 +217,7 @@ fn clone_container(inputs: &PodInputs<'_>, repo: &str) -> Value {
     }
     json!({
         "name": "clone", "image": inputs.helper_image, "imagePullPolicy": "IfNotPresent",
-        "command": ["sh", "-ec", script, "clone", DATA_DIR, repo, repo_dir_name(repo)],
+        "command": ["sh", "-ec", script, "clone", repo, clone_dest(repo)],
         "env": [{"name": "HOME", "value": "/tmp"}],
         "securityContext": container_security(),
         "volumeMounts": mounts,
@@ -241,7 +232,8 @@ fn volumes(inputs: &PodInputs<'_>, names: &Names) -> Vec<Value> {
     ];
     if inputs.enrollment.is_some() {
         volumes.push(
-            json!({"name": "enroll", "secret": {"secretName": names.enroll, "defaultMode": 0o400}}),
+            json!({"name": "enroll", "secret": {"secretName": names.enroll, "defaultMode": 0o400,
+                "optional": true}}),
         );
     }
     for secret in &inputs.settings.allowed_secrets {
@@ -475,8 +467,11 @@ mod tests {
         s.project_repo = Some("https://github.com/acme/widgets.git".into());
         let m = manifest(&s, true);
         let clone = &m.pod["spec"]["initContainers"][2];
-        assert_eq!(clone["command"][5], "https://github.com/acme/widgets.git");
-        assert_eq!(clone["command"][6], "widgets");
+        assert_eq!(clone["command"][4], "https://github.com/acme/widgets.git");
+        assert_eq!(
+            clone["command"][5],
+            clone_dest("https://github.com/acme/widgets.git")
+        );
         assert!(!clone.to_string().contains("credential.helper"));
         assert_eq!(m.pod["spec"]["volumes"].as_array().unwrap().len(), 4);
         s.allowed_secrets = vec![AllowedSecret::SignIn { cli: "git".into() }];
@@ -548,9 +543,12 @@ mod tests {
     }
 
     #[test]
-    fn the_repo_directory_is_the_last_path_segment() {
-        assert_eq!(repo_dir_name("git@github.com:acme/widgets.git"), "widgets");
-        assert_eq!(repo_dir_name("https://h/acme/w/"), "w");
-        assert_eq!(repo_dir_name("///"), "repo");
+    fn the_clone_goes_where_the_daemon_looks_for_it() {
+        let url = "git@github.com:acme/widgets.git";
+        let leaf = crate::kube::clone::CloneTarget::for_url(url).dest;
+        let leaf = leaf.rsplit('/').next().unwrap().to_owned();
+        assert_eq!(clone_dest(url), format!("{DATA_DIR}/repos/{leaf}"));
+        assert!(leaf.starts_with("widgets-"));
+        assert_ne!(clone_dest(url), clone_dest("https://h/other/widgets.git"));
     }
 }

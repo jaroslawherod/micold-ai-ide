@@ -114,9 +114,24 @@ impl PodProvisioner {
         body: &Value,
     ) -> Result<ObjectView, ProvisionFailure> {
         (run.events)(ProvisionEvent::Entered(step));
-        let created = self
+        let created = match self
             .call(step, &run.cancel, self.cluster.create(kind, body))
-            .await?;
+            .await
+        {
+            Ok(created) => created,
+            Err(failure) => {
+                // An abandoned request may still land: name it so the rollback looks for it.
+                if matches!(
+                    failure.cause,
+                    FailureCause::Cancelled | FailureCause::TimedOut { .. }
+                ) {
+                    if let Some(name) = body["metadata"]["name"].as_str() {
+                        run.ledger.record(kind.ledger_name(), name);
+                    }
+                }
+                return Err(failure);
+            }
+        };
         run.ledger.record(kind.ledger_name(), &created.name);
         Ok(created)
     }
@@ -240,13 +255,19 @@ fn classify_pod(status: &Value) -> PodProgress {
         .flatten()
     {
         let name = text(&init["name"]);
-        let code = init["state"]["terminated"]["exitCode"]
-            .as_i64()
-            .unwrap_or(0);
+        // A restarting container reports the failed run under `lastState`.
+        let terminated = if init["state"]["terminated"].is_object() {
+            &init["state"]["terminated"]
+        } else if text(&init["state"]["waiting"]["reason"]) == "CrashLoopBackOff" {
+            &init["lastState"]["terminated"]
+        } else {
+            &Value::Null
+        };
+        let code = terminated["exitCode"].as_i64().unwrap_or(0);
         if code != 0 {
             let message = scrub(&format!(
                 "init container {name} exited with {code}: {}",
-                text(&init["state"]["terminated"]["message"])
+                text(&terminated["message"])
             ));
             let cause = if name == "clone" {
                 FailureCause::CloneFailed
@@ -434,10 +455,22 @@ impl Provisioner for PodProvisioner {
                     if !is_ours(&view, &daemon.id) {
                         return Err(ClusterError::Other("not ours".into()));
                     }
-                    self.cluster.delete(kind, name, Some(&view.uid)).await
+                    self.cluster.delete(kind, name, Some(&view.uid)).await?;
+                    // Same names every attempt: wait for the object to go (a pod terminates
+                    // gracefully, a claim waits for its pod) so a restart does not clash.
+                    let gone = async {
+                        while self.cluster.get(kind, name).await?.is_some() {
+                            tokio::time::sleep(self.config.bounds.poll).await;
+                        }
+                        Ok::<(), ClusterError>(())
+                    };
+                    match tokio::time::timeout(self.config.bounds.pod, gone).await {
+                        Ok(result) => result,
+                        Err(_) => Err(ClusterError::Other("still terminating".into())),
+                    }
                 };
                 if !matches!(
-                    tokio::time::timeout(self.config.bounds.call, step).await,
+                    tokio::time::timeout(self.config.bounds.pod, step).await,
                     Ok(Ok(()))
                 ) {
                     left.push(name.to_owned());
@@ -467,5 +500,33 @@ pub fn availability(namespace: Option<&str>, has_service_account_token: bool) ->
             "the orchestrator has no service account token to create pods with".into(),
         ),
         (Some(_), true) => Availability::Offered,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_clone_in_crash_loop_backoff_fails_with_its_exit_code() {
+        let status = json!({"initContainerStatuses": [{
+            "name": "clone",
+            "state": {"waiting": {"reason": "CrashLoopBackOff"}},
+            "lastState": {"terminated": {"exitCode": 128, "message": "fatal: not found"}},
+        }]});
+        match classify_pod(&status) {
+            PodProgress::Failed(failure) => {
+                assert!(matches!(failure.cause, FailureCause::CloneFailed));
+            }
+            _ => panic!("expected a failed start"),
+        }
+    }
+
+    #[test]
+    fn a_running_pod_with_clean_init_containers_is_running() {
+        let status = json!({"phase": "Running", "initContainerStatuses": [{
+            "name": "clone", "state": {"terminated": {"exitCode": 0}}}]});
+        assert!(matches!(classify_pod(&status), PodProgress::Running));
     }
 }

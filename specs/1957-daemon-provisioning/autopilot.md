@@ -65,6 +65,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | Milestone | Review | Finding | Why declined |
 |---|---|---|---|
+| M3 | A | F6 MINOR missing allowed sign-in Secret ends as TimedOut{pod} | The cause names the pod step; a pre-check of the Secret belongs to the M4 failure causes (T033). |
 
 ## Handover
 
@@ -95,6 +96,6 @@ None. (MCP flake escalation of 2026-12-14 resolved: rerun and merge on green; CI
 |---|---|---|
 | core pod.rs tests | run | 10 green |
 | daemon provisioning_cluster_rest, provisioning_pod, config test | run | 6, 9, 1 green |
-| scripts/autopilot/scoped-gate.sh | pending | |
-| chart-provisioner.test.sh | pending | |
+| scripts/autopilot/scoped-gate.sh | run | fmt, clippy green; core tests green except terminal_history_store `unix::the_directory_is_0700_and_the_file_0600` (local setgid env, known, untouched); daemon lib 692 pass, 1 local-env failure `git_credential::get_without_a_file...` (a real token in the env, untouched file) |
+| chart-provisioner.test.sh | run | 27 checks pass (helm 4.3.2) |
 | e2e-kind, sandbox | excluded | M4 owns the kind e2e; on demand in CI |

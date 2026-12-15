@@ -591,7 +591,10 @@ fn pod_provisioner(
     };
     let cluster = RestCluster::in_cluster(namespace);
     let availability = pod::availability(Some(namespace), cluster.is_some());
-    let cluster = cluster?;
+    let Some(cluster) = cluster else {
+        tracing::warn!(reason = ?availability, "provisioning: the pod kind is not offered");
+        return None;
+    };
     let config = pod::PodConfig::new(namespace, advertise_url, availability);
     Some(pod::PodProvisioner::new(Arc::new(cluster), config))
 }

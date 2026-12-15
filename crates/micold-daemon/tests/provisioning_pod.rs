@@ -186,7 +186,10 @@ fn a_start_creates_secrets_volume_and_pod_in_order_and_ends_running() {
         assert!(steps.contains(step), "{step} in {steps}");
     }
     // The spent token is gone; config, volume and pod stay.
-    assert_eq!(rig.cluster.names(ObjectKind::Secret), [n.config.clone()]);
+    assert_eq!(
+        rig.cluster.names(ObjectKind::Secret),
+        std::slice::from_ref(&n.config)
+    );
     assert_eq!(rig.cluster.names(ObjectKind::Pod), [n.pod]);
 }
 

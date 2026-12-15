@@ -87,7 +87,8 @@ pub const PROVISION_ADVERTISE_URL_ENV: &str = "MICOLD_PROVISION_ADVERTISE_URL";
 
 impl ProvisioningSettings {
     /// The chart's environment on top of the file: a namespace in `env` switches provisioning on
-    /// (the chart sets it only with `provisioner.enabled`); the file's own keys win.
+    /// (the chart sets it only with `provisioner.enabled`), even over `enabled = false`; the file's
+    /// namespace and URL win.
     pub fn with_env(mut self, env: impl Fn(&str) -> Option<String>) -> Self {
         let set = |name: &str| env(name).filter(|value| !value.is_empty());
         if let Some(namespace) = set(PROVISION_POD_NAMESPACE_ENV) {

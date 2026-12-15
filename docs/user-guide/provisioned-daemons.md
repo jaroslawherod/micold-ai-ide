@@ -66,7 +66,7 @@ something, the row names what is left over.
 All objects are in the one sessions namespace, are named from the daemon's id (`micold-<id>`) and
 carry the labels `app.kubernetes.io/managed-by` and `micold.dev/daemon`:
 
-- a Secret `micold-<id>-enroll` holding the one-time enrollment token, and a ConfigMap
+- a Secret `micold-<id>-enroll` holding the one-time enrollment token, and a second Secret
   `micold-<id>-config` holding the daemon's configuration (it dials the orchestrator's in-cluster
   URL);
 - a volume claim `micold-<id>-data` of the requested size and storage class;
