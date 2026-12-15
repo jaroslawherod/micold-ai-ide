@@ -1109,6 +1109,8 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: ". -> target-e2e-images"
+          # The binaries come from the builder image's rustc, not the runner's: key on that image.
+          key: ${{ hashFiles('Dockerfile.orchestrator') }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Compile the daemon (plain and with the e2e hook) and the fakes in the builder image
         run: scripts/e2e-images.sh compile
@@ -1116,8 +1118,7 @@ jobs:
         env:
           DOCKER_BUILDKIT: "1"
         run: scripts/e2e-images.sh build
-      - name: The prebuilt-images scripts' own cases
-        run: scripts/tests/e2e-images.test.sh
+      # scripts/tests/e2e-images.test.sh runs in `shell suites`, off this critical path.
       - name: Save the images
         run: scripts/e2e-images.sh save "$RUNNER_TEMP/images.tar.zst"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

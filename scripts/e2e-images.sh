@@ -32,7 +32,9 @@ compile_script() {
   cat <<'SH'
 set -euo pipefail
 # rust-toolchain.toml is in the mounted source (the image build leaves it out): use the image's toolchain.
-export RUSTUP_TOOLCHAIN="$(rustup toolchain list | sed -n '1s/ .*//p')"
+tc="$(cd / && rustup default | cut -d' ' -f1)"
+[ -n "$tc" ] || { echo "e2e-images: no default toolchain in the builder image" >&2; exit 1; }
+export RUSTUP_TOOLCHAIN="$tc"
 build() { cargo build --release --locked "$@"; }
 out=/src/e2e-bin
 mkdir -p "$out/plain" "$out/auth-test-control"
