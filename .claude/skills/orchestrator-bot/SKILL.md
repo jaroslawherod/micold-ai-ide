@@ -19,7 +19,7 @@ Keep your context small: never read a child's transcript; learn its state from `
 
 Every task the user hands over (an issue, a bug, a chore or a skill change) runs as a worktree plus a
 child session, never in the bot's own session. A task without an issue gets one filed first
-(`gh issue create`). Record it as a `queued N` row, then start it as in "Queue" with
+(`gh issue create`). Record it with `queue.sh add`, then start it as in "Queue" with
 `/speckit-autopilot #<n> supervised` and the orchestrator block. The bot keeps the ledger, runs the
 queue. It never merges a PR and never closes an issue: the unit does both. It never asks the user
 whether to merge.
@@ -36,7 +36,7 @@ worktree for it and never closes it (the unit of its last milestone task does, `
   Treat it as complete: `done_received: true`, clean the worktree and session, do not wait for the epic
   to close. A change to the plan later is a new plan unit on the same epic, never the old session.
 - **Queue the tasks in dependency order.** From the `tasks` of that message (already in dependency
-  order) append one `queued N` row per task, after the rows already waiting, each started as
+  order) `queue.sh add` one row per task, after the rows already waiting, each started as
   `/speckit-autopilot #<task> supervised` with the flow from its `flow:*` label. A task whose `Blocked by`
   issues are not closed is not started: the slot goes to the next row that is free ("Blocked units
   do not hold a slot"). The user can still drop or reorder them (see "Queue").
@@ -106,20 +106,36 @@ else goes through you.
 
 Decided by the user on 2026-12-12.
 
+The queue is changed only through `scripts/autopilot/queue.sh <cmd> <bot-name> ...` (#2591), never by
+editing the YAML. Each command takes a lock, validates `bot-ledger` and replaces the file atomically;
+a refusal prints `refused: <why>` and exits 1.
+
+| Command | Does |
+|---|---|
+| `add <issue> [--flow F] [--goal T] [--model M] [--blocked-by N,M]` | appends a `queued` row at the end; refuses a duplicate or a closed issue |
+| `push <issue>` | a queued row to the front (`queue` 1, the others shift) |
+| `move <issue> <pos>` | a queued row to position `pos` |
+| `drop <issue>` | removes a queued row |
+| `list` | the queue in order: position, issue, flow, goal, blocked-by |
+| `next` | the first row whose `blocked_by` issues are all closed (`refused: none` when there is none) |
+| `pop` | runs `supervisor.sh gate` with the ledger's `cap` and the live rows, prints `next` and marks it `starting` |
+
 1. Waiting units are ledger rows in state `queued N` (N is the order). A parked unit that is queued
    again keeps its worktree and session id: resume it with `start_session`, then
    `/speckit-autopilot resume` plus the orchestrator block (a restart keeps the context only if the
    session resumes). A new unit is started as in "Delegate" (`create_worktree`, child prompt).
-2. On every wake, every heartbeat tick and as soon as a child sends `DONE`, if a slot is free start
-   the lowest `queued N` row. Do it on your own, without asking the user.
-3. Slots: the cap from "Delegate" (`supervisor.sh cap`/`gate`). Default 2 live units; 3 only while the
+2. On every wake, every heartbeat tick and as soon as a child sends `DONE`, if a slot is free run
+   `queue.sh pop` and start the unit it prints. Do it on your own, without asking the user.
+3. Slots: the cap from "Delegate" (`supervisor.sh cap`). Default 2 live units; 3 only while the
    cgroup's anonymous memory (`/sys/fs/cgroup/memory.stat`) is under 3 GiB and no `rustc` (`ps`) is
-   above 1.5 GiB. Run the gate before every start; on `FAIL` leave the row `queued` and say why in
-   the heartbeat report.
+   above 1.5 GiB. `pop` runs the gate before every start; on `refused: FAIL ...` the row stays `queued`
+   and the heartbeat report says why.
 4. A unit is live while its session runs and it is not `done`, `asking`-parked or paused. A unit
    waiting on the user (`asking`) keeps its slot unless the user says otherwise.
-5. Only the user reorders, adds or removes rows ("queue #N", "drop #N", "move #N first"); on "queue
-   #N" append the issue at the end. Never start anything that is not in the queue.
+5. Only the user reorders, adds or removes rows ("queue #N", "drop #N", "move #N first"): `add` on
+   "queue #N", `drop`, `push` and `move` on the user's word (the Kubernetes-first focus is an ordering
+   input the bot sets with `push`/`move`). The bot's own `add` is for the units it creates (an epic's
+   tasks, in dependency order, with `--blocked-by`). Never start anything that is not in the queue.
 
 ## Message format
 
@@ -258,7 +274,7 @@ at least 20, since each wake re-reads the context). Never poll faster. Each tick
    polling) and note merged, open or conflicting in the ledger. Green and open: leave it; the unit merges it. If the
    unit is dead or stalled, restart it as in step 2.
 4. Run "Cleanup of done units" for every `done` row that is merged and not yet cleaned.
-5. Run "Queue": start the lowest `queued N` row if a slot is free and the gate passes.
+5. Run "Queue": `queue.sh pop` and start the unit it prints, if a slot is free and the gate passes.
 6. Report with the one status form, as your last output, never freehand: build the live state with
    `scripts/autopilot/bot-live.sh --ledger .orchestrator/<bot-name>.yml --repo <owner/name> --sessions <list_sessions
    result file> > <file>` (time, gate, memory, uptime, per unit `activity` and `checks`; it runs
