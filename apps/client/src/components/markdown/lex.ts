@@ -28,6 +28,39 @@ export function refsKey(links: Links): string {
 const FENCE = /^ {0,3}(`{3,}|~{3,})/;
 /** A closing fence as marked reads one: the fence, then only backticks, tildes and spaces. */
 const CLOSER = /^ {0,3}(`{3,}|~{3,})[~`]* *$/;
+/** A line of only backticks or only tildes, up to 3 spaces in: a fence, or the start of one. */
+const FENCE_CHARS = /^ {0,3}(`+|~+)$/;
+
+/** The opener of the fence still open at the end of `text` (whole lines), or null. */
+function openFence(text: string): string | null {
+  let open: string | null = null;
+  for (const line of text.split("\n")) {
+    if (open === null) {
+      const opener = FENCE.exec(line);
+      // A backtick fence's info string has no backtick (CommonMark 4.5).
+      if (opener && !(opener[1]![0] === "`" && line.slice(opener[0].length).includes("`"))) open = opener[1]!;
+    } else {
+      const closer = CLOSER.exec(line)?.[1];
+      if (closer && closer[0] === open[0] && closer.length >= open.length) open = null;
+    }
+  }
+  return open;
+}
+
+/**
+ * The source to lex while a message streams (research R1, *Streaming tail rule*): an unterminated
+ * last line that may still become a fence is held back, so it never flashes as a literal paragraph
+ * or as code. Outside a fence that is 1 or 2 backticks or tildes; inside one, the fence's character
+ * fewer times than its opener. Every other source is returned unchanged.
+ */
+export function trimStreamingTail(source: string): string {
+  const start = source.lastIndexOf("\n") + 1;
+  const run = FENCE_CHARS.exec(source.slice(start))?.[1];
+  if (!run) return source;
+  const open = openFence(source.slice(0, start));
+  const partial = open === null ? run.length < 3 : run[0] === open[0] && run.length < open.length;
+  return partial ? source.slice(0, start) : source;
+}
 
 /**
  * A code block's closing fence has arrived (research R3): its last non-blank line is a fence of the

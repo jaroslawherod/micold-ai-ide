@@ -28,7 +28,7 @@ impl Drop for Daemon {
 fn start(dir: &Path, body: &str) -> (Daemon, Endpoint) {
     let file = dir.join("daemon.toml");
     let text = format!(
-        "schema = 1\n[daemon]\nname = \"Process Host\"\nid = \"proc\"\nkind = \"host\"\n\
+        "schema = 1\n[daemon]\nname = \"Process Host\"\nid = \"proc\"\nkind = \"kubernetes\"\n\
          data_dir = '{}'\n{body}",
         dir.join("data").display()
     );

@@ -7,7 +7,7 @@
 # prints one line per job, appends a markdown table to $GITHUB_STEP_SUMMARY when set, and exits 1
 # when anything blocks. A skipped job satisfies the gate, except a Rust job (lint, linux-daemons,
 # test): it may only be skipped when this run really has nothing for it, i.e. the change is
-# documentation-only, or (lint) a proven main push, or a pull request not forced by `full-ci` whose
+# documentation-only, or (lint) a proven main push, or a pull request or main push not forced by `full-ci` whose
 # `rust` output is false or whose build plan selects no crate (#2463). A Rust job skipped while `rust` is true (or unset, as when
 # classify failed) is BLOCKED: the gate checks its own skipping.
 #
@@ -39,13 +39,17 @@ guardrail() { # <name> <result> <blocking?>
   if [ "$3" = "true" ]; then check "$1" "$2"; else printf 'advisory %-18s %s\n' "$1" "$2"; fi
 }
 
+# #2578: a pull request and a push to main run the planned scope; the nightly, a dispatch and a
+# release run everything (their plan is full, so no skip of a job the plan needs passes).
+planned_event() { [ "${EVENT:-}" = "pull_request" ] || [ "${EVENT:-}" = "push" ]; }
+
 # Why a skip of a Rust job is legitimate, or empty when it is not.
 rust_skip_reason=""
 if [ "${DOCS_ONLY:-}" = "true" ]; then
   rust_skip_reason="documentation-only change"
-elif [ "${EVENT:-}" = "pull_request" ] && [ "${RUST:-}" = "false" ] && [ "${FULL_CI:-}" != "true" ]; then
+elif planned_event && [ "${RUST:-}" = "false" ] && [ "${FULL_CI:-}" != "true" ]; then
   rust_skip_reason="no path declared micold-rust changed"
-elif [ "${EVENT:-}" = "pull_request" ] && [ "${FULL_CI:-}" != "true" ] \
+elif planned_event && [ "${FULL_CI:-}" != "true" ] \
   && ! "$here/ci-plan-select.sh" rust-needed; then
   # #2463: a path only the shell suites read is micold-rust, yet the plan selects no crate for it.
   rust_skip_reason="the build plan selects no crate"

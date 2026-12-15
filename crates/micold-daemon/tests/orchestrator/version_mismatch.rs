@@ -100,7 +100,7 @@ async fn version_mismatch_a_newer_daemon_is_refused_the_same_way() {
 async fn version_mismatch_an_old_format_preamble_is_still_refused_and_listed() {
     let orchestrator = Orchestrator::start().await;
     let body = format!(
-        r#"{{"format":1,"id":"box","kind":"container","name":"Box","protocol_version":{},
+        r#"{{"format":1,"id":"box","kind":"kubernetes","name":"Box","protocol_version":{},
         "capabilities":["b","a"],"tenant":"acme","retired_field":true}}"#,
         MIN_COMPATIBLE_PROTOCOL_VERSION - 1
     );

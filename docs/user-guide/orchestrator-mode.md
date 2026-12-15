@@ -206,7 +206,23 @@ writes an audit entry (who did what, never a token or an email address).
   a week if left out). The reply carries the invite token **once**; send it to the person as the
   invite link. Nothing keeps the token itself, so a lost one is replaced by making a new invite.
 - **Change a role.** `user_set_role` takes effect on that person's very next message, without
-  signing out. It is refused with `last_owner` if it would leave nobody as owner.
+  signing out, and their open pages are told within a few seconds (`role_changed`). It is refused
+  with `last_owner` if it would leave nobody as owner.
+
+What each role may do:
+
+- **Owner**: everything, including the orchestrator's settings, its users and enrollment.
+- **Operator**: drives sessions on every daemon it can see: start, prompt, answer permissions,
+  rename and end sessions, terminals, worktrees, adding and forgetting projects, reviews and setup
+  runs. Changing the orchestrator's project registry stays with the owner.
+- **Viewer**: reads. A viewer lists daemons and sessions, reads and follows transcripts (a session
+  a viewer has open counts as read, as it does for anyone), but the orchestrator refuses every request that changes something with
+  `error {code: "forbidden"}` ("a viewer may not change sessions") before it runs: prompts,
+  permission answers, effort and mode changes, starting, renaming or ending a session, terminals,
+  setup runs, startup scripts, worktrees, projects, reviews and daemon actions. Watching a terminal
+  or a setup run is refused too for now. In the web client a viewer's session view is read only (no
+  composer, actions or terminal), and a role change shows there within five seconds without a
+  reload: see [Reading a session as a viewer](web-client.md#as-a-viewer).
 - **Remove someone.** `user_remove` closes all their open sockets and ends their sign-in within two
   seconds; a refresh then fails and they are signed out everywhere. The only remaining owner cannot
   be removed (`last_owner`). A removed person can be invited again.
@@ -444,6 +460,37 @@ A daemon that is too old to relay (no `mcp-relay/1`) is refused for a project wi
 and starts the session without those servers. Every change and hand-over is in the audit trail
 (`upstream.added`, `upstream.replaced`, `upstream.removed`, `upstream.mapped`, `upstream.handed`) with
 the credential's name and the project, never a value. Changing credentials needs the Owner role.
+
+## Limit how fast a page can send requests (`[limits]`)
+
+Each signed-in `/api/ws` connection (one browser tab) has its own request budget, so one noisy tab
+cannot slow the others. Set it in the `[limits]` table of `daemon.toml`:
+
+```toml
+[limits]
+session_requests_per_second = 20
+session_request_burst = 100
+```
+
+| Key | Default | What it does |
+|---|---|---|
+| `session_requests_per_second` | `20` | Requests a second one connection may send: a positive integer, or `"off"` for no limit. |
+| `session_request_burst` | `100` | How many requests a connection may send at once before the rate applies. Ignored with `"off"`. A positive integer. |
+
+`0`, a negative number or any string other than `"off"` stops the orchestrator at start with an
+error that names the key. The defaults apply when `[limits]` is absent.
+
+A request over the budget is refused with `rate_limited` (reason `session_rate`, message
+`session request limit: 20/s, burst 100`). The web client shows "too many requests" in its error
+banner. The connection stays open, and requests are served again as the budget refills. Terminal
+input and resize (`terminal_input`, `terminal_resize`) take no token: the daemon link's bandwidth
+cap bounds them instead. Each refusal adds to `micold_orchestrator_refusals_total{reason="session_rate"}`
+(see *Health and metrics*).
+
+The limits apply per orchestrator replica: with three replicas, the whole deployment accepts up to
+three times the value. With the Helm chart, set `orchestrator.limits.sessionRequestsPerSecond`
+(a number or `"off"`) and `orchestrator.limits.sessionRequestBurst`; the chart renders them into
+`[limits]`.
 
 ## Health and metrics (`--ops-addr`)
 

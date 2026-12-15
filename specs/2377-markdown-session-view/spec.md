@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-11
 
-**Status**: Draft
+**Status**: Closed 2026-12-14 — shipped in PRs #2380, #2389, #2398, #2560, #2567
 
 **Input**: User description: "Web client structured session view: render markdown with a proper component (#2377)"
 
@@ -135,7 +135,7 @@ A long session holds hundreds of messages. Re-rendering must not parse every mes
 - **SC-002**: A corpus of at least 10 hostile inputs (script tags, event-handler HTML, `javascript:`, `data:` and `vbscript:` links, bad image sources) produces zero executed code, zero active unsafe links and zero created HTML elements.
 - **SC-003**: While a message streams, in 100% of chunk steps of a streaming test run no complete block is re-created, and a still-open fence never shows its fence characters.
 - **SC-004**: Updating one message in a 500-message transcript rebuilds the output of none of the other 499.
-- **SC-005**: Rendering a 500-message transcript is not measurably slower than the current renderer on the same content (within 20%).
+- **SC-005**: Once a transcript is shown, an update is not measurably slower than with the current renderer for the same update (at most 1.2x): one message of a 500-message transcript changed, or a chunk appended to a large message. First mount is not part of this criterion (D13).
 - **SC-006**: Every behavior the existing tests check (headings, fenced code, lists, numbering, inline styles, safety) is still checked and passing.
 - **SC-007**: Streaming a message with a completed fence highlights that fence once; later chunks trigger no re-highlight of it.
 

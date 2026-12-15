@@ -56,6 +56,7 @@ last_tick: "2026-12-14T10:00:00Z"
 | `state` | enum:state | yes | queued, starting, running, asking, blocked, open, in-review, ci, merged, done, failed, unreachable, escalated, handover |
 | `queue` | int | yes | start order of a queued unit, 0 when not queued |
 | `pr` | int | no |  |
+| `blocked_by` | list | no | issues that must be closed before a queued unit starts |
 | `question` | text | no | the open question of an asking unit |
 | `recommended` | string | no | the recommended option of that question |
 | `news` | string | no | one line for the status |

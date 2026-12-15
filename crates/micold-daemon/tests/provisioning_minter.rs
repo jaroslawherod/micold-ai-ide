@@ -1,0 +1,73 @@
+//! The enrollment token of a provisioned daemon (#1957, T018): minted for one daemon id, single
+//! use, revoked when unused.
+
+#[path = "support/enroll_rig.rs"]
+mod enroll_rig;
+
+use std::sync::Arc;
+
+use enroll_rig::{csr, now, rig};
+use micold_core::orchestrator::enroll::Endpoints;
+use micold_daemon::orchestrator::provisioning::{EnrollmentMinter, ServiceMinter};
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_minted_token_enrolls_its_daemon_once_and_no_other() {
+    let rig = rig().await;
+    let minter = ServiceMinter::new(
+        Arc::clone(&rig.service),
+        Endpoints {
+            url: "https://orch.test".into(),
+            enroll_url: "https://orch.test/v1/enroll".into(),
+        },
+        rig.owner.clone(),
+        Arc::new(now),
+    );
+    let grant = minter.mint("d1").await.unwrap();
+    assert_eq!(grant.enroll_url, "https://orch.test/v1/enroll");
+    assert_eq!(grant.ca_sha256, rig.ca_sha256);
+    let token = grant.token.expose().clone();
+
+    // Another daemon's id is refused and the token is still good for its own.
+    assert!(rig
+        .service
+        .enroll(&token, csr(Some("d2")).as_bytes(), now())
+        .is_err());
+    let enrolled = rig
+        .service
+        .enroll(&token, csr(Some("d1")).as_bytes(), now())
+        .unwrap();
+    assert_eq!(enrolled.daemon_id.as_str(), "d1");
+    assert!(
+        rig.service
+            .enroll(&token, csr(Some("d1")).as_bytes(), now())
+            .is_err(),
+        "single use"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_mint_and_a_revoke_leave_no_usable_token() {
+    let rig = rig().await;
+    let minter = ServiceMinter::new(
+        Arc::clone(&rig.service),
+        Endpoints {
+            url: "u".into(),
+            enroll_url: "e".into(),
+        },
+        rig.owner.clone(),
+        Arc::new(now),
+    );
+    let first = minter.mint("d1").await.unwrap().token.expose().clone();
+    let second = minter.mint("d1").await.unwrap().token.expose().clone();
+    assert_ne!(first, second);
+    assert!(rig
+        .service
+        .enroll(&first, csr(Some("d1")).as_bytes(), now())
+        .is_err());
+    minter.revoke_unused("d1").await;
+    assert!(rig
+        .service
+        .enroll(&second, csr(Some("d1")).as_bytes(), now())
+        .is_err());
+    assert!(minter.mint("bad id").await.is_err());
+}

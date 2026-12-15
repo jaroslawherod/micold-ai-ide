@@ -204,6 +204,28 @@ fn a_refused_post_is_silent() {
     assert_eq!((status, out.is_empty()), (0, true));
 }
 
+/// #2492 T024 (FR-019): in a daemon pod the relay and the daemon share the pod's loopback, so the
+/// relay posts only to `127.0.0.1` (the test above) and never to another address, a pod IP or
+/// `0.0.0.0` included, even when something listens there.
+#[test]
+fn a_url_that_is_not_loopback_is_never_posted_to() {
+    let dir = tempfile::tempdir().unwrap();
+    let rx = receiver(true);
+    let path = dir.path().join("session.status.json");
+    let config = RelayConfig {
+        url: format!(
+            "http://0.0.0.0:{}/status/0b6e4a62-6d0b-4a8e-9a43-5d2c9f0b1a77",
+            rx.port
+        ),
+        token: TOKEN.to_owned(),
+        user_command: None,
+    };
+    std::fs::write(&path, serde_json::to_vec(&config).unwrap()).unwrap();
+    let (status, out) = run(&path, &input(), false);
+    assert_eq!((status, out.is_empty()), (0, true));
+    assert!(rx.seen.recv_timeout(Duration::from_secs(1)).is_err());
+}
+
 #[test]
 fn a_missing_or_malformed_relay_file_runs_nothing_and_exits_0() {
     let dir = tempfile::tempdir().unwrap();

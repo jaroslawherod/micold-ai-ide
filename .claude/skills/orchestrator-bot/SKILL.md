@@ -19,7 +19,7 @@ Keep your context small: never read a child's transcript; learn its state from `
 
 Every task the user hands over (an issue, a bug, a chore or a skill change) runs as a worktree plus a
 child session, never in the bot's own session. A task without an issue gets one filed first
-(`gh issue create`). Record it as a `queued N` row, then start it as in "Queue" with
+(`gh issue create`). Record it with `queue.sh add`, then start it as in "Queue" with
 `/speckit-autopilot #<n> supervised` and the orchestrator block. The bot keeps the ledger, runs the
 queue. It never merges a PR and never closes an issue: the unit does both. It never asks the user
 whether to merge.
@@ -36,7 +36,7 @@ worktree for it and never closes it (the unit of its last milestone task does, `
   Treat it as complete: `done_received: true`, clean the worktree and session, do not wait for the epic
   to close. A change to the plan later is a new plan unit on the same epic, never the old session.
 - **Queue the tasks in dependency order.** From the `tasks` of that message (already in dependency
-  order) append one `queued N` row per task, after the rows already waiting, each started as
+  order) `queue.sh add` one row per task, after the rows already waiting, each started as
   `/speckit-autopilot #<task> supervised` with the flow from its `flow:*` label. A task whose `Blocked by`
   issues are not closed is not started: the slot goes to the next row that is free ("Blocked units
   do not hold a slot"). The user can still drop or reorder them (see "Queue").
@@ -74,9 +74,10 @@ and the owner's focus are the header fields `cap`, `priority`, `focus`; cleaned 
 `removed`. On a restart read the ledger first, then `list_sessions` and `list_worktrees`
 (unfiltered); continue, never rebuild.
 
-**Migration.** A bot with an older `.orchestrator/<bot-name>.md` converts it once on its next wake:
-one `bot-row` per table row, the header lines to fields, `schema.sh validate bot-ledger` green,
-then rename the Markdown file to `.md.old`. Until then keep working from the Markdown ledger.
+**Migration.** The YAML file is the bot's ledger; the Markdown ledger `.orchestrator/<bot-name>.md` is
+retired. A bot that still has one converts it once on its next wake (one `bot-row` per table row, the
+header lines to fields, `schema.sh validate bot-ledger` green), renames it to `.md.old` and never
+writes it again. `bot-2341` was migrated this way.
 
 ## Ownership (same rules as `autopilot-supervisor`)
 
@@ -105,20 +106,36 @@ else goes through you.
 
 Decided by the user on 2026-12-12.
 
+The queue is changed only through `scripts/autopilot/queue.sh <cmd> <bot-name> ...` (#2591), never by
+editing the YAML. Each command takes a lock, validates `bot-ledger` and replaces the file atomically;
+a refusal prints `refused: <why>` and exits 1.
+
+| Command | Does |
+|---|---|
+| `add <issue> [--flow F] [--goal T] [--model M] [--blocked-by N,M]` | appends a `queued` row at the end; refuses a duplicate or a closed issue |
+| `push <issue>` | a queued row to the front (`queue` 1, the others shift) |
+| `move <issue> <pos>` | a queued row to position `pos` |
+| `drop <issue>` | removes a queued row |
+| `list` | the queue in order: position, issue, flow, goal, blocked-by |
+| `next` | the first row whose `blocked_by` issues are all closed (`refused: none` when there is none) |
+| `pop` | runs `supervisor.sh gate` with the ledger's `cap` and the live rows, prints `next` and marks it `starting` |
+
 1. Waiting units are ledger rows in state `queued N` (N is the order). A parked unit that is queued
    again keeps its worktree and session id: resume it with `start_session`, then
    `/speckit-autopilot resume` plus the orchestrator block (a restart keeps the context only if the
    session resumes). A new unit is started as in "Delegate" (`create_worktree`, child prompt).
-2. On every wake, every heartbeat tick and as soon as a child sends `DONE`, if a slot is free start
-   the lowest `queued N` row. Do it on your own, without asking the user.
-3. Slots: the cap from "Delegate" (`supervisor.sh cap`/`gate`). Default 2 live units; 3 only while the
+2. On every wake, every heartbeat tick and as soon as a child sends `DONE`, if a slot is free run
+   `queue.sh pop` and start the unit it prints. Do it on your own, without asking the user.
+3. Slots: the cap from "Delegate" (`supervisor.sh cap`). Default 2 live units; 3 only while the
    cgroup's anonymous memory (`/sys/fs/cgroup/memory.stat`) is under 3 GiB and no `rustc` (`ps`) is
-   above 1.5 GiB. Run the gate before every start; on `FAIL` leave the row `queued` and say why in
-   the heartbeat report.
+   above 1.5 GiB. `pop` runs the gate before every start; on `refused: FAIL ...` the row stays `queued`
+   and the heartbeat report says why.
 4. A unit is live while its session runs and it is not `done`, `asking`-parked or paused. A unit
    waiting on the user (`asking`) keeps its slot unless the user says otherwise.
-5. Only the user reorders, adds or removes rows ("queue #N", "drop #N", "move #N first"); on "queue
-   #N" append the issue at the end. Never start anything that is not in the queue.
+5. Only the user reorders, adds or removes rows ("queue #N", "drop #N", "move #N first"): `add` on
+   "queue #N", `drop`, `push` and `move` on the user's word (the Kubernetes-first focus is an ordering
+   input the bot sets with `push`/`move`). The bot's own `add` is for the units it creates (an epic's
+   tasks, in dependency order, with `--blocked-by`). Never start anything that is not in the queue.
 
 ## Message format
 
@@ -152,7 +169,7 @@ The bot's report to the owner is the status of "Heartbeat" below, never freehand
 
 A child's `q` message (see "Message format") arrives as input to your session. For each:
 
-1. Write it in the ledger (`State asking`, `Question` cell) with the asking session id.
+1. Write it in the ledger (`state: asking`, `question`, `recommended`) with the asking session id.
 2. Decide whether you may answer. Never answer a question about scope, cost, credentials, security,
    or anything the user must own, and never guess without evidence. If the repo, a spec or a ledger
    answers it, answer with the evidence and send it down (step 4). "May I merge this green PR?" is
@@ -257,10 +274,11 @@ at least 20, since each wake re-reads the context). Never poll faster. Each tick
    polling) and note merged, open or conflicting in the ledger. Green and open: leave it; the unit merges it. If the
    unit is dead or stalled, restart it as in step 2.
 4. Run "Cleanup of done units" for every `done` row that is merged and not yet cleaned.
-5. Run "Queue": start the lowest `queued N` row if a slot is free and the gate passes.
-6. Report with the one status form, as your last output, never freehand: write the live state
-   (`time`, `gate`, `memory_gib`, `uptime`, per unit `activity` and `checks` from `gh pr view <n>
-   --json statusCheckRollup`) to a scratch JSON file, record the tick's events in the ledger's
+5. Run "Queue": `queue.sh pop` and start the unit it prints, if a slot is free and the gate passes.
+6. Report with the one status form, as your last output, never freehand: build the live state with
+   `scripts/autopilot/bot-live.sh --ledger .orchestrator/<bot-name>.yml --repo <owner/name> --sessions <list_sessions
+   result file> > <file>` (time, gate, memory, uptime, per unit `activity` and `checks`; it runs
+   `gh pr view` itself), record the tick's events in the ledger's
    `events` and run `scripts/autopilot/bot-status.sh --ledger .orchestrator/<bot-name>.yml --live
    <file>`. It prints six sections in a fixed order (header, units, queue next 3, events this tick,
    cleanup, needs the user; `none` when empty) so two ticks compare line by line; the `heartbeat`
@@ -287,31 +305,31 @@ close or delete while work is left, and treat a `DONE` that lists "not done" ite
 
 - **Cap.** Ask the owner for a cap on sessions running at once (the host can be OOM-killed; without
   an answer use `supervisor.sh cap` from "Delegate", this session not counted) and write it in the
-  ledger header next to a `Priority` line (start order). Never start a session above the cap yourself; an owner order may exceed it, then say so.
+  ledger's `cap` next to `priority` (start order). Never start a session above the cap yourself; an owner order may exceed it, then say so.
   To free a slot a session is stopped only with the owner's OK (`stop_session` asks them in the app).
 - **Queue.** Every worktree is a ledger row. Idle sessions are started in Priority order as slots
   free up: `start_session`, then `/speckit-autopilot resume`. A unit with a worktree and no session
   gets `create_session` only when a slot is free. Keep the owner's current focus (for example
-  "Kubernetes only") as a ledger line and order by it; defer, never drop, what falls outside it.
+  "Kubernetes only") in the ledger's `focus` and order by it; defer, never drop, what falls outside it.
 - **Monitor every running session, not only `awaiting_input`.** `activity: working` can hide a
   session that waits on an in-app dialog (those render as raw JSON until #2487 is fixed) or has
   stalled. On each tick `read_session_output` (~12 lines) of every running session, and report in
   two lines each: a question or decision (`Decision needed`, numbered options, `Reply`, `resume <n>`),
   a request for `/clear` or a context over the cap, a blocked or finished session, and a session
-  whose last lines equal the previous tick's (record the last line in the ledger Note: not
+  whose last lines equal the previous tick's (record the last line in a ledger `notes` entry: not
   progressing). Questions go to the owner as plain text here, never through `AskUserQuestion` while
   that dialog is unreliable; answers go down as `a` messages to that session only.
-- **Blocked units do not hold a slot.** A session whose remaining work waits on something it cannot do itself (another issue or PR not merged, a red `main`, a host without a needed capability, an owner decision) is not progressing, so never wait on it. Record it in the ledger as `blocked` with the blocker (issue or PR number) in the Note, ask the owner once to stop it (`stop_session` needs their OK), and start the next unit in Priority order with the freed slot. If the blocker is itself a queued unit (for example #1740 waits on #1742), start that one first. Each tick check the blockers (`gh issue view`, `gh pr view`): when one clears, resume the blocked unit in Priority order. Do not repeat a blocked unit's question every tick: report it again only when it changes.
+- **Blocked units do not hold a slot.** A session whose remaining work waits on something it cannot do itself (another issue or PR not merged, a red `main`, a host without a needed capability, an owner decision) is not progressing, so never wait on it. Record it in the ledger as `blocked` with the blocker (issue or PR number) in `news`, ask the owner once to stop it (`stop_session` needs their OK), and start the next unit in Priority order with the freed slot. If the blocker is itself a queued unit (for example #1740 waits on #1742), start that one first. Each tick check the blockers (`gh issue view`, `gh pr view`): when one clears, resume the blocked unit in Priority order. Do not repeat a blocked unit's question every tick: report it again only when it changes.
 - **Answers that repeat.** A decision the owner already gave (for example "CI is the full gate, an
   agent may push its own branch") is passed down by you to the next session that asks, with the
   owner's wording; anything new about scope, cost, credentials or security goes to the owner.
 - **Finished units.** A unit is finished only when every criterion of its issue is met (see above).
   Then its own session deletes its worktree (`delete_worktree`, `stop_sessions: true`), or you do
-  from the project root when the constitution allows it; remove its ledger row and list it under
-  `Removed`. Reopen an issue a child closed early.
+  from the project root when the constitution allows it; remove its ledger row and list its unit under
+  `removed`. Reopen an issue a child closed early.
 
 ## Finish
 
-When every row is `done`, `failed` or `unreachable`, print the ledger table and a one-line summary
+When every row is `done`, `failed` or `unreachable`, print the status (`bot-status.sh`) and a one-line summary
 per unit (PR link or reason). Finished units are cleaned as in "Cleanup of done units": delete only
 merged, handed-off (`done_received`), issue-closed (or epic left open), owned, clean worktrees, and list the ones you deleted and the ones you left, with the reason.

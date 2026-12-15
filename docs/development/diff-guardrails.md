@@ -42,6 +42,10 @@ testing each mutant with its own crate's tests under nextest. CI splits the muta
 (`MUTANTS_SHARD=k/n`, 0-indexed, cargo-mutants `--shard`), each job capped at 45 minutes. A
 mutant the tests do not catch is listed in the job summary and in `missed.txt`.
 
+The job is on demand (#2568): a pull request labeled `run-mutants` (or `full-ci`), a dispatch, and the nightly on
+main, which mutates what changed since the previous nightly and opens or updates one `mutants-survivor` issue
+when a mutant survives (`scripts/mutants-report.sh`). A pull request without the label starts no shard.
+
 ## Output
 
 The job summary plus a small artifact (`diff-coverage`: lcov and the report; `mutants-diff-<shard>`, one per each of 4 shards: the

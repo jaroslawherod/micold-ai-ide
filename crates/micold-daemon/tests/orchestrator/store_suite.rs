@@ -29,7 +29,7 @@ pub(super) fn wire(id: &str) -> WireDaemonId {
 pub(super) fn daemon(tenant_name: &str, id: &str, name: &str) -> DaemonRecord {
     let mut record = DaemonRecord::new(
         wire(id),
-        Kind::Host,
+        Kind::Kubernetes,
         name,
         81,
         BTreeSet::from(["git".to_owned()]),

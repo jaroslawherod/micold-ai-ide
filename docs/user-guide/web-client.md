@@ -151,6 +151,29 @@ worktree › session*. The project name goes to the Overview and the worktree na
 changes. The header's other actions are icon buttons; **Rename worktree** and **End session** are in
 its ⋮ menu.
 
+### As a viewer
+
+Someone with the **Viewer** role reads a session but does not change it. The transcript shows and
+updates live, as it does for anyone, but there is no composer below it (no prompt field and no model,
+effort or mode chips), the header has no ⋮ menu (no **Rename worktree** or **End session**), and a
+permission prompt or a question shows as information with no **Allow** or **Deny**. A terminal
+session shows the notice *You are a viewer: you can read this session, but not use its terminal*
+instead of the terminal; no terminal is opened for a viewer. Until the client knows the role (just
+after it connects) it shows the session the same way.
+
+The rest of the app is read only too. The sidebar and the drawer offer no **New session** button or
+Alt+N shortcut, no new worktree, **Add project**, project **Setup** or **Forget** action, and no setup
+status on a worktree row; the Overview's empty state has no **New session** or **Add project** button.
+The Changes view shows the diffs, but has no review bar (no **Send to session**), no **Mark reviewed**,
+no review drawer and no way to add a line comment. **Settings** opens (the back control works) and
+shows the notice *You are a viewer: you can read sessions, but settings are only for people who may
+change things* in place of its sections.
+
+When the owner changes your role, an open session shows or hides these controls within about five
+seconds, without a reload: raised to **Operator**, the composer, actions and the app-wide controls appear; lowered to
+**Viewer**, they vanish. An **Owner** or **Operator** sees the session as described above. The roles
+are in [Orchestrator mode](orchestrator-mode.md#manage-people-owner-only).
+
 ## Structured agent sessions
 
 Every new Claude Code session runs as a structured transcript instead of a terminal: in **New
@@ -186,6 +209,10 @@ already had keep the kind they were created with.
   INI, diff, Go, HTML and XML, CSS, SQL and Markdown, also under their usual short names (`ts`,
   `py`, `golang`, `jsonc` and the like). A block still being written, a block with no or another
   language, and a block over 20,000 characters stay plain.
+- **While the agent writes**: a reply grows in place, and the parts already shown stay where they
+  are. An open code block grows as code, without its fence characters. A link or an emphasis shows
+  as typed, such as `[text](http://ex` or `**word`, until it is complete, then as a link or in bold.
+  A table's header row shows as text until the dashed line under it arrives.
 - **Tool cards**: each tool call and its result are one card with the tool's name, a one-line summary
   of what it was asked to do, and a status: **Running** while the result has not arrived, **Done**, or
   **Failed** when the result is an error (an icon and the word, not colour alone). Cards start

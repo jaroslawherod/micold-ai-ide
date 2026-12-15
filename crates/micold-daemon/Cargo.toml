@@ -83,6 +83,9 @@ getrandom = { workspace = true }
 ring = { workspace = true }
 time = { workspace = true }
 sha2 = { workspace = true }
+# #2051: the `Edge` controller (watch CRs, patch status). rustls on the ring backend, no OpenSSL.
+kube = { version = "5.3.0", default-features = false, features = ["client", "rustls-tls", "ring", "runtime", "derive"] }
+k8s-openapi = { version = "0.29.0", default-features = false, features = ["v1_36"] }
 
 [target.'cfg(unix)'.dependencies]
 # Ownership/mode verification for the `/tmp` endpoint fallback (protocol.md §1, FR-030).
@@ -109,6 +112,9 @@ serde_json = { workspace = true }
 # Integration tests drive real PTY sessions and read the interpreted grid directly.
 alacritty_terminal = { workspace = true }
 portable-pty = { workspace = true }
+# `edge_controller.rs` answers `kube::Client` calls from a canned `tower::service_fn`.
+tower = { version = "0.5", features = ["util"] }
+http = "1"
 
 [lints]
 workspace = true
@@ -168,6 +174,26 @@ path = "tests/client_enroll_api.rs"
 [[test]]
 name = "enroll_cli"
 path = "tests/enroll_cli.rs"
+
+[[test]]
+name = "provisioning_supervisor"
+path = "tests/provisioning_supervisor.rs"
+
+[[test]]
+name = "provisioning_client_api"
+path = "tests/provisioning_client_api.rs"
+
+[[test]]
+name = "provisioning_secret_scan"
+path = "tests/provisioning_secret_scan.rs"
+
+[[test]]
+name = "provisioning_cluster_rest"
+path = "tests/provisioning_cluster_rest.rs"
+
+[[test]]
+name = "provisioning_pod"
+path = "tests/provisioning_pod.rs"
 
 [[test]]
 name = "enroll_secret_scan"
@@ -673,3 +699,15 @@ path = "tests/stateless_order.rs"
 [[test]]
 name = "sampler"
 path = "tests/sampler.rs"
+
+[[test]]
+name = "edge_controller"
+path = "tests/edge_controller.rs"
+
+[[test]]
+name = "edge_enroll"
+path = "tests/edge_enroll.rs"
+
+[[test]]
+name = "edge_cli"
+path = "tests/edge_cli.rs"
