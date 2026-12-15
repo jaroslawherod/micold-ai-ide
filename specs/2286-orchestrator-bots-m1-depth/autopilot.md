@@ -29,13 +29,14 @@ commits cherry-picked; the old branch feat/2286_epic-... is abandoned. The untra
 |---|---|---|---|
 | #2328 | design (spec, plan, tasks, milestones) | merged | 99799fb55 |
 | #2535 | M1 (T001–T016, T028) | merged | 9860f9862 |
+| #2605 | M2 (T017–T021, T029) | open | — |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
 | M1 | T001–T016, T028 | full | agent tools refuse worktrees/sessions deeper than `session.max_depth` with `depth_limit`; links store depth | #2535 | done |
-| M2 | T017–T021, T029 | full | `neighbourhood` reports `max_depth`, `depth`, `role`; bot skill uses them | — | todo |
+| M2 | T017–T021, T029 | full | `neighbourhood` reports `max_depth`, `depth`, `role`; bot skill uses them | #2605 | PR open |
 | M3 | T022–T025, T030 | light | live edit of `session.max_depth` in force within 5 s; invalid edit kept out, `last_error` V20 | — | todo |
 
 Polish T026–T027 changes no code: left to the close unit. M1 holds Foundational (10 tasks) plus
