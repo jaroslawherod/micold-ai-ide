@@ -359,6 +359,12 @@ pub trait LinkDirectory: Send + Sync {
         let _ = (token, value);
         async {}.boxed()
     }
+    /// The settings of project `identity` (the registry's id) changed, its token mapping among
+    /// them (#2614): work in hand there is handed the token the project maps now.
+    fn project_changed<'a>(&'a self, identity: &'a str) -> BoxFuture<'a, ()> {
+        let _ = identity;
+        async {}.boxed()
+    }
     /// The upstream credential `name` changed: `Some(value)` replaced its value, `None` removed it
     /// (#2175 M16, FR-042). Every daemon holding it for work in hand is told.
     fn upstream_changed<'a>(
@@ -796,6 +802,28 @@ const PR_MARKS_DEADLINE: std::time::Duration = std::time::Duration::from_secs(10
 
 /// How long a daemon has to create a worktree: its setup scripts and submodules run first.
 const WORKTREE_DEADLINE: std::time::Duration = std::time::Duration::from_secs(300);
+/// How [`InProcess::hold_location`] treats the task book and an order with nothing to hand over.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Hold {
+    /// A session starts: the task is booked, and no order is sent for a project with nothing to
+    /// hand over.
+    Begin,
+    /// A restarted daemon is handed a task its row already lists: the book is left alone.
+    Restore,
+    /// The project's settings changed under a running task (#2614): the book is left alone and the
+    /// order is sent even with nothing to hand over, so the task stops serving what the project no
+    /// longer maps.
+    Change,
+}
+
+/// What [`InProcess::rehold_locations`] sent: the project paths ordered, and the conversations
+/// that keep the orders' tasks alive until they are dropped.
+#[derive(Default)]
+pub(crate) struct Reheld {
+    pub(crate) ordered: Vec<String>,
+    open: Vec<Conversation>,
+}
+
 /// A project as an order names it: its identity and the path on its daemon.
 struct Placed<'a> {
     identity: &'a ProjectIdentity,
@@ -1299,7 +1327,14 @@ impl InProcess {
         // A F1); the daemon ends the task when its location has no session left, a failed create
         // included, and `EndTask` below only says so again (review A F2).
         let task = self
-            .hold_location(&mut conversation, daemon, project, &Placed::of(found), dir)
+            .hold_location(
+                &mut conversation,
+                daemon,
+                project,
+                &Placed::of(found),
+                dir,
+                Hold::Begin,
+            )
             .await?;
         let request = ClientMsg::SessionCreate {
             req: REQ,
@@ -1445,6 +1480,7 @@ impl InProcess {
     /// upstream credential mapped and no git author (review A F4): no order is sent, so the
     /// session's git keeps the user's own credentials. A project with upstream credentials only gets an order without a
     /// token, which the daemon holds without pointing git at its socket (review A F1, M17).
+    /// `hold` says what the task book and an empty order do ([`Hold`]).
     async fn hold_location(
         &self,
         conversation: &mut Conversation,
@@ -1452,7 +1488,9 @@ impl InProcess {
         project: &str,
         found: &Placed<'_>,
         dir: &str,
+        hold: Hold,
     ) -> Result<Option<TaskId>, ApiError> {
+        let track = hold == Hold::Begin;
         let Some(tokens) = self
             .tokens
             .clone()
@@ -1477,7 +1515,11 @@ impl InProcess {
         let order = self.with_upstreams(daemon, handed.order).await?;
         // An order that carries only the project's git author is still sent: the sessions commit
         // as it (#2248).
-        if handed.token.is_none() && order.upstreams.is_empty() && order.git_identity.is_none() {
+        if hold != Hold::Change
+            && handed.token.is_none()
+            && order.upstreams.is_empty()
+            && order.git_identity.is_none()
+        {
             return Ok(None);
         }
         let upstreamed = order.clone();
@@ -1486,19 +1528,29 @@ impl InProcess {
             project: found.path.to_path_buf(),
             order: Box::new(order),
         };
-        self.shared
-            .tasks()
-            .begin(daemon, &task, project, found.identity, found.path, dir);
+        if track {
+            self.shared
+                .tasks()
+                .begin(daemon, &task, project, found.identity, found.path, dir);
+        }
         if let Err(e) = Self::operation(conversation, &order, LIST_DEADLINE).await {
-            self.shared.tasks().end(daemon, &task);
+            if track {
+                self.shared.tasks().end(daemon, &task);
+            }
             return Err(e);
         }
-        self.shared.tasks().running(daemon, &task);
+        if track {
+            self.shared.tasks().running(daemon, &task);
+        }
         // Noted once the daemon has the order, so a refused one leaves no hand-over behind.
         if let Some((id, name)) = &handed.token {
             self.shared
                 .handovers()
                 .record(daemon, task.clone(), id.as_str(), name);
+        } else if hold == Hold::Change {
+            // The project maps no token now: the daemon serves none, so a replacement of the old
+            // one has nothing to reach.
+            self.shared.handovers().forget_task(daemon, &task);
         }
         self.note_upstreams(daemon, task.clone(), &upstreamed);
         Ok(Some(task))
@@ -1754,6 +1806,7 @@ impl InProcess {
                 &project_id(found),
                 &Placed::of(found),
                 dir,
+                Hold::Begin,
             )
             .await?;
         }
@@ -2046,19 +2099,128 @@ impl InProcess {
         true
     }
 
+    /// Hand `daemon`, which restarted, the tokens of the location tasks it held (#2614). Since #2479
+    /// the daemon resumes the sessions it restores on its own once their project is listed, and
+    /// holds a location's token in memory only: a resumed session would start with no GitHub
+    /// credential. The orders go before the project is listed (a work order adopts its project in
+    /// the daemon's memory), so a session is never resumed ahead of its token. The task book is
+    /// left as the restart made it: the task stays listed interrupted. Returns the project paths
+    /// ordered, which [`Self::relist_placed`] lists even though the orders adopted them.
+    ///
+    /// The daemon ends a location's task when the conversation that ordered it closes with no
+    /// session there, as a create that never followed: the conversations stay open in the result
+    /// until the caller drops it, which it does once the project is listed and its sessions are
+    /// restored (a session in the catalog keeps the task).
+    pub(crate) async fn rehold_locations(&self, daemon: &str) -> Reheld {
+        let rows: Vec<_> = self
+            .shared
+            .tasks()
+            .interrupted(Some(daemon))
+            .into_iter()
+            .filter(|row| row.task.is_location())
+            .collect();
+        let mut held = Reheld::default();
+        for row in rows {
+            let found = Placed {
+                identity: &row.identity,
+                path: &row.path,
+            };
+            for attempt in 0..5 {
+                let sent = async {
+                    let (mut conversation, _) = self.welcome(daemon).await?;
+                    self.hold_location(
+                        &mut conversation,
+                        daemon,
+                        &row.project,
+                        &found,
+                        &row.dir,
+                        Hold::Restore,
+                    )
+                    .await?;
+                    Ok(conversation)
+                }
+                .await;
+                match sent {
+                    Ok(conversation) => {
+                        held.ordered.push(row.path.to_string_lossy().into_owned());
+                        held.open.push(conversation);
+                        break;
+                    }
+                    Err(err)
+                        if attempt < 4
+                            && (link_was_cut(&err) || err.code == ErrorCode::Timeout) =>
+                    {
+                        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                    }
+                    Err(err) => {
+                        tracing::warn!(daemon, project = %row.project, error = %err.message, "a location's token was not handed to the restarted daemon");
+                        break;
+                    }
+                }
+            }
+        }
+        held
+    }
+
+    /// Project `identity`'s settings changed (#2614): each location task of it (running, pending or
+    /// interrupted with resumed sessions) gets its
+    /// order again, so the daemon serves the token the project maps now (a different one, none, or
+    /// one where none was) to the sessions already there: they keep the task's socket and ask it
+    /// on their next git command. A task is told on its own conversation, kept until the daemon
+    /// answers; a session started with no task (the project mapped nothing then) has no socket to
+    /// serve and takes it on its next start.
+    async fn rehold_project(&self, identity: &str) {
+        for row in self.shared.tasks().held_of(identity) {
+            let found = Placed {
+                identity: &row.identity,
+                path: &row.path,
+            };
+            let sent = async {
+                let (mut conversation, _) = self.welcome(&row.daemon).await?;
+                self.hold_location(
+                    &mut conversation,
+                    &row.daemon,
+                    &row.project,
+                    &found,
+                    &row.dir,
+                    Hold::Change,
+                )
+                .await
+            }
+            .await;
+            if let Err(err) = sent {
+                tracing::warn!(daemon = %row.daemon, project = %row.project, error = %err.message, "a running location was not handed its project's new token");
+                // The new order was refused (an ambiguous choice, an upstream the daemon cannot
+                // take): the old token must not go on being served, nor the note point at it.
+                let task = TaskId::for_location(&location_id(&row.project, Some(&row.dir)));
+                if let Some(name) = self.shared.handovers().take_token(&row.daemon, &task) {
+                    let revoke = ClientMsg::TokenRevoke {
+                        token_name: name,
+                        task_ids: vec![task],
+                    };
+                    self.tell_daemon(&row.daemon, &revoke).await;
+                }
+            }
+        }
+    }
+
     /// Give `daemon` the projects at `paths` (the registry's placements on it) when its catalog
-    /// lists none: a stateless daemon after a restart (#2126 M9, FR-023). A path that is no longer
-    /// a repository is skipped; the others are still added.
+    /// lists none but those `ordered` (adopted by a work order): a stateless daemon after a restart
+    /// (#2126 M9, FR-023). A path that is no longer a repository is skipped; the others are still
+    /// added. The `ordered` ones are added too, which restores their sessions.
     pub(crate) async fn relist_placed(
         &self,
         daemon: &str,
         paths: &[String],
+        ordered: &[String],
     ) -> Result<(), ApiError> {
         let (_, catalog) = self.welcome(daemon).await?;
-        if !catalog.projects.is_empty() {
+        let own = |p: &ProjectSnapshot| !ordered.iter().any(|o| std::path::Path::new(o) == p.path);
+        if catalog.projects.iter().any(own) {
             return Ok(());
         }
-        for path in paths {
+        let extra = ordered.iter().filter(|o| !paths.contains(o));
+        for path in paths.iter().chain(extra) {
             if let Err(err) = self.add(daemon, path).await {
                 if link_was_cut(&err) || err.code == ErrorCode::Timeout {
                     return Err(err);
@@ -4304,6 +4466,10 @@ impl LinkDirectory for InProcess {
         value: Option<SecretToken>,
     ) -> BoxFuture<'a, ()> {
         self.tell_upstream_holders(name, value).boxed()
+    }
+
+    fn project_changed<'a>(&'a self, identity: &'a str) -> BoxFuture<'a, ()> {
+        self.rehold_project(identity).boxed()
     }
 
     fn forget_project<'a>(

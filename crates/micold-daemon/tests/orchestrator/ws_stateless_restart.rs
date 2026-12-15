@@ -393,3 +393,154 @@ async fn a_restarted_daemon_with_an_empty_catalog_lists_its_placed_projects_agai
     let listed = reply["snapshot"]["projects"].as_array().expect("projects");
     assert!(listed.iter().any(|p| p["id"] == one), "{reply}");
 }
+
+/// One scratch Claude config dir for this binary's tests that need a recorded conversation (the
+/// provider reads it from the environment).
+fn claude_home() -> &'static std::path::Path {
+    static HOME: std::sync::OnceLock<tempfile::TempDir> = std::sync::OnceLock::new();
+    HOME.get_or_init(|| {
+        let home = tempfile::tempdir().unwrap();
+        std::env::set_var("CLAUDE_CONFIG_DIR", home.path());
+        home
+    })
+    .path()
+}
+
+/// What a stateless daemon that stopped with a structured session running at `project` leaves on
+/// its volume: the session's record, and its conversation in the provider's store.
+fn leave_running_session(data: &std::path::Path, project: &std::path::Path, id: uuid::Uuid) {
+    use micold_core::session::{
+        AiCli, Session, SessionId, SessionKind, SessionLabel, SessionLocation, TerminalMode,
+    };
+    let key: String = project
+        .to_string_lossy()
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect();
+    let conversations = claude_home().join("projects").join(key);
+    std::fs::create_dir_all(&conversations).unwrap();
+    std::fs::write(
+        conversations.join(format!("{id}.jsonl")),
+        "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"hello\"}}\n",
+    )
+    .unwrap();
+    let mut session = Session::restored_of_kind(
+        SessionId::from_uuid(id),
+        SessionLocation::Default,
+        SessionLabel::Pending,
+        TerminalMode::AiCli,
+        AiCli::ClaudeCode,
+        SessionKind::Structured,
+    );
+    session.was_running = true;
+    let records = data.join(micold_daemon::session_records::DIR);
+    std::fs::create_dir_all(&records).unwrap();
+    let record = json!({"schema_version":1,"project":project,
+        "session":micold_core::store::StoredSession::from_session(&session)});
+    std::fs::write(
+        records.join(format!("{id}.json")),
+        serde_json::to_vec(&record).unwrap(),
+    )
+    .unwrap();
+}
+
+/// #2614: a session the restarted daemon resumes on its own, once its project is listed again,
+/// starts with its project's token: the orchestrator hands the location's token before the project
+/// is listed, so the session's environment names the task socket, which serves the token.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_resumed_after_a_restart_gets_its_projects_token() {
+    use micold_daemon::task_tokens::{ask, TASK_ID_ENV, TASK_SOCK_ENV};
+    let _quiet = crate::support::children_quiet().await;
+    fake_stream_cli();
+    let s = stand();
+    crate::mcp::git(
+        s.home.path(),
+        &[
+            "remote",
+            "add",
+            "origin",
+            "https://github.com/max-speed/max-speed.git",
+        ],
+    );
+    let api = Api::start_with_tokens(fast(), |_, _| {}).await;
+    let d = daemon(&api, &s, false).await;
+    let mut ws = api.client().await;
+    let one = project(&mut ws).await;
+    let org = add_org_token(&mut ws, "org", ORG_TOKEN).await;
+    // A second token of the owner: the mapping says which one the project uses.
+    let other = add_org_token(&mut ws, "other", "fake-good-other-token-for-the-org").await;
+    let placed = ws
+        .ask(
+            json!({"id":2,"type":"update_project","project":"remote:github.com/max-speed/max-speed",
+            "patch":{"token":org,"placements":[{"daemon":"d1","path":s.home.path().to_str().unwrap()}]}}),
+        )
+        .await;
+    assert_eq!(placed["type"], "project_registry", "{placed}");
+    let made = ws
+        .ask(
+            json!({"id":4,"type":"create_session","daemon":"d1","project":one,
+            "location":format!("{one}#"),"kind":"terminal"}),
+        )
+        .await;
+    assert_eq!(made["type"], "session_created", "{made}");
+    // The first run's own session leaves nothing of the second one's start behind.
+    let records = ["env-record", "starts-record", "pid-record"].map(|f| s.home.path().join(f));
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    for file in &records {
+        let _ = std::fs::remove_file(file);
+    }
+
+    d.drop_link();
+    let data = tempfile::tempdir().unwrap();
+    leave_running_session(data.path(), s.home.path(), uuid::Uuid::from_u128(0x2614));
+    let state = Arc::new(micold_daemon::state::DaemonState::new(
+        micold_daemon::catalog::Catalog::ephemeral(),
+    ));
+    state.go_stateless(data.path());
+    let again = Daemon::link_announcing(&api.orchestrator, "d1", state, |a| {
+        a.boot_id = Some("boot-2".to_owned());
+    });
+    again.listed_online(&api.orchestrator).await;
+
+    // The daemon resumes the restored session by itself; its CLI records its environment.
+    let env_record = s.home.path().join("env-record");
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !std::fs::read_to_string(&env_record).is_ok_and(|e| e.ends_with('\n')) {
+        assert!(Instant::now() < deadline, "the session was never resumed");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let env = std::fs::read_to_string(&env_record).unwrap();
+    let var = |key: &str| {
+        env.lines()
+            .find_map(|l| l.strip_prefix(&format!("{key}=")))
+            .map(str::to_owned)
+    };
+    assert!(
+        var(TASK_ID_ENV).is_some(),
+        "no task in its environment: {env}"
+    );
+    let sock = std::path::PathBuf::from(var(TASK_SOCK_ENV).expect("a task socket"));
+    assert_eq!(ask(&sock).unwrap().expose(), ORG_TOKEN);
+    assert!(!env.contains(ORG_TOKEN), "no value in the environment");
+    // The restart's listing is unchanged: the task still waits for the user's Restart.
+    assert_eq!(interrupted(&mut ws, 7).await.len(), 1);
+
+    // The row is still interrupted, yet the resumed session is running work: a token mapped to
+    // the project later reaches it (review A F1).
+    let changed = ws
+        .ask(
+            json!({"id":8,"type":"update_project","project":"remote:github.com/max-speed/max-speed",
+            "patch":{"token":other}}),
+        )
+        .await;
+    assert_eq!(changed["type"], "project_registry", "{changed}");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while served(&again, &one).as_deref() != Some("fake-good-other-token-for-the-org") {
+        assert!(
+            Instant::now() < deadline,
+            "the resumed session never got the new token: {:?}",
+            served(&again, &one)
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
