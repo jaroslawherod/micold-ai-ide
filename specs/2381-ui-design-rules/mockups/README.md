@@ -2,7 +2,7 @@
 
 Open `index.html` for the three directions side by side, or `direction-a.html`, `-b.html`, `-c.html` one by one. Each page
 shows the same eight screens in light and dark: shell with sidebar and session list, transcript with tool cards, composer
-(menu open), changes and diff, settings, a dialog, an empty state, an error state. `png/<direction>/` holds the same boards
+(menu open), changes and diff, settings, a dialog, an empty state, an error state. `render.mjs` writes (not committed, git-ignored) `png/<direction>/` with the same boards
 as images once rendered (`node mockups/build.mjs && node mockups/render.mjs`). Content is sample data.
 
 No reference screenshots of any other product were available, and none were used. Direction A follows the user's request

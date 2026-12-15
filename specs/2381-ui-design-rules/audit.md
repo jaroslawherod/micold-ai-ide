@@ -1,7 +1,7 @@
 # UI audit (#2381, M0)
 
 Status: **counts and screenshots done.** Numbers are reproducible from the repo (`audit/count.sh`); the 96 screenshots
-are in `audit/*.png`; every visual judgment is left to the user.
+are generated into `audit/*.png` by `audit/capture.mjs` (not committed, git-ignored); every visual judgment is left to the user.
 
 ## Counts (apps/client/src, production code, 200 files)
 
