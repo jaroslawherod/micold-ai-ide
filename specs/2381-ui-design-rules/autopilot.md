@@ -3,8 +3,8 @@
 - **Kind**: feature
 - **Supervised**: yes
 - **Issue**: #2381
-- **Phase**: clarify
-- **Next step**: plan unit (decide baseline storage and engines; clarify done, 1 round, CLEAN)
+- **Phase**: plan
+- **Next step**: tasks unit (plan done, reviewed CLEAN in 3 rounds)
 - **Previous PR**: #2603 (M0 audit + M1 mockups), merged 18a4f0001d0f27f3331ecdc1627bc093fad72287
 
 ## Goals as stated by the user
@@ -24,12 +24,15 @@ row, settings width), not only restyling; no functional change. PNGs stay git-ig
 | Spec | 1 (opus) | spec.md | 7f26c403427bf565b21f0a849a98bb79f107c50c | 4c202506440071bce2aa083ce7720f5d623460ca:7f26c403427bf565b21f0a849a98bb79f107c50c | CHANGES: 4 MAJOR, all fixed |
 | Spec | 2 (sonnet) | fix diff | see commit | same snapshot diff | CLEAN (1 MINOR, fixed prose only) |
 | Spec | 2 | spec.md | e52e5a0ccfdab4a7a4be03043726778339a2e7a5 | 4c202506440071bce2aa083ce7720f5d623460ca:7f26c403427bf565b21f0a849a98bb79f107c50c | CLEAN |
+| Plan | 1 (opus) | plan artifacts | 773f39e7eae6ce604d1607baca5e7fda6ed06d66 | 7d426dca56beacc301e64d8c992b0cb53a3b2677:773f39e7eae6ce604d1607baca5e7fda6ed06d66 | CHANGES: 2 MAJOR, 3 MINOR, all fixed |
+| Plan | 2 (sonnet) | fix diff | 5880d182ddffcd05ce8b82a1729bfcabcd8fc4b2 | 6fd79213cee51b85a24698d23e933d1ae5d79493:5880d182ddffcd05ce8b82a1729bfcabcd8fc4b2 | CHANGES: 1 MAJOR (ui-capture order), fixed |
+| Plan | 3 (sonnet) | fix diff | 25d9fe957f291ee18e38c2a0861c6ef89d88264f | 4747b28cfa4f226e0ccd433cbd796e0596507085:25d9fe957f291ee18e38c2a0861c6ef89d88264f | CLEAN (1 MINOR, left) |
 
 ## Open escalation
 None.
 
 ## Handover
-None. Spec unit done (specs/2381-ui-design-rules/spec.md, reviewed CLEAN). Next: clarify unit.
+None. Plan unit done (plan.md, research.md, data-model.md, contracts/, quickstart.md). Next: tasks unit.
 ## Tokens
 
 Append-only, written at each phase end and at the handoff by `scripts/autopilot-tokens.py --ledger`. `unit` rows hold the change since the last rows of that unit; `total` and `model` rows are cumulative. Sum only `unit` rows.
