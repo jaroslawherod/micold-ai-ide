@@ -302,16 +302,14 @@ impl TaskBook {
             .collect()
     }
 
-    /// The running location tasks of the project `identity`, on every daemon.
-    pub fn running_of(&self, identity: &str) -> Vec<TaskRow> {
+    /// The location tasks of the project `identity` on every daemon, in any state: a running one
+    /// holds the token, a pending one starts a session with it, and an interrupted one (a restart
+    /// listed it) may have sessions the restarted daemon resumed on its own (#2614).
+    pub fn held_of(&self, identity: &str) -> Vec<TaskRow> {
         self.lock()
             .rows
             .values()
-            .filter(|r| {
-                r.state == TaskState::Running
-                    && r.task.is_location()
-                    && r.identity.as_str() == identity
-            })
+            .filter(|r| r.task.is_location() && r.identity.as_str() == identity)
             .cloned()
             .collect()
     }

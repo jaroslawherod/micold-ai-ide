@@ -2162,14 +2162,15 @@ impl InProcess {
         held
     }
 
-    /// Project `identity`'s settings changed (#2614): each running location task of it gets its
+    /// Project `identity`'s settings changed (#2614): each location task of it (running, pending or
+    /// interrupted with resumed sessions) gets its
     /// order again, so the daemon serves the token the project maps now (a different one, none, or
     /// one where none was) to the sessions already there: they keep the task's socket and ask it
     /// on their next git command. A task is told on its own conversation, kept until the daemon
     /// answers; a session started with no task (the project mapped nothing then) has no socket to
     /// serve and takes it on its next start.
     async fn rehold_project(&self, identity: &str) {
-        for row in self.shared.tasks().running_of(identity) {
+        for row in self.shared.tasks().held_of(identity) {
             let found = Placed {
                 identity: &row.identity,
                 path: &row.path,
@@ -2189,6 +2190,16 @@ impl InProcess {
             .await;
             if let Err(err) = sent {
                 tracing::warn!(daemon = %row.daemon, project = %row.project, error = %err.message, "a running location was not handed its project's new token");
+                // The new order was refused (an ambiguous choice, an upstream the daemon cannot
+                // take): the old token must not go on being served, nor the note point at it.
+                let task = TaskId::for_location(&location_id(&row.project, Some(&row.dir)));
+                if let Some(name) = self.shared.handovers().take_token(&row.daemon, &task) {
+                    let revoke = ClientMsg::TokenRevoke {
+                        token_name: name,
+                        task_ids: vec![task],
+                    };
+                    self.tell_daemon(&row.daemon, &revoke).await;
+                }
             }
         }
     }

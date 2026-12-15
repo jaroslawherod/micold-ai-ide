@@ -10,7 +10,7 @@ use micold_e2e::env::cluster_or_skip;
 use micold_e2e::ws::Ws;
 use serde_json::json;
 
-use crate::relay::{binding_files, default_location, session_environments, start_session};
+use crate::relay::{binding_files, default_location, session_environments, start_session, Ending};
 use crate::resume::git_token_of_session;
 use crate::support::{
     claude_sessions_lock, cloned_project, forget_tokens_of, ok, ready, token_id, Api, DAEMONS,
@@ -61,7 +61,12 @@ fn a_running_session_uses_the_token_its_project_maps_now() {
     // Two tokens fit the owner: the mapping says which the project uses.
     map(&mut ws, &first);
     let location = default_location(&api, &project);
-    start_session(&mut ws, daemon, &project, &location);
+    let session = start_session(&mut ws, daemon, &project, &location);
+    let _ending = Ending {
+        api: &api,
+        daemon,
+        sessions: vec![session],
+    };
     api.until("the session's AI CLI", Duration::from_secs(60), || {
         (!binding_files(&cluster).is_empty()).then_some(())
     });

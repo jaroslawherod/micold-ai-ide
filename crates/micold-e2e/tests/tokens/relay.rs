@@ -119,6 +119,27 @@ pub(crate) fn start_session(ws: &mut Ws, daemon: &str, project: &str, location: 
         .to_owned()
 }
 
+/// Ends the sessions a test started, passed or not: `tokens` tests share `daemon-0` and count its
+/// AI CLIs, so a session left running makes the next test see two (shape of `git_author.rs`'s
+/// `Cleanup`). A session a daemon restart resumed has the id it started with.
+pub(crate) struct Ending<'a> {
+    pub(crate) api: &'a Api,
+    pub(crate) daemon: &'static str,
+    pub(crate) sessions: Vec<String>,
+}
+
+impl Drop for Ending<'_> {
+    fn drop(&mut self) {
+        let mut ws = self.api.connect();
+        for id in &self.sessions {
+            let reply = ws.ask(json!({"type":"end_session","daemon":self.daemon,"session":id}));
+            if !std::thread::panicking() {
+                ok(reply.expect("end_session"), "end_session");
+            }
+        }
+    }
+}
+
 /// The received names of the session, from the client's session list.
 fn env_received(ws: &mut Ws, session: &str) -> Vec<String> {
     let listed = ok(

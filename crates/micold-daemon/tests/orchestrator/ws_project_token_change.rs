@@ -30,11 +30,20 @@ async fn serving(d: &crate::linked_daemon::Daemon, project: &str, want: &str) {
     }
 }
 
-/// Mapping another token to the project (as the settings page does, with `update_project`, or with
-/// `map_project_token`) or replacing the mapped token's value reaches the running session.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_running_session_uses_the_token_the_project_maps_now() {
-    let _quiet = crate::support::children_quiet().await;
+/// A running terminal session of the project, which maps `org` of two tokens the owner has.
+struct Running {
+    _quiet: Box<dyn std::any::Any>,
+    _stand: Box<dyn std::any::Any>,
+    _api: Api,
+    d: crate::linked_daemon::Daemon,
+    ws: crate::ws_support::Ws,
+    one: String,
+    org: String,
+    other: String,
+}
+
+async fn running_session() -> Running {
+    let quiet = crate::support::children_quiet().await;
     fake_stream_cli();
     let s = stand();
     crate::mcp::git(
@@ -51,22 +60,7 @@ async fn a_running_session_uses_the_token_the_project_maps_now() {
     let mut ws = api.client().await;
     let one = project(&mut ws).await;
     let org = add_org_token(&mut ws, "org", ORG_TOKEN).await;
-    let other = {
-        let reply = ws
-            .ask(
-                json!({"id":51,"type":"add_github_token","name":"other","value":OTHER_TOKEN,
-                "owner":"max-speed"}),
-            )
-            .await;
-        reply["tokens"]
-            .as_array()
-            .expect("tokens")
-            .iter()
-            .find(|t| t["name"] == "other")
-            .and_then(|t| t["id"].as_str())
-            .unwrap_or_else(|| panic!("no token: {reply}"))
-            .to_owned()
-    };
+    let other = add_org_token(&mut ws, "other", OTHER_TOKEN).await;
     // Two tokens fit the project's owner: the mapping says which one it uses.
     let mapped = ws
         .ask(
@@ -83,7 +77,32 @@ async fn a_running_session_uses_the_token_the_project_maps_now() {
         .await;
     assert_eq!(made["type"], "session_created", "{made}");
     assert_eq!(served(&d, &one).as_deref(), Some(ORG_TOKEN));
+    Running {
+        _quiet: Box::new(quiet),
+        _stand: Box::new(s),
+        _api: api,
+        d,
+        ws,
+        one,
+        org,
+        other,
+    }
+}
 
+/// Mapping another token to the project (as the settings page does, with `update_project`, or with
+/// `map_project_token`) or replacing the mapped token's value reaches the running session.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_running_session_uses_the_token_the_project_maps_now() {
+    let Running {
+        _quiet,
+        _stand,
+        _api,
+        d,
+        mut ws,
+        one,
+        org,
+        other,
+    } = running_session().await;
     // Another token mapped, by the settings page's request.
     let changed = ws
         .ask(json!({"id":5,"type":"update_project","project":REPO,"patch":{"token":other}}))
@@ -119,4 +138,32 @@ async fn a_running_session_uses_the_token_the_project_maps_now() {
     assert_eq!(replaced["type"], "github_token_list", "{replaced}");
     tokio::time::sleep(Duration::from_millis(500)).await;
     assert_eq!(served(&d, &one).as_deref(), Some(OTHER_TOKEN));
+}
+
+/// A change the orchestrator cannot hand over (clearing the mapping leaves two tokens that fit the
+/// owner: ambiguous) must not leave the session on the old token (review A F2).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_change_stops_the_old_token_being_served() {
+    let Running {
+        _quiet,
+        _stand,
+        _api,
+        d,
+        mut ws,
+        one,
+        ..
+    } = running_session().await;
+    let cleared = ws
+        .ask(json!({"id":5,"type":"update_project","project":REPO,"patch":{"token":null}}))
+        .await;
+    assert_eq!(cleared["type"], "project_registry", "{cleared}");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while served(&d, &one).is_some() {
+        assert!(
+            Instant::now() < deadline,
+            "the old token is still served: {:?}",
+            served(&d, &one)
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
 }

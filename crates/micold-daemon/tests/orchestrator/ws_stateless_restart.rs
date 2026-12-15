@@ -466,11 +466,13 @@ async fn a_session_resumed_after_a_restart_gets_its_projects_token() {
     let d = daemon(&api, &s, false).await;
     let mut ws = api.client().await;
     let one = project(&mut ws).await;
-    add_org_token(&mut ws, "org", ORG_TOKEN).await;
+    let org = add_org_token(&mut ws, "org", ORG_TOKEN).await;
+    // A second token of the owner: the mapping says which one the project uses.
+    let other = add_org_token(&mut ws, "other", "fake-good-other-token-for-the-org").await;
     let placed = ws
         .ask(
             json!({"id":2,"type":"update_project","project":"remote:github.com/max-speed/max-speed",
-            "patch":{"placements":[{"daemon":"d1","path":s.home.path().to_str().unwrap()}]}}),
+            "patch":{"token":org,"placements":[{"daemon":"d1","path":s.home.path().to_str().unwrap()}]}}),
         )
         .await;
     assert_eq!(placed["type"], "project_registry", "{placed}");
@@ -522,4 +524,23 @@ async fn a_session_resumed_after_a_restart_gets_its_projects_token() {
     assert!(!env.contains(ORG_TOKEN), "no value in the environment");
     // The restart's listing is unchanged: the task still waits for the user's Restart.
     assert_eq!(interrupted(&mut ws, 7).await.len(), 1);
+
+    // The row is still interrupted, yet the resumed session is running work: a token mapped to
+    // the project later reaches it (review A F1).
+    let changed = ws
+        .ask(
+            json!({"id":8,"type":"update_project","project":"remote:github.com/max-speed/max-speed",
+            "patch":{"token":other}}),
+        )
+        .await;
+    assert_eq!(changed["type"], "project_registry", "{changed}");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while served(&again, &one).as_deref() != Some("fake-good-other-token-for-the-org") {
+        assert!(
+            Instant::now() < deadline,
+            "the resumed session never got the new token: {:?}",
+            served(&again, &one)
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
 }

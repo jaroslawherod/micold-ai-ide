@@ -1379,11 +1379,19 @@ impl Connection {
             RequestBody::MapProjectToken { project, token } => {
                 let actor = self.actor();
                 let changed = project.trim().to_owned();
+                let moved = Arc::new(std::sync::atomic::AtomicBool::new(false));
+                let flag = Arc::clone(&moved);
                 let body = self
-                    .tokens(id, move |s| s.map(&actor, &project, token.as_deref()))
+                    .tokens(id, move |s| {
+                        let (rows, moved) = s.map_changed(&actor, &project, token.as_deref())?;
+                        flag.store(moved, std::sync::atomic::Ordering::Relaxed);
+                        Ok(rows)
+                    })
                     .await?;
                 // Work in hand holds the old mapping (#2614).
-                self.directory.project_changed(&changed).await;
+                if moved.load(std::sync::atomic::Ordering::Relaxed) {
+                    self.directory.project_changed(&changed).await;
+                }
                 body
             }
             RequestBody::ListUpstreamCredentials => {
@@ -1458,12 +1466,17 @@ impl Connection {
             RequestBody::UpdateProject { project, patch } => {
                 let actor = self.actor();
                 let changed = project.trim().to_owned();
+                // What a running session's order carries: the token, the git author, the
+                // environment names. Placements, prompts and the like leave it alone (#2614).
+                let order_changed = patch.token.is_some()
+                    || patch.git_identity.is_some()
+                    || patch.env_allowlist.is_some();
                 let body = self
                     .registry(id, move |s| s.update_project(&actor, &project, &patch))
                     .await?;
-                // The project's token mapping or git author may have changed under work in hand
-                // (#2614).
-                self.directory.project_changed(&changed).await;
+                if order_changed {
+                    self.directory.project_changed(&changed).await;
+                }
                 body
             }
             RequestBody::DeleteProject {

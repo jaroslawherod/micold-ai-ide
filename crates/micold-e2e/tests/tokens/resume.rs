@@ -12,7 +12,7 @@ use micold_e2e::env::cluster_or_skip;
 use serde_json::json;
 
 use crate::relay::{
-    binding_files, default_location, in_daemon, session_environments, start_session,
+    binding_files, default_location, in_daemon, session_environments, start_session, Ending,
 };
 use crate::support::{
     claude_sessions_lock, cloned_project, forget_tokens_of, ready, restart_daemon, Api, DAEMONS,
@@ -32,7 +32,10 @@ id=$(basename "$f" .json)
 conv=$(grep -o '"conversation": *"[^"]*"' "$f" | sed 's/.*"\([^"]*\)"$/\1/')
 conv=${conv:-$id}
 for p in /proc/[0-9]*; do
-  if tr '\0' '\n' <$p/cmdline 2>/dev/null | grep -qx -e '--mcp-config'; then cwd=$(readlink $p/cwd); break; fi
+  if tr '\0' '\n' <$p/cmdline 2>/dev/null | grep -qx -e '--mcp-config'; then
+    cwd=$(readlink $p/cwd)
+    case "$cwd" in */core) break ;; esac
+  fi
 done
 key=$(printf %s "$cwd" | sed 's/[^A-Za-z0-9]/-/g')
 dir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects/$key"
@@ -46,6 +49,7 @@ echo "$dir/$conv.jsonl"
 const LS_REMOTE: &str = r#"
 for p in /proc/[0-9]*; do
   if tr '\0' '\n' <$p/cmdline 2>/dev/null | grep -qx -e '--mcp-config'; then
+    case "$(readlink $p/cwd)" in */core) ;; *) continue ;; esac
     xargs -0 sh -c 'exec env "$@" git ls-remote http://fake-github:8080/initech/core.git' sh <$p/environ
     break
   fi
@@ -71,7 +75,13 @@ fn a_session_resumed_after_a_daemon_restart_gets_its_projects_token() {
     );
     let project = cloned_project(&api, &mut ws, daemon, URL);
     let location = default_location(&api, &project);
-    start_session(&mut ws, daemon, &project, &location);
+    let session = start_session(&mut ws, daemon, &project, &location);
+    // Ends the resumed session too (it has this id): it must not be resumed by a later restart.
+    let _ending = Ending {
+        api: &api,
+        daemon,
+        sessions: vec![session],
+    };
     api.until("the session's AI CLI", Duration::from_secs(60), || {
         (!binding_files(&cluster).is_empty()).then_some(())
     });
