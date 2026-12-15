@@ -87,9 +87,9 @@ apps/client/playwright.visual.config.ts              # M4 (new): Chromium pixel 
 apps/client/e2e/visual/                              # M4 (new): screens.ts (from capture.mjs), visual.spec.ts
 apps/client/e2e/geometry.spec.ts                     # M4 (new): 3-engine layout parity
 .github/workflows/ci.yml                             # M4: client-visual job (labeled trigger reused), added to `ci complete` needs
-scripts/tests/ui-rules-doc.test.sh, ui-skills.test.sh   # M2
+scripts/tests/ui-rules-doc.test.sh, ui-skills.test.sh   # M2 (capture list from audit/capture.mjs; M4 repoints to screens.ts)
 scripts/tests/no-new-images.test.sh                     # M4
-scripts/autopilot/{visual-change,ui-capture}.sh         # M2
+scripts/autopilot/{visual-change,ui-capture}.sh         # M2 (ui-capture lists screens from audit/capture.mjs; M4 repoints to screens.ts)
 .claude/skills/ui-design/SKILL.md, .claude/skills/ui-review/SKILL.md   # M2 (new)
 .claude/skills/speckit-autopilot/tasks/{plan,verify,pr}.md             # M2: wiring
 CLAUDE.md                                            # M2: pin list, rules link

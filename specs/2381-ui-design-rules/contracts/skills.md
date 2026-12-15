@@ -1,7 +1,7 @@
 # Contract: `ui-design` and `ui-review` skills (M2)
 
 Both in `.claude/skills/<name>/SKILL.md`, frontmatter: `context: fork`, `model: sonnet`, `allowed-tools: Read, Bash(git diff:*),
-Bash(grep:*), Bash(scripts/autopilot/visual-change.sh:*)`; `ui-review` adds `Bash(scripts/autopilot/ui-capture.sh:*)` and `Bash(pnpm --filter @micold/client lint:*)` (no Edit, no Write), `user-invocable: true`. They take paths and a
+Bash(grep:*), Bash(scripts/autopilot/visual-change.sh:*)` (no Edit, no Write in either), `user-invocable: true`. `ui-review` adds exactly `Bash(scripts/autopilot/ui-capture.sh:*)` and `Bash(pnpm --filter @micold/client lint)`. They take paths and a
 change description as arguments, like `speckit-analyze` (CLAUDE.md, forked skills). Both start with `scripts/autopilot/visual-change.sh`
 and return `SKIP: no visual change` when it exits 1.
 
@@ -22,5 +22,5 @@ fails closed (counts as a review round: `review-rounds.md`).
 - `scripts/autopilot/visual-change.sh`: exit 0 when `git diff --name-only origin/main...HEAD` touches `apps/client/src/`,
   `crates/micold-core/src/tokens/` or `docs/development/ui-design-rules.md`, else exit 1.
 - `CLAUDE.md`: pin list names `ui-design` and `ui-review` (forked, sonnet); a "UI changes" line links the rules doc.
-- `scripts/autopilot/ui-capture.sh <out-dir>` (M2): exports the mock build and runs the visual spec screens at the four variants into `<out-dir>` outside the worktree; no baseline compare, nothing committed.
+- `scripts/autopilot/ui-capture.sh <out-dir>` (M2): exports the mock build and captures the screen list at the four variants into `<out-dir>` outside the worktree; no baseline compare, nothing committed. In M2 it reads the screen list of `specs/2381-ui-design-rules/audit/capture.mjs`; M4 repoints it to `apps/client/e2e/visual/screens.ts` and `ui-skills.test.sh` then asserts that path.
 - `scripts/tests/ui-skills.test.sh`: frontmatter fields, exact tool lists, no write tools, wiring greps, `visual-change.sh` on sample diffs (SC-008).
