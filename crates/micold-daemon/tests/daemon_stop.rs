@@ -13,6 +13,7 @@ use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
+use micold_core::daemon_config::test_file::KubernetesTestConfig;
 use micold_core::endpoint::Endpoint;
 
 /// The daemon binary Cargo built for this test run.
@@ -52,6 +53,8 @@ fn spawn_daemon() -> SpawnedDaemon {
 
     let mut command = Command::new(DAEMON_BIN);
     command
+        .arg("--config")
+        .arg(KubernetesTestConfig::default().write(home.path()))
         .env("MICOLD_LOG", "warn")
         .env("HOME", home.path())
         .env("XDG_RUNTIME_DIR", home.path())

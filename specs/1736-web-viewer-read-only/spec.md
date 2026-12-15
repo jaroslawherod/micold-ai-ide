@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-08
 
-**Status**: Draft
+**Status**: Closed 2026-12-15 — shipped in PRs #2313, #2331, #2586, #2589
 
 **Input**: Issue #1736 (part of #1722, milestone M4b, FR-023 viewer part): "A viewer sees no composer
 or changing action in the transcript."

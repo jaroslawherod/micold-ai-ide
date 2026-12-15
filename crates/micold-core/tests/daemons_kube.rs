@@ -3,7 +3,7 @@
 
 use micold_core::daemons::{DaemonRegistry, DaemonRuntime, RegistryError};
 use micold_core::kube::names::ResourceNames;
-use micold_core::kube::settings::{KubeSettings, Namespace};
+use micold_core::kube_settings::{KubeSettings, Namespace};
 use micold_core::sandbox::image::ImageRef;
 use micold_core::session::AiCli;
 use micold_core::settings::{JsonFileSettingsStore, SettingsStore};

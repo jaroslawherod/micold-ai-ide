@@ -33,6 +33,7 @@
 use std::time::Duration;
 
 use micold_core::connect::{connect, connect_or_spawn, Connected};
+use micold_core::daemon_config::test_file::KubernetesTestConfig;
 use micold_core::spawn::{running_daemon_pid, stop_running_daemon, DAEMON_BIN_ENV};
 
 /// The daemon binary Cargo built for this test run.
@@ -62,6 +63,11 @@ async fn a_stale_daemon_is_stopped_and_replaced_without_the_user_finding_a_proce
     // macOS keys the endpoint on `$HOME` instead; set both so the stale daemon is this test's own.
     std::env::set_var("HOME", dir.path());
     std::env::set_var("MICOLD_LOG", "warn");
+    // The spawned daemon's data dir, and so its `daemon.toml`, stays in the tempdir too.
+    std::env::set_var("XDG_DATA_HOME", dir.path().join("data"));
+    // A daemon the client spawns gets no `--config`, so its kubernetes file goes in its data dir
+    // (#2492), which the helper refuses to resolve outside this test's tempdir.
+    let _ = KubernetesTestConfig::write_for_client_spawn(dir.path());
 
     let endpoint = micold_core::endpoint::resolve().expect("resolve isolated endpoint");
 
