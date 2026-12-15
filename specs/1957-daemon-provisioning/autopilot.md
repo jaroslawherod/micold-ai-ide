@@ -57,6 +57,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review B | 1 | M1 | 7f680bf5e5f070f39c6597e127939229ca397cdd | 576c73b6d547cbc6af499522264e8f4adf8de016:d80a78f48d7ce626b7ff8f4f4d0532be05e462d5 | CLEAN: 3 MINOR (Verify filter fixed, output_tail noted, plan-drift path shorthand accepted) |
 | Review B | 2 | 2521 | d1de514f22e28521740623b5e1e12ca2c0261b5e | b08ac8cb24092c3a8367c511c1e4bca4975c37bf:d1de514f22e28521740623b5e1e12ca2c0261b5e | CLEAN: 1 MINOR (Verify local env: terminal_history_store setgid, stale shared e2e rlib; CI green) |
 | Review B | 3 | 2521 | 94ab4a51ccca76f216226e6b316ded71ca412ed4 | c4e21763e34f21618d67573d7b84a66cdbbe94dd:94ab4a51ccca76f216226e6b316ded71ca412ed4 | CLEAN: fix diff since d1de514f2 (merge e33bde81e resolutions, 94ab4a51c); ws_viewer 8 pass, client_api 90 pass; no findings |
+| Review B | 1 | M2 | f7dd04c70e113f06e38ba820ecaf751a836a838e | 718013e0612e0198b6af36f4334ff8c6f09724ca:12fecbd99029638fc05af3f26bb9d08390ff8d96 | CHANGES: 2 MAJOR 1 MINOR (all fixed: drift-M2.md, gates, test); review A declined/noted |
 
 ## Declined review findings
 
