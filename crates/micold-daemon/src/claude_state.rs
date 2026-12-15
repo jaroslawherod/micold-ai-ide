@@ -151,7 +151,9 @@ impl ClaudeStateHub {
     #[must_use]
     pub fn message(&self) -> DaemonMsg {
         DaemonMsg::ClaudeState {
-            report: self.current().unwrap_or_else(ClaudeStateReport::not_reported),
+            report: self
+                .current()
+                .unwrap_or_else(ClaudeStateReport::not_reported),
         }
     }
 
@@ -250,7 +252,8 @@ mod tests {
             ("vertex", ClaudeMethod::Vertex),
             ("foundry", ClaudeMethod::Foundry),
         ] {
-            let out = format!(r#"{{"loggedIn":true,"authMethod":"third_party","apiProvider":"{api}"}}"#);
+            let out =
+                format!(r#"{{"loggedIn":true,"authMethod":"third_party","apiProvider":"{api}"}}"#);
             assert_eq!(parse(&out, 1).unwrap().method, Some(method));
         }
     }
@@ -260,7 +263,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let r = run_probe(&fake(dir.path(), SIGNED_IN, "0", 0)).await;
         let wire = serde_json::to_string(&r).unwrap();
-        assert!(!wire.contains("someone@example.com") && !wire.contains("Acme"), "{wire}");
+        assert!(
+            !wire.contains("someone@example.com") && !wire.contains("Acme"),
+            "{wire}"
+        );
     }
 
     #[tokio::test]
@@ -279,7 +285,10 @@ mod tests {
         let mut slow = fake(dir.path(), SIGNED_IN, "5", 0);
         slow.timeout = Duration::from_millis(200);
         let r = run_probe(&slow).await;
-        assert_eq!((r.state, r.reason), (ClaudeSignIn::Unknown, Some(ClaudeUnknownReason::TimedOut)));
+        assert_eq!(
+            (r.state, r.reason),
+            (ClaudeSignIn::Unknown, Some(ClaudeUnknownReason::TimedOut))
+        );
         let missing = Probe {
             program: dir.path().join("absent").into_os_string(),
             ..slow
@@ -296,7 +305,10 @@ mod tests {
         let r = run_probe(&probe).await;
         assert_eq!(r.state, ClaudeSignIn::Unknown);
         assert_eq!(r.method, Some(ClaudeMethod::Bedrock));
-        assert_eq!(r.reason, Some(ClaudeUnknownReason::ProviderRouteNotVerifiable));
+        assert_eq!(
+            r.reason,
+            Some(ClaudeUnknownReason::ProviderRouteNotVerifiable)
+        );
     }
 
     #[tokio::test]
@@ -332,7 +344,10 @@ mod tests {
         let (a, b) = tokio::join!(hub.refresh(probe.clone()), hub.refresh(probe));
         assert_eq!(a.0, b.0);
         assert_ne!(a.1, b.1, "exactly one call led");
-        assert_eq!(std::fs::read_to_string(&counter).unwrap().lines().count(), 1);
+        assert_eq!(
+            std::fs::read_to_string(&counter).unwrap().lines().count(),
+            1
+        );
         assert_eq!(hub.current(), Some(a.0));
     }
 

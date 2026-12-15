@@ -30,9 +30,7 @@ fn stand_in(dir: &Path, stdout: &str) -> Probe {
 }
 
 async fn detail_of(ws: &mut crate::ws_support::Ws, id: u64, daemon: &str) -> Value {
-    let reply = ws
-        .ask(json!({"id":id,"type":"list_daemon_details"}))
-        .await;
+    let reply = ws.ask(json!({"id":id,"type":"list_daemon_details"})).await;
     reply["rows"]
         .as_array()
         .and_then(|rows| rows.iter().find(|r| r["id"] == daemon).cloned())
@@ -62,7 +60,10 @@ async fn claude_state_direct_and_orchestrated_reports_are_equal() {
         .await;
     assert_eq!(relayed["type"], "claude_state", "{relayed}");
     let after = serde_json::to_value(state.claude_state().current().unwrap()).unwrap();
-    assert_eq!(relayed["report"], after, "the answer is the daemon's report");
+    assert_eq!(
+        relayed["report"], after,
+        "the answer is the daemon's report"
+    );
     let row = detail_of(&mut ws, 2, "d1").await;
     assert_eq!(row["claude_state"], after, "{row}");
     assert!(

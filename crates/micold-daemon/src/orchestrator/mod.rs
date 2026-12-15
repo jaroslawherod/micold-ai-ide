@@ -137,7 +137,8 @@ pub struct Shared {
     /// no memory figures is absent. Held in memory only: a daemon pushes again when it links.
     memories: Mutex<std::collections::BTreeMap<String, micold_core::memory::MemorySnapshot>>,
     /// The Claude sign-in state each daemon last reported (#1952), in memory only.
-    claude_states: Mutex<std::collections::BTreeMap<String, micold_core::claude_state::ClaudeStateReport>>,
+    claude_states:
+        Mutex<std::collections::BTreeMap<String, micold_core::claude_state::ClaudeStateReport>>,
     /// The tokens handed to daemons for work in hand (#2126 M5b, FR-010).
     handovers: handovers::Handovers,
     /// The tasks handed to daemons and what a daemon restart did to them (#2126 M9, FR-023).
