@@ -88,6 +88,8 @@ US1 (16 tasks) split along its scenarios: M2 session view (scenarios 1-5), M3 re
 | Review B M2 (conformance, sonnet) | 1 | origin/main...HEAD | 0ae9c6e8cc821ca5d7a7a2c2b95ac20130d65ee4 | 87e487b4101a8efa3cb1e7ae96202791b3cc6d3f:5c93f2d730b53d03b12c765470fffe960cc5eda9 | CHANGES: F1 MAJOR no M2 cycle log (fixed, red not observed recorded); F2 MAJOR drift-M2.md missing (fixed); F3 MINOR role step checks only composer (fixed) |
 | Review A M2 | 2 | fix diff | 0ae9c6e8cc821ca5d7a7a2c2b95ac20130d65ee4 | c87376da5d13efb194badc4e73ee676e18feeaa2:0ae9c6e8cc821ca5d7a7a2c2b95ac20130d65ee4 | CLEAN (confirmations replay to a new subscriber, real and mock) |
 | Review B M2 | 2 | fix diff | 0ae9c6e8cc821ca5d7a7a2c2b95ac20130d65ee4 | c87376da5d13efb194badc4e73ee676e18feeaa2:0ae9c6e8cc821ca5d7a7a2c2b95ac20130d65ee4 | MINOR-ONLY: Verify protocol 86/86, client readOnly 18/18; F1 red not observed (recorded in cycle log) |
+| Review A M2 (diff-review, sonnet) | 3 | 2586 | fccb0fd5723522824fbfe847a0ef472737b82c3a | f537ff9fd968f073bbe1bc8835ea0274c71d8d66:fccb0fd5723522824fbfe847a0ef472737b82c3a | MINOR-ONLY F1 ConfirmationHost unmounts dialog while gate closed (viewer cannot answer; accepted) |
+| Review B M2 (conformance, sonnet) | 3 | 2586 | fccb0fd5723522824fbfe847a0ef472737b82c3a | f537ff9fd968f073bbe1bc8835ea0274c71d8d66:fccb0fd5723522824fbfe847a0ef472737b82c3a | MINOR-ONLY red not observed (disclosed in cycle log), e2e only in CI, drift recorded; Verify protocol 86/86, client 26/26, tsc 0 |
 
 ## Declined review findings
 
