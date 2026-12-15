@@ -15,7 +15,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/2413_depth-limit-for-orchestrator-roles
 - **Started**: 2026-12-09
 - **Phase**: design PR #2328 merged; milestones M1-M3 then close (run under #2413 by bot-2341)
-- **Next step**: M2 implement (unit M2, opus, effort high); then review, PR.
+- **Next step**: M2 review B, then PR (see Handover).
 
 Note: PR #2287 (M0 skill, not this run's) squash-merged as 6e84226ec. The branch was recut on
 2026-12-09 as feat/2286_m1-depth-limit from origin/main with this run's spec, clarify and plan
@@ -46,12 +46,12 @@ of `tdd/test-list.md` mark the tasks (speckit-tdd-plan); the suite baseline is l
 
 | Task | Assignee | Model, effort | Executes | State | PR | Gates run | Gates excluded |
 |---|---|---|---|---|---|---|---|
-| T017 | M2 unit | opus, high | unit | running | — | — | — |
-| T018 | M2 unit | opus, high | unit | running | — | — | — |
-| T019 | M2 unit | opus, high | unit | running | — | — | — |
-| T020 | M2 unit | opus, high | unit | running | — | — | — |
-| T021 | M2 unit | opus, high | unit | running | — | — | — |
-| T029 | M2 unit | opus, high | unit | running | — | — | — |
+| T017 | M2 unit | opus, high | unit | done | — | mcp_depth_limit red 8/9 then green; `--test mcp` 314 passed at d7535095a | workspace tests, mutants, sandbox: CI |
+| T018 | M2 unit | opus, high | unit | done | — | `cargo check --tests -p micold-e2e`: ok | e2e-kind: needs a kind cluster, CI run-e2e |
+| T019 | M2 unit | opus, high | unit | done | — | fmt ok, clippy core+workspace ok (scoped-gate), `--test mcp` 314 passed at d7535095a | workspace tests, mutants, sandbox: CI |
+| T020 | M2 unit | opus, high | unit | done | — | `check-doc-set-complete.sh`: complete; core tests 1 host-only red (terminal_history_store 0700, as M1) | workspace tests: CI |
+| T021 | M2 unit | opus, high | unit | done | — | `check-doc-set-complete.sh`: complete; review A (skill text) | workspace tests, mutants, sandbox: CI |
+| T029 | M2 unit | opus, high | unit | done | — | A6–A10 green (`mcp_depth_limit`), A11 by review A | workspace tests, mutants, sandbox: CI |
 
 Planned gates: T017, T019, T029 scoped-gate (fmt, clippy, tests of micold-daemon) and `cargo test -p micold-daemon --test mcp mcp_depth_limit`; T018 `cargo check --tests -p micold-e2e` (e2e-kind excluded: needs a kind cluster, CI `run-e2e` runs it); T020 scoped-gate (micold-core) + `check-doc-set-complete.sh`; T021 `check-doc-set-complete.sh` (docs only, no build). Full gate, mutants, sandbox: CI.
 
@@ -80,6 +80,7 @@ Planned gates: T017, T019, T029 scoped-gate (fmt, clippy, tests of micold-daemon
 | M1 review B | 2 | M1 | 15a9fac920326d7f4b69b02199810a39fbf2b899 | f68bbf0e37e994bcf6f17ef6c47b8c94d68eeb06:15a9fac920326d7f4b69b02199810a39fbf2b899 | CLEAN: plan-drift clean, mcp_depth_limit 7 passed |
 | M1 review A | 3 | M1 | 59697837705d184371fcbe203c62e189ef732bf3 | 06a31225865b31d441e3ba7e037285e70bc74f47:59697837705d184371fcbe203c62e189ef732bf3 | CLEAN: CI red fix (test call site from main adapted to Placement), not counted |
 | M1 review B | 2 | M1 | 59697837705d184371fcbe203c62e189ef732bf3 | 06a31225865b31d441e3ba7e037285e70bc74f47:59697837705d184371fcbe203c62e189ef732bf3 | CLEAN: re-bound after CI test-compile fix; plan-drift clean at this head |
+| M2 review A | 1 | M2 | d7535095a55d87b99fabfce812dfe7efd7d4b980 | 6f1293680893e00c574f0579918c9cb873d3d68e:d7535095a55d87b99fabfce812dfe7efd7d4b980 | CLEAN: 3 MINOR (skill limit vs max_depth wording, worker line at d >= limit and depth= floor, test link helper), all fixed |
 | M1 review A | 4 | M1 | a29169a91218dae4d499cebf6858a9d228818b17 | 0a1bfd51b2b7c0886e2b99045522d294bbec44d1:05778ad3fce5f218d97b79a0df1c980a1577f50a | CLEAN: mutants red fix (test pins > at depth == max; mutant >= fails it locally), 1 MINOR declined, not counted |
 
 - M1 review A (code-review high, opus) round 1, snapshot `c15577a9756443661fee66b39ef6c7b68a6110d2:9d57a2e5450ed5a1909c93c2e64b8d9318140faa`: CHANGES. F1 MAJOR fixed (no-session create_worktree now fails when a requested parent link cannot be written, `try_record_worktree_parent` -> service_error); F3 MINOR fixed (e2e test renamed); F2, F4 MINOR declined (see below). Round 2 (sonnet): MINOR-ONLY, fixed. Review B (sonnet) round 1: F1 MAJOR (no drift-M1.md) fixed by drift-M1.md; round 2 CLEAN.
@@ -95,7 +96,17 @@ Planned gates: T017, T019, T029 scoped-gate (fmt, clippy, tests of micold-daemon
 
 ## Handover
 
-None.
+M2 unit (context over 150k). Done: T017–T021, T029 implemented and ticked (commit d7535095a, test
+list and cycle log cycle 7, drift-M2.md); review A round 1 CLEAN with 3 MINOR, all fixed in the
+next commit (skill wording, `link` test helper). Scoped gate: fmt, clippy (core, workspace,
+daemon tests) green; host-only reds not from this diff: core `terminal_history_store` 0700 (as
+M1) and daemon lib `git_credential::tests::get_without_a_file_prints_nothing_and_exits_zero`
+(file untouched by the branch). Next: (1) rerun `scripts/build-lock.sh cargo test -p micold-daemon
+--test mcp -- neighbourhood mcp_depth_limit` (the last run stopped at the lib red before the F3
+helper refactor ran); (2) review B (conformance, sonnet) per verify.md step 2; (3) record verdicts
+with record-verdict.sh, push, open the PR (title `feat(2286): neighbourhood reports depth, role
+and max_depth (#2413)`, body ends `Refs #2413`, add label `run-e2e` via `gh api
+repos/{owner}/{repo}/issues/<pr>/labels -f 'labels[]=run-e2e'`), return DONE with the PR. No PR yet.
 
 ## Open escalation
 

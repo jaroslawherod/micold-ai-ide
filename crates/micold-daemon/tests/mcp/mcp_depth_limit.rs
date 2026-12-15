@@ -83,12 +83,7 @@ impl Fixture {
         for dir in ["a", "b", "c"] {
             add_worktree(self.path(), dir);
             self.state.refresh_worktrees(self.path());
-            let placed = self
-                .state
-                .place_worktree(self.path(), Some(parent))
-                .unwrap();
-            self.state
-                .record_worktree_parent(self.path(), dir, placed.as_ref());
+            link(&self.state, self.path(), dir, parent);
             parent = ParentChoice::Worktree(dir.into());
         }
     }
@@ -127,6 +122,12 @@ impl Fixture {
             .worktree_parent_views(self.path())
             .contains_key(dir));
     }
+}
+
+/// Place live worktree `dir` under `parent` and record the link, as `create_worktree` would.
+fn link(state: &DaemonState, project: &Path, dir: &str, parent: ParentChoice) {
+    let placed = state.place_worktree(project, Some(parent)).unwrap();
+    state.record_worktree_parent(project, dir, placed.as_ref());
 }
 
 fn literal(dir: &str, extra: Value) -> Value {
@@ -390,12 +391,7 @@ async fn a_sibling_carries_its_depth_and_role() {
     f.chain_by_hand();
     add_worktree(f.path(), "b2");
     f.state.refresh_worktrees(f.path());
-    let placed_b2 = f
-        .state
-        .place_worktree(f.path(), Some(ParentChoice::Worktree("a".into())))
-        .unwrap();
-    f.state
-        .record_worktree_parent(f.path(), "b2", placed_b2.as_ref());
+    link(&f.state, f.path(), "b2", ParentChoice::Worktree("a".into()));
     let out = f.near(IN_B).await;
     assert_eq!(all_placed(&out["siblings"]), [at("b2", 2, "lead")], "{out}");
 }
@@ -448,13 +444,12 @@ async fn an_unknown_worktree_answer_carries_the_maximum() {
 #[tokio::test]
 async fn a_directory_named_default_is_at_depth_one() {
     let f = tree::Fixture::with(&[("default", 16, true), ("K", 17, true)], &[]).await;
-    let project = f._project.path();
-    let placed_k = f
-        .state
-        .place_worktree(project, Some(ParentChoice::Worktree("default".into())))
-        .unwrap();
-    f.state
-        .record_worktree_parent(project, "K", placed_k.as_ref());
+    link(
+        &f.state,
+        f._project.path(),
+        "K",
+        ParentChoice::Worktree("default".into()),
+    );
     let out = f.call(16, "neighbourhood", json!({})).await;
     assert_eq!(placed(&out["worktree"]), at("default", 1, "lead"), "{out}");
     assert_eq!(all_placed(&out["children"]), [at("K", 2, "lead")], "{out}");
