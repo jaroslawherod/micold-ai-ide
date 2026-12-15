@@ -21,7 +21,8 @@ impl KubernetesTestConfig {
     /// The file's text.
     #[must_use]
     pub fn toml(&self) -> String {
-        let mut text = "schema = 1\n\n[daemon]\nname = \"test\"\nkind = \"kubernetes\"\n".to_string();
+        let mut text =
+            "schema = 1\n\n[daemon]\nname = \"test\"\nkind = \"kubernetes\"\n".to_string();
         if let Some(dir) = &self.data_dir {
             let value = toml::Value::String(dir.to_string_lossy().into_owned());
             text.push_str(&format!("data_dir = {value}\n"));

@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: chore/2492_kubernetes-is-the-only-runtime-remove-the
 - **Started**: 2026-12-13
 - **Phase**: milestone M4
-- **Next step**: M4 implement (T025a, T025-T027). G1 = #2502 merged; G2 before M6; G3 before M5b
+- **Next step**: M4 verify (tasks/verify.md step 1: scoped gate + review A), then review B, then PR. G2 before M6; G3 before M5b
 
 ## Pull requests
 
@@ -47,10 +47,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | Task | Assignee (unit, session) | Model, effort | Executes | State | PR | Gates run | Gates excluded |
 |---|---|---|---|---|---|---|---|
-| T025a | M4 unit | opus, high | unit | running | - | scoped-gate (fmt, clippy, tests of changed crates): pending | full gate, workspace tests: CI; sandbox/ssh real-runtime: on demand only (#2475) |
-| T025 | M4 unit | opus, high | unit | running | - | `--list` counts per crate: pending | full gate: CI |
-| T026 | M4 unit | opus, high | unit | running | - | scoped-gate: pending | full gate: CI; sandbox/ssh real-runtime jobs: on demand (#2475) |
-| T027 | M4 unit | opus, high | unit | running | - | doc-set check: pending | Rust build: PR text only |
+| T025a | M4 unit (workers) | opus, high | unit | done | - | daemon test binaries touched: green (see Handover); clippy -D warnings: green; fmt: green | full gate, workspace tests: CI; sandbox/ssh real-runtime: on demand only (#2475) |
+| T025 | M4 unit (worker) | opus, high | unit | done | - | `--list` counts per crate: core 4660/4660, daemon 3129/3131, e2e 87/87 | full gate: CI |
+| T026 | M4 unit (worker) | opus, high | unit | done | - | touched binaries green (dial 27, route 23, resume 15, tls 14, core daemons_ 65, store 14, config_load 19); orchestrator binary 548/3 failed, same 3 fail before the change | full gate: CI; sandbox/ssh real-runtime jobs: on demand (#2475) |
+| T027 | M4 unit | opus, high | unit | done | - | counts in specs/2492-kubernetes-only-runtime/removed-tests-m4.md (PR body to copy) | Rust build: PR text only |
 
 ## Decisions
 
@@ -102,7 +102,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-None.
+Unit M4 handed over at ~135k context. Done: T025a, T025-T027 implemented and ticked (commits 4c27a098f..HEAD; helper `micold_core::daemon_config::test_file::KubernetesTestConfig`; inventory and before/after counts in `specs/2492-kubernetes-only-runtime/removed-tests-m4.md`; tdd cycles 1-3 in `tdd/cycle-log.md`). No review has run, no PR is open, branch not pushed (remote branch was deleted by the M3 merge; `branch-start.sh 2512` already merged origin/main).
+Next: tasks/verify.md step 1 (scoped gate detached + review A `high` on origin/main...HEAD), review B (conformance, sonnet), then tasks/pr.md (title `feat(2492): ...` is wrong for a test-only diff: use `test(2492): run K1 and daemon-spawning tests on kind=kubernetes (#2492)`; body must carry the before/after counts table from removed-tests-m4.md, T027).
+Known, not caused by M4: orchestrator binary 3 failures (`restart::the_orchestrator_hosts_no_session_and_writes_only_its_registry` flaky under parallel load; `ws_review::an_unchanged_file_cannot_be_marked...`, `ws_review_pr::a_comment_is_anchored...` fail at the base too). 4 client-spawn tests (autospawn, client_restart_input, version_mismatch_resolves, spawn_fd_hygiene) fail locally only when MICOLD_DAEMON_CONFIG is set in the session env; CI does not set it.
 
 ## Open escalation
 
@@ -110,6 +112,9 @@ None.
 
 ## Follow-ups not done
 
+- M6: `idle_race.rs` (150 ms window, file takes whole seconds) and `fatal_startup_is_logged.rs` (forces the fatal start through MICOLD_LISTEN_ADDR, never bound by a kubernetes daemon) are not on kind=kubernetes; `config_load.rs` real-binary runs test no-file start-up. Decide them with FR-003.
+- M6/M7: autospawn, client_restart_input, version_mismatch_resolves, spawn_fd_hygiene start the daemon through the client's spawn path (no arguments) and rely on a kubernetes `daemon.toml` in the data dir (host default location); they break if M6 stops reading that location.
+- M8/M10: `micold-daemon/src/state.rs` `with_sandbox_env` calls `sandbox::toolchain_path` and `provision::ai_cli` (not in K2); test `daemons_kube` still imports `kube::names::ResourceNames`, `sandbox::image::ImageRef`.
 - M11: pod_unreachable's rendered cases skip without helm; run `MICOLD_CHART_REQUIRED=1 cargo test -p micold-daemon --test main pod_unreachable` in a CI job that has helm (review A M2 F1, declined for M2).
 - Declined A M2 F3 (migration shares `settings.json.bak` with the corrupt-file recovery; no store lock) and F5 (FR-017 test goes through `canonicalize_best_effort` only): MINOR.
 - M8/M10: `ai_cli_sign_in.rs` still imports `sandbox::{CredentialShare, CONTAINER_SECRETS_DIR}`; `kube_settings.rs` still imports `kube::credentials` and `sandbox::image::ImageRef` (research.md R4 verdict). Untangle before deleting those modules.
