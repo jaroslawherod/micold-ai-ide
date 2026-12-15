@@ -7,7 +7,7 @@ user-visible strings come from the caller (i18n lint). Final prop names are fixe
 ```ts
 type Emphasis = "primary" | "tonal" | "text" | "destructive";
 interface AppButtonProps { label: string; onPress(): void; emphasis?: Emphasis /* default "text" */;
-  icon?: IconName; disabled?: boolean; loading?: boolean; compact?: boolean /* sidebar */; testID?: string; accessibilityLabel?: string }
+  icon?: IconName; disabled?: boolean; loading?: boolean; compact?: boolean /* sidebar */; selected?: boolean /* chip use; sets accessibilityState.selected */; testID?: string; accessibilityLabel?: string }
 
 interface AppTextFieldProps { label: string; value: string; onChangeText(v: string): void; error?: string; helper?: string;
   secure?: boolean; multiline?: boolean; mono?: boolean; disabled?: boolean; testID?: string }
@@ -34,4 +34,6 @@ Rules the tests pin: one `primary` button per dialog or card region is documente
 with theme A radii (6 small, 10 medium, 16 large); `AppListRow` truncates long names without moving the level cues.
 
 Migration: `NoticeBanner`, `ConnectionBanner` (presentation), `SettingsCard`, `ChoiceChip` styling are re-expressed through the kit
-in the M5 area PR that owns them; M3 only adds the kit and moves `AppDialog`, with no screen changes except imports.
+in the M5 area PR that owns them; M3 only adds the kit and moves `AppDialog`, with no screen changes except imports and the `AppDialog` radius following theme A (28 to 16).
+
+Chips and menus: no separate primitives. A chip is `ChoiceChip` re-expressed on `AppButton` (`tonal`, `compact`, selected state); a menu is `OverflowMenu` and `useMenuOverlay` drawing an `AppCard` (`raised`) of `AppListRow` items. M5.9 sweeps the remaining Paper `Menu` uses.
