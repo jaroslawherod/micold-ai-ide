@@ -21,7 +21,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2331 | M1 | merged | be316f946ea3073a03b00903cdbd3659e83a2d29 |
 | #2586 | M2 | merged | bb50a566cde98c3ddbe0677b0f4c0ba5ec72aa78 |
 | #2589 | M3 | merged | 612d99a28d0bf690d90f95f1b6d1728ca7060ad9 |
-| (close) | Close | open | - |
+| #2593 | Close | open | - |
 
 ## Milestones
 
@@ -105,6 +105,7 @@ US1 (16 tasks) split along its scenarios: M2 session view (scenarios 1-5), M3 re
 | Review B M3 (conformance, sonnet) | 1 | origin/main...HEAD | 931853c6c303d9b44b8535515e360b2ba175b883 | 18eaec4a0ddae53ae22f56e04ab444d75cdda8c6:931853c6c303d9b44b8535515e360b2ba175b883 | CHANGES: F1 MAJOR settings.tsx Alt+N (same as A F1); F2 MINOR no tests for Overview/Runs/narrow FAB gates. Verify readOnly 19/19, drift ok, TDD ok. Fixed F1, F2 (tests added; round 2 follows) |
 | Review A M3 (code-review high) | 2 | 2589 | 616eabc61fd44c2f6ce535385d80a100c92a38dc | 2b078a20d0f2f1afc86aedfade623380a378b252:616eabc61fd44c2f6ce535385d80a100c92a38dc | CLEAN 1 MINOR (useChangingState setter not gated while read-only; no ungated caller, follow-up) |
 | Review B M3 (conformance, sonnet) | 2 | 2589 | 616eabc61fd44c2f6ce535385d80a100c92a38dc | 2b078a20d0f2f1afc86aedfade623380a378b252:616eabc61fd44c2f6ce535385d80a100c92a38dc | CLEAN 2 MINOR (Settings shows nothing while role unknown, by design; cycle-log red not re-run). Verify readOnly 33/33, drift recorded |
+| Review diff close | 1 | 2593 | 72dedd1341bad7e0a22c70dbdc4de55ab92cd9ac | 02f8ee6721cad31eccea0d9f7e78e5358d99c61d:8f67f8d9c75a1987fe232cda8f48ff3201a693cb | CLEAN 2 MINOR fixed prose only |
 
 ## Declined review findings
 
