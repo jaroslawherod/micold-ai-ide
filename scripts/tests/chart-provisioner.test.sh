@@ -27,7 +27,7 @@ if render on -f "$CHART/ci/provisioner.yaml"; then
   check "one RoleBinding" "$e" '^kind: RoleBinding$'
   [ "$(grep -c '^kind: Role$' "$e")" = 1 ] && ok "exactly one Role" || fail "exactly one Role"
   refute "no ClusterRole or ClusterRoleBinding" "$e" '^kind: ClusterRole'
-  check "the Role is in the sessions namespace" "$e" '^  namespace: sessions$'
+  [ "$(grep -c '^  namespace: sessions$' "$e")" = 2 ] && ok "the Role and the RoleBinding are in the sessions namespace" || fail "the Role and the RoleBinding are in the sessions namespace"
   check "the core API group" "$e" 'apiGroups: \[""\]'
   check "pods and PVCs: create, get, list, delete" "$e" 'resources: \["pods", "persistentvolumeclaims"\]'
   check "secrets resource" "$e" 'resources: \["secrets"\]'

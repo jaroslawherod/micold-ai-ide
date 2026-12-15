@@ -25,7 +25,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
 | M1 | T001–T022 | full | core behind the client API (fake provisioner), code ships in the design-amendment PR | #2521 | merged |
-| M2 | T023–T025 | full | chart provisioner RBAC | #… | pending |
+| M2 | T023–T025 | full | chart provisioner RBAC | #… | in review |
 | M3 | T026–T032 | full | pod start | #… | pending |
 | M4 | T033–T041 | full | failures, version, edit, stop, remove, kind e2e | #… | pending |
 | M5 | T042–T046 | full | web client | #… | pending |
@@ -82,3 +82,14 @@ None. (MCP flake escalation of 2026-12-14 resolved: rerun and merge on green; CI
 
 - Web client e2e `worktree-session.spec.ts:51` flaked once on #2521 (outside this flow; rerun passed).
 - M2: with both `provisioner.enabled` and `orchestrator.edgeController.enabled`, the pod's one ServiceAccount is the provisioner's and the Edge Role is bound to it (the `<release>-orchestrator` account is still rendered, unused). The contract names only `<release>-provisioner`.
+- M2 review A (high): declined: default namespace = release namespace is the spec'd default (contract chart.md), now documented in the README. Open for M3/M4: networkPolicy egress to the API server when `provisioner.enabled` (the Edge controller has the same gap); the env vars are consumed in M3.
+
+## Gates (M2: T023-T025)
+
+| Gate | Status | Result |
+|---|---|---|
+| scripts/chart-check.sh (lint, kubeconform, 6 render tests) | run | ok, 18 values sets, chart-provisioner 27 checks |
+| chart-edge-crd-rbac.test.sh | run | 19 checks passed |
+| doc-set check | run | complete |
+| Rust scoped gate | excluded | no Rust changed |
+| e2e-kind SC-004 probe | excluded | M4 owns the kind e2e; CI runs on demand only |

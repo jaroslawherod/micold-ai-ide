@@ -121,7 +121,7 @@ With `provisioner.enabled=true` the chart renders one namespaced `Role` in `prov
 `pods` and `persistentvolumeclaims` with `create`, `get`, `list`, `delete`, and `secrets` with the
 same verbs plus `update`. There is no `ClusterRole` or `ClusterRoleBinding`, no `watch`, `patch`,
 `pods/exec` or `pods/portforward`, and no access to `events`, `configmaps` or `namespaces`; the
-cluster refuses the credentials anywhere outside that namespace. The orchestrator also gets
+cluster refuses the credentials anywhere outside that namespace. `provisioner.namespace` must already exist (the chart does not create it); leave it empty only if the orchestrator's own Secrets (database URL, CA, link TLS) may be read by its token, since the Role then covers the release namespace. The orchestrator also gets
 `MICOLD_PROVISION_POD_NAMESPACE`. The example daemon StatefulSet gets no ServiceAccount and no token.
 When the Edge controller is also on, its `Role` is bound to the provisioner's ServiceAccount, since
 a pod has one.
