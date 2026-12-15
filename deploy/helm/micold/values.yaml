@@ -37,6 +37,17 @@ postgres:
   # Empty: generated once and kept in the Secret. Set: used as is (the local stack keeps it in its data dir).
   password: ""
 
+# The pod provisioner (#1957): the orchestrator creates daemon pods, their volumes and secrets in one
+# namespace. Off by default: no ServiceAccount, Role or RoleBinding for it, and the orchestrator pod
+# mounts no token. Needs state.mode=postgres.
+provisioner:
+  enabled: false
+  # The one sessions namespace the Role is limited to. Empty uses the release namespace.
+  namespace: ""
+  # The in-cluster URL the provisioned daemons dial. Empty sets no variable and the orchestrator
+  # derives it from its link listener.
+  advertiseUrl: ""
+
 orchestrator:
   # The Edge controller (#2051): watches `Edge` custom resources in this release's namespace and
   # writes their status. Needs the micold.dev `Edge` CRD installed; opt-in because it gives the

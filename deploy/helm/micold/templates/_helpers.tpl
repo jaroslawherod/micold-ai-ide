@@ -301,3 +301,20 @@ Fail when a CRD is not installed (capabilityChecks): include "micold.requireCRD"
 {{- fail "networkPolicy.enabled with database.existingSecret needs networkPolicy.database (a cidr, a podSelector or a namespaceSelector): the policy cannot read the Secret's URL" -}}
 {{- end -}}
 {{- end }}
+
+{{/*
+#1957: the orchestrator pod's ServiceAccount when it has one: the provisioner's (one pod, one
+account), else the Edge controller's. Empty when neither is on.
+*/}}
+{{- define "micold.orchestratorServiceAccount" -}}
+{{- if .Values.provisioner.enabled -}}
+{{- printf "%s-provisioner" (include "micold.fullname" .) -}}
+{{- else if .Values.orchestrator.edgeController.enabled -}}
+{{- printf "%s-orchestrator" (include "micold.fullname" .) -}}
+{{- end -}}
+{{- end }}
+
+{{/* The sessions namespace the provisioner creates pods in: the value, else the release namespace. */}}
+{{- define "micold.provisionerNamespace" -}}
+{{- default .Release.Namespace .Values.provisioner.namespace -}}
+{{- end }}

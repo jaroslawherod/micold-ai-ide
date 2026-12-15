@@ -10,20 +10,21 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1957
 - **Worktree branch**: feat/1957_triage-daemon-provisioning
 - **Started**: 2026-12-08
-- **Phase**: tasks
-- **Next step**: milestone M1 after the design PR merges.
+- **Phase**: milestone M2
+- **Next step**: reviews A and B of M2, then open the PR.
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
 | #2295 | Design | merged | a02901a22afa03d9bddbb0057fb58247efbba3de |
+| #2521 | Design amendment + M1 | merged | 7c6bdd03cdf8c2ed3497e08c2f6bdc43187f03b0 |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T022 | full | core behind the client API (fake provisioner), code ships in the design-amendment PR | amendment PR | in review |
+| M1 | T001–T022 | full | core behind the client API (fake provisioner), code ships in the design-amendment PR | #2521 | merged |
 | M2 | T023–T025 | full | chart provisioner RBAC | #… | pending |
 | M3 | T026–T032 | full | pod start | #… | pending |
 | M4 | T033–T041 | full | failures, version, edit, stop, remove, kind e2e | #… | pending |
@@ -63,7 +64,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-None. Open PR: #2521 (artifacts + M1 code); wait for CI, then M2. Red CI 49166295918 (web client diff coverage, wire.ts provisioned mapping) fixed by tests in packages/protocol/tests/wire.test.ts (attempt 1). Red CI 49245985368 (attempt 2): flake outside this flow, micold-daemon mcp `mcp_lifecycle_tools::a_hangup_after_the_accept_still_runs_the_removal` (15 s gone_within timeout, #1602 R2 path, untouched here; passes 5/5 locally); failed jobs rerun per tasks/ci.md, no code change. Failed again on 7bea9d892 (run 49258081899): escalated, see Open escalation. Merged origin/main on 2026-12-14 at the owner's request (conflicts: `orchestrator` mod list and link.rs imports, both kept). Red CI 49376655555 on 2bfa5e0a7 (shard 1/4): flake outside this flow, micold-daemon lib `change_reads::tests::reading_changes_leaves_the_tree_and_git_dir_byte_for_byte_unchanged` (SC-005 root hash changed, change_reads.rs:1078; file untouched by #2521, not seen on main, no issue); 5/5 locally; rerun of the failed job passed.
+None. #2521 merged; M2 in progress. Red CI 49166295918 (web client diff coverage, wire.ts provisioned mapping) fixed by tests in packages/protocol/tests/wire.test.ts (attempt 1). Red CI 49245985368 (attempt 2): flake outside this flow, micold-daemon mcp `mcp_lifecycle_tools::a_hangup_after_the_accept_still_runs_the_removal` (15 s gone_within timeout, #1602 R2 path, untouched here; passes 5/5 locally); failed jobs rerun per tasks/ci.md, no code change. Failed again on 7bea9d892 (run 49258081899): escalated, see Open escalation. Merged origin/main on 2026-12-14 at the owner's request (conflicts: `orchestrator` mod list and link.rs imports, both kept). Red CI 49376655555 on 2bfa5e0a7 (shard 1/4): flake outside this flow, micold-daemon lib `change_reads::tests::reading_changes_leaves_the_tree_and_git_dir_byte_for_byte_unchanged` (SC-005 root hash changed, change_reads.rs:1078; file untouched by #2521, not seen on main, no issue); 5/5 locally; rerun of the failed job passed.
 
 ## Dropped by the Kubernetes-only decision
 
@@ -79,4 +80,5 @@ None. (MCP flake escalation of 2026-12-14 resolved: rerun and merge on green; CI
 
 ## Follow-ups not done
 
-<Defects found outside this flow's work, scope deliberately cut, etc. Copied into the handoff.>
+- Web client e2e `worktree-session.spec.ts:51` flaked once on #2521 (outside this flow; rerun passed).
+- M2: with both `provisioner.enabled` and `orchestrator.edgeController.enabled`, the pod's one ServiceAccount is the provisioner's and the Edge Role is bound to it (the `<release>-orchestrator` account is still rendered, unused). The contract names only `<release>-provisioner`.

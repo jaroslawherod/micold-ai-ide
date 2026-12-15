@@ -39,6 +39,6 @@ roleRef:
   name: {{ include "micold.fullname" . }}-orchestrator-edges
 subjects:
   - kind: ServiceAccount
-    name: {{ include "micold.fullname" . }}-orchestrator
+    name: {{ include "micold.orchestratorServiceAccount" . }}
     namespace: {{ .Release.Namespace }}
 {{- end }}

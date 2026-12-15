@@ -187,6 +187,21 @@
         }
       }
     },
+    "provisioner": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "namespace": {
+          "type": "string"
+        },
+        "advertiseUrl": {
+          "type": "string"
+        }
+      }
+    },
     "orchestrator": {
       "type": "object",
       "additionalProperties": false,
