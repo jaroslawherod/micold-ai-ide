@@ -33,6 +33,8 @@
 use std::time::Duration;
 
 use micold_core::connect::{connect, connect_or_spawn, Connected};
+use micold_core::daemon_config::test_file::KubernetesTestConfig;
+use micold_core::daemon_config::IdleStopSetting;
 use micold_core::spawn::{running_daemon_pid, stop_running_daemon, DAEMON_BIN_ENV};
 
 /// The daemon binary Cargo built for this test run.
@@ -62,6 +64,16 @@ async fn a_stale_daemon_is_stopped_and_replaced_without_the_user_finding_a_proce
     // macOS keys the endpoint on `$HOME` instead; set both so the stale daemon is this test's own.
     std::env::set_var("HOME", dir.path());
     std::env::set_var("MICOLD_LOG", "warn");
+    // A daemon the client spawns gets no `--config`, so its kubernetes file goes where the
+    // daemon looks without one: `<data dir>/daemon.toml` (#2492). The default idle window, as a
+    // host daemon had: a kubernetes one otherwise never stops, so a leaked one would stay.
+    let data_dir = micold_core::paths::data_dir().expect("a data directory");
+    std::fs::create_dir_all(&data_dir).unwrap();
+    let config = KubernetesTestConfig {
+        idle_stop: Some(IdleStopSetting::Default),
+        ..Default::default()
+    };
+    let _ = config.write(&data_dir);
 
     let endpoint = micold_core::endpoint::resolve().expect("resolve isolated endpoint");
 

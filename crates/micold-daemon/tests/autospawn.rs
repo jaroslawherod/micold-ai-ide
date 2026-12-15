@@ -9,6 +9,8 @@
 use std::time::Duration;
 
 use micold_core::connect::{connect, connect_or_spawn, Connected};
+use micold_core::daemon_config::test_file::KubernetesTestConfig;
+use micold_core::daemon_config::IdleStopSetting;
 use micold_core::spawn::DAEMON_BIN_ENV;
 
 /// The daemon binary Cargo built for this test run.
@@ -31,6 +33,16 @@ async fn a_client_cold_starts_a_daemon_and_it_outlives_the_client() {
     std::env::set_var("HOME", dir.path());
     // Keep the spawned daemon's logs out of the user's real data dir.
     std::env::set_var("MICOLD_LOG", "warn");
+    // A daemon the client spawns gets no `--config`, so its kubernetes file goes where the
+    // daemon looks without one: `<data dir>/daemon.toml` (#2492). The default idle window, as a
+    // host daemon had: a kubernetes one otherwise never stops, so a leaked one would stay.
+    let data_dir = micold_core::paths::data_dir().expect("a data directory");
+    std::fs::create_dir_all(&data_dir).unwrap();
+    let config = KubernetesTestConfig {
+        idle_stop: Some(IdleStopSetting::Default),
+        ..Default::default()
+    };
+    let _ = config.write(&data_dir);
 
     // Derive the endpoint through the shared resolver *after* setting XDG_RUNTIME_DIR, so it matches
     // what the spawned daemon computes ($XDG_RUNTIME_DIR/micold/daemon.sock on Linux,

@@ -23,6 +23,8 @@ use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use micold_core::daemon_config::test_file::KubernetesTestConfig;
+use micold_core::daemon_config::IdleStopSetting;
 use micold_core::spawn::{spawn_detached_daemon, DAEMON_BIN_ENV};
 
 /// The daemon binary Cargo built for this test run.
@@ -67,11 +69,22 @@ fn a_spawned_daemon_holds_none_of_its_spawners_descriptors() {
     let raw = unsafe { libc::dup(file.as_raw_fd()) };
     assert!(raw >= 0, "could not duplicate a descriptor to inherit");
 
-    // SAFETY: this is the only test in this binary and all three writes happen before any spawn,
+    // SAFETY: this is the only test in this binary and all four writes happen before any spawn,
     // so nothing reads the environment concurrently.
     std::env::set_var(DAEMON_BIN_ENV, DAEMON_BIN);
     std::env::set_var("XDG_RUNTIME_DIR", dir.path());
+    std::env::set_var("XDG_DATA_HOME", dir.path().join("data"));
     std::env::set_var("MICOLD_LOG", "warn");
+    // A daemon the client spawns gets no `--config`, so its kubernetes file goes where the
+    // daemon looks without one: `<data dir>/daemon.toml` (#2492). The default idle window, as a
+    // host daemon had: a kubernetes one otherwise never stops, so a leaked one would stay.
+    let data_dir = micold_core::paths::data_dir().expect("a data directory");
+    std::fs::create_dir_all(&data_dir).unwrap();
+    let config = KubernetesTestConfig {
+        idle_stop: Some(IdleStopSetting::Default),
+        ..Default::default()
+    };
+    let _ = config.write(&data_dir);
 
     let pid = spawn_detached_daemon().expect("spawn the daemon");
     assert!(wait_for_exec(pid), "the daemon never reached its own image");
