@@ -5,6 +5,8 @@
 `apps/client/e2e/visual/visual.spec.ts`, `apps/client/e2e/geometry.spec.ts` (default config, 3 engines; the visual spec is in
 `testIgnore` of the default config). Mise task `client-visual` runs it locally; `mise run client-e2e` is unchanged.
 
+**Gate**: `client-visual` is added to `ci complete`'s `needs:` (the `ci_gate_covers_every_job` test checks it).
+
 **Variants**: light, dark x 1280x800, 390x800; `reducedMotion: "reduce"`; `animations: "disabled"`; fixed `page.clock`.
 
 **Job `client-visual`** (in `ci.yml`, needs `classify`, runs on the same condition as `client-e2e`, plus main pushes):

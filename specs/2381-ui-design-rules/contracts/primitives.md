@@ -17,7 +17,8 @@ interface AppTextProps { role?: TextRole /* default "body" */; tone?: "default" 
   numberOfLines?: number; selectable?: boolean }
 
 interface AppDialogProps { visible: boolean; onDismiss(): void; busy?: boolean; title?: string; children?: ReactNode;
-  actions?: ReactNode; testID?: string }   // today's contract, behavior unchanged (overlay stack, Escape)
+  actions?: ReactNode; testID?: string;
+  style?: StyleProp<ViewStyle> /* layout only; kept in M3 so callers still compile, removed in M5.9 */ }   // behavior unchanged (overlay stack, Escape)
 
 interface AppCardProps { tone?: "surface" | "raised" | "outlined"; padding?: "sm" | "md" | "lg"; children: ReactNode; testID?: string }
 

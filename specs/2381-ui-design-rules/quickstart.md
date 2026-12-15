@@ -3,7 +3,7 @@
 A. Automated (per milestone, then at M6)
 1. `pnpm --filter @micold/client lint` - zero new violations; at M6 no suppressions file.
 2. `pnpm --filter @micold/client test` - Jest incl. `designTokens.test.ts` and primitive tests.
-3. `scripts/tests/tokens-ts-drift.test.sh`, `ui-skills.test.sh`, `no-new-images.test.sh`.
+3. `scripts/tests/tokens-ts-drift.test.sh`, `ui-rules-doc.test.sh`, `ui-skills.test.sh`, `no-new-images.test.sh`.
 4. `mise run client-e2e` - 3-engine functional and geometry specs.
 5. `mise run client-visual` - Chromium pixel diff against a baseline built from `origin/main`.
 6. SC-003 trial: change a screen's padding; the visual job must fail. Rerun an unchanged commit 10 times; all pass.

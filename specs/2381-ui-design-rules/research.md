@@ -34,7 +34,9 @@ unverified for the new layout).
 
 Reduced motion; `animations: "disabled"`, `caret: "hide"`; `await document.fonts.ready` (fonts are bundled, so no system
 font dependence); mock build and seeded data are deterministic; `page.clock` fixed so relative times do not move;
-fixed viewports 1280x800 and 390x800, `colorScheme` light and dark; per-shot `maxDiffPixelRatio: 0.002`. The main-push save
+fixed viewports 1280x800 and 390x800, `colorScheme` light and dark; per-shot `maxDiffPixelRatio: 0.002`.
+
+**Decision**: these controls plus the double-capture save and same-job re-verify. **Rejected**: a Playwright Docker image (adds an image pin to maintain; same-job re-verify already removes drift); retries until green (hides real diffs); a large pixel tolerance (hides a 1 px padding change). The main-push save
 step captures twice and refuses to save when the two disagree. A PR failure against a cached baseline is re-verified against a
 same-job fresh capture of the merge base before it fails, which excludes cross-runner drift. M4 acceptance: 10 reruns of an
 unchanged commit pass and a seeded padding change fails (SC-003).
@@ -84,20 +86,25 @@ Radii become 6 / 10 / 16 (`shape.small/medium/large`; `extraSmall`, `extraLarge`
 removed with the generator and drift test). Spacing moves to the mockup's 5 px unit (xs 5, sm 10, md 15, lg 20, xl 30; final in
 the rules doc, M2). The UI font is chosen in M2 from open-licensed families already published as `@expo-google-fonts` (Inter, IBM
 Plex Sans, Public Sans), compared on the mockup; Fira Mono stays for code. Roboto stays as a fallback only if the pick fails to
-load. All bundled through the bundler as today (`platform/fonts.ts`), never from a CDN.
+load.
+
+**Rejected**: keeping the 4 px spacing scale and 4/8/12/16/28 radii (not theme A); a CDN or system-only font (breaks FR-005 and offline use); a variable font file (larger bundle, uneven web support). All bundled through the bundler as today (`platform/fonts.ts`), never from a CDN.
 
 ## R8. Skills (FR-012 to FR-014)
 
-Both are forked, `model: sonnet`, read-only (no Edit/Write; `allowed-tools` read and shell for `git diff`, `grep`, Playwright
-capture). Shape and wiring: [contracts/skills.md](contracts/skills.md). Visual-change test is path based, in one shell helper
+Both are forked, `model: sonnet`, read-only (no Edit/Write; `allowed-tools` read and shell for `git diff`, `grep`; `ui-review` also `scripts/autopilot/ui-capture.sh` and the client lint). Shape and wiring: [contracts/skills.md](contracts/skills.md). Visual-change test is path based, in one shell helper
 shared by both skills and autopilot: `scripts/autopilot/visual-change.sh` (diff touches `apps/client/src/**`,
 `crates/micold-core/src/tokens/**`, or `docs/development/ui-design-rules.md`). Everything else skips both.
+
+**Rejected**: a diff classifier by model (cost, non-deterministic, SC-008 needs a testable rule); running both skills on every change (cost); `model: opus` (read-only checks against written rules do not need it).
 
 ## R9. M5 split
 
 By area per FR-016 so each PR is reviewable by screenshots: sidebar first because it sets the tree pattern and tests most of the
 primitives; shell second because later areas sit in its regions; dialogs and menus last because they sweep what remains.
 Order and dependencies: plan.md, Milestones.
+
+**Decision**: nine area PRs. **Rejected**: one M5 PR (unreviewable, FR-019); a split by layer such as tokens, then components (no screen to screenshot, no visible result per PR); the main screen as one PR (too large; sidebar, transcript, composer, changes and settings each stand alone).
 
 ## R10. Test layers
 
