@@ -82,6 +82,7 @@ Planned gates: T017, T019, T029 scoped-gate (fmt, clippy, tests of micold-daemon
 | M1 review B | 2 | M1 | 59697837705d184371fcbe203c62e189ef732bf3 | 06a31225865b31d441e3ba7e037285e70bc74f47:59697837705d184371fcbe203c62e189ef732bf3 | CLEAN: re-bound after CI test-compile fix; plan-drift clean at this head |
 | M2 review A | 1 | M2 | d7535095a55d87b99fabfce812dfe7efd7d4b980 | 6f1293680893e00c574f0579918c9cb873d3d68e:d7535095a55d87b99fabfce812dfe7efd7d4b980 | CLEAN: 3 MINOR (skill limit vs max_depth wording, worker line at d >= limit and depth= floor, test link helper), all fixed |
 | M1 review A | 4 | M1 | a29169a91218dae4d499cebf6858a9d228818b17 | 0a1bfd51b2b7c0886e2b99045522d294bbec44d1:05778ad3fce5f218d97b79a0df1c980a1577f50a | CLEAN: mutants red fix (test pins > at depth == max; mutant >= fails it locally), 1 MINOR declined, not counted |
+| M2 review A | 1 | M2 | 00b9dfa00599d245138ccb8a509364b909f32465 | 6f1293680893e00c574f0579918c9cb873d3d68e:d7535095a55d87b99fabfce812dfe7efd7d4b980 | CLEAN |
 
 - M1 review A (code-review high, opus) round 1, snapshot `c15577a9756443661fee66b39ef6c7b68a6110d2:9d57a2e5450ed5a1909c93c2e64b8d9318140faa`: CHANGES. F1 MAJOR fixed (no-session create_worktree now fails when a requested parent link cannot be written, `try_record_worktree_parent` -> service_error); F3 MINOR fixed (e2e test renamed); F2, F4 MINOR declined (see below). Round 2 (sonnet): MINOR-ONLY, fixed. Review B (sonnet) round 1: F1 MAJOR (no drift-M1.md) fixed by drift-M1.md; round 2 CLEAN.
 
