@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: chore/2492_kubernetes-is-the-only-runtime-remove-the
 - **Started**: 2026-12-13
 - **Phase**: milestone M4
-- **Next step**: M4 verify (tasks/verify.md step 1: scoped gate + review A), then review B, then PR. G2 before M6; G3 before M5b
+- **Next step**: M4 PR open, wait CI and merge (orchestrator). G2 before M6; G3 before M5b
 
 ## Pull requests
 
@@ -47,7 +47,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | Task | Assignee (unit, session) | Model, effort | Executes | State | PR | Gates run | Gates excluded |
 |---|---|---|---|---|---|---|---|
-| T025a | M4 unit (workers) | opus, high | unit | done | - | daemon test binaries touched: green (see Handover); clippy -D warnings: green; fmt: green | full gate, workspace tests: CI; sandbox/ssh real-runtime: on demand only (#2475) |
+| T025a | M4 unit (workers) | opus, high | unit | done | - | verify at b79485dd3: scoped-gate fmt+clippy green, core lib 2253 ok, core tests/main 2113 ok, stopped at core `terminal_history_store` 0700 check (setgid tmp dir here: 0o2700, not M4); targeted 14 daemon binaries green but the known orchestrator 3 (pass in main CI); clippy -D warnings: green; fmt: green | full gate, workspace tests: CI; sandbox/ssh real-runtime: on demand only (#2475) |
 | T025 | M4 unit (worker) | opus, high | unit | done | - | `--list` counts per crate: core 4660/4660, daemon 3129/3131, e2e 87/87 | full gate: CI |
 | T026 | M4 unit (worker) | opus, high | unit | done | - | touched binaries green (dial 27, route 23, resume 15, tls 14, core daemons_ 65, store 14, config_load 19); orchestrator binary 548/3 failed, same 3 fail before the change | full gate: CI; sandbox/ssh real-runtime jobs: on demand (#2475) |
 | T027 | M4 unit | opus, high | unit | done | - | counts in specs/2492-kubernetes-only-runtime/removed-tests-m4.md (PR body to copy) | Rust build: PR text only |
@@ -94,23 +94,31 @@ finds this file by its **Worktree branch** line. Keep it true.
 | A | 3 | 2512 | 63ae4c595e99c5175650905132dc7c1a77cca972 | e07d3e51bf535b409662437825ac890276b188bf:63ae4c595e99c5175650905132dc7c1a77cca972 | CLEAN (merge-only re-review, subagent: PR diff unchanged vs bf3af79ec) |
 | B | 3 | M3 | 63ae4c595e99c5175650905132dc7c1a77cca972 | e07d3e51bf535b409662437825ac890276b188bf:63ae4c595e99c5175650905132dc7c1a77cca972 | CLEAN (merge-only re-review, subagent: PR diff unchanged vs bf3af79ec) |
 | B | 3 | 2512 | 63ae4c595e99c5175650905132dc7c1a77cca972 | e07d3e51bf535b409662437825ac890276b188bf:63ae4c595e99c5175650905132dc7c1a77cca972 | CLEAN (merge-only re-review, subagent: PR diff unchanged vs bf3af79ec) |
+| A | 1 | M4 | e0ba4aef9705884f0a2937799c3a6e78263c759d | 2ad70b1af33a994662114ea7e08ebacb86bf3ff2:4a9f0eeaaf2a7ff814cd2ac5cbe902c27eb0e5b7 | CHANGES: 1 important (client-spawned tests could write daemon.toml to the real data dir) fixed; 3 nits: duplication and stale comments fixed, idle_stop-off leak declined |
+| B | 1 | M4 | 8e0df1a90400c2f9e2c8f8f4987034545c17f95f | 29e2799ce2f40e68f62320024441a28b21cd0004:e0ba4aef9705884f0a2937799c3a6e78263c759d | CHANGES: 3 MAJOR (no drift-M4.md; T025a ticked with idle_race/fatal_startup deferred; inventory row claim) fixed; 2 MINOR fixed |
+| B | 2 | M4 | dca71232b2f0df651b888ed74d71087d0ec3f40c | 17e3e849e432966097caf3c56faeb2459eca735d:8e0df1a90400c2f9e2c8f8f4987034545c17f95f | CLEAN (fix diff; plan-drift: no drift; 1 MINOR wrap fixed) |
+| A | 2 | M4 | b79485dd3f6eafa198ab716e11231e85cbb5a72d | 227da86e5b94bceb052c4d52a6127fcf0d2911b6:dca71232b2f0df651b888ed74d71087d0ec3f40c | CLEAN |
+| B | 2 | M4 | b79485dd3f6eafa198ab716e11231e85cbb5a72d | 17e3e849e432966097caf3c56faeb2459eca735d:8e0df1a90400c2f9e2c8f8f4987034545c17f95f | CLEAN |
 
 ## Declined review findings
 
 | Milestone | Review | Finding | Why declined |
 |---|---|---|---|
+| M4 | A1 nit | `--config` spawners with `KubernetesTestConfig::default()` (idle_stop off) leak a daemon if the test panics | pre-existing shape (a panicking test also leaked the host daemon until its 30-min window); changing the default would change what idle tests assert; MINOR |
+| M4 | A2 nit | autospawn, version_mismatch_resolves refuse on Windows | Linux is the only supported platform (ci.yml, #1897); refusing beats overwriting the user's file |
+| M4 | A2 nit | guard compares lexically, `..` in XDG_DATA_HOME passes | every caller sets XDG_DATA_HOME to a tempdir join without `..`; MINOR |
 
 ## Handover
 
-Unit M4 handed over at ~135k context. Done: T025a, T025-T027 implemented and ticked (commits 4c27a098f..HEAD; helper `micold_core::daemon_config::test_file::KubernetesTestConfig`; inventory and before/after counts in `specs/2492-kubernetes-only-runtime/removed-tests-m4.md`; tdd cycles 1-3 in `tdd/cycle-log.md`). No review has run, no PR is open, branch not pushed (remote branch was deleted by the M3 merge; `branch-start.sh 2512` already merged origin/main).
-Next: tasks/verify.md step 1 (scoped gate detached + review A `high` on origin/main...HEAD), review B (conformance, sonnet), then tasks/pr.md (title `feat(2492): ...` is wrong for a test-only diff: use `test(2492): run K1 and daemon-spawning tests on kind=kubernetes (#2492)`; body must carry the before/after counts table from removed-tests-m4.md, T027).
-Known, not caused by M4: orchestrator binary 3 failures (`restart::the_orchestrator_hosts_no_session_and_writes_only_its_registry` flaky under parallel load; `ws_review::an_unchanged_file_cannot_be_marked...`, `ws_review_pr::a_comment_is_anchored...` fail at the base too). 4 client-spawn tests (autospawn, client_restart_input, version_mismatch_resolves, spawn_fd_hygiene) fail locally only when MICOLD_DAEMON_CONFIG is set in the session env; CI does not set it.
+None.
 
 ## Open escalation
 
 None.
 
 ## Follow-ups not done
+
+- M4 local only: orchestrator binary `restart::the_orchestrator_hosts_no_session_and_writes_only_its_registry`, `ws_review::an_unchanged_file_cannot_be_marked...`, `ws_review_pr::a_comment_is_anchored...` fail locally on the M4 base and branch alike, but PASS on origin/main in CI (run 49505676001, 70c51dcf7): a local-environment failure, not M4's and not main's. 4 client-spawn tests fail locally only with MICOLD_DAEMON_CONFIG set in the session env.
 
 - M6: `idle_race.rs` (150 ms window, file takes whole seconds) and `fatal_startup_is_logged.rs` (forces the fatal start through MICOLD_LISTEN_ADDR, never bound by a kubernetes daemon) are not on kind=kubernetes; `config_load.rs` real-binary runs test no-file start-up. Decide them with FR-003.
 - M6/M7: autospawn, client_restart_input, version_mismatch_resolves, spawn_fd_hygiene start the daemon through the client's spawn path (no arguments) and rely on a kubernetes `daemon.toml` in the data dir (host default location); they break if M6 stops reading that location.
