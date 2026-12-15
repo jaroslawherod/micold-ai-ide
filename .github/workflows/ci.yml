@@ -66,6 +66,8 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
+      # #2578: `ci-main-base.sh` lists the workflow's runs.
+      actions: read
     outputs:
       docs_only: ${{ steps.verdict.outputs.docs_only }}
       packaging: ${{ steps.verdict.outputs.packaging }}
@@ -110,6 +112,7 @@ jobs:
           # `labeled` trigger above exists so that applying it starts a fresh run -- re-running an
           # existing run replays the original event payload and would not see the new label. `ci:full`
           # is an alias (#2382): it forces `rust=true` and every job on.
+          GH_TOKEN: ${{ github.token }}
           E2E_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'run-e2e') }}
           MUTANTS_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'run-mutants') }}
           FORCE_FULL_CI: ${{ contains(github.event.pull_request.labels.*.name, 'full-ci') || contains(github.event.pull_request.labels.*.name, 'ci:full') }}
@@ -123,9 +126,16 @@ jobs:
             git fetch --quiet origin "${{ github.base_ref }}"
             BASE="origin/${{ github.base_ref }}"
           else
-            # A push. `before` is the previous tip; it is all zeroes for a new branch and may no
-            # longer exist after a force push. The script treats both as code-affecting.
-            BASE="${{ github.event.before }}"
+            # A push to main (#2578): the newest earlier commit of main that has a run, so the commits
+            # #2577 skipped are in the range. None found (the API failed, no run, a force push) is the
+            # all-zero SHA, which both scripts treat as code-affecting and plan in full. The nightly
+            # and a dispatch have no base and run everything.
+            BASE="0000000000000000000000000000000000000000"
+            if [ "${{ github.event_name }}" = push ]; then
+              found="$(REPO="${{ github.repository }}" SHA="${{ github.sha }}" RUN_ID="${{ github.run_id }}" scripts/ci-main-base.sh)" \
+                && [ -n "$found" ] && BASE="$found"
+              echo "base for the plan: $BASE"
+            fi
           fi
           scripts/classify-change.sh "$BASE" HEAD 2> "$RUNNER_TEMP/offenders.txt" \
             | tee -a "$GITHUB_OUTPUT"
@@ -239,7 +249,7 @@ jobs:
     # #2382: and a pull request that changed no Rust-affecting path skips it (`ci complete` checks the skip).
     # #2463: the plan decides, so a change only the shell suites read (scripts/**, site/**, .claude/**)
     # skips it too; an unusable plan selects it.
-    if: needs.classify.outputs.docs_only != 'true' && needs.classify.outputs.pr_proven != 'true' && (github.event_name != 'pull_request' || needs.classify.outputs.plan_rust == 'true')
+    if: needs.classify.outputs.docs_only != 'true' && needs.classify.outputs.pr_proven != 'true' && needs.classify.outputs.plan_rust == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -269,7 +279,7 @@ jobs:
   shell:
     name: shell suites
     needs: classify
-    if: needs.classify.outputs.docs_only != 'true' && needs.classify.outputs.pr_proven != 'true' && (github.event_name != 'pull_request' || needs.classify.outputs.plan_shell == 'true')
+    if: needs.classify.outputs.docs_only != 'true' && needs.classify.outputs.pr_proven != 'true' && needs.classify.outputs.plan_shell == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -302,7 +312,7 @@ jobs:
       ${{ !cancelled()
       && needs.classify.result == 'success'
       && needs.classify.outputs.docs_only != 'true'
-      && (github.event_name != 'pull_request' || needs.classify.outputs.client == 'true' || needs.classify.outputs.plan_client == 'true') }}
+      && (needs.classify.outputs.client == 'true' || needs.classify.outputs.plan_client == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10 # SC-005: the job stays under ten minutes
     steps:
@@ -377,7 +387,7 @@ jobs:
       ${{ !cancelled()
       && needs.classify.result == 'success'
       && needs.classify.outputs.docs_only != 'true'
-      && (github.event_name != 'pull_request' || needs.classify.outputs.client == 'true' || needs.classify.outputs.plan_client == 'true') }}
+      && (needs.classify.outputs.client == 'true' || needs.classify.outputs.plan_client == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30 # #2296: three browsers over the mock ran past 20 minutes (main's run was cancelled the same way)
     steps:
@@ -518,7 +528,7 @@ jobs:
   linux-daemons:
     name: static Linux daemons (musl)
     needs: classify
-    if: needs.classify.outputs.docs_only != 'true' && (github.event_name != 'pull_request' || needs.classify.outputs.plan_rust == 'true')
+    if: needs.classify.outputs.docs_only != 'true' && needs.classify.outputs.plan_rust == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -556,7 +566,7 @@ jobs:
       && needs.classify.result == 'success'
       && needs.classify.outputs.docs_only != 'true'
       && fromJSON(needs.classify.outputs.shards || '1') > 1
-      && (github.event_name != 'pull_request' || needs.classify.outputs.plan_rust == 'true') }}
+      && needs.classify.outputs.plan_rust == 'true' }}
     runs-on: ubuntu-latest
     env:
       # #1948: read at build time (micold-daemon's build.rs), so the archive's PostgreSQL cases run.
@@ -602,7 +612,7 @@ jobs:
       && needs.classify.result == 'success'
       && needs.classify.outputs.docs_only != 'true'
       && (fromJSON(needs.classify.outputs.shards || '1') < 2 || needs.test-build.result == 'success')
-      && (github.event_name != 'pull_request' || needs.classify.outputs.plan_rust == 'true') }}
+      && needs.classify.outputs.plan_rust == 'true' }}
     strategy:
       fail-fast: false
       matrix:
@@ -704,7 +714,7 @@ jobs:
       ${{ !cancelled()
       && needs.classify.result == 'success'
       && needs.classify.outputs.docs_only != 'true'
-      && (github.event_name != 'pull_request' || needs.classify.outputs.plan_rust == 'true') }}
+      && needs.classify.outputs.plan_rust == 'true' }}
     runs-on: ubuntu-latest
     env:
       PLAN: ${{ needs.classify.outputs.plan }}
