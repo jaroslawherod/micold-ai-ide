@@ -10,12 +10,12 @@ finds this file by its **Worktree branch** line. Keep it true.
   neighbourhood. M0 and M2 to M6 out of scope. labels: enhancement, effort:high, flow:feature
 - **Kind**: feature
 - **Effort**: high
-- **Supervised**: no
-- **Issue**: #2286
-- **Worktree branch**: feat/2286_m1-depth-limit
+- **Supervised**: yes
+- **Issue**: #2413 (M1a of epic #2286)
+- **Worktree branch**: feat/2413_depth-limit-for-orchestrator-roles
 - **Started**: 2026-12-09
-- **Phase**: tasks done
-- **Next step**: design PR #2328 reviewed CLEAN at a195b01b6 (scope 2328); after its merge, milestone M1.
+- **Phase**: design PR #2328 merged; milestones M1-M3 then close (run under #2413 by bot-2341)
+- **Next step**: M1 PR open; orchestrator waits on CI and merges; then milestone M2.
 
 Note: PR #2287 (M0 skill, not this run's) squash-merged as 6e84226ec. The branch was recut on
 2026-12-09 as feat/2286_m1-depth-limit from origin/main with this run's spec, clarify and plan
@@ -27,13 +27,14 @@ commits cherry-picked; the old branch feat/2286_epic-... is abandoned. The untra
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
-| #2328 | design (spec, plan, tasks, milestones) | open | — |
+| #2328 | design (spec, plan, tasks, milestones) | merged | 99799fb55 |
+| #2535 | M1 (T001–T016, T028) | open | — |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T016, T028 | full | agent tools refuse worktrees/sessions deeper than `session.max_depth` with `depth_limit`; links store depth | — | todo |
+| M1 | T001–T016, T028 | full | agent tools refuse worktrees/sessions deeper than `session.max_depth` with `depth_limit`; links store depth | #2535 | review (CI) |
 | M2 | T017–T021, T029 | full | `neighbourhood` reports `max_depth`, `depth`, `role`; bot skill uses them | — | todo |
 | M3 | T022–T025, T030 | light | live edit of `session.max_depth` in force within 5 s; invalid edit kept out, `last_error` V20 | — | todo |
 
@@ -61,8 +62,20 @@ of `tdd/test-list.md` mark the tasks (speckit-tdd-plan); the suite baseline is l
 | Tasks | 2 | fix diff | e619a047c973383957bd4736157bbefc7f027f89 | 3400fc49e56ba8c199900564630b601e8745a3c6:e619a047c973383957bd4736157bbefc7f027f89 | CLEAN |
 | Plan | 1 | design | e619a047c973383957bd4736157bbefc7f027f89 | 65663575de8eb6277145f84db5f4c3d71d723636:c4a1274f5e6e1b82baf8ee590fb55e5fc2050c52 | MINOR-ONLY (re-recorded after cherry-pick, content identical) |
 | PR review | 1 | 2328 | a195b01b62c7ba9b3b5a251ce7bca4f6427b8ef4 | ac21b1f11a9878b6dc5f9362a3437152b974588e:a195b01b62c7ba9b3b5a251ce7bca4f6427b8ef4 | CLEAN (tasks rubric, PR head check) |
+| M1 review A | 2 | M1 | 15a9fac920326d7f4b69b02199810a39fbf2b899 | 3d1daf0a73ccac6d4ed5b7934dcea4dd2f4429c2:b3a8d7d430171f5d9a639bcab6bf0f37ff715519 | MINOR-ONLY: 1 MINOR (link error names next step), fixed |
+| M1 review B | 1 | M1 | 15a9fac920326d7f4b69b02199810a39fbf2b899 | 3d1daf0a73ccac6d4ed5b7934dcea4dd2f4429c2:b3a8d7d430171f5d9a639bcab6bf0f37ff715519 | CHANGES: 1 MAJOR (no drift-M1.md), 2 MINOR; all fixed in drift-M1.md |
+| M1 review B | 2 | M1 | 15a9fac920326d7f4b69b02199810a39fbf2b899 | f68bbf0e37e994bcf6f17ef6c47b8c94d68eeb06:15a9fac920326d7f4b69b02199810a39fbf2b899 | CLEAN: plan-drift clean, mcp_depth_limit 7 passed |
+| M1 review A | 3 | M1 | 59697837705d184371fcbe203c62e189ef732bf3 | 06a31225865b31d441e3ba7e037285e70bc74f47:59697837705d184371fcbe203c62e189ef732bf3 | CLEAN: CI red fix (test call site from main adapted to Placement), not counted |
+| M1 review B | 2 | M1 | 59697837705d184371fcbe203c62e189ef732bf3 | 06a31225865b31d441e3ba7e037285e70bc74f47:59697837705d184371fcbe203c62e189ef732bf3 | CLEAN: re-bound after CI test-compile fix; plan-drift clean at this head |
+| M1 review A | 4 | M1 | a29169a91218dae4d499cebf6858a9d228818b17 | 0a1bfd51b2b7c0886e2b99045522d294bbec44d1:05778ad3fce5f218d97b79a0df1c980a1577f50a | CLEAN: mutants red fix (test pins > at depth == max; mutant >= fails it locally), 1 MINOR declined, not counted |
+
+- M1 review A (code-review high, opus) round 1, snapshot `c15577a9756443661fee66b39ef6c7b68a6110d2:9d57a2e5450ed5a1909c93c2e64b8d9318140faa`: CHANGES. F1 MAJOR fixed (no-session create_worktree now fails when a requested parent link cannot be written, `try_record_worktree_parent` -> service_error); F3 MINOR fixed (e2e test renamed); F2, F4 MINOR declined (see below). Round 2 (sonnet): MINOR-ONLY, fixed. Review B (sonnet) round 1: F1 MAJOR (no drift-M1.md) fixed by drift-M1.md; round 2 CLEAN.
 
 ## Declined review findings
+
+- M1 A1 F2 (unresolvable caller worktree placed unlinked at depth 1): matches spec FR-002 and `place` doc: an unknown caller worktree is depth 1 and never refused.
+- M1 A1 F4 (e2e leaves depth-* worktrees in the shared clone): MINOR; same as `mcp_structured.rs`, which also leaves its worktrees; stamped names never collide.
+- M1 A4 F1 (at-max create_session asserts only `!= depth_limit`, not the occupancy category): MINOR; the depth check runs before policy, mode and occupancy, so any other outcome proves it was passed; kills the mutant as is.
 
 | Milestone | Review | Finding | Why declined |
 |---|---|---|---|
@@ -76,6 +89,9 @@ None.
 None.
 
 ## Follow-ups not done
+
+- M1 CI red (run 49325043241, `mutants on the diff (2/4)`): MISSED mutant tools.rs:2513 `>`->`>=` killed by `a_session_at_exactly_the_maximum_is_not_refused_for_depth` (a29169a91). The shard was also cancelled by the job's `timeout-minutes: 45`: 4 daemon mutants in the shard, baseline ~13 min (480 s build + 284 s test), first mutant done 25 min later; the 2nd was still running at 45 min. Structural (daemon rebuild + suite per mutant vs 45-min cap), not a flake; more shards or a longer cap would fix it, out of this PR's scope.
+- M1 local reds for the PR body: `terminal_history_store` 0700/0600 fails on this host because `/tmp` is mode 2777 (setgid inherited, gives 0o2700), not umask (0022); test and impl identical to origin/main; a separate origin/main checkout could not be made (worktree creation blocked in the unit).
 
 - `.orchestrator/` (the M0 bot ledger, untracked, not this run's) made the worktree dirty, so
   `branch-start.sh` refused; the rebase onto origin/main was run by hand instead.

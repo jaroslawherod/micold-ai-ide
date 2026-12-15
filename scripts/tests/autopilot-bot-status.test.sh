@@ -28,6 +28,10 @@ echo '{"time":"2026-12-14T11:00:00Z","gate":"PASS"}' >"$tmp/live.json"
 ok "empty sections say none" "$(grep -c '^none$' "$tmp/e.txt")" "5"
 ok "header falls back to n/a" "$(sed -n 2p "$tmp/e.txt")" "bot: bot-2 | time: 2026-12-14T11:00:00Z | cap: 3 | live: 0 | gate: PASS | memory: n/a GiB anon | uptime: n/a"
 
+# a done unit whose worktree is not deleted is awaiting deletion even without a left_reason
+printf 'bot: bot-3\nprojects: [default]\ncap: 3\npriority: "none"\nlast_tick: "t"\nunits:\n  - {unit: u1, project: default, issue: 1, goal: g, depth: 1, flow: chore, model: sonnet, state: done, queue: 0, done_received: true, worktree_deleted: false, resets: []}\n' >"$tmp/done.yml"
+ok "cleanup lists a done unit" "$("$B" --ledger "$tmp/done.yml" --live "$tmp/live.json" | grep '^left:')" "left: u1 (awaiting-deletion)"
+
 # the YAML form is a valid heartbeat document
 "$B" --ledger "$FX/bot.yml" --live "$FX/live.json" --yaml >"$tmp/h.yml"
 ok "heartbeat document validates" "$("$ROOT/scripts/autopilot/schema.sh" validate heartbeat "$tmp/h.yml")" "valid heartbeat"

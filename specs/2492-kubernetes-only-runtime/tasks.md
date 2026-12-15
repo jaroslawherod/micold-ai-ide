@@ -48,24 +48,24 @@
 
 ## Phase M3: #2457 additive half (US2)
 
-- [ ] T022 [US2] Test in `scripts/tests/chart-daemon-pods.test.sh`: no volume name appears in both the orchestrator and a daemon pod spec (FR-019); expected red against the shared-pod values, so it is added with the pod-mode values file only.
-- [ ] T023 [US2] Add a pod-mode matrix entry beside the shared-pod one in the kind e2e (`scripts/e2e-kind.sh`, `.github/workflows/ci.yml` `kube-e2e`), values under `deploy/helm/micold/ci/`.
-- [ ] T024 [US2] Verify `status_relay.rs` posting to `127.0.0.1` within the daemon's own pod; add a test or note.
+- [x] T022 [US2] Test in `scripts/tests/chart-daemon-pods.test.sh`: no volume name appears in both the orchestrator and a daemon pod spec (FR-019); expected red against the shared-pod values, so it is added with the pod-mode values file only.
+- [x] T023 [US2] Add a pod-mode matrix entry beside the shared-pod one in the kind e2e (`scripts/e2e-kind.sh`, `.github/workflows/ci.yml` `kube-e2e`), values under `deploy/helm/micold/ci/`.
+- [x] T024 [US2] Verify `status_relay.rs` posting to `127.0.0.1` within the daemon's own pod; add a test or note.
 
 ## Gate G1: #2502 merged (record in ledger)
 
 ## Phase M4: K1 tests off the removed runtime (US2)
 
-- [ ] T025a [US2] Test-first helper: one shared helper that gives every daemon-spawning test, `crates/micold-e2e`, and the orchestrator test stores that use `Kind::Host` a `--config` file with `kind = "kubernetes"` (config_load.rs today treats no config as a host process, so M6 would break them); convert all ~36 spawning test files; record before/after `--list` counts.
+- [X] T025a [US2] Test-first helper: one shared helper that gives every daemon-spawning test, `crates/micold-e2e`, and the orchestrator test stores that use `Kind::Host` a `--config` file with `kind = "kubernetes"` (config_load.rs today treats no config as a host process, so M6 would break them); convert all ~36 spawning test files; record before/after `--list` counts. Excepted, decided in M6 with FR-003 (T032): the idle-race test (a 150 ms window; the file takes whole seconds) and the fatal-start logging test (forces the fatal start through `MICOLD_LISTEN_ADDR`, which a kubernetes daemon does not bind). Paths: the M4 drift record. [A1] [U1] [U2] [U3]
 
-- [ ] T025 [US2] List K1 tests that run through sandbox, SSH or provision (`grep` for `sandbox_real`, `ssh_real`, container fixtures) and save `--list` per crate (R7).
-- [ ] T026 [US2] Rewrite each so it runs without the removed runtime, still green on the old runtime; no test deleted (FR-009).
-- [ ] T027 [US2] Record before/after K1 test counts in the PR.
+- [X] T025 [US2] List K1 tests that run through sandbox, SSH or provision (`grep` for `sandbox_real`, `ssh_real`, container fixtures) and save `--list` per crate (R7). [U4]
+- [X] T026 [US2] Rewrite each so it runs without the removed runtime, still green on the old runtime; no test deleted (FR-009). [U4]
+- [X] T027 [US2] Record before/after K1 test counts in the PR.
 
 ## Phase M5a: flip the chart default to pod (US2)
 
-- [ ] T028c [US2] Test first in `scripts/tests/chart-local.test.sh`: default render has no sidecar daemons and `daemons.mode` defaults to `pod` (values.yaml:222 is `sidecar` today).
-- [ ] T028d [US2] Flip `daemons.mode` default to `pod` in `deploy/helm/micold/values.yaml` and `values.schema.json`, and the kind e2e values; note it in the upgrade-note draft.
+- [x] T028c [US2] Test first in `scripts/tests/chart-local.test.sh`: default render has no sidecar daemons and `daemons.mode` defaults to `pod` (values.yaml:222 is `sidecar` today).
+- [x] T028d [US2] Flip `daemons.mode` default to `pod` in `deploy/helm/micold/values.yaml` and `values.schema.json`, and the kind e2e values; note it in the upgrade-note draft.
 
 ## Gate G3: a release tag containing M5a (default; owner may waive, R8)
 

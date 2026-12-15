@@ -30,6 +30,7 @@ pub mod handovers;
 pub mod import;
 pub mod migrate;
 pub mod projects;
+pub mod provisioned;
 mod registry;
 pub mod setup;
 pub mod task_book;

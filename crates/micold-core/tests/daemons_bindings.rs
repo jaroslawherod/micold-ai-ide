@@ -4,9 +4,10 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use micold_core::daemons::{Binding, ContainerSettings, DaemonId, DaemonRegistry, DaemonRuntime};
+use micold_core::daemons::{Binding, DaemonId, DaemonRegistry, DaemonRuntime};
+use micold_core::kube_settings::KubeSettings;
 use micold_core::project::{Availability, Project};
-use micold_core::sandbox::SandboxProfile;
+use micold_core::session::AiCli;
 use micold_core::settings::{JsonFileSettingsStore, Settings, SettingsStore};
 use micold_core::store::{JsonFileStore, ProjectStore};
 use micold_core::workspace::Workspace;
@@ -15,13 +16,9 @@ use tempfile::tempdir;
 
 const PROJECT: &str = "/a/one";
 
-fn container(name: &str, port: u16) -> DaemonRuntime {
-    DaemonRuntime::Container(ContainerSettings {
-        profile: SandboxProfile::default(),
-        container_name: name.into(),
-        port,
-        migration: None,
-    })
+/// A pod daemon: the runtime the registry keeps (#2492).
+fn kube() -> DaemonRuntime {
+    DaemonRuntime::Kubernetes(KubeSettings::new("kind-dev", "dev", &[AiCli::ClaudeCode]))
 }
 
 fn one_daemon() -> (DaemonRegistry, DaemonId) {
@@ -132,7 +129,7 @@ fn a_key_naming_an_unknown_id_is_no_daemon() {
 #[test]
 fn removing_a_daemon_and_adding_one_of_the_same_name_does_not_rebind() {
     let (mut r, _host) = one_daemon();
-    let x = r.add("X", container("c1", 7728), false).unwrap();
+    let x = r.add("X", kube(), false).unwrap();
     let stored = bindings(&[("w", x.0)]);
     assert_eq!(Binding::resolve(&stored, "w", &r, None), Binding::Bound(x));
     r.remove(x);
@@ -141,7 +138,7 @@ fn removing_a_daemon_and_adding_one_of_the_same_name_does_not_rebind() {
         Binding::NoDaemon,
         "removal makes it no daemon"
     );
-    r.add("X", container("c1", 7728), false).unwrap();
+    r.add("X", kube(), false).unwrap();
     assert_eq!(
         Binding::resolve(&stored, "w", &r, None),
         Binding::NoDaemon,
@@ -154,7 +151,7 @@ fn renaming_and_adding_daemons_keep_legacy_worktrees_bound() {
     let (mut r, id) = one_daemon();
     let none = bindings(&[]);
     r.edit(id, "Renamed", DaemonRuntime::Host, true).unwrap();
-    r.add("Second", container("c2", 7729), false).unwrap();
+    r.add("Second", kube(), false).unwrap();
     assert_eq!(
         Binding::resolve(&none, "legacy", &r, Some(id)),
         Binding::Bound(id),
@@ -173,7 +170,7 @@ fn removing_an_entry_does_not_rewrite_the_saved_settings() {
     let store = JsonFileSettingsStore::at(dir.path().join("settings.json"));
     let mut settings = Settings::default();
     let mut r = settings.registry();
-    let x = r.add("X", container("c1", 7728), false).unwrap();
+    let x = r.add("X", kube(), false).unwrap();
     settings.set_registry(r.clone());
     store.save(&settings).unwrap();
     let before = std::fs::read(dir.path().join("settings.json")).unwrap();

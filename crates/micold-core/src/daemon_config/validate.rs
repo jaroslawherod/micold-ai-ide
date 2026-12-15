@@ -1,4 +1,4 @@
-//! Parsing and the pure validation rules (V1–V13, V16, V18, V19). The rules that need the
+//! Parsing and the pure validation rules (V1–V13, V16, V18, V19, V20). The rules that need the
 //! filesystem (V14, V15, V17) are in [`super::files`].
 //!
 //! Every finding carries `file:line:column`. Positions come from the TOML document's spans: a
@@ -28,7 +28,7 @@ pub struct ConfigError {
     pub origin: String,
     pub line: usize,
     pub column: usize,
-    /// The rule: `V1`..`V19` of the data model, or `syntax` / `type` for a file that is not
+    /// The rule: `V1`..`V20` of the data model, or `syntax` / `type` for a file that is not
     /// well-formed.
     pub rule: &'static str,
     /// The key path the finding is about, e.g. `github.tokens[1].token_file`.
@@ -983,8 +983,11 @@ impl Checker<'_, '_> {
         }
     }
 
-    /// V16, V18 for `[session]`.
+    /// V16, V18, V20 for `[session]`.
     fn session(&mut self, session: &Session) {
+        if let Some(Err(message)) = session.max_depth_set() {
+            self.at("V20", "session.max_depth", message);
+        }
         let cli_vars: Vec<&str> = self.config.ai.cli.iter().flat_map(key_variables).collect();
         let names = session
             .env

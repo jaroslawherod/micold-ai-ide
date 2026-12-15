@@ -14,6 +14,7 @@ import { useApi } from "../../api/ApiProvider";
 import { useT } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
 import { FoldToggle } from "../../components/FoldToggle";
+import { WhenMayChange } from "../../components/WhenMayChange";
 import { monoFamily } from "../../platform/fonts";
 import { shape, spacing } from "../../theme/tokens.generated";
 import { AvatarMark } from "../../components/AvatarMark";
@@ -105,7 +106,7 @@ function Entry({ entry }: { entry: ContentEntry }) {
           {entry.text}
         </Text>
       ) : (
-        <Markdown source={entry.text} />
+        <Markdown source={entry.text} final={entry.role !== "assistant"} />
       )}
       {entry.sign_in_needed ? (
         <Text testID="transcript-sign-in-needed" variant="bodyMedium" selectable style={{ color: theme.colors.error }}>
@@ -396,9 +397,11 @@ export function TranscriptView({ daemon, project, sessionId, model, effort, perm
       </View>
       {/* Pictures, the command list and alerts can make the composer taller than the pane: it then
           shrinks and scrolls, the transcript keeping its minimum (Review A M1b F3). */}
-      <ScrollView testID="composer-scroll" style={{ flexGrow: 0, flexShrink: 1 }}>
-        <Composer daemon={daemon} sessionId={sessionId} model={model} effort={effort} permissionMode={permissionMode} autoUnavailable={autoUnavailable} enabled={connected && state.connection !== "closed"} connected={connected} onSend={bottom.follow} />
-      </ScrollView>
+      <WhenMayChange>
+        <ScrollView testID="composer-scroll" style={{ flexGrow: 0, flexShrink: 1 }}>
+          <Composer daemon={daemon} sessionId={sessionId} model={model} effort={effort} permissionMode={permissionMode} autoUnavailable={autoUnavailable} enabled={connected && state.connection !== "closed"} connected={connected} onSend={bottom.follow} />
+        </ScrollView>
+      </WhenMayChange>
     </View>
   );
 }

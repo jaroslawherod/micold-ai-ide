@@ -17,16 +17,24 @@ use std::path::Path;
 use std::process::{Child, Command};
 use std::time::{Duration, Instant};
 
-use micold_daemon::idle::IDLE_STOP_ENV;
+use micold_core::daemon_config::test_file::KubernetesTestConfig;
+use micold_core::daemon_config::IdleStopSetting;
 
 const DAEMON_BIN: &str = env!("CARGO_BIN_EXE_micold-daemon");
 
-fn spawn_daemon(dir: &Path, idle_stop: &str) -> Child {
+/// A daemon whose kubernetes `daemon.toml` carries `idle_stop` (it ignores `MICOLD_IDLE_STOP`).
+fn spawn_daemon(dir: &Path, idle_stop: IdleStopSetting) -> Child {
+    let config = KubernetesTestConfig {
+        idle_stop: Some(idle_stop),
+        ..Default::default()
+    }
+    .write(dir);
     Command::new(DAEMON_BIN)
+        .arg("--config")
+        .arg(config)
         .env("XDG_RUNTIME_DIR", dir)
         .env("HOME", dir)
         .env("MICOLD_LOG", "warn")
-        .env(IDLE_STOP_ENV, idle_stop)
         .spawn()
         .expect("the daemon binary must start")
 }
@@ -58,7 +66,7 @@ async fn twenty_consecutive_idle_stops_leave_no_residue() {
     let endpoint = endpoint_in(dir.path());
 
     for cycle in 1..=20 {
-        let mut daemon = spawn_daemon(dir.path(), "300ms");
+        let mut daemon = spawn_daemon(dir.path(), IdleStopSetting::Secs(1));
         let pid = daemon.id();
 
         // It came up and bound the endpoint with no recovery step — including on cycle 2..20, where

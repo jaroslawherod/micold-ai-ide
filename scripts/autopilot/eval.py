@@ -50,7 +50,11 @@ def review_rows(text):
 
 
 def ledger_metrics(text):
-    rows = review_rows(text)
+    if not re.search(r"^## ", text, re.M):  # a YAML ledger: its reviews list
+        import schema
+        rows = [(r["review"], r["round"], r["verdict"]) for r in schema.parse(text).get("reviews", [])]
+    else:
+        rows = review_rows(text)
     first = [v for _, r, v in rows if r == 1]
     return {
         "review_rounds": len(rows),
@@ -136,7 +140,7 @@ def cmd_add(args):
     opts = dict(zip(args[1::2], args[2::2]))
     if "--ledger" in opts:
         os.makedirs(os.path.join(DIR, "ledgers"), exist_ok=True)
-        dest = f"evals/autopilot/ledgers/{case['id']}.md"
+        dest = f"evals/autopilot/ledgers/{case['id']}{os.path.splitext(opts['--ledger'])[1] or '.md'}"
         with open(opts["--ledger"]) as s, open(os.path.join(ROOT, dest), "w") as d:
             d.write(s.read())
         case["ledger"] = dest

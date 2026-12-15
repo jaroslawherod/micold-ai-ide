@@ -592,12 +592,17 @@ def drift(fix):
 
 def review_add(path, row):
     """Append one reviews row to a YAML ledger as text (comments and layout stay); parse-checked."""
+    list_add(path, "reviews", [row])
+
+
+def list_add(path, key, rows):
+    """Append rows to a YAML ledger's `key` list as text (comments and layout stay); parse-checked."""
     lines = open(path).read().split("\n")
-    idx = next((i for i, ln in enumerate(lines) if re.match(r"reviews:", ln)), None)
+    idx = next((i for i, ln in enumerate(lines) if re.match(key + ":", ln)), None)
     if idx is None:
         while lines and lines[-1] == "":
             lines.pop()
-        lines += ["reviews:"]
+        lines += [key + ":"]
         idx = len(lines) - 1
         end, ind = len(lines), 2
     else:
@@ -606,14 +611,14 @@ def review_add(path, row):
             end -= 1
         first = next((ln for ln in lines[idx + 1:end] if ln.lstrip().startswith("- ")), "")
         ind = len(first) - len(first.lstrip()) if first else 2
-        if re.fullmatch(r"reviews:\s*\[\s*\]\s*(#.*)?", lines[idx]):
-            lines[idx] = "reviews:"
-    new = dump([row], ind)
+        if re.fullmatch(key + r":\s*\[\s*\]\s*(#.*)?", lines[idx]):
+            lines[idx] = key + ":"
+    new = dump(rows, ind)
     lines[end:end] = new
     text = "\n".join(lines)
     d = parse(text)
-    if not isinstance(d.get("reviews"), list) or d["reviews"][-1] != row:
-        raise YamlError("reviews row did not round-trip")
+    if not isinstance(d.get(key), list) or d[key][-len(rows):] != rows:
+        raise YamlError("%s rows did not round-trip" % key)
     tmp = path + ".tmp"
     open(tmp, "w").write(text)
     os.replace(tmp, path)

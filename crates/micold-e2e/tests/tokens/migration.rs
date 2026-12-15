@@ -10,7 +10,7 @@ use std::time::Duration;
 use micold_e2e::env::cluster_or_skip;
 use serde_json::{json, Value};
 
-use crate::support::{cloned_project, ready, Api, DAEMONS};
+use crate::support::{cloned_project, forget_tokens_of, ready, Api, DAEMONS};
 
 const URL: &str = "https://github.com/initech/core";
 const IDENTITY: &str = "remote:github.com/initech/core";
@@ -152,7 +152,9 @@ fn two_daemons_on_one_repository_migrate_once_and_a_retry_changes_nothing() {
         api.wait_online(id, Duration::from_secs(120));
     }
 
-    // The same private repository on both daemons, through the API.
+    // The same private repository on both daemons, through the API. A token an earlier test of the
+    // suite left for the owner would make the project's token ambiguous.
+    forget_tokens_of(&api, &mut ws, "initech");
     api.check(
         ws.ask(
             json!({"type":"add_github_token","name":"initech-token","value":OWN,"owner":"initech"}),

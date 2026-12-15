@@ -25,7 +25,7 @@ async fn a_linked_daemon_is_listed_online_with_every_field() {
     assert_eq!(daemons.len(), 1);
     let record = &daemons[0];
     assert_eq!(record["id"], "box-1");
-    assert_eq!(record["kind"], "container");
+    assert_eq!(record["kind"], "kubernetes");
     assert_eq!(record["name"], "Daemon box-1");
     assert_eq!(record["protocol_version"], PROTOCOL_VERSION);
     assert_eq!(

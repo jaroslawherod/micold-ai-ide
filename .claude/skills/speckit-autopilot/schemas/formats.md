@@ -65,6 +65,22 @@ only `high` and `low`: `default` and `medium` set no `effort:*` label.
 | `declined[].review` | string | yes |  |
 | `declined[].finding` | string | yes |  |
 | `declined[].why` | string | yes |  |
+| `tokens` | list | no | token rows, read by token-report.sh; sum only the `unit` rows |
+| `tokens[].phase` | string | yes |  |
+| `tokens[].kind` | string | yes | unit, total or model |
+| `tokens[].unit` | string | yes |  |
+| `tokens[].model_name` | string | yes |  |
+| `tokens[].effort_level` | string | yes |  |
+| `tokens[].executes` | string | yes |  |
+| `tokens[].input` | int | yes |  |
+| `tokens[].cache_read` | int | yes |  |
+| `tokens[].cache_write` | int | yes |  |
+| `tokens[].output` | int | yes |  |
+| `tokens[].cost_eq` | int | yes |  |
+| `tokens[].wall_s` | int | yes |  |
+| `tokens[].tool_calls` | int | yes |  |
+| `tokens[].rebuilds` | int | yes |  |
+| `tokens[].review_rounds` | string | no |  |
 | `handover` | text | yes | what is done and next, or None. |
 | `escalation` | text | yes | the open question, or None. |
 | `followups` | list | yes |  |
