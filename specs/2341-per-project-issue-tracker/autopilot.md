@@ -107,6 +107,7 @@ table was updated to match (speckit-analyze I3, review F1).
 | Review B M3 | 1 | M3 | 83685af9e941401b885a0ef3de4c676e2d881c76 | 58e5344b02fef2913b9b5b75eb6d8ad9f601efb3:b2f0b5a657696fede6b618a9fcae799e10e1287c | CHANGES: 3 MAJOR (drift-M3.md and cycle-log M3 written, F3 declined by design, recorded in drift), gate row fixed; Verify green (5, 21, 14 passed) |
 | Review A M3 | 2 | M3 | 83685af9e941401b885a0ef3de4c676e2d881c76 | 68918d6a1309e12e23a7d793ff5e9ca8e235da6c:83685af9e941401b885a0ef3de4c676e2d881c76 | CLEAN: fixes hold, declined reasons stand [sonnet re-review] |
 | Review B M3 | 2 | M3 | 23c1426169290dc3e9f26a124dbea7fe4ebc39a3 | 008fb4fcb445730bebc87d6b3a30d1f8a07d464b:23c1426169290dc3e9f26a124dbea7fe4ebc39a3 | MINOR-ONLY: r1 MAJORs fixed in docs (drift-M3.md, cycle-log M3, gate row), F3 decline stands; r2 Verify 47 and 10 passed, no plan drift; MINOR no red for T024-T026 accepted [conformance, sonnet re-review] |
+| Review A M3 | 3 | M3 | 23c1426169290dc3e9f26a124dbea7fe4ebc39a3 | 008fb4fcb445730bebc87d6b3a30d1f8a07d464b:23c1426169290dc3e9f26a124dbea7fe4ebc39a3 | CLEAN: merge of origin/main (clean, state.rs hunks identical to main's) does not touch held trackers; tests pass [sonnet re-review of the merge] |
 
 ## Declined review findings
 
