@@ -232,6 +232,9 @@ for p in "${paths[@]}"; do
     case "$p" in
       apps/client/src/* | apps/client/app/* | apps/client/tests/*) jest_files+=("$p")
         case "$p" in *.test.ts | *.test.tsx) ;; *) e2e_other=true ;; esac ;;
+      # A real-stack spec runs in the real-stack job only (run_real_stack below): the mock config
+      # ignores e2e/stack/, so naming it there fails with "No tests found" (#2611).
+      apps/client/e2e/stack/*.spec.ts) ;;
       apps/client/e2e/*.spec.ts) e2e_specs+=("$p") ;;
       *) client_all=true ;;
     esac
