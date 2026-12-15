@@ -35,7 +35,7 @@ Paths: client `apps/client/`, rules doc `docs/development/ui-design-rules.md`, m
 - [ ] T011 [P] [US2] Create `.claude/skills/ui-review/SKILL.md` (read-only, forked, sonnet; adds `ui-capture.sh` and the client lint command; reviewer output contract).
 - [ ] T012 [US2] Wire the skills into `.claude/skills/speckit-autopilot/tasks/plan.md` (step 1), `tasks/verify.md` (step 2), `tasks/pr.md` (screenshots in body, `visual-update` label).
 - [ ] T013 [US2] Update `CLAUDE.md`: pin list names `ui-design` and `ui-review` (forked, sonnet), a "UI changes" line links the rules doc (FR-003, FR-014).
-- [ ] T014a [US1] Write a failing Playwright assertion first (`apps/client/e2e/md3.spec.ts`, real web build): computed font-family of body text is the bundled UI font, and one control's radius equals the new medium scale value; make it pass after T005 and T006 (Constitution I milestone e2e). Put before/after screenshots (light/dark, wide/narrow) in the PR body and decide user guide or `docs-not-needed`.
+- [ ] T014a [US1] Write, before T005 and T006, a failing Playwright assertion (`apps/client/e2e/md3.spec.ts`, real web build): computed font-family of body text is the bundled UI font, and one control's radius equals the new medium scale value; make it pass after T005 and T006 (Constitution I milestone e2e). Put before/after screenshots (light/dark, wide/narrow) in the PR body and decide user guide or `docs-not-needed`.
 - [ ] T014 [US1] Run `scripts/tests/ui-rules-doc.test.sh`, `ui-skills.test.sh`, `tokens-ts-drift.test.sh`, and `scripts/check-doc-set-complete.sh origin/main HEAD`; fix until green.
 
 ## Phase 2: Primitives kit (M3)

@@ -3,8 +3,8 @@
 - **Kind**: feature
 - **Supervised**: yes
 - **Issue**: #2381
-- **Phase**: plan
-- **Next step**: tasks unit (plan done, reviewed CLEAN in 3 rounds)
+- **Phase**: tasks
+- **Next step**: design PR merge, then milestone M2
 - **Previous PR**: #2603 (M0 audit + M1 mockups), merged 18a4f0001d0f27f3331ecdc1627bc093fad72287
 
 ## Goals as stated by the user
@@ -27,6 +27,28 @@ row, settings width), not only restyling; no functional change. PNGs stay git-ig
 | Plan | 1 (opus) | plan artifacts | 773f39e7eae6ce604d1607baca5e7fda6ed06d66 | 7d426dca56beacc301e64d8c992b0cb53a3b2677:773f39e7eae6ce604d1607baca5e7fda6ed06d66 | CHANGES: 2 MAJOR, 3 MINOR, all fixed |
 | Plan | 2 (sonnet) | fix diff | 5880d182ddffcd05ce8b82a1729bfcabcd8fc4b2 | 6fd79213cee51b85a24698d23e933d1ae5d79493:5880d182ddffcd05ce8b82a1729bfcabcd8fc4b2 | CHANGES: 1 MAJOR (ui-capture order), fixed |
 | Plan | 3 (sonnet) | fix diff | 25d9fe957f291ee18e38c2a0861c6ef89d88264f | 4747b28cfa4f226e0ccd433cbd796e0596507085:25d9fe957f291ee18e38c2a0861c6ef89d88264f | CLEAN (1 MINOR, left) |
+| Tasks | 1 (opus) | tasks.md | 377e06174dfe3f95a5d63cc31f49ab713912efc9 | 82456bae57850be1005f86f25efa0ec323a1ff60:377e06174dfe3f95a5d63cc31f49ab713912efc9 | CHANGES: 4 MAJOR, all fixed |
+| Tasks | 2 (sonnet) | fix diff | see commit | a001304f3166b1b1dfd9680c7ffb5c4be40c9328:88c4a87743a0dc39b36fd0593bef17b4cd5266b1 | CLEAN (1 MINOR, fixed prose only) |
+
+## Milestones
+
+| M | Tier | Depends on |
+|---|---|---|
+| M2 rules doc, tokens, font, skills | full | none |
+| M3 primitives kit | full | M2 |
+| M4 guards (lint, client-visual) | full | M3 |
+| M5.1 sidebar | full | M4 |
+| M5.2 shell | full | M5.1 |
+| M5.3 transcript | full | M5.2 |
+| M5.4 composer | full | M5.3 |
+| M5.5 review and changes | full | M5.2 |
+| M5.6 settings | full | M5.2 |
+| M5.7 setup and onboarding | full | M5.2 |
+| M5.8 overview | full | M5.2 |
+| M5.9 dialogs and menus | full | M5.1 to M5.8 |
+| M6 cleanup | full | M5.* |
+
+Analyze findings (C1 M3 e2e, G1 chip/menu, F1 key list, A1, A2, C2, G2) fixed in tasks.md and contracts/primitives.md; task size note added instead of splitting.
 
 ## Open escalation
 None.
