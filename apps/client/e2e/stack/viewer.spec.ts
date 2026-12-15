@@ -6,6 +6,7 @@
 // and WebKit (playwright.stack.config.ts).
 import { join } from "node:path";
 import { type Page } from "@playwright/test";
+import { pickFromComposerMenu } from "../helpers";
 import { asIdentity, expect, invite, setRole, test } from "./fixtures";
 import { STACK_WEB_PORT, startStack, type Stack } from "./stackProcess";
 
@@ -101,6 +102,9 @@ test("US1, US3: the viewer reads live with no composer or action, the owner has 
 
   await test.step("US1-1, US1-2, US1-4, US3: the owner has the composer and actions, the viewer none", async () => {
     await expect(page.getByTestId("composer-input")).toBeVisible();
+    // The mode and effort chips show once picked from the "+" menu (#2296), so the owner picks them first.
+    await pickFromComposerMenu(page, "mode");
+    await pickFromComposerMenu(page, "effort");
     for (const control of ["model-chip", "effort-chip", "mode-chip", "session-menu"]) await expect(page.getByTestId(control), control).toBeVisible();
     await expectNoChangingControl(viewer);
   });
