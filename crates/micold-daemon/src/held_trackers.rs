@@ -26,7 +26,11 @@ impl IssuesOff {
                  type, ticket and name instead."
                 .to_owned(),
             Self::Tracker(kind) => {
-                let name = if kind == TrackerKind::Jira { "Jira" } else { "None" };
+                let name = if kind == TrackerKind::Jira {
+                    "Jira"
+                } else {
+                    "None"
+                };
                 format!(
                     "this project's issue tracker is {name} (its Issue tracker settings). Give a \
                      branch, or type, ticket and name instead."
@@ -42,7 +46,9 @@ pub struct HeldTrackers(Mutex<Vec<(TaskId, PathBuf, OrderTracker)>>);
 
 impl HeldTrackers {
     fn locked(&self) -> std::sync::MutexGuard<'_, Vec<(TaskId, PathBuf, OrderTracker)>> {
-        self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// Hold `tracker` for `project` with `task`, replacing what `task` held.
@@ -125,7 +131,11 @@ mod tests {
             Err(IssuesOff::Tracker(TrackerKind::Jira))
         );
         held.end(&TaskId::new("a"));
-        assert_eq!(held.github_issues(project, true), Ok(None), "dropped with its task");
+        assert_eq!(
+            held.github_issues(project, true),
+            Ok(None),
+            "dropped with its task"
+        );
         assert_eq!(held.github_issues(Path::new("/q"), true), Ok(None));
     }
 
@@ -133,7 +143,11 @@ mod tests {
     fn the_refusal_names_the_projects_tracker_setting() {
         let jira = IssuesOff::Tracker(TrackerKind::Jira).message();
         assert!(jira.contains("tracker is Jira") && jira.contains("Issue tracker settings"));
-        assert!(IssuesOff::Tracker(TrackerKind::None).message().contains("tracker is None"));
-        assert!(IssuesOff::Switch.message().contains("turned off in Settings (GitHub)"));
+        assert!(IssuesOff::Tracker(TrackerKind::None)
+            .message()
+            .contains("tracker is None"));
+        assert!(IssuesOff::Switch
+            .message()
+            .contains("turned off in Settings (GitHub)"));
     }
 }

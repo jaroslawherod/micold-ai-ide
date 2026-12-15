@@ -4229,6 +4229,11 @@ export interface RegistryProject {
    * Its issue tracker (#2341); absent: not set yet, the serving daemon's switches apply.
    */
   tracker?: ProjectTracker | null;
+  /**
+   * The daemons that may run it and did not announce `issue-tracker/1` (#2341): they cannot
+   * follow its `tracker` and keep their own switches. Empty while no tracker is set.
+   */
+  tracker_lagging?: string[];
 }
 /**
  * A location's latest setup run as the client sees it (#2061 M6a2).

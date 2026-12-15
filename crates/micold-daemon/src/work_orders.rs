@@ -154,9 +154,7 @@ pub async fn accept(
 /// Hold the order's tracker with its task, in memory (#2341): `end_task` drops it.
 fn hold_tracker(state: &Arc<DaemonState>, project: &Path, order: &WorkOrder) {
     if let Some(tracker) = order.tracker.clone() {
-        state
-            .held_trackers()
-            .hold(&order.task_id, project, tracker);
+        state.held_trackers().hold(&order.task_id, project, tracker);
     }
 }
 

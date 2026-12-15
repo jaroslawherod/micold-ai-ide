@@ -208,11 +208,24 @@ impl Api {
     pub async fn daemon_lacking(
         &self,
         id: &str,
+        catalog: Catalog,
+        capability: &'static str,
+    ) -> LinkedDaemon {
+        self.daemon_with_lacking(id, catalog, capability, |_| {})
+            .await
+    }
+
+    /// [`Self::daemon_lacking`], with its state set up by `setup` before it links.
+    pub async fn daemon_with_lacking(
+        &self,
+        id: &str,
         mut catalog: Catalog,
         capability: &'static str,
+        setup: impl FnOnce(&DaemonState),
     ) -> LinkedDaemon {
         catalog.set_daemon_id(id.parse().unwrap());
         let state = Arc::new(DaemonState::new(catalog));
+        setup(&state);
         let daemon = LinkedDaemon::link_announcing(&self.orchestrator, id, state, |a| {
             a.capabilities.remove(capability);
         });

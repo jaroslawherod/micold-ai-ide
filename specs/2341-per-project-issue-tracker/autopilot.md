@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/2341_make-jira-and-github-issues-integration-a
 - **Started**: 2026-12-10
 - **Phase**: implement (M3)
-- **Next step**: M3 unit (T023–T031), continue from Handover
+- **Next step**: M3 scoped gate, reviews A and B, PR
 
 ## Pull requests
 
@@ -66,6 +66,16 @@ table was updated to match (speckit-analyze I3, review F1).
 | T017, T022 | client Jest: issues, tickets, i18n, session errors 157 passed | `tests/i18n/screens.test.tsx` and client `tsc --noEmit`: fail on this host for missing `lowlight`/`marked` modules, outside the diff; CI runs both |
 | T018 | `--lib jira` 22 passed (`the_api_url_override_replaces_the_site_as_the_base`) | `scripts/tests/chart-local.test.sh`: SKIP, helm not on PATH; CI runs it |
 
+## Gates (M3)
+
+| Tasks | Gates run | Gates excluded |
+|---|---|---|
+| T023, T028 | `micold-core --test main -- project_tracker schema_hash protocol_roundtrip`; `mise run api-types` (new `tracker_lagging`) | |
+| T024, T025 | `micold-daemon --test orchestrator -- orders_carry a_jira_tracker a_project_lists` 5 passed | |
+| T026, T031 | `micold-daemon --test mcp -- github_issue` 21 passed | |
+| T027 | `cargo check -p micold-e2e --tests` | kind e2e `tokens::issue_tracker`: CI only (no cluster) |
+| T029, T030 | `held_trackers` unit tests; scoped gate | |
+
 ## Review rounds
 
 | Review | Round | Scope | Head | Snapshot | Verdict |
@@ -105,11 +115,7 @@ table was updated to match (speckit-analyze I3, review F1).
 
 ## Handover
 
-M3 unit 1 hit the context cap. Branch has one WIP commit (not pushed, no PR). `mise run check` green at it; `micold-core --test main -- project_tracker schema_hash protocol_roundtrip` green.
-
-Done (code, T028-T031 shape): `CAP_ISSUE_TRACKER`, `OrderTracker`, `WorkOrder.tracker`, `without_tracker`, builders fill it from `ProjectEntry.tracker`, `PROTOCOL_VERSION` 113 (+ the two test pins) in micold-core; T023 tests in `crates/micold-core/tests/project_tracker.rs` (module `in_work_orders`). Daemon: `src/held_trackers.rs` (HeldTrackers, IssuesOff, unit tests; `DaemonState::held_trackers()/github_issues_for()`, dropped in `end_task`), `work_orders.rs::hold_tracker` (session/token tasks and location tasks), `mcp/tools.rs::resolve_naming` and `ops.rs::prompt_facts` follow it (override repo else remote), capability announced in `orchestrator_link/mod.rs`. Orchestrator: `directory.rs` `for_daemon` strips the tracker for a daemon without the capability (work_order and hold_location; a location order with only a tracker is still sent), `tickets()` refuses `no_token` instead of relaying when Jira is set, no token and the serving daemon is capable; `RegistryProject.tracker_lagging` (messages.rs, projects.rs `to_wire`), filled in `ws.rs::registry` via new `LinkDirectory::follows_issue_tracker` (only for projects with a tracker set).
-
-Left: (1) `mise run api-types` (new `tracker_lagging` field; `--check` after). (2) Tests T024 (`tests/orchestrator/ws_work_orders.rs`: orders carry tracker only to a capable daemon; how to observe the order: hold with `Api::daemon_and_state` and read `state.held_trackers().of(path)` after a session/location create, older daemon via `daemon_lacking(.., CAP_ISSUE_TRACKER)`), T025 (`ws_jira.rs`: the existing `a_jira_tracker_without_a_token_is_relayed_to_the_daemon` must now expect `no_token` for a capable daemon and relay for one built with `daemon_lacking`; needs a `daemon_with_lacking` helper in `ws_support.rs`; `ws_projects.rs`/`ws_project_tracker.rs`: `tracker_lagging` lists a placing daemon without the capability), T026 (`tests/mcp/mcp_create_worktree.rs`: `state.held_trackers().hold(&TaskId, project_path, OrderTracker{..})` then `create_worktree` with `github_issue` refused with the contract text for Jira/None; GithubIssues reads the override repo; none held follows `github_issues_enabled`), T027 (`crates/micold-e2e/tests/tokens/issue_tracker.rs`, kind-only, write it, run not possible locally). (3) Check other tests that assert the old relay or `PROTOCOL_VERSION`/capability lists (`grep -rn "issue-tracker\|112" crates/*/tests`; `ws_structured`/link tests listing announced capabilities). (4) Scoped gate, reviews A and B (feature flow), PR `feat(2341): work orders carry the tracker (#2341)`, tick T023-T031 in tasks.md, Tasks rows, F2/F3 follow-ups optional. Possible review point: `HeldTrackers` is keyed by project path; a worktree order that holds no task (no session, token or upstream) holds no tracker, by design.
+None.
 
 ## Open escalation
 

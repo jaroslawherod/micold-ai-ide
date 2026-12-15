@@ -16,8 +16,8 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use crate::github_token_store::TokenId;
 use crate::github::GithubRepo;
+use crate::github_token_store::TokenId;
 use crate::project_registry::{
     GitIdentity, ProjectEntry, ProjectTokenChoice, ProjectTracker, TrackerKind,
 };

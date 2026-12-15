@@ -32,6 +32,7 @@ pub mod gh_shim;
 pub mod git_credential;
 pub mod git_identity;
 pub mod github_reads;
+pub mod held_trackers;
 /// Capturing, seeding and saving a session terminal's history (feature 041).
 pub mod history;
 pub mod hooks;
@@ -74,7 +75,6 @@ pub mod status_relay;
 pub mod structured;
 pub mod supervision;
 pub mod supervisor;
-pub mod held_trackers;
 pub mod task_tokens;
 pub mod terminal;
 pub mod work_orders;
