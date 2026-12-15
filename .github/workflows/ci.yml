@@ -1141,11 +1141,10 @@ jobs:
     # run 49639286099 (suite and cargo test times; setup, the image load and the job's own start add ~3 min):
     #   base    ops restart link refusal + the matrix (the placeholders network, ui are listed)   ~8 min
     #   auth    auth, one release (the longest suite, 25 tests, ~9 min)                            ~12 min
-    #   tokens  restart whole, tokens without `stateless` (16 tests were 466 s; stateless is 255 s)
-    #           and the pod-recovery case of restart (restart runs whole here: ~35 s more)         ~9 min
-    #   pod     #2492 M3: ops on the shared-pod release, the `stateless` tokens tests (a split of the tokens suite:
-    #           MICOLD_E2E_ARGS_tokens, a filter here and its --skip complement above), then the release with
-    #           daemons.mode=pod (ci/pod-mode.yaml)                                                  ~10 min
+    #   tokens  tokens whole (466 s) and restart whole: its pod-recovery case runs last, after the tokens suite.
+    #           Splitting `stateless::` off to the pod shard (MICOLD_E2E_ARGS_tokens) made pod-recovery fail twice on
+    #           "a task was forgotten" (run 49658472644): it passes on main only after the tokens suite ran. ~14 min
+    #   pod     #2492 M3: ops on the shared-pod release, then the release with daemons.mode=pod (ci/pod-mode.yaml) ~7 min
     # Each shard has its own cluster and they run in parallel. Every suite and the seeded-breakage matrix still run,
     # in exactly one shard (scripts/tests/e2e-images.test.sh checks it from this matrix).
     needs: [classify, e2e-images]
@@ -1170,14 +1169,11 @@ jobs:
           - shard: tokens
             suites: restart,tokens
             matrix: "0"
-            tokens_args: "--skip stateless::"
-          # #2492 M3 (FR-019): the daemons in pods of their own, beside the shared-pod shards. #2473: with the
-          # other half of the tokens suite (the filter whose --skip complement is the tokens shard's).
+          # #2492 M3 (FR-019): the daemons in pods of their own, beside the shared-pod shards.
           - shard: pod
-            suites: ops,tokens
+            suites: ops
             matrix: "0"
             pod_mode: "1"
-            tokens_args: "stateless::"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/peak-memory

@@ -128,9 +128,10 @@ that switch `e2e-kind.sh`, `e2e-kind-prod.sh`, `e2e-kind-policy.sh`, `e2e-compos
 before; an image that was not loaded fails the run naming it). The web image of `local-stack-kind` is still
 built there.
 
-The shards (`kube-e2e` matrix in `ci.yml`, about 8 to 12 minutes each once the images are loaded) split the
-`tokens` suite with `MICOLD_E2E_ARGS_tokens`, extra libtest arguments of that suite's `cargo test`: the `tokens`
-shard runs it with `--skip stateless::`, the `pod` shard with `stateless::`. `scripts/tests/e2e-images.test.sh`
+The shards (`kube-e2e` matrix in `ci.yml`, about 7 to 14 minutes each once the images are loaded) can split a
+suite with `MICOLD_E2E_ARGS_<suite>`, extra libtest arguments of that suite's `cargo test` (a filter in one shard,
+its `--skip` complement in another). The `tokens` suite is not split: `restart`'s pod-recovery case only passes
+after the whole `tokens` suite ran on the same cluster (#2473, run 49658472644). `scripts/tests/e2e-images.test.sh`
 checks from the matrix that every suite and the breakage matrix run, a split suite as a filter and its `--skip`
 complement.
 
