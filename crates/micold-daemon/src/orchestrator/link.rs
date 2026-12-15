@@ -582,7 +582,14 @@ where
         let (shared, daemon) = (Arc::clone(shared), daemon.as_str().to_owned());
         tokio::spawn(async move {
             if restarted {
-                relist_placed(Arc::clone(&shared), daemon.clone()).await;
+                // #2614: the location tokens first, so a session the daemon resumes once its
+                // project is listed starts with its project's token.
+                let reheld = super::directory::InProcess::new(Arc::clone(&shared))
+                    .with_tokens(shared.token_store().cloned())
+                    .rehold_locations(&daemon)
+                    .await;
+                relist_placed(Arc::clone(&shared), daemon.clone(), reheld.ordered.clone()).await;
+                drop(reheld);
             }
             follow_catalog(shared, daemon, restarted).await;
         });
@@ -733,9 +740,10 @@ where
 
 /// A daemon that restarted and holds no project (it keeps no catalog, #2126 M9, FR-023) is given
 /// the projects the registry places on it, so it lists them again without the user adding them.
-/// No session comes back with them. A daemon that lists a project is left as it is. It may not
+/// A daemon that lists a project of its own is left as it is; the `ordered` ones (adopted by the
+/// location orders sent first, #2614) are listed anyway, which restores their sessions. It may not
 /// answer at once, so the first tries wait for it.
-async fn relist_placed(shared: Arc<Shared>, daemon: String) {
+async fn relist_placed(shared: Arc<Shared>, daemon: String, ordered: Vec<String>) {
     let Some(store) = shared.token_store().cloned() else {
         return;
     };
@@ -753,12 +761,12 @@ async fn relist_placed(shared: Arc<Shared>, daemon: String) {
     let Ok(Ok(paths)) = placed else {
         return;
     };
-    if paths.is_empty() {
+    if paths.is_empty() && ordered.is_empty() {
         return;
     }
     let directory = super::directory::InProcess::new(shared);
     for attempt in 0..5 {
-        match directory.relist_placed(&daemon, &paths).await {
+        match directory.relist_placed(&daemon, &paths, &ordered).await {
             Ok(()) => return,
             Err(err) if attempt == 4 => {
                 tracing::warn!(%daemon, error = %err.message, "could not list the placed projects again");

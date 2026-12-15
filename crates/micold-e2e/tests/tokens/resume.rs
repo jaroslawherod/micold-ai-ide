@@ -1,0 +1,122 @@
+//! A session the restarted daemon resumes gets its project's token (#2614). A stateless daemon holds
+//! a location's token in memory only, and since #2479 it resumes the sessions it restores once its
+//! project is listed again: the orchestrator has to hand the token back before that, or the session
+//! starts with no GitHub credential. The test restarts the daemon under a running Claude Code
+//! session (no model call) of a project mapped to a token, and proves from the resumed CLI's own
+//! environment that it names its task socket and that `git ls-remote` of the project's private
+//! repository, run with that environment, reaches the fake GitHub with the token.
+
+use std::time::Duration;
+
+use micold_e2e::env::cluster_or_skip;
+use serde_json::json;
+
+use crate::relay::{
+    binding_files, default_location, in_daemon, session_environments, start_session,
+};
+use crate::support::{
+    claude_sessions_lock, cloned_project, forget_tokens_of, ready, restart_daemon, Api, DAEMONS,
+};
+
+const OWN: &str = "fake-good-initech-0123456789";
+const URL: &str = "https://github.com/initech/core";
+const DATA: &str = "/var/lib/micold-daemons/daemon-0/daemon";
+const TASK_SOCK: &str = "MICOLD_TASK_SOCK=";
+
+/// Leaves the conversation the CLI would have recorded for the newest session record, in the
+/// provider's store on the data volume: a real CLI writes none before its first prompt, and a
+/// session with no conversation is not resumed.
+const SEED_CONVERSATION: &str = r#"
+f=$(ls -t DATA/sessions/*.json | head -n1)
+id=$(basename "$f" .json)
+conv=$(grep -o '"conversation": *"[^"]*"' "$f" | sed 's/.*"\([^"]*\)"$/\1/')
+conv=${conv:-$id}
+for p in /proc/[0-9]*; do
+  if tr '\0' '\n' <$p/cmdline 2>/dev/null | grep -qx -e '--mcp-config'; then cwd=$(readlink $p/cwd); break; fi
+done
+key=$(printf %s "$cwd" | sed 's/[^A-Za-z0-9]/-/g')
+dir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects/$key"
+mkdir -p "$dir"
+printf '%s\n' '{"type":"user","message":{"role":"user","content":"hello"}}' >"$dir/$conv.jsonl"
+echo "$dir/$conv.jsonl"
+"#;
+
+/// `git ls-remote` of the project's repository, run with the environment of the AI CLI the daemon
+/// started: its credential helper answers from the session's task socket.
+const LS_REMOTE: &str = r#"
+for p in /proc/[0-9]*; do
+  if tr '\0' '\n' <$p/cmdline 2>/dev/null | grep -qx -e '--mcp-config'; then
+    xargs -0 sh -c 'exec env "$@" git ls-remote http://fake-github:8080/initech/core.git' sh <$p/environ
+    break
+  fi
+done
+"#;
+
+#[test]
+fn a_session_resumed_after_a_daemon_restart_gets_its_projects_token() {
+    let Some(cluster) = cluster_or_skip("tokens::resume") else {
+        return;
+    };
+    let _alone = claude_sessions_lock();
+    ready(&cluster);
+    let api = Api::open(&cluster);
+    let mut ws = api.connect();
+    let daemon = DAEMONS[0];
+    api.wait_online(daemon, Duration::from_secs(120));
+    forget_tokens_of(&api, &mut ws, "initech");
+    api.check(
+        ws.ask(json!({"type":"add_github_token","name":"initech","value":OWN,"owner":"initech"}))
+            .expect("add_github_token"),
+        "add_github_token",
+    );
+    let project = cloned_project(&api, &mut ws, daemon, URL);
+    let location = default_location(&api, &project);
+    start_session(&mut ws, daemon, &project, &location);
+    api.until("the session's AI CLI", Duration::from_secs(60), || {
+        (!binding_files(&cluster).is_empty()).then_some(())
+    });
+    assert!(
+        session_environments(&cluster).contains(TASK_SOCK),
+        "a session started by the orchestrator has its task socket"
+    );
+    api.until(
+        "the daemon to record the session as running",
+        Duration::from_secs(60),
+        || {
+            let found = in_daemon(
+                &cluster,
+                &format!("grep -l '\"was_running\": *true' {DATA}/sessions/*.json"),
+            );
+            (!found.trim().is_empty()).then_some(())
+        },
+    );
+    let seeded = in_daemon(&cluster, &SEED_CONVERSATION.replace("DATA", DATA));
+    assert!(seeded.trim().ends_with(".jsonl"), "seeded: {seeded:?}");
+
+    // The daemon restarts; its sessions die with it. The orchestrator lists the project again, and
+    // the daemon resumes the session on its own.
+    restart_daemon(&api, daemon);
+    api.until(
+        "the daemon to resume the session",
+        Duration::from_secs(180),
+        || (!binding_files(&cluster).is_empty()).then_some(()),
+    );
+    let environment = session_environments(&cluster);
+    assert!(
+        environment.contains(TASK_SOCK),
+        "the resumed session has no task socket (no token): {}",
+        api.diagnostics()
+    );
+    assert!(
+        !environment.contains(OWN),
+        "the token value is in the session's environment"
+    );
+
+    // The credential helper of that environment gets the token from the task socket.
+    let before = api.git_tokens("initech/core").len();
+    let refs = in_daemon(&cluster, LS_REMOTE);
+    assert!(refs.contains("refs/heads/"), "git ls-remote: {refs:?}");
+    let used = api.git_tokens("initech/core");
+    assert!(used.len() > before, "the fake saw no request: {used:?}");
+    assert_eq!(used.last().map(String::as_str), Some(OWN));
+}
