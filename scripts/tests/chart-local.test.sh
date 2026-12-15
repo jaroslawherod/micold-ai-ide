@@ -191,6 +191,14 @@ PY6
 render >"$tmp/default.yaml"
 grep -q "micold-postgres\|daemon-0\|--api-addr" "$tmp/default.yaml" && fail "defaults render kind-mode pieces" || pass "defaults render none of it"
 
+# #2492 T028c: daemons.mode defaults to pod: the default render has no daemon sidecar, and
+# ci/local.yaml (sidecar daemons) selects its mode explicitly.
+grep -q '^  mode: pod$' <(sed -n '/^daemons:/,/^  count:/p' "$CHART/values.yaml") && pass "daemons.mode defaults to pod" || fail "daemons.mode default is not pod"
+render --set daemons.count=1 --set link.enabled=true --set link.tls.secret=lt --set orchestrator.ca.secret=ca \
+  --set orchestrator.enroll.enabled=true --set daemons.enroll.tokenSecret=t --set daemons.image=d:1 \
+  --set daemons.enroll.caSha256=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef >"$tmp/defpod.yaml"
+grep -q '^kind: StatefulSet$' "$tmp/defpod.yaml" && ! grep -qE '^ +- name: daemon-[0-9]$' "$tmp/defpod.yaml" && pass "default mode renders pod daemons, no sidecar" || fail "default mode does not render pod daemons"
+
 # state.mode: file and postgres render, anything else fails with the exact message.
 for mode in sqlite bogus; do
   out="$(render --set state.mode=$mode)"

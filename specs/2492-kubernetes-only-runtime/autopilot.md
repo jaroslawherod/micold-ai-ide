@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2492
 - **Worktree branch**: chore/2492_kubernetes-is-the-only-runtime-remove-the
 - **Started**: 2026-12-13
-- **Phase**: milestone M4
-- **Next step**: M4 PR #2590 open: wait CI and merge (orchestrator), then M5a. G2 before M6; G3 before M5b
+- **Phase**: milestone M5a
+- **Next step**: M5a PR open: orchestrator waits CI and merges; then a release (G3) before M5b. G2 before M6; G3 (a release) before M5b
 
 ## Pull requests
 
@@ -22,7 +22,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2507 | M1 | merged | 0018ed73ef83d24e3ccb63c9ff1a1b32fea8ab7f |
 | #2511 | M2 | merged | bb42ac3be208298ef76e9125a250c6ac96186804 |
 | #2512 | M3 | merged | b571e0025d38616c1dba6d86b62de45640d13fb8 |
-| #2590 | M4 | open | - |
+| #2590 | M4 | merged | 2e6edd6d20a441d17b70bc5f222fcba2e7f0078d |
 
 ## Milestones
 
@@ -32,8 +32,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M1 | T003-T013, T004a | full | K2 moves, old paths re-export | #2507 | merged |
 | M2 | T014-T021, T018a | full | config --migrate, proof tests, check-removed-paths.sh | #2511 | merged |
 | M3 | T022-T024 | full | pod-mode e2e beside shared-pod | #2512 | merged |
-| M4 | T025a, T025-T027 | full | K1 tests off removed runtime; spawn tests on kind=kubernetes (needs G1) | #2590 | pr open |
-| M5a | T028c-T028d | light | chart default flips to pod (needs G1) | - | todo |
+| M4 | T025a, T025-T027 | full | K1 tests off removed runtime; spawn tests on kind=kubernetes (needs G1) | #2590 | merged |
+| M5a | T028c-T028d | light | chart default flips to pod (needs G1) | - | pr open |
 | M5b | T028, T028a, T029-T031 | full | remove sidecar mode (needs G3) | - | todo |
 | M6 | T032-T036, T033a, T034a | full | start only as kubernetes (needs G2) | - | todo |
 | M7 | T037-T039, T039a | full | client surface | - | todo |
@@ -52,6 +52,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | T025 | M4 unit (worker) | opus, high | unit | done | - | `--list` counts per crate: core 4660/4660, daemon 3129/3131, e2e 87/87 | full gate: CI |
 | T026 | M4 unit (worker) | opus, high | unit | done | - | touched binaries green (dial 27, route 23, resume 15, tls 14, core daemons_ 65, store 14, config_load 19); orchestrator binary 548/3 failed, same 3 fail before the change | full gate: CI; sandbox/ssh real-runtime jobs: on demand (#2475) |
 | T027 | M4 unit | opus, high | unit | done | - | counts in specs/2492-kubernetes-only-runtime/removed-tests-m4.md (PR body to copy) | Rust build: PR text only |
+| T028c | M5a unit | sonnet, medium | unit | done | - | chart-local.test.sh new checks red (values.yaml at sidecar) then green; other chart suites 0 FAIL (chart-local's 25 FAILs are the same before and after: no python yaml module here) | cargo: no Rust touched; full gate: CI |
+| T028d | M5a unit | sonnet, medium | unit | done | - | chart-daemon-pods 20 ok, chart-defaults/provisioner/conformance/secrets/exposure/policy/edge 0 FAIL; helm lint ok | kube-chart, kube-e2e: CI |
 
 ## Decisions
 
@@ -128,4 +130,6 @@ None.
 - Declined A M2 F3 (migration shares `settings.json.bak` with the corrupt-file recovery; no store lock) and F5 (FR-017 test goes through `canonicalize_best_effort` only): MINOR.
 - M8/M10: `ai_cli_sign_in.rs` still imports `sandbox::{CredentialShare, CONTAINER_SECRETS_DIR}`; `kube_settings.rs` still imports `kube::credentials` and `sandbox::image::ImageRef` (research.md R4 verdict). Untangle before deleting those modules.
 - Env-only test failures here, unrelated: `terminal_history_store` 0700 mode, daemon `git_credential` get test, daemon cold-start and journald tests.
-- M5a/M5b (before the sidecar removal): the `pod` shard of `kube-e2e` installs pod mode with `daemons.count=0` (orchestrator side only). A daemon pod needs an enrollment token the orchestrator issued (client API `CreateEnrollmentToken`; a random Secret is refused, review A M3 F1). Mint one in `scripts/e2e-kind.sh`, create `micold-daemon-tokens`, scale to 1 and wait, so a session runs in a daemon pod (US2.4). T024 note: the relay posts only to loopback, pinned by `a_url_that_is_not_loopback_is_never_posted_to` (no red phase: pins existing behaviour).
+- Not in M5a's tasks (T028c-T028d), carried to M5b: the `pod` shard of `kube-e2e` installs pod mode with `daemons.count=0` (orchestrator side only). A daemon pod needs an enrollment token the orchestrator issued (client API `CreateEnrollmentToken`; a random Secret is refused, review A M3 F1). Mint one in `scripts/e2e-kind.sh`, create `micold-daemon-tokens`, scale to 1 and wait, so a session runs in a daemon pod (US2.4). T024 note: the relay posts only to loopback, pinned by `a_url_that_is_not_loopback_is_never_posted_to` (no red phase: pins existing behaviour).
+
+- M5a review A+B (one sonnet reviewer, snapshot 60873d2b:e26151e39): CLEAN; one MINOR (README whitespace) fixed.

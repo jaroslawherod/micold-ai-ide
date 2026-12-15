@@ -26,6 +26,7 @@ orchestrator:
     - name: MICOLD_AUTH_TEST_CONTROL
       value: 127.0.0.1:9199
 daemons:
+  mode: sidecar
   count: 3
   image: micold-daemon:e2e
   env:

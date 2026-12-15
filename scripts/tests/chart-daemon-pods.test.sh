@@ -28,8 +28,8 @@ else
   fail "pod mode renders ($(cat "$work/pod.err"))"
 fi
 
-if render side --set daemons.count=2; then
-  check "sidecar mode (the default) keeps its sidecars" "$work/side.yaml" '^ +- name: daemon-1$'
+if render side --set daemons.mode=sidecar --set daemons.count=2; then
+  check "sidecar mode (selected) keeps its sidecars" "$work/side.yaml" '^ +- name: daemon-1$'
   refute "sidecar mode renders no StatefulSet" "$work/side.yaml" '^kind: StatefulSet$'
 else
   fail "sidecar mode renders ($(cat "$work/side.err"))"

@@ -367,6 +367,7 @@
       "properties": {
         "mode": {
           "type": "string",
+          "default": "pod",
           "enum": [
             "sidecar",
             "pod"
