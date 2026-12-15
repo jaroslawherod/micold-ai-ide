@@ -3,8 +3,12 @@
 //! `micold_core::orchestrator::provisioning`.
 
 pub mod audit;
+pub mod cluster;
+pub mod cluster_rest;
 pub mod fake;
+pub mod fake_cluster;
 pub mod link_outcome;
+pub mod pod;
 pub mod service;
 mod supervisor;
 

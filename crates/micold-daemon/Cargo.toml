@@ -188,6 +188,14 @@ name = "provisioning_secret_scan"
 path = "tests/provisioning_secret_scan.rs"
 
 [[test]]
+name = "provisioning_cluster_rest"
+path = "tests/provisioning_cluster_rest.rs"
+
+[[test]]
+name = "provisioning_pod"
+path = "tests/provisioning_pod.rs"
+
+[[test]]
 name = "enroll_secret_scan"
 path = "tests/enroll_secret_scan.rs"
 

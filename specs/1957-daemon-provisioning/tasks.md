@@ -50,13 +50,13 @@ Orchestrator side.
 
 ## Phase 5: Pod start (US1 s1, s2)
 
-- [ ] T026 [P] [US1] Failing core unit tests for the pod manifest builder: non-root, read-only root, labels `app.kubernetes.io/managed-by=micold` and per-daemon, one namespace, config and token in Secrets, a `seed` init container that writes `daemon.toml` from the config Secret and creates the data, home and clone-root directories on the PVC (writable; asserted), `enroll` and optional `clone` init containers, allowed secrets mounted only when allowed and none otherwise (FR-014, FR-016, FR-016a), in `core/orchestrator/provisioning/pod.rs`
-- [ ] T027 [US1] Implement the manifest builder to pass T026
-- [ ] T028 [P] [US1] Failing tests for the REST adapter with a stub HTTP server: ServiceAccount token read at call time, namespace pinned, RBAC/quota/storage-class denial named (US1 s2), UID precondition on delete; `crates/micold-daemon/tests/provisioning_cluster_rest.rs`
-- [ ] T029 [US1] Implement `daemon/provisioning/cluster_rest.rs` (`Cluster` port over `ureq`, `spawn_blocking`, D6)
-- [ ] T030 [P] [US1] Failing `FakeCluster` tests for `pod.rs` start: steps `CreateSecrets`, `CreateVolume`, `CreatePod`, `AwaitPod`, `AwaitLink`, `VersionCheck`; ledger entries; name clash never adopted; unavailable when provisioner off, no ServiceAccount token or no SQL store; `crates/micold-daemon/tests/provisioning_pod.rs`
-- [ ] T031 [US1] Implement `daemon/provisioning/pod.rs` start and register the provisioner in `orchestrator/mod.rs` when available (advertise URL = chart's in-cluster URL, FR-015); stop and remove return the typed "not yet supported" failure until M4
-- [ ] T032 [US1] Update `docs/user-guide/kubernetes-daemons.md` and `provisioned-daemons.md` with the pod start and its failure causes
+- [x] T026 [P] [US1] Failing core unit tests for the pod manifest builder: non-root, read-only root, labels `app.kubernetes.io/managed-by=micold` and per-daemon, one namespace, config and token in Secrets, a `seed` init container that writes `daemon.toml` from the config Secret and creates the data, home and clone-root directories on the PVC (writable; asserted), `enroll` and optional `clone` init containers, allowed secrets mounted only when allowed and none otherwise (FR-014, FR-016, FR-016a), in `core/orchestrator/provisioning/pod.rs`
+- [x] T027 [US1] Implement the manifest builder to pass T026
+- [x] T028 [P] [US1] Failing tests for the REST adapter with a stub HTTP server: ServiceAccount token read at call time, namespace pinned, RBAC/quota/storage-class denial named (US1 s2), UID precondition on delete; `crates/micold-daemon/tests/provisioning_cluster_rest.rs`
+- [x] T029 [US1] Implement `daemon/provisioning/cluster_rest.rs` (`Cluster` port over `ureq`, `spawn_blocking`, D6)
+- [x] T030 [P] [US1] Failing `FakeCluster` tests for `pod.rs` start: steps `CreateSecrets`, `CreateVolume`, `CreatePod`, `AwaitPod`, `AwaitLink`, `VersionCheck`; ledger entries; name clash never adopted; unavailable when provisioner off, no ServiceAccount token or no SQL store; `crates/micold-daemon/tests/provisioning_pod.rs`
+- [x] T031 [US1] Implement `daemon/provisioning/pod.rs` start and register the provisioner in `orchestrator/mod.rs` when available (advertise URL = chart's in-cluster URL, FR-015); stop and remove return the typed "not yet supported" failure until M4
+- [x] T032 [US1] Update `docs/user-guide/kubernetes-daemons.md` and `provisioned-daemons.md` with the pod start and its failure causes
 
 ## Phase 6: Failures, version, edit, stop and remove (US1 s2-s4, US2)
 
