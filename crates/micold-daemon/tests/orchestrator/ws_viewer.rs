@@ -142,18 +142,33 @@ async fn a_role_change_is_pushed_once_not_on_every_tick() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_viewer_is_refused_every_write_and_served_every_read_and_follow() {
+    // Reads and follows a viewer is served with a positive reply (not an error) on an empty fleet.
+    const SERVED: [(&str, &str); 4] = [
+        ("ping", "pong"),
+        ("list_daemons", "daemons"),
+        ("list_sessions", "sessions"),
+        ("subscribe", "subscribed"),
+    ];
     let (_auth, _api, mut ws) = signed_in(Role::Viewer).await;
+    let (mut writes, mut served) = (0, 0);
     for (kind, request, access) in every_kind() {
         let id = request["id"].clone();
         let reply = ws.ask(request).await;
         match access {
-            Access::Write => assert_eq!(
-                reply,
-                json!({"id": id, "type": "error", "code": "forbidden", "message": VIEWER_REFUSAL}),
-                "{kind}"
-            ),
+            Access::Write => {
+                writes += 1;
+                assert_eq!(
+                    reply,
+                    json!({"id": id, "type": "error", "code": "forbidden", "message": VIEWER_REFUSAL}),
+                    "{kind}"
+                );
+            }
             Access::Read | Access::Follow => {
                 assert!(reply["code"] != "forbidden", "{kind} is served: {reply}");
+                if let Some((_, reply_type)) = SERVED.iter().find(|(k, _)| *k == kind) {
+                    assert_eq!(reply["type"], *reply_type, "{kind}: {reply}");
+                    served += 1;
+                }
             }
             // The owner-only kinds keep their own refusal (FR-006 leaves them unchanged).
             Access::SettingsWrite => {
@@ -162,6 +177,12 @@ async fn a_viewer_is_refused_every_write_and_served_every_read_and_follow() {
             }
         }
     }
+    assert!(writes > 0, "the Write set is not empty");
+    assert_eq!(
+        served,
+        SERVED.len(),
+        "every positive read and follow was asked"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

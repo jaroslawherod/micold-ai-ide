@@ -13,6 +13,7 @@ fields:
   state: {type: "enum:state", example: running}
   queue: {type: int, example: 0, about: "start order of a queued unit, 0 when not queued"}
   pr: {type: int, required: false}
+  blocked_by: {type: list, of: int, min: 0, required: false, about: "issues that must be closed before a queued unit starts"}
   question: {type: text, required: false, about: "the open question of an asking unit"}
   recommended: {type: string, required: false, about: "the recommended option of that question"}
   news: {type: string, required: false, about: "one line for the status"}

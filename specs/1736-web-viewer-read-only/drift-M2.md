@@ -30,3 +30,12 @@ even where a task line names them. Each is listed with the task that names or ne
 | Path | Reason |
 |---|---|
 | `ws_viewer.rs` | M1's test; T019 only says the refusal stays covered there |
+
+## Full paths the script reports (close unit)
+
+The tables above name these by basename or in a group; the script matches the full path.
+
+- `apps/client/src/components/ReadOnlyNotice.tsx`: T022.
+- `apps/client/src/features/session/TerminalPanes.tsx`: T023 (terminal pane shows the read-only notice).
+- `apps/client/src/features/transcript/PermissionCard.tsx`: T023 (no Allow/Deny for a viewer).
+- `apps/client/src/i18n/pl.json`: T022 (the `readOnly.terminal` string).
