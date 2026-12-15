@@ -45,15 +45,31 @@ async function startStructured(page: Page): Promise<string> {
   return (await page.getByTestId("session-title").textContent()) ?? "";
 }
 
-/** Starts a Terminal session from the signed-in owner's dialog; returns its name as the header shows it. */
-async function startTerminal(page: Page): Promise<string> {
+/** Starts a Terminal session from the signed-in owner's dialog. */
+async function startTerminal(page: Page): Promise<void> {
   await page.getByTestId("new-session-fab").click();
   const dialog = page.getByTestId("new-session-dialog");
   await dialog.getByTestId("new-session-next").click();
   await dialog.getByRole("radio", { name: "Terminal" }).click({ timeout: 60_000 });
   await dialog.getByRole("button", { name: "Start" }).click();
   await expect(page.getByTestId("terminal-view")).toBeVisible({ timeout: 30_000 });
-  return (await page.getByTestId("session-title").textContent()) ?? "";
+}
+
+/** The id of the session open in `page`, read from its `?session=` address; waits until it is not `previous`. */
+async function openSessionId(page: Page, previous?: string): Promise<string> {
+  const current = () => new URL(page.url()).searchParams.get("session") ?? undefined;
+  await expect.poll(current, { timeout: 30_000 }).not.toBe(previous);
+  await expect.poll(current, { timeout: 30_000 }).toBeTruthy();
+  return current()!;
+}
+
+/**
+ * Opens session `id` in `page` by its address. A structured and a terminal session both show as
+ * "Untitled session", so a row click by name cannot tell them apart (#2611).
+ */
+async function openById(page: Page, id: string, shown: "transcript-view" | "read-only-notice"): Promise<void> {
+  await page.goto(`${WEB}/?session=${encodeURIComponent(id)}`);
+  await expect(page.getByTestId(shown)).toBeVisible({ timeout: 30_000 });
 }
 
 /**
@@ -94,6 +110,7 @@ async function expectNoChangingControl(page: Page): Promise<void> {
 test("US1, US3: the viewer reads live with no composer or action, the owner has them, and a role change shows them in place", async ({ page, browser }) => {
   test.setTimeout(300_000);
   const name = await startStructured(page);
+  const structured = await openSessionId(page);
   const viewerContext = await browser.newContext();
   const viewer = await viewerContext.newPage();
   const id = await openAsViewer(viewer, name);
@@ -129,12 +146,11 @@ test("US1, US3: the viewer reads live with no composer or action, the owner has 
   });
 
   await test.step("FR-004: the viewer's terminal pane is a read-only notice, no terminal is opened", async () => {
-    const terminal = await startTerminal(page);
-    await viewer.getByTestId("session-row").filter({ hasText: terminal }).click({ timeout: 30_000 });
-    await expect(viewer.getByTestId("read-only-notice")).toBeVisible({ timeout: 30_000 });
+    await startTerminal(page);
+    const terminal = await openSessionId(page, structured);
+    await openById(viewer, terminal, "read-only-notice");
     await expect(viewer.getByTestId("terminal-view")).toHaveCount(0);
-    await viewer.getByTestId("session-row").filter({ hasText: name }).click();
-    await expect(seen).toBeVisible({ timeout: 30_000 });
+    await openById(viewer, structured, "transcript-view");
   });
 
   await test.step("FR-004, SC-001 (app-wide): the viewer's sidebar and shell offer no new session, worktree, project or setup action; the owner's do", async () => {
@@ -145,8 +161,7 @@ test("US1, US3: the viewer reads live with no composer or action, the owner has 
   });
 
   await test.step("FR-004: Alt+N opens New session for the owner and nothing for the viewer", async () => {
-    await page.getByTestId("session-row").filter({ hasText: name }).first().click();
-    await expect(page.getByTestId("transcript-view")).toBeVisible({ timeout: 30_000 });
+    await openById(page, structured, "transcript-view");
     await page.keyboard.press("Alt+KeyN");
     await expect(page.getByTestId("new-session-dialog")).toBeVisible();
     await page.keyboard.press("Escape");
@@ -176,9 +191,7 @@ test("US1, US3: the viewer reads live with no composer or action, the owner has 
     for (const section of ["account", "daemons", "integrations", "tokens"]) await expect(viewer.getByTestId(`settings-body-${section}`), section).toHaveCount(0);
     await viewer.keyboard.press("Alt+KeyN");
     await expect(viewer.getByTestId("new-session-dialog")).toHaveCount(0);
-    await viewer.goto(`${WEB}/`);
-    await viewer.getByTestId("session-row").filter({ hasText: name }).click({ timeout: 60_000 });
-    await expect(seen).toBeVisible({ timeout: 30_000 });
+    await openById(viewer, structured, "transcript-view");
   });
 
   await test.step("US1-5, SC-004: a role change shows and hides the composer within 5 s without a reload", async () => {
