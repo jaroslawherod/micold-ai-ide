@@ -111,6 +111,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | A | 1 | 2595 | cec9b0475d9ee01eeb2e77d2100df28d775f4424 | 60873d2b78390792b72a2442f3f223648e817400:e26151e39e0fd2df575a7279211ee6e8bd40909b | CLEAN (1 MINOR fixed, whitespace) |
 | B | 1 | M5a | cec9b0475d9ee01eeb2e77d2100df28d775f4424 | 60873d2b78390792b72a2442f3f223648e817400:e26151e39e0fd2df575a7279211ee6e8bd40909b | CLEAN (1 MINOR fixed, whitespace) |
 | B | 1 | 2595 | cec9b0475d9ee01eeb2e77d2100df28d775f4424 | 60873d2b78390792b72a2442f3f223648e817400:e26151e39e0fd2df575a7279211ee6e8bd40909b | CLEAN (1 MINOR fixed, whitespace) |
+| A | 1 | M7 | 882bf6f4320be4551cdfe3d37e2a9aa197babf5e | f3485d53c169b112adf490f72011fb973603356a:67a538278a7b2b1cad525b4ce68dc964ab86afcd | CHANGES: F1 MAJOR e2e daemons.spec expected host kind, fixed; F2 MINOR docs narrower than code until M6, reworded; F3 MINOR mock comment, fixed |
 
 ## Declined review findings
 
