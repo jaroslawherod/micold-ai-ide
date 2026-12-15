@@ -81,6 +81,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 | B | 1 | M3 | c64389cd5793089bfd4ae807dc377ccfca124895 | 5b6f194acf51afa9ac2512b281a233c9d9108b0a:c64389cd5793089bfd4ae807dc377ccfca124895 | CHANGES: 1 MAJOR (drift-M3.md added, fixed), 2 MINOR accepted (ledger follow-up) |
 | A | 2 | M3 | bf3af79ec67eb801b9e95c82b1841a77246ee862 | 64de8832d58ab7c9ab771254e193b01ebeef67ec:bf3af79ec67eb801b9e95c82b1841a77246ee862 | CLEAN (fix diff, after origin/main merge: already up to date) |
 | B | 2 | M3 | bf3af79ec67eb801b9e95c82b1841a77246ee862 | 64de8832d58ab7c9ab771254e193b01ebeef67ec:bf3af79ec67eb801b9e95c82b1841a77246ee862 | CLEAN (re-review of fix diff) |
+| A | 3 | M3 | 63ae4c595e99c5175650905132dc7c1a77cca972 | e07d3e51bf535b409662437825ac890276b188bf:63ae4c595e99c5175650905132dc7c1a77cca972 | CLEAN (merge-only re-review, subagent: PR diff unchanged vs bf3af79ec) |
+| A | 3 | 2512 | 63ae4c595e99c5175650905132dc7c1a77cca972 | e07d3e51bf535b409662437825ac890276b188bf:63ae4c595e99c5175650905132dc7c1a77cca972 | CLEAN (merge-only re-review, subagent: PR diff unchanged vs bf3af79ec) |
+| B | 3 | M3 | 63ae4c595e99c5175650905132dc7c1a77cca972 | e07d3e51bf535b409662437825ac890276b188bf:63ae4c595e99c5175650905132dc7c1a77cca972 | CLEAN (merge-only re-review, subagent: PR diff unchanged vs bf3af79ec) |
+| B | 3 | 2512 | 63ae4c595e99c5175650905132dc7c1a77cca972 | e07d3e51bf535b409662437825ac890276b188bf:63ae4c595e99c5175650905132dc7c1a77cca972 | CLEAN (merge-only re-review, subagent: PR diff unchanged vs bf3af79ec) |
 
 ## Declined review findings
 
