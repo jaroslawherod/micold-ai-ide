@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/1736_triage-web-live-transcript
 - **Started**: 2026-12-08
 - **Phase**: milestone M3 (review)
-- **Next step**: M3 reviews A and B, then PR
+- **Next step**: M3 fix review round 1 findings (see Handover), round 2, PR
 
 ## Pull requests
 
@@ -99,6 +99,8 @@ US1 (16 tasks) split along its scenarios: M2 session view (scenarios 1-5), M3 re
 | Review B M2 (conformance, sonnet) | 3 | 2586 | fccb0fd5723522824fbfe847a0ef472737b82c3a | f537ff9fd968f073bbe1bc8835ea0274c71d8d66:fccb0fd5723522824fbfe847a0ef472737b82c3a | MINOR-ONLY red not observed (disclosed in cycle log), e2e only in CI, drift recorded; Verify protocol 86/86, client 26/26, tsc 0 |
 | Review A M2 (diff-review, sonnet) | 4 | 2586 | de3810ed24bb708f7d5e2382de159f8311e01ec1 | a29b0c16f0750df7679b352c76173b71456f0481:de3810ed24bb708f7d5e2382de159f8311e01ec1 | CLEAN merge of origin/main: no semantic conflict, PR files unchanged |
 | Review B M2 (conformance, sonnet) | 4 | 2586 | de3810ed24bb708f7d5e2382de159f8311e01ec1 | a29b0c16f0750df7679b352c76173b71456f0481:de3810ed24bb708f7d5e2382de159f8311e01ec1 | CLEAN merge of origin/main: no semantic conflict, PR files unchanged |
+| Review A M3 (code-review high) | 1 | origin/main...HEAD | 931853c6c303d9b44b8535515e360b2ba175b883 | 18eaec4a0ddae53ae22f56e04ab444d75cdda8c6:931853c6c303d9b44b8535515e360b2ba175b883 | CHANGES (open, not yet fixed): F1 MAJOR settings.tsx Alt+N; F2 MAJOR Overview/Runs dialogs not gated; F3 MINOR Sidebar dialog state kept on demotion; F4 MINOR Settings notice shown for unknown role; F5 MINOR viewer loses existing review comments |
+| Review B M3 (conformance, sonnet) | 1 | origin/main...HEAD | 931853c6c303d9b44b8535515e360b2ba175b883 | 18eaec4a0ddae53ae22f56e04ab444d75cdda8c6:931853c6c303d9b44b8535515e360b2ba175b883 | CHANGES (open, not yet fixed): F1 MAJOR settings.tsx Alt+N (same as A F1); F2 MINOR no tests for Overview/Runs/narrow FAB gates. Verify readOnly 19/19, drift ok, TDD ok |
 
 ## Declined review findings
 
@@ -116,7 +118,14 @@ US1 (16 tasks) split along its scenarios: M2 session view (scenarios 1-5), M3 re
 
 ## Handover
 
-None.
+Unit over 150k after both M3 reviews returned. Done: T025-T031 implemented and ticked, committed and pushed (head 931853c6c, NO PR opened yet), client suite 225 suites / 2089 tests green, tsc and eslint clean, cycle log M3, drift-M3.md. Reviews A and B round 1 returned CHANGES, nothing fixed yet.
+
+Next step (a fresh unit continues M3; branch-start.sh already ran, merge of main done):
+1. F1 MAJOR (A and B): `apps/client/app/(app)/settings.tsx:42` registers its own `newSession` shortcut and mounts `NewSessionHost` (line 49) outside AppShell: gate with `useMayChange()` (`newSession: mayChange && online ? ... : undefined`, wrap `NewSessionHost` in `WhenMayChange`); add a viewer/owner case to `apps/client/tests/sidebar/readOnly.test.tsx` rendering the Settings route (use its `mockShortcuts.handlers.newSession` pattern), red first; add `settings.tsx` to `drift-M3.md`; add an Alt+N step on /settings to viewer.spec.ts.
+2. F2 MAJOR (A): the home page's dialogs (`app/(app)/index.tsx` ~301-302: `NewSessionHost`, `AddProjectDialog`) and RunsView's `NewSessionDialog` stay mounted after a demotion: wrap in `WhenMayChange` and clear `overviewDialog` / `creating` when `mayChange` turns false.
+3. Minors worth a few minutes: F3 Sidebar `setDialog(null)` on `!mayChange` (effect); F4 Settings notice only for `viewer`, not while the role is `unknown` (an owner sees it flash on load; the `?section=` scroll effect should depend on `mayChange`); B F2 tests for the Overview empty state, RunsView empty state and narrow home FAB. F5 (a viewer loses existing review comments): decline and record in Declined review findings (the task hides the review drawer and line-comment tools), or keep read-only `CommentTools` if cheap.
+4. Commit the fixes, `scripts/autopilot/review-snapshot.sh`, round 2 reviews A and B on `model: "sonnet"` (fix diff: `review-snapshot.sh diff 18eaec4a0ddae53ae22f56e04ab444d75cdda8c6:931853c6c303d9b44b8535515e360b2ba175b883`), then pr.md: title `feat(1736): a viewer sees no app-wide changing entry point (#1736)`, body per the milestone layout, `Refs #1736`; `record-verdict.sh` with scope = the PR number.
+Commands: `export PATH="$HOME/.local/share/mise/shims:$PATH"; cd apps/client && pnpm test -- tests/sidebar/readOnly`; `pnpm exec tsc --noEmit`; `pnpm exec eslint src app tests e2e`. Playwright cannot run on this host (libglib missing); left to CI client-e2e-stack.
 
 ## Open escalation
 
