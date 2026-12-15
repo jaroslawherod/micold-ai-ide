@@ -51,10 +51,14 @@ impl HeldTrackers {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    /// Hold `tracker` for `project` with `task`, replacing what `task` held.
+    /// Hold `tracker` for `project` with `task`, replacing what `task` held. The project's other
+    /// tasks take it too, so a task that ends later cannot bring an older setting back.
     pub fn hold(&self, task: &TaskId, project: &Path, tracker: OrderTracker) {
         let mut held = self.locked();
         held.retain(|(t, _, _)| t != task);
+        for (_, _, t) in held.iter_mut().filter(|(_, p, _)| p == project) {
+            *t = tracker.clone();
+        }
         held.push((task.clone(), project.to_path_buf(), tracker));
     }
 
@@ -128,7 +132,8 @@ mod tests {
         held.end(&TaskId::new("b"));
         assert_eq!(
             held.github_issues(project, true),
-            Err(IssuesOff::Tracker(TrackerKind::Jira))
+            Ok(GithubRepo::parse_entry("acme/issues").ok()),
+            "an older task does not bring its older setting back"
         );
         held.end(&TaskId::new("a"));
         assert_eq!(

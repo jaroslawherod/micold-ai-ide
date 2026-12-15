@@ -74,7 +74,7 @@ table was updated to match (speckit-analyze I3, review F1).
 | T024, T025 | `micold-daemon --test orchestrator -- orders_carry a_jira_tracker a_project_lists` 5 passed | |
 | T026, T031 | `micold-daemon --test mcp -- github_issue` 21 passed | |
 | T027 | `cargo check -p micold-e2e --tests` | kind e2e `tokens::issue_tracker`: CI only (no cluster) |
-| T029, T030 | `held_trackers` unit tests; scoped gate | |
+| T029, T030 | `--lib held_trackers`; clippy `-p micold-daemon --all-targets` | `scoped-gate.sh` red at `micold-core --test terminal_history_store` `the_directory_is_0700_and_the_file_0600` (host dir mode 02700, file untouched); CI runs the rest |
 
 ## Review rounds
 

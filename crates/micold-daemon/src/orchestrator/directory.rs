@@ -2164,7 +2164,7 @@ impl InProcess {
         self.shared
             .handovers()
             .record_until_clone_ends(daemon, task, id.as_str(), &name);
-        Ok(Some(handed.order))
+        Ok(Some(self.for_daemon(daemon, handed.order)))
     }
 
     /// Tell each daemon that holds token `token` for work in hand that it changed (FR-010).

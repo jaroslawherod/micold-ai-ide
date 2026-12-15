@@ -3337,6 +3337,7 @@ impl DaemonState {
                 }
             } else {
                 self.task_tokens.end(task);
+                self.held_trackers.end(task);
                 sessions.retain(|_, (id, _, _)| id != task);
                 allowlist.retain(|_, (id, _)| id != task);
                 shared
