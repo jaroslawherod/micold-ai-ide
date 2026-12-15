@@ -32,7 +32,7 @@ Acceptance runner: integration level (whole-workspace test run plus before/after
 
 | id  | behavior                                                                                           | traces | kind             | state   | test |
 | --- | -------------------------------------------------------------------------------------------------- | ------ | ---------------- | ------- | ---- |
-| U3  | A daemon spawned with the helper's file starts and accepts a connection on its socket             | A1     | characterization | PENDING |      |
+| U3  | A daemon spawned with the helper's file starts and accepts a connection on its socket             | A1     | characterization | BASELINE | crates/micold-daemon/tests/daemon_stop.rs `pid_record_lifecycle`, `stop_running_daemon_ends_endpoint` |
 
 ### K1 tests through sandbox, SSH or provision -- T025, T026
 

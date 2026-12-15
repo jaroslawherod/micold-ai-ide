@@ -23,3 +23,10 @@ existed and failed before the implementation.
 - red: same command -> `left: None` / `right: Some("/tmp/a dir \"quoted\"")` at test_file.rs:70:9
 - green: `toml()` writes `data_dir` and `idle_stop` through `toml::Value` (quoting); `cargo test -p micold-core --lib daemon_config::` 165 passed, 0 failed
 - refactor: none needed
+
+## Cycle 3: U3 (characterization)
+
+- test: `crates/micold-daemon/tests/daemon_stop.rs` `pid_record_lifecycle` and `stop_running_daemon_ends_endpoint` (the daemon is started with `--config` from `KubernetesTestConfig`)
+- mutant: `kind = "kubernetez"` in `KubernetesTestConfig::toml()` (crates/micold-core/src/daemon_config/test_file.rs); `scripts/build-lock.sh cargo test -p micold-daemon --test daemon_stop` -> 0 passed, 2 failed: `panicked at crates/micold-daemon/tests/daemon_stop.rs:98:9: the daemon wrote no record of its own pid to /tmp/.tmpkapvgk/micold/daemon.lock within 20s` (the daemon refuses the file and never starts)
+- restored: `git checkout` of test_file.rs, `git diff` empty for it; same command -> 2 passed, 0 failed
+- refactor: none (characterization)
