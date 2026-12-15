@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: chore/2492_kubernetes-is-the-only-runtime-remove-the
 - **Started**: 2026-12-13
 - **Phase**: milestone M3
-- **Next step**: BLOCKED on #2582 (main red: tokens e2e, github_token_ambiguous since #2562; session u2582 fixing). PR #2512 (M3) stays open, reviews CLEAN. On resume: merge origin/main, rerun the tokens job, wait-merge 2512, then M4. Then: G1 = #2502 merged before M4; G2 before M6; G3 before M5b
+- **Next step**: #2584 (the #2582 tokens fix) merged into this branch; wait-merge 2512, then M4. G1 = #2502 merged; G2 before M6; G3 before M5b
 
 ## Pull requests
 
