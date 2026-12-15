@@ -15,6 +15,7 @@ pub mod limits;
 pub mod list_merge;
 pub mod liveness;
 pub mod metrics;
+pub mod provisioning;
 pub mod ratelimit;
 pub mod record;
 pub mod redact;

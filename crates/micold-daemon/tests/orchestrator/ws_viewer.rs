@@ -173,6 +173,13 @@ async fn an_operator_and_an_owner_reach_the_daemon_check_on_every_write() {
                 continue;
             }
             let reply = ws.ask(request).await;
+            // Provisioning is a write an operator reaches only to be refused: it is the owner's
+            // alone (#1957, `authz::may_provision`), with its own refusal and audit row.
+            let provisioning = kind.ends_with("provisioned_daemon") || kind == "get_start_attempt";
+            if role == Role::Operator && provisioning {
+                assert_eq!(reply["code"], "forbidden", "{role:?} {kind}: {reply}");
+                continue;
+            }
             assert!(reply["code"] != "forbidden", "{role:?} {kind}: {reply}");
         }
     }

@@ -61,8 +61,40 @@ pub struct OrchestratorConfig {
     pub link_listener: Option<LinkListenerSettings>,
     /// How people sign in (#1733).
     pub auth: AuthSettings,
+    /// Daemon provisioning (#1957); off unless the file's `[provisioning]` table enables it.
+    pub provisioning: ProvisioningSettings,
     /// The rate limits and caps (#1742).
     pub limits: LimitSettings,
+}
+
+/// The `[provisioning]` table with its defaults filled in (#1957).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ProvisioningSettings {
+    /// Whether the orchestrator provisions daemons.
+    pub enabled: bool,
+    /// The URL a provisioned daemon dials the orchestrator on.
+    pub advertise_url: Option<String>,
+    /// The only namespace the Kubernetes adapter writes.
+    pub pod_namespace: Option<String>,
+    /// The daemon image a pod starts from when the settings name none.
+    pub pod_image: Option<String>,
+}
+
+impl ProvisioningSettings {
+    /// The settings `file` gives, defaults elsewhere; an error names the key.
+    pub fn from_file(
+        file: Option<&micold_core::daemon_config::ProvisioningConfig>,
+    ) -> io::Result<Self> {
+        let Some(file) = file else {
+            return Ok(Self::default());
+        };
+        Ok(Self {
+            enabled: file.enabled,
+            advertise_url: file.advertise_url.clone(),
+            pod_namespace: file.pod_namespace.clone(),
+            pod_image: file.pod_image.clone(),
+        })
+    }
 }
 
 /// The sign-in settings (#1733): the file's `[auth]` table with its defaults filled in.
@@ -438,6 +470,8 @@ pub struct OrchestratorArgs {
     pub link_listener_file: Option<micold_core::daemon_config::LinkListenerConfig>,
     /// The configuration file's `[auth]` table, filled in from the file, not a flag (#1733).
     pub auth_file: Option<micold_core::daemon_config::Auth>,
+    /// The configuration file's `[provisioning]` table, filled in from the file (#1957).
+    pub provisioning_file: Option<micold_core::daemon_config::ProvisioningConfig>,
     /// The configuration file's `[limits]` table, filled in from the file, not a flag (#1742).
     pub limits_file: Option<micold_core::daemon_config::Limits>,
 }
@@ -539,6 +573,7 @@ impl OrchestratorConfig {
         let ops_addr = addr_of(args.ops_addr, "--ops-addr", env, OPS_ADDR_ENV)?;
         let api_addr = addr_of(args.api_addr, "--api-addr", env, API_ADDR_ENV)?;
         let auth = AuthSettings::from_file(args.auth_file.as_ref())?;
+        let provisioning = ProvisioningSettings::from_file(args.provisioning_file.as_ref())?;
         let limits = LimitSettings::from_file(args.limits_file.as_ref())?;
         if let Some(addr) = api_addr.filter(|addr| !addr.ip().is_loopback()) {
             if auth.providers.is_empty() {
@@ -618,6 +653,7 @@ impl OrchestratorConfig {
             cert_lifetime,
             link_listener,
             auth,
+            provisioning,
             limits,
         })
     }
@@ -1353,6 +1389,28 @@ mod tests {
         let mut parsed = OrchestratorArgs::parse(&args(list))?;
         parsed.link_listener_file = file;
         OrchestratorConfig::resolve(parsed, &env_of(&[]), &FakeDefaults::default())
+    }
+
+    #[test]
+    fn the_provisioning_table_fills_its_settings_and_defaults() {
+        use micold_core::daemon_config::ProvisioningConfig;
+        let off = resolve(&[], &[]).unwrap().provisioning;
+        assert!(!off.enabled);
+        assert_eq!(off.pod_image, None);
+        let mut parsed = OrchestratorArgs::parse(&args(&[])).unwrap();
+        parsed.provisioning_file = Some(ProvisioningConfig {
+            advertise_url: Some("https://o.example".to_owned()),
+            pod_namespace: Some("sessions".to_owned()),
+            pod_image: Some("registry.example/daemon:1".to_owned()),
+            enabled: true,
+        });
+        let on = OrchestratorConfig::resolve(parsed, &env_of(&[]), &FakeDefaults::default())
+            .unwrap()
+            .provisioning;
+        assert!(on.enabled);
+        assert_eq!(on.advertise_url.as_deref(), Some("https://o.example"));
+        assert_eq!(on.pod_namespace.as_deref(), Some("sessions"));
+        assert_eq!(on.pod_image.as_deref(), Some("registry.example/daemon:1"));
     }
 
     #[test]

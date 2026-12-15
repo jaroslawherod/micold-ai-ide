@@ -176,6 +176,18 @@ name = "enroll_cli"
 path = "tests/enroll_cli.rs"
 
 [[test]]
+name = "provisioning_supervisor"
+path = "tests/provisioning_supervisor.rs"
+
+[[test]]
+name = "provisioning_client_api"
+path = "tests/provisioning_client_api.rs"
+
+[[test]]
+name = "provisioning_secret_scan"
+path = "tests/provisioning_secret_scan.rs"
+
+[[test]]
 name = "enroll_secret_scan"
 path = "tests/enroll_secret_scan.rs"
 

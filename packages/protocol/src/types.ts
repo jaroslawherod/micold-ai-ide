@@ -1,7 +1,7 @@
 // STAND-IN: hand-written entity types for the web client (#1735, data-model.md). #1732's generated
 // types replace this file (constitution V); keep every import of them going through this package.
 
-import type { ClientPermissionMode, CloneReason as WireCloneReason, CloneState as WireCloneState } from "./generated/client-api";
+import type { ClientPermissionMode, ProvisionedSummary, CloneReason as WireCloneReason, CloneState as WireCloneState } from "./generated/client-api";
 
 declare const brand: unique symbol;
 /** An opaque id that cannot be passed where another kind of id is expected. */
@@ -113,19 +113,23 @@ export interface Snapshot {
   projects: Project[];
   locations: Location[];
   sessions: Session[];
+  /** Provisioned daemons (#1957); absent from an orchestrator that offers none. */
+  provisioned?: ProvisionedSummary[];
 }
 
 export type Entity =
   | { type: "daemon"; value: Daemon }
   | { type: "project"; value: Project }
   | { type: "location"; value: Location }
-  | { type: "session"; value: Session };
+  | { type: "session"; value: Session }
+  | { type: "provisioned"; value: ProvisionedSummary };
 
 export type EntityRef =
   | { type: "daemon"; id: DaemonId }
   | { type: "project"; id: ProjectId }
   | { type: "location"; id: LocationId }
-  | { type: "session"; id: SessionId };
+  | { type: "session"; id: SessionId }
+  | { type: "provisioned"; id: string };
 
 export type Change =
   | { seq: number; kind: "session-state"; sessionId: SessionId; state: SessionState }

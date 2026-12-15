@@ -48,9 +48,9 @@
 
 ## Phase M3: #2457 additive half (US2)
 
-- [ ] T022 [US2] Test in `scripts/tests/chart-daemon-pods.test.sh`: no volume name appears in both the orchestrator and a daemon pod spec (FR-019); expected red against the shared-pod values, so it is added with the pod-mode values file only.
-- [ ] T023 [US2] Add a pod-mode matrix entry beside the shared-pod one in the kind e2e (`scripts/e2e-kind.sh`, `.github/workflows/ci.yml` `kube-e2e`), values under `deploy/helm/micold/ci/`.
-- [ ] T024 [US2] Verify `status_relay.rs` posting to `127.0.0.1` within the daemon's own pod; add a test or note.
+- [x] T022 [US2] Test in `scripts/tests/chart-daemon-pods.test.sh`: no volume name appears in both the orchestrator and a daemon pod spec (FR-019); expected red against the shared-pod values, so it is added with the pod-mode values file only.
+- [x] T023 [US2] Add a pod-mode matrix entry beside the shared-pod one in the kind e2e (`scripts/e2e-kind.sh`, `.github/workflows/ci.yml` `kube-e2e`), values under `deploy/helm/micold/ci/`.
+- [x] T024 [US2] Verify `status_relay.rs` posting to `127.0.0.1` within the daemon's own pod; add a test or note.
 
 ## Gate G1: #2502 merged (record in ledger)
 
