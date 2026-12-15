@@ -12,7 +12,7 @@ Playwright screenshot baselines of key screens (light/dark, wide/narrow, in CI) 
 `audit/capture.mjs` screen list. Main-screen findings (sidebar tree, composer, Settings width) are in `audit.md`.
 
 ## Decisions
-Theme A chosen by the user. Layout open: L1 Focus, L2 Workbench, L3 Command-first (`mockups/`); the user picks one before M2.
+Theme A chosen by the user. Layout chosen by the user: L1 Focus with theme A (recorded on the issue). L2 Workbench and L3 Command-first are not chosen (`mockups/`).
 The chosen layout plus theme A will be implemented: M5 restructures the main screen layout (sidebar tree, regions, composer
 row, settings width), not only restyling; no functional change. PNGs stay git-ignored and uncommitted.
 
@@ -25,5 +25,4 @@ None.
 ## Handover
 None. M0+M1 done: audit (counts, 96 screenshots in `audit/*.png`, user findings), three mockup directions with PNGs in
 `mockups/png/` (index.png, `{a,b,c}/sheet.png`, 16 boards each). PNGs were rendered with Debian libraries and fonts
-extracted privately (user-authorized, outside the repo). Draft PR opened; the user picks a direction (open questions 2 to 5)
-before the rules doc (M2).
+extracted privately (user-authorized, outside the repo). Draft PR opened; the user chose L1 Focus with theme A; the rules doc (M2) is next.
