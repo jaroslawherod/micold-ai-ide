@@ -1378,8 +1378,13 @@ impl Connection {
             }
             RequestBody::MapProjectToken { project, token } => {
                 let actor = self.actor();
-                self.tokens(id, move |s| s.map(&actor, &project, token.as_deref()))
-                    .await?
+                let changed = project.trim().to_owned();
+                let body = self
+                    .tokens(id, move |s| s.map(&actor, &project, token.as_deref()))
+                    .await?;
+                // Work in hand holds the old mapping (#2614).
+                self.directory.project_changed(&changed).await;
+                body
             }
             RequestBody::ListUpstreamCredentials => {
                 self.upstreams(id, |s| s.upstreams.list()).await?
@@ -1452,8 +1457,14 @@ impl Connection {
             RequestBody::ListProjectRegistry => self.registry(id, |s| s.registry()).await?,
             RequestBody::UpdateProject { project, patch } => {
                 let actor = self.actor();
-                self.registry(id, move |s| s.update_project(&actor, &project, &patch))
-                    .await?
+                let changed = project.trim().to_owned();
+                let body = self
+                    .registry(id, move |s| s.update_project(&actor, &project, &patch))
+                    .await?;
+                // The project's token mapping or git author may have changed under work in hand
+                // (#2614).
+                self.directory.project_changed(&changed).await;
+                body
             }
             RequestBody::DeleteProject {
                 project,

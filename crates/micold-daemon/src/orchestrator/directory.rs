@@ -359,6 +359,12 @@ pub trait LinkDirectory: Send + Sync {
         let _ = (token, value);
         async {}.boxed()
     }
+    /// The settings of project `identity` (the registry's id) changed, its token mapping among
+    /// them (#2614): work in hand there is handed the token the project maps now.
+    fn project_changed<'a>(&'a self, identity: &'a str) -> BoxFuture<'a, ()> {
+        let _ = identity;
+        async {}.boxed()
+    }
     /// The upstream credential `name` changed: `Some(value)` replaced its value, `None` removed it
     /// (#2175 M16, FR-042). Every daemon holding it for work in hand is told.
     fn upstream_changed<'a>(
@@ -796,6 +802,20 @@ const PR_MARKS_DEADLINE: std::time::Duration = std::time::Duration::from_secs(10
 
 /// How long a daemon has to create a worktree: its setup scripts and submodules run first.
 const WORKTREE_DEADLINE: std::time::Duration = std::time::Duration::from_secs(300);
+/// How [`InProcess::hold_location`] treats the task book and an order with nothing to hand over.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Hold {
+    /// A session starts: the task is booked, and no order is sent for a project with nothing to
+    /// hand over.
+    Begin,
+    /// A restarted daemon is handed a task its row already lists: the book is left alone.
+    Restore,
+    /// The project's settings changed under a running task (#2614): the book is left alone and the
+    /// order is sent even with nothing to hand over, so the task stops serving what the project no
+    /// longer maps.
+    Change,
+}
+
 /// What [`InProcess::rehold_locations`] sent: the project paths ordered, and the conversations
 /// that keep the orders' tasks alive until they are dropped.
 #[derive(Default)]
@@ -1313,7 +1333,7 @@ impl InProcess {
                 project,
                 &Placed::of(found),
                 dir,
-                true,
+                Hold::Begin,
             )
             .await?;
         let request = ClientMsg::SessionCreate {
@@ -1460,7 +1480,7 @@ impl InProcess {
     /// upstream credential mapped and no git author (review A F4): no order is sent, so the
     /// session's git keeps the user's own credentials. A project with upstream credentials only gets an order without a
     /// token, which the daemon holds without pointing git at its socket (review A F1, M17).
-    /// `track` false leaves the task book alone (a re-hold after a restart keeps its row).
+    /// `hold` says what the task book and an empty order do ([`Hold`]).
     async fn hold_location(
         &self,
         conversation: &mut Conversation,
@@ -1468,8 +1488,9 @@ impl InProcess {
         project: &str,
         found: &Placed<'_>,
         dir: &str,
-        track: bool,
+        hold: Hold,
     ) -> Result<Option<TaskId>, ApiError> {
+        let track = hold == Hold::Begin;
         let Some(tokens) = self
             .tokens
             .clone()
@@ -1494,7 +1515,11 @@ impl InProcess {
         let order = self.with_upstreams(daemon, handed.order).await?;
         // An order that carries only the project's git author is still sent: the sessions commit
         // as it (#2248).
-        if handed.token.is_none() && order.upstreams.is_empty() && order.git_identity.is_none() {
+        if hold != Hold::Change
+            && handed.token.is_none()
+            && order.upstreams.is_empty()
+            && order.git_identity.is_none()
+        {
             return Ok(None);
         }
         let upstreamed = order.clone();
@@ -1522,6 +1547,10 @@ impl InProcess {
             self.shared
                 .handovers()
                 .record(daemon, task.clone(), id.as_str(), name);
+        } else if hold == Hold::Change {
+            // The project maps no token now: the daemon serves none, so a replacement of the old
+            // one has nothing to reach.
+            self.shared.handovers().forget_task(daemon, &task);
         }
         self.note_upstreams(daemon, task.clone(), &upstreamed);
         Ok(Some(task))
@@ -1777,7 +1806,7 @@ impl InProcess {
                 &project_id(found),
                 &Placed::of(found),
                 dir,
-                true,
+                Hold::Begin,
             )
             .await?;
         }
@@ -2105,7 +2134,7 @@ impl InProcess {
                         &row.project,
                         &found,
                         &row.dir,
-                        false,
+                        Hold::Restore,
                     )
                     .await?;
                     Ok(conversation)
@@ -2131,6 +2160,37 @@ impl InProcess {
             }
         }
         held
+    }
+
+    /// Project `identity`'s settings changed (#2614): each running location task of it gets its
+    /// order again, so the daemon serves the token the project maps now (a different one, none, or
+    /// one where none was) to the sessions already there: they keep the task's socket and ask it
+    /// on their next git command. A task is told on its own conversation, kept until the daemon
+    /// answers; a session started with no task (the project mapped nothing then) has no socket to
+    /// serve and takes it on its next start.
+    async fn rehold_project(&self, identity: &str) {
+        for row in self.shared.tasks().running_of(identity) {
+            let found = Placed {
+                identity: &row.identity,
+                path: &row.path,
+            };
+            let sent = async {
+                let (mut conversation, _) = self.welcome(&row.daemon).await?;
+                self.hold_location(
+                    &mut conversation,
+                    &row.daemon,
+                    &row.project,
+                    &found,
+                    &row.dir,
+                    Hold::Change,
+                )
+                .await
+            }
+            .await;
+            if let Err(err) = sent {
+                tracing::warn!(daemon = %row.daemon, project = %row.project, error = %err.message, "a running location was not handed its project's new token");
+            }
+        }
     }
 
     /// Give `daemon` the projects at `paths` (the registry's placements on it) when its catalog
@@ -4395,6 +4455,10 @@ impl LinkDirectory for InProcess {
         value: Option<SecretToken>,
     ) -> BoxFuture<'a, ()> {
         self.tell_upstream_holders(name, value).boxed()
+    }
+
+    fn project_changed<'a>(&'a self, identity: &'a str) -> BoxFuture<'a, ()> {
+        self.rehold_project(identity).boxed()
     }
 
     fn forget_project<'a>(

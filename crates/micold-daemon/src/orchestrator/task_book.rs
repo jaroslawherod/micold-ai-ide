@@ -302,6 +302,20 @@ impl TaskBook {
             .collect()
     }
 
+    /// The running location tasks of the project `identity`, on every daemon.
+    pub fn running_of(&self, identity: &str) -> Vec<TaskRow> {
+        self.lock()
+            .rows
+            .values()
+            .filter(|r| {
+                r.state == TaskState::Running
+                    && r.task.is_location()
+                    && r.identity.as_str() == identity
+            })
+            .cloned()
+            .collect()
+    }
+
     /// The user restarts an interrupted task: its row, now pending again; `None` when it is not
     /// interrupted (a second click, a task already restarted).
     pub fn restart(&self, daemon: &str, task: &TaskId) -> Option<TaskRow> {

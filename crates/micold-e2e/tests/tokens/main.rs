@@ -11,10 +11,12 @@
 //! `project_prompt` (#2277 M3) proves a project's default prompt is its next session's prefill.
 //! `issue_tracker` (#2341 M1) proves a project's tracker and Jira token are saved, hidden from the log and removed with it.
 //! `mcp_depth` (#2286 M1) proves `create_worktree` past `session.max_depth` is refused and leaves no branch.
+//! `change` (#2614) proves a running session uses the token its project maps after the settings change.
 //! `resume` (#2614) proves a session the restarted daemon resumes has its project's token.
 //! `settings` (#2126 M8) edits a project's Jira settings and proves the next work order applies them.
 
 mod b_flow;
+mod change;
 mod flow;
 mod git_author;
 mod issue_tracker;

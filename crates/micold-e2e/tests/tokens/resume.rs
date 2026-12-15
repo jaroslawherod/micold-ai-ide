@@ -113,10 +113,16 @@ fn a_session_resumed_after_a_daemon_restart_gets_its_projects_token() {
     );
 
     // The credential helper of that environment gets the token from the task socket.
+    assert_eq!(git_token_of_session(&api, &cluster), OWN);
+}
+
+/// Runs `git ls-remote` of `initech/core` with the environment of the running session's AI CLI
+/// and returns the token the fake GitHub saw on that request.
+pub(crate) fn git_token_of_session(api: &Api, cluster: &micold_e2e::cluster::Cluster) -> String {
     let before = api.git_tokens("initech/core").len();
-    let refs = in_daemon(&cluster, LS_REMOTE);
+    let refs = in_daemon(cluster, LS_REMOTE);
     assert!(refs.contains("refs/heads/"), "git ls-remote: {refs:?}");
     let used = api.git_tokens("initech/core");
     assert!(used.len() > before, "the fake saw no request: {used:?}");
-    assert_eq!(used.last().map(String::as_str), Some(OWN));
+    used.last().cloned().expect("a request")
 }
