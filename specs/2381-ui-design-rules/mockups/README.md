@@ -1,31 +1,27 @@
-# UI directions (#2381, M1)
+# UI layout mockups (#2381, M1)
 
-Open `index.html` for the three directions side by side, or `direction-a.html`, `-b.html`, `-c.html` one by one. Each page
-shows the same eight screens in light and dark: shell with sidebar and session list, transcript with tool cards, composer
-(menu open), changes and diff, settings, a dialog, an empty state, an error state. `render.mjs` writes (not committed, git-ignored) `png/<direction>/` with the same boards
-as images once rendered (`node mockups/build.mjs && node mockups/render.mjs`). Content is sample data.
+**Layout is chosen first, theme second.** A layout is structure and information architecture (where the tree, the
+conversation, the composer, the details and the settings live). A theme is palette, radii, density and font. They are
+separate choices. The user chose **theme A** (warm neutrals, muted green accent, soft radii, relaxed spacing, a bundled UI
+font), so every layout below is drawn in theme A, light and dark. The layout is still open.
 
-No reference screenshots of any other product were available, and none were used. Direction A follows the user's request
-(calm, clean, clear hierarchy, focus on the conversation and the work) by qualities only; nothing is copied.
+Open `index.html` for the three layouts side by side, or `layout-1.html`, `layout-2.html`, `layout-3.html` one by one. Each
+shows the same eight screens in light and dark: shell and session overview, transcript with tool cards, composer (menu
+open), changes and diff, settings, dialog, empty state, error state. Pink dashed outlines label each region and say what
+it is for; they are mockup annotations, not UI. `render.mjs` writes `png/<1|2|3>/` and `png/index.png` (git-ignored, not
+committed): `node mockups/build.mjs && node mockups/render.mjs`. Content is sample data.
 
-| | A: Quiet focus | B: Calm compact | C: Flat and dense |
+Every layout answers the user's findings (`../audit.md`, *User findings*): a tree that shows daemon (D), project (P) and
+worktree (W) as visibly different levels; one composer control row where Model, Mode, Effort and Attach are the same chip
+and there is no `+` menu; labelled regions; Settings across the full width.
+
+| | L1 Focus | L2 Workbench | L3 Command-first |
 |---|---|---|---|
-| Character | conversation first, soft, relaxed | quiet editor-like, neutral | hairlines, ink accent, mono details |
-| Palette (light) | warm off-white `#faf9f6`, surface `#fff`, text `#2b2925`, accent muted green `#4a6b60` | cool grey `#f4f5f7`, surface `#fff`, text `#1d2129`, accent blue `#2f6fed` | white, border `#dadada`, text `#111`, accent ink `#111` |
-| Palette (dark) | `#1d1c1a`, accent `#8fb8a8` | `#14161a`, accent `#6c9cff` | `#0e0e0e`, accent `#ededed` |
-| Radii (small / medium / large) | 6 / 10 / 16 | 4 / 6 / 8 | 2 / 3 / 4 |
-| Spacing unit | 5 px (relaxed) | 4 px (compact) | 3.5 px (dense) |
-| Row height / body type | 34 px / 14 px | 28 px / 13 px | 24 px / 12.5 px |
-| Elevation | soft shadow on composer, menus, dialogs | light shadow | none; borders only |
-| Font | bundled humanist sans for UI, system mono | system font | bundled sans plus bundled mono |
-
-Implied answers to the open questions (the user decides; these are what each direction means):
-
-| Question | A | B | C |
-|---|---|---|---|
-| 2 Palette | leave purple Material for warm neutrals plus one muted green | leave purple for cool neutrals plus one blue | leave purple for monochrome; status colors only |
-| 3 Density | relaxed, but the transcript stays the widest column | compact | densest |
-| 4 Shapes | rounded, no pills (pill only for status chips) | small radii | flat, 2 to 4 px |
-| 5 Fonts | one bundled UI font, system mono | system font | bundled UI font and bundled mono |
-
-Question 1 (which screens look worst) is answered from the audit and the user's findings (`../audit.md`, *User findings*); every direction answers them: sidebar tree with D/P/W levels, one chip row in the composer, full-width Settings grid.
+| Idea | one thing at a time | everything in view | almost no chrome |
+| Navigation | slim tree D > P > W > sessions on the left | same tree, plus a breadcrumb on top and a status bar | icon rail plus a switcher (Ctrl+K) for daemon, project, worktree, session; no tree on screen |
+| Conversation | centered at a readable width, tool cards folded | middle pane, composer docked under it | full width, tool cards folded |
+| Details (changes, files) | right drawer, opens on demand | always-visible context panel with Changes, Files, Details tabs | tabs: Chat, Changes, Files, Settings |
+| Settings | full-width page, sections as a three-column card grid | section list, two-column cards, help panel | full-width page, one labelled section per row |
+| Dialog | centered modal | slide-over panel, page stays visible | command palette |
+| Error | banner above the conversation, failing tool card open | red status bar, Problems tab in the context panel | top banner |
+| Cost | least new UI; fewest regions | most regions; needs width, so the narrow layout collapses panels | least visible structure; relies on the switcher and keyboard |

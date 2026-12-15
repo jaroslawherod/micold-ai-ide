@@ -50,14 +50,23 @@ The user's answer to open question 1 (what is ugliest): the main screen is the w
 - Settings: a fixed-width column, not full width. Some sections are very tall while the right side stays empty, as if
   designed for low resolution.
 
-Addressed in all three mockup directions: an explicit sidebar tree with three visibly different levels (D daemon, P
+Addressed in all three mockup layouts: an explicit sidebar tree with three visibly different levels (D daemon, P
 project, W worktree: key badge, weight, indent and guide line), compact sidebar buttons, one composer control row where
 Model, Mode, Effort and Attach are the same chip and there is no `+` menu, labeled sidebar sections, and a full-width
 Settings page with sections as a grid of cards.
 
+## Decisions so far
+
+- **Theme A chosen by the user** (warm neutrals, muted green accent, soft radii, relaxed spacing, bundled UI font).
+- **Layout still open**: three layouts (L1 Focus, L2 Workbench, L3 Command-first) in `mockups/`. Layout is chosen first,
+  theme second.
+- The user confirmed the chosen layout plus theme A will be implemented. Scope note for M2 to M5: M5 includes
+  **restructuring the main screen layout** (sidebar tree, regions, composer row, Settings width) to the chosen layout,
+  not only restyling; no functional change.
+
 ## Open questions this audit informs
 
-Answers are the user's. The mockups in `mockups/` give three concrete ways to answer 2 to 5.
+Answers are the user's. Question 2 to 5 (theme) is answered: theme A. The mockups in `mockups/` now compare three layouts.
 
 ## Goals as stated by the user
 

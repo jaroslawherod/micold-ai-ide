@@ -11,6 +11,11 @@
 Playwright screenshot baselines of key screens (light/dark, wide/narrow, in CI) besides lint for raw values; reuse the
 `audit/capture.mjs` screen list. Main-screen findings (sidebar tree, composer, Settings width) are in `audit.md`.
 
+## Decisions
+Theme A chosen by the user. Layout open: L1 Focus, L2 Workbench, L3 Command-first (`mockups/`); the user picks one before M2.
+The chosen layout plus theme A will be implemented: M5 restructures the main screen layout (sidebar tree, regions, composer
+row, settings width), not only restyling; no functional change. PNGs stay git-ignored and uncommitted.
+
 ## Review rounds
 None yet.
 
