@@ -5,6 +5,7 @@
 // in memory only (FR-016). The browser is reached through `Transport` and time through `Clock`.
 import {
   ApiError,
+  callerRoleOf,
   type ApiErrorCode,
   type BranchRow,
   type PendingConfirmation,
@@ -28,6 +29,7 @@ import {
   type InviteCreated,
   type InviteRequest,
   type UserRole,
+  type CallerRole,
   type UserSummary,
   type EnrollmentTokenState,
   type DaemonSettings,
@@ -164,6 +166,9 @@ export class RealOrchestratorApi implements OrchestratorApi {
   /** Started, but no access token yet: the socket opens when `authenticated()` is called. */
   private awaitingToken = false;
   private stateListeners = new Set<(s: ConnectionState) => void>();
+  /** Unknown until `auth_ok`; kept across a reconnect until the next one (#1736 R3). */
+  private role: CallerRole = "unknown";
+  private roleListeners = new Set<(role: CallerRole) => void>();
   private batchListeners = new Set<{ since: number; cb: (changes: Change[]) => void }>();
   private snapshotListeners = new Set<(s: Snapshot) => void>();
   private confirmationListeners = new Set<(items: PendingConfirmation[]) => void>();
@@ -212,6 +217,14 @@ export class RealOrchestratorApi implements OrchestratorApi {
     },
   };
 
+  readonly caller = {
+    get: (): CallerRole => this.role,
+    subscribe: (cb: (role: CallerRole) => void): Unsubscribe => {
+      this.roleListeners.add(cb);
+      return () => this.roleListeners.delete(cb);
+    },
+  };
+
   /** Opens the connection; idempotent. The first read or subscription calls it. */
   start(): void {
     if (this.started) return;
@@ -247,6 +260,8 @@ export class RealOrchestratorApi implements OrchestratorApi {
     this.disconnectTerminals();
     this.epoch = null;
     this.awaitingToken = true;
+    // The next user's role is not this one's: unknown (no changing control) until their auth_ok (FR-002).
+    this.setRole("unknown");
     this.setState({ kind: "connecting" });
   }
 
@@ -990,6 +1005,7 @@ export class RealOrchestratorApi implements OrchestratorApi {
     this.transport.close();
     this.failAll();
     this.disconnectTerminals();
+    this.setRole("unknown");
     this.setState({ kind: "offline" });
   }
 
@@ -1062,6 +1078,11 @@ export class RealOrchestratorApi implements OrchestratorApi {
     }, this.options.pingMs);
   }
 
+  private setRole(role: CallerRole): void {
+    this.role = role;
+    for (const cb of [...this.roleListeners]) cb(role);
+  }
+
   private handleMessage(raw: string): void {
     this.lastRx = this.clock.now();
     let message: Wire.ServerMessage;
@@ -1072,6 +1093,12 @@ export class RealOrchestratorApi implements OrchestratorApi {
     }
     if (typeof message !== "object" || message === null) return;
     switch (message.type) {
+      case "auth_ok":
+        this.setRole(callerRoleOf(message.user?.role));
+        return;
+      case "role_changed":
+        this.setRole(callerRoleOf(message.role));
+        return;
       case "subscribed":
         this.handleSubscribed(message);
         return;
@@ -1141,6 +1168,7 @@ export class RealOrchestratorApi implements OrchestratorApi {
             requester: c.requester,
             expiresInMs: c.expires_in_ms,
             selfTargeted: c.self_targeted,
+            retained: c.retained ?? false,
             ...(c.unsaved_files != null ? { unsavedFiles: c.unsaved_files } : {}),
             ...(c.unpushed_commits != null ? { unpushedCommits: c.unpushed_commits } : {}),
           })),

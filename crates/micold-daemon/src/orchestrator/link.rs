@@ -4,14 +4,20 @@
 use std::io;
 use std::sync::Arc;
 
+use super::provisioning::LinkOutcome;
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
 use bytes::Bytes;
 use futures_util::{SinkExt, StreamExt};
-use micold_core::orchestrator::announce::{CertChallenge, CertFrame, CERT_RENEW_CAPABILITY};
+use micold_core::edge::crd::Reason as EdgeReason;
+use micold_core::orchestrator::announce::{
+    CertChallenge, CertFrame, CERT_RENEW_CAPABILITY, EDGE_MCP,
+};
 use micold_core::orchestrator::enroll::{
     EnrollError, EnrollRefusal, EnrollmentService, LinkIdentity,
 };
+use micold_core::orchestrator::metrics::{Channel, Direction, Gauge};
+use micold_core::orchestrator::provisioning::LinkRefusedReason;
 use micold_core::orchestrator::revocation::RevocationSource as _;
 use micold_core::orchestrator::{
     check_link_certificate, decode_first_frame, identity_of, refusal_message, Claim, ClaimFailure,
@@ -172,11 +178,34 @@ where
         Certified::Linked(identity) => identity,
         Certified::Refused(reason) => return refuse(&mut framed, reason, &announcement).await,
     };
+    // An edge and a daemon share one id space: `Edge` resources decide which a link is (#2051).
+    let is_edge = shared.edges().is_edge(&announcement.id);
+    let says_edge = announcement.capabilities.contains(EDGE_MCP);
+    if is_edge != says_edge {
+        let reason = if is_edge {
+            RefuseReason::KindMismatch
+        } else {
+            RefuseReason::CertificateNotEnrolled
+        };
+        tracing::warn!(id = %announcement.id, reason = reason.word(), "edge link refused");
+        return refuse(&mut framed, reason, &announcement).await;
+    }
+    if is_edge && identity.is_none() {
+        // No self-registration: an edge link carries a certificate issued for its `Edge` (FR-012).
+        tracing::warn!(id = %announcement.id, "edge link without a certificate refused");
+        return refuse(&mut framed, RefuseReason::BadCertificate, &announcement).await;
+    }
     let claim = shared.registry().claim(&announcement, shared.now());
     let link = match claim {
         Claim::Reserved { link, snapshot } => {
             shared.save(Some(snapshot));
             link
+        }
+        Claim::Refused(RefuseReason::AlreadyLinked) if is_edge => {
+            shared
+                .edges()
+                .refused(&announcement.id, EdgeReason::DuplicateName);
+            return refuse(&mut framed, RefuseReason::DuplicateName, &announcement).await;
         }
         Claim::Refused(reason) => return refuse(&mut framed, reason, &announcement).await,
         Claim::NeedsUpdate { snapshot } => {
@@ -269,6 +298,11 @@ where
         Ok(identity) => identity,
         Err(refusal) => {
             tracing::warn!(daemon = %announcement.id, %refusal, "link certificate refused");
+            if matches!(refusal, EnrollRefusal::CertExpired) {
+                shared
+                    .edges()
+                    .refused(&announcement.id, EdgeReason::CertificateExpired);
+            }
             return Ok(Certified::Refused(match refusal {
                 EnrollRefusal::Revoked => RefuseReason::Revoked,
                 _ => RefuseReason::BadCertificate,
@@ -392,6 +426,11 @@ where
     if let Err(reason) = handshake::evaluate_introduction(&intro, &expectation) {
         // Released before the refusal is written, so a listing read after it sees the outcome.
         shared.update(|registry| registry.claim_failed(link, claim_failure(&reason)));
+        report_link(
+            shared,
+            &announcement.id.to_string(),
+            refused_outcome(&reason),
+        );
         return send_bounded(&mut framed, Frame::Control(DaemonMsg::Refused { reason })).await;
     }
     // Refused when the token expired or a replaced silent link answered meanwhile: either way
@@ -401,7 +440,10 @@ where
         .registry()
         .confirm(link, shared.now(), shared.wall_secs());
     match confirmed {
-        Ok(confirmed) => shared.save(Some(confirmed.snapshot)),
+        Ok(confirmed) => {
+            shared.save(Some(confirmed.snapshot));
+            report_link(shared, &announcement.id.to_string(), LinkOutcome::Accepted);
+        }
         Err(ConfirmRefused::Stale) => return Ok(()),
         Err(ConfirmRefused::AlreadyLinked) => {
             let detail = refusal_message(
@@ -425,6 +467,32 @@ where
     send_bounded(&mut framed, Frame::Control(welcome)).await?;
 
     steady(shared, framed, link, announcement, identity).await
+}
+
+/// Tell a start waiting for daemon `id` (#1957) how its link was answered.
+fn report_link(shared: &Shared, id: &str, outcome: LinkOutcome) {
+    if let Some(service) = shared.provisioning() {
+        service.links().report(id, outcome);
+    }
+}
+
+/// How a `Hello` refusal reads to a start waiting for the link.
+fn refused_outcome(reason: &RefusalReason) -> LinkOutcome {
+    let supported = (MIN_COMPATIBLE_PROTOCOL_VERSION..=PROTOCOL_VERSION)
+        .map(|v| v.to_string())
+        .collect();
+    match reason {
+        RefusalReason::VersionMismatch { client, .. } => {
+            LinkOutcome::Refused(LinkRefusedReason::VersionMismatch {
+                found: client.to_string(),
+                supported,
+            })
+        }
+        other => LinkOutcome::Refused(LinkRefusedReason::VersionMismatch {
+            found: format!("{other:?}"),
+            supported,
+        }),
+    }
 }
 
 /// What a `Hello` refusal means for the reservation it ends.
@@ -483,9 +551,15 @@ where
     // reading, and two full socket buffers would hold both sides for ever.
     let (mut sink, mut stream) = framed.map_codec(|_| raw_frame_codec()).split();
     let (out_tx, mut out_rx) = mpsc::channel::<Bytes>(WRITER_QUEUE);
+    let metrics = Arc::clone(shared.metrics());
+    // Counted from the welcome until the transport ends (#1742, FR-002).
+    let mut linked = Some(metrics.connected(Gauge::LinkedDaemons));
+    let writer_metrics = Arc::clone(&metrics);
     let mut writing = AbortOnDrop(tokio::spawn(async move {
         while let Some(payload) = out_rx.recv().await {
+            let n = payload.len() as u64;
             send_bounded(&mut sink, payload).await?;
+            writer_metrics.add_bytes(Channel::Link, Direction::Out, n);
         }
         Ok::<(), io::Error>(())
     }));
@@ -518,6 +592,12 @@ where
         daemon,
         generation,
     };
+    // An edge shows `Online` while its link is steady (#2051, FR-005).
+    let edge = announcement
+        .capabilities
+        .contains(EDGE_MCP)
+        .then(|| shared.edges().link_up(daemon, shared.wall_secs()))
+        .flatten();
     let reset = hub.reset_signal(daemon, generation).unwrap_or_default();
     // A revocation published between the connect check and this registration found no link to
     // close: look again now that the link can be reset (FR-014).
@@ -535,7 +615,8 @@ where
     let mut open = true;
     let mut expired = false;
     let mut nonce = 0_u64;
-    let end = |open: &mut bool| {
+    let mut end = |open: &mut bool| {
+        drop(linked.take());
         if std::mem::take(open) {
             // The id is free before the clients hear the link is gone, so a daemon that links
             // again at once is not refused as already linked. The link is unhooked as well, so
@@ -558,6 +639,7 @@ where
                     end(&mut open);
                     continue;
                 };
+                metrics.add_bytes(Channel::Link, Direction::In, payload.len() as u64);
                 if std::mem::take(&mut expired) {
                     // Silent, not gone: its routes never left this link (#1730).
                     hub.unpark(daemon);
@@ -576,6 +658,9 @@ where
                 if answered == LinkAction::Stale {
                     return Ok(());
                 }
+                if let Some(edge) = &edge {
+                    edge.seen(shared.wall_secs());
+                }
                 match inbound(hub, daemon, &payload) {
                     Inbound::Goodbye | Inbound::Invalid => end(&mut open),
                     Inbound::Handled => {}
@@ -591,6 +676,9 @@ where
                 // The certificate the link stands on ran out unrenewed: the daemon must link again
                 // with a valid one, and a revoke always finds a serial to signal (FR-012, FR-014).
                 tracing::warn!(%daemon, "link certificate expired; closing the link");
+                if let Some(edge) = &edge {
+                    edge.closing_because(EdgeReason::CertificateExpired);
+                }
                 shared.update(|registry| registry.reset(link));
                 return Ok(());
             }

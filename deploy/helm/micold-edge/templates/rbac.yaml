@@ -1,0 +1,86 @@
+{{- /*
+FR-003: the Kubernetes MCP server reads with get,list,watch only. allowWrite on its own adds no
+verb; kubernetes.writeVerbs (namespaced Roles only) is the grant. Secrets are never listed.
+*/}}
+{{- if .Values.kubernetes.enabled }}
+{{- $root := . }}
+{{- $reads := dict "apiGroups" (list "") "resources" (list "pods" "pods/log" "services" "endpoints" "configmaps" "events" "persistentvolumeclaims" "serviceaccounts" "resourcequotas" "limitranges") }}
+{{- $apps := dict "apiGroups" (list "apps" "batch" "networking.k8s.io" "autoscaling") "resources" (list "deployments" "replicasets" "statefulsets" "daemonsets" "jobs" "cronjobs" "ingresses" "networkpolicies" "horizontalpodautoscalers") }}
+{{- if .Values.kubernetes.clusterWide }}
+{{- $clusterReads := dict "apiGroups" (list "") "resources" (list "namespaces" "nodes") }}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "micold-edge.fullname" . }}-{{ .Release.Namespace }}-read
+  labels:
+    {{- include "micold-edge.labels" . | nindent 4 }}
+rules:
+  {{- range (list $reads $apps $clusterReads) }}
+  - apiGroups: {{ toJson .apiGroups }}
+    resources: {{ toJson .resources }}
+    verbs:
+      - get
+      - list
+      - watch
+  {{- end }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ include "micold-edge.fullname" . }}-{{ .Release.Namespace }}-read
+  labels:
+    {{- include "micold-edge.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ include "micold-edge.fullname" . }}-{{ .Release.Namespace }}-read
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "micold-edge.fullname" . }}
+    namespace: {{ .Release.Namespace }}
+{{- else }}
+{{- range $ns := splitList "\n" (include "micold-edge.namespaces" .) }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ include "micold-edge.fullname" $root }}-read
+  namespace: {{ $ns }}
+  labels:
+    {{- include "micold-edge.labels" $root | nindent 4 }}
+rules:
+  {{- range (list $reads $apps) }}
+  - apiGroups: {{ toJson .apiGroups }}
+    resources: {{ toJson .resources }}
+    verbs:
+      - get
+      - list
+      - watch
+  {{- end }}
+  {{- if and $root.Values.kubernetes.allowWrite $root.Values.kubernetes.writeVerbs }}
+  - apiGroups: {{ toJson (concat $reads.apiGroups $apps.apiGroups) }}
+    resources: {{ toJson (concat $reads.resources $apps.resources) }}
+    verbs:
+      {{- range $root.Values.kubernetes.writeVerbs }}
+      - {{ . }}
+      {{- end }}
+  {{- end }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "micold-edge.fullname" $root }}-read
+  namespace: {{ $ns }}
+  labels:
+    {{- include "micold-edge.labels" $root | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ include "micold-edge.fullname" $root }}-read
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "micold-edge.fullname" $root }}
+    namespace: {{ $root.Release.Namespace }}
+{{- end }}
+{{- end }}
+{{- end }}

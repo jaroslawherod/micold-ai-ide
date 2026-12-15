@@ -24,6 +24,8 @@ export interface PendingConfirmation {
   /** A worktree delete: files and commits it would lose. */
   unsavedFiles?: number;
   unpushedCommits?: number;
+  /** The agent's call no longer waits; it applies the answer when it asks again, and `expiresInMs` is the retained period's time left (#2349). */
+  retained: boolean;
 }
 
 export interface OrchestratorApi {
@@ -37,6 +39,8 @@ export interface OrchestratorApi {
   readSession(ref: SessionRef, options?: TranscriptOptions): Promise<ContentEntry[]>;
   /** Connection state for the banner. */
   connection: { get(): ConnectionState; subscribe(cb: (s: ConnectionState) => void): Unsubscribe };
+  /** The signed-in caller's role (#1736 FR-001): from `auth_ok`, then each `role_changed`. */
+  caller: { get(): CallerRole; subscribe(cb: (role: CallerRole) => void): Unsubscribe };
   /** Leave `offline` and connect again now. */
   retry(): void;
   /** The agent provider ids a daemon offers, in its order (#2061 FR-001). */
@@ -658,6 +662,19 @@ export interface DaemonCert {
 
 /** A user's role (#1733). */
 export type UserRole = "owner" | "operator" | "viewer";
+
+/** The signed-in caller's role as the client knows it (#1736): `unknown` until the server says. */
+export type CallerRole = UserRole | "unknown";
+
+/** The one rule the UI asks (#1736 FR-002): only an owner or operator may change anything. */
+export function mayChange(role: CallerRole): boolean {
+  return role === "owner" || role === "operator";
+}
+
+/** A role string from the wire as the client holds it: anything it does not know is `unknown`. */
+export function callerRoleOf(role: unknown): CallerRole {
+  return role === "owner" || role === "operator" || role === "viewer" ? role : "unknown";
+}
 
 /** One sign-in identity linked to a user (#1953 FR-001). */
 export interface UserIdentity {

@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use micold_core::overview::PrCounts;
+use micold_core::pr_list::PrCounts;
 use micold_core::pull_request::{parse_status, split_response, ReadingFailure, StatusReading};
 
 fn branches(names: &[&str]) -> Vec<String> {

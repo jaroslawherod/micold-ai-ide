@@ -27,7 +27,9 @@ use micold_core::plan_usage::UsageReading;
 use micold_core::project_identity::ProjectIdentity;
 
 use super::db::projects::Reconcile;
-use micold_core::project_registry::{ProjectEntry, ProjectTokenChoice};
+use micold_core::project_registry::{
+    ProjectEntry, ProjectJira, ProjectTokenChoice, ProjectTracker, TrackerKind,
+};
 use micold_core::prompt_template::{render_text, WorktreeFacts};
 use micold_core::protocol::messages::{
     ActivitySignal, CatalogSnapshot, ClientMsg, DaemonMsg, DaemonSettings, ErrorKind, HeldToken,
@@ -49,6 +51,7 @@ use tokio::sync::mpsc;
 
 use micold_core::scoped_credential::SecretToken;
 
+use super::github_api::Issues;
 use super::list::{self, Conversation, LIST_DEADLINE};
 use super::review_relay;
 use super::setup::{self, SetupHandle};
@@ -375,6 +378,10 @@ pub trait LinkDirectory: Send + Sync {
     fn enrollment_service(
         &self,
     ) -> Option<Arc<micold_core::orchestrator::enroll::EnrollmentService>> {
+        None
+    }
+    /// The provisioning service (#1957), where provisioning is enabled.
+    fn provisioning(&self) -> Option<Arc<super::provisioning::ProvisioningService>> {
         None
     }
     /// The time the enrollment rules read, Unix seconds.
@@ -924,6 +931,8 @@ pub struct InProcess {
     tokens: Option<Arc<super::tokens::TokenService>>,
     /// The GitHub API the reads go to (#2126, FR-018).
     github_api: String,
+    /// Where the orchestrator reads a project's Jira tickets with its token (#2341).
+    jira: super::jira_api::JiraReader,
     /// Each project's setup command, by daemon and project id (#2061 M6a2), when there is no
     /// store to keep it in (`tokens` is `None`): the daemon holds it in memory only, so it is sent
     /// again before a run or a worktree's creation.
@@ -945,6 +954,7 @@ impl InProcess {
             serials: Mutex::default(),
             tokens: None,
             github_api: super::github_api::base_url(),
+            jira: super::jira_api::JiraReader::default(),
             setup_commands: Mutex::default(),
             setup_locks: Mutex::default(),
         }
@@ -959,6 +969,12 @@ impl InProcess {
     /// This directory, reading GitHub at `base` (#2126, FR-018).
     pub fn with_github_api(mut self, base: String) -> Self {
         self.github_api = base;
+        self
+    }
+
+    /// This directory, reading a project's Jira tickets through `jira` (#2341).
+    pub fn with_jira(mut self, jira: super::jira_api::JiraReader) -> Self {
+        self.jira = jira;
         self
     }
 
@@ -1941,7 +1957,7 @@ impl InProcess {
         Ok((conversation, path))
     }
 
-    /// The desktop's open-project gate (FR-001a): the daemon's git must call `path` a repository
+    /// The open-project gate (FR-001a): the daemon's git must call `path` a repository
     /// root, because `ProjectAdd` itself takes any folder.
     async fn add(&self, daemon: &str, path: &str) -> Result<(), ApiError> {
         // Stored as given, so one repository typed two ways would be two projects: take only an
@@ -2260,6 +2276,17 @@ impl InProcess {
         conversation: &mut Conversation,
         ask: &ClientMsg,
     ) -> Result<OperationResult, ApiError> {
+        self.github_read_issues(conversation, ask, Issues::DaemonSwitch)
+            .await
+    }
+
+    /// [`Self::github_read`] with its issues from `issues` (#2341).
+    async fn github_read_issues(
+        &self,
+        conversation: &mut Conversation,
+        ask: &ClientMsg,
+        issues: Issues,
+    ) -> Result<OperationResult, ApiError> {
         let Some(tokens) = self.tokens.clone() else {
             return Self::github(conversation, ask).await;
         };
@@ -2268,7 +2295,7 @@ impl InProcess {
         };
         let (base, ask) = (self.github_api.clone(), ask.clone());
         let read = tokio::task::spawn_blocking(move || {
-            super::github_api::answer(&base, &tokens, &catalog, &settings, &ask)
+            super::github_api::answer(&base, &tokens, &catalog, &settings, &issues, &ask)
         });
         match tokio::time::timeout(GITHUB_DEADLINE, read).await {
             Ok(Ok(Ok(answer))) => Ok(answer),
@@ -2287,17 +2314,28 @@ impl InProcess {
         project: &str,
         search: Option<&str>,
     ) -> Result<IssueListing, ApiError> {
-        let (mut conversation, path) = self.project(daemon, project).await?;
+        let (mut conversation, catalog) = self.welcome(daemon).await?;
+        let found = find_project(&catalog, project)?;
+        let from = match self.effective_tracker(&found.identity).await? {
+            EffectiveTracker::Daemon => Issues::DaemonSwitch,
+            EffectiveTracker::Registry { tracker, .. } => match tracker.kind {
+                TrackerKind::GithubIssues => Issues::Tracker(tracker.github.repository),
+                TrackerKind::Jira => return Err(tracker_refusal(TrackerKind::Jira)),
+                TrackerKind::None => return Err(tracker_refusal(TrackerKind::None)),
+            },
+        };
         let list = ClientMsg::IssueList {
             req: REQ,
-            project: path,
+            project: found.path.clone(),
             search: search.map(str::to_owned),
         };
         let OperationResult::Issues {
             issues,
             total_open,
             complete,
-        } = self.github_read(&mut conversation, &list).await?
+        } = self
+            .github_read_issues(&mut conversation, &list, from)
+            .await?
         else {
             return Err(ApiError::new(ErrorCode::Internal, "no issue list"));
         };
@@ -2324,20 +2362,38 @@ impl InProcess {
         let (mut conversation, catalog) = self.welcome(daemon).await?;
         let found = find_project(&catalog, project)?;
         let path = found.path.clone();
-        if self.takes_work_orders(daemon) {
-            self.push_jira(&mut conversation, &found.identity, &path)
-                .await?;
-        }
-        let list = ClientMsg::TicketList {
-            req: REQ,
-            project: path,
-            search: search.map(str::to_owned),
+        let read = match self.effective_tracker(&found.identity).await? {
+            EffectiveTracker::Daemon => None,
+            EffectiveTracker::Registry { tracker, jira } => match tracker.kind {
+                TrackerKind::GithubIssues => {
+                    return Err(tracker_refusal(TrackerKind::GithubIssues))
+                }
+                TrackerKind::None => return Err(tracker_refusal(TrackerKind::None)),
+                // With no token held, relayed to the daemon (no daemon announces
+                // `issue-tracker/1` yet, contracts/client-api.md).
+                TrackerKind::Jira => self.jira_read(&found.identity, jira, search).await?,
+            },
+        };
+        let read = match read {
+            Some(read) => read,
+            None => {
+                if self.takes_work_orders(daemon) {
+                    self.push_jira(&mut conversation, &found.identity, &path)
+                        .await?;
+                }
+                let list = ClientMsg::TicketList {
+                    req: REQ,
+                    project: path,
+                    search: search.map(str::to_owned),
+                };
+                Self::github(&mut conversation, &list).await?
+            }
         };
         let OperationResult::Tickets {
             tickets,
             total_open,
             complete,
-        } = Self::github(&mut conversation, &list).await?
+        } = read
         else {
             return Err(ApiError::new(ErrorCode::Internal, "no ticket list"));
         };
@@ -2356,6 +2412,73 @@ impl InProcess {
         Ok((tickets, total_open, complete))
     }
 
+    /// The registry's row of `identity`; `None` with no store or no row.
+    async fn registry_row(
+        &self,
+        identity: &ProjectIdentity,
+    ) -> Result<Option<super::db::projects::ProjectRow>, ApiError> {
+        let Some(tokens) = self.tokens.clone() else {
+            return Ok(None);
+        };
+        let wanted = identity.as_str().to_owned();
+        Ok(tokio::task::spawn_blocking(move || tokens.projects.list())
+            .await
+            .map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))?
+            .map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))?
+            .into_iter()
+            .find(|row| row.identity == wanted))
+    }
+
+    /// The tracker a read of project `identity` follows (#2341, FR-010): the registry's, read once
+    /// per request, else the serving daemon's switches.
+    async fn effective_tracker(
+        &self,
+        identity: &ProjectIdentity,
+    ) -> Result<EffectiveTracker, ApiError> {
+        Ok(match self.registry_row(identity).await? {
+            Some(super::db::projects::ProjectRow {
+                tracker: Some(tracker),
+                jira,
+                ..
+            }) => EffectiveTracker::Registry { tracker, jira },
+            _ => EffectiveTracker::Daemon,
+        })
+    }
+
+    /// Project `identity`'s tickets read by the orchestrator with the Jira API token it holds
+    /// (#2341, FR-005), from its Jira settings `jira`; `None` when it holds no token.
+    async fn jira_read(
+        &self,
+        identity: &ProjectIdentity,
+        jira: Option<ProjectJira>,
+        search: Option<&str>,
+    ) -> Result<Option<OperationResult>, ApiError> {
+        let Some(tokens) = self.tokens.clone() else {
+            return Ok(None);
+        };
+        let (reader, identity) = (self.jira.clone(), identity.as_str().to_owned());
+        let search = search.map(str::to_owned);
+        let read = tokio::task::spawn_blocking(move || {
+            let token = tokens.jira_tokens.read(&identity)?;
+            Some(super::jira_api::answer(
+                &reader,
+                jira.as_ref(),
+                &token,
+                search.as_deref(),
+            ))
+        });
+        match tokio::time::timeout(GITHUB_DEADLINE, read).await {
+            Ok(Ok(None)) => Ok(None),
+            Ok(Ok(Some(Ok(answer)))) => Ok(Some(answer)),
+            Ok(Ok(Some(Err(refusal)))) => Err(ApiError::refused(refusal.code, refusal.message)),
+            Ok(Err(e)) => Err(ApiError::new(ErrorCode::Internal, e.to_string())),
+            Err(_) => Err(ApiError::new(
+                ErrorCode::Timeout,
+                "Jira did not answer in time",
+            )),
+        }
+    }
+
     /// Give `daemon` the Jira settings the registry holds for `identity` (`path` there) before a
     /// read that needs them (#2279): they otherwise reach it only with a work order, and a ticket
     /// list is asked before any order exists. Each part is sent only when it differs from the
@@ -2367,19 +2490,10 @@ impl InProcess {
         path: &std::path::Path,
     ) -> Result<(), ApiError> {
         use micold_core::settings::{JiraBaseUrlChange, JiraChange, JiraConnectionChange};
-        let Some(tokens) = self.tokens.clone() else {
-            return Ok(());
-        };
         let Some((_, held)) = conversation.welcomed().cloned() else {
             return Err(ApiError::new(ErrorCode::Internal, "no Welcome read"));
         };
-        let wanted = identity.as_str().to_owned();
-        let row = tokio::task::spawn_blocking(move || tokens.projects.list())
-            .await
-            .map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))?
-            .map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))?
-            .into_iter()
-            .find(|row| row.identity == wanted);
+        let row = self.registry_row(identity).await?;
         let Some(jira) = row.and_then(|row| row.jira) else {
             return Ok(());
         };
@@ -2929,16 +3043,27 @@ impl InProcess {
 
     async fn reviews(&self, daemon: &str, project: &str) -> Result<ReviewListing, ApiError> {
         use micold_core::protocol::messages as wire;
-        let (mut conversation, path) = self.project(daemon, project).await?;
+        let (mut conversation, catalog) = self.welcome(daemon).await?;
+        let found = find_project(&catalog, project)?;
+        // Issue rows only for *GitHub issues* (#2341); pull request rows whatever the tracker.
+        let from = match self.effective_tracker(&found.identity).await? {
+            EffectiveTracker::Daemon => Issues::DaemonSwitch,
+            EffectiveTracker::Registry { tracker, .. } => match tracker.kind {
+                TrackerKind::GithubIssues => Issues::Tracker(tracker.github.repository),
+                TrackerKind::Jira | TrackerKind::None => Issues::Off,
+            },
+        };
         let ask = ClientMsg::ReviewStatus {
             req: REQ,
-            project: path,
+            project: found.path.clone(),
         };
         let OperationResult::ReviewStatus {
             rows,
             pull_requests,
             issues,
-        } = self.github_read(&mut conversation, &ask).await?
+        } = self
+            .github_read_issues(&mut conversation, &ask, from)
+            .await?
         else {
             return Err(ApiError::new(ErrorCode::Internal, "no review status"));
         };
@@ -3408,8 +3533,8 @@ impl InProcess {
         Ok(web_diff(diff))
     }
 
-    /// The directory is named from the branch (`naming::dir_name_from_branch`), as the desktop
-    /// named it, so the new location's id is known before the feed shows it.
+    /// The directory is named from the branch (`naming::dir_name_from_branch`),
+    /// so the new location's id is known before the feed shows it.
     async fn worktree(
         &self,
         daemon: &str,
@@ -3837,6 +3962,10 @@ impl LinkDirectory for InProcess {
         self.shared.enrollment().cloned()
     }
 
+    fn provisioning(&self) -> Option<Arc<super::provisioning::ProvisioningService>> {
+        self.shared.provisioning().cloned()
+    }
+
     fn enrollment_now(&self) -> u64 {
         self.shared.wall_secs()
     }
@@ -3931,11 +4060,18 @@ impl LinkDirectory for InProcess {
                 ListRows::Projects(rows) => rows,
                 _ => Vec::new(),
             };
+            // `None` when the store did not answer: the rows of the last list stay.
+            let provisioned = match self.shared.provisioning() {
+                Some(service) => service.rows().await.ok(),
+                None => Some(Vec::new()),
+            };
             let mut last = self
                 .last
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            *last = snapshot_of(&records, &answered, &last);
+            let mut next = snapshot_of(&records, &answered, &last);
+            next.provisioned = provisioned.unwrap_or_else(|| last.provisioned.clone());
+            *last = next;
             last.clone()
         }
         .boxed()
@@ -3956,6 +4092,12 @@ impl LinkDirectory for InProcess {
             tokio::select! {
                 () = self.shared.changed() => {}
                 () = self.watches.changed() => {}
+                () = async {
+                    match self.shared.provisioning() {
+                        Some(service) => service.changed().await,
+                        None => std::future::pending().await,
+                    }
+                } => {}
             }
         }
         .boxed()
@@ -4427,7 +4569,7 @@ impl LinkDirectory for InProcess {
 }
 
 /// The web's plan usage: the windows of `reading` still current at `now`, with the headline the
-/// desktop's indicator picks; `None` once none is (#2061 M6c2).
+/// usage indicator picks; `None` once none is (#2061 M6c2).
 fn web_plan_usage(reading: Option<UsageReading>, warn_percent: u8, now: i64) -> Option<PlanUsage> {
     let current = reading?.current(now)?;
     Some(PlanUsage {
@@ -4445,6 +4587,31 @@ fn web_plan_usage(reading: Option<UsageReading>, warn_percent: u8, now: i64) -> 
             })
             .collect(),
     })
+}
+
+/// The tracker a read of a project follows (#2341).
+enum EffectiveTracker {
+    /// None set in the registry (or no registry): the serving daemon's switches, as before.
+    Daemon,
+    /// The registry's setting, with the project's Jira settings.
+    Registry {
+        tracker: ProjectTracker,
+        jira: Option<ProjectJira>,
+    },
+}
+
+/// The refusal of a read the project's tracker `kind` does not serve (contracts/client-api.md):
+/// `tracker_none` for *None*, else `tracker_other`.
+fn tracker_refusal(kind: TrackerKind) -> ApiError {
+    match kind {
+        TrackerKind::None => {
+            ApiError::refused("tracker_none", "the project's Issue tracker is set to None")
+        }
+        _ => ApiError::refused(
+            "tracker_other",
+            "the project's Issue tracker is another tracker",
+        ),
+    }
 }
 
 /// The project `project` names in `catalog`; `not_found` when there is none.
@@ -5160,6 +5327,7 @@ mod tests {
             Arc::new(super::super::SystemClock),
             micold_core::orchestrator::Registry::default(),
             saves,
+            Arc::new(micold_core::orchestrator::metrics::Metrics::default()),
         );
         (InProcess::new(Arc::new(shared)), saving)
     }

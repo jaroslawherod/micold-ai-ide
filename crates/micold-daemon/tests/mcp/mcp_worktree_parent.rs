@@ -308,6 +308,45 @@ async fn a_restart_keeps_the_link() {
     );
 }
 
+/// #2478: the refresh that follows a restart reconciles the stored ids against what discovery
+/// finds, and must not retire a link because the worktrees directory was unreadable at that moment.
+#[tokio::test]
+async fn a_restart_then_a_refresh_keeps_the_link() {
+    let f = Fixture::new().await;
+    f.create(sid(3), "c1", json!({})).await;
+    f.create(sid(1), "c2", json!({})).await;
+    let reloaded = restarted(&f);
+    reloaded.refresh_worktrees(f.path());
+    let views = reloaded.worktree_parent_views(f.path());
+    assert_eq!(views["c1"].name, "w");
+    assert_eq!(views["c1"].state.as_str(), "known");
+    assert_eq!(views["c2"].name, "default");
+}
+
+/// #2478: a restart while the worktrees directory cannot be listed (not mounted yet) finds no
+/// worktree at all; that is not their deletion, so the links stay.
+#[tokio::test]
+async fn a_refresh_that_cannot_see_the_worktrees_directory_keeps_the_links() {
+    let f = Fixture::new().await;
+    f.create(sid(3), "c1", json!({})).await;
+    let reloaded = restarted(&f);
+    let root = f.path().join(".claude/worktrees");
+    let hidden = f.path().join(".claude/worktrees-hidden");
+    let (meta, meta_hidden) = (
+        f.path().join(".git/worktrees"),
+        f.path().join(".git/wt-hidden"),
+    );
+    std::fs::rename(&root, &hidden).unwrap();
+    std::fs::rename(&meta, &meta_hidden).unwrap();
+    reloaded.refresh_worktrees(f.path());
+    std::fs::rename(&hidden, &root).unwrap();
+    std::fs::rename(&meta_hidden, &meta).unwrap();
+    reloaded.refresh_worktrees(f.path());
+    let views = reloaded.worktree_parent_views(f.path());
+    assert_eq!(views["c1"].name, "w");
+    assert_eq!(views["c1"].state.as_str(), "known");
+}
+
 // --- US4: the catalog carries the parent for the sidebar --------------------------------------
 
 /// The parent label the catalog snapshot gives worktree `dir`.
@@ -388,13 +427,17 @@ async fn deleting_a_child_drops_its_entries() {
 async fn session_rows_carry_the_worktrees_parent_independent_of_origin() {
     let f = Fixture::new().await;
     f.state.refresh_worktrees(f.path());
-    f.state.record_worktree_parent(
-        f.path(),
-        "kid",
-        Some(&micold_core::worktree_parent::ParentChoice::Worktree(
-            "w".into(),
-        )),
-    );
+    let placed = f
+        .state
+        .place_worktree(
+            f.path(),
+            Some(micold_core::worktree_parent::ParentChoice::Worktree(
+                "w".into(),
+            )),
+        )
+        .unwrap();
+    f.state
+        .record_worktree_parent(f.path(), "kid", placed.as_ref());
     let sessions = f.call(sid(1), "list_sessions", json!({})).await;
     let rows = sessions["sessions"].as_array().unwrap();
     let of = |n: u128| {

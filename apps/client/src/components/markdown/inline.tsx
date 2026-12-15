@@ -49,7 +49,17 @@ export function plainText(tokens: Token[] | undefined): string {
 
 /** The children of a run of inline tokens, flat: a `text` token's own tokens join the run. */
 export function inlineNodes(tokens: Token[] | undefined, ctx: InlineContext, prefix = ""): React.ReactNode[] {
-  return (tokens ?? []).flatMap((token, i) => inlineNode(token, ctx, `${prefix}${i}`));
+  return (tokens ?? []).flatMap((token, i, all) =>
+    isPartialDestination(token, all[i - 1]) ? token.raw : inlineNode(token, ctx, `${prefix}${i}`),
+  );
+}
+
+/**
+ * A bare-URL autolink right after `](` (or `](<`) is the destination of a link still being typed
+ * (research R1, US3 scenario 4): it shows as written, not as a live link to a truncated URL.
+ */
+function isPartialDestination(token: Token, before: Token | undefined): boolean {
+  return token.type === "link" && !/^[[<]/.test(token.raw) && before?.type === "text" && /\]\(<?$/.test(before.raw);
 }
 
 function span(key: string, style: object, children: React.ReactNode) {

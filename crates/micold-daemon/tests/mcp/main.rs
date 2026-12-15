@@ -12,6 +12,7 @@ mod mcp_binding_file_mode;
 mod mcp_confirmations;
 mod mcp_create_worktree;
 mod mcp_create_worktree_setup;
+mod mcp_depth_limit;
 mod mcp_endpoint;
 mod mcp_lifecycle_tools;
 mod mcp_read_tools;

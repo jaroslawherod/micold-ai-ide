@@ -1,0 +1,10 @@
+kind: status
+about: A progress message from a unit to its parent. It asks for nothing; a question is a `q`, a stop is a `blocked`.
+fields:
+  msg: {type: "const:STATUS", example: STATUS}
+  unit: {type: string, example: u2484}
+  issue: {type: int, example: 2484}
+  state: {type: "enum:state", example: running}
+  summary: {type: string, example: "Schemas merged, writers next", about: "one line"}
+  pr: {type: int, required: false}
+  next: {type: text, required: false, about: "the next action"}

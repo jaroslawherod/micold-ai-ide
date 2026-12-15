@@ -54,6 +54,9 @@ directory on this computer, mounted into the cluster:
 one. A kept cluster made for another directory, or before this directory existed, is refused with
 a message to delete it first.
 
+- `MICOLD_LOCAL_DAEMONS=N` runs N daemons, a whole number from 1 to 8 (default 2, kind mode only). Any other
+  value is refused before the cluster is touched. Lowering it keeps the removed daemons' data
+  directories, and those daemons show offline.
 - `MICOLD_LOCAL_EPHEMERAL=1` deletes the cluster when the command stops (the data directory stays).
 - `MICOLD_LOCAL_KEEP` is ignored: keeping the cluster is now the default.
 - After a reboot the cluster's node is stopped: run the command again and it starts the node and
@@ -104,13 +107,16 @@ starts a structured Claude Code session in it with a short first prompt, as **Ne
 issue does, and prints what the transcript shows (it uses a little of your Claude plan, and keeps
 the worktree).
 
-Claude Code in the daemon must be signed in once. On the local stack:
+Claude Code in each daemon must be signed in once: every daemon keeps its own sign-in. The start-up
+summary prints one command per daemon; on the local stack, with two daemons, sign in to each:
 
 ```sh
 kubectl --context kind-micold-local -n micold exec -it deployment/micold-orchestrator -c daemon-0 -- claude auth login
+kubectl --context kind-micold-local -n micold exec -it deployment/micold-orchestrator -c daemon-1 -- claude auth login
 ```
 
-The sign-in is kept on the data volume for every later session.
+The sign-in is kept on the data volume for every later session. `mise run doctor` reports each daemon
+by name and names the ones that are not signed in.
 
 ## Without Kubernetes: local processes
 
@@ -144,6 +150,29 @@ The session's header starts with a back arrow to the Overview, then where the se
 worktree › session*. The project name goes to the Overview and the worktree name opens that worktree's
 changes. The header's other actions are icon buttons; **Rename worktree** and **End session** are in
 its ⋮ menu.
+
+### As a viewer
+
+Someone with the **Viewer** role reads a session but does not change it. The transcript shows and
+updates live, as it does for anyone, but there is no composer below it (no prompt field and no model,
+effort or mode chips), the header has no ⋮ menu (no **Rename worktree** or **End session**), and a
+permission prompt or a question shows as information with no **Allow** or **Deny**. A terminal
+session shows the notice *You are a viewer: you can read this session, but not use its terminal*
+instead of the terminal; no terminal is opened for a viewer. Until the client knows the role (just
+after it connects) it shows the session the same way.
+
+The rest of the app is read only too. The sidebar and the drawer offer no **New session** button or
+Alt+N shortcut, no new worktree, **Add project**, project **Setup** or **Forget** action, and no setup
+status on a worktree row; the Overview's empty state has no **New session** or **Add project** button.
+The Changes view shows the diffs, but has no review bar (no **Send to session**), no **Mark reviewed**,
+no review drawer and no way to add a line comment. **Settings** opens (the back control works) and
+shows the notice *You are a viewer: you can read sessions, but settings are only for people who may
+change things* in place of its sections.
+
+When the owner changes your role, an open session shows or hides these controls within about five
+seconds, without a reload: raised to **Operator**, the composer, actions and the app-wide controls appear; lowered to
+**Viewer**, they vanish. An **Owner** or **Operator** sees the session as described above. The roles
+are in [Orchestrator mode](orchestrator-mode.md#manage-people-owner-only).
 
 ## Structured agent sessions
 
@@ -180,6 +209,10 @@ already had keep the kind they were created with.
   INI, diff, Go, HTML and XML, CSS, SQL and Markdown, also under their usual short names (`ts`,
   `py`, `golang`, `jsonc` and the like). A block still being written, a block with no or another
   language, and a block over 20,000 characters stay plain.
+- **While the agent writes**: a reply grows in place, and the parts already shown stay where they
+  are. An open code block grows as code, without its fence characters. A link or an emphasis shows
+  as typed, such as `[text](http://ex` or `**word`, until it is complete, then as a link or in bold.
+  A table's header row shows as text until the dashed line under it arrives.
 - **Tool cards**: each tool call and its result are one card with the tool's name, a one-line summary
   of what it was asked to do, and a status: **Running** while the result has not arrived, **Done**, or
   **Failed** when the result is an error (an icon and the word, not colour alone). Cards start
@@ -417,7 +450,7 @@ report their own session.
   the one the header's name and actions belong to); click into the other pane, or its **Switch
   to** button, to make it the active one. **One pane** goes back to one terminal. Opening any other
   session shows it alone; coming back to one of the two shows both again.
-- **Dropping files**: unlike the desktop app, dropping a file onto a terminal does not paste its
+- **Dropping files**: dropping a file onto a terminal does not paste its
   path, because a browser does not tell the page where a dropped file lives. Paste a path as text
   instead.
 - **Switching sessions**: choosing another session in the list shows it at once; a terminal you
@@ -432,7 +465,7 @@ report their own session.
   text drawn over it.
 - **Rename worktree**: choose **Rename worktree** in the session header's ⋮ menu on a session to give it a name; clear the name to go back to its
   label, or **Untitled session**. The name belongs to the session's location (its worktree), so
-  sessions in the same worktree share it, as on the desktop. A session at the project root cannot
+  sessions in the same worktree share it. A session at the project root cannot
   be renamed.
 - **Lost connection**: the terminal says it is reconnecting, and typing while the connection is
   down is not sent: the client says so instead. Once it is back, the terminal resumes where it left
@@ -484,18 +517,18 @@ project added by path keeps its files. A private repository needs the daemon's o
   gets a local branch that tracks it.
 - **From a GitHub issue**: pick one of the project's open issues; type to narrow them by title or
   number (when the project has more open issues than the daemon holds, the search asks GitHub). The
-  branch is named from the issue as the desktop app named it, `<type>/<number>_<title>` (for example
+  branch is named from the issue, `<type>/<number>_<title>` (for example
   `fix/42_login-crashes-on-an-empty-password`; the type comes from the label: `bug` → `fix`,
   `documentation` → `docs`, otherwise `feat`), and you can change it before you create it.
 - **From a Jira ticket**: pick one of the open tickets of the project's Jira connection; type to
   narrow them by summary or key (when the daemon could not hold them all, the search asks Jira). The
-  branch is named as the desktop app named it, `<type>/<key>_<summary>` (for example
+  branch is named `<type>/<key>_<summary>` (for example
   `fix/abc-7_login-fails`; the type comes from the ticket's issue type or labels as for an issue), and
   you can change it.
 
   Jira is read by the daemon that owns the project, with the project's Jira connection from that
   daemon's settings and the API token in a file on the daemon's machine
-  (`<data dir>/jira/<project id>.token`, saved there by the desktop app); the web client never sees the
+  (`<data dir>/jira/<project id>.token`); the web client never sees the
   token. When Jira cannot be read the picker says why: Jira turned off on the daemon, no Jira
   connection for the project, no token file, the token refused, no access, offline, rate-limited, no
   answer in time, or an address that is not Jira Cloud.
@@ -521,8 +554,8 @@ the branch keeps the name made from the issue. A **Structured transcript** sessi
 first message at once, and it shows once at the top of the transcript. In a terminal the prompt is typed once the agent is ready for input; it is
 not typed when the agent would first ask whether to trust the folder, or when it is not ready within
 the daemon's first-prompt wait. No prompt is sent when the session fails to start. The daemon's log
-says why (as for the
-desktop's first prompt: [agent tools](agent-tools.md), *The first prompt*).
+says why (see
+[agent tools](agent-tools.md), *The first prompt*).
 
 A worktree that is not in a normal state shows it beside its name: **folder missing** (its
 directory is gone), **locked**, or **can be pruned**.
@@ -974,7 +1007,7 @@ The orchestrator's own named GitHub tokens, then each online daemon's GitHub tok
   that repository.
 
 The GitHub API address, the container name and the GitHub tokens option of a Kubernetes deployment
-(which delivers the desktop's stored tokens into the pod) are daemon configuration and are not
+(which delivers stored GitHub tokens into the pod) are daemon configuration and are not
 changed from the web client.
 
 ### Users

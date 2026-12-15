@@ -1,5 +1,5 @@
 // Forgetting a project asks first (#2061 US2 scenario 4) and says what happens: it leaves the list,
-// its running sessions stop (as on the desktop), and no file on disk is removed.
+// its running sessions stop, and no file on disk is removed.
 import React from "react";
 import { Button, Dialog, Text } from "react-native-paper";
 import { AppDialog } from "../../components/AppDialog";

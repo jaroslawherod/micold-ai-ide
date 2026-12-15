@@ -8,11 +8,13 @@
 
 use std::ffi::OsString;
 use std::io;
+use std::num::NonZeroU32;
 use std::path::PathBuf;
 
 use micold_core::client_api::origin::OriginAllowList;
 use micold_core::endpoint::Endpoint;
 use micold_core::orchestrator::ca::CertLifetime;
+use micold_core::orchestrator::limits::Limit;
 
 /// The variable that sets the data directory when `--data-dir` is absent.
 pub const DATA_DIR_ENV: &str = "MICOLD_ORCHESTRATOR_DATA_DIR";
@@ -59,6 +61,40 @@ pub struct OrchestratorConfig {
     pub link_listener: Option<LinkListenerSettings>,
     /// How people sign in (#1733).
     pub auth: AuthSettings,
+    /// Daemon provisioning (#1957); off unless the file's `[provisioning]` table enables it.
+    pub provisioning: ProvisioningSettings,
+    /// The rate limits and caps (#1742).
+    pub limits: LimitSettings,
+}
+
+/// The `[provisioning]` table with its defaults filled in (#1957).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ProvisioningSettings {
+    /// Whether the orchestrator provisions daemons.
+    pub enabled: bool,
+    /// The URL a provisioned daemon dials the orchestrator on.
+    pub advertise_url: Option<String>,
+    /// The only namespace the Kubernetes adapter writes.
+    pub pod_namespace: Option<String>,
+    /// The daemon image a pod starts from when the settings name none.
+    pub pod_image: Option<String>,
+}
+
+impl ProvisioningSettings {
+    /// The settings `file` gives, defaults elsewhere; an error names the key.
+    pub fn from_file(
+        file: Option<&micold_core::daemon_config::ProvisioningConfig>,
+    ) -> io::Result<Self> {
+        let Some(file) = file else {
+            return Ok(Self::default());
+        };
+        Ok(Self {
+            enabled: file.enabled,
+            advertise_url: file.advertise_url.clone(),
+            pod_namespace: file.pod_namespace.clone(),
+            pod_image: file.pod_image.clone(),
+        })
+    }
 }
 
 /// The sign-in settings (#1733): the file's `[auth]` table with its defaults filled in.
@@ -273,6 +309,55 @@ impl AuthSettings {
     }
 }
 
+/// The orchestrator's limits (#1742): the file's `[limits]` table with its defaults filled in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LimitSettings {
+    /// Requests per second one `/api/ws` connection may send (FR-003); default 20.
+    pub session_requests_per_second: Limit,
+    /// How many requests one connection may send at once; ignored when the rate is `Off`.
+    pub session_request_burst: NonZeroU32,
+}
+
+/// The default session request rate (per second).
+pub const DEFAULT_SESSION_REQUESTS_PER_SECOND: NonZeroU32 = NonZeroU32::new(20).unwrap();
+/// The default session request burst.
+pub const DEFAULT_SESSION_REQUEST_BURST: NonZeroU32 = NonZeroU32::new(100).unwrap();
+
+impl Default for LimitSettings {
+    fn default() -> Self {
+        Self {
+            session_requests_per_second: Limit::On(DEFAULT_SESSION_REQUESTS_PER_SECOND),
+            session_request_burst: DEFAULT_SESSION_REQUEST_BURST,
+        }
+    }
+}
+
+impl LimitSettings {
+    /// The settings `file` (the `[limits]` table) gives, defaults elsewhere; a zero, negative or
+    /// unknown value is an error naming the key (FR-006).
+    pub fn from_file(file: Option<&micold_core::daemon_config::Limits>) -> io::Result<Self> {
+        let mut settings = Self::default();
+        let Some(file) = file else {
+            return Ok(settings);
+        };
+        if let Some(raw) = &file.session_requests_per_second {
+            settings.session_requests_per_second =
+                Limit::parse("limits.session_requests_per_second", raw).map_err(invalid)?;
+        }
+        if let Some(burst) = file.session_request_burst {
+            settings.session_request_burst = u32::try_from(burst)
+                .ok()
+                .and_then(NonZeroU32::new)
+                .ok_or_else(|| {
+                    invalid(format!(
+                        "limits.session_request_burst = {burst}: a burst is a positive integer"
+                    ))
+                })?;
+        }
+        Ok(settings)
+    }
+}
+
 /// Write `text` to `path`, whole or not at all: it is written to a private temporary file (mode
 /// 0600, parent directories made) and linked into place, so a crash leaves no partial key and a
 /// concurrent start-up cannot overwrite the winner's. `false` when `path` already exists.
@@ -385,6 +470,10 @@ pub struct OrchestratorArgs {
     pub link_listener_file: Option<micold_core::daemon_config::LinkListenerConfig>,
     /// The configuration file's `[auth]` table, filled in from the file, not a flag (#1733).
     pub auth_file: Option<micold_core::daemon_config::Auth>,
+    /// The configuration file's `[provisioning]` table, filled in from the file (#1957).
+    pub provisioning_file: Option<micold_core::daemon_config::ProvisioningConfig>,
+    /// The configuration file's `[limits]` table, filled in from the file, not a flag (#1742).
+    pub limits_file: Option<micold_core::daemon_config::Limits>,
 }
 
 impl OrchestratorArgs {
@@ -484,6 +573,8 @@ impl OrchestratorConfig {
         let ops_addr = addr_of(args.ops_addr, "--ops-addr", env, OPS_ADDR_ENV)?;
         let api_addr = addr_of(args.api_addr, "--api-addr", env, API_ADDR_ENV)?;
         let auth = AuthSettings::from_file(args.auth_file.as_ref())?;
+        let provisioning = ProvisioningSettings::from_file(args.provisioning_file.as_ref())?;
+        let limits = LimitSettings::from_file(args.limits_file.as_ref())?;
         if let Some(addr) = api_addr.filter(|addr| !addr.ip().is_loopback()) {
             if auth.providers.is_empty() {
                 return Err(invalid(format!(
@@ -562,6 +653,8 @@ impl OrchestratorConfig {
             cert_lifetime,
             link_listener,
             auth,
+            provisioning,
+            limits,
         })
     }
 
@@ -946,6 +1039,65 @@ mod tests {
     }
 
     #[test]
+    fn without_a_limits_table_the_session_limit_is_20_per_second_burst_100() {
+        let settings = LimitSettings::from_file(None).unwrap();
+        assert_eq!(
+            (
+                settings.session_requests_per_second,
+                settings.session_request_burst.get()
+            ),
+            (Limit::On(NonZeroU32::new(20).unwrap()), 100),
+            "the defaults of data-model Limit policy"
+        );
+    }
+
+    fn limits_table(
+        rate: Option<micold_core::orchestrator::limits::RawLimit>,
+        burst: Option<i64>,
+    ) -> micold_core::daemon_config::Limits {
+        micold_core::daemon_config::Limits {
+            session_requests_per_second: rate,
+            session_request_burst: burst,
+        }
+    }
+
+    #[test]
+    fn the_session_limit_can_be_turned_off_explicitly() {
+        use micold_core::orchestrator::limits::RawLimit;
+        let file = limits_table(Some(RawLimit::Text("off".to_owned())), None);
+        let settings = LimitSettings::from_file(Some(&file)).unwrap();
+        assert_eq!(settings.session_requests_per_second, Limit::Off);
+    }
+
+    #[test]
+    fn a_zero_session_rate_or_burst_fails_startup_naming_the_key() {
+        use micold_core::orchestrator::limits::RawLimit;
+        for (file, key) in [
+            (
+                limits_table(Some(RawLimit::Number(0)), None),
+                "limits.session_requests_per_second",
+            ),
+            (limits_table(None, Some(0)), "limits.session_request_burst"),
+        ] {
+            let error = LimitSettings::from_file(Some(&file)).expect_err("zero is never a limit");
+            assert!(
+                error.to_string().contains(key),
+                "the error names {key}: {error}"
+            );
+        }
+        let file = limits_table(Some(RawLimit::Number(7)), Some(9));
+        let settings = LimitSettings::from_file(Some(&file)).unwrap();
+        assert_eq!(
+            (
+                settings.session_requests_per_second,
+                settings.session_request_burst.get()
+            ),
+            (Limit::On(NonZeroU32::new(7).unwrap()), 9),
+            "given values replace the defaults"
+        );
+    }
+
+    #[test]
     fn the_auth_table_gives_its_values_and_a_bad_one_is_named_by_key() {
         use micold_core::daemon_config::Auth;
         let file = Auth {
@@ -1237,6 +1389,28 @@ mod tests {
         let mut parsed = OrchestratorArgs::parse(&args(list))?;
         parsed.link_listener_file = file;
         OrchestratorConfig::resolve(parsed, &env_of(&[]), &FakeDefaults::default())
+    }
+
+    #[test]
+    fn the_provisioning_table_fills_its_settings_and_defaults() {
+        use micold_core::daemon_config::ProvisioningConfig;
+        let off = resolve(&[], &[]).unwrap().provisioning;
+        assert!(!off.enabled);
+        assert_eq!(off.pod_image, None);
+        let mut parsed = OrchestratorArgs::parse(&args(&[])).unwrap();
+        parsed.provisioning_file = Some(ProvisioningConfig {
+            advertise_url: Some("https://o.example".to_owned()),
+            pod_namespace: Some("sessions".to_owned()),
+            pod_image: Some("registry.example/daemon:1".to_owned()),
+            enabled: true,
+        });
+        let on = OrchestratorConfig::resolve(parsed, &env_of(&[]), &FakeDefaults::default())
+            .unwrap()
+            .provisioning;
+        assert!(on.enabled);
+        assert_eq!(on.advertise_url.as_deref(), Some("https://o.example"));
+        assert_eq!(on.pod_namespace.as_deref(), Some("sessions"));
+        assert_eq!(on.pod_image.as_deref(), Some("registry.example/daemon:1"));
     }
 
     #[test]

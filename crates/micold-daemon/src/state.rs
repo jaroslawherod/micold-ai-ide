@@ -318,6 +318,9 @@ struct Inner {
     /// the text"; it is that the two failures are different failures. This one spends no restart
     /// budget (`attempts: 0`) and is cleared by a start rather than by a survival.
     start_failures: HashMap<SessionId, String>,
+    /// Why the startup resume sweep left a session that was running down (#2479): runtime-only,
+    /// cleared when the session starts. Reported as `resume` by the session tools.
+    resume_skips: HashMap<SessionId, String>,
     /// Messages per session waiting at its gate to be submitted after a resume (BUG-2216): while
     /// any wait, a later message joins the queue rather than overtake them.
     resume_waiting: HashMap<SessionId, usize>,
@@ -490,6 +493,16 @@ struct AttentionRetry {
 /// How often the bind step polls a minting provider's store, and for how long (research R1).
 const BIND_POLL: std::time::Duration = std::time::Duration::from_secs(2);
 const BIND_WINDOW: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// How many bind polls have started in this process. A test hook: a test that asserts a session
+/// stays unbound waits for a poll that began after the state it checks, not for a fixed time.
+static BIND_POLLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// The number of [`DaemonState::bind_minted_conversation`] polls begun so far (test hook).
+#[doc(hidden)]
+pub fn bind_polls_started() -> usize {
+    BIND_POLLS.load(std::sync::atomic::Ordering::SeqCst)
+}
 
 /// The first wait after a failed attention write, doubled on each further failure up to
 /// [`ATTENTION_RETRY_MAX`].
@@ -977,7 +990,7 @@ pub(crate) fn image_reference() -> String {
 /// (`image` non-empty) and `HOME` is something else. sshd resets `HOME` to the image user's passwd
 /// home, so a daemon started through it sent every session's conversations, sign-ins and config
 /// into the image's ephemeral layer, lost with the container (#1459). `None`: nothing to change.
-fn container_home_fix(
+pub fn container_home_fix(
     image: &str,
     micold_home: Option<&std::ffi::OsStr>,
     home: Option<&std::ffi::OsStr>,
@@ -1392,6 +1405,7 @@ impl DaemonState {
                 announced_dead_shells: std::collections::HashSet::new(),
                 worktrees: HashMap::new(),
                 start_failures: HashMap::new(),
+                resume_skips: HashMap::new(),
                 resume_waiting: HashMap::new(),
                 env_received: HashMap::new(),
                 mode_switching: HashMap::new(),
@@ -1501,7 +1515,7 @@ impl DaemonState {
     /// daemon's. A host daemon meets one because the host's state directory is the container's,
     /// mounted (`sandbox::STATE_CONTAINER_DIR`); it must not take the container's CLIs or `PATH`
     /// (1289 FR-008).
-    fn offered_clis(&self) -> Option<micold_core::provision::ai_cli::Offered> {
+    pub fn offered_clis(&self) -> Option<micold_core::provision::ai_cli::Offered> {
         let dir = self.ai_clis_dir.get()?;
         match micold_core::provision::ai_cli::read_offered(dir) {
             Ok(Some(offered)) if offered.clis.iter().any(|c| !c.bin.starts_with(dir)) => None,
@@ -2272,6 +2286,14 @@ impl DaemonState {
     /// The configuration in force, if the daemon started with a file.
     pub fn config_current(&self) -> Option<Arc<micold_core::daemon_config::DaemonConfig>> {
         self.config.get().map(|runtime| runtime.current())
+    }
+
+    /// The maximum worktree depth in force (spec 2286, FR-001), read on every call so a live edit
+    /// applies to the next create: 3 when the daemon started without a file.
+    pub fn max_depth(&self) -> micold_core::depth::MaxDepth {
+        self.config_current()
+            .map(|config| config.session.max_depth())
+            .unwrap_or_default()
     }
 
     /// This daemon's start script as its configuration file names it now (not as the watcher last
@@ -4113,7 +4135,7 @@ impl DaemonState {
     /// Answer window `id`'s claim of attention event `seq` of `session` (feature 039, W1.4): send
     /// it `AttentionGranted` when no window has claimed that event before, and nothing otherwise.
     /// An unknown session, or a sequence the session has not reached, is not answered. Nor is a
-    /// claim whose event's kind does not notify now: the **Desktop notifications** setting or the
+    /// claim whose event's kind does not notify now: the **Notifications** setting or the
     /// kind's own switch is off (W4.2, FR-027; feature 613, C11). The grant names the kind.
     pub fn claim_attention(&self, id: ClientId, session: SessionId, seq: u64) {
         let granted = {
@@ -5369,7 +5391,7 @@ impl DaemonState {
     /// sandbox (in its container, [`Self::set_in_sandbox`], with an `offered.json` of its own),
     /// where concurrent installs into the one home break. Host and remote daemons run setups
     /// concurrently (1289), even a host daemon that sees the container's offer through the mount.
-    pub(crate) fn setup_turn(&self) -> Option<Arc<tokio::sync::Mutex<()>>> {
+    pub fn setup_turn(&self) -> Option<Arc<tokio::sync::Mutex<()>>> {
         if !self.in_sandbox.load(Ordering::Relaxed) {
             return None;
         }
@@ -5476,18 +5498,24 @@ impl DaemonState {
         }
     }
 
-    /// Wait for the user to confirm an agent's destructive request (feature 034, FR-014).
+    /// Wait for the user to confirm an agent's destructive request (feature 034, FR-014; feature
+    /// 2349).
     ///
     /// With no window connected the answer is [`ConfirmOutcome::NoWindow`] at once and nothing is
     /// broadcast. Otherwise every window is shown the prompt and this waits for the first answer,
-    /// the 60 s deadline, or the target or caller going away; every exit withdraws the prompt from
-    /// every window. Dropping the future — the agent's HTTP connection closed — abandons the
-    /// request and withdraws it too.
+    /// the 60 s deadline, or the target or caller going away. At the deadline the prompt is
+    /// retained, not withdrawn: it is announced again with the retained period's time left, stays
+    /// answerable until then, and this answers [`ConfirmOutcome::Pending`] with its id (FR-001,
+    /// FR-002). Dropping the future while it waits — the agent's HTTP connection closed —
+    /// abandons the request and withdraws it.
     ///
     /// [`ConfirmOutcome::NoWindow`]: crate::mcp::confirm::ConfirmOutcome::NoWindow
+    /// [`ConfirmOutcome::Pending`]: crate::mcp::confirm::ConfirmOutcome::Pending
     pub async fn confirm(
-        &self,
+        self: &Arc<Self>,
         request: crate::mcp::confirm::ConfirmRequest,
+        key: crate::mcp::confirm::CallKey,
+        binding: crate::mcp::confirm::Binding,
     ) -> crate::mcp::confirm::ConfirmOutcome {
         use crate::mcp::confirm::ConfirmOutcome;
 
@@ -5496,24 +5524,29 @@ impl DaemonState {
             if inner.clients.is_empty() {
                 return ConfirmOutcome::NoWindow;
             }
-            let opened = inner
-                .confirmations
-                .open(request, tokio::time::Instant::now());
+            let opened =
+                inner
+                    .confirmations
+                    .open(request, key, binding, tokio::time::Instant::now());
             for client in inner.clients.values() {
+                for withdrawn in &opened.withdrawn {
+                    let _ = client.tx.send(Frame::Control(withdrawn.clone()));
+                }
                 let _ = client.tx.send(Frame::Control(opened.prompt.clone()));
             }
             opened
         };
 
-        /// Withdraws the prompt if the waiter is dropped before it resolves.
+        /// Withdraws the prompt if the waiter is dropped while the first call waits.
         struct Abandon<'a> {
             state: &'a DaemonState,
             id: u64,
         }
         impl Drop for Abandon<'_> {
             fn drop(&mut self) {
-                self.state
-                    .resolve_confirmation(self.id, ConfirmOutcome::Abandoned);
+                let mut inner = self.state.lock();
+                let withdrawn = inner.confirmations.abandon(self.id);
+                DaemonState::broadcast_locked(&inner, withdrawn.into_iter().collect());
             }
         }
         let _abandon = Abandon {
@@ -5527,14 +5560,116 @@ impl DaemonState {
             // The registry dropped the sender without an answer; it never does.
             Ok(Err(_)) => ConfirmOutcome::Abandoned,
             Err(_elapsed) => {
-                if self.resolve_confirmation(opened.id, ConfirmOutcome::TimedOut) {
-                    ConfirmOutcome::TimedOut
-                } else {
+                let retained = {
+                    let mut inner = self.lock();
+                    let retained = inner
+                        .confirmations
+                        .retain(opened.id, tokio::time::Instant::now());
+                    if let Some((prompt, _)) = &retained {
+                        Self::broadcast_locked(&inner, vec![prompt.clone()]);
+                    }
+                    retained
+                };
+                match retained {
+                    Some((_, until)) => {
+                        self.expire_confirmation_at(opened.id, until);
+                        ConfirmOutcome::Pending(opened.id)
+                    }
                     // Something resolved it in the same instant the deadline passed; that wins.
-                    answer.try_recv().unwrap_or(ConfirmOutcome::TimedOut)
+                    None => answer
+                        .try_recv()
+                        .unwrap_or(ConfirmOutcome::Expired(opened.id)),
                 }
             }
         }
+    }
+
+    /// End retained request `id` at `until` unless something ended it first, and withdraw it
+    /// (FR-003). The task holds the state weakly: a daemon shutting down does not wait on it.
+    fn expire_confirmation_at(self: &Arc<Self>, id: u64, until: tokio::time::Instant) {
+        let state = Arc::downgrade(self);
+        tokio::spawn(async move {
+            tokio::time::sleep_until(until).await;
+            if let Some(state) = state.upgrade() {
+                let mut inner = state.lock();
+                let withdrawn = inner.confirmations.expire(id, tokio::time::Instant::now());
+                Self::broadcast_locked(&inner, withdrawn.into_iter().collect());
+            }
+        });
+    }
+
+    /// Check follow-up id `id` of `caller`'s call `key` (FR-011, FR-012): the token to ask
+    /// [`Self::follow_up`] with, or the call's failure.
+    pub fn claim_confirmation(
+        &self,
+        id: u64,
+        caller: SessionId,
+        key: &crate::mcp::confirm::CallKey,
+    ) -> Result<crate::mcp::confirm::FollowUp, micold_core::mcp::errors::OpError> {
+        self.lock().confirmations.claim(id, caller, key)
+    }
+
+    /// The answer a follow-up gets once its call's checks passed (FR-005 to FR-007): an allow at
+    /// once, or a wait of up to 60 s (never past the retained period) for the user. `Ok` holds
+    /// the target and binding the allow was given for, to re-check before it is used; the
+    /// request is then used up.
+    pub async fn follow_up(
+        &self,
+        follow_up: crate::mcp::confirm::FollowUp,
+    ) -> Result<
+        (
+            crate::mcp::confirm::ConfirmTarget,
+            crate::mcp::confirm::Binding,
+        ),
+        micold_core::mcp::errors::OpError,
+    > {
+        use crate::mcp::confirm::{Follow, CONFIRM_TIMEOUT};
+
+        let now = tokio::time::Instant::now();
+        let follow = self.lock().confirmations.follow(follow_up, now);
+        let (mut answer, until, target, binding) = match follow {
+            Follow::Use { target, binding } => return Ok((target, binding)),
+            Follow::Answer(outcome) => {
+                return Err(outcome
+                    .into_result()
+                    .expect_err("a follow-up's answer here is never an allow"))
+            }
+            Follow::Wait {
+                answer,
+                until,
+                target,
+                binding,
+            } => (answer, until, target, binding),
+        };
+        let outcome =
+            match tokio::time::timeout_at(until.min(now + CONFIRM_TIMEOUT), &mut answer).await {
+                Ok(Ok(outcome)) => outcome,
+                Ok(Err(_)) | Err(_) => {
+                    // Answers are sent under the lock: closing the receiver under it means no answer
+                    // can arrive between this check and the detach, and one already sent wins.
+                    let mut inner = self.lock();
+                    answer.close();
+                    match answer.try_recv() {
+                        Ok(outcome) => outcome,
+                        Err(_) => {
+                            let (outcome, withdrawn) = inner
+                                .confirmations
+                                .detach(follow_up.id(), tokio::time::Instant::now());
+                            Self::broadcast_locked(&inner, withdrawn.into_iter().collect());
+                            outcome
+                        }
+                    }
+                }
+            };
+        outcome.into_result().map(|()| (target, binding))
+    }
+
+    /// A follow-up whose re-run policy no longer asks performs the operation: its request ends
+    /// as used, and its prompt is withdrawn.
+    pub fn spend_confirmation(&self, follow_up: crate::mcp::confirm::FollowUp) {
+        let mut inner = self.lock();
+        let withdrawn = inner.confirmations.spend(follow_up.id());
+        Self::broadcast_locked(&inner, withdrawn.into_iter().collect());
     }
 
     /// Stop `session` as the sidebar's stop does (feature 034, FR-009; the protocol `SessionStop`):
@@ -6572,15 +6707,12 @@ impl DaemonState {
     }
 
     /// A window's answer to prompt `id` (`ClientMsg::ConfirmationAnswer`). The first answer
-    /// decides; a later one, or one for an unknown id, is ignored (FR-014).
+    /// decides; a later one, or one for an unknown id, is ignored (FR-014). A retained prompt's
+    /// allow waits for the agent's follow-up (FR-008).
     pub fn answer_confirmation(&self, id: u64, allow: bool) {
-        use crate::mcp::confirm::ConfirmOutcome;
-        let outcome = if allow {
-            ConfirmOutcome::Allowed
-        } else {
-            ConfirmOutcome::Declined
-        };
-        self.resolve_confirmation(id, outcome);
+        let mut inner = self.lock();
+        let withdrawn = inner.confirmations.answer(id, allow);
+        Self::broadcast_locked(&inner, withdrawn.into_iter().collect());
     }
 
     /// Resolve every pending prompt `session` is the caller or target of: it was deleted, or the
@@ -6606,19 +6738,6 @@ impl DaemonState {
         let mut inner = self.lock();
         let withdrawn = inner.confirmations.worktree_gone(project, dir_name);
         Self::broadcast_locked(&inner, withdrawn);
-    }
-
-    /// Resolve prompt `id` with `outcome` and withdraw it everywhere, if it is still pending.
-    /// Returns whether this call was the one that resolved it.
-    fn resolve_confirmation(&self, id: u64, outcome: crate::mcp::confirm::ConfirmOutcome) -> bool {
-        let mut inner = self.lock();
-        match inner.confirmations.resolve(id, outcome) {
-            Some(withdrawn) => {
-                Self::broadcast_locked(&inner, vec![withdrawn]);
-                true
-            }
-            None => false,
-        }
     }
 
     fn broadcast_locked(inner: &Inner, messages: Vec<DaemonMsg>) {
@@ -6793,7 +6912,15 @@ impl DaemonState {
                 }
                 // Spec 1857: a worktree is live while discovery lists it or its directory is still
                 // there (the guard above also keeps a failed git query from retiring everyone).
-                if repo.is_dir() {
+                // #2478: a refresh that finds no worktree while some are recorded and the
+                // worktrees directory cannot be read (a restart before it is mounted) proves no
+                // deletion, and retiring every id would drop every parent link; the next refresh
+                // that sees them reconciles. A delete through the daemon forgets its own entries,
+                // and an external delete leaves the directory readable.
+                let blind = discovered.is_empty()
+                    && !root.is_dir()
+                    && !inner.catalog.worktree_ids(project).is_empty();
+                if repo.is_dir() && !blind {
                     let mut live: BTreeSet<String> =
                         discovered.iter().map(|w| w.dir_name.clone()).collect();
                     live.extend(
@@ -6821,7 +6948,7 @@ impl DaemonState {
         &self,
         project: &Path,
         dir_name: &str,
-        parent: Option<&micold_core::worktree_parent::ParentChoice>,
+        parent: Option<&micold_core::worktree_parent::Placement>,
     ) {
         if let Err(e) = self.try_record_worktree_parent(project, dir_name, parent) {
             tracing::warn!(%e, "recording the worktree's parent failed");
@@ -6833,11 +6960,26 @@ impl DaemonState {
         &self,
         project: &Path,
         dir_name: &str,
-        parent: Option<&micold_core::worktree_parent::ParentChoice>,
+        parent: Option<&micold_core::worktree_parent::Placement>,
     ) -> std::io::Result<()> {
         self.lock()
             .catalog
             .record_worktree_parent(project, dir_name, parent)
+    }
+
+    /// Where a new worktree of `project` under `choice` goes, at the depth the maximum in force
+    /// admits (spec 2286, FR-004); a refusal when it would be deeper.
+    pub fn place_worktree(
+        &self,
+        project: &Path,
+        choice: Option<micold_core::worktree_parent::ParentChoice>,
+    ) -> Result<Option<micold_core::worktree_parent::Placement>, micold_core::depth::DepthRefusal>
+    {
+        micold_core::worktree_parent::place(
+            choice,
+            &self.worktree_parent_views(project),
+            self.max_depth(),
+        )
     }
 
     /// A worktree of `project` was deleted: its children become removed, its own entries go
@@ -8089,6 +8231,20 @@ impl DaemonState {
         Ok(())
     }
 
+    /// Record why the startup sweep did not resume `id` (#2479).
+    pub fn note_resume_skip(&self, id: SessionId, reason: impl Into<String>) {
+        self.lock().resume_skips.insert(id, reason.into());
+    }
+
+    /// The sessions of `project` the startup sweep left down, with why (#2479).
+    pub fn resume_skips(&self, project: &Path) -> BTreeMap<SessionId, String> {
+        let inner = self.lock();
+        let listed = inner.catalog.workspace().sessions.get(project);
+        let ids = listed.into_iter().flatten().map(|s| s.id);
+        ids.filter_map(|id| Some((id, inner.resume_skips.get(&id)?.clone())))
+            .collect()
+    }
+
     /// Reset the resume counter of `id` (research D7): it ran stably, or the user acted.
     pub fn reset_resume_attempts(&self, id: SessionId) {
         self.lock().catalog.reset_resume_attempts(id);
@@ -8581,6 +8737,7 @@ impl DaemonState {
         {
             let mut inner = self.lock();
             inner.start_failures.remove(&id);
+            inner.resume_skips.remove(&id);
             inner.env_received.insert(id, received);
             if launch == LaunchMode::Resume {
                 inner.resumed.insert(id);
@@ -9155,6 +9312,7 @@ impl DaemonState {
         // One binder at a time in the process: "exactly one candidate" and the write must not
         // interleave with another session's.
         static BINDING: Mutex<()> = Mutex::new(());
+        BIND_POLLS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let _one_at_a_time = BINDING
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());

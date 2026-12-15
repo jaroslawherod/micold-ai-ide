@@ -8,9 +8,7 @@ use std::ops::Range;
 
 pub mod address;
 pub mod detect;
-pub mod line;
 pub mod resolve;
-pub mod runnable;
 
 pub use resolve::{
     container_host_names, host_names_from, LinkContext, Reason, ResolvedLink, SandboxLinkContext,
@@ -71,13 +69,11 @@ mod tests {
     /// `sandbox/`. `reverse` is I/O-free by its own contract — it takes the shared locations as
     /// data and consults no filesystem, which is what lets a hover resolve without a syscall — but
     /// that fact is held by that module's own documentation and tests, not proved here.
-    const SOURCES: [(&str, &str); 6] = [
+    const SOURCES: [(&str, &str); 4] = [
         ("mod", include_str!("mod.rs")),
         ("address", include_str!("address.rs")),
         ("detect", include_str!("detect.rs")),
-        ("line", include_str!("line.rs")),
         ("resolve", include_str!("resolve.rs")),
-        ("runnable", include_str!("runnable.rs")),
     ];
 
     #[test]

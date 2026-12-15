@@ -15,12 +15,12 @@ use std::sync::Arc;
 use micold_core::connect::dial_address;
 use micold_core::daemon_config::DaemonConfig;
 use micold_core::endpoint::{link_endpoint, DialAddress};
+use micold_core::link_status::LinkStatusReport;
 use micold_core::orchestrator::{
     jittered, BacklogBound, LinkAnnouncement, LinkStatus, RefuseReason, RetryPolicy, TlsFailure,
     RESUME_WINDOW,
 };
 use micold_core::protocol::version::PROTOCOL_VERSION;
-use micold_core::ssh::status::LinkStatusReport;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 

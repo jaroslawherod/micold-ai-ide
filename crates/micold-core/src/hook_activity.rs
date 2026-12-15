@@ -1,5 +1,5 @@
 //! Hook-fed agent activity (feature 813, research R10): the current todo list and prompt an AI
-//! CLI's hooks report for a session, shown on its location's Overview card.
+//! CLI's hooks report for a session.
 //!
 //! Carried on the wire as `SessionSummary::hook_activity`. It holds a user's prompt and todo text,
 //! so nothing here may be logged (FR-020): the types derive `Debug` only for tests' sake and no
@@ -8,7 +8,12 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::task_progress::Ratio;
+/// Ticked items over all items; `total > 0` always.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Ratio {
+    pub done: u32,
+    pub total: u32,
+}
 
 /// At most this many todos are kept.
 pub const MAX_TODOS: usize = 50;

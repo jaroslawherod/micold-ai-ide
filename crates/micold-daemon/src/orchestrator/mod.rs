@@ -16,6 +16,7 @@ use interprocess::local_socket::traits::tokio::Listener as _;
 use micold_core::daemon_config::DatabaseConfig;
 use micold_core::endpoint::Endpoint;
 use micold_core::orchestrator::enroll::EnrollmentService;
+use micold_core::orchestrator::metrics::Metrics;
 use micold_core::orchestrator::{
     BindScope, NoRevocations, Registry, RegistryStore, RevocationSource, Snapshot, TenantId,
 };
@@ -33,6 +34,9 @@ pub mod client;
 pub mod config;
 pub mod db;
 pub mod directory;
+pub mod edge_controller;
+pub mod edge_proxy;
+pub mod edge_registry;
 pub mod enroll_api;
 pub mod enroll_http;
 pub mod feed;
@@ -41,6 +45,7 @@ pub mod handovers;
 pub mod http_min;
 pub mod hub;
 pub mod idp;
+pub mod jira_api;
 pub mod jira_tokens;
 pub mod link;
 pub mod link_listener;
@@ -48,6 +53,7 @@ pub mod list;
 pub mod migrate_daemon;
 pub mod ops;
 pub mod projects;
+pub mod provisioning;
 pub mod query;
 mod review_relay;
 mod save;
@@ -118,6 +124,8 @@ pub struct Shared {
     revocations: std::sync::OnceLock<Arc<dyn RevocationSource>>,
     /// Certificates at connect, renewal and revocation (#1729 M2); none without a CA.
     enrollment: std::sync::OnceLock<Arc<EnrollmentService>>,
+    /// Provisioned daemons (#1957); none unless `[provisioning]` enables them.
+    provisioning: std::sync::OnceLock<Arc<provisioning::ProvisioningService>>,
     /// The names each daemon reported it no longer passes to sessions (#2175, FR-046), by daemon
     /// id: one item per daemon, replaced by a later notice, never holding a value. Kept here only
     /// without a SQL store; with one, `env_notice_store` keeps them across a restart.
@@ -132,10 +140,19 @@ pub struct Shared {
     handovers: handovers::Handovers,
     /// The tasks handed to daemons and what a daemon restart did to them (#2126 M9, FR-023).
     tasks: task_book::TaskBook,
+    /// The `Edge` resources and their links (#2051).
+    edges: Arc<edge_registry::EdgeRegistry>,
+    /// The figures `/metrics` reports (#1742), shared with the ops and client API listeners.
+    metrics: Arc<Metrics>,
 }
 
 impl Shared {
-    fn new(clock: Arc<dyn Clock>, registry: Registry, saves: Arc<SaveQueue>) -> Self {
+    fn new(
+        clock: Arc<dyn Clock>,
+        registry: Registry,
+        saves: Arc<SaveQueue>,
+        metrics: Arc<Metrics>,
+    ) -> Self {
         Self {
             registry: Mutex::new(registry),
             clock,
@@ -144,12 +161,25 @@ impl Shared {
             changed: tokio::sync::Notify::new(),
             revocations: std::sync::OnceLock::new(),
             enrollment: std::sync::OnceLock::new(),
+            provisioning: std::sync::OnceLock::new(),
             env_notices: Mutex::default(),
             env_notice_store: std::sync::OnceLock::new(),
             memories: Mutex::default(),
             handovers: handovers::Handovers::default(),
             tasks: task_book::TaskBook::default(),
+            edges: Arc::default(),
+            metrics,
         }
+    }
+
+    /// The `Edge` resources and their links (#2051).
+    pub(crate) fn edges(&self) -> &Arc<edge_registry::EdgeRegistry> {
+        &self.edges
+    }
+
+    /// The figures `/metrics` reports (#1742).
+    pub(crate) fn metrics(&self) -> &Arc<Metrics> {
+        &self.metrics
     }
 
     /// The tokens handed to daemons for work in hand.
@@ -294,6 +324,16 @@ impl Shared {
         });
     }
 
+    /// Serve provisioned daemons with `service`; a second call changes nothing.
+    pub(crate) fn attach_provisioning(&self, service: Arc<provisioning::ProvisioningService>) {
+        let _ = self.provisioning.set(service);
+    }
+
+    /// The provisioning service, when provisioning is enabled.
+    pub(crate) fn provisioning(&self) -> Option<&Arc<provisioning::ProvisioningService>> {
+        self.provisioning.get()
+    }
+
     /// The enrollment service, when this orchestrator has a CA.
     pub(crate) fn enrollment(&self) -> Option<&Arc<EnrollmentService>> {
         self.enrollment.get()
@@ -359,8 +399,10 @@ pub async fn run(
     config: config::OrchestratorConfig,
     database: Option<DatabaseConfig>,
 ) -> io::Result<()> {
+    // One set of figures for every listener (#1742): served by the ops listener only.
+    let metrics = Arc::new(Metrics::default());
     let ops = match config.ops_addr {
-        Some(addr) => Some(Ops::bind(addr).await?),
+        Some(addr) => Some(Ops::bind(addr, Arc::clone(&metrics)).await?),
         None => None,
     };
     let enroll_host = config.enroll_host();
@@ -380,7 +422,12 @@ pub async fn run(
         _ => None,
     };
     let api = match config.api_addr {
-        Some(addr) => Some(ApiListener::bind(addr, config.allow_origins).await?),
+        Some(addr) => {
+            let mut api = ApiListener::bind(addr, config.allow_origins).await?;
+            api.options.metrics = Arc::clone(&metrics);
+            api.options.limits = config.limits;
+            Some(api)
+        }
         None => None,
     };
     let link = match &config.link_listener {
@@ -390,6 +437,7 @@ pub async fn run(
     let auth = AuthParts {
         settings: config.auth,
         data_dir: config.data_dir.clone(),
+        provisioning: config.provisioning,
     };
     // The data lock is taken after the ops listener serves `/healthz` and before any state is
     // read (#2309, FR-015, research D3): a replacement waits here, not ready, for the process it
@@ -404,6 +452,19 @@ pub async fn run(
         open_store(database, data_dir, Arc::new(SystemClock), Some(lock)).await
     };
     run_ops_first(config.endpoint, ops, api, enroll, link, auth, opened).await
+}
+
+/// Set by `--edge-controller` (#2051): this orchestrator reads `Edge` resources and writes their status.
+static EDGE_CONTROLLER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether `--edge-controller` is among `args`, and `args` without it, in order.
+fn take_edge_flag(args: &[OsString]) -> (bool, Vec<OsString>) {
+    let rest: Vec<OsString> = args
+        .iter()
+        .filter(|arg| *arg != "--edge-controller")
+        .cloned()
+        .collect();
+    (rest.len() != args.len(), rest)
 }
 
 /// The client API's listener (#1732), bound, and who may use it.
@@ -464,6 +525,10 @@ async fn run_ops_first(
         ),
         None => None,
     };
+    let provisioning = match (&enrollment, auth.provisioning.enabled) {
+        (Some(service), true) => build_provisioning(service, &opened.handle),
+        _ => None,
+    };
     serve_all(
         endpoint,
         Arc::new(SystemClock),
@@ -472,15 +537,51 @@ async fn run_ops_first(
         api,
         Some(opened.tokens),
         enrollment,
+        provisioning,
         link,
     )
     .await
 }
 
-/// What [`run_ops_first`] needs to build the sign-in services once the store is open.
+/// The provisioning service over the open store, for an orchestrator with a CA (#1957): its
+/// enrollment tokens are minted through `enrollment`. No provisioner is registered yet, so every
+/// kind reports itself not offered until the adapters are wired.
+fn build_provisioning(
+    enrollment: &Arc<EnrollmentService>,
+    handle: &Arc<db::StoreHandle>,
+) -> Option<Arc<provisioning::ProvisioningService>> {
+    let tenant = TenantId::default();
+    let endpoints = enrollment.endpoints()?.clone();
+    let clock: provisioning::Clock = Arc::new(|| SystemClock.wall_secs());
+    let links = Arc::new(provisioning::LinkOutcomeSink::new());
+    let actor = micold_core::orchestrator::UserId::new("provisioning").ok()?;
+    let minter = Arc::new(provisioning::ServiceMinter::new(
+        Arc::clone(enrollment),
+        endpoints,
+        actor,
+        Arc::clone(&clock),
+    ));
+    // The pod provisioner joins here when it lands; until then no kind is offered.
+    let provisioners: Vec<Arc<dyn provisioning::Provisioner>> = Vec::new();
+    Some(Arc::new(provisioning::ProvisioningService::new(
+        Arc::new(db::provisioned::SqlProvisionedStore::new(
+            Arc::clone(handle),
+            tenant.clone(),
+        )),
+        provisioners,
+        minter,
+        links,
+        Arc::new(db::SqlAuditStore::new(Arc::clone(handle), tenant)),
+        clock,
+    )))
+}
+
+/// What [`run_ops_first`] needs to build the sign-in and provisioning services once the store is
+/// open.
 struct AuthParts {
     settings: config::AuthSettings,
     data_dir: PathBuf,
+    provisioning: config::ProvisioningSettings,
 }
 
 /// Give `api` the production authenticator and the `/auth/*` service over `opened`'s store
@@ -541,7 +642,8 @@ async fn start_authn(
         flow_ttl: auth.settings.flow_ttl,
         rate_limit_per_minute: auth.settings.rate_limit_per_minute,
         trusted_proxies: auth.settings.trusted_proxies.clone(),
-    });
+    })
+    .with_metrics(Arc::clone(&api.options.metrics));
     // The web e2e stack (hook enabled) is plain http on 127.0.0.1, where WebKit drops `Secure`.
     #[cfg(feature = "auth-test-control")]
     let http = if std::env::var_os(auth_cli::test_control::ENV).is_some_and(|v| !v.is_empty()) {
@@ -653,6 +755,8 @@ pub(crate) fn configured(
         data_dir,
         link_listener: config.link_listener,
         auth: config.auth,
+        provisioning: config.provisioning,
+        limits: config.limits,
     })
 }
 
@@ -663,6 +767,8 @@ pub(crate) struct FileSettings {
     pub(crate) data_dir: Option<PathBuf>,
     link_listener: Option<micold_core::daemon_config::LinkListenerConfig>,
     auth: Option<micold_core::daemon_config::Auth>,
+    provisioning: Option<micold_core::daemon_config::ProvisioningConfig>,
+    limits: Option<micold_core::daemon_config::Limits>,
 }
 
 /// The defaults when neither a flag nor a variable gives a value: the configuration file's data
@@ -774,7 +880,10 @@ pub fn main(args: &[OsString]) -> io::Result<()> {
     if args.first().is_some_and(|arg| arg == "config") {
         return auth_check::main(&args[1..]);
     }
-    let mut args = config::OrchestratorArgs::parse(args)?;
+    // `--edge-controller` takes no value, so it is taken out before the valued flags are parsed.
+    let (edge_controller, args) = take_edge_flag(args);
+    EDGE_CONTROLLER.store(edge_controller, std::sync::atomic::Ordering::Relaxed);
+    let mut args = config::OrchestratorArgs::parse(&args)?;
     let env_data_dir = std::env::var_os(config::DATA_DIR_ENV);
     let default = implicit_config(
         args.data_dir.as_deref().map(std::path::Path::as_os_str),
@@ -790,6 +899,8 @@ pub fn main(args: &[OsString]) -> io::Result<()> {
     }
     args.link_listener_file = file.link_listener;
     args.auth_file = file.auth;
+    args.provisioning_file = file.provisioning;
+    args.limits_file = file.limits;
     let (database, file_data_dir) = (file.database, file.data_dir);
     let config = config::OrchestratorConfig::resolve(
         args,
@@ -821,6 +932,7 @@ pub async fn run_with_link_listener(
         config::endpoint_at(socket),
         clock,
         store,
+        None,
         None,
         None,
         None,
@@ -871,10 +983,11 @@ pub async fn run_with_api(
 struct Ops {
     listener: tokio::net::TcpListener,
     readiness: Arc<ops::Readiness>,
+    metrics: Arc<Metrics>,
 }
 
 impl Ops {
-    async fn bind(addr: std::net::SocketAddr) -> io::Result<Self> {
+    async fn bind(addr: std::net::SocketAddr, metrics: Arc<Metrics>) -> io::Result<Self> {
         let listener = tokio::net::TcpListener::bind(addr).await.map_err(|e| {
             io::Error::new(
                 e.kind(),
@@ -884,6 +997,7 @@ impl Ops {
         Ok(Self {
             listener,
             readiness: Arc::default(),
+            metrics,
         })
     }
 
@@ -891,14 +1005,21 @@ impl Ops {
     fn start(self) -> RunningOps {
         RunningOps {
             readiness: Arc::clone(&self.readiness),
-            _task: AbortOnDrop(tokio::spawn(ops::serve_ops(self.listener, self.readiness))),
+            metrics: Arc::clone(&self.metrics),
+            _task: AbortOnDrop(tokio::spawn(ops::serve_ops(
+                self.listener,
+                self.readiness,
+                self.metrics,
+            ))),
         }
     }
 }
 
-/// A served ops listener: the readiness to report, and the task, aborted on drop.
+/// A served ops listener: the readiness to report, the figures it serves, and the task, aborted
+/// on drop.
 struct RunningOps {
     readiness: Arc<ops::Readiness>,
+    metrics: Arc<Metrics>,
     _task: AbortOnDrop<io::Result<()>>,
 }
 
@@ -909,7 +1030,7 @@ fn start(
     store: Arc<dyn RegistryStore>,
 ) -> io::Result<(SaveWorker, Arc<Shared>)> {
     let registry = Registry::restore(store.load().map_err(io::Error::other)?);
-    started(clock, store, registry)
+    started(clock, store, registry, Arc::default())
 }
 
 /// [`start`] with the registry already restored.
@@ -917,9 +1038,13 @@ fn started(
     clock: Arc<dyn Clock>,
     store: Arc<dyn RegistryStore>,
     registry: Registry,
+    metrics: Arc<Metrics>,
 ) -> io::Result<(SaveWorker, Arc<Shared>)> {
     let (saving, saves) = SaveWorker::start(store)?;
-    Ok((saving, Arc::new(Shared::new(clock, registry, saves))))
+    Ok((
+        saving,
+        Arc::new(Shared::new(clock, registry, saves, metrics)),
+    ))
 }
 
 /// An orchestrator with no listener: the caller hands it each connection, which is served by the
@@ -946,6 +1071,17 @@ impl Detached {
     pub fn with_enrollment(self, service: Arc<EnrollmentService>) -> Self {
         self.shared.attach_enrollment(service);
         self
+    }
+
+    /// Serve provisioned daemons with `service`, for a test that drives `/api/ws` over it (#1957).
+    pub fn with_provisioning(self, service: Arc<provisioning::ProvisioningService>) -> Self {
+        self.shared.attach_provisioning(service);
+        self
+    }
+
+    /// The control site's `Edge` registry; the controller fills it, a test may too (#2051).
+    pub fn edges(&self) -> Arc<edge_registry::EdgeRegistry> {
+        Arc::clone(self.shared.edges())
     }
 
     /// The directory the client API serves from this orchestrator's links and enrollment
@@ -975,7 +1111,10 @@ async fn serve(
     tokens: Option<Arc<tokens::TokenService>>,
     enrollment: Option<Arc<EnrollmentService>>,
 ) -> io::Result<()> {
-    serve_all(endpoint, clock, store, ops, api, tokens, enrollment, None).await
+    serve_all(
+        endpoint, clock, store, ops, api, tokens, enrollment, None, None,
+    )
+    .await
 }
 
 /// [`serve`], accepting daemon links over TLS WebSocket on `link` too (#1730).
@@ -988,10 +1127,17 @@ async fn serve_all(
     api: Option<ApiListener>,
     tokens: Option<Arc<tokens::TokenService>>,
     enrollment: Option<Arc<EnrollmentService>>,
+    provisioning: Option<Arc<provisioning::ProvisioningService>>,
     link: Option<link_listener::LinkListener>,
 ) -> io::Result<()> {
     // Held until this future ends, so the ops listener closes with the orchestrator.
     let readiness = ops.as_ref().map(|ops| Arc::clone(&ops.readiness));
+    // The ops listener's figures; else the client API's (a test serving `/metrics` itself).
+    let metrics = ops
+        .as_ref()
+        .map(|ops| Arc::clone(&ops.metrics))
+        .or_else(|| api.as_ref().map(|api| Arc::clone(&api.options.metrics)))
+        .unwrap_or_default();
     let _ops = ops;
     // Before binding: a corrupt registry fails the start, naming the file, which stays as it is.
     // Declared before `links`, so dropped after them: when this future ends, the link tasks are
@@ -1005,9 +1151,24 @@ async fn serve_all(
     .await
     .map_err(io::Error::other)?
     .map_err(io::Error::other)?;
-    let (_saving, shared) = started(clock, store, Registry::restore(loaded))?;
+    let (_saving, shared) = started(clock, store, Registry::restore(loaded), metrics)?;
     if let Some(enrollment) = enrollment {
         shared.attach_enrollment(enrollment);
+    }
+    if let Some(service) = provisioning {
+        shared.attach_provisioning(Arc::clone(&service));
+        // What a restart interrupted is settled in the background.
+        tokio::spawn(async move {
+            if let Err(error) = service.supervisor().restore().await {
+                tracing::warn!(%error, "provisioning: restoring daemons failed");
+            }
+        });
+    }
+    if EDGE_CONTROLLER.load(std::sync::atomic::Ordering::Relaxed) {
+        // Only with `--edge-controller`: no other orchestrator calls the Kubernetes API (R6).
+        edge_controller::start_in_cluster(Arc::clone(shared.edges()))
+            .await
+            .map_err(io::Error::other)?;
     }
     if let Some(tokens) = &tokens {
         shared.keep_env_notices_in(Arc::clone(tokens));
@@ -1048,7 +1209,8 @@ async fn serve_all(
         let directory = Arc::new(
             directory::InProcess::new(Arc::clone(&shared))
                 .with_tokens(tokens)
-                .with_github_api(api.options.github_api.clone()),
+                .with_github_api(api.options.github_api.clone())
+                .with_jira(api.options.jira.clone()),
         );
         // #2126 M6: each linked daemon's projects and token migrate into the registry.
         let migrating =
@@ -1137,6 +1299,17 @@ mod tests {
 
     use super::*;
 
+    #[test]
+    fn the_edge_controller_flag_is_taken_out_and_the_other_args_kept_in_order() {
+        let args = |list: &[&str]| list.iter().map(OsString::from).collect::<Vec<_>>();
+        let (on, rest) = take_edge_flag(&args(&["--bind", "x", "--edge-controller", "--y"]));
+        assert!(on);
+        assert_eq!(rest, args(&["--bind", "x", "--y"]));
+        let (on, rest) = take_edge_flag(&args(&["--bind", "x"]));
+        assert!(!on);
+        assert_eq!(rest, args(&["--bind", "x"]));
+    }
+
     /// FR-024 (#1732 M5): with a data directory given by `--data-dir` or its variable, the user's
     /// `<data_dir>/daemon.toml` is never looked up, so a container never reads `$HOME`.
     #[test]
@@ -1217,6 +1390,7 @@ mod tests {
             Arc::new(SystemClock),
             Registry::default(),
             saves,
+            Arc::default(),
         ));
         let (returned, saved) = mpsc::channel();
         let saving = Arc::clone(&shared);
@@ -1235,7 +1409,12 @@ mod tests {
         let (store, open) = gated();
         drop(open);
         let (_saving, saves) = SaveWorker::start(store).unwrap();
-        let shared = Shared::new(Arc::new(SystemClock), Registry::default(), saves);
+        let shared = Shared::new(
+            Arc::new(SystemClock),
+            Registry::default(),
+            saves,
+            Arc::default(),
+        );
         shared.save_quietly(Some(snapshot(1)));
         let asleep = tokio::time::timeout(Duration::from_millis(50), shared.changed()).await;
         assert!(asleep.is_err(), "a last-seen change woke the feed");
@@ -1287,7 +1466,12 @@ mod tests {
         store.fail_saves(true);
         let (saving, saves) =
             SaveWorker::start(Arc::clone(&store) as Arc<dyn RegistryStore>).unwrap();
-        let shared = Shared::new(Arc::new(SystemClock), Registry::default(), saves);
+        let shared = Shared::new(
+            Arc::new(SystemClock),
+            Registry::default(),
+            saves,
+            Arc::default(),
+        );
         let announcement = LinkAnnouncement {
             format: 1,
             id: WireDaemonId::new("a").unwrap(),
@@ -1342,7 +1526,9 @@ mod tests {
     }
 
     async fn ops_on_loopback() -> (Ops, std::net::SocketAddr) {
-        let ops = Ops::bind("127.0.0.1:0".parse().unwrap()).await.unwrap();
+        let ops = Ops::bind("127.0.0.1:0".parse().unwrap(), Arc::default())
+            .await
+            .unwrap();
         let addr = ops.listener.local_addr().unwrap();
         (ops, addr)
     }
@@ -1398,6 +1584,7 @@ mod tests {
             AuthParts {
                 settings: config::AuthSettings::default(),
                 data_dir: PathBuf::new(),
+                provisioning: config::ProvisioningSettings::default(),
             },
             never,
         ));

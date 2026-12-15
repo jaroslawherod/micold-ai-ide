@@ -1,0 +1,12 @@
+kind: q
+about: A question a unit sends up through its parent. Only the bot answers it or escalates it to the user.
+fields:
+  msg: {type: "const:Q", example: Q}
+  unit: {type: string, example: u2484, about: "the unit id, u<issue>"}
+  issue: {type: int, example: 2484}
+  category: {type: "enum:category", example: scope}
+  question: {type: string, example: "Which of the two readers should own the ledger format?", about: "one line"}
+  options: {type: list, of: string, min: 2, example: ["Reuse ledger-of.sh (Recommended)", "A new reader"]}
+  recommended: {type: string, example: "Reuse ledger-of.sh", about: "one of the options"}
+  reason: {type: text, example: "It already finds the ledger by its branch."}
+  blocks: {type: text, required: false, about: "what waits"}

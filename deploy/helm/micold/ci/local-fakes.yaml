@@ -10,6 +10,9 @@ orchestrator:
   env:
     - name: MICOLD_GITHUB_API_URL
       value: http://fake-github:8080
+    # #2341: the orchestrator reads a Jira project's tickets from the fake Jira beside it.
+    - name: MICOLD_JIRA_API_URL
+      value: http://fake-github:8080
 daemons:
   env:
     # BUG-2222: an agent's `create_worktree` from an issue reads it with the project's token, as the

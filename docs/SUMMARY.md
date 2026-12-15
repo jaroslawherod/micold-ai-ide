@@ -19,6 +19,8 @@
 - [The orchestrator's certificate authority: backup, restore and loss](user-guide/orchestrator-ca.md)
 - [Running the session service in a Kubernetes cluster](user-guide/kubernetes-daemons.md)
 - [Installing the orchestrator in a Kubernetes cluster](user-guide/kubernetes-install.md)
+- [Provisioned daemons: the orchestrator creates the daemon for you](user-guide/provisioned-daemons.md)
+- [A customer edge: read-only Grafana and Kubernetes tools in a remote cluster](user-guide/edge.md)
 
 # The session service
 

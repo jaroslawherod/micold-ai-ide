@@ -25,6 +25,10 @@ serde_json = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }
+# `provisioning_api` (#1957, T029) serves the client API in-process over a fake target.
+micold-core = { workspace = true }
+micold-daemon = { path = "../micold-daemon", features = ["test-env"] }
+tokio = { workspace = true }
 
 [[test]]
 name = "ops"
@@ -55,8 +59,21 @@ name = "tokens"
 path = "tests/tokens/main.rs"
 
 [[test]]
+name = "provisioning_api"
+path = "tests/provisioning_api.rs"
+
+[[test]]
 name = "ui"
 path = "tests/ui/main.rs"
+
+# The NetworkPolicy suite of #1740 M5 (T046): run by scripts/e2e-kind-policy.sh on Calico, not by e2e-kind.sh.
+[[test]]
+name = "policy"
+path = "tests/policy/main.rs"
+
+[[test]]
+name = "edge"
+path = "tests/edge/main.rs"
 
 # The fake GitHub of the local stack and the kind e2e (#2126, FR-021): tests only, std and serde_json.
 [[bin]]

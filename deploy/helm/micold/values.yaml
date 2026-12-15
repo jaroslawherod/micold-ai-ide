@@ -37,7 +37,23 @@ postgres:
   # Empty: generated once and kept in the Secret. Set: used as is (the local stack keeps it in its data dir).
   password: ""
 
+# The pod provisioner (#1957): the orchestrator creates daemon pods, their volumes and secrets in one
+# namespace. Off by default: no ServiceAccount, Role or RoleBinding for it, and the orchestrator pod
+# mounts no token. Needs state.mode=postgres.
+provisioner:
+  enabled: false
+  # The one sessions namespace the Role is limited to. Empty uses the release namespace.
+  namespace: ""
+  # The in-cluster URL the provisioned daemons dial. Empty sets no variable and the orchestrator
+  # derives it from its link listener.
+  advertiseUrl: ""
+
 orchestrator:
+  # The Edge controller (#2051): watches `Edge` custom resources in this release's namespace and
+  # writes their status. Needs the micold.dev `Edge` CRD installed; opt-in because it gives the
+  # orchestrator pod a ServiceAccount token (namespaced Role: edges, edges/status; no ClusterRole).
+  edgeController:
+    enabled: false
   api:
     # true: the client API (/api/ws, #1732) on the pod's loopback, reached by `kubectl port-forward`.
     enabled: false
@@ -83,6 +99,14 @@ orchestrator:
   # Must exceed the orchestrator's drain time (#1742). 30 is Kubernetes' own default and is not
   # rendered.
   terminationGracePeriodSeconds: 30
+  # The [limits] table of the orchestrator's daemon.toml (#1742). Per replica: the aggregate limit
+  # is the value times the replicas. Each /api/ws connection (one browser tab) has its own budget.
+  limits:
+    # Requests a second one connection may send: a positive integer, or "off" for no limit. A
+    # request over the budget gets a `rate_limited` error and the connection stays open.
+    sessionRequestsPerSecond: 20
+    # The burst a connection may spend at once; ignored with "off". A positive integer.
+    sessionRequestBurst: 100
 
 link:
   # true: the daemon-link listener `[link_listener]` on `port` (mTLS, terminated by the
@@ -164,16 +188,62 @@ certManager:
     duration: 8760h
     renewBefore: 720h
 
+# NetworkPolicies (#1740, FR-006): one for the orchestrator pod, one for the web pod. The cluster's
+# CNI must enforce them (kind's default does not). Kubelet probes come from the node and are allowed
+# by the CNIs the chart supports.
+networkPolicy:
+  enabled: false
+  # The cluster's pod and service CIDRs: egress to port 443 may go anywhere outside them. The
+  # default is the three private ranges, which cover most clusters; set the real ones.
+  clusterCIDRs:
+    - 10.0.0.0/8
+    - 172.16.0.0/12
+    - 192.168.0.0/16
+  # The DNS pods egress is allowed to.
+  dns:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: kube-system
+    podSelector:
+      matchLabels:
+        k8s-app: kube-dns
+  # The namespace of the gateway or ingress controller: reaches the API and web ports. Required with
+  # the API or web enabled. A label selector, for example
+  # {namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: envoy-gateway-system}}}.
+  gateway: {}
+  # The namespace of Prometheus: reaches the ops port. Required while ops.enabled.
+  monitoring: {}
+  # Egress to the database for database.existingSecret: `cidr` or `podSelector` (with an optional
+  # `namespaceSelector`), and `port` (5432). Not used with postgres.enabled or cloudnativepg.enabled.
+  database: {}
+
+# A Prometheus Operator ServiceMonitor scraping the ops Service's /metrics (#1740, FR-007). Needs
+# the monitoring.coreos.com/v1 CRD. /metrics itself is #1742.
+serviceMonitor:
+  enabled: false
+  interval: 30s
+  # Extra labels, for example the `release` label a Prometheus selects ServiceMonitors by.
+  labels: {}
+
+# A CloudNativePG Cluster for state.mode=postgres (#1740, FR-007): its generated app Secret's `uri`
+# is the database URL. Needs the postgresql.cnpg.io/v1 CRD (the CloudNativePG operator).
+cloudnativepg:
+  enabled: false
+  instances: 1
+  storage:
+    size: 1Gi
+    storageClass: ""
+
 hostData:
   # A directory on the (single) node holding all state as hostPath subdirectories: postgres/,
   # orchestrator/, daemon-<i>/ (#2071). Empty: the PVC/emptyDir volumes above. Local kind stack only.
   path: ""
 daemons:
-  # How the daemons run. `sidecar`: containers of the orchestrator pod, dialling its socket (#1732
+  # How the daemons run (#2492: `pod` is the default; `sidecar` goes in a later release). `sidecar`: containers of the orchestrator pod, dialling its socket (#1732
   # M5, FR-021). `pod` (#2456): a StatefulSet `<release>-daemon` of `count` pods, each with its own
   # PVC, dialling the link Service over mTLS with a certificate from the enrollment listener. It
   # needs `link.enabled`, `orchestrator.enroll.enabled`, `enroll.*` and `image` below.
-  mode: sidecar
+  mode: pod
   # Sidecar containers or StatefulSet replicas.
   count: 0
   # `pod` mode: the PVC each pod gets from volumeClaimTemplates for its daemon directory.

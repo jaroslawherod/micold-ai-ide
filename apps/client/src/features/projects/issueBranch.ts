@@ -1,6 +1,6 @@
-// The branch a worktree made from a GitHub issue (#2061 M4c2) or a Jira ticket (M4c3b) gets: the desktop's issue naming
+// The branch a worktree made from a GitHub issue (#2061 M4c2) or a Jira ticket (M4c3b) gets: the core's issue naming
 // (crates/micold-core/src/naming.rs `naming_for_issue` and `derive`), so a worktree made here reads
-// the same as one made there and the daemon finds its issue number again: `{type}/{number}_{name}`.
+// the same as one the daemon names and the daemon finds its issue number again: `{type}/{number}_{name}`.
 import type { IssueRow, LabelType, TicketRow } from "@micold/protocol";
 
 /** The ticket boundary (`naming::TICKET_SEP`). */
@@ -13,7 +13,7 @@ export const DEFAULT_LABEL_TYPES: readonly LabelType[] = [
   { label: "enhancement", type: "feat" },
   { label: "documentation", type: "docs" },
 ];
-/** The type when no label maps: the desktop asks; here a new feature is the likeliest. */
+/** The type when no label maps: a new feature is the likeliest. */
 const DEFAULT_TYPE = "feat";
 const WINDOWS_RESERVED = new Set(["con", "prn", "aux", "nul", ...[1, 2, 3, 4, 5, 6, 7, 8, 9].flatMap((n) => [`com${n}`, `lpt${n}`])]);
 

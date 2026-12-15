@@ -165,11 +165,13 @@ async fn a_worktree_carries_its_parent_id_until_the_parent_is_removed() {
     );
     // What a create from inside worktree `feature-auth` records (spec 1857): the web client's
     // create names no parent yet.
-    daemon.state.record_worktree_parent(
-        dir.path(),
-        &dir_of(&child),
-        Some(&ParentChoice::Worktree(dir_of(&parent))),
-    );
+    let placed = daemon
+        .state
+        .place_worktree(dir.path(), Some(ParentChoice::Worktree(dir_of(&parent))))
+        .unwrap();
+    daemon
+        .state
+        .record_worktree_parent(dir.path(), &dir_of(&child), placed.as_ref());
     daemon.state.broadcast_catalog();
     change_where(
         &mut ws,

@@ -19,15 +19,16 @@ shapes:
 | Job | Code-affecting | Documentation-only |
 |-----|----------------|--------------------|
 | `classify change` | runs | runs |
-| `fmt + clippy` | runs; skipped on a [proven main push](#main-pushes-that-repeat-the-pull-request-run), and on a pull request with [no Rust-affecting path](#rust-only-jobs-follow-the-rust-output) | **skipped** |
-| `shell suites` | runs the suites the [build plan](#the-build-plan-ci-plansh) lists (#2463); skipped on a proven main push, and on a pull request whose plan lists none | **skipped** |
-| `build + test (ubuntu-latest)` | runs; skipped on a pull request with no Rust-affecting path | **skipped** |
-| `static Linux daemons (musl)` | runs; skipped on a pull request with no Rust-affecting path | **skipped** |
-| `mutants on the diff` | pull requests only, and only with a Rust-affecting path | **skipped** |
+| `fmt + clippy` | runs; skipped on a [proven main push](#main-pushes-that-repeat-the-pull-request-run), and on a pull request or main push with [no Rust-affecting path](#rust-only-jobs-follow-the-rust-output) | **skipped** |
+| `shell suites` | runs the suites the [build plan](#the-build-plan-ci-plansh) lists (#2463); skipped on a proven main push, and on a pull request or main push whose plan lists none | **skipped** |
+| `build + test (ubuntu-latest)` | runs; skipped on a pull request or main push with no Rust-affecting path | **skipped** |
+| `static Linux daemons (musl)` | runs; skipped on a pull request or main push with no Rust-affecting path | **skipped** |
+| `mutants on the diff` | [on demand](#mutants-on-demand) only (#2568): a pull request labeled `run-mutants`, a dispatch, or the nightly, and only with a Rust-affecting path | **skipped** |
 | `assertion freeze (advisory)` | runs; skipped on a proven main push | **skipped** |
-| `sandbox against a real runtime (linux)` | runs on main pushes and nightly; on a pull request only with [daemon-runtime paths](#path-gated-jobs) or `full-ci` | **skipped** |
+| `sandbox against a real runtime (linux)` | [on demand](#e2e-on-demand) on a pull request (#2527: ~19 min); main pushes, nightly and dispatch always | **skipped** |
 | `remote daemon over a real sshd (linux)` | runs on main pushes and nightly; on a pull request only with [daemon-runtime paths](#path-gated-jobs) or `full-ci` | **skipped** |
-| `web client` | runs on main pushes and nightly; on a pull request only with [web client paths](#path-gated-jobs) | **skipped** |
+| `web client` | runs on the nightly; on a pull request or main push only with [web client paths](#path-gated-jobs) or when the plan needs it | **skipped** |
+| `orchestrator end to end on kind` (3 shards), `local stack on kind`, `web client e2e on the real stack` | [on demand](#e2e-on-demand) on a pull request; main pushes, nightly and dispatch always | **skipped** |
 | `docs check` | runs | **runs** |
 | `ci complete` | runs | runs |
 
@@ -96,7 +97,10 @@ specs/**      micold-docs
 /LICENSE      micold-docs
 /*.png        micold-docs
 .claude/skills/** micold-docs
-/CHANGELOG.md -micold-docs
+.specify/memory/**                micold-docs
+.specify/templates/**             micold-docs
+.specify/extensions/*/commands/** micold-docs
+.specify/extensions/*/templates/** micold-docs
 ```
 
 That file is the single source of truth. Two consumers read it, both through the same matcher
@@ -114,9 +118,13 @@ nothing in the build, the suite or the package opens them. The rest of that dire
 own runtime state — `worktrees/`, local settings — which is untracked, so it stays code by default
 rather than being declared prose it is not.
 
-**`CHANGELOG.md` is a build input, not documentation.** `micold-core`'s `metadata.rs` does
-`include_str!("../../../CHANGELOG.md")` so the app can show a "what's new" view offline, which
-means changing the changelog changes the binary. It takes the full pipeline.
+**Spec Kit prose under `.specify/` is documentation.** That is `memory/` (the constitution and its
+history), `templates/`, and each extension's `commands/` and `templates/` markdown. No crate, script,
+workflow or test reads them (#2523). `.specify/scripts/`, the JSON and YAML config, manifests,
+registries and workflows stay code: tooling executes or parses them.
+
+**`CHANGELOG.md` is documentation.** The desktop app compiled it into a "what's new" view
+(`metadata.rs`); nothing embeds it since that code went (#2491), so `/*.md` covers it.
 
 To check any path yourself:
 
@@ -154,7 +162,7 @@ The other, `daemon_runtime`, is true when **any** touched path is declared `mico
 `Cargo.lock`, the toolchain pins (`rust-toolchain.toml`, `.cargo/config.toml`),
 `packaging/sandbox/**` and `packaging/basic/**` (the two images the sandbox job builds),
 `scripts/basic-image-hash.sh`, and **`ci.yml` itself**.
-It gates `sandbox against a real runtime` (15–20 minutes), and `remote daemon over a real sshd` (about 5 minutes) with the same rule as above: always on
+It gates `remote daemon over a real sshd` (about 5 minutes; `sandbox against a real runtime`, 15–20 minutes, moved to [on demand](#e2e-on-demand) in #2527): always on
 `main` pushes and the nightly, on a pull request only when `daemon_runtime` is true, which `full-ci`
 forces. One attribute serves all three jobs: they test the same crates, the sandbox jobs only add
 the image directories, and the sshd job is never the critical path, so a second attribute would
@@ -174,7 +182,7 @@ A fourth, `rust` (#2382), is true when **any** touched path is declared `micold-
 the root Rust and tool pins (`Cargo.toml`, `Cargo.lock`, `clippy.toml`, `rustfmt.toml`,
 `rust-toolchain*`, `mise.toml`, `.cargo/**`, `.config/**`), `scripts/**`, `deploy/**`,
 `packaging/**`, `Dockerfile*`, `assets/**`, every workflow and local action, `packages/protocol/**`
-(generated from the Rust API types), `CHANGELOG.md` and the few docs a test reads. The set is
+(generated from the Rust API types) and the few docs a test reads. The set is
 deliberately wider than the crates, because it must cover everything a Rust test or a shell suite
 can read. A client-only or documentation-only change leaves it false. Every failure path (a missing
 base, an unreadable diff, the `full-ci` label) lands on `rust=true`. Jobs read it as described in
@@ -182,12 +190,12 @@ base, an unreadable diff, the `full-ci` label) lands on `rust=true`. Jobs read i
 
 ## Rust-only jobs follow the `rust` output
 
-`fmt + clippy`, `static Linux daemons (musl)`, `build + test` and `mutants on the diff` (#2382) run
-on a pull request only when the build plan selects a crate (`plan_rust`; #2463: before that, also
+`fmt + clippy`, `static Linux daemons (musl)`, `build + test` and `mutants on the diff` (#2382; on demand since #2568, [see below](#mutants-on-demand))
+run on a pull request only when the build plan selects a crate (`plan_rust`; #2463: before that, also
 whenever `rust` was true). A path only the shell suites read (`scripts/**`, `site/**`, `evals/**`,
 `.claude/**`, `docs/user-guide/**`) is `micold-rust`, yet selects no crate unless a file under
-`crates/` names it or its file name. Pushes to `main` and the nightly always run them, so a
-break no pull request's paths exposed is still caught. The sandbox and sshd jobs keep their own
+`crates/` names it or its file name. A push to `main` follows the same plan ([Main runs the planned scope](#main-runs-the-planned-scope)); the nightly always runs them, so a
+break no pull request's paths exposed is still caught within a day. The sandbox and sshd jobs keep their own
 `daemon_runtime` gate, the web client jobs their `client` gate, and `web client e2e on the real
 stack` builds the daemon itself under that client gate, so none of them depends on the Rust jobs
 having run.
@@ -237,10 +245,39 @@ jobs below read it ([How the jobs use the plan](#how-the-jobs-use-the-plan)).
 It places paths with the `.gitattributes` declarations and `scripts/classify-change.sh`, so a new
 crate or suite needs no edit here. Every doubt selects everything (`full: true`, crates `["*"]` when
 `cargo metadata` itself failed): an error, an empty or unreadable diff, a path no rule places, a
-`.github/workflows` or `.github/actions` change, `FORCE_FULL_CI` (the `ci:full` label), and any event
-but `pull_request` (push to main, schedule, release). The script never prints a smaller plan after an
+`.github/workflows` or `.github/actions` change, a change to a script that makes the plan
+(`ci-plan.sh`, `ci-plan-select.sh`, `ci-main-base.sh`, `classify-change.sh`, `ci-complete-verdict.sh`),
+`FORCE_FULL_CI` (the `ci:full` label), and any event
+but `pull_request` and `push` (schedule, dispatch, release). The script never prints a smaller plan after an
 error. `scripts/tests/ci-plan.test.sh` pins it with fixtures (leaf and shared crate, lockfile,
 client-only, workflow change, unreadable diff, unknown path), stubbing `cargo metadata`.
+
+## Main runs the planned scope
+
+A push to `main` (#2578) uses the same plan as a pull request: the crates and their dependents, the
+client jobs, the shell suites, and `docs_only`. The range is not the push's own diff. #2577 skips the
+commits superseded while waiting, so `classify` plans from **the newest earlier commit of main that
+has a CI run** (`scripts/ci-main-base.sh`, cases in `scripts/tests/ci-main-base.test.sh`) to the pushed
+commit, and the skipped commits are inside it. A run counts when it has finished
+and was not cancelled or skipped, and only on an ancestor of the pushed commit. None found (the API
+failed, no run, a force push) is the all-zero SHA: the plan and the classifier read it as "base
+unavailable" and select everything.
+
+- **Full on main:** a change to `.github/workflows` or `.github/actions`, to a script that makes the
+  plan, a path the plan cannot place, any error.
+- **Full by event:** the nightly schedule, a `workflow_dispatch` and the release dispatch have no
+  base; their plan is full, so they run every job. `ci:full` / `full-ci` still force it on a pull request.
+- **Unchanged:** the e2e jobs (kube, local stack, client e2e on the real stack), the sandbox and sshd
+  gates keep running on every main push that is not documentation-only; `pr-proven.sh` still skips
+  what a merged pull request proved (a measured 4 of 24 recent main pushes, 17%, were proven).
+- **`ci complete`:** it blocks a job the plan needs that was skipped on a push too, and lets a skip the
+  plan allows pass (`planned_event` in `ci-complete-verdict.sh`). The nightly's skips are still
+  blocked. `ci-notify-failure.sh` is unchanged.
+- **Release gate:** `release-e2e-gate.sh` reuses a green run of the release SHA; a SHA with no run
+  (skipped, or all e2e jobs skipped by a documentation-only range) gets a dispatch of `ci.yml`, which runs everything.
+- **A red nightly:** the nightly runs everything, so a break the planned runs missed shows there;
+  bisect it over the day's merges (the commits since the last green nightly). `ci-plan-miss.sh`
+  files an issue naming the job the plan would have skipped.
 
 ## Red on main is reported
 
@@ -310,19 +347,19 @@ own jq:
 | `lint`: clippy | `-p <crate>` for the selected crates; `--workspace` when the plan is full, names `*`, or names every crate. `cargo fmt` and clippy of `micold-core` stay workspace-wide. |
 | `test-build`, `test`: the coverage run under nextest | the same selection; `shards` and `shard-matrix` set the number of `test` legs |
 | `test-extra`: build, doctests, core, timed, release budgets | the same selection; the `micold-core` and `micold-daemon` steps (core tests, release budgets, timed history tests) run when the selection has that crate |
-| `client`: Jest | `--findRelatedTests <changed files>`; the whole suite for `*`, an empty list, main and the nightly |
+| `client`: Jest | `--findRelatedTests <changed files>`; the whole suite for `*`, an empty list and a full plan |
 | `client-e2e`: Playwright | the changed spec files; every spec for `*`; none when the plan lists none |
 
 A client job also runs when the plan needs it (`plan_client`), on top of the existing `client`
-output. The Rust jobs and `mutants` run when the plan needs them (`plan_rust`, #2463), and an
+output. The Rust jobs and `mutants` (when asked for, #2568) run when the plan needs them (`plan_rust`, #2463), and an
 unusable plan needs them. `shell suites` runs `scripts/ci-plan-select.sh shell-suites`: the suite of
 a changed script, the suites that name a selected crate (its name or directory), or every suite for
 a shared helper, a whole-workspace change, a full plan or an unusable one. Not touched here: the
 `kube`, `sandbox` and `ssh-remote` jobs, which keep their attribute gates. Caching: [Caches and superseded runs](#caches-and-superseded-runs).
 
 **Safety.** An error or an unparsable plan is empty, and every consumer reads an empty plan as
-everything: the whole workspace, the whole Jest suite, every spec, both job groups needed. `main`,
-nightly and release runs are `full`. `ci-plan.test.sh` and `ci-plan-select.test.sh` must be green
+everything: the whole workspace, the whole Jest suite, every spec, both job groups needed. The nightly,
+dispatch and release runs are `full`. `ci-plan.test.sh` and `ci-plan-select.test.sh` must be green
 before `ci.yml` changes.
 
 **`ci complete` compares the plan with what ran.** On top of the `rust=false` check, a Rust job or a
@@ -335,12 +372,23 @@ did not run at all (no result, cancelled) is already blocked. A documentation-on
 
 - **Superseded runs are cancelled.** `ci.yml`'s `concurrency` group is the pull request number, with
   `cancel-in-progress` on `pull_request` events only: a new push to a PR cancels that PR's older run.
-  Main pushes and the nightly key on their own run id, so they are never cancelled.
+  Main pushes share the group `ci-main` with `cancel-in-progress` off (#2577): see below. The nightly
+  and a manual dispatch key on their own run id, so they are never cancelled or dropped.
+- **Main runs the latest waiting commit only (#2577).** A run in progress is never cancelled. Pushes
+  that arrive meanwhile queue behind it, and GitHub keeps only the newest as pending, replacing the
+  older one. Commit 1 runs; commits 2, 3 and 4 land meanwhile; when run 1 ends, a run for 4 starts and
+  2 and 3 never run. A superseded commit has no run of its own, so a red run on main may belong to
+  several merged commits: bisect over the range since the last green run, not the one commit.
+  Consumers of a per-commit run cope: `ci-notify-failure.sh` comments on the pull request of the
+  run's own commit; `release-e2e-gate.sh` finds no e2e run for a superseded SHA and dispatches `ci.yml`
+  (its own group) for it; `pr-proven.sh` compares trees, not runs.
 - **Rust caches save on main only (#2382).** Every `Swatinem/rust-cache` step but `mutants` sets
   `save-if: github.ref == 'refs/heads/main'`. The cache key is the job, the toolchain and
   `Cargo.lock`; a pull request restores main's entry and writes none. Before, each PR saved its own
   copy (up to 1 GB for `test`), which pushed the repository past GitHub's 10 GB cache limit and
-  evicted main's entries. `mutants` runs on pull requests only, so it keeps saving its own.
+  evicted main's entries. `mutants` runs on demand and nightly, not on main pushes, so it keeps saving its own, with
+  `save-if: matrix.shard == 0` (#2441): the key is the job id, not the shard, so the 4 shards share one entry
+  and only shard 0 writes it (before, 3 of the 4 saves failed).
 - **pnpm and Playwright.** `setup-node` caches the pnpm store and `actions/cache` the Playwright
   browsers, both keyed on `pnpm-lock.yaml`; a hit saves nothing, so a PR no longer duplicates them
   once main's entry stays resident.
@@ -578,6 +626,30 @@ plan) prints the reason and files nothing.
 A green `ci complete` on a documentation-only run means **nothing needed building** — not that the
 build passed. The skipped jobs are shown as skipped precisely so the two are never confused.
 
+## E2E on demand
+
+The e2e jobs (#2475) are `orchestrator end to end on kind` (shards `base`, `auth`, `tokens`),
+`local stack on kind` and `web client e2e on the real stack`. They take 13 to 35 minutes each, so a
+pull request does not run them by default: classify's `run_e2e` output is false there and they are
+skipped, not failed. `sandbox against a real runtime` (~19 min, #2527) follows the same rule: the
+`micold-daemon-runtime` path gate fired on nearly every Rust change, so it now runs on `run-e2e`, and
+always on main, the nightly and a dispatch.
+
+- **On a pull request**: label it **`run-e2e`** (`full-ci` and `ci:full` also run them), or run
+  `gh workflow run ci.yml --ref <branch>`. Applying the label starts a fresh run. The label runs all
+  three jobs whatever paths changed; the path filters (`micold-kube`, the web client paths) only
+  tell you when to ask. A documentation-only change never runs them.
+- **`ci complete`** counts a skipped e2e job as passing on a pull request and lists the skipped ones
+  in its summary. With the label, it waits for them. On main, the nightly and a dispatch a skipped
+  e2e job is **blocked** (a documentation-only change excepted), as is a red one.
+- **After the merge** every push to main and the nightly run them, and a red run reports through
+  [the failure notice](#red-on-main-is-reported) (an issue, or a comment on the merged PR).
+- **Release**: `publish` in `release.yml` runs `scripts/release-e2e-gate.sh` first. It reuses a
+  green run of the release commit (the push to main, the nightly or a dispatch); without one it
+  dispatches `ci.yml` on the tag and waits. A red or missing e2e run keeps the release a draft.
+- `web client e2e` (the mock backend) and `sandbox against a real runtime` keep their path gates:
+  they are not on the 13 minute critical path and the plan already skips them.
+
 ## Forcing the full pipeline
 
 Label the pull request **`full-ci`** (alias **`ci:full`**, #2382). Applying it starts a fresh run that ignores the
@@ -616,3 +688,20 @@ that check (v1.6.0).
 | `ci complete` is green but a job failed | The job is missing from the gate's `needs:`, or `if: always()` was dropped | Fix both, and check why `ci_gate_covers_every_job` did not catch it |
 | `documentation_is_not_read` fails on a literal that reads nothing | A fixture string that happens to name a real documentation path | Add it to the test's `ALLOWED` list with a reason |
 | A job fails in `Install … system dependencies` with `apt-get update` exit 100 and a 403 or timeout from a host this project does not use | A vendor repository the runner image preconfigures (Microsoft, Google Chrome) had an outage. `apt-get update` fails if *any* configured repository fails | Already handled: the step empties `/etc/apt/sources.list.d` except `ubuntu.sources` before updating, so only the Ubuntu archive is consulted. If this reappears, the archive itself is down — re-run |
+
+## Mutants on demand
+
+`mutants on the diff` (4 shards, 45 minutes each, advisory: `GUARDRAIL_MUTANTS_BLOCK=false`) took four
+runners on every Rust pull request, so since #2568 classify's `run_mutants` output is false on a pull
+request and the shards are skipped, not failed. `ci complete` counts the skip as passing and its
+gating is unchanged. The documentation-only and no-Rust-path skips still apply on top.
+
+- **Nightly**: the scheduled run on main mutates the Rust changed since the previous scheduled run
+  (its head commit; a day back when there is none). A survivor (missed or timed-out mutant) opens one
+  issue labeled `mutants-survivor`, titled "Surviving mutants on main (nightly)", or comments on it while
+  it is open (`mutants tracking issue`, `scripts/mutants-report.sh`). Never blocks.
+- **On a pull request**: label it **`run-mutants`** (`full-ci` and `ci:full` also run it). Applying the
+  label starts a fresh run.
+- **Dispatch**: `gh workflow run ci.yml --ref <branch>` mutates the lines the branch changed against `main`.
+- The autopilot's own mutation step (`speckit-tdd-verify`) runs `scripts/mutants-diff.sh` locally and
+  does not depend on this job.

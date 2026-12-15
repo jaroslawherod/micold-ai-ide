@@ -1,0 +1,20 @@
+kind: plan-done
+about: A plan unit's last message to its parent. The plan is the unit's whole job; the epic stays open. In issue mode no PR is opened, so prs is empty and no SHA is sent.
+fields:
+  msg: {type: "const:DONE", example: DONE}
+  unit: {type: string, example: u2485}
+  issue: {type: int, example: 2286, about: "the epic"}
+  flow: {type: "enum:flow", example: plan}
+  mode: {type: "enum:plan_mode", example: issue}
+  tracker: {type: "enum:tracker", example: github}
+  tasks: {type: list, of: int, min: 1, example: [2601, 2602], about: "one task per milestone, in dependency order"}
+  prs:
+    type: list
+    min: 0
+    fields:
+      pr: {type: int, example: 2610}
+      sha: {type: sha, example: "483fefbad", about: "the merge commit of the plan PR (file mode only)"}
+  epic_open: {type: bool, example: true, about: "must be true: a plan unit never closes the epic"}
+  followups: {type: list, of: string, min: 0, example: []}
+  cleanup: {type: text, example: "worktree and session removed"}
+  tokens: {type: text, required: false, about: "the Tokens line of the run"}
