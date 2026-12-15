@@ -47,6 +47,12 @@ pub fn may_manage_users(role: Role) -> bool {
     role == Role::Owner
 }
 
+/// Whether a user of `role` may add, edit, start, stop, replace or remove a provisioned daemon
+/// (#1957, FR-024). Owner only: members and viewers are refused.
+pub fn may_provision(role: Role) -> bool {
+    role == Role::Owner
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -58,6 +64,13 @@ mod tests {
         assert!(!may_write_settings(Role::Viewer));
     }
     use micold_core::client_api::messages::DaemonStatus;
+
+    #[test]
+    fn only_an_owner_may_provision() {
+        assert!(may_provision(Role::Owner));
+        assert!(!may_provision(Role::Operator));
+        assert!(!may_provision(Role::Viewer));
+    }
 
     #[test]
     fn an_owner_and_an_operator_may_change_and_a_viewer_may_not() {

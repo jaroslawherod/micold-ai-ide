@@ -136,7 +136,7 @@ impl Ws {
     }
 
     /// The next text message, answering pings on the way; an error on a close.
-    fn read_text(&mut self) -> std::io::Result<String> {
+    pub fn read_text(&mut self) -> std::io::Result<String> {
         match self.read_event()? {
             Event::Text(text) => Ok(text),
             Event::Closed(code) => Err(std::io::Error::other(format!(

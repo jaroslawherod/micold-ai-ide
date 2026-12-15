@@ -67,6 +67,11 @@ impl Head {
         })
     }
 
+    /// The body bytes that arrived with the head (a streaming reader starts from them).
+    pub fn early(&self) -> &[u8] {
+        &self.early
+    }
+
     /// The declared body length; none when absent or not a number.
     pub fn content_length(&self) -> Option<usize> {
         self.header("content-length")?.trim().parse().ok()

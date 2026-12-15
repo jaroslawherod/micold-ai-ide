@@ -5,6 +5,10 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::orchestrator::provisioning::{
+    FailureRecord, FieldError, KindSettings, ProvisionKind, Step,
+};
+
 /// The most text one [`ContentEntry`] carries; longer text is cut and flagged `truncated`.
 pub const MAX_ENTRY_TEXT: usize = 64 * 1024;
 
@@ -75,6 +79,56 @@ pub enum RequestBody {
     /// Every active user with their linked identities; answered `users` (#1953, FR-001). Owner
     /// only.
     ListUsers,
+    /// The provisioner kinds and whether each is offered here; answered `provisioners` (#1957).
+    ListProvisioners,
+    /// Every provisioned daemon; answered `provisioned_daemons` (#1957).
+    ListProvisionedDaemons,
+    /// Store a new provisioned daemon; answered `provisioned_daemon`, `invalid_settings` or
+    /// `name_in_use` (#1957). Owner only.
+    AddProvisionedDaemon {
+        /// Its display name.
+        name: String,
+        /// Its kind and settings.
+        settings: KindSettings,
+    },
+    /// Change a stopped or failed daemon's settings; answered `provisioned_daemon` (#1957).
+    EditProvisionedDaemon {
+        /// The provisioned daemon's id.
+        daemon: String,
+        /// The new settings.
+        settings: KindSettings,
+    },
+    /// Start a provisioned daemon; answered `ok` (#1957).
+    StartProvisionedDaemon {
+        /// The provisioned daemon's id.
+        daemon: String,
+    },
+    /// Stop a provisioned daemon; answered `ok` or `confirmation_required` (#1957).
+    StopProvisionedDaemon {
+        /// The provisioned daemon's id.
+        daemon: String,
+        /// The sessions the owner saw and accepts ending.
+        #[serde(default)]
+        confirm_sessions: Vec<String>,
+    },
+    /// Remove a provisioned daemon; answered `removed` or `confirmation_required` (#1957).
+    RemoveProvisionedDaemon {
+        /// The provisioned daemon's id.
+        daemon: String,
+        /// Whether the owner confirmed the deletion.
+        #[serde(default)]
+        confirm: bool,
+    },
+    /// The last start attempt's steps and output; answered `start_attempt` (#1957).
+    GetStartAttempt {
+        /// The provisioned daemon's id.
+        daemon: String,
+    },
+    /// Replace a version-mismatched daemon with a fresh one; answered `ok` (#1957).
+    ReplaceProvisionedDaemon {
+        /// The provisioned daemon's id.
+        daemon: String,
+    },
     /// Create an invite; answered `invite_created`, the only reply that carries its token
     /// (#1733, FR-012). Owner only.
     InviteCreate {
@@ -1612,6 +1666,15 @@ impl RequestBody {
             | Self::SetProjectJiraToken { .. }
             | Self::DismissTrackerNotice { .. }
             | Self::CreateEnrollmentToken { .. }
+            | Self::ListProvisioners
+            | Self::ListProvisionedDaemons
+            | Self::AddProvisionedDaemon { .. }
+            | Self::EditProvisionedDaemon { .. }
+            | Self::StartProvisionedDaemon { .. }
+            | Self::StopProvisionedDaemon { .. }
+            | Self::RemoveProvisionedDaemon { .. }
+            | Self::GetStartAttempt { .. }
+            | Self::ReplaceProvisionedDaemon { .. }
             | Self::ListEnrollmentTokens
             | Self::RevokeEnrollmentToken { .. }
             | Self::RevokeDaemon { .. }
@@ -1756,6 +1819,53 @@ pub enum ServerBody {
     },
     /// The answer to `invite_create`: the token, once (#1733, FR-012).
     InviteCreated(CreatedInvite),
+    /// The answer to `list_provisioners` (#1957).
+    Provisioners {
+        /// One row per kind.
+        kinds: Vec<ProvisionerKind>,
+    },
+    /// The answer to `list_provisioned_daemons`.
+    ProvisionedDaemons {
+        /// The same rows as `Snapshot.provisioned`.
+        rows: Vec<ProvisionedSummary>,
+    },
+    /// The answer to `add_provisioned_daemon` and `edit_provisioned_daemon`.
+    ProvisionedDaemon {
+        /// The stored row.
+        row: ProvisionedSummary,
+    },
+    /// The settings failed validation; nothing was stored.
+    InvalidSettings {
+        /// One entry per bad field.
+        fields: Vec<FieldError>,
+    },
+    /// The name is taken.
+    NameInUse {
+        /// The id of the daemon that holds it.
+        existing: String,
+    },
+    /// A stop or remove needs the owner's confirmation first.
+    ConfirmationRequired {
+        /// The active sessions a stop would end.
+        #[serde(default)]
+        sessions: Vec<String>,
+        /// What a removal would delete.
+        #[serde(default)]
+        will_delete: Vec<String>,
+    },
+    /// The answer to a confirmed `remove_provisioned_daemon`.
+    Removed {
+        /// What could not be cleaned up on the target.
+        leftovers: Vec<String>,
+    },
+    /// The answer to `get_start_attempt`.
+    StartAttempt {
+        /// The steps run so far, in order.
+        steps: Vec<StartStepRow>,
+        /// Why it failed, when it did.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        failure: Option<FailureRecord>,
+    },
     /// The answer to `list_sessions`.
     Sessions {
         /// In the orchestrator's order.
@@ -2435,6 +2545,59 @@ pub struct Snapshot {
     pub locations: Vec<Location>,
     /// Sessions.
     pub sessions: Vec<Session>,
+    /// Provisioned daemons (#1957).
+    #[serde(default)]
+    pub provisioned: Vec<ProvisionedSummary>,
+}
+
+/// One provisioner kind and whether this orchestrator offers it (#1957).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ProvisionerKind {
+    /// The kind.
+    pub kind: ProvisionKind,
+    /// Whether it can be used here.
+    pub offered: bool,
+    /// Why not, when it is not offered.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
+/// One step of a start attempt as the detail view shows it (#1957).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct StartStepRow {
+    /// The step.
+    pub step: Step,
+    /// Whether it finished.
+    pub done: bool,
+    /// How long it took or has taken, milliseconds.
+    pub elapsed_ms: u64,
+}
+
+/// A provisioned daemon as the client lists it: no settings detail, no secret, no path (#1957).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ProvisionedSummary {
+    /// Its id.
+    pub id: String,
+    /// Its name.
+    pub name: String,
+    /// Its kind.
+    pub kind: ProvisionKind,
+    /// `running` or `stopped`: what the owner last asked.
+    pub desired: String,
+    /// The state's name, as `ProvisionState` serializes it.
+    pub state: String,
+    /// The step a start is on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step: Option<Step>,
+    /// The last failure.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure: Option<FailureRecord>,
+    /// The version a mismatched daemon reports.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub daemon_version: Option<String>,
+    /// The versions this orchestrator supports, when a mismatch is shown.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub supported_versions: Vec<String>,
 }
 
 /// A daemon.
@@ -2963,7 +3126,7 @@ pub enum ChangeKind {
     /// A row is new (placed after `after_key`, or last when absent) or replaced in place.
     Upsert {
         /// The row.
-        entity: Entity,
+        entity: Box<Entity>,
         /// The id of the row it follows in its list.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         after_key: Option<String>,
@@ -2987,6 +3150,8 @@ pub enum Entity {
     Location(Location),
     /// A session.
     Session(Session),
+    /// A provisioned daemon.
+    Provisioned(ProvisionedSummary),
 }
 
 /// The identity of a row of one of the snapshot's lists.
@@ -3001,6 +3166,8 @@ pub enum EntityRef {
     Location(String),
     /// A session.
     Session(String),
+    /// A provisioned daemon.
+    Provisioned(String),
 }
 
 /// Who wrote a [`ContentEntry`].

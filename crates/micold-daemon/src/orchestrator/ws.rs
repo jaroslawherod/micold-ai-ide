@@ -915,6 +915,25 @@ impl Connection {
                     .map_err(|e| Box::new(e.to_message(id)))?;
                 ServerBody::Ok
             }
+            body @ (RequestBody::ListProvisioners
+            | RequestBody::ListProvisionedDaemons
+            | RequestBody::AddProvisionedDaemon { .. }
+            | RequestBody::EditProvisionedDaemon { .. }
+            | RequestBody::StartProvisionedDaemon { .. }
+            | RequestBody::StopProvisionedDaemon { .. }
+            | RequestBody::RemoveProvisionedDaemon { .. }
+            | RequestBody::GetStartAttempt { .. }
+            | RequestBody::ReplaceProvisionedDaemon { .. }) => {
+                let service = self.directory.provisioning();
+                super::provisioning::service::handle(
+                    service.as_deref(),
+                    self.role(),
+                    &self.actor(),
+                    body,
+                )
+                .await
+                .map_err(|e| Box::new(e.to_message(id)))?
+            }
             RequestBody::RevokeDaemon { daemon_id, reason } => {
                 let service = self.enrollment(id)?;
                 enroll_api::revoke_daemon(

@@ -380,6 +380,10 @@ pub trait LinkDirectory: Send + Sync {
     ) -> Option<Arc<micold_core::orchestrator::enroll::EnrollmentService>> {
         None
     }
+    /// The provisioning service (#1957), where provisioning is enabled.
+    fn provisioning(&self) -> Option<Arc<super::provisioning::ProvisioningService>> {
+        None
+    }
     /// The time the enrollment rules read, Unix seconds.
     fn enrollment_now(&self) -> u64 {
         std::time::SystemTime::now()
@@ -3958,6 +3962,10 @@ impl LinkDirectory for InProcess {
         self.shared.enrollment().cloned()
     }
 
+    fn provisioning(&self) -> Option<Arc<super::provisioning::ProvisioningService>> {
+        self.shared.provisioning().cloned()
+    }
+
     fn enrollment_now(&self) -> u64 {
         self.shared.wall_secs()
     }
@@ -4052,11 +4060,18 @@ impl LinkDirectory for InProcess {
                 ListRows::Projects(rows) => rows,
                 _ => Vec::new(),
             };
+            // `None` when the store did not answer: the rows of the last list stay.
+            let provisioned = match self.shared.provisioning() {
+                Some(service) => service.rows().await.ok(),
+                None => Some(Vec::new()),
+            };
             let mut last = self
                 .last
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            *last = snapshot_of(&records, &answered, &last);
+            let mut next = snapshot_of(&records, &answered, &last);
+            next.provisioned = provisioned.unwrap_or_else(|| last.provisioned.clone());
+            *last = next;
             last.clone()
         }
         .boxed()
@@ -4077,6 +4092,12 @@ impl LinkDirectory for InProcess {
             tokio::select! {
                 () = self.shared.changed() => {}
                 () = self.watches.changed() => {}
+                () = async {
+                    match self.shared.provisioning() {
+                        Some(service) => service.changed().await,
+                        None => std::future::pending().await,
+                    }
+                } => {}
             }
         }
         .boxed()

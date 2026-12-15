@@ -1,0 +1,347 @@
+//! The `Supervisor` against a `FakeProvisioner` (#1957, T016): one run per daemon, a failure in one
+//! daemon touches no other, restart handling, cancel and rollback from the ledger.
+
+#[path = "orchestrator/store_support.rs"]
+mod store_support;
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use micold_core::orchestrator::provisioning::{
+    FailureCause, FailureRecord, KindSettings, KubernetesSettings, ProvisionFailure, ProvisionKind,
+    ProvisionState, StateKind, Step, TransitionError,
+};
+use micold_core::orchestrator::TenantId;
+use micold_daemon::orchestrator::db::provisioned::{
+    AttemptRow, Desired, ProvisionedRow, SqlProvisionedStore,
+};
+use micold_daemon::orchestrator::provisioning::{
+    Behavior, CreatedResource, FakeMinter, FakeProvisioner, LinkOutcomeSink, Refusal, Supervisor,
+};
+use store_support::SqliteBackend;
+use tokio::sync::Semaphore;
+
+/// The store blocks on its own runtime, so the tests are not async: a runtime they enter only to
+/// call the supervisor, and the store read from the test thread.
+struct Rig {
+    rt: tokio::runtime::Runtime,
+    _db: SqliteBackend,
+    store: Arc<SqlProvisionedStore>,
+    fake: Arc<FakeProvisioner>,
+    minter: Arc<FakeMinter>,
+    supervisor: Supervisor,
+}
+
+fn settings() -> KindSettings {
+    KindSettings::Kubernetes(KubernetesSettings {
+        image: "registry.example/daemon:1".to_owned(),
+        storage_size: "10Gi".to_owned(),
+        storage_class: None,
+        cpu_milli: 1000,
+        memory_bytes: 1 << 30,
+        allowed_secrets: Vec::new(),
+        project_repo: None,
+    })
+}
+
+fn rig() -> Rig {
+    let db = SqliteBackend::new();
+    let store = Arc::new(SqlProvisionedStore::new(db.handle(), TenantId::default()));
+    let fake = FakeProvisioner::new(ProvisionKind::Kubernetes);
+    let minter = FakeMinter::new();
+    let supervisor = Supervisor::new(
+        Arc::clone(&store),
+        vec![fake.clone()],
+        minter.clone(),
+        Arc::new(LinkOutcomeSink::new()),
+        Arc::new(|| 1_000),
+    );
+    Rig {
+        rt: tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap(),
+        _db: db,
+        store,
+        fake,
+        minter,
+        supervisor,
+    }
+}
+
+fn row(id: &str, state: ProvisionState, attempt: u64) -> ProvisionedRow {
+    ProvisionedRow {
+        id: id.to_owned(),
+        name: format!("daemon {id}"),
+        kind: ProvisionKind::Kubernetes,
+        settings: settings(),
+        desired: Desired::Stopped,
+        state,
+        attempt,
+        failure: None,
+        target_ref: None,
+        created_by: "owner".to_owned(),
+        created_at: 10,
+        updated_at: 10,
+    }
+}
+
+impl Rig {
+    fn add(&self, id: &str, state: ProvisionState, attempt: u64) {
+        self.store.insert(&row(id, state, attempt)).unwrap();
+    }
+
+    fn state(&self, id: &str) -> ProvisionState {
+        self.store.get(id).unwrap().unwrap().state
+    }
+
+    fn failure(&self, id: &str) -> FailureRecord {
+        match self.state(id) {
+            ProvisionState::Failed { failure } => failure,
+            other => panic!("{id} is {other:?}"),
+        }
+    }
+
+    fn block<T>(&self, fut: impl std::future::Future<Output = T>) -> T {
+        self.rt.block_on(fut)
+    }
+
+    fn start(&self, id: &str) -> Result<u64, Refusal> {
+        self.block(self.supervisor.start(id))
+    }
+
+    fn idle(&self, id: &str) {
+        self.block(self.supervisor.idle(id));
+    }
+
+    fn run(&self, id: &str) {
+        self.start(id).unwrap();
+        self.idle(id);
+    }
+}
+
+fn pod() -> CreatedResource {
+    CreatedResource {
+        kind: "pod".into(),
+        name: "pod-d1".into(),
+    }
+}
+
+#[test]
+fn a_start_runs_to_running_and_records_its_attempt() {
+    let rig = rig();
+    rig.add("d1", ProvisionState::Stopped, 0);
+    assert_eq!(rig.start("d1"), Ok(1));
+    rig.idle("d1");
+    assert_eq!(rig.state("d1"), ProvisionState::Running);
+    let stored = rig.store.get("d1").unwrap().unwrap();
+    assert_eq!(stored.target_ref.as_deref(), Some("pod-d1"));
+    assert_eq!(stored.desired, Desired::Running);
+    let attempts = rig.store.attempts("d1").unwrap();
+    assert_eq!(
+        (attempts[0].attempt, attempts[0].outcome.as_str()),
+        (1, "ok")
+    );
+    assert!(attempts[0].steps.contains("create_pod"));
+    assert_eq!(rig.fake.start_count(), 1);
+}
+
+#[test]
+fn concurrent_starts_give_one_run() {
+    let rig = rig();
+    rig.add("d1", ProvisionState::Stopped, 0);
+    let gate = Arc::new(Semaphore::new(0));
+    rig.fake.default_behavior(Behavior::Gate(Arc::clone(&gate)));
+    let (a, b) =
+        rig.block(async { tokio::join!(rig.supervisor.start("d1"), rig.supervisor.start("d1")) });
+    let mut results = [a, b];
+    results.sort_by_key(Result::is_err);
+    assert_eq!(results, [Ok(1), Err(Refusal::Busy)]);
+    gate.add_permits(1);
+    rig.idle("d1");
+    assert_eq!(rig.fake.start_count(), 1);
+    assert_eq!(rig.state("d1"), ProvisionState::Running);
+}
+
+#[test]
+fn a_start_of_a_running_daemon_or_an_unknown_one_is_refused() {
+    let rig = rig();
+    rig.add("d1", ProvisionState::Running, 1);
+    assert_eq!(
+        rig.start("d1"),
+        Err(Refusal::NotAllowed(TransitionError::NotAllowed {
+            from: StateKind::Running,
+            to: StateKind::Starting
+        }))
+    );
+    assert_eq!(rig.start("nope"), Err(Refusal::Unknown));
+    assert_eq!(rig.fake.start_count(), 0);
+}
+
+#[test]
+fn a_failure_or_a_panic_in_one_daemon_touches_no_other() {
+    let rig = rig();
+    for id in ["d1", "d2", "d3"] {
+        rig.add(id, ProvisionState::Stopped, 0);
+    }
+    rig.fake.behavior_for(
+        "d1",
+        Behavior::Fail(ProvisionFailure::new(
+            Step::CreatePod,
+            FailureCause::QuotaExceeded,
+        )),
+    );
+    rig.fake.behavior_for("d3", Behavior::Panic);
+    for id in ["d1", "d2", "d3"] {
+        rig.start(id).unwrap();
+    }
+    for id in ["d1", "d2", "d3"] {
+        rig.idle(id);
+    }
+    let failure = rig.failure("d1");
+    assert_eq!(
+        (failure.step, failure.cause.as_str()),
+        (Step::CreatePod, "quota_exceeded")
+    );
+    assert_eq!(rig.state("d2"), ProvisionState::Running);
+    assert_eq!(rig.failure("d3").cause, "internal");
+    // The failed daemons rolled back what they created and revoked their token; d2 did neither.
+    assert_eq!(rig.minter.revoked().len(), 2);
+    assert!(!rig.minter.revoked().contains(&"d2".to_owned()));
+}
+
+#[test]
+fn a_failed_start_rolls_back_from_the_ledger_and_can_be_started_again() {
+    let rig = rig();
+    rig.add("d1", ProvisionState::Stopped, 0);
+    rig.fake
+        .default_behavior(Behavior::Fail(ProvisionFailure::new(
+            Step::CreatePod,
+            FailureCause::CloneFailed,
+        )));
+    rig.run("d1");
+    assert_eq!(rig.fake.rollbacks(), vec![vec![pod()]]);
+    let attempt = &rig.store.attempts("d1").unwrap()[0];
+    assert_eq!(attempt.outcome, "failed");
+    assert_eq!(attempt.created_resources, "[]");
+    assert_eq!(rig.failure("d1").step, Step::CreatePod);
+    rig.fake.default_behavior(Behavior::Succeed);
+    assert_eq!(rig.start("d1"), Ok(2));
+    rig.idle("d1");
+    assert_eq!(rig.state("d1"), ProvisionState::Running);
+}
+
+#[test]
+fn what_a_rollback_cannot_delete_stays_in_the_ledger_and_the_failure() {
+    let rig = rig();
+    rig.add("d1", ProvisionState::Stopped, 0);
+    rig.fake
+        .default_behavior(Behavior::Fail(ProvisionFailure::new(
+            Step::CreatePod,
+            FailureCause::CloneFailed,
+        )));
+    rig.fake.rollback_leaves(vec!["pod-d1".into()]);
+    rig.run("d1");
+    assert!(rig.failure("d1").reason.contains("pod-d1"));
+    let kept = &rig.store.attempts("d1").unwrap()[0].created_resources;
+    assert!(kept.contains("pod-d1"), "{kept}");
+}
+
+#[test]
+fn a_cancel_stops_the_start_and_rolls_back() {
+    let rig = rig();
+    rig.add("d1", ProvisionState::Stopped, 0);
+    rig.fake.default_behavior(Behavior::WaitForCancel);
+    rig.start("d1").unwrap();
+    // The start is waiting once its ledger entry is on the row.
+    for _ in 0..400 {
+        let kept = &rig.store.attempts("d1").unwrap()[0].created_resources;
+        if kept.contains("pod-d1") {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(rig.supervisor.cancel("d1"));
+    rig.idle("d1");
+    assert_eq!(rig.failure("d1").cause, "cancelled");
+    assert_eq!(rig.fake.rollbacks(), vec![vec![pod()]]);
+    assert_eq!(rig.store.attempts("d1").unwrap()[0].outcome, "cancelled");
+    assert_eq!(rig.minter.revoked(), ["d1"]);
+    assert!(!rig.supervisor.cancel("d1"), "nothing left to cancel");
+}
+
+#[test]
+fn restore_fails_a_start_under_way_and_leaves_a_running_daemon_alone() {
+    let rig = rig();
+    rig.add(
+        "s1",
+        ProvisionState::Starting {
+            step: Step::AwaitPod,
+            since: 900,
+        },
+        1,
+    );
+    rig.store
+        .save_attempt(
+            "s1",
+            &AttemptRow {
+                attempt: 1,
+                started_at: 900,
+                finished_at: None,
+                steps: "[]".into(),
+                output_tail: String::new(),
+                created_resources: r#"[{"kind":"pod","name":"pod-s1"}]"#.into(),
+                outcome: "running".into(),
+            },
+        )
+        .unwrap();
+    rig.add("r1", ProvisionState::Running, 1);
+    rig.block(rig.supervisor.restore()).unwrap();
+    let failure = rig.failure("s1");
+    assert_eq!(
+        (failure.step, failure.cause.as_str()),
+        (Step::AwaitPod, "interrupted")
+    );
+    assert_eq!(failure.elapsed_ms, 100_000);
+    let attempt = &rig.store.attempts("s1").unwrap()[0];
+    assert_eq!(attempt.outcome, "interrupted");
+    assert!(
+        attempt.created_resources.contains("pod-s1"),
+        "ledger intact"
+    );
+    assert_eq!(rig.state("r1"), ProvisionState::Running);
+    assert!(rig.fake.calls().is_empty(), "no target was touched");
+}
+
+#[test]
+fn restore_resumes_a_stop_and_a_remove() {
+    let rig = rig();
+    rig.add("s1", ProvisionState::Stopping, 1);
+    rig.add("g1", ProvisionState::Removing, 1);
+    rig.block(rig.supervisor.restore()).unwrap();
+    rig.idle("s1");
+    rig.idle("g1");
+    assert_eq!(rig.state("s1"), ProvisionState::Stopped);
+    assert!(rig.store.get("g1").unwrap().is_none());
+    let mut calls = rig.fake.calls();
+    calls.sort();
+    assert_eq!(calls, ["remove g1", "stop s1"]);
+}
+
+#[test]
+fn stop_and_remove_follow_the_state_table() {
+    let rig = rig();
+    rig.add("r1", ProvisionState::Running, 1);
+    rig.block(rig.supervisor.stop("r1")).unwrap();
+    rig.idle("r1");
+    assert_eq!(rig.state("r1"), ProvisionState::Stopped);
+    rig.block(rig.supervisor.remove("r1")).unwrap();
+    rig.idle("r1");
+    assert!(rig.store.get("r1").unwrap().is_none());
+    rig.add("x", ProvisionState::Stopped, 0);
+    assert!(matches!(
+        rig.block(rig.supervisor.stop("x")),
+        Err(Refusal::NotAllowed(_))
+    ));
+}
