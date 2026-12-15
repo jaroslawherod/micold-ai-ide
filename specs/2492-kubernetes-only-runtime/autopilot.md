@@ -23,6 +23,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2511 | M2 | merged | bb42ac3be208298ef76e9125a250c6ac96186804 |
 | #2512 | M3 | merged | b571e0025d38616c1dba6d86b62de45640d13fb8 |
 | #2590 | M4 | merged | 2e6edd6d20a441d17b70bc5f222fcba2e7f0078d |
+| #2595 | M5a | open | - |
 
 ## Milestones
 
@@ -33,7 +34,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M2 | T014-T021, T018a | full | config --migrate, proof tests, check-removed-paths.sh | #2511 | merged |
 | M3 | T022-T024 | full | pod-mode e2e beside shared-pod | #2512 | merged |
 | M4 | T025a, T025-T027 | full | K1 tests off removed runtime; spawn tests on kind=kubernetes (needs G1) | #2590 | merged |
-| M5a | T028c-T028d | light | chart default flips to pod (needs G1) | - | pr open |
+| M5a | T028c-T028d | light | chart default flips to pod (needs G1) | #2595 | pr open |
 | M5b | T028, T028a, T029-T031 | full | remove sidecar mode (needs G3) | - | todo |
 | M6 | T032-T036, T033a, T034a | full | start only as kubernetes (needs G2) | - | todo |
 | M7 | T037-T039, T039a | full | client surface | - | todo |
