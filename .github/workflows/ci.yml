@@ -23,10 +23,13 @@ on:
 # One live run per pull request. `labeled` fires once per label, so a PR opened with labels already
 # attached -- every Dependabot PR -- started a full pipeline per label for the same commit and queued
 # the runners behind five copies. A newer run supersedes an older one safely: its payload carries
-# every label on the PR at that moment, `full-ci` included. Pushes to main key on the run id, so they
-# never cancel each other.
+# every label on the PR at that moment, `full-ci` included.
+# Pushes to main share one group, `ci-main`, without cancelling (#2577): one run goes, one waits, and
+# a newer push replaces the waiting one, so main runs the commit in progress and then the latest
+# waiting one; the commits in between get no run. The nightly and a dispatch key on their run id and
+# are never dropped.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  group: ci-${{ (github.event_name == 'push' && github.ref == 'refs/heads/main' && 'main') || github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
