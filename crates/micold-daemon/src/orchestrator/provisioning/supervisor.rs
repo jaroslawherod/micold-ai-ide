@@ -196,6 +196,7 @@ fn cause_name(cause: &FailureCause) -> &'static str {
         FailureCause::RbacDenied { .. } => "rbac_denied",
         FailureCause::QuotaExceeded => "quota_exceeded",
         FailureCause::StorageClassMissing => "storage_class_missing",
+        FailureCause::SecretMissing { .. } => "secret_missing",
         FailureCause::CloneFailed => "clone_failed",
         FailureCause::NameClash => "name_clash",
         FailureCause::PodUnschedulable => "pod_unschedulable",

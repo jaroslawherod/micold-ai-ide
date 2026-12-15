@@ -471,8 +471,26 @@ where
 
 /// Tell a start waiting for daemon `id` (#1957) how its link was answered.
 fn report_link(shared: &Shared, id: &str, outcome: LinkOutcome) {
-    if let Some(service) = shared.provisioning() {
-        service.links().report(id, outcome);
+    let Some(service) = shared.provisioning() else {
+        return;
+    };
+    let accepted = matches!(outcome, LinkOutcome::Accepted);
+    let mismatch = match &outcome {
+        LinkOutcome::Refused(LinkRefusedReason::VersionMismatch { found, supported }) => {
+            Some((found.clone(), supported.clone()))
+        }
+        _ => None,
+    };
+    // Nobody waits for it: the daemon is running already, so its state follows the link (FR-007a).
+    if service.links().report(id, outcome) {
+        return;
+    }
+    let service = Arc::clone(service);
+    let id = id.to_owned();
+    if let Some((found, supported)) = mismatch {
+        tokio::spawn(async move { service.version_mismatch(&id, &found, &supported).await });
+    } else if accepted {
+        tokio::spawn(async move { service.linked(&id).await });
     }
 }
 

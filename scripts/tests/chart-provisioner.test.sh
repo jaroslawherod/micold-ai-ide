@@ -49,6 +49,25 @@ else
   fail "the release namespace renders ($(cat "$work/own.err"))"
 fi
 
+NP=(--set networkPolicy.enabled=true --set networkPolicy.database.cidr=192.0.2.5/32 --set ops.enabled=false --set networkPolicy.gateway.namespaceSelector.matchLabels.a=b)
+if render npdef "${PG[@]}" "${NP[@]}"; then
+  refute "networkPolicy: no API server egress by default" "$work/npdef.yaml" 'port: 6443'
+else
+  fail "networkPolicy default renders ($(cat "$work/npdef.err"))"
+fi
+if render npapi "${PG[@]}" "${NP[@]}" --set provisioner.enabled=true \
+  --set networkPolicy.apiServer.cidr=192.0.2.10/32; then
+  check "provisioner: egress to the API server cidr" "$work/npapi.yaml" '^ +cidr: 192\.0\.2\.10/32$'
+  check "provisioner: egress to the API server port" "$work/npapi.yaml" '^ +port: 6443$'
+else
+  fail "provisioner with networkPolicy renders ($(cat "$work/npapi.err"))"
+fi
+if render npedge "${PG[@]}" "${NP[@]}" --set orchestrator.edgeController.enabled=true; then
+  check "edgeController: egress to the API server port" "$work/npedge.yaml" '^ +port: 6443$'
+else
+  fail "edgeController with networkPolicy renders ($(cat "$work/npedge.err"))"
+fi
+
 rejects "provisioner.enabled with state.mode=file is refused" file 'provisioner\.enabled needs state\.mode=postgres' \
   --set provisioner.enabled=true
 

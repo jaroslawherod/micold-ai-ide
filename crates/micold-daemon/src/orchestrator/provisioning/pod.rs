@@ -228,6 +228,25 @@ impl PodProvisioner {
         let id = run.daemon.id.clone();
         let names = pod::names(&id);
         (run.events)(ProvisionEvent::Entered(Step::CreateSecrets));
+        // A sign-in secret the settings allow must exist before anything is created.
+        for secret in &settings.allowed_secrets {
+            if let AllowedSecret::SignIn { cli } = secret {
+                let name = pod::sign_in_secret_name(cli);
+                let found = self
+                    .call(
+                        Step::CreateSecrets,
+                        &run.cancel,
+                        self.cluster.get(ObjectKind::Secret, &name),
+                    )
+                    .await?;
+                if found.is_none() {
+                    return Err(ProvisionFailure::new(
+                        Step::CreateSecrets,
+                        FailureCause::SecretMissing { name },
+                    ));
+                }
+            }
+        }
         let grant = run.minter.mint(&id).await.map_err(|e| {
             ProvisionFailure::new(Step::CreateSecrets, FailureCause::Internal)
                 .with_output(format!("no enrollment token: {e:?}"))

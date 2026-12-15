@@ -1180,6 +1180,7 @@ async fn serve_all(
     }
     if let Some(service) = provisioning {
         shared.attach_provisioning(Arc::clone(&service));
+        service.set_probe(Arc::new(SessionProbe(Arc::downgrade(&shared))));
         // What a restart interrupted is settled in the background.
         tokio::spawn(async move {
             if let Err(error) = service.supervisor().restore().await {
@@ -1641,5 +1642,26 @@ mod tests {
         .await
         .unwrap_err();
         assert!(error.to_string().contains("store unreachable"), "{error}");
+    }
+}
+
+/// Asks a linked daemon which sessions it runs, for a replace or a stop (#1957, FR-007a).
+struct SessionProbe(std::sync::Weak<Shared>);
+
+impl provisioning::DaemonProbe for SessionProbe {
+    fn sessions<'a>(
+        &'a self,
+        daemon: &'a str,
+    ) -> futures_util::future::BoxFuture<'a, Option<Vec<String>>> {
+        Box::pin(async move {
+            let shared = self.0.upgrade()?;
+            let id = micold_core::protocol::routing::WireDaemonId::new(daemon).ok()?;
+            match list::ask(&shared, &id, list::ListKind::Sessions).await {
+                Ok(micold_core::protocol::messages::ListRows::Sessions(rows)) => {
+                    Some(rows.into_iter().map(|s| s.id.to_string()).collect())
+                }
+                _ => None,
+            }
+        })
     }
 }

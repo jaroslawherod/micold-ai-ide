@@ -346,6 +346,60 @@ if [ "$want_pod" = 1 ]; then
   rm -rf "$podwork"
 fi
 
+# The provisioner's stop, remove and permission boundary (#1957 T040, spec US1 scenario 7, US2): with
+# MICOLD_E2E_PROVISIONER=1, once the daemon the enabled chart provisioned (ci/provisioner.yaml
+# values, applied by the caller's release) is online. Needs websocat and the owner's client API
+# endpoint: MICOLD_E2E_CLIENT_URL (ws://...) and MICOLD_E2E_OWNER_TOKEN; MICOLD_E2E_PROV_DAEMON is
+# the daemon id. Each step asserts through kubectl, in the sessions namespace $prov_ns.
+if [ "${MICOLD_E2E_PROVISIONER:-0}" = 1 ]; then
+  prov_ns="${MICOLD_E2E_PROVISIONER_NAMESPACE:-$ns-sessions}"
+  provk() { kubectl --context "kind-$cluster" -n "$prov_ns" "$@"; }
+  prov_fail() { say "provisioner: $*" >&2; note_rc 1; }
+  # prov_call <json>: one client API request (owner token), the reply on stdout.
+  prov_call() {
+    printf '%s\n' "$1" | websocat -n1 -H "Authorization: Bearer $MICOLD_E2E_OWNER_TOKEN" "$MICOLD_E2E_CLIENT_URL"
+  }
+  # prov_wait_gone <kind> <selector>: no object of the kind carries the label within 120s.
+  prov_wait_gone() {
+    local i
+    for i in $(seq 1 60); do
+      [ -z "$(provk get "$1" -l "$2" -o name 2>/dev/null)" ] && return 0
+      sleep 2
+    done
+    return 1
+  }
+  if ! command -v websocat >/dev/null 2>&1 || [ -z "${MICOLD_E2E_CLIENT_URL:-}" ] || [ -z "${MICOLD_E2E_OWNER_TOKEN:-}" ] || [ -z "${MICOLD_E2E_PROV_DAEMON:-}" ]; then
+    prov_fail "needs websocat, MICOLD_E2E_CLIENT_URL, MICOLD_E2E_OWNER_TOKEN and MICOLD_E2E_PROV_DAEMON"
+  else
+    did="$MICOLD_E2E_PROV_DAEMON"
+    sel="micold.dev/daemon=$did"
+    say "provisioner: the daemon $did is online; stopping it"
+    prov_call "{\"id\": 10, \"type\": \"stop_provisioned_daemon\", \"daemon\": \"$did\", \"confirm_sessions\": []}" >/dev/null || prov_fail "stop request failed"
+    prov_wait_gone pod "$sel" || prov_fail "the pod of $did is still there after stop"
+    [ -n "$(provk get pvc -l "$sel" -o name 2>/dev/null)" ] || prov_fail "the volume claim of $did was deleted by stop (it must remain)"
+
+    say "provisioner: removing $did; pod, claim and Secrets must go"
+    prov_call "{\"id\": 11, \"type\": \"remove_provisioned_daemon\", \"daemon\": \"$did\", \"confirm\": true}" >/dev/null || prov_fail "remove request failed"
+    for kind in pod pvc secret; do
+      prov_wait_gone "$kind" "$sel" || prov_fail "a $kind labelled $sel is left after remove"
+    done
+
+    # Scenario 7: the provisioner's own token is refused outside the sessions namespace.
+    say "provisioner: a pod create in kube-system with the provisioner token must be refused"
+    prov_sa="$(kubectl --context "kind-$cluster" -n "$ns" get sa -l app.kubernetes.io/instance=micold -o name | grep provisioner | head -n1 | cut -d/ -f2)"
+    prov_token="$(kubectl --context "kind-$cluster" -n "$ns" create token "$prov_sa" 2>/dev/null || true)"
+    if [ -z "$prov_token" ]; then
+      prov_fail "no token for the provisioner ServiceAccount"
+    else
+      api="$(kubectl --context "kind-$cluster" config view --minify -o jsonpath='{.clusters[0].cluster.server}')"
+      code="$(curl -sk -o /dev/null -w '%{http_code}' -X POST "$api/api/v1/namespaces/kube-system/pods" \
+        -H "Authorization: Bearer $prov_token" -H 'Content-Type: application/json' \
+        -d '{"apiVersion":"v1","kind":"Pod","metadata":{"name":"e2e-forbidden"},"spec":{"containers":[{"name":"c","image":"busybox"}]}}')"
+      [ "$code" = 403 ] || prov_fail "pod create in kube-system answered $code, expected 403"
+    fi
+  fi
+fi
+
 case " ${suites[*]} " in
   *" refusal "*)
     say "reinstalling with ci/corrupt-registry.yaml: the pod must never become Ready"
