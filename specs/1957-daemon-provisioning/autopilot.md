@@ -10,21 +10,23 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1957
 - **Worktree branch**: feat/1957_triage-daemon-provisioning
 - **Started**: 2026-12-08
-- **Phase**: tasks
-- **Next step**: milestone M1 after the design PR merges.
+- **Phase**: milestone M2
+- **Next step**: reviews A and B of M2, then open the PR.
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
 | #2295 | Design | merged | a02901a22afa03d9bddbb0057fb58247efbba3de |
+| #2521 | Design amendment + M1 | merged | 7c6bdd03cdf8c2ed3497e08c2f6bdc43187f03b0 |
+| #2588 | M2 chart RBAC | open | |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T022 | full | core behind the client API (fake provisioner), code ships in the design-amendment PR | amendment PR | in review |
-| M2 | T023–T025 | full | chart provisioner RBAC | #… | pending |
+| M1 | T001–T022 | full | core behind the client API (fake provisioner), code ships in the design-amendment PR | #2521 | merged |
+| M2 | T023–T025 | full | chart provisioner RBAC | #2588 | in review |
 | M3 | T026–T032 | full | pod start | #… | pending |
 | M4 | T033–T041 | full | failures, version, edit, stop, remove, kind e2e | #… | pending |
 | M5 | T042–T046 | full | web client | #… | pending |
@@ -55,6 +57,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review B | 1 | M1 | 7f680bf5e5f070f39c6597e127939229ca397cdd | 576c73b6d547cbc6af499522264e8f4adf8de016:d80a78f48d7ce626b7ff8f4f4d0532be05e462d5 | CLEAN: 3 MINOR (Verify filter fixed, output_tail noted, plan-drift path shorthand accepted) |
 | Review B | 2 | 2521 | d1de514f22e28521740623b5e1e12ca2c0261b5e | b08ac8cb24092c3a8367c511c1e4bca4975c37bf:d1de514f22e28521740623b5e1e12ca2c0261b5e | CLEAN: 1 MINOR (Verify local env: terminal_history_store setgid, stale shared e2e rlib; CI green) |
 | Review B | 3 | 2521 | 94ab4a51ccca76f216226e6b316ded71ca412ed4 | c4e21763e34f21618d67573d7b84a66cdbbe94dd:94ab4a51ccca76f216226e6b316ded71ca412ed4 | CLEAN: fix diff since d1de514f2 (merge e33bde81e resolutions, 94ab4a51c); ws_viewer 8 pass, client_api 90 pass; no findings |
+| Review B | 1 | M2 | f7dd04c70e113f06e38ba820ecaf751a836a838e | 718013e0612e0198b6af36f4334ff8c6f09724ca:12fecbd99029638fc05af3f26bb9d08390ff8d96 | CHANGES: 2 MAJOR 1 MINOR (all fixed: drift-M2.md, gates, test); review A declined/noted |
+| Review B | 2 | 2588 | a09bb1a2e64b5a9d0981790a27f5a082f37f0d02 | eb6448c16ed339b653914af551bf43b2d58ede42:a09bb1a2e64b5a9d0981790a27f5a082f37f0d02 | CLEAN: fix diff 718013e06..12fecbd99 holds; chart-provisioner.test.sh 27 checks pass (helm) |
+| Review B | 2 | M2 | a09bb1a2e64b5a9d0981790a27f5a082f37f0d02 | eb6448c16ed339b653914af551bf43b2d58ede42:a09bb1a2e64b5a9d0981790a27f5a082f37f0d02 | CLEAN: fix diff 718013e06..12fecbd99 holds; chart-provisioner.test.sh 27 checks pass (helm) |
 
 ## Declined review findings
 
@@ -63,7 +68,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-None. Open PR: #2521 (artifacts + M1 code); wait for CI, then M2. Red CI 49166295918 (web client diff coverage, wire.ts provisioned mapping) fixed by tests in packages/protocol/tests/wire.test.ts (attempt 1). Red CI 49245985368 (attempt 2): flake outside this flow, micold-daemon mcp `mcp_lifecycle_tools::a_hangup_after_the_accept_still_runs_the_removal` (15 s gone_within timeout, #1602 R2 path, untouched here; passes 5/5 locally); failed jobs rerun per tasks/ci.md, no code change. Failed again on 7bea9d892 (run 49258081899): escalated, see Open escalation. Merged origin/main on 2026-12-14 at the owner's request (conflicts: `orchestrator` mod list and link.rs imports, both kept). Red CI 49376655555 on 2bfa5e0a7 (shard 1/4): flake outside this flow, micold-daemon lib `change_reads::tests::reading_changes_leaves_the_tree_and_git_dir_byte_for_byte_unchanged` (SC-005 root hash changed, change_reads.rs:1078; file untouched by #2521, not seen on main, no issue); 5/5 locally; rerun of the failed job passed.
+None. #2521 merged; M2 in progress. Red CI 49166295918 (web client diff coverage, wire.ts provisioned mapping) fixed by tests in packages/protocol/tests/wire.test.ts (attempt 1). Red CI 49245985368 (attempt 2): flake outside this flow, micold-daemon mcp `mcp_lifecycle_tools::a_hangup_after_the_accept_still_runs_the_removal` (15 s gone_within timeout, #1602 R2 path, untouched here; passes 5/5 locally); failed jobs rerun per tasks/ci.md, no code change. Failed again on 7bea9d892 (run 49258081899): escalated, see Open escalation. Merged origin/main on 2026-12-14 at the owner's request (conflicts: `orchestrator` mod list and link.rs imports, both kept). Red CI 49376655555 on 2bfa5e0a7 (shard 1/4): flake outside this flow, micold-daemon lib `change_reads::tests::reading_changes_leaves_the_tree_and_git_dir_byte_for_byte_unchanged` (SC-005 root hash changed, change_reads.rs:1078; file untouched by #2521, not seen on main, no issue); 5/5 locally; rerun of the failed job passed.
 
 ## Dropped by the Kubernetes-only decision
 
@@ -79,4 +84,16 @@ None. (MCP flake escalation of 2026-12-14 resolved: rerun and merge on green; CI
 
 ## Follow-ups not done
 
-<Defects found outside this flow's work, scope deliberately cut, etc. Copied into the handoff.>
+- Web client e2e `worktree-session.spec.ts:51` flaked once on #2521 (outside this flow; rerun passed).
+- M2: with both `provisioner.enabled` and `orchestrator.edgeController.enabled`, the pod's one ServiceAccount is the provisioner's and the Edge Role is bound to it (the `<release>-orchestrator` account is still rendered, unused). The contract names only `<release>-provisioner`.
+- M2 review A (high): declined: default namespace = release namespace is the spec'd default (contract chart.md), now documented in the README. Open for M3/M4: networkPolicy egress to the API server when `provisioner.enabled` (the Edge controller has the same gap); the env vars are consumed in M3.
+
+## Gates (M2: T023-T025)
+
+| Gate | Status | Result |
+|---|---|---|
+| scripts/chart-check.sh (lint, kubeconform, 6 render tests) | run | ok, 18 values sets, chart-provisioner 27 checks |
+| chart-edge-crd-rbac.test.sh | run | 19 checks passed |
+| doc-set check | run | complete |
+| Rust scoped gate | excluded | no Rust changed |
+| e2e-kind SC-004 probe | excluded | M4 owns the kind e2e; CI runs on demand only |

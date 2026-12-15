@@ -54,6 +54,9 @@ registry is `orchestrator/registry.json` inside it), `--socket=/run/micold/orche
 | `image.tag` | the chart's `appVersion` | CI and the kind harness use `dev` |
 | `image.pullPolicy` | `IfNotPresent` | |
 | `state.mode` | `file` | `file` or `postgres` (needs exactly one of `postgres.enabled`, `database.existingSecret` and `cloudnativepg.enabled`); anything else fails to render |
+| `provisioner.enabled` | `false` | `true`: the orchestrator may create daemon pods in `provisioner.namespace` (#1957). Renders a ServiceAccount `<release>-provisioner` (the orchestrator pod uses it and mounts its token), a `Role` and a `RoleBinding`. Needs `state.mode=postgres`; with `file` it fails to render. Off, none of these exist |
+| `provisioner.namespace` | `""` | The one sessions namespace. Empty uses the release namespace |
+| `provisioner.advertiseUrl` | `""` | The in-cluster URL provisioned daemons dial; sets `MICOLD_PROVISION_ADVERTISE_URL`. Empty sets nothing |
 | `state.persistence.enabled` | `true` | `false` loses the registry with the pod |
 | `state.persistence.size` | `1Gi` | |
 | `state.persistence.storageClass` | `""` | empty uses the cluster default |
@@ -111,6 +114,17 @@ for it: roll out (`kubectl rollout restart`) after changing one. The link listen
 certificate and key once at start, so a renewed link certificate needs a restart before
 `renewBefore` too; add a reloader annotation in `orchestrator.podAnnotations` to automate it.
 Secrets are mounted by name as files, never as values or environment variables.
+
+### The provisioner's Role
+
+With `provisioner.enabled=true` the chart renders one namespaced `Role` in `provisioner.namespace`:
+`pods` and `persistentvolumeclaims` with `create`, `get`, `list`, `delete`, and `secrets` with the
+same verbs plus `update`. There is no `ClusterRole` or `ClusterRoleBinding`, no `watch`, `patch`,
+`pods/exec` or `pods/portforward`, and no access to `events`, `configmaps` or `namespaces`; the
+cluster refuses the credentials anywhere outside that namespace. `provisioner.namespace` must already exist (the chart does not create it); leave it empty only if the orchestrator's own Secrets (database URL, CA, link TLS) may be read by its token, since the Role then covers the release namespace. The orchestrator also gets
+`MICOLD_PROVISION_POD_NAMESPACE`. The example daemon StatefulSet gets no ServiceAccount and no token.
+When the Edge controller is also on, its `Role` is bound to the provisioner's ServiceAccount, since
+a pod has one.
 
 ## Exposing it
 
