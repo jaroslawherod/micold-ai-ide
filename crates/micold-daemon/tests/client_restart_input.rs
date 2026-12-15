@@ -276,7 +276,11 @@ async fn a_restarted_client_drives_a_session_it_did_not_start() {
     std::env::set_var("MICOLD_LOG", "warn");
     // A daemon the client spawns gets no `--config`, so its kubernetes file goes in its data dir
     // (#2492), which the helper refuses to resolve outside this test's tempdir.
-    let _ = KubernetesTestConfig::write_for_client_spawn(data.path());
+    let _ = KubernetesTestConfig::write_for_client_spawn(if cfg!(target_os = "macos") {
+        runtime.path() // macOS keys the data dir on `HOME`
+    } else {
+        data.path()
+    });
 
     seed_catalog(project.path());
     let endpoint = micold_core::endpoint::resolve().expect("resolve isolated endpoint");

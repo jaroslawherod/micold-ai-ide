@@ -55,11 +55,11 @@ impl KubernetesTestConfig {
     /// own `daemon.toml`. On Windows the data directory is a known folder, so this always refuses.
     #[must_use]
     pub fn write_for_client_spawn(isolated_root: &Path) -> PathBuf {
-        let data_dir = crate::paths::data_dir().expect("a data directory");
+        let data_dir = crate::paths::data_dir().unwrap_or_default();
         assert!(
-            data_dir.starts_with(isolated_root),
-            "refusing to write daemon.toml to {}, outside the test's {}",
-            data_dir.display(),
+            !data_dir.as_os_str().is_empty() && data_dir.starts_with(isolated_root),
+            "refusing to write daemon.toml to {:?}, outside the test's {}",
+            data_dir,
             isolated_root.display()
         );
         std::fs::create_dir_all(&data_dir).expect("create the test data directory");
