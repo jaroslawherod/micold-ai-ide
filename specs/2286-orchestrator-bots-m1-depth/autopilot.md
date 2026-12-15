@@ -15,7 +15,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/2413_depth-limit-for-orchestrator-roles
 - **Started**: 2026-12-09
 - **Phase**: design PR #2328 merged; milestones M1-M3 then close (run under #2413 by bot-2341)
-- **Next step**: M1 PR open; orchestrator waits on CI and merges; then milestone M2.
+- **Next step**: M2 implement (unit M2, opus, effort high); then review, PR.
 
 Note: PR #2287 (M0 skill, not this run's) squash-merged as 6e84226ec. The branch was recut on
 2026-12-09 as feat/2286_m1-depth-limit from origin/main with this run's spec, clarify and plan
@@ -28,19 +28,32 @@ commits cherry-picked; the old branch feat/2286_epic-... is abandoned. The untra
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
 | #2328 | design (spec, plan, tasks, milestones) | merged | 99799fb55 |
-| #2535 | M1 (T001–T016, T028) | open | — |
+| #2535 | M1 (T001–T016, T028) | merged | 9860f9862 |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T016, T028 | full | agent tools refuse worktrees/sessions deeper than `session.max_depth` with `depth_limit`; links store depth | #2535 | review (CI) |
+| M1 | T001–T016, T028 | full | agent tools refuse worktrees/sessions deeper than `session.max_depth` with `depth_limit`; links store depth | #2535 | done |
 | M2 | T017–T021, T029 | full | `neighbourhood` reports `max_depth`, `depth`, `role`; bot skill uses them | — | todo |
 | M3 | T022–T025, T030 | light | live edit of `session.max_depth` in force within 5 s; invalid edit kept out, `last_error` V20 | — | todo |
 
 Polish T026–T027 changes no code: left to the close unit. M1 holds Foundational (10 tasks) plus
 US1 (6 + T028); the story itself is under 10 tasks, so it is not split. Behavior ids `[A*]`/`[U*]`
 of `tdd/test-list.md` mark the tasks (speckit-tdd-plan); the suite baseline is left to M1.
+
+## Tasks (M2)
+
+| Task | Assignee | Model, effort | Executes | State | PR | Gates run | Gates excluded |
+|---|---|---|---|---|---|---|---|
+| T017 | M2 unit | opus, high | unit | running | — | — | — |
+| T018 | M2 unit | opus, high | unit | running | — | — | — |
+| T019 | M2 unit | opus, high | unit | running | — | — | — |
+| T020 | M2 unit | opus, high | unit | running | — | — | — |
+| T021 | M2 unit | opus, high | unit | running | — | — | — |
+| T029 | M2 unit | opus, high | unit | running | — | — | — |
+
+Planned gates: T017, T019, T029 scoped-gate (fmt, clippy, tests of micold-daemon) and `cargo test -p micold-daemon --test mcp mcp_depth_limit`; T018 `cargo check --tests -p micold-e2e` (e2e-kind excluded: needs a kind cluster, CI `run-e2e` runs it); T020 scoped-gate (micold-core) + `check-doc-set-complete.sh`; T021 `check-doc-set-complete.sh` (docs only, no build). Full gate, mutants, sandbox: CI.
 
 ## Decisions
 

@@ -291,3 +291,205 @@ async fn a_lowered_maximum_refuses_new_sessions_but_starts_existing_ones() {
     )
     .await;
 }
+
+// ---------------------------------------------------------------------------------------
+// `neighbourhood`: depth, role and `max_depth` (US2; contract `mcp-depth.md`; FR-007, FR-008)
+// ---------------------------------------------------------------------------------------
+
+/// The `(ref, depth, role)` of one `neighbourhood` entry.
+fn placed(entry: &Value) -> (String, u64, String) {
+    (
+        entry["ref"].as_str().unwrap_or_default().to_string(),
+        entry["depth"]
+            .as_u64()
+            .unwrap_or_else(|| panic!("no depth: {entry}")),
+        entry["role"].as_str().unwrap_or_default().to_string(),
+    )
+}
+
+fn at(dir: &str, depth: u64, role: &str) -> (String, u64, String) {
+    (dir.to_string(), depth, role.to_string())
+}
+
+/// The placed entries of a list of `neighbourhood` entries, in order.
+fn all_placed(entries: &Value) -> Vec<(String, u64, String)> {
+    entries.as_array().unwrap().iter().map(placed).collect()
+}
+
+impl Fixture {
+    async fn near(&self, caller: u128) -> Value {
+        self.call(caller, "neighbourhood", json!({})).await
+    }
+}
+
+/// A6 (US2 s1, SC-003): from `default`, depth 0 and role `bot`, no parent, and the maximum 3 in
+/// the same answer; its child `a` is a lead at depth 1.
+#[tokio::test]
+async fn default_is_the_bot_at_depth_zero_and_the_answer_reports_the_maximum() {
+    let f = Fixture::new(None).await;
+    f.chain_by_hand();
+    let out = f.near(DEFAULT).await;
+    assert_eq!(out["max_depth"], 3, "{out}");
+    assert_eq!(placed(&out["worktree"]), at("default", 0, "bot"), "{out}");
+    assert_eq!(out["parent"], Value::Null, "{out}");
+    assert_eq!(all_placed(&out["children"]), [at("a", 1, "lead")], "{out}");
+}
+
+/// A7, A8 (US2 s2, s3; FR-007): along `default` → a → b → c under maximum 3, `a` and `b` are
+/// leads at depths 1 and 2 and `c` the worker at 3; each answer places the parent and child too.
+#[tokio::test]
+async fn a_chain_reports_leads_above_the_maximum_and_a_worker_at_it() {
+    let f = Fixture::new(None).await;
+    f.chain_by_hand();
+    let cases = [
+        (
+            IN_A,
+            at("a", 1, "lead"),
+            at("default", 0, "bot"),
+            vec![at("b", 2, "lead")],
+        ),
+        (
+            IN_B,
+            at("b", 2, "lead"),
+            at("a", 1, "lead"),
+            vec![at("c", 3, "worker")],
+        ),
+        (IN_C, at("c", 3, "worker"), at("b", 2, "lead"), vec![]),
+    ];
+    for (caller, own, parent, children) in cases {
+        let out = f.near(caller).await;
+        assert_eq!(out["max_depth"], 3, "{out}");
+        assert_eq!(placed(&out["worktree"]), own, "{out}");
+        assert_eq!(placed(&out["parent"]), parent, "{out}");
+        assert_eq!(all_placed(&out["children"]), children, "{out}");
+    }
+}
+
+/// FR-007 boundary: with the maximum lowered to 2, `b` at depth 2 is the worker and `c` beyond it
+/// is one too; `a` at depth 1 stays a lead.
+#[tokio::test]
+async fn the_role_follows_the_maximum_in_force() {
+    let f = Fixture::new(None).await;
+    f.chain_by_hand();
+    set_max_depth(&f.state, 2);
+    let out = f.near(IN_B).await;
+    assert_eq!(out["max_depth"], 2, "{out}");
+    assert_eq!(placed(&out["worktree"]), at("b", 2, "worker"), "{out}");
+    assert_eq!(placed(&out["parent"]), at("a", 1, "lead"), "{out}");
+    assert_eq!(
+        all_placed(&out["children"]),
+        [at("c", 3, "worker")],
+        "{out}"
+    );
+}
+
+/// A9 (US2 s4): a sibling carries its own depth and role, like the caller.
+#[tokio::test]
+async fn a_sibling_carries_its_depth_and_role() {
+    let f = Fixture::new(None).await;
+    f.chain_by_hand();
+    add_worktree(f.path(), "b2");
+    f.state.refresh_worktrees(f.path());
+    let placed_b2 = f
+        .state
+        .place_worktree(f.path(), Some(ParentChoice::Worktree("a".into())))
+        .unwrap();
+    f.state
+        .record_worktree_parent(f.path(), "b2", placed_b2.as_ref());
+    let out = f.near(IN_B).await;
+    assert_eq!(all_placed(&out["siblings"]), [at("b2", 2, "lead")], "{out}");
+}
+
+// The cases below use the fixture of spec 1945's neighbourhood tests: `P` (no parent) with
+// children `A` and `B`; `C` under `A`; `X` (no parent) with child `Y`.
+
+use crate::mcp_worktree_parent_visibility as tree;
+
+/// A9 (US2 s4, removed parent): `R` at depth 2 under the removed `Q` sees `Q` at depth 1, a lead,
+/// still marked removed.
+#[tokio::test]
+async fn a_removed_parent_carries_the_depth_it_had() {
+    let f = tree::Fixture::with(&[("Q", 16, true), ("R", 17, true)], &[("R", "Q")]).await;
+    f.remove_worktree("Q");
+    let out = f.call(17, "neighbourhood", json!({})).await;
+    assert_eq!(placed(&out["worktree"]), at("R", 2, "lead"), "{out}");
+    assert_eq!(placed(&out["parent"]), at("Q", 1, "lead"), "{out}");
+    assert_eq!(out["parent"]["state"], "removed", "{out}");
+}
+
+/// A10 (US2 s5, FR-002): an unparented worktree is at depth 1 under the implicit `default`, and its
+/// children at depth 2.
+#[tokio::test]
+async fn an_unparented_worktree_is_at_depth_one() {
+    let f = tree::Fixture::new().await;
+    let out = f.call(tree::P, "neighbourhood", json!({})).await;
+    assert_eq!(placed(&out["worktree"]), at("P", 1, "lead"), "{out}");
+    assert_eq!(placed(&out["parent"]), at("default", 0, "bot"), "{out}");
+    assert_eq!(all_placed(&out["siblings"]), [at("X", 1, "lead")], "{out}");
+    assert_eq!(
+        all_placed(&out["children"]),
+        [at("A", 2, "lead"), at("B", 2, "lead")],
+        "{out}"
+    );
+}
+
+/// U28 (FR-008): the answer for a worktree the daemon does not know still carries the maximum.
+#[tokio::test]
+async fn an_unknown_worktree_answer_carries_the_maximum() {
+    let f = tree::Fixture::with(&[("late", 16, false)], &[("late", "P")]).await;
+    add_worktree(f._project.path(), "late");
+    let out = f.call(16, "neighbourhood", json!({})).await;
+    assert_eq!(out["max_depth"], 3, "{out}");
+    assert_eq!(out["worktree"], Value::Null, "{out}");
+}
+
+/// U29 (FR-002): a live directory named `default` is a worktree at depth 1, not the root, and a
+/// child linked to it is at depth 2.
+#[tokio::test]
+async fn a_directory_named_default_is_at_depth_one() {
+    let f = tree::Fixture::with(&[("default", 16, true), ("K", 17, true)], &[]).await;
+    let project = f._project.path();
+    let placed_k = f
+        .state
+        .place_worktree(project, Some(ParentChoice::Worktree("default".into())))
+        .unwrap();
+    f.state
+        .record_worktree_parent(project, "K", placed_k.as_ref());
+    let out = f.call(16, "neighbourhood", json!({})).await;
+    assert_eq!(placed(&out["worktree"]), at("default", 1, "lead"), "{out}");
+    assert_eq!(all_placed(&out["children"]), [at("K", 2, "lead")], "{out}");
+}
+
+/// U30 (FR-009): depth and role add no entry: every caller's answer names only worktrees its
+/// `list_worktrees` shows, and every entry it names is placed.
+#[tokio::test]
+async fn depth_and_role_add_no_entry_beyond_the_callers_scope() {
+    let f = tree::Fixture::new().await;
+    for caller in [
+        tree::DEFAULT,
+        tree::P,
+        tree::A,
+        tree::B,
+        tree::C,
+        tree::X,
+        tree::Y,
+    ] {
+        let out = f.call(caller, "neighbourhood", json!({})).await;
+        let visible = f.worktrees(caller).await;
+        let mut entries = vec![out["worktree"].clone()];
+        if !out["parent"].is_null() {
+            entries.push(out["parent"].clone());
+        }
+        for list in ["siblings", "children"] {
+            entries.extend(out[list].as_array().unwrap().iter().cloned());
+        }
+        for entry in &entries {
+            let (dir, _, role) = placed(entry);
+            assert!(visible.contains(&dir), "{caller}: {dir} in {out}");
+            assert!(
+                ["bot", "lead", "worker"].contains(&role.as_str()),
+                "{caller}: {entry}"
+            );
+        }
+    }
+}
