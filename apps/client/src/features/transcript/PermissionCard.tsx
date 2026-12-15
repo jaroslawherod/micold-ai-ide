@@ -14,6 +14,7 @@ import { shape, spacing } from "../../theme/tokens.generated";
 import { errorKeyOf } from "../session/errors";
 import { Markdown } from "../../components/markdown";
 import { QuestionList } from "./QuestionList";
+import { WhenMayChange } from "../../components/WhenMayChange";
 import type { HeldPrompt } from "./stream";
 
 const RESOLUTION: Record<PermissionResolution, MessageId> = {
@@ -124,6 +125,15 @@ export function PermissionCard({ daemon, sessionId, held, enabled }: PermissionC
     }
   };
 
+  // What a viewer sees in place of the answers (#1736 FR-004): the plan to approve and the questions
+  // asked are information; their choices stay disabled and nothing can be sent.
+  const readOnly = () => {
+    const ask = prompt.ask;
+    if (ask.kind === "plan_approval") return <Markdown source={ask.plan} final />;
+    if (ask.kind === "question") return <QuestionList questions={ask.questions} chosen={ask.questions.map(() => [])} disabled onToggle={() => undefined} />;
+    return null;
+  };
+
   return (
     <View
       testID="permission-card"
@@ -156,7 +166,7 @@ export function PermissionCard({ daemon, sessionId, held, enabled }: PermissionC
         </Text>
       )}
       {resolution === null ? (
-        actions()
+        <WhenMayChange fallback={readOnly()}>{actions()}</WhenMayChange>
       ) : (
         <Text testID="permission-resolution" variant="bodyMedium" style={{ color: theme.colors.onSurfaceVariant }}>
           {t(RESOLUTION[resolution])}

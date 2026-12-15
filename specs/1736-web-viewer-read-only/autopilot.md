@@ -10,25 +10,40 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1736
 - **Worktree branch**: feat/1736_triage-web-live-transcript
 - **Started**: 2026-12-08
-- **Phase**: milestone M1 (PR)
-- **Next step**: M1 PR CI, then merge; then M2
+- **Phase**: milestone M2 (PR)
+- **Next step**: M2 PR CI, then merge; then M3
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
 | #2313 | Design | merged | 8ef57b124df15520b94a7ff65c1afe050094e6ce |
-| #2331 | M1 | open | - |
+| #2331 | M1 | merged | be316f946ea3073a03b00903cdbd3659e83a2d29 |
+| #2586 | M2 | open | - |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T015 | full | Server refuses viewer writes, pushes auth_ok/role_changed; first viewer.spec.ts | #2331 | PR open |
-| M2 | T016–T024 | full | Viewer's session view read only, role change live | - | pending |
+| M1 | T001–T015 | full | Server refuses viewer writes, pushes auth_ok/role_changed; first viewer.spec.ts | #2331 | merged |
+| M2 | T016–T024 | full | Viewer's session view read only, role change live | #2586 | PR open |
 | M3 | T025–T031 | full | No app-wide changing entry point for a viewer | - | pending |
 
 US1 (16 tasks) split along its scenarios: M2 session view (scenarios 1-5), M3 remaining FR-004 entry points. US3 (browser test) has no milestone of its own: per Constitution I each milestone carries its part of `viewer.spec.ts` (analyze C1); plan *Suggested milestones*, *Constitution Check* and research R6 updated to match. T032 (quickstart results, no code) left to the close unit.
+
+## Tasks
+
+| Task | Assignee | Model, effort | Executes | State | PR | Gates run | Gates excluded |
+|---|---|---|---|---|---|---|---|
+| T016 | M2 unit | opus, high | unit | done | #2586 | jest client transcript/readOnly 18/18 + protocol caller mock 85/85: green; tsc typecheck + eslint: green | scoped-gate.sh: no Rust change; viewer.spec.ts e2e: CI client-e2e-stack (needs the stack) |
+| T017 | M2 unit | opus, high | unit | done | #2586 | jest client transcript/readOnly 18/18 + protocol caller mock 85/85: green; tsc typecheck + eslint: green | scoped-gate.sh: no Rust change; viewer.spec.ts e2e: CI client-e2e-stack (needs the stack) |
+| T018 | M2 unit | opus, high | unit | done | #2586 | jest client transcript/readOnly 18/18 + protocol caller mock 85/85: green; tsc typecheck + eslint: green | scoped-gate.sh: no Rust change; viewer.spec.ts e2e: CI client-e2e-stack (needs the stack) |
+| T019 | M2 unit | opus, high | unit | done (written; red/green only in CI) | #2586 | tsc typecheck + eslint: green; CI client-e2e-stack: pending | local stack e2e: needs the daemon stack, run in CI; scoped-gate.sh: no Rust change |
+| T020 | M2 unit | opus, high | unit | done | #2586 | jest client transcript/readOnly 18/18 + protocol caller mock 85/85: green; tsc typecheck + eslint: green | scoped-gate.sh: no Rust change; viewer.spec.ts e2e: CI client-e2e-stack (needs the stack) |
+| T021 | M2 unit | opus, high | unit | done | #2586 | jest client transcript/readOnly 18/18 + protocol caller mock 85/85: green; tsc typecheck + eslint: green | scoped-gate.sh: no Rust change; viewer.spec.ts e2e: CI client-e2e-stack (needs the stack) |
+| T022 | M2 unit | opus, high | unit | done | #2586 | jest client transcript/readOnly 18/18 + protocol caller mock 85/85: green; tsc typecheck + eslint: green | scoped-gate.sh: no Rust change; viewer.spec.ts e2e: CI client-e2e-stack (needs the stack) |
+| T023 | M2 unit | opus, high | unit | done | #2586 | jest client transcript/readOnly 18/18 + protocol caller mock 85/85: green; tsc typecheck + eslint: green | scoped-gate.sh: no Rust change; viewer.spec.ts e2e: CI client-e2e-stack (needs the stack) |
+| T024 | M2 unit | opus, high | unit | done | #2586 | check-doc-set-complete.sh: complete | Rust/vitest: docs only |
 
 ## Decisions
 
@@ -69,6 +84,14 @@ US1 (16 tasks) split along its scenarios: M2 session view (scenarios 1-5), M3 re
 | B | 4 | 2331 | 86d56160854055ba9eacda8d85f10bceca0e7300 | ce5ead305dced08c90f167adc8d5390c4997e807:86d56160854055ba9eacda8d85f10bceca0e7300 | CLEAN (merge of main a9a074307; static, no file overlap with PR) |
 | A | 5 | 2331 | 46a9a9fcd7e06f0637c0a7eea9ccc2f50741080b | 8ba28268582061171e033b889a28ee78d92e22b5:46a9a9fcd7e06f0637c0a7eea9ccc2f50741080b | CLEAN (merge of main 46a9a9fcd; only ws.rs jira field, no new request kinds) |
 | B | 5 | 2331 | 46a9a9fcd7e06f0637c0a7eea9ccc2f50741080b | 8ba28268582061171e033b889a28ee78d92e22b5:46a9a9fcd7e06f0637c0a7eea9ccc2f50741080b | CLEAN (merge of main 46a9a9fcd; only ws.rs jira field, no new request kinds) |
+| Review A M2 (code-review high) | 1 | origin/main...HEAD | 0ae9c6e8cc821ca5d7a7a2c2b95ac20130d65ee4 | 87e487b4101a8efa3cb1e7ae96202791b3cc6d3f:5c93f2d730b53d03b12c765470fffe960cc5eda9 | CHANGES: F1 MAJOR role kept after sign-out (fixed); F2 MAJOR ConfirmationHost Allow/Deny for viewer (fixed, gated); F3 MINOR asking kept on demotion (fixed); F4 MINOR menu-item ids never render (fixed); F5 MINOR attention label for viewer (declined) |
+| Review B M2 (conformance, sonnet) | 1 | origin/main...HEAD | 0ae9c6e8cc821ca5d7a7a2c2b95ac20130d65ee4 | 87e487b4101a8efa3cb1e7ae96202791b3cc6d3f:5c93f2d730b53d03b12c765470fffe960cc5eda9 | CHANGES: F1 MAJOR no M2 cycle log (fixed, red not observed recorded); F2 MAJOR drift-M2.md missing (fixed); F3 MINOR role step checks only composer (fixed) |
+| Review A M2 | 2 | fix diff | 0ae9c6e8cc821ca5d7a7a2c2b95ac20130d65ee4 | c87376da5d13efb194badc4e73ee676e18feeaa2:0ae9c6e8cc821ca5d7a7a2c2b95ac20130d65ee4 | CLEAN (confirmations replay to a new subscriber, real and mock) |
+| Review B M2 | 2 | fix diff | 0ae9c6e8cc821ca5d7a7a2c2b95ac20130d65ee4 | c87376da5d13efb194badc4e73ee676e18feeaa2:0ae9c6e8cc821ca5d7a7a2c2b95ac20130d65ee4 | MINOR-ONLY: Verify protocol 86/86, client readOnly 18/18; F1 red not observed (recorded in cycle log) |
+| Review A M2 (diff-review, sonnet) | 3 | 2586 | fccb0fd5723522824fbfe847a0ef472737b82c3a | f537ff9fd968f073bbe1bc8835ea0274c71d8d66:fccb0fd5723522824fbfe847a0ef472737b82c3a | MINOR-ONLY F1 ConfirmationHost unmounts dialog while gate closed (viewer cannot answer; accepted) |
+| Review B M2 (conformance, sonnet) | 3 | 2586 | fccb0fd5723522824fbfe847a0ef472737b82c3a | f537ff9fd968f073bbe1bc8835ea0274c71d8d66:fccb0fd5723522824fbfe847a0ef472737b82c3a | MINOR-ONLY red not observed (disclosed in cycle log), e2e only in CI, drift recorded; Verify protocol 86/86, client 26/26, tsc 0 |
+| Review A M2 (diff-review, sonnet) | 4 | 2586 | de3810ed24bb708f7d5e2382de159f8311e01ec1 | a29b0c16f0750df7679b352c76173b71456f0481:de3810ed24bb708f7d5e2382de159f8311e01ec1 | CLEAN merge of origin/main: no semantic conflict, PR files unchanged |
+| Review B M2 (conformance, sonnet) | 4 | 2586 | de3810ed24bb708f7d5e2382de159f8311e01ec1 | a29b0c16f0750df7679b352c76173b71456f0481:de3810ed24bb708f7d5e2382de159f8311e01ec1 | CLEAN merge of origin/main: no semantic conflict, PR files unchanged |
 
 ## Declined review findings
 
@@ -82,6 +105,7 @@ US1 (16 tasks) split along its scenarios: M2 session view (scenarios 1-5), M3 re
 | M1 | A r1 | report_view as Follow lets a viewer clear shared unread/attention | Contradicts spec FR-006 and its Clarification (report_view is viewer-allowed); recorded as a follow-up |
 | M1 | A r1 | a demoted operator's open terminal/setup streams keep sending output | FR-008 scopes a demotion to the next request; input stays refused (Write). Follow-up recorded |
 | M1 | A r1 | viewer refusal shows the owner-only `error.forbidden` text | Spec edge case: the existing error surface shows the refusal; M2 hides the composer. Follow-up recorded |
+| M2 | A r1 | F5 MINOR: a viewer sees "Needs your answer" on an open permission card | MINOR wording; no requirement names it. Follow-up recorded |
 
 ## Handover
 
@@ -97,3 +121,5 @@ Read-only terminal/setup view for viewers (refused for now).
 `report_view` from a viewer marks a session read for everyone (unread/attention are not per user): scope it per user or ignore a viewer's report (review A M1).
 Close a demoted user's open terminal/setup streams at the role change, not only refuse its next request (review A M1).
 A viewer-specific refusal text instead of `error.forbidden` ("Only the orchestrator's owner may change this.") (review A M1).
+Neutral wording, not "Needs your answer", on a permission card a viewer cannot answer (review A M2 F5).
+Visual pass (`mise run client-e2e`) could not run locally: the host lacks the browsers' shared libraries (`libglib-2.0.so.0`); CI's client-e2e runs it.

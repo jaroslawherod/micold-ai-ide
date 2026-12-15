@@ -6,6 +6,7 @@ import { Pressable, View } from "react-native";
 import { Text, useTheme } from "react-native-paper";
 import { BACK_ICON, IconAction } from "../../components/IconAction";
 import { OverflowMenu } from "../../components/OverflowMenu";
+import { useMayChange } from "../../api/useMayChange";
 import { useFocusRing } from "../../platform/focusRing";
 import type { LocationId, SessionId } from "@micold/protocol";
 import { useT } from "../../i18n/IntlProvider";
@@ -44,11 +45,16 @@ export function SessionContent({
   wide?: boolean;
 }) {
   const t = useT();
+  const mayChange = useMayChange();
   const theme = useTheme();
   const snapshot = useSnapshot((s) => s.snapshot);
   // The terminal sessions shown since sign-in stay kept, hidden, so switching back keeps
   // their screen, up to a cap (keptTerminals.ts); only the shown one's stream is open (US1 scenario 7).
   const [asking, setAsking] = useState<"end" | "rename" | null>(null);
+  // A dialog open when the caller is lowered to viewer is closed, not kept to reappear on a raise.
+  useEffect(() => {
+    if (!mayChange) setAsking(null);
+  }, [mayChange]);
   const visited = useKeptTerminals((s) => s.kept);
   // Two terminal sessions side by side (M5g2): shown while the open session is one of them.
   const { pair, setPair } = usePanePair();
@@ -104,9 +110,9 @@ export function SessionContent({
             {t("session.unreachable")}
           </Text>
         ) : null}
-        {terminal ? <TerminalPasteAction sessionId={sessionId} /> : null}
+        {terminal && mayChange ? <TerminalPasteAction sessionId={sessionId} /> : null}
         {terminal && wide ? <SideBySideAction others={others} split={!!companion} onPick={(other) => setPair([sessionId, other])} onClose={() => setPair(null)} /> : null}
-        {daemon ? (
+        {daemon && mayChange ? (
           <OverflowMenu
             label={t("session.menu")}
             testID="session-menu"
@@ -129,7 +135,7 @@ export function SessionContent({
           {t("session.envReceived", { names: session.envReceived.join(", ") })}
         </Text>
       ) : null}
-      {daemon && asking === "end" ? (
+      {daemon && mayChange && asking === "end" ? (
         <EndSessionDialog
           visible
           daemon={daemon}
@@ -142,7 +148,7 @@ export function SessionContent({
           }}
         />
       ) : null}
-      {daemon && asking === "rename" ? (
+      {daemon && mayChange && asking === "rename" ? (
         <RenameDialog visible daemon={daemon} session={sessionId} current={session?.displayName ?? ""} onDismiss={() => setAsking(null)} onRenamed={() => setAsking(null)} />
       ) : null}
       <TerminalPanes

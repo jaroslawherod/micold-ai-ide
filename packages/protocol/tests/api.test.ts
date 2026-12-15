@@ -95,6 +95,7 @@ function stubApi(): Api {
     getLabelMapping: async () => [],
     setLabelMapping: async (_daemon, entries) => entries,
     connection: { get: () => state, subscribe: () => () => undefined },
+    caller: { get: () => "owner", subscribe: () => () => undefined },
   };
   const auth: AuthService = {
     listProviders: async () => [],
