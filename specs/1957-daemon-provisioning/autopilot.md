@@ -19,13 +19,14 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|
 | #2295 | Design | merged | a02901a22afa03d9bddbb0057fb58247efbba3de |
 | #2521 | Design amendment + M1 | merged | 7c6bdd03cdf8c2ed3497e08c2f6bdc43187f03b0 |
+| #2588 | M2 chart RBAC | open | |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
 | M1 | T001–T022 | full | core behind the client API (fake provisioner), code ships in the design-amendment PR | #2521 | merged |
-| M2 | T023–T025 | full | chart provisioner RBAC | #… | in review |
+| M2 | T023–T025 | full | chart provisioner RBAC | #2588 | in review |
 | M3 | T026–T032 | full | pod start | #… | pending |
 | M4 | T033–T041 | full | failures, version, edit, stop, remove, kind e2e | #… | pending |
 | M5 | T042–T046 | full | web client | #… | pending |
