@@ -220,7 +220,9 @@ What each role may do:
   `error {code: "forbidden"}` ("a viewer may not change sessions") before it runs: prompts,
   permission answers, effort and mode changes, starting, renaming or ending a session, terminals,
   setup runs, startup scripts, worktrees, projects, reviews and daemon actions. Watching a terminal
-  or a setup run is refused too for now.
+  or a setup run is refused too for now. In the web client a viewer's session view is read only (no
+  composer, actions or terminal), and a role change shows there within five seconds without a
+  reload: see [Reading a session as a viewer](web-client.md#as-a-viewer).
 - **Remove someone.** `user_remove` closes all their open sockets and ends their sign-in within two
   seconds; a refresh then fails and they are signed out everywhere. The only remaining owner cannot
   be removed (`last_owner`). A removed person can be invited again.

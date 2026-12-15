@@ -115,6 +115,15 @@ pub const KINDS: &[&str] = &[
     "get_held_tokens",
     "list_interrupted_tasks",
     "restart_task",
+    "list_provisioners",
+    "list_provisioned_daemons",
+    "add_provisioned_daemon",
+    "edit_provisioned_daemon",
+    "start_provisioned_daemon",
+    "stop_provisioned_daemon",
+    "remove_provisioned_daemon",
+    "get_start_attempt",
+    "replace_provisioned_daemon",
 ];
 
 /// Whether `request` reads or changes.
@@ -122,6 +131,8 @@ pub fn classify(request: &ClientRequest) -> Access {
     match request.body {
         RequestBody::Ping
         | RequestBody::ListDaemons
+        | RequestBody::ListProvisioners
+        | RequestBody::ListProvisionedDaemons
         | RequestBody::ListDaemonDetails
         | RequestBody::ListSessions
         | RequestBody::ReadSession { .. }
@@ -165,6 +176,14 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::RenameSession { .. }
         | RequestBody::DismissLostToOom { .. }
         | RequestBody::OpenTerminal { .. }
+        // Provisioning (#1957): owner-only through `authz::may_provision`, never a viewer.
+        | RequestBody::AddProvisionedDaemon { .. }
+        | RequestBody::EditProvisionedDaemon { .. }
+        | RequestBody::StartProvisionedDaemon { .. }
+        | RequestBody::StopProvisionedDaemon { .. }
+        | RequestBody::RemoveProvisionedDaemon { .. }
+        | RequestBody::GetStartAttempt { .. }
+        | RequestBody::ReplaceProvisionedDaemon { .. }
         | RequestBody::TerminalInput { .. }
         | RequestBody::TerminalResize { .. }
         | RequestBody::SendPrompt { .. }
@@ -306,6 +325,17 @@ pub fn sample(kind: &str) -> ClientRequest {
         }
         "replace_upstream_credential" | "remove_upstream_credential" => r#","name":"n""#,
         "map_project_upstreams" => r#","project":"remote:x/y","names":[]"#,
+        "add_provisioned_daemon" => {
+            r#","name":"n","settings":{"kind":"kubernetes","image":"i","storage_size":"1Gi","cpu_milli":1,"memory_bytes":1}"#
+        }
+        "edit_provisioned_daemon" => {
+            r#","daemon":"d","settings":{"kind":"kubernetes","image":"i","storage_size":"1Gi","cpu_milli":1,"memory_bytes":1}"#
+        }
+        "start_provisioned_daemon" | "get_start_attempt" | "replace_provisioned_daemon" => {
+            r#","daemon":"d""#
+        }
+        "stop_provisioned_daemon" => r#","daemon":"d","confirm_sessions":[]"#,
+        "remove_provisioned_daemon" => r#","daemon":"d","confirm":false"#,
         _ => "",
     };
     let text = format!(r#"{{"id":1,"type":"{kind}"{fields}}}"#);
@@ -415,6 +445,8 @@ mod tests {
             "list_upstream_credentials",
             "list_project_registry",
             "list_interrupted_tasks",
+            "list_provisioners",
+            "list_provisioned_daemons",
         ];
         const SETTINGS: &[&str] = &[
             "add_github_token",

@@ -4,11 +4,11 @@
 # (CI_PLAN_METADATA): core <- daemon <- e2e, and a leaf crate `tool`. Nothing is compiled.
 # `shards` is 1 below the whole workspace, CI_PLAN_SHARDS (4) at it.
 #
-# The invariant: every doubt (error, unknown path, empty or unreadable diff, a non-PR event,
+# The invariant: every doubt (error, unknown path, empty or unreadable diff, an event other than a pull request or a push,
 # ci:full) prints the full plan, never a smaller one.
 set -uo pipefail
-# CI runs this on a push to main, where GITHUB_EVENT_NAME=push makes every plan full; the cases
-# below set the event themselves through $ENVV, so none may inherit one (#2582).
+# CI runs this on a push to main, where GITHUB_EVENT_NAME=push; the cases below set the event
+# themselves through $ENVV, so none may inherit one (#2582).
 unset EVENT GITHUB_EVENT_NAME
 ROOT="$(git rev-parse --show-toplevel)"
 PLAN="$ROOT/scripts/ci-plan.sh"
@@ -134,7 +134,20 @@ plan "daemon runtime" '.sandbox and .sshd and .client.run_real_stack and (.kube 
 plan "workflow change" '.full and .reason != "" and .rust.crates == ["core","daemon","e2e","tool"] and .rust.shards == 4' .github/workflows/ci.yml
 plan "unknown path" '.full and (.reason | startswith("unknown path"))' mystery/new.bin
 # Events and ci:full.
-ENVV="EVENT=push" plan "push runs everything" '.full and .client.jest == ["*"]' crates/tool/src/lib.rs
+# #2578: a push to main plans its range like a pull request; only other events are full.
+ENVV="EVENT=push" plan "push plans a leaf crate" '(.full | not) and .rust.crates == ["tool"] and .client.jest == []' crates/tool/src/lib.rs
+ENVV="EVENT=push" plan "push plans docs only" '.docs_only and (.full | not)' docs/a.md
+ENVV="EVENT=push" plan "push plans the client" '(.full | not) and .rust.crates == [] and .client.jest == ["apps/client/src/a.ts"]' apps/client/src/a.ts
+ENVV="EVENT=push" plan "push plans a script's suite" '(.full | not) and .shell == ["alpha.test.sh"]' scripts/alpha.sh
+ENVV="EVENT=push" plan "push of a workflow is full" '.full and (.reason | startswith("CI configuration"))' .github/workflows/ci.yml
+for f in scripts/ci-plan.sh scripts/ci-plan-select.sh scripts/ci-main-base.sh scripts/classify-change.sh scripts/ci-complete-verdict.sh; do
+  ENVV="EVENT=push" plan "push of $f is full" '.full and (.reason | startswith("CI plan changed")) and .shell == ["alpha.test.sh","beta.test.sh","lib.test.sh"]' "$f"
+done
+ENVV="EVENT=push" plan "push of an unknown path is full" '.full' mystery/new.bin
+ENVV="EVENT=push FORCE_FULL_CI=true" plan "push forced by ci:full is full" '.full' crates/tool/src/lib.rs
+for e in workflow_dispatch release; do
+  ENVV="EVENT=$e" plan "$e runs everything" '.full and .client.jest == ["*"] and .rust.crates == ["core","daemon","e2e","tool"]' crates/tool/src/lib.rs
+done
 ENVV="EVENT=schedule" plan "schedule runs everything" '.full' docs/a.md
 ENVV="FORCE_FULL_CI=true" plan "ci:full forces full" '.full and .rust.run_mutants' docs/a.md
 
@@ -146,6 +159,22 @@ out="$(cd "$d" && CI_PLAN_METADATA="$work/metadata.json" "$PLAN" no-such-ref HEA
 check "unreadable diff (bad base)" '.full and .reason == "base ref unavailable"' "$out"
 out="$(cd "$d" && CI_PLAN_METADATA="$work/metadata.json" "$PLAN" HEAD no-such-ref 2>/dev/null)"
 check "unreadable diff (bad head)" '.full' "$out"
+# A push whose base is missing, all zeroes or not an ancestor is full (the fail-safe of #2578).
+d="$(new_repo)"; echo x >"$d/crates-x.txt"; git -C "$d" add -A; git -C "$d" commit -qm c2
+for b in "0000000000000000000000000000000000000000" "" "1111111111111111111111111111111111111111"; do
+  out="$(cd "$d" && EVENT=push CI_PLAN_METADATA="$work/metadata.json" "$PLAN" "$b" HEAD 2>/dev/null)"
+  check "push with base '${b:0:6}' is full" '.full' "$out"
+done
+# A push planned over a range of skipped commits covers every one of them (#2577 skips commits).
+d="$(new_repo)"
+mkdir -p "$d/crates/tool/src" "$d/crates/core/src" "$d/docs"
+echo a >"$d/crates/core/src/lib.rs"; git -C "$d" add -A; git -C "$d" commit -qm skipped
+echo b >"$d/crates/tool/src/lib.rs"; git -C "$d" add -A; git -C "$d" commit -qm skipped2
+echo c >"$d/docs/a.md"; git -C "$d" add -A; git -C "$d" commit -qm last
+out="$(cd "$d" && EVENT=push CI_PLAN_METADATA="$work/metadata.json" "$PLAN" HEAD~3 HEAD 2>/dev/null)"
+check "push range covers the skipped commits" '(.full | not) and (.docs_only | not) and .rust.crates == ["core","daemon","e2e","tool"]' "$out"
+out="$(cd "$d" && EVENT=push CI_PLAN_METADATA="$work/metadata.json" "$PLAN" HEAD~1 HEAD 2>/dev/null)"
+check "the last commit alone would miss them" '.docs_only' "$out"
 # Metadata missing or garbage: full, with a crate list that cannot be wrong.
 out="$(cd "$d" && CI_PLAN_METADATA="$work/none.json" "$PLAN" HEAD HEAD 2>/dev/null)"
 check "metadata unreadable" '.full and .rust.crates == ["*"] and .rust.shards == 4' "$out"

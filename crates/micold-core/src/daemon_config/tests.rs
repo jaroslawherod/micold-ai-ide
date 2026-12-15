@@ -1630,6 +1630,27 @@ fn link_listener_l3_the_files_are_required_and_listen_is_an_address() {
     assert_eq!(ok(&host("")).link_listener, None);
 }
 
+#[test]
+fn provisioning_table_parses_with_defaults_and_rejects_unknown_keys() {
+    assert_eq!(ok(&host("")).provisioning, None);
+    let full = ok(&host(
+        "[provisioning]\nadvertise_url = \"https://o.example\"\npod_namespace = \"sessions\"\n\
+         pod_image = \"registry.example/daemon:1\"\nenabled = false\n",
+    ));
+    let table = full.provisioning.unwrap();
+    assert_eq!(table.advertise_url.as_deref(), Some("https://o.example"));
+    assert_eq!(table.pod_namespace.as_deref(), Some("sessions"));
+    assert_eq!(
+        table.pod_image.as_deref(),
+        Some("registry.example/daemon:1")
+    );
+    assert!(!table.enabled);
+    let bare = ok(&host("[provisioning]\n")).provisioning.unwrap();
+    assert!(bare.enabled);
+    assert_eq!(bare.pod_image, None);
+    assert!(parse(&host("[provisioning]\nbogus = 1\n"), ORIGIN).is_err());
+}
+
 // --- #1948: [database] ---
 
 fn database_files_in(dir: &std::path::Path, url: Option<&str>) -> String {

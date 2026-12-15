@@ -151,6 +151,21 @@ worktree › session*. The project name goes to the Overview and the worktree na
 changes. The header's other actions are icon buttons; **Rename worktree** and **End session** are in
 its ⋮ menu.
 
+### As a viewer
+
+Someone with the **Viewer** role reads a session but does not change it. The transcript shows and
+updates live, as it does for anyone, but there is no composer below it (no prompt field and no model,
+effort or mode chips), the header has no ⋮ menu (no **Rename worktree** or **End session**), and a
+permission prompt or a question shows as information with no **Allow** or **Deny**. A terminal
+session shows the notice *You are a viewer: you can read this session, but not use its terminal*
+instead of the terminal; no terminal is opened for a viewer. Until the client knows the role (just
+after it connects) it shows the session the same way.
+
+When the owner changes your role, an open session shows or hides these controls within about five
+seconds, without a reload: raised to **Operator**, the composer and actions appear; lowered to
+**Viewer**, they vanish. An **Owner** or **Operator** sees the session as described above. The roles
+are in [Orchestrator mode](orchestrator-mode.md#manage-people-owner-only).
+
 ## Structured agent sessions
 
 Every new Claude Code session runs as a structured transcript instead of a terminal: in **New

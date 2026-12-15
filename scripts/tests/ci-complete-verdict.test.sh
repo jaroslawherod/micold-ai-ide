@@ -52,8 +52,10 @@ run "rust unset (classify failed), lint skipped" 1 RUST= LINT=skipped CLASSIFY=f
 run "full_ci, rust=false, lint skipped" 1 "${rust_off[@]}" FULL_CI=true
 run "full_ci, rust=true, all ran" 0 FULL_CI=true RUST=true
 
-# Pushes and the nightly always run everything.
-run "push, rust=false, lint skipped" 1 EVENT=push RUST=false LINT=skipped
+# A push runs the planned scope like a pull request (#2578); the nightly runs everything.
+run "push, rust=false, lint skipped (planned scope, #2578)" 0 PLAN="$plan_none" EVENT=push RUST=false LINT=skipped TEST=skipped LINUXDAEMONS=skipped TESTEXTRA=skipped CLIENTE2ESTACK=success KUBEE2E=success KUBEPRODE2E=success KUBEPOLICY=success COMPOSEEXAMPLE=success LOCALSTACKKIND=success
+run "push, the plan needs Rust, lint skipped" 1 EVENT=push RUST=false LINT=skipped
+run "push, full ci forced, lint skipped" 1 EVENT=push RUST=false FULL_CI=true LINT=skipped
 run "schedule, test skipped" 1 EVENT=schedule TEST=skipped
 
 # Documentation-only and proven pushes.
