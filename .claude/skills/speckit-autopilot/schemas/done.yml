@@ -15,3 +15,4 @@ fields:
   followups: {type: list, of: string, min: 0, example: [], about: "issue numbers or text; empty means none"}
   cleanup: {type: text, example: "worktree left, the bot deletes it"}
   tokens: {type: text, required: false, about: "the Tokens line of the run"}
+  open_items: {type: list, of: string, required: false, min: 0, example: [], about: "work left: the issue stays open and the bot never cleans it as finished; omit or empty when none"}
