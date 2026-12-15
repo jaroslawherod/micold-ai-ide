@@ -43,3 +43,11 @@ existed and failed before the implementation.
 - green: `DaemonDetail.kind` doc names `kubernetes` as the only runtime; the `editable` docs of `StartupScript` and `DaemonEnvAllowlist` drop "container"; `scripts/api-types.sh` regenerated the schema and TypeScript; `cargo test -p micold-core --test main client_api_` 11 passed, 0 failed
 - refactor: test fixtures report `kind` `kubernetes` (messages.rs round-trip, protocol `daemons`/`enrollment` tests, the mock); protocol jest 12 passed
 - notes: the full suite is left to CI (rules/gate.md); the client API tests were run instead. Inventory (T037): the client API, orchestrator, web client and protocol package carried no sandbox status, container/SSH daemon creation, image choice or remote-host message; the surface left was these doc strings and fixtures.
+
+## Cycle 5: U6 (M7, T038/T039)
+
+- test: `apps/client/tests/runs/RunsView.test.tsx` `names no sandbox state in the scope note: Kubernetes is the only runtime (#2492 FR-007)`
+- red: `pnpm --filter @micold/client test -- tests/runs/RunsView.test.tsx -t "names no sandbox"` -> `Expected pattern: not /sandbox/i` / `Received string: "Lists the sessions the daemon is tracking now. Older sessions and sandbox state are not shown."`
+- green: `runs.scope` (en, pl) drops the sandbox clause; `pnpm --filter @micold/client test` then failed only `tests/settings/daemons.test.tsx` (it expected the mock's old `host` kind from cycle 4's fixture change), updated to `kubernetes`; the two files 19 passed, client typecheck green
+- refactor: the user guide's Runs note (docs/user-guide/web-client.md) says the same
+- notes: the first green run was the whole client suite (2107 passed, 1 failed: the fixture above), not a filter.
