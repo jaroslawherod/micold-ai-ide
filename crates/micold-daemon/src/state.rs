@@ -6,7 +6,7 @@
 //! writer tasks own the socket sink. That keeps a slow or stuck client from blocking the state lock.
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -149,6 +149,8 @@ pub struct DaemonState {
     env_notice: std::sync::OnceLock<crate::env_notice::EnvNotice>,
     /// The last memory sample (#2383), for a new client and for `MemoryRequest`.
     memory: crate::memory::MemoryHub,
+    /// What the resume sweeps of this run share (#2479).
+    sweeps: crate::resume::Sweeps,
     /// The connection count the idle rule reads (feature 028, data-model G1).
     ///
     /// Its own mutex rather than a field on `Inner`, because it is read on a timer by the idle
@@ -1093,6 +1095,23 @@ fn session_dir_var(env: &[(String, String)], var: &str) -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
+/// Whether a session's provider has recorded the conversation `id` in `cwd` (FR-006a/b), asking
+/// each provider about its own sessions (feature 026: one provider reports no conversation for ids
+/// it has never seen). Config dirs are resolved lazily, once each, and independently: one
+/// provider's unresolvable directory suppresses only its own sessions. **Blocking**: stats the
+/// provider's store.
+fn conversation_probe() -> impl Fn(SessionId, &Path, AiCli) -> bool {
+    let config_dirs: RefCell<HashMap<AiCli, Option<PathBuf>>> = RefCell::new(HashMap::new());
+    move |id, cwd, which| {
+        let provider = which.provider();
+        let mut dirs = config_dirs.borrow_mut();
+        match dirs.entry(which).or_insert_with(|| provider.config_dir()) {
+            Some(config) => provider.has_recorded_conversation(config, cwd, id.0),
+            None => false,
+        }
+    }
+}
+
 /// Project the core [`worktree::WorktreeStatus`] (git-discovery facts) onto the wire enum the client
 /// renders. `Invalid` (an on-disk dir git does not know) maps to `Prunable` — the actionable state
 /// telling the user git would drop it.
@@ -1453,6 +1472,7 @@ impl DaemonState {
             shared_tasks: Mutex::default(),
             env_notice: std::sync::OnceLock::new(),
             memory: crate::memory::MemoryHub::default(),
+            sweeps: crate::resume::Sweeps::default(),
             // Armed from construction: a daemon spawned by a client that dies before handshaking
             // must not outlive the machine (G1).
             presence: Mutex::new(Presence::new(micold_core::clock::now())),
@@ -2876,6 +2896,12 @@ impl DaemonState {
             tracing::warn!(error = %e, "could not record the session environment notice");
         }
         let _ = self.env_notice.set(notice);
+    }
+
+    /// What the resume sweeps of this run share (#2479).
+    #[must_use]
+    pub fn sweeps(&self) -> &crate::resume::Sweeps {
+        &self.sweeps
     }
 
     /// The daemon's memory sampler state (#2383).
@@ -7545,9 +7571,30 @@ impl DaemonState {
         if recorded.is_empty() {
             return 0;
         }
-        self.lock()
-            .catalog
-            .adopt_recorded_sessions(project, recorded)
+        // #2479: these come back after the startup presentation ran on a catalog that did not hold
+        // them yet, so the ones that were running are presented here, for the resume sweep
+        // (`crate::resume::after_restore`). The provider store is read now, off the lock.
+        let has_conversation = conversation_probe();
+        let mut found = HashSet::new();
+        for s in recorded.iter().filter(|s| s.was_running && !s.archived) {
+            let cwd = s.location.cwd(project);
+            for id in [s.resume_handle(), s.id.0] {
+                if has_conversation(SessionId::from_uuid(id), &cwd, s.provider) {
+                    found.insert(id);
+                }
+            }
+        }
+        let (added, presented) = {
+            let mut inner = self.lock();
+            let added = inner.catalog.adopt_recorded_sessions(project, recorded);
+            let presented = inner.catalog.present_interrupted_resumable_where(
+                |s| s.was_running,
+                |id, _, _, _| found.contains(&id.0),
+            );
+            (added, presented)
+        };
+        self.sweeps.restored(presented);
+        added
     }
 
     /// Record the origin each provider reports for the open sessions of `project` that have none,
@@ -8176,23 +8223,10 @@ impl DaemonState {
     /// A `Named`/`Derived` session whose conversation is gone is not handled here: it is removed by
     /// [`Self::remove_gone_sessions_at_startup`], which runs right after.
     pub fn present_interrupted_resumable_at_startup(&self) -> usize {
-        // Per session, not per workspace (feature 026). Asking one provider about every session
-        // means none of the other CLI's is ever presented as resumable — it reports no recorded
-        // conversation for ids it has never seen, which reads as "created but never started".
-        // Config dirs are resolved lazily, once each, and independently: one provider's
-        // unresolvable directory suppresses only its own sessions.
-        let config_dirs: RefCell<HashMap<AiCli, Option<PathBuf>>> = RefCell::new(HashMap::new());
+        let has_conversation = conversation_probe();
         self.lock()
             .catalog
-            .present_interrupted_resumable(|id, cwd, _mode, which| {
-                let provider = which.provider();
-                let mut dirs = config_dirs.borrow_mut();
-                let config = dirs.entry(which).or_insert_with(|| provider.config_dir());
-                match config {
-                    Some(config) => provider.has_recorded_conversation(config, cwd, id.0),
-                    None => false,
-                }
-            })
+            .present_interrupted_resumable(|id, cwd, _mode, which| has_conversation(id, cwd, which))
     }
 
     /// Every un-archived session the catalog holds, for the resume planner (#2383, T033).

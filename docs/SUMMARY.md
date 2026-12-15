@@ -38,6 +38,7 @@
 - [Duplication triage](development/duplication-triage.md)
 - [Orchestrator roles: Orca analysis](design/orchestrator-roles-orca-analysis.md)
 - [Orchestrator roles: decisions log](design/orchestrator-roles-decisions.md)
+- [Orchestrator process: gap list](design/orchestrator-process-gaps.md)
 - [The documentation site](development/docs-site.md)
 - [The client theme tokens](development/client-theme.md)
 - [The client API types and drift check](development/api-types.md)
