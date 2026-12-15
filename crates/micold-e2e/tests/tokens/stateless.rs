@@ -1,6 +1,6 @@
 //! The stateless daemon on kind (#2126 M9, T073, US7, FR-023): a daemon killed while it holds a
-//! task keeps no record of it, the orchestrator lists the task as interrupted, and Restart hands
-//! the restarted daemon a fresh token. The daemon's data directory holds no `projects.json` once
+//! task keeps no record of it, the orchestrator lists the task as interrupted and holds its
+//! location's token for the restarted daemon again (#2614), and Restart hands it a fresh token. The daemon's data directory holds no `projects.json` once
 //! migration step 2 is confirmed. The other path (an order cut before the daemon answers is sent
 //! again) is `ws_stateless_restart` in the daemon's integration tests: a restart in the middle of
 //! an order cannot be timed on a cluster without a slow fake.
@@ -96,10 +96,11 @@ fn a_daemon_killed_with_a_running_task_lists_it_and_restart_hands_a_fresh_token(
     assert_eq!(listed[0]["daemon"], daemon);
     assert_eq!(listed[0]["project"], json!(project));
     api.wait_online(daemon, Duration::from_secs(120));
-    assert!(
-        held(&api, daemon).is_empty(),
-        "the restarted daemon holds nothing"
-    );
+    // The orchestrator hands the restarted daemon the token of the location the task was at
+    // before it resumes anything there (#2614), so the task stays listed interrupted while its
+    // location is held again: a session the daemon resumes there has its token.
+    let reheld = held(&api, daemon);
+    assert_eq!(reheld.len(), 1, "the location is held again: {reheld:?}");
 
     let task = listed[0]["task"].as_str().expect("a task id");
     // A fresh connection: the first sat idle through the restart, and the orchestrator closes a
