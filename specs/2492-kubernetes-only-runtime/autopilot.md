@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2492
 - **Worktree branch**: chore/2492_kubernetes-is-the-only-runtime-remove-the
 - **Started**: 2026-12-13
-- **Phase**: milestone M3
-- **Next step**: #2584 (the #2582 tokens fix) merged into this branch; wait-merge 2512, then M4. G1 = #2502 merged; G2 before M6; G3 before M5b
+- **Phase**: milestone M4
+- **Next step**: M4 PR #2590 open: wait CI and merge (orchestrator), then M5a. G2 before M6; G3 before M5b
 
 ## Pull requests
 
@@ -21,7 +21,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2506 | M0 | merged | f594a25b4d2d7c77a07475047b83a21ff9de453c |
 | #2507 | M1 | merged | 0018ed73ef83d24e3ccb63c9ff1a1b32fea8ab7f |
 | #2511 | M2 | merged | bb42ac3be208298ef76e9125a250c6ac96186804 |
-| #2512 | M3 | open | - |
+| #2512 | M3 | merged | b571e0025d38616c1dba6d86b62de45640d13fb8 |
+| #2590 | M4 | open | - |
 
 ## Milestones
 
@@ -30,8 +31,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M0 | T001-T002 | docs | ci-baseline.md before-measurements | #2506 | merged |
 | M1 | T003-T013, T004a | full | K2 moves, old paths re-export | #2507 | merged |
 | M2 | T014-T021, T018a | full | config --migrate, proof tests, check-removed-paths.sh | #2511 | merged |
-| M3 | T022-T024 | full | pod-mode e2e beside shared-pod | #2512 | in review |
-| M4 | T025a, T025-T027 | full | K1 tests off removed runtime; spawn tests on kind=kubernetes (needs G1) | - | todo |
+| M3 | T022-T024 | full | pod-mode e2e beside shared-pod | #2512 | merged |
+| M4 | T025a, T025-T027 | full | K1 tests off removed runtime; spawn tests on kind=kubernetes (needs G1) | #2590 | pr open |
 | M5a | T028c-T028d | light | chart default flips to pod (needs G1) | - | todo |
 | M5b | T028, T028a, T029-T031 | full | remove sidecar mode (needs G3) | - | todo |
 | M6 | T032-T036, T033a, T034a | full | start only as kubernetes (needs G2) | - | todo |
@@ -42,6 +43,15 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M11 | T049-T051, T050a-b, T051a | full | packaging, scripts, CI | - | todo |
 | M12 | T052-T055 | docs | docs, upgrade note | - | todo |
 | M13 | T056-T057 | docs | close-out measurement (close unit) | - | todo |
+
+## Tasks
+
+| Task | Assignee (unit, session) | Model, effort | Executes | State | PR | Gates run | Gates excluded |
+|---|---|---|---|---|---|---|---|
+| T025a | M4 unit (workers) | opus, high | unit | done | - | verify at b79485dd3: scoped-gate fmt+clippy green, core lib 2253 ok, core tests/main 2113 ok, stopped at core `terminal_history_store` 0700 check (setgid tmp dir here: 0o2700, not M4); targeted 14 daemon binaries green but the known orchestrator 3 (pass in main CI); clippy -D warnings: green; fmt: green | full gate, workspace tests: CI; sandbox/ssh real-runtime: on demand only (#2475) |
+| T025 | M4 unit (worker) | opus, high | unit | done | - | `--list` counts per crate: core 4660/4660, daemon 3129/3131, e2e 87/87 | full gate: CI |
+| T026 | M4 unit (worker) | opus, high | unit | done | - | touched binaries green (dial 27, route 23, resume 15, tls 14, core daemons_ 65, store 14, config_load 19); orchestrator binary 548/3 failed, same 3 fail before the change | full gate: CI; sandbox/ssh real-runtime jobs: on demand (#2475) |
+| T027 | M4 unit | opus, high | unit | done | - | counts in specs/2492-kubernetes-only-runtime/removed-tests-m4.md (PR body to copy) | Rust build: PR text only |
 
 ## Decisions
 
@@ -85,11 +95,19 @@ finds this file by its **Worktree branch** line. Keep it true.
 | A | 3 | 2512 | 63ae4c595e99c5175650905132dc7c1a77cca972 | e07d3e51bf535b409662437825ac890276b188bf:63ae4c595e99c5175650905132dc7c1a77cca972 | CLEAN (merge-only re-review, subagent: PR diff unchanged vs bf3af79ec) |
 | B | 3 | M3 | 63ae4c595e99c5175650905132dc7c1a77cca972 | e07d3e51bf535b409662437825ac890276b188bf:63ae4c595e99c5175650905132dc7c1a77cca972 | CLEAN (merge-only re-review, subagent: PR diff unchanged vs bf3af79ec) |
 | B | 3 | 2512 | 63ae4c595e99c5175650905132dc7c1a77cca972 | e07d3e51bf535b409662437825ac890276b188bf:63ae4c595e99c5175650905132dc7c1a77cca972 | CLEAN (merge-only re-review, subagent: PR diff unchanged vs bf3af79ec) |
+| A | 1 | M4 | e0ba4aef9705884f0a2937799c3a6e78263c759d | 2ad70b1af33a994662114ea7e08ebacb86bf3ff2:4a9f0eeaaf2a7ff814cd2ac5cbe902c27eb0e5b7 | CHANGES: 1 important (client-spawned tests could write daemon.toml to the real data dir) fixed; 3 nits: duplication and stale comments fixed, idle_stop-off leak declined |
+| B | 1 | M4 | 8e0df1a90400c2f9e2c8f8f4987034545c17f95f | 29e2799ce2f40e68f62320024441a28b21cd0004:e0ba4aef9705884f0a2937799c3a6e78263c759d | CHANGES: 3 MAJOR (no drift-M4.md; T025a ticked with idle_race/fatal_startup deferred; inventory row claim) fixed; 2 MINOR fixed |
+| B | 2 | M4 | dca71232b2f0df651b888ed74d71087d0ec3f40c | 17e3e849e432966097caf3c56faeb2459eca735d:8e0df1a90400c2f9e2c8f8f4987034545c17f95f | CLEAN (fix diff; plan-drift: no drift; 1 MINOR wrap fixed) |
+| A | 2 | M4 | b79485dd3f6eafa198ab716e11231e85cbb5a72d | 227da86e5b94bceb052c4d52a6127fcf0d2911b6:dca71232b2f0df651b888ed74d71087d0ec3f40c | CLEAN |
+| B | 2 | M4 | b79485dd3f6eafa198ab716e11231e85cbb5a72d | 17e3e849e432966097caf3c56faeb2459eca735d:8e0df1a90400c2f9e2c8f8f4987034545c17f95f | CLEAN |
 
 ## Declined review findings
 
 | Milestone | Review | Finding | Why declined |
 |---|---|---|---|
+| M4 | A1 nit | `--config` spawners with `KubernetesTestConfig::default()` (idle_stop off) leak a daemon if the test panics | pre-existing shape (a panicking test also leaked the host daemon until its 30-min window); changing the default would change what idle tests assert; MINOR |
+| M4 | A2 nit | autospawn, version_mismatch_resolves refuse on Windows | Linux is the only supported platform (ci.yml, #1897); refusing beats overwriting the user's file |
+| M4 | A2 nit | guard compares lexically, `..` in XDG_DATA_HOME passes | every caller sets XDG_DATA_HOME to a tempdir join without `..`; MINOR |
 
 ## Handover
 
@@ -101,6 +119,11 @@ None.
 
 ## Follow-ups not done
 
+- M4 local only: orchestrator binary `restart::the_orchestrator_hosts_no_session_and_writes_only_its_registry`, `ws_review::an_unchanged_file_cannot_be_marked...`, `ws_review_pr::a_comment_is_anchored...` fail locally on the M4 base and branch alike, but PASS on origin/main in CI (run 49505676001, 70c51dcf7): a local-environment failure, not M4's and not main's. 4 client-spawn tests fail locally only with MICOLD_DAEMON_CONFIG set in the session env.
+
+- M6: `idle_race.rs` (150 ms window, file takes whole seconds) and `fatal_startup_is_logged.rs` (forces the fatal start through MICOLD_LISTEN_ADDR, never bound by a kubernetes daemon) are not on kind=kubernetes; `config_load.rs` real-binary runs test no-file start-up. Decide them with FR-003.
+- M6/M7: autospawn, client_restart_input, version_mismatch_resolves, spawn_fd_hygiene start the daemon through the client's spawn path (no arguments) and rely on a kubernetes `daemon.toml` in the data dir (host default location); they break if M6 stops reading that location.
+- M8/M10: `micold-daemon/src/state.rs` `with_sandbox_env` calls `sandbox::toolchain_path` and `provision::ai_cli` (not in K2); test `daemons_kube` still imports `kube::names::ResourceNames`, `sandbox::image::ImageRef`.
 - M11: pod_unreachable's rendered cases skip without helm; run `MICOLD_CHART_REQUIRED=1 cargo test -p micold-daemon --test main pod_unreachable` in a CI job that has helm (review A M2 F1, declined for M2).
 - Declined A M2 F3 (migration shares `settings.json.bak` with the corrupt-file recovery; no store lock) and F5 (FR-017 test goes through `canonicalize_best_effort` only): MINOR.
 - M8/M10: `ai_cli_sign_in.rs` still imports `sandbox::{CredentialShare, CONTAINER_SECRETS_DIR}`; `kube_settings.rs` still imports `kube::credentials` and `sandbox::image::ImageRef` (research.md R4 verdict). Untangle before deleting those modules.

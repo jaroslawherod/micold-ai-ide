@@ -19,6 +19,8 @@ mod files;
 pub mod matching;
 mod resolved;
 mod secret;
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_file;
 mod validate;
 
 #[cfg(test)]

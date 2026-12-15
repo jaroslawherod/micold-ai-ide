@@ -26,7 +26,7 @@ async fn a_second_orchestrated_daemon_exits_instead_of_waiting_on_the_data_lock(
     std::fs::write(
         &file,
         format!(
-            "schema = 1\n[daemon]\nname = \"t\"\nkind = \"host\"\ndata_dir = '{}'\n\
+            "schema = 1\n[daemon]\nname = \"t\"\nkind = \"kubernetes\"\ndata_dir = '{}'\n\
              [orchestrator_link]\nenabled = true\nsocket = '{}'\n",
             dir.path().join("data").display(),
             socket.display()

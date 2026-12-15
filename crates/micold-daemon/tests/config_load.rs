@@ -342,18 +342,26 @@ fn parsed(text: &str) -> micold_core::daemon_config::DaemonConfig {
 
 #[test]
 fn every_value_the_file_sets_beats_the_variable_for_it() {
-    let config = parsed(FILE_SETS_EVERYTHING);
-    let s = DaemonSettings::resolve(Some(&config), &env_of(ENV_SETS_EVERYTHING));
-    assert_eq!(s.kind, Some(Kind::Container));
-    assert_eq!(s.data_dir, Some("/file/data".into()));
-    assert_eq!(s.home, Some("/file/home".into()));
-    assert_eq!(s.time_zone.as_deref(), Some("Europe/Berlin"));
-    assert_eq!(s.image, "file/image:1");
-    assert_eq!(s.idle_stop.as_deref(), Some("90s"));
-    assert_eq!(s.log.as_deref(), Some("debug"));
-    assert_eq!(s.listen_tcp.as_deref(), Some("127.0.0.1:7001"));
-    assert_eq!(s.token_file, Some("/file/token".into()));
-    assert_eq!(s.clone_root, Some("/file/repos".into()));
+    // #2492 FR-009: the same precedence for a pod's (kubernetes) file, the kind the daemon keeps.
+    for (kind, expected) in [
+        ("container", Kind::Container),
+        ("kubernetes", Kind::Kubernetes),
+    ] {
+        let text =
+            FILE_SETS_EVERYTHING.replace("kind = \"container\"", &format!("kind = \"{kind}\""));
+        let config = parsed(&text);
+        let s = DaemonSettings::resolve(Some(&config), &env_of(ENV_SETS_EVERYTHING));
+        assert_eq!(s.kind, Some(expected), "{kind}");
+        assert_eq!(s.data_dir, Some("/file/data".into()), "{kind}");
+        assert_eq!(s.home, Some("/file/home".into()), "{kind}");
+        assert_eq!(s.time_zone.as_deref(), Some("Europe/Berlin"), "{kind}");
+        assert_eq!(s.image, "file/image:1", "{kind}");
+        assert_eq!(s.idle_stop.as_deref(), Some("90s"), "{kind}");
+        assert_eq!(s.log.as_deref(), Some("debug"), "{kind}");
+        assert_eq!(s.listen_tcp.as_deref(), Some("127.0.0.1:7001"), "{kind}");
+        assert_eq!(s.token_file, Some("/file/token".into()), "{kind}");
+        assert_eq!(s.clone_root, Some("/file/repos".into()), "{kind}");
+    }
 }
 
 #[test]
