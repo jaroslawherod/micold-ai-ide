@@ -29,3 +29,22 @@ red is marked *not observed* below rather than reconstructed. Green runs are fro
 | T017 → T021 | mock reports `owner`, `setRole` notifies | not observed | `mock.test.ts` green |
 | T018 → T022, T023 | `WhenMayChange`; viewer has no composer, chips, allow/deny, end/rename, terminal (notice, no `openTerminal`); owner/operator keep them; role change in place | not observed | `readOnly.test.tsx` 18/18 green |
 | T019 → T023 | live transcript, no controls, permission card without allow/deny, terminal notice, owner contrast, role change ≤ 5 s | CI only (needs the stack) | CI `client-e2e-stack` |
+
+## M3 (T025–T031)
+
+Tests written first (commit `test(1736): M3 tests first`), then the implementation tree run red by
+reverting `apps/client/src` and `apps/client/app` to the merged base with the tests in place.
+
+| Tasks | Behaviour | Red | Green |
+|---|---|---|---|
+| T025 → T027 | a viewer's sidebar mounts no setup tag, sends no `openSetup`, offers no new session, worktree, project or setup entry; owner and operator keep them; role change in place | `a viewer's sidebar › mounts no setup tag … for viewer` and `… for unknown`, `shows the entry points when the viewer is raised …` FAILED (setup tag and entries present) | `tests/sidebar/readOnly.test.tsx` 19/19 ok |
+| T025 → T028 | a viewer's shell has no New session FAB or Add project; the shell's `newSession` shortcut handler is absent for a viewer, present for owner and operator; restored in place on a role change | `a viewer's shell › has no New session FAB … for viewer`, `… for unknown`, `brings the FAB and the shortcut back …` FAILED | ok |
+| T025 → T029 | a viewer's changes view shows the diff with no send, mark, drawer toggle or line-comment control; owner and operator keep them | `a viewer's changes view › shows the diff with no review send … for viewer`, `… for unknown` FAILED | ok |
+| T025 → T030 | a viewer's Settings page shows `ReadOnlyNotice` in place of its sections and index; owner and operator keep the sections; role change in place | `a viewer's Settings page › shows the read-only notice … for viewer`, `… for unknown`, `swaps the notice …` FAILED | ok |
+| T026 → T027–T030 | e2e: sidebar and shell offer a viewer no new session, worktree, project or setup action; Alt+N opens nothing; the changes view has no review controls; `/settings` shows the notice | CI only (needs the stack; this host cannot launch Playwright browsers) | CI `client-e2e-stack` |
+
+Whole client suite after the change: 225 suites, 2089 tests ok.
+
+### M3 review round 1 fixes
+
+Tests first in `tests/sidebar/readOnly.test.tsx` (7 FAILED on the unfixed source: Settings route Alt+N for viewer and unknown, Settings, home, Runs and sidebar dialogs kept open on a demotion, Settings notice shown while the role is unknown); the narrow FAB, Overview empty state and Runs empty state cases passed at once (already gated), added as regression guards. Fix: `useChangingState` (a dialog's state reads idle and resets when the role drops) in the home page, Runs, Sidebar and Settings route; `useMayChange` gates the Settings route's Alt+N; Settings shows the notice for `viewer` only. Whole client suite: 225 suites, 2107 tests ok.
