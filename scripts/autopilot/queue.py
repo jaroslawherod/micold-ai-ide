@@ -10,7 +10,6 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import schema  # noqa: E402
 
 LIVE = ("starting", "running", "asking")
-OPEN = ("queued", "starting", "running", "asking", "blocked")
 
 
 class Refused(Exception):
@@ -103,7 +102,7 @@ def cmd_add(doc, args):
         raise Refused("usage: queue.sh add <bot> <issue> [--flow F] [--goal TEXT]")
     issue = to_int(p[0], "issue")
     for u in doc.get("units", []):
-        if u["issue"] == issue and u["state"] in OPEN:
+        if u["issue"] == issue or u["unit"] == "u%d" % issue:
             raise Refused("#%d is already in the ledger (%s)" % (issue, u["state"]))
     state, _, title = gh_issue(issue, "state", "title").partition("\t")
     if state.strip().upper() == "CLOSED":
@@ -115,7 +114,9 @@ def cmd_add(doc, args):
            "done_received": False, "worktree_deleted": False, "resets": []}
     if o.get("blocked-by"):
         row["blocked_by"] = [to_int(x, "blocked-by") for x in o["blocked-by"].split(",") if x]
-    doc["units"] = [u for u in doc.get("units", []) if u["unit"] != row["unit"]] + [row]
+        if any(n < 1 or n == issue for n in row["blocked_by"]):
+            raise Refused("blocked-by must be other issue numbers")
+    doc["units"] = doc.get("units", []) + [row]
     row["queue"] = len(queued(doc)) + 1
     renumber(queued(doc))
     return "added #%d at %d" % (issue, row["queue"]), True
@@ -196,6 +197,7 @@ def write(path, doc):
     try:
         with os.fdopen(fd, "w") as f:
             f.write("\n".join(schema.dump(doc)) + "\n")
+        os.chmod(tmp, os.stat(path).st_mode & 0o7777)
         os.replace(tmp, path)
     except BaseException:
         if os.path.exists(tmp):
