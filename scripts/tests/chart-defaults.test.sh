@@ -56,4 +56,17 @@ refute "the built-in scrape annotation is not repeated" "$work/optout.yaml" 'pro
 render noops --set ops.enabled=false
 refute "no scrape annotation without the ops listener" "$work/noops.yaml" 'prometheus\.io/'
 
+# #1742 (T024): the orchestrator's [limits] table, rendered with the config (here via the signing key).
+render lim --set-string orchestrator.signingKey.secret=sk
+check "limits default: session_requests_per_second = 20" "$work/lim.yaml" '^ +session_requests_per_second = 20$'
+check "limits default: session_request_burst = 100" "$work/lim.yaml" '^ +session_request_burst = 100$'
+render limoff --set-string orchestrator.signingKey.secret=sk --set orchestrator.limits.sessionRequestsPerSecond=off
+check "limits \"off\" renders as a TOML string" "$work/limoff.yaml" '^ +session_requests_per_second = "off"$'
+render limonly --set orchestrator.limits.sessionRequestsPerSecond=off
+check "a non-default limit alone renders the config" "$work/limonly.yaml" '^ +session_requests_per_second = "off"$'
+render limburst --set orchestrator.limits.sessionRequestBurst=7
+check "a non-default burst alone renders the config" "$work/limburst.yaml" '^ +session_request_burst = 7$'
+rejects "a zero rate is refused" limzero 'sessionRequestsPerSecond' --set orchestrator.limits.sessionRequestsPerSecond=0
+rejects "a zero burst is refused" limburst0 'sessionRequestBurst' --set orchestrator.limits.sessionRequestBurst=0
+
 finish chart-defaults

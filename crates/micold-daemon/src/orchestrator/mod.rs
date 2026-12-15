@@ -34,6 +34,9 @@ pub mod client;
 pub mod config;
 pub mod db;
 pub mod directory;
+pub mod edge_controller;
+pub mod edge_proxy;
+pub mod edge_registry;
 pub mod enroll_api;
 pub mod enroll_http;
 pub mod feed;
@@ -134,6 +137,8 @@ pub struct Shared {
     handovers: handovers::Handovers,
     /// The tasks handed to daemons and what a daemon restart did to them (#2126 M9, FR-023).
     tasks: task_book::TaskBook,
+    /// The `Edge` resources and their links (#2051).
+    edges: Arc<edge_registry::EdgeRegistry>,
     /// The figures `/metrics` reports (#1742), shared with the ops and client API listeners.
     metrics: Arc<Metrics>,
 }
@@ -158,8 +163,14 @@ impl Shared {
             memories: Mutex::default(),
             handovers: handovers::Handovers::default(),
             tasks: task_book::TaskBook::default(),
+            edges: Arc::default(),
             metrics,
         }
+    }
+
+    /// The `Edge` resources and their links (#2051).
+    pub(crate) fn edges(&self) -> &Arc<edge_registry::EdgeRegistry> {
+        &self.edges
     }
 
     /// The figures `/metrics` reports (#1742).
@@ -400,6 +411,7 @@ pub async fn run(
         Some(addr) => {
             let mut api = ApiListener::bind(addr, config.allow_origins).await?;
             api.options.metrics = Arc::clone(&metrics);
+            api.options.limits = config.limits;
             Some(api)
         }
         None => None,
@@ -425,6 +437,19 @@ pub async fn run(
         open_store(database, data_dir, Arc::new(SystemClock), Some(lock)).await
     };
     run_ops_first(config.endpoint, ops, api, enroll, link, auth, opened).await
+}
+
+/// Set by `--edge-controller` (#2051): this orchestrator reads `Edge` resources and writes their status.
+static EDGE_CONTROLLER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether `--edge-controller` is among `args`, and `args` without it, in order.
+fn take_edge_flag(args: &[OsString]) -> (bool, Vec<OsString>) {
+    let rest: Vec<OsString> = args
+        .iter()
+        .filter(|arg| *arg != "--edge-controller")
+        .cloned()
+        .collect();
+    (rest.len() != args.len(), rest)
 }
 
 /// The client API's listener (#1732), bound, and who may use it.
@@ -675,6 +700,7 @@ pub(crate) fn configured(
         data_dir,
         link_listener: config.link_listener,
         auth: config.auth,
+        limits: config.limits,
     })
 }
 
@@ -685,6 +711,7 @@ pub(crate) struct FileSettings {
     pub(crate) data_dir: Option<PathBuf>,
     link_listener: Option<micold_core::daemon_config::LinkListenerConfig>,
     auth: Option<micold_core::daemon_config::Auth>,
+    limits: Option<micold_core::daemon_config::Limits>,
 }
 
 /// The defaults when neither a flag nor a variable gives a value: the configuration file's data
@@ -796,7 +823,10 @@ pub fn main(args: &[OsString]) -> io::Result<()> {
     if args.first().is_some_and(|arg| arg == "config") {
         return auth_check::main(&args[1..]);
     }
-    let mut args = config::OrchestratorArgs::parse(args)?;
+    // `--edge-controller` takes no value, so it is taken out before the valued flags are parsed.
+    let (edge_controller, args) = take_edge_flag(args);
+    EDGE_CONTROLLER.store(edge_controller, std::sync::atomic::Ordering::Relaxed);
+    let mut args = config::OrchestratorArgs::parse(&args)?;
     let env_data_dir = std::env::var_os(config::DATA_DIR_ENV);
     let default = implicit_config(
         args.data_dir.as_deref().map(std::path::Path::as_os_str),
@@ -812,6 +842,7 @@ pub fn main(args: &[OsString]) -> io::Result<()> {
     }
     args.link_listener_file = file.link_listener;
     args.auth_file = file.auth;
+    args.limits_file = file.limits;
     let (database, file_data_dir) = (file.database, file.data_dir);
     let config = config::OrchestratorConfig::resolve(
         args,
@@ -983,6 +1014,11 @@ impl Detached {
         self
     }
 
+    /// The control site's `Edge` registry; the controller fills it, a test may too (#2051).
+    pub fn edges(&self) -> Arc<edge_registry::EdgeRegistry> {
+        Arc::clone(self.shared.edges())
+    }
+
     /// The directory the client API serves from this orchestrator's links and enrollment
     /// service, for a test that drives `/api/ws` over it (#1729).
     pub fn directory(&self) -> Arc<directory::InProcess> {
@@ -1049,6 +1085,12 @@ async fn serve_all(
     let (_saving, shared) = started(clock, store, Registry::restore(loaded), metrics)?;
     if let Some(enrollment) = enrollment {
         shared.attach_enrollment(enrollment);
+    }
+    if EDGE_CONTROLLER.load(std::sync::atomic::Ordering::Relaxed) {
+        // Only with `--edge-controller`: no other orchestrator calls the Kubernetes API (R6).
+        edge_controller::start_in_cluster(Arc::clone(shared.edges()))
+            .await
+            .map_err(io::Error::other)?;
     }
     if let Some(tokens) = &tokens {
         shared.keep_env_notices_in(Arc::clone(tokens));
@@ -1178,6 +1220,17 @@ mod tests {
     use micold_core::protocol::version::PROTOCOL_VERSION;
 
     use super::*;
+
+    #[test]
+    fn the_edge_controller_flag_is_taken_out_and_the_other_args_kept_in_order() {
+        let args = |list: &[&str]| list.iter().map(OsString::from).collect::<Vec<_>>();
+        let (on, rest) = take_edge_flag(&args(&["--bind", "x", "--edge-controller", "--y"]));
+        assert!(on);
+        assert_eq!(rest, args(&["--bind", "x", "--y"]));
+        let (on, rest) = take_edge_flag(&args(&["--bind", "x"]));
+        assert!(!on);
+        assert_eq!(rest, args(&["--bind", "x"]));
+    }
 
     /// FR-024 (#1732 M5): with a data directory given by `--data-dir` or its variable, the user's
     /// `<data_dir>/daemon.toml` is never looked up, so a container never reads `$HOME`.

@@ -8,11 +8,13 @@
 
 use std::ffi::OsString;
 use std::io;
+use std::num::NonZeroU32;
 use std::path::PathBuf;
 
 use micold_core::client_api::origin::OriginAllowList;
 use micold_core::endpoint::Endpoint;
 use micold_core::orchestrator::ca::CertLifetime;
+use micold_core::orchestrator::limits::Limit;
 
 /// The variable that sets the data directory when `--data-dir` is absent.
 pub const DATA_DIR_ENV: &str = "MICOLD_ORCHESTRATOR_DATA_DIR";
@@ -59,6 +61,8 @@ pub struct OrchestratorConfig {
     pub link_listener: Option<LinkListenerSettings>,
     /// How people sign in (#1733).
     pub auth: AuthSettings,
+    /// The rate limits and caps (#1742).
+    pub limits: LimitSettings,
 }
 
 /// The sign-in settings (#1733): the file's `[auth]` table with its defaults filled in.
@@ -273,6 +277,55 @@ impl AuthSettings {
     }
 }
 
+/// The orchestrator's limits (#1742): the file's `[limits]` table with its defaults filled in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LimitSettings {
+    /// Requests per second one `/api/ws` connection may send (FR-003); default 20.
+    pub session_requests_per_second: Limit,
+    /// How many requests one connection may send at once; ignored when the rate is `Off`.
+    pub session_request_burst: NonZeroU32,
+}
+
+/// The default session request rate (per second).
+pub const DEFAULT_SESSION_REQUESTS_PER_SECOND: NonZeroU32 = NonZeroU32::new(20).unwrap();
+/// The default session request burst.
+pub const DEFAULT_SESSION_REQUEST_BURST: NonZeroU32 = NonZeroU32::new(100).unwrap();
+
+impl Default for LimitSettings {
+    fn default() -> Self {
+        Self {
+            session_requests_per_second: Limit::On(DEFAULT_SESSION_REQUESTS_PER_SECOND),
+            session_request_burst: DEFAULT_SESSION_REQUEST_BURST,
+        }
+    }
+}
+
+impl LimitSettings {
+    /// The settings `file` (the `[limits]` table) gives, defaults elsewhere; a zero, negative or
+    /// unknown value is an error naming the key (FR-006).
+    pub fn from_file(file: Option<&micold_core::daemon_config::Limits>) -> io::Result<Self> {
+        let mut settings = Self::default();
+        let Some(file) = file else {
+            return Ok(settings);
+        };
+        if let Some(raw) = &file.session_requests_per_second {
+            settings.session_requests_per_second =
+                Limit::parse("limits.session_requests_per_second", raw).map_err(invalid)?;
+        }
+        if let Some(burst) = file.session_request_burst {
+            settings.session_request_burst = u32::try_from(burst)
+                .ok()
+                .and_then(NonZeroU32::new)
+                .ok_or_else(|| {
+                    invalid(format!(
+                        "limits.session_request_burst = {burst}: a burst is a positive integer"
+                    ))
+                })?;
+        }
+        Ok(settings)
+    }
+}
+
 /// Write `text` to `path`, whole or not at all: it is written to a private temporary file (mode
 /// 0600, parent directories made) and linked into place, so a crash leaves no partial key and a
 /// concurrent start-up cannot overwrite the winner's. `false` when `path` already exists.
@@ -385,6 +438,8 @@ pub struct OrchestratorArgs {
     pub link_listener_file: Option<micold_core::daemon_config::LinkListenerConfig>,
     /// The configuration file's `[auth]` table, filled in from the file, not a flag (#1733).
     pub auth_file: Option<micold_core::daemon_config::Auth>,
+    /// The configuration file's `[limits]` table, filled in from the file, not a flag (#1742).
+    pub limits_file: Option<micold_core::daemon_config::Limits>,
 }
 
 impl OrchestratorArgs {
@@ -484,6 +539,7 @@ impl OrchestratorConfig {
         let ops_addr = addr_of(args.ops_addr, "--ops-addr", env, OPS_ADDR_ENV)?;
         let api_addr = addr_of(args.api_addr, "--api-addr", env, API_ADDR_ENV)?;
         let auth = AuthSettings::from_file(args.auth_file.as_ref())?;
+        let limits = LimitSettings::from_file(args.limits_file.as_ref())?;
         if let Some(addr) = api_addr.filter(|addr| !addr.ip().is_loopback()) {
             if auth.providers.is_empty() {
                 return Err(invalid(format!(
@@ -562,6 +618,7 @@ impl OrchestratorConfig {
             cert_lifetime,
             link_listener,
             auth,
+            limits,
         })
     }
 
@@ -943,6 +1000,65 @@ mod tests {
         .unwrap();
         assert_eq!(config.api_addr, Some("127.0.0.1:8730".parse().unwrap()));
         assert_eq!(config.ops_addr, Some("0.0.0.0:9090".parse().unwrap()));
+    }
+
+    #[test]
+    fn without_a_limits_table_the_session_limit_is_20_per_second_burst_100() {
+        let settings = LimitSettings::from_file(None).unwrap();
+        assert_eq!(
+            (
+                settings.session_requests_per_second,
+                settings.session_request_burst.get()
+            ),
+            (Limit::On(NonZeroU32::new(20).unwrap()), 100),
+            "the defaults of data-model Limit policy"
+        );
+    }
+
+    fn limits_table(
+        rate: Option<micold_core::orchestrator::limits::RawLimit>,
+        burst: Option<i64>,
+    ) -> micold_core::daemon_config::Limits {
+        micold_core::daemon_config::Limits {
+            session_requests_per_second: rate,
+            session_request_burst: burst,
+        }
+    }
+
+    #[test]
+    fn the_session_limit_can_be_turned_off_explicitly() {
+        use micold_core::orchestrator::limits::RawLimit;
+        let file = limits_table(Some(RawLimit::Text("off".to_owned())), None);
+        let settings = LimitSettings::from_file(Some(&file)).unwrap();
+        assert_eq!(settings.session_requests_per_second, Limit::Off);
+    }
+
+    #[test]
+    fn a_zero_session_rate_or_burst_fails_startup_naming_the_key() {
+        use micold_core::orchestrator::limits::RawLimit;
+        for (file, key) in [
+            (
+                limits_table(Some(RawLimit::Number(0)), None),
+                "limits.session_requests_per_second",
+            ),
+            (limits_table(None, Some(0)), "limits.session_request_burst"),
+        ] {
+            let error = LimitSettings::from_file(Some(&file)).expect_err("zero is never a limit");
+            assert!(
+                error.to_string().contains(key),
+                "the error names {key}: {error}"
+            );
+        }
+        let file = limits_table(Some(RawLimit::Number(7)), Some(9));
+        let settings = LimitSettings::from_file(Some(&file)).unwrap();
+        assert_eq!(
+            (
+                settings.session_requests_per_second,
+                settings.session_request_burst.get()
+            ),
+            (Limit::On(NonZeroU32::new(7).unwrap()), 9),
+            "given values replace the defaults"
+        );
     }
 
     #[test]

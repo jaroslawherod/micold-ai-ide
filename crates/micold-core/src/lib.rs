@@ -25,6 +25,7 @@ pub mod daemon_config;
 pub mod daemon_resources;
 pub mod daemons;
 pub mod depth;
+pub mod edge;
 pub mod endpoint;
 pub mod env_include;
 pub mod first_turn;

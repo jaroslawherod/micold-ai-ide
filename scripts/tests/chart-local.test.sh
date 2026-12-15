@@ -111,6 +111,16 @@ out="$(render --set daemons.resources.cpu=4)" && fail "daemons.resources.cpu=4 r
 # US5-1: the tokens suite's three daemons are bounded too.
 render -f "$CHART/ci/e2e.yaml" -f "$CHART/ci/tokens.yaml" >"$tmp/tokens.yaml" || fail "ci/tokens.yaml does not render: $(cat "$tmp/tokens.yaml")"
 bounded "$tmp/tokens.yaml" 3 4 8Gi 500m 512Mi && pass "ci/tokens.yaml: three daemons, each bounded, no other container has resources" || fail "tokens daemons' resources: $(doc "$tmp/tokens.yaml" Deployment micold-orchestrator)"
+# #2341, #2582: the tokens suite's orchestrator reads GitHub and Jira from the fake, as the issue tracker e2e needs.
+python3 - "$tmp/tokens.yaml" <<'PY10' && pass "ci/tokens.yaml: the orchestrator reads GitHub and Jira from the fake" || fail "tokens orchestrator env: $(doc "$tmp/tokens.yaml" Deployment micold-orchestrator)"
+import sys, yaml
+docs = [d for d in yaml.safe_load_all(open(sys.argv[1])) if d]
+d = next(d for d in docs if d["kind"] == "Deployment" and d["metadata"]["name"] == "micold-orchestrator")
+c = next(c for c in d["spec"]["template"]["spec"]["containers"] if c["name"] == "orchestrator")
+env = {e["name"]: e.get("value") for e in c.get("env", [])}
+for name in ("MICOLD_GITHUB_API_URL", "MICOLD_JIRA_API_URL"):
+    assert env.get(name) == "http://fake-github:8080", (name, env)
+PY10
 
 # #2115: ci/local-fakes.yaml (MICOLD_LOCAL_FAKES=1) adds the fake-GitHub and fake-CLI environment to the
 # daemon sidecar only, and the default values add none.
