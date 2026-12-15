@@ -6,16 +6,19 @@
 - **Phase**: M0+M1 (audit and mockups; no spec/plan unit)
 - **Previous PR**: none
 
+## Goals as stated by the user
+(1) UI clear to read; (2) written rules; (3) UI changes must not silently break how screens look: M4 Guards include
+Playwright screenshot baselines of key screens (light/dark, wide/narrow, in CI) besides lint for raw values; reuse the
+`audit/capture.mjs` screen list. Main-screen findings (sidebar tree, composer, Settings width) are in `audit.md`.
+
 ## Review rounds
 None yet.
 
 ## Open escalation
-Screenshots and PNG renders cannot be produced here: the sandbox lacks Chromium/Firefox system libraries
-(`libglib-2.0`, `libnss3`, `libgbm`, `libatk`, ...). The classifier denied downloading the Debian packages into a private
-library path. Needed: a browser that starts (install the libraries, or run `capture.mjs` and `render.mjs` elsewhere).
+None.
 
 ## Handover
-Done: `audit/count.sh` + `audit/counts.txt`, `audit/capture.mjs`, `audit.md` (counts, candidates, no images),
-`mockups/build.mjs` + `direction-{a,b,c}.html` + `index.html` + `README.md`, `mockups/render.mjs`.
-Next: run `capture.mjs` and `render.mjs` with a working browser (needs `pnpm install` and `web:export:mock`), commit the
-PNGs, one reviewer check that the images render, open the draft PR `docs: UI audit and design mockups (#2381)`, body ends `Refs #2381`.
+None. M0+M1 done: audit (counts, 96 screenshots in `audit/*.png`, user findings), three mockup directions with PNGs in
+`mockups/png/` (index.png, `{a,b,c}/sheet.png`, 16 boards each). PNGs were rendered with Debian libraries and fonts
+extracted privately (user-authorized, outside the repo). Draft PR opened; the user picks a direction (open questions 2 to 5)
+before the rules doc (M2).

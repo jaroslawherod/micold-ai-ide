@@ -67,19 +67,42 @@ body{font-family:"Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-ser
 .diff{flex:1;font:var(--fs-s)/1.6 "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;overflow:hidden}
 .diff div{padding:0 calc(var(--u)*3);white-space:pre}
 .diff .add{background:var(--add-bg)}.diff .del{background:var(--del-bg)}.diff .hunk{color:var(--muted);background:var(--surface2)}
+.side .item{height:calc(var(--row) - 4px)}
+.side .btn.new{height:calc(var(--u)*5.5);padding:0 calc(var(--u)*2);font-size:var(--fs-s);align-self:flex-start;margin:0 var(--u)}
+.lv{display:flex;align-items:center;gap:var(--u);height:calc(var(--row) - 4px);padding-right:calc(var(--u)*1.5);border-radius:var(--r-s);white-space:nowrap;overflow:hidden}
+.lv .k{flex:none;width:calc(var(--u)*3.6);height:calc(var(--u)*3.6);border-radius:var(--r-s);display:inline-flex;align-items:center;justify-content:center;font:700 9px "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;color:var(--accent-ink);background:var(--muted)}
+.lv.d{font-size:var(--fs-s);font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);margin-top:var(--u)}
+.lv.d .k{background:var(--text);color:var(--bg)}
+.lv.p{font-weight:600;padding-left:calc(var(--u)*2.5)}
+.lv.p .k{background:var(--accent);color:var(--accent-ink)}
+.lv.w{padding-left:calc(var(--u)*6);font-family:"JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;font-size:var(--fs-s)}
+.lv.w .k{background:transparent;color:var(--muted);border:1px solid var(--muted)}
+.lv.w.sel{background:var(--accent-soft)}
+.lv .dot{width:7px;height:7px;border-radius:50%;background:var(--muted);flex:none;margin-left:auto}
+.lv .tag{margin-left:auto;font:500 10px "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;text-transform:none;letter-spacing:0;color:var(--ok)}
+.tree{border-left:1px solid var(--border);margin-left:calc(var(--u)*2.5)}
+.chip{display:inline-flex;align-items:center;gap:var(--u);height:calc(var(--u)*6);padding:0 calc(var(--u)*2.25);border:1px solid var(--border);border-radius:var(--r-m);background:var(--surface);color:var(--text);font-size:var(--fs-s);white-space:nowrap}
+.chip .c{color:var(--muted)}
+.chip.ico{padding:0;width:calc(var(--u)*6);justify-content:center;color:var(--muted)}
+.chip.send{background:var(--accent);color:var(--accent-ink);border-color:transparent}
+.sgrid{display:grid;grid-template-columns:repeat(2,1fr);gap:calc(var(--u)*3);align-content:start}
+.sgrid .card{padding:calc(var(--u)*3)}
+.sgrid .card h3{margin-bottom:var(--u);font-size:var(--fs-s);text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+.sgrid .card .srow:last-child{border-bottom:0}
 .settings{display:flex;flex:1;min-height:0}
 .snav{width:180px;flex:none;border-right:1px solid var(--border);padding:calc(var(--u)*3) calc(var(--u)*2);display:flex;flex-direction:column;gap:calc(var(--u)*.5)}
 .srow{display:flex;align-items:center;justify-content:space-between;gap:calc(var(--u)*4);padding:calc(var(--u)*2.5) 0;border-bottom:1px solid var(--border)}
-</style></head><body><div class="sheet"><h1>Direction C: Flat and dense</h1><p class="lead">Near monochrome, hairline borders instead of fills, the smallest radii, the densest spacing, monospace for paths, ids and code. Accent is ink. Sample content only.</p><div class="col"><h2>Light</h2><div class="cap">Shell: sidebar and session list</div><div class="board" id="shell-light" data-theme="light"><div class="app">
+</style></head><body><div class="sheet"><h1>Direction C: Flat and dense</h1><p class="lead">Near monochrome, hairline borders instead of fills, the smallest radii, the densest spacing, monospace for paths, ids and code. Accent is ink. Sample content only.</p><div class="col"><h2>Light</h2><div class="cap">Shell: sidebar tree (D daemon, P project, worktree) and session list</div><div class="board" id="shell-light" data-theme="light"><div class="app">
 <div class="side">
-  <div class="brand">micold</div>
-  <div class="item">New session</div>
-  <div class="grp">PROJECTS</div>
-  <div class="item">▾ atlas-api</div>
-  <div class="item " style="padding-left:calc(var(--u)*4)"><span class="dot ok"></span> main</div>
-  <div class="item " style="padding-left:calc(var(--u)*4)"><span class="dot warn"></span> feature-login</div>
-  <div class="item" style="padding-left:calc(var(--u)*4)"><span class="dot "></span> fix-paging</div>
-  <div class="item">▸ docs-site</div>
+  <div style="display:flex;align-items:center;justify-content:space-between"><div class="brand" style="padding-bottom:var(--u)">micold</div><span class="btn primary new">+ New</span></div>
+  <div class="grp" style="padding-top:var(--u)">TREE</div>
+  <div class="lv d"><span class="k">D</span>workstation<span class="tag">online</span></div>
+  <div class="lv p"><span class="k">P</span>atlas-api</div>
+  <div class="tree" style="margin-left:calc(var(--u)*6)">
+  <div class="lv w"><span class="k">W</span>main<span class="dot ok"></span></div>
+  <div class="lv w"><span class="k">W</span>feature-login<span class="dot warn"></span></div>
+  <div class="lv w"><span class="k">W</span>fix-paging<span class="dot "></span></div></div>
+  <div class="lv p"><span class="k">P</span>docs-site</div>
   <div class="grp">SESSIONS</div>
   <div class="item"><span class="dot ok"></span> Add retry to client</div>
   <div class="item sel"><span class="dot warn"></span> Login form review</div>
@@ -91,14 +114,15 @@ body{font-family:"Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-ser
       <div class="card"><div style="display:flex;justify-content:space-between;gap:8px"><h3>Login form review</h3><span class="pill warn">Waiting for you</span></div><div class="muted sm mono" style="margin-top:calc(var(--u)*1)">feature-login</div><div class="muted sm" style="margin-top:calc(var(--u)*3)">Updated 2 min ago</div></div><div class="card"><div style="display:flex;justify-content:space-between;gap:8px"><h3>Add retry to client</h3><span class="pill ok">Running</span></div><div class="muted sm mono" style="margin-top:calc(var(--u)*1)">main</div><div class="muted sm" style="margin-top:calc(var(--u)*3)">Updated now ago</div></div><div class="card"><div style="display:flex;justify-content:space-between;gap:8px"><h3>Paging bug</h3><span class="pill ">Idle</span></div><div class="muted sm mono" style="margin-top:calc(var(--u)*1)">fix-paging</div><div class="muted sm" style="margin-top:calc(var(--u)*3)">Updated 1 h ago</div></div><div class="card"><div style="display:flex;justify-content:space-between;gap:8px"><h3>Docs search index</h3><span class="pill ok">Running</span></div><div class="muted sm mono" style="margin-top:calc(var(--u)*1)">docs-site</div><div class="muted sm" style="margin-top:calc(var(--u)*3)">Updated now ago</div></div>
     </div></div></div></div></div><div class="cap">Transcript with tool cards</div><div class="board" id="transcript-light" data-theme="light"><div class="app">
 <div class="side">
-  <div class="brand">micold</div>
-  <div class="item">New session</div>
-  <div class="grp">PROJECTS</div>
-  <div class="item">▾ atlas-api</div>
-  <div class="item " style="padding-left:calc(var(--u)*4)"><span class="dot ok"></span> main</div>
-  <div class="item " style="padding-left:calc(var(--u)*4)"><span class="dot warn"></span> feature-login</div>
-  <div class="item" style="padding-left:calc(var(--u)*4)"><span class="dot "></span> fix-paging</div>
-  <div class="item">▸ docs-site</div>
+  <div style="display:flex;align-items:center;justify-content:space-between"><div class="brand" style="padding-bottom:var(--u)">micold</div><span class="btn primary new">+ New</span></div>
+  <div class="grp" style="padding-top:var(--u)">TREE</div>
+  <div class="lv d"><span class="k">D</span>workstation<span class="tag">online</span></div>
+  <div class="lv p"><span class="k">P</span>atlas-api</div>
+  <div class="tree" style="margin-left:calc(var(--u)*6)">
+  <div class="lv w"><span class="k">W</span>main<span class="dot ok"></span></div>
+  <div class="lv w"><span class="k">W</span>feature-login<span class="dot warn"></span></div>
+  <div class="lv w"><span class="k">W</span>fix-paging<span class="dot "></span></div></div>
+  <div class="lv p"><span class="k">P</span>docs-site</div>
   <div class="grp">SESSIONS</div>
   <div class="item"><span class="dot ok"></span> Add retry to client</div>
   <div class="item sel"><span class="dot warn"></span> Login form review</div>
@@ -117,18 +141,19 @@ body{font-family:"Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-ser
     </div>
 <div class="composer" style="position:relative">
   <div class="ph">Ask the agent to work on feature-login</div>
-  <div class="row"><span class="icon">+</span><span class="pill">Plan mode</span><span class="pill">Effort: medium</span><span class="spacer"></span><span class="muted sm">Enter to send</span><span class="icon send">↑</span></div>
+  <div class="row"><span class="chip"><span class="c">Model</span> Sonnet ▾</span><span class="chip"><span class="c">Mode</span> Plan ▾</span><span class="chip"><span class="c">Effort</span> Medium ▾</span><span class="chip">Attach</span><span class="spacer"></span><span class="muted sm">Enter to send</span><span class="chip ico send">↑</span></div>
   
-</div></div></div></div><div class="cap">Composer with its menu open</div><div class="board" id="composer-light" data-theme="light"><div class="app">
+</div></div></div></div><div class="cap">Composer: one control row, every control a same-style chip; Model menu open</div><div class="board" id="composer-light" data-theme="light"><div class="app">
 <div class="side">
-  <div class="brand">micold</div>
-  <div class="item">New session</div>
-  <div class="grp">PROJECTS</div>
-  <div class="item">▾ atlas-api</div>
-  <div class="item " style="padding-left:calc(var(--u)*4)"><span class="dot ok"></span> main</div>
-  <div class="item " style="padding-left:calc(var(--u)*4)"><span class="dot warn"></span> feature-login</div>
-  <div class="item" style="padding-left:calc(var(--u)*4)"><span class="dot "></span> fix-paging</div>
-  <div class="item">▸ docs-site</div>
+  <div style="display:flex;align-items:center;justify-content:space-between"><div class="brand" style="padding-bottom:var(--u)">micold</div><span class="btn primary new">+ New</span></div>
+  <div class="grp" style="padding-top:var(--u)">TREE</div>
+  <div class="lv d"><span class="k">D</span>workstation<span class="tag">online</span></div>
+  <div class="lv p"><span class="k">P</span>atlas-api</div>
+  <div class="tree" style="margin-left:calc(var(--u)*6)">
+  <div class="lv w"><span class="k">W</span>main<span class="dot ok"></span></div>
+  <div class="lv w"><span class="k">W</span>feature-login<span class="dot warn"></span></div>
+  <div class="lv w"><span class="k">W</span>fix-paging<span class="dot "></span></div></div>
+  <div class="lv p"><span class="k">P</span>docs-site</div>
   <div class="grp">SESSIONS</div>
   <div class="item"><span class="dot ok"></span> Add retry to client</div>
   <div class="item sel"><span class="dot warn"></span> Login form review</div>
@@ -138,18 +163,19 @@ body{font-family:"Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-ser
 </div><div class="main"><div class="top"><span class="title">Login form review</span><span class="pill">feature-login</span><span class="spacer"></span><span class="icon">⋯</span></div><div class="body"><div class="msg">Tests failed on the empty password case. Want me to fix it?</div></div>
 <div class="composer" style="position:relative">
   <div class="ph">Ask the agent to work on feature-login</div>
-  <div class="row"><span class="icon">+</span><span class="pill">Plan mode</span><span class="pill">Effort: medium</span><span class="spacer"></span><span class="muted sm">Enter to send</span><span class="icon send">↑</span></div>
-  <div class="menu" style="left:calc(var(--u)*3);bottom:calc(var(--u)*20)"><div class="item ">Attach file</div><div class="item ">Commands</div><div class="item sel">Mode</div><div class="item ">Effort</div><div class="item ">Expand</div></div>
+  <div class="row"><span class="chip"><span class="c">Model</span> Sonnet ▾</span><span class="chip"><span class="c">Mode</span> Plan ▾</span><span class="chip"><span class="c">Effort</span> Medium ▾</span><span class="chip">Attach</span><span class="spacer"></span><span class="muted sm">Enter to send</span><span class="chip ico send">↑</span></div>
+  <div class="menu" style="left:calc(var(--u)*3);bottom:calc(var(--u)*17)"><div class="item sel">Sonnet</div><div class="item ">Opus</div><div class="item ">Haiku</div></div>
 </div></div></div></div><div class="cap">Changes and diff view</div><div class="board" id="changes-light" data-theme="light"><div class="app">
 <div class="side">
-  <div class="brand">micold</div>
-  <div class="item">New session</div>
-  <div class="grp">PROJECTS</div>
-  <div class="item">▾ atlas-api</div>
-  <div class="item " style="padding-left:calc(var(--u)*4)"><span class="dot ok"></span> main</div>
-  <div class="item sel" style="padding-left:calc(var(--u)*4)"><span class="dot warn"></span> feature-login</div>
-  <div class="item" style="padding-left:calc(var(--u)*4)"><span class="dot "></span> fix-paging</div>
-  <div class="item">▸ docs-site</div>
+  <div style="display:flex;align-items:center;justify-content:space-between"><div class="brand" style="padding-bottom:var(--u)">micold</div><span class="btn primary new">+ New</span></div>
+  <div class="grp" style="padding-top:var(--u)">TREE</div>
+  <div class="lv d"><span class="k">D</span>workstation<span class="tag">online</span></div>
+  <div class="lv p"><span class="k">P</span>atlas-api</div>
+  <div class="tree" style="margin-left:calc(var(--u)*6)">
+  <div class="lv w"><span class="k">W</span>main<span class="dot ok"></span></div>
+  <div class="lv w sel"><span class="k">W</span>feature-login<span class="dot warn"></span></div>
+  <div class="lv w"><span class="k">W</span>fix-paging<span class="dot "></span></div></div>
+  <div class="lv p"><span class="k">P</span>docs-site</div>
   <div class="grp">SESSIONS</div>
   <div class="item"><span class="dot ok"></span> Add retry to client</div>
   <div class="item "><span class="dot warn"></span> Login form review</div>
@@ -159,38 +185,32 @@ body{font-family:"Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-ser
 </div><div class="main"><div class="top"><span class="title">Changes</span><span class="pill">feature-login</span><span class="spacer"></span><span class="muted sm mono">against main · 2 ahead</span><span class="icon">⋯</span></div>
     <div style="display:flex;flex:1;min-height:0"><div class="files">
       <div class="item sel mono sm"><span class="muted">M</span>Form.tsx</div><div class="item  mono sm"><span class="muted">M</span>api.ts</div><div class="item  mono sm"><span class="muted">A</span>validate.ts</div><div class="item  mono sm"><span class="muted">?</span>login.md</div></div>
-      <div class="diff"><div class="hunk">@@ -12,7 +12,10 @@ export function LoginForm()</div><div> const [email, setEmail] = useState("");</div><div class="del">-  if (!email) return;</div><div class="add">+  if (!isEmail(email)) {</div><div class="add">+    setError(t("login.emailInvalid"));</div><div class="add">+    return;</div><div class="add">+  }</div><div> await signIn(email, password);</div><div> </div><div class="hunk">@@ -40,4 +43,6 @@</div><div> return (</div><div class="add">+  <ErrorText id="email-error" text={error} /></div><div>   <Field value={email} /></div></div></div></div></div></div><div class="cap">Settings</div><div class="board" id="settings-light" data-theme="light"><div class="app">
+      <div class="diff"><div class="hunk">@@ -12,7 +12,10 @@ export function LoginForm()</div><div> const [email, setEmail] = useState("");</div><div class="del">-  if (!email) return;</div><div class="add">+  if (!isEmail(email)) {</div><div class="add">+    setError(t("login.emailInvalid"));</div><div class="add">+    return;</div><div class="add">+  }</div><div> await signIn(email, password);</div><div> </div><div class="hunk">@@ -40,4 +43,6 @@</div><div> return (</div><div class="add">+  <ErrorText id="email-error" text={error} /></div><div>   <Field value={email} /></div></div></div></div></div></div><div class="cap">Settings: full width, sections in a grid (no sidebar, wide screen used)</div><div class="board" id="settings-light" data-theme="light"><div class="app"><div class="main"><div class="top"><span class="title">Settings</span><span class="pill">feature-login</span><span class="spacer"></span><span class="icon">⋯</span></div>
+    <div class="settings"><div class="snav" style="width:140px"><div class="item ">Account</div><div class="item sel">Appearance</div><div class="item ">Projects</div><div class="item ">Daemons</div><div class="item ">Integrations</div><div class="item ">Tokens</div></div>
+      <div class="body sgrid" style="padding-top:calc(var(--u)*3)">
+        <div class="card"><h3>Appearance</h3>
+          <div class="srow"><div>Theme</div><div class="seg"><span>System</span><span class="on">Light</span><span>Dark</span></div></div>
+          <div class="srow"><div>Language</div><div class="input" style="width:120px">English</div></div></div>
+        <div class="card"><h3>Transcript</h3>
+          <div class="srow"><div>Compact tool output</div><div class="toggle"></div></div>
+          <div class="srow"><div>Show raw events</div><div class="toggle" style="background:var(--border)"></div></div></div>
+        <div class="card"><h3>Daemons</h3>
+          <div class="srow"><div>workstation<div class="muted sm mono">127.0.0.1:7421</div></div><span class="pill ok">online</span></div>
+          <div class="srow"><div>build-box<div class="muted sm mono">10.0.0.8:7421</div></div><span class="pill">offline</span></div></div>
+        <div class="card"><h3>Tokens</h3>
+          <div class="srow"><div>CI token<div class="muted sm">Created 3 d ago</div></div><span class="btn outline sm">Revoke</span></div>
+          <div class="srow"><div>Laptop<div class="muted sm">Created 2 w ago</div></div><span class="btn outline sm">Revoke</span></div></div>
+      </div></div></div></div></div><div class="cap">Dialog</div><div class="board" id="dialog-light" data-theme="light"><div class="app">
 <div class="side">
-  <div class="brand">micold</div>
-  <div class="item">New session</div>
-  <div class="grp">PROJECTS</div>
-  <div class="item">▾ atlas-api</div>
-  <div class="item " style="padding-left:calc(var(--u)*4)"><span class="dot ok"></span> main</div>
-  <div class="item " style="padding-left:calc(var(--u)*4)"><span class="dot warn"></span> feature-login</div>
-  <div class="item" style="padding-left:calc(var(--u)*4)"><span class="dot "></span> fix-paging</div>
-  <div class="item">▸ docs-site</div>
-  <div class="grp">SESSIONS</div>
-  <div class="item"><span class="dot ok"></span> Add retry to client</div>
-  <div class="item "><span class="dot warn"></span> Login form review</div>
-  <div class="item"><span class="dot "></span> Paging bug</div>
-  <div class="spacer"></div>
-  <div class="item muted sm">Settings</div>
-</div><div class="main"><div class="top"><span class="title">Settings</span><span class="pill">feature-login</span><span class="spacer"></span><span class="icon">⋯</span></div>
-    <div class="settings"><div class="snav"><div class="item ">Account</div><div class="item sel">Appearance</div><div class="item ">Projects</div><div class="item ">Daemons</div><div class="item ">Integrations</div><div class="item ">Tokens</div></div>
-      <div class="body" style="padding-top:calc(var(--u)*2)"><h3 style="font-size:calc(var(--fs)*1.2);font-weight:600">Appearance</h3>
-        <div class="srow"><div><div>Theme</div><div class="muted sm">Follow the system or pick one.</div></div><div class="seg"><span>System</span><span class="on">Light</span><span>Dark</span></div></div>
-        <div class="srow"><div><div>Language</div><div class="muted sm">Applies at once.</div></div><div class="input" style="width:180px">English</div></div>
-        <div class="srow"><div><div>Compact transcript</div><div class="muted sm">Fold tool output by default.</div></div><div class="toggle"></div></div>
-        <div class="actions"><span class="btn text">Reset</span><span class="btn primary">Save</span></div></div></div></div></div></div><div class="cap">Dialog</div><div class="board" id="dialog-light" data-theme="light"><div class="app">
-<div class="side">
-  <div class="brand">micold</div>
-  <div class="item">New session</div>
-  <div class="grp">PROJECTS</div>
-  <div class="item">▾ atlas-api</div>
-  <div class="item " style="padding-left:calc(var(--u)*4)"><span class="dot ok"></span> main</div>
-  <div class="item " style="padding-left:calc(var(--u)*4)"><span class="dot warn"></span> feature-login</div>
-  <div class="item" style="padding-left:calc(var(--u)*4)"><span class="dot "></span> fix-paging</div>
-  <div class="item">▸ docs-site</div>
+  <div style="display:flex;align-items:center;justify-content:space-between"><div class="brand" style="padding-bottom:var(--u)">micold</div><span class="btn primary new">+ New</span></div>
+  <div class="grp" style="padding-top:var(--u)">TREE</div>
+  <div class="lv d"><span class="k">D</span>workstation<span class="tag">online</span></div>
+  <div class="lv p"><span class="k">P</span>atlas-api</div>
+  <div class="tree" style="margin-left:calc(var(--u)*6)">
+  <div class="lv w"><span class="k">W</span>main<span class="dot ok"></span></div>
+  <div class="lv w"><span class="k">W</span>feature-login<span class="dot warn"></span></div>
+  <div class="lv w"><span class="k">W</span>fix-paging<span class="dot "></span></div></div>
+  <div class="lv p"><span class="k">P</span>docs-site</div>
   <div class="grp">SESSIONS</div>
   <div class="item"><span class="dot ok"></span> Add retry to client</div>
   <div class="item sel"><span class="dot warn"></span> Login form review</div>
@@ -200,14 +220,15 @@ body{font-family:"Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-ser
 </div><div class="main"><div class="top"><span class="title">Overview</span><span class="pill">feature-login</span><span class="spacer"></span><span class="icon">⋯</span></div><div class="body"><div class="cards"><div class="card"><h3>Login form review</h3></div><div class="card"><h3>Paging bug</h3></div></div></div></div>
     <div class="scrim"><div class="dialog"><h3>New session</h3><div class="field"><span class="sm muted">Worktree</span><div class="input">feature-login</div></div><div class="field"><span class="sm muted">Agent</span><div class="seg" style="align-self:flex-start"><span class="on">Claude</span><span>Codex</span></div></div><div class="actions"><span class="btn text">Cancel</span><span class="btn primary">Start</span></div></div></div></div></div><div class="cap">Empty state</div><div class="board" id="empty-light" data-theme="light"><div class="app">
 <div class="side">
-  <div class="brand">micold</div>
-  <div class="item">New session</div>
-  <div class="grp">PROJECTS</div>
-  <div class="item">▾ atlas-api</div>
-  <div class="item " style="padding-left:calc(var(--u)*4)"><span class="dot ok"></span> main</div>
-  <div class="item " style="padding-left:calc(var(--u)*4)"><span class="dot warn"></span> feature-login</div>
-  <div class="item" style="padding-left:calc(var(--u)*4)"><span class="dot "></span> fix-paging</div>
-  <div class="item">▸ docs-site</div>
+  <div style="display:flex;align-items:center;justify-content:space-between"><div class="brand" style="padding-bottom:var(--u)">micold</div><span class="btn primary new">+ New</span></div>
+  <div class="grp" style="padding-top:var(--u)">TREE</div>
+  <div class="lv d"><span class="k">D</span>workstation<span class="tag">online</span></div>
+  <div class="lv p"><span class="k">P</span>atlas-api</div>
+  <div class="tree" style="margin-left:calc(var(--u)*6)">
+  <div class="lv w"><span class="k">W</span>main<span class="dot ok"></span></div>
+  <div class="lv w"><span class="k">W</span>feature-login<span class="dot warn"></span></div>
+  <div class="lv w"><span class="k">W</span>fix-paging<span class="dot "></span></div></div>
+  <div class="lv p"><span class="k">P</span>docs-site</div>
   <div class="grp">SESSIONS</div>
   <div class="item"><span class="dot ok"></span> Add retry to client</div>
   <div class="item "><span class="dot warn"></span> Login form review</div>
@@ -216,14 +237,15 @@ body{font-family:"Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-ser
   <div class="item muted sm">Settings</div>
 </div><div class="main"><div class="top"><span class="title">Overview</span><span class="pill">feature-login</span><span class="spacer"></span><span class="icon">⋯</span></div><div class="center"><div class="glyph">◌</div><h3 style="font-weight:600">No sessions yet</h3><div class="muted" style="max-width:320px">Start a session in a worktree and it shows up here, with its status and the last change.</div><span class="btn primary">New session</span></div></div></div></div><div class="cap">Error state</div><div class="board" id="error-light" data-theme="light"><div class="app">
 <div class="side">
-  <div class="brand">micold</div>
-  <div class="item">New session</div>
-  <div class="grp">PROJECTS</div>
-  <div class="item">▾ atlas-api</div>
-  <div class="item " style="padding-left:calc(var(--u)*4)"><span class="dot ok"></span> main</div>
-  <div class="item " style="padding-left:calc(var(--u)*4)"><span class="dot warn"></span> feature-login</div>
-  <div class="item" style="padding-left:calc(var(--u)*4)"><span class="dot "></span> fix-paging</div>
-  <div class="item">▸ docs-site</div>
+  <div style="display:flex;align-items:center;justify-content:space-between"><div class="brand" style="padding-bottom:var(--u)">micold</div><span class="btn primary new">+ New</span></div>
+  <div class="grp" style="padding-top:var(--u)">TREE</div>
+  <div class="lv d"><span class="k">D</span>workstation<span class="tag">online</span></div>
+  <div class="lv p"><span class="k">P</span>atlas-api</div>
+  <div class="tree" style="margin-left:calc(var(--u)*6)">
+  <div class="lv w"><span class="k">W</span>main<span class="dot ok"></span></div>
+  <div class="lv w"><span class="k">W</span>feature-login<span class="dot warn"></span></div>
+  <div class="lv w"><span class="k">W</span>fix-paging<span class="dot "></span></div></div>
+  <div class="lv p"><span class="k">P</span>docs-site</div>
   <div class="grp">SESSIONS</div>
   <div class="item"><span class="dot ok"></span> Add retry to client</div>
   <div class="item sel"><span class="dot warn"></span> Login form review</div>
@@ -234,18 +256,19 @@ body{font-family:"Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-ser
     <div class="body"><div class="msg">Running the tests.<div class="tool fail"><div class="hd"><span class="dot err" style="width:7px;height:7px;border-radius:50%"></span><b>Bash</b><span class="mono muted">pnpm test login</span><span class="spacer"></span><span class="pill err">exit 1</span></div><div class="bd">FAIL src/login/Form.test.tsx<br>  ✕ rejects an empty password (12 ms)<br>Expected: "Enter a password"<br>Received: undefined</div></div></div></div>
 <div class="composer" style="position:relative">
   <div class="ph">Ask the agent to work on feature-login</div>
-  <div class="row"><span class="icon">+</span><span class="pill">Plan mode</span><span class="pill">Effort: medium</span><span class="spacer"></span><span class="muted sm">Enter to send</span><span class="icon send">↑</span></div>
+  <div class="row"><span class="chip"><span class="c">Model</span> Sonnet ▾</span><span class="chip"><span class="c">Mode</span> Plan ▾</span><span class="chip"><span class="c">Effort</span> Medium ▾</span><span class="chip">Attach</span><span class="spacer"></span><span class="muted sm">Enter to send</span><span class="chip ico send">↑</span></div>
   
-</div></div></div></div></div><div class="col"><h2>Dark</h2><div class="cap">Shell: sidebar and session list</div><div class="board" id="shell-dark" data-theme="dark"><div class="app">
+</div></div></div></div></div><div class="col"><h2>Dark</h2><div class="cap">Shell: sidebar tree (D daemon, P project, worktree) and session list</div><div class="board" id="shell-dark" data-theme="dark"><div class="app">
 <div class="side">
-  <div class="brand">micold</div>
-  <div class="item">New session</div>
-  <div class="grp">PROJECTS</div>
-  <div class="item">▾ atlas-api</div>
-  <div class="item " style="padding-left:calc(var(--u)*4)"><span class="dot ok"></span> main</div>
-  <div class="item " style="padding-left:calc(var(--u)*4)"><span class="dot warn"></span> feature-login</div>
-  <div class="item" style="padding-left:calc(var(--u)*4)"><span class="dot "></span> fix-paging</div>
-  <div class="item">▸ docs-site</div>
+  <div style="display:flex;align-items:center;justify-content:space-between"><div class="brand" style="padding-bottom:var(--u)">micold</div><span class="btn primary new">+ New</span></div>
+  <div class="grp" style="padding-top:var(--u)">TREE</div>
+  <div class="lv d"><span class="k">D</span>workstation<span class="tag">online</span></div>
+  <div class="lv p"><span class="k">P</span>atlas-api</div>
+  <div class="tree" style="margin-left:calc(var(--u)*6)">
+  <div class="lv w"><span class="k">W</span>main<span class="dot ok"></span></div>
+  <div class="lv w"><span class="k">W</span>feature-login<span class="dot warn"></span></div>
+  <div class="lv w"><span class="k">W</span>fix-paging<span class="dot "></span></div></div>
+  <div class="lv p"><span class="k">P</span>docs-site</div>
   <div class="grp">SESSIONS</div>
   <div class="item"><span class="dot ok"></span> Add retry to client</div>
   <div class="item sel"><span class="dot warn"></span> Login form review</div>
@@ -257,14 +280,15 @@ body{font-family:"Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-ser
       <div class="card"><div style="display:flex;justify-content:space-between;gap:8px"><h3>Login form review</h3><span class="pill warn">Waiting for you</span></div><div class="muted sm mono" style="margin-top:calc(var(--u)*1)">feature-login</div><div class="muted sm" style="margin-top:calc(var(--u)*3)">Updated 2 min ago</div></div><div class="card"><div style="display:flex;justify-content:space-between;gap:8px"><h3>Add retry to client</h3><span class="pill ok">Running</span></div><div class="muted sm mono" style="margin-top:calc(var(--u)*1)">main</div><div class="muted sm" style="margin-top:calc(var(--u)*3)">Updated now ago</div></div><div class="card"><div style="display:flex;justify-content:space-between;gap:8px"><h3>Paging bug</h3><span class="pill ">Idle</span></div><div class="muted sm mono" style="margin-top:calc(var(--u)*1)">fix-paging</div><div class="muted sm" style="margin-top:calc(var(--u)*3)">Updated 1 h ago</div></div><div class="card"><div style="display:flex;justify-content:space-between;gap:8px"><h3>Docs search index</h3><span class="pill ok">Running</span></div><div class="muted sm mono" style="margin-top:calc(var(--u)*1)">docs-site</div><div class="muted sm" style="margin-top:calc(var(--u)*3)">Updated now ago</div></div>
     </div></div></div></div></div><div class="cap">Transcript with tool cards</div><div class="board" id="transcript-dark" data-theme="dark"><div class="app">
 <div class="side">
-  <div class="brand">micold</div>
-  <div class="item">New session</div>
-  <div class="grp">PROJECTS</div>
-  <div class="item">▾ atlas-api</div>
-  <div class="item " style="padding-left:calc(var(--u)*4)"><span class="dot ok"></span> main</div>
-  <div class="item " style="padding-left:calc(var(--u)*4)"><span class="dot warn"></span> feature-login</div>
-  <div class="item" style="padding-left:calc(var(--u)*4)"><span class="dot "></span> fix-paging</div>
-  <div class="item">▸ docs-site</div>
+  <div style="display:flex;align-items:center;justify-content:space-between"><div class="brand" style="padding-bottom:var(--u)">micold</div><span class="btn primary new">+ New</span></div>
+  <div class="grp" style="padding-top:var(--u)">TREE</div>
+  <div class="lv d"><span class="k">D</span>workstation<span class="tag">online</span></div>
+  <div class="lv p"><span class="k">P</span>atlas-api</div>
+  <div class="tree" style="margin-left:calc(var(--u)*6)">
+  <div class="lv w"><span class="k">W</span>main<span class="dot ok"></span></div>
+  <div class="lv w"><span class="k">W</span>feature-login<span class="dot warn"></span></div>
+  <div class="lv w"><span class="k">W</span>fix-paging<span class="dot "></span></div></div>
+  <div class="lv p"><span class="k">P</span>docs-site</div>
   <div class="grp">SESSIONS</div>
   <div class="item"><span class="dot ok"></span> Add retry to client</div>
   <div class="item sel"><span class="dot warn"></span> Login form review</div>
@@ -283,18 +307,19 @@ body{font-family:"Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-ser
     </div>
 <div class="composer" style="position:relative">
   <div class="ph">Ask the agent to work on feature-login</div>
-  <div class="row"><span class="icon">+</span><span class="pill">Plan mode</span><span class="pill">Effort: medium</span><span class="spacer"></span><span class="muted sm">Enter to send</span><span class="icon send">↑</span></div>
+  <div class="row"><span class="chip"><span class="c">Model</span> Sonnet ▾</span><span class="chip"><span class="c">Mode</span> Plan ▾</span><span class="chip"><span class="c">Effort</span> Medium ▾</span><span class="chip">Attach</span><span class="spacer"></span><span class="muted sm">Enter to send</span><span class="chip ico send">↑</span></div>
   
-</div></div></div></div><div class="cap">Composer with its menu open</div><div class="board" id="composer-dark" data-theme="dark"><div class="app">
+</div></div></div></div><div class="cap">Composer: one control row, every control a same-style chip; Model menu open</div><div class="board" id="composer-dark" data-theme="dark"><div class="app">
 <div class="side">
-  <div class="brand">micold</div>
-  <div class="item">New session</div>
-  <div class="grp">PROJECTS</div>
-  <div class="item">▾ atlas-api</div>
-  <div class="item " style="padding-left:calc(var(--u)*4)"><span class="dot ok"></span> main</div>
-  <div class="item " style="padding-left:calc(var(--u)*4)"><span class="dot warn"></span> feature-login</div>
-  <div class="item" style="padding-left:calc(var(--u)*4)"><span class="dot "></span> fix-paging</div>
-  <div class="item">▸ docs-site</div>
+  <div style="display:flex;align-items:center;justify-content:space-between"><div class="brand" style="padding-bottom:var(--u)">micold</div><span class="btn primary new">+ New</span></div>
+  <div class="grp" style="padding-top:var(--u)">TREE</div>
+  <div class="lv d"><span class="k">D</span>workstation<span class="tag">online</span></div>
+  <div class="lv p"><span class="k">P</span>atlas-api</div>
+  <div class="tree" style="margin-left:calc(var(--u)*6)">
+  <div class="lv w"><span class="k">W</span>main<span class="dot ok"></span></div>
+  <div class="lv w"><span class="k">W</span>feature-login<span class="dot warn"></span></div>
+  <div class="lv w"><span class="k">W</span>fix-paging<span class="dot "></span></div></div>
+  <div class="lv p"><span class="k">P</span>docs-site</div>
   <div class="grp">SESSIONS</div>
   <div class="item"><span class="dot ok"></span> Add retry to client</div>
   <div class="item sel"><span class="dot warn"></span> Login form review</div>
@@ -304,18 +329,19 @@ body{font-family:"Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-ser
 </div><div class="main"><div class="top"><span class="title">Login form review</span><span class="pill">feature-login</span><span class="spacer"></span><span class="icon">⋯</span></div><div class="body"><div class="msg">Tests failed on the empty password case. Want me to fix it?</div></div>
 <div class="composer" style="position:relative">
   <div class="ph">Ask the agent to work on feature-login</div>
-  <div class="row"><span class="icon">+</span><span class="pill">Plan mode</span><span class="pill">Effort: medium</span><span class="spacer"></span><span class="muted sm">Enter to send</span><span class="icon send">↑</span></div>
-  <div class="menu" style="left:calc(var(--u)*3);bottom:calc(var(--u)*20)"><div class="item ">Attach file</div><div class="item ">Commands</div><div class="item sel">Mode</div><div class="item ">Effort</div><div class="item ">Expand</div></div>
+  <div class="row"><span class="chip"><span class="c">Model</span> Sonnet ▾</span><span class="chip"><span class="c">Mode</span> Plan ▾</span><span class="chip"><span class="c">Effort</span> Medium ▾</span><span class="chip">Attach</span><span class="spacer"></span><span class="muted sm">Enter to send</span><span class="chip ico send">↑</span></div>
+  <div class="menu" style="left:calc(var(--u)*3);bottom:calc(var(--u)*17)"><div class="item sel">Sonnet</div><div class="item ">Opus</div><div class="item ">Haiku</div></div>
 </div></div></div></div><div class="cap">Changes and diff view</div><div class="board" id="changes-dark" data-theme="dark"><div class="app">
 <div class="side">
-  <div class="brand">micold</div>
-  <div class="item">New session</div>
-  <div class="grp">PROJECTS</div>
-  <div class="item">▾ atlas-api</div>
-  <div class="item " style="padding-left:calc(var(--u)*4)"><span class="dot ok"></span> main</div>
-  <div class="item sel" style="padding-left:calc(var(--u)*4)"><span class="dot warn"></span> feature-login</div>
-  <div class="item" style="padding-left:calc(var(--u)*4)"><span class="dot "></span> fix-paging</div>
-  <div class="item">▸ docs-site</div>
+  <div style="display:flex;align-items:center;justify-content:space-between"><div class="brand" style="padding-bottom:var(--u)">micold</div><span class="btn primary new">+ New</span></div>
+  <div class="grp" style="padding-top:var(--u)">TREE</div>
+  <div class="lv d"><span class="k">D</span>workstation<span class="tag">online</span></div>
+  <div class="lv p"><span class="k">P</span>atlas-api</div>
+  <div class="tree" style="margin-left:calc(var(--u)*6)">
+  <div class="lv w"><span class="k">W</span>main<span class="dot ok"></span></div>
+  <div class="lv w sel"><span class="k">W</span>feature-login<span class="dot warn"></span></div>
+  <div class="lv w"><span class="k">W</span>fix-paging<span class="dot "></span></div></div>
+  <div class="lv p"><span class="k">P</span>docs-site</div>
   <div class="grp">SESSIONS</div>
   <div class="item"><span class="dot ok"></span> Add retry to client</div>
   <div class="item "><span class="dot warn"></span> Login form review</div>
@@ -325,38 +351,32 @@ body{font-family:"Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-ser
 </div><div class="main"><div class="top"><span class="title">Changes</span><span class="pill">feature-login</span><span class="spacer"></span><span class="muted sm mono">against main · 2 ahead</span><span class="icon">⋯</span></div>
     <div style="display:flex;flex:1;min-height:0"><div class="files">
       <div class="item sel mono sm"><span class="muted">M</span>Form.tsx</div><div class="item  mono sm"><span class="muted">M</span>api.ts</div><div class="item  mono sm"><span class="muted">A</span>validate.ts</div><div class="item  mono sm"><span class="muted">?</span>login.md</div></div>
-      <div class="diff"><div class="hunk">@@ -12,7 +12,10 @@ export function LoginForm()</div><div> const [email, setEmail] = useState("");</div><div class="del">-  if (!email) return;</div><div class="add">+  if (!isEmail(email)) {</div><div class="add">+    setError(t("login.emailInvalid"));</div><div class="add">+    return;</div><div class="add">+  }</div><div> await signIn(email, password);</div><div> </div><div class="hunk">@@ -40,4 +43,6 @@</div><div> return (</div><div class="add">+  <ErrorText id="email-error" text={error} /></div><div>   <Field value={email} /></div></div></div></div></div></div><div class="cap">Settings</div><div class="board" id="settings-dark" data-theme="dark"><div class="app">
+      <div class="diff"><div class="hunk">@@ -12,7 +12,10 @@ export function LoginForm()</div><div> const [email, setEmail] = useState("");</div><div class="del">-  if (!email) return;</div><div class="add">+  if (!isEmail(email)) {</div><div class="add">+    setError(t("login.emailInvalid"));</div><div class="add">+    return;</div><div class="add">+  }</div><div> await signIn(email, password);</div><div> </div><div class="hunk">@@ -40,4 +43,6 @@</div><div> return (</div><div class="add">+  <ErrorText id="email-error" text={error} /></div><div>   <Field value={email} /></div></div></div></div></div></div><div class="cap">Settings: full width, sections in a grid (no sidebar, wide screen used)</div><div class="board" id="settings-dark" data-theme="dark"><div class="app"><div class="main"><div class="top"><span class="title">Settings</span><span class="pill">feature-login</span><span class="spacer"></span><span class="icon">⋯</span></div>
+    <div class="settings"><div class="snav" style="width:140px"><div class="item ">Account</div><div class="item sel">Appearance</div><div class="item ">Projects</div><div class="item ">Daemons</div><div class="item ">Integrations</div><div class="item ">Tokens</div></div>
+      <div class="body sgrid" style="padding-top:calc(var(--u)*3)">
+        <div class="card"><h3>Appearance</h3>
+          <div class="srow"><div>Theme</div><div class="seg"><span>System</span><span class="on">Light</span><span>Dark</span></div></div>
+          <div class="srow"><div>Language</div><div class="input" style="width:120px">English</div></div></div>
+        <div class="card"><h3>Transcript</h3>
+          <div class="srow"><div>Compact tool output</div><div class="toggle"></div></div>
+          <div class="srow"><div>Show raw events</div><div class="toggle" style="background:var(--border)"></div></div></div>
+        <div class="card"><h3>Daemons</h3>
+          <div class="srow"><div>workstation<div class="muted sm mono">127.0.0.1:7421</div></div><span class="pill ok">online</span></div>
+          <div class="srow"><div>build-box<div class="muted sm mono">10.0.0.8:7421</div></div><span class="pill">offline</span></div></div>
+        <div class="card"><h3>Tokens</h3>
+          <div class="srow"><div>CI token<div class="muted sm">Created 3 d ago</div></div><span class="btn outline sm">Revoke</span></div>
+          <div class="srow"><div>Laptop<div class="muted sm">Created 2 w ago</div></div><span class="btn outline sm">Revoke</span></div></div>
+      </div></div></div></div></div><div class="cap">Dialog</div><div class="board" id="dialog-dark" data-theme="dark"><div class="app">
 <div class="side">
-  <div class="brand">micold</div>
-  <div class="item">New session</div>
-  <div class="grp">PROJECTS</div>
-  <div class="item">▾ atlas-api</div>
-  <div class="item " style="padding-left:calc(var(--u)*4)"><span class="dot ok"></span> main</div>
-  <div class="item " style="padding-left:calc(var(--u)*4)"><span class="dot warn"></span> feature-login</div>
-  <div class="item" style="padding-left:calc(var(--u)*4)"><span class="dot "></span> fix-paging</div>
-  <div class="item">▸ docs-site</div>
-  <div class="grp">SESSIONS</div>
-  <div class="item"><span class="dot ok"></span> Add retry to client</div>
-  <div class="item "><span class="dot warn"></span> Login form review</div>
-  <div class="item"><span class="dot "></span> Paging bug</div>
-  <div class="spacer"></div>
-  <div class="item muted sm">Settings</div>
-</div><div class="main"><div class="top"><span class="title">Settings</span><span class="pill">feature-login</span><span class="spacer"></span><span class="icon">⋯</span></div>
-    <div class="settings"><div class="snav"><div class="item ">Account</div><div class="item sel">Appearance</div><div class="item ">Projects</div><div class="item ">Daemons</div><div class="item ">Integrations</div><div class="item ">Tokens</div></div>
-      <div class="body" style="padding-top:calc(var(--u)*2)"><h3 style="font-size:calc(var(--fs)*1.2);font-weight:600">Appearance</h3>
-        <div class="srow"><div><div>Theme</div><div class="muted sm">Follow the system or pick one.</div></div><div class="seg"><span>System</span><span class="on">Light</span><span>Dark</span></div></div>
-        <div class="srow"><div><div>Language</div><div class="muted sm">Applies at once.</div></div><div class="input" style="width:180px">English</div></div>
-        <div class="srow"><div><div>Compact transcript</div><div class="muted sm">Fold tool output by default.</div></div><div class="toggle"></div></div>
-        <div class="actions"><span class="btn text">Reset</span><span class="btn primary">Save</span></div></div></div></div></div></div><div class="cap">Dialog</div><div class="board" id="dialog-dark" data-theme="dark"><div class="app">
-<div class="side">
-  <div class="brand">micold</div>
-  <div class="item">New session</div>
-  <div class="grp">PROJECTS</div>
-  <div class="item">▾ atlas-api</div>
-  <div class="item " style="padding-left:calc(var(--u)*4)"><span class="dot ok"></span> main</div>
-  <div class="item " style="padding-left:calc(var(--u)*4)"><span class="dot warn"></span> feature-login</div>
-  <div class="item" style="padding-left:calc(var(--u)*4)"><span class="dot "></span> fix-paging</div>
-  <div class="item">▸ docs-site</div>
+  <div style="display:flex;align-items:center;justify-content:space-between"><div class="brand" style="padding-bottom:var(--u)">micold</div><span class="btn primary new">+ New</span></div>
+  <div class="grp" style="padding-top:var(--u)">TREE</div>
+  <div class="lv d"><span class="k">D</span>workstation<span class="tag">online</span></div>
+  <div class="lv p"><span class="k">P</span>atlas-api</div>
+  <div class="tree" style="margin-left:calc(var(--u)*6)">
+  <div class="lv w"><span class="k">W</span>main<span class="dot ok"></span></div>
+  <div class="lv w"><span class="k">W</span>feature-login<span class="dot warn"></span></div>
+  <div class="lv w"><span class="k">W</span>fix-paging<span class="dot "></span></div></div>
+  <div class="lv p"><span class="k">P</span>docs-site</div>
   <div class="grp">SESSIONS</div>
   <div class="item"><span class="dot ok"></span> Add retry to client</div>
   <div class="item sel"><span class="dot warn"></span> Login form review</div>
@@ -366,14 +386,15 @@ body{font-family:"Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-ser
 </div><div class="main"><div class="top"><span class="title">Overview</span><span class="pill">feature-login</span><span class="spacer"></span><span class="icon">⋯</span></div><div class="body"><div class="cards"><div class="card"><h3>Login form review</h3></div><div class="card"><h3>Paging bug</h3></div></div></div></div>
     <div class="scrim"><div class="dialog"><h3>New session</h3><div class="field"><span class="sm muted">Worktree</span><div class="input">feature-login</div></div><div class="field"><span class="sm muted">Agent</span><div class="seg" style="align-self:flex-start"><span class="on">Claude</span><span>Codex</span></div></div><div class="actions"><span class="btn text">Cancel</span><span class="btn primary">Start</span></div></div></div></div></div><div class="cap">Empty state</div><div class="board" id="empty-dark" data-theme="dark"><div class="app">
 <div class="side">
-  <div class="brand">micold</div>
-  <div class="item">New session</div>
-  <div class="grp">PROJECTS</div>
-  <div class="item">▾ atlas-api</div>
-  <div class="item " style="padding-left:calc(var(--u)*4)"><span class="dot ok"></span> main</div>
-  <div class="item " style="padding-left:calc(var(--u)*4)"><span class="dot warn"></span> feature-login</div>
-  <div class="item" style="padding-left:calc(var(--u)*4)"><span class="dot "></span> fix-paging</div>
-  <div class="item">▸ docs-site</div>
+  <div style="display:flex;align-items:center;justify-content:space-between"><div class="brand" style="padding-bottom:var(--u)">micold</div><span class="btn primary new">+ New</span></div>
+  <div class="grp" style="padding-top:var(--u)">TREE</div>
+  <div class="lv d"><span class="k">D</span>workstation<span class="tag">online</span></div>
+  <div class="lv p"><span class="k">P</span>atlas-api</div>
+  <div class="tree" style="margin-left:calc(var(--u)*6)">
+  <div class="lv w"><span class="k">W</span>main<span class="dot ok"></span></div>
+  <div class="lv w"><span class="k">W</span>feature-login<span class="dot warn"></span></div>
+  <div class="lv w"><span class="k">W</span>fix-paging<span class="dot "></span></div></div>
+  <div class="lv p"><span class="k">P</span>docs-site</div>
   <div class="grp">SESSIONS</div>
   <div class="item"><span class="dot ok"></span> Add retry to client</div>
   <div class="item "><span class="dot warn"></span> Login form review</div>
@@ -382,14 +403,15 @@ body{font-family:"Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-ser
   <div class="item muted sm">Settings</div>
 </div><div class="main"><div class="top"><span class="title">Overview</span><span class="pill">feature-login</span><span class="spacer"></span><span class="icon">⋯</span></div><div class="center"><div class="glyph">◌</div><h3 style="font-weight:600">No sessions yet</h3><div class="muted" style="max-width:320px">Start a session in a worktree and it shows up here, with its status and the last change.</div><span class="btn primary">New session</span></div></div></div></div><div class="cap">Error state</div><div class="board" id="error-dark" data-theme="dark"><div class="app">
 <div class="side">
-  <div class="brand">micold</div>
-  <div class="item">New session</div>
-  <div class="grp">PROJECTS</div>
-  <div class="item">▾ atlas-api</div>
-  <div class="item " style="padding-left:calc(var(--u)*4)"><span class="dot ok"></span> main</div>
-  <div class="item " style="padding-left:calc(var(--u)*4)"><span class="dot warn"></span> feature-login</div>
-  <div class="item" style="padding-left:calc(var(--u)*4)"><span class="dot "></span> fix-paging</div>
-  <div class="item">▸ docs-site</div>
+  <div style="display:flex;align-items:center;justify-content:space-between"><div class="brand" style="padding-bottom:var(--u)">micold</div><span class="btn primary new">+ New</span></div>
+  <div class="grp" style="padding-top:var(--u)">TREE</div>
+  <div class="lv d"><span class="k">D</span>workstation<span class="tag">online</span></div>
+  <div class="lv p"><span class="k">P</span>atlas-api</div>
+  <div class="tree" style="margin-left:calc(var(--u)*6)">
+  <div class="lv w"><span class="k">W</span>main<span class="dot ok"></span></div>
+  <div class="lv w"><span class="k">W</span>feature-login<span class="dot warn"></span></div>
+  <div class="lv w"><span class="k">W</span>fix-paging<span class="dot "></span></div></div>
+  <div class="lv p"><span class="k">P</span>docs-site</div>
   <div class="grp">SESSIONS</div>
   <div class="item"><span class="dot ok"></span> Add retry to client</div>
   <div class="item sel"><span class="dot warn"></span> Login form review</div>
@@ -400,6 +422,6 @@ body{font-family:"Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-ser
     <div class="body"><div class="msg">Running the tests.<div class="tool fail"><div class="hd"><span class="dot err" style="width:7px;height:7px;border-radius:50%"></span><b>Bash</b><span class="mono muted">pnpm test login</span><span class="spacer"></span><span class="pill err">exit 1</span></div><div class="bd">FAIL src/login/Form.test.tsx<br>  ✕ rejects an empty password (12 ms)<br>Expected: "Enter a password"<br>Received: undefined</div></div></div></div>
 <div class="composer" style="position:relative">
   <div class="ph">Ask the agent to work on feature-login</div>
-  <div class="row"><span class="icon">+</span><span class="pill">Plan mode</span><span class="pill">Effort: medium</span><span class="spacer"></span><span class="muted sm">Enter to send</span><span class="icon send">↑</span></div>
+  <div class="row"><span class="chip"><span class="c">Model</span> Sonnet ▾</span><span class="chip"><span class="c">Mode</span> Plan ▾</span><span class="chip"><span class="c">Effort</span> Medium ▾</span><span class="chip">Attach</span><span class="spacer"></span><span class="muted sm">Enter to send</span><span class="chip ico send">↑</span></div>
   
 </div></div></div></div></div></div></body></html>

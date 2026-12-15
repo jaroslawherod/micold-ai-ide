@@ -1,23 +1,23 @@
-files scanned: 184
+files scanned: 200
 
 ## Radius
-borderRadius literal numbers:  18
+borderRadius literal numbers:  17
   by value:
-          6 4
+          5 4
           6 8
           3 12
           2 16
           1 20
-borderRadius from shape.*:     11
+borderRadius from shape.*:     13
 corner radius shorthands (borderTopLeftRadius etc.) literal: 0
 
 ## Spacing
-spacing.* uses:                305
+spacing.* uses:                322
   by step:
-        132 spacing.sm
-        118 spacing.xs
-         43 spacing.md
-         12 spacing.lg
+        137 spacing.sm
+        128 spacing.xs
+         44 spacing.md
+         13 spacing.lg
 raw padding/margin/gap literals (non-zero): 8
   by value:
           4 2
@@ -29,22 +29,22 @@ raw padding/margin/gap literals (non-zero): 8
 hex color literals (#rgb/#rrggbb[aa]): 0
 rgb()/rgba() literals:                 1
 fontSize literals:                     0
-fontWeight literals:                   3
+fontWeight literals:                   4
 fontFamily literals:                   17
 elevation/shadow literals:             0
 
 ## Typography roles (variant="...")
-        189 variant="bodySmall"
-         60 variant="labelSmall"
-         59 variant="bodyMedium"
+        192 variant="bodySmall"
+         64 variant="labelSmall"
+         64 variant="bodyMedium"
          23 variant="labelMedium"
          18 variant="titleSmall"
-         15 variant="labelLarge"
+         16 variant="labelLarge"
           7 variant="titleMedium"
           5 variant="bodyLarge"
           3 variant="titleLarge"
-<Text uses with variant:   367
-<Text uses, all:           377
+<Text uses with variant:   378
+<Text uses, all:           391
 
 ## Components
 <Button            132
@@ -73,12 +73,12 @@ Button modes:
          13 outlined
          11 contained
           4 contained-tonal
-custom components in src/components: 42
-feature components importing react-native-paper directly: 105
-files importing react-native-paper: 105
+custom components in src/components: 45
+feature components importing react-native-paper directly: 113
+files importing react-native-paper: 113
 
 ## Icons
-icon="..." / name="..." string literal uses: 23
+icon="..." / name="..." string literal uses: 25
 distinct icon sizes (size={N}):
           2 size={24}
           2 size={18}

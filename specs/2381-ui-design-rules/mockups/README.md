@@ -28,4 +28,4 @@ Implied answers to the open questions (the user decides; these are what each dir
 | 4 Shapes | rounded, no pills (pill only for status chips) | small radii | flat, 2 to 4 px |
 | 5 Fonts | one bundled UI font, system mono | system font | bundled UI font and bundled mono |
 
-Question 1 (which screens look worst) is answered from the audit, not here.
+Question 1 (which screens look worst) is answered from the audit and the user's findings (`../audit.md`, *User findings*); every direction answers them: sidebar tree with D/P/W levels, one chip row in the composer, full-width Settings grid.

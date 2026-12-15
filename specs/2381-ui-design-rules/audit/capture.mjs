@@ -4,6 +4,7 @@
 // It serves apps/client/dist-mock itself and writes PNGs next to this file.
 import { createRequire } from "node:module";
 import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -28,7 +29,8 @@ const signIn = async (page, query = "") => {
 const openNav = async (page, narrow) => {
   if (narrow) await tid(page, "nav-toggle").click();
 };
-const openFirstSession = async (page) => {
+const openFirstSession = async (page, narrow) => {
+  if (narrow) await tid(page, "nav-toggle").click();
   await tid(page, "session-row").first().click();
   await tid(page, "session-title").waitFor();
 };
@@ -39,12 +41,12 @@ const screens = [
   ["overview", "", async () => {}],
   ["overview-no-daemon", "?mock-daemons=offline", async () => {}],
   ["drawer-open", "", async (page, narrow) => { await openNav(page, narrow); }],
-  ["session-transcript", "", async (page) => { await mock(page, "seedToolRun", "d1-p1-l1-s1"); await openFirstSession(page); }],
-  ["session-tool-edge-cases", "", async (page) => { await mock(page, "seedToolEdgeCases", "d1-p1-l1-s1"); await openFirstSession(page); }],
-  ["session-long-transcript", "", async (page) => { await mock(page, "seedLongTranscript", "d1-p1-l1-s1"); await openFirstSession(page); }],
-  ["session-offline-banner", "", async (page) => { await openFirstSession(page); await mock(page, "dropConnection"); await page.waitForTimeout(600); }],
-  ["session-menu", "", async (page) => { await openFirstSession(page); await tid(page, "session-menu").click(); }],
-  ["composer-menu", "", async (page) => { await openFirstSession(page); await tid(page, "composer-menu").click(); }],
+  ["session-transcript", "", async (page, narrow) => { await mock(page, "seedToolRun", "d1-p1-l1-s1"); await openFirstSession(page, narrow); }],
+  ["session-tool-edge-cases", "", async (page, narrow) => { await mock(page, "seedToolEdgeCases", "d1-p1-l1-s1"); await openFirstSession(page, narrow); }],
+  ["session-long-transcript", "", async (page, narrow) => { await mock(page, "seedLongTranscript", "d1-p1-l1-s1"); await openFirstSession(page, narrow); }],
+  ["session-offline-banner", "", async (page, narrow) => { await openFirstSession(page, narrow); await mock(page, "dropConnection"); await page.waitForTimeout(600); }],
+  ["session-menu", "", async (page, narrow) => { await openFirstSession(page, narrow); await tid(page, "session-menu").click(); }],
+  ["composer-menu", "", async (page, narrow) => { await openFirstSession(page, narrow); await tid(page, "composer-menu").click(); }],
   ["changes-worktree", "", async (page, narrow) => {
     await openNav(page, narrow);
     await tid(page, "sidebar-tree").getByRole("button", { name: "Show changes of feature-2" }).first().click();
@@ -61,7 +63,6 @@ const screens = [
   ["new-worktree-dialog", "", async (page, narrow) => { await openNav(page, narrow); await tid(page, "new-worktree-action").first().click(); await tid(page, "new-worktree-dialog").waitFor(); }],
   ["project-setup-dialog", "", async (page, narrow) => { await openNav(page, narrow); await tid(page, "project-actions").first().click(); await tid(page, "project-setup-action").click(); await tid(page, "project-setup-dialog").waitFor(); }],
   ["forget-project-dialog", "", async (page, narrow) => { await openNav(page, narrow); await tid(page, "project-actions").first().click(); await tid(page, "forget-project-action").click(); await tid(page, "forget-project-dialog").waitFor(); }],
-  ["rename-dialog", "", async (page) => { await openFirstSession(page); await tid(page, "session-menu").click(); await tid(page, "rename-session-action").click(); await tid(page, "rename-session-dialog").waitFor(); }],
   ...["account", "appearance", "projects", "daemons", "integrations", "tokens"].map((s) => [
     `settings-${s}`, "",
     async (page) => { await tid(page, "settings-open").click(); await tid(page, "settings-page").waitFor(); await tid(page, `settings-section-${s}`).click(); await tid(page, `settings-body-${s}`).waitFor(); },
@@ -72,6 +73,7 @@ const screens = [
 for (const scheme of ["light", "dark"]) {
   for (const [wname, width, height] of [["wide", 1280, 800], ["narrow", 390, 800]]) {
     for (const [name, query, steps] of screens) {
+      if (process.env.SKIP_EXISTING && existsSync(resolve(here, `${name}.${wname}.${scheme}.png`))) continue; // resume an interrupted run
       const ctx = await browser.newContext({ viewport: { width, height }, colorScheme: scheme, reducedMotion: "reduce" });
       const page = await ctx.newPage();
       const file = resolve(here, `${name}.${wname}.${scheme}.png`);

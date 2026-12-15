@@ -113,6 +113,28 @@ body{font-family:${d.font};background:#888;color:#222;padding:24px}
 .diff{flex:1;font:var(--fs-s)/1.6 ${d.mono};overflow:hidden}
 .diff div{padding:0 calc(var(--u)*3);white-space:pre}
 .diff .add{background:var(--add-bg)}.diff .del{background:var(--del-bg)}.diff .hunk{color:var(--muted);background:var(--surface2)}
+.side .item{height:calc(var(--row) - 4px)}
+.side .btn.new{height:calc(var(--u)*5.5);padding:0 calc(var(--u)*2);font-size:var(--fs-s);align-self:flex-start;margin:0 var(--u)}
+.lv{display:flex;align-items:center;gap:var(--u);height:calc(var(--row) - 4px);padding-right:calc(var(--u)*1.5);border-radius:var(--r-s);white-space:nowrap;overflow:hidden}
+.lv .k{flex:none;width:calc(var(--u)*3.6);height:calc(var(--u)*3.6);border-radius:var(--r-s);display:inline-flex;align-items:center;justify-content:center;font:700 9px ${d.font};color:var(--accent-ink);background:var(--muted)}
+.lv.d{font-size:var(--fs-s);font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);margin-top:var(--u)}
+.lv.d .k{background:var(--text);color:var(--bg)}
+.lv.p{font-weight:600;padding-left:calc(var(--u)*2.5)}
+.lv.p .k{background:var(--accent);color:var(--accent-ink)}
+.lv.w{padding-left:calc(var(--u)*6);font-family:${d.mono};font-size:var(--fs-s)}
+.lv.w .k{background:transparent;color:var(--muted);border:1px solid var(--muted)}
+.lv.w.sel{background:var(--accent-soft)}
+.lv .dot{width:7px;height:7px;border-radius:50%;background:var(--muted);flex:none;margin-left:auto}
+.lv .tag{margin-left:auto;font:500 10px ${d.font};text-transform:none;letter-spacing:0;color:var(--ok)}
+.tree{border-left:1px solid var(--border);margin-left:calc(var(--u)*2.5)}
+.chip{display:inline-flex;align-items:center;gap:var(--u);height:calc(var(--u)*6);padding:0 calc(var(--u)*2.25);border:1px solid var(--border);border-radius:var(--r-m);background:var(--surface);color:var(--text);font-size:var(--fs-s);white-space:nowrap}
+.chip .c{color:var(--muted)}
+.chip.ico{padding:0;width:calc(var(--u)*6);justify-content:center;color:var(--muted)}
+.chip.send{background:var(--accent);color:var(--accent-ink);border-color:transparent}
+.sgrid{display:grid;grid-template-columns:repeat(2,1fr);gap:calc(var(--u)*3);align-content:start}
+.sgrid .card{padding:calc(var(--u)*3)}
+.sgrid .card h3{margin-bottom:var(--u);font-size:var(--fs-s);text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+.sgrid .card .srow:last-child{border-bottom:0}
 .settings{display:flex;flex:1;min-height:0}
 .snav{width:180px;flex:none;border-right:1px solid var(--border);padding:calc(var(--u)*3) calc(var(--u)*2);display:flex;flex-direction:column;gap:calc(var(--u)*.5)}
 .srow{display:flex;align-items:center;justify-content:space-between;gap:calc(var(--u)*4);padding:calc(var(--u)*2.5) 0;border-bottom:1px solid var(--border)}
@@ -120,16 +142,18 @@ body{font-family:${d.font};background:#888;color:#222;padding:24px}
 };
 
 const dot = (c = "") => `<span class="dot ${c}"></span>`;
+const lv = (c, k, label, extra = "", sel = false) => `<div class="lv ${c}${sel ? " sel" : ""}"><span class="k">${k}</span>${label}${extra}</div>`;
 const side = (sel = 1) => `
 <div class="side">
-  <div class="brand">micold</div>
-  <div class="item">New session</div>
-  <div class="grp">PROJECTS</div>
-  <div class="item">▾ atlas-api</div>
-  <div class="item ${sel === 0 ? "sel" : ""}" style="padding-left:calc(var(--u)*4)">${dot("ok")} main</div>
-  <div class="item ${sel === 1 ? "sel" : ""}" style="padding-left:calc(var(--u)*4)">${dot("warn")} feature-login</div>
-  <div class="item" style="padding-left:calc(var(--u)*4)">${dot()} fix-paging</div>
-  <div class="item">▸ docs-site</div>
+  <div style="display:flex;align-items:center;justify-content:space-between"><div class="brand" style="padding-bottom:var(--u)">micold</div><span class="btn primary new">+ New</span></div>
+  <div class="grp" style="padding-top:var(--u)">TREE</div>
+  ${lv("d", "D", "workstation", `<span class="tag">online</span>`)}
+  ${lv("p", "P", "atlas-api")}
+  <div class="tree" style="margin-left:calc(var(--u)*6)">
+  ${lv("w", "W", "main", dot("ok"), sel === 0)}
+  ${lv("w", "W", "feature-login", dot("warn"), sel === 1)}
+  ${lv("w", "W", "fix-paging", dot())}</div>
+  ${lv("p", "P", "docs-site")}
   <div class="grp">SESSIONS</div>
   <div class="item">${dot("ok")} Add retry to client</div>
   <div class="item ${sel === 2 ? "sel" : ""}">${dot("warn")} Login form review</div>
@@ -141,12 +165,12 @@ const top = (title, extra = "") => `<div class="top"><span class="title">${title
 const composer = (menu = false) => `
 <div class="composer" style="position:relative">
   <div class="ph">Ask the agent to work on feature-login</div>
-  <div class="row"><span class="icon">+</span><span class="pill">Plan mode</span><span class="pill">Effort: medium</span><span class="spacer"></span><span class="muted sm">Enter to send</span><span class="icon send">↑</span></div>
-  ${menu ? `<div class="menu" style="left:calc(var(--u)*3);bottom:calc(var(--u)*20)">${["Attach file", "Commands", "Mode", "Effort", "Expand"].map((t, i) => `<div class="item ${i === 2 ? "sel" : ""}">${t}</div>`).join("")}</div>` : ""}
+  <div class="row"><span class="chip"><span class="c">Model</span> Sonnet ▾</span><span class="chip"><span class="c">Mode</span> Plan ▾</span><span class="chip"><span class="c">Effort</span> Medium ▾</span><span class="chip">Attach</span><span class="spacer"></span><span class="muted sm">Enter to send</span><span class="chip ico send">↑</span></div>
+  ${menu ? `<div class="menu" style="left:calc(var(--u)*3);bottom:calc(var(--u)*17)">${["Sonnet", "Opus", "Haiku"].map((t, i) => `<div class="item ${i === 0 ? "sel" : ""}">${t}</div>`).join("")}</div>` : ""}
 </div>`;
 
 const boards = {
-  shell: ["Shell: sidebar and session list", () => `${side(2)}<div class="main">${top("Overview", `<span class="btn primary sm">New session</span>`)}
+  shell: ["Shell: sidebar tree (D daemon, P project, worktree) and session list", () => `${side(2)}<div class="main">${top("Overview", `<span class="btn primary sm">New session</span>`)}
     <div class="body"><div class="cards">
       ${[["Login form review", "feature-login", "warn", "Waiting for you", "2 min"], ["Add retry to client", "main", "ok", "Running", "now"], ["Paging bug", "fix-paging", "", "Idle", "1 h"], ["Docs search index", "docs-site", "ok", "Running", "now"]]
         .map(([t, w, s, st, ago]) => `<div class="card"><div style="display:flex;justify-content:space-between;gap:8px"><h3>${t}</h3><span class="pill ${s}">${st}</span></div><div class="muted sm mono" style="margin-top:calc(var(--u)*1)">${w}</div><div class="muted sm" style="margin-top:calc(var(--u)*3)">Updated ${ago} ago</div></div>`).join("")}
@@ -161,18 +185,27 @@ const boards = {
         <div class="tool fail"><div class="hd"><span class="dot err" style="width:7px;height:7px;border-radius:50%"></span><b>Bash</b><span class="mono muted">pnpm test login</span><span class="spacer"></span><span class="pill err">exit 1</span></div></div>
       </div>
     </div>${composer()}</div>`],
-  composer: ["Composer with its menu open", () => `${side(2)}<div class="main">${top("Login form review")}<div class="body"><div class="msg">Tests failed on the empty password case. Want me to fix it?</div></div>${composer(true)}</div>`],
+  composer: ["Composer: one control row, every control a same-style chip; Model menu open", () => `${side(2)}<div class="main">${top("Login form review")}<div class="body"><div class="msg">Tests failed on the empty password case. Want me to fix it?</div></div>${composer(true)}</div>`],
   changes: ["Changes and diff view", () => `${side(1)}<div class="main">${top("Changes", `<span class="muted sm mono">against main · 2 ahead</span>`)}
     <div style="display:flex;flex:1;min-height:0"><div class="files">
       ${[["M", "src/login/Form.tsx", 1], ["M", "src/login/api.ts", 0], ["A", "src/login/validate.ts", 0], ["?", "docs/login.md", 0]].map(([k, f, s]) => `<div class="item ${s ? "sel" : ""} mono sm"><span class="muted">${k}</span>${f.split("/").pop()}</div>`).join("")}</div>
       <div class="diff"><div class="hunk">@@ -12,7 +12,10 @@ export function LoginForm()</div><div> const [email, setEmail] = useState("");</div><div class="del">-  if (!email) return;</div><div class="add">+  if (!isEmail(email)) {</div><div class="add">+    setError(t("login.emailInvalid"));</div><div class="add">+    return;</div><div class="add">+  }</div><div> await signIn(email, password);</div><div> </div><div class="hunk">@@ -40,4 +43,6 @@</div><div> return (</div><div class="add">+  <ErrorText id="email-error" text={error} /></div><div>   <Field value={email} /></div></div></div></div>`],
-  settings: ["Settings", () => `${side(-1)}<div class="main">${top("Settings")}
-    <div class="settings"><div class="snav">${["Account", "Appearance", "Projects", "Daemons", "Integrations", "Tokens"].map((t, i) => `<div class="item ${i === 1 ? "sel" : ""}">${t}</div>`).join("")}</div>
-      <div class="body" style="padding-top:calc(var(--u)*2)"><h3 style="font-size:calc(var(--fs)*1.2);font-weight:${d_w()}">Appearance</h3>
-        <div class="srow"><div><div>Theme</div><div class="muted sm">Follow the system or pick one.</div></div><div class="seg"><span>System</span><span class="on">Light</span><span>Dark</span></div></div>
-        <div class="srow"><div><div>Language</div><div class="muted sm">Applies at once.</div></div><div class="input" style="width:180px">English</div></div>
-        <div class="srow"><div><div>Compact transcript</div><div class="muted sm">Fold tool output by default.</div></div><div class="toggle"></div></div>
-        <div class="actions"><span class="btn text">Reset</span><span class="btn primary">Save</span></div></div></div></div>`],
+  settings: ["Settings: full width, sections in a grid (no sidebar, wide screen used)", () => `<div class="main">${top("Settings")}
+    <div class="settings"><div class="snav" style="width:140px">${["Account", "Appearance", "Projects", "Daemons", "Integrations", "Tokens"].map((t, i) => `<div class="item ${i === 1 ? "sel" : ""}">${t}</div>`).join("")}</div>
+      <div class="body sgrid" style="padding-top:calc(var(--u)*3)">
+        <div class="card"><h3>Appearance</h3>
+          <div class="srow"><div>Theme</div><div class="seg"><span>System</span><span class="on">Light</span><span>Dark</span></div></div>
+          <div class="srow"><div>Language</div><div class="input" style="width:120px">English</div></div></div>
+        <div class="card"><h3>Transcript</h3>
+          <div class="srow"><div>Compact tool output</div><div class="toggle"></div></div>
+          <div class="srow"><div>Show raw events</div><div class="toggle" style="background:var(--border)"></div></div></div>
+        <div class="card"><h3>Daemons</h3>
+          <div class="srow"><div>workstation<div class="muted sm mono">127.0.0.1:7421</div></div><span class="pill ok">online</span></div>
+          <div class="srow"><div>build-box<div class="muted sm mono">10.0.0.8:7421</div></div><span class="pill">offline</span></div></div>
+        <div class="card"><h3>Tokens</h3>
+          <div class="srow"><div>CI token<div class="muted sm">Created 3 d ago</div></div><span class="btn outline sm">Revoke</span></div>
+          <div class="srow"><div>Laptop<div class="muted sm">Created 2 w ago</div></div><span class="btn outline sm">Revoke</span></div></div>
+      </div></div></div>`],
   dialog: ["Dialog", () => `${side(2)}<div class="main">${top("Overview")}<div class="body"><div class="cards"><div class="card"><h3>Login form review</h3></div><div class="card"><h3>Paging bug</h3></div></div></div></div>
     <div class="scrim"><div class="dialog"><h3>New session</h3><div class="field"><span class="sm muted">Worktree</span><div class="input">feature-login</div></div><div class="field"><span class="sm muted">Agent</span><div class="seg" style="align-self:flex-start"><span class="on">Claude</span><span>Codex</span></div></div><div class="actions"><span class="btn text">Cancel</span><span class="btn primary">Start</span></div></div></div>`],
   empty: ["Empty state", () => `${side(-1)}<div class="main">${top("Overview")}<div class="center"><div class="glyph">◌</div><h3 style="font-weight:${d_w()}">No sessions yet</h3><div class="muted" style="max-width:320px">Start a session in a worktree and it shows up here, with its status and the last change.</div><span class="btn primary">New session</span></div></div>`],
@@ -198,8 +231,9 @@ header label{display:flex;gap:6px;align-items:center}
 .row{display:flex;gap:12px;padding:0 12px 24px}
 .row div{flex:1;min-width:0}
 .row h2{font-size:14px;margin:4px 0}
-iframe{width:100%;height:calc(100vh - 110px);border:0;background:#888}
-</style></head><body><header><b>micold UI directions (#2381)</b><span>Side by side. Each direction shows light and dark; scroll inside a frame.</span></header>
-<div class="row">${directions.map((d) => `<div><h2>${d.id.toUpperCase()}: ${d.name}</h2><iframe src="direction-${d.id}.html" title="${d.name}"></iframe></div>`).join("")}</div></body></html>`,
+iframe{width:1700px;height:calc((100vh - 110px) / 0.4);border:0;background:#888;transform:scale(0.4);transform-origin:0 0}
+.fr{width:680px;height:calc(100vh - 110px);overflow:hidden}
+</style></head><body><header><b>micold UI directions (#2381)</b><span>Side by side. Each direction shows light and dark; miniature of each sheet; open the direction file for full size.</span></header>
+<div class="row">${directions.map((d) => `<div><h2>${d.id.toUpperCase()}: ${d.name}</h2><div class="fr"><iframe src="direction-${d.id}.html" title="${d.name}"></iframe></div></div>`).join("")}</div></body></html>`,
 );
 console.log("written", directions.map((d) => d.id).join(","));
