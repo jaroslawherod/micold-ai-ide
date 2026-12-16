@@ -18,7 +18,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
-| none yet | Design (the spec ships in the design PR) | not opened | |
+| #2641 | Design (spec, plan, tasks) | open | |
 
 ## Milestones
 
