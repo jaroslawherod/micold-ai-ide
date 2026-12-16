@@ -43,8 +43,7 @@ buildable, no dependency cycle), one task per milestone. No code, no tests, no T
 - **Ends with:** the epic carrying the plan section, the milestone table and the task list, the status
   line `plan: done, milestones: 0/<n>` (`scripts/autopilot/issue.sh plan <epic> <n>`), and
   `handoff-check.sh` green: the epic open and a task for every milestone, no PR or SHA in `issue` mode.
-  The orchestrator then sends `DONE <unit>: plan complete in issue #<e>, <n> tasks created, epic stays
-  open` (the `plan-done` message, [messages](../schemas/messages.md)), skipping [issue](../tasks/issue.md) *Done*.
+  The orchestrator then sends the `plan-done` message ([messages](../schemas/messages.md)), skipping [issue](../tasks/issue.md) *Done*.
   Or `NEXT:` when the epic is not a plan task (one deliverable: its flow, [switch](switch.md)).
 - **Cap:** a plan has at most 12 milestones; more is a plan for each half, split by the epic's own
   seams. Each milestone fits one unit's cap ([switch](switch.md) *Effort caps*).

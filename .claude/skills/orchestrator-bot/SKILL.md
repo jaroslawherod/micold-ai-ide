@@ -37,8 +37,7 @@ An epic handed to the bot (label `flow:plan`, or `plan #<n>`) is a `queued N` ro
 The epic is only an issue: the bot never opens a unit for it once its plan is done, never keeps a
 worktree for it and never closes it (the unit of its last milestone task does, `issue.sh done`).
 
-- The plan unit ends with `DONE <unit>: plan complete in issue #<e>, <n> tasks created, epic stays
-  open` (the `plan-done` message: `tasks`, `epic_open: true`; `issue` mode sends no PR and no SHA).
+- The plan unit ends with the `plan-done` message (`tasks`, `epic_open: true`; `issue` mode sends no PR and no SHA).
   Treat it as complete: `done_received: true`, clean the worktree and session, do not wait for the epic
   to close. A change to the plan later is a new plan unit on the same epic, never the old session.
 - **Queue the tasks in dependency order.** From the `tasks` of that message (already in dependency
@@ -80,10 +79,7 @@ and the owner's focus are the header fields `cap`, `priority`, `focus`; cleaned 
 `removed`. On a restart read the ledger first, then `list_sessions` and `list_worktrees`
 (unfiltered); continue, never rebuild.
 
-**Migration.** The YAML file is the bot's ledger; the Markdown ledger `.orchestrator/<bot-name>.md` is
-retired. A bot that still has one converts it once on its next wake (one `bot-row` per table row, the
-header lines to fields, `schema.sh validate bot-ledger` green), renames it to `.md.old` and never
-writes it again. `bot-2341` was migrated this way.
+The YAML file is the bot's ledger; there is no Markdown ledger.
 
 ## Ownership (the rules of [supervisor.md](supervisor.md), *Ownership*)
 
@@ -172,8 +168,6 @@ Create the messages the bot sends with `schema.sh new <kind>`.
   `tried`, `needs`, `pr`. `esc` (bot -> owner): `category`, `why`, `options`, `recommended`,
   `blocks`; it is plain text in the bot's session, never through `AskUserQuestion` while #2487
   is open.
-- The old prefix messages (`Q <unit>: …`, `DONE <unit>: …`) are still accepted as free text from a
-  run that started before the schemas; treat them as the same kinds and ask once for the YAML form.
 
 The bot's report to the owner is the status of "Heartbeat" below, never freehand.
 

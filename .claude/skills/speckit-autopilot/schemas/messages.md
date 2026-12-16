@@ -12,8 +12,6 @@ or a task file disagree with the schema.
 - **Receive:** the bot runs `scripts/autopilot/schema.sh receive <file|->` on every message. A
   fault prints `A <unit>: invalid <field>`: send that back as the `a` kind (field `invalid`) and
   do not guess what the sender meant. `msg` names the kind.
-- Until the last run that uses them closes, the bot and the readers also accept the old prefix
-  messages (`Q <unit>: …`, `A <unit>: …`, `DONE <unit>: …`, `CLEAR <unit>: …`) as free text.
 
 ## Roles
 
@@ -332,8 +330,7 @@ orchestrator:
 
 A plan unit (flow `plan`, [../flows/plan.md](../flows/plan.md)) ends with `plan-done` instead of
 `done`: the epic stays open and an `issue`-mode plan has no PR, so no SHA. `schema.sh receive`
-picks the kind from `flow`. The old prefix form is
-`DONE <unit>: plan complete in issue #<e>, <n> tasks created, epic stays open`.
+picks the kind from `flow`.
 
 <!-- schema:begin plan-done -->
 **plan-done** (`schema:plan-done`): A plan unit's last message to its parent. The plan is the unit's whole job; the epic stays open. In issue mode no PR is opened, so prs is empty and no SHA is sent.

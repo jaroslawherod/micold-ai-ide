@@ -34,8 +34,7 @@ When: the run's last PR has merged (the close PR, the bugfix's fix PR, or the bu
    send this from those fields, with a `PushNotification`; it states every task in the ledger is
    done and every gate was run or excluded with a reason:
 
-A plan run sends `DONE <unit>: plan complete in issue #<e>, <n> tasks created, epic stays open`
-(the `plan-done` message) instead of the block below, and its worktree is removed once `safe-to-remove.sh`
+A plan run sends the `plan-done` message instead of the block below, and its worktree is removed once `safe-to-remove.sh`
 says `SAFE`.
 
 ```
