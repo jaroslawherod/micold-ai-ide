@@ -1030,3 +1030,129 @@ async fn a_refused_hold_fails_restart_session_and_leaves_the_session_running() {
         "nor started again"
     );
 }
+
+/// #2630 A12 (US2 AS3, FR-008): a session started while the tool server was off is unbound; once it
+/// is on, `restart_session` binds it: `micold` and `micold-<name>`.
+#[tokio::test(flavor = "multi_thread")]
+async fn restart_session_binds_a_session_started_with_the_tool_server_off() {
+    fake_stream_cli();
+    let s = stand();
+    with_origin(s.home.path(), "https://github.com/max-speed/max-speed.git");
+    let (port, _) = fake_upstream(UPSTREAM_KEY);
+    let api = Api::start_with_tokens(fast(), |_, _| {}).await;
+    let d = daemon(&api, &s, false).await;
+    let _bindings = serve_tools_and_relay(&d).await;
+    d.state.set_tool_server_enabled(false).unwrap();
+    stream_script(s.home.path(), "await-stdin\n");
+    let mut ws = api.client().await;
+    let one = project_of(&mut ws, "max-speed/max-speed").await;
+    map_fake_upstream(&mut ws, "metrics", port).await;
+    let created = structured_created(&mut ws, 5, &one, s.home.path()).await;
+    let id = micold_core::session::SessionId(uuid::Uuid::parse_str(&created).unwrap());
+    let file = d.state.tool_server().unwrap().binding_file(id);
+    assert!(!file.exists(), "started unbound");
+    d.state.set_tool_server_enabled(true).unwrap();
+
+    let restarted = ws.ask(restart(6, &created)).await;
+    assert_eq!(restarted["type"], "ok", "{restarted}");
+    let (text, binding) = binding_of(&d, &created).await;
+    let servers: Vec<&String> = binding["mcpServers"].as_object().unwrap().keys().collect();
+    assert_eq!(servers, ["micold", "micold-metrics"], "{text}");
+}
+
+/// #2630 A13 (US2 AS4, FR-008, ledger D7): a crash respawn keeps the binding state the session
+/// started with: a session started unbound (tool server off) stays unbound when it crashes after
+/// the tool server is turned on, its project's upstream mapped or not.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_crash_respawn_keeps_a_session_started_unbound_unbound() {
+    fake_stream_cli();
+    let s = stand();
+    with_origin(s.home.path(), "https://github.com/max-speed/max-speed.git");
+    let (port, _) = fake_upstream(UPSTREAM_KEY);
+    let api = Api::start_with_tokens(fast(), |_, _| {}).await;
+    let d = daemon(&api, &s, false).await;
+    let _bindings = serve_tools_and_relay(&d).await;
+    d.state.set_tool_server_enabled(false).unwrap();
+    let mut ws = api.client().await;
+    let one = project_of(&mut ws, "max-speed/max-speed").await;
+    map_fake_upstream(&mut ws, "metrics", port).await;
+    let created = ws
+        .ask(
+            json!({"id":5,"type":"create_session","daemon":"d1","project":one,
+            "location":format!("{one}#"),"kind":{"provider":"claude_code"},"structured":false}),
+        )
+        .await;
+    assert_eq!(created["type"], "session_created", "{created}");
+    let id = micold_core::session::SessionId(
+        uuid::Uuid::parse_str(created["session"].as_str().unwrap()).unwrap(),
+    );
+    eventually("the CLI starts", || {
+        crate::structured::starts(s.home.path()) == 1
+    })
+    .await;
+    d.state.set_tool_server_enabled(true).unwrap();
+
+    let pty = d.state.live_session(id).expect("a PTY session");
+    pty.kill().unwrap();
+    eventually("the CLI exits", || !pty.is_alive()).await;
+    d.state.supervise_exited_sessions();
+    eventually("the CLI is respawned", || {
+        crate::structured::starts(s.home.path()) == 2
+    })
+    .await;
+    let file = d.state.tool_server().unwrap().binding_file(id);
+    assert!(
+        !file.exists(),
+        "a session started unbound stays unbound across a crash"
+    );
+    let argv = crate::structured::record(s.home.path(), "argv-record");
+    assert!(!argv.contains("--mcp-config"), "{argv}");
+}
+
+/// #2630 A15 (FR-013, SC-003; research R1, R7): a session the daemon starts on its own (a run
+/// group, a review send) in a location no task holds uses only what the daemon holds: no location
+/// task begins, nothing is handed over or audited, its binding file has `micold` only, and no
+/// file under the binding directory carries the credential's value.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_daemon_side_start_asks_the_orchestrator_nothing() {
+    fake_stream_cli();
+    let s = stand();
+    with_origin(s.home.path(), "https://github.com/max-speed/max-speed.git");
+    let (port, _) = fake_upstream(UPSTREAM_KEY);
+    let api = Api::start_with_tokens(fast(), |_, _| {}).await;
+    let d = daemon(&api, &s, false).await;
+    let bindings = serve_tools_and_relay(&d).await;
+    let mut ws = api.client().await;
+    let one = project_of(&mut ws, "max-speed/max-speed").await;
+    map_fake_upstream(&mut ws, "metrics", port).await;
+    let audited = crate::ws_upstreams::audit_rows(api.orchestrator.dir.path()).len();
+
+    let path = catalog_path(&d, s.home.path());
+    let id = d
+        .state
+        .create_session(
+            &path,
+            "",
+            micold_core::session::AiCli::ClaudeCode,
+            Some(false),
+            micold_core::occupancy::Additional::Yes,
+        )
+        .unwrap();
+    d.state
+        .start_session(id, micold_core::terminal::LaunchMode::Fresh)
+        .unwrap();
+    let (text, binding) = binding_of(&d, &id.0.to_string()).await;
+    let servers: Vec<&String> = binding["mcpServers"].as_object().unwrap().keys().collect();
+    assert_eq!(servers, ["micold"], "{text}");
+    assert!(upstreams_of(&d, &one).is_empty(), "no location task began");
+    assert!(d.state.task_tokens().held().is_empty(), "nothing is held");
+    assert_eq!(
+        crate::ws_upstreams::audit_rows(api.orchestrator.dir.path()).len(),
+        audited,
+        "nothing was handed over"
+    );
+    for entry in std::fs::read_dir(bindings.path()).unwrap().flatten() {
+        let text = std::fs::read_to_string(entry.path()).unwrap_or_default();
+        assert!(!text.contains(UPSTREAM_KEY), "{}", entry.path().display());
+    }
+}

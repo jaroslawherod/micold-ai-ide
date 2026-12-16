@@ -102,3 +102,83 @@ Append only. Newest last.
   `6 passed`; `mise run client-test`: 2109 of 2110 passed, the one failure (`daemons.test.tsx`
   reconnect) is a flake that passes alone; typecheck and eslint clean.
 - refactor: none.
+
+## Cycle 7: A7 (T006, T009) `restart_session` begins the task of an untasked location
+
+- test: `crates/micold-daemon/tests/orchestrator/ws_session_token.rs`
+  `restart_session_begins_the_task_of_an_untasked_location_and_binds_its_upstream` (a never-started
+  structured session from `daemon_holding`, the upstream mapped after, no task held)
+- red: `scripts/build-lock.sh cargo test -p micold-daemon --test orchestrator restart_session_begins`
+  -> `panicked at ws_session_token.rs:762:5` `{"code":"refused","id":5,"message":"this request is not served here","reason":"unsupported","type":"error"}`
+- green (T009): `InProcess::restart` in `orchestrator/directory.rs`: `find_session` (else
+  `not_found`); unless `TaskBook::work_order_at` finds a work order at the worktree dir,
+  `hold_location` with `Hold::Change` when `held_of(identity)` lists the location task on that
+  daemon, else `Hold::Begin` (a refusal fails the request first); `SessionStop` when
+  `summary_is_hosted`; `SessionRestart { allow_additional_session: true }`; Ping/Pong as
+  `dismiss_oom`. `restart_session` impl delegates to it. `1 passed`.
+- refactor: none.
+
+## Cycle 8: A8, A9 restart of a live session; unmap then restart
+
+- tests: `restart_session_resumes_a_live_session_with_the_newly_mapped_upstream` (org token books
+  the task at create, mapping after, restart -> `starts == 2`, `--resume` in `argv-record`,
+  `micold-metrics` in the binding file), `restart_session_after_an_unmapping_drops_the_entry_and_its_token_is_refused`
+- first run: `test result: ok. 3 passed` (T009 already in)
+- red (deliberate mutants, `/tmp/t2630/mut.sh`, reverted):
+  - A8: `if false && summary_is_hosted(..)` (no `SessionStop`) -> `panicked at support.rs:46:29`
+    `the CLI starts again: nothing within 20s`
+  - A9: `SessionRestart` replaced by `SessionStop` -> `the CLI starts again: nothing within 20s`
+  - note: skipping the hold of a booked location keeps A8 green: `map_project_upstreams` already
+    re-orders booked location tasks (research R2), so `Hold::Change` in the restart only matters
+    when that re-order was missed.
+- green: no code change. refactor: none.
+
+## Cycle 9: A10 restart in a work order's folder keeps one entry per upstream
+
+- test: `restart_session_in_a_work_orders_folder_keeps_one_entry_per_upstream` (a work-order
+  `TaskRow` seeded in the orchestrator's book through `SqlTaskBookStore::put`, the order held on
+  the daemon with `begin_session_task`, the session created and started daemon-side)
+- first run: `ok. 1 passed`
+- red (mutant `if true {` for the `work_order_at` skip) -> `panicked at ws_session_token.rs:961:5`
+  `{"code":"refused","id":5,"message":"could not hold the task's token: a task is already running in /tmp/.tmpYygYju","reason":"refused","type":"error"}`
+- green: no code change. refactor: none.
+
+## Cycle 10: A11, A14 unknown session; refused hold leaves the session running
+
+- tests: `restart_session_of_an_unknown_daemon_or_session_is_not_found`,
+  `a_refused_hold_fails_restart_session_and_leaves_the_session_running` (`daemon_lacking`
+  `mcp-relay/1`, live structured session, upstream mapped after: `upstream_unsupported`,
+  `is_hosted` still, `starts == 1`)
+- first run: unknown daemon answered `{"code":"refused",...,"reason":"not_permitted"}`: the access
+  check runs before the directory, as for `end_session`; the test pins `not_permitted` for an
+  unknown daemon (contracts/client-api.md says `not_found`: open). Then `ok`.
+- red (mutants): `no_session(session)` -> `ApiError::refused("x","y")` -> `ws_session_token.rs:994:5`
+  `left: String("refused") right: "not_found"`; the hold skipped (`if false {`) ->
+  `ws_session_token.rs:1023:5` `{"id":6,"type":"ok"}` `left: Null right: "upstream_unsupported"`.
+  A failed hold (the daemon refusing the order) is Cycle 9's mutant red.
+- green: no code change. refactor: none.
+
+## Cycle 11: A12, A13 tool server toggled after start; crash respawn
+
+- tests: `restart_session_binds_a_session_started_with_the_tool_server_off`,
+  `a_crash_respawn_keeps_a_session_started_unbound_unbound` (PTY Claude session from the client,
+  `structured: false`; `live_session(id).kill()` then `supervise_exited_sessions`)
+- first run: `2 passed` (daemon unchanged, ledger D7)
+- red (mutants in `src/state.rs` `tool_server_binding`, reverted):
+  - A12: `if respawn && !server.is_bound(id)` -> `if !server.is_bound(id)` ->
+    `the session's binding file is written: nothing within 20s`
+  - A13: the same line -> `if false {` -> `ws_session_token.rs:1099:5`
+    `a session started unbound stays unbound across a crash`
+- green: no code change. refactor: none.
+
+## Cycle 12: A15 a daemon-side start asks the orchestrator nothing
+
+- test: `a_daemon_side_start_asks_the_orchestrator_nothing` (mapped project, daemon-side create and
+  start at an untasked location: binding `["micold"]`, no location entries, `held()` empty, audit
+  row count unchanged, no `UPSTREAM_KEY` under the binding directory)
+- first run: `ok. 1 passed`
+- red: no mutant: the daemon has no orchestrator request path to mutate (FR-013 is an absence);
+  the test pins it as a characterization.
+- final: `cargo fmt --all`, `cargo clippy -p micold-core -p micold-daemon --all-targets -- -D warnings`
+  clean; `--test orchestrator ws_session_token` 20 passed, `ws_upstreams` 10, `ws_viewer` 8;
+  `--lib task_book` 15.

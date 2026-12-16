@@ -23,15 +23,15 @@ step: only targeted tests run locally, CI runs the suite.
 | A5 | A work-order session keeps one `micold-<name>` per name (no duplicate) | `tests/orchestrator/ws_upstreams.rs` | US1 AS4, FR-005 | T002 | DONE |
 | A6 | Lease lapse on a location task: relay call fails with a named reason, works again after the link returns | `tests/orchestrator/ws_session_token.rs` | FR-014, SC-006 | T004 | DONE |
 | U1 | `restart_session {daemon, session}` parses, is answered `ok`, classifies with `end_session` | `micold-core` `client_api/messages.rs`, `classify.rs` | contracts/client-api.md | T005, T007 | DONE |
-| A7 | `restart_session` on an untasked location begins a task; the binding file lists `micold-<name>` | `tests/orchestrator/ws_session_token.rs` | FR-001, FR-007, FR-008 | T006, T009 | TODO |
-| A8 | Restart of a live session resumes (`--resume`) with the new entry | `tests/orchestrator/ws_session_token.rs` | US2 AS1, SC-002 | T006, T009 | TODO |
-| A9 | Unmap then restart removes the entry; the old token is refused | `tests/orchestrator/ws_session_token.rs` | US2 AS2, FR-009 | T006, T009 | TODO |
-| A10 | Restart in a work-order location keeps one entry per name (hold skipped) | `tests/orchestrator/ws_session_token.rs` | FR-005 | T006, T008, T009 | TODO |
-| A11 | Unknown daemon or session is `not_found`; daemon without `mcp-relay/1` and a mapped project is `upstream_unsupported` | `tests/orchestrator/ws_session_token.rs` | contracts/client-api.md | T006, T009 | TODO |
-| A12 | Tool server off at start, then on: `restart_session` binds `micold` and `micold-<name>` | `tests/orchestrator/ws_session_token.rs` | US2 AS3, FR-008 | T006, T009 | TODO |
-| A13 | Crash respawn keeps the start-time binding state: a session unbound at start (tool server off) stays unbound after the tool server is turned on (D7) | `tests/orchestrator/ws_session_token.rs` | US2 AS4 | T006 | TODO |
-| A14 | A refused or failed hold fails `restart_session`; the session is neither stopped nor restarted | `tests/orchestrator/ws_session_token.rs` | FR-007 | T006, T009 | TODO |
-| A15 | A daemon-side start makes no orchestrator request; no credential value in files or logs | `tests/orchestrator/ws_session_token.rs` | FR-013, SC-003 | T006 | TODO |
+| A7 | `restart_session` on an untasked location begins a task; the binding file lists `micold-<name>` | `tests/orchestrator/ws_session_token.rs` | FR-001, FR-007, FR-008 | T006, T009 | DONE |
+| A8 | Restart of a live session resumes (`--resume`) with the new entry | `tests/orchestrator/ws_session_token.rs` | US2 AS1, SC-002 | T006, T009 | DONE |
+| A9 | Unmap then restart removes the entry; the old token is refused | `tests/orchestrator/ws_session_token.rs` | US2 AS2, FR-009 | T006, T009 | DONE |
+| A10 | Restart in a work-order location keeps one entry per name (hold skipped) | `tests/orchestrator/ws_session_token.rs` | FR-005 | T006, T008, T009 | DONE |
+| A11 | Unknown daemon or session is `not_found`; daemon without `mcp-relay/1` and a mapped project is `upstream_unsupported` | `tests/orchestrator/ws_session_token.rs` | contracts/client-api.md | T006, T009 | DONE |
+| A12 | Tool server off at start, then on: `restart_session` binds `micold` and `micold-<name>` | `tests/orchestrator/ws_session_token.rs` | US2 AS3, FR-008 | T006, T009 | DONE |
+| A13 | Crash respawn keeps the start-time binding state: a session unbound at start (tool server off) stays unbound after the tool server is turned on (D7) | `tests/orchestrator/ws_session_token.rs` | US2 AS4 | T006 | DONE |
+| A14 | A refused or failed hold fails `restart_session`; the session is neither stopped nor restarted | `tests/orchestrator/ws_session_token.rs` | FR-007 | T006, T009 | DONE |
+| A15 | A daemon-side start makes no orchestrator request; no credential value in files or logs | `tests/orchestrator/ws_session_token.rs` | FR-013, SC-003 | T006 | DONE |
 | U2 | `TaskBook::work_order_at(daemon, identity, dir)` returns the non-location task booked for that worktree dir, none for a location task or another dir | `src/orchestrator/task_book.rs` unit tests | FR-005 | T008 | DONE |
 | C1 | Session menu *Restart and refresh configuration* sends `restart_session`; en and pl strings exist | `apps/client/tests/session/SessionContent.test.tsx` | US2, Principles V, VIII | T010, T011 | DONE |
 | E1 | E2E: map while a session runs, click *Restart and refresh configuration*: history keeps the earlier message, MCP config names `micold-<name>`, menu item visible | `crates/micold-e2e/tests/tokens/restart_refresh.rs`, `e2e/ui/session-restart-refresh.spec.ts` | quickstart §B 1-4, SC-002 | T012 | TODO |
