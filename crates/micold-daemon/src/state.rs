@@ -136,6 +136,9 @@ pub struct DaemonState {
     /// The allowlist names of the work order that started the task running in each worktree,
     /// beside [`Self::task_session_env`] (#2175, FR-044): names only.
     task_allowlist: Mutex<HashMap<PathBuf, (micold_core::work_order::TaskId, Vec<String>)>>,
+    /// The issue tracker each project's work orders handed this daemon (#2341, FR-010), in memory
+    /// and dropped with the task.
+    held_trackers: crate::held_trackers::HeldTrackers,
     /// BUG-2222: per working directory, the location tasks its sessions got from an agent's
     /// location ([`Self::share_location_task`]) rather than from an order of their own. One stays
     /// listed after the location's own order takes the directory over, as the sessions already
@@ -1469,6 +1472,7 @@ impl DaemonState {
             project_identities: Mutex::default(),
             location_waits: Mutex::default(),
             task_allowlist: Mutex::default(),
+            held_trackers: crate::held_trackers::HeldTrackers::default(),
             shared_tasks: Mutex::default(),
             task_origins: Mutex::default(),
             env_notice: std::sync::OnceLock::new(),
@@ -3364,6 +3368,7 @@ impl DaemonState {
                 }
             } else {
                 self.task_tokens.end(task);
+                self.held_trackers.end(task);
                 sessions.retain(|_, (id, _, _)| id != task);
                 allowlist.retain(|_, (id, _)| id != task);
                 shared
@@ -3388,6 +3393,7 @@ impl DaemonState {
     /// The task is over: drop its holding, its socket and its session environment (FR-009).
     pub fn end_task(&self, task: &micold_core::work_order::TaskId) {
         self.task_tokens.end(task);
+        self.held_trackers.end(task);
         let mut sessions = self
             .task_session_env
             .lock()
@@ -4651,6 +4657,21 @@ impl DaemonState {
     /// `SettingsChanged` to every client, so every window follows the switch (FR-008).
     pub fn set_github_issues_enabled(&self, on: bool) -> std::io::Result<()> {
         self.change_settings(|catalog| catalog.set_github_issues_enabled(on))
+    }
+
+    /// The issue tracker handed to this daemon for `project` with a work order, if any (#2341).
+    pub fn held_trackers(&self) -> &crate::held_trackers::HeldTrackers {
+        &self.held_trackers
+    }
+
+    /// Where `project`'s GitHub issues are read from: the held tracker's, else this daemon's own
+    /// switch (#2341, FR-010, FR-013). See [`crate::held_trackers::HeldTrackers::github_issues`].
+    pub fn github_issues_for(
+        &self,
+        project: &Path,
+    ) -> Result<Option<micold_core::github::GithubRepo>, crate::held_trackers::IssuesOff> {
+        self.held_trackers
+            .github_issues(project, self.github_issues_enabled())
     }
 
     /// Whether the GitHub issues integration is on (feature 1102).

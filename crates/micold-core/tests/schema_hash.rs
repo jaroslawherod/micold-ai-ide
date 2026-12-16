@@ -375,7 +375,7 @@ fn the_build_fingerprint_is_a_separate_mechanism_from_the_schema_hash() {
 /// (`MemoryRequest`, `DaemonMsg::Memory`); 110 → 111 for #2383's sidebar state
 /// (`SessionSummary.lost_to_oom`, `WireLifecycle::WaitingForMemory`, `SessionDismissLostToOom`);
 /// 111 → 112 for #2349's retained confirmations (`ConfirmationRequested.retained`).
-const FEATURE_026_PROTOCOL_VERSION: u32 = 112;
+const FEATURE_026_PROTOCOL_VERSION: u32 = 113;
 
 #[test]
 fn the_wire_changes_for_this_feature_cost_exactly_one_version_bump() {

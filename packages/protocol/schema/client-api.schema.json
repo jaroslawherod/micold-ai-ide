@@ -5970,6 +5970,13 @@
             }
           ],
           "description": "Its issue tracker (#2341); absent: not set yet, the serving daemon's switches apply."
+        },
+        "tracker_lagging": {
+          "description": "The daemons that may run it and did not announce `issue-tracker/1` (#2341): they cannot\nfollow its `tracker` and keep their own switches. Empty while no tracker is set.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         }
       },
       "required": [
