@@ -76,7 +76,9 @@ fn a_child_worktree_session_resumed_after_a_daemon_restart_gets_its_projects_tok
         json!({"branch": format!("resume-{stamp}"), "ai_cli": "claude_code"}),
     );
     let mcp_id = made["session"].as_str().expect("a session id");
-    ending.sessions.push(listed(&api, mcp_id).0);
+    let child_id = listed(&api, mcp_id).0;
+    let record = format!("{DATA}/sessions/{child_id}.json");
+    ending.sessions.push(child_id);
     api.until("the child's AI CLI", Duration::from_secs(60), || {
         in_daemon(&cluster, CHILD_ENVIRONMENT)
             .contains(TASK_SOCK)
@@ -88,15 +90,12 @@ fn a_child_worktree_session_resumed_after_a_daemon_restart_gets_its_projects_tok
         || {
             let found = in_daemon(
                 &cluster,
-                &format!(
-                    "grep -l '\"was_running\": *true' \"$(ls -t {DATA}/sessions/*.json | head -n1)\""
-                ),
+                &format!("grep -l '\"was_running\": *true' {record}"),
             );
             (!found.trim().is_empty()).then_some(())
         },
     );
-    // The newest record is the child's.
-    let seeded = in_daemon(&cluster, &seed_script(CHILD));
+    let seeded = in_daemon(&cluster, &seed_script(CHILD, &record));
     assert!(seeded.trim().ends_with(".jsonl"), "seeded: {seeded:?}");
 
     // The daemon restarts; its sessions die with it, and it resumes the child on its own.

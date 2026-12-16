@@ -29,7 +29,7 @@ pub(crate) const TASK_SOCK: &str = "MICOLD_TASK_SOCK=";
 /// provider's store on the data volume: a real CLI writes none before its first prompt, and a
 /// session with no conversation is not resumed.
 pub(crate) const SEED_CONVERSATION: &str = r#"
-f=$(ls -t DATA/sessions/*.json | head -n1)
+f=RECORD
 id=$(basename "$f" .json)
 conv=$(grep -o '"conversation": *"[^"]*"' "$f" | sed 's/.*"\([^"]*\)"$/\1/')
 conv=${conv:-$id}
@@ -105,7 +105,7 @@ fn a_session_resumed_after_a_daemon_restart_gets_its_projects_token() {
             (!found.trim().is_empty()).then_some(())
         },
     );
-    let seeded = in_daemon(&cluster, &seed_script(CORE));
+    let seeded = in_daemon(&cluster, &seed_script(CORE, NEWEST_RECORD));
     assert!(seeded.trim().ends_with(".jsonl"), "seeded: {seeded:?}");
 
     // The daemon restarts; its sessions die with it. The orchestrator lists the project again, and
@@ -134,9 +134,16 @@ fn a_session_resumed_after_a_daemon_restart_gets_its_projects_token() {
 /// The `case` pattern of the project root's cwd: the session this suite's resume tests look for.
 pub(crate) const CORE: &str = "*/core";
 
-/// [`SEED_CONVERSATION`] for the session whose cwd matches `cwd`.
-pub(crate) fn seed_script(cwd: &str) -> String {
-    SEED_CONVERSATION.replace("DATA", DATA).replace("CWD", cwd)
+/// The record [`SEED_CONVERSATION`] seeds when the suite has no session id: the newest one.
+pub(crate) const NEWEST_RECORD: &str = "$(ls -t DATA/sessions/*.json | head -n1)";
+
+/// [`SEED_CONVERSATION`] for the session whose cwd matches `cwd`, of the record `record` (a shell
+/// word naming its file).
+pub(crate) fn seed_script(cwd: &str, record: &str) -> String {
+    SEED_CONVERSATION
+        .replace("RECORD", record)
+        .replace("DATA", DATA)
+        .replace("CWD", cwd)
 }
 
 /// [`git_token_of_session_in`] for the session in the project root.

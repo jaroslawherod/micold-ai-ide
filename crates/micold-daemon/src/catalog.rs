@@ -2375,6 +2375,16 @@ impl Catalog {
         self.pending_write()
     }
 
+    /// Record that `id`'s task was shared from `from` (BUG-2626), unless one is recorded already.
+    pub fn set_task_from(&mut self, id: SessionId, from: &Path) {
+        if let Some((_, session)) = self.workspace.find_session_mut(id) {
+            if session.task_from.is_none() {
+                session.task_from = Some(from.to_path_buf());
+                self.persist_run_record(id);
+            }
+        }
+    }
+
     /// The record writer's handle, so a caller can wait until queued record writes are on disk.
     pub fn records_handle(&self) -> Option<std::sync::Arc<crate::session_records::SessionRecords>> {
         self.records
