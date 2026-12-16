@@ -30,6 +30,24 @@ child session, never in the bot's own session. A task without an issue gets one 
 queue. It never merges a PR and never closes an issue: the unit does both. It never asks the user
 whether to merge.
 
+## Flow and effort labels, model and effort of a session (#2533)
+
+- **File with labels.** Every issue the bot files carries one `flow:<bug|bugfix|feature|chore|plan>`
+  label and, unless the level is the flow's default, one `effort:<high|low>` label, chosen with the rules
+  of [flows/choose.md](../speckit-autopilot/flows/choose.md) (the text and labels). When unsure, the
+  bot files it with the best-fit flow and writes the doubt in the issue body (which flows fit and why),
+  so the unit's flow check settles it; it does not guess silently. An existing issue without `flow:*` is
+  labelled the same way before it is queued.
+- **Model and effort per flow.** When a unit starts, read the row of its flow and level in
+  [flows/cost.md](../speckit-autopilot/flows/cost.md) *Model and effort* and pass its `model` and
+  `effort` to `create_session`, in a name the session's CLI accepts (`opus`, `sonnet`). Never `haiku`
+  for a session. Write both in the unit's ledger row (`model`, `effort`) before the effect.
+- **Expected flow.** Add `flow=<flow> model=<model> effort=<effort>` to the `schema.sh new orchestrator`
+  call: the unit confirms the flow from the issue and the diff, or overrides it and says so in its ledger.
+- **Resume keeps the model.** A resumed or restarted unit (`/speckit-autopilot resume`, a reset) keeps
+  its recorded model and effort; the model changes only with a fresh session (a switch to another flow
+  starts a new unit).
+
 ## An epic starts as a plan unit (#2485)
 
 An epic handed to the bot (label `flow:plan`, or `plan #<n>`) is a `queued N` row for a **plan unit**
@@ -67,7 +85,7 @@ worktree for it and never closes it (the unit of its last milestone task does, `
 `.orchestrator/<bot-name>.yml`, the `bot-ledger` schema ([formats.md](formats.md), shared with
 `speckit-autopilot`): create it with `scripts/autopilot/schema.sh new bot-ledger bot=<bot-name>`,
 check it with `schema.sh validate bot-ledger <file>`. Each unit is one `bot-row` in `units`
-(`unit`, `project`, `issue`, `goal`, `depth`, `worktree`, `session`, `flow`, `model`, `state`,
+(`unit`, `project`, `issue`, `goal`, `depth`, `worktree`, `session`, `flow`, `model`, `effort`, `state`,
 `queue`, `question`, `recommended`), written **before** each effect.
 
 `state` is `queued` (`queue` is the start order, see "Queue"), `starting`, `running`, `asking`,
@@ -108,9 +126,9 @@ else goes through you.
    `scripts/autopilot/supervisor.sh gate --cap <cap> --running <live children in the ledger>` before
    each start (`FAIL`: stop starting, report why). It needs both flags: there is no supervisor ledger.
 3. `create_worktree` (`github_issue: <n>` for an issue, otherwise `type`, `ticket`, `name`), then
-   `create_session` with the child prompt: the work (`/speckit-autopilot #<n> supervised` for an
+   `create_session` with `model` and `effort` of the flow (see above) and the child prompt: the work (`/speckit-autopilot #<n> supervised` for an
    issue), then the `orchestrator` block, made by `scripts/autopilot/schema.sh new orchestrator
-   bot=<bot-name> depth=<d> limit=<limit> unit=u<issue> issue=<n>` (its `rules` field carries the
+   bot=<bot-name> depth=<d> limit=<limit> unit=u<issue> issue=<n> flow=<f> model=<m> effort=<e>` (its `rules` field carries the
    rules; never retype it, see [the messages](../speckit-autopilot/schemas/messages.md)).
 4. Record `Worktree`, `Session`, `State running`.
 

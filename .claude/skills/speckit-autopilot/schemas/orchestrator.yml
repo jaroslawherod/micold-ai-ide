@@ -7,6 +7,9 @@ fields:
   issue: {type: int, example: 2484}
   depth: {type: int, example: 1, about: "this session's depth"}
   limit: {type: int, example: 3, about: "the deepest allowed; a child at depth = limit creates no sessions"}
+  flow: {type: "enum:flow", required: false, example: chore, about: "the flow the bot expects, from the issue's flow:* label; the unit confirms or overrides it"}
+  model: {type: "enum:model", required: false, example: sonnet, about: "the model the bot started the session with"}
+  effort: {type: "enum:effort", required: false, example: medium, about: "the effort the bot started the session with"}
   rules:
     type: text
     example: |

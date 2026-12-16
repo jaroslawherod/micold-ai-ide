@@ -248,6 +248,9 @@ recommended: Merge now
 | `issue` | int | yes |  |
 | `depth` | int | yes | this session's depth |
 | `limit` | int | yes | the deepest allowed; a child at depth = limit creates no sessions |
+| `flow` | enum:flow | no | bug, bugfix, feature, chore, plan |
+| `model` | enum:model | no | opus, sonnet, haiku, fable |
+| `effort` | enum:effort | no | low, medium, high, default |
 | `rules` | text | yes |  |
 
 ```yaml
