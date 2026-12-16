@@ -7,12 +7,12 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Kind**: feature
 - **Supervised**: yes
 - **Effort**: default
-- **Model**: opus (session model), effort high; subagents per agent definitions; flow chosen by the unit (bot gave none); checked against the diff: not yet
+- **Model**: opus (session model), effort high; subagents per agent definitions; flow chosen by the unit (bot gave none); checked against the diff: feature fits (new behaviour in daemon, core API, client)
 - **Issue**: #2630
 - **Worktree branch**: feat/2630_mapped-mcp-upstreams-do-not-reach-sessions-outside
 - **Started**: 2026-12-16
 - **Phase**: M1
-- **Next step**: M1 implement (T001–T013), continue from Handover
+- **Next step**: M1 PR open, CI and merge
 
 ## Pull requests
 
@@ -37,14 +37,14 @@ Base: origin/main at 748336af413aabac49ca98abe6ce85ff32e7a12b (no previous PR).
 | T002 | M1 unit (worker) | opus, high | worker | done | — | scoped-gate.sh (fmt, clippy, tests of changed crates); targeted orchestrator tests (green: ws_session_token 11, ws_upstreams 10; clippy clean) | full gate, workspace tests: CI; sandbox real-runtime: CI on demand |
 | T003 | M1 unit (worker) | opus, high | worker | done | — | scoped-gate.sh (fmt, clippy, tests of changed crates); targeted orchestrator tests (green: ws_session_token 11, ws_upstreams 10; clippy clean) | full gate, workspace tests: CI; sandbox real-runtime: CI on demand |
 | T004 | M1 unit (worker) | opus, high | worker | done | — | scoped-gate.sh (fmt, clippy, tests of changed crates); targeted orchestrator tests (green: ws_session_token 11, ws_upstreams 10; clippy clean) | full gate, workspace tests: CI; sandbox real-runtime: CI on demand |
-| T005 | M1 unit (worker) | opus, high | worker | running | — | mise run test-core; scoped-gate.sh | full gate, workspace tests: CI; sandbox real-runtime: CI on demand |
-| T006 | M1 unit (worker) | opus, high | worker | running | — | scoped-gate.sh (fmt, clippy, tests of changed crates); targeted orchestrator tests | full gate, workspace tests: CI; sandbox real-runtime: CI on demand |
-| T007 | M1 unit (worker) | opus, high | worker | running | — | mise run test-core; mise run api-types; scoped-gate.sh | full gate, workspace tests: CI; sandbox real-runtime: CI on demand |
-| T008 | M1 unit (worker) | opus, high | worker | running | — | scoped-gate.sh (fmt, clippy, tests of changed crates); targeted orchestrator tests | full gate, workspace tests: CI; sandbox real-runtime: CI on demand |
-| T009 | M1 unit (worker) | opus, high | worker | running | — | scoped-gate.sh (fmt, clippy, tests of changed crates); targeted orchestrator tests | full gate, workspace tests: CI; sandbox real-runtime: CI on demand |
-| T010 | M1 unit | opus, high | unit | pending | — | mise run client-test | Rust gates: no Rust change |
-| T011 | M1 unit | opus, high | unit | pending | — | mise run client-test; tsc, eslint | Rust gates: no Rust change |
-| T012 | M1 unit | opus, high | unit | pending | — | e2e crate compiles (scoped-gate.sh); client-e2e if stack available | e2e full run: CI client-e2e-stack |
+| T005 | M1 unit (worker) | opus, high | worker | done | — | mise run test-core; scoped-gate.sh (green: ws_session_token 20, ws_upstreams 11, ws_viewer 8, task_book 15, core client_api 92; clippy clean) | full gate, workspace tests: CI; sandbox real-runtime: CI on demand |
+| T006 | M1 unit (worker) | opus, high | worker | done | — | scoped-gate.sh (fmt, clippy, tests of changed crates); targeted orchestrator tests (green: ws_session_token 20, ws_upstreams 11, ws_viewer 8, task_book 15, core client_api 92; clippy clean) | full gate, workspace tests: CI; sandbox real-runtime: CI on demand |
+| T007 | M1 unit (worker) | opus, high | worker | done | — | mise run test-core; mise run api-types; scoped-gate.sh (green: ws_session_token 20, ws_upstreams 11, ws_viewer 8, task_book 15, core client_api 92; clippy clean) | full gate, workspace tests: CI; sandbox real-runtime: CI on demand |
+| T008 | M1 unit (worker) | opus, high | worker | done | — | scoped-gate.sh (fmt, clippy, tests of changed crates); targeted orchestrator tests (green: ws_session_token 20, ws_upstreams 11, ws_viewer 8, task_book 15, core client_api 92; clippy clean) | full gate, workspace tests: CI; sandbox real-runtime: CI on demand |
+| T009 | M1 unit (worker) | opus, high | worker | done | — | scoped-gate.sh (fmt, clippy, tests of changed crates); targeted orchestrator tests (green: ws_session_token 20, ws_upstreams 11, ws_viewer 8, task_book 15, core client_api 92; clippy clean) | full gate, workspace tests: CI; sandbox real-runtime: CI on demand |
+| T010 | M1 unit (worker) | sonnet | worker | done | — | mise run client-test (client-test 2109/2110 (1 flaky, passed on rerun); SessionContent 7/7; tsc, eslint clean) | Rust gates: no Rust change |
+| T011 | M1 unit (worker) | sonnet | worker | done | — | mise run client-test; tsc, eslint (same as T010) | Rust gates: no Rust change |
+| T012 | M1 unit (worker) | sonnet | worker | done | — | e2e crate compiles (scoped-gate.sh); client-e2e if stack available (e2e crate compiles, clippy clean; tsc+eslint on spec clean; runs left to CI (kind tokens suite, client-e2e)) | e2e full run: CI client-e2e-stack |
 | T013 | M1 unit (worker) | sonnet | worker | done | — | check-doc-set-complete.sh | Rust and client gates: docs only |
 
 ## Decisions
@@ -59,6 +59,7 @@ Base: origin/main at 748336af413aabac49ca98abe6ce85ff32e7a12b (no previous PR).
 | D6 | plan | Sessions started without a location order (run groups, review sends, worktree-definition starts, agent sessions from a work-order session or untasked location) never get upstreams at start (review plan r1 F1): fix or narrow? | Narrow FR-001; restart with refresh (restart_session begins the location task) is their cure; automatic path is a follow-up issue | agent-resolved | state.rs `share_held_task` filters `is_location`; runs.rs/ops.rs `create_session_with_prompt`; research.md R7 |
 | D7 | M1 | A crash respawn re-reads the relay entries from the location task's current holdings (`state.rs` `tool_server_binding(respawn=true)` calls `with_relay_servers`); does US2 AS4 "keeps the configuration it started with" require freezing the binding file? | No: AS4 and FR-008 mean the crash respawn keeps its current behaviour (bound stays bound, unbound stays unbound whatever the toggle says); its relay entries follow the location's holdings as for work-order tasks today, and an old entry would carry a token FR-009 refuses anyway. Daemon unchanged (plan). A13 tests the kept binding state; AS4 wording clarified | agent-resolved | state.rs 2548-2590; plan.md:79; spec FR-008 "keep its current behaviour" |
 | D8 | M1 | Contract said `restart_session` to an unknown daemon is `not_found`; the code answers `not_permitted` because the access check runs first, as for `end_session` | Keep the code (no daemon-existence leak, same as `end_session`); contract, user guide and test list amended | agent-resolved | orchestrator/ws.rs access check before dispatch; A11 test |
+| D9 | M1 | Review A F1: a mapping change through `project_changed` revoked the location's git token when a daemon without `mcp-relay/1` refused `upstream_unsupported`. Keep T003's `project_changed`? | No: the mapping handler calls a new `Directory::project_upstreams_changed`, which runs `rehold_project(identity, upstreams_only = true)`; on an upstream-only change an `upstream_unsupported` refusal keeps the git token (it is still the one the project maps) and logs; token, git-author and settings changes keep `project_changed` and revoke on any refusal. T003 text updated | agent-resolved | ws_upstreams `a_mapping_on_a_daemon_without_the_relay_keeps_the_git_token`; commit b36f9e05c |
 
 ## Review rounds
 
@@ -83,18 +84,7 @@ Base: origin/main at 748336af413aabac49ca98abe6ce85ff32e7a12b (no previous PR).
 
 ## Handover
 
-M1 unit 1 (opus, high) handed over at 136k context before writing code: the brief and code survey filled it.
-Done: `branch-start.sh 2651` merged origin/main (merge commit 8833cc210); #2651 merge SHA recorded; Tasks rows and gate lists written (state pending). Nothing implemented, nothing ticked, no PR.
-
-Next step: write `specs/2630-mapped-upstreams-all-sessions/tdd/test-list.md` (none exists; derive it at the milestone unit as `specs/daemon-config-file/tdd/test-list.md` did, behaviors marked into tasks), then `speckit-implement` "Milestone M1 only: tasks T001–T013" (its mandatory `tdd.run` before-hook stops without the list). Use targeted tests only (no workspace run, unit rules override the hook's full-suite step). Consider delegating T010/T011/T013 to `autopilot-worker` (sonnet) to keep context down.
-
-Code survey (saves the re-read):
-- `crates/micold-daemon/src/orchestrator/directory.rs`: `enum Hold` ~812 (Begin/Restore/Change); `InProcess::create` 1286 (`welcome`, `find_location` -> `(found, dir, _)`, `hold_location(.., &Placed::of(found), dir, Hold::Begin)`); `hold_location` 1509 (Change sends even an empty order; Begin books `shared.tasks().begin/running`); `dismiss_oom` 1641 is the Ping/Pong pattern to copy; `rename` 1610 shows `find_session(&catalog, session)` -> `(project, summary)` with `summary.worktree_dir`; `rehold_project` 2199 is what `project_changed` (trait 369, impl 4519) runs; trait default methods ~180-240 (`end_session`, `dismiss_lost_to_oom` -> add `restart_session` beside them, impl ~4390).
-- `ws.rs`: `RequestBody::EndSession` 1021, `DismissLostToOom` 1206, `MapProjectUpstreams` 1460.
-- `client_api/classify.rs`: names list 39, role group 175-177 (`EndSession`, `DismissLostToOom`), sample bodies 283 (`"end_session" | ... => ","daemon":"d","session":"s"`).
-- `task_book.rs`: `TaskRow {daemon, task, project, identity, path, dir, state}`; `held_of` 308 filters `is_location`; unit tests at 385 with a `begin(book, daemon, name, project, dir)` helper (uses `TaskId::for_location`; a work-order task needs another `TaskId`).
-- Tests: `tests/orchestrator/ws_session_token.rs` helpers `project_of`, `create`, `end`, `session`, `served`, `eventually`, `holds`; `a_session_holds_its_projects_upstream_credentials_with_its_location_task` 408 is the T001 base (add upstream + map + create). `ws_upstreams.rs` has `audit_rows`, `walk`, `add`, `ask` (asserts no value in replies).
-- Binding file: `state.rs` `tool_server_binding` 2572 needs `catalog.tool_server_enabled()` and a `ToolServer` (`set_tool_server`, see `tests/support/mcp.rs:116`) and `with_relay_servers` 2626 needs `set_relay` (`Relay::bind` + `mcp_relay::serve`, pattern in `tests/mcp_relay.rs` `rig_leased`, fake upstream `fake_upstream` there). Upstream URL may be `http://127.0.0.1:<port>` (loopback allowed by `UpstreamUrl::parse`). The orchestrator fixtures (`ws_clone_token::daemon`) do not set a tool server or relay: T001 must add them to the linked daemon's state.
+None.
 
 ## Open escalation
 
@@ -108,3 +98,5 @@ None.
 ## Follow-ups not done
 
 - Automatic upstream binding at start for sessions started without a location order (D6, research R7): open an issue at close.
+- Review A r2 MINOR: on an upstream-only change, a cut link or offline daemon still revokes the git token and drops the handover note (pre-existing `project_changed` behaviour, directory.rs `rehold_project`); open an issue at close.
+- Scoped gate on this host: the workspace suite fails in 12 binaries from the session environment (setgid /tmp, leaked `GIT_CONFIG_*`/`CLAUDE_CODE_*` vars, daemon spawn timeouts), none in files this branch touches; CI is the gate.
