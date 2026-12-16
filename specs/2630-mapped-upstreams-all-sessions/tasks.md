@@ -42,7 +42,7 @@ None. The shared pieces (`TaskBook::work_order_at`, `UpstreamService::map` chang
 - [ ] T010 [P] [US2] Failing client test in `apps/client/tests/session/SessionContent.test.tsx`: the session menu item *Restart and refresh configuration* sends `restart_session`; en and pl strings exist.
 - [ ] T011 [US2] Add `orchestrator.restartSession` to the client's orchestrator API module (find it with `grep -rn orchestrator apps/client/src/api`, or beside the module that sends `map_project_upstreams`) and the menu item (`OverflowMenu`) in `apps/client/src/features/session/SessionContent.tsx`, strings in `apps/client/src/i18n/en.json` and `pl.json` (Principles V, VIII).
 - [ ] T012 [US2] Failing E2E, written before T007: `crates/micold-e2e/tests/tokens/restart_refresh.rs` and `e2e/ui/session-restart-refresh.spec.ts` (Chromium, Firefox, WebKit): map an upstream while a session runs, click *Restart and refresh configuration*; the history keeps the earlier message and the MCP config names `micold-<name>`; menu item fully visible (quickstart §B steps 1 to 4).
-- [ ] T013 [US2] Update `docs/user-guide/orchestrator-mode.md` § *Credentials for MCP tools*: mapped upstreams reach every session of the project, *Restart and refresh configuration*, the per-location token wording fixed (FR-015, Principle VII).
+- [X] T013 [US2] Update `docs/user-guide/orchestrator-mode.md` § *Credentials for MCP tools*: mapped upstreams reach every session of the project, *Restart and refresh configuration*, the per-location token wording fixed (FR-015, Principle VII).
 
 **Checkpoint**: quickstart §B steps 1 to 4 pass.
 
