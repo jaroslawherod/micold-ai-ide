@@ -12,7 +12,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/2630_mapped-mcp-upstreams-do-not-reach-sessions-outside
 - **Started**: 2026-12-16
 - **Phase**: M1
-- **Next step**: M1 PR open, CI and merge
+- **Next step**: M1 PR open, CI re-run after the seed fix (D10), then merge
 
 ## Pull requests
 
@@ -61,6 +61,7 @@ Base: origin/main at 748336af413aabac49ca98abe6ce85ff32e7a12b (no previous PR).
 | D7 | M1 | A crash respawn re-reads the relay entries from the location task's current holdings (`state.rs` `tool_server_binding(respawn=true)` calls `with_relay_servers`); does US2 AS4 "keeps the configuration it started with" require freezing the binding file? | No: AS4 and FR-008 mean the crash respawn keeps its current behaviour (bound stays bound, unbound stays unbound whatever the toggle says); its relay entries follow the location's holdings as for work-order tasks today, and an old entry would carry a token FR-009 refuses anyway. Daemon unchanged (plan). A13 tests the kept binding state; AS4 wording clarified | agent-resolved | state.rs 2548-2590; plan.md:79; spec FR-008 "keep its current behaviour" |
 | D8 | M1 | Contract said `restart_session` to an unknown daemon is `not_found`; the code answers `not_permitted` because the access check runs first, as for `end_session` | Keep the code (no daemon-existence leak, same as `end_session`); contract, user guide and test list amended | agent-resolved | orchestrator/ws.rs access check before dispatch; A11 test |
 | D9 | M1 | Review A F1: a mapping change through `project_changed` revoked the location's git token when a daemon without `mcp-relay/1` refused `upstream_unsupported`. Keep T003's `project_changed`? | No: the mapping handler calls a new `Directory::project_upstreams_changed`, which runs `rehold_project(identity, upstreams_only = true)`; on an upstream-only change an `upstream_unsupported` refusal keeps the git token (it is still the one the project maps) and logs; token, git-author and settings changes keep `project_changed` and revoke on any refusal. T003 text updated | agent-resolved | ws_upstreams `a_mapping_on_a_daemon_without_the_relay_keeps_the_git_token`; commit b36f9e05c |
+| D10 | M1 | CI red on #2653 (run 49858269080, kind pod): `tokens::restart_refresh` clone of `olden/refresh` failed `not_found_or_no_access`. Whose code? | This flow's: the new T012 e2e test clones a repo the kind fake GitHub never seeded; seeded `olden/refresh` as a public repo in `deploy/e2e/fake-github.yaml`. Not a product bug; main CI green (49835192613) | agent-resolved | daemon log `clone by URL failed repo=olden/refresh error=the remote needs a credential`; fake-github.yaml seeds |
 
 ## Review rounds
 
