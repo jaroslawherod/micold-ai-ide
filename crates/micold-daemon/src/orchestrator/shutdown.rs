@@ -18,6 +18,11 @@ use super::ops::Readiness;
 /// `terminationGracePeriodSeconds` is 30 s.
 pub const DRAIN_DEADLINE: Duration = Duration::from_secs(25);
 
+/// The exit status of a forced exit (the watchdog at the deadline): not 0, so a drain that did not
+/// finish is told from a clean one by whoever reads the status.
+pub const FORCED_EXIT_CODE: i32 = 3;
+const _: () = assert!(FORCED_EXIT_CODE != 0);
+
 /// The close code of a peer told to reconnect elsewhere: "service restart" (RFC 6455 section 7.4.2,
 /// the IANA registry), which the web client and the daemon link read as "redial at once".
 pub const CLOSE_GOING_AWAY: u16 = 1012;
@@ -43,6 +48,10 @@ pub struct Draining {
 struct Inner {
     token: CancellationToken,
     tracker: TaskTracker,
+    /// Phase two of the drain: cancelled once the client side has finished, so a daemon's link
+    /// still carries the replies to requests a client had in hand (US3.3).
+    links_token: CancellationToken,
+    links: TaskTracker,
     deadline: Duration,
     draining: Mutex<Option<Draining>>,
     /// Set when the drain finished, so the watchdog stands down.
@@ -67,19 +76,21 @@ impl std::fmt::Debug for Shutdown {
 pub struct Shutdown(Arc<Inner>);
 
 impl Default for Shutdown {
-    /// A shutdown that exits the process 25 s after the first signal.
+    /// A shutdown that exits the process (status [`FORCED_EXIT_CODE`]) 25 s after the first signal.
     fn default() -> Self {
-        Self::with_deadline(DRAIN_DEADLINE, || std::process::exit(0))
+        Self::with_deadline(DRAIN_DEADLINE, || std::process::exit(FORCED_EXIT_CODE))
     }
 }
 
 impl Shutdown {
     /// A shutdown that calls `forced` when `deadline` passes after the first signal and the drain
-    /// is not finished (tests pass a short one and a flag; the process passes `exit(0)`).
+    /// is not finished (tests pass a short one and a flag; the process exits with [`FORCED_EXIT_CODE`]).
     pub fn with_deadline(deadline: Duration, forced: impl Fn() + Send + Sync + 'static) -> Self {
         Self(Arc::new(Inner {
             token: CancellationToken::new(),
             tracker: TaskTracker::new(),
+            links_token: CancellationToken::new(),
+            links: TaskTracker::new(),
             deadline,
             draining: Mutex::new(None),
             finished: (Mutex::new(false), Condvar::new()),
@@ -114,6 +125,16 @@ impl Shutdown {
     /// The tasks the drain waits for: connection tasks are tracked here.
     pub fn tracker(&self) -> &TaskTracker {
         &self.0.tracker
+    }
+
+    /// Cancelled after the clients are gone (phase two): the links flush, close 1012 and end.
+    pub fn links_token(&self) -> &CancellationToken {
+        &self.0.links_token
+    }
+
+    /// The daemon links the drain waits for, after the clients.
+    pub fn links_tracker(&self) -> &TaskTracker {
+        &self.0.links
     }
 
     /// Whether a signal arrived.
@@ -196,10 +217,14 @@ impl Shutdown {
         wake.notify_all();
     }
 
-    /// Wait for the tracked tasks: close the tracker (none is added after this) and await them.
+    /// Wait for the tracked tasks in two phases: the clients (none is added after this), then,
+    /// with their replies delivered, the links are told to go and awaited too.
     pub async fn wait_for_tasks(&self) {
         self.0.tracker.close();
         self.0.tracker.wait().await;
+        self.0.links_token.cancel();
+        self.0.links.close();
+        self.0.links.wait().await;
     }
 
     /// Map each signal of `signals` to [`Shutdown::trigger`]; the task ends with the stream.

@@ -28,8 +28,8 @@ pub struct Rig {
     pub audit: MemoryAuditStore,
     pub owner: UserId,
     pub data: tempfile::TempDir,
-    /// Cancelled, the listener stops accepting (#1742: the drain).
-    pub stop: tokio_util::sync::CancellationToken,
+    /// Triggered, the listener stops accepting (#1742: the drain); a deadline too long to fire.
+    pub stop: micold_daemon::orchestrator::shutdown::Shutdown,
 }
 
 pub fn now() -> u64 {
@@ -61,7 +61,10 @@ pub async fn rig() -> Rig {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let ctx = Arc::new(EnrollContext::new(Arc::clone(&service), Arc::new(now)));
-    let stop = tokio_util::sync::CancellationToken::new();
+    let stop = micold_daemon::orchestrator::shutdown::Shutdown::with_deadline(
+        std::time::Duration::from_secs(3600),
+        || {},
+    );
     tokio::spawn(serve(listener, acceptor, ctx, stop.clone()));
     Rig {
         addr,

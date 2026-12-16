@@ -1,6 +1,8 @@
 // #1742 T040 (US3, FR-007): the orchestrator says `going_away` and closes 1012; the client redials at
 // once and the connection banner never appears (a rollout is not an error). Mock build, in chromium,
-// firefox and webkit; the real wire (`going_away` frame, close 1012, jittered redial) is covered by
+// firefox and webkit. The mock has no wire: this spec proves the app renders a `rollout` reconnect
+// with no banner (ConnectionBanner.tsx), not the client's handling of the frame or the close code;
+// that real-wire behaviour (`going_away`, close 1012, jittered redial) is red-then-green in
 // packages/protocol/tests/connection.test.ts and real/RealOrchestratorApi.test.ts.
 import { expect, test } from "@playwright/test";
 import { signIn } from "./helpers";

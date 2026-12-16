@@ -123,7 +123,11 @@ fn a_sigterm_drains_the_orchestrator_and_a_second_one_changes_nothing() {
         "exit took {exited_by:?}"
     );
     let code = cluster.pod_value(EXIT_CODE).expect("the last exit code");
-    assert_eq!(code.trim(), "0", "a drained orchestrator exits 0, not 137");
+    assert_eq!(
+        code.trim(),
+        "0",
+        "a drained orchestrator exits 0: not 137 (killed), not 3 (the watchdog forced it)"
+    );
 
     ready(&cluster);
     api.wait_online(DAEMONS[0], Duration::from_secs(120));

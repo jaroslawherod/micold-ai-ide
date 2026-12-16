@@ -95,7 +95,7 @@ where
     let first = tokio::select! {
         first = tokio::time::timeout(LIVENESS_DEADLINE, framed.next()) => first
             .map_err(|_| invalid("no preamble within the deadline"))?,
-        () = shared.shutdown().token().cancelled() => {
+        () = shared.shutdown().links_token().cancelled() => {
             let _ = tokio::time::timeout(DRAIN_CLOSE_TIMEOUT, SinkExt::<Bytes>::close(&mut framed)).await;
             return Ok(());
         }
@@ -565,7 +565,7 @@ where
     // Counted from the welcome until the transport ends (#1742, FR-002).
     let mut linked = Some(metrics.connected(Gauge::LinkedDaemons));
     let writer_metrics = Arc::clone(&metrics);
-    let draining = shared.shutdown().token().clone();
+    let draining = shared.shutdown().links_token().clone();
     let mut writing = AbortOnDrop(tokio::spawn(async move {
         loop {
             let payload = tokio::select! {
@@ -731,7 +731,7 @@ where
                 shared.update(|registry| registry.reset(link));
                 return Ok(());
             }
-            () = shared.shutdown().token().cancelled() => {
+            () = shared.shutdown().links_token().cancelled() => {
                 // The writer flushes its queue and closes the transport (1012 over TLS); the
                 // daemon redials a replica at once. Bounded: the watchdog forces the exit anyway.
                 let _ = tokio::time::timeout(DRAIN_CLOSE_TIMEOUT, &mut writing.0).await;

@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-9wixl1
 - **Started**: 2026-12-08
 - **Phase**: M4
-- **Next step**: M4: reviews A and B (the unit had no Agent tool), then the orchestrator opens the PR from /tmp/pr/ and waits for it to merge; then close (T051)
+- **Next step**: M4: round-2 reviews of the round-1 fix diff (the unit had no Agent tool; fix range in the unit's return), then the orchestrator opens the PR from /tmp/pr/ and waits for it to merge; then close (T051)
 
 ## Pull requests
 
@@ -72,6 +72,8 @@ US2 split along its scenarios (2.1–2.4/2.6 vs 2.5/2.7): ~23 tasks. US3 kept wh
 | Review A M2 | 2 | M2 | d8d4ad2f13f6ec21563d9133557450f76a87700b | f704a288a5e68af3a1ccb0463b6bed0f29e78e39:3ccc66f528aba604e4f689300bf4d85660c3bb2a | CLEAN (fix diff since 1bd22318c: mock test 20b16229f, merge resolution ApiOptions jira+limits; scoped, sonnet; no findings) |
 | Review B M2 | 2 | M2 | d8d4ad2f13f6ec21563d9133557450f76a87700b | f704a288a5e68af3a1ccb0463b6bed0f29e78e39:3ccc66f528aba604e4f689300bf4d85660c3bb2a | MINOR-ONLY (fix diff, sonnet): F1 drift-M2.md lacked mockProjects.test.ts, fixed prose only; jest rateLimitNext 1 passed |
 | B (conformance, sonnet) | 2 | M3 | 769bd106ea06c4ca6a41da1aad79b4e71ece7f63 | e56707617ec0cb1d16227d953f941c6b60306946:769bd106ea06c4ca6a41da1aad79b4e71ece7f63 | MINOR-ONLY request test does not assert the cap (optional) |
+| Review A M4 | 1 | M4 (code-review high, opus) | n/a | a5478487f18f0f870a2dd6202446b0e1b8b1ad33:9ad3c94e62bbaec10cd3b346a01995aae6c9b205 | CHANGES: 3 MAJOR fixed (F1 the watchdog now stands down after the pool closed, test with a stalled save; F2 two-phase drain, clients then links, test through a real daemon whose answer is held past the signal; F3 enrollment exchanges tracked, test), F4 MINOR fixed (accept-loop tasks awaited; no deterministic test), F5 MINOR fixed (2 s deadline, 1.5 s second signal, 3 s bound), F6 MINOR fixed (a forced exit is status 3) |
+| Review B M4 | 1 | M4 (conformance, sonnet) | n/a | a5478487f18f0f870a2dd6202446b0e1b8b1ad33:9ad3c94e62bbaec10cd3b346a01995aae6c9b205 | CHANGES: 2 MAJOR fixed prose only (F1 drift-M4.md names a reason per path; F2 cycle-log states code-first honestly, T043 red by sabotage), F3 MINOR declined, F4 MINOR fixed (spec comment says what the mock proves) |
 
 ## Declined review findings
 
@@ -88,6 +90,9 @@ US2 split along its scenarios (2.1–2.4/2.6 vs 2.5/2.7): ~23 tasks. US3 kept wh
 - Review A M2 F3 (nit): a float rate or string burst fails serde without naming the key. Declined: zero/negative/wrong words name the key (FR-006); type errors come from the TOML parser with the table's line.
 - Review A M2 F4/F6 (nit): chart helper repeats the defaults 20/100; `daemon-configuration.md` omits `[limits]`. Declined: cosmetic, the guide section is orchestrator-mode.md (T025).
 
+- Review A M4 F4 (MINOR) no deterministic test: awaiting the `ws::serve` and link `serve` tasks before the wait closes a window of microseconds (the accept loop's `select!` picks a ready connection over the cancelled token once). It is a race, not reproducible on demand; the fix is two awaits in `serve_all`, and `the_orchestrator_drains_clients_and_links_and_returns` runs through them.
+- Review B M4 F3 (MINOR): `a_daemon_whose_link_was_closed_1012_is_not_linked_and_not_failed` passes under sabotage. Declined: a dropped transport and a 1012 close both end in "not linked" on the daemon (the same branch, correctly: neither is a failure); what only a 1012 produces is the close code, asserted by `a_linked_and_a_silent_tls_link_are_closed_1012_when_the_orchestrator_drains` (it failed under sabotage) and the redial delay, asserted by `a_close_1012_redials_within_a_second_and_any_other_keeps_the_loss_delay`. The test stays as the guard it is called in the cycle log.
+
 ## Gates (M2)
 
 - Run: `cargo test -p micold-daemon --lib orchestrator::config` (24 pass), `--test orchestrator ws_rate_limit` (6 pass), core limits tests (5), `tsc --noEmit` in apps/client (clean), scoped gate (fmt, clippy, tests of changed crates).
@@ -103,6 +108,7 @@ US2 split along its scenarios (2.1–2.4/2.6 vs 2.5/2.7): ~23 tasks. US3 kept wh
 ## Gates (M4)
 
 - Run: `cargo test -p micold-core` (2271 pass), `cargo test -p micold-daemon --lib --test orchestrator --test orchestrator_tls` (703, 585, 16 pass), `--test enroll_http` (6 pass), `--test orchestrator shutdown` (6 pass), `cargo fmt --all`, `cargo clippy --workspace --all-targets -D warnings` (clean), `scripts/api-types.sh` (schema and TS regenerated), jest `packages/protocol` and `ConnectionBanner` (364 and 7 pass), `tsc --noEmit` in packages/protocol and apps/client (clean). Reds: cycle-log.md *M4*.
+- Review round 1 fixes: `cargo test -p micold-daemon --test orchestrator` (588 pass), `--test orchestrator_tls` (16), `--test enroll_http` (7 incl. the new one), `--lib shutdown`/`ops` pass, `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings` clean, `plan-drift.sh` clean.
 - Excluded: kind e2e `restart shutdown` (no kind here; CI `kube-e2e`), Playwright `reconnect.spec.ts` (CI), helm and doc-set shell suites (CI), workspace test run (CI).
 - Reviews A and B: not run by this unit, which had no Agent tool; the orchestrator dispatches them (B = autopilot-reviewer, sonnet, rubric conformance.md).
 

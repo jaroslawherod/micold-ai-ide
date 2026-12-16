@@ -562,7 +562,7 @@ async fn run_ops_first(
                 .start(
                     Arc::clone(&opened.handle),
                     TenantId::default(),
-                    shutdown.token().clone(),
+                    shutdown.clone(),
                 )
                 .await?,
         ),
@@ -582,11 +582,14 @@ async fn run_ops_first(
         enrollment,
         provisioning,
         link,
-        shutdown,
+        shutdown.clone(),
     )
     .await;
-    // After the last write (research R7): connections and the saving thread are done.
+    // After the last write (research R7): connections and the saving thread are done. Only now
+    // does the watchdog stand down, so a write or the pool's close that hangs is still cut off at
+    // the deadline.
     opened.handle.close().await;
+    shutdown.finished();
     served
 }
 
@@ -1000,7 +1003,7 @@ pub async fn run_with_link_listener(
     link: link_listener::LinkListener,
 ) -> io::Result<()> {
     let shutdown = link.shutdown.clone();
-    serve_all(
+    let served = serve_all(
         config::endpoint_at(socket),
         clock,
         store,
@@ -1010,9 +1013,11 @@ pub async fn run_with_link_listener(
         None,
         None,
         Some(link),
-        shutdown,
+        shutdown.clone(),
     )
-    .await
+    .await;
+    shutdown.finished();
+    served
 }
 
 /// Run the orchestrator on `socket` with `clock` and `store` (tests pass their own).
@@ -1195,10 +1200,22 @@ async fn serve(
         .as_ref()
         .map(|api| api.options.shutdown.clone())
         .unwrap_or_default();
-    serve_all(
-        endpoint, clock, store, ops, api, tokens, enrollment, None, None, shutdown,
+    let served = serve_all(
+        endpoint,
+        clock,
+        store,
+        ops,
+        api,
+        tokens,
+        enrollment,
+        None,
+        None,
+        shutdown.clone(),
     )
-    .await
+    .await;
+    // No pool to close here: the saving thread was joined when `serve_all` returned.
+    shutdown.finished();
+    served
 }
 
 /// [`serve`], accepting daemon links over TLS WebSocket on `link` too (#1730).
@@ -1308,7 +1325,7 @@ async fn serve_all(
     // written first, whoever else still holds `shared` (A-F3): dropped after the serving tasks.
     let _flush_on_stop = tokens.as_ref().map(|_| FlushOnStop(Arc::clone(&shared)));
     // Served until this future ends.
-    let _api = api.map(|api| {
+    let mut _api = api.map(|api| {
         let has_tokens = tokens.is_some();
         let directory = Arc::new(
             directory::InProcess::new(Arc::clone(&shared))
@@ -1328,7 +1345,7 @@ async fn serve_all(
         (serving, migrating)
     });
     // Served until this future ends.
-    let _link = link.map(|link| AbortOnDrop(tokio::spawn(link.serve(Arc::clone(&shared)))));
+    let mut _link = link.map(|link| AbortOnDrop(tokio::spawn(link.serve(Arc::clone(&shared)))));
     if let Some(readiness) = &readiness {
         readiness.set_registry_loaded();
     }
@@ -1364,7 +1381,7 @@ async fn serve_all(
             },
         };
         let shared = Arc::clone(&shared);
-        links.spawn(shutdown.tracker().track_future(async move {
+        links.spawn(shutdown.links_tracker().track_future(async move {
             if let Err(e) = link::serve_connection(shared, conn).await {
                 tracing::warn!(error = %e, "orchestrator connection ended with an error");
             }
@@ -1374,8 +1391,17 @@ async fn serve_all(
     // has in hand and tells its peer to reconnect), then the pool closes in the caller, after the
     // saving thread has written what is queued. The watchdog forces the exit if this takes too long.
     drop(bound);
+    // The accept loops of the client API and the TLS link listener end at the same signal; await
+    // them, so a connection accepted just before is tracked before the wait begins (it would be
+    // aborted unannounced when they drop).
+    if let Some((serving, _)) = &mut _api {
+        let _ = (&mut serving.0).await;
+    }
+    if let Some(serving) = &mut _link {
+        let _ = (&mut serving.0).await;
+    }
     shutdown.wait_for_tasks().await;
-    shutdown.finished();
+    // The watchdog stands down in the caller, after the saving thread and the pool have finished.
     tracing::info!("drained");
     Ok(())
 }

@@ -23,7 +23,7 @@ fn error_of(body: &str) -> String {
 async fn enrollment_stops_accepting_at_the_stop_signal() {
     let rig = rig().await;
     let token = rig.token(CreateToken::default());
-    rig.stop.cancel();
+    rig.stop.trigger();
     let started = std::time::Instant::now();
     while tokio::net::TcpStream::connect(rig.addr).await.is_ok() {
         assert!(
@@ -33,6 +33,34 @@ async fn enrollment_stops_accepting_at_the_stop_signal() {
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     }
     drop(token);
+}
+
+/// #1742 (review A F3): the drain waits for an enrollment exchange begun before the signal, so a
+/// one-time token is not redeemed with no certificate delivered and the pool closed under it. A
+/// peer that connected and said nothing is such an exchange: the drain is not done while it lasts
+/// and is, at once, when it ends.
+#[tokio::test]
+async fn the_drain_waits_for_an_enrollment_exchange_in_hand() {
+    let rig = rig().await;
+    let peer = tokio::net::TcpStream::connect(rig.addr).await.unwrap();
+    // Accepted, its handshake begun.
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    rig.stop.trigger();
+    let waiting = tokio::spawn({
+        let stop = rig.stop.clone();
+        async move { stop.wait_for_tasks().await }
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert!(
+        !waiting.is_finished(),
+        "the drain ended with an enrollment exchange in hand"
+    );
+    drop(peer);
+    tokio::time::timeout(std::time::Duration::from_secs(10), waiting)
+        .await
+        .expect("the drain ends once the exchange does")
+        .unwrap();
+    rig.stop.finished();
 }
 
 #[tokio::test]

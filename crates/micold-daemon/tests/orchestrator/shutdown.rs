@@ -232,7 +232,7 @@ async fn a_request_in_hand_completes_and_its_answer_is_delivered_before_the_drai
 /// midway changes nothing.
 #[tokio::test]
 async fn a_stuck_request_is_cut_off_at_the_deadline_from_the_first_signal() {
-    const DEADLINE: Duration = Duration::from_millis(600);
+    const DEADLINE: Duration = Duration::from_secs(2);
     let (shutdown, forced) = short(DEADLINE);
     let directory = Arc::new(Gated::default());
     directory.stuck.store(true, Ordering::SeqCst);
@@ -253,7 +253,7 @@ async fn a_stuck_request_is_cut_off_at_the_deadline_from_the_first_signal() {
 
     let signalled = Instant::now();
     assert!(shutdown.trigger());
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    tokio::time::sleep(Duration::from_millis(1500)).await;
     assert!(!shutdown.trigger(), "a second signal is ignored");
     let started = Instant::now();
     let forced_at = loop {
@@ -268,9 +268,10 @@ async fn a_stuck_request_is_cut_off_at_the_deadline_from_the_first_signal() {
         elapsed >= DEADLINE,
         "forced after {elapsed:?}, before the deadline"
     );
-    // From the first signal, not the second (which came 300 ms in): a margin for a slow runner.
+    // From the first signal, not the second (which came 1.5 s in, so a deadline measured from it
+    // would pass 3.5 s): a full second of margin for a slow runner.
     assert!(
-        elapsed < DEADLINE + Duration::from_millis(250),
+        elapsed < Duration::from_secs(3),
         "forced after {elapsed:?}: the deadline moved with the second signal"
     );
     let drain = tokio::time::timeout(Duration::from_millis(100), shutdown.wait_for_tasks()).await;
@@ -308,4 +309,252 @@ async fn the_orchestrator_drains_clients_and_links_and_returns() {
         forced.lock().unwrap().is_none(),
         "the watchdog fired on a clean drain"
     );
+}
+
+/// A registry store whose `save` blocks until the test lets it go: a write stuck on a slow disk
+/// or a database that does not answer.
+struct Stalling {
+    inner: micold_core::orchestrator::JsonRegistryStore,
+    stall: AtomicBool,
+    /// Set when a `save` is blocked.
+    entered: AtomicBool,
+}
+
+impl micold_core::orchestrator::RegistryStore for Stalling {
+    fn load(
+        &self,
+    ) -> Result<Vec<micold_core::orchestrator::DaemonRecord>, micold_core::orchestrator::StoreError>
+    {
+        self.inner.load()
+    }
+
+    fn save(
+        &self,
+        records: &[micold_core::orchestrator::DaemonRecord],
+    ) -> Result<(), micold_core::orchestrator::StoreError> {
+        if self.stall.load(Ordering::SeqCst) {
+            self.entered.store(true, Ordering::SeqCst);
+            while self.stall.load(Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
+        self.inner.save(records)
+    }
+}
+
+/// Lets a stalled write go when the test ends, passing or not: a failed assert must not leave the
+/// saving thread blocked for the runtime to wait on.
+struct Release(Arc<Stalling>);
+
+impl Drop for Release {
+    fn drop(&mut self) {
+        self.0.stall.store(false, Ordering::SeqCst);
+    }
+}
+
+/// US3.4, SC-003, FR-008 (review A F1): the watchdog covers the whole exit, not only the wait for
+/// the connection tasks. Every client and link is gone, yet the saving thread is stuck in a write
+/// that is joined as the orchestrator ends: the watchdog still forces the exit at the deadline.
+/// (It stood down before this step, so a stuck write hung the process until SIGKILL.)
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_write_stuck_after_the_connections_drained_is_cut_off_at_the_deadline() {
+    const DEADLINE: Duration = Duration::from_secs(2);
+    let (shutdown, forced) = short(DEADLINE);
+    let metrics = Arc::new(Metrics::default());
+    let dir = Arc::new(tempfile::tempdir().unwrap());
+    let store = Arc::new(Stalling {
+        inner: micold_core::orchestrator::JsonRegistryStore::in_data_dir(dir.path()),
+        stall: AtomicBool::new(false),
+        entered: AtomicBool::new(false),
+    });
+    let api = Api::start_on(
+        options(&shutdown, &metrics),
+        dir,
+        Arc::clone(&store) as Arc<dyn micold_core::orchestrator::RegistryStore>,
+    )
+    .await;
+    let _release = Release(Arc::clone(&store));
+    store.stall.store(true, Ordering::SeqCst);
+    // Linking changes the registry: the write that blocks.
+    let mut daemon = FakeDaemon::link(&api.orchestrator, &announcement("d1")).await;
+    let started = Instant::now();
+    while !store.entered.load(Ordering::SeqCst) {
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "no write reached the store"
+        );
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+
+    let signalled = Instant::now();
+    shutdown.trigger();
+    daemon.expect_closed().await;
+    let forced_at = loop {
+        if let Some(at) = *forced.lock().unwrap() {
+            break at;
+        }
+        assert!(
+            signalled.elapsed() < Duration::from_secs(10),
+            "the watchdog never forced the exit: it stood down before the write ended"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    };
+    let elapsed = forced_at.duration_since(signalled);
+    assert!(
+        elapsed >= DEADLINE,
+        "forced after {elapsed:?}, before the deadline"
+    );
+    assert!(elapsed < Duration::from_secs(5), "forced after {elapsed:?}");
+    // Let the write go so the orchestrator ends and the test does not leak the thread.
+    store.stall.store(false, Ordering::SeqCst);
+    api.orchestrator
+        .exited()
+        .await
+        .expect("it returns once the write ends");
+}
+
+/// A unix-socket relay between a real daemon and the orchestrator that can hold what the daemon
+/// sends: the daemon has done its work, but its answer has not reached the orchestrator yet.
+#[cfg(unix)]
+struct Relay {
+    socket: std::path::PathBuf,
+    held: Arc<AtomicBool>,
+}
+
+#[cfg(unix)]
+impl Relay {
+    fn start(dir: &std::path::Path, orchestrator: &Arc<crate::support::Orchestrator>) -> Self {
+        let socket = dir.join("relay.sock");
+        let listener = tokio::net::UnixListener::bind(&socket).unwrap();
+        let held = Arc::new(AtomicBool::new(false));
+        let gate = Arc::clone(&held);
+        let orchestrator = Arc::clone(orchestrator);
+        tokio::spawn(async move {
+            loop {
+                let Ok((daemon, _)) = listener.accept().await else {
+                    return;
+                };
+                let upstream = orchestrator.dial().await;
+                let (mut from_daemon, mut to_daemon) = tokio::io::split(daemon);
+                let (mut from_orchestrator, mut to_orchestrator) = tokio::io::split(upstream);
+                tokio::spawn(async move {
+                    let _ = tokio::io::copy(&mut from_orchestrator, &mut to_daemon).await;
+                });
+                let gate = Arc::clone(&gate);
+                tokio::spawn(async move {
+                    let mut buf = vec![0u8; 16 * 1024];
+                    loop {
+                        let Ok(n) = from_daemon.read(&mut buf).await else {
+                            return;
+                        };
+                        if n == 0 {
+                            return;
+                        }
+                        while gate.load(Ordering::SeqCst) {
+                            tokio::time::sleep(Duration::from_millis(10)).await;
+                        }
+                        if to_orchestrator.write_all(&buf[..n]).await.is_err() {
+                            return;
+                        }
+                    }
+                });
+            }
+        });
+        Self { socket, held }
+    }
+}
+
+/// US3.3, FR-008 (review A F2): a client's request already forwarded to a daemon is answered, over
+/// the daemon's link, after the stop signal: the links are drained after the clients, not with
+/// them. The daemon's answer is held back past the signal; the client still gets it, then the
+/// notice, and only then does the link close.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_request_forwarded_to_a_daemon_is_answered_over_its_link_after_the_signal() {
+    let (shutdown, forced) = short(Duration::from_secs(60));
+    let metrics = Arc::new(Metrics::default());
+    let api = Api::start_with(options(&shutdown, &metrics)).await;
+    let dir = tempfile::tempdir().unwrap();
+    let orchestrator = Arc::new(api.orchestrator);
+    let relay = Relay::start(dir.path(), &orchestrator);
+    let config = crate::linked_daemon::config("d1", &relay.socket);
+    let state = Arc::new(micold_daemon::state::DaemonState::new(
+        micold_daemon::catalog::Catalog::ephemeral(),
+    ));
+    let announced = micold_daemon::orchestrator_link::announcement(&config);
+    let link =
+        micold_daemon::orchestrator_link::spawn_with(&config, announced, Some(Arc::clone(&state)))
+            .expect("the link is enabled");
+    let daemon = crate::linked_daemon::Daemon {
+        id: "d1".to_owned(),
+        state,
+        link,
+    };
+    daemon.listed_online(&orchestrator).await;
+    let mut ws = Ws::connect(api.addr, Some(ALLOWED)).await.unwrap();
+
+    relay.held.store(true, Ordering::SeqCst);
+    ws.send(json!({"id": 9, "type": "list_providers", "daemon": "d1"}))
+        .await;
+    // Forwarded, the answer held at the relay.
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    shutdown.trigger();
+    let drained = tokio::spawn({
+        let shutdown = shutdown.clone();
+        async move { shutdown.wait_for_tasks().await }
+    });
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert!(
+        !drained.is_finished(),
+        "the drain ended with a request in hand"
+    );
+    relay.held.store(false, Ordering::SeqCst);
+
+    let answer = ws.next().await;
+    assert_eq!(answer["id"], 9, "{answer}");
+    assert_eq!(
+        answer["type"], "providers",
+        "the daemon did the work, so its answer must arrive: {answer}"
+    );
+    assert_eq!(ws.next().await, json!({"type": "going_away"}));
+    assert_eq!(ws.closed_code().await, Some(CLOSE_GOING_AWAY));
+    within("the links drain after the clients", drained)
+        .await
+        .unwrap();
+    orchestrator
+        .exited()
+        .await
+        .expect("a drained orchestrator returns Ok");
+    assert!(forced.lock().unwrap().is_none());
+    drop(daemon);
+}
+
+/// The two phases of the drain (review A F2) at the `Shutdown` itself: a link is not told to go
+/// while a client task is in hand, and is once the clients are done.
+#[tokio::test]
+async fn the_links_are_told_to_go_only_after_the_clients_are_done() {
+    let (shutdown, _forced) = short(Duration::from_secs(60));
+    let client = shutdown.tracker().token();
+    let link = shutdown.links_tracker().token();
+    shutdown.trigger();
+    assert!(shutdown.token().is_cancelled());
+    let waiting = tokio::spawn({
+        let shutdown = shutdown.clone();
+        async move { shutdown.wait_for_tasks().await }
+    });
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(
+        !shutdown.links_token().is_cancelled(),
+        "the links were told to go with a client still in hand"
+    );
+    drop(client);
+    within(
+        "the links are told to go",
+        shutdown.links_token().cancelled(),
+    )
+    .await;
+    assert!(!waiting.is_finished(), "a link is still in hand");
+    drop(link);
+    within("the drain ends", waiting).await.unwrap();
+    shutdown.finished();
 }

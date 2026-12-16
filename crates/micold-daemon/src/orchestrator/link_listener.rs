@@ -156,7 +156,7 @@ impl LinkListener {
             };
             let (configs, shared) = (Arc::clone(&self.configs), Arc::clone(&shared));
             // Tracked: the drain waits for the link to say goodbye and close.
-            tokio::spawn(shutdown.tracker().track_future(async move {
+            tokio::spawn(shutdown.links_tracker().track_future(async move {
                 if let Err(e) = connection(stream, &configs, shared).await {
                     tracing::debug!(peer = %peer, error = %e, "daemon link over TLS ended");
                 }
