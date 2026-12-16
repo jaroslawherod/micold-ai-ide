@@ -164,12 +164,12 @@ for s, runs in suite_args.items():
             problems.append("suite %s is split over %s without one filter and its --skip complement" % (s, runs))
 # #2473, bug #2621: restart's pod-recovery case on the tokens release passes only after the tokens `stateless::`
 # tests ran on the same cluster, so a shard with both suites must not skip them.
-for name, kv in shards:
-    ss = kv["suites"].split(",")
-    if "restart" in ss and "tokens" in ss:
-        targs = kv.get("tokens_args", "")
-        if targs.startswith("--skip") or (targs and "stateless::" not in targs):
-            problems.append("shard %s runs pod-recovery without the tokens stateless:: tests before it (#2621)" % name)
+recovery = [(n, kv.get("tokens_args", "")) for n, kv in shards if {"restart", "tokens"} <= set(kv["suites"].split(","))]
+if not recovery:
+    problems.append("no shard runs restart with tokens: pod-recovery on the tokens release runs nowhere")
+for name, targs in recovery:
+    if targs not in ("", "stateless::"):
+        problems.append("shard %s runs pod-recovery without the tokens stateless:: tests before it (#2621)" % name)
 print("\n".join(problems))
 print("shards=%d" % len(shards))
 PY
