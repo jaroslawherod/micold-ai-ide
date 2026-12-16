@@ -91,10 +91,10 @@
 
 ## Phase M7: Client surface (US2)
 
-- [ ] T037 [US2] List exact messages and client files by `grep -rn` (`sandbox`, `Ssh`, `Container`, `remote_host`, `image`) over client_api, orchestrator, `apps/client/src`, `packages/protocol` (contracts/client-api-removals.md); put it in the PR.
-- [ ] T038 [US2] Update `client_api_schema` and `client_api_vectors` tests, client unit tests, to the reduced API (red first).
-- [ ] T039 [US2] Remove the messages, generated types, JSON Schema and the web client views and forms; no K1 message removed; `Client API types drift` green.
-- [ ] T039a [US2] Client e2e check (`mise run client-e2e`) for the reduced daemon views; update any client doc page.
+- [X] T037 [US2] List exact messages and client files by `grep -rn` (`sandbox`, `Ssh`, `Container`, `remote_host`, `image`) over client_api, orchestrator, `apps/client/src`, `packages/protocol` (contracts/client-api-removals.md); put it in the PR.
+- [X] T038 [US2] Update `client_api_schema` and `client_api_vectors` tests, client unit tests, to the reduced API (red first).
+- [X] T039 [US2] Remove the messages, generated types, JSON Schema and the web client views and forms; no K1 message removed; `Client API types drift` green.
+- [X] T039a [US2] Client e2e check (`mise run client-e2e`) for the reduced daemon views; update any client doc page.
 
 ## Phase M8: `sandbox/` (US2, US3)
 

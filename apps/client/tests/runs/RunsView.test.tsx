@@ -7,6 +7,7 @@ import { locationId, type Snapshot } from "@micold/protocol";
 import { RunsView } from "../../src/features/runs/RunsView";
 import { SnapshotProvider } from "../../src/features/sidebar/SnapshotProvider";
 import en from "../../src/i18n/en.json";
+import pl from "../../src/i18n/pl.json";
 import { localeStore } from "../../src/i18n/localeStore";
 import { renderWithApi } from "../support/renderWithApi";
 
@@ -57,6 +58,11 @@ describe("RunsView", () => {
   it("says nothing about sandbox state or provider history as content (SC-005)", async () => {
     for (const [id, text] of Object.entries(en).filter(([id]) => id.startsWith("runs.") && id !== "runs.scope")) expect([id, text]).not.toEqual([id, expect.stringMatching(/sandbox|provider|history/i)]);
     expect(en["runs.scope"]).toMatch(/not shown/);
+  });
+
+  it("names no sandbox state in the scope note: Kubernetes is the only runtime (#2492 FR-007)", () => {
+    expect(en["runs.scope"]).not.toMatch(/sandbox/i);
+    expect(pl["runs.scope"]).not.toMatch(/piaskownic/i);
   });
 
   it("calls back and opens a session from its row", async () => {

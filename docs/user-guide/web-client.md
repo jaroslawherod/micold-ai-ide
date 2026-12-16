@@ -378,8 +378,8 @@ the card's count, right after the card itself.
   session.
 - A session whose daemon cannot be reached stays in the list, marked **Unavailable**, cannot be
   opened, and never counts as running.
-- A note at the top says the list shows the sessions the daemon is tracking now: older sessions and
-  sandbox state are not shown.
+- A note at the top says the list shows the sessions the daemon is tracking now: older sessions are
+  not shown.
 - A worktree with no session says so and offers **New session**.
 
 Rows move between the groups as soon as a session changes state, without a reload.

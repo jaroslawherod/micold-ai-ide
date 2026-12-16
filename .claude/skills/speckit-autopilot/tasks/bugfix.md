@@ -13,9 +13,9 @@ milestone unit does that.
      belongs to another flow. Escalate as *blocked by work outside my flow*, with the repro.
 3. **`speckit-bugfix-report`** writes the record in the owning spec, with root cause and any
    false completions. Name it `bugs/BUG-<issue>.md`, by the run's issue number, not the skill's
-   next sequential number: two runs never take the same one. Create the ledger beside it as `bugs/BUG-<issue>.autopilot.md` from
-   [../templates/autopilot-ledger.md](../templates/autopilot-ledger.md): **Kind** `bugfix`,
-   **Issue** and **Input** from your prompt, **Worktree branch** the exact output of
+   next sequential number: two runs never take the same one. Create the ledger beside it as `bugs/BUG-<issue>.autopilot.yml` with
+   `scripts/autopilot/schema.sh new ledger flow=<flow> issue=<n> slug=<slug> worktree_branch=<branch> input="<prompt>"` (add `supervised=true` for a supervised run; [../schemas/formats.md](../schemas/formats.md)): `flow: bugfix`,
+   `issue` and `input` from your prompt, `worktree_branch` the exact output of
    `git branch --show-current`.
 4. **`speckit-bugfix-patch`**, then **`speckit-bugfix-verify`**. A fresh reviewer checks the patch:
    [review.md](review.md) with [../rubrics/bug.md](../rubrics/bug.md).

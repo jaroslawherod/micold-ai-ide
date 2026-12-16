@@ -61,6 +61,8 @@ flock -n 9 || { say "another local-stack is running; stop it first" >&2; exit 1;
 
 # shellcheck source=container-runtime.sh
 . "$ROOT/scripts/container-runtime.sh"
+# shellcheck source=lib/e2e-prebuilt.sh
+. "$ROOT/scripts/lib/e2e-prebuilt.sh"
 detect_container_runtime || {
   say "kind mode needs docker or podman, kind, kubectl and helm. MICOLD_LOCAL_MODE=process runs the stack as local processes instead." >&2
   exit 1
@@ -201,8 +203,10 @@ else
   rm -f "$kind_config"
 fi
 
-"$CONTAINER_RT" build -f "$ROOT/Dockerfile.orchestrator" -t micold-orchestrator:local "$ROOT" 9>&-
-"$CONTAINER_RT" build -f "$ROOT/Dockerfile.orchestrator" --target daemon -t micold-daemon:local "$ROOT" 9>&-
+# #2473: with MICOLD_E2E_PREBUILT=1 (CI's `local-stack-kind` job) the orchestrator, daemon and fake GitHub images
+# are the ones its `e2e-images` job built, tagged here; the web image is built here either way.
+e2e_image orchestrator micold-orchestrator:local "$CONTAINER_RT" build -f "$ROOT/Dockerfile.orchestrator" -t micold-orchestrator:local "$ROOT" 9>&-
+e2e_image daemon micold-daemon:local "$CONTAINER_RT" build -f "$ROOT/Dockerfile.orchestrator" --target daemon -t micold-daemon:local "$ROOT" 9>&-
 # #2190: every binary the daemon starts (git, gh, claude) is in the image the sidecars run.
 MICOLD_SMOKE_DAEMON_IMAGE=micold-daemon:local "$ROOT/scripts/image-smoke.sh" 9>&-
 "$CONTAINER_RT" build -f "$ROOT/Dockerfile.web" --build-arg "EXPO_PUBLIC_ORCHESTRATOR_URL=ws://127.0.0.1:$API_PORT/api/ws" -t micold-web:local "$ROOT" 9>&-
@@ -228,7 +232,7 @@ if [ "${MICOLD_LOCAL_FAKES:-}" = 1 ]; then
   # The fake GitHub (#2126): REST, GraphQL and git over HTTP as Service fake-github:8080, which
   # ci/local-fakes.yaml points the orchestrator and the daemon at. Up before the release, so the
   # first clone finds it.
-  "$CONTAINER_RT" build -f "$ROOT/Dockerfile.orchestrator" --target fake-github -t micold-fake-github:local "$ROOT" 9>&-
+  e2e_image fake-github micold-fake-github:local "$CONTAINER_RT" build -f "$ROOT/Dockerfile.orchestrator" --target fake-github -t micold-fake-github:local "$ROOT" 9>&-
   kind_load_image "$CLUSTER" micold-fake-github:local 9>&-
   kubectl --context "$CONTEXT" create namespace "$NS" --dry-run=client -o yaml | kubectl --context "$CONTEXT" apply -f - 9>&-
   kubectl --context "$CONTEXT" -n "$NS" apply -f "$ROOT/deploy/e2e/fake-github.yaml" 9>&-

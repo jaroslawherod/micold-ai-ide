@@ -35,5 +35,17 @@ if [ "$rc" -eq 0 ] && grep -q 'skip: docker is not installed' <<<"$out"; then ok
 out="$(env PATH="$nobin" MICOLD_COMPOSE_REQUIRED=1 /bin/bash "$ROOT/scripts/e2e-compose.sh" 2>&1)"; rc=$?
 if [ "$rc" -ne 0 ]; then ok "e2e-compose.sh fails without docker when required"; else fail "e2e-compose.sh fails without docker when required"; fi
 
+# #2473: with MICOLD_E2E_PREBUILT=1 the script tags the image CI loaded and builds nothing; unset, it builds.
+stubs="$(mktemp -d)"; trap 'rm -rf "$nobin" "$stubs"' EXIT
+printf '#!/usr/bin/env bash\necho "docker $*" >>"$STUB_LOG"\n' >"$stubs/docker"
+printf '#!/usr/bin/env bash\necho 200\n' >"$stubs/curl"
+chmod +x "$stubs/docker" "$stubs/curl"
+for t in bash env dirname mktemp cp mkdir chmod head base64 tr id rm cat sleep; do ln -s "$(command -v "$t")" "$stubs/$t"; done
+STUB_LOG="$stubs/log" env -i PATH="$stubs" STUB_LOG="$stubs/log" MICOLD_E2E_PREBUILT=1 MICOLD_NO_BUILD_LOCK=1 /bin/bash "$ROOT/scripts/e2e-compose.sh" >"$stubs/out" 2>&1; rc=$?
+if [ "$rc" -eq 0 ] && ! grep -q '^docker build' "$stubs/log" && grep -q '^docker tag micold-prebuilt/orchestrator:ci micold-orchestrator:compose-e2e' "$stubs/log"; then ok "MICOLD_E2E_PREBUILT=1 tags the prebuilt image and builds nothing"; else fail "MICOLD_E2E_PREBUILT=1 (rc=$rc: $(cat "$stubs/out" "$stubs/log"))"; fi
+: >"$stubs/log"
+env -i PATH="$stubs" STUB_LOG="$stubs/log" MICOLD_NO_BUILD_LOCK=1 /bin/bash "$ROOT/scripts/e2e-compose.sh" >"$stubs/out" 2>&1; rc=$?
+if [ "$rc" -eq 0 ] && grep -q '^docker build -f .*Dockerfile.orchestrator -t micold-orchestrator:compose-e2e' "$stubs/log" && ! grep -q '^docker tag' "$stubs/log"; then ok "without the switch it still builds"; else fail "switch unset (rc=$rc: $(cat "$stubs/out" "$stubs/log"))"; fi
+
 printf '%s cases, %s failures\n' "$cases" "$failures"
 [ "$failures" -eq 0 ]

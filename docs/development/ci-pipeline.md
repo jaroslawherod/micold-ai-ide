@@ -25,17 +25,19 @@ shapes:
 | `static Linux daemons (musl)` | runs; skipped on a pull request or main push with no Rust-affecting path | **skipped** |
 | `mutants on the diff` | [on demand](#mutants-on-demand) only (#2568): a pull request labeled `run-mutants`, a dispatch, or the nightly, and only with a Rust-affecting path | **skipped** |
 | `assertion freeze (advisory)` | runs; skipped on a proven main push | **skipped** |
+| `build the real-runtime test archive` | runs whenever `sandbox against a real runtime` or `remote daemon over a real sshd` does (#2623) | **skipped** |
 | `sandbox against a real runtime (linux)` | [on demand](#e2e-on-demand) on a pull request (#2527: ~19 min); main pushes, nightly and dispatch always | **skipped** |
 | `remote daemon over a real sshd (linux)` | runs on main pushes and nightly; on a pull request only with [daemon-runtime paths](#path-gated-jobs) or `full-ci` | **skipped** |
 | `web client` | runs on the nightly; on a pull request or main push only with [web client paths](#path-gated-jobs) or when the plan needs it | **skipped** |
-| `orchestrator end to end on kind` (3 shards), `local stack on kind`, `web client e2e on the real stack` | [on demand](#e2e-on-demand) on a pull request; main pushes, nightly and dispatch always | **skipped** |
+| `e2e images, built once`, `orchestrator end to end on kind` (4 shards), `production path`, `network policy` and `compose example` (they load its images), `local stack on kind`, `web client e2e on the real stack` | [on demand](#e2e-on-demand) on a pull request; main pushes, nightly and dispatch always | **skipped** |
 | `docs check` | runs | **runs** |
 | `ci complete` | runs | runs |
 
 Three jobs on a documentation-only run.
 
 `sandbox against a real runtime` builds the `:dev`
-sandbox image from the branch and then runs the `sandbox_real_*` tests in **two** steps, one per
+sandbox image from the branch and then runs the `sandbox_real_*` tests, from the
+[real-runtime archive](#real-runtime-tests-run-from-one-archive), in **two** steps, one per
 crate — `micold-core` for the adapter layer, `micold-daemon` for what the isolation is for. The
 second step is not optional tidiness: it was missing until feature 027's T147, and its eleven tests
 carry the sandbox's headline claims. A `-p` that names one crate does not report the other as
@@ -61,7 +63,7 @@ The `container daemon end to end` job (#1281) drove the desktop client's contain
 retired with the desktop app (#1959).
 
 `remote daemon over a real sshd` (feature 489) installs `openssh-server` and runs the `ssh_real_*`
-tests (`mise run test-ssh` locally): a rootless `sshd` on loopback that logs in as the runner's own
+tests (from the [real-runtime archive](#real-runtime-tests-run-from-one-archive)) (`mise run test-ssh` locally): a rootless `sshd` on loopback that logs in as the runner's own
 user, the client's own build copied to a private `$HOME` and started through the bridge. They are
 off by default (`ssh-real-runtime`) and skip with a printed reason on a machine with no `sshd`.
 
@@ -346,9 +348,9 @@ own jq:
 | --- | --- |
 | `lint`: clippy | `-p <crate>` for the selected crates; `--workspace` when the plan is full, names `*`, or names every crate. `cargo fmt` and clippy of `micold-core` stay workspace-wide. |
 | `test-build`, `test`: the coverage run under nextest | the same selection; `shards` and `shard-matrix` set the number of `test` legs |
-| `test-extra`: build, doctests, core, timed, release budgets | the same selection; the `micold-core` and `micold-daemon` steps (core tests, release budgets, timed history tests) run when the selection has that crate |
+| `test`, last leg: build, doctests, core, timed, release budgets (#2619) | the same selection; the `micold-core` and `micold-daemon` steps (core tests, release budgets, timed history tests) run when the selection has that crate |
 | `client`: Jest | `--findRelatedTests <changed files>`; the whole suite for `*`, an empty list and a full plan |
-| `client-e2e`: Playwright | the changed spec files; every spec for `*`; none when the plan lists none |
+| `client-e2e`: Playwright (one job per browser, #2618) | the changed spec files; every spec for `*`; none when the plan lists none (each browser job runs `--project=<browser> --pass-with-no-tests`) |
 
 A client job also runs when the plan needs it (`plan_client`), on top of the existing `client`
 output. The Rust jobs and `mutants` (when asked for, #2568) run when the plan needs them (`plan_rust`, #2463), and an
@@ -393,9 +395,10 @@ did not run at all (no result, cancelled) is already blocked. A documentation-on
   browsers, both keyed on `pnpm-lock.yaml`; a hit saves nothing, so a PR no longer duplicates them
   once main's entry stays resident.
 - **No cache shared between jobs.** `lint` builds clippy metadata, `test-build` (or `test` with one
-  shard) an instrumented (`llvm-cov`) build, `test-extra` a plain debug and release build,
+  shard) an instrumented (`llvm-cov`) build, the last `test` leg also a plain debug and release build,
   `linux-daemons` musl targets: no two produce the same artifacts, so each job keeps its own cache.
-  A sharded `test` leg restores no cache: it compiles nothing.
+  A sharded `test` leg restores no cache: it compiles nothing, except the last, which restores the
+  `test` entry for its plain builds and is the only leg that saves it.
 - **nextest.** The core suite, the workspace suite (under `cargo llvm-cov nextest`), the timed
   history tests and the release budgets all run under nextest; the release budgets one test at a
   time (`--test-threads 1`), because they measure wall-clock time. Doctests still run with
@@ -421,17 +424,20 @@ tests are built once and run in parallel legs (#2382):
   `spawn_fd_hygiene`, which compares `/proc/<pid>/exe` (the resolved path) with the compiled one.
   This needs cargo-llvm-cov v0.9.3 or later: older versions find no test binaries in an archive
   built with Cargo 1.100's `build-dir` layout.
-- **`test-extra`** (`core alone, doctests and release budgets`) runs what is not the coverage run,
-  beside the two above: the core alone, the build of the selected crates, the timed history tests,
-  the doctests and the release budgets.
+- **The last `test` leg** (#2619) then runs what is not the coverage run, uninstrumented: the core
+  alone, the build of the selected crates, the timed history tests, the doctests and the release
+  budgets. Each step runs even when an earlier one failed. A sharded leg first deletes the extracted
+  archive to free disk. Until #2619 these steps were a `test-extra` job on a runner of their own.
+  They run with the `test` job's PostgreSQL service and env, and are skipped with the leg when
+  `test-build` fails (which `ci complete` blocks on anyway).
 - **`diff-coverage`** downloads every `lcov-*` artifact and concatenates them; the reader adds up the
   hit counts of a line across records, so the merged file counts a line run by any leg.
 
 With one shard (a narrower selection) `test-build` is skipped and the single `test` leg builds and
 runs its crates itself, as before. `CI_PLAN_SHARDS` in `ci-plan.sh` sets the count for a large
 selection. The shared helper `.github/actions/install-test-tools` installs strace, nextest and
-(optionally) `cargo-llvm-cov` in all three jobs. `ci complete` treats `test-build` as a Rust job
-when `SHARDS` is above 1, and `test-extra` as a Rust job always.
+(optionally) `cargo-llvm-cov` in both jobs. `ci complete` treats `test-build` as a Rust job
+when `SHARDS` is above 1.
 
 ## The merge gate
 
@@ -569,7 +575,31 @@ with one `mod <former file name>;` per file:
   environment; and the five files that install a global `tracing` subscriber or re-run the test
   binary by test name (`osc8_passthrough`). A new test that touches neither belongs in a group.
 
-## Real-runtime daemon tests build only their own targets
+## Real-runtime tests run from one archive
+
+Since #2623 neither `sandbox against a real runtime (linux)` nor `remote daemon over a real sshd
+(linux)` compiles anything of the workspace. `build the real-runtime test archive`
+(`real-runtime-build`) builds the `sandbox_real_*` targets of both crates and the daemon's
+`ssh_real` binary once, with `sandbox-real-runtime` and `ssh-real-runtime` on, into a nextest
+archive; both jobs download it and run their name filter from it with
+`scripts/ci-real-runtime-tests.sh` (one test at a time, no fail-fast, as `--test-threads=1` and
+`--no-fail-fast` did). Before, each job compiled the workspace crates itself, which rust-cache never
+caches: on main run 49654359833, 1m45 (core, debug) and 10m15 (daemon, release) of the sandbox job's
+19 minutes, and 5m43 of the sshd job's 14.
+
+- **No test lost.** The filters are the same names (`sandbox_real_`, `ssh_real_`; nextest's
+  `test()` matches a substring of the test path, as cargo's filter did), and the old runs over every
+  target of each crate matched nothing outside these targets.
+- **Profile `real-runtime`** (Cargo.toml): release-like, so `sandbox_real_session_start` (which
+  refuses a build with debug assertions) runs as under `--release`; the workspace crates at
+  opt-level 1, the dependencies at 3. It times the same daemon binary on the host and provisioned
+  into the container, so the optimisation level moves both arms alike. Its own name, not `release`,
+  keeps the sshd suite's stale-daemon fixture building its two extra daemons unoptimised, as the
+  debug job did.
+- **nextest, not `cargo test`.** Each test runs in its own process. The suites keep no state across
+  tests that a later test reads.
+
+### Before #2623: the daemon step built only its own targets
 
 The `sandbox against a real runtime (linux)` job's `Test (real runtime, daemon)` step used to run
 `cargo test --release -p micold-daemon ... sandbox_real_`, which compiles every test binary of the
@@ -604,7 +634,7 @@ its peak memory.
 
 - **Critical path**: from the job that finished last, step back along its `needs:` in ci.yml to the
   needed job that finished last. A long *Queued* figure on a path job is runner wait, not work.
-- **Peak memory**: the heavy jobs (lint, client, e2e, test-build, test, test-extra, linux-daemons,
+- **Peak memory**: the heavy jobs (lint, client, e2e, test-build, test, linux-daemons,
   mutants, sandbox, ssh, kube) start `.github/actions/peak-memory` right after checkout. It samples
   the VM's used memory (MemTotal minus MemAvailable, containers included) every 2 s with
   `scripts/ci-peak-memory.sh`, and its post step, which runs even when the job fails, posts the peak
@@ -628,8 +658,10 @@ build passed. The skipped jobs are shown as skipped precisely so the two are nev
 
 ## E2E on demand
 
-The e2e jobs (#2475) are `orchestrator end to end on kind` (shards `base`, `auth`, `tokens`),
-`local stack on kind` and `web client e2e on the real stack`. They take 13 to 35 minutes each, so a
+The e2e jobs (#2475) are `e2e images, built once` (#2473: it compiles and builds every image the
+others use, see [kube-e2e.md](kube-e2e.md)), `orchestrator end to end on kind` (shards `base`, `auth`, `tokens`,
+`pod`), `local stack on kind` and `web client e2e on the real stack`. They took 13 to 35 minutes each before
+the images were built once, so a
 pull request does not run them by default: classify's `run_e2e` output is false there and they are
 skipped, not failed. `sandbox against a real runtime` (~19 min, #2527) follows the same rule: the
 `micold-daemon-runtime` path gate fired on nearly every Rust change, so it now runs on `run-e2e`, and
@@ -647,7 +679,7 @@ always on main, the nightly and a dispatch.
 - **Release**: `publish` in `release.yml` runs `scripts/release-e2e-gate.sh` first. It reuses a
   green run of the release commit (the push to main, the nightly or a dispatch); without one it
   dispatches `ci.yml` on the tag and waits. A red or missing e2e run keeps the release a draft.
-- `web client e2e` (the mock backend) and `sandbox against a real runtime` keep their path gates:
+- `web client e2e (chromium)`, `(firefox)` and `(webkit)` (the mock backend, one parallel job per browser, #2618; `ci complete` reads their aggregate `needs.client-e2e.result`) and `sandbox against a real runtime` keep their path gates:
   they are not on the 13 minute critical path and the plan already skips them.
 
 ## Forcing the full pipeline
