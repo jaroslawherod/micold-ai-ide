@@ -779,6 +779,7 @@
   "error.envReserved": "This variable is set by the daemon or carries a credential; use the token store or an upstream credential instead",
   "error.envNameInvalid": "A variable name has letters, digits and underscores, and does not start with a digit.",
   "session.envReceived": "Environment received: {names}",
+  "session.bindingNotice.other": "MCP tools were not added.",
   "session.bindingNotice.disabled": "MCP tools were not added: the tool server is turned off in Settings.",
   "session.bindingNotice.unsupported": "MCP tools were not added: {reason}",
   "session.bindingNotice.name_taken": "MCP tools were not added: {file} already defines an MCP server named micold.",

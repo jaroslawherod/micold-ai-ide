@@ -178,6 +178,11 @@ describe("binding notice", () => {
     expect(screen.getByTestId("session-binding-notice")).toHaveTextContent(text);
   });
 
+  it("says tools are missing for a kind it does not know", async () => {
+    await show({ kind: "from_a_newer_daemon" } as unknown as BindingNotice);
+    expect(screen.getByTestId("session-binding-notice")).toHaveTextContent("MCP tools were not added.");
+  });
+
   it("shows nothing when the session is fully bound", async () => {
     await show();
     expect(screen.queryByTestId("session-binding-notice")).toBeNull();

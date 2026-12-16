@@ -469,7 +469,9 @@ async fn a_name_collision_spawns_unbound_and_logs_the_colliding_file() {
     // #2630 U5 (FR-010): the app shows the same reason, naming the file.
     assert_eq!(
         state.binding_notice(id),
-        Some(BindingNotice::NameTaken { file: taken })
+        Some(BindingNotice::NameTaken {
+            file: taken.display().to_string()
+        })
     );
 }
 

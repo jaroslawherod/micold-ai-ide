@@ -95,11 +95,15 @@ Base: origin/main at 748336af413aabac49ca98abe6ce85ff32e7a12b (no previous PR).
 | Review B | 2 | M1 | 9000a54446b6bf709f7ae5d62cf1e3eda6c02165 | 0814a12ceb7f68d8019ffd944e1c4decacf224db:ec0db987028709cf3943242a94ff09da243de4af | CLEAN |
 | Review A | 3 | M1 | d1c1d6af1f6b70917efeb3e36449f61fdd25e836 | f1dcdde8eae191cb554bc0288ed8b1a3e3451a30:d1c1d6af1f6b70917efeb3e36449f61fdd25e836 | CLEAN (scoped, fix diff: fake-github seed D10; uncounted, red-gate fix) |
 | Review B | 3 | M1 | d1c1d6af1f6b70917efeb3e36449f61fdd25e836 | f1dcdde8eae191cb554bc0288ed8b1a3e3451a30:d1c1d6af1f6b70917efeb3e36449f61fdd25e836 | CLEAN (scoped, fix diff; uncounted, red-gate fix) |
+| Review A | 1 | M2 | 3789c800cddc4ef8bd194db842e70a1d93507ea4 | be20d4be8b0549503bfd7add68e8b9aae113bdf9:3789c800cddc4ef8bd194db842e70a1d93507ea4 | CHANGES: 1 MAJOR, 3 MINOR +1 MINOR (F1 NameTaken file String, F4 client default kind fixed; F2 F3 F5 declined) |
 
 ## Declined review findings
 
 | Milestone | Review | Finding | Why declined |
 |---|---|---|---|
+| M2 | A r1 | F2 MINOR: respawn overwrites the start reason with unbound_at_start | T015 and the spec ask for `unbound_at_start` on respawn; the restart-and-refresh action re-evaluates and shows the real reason |
+| M2 | A r1 | F3 MINOR: notice recorded before spawn | a failed start already shows start_failure; follow-up if it confuses users, not M2 scope |
+| M2 | A r1 | F5 MINOR: Bearer-token extraction repeated in ws_session_token.rs tests | test-only duplication; within the duplication budget, left to a follow-up |
 | design | Review spec r1 | F3 MINOR: make item 3 a NEEDS CLARIFICATION marker | Unit prompt: resolve item 3 from the repo, escalate only if blocking; resolved as D1 with evidence, in Assumptions and Out of scope |
 
 ## Handover

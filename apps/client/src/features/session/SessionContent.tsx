@@ -242,5 +242,8 @@ function bindingNoticeText(n: BindingNotice, t: ReturnType<typeof useT>): string
       return t("session.bindingNotice.unbound_at_start");
     case "relay_unavailable":
       return t("session.bindingNotice.relay_unavailable", { upstreams: n.upstreams.join(", ") });
+    default:
+      // A kind from a newer daemon: still say that tools are missing.
+      return t("session.bindingNotice.other");
   }
 }

@@ -779,6 +779,7 @@
   "error.envReserved": "Tę zmienną ustawia demon albo niesie poświadczenie; użyj magazynu tokenów albo poświadczenia usługi.",
   "error.envNameInvalid": "Nazwa zmiennej ma litery, cyfry i podkreślenia i nie zaczyna się od cyfry.",
   "session.envReceived": "Otrzymane środowisko: {names}",
+  "session.bindingNotice.other": "Nie dodano narzędzi MCP.",
   "session.bindingNotice.disabled": "Nie dodano narzędzi MCP: serwer narzędzi jest wyłączony w Ustawieniach.",
   "session.bindingNotice.unsupported": "Nie dodano narzędzi MCP: {reason}",
   "session.bindingNotice.name_taken": "Nie dodano narzędzi MCP: {file} definiuje już serwer MCP o nazwie micold.",

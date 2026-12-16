@@ -3066,9 +3066,7 @@ impl From<&BindingNotice> for ClientBindingNotice {
             BindingNotice::Unsupported { reason } => Self::Unsupported {
                 reason: reason.clone(),
             },
-            BindingNotice::NameTaken { file } => Self::NameTaken {
-                file: file.display().to_string(),
-            },
+            BindingNotice::NameTaken { file } => Self::NameTaken { file: file.clone() },
             BindingNotice::ServerUnavailable => Self::ServerUnavailable,
             BindingNotice::WriteFailed { error } => Self::WriteFailed {
                 error: error.clone(),

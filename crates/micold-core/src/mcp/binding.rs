@@ -89,8 +89,9 @@ pub enum BindingNotice {
     Disabled,
     /// The CLI cannot reach an MCP server; the provider's reason.
     Unsupported { reason: String },
-    /// The user already configured a server named `micold`, in this file.
-    NameTaken { file: PathBuf },
+    /// The user already configured a server named `micold`, in this file (shown, not
+    /// a `PathBuf`: a non-UTF-8 path must not fail the summary's encoding).
+    NameTaken { file: String },
     /// The service's tool server is not running.
     ServerUnavailable,
     /// The binding file could not be written.
@@ -108,7 +109,9 @@ impl From<&SkipReason> for BindingNotice {
             SkipReason::Unsupported(reason) => BindingNotice::Unsupported {
                 reason: (*reason).to_owned(),
             },
-            SkipReason::NameTaken(file) => BindingNotice::NameTaken { file: file.clone() },
+            SkipReason::NameTaken(file) => BindingNotice::NameTaken {
+                file: file.display().to_string(),
+            },
             SkipReason::ServerUnavailable => BindingNotice::ServerUnavailable,
             SkipReason::WriteFailed(error) => BindingNotice::WriteFailed {
                 error: error.clone(),
