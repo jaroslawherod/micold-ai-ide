@@ -79,3 +79,13 @@ Append only. Newest last.
   --lib client_api`: `92 passed; 0 failed`. `mise run api-types` regenerated
   `packages/protocol/schema/client-api.schema.json` and `packages/protocol/src/generated/client-api.ts`.
 - refactor: none.
+
+## Cycle 6: U2 (T008) `TaskBook::work_order_at` finds a worktree's work-order task
+
+- test: `crates/micold-daemon/src/orchestrator/task_book.rs`
+  `work_order_at_finds_the_work_order_task_of_a_worktree_dir`
+- red (stub returning `None`): `scripts/build-lock.sh cargo test -p micold-daemon --lib work_order_at`
+  -> `assertion \`left == right\` failed left: None right: Some(TaskId("order-1"))`
+- green: filter the rows on `!is_location()`, daemon, identity and `dir`. `--lib task_book`:
+  `15 passed; 0 failed`.
+- refactor: none.
