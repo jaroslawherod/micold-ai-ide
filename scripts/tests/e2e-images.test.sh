@@ -146,7 +146,8 @@ for name, kv in shards:
     for s in kv["suites"].split(","):
         args = kv.get(s + "_args", "")
         # By design a shard beside a suite's own: the pod shard runs `ops` again on its own release (#2492 M3), and
-        # the tokens shard runs `restart` whole (~35 s) because its pod-recovery case needs the tokens release (#2309).
+        # the tokens shard runs `restart` whole (~35 s) because its pod-recovery case needs the tokens release (#2309)
+        # and must follow the tokens `stateless::` tests on the same cluster (#2473, bug #2621).
         if not args and (kv.get("pod_mode") == "1" and s == "ops" or name == "tokens" and s == "restart"):
             suite_args.setdefault(s, [])
             continue
@@ -161,6 +162,14 @@ for s, runs in suite_args.items():
         skips = [a[len("--skip "):] for _, a in runs if a.startswith("--skip")]
         if len(filters) != 1 or len(skips) != len(runs) - 1 or any(k != filters[0] for k in skips):
             problems.append("suite %s is split over %s without one filter and its --skip complement" % (s, runs))
+# #2473, bug #2621: restart's pod-recovery case on the tokens release passes only after the tokens `stateless::`
+# tests ran on the same cluster, so a shard with both suites must not skip them.
+for name, kv in shards:
+    ss = kv["suites"].split(",")
+    if "restart" in ss and "tokens" in ss:
+        targs = kv.get("tokens_args", "")
+        if targs.startswith("--skip") or (targs and "stateless::" not in targs):
+            problems.append("shard %s runs pod-recovery without the tokens stateless:: tests before it (#2621)" % name)
 print("\n".join(problems))
 print("shards=%d" % len(shards))
 PY
