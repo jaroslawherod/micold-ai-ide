@@ -233,15 +233,15 @@ function bindingNoticeText(n: BindingNotice, t: ReturnType<typeof useT>): string
     case "unsupported":
       return t("session.bindingNotice.unsupported", { reason: n.reason });
     case "name_taken":
-      return t("session.bindingNotice.name_taken", { file: n.file });
+      return t("session.bindingNotice.nameTaken", { file: n.file });
     case "server_unavailable":
-      return t("session.bindingNotice.server_unavailable");
+      return t("session.bindingNotice.serverUnavailable");
     case "write_failed":
-      return t("session.bindingNotice.write_failed", { error: n.error });
+      return t("session.bindingNotice.writeFailed", { error: n.error });
     case "unbound_at_start":
-      return t("session.bindingNotice.unbound_at_start");
+      return t("session.bindingNotice.unboundAtStart");
     case "relay_unavailable":
-      return t("session.bindingNotice.relay_unavailable", { upstreams: n.upstreams.join(", ") });
+      return t("session.bindingNotice.relayUnavailable", { upstreams: n.upstreams.join(", ") });
     default:
       // A kind from a newer daemon: still say that tools are missing.
       return t("session.bindingNotice.other");
