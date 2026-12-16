@@ -59,6 +59,20 @@ describe("ConnectionManager", () => {
     expect(manager.get()).toEqual({ kind: "reconnecting", attempt: 1 });
   });
 
+  it("a 4429 close is the rate-limited state and retries after the normal backoff; 1008 and others do not", () => {
+    const { transport, clock, manager } = setup(0.5);
+    manager.start();
+    transport.accept();
+    transport.drop(true, { code: 4429 });
+    expect(manager.get()).toEqual({ kind: "reconnecting", attempt: 1, rateLimited: true });
+    expect(clock.pending()).toEqual([50]);
+    clock.advance(10_000);
+    expect(transport.opens).toBe(2);
+    transport.accept();
+    transport.drop(true, { code: 1008 });
+    expect(manager.get()).toEqual({ kind: "reconnecting", attempt: 1 });
+  });
+
   it("goes offline after maxAttempts and retryNow restarts", () => {
     const { transport, clock, manager } = setup(0, 2);
     manager.start();

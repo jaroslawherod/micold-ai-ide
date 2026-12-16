@@ -153,6 +153,15 @@ pub struct CreateOptions<'a> {
 
 /// What the client API asks of the daemons.
 pub trait LinkDirectory: Send + Sync {
+    /// Whether `daemon`'s link has a bandwidth cap, so its senders wait their turn.
+    fn outbound_capped(&self, _daemon: &str) -> bool {
+        false
+    }
+    /// When the next frame bound for `daemon` may be taken, so its link stays within its bandwidth
+    /// cap toward it (#1742, FR-005); none when it may be taken now.
+    fn outbound_ready_at(&self, _daemon: &str) -> Option<std::time::Instant> {
+        None
+    }
     /// Every daemon, project, location and session, in the stable order (epoch and seq 0).
     fn list(&self) -> BoxFuture<'_, Snapshot>;
     /// One structured session's content; with `raw`, also the entries left out by default
@@ -4233,6 +4242,15 @@ impl InProcess {
 }
 
 impl LinkDirectory for InProcess {
+    fn outbound_capped(&self, _daemon: &str) -> bool {
+        self.shared.hub().link_capped()
+    }
+
+    fn outbound_ready_at(&self, daemon: &str) -> Option<std::time::Instant> {
+        let daemon = micold_core::protocol::routing::WireDaemonId::new(daemon).ok()?;
+        self.shared.hub().outbound_ready_at(&daemon)
+    }
+
     fn follows_issue_tracker(&self, daemon: &str) -> Option<bool> {
         self.shared
             .registry()

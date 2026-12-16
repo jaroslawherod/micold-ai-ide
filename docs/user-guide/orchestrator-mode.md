@@ -512,6 +512,8 @@ session_request_burst = 100
 |---|---|---|
 | `session_requests_per_second` | `20` | Requests a second one connection may send: a positive integer, or `"off"` for no limit. |
 | `session_request_burst` | `100` | How many requests a connection may send at once before the rate applies. Ignored with `"off"`. A positive integer. |
+| `upgrades_per_minute` | `60` | Connection upgrades of `/api/ws` a minute one source address may make: a positive integer, or `"off"`. Behind a trusted proxy (`[auth] trusted_proxies`) the forwarded address is the source. |
+| `link_bytes_per_second` | `33554432` (32 MiB) | Bytes a second one daemon link carries, in each direction on its own: a positive integer, or `"off"`. |
 
 `0`, a negative number or any string other than `"off"` stops the orchestrator at start with an
 error that names the key. The defaults apply when `[limits]` is absent.
@@ -523,10 +525,21 @@ input and resize (`terminal_input`, `terminal_resize`) take no token: the daemon
 cap bounds them instead. Each refusal adds to `micold_orchestrator_refusals_total{reason="session_rate"}`
 (see *Health and metrics*).
 
+An upgrade over `upgrades_per_minute` completes and is then closed with code 4429 and reason
+`rate_limited`, before the orchestrator reads any sign-in frame; the web client shows the same
+"too many requests" copy and reconnects after its normal backoff. Other addresses are served. Each
+one adds to `micold_orchestrator_refusals_total{reason="upgrade_rate"}`.
+
+`link_bytes_per_second` holds each daemon link within 10% of the value, in each direction
+separately: what a daemon sends to the orchestrator, and what the orchestrator sends to it, each
+against the same value. Traffic over it is slowed, never refused: a client's requests and terminal
+input toward a capped daemon wait their turn, its sessions stay open, and the other daemons' links
+are unaffected.
+
 The limits apply per orchestrator replica: with three replicas, the whole deployment accepts up to
 three times the value. With the Helm chart, set `orchestrator.limits.sessionRequestsPerSecond`
-(a number or `"off"`) and `orchestrator.limits.sessionRequestBurst`; the chart renders them into
-`[limits]`.
+(a number or `"off"`), `orchestrator.limits.sessionRequestBurst`, `orchestrator.limits.upgradesPerMinute`
+and `orchestrator.limits.linkBytesPerSecond`; the chart renders them into `[limits]`.
 
 ## Health and metrics (`--ops-addr`)
 

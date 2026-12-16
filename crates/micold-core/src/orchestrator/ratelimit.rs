@@ -85,6 +85,12 @@ impl<K: Hash + Eq + Clone> RateLimiter<K> {
     }
 }
 
+impl<K: Hash + Eq + Clone> super::limits::KeyedLimiter<K> for RateLimiter<K> {
+    fn hit(&mut self, key: &K, now_ms: u64) -> Result<(), Limited> {
+        Self::hit(self, key, now_ms)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

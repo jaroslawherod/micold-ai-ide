@@ -966,6 +966,9 @@ export class ApiError extends Error {
   }
 }
 
+/** The close code of a connection upgrade over the per-address limit (#1742, FR-003a): retried after the normal backoff. */
+export const RATE_LIMITED_CLOSE = 4429;
+
 // Transport seam (contracts/transport.md). The wire frame format belongs to #1732.
 export interface Transport {
   open(): void;

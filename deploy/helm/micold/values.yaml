@@ -107,6 +107,13 @@ orchestrator:
     sessionRequestsPerSecond: 20
     # The burst a connection may spend at once; ignored with "off". A positive integer.
     sessionRequestBurst: 100
+    # `/api/ws` connection upgrades a minute one source address may make: a positive integer, or
+    # "off". Over it, the upgrade completes and is closed 4429 `rate_limited`. Behind a trusted
+    # proxy the forwarded address counts.
+    upgradesPerMinute: 60
+    # Bytes a second one daemon link carries, each direction on its own (default 32 MiB): a
+    # positive integer, or "off". Traffic over it is slowed, never refused.
+    linkBytesPerSecond: 33554432
 
 link:
   # true: the daemon-link listener `[link_listener]` on `port` (mTLS, terminated by the
