@@ -1208,8 +1208,8 @@ jobs:
     # (pod 5, base 10, auth 14, tokens 19 min). Each shard pays ~4.5 min before its first test (runner setup, the
     # image load, the cluster, the chart, compiling micold-e2e), so the work is moved, not split into more shards:
     #   base    ops restart link refusal + the matrix (the placeholders network, ui are listed)   ~10 min
-    #   auth    auth, one release, the `signin::` module (#2633: the suite's 25 tests took 528 s whole)  ~10 min
-    #   auth2   auth, one release, everything but `signin::` (the other half of the same suite)       ~10 min
+    #   auth    auth, one release: `signin::` and the four `ops::a…` tests (#2633: the suite took 528 s whole)  ~8 min
+    #   auth2   auth, one release: the rest (`fresh::`, the other `ops::`, `refresh::`, `sockets::`)          ~8 min
     #   tokens  restart, then tokens `stateless::` only (453 s, two daemon restarts), then restart's pod-recovery
     #           case on the tokens release. Pod-recovery passes only after `stateless::` ran on the same cluster
     #           (without it: "a task was forgotten", run 49658472644, bug #2621), so the two stay together. ~14 min
@@ -1238,11 +1238,11 @@ jobs:
           - shard: auth
             suites: auth
             matrix: "0"
-            auth_args: "signin::"
+            auth_args: "signin:: ops::a"
           - shard: auth2
             suites: auth
             matrix: "0"
-            auth_args: "--skip signin::"
+            auth_args: "--skip signin:: --skip ops::a"
           - shard: tokens
             suites: restart,tokens
             matrix: "0"

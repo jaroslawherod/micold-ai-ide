@@ -163,8 +163,15 @@ for s in known:
 for s, runs in suite_args.items():
     if len(runs) > 1:
         # A suite split over shards: one libtest filter, the others its `--skip` complement.
-        filters = [a for _, a in runs if a and not a.startswith("--skip")]
-        skips = [a[len("--skip "):] for _, a in runs if a.startswith("--skip")]
+        # #2633: a filter may list several libtest filters ("signin:: ops::a"); its complement then skips each
+        # ("--skip signin:: --skip ops::a"). libtest matches substrings either way, so the two cover the suite.
+        def skipped(a):
+            w = a.split()
+            if not w or w[0::2] != ["--skip"] * len(w[0::2]) or len(w) % 2:
+                return None
+            return sorted(w[1::2])
+        filters = [sorted(a.split()) for _, a in runs if a and not a.startswith("--skip")]
+        skips = [skipped(a) for _, a in runs if a.startswith("--skip")]
         if len(filters) != 1 or len(skips) != len(runs) - 1 or any(k != filters[0] for k in skips):
             problems.append("suite %s is split over %s without one filter and its --skip complement" % (s, runs))
 # #2473, bug #2621: restart's pod-recovery case on the tokens release passes only after the tokens `stateless::`
