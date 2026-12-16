@@ -20,3 +20,13 @@ PR on green (`wait-merge.sh <n>`, squash), confirms the issue is closed, marks t
 sends its parent the `done` message of [messages.md](../schemas/messages.md): `result: merged`, `prs` with each PR number and
 merge `sha`, `issue`. It runs `scripts/autopilot/schema.sh validate done <file>` first; the bot
 answers an invalid one with `A <unit>: invalid <field>`. The bot does not merge for it.
+
+**Remove your own worktree after `DONE`.** Once the `done` message is sent, and the PR is merged
+(a unit with no PR, such as a plan or docs unit, needs none), the issue is closed (an epic left open
+for later milestones does not block it) and the worktree is clean (`git status --porcelain` empty,
+nothing unpushed), call `delete_worktree` on your own worktree with `stop_sessions: true`; a session
+may delete its own worktree, and this ends your session, so it is your last action. Do not delete
+with an open, red or unmerged PR, a dirty tree or an open `open_items`. If the call returns
+`needs_confirmation` and nobody answers, the session survives: leave the worktree and send the bot
+one more line, `worktree left: delete needs confirmation`. The `DONE` text says `removing own
+worktree` so the bot knows to expect either outcome. The bot's *Cleanup of done units* stays the fallback.
