@@ -11,13 +11,14 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2630
 - **Worktree branch**: feat/2630_mapped-mcp-upstreams-do-not-reach-sessions-outside
 - **Started**: 2026-12-16
-- **Phase**: design PR
-- **Next step**: design PR merge, then M1
+- **Phase**: M1
+- **Next step**: M1 implement (T001–T013), continue from Handover
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
+| #2651 | design (spec, plan, tasks) | merged | a8abb9476296bf2636e39c7e823c474b11cb7e90 |
 
 Base: origin/main at 748336af413aabac49ca98abe6ce85ff32e7a12b (no previous PR).
 
@@ -25,13 +26,26 @@ Base: origin/main at 748336af413aabac49ca98abe6ce85ff32e7a12b (no previous PR).
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T013 | full | Mapping change reaches running locations; restart with refresh in the web client | — | pending |
+| M1 | T001–T013 | full | Mapping change reaches running locations; restart with refresh in the web client | — | running |
 | M2 | T014–T023 | full | Binding notice in the app; delete leaves nothing behind | — | pending |
 
 ## Tasks
 
 | Task | Assignee (unit, session) | Model, effort | Executes | State | PR | Gates run | Gates excluded |
 |---|---|---|---|---|---|---|---|
+| T001 | M1 unit | opus, high | unit | pending | — | scoped-gate.sh (fmt, clippy, tests of changed crates); targeted orchestrator tests | full gate, workspace tests: CI; sandbox real-runtime: CI on demand |
+| T002 | M1 unit | opus, high | unit | pending | — | scoped-gate.sh (fmt, clippy, tests of changed crates); targeted orchestrator tests | full gate, workspace tests: CI; sandbox real-runtime: CI on demand |
+| T003 | M1 unit | opus, high | unit | pending | — | scoped-gate.sh (fmt, clippy, tests of changed crates); targeted orchestrator tests | full gate, workspace tests: CI; sandbox real-runtime: CI on demand |
+| T004 | M1 unit | opus, high | unit | pending | — | scoped-gate.sh (fmt, clippy, tests of changed crates); targeted orchestrator tests | full gate, workspace tests: CI; sandbox real-runtime: CI on demand |
+| T005 | M1 unit | opus, high | unit | pending | — | mise run test-core; scoped-gate.sh | full gate, workspace tests: CI; sandbox real-runtime: CI on demand |
+| T006 | M1 unit | opus, high | unit | pending | — | scoped-gate.sh (fmt, clippy, tests of changed crates); targeted orchestrator tests | full gate, workspace tests: CI; sandbox real-runtime: CI on demand |
+| T007 | M1 unit | opus, high | unit | pending | — | mise run test-core; mise run api-types; scoped-gate.sh | full gate, workspace tests: CI; sandbox real-runtime: CI on demand |
+| T008 | M1 unit | opus, high | unit | pending | — | scoped-gate.sh (fmt, clippy, tests of changed crates); targeted orchestrator tests | full gate, workspace tests: CI; sandbox real-runtime: CI on demand |
+| T009 | M1 unit | opus, high | unit | pending | — | scoped-gate.sh (fmt, clippy, tests of changed crates); targeted orchestrator tests | full gate, workspace tests: CI; sandbox real-runtime: CI on demand |
+| T010 | M1 unit | opus, high | unit | pending | — | mise run client-test | Rust gates: no Rust change |
+| T011 | M1 unit | opus, high | unit | pending | — | mise run client-test; tsc, eslint | Rust gates: no Rust change |
+| T012 | M1 unit | opus, high | unit | pending | — | e2e crate compiles (scoped-gate.sh); client-e2e if stack available | e2e full run: CI client-e2e-stack |
+| T013 | M1 unit | opus, high | unit | pending | — | check-doc-set-complete.sh | Rust and client gates: docs only |
 
 ## Decisions
 
@@ -67,7 +81,18 @@ Base: origin/main at 748336af413aabac49ca98abe6ce85ff32e7a12b (no previous PR).
 
 ## Handover
 
-None.
+M1 unit 1 (opus, high) handed over at 136k context before writing code: the brief and code survey filled it.
+Done: `branch-start.sh 2651` merged origin/main (merge commit 8833cc210); #2651 merge SHA recorded; Tasks rows and gate lists written (state pending). Nothing implemented, nothing ticked, no PR.
+
+Next step: write `specs/2630-mapped-upstreams-all-sessions/tdd/test-list.md` (none exists; derive it at the milestone unit as `specs/daemon-config-file/tdd/test-list.md` did, behaviors marked into tasks), then `speckit-implement` "Milestone M1 only: tasks T001–T013" (its mandatory `tdd.run` before-hook stops without the list). Use targeted tests only (no workspace run, unit rules override the hook's full-suite step). Consider delegating T010/T011/T013 to `autopilot-worker` (sonnet) to keep context down.
+
+Code survey (saves the re-read):
+- `crates/micold-daemon/src/orchestrator/directory.rs`: `enum Hold` ~812 (Begin/Restore/Change); `InProcess::create` 1286 (`welcome`, `find_location` -> `(found, dir, _)`, `hold_location(.., &Placed::of(found), dir, Hold::Begin)`); `hold_location` 1509 (Change sends even an empty order; Begin books `shared.tasks().begin/running`); `dismiss_oom` 1641 is the Ping/Pong pattern to copy; `rename` 1610 shows `find_session(&catalog, session)` -> `(project, summary)` with `summary.worktree_dir`; `rehold_project` 2199 is what `project_changed` (trait 369, impl 4519) runs; trait default methods ~180-240 (`end_session`, `dismiss_lost_to_oom` -> add `restart_session` beside them, impl ~4390).
+- `ws.rs`: `RequestBody::EndSession` 1021, `DismissLostToOom` 1206, `MapProjectUpstreams` 1460.
+- `client_api/classify.rs`: names list 39, role group 175-177 (`EndSession`, `DismissLostToOom`), sample bodies 283 (`"end_session" | ... => ","daemon":"d","session":"s"`).
+- `task_book.rs`: `TaskRow {daemon, task, project, identity, path, dir, state}`; `held_of` 308 filters `is_location`; unit tests at 385 with a `begin(book, daemon, name, project, dir)` helper (uses `TaskId::for_location`; a work-order task needs another `TaskId`).
+- Tests: `tests/orchestrator/ws_session_token.rs` helpers `project_of`, `create`, `end`, `session`, `served`, `eventually`, `holds`; `a_session_holds_its_projects_upstream_credentials_with_its_location_task` 408 is the T001 base (add upstream + map + create). `ws_upstreams.rs` has `audit_rows`, `walk`, `add`, `ask` (asserts no value in replies).
+- Binding file: `state.rs` `tool_server_binding` 2572 needs `catalog.tool_server_enabled()` and a `ToolServer` (`set_tool_server`, see `tests/support/mcp.rs:116`) and `with_relay_servers` 2626 needs `set_relay` (`Relay::bind` + `mcp_relay::serve`, pattern in `tests/mcp_relay.rs` `rig_leased`, fake upstream `fake_upstream` there). Upstream URL may be `http://127.0.0.1:<port>` (loopback allowed by `UpstreamUrl::parse`). The orchestrator fixtures (`ws_clone_token::daemon`) do not set a tool server or relay: T001 must add them to the linked daemon's state.
 
 ## Open escalation
 
