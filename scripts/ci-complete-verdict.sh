@@ -18,7 +18,7 @@
 # not run at all (no result, cancelled) is already BLOCKED by `check`.
 #
 # Sharding and fail fast (#2382 M4b): `test-build` (the nextest archive) is a Rust job when $SHARDS > 1
-# and may only be skipped otherwise; `test-extra` (core alone, doctests, budgets) is a Rust job.
+# and may only be skipped otherwise. The core alone, doctests and budgets run in the last `test` leg (#2619).
 # `real-runtime-build` (#2623) archives the tests `sandbox-runtime` and `ssh-remote` run; when it
 # fails they are skipped, so its own failure is what blocks.
 # On-demand e2e (#2475): `client-e2e-stack`, `e2e-images` (#2473, the images the next five load), `kube-e2e`, `kube-prod-e2e`, `kube-policy`, `compose-example` and `local-stack-kind` run on a pull request only
@@ -134,7 +134,6 @@ client_check client-e2e "${CLIENTE2E:-}"
 e2e_check client-e2e-stack "${CLIENTE2ESTACK:-}"
 rust_check test "${TEST:-}"
 if [ "${SHARDS:-1}" -gt 1 ] 2>/dev/null; then rust_check test-build "${TESTBUILD:-}"; else check test-build "${TESTBUILD:-}"; fi
-rust_check test-extra "${TESTEXTRA:-}"
 printf 'info     %-18s %s\n' fail-fast "${FAILFAST:-}"
 rust_check linux-daemons "${LINUXDAEMONS:-}"
 check real-runtime-build "${REALRUNTIMEBUILD:-}"
@@ -166,7 +165,7 @@ if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     echo "| job | result | gated |"
     echo "| --- | --- | --- |"
     for row in "classify:${CLASSIFY:-}" "lint:${LINT:-}" "shell suites:${SHELLSUITES:-}" "client:${CLIENT:-}" "client-e2e:${CLIENTE2E:-}" \
-      "client-e2e-stack:${CLIENTE2ESTACK:-}" "test:${TEST:-}" "test-build:${TESTBUILD:-}" "test-extra:${TESTEXTRA:-}" "linux-daemons:${LINUXDAEMONS:-}" \
+      "client-e2e-stack:${CLIENTE2ESTACK:-}" "test:${TEST:-}" "test-build:${TESTBUILD:-}" "linux-daemons:${LINUXDAEMONS:-}" \
       "real-runtime-build:${REALRUNTIMEBUILD:-}" "sandbox-runtime:${SANDBOX:-}" "ssh-remote:${SSHREMOTE:-}" "kube-chart:${KUBECHART:-}" \
       "e2e-images:${E2EIMAGES:-}" "kube-e2e:${KUBEE2E:-}" "kube-prod-e2e:${KUBEPRODE2E:-}" "kube-policy:${KUBEPOLICY:-}" "compose-example:${COMPOSEEXAMPLE:-}" "local-stack-kind:${LOCALSTACKKIND:-}" "docs:${DOCS:-}" \
       "assertions:${ASSERTIONS:-}"; do

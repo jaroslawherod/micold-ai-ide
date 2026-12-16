@@ -108,7 +108,7 @@ export interface OrchestratorApi {
   dismissEnvNotice(daemon: DaemonId): Promise<void>;
   /** The daemon-wide environment allowlist (`session.env_allowlist` of its configuration) and whether it may be changed (#2175, FR-045). */
   getDaemonEnvAllowlist(daemon: DaemonId): Promise<DaemonEnvAllowlist>;
-  /** Replaces the daemon-wide allowlist in the daemon's configuration file; resolves with it read back. A reserved name is refused `env_reserved`, a malformed one `env_name_invalid`, a daemon without a file or a container or pod daemon `not_editable`, one too old `unsupported`; nothing is saved then. */
+  /** Replaces the daemon-wide allowlist in the daemon's configuration file; resolves with it read back. A reserved name is refused `env_reserved`, a malformed one `env_name_invalid`, a daemon without a file or one whose image or chart fixes it (a pod daemon) `not_editable`, one too old `unsupported`; nothing is saved then. */
   setDaemonEnvAllowlist(daemon: DaemonId, names: string[]): Promise<DaemonEnvAllowlist>;
   /** Forgets a project: its running sessions stop, no file is removed; the feed removes it. */
   forgetProject(daemon: DaemonId, project: ProjectId): Promise<void>;
@@ -425,13 +425,13 @@ export interface StartupScript {
   exportEnv: boolean;
 }
 
-/** The answer to `getDaemonEnvAllowlist` and `setDaemonEnvAllowlist`: `editable` is false for a daemon with no configuration file and for a container or pod daemon. */
+/** The answer to `getDaemonEnvAllowlist` and `setDaemonEnvAllowlist`: `editable` is false for a daemon with no configuration file and for a daemon whose image or chart fixes its configuration (a pod daemon). */
 export interface DaemonEnvAllowlist {
   editable: boolean;
   names: string[];
 }
 
-/** The answer to `getStartupScript` and `setStartupScript`: `editable` is false for a daemon with no configuration file and for a container or pod daemon. */
+/** The answer to `getStartupScript` and `setStartupScript`: `editable` is false for a daemon with no configuration file and for a daemon whose image or chart fixes its configuration (a pod daemon). */
 export interface DaemonStartupScript {
   editable: boolean;
   script?: StartupScript;
