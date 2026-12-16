@@ -24,13 +24,13 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| 1 | clarify | FR-004: role of user-created sessions and worktrees | worker | agent-resolved | specs/2286-orchestrator-bots/plan.md#Decisions, M3, M12a |
-| 2 | clarify | FR-007: role of records stored before this feature | worker | agent-resolved | specs/2286-orchestrator-bots/plan.md#Rollout and migration |
+| M1 | T001-T017 | full | Daemon stores a coordinator or worker role and a depth at creation (always worker for now), `neighbourhood` reports the stored values, `Role::of` removed from code, tool descriptions, user guide and skill. Starts from main after PR #2605 merges. | none yet | not started |
 
 ## Tasks
 
 | Task | Assignee (unit, session) | Model, effort | Executes | State | PR | Gates run | Gates excluded |
 |---|---|---|---|---|---|---|---|
+| T001-T017 | unassigned (M1) | | | pending | | | |
 
 ## Decisions
 
@@ -39,6 +39,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | 1 | clarify | FR-004: role of user-created sessions and worktrees | worker | agent-resolved | specs/2286-orchestrator-bots/plan.md#Decisions, M3, M12a |
 | 2 | clarify | FR-007: role of records stored before this feature | worker | agent-resolved | specs/2286-orchestrator-bots/plan.md#Rollout and migration |
 | 3 | plan | Design: role-only `worktree_roles` map for link-less worktrees (not a link to `default`); `Standing` type with a worker-only constructor; builds on #2605 | agent-resolved | research.md R3, R4 |
+| 4 | tasks | One milestone for US1-US3: T002 removes `Role::of`, which the report uses, so the stories cannot ship apart without a red main | agent-resolved | tasks.md, Implementation Strategy |
 
 ## Review rounds
 
