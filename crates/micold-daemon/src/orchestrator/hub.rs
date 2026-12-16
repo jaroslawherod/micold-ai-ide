@@ -8,8 +8,10 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
 
 use bytes::Bytes;
+use micold_core::orchestrator::limits::{ByteBucket, Limit};
 use micold_core::orchestrator::revocation::Revoked;
 use micold_core::orchestrator::route::{ClientId, ClientKey, DroppedRoute, RouteTable};
 use micold_core::orchestrator::{Accept, BacklogBound, ConnPosition, ConnResume, Receiver};
@@ -42,6 +44,16 @@ pub struct LinkOut {
     pub tx: mpsc::Sender<Bytes>,
     /// Poked by [`Hub::reset_link`]: the link's loop then closes its transport (#2061 M5g3a).
     reset: Arc<Notify>,
+    /// What the link may still carry, each direction on its own (#1742, FR-005); none when the
+    /// cap is off.
+    bandwidth: Option<LinkBandwidth>,
+}
+
+/// One link's two byte buckets (#1742, FR-005): daemon to orchestrator, and back.
+#[derive(Clone)]
+struct LinkBandwidth {
+    inbound: ByteBucket,
+    outbound: ByteBucket,
 }
 
 struct RouteOut {
@@ -86,13 +98,26 @@ struct Inner {
     /// Daemons whose link was lost while they had routes, each with the token of that loss: the
     /// routes wait for a relink to resume them, or for `RESUME_WINDOW` to end them (#1730).
     parked: HashMap<WireDaemonId, u64>,
+    /// The bytes per second each link may carry in each direction; none is no cap.
+    link_rate: Option<std::num::NonZeroU32>,
 }
 
 /// The shared routing state.
-#[derive(Default)]
 pub struct Hub {
     inner: Mutex<Inner>,
     next_id: AtomicU64,
+    /// The buckets' clock starts here.
+    origin: Instant,
+}
+
+impl Default for Hub {
+    fn default() -> Self {
+        Self {
+            inner: Mutex::default(),
+            next_id: AtomicU64::default(),
+            origin: Instant::now(),
+        }
+    }
 }
 
 /// What opening or finding a route for a client frame came to.
@@ -115,6 +140,61 @@ impl Hub {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
+    fn now_ms(&self) -> u64 {
+        u64::try_from(self.origin.elapsed().as_millis()).unwrap_or(u64::MAX)
+    }
+
+    /// Cap each daemon link at `rate` bytes per second in each direction from now on (#1742,
+    /// FR-005); links already up keep what they have.
+    pub fn set_link_rate(&self, rate: Limit) {
+        self.lock().link_rate = match rate {
+            Limit::Off => None,
+            Limit::On(rate) => Some(rate),
+        };
+    }
+
+    /// Whether links are capped at all.
+    pub fn link_capped(&self) -> bool {
+        self.lock().link_rate.is_some()
+    }
+
+    /// A new link entry's buckets, full.
+    fn bandwidth(&self, inner: &Inner) -> Option<LinkBandwidth> {
+        let now = self.now_ms();
+        inner.link_rate.map(|rate| LinkBandwidth {
+            inbound: ByteBucket::new(rate, now),
+            outbound: ByteBucket::new(rate, now),
+        })
+    }
+
+    /// Charge `bytes` read from `daemon`'s link against its inbound cap: how long its read loop
+    /// waits before reading the next frame (FR-005). Zero when uncapped.
+    pub fn charge_inbound(&self, daemon: &WireDaemonId, bytes: usize) -> Duration {
+        let now = self.now_ms();
+        let mut guard = self.lock();
+        guard
+            .links
+            .get_mut(daemon)
+            .and_then(|link| link.bandwidth.as_mut())
+            .map_or(Duration::ZERO, |b| b.inbound.charge(bytes, now))
+    }
+
+    /// When the next frame bound for `daemon` may be taken so its outbound traffic stays within
+    /// the cap: none when it may be taken now (FR-005). Callers wait on this instead of
+    /// [`Self::to_daemon`], which never waits.
+    pub fn outbound_ready_at(&self, daemon: &WireDaemonId) -> Option<Instant> {
+        let now = self.now_ms();
+        let owed = self
+            .lock()
+            .links
+            .get(daemon)?
+            .bandwidth
+            .as_ref()?
+            .outbound
+            .owed(now);
+        (!owed.is_zero()).then(|| Instant::now() + owed)
+    }
+
     fn id(&self) -> u64 {
         self.next_id.fetch_add(1, Ordering::Relaxed) + 1
     }
@@ -124,12 +204,14 @@ impl Hub {
     /// Routes already open stay as they are; a relinking daemon uses [`Self::link_up`].
     pub fn register_link(&self, daemon: &WireDaemonId, tx: mpsc::Sender<Bytes>) -> u64 {
         let generation = self.id();
+        let mut inner = self.lock();
         let link = LinkOut {
             generation,
             tx,
             reset: Arc::default(),
+            bandwidth: self.bandwidth(&inner),
         };
-        self.lock().links.insert(daemon.clone(), link);
+        inner.links.insert(daemon.clone(), link);
         generation
     }
 
@@ -246,12 +328,14 @@ impl Hub {
         let (resumed, ended) = {
             let mut guard = self.lock();
             let inner = &mut *guard;
+            let bandwidth = self.bandwidth(inner);
             inner.links.insert(
                 daemon.clone(),
                 LinkOut {
                     generation,
                     tx: link.clone(),
                     reset: Arc::default(),
+                    bandwidth,
                 },
             );
             inner.parked.remove(daemon);
@@ -493,9 +577,22 @@ impl Hub {
         let slow = {
             let mut guard = self.lock();
             let state = &mut *guard;
+            let len = frame.len();
             match state.out.get(&slot) {
                 None => return,
-                Some(out) if out.to_link.try_send(frame).is_ok() => return,
+                Some(out) if out.to_link.try_send(frame).is_ok() => {
+                    // Counted against the cap, never refused: the sender waits on
+                    // `outbound_ready_at`.
+                    let now = self.now_ms();
+                    if let Some(b) = state
+                        .links
+                        .get_mut(&key.daemon)
+                        .and_then(|link| link.bandwidth.as_mut())
+                    {
+                        b.outbound.charge(len, now);
+                    }
+                    return;
+                }
                 Some(_) => {}
             }
             let out = state.out.remove(&slot).expect("just found");

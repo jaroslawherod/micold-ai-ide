@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1742
 - **Worktree branch**: feat/1742_triage-health-metrics
 - **Started**: 2026-12-08
-- **Phase**: M2
-- **Next step**: M2: round-2 verdicts recorded, wait-merge.sh 2565
+- **Phase**: M3
+- **Next step**: M3: PR opened by the orchestrator (branch wip-1742 committed, not pushed); then wait-merge, then M4
 
 ## Pull requests
 
@@ -19,15 +19,16 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|
 | #2358 | Design | merged | 7b222c32a92daa24ea680f617b8217018c7f3b71 |
 | #2516 | M1 | merged | 58bf03a0bfee4cb99d9df4d44bbda5650611ad99 |
-| #2565 | M2 | open | — |
+| #2565 | M2 | merged | f3ce19c1c61d083f78421fbdefc47310c272383b |
+| — | M3 | not pushed (branch wip-1742) | — |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
 | M1 | T001–T014 | full | Metrics on the ops listener | #2516 | merged |
-| M2 | T015–T025 | full | Per-session request limit (rate_limited) | #2565 | in review |
-| M3 | T026–T037 | full | Upgrade limit (4429) and link bandwidth cap | — | pending |
+| M2 | T015–T025 | full | Per-session request limit (rate_limited) | #2565 | merged |
+| M3 | T026–T037 | full | Upgrade limit (4429) and link bandwidth cap | — | in review |
 | M4 | T038–T050 | full | Graceful shutdown on SIGTERM | — | pending |
 
 US2 split along its scenarios (2.1–2.4/2.6 vs 2.5/2.7): ~23 tasks. US3 kept whole (13 tasks): its scenarios share one drain sequence and the client/daemon reconnect handling must ship with the 1012 notice. Polish T051 (quickstart §B, no code) is left to the close unit.
@@ -40,6 +41,7 @@ US2 split along its scenarios (2.1–2.4/2.6 vs 2.5/2.7): ~23 tasks. US3 kept wh
 | D2 | clarify | Bandwidth cap: both directions together or each separately? | Each direction separately; one configured value applies to each (FR-005, US2.7, SC-005) | user | AskUserQuestion 2026-12-10 |
 | D3 | M1 | T006: test `/metrics` absent on link and enrollment ports in the `orchestrator` suite? | Only the client API port is probed in process; the link and enrollment listeners are mTLS servers in the `orchestrator_tls` harness and take no `Metrics` render path (served by construction); the kind ops suite has no API port, so T008 checks the ops port only | unit | crates/micold-daemon/tests/orchestrator/metrics.rs |
 | D4 | M1 | Run a 4th M1 unit (CI mutant survivor at metrics.rs:137, `+` -> `*` in `bytes_index`)? | Yes: add a test pinning each (Channel, Direction) pair to its own index; shards 1-3 cancelled by the 45 min timeout, mutants job advisory | user/supervisor | owner decision "resume 1", 2026-12-13; CI run 49162141967 on #2516 |
+| D5 | M3 red CI (run 49878957329) | The kind `tokens`/`pod` suites close with 4429: harness or product? | Harness. The suites reach the client API by `kubectl port-forward`, so every simulated client has source 127.0.0.1 and one suite opens more than 60 sockets a minute. The per-address default of 60 is FR-003a, and behind a real gateway the forwarded address counts once the operator lists the proxy in `auth.trusted_proxies` (values.yaml, orchestrator-mode.md), so there is no product defect. `ci/e2e.yaml` (read by every `e2e-kind.sh` install) now sets `orchestrator.limits.upgradesPerMinute: 6000` (raised, not off, so the limiter stays in the path); the default stays proved by `chart-defaults.test.sh` and `ws_upgrade_limit.rs`. The real-stack Playwright job is not affected: `local-stack.sh` writes no `[limits]`, one worker runs 38 tests over ~10 min per browser (apps/client/playwright.stack.config.ts), about 4 upgrades a minute. | autopilot | log 49878957329 jobs `tokens`, `pod`: 3 and 10 `4429` lines, panics at tests/tokens/support.rs:50 |
 
 ## Review rounds
 
@@ -63,9 +65,12 @@ US2 split along its scenarios (2.1–2.4/2.6 vs 2.5/2.7): ~23 tasks. US3 kept wh
 | Review B M1 | 3 | M1 | 2cedd1af1623f08b68c007328d40840308ca6642 | a69b577d6285be805f97612941f98e51f9be24b2:9b40f5eae54427f80ee475bd081c616c0bc5ae8e | CLEAN (fix diff 9b40f5eae..HEAD, mutant bytes_index test, sonnet): 1 MINOR (reviewer could not run the test under the build lock; unit ran it: metrics 6 passed, red against the + -> * mutant) |
 | Review A M1 | 3 | M1 | 2cedd1af1623f08b68c007328d40840308ca6642 | a69b577d6285be805f97612941f98e51f9be24b2:9b40f5eae54427f80ee475bd081c616c0bc5ae8e | CLEAN (fix diff 9b40f5eae..HEAD, mutant bytes_index test, scoped, sonnet): 1 MINOR (render-order assertion; declined, GOLDEN pins render order) |
 | Review A M2 | 1 | M2 | 1bd22318ccadeb0d35356ddfae97e743d2691729 | 179e165037fe7cc8c00a610c38671525237255c8:c101a93a5b631ec0a2ccef0266d76ffdce11f05b | MINOR-ONLY: 1 important declined (malformed counter semantics unchanged), 5 nits declined or fixed prose |
+| Review A M3 | 1 | working tree, code-review high | n/a | n/a | CHANGES then fixed: 3 important (ws wait is by design; inbound wait now capped at half the liveness deadline; `drained` only on a capped link), nits fixed (IPv6 /64 key, daemons map cleanup, charge only after a queued frame, cycle-log rows, comment); rest in drift-M3.md |
+| Review B M3 | 1 | M3 | n/a | 3bf93af92a5e5f9dee22535d9903b057e989ea18:6c04a086e831815a76a0898ea0b76a6ae9453f58 | CHANGES then fixed: F1 MAJOR (T029 gained the outbound-with-inbound-load, request-toward-capped-daemon and terminal-output cases), F2 red run for T028/T034 recorded and T030/T036 deviation accepted, F3 drift-M3.md line, F4 doc comments moved |
 | Review B M2 | 1 | M2 | 1bd22318ccadeb0d35356ddfae97e743d2691729 | 179e165037fe7cc8c00a610c38671525237255c8:c101a93a5b631ec0a2ccef0266d76ffdce11f05b | MINOR-ONLY after prose-only fixes: drift-M2.md, gates, cycle-log rows; ws_rate_limit 6 passed run by unit |
 | Review A M2 | 2 | M2 | d8d4ad2f13f6ec21563d9133557450f76a87700b | f704a288a5e68af3a1ccb0463b6bed0f29e78e39:3ccc66f528aba604e4f689300bf4d85660c3bb2a | CLEAN (fix diff since 1bd22318c: mock test 20b16229f, merge resolution ApiOptions jira+limits; scoped, sonnet; no findings) |
 | Review B M2 | 2 | M2 | d8d4ad2f13f6ec21563d9133557450f76a87700b | f704a288a5e68af3a1ccb0463b6bed0f29e78e39:3ccc66f528aba604e4f689300bf4d85660c3bb2a | MINOR-ONLY (fix diff, sonnet): F1 drift-M2.md lacked mockProjects.test.ts, fixed prose only; jest rateLimitNext 1 passed |
+| B (conformance, sonnet) | 2 | M3 | 769bd106ea06c4ca6a41da1aad79b4e71ece7f63 | e56707617ec0cb1d16227d953f941c6b60306946:769bd106ea06c4ca6a41da1aad79b4e71ece7f63 | MINOR-ONLY request test does not assert the cap (optional) |
 
 ## Declined review findings
 
@@ -87,6 +92,13 @@ US2 split along its scenarios (2.1–2.4/2.6 vs 2.5/2.7): ~23 tasks. US3 kept wh
 - Run: `cargo test -p micold-daemon --lib orchestrator::config` (24 pass), `--test orchestrator ws_rate_limit` (6 pass), core limits tests (5), `tsc --noEmit` in apps/client (clean), scoped gate (fmt, clippy, tests of changed crates).
 - Excluded: helm chart test and schema (helm not installed here; CI `kube-chart` runs them), client jest (jest-environment-jsdom absent in this worktree; CI), Playwright `rate-limit.spec.ts` (CI), workspace tests (CI).
 
+## Gates (M3)
+
+- Run: `cargo test -p micold-core --lib orchestrator::limits` (9 pass), `--test orchestrator ws_upgrade_limit link_bandwidth ws_rate_limit ws_terminal` (all pass; outbound red seen first, 2.34x the cap, fixed by `TerminalHandle::drained`), `cargo fmt --all`, `cargo clippy --workspace --all-targets -D warnings`, client jest `connection BrowserTransport RealOrchestratorApi` (47 pass), `tsc --noEmit` in packages/protocol and apps/client (clean).
+- Excluded: helm chart tests (helm not installed; CI), Playwright `rate-limit.spec.ts` (CI), workspace tests (CI), `test-core` whole run (limits tests run directly).
+
+- Red CI run 49878957329 (shard 4/4, `terminal_input_above_the_cap_is_slowed_to_it_and_never_busy`): 1870005 bytes "in 5s" = 9.35x. Root cause is the test, not the cap: the run took 49.3s, so the flood loop ran ~46.7s on the loaded coverage runner (1870005 / 40000 B/s = 46.75s), i.e. the link carried 41.5 KB/s, within 4% of the cap. The assertion divided by the nominal `WINDOW` instead of the window that ran. Fix: `assert_held_to_the_cap` takes the measured window (test-only, no product change, so no review A). Not reproduced locally (3 runs plain, 3 under 8 busy loops, all pass).
+
 ## Handover
 
 None.
@@ -97,6 +109,7 @@ None.
 
 ## Follow-ups not done
 
+- `local stack on kind (linux)` red on 9c9fbf01e ("the node has no docker.io/library/micold-daemon:local after kind load", scripts/local-stack-kind.sh:221): not this diff. The PR touches no Dockerfile, image or kind script; image-smoke passed on the same daemon image just before; the job is green on main's recent runs (49871148068, 49802259696). A containerd import flake after `kind load`; re-run first, and if it repeats on main open a separate issue.
 - speckit-analyze F6: plan.md now states unix-socket links get the socket close as their reconnect notice (no 1012); spec unchanged.
 
 <Defects found outside this flow's work, scope deliberately cut, etc. Copied into the handoff.>

@@ -622,6 +622,8 @@ where
     let mut open = true;
     let mut expired = false;
     let mut nonce = 0_u64;
+    // The next frame is read no sooner than this: the daemon's link is held to its cap (FR-005).
+    let mut read_after = tokio::time::Instant::now();
     let mut end = |open: &mut bool| {
         drop(linked.take());
         if std::mem::take(open) {
@@ -635,7 +637,14 @@ where
     };
     loop {
         tokio::select! {
-            frame = stream.next(), if open => {
+            frame = async {
+                // Only while the cap holds the link back: a timer that is already due still costs a
+                // driver tick, which a link that is not capped must not pay on every frame.
+                if read_after > tokio::time::Instant::now() {
+                    tokio::time::sleep_until(read_after).await;
+                }
+                stream.next().await
+            }, if open => {
                 // A read error, like the end of the stream, is silence: the deadline runs out
                 // first, so the record turns `offline` and the loop ends after that.
                 let Some(Ok(payload)) = frame else {
@@ -647,6 +656,11 @@ where
                     continue;
                 };
                 metrics.add_bytes(Channel::Link, Direction::In, payload.len() as u64);
+                // Never longer than half the liveness deadline: a link held back must not read as silent.
+                let held = hub
+                    .charge_inbound(daemon, payload.len())
+                    .min(micold_core::protocol::keepalive::LIVENESS_DEADLINE / 2);
+                read_after = tokio::time::Instant::now() + held;
                 if std::mem::take(&mut expired) {
                     // Silent, not gone: its routes never left this link (#1730).
                     hub.unpark(daemon);

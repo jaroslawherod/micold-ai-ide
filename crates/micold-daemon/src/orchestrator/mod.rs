@@ -681,6 +681,7 @@ async fn start_authn(
     )));
     api.options.auth_http = Some(Arc::new(http));
     api.options.auth_timeout = auth.settings.socket_auth_timeout;
+    api.options.trusted_proxies = auth.settings.trusted_proxies.clone();
     api.options.authenticator = Some(Arc::clone(&authenticator) as Arc<dyn authn::Authenticator>);
     #[cfg(feature = "auth-test-control")]
     {
@@ -1175,6 +1176,12 @@ async fn serve_all(
     .map_err(io::Error::other)?
     .map_err(io::Error::other)?;
     let (_saving, shared) = started(clock, store, Registry::restore(loaded), metrics)?;
+    if let Some(api) = &api {
+        // Each daemon link is held to this many bytes a second in each direction (FR-005).
+        shared
+            .hub()
+            .set_link_rate(api.options.limits.link_bytes_per_second);
+    }
     if let Some(enrollment) = enrollment {
         shared.attach_enrollment(enrollment);
     }

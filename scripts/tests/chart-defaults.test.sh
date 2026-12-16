@@ -66,6 +66,14 @@ render limonly --set orchestrator.limits.sessionRequestsPerSecond=off
 check "a non-default limit alone renders the config" "$work/limonly.yaml" '^ +session_requests_per_second = "off"$'
 render limburst --set orchestrator.limits.sessionRequestBurst=7
 check "a non-default burst alone renders the config" "$work/limburst.yaml" '^ +session_request_burst = 7$'
+check "limits default: upgrades_per_minute = 60" "$work/lim.yaml" '^ +upgrades_per_minute = 60$'
+check "limits default: link_bytes_per_second = 32 MiB" "$work/lim.yaml" '^ +link_bytes_per_second = 33554432$'
+render upoff --set orchestrator.limits.upgradesPerMinute=off
+check "a non-default upgrade limit alone renders the config" "$work/upoff.yaml" '^ +upgrades_per_minute = "off"$'
+render linkcap --set orchestrator.limits.linkBytesPerSecond=1000000
+check "a non-default link cap alone renders the config" "$work/linkcap.yaml" '^ +link_bytes_per_second = 1000000$'
+rejects "a zero upgrade limit is refused" upzero 'upgradesPerMinute' --set orchestrator.limits.upgradesPerMinute=0
+rejects "a zero link cap is refused" linkzero 'linkBytesPerSecond' --set orchestrator.limits.linkBytesPerSecond=0
 rejects "a zero rate is refused" limzero 'sessionRequestsPerSecond' --set orchestrator.limits.sessionRequestsPerSecond=0
 rejects "a zero burst is refused" limburst0 'sessionRequestBurst' --set orchestrator.limits.sessionRequestBurst=0
 
