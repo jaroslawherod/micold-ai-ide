@@ -57,7 +57,7 @@ pub(crate) async fn session(ws: &mut Ws, id: u64, project: &str) -> String {
     created["session"].as_str().unwrap().to_owned()
 }
 
-fn served(d: &crate::linked_daemon::Daemon, project: &str) -> Option<String> {
+pub(crate) fn served(d: &crate::linked_daemon::Daemon, project: &str) -> Option<String> {
     match d.state.task_tokens().answer_at(
         &TaskId::for_location(&format!("{project}#")),
         Instant::now(),

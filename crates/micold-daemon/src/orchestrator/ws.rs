@@ -1479,7 +1479,7 @@ impl Connection {
                 // A changed set re-orders the project's running locations (#2630, FR-006,
                 // FR-009, research R2): a new upstream is held, an unmapped one's token dropped.
                 if changed.load(std::sync::atomic::Ordering::Relaxed) {
-                    self.directory.project_changed(&identity).await;
+                    self.directory.project_upstreams_changed(&identity).await;
                 }
                 body
             }

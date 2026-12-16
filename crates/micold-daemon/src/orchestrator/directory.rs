@@ -381,6 +381,12 @@ pub trait LinkDirectory: Send + Sync {
         let _ = identity;
         async {}.boxed()
     }
+    /// The upstream credentials mapped to project `identity` changed, nothing else (#2630, FR-006):
+    /// work in hand there is handed them; its git token stays, being still the one mapped.
+    fn project_upstreams_changed<'a>(&'a self, identity: &'a str) -> BoxFuture<'a, ()> {
+        let _ = identity;
+        async {}.boxed()
+    }
     /// The upstream credential `name` changed: `Some(value)` replaced its value, `None` removed it
     /// (#2175 M16, FR-042). Every daemon holding it for work in hand is told.
     fn upstream_changed<'a>(
@@ -2261,8 +2267,10 @@ impl InProcess {
     /// one where none was) to the sessions already there: they keep the task's socket and ask it
     /// on their next git command. A task is told on its own conversation, kept until the daemon
     /// answers; a session started with no task (the project mapped nothing then) has no socket to
-    /// serve and takes it on its next start.
-    async fn rehold_project(&self, identity: &str) {
+    /// serve and takes it on its next start. `upstreams_only`: only the project's upstream mapping
+    /// changed, so a daemon refusing it `upstream_unsupported` keeps serving the git token it holds,
+    /// which is still the one the project maps (#2630 review A F1).
+    async fn rehold_project(&self, identity: &str, upstreams_only: bool) {
         for row in self.shared.tasks().held_of(identity) {
             let found = Placed {
                 identity: &row.identity,
@@ -2282,6 +2290,10 @@ impl InProcess {
             }
             .await;
             if let Err(err) = sent {
+                if upstreams_only && err.reason.as_deref() == Some("upstream_unsupported") {
+                    tracing::warn!(daemon = %row.daemon, project = %row.project, error = %err.message, "a running location was not handed its project's new upstreams; it keeps its git token");
+                    continue;
+                }
                 tracing::warn!(daemon = %row.daemon, project = %row.project, error = %err.message, "a running location was not handed its project's new token");
                 // The new order was refused (an ambiguous choice, an upstream the daemon cannot
                 // take): the old token must not go on being served, nor the note point at it.
@@ -4591,7 +4603,11 @@ impl LinkDirectory for InProcess {
     }
 
     fn project_changed<'a>(&'a self, identity: &'a str) -> BoxFuture<'a, ()> {
-        self.rehold_project(identity).boxed()
+        self.rehold_project(identity, false).boxed()
+    }
+
+    fn project_upstreams_changed<'a>(&'a self, identity: &'a str) -> BoxFuture<'a, ()> {
+        self.rehold_project(identity, true).boxed()
     }
 
     fn forget_project<'a>(

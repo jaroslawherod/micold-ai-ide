@@ -616,3 +616,40 @@ async fn a_work_order_session_binds_one_entry_per_upstream() {
     );
     assert_eq!(text.matches("/u/metrics").count(), 1, "{text}");
 }
+
+/// #2630 review A F1: mapping an upstream to a project on a daemon without `mcp-relay/1` leaves a
+/// running session's location serving its git token: only an MCP upstream changed, so the token
+/// the daemon holds is still the one the project maps, and `git push` keeps working.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_mapping_on_a_daemon_without_the_relay_keeps_the_git_token() {
+    let s = crate::ws_clone_token::stand();
+    crate::structured::fake_stream_cli();
+    crate::ws_session_token::with_origin(
+        s.home.path(),
+        "https://github.com/max-speed/max-speed.git",
+    );
+    let api = Api::start_with_tokens(fast(), |_, _| {}).await;
+    let cap = micold_core::work_order::CAP_MCP_RELAY;
+    let d = api
+        .daemon_lacking("d1", catalog(s.home.path(), vec![]), cap)
+        .await;
+    let mut ws = api.client().await;
+    let one = crate::ws_session_token::project_of(&mut ws, "max-speed/max-speed").await;
+    crate::ws_clone_token::add_org_token(&mut ws, "org", crate::ws_clone_token::ORG_TOKEN).await;
+    let _session = crate::ws_session_token::session(&mut ws, 5, &one).await;
+    let org = Some(crate::ws_clone_token::ORG_TOKEN.to_owned());
+    assert_eq!(crate::ws_session_token::served(&d, &one), org);
+
+    ask(&mut ws, add(6, "metrics", V1)).await;
+    ask(
+        &mut ws,
+        json!({"id":7,"type":"map_project_upstreams","project":MAX_SPEED,"names":["metrics"]}),
+    )
+    .await;
+    // The re-order and any revoke are told before the reply.
+    assert_eq!(
+        crate::ws_session_token::served(&d, &one),
+        org,
+        "the git token was revoked"
+    );
+}

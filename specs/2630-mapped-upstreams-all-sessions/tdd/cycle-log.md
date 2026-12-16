@@ -197,3 +197,13 @@ Append only. Newest last.
   host's PATH, so Playwright did not run). Observed: `cargo clippy -p micold-e2e --all-targets
   -- -D warnings` clean, `cargo fmt --all`, `npx tsc --noEmit` and eslint of the spec clean.
 - left to CI: the kind `tokens` suite and the client-e2e job run both.
+
+## Cycle 14: review A F1, a mapping change on a daemon without relay support keeps the git token
+
+- test: `ws_upstreams::a_mapping_on_a_daemon_without_the_relay_keeps_the_git_token` (daemon lacking
+  `mcp-relay/1`, session running with the org token, an upstream mapped to its project).
+- red: `assertion left == right failed: the git token was revoked; left: None, right:
+  Some("fake-good-org-token-for-max-speed")`: the refused re-order sent `TokenRevoke`.
+- green: `MapProjectUpstreams` calls the new `project_upstreams_changed`; `rehold_project` keeps the
+  token (warn log) when only upstreams changed and the refusal is `upstream_unsupported`, since the
+  held token is still the one the project maps; other refusals still revoke. `ws_upstreams` 11/11 pass.
