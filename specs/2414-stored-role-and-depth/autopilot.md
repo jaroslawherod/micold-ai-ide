@@ -39,7 +39,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | Review | Round | Scope | Head | Snapshot | Verdict |
 |---|---|---|---|---|---|
-| Spec | 1 | spec.md | f4f4824bde6b0c12f0d7c3b9ad84ab78617b67df | a513491217be4fbc6f0c2a586309b78fd26e4514:f4f4824bde6b0c12f0d7c3b9ad84ab78617b67df | pending |
+| Spec | 1 | spec.md | f4f4824bde6b0c12f0d7c3b9ad84ab78617b67df | a513491217be4fbc6f0c2a586309b78fd26e4514:f4f4824bde6b0c12f0d7c3b9ad84ab78617b67df | CHANGES (3 MAJOR, 2 MINOR; fixed) |
 
 ## Declined review findings
 

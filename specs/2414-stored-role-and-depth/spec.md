@@ -235,8 +235,9 @@ finds none outside the history notes; the tool descriptions and guide name only 
 - What a role may do is M3; the one-session-per-worktree binding is M2. This milestone reports and
   stores; it enforces nothing beyond M1a's depth limit.
 - The role of a session and the role of the worktree it runs in are recorded separately; they agree
-  for sessions created through the agent tools, and a user-opened session in an agent-made worktree
-  keeps the role its own creation path gives it.
+  only when the worktree was also agent-made. A session an agent creates in a user-made worktree is
+  a `worker` in a worktree that may be a `coordinator`, and a user-opened session in an agent-made
+  worktree keeps the role its own creation path gives it.
 - Modules named for orientation, not as design: core `depth.rs`, `worktree.rs` (`ParentLink`) and
   `mcp/tools.rs`; daemon `mcp/tools.rs`, `catalog.rs` and `ops.rs`. The plan decides the rest.
 - Reuse: M1a's spec, plan and daemon refusal test fixture are the base; this spec amends its FR-007
