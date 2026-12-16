@@ -7,7 +7,8 @@
 ```
 
 - Answered `{"type": "ok"}` once the daemon has read the restart (Ping/Pong).
-- Refused `not_found` for an unknown daemon or session; `upstream_unsupported` as a create is, for a
+- Refused `not_permitted` for an unknown daemon (the access check runs first, as for `end_session`,
+  ledger D8) and `not_found` for an unknown session; `upstream_unsupported` as a create is, for a
   daemon without `mcp-relay/1` and a project with upstreams mapped.
 - Role: the same as `end_session` (a member who may change sessions); classified with it in
   `client_api/classify.rs`.

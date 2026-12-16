@@ -27,7 +27,7 @@ step: only targeted tests run locally, CI runs the suite.
 | A8 | Restart of a live session resumes (`--resume`) with the new entry | `tests/orchestrator/ws_session_token.rs` | US2 AS1, SC-002 | T006, T009 | DONE |
 | A9 | Unmap then restart removes the entry; the old token is refused | `tests/orchestrator/ws_session_token.rs` | US2 AS2, FR-009 | T006, T009 | DONE |
 | A10 | Restart in a work-order location keeps one entry per name (hold skipped) | `tests/orchestrator/ws_session_token.rs` | FR-005 | T006, T008, T009 | DONE |
-| A11 | Unknown daemon or session is `not_found`; daemon without `mcp-relay/1` and a mapped project is `upstream_unsupported` | `tests/orchestrator/ws_session_token.rs` | contracts/client-api.md | T006, T009 | DONE |
+| A11 | Unknown daemon is `not_permitted` (D8), unknown session `not_found`; daemon without `mcp-relay/1` and a mapped project is `upstream_unsupported` | `tests/orchestrator/ws_session_token.rs` | contracts/client-api.md | T006, T009 | DONE |
 | A12 | Tool server off at start, then on: `restart_session` binds `micold` and `micold-<name>` | `tests/orchestrator/ws_session_token.rs` | US2 AS3, FR-008 | T006, T009 | DONE |
 | A13 | Crash respawn keeps the start-time binding state: a session unbound at start (tool server off) stays unbound after the tool server is turned on (D7) | `tests/orchestrator/ws_session_token.rs` | US2 AS4 | T006 | DONE |
 | A14 | A refused or failed hold fails `restart_session`; the session is neither stopped nor restarted | `tests/orchestrator/ws_session_token.rs` | FR-007 | T006, T009 | DONE |

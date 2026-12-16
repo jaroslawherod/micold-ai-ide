@@ -467,9 +467,10 @@ with. To pick up a new mapping, choose *Restart and refresh configuration* in th
 same conversation resumes with its history, bound afresh to the project's current upstreams. Upstreams
 no longer mapped are removed from the session and their tokens are refused afterwards. A session that
 was unbound at its previous start is bound again when nothing now prevents it. A restart after a crash
-is not a refresh: it keeps the configuration the session started with.
+is not a refresh: a session that started without the tool server stays without it.
 
-The restart fails with `not_found` when the daemon or session is unknown, and with
+The restart fails with `not_permitted` when you may not change sessions on that daemon (an unknown
+daemon answers the same), with `not_found` when the session is unknown, and with
 `upstream_unsupported` when the daemon is too old to relay and the project has credentials mapped.
 When the orchestrator refuses the hold on the location's task, the restart fails with that reason and
 the session stays running.
