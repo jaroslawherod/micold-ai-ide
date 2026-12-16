@@ -24,7 +24,7 @@ const ACME_TOKEN: &str = "fake-good-token-for-acme";
 const REPLACED_ORG_TOKEN: &str = "fake-good-replacement-for-the-org";
 
 /// The id of the project whose identity contains `repo`.
-async fn project_of(ws: &mut Ws, repo: &str) -> String {
+pub(crate) async fn project_of(ws: &mut Ws, repo: &str) -> String {
     for _ in 0..100 {
         let reply = ws.ask(json!({"id":91,"type":"subscribe"})).await;
         let found = reply["snapshot"]["projects"]
@@ -47,11 +47,11 @@ fn create(id: u64, project: &str) -> Value {
         "location":format!("{project}#"),"kind":"terminal"})
 }
 
-fn end(id: u64, session: &str) -> Value {
+pub(crate) fn end(id: u64, session: &str) -> Value {
     json!({"id":id,"type":"end_session","daemon":"d1","session":session})
 }
 
-async fn session(ws: &mut Ws, id: u64, project: &str) -> String {
+pub(crate) async fn session(ws: &mut Ws, id: u64, project: &str) -> String {
     let created = ws.ask(create(id, project)).await;
     assert_eq!(created["type"], "session_created", "{created}");
     created["session"].as_str().unwrap().to_owned()
@@ -68,7 +68,7 @@ fn served(d: &crate::linked_daemon::Daemon, project: &str) -> Option<String> {
 }
 
 /// Waits until `done` holds: `EndTask` is sent after the reply to `end_session`.
-async fn eventually(what: &str, done: impl Fn() -> bool) {
+pub(crate) async fn eventually(what: &str, done: impl Fn() -> bool) {
     crate::support::within(what, async {
         while !done() {
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;
@@ -77,7 +77,7 @@ async fn eventually(what: &str, done: impl Fn() -> bool) {
     .await;
 }
 
-fn with_origin(repo: &Path, url: &str) {
+pub(crate) fn with_origin(repo: &Path, url: &str) {
     git(repo, &["remote", "add", "origin", url]);
 }
 

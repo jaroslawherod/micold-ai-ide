@@ -19,3 +19,17 @@ Append only. Newest last.
   (`test result: FAILED. 0 passed; 1 failed`); mutant reverted with `git checkout`.
 - green: no code change (R1); `test result: ok. 1 passed`.
 - refactor: none.
+
+## Cycle 2: A2, A3 (T002, T003) a mapping change reaches running locations
+
+- tests: `crates/micold-daemon/tests/orchestrator/ws_upstreams.rs`
+  `a_mapping_after_create_reaches_the_sessions_location_task` (A2),
+  `an_unmapped_upstreams_relay_token_is_refused` (A3); `ws_session_token.rs` helpers made `pub(crate)`
+- red A2: `scripts/build-lock.sh cargo test -p micold-daemon --test orchestrator a_mapping_after_create`
+  -> `the location's task holds the new upstream: nothing within 20s` (`0 passed; 1 failed`)
+- red A3: `scripts/build-lock.sh cargo test -p micold-daemon --test orchestrator an_unmapped_upstreams`
+  -> `assertion \`left == right\` failed: unmapped: the old token is refused ... left: 200 right: 403`
+- green (T003): `UpstreamService::map` returns `(rows, changed)`; `RequestBody::MapProjectUpstreams`
+  calls `self.directory.project_changed(&identity)` when the set changed. Both filters:
+  `test result: ok. 1 passed; 0 failed`.
+- refactor: none (the changed flag follows the `moved` pattern of the handler above it).
