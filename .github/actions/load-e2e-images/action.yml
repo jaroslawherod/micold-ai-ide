@@ -1,0 +1,20 @@
+name: Load the prebuilt e2e images
+description: >-
+  #2473: downloads the `e2e-images` artifact (the images the `e2e-images` job built once,
+  scripts/e2e-images.sh) and `docker load`s them, then sets MICOLD_E2E_PREBUILT=1 for the later
+  steps of the job, so the e2e scripts tag these images instead of compiling their own. Use it
+  after checkout, in a job that `needs: e2e-images`.
+runs:
+  using: composite
+  steps:
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: e2e-images
+        path: ${{ runner.temp }}/e2e-images
+    - name: docker load
+      shell: bash
+      run: |
+        set -euo pipefail
+        scripts/e2e-images.sh load "$RUNNER_TEMP/e2e-images/images.tar.zst"
+        rm -rf "$RUNNER_TEMP/e2e-images"
+        echo "MICOLD_E2E_PREBUILT=1" >> "$GITHUB_ENV"

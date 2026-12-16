@@ -2167,16 +2167,16 @@ pub enum ServerBody {
     },
     /// The answer to `get_startup_script` and `set_startup_script` (#2061 M6a3b).
     StartupScript {
-        /// The daemon may change its start script: it started with a configuration file and is not
-        /// a container or pod daemon.
+        /// The daemon may change its start script: it started with a configuration file that its
+        /// image or chart does not fix (a pod daemon's does).
         editable: bool,
         /// The start script, `null` when the daemon has none.
         script: Option<crate::protocol::messages::StartupScriptForm>,
     },
     /// The answer to `get_daemon_env_allowlist` and `set_daemon_env_allowlist` (#2175, FR-045).
     DaemonEnvAllowlist {
-        /// The daemon may change it: it started with a configuration file and is not a container
-        /// or pod daemon.
+        /// The daemon may change it: it started with a configuration file that its image or chart
+        /// does not fix (a pod daemon's does).
         editable: bool,
         /// The names, sorted.
         names: Vec<String>,
@@ -2620,7 +2620,8 @@ pub struct DaemonDetail {
     pub name: String,
     /// Its link's state.
     pub status: DaemonStatus,
-    /// `host`, `ssh`, `container` or `kubernetes`.
+    /// The runtime it registered with. Kubernetes is the only runtime (#2492): `kubernetes`, though
+    /// a daemon still running a build from before #2492 reports the kind it started as.
     pub kind: String,
     /// The protocol version it announced.
     pub protocol_version: u32,
@@ -3749,7 +3750,7 @@ mod tests {
             assert_eq!(serde_json::to_value(&request).unwrap(), value);
         }
         let reply = json!({"id":20,"type":"daemon_details","rows":[{"id":"d1","name":"box",
-            "status":"online","kind":"host","protocol_version":97,"last_seen":1700000000,
+            "status":"online","kind":"kubernetes","protocol_version":97,"last_seen":1700000000,
             "capabilities":["work-order/1"]}]});
         let message: ServerMessage = serde_json::from_value(reply.clone()).unwrap();
         assert_eq!(serde_json::to_value(&message).unwrap(), reply);

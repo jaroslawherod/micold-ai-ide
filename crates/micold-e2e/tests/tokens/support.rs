@@ -258,6 +258,18 @@ pub fn forget_tokens_of(api: &Api, ws: &mut Ws, owner: &str) {
     }
 }
 
+/// Maps project `identity` to `token` by the settings page's request. A project an earlier test
+/// left (or the migration mapped to a daemon's token) keeps that mapping, which wins over the
+/// owner's token, so a test that reads the token a project uses maps it first.
+pub fn map_project(ws: &mut Ws, identity: &str, token: &str) {
+    let mapped = ok(
+        ws.ask(json!({"type":"update_project","project":identity,"patch":{"token":token}}))
+            .expect("update_project"),
+        "update_project",
+    );
+    assert_eq!(mapped["type"], "project_registry", "{mapped}");
+}
+
 pub fn token_id(list: &Value, name: &str) -> String {
     list["tokens"]
         .as_array()

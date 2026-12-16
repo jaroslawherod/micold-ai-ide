@@ -242,6 +242,14 @@ impl Handovers {
         self.sync(&key);
     }
 
+    /// Forget the token handed to `task` on `daemon` and name it, when there was one.
+    pub fn take_token(&self, daemon: &str, task: &TaskId) -> Option<String> {
+        let key = (daemon.to_owned(), task.clone());
+        let name = self.locked().remove(&key).map(|n| n.token_name);
+        self.sync(&key);
+        name
+    }
+
     fn locked_upstreams(
         &self,
     ) -> std::sync::MutexGuard<'_, HashMap<(String, TaskId), Vec<String>>> {
