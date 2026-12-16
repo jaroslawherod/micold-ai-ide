@@ -3,8 +3,8 @@
 - **Kind**: feature
 - **Supervised**: yes
 - **Issue**: #2381
-- **Phase**: tasks
-- **Next step**: design PR merge, then milestone M2
+- **Phase**: milestone M2 (in progress, WIP committed)
+- **Next step**: resume M2 (T001 to T014a): WIP so far is token scales (shape.rs, tokens.generated.ts), bundled font (fonts.ts, package.json); rules doc, skills, scripts, e2e not started; no PR yet
 - **Previous PR**: #2603 (M0 audit + M1 mockups), merged 18a4f0001d0f27f3331ecdc1627bc093fad72287
 
 ## Goals as stated by the user

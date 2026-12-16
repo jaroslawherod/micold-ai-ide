@@ -414,9 +414,9 @@ pub fn terminal_defaults(scheme: ColorScheme) -> TerminalDefaults {
 
 /// Spacing scale, in logical pixels. All padding/gaps use these steps (SC-007).
 pub mod spacing {
-    pub const XS: f32 = 4.0;
-    pub const SM: f32 = 8.0;
-    pub const MD: f32 = 16.0;
-    pub const LG: f32 = 24.0;
-    pub const XL: f32 = 32.0;
+    pub const XS: f32 = 5.0;
+    pub const SM: f32 = 10.0;
+    pub const MD: f32 = 15.0;
+    pub const LG: f32 = 20.0;
+    pub const XL: f32 = 30.0;
 }

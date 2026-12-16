@@ -54,12 +54,12 @@ fn the_palette_is_no_longer_feature_003s() {
 /// Spacing is untouched by 018, so it still guards a live promise, and it now guards the module
 /// split as well as the original move.
 #[test]
-fn the_spacing_scale_survives_unchanged() {
-    assert_eq!(spacing::XS, 4.0);
-    assert_eq!(spacing::SM, 8.0);
-    assert_eq!(spacing::MD, 16.0);
-    assert_eq!(spacing::LG, 24.0);
-    assert_eq!(spacing::XL, 32.0);
+fn the_spacing_scale_is_on_the_five_pixel_unit() {
+    assert_eq!(spacing::XS, 5.0);
+    assert_eq!(spacing::SM, 10.0);
+    assert_eq!(spacing::MD, 15.0);
+    assert_eq!(spacing::LG, 20.0);
+    assert_eq!(spacing::XL, 30.0);
 }
 
 /// The sidebar's deliberate density reduction survives the move onto the Material scale.

@@ -15,9 +15,9 @@ pub const NONE: f32 = 0.0;
 /// Menus, context menus, snackbars, filled text-field top corners.
 pub const EXTRA_SMALL: f32 = 4.0;
 /// Small containers, tooltips.
-pub const SMALL: f32 = 8.0;
+pub const SMALL: f32 = 6.0;
 /// Cards, list surfaces, popovers.
-pub const MEDIUM: f32 = 12.0;
+pub const MEDIUM: f32 = 10.0;
 /// Large containers, the sidebar panel.
 pub const LARGE: f32 = 16.0;
 /// Dialogs.

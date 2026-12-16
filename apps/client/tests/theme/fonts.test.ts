@@ -1,16 +1,17 @@
 import { buildTheme } from "../../src/theme/buildTheme";
-import { fontAssets, fontFamilies, iconFamily, monoFamily, sansFamily } from "../../src/platform/fonts";
+import { fontAssets, fontFamilies, iconFamily, monoFamily, sansFallbackStack, sansFamily } from "../../src/platform/fonts";
 
 describe("fonts", () => {
-  it("registers Roboto for text and Fira Mono for code", () => {
-    expect(sansFamily).toMatch(/Roboto/);
+  it("registers Inter for text and Fira Mono for code, with a system fallback stack", () => {
+    expect(sansFamily).toMatch(/Inter/);
+    expect(sansFallbackStack).toMatch(/system-ui/);
     expect(monoFamily).toMatch(/Fira ?Mono/i);
     expect(fontFamilies).toEqual(expect.arrayContaining([sansFamily, monoFamily]));
   });
 
   it("bundles a font file for every registered weight, none fetched from a URL", () => {
     const names = Object.keys(fontAssets);
-    expect(names.some((n) => n.startsWith("Roboto"))).toBe(true);
+    expect(names.some((n) => n.startsWith("Inter"))).toBe(true);
     expect(names.some((n) => n.startsWith("FiraMono"))).toBe(true);
     for (const asset of Object.values(fontAssets)) {
       expect(typeof asset === "string" ? asset : "asset").not.toMatch(/^https?:/);
@@ -28,6 +29,6 @@ describe("fonts", () => {
   it("puts the sans family on every Paper type role", () => {
     const theme = buildTheme("light");
     expect(theme.fonts.bodyMedium.fontFamily).toBe(sansFamily);
-    expect(theme.fonts.titleLarge.fontFamily).toMatch(/^Roboto/);
+    expect(theme.fonts.titleLarge.fontFamily).toMatch(/^Inter/);
   });
 });

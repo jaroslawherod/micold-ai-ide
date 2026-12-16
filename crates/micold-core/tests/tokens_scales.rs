@@ -200,8 +200,8 @@ fn the_shape_scale_has_seven_sizes() {
     assert_eq!(shape::ALL.len(), 7);
     assert_eq!(
         shape::ALL,
-        [0.0, 4.0, 8.0, 12.0, 16.0, 28.0, 9999.0],
-        "the shape scale is normative (§3)"
+        [0.0, 4.0, 6.0, 10.0, 16.0, 28.0, 9999.0],
+        "the shape scale is normative (§3); theme A moved small/medium/large to 6/10/16 (#2381)"
     );
 }
 

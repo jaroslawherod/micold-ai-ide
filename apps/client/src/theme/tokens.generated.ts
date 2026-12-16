@@ -180,8 +180,8 @@ export const typeScale = {
 export const shape = {
   none: 0,
   extraSmall: 4,
-  small: 8,
-  medium: 12,
+  small: 6,
+  medium: 10,
   large: 16,
   extraLarge: 28,
   full: 9999,
@@ -297,9 +297,9 @@ export const state = {
 } as const;
 
 export const spacing = {
-  xs: 4,
-  sm: 8,
-  md: 16,
-  lg: 24,
-  xl: 32,
+  xs: 5,
+  sm: 10,
+  md: 15,
+  lg: 20,
+  xl: 30,
 } as const;
