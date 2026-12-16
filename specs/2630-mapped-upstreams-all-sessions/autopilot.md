@@ -75,6 +75,10 @@ Base: origin/main at 748336af413aabac49ca98abe6ce85ff32e7a12b (no previous PR).
 | Review spec | 2 | 2651 | a8f20cef591c4a0f3283b09666f88865b182faae | 68e0ce06e46afa8f1011b3698ead4dd4c0aa4036:9c33069455ad86642df8b98303c9f21e542ea063 | CLEAN (design review round 2, content unchanged since) |
 | Review plan | 2 | 2651 | a8f20cef591c4a0f3283b09666f88865b182faae | 51aa43590f30f5be6c35d86e26e005bdc617dab8:54a626a6e653ec45b41c94a562cfa7d13db095e6 | CLEAN (design review round 2, content unchanged since) |
 | Review tasks | 2 | 2651 | a8f20cef591c4a0f3283b09666f88865b182faae | 01403d1cc1f044c6a9b6c1b8f6e850b5031ebc53:d3d74fa72ad3cadf86d55d0cc26ee0e25b5e92be | CLEAN (round 2, tasks.md unchanged since) |
+| Review A | 1 | M1 | 9000a54446b6bf709f7ae5d62cf1e3eda6c02165 | e7d31f83ac5d32d66c201961eec459e4883d8c69:417341da6a3019dd0984cf42259cff851e944efc | CHANGES: 1 MAJOR, 3 MINOR, all fixed (F1 git token kept on upstream_unsupported, D9) |
+| Review A | 2 | M1 | 9000a54446b6bf709f7ae5d62cf1e3eda6c02165 | 41d4e0468d46342855926515c176d4b0d094bc90:ec0db987028709cf3943242a94ff09da243de4af | CLEAN (1 MINOR pre-existing, follow-up) |
+| Review B | 1 | M1 | 9000a54446b6bf709f7ae5d62cf1e3eda6c02165 | 41d4e0468d46342855926515c176d4b0d094bc90:ec0db987028709cf3943242a94ff09da243de4af | CHANGES: 2 MAJOR, 1 MINOR, all fixed (drift-M1.md, D9, T012 path) |
+| Review B | 2 | M1 | 9000a54446b6bf709f7ae5d62cf1e3eda6c02165 | 0814a12ceb7f68d8019ffd944e1c4decacf224db:ec0db987028709cf3943242a94ff09da243de4af | CLEAN |
 
 ## Declined review findings
 
@@ -94,6 +98,7 @@ None.
 
 - Clarify unit (sonnet unit, effort medium): 1 round, 3 questions all agent-resolved, 0 escalated.
 - Plan unit 2 (opus, effort high): plan review 2 rounds (r1 opus ~95k, r2 sonnet ~49k subagent tokens); D6 agent-resolved, 0 escalated.
+- M1 unit 2 (opus, effort high): 7 workers (~710k subagent tokens), review A 2 rounds (~94k), review B 2 rounds (~86k); D7-D9 agent-resolved, 0 escalated.
 
 ## Follow-ups not done
 
