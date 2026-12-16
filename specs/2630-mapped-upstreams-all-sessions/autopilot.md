@@ -12,7 +12,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/2630_mapped-mcp-upstreams-do-not-reach-sessions-outside
 - **Started**: 2026-12-16
 - **Phase**: M1
-- **Next step**: M1 PR open, CI re-run after the seed fix (D10), then merge
+- **Next step**: M1 PR open, CI re-run after the seed fix (D10), verdicts recorded for d1c1d6af1, then merge
 
 ## Pull requests
 
@@ -81,6 +81,8 @@ Base: origin/main at 748336af413aabac49ca98abe6ce85ff32e7a12b (no previous PR).
 | Review A | 2 | M1 | 9000a54446b6bf709f7ae5d62cf1e3eda6c02165 | 41d4e0468d46342855926515c176d4b0d094bc90:ec0db987028709cf3943242a94ff09da243de4af | CLEAN (1 MINOR pre-existing, follow-up) |
 | Review B | 1 | M1 | 9000a54446b6bf709f7ae5d62cf1e3eda6c02165 | 41d4e0468d46342855926515c176d4b0d094bc90:ec0db987028709cf3943242a94ff09da243de4af | CHANGES: 2 MAJOR, 1 MINOR, all fixed (drift-M1.md, D9, T012 path) |
 | Review B | 2 | M1 | 9000a54446b6bf709f7ae5d62cf1e3eda6c02165 | 0814a12ceb7f68d8019ffd944e1c4decacf224db:ec0db987028709cf3943242a94ff09da243de4af | CLEAN |
+| Review A | 3 | M1 | d1c1d6af1f6b70917efeb3e36449f61fdd25e836 | f1dcdde8eae191cb554bc0288ed8b1a3e3451a30:d1c1d6af1f6b70917efeb3e36449f61fdd25e836 | CLEAN (scoped, fix diff: fake-github seed D10; uncounted, red-gate fix) |
+| Review B | 3 | M1 | d1c1d6af1f6b70917efeb3e36449f61fdd25e836 | f1dcdde8eae191cb554bc0288ed8b1a3e3451a30:d1c1d6af1f6b70917efeb3e36449f61fdd25e836 | CLEAN (scoped, fix diff; uncounted, red-gate fix) |
 
 ## Declined review findings
 
