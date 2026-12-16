@@ -15,4 +15,8 @@ Known limit: the link rate reaches the hub from the client API's options, so an 
 Review A findings left open (recorded, not fixed here):
 - A frame bound for a capped daemon makes the client socket's loop wait its turn (T035 and research R4 say so): another daemon's traffic on the same socket waits behind it for up to the debt. Left as designed.
 - The buckets are per link entry (T035): a relink starts with full ones. The link rate is applied only when a client API listener is configured.
-- T029 covers inbound, terminal input outbound with no `busy`, and another daemon; it has no case for outbound independent of inbound load, nor for an ordinary request toward the capped daemon (it shares the hub charge with terminal input).
+- T029 now has all five cases (review B F1): inbound at the cap with another daemon unaffected; terminal input held to its own cap while the daemon's terminal output floods inbound (outbound and inbound each within bounds, output frames keep arriving, no `busy`/end); an ordinary request toward a daemon whose outbound link is saturated is answered and the route stays open. A request whose reply must cross a saturated inbound link waits behind the daemon's queued output (past the 2 s list deadline), by design of the inbound cap.
+
+Review B round 1 notes:
+- plan-drift.sh UNPLANNED `apps/client/e2e/rate-limit.spec.ts`, `connection.test.ts`, `BrowserTransport.test.ts`, `RealOrchestratorApi.test.ts`, `ConnectionManager.ts`, `BrowserTransport.ts`: the tests and client code of T030/T036. MISSING `list.rs`: unchanged by design (R4).
+- T030/T036 have no kept red run (the jest suites were run after the code; the state field did not exist, a type error). Accepted deviation. T028/T034 got a real red run (limiter disabled, 3 of 3 failed).

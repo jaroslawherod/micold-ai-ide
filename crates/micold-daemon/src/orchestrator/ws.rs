@@ -2219,12 +2219,12 @@ fn session_key(session: &str) -> Option<SessionId> {
 }
 
 impl Terminals {
-    /// The open terminal of the session named `session`.
     /// The daemon `session`'s open terminal lives on.
     fn daemon_of(&self, session: &str) -> Option<&str> {
         self.daemons.get(&session_key(session)?).map(String::as_str)
     }
 
+    /// The open terminal of the session named `session`.
     fn get(&self, session: &str) -> Option<&TerminalHandle> {
         self.open.get(&session_key(session)?)
     }
