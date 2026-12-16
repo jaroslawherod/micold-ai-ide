@@ -41,6 +41,7 @@ US2 split along its scenarios (2.1–2.4/2.6 vs 2.5/2.7): ~23 tasks. US3 kept wh
 | D2 | clarify | Bandwidth cap: both directions together or each separately? | Each direction separately; one configured value applies to each (FR-005, US2.7, SC-005) | user | AskUserQuestion 2026-12-10 |
 | D3 | M1 | T006: test `/metrics` absent on link and enrollment ports in the `orchestrator` suite? | Only the client API port is probed in process; the link and enrollment listeners are mTLS servers in the `orchestrator_tls` harness and take no `Metrics` render path (served by construction); the kind ops suite has no API port, so T008 checks the ops port only | unit | crates/micold-daemon/tests/orchestrator/metrics.rs |
 | D4 | M1 | Run a 4th M1 unit (CI mutant survivor at metrics.rs:137, `+` -> `*` in `bytes_index`)? | Yes: add a test pinning each (Channel, Direction) pair to its own index; shards 1-3 cancelled by the 45 min timeout, mutants job advisory | user/supervisor | owner decision "resume 1", 2026-12-13; CI run 49162141967 on #2516 |
+| D5 | M3 red CI (run 49878957329) | The kind `tokens`/`pod` suites close with 4429: harness or product? | Harness. The suites reach the client API by `kubectl port-forward`, so every simulated client has source 127.0.0.1 and one suite opens more than 60 sockets a minute. The per-address default of 60 is FR-003a, and behind a real gateway the forwarded address counts once the operator lists the proxy in `auth.trusted_proxies` (values.yaml, orchestrator-mode.md), so there is no product defect. `ci/e2e.yaml` (read by every `e2e-kind.sh` install) now sets `orchestrator.limits.upgradesPerMinute: 6000` (raised, not off, so the limiter stays in the path); the default stays proved by `chart-defaults.test.sh` and `ws_upgrade_limit.rs`. The real-stack Playwright job is not affected: `local-stack.sh` writes no `[limits]`, one worker runs 38 tests over ~10 min per browser (apps/client/playwright.stack.config.ts), about 4 upgrades a minute. | autopilot | log 49878957329 jobs `tokens`, `pod`: 3 and 10 `4429` lines, panics at tests/tokens/support.rs:50 |
 
 ## Review rounds
 
@@ -108,6 +109,7 @@ None.
 
 ## Follow-ups not done
 
+- `local stack on kind (linux)` red on 9c9fbf01e ("the node has no docker.io/library/micold-daemon:local after kind load", scripts/local-stack-kind.sh:221): not this diff. The PR touches no Dockerfile, image or kind script; image-smoke passed on the same daemon image just before; the job is green on main's recent runs (49871148068, 49802259696). A containerd import flake after `kind load`; re-run first, and if it repeats on main open a separate issue.
 - speckit-analyze F6: plan.md now states unix-socket links get the socket close as their reconnect notice (no 1012); spec unchanged.
 
 <Defects found outside this flow's work, scope deliberately cut, etc. Copied into the handoff.>
