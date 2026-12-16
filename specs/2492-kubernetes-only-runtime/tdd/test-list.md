@@ -39,6 +39,8 @@ Acceptance runner: integration level (whole-workspace test run plus before/after
 | id  | behavior                                                                                                                                                                              | traces            | kind             | state   | test |
 | --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- | ---------------- | ------- | ---- |
 | U4  | The K1 tests that run through sandbox, SSH or provision are listed with `--list` counts per crate; each rewritten one runs without the removed runtime and is still green on the old one | FR-009, SC-003    | characterization | DONE    | inventory and `--list` counts in removed-tests-m4.md |
+| U5  | M7 (T038): the client API JSON Schema names no removed runtime: no `sandbox`, no SSH, no `remote_host`, no `host` daemon kind and no container daemon (the startup-script value `once_per_container` stays: a pod daemon's script runs once per container) | US2, FR-007 | example | DONE | `crates/micold-core/tests/client_api_schema.rs` `the_schema_names_no_removed_runtime` |
+| U6  | M7 (T038): the web client's Runs scope note says nothing about sandbox state | US2, FR-007 | example | DONE | `apps/client/tests/runs/RunsView.test.tsx` `names no sandbox state in the scope note` |
 
 ## Invariants and edge cases still to place
 
