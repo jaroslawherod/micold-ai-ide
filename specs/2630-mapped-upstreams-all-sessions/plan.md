@@ -72,7 +72,9 @@ path (FR-013). The restart adds one order and one stop to the existing start.
    `hold_location` (`Hold::Change` if `shared.tasks()` books the location's task, else
    `Hold::Begin`), then `SessionStop` when live, `SessionRestart { allow_additional_session: true }`,
    Ping/Pong. When the session's `cwd` holds a work-order task (the task book books a non-location
-   task there), the location hold is skipped: that task's order already carries the upstreams
+   task there: new `TaskBook::work_order_at(daemon, identity, dir)` in
+   `orchestrator/task_book.rs`, matching `TaskRow.dir` against the session's worktree directory
+   name), the location hold is skipped: that task's order already carries the upstreams
    (FR-005). A refused or failed hold fails the request with its error; no restart follows. This
    also serves the sessions of D6 (no task at their location until now). Daemon unchanged: its `SessionRestart` is a non-respawn start. Client: `orchestrator
    .restartSession` and a menu item in `SessionContent.tsx`. [research R3](research.md),
@@ -146,7 +148,7 @@ crates/micold-core/src/mcp/binding.rs            BindingNotice
 crates/micold-core/src/protocol/{messages,version}.rs   SessionSummary.binding_notice, 114
 crates/micold-core/src/client_api/{messages,classify}.rs  RestartSession, session field
 crates/micold-daemon/src/state.rs                notice map, launch, summary
-crates/micold-daemon/src/orchestrator/{upstreams,ws,directory}.rs  map change, restart, field copy
+crates/micold-daemon/src/orchestrator/{upstreams,ws,directory,task_book}.rs  map change, restart, field copy, work_order_at
 apps/client/src/features/session/SessionContent.tsx, src/i18n/{en,pl}.json, orchestrator client
 docs/user-guide/orchestrator-mode.md
 ```

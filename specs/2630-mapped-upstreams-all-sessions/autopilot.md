@@ -11,8 +11,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2630
 - **Worktree branch**: feat/2630_mapped-mcp-upstreams-do-not-reach-sessions-outside
 - **Started**: 2026-12-16
-- **Phase**: plan
-- **Next step**: plan unit on specs/2630-mapped-upstreams-all-sessions/spec.md (clarify CLEAN after 1 round)
+- **Phase**: tasks
+- **Next step**: tasks unit (plan review CLEAN after 2 rounds)
 
 ## Pull requests
 
@@ -48,7 +48,6 @@ Base: origin/main at 748336af413aabac49ca98abe6ce85ff32e7a12b (no previous PR).
 | --- | --- | --- | --- | --- | --- |
 | Review spec | 1 | design | 9c33069455ad86642df8b98303c9f21e542ea063 | 3a8adc6923a746bf024bb1686bb33ac438c3c501:748336af413aabac49ca98abe6ce85ff32e7a12b | CHANGES: 1 MAJOR, 3 MINOR (F1 F2 F4 fixed, F3 declined) |
 | Review spec | 2 | design | 9c33069455ad86642df8b98303c9f21e542ea063 | 68e0ce06e46afa8f1011b3698ead4dd4c0aa4036:9c33069455ad86642df8b98303c9f21e542ea063 | CLEAN (1 MINOR: no SC for FR-014, not fixed) |
-| Review plan | 1 | design | ce00802e6c27b0b00614830c914d3eef6827e0ee | 9b7250006f18893fa71ad227e41d06504ff9240e:ce00802e6c27b0b00614830c914d3eef6827e0ee | CHANGES: 4 MAJOR, 2 MINOR (all fixed: F1 via D6 narrowing, F2 FR-013/edge case, F3 D5 rewording, F4 R1-pinning test first, F5 R8, F6 quickstart step) |
 
 ## Declined review findings
 
@@ -58,14 +57,7 @@ Base: origin/main at 748336af413aabac49ca98abe6ce85ff32e7a12b (no previous PR).
 
 ## Handover
 
-Plan unit 2: round 1 review done, fixes committed; round 2 next. Done: plan.md, research.md (R1-R6), data-model.md,
-contracts/client-api.md, quickstart.md written; spec amended per D5 (Background, FR-002, FR-012,
-Key Entities, edge case). Not reviewed yet. Next: round 1 plan review (tasks/review.md, rubric
-rubrics/plan.md, model opus) on snapshot
-7ed5743ec87d47cd90593fae49c11ba3750c4d2b:525c528509533a891f2771f494ea646dbdf225c0 (taken before
-this commit; take a fresh one if preferred); the reviewer must also check the D5 spec amendment
-against the code (directory.rs `hold_location`, ws_session_token.rs). Then fix, record verdict,
-set Next step to `tasks unit`, return DONE. Open findings: none.
+None.
 
 ## Open escalation
 
@@ -74,6 +66,7 @@ None.
 ## Tokens
 
 - Clarify unit (sonnet unit, effort medium): 1 round, 3 questions all agent-resolved, 0 escalated.
+- Plan unit 2 (opus, effort high): plan review 2 rounds (r1 opus ~95k, r2 sonnet ~49k subagent tokens); D6 agent-resolved, 0 escalated.
 
 ## Follow-ups not done
 
