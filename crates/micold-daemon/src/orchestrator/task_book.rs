@@ -427,10 +427,26 @@ mod tests {
         book.begin("d1", &task("loc"), "d1:p", &project, Path::new("/p"), "w2");
         let found = book.work_order_at("d1", "remote:x/y", "w1").map(|r| r.task);
         assert_eq!(found, Some(order));
-        assert_eq!(book.work_order_at("d1", "remote:x/y", "w2"), None, "a location task");
-        assert_eq!(book.work_order_at("d1", "remote:x/y", "w3"), None, "another dir");
-        assert_eq!(book.work_order_at("d2", "remote:x/y", "w1"), None, "another daemon");
-        assert_eq!(book.work_order_at("d1", "remote:x/z", "w1"), None, "another project");
+        assert_eq!(
+            book.work_order_at("d1", "remote:x/y", "w2"),
+            None,
+            "a location task"
+        );
+        assert_eq!(
+            book.work_order_at("d1", "remote:x/y", "w3"),
+            None,
+            "another dir"
+        );
+        assert_eq!(
+            book.work_order_at("d2", "remote:x/y", "w1"),
+            None,
+            "another daemon"
+        );
+        assert_eq!(
+            book.work_order_at("d1", "remote:x/z", "w1"),
+            None,
+            "another project"
+        );
     }
 
     #[test]

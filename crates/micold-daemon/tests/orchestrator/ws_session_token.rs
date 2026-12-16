@@ -887,3 +887,146 @@ async fn restart_session_after_an_unmapping_drops_the_entry_and_its_token_is_ref
     assert_ne!(status, 200, "the old token is refused: {body}");
     assert!(!body.contains(UPSTREAM_KEY), "the value in a reply: {body}");
 }
+
+/// #2630 A10 (FR-005; research R3): `restart_session` of a session in a folder a work order's task
+/// holds leaves the location alone (that order carries the upstreams): no location task begins and
+/// the restarted session's binding file still has one entry per upstream, the order's.
+#[tokio::test(flavor = "multi_thread")]
+async fn restart_session_in_a_work_orders_folder_keeps_one_entry_per_upstream() {
+    use micold_core::scoped_credential::SecretToken;
+    use micold_core::upstream_credentials::{
+        UpstreamAuth, UpstreamCredential, UpstreamGrant, UpstreamName, UpstreamUrl,
+    };
+    const MAX_SPEED: &str = "remote:github.com/max-speed/max-speed";
+    fake_stream_cli();
+    let s = stand();
+    with_origin(s.home.path(), "https://github.com/max-speed/max-speed.git");
+    let (port, _) = fake_upstream(UPSTREAM_KEY);
+    let order = TaskId::new("work-order-1");
+    let (row_order, home) = (order.clone(), s.home.path().to_path_buf());
+    // The orchestrator's book lists the work order (it was sent by the orchestrator before).
+    let api = Api::start_with_tokens(fast(), move |dir, _| {
+        let book = micold_daemon::orchestrator::db::task_book::SqlTaskBookStore::new(
+            micold_daemon::orchestrator::db::StoreHandle::open_sqlite(dir).unwrap(),
+            micold_core::orchestrator::TenantId::default(),
+        );
+        book.put(&micold_daemon::orchestrator::task_book::TaskRow {
+            daemon: "d1".into(),
+            task: row_order,
+            project: "d1:max-speed".into(),
+            identity: micold_core::project_identity::ProjectIdentity::new(MAX_SPEED).unwrap(),
+            path: home,
+            dir: String::new(),
+            state: micold_daemon::orchestrator::task_book::TaskState::Running,
+            restarted: false,
+        })
+        .unwrap();
+    })
+    .await;
+    let d = daemon(&api, &s, false).await;
+    let _bindings = serve_tools_and_relay(&d).await;
+    let mut ws = api.client().await;
+    let one = project_of(&mut ws, "max-speed/max-speed").await;
+    map_fake_upstream(&mut ws, "metrics", port).await;
+    let grant = UpstreamGrant {
+        credential: UpstreamCredential {
+            name: UpstreamName::parse("metrics").unwrap(),
+            url: UpstreamUrl::parse(&format!("http://127.0.0.1:{port}/mcp")).unwrap(),
+            auth: UpstreamAuth::header("X-Api-Key", None).unwrap(),
+        },
+        value: SecretToken::new(UPSTREAM_KEY),
+    };
+    d.state
+        .begin_session_task(&order, MAX_SPEED, None, &[], &[grant], None, s.home.path())
+        .unwrap();
+    let path = catalog_path(&d, s.home.path());
+    let id = d
+        .state
+        .create_session(
+            &path,
+            "",
+            micold_core::session::AiCli::ClaudeCode,
+            Some(false),
+            micold_core::occupancy::Additional::Yes,
+        )
+        .unwrap();
+    d.state
+        .start_session(id, micold_core::terminal::LaunchMode::Fresh)
+        .unwrap();
+    let created = id.0.to_string();
+    binding_of(&d, &created).await;
+    eventually("the CLI starts", || {
+        crate::structured::starts(s.home.path()) == 1
+    })
+    .await;
+
+    let restarted = ws.ask(restart(5, &created)).await;
+    assert_eq!(restarted["type"], "ok", "{restarted}");
+    eventually("the CLI starts again", || {
+        crate::structured::starts(s.home.path()) == 2
+    })
+    .await;
+    let (text, binding) = binding_of(&d, &created).await;
+    let servers: Vec<&String> = binding["mcpServers"].as_object().unwrap().keys().collect();
+    assert_eq!(servers, ["micold", "micold-metrics"], "{text}");
+    assert_eq!(text.matches("/u/metrics").count(), 1, "{text}");
+    assert!(
+        upstreams_of(&d, &one).is_empty(),
+        "no location task began beside the work order"
+    );
+}
+
+/// #2630 A11 (contracts/client-api.md): `restart_session` names an unknown session `not_found`;
+/// an unknown daemon is refused by the access check first, as `end_session` is (`not_permitted`:
+/// no grant names it).
+#[tokio::test(flavor = "multi_thread")]
+async fn restart_session_of_an_unknown_daemon_or_session_is_not_found() {
+    fake_stream_cli();
+    let s = stand();
+    let api = Api::start_with_tokens(fast(), |_, _| {}).await;
+    let _d = daemon(&api, &s, false).await;
+    let mut ws = api.client().await;
+    let nowhere = ws
+        .ask(json!({"id":5,"type":"restart_session","daemon":"d9",
+            "session":uuid::Uuid::new_v4().to_string()}))
+        .await;
+    assert_eq!(nowhere["reason"], "not_permitted", "{nowhere}");
+    let unknown = ws.ask(restart(6, &uuid::Uuid::new_v4().to_string())).await;
+    assert_eq!(unknown["code"], "not_found", "{unknown}");
+}
+
+/// #2630 A11, A14 (FR-007, contracts/client-api.md): a refused location hold fails
+/// `restart_session` with that refusal and the session is neither stopped nor restarted: here a
+/// daemon without `mcp-relay/1` and a project that maps an upstream since the session started is
+/// `upstream_unsupported`.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_hold_fails_restart_session_and_leaves_the_session_running() {
+    fake_stream_cli();
+    let s = stand();
+    with_origin(s.home.path(), "https://github.com/max-speed/max-speed.git");
+    let api = Api::start_with_tokens(fast(), |_, _| {}).await;
+    let d = api
+        .daemon_lacking(
+            "d1",
+            crate::history::catalog(s.home.path(), vec![]),
+            micold_core::work_order::CAP_MCP_RELAY,
+        )
+        .await;
+    stream_script(s.home.path(), "await-stdin\n");
+    let mut ws = api.client().await;
+    let one = project_of(&mut ws, "max-speed/max-speed").await;
+    let created = structured_created(&mut ws, 5, &one, s.home.path()).await;
+    let id = micold_core::session::SessionId(uuid::Uuid::parse_str(&created).unwrap());
+    eventually("the session runs", || d.state.is_hosted(id)).await;
+    map_fake_upstream(&mut ws, "metrics", 9).await;
+
+    let refused = ws.ask(restart(6, &created)).await;
+    assert_eq!(refused["reason"], "upstream_unsupported", "{refused}");
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert!(d.state.is_hosted(id), "the session is not stopped");
+    assert_eq!(
+        crate::structured::starts(s.home.path()),
+        1,
+        "nor started again"
+    );
+}
