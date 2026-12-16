@@ -38,13 +38,13 @@ async fn capped() -> (Api, Arc<Metrics>) {
     (api, metrics)
 }
 
-/// Assert `bytes` is within 10% of what `RATE` allows over `WINDOW` (SC-005).
-fn assert_held_to_the_cap(bytes: u64, what: &str) {
-    let allowed = f64::from(RATE) * WINDOW.as_secs_f64();
+/// Assert `bytes` is within 10% of what `RATE` allows over `window` (SC-005).
+fn assert_held_to_the_cap(bytes: u64, window: Duration, what: &str) {
+    let allowed = f64::from(RATE) * window.as_secs_f64();
     let share = bytes as f64 / allowed;
     assert!(
         (0.9..=1.1).contains(&share),
-        "{what}: {bytes} bytes in {WINDOW:?} is {share:.3} of the cap's {allowed}"
+        "{what}: {bytes} bytes in {window:?} is {share:.3} of the cap's {allowed}"
     );
 }
 
@@ -77,7 +77,7 @@ async fn a_daemon_sending_above_the_cap_is_read_at_the_cap_and_another_daemon_is
     let carried = metrics.bytes(Channel::Link, Direction::In) - before;
     flood.abort();
     // The other daemon's own heartbeat traffic is a few hundred bytes: well inside the 10%.
-    assert_held_to_the_cap(carried, "daemon to orchestrator");
+    assert_held_to_the_cap(carried, WINDOW, "daemon to orchestrator");
 }
 
 /// A `terminal` session on `d1` opened over `ws` whose shell reads (and discards) its input; with
@@ -146,14 +146,19 @@ async fn terminal_input_above_the_cap_is_slowed_to_it_and_never_busy() {
         metrics.bytes(Channel::Link, Direction::Out),
         metrics.bytes(Channel::Link, Direction::In),
     );
+    let started = tokio::time::Instant::now();
     let flood = flood_input(&mut ws, &session).await;
+    // The window as it really ran: a loaded runner stretches the flood past `WINDOW`, and the cap
+    // is a rate, so what the link carried is judged over the time it took.
+    let window = started.elapsed();
     let out = metrics.bytes(Channel::Link, Direction::Out) - out_before;
     let inbound = metrics.bytes(Channel::Link, Direction::In) - in_before;
     assert_held_to_the_cap(
         out,
+        window,
         "orchestrator to daemon, while output floods the other way",
     );
-    let allowed = f64::from(RATE) * WINDOW.as_secs_f64();
+    let allowed = f64::from(RATE) * window.as_secs_f64();
     assert!(
         inbound as f64 <= allowed * 1.1,
         "daemon to orchestrator keeps its own cap: {inbound} bytes of {allowed}"

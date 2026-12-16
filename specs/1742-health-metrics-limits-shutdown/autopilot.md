@@ -96,6 +96,8 @@ US2 split along its scenarios (2.1–2.4/2.6 vs 2.5/2.7): ~23 tasks. US3 kept wh
 - Run: `cargo test -p micold-core --lib orchestrator::limits` (9 pass), `--test orchestrator ws_upgrade_limit link_bandwidth ws_rate_limit ws_terminal` (all pass; outbound red seen first, 2.34x the cap, fixed by `TerminalHandle::drained`), `cargo fmt --all`, `cargo clippy --workspace --all-targets -D warnings`, client jest `connection BrowserTransport RealOrchestratorApi` (47 pass), `tsc --noEmit` in packages/protocol and apps/client (clean).
 - Excluded: helm chart tests (helm not installed; CI), Playwright `rate-limit.spec.ts` (CI), workspace tests (CI), `test-core` whole run (limits tests run directly).
 
+- Red CI run 49878957329 (shard 4/4, `terminal_input_above_the_cap_is_slowed_to_it_and_never_busy`): 1870005 bytes "in 5s" = 9.35x. Root cause is the test, not the cap: the run took 49.3s, so the flood loop ran ~46.7s on the loaded coverage runner (1870005 / 40000 B/s = 46.75s), i.e. the link carried 41.5 KB/s, within 4% of the cap. The assertion divided by the nominal `WINDOW` instead of the window that ran. Fix: `assert_held_to_the_cap` takes the measured window (test-only, no product change, so no review A). Not reproduced locally (3 runs plain, 3 under 8 busy loops, all pass).
+
 ## Handover
 
 None.
