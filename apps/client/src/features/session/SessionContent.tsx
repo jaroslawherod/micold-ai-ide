@@ -6,11 +6,14 @@ import { Pressable, View } from "react-native";
 import { Text, useTheme } from "react-native-paper";
 import { BACK_ICON, IconAction } from "../../components/IconAction";
 import { OverflowMenu } from "../../components/OverflowMenu";
+import { useApi } from "../../api/ApiProvider";
 import { useMayChange } from "../../api/useMayChange";
+import type { MessageId } from "../../i18n/catalog";
 import { useFocusRing } from "../../platform/focusRing";
 import type { LocationId, SessionId } from "@micold/protocol";
 import { useT } from "../../i18n/IntlProvider";
 import { spacing } from "../../theme/tokens.generated";
+import { errorKeyOf } from "./errors";
 import { useViewReport } from "../attention/useViewReport";
 import { breadcrumb } from "../navigation/matches";
 import { useSnapshot } from "../sidebar/SnapshotProvider";
@@ -46,10 +49,12 @@ export function SessionContent({
 }) {
   const t = useT();
   const mayChange = useMayChange();
+  const { orchestrator } = useApi();
   const theme = useTheme();
   const snapshot = useSnapshot((s) => s.snapshot);
   // The terminal sessions shown since sign-in stay kept, hidden, so switching back keeps
   // their screen, up to a cap (keptTerminals.ts); only the shown one's stream is open (US1 scenario 7).
+  const [restartFailure, setRestartFailure] = useState<MessageId | null>(null);
   const [asking, setAsking] = useState<"end" | "rename" | null>(null);
   // A dialog open when the caller is lowered to viewer is closed, not kept to reappear on a raise.
   useEffect(() => {
@@ -83,6 +88,11 @@ export function SessionContent({
     useKeptTerminals.getState().show(sessionId, daemon, (id) => live.has(id), companionDaemon && companion ? { id: companion.id, daemon: companionDaemon } : undefined);
     // An ended session is pruned by the snapshot provider (SnapshotProvider.tsx), on any page; a gone one is also left out at render.
   }, [terminal, daemon, sessionId, companion?.id, companionDaemon]);
+  const restart = () => {
+    if (!daemon) return;
+    setRestartFailure(null);
+    orchestrator.restartSession({ daemon, session: sessionId }).catch((err: unknown) => setRestartFailure(errorKeyOf(err)));
+  };
   const place = snapshot && session ? breadcrumb(snapshot, sessionId, (l) => locationTitle(l, t)) : undefined;
   const kept = visited.filter((v) => snapshot?.sessions.some((s) => s.id === v.id));
   const others = terminal ? (sessions ?? []).filter((s) => s.kind === "terminal" && s.id !== sessionId) : [];
@@ -118,11 +128,17 @@ export function SessionContent({
             testID="session-menu"
             items={[
               ...(location && !location.isDefault ? [{ id: "rename-session-action", label: t("session.rename.action"), icon: "pencil-outline", onPress: () => setAsking("rename") }] : []),
+              { id: "restart-session-action", label: t("session.restart.action"), icon: "restart", onPress: () => restart() },
               { id: "end-session-action", label: t("session.end.action"), icon: "stop-circle-outline", destructive: true, onPress: () => setAsking("end") },
             ]}
           />
         ) : null}
       </View>
+      {restartFailure ? (
+        <Text testID="session-restart-failure" accessibilityRole="alert" variant="bodyMedium" style={{ color: theme.colors.error }}>
+          {t(restartFailure)}
+        </Text>
+      ) : null}
       {session?.state === "error" && session.startFailure ? (
         // The daemon's own sentence: it names what is missing (the CLI, the folder) better than any
         // translated summary could, so it is shown after a translated lead (#2205).

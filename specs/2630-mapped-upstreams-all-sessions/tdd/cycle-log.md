@@ -89,3 +89,16 @@ Append only. Newest last.
 - green: filter the rows on `!is_location()`, daemon, identity and `dir`. `--lib task_book`:
   `15 passed; 0 failed`.
 - refactor: none.
+
+## Cycle: C1 (T010, T011) session menu *Restart and refresh configuration* sends `restart_session`
+
+- test: `apps/client/tests/session/SessionContent.test.tsx`
+  `restarts the session from its menu, sending restart_session with the daemon and session`,
+  `has the restart string in English and Polish`
+- red: `pnpm --filter @micold/client test tests/session/SessionContent.test.tsx` ->
+  `Unable to find an element with text: Restart and refresh configuration` (`2 failed, 4 passed`)
+- green: `orchestrator.restartSession` (api.ts, RealOrchestratorApi, mock), the `restart-session-action`
+  menu item with an alert on failure, `session.restart.action` in en.json and pl.json. File:
+  `6 passed`; `mise run client-test`: 2109 of 2110 passed, the one failure (`daemons.test.tsx`
+  reconnect) is a flake that passes alone; typecheck and eslint clean.
+- refactor: none.

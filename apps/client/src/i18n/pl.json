@@ -130,6 +130,7 @@
   "session.new.next": "Dalej",
   "session.new.agent": "Agent",
   "session.end.action": "Zakończ sesję",
+  "session.restart.action": "Uruchom ponownie i odśwież konfigurację",
   "session.end.title": "Zakończyć sesję?",
   "session.end.body": "Zakończyć „{name}”? Jej proces zostanie zatrzymany, a sesja usunięta.",
   "terminal.label": "Terminal",

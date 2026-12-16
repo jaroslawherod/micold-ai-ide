@@ -1,7 +1,7 @@
 // The content view: a structured session's live transcript (#2061 T053), a terminal session's
 // terminal, and the unreachable marker.
 import React from "react";
-import { act, screen } from "@testing-library/react-native";
+import { act, fireEvent, screen } from "@testing-library/react-native";
 import { createMockApi } from "@micold/protocol/mock";
 import { SessionContent } from "../../src/features/session/SessionContent";
 import { SnapshotProvider } from "../../src/features/sidebar/SnapshotProvider";
@@ -85,5 +85,32 @@ describe("SessionContent", () => {
     expect(screen.getByTestId("terminal-view")).toBeTruthy();
     expect(read).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "More session actions" })).toBeTruthy();
+  });
+
+  // #2630 US2 C1: the menu restarts the session so it re-reads its configuration.
+  it("restarts the session from its menu, sending restart_session with the daemon and session", async () => {
+    const mock = createMockApi();
+    const snap = await mock.api.orchestrator.getSnapshot();
+    const s = snap.sessions.find((x) => x.kind === "terminal")!;
+    const daemon = snap.projects.find((p) => p.id === snap.locations.find((l) => l.id === s.locationId)!.projectId)!.daemonId;
+    const restart = jest.fn(async () => {});
+    mock.api.orchestrator.restartSession = restart;
+    const { view } = renderWithApi(
+      <SnapshotProvider>
+        <SessionContent sessionId={s.id} />
+      </SnapshotProvider>,
+      mock,
+    );
+    await view;
+    await act(async () => {});
+    await act(async () => fireEvent.press(screen.getByTestId("session-menu")));
+    expect(screen.getByText("Restart and refresh configuration")).toBeTruthy();
+    await act(async () => fireEvent.press(screen.getByTestId("restart-session-action")));
+    expect(restart).toHaveBeenCalledWith({ daemon, session: s.id });
+  });
+
+  it("has the restart string in English and Polish", () => {
+    expect(require("../../src/i18n/en.json")["session.restart.action"]).toBe("Restart and refresh configuration");
+    expect(require("../../src/i18n/pl.json")["session.restart.action"]).toBe("Uruchom ponownie i odśwież konfigurację");
   });
 });

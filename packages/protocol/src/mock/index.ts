@@ -401,6 +401,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
         transcripts.delete(ref.session);
         if (snap.sessions.some((s) => s.id === ref.session)) pushBatch([{ kind: "remove", entity: { type: "session", id: ref.session } }]);
       },
+      async restartSession() {},
       async dismissLostToOom(ref) {
         const found = snap.sessions.find((s) => s.id === ref.session);
         if (!found) return;

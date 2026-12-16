@@ -33,7 +33,7 @@ step: only targeted tests run locally, CI runs the suite.
 | A14 | A refused or failed hold fails `restart_session`; the session is neither stopped nor restarted | `tests/orchestrator/ws_session_token.rs` | FR-007 | T006, T009 | TODO |
 | A15 | A daemon-side start makes no orchestrator request; no credential value in files or logs | `tests/orchestrator/ws_session_token.rs` | FR-013, SC-003 | T006 | TODO |
 | U2 | `TaskBook::work_order_at(daemon, identity, dir)` returns the non-location task booked for that worktree dir, none for a location task or another dir | `src/orchestrator/task_book.rs` unit tests | FR-005 | T008 | DONE |
-| C1 | Session menu *Restart and refresh configuration* sends `restart_session`; en and pl strings exist | `apps/client/tests/session/SessionContent.test.tsx` | US2, Principles V, VIII | T010, T011 | TODO |
+| C1 | Session menu *Restart and refresh configuration* sends `restart_session`; en and pl strings exist | `apps/client/tests/session/SessionContent.test.tsx` | US2, Principles V, VIII | T010, T011 | DONE |
 | E1 | E2E: map while a session runs, click *Restart and refresh configuration*: history keeps the earlier message, MCP config names `micold-<name>`, menu item visible | `crates/micold-e2e/tests/tokens/restart_refresh.rs`, `e2e/ui/session-restart-refresh.spec.ts` | quickstart §B 1-4, SC-002 | T012 | TODO |
 
 T013 (user guide) is documentation, not a behavior.
