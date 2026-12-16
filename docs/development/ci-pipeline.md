@@ -25,6 +25,7 @@ shapes:
 | `static Linux daemons (musl)` | runs; skipped on a pull request or main push with no Rust-affecting path | **skipped** |
 | `mutants on the diff` | [on demand](#mutants-on-demand) only (#2568): a pull request labeled `run-mutants`, a dispatch, or the nightly, and only with a Rust-affecting path | **skipped** |
 | `assertion freeze (advisory)` | runs; skipped on a proven main push | **skipped** |
+| `build the real-runtime test archive` | runs whenever `sandbox against a real runtime` or `remote daemon over a real sshd` does (#2623) | **skipped** |
 | `sandbox against a real runtime (linux)` | [on demand](#e2e-on-demand) on a pull request (#2527: ~19 min); main pushes, nightly and dispatch always | **skipped** |
 | `remote daemon over a real sshd (linux)` | runs on main pushes and nightly; on a pull request only with [daemon-runtime paths](#path-gated-jobs) or `full-ci` | **skipped** |
 | `web client` | runs on the nightly; on a pull request or main push only with [web client paths](#path-gated-jobs) or when the plan needs it | **skipped** |
@@ -35,7 +36,8 @@ shapes:
 Three jobs on a documentation-only run.
 
 `sandbox against a real runtime` builds the `:dev`
-sandbox image from the branch and then runs the `sandbox_real_*` tests in **two** steps, one per
+sandbox image from the branch and then runs the `sandbox_real_*` tests, from the
+[real-runtime archive](#real-runtime-tests-run-from-one-archive), in **two** steps, one per
 crate — `micold-core` for the adapter layer, `micold-daemon` for what the isolation is for. The
 second step is not optional tidiness: it was missing until feature 027's T147, and its eleven tests
 carry the sandbox's headline claims. A `-p` that names one crate does not report the other as
@@ -61,7 +63,7 @@ The `container daemon end to end` job (#1281) drove the desktop client's contain
 retired with the desktop app (#1959).
 
 `remote daemon over a real sshd` (feature 489) installs `openssh-server` and runs the `ssh_real_*`
-tests (`mise run test-ssh` locally): a rootless `sshd` on loopback that logs in as the runner's own
+tests (from the [real-runtime archive](#real-runtime-tests-run-from-one-archive)) (`mise run test-ssh` locally): a rootless `sshd` on loopback that logs in as the runner's own
 user, the client's own build copied to a private `$HOME` and started through the bridge. They are
 off by default (`ssh-real-runtime`) and skip with a printed reason on a machine with no `sshd`.
 
@@ -569,7 +571,31 @@ with one `mod <former file name>;` per file:
   environment; and the five files that install a global `tracing` subscriber or re-run the test
   binary by test name (`osc8_passthrough`). A new test that touches neither belongs in a group.
 
-## Real-runtime daemon tests build only their own targets
+## Real-runtime tests run from one archive
+
+Since #2623 neither `sandbox against a real runtime (linux)` nor `remote daemon over a real sshd
+(linux)` compiles anything of the workspace. `build the real-runtime test archive`
+(`real-runtime-build`) builds the `sandbox_real_*` targets of both crates and the daemon's
+`ssh_real` binary once, with `sandbox-real-runtime` and `ssh-real-runtime` on, into a nextest
+archive; both jobs download it and run their name filter from it with
+`scripts/ci-real-runtime-tests.sh` (one test at a time, no fail-fast, as `--test-threads=1` and
+`--no-fail-fast` did). Before, each job compiled the workspace crates itself, which rust-cache never
+caches: on main run 49654359833, 1m45 (core, debug) and 10m15 (daemon, release) of the sandbox job's
+19 minutes, and 5m43 of the sshd job's 14.
+
+- **No test lost.** The filters are the same names (`sandbox_real_`, `ssh_real_`; nextest's
+  `test()` matches a substring of the test path, as cargo's filter did), and the old runs over every
+  target of each crate matched nothing outside these targets.
+- **Profile `real-runtime`** (Cargo.toml): release-like, so `sandbox_real_session_start` (which
+  refuses a build with debug assertions) runs as under `--release`; the workspace crates at
+  opt-level 1, the dependencies at 3. It times the same daemon binary on the host and provisioned
+  into the container, so the optimisation level moves both arms alike. Its own name, not `release`,
+  keeps the sshd suite's stale-daemon fixture building its two extra daemons unoptimised, as the
+  debug job did.
+- **nextest, not `cargo test`.** Each test runs in its own process. The suites keep no state across
+  tests that a later test reads.
+
+### Before #2623: the daemon step built only its own targets
 
 The `sandbox against a real runtime (linux)` job's `Test (real runtime, daemon)` step used to run
 `cargo test --release -p micold-daemon ... sandbox_real_`, which compiles every test binary of the
