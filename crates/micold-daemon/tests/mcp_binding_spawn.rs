@@ -20,6 +20,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use mcp_support::*;
+use micold_core::mcp::binding::BindingNotice;
 use micold_core::session::{AiCli, Session, SessionId, SessionLifecycle, TerminalMode};
 use micold_core::settings::{JsonFileSettingsStore, Settings, SettingsStore};
 use micold_core::terminal::LaunchMode;
@@ -465,6 +466,11 @@ async fn a_name_collision_spawns_unbound_and_logs_the_colliding_file() {
         taken.display()
     );
     assert!(lines[0].contains(&expected), "{lines:?}");
+    // #2630 U5 (FR-010): the app shows the same reason, naming the file.
+    assert_eq!(
+        state.binding_notice(id),
+        Some(BindingNotice::NameTaken { file: taken })
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -628,6 +634,10 @@ async fn without_a_tool_server_a_session_starts_unbound_and_says_so_once() {
         lines[0].contains("no tool server: tool server unavailable"),
         "{lines:?}"
     );
+    assert_eq!(
+        state.binding_notice(id),
+        Some(BindingNotice::ServerUnavailable)
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -651,6 +661,14 @@ async fn an_unwritable_binding_starts_the_session_unbound_and_says_so_once() {
     assert!(
         lines[0].contains("no tool server: could not write the binding: "),
         "{lines:?}"
+    );
+    assert!(
+        matches!(
+            state.binding_notice(id),
+            Some(BindingNotice::WriteFailed { .. })
+        ),
+        "{:?}",
+        state.binding_notice(id)
     );
 }
 
@@ -729,6 +747,19 @@ async fn crash(state: &DaemonState, id: SessionId) {
     state.supervise_exited_sessions();
 }
 
+/// The user quits the CLI (Ctrl-D ends the stand-in's `cat` with status 0): a clean exit, so the
+/// session stops rather than being respawned, and the next start is a new one.
+async fn quit(state: &DaemonState, id: SessionId) {
+    let pty = state.live_session(id).unwrap();
+    pty.write_input(b"\x04").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while pty.is_alive() {
+        assert!(Instant::now() < deadline, "the stand-in never exited");
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    state.supervise_exited_sessions();
+}
+
 /// U220 (FR-004, FR-006). Restarting a session with the toggle off is how the user drops its tools
 /// (the user guide says so), so the credential and file its earlier bound start left must go too.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -743,16 +774,7 @@ async fn a_session_restarted_with_the_toggle_off_loses_its_earlier_credential() 
     state.start_session(id, LaunchMode::Fresh).unwrap();
     sandbox.launch(AiCli::ClaudeCode, 0).await;
     let (_, bearer) = binding_of(&file);
-    // The user quits the CLI (Ctrl-D ends the stand-in's `cat` with status 0): a clean exit, so the
-    // session stops rather than being respawned, and the next start is a new one.
-    let pty = state.live_session(id).unwrap();
-    pty.write_input(b"\x04").unwrap();
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while pty.is_alive() {
-        assert!(Instant::now() < deadline, "the stand-in never exited");
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    state.supervise_exited_sessions();
+    quit(&state, id).await;
 
     state.set_tool_server_enabled(false).unwrap();
     state.start_session(id, LaunchMode::Fresh).unwrap();
@@ -814,5 +836,59 @@ async fn a_crash_respawn_stays_unbound_after_the_toggle_is_turned_on() {
         args,
         ["--resume", id.0.to_string().as_str()],
         "a session started unbound stays unbound across a crash"
+    );
+    // #2630 U7 (US3 AS3): the notice says why it stays unbound.
+    assert_eq!(
+        state.binding_notice(id),
+        Some(BindingNotice::UnboundAtStart)
+    );
+}
+
+/// #2630 U6 (FR-010, US3 AS4): a fully bound start clears the notice an unbound one left, and the
+/// session's summary carries it while it is there; deleting the session drops it (FR-012).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_bound_start_clears_the_notice_an_unbound_one_left() {
+    let _guard = ENV.lock().await;
+    let sandbox = Sandbox::new();
+    let id = sid(0x34_0076);
+    let state = sandbox.state(vec![claude(0x34_0076, None)]);
+    serve_tool_server(&state, sandbox.binding_dir()).await;
+
+    state.set_tool_server_enabled(false).unwrap();
+    state.start_session(id, LaunchMode::Fresh).unwrap();
+    sandbox.launch(AiCli::ClaudeCode, 0).await;
+    assert_eq!(state.binding_notice(id), Some(BindingNotice::Disabled));
+    let summary = |state: &DaemonState| {
+        state
+            .catalog_snapshot()
+            .projects
+            .into_iter()
+            .flat_map(|p| p.sessions)
+            .find(|s| s.id == id)
+            .and_then(|s| s.binding_notice)
+    };
+    assert_eq!(summary(&state), Some(BindingNotice::Disabled));
+    quit(&state, id).await;
+
+    state.set_tool_server_enabled(true).unwrap();
+    state.start_session(id, LaunchMode::Fresh).unwrap();
+    sandbox.launch(AiCli::ClaudeCode, 1).await;
+    assert_eq!(
+        state.binding_notice(id),
+        None,
+        "a fully bound start clears it"
+    );
+    assert_eq!(summary(&state), None);
+    quit(&state, id).await;
+
+    state.set_tool_server_enabled(false).unwrap();
+    state.start_session(id, LaunchMode::Fresh).unwrap();
+    sandbox.launch(AiCli::ClaudeCode, 2).await;
+    assert_eq!(state.binding_notice(id), Some(BindingNotice::Disabled));
+    state.delete_session(id).unwrap();
+    assert_eq!(
+        state.binding_notice(id),
+        None,
+        "a deleted session leaves no notice"
     );
 }

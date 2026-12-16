@@ -18,7 +18,7 @@ use micold_core::attention::{NotificationKind, NotificationKinds, TurnClock};
 use micold_core::cli_reason::{AttemptDir, Place, SpawnEnv};
 use micold_core::git::GitCli;
 use micold_core::input::{InputOutcome, InputReceiver};
-use micold_core::mcp::binding::{self as mcp_binding, ConfigLocations, SkipReason};
+use micold_core::mcp::binding::{self as mcp_binding, BindingNotice, ConfigLocations, SkipReason};
 use micold_core::mcp::policy::CrossSessionAccess;
 use micold_core::plan_usage::UsageReading;
 use micold_core::protocol::codec::Frame;
@@ -336,6 +336,9 @@ struct Inner {
     /// The names of the allowlisted variables each running session received (#2175, FR-047):
     /// names only, runtime-only, like `start_failures`.
     env_received: HashMap<SessionId, Vec<String>>,
+    /// Why each session's last start left out some or all of its MCP servers (#2630, FR-010):
+    /// names and files only, runtime-only like `env_received`. No entry: fully bound.
+    binding_notices: HashMap<SessionId, BindingNotice>,
     /// How many `set_permission_mode` requests per session are sent to the CLI and not yet answered
     /// (#2206 R5): a `default` report landing meanwhile is not an Auto fallback. A count, not a
     /// set, so one of two overlapping switches finishing does not open the guard for the other.
@@ -1434,6 +1437,7 @@ impl DaemonState {
                 resume_skips: HashMap::new(),
                 resume_waiting: HashMap::new(),
                 env_received: HashMap::new(),
+                binding_notices: HashMap::new(),
                 mode_switching: HashMap::new(),
                 resumed: std::collections::HashSet::new(),
                 event_streams: HashMap::new(),
@@ -2555,8 +2559,8 @@ impl DaemonState {
         respawn: bool,
         kind: SessionKind,
     ) -> Vec<OsString> {
-        match self.tool_server_binding(id, spec, respawn, kind) {
-            Ok(args) => args.into_iter().map(OsString::from).collect(),
+        let (args, skipped) = match self.tool_server_binding(id, spec, respawn, kind) {
+            Ok((args, relay_skipped)) => (args, relay_skipped),
             Err(reason) => {
                 tracing::info!(session = %id.0, "no tool server: {reason}");
                 if !respawn {
@@ -2564,9 +2568,26 @@ impl DaemonState {
                         server.revoke(id);
                     }
                 }
-                Vec::new()
+                (Vec::new(), Some(reason))
             }
-        }
+        };
+        // The notice says why this start left servers out; a fully bound one clears it (FR-010).
+        self.set_binding_notice(id, skipped.as_ref().map(BindingNotice::from));
+        args.into_iter().map(OsString::from).collect()
+    }
+
+    /// Records (or, with `None`, clears) the binding notice the session's summary carries.
+    fn set_binding_notice(&self, id: SessionId, notice: Option<BindingNotice>) {
+        let mut inner = self.lock();
+        match notice {
+            Some(notice) => inner.binding_notices.insert(id, notice),
+            None => inner.binding_notices.remove(&id),
+        };
+    }
+
+    /// The binding notice of `id`'s last start, if it left servers out (#2630, FR-010).
+    pub fn binding_notice(&self, id: SessionId) -> Option<BindingNotice> {
+        self.lock().binding_notices.get(&id).cloned()
     }
 
     fn tool_server_binding(
@@ -2575,7 +2596,7 @@ impl DaemonState {
         spec: &LaunchSpec,
         respawn: bool,
         kind: SessionKind,
-    ) -> Result<Vec<String>, SkipReason> {
+    ) -> Result<(Vec<String>, Option<SkipReason>), SkipReason> {
         if !respawn && !self.lock().catalog.tool_server_enabled() {
             return Err(SkipReason::Disabled);
         }
@@ -2613,33 +2634,34 @@ impl DaemonState {
                 SessionKind::Terminal => mcp_binding::TOOL_TIMEOUT_MS,
             },
         )?;
-        let plan = self.with_relay_servers(spec, support, plan);
+        let (plan, relay_skipped) = self.with_relay_servers(spec, support, plan);
         server
             .write_binding(id, plan.file_contents.as_bytes())
             .map_err(|e| SkipReason::WriteFailed(e.to_string()))?;
-        Ok(plan.args)
+        Ok((plan.args, relay_skipped))
     }
 
     /// `plan` with the relay entries of the task whose session runs in `spec.cwd` (#2175, FR-040):
     /// the relay address and per-upstream token only. A task with upstreams but no bound relay
-    /// logs why and starts without them.
+    /// logs why, starts without them and returns the reason for the session's notice (#2630).
     fn with_relay_servers(
         &self,
         spec: &LaunchSpec,
         support: ToolServerSupport,
         plan: mcp_binding::BindingPlan,
-    ) -> mcp_binding::BindingPlan {
+    ) -> (mcp_binding::BindingPlan, Option<SkipReason>) {
         let Some(task) = self.task_at(&spec.cwd) else {
-            return plan;
+            return (plan, None);
         };
         let entries = self.task_tokens.upstreams().entries_of(&task);
         if entries.is_empty() {
-            return plan;
+            return (plan, None);
         }
         let Some(relay) = self.relay() else {
             let names: Vec<String> = entries.iter().map(|e| e.name.as_str().to_owned()).collect();
-            tracing::warn!("{}", SkipReason::RelayUnavailable(names));
-            return plan;
+            let reason = SkipReason::RelayUnavailable(names);
+            tracing::warn!("{reason}");
+            return (plan, Some(reason));
         };
         let servers: Vec<mcp_binding::RelayServer> = entries
             .iter()
@@ -2649,7 +2671,8 @@ impl DaemonState {
                 token: e.token.clone(),
             })
             .collect();
-        mcp_binding::plan_relay(support, plan, &servers, mcp_binding::TOOL_TIMEOUT_MS)
+        let plan = mcp_binding::plan_relay(support, plan, &servers, mcp_binding::TOOL_TIMEOUT_MS);
+        (plan, None)
     }
 
     fn hook_settings_file(&self, id: SessionId, spec: &LaunchSpec) -> Option<PathBuf> {
@@ -4092,6 +4115,7 @@ impl DaemonState {
 
     fn overlay_live_summaries(inner: &Inner, summaries: &mut [SessionSummary]) {
         for summary in summaries {
+            summary.binding_notice = inner.binding_notices.get(&summary.id).cloned();
             if let Some(live) = inner.sessions.get(&summary.id) {
                 summary.activity = live.activity.signal().clone();
                 summary.paused_on_user = live.turn.paused_on_user();
@@ -8027,6 +8051,7 @@ impl DaemonState {
             // which is what keeps the size across a restart of the same session.
             inner.sizes.remove(&id);
             inner.env_received.remove(&id);
+            inner.binding_notices.remove(&id);
             // Same reasoning for how it ended (BUG-018): an archived session has no row to badge.
             inner.ended.remove(&id);
             // And the history its last process left (feature 041, R4).
@@ -9595,6 +9620,7 @@ impl DaemonState {
             // The grants of a session that is gone are not kept (feature 039).
             inner.views.forget_session(session);
             inner.env_received.remove(&session);
+            inner.binding_notices.remove(&session);
             inner.sessions.remove(&session)
         };
         // Its hook token and status-line relay file go with it (feature 490); a later start
@@ -9801,6 +9827,7 @@ impl DaemonState {
                 // The grants of a session that is gone are not kept (feature 039).
                 inner.views.forget_session(id);
                 inner.env_received.remove(&id);
+                inner.binding_notices.remove(&id);
                 inner.sessions.remove(&id)
             };
             self.end_processes(id, removed, covered);

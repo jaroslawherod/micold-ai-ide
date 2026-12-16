@@ -654,12 +654,13 @@ async fn a_mapping_on_a_daemon_without_the_relay_keeps_the_git_token() {
     );
 }
 
-/// The client's `list_sessions` row of `session`, asked until `done` holds for it.
-async fn row_until(ws: &mut Ws, session: &str, done: impl Fn(&Value) -> bool) -> Value {
+/// `session` as the web client's snapshot carries it, once `done` holds (or after 10 s).
+async fn client_session_until(api: &Api, session: &str, done: impl Fn(&Value) -> bool) -> Value {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     loop {
-        let listed = ask(ws, json!({"id":90,"type":"list_sessions"})).await;
-        let row = listed["rows"]
+        let mut client = api.client().await;
+        let reply = client.ask(json!({"id":91,"type":"subscribe"})).await;
+        let row = reply["snapshot"]["sessions"]
             .as_array()
             .and_then(|rows| rows.iter().find(|r| r["id"] == session))
             .cloned()
@@ -692,9 +693,18 @@ async fn a_session_without_a_relay_shows_the_relay_unavailable_notice_with_names
         crate::ws_session_token::fake_upstream(crate::ws_session_token::UPSTREAM_KEY);
     crate::ws_session_token::map_fake_upstream(&mut ws, "metrics", port).await;
 
-    let created = crate::ws_session_token::session(&mut ws, 5, &one).await;
+    // An AI-CLI session: a terminal one's CLI is killed for a login shell, which takes the
+    // notice of its start with it.
+    let created = ask(
+        &mut ws,
+        json!({"id":5,"type":"create_session","daemon":"d1","project":one,
+            "location":format!("{one}#"),"kind":{"provider":"claude_code"}}),
+    )
+    .await;
+    assert_eq!(created["type"], "session_created", "{created}");
+    let created = created["session"].as_str().unwrap().to_owned();
     assert_eq!(bound_servers(&d, &created).await, ["micold"]);
-    let row = row_until(&mut ws, &created, |r| !r["binding_notice"].is_null()).await;
+    let row = client_session_until(&api, &created, |r| !r["binding_notice"].is_null()).await;
 
     assert_eq!(
         row["binding_notice"],
