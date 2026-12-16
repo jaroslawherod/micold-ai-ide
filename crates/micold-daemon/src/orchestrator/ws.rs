@@ -1203,6 +1203,13 @@ impl Connection {
                     .map_err(|e| Box::new(e.to_message(id)))?;
                 ServerBody::Ok
             }
+            RequestBody::RestartSession { daemon, session } => {
+                self.directory
+                    .restart_session(&daemon, &session)
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::Ok
+            }
             RequestBody::DismissLostToOom { daemon, session } => {
                 self.directory
                     .dismiss_lost_to_oom(&daemon, &session)

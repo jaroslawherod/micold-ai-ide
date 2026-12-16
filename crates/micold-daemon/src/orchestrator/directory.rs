@@ -225,6 +225,17 @@ pub trait LinkDirectory: Send + Sync {
         let _ = (daemon, session);
         async { Err(unsupported()) }.boxed()
     }
+    /// Restart a session with a configuration refresh (#2630, FR-007): its location's task gets
+    /// its order again with what the project maps now, a live session is stopped, and it starts
+    /// again resuming its conversation.
+    fn restart_session<'a>(
+        &'a self,
+        daemon: &'a str,
+        session: &'a str,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        let _ = (daemon, session);
+        async { Err(unsupported()) }.boxed()
+    }
     /// Set (`Some`) or clear (`None` or blank) a session's display name (#2061, FR-013).
     fn rename_session<'a>(
         &'a self,

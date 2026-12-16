@@ -65,3 +65,17 @@ Append only. Newest last.
 - green: no code change. Final: `cargo fmt --all`, `cargo clippy -p micold-daemon --all-targets -- -D warnings`
   clean; `--test orchestrator ws_session_token` 11 passed, `ws_upstreams` 10 passed.
 - refactor: none.
+
+## Cycle 5: U1 (T005, T007) `restart_session` request parses and classifies with `end_session`
+
+- tests: `crates/micold-core/src/client_api/messages.rs` `the_restart_session_request_round_trips`,
+  `client_api/classify.rs` `restart_session_takes_the_same_access_as_end_session`
+- red: `scripts/build-lock.sh cargo test -p micold-core --lib restart_session` ->
+  `unknown variant \`restart_session\`, expected one of \`ping\`, ...` and
+  `panicked at crates/micold-core/src/client_api/classify.rs:492:9` (`0 passed; 2 failed`)
+- green (T007): `RequestBody::RestartSession { daemon, session }` (with `daemon()`), in `KINDS`, the
+  `end_session` role group and its sample body; `Directory::restart_session` default (`unsupported`)
+  and the `ws.rs` handler so the daemon compiles (behavior lands in T009). `cargo test -p micold-core
+  --lib client_api`: `92 passed; 0 failed`. `mise run api-types` regenerated
+  `packages/protocol/schema/client-api.schema.json` and `packages/protocol/src/generated/client-api.ts`.
+- refactor: none.

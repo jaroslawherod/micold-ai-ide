@@ -22,7 +22,7 @@ step: only targeted tests run locally, CI runs the suite.
 | A4 | A project with nothing mapped gets no upstream entries (`micold` only) | `tests/orchestrator/ws_upstreams.rs` | US1 AS3 | T002 | DONE |
 | A5 | A work-order session keeps one `micold-<name>` per name (no duplicate) | `tests/orchestrator/ws_upstreams.rs` | US1 AS4, FR-005 | T002 | DONE |
 | A6 | Lease lapse on a location task: relay call fails with a named reason, works again after the link returns | `tests/orchestrator/ws_session_token.rs` | FR-014, SC-006 | T004 | DONE |
-| U1 | `restart_session {daemon, session}` parses, is answered `ok`, classifies with `end_session` | `micold-core` `client_api/messages.rs`, `classify.rs` | contracts/client-api.md | T005, T007 | TODO |
+| U1 | `restart_session {daemon, session}` parses, is answered `ok`, classifies with `end_session` | `micold-core` `client_api/messages.rs`, `classify.rs` | contracts/client-api.md | T005, T007 | DONE |
 | A7 | `restart_session` on an untasked location begins a task; the binding file lists `micold-<name>` | `tests/orchestrator/ws_session_token.rs` | FR-001, FR-007, FR-008 | T006, T009 | TODO |
 | A8 | Restart of a live session resumes (`--resume`) with the new entry | `tests/orchestrator/ws_session_token.rs` | US2 AS1, SC-002 | T006, T009 | TODO |
 | A9 | Unmap then restart removes the entry; the old token is refused | `tests/orchestrator/ws_session_token.rs` | US2 AS2, FR-009 | T006, T009 | TODO |

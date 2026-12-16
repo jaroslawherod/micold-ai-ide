@@ -287,6 +287,17 @@ export type ClientRequest1 =
        * The session's id.
        */
       session: string;
+      type: "restart_session";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
+       * The session's id.
+       */
+      session: string;
       type: "dismiss_lost_to_oom";
     }
   | {
