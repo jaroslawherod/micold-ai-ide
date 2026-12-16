@@ -1109,7 +1109,7 @@
           "type": "object"
         },
         {
-          "description": "Restart a session with a configuration refresh: its location's task gets its order again\nwith the upstreams mapped now, a live session is stopped, and it starts again resuming its\nconversation; answered `ok` once the daemon has read it, `not_found` for an unknown daemon\nor session (#2630, FR-007).",
+          "description": "Restart a session with a configuration refresh: its location's task gets its order again\nwith the upstreams mapped now, a live session is stopped, and it starts again resuming its\nconversation; answered `ok` once the daemon has read it, `not_permitted` for an unknown\ndaemon and `not_found` for an unknown session (#2630, FR-007, D8).",
           "properties": {
             "daemon": {
               "description": "The daemon's id.",

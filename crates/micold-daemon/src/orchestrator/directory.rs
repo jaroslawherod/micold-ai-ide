@@ -1696,16 +1696,18 @@ impl InProcess {
                 allow_additional_session: true,
             })
             .map_err(missing)?;
-        // Leaving drops the link: wait until the daemon has read the restart.
-        let _ = conversation.send(&ClientMsg::Ping { nonce: 1 });
-        let _ = within(
+        // Leaving drops the link: wait until the daemon has read the restart; a closed link or no
+        // answer in time fails the request (`ok` promises the daemon read it).
+        conversation
+            .send(&ClientMsg::Ping { nonce: 1 })
+            .map_err(missing)?;
+        within(
             LIST_DEADLINE,
             answer(&mut conversation, |m| {
                 matches!(m, DaemonMsg::Pong { .. }).then_some(())
             }),
         )
-        .await;
-        Ok(())
+        .await
     }
 
     /// Clear a session's "lost to OOM" marker on its daemon (#2383, FR-011). The daemon answers by

@@ -226,8 +226,8 @@ pub enum RequestBody {
     },
     /// Restart a session with a configuration refresh: its location's task gets its order again
     /// with the upstreams mapped now, a live session is stopped, and it starts again resuming its
-    /// conversation; answered `ok` once the daemon has read it, `not_found` for an unknown daemon
-    /// or session (#2630, FR-007).
+    /// conversation; answered `ok` once the daemon has read it, `not_permitted` for an unknown
+    /// daemon and `not_found` for an unknown session (#2630, FR-007, D8).
     RestartSession {
         /// The daemon's id.
         daemon: String,

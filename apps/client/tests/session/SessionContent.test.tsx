@@ -109,6 +109,36 @@ describe("SessionContent", () => {
     expect(restart).toHaveBeenCalledWith({ daemon, session: s.id });
   });
 
+  // #2630 review A F4: a failed restart is about the session it was asked for.
+  it("clears a failed restart's alert when another session is shown", async () => {
+    const mock = createMockApi();
+    const snap = await mock.api.orchestrator.getSnapshot();
+    const s = snap.sessions.find((x) => x.kind === "terminal")!;
+    const other = snap.sessions.find((x) => x.id !== s.id)!;
+    mock.api.orchestrator.restartSession = jest.fn(async () => {
+      throw new Error("down");
+    });
+    const { view, rerender } = renderWithApi(
+      <SnapshotProvider>
+        <SessionContent sessionId={s.id} />
+      </SnapshotProvider>,
+      mock,
+    );
+    await view;
+    await act(async () => {});
+    await act(async () => fireEvent.press(screen.getByTestId("session-menu")));
+    await act(async () => fireEvent.press(screen.getByTestId("restart-session-action")));
+    expect(screen.getByTestId("session-restart-failure")).toBeTruthy();
+    await act(async () =>
+      rerender(
+        <SnapshotProvider>
+          <SessionContent sessionId={other.id} />
+        </SnapshotProvider>,
+      ),
+    );
+    expect(screen.queryByTestId("session-restart-failure")).toBeNull();
+  });
+
   it("has the restart string in English and Polish", () => {
     expect(require("../../src/i18n/en.json")["session.restart.action"]).toBe("Restart and refresh configuration");
     expect(require("../../src/i18n/pl.json")["session.restart.action"]).toBe("Uruchom ponownie i odśwież konfigurację");

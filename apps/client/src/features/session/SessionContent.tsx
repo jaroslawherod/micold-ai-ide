@@ -60,6 +60,10 @@ export function SessionContent({
   useEffect(() => {
     if (!mayChange) setAsking(null);
   }, [mayChange]);
+  // A failed restart names the session it was asked for: switching sessions clears it.
+  useEffect(() => {
+    setRestartFailure(null);
+  }, [sessionId]);
   const visited = useKeptTerminals((s) => s.kept);
   // Two terminal sessions side by side (M5g2): shown while the open session is one of them.
   const { pair, setPair } = usePanePair();
