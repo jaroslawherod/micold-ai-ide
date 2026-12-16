@@ -113,6 +113,11 @@ US2 split along its scenarios (2.1–2.4/2.6 vs 2.5/2.7): ~23 tasks. US3 kept wh
 - Excluded: kind e2e `restart shutdown` (no kind here; CI `kube-e2e`), Playwright `reconnect.spec.ts` (CI), helm and doc-set shell suites (CI), workspace test run (CI).
 - Reviews A and B: not run by this unit, which had no Agent tool; the orchestrator dispatches them (B = autopilot-reviewer, sonnet, rubric conformance.md).
 
+## Red CI fix (M4, run 49909841923)
+
+- Root cause: `shutdown.rs` ran `kubectl exec -c orchestrator -- sh -c "kill -TERM 1"`; the orchestrator image is distroless (no `sh`), so the exec failed and the assert hid its stderr. Order was not the cause (pod is re-resolved per call).
+- Fix: `Cluster::signal_orchestrator` signals from the kind node (`docker|podman exec <node> crictl inspect` for the host PID, then `kill`), like the kubelet; the failure message carries the stderr. Unit test for the id parser; `--no-run`, fmt, clippy clean. Not run on kind (unavailable here).
+
 ## Handover
 
 None.

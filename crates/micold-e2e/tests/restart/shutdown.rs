@@ -76,18 +76,12 @@ fn a_sigterm_drains_the_orchestrator_and_a_second_one_changes_nothing() {
     assert_eq!(readyz(ops.addr), Some(200), "ready before the signal");
     let mut ws = api.connect();
     let before = restarts(&cluster);
-    let pod = cluster.orchestrator_pod().expect("the orchestrator pod");
 
     let signalled = Instant::now();
-    let term = |cluster: &Cluster| {
-        cluster
-            .exec(&pod, "orchestrator", &["sh", "-c", "kill -TERM 1"])
-            .expect("kubectl exec")
-    };
-    assert!(
-        term(&cluster).status.success(),
-        "the first SIGTERM was sent"
-    );
+    // The image is distroless, so the signal goes in from the kind node (Cluster::signal_orchestrator).
+    cluster
+        .signal_orchestrator("TERM")
+        .unwrap_or_else(|e| panic!("the first SIGTERM was not sent: {e}"));
     let mut not_ready = None;
     while signalled.elapsed() < Duration::from_secs(10) {
         if readyz(ops.addr) == Some(503) {
@@ -103,7 +97,7 @@ fn a_sigterm_drains_the_orchestrator_and_a_second_one_changes_nothing() {
 
     // A second signal while it drains (it may already be gone: the exec then fails, harmlessly).
     std::thread::sleep(Duration::from_secs(1));
-    let _ = term(&cluster);
+    let _ = cluster.signal_orchestrator("TERM");
 
     let (noticed, closed) = until_closed(&mut ws);
     assert!(noticed, "the client was not sent going_away ({closed})");
