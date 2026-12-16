@@ -39,6 +39,7 @@ Base: origin/main at 748336af413aabac49ca98abe6ce85ff32e7a12b (no previous PR).
 | D2 | spec | Is "restart with refresh" a new control? | Extends the existing manual restart (`SessionRestart`, a non-respawn start); crash restart unchanged | agent-resolved | crates/micold-core/src/protocol/messages.rs `SessionRestart`; state.rs `tool_server_binding` respawn flag |
 | D3 | clarify | Which SC checks FR-014? | New SC-006 (lapse fails with named reason, recovers without restart) | agent-resolved | specs/2126-orchestrator-github-tokens/spec.md FR-009 lease |
 | D4 | clarify | How long does a skip notice stay? | Until the next start or refresh; a fully bound start clears it (FR-010) | agent-resolved | spec.md Key Entities, US3 AS4 |
+| D5 | plan | App-started sessions already hold upstreams via their location task (#2175 M17); keep per-session tokens (FR-002)? | No: reuse the location task's shared token; spec Background, FR-002, FR-012, Key Entities, edge case amended. Gaps fixed instead: map change re-orders locations, restart_session request, binding notice | agent-resolved | directory.rs `hold_location` + `with_upstreams`; tests/orchestrator/ws_session_token.rs `a_session_holds_its_projects_upstream_credentials_with_its_location_task`; research.md R1 |
 
 ## Review rounds
 
@@ -55,7 +56,14 @@ Base: origin/main at 748336af413aabac49ca98abe6ce85ff32e7a12b (no previous PR).
 
 ## Handover
 
-None.
+Plan unit, context over 150k. Done: plan.md, research.md (R1-R6), data-model.md,
+contracts/client-api.md, quickstart.md written; spec amended per D5 (Background, FR-002, FR-012,
+Key Entities, edge case). Not reviewed yet. Next: round 1 plan review (tasks/review.md, rubric
+rubrics/plan.md, model opus) on snapshot
+7ed5743ec87d47cd90593fae49c11ba3750c4d2b:525c528509533a891f2771f494ea646dbdf225c0 (taken before
+this commit; take a fresh one if preferred); the reviewer must also check the D5 spec amendment
+against the code (directory.rs `hold_location`, ws_session_token.rs). Then fix, record verdict,
+set Next step to `tasks unit`, return DONE. Open findings: none.
 
 ## Open escalation
 

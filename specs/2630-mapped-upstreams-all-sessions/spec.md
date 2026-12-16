@@ -17,13 +17,14 @@ through the credential relay as `micold-<name>`, holding only the relay's addres
 never the secret. Today a relay token belongs to a work-order task and one upstream, and every
 session of that task's location shares it.
 
-Today only sessions started by an orchestrator work order get these entries. A session the user
-starts from the app has no work-order task, so the project's mapping is never consulted and its
-per-session MCP configuration lists only the `micold` tool server. A session started before a
-mapping is added never sees it either, because the AI CLI loads its MCP servers once, at start, and
-a crash restart deliberately keeps what the session started with. The user's manual restart
-already re-runs the binding as a fresh start and resumes the conversation; what it lacks is the
-upstream entries, for the reason above.
+A session the user starts from the app gets its location's task (#2126 M6), which carries the
+project's upstreams since #2175 M17 (plan research R1). What fails: a mapping added or removed
+never reaches a location that is already running, a location created while its project mapped
+nothing gets no task at all, so its sessions' MCP configuration lists only the `micold` tool server,
+and the AI CLI loads its MCP servers once, at start, while a crash restart deliberately keeps what
+the session started with. The web client has no restart control; the daemon's manual restart
+re-runs the binding as a fresh start and resumes the conversation, but nothing re-orders the
+location first.
 
 ## Clarifications
 
@@ -158,9 +159,10 @@ gone.
   use the new value on their next call, as work-order tasks do.
 - An upstream is unmapped from a project or removed while sessions run: running sessions in that
   project lose access on their next call (the relay refuses their token), as work-order tasks do.
-- Two app-started sessions in the same project: each has its own relay tokens; deleting one does not
-  affect the other. Sessions of one work-order location keep sharing that task's tokens, as today;
-  deleting one of them leaves the shared tokens working until the location's task ends.
+- Two app-started sessions in different locations of the same project: each location's task has its
+  own relay tokens; deleting one session does not affect the other. Sessions of one location keep
+  sharing that task's tokens, as today; deleting one of them leaves the shared tokens working until
+  the location's task ends.
 - The orchestrator link drops while sessions run: once the held credentials' lease runs out, relay
   calls from app-started sessions fail with a named reason, and work again when the link returns, as
   for work-order tasks.
@@ -189,10 +191,10 @@ gone.
   credentials, on a daemon linked to the orchestrator that holds them, the system MUST add one
   `micold-<name>` relay entry per mapped upstream to that session's MCP configuration, whether or
   not the session was started by a work order.
-- **FR-002**: The entries of FR-001 MUST contain only the relay's address and a relay token. An app-started
-  session's token is scoped to that session and that upstream; a work-order session keeps today's
-  token, shared per task and upstream (FR-005). No credential value MAY be written to any file, argument, environment
-  variable or log on the daemon.
+- **FR-002**: The entries of FR-001 MUST contain only the relay's address and a relay token, scoped
+  to the session's task (its location's task for an app-started session) and that upstream, and
+  shared by the sessions of that task as today (FR-005; ledger D5). No credential value MAY be
+  written to any file, argument, environment variable or log on the daemon.
 - **FR-003**: The upstreams a session gets MUST be exactly those mapped to its project at the time
   of the start, resolved by the same rules as for work orders (same mapping, same skipping of an
   upstream with no saved value).
@@ -221,8 +223,9 @@ gone.
   next start or restart with refresh, and a fully bound start clears it.
 - **FR-011**: A skip reason shown under FR-010 MUST name upstreams and files only, never a token or
   a credential value.
-- **FR-012**: Deleting a session MUST revoke its relay tokens, drop any credential value held for it
-  and no other session, and remove its MCP configuration file, in addition to what delete does today.
+- **FR-012**: Deleting a session MUST remove its MCP configuration file and its skip notice; deleting
+  the last session of a location MUST end the location's task, which revokes its relay tokens and
+  drops the credential values held for it (ledger D5).
 - **FR-013**: A session start MUST NOT wait on, or fail because of, the orchestrator being slow or
   unreachable: the session starts without the upstream entries and FR-010 reports why.
 - **FR-014**: When the held credentials of an app-started session lapse because the orchestrator
@@ -236,8 +239,9 @@ gone.
 - **Upstream credential**: an MCP server URL with its secret and auth header, stored by the
   orchestrator (#2175). Has a name, unique per tenant.
 - **Project mapping**: which upstream credentials a project's sessions may reach (#2277 US5).
-- **Session upstream holding**: per session, the upstreams it was given at its last start or
-  refresh, each with its relay token; the credential values live only in the daemon's memory.
+- **Location task upstream holding**: per location task, the upstreams its last order carried, each
+  with one relay token shared by the location's sessions; the credential values live only in the
+  daemon's memory.
 - **Binding skip notice**: a session-scoped, user-visible record of why the last start left out
   some or all MCP servers.
 
