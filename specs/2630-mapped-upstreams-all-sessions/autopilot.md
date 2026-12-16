@@ -13,7 +13,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Started**: 2026-12-16
 - **Phase**: M2
 - **Previous PR merge SHA (M1, #2653)**: 5897acaf39fd78877b200dce2b0d40666645ed49
-- **Next step**: M2 verify (scoped gate, review A high, review B), then PR
+- **Next step**: M2 PR open; orchestrator waits on CI and merges
 
 ## Pull requests
 
@@ -21,6 +21,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|
 | #2651 | design (spec, plan, tasks) | merged | a8abb9476296bf2636e39c7e823c474b11cb7e90 |
 | #2653 | M1 | merged | 5897acaf39fd78877b200dce2b0d40666645ed49 |
+| PR_PLACEHOLDER | M2 | open | — |
 
 Base: origin/main at 748336af413aabac49ca98abe6ce85ff32e7a12b (no previous PR).
 
@@ -29,7 +30,7 @@ Base: origin/main at 748336af413aabac49ca98abe6ce85ff32e7a12b (no previous PR).
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
 | M1 | T001–T013 | full | Mapping change reaches running locations; restart with refresh in the web client | #2653 | merged |
-| M2 | T014–T023 | full | Binding notice in the app; delete leaves nothing behind | — | running |
+| M2 | T014–T023 | full | Binding notice in the app; delete leaves nothing behind | PR_PLACEHOLDER | PR open |
 
 ## Tasks
 
@@ -96,8 +97,9 @@ Base: origin/main at 748336af413aabac49ca98abe6ce85ff32e7a12b (no previous PR).
 | Review A | 3 | M1 | d1c1d6af1f6b70917efeb3e36449f61fdd25e836 | f1dcdde8eae191cb554bc0288ed8b1a3e3451a30:d1c1d6af1f6b70917efeb3e36449f61fdd25e836 | CLEAN (scoped, fix diff: fake-github seed D10; uncounted, red-gate fix) |
 | Review B | 3 | M1 | d1c1d6af1f6b70917efeb3e36449f61fdd25e836 | f1dcdde8eae191cb554bc0288ed8b1a3e3451a30:d1c1d6af1f6b70917efeb3e36449f61fdd25e836 | CLEAN (scoped, fix diff; uncounted, red-gate fix) |
 | Review A | 1 | M2 | 3789c800cddc4ef8bd194db842e70a1d93507ea4 | be20d4be8b0549503bfd7add68e8b9aae113bdf9:3789c800cddc4ef8bd194db842e70a1d93507ea4 | CHANGES: 1 MAJOR, 3 MINOR +1 MINOR (F1 NameTaken file String, F4 client default kind fixed; F2 F3 F5 declined) |
-| Review A | 2 | M2 | 65a8a31a9daace6eb143c94ff97c59ed002e2e7e | 4f4081667daff5ac01dabe10d1e5cd0c612e2272:65a8a31a9daace6eb143c94ff97c59ed002e2e7e | CLEAN (fix diff; F1 F4 hold, declines stand) |
 | Review B | 1 | M2 | 65a8a31a9daace6eb143c94ff97c59ed002e2e7e | 4f4081667daff5ac01dabe10d1e5cd0c612e2272:65a8a31a9daace6eb143c94ff97c59ed002e2e7e | CHANGES: 2 MAJOR, 2 MINOR (F1 drift-M2.md, F2 cycle log 15/18-20, F4 T015 path and Verify fixed; F3 declined) |
+| Review A | 2 | M2 | 65a8a31a9daace6eb143c94ff97c59ed002e2e7e | 4f4081667daff5ac01dabe10d1e5cd0c612e2272:65a8a31a9daace6eb143c94ff97c59ed002e2e7e | CLEAN fix diff; F1 F4 hold, declines stand; later commit 3e72a3e5a is specs-only |
+| Review B | 2 | M2 | 3e72a3e5a877b48a0bc4eca177cba2b47fbe50fa | 277ea567e39aec2d8cdd9a1cb6f1c45fb66d0bb7:3e72a3e5a877b48a0bc4eca177cba2b47fbe50fa | CLEAN fix diff; 1 MINOR (no red recorded for T015/T019, honest gap accepted) |
 
 ## Declined review findings
 
@@ -129,6 +131,7 @@ None.
 
 - Clarify unit (sonnet unit, effort medium): 1 round, 3 questions all agent-resolved, 0 escalated.
 - Plan unit 2 (opus, effort high): plan review 2 rounds (r1 opus ~95k, r2 sonnet ~49k subagent tokens); D6 agent-resolved, 0 escalated.
+- M2 unit 3 (opus, effort high): review A 2 rounds (~69k), review B 2 rounds (~103k); 0 escalated.
 - M1 unit 2 (opus, effort high): 7 workers (~710k subagent tokens), review A 2 rounds (~94k), review B 2 rounds (~86k); D7-D9 agent-resolved, 0 escalated.
 
 ## Follow-ups not done
