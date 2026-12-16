@@ -28,6 +28,8 @@ pub struct Rig {
     pub audit: MemoryAuditStore,
     pub owner: UserId,
     pub data: tempfile::TempDir,
+    /// Cancelled, the listener stops accepting (#1742: the drain).
+    pub stop: tokio_util::sync::CancellationToken,
 }
 
 pub fn now() -> u64 {
@@ -59,7 +61,8 @@ pub async fn rig() -> Rig {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let ctx = Arc::new(EnrollContext::new(Arc::clone(&service), Arc::new(now)));
-    tokio::spawn(serve(listener, acceptor, ctx));
+    let stop = tokio_util::sync::CancellationToken::new();
+    tokio::spawn(serve(listener, acceptor, ctx, stop.clone()));
     Rig {
         addr,
         service,
@@ -68,6 +71,7 @@ pub async fn rig() -> Rig {
         audit,
         owner: UserId::new("owner").unwrap(),
         data,
+        stop,
     }
 }
 

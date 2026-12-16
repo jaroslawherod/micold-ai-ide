@@ -17,6 +17,24 @@ fn error_of(body: &str) -> String {
         .to_owned()
 }
 
+/// #1742 (US3.1): once the stop signal arrives the enrollment listener accepts nobody: a token
+/// that was good a moment earlier cannot enroll, and the port refuses the connection.
+#[tokio::test]
+async fn enrollment_stops_accepting_at_the_stop_signal() {
+    let rig = rig().await;
+    let token = rig.token(CreateToken::default());
+    rig.stop.cancel();
+    let started = std::time::Instant::now();
+    while tokio::net::TcpStream::connect(rig.addr).await.is_ok() {
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(10),
+            "the enrollment listener still accepts after the stop signal"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    drop(token);
+}
+
 #[tokio::test]
 async fn a_valid_token_and_csr_get_200_with_the_certificate_and_the_ca() {
     let rig = rig().await;

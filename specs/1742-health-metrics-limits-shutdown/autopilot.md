@@ -8,10 +8,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: low
 - **Supervised**: yes
 - **Issue**: #1742
-- **Worktree branch**: feat/1742_triage-health-metrics
+- **Worktree branch**: claude/project-thread-9wixl1
 - **Started**: 2026-12-08
-- **Phase**: M3
-- **Next step**: M3: PR opened by the orchestrator (branch wip-1742 committed, not pushed); then wait-merge, then M4
+- **Phase**: M4
+- **Next step**: M4: reviews A and B (the unit had no Agent tool), then the orchestrator opens the PR from /tmp/pr/ and waits for it to merge; then close (T051)
 
 ## Pull requests
 
@@ -20,7 +20,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2358 | Design | merged | 7b222c32a92daa24ea680f617b8217018c7f3b71 |
 | #2516 | M1 | merged | 58bf03a0bfee4cb99d9df4d44bbda5650611ad99 |
 | #2565 | M2 | merged | f3ce19c1c61d083f78421fbdefc47310c272383b |
-| — | M3 | not pushed (branch wip-1742) | — |
+| #2654 | M3 | merged | 4962365a353bfb814a72bc08fff7b5abb6a36fda |
+| — | M4 | branch claude/project-thread-9wixl1 pushed, PR to be opened by the orchestrator | — |
 
 ## Milestones
 
@@ -28,8 +29,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|---|---|
 | M1 | T001–T014 | full | Metrics on the ops listener | #2516 | merged |
 | M2 | T015–T025 | full | Per-session request limit (rate_limited) | #2565 | merged |
-| M3 | T026–T037 | full | Upgrade limit (4429) and link bandwidth cap | — | in review |
-| M4 | T038–T050 | full | Graceful shutdown on SIGTERM | — | pending |
+| M3 | T026–T037 | full | Upgrade limit (4429) and link bandwidth cap | #2654 | merged |
+| M4 | T038–T050 | full | Graceful shutdown on SIGTERM | — | implemented, in review |
 
 US2 split along its scenarios (2.1–2.4/2.6 vs 2.5/2.7): ~23 tasks. US3 kept whole (13 tasks): its scenarios share one drain sequence and the client/daemon reconnect handling must ship with the 1012 notice. Polish T051 (quickstart §B, no code) is left to the close unit.
 
@@ -99,6 +100,12 @@ US2 split along its scenarios (2.1–2.4/2.6 vs 2.5/2.7): ~23 tasks. US3 kept wh
 
 - Red CI run 49878957329 (shard 4/4, `terminal_input_above_the_cap_is_slowed_to_it_and_never_busy`): 1870005 bytes "in 5s" = 9.35x. Root cause is the test, not the cap: the run took 49.3s, so the flood loop ran ~46.7s on the loaded coverage runner (1870005 / 40000 B/s = 46.75s), i.e. the link carried 41.5 KB/s, within 4% of the cap. The assertion divided by the nominal `WINDOW` instead of the window that ran. Fix: `assert_held_to_the_cap` takes the measured window (test-only, no product change, so no review A). Not reproduced locally (3 runs plain, 3 under 8 busy loops, all pass).
 
+## Gates (M4)
+
+- Run: `cargo test -p micold-core` (2271 pass), `cargo test -p micold-daemon --lib --test orchestrator --test orchestrator_tls` (703, 585, 16 pass), `--test enroll_http` (6 pass), `--test orchestrator shutdown` (6 pass), `cargo fmt --all`, `cargo clippy --workspace --all-targets -D warnings` (clean), `scripts/api-types.sh` (schema and TS regenerated), jest `packages/protocol` and `ConnectionBanner` (364 and 7 pass), `tsc --noEmit` in packages/protocol and apps/client (clean). Reds: cycle-log.md *M4*.
+- Excluded: kind e2e `restart shutdown` (no kind here; CI `kube-e2e`), Playwright `reconnect.spec.ts` (CI), helm and doc-set shell suites (CI), workspace test run (CI).
+- Reviews A and B: not run by this unit, which had no Agent tool; the orchestrator dispatches them (B = autopilot-reviewer, sonnet, rubric conformance.md).
+
 ## Handover
 
 None.
@@ -115,3 +122,5 @@ None.
 <Defects found outside this flow's work, scope deliberately cut, etc. Copied into the handoff.>
 
 - M2 red CI (run 49350513476, web client diff coverage 40%: mock `rateLimitNext` uncovered): added a jest test in packages/protocol/tests/mockProjects.test.ts; passes locally.
+- M4: #1740 T042 (orchestrator pod delete, SC-002, in the gateway suite) and T048 (the `/metrics` scrape check) wait on this milestone and stay with #1740; the M4 kind test is `crates/micold-e2e/tests/restart/shutdown.rs`.
+- M4: a daemon's link in `after_claim` before `steady` (Hello wait) is not interrupted by the drain; the watchdog bounds it. Only the first-frame wait and `steady` react to the token.

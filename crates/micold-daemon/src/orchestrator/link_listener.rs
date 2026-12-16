@@ -19,6 +19,7 @@ use tokio_tungstenite::tungstenite::http::{HeaderValue, StatusCode};
 
 use super::config::LinkListenerSettings;
 use super::enroll_http::ring_provider;
+use super::shutdown::CLOSE_GOING_AWAY;
 use super::{link, Shared};
 use crate::carrier::tls_files::{read_certs, read_key, read_roots};
 use crate::carrier::ws_stream::{LINK_PATH, LINK_SUBPROTOCOL};
@@ -96,6 +97,9 @@ pub struct LinkListener {
     listener: TcpListener,
     configs: Arc<ServerConfigCache>,
     revocations: Option<Arc<dyn RevocationSource>>,
+    /// The drain: after the first stop signal no link is accepted, and each open TLS link is
+    /// closed 1012 (#1742, FR-007). The orchestrator sets it to its own when it serves.
+    pub shutdown: super::shutdown::Shutdown,
 }
 
 impl LinkListener {
@@ -115,6 +119,7 @@ impl LinkListener {
             listener,
             configs,
             revocations: None,
+            shutdown: super::shutdown::Shutdown::default(),
         })
     }
 
@@ -136,21 +141,26 @@ impl LinkListener {
         if let Some(source) = self.revocations {
             let _ = shared.revocations.set(source);
         }
+        let shutdown = self.shutdown.clone();
         loop {
-            let (stream, peer) = match self.listener.accept().await {
-                Ok(conn) => conn,
-                Err(e) => {
-                    tracing::warn!(error = %e, "link listener accept failed");
-                    tokio::time::sleep(Duration::from_millis(100)).await;
-                    continue;
-                }
+            let (stream, peer) = tokio::select! {
+                () = shutdown.token().cancelled() => return,
+                accepted = self.listener.accept() => match accepted {
+                    Ok(conn) => conn,
+                    Err(e) => {
+                        tracing::warn!(error = %e, "link listener accept failed");
+                        tokio::time::sleep(Duration::from_millis(100)).await;
+                        continue;
+                    }
+                },
             };
             let (configs, shared) = (Arc::clone(&self.configs), Arc::clone(&shared));
-            tokio::spawn(async move {
+            // Tracked: the drain waits for the link to say goodbye and close.
+            tokio::spawn(shutdown.tracker().track_future(async move {
                 if let Err(e) = connection(stream, &configs, shared).await {
                     tracing::debug!(peer = %peer, error = %e, "daemon link over TLS ended");
                 }
-            });
+            }));
         }
     }
 }
@@ -220,7 +230,9 @@ async fn connection(
     .await
     .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "link upgrade timed out"))?
     .map_err(io::Error::other)?;
-    link::serve_tls_connection(shared, WsStream::new(socket), certificate).await
+    // Closed 1012 when the link ends because of the drain: the daemon redials at once.
+    let stream = WsStream::new(socket).closing_with(CLOSE_GOING_AWAY, "going_away");
+    link::serve_tls_connection(shared, stream, certificate).await
 }
 
 #[cfg(test)]

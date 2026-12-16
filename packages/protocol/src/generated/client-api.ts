@@ -1641,6 +1641,9 @@ export type ServerMessage1 =
       type: "resync_needed";
     }
   | {
+      type: "going_away";
+    }
+  | {
       /**
        * Provider ids, in the daemon's order.
        */

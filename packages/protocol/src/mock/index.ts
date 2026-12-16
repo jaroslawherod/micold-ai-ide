@@ -41,6 +41,8 @@ export interface MockControl {
   failSettingsSave(fail: boolean): void;
   /** The orchestrator closes the socket 4429, an upgrade over the per-address limit: the connection reconnects, rate limited (#1742 US2.6). */
   dropConnectionRateLimited(): void;
+  /** The orchestrator says `going_away` and closes 1012: the connection redials at once and reconnects, with nothing shown (#1742 US3). */
+  goingAway(): void;
   /** Answers the next enrollment-token request with the `rate_limited` refusal of the session request limit (#1742 US2.6). */
   rateLimitNext(): void;
   /** Holds every terminal opened from now on in `opening` (no `opened` event) until `releaseTerminalOpen` (#2232 FR-003). */
@@ -1322,6 +1324,10 @@ export function createMockApi(): { api: Api; control: MockControl } {
       settingsFailure = fail;
     },
     dropConnectionRateLimited: () => setConnection({ kind: "reconnecting", attempt: 1, rateLimited: true }),
+    goingAway: () => {
+      setConnection({ kind: "reconnecting", attempt: 1, rollout: true });
+      setTimeout(() => setConnection({ kind: "connected" }), 300);
+    },
     rateLimitNext: () => {
       rateLimited = true;
     },

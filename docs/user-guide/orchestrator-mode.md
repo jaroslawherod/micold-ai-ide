@@ -103,6 +103,26 @@ If the database cannot be opened, the orchestrator does not start and says why. 
 full disk or a lost database server, for example), the orchestrator says so on its error output and
 carries on; the next change tries again.
 
+### Stopping it (`SIGTERM`)
+
+On the first `SIGTERM` (or `SIGINT`), which is what Kubernetes sends when it replaces the pod, the
+orchestrator drains instead of dropping everything:
+
+1. `/readyz` answers 503 from then on, and `micold_orchestrator_shutting_down` reads 1. `/healthz`
+   and `/metrics` keep answering.
+2. It stops accepting new daemon links, web clients and enrollment requests. A client that connects
+   at that very moment is sent the notice below and closed, and counted as a `shutting_down`
+   refusal.
+3. Every connected web client gets `{"type":"going_away"}` and then a close with code 1012. The web
+   client reconnects after a random 0 to 1 s and shows no error. Every TLS daemon link is closed
+   with 1012 and its daemon redials within a second, not as a failure. A daemon on the local socket
+   sees the socket close, as it does when the orchestrator stops any other way.
+4. A request already accepted, and a database write already begun, finish and are answered first.
+5. The process exits with code 0 once everything is done, and in any case 25 s after the first
+   signal: a peer that never disconnects, or a write that never finishes, does not hold it. A
+   second signal during the drain is logged and changes nothing; it neither extends nor shortens
+   the 25 s.
+
 ## Let a web page use it (`--api-addr`)
 
 The orchestrator can also serve an API for the web client: JSON messages over a WebSocket at

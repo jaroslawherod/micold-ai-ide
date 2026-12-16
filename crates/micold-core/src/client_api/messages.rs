@@ -1915,6 +1915,9 @@ pub enum ServerBody {
         /// Why.
         reason: ResyncReason,
     },
+    /// Unsolicited, no `id`: the orchestrator is shutting down (#1742, FR-007). The close 1012
+    /// follows at once; the client reconnects without showing an error.
+    GoingAway,
     /// The answer to `list_providers` (#2061).
     Providers {
         /// Provider ids, in the daemon's order.
@@ -3299,6 +3302,21 @@ mod tests {
     fn round_trips_server(value: Value) {
         let msg: ServerMessage = serde_json::from_value(value.clone()).expect("a server message");
         assert_eq!(serde_json::to_value(&msg).unwrap(), value);
+    }
+
+    #[test]
+    fn a_going_away_notice_is_the_unsolicited_contract_frame() {
+        let notice = ServerMessage {
+            id: None,
+            body: ServerBody::GoingAway,
+        };
+        assert_eq!(
+            serde_json::to_value(&notice).unwrap(),
+            json!({"type": "going_away"}),
+            "contracts/client-api.md, shutdown notice"
+        );
+        let back: ServerMessage = serde_json::from_value(json!({"type": "going_away"})).unwrap();
+        assert_eq!(back, notice);
     }
 
     #[test]

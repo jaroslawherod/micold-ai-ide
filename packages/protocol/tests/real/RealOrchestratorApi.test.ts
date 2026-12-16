@@ -114,6 +114,28 @@ describe("RealOrchestratorApi", () => {
     expect(clock.pending()).toEqual([250]);
   });
 
+  it("a going_away notice then close 1012, and a bare close 1012, reconnect after 0 to 1 s, not the backoff, with no error state (#1742 US3)", async () => {
+    for (const notice of [true, false]) {
+      const { api, transport, clock, states, connect } = setup(() => 0.25);
+      await connect();
+      // More cycles than the 8 attempts: a rollout is not a failure, so it never goes offline.
+      for (let n = 0; n < 10; n += 1) {
+        if (notice) transport.deliver({ type: "going_away" });
+        transport.drop(true, { code: 1012 });
+        expect(api.connection.get()).toEqual({ kind: "reconnecting", attempt: 1, rollout: true });
+        // A quarter of one second, where the backoff of attempt 1 would be 0.25 * 500 ms.
+        expect(clock.pending()).toEqual([250]);
+        clock.advance(250);
+        expect(transport.opens).toBe(n + 2);
+        transport.accept();
+        transport.deliver({ id: 1, type: "subscribed", epoch: 7, seq: 10, snapshot: wireSnapshot(10) });
+      }
+      expect(api.connection.get()).toEqual({ kind: "connected" });
+      expect(states.some((s) => s.kind === "offline")).toBe(false);
+      transport.opens = 0;
+    }
+  });
+
   it("goes offline on a policy close with no retry, and Retry reconnects (US1.4)", async () => {
     const { api, transport, clock, connect } = setup();
     await connect();
