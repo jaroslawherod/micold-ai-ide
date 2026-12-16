@@ -91,7 +91,7 @@ if [ "$(ledger_flow "$ledger")" = plan ]; then
   nm=0
   while IFS=$'\t' read -r mid mt; do
     [ -n "$mid" ] || continue; nm=$((nm + 1))
-    grep -qE 'task [0-9]+' <<<"$mt" || left+=("milestone $mid has no task")
+    grep -qE 'task ([0-9]+|[A-Z][A-Z0-9]*-[0-9]+)' <<<"$mt" || left+=("milestone $mid has no task")
   done < <(ledger_milestones "$ledger")
   [ "$nm" -gt 0 ] || left+=("plan ledger lists no milestone")
 fi
