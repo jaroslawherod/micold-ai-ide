@@ -426,6 +426,8 @@ tests are built once and run in parallel legs (#2382):
   alone, the build of the selected crates, the timed history tests, the doctests and the release
   budgets. Each step runs even when an earlier one failed. A sharded leg first deletes the extracted
   archive to free disk. Until #2619 these steps were a `test-extra` job on a runner of their own.
+  They run with the `test` job's PostgreSQL service and env, and are skipped with the leg when
+  `test-build` fails (which `ci complete` blocks on anyway).
 - **`diff-coverage`** downloads every `lcov-*` artifact and concatenates them; the reader adds up the
   hit counts of a line across records, so the merged file counts a line run by any leg.
 
