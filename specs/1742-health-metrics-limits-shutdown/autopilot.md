@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1742
 - **Worktree branch**: feat/1742_triage-health-metrics
 - **Started**: 2026-12-08
-- **Phase**: M2
-- **Next step**: M2: round-2 verdicts recorded, wait-merge.sh 2565
+- **Phase**: M3
+- **Next step**: M3: PR opened by the orchestrator (branch wip-1742 committed, not pushed); then wait-merge, then M4
 
 ## Pull requests
 
@@ -19,15 +19,16 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|
 | #2358 | Design | merged | 7b222c32a92daa24ea680f617b8217018c7f3b71 |
 | #2516 | M1 | merged | 58bf03a0bfee4cb99d9df4d44bbda5650611ad99 |
-| #2565 | M2 | open | — |
+| #2565 | M2 | merged | f3ce19c1c61d083f78421fbdefc47310c272383b |
+| — | M3 | not pushed (branch wip-1742) | — |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
 | M1 | T001–T014 | full | Metrics on the ops listener | #2516 | merged |
-| M2 | T015–T025 | full | Per-session request limit (rate_limited) | #2565 | in review |
-| M3 | T026–T037 | full | Upgrade limit (4429) and link bandwidth cap | — | pending |
+| M2 | T015–T025 | full | Per-session request limit (rate_limited) | #2565 | merged |
+| M3 | T026–T037 | full | Upgrade limit (4429) and link bandwidth cap | — | in review |
 | M4 | T038–T050 | full | Graceful shutdown on SIGTERM | — | pending |
 
 US2 split along its scenarios (2.1–2.4/2.6 vs 2.5/2.7): ~23 tasks. US3 kept whole (13 tasks): its scenarios share one drain sequence and the client/daemon reconnect handling must ship with the 1012 notice. Polish T051 (quickstart §B, no code) is left to the close unit.
@@ -63,6 +64,8 @@ US2 split along its scenarios (2.1–2.4/2.6 vs 2.5/2.7): ~23 tasks. US3 kept wh
 | Review B M1 | 3 | M1 | 2cedd1af1623f08b68c007328d40840308ca6642 | a69b577d6285be805f97612941f98e51f9be24b2:9b40f5eae54427f80ee475bd081c616c0bc5ae8e | CLEAN (fix diff 9b40f5eae..HEAD, mutant bytes_index test, sonnet): 1 MINOR (reviewer could not run the test under the build lock; unit ran it: metrics 6 passed, red against the + -> * mutant) |
 | Review A M1 | 3 | M1 | 2cedd1af1623f08b68c007328d40840308ca6642 | a69b577d6285be805f97612941f98e51f9be24b2:9b40f5eae54427f80ee475bd081c616c0bc5ae8e | CLEAN (fix diff 9b40f5eae..HEAD, mutant bytes_index test, scoped, sonnet): 1 MINOR (render-order assertion; declined, GOLDEN pins render order) |
 | Review A M2 | 1 | M2 | 1bd22318ccadeb0d35356ddfae97e743d2691729 | 179e165037fe7cc8c00a610c38671525237255c8:c101a93a5b631ec0a2ccef0266d76ffdce11f05b | MINOR-ONLY: 1 important declined (malformed counter semantics unchanged), 5 nits declined or fixed prose |
+| Review A M3 | 1 | working tree, code-review high | n/a | n/a | CHANGES then fixed: 3 important (ws wait is by design; inbound wait now capped at half the liveness deadline; `drained` only on a capped link), nits fixed (IPv6 /64 key, daemons map cleanup, charge only after a queued frame, cycle-log rows, comment); rest in drift-M3.md |
+| Review B M3 | 1 | M3 | n/a | n/a | not run: this cloud thread has no subagent tool; the orchestrator runs it |
 | Review B M2 | 1 | M2 | 1bd22318ccadeb0d35356ddfae97e743d2691729 | 179e165037fe7cc8c00a610c38671525237255c8:c101a93a5b631ec0a2ccef0266d76ffdce11f05b | MINOR-ONLY after prose-only fixes: drift-M2.md, gates, cycle-log rows; ws_rate_limit 6 passed run by unit |
 | Review A M2 | 2 | M2 | d8d4ad2f13f6ec21563d9133557450f76a87700b | f704a288a5e68af3a1ccb0463b6bed0f29e78e39:3ccc66f528aba604e4f689300bf4d85660c3bb2a | CLEAN (fix diff since 1bd22318c: mock test 20b16229f, merge resolution ApiOptions jira+limits; scoped, sonnet; no findings) |
 | Review B M2 | 2 | M2 | d8d4ad2f13f6ec21563d9133557450f76a87700b | f704a288a5e68af3a1ccb0463b6bed0f29e78e39:3ccc66f528aba604e4f689300bf4d85660c3bb2a | MINOR-ONLY (fix diff, sonnet): F1 drift-M2.md lacked mockProjects.test.ts, fixed prose only; jest rateLimitNext 1 passed |
@@ -86,6 +89,11 @@ US2 split along its scenarios (2.1–2.4/2.6 vs 2.5/2.7): ~23 tasks. US3 kept wh
 
 - Run: `cargo test -p micold-daemon --lib orchestrator::config` (24 pass), `--test orchestrator ws_rate_limit` (6 pass), core limits tests (5), `tsc --noEmit` in apps/client (clean), scoped gate (fmt, clippy, tests of changed crates).
 - Excluded: helm chart test and schema (helm not installed here; CI `kube-chart` runs them), client jest (jest-environment-jsdom absent in this worktree; CI), Playwright `rate-limit.spec.ts` (CI), workspace tests (CI).
+
+## Gates (M3)
+
+- Run: `cargo test -p micold-core --lib orchestrator::limits` (9 pass), `--test orchestrator ws_upgrade_limit link_bandwidth ws_rate_limit ws_terminal` (all pass; outbound red seen first, 2.34x the cap, fixed by `TerminalHandle::drained`), `cargo fmt --all`, `cargo clippy --workspace --all-targets -D warnings`, client jest `connection BrowserTransport RealOrchestratorApi` (47 pass), `tsc --noEmit` in packages/protocol and apps/client (clean).
+- Excluded: helm chart tests (helm not installed; CI), Playwright `rate-limit.spec.ts` (CI), workspace tests (CI), `test-core` whole run (limits tests run directly).
 
 ## Handover
 

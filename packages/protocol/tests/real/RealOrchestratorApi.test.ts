@@ -106,6 +106,14 @@ describe("RealOrchestratorApi", () => {
     expect(clock.pending()).toEqual([250]);
   });
 
+  it("a 4429 close is the rate-limited state and retries after the normal backoff (#1742 US2.6)", async () => {
+    const { api, transport, clock, connect } = setup(() => 0.5);
+    await connect();
+    transport.drop(true, { code: 4429 });
+    expect(api.connection.get()).toEqual({ kind: "reconnecting", attempt: 1, rateLimited: true });
+    expect(clock.pending()).toEqual([250]);
+  });
+
   it("goes offline on a policy close with no retry, and Retry reconnects (US1.4)", async () => {
     const { api, transport, clock, connect } = setup();
     await connect();

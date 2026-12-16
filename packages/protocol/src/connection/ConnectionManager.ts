@@ -2,7 +2,7 @@
 // exponential backoff and full jitter, resume by the last applied seq, request/response correlation
 // by id with a timeout, and the connection state the banner shows. Frames are JSON objects with
 // `id`, `seq` or `method`; the real wire format belongs to #1732.
-import { ApiError, type ApiErrorCode, type Clock, type ConnectionOptions, type Handle, type Transport, type Unsubscribe } from "../api";
+import { ApiError, RATE_LIMITED_CLOSE, type ApiErrorCode, type Clock, type ConnectionOptions, type Handle, type Transport, type Unsubscribe } from "../api";
 import type { ConnectionState } from "../types";
 import { DEFAULT_MAX_ATTEMPTS, retryDelay } from "./backoff";
 
@@ -47,7 +47,7 @@ export class ConnectionManager {
     private readonly options: ConnectionOptions,
   ) {
     transport.onOpen(() => this.handleOpen());
-    transport.onClose(() => this.handleClose());
+    transport.onClose((info) => this.handleClose(info.code === RATE_LIMITED_CLOSE));
     transport.onMessage((frame) => this.handleFrame(frame));
   }
 
@@ -124,7 +124,7 @@ export class ConnectionManager {
     if (this.snapshotNeeded) this.fetchSnapshot();
   }
 
-  private handleClose(): void {
+  private handleClose(rateLimited = false): void {
     this.opening = false;
     for (const id of [...this.pending.keys()]) this.settle(id, "unavailable");
     if (this.stopped) return;
@@ -134,7 +134,7 @@ export class ConnectionManager {
       this.setState({ kind: "offline" });
       return;
     }
-    this.setState({ kind: "reconnecting", attempt: this.attempt });
+    this.setState(rateLimited ? { kind: "reconnecting", attempt: this.attempt, rateLimited: true } : { kind: "reconnecting", attempt: this.attempt });
     this.retryTimer = this.clock.setTimeout(() => {
       this.retryTimer = undefined;
       this.opening = true;

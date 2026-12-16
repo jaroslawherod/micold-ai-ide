@@ -24,7 +24,8 @@ export function ConnectionBanner() {
       text = t("connection.connecting");
       break;
     case "reconnecting":
-      text = t("connection.reconnecting", { attempt: state.attempt });
+      // A 4429 close (#1742): the orchestrator limits upgrades per address; the client words it itself.
+      text = state.rateLimited ? t("error.rateLimited") : t("connection.reconnecting", { attempt: state.attempt });
       break;
     case "offline":
       text = t("connection.unreachable.title");

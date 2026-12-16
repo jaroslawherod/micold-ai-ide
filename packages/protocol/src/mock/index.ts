@@ -39,6 +39,8 @@ export interface MockControl {
   setInterruptedTasks(tasks: InterruptedTaskEntry[]): void;
   /** Makes the mock daemon refuse to save settings and the label mapping (`io_failed`), or stop (#2061 M5d). */
   failSettingsSave(fail: boolean): void;
+  /** The orchestrator closes the socket 4429, an upgrade over the per-address limit: the connection reconnects, rate limited (#1742 US2.6). */
+  dropConnectionRateLimited(): void;
   /** Answers the next enrollment-token request with the `rate_limited` refusal of the session request limit (#1742 US2.6). */
   rateLimitNext(): void;
   /** Holds every terminal opened from now on in `opening` (no `opened` event) until `releaseTerminalOpen` (#2232 FR-003). */
@@ -1319,6 +1321,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
     failSettingsSave: (fail) => {
       settingsFailure = fail;
     },
+    dropConnectionRateLimited: () => setConnection({ kind: "reconnecting", attempt: 1, rateLimited: true }),
     rateLimitNext: () => {
       rateLimited = true;
     },

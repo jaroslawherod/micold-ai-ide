@@ -250,6 +250,10 @@ async fn relay(shared: &Shared, client: ClientId, daemon: WireDaemonId, routed: 
         shared.hub().client_closed(&key);
         return;
     }
+    // A daemon's link is held to its cap toward it: the next frame is not taken sooner (FR-005).
+    if let Some(at) = shared.hub().outbound_ready_at(&daemon) {
+        tokio::time::sleep_until(at.into()).await;
+    }
     // A route kept across its daemon's lost link takes frames for the relink (#1730): a subscribe
     // or a request made while the daemon is offline applies on resume. Any other refusal ends a
     // held route through the hub, which numbers its end after what the route already sent.

@@ -58,6 +58,7 @@ import {
   type LocationRef,
   type LocationReviewRow,
   type NewSessionKind,
+  RATE_LIMITED_CLOSE,
   type OrchestratorApi,
   type PermissionChoice,
   type PromptImage,
@@ -204,7 +205,7 @@ export class RealOrchestratorApi implements OrchestratorApi {
   ) {
     this.options = { ...REAL_DEFAULTS, random: Math.random, ...options };
     transport.onOpen(() => this.handleOpen());
-    transport.onClose((info) => this.handleClose(info.fatal === true));
+    transport.onClose((info) => this.handleClose(info.fatal === true, info.code === RATE_LIMITED_CLOSE));
     transport.onMessage((raw) => this.handleMessage(raw));
     transport.onVisible?.(() => this.handleVisible());
   }
@@ -1024,7 +1025,7 @@ export class RealOrchestratorApi implements OrchestratorApi {
     this.schedulePing();
   }
 
-  private handleClose(fatal: boolean): void {
+  private handleClose(fatal: boolean, rateLimited = false): void {
     this.cancelTimers();
     this.failAll(false);
     this.disconnectTerminals();
@@ -1037,7 +1038,7 @@ export class RealOrchestratorApi implements OrchestratorApi {
       this.goOffline();
       return;
     }
-    this.setState({ kind: "reconnecting", attempt: this.attempt });
+    this.setState(rateLimited ? { kind: "reconnecting", attempt: this.attempt, rateLimited: true } : { kind: "reconnecting", attempt: this.attempt });
     this.retryTimer = this.clock.setTimeout(() => {
       this.retryTimer = undefined;
       this.openTransport();
