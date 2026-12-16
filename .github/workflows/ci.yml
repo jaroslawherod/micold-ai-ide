@@ -50,7 +50,7 @@ env:
   CARGO_TARGET_DIR: target
   # The wall-clock budget tests: instrumentation slows them past their bounds (PR #1933's first run:
   # ten_busy_sessions_are_all_saved_within_the_bound lost a session's save), so `test` leaves them out
-  # of the coverage run and `test-extra` runs them uninstrumented. Add a budget test here when it only
+  # of the coverage run and the last `test` leg runs them uninstrumented. Add a budget test here when it only
   # fails under coverage.
   NEXTEST_TIMED: 'package(micold-daemon) & (binary(=history_timing) | (binary(=history_stop_request) & test(=ten_busy_sessions_are_all_saved_within_the_bound)))'
 
@@ -550,14 +550,14 @@ jobs:
 
   # #2382 M4b: the Rust tests start at once, in parallel with the cheap checks (`fail-fast` cancels
   # them when one goes red); they no longer wait on `lint`, or on the musl daemons, whose artifact
-  # they never read. Three jobs:
+  # they never read. Two jobs:
   # - `test-build`, only when the plan shards the tests (`shards` > 1, a large affected set): builds
   #   the instrumented tests once into a nextest archive.
   # - `test`, one leg per shard: with one shard it builds and runs the selected suites itself; with
   #   more, each leg runs its partition of the archive and compiles nothing. Every leg writes an lcov
-  #   file for `diff-coverage`.
-  # - `test-extra`: what is not the coverage run (the core alone, the build of the selected crates,
-  #   the timed tests, the doctests and the release budgets), in parallel with the two above.
+  #   file for `diff-coverage`. The last leg then also runs what is not the coverage run (the core
+  #   alone, the build of the selected crates, the timed tests, the doctests and the release budgets),
+  #   which until #2619 was a `test-extra` job on a runner of its own.
   test-build:
     name: build the test archive
     needs: classify
@@ -654,9 +654,11 @@ jobs:
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
         with:
           components: llvm-tools-preview # cargo-llvm-cov, below
-      # A shard compiles nothing: its tests come from the archive.
+      # A shard compiles nothing for the coverage run: its tests come from the archive. The last leg
+      # (#2619) restores the cache for the uninstrumented steps after it; it is the only leg that does,
+      # so one leg writes the job's cache entry.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        if: env.SHARDS == '1'
+        if: env.SHARDS == '1' || env.SHARD == env.SHARDS
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: ./.github/actions/install-test-tools
@@ -670,7 +672,7 @@ jobs:
           # --no-fail-fast: unlike `cargo test`, nextest stops the whole run after the first failing
           # test by default, which would hide every later failure.
           # #1931: nextest runs instrumented (`cargo llvm-cov nextest`) and writes lcov for the
-          # `diff-coverage` job. NEXTEST_TIMED (workflow env) stays out; `test-extra` runs it.
+          # `diff-coverage` job. NEXTEST_TIMED (workflow env) stays out; the last leg runs it below.
           # #2382 M4b: with shards, this leg runs partition SHARD of SHARDS of `test-build`'s archive;
           # `--no-tests=warn` because a partition can be empty. nextest extracts the archive into
           # target/llvm-cov-target (cargo-llvm-cov's `--extract-to`) and fails when that directory
@@ -706,40 +708,29 @@ jobs:
           name: lcov-${{ matrix.shard }}
           path: lcov-${{ matrix.shard }}.info
           retention-days: 7
-
-  test-extra:
-    name: core alone, doctests and release budgets
-    needs: classify
-    if: >-
-      ${{ !cancelled()
-      && needs.classify.result == 'success'
-      && needs.classify.outputs.docs_only != 'true'
-      && needs.classify.outputs.plan_rust == 'true' }}
-    runs-on: ubuntu-latest
-    env:
-      PLAN: ${{ needs.classify.outputs.plan }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ./.github/actions/peak-memory
-      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: ./.github/actions/install-test-tools
-        with:
-          llvm-cov: "false"
+      # #2619: the last leg runs what is not the coverage run, uninstrumented, after its own shard:
+      # the steps below were the `test-extra` job. `!cancelled()`: each runs even when the coverage run
+      # or an earlier one failed, as a job of their own did, so one red run shows every failure.
+      # A sharded leg drops the extracted archive first (its lcov is written): the debug and release
+      # builds below need the disk. An unsharded leg keeps its instrumented build, which main's cache saves.
+      - name: Free the extracted archive
+        if: ${{ !cancelled() && env.SHARDS != '1' && env.SHARD == env.SHARDS }}
+        run: rm -rf target/llvm-cov-target nextest-archive.tar.zst
       # Principle I: the render-free core compiles and passes with no PTY (FR-040). #2382: under
       # nextest; `--all-targets` has no doctests either way.
       - name: Test (render-free core, no GUI)
+        if: ${{ !cancelled() && env.SHARD == env.SHARDS }}
         run: |
           if scripts/ci-plan-select.sh has-crate micold-core; then cargo nextest run -p micold-core --all-targets --no-fail-fast; else echo "micold-core is not in the plan"; fi
       # Ensure the selected crates (the workspace unless the plan narrows it) compile.
       - name: Build (selected crates)
+        if: ${{ !cancelled() && env.SHARD == env.SHARDS }}
         run: cargo build $(scripts/ci-plan-select.sh cargo-args)
       # The wall-clock budget tests, uninstrumented (NEXTEST_TIMED), and the doctests. Issue #1649:
       # nextest does not run doctests at all, so `cargo test --doc` still runs them; dropping it
       # would silently stop testing every `/// ```rust` example. Both run even if one fails.
       - name: Test (timed history tests, doctests)
+        if: ${{ !cancelled() && env.SHARD == env.SHARDS }}
         shell: bash
         run: |
           timed_rc=0
@@ -753,6 +744,7 @@ jobs:
       # test at a time so the wall-clock budget does not share the CPU. The type-ahead frame budget
       # that also ran here went with the retired desktop app's type-ahead (#2491).
       - name: Test (release-build checks)
+        if: ${{ !cancelled() && env.SHARD == env.SHARDS }}
         run: |
           scripts/ci-plan-select.sh has-crate micold-core || { echo "micold-core is not in the plan"; exit 0; }
           cargo nextest run --release -p micold-core --lib --test main \
@@ -1512,7 +1504,7 @@ jobs:
   # repository.
   ci-complete:
     name: ci complete
-    needs: [classify, lint, shell, fail-fast, client, client-e2e, client-e2e-stack, test-build, test, test-extra, linux-daemons, sandbox-runtime, ssh-remote, kube-chart, e2e-images, kube-e2e, kube-prod-e2e, kube-policy, compose-example, local-stack-kind, assertions, docs, diff-coverage, mutants]
+    needs: [classify, lint, shell, fail-fast, client, client-e2e, client-e2e-stack, test-build, test, linux-daemons, sandbox-runtime, ssh-remote, kube-chart, e2e-images, kube-e2e, kube-prod-e2e, kube-policy, compose-example, local-stack-kind, assertions, docs, diff-coverage, mutants]
     # Load-bearing. Without it the implicit `success()` applies, so this job would be *skipped*
     # whenever a covered job failed -- and a skipped check reports success. The gate would go green
     # exactly when the run went red. `crates/micold-core/tests/ci_gate_covers_every_job.rs` asserts
@@ -1547,7 +1539,6 @@ jobs:
           # #2382 M4b: the archive job is a Rust job when the plan shards (SHARDS > 1); `fail-fast`
           # is information only (the red check it reacted to blocks by name).
           TESTBUILD: ${{ needs.test-build.result }}
-          TESTEXTRA: ${{ needs.test-extra.result }}
           FAILFAST: ${{ needs.fail-fast.result }}
           SHARDS: ${{ needs.classify.outputs.shards }}
           LINUXDAEMONS: ${{ needs.linux-daemons.result }}

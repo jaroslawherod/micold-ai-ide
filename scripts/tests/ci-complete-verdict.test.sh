@@ -19,7 +19,7 @@ run() {
   local name="$1" want="$2"; shift 2
   local out got
   out="$(env CLASSIFY=success LINT=success SHELLSUITES=success CLIENT=skipped CLIENTE2E=skipped CLIENTE2ESTACK=skipped \
-    TEST=success TESTBUILD=skipped TESTEXTRA=success FAILFAST=skipped SHARDS=1 LINUXDAEMONS=success SANDBOX=skipped SSHREMOTE=skipped KUBECHART=skipped \
+    TEST=success TESTBUILD=skipped FAILFAST=skipped SHARDS=1 LINUXDAEMONS=success SANDBOX=skipped SSHREMOTE=skipped KUBECHART=skipped \
     E2EIMAGES=skipped KUBEE2E=skipped KUBEPRODE2E=skipped KUBEPOLICY=skipped COMPOSEEXAMPLE=skipped LOCALSTACKKIND=skipped DOCS=success ASSERTIONS=success DIFFCOVERAGE=success \
     MUTANTS=success EVENT=pull_request RUST=true DOCS_ONLY=false FULL_CI=false PR_PROVEN=false \
     PLAN="$plan_rust" GITHUB_STEP_SUMMARY=/dev/null "$@" "$V" 2>&1)"
@@ -53,7 +53,7 @@ run "full_ci, rust=false, lint skipped" 1 "${rust_off[@]}" FULL_CI=true
 run "full_ci, rust=true, all ran" 0 FULL_CI=true RUST=true
 
 # A push runs the planned scope like a pull request (#2578); the nightly runs everything.
-run "push, rust=false, lint skipped (planned scope, #2578)" 0 PLAN="$plan_none" EVENT=push RUST=false LINT=skipped TEST=skipped LINUXDAEMONS=skipped TESTEXTRA=skipped CLIENTE2ESTACK=success E2EIMAGES=success KUBEE2E=success KUBEPRODE2E=success KUBEPOLICY=success COMPOSEEXAMPLE=success LOCALSTACKKIND=success
+run "push, rust=false, lint skipped (planned scope, #2578)" 0 PLAN="$plan_none" EVENT=push RUST=false LINT=skipped TEST=skipped LINUXDAEMONS=skipped CLIENTE2ESTACK=success E2EIMAGES=success KUBEE2E=success KUBEPRODE2E=success KUBEPOLICY=success COMPOSEEXAMPLE=success LOCALSTACKKIND=success
 run "push, the plan needs Rust, lint skipped" 1 EVENT=push RUST=false LINT=skipped
 run "push, full ci forced, lint skipped" 1 EVENT=push RUST=false FULL_CI=true LINT=skipped
 run "schedule, test skipped" 1 EVENT=schedule TEST=skipped
@@ -69,9 +69,6 @@ run "sharded, archive skipped while rust=true" 1 SHARDS=4 TESTBUILD=skipped
 run "sharded, archive failed" 1 SHARDS=4 TESTBUILD=failure TEST=skipped
 run "unsharded, archive skipped" 0 SHARDS=1 TESTBUILD=skipped
 run "no shard count, archive skipped" 0 SHARDS= TESTBUILD=skipped
-run "rust=true, core/doctests/budgets skipped" 1 TESTEXTRA=skipped
-run "core/doctests/budgets failed" 1 TESTEXTRA=failure
-run "rust=false, core/doctests/budgets skipped" 0 "${rust_off[@]}" TESTEXTRA=skipped
 # Fail fast (#2382 M4b): the cancel job is information only; the red cheap check blocks.
 run "fail-fast cancelled the run, lint red" 1 FAILFAST=success LINT=failure TEST=cancelled
 run "fail-fast cancelled itself" 0 FAILFAST=cancelled
@@ -102,7 +99,7 @@ run "proven push, full plan, lint skipped" 0 EVENT=push PR_PROVEN=true PLAN="$pl
 # #2463: the plan, not the `rust` attribute, decides. A path only the shell suites read (rust=true)
 # skips the Rust jobs when the plan selects no crate; the `shell suites` job is checked like a Rust job.
 plan_shell='{"rust":{"crates":[]},"client":{"jest":[],"e2e":[]},"shell":["a.test.sh"],"full":false}'
-shell_only=(PLAN="$plan_shell" RUST=true LINT=skipped TEST=skipped TESTEXTRA=skipped LINUXDAEMONS=skipped)
+shell_only=(PLAN="$plan_shell" RUST=true LINT=skipped TEST=skipped LINUXDAEMONS=skipped)
 run "plan selects no crate, rust=true, Rust jobs skipped" 0 "${shell_only[@]}"
 run "plan selects no crate, ci:full, lint skipped" 1 "${shell_only[@]}" FULL_CI=true
 run "plan needs suites, suites skipped" 1 "${shell_only[@]}" SHELLSUITES=skipped
