@@ -290,7 +290,7 @@ fn holds(d: &crate::linked_daemon::Daemon, project: &str) -> bool {
 }
 
 /// The catalog path of the daemon's project whose folder is `dir`.
-fn catalog_path(d: &crate::linked_daemon::Daemon, dir: &Path) -> std::path::PathBuf {
+pub(crate) fn catalog_path(d: &crate::linked_daemon::Daemon, dir: &Path) -> std::path::PathBuf {
     let want = std::fs::canonicalize(dir).unwrap();
     let (catalog, _) = d.state.welcome_payload();
     catalog
@@ -496,9 +496,14 @@ pub(crate) async fn serve_tools_and_relay(d: &crate::linked_daemon::Daemon) -> t
     let bindings = tempfile::tempdir().unwrap();
     crate::mcp::serve_tool_server(&d.state, bindings.path().to_path_buf()).await;
     let holdings = Arc::clone(d.state.task_tokens().upstreams());
-    let (relay, listener) = micold_daemon::mcp_relay::Relay::bind(holdings).await.unwrap();
+    let (relay, listener) = micold_daemon::mcp_relay::Relay::bind(holdings)
+        .await
+        .unwrap();
     let relay = Arc::new(relay);
-    tokio::spawn(micold_daemon::mcp_relay::serve(listener, Arc::clone(&relay)));
+    tokio::spawn(micold_daemon::mcp_relay::serve(
+        listener,
+        Arc::clone(&relay),
+    ));
     d.state.set_relay(relay);
     bindings
 }
@@ -507,11 +512,9 @@ pub(crate) async fn serve_tools_and_relay(d: &crate::linked_daemon::Daemon) -> t
 /// maps it to the stand's project.
 pub(crate) async fn map_fake_upstream(ws: &mut Ws, name: &str, port: u16) {
     let added = ws
-        .ask(
-            json!({"id":81,"type":"add_upstream_credential","name":name,
+        .ask(json!({"id":81,"type":"add_upstream_credential","name":name,
             "url":format!("http://127.0.0.1:{port}/mcp"),
-            "auth":{"header":"X-Api-Key"},"value":UPSTREAM_KEY}),
-        )
+            "auth":{"header":"X-Api-Key"},"value":UPSTREAM_KEY}))
         .await;
     assert_eq!(added["type"], "upstream_credential_list", "{added}");
     let mapped = ws
@@ -603,6 +606,77 @@ async fn a_client_created_session_binds_and_calls_its_projects_mapped_upstream()
         assert!(!text.contains(UPSTREAM_KEY), "{text}");
     }
     assert_eq!(ws.ask(end(6, &created)).await["type"], "ok");
+}
+
+/// #2630 T004 (FR-014, SC-006; research R6): with the orchestrator link cut, an app-started
+/// session's relay call fails once its location task's lease runs out, naming the lapse and never
+/// the value; hearing from the orchestrator again (the renewal any frame of a returned link makes)
+/// lets the next call through, without restarting the session. The lease is 60 s and has no seam,
+/// so the test re-holds the location task's grant with a short one (same token kept, as a
+/// `Hold::Change` does).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_location_tasks_relay_call_fails_naming_the_lapse_and_recovers_with_the_link() {
+    use micold_core::scoped_credential::SecretToken;
+    use micold_core::upstream_credentials::{
+        UpstreamAuth, UpstreamCredential, UpstreamGrant, UpstreamName, UpstreamUrl,
+    };
+    const SHORT_LEASE: std::time::Duration = std::time::Duration::from_millis(200);
+    fake_stream_cli();
+    let s = stand();
+    with_origin(s.home.path(), "https://github.com/max-speed/max-speed.git");
+    let (port, seen) = fake_upstream(UPSTREAM_KEY);
+    let api = Api::start_with_tokens(fast(), |_, _| {}).await;
+    let d = daemon(&api, &s, false).await;
+    let _bindings = serve_tools_and_relay(&d).await;
+    let mut ws = api.client().await;
+    let one = project_of(&mut ws, "max-speed/max-speed").await;
+    map_fake_upstream(&mut ws, "metrics", port).await;
+    let created = session(&mut ws, 5, &one).await;
+    let (_, binding) = binding_of(&d, &created).await;
+    let entry = &binding["mcpServers"]["micold-metrics"];
+    let url = entry["url"].as_str().unwrap().to_owned();
+    let token = entry["headers"]["Authorization"]
+        .as_str()
+        .unwrap()
+        .trim_start_matches("Bearer ")
+        .to_owned();
+    assert_eq!(
+        relay_get(&url, &token).await.0,
+        200,
+        "linked: the call works"
+    );
+
+    d.drop_link();
+    let grant = UpstreamGrant {
+        credential: UpstreamCredential {
+            name: UpstreamName::parse("metrics").unwrap(),
+            url: UpstreamUrl::parse(&format!("http://127.0.0.1:{port}/mcp")).unwrap(),
+            auth: UpstreamAuth::header("X-Api-Key", None).unwrap(),
+        },
+        value: SecretToken::new(UPSTREAM_KEY),
+    };
+    let task = TaskId::for_location(&format!("{one}#"));
+    let held = d.state.task_tokens().upstreams().hold(
+        &task,
+        "remote:github.com/max-speed/max-speed",
+        &[grant],
+        SHORT_LEASE,
+    );
+    assert_eq!(held[0].token, token, "the session's token is kept");
+    tokio::time::sleep(SHORT_LEASE * 2).await;
+    let reached = seen.lock().unwrap().len();
+    let (status, body) = relay_get(&url, &token).await;
+    assert!(status == 502 && body.contains("lease"), "{status} {body}");
+    assert!(!body.contains(UPSTREAM_KEY), "the value in a reply: {body}");
+    assert_eq!(
+        seen.lock().unwrap().len(),
+        reached,
+        "the upstream is not reached"
+    );
+
+    d.state.task_tokens().renew();
+    let (status, body) = relay_get(&url, &token).await;
+    assert_eq!(status, 200, "the link is back: {body}");
 }
 
 /// Review A F5 (#2175 M17): a daemon without `mcp-relay/1` refuses a session of a project with

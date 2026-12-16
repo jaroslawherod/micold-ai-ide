@@ -33,3 +33,35 @@ Append only. Newest last.
   calls `self.directory.project_changed(&identity)` when the set changed. Both filters:
   `test result: ok. 1 passed; 0 failed`.
 - refactor: none (the changed flag follows the `moved` pattern of the handler above it).
+
+## Cycle 3: A4, A5 (T002) no upstream without a mapping; one entry per name in a work-order session
+
+- tests: `crates/micold-daemon/tests/orchestrator/ws_upstreams.rs`
+  `a_project_with_nothing_mapped_binds_no_upstream` (A4),
+  `a_work_order_session_binds_one_entry_per_upstream` (A5; the work order's task is held with
+  `begin_session_task` and its session started on the daemon, as `work_orders::accept` does: a
+  client create in a folder a work order holds is refused `a task is already running`, today's
+  behavior)
+- first run: both `test result: ok. 1 passed` (regression guards, existing behavior)
+- red (deliberate mutants, one build): `orchestrator/upstreams.rs` `grants_for`
+  `if false && !mappings` -> A4 `assertion \`left == right\` failed left: ["micold", "micold-metrics"]
+  right: ["micold"]`; `state.rs` `with_relay_servers` `token: String::from("mutant")` -> A5
+  `the work order's own token ... left: String("Bearer mutant")`; both reverted with `git checkout`.
+- green: no code change; `test result: ok. 1 passed` each.
+- refactor: none.
+
+## Cycle 4: A6 (T004) lease lapse on a location task
+
+- test: `crates/micold-daemon/tests/orchestrator/ws_session_token.rs`
+  `a_location_tasks_relay_call_fails_naming_the_lapse_and_recovers_with_the_link`. The lease is a
+  fixed 60 s with no seam: after `drop_link` the test re-holds the location task's grant with a
+  200 ms lease (same token kept), and stands in for the returned link with
+  `task_tokens().renew()`, the call `orchestrator_link/dial.rs` makes on every frame.
+- first run: `scripts/build-lock.sh cargo test -p micold-daemon --test orchestrator a_location_tasks_relay_call_fails`
+  -> `test result: ok. 1 passed` (research R6 holds)
+- red (deliberate mutant): `mcp_relay.rs` `Some(_) if false && Instant::now() > held.lease_until` ->
+  panicked at `ws_session_token.rs:662` `200 GET /mcp/echo` (the lapsed call reached the upstream);
+  reverted with `git checkout`.
+- green: no code change. Final: `cargo fmt --all`, `cargo clippy -p micold-daemon --all-targets -- -D warnings`
+  clean; `--test orchestrator ws_session_token` 11 passed, `ws_upstreams` 10 passed.
+- refactor: none.

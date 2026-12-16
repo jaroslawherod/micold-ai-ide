@@ -10,7 +10,7 @@ Format: `- [ ] T### [P?] [US?] description with file path`. Orchestrator integra
 
 ## Phase 1: Setup
 
-- [ ] T001 [US1] Pin research R1 first: add an orchestrator integration test in `crates/micold-daemon/tests/orchestrator/ws_session_token.rs` that maps an upstream, creates a session from the client, and asserts `<data_dir>/mcp/<id>.json` holds `micold-<name>` with the relay URL and no secret (US1 AS1, FR-001, FR-002, SC-001, SC-003). In the same test, call `micold-<name>` through the relay and assert the upstream receives the credential's own header (US1 AS2), and that the audit log holds `upstream.handed` (actor `orchestrator`, naming credential and project, no value; FR-004). If it fails for a reason R1 does not explain, stop and revisit R1 and ledger D5 before T002 onward (escalate).
+- [X] T001 [US1] Pin research R1 first: add an orchestrator integration test in `crates/micold-daemon/tests/orchestrator/ws_session_token.rs` that maps an upstream, creates a session from the client, and asserts `<data_dir>/mcp/<id>.json` holds `micold-<name>` with the relay URL and no secret (US1 AS1, FR-001, FR-002, SC-001, SC-003). In the same test, call `micold-<name>` through the relay and assert the upstream receives the credential's own header (US1 AS2), and that the audit log holds `upstream.handed` (actor `orchestrator`, naming credential and project, no value; FR-004). If it fails for a reason R1 does not explain, stop and revisit R1 and ledger D5 before T002 onward (escalate).
 
 ## Phase 2: Foundational
 
@@ -22,9 +22,9 @@ None. The shared pieces (`TaskBook::work_order_at`, `UpstreamService::map` chang
 
 **Independent test**: map an upstream, start a session, then change the mapping; the location task's holdings follow.
 
-- [ ] T002 [US1] Failing tests in `crates/micold-daemon/tests/orchestrator/ws_upstreams.rs`: map after create re-orders the location task so it holds the new upstream (FR-006); unmap makes the old relay token refused (FR-009); a project with nothing mapped gets no upstream entries (US1 AS3); a work-order session keeps one `micold-<name>` per name (FR-005, US1 AS4).
-- [ ] T003 [US1] Make `UpstreamService::map` in `crates/micold-daemon/src/orchestrator/upstreams.rs` report whether the mapped set changed; in `crates/micold-daemon/src/orchestrator/ws.rs` `RequestBody::MapProjectUpstreams` call `self.directory.project_changed(&project)` (the `rehold_project` path, `Hold::Change`) when it did (FR-006, FR-009, research R2).
-- [ ] T004 [US1] Add lease-lapse and recovery test on a location task (relay call fails with a named reason once the lease lapses, works again after the link returns) in `crates/micold-daemon/tests/orchestrator/ws_session_token.rs` (FR-014, SC-006); make it pass without code change if research R6 holds, else fix in `crates/micold-daemon/src/orchestrator/directory.rs`.
+- [X] T002 [US1] Failing tests in `crates/micold-daemon/tests/orchestrator/ws_upstreams.rs`: map after create re-orders the location task so it holds the new upstream (FR-006); unmap makes the old relay token refused (FR-009); a project with nothing mapped gets no upstream entries (US1 AS3); a work-order session keeps one `micold-<name>` per name (FR-005, US1 AS4).
+- [X] T003 [US1] Make `UpstreamService::map` in `crates/micold-daemon/src/orchestrator/upstreams.rs` report whether the mapped set changed; in `crates/micold-daemon/src/orchestrator/ws.rs` `RequestBody::MapProjectUpstreams` call `self.directory.project_changed(&project)` (the `rehold_project` path, `Hold::Change`) when it did (FR-006, FR-009, research R2).
+- [X] T004 [US1] Add lease-lapse and recovery test on a location task (relay call fails with a named reason once the lease lapses, works again after the link returns) in `crates/micold-daemon/tests/orchestrator/ws_session_token.rs` (FR-014, SC-006); make it pass without code change if research R6 holds, else fix in `crates/micold-daemon/src/orchestrator/directory.rs`.
 
 **Checkpoint**: US1 observable via `ws_session_token` and `ws_upstreams` tests.
 
