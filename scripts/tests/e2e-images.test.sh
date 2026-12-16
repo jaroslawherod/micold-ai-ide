@@ -89,11 +89,10 @@ check "compile: one container of the Dockerfile's own builder image, the source 
 check "compile: both daemon builds (plain and auth-test-control) and the two fakes are built in the container" \
   'grep -q -- "--features auth-test-control" "$calls" && grep -q "micold-fake-github" "$calls" && grep -q "micold-fake-idp" "$calls" && grep -q -- "--locked" "$calls"'
 
-# #2633: the daemon and fakes compile under the release-like `real-runtime` profile (no debug assertions,
-# workspace crates at opt-level 1, dependencies at 3), not `--release`: minutes off the critical path.
-check "compile: builds under --profile real-runtime, not --release, and installs from target/real-runtime" \
-  'grep -q -- "--profile real-runtime" "$calls" && ! grep -q -- "cargo build --release" "$calls" && grep -q "/build/target/real-runtime/micold-daemon" "$calls" && ! grep -q "/build/target/release/" "$calls"'
-check "the real-runtime profile is defined in Cargo.toml" 'grep -q "^\[profile.real-runtime\]" "$ROOT/Cargo.toml"'
+# #2633: the daemon and fakes compile with --release but the workspace crates at opt-level 1 (dependencies
+# keep release settings, so main's cache still holds them), installed from target/release.
+check "compile: --release with the three workspace crates at opt-level 1, installed from target/release" \
+  'grep -q -- "cargo build --release" "$calls" && grep -q -- "for crate in micold-core micold-daemon micold-e2e; do fast+=(--config \"profile.release.package.\$crate.opt-level=1\")" "$calls" && grep -q -- "--release --locked \"\${fast\[@\]}\"" "$calls" && grep -q "/build/target/release/micold-daemon" "$calls"'
 
 run "$SCRIPT" build
 check "build: five images, tagged micold-prebuilt/<key>:ci, from the prebuilt binaries" \

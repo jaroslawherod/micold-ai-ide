@@ -142,8 +142,7 @@ opt-level = 2
 # optimising them is LLVM time, and the tests measure the sandbox against the host, not the
 # optimiser. Its own name, not `release`, also keeps the ssh tests' stale-daemon fixture
 # (tests/ssh_real_support/stale_daemon.rs) building its two extra daemons unoptimised, as it did
-# in the debug job. #2633: `scripts/e2e-images.sh compile` builds the e2e images' daemon and fakes
-# under it too (the kind, compose and local-stack suites test behaviour, not the optimiser).
+# in the debug job.
 [profile.real-runtime]
 inherits = "release"
 opt-level = 1
