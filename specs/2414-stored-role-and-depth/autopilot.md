@@ -11,8 +11,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2414
 - **Worktree branch**: feat/2414_m1b-stored-role-and-depth-coordinator-worker-2286
 - **Started**: 2026-12-16
-- **Phase**: plan
-- **Next step**: tasks unit
+- **Phase**: tasks
+- **Next step**: milestone M1 after this design PR merges and PR #2605 merges to main
 
 ## Pull requests
 
@@ -49,6 +49,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Spec | 2 | spec.md | 78ddbc34fee06480c6429ef60b530d9b6f7c2195 | f6ce033e55d09b7e00d3ef2920e47054ac887935:7e721fa909c018c14e7a0386c0fc77406a75497f | CLEAN |
 | Plan | 1 | plan.md, research.md, data-model.md, contracts/, quickstart.md | 38742bf1ca8b2fe00e0ea5ba932db1b197e90f49 | 6caccc489310e2c9e7aba0d4991f7f27e91b62bc:38742bf1ca8b2fe00e0ea5ba932db1b197e90f49 | CHANGES (2 MAJOR, 2 MINOR; fixed) |
 | Plan | 2 | fix diff | 364f8fda73624c5d77b528be06c9eed564140790 | 5cad35148d44589934da8fb4e46864178500fbaa:364f8fda73624c5d77b528be06c9eed564140790 | CLEAN |
+| Tasks | 1 | design | 8618054839e0cc8adb269067a9a81c9eae99b028 | 84ccb81595abf54175d2a1929bccf5e43be11792:65d4e080a2b682894798d38fa4f942a73a1d0ca2 | CLEAN (3 MINOR; fixed) |
 
 ## Declined review findings
 
