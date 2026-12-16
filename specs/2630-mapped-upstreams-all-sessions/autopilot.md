@@ -48,6 +48,8 @@ Base: origin/main at 748336af413aabac49ca98abe6ce85ff32e7a12b (no previous PR).
 | --- | --- | --- | --- | --- | --- |
 | Review spec | 1 | design | 9c33069455ad86642df8b98303c9f21e542ea063 | 3a8adc6923a746bf024bb1686bb33ac438c3c501:748336af413aabac49ca98abe6ce85ff32e7a12b | CHANGES: 1 MAJOR, 3 MINOR (F1 F2 F4 fixed, F3 declined) |
 | Review spec | 2 | design | 9c33069455ad86642df8b98303c9f21e542ea063 | 68e0ce06e46afa8f1011b3698ead4dd4c0aa4036:9c33069455ad86642df8b98303c9f21e542ea063 | CLEAN (1 MINOR: no SC for FR-014, not fixed) |
+| Review plan | 1 | design | 5e575e0081018bca758c8e734f4eb43b8b21a9e2 | 9b7250006f18893fa71ad227e41d06504ff9240e:ce00802e6c27b0b00614830c914d3eef6827e0ee | CHANGES: 4 MAJOR, 2 MINOR, all fixed (F1 via D6 narrowing, F2 FR-013/edge case, F3 D5 rewording, F4 R1-pinning test first, F5 R8, F6 quickstart step) |
+| Review plan | 2 | design | 5e575e0081018bca758c8e734f4eb43b8b21a9e2 | 51aa43590f30f5be6c35d86e26e005bdc617dab8:54a626a6e653ec45b41c94a562cfa7d13db095e6 | CLEAN (1 MINOR fixed, prose only: TaskBook::work_order_at named) |
 
 ## Declined review findings
 
