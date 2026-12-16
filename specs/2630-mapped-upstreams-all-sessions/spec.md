@@ -25,6 +25,20 @@ a crash restart deliberately keeps what the session started with. The user's man
 already re-runs the binding as a fresh start and resumes the conversation; what it lacks is the
 upstream entries, for the reason above.
 
+## Clarifications
+
+### Session 2026-12-16
+
+- Q: Which measurable outcome checks FR-014 (relay calls while the orchestrator link is down)? → A:
+  A new SC-006: with the link cut until the held credentials lapse, every relay call from an
+  app-started session fails with a reason naming the lapse, and the first call after the link
+  returns succeeds without a restart. _(agent-resolved: specs/2126-orchestrator-github-tokens/spec.md#FR-009, the per-task holding and lease this feature reuses)_
+- Q: What does issue item 3, "forget a session", mean (wording not confirmed with the reporter)? →
+  A: The existing session delete, extended to release the per-session upstream holdings (FR-012);
+  no new control. Kept as an assumption until the reporter confirms. _(agent-resolved: specs/014-forget-project/spec.md#Feature Specification, "forget" is used for projects only; ledger D1)_
+- Q: How long does a binding skip notice stay on a session? → A: Until the session's next start or
+  restart with refresh, which replaces it; a fully bound start clears it. _(agent-resolved: this spec#Key Entities, "why the last start left out", and US3 scenario 4)_
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - A mapped upstream reaches a session started from the app (Priority: P1)
@@ -203,7 +217,8 @@ gone.
 - **FR-010**: When a session starts without some or all of its MCP servers, the app MUST show the
   reason on that session: relay unavailable (with the upstream names), name taken (with the file),
   unbound at start, and each other existing skip reason (disabled, unsupported CLI, tool server
-  unavailable, write failed). The daemon log keeps its line.
+  unavailable, write failed). The daemon log keeps its line. The notice is replaced at the session's
+  next start or restart with refresh, and a fully bound start clears it.
 - **FR-011**: A skip reason shown under FR-010 MUST name upstreams and files only, never a token or
   a credential value.
 - **FR-012**: Deleting a session MUST revoke its relay tokens, drop any credential value held for it
@@ -241,6 +256,9 @@ gone.
   session takes to start, with no need to read the daemon log.
 - **SC-005**: After a session is deleted, its relay tokens are refused on 100% of attempts and its
   MCP configuration file is gone.
+- **SC-006**: With the orchestrator link cut until an app-started session's held credentials lapse,
+  100% of its relay calls fail with a reason naming the lapse and no credential value, and the
+  first call after the link returns succeeds without restarting the session.
 
 ## Assumptions
 
