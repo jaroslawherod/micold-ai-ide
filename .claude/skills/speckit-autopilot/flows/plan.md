@@ -39,7 +39,10 @@ buildable, no dependency cycle), one task per milestone. No code, no tests, no T
   **Kind** `plan`. One *Milestones* row per milestone whose **Tasks** cell reads `task <n>` (no `#`:
   `handoff-check.sh` reads `#<n>` there as a PR). It records the mode and the tracker used.
 - **Tracker:** GitHub issues. Jira only where the epic names a Jira project and the Jira tools are
-  connected; the unit never guesses a project and says in the ledger which tracker it used.
+  connected; the unit never guesses a project and says in the ledger which tracker it used. Jira task
+  creation is not supported by the scripts: `plan-tasks.sh` only prints the list and exits 3 (`PLAN_TASKS_JIRA`),
+  and no unit creates Jira tasks until a Jira project is named for it. A Jira key goes in the ledger's
+  **Tasks** cell as `task ABC-123`.
 - **Ends with:** the epic carrying the plan section, the milestone table and the task list, the status
   line `plan: done, milestones: 0/<n>` (`scripts/autopilot/issue.sh plan <epic> <n>`), and
   `handoff-check.sh` green: the epic open and a task for every milestone, no PR or SHA in `issue` mode.
