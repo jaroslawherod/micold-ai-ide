@@ -53,6 +53,20 @@ pub(crate) fn served(d: &Daemon, project: &str) -> Option<String> {
     }
 }
 
+/// Waits for the daemon to serve `want` for the project: the orchestrator answers a token change
+/// before the daemon has taken the update, so a fixed sleep raced it on a loaded runner (#2620).
+pub(crate) async fn served_eventually(d: &Daemon, project: &str, want: &str) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while served(d, project).as_deref() != Some(want) {
+        assert!(
+            Instant::now() < deadline,
+            "the daemon still serves {:?}, not {want:?}",
+            served(d, project)
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
 pub(crate) async fn interrupted(ws: &mut Ws, id: u64) -> Vec<Value> {
     let reply = ws
         .ask(json!({"id":id,"type":"list_interrupted_tasks"}))
@@ -121,14 +135,7 @@ async fn a_running_task_is_interrupted_by_a_restart_and_restarted_with_a_fresh_t
             "value":REPLACED_ORG_TOKEN,"owner":"max-speed"}))
         .await;
     assert_eq!(replaced["type"], "github_token_list", "{replaced}");
-    // The update reaches the daemon after the reply: wait for it rather than a fixed delay,
-    // which a loaded CI runner outlasted (#2626 CI).
-    crate::support::within("the replaced token to be served", async {
-        while served(&d, &one).as_deref() != Some(REPLACED_ORG_TOKEN) {
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-    })
-    .await;
+    served_eventually(&d, &one, REPLACED_ORG_TOKEN).await;
 
     let restarted = ws
         .ask(json!({"id":8,"type":"restart_task","daemon":"d1","task":task}))
