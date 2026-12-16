@@ -84,9 +84,20 @@ export interface Session {
   agents?: AgentRow[];
   /** The names of the allowlisted daemon variables it received (#2175, FR-047); never values; absent when none. */
   envReceived?: string[];
+  /** Why its last start left out some or all of its MCP servers (#2630, FR-010); names and files only; absent means fully bound. */
+  bindingNotice?: BindingNotice;
   /** Why its last start failed, in the daemon's words, while `state` is `error` (#2205); absent otherwise. */
   startFailure?: string;
 }
+/** The client API's binding notice, tagged by `kind` (#2630). */
+export type BindingNotice =
+  | { kind: "disabled" }
+  | { kind: "unsupported"; reason: string }
+  | { kind: "name_taken"; file: string }
+  | { kind: "server_unavailable" }
+  | { kind: "write_failed"; error: string }
+  | { kind: "unbound_at_start" }
+  | { kind: "relay_unavailable"; upstreams: string[] };
 /** One subagent run of a session (#2061 M3d). */
 export interface AgentRow {
   id: string;

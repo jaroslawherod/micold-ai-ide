@@ -24,6 +24,7 @@
 
 Absent or `null`: the last start was fully bound, or the session has not started. Kinds and fields:
 [data-model.md](../data-model.md). Never a token or a credential value (FR-011).
+The daemon wire form differs (externally tagged, postcard) but the client JSON is as shown: data-model.md D11.
 
 ## `map_project_upstreams` (changed effect)
 

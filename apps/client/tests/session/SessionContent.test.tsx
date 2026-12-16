@@ -3,6 +3,7 @@
 import React from "react";
 import { act, fireEvent, screen } from "@testing-library/react-native";
 import { createMockApi } from "@micold/protocol/mock";
+import type { BindingNotice } from "@micold/protocol";
 import { SessionContent } from "../../src/features/session/SessionContent";
 import { SnapshotProvider } from "../../src/features/sidebar/SnapshotProvider";
 import { localeStore } from "../../src/i18n/localeStore";
@@ -142,5 +143,43 @@ describe("SessionContent", () => {
   it("has the restart string in English and Polish", () => {
     expect(require("../../src/i18n/en.json")["session.restart.action"]).toBe("Restart and refresh configuration");
     expect(require("../../src/i18n/pl.json")["session.restart.action"]).toBe("Uruchom ponownie i odśwież konfigurację");
+  });
+});
+
+// #2630 T019 (US3, FR-010): the notice line renders each kind through i18n, and nothing when absent.
+describe("binding notice", () => {
+  beforeEach(() => localeStore.getState().setLocale("en"));
+  const cases: [BindingNotice, string][] = [
+    [{ kind: "disabled" }, "MCP tools were not added: the daemon has MCP binding turned off."],
+    [{ kind: "unsupported", reason: "too old" }, "MCP tools were not added: too old"],
+    [{ kind: "name_taken", file: "mcp.json" }, "MCP tools were not added: the name is taken by mcp.json."],
+    [{ kind: "server_unavailable" }, "MCP tools were not added: the daemon's tool server is not running."],
+    [{ kind: "write_failed", error: "disk full" }, "MCP tools were not added: the binding file could not be written (disk full)."],
+    [{ kind: "unbound_at_start" }, "MCP tools were not added when it started. Restart and refresh configuration binds them."],
+    [{ kind: "relay_unavailable", upstreams: ["github", "jira"] }, "Upstream credentials were not added: the relay is unavailable (github, jira). Restart and refresh configuration to retry."],
+  ];
+  const show = async (notice?: BindingNotice) => {
+    const mock = createMockApi();
+    const s = (await mock.api.orchestrator.getSnapshot()).sessions.find((x) => x.kind === "structured")!;
+    mock.control.pushChange({ kind: "upsert", entity: { type: "session", value: { ...s, ...(notice ? { bindingNotice: notice } : {}) } } });
+    mock.api.orchestrator.readSession = async () => [];
+    const { view } = renderWithApi(
+      <SnapshotProvider>
+        <SessionContent sessionId={s.id} />
+      </SnapshotProvider>,
+      mock,
+    );
+    await view;
+    await act(async () => {});
+  };
+
+  it.each(cases)("renders %j", async (notice, text) => {
+    await show(notice);
+    expect(screen.getByTestId("session-binding-notice")).toHaveTextContent(text);
+  });
+
+  it("shows nothing when the session is fully bound", async () => {
+    await show();
+    expect(screen.queryByTestId("session-binding-notice")).toBeNull();
   });
 });

@@ -10,7 +10,7 @@ import { useApi } from "../../api/ApiProvider";
 import { useMayChange } from "../../api/useMayChange";
 import type { MessageId } from "../../i18n/catalog";
 import { useFocusRing } from "../../platform/focusRing";
-import type { LocationId, SessionId } from "@micold/protocol";
+import type { BindingNotice, LocationId, SessionId } from "@micold/protocol";
 import { useT } from "../../i18n/IntlProvider";
 import { spacing } from "../../theme/tokens.generated";
 import { errorKeyOf } from "./errors";
@@ -155,6 +155,11 @@ export function SessionContent({
           {t("session.envReceived", { names: session.envReceived.join(", ") })}
         </Text>
       ) : null}
+      {session?.bindingNotice ? (
+        <Text testID="session-binding-notice" variant="labelSmall">
+          {bindingNoticeText(session.bindingNotice, t)}
+        </Text>
+      ) : null}
       {daemon && mayChange && asking === "end" ? (
         <EndSessionDialog
           visible
@@ -218,4 +223,24 @@ function Separator() {
       ›
     </Text>
   );
+}
+
+/** The notice line for a session's binding notice (#2630, FR-010): names and files only. */
+function bindingNoticeText(n: BindingNotice, t: ReturnType<typeof useT>): string {
+  switch (n.kind) {
+    case "disabled":
+      return t("session.bindingNotice.disabled");
+    case "unsupported":
+      return t("session.bindingNotice.unsupported", { reason: n.reason });
+    case "name_taken":
+      return t("session.bindingNotice.name_taken", { file: n.file });
+    case "server_unavailable":
+      return t("session.bindingNotice.server_unavailable");
+    case "write_failed":
+      return t("session.bindingNotice.write_failed", { error: n.error });
+    case "unbound_at_start":
+      return t("session.bindingNotice.unbound_at_start");
+    case "relay_unavailable":
+      return t("session.bindingNotice.relay_unavailable", { upstreams: n.upstreams.join(", ") });
+  }
 }

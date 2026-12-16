@@ -2234,6 +2234,36 @@ export type ProvisionKind = "kubernetes";
  */
 export type Step = "create_secrets" | "create_volume" | "create_pod" | "await_pod" | "await_link" | "version_check";
 /**
+ * Why a session's last start left out some or all of its MCP servers (#2630, FR-010): the
+ * wire's [`BindingNotice`] as the client API names it, tagged by `kind`. Names and files only.
+ */
+export type ClientBindingNotice =
+  | {
+      kind: "disabled";
+    }
+  | {
+      kind: "unsupported";
+      reason: string;
+    }
+  | {
+      file: string;
+      kind: "name_taken";
+    }
+  | {
+      kind: "server_unavailable";
+    }
+  | {
+      error: string;
+      kind: "write_failed";
+    }
+  | {
+      kind: "unbound_at_start";
+    }
+  | {
+      kind: "relay_unavailable";
+      upstreams: string[];
+    };
+/**
  * How a session runs.
  */
 export type SessionKind = "structured" | "terminal";
@@ -3259,6 +3289,11 @@ export interface Session {
    * when false.
    */
   auto_unavailable?: boolean;
+  /**
+   * Why its last start left out some or all of its MCP servers (#2630, FR-010): names and
+   * files only, never a credential value; absent after a fully bound start.
+   */
+  binding_notice?: ClientBindingNotice | null;
   /**
    * The name the user gave it, shown instead of `name` (#2061, FR-013).
    */
