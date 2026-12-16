@@ -1156,3 +1156,122 @@ async fn a_daemon_side_start_asks_the_orchestrator_nothing() {
         assert!(!text.contains(UPSTREAM_KEY), "{}", entry.path().display());
     }
 }
+
+/// The binding file of `session` under the daemon's tool server.
+fn binding_path(d: &crate::linked_daemon::Daemon, session: &str) -> std::path::PathBuf {
+    let id = micold_core::session::SessionId(uuid::Uuid::parse_str(session).unwrap());
+    d.state.tool_server().expect("tool server").binding_file(id)
+}
+
+/// #2630 T022 (US4 AS1-2, FR-012, SC-005): two sessions share their location's relay token; ending
+/// one removes its binding file and leaves the other's call working; ending the last removes its
+/// file and the token is refused.
+#[tokio::test(flavor = "multi_thread")]
+async fn ending_sessions_removes_their_binding_and_the_last_one_ends_the_relay_token() {
+    fake_stream_cli();
+    let s = stand();
+    with_origin(s.home.path(), "https://github.com/max-speed/max-speed.git");
+    let (port, _) = fake_upstream(UPSTREAM_KEY);
+    let api = Api::start_with_tokens(fast(), |_, _| {}).await;
+    let d = daemon(&api, &s, false).await;
+    let _bindings = serve_tools_and_relay(&d).await;
+    let mut ws = api.client().await;
+    let one = project_of(&mut ws, "max-speed/max-speed").await;
+    map_fake_upstream(&mut ws, "metrics", port).await;
+    let first = session(&mut ws, 5, &one).await;
+    let second = session(&mut ws, 6, &one).await;
+    let (_, binding) = binding_of(&d, &first).await;
+    binding_of(&d, &second).await;
+    let entry = &binding["mcpServers"]["micold-metrics"];
+    let url = entry["url"].as_str().unwrap().to_owned();
+    let token = entry["headers"]["Authorization"]
+        .as_str()
+        .unwrap()
+        .trim_start_matches("Bearer ")
+        .to_owned();
+    assert_eq!(relay_get(&url, &token).await.0, 200, "both bound: it works");
+
+    assert_eq!(ws.ask(end(7, &first)).await["type"], "ok");
+    assert!(!binding_path(&d, &first).exists(), "the ended one's file");
+    assert!(binding_path(&d, &second).exists(), "the other's file stays");
+    let (status, body) = relay_get(&url, &token).await;
+    assert_eq!(status, 200, "the other keeps the shared token: {body}");
+
+    assert_eq!(ws.ask(end(8, &second)).await["type"], "ok");
+    assert!(!binding_path(&d, &second).exists(), "the last one's file");
+    eventually("the last session's end ends the token", || {
+        upstreams_of(&d, &one).is_empty()
+    })
+    .await;
+    let (status, body) = relay_get(&url, &token).await;
+    assert_ne!(status, 200, "the token is refused: {body}");
+    assert!(!body.contains(UPSTREAM_KEY), "the value in a reply: {body}");
+}
+
+/// #2630 T022 (US4 AS3): the last session in a work order's folder deleted removes its binding
+/// file and leaves no location task; the order's own task ends as today, when the orchestrator
+/// ends it, and its token is refused from then on.
+#[tokio::test(flavor = "multi_thread")]
+async fn deleting_the_last_session_of_a_work_orders_folder_removes_its_binding_and_the_task_ends() {
+    use micold_core::scoped_credential::SecretToken;
+    use micold_core::upstream_credentials::{
+        UpstreamAuth, UpstreamCredential, UpstreamGrant, UpstreamName, UpstreamUrl,
+    };
+    const MAX_SPEED: &str = "remote:github.com/max-speed/max-speed";
+    fake_stream_cli();
+    let s = stand();
+    with_origin(s.home.path(), "https://github.com/max-speed/max-speed.git");
+    let (port, _) = fake_upstream(UPSTREAM_KEY);
+    let api = Api::start_with_tokens(fast(), |_, _| {}).await;
+    let d = daemon(&api, &s, false).await;
+    let _bindings = serve_tools_and_relay(&d).await;
+    let mut ws = api.client().await;
+    let one = project_of(&mut ws, "max-speed/max-speed").await;
+    let order = TaskId::new("work-order-1");
+    let grant = UpstreamGrant {
+        credential: UpstreamCredential {
+            name: UpstreamName::parse("metrics").unwrap(),
+            url: UpstreamUrl::parse(&format!("http://127.0.0.1:{port}/mcp")).unwrap(),
+            auth: UpstreamAuth::header("X-Api-Key", None).unwrap(),
+        },
+        value: SecretToken::new(UPSTREAM_KEY),
+    };
+    d.state
+        .begin_session_task(&order, MAX_SPEED, None, &[], &[grant], None, s.home.path())
+        .unwrap();
+    let path = catalog_path(&d, s.home.path());
+    let id = d
+        .state
+        .create_session(
+            &path,
+            "",
+            micold_core::session::AiCli::ClaudeCode,
+            Some(false),
+            micold_core::occupancy::Additional::Yes,
+        )
+        .unwrap();
+    d.state
+        .start_session(id, micold_core::terminal::LaunchMode::Fresh)
+        .unwrap();
+    let created = id.0.to_string();
+    let (_, binding) = binding_of(&d, &created).await;
+    let entry = &binding["mcpServers"]["micold-metrics"];
+    let url = entry["url"].as_str().unwrap().to_owned();
+    let token = entry["headers"]["Authorization"]
+        .as_str()
+        .unwrap()
+        .trim_start_matches("Bearer ")
+        .to_owned();
+    assert_eq!(
+        relay_get(&url, &token).await.0,
+        200,
+        "the order's call works"
+    );
+
+    assert_eq!(ws.ask(end(5, &created)).await["type"], "ok");
+    assert!(!binding_path(&d, &created).exists(), "the file is gone");
+    assert!(upstreams_of(&d, &one).is_empty(), "no location task began");
+    d.state.end_task_asked(&order);
+    let (status, body) = relay_get(&url, &token).await;
+    assert_ne!(status, 200, "the ended order's token is refused: {body}");
+}
