@@ -109,6 +109,7 @@ table was updated to match (speckit-analyze I3, review F1).
 | Review B M3 | 2 | M3 | 23c1426169290dc3e9f26a124dbea7fe4ebc39a3 | 008fb4fcb445730bebc87d6b3a30d1f8a07d464b:23c1426169290dc3e9f26a124dbea7fe4ebc39a3 | MINOR-ONLY: r1 MAJORs fixed in docs (drift-M3.md, cycle-log M3, gate row), F3 decline stands; r2 Verify 47 and 10 passed, no plan drift; MINOR no red for T024-T026 accepted [conformance, sonnet re-review] |
 | Review A M3 | 3 | M3 | 23c1426169290dc3e9f26a124dbea7fe4ebc39a3 | 008fb4fcb445730bebc87d6b3a30d1f8a07d464b:23c1426169290dc3e9f26a124dbea7fe4ebc39a3 | CLEAN: merge of origin/main (clean, state.rs hunks identical to main's) does not touch held trackers; tests pass [sonnet re-review of the merge] |
 | Review A M3 | 4 | M3 | 2962e640c83cee59d8c78d353f8e16a58ca8d5da | 17bdc85c5b72826ddb41b076319c21c551c81fd9:2962e640c83cee59d8c78d353f8e16a58ca8d5da | CLEAN: merge of origin/main (hold_location conflict resolution, for_daemon on Change/Restore paths, held-tracker cleanup) holds [sonnet re-review] |
+| Review B M3 | 3 | M3 | a0b628514ba537414dfabd62fba0d541c628cc0e | e066b59b0c011c860c09787af3a36061e9ee0283:a0b628514ba537414dfabd62fba0d541c628cc0e | CLEAN: merge of origin/main only; no plan drift, Verify green on merged tree (17, 47, 39 passed) [conformance, sonnet re-review] |
 
 ## Declined review findings
 
