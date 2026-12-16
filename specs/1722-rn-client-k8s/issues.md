@@ -200,8 +200,8 @@ link to this plan.
 ### N6 (#1956) — feat: web client — PR and Jira status, history, plan usage, setup, sandbox
 
 - **Milestone**: M6 · **Depends on**: #1735 · **Covers**: FR-040
-- **Body**: PR and Jira chips, history and parallel runs, plan usage, setup output and sandbox status,
-  read from the daemons.
+- **Body**: PR and Jira chips, history and runs, plan usage, setup output and sandbox status,
+  read from the daemons. Parallel runs of the same prompt are out of scope (owner, 2026-12-16).
 
 ### N9 (#1951) — feat: local mode
 
