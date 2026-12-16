@@ -380,8 +380,11 @@ jobs:
   # browser download does not count against the `client` job's ten minutes (SC-005); the browsers
   # are cached under ~/.cache/ms-playwright, keyed on the lockfile, which pins Playwright's version.
   # `--with-deps` still installs the system packages each run (apt, not cacheable here).
+  # #2618: one job per browser (matrix), so the three run in parallel instead of one after the other
+  # on two workers (main, 2026-12-15: 20.8 min of Playwright, job ~23 min; per browser 12 to 16 min of
+  # test time). `client-e2e-stack` stays unsharded: a shard would rebuild the daemon per browser.
   client-e2e:
-    name: web client e2e
+    name: web client e2e (${{ matrix.browser }})
     needs: classify
     if: >-
       ${{ !cancelled()
@@ -389,7 +392,11 @@ jobs:
       && needs.classify.outputs.docs_only != 'true'
       && (needs.classify.outputs.client == 'true' || needs.classify.outputs.plan_client == 'true') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30 # #2296: three browsers over the mock ran past 20 minutes (main's run was cancelled the same way)
+    timeout-minutes: 20 # #2296: three browsers in one job ran past 20 minutes; #2618: one browser per job (the slowest, WebKit, is ~16 min of test time)
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/peak-memory
@@ -403,30 +410,31 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          key: playwright-${{ runner.os }}-${{ matrix.browser }}-${{ hashFiles('pnpm-lock.yaml') }}
       - name: Playwright browsers
-        run: pnpm --filter @micold/client exec playwright install --with-deps chromium firefox webkit
+        run: pnpm --filter @micold/client exec playwright install --with-deps ${{ matrix.browser }}
       - name: Mock web export
         run: pnpm --filter @micold/client web:export:mock
       # #2382: the specs the plan selected (changed spec files only), every spec for `*` or any doubt, none
-      # when the plan has no spec for this change.
+      # when the plan has no spec for this change. `--pass-with-no-tests`: Firefox and WebKit skip
+      # screenshots.spec, so a plan selecting only that spec leaves them nothing to run.
       - name: Playwright
         env:
           PLAN: ${{ needs.classify.outputs.plan }}
         run: |
           specs="$(scripts/ci-plan-select.sh e2e-specs)"
           if [ "$specs" = "*" ]; then
-            pnpm --filter @micold/client e2e
+            pnpm --filter @micold/client e2e --project=${{ matrix.browser }} --pass-with-no-tests
           elif [ -n "$specs" ]; then
             # Playwright takes file filters (regexes on the path), so the repository-relative paths work.
-            pnpm --filter @micold/client e2e $specs
+            pnpm --filter @micold/client e2e --project=${{ matrix.browser }} --pass-with-no-tests $specs
           else
             echo "The plan selected no Playwright spec for this change."
           fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
-          name: client-e2e
+          name: client-e2e-${{ matrix.browser }}
           path: |
             apps/client/e2e/screenshots-out/
             apps/client/playwright-report/
