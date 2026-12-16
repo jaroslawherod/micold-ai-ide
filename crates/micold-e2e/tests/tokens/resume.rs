@@ -19,24 +19,24 @@ use crate::support::{
     token_id, Api, DAEMONS,
 };
 
-const OWN: &str = "fake-good-initech-0123456789";
-const IDENTITY: &str = "remote:github.com/initech/core";
-const URL: &str = "https://github.com/initech/core";
-const DATA: &str = "/var/lib/micold-daemons/daemon-0/daemon";
-const TASK_SOCK: &str = "MICOLD_TASK_SOCK=";
+pub(crate) const OWN: &str = "fake-good-initech-0123456789";
+pub(crate) const IDENTITY: &str = "remote:github.com/initech/core";
+pub(crate) const URL: &str = "https://github.com/initech/core";
+pub(crate) const DATA: &str = "/var/lib/micold-daemons/daemon-0/daemon";
+pub(crate) const TASK_SOCK: &str = "MICOLD_TASK_SOCK=";
 
 /// Leaves the conversation the CLI would have recorded for the newest session record, in the
 /// provider's store on the data volume: a real CLI writes none before its first prompt, and a
 /// session with no conversation is not resumed.
-const SEED_CONVERSATION: &str = r#"
-f=$(ls -t DATA/sessions/*.json | head -n1)
+pub(crate) const SEED_CONVERSATION: &str = r#"
+f=RECORD
 id=$(basename "$f" .json)
 conv=$(grep -o '"conversation": *"[^"]*"' "$f" | sed 's/.*"\([^"]*\)"$/\1/')
 conv=${conv:-$id}
 for p in /proc/[0-9]*; do
   if tr '\0' '\n' <$p/cmdline 2>/dev/null | grep -qx -e '--mcp-config'; then
     cwd=$(readlink $p/cwd)
-    case "$cwd" in */core) break ;; esac
+    case "$cwd" in CWD) break ;; esac
   fi
 done
 key=$(printf %s "$cwd" | sed 's/[^A-Za-z0-9]/-/g')
@@ -51,7 +51,7 @@ echo "$dir/$conv.jsonl"
 const LS_REMOTE: &str = r#"
 for p in /proc/[0-9]*; do
   if tr '\0' '\n' <$p/cmdline 2>/dev/null | grep -qx -e '--mcp-config'; then
-    case "$(readlink $p/cwd)" in */core) ;; *) continue ;; esac
+    case "$(readlink $p/cwd)" in CWD) ;; *) continue ;; esac
     xargs -0 sh -c 'exec env "$@" git ls-remote http://fake-github:8080/initech/core.git' sh <$p/environ
     break
   fi
@@ -105,7 +105,7 @@ fn a_session_resumed_after_a_daemon_restart_gets_its_projects_token() {
             (!found.trim().is_empty()).then_some(())
         },
     );
-    let seeded = in_daemon(&cluster, &SEED_CONVERSATION.replace("DATA", DATA));
+    let seeded = in_daemon(&cluster, &seed_script(CORE, NEWEST_RECORD));
     assert!(seeded.trim().ends_with(".jsonl"), "seeded: {seeded:?}");
 
     // The daemon restarts; its sessions die with it. The orchestrator lists the project again, and
@@ -131,11 +131,35 @@ fn a_session_resumed_after_a_daemon_restart_gets_its_projects_token() {
     assert_eq!(git_token_of_session(&api, &cluster), OWN);
 }
 
-/// Runs `git ls-remote` of `initech/core` with the environment of the running session's AI CLI
-/// and returns the token the fake GitHub saw on that request.
+/// The `case` pattern of the project root's cwd: the session this suite's resume tests look for.
+pub(crate) const CORE: &str = "*/core";
+
+/// The record [`SEED_CONVERSATION`] seeds when the suite has no session id: the newest one.
+pub(crate) const NEWEST_RECORD: &str = "$(ls -t DATA/sessions/*.json | head -n1)";
+
+/// [`SEED_CONVERSATION`] for the session whose cwd matches `cwd`, of the record `record` (a shell
+/// word naming its file).
+pub(crate) fn seed_script(cwd: &str, record: &str) -> String {
+    SEED_CONVERSATION
+        .replace("RECORD", record)
+        .replace("DATA", DATA)
+        .replace("CWD", cwd)
+}
+
+/// [`git_token_of_session_in`] for the session in the project root.
 pub(crate) fn git_token_of_session(api: &Api, cluster: &micold_e2e::cluster::Cluster) -> String {
+    git_token_of_session_in(api, cluster, CORE)
+}
+
+/// Runs `git ls-remote` of `initech/core` with the environment of the running session's AI CLI
+/// whose cwd matches `cwd`, and returns the token the fake GitHub saw on that request.
+pub(crate) fn git_token_of_session_in(
+    api: &Api,
+    cluster: &micold_e2e::cluster::Cluster,
+    cwd: &str,
+) -> String {
     let before = api.git_tokens("initech/core").len();
-    let refs = in_daemon(cluster, LS_REMOTE);
+    let refs = in_daemon(cluster, &LS_REMOTE.replace("CWD", cwd));
     assert!(refs.contains("refs/heads/"), "git ls-remote: {refs:?}");
     let used = api.git_tokens("initech/core");
     assert!(used.len() > before, "the fake saw no request: {used:?}");

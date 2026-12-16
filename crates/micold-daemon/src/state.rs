@@ -141,6 +141,10 @@ pub struct DaemonState {
     /// listed after the location's own order takes the directory over, as the sessions already
     /// there keep its socket. Locked only under [`Self::task_session_env`].
     shared_tasks: Mutex<HashMap<PathBuf, Vec<micold_core::work_order::TaskId>>>,
+    /// The location each shared task in `shared_tasks` came from (BUG-2626), by where it is used;
+    /// read only while the location is in `shared_tasks`, so a stale entry is never used. Locked
+    /// only under [`Self::task_session_env`].
+    task_origins: Mutex<HashMap<PathBuf, PathBuf>>,
     /// The one-time upgrade notice of the explicit session environment, once the data directory
     /// is known (#2175, FR-046).
     env_notice: std::sync::OnceLock<crate::env_notice::EnvNotice>,
@@ -1466,6 +1470,7 @@ impl DaemonState {
             location_waits: Mutex::default(),
             task_allowlist: Mutex::default(),
             shared_tasks: Mutex::default(),
+            task_origins: Mutex::default(),
             env_notice: std::sync::OnceLock::new(),
             memory: crate::memory::MemoryHub::default(),
             sweeps: crate::resume::Sweeps::default(),
@@ -3413,6 +3418,86 @@ impl DaemonState {
     /// check off `cwd` until [`Self::location_create_settled`] with it, once the start is done,
     /// one wait per start (review A F3), for as long as the start takes (F5).
     pub fn share_location_task(&self, from: &Path, cwd: &Path) -> bool {
+        if !self.share_held_task(from, cwd) {
+            return false;
+        }
+        self.location_waits
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .entry(cwd.to_path_buf())
+            .or_default()
+            .push((AGENT_CLIENT, Instant::now() + AGENT_WAIT));
+        true
+    }
+
+    /// BUG-2626: a session of a child worktree, started or respawned, gets the task its agent
+    /// shared there ([`Self::share_location_task`]), which a daemon restart ends: it re-holds only
+    /// the locations an order named, never the worktrees an agent's session shared a task into.
+    ///
+    /// On a `resume` with no task in the session's location, the task is shared again from the
+    /// location the session's record names, the project's own location when it names none (a
+    /// session created before the record kept it); never on a fresh start, which has no task to
+    /// get back. The session is in the catalog, so its location is occupied and no wait is needed.
+    /// Then, a session with nothing recorded gets the place its location's shared task came from
+    /// recorded, for the next restart.
+    fn restore_shared_task(&self, id: SessionId, resume: bool) {
+        let found = {
+            let inner = self.lock();
+            inner
+                .catalog
+                .workspace()
+                .sessions
+                .iter()
+                .find_map(|(project, list)| {
+                    list.iter().find(|s| s.id == id).map(|s| {
+                        (
+                            project.clone(),
+                            s.location.cwd(project),
+                            s.task_from.clone(),
+                        )
+                    })
+                })
+        };
+        let Some((project, cwd, recorded)) = found else {
+            return;
+        };
+        if resume && self.task_at(&cwd).is_none() {
+            let from = recorded.clone().unwrap_or(project);
+            if from != cwd {
+                self.share_held_task(&from, &cwd);
+            }
+        }
+        if recorded.is_none() {
+            if let Some(origin) = self.shared_task_origin(&cwd) {
+                self.lock().catalog.set_task_from(id, &origin);
+            }
+        }
+    }
+
+    /// Where the task shared into `cwd` came from, while it is shared there.
+    fn shared_task_origin(&self, cwd: &Path) -> Option<PathBuf> {
+        let sessions = self
+            .task_session_env
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let (live, _, _) = sessions.get(cwd)?;
+        let shared = self
+            .shared_tasks
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !shared.get(cwd).is_some_and(|list| list.contains(live)) {
+            return None;
+        }
+        self.task_origins
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(cwd)
+            .cloned()
+    }
+
+    /// Share the location task held at `from` into `cwd` (see [`Self::share_location_task`]),
+    /// without a wait. True when `cwd` holds that task now.
+    fn share_held_task(&self, from: &Path, cwd: &Path) -> bool {
         let mut sessions = self
             .task_session_env
             .lock()
@@ -3443,15 +3528,13 @@ impl DaemonState {
                     .entry(cwd.to_path_buf())
                     .or_default()
                     .push(held.0.clone());
+                self.task_origins
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .insert(cwd.to_path_buf(), from.to_path_buf());
                 sessions.insert(cwd.to_path_buf(), held);
             }
         }
-        self.location_waits
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .entry(cwd.to_path_buf())
-            .or_default()
-            .push((AGENT_CLIENT, Instant::now() + AGENT_WAIT));
         true
     }
 
@@ -8537,6 +8620,9 @@ impl DaemonState {
             ));
         };
 
+        // BUG-2626: a session resumed in a child worktree gets its task back.
+        self.restore_shared_task(id, launch == LaunchMode::Resume);
+
         // FR-010 / T076: is the CLI actually there? Checked again *here*, at launch, and not only
         // when the choice was offered — the offer-time check answers a different question at a
         // different moment, and a CLI can be uninstalled between the two (research R11).
@@ -10427,6 +10513,8 @@ impl DaemonState {
         // session was last given, not at the seed (FR-020a, `006` SC-011).
         let size = self.desired_size(id);
         let mut seeded = None;
+        // BUG-2626: the task an agent shared into this worktree, when a restart ended it.
+        self.restore_shared_task(id, true);
         // The allowlisted names the respawned session gets, as `start_session` records (FR-047).
         let received = self.env_received_for(&cwd);
         let spawned = match mode {
