@@ -77,6 +77,50 @@ impl fmt::Display for SkipReason {
     }
 }
 
+/// Why the last start of a session left out some or all of its MCP servers, as the app shows it
+/// (#2630, FR-010). Built from [`SkipReason`]; names upstreams and files only, never a token or a
+/// credential value (FR-011). Externally tagged, as the daemon wire's postcard needs; the client
+/// API names it [`ClientBindingNotice`](crate::client_api::messages::ClientBindingNotice), tagged by
+/// `kind`.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BindingNotice {
+    /// The tool server is turned off in Settings.
+    Disabled,
+    /// The CLI cannot reach an MCP server; the provider's reason.
+    Unsupported { reason: String },
+    /// The user already configured a server named `micold`, in this file.
+    NameTaken { file: PathBuf },
+    /// The service's tool server is not running.
+    ServerUnavailable,
+    /// The binding file could not be written.
+    WriteFailed { error: String },
+    /// A crash respawn of a session that was not bound when it started.
+    UnboundAtStart,
+    /// The credential relay could not bind: no entries for these upstreams (names only).
+    RelayUnavailable { upstreams: Vec<String> },
+}
+
+impl From<&SkipReason> for BindingNotice {
+    fn from(reason: &SkipReason) -> Self {
+        match reason {
+            SkipReason::Disabled => BindingNotice::Disabled,
+            SkipReason::Unsupported(reason) => BindingNotice::Unsupported {
+                reason: (*reason).to_owned(),
+            },
+            SkipReason::NameTaken(file) => BindingNotice::NameTaken { file: file.clone() },
+            SkipReason::ServerUnavailable => BindingNotice::ServerUnavailable,
+            SkipReason::WriteFailed(error) => BindingNotice::WriteFailed {
+                error: error.clone(),
+            },
+            SkipReason::UnboundAtStart => BindingNotice::UnboundAtStart,
+            SkipReason::RelayUnavailable(names) => BindingNotice::RelayUnavailable {
+                upstreams: names.clone(),
+            },
+        }
+    }
+}
+
 /// The binding for a CLI with `support`, reaching the server at `url` with `credential`, through the
 /// config file at `file`, waiting `timeout_ms` for each tool call ([`TOOL_TIMEOUT_MS`], or
 /// [`PROMPT_TOOL_TIMEOUT_MS`] for a structured session). An unsupported CLI is skipped with its
@@ -319,5 +363,49 @@ mod relay_tests {
     fn a_skipped_relay_names_the_credentials() {
         let text = SkipReason::RelayUnavailable(vec!["a".into(), "b".into()]).to_string();
         assert!(text.contains("a, b") && text.contains("relay"));
+    }
+
+    #[test]
+    fn every_skip_reason_has_a_notice_naming_only_names_and_files() {
+        use crate::client_api::messages::ClientBindingNotice;
+        let cases = [
+            (SkipReason::Disabled, json!({"kind":"disabled"})),
+            (
+                SkipReason::Unsupported("Pi has no MCP support"),
+                json!({"kind":"unsupported","reason":"Pi has no MCP support"}),
+            ),
+            (
+                SkipReason::NameTaken(PathBuf::from("/home/u/.claude.json")),
+                json!({"kind":"name_taken","file":"/home/u/.claude.json"}),
+            ),
+            (
+                SkipReason::ServerUnavailable,
+                json!({"kind":"server_unavailable"}),
+            ),
+            (
+                SkipReason::WriteFailed("denied".into()),
+                json!({"kind":"write_failed","error":"denied"}),
+            ),
+            (
+                SkipReason::UnboundAtStart,
+                json!({"kind":"unbound_at_start"}),
+            ),
+            (
+                SkipReason::RelayUnavailable(vec!["github".into(), "jira".into()]),
+                json!({"kind":"relay_unavailable","upstreams":["github","jira"]}),
+            ),
+        ];
+        for (reason, wire) in cases {
+            let notice = BindingNotice::from(&reason);
+            let packed = postcard::to_stdvec(&notice).unwrap();
+            assert_eq!(
+                postcard::from_bytes::<BindingNotice>(&packed).unwrap(),
+                notice
+            );
+            let client = ClientBindingNotice::from(&notice);
+            assert_eq!(serde_json::to_value(&client).unwrap(), wire, "{reason:?}");
+            let back: ClientBindingNotice = serde_json::from_value(wire).unwrap();
+            assert_eq!(back, client, "round trip of {reason:?}");
+        }
     }
 }

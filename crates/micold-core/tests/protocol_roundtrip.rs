@@ -682,6 +682,7 @@ fn sample_summary() -> SessionSummary {
         // `true` on purpose: a field that never encoded would read back `false` (#2206).
         auto_unavailable: true,
         env_received: Vec::new(),
+        binding_notice: None,
         // `true` on purpose, as above (#2383).
         lost_to_oom: true,
         title: SessionLabel::Named("Fix login".into()),
@@ -1532,7 +1533,7 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
 
 #[test]
 fn the_protocol_version_is_the_one_the_schema_hash_pins() {
-    assert_eq!(micold_core::protocol::version::PROTOCOL_VERSION, 113);
+    assert_eq!(micold_core::protocol::version::PROTOCOL_VERSION, 114);
 }
 
 /// #943 T006: the daemon's command, model and kind notes and the new CLI events ride a
@@ -2978,6 +2979,7 @@ fn the_main_marker_and_set_main_round_trip() {
         effort: Default::default(),
         auto_unavailable: false,
         env_received: Vec::new(),
+        binding_notice: None,
         lost_to_oom: false,
         input_serial: 0,
         live_shells: Vec::new(),
@@ -3909,4 +3911,27 @@ fn auto_and_its_capability_and_flag_round_trip() {
         postcard::from_bytes::<SessionSummary>(&bytes).unwrap(),
         summary
     );
+}
+
+/// #2630 T017 (FR-010, contracts/client-api.md): a summary carries why its last start left out MCP
+/// servers on both wires, and an older frame without it decodes as no notice.
+#[test]
+fn the_binding_notice_rides_the_summary_and_is_none_when_absent() {
+    use micold_core::mcp::binding::BindingNotice;
+    let summary = SessionSummary {
+        binding_notice: Some(BindingNotice::RelayUnavailable {
+            upstreams: vec!["github".into()],
+        }),
+        ..sample_summary()
+    };
+    json_roundtrip(&summary);
+    postcard_roundtrip(&summary);
+
+    let mut old = serde_json::to_value(sample_summary()).expect("a summary encodes");
+    old.as_object_mut()
+        .expect("an object")
+        .remove("binding_notice")
+        .expect("the summary carries its notice");
+    let back: SessionSummary = serde_json::from_value(old).expect("an older summary decodes");
+    assert_eq!(back.binding_notice, None);
 }

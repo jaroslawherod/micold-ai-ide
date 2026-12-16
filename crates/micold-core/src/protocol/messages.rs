@@ -2725,6 +2725,11 @@ pub struct SessionSummary {
     /// means none.
     #[serde(default)]
     pub env_received: Vec<String>,
+    /// Why the last start of this session left out some or all of its MCP servers (#2630,
+    /// FR-010): names and files only, never a credential value. Live only; `None` after a fully
+    /// bound start. Absent on an older frame means none.
+    #[serde(default)]
+    pub binding_notice: Option<crate::mcp::binding::BindingNotice>,
     /// The previous run of the session ended in an OOM kill and the user has not dismissed the
     /// marker (#2383, FR-011): durable, from the record. Absent on an older frame means `false`.
     #[serde(default)]
@@ -3967,6 +3972,7 @@ mod attention_wire_tests {
             effort: Default::default(),
             auto_unavailable: false,
             env_received: Vec::new(),
+            binding_notice: None,
             lost_to_oom: false,
             input_serial: 0,
             live_shells: Vec::new(),
@@ -4002,6 +4008,7 @@ mod attention_wire_tests {
             effort: Default::default(),
             auto_unavailable: false,
             env_received: Vec::new(),
+            binding_notice: None,
             lost_to_oom: false,
             input_serial: 0,
             live_shells: Vec::new(),

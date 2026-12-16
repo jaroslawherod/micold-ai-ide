@@ -11,15 +11,15 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2630
 - **Worktree branch**: feat/2630_mapped-mcp-upstreams-do-not-reach-sessions-outside
 - **Started**: 2026-12-16
-- **Phase**: M1
-- **Next step**: M1 PR open, CI re-run after the seed fix (D10), verdicts recorded for d1c1d6af1, then merge
+- **Phase**: M2
+- **Next step**: M2 handover: continue T018 (daemon notice map), see Handover
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
 | #2651 | design (spec, plan, tasks) | merged | a8abb9476296bf2636e39c7e823c474b11cb7e90 |
-| #2653 | M1 | open | — |
+| #2653 | M1 | merged | 5897acaf39fd78877b200dce2b0d40666645ed49 |
 
 Base: origin/main at 748336af413aabac49ca98abe6ce85ff32e7a12b (no previous PR).
 
@@ -27,8 +27,8 @@ Base: origin/main at 748336af413aabac49ca98abe6ce85ff32e7a12b (no previous PR).
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T013 | full | Mapping change reaches running locations; restart with refresh in the web client | #2653 | PR open |
-| M2 | T014–T023 | full | Binding notice in the app; delete leaves nothing behind | — | pending |
+| M1 | T001–T013 | full | Mapping change reaches running locations; restart with refresh in the web client | #2653 | merged |
+| M2 | T014–T023 | full | Binding notice in the app; delete leaves nothing behind | — | running |
 
 ## Tasks
 
@@ -47,6 +47,16 @@ Base: origin/main at 748336af413aabac49ca98abe6ce85ff32e7a12b (no previous PR).
 | T011 | M1 unit (worker) | sonnet | worker | done | #2653 | mise run client-test; tsc, eslint (same as T010) | Rust gates: no Rust change |
 | T012 | M1 unit (worker) | sonnet | worker | done | #2653 | e2e crate compiles (scoped-gate.sh); client-e2e if stack available (e2e crate compiles, clippy clean; tsc+eslint on spec clean; runs left to CI (kind tokens suite, client-e2e)) | e2e full run: CI client-e2e-stack |
 | T013 | M1 unit (worker) | sonnet | worker | done | #2653 | check-doc-set-complete.sh | Rust and client gates: docs only |
+| T014 | M2 unit | opus, high | unit | done | — | scoped-gate.sh (fmt, clippy, tests of changed crates); mise run test-core; targeted daemon tests | full gate, workspace tests: CI; sandbox real-runtime: CI on demand |
+| T015 | M2 unit | opus, high | unit | running | — | scoped-gate.sh (fmt, clippy, tests of changed crates); mise run test-core; targeted daemon tests | full gate, workspace tests: CI; sandbox real-runtime: CI on demand |
+| T016 | M2 unit | opus, high | unit | done | — | scoped-gate.sh (fmt, clippy, tests of changed crates); mise run test-core; targeted daemon tests | full gate, workspace tests: CI; sandbox real-runtime: CI on demand |
+| T017 | M2 unit | opus, high | unit | running (api-types left) | — | scoped-gate.sh (fmt, clippy, tests of changed crates); mise run test-core; targeted daemon tests; mise run api-types | full gate, workspace tests: CI; sandbox real-runtime: CI on demand |
+| T018 | M2 unit | opus, high | unit | running | — | scoped-gate.sh (fmt, clippy, tests of changed crates); mise run test-core; targeted daemon tests | full gate, workspace tests: CI; sandbox real-runtime: CI on demand |
+| T019 | M2 unit (worker) | opus, high | worker | running | — | mise run client-test; tsc, eslint | Rust gates: no Rust change |
+| T020 | M2 unit (worker) | opus, high | worker | running | — | mise run client-test; tsc, eslint | Rust gates: no Rust change |
+| T021 | M2 unit (worker) | opus, high | worker | running | — | tsc, eslint on the spec | e2e run: CI client-e2e-stack (needs the stack) |
+| T022 | M2 unit (worker) | opus, high | worker | running | — | targeted orchestrator tests (ws_session_token); scoped-gate.sh | full gate, workspace tests: CI; sandbox real-runtime: CI on demand |
+| T023 | M2 unit | opus, high | unit | running | — | check-doc-set-complete.sh | Rust and client gates: docs only |
 
 ## Decisions
 
@@ -62,6 +72,7 @@ Base: origin/main at 748336af413aabac49ca98abe6ce85ff32e7a12b (no previous PR).
 | D8 | M1 | Contract said `restart_session` to an unknown daemon is `not_found`; the code answers `not_permitted` because the access check runs first, as for `end_session` | Keep the code (no daemon-existence leak, same as `end_session`); contract, user guide and test list amended | agent-resolved | orchestrator/ws.rs access check before dispatch; A11 test |
 | D9 | M1 | Review A F1: a mapping change through `project_changed` revoked the location's git token when a daemon without `mcp-relay/1` refused `upstream_unsupported`. Keep T003's `project_changed`? | No: the mapping handler calls a new `Directory::project_upstreams_changed`, which runs `rehold_project(identity, upstreams_only = true)`; on an upstream-only change an `upstream_unsupported` refusal keeps the git token (it is still the one the project maps) and logs; token, git-author and settings changes keep `project_changed` and revoke on any refusal. T003 text updated | agent-resolved | ws_upstreams `a_mapping_on_a_daemon_without_the_relay_keeps_the_git_token`; commit b36f9e05c |
 | D10 | M1 | CI red on #2653 (run 49858269080, kind pod): `tokens::restart_refresh` clone of `olden/refresh` failed `not_found_or_no_access`. Whose code? | This flow's: the new T012 e2e test clones a repo the kind fake GitHub never seeded; seeded `olden/refresh` as a public repo in `deploy/e2e/fake-github.yaml`. Not a product bug; main CI green (49835192613) | agent-resolved | daemon log `clone by URL failed repo=olden/refresh error=the remote needs a credential`; fake-github.yaml seeds |
+| D11 | M2 | `BindingNotice` with `#[serde(tag = "kind")]` on the daemon wire: postcard (the daemon wire's codec) cannot decode an internally tagged enum (`WontImplement`) | Two types: wire `micold_core::mcp::binding::BindingNotice` (externally tagged, postcard-safe) in `SessionSummary`; client `client_api::messages::ClientBindingNotice` (tag `kind`, JsonSchema, `file` as string) via `From<&BindingNotice>`, mapped in `directory.rs`. Client JSON is as the contract says. data-model.md to be amended | agent-resolved | protocol_roundtrip `postcard decode: WontImplement`; protocol/codec.rs uses postcard |
 
 ## Review rounds
 
@@ -92,7 +103,30 @@ Base: origin/main at 748336af413aabac49ca98abe6ce85ff32e7a12b (no previous PR).
 
 ## Handover
 
-None.
+Done (committed in this handover commit): T014+T016 core `BindingNotice` + `From<&SkipReason>` (test
+`every_skip_reason_has_a_notice_naming_only_names_and_files`), T017 wire field
+`SessionSummary.binding_notice` + client `Session.binding_notice: Option<ClientBindingNotice>` (D11),
+all struct literals filled (`directory.rs` maps it), protocol 113 -> 114 (version.rs, schema_hash.rs,
+protocol_roundtrip version test). `cargo check --workspace --all-targets` green; core main tests for
+roundtrip/schema_hash/vectors green. Outer test A16 written and red (ws_upstreams.rs, cycle 15).
+
+Next, in order:
+1. `mise run api-types` (TS types + `packages/protocol/schema/client-api.schema.json`; the core test
+   `client_api_schema::the_checked_in_schema_equals_the_generated_one` is red until then).
+2. T015/T018 in `crates/micold-daemon/src/state.rs`: `Inner.binding_notices: HashMap<SessionId,
+   BindingNotice>`; set in `tool_server_launch_for` (Err -> `Some(from(&reason))`, Ok -> None unless
+   relay skipped); `with_relay_servers` returns the `RelayUnavailable` reason too (keep the warn log);
+   fill the summary where `env_received` is (state.rs ~4101); remove where `env_received` is removed
+   (~8029, ~9597, ~9803). Tests: U5-U7 in `tests/mcp_binding_spawn.rs` (add a notice assertion via
+   `catalog_snapshot()` summary to the existing skip tests; a bound start clears; U222 respawn shows
+   `unbound_at_start`), then make A16 green.
+3. T019-T021 client + e2e (worker), T023 docs, amend data-model.md/contracts for D11.
+4. T022: an autopilot-worker (sonnet) was dispatched to add delete clean-up tests to
+   `crates/micold-daemon/tests/orchestrator/ws_session_token.rs` and was still running at handover;
+   its edits are uncommitted in the tree. Check `git status`/`git diff` of that file, run
+   `scripts/build-lock.sh cargo test -p micold-daemon --test orchestrator ws_session_token`, record A17.
+5. verify.md (scoped gate + review A high, review B), pr.md. No PR open yet. Scratch helper:
+   `/tmp/u2630/run.sh <name> <cmd>` runs detached, log ends `RUN_EXIT=`.
 
 ## Open escalation
 

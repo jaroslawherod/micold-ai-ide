@@ -207,3 +207,27 @@ Append only. Newest last.
 - green: `MapProjectUpstreams` calls the new `project_upstreams_changed`; `rehold_project` keeps the
   token (warn log) when only upstreams changed and the refusal is `upstream_unsupported`, since the
   held token is still the one the project maps; other refusals still revoke. `ws_upstreams` 11/11 pass.
+
+## Cycle 15 (M2): A16 relay-unavailable notice in the client's session row (outer, open)
+
+- test: `ws_upstreams::a_session_without_a_relay_shows_the_relay_unavailable_notice_with_names_only`
+  (tool server, no relay, `metrics` mapped, session created; `list_sessions` row).
+- red: `scripts/build-lock.sh cargo test -p micold-daemon --test orchestrator ws_upstreams::a_session_without_a_relay_shows_the_relay_unavailable_notice_with_names_only -- --exact`:
+  `left: Null right: Object {"kind": String("relay_unavailable"), "upstreams": Array [String("metrics")]}`.
+- green: pending (daemon T018 not written yet; handover).
+
+## Cycle 16 (M2): U3 BindingNotice from every SkipReason
+
+- test: `mcp::binding::relay_tests::every_skip_reason_has_a_notice_naming_only_names_and_files`.
+- red (stub mapping every reason to `Disabled`): `cargo test -p micold-core --lib every_skip_reason_has_a_notice`:
+  `left: Object {"kind": String("disabled")} right: Object {"kind": String("unsupported"), "reason": String("Pi has no MCP support")}`.
+- green: the `From` match; `mcp::binding` 4/4. Refactor: D11 split (postcard cannot decode an
+  internally tagged enum): wire `BindingNotice` externally tagged, client `ClientBindingNotice`
+  tagged by `kind`; the test now checks postcard round trip and the client JSON.
+
+## Cycle 17 (M2): U4 SessionSummary.binding_notice, absent reads as none
+
+- test: `protocol_roundtrip::the_binding_notice_rides_the_summary_and_is_none_when_absent`.
+- red: first run `postcard decode: WontImplement` (the internally tagged enum), which led to D11.
+- green: after D11, `cargo test -p micold-core --test main -- protocol_roundtrip schema_hash client_api_vectors`: 85 passed.
+  Protocol 113 -> 114 (version.rs note, schema_hash.rs constant, roundtrip version assertion).

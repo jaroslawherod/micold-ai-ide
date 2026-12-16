@@ -2,6 +2,7 @@
 //! client-chosen `id`, echoed in its reply; an unsolicited message (`changes`) has none. Plain
 //! string ids, snake_case JSON, internally tagged by `type` (messages) and `kind` (changes).
 
+use crate::mcp::binding::BindingNotice;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -2986,6 +2987,10 @@ pub struct Session {
     /// The names of the allowlisted daemon variables it received (#2175, FR-047): names only.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub env_received: Vec<String>,
+    /// Why its last start left out some or all of its MCP servers (#2630, FR-010): names and
+    /// files only, never a credential value; absent after a fully bound start.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub binding_notice: Option<ClientBindingNotice>,
     /// Why its last start failed, in the daemon's words, while `state` is `error`: the AI CLI not
     /// installed, its folder gone, the spawn refused. Without it a failed start showed only
     /// "Error" (#2205).
@@ -3039,6 +3044,42 @@ pub struct TurnUsage {
 }
 
 impl Eq for TurnUsage {}
+
+/// Why a session's last start left out some or all of its MCP servers (#2630, FR-010): the
+/// wire's [`BindingNotice`] as the client API names it, tagged by `kind`. Names and files only.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ClientBindingNotice {
+    Disabled,
+    Unsupported { reason: String },
+    NameTaken { file: String },
+    ServerUnavailable,
+    WriteFailed { error: String },
+    UnboundAtStart,
+    RelayUnavailable { upstreams: Vec<String> },
+}
+
+impl From<&BindingNotice> for ClientBindingNotice {
+    fn from(notice: &BindingNotice) -> Self {
+        match notice {
+            BindingNotice::Disabled => Self::Disabled,
+            BindingNotice::Unsupported { reason } => Self::Unsupported {
+                reason: reason.clone(),
+            },
+            BindingNotice::NameTaken { file } => Self::NameTaken {
+                file: file.display().to_string(),
+            },
+            BindingNotice::ServerUnavailable => Self::ServerUnavailable,
+            BindingNotice::WriteFailed { error } => Self::WriteFailed {
+                error: error.clone(),
+            },
+            BindingNotice::UnboundAtStart => Self::UnboundAtStart,
+            BindingNotice::RelayUnavailable { upstreams } => Self::RelayUnavailable {
+                upstreams: upstreams.clone(),
+            },
+        }
+    }
+}
 
 /// How a structured session asks before Claude uses a tool (#2206): the wire's
 /// [`PermissionMode`](crate::session::PermissionMode) as the client API names it.
