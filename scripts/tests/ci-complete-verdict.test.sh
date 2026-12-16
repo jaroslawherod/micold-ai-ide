@@ -19,7 +19,7 @@ run() {
   local name="$1" want="$2"; shift 2
   local out got
   out="$(env CLASSIFY=success LINT=success SHELLSUITES=success CLIENT=skipped CLIENTE2E=skipped CLIENTE2ESTACK=skipped \
-    TEST=success TESTBUILD=skipped FAILFAST=skipped SHARDS=1 LINUXDAEMONS=success SANDBOX=skipped SSHREMOTE=skipped KUBECHART=skipped \
+    TEST=success TESTBUILD=skipped FAILFAST=skipped SHARDS=1 LINUXDAEMONS=success REALRUNTIMEBUILD=skipped SANDBOX=skipped SSHREMOTE=skipped KUBECHART=skipped \
     E2EIMAGES=skipped KUBEE2E=skipped KUBEPRODE2E=skipped KUBEPOLICY=skipped COMPOSEEXAMPLE=skipped LOCALSTACKKIND=skipped DOCS=success ASSERTIONS=success DIFFCOVERAGE=success \
     MUTANTS=success EVENT=pull_request RUST=true DOCS_ONLY=false FULL_CI=false PR_PROVEN=false \
     PLAN="$plan_rust" GITHUB_STEP_SUMMARY=/dev/null "$@" "$V" 2>&1)"
@@ -36,6 +36,8 @@ run() {
 run "everything succeeded" 0
 run "a failed job blocks" 1 TEST=failure
 run "a cancelled job blocks" 1 CLIENT=cancelled
+run "a failed real-runtime archive blocks (the jobs it feeds are skipped)" 1 REALRUNTIMEBUILD=failure SANDBOX=skipped SSHREMOTE=skipped
+run "the real-runtime archive and its jobs ran" 0 REALRUNTIMEBUILD=success SANDBOX=success SSHREMOTE=success
 
 # rust=false on a pull request: the Rust jobs are legitimately skipped.
 rust_off=(PLAN="$plan_none" EVENT=pull_request RUST=false LINT=skipped TEST=skipped LINUXDAEMONS=skipped MUTANTS=skipped DIFFCOVERAGE=skipped)
