@@ -9,7 +9,8 @@ fields:
   worktree: {type: string, required: false, example: "chore-2484_schemas"}
   session: {type: string, required: false, about: "the session id"}
   flow: {type: "enum:flow", example: chore}
-  model: {type: "enum:model", example: sonnet}
+  model: {type: "enum:model", example: sonnet, about: "the session model from flows/cost.md, never haiku"}
+  effort: {type: "enum:effort", required: false, example: medium, about: "the model effort from flows/cost.md, passed to create_session"}
   state: {type: "enum:state", example: running}
   queue: {type: int, example: 0, about: "start order of a queued unit, 0 when not queued"}
   pr: {type: int, required: false}

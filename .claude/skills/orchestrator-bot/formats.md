@@ -53,6 +53,7 @@ last_tick: "2026-12-14T10:00:00Z"
 | `session` | string | no | the session id |
 | `flow` | enum:flow | yes | bug, bugfix, feature, chore, plan |
 | `model` | enum:model | yes | opus, sonnet, haiku, fable |
+| `effort` | enum:effort | no | low, medium, high, default |
 | `state` | enum:state | yes | queued, starting, running, asking, blocked, open, in-review, ci, merged, done, failed, unreachable, escalated, handover |
 | `queue` | int | yes | start order of a queued unit, 0 when not queued |
 | `pr` | int | no |  |
