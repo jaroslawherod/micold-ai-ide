@@ -11,8 +11,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2414
 - **Worktree branch**: feat/2414_m1b-stored-role-and-depth-coordinator-worker-2286
 - **Started**: 2026-12-16
-- **Phase**: clarify
-- **Next step**: plan unit (clarify done, no open doubt)
+- **Phase**: plan
+- **Next step**: tasks unit
 
 ## Pull requests
 
@@ -45,6 +45,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | --- | --- | --- | --- | --- | --- |
 | Spec | 1 | spec.md | f4f4824bde6b0c12f0d7c3b9ad84ab78617b67df | a513491217be4fbc6f0c2a586309b78fd26e4514:f4f4824bde6b0c12f0d7c3b9ad84ab78617b67df | CHANGES (3 MAJOR, 2 MINOR; fixed) |
 | Spec | 2 | spec.md | 78ddbc34fee06480c6429ef60b530d9b6f7c2195 | f6ce033e55d09b7e00d3ef2920e47054ac887935:7e721fa909c018c14e7a0386c0fc77406a75497f | CLEAN |
+| Plan | 1 | plan.md, research.md, data-model.md, contracts/, quickstart.md | 38742bf1ca8b2fe00e0ea5ba932db1b197e90f49 | 6caccc489310e2c9e7aba0d4991f7f27e91b62bc:38742bf1ca8b2fe00e0ea5ba932db1b197e90f49 | pending |
 
 ## Declined review findings
 
