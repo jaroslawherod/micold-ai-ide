@@ -121,8 +121,14 @@ async fn a_running_task_is_interrupted_by_a_restart_and_restarted_with_a_fresh_t
             "value":REPLACED_ORG_TOKEN,"owner":"max-speed"}))
         .await;
     assert_eq!(replaced["type"], "github_token_list", "{replaced}");
-    tokio::time::sleep(Duration::from_millis(300)).await;
-    assert_eq!(served(&d, &one).as_deref(), Some(REPLACED_ORG_TOKEN));
+    // The update reaches the daemon after the reply: wait for it rather than a fixed delay,
+    // which a loaded CI runner outlasted (#2626 CI).
+    crate::support::within("the replaced token to be served", async {
+        while served(&d, &one).as_deref() != Some(REPLACED_ORG_TOKEN) {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await;
 
     let restarted = ws
         .ask(json!({"id":8,"type":"restart_task","daemon":"d1","task":task}))
