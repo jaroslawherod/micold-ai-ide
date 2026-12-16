@@ -32,3 +32,7 @@ tasks, reviews A and B, `speckit-tdd-verify` at the close.
 - **Ends with:** the close PR merged, then the handoff. A unit never returns `NEXT:` here; a spec
   unit that finds the work is not new behaviour escalates (category 1).
 - A ledger from an older run has **Docs-only** instead of **Tier**: `yes` is `docs`, `no` is `full`.
+
+**Milestones (#2607):** the Tasks unit cuts fewer, larger milestones ([milestones](../tasks/milestones.md)
+rules 9 to 11), because one milestone is one PR and one CI run. All of a feature's milestones belong to its
+one issue. A ledger whose `M1..Mn` are slices of one plan milestone is corrected, not extended.

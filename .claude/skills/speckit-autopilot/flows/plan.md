@@ -46,6 +46,8 @@ buildable, no dependency cycle), one task per milestone. No code, no tests, no T
   The orchestrator then sends `DONE <unit>: plan complete in issue #<e>, <n> tasks created, epic stays
   open` (the `plan-done` message, [messages](../schemas/messages.md)), skipping [issue](../tasks/issue.md) *Done*.
   Or `NEXT:` when the epic is not a plan task (one deliverable: its flow, [switch](switch.md)).
+- **Fewer, larger milestones, one issue each (#2607):** cut as few milestones as the cap allows (each is one
+  PR and one CI run), and give each exactly one task issue ([split-milestones](../tasks/split-milestones.md)).
 - **Cap:** a plan has at most 12 milestones; more is a plan for each half, split by the epic's own
   seams. Each milestone fits one unit's cap ([switch](switch.md) *Effort caps*).
 

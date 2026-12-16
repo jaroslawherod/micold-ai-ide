@@ -20,3 +20,9 @@ PR on green (`wait-merge.sh <n>`, squash), confirms the issue is closed, marks t
 sends its parent the `done` message of [messages.md](../schemas/messages.md): `result: merged`, `prs` with each PR number and
 merge `sha`, `issue`. It runs `scripts/autopilot/schema.sh validate done <file>` first; the bot
 answers an invalid one with `A <unit>: invalid <field>`. The bot does not merge for it.
+
+**One issue per milestone (#2607).** A supervised unit continues to the next milestone only when it
+is covered by the same issue. When the next milestone belongs to another issue, the unit sends
+`done` for its own issue and stops: the bot starts the next issue in a new worktree. Milestones are
+cut fewer and larger ([milestones](../tasks/milestones.md) rules 9 to 11), so one issue is usually one or
+few PRs.
