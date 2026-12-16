@@ -96,11 +96,14 @@ Base: origin/main at 748336af413aabac49ca98abe6ce85ff32e7a12b (no previous PR).
 | Review A | 3 | M1 | d1c1d6af1f6b70917efeb3e36449f61fdd25e836 | f1dcdde8eae191cb554bc0288ed8b1a3e3451a30:d1c1d6af1f6b70917efeb3e36449f61fdd25e836 | CLEAN (scoped, fix diff: fake-github seed D10; uncounted, red-gate fix) |
 | Review B | 3 | M1 | d1c1d6af1f6b70917efeb3e36449f61fdd25e836 | f1dcdde8eae191cb554bc0288ed8b1a3e3451a30:d1c1d6af1f6b70917efeb3e36449f61fdd25e836 | CLEAN (scoped, fix diff; uncounted, red-gate fix) |
 | Review A | 1 | M2 | 3789c800cddc4ef8bd194db842e70a1d93507ea4 | be20d4be8b0549503bfd7add68e8b9aae113bdf9:3789c800cddc4ef8bd194db842e70a1d93507ea4 | CHANGES: 1 MAJOR, 3 MINOR +1 MINOR (F1 NameTaken file String, F4 client default kind fixed; F2 F3 F5 declined) |
+| Review A | 2 | M2 | 65a8a31a9daace6eb143c94ff97c59ed002e2e7e | 4f4081667daff5ac01dabe10d1e5cd0c612e2272:65a8a31a9daace6eb143c94ff97c59ed002e2e7e | CLEAN (fix diff; F1 F4 hold, declines stand) |
+| Review B | 1 | M2 | 65a8a31a9daace6eb143c94ff97c59ed002e2e7e | 4f4081667daff5ac01dabe10d1e5cd0c612e2272:65a8a31a9daace6eb143c94ff97c59ed002e2e7e | CHANGES: 2 MAJOR, 2 MINOR (F1 drift-M2.md, F2 cycle log 15/18-20, F4 T015 path and Verify fixed; F3 declined) |
 
 ## Declined review findings
 
 | Milestone | Review | Finding | Why declined |
 |---|---|---|---|
+| M2 | B r1 | F3 MINOR: AS3 test ends the order's task by hand | by design: a work order's task is the order's, ended by the orchestrator ("as today"), not by vacancy; the test's doc comment says so and asserts no location task began |
 | M2 | A r1 | F2 MINOR: respawn overwrites the start reason with unbound_at_start | T015 and the spec ask for `unbound_at_start` on respawn; the restart-and-refresh action re-evaluates and shows the real reason |
 | M2 | A r1 | F3 MINOR: notice recorded before spawn | a failed start already shows start_failure; follow-up if it confuses users, not M2 scope |
 | M2 | A r1 | F5 MINOR: Bearer-token extraction repeated in ws_session_token.rs tests | test-only duplication; within the duplication budget, left to a follow-up |

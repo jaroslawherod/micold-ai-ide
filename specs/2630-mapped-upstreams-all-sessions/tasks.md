@@ -53,7 +53,7 @@ None. The shared pieces (`TaskBook::work_order_at`, `UpstreamService::map` chang
 **Independent test**: provoke each skip reason; the session shows a notice naming upstreams and files only.
 
 - [X] T014 [P] [US3] Failing core unit tests in `crates/micold-core/src/mcp/binding.rs`: `BindingNotice::from(&SkipReason)` for every variant (`disabled`, `unsupported{reason}`, `name_taken{file}`, `server_unavailable`, `write_failed{error}`, `unbound_at_start`, `relay_unavailable{upstreams: Vec<String>}`), never a token or value; serde round trip with `#[serde(tag = "kind", rename_all = "snake_case")]`.
-- [X] T015 [P] [US3] Failing daemon unit tests in `crates/micold-daemon/src/state.rs`: notice set per skip reason; `None` after a fully bound start (FR-010, D4); kept as `unbound_at_start` on respawn; removed on delete; `with_relay_servers` without a relay yields `relay_unavailable` with names.
+- [X] T015 [P] [US3] Failing daemon tests in `crates/micold-daemon/tests/mcp_binding_spawn.rs` (the skip paths need its spawn sandbox, so not `state.rs` lib tests): notice set per skip reason; `None` after a fully bound start (FR-010, D4); kept as `unbound_at_start` on respawn; removed on delete; `with_relay_servers` without a relay yields `relay_unavailable` with names.
 - [X] T016 [US3] Add `BindingNotice` and `impl From<&SkipReason>` in `crates/micold-core/src/mcp/binding.rs` (`schemars::JsonSchema`).
 - [X] T017 [US3] Add `#[serde(default)] pub binding_notice: Option<BindingNotice>` to `SessionSummary` in `crates/micold-core/src/protocol/messages.rs` and to the client API session in `client_api/messages.rs`; bump `PROTOCOL_VERSION` 113 to 114 with a note in `protocol/version.rs`; update the schema hash and regenerate TS types with `mise run api-types`.
 - [X] T018 [US3] In `crates/micold-daemon/src/state.rs` keep `Inner.binding_notices: HashMap<SessionId, BindingNotice>`: set in `tool_server_launch_for` for every outcome and by `with_relay_servers` (now returning the reason instead of only logging; the log line stays), filled into the summary where `env_received` is. Copy the field in `orchestrator/directory.rs` beside `env_received`.
@@ -94,6 +94,6 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 - **Tasks**: T014–T023
 - **Deliverable**: a session whose MCP servers were skipped shows why in the app, and deleting a session leaves no file, notice or token behind.
 - **Satisfies**: US3 acceptance scenarios 1–4; US4 acceptance scenarios 1–3; FR-010, FR-011, FR-012, FR-015 (notice part); SC-003, SC-004, SC-005
-- **Verify**: `mise run test-core`; `scripts/build-lock.sh cargo test -p micold-daemon --lib state::`; `scripts/build-lock.sh cargo test -p micold-daemon --test orchestrator ws_session_token`; `mise run client-test`; `mise run client-e2e`; quickstart §B steps 5 and 6
+- **Verify**: `mise run test-core`; `scripts/build-lock.sh cargo test -p micold-daemon --test mcp_binding_spawn`; `scripts/build-lock.sh cargo test -p micold-daemon --test orchestrator ws_session_token`; `mise run client-test`; `mise run client-e2e`; quickstart §B steps 5 and 6
 - **Depends on**: M1
 - **Tier**: full
