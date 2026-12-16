@@ -11,8 +11,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2414
 - **Worktree branch**: feat/2414_m1b-stored-role-and-depth-coordinator-worker-2286
 - **Started**: 2026-12-16
-- **Phase**: spec
-- **Next step**: run the clarify unit on specs/2414-stored-role-and-depth/spec.md (2 [NEEDS CLARIFICATION] markers: FR-004, FR-007)
+- **Phase**: clarify
+- **Next step**: plan unit (clarify done, no open doubt)
 
 ## Pull requests
 
@@ -24,6 +24,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
+| 1 | clarify | FR-004: role of user-created sessions and worktrees | worker | agent-resolved | specs/2286-orchestrator-bots/plan.md#Decisions, M3, M12a |
+| 2 | clarify | FR-007: role of records stored before this feature | worker | agent-resolved | specs/2286-orchestrator-bots/plan.md#Rollout and migration |
 
 ## Tasks
 
@@ -34,6 +36,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | # | Phase | Question | Answer | By | Evidence |
 |---|---|---|---|---|---|
+| 1 | clarify | FR-004: role of user-created sessions and worktrees | worker | agent-resolved | specs/2286-orchestrator-bots/plan.md#Decisions, M3, M12a |
+| 2 | clarify | FR-007: role of records stored before this feature | worker | agent-resolved | specs/2286-orchestrator-bots/plan.md#Rollout and migration |
 
 ## Review rounds
 

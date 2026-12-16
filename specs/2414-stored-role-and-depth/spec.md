@@ -13,6 +13,13 @@ cannot set them; `neighbourhood` reports both; replaces `Role::of` in `depth.rs`
 `ops.rs`. Test: daemon test for refusal and report; a role an agent passes is ignored. Depends:
 M1a." Next milestones: M2 (one session per worktree) and M3 (role policy rows).
 
+## Clarifications
+
+### Session 2026-12-16
+
+- Q: Which role does a session or worktree the user creates in the app get? → A: `worker`. Coordinators are created only by the user from a template (M12a), and M3 stops a coordinator writing repo files or pushing, so making every user session a coordinator would break ordinary work. _(agent-resolved: specs/2286-orchestrator-bots/plan.md#Decisions)_
+- Q: What role do records written before this feature report? → A: `worker` for all of them, the same as FR-004; a depth-0 session that runs an old bot keeps working because the M3 rows warn for one release before they block. _(agent-resolved: specs/2286-orchestrator-bots/plan.md#Rollout and migration)_
+
 ## Background
 
 M1a (`specs/2286-orchestrator-bots-m1-depth`, merged) added the daemon-side depth limit: each
@@ -90,7 +97,7 @@ or to do the work. A role that can be stored and reported is the visible result 
 
 **Independent Test**: With a chain `default` → A → B made through the agent tools and a daemon
 maximum of 3, `neighbourhood` from each session reports its own stored depth and role (0 and
-the role FR-004 gives for the session the user created in `default`; 1 and 2 with role worker for A and B),
+role worker for the session the user created in `default` (FR-004); 1 and 2 with role worker for A and B),
 and each listed parent, sibling and child shows the depth and role recorded for it.
 
 **Acceptance Scenarios**:
@@ -98,14 +105,14 @@ and each listed parent, sibling and child shows the depth and role recorded for 
 1. **Given** a session in a worktree an agent created, **When** it calls `neighbourhood`, **Then**
    its own entry reports `depth` as stored and `role` `worker`.
 2. **Given** a session the user started in `default`, **When** it calls `neighbourhood`, **Then** it
-   reports depth 0 and the role recorded for it (FR-004).
+   reports depth 0 and role `worker` (FR-004).
 3. **Given** any `neighbourhood` result, **When** it lists a parent, siblings or children, **Then**
    each carries the depth and role stored for it, and the result still carries the maximum depth.
 4. **Given** the maximum depth is lowered after worktrees exist, **When** a session calls
    `neighbourhood`, **Then** the stored role of every worktree is unchanged (the role is not
    recomputed from the maximum); only the maximum in the result changes.
 5. **Given** a worktree or session recorded before this feature (no stored role), **When** it is
-   reported, **Then** it shows the role given by the migration rule (FR-007), never an error and
+   reported, **Then** it shows role `worker` (FR-007), never an error and
    never a missing field.
 
 ---
@@ -172,7 +179,9 @@ finds none outside the history notes; the tool descriptions and guide name only 
   daemon's record of its session, never from the call.
 - **FR-004**: A worktree or session created by the user (the app, not the agent tools) MUST be
   recorded with a role decided by the daemon from the creation path, never from a client-supplied
-  value. [NEEDS CLARIFICATION: which role does a plain user-created session or worktree get: coordinator for every one (so every session the user opens in default is a coordinator, and M3 must not restrict coordinators in ways that break ordinary work), or worker unless it is created through the coordinator flow of M12a? Either way every record has one of the two values.]
+  value. Every such record MUST get role `worker`: no app path creates a coordinator in this
+  milestone (the user flow is M12a), so a plain session the user opens in `default` is a `worker` at
+  depth 0.
 - **FR-005**: The `neighbourhood` result MUST report, for the caller's own entry and for every
   listed parent, sibling and child, the **stored** `depth` and `role`, and MUST keep reporting the
   maximum depth (M1a FR-008). Existing fields keep their meaning; the values of `role` are
@@ -184,10 +193,8 @@ finds none outside the history notes; the tool descriptions and guide name only 
   values.
 - **FR-007**: Data written before this feature (a parent link with a depth and no role, a session
   with neither) MUST load unchanged and MUST report a role by one fixed migration rule:
-  [NEEDS CLARIFICATION: the migration role for records with no stored role: assumed coordinator
-  for the default location and for a session the user started there, and worker for every
-  worktree with a recorded parent and every session in such a worktree; confirm, or is worker the
-  safer default for everything the daemon cannot prove the user made?]. A record read this way MUST
+  every such record is reported as `worker` (the same value FR-004 gives a user-made record; the daemon
+  never infers `coordinator`). A record read this way MUST
   keep its depth, and rewriting it MUST NOT lose a stored role or depth.
 - **FR-008**: The M1a depth limit MUST behave as before: the refusal (`depth_limit`), its message,
   the check before any change and its scope are unchanged, and no depth_limit, parent or
@@ -230,14 +237,12 @@ finds none outside the history notes; the tool descriptions and guide name only 
 - M1a is merged; stored depth on the parent link exists. PR #2605 (`neighbourhood` reports depth,
   role and `max_depth`) lands first; this milestone builds on it and replaces its derived role. If
   it is still open when planning starts, the plan rebases on it.
-- The dedicated user flow that creates a coordinator is M12a, not this milestone. The stored value
+- No coordinator exists until the dedicated user flow of M12a creates one; this milestone only stores and reports the value (every record is `worker` before M12a, as plan.md M3 forbids a coordinator to write repo files, which would break ordinary sessions). The user flow that creates a coordinator is M12a, not this milestone. The stored value
   comes only from the creation path (FR-002, FR-004).
 - What a role may do is M3; the one-session-per-worktree binding is M2. This milestone reports and
   stores; it enforces nothing beyond M1a's depth limit.
-- The role of a session and the role of the worktree it runs in are recorded separately; they agree
-  only when the worktree was also agent-made. A session an agent creates in a user-made worktree is
-  a `worker` in a worktree that may be a `coordinator`, and a user-opened session in an agent-made
-  worktree keeps the role its own creation path gives it.
+- The role of a session and the role of the worktree it runs in are recorded separately; they are
+  both `worker` until M12a can record a `coordinator` for one of them; the two stay independent fields.
 - Modules named for orientation, not as design: core `depth.rs`, `worktree.rs` (`ParentLink`) and
   `mcp/tools.rs`; daemon `mcp/tools.rs`, `catalog.rs` and `ops.rs`. The plan decides the rest.
 - Reuse: M1a's spec, plan and daemon refusal test fixture are the base; this spec amends its FR-007
