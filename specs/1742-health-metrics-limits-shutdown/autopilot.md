@@ -74,6 +74,7 @@ US2 split along its scenarios (2.1–2.4/2.6 vs 2.5/2.7): ~23 tasks. US3 kept wh
 | B (conformance, sonnet) | 2 | M3 | 769bd106ea06c4ca6a41da1aad79b4e71ece7f63 | e56707617ec0cb1d16227d953f941c6b60306946:769bd106ea06c4ca6a41da1aad79b4e71ece7f63 | MINOR-ONLY request test does not assert the cap (optional) |
 | Review A M4 | 1 | M4 (code-review high, opus) | n/a | a5478487f18f0f870a2dd6202446b0e1b8b1ad33:9ad3c94e62bbaec10cd3b346a01995aae6c9b205 | CHANGES: 3 MAJOR fixed (F1 the watchdog now stands down after the pool closed, test with a stalled save; F2 two-phase drain, clients then links, test through a real daemon whose answer is held past the signal; F3 enrollment exchanges tracked, test), F4 MINOR fixed (accept-loop tasks awaited; no deterministic test), F5 MINOR fixed (2 s deadline, 1.5 s second signal, 3 s bound), F6 MINOR fixed (a forced exit is status 3) |
 | Review B M4 | 1 | M4 (conformance, sonnet) | n/a | a5478487f18f0f870a2dd6202446b0e1b8b1ad33:9ad3c94e62bbaec10cd3b346a01995aae6c9b205 | CHANGES: 2 MAJOR fixed prose only (F1 drift-M4.md names a reason per path; F2 cycle-log states code-first honestly, T043 red by sabotage), F3 MINOR declined, F4 MINOR fixed (spec comment says what the mock proves) |
+| A+B re-review (sonnet) | 2 | M4 | c104e3ce153d4a1a0198c00f997be88358d9107e | d08151c802e3384fc43a354e9a6a3b8d8c9b78d8:c104e3ce153d4a1a0198c00f997be88358d9107e | MINOR-ONLY enroll_http test uses a fixed 300 ms sleep before trigger |
 
 ## Declined review findings
 
