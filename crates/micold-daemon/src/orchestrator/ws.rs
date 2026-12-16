@@ -1203,6 +1203,13 @@ impl Connection {
                     .map_err(|e| Box::new(e.to_message(id)))?;
                 ServerBody::Ok
             }
+            RequestBody::RestartSession { daemon, session } => {
+                self.directory
+                    .restart_session(&daemon, &session)
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::Ok
+            }
             RequestBody::DismissLostToOom { daemon, session } => {
                 self.directory
                     .dismiss_lost_to_oom(&daemon, &session)
@@ -1459,8 +1466,22 @@ impl Connection {
             }
             RequestBody::MapProjectUpstreams { project, names } => {
                 let actor = self.actor();
-                self.upstreams(id, move |s| s.upstreams.map(&actor, &project, &names))
-                    .await?
+                let identity = project.trim().to_owned();
+                let changed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+                let seen = Arc::clone(&changed);
+                let body = self
+                    .upstreams(id, move |s| {
+                        let (rows, changed) = s.upstreams.map(&actor, &project, &names)?;
+                        seen.store(changed, std::sync::atomic::Ordering::Relaxed);
+                        Ok(rows)
+                    })
+                    .await?;
+                // A changed set re-orders the project's running locations (#2630, FR-006,
+                // FR-009, research R2): a new upstream is held, an unmapped one's token dropped.
+                if changed.load(std::sync::atomic::Ordering::Relaxed) {
+                    self.directory.project_upstreams_changed(&identity).await;
+                }
+                body
             }
             RequestBody::ListProjectRegistry => self.registry(id, |s| s.registry()).await?,
             RequestBody::UpdateProject { project, patch } => {
@@ -1978,10 +1999,24 @@ impl Connection {
         id: u64,
         call: impl FnOnce(&TokenService) -> Result<Vec<RegistryProject>, TokenFailure> + Send + 'static,
     ) -> Result<ServerBody, Box<ServerMessage>> {
-        self.token_store(id, move |s| {
-            call(s).map(|projects| ServerBody::ProjectRegistry { projects })
-        })
-        .await
+        let mut body = self
+            .token_store(id, move |s| {
+                call(s).map(|projects| ServerBody::ProjectRegistry { projects })
+            })
+            .await?;
+        // #2341: a project with a tracker lists the daemons placing it that cannot follow it.
+        if let ServerBody::ProjectRegistry { projects } = &mut body {
+            for project in projects.iter_mut().filter(|p| p.tracker.is_some()) {
+                project.tracker_lagging = project
+                    .placements
+                    .iter()
+                    .filter(|p| self.directory.follows_issue_tracker(&p.daemon) == Some(false))
+                    .map(|p| p.daemon.clone())
+                    .collect();
+                project.tracker_lagging.dedup();
+            }
+        }
+        Ok(body)
     }
 
     /// `call` on the token store off the runtime's thread; a refusal is its typed error.

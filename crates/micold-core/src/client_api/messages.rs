@@ -224,6 +224,16 @@ pub enum RequestBody {
         /// The session's id.
         session: String,
     },
+    /// Restart a session with a configuration refresh: its location's task gets its order again
+    /// with the upstreams mapped now, a live session is stopped, and it starts again resuming its
+    /// conversation; answered `ok` once the daemon has read it, `not_permitted` for an unknown
+    /// daemon and `not_found` for an unknown session (#2630, FR-007, D8).
+    RestartSession {
+        /// The daemon's id.
+        daemon: String,
+        /// The session's id.
+        session: String,
+    },
     /// Clear a session's "lost to OOM" marker; answered `ok` (#2383, FR-011).
     DismissLostToOom {
         /// The daemon's id.
@@ -1597,6 +1607,7 @@ impl RequestBody {
             | Self::ListProviders { daemon }
             | Self::CreateSession { daemon, .. }
             | Self::EndSession { daemon, .. }
+            | Self::RestartSession { daemon, .. }
             | Self::RenameSession { daemon, .. }
             | Self::DismissLostToOom { daemon, .. }
             | Self::OpenTerminal { daemon, .. }
@@ -2460,6 +2471,10 @@ pub struct RegistryProject {
     /// A Jira API token is saved for it (#2341, FR-006); never the value.
     #[serde(default)]
     pub jira_token_saved: bool,
+    /// The daemons that may run it and did not announce `issue-tracker/1` (#2341): they cannot
+    /// follow its `tracker` and keep their own switches. Empty while no tracker is set.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tracker_lagging: Vec<String>,
     /// Which token it would use (FR-006): `mapped`, `by_owner`, `ambiguous` or `none`.
     pub token_choice: String,
     /// The daemons that may run it, in daemon order.
@@ -3455,6 +3470,15 @@ mod tests {
             {"seq":3,"kind":"remove","entity":{"type":"session","id":"s9"}},
             {"seq":4,"kind":"daemon_status","daemon_id":"d1","status":"needs_update"}
         ]}));
+    }
+
+    /// #2630 T005: the contract's `restart_session` example parses and serializes exactly.
+    #[test]
+    fn the_restart_session_request_round_trips() {
+        let value = json!({"id":7,"type":"restart_session","daemon":"d1","session":"s9"});
+        let parsed: ClientRequest =
+            serde_json::from_value(value.clone()).unwrap_or_else(|e| panic!("{value}: {e}"));
+        assert_eq!(serde_json::to_value(&parsed).unwrap(), value);
     }
 
     /// #2061 T006: each JSON example of contracts/terminal-ws.md parses and serializes exactly.

@@ -13,4 +13,11 @@ The ledger holds the rows in its `tokens` list (`schema:ledger`: `model_name`, `
 `cache_read`, `cache_write`, `wall_s`, `tool_calls`, `rebuilds`). `token-report.sh` and `--done-line`
 read it.
 
+**Wall time** (#2558, YAML ledger): at the same phase end append one `phase_times` row (`phase`,
+`kind` = `work`, `ci`, `review`, `queue`, `blocked` or `owner`, `started_at`, `ended_at`,
+`wall_seconds`). A PR's CI wait is one `ci` row, merge watcher start to merge, with `queued_seconds`
+(how long its first check sat queued). `scripts/autopilot/time-report.sh` sums them per phase, kind
+and flow and names the three largest sinks; `time-report.sh --done-line <ledger>` prints the `Wall:`
+line for the done message's `wall` field. Measurement only: nothing gates on it.
+
 Next: the step that sent you here.

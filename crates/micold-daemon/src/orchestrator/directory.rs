@@ -169,6 +169,11 @@ pub trait LinkDirectory: Send + Sync {
     fn github_token_store(&self) -> Option<Arc<super::tokens::TokenService>> {
         None
     }
+    /// Whether `daemon` announced `issue-tracker/1` (#2341); `None` when this directory does not
+    /// know the daemon (a test double, a daemon that never linked).
+    fn follows_issue_tracker(&self, _daemon: &str) -> Option<bool> {
+        None
+    }
     /// Resolves when a daemon linked or left, or a daemon's catalogue changed, since the last
     /// call (the feed lists at once).
     fn changed(&self) -> BoxFuture<'_, ()>;
@@ -213,6 +218,17 @@ pub trait LinkDirectory: Send + Sync {
     }
     /// Kill a session and delete its record; `Ok` for an unknown one too (#2061).
     fn end_session<'a>(
+        &'a self,
+        daemon: &'a str,
+        session: &'a str,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        let _ = (daemon, session);
+        async { Err(unsupported()) }.boxed()
+    }
+    /// Restart a session with a configuration refresh (#2630, FR-007): its location's task gets
+    /// its order again with what the project maps now, a live session is stopped, and it starts
+    /// again resuming its conversation.
+    fn restart_session<'a>(
         &'a self,
         daemon: &'a str,
         session: &'a str,
@@ -362,6 +378,12 @@ pub trait LinkDirectory: Send + Sync {
     /// The settings of project `identity` (the registry's id) changed, its token mapping among
     /// them (#2614): work in hand there is handed the token the project maps now.
     fn project_changed<'a>(&'a self, identity: &'a str) -> BoxFuture<'a, ()> {
+        let _ = identity;
+        async {}.boxed()
+    }
+    /// The upstream credentials mapped to project `identity` changed, nothing else (#2630, FR-006):
+    /// work in hand there is handed them; its git token stays, being still the one mapped.
+    fn project_upstreams_changed<'a>(&'a self, identity: &'a str) -> BoxFuture<'a, ()> {
         let _ = identity;
         async {}.boxed()
     }
@@ -1046,10 +1068,30 @@ impl InProcess {
             .is_some_and(|r| r.protocol_version < FIRST_PROMPT_PROTOCOL_VERSION)
     }
 
+    /// `order` as `daemon` may read it: the project's tracker only for a daemon that announced
+    /// `issue-tracker/1` (#2341, contracts/work-order.md); any other keeps its own switches.
+    fn for_daemon(&self, daemon: &str, order: WorkOrder) -> WorkOrder {
+        if self.announced(daemon, micold_core::work_order::CAP_ISSUE_TRACKER) {
+            order
+        } else {
+            order.without_tracker()
+        }
+    }
+
     /// The work order for `request` on the project `identity` (#2126 M5a, FR-007): built from
     /// the registry with the token the project uses; with no token store (a JSON-registry
     /// orchestrator) from the identity alone, with no token.
     async fn work_order(
+        &self,
+        daemon: &str,
+        identity: &ProjectIdentity,
+        request: OrderRequest,
+    ) -> Result<WorkOrder, ApiError> {
+        let order = self.build_order(daemon, identity, request).await?;
+        Ok(self.for_daemon(daemon, order))
+    }
+
+    async fn build_order(
         &self,
         daemon: &str,
         identity: &ProjectIdentity,
@@ -1513,12 +1555,14 @@ impl InProcess {
         // so a session started from the client gets its relay entries (FR-039, FR-040); until now
         // only a worktree order did, and no session ran in one.
         let order = self.with_upstreams(daemon, handed.order).await?;
-        // An order that carries only the project's git author is still sent: the sessions commit
-        // as it (#2248).
+        let order = self.for_daemon(daemon, order);
+        // An order that carries only the project's git author, or its tracker, is still sent: the
+        // sessions commit as it (#2248) and follow its tracker (#2341).
         if hold != Hold::Change
             && handed.token.is_none()
             && order.upstreams.is_empty()
             && order.git_identity.is_none()
+            && order.tracker.is_none()
         {
             return Ok(None);
         }
@@ -1607,6 +1651,63 @@ impl InProcess {
         };
         Self::operation(&mut conversation, &request, LIST_DEADLINE).await?;
         Ok(())
+    }
+
+    /// Restart a session with a configuration refresh (#2630, FR-007, research R3): its location's
+    /// task gets its order again with what the project maps now (`Hold::Change` when the book lists
+    /// the task, else `Hold::Begin`), unless a work order holds the worktree (FR-005: that order
+    /// carries its upstreams); a refused or failed hold fails the request before anything is
+    /// stopped. Then a live session is stopped and started again with `SessionRestart`, which binds
+    /// afresh and resumes the conversation (FR-008).
+    async fn restart(&self, daemon: &str, session: &str) -> Result<(), ApiError> {
+        let (mut conversation, catalog) = self.welcome(daemon).await?;
+        let (project, summary) =
+            find_session(&catalog, session).ok_or_else(|| no_session(session))?;
+        let dir = summary.worktree_dir.as_deref().unwrap_or("");
+        let identity = project.identity.as_str();
+        let tasks = self.shared.tasks();
+        if tasks.work_order_at(daemon, identity, dir).is_none() {
+            let id = project_id(project);
+            let task = TaskId::for_location(&location_id(&id, Some(dir)));
+            let booked = tasks
+                .held_of(identity)
+                .iter()
+                .any(|r| r.daemon == daemon && r.task == task);
+            let hold = if booked { Hold::Change } else { Hold::Begin };
+            self.hold_location(
+                &mut conversation,
+                daemon,
+                &id,
+                &Placed::of(project),
+                dir,
+                hold,
+            )
+            .await?;
+        }
+        let id = summary.id;
+        if summary_is_hosted(&summary.lifecycle) {
+            conversation
+                .send(&ClientMsg::SessionStop { session: id })
+                .map_err(missing)?;
+        }
+        conversation
+            .send(&ClientMsg::SessionRestart {
+                session: id,
+                allow_additional_session: true,
+            })
+            .map_err(missing)?;
+        // Leaving drops the link: wait until the daemon has read the restart; a closed link or no
+        // answer in time fails the request (`ok` promises the daemon read it).
+        conversation
+            .send(&ClientMsg::Ping { nonce: 1 })
+            .map_err(missing)?;
+        within(
+            LIST_DEADLINE,
+            answer(&mut conversation, |m| {
+                matches!(m, DaemonMsg::Pong { .. }).then_some(())
+            }),
+        )
+        .await
     }
 
     /// Clear a session's "lost to OOM" marker on its daemon (#2383, FR-011). The daemon answers by
@@ -2168,8 +2269,10 @@ impl InProcess {
     /// one where none was) to the sessions already there: they keep the task's socket and ask it
     /// on their next git command. A task is told on its own conversation, kept until the daemon
     /// answers; a session started with no task (the project mapped nothing then) has no socket to
-    /// serve and takes it on its next start.
-    async fn rehold_project(&self, identity: &str) {
+    /// serve and takes it on its next start. `upstreams_only`: only the project's upstream mapping
+    /// changed, so a daemon refusing it `upstream_unsupported` keeps serving the git token it holds,
+    /// which is still the one the project maps (#2630 review A F1).
+    async fn rehold_project(&self, identity: &str, upstreams_only: bool) {
         for row in self.shared.tasks().held_of(identity) {
             let found = Placed {
                 identity: &row.identity,
@@ -2189,6 +2292,10 @@ impl InProcess {
             }
             .await;
             if let Err(err) = sent {
+                if upstreams_only && err.reason.as_deref() == Some("upstream_unsupported") {
+                    tracing::warn!(daemon = %row.daemon, project = %row.project, error = %err.message, "a running location was not handed its project's new upstreams; it keeps its git token");
+                    continue;
+                }
                 tracing::warn!(daemon = %row.daemon, project = %row.project, error = %err.message, "a running location was not handed its project's new token");
                 // The new order was refused (an ambiguous choice, an upstream the daemon cannot
                 // take): the old token must not go on being served, nor the note point at it.
@@ -2296,7 +2403,7 @@ impl InProcess {
         self.shared
             .handovers()
             .record_until_clone_ends(daemon, task, id.as_str(), &name);
-        Ok(Some(handed.order))
+        Ok(Some(self.for_daemon(daemon, handed.order)))
     }
 
     /// Tell each daemon that holds token `token` for work in hand that it changed (FR-010).
@@ -2524,6 +2631,7 @@ impl InProcess {
         let (mut conversation, catalog) = self.welcome(daemon).await?;
         let found = find_project(&catalog, project)?;
         let path = found.path.clone();
+        let mut jira_set = false;
         let read = match self.effective_tracker(&found.identity).await? {
             EffectiveTracker::Daemon => None,
             EffectiveTracker::Registry { tracker, jira } => match tracker.kind {
@@ -2531,14 +2639,25 @@ impl InProcess {
                     return Err(tracker_refusal(TrackerKind::GithubIssues))
                 }
                 TrackerKind::None => return Err(tracker_refusal(TrackerKind::None)),
-                // With no token held, relayed to the daemon (no daemon announces
-                // `issue-tracker/1` yet, contracts/client-api.md).
-                TrackerKind::Jira => self.jira_read(&found.identity, jira, search).await?,
+                // With no token held, relayed to a daemon that does not follow the tracker
+                // (contracts/client-api.md).
+                TrackerKind::Jira => {
+                    jira_set = true;
+                    self.jira_read(&found.identity, jira, search).await?
+                }
             },
         };
         let read = match read {
             Some(read) => read,
             None => {
+                // With no token held and a serving daemon that follows the registry's tracker,
+                // there is nothing to relay: its own Jira switch no longer decides (#2341, FR-010).
+                if jira_set && self.announced(daemon, micold_core::work_order::CAP_ISSUE_TRACKER) {
+                    return Err(ApiError::refused(
+                        "no_token",
+                        "no Jira API token is saved for this project",
+                    ));
+                }
                 if self.takes_work_orders(daemon) {
                     self.push_jira(&mut conversation, &found.identity, &path)
                         .await?;
@@ -4114,6 +4233,15 @@ impl InProcess {
 }
 
 impl LinkDirectory for InProcess {
+    fn follows_issue_tracker(&self, daemon: &str) -> Option<bool> {
+        self.shared
+            .registry()
+            .list()
+            .into_iter()
+            .find(|r| r.id.to_string() == daemon)
+            .map(|r| micold_core::work_order::takes_issue_tracker(&r.capabilities))
+    }
+
     fn github_token_store(&self) -> Option<Arc<super::tokens::TokenService>> {
         self.tokens.clone()
     }
@@ -4300,6 +4428,14 @@ impl LinkDirectory for InProcess {
         self.end(daemon, session).boxed()
     }
 
+    fn restart_session<'a>(
+        &'a self,
+        daemon: &'a str,
+        session: &'a str,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        self.restart(daemon, session).boxed()
+    }
+
     fn confirmations(&self) -> Vec<PendingConfirmation> {
         self.watches.confirmations()
     }
@@ -4469,7 +4605,11 @@ impl LinkDirectory for InProcess {
     }
 
     fn project_changed<'a>(&'a self, identity: &'a str) -> BoxFuture<'a, ()> {
-        self.rehold_project(identity).boxed()
+        self.rehold_project(identity, false).boxed()
+    }
+
+    fn project_upstreams_changed<'a>(&'a self, identity: &'a str) -> BoxFuture<'a, ()> {
+        self.rehold_project(identity, true).boxed()
     }
 
     fn forget_project<'a>(

@@ -35,7 +35,14 @@ set -euo pipefail
 tc="$(cd / && rustup default | cut -d' ' -f1)"
 [ -n "$tc" ] || { echo "e2e-images: no default toolchain in the builder image" >&2; exit 1; }
 export RUSTUP_TOOLCHAIN="$tc"
-build() { cargo build --release --locked "$@"; }
+# #2633: `--release`, with the workspace's own three crates at opt-level 1: the e2e suites test behaviour,
+# not the optimiser, and optimising them was 4 min of daemon compile plus 3 min for the auth-test-control
+# build on the CI critical path. The dependencies keep release's settings, so the cache main saves for
+# this job still holds them (a profile of its own would compile every dependency again). No debug
+# assertions either way. The release images (Dockerfile.orchestrator's own builder stages) are unchanged.
+fast=()
+for crate in micold-core micold-daemon micold-e2e; do fast+=(--config "profile.release.package.$crate.opt-level=1"); done
+build() { cargo build --release --locked "${fast[@]}" "$@"; }
 out=/src/e2e-bin
 mkdir -p "$out/plain" "$out/auth-test-control"
 build -p micold-daemon --bin micold-daemon

@@ -49,7 +49,7 @@ async fn linked(
     setup: Setup,
 ) -> (Api, crate::linked_daemon::Daemon) {
     let api = Api::start().await;
-    let daemon = linked_on(&api, dir, tokens, source, setup).await;
+    let daemon = linked_on(&api, dir, tokens, source, setup, None).await;
     (api, daemon)
 }
 
@@ -60,13 +60,14 @@ async fn linked_on(
     tokens: &Path,
     source: Arc<FakeJiraSource>,
     setup: Setup,
+    lacking: Option<&'static str>,
 ) -> crate::linked_daemon::Daemon {
     if let Some(token) = setup.token {
         std::fs::write(micold_core::store::jira_token_path(tokens, dir), token).unwrap();
     }
     let tokens = tokens.to_owned();
     let project = dir.to_owned();
-    api.daemon_with("d1", catalog(dir, vec![]), move |state: &DaemonState| {
+    let setup_state = move |state: &DaemonState| {
         state.set_jira_enabled(setup.enabled).unwrap();
         if setup.connected {
             let connection =
@@ -79,8 +80,17 @@ async fn linked_on(
                 .unwrap();
         }
         state.set_jira_reads(source, tokens);
-    })
-    .await
+    };
+    match lacking {
+        Some(capability) => {
+            api.daemon_with_lacking("d1", catalog(dir, vec![]), capability, setup_state)
+                .await
+        }
+        None => {
+            api.daemon_with("d1", catalog(dir, vec![]), setup_state)
+                .await
+        }
+    }
 }
 
 /// Make `dir` a repository whose `origin` is `acme/app` on GitHub: identity [`IDENTITY`].
@@ -225,6 +235,7 @@ async fn the_registrys_jira_settings_reach_the_daemon_before_a_ticket_list() {
             connected: false,
             ..READY
         },
+        None,
     )
     .await;
     let mut ws = api.client().await;
@@ -262,6 +273,18 @@ async fn tracked(
     daemon: Arc<FakeJiraSource>,
     setup: Setup,
 ) -> (Api, crate::linked_daemon::Daemon, Ws, String) {
+    tracked_lacking(dir, tokens, orchestrator, daemon, setup, None).await
+}
+
+/// [`tracked`], the daemon announcing everything but `lacking`.
+async fn tracked_lacking(
+    dir: &Path,
+    tokens: &Path,
+    orchestrator: Arc<FakeJiraSource>,
+    daemon: Arc<FakeJiraSource>,
+    setup: Setup,
+    lacking: Option<&'static str>,
+) -> (Api, crate::linked_daemon::Daemon, Ws, String) {
     use micold_daemon::orchestrator::jira_api::JiraReader;
     use micold_daemon::orchestrator::ws::ApiOptions;
     on_github(dir);
@@ -270,7 +293,7 @@ async fn tracked(
         ..crate::ws_support::fast()
     };
     let api = Api::start_with_tokens(options, |_, _| {}).await;
-    let linked = linked_on(&api, dir, tokens, daemon, setup).await;
+    let linked = linked_on(&api, dir, tokens, daemon, setup, lacking).await;
     let mut ws = api.client().await;
     let (project, _root) = project_and_root(&mut ws).await;
     (api, linked, ws, project)
@@ -371,10 +394,10 @@ async fn github_issues_and_none_refuse_ticket_lists() {
     assert!(orchestrator.calls().is_empty() && daemon.calls().is_empty());
 }
 
-/// #2341 T015 (contracts/client-api.md): *Jira* with no saved token is relayed to the serving
-/// daemon as today (no daemon announces `issue-tracker/1` yet), which reads with its own token.
+/// #2341 T025 (contracts/client-api.md): *Jira* with no saved token is relayed to a serving daemon
+/// that does not announce `issue-tracker/1`, which reads with its own token.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_jira_tracker_without_a_token_is_relayed_to_the_daemon() {
+async fn a_jira_tracker_without_a_token_is_relayed_to_a_daemon_lacking_the_capability() {
     let dir = tempfile::tempdir().unwrap();
     let tokens = tempfile::tempdir().unwrap();
     let orchestrator = Arc::new(FakeJiraSource::new());
@@ -383,6 +406,31 @@ async fn a_jira_tracker_without_a_token_is_relayed_to_the_daemon() {
         total_open: 1,
         next_cursor: None,
     }));
+    let (_api, _daemon, mut ws, project) = tracked_lacking(
+        dir.path(),
+        tokens.path(),
+        Arc::clone(&orchestrator),
+        Arc::clone(&daemon),
+        READY,
+        Some(micold_core::work_order::CAP_ISSUE_TRACKER),
+    )
+    .await;
+    choose(&mut ws, 1, "jira", None).await;
+    let listed = ask(&mut ws, 3, &project, json!({})).await;
+    assert_eq!(listed["type"], "tickets", "{listed}");
+    assert_eq!(listed["tickets"][0]["key"], "ABC-7", "{listed}");
+    assert!(orchestrator.calls().is_empty());
+    assert_eq!(daemon.calls(), vec![None]);
+}
+
+/// #2341 T025: the same project on a daemon that announces `issue-tracker/1` is refused with
+/// `no_token`: the daemon's own token is not the project's.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_jira_tracker_without_a_token_is_refused_for_a_capable_daemon() {
+    let dir = tempfile::tempdir().unwrap();
+    let tokens = tempfile::tempdir().unwrap();
+    let orchestrator = Arc::new(FakeJiraSource::new());
+    let daemon = Arc::new(FakeJiraSource::new());
     let (_api, _daemon, mut ws, project) = tracked(
         dir.path(),
         tokens.path(),
@@ -392,9 +440,7 @@ async fn a_jira_tracker_without_a_token_is_relayed_to_the_daemon() {
     )
     .await;
     choose(&mut ws, 1, "jira", None).await;
-    let listed = ask(&mut ws, 3, &project, json!({})).await;
-    assert_eq!(listed["type"], "tickets", "{listed}");
-    assert_eq!(listed["tickets"][0]["key"], "ABC-7", "{listed}");
-    assert!(orchestrator.calls().is_empty());
-    assert_eq!(daemon.calls(), vec![None]);
+    let refused = ask(&mut ws, 3, &project, json!({})).await;
+    assert_eq!(refused["reason"], "no_token", "{refused}");
+    assert!(orchestrator.calls().is_empty() && daemon.calls().is_empty());
 }

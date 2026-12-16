@@ -28,3 +28,16 @@ that made it green. A test that passed on its first run says so (guard test, no 
 | T015, T019 | `ListTickets` for Jira with a saved token answered by the orchestrator (`jira_api::answer`, shared `jira_reads::tickets_from`); GitHub issues `tracker_other`; None `tracker_none`; no token relayed to the daemon; token never in a reply or error | `crates/micold-daemon/tests/orchestrator/ws_jira.rs` (3 new); `orchestrator::jira_api::tests` | `ws_jira`: 2 failed (`no_token` from the daemon; `jira_failed` for `tracker_other`); relay passed at red (today's path); unit test written with the code | `ws_jira` 6 passed; `--lib jira` 22 passed; `ws_project_tracker`, `ws_projects`, `project_registry` 25 passed; clippy `-p micold-daemon` clean |
 | T017, T022 | Issue and ticket pickers show the four tracker refusals in English and Polish, naming the project's Issue tracker setting | `apps/client/tests/projects/issues.test.tsx`, `tickets.test.tsx` (`it.each(TRACKER_REFUSALS)`), `tests/i18n/refusal-reasons.test.ts` | `pnpm --filter @micold/client test` on the two files: alert showed "The request was refused." | 157 passed (projects/issues, projects/tickets, i18n, session/errors) |
 | T016 | Three projects on one daemon: Jira lists KEY-2, KEY-1 from the fake Jira and `tracker_other` for issues; GitHub issues with override `hooli/issues` lists issues read with the hooli owner's token and `tracker_other` for tickets; None gets `tracker_none` for both and no request reaches either fake | `crates/micold-e2e/tests/tokens/issue_tracker.rs` (`each_projects_tracker_decides_which_fake_its_issue_and_ticket_lists_read`) | kind e2e, CI only, compiles | kind e2e, CI only; `cargo clippy -p micold-e2e --all-targets -- -D warnings` clean |
+
+## M3
+
+Tests of T024 to T026 were written with the code in two units, after the shapes were set: no red run
+was taken for them (guard tests, no red), recorded here rather than reconstructed. Green runs:
+
+| Task | Behaviour | Test | Green |
+|---|---|---|---|
+| T023 | Tracker rides on work orders; protocol 113 | `crates/micold-core/tests/project_tracker.rs` (`in_work_orders`) | `--test main -- project_tracker` 14 passed |
+| T024 | Orders carry the tracker only to a capable daemon; a built order keeps its tracker | `ws_work_orders.rs` (`orders_carry_the_tracker_only_to_a_daemon_that_follows_it`) | passed |
+| T025 | `no_token` for a capable daemon, relay for an older one; `trackerLagging` | `ws_jira.rs` (2), `ws_work_orders.rs` (`a_project_lists_the_daemons_that_cannot_follow_its_tracker`) | 5 passed with T024 |
+| T026 | Held Jira or None refuses `github_issue`; GitHub override read with the switch off | `mcp_create_worktree.rs` (2) | `--test mcp -- github_issue` 21 passed |
+| T027 | Agent's `create_worktree` refused in a Jira project | `crates/micold-e2e/tests/tokens/issue_tracker.rs` | kind e2e, CI only; compiles |
