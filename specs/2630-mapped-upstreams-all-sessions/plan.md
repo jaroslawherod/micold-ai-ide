@@ -15,7 +15,10 @@ The plan re-orders a project's location tasks when its mapping changes, adds a `
 request and a *Restart and refresh configuration* menu item that re-orders the location and
 restarts the CLI with a fresh binding on the same conversation, and carries a live
 `binding_notice` from the daemon to the session view. The spec's per-session token (FR-002) is
-amended to the location task's shared token (ledger D5).
+amended to the location task's shared token (ledger D5). Sessions started without a location order
+(run groups, review sends, worktree-definition starts, an agent's session from a work-order session
+or an untasked location) get the upstreams by restart with refresh, not at start (ledger D6,
+[research R7](research.md)).
 
 ## Technical Context
 
@@ -68,7 +71,10 @@ path (FR-013). The restart adds one order and one stop to the existing start.
    `Directory::restart_session` → `InProcess::restart_session` in `orchestrator/directory.rs`:
    `hold_location` (`Hold::Change` if `shared.tasks()` books the location's task, else
    `Hold::Begin`), then `SessionStop` when live, `SessionRestart { allow_additional_session: true }`,
-   Ping/Pong. Daemon unchanged: its `SessionRestart` is a non-respawn start. Client: `orchestrator
+   Ping/Pong. When the session's `cwd` holds a work-order task (the task book books a non-location
+   task there), the location hold is skipped: that task's order already carries the upstreams
+   (FR-005). A refused or failed hold fails the request with its error; no restart follows. This
+   also serves the sessions of D6 (no task at their location until now). Daemon unchanged: its `SessionRestart` is a non-respawn start. Client: `orchestrator
    .restartSession` and a menu item in `SessionContent.tsx`. [research R3](research.md),
    [contract](contracts/client-api.md).
 3. **Skip notice (FR-010, FR-011; G4)**. `BindingNotice` in `crates/micold-core/src/mcp/binding.rs`;
@@ -87,7 +93,7 @@ path (FR-013). The restart adds one order and one stop to the existing start.
 
 | FR | Where |
 |---|---|
-| FR-001, FR-003 | existing location order (`hold_location` + `with_upstreams`, `grants_for`); Design 2 for sessions whose location had no task |
+| FR-001, FR-003 | existing location order (`hold_location` + `with_upstreams`, `grants_for`) for app creates and agent sessions sharing a location task (`share_location_task`); Design 2 for sessions whose location had no task and for the daemon-started sessions of D6 |
 | FR-002 (amended) | existing `UpstreamHoldings` per location task; binding file holds relay URL and token only |
 | FR-004 | existing `grants_for` audit `upstream.handed` (actor `orchestrator`); see Assumptions note below |
 | FR-005 | existing; one task per location, so one entry per name |
@@ -95,19 +101,21 @@ path (FR-013). The restart adds one order and one stop to the existing start.
 | FR-007, FR-008 | Design 2 |
 | FR-010, FR-011 | Design 3 |
 | FR-012 | Design 4 |
-| FR-013 | no daemon → orchestrator call at start; the orchestrator is the caller of every app start |
+| FR-013 | no daemon → orchestrator call added at start; an app create keeps its existing location order; `restart_session` waits on its hold (Design 2) |
 | FR-014 | existing lease ([research R6](research.md)) |
 | FR-015 | Design 5 |
 
 Audit actor: hand-overs keep the actor `orchestrator`, as location orders do today; the spec's
-assumption allows "otherwise the same actor work orders use".
+assumption is amended to match ([research R8](research.md)).
 
 ### Spec amendments (ledger D5)
 
-Background, FR-002, FR-012, *Session upstream holding* and the edge case "Two app-started
-sessions" are rewritten to the location task: an app-started session holds the relay token of its
+Background, FR-002, FR-012, FR-013, SC-001, SC-005, US1 scenario 1, US4, the clarification on
+item 3, the assumptions on delete and audit actor, *Session upstream holding* and the edge cases on
+an unreachable orchestrator and on "Two app-started sessions" are rewritten to the location task: an app-started session holds the relay token of its
 location's task, shared with the location's other sessions; deleting the last session of the
-location revokes it.
+location revokes it. FR-001 is narrowed and an edge case and an out-of-scope line added for the
+sessions started without a location order (ledger D6).
 
 ## Test strategy
 
@@ -115,9 +123,10 @@ location revokes it.
 |---|---|
 | Core unit (`micold-core`) | `BindingNotice::from(&SkipReason)` for every variant, never a value; serde round trip; client API `restart_session` parse and classify; schema hash / protocol version note. |
 | Daemon unit (`state.rs` tests) | notice set per skip reason, `None` after a bound start, kept on respawn as `unbound_at_start`, removed on delete; `with_relay_servers` without a relay yields `relay_unavailable` with names. |
-| Orchestrator integration (`tests/orchestrator/ws_session_token.rs`, `ws_upstreams.rs`) | map after create → location task holds the new upstream (FR-006); unmap → old token refused by the relay (FR-009); `restart_session` on a location with no task begins one and the binding file lists `micold-<name>` (FR-001, FR-007); restart of a live session resumes (`--resume`) with the new entry; deleted session → token refused, file gone (FR-012, SC-005); lease lapse and recovery on a location task (SC-006); no value in files, logs, notice (SC-003). |
-| Client (`apps/client`) | menu item sends `restart_session`; notice line renders each kind through i18n. |
+| Orchestrator integration (`tests/orchestrator/ws_session_token.rs`, `ws_upstreams.rs`) | **first, before any code task**: map, create a session from the client, assert `<data_dir>/mcp/<id>.json` has `micold-<name>` with the relay URL and no secret (US1 AS1, FR-001, SC-001; pins R1: if it fails, R1 and D5 are revisited before implementation); map after create → location task holds the new upstream (FR-006); unmap → old token refused by the relay (FR-009); `restart_session` on a location with no task begins one and the binding file lists `micold-<name>` (FR-001, FR-007); restart of a live session resumes (`--resume`) with the new entry; two sessions in one location: delete one → its file gone, the other's token still works; delete the last → token refused, file gone (FR-012, SC-005); `restart_session` of a session in a work-order location keeps one entry per name (FR-005); a session created by a run group in an untasked location has `micold` only, and `restart_session` gives it the upstream (D6); lease lapse and recovery on a location task (SC-006); no value in files, logs, notice (SC-003). |
+| Client (`apps/client/tests/session/SessionContent.test.tsx`) | menu item sends `restart_session`; notice line renders each kind through i18n. |
 | E2E (`crates/micold-e2e`, `e2e/ui` on three engines) | map an upstream while a session runs, click *Restart and refresh configuration*, the session's history keeps its earlier message and its MCP config names `micold-<name>`; relay-unavailable notice visible (quickstart). |
+| Visual (quickstart §B, three engines) | the menu item and the notice line render under the session header without overlap or clipping (quickstart §B step 5). |
 
 ## Project Structure
 

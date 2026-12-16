@@ -24,7 +24,9 @@ nothing gets no task at all, so its sessions' MCP configuration lists only the `
 and the AI CLI loads its MCP servers once, at start, while a crash restart deliberately keeps what
 the session started with. The web client has no restart control; the daemon's manual restart
 re-runs the binding as a fresh start and resumes the conversation, but nothing re-orders the
-location first.
+location first. Sessions the daemon starts on its own (run groups, review sends, worktree-definition
+starts) and sessions an agent creates from a work-order session or from a location with no task
+never pass through a location order, so they too start with `micold` only (plan research R7).
 
 ## Clarifications
 
@@ -35,7 +37,8 @@ location first.
   app-started session fails with a reason naming the lapse, and the first call after the link
   returns succeeds without a restart. _(agent-resolved: specs/2126-orchestrator-github-tokens/spec.md#FR-009, the per-task holding and lease this feature reuses)_
 - Q: What does issue item 3, "forget a session", mean (wording not confirmed with the reporter)? →
-  A: The existing session delete, extended to release the per-session upstream holdings (FR-012);
+  A: The existing session delete, extended so that deleting the last session of a location ends its task and releases its upstream
+  holdings (FR-012, ledger D5);
   no new control. Kept as an assumption until the reporter confirms. _(agent-resolved: specs/014-forget-project/spec.md#Feature Specification, "forget" is used for projects only; ledger D1)_
 - Q: How long does a binding skip notice stay on a session? → A: Until the session's next start or
   restart with refresh, which replaces it; a fully bound start clears it. _(agent-resolved: this spec#Key Entities, "why the last start left out", and US3 scenario 4)_
@@ -59,7 +62,7 @@ secret), and that a tool call through it reaches the upstream with the credentia
 
 1. **Given** an upstream `github` mapped to project P and a daemon linked to the orchestrator that
    holds it, **When** the user starts a session in P from the app, **Then** the session's MCP
-   configuration contains a `micold-github` entry addressed to the relay with a relay token for that session,
+   configuration contains a `micold-github` entry addressed to the relay with its location task's relay token,
    and the session's tool list includes `mcp__micold-github__*` tools.
 2. **Given** the same setup, **When** the session calls a `micold-github` tool, **Then** the relay
    forwards it to the upstream's URL with the credential's own header, and the orchestrator's audit
@@ -128,23 +131,25 @@ naming the reason and, where relevant, the affected server names or file.
 
 ### User Story 4 - Deleting a session leaves nothing behind (Priority: P3)
 
-When the user deletes a session, everything this feature gave it is released: its relay tokens stop
-working, any credential value held for it is dropped from the daemon's memory, and its MCP
-configuration file is removed.
+When the user deletes a session, its MCP configuration file and skip notice are removed. When it was
+the last session of its location, the location's task ends: its relay tokens stop working and the
+credential values held for it are dropped from the daemon's memory.
 
 **Why this priority**: Clean-up and least privilege; the delete control already exists and already
-removes the tool-server binding, so this extends it to the new holdings.
+removes the tool-server binding and ends a vacant location's task; this pins it for upstreams.
 
-**Independent Test**: Start a session in a mapped project, record its relay token, delete the
-session, then check that the token is refused by the relay and the session's configuration file is
-gone.
+**Independent Test**: Start two sessions in one location of a mapped project, record the relay
+token, delete one and check the token still works for the other, then delete the other and check
+that the token is refused by the relay and both configuration files are gone.
 
 **Acceptance Scenarios**:
 
-1. **Given** a bound session in a mapped project, **When** the user deletes it, **Then** its relay
-   tokens are refused from then on, its configuration file no longer exists, and no credential value
-   is held for it.
-2. **Given** the last session of a work-order location is deleted, **When** the delete completes,
+1. **Given** the only bound session of a location in a mapped project, **When** the user deletes
+   it, **Then** the location's relay tokens are refused from then on, its configuration file no
+   longer exists, and no credential value is held for the location.
+2. **Given** two sessions in one location, **When** the user deletes one, **Then** its configuration
+   file is gone and the other keeps using the shared relay token.
+3. **Given** the last session of a work-order location is deleted, **When** the delete completes,
    **Then** the location's task ends as today.
 
 ---
@@ -153,8 +158,14 @@ gone.
 
 - The daemon is not linked to an orchestrator, or its orchestrator holds no upstream credentials:
   sessions start with `micold` only and no notice is shown (nothing was mapped).
-- The orchestrator cannot be reached when a session starts: the session starts at once without the
-  upstream entries and shows the relay-unavailable reason; it does not wait or fail.
+- The orchestrator cannot be reached when a session is started from the app: the create fails or
+  proceeds exactly as it does today (the location order is part of the create); nothing new waits.
+  A session the daemon starts at a location with no task gets no upstream entries and no notice,
+  because the daemon does not know anything is mapped.
+- A session started without passing through a location order (a run group, a review send, a
+  worktree-definition start, an agent's session created from a work-order session or from a location
+  with no task): it starts with `micold` only and no notice; a restart with refresh gives it the
+  project's upstreams (FR-007).
 - An upstream credential's value is replaced while sessions run: running sessions in mapped projects
   use the new value on their next call, as work-order tasks do.
 - An upstream is unmapped from a project or removed while sessions run: running sessions in that
@@ -180,6 +191,10 @@ gone.
 - Applying a new mapping to a running session without a restart (the AI CLI loads MCP servers only
   at start).
 - A new "forget session" control distinct from delete (see Assumptions).
+- Giving the upstreams automatically, at start, to sessions the daemon starts without a location
+  order (run groups, review sends, worktree-definition starts, an agent's session created from a
+  work-order session or a location with no task); they get them by restart with refresh (ledger D6,
+  follow-up issue).
 - Upstream credentials on a daemon with no orchestrator link.
 - Changes to how upstream credentials are registered or mapped (#2175, #2277).
 
@@ -189,8 +204,9 @@ gone.
 
 - **FR-001**: When a session starts (not a crash restart) in a project with mapped upstream
   credentials, on a daemon linked to the orchestrator that holds them, the system MUST add one
-  `micold-<name>` relay entry per mapped upstream to that session's MCP configuration, whether or
-  not the session was started by a work order.
+  `micold-<name>` relay entry per mapped upstream to that session's MCP configuration, whether
+  the session was started by a work order, from the app, or by an agent from a session that holds
+  its location's task. Sessions started without a location order are covered by FR-007 (ledger D6).
 - **FR-002**: The entries of FR-001 MUST contain only the relay's address and a relay token, scoped
   to the session's task (its location's task for an app-started session) and that upstream, and
   shared by the sessions of that task as today (FR-005; ledger D5). No credential value MAY be
@@ -226,8 +242,10 @@ gone.
 - **FR-012**: Deleting a session MUST remove its MCP configuration file and its skip notice; deleting
   the last session of a location MUST end the location's task, which revokes its relay tokens and
   drops the credential values held for it (ledger D5).
-- **FR-013**: A session start MUST NOT wait on, or fail because of, the orchestrator being slow or
-  unreachable: the session starts without the upstream entries and FR-010 reports why.
+- **FR-013**: The daemon's session start MUST NOT add a call to the orchestrator: a start uses what
+  the daemon already holds. A start from the app keeps today's dependence on the location order and
+  no more; a restart with refresh MAY wait on its location order, and fails with a named reason when
+  the orchestrator refuses it.
 - **FR-014**: When the held credentials of an app-started session lapse because the orchestrator
   link is down, its relay calls MUST fail with a reason naming the lapse (never the value), and MUST
   succeed again once the link returns, as for work-order tasks.
@@ -250,7 +268,8 @@ gone.
 ### Measurable Outcomes
 
 - **SC-001**: For a project with N mapped upstreams, 100% of sessions started from the app list all
-  N `micold-<name>` servers in their MCP configuration (today: 0%).
+  N `micold-<name>` servers in their MCP configuration, including sessions whose location had no task before the mapping, once
+  restarted with refresh.
 - **SC-002**: A user who maps an upstream to a project while a session runs can use the new server
   from that same conversation after one restart with refresh, with all earlier messages still in its
   history.
@@ -258,8 +277,9 @@ gone.
   the acceptance scenarios (checked by searching for the value).
 - **SC-004**: Every skip reason of FR-010 is visible on the session in the app within the time the
   session takes to start, with no need to read the daemon log.
-- **SC-005**: After a session is deleted, its relay tokens are refused on 100% of attempts and its
-  MCP configuration file is gone.
+- **SC-005**: After a session is deleted, its MCP configuration file is gone; after the last session
+  of a location is deleted, the location's relay tokens are refused on 100% of attempts, and while
+  another session of the location remains they keep working.
 - **SC-006**: With the orchestrator link cut until an app-started session's held credentials lapse,
   100% of its relay calls fail with a reason naming the lapse and no credential value, and the
   first call after the link returns succeeds without restarting the session.
@@ -269,7 +289,7 @@ gone.
 - Item 3 of the issue ("forget a session", wording unconfirmed) is resolved as the existing session
   delete: no new control. Repo vocabulary uses "forget" only for projects (specs/014-forget-project);
   delete already withdraws the tool-server credential and binding file and ends a vacant location's
-  task, so this feature extends it to the new per-session upstream holdings (FR-012).
+  task, which releases that task's upstream holdings (FR-012, ledger D5).
 - Upstream credentials exist only on an orchestrator; a daemon with no orchestrator link has no
   mapped upstreams, and its sessions are unaffected.
 - The orchestrator requires a daemon to announce relay support before it hands over credentials, as
@@ -277,7 +297,7 @@ gone.
 - "Restart with refresh" is the user's existing manual restart of a session, which already re-runs
   the binding and resumes the conversation, extended with the upstream entries; no second restart
   control is added; a crash restart by supervision stays as it is.
-- The audit actor for a hand-over to an app-started session is the user who started the session
-  where it is known, otherwise the same actor work orders use.
+- The audit actor for a hand-over to an app-started session is `orchestrator`, as for every location
+  order today (plan research R8).
 - The CLI resumes a conversation by its existing resume mechanism; providers that cannot resume
   start a new conversation on refresh, as their manual restart does today.

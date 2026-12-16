@@ -24,6 +24,8 @@ Expected: the tests listed in [plan.md](plan.md) *Test strategy* pass.
 4. Unmap `docs`, restart and refresh again. Expected: `micold-docs` gone; the old token gets `403`.
 5. Stop the relay (or start a daemon whose relay cannot bind) and restart and refresh. Expected:
    the session view shows the relay-unavailable notice naming `docs` (names only).
+   The notice sits under the session header, as the environment line does, without overlapping or
+   clipping it, and the *Restart and refresh configuration* menu item is fully visible.
 6. End the session. Expected: the binding file is gone and the token is refused.
 
 Contract details: [contracts/client-api.md](contracts/client-api.md); notice kinds:

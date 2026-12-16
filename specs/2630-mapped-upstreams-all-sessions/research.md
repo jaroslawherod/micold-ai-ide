@@ -23,7 +23,10 @@
     Even with G1 fixed, the AI CLI loads MCP servers only at start.
   - **G4** `SkipReason` (`crates/micold-core/src/mcp/binding.rs`) is only logged
     (`tool_server_launch_for`, `with_relay_servers`).
-  - **G5** An agent-created session in a location without a task (G2) has none to share.
+  - **G5** Starts that pass through no location order: an agent's MCP `create_session` from a
+    work-order session (`share_held_task` shares location tasks only) or from a location without a
+    task (G2); run groups (`runs.rs`, `ops::create_session_with_prompt`), review sends
+    (`state.rs`) and worktree-definition starts (`ops.rs`). Resolved in R7.
 - **Spec impact**: the spec's Background ("a session the user starts from the app has no work-order
   task") and its per-session token (FR-002) rest on a premise the code disproves. App-started
   sessions are location-task sessions, which the spec itself says keep sharing per-task tokens
@@ -102,3 +105,26 @@
   upstream credential {name} ran out: the daemon lost its orchestrator" past `lease_until`, and
   `renew` restores it on the next orchestrator message. Covered by a test on a location task
   (SC-006); no change.
+
+## R7. Sessions started without a location order (G5, ledger D6)
+
+- **Decision**: no automatic binding at start for them in this feature. FR-001 covers app creates,
+  work orders and agent sessions that share a location task; the rest get the project's upstreams
+  by *Restart and refresh configuration*, whose `restart_session` begins the location task (R3)
+  before restarting. The spec lists them in an edge case and *Out of scope*; a follow-up issue
+  tracks the automatic path.
+- **Alternatives rejected**:
+  - *Share any task held at `from`, work-order tasks included*: BUG-2222 limits sharing to location
+    tasks on purpose (a work order's token is that order's, and its end must not strand a child).
+  - *The orchestrator orders the location when a catalog update shows a session at an untasked
+    location*: the CLI has already loaded its MCP servers, so it still needs a restart, and the
+    daemon would need a new "restart to load" notice; worth its own issue.
+  - *The daemon asks the orchestrator at start*: a daemon → orchestrator call per start (R1, FR-013).
+
+## R8. Audit actor of a location hand-over
+
+- **Decision**: `orchestrator`, as `grants_for` records for every location order today; the spec
+  assumption is amended to it.
+- **Alternatives rejected**: the user who started the session: the location order is shared by all
+  sessions of the location and is re-sent on a mapping change (R2), when no user is acting; naming
+  the first user would misattribute later hand-overs.
