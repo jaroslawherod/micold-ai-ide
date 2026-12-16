@@ -1,1 +1,3 @@
-{"feature_directory":"specs/2383-daemon-memory-pressure"}
+{
+  "feature_directory": "specs/2414-stored-role-and-depth"
+}
