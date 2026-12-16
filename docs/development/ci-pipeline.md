@@ -26,10 +26,10 @@ shapes:
 | `mutants on the diff` | [on demand](#mutants-on-demand) only (#2568): a pull request labeled `run-mutants`, a dispatch, or the nightly, and only with a Rust-affecting path | **skipped** |
 | `assertion freeze (advisory)` | runs; skipped on a proven main push | **skipped** |
 | `build the real-runtime test archive` | runs whenever `sandbox against a real runtime` or `remote daemon over a real sshd` does (#2623) | **skipped** |
-| `sandbox against a real runtime (linux)` | [on demand](#e2e-on-demand) on a pull request (#2527: ~19 min); main pushes, nightly and dispatch always | **skipped** |
+| `sandbox against a real runtime (linux)` | [on demand](#e2e-on-every-code-pull-request) on a pull request (#2527: ~19 min); main pushes, nightly and dispatch always | **skipped** |
 | `remote daemon over a real sshd (linux)` | runs on main pushes and nightly; on a pull request only with [daemon-runtime paths](#path-gated-jobs) or `full-ci` | **skipped** |
 | `web client` | runs on the nightly; on a pull request or main push only with [web client paths](#path-gated-jobs) or when the plan needs it | **skipped** |
-| `e2e images, built once`, `orchestrator end to end on kind` (4 shards), `production path`, `network policy` and `compose example` (they load its images), `local stack on kind`, `web client e2e on the real stack` | [on demand](#e2e-on-demand) on a pull request; main pushes, nightly and dispatch always | **skipped** |
+| `e2e images, built once`, `orchestrator end to end on kind` (4 shards), `production path`, `network policy` and `compose example` (they load its images), `local stack on kind`, `web client e2e on the real stack` | [on demand](#e2e-on-every-code-pull-request) on a pull request; main pushes, nightly and dispatch always | **skipped** |
 | `docs check` | runs | **runs** |
 | `ci complete` | runs | runs |
 
@@ -164,7 +164,7 @@ The other, `daemon_runtime`, is true when **any** touched path is declared `mico
 `Cargo.lock`, the toolchain pins (`rust-toolchain.toml`, `.cargo/config.toml`),
 `packaging/sandbox/**` and `packaging/basic/**` (the two images the sandbox job builds),
 `scripts/basic-image-hash.sh`, and **`ci.yml` itself**.
-It gates `remote daemon over a real sshd` (about 5 minutes; `sandbox against a real runtime`, 15–20 minutes, moved to [on demand](#e2e-on-demand) in #2527): always on
+It gates `remote daemon over a real sshd` (about 5 minutes; `sandbox against a real runtime`, 15–20 minutes, moved to [on demand](#e2e-on-every-code-pull-request) in #2527): always on
 `main` pushes and the nightly, on a pull request only when `daemon_runtime` is true, which `full-ci`
 forces. One attribute serves all three jobs: they test the same crates, the sandbox jobs only add
 the image directories, and the sshd job is never the critical path, so a second attribute would
@@ -424,12 +424,12 @@ tests are built once and run in parallel legs (#2382):
   `spawn_fd_hygiene`, which compares `/proc/<pid>/exe` (the resolved path) with the compiled one.
   This needs cargo-llvm-cov v0.9.3 or later: older versions find no test binaries in an archive
   built with Cargo 1.100's `build-dir` layout.
-- **The last `test` leg** (#2619) then runs what is not the coverage run, uninstrumented: the core
-  alone, the build of the selected crates, the timed history tests, the doctests and the release
-  budgets. Each step runs even when an earlier one failed. A sharded leg first deletes the extracted
-  archive to free disk. Until #2619 these steps were a `test-extra` job on a runner of their own.
-  They run with the `test` job's PostgreSQL service and env, and are skipped with the leg when
-  `test-build` fails (which `ci complete` blocks on anyway).
+- **`test-extras`** (#2633) runs what is not the coverage run, uninstrumented: the core alone, the
+  build of the selected crates, the timed history tests, the doctests and the release budgets. Each
+  step runs even when an earlier one failed. It needs `classify` only and has the `test` job's plan
+  gate, so it starts with the first job instead of after the last shard's wait for `test-build` (it
+  was that leg's tail from #2619, a `test-extra` job before). No PostgreSQL service: no step runs the
+  store suite. `ci complete` reads its result like any Rust job.
 - **`diff-coverage`** downloads every `lcov-*` artifact and concatenates them; the reader adds up the
   hit counts of a line across records, so the merged file counts a line run by any leg.
 
@@ -656,23 +656,25 @@ plan) prints the reason and files nothing.
 A green `ci complete` on a documentation-only run means **nothing needed building** — not that the
 build passed. The skipped jobs are shown as skipped precisely so the two are never confused.
 
-## E2E on demand
+## E2E on every code pull request
 
 The e2e jobs (#2475) are `e2e images, built once` (#2473: it compiles and builds every image the
-others use, see [kube-e2e.md](kube-e2e.md)), `orchestrator end to end on kind` (shards `base`, `auth`, `tokens`,
+others use, see [kube-e2e.md](kube-e2e.md)), `orchestrator end to end on kind` (shards `base`, `auth`, `auth2`, `tokens`,
 `pod`), `local stack on kind` and `web client e2e on the real stack`. They took 13 to 35 minutes each before
-the images were built once, so a
-pull request does not run them by default: classify's `run_e2e` output is false there and they are
-skipped, not failed. `sandbox against a real runtime` (~19 min, #2527) follows the same rule: the
-`micold-daemon-runtime` path gate fired on nearly every Rust change, so it now runs on `run-e2e`, and
-always on main, the nightly and a dispatch.
+the images were built once, so from #2475 a
+pull request ran them only on demand. #2633 drops that gate: classify's `run_e2e` output is true on every
+pull request that is not documentation-only (a docs-only one skips them, not fails), so every code
+pull request runs the full e2e within 10 to 20 minutes: the daemon and fakes compile under the
+`real-runtime` profile instead of `--release`, the web client e2e on the real stack is one job per browser,
+the kind `auth` suite is split in two shards (`auth`: `signin::`, `auth2`: the rest) and the uninstrumented
+test extras are a job of their own. `sandbox against a real runtime` (#2527) follows `run_e2e` as well, and
+always runs on main, the nightly and a dispatch.
 
-- **On a pull request**: label it **`run-e2e`** (`full-ci` and `ci:full` also run them), or run
-  `gh workflow run ci.yml --ref <branch>`. Applying the label starts a fresh run. The label runs all
-  three jobs whatever paths changed; the path filters (`micold-kube`, the web client paths) only
-  tell you when to ask. A documentation-only change never runs them.
-- **`ci complete`** counts a skipped e2e job as passing on a pull request and lists the skipped ones
-  in its summary. With the label, it waits for them. On main, the nightly and a dispatch a skipped
+- **On a pull request**: nothing to do. The `run-e2e` label (and `full-ci`/`ci:full`) still force them
+  and are harmless; `gh workflow run ci.yml --ref <branch>` runs them on a branch. They run whatever
+  paths changed. A documentation-only change never runs them.
+- **`ci complete`** counts a skipped e2e job as passing on a documentation-only pull request and lists
+  the skipped ones in its summary. On a code pull request it waits for them. On main, the nightly and a dispatch a skipped
   e2e job is **blocked** (a documentation-only change excepted), as is a red one.
 - **After the merge** every push to main and the nightly run them, and a red run reports through
   [the failure notice](#red-on-main-is-reported) (an issue, or a comment on the merged PR).
