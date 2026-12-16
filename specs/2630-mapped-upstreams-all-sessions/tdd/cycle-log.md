@@ -182,3 +182,18 @@ Append only. Newest last.
 - final: `cargo fmt --all`, `cargo clippy -p micold-core -p micold-daemon --all-targets -- -D warnings`
   clean; `--test orchestrator ws_session_token` 20 passed, `ws_upstreams` 10, `ws_viewer` 8;
   `--lib task_book` 15.
+
+## Cycle 13: E1 E2E restart and refresh configuration (T012)
+
+- tests: `crates/micold-e2e/tests/tokens/restart_refresh.rs` (kind: real Claude Code session started
+  unmapped, seeded conversation, upstream added and mapped, `restart_session`: binding file names
+  `micold-<name>` with relay path and token and no secret, session still listed, history file kept) and
+  `apps/client/e2e/session-restart-refresh.spec.ts` (mock build, chromium/firefox/webkit: earlier
+  message, upstream mapped in Settings, Tokens, menu item `restart-session-action` fully in viewport,
+  click, no failure alert, history kept). The mock's `restartSession` is a no-op, so the MCP config
+  half lives in the kind test. The spec sits beside its neighbours in `apps/client/e2e/`, not in
+  `e2e/ui/` (a placeholder directory nothing runs).
+- red: test-after, written after T011; red not observable here (no kind cluster; pnpm is not on this
+  host's PATH, so Playwright did not run). Observed: `cargo clippy -p micold-e2e --all-targets
+  -- -D warnings` clean, `cargo fmt --all`, `npx tsc --noEmit` and eslint of the spec clean.
+- left to CI: the kind `tokens` suite and the client-e2e job run both.
