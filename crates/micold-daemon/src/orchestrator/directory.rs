@@ -1647,6 +1647,61 @@ impl InProcess {
         Ok(())
     }
 
+    /// Restart a session with a configuration refresh (#2630, FR-007, research R3): its location's
+    /// task gets its order again with what the project maps now (`Hold::Change` when the book lists
+    /// the task, else `Hold::Begin`), unless a work order holds the worktree (FR-005: that order
+    /// carries its upstreams); a refused or failed hold fails the request before anything is
+    /// stopped. Then a live session is stopped and started again with `SessionRestart`, which binds
+    /// afresh and resumes the conversation (FR-008).
+    async fn restart(&self, daemon: &str, session: &str) -> Result<(), ApiError> {
+        let (mut conversation, catalog) = self.welcome(daemon).await?;
+        let (project, summary) =
+            find_session(&catalog, session).ok_or_else(|| no_session(session))?;
+        let dir = summary.worktree_dir.as_deref().unwrap_or("");
+        let identity = project.identity.as_str();
+        let tasks = self.shared.tasks();
+        if tasks.work_order_at(daemon, identity, dir).is_none() {
+            let id = project_id(project);
+            let task = TaskId::for_location(&location_id(&id, Some(dir)));
+            let booked = tasks
+                .held_of(identity)
+                .iter()
+                .any(|r| r.daemon == daemon && r.task == task);
+            let hold = if booked { Hold::Change } else { Hold::Begin };
+            self.hold_location(
+                &mut conversation,
+                daemon,
+                &id,
+                &Placed::of(project),
+                dir,
+                hold,
+            )
+            .await?;
+        }
+        let id = summary.id;
+        if summary_is_hosted(&summary.lifecycle) {
+            conversation
+                .send(&ClientMsg::SessionStop { session: id })
+                .map_err(missing)?;
+        }
+        conversation
+            .send(&ClientMsg::SessionRestart {
+                session: id,
+                allow_additional_session: true,
+            })
+            .map_err(missing)?;
+        // Leaving drops the link: wait until the daemon has read the restart.
+        let _ = conversation.send(&ClientMsg::Ping { nonce: 1 });
+        let _ = within(
+            LIST_DEADLINE,
+            answer(&mut conversation, |m| {
+                matches!(m, DaemonMsg::Pong { .. }).then_some(())
+            }),
+        )
+        .await;
+        Ok(())
+    }
+
     /// Clear a session's "lost to OOM" marker on its daemon (#2383, FR-011). The daemon answers by
     /// pushing the catalog, so the request is fire-and-forget once the session is known.
     async fn dismiss_oom(&self, daemon: &str, session: &str) -> Result<(), ApiError> {
@@ -4357,6 +4412,14 @@ impl LinkDirectory for InProcess {
         session: &'a str,
     ) -> BoxFuture<'a, Result<(), ApiError>> {
         self.end(daemon, session).boxed()
+    }
+
+    fn restart_session<'a>(
+        &'a self,
+        daemon: &'a str,
+        session: &'a str,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        self.restart(daemon, session).boxed()
     }
 
     fn confirmations(&self) -> Vec<PendingConfirmation> {
