@@ -2,7 +2,7 @@
 
 The orchestrator's end-to-end suites run against the real image and the real Helm chart on a
 throwaway [kind](https://kind.sigs.k8s.io/) cluster. `scripts/e2e-kind.sh` does the whole run, and
-CI's `kube-e2e` job (four shards: `base`, `auth`, `tokens`, `pod`, #2427, #2473) runs the same script on every change to a `micold-kube` path
+CI's `kube-e2e` job (five shards: `base`, `auth`, `auth2`, `tokens`, `pod`, #2427, #2473, #2633) runs the same script on every change to a `micold-kube` path
 (`.gitattributes`).
 
 ## Run it locally
@@ -133,7 +133,7 @@ suite with `MICOLD_E2E_ARGS_<suite>`, extra libtest arguments of that suite's `c
 its `--skip` complement in another). The `tokens` suite is not split: `restart`'s pod-recovery case only passes
 after the whole `tokens` suite ran on the same cluster (#2473, run 49658472644). `scripts/tests/e2e-images.test.sh`
 checks from the matrix that every suite and the breakage matrix run, a split suite as a filter and its `--skip`
-complement.
+complement. The `auth` suite is split by module (#2633): `auth` runs `signin::`, `auth2` runs `--skip signin::`.
 
 ## The production and policy jobs
 

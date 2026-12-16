@@ -35,15 +35,19 @@ set -euo pipefail
 tc="$(cd / && rustup default | cut -d' ' -f1)"
 [ -n "$tc" ] || { echo "e2e-images: no default toolchain in the builder image" >&2; exit 1; }
 export RUSTUP_TOOLCHAIN="$tc"
-build() { cargo build --release --locked "$@"; }
+# #2633: the `real-runtime` profile (Cargo.toml: no debug assertions, workspace crates at opt-level 1,
+# dependencies at 3), not `--release`: the e2e suites test behaviour, not the optimiser, and the daemon
+# compile was 4 min plus 3 min for the auth-test-control build on the CI critical path. The release
+# images (Dockerfile.orchestrator's own builder stages) are unchanged.
+build() { cargo build --profile real-runtime --locked "$@"; }
 out=/src/e2e-bin
 mkdir -p "$out/plain" "$out/auth-test-control"
 build -p micold-daemon --bin micold-daemon
-install -m 0755 /build/target/release/micold-daemon "$out/plain/micold-daemon"
+install -m 0755 /build/target/real-runtime/micold-daemon "$out/plain/micold-daemon"
 build -p micold-daemon --bin micold-daemon --features auth-test-control
-install -m 0755 /build/target/release/micold-daemon "$out/auth-test-control/micold-daemon"
+install -m 0755 /build/target/real-runtime/micold-daemon "$out/auth-test-control/micold-daemon"
 build -p micold-e2e --bin micold-fake-github --bin micold-fake-idp
-install -m 0755 /build/target/release/micold-fake-github /build/target/release/micold-fake-idp "$out/plain/"
+install -m 0755 /build/target/real-runtime/micold-fake-github /build/target/real-runtime/micold-fake-idp "$out/plain/"
 SH
 }
 

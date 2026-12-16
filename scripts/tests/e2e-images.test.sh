@@ -89,6 +89,12 @@ check "compile: one container of the Dockerfile's own builder image, the source 
 check "compile: both daemon builds (plain and auth-test-control) and the two fakes are built in the container" \
   'grep -q -- "--features auth-test-control" "$calls" && grep -q "micold-fake-github" "$calls" && grep -q "micold-fake-idp" "$calls" && grep -q -- "--locked" "$calls"'
 
+# #2633: the daemon and fakes compile under the release-like `real-runtime` profile (no debug assertions,
+# workspace crates at opt-level 1, dependencies at 3), not `--release`: minutes off the critical path.
+check "compile: builds under --profile real-runtime, not --release, and installs from target/real-runtime" \
+  'grep -q -- "--profile real-runtime" "$calls" && ! grep -q -- "cargo build --release" "$calls" && grep -q "/build/target/real-runtime/micold-daemon" "$calls" && ! grep -q "/build/target/release/" "$calls"'
+check "the real-runtime profile is defined in Cargo.toml" 'grep -q "^\[profile.real-runtime\]" "$ROOT/Cargo.toml"'
+
 run "$SCRIPT" build
 check "build: five images, tagged micold-prebuilt/<key>:ci, from the prebuilt binaries" \
   '[ "$rc" -eq 0 ] && [ "$(grep -c "^docker build" "$calls")" -eq 5 ] && [ "$(grep -c -- "--build-arg BIN_SOURCE=prebuilt" "$calls")" -eq 5 ] && for k in orchestrator orchestrator-auth-test-control daemon fake-github fake-idp; do grep -q -- "-t micold-prebuilt/$k:ci " "$calls" || exit 1; done'
@@ -177,6 +183,37 @@ PY
 check "every suite and the matrix run in exactly one kube-e2e shard (a split suite has a filter and its --skip complement)" \
   '[ "$(grep -v "^shards=" <<<"$shards")" = "" ]'
 check "kube-e2e has at least the base, auth, tokens and pod shards" '[ "$(sed -n "s/^shards=//p" <<<"$shards")" -ge 4 ]'
+# #2633: no kind shard's suite step runs past ~10 min: `auth` (25 tests, ~528 s on its own release) is split in two
+# by module, one libtest filter and its `--skip` complement (the guard above proves they cover the whole suite).
+check "the auth suite is split over two kube-e2e shards" \
+  '[ "$(python3 -I - "$CI" <<'"'"'PY'"'"'
+import re, sys
+ci = open(sys.argv[1]).read()
+body = re.search(r"^  kube-e2e:\n(.*?)^  [a-z0-9-]+:\n", ci, re.M | re.S).group(1)
+inc = body.split("include:", 1)[1].split("    steps:", 1)[0]
+print(len(re.findall(r"^\s+auth\d*_args:|^\s+suites: auth$", inc, re.M)))
+PY
+)" -ge 2 ]'
+check "kube-e2e reads the auth shards' libtest arguments from MICOLD_E2E_ARGS_auth" 'grep -q "MICOLD_E2E_ARGS_auth: " "$CI"'
+
+# #2633: the uninstrumented extras (core, build, timed + doctests, release checks) are a job of their own.
+block="$(job_block test-extras)"
+check "test-extras is its own job, needing only classify, on the test job's plan gate" \
+  '[ -n "$block" ] && grep -qE "^    needs: classify$" <<<"$block" && grep -q "plan_rust == .true." <<<"$block" && grep -q "docs_only != .true." <<<"$block"'
+check "test-extras runs the four extra steps" \
+  '( for s in "render-free core" "Build (selected crates)" "timed history tests, doctests" "release-build checks"; do grep -q "$s" <<<"$block" || exit 1; done )'
+tblock="$(job_block test)"
+check "the test job no longer runs the extras" \
+  '! grep -q "render-free core" <<<"$tblock" && ! grep -q "Build (selected crates)" <<<"$tblock" && grep -q "with coverage" <<<"$tblock"'
+check "ci-complete needs test-extras and reads its result" 'grep -qE "^    needs: \[.*test-extras.*\]" <<<"$gate" && grep -q "needs.test-extras.result" <<<"$gate"'
+
+# #2633 step 6: e2e on every pull request that is not documentation-only; the labels stay harmless.
+cblock="$(job_block classify)"
+check "classify sets run_e2e true on a code pull request (no label needed)" \
+  'grep -q "run_e2e=true" <<<"$cblock" && grep -E "run_e2e=true" <<<"$cblock" | grep -q "DOCS_ONLY\|docs_only\|pull_request" && ! grep -q "e2e on demand" <<<"$cblock"'
+check "client-e2e-stack is one job per browser" \
+  'b="$(job_block client-e2e-stack)"; grep -q "browser: \[chromium, firefox, webkit\]" <<<"$b" && grep -q -- "--project=\${{ matrix.browser }}" <<<"$b" && grep -q "name: client-e2e-stack-\${{ matrix.browser }}" <<<"$b"'
+
 check "the harness reads MICOLD_E2E_ARGS_<suite> for a suite's extra libtest arguments" 'grep -q "MICOLD_E2E_ARGS_" "$ROOT/scripts/e2e-kind.sh"'
 
 echo

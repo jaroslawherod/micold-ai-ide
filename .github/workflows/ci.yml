@@ -15,7 +15,8 @@ on:
   # the default branch only.
   schedule:
     - cron: "17 3 * * *"
-  # #2475: the e2e jobs run on a pull request only on demand. Besides the `run-e2e` label, run this
+  # #2475/#2633: the e2e jobs run on every pull request that is not documentation-only (the `run-e2e` label
+  # is harmless now). Run this
   # workflow on a branch by hand (`gh workflow run ci.yml --ref <branch>`): a dispatch runs every job,
   # the e2e ones included. The release workflow dispatches it for a commit with no green e2e run.
   workflow_dispatch: {}
@@ -97,7 +98,7 @@ jobs:
       shards: ${{ steps.verdict.outputs.shards }}
       shard_matrix: ${{ steps.verdict.outputs.shard_matrix }}
       # #2475: the e2e jobs (e2e-images and the jobs that load its images, local-stack-kind, client-e2e-stack) run when this is true: on
-      # every event but a pull request, and on a pull request labeled `run-e2e` (or `full-ci`/`ci:full`).
+      # every event but a pull request, and (#2633) on every pull request that is not documentation-only (a label forces it too).
       run_e2e: ${{ steps.verdict.outputs.run_e2e }}
       # #2568: `mutants` runs on a pull request labeled `run-mutants` (or `full-ci`/`ci:full`), on a dispatch and nightly.
       run_mutants: ${{ steps.verdict.outputs.run_mutants }}
@@ -140,9 +141,11 @@ jobs:
           scripts/classify-change.sh "$BASE" HEAD 2> "$RUNNER_TEMP/offenders.txt" \
             | tee -a "$GITHUB_OUTPUT"
           echo "full_ci=$FORCE_FULL_CI" >> "$GITHUB_OUTPUT"
-          # #2475: e2e on demand. Only a pull request without the label skips them.
+          # #2633: e2e on every pull request that is not documentation-only (it was on demand, #2475). The
+          # `run-e2e` and `full-ci` labels still force it (harmless now); a docs-only pull request skips it.
+          docs_only="$(sed -n 's/^docs_only=//p' "$GITHUB_OUTPUT" | tail -n1)"
           if [ "${{ github.event_name }}" != pull_request ] || [ "$FORCE_FULL_CI" = true ] \
-            || [ "$E2E_LABEL" = true ]; then echo "run_e2e=true"; else echo "run_e2e=false"; fi >> "$GITHUB_OUTPUT"
+            || [ "$E2E_LABEL" = true ] || [ "$docs_only" != true ]; then echo "run_e2e=true"; else echo "run_e2e=false"; fi >> "$GITHUB_OUTPUT"
           # #2568: mutants on demand: the `run-mutants` label (or full-ci), a dispatch, or the nightly.
           # A pull request without the label, and a push, skip them (advisory).
           if [ "${{ github.event_name }}" = workflow_dispatch ] || [ "${{ github.event_name }}" = schedule ] || { [ "${{ github.event_name }}" = pull_request ] \
@@ -445,9 +448,10 @@ jobs:
   # #1732 (T039, SC-001, SC-006, US3.3): the web client against the real stack, `mise run
   # client-e2e-stack` step by step: scripts/local-stack.sh in process mode (the orchestrator, one
   # daemon with the demo seed, the real web export) and Playwright in Chromium, Firefox and WebKit. Gated like
-  # client-e2e; the daemon build is what it adds.
+  # client-e2e; the daemon build is what it adds. #2633: one job per browser (matrix), each building the
+  # daemon (cache hit) and running its own Playwright project.
   client-e2e-stack:
-    name: web client e2e on the real stack
+    name: web client e2e on the real stack (${{ matrix.browser }})
     needs: classify
     if: >-
       ${{ !cancelled()
@@ -455,14 +459,18 @@ jobs:
       && needs.classify.outputs.docs_only != 'true'
       && needs.classify.outputs.run_e2e == 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 20 # #2633: one browser per job (the three in one job took 15 min, 11 of them Playwright)
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/peak-memory
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.ref == 'refs/heads/main' && matrix.browser == 'chromium' }}
       - run: corepack enable
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -473,9 +481,9 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          key: playwright-${{ runner.os }}-${{ matrix.browser }}-${{ hashFiles('pnpm-lock.yaml') }}
       - name: Playwright browsers
-        run: pnpm --filter @micold/client exec playwright install --with-deps chromium firefox webkit
+        run: pnpm --filter @micold/client exec playwright install --with-deps ${{ matrix.browser }}
       - name: Web export for ws://127.0.0.1:8730/api/ws
         env:
           EXPO_PUBLIC_ORCHESTRATOR_URL: ws://127.0.0.1:8730/api/ws
@@ -494,11 +502,11 @@ jobs:
           case "$target" in /*) ;; *) target="$PWD/$target" ;; esac
           MICOLD_LOCAL_DAEMON_BIN="$target/debug/micold-daemon" \
             MICOLD_LOCAL_FAKE_IDP_BIN="$target/debug/micold-fake-idp" \
-            MICOLD_LOCAL_WEB_DIR="$PWD/apps/client/dist" pnpm --filter @micold/client e2e:stack
+            MICOLD_LOCAL_WEB_DIR="$PWD/apps/client/dist" pnpm --filter @micold/client e2e:stack --project=${{ matrix.browser }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
-          name: client-e2e-stack
+          name: client-e2e-stack-${{ matrix.browser }}
           path: |
             apps/client/playwright-report-stack/
             apps/client/test-results/
@@ -563,9 +571,9 @@ jobs:
   #   the instrumented tests once into a nextest archive.
   # - `test`, one leg per shard: with one shard it builds and runs the selected suites itself; with
   #   more, each leg runs its partition of the archive and compiles nothing. Every leg writes an lcov
-  #   file for `diff-coverage`. The last leg then also runs what is not the coverage run (the core
-  #   alone, the build of the selected crates, the timed tests, the doctests and the release budgets),
-  #   which until #2619 was a `test-extra` job on a runner of its own.
+  #   file for `diff-coverage`. What is not the coverage run (the core alone, the build of the selected
+  #   crates, the timed tests, the doctests and the release budgets) is `test-extras`, a job of its own
+  #   that starts at once (#2633; it ran after the last leg's archive wait from #2619 to #2632).
   test-build:
     name: build the test archive
     needs: classify
@@ -662,11 +670,10 @@ jobs:
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
         with:
           components: llvm-tools-preview # cargo-llvm-cov, below
-      # A shard compiles nothing for the coverage run: its tests come from the archive. The last leg
-      # (#2619) restores the cache for the uninstrumented steps after it; it is the only leg that does,
-      # so one leg writes the job's cache entry.
+      # A shard compiles nothing for the coverage run: its tests come from the archive. Only an
+      # unsharded run compiles here, so only it restores (and saves) the cache.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        if: env.SHARDS == '1' || env.SHARD == env.SHARDS
+        if: env.SHARDS == '1'
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: ./.github/actions/install-test-tools
@@ -716,29 +723,48 @@ jobs:
           name: lcov-${{ matrix.shard }}
           path: lcov-${{ matrix.shard }}.info
           retention-days: 7
-      # #2619: the last leg runs what is not the coverage run, uninstrumented, after its own shard:
-      # the steps below were the `test-extra` job. `!cancelled()`: each runs even when the coverage run
-      # or an earlier one failed, as a job of their own did, so one red run shows every failure.
-      # A sharded leg drops the extracted archive first (its lcov is written): the debug and release
-      # builds below need the disk. An unsharded leg keeps its instrumented build, which main's cache saves.
-      - name: Free the extracted archive
-        if: ${{ !cancelled() && env.SHARDS != '1' && env.SHARD == env.SHARDS }}
-        run: rm -rf target/llvm-cov-target nextest-archive.tar.zst
+
+  # #2633: what is not the instrumented coverage run, uninstrumented (these steps were the last `test` leg's,
+  # after #2619 the `test-extra` job's): it needs `classify` only, so it starts with the first job instead
+  # of after the last shard's wait for `test-build` and its archive download (~8 min). Gated like `test`.
+  # No PostgreSQL service: none of these steps runs the store suite. `!cancelled()` on each step: all run
+  # even when an earlier one failed, as a job of their own, so one red run shows every failure.
+  test-extras:
+    name: core, build, timed and doc tests, release checks
+    needs: classify
+    if: >-
+      ${{ !cancelled()
+      && needs.classify.result == 'success'
+      && needs.classify.outputs.docs_only != 'true'
+      && needs.classify.outputs.plan_rust == 'true' }}
+    runs-on: ubuntu-latest
+    env:
+      PLAN: ${{ needs.classify.outputs.plan }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/peak-memory
+      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: ./.github/actions/install-test-tools
+        with:
+          llvm-cov: "false"
       # Principle I: the render-free core compiles and passes with no PTY (FR-040). #2382: under
       # nextest; `--all-targets` has no doctests either way.
       - name: Test (render-free core, no GUI)
-        if: ${{ !cancelled() && env.SHARD == env.SHARDS }}
+        if: ${{ !cancelled() }}
         run: |
           if scripts/ci-plan-select.sh has-crate micold-core; then cargo nextest run -p micold-core --all-targets --no-fail-fast; else echo "micold-core is not in the plan"; fi
       # Ensure the selected crates (the workspace unless the plan narrows it) compile.
       - name: Build (selected crates)
-        if: ${{ !cancelled() && env.SHARD == env.SHARDS }}
+        if: ${{ !cancelled() }}
         run: cargo build $(scripts/ci-plan-select.sh cargo-args)
       # The wall-clock budget tests, uninstrumented (NEXTEST_TIMED), and the doctests. Issue #1649:
       # nextest does not run doctests at all, so `cargo test --doc` still runs them; dropping it
       # would silently stop testing every `/// ```rust` example. Both run even if one fails.
       - name: Test (timed history tests, doctests)
-        if: ${{ !cancelled() && env.SHARD == env.SHARDS }}
+        if: ${{ !cancelled() }}
         shell: bash
         run: |
           timed_rc=0
@@ -752,7 +778,7 @@ jobs:
       # test at a time so the wall-clock budget does not share the CPU. The type-ahead frame budget
       # that also ran here went with the retired desktop app's type-ahead (#2491).
       - name: Test (release-build checks)
-        if: ${{ !cancelled() && env.SHARD == env.SHARDS }}
+        if: ${{ !cancelled() }}
         run: |
           scripts/ci-plan-select.sh has-crate micold-core || { echo "micold-core is not in the plan"; exit 0; }
           cargo nextest run --release -p micold-core --lib --test main \
@@ -966,8 +992,8 @@ jobs:
     needs: [classify, real-runtime-build]
     # #2527: ~19 min, the longest job of a run, and the `micold-daemon-runtime` path gate (#954) does
     # not spare most pull requests (any change under crates/micold-core or crates/micold-daemon sets
-    # it). So, like the e2e jobs (#2475), it runs on a pull request on demand (label `run-e2e`,
-    # `full-ci`/`ci:full`, or a dispatch); main pushes, the nightly and the release dispatch always
+    # it). So, like the e2e jobs (#2475), it runs on every code pull request (#2633; was on demand,
+    # label `run-e2e`), on main pushes, the nightly and the release dispatch always
     # run it, so nothing it tests is dropped. A skipped job satisfies `ci-complete`. An unset output
     # (classify failed) is not 'true', but then `docs_only` is unset too and `classify` itself is
     # red, which blocks `ci-complete`.
@@ -1061,8 +1087,8 @@ jobs:
     needs: [classify, real-runtime-build]
     # #2527: ~19 min, the longest job of a run, and the `micold-daemon-runtime` path gate (#954) does
     # not spare most pull requests (any change under crates/micold-core or crates/micold-daemon sets
-    # it). So, like the e2e jobs (#2475), it runs on a pull request on demand (label `run-e2e`,
-    # `full-ci`/`ci:full`, or a dispatch); main pushes, the nightly and the release dispatch always
+    # it). So, like the e2e jobs (#2475), it runs on every code pull request (#2633; was on demand,
+    # label `run-e2e`), on main pushes, the nightly and the release dispatch always
     # run it, so nothing it tests is dropped. A skipped job satisfies `ci-complete`. An unset output
     # (classify failed) is not 'true', but then `docs_only` is unset too and `classify` itself is
     # red, which blocks `ci-complete`.
@@ -1176,13 +1202,14 @@ jobs:
     # throwaway kind cluster, the chart installed with ci/e2e.yaml and the `micold-e2e` suites run
     # against it by scripts/e2e-kind.sh, which deletes the cluster at exit. Gated like kube-chart.
     # #2473: the images come from the `e2e-images` job (loaded, MICOLD_E2E_PREBUILT=1): no shard compiles them.
-    # #2475: on demand on a pull request (label `run-e2e` or a dispatch); main and the nightly always run it.
+    # #2475/#2633: on every code pull request (not a documentation-only one), main and the nightly.
     # #2427: one serial run took ~34 min (builds 8.5, suites 24.6), then three shards of 14, 18 and 21 min, each
     # compiling the images cold (5 to 9 min). #2473 rebalanced the shards by the job times of run 49666620125
     # (pod 5, base 10, auth 14, tokens 19 min). Each shard pays ~4.5 min before its first test (runner setup, the
     # image load, the cluster, the chart, compiling micold-e2e), so the work is moved, not split into more shards:
     #   base    ops restart link refusal + the matrix (the placeholders network, ui are listed)   ~10 min
-    #   auth    auth, one release (the longest suite, 25 tests, 528 s)                              ~14 min
+    #   auth    auth, one release, the `signin::` module (#2633: the suite's 25 tests took 528 s whole)  ~10 min
+    #   auth2   auth, one release, everything but `signin::` (the other half of the same suite)       ~10 min
     #   tokens  restart, then tokens `stateless::` only (453 s, two daemon restarts), then restart's pod-recovery
     #           case on the tokens release. Pod-recovery passes only after `stateless::` ran on the same cluster
     #           (without it: "a task was forgotten", run 49658472644, bug #2621), so the two stay together. ~14 min
@@ -1206,9 +1233,16 @@ jobs:
           - shard: base
             suites: ops,restart,link,network,ui,refusal
             matrix: "1"
+          # #2633: the longest suite in two halves, a libtest filter and its --skip complement (every test in
+          # exactly one; scripts/tests/e2e-images.test.sh checks it), each on its own cluster.
           - shard: auth
             suites: auth
             matrix: "0"
+            auth_args: "signin::"
+          - shard: auth2
+            suites: auth
+            matrix: "0"
+            auth_args: "--skip signin::"
           - shard: tokens
             suites: restart,tokens
             matrix: "0"
@@ -1243,6 +1277,7 @@ jobs:
           MICOLD_E2E_POD_MODE: ${{ matrix.pod_mode || '0' }}
           # #2473: extra libtest arguments of a split suite (see the shards above); empty runs the whole suite.
           MICOLD_E2E_ARGS_tokens: ${{ matrix.tokens_args }}
+          MICOLD_E2E_ARGS_auth: ${{ matrix.auth_args }}
         run: scripts/e2e-kind.sh
       - name: Upload the failure logs
         if: failure()
@@ -1258,7 +1293,7 @@ jobs:
     # kind cluster, the chart installed with ci/prod.yaml and random Secrets, the route checked through the
     # Gateway's NodePort (the images come from `e2e-images`, #2473), the secret scan, the config checksum rollout and a Secret rotation, by
     # scripts/e2e-kind-prod.sh. The sign-in, daemon and pod-delete flow is the `gateway` suite (#1740 T042,
-    # waiting for #1742). Gated like kube-e2e: on demand on a pull request (`run-e2e`), always on main.
+    # waiting for #1742). Gated like kube-e2e: every code pull request, always on main.
     needs: [classify, e2e-images]
     if: >-
       ${{ !cancelled()
@@ -1372,7 +1407,7 @@ jobs:
     # the state survived and probe, TERM it; `local-stack.sh down` then `reset` (twice) on the kept
     # cluster; then a last run with MICOLD_LOCAL_EPHEMERAL=1 whose TERM must delete the cluster. Gated like
     # kube-e2e: every pull request touching a `micold-kube` path (the chart, deploy/kind, the
-    # local-stack scripts and their tests) runs it. #2475: now on demand on a pull request (label `run-e2e`). Times: SC-008's CI bound, 35 min, 120 s per probe.
+    # local-stack scripts and their tests) runs it. #2475/#2633: on every code pull request (`run_e2e`). Times: SC-008's CI bound, 35 min, 120 s per probe.
     needs: [classify, e2e-images]
     if: >-
       ${{ !cancelled()
@@ -1558,7 +1593,7 @@ jobs:
   # repository.
   ci-complete:
     name: ci complete
-    needs: [classify, lint, shell, fail-fast, client, client-e2e, client-e2e-stack, test-build, test, linux-daemons, real-runtime-build, sandbox-runtime, ssh-remote, kube-chart, e2e-images, kube-e2e, kube-prod-e2e, kube-policy, compose-example, local-stack-kind, assertions, docs, diff-coverage, mutants]
+    needs: [classify, lint, shell, fail-fast, client, client-e2e, client-e2e-stack, test-build, test, test-extras, linux-daemons, real-runtime-build, sandbox-runtime, ssh-remote, kube-chart, e2e-images, kube-e2e, kube-prod-e2e, kube-policy, compose-example, local-stack-kind, assertions, docs, diff-coverage, mutants]
     # Load-bearing. Without it the implicit `success()` applies, so this job would be *skipped*
     # whenever a covered job failed -- and a skipped check reports success. The gate would go green
     # exactly when the run went red. `crates/micold-core/tests/ci_gate_covers_every_job.rs` asserts
@@ -1590,6 +1625,7 @@ jobs:
           CLIENTE2E: ${{ needs.client-e2e.result }}
           CLIENTE2ESTACK: ${{ needs.client-e2e-stack.result }}
           TEST: ${{ needs.test.result }}
+          TESTEXTRAS: ${{ needs.test-extras.result }}
           # #2382 M4b: the archive job is a Rust job when the plan shards (SHARDS > 1); `fail-fast`
           # is information only (the red check it reacted to blocks by name).
           TESTBUILD: ${{ needs.test-build.result }}
