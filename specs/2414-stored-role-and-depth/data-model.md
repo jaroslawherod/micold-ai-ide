@@ -19,7 +19,7 @@ Existing fields plus `role: Option<Role>`, `#[serde(default, skip_serializing_if
 
 ## WorktreeStanding (`worktree_roles`, `store.rs`)
 
-`BTreeMap<WorktreeId, Standing>`, one entry for each created worktree that has no `ParentLink`. Defaulted (empty) when absent. Written by `worktree_parent::record` even when the placement is `None` (the app path `ops.rs` `record_worktree_parent(.., None)` calls it); a worktree found only by `reconcile` has no entry and reads the migration default. Removed in `retire`, `forget` and `reconcile`, removed with the worktree's id in `retire`/`forget`.
+`BTreeMap<WorktreeId, Standing>`, one entry for each created worktree that has no `ParentLink`. Defaulted (empty) when absent. Written by `worktree_parent::record` even when the placement is `None` (the app path `ops.rs` `record_worktree_parent(.., None)` calls it); a worktree found only by `reconcile` has no entry and reads the migration default. Dropped by `retire` (which `forget` and `reconcile` call for non-live worktrees).
 
 ## Placement (`worktree_parent::Placement`)
 
@@ -37,5 +37,5 @@ Gains `role: Option<Role>` and `depth: Option<u8>` (`#[serde(default)]`, skipped
 
 - create (MCP): `Placement` (worker, depth from `place`), recorded after the depth check passes; refusal records nothing.
 - create (app): link-less, `worktree_roles` entry `Standing::worker(Depth(1))`; a session gets `Standing::worker(depth of its location)`.
-- rename, parent removal, `reconcile`: keep role and depth.
+- rename, parent removal, `reconcile` of live worktrees: keep role and depth.
 - max depth change: touches nothing stored.

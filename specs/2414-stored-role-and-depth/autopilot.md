@@ -38,6 +38,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|---|---|
 | 1 | clarify | FR-004: role of user-created sessions and worktrees | worker | agent-resolved | specs/2286-orchestrator-bots/plan.md#Decisions, M3, M12a |
 | 2 | clarify | FR-007: role of records stored before this feature | worker | agent-resolved | specs/2286-orchestrator-bots/plan.md#Rollout and migration |
+| 3 | plan | Design: role-only `worktree_roles` map for link-less worktrees (not a link to `default`); `Standing` type with a worker-only constructor; builds on #2605 | agent-resolved | research.md R3, R4 |
 
 ## Review rounds
 
@@ -45,7 +46,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | --- | --- | --- | --- | --- | --- |
 | Spec | 1 | spec.md | f4f4824bde6b0c12f0d7c3b9ad84ab78617b67df | a513491217be4fbc6f0c2a586309b78fd26e4514:f4f4824bde6b0c12f0d7c3b9ad84ab78617b67df | CHANGES (3 MAJOR, 2 MINOR; fixed) |
 | Spec | 2 | spec.md | 78ddbc34fee06480c6429ef60b530d9b6f7c2195 | f6ce033e55d09b7e00d3ef2920e47054ac887935:7e721fa909c018c14e7a0386c0fc77406a75497f | CLEAN |
-| Plan | 1 | plan.md, research.md, data-model.md, contracts/, quickstart.md | 38742bf1ca8b2fe00e0ea5ba932db1b197e90f49 | 6caccc489310e2c9e7aba0d4991f7f27e91b62bc:38742bf1ca8b2fe00e0ea5ba932db1b197e90f49 | pending |
+| Plan | 1 | plan.md, research.md, data-model.md, contracts/, quickstart.md | 38742bf1ca8b2fe00e0ea5ba932db1b197e90f49 | 6caccc489310e2c9e7aba0d4991f7f27e91b62bc:38742bf1ca8b2fe00e0ea5ba932db1b197e90f49 | CHANGES (2 MAJOR, 2 MINOR; fixed) |
+| Plan | 2 | fix diff | 364f8fda73624c5d77b528be06c9eed564140790 | 5cad35148d44589934da8fb4e46864178500fbaa:364f8fda73624c5d77b528be06c9eed564140790 | CLEAN |
 
 ## Declined review findings
 
