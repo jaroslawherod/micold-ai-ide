@@ -346,7 +346,7 @@ own jq:
 | --- | --- |
 | `lint`: clippy | `-p <crate>` for the selected crates; `--workspace` when the plan is full, names `*`, or names every crate. `cargo fmt` and clippy of `micold-core` stay workspace-wide. |
 | `test-build`, `test`: the coverage run under nextest | the same selection; `shards` and `shard-matrix` set the number of `test` legs |
-| `test-extra`: build, doctests, core, timed, release budgets | the same selection; the `micold-core` and `micold-daemon` steps (core tests, release budgets, timed history tests) run when the selection has that crate |
+| `test`, last leg: build, doctests, core, timed, release budgets (#2619) | the same selection; the `micold-core` and `micold-daemon` steps (core tests, release budgets, timed history tests) run when the selection has that crate |
 | `client`: Jest | `--findRelatedTests <changed files>`; the whole suite for `*`, an empty list and a full plan |
 | `client-e2e`: Playwright (one job per browser, #2618) | the changed spec files; every spec for `*`; none when the plan lists none (each browser job runs `--project=<browser> --pass-with-no-tests`) |
 
@@ -393,9 +393,10 @@ did not run at all (no result, cancelled) is already blocked. A documentation-on
   browsers, both keyed on `pnpm-lock.yaml`; a hit saves nothing, so a PR no longer duplicates them
   once main's entry stays resident.
 - **No cache shared between jobs.** `lint` builds clippy metadata, `test-build` (or `test` with one
-  shard) an instrumented (`llvm-cov`) build, `test-extra` a plain debug and release build,
+  shard) an instrumented (`llvm-cov`) build, the last `test` leg also a plain debug and release build,
   `linux-daemons` musl targets: no two produce the same artifacts, so each job keeps its own cache.
-  A sharded `test` leg restores no cache: it compiles nothing.
+  A sharded `test` leg restores no cache: it compiles nothing, except the last, which restores the
+  `test` entry for its plain builds and is the only leg that saves it.
 - **nextest.** The core suite, the workspace suite (under `cargo llvm-cov nextest`), the timed
   history tests and the release budgets all run under nextest; the release budgets one test at a
   time (`--test-threads 1`), because they measure wall-clock time. Doctests still run with
@@ -421,17 +422,20 @@ tests are built once and run in parallel legs (#2382):
   `spawn_fd_hygiene`, which compares `/proc/<pid>/exe` (the resolved path) with the compiled one.
   This needs cargo-llvm-cov v0.9.3 or later: older versions find no test binaries in an archive
   built with Cargo 1.100's `build-dir` layout.
-- **`test-extra`** (`core alone, doctests and release budgets`) runs what is not the coverage run,
-  beside the two above: the core alone, the build of the selected crates, the timed history tests,
-  the doctests and the release budgets.
+- **The last `test` leg** (#2619) then runs what is not the coverage run, uninstrumented: the core
+  alone, the build of the selected crates, the timed history tests, the doctests and the release
+  budgets. Each step runs even when an earlier one failed. A sharded leg first deletes the extracted
+  archive to free disk. Until #2619 these steps were a `test-extra` job on a runner of their own.
+  They run with the `test` job's PostgreSQL service and env, and are skipped with the leg when
+  `test-build` fails (which `ci complete` blocks on anyway).
 - **`diff-coverage`** downloads every `lcov-*` artifact and concatenates them; the reader adds up the
   hit counts of a line across records, so the merged file counts a line run by any leg.
 
 With one shard (a narrower selection) `test-build` is skipped and the single `test` leg builds and
 runs its crates itself, as before. `CI_PLAN_SHARDS` in `ci-plan.sh` sets the count for a large
 selection. The shared helper `.github/actions/install-test-tools` installs strace, nextest and
-(optionally) `cargo-llvm-cov` in all three jobs. `ci complete` treats `test-build` as a Rust job
-when `SHARDS` is above 1, and `test-extra` as a Rust job always.
+(optionally) `cargo-llvm-cov` in both jobs. `ci complete` treats `test-build` as a Rust job
+when `SHARDS` is above 1.
 
 ## The merge gate
 
@@ -604,7 +608,7 @@ its peak memory.
 
 - **Critical path**: from the job that finished last, step back along its `needs:` in ci.yml to the
   needed job that finished last. A long *Queued* figure on a path job is runner wait, not work.
-- **Peak memory**: the heavy jobs (lint, client, e2e, test-build, test, test-extra, linux-daemons,
+- **Peak memory**: the heavy jobs (lint, client, e2e, test-build, test, linux-daemons,
   mutants, sandbox, ssh, kube) start `.github/actions/peak-memory` right after checkout. It samples
   the VM's used memory (MemTotal minus MemAvailable, containers included) every 2 s with
   `scripts/ci-peak-memory.sh`, and its post step, which runs even when the job fails, posts the peak
