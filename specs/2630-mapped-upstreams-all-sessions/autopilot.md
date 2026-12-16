@@ -21,7 +21,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|
 | #2651 | design (spec, plan, tasks) | merged | a8abb9476296bf2636e39c7e823c474b11cb7e90 |
 | #2653 | M1 | merged | 5897acaf39fd78877b200dce2b0d40666645ed49 |
-| PR_PLACEHOLDER | M2 | open | — |
+| #2655 | M2 | open | — |
 
 Base: origin/main at 748336af413aabac49ca98abe6ce85ff32e7a12b (no previous PR).
 
@@ -30,7 +30,7 @@ Base: origin/main at 748336af413aabac49ca98abe6ce85ff32e7a12b (no previous PR).
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
 | M1 | T001–T013 | full | Mapping change reaches running locations; restart with refresh in the web client | #2653 | merged |
-| M2 | T014–T023 | full | Binding notice in the app; delete leaves nothing behind | PR_PLACEHOLDER | PR open |
+| M2 | T014–T023 | full | Binding notice in the app; delete leaves nothing behind | #2655 | PR open |
 
 ## Tasks
 
