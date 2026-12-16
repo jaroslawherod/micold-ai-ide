@@ -126,6 +126,7 @@ by: bot
 | `followups` | list | yes | issue numbers or text; empty means none |
 | `cleanup` | text | yes |  |
 | `tokens` | text | no | the Tokens line of the run |
+| `wall` | text | no | the Wall line of the run: total seconds and seconds per kind, from time-report.sh --done-line |
 | `open_items` | list | no | work left: the issue stays open and the bot never cleans it as finished; omit or empty when none |
 
 ```yaml

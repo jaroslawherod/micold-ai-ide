@@ -36,6 +36,16 @@ def host_live():
     return live
 
 
+def elapsed(start, now):
+    """`12m` or `1h05m` between two ISO times, or None when either is missing or unreadable."""
+    try:
+        fmt = "%Y-%m-%dT%H:%M:%SZ"
+        sec = int((datetime.datetime.strptime(now, fmt) - datetime.datetime.strptime(start, fmt)).total_seconds())
+    except (TypeError, ValueError):
+        return None
+    return "%dh%02dm" % (sec // 3600, sec % 3600 // 60) if sec >= 3600 else "%dm" % (max(sec, 0) // 60)
+
+
 def build(ledger, live):
     units = ledger.get("units", [])
     lu = live.get("units", {})
@@ -52,6 +62,9 @@ def build(ledger, live):
         row = {"unit": u["unit"], "issue": u["issue"], "flow": u["flow"], "model": u["model"], "state": u["state"],
                "activity": lu.get(u["unit"], {}).get("activity", "n/a"),
                "checks": lu.get(u["unit"], {}).get("checks", "n/a"), "news": u.get("news", "none")}
+        el = elapsed(u.get("started_at"), live.get("time"))
+        if el:
+            row["activity"] += " (%s)" % el
         if u.get("pr"):
             row["pr"] = u["pr"]
         rep["units"].append(row)
