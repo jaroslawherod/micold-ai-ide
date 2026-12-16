@@ -8,6 +8,7 @@
 #![cfg(unix)]
 
 use std::path::Path;
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use micold_core::work_order::TaskId;
@@ -446,6 +447,161 @@ async fn a_session_holds_its_projects_upstream_credentials_with_its_location_tas
         d.state.task_tokens().held().is_empty(),
         "and no GitHub token"
     );
+    assert_eq!(ws.ask(end(6, &created)).await["type"], "ok");
+}
+
+/// The upstream key the fake upstream of [`fake_upstream`] wants in `X-Api-Key`.
+pub(crate) const UPSTREAM_KEY: &str = "upstream-secret-KEY333";
+
+/// A loopback MCP upstream that answers `200` with the request head it saw when the request
+/// carries `X-Api-Key: <key>`, else `401`; returns its port and the heads it saw.
+pub(crate) fn fake_upstream(key: &'static str) -> (u16, Arc<Mutex<Vec<String>>>) {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let log = Arc::clone(&seen);
+    std::thread::spawn(move || {
+        for mut stream in listener.incoming().flatten() {
+            let mut buf = Vec::new();
+            let mut chunk = [0u8; 1024];
+            while !buf.windows(4).any(|w| w == b"\r\n\r\n") {
+                match stream.read(&mut chunk) {
+                    Ok(0) | Err(_) => break,
+                    Ok(k) => buf.extend_from_slice(&chunk[..k]),
+                }
+            }
+            let head = String::from_utf8_lossy(&buf).into_owned();
+            log.lock().unwrap().push(head.clone());
+            let wanted = format!("x-api-key: {}", key.to_ascii_lowercase());
+            let (status, body) = if head.to_ascii_lowercase().contains(&wanted) {
+                ("200 OK", head)
+            } else {
+                ("401 Unauthorized", "no key".to_owned())
+            };
+            let _ = write!(
+                stream,
+                "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+        }
+    });
+    (port, seen)
+}
+
+/// Binds a tool server (binding files under the returned directory) and a credential relay over
+/// the daemon's own upstream holdings, as `micold-daemon` does at startup: a session started
+/// afterwards gets a binding file with its relay entries.
+pub(crate) async fn serve_tools_and_relay(d: &crate::linked_daemon::Daemon) -> tempfile::TempDir {
+    let bindings = tempfile::tempdir().unwrap();
+    crate::mcp::serve_tool_server(&d.state, bindings.path().to_path_buf()).await;
+    let holdings = Arc::clone(d.state.task_tokens().upstreams());
+    let (relay, listener) = micold_daemon::mcp_relay::Relay::bind(holdings).await.unwrap();
+    let relay = Arc::new(relay);
+    tokio::spawn(micold_daemon::mcp_relay::serve(listener, Arc::clone(&relay)));
+    d.state.set_relay(relay);
+    bindings
+}
+
+/// Adds the upstream credential `name` at the fake upstream on `port` (header `X-Api-Key`) and
+/// maps it to the stand's project.
+pub(crate) async fn map_fake_upstream(ws: &mut Ws, name: &str, port: u16) {
+    let added = ws
+        .ask(
+            json!({"id":81,"type":"add_upstream_credential","name":name,
+            "url":format!("http://127.0.0.1:{port}/mcp"),
+            "auth":{"header":"X-Api-Key"},"value":UPSTREAM_KEY}),
+        )
+        .await;
+    assert_eq!(added["type"], "upstream_credential_list", "{added}");
+    let mapped = ws
+        .ask(json!({"id":82,"type":"map_project_upstreams",
+            "project":"remote:github.com/max-speed/max-speed","names":[name]}))
+        .await;
+    assert_eq!(mapped["type"], "upstream_credential_list", "{mapped}");
+}
+
+/// The binding file the tool server wrote for `session`, parsed, waiting for the start to write it.
+pub(crate) async fn binding_of(d: &crate::linked_daemon::Daemon, session: &str) -> (String, Value) {
+    let id = micold_core::session::SessionId(uuid::Uuid::parse_str(session).unwrap());
+    let path = d.state.tool_server().expect("tool server").binding_file(id);
+    eventually("the session's binding file is written", || path.exists()).await;
+    let text = std::fs::read_to_string(&path).unwrap();
+    let parsed = serde_json::from_str(&text).unwrap();
+    (text, parsed)
+}
+
+/// `GET <url>/echo` through the relay with `token`: the status and the body.
+pub(crate) async fn relay_get(url: &str, token: &str) -> (u16, String) {
+    let rest = url.trim_start_matches("http://");
+    let (host, path) = rest.split_once('/').unwrap();
+    let request = format!(
+        "GET /{path}/echo HTTP/1.1\r\nHost: {host}\r\nAuthorization: Bearer {token}\r\n\
+         Connection: close\r\n\r\n"
+    );
+    crate::mcp::raw_request(host.parse().unwrap(), request.as_bytes()).await
+}
+
+/// #2630 T001 (US1 AS1-2, FR-001, FR-002, FR-004, SC-001, SC-003; research R1): a session created
+/// from the client in a project with a mapped upstream gets a `micold-<name>` entry addressed to
+/// the relay with its location task's token and no secret; a call through it reaches the upstream
+/// with the credential's own header; the hand-over is audited by `orchestrator`, with no value.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_client_created_session_binds_and_calls_its_projects_mapped_upstream() {
+    fake_stream_cli();
+    let s = stand();
+    with_origin(s.home.path(), "https://github.com/max-speed/max-speed.git");
+    let (port, seen) = fake_upstream(UPSTREAM_KEY);
+    let api = Api::start_with_tokens(fast(), |_, _| {}).await;
+    let d = daemon(&api, &s, false).await;
+    let _bindings = serve_tools_and_relay(&d).await;
+    let mut ws = api.client().await;
+    let one = project_of(&mut ws, "max-speed/max-speed").await;
+    map_fake_upstream(&mut ws, "metrics", port).await;
+
+    let created = session(&mut ws, 5, &one).await;
+    let (text, binding) = binding_of(&d, &created).await;
+    let entry = &binding["mcpServers"]["micold-metrics"];
+    let url = d
+        .state
+        .relay()
+        .unwrap()
+        .url_for(&micold_core::upstream_credentials::UpstreamName::parse("metrics").unwrap());
+    assert_eq!(entry["url"], url.as_str(), "{text}");
+    let token = d
+        .state
+        .task_tokens()
+        .upstreams()
+        .entries_of(&TaskId::for_location(&format!("{one}#")))[0]
+        .token
+        .clone();
+    assert_eq!(
+        entry["headers"]["Authorization"],
+        format!("Bearer {token}"),
+        "{text}"
+    );
+    assert!(!text.contains(UPSTREAM_KEY), "a secret in the binding file");
+
+    let (status, body) = relay_get(&url, &token).await;
+    assert_eq!(status, 200, "{body}");
+    let head = seen.lock().unwrap().last().unwrap().to_ascii_lowercase();
+    assert!(head.contains(&format!("x-api-key: {}", UPSTREAM_KEY.to_ascii_lowercase())));
+
+    let audit = crate::ws_upstreams::audit_rows(api.orchestrator.dir.path());
+    let handed: Vec<_> = audit
+        .iter()
+        .filter(|r| r.action == "upstream.handed")
+        .collect();
+    assert_eq!(handed.len(), 1, "{handed:?}");
+    assert_eq!(
+        (handed[0].actor.as_str(), handed[0].target.as_str()),
+        ("orchestrator", "metrics")
+    );
+    assert_eq!(handed[0].detail, "remote:github.com/max-speed/max-speed");
+    for row in &audit {
+        let text = format!("{} {} {} {}", row.actor, row.action, row.target, row.detail);
+        assert!(!text.contains(UPSTREAM_KEY), "{text}");
+    }
     assert_eq!(ws.ask(end(6, &created)).await["type"], "ok");
 }
 
