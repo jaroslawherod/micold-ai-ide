@@ -295,8 +295,8 @@ that the token is refused by the relay and both configuration files are gone.
 - The orchestrator requires a daemon to announce relay support before it hands over credentials, as
   for work orders; a daemon without it keeps today's refusal message for per-project upstreams.
 - "Restart with refresh" is the user's existing manual restart of a session, which already re-runs
-  the binding and resumes the conversation, extended with the upstream entries; no second restart
-  control is added; a crash restart by supervision stays as it is.
+  the binding and resumes the conversation, extended with the upstream entries and exposed to the web client (a client API request and one menu item; the daemon gains no second restart
+  control); a crash restart by supervision stays as it is.
 - The audit actor for a hand-over to an app-started session is `orchestrator`, as for every location
   order today (plan research R8).
 - The CLI resumes a conversation by its existing resume mechanism; providers that cannot resume

@@ -11,8 +11,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2630
 - **Worktree branch**: feat/2630_mapped-mcp-upstreams-do-not-reach-sessions-outside
 - **Started**: 2026-12-16
-- **Phase**: tasks
-- **Next step**: tasks unit (plan review CLEAN after 2 rounds)
+- **Phase**: design PR
+- **Next step**: design PR merge, then M1
 
 ## Pull requests
 
@@ -25,6 +25,8 @@ Base: origin/main at 748336af413aabac49ca98abe6ce85ff32e7a12b (no previous PR).
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
+| M1 | T001–T013 | full | Mapping change reaches running locations; restart with refresh in the web client | — | pending |
+| M2 | T014–T023 | full | Binding notice in the app; delete leaves nothing behind | — | pending |
 
 ## Tasks
 
@@ -50,6 +52,8 @@ Base: origin/main at 748336af413aabac49ca98abe6ce85ff32e7a12b (no previous PR).
 | Review spec | 2 | design | 9c33069455ad86642df8b98303c9f21e542ea063 | 68e0ce06e46afa8f1011b3698ead4dd4c0aa4036:9c33069455ad86642df8b98303c9f21e542ea063 | CLEAN (1 MINOR: no SC for FR-014, not fixed) |
 | Review plan | 1 | design | 5e575e0081018bca758c8e734f4eb43b8b21a9e2 | 9b7250006f18893fa71ad227e41d06504ff9240e:ce00802e6c27b0b00614830c914d3eef6827e0ee | CHANGES: 4 MAJOR, 2 MINOR, all fixed (F1 via D6 narrowing, F2 FR-013/edge case, F3 D5 rewording, F4 R1-pinning test first, F5 R8, F6 quickstart step) |
 | Review plan | 2 | design | 5e575e0081018bca758c8e734f4eb43b8b21a9e2 | 51aa43590f30f5be6c35d86e26e005bdc617dab8:54a626a6e653ec45b41c94a562cfa7d13db095e6 | CLEAN (1 MINOR fixed, prose only: TaskBook::work_order_at named) |
+| Review tasks | 1 | design | d3d74fa72ad3cadf86d55d0cc26ee0e25b5e92be | 94e1e4d1e7236f837cfe09d00422e797d6346691:d3d74fa72ad3cadf86d55d0cc26ee0e25b5e92be | CHANGES: 4 MAJOR, 3 MINOR, all fixed (US1 AS2/FR-004, US2 AS3/AS4, failed hold, e2e first, Satisfies, Verify, file names); analyze I1 spec wording fixed |
+| Review tasks | 2 | design | HEAD | 01403d1cc1f044c6a9b6c1b8f6e850b5031ebc53:d3d74fa72ad3cadf86d55d0cc26ee0e25b5e92be | CLEAN |
 
 ## Declined review findings
 
