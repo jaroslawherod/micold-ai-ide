@@ -270,6 +270,12 @@ merged and its issue closed. Steps 1 to 3 verify that.
 If `delete_worktree` needs user confirmation (`needs_confirmation`) and nobody answers, note it in the
 row and retry on the next tick: once per tick, never in a loop.
 
+A unit removes its own worktree after its `DONE` ([supervised.md](../speckit-autopilot/rules/supervised.md)),
+so this sweep is the fallback for what it left: a worktree its `DONE` says it left, a unit that died
+before deleting, a refused delete. Skip a row whose worktree is already gone. Report all leftovers
+(each with its reason: unconfirmed, dirty, not owned) to the user in one batch per tick, not one
+message per worktree.
+
 ## Heartbeat: check progress periodically and report
 
 Stopgap: the intended design is event driven (the daemon wakes the bot when a child stops, goes idle,
