@@ -13,7 +13,7 @@
 //! `mcp_depth` (#2286 M1) proves `create_worktree` past `session.max_depth` is refused and leaves no branch.
 //! `change` (#2614) proves a running session uses the token its project maps after the settings change.
 //! `resume` (#2614) proves a session the restarted daemon resumes has its project's token.
-//! `mcp_resume` (#2626) proves a session an agent started in a child worktree has its project's token after a daemon restart.
+//! `stateless::child_worktree` (#2626, in `mcp_resume.rs`) proves a session an agent started in a child worktree has its project's token after a daemon restart.
 //! `settings` (#2126 M8) edits a project's Jira settings and proves the next work order applies them.
 
 mod b_flow;
@@ -22,7 +22,6 @@ mod flow;
 mod git_author;
 mod issue_tracker;
 mod mcp_depth;
-mod mcp_resume;
 mod mcp_structured;
 mod migration;
 mod pairs;

@@ -35,7 +35,7 @@ done
 
 #[test]
 fn a_child_worktree_session_resumed_after_a_daemon_restart_gets_its_projects_token() {
-    let Some(cluster) = cluster_or_skip("tokens::mcp_resume") else {
+    let Some(cluster) = cluster_or_skip("tokens::stateless::child_worktree") else {
         return;
     };
     let _alone = claude_sessions_lock();

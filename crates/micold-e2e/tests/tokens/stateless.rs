@@ -12,6 +12,12 @@ use serde_json::{json, Value};
 
 use crate::support::{cloned_project, forget_tokens_of, ready, restart_daemon, Api, DAEMONS};
 
+/// #2626 restarts daemon-0, so it runs here with the other restart cases (the tokens shard's
+/// `stateless::` filter): among the other tests its restart, on top of theirs, put the container
+/// in kubelet's crash backoff while their sockets were open.
+#[path = "mcp_resume.rs"]
+mod child_worktree;
+
 const OWN: &str = "fake-good-initech-0123456789";
 const URL: &str = "https://github.com/initech/core";
 const DATA: &str = "/var/lib/micold-daemons/daemon-0/daemon";
