@@ -33,19 +33,19 @@ Base: origin/main at 748336af413aabac49ca98abe6ce85ff32e7a12b (no previous PR).
 
 | Task | Assignee (unit, session) | Model, effort | Executes | State | PR | Gates run | Gates excluded |
 |---|---|---|---|---|---|---|---|
-| T001 | M1 unit | opus, high | unit | pending | — | scoped-gate.sh (fmt, clippy, tests of changed crates); targeted orchestrator tests | full gate, workspace tests: CI; sandbox real-runtime: CI on demand |
-| T002 | M1 unit | opus, high | unit | pending | — | scoped-gate.sh (fmt, clippy, tests of changed crates); targeted orchestrator tests | full gate, workspace tests: CI; sandbox real-runtime: CI on demand |
-| T003 | M1 unit | opus, high | unit | pending | — | scoped-gate.sh (fmt, clippy, tests of changed crates); targeted orchestrator tests | full gate, workspace tests: CI; sandbox real-runtime: CI on demand |
-| T004 | M1 unit | opus, high | unit | pending | — | scoped-gate.sh (fmt, clippy, tests of changed crates); targeted orchestrator tests | full gate, workspace tests: CI; sandbox real-runtime: CI on demand |
-| T005 | M1 unit | opus, high | unit | pending | — | mise run test-core; scoped-gate.sh | full gate, workspace tests: CI; sandbox real-runtime: CI on demand |
-| T006 | M1 unit | opus, high | unit | pending | — | scoped-gate.sh (fmt, clippy, tests of changed crates); targeted orchestrator tests | full gate, workspace tests: CI; sandbox real-runtime: CI on demand |
-| T007 | M1 unit | opus, high | unit | pending | — | mise run test-core; mise run api-types; scoped-gate.sh | full gate, workspace tests: CI; sandbox real-runtime: CI on demand |
-| T008 | M1 unit | opus, high | unit | pending | — | scoped-gate.sh (fmt, clippy, tests of changed crates); targeted orchestrator tests | full gate, workspace tests: CI; sandbox real-runtime: CI on demand |
-| T009 | M1 unit | opus, high | unit | pending | — | scoped-gate.sh (fmt, clippy, tests of changed crates); targeted orchestrator tests | full gate, workspace tests: CI; sandbox real-runtime: CI on demand |
+| T001 | M1 unit (worker) | opus, high | worker | done | — | scoped-gate.sh (fmt, clippy, tests of changed crates); targeted orchestrator tests (green: ws_session_token 11, ws_upstreams 10; clippy clean) | full gate, workspace tests: CI; sandbox real-runtime: CI on demand |
+| T002 | M1 unit (worker) | opus, high | worker | done | — | scoped-gate.sh (fmt, clippy, tests of changed crates); targeted orchestrator tests (green: ws_session_token 11, ws_upstreams 10; clippy clean) | full gate, workspace tests: CI; sandbox real-runtime: CI on demand |
+| T003 | M1 unit (worker) | opus, high | worker | done | — | scoped-gate.sh (fmt, clippy, tests of changed crates); targeted orchestrator tests (green: ws_session_token 11, ws_upstreams 10; clippy clean) | full gate, workspace tests: CI; sandbox real-runtime: CI on demand |
+| T004 | M1 unit (worker) | opus, high | worker | done | — | scoped-gate.sh (fmt, clippy, tests of changed crates); targeted orchestrator tests (green: ws_session_token 11, ws_upstreams 10; clippy clean) | full gate, workspace tests: CI; sandbox real-runtime: CI on demand |
+| T005 | M1 unit (worker) | opus, high | worker | running | — | mise run test-core; scoped-gate.sh | full gate, workspace tests: CI; sandbox real-runtime: CI on demand |
+| T006 | M1 unit (worker) | opus, high | worker | running | — | scoped-gate.sh (fmt, clippy, tests of changed crates); targeted orchestrator tests | full gate, workspace tests: CI; sandbox real-runtime: CI on demand |
+| T007 | M1 unit (worker) | opus, high | worker | running | — | mise run test-core; mise run api-types; scoped-gate.sh | full gate, workspace tests: CI; sandbox real-runtime: CI on demand |
+| T008 | M1 unit (worker) | opus, high | worker | running | — | scoped-gate.sh (fmt, clippy, tests of changed crates); targeted orchestrator tests | full gate, workspace tests: CI; sandbox real-runtime: CI on demand |
+| T009 | M1 unit (worker) | opus, high | worker | running | — | scoped-gate.sh (fmt, clippy, tests of changed crates); targeted orchestrator tests | full gate, workspace tests: CI; sandbox real-runtime: CI on demand |
 | T010 | M1 unit | opus, high | unit | pending | — | mise run client-test | Rust gates: no Rust change |
 | T011 | M1 unit | opus, high | unit | pending | — | mise run client-test; tsc, eslint | Rust gates: no Rust change |
 | T012 | M1 unit | opus, high | unit | pending | — | e2e crate compiles (scoped-gate.sh); client-e2e if stack available | e2e full run: CI client-e2e-stack |
-| T013 | M1 unit | opus, high | unit | pending | — | check-doc-set-complete.sh | Rust and client gates: docs only |
+| T013 | M1 unit (worker) | sonnet | worker | done | — | check-doc-set-complete.sh | Rust and client gates: docs only |
 
 ## Decisions
 
@@ -57,6 +57,7 @@ Base: origin/main at 748336af413aabac49ca98abe6ce85ff32e7a12b (no previous PR).
 | D4 | clarify | How long does a skip notice stay? | Until the next start or refresh; a fully bound start clears it (FR-010) | agent-resolved | spec.md Key Entities, US3 AS4 |
 | D5 | plan | App-started sessions already hold upstreams via their location task (#2175 M17); keep per-session tokens (FR-002)? | No: reuse the location task's shared token; spec Background, FR-002, FR-012, Key Entities, edge case amended. Gaps fixed instead: map change re-orders locations, restart_session request, binding notice | agent-resolved | directory.rs `hold_location` + `with_upstreams`; tests/orchestrator/ws_session_token.rs `a_session_holds_its_projects_upstream_credentials_with_its_location_task`; research.md R1 |
 | D6 | plan | Sessions started without a location order (run groups, review sends, worktree-definition starts, agent sessions from a work-order session or untasked location) never get upstreams at start (review plan r1 F1): fix or narrow? | Narrow FR-001; restart with refresh (restart_session begins the location task) is their cure; automatic path is a follow-up issue | agent-resolved | state.rs `share_held_task` filters `is_location`; runs.rs/ops.rs `create_session_with_prompt`; research.md R7 |
+| D7 | M1 | A crash respawn re-reads the relay entries from the location task's current holdings (`state.rs` `tool_server_binding(respawn=true)` calls `with_relay_servers`); does US2 AS4 "keeps the configuration it started with" require freezing the binding file? | No: AS4 and FR-008 mean the crash respawn keeps its current behaviour (bound stays bound, unbound stays unbound whatever the toggle says); its relay entries follow the location's holdings as for work-order tasks today, and an old entry would carry a token FR-009 refuses anyway. Daemon unchanged (plan). A13 tests the kept binding state; AS4 wording clarified | agent-resolved | state.rs 2548-2590; plan.md:79; spec FR-008 "keep its current behaviour" |
 
 ## Review rounds
 

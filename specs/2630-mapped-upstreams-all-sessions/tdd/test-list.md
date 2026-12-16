@@ -29,7 +29,7 @@ step: only targeted tests run locally, CI runs the suite.
 | A10 | Restart in a work-order location keeps one entry per name (hold skipped) | `tests/orchestrator/ws_session_token.rs` | FR-005 | T006, T008, T009 | TODO |
 | A11 | Unknown daemon or session is `not_found`; daemon without `mcp-relay/1` and a mapped project is `upstream_unsupported` | `tests/orchestrator/ws_session_token.rs` | contracts/client-api.md | T006, T009 | TODO |
 | A12 | Tool server off at start, then on: `restart_session` binds `micold` and `micold-<name>` | `tests/orchestrator/ws_session_token.rs` | US2 AS3, FR-008 | T006, T009 | TODO |
-| A13 | Crash respawn after a new mapping keeps the start-time binding file | `tests/orchestrator/ws_session_token.rs` | US2 AS4 | T006 | TODO |
+| A13 | Crash respawn keeps the start-time binding state: a session unbound at start (tool server off) stays unbound after the tool server is turned on (D7) | `tests/orchestrator/ws_session_token.rs` | US2 AS4 | T006 | TODO |
 | A14 | A refused or failed hold fails `restart_session`; the session is neither stopped nor restarted | `tests/orchestrator/ws_session_token.rs` | FR-007 | T006, T009 | TODO |
 | A15 | A daemon-side start makes no orchestrator request; no credential value in files or logs | `tests/orchestrator/ws_session_token.rs` | FR-013, SC-003 | T006 | TODO |
 | U2 | `TaskBook::work_order_at(daemon, identity, dir)` returns the non-location task booked for that worktree dir, none for a location task or another dir | `src/orchestrator/task_book.rs` unit tests | FR-005 | T008 | DONE |
