@@ -69,6 +69,7 @@ US2 split along its scenarios (2.1–2.4/2.6 vs 2.5/2.7): ~23 tasks. US3 kept wh
 | Review B M2 | 1 | M2 | 1bd22318ccadeb0d35356ddfae97e743d2691729 | 179e165037fe7cc8c00a610c38671525237255c8:c101a93a5b631ec0a2ccef0266d76ffdce11f05b | MINOR-ONLY after prose-only fixes: drift-M2.md, gates, cycle-log rows; ws_rate_limit 6 passed run by unit |
 | Review A M2 | 2 | M2 | d8d4ad2f13f6ec21563d9133557450f76a87700b | f704a288a5e68af3a1ccb0463b6bed0f29e78e39:3ccc66f528aba604e4f689300bf4d85660c3bb2a | CLEAN (fix diff since 1bd22318c: mock test 20b16229f, merge resolution ApiOptions jira+limits; scoped, sonnet; no findings) |
 | Review B M2 | 2 | M2 | d8d4ad2f13f6ec21563d9133557450f76a87700b | f704a288a5e68af3a1ccb0463b6bed0f29e78e39:3ccc66f528aba604e4f689300bf4d85660c3bb2a | MINOR-ONLY (fix diff, sonnet): F1 drift-M2.md lacked mockProjects.test.ts, fixed prose only; jest rateLimitNext 1 passed |
+| B (conformance, sonnet) | 2 | M3 | 769bd106ea06c4ca6a41da1aad79b4e71ece7f63 | e56707617ec0cb1d16227d953f941c6b60306946:769bd106ea06c4ca6a41da1aad79b4e71ece7f63 | MINOR-ONLY request test does not assert the cap (optional) |
 
 ## Declined review findings
 
