@@ -28,7 +28,7 @@ shapes:
 | `sandbox against a real runtime (linux)` | [on demand](#e2e-on-demand) on a pull request (#2527: ~19 min); main pushes, nightly and dispatch always | **skipped** |
 | `remote daemon over a real sshd (linux)` | runs on main pushes and nightly; on a pull request only with [daemon-runtime paths](#path-gated-jobs) or `full-ci` | **skipped** |
 | `web client` | runs on the nightly; on a pull request or main push only with [web client paths](#path-gated-jobs) or when the plan needs it | **skipped** |
-| `orchestrator end to end on kind` (3 shards), `local stack on kind`, `web client e2e on the real stack` | [on demand](#e2e-on-demand) on a pull request; main pushes, nightly and dispatch always | **skipped** |
+| `e2e images, built once`, `orchestrator end to end on kind` (4 shards), `production path`, `network policy` and `compose example` (they load its images), `local stack on kind`, `web client e2e on the real stack` | [on demand](#e2e-on-demand) on a pull request; main pushes, nightly and dispatch always | **skipped** |
 | `docs check` | runs | **runs** |
 | `ci complete` | runs | runs |
 
@@ -628,8 +628,10 @@ build passed. The skipped jobs are shown as skipped precisely so the two are nev
 
 ## E2E on demand
 
-The e2e jobs (#2475) are `orchestrator end to end on kind` (shards `base`, `auth`, `tokens`),
-`local stack on kind` and `web client e2e on the real stack`. They take 13 to 35 minutes each, so a
+The e2e jobs (#2475) are `e2e images, built once` (#2473: it compiles and builds every image the
+others use, see [kube-e2e.md](kube-e2e.md)), `orchestrator end to end on kind` (shards `base`, `auth`, `tokens`,
+`pod`), `local stack on kind` and `web client e2e on the real stack`. They took 13 to 35 minutes each before
+the images were built once, so a
 pull request does not run them by default: classify's `run_e2e` output is false there and they are
 skipped, not failed. `sandbox against a real runtime` (~19 min, #2527) follows the same rule: the
 `micold-daemon-runtime` path gate fired on nearly every Rust change, so it now runs on `run-e2e`, and
