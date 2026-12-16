@@ -483,9 +483,9 @@ value. No line means the session is fully bound.
 
 | Notice | What it means | What you can do |
 |---|---|---|
-| MCP binding turned off | The daemon has MCP binding disabled. | Turn it on in the daemon's configuration, then restart and refresh. |
+| MCP tools turned off | **Let AI sessions manage worktrees and sessions** is off under Settings → Environment. | Turn it on, then restart and refresh. |
 | Not supported | The daemon or the agent cannot take the MCP configuration; the line gives the reason. | Update the daemon or agent as the reason says, then restart and refresh. |
-| Name taken | A file of that name already exists, so the binding was not written. | Rename or remove the named file, then restart and refresh. |
+| Name taken | Your own configuration in the named file (for example `~/.claude.json` or `.mcp.json`) already defines an MCP server named `micold`. | Rename or remove that `micold` entry, not the file, then restart and refresh. |
 | Tool server not running | The daemon's own tool server was not up when the session started. | Check the daemon, then restart and refresh. |
 | Binding file not written | The binding file could not be written; the line gives the error. | Fix the cause (for example disk space or permissions), then restart and refresh. |
 | Not bound when it started | The session started before binding was possible. | Choose *Restart and refresh configuration* to bind it. |

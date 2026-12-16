@@ -12,7 +12,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/2630_mapped-mcp-upstreams-do-not-reach-sessions-outside
 - **Started**: 2026-12-16
 - **Phase**: M2
-- **Next step**: M2 handover: continue T018 (daemon notice map), see Handover
+- **Previous PR merge SHA (M1, #2653)**: 5897acaf39fd78877b200dce2b0d40666645ed49
+- **Next step**: M2 verify (scoped gate, review A high, review B), then PR
 
 ## Pull requests
 
@@ -48,15 +49,15 @@ Base: origin/main at 748336af413aabac49ca98abe6ce85ff32e7a12b (no previous PR).
 | T012 | M1 unit (worker) | sonnet | worker | done | #2653 | e2e crate compiles (scoped-gate.sh); client-e2e if stack available (e2e crate compiles, clippy clean; tsc+eslint on spec clean; runs left to CI (kind tokens suite, client-e2e)) | e2e full run: CI client-e2e-stack |
 | T013 | M1 unit (worker) | sonnet | worker | done | #2653 | check-doc-set-complete.sh | Rust and client gates: docs only |
 | T014 | M2 unit | opus, high | unit | done | — | scoped-gate.sh (fmt, clippy, tests of changed crates); mise run test-core; targeted daemon tests | full gate, workspace tests: CI; sandbox real-runtime: CI on demand |
-| T015 | M2 unit | opus, high | unit | running | — | scoped-gate.sh (fmt, clippy, tests of changed crates); mise run test-core; targeted daemon tests | full gate, workspace tests: CI; sandbox real-runtime: CI on demand |
+| T015 | M2 unit | opus, high | unit | done | — | scoped-gate.sh (fmt, clippy, tests of changed crates); mise run test-core; targeted daemon tests | full gate, workspace tests: CI; sandbox real-runtime: CI on demand |
 | T016 | M2 unit | opus, high | unit | done | — | scoped-gate.sh (fmt, clippy, tests of changed crates); mise run test-core; targeted daemon tests | full gate, workspace tests: CI; sandbox real-runtime: CI on demand |
-| T017 | M2 unit | opus, high | unit | running (api-types left) | — | scoped-gate.sh (fmt, clippy, tests of changed crates); mise run test-core; targeted daemon tests; mise run api-types | full gate, workspace tests: CI; sandbox real-runtime: CI on demand |
-| T018 | M2 unit | opus, high | unit | running | — | scoped-gate.sh (fmt, clippy, tests of changed crates); mise run test-core; targeted daemon tests | full gate, workspace tests: CI; sandbox real-runtime: CI on demand |
-| T019 | M2 unit (worker) | opus, high | worker | running | — | mise run client-test; tsc, eslint | Rust gates: no Rust change |
-| T020 | M2 unit (worker) | opus, high | worker | running | — | mise run client-test; tsc, eslint | Rust gates: no Rust change |
-| T021 | M2 unit (worker) | opus, high | worker | running | — | tsc, eslint on the spec | e2e run: CI client-e2e-stack (needs the stack) |
-| T022 | M2 unit (worker) | opus, high | worker | running | — | targeted orchestrator tests (ws_session_token); scoped-gate.sh | full gate, workspace tests: CI; sandbox real-runtime: CI on demand |
-| T023 | M2 unit | opus, high | unit | running | — | check-doc-set-complete.sh | Rust and client gates: docs only |
+| T017 | M2 unit | opus, high | unit | done | — | scoped-gate.sh (fmt, clippy, tests of changed crates); mise run test-core; targeted daemon tests; mise run api-types | full gate, workspace tests: CI; sandbox real-runtime: CI on demand |
+| T018 | M2 unit | opus, high | unit | done | — | scoped-gate.sh (fmt, clippy, tests of changed crates); mise run test-core; targeted daemon tests | full gate, workspace tests: CI; sandbox real-runtime: CI on demand |
+| T019 | M2 unit (worker) | sonnet (worker) | worker | done | — | mise run client-test; tsc, eslint | Rust gates: no Rust change |
+| T020 | M2 unit (worker) | sonnet (worker) | worker | done | — | mise run client-test; tsc, eslint | Rust gates: no Rust change |
+| T021 | M2 unit (worker) | sonnet (worker) | worker | done | — | tsc, eslint on the spec | e2e run: CI client-e2e-stack (needs the stack) |
+| T022 | M2 unit (worker) | sonnet (worker) | worker | done | — | targeted orchestrator tests (ws_session_token); scoped-gate.sh | full gate, workspace tests: CI; sandbox real-runtime: CI on demand |
+| T023 | M2 unit | opus, high | unit | done | — | check-doc-set-complete.sh | Rust and client gates: docs only |
 
 ## Decisions
 
@@ -103,30 +104,15 @@ Base: origin/main at 748336af413aabac49ca98abe6ce85ff32e7a12b (no previous PR).
 
 ## Handover
 
-Done (committed in this handover commit): T014+T016 core `BindingNotice` + `From<&SkipReason>` (test
-`every_skip_reason_has_a_notice_naming_only_names_and_files`), T017 wire field
-`SessionSummary.binding_notice` + client `Session.binding_notice: Option<ClientBindingNotice>` (D11),
-all struct literals filled (`directory.rs` maps it), protocol 113 -> 114 (version.rs, schema_hash.rs,
-protocol_roundtrip version test). `cargo check --workspace --all-targets` green; core main tests for
-roundtrip/schema_hash/vectors green. Outer test A16 written and red (ws_upstreams.rs, cycle 15).
+None.
 
-Next, in order:
-1. `mise run api-types` (TS types + `packages/protocol/schema/client-api.schema.json`; the core test
-   `client_api_schema::the_checked_in_schema_equals_the_generated_one` is red until then).
-2. T015/T018 in `crates/micold-daemon/src/state.rs`: `Inner.binding_notices: HashMap<SessionId,
-   BindingNotice>`; set in `tool_server_launch_for` (Err -> `Some(from(&reason))`, Ok -> None unless
-   relay skipped); `with_relay_servers` returns the `RelayUnavailable` reason too (keep the warn log);
-   fill the summary where `env_received` is (state.rs ~4101); remove where `env_received` is removed
-   (~8029, ~9597, ~9803). Tests: U5-U7 in `tests/mcp_binding_spawn.rs` (add a notice assertion via
-   `catalog_snapshot()` summary to the existing skip tests; a bound start clears; U222 respawn shows
-   `unbound_at_start`), then make A16 green.
-3. T019-T021 client + e2e (worker), T023 docs, amend data-model.md/contracts for D11.
-4. T022: an autopilot-worker (sonnet) was dispatched to add delete clean-up tests to
-   `crates/micold-daemon/tests/orchestrator/ws_session_token.rs` and was still running at handover;
-   its edits are uncommitted in the tree. Check `git status`/`git diff` of that file, run
-   `scripts/build-lock.sh cargo test -p micold-daemon --test orchestrator ws_session_token`, record A17.
-5. verify.md (scoped gate + review A high, review B), pr.md. No PR open yet. Scratch helper:
-   `/tmp/u2630/run.sh <name> <cmd>` runs detached, log ends `RUN_EXIT=`.
+Part 2 notes: T015's tests live in `crates/micold-daemon/tests/mcp_binding_spawn.rs` (U5-U7 plus
+`a_bound_start_clears_the_notice_an_unbound_one_left`), not in `state.rs`'s lib tests: the skip
+paths need the spawn sandbox there. A16 needed an AI-CLI session (a terminal session's CLI is killed
+and removed, which drops its notice, as intended). T021 runs on the mock export: the mock has no
+relay, so `restartSession` sets `relay_unavailable` for mapped upstreams. Local `client-e2e` cannot
+launch Chromium here (libglib missing): CI runs it. D11 written into data-model.md and
+contracts/client-api.md.
 
 ## Open escalation
 
