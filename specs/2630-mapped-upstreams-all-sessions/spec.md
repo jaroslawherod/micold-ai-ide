@@ -99,7 +99,9 @@ and that the new `micold-<name>` server is in its MCP configuration.
    in Settings), **When** the user turns the tool server on and restarts it with refresh, **Then**
    the session is bound like a fresh start, rather than staying unbound as a crash restart does.
 4. **Given** a session whose process crashes, **When** supervision restarts it, **Then** it keeps
-   the configuration it started with, as today (a crash restart is not a refresh).
+   its binding as it started, as today: a session unbound at start stays unbound, and a bound one
+   keeps its relay entries following its location's holdings (a crash restart is not a refresh;
+   ledger D7).
 
 ---
 

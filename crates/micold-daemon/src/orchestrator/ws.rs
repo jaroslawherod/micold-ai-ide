@@ -1203,6 +1203,13 @@ impl Connection {
                     .map_err(|e| Box::new(e.to_message(id)))?;
                 ServerBody::Ok
             }
+            RequestBody::RestartSession { daemon, session } => {
+                self.directory
+                    .restart_session(&daemon, &session)
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::Ok
+            }
             RequestBody::DismissLostToOom { daemon, session } => {
                 self.directory
                     .dismiss_lost_to_oom(&daemon, &session)
@@ -1459,8 +1466,22 @@ impl Connection {
             }
             RequestBody::MapProjectUpstreams { project, names } => {
                 let actor = self.actor();
-                self.upstreams(id, move |s| s.upstreams.map(&actor, &project, &names))
-                    .await?
+                let identity = project.trim().to_owned();
+                let changed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+                let seen = Arc::clone(&changed);
+                let body = self
+                    .upstreams(id, move |s| {
+                        let (rows, changed) = s.upstreams.map(&actor, &project, &names)?;
+                        seen.store(changed, std::sync::atomic::Ordering::Relaxed);
+                        Ok(rows)
+                    })
+                    .await?;
+                // A changed set re-orders the project's running locations (#2630, FR-006,
+                // FR-009, research R2): a new upstream is held, an unmapped one's token dropped.
+                if changed.load(std::sync::atomic::Ordering::Relaxed) {
+                    self.directory.project_upstreams_changed(&identity).await;
+                }
+                body
             }
             RequestBody::ListProjectRegistry => self.registry(id, |s| s.registry()).await?,
             RequestBody::UpdateProject { project, patch } => {

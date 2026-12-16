@@ -225,6 +225,17 @@ pub trait LinkDirectory: Send + Sync {
         let _ = (daemon, session);
         async { Err(unsupported()) }.boxed()
     }
+    /// Restart a session with a configuration refresh (#2630, FR-007): its location's task gets
+    /// its order again with what the project maps now, a live session is stopped, and it starts
+    /// again resuming its conversation.
+    fn restart_session<'a>(
+        &'a self,
+        daemon: &'a str,
+        session: &'a str,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        let _ = (daemon, session);
+        async { Err(unsupported()) }.boxed()
+    }
     /// Set (`Some`) or clear (`None` or blank) a session's display name (#2061, FR-013).
     fn rename_session<'a>(
         &'a self,
@@ -367,6 +378,12 @@ pub trait LinkDirectory: Send + Sync {
     /// The settings of project `identity` (the registry's id) changed, its token mapping among
     /// them (#2614): work in hand there is handed the token the project maps now.
     fn project_changed<'a>(&'a self, identity: &'a str) -> BoxFuture<'a, ()> {
+        let _ = identity;
+        async {}.boxed()
+    }
+    /// The upstream credentials mapped to project `identity` changed, nothing else (#2630, FR-006):
+    /// work in hand there is handed them; its git token stays, being still the one mapped.
+    fn project_upstreams_changed<'a>(&'a self, identity: &'a str) -> BoxFuture<'a, ()> {
         let _ = identity;
         async {}.boxed()
     }
@@ -1636,6 +1653,63 @@ impl InProcess {
         Ok(())
     }
 
+    /// Restart a session with a configuration refresh (#2630, FR-007, research R3): its location's
+    /// task gets its order again with what the project maps now (`Hold::Change` when the book lists
+    /// the task, else `Hold::Begin`), unless a work order holds the worktree (FR-005: that order
+    /// carries its upstreams); a refused or failed hold fails the request before anything is
+    /// stopped. Then a live session is stopped and started again with `SessionRestart`, which binds
+    /// afresh and resumes the conversation (FR-008).
+    async fn restart(&self, daemon: &str, session: &str) -> Result<(), ApiError> {
+        let (mut conversation, catalog) = self.welcome(daemon).await?;
+        let (project, summary) =
+            find_session(&catalog, session).ok_or_else(|| no_session(session))?;
+        let dir = summary.worktree_dir.as_deref().unwrap_or("");
+        let identity = project.identity.as_str();
+        let tasks = self.shared.tasks();
+        if tasks.work_order_at(daemon, identity, dir).is_none() {
+            let id = project_id(project);
+            let task = TaskId::for_location(&location_id(&id, Some(dir)));
+            let booked = tasks
+                .held_of(identity)
+                .iter()
+                .any(|r| r.daemon == daemon && r.task == task);
+            let hold = if booked { Hold::Change } else { Hold::Begin };
+            self.hold_location(
+                &mut conversation,
+                daemon,
+                &id,
+                &Placed::of(project),
+                dir,
+                hold,
+            )
+            .await?;
+        }
+        let id = summary.id;
+        if summary_is_hosted(&summary.lifecycle) {
+            conversation
+                .send(&ClientMsg::SessionStop { session: id })
+                .map_err(missing)?;
+        }
+        conversation
+            .send(&ClientMsg::SessionRestart {
+                session: id,
+                allow_additional_session: true,
+            })
+            .map_err(missing)?;
+        // Leaving drops the link: wait until the daemon has read the restart; a closed link or no
+        // answer in time fails the request (`ok` promises the daemon read it).
+        conversation
+            .send(&ClientMsg::Ping { nonce: 1 })
+            .map_err(missing)?;
+        within(
+            LIST_DEADLINE,
+            answer(&mut conversation, |m| {
+                matches!(m, DaemonMsg::Pong { .. }).then_some(())
+            }),
+        )
+        .await
+    }
+
     /// Clear a session's "lost to OOM" marker on its daemon (#2383, FR-011). The daemon answers by
     /// pushing the catalog, so the request is fire-and-forget once the session is known.
     async fn dismiss_oom(&self, daemon: &str, session: &str) -> Result<(), ApiError> {
@@ -2195,8 +2269,10 @@ impl InProcess {
     /// one where none was) to the sessions already there: they keep the task's socket and ask it
     /// on their next git command. A task is told on its own conversation, kept until the daemon
     /// answers; a session started with no task (the project mapped nothing then) has no socket to
-    /// serve and takes it on its next start.
-    async fn rehold_project(&self, identity: &str) {
+    /// serve and takes it on its next start. `upstreams_only`: only the project's upstream mapping
+    /// changed, so a daemon refusing it `upstream_unsupported` keeps serving the git token it holds,
+    /// which is still the one the project maps (#2630 review A F1).
+    async fn rehold_project(&self, identity: &str, upstreams_only: bool) {
         for row in self.shared.tasks().held_of(identity) {
             let found = Placed {
                 identity: &row.identity,
@@ -2216,6 +2292,10 @@ impl InProcess {
             }
             .await;
             if let Err(err) = sent {
+                if upstreams_only && err.reason.as_deref() == Some("upstream_unsupported") {
+                    tracing::warn!(daemon = %row.daemon, project = %row.project, error = %err.message, "a running location was not handed its project's new upstreams; it keeps its git token");
+                    continue;
+                }
                 tracing::warn!(daemon = %row.daemon, project = %row.project, error = %err.message, "a running location was not handed its project's new token");
                 // The new order was refused (an ambiguous choice, an upstream the daemon cannot
                 // take): the old token must not go on being served, nor the note point at it.
@@ -4348,6 +4428,14 @@ impl LinkDirectory for InProcess {
         self.end(daemon, session).boxed()
     }
 
+    fn restart_session<'a>(
+        &'a self,
+        daemon: &'a str,
+        session: &'a str,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        self.restart(daemon, session).boxed()
+    }
+
     fn confirmations(&self) -> Vec<PendingConfirmation> {
         self.watches.confirmations()
     }
@@ -4517,7 +4605,11 @@ impl LinkDirectory for InProcess {
     }
 
     fn project_changed<'a>(&'a self, identity: &'a str) -> BoxFuture<'a, ()> {
-        self.rehold_project(identity).boxed()
+        self.rehold_project(identity, false).boxed()
+    }
+
+    fn project_upstreams_changed<'a>(&'a self, identity: &'a str) -> BoxFuture<'a, ()> {
+        self.rehold_project(identity, true).boxed()
     }
 
     fn forget_project<'a>(

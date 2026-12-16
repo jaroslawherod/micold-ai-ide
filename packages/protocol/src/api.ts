@@ -52,6 +52,8 @@ export interface OrchestratorApi {
   createSession(where: LocationRef, kind: NewSessionKind, options?: { structured?: boolean; prompt?: string; permissionMode?: PermissionMode }): Promise<SessionId>;
   /** Stops a session on its daemon; an ended or unknown one resolves too. */
   endSession(ref: TerminalRef): Promise<void>;
+  /** Restarts a session so it re-reads its configuration, mapped MCP upstreams included (#2630); resolves once the daemon did. */
+  restartSession(ref: TerminalRef): Promise<void>;
   /** Clears a session's "lost to OOM" marker (#2383 FR-011); the feed upserts the session without it. */
   dismissLostToOom(ref: TerminalRef): Promise<void>;
   /** Sets a session's display name, or clears it with `null` (#2061 FR-013); the feed upserts it. */

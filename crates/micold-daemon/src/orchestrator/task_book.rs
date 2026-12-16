@@ -314,6 +314,21 @@ impl TaskBook {
             .collect()
     }
 
+    /// The work-order task (not a location's) `daemon` holds for project `identity` in the worktree
+    /// directory `dir`: a session there gets its upstreams from that order (#2630, FR-005).
+    pub fn work_order_at(&self, daemon: &str, identity: &str, dir: &str) -> Option<TaskRow> {
+        self.lock()
+            .rows
+            .values()
+            .find(|r| {
+                !r.task.is_location()
+                    && r.daemon == daemon
+                    && r.identity.as_str() == identity
+                    && r.dir == dir
+            })
+            .cloned()
+    }
+
     /// The user restarts an interrupted task: its row, now pending again; `None` when it is not
     /// interrupted (a second click, a task already restarted).
     pub fn restart(&self, daemon: &str, task: &TaskId) -> Option<TaskRow> {
@@ -398,6 +413,39 @@ mod tests {
             &ProjectIdentity::default(),
             Path::new("/p"),
             dir,
+        );
+    }
+
+    /// #2630 T008: a work order's task is found by its worktree directory; a location's task, or
+    /// another directory, daemon or project, is not.
+    #[test]
+    fn work_order_at_finds_the_work_order_task_of_a_worktree_dir() {
+        let book = TaskBook::default();
+        let project = ProjectIdentity::new("remote:x/y").unwrap();
+        let order = TaskId::new("order-1");
+        book.begin("d1", &order, "d1:p", &project, Path::new("/p"), "w1");
+        book.begin("d1", &task("loc"), "d1:p", &project, Path::new("/p"), "w2");
+        let found = book.work_order_at("d1", "remote:x/y", "w1").map(|r| r.task);
+        assert_eq!(found, Some(order));
+        assert_eq!(
+            book.work_order_at("d1", "remote:x/y", "w2"),
+            None,
+            "a location task"
+        );
+        assert_eq!(
+            book.work_order_at("d1", "remote:x/y", "w3"),
+            None,
+            "another dir"
+        );
+        assert_eq!(
+            book.work_order_at("d2", "remote:x/y", "w1"),
+            None,
+            "another daemon"
+        );
+        assert_eq!(
+            book.work_order_at("d1", "remote:x/z", "w1"),
+            None,
+            "another project"
         );
     }
 

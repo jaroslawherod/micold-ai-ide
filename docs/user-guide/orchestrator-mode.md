@@ -449,11 +449,31 @@ holds the secret. The orchestrator keeps it; the daemon adds it on each call.
    told at once.
 2. Map the credential to the projects that may use it (*Upstreams of each project*). A project with
    none gets none, and a daemon is handed only the credentials of the project it works on.
-3. A session on such a project finds one extra MCP server per credential in its tool list
-   (`micold-<name>`): a local address and a per-session token, nothing else. The daemon forwards each
-   call to the real server with the real header, streams the answer back and refuses any call that
-   carries another token. The token stops working when the work ends; removing a credential makes its
-   next call fail naming it (`X-Micold-Credential`).
+3. Every session of such a project finds one extra MCP server per credential in its tool list
+   (`micold-<name>`): a local address and a token, nothing else. This holds for a session started by
+   a work order, from the app, or by an agent from a session that holds its location's task. The
+   token belongs to the location's task (one per location), not to a work order, so sessions of the
+   same location share its lifetime. The daemon forwards each call to the real server with the real
+   header, streams the answer back and refuses any call that carries another token. The token stops
+   working when the work ends; removing or unmapping a credential makes its next call fail naming it
+   (`X-Micold-Credential`). A change of the mapping re-orders the project's running locations: a new
+   upstream is held for the next start or restart with refresh, an unmapped one is refused on its
+   next call.
+
+### Restart and refresh configuration
+
+A session picks up its upstreams when it starts, so a session already running keeps what it started
+with. To pick up a new mapping, choose *Restart and refresh configuration* in the session menu. The
+same conversation resumes with its history, bound afresh to the project's current upstreams. Upstreams
+no longer mapped are removed from the session and their tokens are refused afterwards. A session that
+was unbound at its previous start is bound again when nothing now prevents it. A restart after a crash
+is not a refresh: a session that started without the tool server stays without it.
+
+The restart fails with `not_permitted` when you may not change sessions on that daemon (an unknown
+daemon answers the same), with `not_found` when the session is unknown, and with
+`upstream_unsupported` when the daemon is too old to relay and the project has credentials mapped.
+When the orchestrator refuses the hold on the location's task, the restart fails with that reason and
+the session stays running.
 
 A daemon that is too old to relay (no `mcp-relay/1`) is refused for a project with credentials mapped:
 *Per-project upstream credentials need a newer daemon.* A daemon whose relay could not bind logs why
