@@ -19,6 +19,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
 | #2651 | design (spec, plan, tasks) | merged | a8abb9476296bf2636e39c7e823c474b11cb7e90 |
+| #2653 | M1 | open | — |
 
 Base: origin/main at 748336af413aabac49ca98abe6ce85ff32e7a12b (no previous PR).
 
@@ -26,26 +27,26 @@ Base: origin/main at 748336af413aabac49ca98abe6ce85ff32e7a12b (no previous PR).
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T013 | full | Mapping change reaches running locations; restart with refresh in the web client | — | running |
+| M1 | T001–T013 | full | Mapping change reaches running locations; restart with refresh in the web client | #2653 | PR open |
 | M2 | T014–T023 | full | Binding notice in the app; delete leaves nothing behind | — | pending |
 
 ## Tasks
 
 | Task | Assignee (unit, session) | Model, effort | Executes | State | PR | Gates run | Gates excluded |
 |---|---|---|---|---|---|---|---|
-| T001 | M1 unit (worker) | opus, high | worker | done | — | scoped-gate.sh (fmt, clippy, tests of changed crates); targeted orchestrator tests (green: ws_session_token 11, ws_upstreams 10; clippy clean) | full gate, workspace tests: CI; sandbox real-runtime: CI on demand |
-| T002 | M1 unit (worker) | opus, high | worker | done | — | scoped-gate.sh (fmt, clippy, tests of changed crates); targeted orchestrator tests (green: ws_session_token 11, ws_upstreams 10; clippy clean) | full gate, workspace tests: CI; sandbox real-runtime: CI on demand |
-| T003 | M1 unit (worker) | opus, high | worker | done | — | scoped-gate.sh (fmt, clippy, tests of changed crates); targeted orchestrator tests (green: ws_session_token 11, ws_upstreams 10; clippy clean) | full gate, workspace tests: CI; sandbox real-runtime: CI on demand |
-| T004 | M1 unit (worker) | opus, high | worker | done | — | scoped-gate.sh (fmt, clippy, tests of changed crates); targeted orchestrator tests (green: ws_session_token 11, ws_upstreams 10; clippy clean) | full gate, workspace tests: CI; sandbox real-runtime: CI on demand |
-| T005 | M1 unit (worker) | opus, high | worker | done | — | mise run test-core; scoped-gate.sh (green: ws_session_token 20, ws_upstreams 11, ws_viewer 8, task_book 15, core client_api 92; clippy clean) | full gate, workspace tests: CI; sandbox real-runtime: CI on demand |
-| T006 | M1 unit (worker) | opus, high | worker | done | — | scoped-gate.sh (fmt, clippy, tests of changed crates); targeted orchestrator tests (green: ws_session_token 20, ws_upstreams 11, ws_viewer 8, task_book 15, core client_api 92; clippy clean) | full gate, workspace tests: CI; sandbox real-runtime: CI on demand |
-| T007 | M1 unit (worker) | opus, high | worker | done | — | mise run test-core; mise run api-types; scoped-gate.sh (green: ws_session_token 20, ws_upstreams 11, ws_viewer 8, task_book 15, core client_api 92; clippy clean) | full gate, workspace tests: CI; sandbox real-runtime: CI on demand |
-| T008 | M1 unit (worker) | opus, high | worker | done | — | scoped-gate.sh (fmt, clippy, tests of changed crates); targeted orchestrator tests (green: ws_session_token 20, ws_upstreams 11, ws_viewer 8, task_book 15, core client_api 92; clippy clean) | full gate, workspace tests: CI; sandbox real-runtime: CI on demand |
-| T009 | M1 unit (worker) | opus, high | worker | done | — | scoped-gate.sh (fmt, clippy, tests of changed crates); targeted orchestrator tests (green: ws_session_token 20, ws_upstreams 11, ws_viewer 8, task_book 15, core client_api 92; clippy clean) | full gate, workspace tests: CI; sandbox real-runtime: CI on demand |
-| T010 | M1 unit (worker) | sonnet | worker | done | — | mise run client-test (client-test 2109/2110 (1 flaky, passed on rerun); SessionContent 7/7; tsc, eslint clean) | Rust gates: no Rust change |
-| T011 | M1 unit (worker) | sonnet | worker | done | — | mise run client-test; tsc, eslint (same as T010) | Rust gates: no Rust change |
-| T012 | M1 unit (worker) | sonnet | worker | done | — | e2e crate compiles (scoped-gate.sh); client-e2e if stack available (e2e crate compiles, clippy clean; tsc+eslint on spec clean; runs left to CI (kind tokens suite, client-e2e)) | e2e full run: CI client-e2e-stack |
-| T013 | M1 unit (worker) | sonnet | worker | done | — | check-doc-set-complete.sh | Rust and client gates: docs only |
+| T001 | M1 unit (worker) | opus, high | worker | done | #2653 | scoped-gate.sh (fmt, clippy, tests of changed crates); targeted orchestrator tests (green: ws_session_token 11, ws_upstreams 10; clippy clean) | full gate, workspace tests: CI; sandbox real-runtime: CI on demand |
+| T002 | M1 unit (worker) | opus, high | worker | done | #2653 | scoped-gate.sh (fmt, clippy, tests of changed crates); targeted orchestrator tests (green: ws_session_token 11, ws_upstreams 10; clippy clean) | full gate, workspace tests: CI; sandbox real-runtime: CI on demand |
+| T003 | M1 unit (worker) | opus, high | worker | done | #2653 | scoped-gate.sh (fmt, clippy, tests of changed crates); targeted orchestrator tests (green: ws_session_token 11, ws_upstreams 10; clippy clean) | full gate, workspace tests: CI; sandbox real-runtime: CI on demand |
+| T004 | M1 unit (worker) | opus, high | worker | done | #2653 | scoped-gate.sh (fmt, clippy, tests of changed crates); targeted orchestrator tests (green: ws_session_token 11, ws_upstreams 10; clippy clean) | full gate, workspace tests: CI; sandbox real-runtime: CI on demand |
+| T005 | M1 unit (worker) | opus, high | worker | done | #2653 | mise run test-core; scoped-gate.sh (green: ws_session_token 20, ws_upstreams 11, ws_viewer 8, task_book 15, core client_api 92; clippy clean) | full gate, workspace tests: CI; sandbox real-runtime: CI on demand |
+| T006 | M1 unit (worker) | opus, high | worker | done | #2653 | scoped-gate.sh (fmt, clippy, tests of changed crates); targeted orchestrator tests (green: ws_session_token 20, ws_upstreams 11, ws_viewer 8, task_book 15, core client_api 92; clippy clean) | full gate, workspace tests: CI; sandbox real-runtime: CI on demand |
+| T007 | M1 unit (worker) | opus, high | worker | done | #2653 | mise run test-core; mise run api-types; scoped-gate.sh (green: ws_session_token 20, ws_upstreams 11, ws_viewer 8, task_book 15, core client_api 92; clippy clean) | full gate, workspace tests: CI; sandbox real-runtime: CI on demand |
+| T008 | M1 unit (worker) | opus, high | worker | done | #2653 | scoped-gate.sh (fmt, clippy, tests of changed crates); targeted orchestrator tests (green: ws_session_token 20, ws_upstreams 11, ws_viewer 8, task_book 15, core client_api 92; clippy clean) | full gate, workspace tests: CI; sandbox real-runtime: CI on demand |
+| T009 | M1 unit (worker) | opus, high | worker | done | #2653 | scoped-gate.sh (fmt, clippy, tests of changed crates); targeted orchestrator tests (green: ws_session_token 20, ws_upstreams 11, ws_viewer 8, task_book 15, core client_api 92; clippy clean) | full gate, workspace tests: CI; sandbox real-runtime: CI on demand |
+| T010 | M1 unit (worker) | sonnet | worker | done | #2653 | mise run client-test (client-test 2109/2110 (1 flaky, passed on rerun); SessionContent 7/7; tsc, eslint clean) | Rust gates: no Rust change |
+| T011 | M1 unit (worker) | sonnet | worker | done | #2653 | mise run client-test; tsc, eslint (same as T010) | Rust gates: no Rust change |
+| T012 | M1 unit (worker) | sonnet | worker | done | #2653 | e2e crate compiles (scoped-gate.sh); client-e2e if stack available (e2e crate compiles, clippy clean; tsc+eslint on spec clean; runs left to CI (kind tokens suite, client-e2e)) | e2e full run: CI client-e2e-stack |
+| T013 | M1 unit (worker) | sonnet | worker | done | #2653 | check-doc-set-complete.sh | Rust and client gates: docs only |
 
 ## Decisions
 
