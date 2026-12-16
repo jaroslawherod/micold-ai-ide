@@ -1,5 +1,5 @@
 kind: ledger
-about: The run ledger, `specs/**/*.autopilot.yml`. It replaces templates/autopilot-ledger.md; the readers accept both until the last Markdown run closes. Review rows are written only by record-verdict.sh.
+about: The run ledger, `specs/**/*.autopilot.yml`. Review rows are written only by record-verdict.sh.
 fields:
   flow: {type: "enum:flow", example: chore}
   issue: {type: int, example: 2484}

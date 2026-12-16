@@ -17,10 +17,10 @@ the flow against the diff before the PR ([../rules/unit.md](../rules/unit.md)).
 - **Keeps:** the issue, a red test first, cheap local checks, review A at `medium`, green CI.
 - **Skips:** spec, clarify, plan, tasks, the BUG record and spec patch, review B, the scoped gate,
   the close unit (`speckit-tdd-verify`, `speckit-converge`).
-- **Ledger:** `specs/quick/<YYYY-MM-DD>-<issue>-<slug>.autopilot.md` (gitignored, never
-  committed), **Kind** `bug`, one milestone row `B`.
+- **Ledger:** `specs/quick/<YYYY-MM-DD>-<issue>-<slug>.autopilot.yml` (gitignored, never
+  committed), `flow: bug`, one milestone row `B`.
 - **Ends with:** the fix PR merged, then the handoff. Or `NEXT: bugfix` (a spec is wrong),
   `NEXT: feature` (the fix is new behaviour) or `NEXT: chore` (nothing a user sees is broken).
 - **Cap:** [switch.md](switch.md) *Effort caps*.
 
-Tokens: the ledger is not committed, so the unit appends its `## Tokens` rows at the phase end and returns the `Tokens:` line in `DONE`; the orchestrator posts it on the issue.
+Tokens: the ledger is not committed, so the unit appends its `tokens` rows at the phase end and returns the `Tokens:` line in `DONE`; the orchestrator posts it on the issue.

@@ -2,11 +2,11 @@
 
 A trailing `supervised` argument (`/speckit-autopilot #<n> supervised`, as the `orchestrator-bot` supervisor mode
 starts a run) marks the run as supervised. Drop the word before routing, and when the ledger
-is created write `supervised: true` (a Markdown ledger: the literal line `- **Supervised**: yes` under **Kind**). `scripts/autopilot/supervised.sh`
+is created write `supervised: true` (`schema.sh new ledger` takes `supervised=true`). `scripts/autopilot/supervised.sh`
 matches it, and an escalation then ends the turn instead of blocking on a question.
 
 Before the ledger exists a supervised run asks nothing: where [flows/choose.md](../flows/choose.md)
-would ask, take the recommended flow and write the choice in the ledger's **Input** line when it
+would ask, take the recommended flow and write the choice in the ledger's `input` field when it
 is created.
 
 Who notifies: a supervised run sends no `PushNotification`; the supervisor sends the one notification for a batch of questions. An unsupervised run notifies as before.

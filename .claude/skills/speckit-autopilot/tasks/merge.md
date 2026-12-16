@@ -28,7 +28,7 @@ A review verdict counts for the commit it covered. Every round is recorded with
 `scripts/autopilot/record-verdict.sh <ledger> <review> <round> <scope> <snapshot> <head> <verdict>`:
 `scope` is a PR number, a milestone ID or `design`, `head` is `git rev-parse HEAD` with the review's
 fixes committed (before the ledger commit), `verdict` starts with `CLEAN`, `MINOR-ONLY`, `CHANGES`
-or `pending`. The *Review rounds* table has the columns `Review | Round | Scope | Head | Snapshot | Verdict`.
+or `pending`. A `reviews` row has the fields `review`, `round`, `scope`, `head`, `snapshot`, `verdict`.
 
 Before merging, `scripts/autopilot/verdict-guard.sh <n>` (run by `wait-merge.sh`) reads the PR's
 head fresh and finds the ledger of its head branch. It allows the merge only when the latest round of

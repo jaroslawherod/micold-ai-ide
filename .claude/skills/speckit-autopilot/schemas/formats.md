@@ -8,7 +8,7 @@ every schema ([../schemas/enums.yml](enums.yml)). The `effort` labels on an issu
 only `high` and `low`: `default` and `medium` set no `effort:*` label.
 
 <!-- schema:begin ledger -->
-**ledger** (`schema:ledger`): The run ledger, `specs/**/*.autopilot.yml`. It replaces templates/autopilot-ledger.md; the readers accept both until the last Markdown run closes. Review rows are written only by record-verdict.sh.
+**ledger** (`schema:ledger`): The run ledger, `specs/**/*.autopilot.yml`. Review rows are written only by record-verdict.sh.
 
 | Field | Type | Required | Values or note |
 |---|---|---|---|
@@ -277,22 +277,6 @@ tasks_done: true
 gates_ok: true
 ```
 <!-- schema:end handoff -->
-
-## Migration from the Markdown ledger
-
-The readers (`ledger-of.sh`, `resume.sh`, `handoff-check.sh`) take the Markdown ledger and the YAML
-one (`*.autopilot.yml`) until the last run using Markdown closes; then the Markdown path goes in a
-follow-up. `record-verdict.sh`, `verdict-lib.sh`, `verdict-guard.sh` and the token writer still
-read and write the Markdown ledger only, so a new run keeps creating one from
-[../templates/autopilot-ledger.md](../templates/autopilot-ledger.md) until they move. The fields:
-
-| Markdown ledger | YAML field |
-|---|---|
-| `- **Worktree branch**: <b>` | `worktree_branch` |
-| *Pull requests* table: PR, Purpose, Status, Merge SHA | `prs`: `pr`, `purpose`, `state`, `sha` |
-| *Tasks* table: Executes, State, Gates run, Gates excluded | `tasks`: `executes`, `state`, `gates` (`status` run or excluded) |
-| *Review rounds* | `reviews`, appended by `record-verdict.sh` only, latest row per scope wins |
-| *Open escalation*, *Handover* | `escalation`, `handover` (`None.` when empty) |
 
 ## The plan flow's formats (#2485)
 

@@ -25,7 +25,7 @@ message. Read any other file only when a task sends you there.
 ## Escalating
 
 You have no `AskUserQuestion`. Escalate only for the six categories in
-[escalation.md](escalation.md). Write the complete escalation into the ledger's *Open escalation*
+[escalation.md](escalation.md). Write the complete escalation into the ledger's `escalation`
 (format: escalation.md, *Writing it down*), then return `STATUS: ESCALATE` with the questions in the
 banner format of [../tasks/ask.md](../tasks/ask.md), each with a `(Recommended)` option and its
 evidence. The orchestrator asks and continues you with the answers. An escalation before the ledger
@@ -34,7 +34,7 @@ exists goes only in the return.
 ## Wrong flow
 
 Record the flow, model and effort in the ledger and check the flow against the real diff before the PR ([../flows/cost.md](../flows/cost.md)). Your task file says when the work does not fit its flow. Then stop, open no PR, set your ledger's
-**Phase** to `done` with the note `switched to <flow>` (commit it only if the ledger is a committed
+`phase` to `done` with the note `switched to <flow>` (commit it only if the ledger is a committed
 one), and return `DONE` with `NEXT: bug | bugfix | feature | chore` and what you found.
 
 ## Return

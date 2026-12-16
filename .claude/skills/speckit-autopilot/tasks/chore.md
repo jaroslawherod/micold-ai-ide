@@ -5,7 +5,7 @@ When: the chore flow starts. The scope is the issue's text. No spec, plan or tas
 1. **Ledger.** Create it with `scripts/autopilot/schema.sh new ledger flow=<flow> issue=<n> slug=<slug> worktree_branch=<branch> input="<prompt>"` (add `supervised=true` for a supervised run; [../schemas/formats.md](../schemas/formats.md))
    as `specs/quick/<YYYY-MM-DD>-<issue>-<slug>.autopilot.yml`, `flow: chore`, `issue` and
    `input` from your prompt, one `milestones` row `C`, and one `tasks` row `C` with its gate list ([gate.md](gate.md)). The directory is gitignored: the ledger is
-   never committed. Also write the **Model** line and the chore's kind, **docs-only** or **CI or
+   never committed. Also write the `model` field and the chore's kind, **docs-only** or **CI or
    scripts** ([../flows/cost.md](../flows/cost.md)), decided from the issue's paths; the bot's
    expected flow is confirmed or overridden here.
 2. **Check it is a chore**, now and at every later step. **All** of these hold:

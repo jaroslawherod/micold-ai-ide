@@ -6,7 +6,7 @@ When: the run's last PR has merged (the close PR, the bugfix's fix PR, or the bu
    YAML; `--done` is the unit's `done` message, whose `prs` and `sha` fields it reads instead of
    matching text: each PR must read `MERGED` and each sha be on `origin/main`). It checks the tree is clean, every commit is on
    `origin/main` (by patch, since a squash-merge makes new SHAs), every PR reads `MERGED`, and the
-   ledger's *Tasks* are all `done` with each gate run (result) or excluded (reason). If it prints
+   ledger's `tasks` are all `done` with each gate run (result) or excluded (reason). If it prints
    `NOT DONE`, report exactly what remains, and stop here.
 2. Record the tokens. Every flow: post the `Tokens:` line of the units' `DONE` messages (their sum
    for a multi-unit run) as an issue comment, so a run whose ledger is not committed (bug, chore,

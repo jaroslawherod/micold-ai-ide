@@ -35,8 +35,8 @@ buildable, no dependency cycle), one task per milestone. No code, no tests, no T
 - **Keeps:** the issue, the review, `scripts/autopilot/plan-tasks.sh` (dry run first, idempotent).
 - **Skips:** the feature flow's design PR, milestone units, the close unit, every gate except
   `scripts/check-doc-set-complete.sh origin/main HEAD` in `file` mode.
-- **Ledger:** `specs/quick/<YYYY-MM-DD>-<epic>-<slug>.autopilot.md` (gitignored, never committed),
-  **Kind** `plan`. One *Milestones* row per milestone whose **Tasks** cell reads `task <n>` (no `#`:
+- **Ledger:** `specs/quick/<YYYY-MM-DD>-<epic>-<slug>.autopilot.yml` (gitignored, never committed),
+  `flow: plan`. One `milestones` row per milestone whose `tasks` field reads `task <n>` (no `#`:
   `handoff-check.sh` reads `#<n>` there as a PR). It records the mode and the tracker used.
 - **Tracker:** GitHub issues. Jira only where the epic names a Jira project and the Jira tools are
   connected; the unit never guesses a project and says in the ledger which tracker it used.
@@ -49,4 +49,4 @@ buildable, no dependency cycle), one task per milestone. No code, no tests, no T
 - **Cap:** a plan has at most 12 milestones; more is a plan for each half, split by the epic's own
   seams. Each milestone fits one unit's cap ([switch](switch.md) *Effort caps*).
 
-Tokens: the unit appends its `## Tokens` rows and returns the `Tokens:` line in `DONE`.
+Tokens: the unit appends its `tokens` rows and returns the `Tokens:` line in `DONE`.
