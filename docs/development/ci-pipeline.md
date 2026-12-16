@@ -348,7 +348,7 @@ own jq:
 | `test-build`, `test`: the coverage run under nextest | the same selection; `shards` and `shard-matrix` set the number of `test` legs |
 | `test-extra`: build, doctests, core, timed, release budgets | the same selection; the `micold-core` and `micold-daemon` steps (core tests, release budgets, timed history tests) run when the selection has that crate |
 | `client`: Jest | `--findRelatedTests <changed files>`; the whole suite for `*`, an empty list and a full plan |
-| `client-e2e`: Playwright | the changed spec files; every spec for `*`; none when the plan lists none |
+| `client-e2e`: Playwright (one job per browser, #2618) | the changed spec files; every spec for `*`; none when the plan lists none (each browser job runs `--project=<browser> --pass-with-no-tests`) |
 
 A client job also runs when the plan needs it (`plan_client`), on top of the existing `client`
 output. The Rust jobs and `mutants` (when asked for, #2568) run when the plan needs them (`plan_rust`, #2463), and an
@@ -649,7 +649,7 @@ always on main, the nightly and a dispatch.
 - **Release**: `publish` in `release.yml` runs `scripts/release-e2e-gate.sh` first. It reuses a
   green run of the release commit (the push to main, the nightly or a dispatch); without one it
   dispatches `ci.yml` on the tag and waits. A red or missing e2e run keeps the release a draft.
-- `web client e2e` (the mock backend) and `sandbox against a real runtime` keep their path gates:
+- `web client e2e (chromium)`, `(firefox)` and `(webkit)` (the mock backend, one parallel job per browser, #2618; `ci complete` reads their aggregate `needs.client-e2e.result`) and `sandbox against a real runtime` keep their path gates:
   they are not on the 13 minute critical path and the plan already skips them.
 
 ## Forcing the full pipeline
