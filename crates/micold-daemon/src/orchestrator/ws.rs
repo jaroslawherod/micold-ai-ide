@@ -1378,8 +1378,21 @@ impl Connection {
             }
             RequestBody::MapProjectToken { project, token } => {
                 let actor = self.actor();
-                self.tokens(id, move |s| s.map(&actor, &project, token.as_deref()))
-                    .await?
+                let changed = project.trim().to_owned();
+                let moved = Arc::new(std::sync::atomic::AtomicBool::new(false));
+                let flag = Arc::clone(&moved);
+                let body = self
+                    .tokens(id, move |s| {
+                        let (rows, moved) = s.map_changed(&actor, &project, token.as_deref())?;
+                        flag.store(moved, std::sync::atomic::Ordering::Relaxed);
+                        Ok(rows)
+                    })
+                    .await?;
+                // Work in hand holds the old mapping (#2614).
+                if moved.load(std::sync::atomic::Ordering::Relaxed) {
+                    self.directory.project_changed(&changed).await;
+                }
+                body
             }
             RequestBody::ListUpstreamCredentials => {
                 self.upstreams(id, |s| s.upstreams.list()).await?
@@ -1452,8 +1465,19 @@ impl Connection {
             RequestBody::ListProjectRegistry => self.registry(id, |s| s.registry()).await?,
             RequestBody::UpdateProject { project, patch } => {
                 let actor = self.actor();
-                self.registry(id, move |s| s.update_project(&actor, &project, &patch))
-                    .await?
+                let changed = project.trim().to_owned();
+                // What a running session's order carries: the token, the git author, the
+                // environment names. Placements, prompts and the like leave it alone (#2614).
+                let order_changed = patch.token.is_some()
+                    || patch.git_identity.is_some()
+                    || patch.env_allowlist.is_some();
+                let body = self
+                    .registry(id, move |s| s.update_project(&actor, &project, &patch))
+                    .await?;
+                if order_changed {
+                    self.directory.project_changed(&changed).await;
+                }
+                body
             }
             RequestBody::DeleteProject {
                 project,
@@ -1954,10 +1978,24 @@ impl Connection {
         id: u64,
         call: impl FnOnce(&TokenService) -> Result<Vec<RegistryProject>, TokenFailure> + Send + 'static,
     ) -> Result<ServerBody, Box<ServerMessage>> {
-        self.token_store(id, move |s| {
-            call(s).map(|projects| ServerBody::ProjectRegistry { projects })
-        })
-        .await
+        let mut body = self
+            .token_store(id, move |s| {
+                call(s).map(|projects| ServerBody::ProjectRegistry { projects })
+            })
+            .await?;
+        // #2341: a project with a tracker lists the daemons placing it that cannot follow it.
+        if let ServerBody::ProjectRegistry { projects } = &mut body {
+            for project in projects.iter_mut().filter(|p| p.tracker.is_some()) {
+                project.tracker_lagging = project
+                    .placements
+                    .iter()
+                    .filter(|p| self.directory.follows_issue_tracker(&p.daemon) == Some(false))
+                    .map(|p| p.daemon.clone())
+                    .collect();
+                project.tracker_lagging.dedup();
+            }
+        }
+        Ok(body)
     }
 
     /// `call` on the token store off the runtime's thread; a refusal is its typed error.

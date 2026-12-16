@@ -12,6 +12,9 @@ and documents use (block maps and lists, flow lists and maps, quoted and plain s
   schema.py doc <kind>                    the Markdown a skill file quotes
   schema.py render <kind> <file|->        a document as Markdown (issue and PR bodies)
   schema.py receive <file|->              validate a received message; on a fault print `A <unit>: invalid <field>`
+  schema.py decision-add <ledger> <phase> <question> <answer> <by> <evidence>
+                                          append the next D<n> row to a YAML ledger's decisions
+  schema.py escalation <ledger> clear|set <text>   set a YAML ledger's escalation field (clear: `None.`)
   schema.py drift [--fix]                 skill files and scripts against the schemas
 """
 import json
@@ -595,33 +598,64 @@ def review_add(path, row):
     list_add(path, "reviews", [row])
 
 
-def list_add(path, key, rows):
-    """Append rows to a YAML ledger's `key` list as text (comments and layout stay); parse-checked."""
-    lines = open(path).read().split("\n")
+def _key_span(lines, key):
+    """(index, end) of the top-level `key:` block in a YAML ledger's lines, trailing blanks and comments
+    left out; index is None when the key is absent."""
     idx = next((i for i, ln in enumerate(lines) if re.match(key + ":", ln)), None)
     if idx is None:
-        while lines and lines[-1] == "":
-            lines.pop()
-        lines += [key + ":"]
-        idx = len(lines) - 1
-        end, ind = len(lines), 2
-    else:
-        end = next((j for j in range(idx + 1, len(lines)) if re.match(r"[A-Za-z_]", lines[j])), len(lines))
-        while end > idx + 1 and (lines[end - 1].strip() == "" or lines[end - 1].lstrip().startswith("#")):
-            end -= 1
-        first = next((ln for ln in lines[idx + 1:end] if ln.lstrip().startswith("- ")), "")
-        ind = len(first) - len(first.lstrip()) if first else 2
-        if re.fullmatch(key + r":\s*\[\s*\]\s*(#.*)?", lines[idx]):
-            lines[idx] = key + ":"
-    new = dump(rows, ind)
-    lines[end:end] = new
+        return None, len(lines)
+    end = next((j for j in range(idx + 1, len(lines)) if re.match(r"[A-Za-z_]", lines[j])), len(lines))
+    while end > idx + 1 and (lines[end - 1].strip() == "" or lines[end - 1].lstrip().startswith("#")):
+        end -= 1
+    return idx, end
+
+
+def _write_checked(path, lines, key, ok):
     text = "\n".join(lines)
-    d = parse(text)
-    if not isinstance(d.get(key), list) or d[key][-len(rows):] != rows:
-        raise YamlError("%s rows did not round-trip" % key)
+    if not ok(parse(text).get(key)):
+        raise YamlError("%s did not round-trip" % key)
     tmp = path + ".tmp"
     open(tmp, "w").write(text)
     os.replace(tmp, path)
+
+
+def _lines_of(path, key):
+    lines = open(path).read().split("\n")
+    idx, end = _key_span(lines, key)
+    if idx is None:
+        while lines and lines[-1] == "":
+            lines.pop()
+        lines.append(key + ":")
+        idx, end = len(lines) - 1, len(lines)
+    return lines, idx, end
+
+
+def list_add(path, key, rows):
+    """Append rows to a YAML ledger's `key` list as text (comments and layout stay); parse-checked."""
+    lines, idx, end = _lines_of(path, key)
+    first = next((ln for ln in lines[idx + 1:end] if ln.lstrip().startswith("- ")), "")
+    ind = len(first) - len(first.lstrip()) if first else 2
+    if re.fullmatch(key + r":\s*\[\s*\]\s*(#.*)?", lines[idx]):
+        lines[idx] = key + ":"
+    lines[end:end] = dump(rows, ind)
+    _write_checked(path, lines, key, lambda v: isinstance(v, list) and v[-len(rows):] == rows)
+
+
+def set_field(path, key, value):
+    """Set a top-level field of a YAML ledger as text (the rest stays); parse-checked."""
+    lines, idx, end = _lines_of(path, key)
+    lines[idx:end] = dump({key: value})
+    _write_checked(path, lines, key, lambda v: v == value)
+
+
+def decision_add(path, phase, question, answer, by, evidence):
+    """Append the next D<n> row to a YAML ledger's decisions; returns its id."""
+    ids = [int(m.group(1)) for r in parse(open(path).read()).get("decisions") or []
+           for m in [re.fullmatch(r"D(\d+)", str(r.get("id")))] if m]
+    row = {"id": "D%d" % (max(ids, default=0) + 1), "phase": phase, "question": question,
+           "answer": answer, "by": by, "evidence": evidence}
+    list_add(path, "decisions", [row])
+    return row["id"]
 
 
 def reviews_tsv(doc):
@@ -676,6 +710,16 @@ def main(argv):
                 return 2
             review_add(args[0], dict(zip(("review", "round", "scope", "snapshot", "head", "verdict"),
                                          [args[1], int(args[2])] + args[3:])))
+        elif cmd == "decision-add":
+            if len(args) != 6:
+                print("usage: schema.sh decision-add <ledger> <phase> <question> <answer> <by> <evidence>", file=sys.stderr)
+                return 2
+            print(decision_add(*args))
+        elif cmd == "escalation":
+            if len(args) < 2 or args[1] not in ("clear", "set") or (args[1] == "set") != (len(args) == 3):
+                print("usage: schema.sh escalation <ledger> clear | set <text>", file=sys.stderr)
+                return 2
+            set_field(args[0], "escalation", args[2] if args[1] == "set" else "None.")
         elif cmd == "render":
             print(render(args[0], parse(read_doc(args[1]))), end="")
         elif cmd == "receive":

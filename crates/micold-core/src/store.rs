@@ -362,6 +362,10 @@ pub struct StoredSession {
     /// defaulted, not written when false.
     #[serde(default, skip_serializing_if = "is_false")]
     lost_to_oom: bool,
+    /// The location the session's task was shared from (BUG-2626). Additive and defaulted, not
+    /// written when absent: a record from before it reads as it did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    task_from: Option<PathBuf>,
 }
 
 fn is_zero(value: &u8) -> bool {
@@ -505,6 +509,7 @@ impl StoredSession {
             was_running: session.was_running,
             resume_attempts: session.resume_attempts,
             lost_to_oom: session.lost_to_oom,
+            task_from: session.task_from.clone(),
         }
     }
 
@@ -550,6 +555,7 @@ impl StoredSession {
         session.was_running = self.was_running;
         session.resume_attempts = self.resume_attempts;
         session.lost_to_oom = self.lost_to_oom;
+        session.task_from = self.task_from;
         session
     }
 }
@@ -2442,6 +2448,35 @@ mod session_record_tests {
         assert_eq!(back.model, session.model);
         assert_eq!(back.effort, session.effort);
         assert_eq!(back.conversation, session.conversation);
+    }
+
+    /// BUG-2626: the location a session's task was shared from survives the record; a record
+    /// without it (written before) reads as none.
+    #[test]
+    fn the_location_a_task_was_shared_from_round_trips_and_defaults_to_none() {
+        let mut session = Session::restored_of_kind(
+            SessionId::from_uuid(uuid::Uuid::from_u128(0x2626)),
+            SessionLocation::Worktree("child".into()),
+            SessionLabel::Pending,
+            TerminalMode::AiCli,
+            AiCli::ClaudeCode,
+            SessionKind::Terminal,
+        );
+        let plain = serde_json::to_value(StoredSession::from_session(&session)).unwrap();
+        assert!(plain.get("task_from").is_none(), "not written when absent");
+        assert_eq!(
+            serde_json::from_value::<StoredSession>(plain)
+                .unwrap()
+                .into_session()
+                .task_from,
+            None
+        );
+        session.task_from = Some("/p/.claude/worktrees/parent".into());
+        let json = serde_json::to_string(&StoredSession::from_session(&session)).unwrap();
+        let back = serde_json::from_str::<StoredSession>(&json)
+            .unwrap()
+            .into_session();
+        assert_eq!(back.task_from, session.task_from);
     }
 }
 

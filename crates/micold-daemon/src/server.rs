@@ -561,6 +561,24 @@ async fn resume_after_restart(state: Arc<DaemonState>) {
     }
 }
 
+/// The resume sweep for sessions restored after the startup one (#2479), and the waiting loop
+/// for those it queues behind the memory gate.
+async fn resume_restored(state: Arc<DaemonState>) {
+    let config = crate::resume::ResumeConfig::from_settings(&crate::settings::current());
+    let source = memory_source();
+    let launch = crate::resume::launch_resume(&state);
+    let waiting = crate::resume::after_restore(&state, config, source.as_ref(), &launch).await;
+    if waiting > 0 {
+        crate::resume::run_waiting(
+            state,
+            config,
+            source,
+            micold_core::memory::sample_interval(None),
+        )
+        .await;
+    }
+}
+
 /// Spawn the memory sampler (#2383, FR-012): the daemon's cgroup on Linux, nothing elsewhere,
 /// which it reports once as unavailable (FR-014).
 fn spawn_memory_sampler(state: Arc<DaemonState>) {
@@ -3959,6 +3977,8 @@ async fn refresh_worktrees_off_runtime(state: &Arc<DaemonState>, project: &std::
                 count = adopted,
                 "adopted sessions started outside this application"
             );
+            // #2479: a stateless daemon restores its sessions here, after the startup sweep.
+            tokio::spawn(resume_restored(Arc::clone(state)));
         }
         if origins > 0 {
             tracing::info!(

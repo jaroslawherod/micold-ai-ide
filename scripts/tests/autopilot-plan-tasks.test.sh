@@ -167,6 +167,11 @@ fresh e
 printf 'Epic\n<!-- plan:status --> plan: done, milestones: 0/1\n<!-- plan:tasks:start -->\n- [ ] #101 M1\n<!-- plan:tasks:end -->\n' > "$GH_STATE/issues/900.body"; echo OPEN > "$GH_STATE/issues/900.state"
 echo plain > "$GH_STATE/issues/101.body"; echo OPEN > "$GH_STATE/issues/101.state"; echo 900 > "$GH_STATE/parent-101"
 check "the sub-issue parent counts as the epic" 0 'EPIC_CLOSED #900' "$S/issue.sh" done 101 5
+# a `#n` outside the task list lines (prose in the marked block) is no task
+fresh h
+printf 'Epic\n<!-- plan:status --> plan: done, milestones: 0/1\n<!-- plan:tasks:start -->\nSee #777 for context.\n- [ ] #101 M1 First (after #888)\n<!-- plan:tasks:end -->\n' > "$GH_STATE/issues/900.body"; echo OPEN > "$GH_STATE/issues/900.state"
+printf '<!-- plan-task:900:M1 -->\n' > "$GH_STATE/issues/101.body"; echo OPEN > "$GH_STATE/issues/101.state"
+check "only task-list lines count as tasks" 0 'EPIC_CLOSED #900' "$S/issue.sh" done 101 5
 # the plan unit's close step never closes the epic
 fresh f
 printf 'Epic\n<!-- plan:tasks:start -->\n<!-- plan:tasks:end -->\n' > "$GH_STATE/issues/900.body"; echo OPEN > "$GH_STATE/issues/900.state"
@@ -201,6 +206,8 @@ echo CLOSED > "$GH_STATE/issues/900.state"
 check "plan handoff fails when the epic was closed" 1 'epic #900 is CLOSED' "$S/handoff-check.sh" "$ledger"
 echo OPEN > "$GH_STATE/issues/900.state"; mk 'task 101' '-'
 check "plan handoff fails when a milestone has no task" 1 'milestone M2 has no task' "$S/handoff-check.sh" "$ledger"
+mk 'task ABC-12' 'task ABC-13'
+check "plan handoff accepts Jira keys as tasks" 0 '^OK$' "$S/handoff-check.sh" "$ledger"
 mk
 check "plan handoff fails with no milestone" 1 'lists no milestone' "$S/handoff-check.sh" "$ledger"
 mk 'task 101'; "$S/schema.sh" new plan-done | awk '/^prs:/ { print "prs: []"; skip = 1; next } skip && /^ / { next } { skip = 0; print }' >"$tmp/pd.yml"

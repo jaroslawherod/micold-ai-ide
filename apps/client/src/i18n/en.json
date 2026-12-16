@@ -947,7 +947,7 @@
   "confirmation.expiresIn": "Expires in {time}.",
   "confirmation.failed": "The answer was not delivered. The request may have expired.",
   "runs.title": "Runs · {project} / {name}",
-  "runs.scope": "Lists the sessions the daemon is tracking now. Older sessions and sandbox state are not shown.",
+  "runs.scope": "Lists the sessions the daemon is tracking now. Older sessions are not shown.",
   "runs.group.running": "Running in parallel",
   "runs.group.notRunning": "Not running",
   "runs.group.count": "{label} ({count})",

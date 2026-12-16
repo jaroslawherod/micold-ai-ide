@@ -1,7 +1,7 @@
 ---
 name: orchestrator-bot
-description: Use when the user asks to run a top-level orchestrator bot that organizes work across projects and worktrees — "be the orchestrator for <projects>", "delegate this to agents and relay their questions", "run a bot over these issues". Delegates to child sessions up to a depth limit, relays their questions to the user and the answers back to the asking session.
-argument-hint: "<bot-name> [projects: a,b] [depth=3] [goal or #issues]"
+description: Use when the user asks to run an orchestrator bot or a supervisor over work — "be the orchestrator for <projects>", "delegate this to agents and relay their questions", "run a bot over these issues", "supervise these issues", "start the queue", "run #12 #14 #15 under a cap". Delegates to child sessions up to a depth limit under a cap, relays their questions to the user and the answers back to the asking session.
+argument-hint: "<bot-name> [projects: a,b] [depth=3] [goal or #issues] | supervise #<n> ... | autopilot:queue"
 user-invocable: true
 ---
 
@@ -11,6 +11,12 @@ A bot owns a goal, splits it into units, delegates each unit to a child session 
 path for questions**: child questions go up to the user, answers go down to the exact session that
 asked. Plan and open work: `specs/2286-orchestrator-bots/plan.md` (epic #2286). This skill is the
 prompt-level first step (M0): it uses only today's micold tools, and says so where a limit applies.
+
+**Two modes, one skill.** The *bot* (this file) keeps a YAML ledger `.orchestrator/<bot-name>.yml`
+and a queue. The *supervisor mode* ([supervisor.md](supervisor.md); "supervise these issues",
+`autopilot:queue`, `/orchestrator-bot supervise ...`) runs a flat batch of issues from the Markdown
+ledger `.autopilot/supervisor.md` with the touches, recovery and question routing described there.
+Both share the cap and gate (`supervisor.sh`), the ownership rules, the relay and the schemas.
 
 Keep your context small: never read a child's transcript; learn its state from `list_sessions`,
 `get_session` (metadata) and the messages children send you.
@@ -23,6 +29,24 @@ child session, never in the bot's own session. A task without an issue gets one 
 `/speckit-autopilot #<n> supervised` and the orchestrator block. The bot keeps the ledger, runs the
 queue. It never merges a PR and never closes an issue: the unit does both. It never asks the user
 whether to merge.
+
+## Flow and effort labels, model and effort of a session (#2533)
+
+- **File with labels.** Every issue the bot files carries one `flow:<bug|bugfix|feature|chore|plan>`
+  label and, unless the level is the flow's default, one `effort:<high|low>` label, chosen with the rules
+  of [flows/choose.md](../speckit-autopilot/flows/choose.md) (the text and labels). When unsure, the
+  bot files it with the best-fit flow and writes the doubt in the issue body (which flows fit and why),
+  so the unit's flow check settles it; it does not guess silently. An existing issue without `flow:*` is
+  labelled the same way before it is queued.
+- **Model and effort per flow.** When a unit starts, read the row of its flow and level in
+  [flows/cost.md](../speckit-autopilot/flows/cost.md) *Model and effort* and pass its `model` and
+  `effort` to `create_session`, in a name the session's CLI accepts (`opus`, `sonnet`). Never `haiku`
+  for a session. Write both in the unit's ledger row (`model`, `effort`) before the effect.
+- **Expected flow.** Add `flow=<flow> model=<model> effort=<effort>` to the `schema.sh new orchestrator`
+  call: the unit confirms the flow from the issue and the diff, or overrides it and says so in its ledger.
+- **Resume keeps the model.** A resumed or restarted unit (`/speckit-autopilot resume`, a reset) keeps
+  its recorded model and effort; the model changes only with a fresh session (a switch to another flow
+  starts a new unit).
 
 ## An epic starts as a plan unit (#2485)
 
@@ -71,7 +95,7 @@ worktree for it and never closes it (the unit of its last milestone task does, `
 `.orchestrator/<bot-name>.yml`, the `bot-ledger` schema ([formats.md](formats.md), shared with
 `speckit-autopilot`): create it with `scripts/autopilot/schema.sh new bot-ledger bot=<bot-name>`,
 check it with `schema.sh validate bot-ledger <file>`. Each unit is one `bot-row` in `units`
-(`unit`, `project`, `issue`, `goal`, `depth`, `worktree`, `session`, `flow`, `model`, `state`,
+(`unit`, `project`, `issue`, `goal`, `depth`, `worktree`, `session`, `flow`, `model`, `effort`, `state`,
 `queue`, `question`, `recommended`), written **before** each effect.
 
 `state` is `queued` (`queue` is the start order, see "Queue"), `starting`, `running`, `asking`,
@@ -89,7 +113,7 @@ retired. A bot that still has one converts it once on its next wake (one `bot-ro
 header lines to fields, `schema.sh validate bot-ledger` green), renames it to `.md.old` and never
 writes it again. `bot-2341` was migrated this way.
 
-## Ownership (same rules as `autopilot-supervisor`)
+## Ownership (the rules of [supervisor.md](supervisor.md), *Ownership*)
 
 A run is yours by its worktree's `parent`, never by name or memory. Before every `send_session_input`,
 `interrupt_session`, `stop_session` or `delete_worktree`, check with
@@ -97,6 +121,12 @@ A run is yours by its worktree's `parent`, never by name or memory. Before every
 parent, none, or a removed parent: refuse and say so in the ledger. Orphans are reported, never
 adopted. A session reaches only its parent, siblings and direct children, so a message for anyone
 else goes through you.
+
+- **Never `cd` into a child's worktree** (a hook blocks every later Bash call of that shell): use
+  `git -C <path>` and absolute paths.
+- A `done` with `open_items` (see [the messages](../speckit-autopilot/schemas/messages.md)) leaves the
+  issue open: do not clean the unit as finished, queue or escalate the rest.
+- Gaps found in the process review and their issues: `docs/design/orchestrator-process-gaps.md`.
 
 ## Delegate
 
@@ -106,9 +136,9 @@ else goes through you.
    `scripts/autopilot/supervisor.sh gate --cap <cap> --running <live children in the ledger>` before
    each start (`FAIL`: stop starting, report why). It needs both flags: there is no supervisor ledger.
 3. `create_worktree` (`github_issue: <n>` for an issue, otherwise `type`, `ticket`, `name`), then
-   `create_session` with the child prompt: the work (`/speckit-autopilot #<n> supervised` for an
+   `create_session` with `model` and `effort` of the flow (see above) and the child prompt: the work (`/speckit-autopilot #<n> supervised` for an
    issue), then the `orchestrator` block, made by `scripts/autopilot/schema.sh new orchestrator
-   bot=<bot-name> depth=<d> limit=<limit> unit=u<issue> issue=<n>` (its `rules` field carries the
+   bot=<bot-name> depth=<d> limit=<limit> unit=u<issue> issue=<n> flow=<f> model=<m> effort=<e>` (its `rules` field carries the
    rules; never retype it, see [the messages](../speckit-autopilot/schemas/messages.md)).
 4. Record `Worktree`, `Session`, `State running`.
 
@@ -267,6 +297,12 @@ merged and its issue closed. Steps 1 to 3 verify that.
 
 If `delete_worktree` needs user confirmation (`needs_confirmation`) and nobody answers, note it in the
 row and retry on the next tick: once per tick, never in a loop.
+
+A unit removes its own worktree after its `DONE` ([supervised.md](../speckit-autopilot/rules/supervised.md)),
+so this sweep is the fallback for what it left: a worktree its `DONE` says it left, a unit that died
+before deleting, a refused delete. Skip a row whose worktree is already gone. Report all leftovers
+(each with its reason: unconfirmed, dirty, not owned) to the user in one batch per tick, not one
+message per worktree.
 
 ## Heartbeat: check progress periodically and report
 

@@ -497,3 +497,94 @@ fn a_conversation_beside_a_restored_never_prompted_session_is_adopted_in_its_own
         .iter()
         .all(|s| s.id.0 != same_place));
 }
+
+/// What a daemon stopped with a session running leaves for it: a record that says so (#2479).
+fn write_running_record(data: &Path, project: &Path, id: uuid::Uuid) {
+    let mut s = recorded(id, PermissionMode::Auto);
+    s.was_running = true;
+    write_record(data, project, &s);
+}
+
+/// A launcher that records what it was asked to start and reports it started.
+fn recorder() -> (
+    std::sync::Arc<std::sync::Mutex<Vec<SessionId>>>,
+    impl Fn(SessionId) -> micold_daemon::resume::LaunchFuture + Sync,
+) {
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let log = std::sync::Arc::clone(&seen);
+    let launch = move |i: SessionId| {
+        log.lock().unwrap().push(i);
+        Box::pin(async { true }) as micold_daemon::resume::LaunchFuture
+    };
+    (seen, launch)
+}
+
+#[tokio::test]
+async fn a_session_running_when_a_stateless_daemon_stopped_resumes_once_its_project_is_served() {
+    // #2479: a stateless daemon restores its sessions from their records only when the project is
+    // served, after the startup sweep has run on an empty catalog, so nothing resumed them.
+    home();
+    let (repo, data) = (project(), tempfile::tempdir().unwrap());
+    let id = uuid::Uuid::from_u128(0x2479_0001);
+    seed_claude(repo.path(), id);
+    write_running_record(data.path(), repo.path(), id);
+    let state = std::sync::Arc::new(start(data.path(), repo.path()));
+    let (seen, launch) = recorder();
+    // The startup sweep: the project is not served yet.
+    let config = micold_daemon::resume::ResumeConfig::default();
+    micold_daemon::resume::startup(
+        &state,
+        config,
+        &micold_core::memory::NoSource,
+        None,
+        &launch,
+    )
+    .await;
+    assert!(seen.lock().unwrap().is_empty());
+
+    state.discover_external_sessions(repo.path());
+    micold_daemon::resume::after_restore(&state, config, &micold_core::memory::NoSource, &launch)
+        .await;
+    assert_eq!(*seen.lock().unwrap(), vec![SessionId(id)]);
+}
+
+#[tokio::test]
+async fn a_restored_running_session_with_no_conversation_is_left_down_and_says_why() {
+    home();
+    let (repo, data) = (project(), tempfile::tempdir().unwrap());
+    let id = uuid::Uuid::from_u128(0x2479_0002);
+    write_running_record(data.path(), repo.path(), id);
+    let state = std::sync::Arc::new(start(data.path(), repo.path()));
+    let (seen, launch) = recorder();
+    state.discover_external_sessions(repo.path());
+    let config = micold_daemon::resume::ResumeConfig::default();
+    micold_daemon::resume::after_restore(&state, config, &micold_core::memory::NoSource, &launch)
+        .await;
+    assert!(seen.lock().unwrap().is_empty());
+    let why = state.resume_skips(repo.path()).get(&SessionId(id)).cloned();
+    assert_eq!(
+        why.as_deref(),
+        Some(micold_daemon::resume::REASON_NO_CONVERSATION)
+    );
+}
+
+#[tokio::test]
+async fn a_restored_session_that_was_not_running_is_not_resumed() {
+    home();
+    let (repo, data) = (project(), tempfile::tempdir().unwrap());
+    let id = uuid::Uuid::from_u128(0x2479_0003);
+    seed_claude(repo.path(), id);
+    write_record(
+        data.path(),
+        repo.path(),
+        &recorded(id, PermissionMode::Auto),
+    );
+    let state = std::sync::Arc::new(start(data.path(), repo.path()));
+    let (seen, launch) = recorder();
+    state.discover_external_sessions(repo.path());
+    let config = micold_daemon::resume::ResumeConfig::default();
+    micold_daemon::resume::after_restore(&state, config, &micold_core::memory::NoSource, &launch)
+        .await;
+    assert!(seen.lock().unwrap().is_empty());
+    assert!(state.resume_skips(repo.path()).is_empty());
+}

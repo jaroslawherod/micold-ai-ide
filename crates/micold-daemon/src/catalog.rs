@@ -2375,6 +2375,16 @@ impl Catalog {
         self.pending_write()
     }
 
+    /// Record that `id`'s task was shared from `from` (BUG-2626), unless one is recorded already.
+    pub fn set_task_from(&mut self, id: SessionId, from: &Path) {
+        if let Some((_, session)) = self.workspace.find_session_mut(id) {
+            if session.task_from.is_none() {
+                session.task_from = Some(from.to_path_buf());
+                self.persist_run_record(id);
+            }
+        }
+    }
+
     /// The record writer's handle, so a caller can wait until queued record writes are on disk.
     pub fn records_handle(&self) -> Option<std::sync::Arc<crate::session_records::SessionRecords>> {
         self.records
@@ -2421,10 +2431,25 @@ impl Catalog {
         &mut self,
         is_resumable: impl Fn(SessionId, &Path, TerminalMode, AiCli) -> bool,
     ) -> usize {
-        let mut marked = 0;
+        self.present_interrupted_resumable_where(|_| true, is_resumable)
+            .len()
+    }
+
+    /// [`Self::present_interrupted_resumable`] for the sessions `only` accepts: those a stateless
+    /// daemon restored from their records after the startup presentation ran (#2479). Returns the
+    /// ids it marked.
+    pub fn present_interrupted_resumable_where(
+        &mut self,
+        only: impl Fn(&Session) -> bool,
+        is_resumable: impl Fn(SessionId, &Path, TerminalMode, AiCli) -> bool,
+    ) -> Vec<SessionId> {
+        let mut marked = Vec::new();
         for (project, sessions) in self.workspace.sessions.iter_mut() {
             for session in sessions.iter_mut() {
-                if session.archived || !matches!(session.lifecycle, SessionLifecycle::Idle) {
+                if session.archived
+                    || !matches!(session.lifecycle, SessionLifecycle::Idle)
+                    || !only(session)
+                {
                     continue;
                 }
                 let cwd = session.location.cwd(project);
@@ -2457,7 +2482,7 @@ impl Catalog {
                     session.set_mode(TerminalMode::AiCli);
                 }
                 session.mark_interrupted_resumable();
-                marked += 1;
+                marked.push(session.id);
             }
         }
         marked
