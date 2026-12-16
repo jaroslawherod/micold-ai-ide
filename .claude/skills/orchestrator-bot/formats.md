@@ -56,6 +56,7 @@ last_tick: "2026-12-14T10:00:00Z"
 | `effort` | enum:effort | no | low, medium, high, default |
 | `state` | enum:state | yes | queued, starting, running, asking, blocked, open, in-review, ci, merged, done, failed, unreachable, escalated, handover |
 | `queue` | int | yes | start order of a queued unit, 0 when not queued |
+| `started_at` | string | no | when the unit started; bot-status.sh shows the elapsed time in its activity cell |
 | `pr` | int | no |  |
 | `blocked_by` | list | no | issues that must be closed before a queued unit starts |
 | `question` | text | no | the open question of an asking unit |
