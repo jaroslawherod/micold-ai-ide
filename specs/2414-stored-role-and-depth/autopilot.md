@@ -38,8 +38,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 ## Review rounds
 
 | Review | Round | Scope | Head | Snapshot | Verdict |
-|---|---|---|---|---|---|
+| --- | --- | --- | --- | --- | --- |
 | Spec | 1 | spec.md | f4f4824bde6b0c12f0d7c3b9ad84ab78617b67df | a513491217be4fbc6f0c2a586309b78fd26e4514:f4f4824bde6b0c12f0d7c3b9ad84ab78617b67df | CHANGES (3 MAJOR, 2 MINOR; fixed) |
+| Spec | 2 | spec.md | 78ddbc34fee06480c6429ef60b530d9b6f7c2195 | f6ce033e55d09b7e00d3ef2920e47054ac887935:7e721fa909c018c14e7a0386c0fc77406a75497f | CLEAN |
 
 ## Declined review findings
 
@@ -55,6 +56,16 @@ None.
 None.
 
 ## Tokens
+
+| Phase | Kind | Unit | Model | Effort | Executes | Input | Cache read | Cache write | Output | Cost eq | Wall s | Tool calls | Rebuilds | Review rounds |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| spec | unit | orchestrator | opus-5-5 | high | self | 14 | 294297 | 41789 | 2530 | 125672 | 36 | 7 | 0 | - |
+| spec | unit | Review spec 2414 round 1 [a0f6d6] | opus-5-5 | high | unit | 18 | 313558 | 48989 | 5734 | 121280 | 54 | 10 | 0 | - |
+| spec | unit | Spec 2414 [a8f74c] | sonnet-5-5 | high | unit | 66 | 1410868 | 219278 | 22614 | 528320 | 339 | 38 | 3 | - |
+| spec | unit | Review spec 2414 round 2 [ad76c3] | sonnet-5-5 | high | unit | 4 | 26030 | 41031 | 1512 | 61456 | 12 | 3 | 0 | - |
+| spec | total | run | - | - | - | 102 | 2044753 | 351087 | 32390 | 836728 | 441 | 58 | 3 | 2 |
+| spec | model | model:opus-5-5 | opus-5-5 | - | - | 32 | 607855 | 90778 | 8264 | 246952 | 90 | 17 | 0 | - |
+| spec | model | model:sonnet-5-5 | sonnet-5-5 | - | - | 70 | 1436898 | 260309 | 24126 | 589776 | 351 | 41 | 3 | - |
 
 ## Follow-ups not done
 
