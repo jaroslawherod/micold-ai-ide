@@ -687,7 +687,7 @@ jobs:
           # --no-fail-fast: unlike `cargo test`, nextest stops the whole run after the first failing
           # test by default, which would hide every later failure.
           # #1931: nextest runs instrumented (`cargo llvm-cov nextest`) and writes lcov for the
-          # `diff-coverage` job. NEXTEST_TIMED (workflow env) stays out; the last leg runs it below.
+          # `diff-coverage` job. NEXTEST_TIMED (workflow env) stays out; `test-extras` runs it uninstrumented.
           # #2382 M4b: with shards, this leg runs partition SHARD of SHARDS of `test-build`'s archive;
           # `--no-tests=warn` because a partition can be empty. nextest extracts the archive into
           # target/llvm-cov-target (cargo-llvm-cov's `--extract-to`) and fails when that directory
