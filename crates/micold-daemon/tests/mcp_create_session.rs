@@ -1502,6 +1502,21 @@ mod project_token {
         assert_eq!(s.token_in("feat-t").as_deref(), Some("fake-good-agent"));
     }
 
+    /// BUG-2626: a session resumed in a worktree after a daemon restart, when only the project's
+    /// default location was handed its task back, still gets the project's token: before the fix
+    /// its environment had no task socket, so its `gh` and git had no credential.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_session_resumed_in_a_worktree_gets_its_projects_token() {
+        let _guard = ENV.lock().await;
+        let s = Sandbox::new().await;
+        s.hold_token("", Some("fake-good-root"));
+        assert_eq!(s.token_in("seeded"), None, "nothing shared yet");
+        s.state
+            .start_session(sid(1), micold_core::terminal::LaunchMode::Resume)
+            .unwrap();
+        assert_eq!(s.token_in("seeded").as_deref(), Some("fake-good-root"));
+    }
+
     /// The token is the caller's own location's, never one held for another location.
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     async fn a_token_held_only_for_another_location_does_not_reach_an_agents_session() {

@@ -1318,6 +1318,8 @@ pub struct AskedModel {
 /// used to spawn *outside* it.
 struct SpawnPlan {
     cwd: std::path::PathBuf,
+    /// The project the session belongs to (its default location's directory).
+    project: std::path::PathBuf,
     mode: TerminalMode,
     /// Which AI CLI this session runs (feature 026, FR-007) — read from the record, never chosen
     /// here.
@@ -3413,6 +3415,32 @@ impl DaemonState {
     /// check off `cwd` until [`Self::location_create_settled`] with it, once the start is done,
     /// one wait per start (review A F3), for as long as the start takes (F5).
     pub fn share_location_task(&self, from: &Path, cwd: &Path) -> bool {
+        if !self.share_held_task(from, cwd) {
+            return false;
+        }
+        self.location_waits
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .entry(cwd.to_path_buf())
+            .or_default()
+            .push((AGENT_CLIENT, Instant::now() + AGENT_WAIT));
+        true
+    }
+
+    /// BUG-2626: a session started in `cwd` with no task there (resumed after a daemon restart,
+    /// which re-holds only the locations the orchestrator ordered, not the child worktrees an
+    /// agent's session shared the task into) gets the task its project's own location holds, as
+    /// [`Self::share_location_task`] shares it. The session is in the catalog, so its location is
+    /// occupied and no wait is needed.
+    fn share_project_task(&self, project: &Path, cwd: &Path) {
+        if cwd != project && self.task_at(cwd).is_none() {
+            self.share_held_task(project, cwd);
+        }
+    }
+
+    /// Share the location task held at `from` into `cwd` (see [`Self::share_location_task`]),
+    /// without a wait. True when `cwd` holds that task now.
+    fn share_held_task(&self, from: &Path, cwd: &Path) -> bool {
         let mut sessions = self
             .task_session_env
             .lock()
@@ -3446,12 +3474,6 @@ impl DaemonState {
                 sessions.insert(cwd.to_path_buf(), held);
             }
         }
-        self.location_waits
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .entry(cwd.to_path_buf())
-            .or_default()
-            .push((AGENT_CLIENT, Instant::now() + AGENT_WAIT));
         true
     }
 
@@ -8515,6 +8537,7 @@ impl DaemonState {
                         .find(|s| s.id == id && !s.archived)
                         .map(|s| SpawnPlan {
                             cwd: s.location.cwd(project),
+                            project: project.to_path_buf(),
                             mode: s.mode,
                             provider: s.provider,
                             kind: s.kind,
@@ -8556,6 +8579,8 @@ impl DaemonState {
         // One resolution serves the check and the spawn (#441): looked up twice, an invalidation
         // landing in between (a Settings save, a worktree delete) gave the spawn another
         // environment than the one the CLI was found in, and re-ran the script.
+        // BUG-2626: a session resumed in a child worktree takes its project's task.
+        self.share_project_task(&plan.project, &plan.cwd);
         let ai_cli_env = if plan.mode == TerminalMode::AiCli {
             let provider = plan.provider.provider();
             // Checked ahead of the `PATH` walk below (#1532, contract row `enabled`, FR-009):
