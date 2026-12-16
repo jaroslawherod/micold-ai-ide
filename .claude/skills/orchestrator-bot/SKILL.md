@@ -67,6 +67,16 @@ worktree for it and never closes it (the unit of its last milestone task does, `
 - An epic whose plan is `done` (status line `plan: done`) and still open needs no unit: it closes when
   its last milestone task closes. Never queue it again unless the user asks for a new plan.
 
+## One issue per milestone, fewer larger milestones (#2607)
+
+- Each milestone is covered by exactly one GitHub issue. A supervised unit continues to its next
+  milestone only if it is the same issue; otherwise it sends `done` and the bot starts the next
+  issue in a new worktree ([messages](../speckit-autopilot/schemas/messages.md), `done`).
+- The plan and tasks flows cut fewer, larger milestones: one milestone is one PR, one CI run.
+- A ledger listing `M1..Mn` that are slices of one plan milestone means the plan is wrong: the unit
+  corrects the plan ([milestones](../speckit-autopilot/tasks/milestones.md) rule 11), it does not
+  extend the ledger.
+
 ## Inputs and limits
 
 - `bot-name`: names the ledger `.orchestrator/<bot-name>.yml` (created on first run, never committed).

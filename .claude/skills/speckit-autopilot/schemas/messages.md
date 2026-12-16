@@ -144,6 +144,12 @@ cleanup: "worktree left, the bot deletes it"
 ```
 <!-- schema:end done -->
 
+**When a supervised unit sends `done` (#2607).** Each milestone is covered by exactly one GitHub
+issue. A unit sends `done` once its issue's last milestone merged and the issue is closed. It
+continues to a next milestone only if that milestone is covered by the same issue; a milestone of
+another issue is never continued in the same unit: the bot starts it in a new worktree after the
+`done`.
+
 <!-- schema:begin clear -->
 **clear** (`schema:clear`): A unit asks its parent for a context reset after recording its state in its ledger.
 

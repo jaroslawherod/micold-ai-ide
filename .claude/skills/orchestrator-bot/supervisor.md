@@ -22,6 +22,13 @@ Before the first `next`, and for each issue whose `Touches` cell is empty (FR-00
 
 `supervisor.sh next` then holds a queued issue whose paths overlap a `starting` or `running` row or an earlier queued issue, whatever the cap; `supervisor.sh overlap <a> <b>` answers `yes` or `no` for two lists. Issues with the same `flow:*` label and no `Touches:` line or `specs/` path share that flow file, so they run one at a time: declare `Touches:` to avoid it. A held issue stays `queued` and is released once the earlier one is `done`, `failed`, `lost` or `skipped`.
 
+## One issue per milestone (#2607)
+
+Each milestone is covered by exactly one GitHub issue. A supervised run continues to a next milestone only
+if it is the same issue; otherwise it sends `done` and you start the next issue in a new worktree. Plans cut
+fewer, larger milestones (one PR, one CI run each); `M1..Mn` that are slices of one plan milestone mean the
+plan is corrected, not extended ([milestones](../speckit-autopilot/tasks/milestones.md) rules 9 to 11).
+
 ## Ownership
 
 A run is yours by its worktree's `parent`, never by its name or by what you remember. Worktree parents: `specs/1857-worktree-parent`.
