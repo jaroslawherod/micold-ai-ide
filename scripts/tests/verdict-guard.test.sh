@@ -168,6 +168,20 @@ check "carry: refuses when the base cannot be fetched" 7 're-review: .*base unre
 setup_pr; move_base; pr_json_at "$(head_of)"; touch "$d/fx/comment-fail"
 check "carry: refuses when the comment cannot be posted" 7 're-review: .*comment not posted' guard 8
 
+# Characterization (#2673 T002): two required reviews on one carried head H read the comments once,
+# post one comment, and a carry failure keeps the `<review> round <n>: ` prefix.
+reads() { [ -f "$d/fx/comment-reads.log" ] && wc -l < "$d/fx/comment-reads.log" || echo 0; }
+setup_pr; record "Review A M1" 1 8 "$H" CLEAN >/dev/null; commit_all ledger2; move_base; P1="$(head_of)"; pr_json_at "$P1"
+check "carry: two rows on one head are carried" 0 "^CARRIED 8 $H $P1$" guard 8
+check "carry: two rows on one head read the comments once" 0 '^1$' reads
+check "carry: two rows on one head post one comment" 0 '^1$' comments
+setup_pr; record "Review A M1" 1 8 "$H" CLEAN >/dev/null; commit_all ledger2; move_base; pr_json_at "$(head_of)"; touch "$d/fx/comment-fail"
+check "carry: a carry failure names the review and round" 7 're-review: Review B M1 round 1: carry comment not posted \(gh failed\)$' guard 8
+
+# Static (#2673 US3-2): the guard decides through vl_evaluate and reads the PR only through vl_read_pr.
+check "guard keeps no copy of the verdict rules" 0 '^none$' bash -c '! grep -nwE "vl_(approved|is_sha|identity|ledger_diff)" "$0" && echo none' "$S/verdict-guard.sh"
+check "guard reads the PR head through vl_read_pr" 0 '^ok$' bash -c 'grep -qw vl_read_pr "$0" && ! grep -n "gh pr view" "$0" | grep -v -- "--json comments" | grep -q . && echo ok' "$S/verdict-guard.sh"
+
 # --- wait-merge.sh -----------------------------------------------------------------------------
 wm() { "$S/wait-merge.sh" "$@"; }
 merged_json() { sed 's/"state":"OPEN"/"state":"MERGED"/' "$d/fx/pr-8.json" > "$d/fx/pr-8.merged.json"; }

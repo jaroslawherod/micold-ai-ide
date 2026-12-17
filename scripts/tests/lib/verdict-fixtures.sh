@@ -10,6 +10,7 @@
 #   merge.log            the arguments of every `gh pr merge`
 #   comments.log         the body of every `gh pr comment` (it also lands in pr-<n>.json)
 #   comment-fail         when present, `gh pr comment` fails
+#   comment-reads.log    one line per `gh pr view <n> --json comments`
 
 . "$(git rev-parse --show-toplevel)/scripts/tests/lib/autopilot-fixtures.sh"  # ROOT, S, tmp, check, PATH
 cat > "$tmp/bin/gh" <<'STUB'
@@ -19,6 +20,7 @@ q() { while [ $# -gt 0 ]; do [ "$1" = -q ] && { shift; echo "$1"; return; }; shi
 case "$1 $2" in
   "pr view")
     f="$F/pr-$3.json"
+    case "$*" in *"--json comments"*) echo "$*" >> "$F/comment-reads.log" ;; esac
     [ -f "$f" ] || { echo "no pull requests found" >&2; exit 1; }
     jq -r "$(q "$@")" "$f" ;;
   "pr merge")
