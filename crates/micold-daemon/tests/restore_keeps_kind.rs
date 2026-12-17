@@ -2,6 +2,7 @@
 //! record written with no kind restores as terminal. A regression guard: the new-session default
 //! must not reach restore, so this passes before and after the change (Constitution I exception).
 
+use micold_core::depth::{Depth, Standing};
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -48,10 +49,24 @@ fn a_restored_session_keeps_its_recorded_kind() {
         .unwrap();
     let mut catalog = load(store);
     let terminal = catalog
-        .create_session(project, "", AiCli::ClaudeCode, Some(false), Additional::Yes)
+        .create_session(
+            project,
+            "",
+            AiCli::ClaudeCode,
+            Some(false),
+            Additional::Yes,
+            Standing::worker(Depth(0)),
+        )
         .unwrap();
     let structured = catalog
-        .create_session(project, "", AiCli::ClaudeCode, None, Additional::Yes)
+        .create_session(
+            project,
+            "",
+            AiCli::ClaudeCode,
+            None,
+            Additional::Yes,
+            Standing::worker(Depth(0)),
+        )
         .unwrap();
     drop(catalog);
 

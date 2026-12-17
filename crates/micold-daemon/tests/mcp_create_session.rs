@@ -997,6 +997,29 @@ async fn a_created_session_has_no_origin_and_no_input_names_one() {
     assert_eq!(summary.origin, None);
 }
 
+/// Spec 2414 (A3, FR-001, FR-003): a session the tool creates is stored as a worker at the depth
+/// of its location (here `b`, under the caller's worktree), whatever `role` and `depth` the call
+/// carries.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_created_session_is_stored_as_a_worker_at_its_locations_depth() {
+    use micold_core::depth::{Depth, Standing};
+    let _guard = ENV.lock().await;
+    let s = Sandbox::new().await;
+    let in_root = Sandbox::created(
+        &s.ok(json!({"worktree": "default", "ai_cli": "copilot", "role": "coordinator"}))
+            .await,
+    );
+    let in_b = Sandbox::created(
+        &s.ok(json!({"worktree": "b", "ai_cli": "claude_code", "depth": 9}))
+            .await,
+    );
+    let stored = s.state.session_standings(s.project.path());
+    assert_eq!(stored.get(&in_root), Some(&Standing::worker(Depth(0))));
+    // The caller's own worktree is a child of `default` and the parent of every other one, so
+    // `b` is at depth 2.
+    assert_eq!(stored.get(&in_b), Some(&Standing::worker(Depth(2))));
+}
+
 /// Feature 551 (FR-013): `get_session` and `list_sessions` rows carry `origin` and `origin_state`
 /// for a session with a recorded origin and omit both for a top-level one.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

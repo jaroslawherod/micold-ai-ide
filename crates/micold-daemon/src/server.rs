@@ -1866,6 +1866,7 @@ where
                     kind,
                     permission_mode,
                     allow_additional_session.into(),
+                    state.location_standing(&project, &worktree_dir),
                 ) {
                     Ok(session) => {
                         // A brand-new session starts fresh (`claude --session-id`), never `--resume`

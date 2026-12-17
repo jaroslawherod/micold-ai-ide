@@ -5,6 +5,7 @@
 //! Uses a Regular (shell) session so the test spawns the platform shell — no `claude` binary needed.
 //! The AI-CLI spawn path is compile-covered by the same `start_session` code.
 
+use micold_core::depth::{Depth, Standing};
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::Path;
@@ -294,6 +295,7 @@ fn create_session_adds_a_daemon_owned_session_to_the_catalog() {
             AiCli::ClaudeCode,
             Some(false),
             micold_core::occupancy::Additional::No,
+            Standing::worker(Depth(0)),
         )
         .expect("create must succeed");
 
@@ -588,6 +590,7 @@ fn a_created_session_records_the_cli_the_client_chose() {
             AiCli::ClaudeCode,
             Some(false),
             micold_core::occupancy::Additional::No,
+            Standing::worker(Depth(0)),
         )
         .expect("create must succeed");
     let copilot = state
@@ -597,6 +600,7 @@ fn a_created_session_records_the_cli_the_client_chose() {
             AiCli::Copilot,
             Some(false),
             micold_core::occupancy::Additional::No,
+            Standing::worker(Depth(0)),
         )
         .expect("create must succeed");
 

@@ -1,6 +1,7 @@
 //! T021 — the Catalog adopts the existing durable state in place and is its single writer
 //! (data-model §Catalog C1–C4, FR-008, FR-012).
 
+use micold_core::depth::{Depth, Standing};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -673,7 +674,14 @@ fn adopt_into(catalog: &mut Catalog, project: &Path, wt: &str) -> SessionId {
     // Several sessions in one location (a parent and its children) exist only beside one another
     // on purpose now (feature 776): `Additional::Yes`, as an explicit request.
     catalog
-        .create_session(project, wt, AiCli::ClaudeCode, Some(false), Additional::Yes)
+        .create_session(
+            project,
+            wt,
+            AiCli::ClaudeCode,
+            Some(false),
+            Additional::Yes,
+            Standing::worker(Depth(0)),
+        )
         .unwrap()
 }
 
@@ -697,6 +705,7 @@ fn origins_and_nesting_survive_a_restart_and_a_live_child_comes_back_resumable()
             AiCli::ClaudeCode,
             Some(false),
             Additional::No,
+            Standing::worker(Depth(0)),
         )
         .unwrap();
     let b = adopt_child(&mut catalog, &project, "feat-x", a);
@@ -732,6 +741,7 @@ fn an_origin_is_recorded_once_and_the_same_origin_again_is_idempotent() {
             AiCli::ClaudeCode,
             Some(false),
             Additional::No,
+            Standing::worker(Depth(0)),
         )
         .unwrap();
     let other = adopt_into(&mut catalog, &project, "w");
@@ -759,6 +769,7 @@ fn an_origin_that_fails_validation_leaves_the_session_top_level() {
             AiCli::ClaudeCode,
             Some(false),
             Additional::No,
+            Standing::worker(Depth(0)),
         )
         .unwrap();
     let gone = catalog
@@ -768,6 +779,7 @@ fn an_origin_that_fails_validation_leaves_the_session_top_level() {
             AiCli::ClaudeCode,
             Some(false),
             Additional::No,
+            Standing::worker(Depth(0)),
         )
         .unwrap();
     catalog.archive_session(gone).unwrap();

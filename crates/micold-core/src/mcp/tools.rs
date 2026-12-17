@@ -737,10 +737,12 @@ const TOOLS: &[Tool] = &[
             other children) and its direct child worktrees, each with their sessions. Session \
             rows are list_sessions rows. note says when the parent is implicit or missing; a \
             session in \"default\" has no parent. max_depth is the maximum depth in force \
-            (session.max_depth); the caller's worktree, its parent (a removed one too), each \
-            sibling and each child carry depth (\"default\" is 0, a worktree its parent's plus \
-            one, 1 with no recorded parent) and role: \"bot\" at depth 0, \"worker\" at max_depth \
-            or deeper, \"lead\" in between. Lists only what the caller may see.",
+            (session.max_depth); session is the caller's own depth and role; the caller's \
+            worktree, its parent (a removed one too), each sibling, each child and each session \
+            row carry depth (\"default\" is 0, a worktree its parent's plus one, 1 with no \
+            recorded parent) and role, \"coordinator\" or \"worker\", as stored when the \
+            session or worktree was created: an agent cannot set it, and every create today \
+            stores \"worker\". Lists only what the caller may see.",
         properties: no_properties,
         required: &[],
         read_only: true,
@@ -1163,6 +1165,11 @@ fn unknown_tool(name: &str) -> OpError {
     OpError::invalid_input(format!("unknown tool \"{name}\""))
 }
 
+/// Arguments no tool accepts and every tool drops (spec 2414, FR-003): an agent cannot set the
+/// role or depth the daemon stores, so naming one is not an error but has no effect. Any other
+/// unknown argument still fails `invalid_input`.
+const STANDING_ARGUMENTS: [&str; 3] = ["role", "depth", "coordinator"];
+
 /// Validate the arguments of any catalogued tool, shipped or not, into an [`Operation`].
 pub fn parse_operation(name: &str, arguments: &Value) -> Result<Operation, OpError> {
     let Some(tool) = TOOLS.iter().find(|t| t.name == name) else {
@@ -1175,7 +1182,10 @@ pub fn parse_operation(name: &str, arguments: &Value) -> Result<Operation, OpErr
         _ => return Err(OpError::invalid_input("arguments must be an object")),
     };
     let allowed = properties_of(tool);
-    if let Some(unknown) = args.keys().find(|k| allowed.get(k.as_str()).is_none()) {
+    if let Some(unknown) = args
+        .keys()
+        .find(|k| allowed.get(k.as_str()).is_none() && !STANDING_ARGUMENTS.contains(&k.as_str()))
+    {
         return Err(OpError::invalid_input(format!(
             "{name} has no argument \"{unknown}\""
         )));
@@ -1686,6 +1696,30 @@ mod tests {
                     "{name} {value}"
                 );
             }
+        }
+    }
+
+    /// Spec 2414 U13 (FR-003): `role`, `depth` and `coordinator` among the arguments of any tool
+    /// are dropped by the parser: no error, and the operation is the one the call without them
+    /// parses to. Any other unknown argument still fails (the test below).
+    #[test]
+    fn a_role_depth_or_coordinator_argument_is_dropped_by_the_parser() {
+        let calls = [
+            ("whoami", json!({})),
+            ("neighbourhood", json!({})),
+            ("create_worktree", json!({"branch": "x", "name": "x"})),
+            ("create_worktree", json!({"type": "feat", "name": "x y"})),
+            ("create_session", json!({"worktree": "default"})),
+            ("start_session", json!({"session": SESSION})),
+            ("stop_session", json!({"session": SESSION})),
+        ];
+        for (tool, args) in calls {
+            let plain = parse_call(tool, &args).unwrap();
+            let mut extra = args.clone();
+            extra["role"] = json!("coordinator");
+            extra["depth"] = json!(9);
+            extra["coordinator"] = json!(true);
+            assert_eq!(parse_call(tool, &extra).unwrap(), plain, "{tool}");
         }
     }
 

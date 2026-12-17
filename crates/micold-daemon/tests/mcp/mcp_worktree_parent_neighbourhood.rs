@@ -105,7 +105,8 @@ async fn a_recorded_parent_its_siblings_and_children_come_in_one_call() {
         out.get("note").is_none(),
         "no note for a recorded parent: {out}"
     );
-    // The rows are `list_sessions` rows.
+    // The rows are `list_sessions` rows, plus the stored `depth` and `role` of the session
+    // (spec 2414, FR-005).
     let listed = f.call(A, "list_sessions", json!({})).await;
     let row = listed["sessions"]
         .as_array()
@@ -114,7 +115,12 @@ async fn a_recorded_parent_its_siblings_and_children_come_in_one_call() {
         .find(|r| r["ref"] == id(P))
         .unwrap()
         .clone();
-    assert_eq!(out["parent"]["sessions"][0], row);
+    let mut shown = out["parent"]["sessions"][0].clone();
+    assert_eq!(shown["role"], "worker", "{shown}");
+    assert_eq!(shown["depth"], 1, "{shown}");
+    shown.as_object_mut().unwrap().remove("role");
+    shown.as_object_mut().unwrap().remove("depth");
+    assert_eq!(shown, row);
 }
 
 /// US2 s2, FR-004: an unparented worktree has the implicit parent `default`, and the note says so.
@@ -140,7 +146,7 @@ async fn a_removed_parent_has_no_sessions_and_no_siblings() {
     assert_eq!(
         out["parent"],
         json!({
-            "ref": "Q", "depth": 1, "role": "lead", "state": "removed", "recorded": true,
+            "ref": "Q", "depth": 1, "role": "worker", "state": "removed", "recorded": true,
             "sessions": [],
         }),
         "{out}"
@@ -200,6 +206,7 @@ async fn an_unknown_worktree_gets_empty_lists_and_a_note() {
         near(&f, 16).await,
         json!({
             "max_depth": 3,
+            "session": {"depth": 1, "role": "worker"},
             "worktree": null,
             "parent": null,
             "siblings": [],

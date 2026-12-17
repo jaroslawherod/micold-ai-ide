@@ -11,8 +11,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2414
 - **Worktree branch**: feat/2414_m1b-stored-role-and-depth-coordinator-worker-2286
 - **Started**: 2026-12-16
-- **Phase**: milestone M1 (implement)
-- **Next step**: M1 implement T001-T017, then reviews and PR
+- **Phase**: milestone M1 (verify)
+- **Next step**: M1 scoped gate and reviews A and B, then PR
 
 ## Pull requests
 
@@ -40,6 +40,15 @@ finds this file by its **Worktree branch** line. Keep it true.
 | 2 | clarify | FR-007: role of records stored before this feature | worker | agent-resolved | specs/2286-orchestrator-bots/plan.md#Rollout and migration |
 | 3 | plan | Design: role-only `worktree_roles` map for link-less worktrees (not a link to `default`); `Standing` type with a worker-only constructor; builds on #2605 | agent-resolved | research.md R3, R4 |
 | 4 | tasks | One milestone for US1-US3: T002 removes `Role::of`, which the report uses, so the stories cannot ship apart without a red main | agent-resolved | tasks.md, Implementation Strategy |
+| 5 | implement | tdd/test-list.md was written late (after the core batch); behaviors batched per source file, not one cycle each | accepted deviation | agent-resolved | tdd/cycle-log.md |
+| 6 | implement | `Session.standing` is `Option<Standing>`; the catalog fills a missing one at load (worker, depth of location) | agent-resolved | catalog.rs `fill_session_standings` |
+| 7 | implement | T008: standings exposed by `standings`/`standing_of` beside `ParentView`, not on it; `caller_standing` is a daemon method | agent-resolved (deviation from T008 wording) | worktree_parent.rs, mcp/tools.rs |
+| 8 | implement | `neighbourhood` session rows carry depth and role; `list_sessions` rows do not | agent-resolved | contracts/mcp-role.md |
+| 9 | implement | plan D6 was wrong: `parse_operation` rejects unknown arguments. Added behavior U13 and a `STANDING_ARGUMENTS` drop-list (role, depth, coordinator) so FR-003 holds | agent-resolved | core mcp/tools.rs, tdd/cycle-log.md |
+| 10 | implement | The unknown-worktree `neighbourhood` answer now carries `session` too | agent-resolved | mcp_stored_role.rs |
+| 11 | implement | No difference from #2605 found when merging origin/main | agent-resolved | 71d578242 |
+| 12 | implement | `git_credential::tests::get_without_a_file_prints_nothing_and_exits_zero` fails on this host (environment token); unrelated, not fixed | noted | daemon lib tests |
+| 13 | implement | e2e `tokens/mcp_depth` only compile-checked (needs a cluster) | noted | workspace check |
 
 ## Review rounds
 

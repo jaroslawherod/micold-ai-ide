@@ -683,6 +683,9 @@ pub struct NewSession<'a> {
     /// The model, effort and permission mode the caller picked (#2226); `None`, or none given,
     /// creates the session as before.
     pub parameters: Option<&'a micold_core::mcp::tools::SessionParameters>,
+    /// The role and depth stored with the session (spec 2414 FR-001). Built by the daemon, never
+    /// from a tool argument: the MCP path passes the depth its limit check admitted.
+    pub standing: micold_core::depth::Standing,
 }
 
 /// A new session's first input (see [`create_session_with_prompt`]).
@@ -781,6 +784,7 @@ fn create_record(
             new.cli,
             new.structured,
             new.additional,
+            new.standing,
         );
     };
     let session = state.create_session_in_mode(
@@ -790,6 +794,7 @@ fn create_record(
         SessionKind::Structured,
         picks.permission_mode.unwrap_or(PermissionMode::Auto),
         new.additional,
+        new.standing,
     )?;
     let stored = picks
         .model
@@ -1114,6 +1119,8 @@ pub async fn create_worktree_with_session(
             // A worktree this call just made is free: its session is the main one.
             additional: micold_core::occupancy::Additional::No,
             parameters: definition.parameters,
+            // Read after the record above, so it is the standing that was just stored.
+            standing: state.location_standing(&project, &dir_name),
         },
         definition.prompt,
     )

@@ -2,6 +2,7 @@
 //! discovers conversations (#2309, FR-007, FR-008, FR-009, US3). Its own binary: the providers read
 //! their store from the environment.
 
+use micold_core::depth::{Depth, Standing};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
@@ -128,6 +129,7 @@ fn create(state: &DaemonState, project: &Path, dir: &str, mode: PermissionMode) 
             SessionKind::Structured,
             mode,
             Additional::default(),
+            Standing::worker(Depth(0)),
         )
         .unwrap()
         .0
