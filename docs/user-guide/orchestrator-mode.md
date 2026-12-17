@@ -103,6 +103,26 @@ If the database cannot be opened, the orchestrator does not start and says why. 
 full disk or a lost database server, for example), the orchestrator says so on its error output and
 carries on; the next change tries again.
 
+### Stopping it (`SIGTERM`)
+
+On the first `SIGTERM` (or `SIGINT`), which is what Kubernetes sends when it replaces the pod, the
+orchestrator drains instead of dropping everything:
+
+1. `/readyz` answers 503 from then on, and `micold_orchestrator_shutting_down` reads 1. `/healthz`
+   and `/metrics` keep answering.
+2. It stops accepting new daemon links, web clients and enrollment requests. A client that connects
+   at that very moment is sent the notice below and closed, and counted as a `shutting_down`
+   refusal.
+3. Every connected web client gets `{"type":"going_away"}` and then a close with code 1012. The web
+   client reconnects after a random 0 to 1 s and shows no error. Every TLS daemon link is closed
+   with 1012 and its daemon redials within a second, not as a failure. A daemon on the local socket
+   sees the socket close, as it does when the orchestrator stops any other way.
+4. A request already accepted, and a database write already begun, finish and are answered first.
+5. The process exits with code 0 once everything is done, and in any case 25 s after the first
+   signal: a peer that never disconnects, or a write that never finishes, does not hold it. A
+   second signal during the drain is logged and changes nothing; it neither extends nor shortens
+   the 25 s.
+
 ## Let a web page use it (`--api-addr`)
 
 The orchestrator can also serve an API for the web client: JSON messages over a WebSocket at
@@ -449,11 +469,31 @@ holds the secret. The orchestrator keeps it; the daemon adds it on each call.
    told at once.
 2. Map the credential to the projects that may use it (*Upstreams of each project*). A project with
    none gets none, and a daemon is handed only the credentials of the project it works on.
-3. A session on such a project finds one extra MCP server per credential in its tool list
-   (`micold-<name>`): a local address and a per-session token, nothing else. The daemon forwards each
-   call to the real server with the real header, streams the answer back and refuses any call that
-   carries another token. The token stops working when the work ends; removing a credential makes its
-   next call fail naming it (`X-Micold-Credential`).
+3. Every session of such a project finds one extra MCP server per credential in its tool list
+   (`micold-<name>`): a local address and a token, nothing else. This holds for a session started by
+   a work order, from the app, or by an agent from a session that holds its location's task. The
+   token belongs to the location's task (one per location), not to a work order, so sessions of the
+   same location share its lifetime. The daemon forwards each call to the real server with the real
+   header, streams the answer back and refuses any call that carries another token. The token stops
+   working when the work ends; removing or unmapping a credential makes its next call fail naming it
+   (`X-Micold-Credential`). A change of the mapping re-orders the project's running locations: a new
+   upstream is held for the next start or restart with refresh, an unmapped one is refused on its
+   next call.
+
+### Restart and refresh configuration
+
+A session picks up its upstreams when it starts, so a session already running keeps what it started
+with. To pick up a new mapping, choose *Restart and refresh configuration* in the session menu. The
+same conversation resumes with its history, bound afresh to the project's current upstreams. Upstreams
+no longer mapped are removed from the session and their tokens are refused afterwards. A session that
+was unbound at its previous start is bound again when nothing now prevents it. A restart after a crash
+is not a refresh: a session that started without the tool server stays without it.
+
+The restart fails with `not_permitted` when you may not change sessions on that daemon (an unknown
+daemon answers the same), with `not_found` when the session is unknown, and with
+`upstream_unsupported` when the daemon is too old to relay and the project has credentials mapped.
+When the orchestrator refuses the hold on the location's task, the restart fails with that reason and
+the session stays running.
 
 A daemon that is too old to relay (no `mcp-relay/1`) is refused for a project with credentials mapped:
 *Per-project upstream credentials need a newer daemon.* A daemon whose relay could not bind logs why
@@ -476,6 +516,8 @@ session_request_burst = 100
 |---|---|---|
 | `session_requests_per_second` | `20` | Requests a second one connection may send: a positive integer, or `"off"` for no limit. |
 | `session_request_burst` | `100` | How many requests a connection may send at once before the rate applies. Ignored with `"off"`. A positive integer. |
+| `upgrades_per_minute` | `60` | Connection upgrades of `/api/ws` a minute one source address may make: a positive integer, or `"off"`. Behind a trusted proxy (`[auth] trusted_proxies`) the forwarded address is the source. |
+| `link_bytes_per_second` | `33554432` (32 MiB) | Bytes a second one daemon link carries, in each direction on its own: a positive integer, or `"off"`. |
 
 `0`, a negative number or any string other than `"off"` stops the orchestrator at start with an
 error that names the key. The defaults apply when `[limits]` is absent.
@@ -487,10 +529,21 @@ input and resize (`terminal_input`, `terminal_resize`) take no token: the daemon
 cap bounds them instead. Each refusal adds to `micold_orchestrator_refusals_total{reason="session_rate"}`
 (see *Health and metrics*).
 
+An upgrade over `upgrades_per_minute` completes and is then closed with code 4429 and reason
+`rate_limited`, before the orchestrator reads any sign-in frame; the web client shows the same
+"too many requests" copy and reconnects after its normal backoff. Other addresses are served. Each
+one adds to `micold_orchestrator_refusals_total{reason="upgrade_rate"}`.
+
+`link_bytes_per_second` holds each daemon link within 10% of the value, in each direction
+separately: what a daemon sends to the orchestrator, and what the orchestrator sends to it, each
+against the same value. Traffic over it is slowed, never refused: a client's requests and terminal
+input toward a capped daemon wait their turn, its sessions stay open, and the other daemons' links
+are unaffected.
+
 The limits apply per orchestrator replica: with three replicas, the whole deployment accepts up to
 three times the value. With the Helm chart, set `orchestrator.limits.sessionRequestsPerSecond`
-(a number or `"off"`) and `orchestrator.limits.sessionRequestBurst`; the chart renders them into
-`[limits]`.
+(a number or `"off"`), `orchestrator.limits.sessionRequestBurst`, `orchestrator.limits.upgradesPerMinute`
+and `orchestrator.limits.linkBytesPerSecond`; the chart renders them into `[limits]`.
 
 ## Health and metrics (`--ops-addr`)
 

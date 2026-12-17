@@ -413,6 +413,10 @@ pub struct Limits {
     pub session_requests_per_second: Option<crate::orchestrator::limits::RawLimit>,
     /// How many requests one connection may send at once (default 100).
     pub session_request_burst: Option<i64>,
+    /// Connection upgrades per minute one source address may make (default 60).
+    pub upgrades_per_minute: Option<crate::orchestrator::limits::RawLimit>,
+    /// Bytes per second one daemon link carries in each direction (default 32 MiB).
+    pub link_bytes_per_second: Option<crate::orchestrator::limits::RawLimit>,
 }
 
 /// `[database]` (#1948): the orchestrator's PostgreSQL server. `url_file` names a file holding the

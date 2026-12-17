@@ -13,6 +13,7 @@ pub mod attention;
 pub mod carrier;
 pub mod catalog;
 pub mod change_reads;
+pub mod claude_state;
 pub mod config_check;
 pub mod config_load;
 pub mod config_migrate;
@@ -32,6 +33,7 @@ pub mod gh_shim;
 pub mod git_credential;
 pub mod git_identity;
 pub mod github_reads;
+pub mod held_trackers;
 /// Capturing, seeding and saving a session terminal's history (feature 041).
 pub mod history;
 pub mod hooks;

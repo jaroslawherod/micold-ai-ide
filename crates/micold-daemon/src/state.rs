@@ -136,16 +136,25 @@ pub struct DaemonState {
     /// The allowlist names of the work order that started the task running in each worktree,
     /// beside [`Self::task_session_env`] (#2175, FR-044): names only.
     task_allowlist: Mutex<HashMap<PathBuf, (micold_core::work_order::TaskId, Vec<String>)>>,
+    /// The issue tracker each project's work orders handed this daemon (#2341, FR-010), in memory
+    /// and dropped with the task.
+    held_trackers: crate::held_trackers::HeldTrackers,
     /// BUG-2222: per working directory, the location tasks its sessions got from an agent's
     /// location ([`Self::share_location_task`]) rather than from an order of their own. One stays
     /// listed after the location's own order takes the directory over, as the sessions already
     /// there keep its socket. Locked only under [`Self::task_session_env`].
     shared_tasks: Mutex<HashMap<PathBuf, Vec<micold_core::work_order::TaskId>>>,
+    /// The location each shared task in `shared_tasks` came from (BUG-2626), by where it is used;
+    /// read only while the location is in `shared_tasks`, so a stale entry is never used. Locked
+    /// only under [`Self::task_session_env`].
+    task_origins: Mutex<HashMap<PathBuf, PathBuf>>,
     /// The one-time upgrade notice of the explicit session environment, once the data directory
     /// is known (#2175, FR-046).
     env_notice: std::sync::OnceLock<crate::env_notice::EnvNotice>,
     /// The last memory sample (#2383), for a new client and for `MemoryRequest`.
     memory: crate::memory::MemoryHub,
+    /// The last Claude sign-in check and the one in flight (#1952).
+    claude_state: Arc<crate::claude_state::ClaudeStateHub>,
     /// What the resume sweeps of this run share (#2479).
     sweeps: crate::resume::Sweeps,
     /// The connection count the idle rule reads (feature 028, data-model G1).
@@ -1465,9 +1474,12 @@ impl DaemonState {
             project_identities: Mutex::default(),
             location_waits: Mutex::default(),
             task_allowlist: Mutex::default(),
+            held_trackers: crate::held_trackers::HeldTrackers::default(),
             shared_tasks: Mutex::default(),
+            task_origins: Mutex::default(),
             env_notice: std::sync::OnceLock::new(),
             memory: crate::memory::MemoryHub::default(),
+            claude_state: Arc::default(),
             sweeps: crate::resume::Sweeps::default(),
             // Armed from construction: a daemon spawned by a client that dies before handshaking
             // must not outlive the machine (G1).
@@ -2906,6 +2918,49 @@ impl DaemonState {
         &self.memory
     }
 
+    /// The daemon's Claude sign-in state (#1952).
+    #[must_use]
+    pub fn claude_state(&self) -> &Arc<crate::claude_state::ClaudeStateHub> {
+        &self.claude_state
+    }
+
+    /// What one Claude sign-in check runs: `claude auth status` with the launch environment of a
+    /// Claude Code session of this daemon, so a configured provider route is the one checked.
+    fn claude_probe(&self) -> crate::claude_state::Probe {
+        use micold_core::claude_state::ClaudeMethod;
+        use micold_core::daemon_config::ClaudeProvider;
+        let configured = self
+            .configured_ai_cli(AiCli::ClaudeCode)
+            .and_then(|cli| cli.provider)
+            .map(|provider| match provider {
+                ClaudeProvider::Bedrock => ClaudeMethod::Bedrock,
+                ClaudeProvider::Vertex => ClaudeMethod::Vertex,
+                ClaudeProvider::Foundry => ClaudeMethod::Foundry,
+            });
+        let env = self.ai_cli_env_overlay(Vec::new(), AiCli::ClaudeCode);
+        crate::claude_state::Probe::claude(env, configured)
+    }
+
+    /// Run the Claude sign-in check, or join the one in flight, and push the report to every
+    /// client when this call ran it (#1952, FR-005, FR-011). Never held under the state lock.
+    pub async fn check_claude_state(&self) -> micold_core::claude_state::ClaudeStateReport {
+        self.check_claude_state_with(self.claude_probe()).await
+    }
+
+    /// [`Self::check_claude_state`] running `probe`, for a test with a stand-in `claude`.
+    pub async fn check_claude_state_with(
+        &self,
+        probe: crate::claude_state::Probe,
+    ) -> micold_core::claude_state::ClaudeStateReport {
+        let (report, ran) = self.claude_state.refresh(probe).await;
+        if ran {
+            self.broadcast(DaemonMsg::ClaudeState {
+                report: report.clone(),
+            });
+        }
+        report
+    }
+
     /// The upgrade notice a connecting client is sent while it is pending (FR-046).
     pub fn env_notice_pending(&self) -> Option<DaemonMsg> {
         let names = self.env_notice.get()?.pending()?;
@@ -3359,6 +3414,7 @@ impl DaemonState {
                 }
             } else {
                 self.task_tokens.end(task);
+                self.held_trackers.end(task);
                 sessions.retain(|_, (id, _, _)| id != task);
                 allowlist.retain(|_, (id, _)| id != task);
                 shared
@@ -3383,6 +3439,7 @@ impl DaemonState {
     /// The task is over: drop its holding, its socket and its session environment (FR-009).
     pub fn end_task(&self, task: &micold_core::work_order::TaskId) {
         self.task_tokens.end(task);
+        self.held_trackers.end(task);
         let mut sessions = self
             .task_session_env
             .lock()
@@ -3413,6 +3470,86 @@ impl DaemonState {
     /// check off `cwd` until [`Self::location_create_settled`] with it, once the start is done,
     /// one wait per start (review A F3), for as long as the start takes (F5).
     pub fn share_location_task(&self, from: &Path, cwd: &Path) -> bool {
+        if !self.share_held_task(from, cwd) {
+            return false;
+        }
+        self.location_waits
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .entry(cwd.to_path_buf())
+            .or_default()
+            .push((AGENT_CLIENT, Instant::now() + AGENT_WAIT));
+        true
+    }
+
+    /// BUG-2626: a session of a child worktree, started or respawned, gets the task its agent
+    /// shared there ([`Self::share_location_task`]), which a daemon restart ends: it re-holds only
+    /// the locations an order named, never the worktrees an agent's session shared a task into.
+    ///
+    /// On a `resume` with no task in the session's location, the task is shared again from the
+    /// location the session's record names, the project's own location when it names none (a
+    /// session created before the record kept it); never on a fresh start, which has no task to
+    /// get back. The session is in the catalog, so its location is occupied and no wait is needed.
+    /// Then, a session with nothing recorded gets the place its location's shared task came from
+    /// recorded, for the next restart.
+    fn restore_shared_task(&self, id: SessionId, resume: bool) {
+        let found = {
+            let inner = self.lock();
+            inner
+                .catalog
+                .workspace()
+                .sessions
+                .iter()
+                .find_map(|(project, list)| {
+                    list.iter().find(|s| s.id == id).map(|s| {
+                        (
+                            project.clone(),
+                            s.location.cwd(project),
+                            s.task_from.clone(),
+                        )
+                    })
+                })
+        };
+        let Some((project, cwd, recorded)) = found else {
+            return;
+        };
+        if resume && self.task_at(&cwd).is_none() {
+            let from = recorded.clone().unwrap_or(project);
+            if from != cwd {
+                self.share_held_task(&from, &cwd);
+            }
+        }
+        if recorded.is_none() {
+            if let Some(origin) = self.shared_task_origin(&cwd) {
+                self.lock().catalog.set_task_from(id, &origin);
+            }
+        }
+    }
+
+    /// Where the task shared into `cwd` came from, while it is shared there.
+    fn shared_task_origin(&self, cwd: &Path) -> Option<PathBuf> {
+        let sessions = self
+            .task_session_env
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let (live, _, _) = sessions.get(cwd)?;
+        let shared = self
+            .shared_tasks
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !shared.get(cwd).is_some_and(|list| list.contains(live)) {
+            return None;
+        }
+        self.task_origins
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(cwd)
+            .cloned()
+    }
+
+    /// Share the location task held at `from` into `cwd` (see [`Self::share_location_task`]),
+    /// without a wait. True when `cwd` holds that task now.
+    fn share_held_task(&self, from: &Path, cwd: &Path) -> bool {
         let mut sessions = self
             .task_session_env
             .lock()
@@ -3443,15 +3580,13 @@ impl DaemonState {
                     .entry(cwd.to_path_buf())
                     .or_default()
                     .push(held.0.clone());
+                self.task_origins
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .insert(cwd.to_path_buf(), from.to_path_buf());
                 sessions.insert(cwd.to_path_buf(), held);
             }
         }
-        self.location_waits
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .entry(cwd.to_path_buf())
-            .or_default()
-            .push((AGENT_CLIENT, Instant::now() + AGENT_WAIT));
         true
     }
 
@@ -4568,6 +4703,21 @@ impl DaemonState {
     /// `SettingsChanged` to every client, so every window follows the switch (FR-008).
     pub fn set_github_issues_enabled(&self, on: bool) -> std::io::Result<()> {
         self.change_settings(|catalog| catalog.set_github_issues_enabled(on))
+    }
+
+    /// The issue tracker handed to this daemon for `project` with a work order, if any (#2341).
+    pub fn held_trackers(&self) -> &crate::held_trackers::HeldTrackers {
+        &self.held_trackers
+    }
+
+    /// Where `project`'s GitHub issues are read from: the held tracker's, else this daemon's own
+    /// switch (#2341, FR-010, FR-013). See [`crate::held_trackers::HeldTrackers::github_issues`].
+    pub fn github_issues_for(
+        &self,
+        project: &Path,
+    ) -> Result<Option<micold_core::github::GithubRepo>, crate::held_trackers::IssuesOff> {
+        self.held_trackers
+            .github_issues(project, self.github_issues_enabled())
     }
 
     /// Whether the GitHub issues integration is on (feature 1102).
@@ -8537,6 +8687,9 @@ impl DaemonState {
             ));
         };
 
+        // BUG-2626: a session resumed in a child worktree gets its task back.
+        self.restore_shared_task(id, launch == LaunchMode::Resume);
+
         // FR-010 / T076: is the CLI actually there? Checked again *here*, at launch, and not only
         // when the choice was offered — the offer-time check answers a different question at a
         // different moment, and a CLI can be uninstalled between the two (research R11).
@@ -8847,8 +9000,14 @@ impl DaemonState {
         let conversations = self.conversation_reports.sender();
         let mut conversation = spec.resume_handle;
         let mut unknown_mode_logged = false;
+        // A start the CLI answers with `authentication_failed` asks for a sign-in check; the
+        // loop of `claude_state::run` runs it, and nothing here waits (#1952, FR-005).
+        let claude_check = self.claude_state.trigger();
         let on_event = move |event: micold_core::structured::StructuredEvent| {
             use micold_core::structured::StructuredEvent;
+            if crate::claude_state::asks_for_check(&event) {
+                claude_check.notify_one();
+            }
             if let StructuredEvent::Unrecognised { raw } = &event {
                 crate::plan_usage::offer_line(id, raw, &feed, &rejections);
             }
@@ -10427,6 +10586,8 @@ impl DaemonState {
         // session was last given, not at the seed (FR-020a, `006` SC-011).
         let size = self.desired_size(id);
         let mut seeded = None;
+        // BUG-2626: the task an agent shared into this worktree, when a restart ended it.
+        self.restore_shared_task(id, true);
         // The allowlisted names the respawned session gets, as `start_session` records (FR-047).
         let received = self.env_received_for(&cwd);
         let spawned = match mode {

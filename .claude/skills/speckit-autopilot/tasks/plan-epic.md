@@ -3,8 +3,8 @@
 When: the plan flow starts ([../flows/plan.md](../flows/plan.md)). Input: the epic (`flow:plan`
 label or `plan #<n>`), its mode (`plan:issue` or `plan:file`, default `issue`), the tracker.
 
-1. **Ledger** from [../templates/autopilot-ledger.md](../templates/autopilot-ledger.md) as
-   `specs/quick/<YYYY-MM-DD>-<epic>-<slug>.autopilot.md`, **Kind** `plan`, **Issue** the epic. Write
+1. **Ledger** with `scripts/autopilot/schema.sh new ledger flow=<flow> issue=<n> slug=<slug> worktree_branch=<branch> input="<prompt>"` (add `supervised=true` for a supervised run; [../schemas/formats.md](../schemas/formats.md)) as
+   `specs/quick/<YYYY-MM-DD>-<epic>-<slug>.autopilot.yml`, `flow: plan`, `issue` the epic. Write
    the mode and the tracker. Read the epic: `gh issue view <epic> --json title,body,labels`.
 2. **Is it a plan task?** An epic that is one deliverable (one flow, one PR) is not: return `DONE` with
    `NEXT: <flow>` and no plan. A plan section already in the body is edited, not duplicated: this
@@ -30,4 +30,4 @@ label or `plan #<n>`), its mode (`plan:issue` or `plan:file`, default `issue`), 
    its findings and re-run it; a second round that still has a real finding escalates (category 5).
 
 Hands on: return `DONE` with the PR (`file` mode) or `PR: none` (`issue` mode, the epic body edited);
-the ledger's **Next step** says what runs next.
+the ledger's `next_step` says what runs next.

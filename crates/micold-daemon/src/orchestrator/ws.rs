@@ -49,8 +49,9 @@ use super::user_ops::wire_role;
 use super::view::ViewHandle;
 use micold_core::client_api::attach::prompt_images;
 use micold_core::client_api::messages::{GithubTokenRow, RegistryProject, UpstreamCredentialRow};
-use micold_core::orchestrator::limits::{Limit, TokenBucket};
+use micold_core::orchestrator::limits::{KeyedLimiter, Limit, TokenBucket};
 use micold_core::orchestrator::metrics::{Channel, Direction, Gauge, Metrics, RefusalKind};
+use micold_core::orchestrator::ratelimit::{Limited, RateLimiter};
 use micold_core::orchestrator::{Role, UserId};
 use micold_core::session::SessionId;
 
@@ -107,6 +108,12 @@ pub struct ApiOptions {
     pub metrics: Arc<Metrics>,
     /// Each connection's request budget (#1742, FR-003).
     pub limits: super::config::LimitSettings,
+    /// The proxies whose `X-Forwarded-For` names the client behind them: the upgrade limit counts
+    /// that address, as sign-in does (#1742, FR-003a).
+    pub trusted_proxies: Vec<std::net::IpAddr>,
+    /// The drain: on the first stop signal the listener stops accepting and each connection
+    /// finishes the frame in hand, sends `going_away` and closes 1012 (#1742, FR-007, FR-008).
+    pub shutdown: super::shutdown::Shutdown,
 }
 
 impl Default for ApiOptions {
@@ -125,6 +132,8 @@ impl Default for ApiOptions {
             jira: super::jira_api::JiraReader::default(),
             metrics: Arc::default(),
             limits: super::config::LimitSettings::default(),
+            trusted_proxies: Vec::new(),
+            shutdown: super::shutdown::Shutdown::default(),
         }
     }
 }
@@ -144,16 +153,21 @@ pub async fn serve(
         .unwrap_or_else(|| Arc::new(DenyAll::default()));
     let feed = Feed::new(Arc::clone(&directory), options.poll, options.backlog);
     let slots = Arc::new(tokio::sync::Semaphore::new(options.max_sockets));
+    let upgrades = UpgradeLimit::new(options.limits, options.trusted_proxies.clone());
+    let shutdown = options.shutdown.clone();
     let mut sockets = tokio::task::JoinSet::new();
     loop {
         while sockets.try_join_next().is_some() {}
-        let (stream, peer) = match listener.accept().await {
-            Ok(accepted) => accepted,
-            Err(e) => {
-                tracing::warn!(error = %e, "client API accept failed");
-                tokio::time::sleep(Duration::from_millis(100)).await;
-                continue;
-            }
+        let (stream, peer) = tokio::select! {
+            () = shutdown.token().cancelled() => break,
+            accepted = listener.accept() => match accepted {
+                Ok(accepted) => accepted,
+                Err(e) => {
+                    tracing::warn!(error = %e, "client API accept failed");
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                    continue;
+                }
+            },
         };
         let Ok(slot) = Arc::clone(&slots).try_acquire_owned() else {
             tracing::warn!(peer = %peer, "client API at its socket limit; connection dropped");
@@ -170,11 +184,14 @@ pub async fn serve(
             user: std::sync::Mutex::new(None),
             metrics: Arc::clone(&options.metrics),
             limits: options.limits,
+            shutdown: shutdown.clone(),
         };
         let allow = Arc::clone(&allow);
         let handshake = options.handshake;
         let auth_http = options.auth_http.clone();
-        sockets.spawn(async move {
+        let upgrades = upgrades.clone();
+        // Tracked, so the drain waits for it; still owned by `sockets`, so an abort ends it.
+        sockets.spawn(shutdown.tracker().track_future(async move {
             let _slot = slot;
             let target = tokio::time::timeout(handshake, peek_path(&stream)).await;
             if let Ok(Some(path)) = &target {
@@ -194,11 +211,80 @@ pub async fn serve(
                 }
             }
             match tokio::time::timeout(handshake, upgrade(stream, peer, &allow)).await {
-                Ok(Some(socket)) => connection.run(socket).await,
+                Ok(Some((socket, forwarded))) => {
+                    if let Some(limited) = upgrades.hit(peer, forwarded.as_deref()) {
+                        connection.metrics.refused(RefusalKind::UpgradeRate);
+                        tracing::debug!(peer = %peer, ?limited, "client API upgrade over its limit");
+                        // Closed before any authentication frame is read (FR-003a).
+                        let mut socket = socket;
+                        let frame = CloseFrame {
+                            code: CloseCode::Library(CLOSE_RATE_LIMITED),
+                            reason: "rate_limited".into(),
+                        };
+                        let _ = socket.close(Some(frame)).await;
+                        return;
+                    }
+                    connection.run(socket).await;
+                }
                 Ok(None) => {}
                 Err(_) => tracing::debug!(peer = %peer, "client API upgrade timed out"),
             }
-        });
+        }));
+    }
+    // Stopped accepting: the port is released now, the open connections drain.
+    drop(listener);
+    while sockets.join_next().await.is_some() {}
+    Ok(())
+}
+
+/// The close code of an upgrade over its per-address limit (#1742, FR-003a): the web client shows
+/// the rate-limit copy and retries after its normal backoff.
+pub const CLOSE_RATE_LIMITED: u16 = 4429;
+
+/// The per-address limit on `/api/ws` upgrades, shared by every connection of the listener.
+#[derive(Clone)]
+struct UpgradeLimit {
+    limiter: Option<Arc<std::sync::Mutex<Box<dyn KeyedLimiter<std::net::IpAddr> + Send>>>>,
+    trusted_proxies: Arc<Vec<std::net::IpAddr>>,
+    since: std::time::Instant,
+}
+
+impl UpgradeLimit {
+    fn new(limits: super::config::LimitSettings, trusted_proxies: Vec<std::net::IpAddr>) -> Self {
+        let limiter = match limits.upgrades_per_minute {
+            Limit::Off => None,
+            Limit::On(n) => {
+                let limiter: Box<dyn KeyedLimiter<std::net::IpAddr> + Send> =
+                    Box::new(RateLimiter::new(n.get() as usize, Duration::from_secs(60)));
+                Some(Arc::new(std::sync::Mutex::new(limiter)))
+            }
+        };
+        Self {
+            limiter,
+            trusted_proxies: Arc::new(trusted_proxies),
+            since: std::time::Instant::now(),
+        }
+    }
+
+    /// Count an upgrade from `peer` (`forwarded`: the last `X-Forwarded-For` line); the refusal
+    /// when its address is over the limit.
+    fn hit(&self, peer: SocketAddr, forwarded: Option<&str>) -> Option<Limited> {
+        let limiter = self.limiter.as_ref()?;
+        let address =
+            super::auth_http::forwarded_address(&self.trusted_proxies, peer.ip(), forwarded);
+        // An IPv6 client owns a whole /64: it is one source, however it varies the rest.
+        let address = match address {
+            std::net::IpAddr::V6(v6) => std::net::IpAddr::V6(std::net::Ipv6Addr::from(
+                u128::from(v6) & !u128::from(u64::MAX),
+            )),
+            v4 => v4,
+        };
+        let now_ms = u64::try_from(self.since.elapsed().as_millis()).unwrap_or(u64::MAX);
+        limiter
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .hit(&address, now_ms)
+            .err()
     }
 }
 
@@ -235,7 +321,8 @@ async fn upgrade(
     stream: TcpStream,
     peer: SocketAddr,
     allow: &OriginAllowList,
-) -> Option<WebSocketStream<TcpStream>> {
+) -> Option<(WebSocketStream<TcpStream>, Option<String>)> {
+    let mut forwarded = None;
     // The signature is tungstenite's: its `ErrorResponse` is the plain HTTP refusal.
     #[allow(clippy::result_large_err)]
     let check = |request: &Request, response: Response| {
@@ -251,10 +338,17 @@ async fn upgrade(
             tracing::warn!(peer = %peer, "refused origin {shown}");
             return Err(refusal(StatusCode::FORBIDDEN, "origin not allowed"));
         }
+        forwarded = request
+            .headers()
+            .get_all("x-forwarded-for")
+            .iter()
+            .next_back()
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_owned);
         Ok(response)
     };
     match tokio_tungstenite::accept_hdr_async(stream, check).await {
-        Ok(socket) => Some(socket),
+        Ok(socket) => Some((socket, forwarded)),
         Err(e) => {
             tracing::debug!(peer = %peer, error = %e, "client API upgrade not completed");
             None
@@ -278,6 +372,8 @@ struct Connection {
     metrics: Arc<Metrics>,
     /// This socket's request budget (#1742, FR-003).
     limits: super::config::LimitSettings,
+    /// The drain this socket follows.
+    shutdown: super::shutdown::Shutdown,
 }
 
 /// One connection's request budget (#1742, FR-003): its own bucket, so one tab over its limit
@@ -317,12 +413,17 @@ impl Budget {
     }
 }
 
+/// How long the notice and the close of a draining connection may take to write.
+const GOING_AWAY_TIMEOUT: Duration = Duration::from_secs(5);
+
 /// Why a connection ends.
 enum End {
     /// The client went or was released: no close frame of ours.
     Gone,
     /// Close with this code and reason.
     Close(CloseCode, &'static str),
+    /// The orchestrator is shutting down: `going_away`, then close 1012 (#1742, FR-007).
+    GoingAway,
 }
 
 /// How many unsolicited terminal messages wait for a socket before each relay holds its own.
@@ -333,6 +434,9 @@ const TERMINAL_QUEUE: usize = 64;
 struct Terminals {
     /// Keyed by the parsed session id, so two spellings of one id name one terminal.
     open: HashMap<SessionId, TerminalHandle>,
+    /// The daemon each open terminal's session lives on: its input waits on that daemon's link
+    /// bandwidth (#1742, FR-005), never on a `busy` answer.
+    daemons: HashMap<SessionId, String>,
     /// The structured transcripts this socket follows (#2061 M3a), each opened by an
     /// `open_transcript` that passed [`authz::may_drive`].
     transcripts: HashMap<String, TranscriptHandle>,
@@ -356,14 +460,43 @@ struct Feeding {
 
 impl Connection {
     async fn run(self, mut socket: WebSocketStream<TcpStream>) {
-        let end = self.serve(&mut socket).await;
-        if let End::Close(code, reason) = end {
-            let frame = CloseFrame {
-                code,
-                reason: reason.into(),
-            };
-            let _ = socket.close(Some(frame)).await;
+        // A socket that raced the stop: no authentication, the notice and the close.
+        let end = if self.shutdown.is_draining() {
+            self.metrics.refused(RefusalKind::ShuttingDown);
+            End::GoingAway
+        } else {
+            self.serve(&mut socket).await
+        };
+        match end {
+            End::Close(code, reason) => {
+                let frame = CloseFrame {
+                    code,
+                    reason: reason.into(),
+                };
+                let _ = socket.close(Some(frame)).await;
+            }
+            End::GoingAway => self.going_away(&mut socket).await,
+            End::Gone => {}
         }
+    }
+
+    /// Tell the client to reconnect and close 1012, bounded: a peer that stops reading must not
+    /// hold the drain (the watchdog forces the exit at the deadline anyway).
+    async fn going_away(&self, socket: &mut WebSocketStream<TcpStream>) {
+        let notice = ServerMessage {
+            id: None,
+            body: ServerBody::GoingAway,
+        };
+        let frame = CloseFrame {
+            code: CloseCode::Library(super::shutdown::CLOSE_GOING_AWAY),
+            reason: "going_away".into(),
+        };
+        let _ = tokio::time::timeout(GOING_AWAY_TIMEOUT, async {
+            if self.send(socket, &notice).await.is_ok() {
+                let _ = socket.close(Some(frame)).await;
+            }
+        })
+        .await;
     }
 
     /// Send `message` as a text frame, counting its bytes.
@@ -519,9 +652,12 @@ impl Connection {
     }
 
     async fn serve(&self, socket: &mut WebSocketStream<TcpStream>) -> End {
-        let mut principal = match self.authenticate(socket).await {
-            Ok(principal) => principal,
-            Err(end) => return end,
+        let mut principal = tokio::select! {
+            () = self.shutdown.token().cancelled() => return End::GoingAway,
+            authenticated = self.authenticate(socket) => match authenticated {
+                Ok(principal) => principal,
+                Err(end) => return end,
+            },
         };
         // Counted from authentication until the socket ends, however it ends.
         let _connected = self.metrics.connected(Gauge::ConnectedClients);
@@ -558,6 +694,7 @@ impl Connection {
         let (sink, mut unsolicited) = mpsc::channel(TERMINAL_QUEUE);
         let mut terminals = Terminals {
             open: HashMap::new(),
+            daemons: HashMap::new(),
             transcripts: HashMap::new(),
             setups: HashMap::new(),
             creates: tokio::task::JoinSet::new(),
@@ -565,6 +702,10 @@ impl Connection {
             sink,
         };
         loop {
+            // A request in hand ran to its reply above; the next frame is not read (FR-008).
+            if self.shutdown.is_draining() {
+                return End::GoingAway;
+            }
             let batch = async {
                 match feeding.as_mut() {
                     Some(f) => f.subscription.batches.recv().await,
@@ -578,6 +719,7 @@ impl Connection {
                 }
             };
             tokio::select! {
+                () = self.shutdown.token().cancelled() => return End::GoingAway,
                 _ = ticker.tick() => {
                     if let Err(end) = self.refresh(&principal, socket).await {
                         return end;
@@ -752,6 +894,18 @@ impl Connection {
                 self.metrics.refused(RefusalKind::SessionRate);
                 return Err(refusal);
             }
+        }
+        // A frame bound for a daemon whose link is over its cap waits for it (FR-005): slowed,
+        // never refused, and its route stays open.
+        let bound = match &request.body {
+            RequestBody::TerminalInput { session, .. }
+            | RequestBody::TerminalResize { session, .. } => {
+                session_key(session).and_then(|key| terminals.daemons.get(&key).map(String::as_str))
+            }
+            body => body.daemon(),
+        };
+        if let Some(at) = bound.and_then(|daemon| self.directory.outbound_ready_at(daemon)) {
+            tokio::time::sleep_until(at.into()).await;
         }
         match classify(&request) {
             Access::Read => {}
@@ -1045,11 +1199,15 @@ impl Connection {
                     .map_err(|e| Box::new(e.to_message(id)))?;
                 // The daemon's answer named this session, so its id parsed.
                 if let Some(key) = key {
+                    terminals.daemons.insert(key, daemon.clone());
                     terminals.open.insert(key, handle);
                 }
                 opened
             }
             RequestBody::CloseTerminal { session } => {
+                if let Some(key) = session_key(&session) {
+                    terminals.daemons.remove(&key);
+                }
                 return match session_key(&session).and_then(|key| terminals.open.remove(&key)) {
                     Some(_) => Ok(Ok(Vec::new())),
                     None => Err(Box::new(not_open(id))),
@@ -1065,7 +1223,14 @@ impl Connection {
                             format!("data is not base64: {e}"),
                         ))
                     })?;
-                return drive(id, terminals, &session, Control::Input(bytes));
+                let sent = drive(id, terminals, &session, Control::Input(bytes));
+                let capped = terminals
+                    .daemon_of(&session)
+                    .is_some_and(|daemon| self.directory.outbound_capped(daemon));
+                if let (true, Ok(_), Some(terminal)) = (capped, &sent, terminals.get(&session)) {
+                    terminal.drained().await;
+                }
+                return sent;
             }
             RequestBody::TerminalResize {
                 session,
@@ -1199,6 +1364,13 @@ impl Connection {
             } => {
                 self.directory
                     .rename_session(&daemon, &session, name.as_deref())
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::Ok
+            }
+            RequestBody::RestartSession { daemon, session } => {
+                self.directory
+                    .restart_session(&daemon, &session)
                     .await
                     .map_err(|e| Box::new(e.to_message(id)))?;
                 ServerBody::Ok
@@ -1378,8 +1550,21 @@ impl Connection {
             }
             RequestBody::MapProjectToken { project, token } => {
                 let actor = self.actor();
-                self.tokens(id, move |s| s.map(&actor, &project, token.as_deref()))
-                    .await?
+                let changed = project.trim().to_owned();
+                let moved = Arc::new(std::sync::atomic::AtomicBool::new(false));
+                let flag = Arc::clone(&moved);
+                let body = self
+                    .tokens(id, move |s| {
+                        let (rows, moved) = s.map_changed(&actor, &project, token.as_deref())?;
+                        flag.store(moved, std::sync::atomic::Ordering::Relaxed);
+                        Ok(rows)
+                    })
+                    .await?;
+                // Work in hand holds the old mapping (#2614).
+                if moved.load(std::sync::atomic::Ordering::Relaxed) {
+                    self.directory.project_changed(&changed).await;
+                }
+                body
             }
             RequestBody::ListUpstreamCredentials => {
                 self.upstreams(id, |s| s.upstreams.list()).await?
@@ -1446,14 +1631,39 @@ impl Connection {
             }
             RequestBody::MapProjectUpstreams { project, names } => {
                 let actor = self.actor();
-                self.upstreams(id, move |s| s.upstreams.map(&actor, &project, &names))
-                    .await?
+                let identity = project.trim().to_owned();
+                let changed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+                let seen = Arc::clone(&changed);
+                let body = self
+                    .upstreams(id, move |s| {
+                        let (rows, changed) = s.upstreams.map(&actor, &project, &names)?;
+                        seen.store(changed, std::sync::atomic::Ordering::Relaxed);
+                        Ok(rows)
+                    })
+                    .await?;
+                // A changed set re-orders the project's running locations (#2630, FR-006,
+                // FR-009, research R2): a new upstream is held, an unmapped one's token dropped.
+                if changed.load(std::sync::atomic::Ordering::Relaxed) {
+                    self.directory.project_upstreams_changed(&identity).await;
+                }
+                body
             }
             RequestBody::ListProjectRegistry => self.registry(id, |s| s.registry()).await?,
             RequestBody::UpdateProject { project, patch } => {
                 let actor = self.actor();
-                self.registry(id, move |s| s.update_project(&actor, &project, &patch))
-                    .await?
+                let changed = project.trim().to_owned();
+                // What a running session's order carries: the token, the git author, the
+                // environment names. Placements, prompts and the like leave it alone (#2614).
+                let order_changed = patch.token.is_some()
+                    || patch.git_identity.is_some()
+                    || patch.env_allowlist.is_some();
+                let body = self
+                    .registry(id, move |s| s.update_project(&actor, &project, &patch))
+                    .await?;
+                if order_changed {
+                    self.directory.project_changed(&changed).await;
+                }
+                body
             }
             RequestBody::DeleteProject {
                 project,
@@ -1513,6 +1723,13 @@ impl Connection {
                 settings: self
                     .directory
                     .get_settings(&daemon)
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?,
+            },
+            RequestBody::RefreshClaudeState { daemon } => ServerBody::ClaudeState {
+                report: self
+                    .directory
+                    .refresh_claude_state(&daemon)
                     .await
                     .map_err(|e| Box::new(e.to_message(id)))?,
             },
@@ -1954,10 +2171,24 @@ impl Connection {
         id: u64,
         call: impl FnOnce(&TokenService) -> Result<Vec<RegistryProject>, TokenFailure> + Send + 'static,
     ) -> Result<ServerBody, Box<ServerMessage>> {
-        self.token_store(id, move |s| {
-            call(s).map(|projects| ServerBody::ProjectRegistry { projects })
-        })
-        .await
+        let mut body = self
+            .token_store(id, move |s| {
+                call(s).map(|projects| ServerBody::ProjectRegistry { projects })
+            })
+            .await?;
+        // #2341: a project with a tracker lists the daemons placing it that cannot follow it.
+        if let ServerBody::ProjectRegistry { projects } = &mut body {
+            for project in projects.iter_mut().filter(|p| p.tracker.is_some()) {
+                project.tracker_lagging = project
+                    .placements
+                    .iter()
+                    .filter(|p| self.directory.follows_issue_tracker(&p.daemon) == Some(false))
+                    .map(|p| p.daemon.clone())
+                    .collect();
+                project.tracker_lagging.dedup();
+            }
+        }
+        Ok(body)
     }
 
     /// `call` on the token store off the runtime's thread; a refusal is its typed error.
@@ -2053,6 +2284,11 @@ fn session_key(session: &str) -> Option<SessionId> {
 }
 
 impl Terminals {
+    /// The daemon `session`'s open terminal lives on.
+    fn daemon_of(&self, session: &str) -> Option<&str> {
+        self.daemons.get(&session_key(session)?).map(String::as_str)
+    }
+
     /// The open terminal of the session named `session`.
     fn get(&self, session: &str) -> Option<&TerminalHandle> {
         self.open.get(&session_key(session)?)

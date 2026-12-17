@@ -7,7 +7,7 @@ test("lists the daemons, reconnects one and forgets an offline one", async ({ pa
   await signIn(page);
   await openSettings(page, "daemons");
   const daemons = page.getByTestId("settings-daemons");
-  await expect(daemons.getByTestId("daemon-row-d1")).toContainText("host · protocol");
+  await expect(daemons.getByTestId("daemon-row-d1")).toContainText("kubernetes · protocol");
   await expect(daemons.getByTestId("daemon-row-d1").getByRole("button", { name: "Forget" })).toBeDisabled();
 
   await daemons.getByTestId("daemon-row-d1").getByRole("button", { name: "Reconnect" }).click();

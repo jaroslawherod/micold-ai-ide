@@ -211,6 +211,16 @@ With the CloudNativePG operator installed, set `state.mode=postgres` and `cloudn
 orchestrator reads the URL from the Secret CloudNativePG generates, so `database.existingSecret` stays
 empty. Use exactly one of `postgres.enabled`, `database.existingSecret` and `cloudnativepg.enabled`.
 
+## Shutdown and the grace period
+
+When Kubernetes stops the pod it sends `SIGTERM` and, after `terminationGracePeriodSeconds`
+(`orchestrator.terminationGracePeriodSeconds`, 30 s by default), `SIGKILL`. The orchestrator drains
+on `SIGTERM` and exits by 25 s after it, so it always leaves before the kill: readiness fails at
+once, clients and daemons are told to reconnect, writes in flight finish, and a peer or a write that
+will not finish is cut off at 25 s. If you raise the value above 30, the orchestrator still exits at
+25 s; keep it above 25 so the forced exit is the orchestrator's, not Kubernetes'. What each peer
+sees is in [Orchestrator mode](orchestrator-mode.md#stopping-it-sigterm).
+
 ## Upgrade
 
 ```bash

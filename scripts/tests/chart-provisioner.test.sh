@@ -11,6 +11,8 @@ ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
 . "$ROOT/scripts/tests/lib/chart-render.sh"
 
 PG=(--set state.mode=postgres --set database.existingSecret=db)
+# What the provisioner needs beside the SQL store: the enrollment and link listeners.
+LISTENERS=(--set orchestrator.enroll.enabled=true --set link.enabled=true --set link.tls.secret=lt --set orchestrator.ca.secret=ca)
 
 render default
 d="$work/default.yaml"
@@ -42,15 +44,40 @@ else
   fail "provisioner.enabled renders ($(cat "$work/on.err"))"
 fi
 
-if render own "${PG[@]}" --set provisioner.enabled=true; then
+if render own "${PG[@]}" "${LISTENERS[@]}" --set provisioner.enabled=true; then
   check "an empty namespace is the release namespace" "$work/own.yaml" '^  namespace: micold$'
   check "an empty advertise URL derives the link Service URL" "$work/own.yaml" 'value: "https://micold-orchestrator-link\.micold\.svc:[0-9]+"'
 else
   fail "the release namespace renders ($(cat "$work/own.err"))"
 fi
 
+NP=(--set networkPolicy.enabled=true --set networkPolicy.database.cidr=192.0.2.5/32 --set ops.enabled=false --set networkPolicy.gateway.namespaceSelector.matchLabels.a=b)
+if render npdef "${PG[@]}" "${NP[@]}"; then
+  refute "networkPolicy: no API server egress by default" "$work/npdef.yaml" 'port: 6443'
+else
+  fail "networkPolicy default renders ($(cat "$work/npdef.err"))"
+fi
+if render npapi "${PG[@]}" "${NP[@]}" "${LISTENERS[@]}" --set provisioner.enabled=true \
+  --set networkPolicy.apiServer.cidr=192.0.2.10/32; then
+  check "provisioner: egress to the API server cidr" "$work/npapi.yaml" '^ +cidr: 192\.0\.2\.10/32$'
+  check "provisioner: egress to the API server port" "$work/npapi.yaml" '^ +port: 6443$'
+else
+  fail "provisioner with networkPolicy renders ($(cat "$work/npapi.err"))"
+fi
+if render npedge "${PG[@]}" "${NP[@]}" --set orchestrator.edgeController.enabled=true; then
+  check "edgeController: egress to the API server port" "$work/npedge.yaml" '^ +port: 6443$'
+else
+  fail "edgeController with networkPolicy renders ($(cat "$work/npedge.err"))"
+fi
+
 rejects "provisioner.enabled with state.mode=file is refused" file 'provisioner\.enabled needs state\.mode=postgres' \
-  --set provisioner.enabled=true
+  "${LISTENERS[@]}" --set provisioner.enabled=true
+# The kind e2e's first run: no enrollment listener, so the orchestrator built no provisioning service
+# and answered every add with kind_unavailable "provisioning is not enabled".
+rejects "provisioner.enabled without the enrollment listener is refused" noenroll 'provisioner\.enabled needs orchestrator\.enroll\.enabled' \
+  "${PG[@]}" --set link.enabled=true --set link.tls.secret=lt --set orchestrator.ca.secret=ca --set provisioner.enabled=true
+rejects "provisioner.enabled without the link listener is refused" nolink 'provisioner\.enabled needs link\.enabled' \
+  "${PG[@]}" --set orchestrator.enroll.enabled=true --set provisioner.enabled=true
 
 if render pods "${PG[@]}" --set provisioner.enabled=true --set daemons.mode=pod --set daemons.count=1 \
   --set link.enabled=true --set link.tls.secret=lt --set orchestrator.ca.secret=ca \

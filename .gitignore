@@ -62,3 +62,8 @@ apps/client/test-results/
 apps/client/playwright-report/
 apps/client/playwright-report-stack/
 apps/client/e2e/screenshots-out/
+
+# Generated UI audit and mockup screenshots (#2381): regenerate with the scripts in that directory
+specs/2381-ui-design-rules/**/*.png
+e2e-bin/
+target-e2e-images/

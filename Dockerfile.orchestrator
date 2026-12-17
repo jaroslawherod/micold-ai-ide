@@ -7,6 +7,13 @@
 #
 # The builder is the Debian 12 (bookworm) rust image, so the binary's glibc matches the
 # distroless cc-debian12 runtime. All bases are digest-pinned; bump them together.
+#
+# #2473: CI compiles the binaries once (scripts/e2e-images.sh) and builds the images from them with
+# `--build-arg BIN_SOURCE=prebuilt` (+ `PREBUILT_DIR`, the directory of the build context that holds
+# them); every <name>-bin stage below then copies from the prebuilt stage and the compile stages are
+# never built. The default, `compiled`, is the plain build of the header.
+ARG BIN_SOURCE=compiled
+ARG PREBUILT_DIR=e2e-bin/plain
 
 FROM docker.io/library/rust:1.97-bookworm@sha256:0e2bcaef56d041a486784e54104a81aebe0da44bd03019bd70bc0401e42e4a97 AS builder
 WORKDIR /src
@@ -21,6 +28,13 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/build/target \
     cargo build --release --locked -p micold-daemon --bin micold-daemon ${CARGO_FEATURES:+--features "$CARGO_FEATURES"} \
     && install -m 0755 /build/target/release/micold-daemon /micold-daemon
+
+# Where the daemon binary comes from: the compile above, or the prebuilt one (#2473).
+FROM builder AS daemon-compiled
+FROM scratch AS daemon-prebuilt
+ARG PREBUILT_DIR
+COPY ${PREBUILT_DIR}/micold-daemon /micold-daemon
+FROM daemon-${BIN_SOURCE} AS daemon-bin
 
 # The daemon image (`--target daemon`, scripts/local-stack-kind.sh): the same binary on Node 24 (Debian 12
 # bookworm, glibc 2.36 like the builder) with git, gh, ca-certificates and Claude Code, because the daemon
@@ -65,7 +79,7 @@ RUN set -eu; \
     rm -f "$file" /tmp/mise.sha256
 # The root is read-only and the version pinned above: Claude Code's own updater must not try.
 ENV DISABLE_AUTOUPDATER=1
-COPY --from=builder /micold-daemon /micold-daemon
+COPY --from=daemon-bin /micold-daemon /micold-daemon
 USER 65532:65532
 ENTRYPOINT ["/micold-daemon"]
 
@@ -77,11 +91,17 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     cargo build --release --locked -p micold-e2e --bin micold-fake-github \
     && install -m 0755 /build/target/release/micold-fake-github /micold-fake-github
 
+FROM fake-github-build AS fake-github-compiled
+FROM scratch AS fake-github-prebuilt
+ARG PREBUILT_DIR
+COPY ${PREBUILT_DIR}/micold-fake-github /micold-fake-github
+FROM fake-github-${BIN_SOURCE} AS fake-github-bin
+
 FROM docker.io/library/debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS fake-github
 RUN apt-get update \
     && apt-get install -y --no-install-recommends git ca-certificates \
     && rm -rf /var/lib/apt/lists/*
-COPY --from=fake-github-build /micold-fake-github /micold-fake-github
+COPY --from=fake-github-bin /micold-fake-github /micold-fake-github
 USER 65532:65532
 ENTRYPOINT ["/micold-fake-github"]
 
@@ -93,12 +113,18 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     cargo build --release --locked -p micold-e2e --bin micold-fake-idp \
     && install -m 0755 /build/target/release/micold-fake-idp /micold-fake-idp
 
+FROM fake-idp-build AS fake-idp-compiled
+FROM scratch AS fake-idp-prebuilt
+ARG PREBUILT_DIR
+COPY ${PREBUILT_DIR}/micold-fake-idp /micold-fake-idp
+FROM fake-idp-${BIN_SOURCE} AS fake-idp-bin
+
 FROM gcr.io/distroless/cc-debian12:nonroot@sha256:9dac0a79194e45a7da0158a9c6da57b217585af0786db3845d1f0ec1a0dd182f AS fake-idp
-COPY --from=fake-idp-build /micold-fake-idp /micold-fake-idp
+COPY --from=fake-idp-bin /micold-fake-idp /micold-fake-idp
 USER 65532:65532
 ENTRYPOINT ["/micold-fake-idp"]
 
 FROM gcr.io/distroless/cc-debian12:nonroot@sha256:9dac0a79194e45a7da0158a9c6da57b217585af0786db3845d1f0ec1a0dd182f
-COPY --from=builder /micold-daemon /micold-daemon
+COPY --from=daemon-bin /micold-daemon /micold-daemon
 USER 65532:65532
 ENTRYPOINT ["/micold-daemon", "orchestrator"]

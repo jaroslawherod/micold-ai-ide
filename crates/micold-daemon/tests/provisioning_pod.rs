@@ -9,8 +9,7 @@ use std::time::Duration;
 
 use micold_core::orchestrator::provisioning::pod::{names, DAEMON_LABEL, MANAGED_BY_LABEL};
 use micold_core::orchestrator::provisioning::{
-    FailureCause, FailureRecord, KindSettings, KubernetesSettings, ProvisionKind, ProvisionState,
-    Step,
+    FailureRecord, KindSettings, KubernetesSettings, ProvisionKind, ProvisionState, Step,
 };
 use micold_core::orchestrator::TenantId;
 use micold_daemon::orchestrator::db::provisioned::{Desired, ProvisionedRow, SqlProvisionedStore};
@@ -20,7 +19,7 @@ use micold_daemon::orchestrator::provisioning::pod::{
     availability, PodConfig, PodProvisioner, StepBounds,
 };
 use micold_daemon::orchestrator::provisioning::{
-    Availability, FakeMinter, LinkOutcome, LinkOutcomeSink, Provisioner, Refusal, Supervisor,
+    Availability, FakeMinter, LinkOutcome, LinkOutcomeSink, Refusal, Supervisor,
 };
 use serde_json::json;
 use store_support::SqliteBackend;
@@ -32,7 +31,6 @@ struct Rig {
     cluster: Arc<FakeCluster>,
     minter: Arc<FakeMinter>,
     links: Arc<LinkOutcomeSink>,
-    provisioner: Arc<PodProvisioner>,
     supervisor: Supervisor,
 }
 
@@ -73,7 +71,6 @@ fn rig_with(availability: Availability) -> Rig {
         cluster,
         minter,
         links,
-        provisioner,
         supervisor,
     }
 }
@@ -321,18 +318,4 @@ fn the_kind_is_not_offered_without_the_chart_switch_or_a_service_account_token()
         "{refused:?}"
     );
     assert_eq!(rig.cluster.calls(), Vec::<String>::new());
-}
-
-#[test]
-fn stop_and_remove_are_not_supported_yet() {
-    let rig = rig();
-    let daemon = row("d1");
-    for result in rig.rt.block_on(async {
-        [
-            rig.provisioner.stop(&daemon).await.err(),
-            rig.provisioner.remove(&daemon).await.err(),
-        ]
-    }) {
-        assert_eq!(result.unwrap().cause, FailureCause::Unsupported);
-    }
 }

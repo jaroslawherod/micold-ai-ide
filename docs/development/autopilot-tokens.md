@@ -104,7 +104,7 @@ What the skill does about it:
 
 - **Units hand over at 150k.** At each checkpoint a unit runs `scripts/autopilot/context.py
   "<its description>"`, which reads the size of its own last request from its transcript. Past the
-  cap it writes a *Handover* into the ledger, commits locally and returns `HANDOVER`; the
+  cap it writes a `handover` into the ledger, commits locally and returns `HANDOVER`; the
   orchestrator starts a fresh unit of the same phase that continues from it.
 - **Checkpoints sit between steps.** `speckit-implement` runs as one step, since its TDD hook
   drives every pending behaviour at once; a milestone that grows far past the cap inside it was cut

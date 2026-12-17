@@ -8,7 +8,7 @@ every schema ([../schemas/enums.yml](enums.yml)). The `effort` labels on an issu
 only `high` and `low`: `default` and `medium` set no `effort:*` label.
 
 <!-- schema:begin ledger -->
-**ledger** (`schema:ledger`): The run ledger, `specs/**/*.autopilot.yml`. It replaces templates/autopilot-ledger.md; the readers accept both until the last Markdown run closes. Review rows are written only by record-verdict.sh.
+**ledger** (`schema:ledger`): The run ledger, `specs/**/*.autopilot.yml`. Review rows are written only by record-verdict.sh.
 
 | Field | Type | Required | Values or note |
 |---|---|---|---|
@@ -51,7 +51,7 @@ only `high` and `low`: `default` and `medium` set no `effort:*` label.
 | `decisions[].phase` | enum:phase | yes | spec, clarify, plan, tasks, milestones, close, bug, bugfix, chore, done |
 | `decisions[].question` | string | yes |  |
 | `decisions[].answer` | string | yes |  |
-| `decisions[].by` | enum:decided_by | yes | agent-resolved, user |
+| `decisions[].by` | enum:decided_by | yes | agent-resolved, user, supervisor |
 | `decisions[].evidence` | string | yes |  |
 | `reviews` | list | yes | appended by record-verdict.sh, never edited by hand |
 | `reviews[].review` | string | yes |  |
@@ -81,6 +81,13 @@ only `high` and `low`: `default` and `medium` set no `effort:*` label.
 | `tokens[].tool_calls` | int | yes |  |
 | `tokens[].rebuilds` | int | yes |  |
 | `tokens[].review_rounds` | string | no |  |
+| `phase_times` | list | no | wall time per phase or task, appended at phase end next to the tokens rows; read by time-report.sh. A PR's CI wait is one row of kind ci (merge watcher start to merge) with queued_seconds, the time its first check sat queued |
+| `phase_times[].phase` | string | yes |  |
+| `phase_times[].kind` | string | yes | work, ci, review, queue, blocked or owner |
+| `phase_times[].started_at` | string | yes |  |
+| `phase_times[].ended_at` | string | yes |  |
+| `phase_times[].wall_seconds` | int | yes |  |
+| `phase_times[].queued_seconds` | int | no | ci rows: seconds the first check sat queued |
 | `handover` | text | yes | what is done and next, or None. |
 | `escalation` | text | yes | the open question, or None. |
 | `followups` | list | yes |  |
@@ -277,22 +284,6 @@ tasks_done: true
 gates_ok: true
 ```
 <!-- schema:end handoff -->
-
-## Migration from the Markdown ledger
-
-The readers (`ledger-of.sh`, `resume.sh`, `handoff-check.sh`) take the Markdown ledger and the YAML
-one (`*.autopilot.yml`) until the last run using Markdown closes; then the Markdown path goes in a
-follow-up. `record-verdict.sh`, `verdict-lib.sh`, `verdict-guard.sh` and the token writer still
-read and write the Markdown ledger only, so a new run keeps creating one from
-[../templates/autopilot-ledger.md](../templates/autopilot-ledger.md) until they move. The fields:
-
-| Markdown ledger | YAML field |
-|---|---|
-| `- **Worktree branch**: <b>` | `worktree_branch` |
-| *Pull requests* table: PR, Purpose, Status, Merge SHA | `prs`: `pr`, `purpose`, `state`, `sha` |
-| *Tasks* table: Executes, State, Gates run, Gates excluded | `tasks`: `executes`, `state`, `gates` (`status` run or excluded) |
-| *Review rounds* | `reviews`, appended by `record-verdict.sh` only, latest row per scope wins |
-| *Open escalation*, *Handover* | `escalation`, `handover` (`None.` when empty) |
 
 ## The plan flow's formats (#2485)
 

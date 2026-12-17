@@ -1544,15 +1544,16 @@ async fn resolve_naming(
     };
     let number = *number;
     // 1102 FR-010: refused before the remote is read or any request is made.
-    if !state.github_issues_enabled() {
-        return Err(OpError::invalid_input(
-            "GitHub issues are turned off in Settings (GitHub). Give a branch, or type, ticket \
-             and name instead.",
-        ));
-    }
+    // #2341 FR-010: the project's held tracker decides, then this daemon's own switch (FR-013).
+    let held = state
+        .github_issues_for(&project.path)
+        .map_err(|off| OpError::invalid_input(off.message()))?;
 
     let (st, repo) = (Arc::clone(state), repo.to_path_buf());
     let github = blocking(move || {
+        if let Some(repository) = held {
+            return Ok(repository);
+        }
         let raw = GitCli::new()
             .remote_list(&repo)
             .map_err(|e| OpError::service_error(format!("could not read the remotes: {e}")))?;

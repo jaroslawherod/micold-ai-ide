@@ -130,6 +130,8 @@ pub(crate) fn sample_client_msgs() -> Vec<ClientMsg> {
         ClientMsg::Goodbye,
         // #2383: asking for the memory state.
         ClientMsg::MemoryRequest,
+        // #1952: asking for a Claude state check.
+        ClientMsg::ClaudeStateRefresh,
         // `006` BUG-007: both schemes, so neither is the only value the codec ever sees.
         ClientMsg::TerminalColorScheme {
             scheme: ColorScheme::Dark,
@@ -1527,12 +1529,44 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
             }),
         },
         DaemonMsg::Memory { snapshot: None },
+        // #1952: the Claude state, signed in and unknown.
+        DaemonMsg::ClaudeState {
+            report: micold_core::claude_state::ClaudeStateReport {
+                state: micold_core::claude_state::ClaudeSignIn::SignedIn,
+                method: Some(micold_core::claude_state::ClaudeMethod::OwnSignIn),
+                reason: None,
+                checked_at: 1_796_700_000,
+            },
+        },
+        DaemonMsg::ClaudeState {
+            report: micold_core::claude_state::ClaudeStateReport::not_reported(),
+        },
     ]
+}
+
+/// #1952 T013: the wire names of the Claude state messages, and no account field in the report.
+#[test]
+fn claude_state_messages_have_the_contract_wire_names() {
+    let msg = DaemonMsg::ClaudeState {
+        report: micold_core::claude_state::ClaudeStateReport::not_reported(),
+    };
+    let json = serde_json::to_value(&msg).unwrap();
+    assert_eq!(json["ClaudeState"]["report"]["state"], "unknown");
+    assert_eq!(json["ClaudeState"]["report"]["reason"], "not checked");
+    assert_eq!(
+        json["ClaudeState"]["report"].as_object().unwrap().len(),
+        3,
+        "state, reason and checked_at only"
+    );
+    assert_eq!(
+        serde_json::to_value(ClientMsg::ClaudeStateRefresh).unwrap(),
+        "ClaudeStateRefresh"
+    );
 }
 
 #[test]
 fn the_protocol_version_is_the_one_the_schema_hash_pins() {
-    assert_eq!(micold_core::protocol::version::PROTOCOL_VERSION, 112);
+    assert_eq!(micold_core::protocol::version::PROTOCOL_VERSION, 114);
 }
 
 /// #943 T006: the daemon's command, model and kind notes and the new CLI events ride a

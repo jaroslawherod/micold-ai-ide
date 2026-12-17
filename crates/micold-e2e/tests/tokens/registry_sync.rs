@@ -83,11 +83,19 @@ fn the_registry_follows_add_and_forget_and_survives_a_daemon_restart() {
 
     // Forgotten, then restarted again: it stays forgotten.
     let again = cloned_project(&api, &mut ws, daemon, URL);
-    api.check(
-        ws.ask(json!({"type":"forget_project","daemon":daemon,"project":again}))
-            .expect("forget_project"),
-        "forget_project",
-    );
+    let forgot = ws
+        .ask(json!({"type":"forget_project","daemon":daemon,"project":again}))
+        .unwrap_or_else(|e| {
+            let previous = api
+                .cluster
+                .logs(&crate::support::container_of(daemon), true)
+                .unwrap_or_else(|e| format!("unavailable: {e}"));
+            panic!(
+                "forget_project after a restart: {e}\n{}\n--- {daemon} previous log ---\n{previous}",
+                api.diagnostics()
+            )
+        });
+    api.check(forgot, "forget_project");
     restart_daemon(&api, daemon);
     std::thread::sleep(POLL_BOUND);
     assert!(

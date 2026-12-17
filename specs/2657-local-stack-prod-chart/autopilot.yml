@@ -1,0 +1,150 @@
+flow: feature
+issue: 2657
+slug: local-stack-prod-chart
+input: "the local stack should use production deployment helm chart (#2657)"
+labels:
+  - enhancement
+  - "flow:feature"
+  - in-progress
+effort: high
+model: opus
+supervised: false
+worktree_branch: claude/project-thread-gmg0fp
+started: 2026-12-17
+phase: tasks
+next_step: "Tasks round-1 fixes committed; round-2 reviewer (sonnet, scope: fixes vs findings) dispatched by the orchestrator, then open the design PR"
+prs: []
+milestones:
+  - id: M1
+    tasks: T001-T019
+    tier: full
+    deliverable: "production topology, persistence and the one e2e (proof of CloudNativePG on a kept directory first)"
+    state: queued
+  - id: M2
+    tasks: T020-T027
+    tier: full
+    deliverable: "an existing sidecar-layout local stack carried over in place, with the upgrade shard"
+    state: queued
+tasks:
+  - id: SPEC
+    unit: spec unit
+    model: opus
+    effort: high
+    executes: unit
+    state: running
+    gates:
+      - gate: review
+        status: excluded
+        reason: "no code in the spec unit"
+  - id: PLAN
+    unit: plan unit
+    model: opus
+    effort: high
+    executes: unit
+    state: running
+    gates:
+      - gate: review
+        status: run
+        result: "pending: fresh reviewer is dispatched by the orchestrator (the plan unit has no Agent tool)"
+decisions:
+  - id: D1
+    phase: plan
+    question: "FR-016 says the production and local checks share one cluster; can they within 25 min per shard?"
+    answer: "No: kube-prod-e2e becomes a matrix (prod, local, upgrade), each on its own cluster; spec FR-016 and Clarification Q2 amended on this branch (agent-resolved)"
+    by: agent-resolved
+    evidence: "specs/2657-local-stack-prod-chart/plan.md#risks-and-spec-deviations; ci.yml timeouts local-stack-kind 35 min, kube-prod-e2e 40 min; SC-008 25 min"
+  - id: D2
+    phase: plan
+    question: "How do claims reach host directories and how are tokens minted?"
+    answer: "Chart template of static PersistentVolumes (hostData.bindClaims); tokens over the client API from a node script (no new Rust)"
+    by: agent-resolved
+    evidence: "specs/2657-local-stack-prod-chart/research.md R2, R3"
+  - id: D3
+    phase: plan
+    question: "Which milestones?"
+    answer: "M1 production topology, persistence, one e2e (proof first); M2 migration and its e2e"
+    by: agent-resolved
+    evidence: "specs/2657-local-stack-prod-chart/plan.md#milestones"
+  - id: D4
+    phase: plan
+    question: "Where do the migration's copy, dump and digests run, given Constitution IV forbids a container sandbox runtime and a database outside the cluster?"
+    answer: "As Jobs in the new kind cluster (hostPath /var/micold-local, old paths mounted readOnly, writes through subPath); quiesced creates the new cluster; any failure after that deletes it so the previous script works; restore runs as app"
+    by: agent-resolved
+    evidence: "plan review round 1 F1, F2, F4; specs/2657-local-stack-prod-chart/research.md R7, R8; contracts/data-layout-migration.md Helpers, Failure"
+  - id: D5
+    phase: plan
+    question: "Plan round 3 returned CHANGES at the round cap (F1 MAJOR: restore Job UID)"
+    answer: "plan round 3 MAJOR (restore Job UID) fixed per the finding's own fix without a 4th round; proven by the M2 S5 e2e task"
+    by: agent-resolved
+    evidence: "/tmp/scratch-2657/plan-review-r3-findings.md; commit cdd01470"
+  - id: D6
+    phase: tasks
+    question: "M1 refuses the old layout (FR-013) but M2 migrates it; can M1 merge alone?"
+    answer: "No: M2 is built stacked on M1; M1's PR merges only when M2's PR is green, then both merge back to back; recorded as plan D3; FR-013 is satisfied by M2"
+    by: orchestrator
+    evidence: "/tmp/scratch-2657/tasks-review-r1-findings.md I1, I2"
+reviews:
+  - review: Spec review
+    round: 1
+    scope: design
+    snapshot: "137f6eb2b733ca75a6532c21cb3e9eb3e2dbb04d:c7ad3db2d2e711322b32b107a8cd985f52ea2958"
+    head: 96e4e5efacf55a8af25b9b0f779f22c4534b3016
+    verdict: "CHANGES: F1-F7 MAJOR, F8 MINOR, all fixed in 96e4e5efacf55a8af25b9b0f779f22c4534b3016"
+  - review: Spec review
+    round: 2
+    scope: design
+    snapshot: "7f9944f11d35403a85fb9051f64f519feea0c2c2:96e4e5efacf55a8af25b9b0f779f22c4534b3016"
+    head: 96e4e5efacf55a8af25b9b0f779f22c4534b3016
+    verdict: "pending round 2 (sonnet, fix diff vs the round 1 findings) dispatched by the orchestrator"
+  - review: spec
+    round: 2
+    scope: design
+    snapshot: "7f9944f11d35403a85fb9051f64f519feea0c2c2:96e4e5efacf55a8af25b9b0f779f22c4534b3016"
+    head: 41e1bb104a0d3b3a8ccc8f779b16c3df18e97c73
+    verdict: "CLEAN (2 MINORs applied: FR-002 web ports, SC-011 order)"
+  - review: Plan review
+    round: 1
+    scope: design
+    snapshot: "7a4aaf034c3ccb9954668a6490672d5a9ee42fa3:8ff850a440a08a4a34035e3062567132a04baced"
+    head: 8ff850a440a08a4a34035e3062567132a04baced
+    verdict: "pending round 1 (opus, fresh reviewer dispatched by the orchestrator)"
+  - review: Plan review
+    round: 1
+    scope: design
+    snapshot: "7a4aaf034c3ccb9954668a6490672d5a9ee42fa3:8ff850a440a08a4a34035e3062567132a04baced"
+    head: 14d397f7412f87bff14d45d0c7728d996b7a985f
+    verdict: "CHANGES: F1-F5 MAJOR, F6-F8 MINOR, all fixed in 14d397f7412f87bff14d45d0c7728d996b7a985f"
+  - review: Plan review
+    round: 2
+    scope: design
+    snapshot: "d3cd6e4fbf52e057e711d922e8e403fe78f732c1:14d397f7412f87bff14d45d0c7728d996b7a985f"
+    head: 14d397f7412f87bff14d45d0c7728d996b7a985f
+    verdict: "pending round 2 (sonnet, fix diff vs round 1 findings) dispatched by the orchestrator"
+  - review: Plan review
+    round: 2
+    scope: design
+    snapshot: "d3cd6e4fbf52e057e711d922e8e403fe78f732c1:14d397f7412f87bff14d45d0c7728d996b7a985f"
+    head: 248ca6f8e810cc8fabec01229cf28fdb451ae8ea
+    verdict: "CHANGES: F1,F2 MAJOR, F3,F4 MINOR, all fixed in 248ca6f8e810cc8fabec01229cf28fdb451ae8ea"
+  - review: Plan review
+    round: 3
+    scope: design
+    snapshot: "ee848dd95940335c11fe0e88030b30e191018c5f:248ca6f8e810cc8fabec01229cf28fdb451ae8ea"
+    head: 248ca6f8e810cc8fabec01229cf28fdb451ae8ea
+    verdict: "pending round 3 (sonnet, scoped to r2 fixes) dispatched by the orchestrator"
+  - review: Plan review
+    round: 3
+    scope: design
+    snapshot: "ee848dd95940335c11fe0e88030b30e191018c5f:248ca6f8e810cc8fabec01229cf28fdb451ae8ea"
+    head: cdd01470098a12d962a19d832a7b9070b648b0aa
+    verdict: "CHANGES: F1 MAJOR, F2,F3 MINOR, fixed per the finding's own fix in cdd01470098a12d962a19d832a7b9070b648b0aa; no 4th round"
+  - review: Tasks review
+    round: 1
+    scope: design
+    snapshot: "3eee454611ad17403576ffc12dae280c3d1c1c17:a6c16be7933edf03a893435a5d5062a584e9dcd6"
+    head: a6c16be7933edf03a893435a5d5062a584e9dcd6
+    verdict: "CHANGES: F1 MAJOR, F2,F3 MINOR, I1-I4 analyze; all fixed in a6c16be7933edf03a893435a5d5062a584e9dcd6"
+declined: []
+handover: None.
+escalation: None.
+followups: []

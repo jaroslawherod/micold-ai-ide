@@ -30,6 +30,24 @@ child session, never in the bot's own session. A task without an issue gets one 
 queue. It never merges a PR and never closes an issue: the unit does both. It never asks the user
 whether to merge.
 
+## Flow and effort labels, model and effort of a session (#2533)
+
+- **File with labels.** Every issue the bot files carries one `flow:<bug|bugfix|feature|chore|plan>`
+  label and, unless the level is the flow's default, one `effort:<high|low>` label, chosen with the rules
+  of [flows/choose.md](../speckit-autopilot/flows/choose.md) (the text and labels). When unsure, the
+  bot files it with the best-fit flow and writes the doubt in the issue body (which flows fit and why),
+  so the unit's flow check settles it; it does not guess silently. An existing issue without `flow:*` is
+  labelled the same way before it is queued.
+- **Model and effort per flow.** When a unit starts, read the row of its flow and level in
+  [flows/cost.md](../speckit-autopilot/flows/cost.md) *Model and effort* and pass its `model` and
+  `effort` to `create_session`, in a name the session's CLI accepts (`opus`, `sonnet`). Never `haiku`
+  for a session. Write both in the unit's ledger row (`model`, `effort`) before the effect.
+- **Expected flow.** Add `flow=<flow> model=<model> effort=<effort>` to the `schema.sh new orchestrator`
+  call: the unit confirms the flow from the issue and the diff, or overrides it and says so in its ledger.
+- **Resume keeps the model.** A resumed or restarted unit (`/speckit-autopilot resume`, a reset) keeps
+  its recorded model and effort; the model changes only with a fresh session (a switch to another flow
+  starts a new unit).
+
 ## An epic starts as a plan unit (#2485)
 
 An epic handed to the bot (label `flow:plan`, or `plan #<n>`) is a `queued N` row for a **plan unit**
@@ -37,8 +55,7 @@ An epic handed to the bot (label `flow:plan`, or `plan #<n>`) is a `queued N` ro
 The epic is only an issue: the bot never opens a unit for it once its plan is done, never keeps a
 worktree for it and never closes it (the unit of its last milestone task does, `issue.sh done`).
 
-- The plan unit ends with `DONE <unit>: plan complete in issue #<e>, <n> tasks created, epic stays
-  open` (the `plan-done` message: `tasks`, `epic_open: true`; `issue` mode sends no PR and no SHA).
+- The plan unit ends with the `plan-done` message (`tasks`, `epic_open: true`; `issue` mode sends no PR and no SHA).
   Treat it as complete: `done_received: true`, clean the worktree and session, do not wait for the epic
   to close. A change to the plan later is a new plan unit on the same epic, never the old session.
 - **Queue the tasks in dependency order.** From the `tasks` of that message (already in dependency
@@ -48,6 +65,16 @@ worktree for it and never closes it (the unit of its last milestone task does, `
   do not hold a slot"). The user can still drop or reorder them (see "Queue").
 - An epic whose plan is `done` (status line `plan: done`) and still open needs no unit: it closes when
   its last milestone task closes. Never queue it again unless the user asks for a new plan.
+
+## One issue per milestone, fewer larger milestones (#2607)
+
+- Each milestone is covered by exactly one GitHub issue. A supervised unit continues to its next
+  milestone only if it is the same issue; otherwise it sends `done` and the bot starts the next
+  issue in a new worktree ([messages](../speckit-autopilot/schemas/messages.md), `done`).
+- The plan and tasks flows cut fewer, larger milestones: one milestone is one PR, one CI run.
+- A ledger listing `M1..Mn` that are slices of one plan milestone means the plan is wrong: the unit
+  corrects the plan ([milestones](../speckit-autopilot/tasks/milestones.md) rule 11), it does not
+  extend the ledger.
 
 ## Inputs and limits
 
@@ -77,7 +104,7 @@ worktree for it and never closes it (the unit of its last milestone task does, `
 `.orchestrator/<bot-name>.yml`, the `bot-ledger` schema ([formats.md](formats.md), shared with
 `speckit-autopilot`): create it with `scripts/autopilot/schema.sh new bot-ledger bot=<bot-name>`,
 check it with `schema.sh validate bot-ledger <file>`. Each unit is one `bot-row` in `units`
-(`unit`, `project`, `issue`, `goal`, `depth`, `worktree`, `session`, `flow`, `model`, `state`,
+(`unit`, `project`, `issue`, `goal`, `depth`, `worktree`, `session`, `flow`, `model`, `effort`, `state`,
 `queue`, `question`, `recommended`), written **before** each effect.
 
 `state` is `queued` (`queue` is the start order, see "Queue"), `starting`, `running`, `asking`,
@@ -90,10 +117,7 @@ and the owner's focus are the header fields `cap`, `priority`, `focus`; cleaned 
 `removed`. On a restart read the ledger first, then `list_sessions` and `list_worktrees`
 (unfiltered); continue, never rebuild.
 
-**Migration.** The YAML file is the bot's ledger; the Markdown ledger `.orchestrator/<bot-name>.md` is
-retired. A bot that still has one converts it once on its next wake (one `bot-row` per table row, the
-header lines to fields, `schema.sh validate bot-ledger` green), renames it to `.md.old` and never
-writes it again. `bot-2341` was migrated this way.
+The YAML file is the bot's ledger; there is no Markdown ledger.
 
 ## Ownership (the rules of [supervisor.md](supervisor.md), *Ownership*)
 
@@ -118,9 +142,9 @@ else goes through you.
    `scripts/autopilot/supervisor.sh gate --cap <cap> --running <live children in the ledger>` before
    each start (`FAIL`: stop starting, report why). It needs both flags: there is no supervisor ledger.
 3. `create_worktree` (`github_issue: <n>` for an issue, otherwise `type`, `ticket`, `name`), then
-   `create_session` with the child prompt: the work (`/speckit-autopilot #<n> supervised` for an
+   `create_session` with `model` and `effort` of the flow (see above) and the child prompt: the work (`/speckit-autopilot #<n> supervised` for an
    issue), then the `orchestrator` block, made by `scripts/autopilot/schema.sh new orchestrator
-   bot=<bot-name> depth=<d> limit=<limit> unit=u<issue> issue=<n>` (its `rules` field carries the
+   bot=<bot-name> depth=<d> limit=<limit> unit=u<issue> issue=<n> flow=<f> model=<m> effort=<e>` (its `rules` field carries the
    rules; never retype it, see [the messages](../speckit-autopilot/schemas/messages.md)). `<limit>`
    is your limit from "Inputs and limits"; when `<d>` is equal to it or above, add to the prompt: "Act as a
    worker: do the work yourself and create no worktrees or sessions, even if `neighbourhood`
@@ -157,6 +181,8 @@ a refusal prints `refused: <why>` and exits 1.
    and the heartbeat report says why.
 4. A unit is live while its session runs and it is not `done`, `asking`-parked or paused. A unit
    waiting on the user (`asking`) keeps its slot unless the user says otherwise.
+   A unit that only waits for CI does not hold a slot (owner rule, 2026-12-15; see "Cap, priority and
+   monitoring"): it is not counted in `--running`, and `pop` may start the next unit in its place.
 5. Only the user reorders, adds or removes rows ("queue #N", "drop #N", "move #N first"): `add` on
    "queue #N", `drop`, `push` and `move` on the user's word (the Kubernetes-first focus is an ordering
    input the bot sets with `push`/`move`). The bot's own `add` is for the units it creates (an epic's
@@ -185,8 +211,6 @@ Create the messages the bot sends with `schema.sh new <kind>`.
   `tried`, `needs`, `pr`. `esc` (bot -> owner): `category`, `why`, `options`, `recommended`,
   `blocks`; it is plain text in the bot's session, never through `AskUserQuestion` while #2487
   is open.
-- The old prefix messages (`Q <unit>: …`, `DONE <unit>: …`) are still accepted as free text from a
-  run that started before the schemas; treat them as the same kinds and ask once for the YAML form.
 
 The bot's report to the owner is the status of "Heartbeat" below, never freehand.
 
@@ -283,6 +307,12 @@ merged and its issue closed. Steps 1 to 3 verify that.
 If `delete_worktree` needs user confirmation (`needs_confirmation`) and nobody answers, note it in the
 row and retry on the next tick: once per tick, never in a loop.
 
+A unit removes its own worktree after its `DONE` ([supervised.md](../speckit-autopilot/rules/supervised.md)),
+so this sweep is the fallback for what it left: a worktree its `DONE` says it left, a unit that died
+before deleting, a refused delete. Skip a row whose worktree is already gone. Report all leftovers
+(each with its reason: unconfirmed, dirty, not owned) to the user in one batch per tick, not one
+message per worktree.
+
 ## Heartbeat: check progress periodically and report
 
 Stopgap: the intended design is event driven (the daemon wakes the bot when a child stops, goes idle,
@@ -300,6 +330,8 @@ at least 20, since each wake re-reads the context). Never poll faster. Each tick
    unit is dead or stalled, restart it as in step 2.
 4. Run "Cleanup of done units" for every `done` row that is merged and not yet cleaned.
 5. Run "Queue": `queue.sh pop` and start the unit it prints, if a slot is free and the gate passes.
+   Count only live units that are not CI-waiting (see "A session that only waits for CI does not hold
+   a slot") when checking the gate.
 6. Report with the one status form, as your last output, never freehand: build the live state with
    `scripts/autopilot/bot-live.sh --ledger .orchestrator/<bot-name>.yml --repo <owner/name> --sessions <list_sessions
    result file> > <file>` (time, gate, memory, uptime, per unit `activity` and `checks`; it runs
@@ -332,6 +364,7 @@ close or delete while work is left, and treat a `DONE` that lists "not done" ite
   an answer use `supervisor.sh cap` from "Delegate", this session not counted) and write it in the
   ledger's `cap` next to `priority` (start order). Never start a session above the cap yourself; an owner order may exceed it, then say so.
   To free a slot a session is stopped only with the owner's OK (`stop_session` asks them in the app).
+  A session that only waits for CI is not counted (see below).
 - **Queue.** Every worktree is a ledger row. Idle sessions are started in Priority order as slots
   free up: `start_session`, then `/speckit-autopilot resume`. A unit with a worktree and no session
   gets `create_session` only when a slot is free. Keep the owner's current focus (for example
@@ -345,6 +378,13 @@ close or delete while work is left, and treat a `DONE` that lists "not done" ite
   progressing). Questions go to the owner as plain text here, never through `AskUserQuestion` while
   that dialog is unreliable; answers go down as `a` messages to that session only.
 - **Blocked units do not hold a slot.** A session whose remaining work waits on something it cannot do itself (another issue or PR not merged, a red `main`, a host without a needed capability, an owner decision) is not progressing, so never wait on it. Record it in the ledger as `blocked` with the blocker (issue or PR number) in `news`, ask the owner once to stop it (`stop_session` needs their OK), and start the next unit in Priority order with the freed slot. If the blocker is itself a queued unit (for example #1740 waits on #1742), start that one first. Each tick check the blockers (`gh issue view`, `gh pr view`): when one clears, resume the blocked unit in Priority order. Do not repeat a blocked unit's question every tick: report it again only when it changes.
+- **A session that only waits for CI does not hold a slot** (owner rule, 2026-12-15). A child whose
+  last output is a CI or merge wait (a background `wait-merge.sh`, or a CI wait for its own PR) does
+  not count against the running cap: leave it out of `--running` and start the next `queue.sh pop`
+  unit in its place (never a held one, and never a unit blocked on an open issue). `bot-live.sh` and
+  `bot-status.sh` show a unit's `ci_waiting` state when the data is available; otherwise judge it from
+  the last output lines. It does not apply to a finished session or one blocked on the owner: those
+  still need the owner's OK to stop.
 - **Answers that repeat.** A decision the owner already gave (for example "CI is the full gate, an
   agent may push its own branch") is passed down by you to the next session that asks, with the
   owner's wording; anything new about scope, cost, credentials or security goes to the owner.
