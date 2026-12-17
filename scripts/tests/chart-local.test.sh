@@ -125,8 +125,8 @@ base="${CHART_BASE_REF:-origin/main}"
 if git -C "$ROOT" rev-parse -q --verify "$base^{commit}" >/dev/null && git -C "$ROOT" cat-file -e "$base:deploy/helm/micold/ci/prod.yaml" 2>/dev/null; then
   mkdir -p "$tmp/base" && git -C "$ROOT" archive "$base" deploy/helm/micold | tar -x -C "$tmp/base"
   helm template micold "$tmp/base/deploy/helm/micold" --namespace micold -f "$tmp/base/deploy/helm/micold/ci/prod.yaml" \
-    --set daemons.count=2 --set "daemons.enroll.caSha256=$SHA" --set daemons.enroll.tokenSecret=micold-daemon-tokens >"$tmp/base.yaml" 2>&1
-  # The base has no tokenSecret in prod.yaml: pass it the same way so only the chart's own rendering is compared.
+    --set daemons.count=2 --set daemons.image=ghcr.io/example/micold-daemon:test --set "daemons.enroll.caSha256=$SHA" --set daemons.enroll.tokenSecret=micold-daemon-tokens >"$tmp/base.yaml" 2>&1
+  # The base has no tokenSecret in prod.yaml: pass it, and the same daemons.image as PROD, so only the chart's own rendering is compared.
   cmp -s "$tmp/base.yaml" "$tmp/A.yaml" && pass "the production render is identical to $base" || fail "the production render differs from $base: $(diff "$tmp/base.yaml" "$tmp/A.yaml" | head -10)"
 else
   echo "skip  production render against $base: not available"
