@@ -507,6 +507,7 @@ mod tests {
             effort: Default::default(),
             auto_unavailable: false,
             env_received: Vec::new(),
+            binding_notice: None,
             lost_to_oom: false,
             input_serial: 0,
             live_shells: Vec::new(),

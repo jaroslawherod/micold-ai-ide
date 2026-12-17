@@ -256,6 +256,7 @@ mod tests {
             lost_to_oom: false,
             waiting_for_memory: false,
             env_received: Vec::new(),
+            binding_notice: None,
             start_failure: None,
         }
     }

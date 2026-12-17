@@ -1,10 +1,10 @@
 // The mock orchestrator and auth service (FR-005), for dev, tests and the Playwright harness only.
 // The production export must never contain this module: the bundle check (scripts/client/
 // bundle-check.mjs) fails on the sentinel below.
-import { ApiError, JIRA_TOKEN_CREDENTIAL, createAuthSession, type Api, type AuthFailureReason, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type DaemonEnvAllowlist, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type HeldTokenEntry, type InterruptedTaskEntry, type UpstreamEntry, type UpstreamAuth, type RegistryProjectEntry, type ProjectJiraSettings, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type PendingConfirmation, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe, type DaemonCert, type EnrollmentToken, type UserRole, type UserIdentity, type CallerRole, type KindSettings, type ProvisionStep, type ProvisionedSummary, type ProvisionerKind, type StartStep, type ProvisionSaveResult } from "../api";
+import { ApiError, CLAUDE_STATE_CAPABILITY, JIRA_TOKEN_CREDENTIAL, createAuthSession, type Api, type AuthFailureReason, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type DaemonEnvAllowlist, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type HeldTokenEntry, type InterruptedTaskEntry, type UpstreamEntry, type UpstreamAuth, type RegistryProjectEntry, type ProjectJiraSettings, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type PendingConfirmation, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe, type DaemonCert, type EnrollmentToken, type UserRole, type UserIdentity, type CallerRole, type KindSettings, type ProvisionStep, type ProvisionedSummary, type ProvisionerKind, type StartStep, type ProvisionSaveResult } from "../api";
 import { type LocationId, locationId as toLocationId, projectId as toProjectId, sessionId as toSessionId, type SessionId } from "../types";
 import type { AuthProvider, Change, CloneReason, ConnectionState, DaemonId, ProjectClone, ProjectId, Snapshot } from "../types";
-import type { MemorySnapshot } from "../generated/client-api";
+import type { ClaudeStateReport, MemorySnapshot } from "../generated/client-api";
 import { applyChanges } from "../order";
 import { parsePromptTemplate } from "../promptTemplate";
 import { buildFixture, mockChanges, mockDiff, mockContent, mockPrChanges, shownContent } from "./fixture";
@@ -79,6 +79,10 @@ export interface MockControl {
   setEnvNotice(daemon: DaemonId, names: string[]): void;
   /** Sets the memory state a daemon reports (#2383, FR-013); `null` clears it. */
   setMemory(daemon: DaemonId, memory: MemorySnapshot | null): void;
+  /** Sets the Claude sign-in state a daemon reports (#1952 FR-007); `null` clears it, as a daemon that never reported. */
+  setClaudeState(daemon: DaemonId, report: ClaudeStateReport | null): void;
+  /** Sets what a daemon says it can do (default: the Claude state check); without `claude-state/1` a refresh is refused `unsupported`, as from an older daemon. */
+  setCapabilities(daemon: DaemonId, capabilities: string[]): void;
   /** Marks a session "lost to OOM" and/or "waiting for memory", as a daemon restart after an OOM kill does (#2383); the feed upserts it. */
   setSessionMemoryState(session: SessionId, state: { lostToOom?: boolean; waitingForMemory?: boolean }): void;
   /** Gives a session a long existing history of `LONG_TRANSCRIPT_ENTRIES` entries (prompts, replies, tool calls and results) that ends with the reply "Echo: long history" and a finished turn, as a session opened long after it ran has (#2249). */
@@ -108,7 +112,7 @@ const DEFAULT_PROVIDERS: AuthProvider[] = [
 let tokenCounter = 0;
 
 /** What the mock's daemon details report (#2061 M5g3a). */
-export const MOCK_PROTOCOL_VERSION = 114;
+export const MOCK_PROTOCOL_VERSION = 115;
 const MOCK_LAST_SEEN = 1_700_000_000;
 /** The mock's clock for enrollment tokens and certificates (Unix seconds), and the orchestrator it names (#1729). */
 const MOCK_NOW = 1_700_000_000;
@@ -233,6 +237,9 @@ export function createMockApi(): { api: Api; control: MockControl } {
   const labelMappings = new Map<DaemonId, LabelType[]>();
   const envNotices = new Map<DaemonId, string[]>();
   const memories = new Map<DaemonId, MemorySnapshot>();
+  const claudeStates = new Map<DaemonId, ClaudeStateReport>();
+  const capabilities = new Map<DaemonId, string[]>();
+  const capabilitiesOf = (daemon: DaemonId) => capabilities.get(daemon) ?? [CLAUDE_STATE_CAPABILITY];
   const githubTokens = new Map<DaemonId, GithubTokensState>();
   // #2126 M6: what each daemon holds; a daemon with no entry is too old to report it.
   const heldTokens = new Map<DaemonId, HeldTokenEntry[]>();
@@ -251,8 +258,9 @@ export function createMockApi(): { api: Api; control: MockControl } {
     if (value !== undefined && (value.trim() === "" || /\s/.test(value.trim()))) throw new ApiError("invalid_upstream_value");
   };
   // The orchestrator's project registry (#2126 M4): one project to map, with no daemon involved.
+  const SEEDED_IDENTITY = "remote:github.com/acme-org/app";
   let registry: RegistryProjectEntry[] = [
-    { identity: "remote:github.com/acme-org/app", name: "app", repositoryUrl: null, defaultBranch: null, gitIdentity: null, token: null, tokenChoice: "none", envAllowlist: [], jira: null, defaultPrompt: null, defaultPromptMax: MOCK_PROMPT_MAX, tracker: null, jiraTokenSaved: false, placements: [] },
+    { identity: SEEDED_IDENTITY, name: "app", repositoryUrl: null, defaultBranch: null, gitIdentity: null, token: null, tokenChoice: "none", envAllowlist: [], jira: null, defaultPrompt: null, defaultPromptMax: MOCK_PROMPT_MAX, tracker: null, jiraTokenSaved: false, placements: [] },
   ];
   // #2277: the registry follows the sidebar. Each project the mock adds is placed in it; a forget
   // drops the placement, and the entry when nothing else is stored for it (data-model.md).
@@ -498,7 +506,19 @@ export function createMockApi(): { api: Api; control: MockControl } {
         transcripts.delete(ref.session);
         if (snap.sessions.some((s) => s.id === ref.session)) pushBatch([{ kind: "remove", entity: { type: "session", id: ref.session } }]);
       },
-      async restartSession() {},
+      // The mock has no credential relay (#2630), so a restart with refresh binds nothing: a session of a
+      // project with upstreams mapped comes back with the relay-unavailable notice naming them, one
+      // without comes back with no notice, as the daemon reports a fully bound start.
+      async restartSession(ref) {
+        const found = snap.sessions.find((x) => x.id === ref.session);
+        if (!found) return;
+        const project = snap.locations.find((l) => l.id === found.locationId)?.projectId;
+        // A fixture project carries no identity; the mock treats it as the registry's one seeded project.
+        const identity = project === undefined ? undefined : (placedAt.get(project)?.identity ?? snap.projects.find((p) => p.id === project)?.identity ?? SEEDED_IDENTITY);
+        const upstreams = identity === undefined ? [] : upstreamStore.filter((u) => u.mappedProjects.includes(identity)).map((u) => u.name);
+        const { bindingNotice: _previous, ...rest } = found;
+        pushBatch([{ kind: "upsert", entity: { type: "session", value: upstreams.length > 0 ? { ...rest, bindingNotice: { kind: "relay_unavailable", upstreams } } : rest } }]);
+      },
       async dismissLostToOom(ref) {
         const found = snap.sessions.find((s) => s.id === ref.session);
         if (!found) return;
@@ -807,7 +827,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
       // Daemon connections (#2061 M5g3a). A fixture daemon is a linked kubernetes daemon; a test turns one
       // offline with `pushChange` before it can be forgotten.
       async listDaemonDetails() {
-        return snap.daemons.map((d) => ({ id: d.id, name: d.name, status: d.status, kind: "kubernetes", protocolVersion: MOCK_PROTOCOL_VERSION, lastSeen: MOCK_LAST_SEEN, capabilities: [], ...(daemonCerts.has(d.id) ? { cert: { ...daemonCerts.get(d.id)! } } : {}), ...(envNotices.get(d.id)?.length ? { envNotice: [...(envNotices.get(d.id) ?? [])] } : {}), ...(memories.has(d.id) ? { memory: { ...memories.get(d.id)! } } : {}) }));
+        return snap.daemons.map((d) => ({ id: d.id, name: d.name, status: d.status, kind: "kubernetes", protocolVersion: MOCK_PROTOCOL_VERSION, lastSeen: MOCK_LAST_SEEN, capabilities: [...capabilitiesOf(d.id)], ...(daemonCerts.has(d.id) ? { cert: { ...daemonCerts.get(d.id)! } } : {}), ...(envNotices.get(d.id)?.length ? { envNotice: [...(envNotices.get(d.id) ?? [])] } : {}), ...(memories.has(d.id) ? { memory: { ...memories.get(d.id)! } } : {}), ...(claudeStates.has(d.id) ? { claudeState: { ...claudeStates.get(d.id)! } } : {}) }));
       },
       // Enrollment (#1729 FR-019): the Owner's tokens, kept in memory with their secrets dropped.
       async createEnrollmentToken(request = {}) {
@@ -1098,6 +1118,13 @@ export function createMockApi(): { api: Api; control: MockControl } {
       },
       async getPlanUsage(daemon) {
         return planUsage.get(daemon) ?? null;
+      },
+      // The check runs now: the daemon's state as set, or an own sign-in when none was set, checked at the wall clock.
+      async refreshClaudeState(daemon) {
+        if (!capabilitiesOf(daemon).includes(CLAUDE_STATE_CAPABILITY)) throw new ApiError("refused", "unsupported");
+        const report: ClaudeStateReport = { ...(claudeStates.get(daemon) ?? { state: "signed_in", method: "own_sign_in" }), checked_at: Math.floor(Date.now() / 1000) };
+        claudeStates.set(daemon, report);
+        return { ...report };
       },
       async renderPromptTemplate(daemon, project, _location, issueTitle, issueBody) {
         // The project's own default prompt replaces the daemon-wide one (#2277, FR-017).
@@ -1414,6 +1441,13 @@ export function createMockApi(): { api: Api; control: MockControl } {
     setMemory: (daemon, memory) => {
       if (memory) memories.set(daemon, { ...memory });
       else memories.delete(daemon);
+    },
+    setCapabilities: (daemon, next) => {
+      capabilities.set(daemon, [...next]);
+    },
+    setClaudeState: (daemon, report) => {
+      if (report) claudeStates.set(daemon, { ...report });
+      else claudeStates.delete(daemon);
     },
     setProviders: (next) => {
       providers = next.map((p) => ({ ...p }));

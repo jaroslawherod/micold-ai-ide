@@ -88,6 +88,29 @@ describe("RealOrchestratorApi environment notice and daemon-wide allowlist (#217
     expect(b).not.toHaveProperty("memory");
   });
 
+  it("carries a daemon's Claude state in its details, none when it never reported, and refreshes it (#1952 FR-007, FR-011)", async () => {
+    const { api, transport, lastId } = await connected();
+    const report = { state: "signed_in", method: "vertex", checked_at: 1700000000 } as const;
+    const rows = api.listDaemonDetails();
+    transport.deliver({
+      id: lastId(),
+      type: "daemon_details",
+      rows: [
+        { id: "d1", name: "box", status: "online", kind: "kubernetes", protocol_version: 114, last_seen: 1, capabilities: [], claude_state: report },
+        { id: "d2", name: "mac", status: "online", kind: "kubernetes", protocol_version: 113, last_seen: 1, capabilities: [] },
+      ],
+    });
+    const [a, b] = await rows;
+    expect(a?.claudeState).toEqual(report);
+    expect(b).not.toHaveProperty("claudeState");
+
+    const refreshed = api.refreshClaudeState(d1);
+    expect(transport.sent.at(-1)).toMatchObject({ type: "refresh_claude_state", daemon: "d1" });
+    const fresh = { state: "signed_out", checked_at: 1700000300 } as const;
+    transport.deliver({ id: lastId(), type: "claude_state", report: fresh });
+    await expect(refreshed).resolves.toEqual(fresh);
+  });
+
   it("lists the tasks a daemon restart interrupted and restarts one (#2126 M9)", async () => {
     const { api, transport, lastId } = await connected();
     const rows = api.listInterruptedTasks();

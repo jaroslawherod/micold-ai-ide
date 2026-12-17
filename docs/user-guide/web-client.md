@@ -185,7 +185,9 @@ already had keep the kind they were created with.
 
 - **Not signed in**: when Claude Code on the daemon is not signed in, its reply says `Not logged in`
   and the transcript adds how to sign it in (`claude auth login` on the daemon's machine), which a
-  structured transcript cannot do itself.
+  structured transcript cannot do itself, with a link to the guide's setup section (Claude Code
+  routes). **Settings → Daemons → Connections** shows each daemon's sign-in state before you start
+  a session (see [the daemon configuration file](daemon-configuration.md#seeing-whether-claude-code-is-signed-in)).
 - **A start that failed**: a session whose start failed shows **This session did not start:** with
   the daemon's reason (the CLI not installed, its folder gone, or what the CLI said when it exited).
 
