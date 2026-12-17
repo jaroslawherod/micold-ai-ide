@@ -37,6 +37,11 @@ work="$(mktemp -d "${TMPDIR:-/tmp}/micold-proof-XXXXXX")"
 data="$work/data"
 mkdir -p "$data"
 chmod 0777 "$data"
+# The kubelet would create the hostPath as root:root 0755, which the non-root CNPG instance (UID 26)
+# cannot write (proof run ec4fb54bf: Init:Error). Pre-create it owned by 26:26, as the local stack must (T005/T011).
+mkdir -p "$data/cnpg"
+root chown 26:26 "$data/cnpg" 2>/dev/null || true
+root chmod 0777 "$data/cnpg"
 kind delete cluster --name "$CLUSTER" >/dev/null 2>&1 || true
 cleanup() {
   local rc=$?
@@ -138,6 +143,12 @@ observe() {
   for job in $(k -n "$NS" get jobs -o name 2>/dev/null); do
     say "log of $job:"
     k -n "$NS" logs "$job" --all-containers --tail=60 2>&1 || true
+  done
+  for pod in $(k -n "$NS" get pods -o name 2>/dev/null); do
+    say "log of $pod (all containers, previous):"
+    k -n "$NS" logs "$pod" --all-containers --previous --tail=60 2>&1 || true
+    say "log of $pod (all containers):"
+    k -n "$NS" logs "$pod" --all-containers --tail=60 2>&1 || true
   done
   say "operator log (tail):"
   k -n cnpg-system logs deploy/cnpg-controller-manager --tail=60 2>&1 || true
