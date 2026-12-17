@@ -235,7 +235,8 @@ b1() {
   find "$DATA/daemon-pvc-0" -mindepth 1 -delete 2>/dev/null \
     || "$CONTAINER_RT" run --rm -v "$DATA/daemon-pvc-0:/d:z" --entrypoint sh "$(sed -n 's/^ *image: *//p' "$ROOT/deploy/kind/local.yaml" | head -1)" -c 'find /d -mindepth 1 -delete' >/dev/null \
     || { say "could not empty daemon-pvc-0" >&2; return 1; }
-  up || return 1
+  # The daemon cannot come back without its state, so the install fails: bound its wait (MICOLD_LOCAL_HELM_TIMEOUT).
+  up MICOLD_LOCAL_HELM_TIMEOUT=2m >/dev/null 2>&1 || true
   if daemon_state_back; then say "B1: the daemon-state assertion passed on an emptied daemon-pvc-0" >&2; return 1; fi
   return 0
 }
@@ -245,7 +246,7 @@ stop_stack
 b2() {
   "$ROOT/scripts/local-stack.sh" down || return 1
   rm -f "$DATA"/secrets/ca.* || return 1
-  up || return 1
+  up MICOLD_LOCAL_HELM_TIMEOUT=2m >/dev/null 2>&1 || true
   if online "${MICOLD_LOCAL_API_PORT:-8730}" local-0 local-1 && no_new_tokens; then
     say "B2: the daemons are online with no new enrollment after the CA was regenerated" >&2; return 1
   fi
