@@ -7,6 +7,7 @@
 
 use std::collections::BTreeMap;
 use std::io::Read as _;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -25,6 +26,9 @@ pub struct Upstreams {
     servers: BTreeMap<ServerName, String>,
     timeout: Duration,
     sessions: Mutex<BTreeMap<ServerName, String>>,
+    /// The next request id sent upstream: every control-site session shares one upstream session
+    /// per server, and their own ids (each numbering from 0 or 1) must not meet in it.
+    next_id: AtomicU64,
 }
 
 /// Parse `grafana=http://127.0.0.1:8081/mcp,kubernetes=...` (the chart's `MICOLD_EDGE_UPSTREAMS`).
@@ -50,6 +54,7 @@ impl Upstreams {
             servers,
             timeout,
             sessions: Mutex::default(),
+            next_id: AtomicU64::new(1),
         })
     }
 
@@ -72,6 +77,8 @@ impl Upstreams {
                 format!("this edge does not run the {server} MCP server"),
             )
         })?;
+        let (json, original) = self.own_id(json);
+        let json = json.as_str();
         let id = serde_json::from_str::<Value>(json)
             .ok()
             .and_then(|v| v.get("id").cloned());
@@ -81,7 +88,7 @@ impl Upstreams {
         for attempt in 0..2 {
             let session = self.session(server, url, deadline)?;
             match self.post(url, Some(&session), json, id.as_ref(), deadline) {
-                Ok((200..=299, _, body)) => return Ok(body),
+                Ok((200..=299, _, body)) => return Ok(restore_id(&body, original.as_ref())),
                 // The server forgot the session (a restart): initialise again, once.
                 Ok((404 | 400, _, _)) if attempt == 0 => {
                     self.sessions.lock().expect("sessions lock").remove(&server);
@@ -107,6 +114,23 @@ impl Upstreams {
             FrameErrorCode::Upstream,
             format!("the {server} MCP server did not answer"),
         ))
+    }
+
+    /// `json` with its request id replaced by one unique on this edge, and the caller's id
+    /// (none for a notification or unparsable JSON, which go out unchanged).
+    fn own_id(&self, json: &str) -> (String, Option<Value>) {
+        let Ok(mut value) = serde_json::from_str::<Value>(json) else {
+            return (json.to_owned(), None);
+        };
+        let Some(slot) = value.get_mut("id") else {
+            return (json.to_owned(), None);
+        };
+        let ours = json!(format!(
+            "edge-{}",
+            self.next_id.fetch_add(1, Ordering::Relaxed)
+        ));
+        let original = std::mem::replace(slot, ours);
+        (value.to_string(), Some(original))
     }
 
     /// The server's session id, initialising one when there is none.
@@ -200,6 +224,20 @@ impl Upstreams {
     }
 }
 
+/// The JSON-RPC response `body` with the caller's request id `original` put back.
+fn restore_id(body: &str, original: Option<&Value>) -> String {
+    let Some(original) = original else {
+        return body.to_owned();
+    };
+    match serde_json::from_str::<Value>(body) {
+        Ok(mut value) if value.get("id").is_some() => {
+            value["id"] = original.clone();
+            value.to_string()
+        }
+        _ => body.to_owned(),
+    }
+}
+
 /// The `data:` payload of the event stream `text` whose JSON-RPC id is `id` (the last one with
 /// any data when `id` is none or nothing matches).
 pub fn pick_event(text: &str, id: Option<&Value>) -> String {
@@ -257,5 +295,32 @@ mod tests {
                     data: {\"jsonrpc\":\"2.0\",\"id\":7,\"result\":{}}\r\n\r\n";
         let picked = pick_event(text, Some(&json!(7)));
         assert_eq!(picked, "{\"jsonrpc\":\"2.0\",\"id\":7,\"result\":{}}");
+    }
+
+    #[test]
+    fn two_callers_with_the_same_request_id_get_distinct_upstream_ids_and_their_own_back() {
+        let ups = Upstreams::new(BTreeMap::new(), Duration::from_secs(1));
+        let a = r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{}}"#;
+        let (sent_a, original_a) = ups.own_id(a);
+        let (sent_b, original_b) = ups.own_id(a);
+        let id = |s: &str| serde_json::from_str::<Value>(s).unwrap()["id"].clone();
+        assert_ne!(id(&sent_a), id(&sent_b));
+        assert_eq!(original_a, Some(json!(1)));
+        assert_eq!(original_b, Some(json!(1)));
+        let answer = json!({"jsonrpc": "2.0", "id": id(&sent_b), "result": {}}).to_string();
+        let back = restore_id(&answer, original_b.as_ref());
+        assert_eq!(id(&back), json!(1));
+    }
+
+    #[test]
+    fn a_notification_keeps_no_id() {
+        let ups = Upstreams::new(BTreeMap::new(), Duration::from_secs(1));
+        let note = r#"{"jsonrpc":"2.0","method":"notifications/cancelled"}"#;
+        let (sent, original) = ups.own_id(note);
+        assert_eq!(original, None);
+        assert!(serde_json::from_str::<Value>(&sent)
+            .unwrap()
+            .get("id")
+            .is_none());
     }
 }

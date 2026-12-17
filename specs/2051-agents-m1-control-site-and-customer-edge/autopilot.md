@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/2051_agents-m1-control-site-and-customer-edge
 - **Started**: 2026-12-11
 - **Phase**: milestone
-- **Next step**: M2 scoped gate, reviews A and B, open M2 PR
+- **Next step**: M2 PR open; orchestrator waits on CI and merges
 
 ## Pull requests
 
@@ -53,6 +53,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review A (correctness) | 4 | 2526 | 32a160327c256a02728f46788b86f50cc8778649 | ea782f764cd0715a18ff774640628db7cc2e8d8c:03450737b9c544d9c9e1c8fe92cd918f22211e05 | CLEAN: round 4 on merges and coverage tests, no findings |
 | Review B (conformance) | 4 | 2526 | 32a160327c256a02728f46788b86f50cc8778649 | ea782f764cd0715a18ff774640628db7cc2e8d8c:03450737b9c544d9c9e1c8fe92cd918f22211e05 | CLEAN: 1 MAJOR fixed prose only (edge_cli.rs and stubs recorded in drift-M1.md), 1 MINOR fixed |
 | Review A (correctness) | 1 | M2 | 304caf39bb9a1f8f9bf3e549299a306463b02d62 | 1b6e19ebc3163bc314f515a6e89d87078bc9a0e1:304caf39bb9a1f8f9bf3e549299a306463b02d62 | CHANGES: 8 MAJOR +1 more; F1 F2 F3 F5 F8 fixed, F4 growth fixed (rest declined), F6 F7 deferred |
+| Review A (correctness) | 2 | M2 | 807ebfce10af1721e6964105a6731e5e83fa732f | 499d10d64e770ab6ef131ec240afdcbd2e0ab405:d7a424e8e3c956ad62e8db45f3835706c8eed948 | CLEAN: round 1 fixes hold (scoped, sonnet) |
+| Review B (conformance) | 1 | M2 | 807ebfce10af1721e6964105a6731e5e83fa732f | 499d10d64e770ab6ef131ec240afdcbd2e0ab405:d7a424e8e3c956ad62e8db45f3835706c8eed948 | CHANGES: F1 plan drift (drift-M2.md written), F2 no M2 cycle log (added, tests-after recorded) |
+| Review A (correctness) | 3 (full, after +1 more) | M2 | 807ebfce10af1721e6964105a6731e5e83fa732f | c7d809c226adbe43ba1b753197eac4e465917bd2:807ebfce10af1721e6964105a6731e5e83fa732f | CHANGES: F1 MAJOR shared upstream session reuses callers' JSON-RPC ids: fixed (edge rewrites ids); F2 F3 MINOR: follow-ups |
+| Review B (conformance) | 2 | M2 | 807ebfce10af1721e6964105a6731e5e83fa732f | c7d809c226adbe43ba1b753197eac4e465917bd2:807ebfce10af1721e6964105a6731e5e83fa732f | CHANGES: F1 drift-M2 paths not matched by plan-drift.sh: fixed (no plan drift); F2 MINOR mutation check: follow-up |
 
 ## Declined review findings
 
@@ -85,6 +89,9 @@ None.
 - M2: edge grants are minted for `ServerName::ALL`, not from the `Edge.spec.servers` the edge announced; mint only the announced servers.
 - M2 Review A F6: `MICOLD_EDGE_MCP_URL` defaults to the orchestrator's loopback; daemons in their own pods (`daemons.mode: pod`, #2456) need the chart to set a cluster-local API URL and a network policy rule letting daemon pods reach it.
 - M2 Review A F7: edge grants live in the orchestrator's memory; after its restart running tasks get 401 on `/v1/edge-mcp/…` until their next order, and an edge registered after an order was built is not granted to running tasks. Re-mint and hand over on relink, or persist with the task book.
+- M2 Review A full round F2 (MINOR): an edge `Cancel` aborts only the async wrapper; the `spawn_blocking` HTTP call runs on to its deadline, and `running` is keyed by `call_id` alone across links (a stale call can remove a new call's abort handle after an orchestrator restart).
+- M2 Review A full round F3 (MINOR): `EdgeProxy.sessions` grows with every `initialize` and is not tied to the creating bearer; drop a task's sessions in `revoke_task` and accept requests only from the session's bearer.
+- M2 Review B F2 (MINOR): mutation check of the M2 tests written after the code (`edge_mcp_proxy`, `edge_relay`, task-book end hook), recorded in `tdd/cycle-log.md`.
 - M2 (optional): regression test for the link.rs certificate-expiry deadline fix (cert expires while frames keep arriving); unit tests for `frame_handler` Cancel.
 
 - Plan review: round 1 opus CHANGES (3 MAJOR), round 2 sonnet CHANGES (2 MAJOR), round 3 sonnet CLEAN; all fixed. Snapshot a64edf6a:5ce08662.
