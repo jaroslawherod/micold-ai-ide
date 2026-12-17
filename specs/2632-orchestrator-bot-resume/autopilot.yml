@@ -1,0 +1,39 @@
+# schema: ledger
+flow: feature
+issue: 2632
+slug: orchestrator-bot-resume
+input: "Spec 2632 for issue #2632 (feat(skill): /orchestrator-bot resume continues a bot from its ledger). Flow feature named by the bot's orchestrator block. Supervised. Orchestrator block: bot bot-2341, unit u2632, depth 1, limit 3. Owner clarification on the issue: no name picks the latest last_tick ledger without asking."
+labels:
+  - "flow:feature"
+effort: high
+model: opus
+supervised: true
+worktree_branch: feat/2632_feat-skill-orchestrator-bot-resume-continues-a-bot
+started: 2026-12-17
+phase: clarify
+next_step: "clarify unit: one open marker (second live bot on the same ledger, FR-018)"
+prs: []
+milestones: []
+tasks:
+  - id: S
+    unit: spec unit
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: spec-review
+        status: run
+        result: pending
+decisions:
+  - id: D1
+    phase: spec
+    question: "resume with no name and several ledgers: refuse with a list, or pick one?"
+    answer: "pick the ledger with the latest last_tick, without asking (overrides the issue body)"
+    by: user
+    evidence: "issue #2632 comment (owner clarification)"
+reviews: []
+declined: []
+handover: None.
+escalation: None.
+followups: []
