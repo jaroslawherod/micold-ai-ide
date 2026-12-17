@@ -54,7 +54,7 @@ failure reason that the unit can act on.
 whole value even with no automatic repair.
 
 **Independent Test**: Run the script against fixture ledgers and fixture PR states, one per
-condition C1 to C12, and check the exit code and the `reason=` line.
+failure slug of FR-003, and check the exit code and the `reason=` line.
 
 **Acceptance Scenarios**:
 
@@ -192,7 +192,7 @@ call, so each line has a running cost.
   be distinct per slug: 0 for the passing slugs (`ok`, `carried`, `unguarded`) and one non-zero code
   per failure slug. The slug and code table MUST be documented in the script header.
 - **FR-003**: There MUST be one failure slug per condition C1, C3 to C9 and C12 of the Background
-  table, plus `ledger-repairable`, `pr-link-missing`, `ledger-mismatch` and a usage error. C2 is
+  table (C12 is `ledger-invalid`), plus `ledger-repairable`, `pr-link-missing`, `ledger-mismatch` and a usage error. C2 is
   the passing slug `unguarded`. C10 and C11 are merge-time only (FR-006) and get no slug. A human-readable
   detail line (the guard's `re-review:` text) MAY precede the `reason=` line.
 - **FR-004**: `<unit>` MUST identify the unit's ledger (a ledger path or a worktree whose ledger
