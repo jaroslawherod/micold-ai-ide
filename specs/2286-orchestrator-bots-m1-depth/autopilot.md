@@ -14,8 +14,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2413 (M1a of epic #2286)
 - **Worktree branch**: feat/2413_depth-limit-for-orchestrator-roles
 - **Started**: 2026-12-09
-- **Phase**: design PR #2328 merged; milestones M1-M3 then close (run under #2413 by bot-2341)
-- **Next step**: M3 PR open, orchestrator waits on CI and merges; then the close unit (T026–T027).
+- **Phase**: done
+- **Next step**: handoff (close PR #2686: the orchestrator waits on CI and merges; the run ends with it)
 
 Note: PR #2287 (M0 skill, not this run's) squash-merged as 6e84226ec. The branch was recut on
 2026-12-09 as feat/2286_m1-depth-limit from origin/main with this run's spec, clarify and plan
@@ -30,7 +30,8 @@ commits cherry-picked; the old branch feat/2286_epic-... is abandoned. The untra
 | #2328 | design (spec, plan, tasks, milestones) | merged | 99799fb55 |
 | #2535 | M1 (T001–T016, T028) | merged | 9860f9862 |
 | #2605 | M2 (T017–T021, T029) | merged | 80f2ba377 |
-| M3 | M3 (T022–T025, T030) | open | — |
+| #2678 | M3 (T022–T025, T030) | merged | f4d9e8d85 |
+| #2686 | close (T026–T027, TDD audit, spec Closed) | open | — |
 
 ## Milestones
 
@@ -38,7 +39,7 @@ commits cherry-picked; the old branch feat/2286_epic-... is abandoned. The untra
 |---|---|---|---|---|---|
 | M1 | T001–T016, T028 | full | agent tools refuse worktrees/sessions deeper than `session.max_depth` with `depth_limit`; links store depth | #2535 | done |
 | M2 | T017–T021, T029 | full | `neighbourhood` reports `max_depth`, `depth`, `role`; bot skill uses them | #2605 | merged |
-| M3 | T022–T025, T030 | light | live edit of `session.max_depth` in force within 5 s; invalid edit kept out, `last_error` V20 | M3 PR | PR open |
+| M3 | T022–T025, T030 | light | live edit of `session.max_depth` in force within 5 s; invalid edit kept out, `last_error` V20 | #2678 | merged |
 
 Polish T026–T027 changes no code: left to the close unit. M1 holds Foundational (10 tasks) plus
 US1 (6 + T028); the story itself is under 10 tasks, so it is not split. Behavior ids `[A*]`/`[U*]`
@@ -88,6 +89,8 @@ Planned gates: T017, T019, T029 scoped-gate (fmt, clippy, tests of micold-daemon
 | M2 review B | 1 | M2 | 827a0229db17501e76177e0fd7e77fea79560329 | ee2424b187639e510f6f703b4d4cdae66ec1ffd3:827a0229db17501e76177e0fd7e77fea79560329 | CLEAN: 1 MINOR declined (line wrap in SKILL.md); Verify mcp_depth_limit green, plan-drift covered by drift-M2.md |
 | M2 review A | 1 | M2 | 827a0229db17501e76177e0fd7e77fea79560329 | 6f1293680893e00c574f0579918c9cb873d3d68e:d7535095a55d87b99fabfce812dfe7efd7d4b980 | CLEAN: re-bound after merging origin/main (no M2 file changed by the merge) |
 | M3 review A+B | 1 | M3 | 7b2c8bd8adeb968106dfec9b0369d31c029aad18 | 87e1a4dd37b6fee5eeac310fb49268660b5ea548:7b2c8bd8adeb968106dfec9b0369d31c029aad18 | CHANGES: 2 MAJOR (cycle-log, mutation proof) fixed, 2 MINOR |
+| Close review | 1 | 2686 | 577156cd8c2829026921f2b2ac980fd8894ab626 | e55123626e104f34686a0cc066688d31e3814d63:770869294e704a27fc770925d8c6347d491c46f2 | CHANGES: 3 MAJOR (stale suite result, waiver overclaim, FAIL verdict vs waivers) fixed; F4, F6 MINOR fixed; F5 MINOR declined |
+| Close review | 2 | 2686 | 577156cd8c2829026921f2b2ac980fd8894ab626 | 7023bfd8a5348619eda878827a8c89e91e0ffdf1:577156cd8c2829026921f2b2ac980fd8894ab626 | CLEAN: 1 MINOR (M1 ledger note says identical to origin/main) left as the M1 record |
 
 - M1 review A (code-review high, opus) round 1, snapshot `c15577a9756443661fee66b39ef6c7b68a6110d2:9d57a2e5450ed5a1909c93c2e64b8d9318140faa`: CHANGES. F1 MAJOR fixed (no-session create_worktree now fails when a requested parent link cannot be written, `try_record_worktree_parent` -> service_error); F3 MINOR fixed (e2e test renamed); F2, F4 MINOR declined (see below). Round 2 (sonnet): MINOR-ONLY, fixed. Review B (sonnet) round 1: F1 MAJOR (no drift-M1.md) fixed by drift-M1.md; round 2 CLEAN.
 
@@ -100,6 +103,7 @@ Planned gates: T017, T019, T029 scoped-gate (fmt, clippy, tests of micold-daemon
 | Milestone | Review | Finding | Why declined |
 |---|---|---|---|
 | M2 | B | F1 MINOR: one new line in `orchestrator-bot/SKILL.md` (~113) wraps past 100 columns | Taste: the file has over 40 lines past 100 columns; no wrap width is enforced |
+| close | close review | F5 MINOR: also assert `out["max_depth"] == 3` in the scope test | The maximum is pinned by A6 and `an_unknown_worktree_answer_carries_the_maximum`; a wrong maximum already breaks the exact role table |
 
 ## Handover
 
@@ -116,6 +120,7 @@ None.
 
 - `.orchestrator/` (the M0 bot ledger, untracked, not this run's) made the worktree dirty, so
   `branch-start.sh` refused; the rebase onto origin/main was run by hand instead.
+- Close: tdd-verify FAIL (test-after A12–A17, A4, U27, U7; A11 review only), waived in `tdd/test-list.md` *Waivers*; R3, R7 and the vacuous role check fixed. Left for a later touch: R4 (`Live::new` fixed 300 ms sleep), R5 (A16 test uses `create_session`, A16 text says a create at depth 3), R6 (A15 does not check the list), R9 (duplicate relocation test, eager tests). `speckit-converge`: UNBUILT none. plan-drift M1–M3 clean.
 - `mise run test-scripts` fails on case "a row outside the section does not count" of
   `scripts/tests/check-criteria-observables.test.sh` (want exit 1, got 0). The branch changes no
   script; the failure comes from origin/main as of 2026-12-09.
