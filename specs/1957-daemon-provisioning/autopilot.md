@@ -74,6 +74,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review B | 2 | 2664 | 2186508729bb42a49ac740e3deedc9c477781caa | 9ce4871f76e2e95679b41c47048b1bd15a3a14ca:2186508729bb42a49ac740e3deedc9c477781caa | CLEAN: T040 harness wired in M4 (round 1 MAJOR fixed, deferral to M6 rejected); 3 MINOR (pod selector fixed, wait-loop text fixed, helper image pull noted) |
 | Review A | 2 | 2664 | 2186508729bb42a49ac740e3deedc9c477781caa | 9ce4871f76e2e95679b41c47048b1bd15a3a14ca:2186508729bb42a49ac740e3deedc9c477781caa | CLEAN (A round 2 covered the fix diff; harness changes are scripts only) |
 | Review A | 2 | M4 | 2186508729bb42a49ac740e3deedc9c477781caa | 9ce4871f76e2e95679b41c47048b1bd15a3a14ca:2186508729bb42a49ac740e3deedc9c477781caa | CLEAN (A round 2 covered the fix diff; later changes are scripts only) |
+| Review B | 3 | 2664 | a57e1fefc19b1fc88219bbb561159ab229734215 | 779d3143d6485341ad0a10f64895985414ae71e6:97455e593f4295b2a812285b1f9f2f99e4957118 | CLEAN: red-CI fix (enroll+link listeners); 2 MINOR fixed (doc, half-made Secrets) |
+| Review B | 3 | M4 | a57e1fefc19b1fc88219bbb561159ab229734215 | 779d3143d6485341ad0a10f64895985414ae71e6:97455e593f4295b2a812285b1f9f2f99e4957118 | CLEAN: red-CI fix; 2 MINOR fixed |
 
 ## Declined review findings
 
@@ -129,5 +131,6 @@ None. (MCP flake escalation of 2026-12-14 resolved: rerun and merge on green; CI
 
 ## Follow-ups (M4)
 
+- Red CI 50014052873 (attempt 1): the provisioner release had no enrollment listener, so no provisioning service (kind_unavailable). Fixed: chart refuses provisioner.enabled without enroll+link, ci/provisioner.yaml enables both, harness makes the CA and link Secrets, orchestrator warns. Still unproven until the provisioner shard runs green.
 - T040 harness: wired in M4 (review B round 2 judged deferral to M6 unacceptable). Unproven until the `provisioner` kube-e2e shard runs green; helper image (alpine/git) is pulled on the kind node.
 - SC-005 isolation probe asserts a 10% median bound on wall time; if it flakes on CI use a paused clock.
