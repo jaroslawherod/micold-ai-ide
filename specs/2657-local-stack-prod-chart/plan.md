@@ -20,7 +20,8 @@ are removed; the `kube-prod-e2e` job becomes a matrix of shards (`prod`, `local`
 together carry every inventory row, guarded by a registry test. An existing sidecar-layout data
 directory is carried over by `up` itself (milestone M2): copy the daemons' and orchestrator's
 directories into the new layout, move the database by logical dump from a copy and restore into
-CloudNativePG, verify, and keep the old directories untouched until an opt-in removal command.
+CloudNativePG as the `app` role, verify, and keep the old directories untouched until an opt-in removal command. Every copy, digest, dump and
+restore runs as a Job in the kind cluster (read-only `hostPath` mount of the old paths), never in `$CONTAINER_RT run`; a failed migration deletes the new cluster so the previous script still works.
 
 **The first thing milestone M1 does is prove that CloudNativePG starts on a kept host directory
 (L10, FR-006)**: [Proof procedure](#first-proof-cloudnativepg-on-a-kept-data-directory).
@@ -36,7 +37,7 @@ them and listed in the PR.
 
 **Primary Dependencies**: `deploy/helm/micold` (chart), CloudNativePG operator at the version
 `scripts/install-kube-tools.sh cloudnative-pg` pins (`CLOUDNATIVE_PG_VERSION`), kind v0.33.0, kubectl
-1.37.2, Postgres `postgres:18.7-alpine3.24` (the chart's `postgres.image`, used only by the migration helper).
+1.37.2, Postgres `postgres:18.7-alpine3.24` (the chart's `postgres.image`, used only by the migration's helper Jobs).
 
 **Storage**: host data directory (`MICOLD_LOCAL_DATA_DIR`) bound into the kind node at
 `/var/micold-local` (`deploy/kind/local.yaml`, unchanged); in the cluster, PostgreSQL by CloudNativePG
@@ -74,8 +75,9 @@ modified or removed by `up`, `down` or the migration (FR-022); no other runtime 
   topologies: [research R9](research.md#r9-daemon-directories-keep-their-absolute-paths)); L06 and M4 create and use worktrees.
 - [x] **IV. Kubernetes Runtime, User-Owned Data**: the stack becomes more kubernetes (daemons are pods, the
   database is the operator's). State stays in the cluster's volumes, which are host directories the user owns;
-  nothing leaves the machine. The migration's one-shot helper containers (copy, dump) are tooling the way
-  `reset`'s helper already is, not a runtime of the product; the temporary Postgres runs on a copy.
+  nothing leaves the machine. The migration's copy, digest, dump (a temporary Postgres on a copy) and restore run as Jobs in the kind
+  cluster on the data mount ([R7](research.md#r7-the-database-moves-by-a-logical-dump-taken-from-a-copy)); no container sandbox runtime and no database server
+  outside the cluster is introduced. `reset`'s existing container helper is not extended and not used by the migration or by `remove-old-layout`.
 - [x] **V. TypeScript + React Native Client, Rust Core**: no client or core change planned. The enrollment
   helper is a Node script like the probes; a Rust CLI for it was rejected ([R3](research.md#r3-enrollment-tokens-are-minted-over-the-client-api)).
 - [x] **VI. Linux Daemons, Web Client Reach**: the web client, its image and sign-in URL are unchanged;
@@ -116,11 +118,12 @@ deploy/helm/micold/
 ├── ci/local-sidecar.yaml                # RENAME of the old ci/local.yaml: the previous release's values (fixture, until #2492 M5b)
 ├── ci/local-fakes.yaml                  # unchanged (group (b))
 └── README.md                            # EDIT
-deploy/e2e/previous-local-stack/         # NEW (M2): the previous script, verbatim, as the fixture of FR-025, M1, M8
+deploy/e2e/previous-local-stack/         # NEW (M2): the previous script (last commit before M1), verbatim but for two lines, as the fixture of FR-025, M1, M8
 scripts/
 ├── local-stack-kind.sh                  # REWRITE: pod topology (M1), migration hook (M2)
 ├── lib/local-stack-secrets.sh           # NEW: CA, link certificate, Postgres credentials, Secrets
 ├── lib/local-stack-migrate.sh           # NEW (M2): detect, preflight, quiesce, copy, dump, restore, verify, record, remove
+├── lib/local-stack-migrate-jobs.yaml    # NEW (M2): the helper Job templates (digest, space, copy, copy-pg, dump, clean-pg, restore, remove); names only are substituted
 ├── local-stack-enroll.mjs               # NEW: mint tokens over the client API, print the Secret manifest on stdout
 ├── local-stack-verify.mjs               # NEW (M2): lists equal, daemons online
 ├── local-stack.sh, local-stack-{doctor,probe,session-probe,link}.sh   # EDIT: address daemon pods; dispatch remove-old-layout
@@ -149,8 +152,9 @@ Decisions and rejected alternatives are in [research.md](research.md); the exact
    -f ci/overlays/local.yaml [-f ci/local-fakes.yaml] --set daemons.count=N --set daemons.enroll.caSha256=<sha>
    [--set daemons.demo=true]`. No values source besides these (`--set` carries only the daemon count, the public
    CA fingerprint and the demo switch; every other group lives in the overlay). `ci/prod.yaml` is not
-   split: every e2e-only line of it (fake identity provider URLs, host name, Gateway `parentRefs`) sits inside
-   `orchestrator.auth.*` or `gateway.*`, which the overlay clears as the access group ([R6](research.md#r6-the-overlay-clears-access-and-does-not-split-the-production-values)).
+   split. Its e2e-only lines are in five places, each handled ([R6](research.md#r6-the-overlay-clears-access-and-does-not-split-the-production-values)): `image.tag`
+   (group (a), overlay `local`), `capabilityChecks: false` (install-time: `--set capabilityChecks=true`), `link.service.type: NodePort` (kept, as production renders it),
+   `orchestrator.auth.*` and `gateway.*` (group (c), cleared by the overlay).
 2. **Binding claims to host directories (FR-006)**: with `hostData.path` set and `hostData.bindClaims=true`,
    `templates/hostdata-volumes.yaml` renders one `PersistentVolume` (hostPath, `Retain`, class `micold-hostdata`,
    `claimRef` to the claim it serves) for the orchestrator's `micold-data`, for each `daemon-micold-daemon-<i>`
@@ -184,7 +188,8 @@ Decisions and rejected alternatives are in [research.md](research.md); the exact
    `statefulset` so new images run.
 8. **Old layout (FR-013)**: M1 detects it before any change and refuses with the message of
    [contracts/cli.md](contracts/cli.md) (no file changed); M2 replaces the refusal with the migration of
-   [contracts/data-layout-migration.md](contracts/data-layout-migration.md).
+   [contracts/data-layout-migration.md](contracts/data-layout-migration.md): helpers are Jobs in the new cluster (created at `quiesced`), the restore runs as `app`, and any failure
+   after the old cluster was deleted deletes the new `micold-local` again (the data directory stays) because the previous script reuses a cluster of that name (FR-026).
 9. **One e2e (FR-014, FR-016)**: [contracts/e2e-inventory.md](contracts/e2e-inventory.md). Three shards of
    `kube-prod-e2e` each on its own cluster (see D1 for why not one), registry test, `ci-complete` updated.
 
@@ -264,10 +269,12 @@ Regression the M1 e2e catches: a daemon volume not persisted, a CA regenerated o
 ### M2: carrying an existing stack over
 
 Order:
-1. **S5 first**: `scripts/tests/local-stack-migrate.test.sh` (stub tools, temporary directories) covering every case of row S5, red.
+1. **S5 first**: `scripts/tests/local-stack-migrate.test.sh` (stub tools, temporary directories) covering every case of row S5, red, including: every helper manifest mounts the data directory `readOnly` at `/old` and writes only through `subPath`; the stub runtime records no `run`;
+   the restore Job connects as `app`; after a failure at each phase from `quiesced` on the stub `kind` records `delete cluster micold-local` before the exit and none for a `preflight` failure.
 2. **Library**: `lib/local-stack-migrate.sh` in the phase order of the contract, `up` calls it where M1 refused; `remove-old-layout` command and mise task.
-3. **Fixture**: `deploy/e2e/previous-local-stack/` (the previous `local-stack-kind.sh` byte for byte except the chart values path, and its values), with a test that the fixture
-   differs from the previous script only by that path (diff against `git show <last M1 commit>:scripts/local-stack-kind.sh`, recorded in the fixture's README).
+3. **Fixture**: `deploy/e2e/previous-local-stack/` (the previous `local-stack-kind.sh` from the commit **before M1** (`b8c267de697115b46c93fb511ad310e86451be88` at planning time; re-pinned and recorded in the fixture's README
+   if main changes the script before M1 branches), byte for byte except two lines: `ROOT=` (the new location) and the values file `ci/local.yaml` to `ci/local-sidecar.yaml`), with a test that diffs the fixture against
+   `git show <pinned commit>:scripts/local-stack-kind.sh` and fails on anything else ([R12](research.md#r12-the-previous-release-is-a-verbatim-fixture) names the same two lines; the job uses `fetch-depth: 0`).
 4. **e2e**: `e2e-kind-upgrade.sh` (M1..M9), registry rows, shard in the matrix.
 5. **Docs**: user-guide migration section, removal command, `docs/development/kube-e2e.md`.
 
@@ -278,6 +285,7 @@ Order:
 | FR-001, FR-002, SC-001 | chart render test S1 (`chart-local.test.sh`) with exact key lists and negative cases; `chart-check.sh` over the overlays |
 | FR-003, FR-012 | S1 (daemon StatefulSet, `daemons.resources` on daemon containers only), L03, L05 |
 | FR-004, FR-005, FR-019, SC-007 | S2 (argv, order, messages, fetch failure), shard `prod` P4 scan and the local release scan (L15) |
+| SC-004 | shard `local` L01: `up` with default settings, stdin closed, to the summary within 300 s on the warm cache, then both daemons `online` and the printed link signing in (L02's probe) |
 | FR-006, FR-007, SC-005, SC-006 | S2 (layout, modes, reuse, mount check) and shard `local` L07..L12, proof first |
 | FR-008, FR-009, FR-010, FR-011 | S2, S3, doctor and session-probe suites; shard `local` L02, L04, L06 |
 | FR-013, FR-020..FR-027, SC-009..SC-011 | S5 (`local-stack-migrate.test.sh`), shard `upgrade` M1..M9 |
@@ -314,8 +322,7 @@ Order:
   clusters. Reason: SC-008 bounds every shard at 25 minutes and today's two jobs have timeouts of 35 and 40 minutes, so one cluster
   cannot carry both; the local rows delete and recreate the cluster (L09 to L12) and the production rows need Envoy Gateway and the fake identity
   provider that the local release must not have. What is shared: the images (`e2e-images`), the operator manifests, the harness
-  helpers, one chart and one values file (FR-001). The spec text (FR-016, Clarifications Q2) should be amended by the orchestrator to
-  "one production-values install per shard that needs it" or the owner told; the plan does not wait on it.
+  helpers, one chart and one values file (FR-001). The spec text is amended on this branch (agent-resolved from the CI timeout evidence, ledger D1): FR-016 and Clarifications Q2 now read "one chart, one values file, the same images, manifests and harness helpers; one cluster per shard".
 - **D2 (FR-002 groups)**: `orchestrator.api.bindAll=false` (production's `true` refuses to start without a sign-in provider) is listed in group
   (c) access, and `daemons.enroll.caSha256` (a public fingerprint, install-time) and `daemons.enroll.tokenSecret` (added to `ci/prod.yaml`, renders
   nothing at count 0) are production-side wiring present in both renders of the test. The chart test lists them explicitly.
@@ -323,7 +330,7 @@ Order:
   listener certificate names, init container order) or the daemon. Budget: M1 allows fixes in them, test-first, listed in the PR.
 - **R2 Timing is estimated, not measured**: no kind here. The matrix is data (`e2e-inventory.txt`, one shard column), the
   guard checks each row is in exactly one shard, and moving a row is an edit of that file. Rule: after M1's and M2's first CI runs record each shard's wall time in the ledger; a
-  shard above 20 minutes loses rows (L09..L12 first, then M3(b)/(c), M6..M8 into `upgrade-b`); no timeout is raised.
+  shard above 20 minutes loses rows (`local`: L09..L12 and B1..B3 to a new shard `local-lifecycle`; `upgrade`: M3(b), M3(c) and M6..M8 to `upgrade-b`, as [e2e-inventory.md, Timing](contracts/e2e-inventory.md#timing-sc-008-first-estimate-and-rule)); no timeout is raised.
 - **R3 Between M1 and M2** an old-layout directory is refused (untouched). Both ship in one autopilot run.
 - **R4 Host tools**: `openssl` and `node` become prerequisites of `mise run local-stack` (node is already a global mise tool; openssl is checked with the other tools and the message names it).
 

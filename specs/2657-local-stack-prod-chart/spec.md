@@ -550,8 +550,14 @@ projects and sessions, run the new `up`, and compare.
   name, running a session through the client API, and, after the pod is deleted, returning online
   under the same name with its volume. (No e2e shows the pod path doing this today.)
 - **FR-016**: The production-path checks (P2, P4, P5, P6) MUST keep running against the production
-  chart with the production values. The production and the local checks MUST share one cluster
-  and one production install (Clarifications, Q2); the upgrade rows (M1 to M9) run in their own shard.
+  chart with the production values. The production and the local checks MUST share the chart, the
+  production values file, the images, the operator manifests and the harness helpers, and run as
+  shards of the one `kube-prod-e2e` job, each on its own cluster (Clarifications, Q2, amended); the
+  upgrade rows (M1 to M9) run in their own shard. _(amended, agent-resolved: the earlier text said
+  one shared cluster and one production install; `.github/workflows/ci.yml` timeouts of
+  `local-stack-kind` (35 min) and `kube-prod-e2e` (40 min) exceed SC-008's 25 minutes together,
+  and the local rows delete and recreate the cluster, so one cluster cannot carry both;
+  specs/2657-local-stack-prod-chart/plan.md#risks-and-spec-deviations D1)_
 - **FR-017**: Tests that assert the old local values (`chart-local.test.sh`, the stubs of
   `local-stack-kind.test.sh`, `local-stack-doctor.test.sh`, `local-stack-session-probe.test.sh`, the
   chart README) MUST be rewritten for the new overlay and topology, not deleted; every assertion MUST
@@ -669,10 +675,13 @@ projects and sessions, run the new `up`, and compare.
   CloudNativePG operator and the enrollment of 2 daemons; SC-006 keeps reuse at most 70 percent of it).
   Merged job: no 60-minute budget. `timeout-minutes: 25` per job, as the `kube-e2e` shards
   (`.github/workflows/ci.yml`, #2473: shards of 10 to 14 minutes), against jaro's 10 to 20 minutes
-  per PR on about 5 runners (memory ci-speedup-plan); the production and local checks share one
-  cluster and one production install (the local stack is a values overlay of the same chart), and
-  the upgrade rows M1 to M9, which add an old-stack install and reinstalls, are a separate shard
-  that is balanced by measured times (the e2e-images.test.sh guard checks each case runs in exactly
+  per PR on about 5 runners (memory ci-speedup-plan); the production and local checks are separate
+  shards of the one job, each on its own cluster, sharing the chart, the production values file
+  (the local stack is a values overlay of it), the images, the manifests and the harness helpers
+  _(amended, agent-resolved at the plan: they were to share one cluster and one production install,
+  which the CI timeouts of 35 and 40 minutes and the local rows that recreate the cluster rule out;
+  see FR-016)_, and the upgrade rows M1 to M9, which add an old-stack install and reinstalls, are
+  another shard that is balanced by measured times (the e2e-images.test.sh guard checks each case runs in exactly
   one shard). `local-stack-kind` (35 min) is folded away. _(agent-resolved: .github/workflows/ci.yml#kube-e2e, kube-prod-e2e, local-stack-kind)_
 - Q3 (owner, 2026-12-17: "it should remain compatible with local data ... to not lost the projects
   and it's state from local stack"): an existing local stack is migrated in place, not refused and not

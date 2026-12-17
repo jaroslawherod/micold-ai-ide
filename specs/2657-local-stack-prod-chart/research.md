@@ -84,28 +84,34 @@ renewed when under 30 days remain, since the orchestrator reads it only at start
 **Decision**: `ci/prod.yaml` stays the single production values file (A2 considered a split; not needed). The overlay sets `orchestrator.auth.secret: ""`,
 `orchestrator.auth.config: ""`, `orchestrator.api.bindAll: false`, `gateway.enabled: false` (and `gateway.backendTrafficPolicy.enabled: false`).
 
-**Why**: every e2e-only line of `ci/prod.yaml` is inside `orchestrator.auth.*` (fake identity provider URLs, the `micold.e2e.test` host in `callback_url`) or `gateway.*` (host, `parentRefs`),
-all of which belong to the access group. Helm merges maps, so keys set to empty strings override. `bindAll: true` makes the orchestrator refuse to start without a sign-in provider (`values.yaml`
+**Why**: the e2e-only lines of `ci/prod.yaml` are in exactly five places, each handled:
+`image.tag: e2e` and `image.pullPolicy: Never` (group (a): the overlay sets `image.tag: local`; `pullPolicy` stays `Never`, kind loads the images);
+`capabilityChecks: false` (install-time, not a difference: the script passes `--set capabilityChecks=true` as `e2e-kind-prod.sh` does, the CRDs are installed);
+`link.service.type: NodePort` (kept as production renders it: nothing outside the cluster dials the link Service, the daemon pods use its in-cluster name, and keeping it makes `link.service.type` a negative control of the chart test, not an allowed difference);
+`orchestrator.auth.*` (fake identity provider URLs, the `micold.e2e.test` host in `callback_url`) and `gateway.*` (host, `parentRefs`), both the access group (c). Helm merges maps, so keys set to empty strings override. `bindAll: true` makes the orchestrator refuse to start without a sign-in provider (`values.yaml`
 comment), so local access, by port-forward to the pod's loopback, needs it `false`. Verified at implementation by the chart test, not here (helm is not installed in this container).
 
 **Rejected**: a `ci/prod-base.yaml` split with an e2e layer: two files for production values, which FR-001 forbids ("one production values file").
 
 ## R7. The database moves by a logical dump taken from a copy
 
-**Decision**: copy `postgres/` to `migration/pgdata-copy/`, start Postgres on the copy in a one-shot helper container, `pg_dump` the application database, delete the copy; restore the dump into
-the CloudNativePG database while the orchestrator is scaled to zero.
+**Decision**: copy `postgres/` to `migration/pgdata-copy/`, start Postgres on the copy in a one-shot helper pod (a `Job` in the new kind cluster), `pg_dump` the application database, delete the copy; restore the dump into
+the CloudNativePG database as the `app` role while the orchestrator is scaled to zero.
 
 **Why**: the built-in Postgres is `postgres:18.7-alpine3.24` (UID 70); the CloudNativePG image's major version and ownership need not match (spec A7, Edge Cases), and a physical copy cannot be adopted
 by the operator (R1). A dump is version-independent. FR-022: starting Postgres on `postgres/` itself writes to it, so it starts on the copy.
 
 **Rejected**: copying `postgres/` into `cnpg/` (version and ownership coupling, the R1 uncertainty); a restore with `pg_restore` custom format (a plain SQL dump restores through the pod's `psql`
-with no extra client, and is readable in a failure). The helper container is the one the `reset` path already uses (`$CONTAINER_RT run --rm`), run as root for the copy (foreign UIDs) and
-as UID 70 for Postgres.
+with no extra client, and is readable in a failure). **Helpers run in the cluster, not in `$CONTAINER_RT run`**: Constitution IV forbids a container sandbox runtime and a database server outside the cluster, and a Job with a `hostPath` volume on `/var/micold-local`
+(the kind mount of the data directory, unchanged) reaches the same files. The Jobs use `postgres.image` (busybox tools and the Postgres binaries in one image), run as root for the copy and digests (foreign UIDs) and as UID 70 for Postgres, mount the data directory read-only
+whole and write only through `subPath` mounts of new-layout directories ([contract, Helpers](contracts/data-layout-migration.md#helpers-run-in-the-cluster-constitution-iv)). Cost: the new cluster must exist before the first copy, so `quiesced` creates it.
+**Rejected**: `$CONTAINER_RT run` helpers (the `reset` path's pre-existing pattern; copying it would add a container-runtime dependency to a feature whose point is to remove one); a Complexity Tracking row to keep them, since the in-cluster form costs only one image load and an earlier cluster creation.
+The restore connects as `app`, not as the `postgres` superuser of the database pod: with `--no-owner` the restored objects belong to the connecting role, and the orchestrator connects as `app`.
 
 ## R8. The old directories are mounted read-only, the old cluster is deleted after quiescing
 
-**Decision**: quiesce means scale the old `deployment` and `statefulset` to zero (graceful stop of Postgres and the orchestrator), take digests, then `kind delete cluster` (a stopped
-node is deleted without starting it). Copies, digests and the dump read the old paths through `:ro` mounts.
+**Decision**: quiesce means scale the old `deployment` and `statefulset` to zero (graceful stop of Postgres and the orchestrator), then `kind delete cluster` (a stopped
+node is deleted without starting it) and create the new `micold-local` on the same data mount; the digests are taken there. Copies, digests and the dump read the old paths through a `readOnly` mount of the data directory in helper Jobs. Any failure after that point deletes the new cluster again (the previous script reuses a cluster named `micold-local`, so a pod-topology one must not remain).
 
 **Why**: "stopping the old workloads is allowed, deleting, renaming or rewriting the old directories is not" (FR-022). Deleting the cluster is undone by the previous script exactly as it
 undoes today's `down`: it recreates a cluster on the kept data directory (#2071 US2). Starting a stopped node would start the old pods and write to the files before the digests (M5, cases (b), (c)).
@@ -141,8 +147,8 @@ pod delete inside L07), `upgrade` (S5, M1..M9). Each `needs: [classify, e2e-imag
 
 ## R12. The previous release is a verbatim fixture
 
-**Decision**: M2 commits `deploy/e2e/previous-local-stack/local-stack-kind.sh` (the previous script, byte for byte but for its values path and chart path) and uses `ci/local-sidecar.yaml`
-(the old `ci/local.yaml`) and `ci/local-fakes.yaml` with the current chart, which still renders sidecar mode (A8, #2492 M5b removes it). A test pins the fixture to `git show <commit>:scripts/local-stack-kind.sh`.
+**Decision**: M2 commits `deploy/e2e/previous-local-stack/local-stack-kind.sh` (the previous script, byte for byte but for the two lines the move needs: `ROOT=` (the script now sits at `deploy/e2e/previous-local-stack/`) and the values file `ci/local.yaml` renamed `ci/local-sidecar.yaml`) and uses `ci/local-sidecar.yaml`
+(the old `ci/local.yaml`) and `ci/local-fakes.yaml` with the current chart, which still renders sidecar mode (A8, #2492 M5b removes it). A test pins the fixture to `git show <commit>:scripts/local-stack-kind.sh` with `<commit>` the last commit of that script **before M1** (`b8c267de697115b46c93fb511ad310e86451be88` when this plan was written; re-pinned and recorded in the fixture README if main changes the script first) and fails on any difference outside those two lines (the job checks out the full history).
 
 **Why**: FR-025: the old layout MUST come from the previous release, not an imitation. M8 needs the previous script to start the old stack on the old data.
 
@@ -159,7 +165,7 @@ Detail: [contracts/data-layout-migration.md](contracts/data-layout-migration.md)
 ## R14. The opt-in removal command
 
 **Decision**: `scripts/local-stack.sh remove-old-layout [--yes]` and `mise run local-stack-remove-old-layout`. Without `--yes` it prints what it would delete and that the previous script can no longer start the old
-stack, then exits 2 without deleting. With `--yes` it requires `migration/state` = `verified` and the verification digests still matching the new layout's presence, then removes only `postgres/`,
+stack, then exits 2 without deleting. With `--yes` it requires `migration/state` = `verified` and nothing else (no digest or presence comparison: `verified` already compared them), then removes only `postgres/`,
 `postgres-password`, `orchestrator/`, `daemon-<i>/`, and `migration/pgdata-copy` if any.
 
 **Why**: FR-027 (a command of its own, never part of `up`, `down`, `reset`; says so before removing). A flag instead of a prompt keeps it scriptable for the e2e (M9) and safe when stdin is not a terminal.

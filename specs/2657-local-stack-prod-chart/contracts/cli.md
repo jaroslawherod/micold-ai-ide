@@ -25,7 +25,7 @@ Tests only (M2): `MICOLD_LOCAL_MIGRATE_STOP_AFTER=<phase>` exits 75 right after 
 ## `up` order
 
 1. parse, flock, tools; `DAEMONS` validated (exit 2).
-2. data directory created `0700`; classify ([data-model.md](../data-model.md)): `empty` or `new`: continue; `old`: M1 refuses (below), M2 migrates; `both`: M2 resumes or finishes; `foreign`: refuse.
+2. data directory created `0700`; classify ([data-model.md](../data-model.md)): `empty` or `new`: continue; `old`: M1 refuses (below), M2 migrates (phases `preflight` to `dumped` create the cluster of step 4 themselves, in the new topology; `restored` to `verified` run inside steps 4 to 7; a failure deletes that cluster: [contract](data-layout-migration.md#failure-fr-026)); `both`: M2 resumes or finishes; `foreign`: refuse.
 3. new-layout directories created (`cnpg`, `orchestrator-pvc`, `daemon-pvc-<i>`, `secrets`), `layout` written; secrets generated if absent, link certificate renewed if needed.
 4. cluster create or reuse (mount check, stopped node), images, node image check.
 5. CloudNativePG operator: manifest through `scripts/install-kube-tools.sh cloudnative-pg` if missing, `kubectl apply --server-side`, wait for `cnpg-controller-manager`.
@@ -57,7 +57,7 @@ One `sign in` line per daemon (FR-010). M2 adds, when a migration ran: `local-st
 
 `scripts/local-stack.sh remove-old-layout [--yes]`, under the same flock. Without `--yes`: print the paths it would remove, the sizes, and `after this the previous script can no longer start the old stack`,
 exit 2, delete nothing. With `--yes`: requires `migration/state` = `verified` (else `local-stack: the migration is not verified (<state>); nothing removed`, exit 1); removes `postgres/`, `postgres-password`, `orchestrator/`, `daemon-<i>/`
-(through the helper container when the host `rm` fails, as `reset` does); touches no new-layout path; exit 0 when none remain. `up`, `down`, `reset` never call it.
+(when the host `rm` fails on a foreign owner it runs a `remove` Job in the running cluster, through `subPath` mounts of exactly those paths; with no cluster it prints the paths left and the `sudo rm -rf` for them and exits 1; no `$CONTAINER_RT run`); touches no new-layout path; exit 0 when none remain. `up`, `down`, `reset` never call it. It requires `verified` and compares nothing else ([contract](data-layout-migration.md#removal-fr-027)).
 
 ## Exit codes
 

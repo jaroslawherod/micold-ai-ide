@@ -32,7 +32,7 @@ the workflow's matrix has a shard without a registry row or a registry shard wit
 | S2, S3, S4 | local | `local-stack-kind.test.sh`, `local-stack-probe.test.sh`, `dockerfile-web.test.sh` |
 | S5 | upgrade | `local-stack-migrate.test.sh` |
 | P1..P8 | prod | as today, named; P2 through the NodePort mapping of `deploy/kind/prod.yaml` unchanged |
-| L01 | local | `up` on a new cluster reaches the summary; its duration is the fresh baseline |
+| L01 | local | `up` on a new cluster reaches the summary; its duration is the fresh baseline. **SC-004**: default settings (2 daemons), stdin `/dev/null` (no manual step), third-party images (operator, CloudNativePG, Postgres) pre-pulled before the timer as the warm cache; the time from script start to the summary is at most 300 s, and then both daemons are `online` with the printed `?link=` signing in (the L02 probe); over 300 s fails the row |
 | L02 | local | probe: link sign-in, the demo session listed over `/api/ws`, web root 200, 120 s after helm returns |
 | L03 | local | `local-0` and `local-1` listed `online` by `list_daemons`, certificate-enrolled (`daemon_details`), registered in `daemons`; with FR-015: each daemon pod went through the enrollment init container once |
 | L04 | local | one sign-in command per daemon, each targeting `pod/micold-daemon-<i> -c daemon` (sidecar-specific: the target moved) |
@@ -54,7 +54,7 @@ the workflow's matrix has a shard without a registry row or a registry shard wit
 
 M3 cases: (a) the old stack running: the full run, which carries M4 to M9; (b) the old node stopped (`container stop`) and (c) the old cluster deleted each start from their own copy of the data directory made after the old
 stack was quiet and run M4's comparison alone. Interruptions (M6) use `MICOLD_LOCAL_MIGRATE_STOP_AFTER` at every phase; a failed verification (M8) alters the carried copy between `copied` and `enrolled` (a file removed from
-`daemon-pvc-1`, `dump.sql` changed, `MICOLD_LOCAL_FREE_KB` below the need).
+`daemon-pvc-1`, `dump.sql` changed, `MICOLD_LOCAL_FREE_KB` below the need); M8 asserts, before it runs the fixture, that **no `micold-local` cluster exists** (`kind get clusters`: the failure deleted it, [contract, Failure](data-layout-migration.md#failure-fr-026)), and, after the fixture's stack lists the M2 state, that the old digests are unchanged.
 
 ## Seeded breakage (SC-003)
 
