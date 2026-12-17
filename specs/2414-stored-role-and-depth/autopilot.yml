@@ -45,13 +45,13 @@ decisions:
     question: "FR-004: role of user-created sessions and worktrees"
     answer: worker
     by: agent-resolved
-    evidence: "specs/2286-orchestrator-bots/plan.md#Decisions, M3, M12a"
+    evidence: "specs/2286-coordinator/plan.md#Decisions, M3, M12a"
   - id: D2
     phase: clarify
     question: "FR-007: role of records stored before this feature"
     answer: worker
     by: agent-resolved
-    evidence: "specs/2286-orchestrator-bots/plan.md#Rollout and migration"
+    evidence: "specs/2286-coordinator/plan.md#Rollout and migration"
   - id: D3
     phase: plan
     question: "Design: how are link-less worktrees and the worker-only constructor shaped"

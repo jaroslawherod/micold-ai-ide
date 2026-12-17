@@ -393,7 +393,7 @@ sequenceDiagram
 micold target: coordinator (top level, talks to the user) and worker (one task, ends); an orchestrator
 in the cluster routes everything; one daemon pod per instance; event-driven; coordinator state in its
 own git repo; the runtime owns routing, retries, caps and permissions. Today's channel is the
-prompt-level `Q`, `A`, `DONE`, `CLEAR` text in `.claude/skills/orchestrator-bot/SKILL.md` with
+prompt-level `Q`, `A`, `DONE`, `CLEAR` text in `.claude/skills/coordinator/SKILL.md` with
 `send_session_input`, `send_parent_input` and `list_sessions`.
 
 ### Copy

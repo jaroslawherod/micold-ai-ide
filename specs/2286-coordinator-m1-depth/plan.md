@@ -53,7 +53,7 @@ force within 5 s (existing watcher); no change in outcome for trees no deeper th
 ### Documentation (this feature)
 
 ```text
-specs/2286-orchestrator-bots-m1-depth/
+specs/2286-coordinator-m1-depth/
 ├── plan.md              # this file
 ├── research.md          # Phase 0: decisions R1-R8
 ├── data-model.md        # Phase 1: Depth, MaxDepth, Role, Placement, stored link depth

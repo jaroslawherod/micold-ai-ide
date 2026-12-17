@@ -1,5 +1,5 @@
 ---
-feature: 2286-orchestrator-bots-m1-depth
+feature: 2286-coordinator-m1-depth
 verdict: FAIL
 verified_at: 770869294
 behaviors: 47 # A1-A17, U1-U30

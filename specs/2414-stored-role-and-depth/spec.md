@@ -6,7 +6,7 @@
 
 **Status**: Draft
 
-**Input**: Issue #2414, M1b of epic #2286 (`specs/2286-orchestrator-bots/plan.md`, "M1b stored
+**Input**: Issue #2414, M1b of epic #2286 (`specs/2286-coordinator/plan.md`, "M1b stored
 role"): "Store `role` (`coordinator|worker`) and `depth` at session and worktree creation; agents
 cannot set them; `neighbourhood` reports both; replaces `Role::of` in `depth.rs`. Touches: core
 `depth.rs`, `worktree.rs` (`ParentLink`), `mcp/tools.rs`; daemon `mcp/tools.rs`, `catalog.rs`,
@@ -17,12 +17,12 @@ M1a." Next milestones: M2 (one session per worktree) and M3 (role policy rows).
 
 ### Session 2026-12-16
 
-- Q: Which role does a session or worktree the user creates in the app get? → A: `worker`. Coordinators are created only by the user from a template (M12a), and M3 stops a coordinator writing repo files or pushing, so making every user session a coordinator would break ordinary work. _(agent-resolved: specs/2286-orchestrator-bots/plan.md#Decisions)_
-- Q: What role do records written before this feature report? → A: `worker` for all of them, the same as FR-004; a depth-0 session that runs an old bot keeps working because the M3 rows warn for one release before they block. _(agent-resolved: specs/2286-orchestrator-bots/plan.md#Rollout and migration)_
+- Q: Which role does a session or worktree the user creates in the app get? → A: `worker`. Coordinators are created only by the user from a template (M12a), and M3 stops a coordinator writing repo files or pushing, so making every user session a coordinator would break ordinary work. _(agent-resolved: specs/2286-coordinator/plan.md#Decisions)_
+- Q: What role do records written before this feature report? → A: `worker` for all of them, the same as FR-004; a depth-0 session that runs an old bot keeps working because the M3 rows warn for one release before they block. _(agent-resolved: specs/2286-coordinator/plan.md#Rollout and migration)_
 
 ## Background
 
-M1a (`specs/2286-orchestrator-bots-m1-depth`, merged) added the daemon-side depth limit: each
+M1a (`specs/2286-coordinator-m1-depth`, merged) added the daemon-side depth limit: each
 worktree created through the agent tools records its **depth** on its parent link, and a create
 that would pass `session.max_depth` is refused with `depth_limit`. M1a also defined a **derived**
 role (`bot`, `lead`, `worker`, its FR-007), computed from depth and the maximum every time it is
