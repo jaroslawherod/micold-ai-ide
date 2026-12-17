@@ -1,0 +1,148 @@
+flow: feature
+issue: 2414
+slug: stored-role-and-depth
+input: "Issue #2414, M1b: stored role and depth (coordinator|worker) (#2286). The orchestrator (bot-2341, unit u2414) chose the feature flow because the run is supervised."
+labels: []
+effort: default
+model: opus
+supervised: true
+worktree_branch: feat/2414_m1b-stored-role-and-depth-coordinator-worker-2286
+started: 2026-12-16
+phase: milestones
+next_step: "Milestone PR open: the orchestrator waits on CI and merges, then the close unit runs"
+prs:
+  - pr: 2641
+    purpose: Design
+    state: merged
+    sha: b867c63d169492b640440c3daace81885db18948
+milestones:
+  - id: M1
+    tasks: T001-T017
+    tier: full
+    deliverable: "Daemon stores a coordinator or worker role and a depth at creation (always worker for now), neighbourhood reports the stored values, Role::of removed from code, tool descriptions, user guide and skill."
+    state: open
+tasks:
+  - id: T001-T017
+    unit: "M1 unit (u2414 milestone unit)"
+    model: sonnet
+    effort: high
+    executes: self
+    state: done
+    gates:
+      - gate: fmt, clippy, targeted tests
+        status: run
+        result: "run by hand (the scope was the workspace, core changed): fmt; clippy -p micold-core; clippy --workspace --all-targets green after allowing 8 arguments on create_session_in_mode; test -p micold-core --all-targets; test -p micold-daemon; mcp_stored_role 10 passed, mcp_depth_limit 17, mcp_worktree_parent_neighbourhood 14, mcp_create_session targeted tests ok; clippy -p micold-daemon -p micold-e2e --all-targets green at the head. Host-only failures, unrelated: core terminal_history_store unix::the_directory_is_0700_and_the_file_0600 (setgid dir mode); daemon git_credential lib test, gh_shim, git_credential_config, history_damaged, orchestrator (not_hosted, ws_stateless_restart) and structured_session a_structured_launch_forwards_subagent_text (session-level MICOLD_* and token environment); autospawn, client_restart_input, idle_race, spawn_fd_hygiene and version_mismatch_resolves pass with the session environment cleared"
+      - gate: check-doc-set-complete.sh
+        status: run
+        result: "complete"
+      - gate: full gate, workspace test run, sandbox suite, client e2e
+        status: excluded
+        reason: "no UI; CI runs the rest"
+decisions:
+  - id: D1
+    phase: clarify
+    question: "FR-004: role of user-created sessions and worktrees"
+    answer: worker
+    by: agent-resolved
+    evidence: "specs/2286-orchestrator-bots/plan.md#Decisions, M3, M12a"
+  - id: D2
+    phase: clarify
+    question: "FR-007: role of records stored before this feature"
+    answer: worker
+    by: agent-resolved
+    evidence: "specs/2286-orchestrator-bots/plan.md#Rollout and migration"
+  - id: D3
+    phase: plan
+    question: "Design: how are link-less worktrees and the worker-only constructor shaped"
+    answer: "Role-only worktree_roles map for link-less worktrees (not a link to default); Standing type with a worker-only constructor; builds on #2605"
+    by: agent-resolved
+    evidence: "research.md R3, R4"
+  - id: D4
+    phase: tasks
+    question: "One milestone or several for US1-US3"
+    answer: "One milestone: T002 removes Role::of, which the report uses, so the stories cannot ship apart without a red main"
+    by: agent-resolved
+    evidence: "tasks.md, Implementation Strategy"
+  - id: D5
+    phase: milestones
+    question: "tdd/test-list.md was written late (after the core batch)"
+    answer: "Accepted deviation: behaviors batched per source file, not one cycle each"
+    by: agent-resolved
+    evidence: "tdd/cycle-log.md"
+  - id: D6
+    phase: milestones
+    question: "Shape of Session.standing"
+    answer: "Option<Standing>; the catalog fills a missing one at load (worker, depth of location)"
+    by: agent-resolved
+    evidence: "catalog.rs fill_session_standings"
+  - id: D7
+    phase: milestones
+    question: "T008: where are standings exposed"
+    answer: "By standings/standing_of beside ParentView, not on it; caller_standing is a daemon method (deviation from the T008 wording)"
+    by: agent-resolved
+    evidence: "worktree_parent.rs, mcp/tools.rs"
+  - id: D8
+    phase: milestones
+    question: "Which rows carry depth and role"
+    answer: "neighbourhood session rows do; list_sessions rows do not"
+    by: agent-resolved
+    evidence: "contracts/mcp-role.md"
+  - id: D9
+    phase: milestones
+    question: "plan D6 assumed unknown arguments are accepted"
+    answer: "parse_operation rejects them. Added behavior U13 and a STANDING_ARGUMENTS drop-list (role, depth, coordinator) so FR-003 holds"
+    by: agent-resolved
+    evidence: "core mcp/tools.rs, tdd/cycle-log.md"
+  - id: D10
+    phase: milestones
+    question: "Does the unknown-worktree neighbourhood answer carry session"
+    answer: "Yes, it now carries session too"
+    by: agent-resolved
+    evidence: "mcp_stored_role.rs"
+  - id: D11
+    phase: milestones
+    question: "Difference from #2605 when merging origin/main"
+    answer: "None found"
+    by: agent-resolved
+    evidence: "71d578242"
+  - id: D12
+    phase: milestones
+    question: "git_credential::tests::get_without_a_file_prints_nothing_and_exits_zero fails on this host"
+    answer: "Environment token; unrelated, not fixed"
+    by: agent-resolved
+    evidence: "daemon lib tests"
+  - id: D13
+    phase: milestones
+    question: "e2e tokens/mcp_depth needs a cluster"
+    answer: "Only compile-checked here; CI runs it"
+    by: agent-resolved
+    evidence: "workspace check"
+reviews: []
+declined:
+  - milestone: M1
+    review: A
+    finding: "Standing derives public Deserialize, so storage can hold a coordinator"
+    why: "By design: storage is trusted and tests mint a stored coordinator this way; no daemon path creates one (Standing::worker is the only public constructor). Coordinator creation is M12a."
+  - milestone: M1
+    review: A
+    finding: "parse_operation silently drops role, depth, coordinator"
+    why: "FR-003 and contracts/mcp-role.md require a drop with no error."
+  - milestone: M1
+    review: A
+    finding: "fill_session_standings recomputes every project's standings at each adoption; the depth fallback is written twice"
+    why: "Nit, cheap at this size; left. Candidate follow-up."
+  - milestone: M1
+    review: A
+    finding: "The filled standing of an old session is in memory only, not persisted at once"
+    why: "The next save writes it; FR-007 only requires worker at the location's depth. Left."
+  - milestone: M1
+    review: A
+    finding: "A worktree placed under itself is stored as worker at depth 1, not the admitted depth"
+    why: "Unreachable edge with the same depth as the old derived code; left."
+  - milestone: M1
+    review: A
+    finding: "orchestrator-bot SKILL.md tells the bot its role is worker"
+    why: "Accurate: the limit, not the role, governs delegation this milestone (the skill says so)."
+handover: None.
+escalation: None.
+followups: []
