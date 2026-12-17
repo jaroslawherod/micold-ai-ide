@@ -53,8 +53,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | B (conformance) | 1 | M1 | d0830c1337ff97841a9caec99467453c15d9cdc5 | c9f0afd8aba574ee6ade446be0d97b4236003ffd:d0830c1337ff97841a9caec99467453c15d9cdc5 | CHANGES: drift and tests fixed, cycle-log declined, Verify run (gate output) |
 | A (code-review) | 2 | M1 | 028c939ac2ca9b31260e387cb19201f53502e649 | 67289e1a932d380dc9e6b606e0f4cd69eeb7d063:028c939ac2ca9b31260e387cb19201f53502e649 | CLEAN (full round after rebase: snapshot stale; round-1 fixes confirmed) |
 | B (conformance) | 2 | M1 | 028c939ac2ca9b31260e387cb19201f53502e649 | 67289e1a932d380dc9e6b606e0f4cd69eeb7d063:028c939ac2ca9b31260e387cb19201f53502e649 | CLEAN (full round after rebase; Verify not run, build lock held; 1 MINOR accepted gap) |
-| A (code-review) | 1 | M2 | HEADSHA | fd6d2d293fc93945c8171d66fc033e712c7f6302:b786448cfedaf4576b35b9d28481f58c6de50991 | CHANGES: F1 (probe env), F5 (inflight guard), F6 fixed; F2, F3, F4 declined/deferred |
-| B (conformance) | 1 | M2 | HEADSHA | fd6d2d293fc93945c8171d66fc033e712c7f6302:b786448cfedaf4576b35b9d28481f58c6de50991 | CHANGES: F1 (authentication_failed trigger test) fixed via `asks_for_check` + test; F2 ledger updated, F3 comment-level, deferred |
+| A (code-review) | 1 | M2 | 110eb84835fb00f913b2925f85824f5657011f10 | fd6d2d293fc93945c8171d66fc033e712c7f6302:b786448cfedaf4576b35b9d28481f58c6de50991 | CHANGES: F1 probe env, F5 inflight guard, F6 fixed; F2/F3/F4 declined or deferred |
+| B (conformance) | 1 | M2 | 110eb84835fb00f913b2925f85824f5657011f10 | fd6d2d293fc93945c8171d66fc033e712c7f6302:b786448cfedaf4576b35b9d28481f58c6de50991 | CHANGES: F1 authentication_failed trigger test fixed; F2/F3 MINOR accepted |
 
 ## Declined review findings
 
