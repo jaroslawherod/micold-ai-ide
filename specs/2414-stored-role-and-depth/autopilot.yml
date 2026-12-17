@@ -149,6 +149,18 @@ reviews:
     snapshot: "e3bfa621eb2bd884419ebe5409281b733e342667:924ba4a15d9a67f98414cd7115e07abc0cfeec5d"
     head: 924ba4a15d9a67f98414cd7115e07abc0cfeec5d
     verdict: "CLEAN (re-review at the PR head: code unchanged since round 2, ledger converted to YAML)"
+  - review: Code A
+    round: 3
+    scope: M1
+    snapshot: "960f72bc1dc35e2c4e4cf81b59cbb96294938803:35a038371206abcb9eeecdeb66b151274c9524e7"
+    head: 35a038371206abcb9eeecdeb66b151274c9524e7
+    verdict: "CLEAN (merge of origin/main: round 1 found a MAJOR, a main test call missing the Standing argument; fixed in 35a038371, round 2 CLEAN)"
+  - review: Conformance B
+    round: 4
+    scope: M1
+    snapshot: "960f72bc1dc35e2c4e4cf81b59cbb96294938803:35a038371206abcb9eeecdeb66b151274c9524e7"
+    head: 35a038371206abcb9eeecdeb66b151274c9524e7
+    verdict: "CLEAN (merge of origin/main, same review and fix as Code A round 3)"
 declined:
   - milestone: M1
     review: A
