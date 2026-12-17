@@ -90,7 +90,7 @@ const DEFAULT_PROVIDERS: AuthProvider[] = [
 let tokenCounter = 0;
 
 /** What the mock's daemon details report (#2061 M5g3a). */
-export const MOCK_PROTOCOL_VERSION = 114;
+export const MOCK_PROTOCOL_VERSION = 115;
 const MOCK_LAST_SEEN = 1_700_000_000;
 /** The mock's clock for enrollment tokens and certificates (Unix seconds), and the orchestrator it names (#1729). */
 const MOCK_NOW = 1_700_000_000;
@@ -233,8 +233,9 @@ export function createMockApi(): { api: Api; control: MockControl } {
     if (value !== undefined && (value.trim() === "" || /\s/.test(value.trim()))) throw new ApiError("invalid_upstream_value");
   };
   // The orchestrator's project registry (#2126 M4): one project to map, with no daemon involved.
+  const SEEDED_IDENTITY = "remote:github.com/acme-org/app";
   let registry: RegistryProjectEntry[] = [
-    { identity: "remote:github.com/acme-org/app", name: "app", repositoryUrl: null, defaultBranch: null, gitIdentity: null, token: null, tokenChoice: "none", envAllowlist: [], jira: null, defaultPrompt: null, defaultPromptMax: MOCK_PROMPT_MAX, tracker: null, jiraTokenSaved: false, placements: [] },
+    { identity: SEEDED_IDENTITY, name: "app", repositoryUrl: null, defaultBranch: null, gitIdentity: null, token: null, tokenChoice: "none", envAllowlist: [], jira: null, defaultPrompt: null, defaultPromptMax: MOCK_PROMPT_MAX, tracker: null, jiraTokenSaved: false, placements: [] },
   ];
   // #2277: the registry follows the sidebar. Each project the mock adds is placed in it; a forget
   // drops the placement, and the entry when nothing else is stored for it (data-model.md).
@@ -405,7 +406,19 @@ export function createMockApi(): { api: Api; control: MockControl } {
         transcripts.delete(ref.session);
         if (snap.sessions.some((s) => s.id === ref.session)) pushBatch([{ kind: "remove", entity: { type: "session", id: ref.session } }]);
       },
-      async restartSession() {},
+      // The mock has no credential relay (#2630), so a restart with refresh binds nothing: a session of a
+      // project with upstreams mapped comes back with the relay-unavailable notice naming them, one
+      // without comes back with no notice, as the daemon reports a fully bound start.
+      async restartSession(ref) {
+        const found = snap.sessions.find((x) => x.id === ref.session);
+        if (!found) return;
+        const project = snap.locations.find((l) => l.id === found.locationId)?.projectId;
+        // A fixture project carries no identity; the mock treats it as the registry's one seeded project.
+        const identity = project === undefined ? undefined : (placedAt.get(project)?.identity ?? snap.projects.find((p) => p.id === project)?.identity ?? SEEDED_IDENTITY);
+        const upstreams = identity === undefined ? [] : upstreamStore.filter((u) => u.mappedProjects.includes(identity)).map((u) => u.name);
+        const { bindingNotice: _previous, ...rest } = found;
+        pushBatch([{ kind: "upsert", entity: { type: "session", value: upstreams.length > 0 ? { ...rest, bindingNotice: { kind: "relay_unavailable", upstreams } } : rest } }]);
+      },
       async dismissLostToOom(ref) {
         const found = snap.sessions.find((s) => s.id === ref.session);
         if (!found) return;
