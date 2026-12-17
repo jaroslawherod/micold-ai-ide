@@ -596,6 +596,13 @@ async fn run_ops_first(
     };
     let provisioning = match (&enrollment, auth.provisioning.enabled) {
         (Some(service), true) => build_provisioning(service, &opened.handle, &auth.provisioning),
+        (None, true) => {
+            tracing::warn!(
+                "provisioning: enabled, but the orchestrator has no enrollment listener \
+                 (--enroll-listen) to mint daemon tokens; no kind is offered"
+            );
+            None
+        }
         _ => None,
     };
     let served = serve_all(

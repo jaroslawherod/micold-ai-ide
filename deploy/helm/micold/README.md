@@ -54,7 +54,7 @@ registry is `orchestrator/registry.json` inside it), `--socket=/run/micold/orche
 | `image.tag` | the chart's `appVersion` | CI and the kind harness use `dev` |
 | `image.pullPolicy` | `IfNotPresent` | |
 | `state.mode` | `file` | `file` or `postgres` (needs exactly one of `postgres.enabled`, `database.existingSecret` and `cloudnativepg.enabled`); anything else fails to render |
-| `provisioner.enabled` | `false` | `true`: the orchestrator may create daemon pods in `provisioner.namespace` (#1957). Renders a ServiceAccount `<release>-provisioner` (the orchestrator pod uses it and mounts its token), a `Role` and a `RoleBinding`. Needs `state.mode=postgres`; with `file` it fails to render. Off, none of these exist |
+| `provisioner.enabled` | `false` | `true`: the orchestrator may create daemon pods in `provisioner.namespace` (#1957). Renders a ServiceAccount `<release>-provisioner` (the orchestrator pod uses it and mounts its token), a `Role` and a `RoleBinding`. Needs `state.mode=postgres`, `orchestrator.enroll.enabled` and `link.enabled`; without them it fails to render (the orchestrator mints the daemons' enrollment tokens and they dial the link Service). Off, none of these exist |
 | `provisioner.namespace` | `""` | The one sessions namespace. Empty uses the release namespace |
 | `provisioner.advertiseUrl` | `""` | The in-cluster URL provisioned daemons dial; sets `MICOLD_PROVISION_ADVERTISE_URL`. Empty derives the link Service URL (`https://<release>-orchestrator-link.<namespace>.svc:<link.port>`) |
 | `state.persistence.enabled` | `true` | `false` loses the registry with the pod |

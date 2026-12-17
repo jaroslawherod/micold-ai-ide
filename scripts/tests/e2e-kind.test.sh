@@ -184,6 +184,8 @@ run MICOLD_E2E_SUITES=ops
 check "pod mode is off by default: no pod-mode install" '! grep -q "ci/pod-mode.yaml" "$calls"'
 check "the provisioner block is skipped visibly without MICOLD_E2E_PROVISIONER (#1957 T040)" \
   'grep -q "provisioner e2e skipped (MICOLD_E2E_PROVISIONER not set)" <<<"$out" && ! grep -q "ci/provisioner.yaml" "$calls"'
+check "the provisioner mode makes the CA and link Secrets ci/provisioner.yaml names (static)" \
+  'grep -q "make_ca_and_link_secrets \"\$provwork\"" "$SCRIPT" && grep -q "secret: micold-ca" "$ROOT/deploy/helm/micold/ci/provisioner.yaml" && grep -q "secret: micold-link-tls" "$ROOT/deploy/helm/micold/ci/provisioner.yaml"'
 check "the provisioner mode installs ci/provisioner.yaml and builds the daemon image (static)" \
   'grep -q "ci/provisioner.yaml" "$SCRIPT" && grep -q "want_prov\" = 1" "$SCRIPT"'
 

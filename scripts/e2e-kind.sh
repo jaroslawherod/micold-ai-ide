@@ -155,6 +155,9 @@ if [ "$want_pod" = 1 ]; then
 fi
 want_prov=0
 [ "${MICOLD_E2E_PROVISIONER:-0}" = 1 ] && want_prov=1
+if [ "$want_prov" = 1 ]; then
+  command -v openssl >/dev/null 2>&1 || { say "openssl is not installed (needed for MICOLD_E2E_PROVISIONER=1: the CA and link certificate)" >&2; exit 1; }
+fi
 want_auth=0
 case " ${suites[*]} " in *" auth "*) want_auth=1 ;; esac
 
@@ -330,21 +333,27 @@ if [ "$want_tokens" = 1 ]; then
   fi
 fi
 
+# make_ca_and_link_secrets <workdir>: a random CA (Secret micold-ca) and a link certificate it signs
+# (Secret micold-link-tls) in $ns, as ci/pod-mode.yaml and ci/provisioner.yaml name them. The CA
+# files stay in <workdir> (ca.crt) for the caller's digest.
+make_ca_and_link_secrets() {
+  local w="$1"
+  openssl req -x509 -newkey rsa:2048 -nodes -keyout "$w/ca.key" -out "$w/ca.crt" -days 2 -subj "/CN=micold e2e CA" 2>/dev/null &&
+    openssl req -newkey rsa:2048 -nodes -keyout "$w/link.key" -out "$w/link.csr" -subj "/CN=micold-orchestrator-link" 2>/dev/null &&
+    printf 'subjectAltName=DNS:micold-orchestrator-link,DNS:micold-orchestrator-link.%s.svc,DNS:micold-orchestrator-link.%s.svc.cluster.local\n' "$ns" "$ns" >"$w/link.ext" &&
+    openssl x509 -req -in "$w/link.csr" -CA "$w/ca.crt" -CAkey "$w/ca.key" -CAcreateserial -out "$w/link.crt" -days 2 -extfile "$w/link.ext" 2>/dev/null &&
+    kubectl --context "kind-$cluster" -n "$ns" create secret generic micold-ca --from-file=ca.key="$w/ca.key" --from-file=ca.crt="$w/ca.crt" &&
+    kubectl --context "kind-$cluster" -n "$ns" create secret tls micold-link-tls --cert="$w/link.crt" --key="$w/link.key"
+}
+
 # The daemons in pods of their own (#2492 M3, FR-019): the Secrets are the operator's, made here at
 # random, as scripts/e2e-kind-prod.sh does; the release enrolls its pod and the pod must be Ready.
 if [ "$want_pod" = 1 ]; then
   say "upgrading with ci/pod-mode.yaml: the daemons in a StatefulSet of their own"
   podk() { kubectl --context "kind-$cluster" -n "$ns" "$@"; }
   podwork="$(mktemp -d "${TMPDIR:-/tmp}/micold-e2e-pod-XXXXXX")"
-  if {
-    openssl req -x509 -newkey rsa:2048 -nodes -keyout "$podwork/ca.key" -out "$podwork/ca.crt" -days 2 -subj "/CN=micold e2e CA" 2>/dev/null &&
-      openssl req -newkey rsa:2048 -nodes -keyout "$podwork/link.key" -out "$podwork/link.csr" -subj "/CN=micold-orchestrator-link" 2>/dev/null &&
-      printf 'subjectAltName=DNS:micold-orchestrator-link,DNS:micold-orchestrator-link.%s.svc,DNS:micold-orchestrator-link.%s.svc.cluster.local\n' "$ns" "$ns" >"$podwork/link.ext" &&
-      openssl x509 -req -in "$podwork/link.csr" -CA "$podwork/ca.crt" -CAkey "$podwork/ca.key" -CAcreateserial -out "$podwork/link.crt" -days 2 -extfile "$podwork/link.ext" 2>/dev/null &&
-      podk create secret generic micold-ca --from-file=ca.key="$podwork/ca.key" --from-file=ca.crt="$podwork/ca.crt" &&
-      podk create secret tls micold-link-tls --cert="$podwork/link.crt" --key="$podwork/link.key" &&
-      podk create secret generic micold-daemon-tokens --from-literal=token-0="$(openssl rand -hex 16)"
-  }; then
+  if make_ca_and_link_secrets "$podwork" &&
+    podk create secret generic micold-daemon-tokens --from-literal=token-0="$(openssl rand -hex 16)"; then
     ca_sha="$(openssl x509 -in "$podwork/ca.crt" -outform DER | sha256sum | cut -d' ' -f1)"
     # daemons.count=0: the orchestrator's side of pod mode (link and enrollment listeners, CA, no
     # sidecar, no test daemon) must come up. The orchestrator only redeems tokens it issued
@@ -389,6 +398,15 @@ if [ "${MICOLD_E2E_PROVISIONER:-0}" = 1 ]; then
   prov_setup() {
     local pod link
     kubectl --context "kind-$cluster" create namespace "$prov_ns" >/dev/null 2>&1 || true
+    # The orchestrator needs the CA and the link certificate (ci/provisioner.yaml: the enrollment and
+    # link listeners): the first run of this suite had neither, built no provisioning service and
+    # refused every add with kind_unavailable. The pod-mode suite may have made them already.
+    if ! kubectl --context "kind-$cluster" -n "$ns" get secret micold-ca micold-link-tls >/dev/null 2>&1; then
+      local provwork
+      provwork="$(mktemp -d "${TMPDIR:-/tmp}/micold-e2e-prov-XXXXXX")"
+      make_ca_and_link_secrets "$provwork" || { rm -rf "$provwork"; return 1; }
+      rm -rf "$provwork"
+    fi
     # postgres in the release replaces ci/provisioner.yaml's external Secret (no database in kind).
     install_chart wait 300s -f "$CHART/ci/auth.yaml" -f "$CHART/ci/provisioner.yaml" \
       --set database.existingSecret=null --set postgres.enabled=true \
