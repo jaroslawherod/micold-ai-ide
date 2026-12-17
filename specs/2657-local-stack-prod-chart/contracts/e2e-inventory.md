@@ -22,7 +22,7 @@ its harness cases first (P8: `scripts/tests/e2e-kind-common.test.sh`; the local 
 
 A shard script prints, per row, `check: <ID> ok`, or `check: <ID> skip <reason>` (P3: `the gateway suite is T042 and waits for #1742`), or `check: <ID> FAILED <why>`. At the end it compares its printed `check:` lines with the registry rows of its shard
 (`scripts/e2e-inventory.txt`) and exits non-zero naming a missing one. `scripts/tests/e2e-inventory.test.sh` (no cluster) fails when: a row of the registry has no call in its shard's script; a row is in two shards or none;
-the workflow's matrix has a shard without a registry row or a registry shard without a matrix entry; `local-stack-kind` or `local-stack-kind-live.sh` exists; the spec's inventory rows (parsed from `spec.md`) are not all in the registry.
+the workflow's matrix has a shard without a registry row or a registry shard without a matrix entry; `local-stack-kind` or `local-stack-kind-live.sh` exists; the spec's inventory rows (parsed from `spec.md`) are not all in the registry. Rows S5 and M1..M9 are added to the registry by M1 marked `pending M2`: the test accepts them with no script call and no matrix entry and lists them as pending; M2 (T026) removes the markers, and a test case fails on any remaining `pending M2` row.
 
 ## Rows in pod topology
 
@@ -39,7 +39,7 @@ the workflow's matrix has a shard without a registry row or a registry shard wit
 | L05 | local | every daemon container 4 CPU / 8Gi limits and 500m / 512Mi requests; the orchestrator none (the container list differs) |
 | L06 | local | the session probe against the daemon pod: every bullet of the spec's L06 with `kubectl exec pod/micold-daemon-0 -c daemon`; the "daemon restarts" step kills the daemon process of the pod's container (restart count rises, back online, stateless) |
 | L07 | local | marker row, orchestrator pod deleted, stack stopped (cluster kept), database pod deleted and rolled; marker and daemons still there; probe through fresh forwards on 18730/18731; **FR-015**: a daemon pod deleted returns under its name, online, with its volume content and without a new token |
-| L08 | local | `reusing cluster micold-local`; `up` at most 70 percent of L01; the database files under `<data>/cnpg`, the daemons' under `<data>/daemon-pvc-<i>`, the orchestrator's under `<data>/orchestrator-pvc` |
+| L08 | local | **SC-006**: `reusing cluster micold-local`; `up` at most 70 percent of L01 (the reuse ratio is asserted here, failing above 0.70); the database files under `<data>/cnpg`, the daemons' under `<data>/daemon-pvc-<i>`, the orchestrator's under `<data>/orchestrator-pvc` |
 | L09 | local | a stopped node: `is stopped; starting it`; probe, daemons, marker |
 | L10 | local | cluster deleted, data kept: new cluster, no `reusing cluster`; probe, daemons, marker, daemon rows; **no new enrollment token used** (SC-005); the database-level assertion of the proof (`e2e-kind-cnpg-persist.sh`) |
 | L11 | local | `down` keeps the data directory; `reset` without `sudo` removes it; `reset` with nothing exits 0 |

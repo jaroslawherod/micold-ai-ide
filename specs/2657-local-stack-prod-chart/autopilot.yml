@@ -77,6 +77,12 @@ decisions:
     answer: "plan round 3 MAJOR (restore Job UID) fixed per the finding's own fix without a 4th round; proven by the M2 S5 e2e task"
     by: agent-resolved
     evidence: "/tmp/scratch-2657/plan-review-r3-findings.md; commit cdd01470"
+  - id: D6
+    phase: tasks
+    question: "M1 refuses the old layout (FR-013) but M2 migrates it; can M1 merge alone?"
+    answer: "No: M2 is built stacked on M1; M1's PR merges only when M2's PR is green, then both merge back to back; recorded as plan D3; FR-013 is satisfied by M2"
+    by: orchestrator
+    evidence: "/tmp/scratch-2657/tasks-review-r1-findings.md I1, I2"
 reviews:
   - review: Spec review
     round: 1

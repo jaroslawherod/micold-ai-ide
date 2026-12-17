@@ -54,7 +54,7 @@ over a stack made before #2071 (no host data directory: there is nothing on the 
 ## Inventory: what the e2e of the local stack and of the production path check today
 
 The merged e2e MUST carry each row. IDs are used by FR-014 and the plan. Rows S1 to S4, L01 to L14
-and P1 to P8 exist today; rows S5 and M1 to M9 are new and are the e2e of FR-025. "Sidecar-specific" marks
+and P1 to P8 exist today; rows S5 and M1 to M9 are new and are the e2e of FR-025; rows L15 (secret scan of the local release, US1.4) and B1 to B3 (seeded-breakage controls, SC-003) are added by the plan (contracts/e2e-inventory.md). "Sidecar-specific" marks
 what changes form in pod topology (the behaviour is kept; where it is observed moves).
 
 ### The `local-stack-kind` job (`.github/workflows/ci.yml`, gated by `run_e2e`, needs `e2e-images`)
@@ -130,6 +130,8 @@ The live run, `scripts/local-stack-kind-live.sh`, with `MICOLD_LOCAL_DEMO=1` and
   (#2317 US2-1, SC-002). Sidecar-specific (the container list).
 - **L13** on failure the pods, `describe` and all container logs are printed.
 - **L14** each phase prints its duration.
+- **L15** (plan-added) the secret scan of P4 against the local release (US1.4, FR-005).
+- **B1 to B3** (plan-added) negative controls: the seeded breakages of SC-003 (daemon volume not persisted, CA regenerated, data directory not mounted) each fail a named check.
 
 ### The `kube-prod-e2e` job (`scripts/e2e-kind-prod.sh`, #1740 M5)
 
@@ -278,8 +280,8 @@ group on purpose and see the e2e fail.
 
 1. **Given** the CI workflow, **When** it is read, **Then** there is no `local-stack-kind` job, and
    `ci-complete`, its `needs` and the guard test that compares the job list agree.
-2. **Given** the inventory, **When** the merged e2e runs, **Then** every row (S1 to S5, L01 to L14, P1
-   to P8, M1 to M9) is a named check that passes or, for the sidecar-specific rows, its pod-topology
+2. **Given** the inventory, **When** the merged e2e runs, **Then** every row (S1 to S5, L01 to L15, P1
+   to P8, M1 to M9, B1 to B3) is a named check that passes or, for the sidecar-specific rows, its pod-topology
    equivalent; a row without a check fails a test (FR-014).
 3. **Given** a seeded breakage (a daemon pod's volume not persisted, a CA regenerated on rerun, the
    data directory not mounted), **When** the merged e2e runs, **Then** it fails at a named check.
@@ -595,7 +597,7 @@ projects and sessions, run the new `up`, and compare.
   groups of FR-002 (images, fakes, access, data binding, daemon count), checked by a test that
   lists the value keys of each.
 - **SC-002**: CI has 0 `local-stack-kind` jobs and 1 kind e2e job for the production chart; 100 percent
-  of the inventory rows (S1 to S5, L01 to L14, P1 to P8, M1 to M9) have a named check in it.
+  of the inventory rows (S1 to S5, L01 to L15, P1 to P8, M1 to M9, B1 to B3) have a named check in it.
 - **SC-003**: For each of at least three seeded breakages (a daemon volume not persisted, the CA
   regenerated on a rerun, the data directory not mounted), the merged e2e fails at a named check.
 - **SC-004**: With default settings, one `mise run local-stack` ends with the orchestrator and 2

@@ -128,7 +128,7 @@ scripts/
 ├── local-stack-verify.mjs               # NEW (M2): lists equal, daemons online
 ├── local-stack.sh, local-stack-{doctor,probe,session-probe,link}.sh   # EDIT: address daemon pods; dispatch remove-old-layout
 ├── e2e-kind-prod.sh                     # EDIT: shard `prod`: rows P1..P8 as named checks, shared helpers
-├── e2e-kind-local.sh                    # NEW: shard `local` (L01..L14), ported from local-stack-kind-live.sh
+├── e2e-kind-local.sh                    # NEW: shard `local` (L01..L15), ported from local-stack-kind-live.sh
 ├── e2e-kind-upgrade.sh                  # NEW (M2): shard `upgrade` (M1..M9)
 ├── e2e-kind-cnpg-persist.sh             # NEW (M1, first): the proof; kept as L10's database-level check
 ├── e2e-inventory.txt                    # NEW: row, shard, description (the registry)
@@ -331,7 +331,8 @@ Order:
 - **R2 Timing is estimated, not measured**: no kind here. The matrix is data (`e2e-inventory.txt`, one shard column), the
   guard checks each row is in exactly one shard, and moving a row is an edit of that file. Rule: after M1's and M2's first CI runs record each shard's wall time in the ledger; a
   shard above 20 minutes loses rows (`local`: L09..L12 and B1..B3 to a new shard `local-lifecycle`; `upgrade`: M3(b), M3(c) and M6..M8 to `upgrade-b`, as [e2e-inventory.md, Timing](contracts/e2e-inventory.md#timing-sc-008-first-estimate-and-rule)); no timeout is raised.
-- **R3 Between M1 and M2** an old-layout directory is refused (untouched). Both ship in one autopilot run.
+- **R3 Between M1 and M2** an old-layout directory is refused (untouched), which would break an existing local stack if M1 merged alone. See D3.
+- **D3 (FR-013, FR-020; orchestrator decision, ledger D6)**: M1 and M2 land together. M2 is built stacked on M1; M1's PR is not merged until M2's PR is green; then both merge back to back, so `main` never refuses an existing local stack. FR-013 is satisfied by M2, not M1.
 - **R4 Host tools**: `openssl` and `node` become prerequisites of `mise run local-stack` (node is already a global mise tool; openssl is checked with the other tools and the message names it).
 
 ## Complexity Tracking

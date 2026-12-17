@@ -21,18 +21,19 @@ User stories: US1 laptop runs what production runs (P1), US2 state survives, dae
 
 ## Phase 3: US1 and US2, the script (M1)
 
-- [ ] T007 [US1] [US2] Rewrite `scripts/tests/local-stack-kind.test.sh` (S2) for the pod topology, red first: layout directories and secrets modes and persistence across runs, `helm` arguments (the values sources; no secret value in argv, env or logs), two-step versus one-step install, enrollment calls, old-layout refusal with no file changed, foreign-directory refusal, cluster reuse and data-mount refusal, stopped node, `down`/`reset`, ephemeral, daemon count 0 and 9 refused with exit 2, CloudNativePG fetch failure message
+- [ ] T007 [US1] [US2] (FR-008, FR-010, FR-019) Rewrite `scripts/tests/local-stack-kind.test.sh` (S2) for the pod topology, red first: layout directories and secrets modes and persistence across runs, `helm` arguments (the values sources; no secret value in argv, env or logs), two-step versus one-step install, enrollment calls, old-layout refusal with no file changed, foreign-directory refusal, cluster reuse and data-mount refusal, stopped node, `down`/`reset`, ephemeral, daemon count 0 and 9 refused with exit 2, CloudNativePG fetch failure message
 - [ ] T008 [P] [US2] Test for the enrollment helper, red first: `scripts/tests/local-stack-enroll.test.mjs` (stub API: signs in with the link, mints a token bound to `local-<i>` only for daemons not certificate-enrolled, prints a Secret manifest on stdout, no token in argv or logs)
 - [ ] T009 [P] [US2] `scripts/lib/local-stack-secrets.sh`: CA, link certificate (397 days, renewed under 30), `db-password`, `0600` in `0700`, Secrets applied through stdin or `--from-file`
 - [ ] T010 [P] [US2] `scripts/local-stack-enroll.mjs`
-- [ ] T011 [US1] [US2] Rewrite `scripts/local-stack-kind.sh` to the pod topology: values layering, host layout and `layout` file, install order, CloudNativePG install from `scripts/install-kube-tools.sh cloudnative-pg`, image loads and workload restart on reuse, the old-layout refusal of `contracts/cli.md`; depends on T005, T006, T009, T010
+- [ ] T011 [US1] [US2] (FR-008, FR-010, FR-012, FR-019) Rewrite `scripts/local-stack-kind.sh` to the pod topology (node image presence check with a message and `pullPolicy: Never` for loaded images (FR-008), daemon resources from the overlay (FR-012), the summary line printing the sign-in command per daemon (FR-010), FR-019 messages): values layering, host layout and `layout` file, install order, CloudNativePG install from `scripts/install-kube-tools.sh cloudnative-pg`, image loads and workload restart on reuse, the old-layout refusal of `contracts/cli.md`; depends on T005, T006, T009, T010
 - [ ] T012 [US4] Probe and doctor tests first (`scripts/tests/local-stack-doctor.test.sh`, `local-stack-session-probe.test.sh`, `local-stack-probe.test.sh`), then edit `scripts/local-stack.sh`, `local-stack-doctor.sh`, `local-stack-session-probe.sh`, `local-stack-probe.sh`, `local-stack-link.sh` to address daemon pods (`pod/micold-daemon-<i> -c daemon`) with the same checks and summary
 
 ## Phase 4: US3, one e2e (M1)
 
-- [ ] T013 [US3] `scripts/e2e-inventory.txt` (row, shard, description) and `scripts/tests/e2e-inventory.test.sh` first (a row without a `check: <ID>` call, a row in two shards or none, a matrix shard without rows, `local-stack-kind` still present, a spec inventory row missing from the registry each fail), red
-- [ ] T014 [US3] `scripts/e2e-kind-local.sh` (shard `local`: S1..S4 prelude, L01..L15 in pod form including SC-004 timing and the L10 database assertion carried from the proof, negative controls B1..B3 seeded breakage) ported from `scripts/local-stack-kind-live.sh`
-- [ ] T015 [P] [US3] `scripts/e2e-kind-prod.sh`: shard `prod`, rows P1..P8 as named `check:` lines over shared helpers (`scripts/tests/e2e-kind-common.test.sh` first)
+- [ ] T013 [US3] `scripts/e2e-inventory.txt` (row, shard, description) and `scripts/tests/e2e-inventory.test.sh` first (a row without a `check: <ID>` call, a row in two shards or none, a matrix shard without rows, `local-stack-kind` still present, a spec inventory row missing from the registry each fail; registry rows marked `pending M2` (S5, M1..M9) are accepted without a script call or matrix entry and listed as pending), red
+- [ ] T013a [US3] Shared helpers `scripts/e2e-kind-common.sh` (check printing, registry comparison, log dump, kind helpers) and `scripts/tests/e2e-kind-common.test.sh` first (P8); sole owner of that file before T014 and T015
+- [ ] T014 [US3] `scripts/e2e-kind-local.sh` (shard `local`: S1..S4 prelude, L01..L15 in pod form including SC-004 timing and the SC-006 reuse ratio of L08 and the L10 database assertion carried from the proof, negative controls B1..B3 seeded breakage) ported from `scripts/local-stack-kind-live.sh`
+- [ ] T015 [US3] `scripts/e2e-kind-prod.sh`: shard `prod`, rows P1..P8 as named `check:` lines over the helpers of T013a (no edit of `scripts/e2e-kind-common.sh` here; a helper change goes through T013a)
 - [ ] T016 [US3] `.github/workflows/ci.yml`: `kube-prod-e2e` becomes the matrix `prod`, `local` (remove the temporary `proof` shard), delete the `local-stack-kind` job and its `needs`; `ci-complete`, `scripts/ci-complete-verdict.sh` and `scripts/tests/ci-complete-verdict.test.sh`, `scripts/tests/e2e-images.test.sh`, `scripts/tests/classify-change.test.sh`, `.gitattributes` (tests edited first)
 - [ ] T017 [US3] Delete `scripts/local-stack-kind-live.sh`; keep `scripts/e2e-kind-cnpg-persist.sh` as L10's database-level check; update `mise.toml` task descriptions and tools
 - [ ] T018 [US1] [US2] [US3] [US4] Docs (FR-018, same milestone as the behaviour): `docs/user-guide/web-client.md`, `docs/development/kube-e2e.md`, header comments of the scripts and CI comments; check `scripts/local-stack-docs.test.sh` and the docs job inputs
@@ -46,18 +47,18 @@ User stories: US1 laptop runs what production runs (P1), US2 state survives, dae
 - [ ] T023 [US5] `scripts/lib/local-stack-migrate.sh` in the phase order of `contracts/data-layout-migration.md` (preflight, quiesced, copied, dumped, restored, enrolled, verified), `scripts/local-stack-kind.sh` calls it where M1 refused; failure deletes the new cluster (FR-026)
 - [ ] T024 [US5] `remove-old-layout` command (dry run lists, `--yes` removes only verified old paths): `scripts/local-stack.sh` dispatch and `mise.toml` task, with its cases in `scripts/tests/local-stack-migrate.test.sh` first
 - [ ] T025 [US5] Fixture `deploy/e2e/previous-local-stack/` (the previous `local-stack-kind.sh` from `baa38dce044c85f902e99282cf25a3299aa47402`, byte for byte but `ROOT=` and `ci/local.yaml` to `ci/local-sidecar.yaml`, README with the pin) and a test (in `scripts/tests/local-stack-migrate.test.sh`) that diffs it against `git show <pin>:scripts/local-stack-kind.sh`, written first
-- [ ] T026 [US5] `scripts/e2e-kind-upgrade.sh` (shard `upgrade`: S5 and M1..M9, M3 cases a to c, M6 interruptions with `MICOLD_LOCAL_MIGRATE_STOP_AFTER`, M8 failed verification, the S5 UID 70 restore and Job cleanup assertions), registry rows in `scripts/e2e-inventory.txt`, the matrix entry and `fetch-depth: 0` in `.github/workflows/ci.yml`, `scripts/tests/e2e-images.test.sh` case placement
+- [ ] T026 [US5] `scripts/e2e-kind-upgrade.sh` (shard `upgrade`: S5 and M1..M9, M3 cases a to c, M6 interruptions with `MICOLD_LOCAL_MIGRATE_STOP_AFTER`, M8 failed verification, the S5 UID 70 restore and Job cleanup assertions), registry rows of S5 and M1..M9 in `scripts/e2e-inventory.txt` (removing their `pending M2` markers; a new case in `scripts/tests/e2e-inventory.test.sh` fails on any remaining `pending M2` row), the matrix entry and `fetch-depth: 0` in `.github/workflows/ci.yml`, `scripts/tests/e2e-images.test.sh` case placement
 - [ ] T027 [US5] Docs: migration section and removal command in `docs/user-guide/web-client.md`, `docs/development/kube-e2e.md`, `quickstart.md` check, header comments
 
 ## Dependencies and order
 
-- T001 then T002 gate everything else in M1. T003 before T005, T006; T007, T008 before T009 to T011; T013 before T014 to T017.
+- T001 then T002 gate everything else in M1. T003 before T005, T006; T007, T008 before T009 to T011; T013 and T013a before T014 to T017; T014 and T015 do not edit `scripts/e2e-kind-common.sh`.
 - T012 after T011; T016 after T014, T015; T018, T019 after the behaviour they describe.
-- M2 (T020 to T027) starts after M1 merges. T020 first; T021, T022 [P]; T023 after T021, T022; T026 after T023, T025.
+- M2 (T020 to T027) is built stacked on M1 (M1 need not be merged first); M1's PR merges only when M2's is green (plan D3). T020 first; T021, T022 [P]; T023 after T021, T022; T026 after T023, T025.
 
 ## Implementation Strategy
 
-M1 first proves CloudNativePG on a kept directory (a draft PR whose only job is that proof), then chart, script, probes, the single merged e2e and docs in test-first order; main then has the production topology and refuses an old layout with a message (no file changed). M2 adds the carry-over and its `upgrade` shard; the two merge back to back.
+M1 first proves CloudNativePG on a kept directory (a draft PR whose only job is that proof), then chart, script, probes, the single merged e2e and docs in test-first order; main then has the production topology and refuses an old layout with a message (no file changed). M2 adds the carry-over and its `upgrade` shard; M2 is built stacked on M1 and M1's PR is not merged until M2's PR is green; then both merge back to back, so `main` never refuses an existing local stack (plan D3).
 
 ## Milestones
 
@@ -67,7 +68,7 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot). 
 
 - **Tasks**: T001–T019
 - **Deliverable**: `mise run local-stack` installs `ci/prod.yaml` plus one overlay with daemons as enrolled StatefulSet pods and CloudNativePG, state kept in the host data directory across `down`/recreation, an old layout refused with a message; CI has one `kube-prod-e2e` matrix (`prod`, `local`) and no `local-stack-kind`
-- **Satisfies**: US1, US2, US3, US4 acceptance scenarios; FR-001–FR-019, FR-013 (refusal); SC-001–SC-008
+- **Satisfies**: US1, US2, US3, US4 acceptance scenarios; FR-001–FR-012, FR-014–FR-019 (FR-013 is satisfied by M2; M1 only refuses an old layout and must not merge alone, plan D3); SC-001–SC-008
 - **Verify**: `scripts/tests/chart-local.test.sh`, `scripts/tests/local-stack-kind.test.sh`, `scripts/tests/e2e-inventory.test.sh`, `scripts/chart-check.sh`; CI `kube-prod-e2e` shards `prod` and `local` green with the `run-e2e` label (L01–L15, B1–B3)
 - **Depends on**: —
 - **Tier**: full
@@ -78,5 +79,5 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot). 
 - **Deliverable**: `mise run local-stack` on a sidecar-layout data directory migrates it in place (projects, sessions, daemons, database) and keeps the old directories until `remove-old-layout`
 - **Satisfies**: US5 acceptance scenarios; FR-013, FR-020–FR-027; SC-009–SC-011
 - **Verify**: `scripts/tests/local-stack-migrate.test.sh`, `scripts/tests/e2e-inventory.test.sh`; CI `kube-prod-e2e` shard `upgrade` green (S5, M1–M9)
-- **Depends on**: M1
+- **Depends on**: M1 (stacked; both merge together, plan D3)
 - **Tier**: full
