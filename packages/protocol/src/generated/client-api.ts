@@ -764,6 +764,13 @@ export type ClientRequest1 =
        * The daemon's id.
        */
       daemon: string;
+      type: "refresh_claude_state";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
       /**
        * The plain-text body of that issue, when the client holds it (#2198).
        */
@@ -2020,6 +2027,13 @@ export type ServerMessage1 =
       type: "rendered_prompt";
     }
   | {
+      /**
+       * The daemon's Claude state after the check.
+       */
+      report: ClaudeStateReport;
+      type: "claude_state";
+    }
+  | {
       type: "plan_usage";
       /**
        * The usage the daemon holds, or absent while plan usage is off or nothing is read yet.
@@ -2228,6 +2242,19 @@ export type ServerMessage1 =
  * A daemon's link state.
  */
 export type DaemonStatus = "online" | "offline" | "needs_update";
+/**
+ * How Claude Code is signed in.
+ */
+export type ClaudeMethod = "own_sign_in" | "api_key" | "bedrock" | "vertex" | "foundry";
+/**
+ * Why a state is unknown.
+ */
+export type ClaudeUnknownReason =
+  "not installed" | "timed out" | "unrecognised output" | "not checked" | "provider route not verifiable";
+/**
+ * Whether Claude Code is signed in on a daemon.
+ */
+export type ClaudeSignIn = "signed_in" | "signed_out" | "unknown";
 /**
  * A kind of provisioned daemon; the string is the wire and stored one.
  */
@@ -2901,6 +2928,11 @@ export interface DaemonDetail {
    */
   cert?: DaemonCert | null;
   /**
+   * Its Claude sign-in state (#1952, FR-005); absent when it never reported, which a client
+   * shows as unknown, never as signed in.
+   */
+  claude_state?: ClaudeStateReport | null;
+  /**
    * The names of the variables it no longer passes on to sessions, from its one-time upgrade
    * notice (#2175, FR-046): names only; absent when it sent none or none is pending.
    */
@@ -2948,6 +2980,27 @@ export interface DaemonCert {
    * `valid`, `expired` or `revoked`.
    */
   state: string;
+}
+/**
+ * The Claude state of one daemon (contracts/claude-state.md).
+ */
+export interface ClaudeStateReport {
+  /**
+   * Unix seconds of the check; 0 when none ran.
+   */
+  checked_at: number;
+  /**
+   * The method, when known.
+   */
+  method?: ClaudeMethod | null;
+  /**
+   * Why the state is unknown; absent otherwise.
+   */
+  reason?: ClaudeUnknownReason | null;
+  /**
+   * Signed in, signed out or unknown.
+   */
+  state: ClaudeSignIn;
 }
 /**
  * The memory state of the daemon's cgroup at one moment.

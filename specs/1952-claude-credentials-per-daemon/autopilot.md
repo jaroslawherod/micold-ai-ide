@@ -10,22 +10,23 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1952
 - **Worktree branch**: feat/1952_triage-claude-credentials
 - **Started**: 2026-12-08
-- **Phase**: milestone M1 (reviews done; rebased on origin/main; PR open, CI pending)
-- **Next step**: orchestrator waits on CI for the M1 PR and merges
+- **Phase**: milestone M2 (PR open, waiting on CI)
+- **Next step**: orchestrator waits on CI and merges M2, then M3 (T016–T019, T018a)
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
 | #2288 | Design | merged | a31d1db58412aac948f6e0d31d0408f582bc64c5 |
-| #2335 | M1 | open | |
+| #2335 | M1 | merged | f541dfba563a63355c0775f30a01610c0b232da9 |
+| #2660 | M2 | open |  |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T010, T008a | full | Provider routes (Bedrock/Vertex/Foundry) and docs | #2335 | open |
-| M2 | T011–T015, T014a, T015a | full | Claude state report on daemon and wire | #… | pending |
+| M1 | T001–T010, T008a | full | Provider routes (Bedrock/Vertex/Foundry) and docs | #2335 | merged |
+| M2 | T011–T015, T014a, T015a | full | Claude state report on daemon and wire | #2660 | in review |
 | M3 | T016–T019, T018a | full | Claude state in the web client | #… | pending |
 
 ## Decisions
@@ -36,6 +37,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | D2 | tasks | US3 (docs) folded into M1; no Polish milestone (doc-only work left to close unit); M2 backend / M3 client split of US2 avoids half-wired UI | agent-resolved | agent-resolved | tasks.md#Milestones |
 | D3 | M1 | T010 (a test reading docs/user-guide) is not built: `documentation_is_not_read.rs` forbids tests reading `micold-docs` paths, since CI skips builds for doc-only changes | agent-resolved: docs checked by review B against quickstart §A | agent-resolved | crates/micold-core/tests/documentation_is_not_read.rs; .gitattributes |
 | D4 | M1 | Full gate red locally on 2 tests in `crates/micold-core/src/process.rs` (`terminate_also_ends_a_descendant_in_its_own_process_group`, `a_child_exiting_between_the_look_and_the_reap_still_loses_its_tree`); the other 96 failures of the first run did not recur on `mise run test-core` | sandbox-environmental: this branch does not touch process.rs (`git diff origin/main...HEAD -- crates/micold-core/src/process.rs` is empty); CI is the real gate. Scoped gate stayed queued behind another worktree's build past 15 min, so fmt was checked locally and clippy/tests are left to CI | agent-resolved | gate log; git diff |
+| D5 | M2 | Parts 1 and 3 were killed by session restarts, not by context size | Only part 2 was a real handover; part 4 was run by the orchestrator | orchestrator | git log |
 
 ## Review rounds
 
@@ -52,6 +54,12 @@ finds this file by its **Worktree branch** line. Keep it true.
 | B (conformance) | 1 | M1 | d0830c1337ff97841a9caec99467453c15d9cdc5 | c9f0afd8aba574ee6ade446be0d97b4236003ffd:d0830c1337ff97841a9caec99467453c15d9cdc5 | CHANGES: drift and tests fixed, cycle-log declined, Verify run (gate output) |
 | A (code-review) | 2 | M1 | 028c939ac2ca9b31260e387cb19201f53502e649 | 67289e1a932d380dc9e6b606e0f4cd69eeb7d063:028c939ac2ca9b31260e387cb19201f53502e649 | CLEAN (full round after rebase: snapshot stale; round-1 fixes confirmed) |
 | B (conformance) | 2 | M1 | 028c939ac2ca9b31260e387cb19201f53502e649 | 67289e1a932d380dc9e6b606e0f4cd69eeb7d063:028c939ac2ca9b31260e387cb19201f53502e649 | CLEAN (full round after rebase; Verify not run, build lock held; 1 MINOR accepted gap) |
+| A (code-review) | 1 | M2 | 110eb84835fb00f913b2925f85824f5657011f10 | fd6d2d293fc93945c8171d66fc033e712c7f6302:b786448cfedaf4576b35b9d28481f58c6de50991 | CHANGES: F1 probe env, F5 inflight guard, F6 fixed; F2/F3/F4 declined or deferred |
+| B (conformance) | 1 | M2 | 110eb84835fb00f913b2925f85824f5657011f10 | fd6d2d293fc93945c8171d66fc033e712c7f6302:b786448cfedaf4576b35b9d28481f58c6de50991 | CHANGES: F1 authentication_failed trigger test fixed; F2/F3 MINOR accepted |
+| A (code-review) | 2 | M2 | 94e173c775dc14ec0a2876d269651e714d1af294 | e5f565c423f244842b5bc6d2ba1a123a263ff8c2:94e173c775dc14ec0a2876d269651e714d1af294 | CLEAN (fix diff plus main merge; round-1 fixes confirmed) |
+| B (conformance) | 2 | M2 | 94e173c775dc14ec0a2876d269651e714d1af294 | e5f565c423f244842b5bc6d2ba1a123a263ff8c2:94e173c775dc14ec0a2876d269651e714d1af294 | CLEAN (fix diff plus main merge; 1 MINOR accepted) |
+| A (code-review) | 3 | M2 | 4c0bc177572d0cea5de921041a86b0da83c95c01 | 7217100ed063d94a71e28fbce0db325611bfd8cf:4c0bc177572d0cea5de921041a86b0da83c95c01 | CLEAN (red-CI fix: connect report only after a check, refresh by memory barrier; round-3 MAJOR on clock skew fixed and re-reviewed; combined A+B pass, 1 MINOR accepted) |
+| B (conformance) | 3 | M2 | 4c0bc177572d0cea5de921041a86b0da83c95c01 | 7217100ed063d94a71e28fbce0db325611bfd8cf:4c0bc177572d0cea5de921041a86b0da83c95c01 | CLEAN (same combined pass; spec text reworded for on-connect) |
 
 ## Declined review findings
 
@@ -61,12 +69,14 @@ Tasks R1 (opus): 2 MAJOR + 3 MINOR all fixed (test-first split tasks, T011 scope
 
 None (plan round 1: 3 MAJOR + 2 MINOR all fixed; round 2 CLEAN; one optional MINOR left).
 
+M2 review A R1: F2 (RefreshClaudeState awaited inline in the ws request loop) declined: bounded by CLAUDE_CHECK_DEADLINE 15 s and the same pattern as GetSettings/GetPlanUsage. F3 (orchestrator `claude_states` only updated while a conversation is open; not pruned) deferred to M3 follow-up: details show the last report seen or absent. F4 MINOR (refresh takes the 2nd report as the answer) accepted, same joined in-flight check. M2 review B R1: F3 MINOR accepted. No round 2 run: fixes are small and covered by tests.
+
 | Milestone | Review | Finding | Why declined |
 |---|---|---|---|
 
 ## Handover
 
-None.
+None. M2 is implemented, merged with origin/main (protocol now 114), verified (`cargo check` of core and daemon with tests, claude_state tests in both crates, `scripts/api-types.sh --check`, fmt) and reviewed (A, B round 1). PR for M2 is open; clippy and the full test run are left to CI. Next: orchestrator waits on CI, then M3.
 
 ## Open escalation
 
@@ -75,4 +85,5 @@ None.
 ## Follow-ups not done
 
 <Defects found outside this flow's work, scope deliberately cut, etc. Copied into the handoff.>
+- M2: the orchestrator keeps the Claude report of a daemon only while a conversation to it is open (review A F3); consider a link push in M3.
 - Plan finding: Foundry has no key-path variable, so the daemon reads the file for Foundry only (spec amended; research D1).

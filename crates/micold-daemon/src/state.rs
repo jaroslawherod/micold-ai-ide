@@ -156,6 +156,8 @@ pub struct DaemonState {
     env_notice: std::sync::OnceLock<crate::env_notice::EnvNotice>,
     /// The last memory sample (#2383), for a new client and for `MemoryRequest`.
     memory: crate::memory::MemoryHub,
+    /// The last Claude sign-in check and the one in flight (#1952).
+    claude_state: Arc<crate::claude_state::ClaudeStateHub>,
     /// What the resume sweeps of this run share (#2479).
     sweeps: crate::resume::Sweeps,
     /// The connection count the idle rule reads (feature 028, data-model G1).
@@ -1481,6 +1483,7 @@ impl DaemonState {
             task_origins: Mutex::default(),
             env_notice: std::sync::OnceLock::new(),
             memory: crate::memory::MemoryHub::default(),
+            claude_state: Arc::default(),
             sweeps: crate::resume::Sweeps::default(),
             // Armed from construction: a daemon spawned by a client that dies before handshaking
             // must not outlive the machine (G1).
@@ -2917,6 +2920,49 @@ impl DaemonState {
     #[must_use]
     pub fn memory(&self) -> &crate::memory::MemoryHub {
         &self.memory
+    }
+
+    /// The daemon's Claude sign-in state (#1952).
+    #[must_use]
+    pub fn claude_state(&self) -> &Arc<crate::claude_state::ClaudeStateHub> {
+        &self.claude_state
+    }
+
+    /// What one Claude sign-in check runs: `claude auth status` with the launch environment of a
+    /// Claude Code session of this daemon, so a configured provider route is the one checked.
+    fn claude_probe(&self) -> crate::claude_state::Probe {
+        use micold_core::claude_state::ClaudeMethod;
+        use micold_core::daemon_config::ClaudeProvider;
+        let configured = self
+            .configured_ai_cli(AiCli::ClaudeCode)
+            .and_then(|cli| cli.provider)
+            .map(|provider| match provider {
+                ClaudeProvider::Bedrock => ClaudeMethod::Bedrock,
+                ClaudeProvider::Vertex => ClaudeMethod::Vertex,
+                ClaudeProvider::Foundry => ClaudeMethod::Foundry,
+            });
+        let env = self.ai_cli_env_overlay(Vec::new(), AiCli::ClaudeCode);
+        crate::claude_state::Probe::claude(env, configured)
+    }
+
+    /// Run the Claude sign-in check, or join the one in flight, and push the report to every
+    /// client when this call ran it (#1952, FR-005, FR-011). Never held under the state lock.
+    pub async fn check_claude_state(&self) -> micold_core::claude_state::ClaudeStateReport {
+        self.check_claude_state_with(self.claude_probe()).await
+    }
+
+    /// [`Self::check_claude_state`] running `probe`, for a test with a stand-in `claude`.
+    pub async fn check_claude_state_with(
+        &self,
+        probe: crate::claude_state::Probe,
+    ) -> micold_core::claude_state::ClaudeStateReport {
+        let (report, ran) = self.claude_state.refresh(probe).await;
+        if ran {
+            self.broadcast(DaemonMsg::ClaudeState {
+                report: report.clone(),
+            });
+        }
+        report
     }
 
     /// The upgrade notice a connecting client is sent while it is pending (FR-046).
@@ -8974,8 +9020,14 @@ impl DaemonState {
         let conversations = self.conversation_reports.sender();
         let mut conversation = spec.resume_handle;
         let mut unknown_mode_logged = false;
+        // A start the CLI answers with `authentication_failed` asks for a sign-in check; the
+        // loop of `claude_state::run` runs it, and nothing here waits (#1952, FR-005).
+        let claude_check = self.claude_state.trigger();
         let on_event = move |event: micold_core::structured::StructuredEvent| {
             use micold_core::structured::StructuredEvent;
+            if crate::claude_state::asks_for_check(&event) {
+                claude_check.notify_one();
+            }
             if let StructuredEvent::Unrecognised { raw } = &event {
                 crate::plan_usage::offer_line(id, raw, &feed, &rejections);
             }

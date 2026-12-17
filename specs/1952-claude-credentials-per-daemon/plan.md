@@ -54,7 +54,7 @@ crates/micold-daemon/src/state.rs                # with_configured_env: add prov
 crates/micold-daemon/src/claude_state.rs         # NEW: single-flight, timeout, parse, cache
 crates/micold-core/src/protocol/messages.rs      # DaemonMsg::ClaudeState { report }; ClientMsg::ClaudeStateRefresh (new, beside EnvNotice / EnvNoticeAck)
 crates/micold-daemon/src/orchestrator/list.rs    # handle DaemonMsg::ClaudeState next to EnvNotice; keep per daemon for detail_of (directory.rs)
-crates/micold-daemon/src/server.rs               # answer ClaudeStateRefresh, send ClaudeState on connect and after a check
+crates/micold-daemon/src/server.rs               # answer ClaudeStateRefresh, send ClaudeState on connect (once a check has ended) and after a check
 apps/client/src/features/settings/DaemonSettingsSection.tsx  # state row + refresh
 apps/client/src/features/transcript/TranscriptView.tsx       # docs link on sign-in notice
 apps/client/src/i18n/{en,pl}.json                # strings

@@ -18,6 +18,7 @@ mod store_support;
 mod support;
 mod ws_support;
 
+mod claude_state_relay;
 mod dispatch;
 mod github_reads_local;
 mod github_tokens;
