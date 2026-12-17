@@ -293,6 +293,18 @@ impl Conversation {
         Err(MissingReason::Offline)
     }
 
+    /// Store the project identities of a catalogue just read, so the daemon can be named for its
+    /// projects while it is offline (#1727).
+    fn refresh_identities(&self, catalog: &CatalogSnapshot) {
+        let identities = catalog.projects.iter().map(|p| p.identity.clone());
+        self.shared.update(|registry| {
+            (
+                (),
+                registry.set_project_identities(&self.key.daemon, identities),
+            )
+        });
+    }
+
     /// Ask the daemon for a Claude sign-in check now and read the report that answers it (#1952).
     ///
     /// The daemon may send a report on connect, ahead of any answer. A memory request is a
@@ -362,6 +374,7 @@ impl Conversation {
                 DaemonMsg::Welcome {
                     catalog, settings, ..
                 } => {
+                    self.refresh_identities(&catalog);
                     self.welcomed = Some((catalog.clone(), settings));
                     return Ok(catalog);
                 }
