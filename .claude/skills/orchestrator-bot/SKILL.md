@@ -1,7 +1,7 @@
 ---
 name: orchestrator-bot
 description: Use when the user asks to run an orchestrator bot or a supervisor over work — "be the orchestrator for <projects>", "delegate this to agents and relay their questions", "run a bot over these issues", "supervise these issues", "start the queue", "run #12 #14 #15 under a cap". Delegates to child sessions up to a depth limit under a cap, relays their questions to the user and the answers back to the asking session.
-argument-hint: "<bot-name> [projects: a,b] [depth=3] [goal or #issues] | supervise #<n> ... | autopilot:queue"
+argument-hint: "<bot-name> [projects: a,b] [depth=<n>] [goal or #issues] | supervise #<n> ... | autopilot:queue"
 user-invocable: true
 ---
 
@@ -83,9 +83,19 @@ worktree for it and never closes it (the unit of its last milestone task does, `
   project this session runs in** (`whoami` names it). For an assigned project that is not this one,
   write `unreachable: needs cross-project tools (#2286 M3)` in the ledger, tell the user and do not
   guess or act through another path.
-- `depth` (default 3, maximum 4): the longest parent chain below the bot. The bot is depth 0, its
-  children depth 1. Nothing in the daemon enforces it yet (M1), so you enforce it through the child
-  prompt below. A child at depth = limit gets no permission to create sessions.
+- `depth=` (optional, a whole number from 1): a stricter limit on the longest parent chain below
+  the bot. The daemon enforces its own maximum, `session.max_depth`: `create_worktree` and
+  `create_session` refuse anything deeper with `depth_limit`. On start, call `neighbourhood` once:
+  it reports `max_depth` and your own `depth` (0) and `role` (`bot`). Your limit is `depth=` when
+  given and at most `max_depth`; absent, it is `max_depth`. A `depth=` above `max_depth` is lowered
+  to it: tell the user ("depth=4 lowered to the daemon maximum 3"). Record the limit in the ledger
+  header notes.
+- Children learn their own depth and role from `neighbourhood` (`depth`, `role`: `bot`, `lead` or
+  `worker`), not by counting the chain. The `orchestrator` block's `depth` is that same depth; its
+  `limit` is your limit, which can be lower than `max_depth`, and a child checks `limit`. The
+  daemon's role and refusal follow its maximum only: a child whose depth equals (or passes) your
+  limit is told in its prompt to act as a worker and create no child worktrees or sessions, even
+  when `neighbourhood` reports it a `lead`.
 - Run from the project root (`default`), as the supervisor does. Never pass `parent` to
   `create_worktree`: the daemon records you.
 
@@ -135,7 +145,10 @@ else goes through you.
    `create_session` with `model` and `effort` of the flow (see above) and the child prompt: the work (`/speckit-autopilot #<n> supervised` for an
    issue), then the `orchestrator` block, made by `scripts/autopilot/schema.sh new orchestrator
    bot=<bot-name> depth=<d> limit=<limit> unit=u<issue> issue=<n> flow=<f> model=<m> effort=<e>` (its `rules` field carries the
-   rules; never retype it, see [the messages](../speckit-autopilot/schemas/messages.md)).
+   rules; never retype it, see [the messages](../speckit-autopilot/schemas/messages.md)). `<limit>`
+   is your limit from "Inputs and limits"; when `<d>` is equal to it or above, add to the prompt: "Act as a
+   worker: do the work yourself and create no worktrees or sessions, even if `neighbourhood`
+   reports you a `lead`."
 4. Record `Worktree`, `Session`, `State running`.
 
 ## Queue

@@ -766,7 +766,11 @@ const TOOLS: &[Tool] = &[
             taken as the parent) and the parent's sessions; its sibling worktrees (the parent's \
             other children) and its direct child worktrees, each with their sessions. Session \
             rows are list_sessions rows. note says when the parent is implicit or missing; a \
-            session in \"default\" has no parent. Lists only what the caller may see.",
+            session in \"default\" has no parent. max_depth is the maximum depth in force \
+            (session.max_depth); the caller's worktree, its parent (a removed one too), each \
+            sibling and each child carry depth (\"default\" is 0, a worktree its parent's plus \
+            one, 1 with no recorded parent) and role: \"bot\" at depth 0, \"worker\" at max_depth \
+            or deeper, \"lead\" in between. Lists only what the caller may see.",
         properties: no_properties,
         required: &[],
         read_only: true,
