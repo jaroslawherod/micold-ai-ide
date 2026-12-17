@@ -11,7 +11,7 @@ supervised: true
 worktree_branch: feat/2673_feat-premerge-check-sh-self-healing-pre-merge-gate
 started: 2026-12-17
 phase: milestones
-next_step: "M2: implement T009-T017 (milestone unit)"
+next_step: "M2: verify.md step 1 (review A high on origin/main...HEAD), then review B, then PR"
 prs:
   - pr: 2688
     purpose: design
@@ -255,11 +255,11 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: running
+    state: done
     gates:
       - gate: scripts/check-doc-set-complete.sh origin/main HEAD
         status: run
-        result: pending
+        result: complete
       - gate: shell suites
         status: excluded
         reason: docs-only task, no script changed
@@ -271,11 +271,11 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: running
+    state: done
     gates:
       - gate: scripts/check-doc-set-complete.sh origin/main HEAD
         status: run
-        result: pending
+        result: complete
       - gate: shell suites
         status: excluded
         reason: docs-only task, no script changed
@@ -287,11 +287,11 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: running
+    state: done
     gates:
       - gate: scripts/check-doc-set-complete.sh origin/main HEAD
         status: run
-        result: pending
+        result: complete
       - gate: shell suites
         status: excluded
         reason: docs-only task, no script changed
@@ -303,17 +303,17 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: running
+    state: done
     gates:
       - gate: scripts/tests/verdict-guard.test.sh
         status: run
-        result: pending
+        result: green, 79 cases
       - gate: scripts/tests/premerge-check.test.sh
         status: run
-        result: pending
+        result: green, 67 cases
       - gate: scripts/check-doc-set-complete.sh origin/main HEAD
         status: run
-        result: pending
+        result: complete
       - gate: scoped-gate.sh (Rust)
         status: excluded
         reason: no Rust code touched
@@ -410,6 +410,10 @@ declined:
     review: A
     finding: "R1 F4 MINOR: an unknown vl_evaluate slug exits 1"
     why: "vl_evaluate emits only the six mapped slugs; exit 1 is a defensive fallback. F3 fixed in 0e344de1b."
-handover: None.
+handover: |
+  M2 implementation done (T009-T017 ticked, commits 371357e07, 7f87868ae and the docs commit). Suites green: premerge-check 67, verdict-guard 79, autopilot-schema, autopilot-schema-drift; check-doc-set-complete complete; schema drift none.
+  Next: run scripts/tests/autopilot.test.sh once (skill-shape checks: tasks/merge.md is at the 60-line ceiling, new tasks/premerge.md must be reachable), then verify.md (review A high, review B conformance), then pr.md: open the M2 PR, title ends (#2673), body ends Refs #2673; do not merge.
+  Drift to record (specs/2673-premerge-check/drift-M2.md): T014 put the check-act-check loop in the new .claude/skills/speckit-autopilot/tasks/premerge.md, linked from tasks/merge.md, because merge.md would pass the 60-line module ceiling of scripts/tests/autopilot.test.sh; the gh stub in scripts/tests/lib/verdict-fixtures.sh gained `pr list`. CLAUDE.md diff 9 added, 1 changed (SC-005 within 10).
+  No PR open yet; nothing pushed for M2.
 escalation: None.
 followups: []

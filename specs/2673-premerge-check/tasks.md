@@ -52,16 +52,16 @@ T012 and T013 are US4 work (scenario 3, the log directory), placed here because 
 - [X] T011 [US2] Create `scripts/autopilot/ledger-repair.sh <ledger> <pr>` per plan D3 (derivation rules, revalidation, exit codes 0, 3, 4); the repair cases of T009 green
 - [X] T012 [US4] Add the case to `scripts/tests/verdict-guard.test.sh`: `wait-merge.sh` with `AUTOPILOT_LOG_DIR` unset logs under the clone's `.autopilot/logs/`
 - [X] T013 [US4] Change `scripts/autopilot/wait-merge.sh` to default its log directory to `<worktree>/.autopilot/logs/` (fallback `${TMPDIR:-/tmp}` outside a work tree), plan D5; T012 green
-- [ ] T014 [US2] Add the section *Before arming: premerge-check* to `.claude/skills/speckit-autopilot/tasks/merge.md` (the bounded check-act-check loop and the slug-to-action map of plan D4, `blocked` message validated with `schema.sh validate blocked`, on 3 failed checks or a slug with no action; `gh-failed`: `gh auth status` and one more check; a rejected fast-forward push merges `origin/<branch>`, re-checks and counts as an attempt), point the `VERDICT-REFUSED` row at it, and change the wait recipe to `log=.autopilot/logs/pr-<n>.log` without `AUTOPILOT_LOG_DIR`
-- [ ] T015 [P] [US2] Name `scripts/premerge-check.sh` and `scripts/autopilot/ledger-repair.sh` in the script list of `.claude/skills/speckit-autopilot/README.md`
+- [X] T014 [US2] Add the section *Before arming: premerge-check* to `.claude/skills/speckit-autopilot/tasks/merge.md` (the bounded check-act-check loop and the slug-to-action map of plan D4, `blocked` message validated with `schema.sh validate blocked`, on 3 failed checks or a slug with no action; `gh-failed`: `gh auth status` and one more check; a rejected fast-forward push merges `origin/<branch>`, re-checks and counts as an attempt), point the `VERDICT-REFUSED` row at it, and change the wait recipe to `log=.autopilot/logs/pr-<n>.log` without `AUTOPILOT_LOG_DIR`
+- [X] T015 [P] [US2] Name `scripts/premerge-check.sh` and `scripts/autopilot/ledger-repair.sh` in the script list of `.claude/skills/speckit-autopilot/README.md`
 
 ## Phase 5: User Story 4 - CLAUDE.md states the missing rules (P3)
 
-- [ ] T016 [P] [US4] Add the section *Merging and shared shells* to `CLAUDE.md`, at most 8 lines, with exactly the rules marked "add" in plan D6 (the `premerge-check.sh` line first; the `PATH` rule merged into the existing `PATH` paragraph); the diff stays within 10 lines (SC-005)
+- [X] T016 [P] [US4] Add the section *Merging and shared shells* to `CLAUDE.md`, at most 8 lines, with exactly the rules marked "add" in plan D6 (the `premerge-check.sh` line first; the `PATH` rule merged into the existing `PATH` paragraph); the diff stays within 10 lines (SC-005)
 
 ## Phase 6: Convergence
 
-- [ ] T017 Run `scripts/tests/verdict-guard.test.sh` and `scripts/tests/premerge-check.test.sh` (quickstart §A) and `scripts/check-doc-set-complete.sh origin/main HEAD`; all green
+- [X] T017 Run `scripts/tests/verdict-guard.test.sh` and `scripts/tests/premerge-check.test.sh` (quickstart §A) and `scripts/check-doc-set-complete.sh origin/main HEAD`; all green
 
 ## Dependencies and order
 
