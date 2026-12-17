@@ -1120,8 +1120,11 @@ where
     if let Some(memory) = state.memory().message() {
         state.send(id, memory);
     }
-    // The Claude sign-in state: "not checked" until the first check ends (#1952, FR-005).
-    state.send(id, state.claude_state().message());
+    // The Claude sign-in state, once a check has ended; before that nothing is sent, so a client
+    // that never asks sees no unsolicited message (#1952, FR-005).
+    if state.claude_state().current().is_some() {
+        state.send(id, state.claude_state().message());
+    }
     let (mut sink, mut incoming) = framed.split();
 
     // Writer task: drain this client's push channel to the wire. The channel already carries fully
