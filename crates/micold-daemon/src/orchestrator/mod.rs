@@ -597,6 +597,13 @@ async fn run_ops_first(
     };
     let provisioning = match (&enrollment, auth.provisioning.enabled) {
         (Some(service), true) => build_provisioning(service, &opened.handle, &auth.provisioning),
+        (None, true) => {
+            tracing::warn!(
+                "provisioning: enabled, but the orchestrator has no enrollment listener \
+                 (--enroll-listen) to mint daemon tokens; no kind is offered"
+            );
+            None
+        }
         _ => None,
     };
     let served = serve_all(
@@ -1305,6 +1312,7 @@ async fn serve_all(
     }
     if let Some(service) = provisioning {
         shared.attach_provisioning(Arc::clone(&service));
+        service.set_probe(Arc::new(SessionProbe(Arc::downgrade(&shared))));
         // What a restart interrupted is settled in the background.
         tokio::spawn(async move {
             if let Err(error) = service.supervisor().restore().await {
@@ -1449,6 +1457,43 @@ struct AbortOnDrop<T>(tokio::task::JoinHandle<T>);
 impl<T> Drop for AbortOnDrop<T> {
     fn drop(&mut self) {
         self.0.abort();
+    }
+}
+
+/// Asks a linked daemon which sessions it runs, for a replace or a stop (#1957, FR-007a).
+struct SessionProbe(std::sync::Weak<Shared>);
+
+impl provisioning::DaemonProbe for SessionProbe {
+    fn sessions<'a>(
+        &'a self,
+        daemon: &'a str,
+    ) -> futures_util::future::BoxFuture<'a, Option<Vec<String>>> {
+        Box::pin(async move {
+            let shared = self.0.upgrade()?;
+            let id = micold_core::protocol::routing::WireDaemonId::new(daemon).ok()?;
+            let asked = tokio::time::timeout(
+                list::LIST_DEADLINE,
+                list::ask(
+                    &shared,
+                    &id,
+                    micold_core::protocol::routing::ListKind::Sessions,
+                ),
+            )
+            .await;
+            match asked {
+                Ok(Ok(micold_core::protocol::messages::ListRows::Sessions(rows))) => {
+                    Some(rows.into_iter().map(|s| s.id.to_string()).collect())
+                }
+                // A daemon that is not linked (offline, or refused for its version) has no
+                // route to ask: it is not known to run a session.
+                Ok(Err(
+                    micold_core::protocol::routing::MissingReason::Offline
+                    | micold_core::protocol::routing::MissingReason::NeedsUpdate,
+                )) => Some(Vec::new()),
+                // Linked but silent, or an unexpected answer: cannot be told.
+                _ => None,
+            }
+        })
     }
 }
 

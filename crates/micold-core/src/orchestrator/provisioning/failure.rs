@@ -74,6 +74,11 @@ pub enum FailureCause {
     QuotaExceeded,
     /// The named storage class does not exist.
     StorageClassMissing,
+    /// A sign-in secret the daemon is allowed to use does not exist in the namespace.
+    SecretMissing {
+        /// The secret's name.
+        name: String,
+    },
     /// The project repository could not be cloned into the pod.
     CloneFailed,
     /// A cluster object of the name exists that this orchestrator did not create.
@@ -121,6 +126,9 @@ impl FailureCause {
             FailureCause::QuotaExceeded => "the cluster's quota refused the request".into(),
             FailureCause::StorageClassMissing => {
                 "the storage class does not exist in the cluster".into()
+            }
+            FailureCause::SecretMissing { name } => {
+                format!("the sign-in secret {name} does not exist in the namespace")
             }
             FailureCause::CloneFailed => "the project repository could not be cloned".into(),
             FailureCause::NameClash => "an object of that name exists that was not created by this orchestrator; it was left alone".into(),
@@ -245,6 +253,12 @@ mod tests {
             (FailureCause::LinkTimeout, "link"),
             (FailureCause::QuotaExceeded, "quota"),
             (FailureCause::StorageClassMissing, "storage class"),
+            (
+                FailureCause::SecretMissing {
+                    name: "micold-signin-claude".into(),
+                },
+                "micold-signin-claude",
+            ),
             (FailureCause::CloneFailed, "clone"),
             (FailureCause::NameClash, "not created by this orchestrator"),
             (FailureCause::PodUnschedulable, "no node"),

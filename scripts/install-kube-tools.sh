@@ -2,7 +2,7 @@
 # Install the Kubernetes tools the chart and kind jobs use, at pinned versions, each download
 # checked against its pinned sha256 before anything is installed (#1981, FR-005, FR-009).
 #
-#   install-kube-tools.sh <tool>...       tools: helm kubeconform kind kubectl, and the cluster
+#   install-kube-tools.sh <tool>...       tools: helm kubeconform kind kubectl websocat, and the cluster
 #                                         manifests gateway-api envoy-gateway cloudnative-pg calico
 #   install-kube-tools.sh --print-pins    one line per tool: <tool> <version> <sha256> <url>
 #
@@ -17,6 +17,7 @@
 #   kubeconform https://github.com/yannh/kubeconform/releases/download/<version>/CHECKSUMS
 #   kind        https://github.com/kubernetes-sigs/kind/releases/download/<version>/kind-linux-amd64.sha256sum
 #   kubectl     https://dl.k8s.io/release/<version>/bin/linux/amd64/kubectl.sha256
+#   websocat    no checksum file: the sha256 was taken from the release asset at the pinned tag (#1957 T040)
 # The manifests have no checksum file: their sha256 was taken from the release asset at the pinned
 # tag, and a changed byte stops the install.
 # helm and kubeconform download as tarballs; kind and kubectl as the bare binary.
@@ -31,6 +32,8 @@ KIND_VERSION=v0.33.0
 KIND_SHA256=aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d
 KUBECTL_VERSION=v1.37.2
 KUBECTL_SHA256=c04487523e7aa7d1493f7808174c899db93d7a9cf57531420cd76b9bd415f8f4
+WEBSOCAT_VERSION=v1.14.0
+WEBSOCAT_SHA256=33a80fcbf2313e3c6e816ddafec333c1a04cc34464d4ba4970d938275775a12f
 # Gateway API's standard channel (TLSRoute v1 included), Envoy Gateway (its install.yaml carries the
 # controller and its own CRDs), the CloudNativePG operator and Calico (the policy-enforcing CNI of
 # deploy/kind/policy.yaml).
@@ -43,13 +46,13 @@ CLOUDNATIVE_PG_SHA256=8c21ba315125dc9b32f7c7e91dd25afd417b13865d5d4b1fd924b3387a
 CALICO_VERSION=v3.33.1
 CALICO_SHA256=3368e62807b949438842e31f46c9b6df741731b4c755d0a622dd062b2cb20495
 
-tools=(helm kubeconform kind kubectl)
+tools=(helm kubeconform kind kubectl websocat)
 manifests=(gateway-api envoy-gateway cloudnative-pg calico)
 
 version_of() {
   case "$1" in
     helm) echo "$HELM_VERSION" ;; kubeconform) echo "$KUBECONFORM_VERSION" ;;
-    kind) echo "$KIND_VERSION" ;; kubectl) echo "$KUBECTL_VERSION" ;;
+    kind) echo "$KIND_VERSION" ;; kubectl) echo "$KUBECTL_VERSION" ;; websocat) echo "$WEBSOCAT_VERSION" ;;
     gateway-api) echo "$GATEWAY_API_VERSION" ;; envoy-gateway) echo "$ENVOY_GATEWAY_VERSION" ;;
     cloudnative-pg) echo "$CLOUDNATIVE_PG_VERSION" ;; calico) echo "$CALICO_VERSION" ;;
   esac
@@ -57,7 +60,7 @@ version_of() {
 sha_of() {
   case "$1" in
     helm) echo "$HELM_SHA256" ;; kubeconform) echo "$KUBECONFORM_SHA256" ;;
-    kind) echo "$KIND_SHA256" ;; kubectl) echo "$KUBECTL_SHA256" ;;
+    kind) echo "$KIND_SHA256" ;; kubectl) echo "$KUBECTL_SHA256" ;; websocat) echo "$WEBSOCAT_SHA256" ;;
     gateway-api) echo "$GATEWAY_API_SHA256" ;; envoy-gateway) echo "$ENVOY_GATEWAY_SHA256" ;;
     cloudnative-pg) echo "$CLOUDNATIVE_PG_SHA256" ;; calico) echo "$CALICO_SHA256" ;;
   esac
@@ -68,6 +71,7 @@ url_of() {
     kubeconform) echo "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz" ;;
     kind) echo "https://github.com/kubernetes-sigs/kind/releases/download/${KIND_VERSION}/kind-linux-amd64" ;;
     kubectl) echo "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/amd64/kubectl" ;;
+    websocat) echo "https://github.com/vi/websocat/releases/download/${WEBSOCAT_VERSION}/websocat.x86_64-unknown-linux-musl" ;;
     gateway-api) echo "https://github.com/kubernetes-sigs/gateway-api/releases/download/${GATEWAY_API_VERSION}/standard-install.yaml" ;;
     envoy-gateway) echo "https://github.com/envoyproxy/gateway/releases/download/${ENVOY_GATEWAY_VERSION}/install.yaml" ;;
     cloudnative-pg) echo "https://github.com/cloudnative-pg/cloudnative-pg/releases/download/${CLOUDNATIVE_PG_VERSION}/cnpg-${CLOUDNATIVE_PG_VERSION#v}.yaml" ;;

@@ -1,0 +1,13 @@
+flow: bug
+issue: 102
+started: 2026-12-08
+phase: done
+reviews:
+  - {review: Review A B, round: 1, scope: B, head: abc, snapshot: s, verdict: "CHANGES: 1 MAJOR"}
+  - {review: Review A B, round: 2, scope: B, head: def, snapshot: s, verdict: APPROVED}
+tokens:
+  - {phase: bug, kind: unit, unit: "orchestrator", model_name: "sonnet-4-6", effort_level: "medium", executes: "self", input: 200, cache_read: 20000, cache_write: 2000, output: 400, cost_eq: 6700, wall_s: 120, tool_calls: 20, rebuilds: 0, review_rounds: "-"}
+  - {phase: bug, kind: unit, unit: "review [aaaaaa]", model_name: "sonnet-4-6", effort_level: "medium", executes: "unit", input: 10, cache_read: 1000, cache_write: 100, output: 50, cost_eq: 495, wall_s: 10, tool_calls: 2, rebuilds: 0, review_rounds: "-"}
+  - {phase: bug, kind: unit, unit: "review [bbbbbb]", model_name: "sonnet-4-6", effort_level: "medium", executes: "unit", input: 10, cache_read: 1000, cache_write: 100, output: 50, cost_eq: 495, wall_s: 10, tool_calls: 2, rebuilds: 0, review_rounds: "-"}
+  - {phase: bug, kind: unit, unit: "review [cccccc]", model_name: "sonnet-4-6", effort_level: "medium", executes: "unit", input: 10, cache_read: 1000, cache_write: 100, output: 50, cost_eq: 495, wall_s: 10, tool_calls: 2, rebuilds: 0, review_rounds: "-"}
+  - {phase: bug, kind: total, unit: "run", model_name: "-", effort_level: "-", executes: "-", input: 230, cache_read: 23000, cache_write: 2300, output: 550, cost_eq: 8185, wall_s: 150, tool_calls: 26, rebuilds: 0, review_rounds: "2"}

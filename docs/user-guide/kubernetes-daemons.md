@@ -30,12 +30,15 @@ deployment installed with the Helm chart, the orchestrator can instead create th
 
 ```sh
 helm upgrade --install micold deploy/helm/micold --set state.mode=postgres \
+  --set orchestrator.enroll.enabled=true --set link.enabled=true \
+  --set link.tls.secret=<link-tls> --set orchestrator.ca.secret=<ca> \
   --set provisioner.enabled=true --set provisioner.namespace=sessions
 ```
 
 - `provisioner.enabled` is `false` by default; then the chart creates no ServiceAccount, Role or
   RoleBinding for it, and the orchestrator pod mounts no Kubernetes token.
-- It needs `state.mode=postgres`; with `file` the chart refuses to render.
+- It needs `state.mode=postgres`, the enrollment listener (`orchestrator.enroll.enabled`) and the link
+  listener (`link.enabled`, with its TLS Secret and the CA Secret); without them the chart refuses to render.
 - `provisioner.namespace` is the one namespace pods are created in (empty: the release namespace).
   `provisioner.advertiseUrl` is the in-cluster URL the daemons dial (empty: left to the orchestrator).
 - The `Role` lives in that namespace only: `pods` and `persistentvolumeclaims` (`create`, `get`,

@@ -60,15 +60,15 @@ Orchestrator side.
 
 ## Phase 6: Failures, version, edit, stop and remove (US1 s2-s4, US2)
 
-- [ ] T033 [US1] Failing test first, then implementation: a running daemon with a version different from the orchestrator's shows `VersionMismatch` with both versions and `ReplaceProvisionedDaemon` works only with no sessions (FR-007a), in `crates/micold-daemon/tests/provisioning_version.rs`
-- [ ] T034 [US1] Failing test then implementation: a new session on a `VersionMismatch` daemon is refused naming both versions (FR-007a), on the session-start path in `daemon/`
-- [ ] T035 [US1] Failing 100-repeat failure injection over every step of the fake and pod paths leaving nothing behind (SC-003, FR-009), step-timeout injection (FR-007) and the isolation probe: median of at least 20 operations on daemon B with and without A starting differs at most 10% (SC-005), in `crates/micold-daemon/tests/provisioning_failure.rs`
-- [ ] T036 [US1] Add the dedicated edit test file and the Replace interplay (the `not_stopped` refusal, edit allowed only when `Stopped` or `Failed`, ships in M1); failing test first in `crates/micold-daemon/tests/provisioning_edit.rs`
-- [ ] T037 [P] [US2] Failing daemon integration tests: stop with active sessions answers `confirmation_required { sessions }` first (FR-006); stop keeps the volume (FR-020); remove always confirms (`will_delete` names), removes the registry row even when the cluster is unreachable and reports `Removed { leftovers }` (FR-021); `crates/micold-daemon/tests/provisioning_stop_remove.rs`
-- [ ] T038 [US2] Implement Supervisor stop/remove flows, confirmations, `Leftovers` and audit with `leftovers` in `daemon/provisioning/{mod,supervisor,service}.rs`
-- [ ] T039 [US2] Failing `FakeCluster` tests then pod `stop` (delete pod, keep PVC) and `remove` (pod, PVC, Secrets by label, UID precondition) in `daemon/provisioning/pod.rs`
-- [ ] T040 [US1] `mise run e2e-kind`: enabled chart pod daemon online, stop, remove; cross-namespace refusal with the provisioner token (`kube-system` pods refused, US1 s7); extend `scripts/e2e-kind.sh` (or its test driver)
-- [ ] T041 [US2] Update `docs/user-guide/provisioned-daemons.md`: failed starts, version mismatch and Replace, editing, stop, remove, leftovers
+- [x] T033 [US1] Failing test first, then implementation: a running daemon with a version different from the orchestrator's shows `VersionMismatch` with both versions and `ReplaceProvisionedDaemon` works only with no sessions (FR-007a), in `crates/micold-daemon/tests/provisioning_version.rs`
+- [x] T034 [US1] Failing test then implementation: a new session on a `VersionMismatch` daemon is refused naming both versions (FR-007a), on the session-start path in `daemon/`
+- [x] T035 [US1] Failing 100-repeat failure injection over every step of the fake and pod paths leaving nothing behind (SC-003, FR-009), step-timeout injection (FR-007) and the isolation probe: median of at least 20 operations on daemon B with and without A starting differs at most 10% (SC-005), in `crates/micold-daemon/tests/provisioning_failure.rs`
+- [x] T036 [US1] Add the dedicated edit test file and the Replace interplay (the `not_stopped` refusal, edit allowed only when `Stopped` or `Failed`, ships in M1); failing test first in `crates/micold-daemon/tests/provisioning_edit.rs`
+- [x] T037 [P] [US2] Failing daemon integration tests: stop with active sessions answers `confirmation_required { sessions }` first (FR-006); stop keeps the volume (FR-020); remove always confirms (`will_delete` names), removes the registry row even when the cluster is unreachable and reports `Removed { leftovers }` (FR-021); `crates/micold-daemon/tests/provisioning_stop_remove.rs`
+- [x] T038 [US2] Implement Supervisor stop/remove flows, confirmations, `Leftovers` and audit with `leftovers` in `daemon/provisioning/{mod,supervisor,service}.rs`
+- [x] T039 [US2] Failing `FakeCluster` tests then pod `stop` (delete pod, keep PVC) and `remove` (pod, PVC, Secrets by label, UID precondition) in `daemon/provisioning/pod.rs`
+- [x] T040 [US1] `mise run e2e-kind`: enabled chart pod daemon online, stop, remove; cross-namespace refusal with the provisioner token (`kube-system` pods refused, US1 s7); extend `scripts/e2e-kind.sh` (or its test driver)
+- [x] T041 [US2] Update `docs/user-guide/provisioned-daemons.md`: failed starts, version mismatch and Replace, editing, stop, remove, leftovers
 
 ## Phase 7: Web client (US1, US2)
 
