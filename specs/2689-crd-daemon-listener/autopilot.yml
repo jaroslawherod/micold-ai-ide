@@ -11,7 +11,7 @@ supervised: true
 worktree_branch: claude/project-thread-27y3xf
 started: 2026-12-17
 phase: spec
-next_step: Orchestrator runs the fresh spec review from /tmp/scratch-2689/spec-review-prompt.txt, then act on it (review-rounds.md); jaro reviews the design and answers Q1-Q3 before clarify
+next_step: Orchestrator runs round-2 (sonnet, fix diff) spec review of the F1-F6 fixes, then jaro reviews design and answers Q1-Q3 before clarify
 prs: []
 milestones: []
 tasks:
@@ -33,6 +33,12 @@ reviews:
     head: a7effc4abfd4890c5bb9f2d9b4908a68527bdf7f
     snapshot: "50435f9e2c400aef7bd45e31096b6c8e28506ab4:a7effc4abfd4890c5bb9f2d9b4908a68527bdf7f"
     verdict: "pending: orchestrator runs the reviewer"
+  - review: Spec review
+    round: 1
+    scope: spec
+    snapshot: "50435f9e2c400aef7bd45e31096b6c8e28506ab4:a7effc4abfd4890c5bb9f2d9b4908a68527bdf7f"
+    head: 8888a17f767948efde6d1f3a6f0b494594d6d2f0
+    verdict: "CHANGES: F1-F5 MAJOR/MINOR fixed in 8888a17f767948efde6d1f3a6f0b494594d6d2f0, F6 fixed; needs round 2 sonnet fix-diff review"
 declined: []
 handover: None.
 escalation: None.
