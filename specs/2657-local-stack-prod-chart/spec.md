@@ -662,8 +662,9 @@ projects and sessions, run the new `up`, and compare.
   SC-009) and restore into the new cluster (CloudNativePG `initdb` import or `psql`), because the
   CloudNativePG image's Postgres major and file ownership need not match the old one; the plan fixes
   the details. If the plan's proof fails, the unit that finds it escalates to the owner with the
-  fallbacks of the earlier Q1 text (a dump taken at `down` only loses data when the cluster is deleted
-  without `down`, so neither is accepted silently. _(agent-resolved: specs/2657-local-stack-prod-chart/spec.md#Persistence; cloudnative-pg.io/docs/1.28/bootstrap)_
+  fallbacks: (b) `down` takes a logical dump into the data directory and the next `up` restores it, or (c)
+  the local stack keeps the chart's built-in Postgres (contradicts the owner's decision). (b) loses
+  data when the cluster is deleted without `down`, so neither is accepted silently. _(agent-resolved: specs/2657-local-stack-prod-chart/spec.md#Persistence; cloudnative-pg.io/docs/1.28/bootstrap)_
 - Q: Time budgets? → A: First `up` on a warm image cache 300 s (#1732 SC-008's 180 s plus the
   CloudNativePG operator and the enrollment of 2 daemons; SC-006 keeps reuse at most 70 percent of it).
   Merged job: no 60-minute budget. `timeout-minutes: 25` per job, as the `kube-e2e` shards
