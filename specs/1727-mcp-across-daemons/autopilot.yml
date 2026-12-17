@@ -280,6 +280,11 @@ declined:
     review: Tasks review
     finding: "M1 over the size rule (18 tasks)"
     why: "foundation (wire, relay, serve, gateway) has no observable split; the act-half refactor moved to M4 (T038)"
-handover: None.
+handover: |
+  M2 (T019-T023) is implemented and committed (HEAD a8743b254, snapshot 5c7f65ee4...:a8743b254), tasks ticked, drift-M2.md written, not pushed, no PR yet.
+  Checks green: mise run check, cargo check --workspace --tests, clippy core+daemon, core lib daemon_config/orchestrator, daemon tests mcp_peer (11), mcp*, orchestrator_route/resume/dial, link_renew, config_wiring. Unrelated env failures: core terminal_history_store unix::the_directory_is_0700_and_the_file_0600; daemon --test orchestrator ws_review and ws_review_pr (2 tests), plus not_hosted child-count tests flaky under parallel load (pass alone).
+  Reviews: Review A round 1 (opus, bc16bfa0b) CHANGES 2 MAJOR: F1 select cancelled steady_peer mid-frame (FIXED: stop future arm in dial.rs::steady_peer), F2 missing tests (added PeerHidden direct test; declined needs-update/timeout and FR-010 tests, reasons in the round 2 prompt: registry filter precedes health, cross-session check precedes gateway). F3/F4/F5 MINOR documented or declined (F4 on_change is a single slot used by server.rs; F5 PeerHidden backstop covers the true step). Review B round 1 (sonnet, bc16bfa0b) CLEAN with 3 MINOR (F3 reword comment at registry.rs ~733 optional).
+  Review A round 2 (sonnet, fix diff bc16bfa0b..a8743b254, agent afd56da5f2fd98bef) was dispatched and its result had not arrived: if it is lost, dispatch a fresh one.
+  Next: get round 2 verdict; fix any MAJOR; record verdicts (record-verdict.sh, one row per review that really ran: Review A r1 CHANGES, Review A r2, Review B r1 CLEAN) at the final head; fill the tasks rows gates (run/excluded with reasons); commit; push; open PR titled "feat(1727): a daemon hides its sessions from other daemons' agents (#1727)" with body per tasks/pr.md ending Refs #1727 and the Claude Code attribution line; return DONE with the PR.
 escalation: None.
 followups: []
