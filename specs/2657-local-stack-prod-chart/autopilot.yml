@@ -46,6 +46,107 @@ tasks:
       - gate: review
         status: run
         result: "pending: fresh reviewer is dispatched by the orchestrator (the plan unit has no Agent tool)"
+  - id: T020
+    unit: implement unit (M2)
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: "shell-suite"
+        status: excluded
+        reason: "not runnable in the cloud thread (rm is an rm-guard shim; the suite stubs PATH with it): CI runs it"
+      - gate: "red-first"
+        status: run
+        result: "61166a54e: S5 cases added before the code; fail red (see tdd/cycle-log.md)"
+  - id: T021
+    unit: implement unit (M2)
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: "shell-suite"
+        status: excluded
+        reason: "not runnable in the cloud thread (rm is an rm-guard shim; the suite stubs PATH with it): CI runs it"
+      - gate: "e2e"
+        status: run
+        result: "run-e2e on #2662: kube-prod-e2e shard upgrade (kind + docker absent in the cloud thread)"
+  - id: T022
+    unit: implement unit (M2)
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: "node-test"
+        status: run
+        result: "node --test scripts/tests/local-stack-verify.test.mjs: 1 pass 0 fail (review B)"
+  - id: T023
+    unit: implement unit (M2)
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: "shell-suite"
+        status: excluded
+        reason: "not runnable in the cloud thread (rm is an rm-guard shim; the suite stubs PATH with it): CI runs it"
+      - gate: "bash -n"
+        status: run
+        result: "ok"
+      - gate: "e2e"
+        status: run
+        result: "run-e2e on #2662: kube-prod-e2e shard upgrade (kind + docker absent in the cloud thread)"
+  - id: T024
+    unit: implement unit (M2)
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: "shell-suite"
+        status: excluded
+        reason: "not runnable in the cloud thread (rm is an rm-guard shim; the suite stubs PATH with it): CI runs it"
+      - gate: "e2e"
+        status: run
+        result: "run-e2e on #2662: kube-prod-e2e shard upgrade (kind + docker absent in the cloud thread)"
+  - id: T025
+    unit: implement unit (M2)
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: "shell-suite"
+        status: excluded
+        reason: "not runnable in the cloud thread (rm is an rm-guard shim; the suite stubs PATH with it): CI runs it"
+  - id: T026
+    unit: implement unit (M2)
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: "bash -n"
+        status: run
+        result: "ok"
+      - gate: "e2e-inventory.test.sh"
+        status: run
+        result: "ok (review B)"
+      - gate: "e2e"
+        status: run
+        result: "run-e2e on #2662: kube-prod-e2e shard upgrade (kind + docker absent in the cloud thread)"
+  - id: T027
+    unit: implement unit (M2)
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: "doc-set"
+        status: excluded
+        reason: "docs-only; no Rust; checked by CI doc-set job"
 decisions:
   - id: D1
     phase: plan
@@ -150,7 +251,19 @@ reviews:
     snapshot: "3eee454611ad17403576ffc12dae280c3d1c1c17:a6c16be7933edf03a893435a5d5062a584e9dcd6"
     head: a6c16be7933edf03a893435a5d5062a584e9dcd6
     verdict: "CHANGES: F1 MAJOR, F2,F3 MINOR, I1-I4 analyze; all fixed in a6c16be7933edf03a893435a5d5062a584e9dcd6"
-declined: []
+declined:
+  - review: "Review A M2"
+    finding: F3
+    reason: "MINOR, deferred: M5 hostPath grep is weak but M5's digest and postmaster.pid checks carry the claim"
+  - review: "Review A M2"
+    finding: F4
+    reason: "MINOR, deferred: Job wait without early ImagePullBackOff exit; preflight already pulls the helper image"
+  - review: "Review B M2"
+    finding: F3
+    reason: "MINOR, environment only (rm-guard shim in the cloud thread); CI runs the suite with a real rm"
+  - review: "Review B M2"
+    finding: F4
+    reason: "MINOR, deferred: removal is also gated by CMD = remove-old-layout at local-stack-kind.sh:162"
 handover: None.
 escalation: None.
 followups: []

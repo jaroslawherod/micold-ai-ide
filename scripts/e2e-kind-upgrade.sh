@@ -210,15 +210,23 @@ m8() {
   # The carried lists altered: a project in the expectation the old database never held.
   d="$WORK/m8-lists"; sum="$(digest "$d")"
   run_to_end "$d" MICOLD_LOCAL_DAEMONS=2 MICOLD_LOCAL_MIGRATE_STOP_AFTER=dumped
+  sudo cp "$d/migration/expected.json" "$d/migration/expected.json.orig" || return 1
   sudo node -e 'const f = process.argv[1], fs = require("fs"); const r = JSON.parse(fs.readFileSync(f)); r.projects.push({ id: "00000000-0000-0000-0000-0000000e2e08", name: "e2e-altered" }); fs.writeFileSync(f, JSON.stringify(r))' "$d/migration/expected.json" || return 1
   run_to_end "$d" MICOLD_LOCAL_DAEMONS=2
   failed "$d" "verified" "$sum" || return 1
+  [ "$(state "$d")" = dumped ] || { say "the state was not rolled back to dumped after the cluster went" >&2; return 1; }
+  # Rerun after the failure (expectation restored): it restores again and ends verified.
+  sudo cp "$d/migration/expected.json.orig" "$d/migration/expected.json" || return 1
+  new_up "$d" MICOLD_LOCAL_DAEMONS=2 && [ "$(state "$d")" = verified ] && grep -q "migration: restored" "$LOG" || { tail -n 30 "$LOG"; say "a rerun after a failure at verified did not restore again and end verified" >&2; return 1; }
+  stop_stack
+  kind delete cluster --name "$CLUSTER" >/dev/null 2>&1
   # A daemon file unreadable.
   d="$WORK/m8-unreadable"
   sudo sh -c 'echo x >"$1/daemon-1/e2e-unreadable" && chmod 000 "$1/daemon-1/e2e-unreadable"' sh "$d"
   sum="$(digest "$d")"
   run_to_end "$d" MICOLD_LOCAL_DAEMONS=2
   failed "$d" "copy of daemon-1" "$sum" || return 1
+  grep -q "UNREADABLE .*e2e-unreadable" "$LOG" || { say "the unreadable file is not named" >&2; return 1; }
   # Free space below the need: the directory on a tmpfs barely larger than it.
   d="$WORK/m8-space"
   used="$(sudo du -sm "$d" | cut -f1)"

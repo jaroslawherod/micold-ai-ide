@@ -51,6 +51,7 @@ t="$(doc copy-pg)"
 check "copy-pg leaves pgdata-copy and migration/ writable by UID 70" bash -c 'grep -q "chown -R 70:70 /new/migration/pgdata-copy" <<<"$1" && grep -q "chgrp 70 /new/migration" <<<"$1" && grep -q "chmod 0770 /new/migration" <<<"$1"' _ "$t"
 t="$(doc dump)"
 check "dump runs as UID 70 on the copy, socket only, and writes dump.sql only after it loads with equal digests" bash -c 'grep -q "runAsUser: 70" <<<"$1" && grep -q "listen_addresses= " <<<"$1" && grep -q "pg_dump -d micold --no-owner --no-privileges" <<<"$1" && grep -q "cmp -s digests.old digests.check" <<<"$1" && grep -q "mv dump.sql.tmp dump.sql" <<<"$1"' _ "$t"
+check "copy rejects a file its owner cannot read, per file, though it runs as root" bash -c 'grep -q "find \"\$src\" ! -type l ! -perm -u=r" <<<"$1" && grep -q "UNREADABLE %s" <<<"$1"' _ "$t"
 check "the templates substitute names only (no placeholder for a secret)" bash -c '! grep -oE "__[A-Z]+__" "$1" | sort -u | grep -vxE "__(NAME|NS|IMAGE|SRC|DST|OUT|PATHS|CLUSTER|DAEMON)__"' _ "$JOBS"
 
 # --- Stubs ------------------------------------------------------------------------------------------
@@ -187,8 +188,11 @@ for pair in digest:quiesced space:copied copy:copied copy-pg:dumped dump:dumped 
 done
 d="$tmp/fail-verify"; mk_old "$d"
 run "$tmp/fail-verify.log" "$d" STUB_VERIFY_FAIL=1; rc=$?
-check "a failed verification (M8): exit 1, the problem printed, the new cluster deleted, state enrolled" \
-  bash -c '[ "$1" = 1 ] && grep -q "migration failed at verified" "$2.out" && grep -q "missing session s2" "$2.out" && [ "$(grep "^kind " "$2" | tail -1)" = "kind delete cluster --name micold-local" ] && [ "$3" = enrolled ]' _ "$rc" "$tmp/fail-verify.log" "$(state "$d")"
+check "a failed verification (M8): exit 1, the problem printed, the new cluster deleted, state rolled back to dumped" \
+  bash -c '[ "$1" = 1 ] && grep -q "migration failed at verified" "$2.out" && grep -q "missing session s2" "$2.out" && [ "$(grep "^kind " "$2" | tail -1)" = "kind delete cluster --name micold-local" ] && [ "$3" = dumped ]' _ "$rc" "$tmp/fail-verify.log" "$(state "$d")"
+run "$tmp/fail-verify-again.log" "$d"; rc=$?
+check "a rerun after a failed verification restores again and ends verified" \
+  bash -c '[ "$1" = 0 ] && [ "$2" = verified ] && [[ "$3" =~ ^mig-restore\ mig-digest\ $ ]]' _ "$rc" "$(state "$d")" "$(jobs_of "$tmp/fail-verify-again.log" | tr '\n' ' ')"
 d="$tmp/fail-pre"; mk_old "$d"; touch "$tmp/cluster.fail-pre"; before="$(snapshot_old "$d")"
 run "$tmp/fail-pre.log" "$d" STUB_NO_IMAGE=1; rc=$?
 check "a preflight failure (no helper image): exit 1, named, no cluster deleted, nothing written" \

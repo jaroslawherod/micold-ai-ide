@@ -74,6 +74,10 @@ migrate_on_exit() {
   [ "$MIG_ARMED" = 1 ] && [ "$rc" != 0 ] && [ "$rc" != 75 ] && [ "$(mig_state)" != verified ] || return 1
   [ "$MIG_FAILED" = 1 ] || say "migration failed at ${MIG_PHASE:-quiesced}: the script stopped (exit $rc); nothing was changed in the old directories" >&2
   if kind delete cluster --name "$CLUSTER" 9>&- >&2; then
+    # The restored database lived only in that cluster: a rerun must restore it again from dump.sql.
+    if mig_done restored; then
+      echo dumped >"$DATA/migration/state.tmp" && mv "$DATA/migration/state.tmp" "$DATA/migration/state"
+    fi
     say "deleted the new cluster $CLUSTER; the old data in $DATA is unchanged and the previous script can start it; rerun mise run local-stack to resume" >&2
   else
     say "could not delete the new cluster $CLUSTER: run 'kind delete cluster --name $CLUSTER' before the previous script" >&2
