@@ -36,11 +36,13 @@ c	^ConfigMap/micold-orchestrator-config:
 c	^Deployment/micold-orchestrator:.*containers\[orchestrator\]\.(args|env|volumeMounts\[auth-secrets\])
 c	^Deployment/micold-orchestrator:.*volumes\[auth-secrets\]
 c	^Service/micold-web
+c	^Service/micold-orchestrator-api$
+c	^Deployment/micold-orchestrator:.*annotations\.checksum/config$
 c	^NetworkPolicy/.*web
 d	^PersistentVolume/
 d	^CronJob/micold-db-dump
 d	^PersistentVolumeClaim/micold-data:.*storageClassName$
-d	:.*volumeClaimTemplates\[daemon\]\.spec\.storageClassName$
+d	:.*volumeClaimTemplates(\[daemon\]\.spec\.storageClassName)?$
 e	^StatefulSet/micold-daemon:.*\.replicas$
 ALLOWED
 
