@@ -174,6 +174,12 @@ reviews:
     snapshot: "0d2613c419076748ef183648d3b3a3b55371f273:78a67303bc8bb2a95fceb430942c67de9340b19a"
     head: cca01f4690ec9d5081e9049adbd8f7292259ff54
     verdict: "CLEAN (2 MINOR docs, fixed, prose only)"
+  - review: Close review
+    round: 1
+    scope: "2694"
+    snapshot: "0d2613c419076748ef183648d3b3a3b55371f273:78a67303bc8bb2a95fceb430942c67de9340b19a"
+    head: cca01f4690ec9d5081e9049adbd8f7292259ff54
+    verdict: "CLEAN (2 MINOR docs, fixed, prose only)"
 declined:
   - milestone: M1
     review: A
