@@ -367,6 +367,30 @@ reviews:
     snapshot: "c54d3a18886992f4108e1bb9cd56419f101931e9:fbbaf75810457fc659bca37d939ec0798ac665bf"
     head: fbbaf75810457fc659bca37d939ec0798ac665bf
     verdict: "CLEAN: 1 MINOR (fixed, title only)"
+  - review: Review A
+    round: 3
+    scope: "2667"
+    snapshot: "f168710a1c99450d1613bfd97ec479f96b471551:7c9a3b8ed5a649de91f916d1a77cec18357237ff"
+    head: 7c9a3b8ed5a649de91f916d1a77cec18357237ff
+    verdict: "CLEAN: fix diff 5a96df934..c9f54362f holds; MINOR only (e2e wait widened; name field disabled kept, e2e asserts not editable)"
+  - review: Review B
+    round: 3
+    scope: "2667"
+    snapshot: "f168710a1c99450d1613bfd97ec479f96b471551:7c9a3b8ed5a649de91f916d1a77cec18357237ff"
+    head: 7c9a3b8ed5a649de91f916d1a77cec18357237ff
+    verdict: "CLEAN: fix diff 5a96df934..c9f54362f holds; MINOR only (e2e wait widened; name field disabled kept, e2e asserts not editable)"
+  - review: Review A
+    round: 3
+    scope: M5
+    snapshot: "f168710a1c99450d1613bfd97ec479f96b471551:7c9a3b8ed5a649de91f916d1a77cec18357237ff"
+    head: 7c9a3b8ed5a649de91f916d1a77cec18357237ff
+    verdict: "CLEAN: fix diff 5a96df934..c9f54362f holds; MINOR only (e2e wait widened; name field disabled kept, e2e asserts not editable)"
+  - review: Review B
+    round: 3
+    scope: M5
+    snapshot: "f168710a1c99450d1613bfd97ec479f96b471551:7c9a3b8ed5a649de91f916d1a77cec18357237ff"
+    head: 7c9a3b8ed5a649de91f916d1a77cec18357237ff
+    verdict: "CLEAN: fix diff 5a96df934..c9f54362f holds; MINOR only (e2e wait widened; name field disabled kept, e2e asserts not editable)"
 handover: None.
 escalation: None.
 followups:
