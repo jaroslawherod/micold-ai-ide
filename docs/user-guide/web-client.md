@@ -111,8 +111,8 @@ Claude Code in each daemon must be signed in once: every daemon keeps its own si
 summary prints one command per daemon; on the local stack, with two daemons, sign in to each:
 
 ```sh
-kubectl --context kind-micold-local -n micold exec -it deployment/micold-orchestrator -c daemon-0 -- claude auth login
-kubectl --context kind-micold-local -n micold exec -it deployment/micold-orchestrator -c daemon-1 -- claude auth login
+kubectl --context kind-micold-local -n micold exec -it pod/micold-daemon-0 -c daemon -- claude auth login
+kubectl --context kind-micold-local -n micold exec -it pod/micold-daemon-1 -c daemon -- claude auth login
 ```
 
 The sign-in is kept on the data volume for every later session. `mise run doctor` reports each daemon
