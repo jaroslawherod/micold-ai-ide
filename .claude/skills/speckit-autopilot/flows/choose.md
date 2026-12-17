@@ -54,7 +54,7 @@ it costs and what it skips. Put the level in the same question's options when it
 
 - Checks, model and effort follow the flow: [cost.md](cost.md). Pass the labels you read, the bot's
   expected flow and the flow, level, model and effort you chose to the first unit; it writes them in
-  the ledger's **Input**, **Kind**, **Effort** and **Model** lines and checks the flow against the diff.
+  the ledger's `input`, `flow`, `effort` and `model` fields and checks the flow against the diff.
 - Write the choice back to the issue: [../tasks/issue.md](../tasks/issue.md).
 
 Next: the chosen flow's file. A unit that later returns `NEXT:`: [switch.md](switch.md).

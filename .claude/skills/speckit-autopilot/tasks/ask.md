@@ -19,12 +19,12 @@ phone notification, hours later, with no scrollback. What may be asked:
 4. **Restart small.** Before the `AskUserQuestion`, run
    `AUTOPILOT_CONTEXT_CAP=80000 scripts/autopilot/context.py`. On `OVER`, do not call it: it blocks
    the session (no `/clear`), and an answer hours later re-writes your whole context to the cache.
-   Confirm *Open escalation* holds the question, options and recommendation, send the banner with
+   Confirm `escalation` holds the question, options and recommendation, send the banner with
    the extra line `Cheaper: /clear, then /speckit-autopilot resume — it asks this again from the
    ledger.`, send the notification, and end the turn. `tasks/resume.md` re-asks it. Cloud threads: [../rules/cloud.md](../rules/cloud.md).
-5. **Record.** The escalation is in *Open escalation* before you ask (the unit wrote it; the flow
+5. **Record.** The escalation is in `escalation` before you ask (the unit wrote it; the flow
    question at entry has no ledger). Supervised, `answer.sh` records the answer; else the unit
-   moves it to *Decisions* as `decided by user`.
+   moves it to `decisions` as `decided by user`.
 
 The message text right before the `AskUserQuestion` call is exactly this banner:
 
@@ -45,14 +45,14 @@ What you need to do: <exact command or click path>, then reply "done".
 
 ## After the answer
 
-- Supervised: `answer.sh` wrote the *Decisions* rows and cleared the section; a repeat is `ignored`.
+- Supervised: `answer.sh` wrote the `decisions` rows and cleared the section; a repeat is `ignored`.
 - The unit applies the answer to the source artifact (spec.md, plan.md or tasks.md), not only the
   ledger. Continue at once; do not ask "shall I continue?".
 
 ## When the user asks for a category 3 action themselves
 
 A direct instruction such as "also cut a release when you're done" is consent for that one action.
-Do not ask again. Acknowledge it in one line, have the unit record it in *Decisions* as `decided by
+Do not ask again. Acknowledge it in one line, have the unit record it in `decisions` as `decided by
 user` with their words, carry on, do it only after the handoff checks pass, and report the result
 in the WORK COMPLETE message. If the repo does not say how (which release mechanism), escalate
 that as a question.

@@ -36,17 +36,16 @@ if [ -n "$parent" ]; then
   "$here/runs-of-parent.sh" "$parent" --rows "$rows" >/dev/null || usage "unreadable rows $rows"
 fi
 
-# count_decisions <ledger>: "<by user> <by other>" of the Decisions table.
+# count_decisions <ledger>: "<by user> <by other>" of the ledger's decisions.
 count_decisions() {
   [ -f "$1" ] || { echo "0 0"; return; }
-  awk -F'|' '
-    /^## / { on = ($0 == "## Decisions"); next }
-    on && /^\|/ {
-      c = $2; gsub(/^ +| +$/, "", c); if (c == "#" || c ~ /^-+$/) next
-      b = $6; gsub(/^ +| +$/, "", b)
-      if (b == "user") u++; else a++
-    }
-    END { print u + 0, a + 0 }' "$1"
+  ledger_json "$1" | jq -r '[.decisions[]?.by] | "\(map(select(. == "user")) | length) \(map(select(. != "user")) | length)"' 2>/dev/null || echo "0 0"
+}
+
+# ledger_tokens <ledger>: the sum of cost_eq over the unit token rows, empty when there is none.
+ledger_tokens() {
+  [ -f "$1" ] || return 0
+  ledger_json "$1" | jq -r '[.tokens[]? | select(.kind == "unit") | .cost_eq] | if length > 0 then add else empty end' 2>/dev/null
 }
 
 completed="" notdone="" escalated=""
@@ -70,7 +69,7 @@ for dir in ${dirs[@]+"${dirs[@]}"}; do
   if [ "$rc" -eq 0 ]; then
     ledger="$(ledger_of "$dir")"
     read -r nu na <<<"$(count_decisions "$ledger")"
-    tokens="$([ -f "$ledger" ] && sed -n 's/^- \*\*Tokens\*\*: *\([0-9][0-9]*\) *$/\1/p' "$ledger" | head -1)"
+    tokens="$(ledger_tokens "$ledger")"
     iv="$(sl_interventions "$sled" "$branch" | awk -F'|' '{ for (i = 3; i <= 4; i++) gsub(/^ +| +$/, "", $i); print "  - " $3 ": " $4 }')"
     completed="$completed$head"$'\n'"- Decisions: $nu by user, $na by agent"$'\n'
     if [ -n "$iv" ]; then completed="$completed- Interventions:"$'\n'"$iv"$'\n'; else completed="$completed- Interventions: none"$'\n'; fi

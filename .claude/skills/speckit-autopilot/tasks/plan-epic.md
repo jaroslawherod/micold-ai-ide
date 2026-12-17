@@ -30,4 +30,4 @@ label or `plan #<n>`), its mode (`plan:issue` or `plan:file`, default `issue`), 
    its findings and re-run it; a second round that still has a real finding escalates (category 5).
 
 Hands on: return `DONE` with the PR (`file` mode) or `PR: none` (`issue` mode, the epic body edited);
-the ledger's **Next step** says what runs next.
+the ledger's `next_step` says what runs next.

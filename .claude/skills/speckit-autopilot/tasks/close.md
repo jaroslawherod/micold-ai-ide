@@ -3,7 +3,7 @@
 When: every milestone in the ledger is merged.
 
 1. **Checks.** `speckit-tdd-verify` always (through an `autopilot-worker`, see
-   [../rules/waiting.md](../rules/waiting.md)). `speckit-converge` first, unless *Review rounds*
+   [../rules/waiting.md](../rules/waiting.md)). `speckit-converge` first, unless `reviews`
    holds a `CLEAN` review B for every milestone in the ledger: B already checked each milestone's
    tasks and scenarios against its diff.
    Also run `scripts/autopilot/plan-drift.sh <feature-dir> M<K>` for each merged milestone, with
@@ -23,8 +23,8 @@ When: every milestone in the ledger is merged.
 4. A fresh subagent reviews the diff ([review.md](review.md), no rubric file: correctness of the
    tests and truth of the docs).
 5. Cheap checks that fit the diff ([gate.md](gate.md)); CI is the full gate.
-6. **Finish the ledger** in the PR's last commit: **Phase** `done`, **Next step** `handoff`, the
-   close PR in *Pull requests*. The run ends when this PR merges; there is no further PR.
+6. **Finish the ledger** in the PR's last commit: `phase: done`, `next_step: handoff`, the
+   close PR in `prs`. The run ends when this PR merges; there is no further PR.
 7. Open the close PR per [pr.md](pr.md).
 
 Hands on: return `DONE` with the PR number, or with `NEW MILESTONES: …` and `PR: none`.
