@@ -910,7 +910,8 @@ impl Connection {
         }
         // One audit row per lifecycle request (#1738): the command and where its row goes, if the
         // orchestrator keeps an audit trail.
-        let lifecycle = LifecycleCommand::of(&request.body).zip(self.lifecycle_audit());
+        let lifecycle = LifecycleCommand::of(&request.body)
+            .and_then(|cmd| Some((cmd, self.lifecycle_audit()?)));
         match classify(&request) {
             Access::Read => {}
             // The role `revalidate` refreshed for this very request (FR-008), checked before the
@@ -2132,12 +2133,7 @@ impl Connection {
                 "only the orchestrator's owner manages users",
             )));
         }
-        let actor = self
-            .user
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
-        match (self.users.clone(), actor) {
+        match (self.users.clone(), self.current_user()) {
             (Some(users), Some(actor)) => Ok((users, actor)),
             _ => Err(Box::new(ServerMessage::refused(
                 id,
@@ -2155,12 +2151,15 @@ impl Connection {
 
     /// Who a lifecycle row names: the signed-in user, else the role (#1738, FR-008).
     fn lifecycle_actor(&self) -> String {
-        let user = self
-            .user
+        lifecycle::actor(self.current_user().as_ref(), self.role())
+    }
+
+    /// The signed-in user of this connection, when one is known.
+    fn current_user(&self) -> Option<UserId> {
+        self.user
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
-        lifecycle::actor(user.as_ref(), self.role())
+            .clone()
     }
 
     /// The writer of this connection's lifecycle rows; `None` where the orchestrator has no audit

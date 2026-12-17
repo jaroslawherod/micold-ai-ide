@@ -36,6 +36,26 @@ pub(super) enum LifecycleCommand {
     },
 }
 
+/// The longest a value of a target or a reason may be in a row.
+const MAX_VALUE: usize = 128;
+
+/// `value` as one `key=value` token: whitespace, `=` and control characters become `_` and the
+/// length is capped, so what a client typed cannot forge another field or push the row over the
+/// store's limit.
+fn token(value: &str) -> String {
+    value
+        .chars()
+        .map(|c| {
+            if c.is_whitespace() || c == '=' || c.is_control() {
+                '_'
+            } else {
+                c
+            }
+        })
+        .take(MAX_VALUE)
+        .collect()
+}
+
 impl LifecycleCommand {
     /// The lifecycle command `body` is, `None` for every other request.
     pub(super) fn of(body: &RequestBody) -> Option<Self> {
@@ -93,21 +113,35 @@ impl LifecycleCommand {
                 daemon,
                 project,
                 branch,
-            } => format!("daemon={daemon} project={project} branch={branch}"),
+            } => format!(
+                "daemon={} project={} branch={}",
+                token(daemon),
+                token(project),
+                token(branch)
+            ),
             Self::StartSession {
                 daemon,
                 project,
                 location,
             } => {
-                let mut target = format!("daemon={daemon} project={project} location={location}");
+                let mut target = format!(
+                    "daemon={} project={} location={}",
+                    token(daemon),
+                    token(project),
+                    token(location)
+                );
                 if let Some(session) = started {
                     target.push_str(" session=");
-                    target.push_str(session);
+                    target.push_str(&token(session));
                 }
                 target
             }
-            Self::StopSession { daemon, session } => format!("daemon={daemon} session={session}"),
-            Self::RestartTask { daemon, task } => format!("daemon={daemon} task={task}"),
+            Self::StopSession { daemon, session } => {
+                format!("daemon={} session={}", token(daemon), token(session))
+            }
+            Self::RestartTask { daemon, task } => {
+                format!("daemon={} task={}", token(daemon), token(task))
+            }
         }
     }
 }
@@ -170,7 +204,7 @@ impl Outcome {
                 };
                 format!("outcome=refused by={by} reason={reason}")
             }
-            Self::Failed { reason } => format!("outcome=failed reason={reason}"),
+            Self::Failed { reason } => format!("outcome=failed reason={}", token(reason)),
         }
     }
 }
@@ -384,6 +418,22 @@ mod tests {
             Outcome::of(&Err::<(), _>(ApiError::refused("x", PROMPT))).detail()
         );
         assert!(!text.contains(PROMPT), "{text}");
+    }
+
+    #[test]
+    fn a_typed_value_cannot_forge_a_field_or_overflow_the_row() {
+        let stop = LifecycleCommand::StopSession {
+            daemon: "d1 outcome=ok".into(),
+            session: "s\nsession=x".into(),
+        };
+        assert_eq!(
+            stop.target(None),
+            "daemon=d1_outcome_ok session=s_session_x"
+        );
+        let long = Outcome::Failed {
+            reason: "x".repeat(10_000),
+        };
+        assert!(long.detail().len() < 200, "{}", long.detail().len());
     }
 
     #[test]

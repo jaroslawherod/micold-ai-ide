@@ -67,6 +67,11 @@ only as the git tag `1738-m1-old`, never restored. Old M2/M3 are now M1/M2.
 - `scoped-gate.sh` lib run: 731 passed, 1 failed (`git_credential::tests::get_without_a_file_prints_nothing_and_exits_zero`): the unit's environment carries a GitHub token the test reads; not touched by this diff. CI decides.
 - Test-first note: the unit tests and the integration suite were written in the same pass as the code, not seen red first; they assert the contract's exact strings.
 
+## Gates (T001–T011)
+
+- Gates run: `cargo fmt --check` clean; clippy `-D warnings` clean; lib `orchestrator::lifecycle` 8 passed; `--test orchestrator ws_lifecycle` 8 passed (plus ws_stateless_restart, ws_viewer, ws_session_control, ws_drive green); lib scoped run 731 passed, 1 environmental failure (see above).
+- Gates excluded: full gate / workspace tests (CI's, unit rules); sandbox, e2e, mutants, macOS cross-check (no cfg(target_os) or sandbox change); visual pass (nothing visible changed).
+
 ## Declined review findings
 
 | Milestone | Review | Finding | Why declined |
