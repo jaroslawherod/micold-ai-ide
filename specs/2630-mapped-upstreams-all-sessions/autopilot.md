@@ -11,9 +11,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2630
 - **Worktree branch**: feat/2630_mapped-mcp-upstreams-do-not-reach-sessions-outside
 - **Started**: 2026-12-16
-- **Phase**: close
+- **Phase**: done
 - **Previous PR merge SHA (M2, #2655)**: 31ae9f4b785e65dfc1a3ef3f7fd505bc2c27aca0
-- **Next step**: close unit: tdd-verify done, test-strength fixes, close PR
+- **Next step**: handoff (close PR #2687 open; orchestrator waits on CI and merges; the run ends when it merges)
 
 ## Pull requests
 
@@ -22,6 +22,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2651 | design (spec, plan, tasks) | merged | a8abb9476296bf2636e39c7e823c474b11cb7e90 |
 | #2653 | M1 | merged | 5897acaf39fd78877b200dce2b0d40666645ed49 |
 | #2655 | M2 | merged | 31ae9f4b785e65dfc1a3ef3f7fd505bc2c27aca0 |
+| #2687 | close (tdd-verify fixes, spec closed, ledger finished) | open | — |
 
 Base: origin/main at 748336af413aabac49ca98abe6ce85ff32e7a12b (no previous PR).
 
@@ -109,6 +110,7 @@ Base: origin/main at 748336af413aabac49ca98abe6ce85ff32e7a12b (no previous PR).
 | Review B | 3 | M2 | a81d850a12565afc33c56f04e5e1b6c598436da9 | 4a8745248d799fe0bb022390fe44cdb377349a92:a81d850a12565afc33c56f04e5e1b6c598436da9 | CLEAN red-CI fix diff (sonnet, same review): catalog-key rename only, Verify unaffected; uncounted round |
 | Review A | 4 | M2 | 23d78855dc266170723098c4a83fe2dfef7246bb | a73b698754cff30c2708aa1a5b547925128475d9:23d78855dc266170723098c4a83fe2dfef7246bb | CLEAN merge-resolution diff (sonnet): main 114 #1952, #2630 to 115, schema keeps both; uncounted round |
 | Review B | 4 | M2 | 23d78855dc266170723098c4a83fe2dfef7246bb | a73b698754cff30c2708aa1a5b547925128475d9:23d78855dc266170723098c4a83fe2dfef7246bb | CLEAN merge-resolution diff (sonnet, same review): api-types --check current, specs at 115; uncounted round |
+| Review close | 1 | 2687 | 44385fc6e276cd8680e98dbb223bbd28c544cb5f | 338bc3a1133aaa3e095bfdaeb89135c5a4615f96:44385fc6e276cd8680e98dbb223bbd28c544cb5f | CLEAN (sonnet): 1 MINOR (close PR row and spec Status), fixed, prose only; recorded by hand (D13) |
 
 ## Declined review findings
 
