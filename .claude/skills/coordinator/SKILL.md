@@ -91,7 +91,8 @@ worktree for it and never closes it (the unit of its last milestone task does, `
   it reports `max_depth` and your own `depth` (0) and `role` (stored when your session was created: `worker`). Your limit is `depth=` when
   given and at most `max_depth`; absent, it is `max_depth`. A `depth=` above `max_depth` is lowered
   to it: tell the user ("depth=4 lowered to the daemon maximum 3"). Record the limit in the ledger
-  header notes.
+  header notes as a note whose text starts `limit <n>` (`bot-ledger.sh note <bot-name> "limit 3"`);
+  a resume reads the latest one.
 - Children learn their own depth and role from `neighbourhood` (`session.depth`, `session.role`:
   `coordinator` or `worker`, stored at creation and not settable by an agent), not by counting the
   chain. The `orchestrator` block's `depth` is that same depth; its

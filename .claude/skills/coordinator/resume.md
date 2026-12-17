@@ -34,8 +34,8 @@ event: rows change only by the rules of steps 5 and 6.
    - `HELD <id>` (exit 1): print `resume refused: bot <bot> is live in session <id>` and stop; the
      ledger is unchanged and no session is started.
    - `OWN` or `FREE`: you hold the ledger (`FREE` has written `owner: <your id>`).
-5. **Reconcile rows.** First the depth limit: the limit in the ledger `notes` (the latest `limit`
-   note; none means `max_depth`), lowered to step 1's `max_depth` when above it (no `max_depth`
+5. **Reconcile rows.** First the depth limit: the latest ledger note whose text starts `limit <n>`
+   ("Inputs and limits"; none means `max_depth`), lowered to step 1's `max_depth` when above it (no `max_depth`
    reported: keep the ledger's limit). When lowered, print
    `depth limit <old> lowered to the daemon maximum <max>` and record it with `bot-ledger.sh note <bot>
    "limit <max> (lowered from <old>)"`. Pass that limit in every orchestrator block you send. Then
@@ -46,12 +46,12 @@ event: rows change only by the rules of steps 5 and 6.
    |---|---|---|---|
    | 1 | other project | `project` is not this project | stays `unreachable`; no tool call names it |
    | 2 | worktree gone | not `done`, `worktree` set and absent from `worktrees-all.json` | report it under "needs the user"; never create a worktree for it |
-   | 3 | asking | `state: asking` | `ESC` it to the user again from `question` and `recommended` (see "Questions up, answers down"); send nothing to the child |
-   | 4 | reset half done | `news` holds `reset requested` and no later `reset done` | "Context reset on request" step 3 once the session is idle or `awaiting_input`, then step 4 |
-   | 5 | dead | `running`, session absent or `stopped` | "Wake and recover" with the count from `bot-ledger.sh restarts <bot> <unit>`: 0 restarts, restart once (`/speckit-autopilot resume` and the orchestrator block) and `bot-ledger.sh event <bot> restart <unit>`; 1 or more, escalate to the user |
+   | 3 | dead | `starting`, `running` or `asking`, and its session absent, `stopped` or never recorded | "Wake and recover" with the count from `bot-ledger.sh restarts <bot> <unit>`. 0 restarts: first `bot-ledger.sh event <bot> restart <unit>` and `row <bot> <unit> state=starting`, then restart once (`/speckit-autopilot resume` and the orchestrator block) and write the new `session` and `state=running`. 1 or more: escalate to the user, no restart. An `asking` row keeps its question for the restarted child to ask again |
+   | 4 | asking | `state: asking`, session live | `ESC` it to the user again from `question` and `recommended` (see "Questions up, answers down"); send nothing to the child |
+   | 5 | reset half done | `news` holds `reset requested` and no later `reset done`, session live | "Context reset on request" step 3 once the session is idle or `awaiting_input`, then step 4 |
    | 6 | CI-waiting | `running`, last output is a CI or merge wait | send nothing; not counted in `--running` |
    | 7 | healthy | `running`, session live | send nothing |
-   | 8 | the rest | `done`, `queued`, `blocked`, `failed`, `starting` | left to step 6 and the heartbeat's own rules |
+   | 8 | the rest | `done`, `queued`, `blocked`, `failed` | left to step 6 and the heartbeat's own rules |
 
    Before every send to a session, check it is yours:
    `scripts/autopilot/runs-of-parent.sh <your ref> --check <ref> --rows <scratch>/worktrees-all.json`.

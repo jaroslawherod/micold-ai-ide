@@ -32,7 +32,7 @@ def write(path, doc):
     errs = schema.validate("bot-ledger", doc)
     if errs:
         raise Refused("would invalidate the ledger: " + "; ".join(errs))
-    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(os.path.abspath(path)), prefix=".queue-", suffix=".tmp")
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(os.path.abspath(path)), prefix=".ledger-", suffix=".tmp")
     try:
         with os.fdopen(fd, "w") as f:
             f.write("\n".join(schema.dump(doc)) + "\n")
@@ -53,7 +53,7 @@ def locked_update(path, fn):
         fcntl.flock(lk, fcntl.LOCK_EX)
         try:
             doc = schema.parse(open(path).read())
-        except schema.YamlError as e:
+        except (schema.YamlError, ValueError, OSError) as e:
             raise Refused("the ledger is not readable: %s" % e)
         errs = schema.validate("bot-ledger", doc)
         if errs:
@@ -106,11 +106,15 @@ def survey(path):
             tick = doc.get("last_tick")
         errs = schema.validate("bot-ledger", doc)
         fault = errs[0] if errs else None
-    except schema.YamlError as e:
+    except (schema.YamlError, ValueError, OSError) as e:
         fault = "not readable: %s" % e
     tick = tick if isinstance(tick, str) and tick.strip() else None
+    try:
+        mtime = os.stat(path).st_mtime
+    except OSError:
+        mtime = 0
     return {"bot": bot, "path": path, "tick": tick, "time": tick_time(tick),
-            "mtime": os.stat(path).st_mtime, "fault": fault}
+            "mtime": mtime, "fault": fault}
 
 
 def ranked(d):
@@ -157,9 +161,9 @@ def cmd_select(args):
 
 def cmd_owner(args):
     o, p = parse_opts(args, ("live-sessions", "me"))
-    if len(p) != 1 or not o.get("me", "").strip():
+    if len(p) != 1 or not o.get("me", "").strip() or "live-sessions" not in o:
         raise Usage('usage: bot-ledger.sh owner <bot> --live-sessions "<id ...>" --me <id>')
-    me, live = o["me"].strip(), o.get("live-sessions", "").split()
+    me, live = o["me"].strip(), o["live-sessions"].split()
     held = []
 
     def apply(doc):
@@ -196,6 +200,18 @@ def cmd_restarts(args):
     return 0
 
 
+def row_value(field, v):
+    """A `row` value: text, string and enum fields stay as given; other types parse as a scalar."""
+    spec = schema.load("bot-row")["fields"].get(field)
+    kind = spec.get("type", "") if isinstance(spec, dict) else ""
+    if kind in ("string", "text") or kind.startswith("enum:") or not v.strip():
+        return v
+    try:
+        return schema._scalar(v)
+    except (schema.YamlError, ValueError) as e:
+        raise Refused("bad value for %s: %s" % (field, e))
+
+
 def cmd_row(args):
     if len(args) < 3:
         raise Usage("usage: bot-ledger.sh row <bot> <unit> <field>=<value> ...")
@@ -208,10 +224,7 @@ def cmd_row(args):
             raise Refused("row cannot set unit")
         if k == "queue":
             raise Refused("row cannot set queue (queue.sh owns the order)")
-        try:
-            sets.append((k, schema._scalar(v) if v.strip() else ""))
-        except schema.YamlError as e:
-            raise Refused("bad value for %s: %s" % (k, e))
+        sets.append((k, row_value(k, v)))
 
     def apply(doc):
         rows = [u for u in doc["units"] if u.get("unit") == args[1]]
@@ -234,7 +247,12 @@ def cmd_event(args):
             raise Refused("--pr must be a number: %s" % o["pr"])
     if "text" in o:
         ev["text"] = o["text"]
-    return update(p[0], lambda doc: doc.setdefault("events", []).append(ev))
+    def apply(doc):
+        if not any(u.get("unit") == p[2] for u in doc["units"]):
+            raise Refused("no unit %s" % p[2])
+        doc.setdefault("events", []).append(ev)
+
+    return update(p[0], apply)
 
 
 def cmd_note(args):
