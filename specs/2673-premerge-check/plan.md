@@ -209,7 +209,7 @@ All in shell suites; no core, client, geometry or visual layer is touched.
 | Parity | same suite | for each fixture in which both read the same inputs: check exit 0 iff guard prints `ALLOWED`/`CARRIED`/`UNGUARDED` (US3, SC-002). Excluded by name: the US3 exceptions (`ledger-invalid`, `ledger-repairable`, C10, C11) and `ledger-mismatch`, whose `<unit>` names another ledger than the guard reads, so the inputs differ (stricter by design, spec edge case "never a pass") |
 | Guard carry | `verdict-guard.test.sh`, new case | two review rows on one carried `H`: one comment read, one comment, the `<review> round <n>: ` prefix on a carry failure (D1) |
 | Repair | same suite | `ledger-repair.sh`: `worktree_branch` set; milestone link and design link set; two candidates, another open PR, detached head refused with exit 3 and the file unchanged; never a `reviews` edit (FR-008) |
-| Static | same suite | `grep` that `verdict-guard.sh` and `premerge-check.sh` call none of `vl_approved`, `vl_is_sha`, `vl_identity`, `vl_ledger_diff` and no `gh pr view` of their own: those run only inside `vl_read_pr` and `vl_evaluate` (US3-2) |
+| Static | same suite | `grep` that `verdict-guard.sh` and `premerge-check.sh` call none of `vl_approved`, `vl_is_sha`, `vl_identity`, `vl_ledger_diff`, and read the PR head only through `vl_read_pr` (the guard's carry-comment read in its callback is allowed): those run only inside `vl_read_pr` and `vl_evaluate` (US3-2) |
 | Prose | review B of the milestone | `tasks/merge.md` maps every slug to one action with a bound (US2); `CLAUDE.md` diff within 10 lines (SC-005) |
 
 Local runs: `scripts/tests/verdict-guard.test.sh` and `scripts/tests/premerge-check.test.sh` only.
@@ -257,4 +257,4 @@ sources `scripts/autopilot/verdict-lib.sh`; everything else stays in `scripts/au
 
 ## Complexity Tracking
 
-None.
+None. One note on Constitution I: the suites stub `gh`, as `verdict-guard.test.sh` already does. The stub cannot hide a broken real component because the guard and check are thin over `gh pr view` output and `git`, which run for real in the throwaway repositories; the real `gh` path is exercised end to end by the dogfood run (FR-013, quickstart §C) on this feature's own PRs.
