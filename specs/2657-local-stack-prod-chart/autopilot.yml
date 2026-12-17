@@ -11,8 +11,8 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-gmg0fp
 started: 2026-12-17
-phase: tasks
-next_step: "Tasks round-1 fixes committed; round-2 reviewer (sonnet, scope: fixes vs findings) dispatched by the orchestrator, then open the design PR"
+phase: implement
+next_step: "M1 T001 pushed (proof shard); orchestrator opens the draft PR with run-e2e and reports the proof result; T002 gates T003 onward"
 prs: []
 milestones:
   - id: M1
